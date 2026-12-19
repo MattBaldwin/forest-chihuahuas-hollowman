@@ -58,6 +58,28 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | V                 | Swap camera shoulder                        |
 | Esc               | Release the pointer                         |
 
+## Running the game server
+
+`pnpm --filter @fch/server dev` starts the Colyseus server with reload on change, on port 2567 by
+default. It reads `.env` at the repo root if present. Copy `.env.example` and see it for every
+variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL` and `SHUTDOWN_TIMEOUT_MS`.
+
+- `GET /health` returns `200` with `{ status, service, version, protocolVersion, uptimeSeconds }`.
+- Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.
+- WebSockets and CORS are accepted only from `ALLOWED_ORIGINS`.
+
+Production image (build from the repo root):
+
+```sh
+docker build -f apps/server/Dockerfile --build-arg GIT_SHA=$(git rev-parse HEAD) -t fch-server .
+docker run --rm -p 2567:2567 -e ALLOWED_ORIGINS=https://your-client.example fch-server
+curl http://localhost:2567/health
+```
+
+The image runs a single self-contained bundle (`dist/main.js`, built by esbuild) on `node:22-slim`
+as the `node` user, with a Docker `HEALTHCHECK` on `/health`. CI builds the image and checks
+`/health` on every PR.
+
 ## Assets
 
 Optimized assets live in `apps/client/public/assets/<bundle>/<kind>/<name>.<ext>` and are addressed
@@ -91,8 +113,8 @@ Their `build` task type-checks the source without emitting files.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `lint`, `typecheck`, `test` and `build` as separate jobs on every
-push to `main` and every pull request. Dependencies are cached by pnpm and task results by
+`.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build` and `docker` (builds the server
+image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
 Turborepo (`.turbo/cache`). A pull request merges only when every job is green.
 
 ## Rules enforced by tooling
