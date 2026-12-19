@@ -24,7 +24,7 @@ import {
   type SimulatorClock,
 } from '../src/net/network-simulator';
 import { ServerClock } from '../src/net/server-clock';
-import { TransportError, type GameTransport } from '../src/net/transport';
+import { TransportError, type ConnectionChange, type GameTransport } from '../src/net/transport';
 import { dispatchIntent, gameStore, resetGameState } from '../src/state/game-store';
 
 function player(x: number, z = 0): EntityState {
@@ -143,6 +143,7 @@ class FakeTransport implements GameTransport {
   readonly events = new Emitter<EventsMessage>();
   readonly results = new Emitter<IntentResultMessage>();
   readonly drops = new Emitter<TransportError>();
+  readonly changes = new Emitter<ConnectionChange>();
   sentInputs: InputCommand[][] = [];
   sentIntents: Intent[] = [];
   disconnected = false;
@@ -167,6 +168,7 @@ class FakeTransport implements GameTransport {
   onSnapshot = (h: (m: SnapshotMessage) => void) => this.snapshots.on(h);
   onEvent = (h: (m: EventsMessage) => void) => this.events.on(h);
   onIntentResult = (h: (m: IntentResultMessage) => void) => this.results.on(h);
+  onConnectionChange = (h: (c: ConnectionChange) => void) => this.changes.on(h);
   onDisconnect = (h: (e: TransportError) => void) => this.drops.on(h);
   disconnect() {
     this.disconnected = true;

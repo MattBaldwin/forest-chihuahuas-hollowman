@@ -265,3 +265,59 @@ describe('determinism', () => {
     expect(go()).toEqual(go());
   });
 });
+
+describe('disconnected players', () => {
+  it('keep their entity and state, stand idle, ignore input, and resume on reconnect', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    const eid = sim.addPlayer('p1', { displayName: 'One' });
+    for (let seq = 1; seq <= 20; seq++) {
+      sim.applyInput('p1', cmd(seq, { moveY: 1, yaw: 0.5 }));
+      sim.tickOnce();
+    }
+    const moving = sim.getPlayerMotion('p1');
+    expect(Math.hypot(moving?.vx ?? 0, moving?.vz ?? 0)).toBeGreaterThan(1);
+    // Queued but not yet applied when the connection drops: must not apply afterwards.
+    sim.applyInput('p1', cmd(21, { moveY: 1 }));
+    sim.events.drain();
+    sim.setPlayerConnected('p1', false);
+    expect(sim.isPlayerConnected('p1')).toBe(false);
+    expect(sim.events.drain()).toEqual([
+      { type: 'PLAYER_DISCONNECTED', tick: sim.tick, playerId: 'p1', entityId: eid },
+    ]);
+    sim.applyInput('p1', cmd(22, { moveY: 1 }));
+    for (let i = 0; i < 40; i++) sim.tickOnce();
+    const idle = sim.getPlayerMotion('p1');
+    expect(idle?.lastSeq).toBe(20);
+    expect(idle?.mode).toBe('IDLE');
+    expect(Math.hypot(idle?.vx ?? 1, idle?.vz ?? 1)).toBeLessThan(1e-3);
+    expect(sim.snapshot().entities[eid]?.player).toMatchObject({
+      playerId: 'p1',
+      displayName: 'One',
+      connected: false,
+    });
+
+    // Same entity, every component kept; input numbering restarts (a fresh page starts at 1).
+    sim.setPlayerConnected('p1', true);
+    expect(sim.events.drain()).toEqual([
+      { type: 'PLAYER_RECONNECTED', tick: sim.tick, playerId: 'p1', entityId: eid },
+    ]);
+    expect(sim.playerEntity('p1')).toBe(eid);
+    const back = sim.getPlayerMotion('p1');
+    expect({ ...back, lastSeq: 20, current: undefined }).toEqual({ ...idle, current: undefined });
+    expect(sim.lastProcessedInput('p1')).toBe(0);
+    sim.applyInput('p1', cmd(1, { moveY: 1 }));
+    sim.tickOnce();
+    expect(sim.lastProcessedInput('p1')).toBe(1);
+    expect(sim.snapshot().entities[eid]?.player?.connected).toBe(true);
+  });
+
+  it('ignores redundant and unknown connection changes', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    sim.addPlayer('p1', { displayName: 'One' });
+    sim.events.drain();
+    sim.setPlayerConnected('p1', true);
+    sim.setPlayerConnected('ghost', false);
+    expect(sim.events.drain()).toEqual([]);
+    expect(sim.isPlayerConnected('ghost')).toBe(false);
+  });
+});

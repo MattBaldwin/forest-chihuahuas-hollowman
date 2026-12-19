@@ -7,7 +7,7 @@ import type {
   WelcomeMessage,
 } from '@fch/protocol';
 import { Emitter } from './emitter';
-import type { GameTransport, TransportError } from './transport';
+import type { ConnectionChange, GameTransport, TransportError } from './transport';
 
 /** Dev-only network conditions applied on top of any transport. */
 export interface NetworkConditions {
@@ -144,6 +144,10 @@ export class SimulatedNetworkTransport implements GameTransport {
 
   onIntentResult(handler: (message: IntentResultMessage) => void): () => void {
     return this.intentResults.on(handler);
+  }
+
+  onConnectionChange(handler: (change: ConnectionChange) => void): () => void {
+    return this.inner.onConnectionChange(handler);
   }
 
   onDisconnect(handler: (error: TransportError) => void): () => void {

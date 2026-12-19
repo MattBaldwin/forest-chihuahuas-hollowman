@@ -66,6 +66,9 @@ export interface SnapshotMessage {
 export interface SimEventPayloads {
   PLAYER_JOINED: { playerId: string; entityId: EntityId };
   PLAYER_LEFT: { playerId: string; entityId: EntityId };
+  /** The player's connection dropped; their entity stays, idle, until they return or time out. */
+  PLAYER_DISCONNECTED: { playerId: string; entityId: EntityId };
+  PLAYER_RECONNECTED: { playerId: string; entityId: EntityId };
   ENTITY_DAMAGED: { entityId: EntityId; sourceId: EntityId | null; amount: number };
   PHASE_CHANGED: { from: Phase; to: Phase; day: number };
 }

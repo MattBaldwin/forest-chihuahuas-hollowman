@@ -14,6 +14,13 @@ import {
   type WelcomeMessage,
 } from '@fch/protocol';
 
+/**
+ * A multiplayer connection dropped and is being restored (`RECONNECTING`), or was restored
+ * (`RECONNECTED`, with the server's fresh WELCOME). Transports that cannot drop never emit.
+ */
+export type ConnectionChange =
+  { state: 'RECONNECTING' } | { state: 'RECONNECTED'; welcome: WelcomeMessage };
+
 export interface GameTransport {
   /** Open the session. Resolves with the WELCOME message; rejects with a `TransportError`. */
   connect(): Promise<WelcomeMessage>;
@@ -24,7 +31,9 @@ export interface GameTransport {
   onSnapshot(handler: (message: SnapshotMessage) => void): () => void;
   onEvent(handler: (message: EventsMessage) => void): () => void;
   onIntentResult(handler: (message: IntentResultMessage) => void): () => void;
-  /** The session ended without `disconnect()` being called (server closed, network lost). */
+  /** The connection dropped or came back; the game continues across these. */
+  onConnectionChange(handler: (change: ConnectionChange) => void): () => void;
+  /** The session ended without `disconnect()` being called (server closed, reconnect failed). */
   onDisconnect(handler: (error: TransportError) => void): () => void;
   /** Close the session. Safe to call more than once. */
   disconnect(): void;

@@ -16,7 +16,7 @@ import { EntityMirror, type MirrorChanges } from './entity-mirror';
 import { InputSender } from './input-sender';
 import { LocalPrediction, motionFromEntity, type PredictorLike } from './local-prediction';
 import { ServerClock } from './server-clock';
-import type { GameTransport, TransportError } from './transport';
+import type { ConnectionChange, GameTransport, TransportError } from './transport';
 
 export interface GameSessionOptions {
   /** How far behind the estimated server time remote entities are drawn. */
@@ -32,7 +32,7 @@ export interface GameSessionOptions {
 export class GameSession {
   readonly mirror = new EntityMirror();
   readonly clock = new ServerClock();
-  readonly inputs = new InputSender();
+  inputs = new InputSender();
   private readonly transport: GameTransport;
   private readonly options: GameSessionOptions;
   private readonly now: () => number;
@@ -42,6 +42,8 @@ export class GameSession {
   private createPredictor: ((spawn: AuthoritativeMotion) => PredictorLike) | null = null;
   /** The local player's prediction, once enabled and the player has been seen in a snapshot. */
   prediction: LocalPrediction | null = null;
+  /** The connection dropped and is being restored; inputs are held back meanwhile. */
+  private reconnectingNow = false;
 
   constructor(transport: GameTransport, options: GameSessionOptions) {
     this.transport = transport;
@@ -55,6 +57,7 @@ export class GameSession {
     this.unsubscribe.push(
       this.transport.onSnapshot((m) => this.receiveSnapshot(m)),
       this.transport.onEvent((m) => publishEvents(m.events)),
+      this.transport.onConnectionChange((c) => this.connectionChanged(c)),
     );
     const welcome = await this.transport.connect();
     this.welcomeMessage = welcome;
@@ -79,7 +82,7 @@ export class GameSession {
 
   onDisconnect(listener: (error: TransportError) => void): () => void {
     const off = this.transport.onDisconnect((error) => {
-      publishGameState({ connected: false });
+      publishGameState({ connected: false, reconnecting: false });
       listener(error);
     });
     this.unsubscribe.push(off);
@@ -94,8 +97,16 @@ export class GameSession {
     this.createPredictor = create;
   }
 
-  /** Apply a newly sampled command locally (prediction), then send the unacknowledged batch. */
+  get reconnecting(): boolean {
+    return this.reconnectingNow;
+  }
+
+  /**
+   * Apply a newly sampled command locally (prediction), then send the unacknowledged batch.
+   * While reconnecting, the player's character stands idle on the server, so it does here too.
+   */
   sendInput(command: InputCommand): void {
+    if (this.reconnectingNow) return;
     this.prediction?.predict(command);
     this.transport.sendInput(this.inputs.push(command));
   }
@@ -122,6 +133,26 @@ export class GameSession {
     bindIntentSink(null);
     resetGameState();
     this.mirror.clear();
+  }
+
+  private connectionChanged(change: ConnectionChange): void {
+    if (change.state === 'RECONNECTING') {
+      this.reconnectingNow = true;
+      publishGameState({ reconnecting: true });
+      return;
+    }
+    // Same player and entity; the server restarted input numbering and the character may have
+    // moved (pushed, hurt) meanwhile, so start acks and prediction over from its new state.
+    this.reconnectingNow = false;
+    this.welcomeMessage = change.welcome;
+    this.inputs = new InputSender();
+    this.prediction?.dispose();
+    this.prediction = null;
+    publishGameState({
+      reconnecting: false,
+      localPlayerId: change.welcome.playerId,
+      localEntityId: change.welcome.entityId,
+    });
   }
 
   private reconcileLocal(ack: number): void {

@@ -61,3 +61,18 @@
   font-weight: 600;
   letter-spacing: 0.2em;
 }
+
+/* Shown while a dropped connection is being restored; the player's character waits idle. */
+.reconnecting {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--space-3) var(--space-5);
+  font-weight: 600;
+  color: var(--color-moon);
+  background: rgb(9 12 16 / 80%);
+  border-radius: 4px;
+  pointer-events: none;
+  white-space: nowrap;
+}

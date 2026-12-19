@@ -1,7 +1,8 @@
-import { Client, type Room } from '@colyseus/sdk';
+import { Client, MatchMakeError, ServerError, type Room } from '@colyseus/sdk';
 import {
   HOST_GAME_PATH,
   PROTOCOL_VERSION,
+  RECONNECT_WINDOW_MS,
   isErrorCode,
   joinGamePath,
   type EventsMessage,
@@ -16,10 +17,25 @@ import {
   type WelcomeMessage,
 } from '@fch/protocol';
 import { Emitter } from './emitter';
-import { TransportError, type GameTransport } from './transport';
+import { clearResumeTicket, saveResumeTicket, type ResumeTicket } from './resume-ticket';
+import { TransportError, type ConnectionChange, type GameTransport } from './transport';
 
-/** Host a new game, or join one by code. */
-export type MultiplayerRequest = { host: true } | { host: false; code: string };
+/** Host a new game, join one by code, or take back this tab's seat after a reload. */
+export type MultiplayerRequest =
+  { host: true } | { host: false; code: string } | { resume: ResumeTicket };
+
+/** The part of the Colyseus client this transport uses (a fake in tests). */
+export type ColyseusClientLike = Pick<Client, 'consumeSeatReservation' | 'reconnect'>;
+
+/**
+ * Automatic reconnection: retry with exponential backoff from 250 ms up to every 5 s, for as
+ * long as the server holds the seat. The SDK's own default gives up after ~1 minute and not at
+ * all in a room's first 5 s, both shorter than `RECONNECT_WINDOW_MS`.
+ */
+export const RECONNECT_MIN_DELAY_MS = 250;
+export const RECONNECT_MAX_DELAY_MS = 5_000;
+/** Keep trying a little past the server's window, so a late retry is not cut short. */
+const RECONNECT_GRACE_MS = 5_000;
 
 export interface ColyseusTransportOptions {
   /** Server base URL, e.g. `http://localhost:2567`. */
@@ -28,18 +44,30 @@ export interface ColyseusTransportOptions {
   displayName: string;
   /** How long to wait for WELCOME after the socket opens. */
   welcomeTimeoutMs?: number;
+  /** How long the server keeps a dropped seat. */
+  reconnectWindowMs?: number;
   /** Injectable for tests. */
   fetch?: typeof fetch;
+  client?: ColyseusClientLike;
 }
 
 const DEFAULT_WELCOME_TIMEOUT_MS = 10_000;
 
-/** Multiplayer transport: HTTP host/join by code, then a Colyseus room over WebSocket. */
+/**
+ * Multiplayer transport: HTTP host/join by code, then a Colyseus room over WebSocket.
+ * A dropped connection is retried automatically while the server holds the seat; the
+ * reconnection token is also kept in `sessionStorage`, so a reload can resume the game.
+ */
 export class ColyseusTransport implements GameTransport {
   private readonly options: ColyseusTransportOptions;
-  private readonly client: Client;
+  private readonly client: ColyseusClientLike;
   private room: Room | null = null;
   private closing = false;
+  private welcomed = false;
+  /** Set while a dropped connection is being retried; fires when the seat is surely gone. */
+  private expiryTimer: ReturnType<typeof setTimeout> | null = null;
+  private expired = false;
+  private readonly connectionChanges = new Emitter<ConnectionChange>();
   private nextRequestId = 1;
   private readonly snapshots = new Emitter<SnapshotMessage>();
   private readonly events = new Emitter<EventsMessage>();
@@ -50,19 +78,19 @@ export class ColyseusTransport implements GameTransport {
 
   constructor(options: ColyseusTransportOptions) {
     this.options = options;
-    this.client = new Client(options.serverUrl);
+    this.client = options.client ?? new Client(options.serverUrl);
   }
 
   async connect(): Promise<WelcomeMessage> {
-    const { code, reservation } = await this.requestSeat();
-    this.code = code;
-    let room: Room;
-    try {
-      room = await this.client.consumeSeatReservation(reservation as never);
-    } catch (error) {
-      throw new TransportError('SERVER_UNREACHABLE', String(error));
-    }
+    const room = await this.openRoom();
     this.room = room;
+    Object.assign(room.reconnection, {
+      minUptime: 0,
+      maxRetries: Number.MAX_SAFE_INTEGER,
+      delay: RECONNECT_MIN_DELAY_MS / 2,
+      minDelay: RECONNECT_MIN_DELAY_MS,
+      maxDelay: RECONNECT_MAX_DELAY_MS,
+    });
 
     // Register every handler before yielding, so no message arrives unhandled.
     const welcome = new Promise<WelcomeMessage>((resolve, reject) => {
@@ -70,9 +98,17 @@ export class ColyseusTransport implements GameTransport {
         () => reject(new TransportError('SERVER_UNREACHABLE', 'Timed out waiting for WELCOME')),
         this.options.welcomeTimeoutMs ?? DEFAULT_WELCOME_TIMEOUT_MS,
       );
+      // The server sends WELCOME on join and again on every reconnect.
       room.onMessage('WELCOME', (message: WelcomeMessage) => {
         clearTimeout(timer);
-        resolve(message);
+        this.code = message.code ?? this.code;
+        saveResumeTicket({ token: room.reconnectionToken, code: this.code ?? '' });
+        if (!this.welcomed) {
+          this.welcomed = true;
+          resolve(message);
+        } else {
+          this.connectionChanges.emit({ state: 'RECONNECTED', welcome: message });
+        }
       });
       room.onLeave(() => {
         clearTimeout(timer);
@@ -83,16 +119,30 @@ export class ColyseusTransport implements GameTransport {
     room.onMessage('EVENTS', (m: EventsMessage) => this.events.emit(m));
     room.onMessage('INTENT_RESULT', (m: IntentResultMessage) => this.intentResults.emit(m));
     room.onMessage('*', () => {}); // tolerate message types newer than this client
+    room.onDrop(() => this.dropped(room));
+    room.onReconnect(() => this.clearExpiry());
     room.onLeave(() => {
+      const wasReconnecting = this.expiryTimer !== null || this.expired;
+      this.clearExpiry();
       this.room = null;
-      if (!this.closing) this.disconnects.emit(new TransportError('DISCONNECTED'));
+      clearResumeTicket();
+      if (this.closing) return;
+      // Leaving while reconnecting means the seat could not be taken back.
+      this.disconnects.emit(
+        new TransportError(wasReconnecting ? 'RECONNECT_EXPIRED' : 'DISCONNECTED'),
+      );
     });
     return welcome;
   }
 
   sendInput(commands: readonly InputCommand[]): void {
-    if (commands.length === 0) return;
+    if (commands.length === 0 || this.reconnecting) return;
     this.room?.send('INPUT', { type: 'INPUT', commands });
+  }
+
+  /** True while a dropped connection is being retried. */
+  get reconnecting(): boolean {
+    return this.room?.reconnection.isReconnecting ?? false;
   }
 
   sendIntent(intent: Intent): number {
@@ -113,19 +163,67 @@ export class ColyseusTransport implements GameTransport {
     return this.intentResults.on(handler);
   }
 
+  onConnectionChange(handler: (change: ConnectionChange) => void): () => void {
+    return this.connectionChanges.on(handler);
+  }
+
   onDisconnect(handler: (error: TransportError) => void): () => void {
     return this.disconnects.on(handler);
   }
 
+  /** Leave the game for good: the server frees the seat at once, and the tab forgets it. */
   disconnect(): void {
     this.closing = true;
+    this.clearExpiry();
+    clearResumeTicket();
     const room = this.room;
     this.room = null;
     void room?.leave(true).catch(() => undefined);
   }
 
-  private async requestSeat(): Promise<JoinGameResponse> {
-    const { serverUrl, request, displayName } = this.options;
+  /** The connection dropped; the SDK is retrying. Give up once the server's window is over. */
+  private dropped(room: Room): void {
+    if (this.closing || this.expiryTimer) return;
+    this.connectionChanges.emit({ state: 'RECONNECTING' });
+    const windowMs = this.options.reconnectWindowMs ?? RECONNECT_WINDOW_MS;
+    this.expiryTimer = setTimeout(() => {
+      this.expiryTimer = null;
+      this.expired = true;
+      void room.leave(true).catch(() => undefined);
+    }, windowMs + RECONNECT_GRACE_MS);
+  }
+
+  private clearExpiry(): void {
+    if (this.expiryTimer) clearTimeout(this.expiryTimer);
+    this.expiryTimer = null;
+  }
+
+  private async openRoom(): Promise<Room> {
+    const { request } = this.options;
+    if ('resume' in request) {
+      this.code = request.resume.code;
+      try {
+        return await this.client.reconnect(request.resume.token);
+      } catch (error) {
+        clearResumeTicket();
+        // The server answered (seat gone, room closed): expired. Otherwise it was not reached.
+        const answered = error instanceof ServerError || error instanceof MatchMakeError;
+        throw new TransportError(answered ? 'RECONNECT_EXPIRED' : 'SERVER_UNREACHABLE');
+      }
+    }
+    const { code, reservation } = await this.requestSeat(request);
+    this.code = code;
+    try {
+      return await this.client.consumeSeatReservation(reservation as never);
+    } catch (error) {
+      throw new TransportError('SERVER_UNREACHABLE', String(error));
+    }
+  }
+
+  private async requestSeat(
+    request: Exclude<MultiplayerRequest, { resume: ResumeTicket }>,
+  ): Promise<JoinGameResponse> {
+    const { serverUrl, displayName } = this.options;
     const path = request.host ? HOST_GAME_PATH : joinGamePath(request.code);
     const body: JoinGameOptions = { displayName, protocolVersion: PROTOCOL_VERSION };
     let response: Response;

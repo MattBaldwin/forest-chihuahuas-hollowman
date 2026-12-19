@@ -2,6 +2,7 @@ import { Room, matchMaker, type Client } from '@colyseus/core';
 import {
   MAX_PLAYERS,
   PROTOCOL_VERSION,
+  RECONNECT_WINDOW_MS,
   TICK_MS,
   normalizeDisplayName,
   sanitizeInputBatch,
@@ -44,6 +45,11 @@ export function validateJoinOptions(options: unknown): JoinGameOptions {
  * and maps clients to sim players. Game rules live in `@fch/sim`.
  */
 export class GameRoom extends Room {
+  /**
+   * How long a dropped player's seat and entity are kept. A static so tests can shorten it;
+   * the game always uses `RECONNECT_WINDOW_MS`.
+   */
+  static reconnectWindowMs = RECONNECT_WINDOW_MS;
   override maxClients = MAX_PLAYERS;
   /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
   override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
@@ -82,7 +88,38 @@ export class GameRoom extends Room {
   override onJoin(client: Client, options: unknown): void {
     const sim = this.requireSim();
     const { displayName } = validateJoinOptions(options);
-    const entityId = sim.addPlayer(client.sessionId, { displayName });
+    sim.addPlayer(client.sessionId, { displayName });
+    this.welcome(client);
+  }
+
+  /**
+   * The connection dropped without the player leaving (network loss, closed tab, reload).
+   * Their seat and entity are kept for the reconnect window; the entity stands idle meanwhile.
+   * When the window runs out, Colyseus calls `onLeave` and the player is removed.
+   */
+  override onDrop(client: Client): void {
+    this.encoders.delete(client.sessionId);
+    this.sim?.setPlayerConnected(client.sessionId, false);
+    void this.allowReconnection(client, GameRoom.reconnectWindowMs / 1000).catch(() => undefined);
+  }
+
+  /** Same session id, so the same sim player and entity, with every component intact. */
+  override onReconnect(client: Client): void {
+    this.requireSim().setPlayerConnected(client.sessionId, true);
+    this.welcome(client);
+  }
+
+  /** Left on purpose, or the reconnect window ran out. */
+  override onLeave(client: Client): void {
+    this.encoders.delete(client.sessionId);
+    this.sim?.removePlayer(client.sessionId);
+  }
+
+  /** WELCOME, then a full snapshot right away so the client can render before the next tick. */
+  private welcome(client: Client): void {
+    const sim = this.requireSim();
+    const entityId = sim.playerEntity(client.sessionId);
+    if (entityId === undefined) throw new GameError('INTERNAL');
     this.encoders.set(client.sessionId, new FullSnapshotEncoder());
     const welcome: WelcomeMessage = {
       type: 'WELCOME',
@@ -95,13 +132,7 @@ export class GameRoom extends Room {
       tick: sim.tick,
     };
     client.send(welcome.type, welcome);
-    // A full snapshot right away so the client can render before the next tick.
     this.sendSnapshot(client, sim.snapshot());
-  }
-
-  override onLeave(client: Client): void {
-    this.encoders.delete(client.sessionId);
-    this.sim?.removePlayer(client.sessionId);
   }
 
   /** Advance the sim; after any tick ran, publish state and events. */

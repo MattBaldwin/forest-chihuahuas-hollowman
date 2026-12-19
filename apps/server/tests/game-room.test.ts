@@ -6,6 +6,7 @@ import {
   HOST_GAME_PATH,
   MAX_PLAYERS,
   PROTOCOL_VERSION,
+  emptyInput,
   isValidGameCode,
   joinGamePath,
   type GameErrorResponse,
@@ -19,7 +20,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
 import { createLogger } from '../src/logger';
-import type { GameRoom } from '../src/rooms/game-room';
+import { GameRoom } from '../src/rooms/game-room';
 
 const quiet = new Writable({ write: (_c, _e, done) => done() });
 const OPTIONS = { displayName: 'Tester', protocolVersion: PROTOCOL_VERSION };
@@ -186,6 +187,107 @@ describe('GameRoom', () => {
     await room.leave(true);
     await expect.poll(() => matchMaker.getLocalRoomById(code)).toBeUndefined();
     expectError(await joinCode(code), 404, 'INVALID_CODE');
+  });
+});
+
+describe('reconnection', () => {
+  const WINDOW_MS = GameRoom.reconnectWindowMs;
+  afterEach(() => {
+    GameRoom.reconnectWindowMs = WINDOW_MS;
+  });
+
+  /** Resolves with the next WELCOME on this room. */
+  const nextWelcome = (room: ClientRoom) =>
+    new Promise<WelcomeMessage>((resolve) => {
+      const off = room.onMessage('WELCOME', (msg: WelcomeMessage) => {
+        off();
+        resolve(msg);
+      });
+    });
+
+  /** Host plus a guest who walked a little, so their state differs from a fresh spawn. */
+  async function gameWithGuest() {
+    const game = await host();
+    const res = await joinCode(game.code, 'Guest');
+    const guest = await connect((res.json as JoinGameResponse).reservation);
+    const sim = serverRoom(game.code).game;
+    const id = guest.welcome.playerId;
+    for (let seq = 1; seq <= 10; seq++) {
+      const cmd: InputCommand = { ...emptyInput(seq, 0), moveX: 1, yaw: 1.25 };
+      guest.room.send('INPUT', { type: 'INPUT', commands: [cmd] });
+    }
+    await expect.poll(() => sim.lastProcessedInput(id)).toBe(10);
+    return { ...game, guest, sim, id };
+  }
+
+  it('keeps a dropped player idle, then restores the same entity on automatic reconnect', async () => {
+    const { guest, sim, id } = await gameWithGuest();
+    guest.room.reconnection.minUptime = 0;
+    const welcomeAgain = nextWelcome(guest.room);
+    const reconnected = new Promise<void>((resolve) => guest.room.onReconnect(() => resolve()));
+    // A drop, not a leave: the SDK starts reconnecting (so this promise does not settle yet).
+    void guest.room.leave(false);
+
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    expect(sim.hasPlayer(id)).toBe(true);
+    const kept = sim.snapshot().entities[guest.welcome.entityId];
+    expect(kept?.player).toMatchObject({ displayName: 'Guest', connected: false });
+
+    await reconnected;
+    const welcome = await welcomeAgain;
+    expect(welcome).toMatchObject({ playerId: id, entityId: guest.welcome.entityId });
+    expect(sim.isPlayerConnected(id)).toBe(true);
+    expect(sim.playerEntity(id)).toBe(guest.welcome.entityId);
+    expect(sim.snapshot().entities[guest.welcome.entityId]?.transform?.yaw).toBeCloseTo(1.25);
+
+    // Input numbering restarts after a reconnect.
+    guest.room.send('INPUT', { type: 'INPUT', commands: [emptyInput(1, 0)] });
+    await expect.poll(() => sim.lastProcessedInput(id)).toBe(1);
+  });
+
+  it('accepts a reconnection token from a new client (page reload) inside the window', async () => {
+    const { guest, sim, id } = await gameWithGuest();
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+
+    const fresh = new Client(base);
+    const room = await fresh.reconnect(token);
+    open.push(room);
+    const welcome = await nextWelcome(room);
+    expect(welcome).toMatchObject({ playerId: id, entityId: guest.welcome.entityId });
+    expect(sim.isPlayerConnected(id)).toBe(true);
+  });
+
+  it("keeps the dropped player's seat, so the room stays full", async () => {
+    const { code, guest, id, sim } = await gameWithGuest();
+    for (let i = 2; i < MAX_PLAYERS; i++) {
+      const res = await joinCode(code, `P${i}`);
+      await connect((res.json as JoinGameResponse).reservation);
+    }
+    guest.room.reconnection.enabled = false;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    expectError(await joinCode(code, 'Eleventh'), 409, 'ROOM_FULL');
+  });
+
+  it('removes the player once the window runs out, and refuses the token', async () => {
+    GameRoom.reconnectWindowMs = 300;
+    const { guest, sim, id, room: hostRoom } = await gameWithGuest();
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    // The other players see the entity disappear.
+    const left = new Promise<SnapshotMessage>((resolve) =>
+      hostRoom.onMessage('SNAPSHOT', (m: SnapshotMessage) => {
+        if (!(guest.welcome.entityId in m.entities)) resolve(m);
+      }),
+    );
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    await expect.poll(() => sim.hasPlayer(id), { timeout: 3000 }).toBe(false);
+    await left;
+    await expect(new Client(base).reconnect(token)).rejects.toThrow();
   });
 });
 
