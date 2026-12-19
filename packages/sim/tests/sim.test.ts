@@ -1,7 +1,14 @@
-import { MAX_PLAYERS, SERVER_TICK_HZ, emptyInput, type InputCommand } from '@fch/protocol';
+import {
+  MAX_PLAYERS,
+  SERVER_TICK_HZ,
+  buttonsOf,
+  emptyInput,
+  type InputCommand,
+} from '@fch/protocol';
 import { addComponent, addEntity, query } from 'bitecs';
 import { describe, expect, it } from 'vitest';
 import { MAX_QUEUED_INPUTS, MAX_TICKS_PER_STEP, createSim } from '../src/sim';
+import { MAX_INPUT_BACKLOG } from '../src/systems/input';
 import { defineSystem, sortSystems, type SystemDef } from '../src/systems/types';
 
 const DT = 1 / SERVER_TICK_HZ;
@@ -131,10 +138,28 @@ describe('inputs', () => {
     const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
     sim.applyInput('ghost', cmd(1));
     sim.addPlayer('p', { displayName: 'P' });
-    for (let i = 1; i <= MAX_QUEUED_INPUTS + 10; i++) sim.applyInput('p', cmd(i));
+    const sent = MAX_QUEUED_INPUTS + 10;
+    for (let i = 1; i <= sent; i++) sim.applyInput('p', cmd(i));
     sim.tickOnce();
-    expect(sim.lastProcessedInput('p')).toBe(11);
+    // The queue keeps the newest MAX_QUEUED_INPUTS; the backlog bound then skips to the newest few.
+    expect(sim.lastProcessedInput('p')).toBe(sent - MAX_INPUT_BACKLOG + 1);
     expect(sim.lastProcessedInput('ghost')).toBe(0);
+  });
+
+  it('skips a backlog beyond MAX_INPUT_BACKLOG, carrying button presses forward', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    sim.addPlayer('p', { displayName: 'P' });
+    for (let i = 0; i < 5; i++) sim.tickOnce(); // land
+    // A burst of 6 inputs; the 2nd presses jump.
+    for (let i = 1; i <= 6; i++) {
+      sim.applyInput('p', { ...cmd(i), buttons: i === 2 ? buttonsOf('JUMP') : 0 });
+    }
+    sim.tickOnce();
+    expect(sim.lastProcessedInput('p')).toBe(6 - MAX_INPUT_BACKLOG + 1);
+    expect(sim.getPlayerMotion('p')?.vy).toBeGreaterThan(0); // the skipped jump still happened
+    // Within the bound, inputs are applied one per tick as before.
+    sim.tickOnce();
+    expect(sim.lastProcessedInput('p')).toBe(6 - MAX_INPUT_BACKLOG + 2);
   });
 });
 

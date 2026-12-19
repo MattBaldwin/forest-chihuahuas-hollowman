@@ -1,3 +1,4 @@
+import type { AuthoritativeMotion } from '@fch/sim';
 import type {
   EntityId,
   InputCommand,
@@ -13,6 +14,7 @@ import {
 } from '../state/game-store';
 import { EntityMirror, type MirrorChanges } from './entity-mirror';
 import { InputSender } from './input-sender';
+import { LocalPrediction, motionFromEntity, type PredictorLike } from './local-prediction';
 import { ServerClock } from './server-clock';
 import type { GameTransport, TransportError } from './transport';
 
@@ -37,6 +39,9 @@ export class GameSession {
   private readonly unsubscribe: (() => void)[] = [];
   private changeListeners = new Set<(changes: MirrorChanges) => void>();
   private welcomeMessage: WelcomeMessage | null = null;
+  private createPredictor: ((spawn: AuthoritativeMotion) => PredictorLike) | null = null;
+  /** The local player's prediction, once enabled and the player has been seen in a snapshot. */
+  prediction: LocalPrediction | null = null;
 
   constructor(transport: GameTransport, options: GameSessionOptions) {
     this.transport = transport;
@@ -81,8 +86,17 @@ export class GameSession {
     return off;
   }
 
-  /** Queue a newly sampled command and send the unacknowledged batch. */
+  /**
+   * Predict the local player from now on. `create` builds a predictor at the player's
+   * authoritative state; it is called with the next snapshot that contains the player.
+   */
+  enablePrediction(create: (spawn: AuthoritativeMotion) => PredictorLike): void {
+    this.createPredictor = create;
+  }
+
+  /** Apply a newly sampled command locally (prediction), then send the unacknowledged batch. */
   sendInput(command: InputCommand): void {
+    this.prediction?.predict(command);
     this.transport.sendInput(this.inputs.push(command));
   }
 
@@ -102,9 +116,23 @@ export class GameSession {
     for (const off of this.unsubscribe.splice(0)) off();
     this.changeListeners.clear();
     this.transport.disconnect();
+    this.prediction?.dispose();
+    this.prediction = null;
+    this.createPredictor = null;
     bindIntentSink(null);
     resetGameState();
     this.mirror.clear();
+  }
+
+  private reconcileLocal(ack: number): void {
+    const id = this.welcomeMessage?.entityId;
+    const entity = id === undefined ? undefined : this.mirror.get(id);
+    const motion = entity ? motionFromEntity(entity) : null;
+    if (!motion) return;
+    if (!this.prediction && this.createPredictor) {
+      this.prediction = new LocalPrediction(this.createPredictor(motion));
+    }
+    this.prediction?.reconcile(motion, ack, this.inputs.pending);
   }
 
   private receiveSnapshot(message: SnapshotMessage): void {
@@ -112,6 +140,7 @@ export class GameSession {
     if (this.mirror.tick !== message.tick) return; // stale
     this.clock.observe(message.timeMs, this.now());
     this.inputs.ack(message.ack);
+    this.reconcileLocal(message.ack);
     publishGameState({
       tick: message.tick,
       phase: message.phase,
