@@ -13,6 +13,8 @@ export interface ClientGameState {
   connected: boolean;
   localPlayerId: string | null;
   localEntityId: EntityId | null;
+  /** The multiplayer game code, or null in single player. */
+  gameCode: string | null;
   tick: number;
   phase: Phase;
   entities: Readonly<Record<EntityId, EntityState>>;
@@ -31,6 +33,7 @@ export const INITIAL_GAME_STATE: ClientGameState = {
   connected: false,
   localPlayerId: null,
   localEntityId: null,
+  gameCode: null,
   tick: 0,
   phase: 'DAY',
   entities: {},

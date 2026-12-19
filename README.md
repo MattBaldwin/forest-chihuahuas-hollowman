@@ -93,6 +93,30 @@ The image runs a single self-contained bundle (`dist/main.js`, built by esbuild)
 as the `node` user, with a Docker `HEALTHCHECK` on `/health`. CI builds the image and checks
 `/health` on every PR.
 
+### Playing multiplayer locally
+
+1. Start the server: `pnpm --filter @fch/server dev`.
+2. Start the client: `pnpm --filter @fch/client dev`.
+3. In one browser tab choose **Host Game**. The game code appears at the top left.
+4. In a second tab choose **Join Game** and enter the code.
+
+Each tab sees the other player move. Remote players are drawn about 100 ms behind the server and
+interpolated between snapshots.
+
+The client finds the server through `VITE_SERVER_URL`, which defaults to port 2567 on the page's
+host (see `.env.example`). If hosting or joining fails, the menu shows why: invalid code, full
+game, version mismatch or server unreachable.
+
+**Network simulator (dev builds only).** Add `?lag=150&jitter=30&loss=0.05` to the URL to add
+latency and jitter to the connection:
+
+- `lag` is the round trip in ms.
+- `jitter` is extra one-way ms.
+- `loss` is the 0–1 drop chance for inputs and snapshots. Other messages are delayed but never
+  dropped, like TCP.
+
+It works for single player too.
+
 ## Assets
 
 Optimized assets live in `apps/client/public/assets/<bundle>/<kind>/<name>.<ext>` and are addressed

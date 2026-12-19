@@ -17,12 +17,15 @@ export interface AppState {
   /** A game code to pre-fill in the join flow (from `/join/:code`). */
   joinCode: string | null;
   settings: Settings;
+  /** A message for the main menu, e.g. why joining failed. Cleared when dismissed. */
+  notice: string | null;
 }
 
 export interface AppActions {
   /** Request a scene change. Wired to the SceneManager at boot. */
   goTo(scene: SceneId, params?: Record<string, unknown>): void;
   setJoinCode(code: string | null): void;
+  setNotice(notice: string | null): void;
   updateSettings(patch: Partial<Settings>): void;
 }
 
@@ -40,12 +43,14 @@ export function createAppStore(initial: Partial<AppState> = {}) {
     pointer: 'UI',
     loading: false,
     joinCode: null,
+    notice: null,
     settings: DEFAULT_SETTINGS,
     ...initial,
     goTo: () => {
       throw new Error('appStore.goTo called before the scene manager was bound');
     },
     setJoinCode: (joinCode) => set({ joinCode }),
+    setNotice: (notice) => set({ notice }),
     updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
   }));
 }

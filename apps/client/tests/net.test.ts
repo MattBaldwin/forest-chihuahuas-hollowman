@@ -1,0 +1,399 @@
+import {
+  MAX_INPUTS_PER_MESSAGE,
+  PROTOCOL_VERSION,
+  emptyInput,
+  type EntityState,
+  type EventsMessage,
+  type InputCommand,
+  type Intent,
+  type IntentResultMessage,
+  type SnapshotMessage,
+  type WelcomeMessage,
+} from '@fch/protocol';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ColyseusTransport } from '../src/net/colyseus-transport';
+import { createTransport, parseGameLaunch, serverUrl } from '../src/net/create-transport';
+import { Emitter } from '../src/net/emitter';
+import { EntityMirror } from '../src/net/entity-mirror';
+import { GameSession } from '../src/net/game-session';
+import { InputSender, MAX_PENDING_INPUTS } from '../src/net/input-sender';
+import { LocalTransport } from '../src/net/local-transport';
+import {
+  SimulatedNetworkTransport,
+  parseNetworkConditions,
+  type SimulatorClock,
+} from '../src/net/network-simulator';
+import { ServerClock } from '../src/net/server-clock';
+import { TransportError, type GameTransport } from '../src/net/transport';
+import { dispatchIntent, gameStore, resetGameState } from '../src/state/game-store';
+
+function player(x: number, z = 0): EntityState {
+  return {
+    kind: 'PLAYER',
+    transform: { x, y: 0, z, yaw: 0 },
+    player: {
+      playerId: 'p',
+      displayName: 'P',
+      pitch: 0,
+      grounded: true,
+      movement: 'IDLE',
+      connected: true,
+    },
+  };
+}
+
+function snap(
+  tick: number,
+  entities: Record<number, EntityState>,
+  extra: Partial<SnapshotMessage> = {},
+): SnapshotMessage {
+  return {
+    type: 'SNAPSHOT',
+    tick,
+    timeMs: tick * 50,
+    phase: 'DAY',
+    baseTick: null,
+    ack: 0,
+    entities,
+    removed: [],
+    ...extra,
+  };
+}
+
+describe('InputSender', () => {
+  const cmd = (seq: number): InputCommand => emptyInput(seq, seq);
+
+  it('sends the newest unacknowledged commands, capped per message', () => {
+    const s = new InputSender();
+    let batch: InputCommand[] = [];
+    for (let i = 1; i <= 12; i++) batch = s.push(cmd(i));
+    expect(batch.map((c) => c.seq)).toEqual(
+      Array.from({ length: MAX_INPUTS_PER_MESSAGE }, (_, i) => 12 - MAX_INPUTS_PER_MESSAGE + 1 + i),
+    );
+    s.ack(10);
+    expect(s.pending.map((c) => c.seq)).toEqual([11, 12]);
+    expect(s.push(cmd(13)).map((c) => c.seq)).toEqual([11, 12, 13]);
+  });
+
+  it('ignores old acks and bounds memory without acks', () => {
+    const s = new InputSender();
+    s.push(cmd(1));
+    s.ack(1);
+    s.ack(0);
+    expect(s.lastAcked).toBe(1);
+    s.push(cmd(1)); // already acked: not kept
+    expect(s.pending).toHaveLength(0);
+    for (let i = 2; i < 100; i++) s.push(cmd(i));
+    expect(s.pending).toHaveLength(MAX_PENDING_INPUTS);
+  });
+});
+
+describe('ServerClock', () => {
+  it('locks onto the least-delayed arrival and drifts down slowly', () => {
+    const clock = new ServerClock(0.5);
+    expect(clock.serverNow(0)).toBeNull();
+    clock.observe(1000, 100); // offset 900
+    clock.observe(1050, 180); // arrived 30 ms late: offset drifts toward 870
+    expect(clock.serverNow(200)).toBeCloseTo(200 + 885);
+    clock.observe(1100, 150); // earliest yet: offset jumps to 950
+    expect(clock.serverNow(0)).toBe(950);
+    expect(clock.synced).toBe(true);
+  });
+});
+
+describe('EntityMirror', () => {
+  it('applies full snapshots, reporting added and removed entities', () => {
+    const m = new EntityMirror();
+    expect(m.apply(snap(1, { 1: player(0), 2: player(5) }))).toEqual({
+      added: [1, 2],
+      removed: [],
+    });
+    expect(m.apply(snap(2, { 1: player(1) }))).toEqual({ added: [], removed: [2] });
+    expect([...m.ids()]).toEqual([1]);
+    expect(m.toRecord()[1]?.transform?.x).toBe(1);
+  });
+
+  it('applies deltas on top of the known state and ignores stale ticks', () => {
+    const m = new EntityMirror();
+    // A delta before any full snapshot is unusable.
+    expect(m.apply(snap(1, { 1: player(0) }, { baseTick: 0 }))).toEqual({ added: [], removed: [] });
+    m.apply(snap(2, { 1: player(0), 2: player(5) }));
+    const changes = m.apply(snap(3, { 3: player(9) }, { baseTick: 2, removed: [2] }));
+    expect(changes).toEqual({ added: [3], removed: [2] });
+    expect([...m.ids()].sort()).toEqual([1, 3]);
+    expect(m.apply(snap(3, { 4: player(0) }))).toEqual({ added: [], removed: [] });
+    expect(m.tick).toBe(3);
+  });
+
+  it('interpolates transforms between snapshots', () => {
+    const m = new EntityMirror();
+    m.apply(snap(1, { 1: player(0) }));
+    m.apply(snap(2, { 1: player(10) }));
+    expect(m.transformAt(1, 75)?.x).toBeCloseTo(5);
+    expect(m.transformAt(1, 500)?.x).toBe(10); // no extrapolation
+    expect(m.transformAt(9, 75)).toBeUndefined();
+    m.clear();
+    expect(m.tick).toBe(-1);
+  });
+});
+
+/** A scriptable in-memory transport. */
+class FakeTransport implements GameTransport {
+  readonly snapshots = new Emitter<SnapshotMessage>();
+  readonly events = new Emitter<EventsMessage>();
+  readonly results = new Emitter<IntentResultMessage>();
+  readonly drops = new Emitter<TransportError>();
+  sentInputs: InputCommand[][] = [];
+  sentIntents: Intent[] = [];
+  disconnected = false;
+  welcome: WelcomeMessage = {
+    type: 'WELCOME',
+    protocolVersion: PROTOCOL_VERSION,
+    playerId: 'me',
+    entityId: 1,
+    mode: 'MULTIPLAYER',
+    code: 'ABCDEF',
+    seed: 's',
+    tick: 0,
+  };
+  connect = vi.fn(async () => this.welcome);
+  sendInput(commands: readonly InputCommand[]) {
+    this.sentInputs.push([...commands]);
+  }
+  sendIntent(intent: Intent) {
+    this.sentIntents.push(intent);
+    return this.sentIntents.length;
+  }
+  onSnapshot = (h: (m: SnapshotMessage) => void) => this.snapshots.on(h);
+  onEvent = (h: (m: EventsMessage) => void) => this.events.on(h);
+  onIntentResult = (h: (m: IntentResultMessage) => void) => this.results.on(h);
+  onDisconnect = (h: (e: TransportError) => void) => this.drops.on(h);
+  disconnect() {
+    this.disconnected = true;
+  }
+}
+
+describe('GameSession', () => {
+  afterEach(() => resetGameState());
+
+  it('mirrors snapshots into the UI store and acks inputs', async () => {
+    let now = 0;
+    const t = new FakeTransport();
+    const session = new GameSession(t, { interpolationDelayMs: 100, now: () => now });
+    const changes: unknown[] = [];
+    session.onChange((c) => changes.push(c));
+    await session.start();
+    expect(gameStore.getState()).toMatchObject({ connected: true, localEntityId: 1 });
+
+    session.sendInput(emptyInput(1, 1));
+    session.sendInput(emptyInput(2, 2));
+    expect(t.sentInputs.at(-1)?.map((c) => c.seq)).toEqual([1, 2]);
+
+    now = 1000;
+    t.snapshots.emit(snap(20, { 1: player(0) }, { ack: 1 }));
+    now = 1050;
+    t.snapshots.emit(snap(21, { 1: player(10) }, { ack: 2 }));
+    expect(session.inputs.pending).toHaveLength(0);
+    expect(gameStore.getState().tick).toBe(21);
+    expect(changes).toEqual([{ added: [1], removed: [] }]);
+    // Server time ≈ local time here (offset 0); drawn 100 ms behind.
+    now = 1100;
+    expect(session.renderTime()).toBe(1000);
+    expect(session.transform(1)?.x).toBe(0);
+    now = 1125;
+    expect(session.transform(1)?.x).toBeCloseTo(5);
+
+    t.events.emit({
+      type: 'EVENTS',
+      events: [{ type: 'PHASE_CHANGED', tick: 1, from: 'DAY', to: 'DUSK', day: 1 }],
+    });
+    expect(gameStore.getState().recentEvents).toHaveLength(1);
+
+    expect(dispatchIntent({ type: 'CHAT', text: 'hi' })).toBe(1);
+    const drop = vi.fn();
+    session.onDisconnect(drop);
+    t.drops.emit(new TransportError('DISCONNECTED'));
+    expect(drop).toHaveBeenCalled();
+    expect(gameStore.getState().connected).toBe(false);
+
+    session.stop();
+    expect(t.disconnected).toBe(true);
+    expect(dispatchIntent({ type: 'CHAT', text: 'hi' })).toBeNull();
+    expect(gameStore.getState().entities).toEqual({});
+  });
+});
+
+describe('network simulator', () => {
+  /** A manual clock: `run(ms)` delivers everything due by then. */
+  function manualClock(randoms: number[]) {
+    let now = 0;
+    const queue: { at: number; fn: () => void }[] = [];
+    const clock: SimulatorClock = {
+      now: () => now,
+      schedule: (fn, delay) => queue.push({ at: now + delay, fn }),
+      random: () => randoms.shift() ?? 0,
+    };
+    return {
+      clock,
+      run(ms: number) {
+        now += ms;
+        queue.sort((a, b) => a.at - b.at);
+        while (queue[0] && queue[0].at <= now) queue.shift()!.fn();
+      },
+    };
+  }
+
+  it('parses conditions from the query string', () => {
+    expect(parseNetworkConditions('?foo=1')).toBeNull();
+    expect(parseNetworkConditions('?lag=150&jitter=20&loss=0.05')).toEqual({
+      latencyMs: 150,
+      jitterMs: 20,
+      loss: 0.05,
+    });
+    expect(parseNetworkConditions('?lag=-5&loss=7&jitter=x')).toEqual({
+      latencyMs: 0,
+      jitterMs: 0,
+      loss: 1,
+    });
+  });
+
+  it('delays both directions by half the latency plus jitter, in order', () => {
+    const t = new FakeTransport();
+    // random(): jitter for msg A (1.0 → 40 ms), then msg B (0).
+    const { clock, run } = manualClock([1, 0]);
+    const net = new SimulatedNetworkTransport(t, { latencyMs: 100, jitterMs: 40, loss: 0 }, clock);
+    const got: number[] = [];
+    net.onSnapshot((m) => got.push(m.tick));
+    t.snapshots.emit(snap(1, {}));
+    t.snapshots.emit(snap(2, {}));
+    run(49);
+    expect(got).toEqual([]);
+    run(41); // 90 ms: A due (50 + 40); B was due at 50 but may not overtake A
+    expect(got).toEqual([1, 2]);
+
+    net.sendInput([emptyInput(1, 1)]);
+    expect(t.sentInputs).toHaveLength(0);
+    run(50);
+    expect(t.sentInputs).toHaveLength(1);
+  });
+
+  it('drops only droppable messages, and maps intent ids through the delay', () => {
+    const t = new FakeTransport();
+    // random(): loss roll for the snapshot (0 < 0.5 → dropped), jitter rolls after.
+    const { clock, run } = manualClock([0]);
+    const net = new SimulatedNetworkTransport(t, { latencyMs: 20, jitterMs: 0, loss: 0.5 }, clock);
+    const snaps: number[] = [];
+    const results: IntentResultMessage[] = [];
+    net.onSnapshot((m) => snaps.push(m.tick));
+    net.onIntentResult((m) => results.push(m));
+    t.snapshots.emit(snap(1, {}));
+    run(100);
+    expect(snaps).toEqual([]);
+
+    t.sentIntents.push({ type: 'CHAT', text: 'pad' }); // inner ids now start at 2
+    const id = net.sendIntent({ type: 'CHAT', text: 'hi' });
+    run(10);
+    expect(t.sentIntents).toHaveLength(2);
+    t.results.emit({ type: 'INTENT_RESULT', requestId: 2, ok: true });
+    run(10);
+    expect(results).toEqual([{ type: 'INTENT_RESULT', requestId: id, ok: true }]);
+
+    net.disconnect();
+    expect(t.disconnected).toBe(true);
+  });
+});
+
+describe('transport selection', () => {
+  it('parses GAME scene launch params', () => {
+    expect(parseGameLaunch({})).toEqual({ mode: 'SINGLE_PLAYER' });
+    expect(parseGameLaunch({ mode: 'MULTIPLAYER' })).toEqual({ mode: 'MULTIPLAYER', host: true });
+    expect(parseGameLaunch({ mode: 'MULTIPLAYER', code: 'ABCDEF' })).toEqual({
+      mode: 'MULTIPLAYER',
+      host: false,
+      code: 'ABCDEF',
+    });
+  });
+
+  it('resolves the server URL from env or the page host', () => {
+    expect(serverUrl({ VITE_SERVER_URL: 'https://game.example.com/' })).toBe(
+      'https://game.example.com',
+    );
+    expect(serverUrl({}, { protocol: 'https:', hostname: 'play.example.com' })).toBe(
+      'https://play.example.com:2567',
+    );
+    expect(serverUrl({ VITE_SERVER_URL: '  ' }, { protocol: 'http:', hostname: 'h' })).toBe(
+      'http://h:2567',
+    );
+  });
+
+  it('wraps transports in the simulator only in dev with conditions set', async () => {
+    const local = await createTransport({ mode: 'SINGLE_PLAYER' }, 'Me', '', true);
+    expect(local.transport).toBeInstanceOf(LocalTransport);
+    const mp = await createTransport(
+      { mode: 'MULTIPLAYER', host: true },
+      'Me',
+      '?lag=100&jitter=30',
+      true,
+    );
+    expect(mp.transport).toBeInstanceOf(SimulatedNetworkTransport);
+    expect(mp.interpolationDelayMs).toBe(130);
+    const prod = await createTransport(
+      { mode: 'MULTIPLAYER', host: true },
+      'Me',
+      '?lag=100',
+      false,
+    );
+    expect(prod.transport).toBeInstanceOf(ColyseusTransport);
+    expect(prod.interpolationDelayMs).toBe(100);
+  });
+});
+
+describe('ColyseusTransport', () => {
+  function transportWith(response: Response | Error) {
+    const fetchMock = vi.fn(async () => {
+      if (response instanceof Error) throw response;
+      return response;
+    });
+    const transport = new ColyseusTransport({
+      serverUrl: 'http://localhost:2567',
+      displayName: 'Me',
+      request: { host: false, code: 'ABCDEF' },
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    return { transport, fetchMock };
+  }
+
+  it('posts the join request to the code endpoint', async () => {
+    const { transport, fetchMock } = transportWith(
+      Response.json({ error: { code: 'ROOM_FULL', message: 'full' } }, { status: 409 }),
+    );
+    await expect(transport.connect()).rejects.toMatchObject({ code: 'ROOM_FULL' });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(String(url)).toBe('http://localhost:2567/games/ABCDEF/join');
+    expect(JSON.parse(String(init.body))).toEqual({
+      displayName: 'Me',
+      protocolVersion: PROTOCOL_VERSION,
+    });
+  });
+
+  it('maps failures to protocol error codes', async () => {
+    await expect(
+      transportWith(
+        Response.json({ error: { code: 'INVALID_CODE' } }, { status: 404 }),
+      ).transport.connect(),
+    ).rejects.toMatchObject({ code: 'INVALID_CODE' });
+    await expect(
+      transportWith(new Response('nope', { status: 502 })).transport.connect(),
+    ).rejects.toMatchObject({ code: 'INTERNAL' });
+    const unreachable = transportWith(new TypeError('Failed to fetch')).transport.connect();
+    await expect(unreachable).rejects.toBeInstanceOf(TransportError);
+    await expect(unreachable).rejects.toMatchObject({ code: 'SERVER_UNREACHABLE' });
+  });
+
+  it('sends nothing before connecting', () => {
+    const { transport } = transportWith(new Error('unused'));
+    transport.sendInput([emptyInput(1, 1)]);
+    expect(transport.sendIntent({ type: 'CHAT', text: 'x' })).toBe(1);
+    transport.disconnect();
+  });
+});

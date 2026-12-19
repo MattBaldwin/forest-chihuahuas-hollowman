@@ -37,3 +37,27 @@
   pointer-events: none;
   white-space: nowrap;
 }
+
+/* Game code for sharing, until the lobby shows it (#20). */
+.code {
+  position: absolute;
+  top: var(--space-5);
+  left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+}
+
+.codeLabel {
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.codeValue {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  letter-spacing: 0.2em;
+}

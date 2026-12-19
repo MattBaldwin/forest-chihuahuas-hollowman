@@ -4,13 +4,17 @@ import {
   PROTOCOL_VERSION,
   TICK_MS,
   normalizeDisplayName,
+  sanitizeInputBatch,
+  type IntentResultMessage,
   type JoinGameOptions,
   type WelcomeMessage,
 } from '@fch/protocol';
 import { createSim, initSim, type Sim } from '@fch/sim';
+import { testStaticWorld } from '@fch/sim/test-arena';
 import { randomBytes } from 'node:crypto';
 import { GameCodeAllocator } from '../game-codes';
 import { GameError } from '../game-errors';
+import { FullSnapshotEncoder, type SnapshotEncoder } from './snapshot-encoder';
 
 /**
  * Shared across rooms in this process. Codes of live rooms here stay reserved in the allocator;
@@ -19,6 +23,8 @@ import { GameError } from '../game-errors';
 export const gameCodes = new GameCodeAllocator(
   async (code) => (await matchMaker.query({ roomId: code })).length > 0,
 );
+
+export const MAX_CLIENT_MESSAGES_PER_SECOND = 60;
 
 /** A fresh room seed: 64 bits of entropy as hex. Every system's RNG forks from it. */
 export function newRoomSeed(): string {
@@ -39,7 +45,10 @@ export function validateJoinOptions(options: unknown): JoinGameOptions {
  */
 export class GameRoom extends Room {
   override maxClients = MAX_PLAYERS;
+  /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
+  override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
   private sim: Sim | null = null;
+  private readonly encoders = new Map<string, SnapshotEncoder>();
 
   /** Runs before a seat is reserved (on host and on join). */
   static override async onAuth(_token: string, options: unknown): Promise<true> {
@@ -55,8 +64,15 @@ export class GameRoom extends Room {
       // Private rooms are reachable only by id (code), never by `join`/`joinOrCreate` matchmaking.
       await this.setPrivate(true);
       await initSim();
-      this.sim = createSim({ seed: newRoomSeed(), mode: 'MULTIPLAYER' });
-      this.setSimulationInterval((deltaMs) => this.sim?.step(deltaMs / 1000), TICK_MS);
+      // The shared placeholder arena until worldgen builds the world from the seed.
+      this.sim = createSim({
+        seed: newRoomSeed(),
+        mode: 'MULTIPLAYER',
+        staticWorld: testStaticWorld(),
+      });
+      this.setSimulationInterval((deltaMs) => this.update(deltaMs), TICK_MS);
+      this.onMessage('INPUT', (client, message: unknown) => this.receiveInput(client, message));
+      this.onMessage('INTENT', (client, message: unknown) => this.receiveIntent(client, message));
     } catch (error) {
       gameCodes.release(code);
       throw error;
@@ -67,6 +83,7 @@ export class GameRoom extends Room {
     const sim = this.requireSim();
     const { displayName } = validateJoinOptions(options);
     const entityId = sim.addPlayer(client.sessionId, { displayName });
+    this.encoders.set(client.sessionId, new FullSnapshotEncoder());
     const welcome: WelcomeMessage = {
       type: 'WELCOME',
       protocolVersion: PROTOCOL_VERSION,
@@ -78,10 +95,54 @@ export class GameRoom extends Room {
       tick: sim.tick,
     };
     client.send(welcome.type, welcome);
+    // A full snapshot right away so the client can render before the next tick.
+    this.sendSnapshot(client, sim.snapshot());
   }
 
   override onLeave(client: Client): void {
+    this.encoders.delete(client.sessionId);
     this.sim?.removePlayer(client.sessionId);
+  }
+
+  /** Advance the sim; after any tick ran, publish state and events. */
+  private update(deltaMs: number): void {
+    const sim = this.sim;
+    if (!sim || sim.step(deltaMs / 1000) === 0) return;
+    const snapshot = sim.snapshot();
+    for (const client of this.clients) this.sendSnapshot(client, snapshot);
+    const events = sim.events.drain();
+    if (events.length > 0) this.broadcast('EVENTS', { type: 'EVENTS', events });
+  }
+
+  private sendSnapshot(client: Client, snapshot: ReturnType<Sim['snapshot']>): void {
+    const encoder = this.encoders.get(client.sessionId);
+    if (!encoder || !this.sim) return;
+    const message = encoder.encode(snapshot, this.sim.lastProcessedInput(client.sessionId));
+    client.send(message.type, message);
+  }
+
+  /** Untrusted input: sanitized, then queued in the sim, which ignores already-applied seqs. */
+  private receiveInput(client: Client, message: unknown): void {
+    const sim = this.sim;
+    if (!sim) return;
+    const commands = sanitizeInputBatch((message as { commands?: unknown } | null)?.commands);
+    for (const cmd of commands) sim.applyInput(client.sessionId, cmd);
+  }
+
+  /**
+   * Intents are answered so clients never hang on a request. No intent handlers exist in the
+   * sim yet; issues that add intents route them to the sim here.
+   */
+  private receiveIntent(client: Client, message: unknown): void {
+    const requestId = (message as { requestId?: unknown } | null)?.requestId;
+    if (!Number.isSafeInteger(requestId)) return;
+    const result: IntentResultMessage = {
+      type: 'INTENT_RESULT',
+      requestId: requestId as number,
+      ok: false,
+      reason: 'UNSUPPORTED_INTENT',
+    };
+    client.send(result.type, result);
   }
 
   override onDispose(): void {

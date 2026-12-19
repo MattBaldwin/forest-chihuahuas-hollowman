@@ -12,6 +12,9 @@ export const HTTP_STATUS: Readonly<Record<ErrorCode, number>> = {
   NOT_HOST: 403,
   RATE_LIMITED: 429,
   INTERNAL: 500,
+  // Client-side codes; the server never answers with these.
+  SERVER_UNREACHABLE: 503,
+  DISCONNECTED: 410,
 };
 
 /**

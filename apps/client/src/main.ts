@@ -1,9 +1,11 @@
+import { ERROR_MESSAGES } from '@fch/protocol';
 import { createThreeAssetManager } from './assets/three-loaders';
 import { RenderLoop } from './engine/loop';
 import { QUALITY_PRESETS, qualityFromSearch } from './engine/quality';
 import { Renderer } from './engine/renderer';
 import { StatsOverlay } from './engine/stats';
 import { hasWebGL2, showWebGL2Unavailable } from './engine/webgl';
+import { TransportError } from './net/transport';
 import { navigate, parseRoute } from './router';
 import { SCENE_FACTORIES } from './scenes';
 import { SceneManager } from './scenes/scene-manager';
@@ -39,8 +41,18 @@ async function boot(): Promise<void> {
     if (s.settings !== prev.settings) saveSettings(s.settings);
   });
 
+  const toMenu = (notice: string | null) => {
+    store.setState({ notice });
+    store.getState().goTo('MENU');
+  };
   const scenes = new SceneManager(
-    { renderer, assets, quality: preset, getSettings: () => store.getState().settings },
+    {
+      renderer,
+      assets,
+      quality: preset,
+      getSettings: () => store.getState().settings,
+      leaveGame: toMenu,
+    },
     SCENE_FACTORIES,
   );
   scenes.onChange(({ id, pointer }) => store.setState({ scene: id, pointer, loading: false }));
@@ -49,12 +61,22 @@ async function boot(): Promise<void> {
       store.setState({ loading: true });
       // The lobby owns /join/{CODE} (#20); every other scene lives at /.
       if (scene !== 'LOBBY') navigate({ name: 'MENU' });
-      void scenes.goTo(scene, sceneParams);
+      if (scene !== 'MENU') store.setState({ notice: null });
+      scenes.goTo(scene, sceneParams).catch((error: unknown) => {
+        // A scene failed to load (e.g. the server rejected the join): back to the menu.
+        console.error(error);
+        toMenu(error instanceof TransportError ? error.playerMessage : ERROR_MESSAGES.INTERNAL);
+      });
     },
   });
   if (route.name === 'NOT_FOUND') navigate({ name: 'MENU' }, true);
 
   mountUi(uiRoot, store);
+  if (import.meta.env.DEV) {
+    // Dev-only debugging handle (end-to-end checks read entity state through it).
+    const { gameStore } = await import('./state/game-store');
+    Object.assign(window, { __FCH__: { app: store, game: gameStore } });
+  }
   await scenes.goTo('MENU');
   loading.hide();
 
