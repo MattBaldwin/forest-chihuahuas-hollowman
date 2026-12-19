@@ -33,7 +33,7 @@ All commands run through [Turborepo](https://turborepo.com), which caches result
 | `pnpm lint`      | ESLint in every package, then a Prettier check of the whole repo |
 | `pnpm typecheck` | `tsc` with `strict: true` in every package, including tests      |
 | `pnpm test`      | Vitest unit tests in every package                               |
-| `pnpm e2e`       | Playwright end-to-end tests (run `pnpm build` first; see below)  |
+| `pnpm e2e`       | Playwright end-to-end tests (builds what it needs; see below)    |
 | `pnpm format`    | Rewrites files with Prettier                                     |
 
 Run a command in one package with a filter, for example `pnpm --filter @fch/sim test`.
@@ -178,9 +178,9 @@ Their `build` task type-checks the source without emitting files.
 
 ## End-to-end tests
 
-`tests/e2e` drives real browsers against the real game server. `pnpm e2e` starts the built server
-(`apps/server/dist`, so run `pnpm build` first) on port 2667 and the client dev server on port 5273,
-then runs:
+`tests/e2e` drives real browsers against the real game server. `pnpm e2e` builds and starts the
+server on port 2667 and a production build of the client (in `apps/client/dist-e2e`, with
+`VITE_DEBUG_HANDLES=true` so the tests can read game state) on port 5273, then runs:
 
 - **Multiplayer smoke test**: player A hosts and reads the code; player B joins through
   `/join/{code}`; both see two players in the lobby; B readies up, A starts; both see each other

@@ -6,9 +6,12 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const ci = Boolean(process.env.CI);
 
 /**
- * Starts the real game server (built: `pnpm build` first) and the client dev server, then
- * drives several browsers against them. The client runs in development mode because the specs
- * read game state through its dev-only debugging handles (`window.__FCH__`, `__FCH_SESSION__`).
+ * Builds and starts the real game server and a production build of the client, then drives
+ * several browsers against them. A build, not the dev server: nothing is compiled on demand
+ * mid-test (the dev server re-optimizes dependencies it discovers late, such as the sim worker's,
+ * and reloads the page), and it is what players load. The build differs from a release only by
+ * `VITE_DEBUG_HANDLES=true`, which exposes the state handles the specs read
+ * (`window.__FCH__`, `__FCH_SESSION__`), and it goes to its own folder (`dist-e2e`).
  *
  * Traces are off by default (`--trace off` in CI); CI re-runs failures with traces on.
  */
@@ -29,7 +32,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'node apps/server/dist/main.js',
+      command: 'pnpm --filter @fch/server build && node apps/server/dist/main.js',
       cwd: repoRoot,
       url: `${SERVER_URL}/health`,
       env: {
@@ -39,15 +42,17 @@ export default defineConfig({
         LOG_LEVEL: 'warn',
       },
       reuseExistingServer: !ci,
-      timeout: 60_000,
+      timeout: 120_000,
     },
     {
-      command: `pnpm --filter @fch/client exec vite --port ${CLIENT_PORT} --strictPort --bypass-lock`,
+      command:
+        'pnpm --filter @fch/client exec vite build --outDir dist-e2e --emptyOutDir --logLevel warn' +
+        ` && pnpm --filter @fch/client exec vite preview --outDir dist-e2e --port ${CLIENT_PORT} --strictPort`,
       cwd: repoRoot,
       url: CLIENT_URL,
-      env: { VITE_SERVER_URL: SERVER_URL },
+      env: { VITE_SERVER_URL: SERVER_URL, VITE_DEBUG_HANDLES: 'true' },
       reuseExistingServer: !ci,
-      timeout: 120_000,
+      timeout: 180_000,
     },
   ],
 });

@@ -12,6 +12,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
 import { CharacterView, resolveRigClips } from '../characters/character-view';
 import { PLACEHOLDER_RIG } from '../characters/rigs';
+import { DEBUG_HANDLES } from '../debug';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
 import { activeGame, closeGame, openGame } from '../net/active-game';
@@ -87,7 +88,7 @@ export function createGameScene({
       await initSim();
       const staticWorld = testStaticWorld();
       session.enablePrediction((spawn) => new Predictor({ staticWorld }, spawn));
-      if (import.meta.env.DEV) Object.assign(window, { __FCH_SESSION__: session });
+      if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
 
       scene.background = new Color('#07090b');
       scene.fog = new Fog('#0b0f12', 10, quality.drawDistance);
