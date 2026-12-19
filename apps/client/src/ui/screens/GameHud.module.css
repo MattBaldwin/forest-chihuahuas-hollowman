@@ -1,0 +1,39 @@
+/* Aim reticle: a small dot, shown only while aiming (hold right mouse). */
+.reticle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: var(--color-moon);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 0 6px rgb(201 216 230 / 50%);
+  opacity: 0;
+  transform: scale(0.5);
+  transition:
+    opacity 120ms ease-out,
+    transform 120ms ease-out;
+  pointer-events: none;
+}
+
+.reticle[data-aiming='true'] {
+  opacity: 0.9;
+  transform: scale(1);
+}
+
+.hint {
+  position: absolute;
+  bottom: var(--space-6);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--color-moon);
+  background: rgb(9 12 16 / 70%);
+  border-radius: 4px;
+  pointer-events: none;
+  white-space: nowrap;
+}

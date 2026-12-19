@@ -30,6 +30,12 @@ describe('UI', () => {
 
   it('renders a screen per scene and nothing while loading', () => {
     expect(render(createAppStore({ scene: 'GAME' }))).toContain('game-hud');
+  });
+
+  it('shows the lock hint and a hidden reticle before the pointer is locked', () => {
+    const game = () => render(createAppStore({ scene: 'GAME' }));
+    expect(game()).toContain('data-testid="lock-hint"');
+    expect(game()).toContain('data-aiming="false"');
     expect(render(createAppStore({ scene: 'LOBBY' }))).toContain('Lobby');
     expect(render(createAppStore({ scene: 'BUILDER' }))).toContain('Character');
     expect(render(createAppStore({ scene: 'ENDING' }))).toContain('Dawn');

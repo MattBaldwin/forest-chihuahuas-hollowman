@@ -1,12 +1,27 @@
 import { useApp } from '../app-context';
 import { useGameState } from '../../state/game-store';
+import { useViewState } from '../../state/view-store';
+import styles from './GameHud.module.css';
 
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
 export function GameHud() {
   const goTo = useApp((s) => s.goTo);
   const phase = useGameState((s) => s.phase);
+  const aiming = useViewState((s) => s.aiming);
+  const locked = useViewState((s) => s.pointerLocked);
   return (
     <div data-testid="game-hud" style={{ position: 'absolute', inset: 0 }}>
+      <div
+        data-testid="reticle"
+        className={styles.reticle}
+        data-aiming={aiming ? 'true' : 'false'}
+        aria-hidden="true"
+      />
+      {!locked && (
+        <div data-testid="lock-hint" className={styles.hint}>
+          Click to look around · Right mouse to aim · V to swap shoulder
+        </div>
+      )}
       <div
         style={{
           position: 'absolute',

@@ -46,6 +46,18 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`)          |
 | `?stats=1`                          | Show the stats overlay (toggle with **F3**) |
 
+### Controls (in game)
+
+| Input             | Action                                      |
+| ----------------- | ------------------------------------------- |
+| Click             | Lock the pointer for mouse look             |
+| Mouse             | Look (sensitivity and invert-Y in Settings) |
+| Right mouse       | Aim (hold)                                  |
+| W A S D           | Move                                        |
+| Shift / Space / C | Sprint / Jump / Crouch                      |
+| V                 | Swap camera shoulder                        |
+| Esc               | Release the pointer                         |
+
 ## Assets
 
 Optimized assets live in `apps/client/public/assets/<bundle>/<kind>/<name>.<ext>` and are addressed

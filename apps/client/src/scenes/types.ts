@@ -1,6 +1,7 @@
 import type { AssetManager } from '../assets/asset-manager';
 import type { QualityPreset } from '../engine/quality';
 import type { Renderer } from '../engine/renderer';
+import type { Settings } from '../state/app-store';
 
 export const SCENE_IDS = ['MENU', 'LOBBY', 'BUILDER', 'GAME', 'ENDING'] as const;
 export type SceneId = (typeof SCENE_IDS)[number];
@@ -17,6 +18,8 @@ export interface SceneServices {
   readonly renderer: Renderer;
   readonly assets: AssetManager;
   readonly quality: QualityPreset;
+  /** Current player settings (sensitivity, invert-Y, ...). Read each time; they can change in play. */
+  getSettings(): Settings;
 }
 
 export interface FrameContext {
