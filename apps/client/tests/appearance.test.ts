@@ -90,9 +90,13 @@ describe('applyAppearance', () => {
     expect(visible(a, 'Beard')).toBe(false);
   });
 
-  it('gives the placeholder rig a face for every variant and girth for every build', () => {
+  it('maps the placeholder rig: colour slots, at most one face per variant, girth per build', () => {
     const rig = PLACEHOLDER_RIG.appearance;
-    expect(rig.faces).toHaveLength(6);
+    // The placeholder person has no face morphs: every variant falls back to the neutral face.
+    expect(rig.faces.length).toBeLessThanOrEqual(6);
+    expect(new Set(Object.values(rig.materials))).toEqual(
+      new Set(['skin', 'primary', 'secondary', 'accent', 'hair']),
+    );
     expect(appearanceScale(look({ height: 1.8 }), rig)).toEqual({ x: 1, y: 1, z: 1 });
   });
 });

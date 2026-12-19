@@ -9,9 +9,10 @@
  * `?panel=0` hides the panel, `?quality=` picks the preset.
  */
 import { Color, type MeshBasicMaterial, PointLight, Scene, Vector3 } from 'three';
-import { createThreeAssetManager, type GLTF } from '../assets/three-loaders';
+import { createThreeAssetManager } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
-import { CharacterView, resolveRigClips } from '../characters/character-view';
+import { CharacterView } from '../characters/character-view';
+import { loadRig } from '../characters/rig-loader';
 import { PLACEHOLDER_RIG } from '../characters/rigs';
 import { DustMotes } from '../engine/look/dust-motes';
 import { HeightFog } from '../engine/look/height-fog';
@@ -88,12 +89,8 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
   chestLight.position.set(hx, groundHeight(hx, hz) + 1.85, hz + 0.3);
   scene.add(chestLight);
 
-  const rig = await assets.acquire<GLTF>(PLACEHOLDER_RIG.asset);
-  const player = new CharacterView(
-    PLACEHOLDER_RIG,
-    rig.scene,
-    resolveRigClips(PLACEHOLDER_RIG, rig.scene, rig.animations),
-  );
+  const rig = await loadRig(assets, PLACEHOLDER_RIG);
+  const player = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
   player.root.traverse((o) => {
     o.castShadow = true;
     o.receiveShadow = true;

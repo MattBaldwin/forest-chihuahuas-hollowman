@@ -11,8 +11,8 @@ import {
   PointLight,
   Scene,
 } from 'three';
-import type { GLTF } from '../assets/three-loaders';
-import { CharacterView, resolveRigClips } from '../characters/character-view';
+import { CharacterView } from '../characters/character-view';
+import { loadRig, releaseRig } from '../characters/rig-loader';
 import { PLACEHOLDER_RIG } from '../characters/rigs';
 import { activeGame, closeGame } from '../net/active-game';
 import { TransportError } from '../net/transport';
@@ -92,13 +92,9 @@ export function createBuilderScene({
       scene.add(stand);
       disposables.push(standGeo, standMat);
 
-      const rig = await assets.acquire<GLTF>(PLACEHOLDER_RIG.asset);
+      const rig = await loadRig(assets, PLACEHOLDER_RIG);
       rigAcquired = true;
-      view = new CharacterView(
-        PLACEHOLDER_RIG,
-        rig.scene,
-        resolveRigClips(PLACEHOLDER_RIG, rig.scene, rig.animations),
-      );
+      view = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
       scene.add(view.root);
 
       // Frame the character on the left, leaving room for the builder panel on the right.
@@ -142,7 +138,7 @@ export function createBuilderScene({
       if (fromLobby && !keepConnection) closeGame();
       view?.dispose();
       view = null;
-      if (rigAcquired) assets.release(PLACEHOLDER_RIG.asset);
+      if (rigAcquired) releaseRig(assets, PLACEHOLDER_RIG);
       for (const d of disposables) d.dispose();
       scene.clear();
     },

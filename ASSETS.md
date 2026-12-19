@@ -8,10 +8,11 @@ Write the shipped path in backticks, relative to `apps/client/public/`.
 
 ## Shipped files
 
-| Asset                                       | Source                                                                           | Author                                             | License | URL                                                                               |
-| ------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------- | ------- | --------------------------------------------------------------------------------- |
-| `assets/core/models/lantern.glb`            | glTF Sample Assets, "Lantern" (optimized: Meshopt + KTX2)                        | Microsoft (sbtron)                                 | CC0-1.0 | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern       |
-| `assets/core/models/player-placeholder.glb` | "RobotExpressive" via three.js examples (placeholder player; optimized: Meshopt) | Tomás Laulhé (Quaternius); modified by Don McCurdy | CC0-1.0 | https://github.com/mrdoob/three.js/tree/r170/examples/models/gltf/RobotExpressive |
+| Asset                                       | Source                                                                                                          | Author             | License | URL                                                                                     |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------ | ------- | --------------------------------------------------------------------------------------- |
+| `assets/core/models/lantern.glb`            | glTF Sample Assets, "Lantern" (optimized: Meshopt + KTX2)                                                       | Microsoft (sbtron) | CC0-1.0 | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern             |
+| `assets/core/models/player-placeholder.glb` | Quaternius "Ultimate Modular Men", Casual2 body (placeholder player; optimized: Meshopt)                        | Quaternius         | CC0-1.0 | https://github.com/trebeljahr/quaternius-showcase/tree/main/public/glb/modular_men      |
+| `assets/core/models/player-animations.glb`  | Quaternius "Ultimate Animated Character Pack", Casual_Male (clips only, retargeted at load; optimized: Meshopt) | Quaternius         | CC0-1.0 | https://github.com/BMOxOMB/Proyecto_ProgramacionConPatrones/tree/main/Assets/Characters |
 
 ## Fonts
 
