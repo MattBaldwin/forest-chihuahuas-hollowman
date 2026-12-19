@@ -1,5 +1,6 @@
 import { cpSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
 /** Copy the Draco and Basis decoders from three.js into public/decoders (git-ignored). */
@@ -16,7 +17,7 @@ function threeDecoders(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [threeDecoders()],
+  plugins: [react(), threeDecoders()],
   server: { port: 5173, strictPort: true },
   preview: { port: 4173, strictPort: true },
   build: {

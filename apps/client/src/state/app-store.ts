@@ -1,0 +1,51 @@
+import { createStore } from 'zustand/vanilla';
+import type { QualityLevel } from '../engine/quality';
+import type { PointerOwner, SceneId } from '../scenes/types';
+
+export interface Settings {
+  quality: QualityLevel;
+  /** Radians of camera rotation per pixel of mouse movement, × 1000. */
+  mouseSensitivity: number;
+  invertY: boolean;
+}
+
+export interface AppState {
+  scene: SceneId;
+  pointer: PointerOwner;
+  /** True while a scene transition is loading. */
+  loading: boolean;
+  /** A game code to pre-fill in the join flow (from `/join/:code`). */
+  joinCode: string | null;
+  settings: Settings;
+}
+
+export interface AppActions {
+  /** Request a scene change. Wired to the SceneManager at boot. */
+  goTo(scene: SceneId, params?: Record<string, unknown>): void;
+  setJoinCode(code: string | null): void;
+  updateSettings(patch: Partial<Settings>): void;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  quality: 'MEDIUM',
+  mouseSensitivity: 2.2,
+  invertY: false,
+};
+
+export type AppStore = ReturnType<typeof createAppStore>;
+
+export function createAppStore(initial: Partial<AppState> = {}) {
+  return createStore<AppState & AppActions>()((set) => ({
+    scene: 'MENU',
+    pointer: 'UI',
+    loading: false,
+    joinCode: null,
+    settings: DEFAULT_SETTINGS,
+    ...initial,
+    goTo: () => {
+      throw new Error('appStore.goTo called before the scene manager was bound');
+    },
+    setJoinCode: (joinCode) => set({ joinCode }),
+    updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
+  }));
+}
