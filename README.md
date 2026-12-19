@@ -1,7 +1,61 @@
 # Forest Chihuahuas: Hollowman
 
-A browser-based, third-person co-op survival horror game for 1–10 players (rated 18+). It is the sequel to *Forest Chihuahuas: The Yard Defender*.
+A browser-based, third-person co-op survival horror game for 1–10 players (rated 18+). It is the sequel to _Forest Chihuahuas: The Yard Defender_.
 
 Survive the forest. Build the camp. Earn the chihuahuas. Defeat the Hollowman.
 
-> Status: bootstrapped, not yet built. See [`bible.md`](bible.md) for the project's source of truth and the repository's issues for the build plan, starting at #1.
+> Status: early foundation work. See [`bible.md`](bible.md) for the project's source of truth and the repository's issues for the build plan.
+
+## Prerequisites
+
+- **Node.js 22 LTS** (`.nvmrc` pins it; run `nvm use`). `engines` accepts Node 22.12+ and 24.
+- **pnpm 10** (`corepack enable` picks up the version pinned in `package.json` → `packageManager`).
+
+## Getting started
+
+```sh
+corepack enable
+pnpm install
+pnpm build
+pnpm test
+```
+
+## Root commands
+
+All commands run through [Turborepo](https://turborepo.com), which caches results per package.
+
+| Command          | What it does                                                     |
+| ---------------- | ---------------------------------------------------------------- |
+| `pnpm dev`       | Starts every package's dev task (client dev server, game server) |
+| `pnpm build`     | Builds every app and package                                     |
+| `pnpm lint`      | ESLint in every package, then a Prettier check of the whole repo |
+| `pnpm typecheck` | `tsc` with `strict: true` in every package, including tests      |
+| `pnpm test`      | Vitest unit tests in every package                               |
+| `pnpm format`    | Rewrites files with Prettier                                     |
+
+Run a command in one package with a filter, for example `pnpm --filter @fch/sim test`.
+
+## Repository layout
+
+| Path                | Package         | Purpose                                                           |
+| ------------------- | --------------- | ----------------------------------------------------------------- |
+| `apps/client`       | `@fch/client`   | Browser client: Three.js renderer and React UI overlay            |
+| `apps/server`       | `@fch/server`   | Colyseus game server; a thin adapter between network and sim      |
+| `packages/sim`      | `@fch/sim`      | Deterministic, render-free ECS simulation; the only home of rules |
+| `packages/content`  | `@fch/content`  | Typed, zod-validated content definitions                          |
+| `packages/protocol` | `@fch/protocol` | Shared constants and the client/server message contract           |
+| `packages/worldgen` | `@fch/worldgen` | Seeded procedural world generation                                |
+| `packages/shared`   | `@fch/shared`   | Seeded RNG and math utilities                                     |
+| `tools/`            |                 | Build and content tooling                                         |
+| `tests/e2e/`        |                 | Playwright end-to-end tests                                       |
+| `docs/`             |                 | Architecture notes, ADRs (`docs/adr/`) and design references      |
+
+Library packages under `packages/` are internal source packages: their `exports` point at
+`src/index.ts`, and the apps bundle them (Vite for the client, a Node bundle for the server).
+Their `build` task type-checks the source without emitting files.
+
+## Rules enforced by tooling
+
+- TypeScript `strict: true` everywhere (`tsconfig.base.json`).
+- `Math.random` is a lint error in `packages/sim` and `packages/worldgen`; use the seeded RNG from `@fch/shared`.
+- Configuration comes from environment variables. See `.env.example`; never commit secrets.
