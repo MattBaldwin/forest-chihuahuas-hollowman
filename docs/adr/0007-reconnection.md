@@ -20,6 +20,7 @@ reload or crash (the page is new).
 
   Reconnecting restarts input numbering at 0, because a reloaded page starts its own sequence
   at 1. Both transitions emit `PLAYER_DISCONNECTED` / `PLAYER_RECONNECTED`.
+
 - **Server (`GameRoom`):** Colyseus does the transport side.
   - `onDrop` marks the player disconnected and calls `allowReconnection(client, window)`. The
     reserved seat still counts toward the 10-player cap.
@@ -37,7 +38,7 @@ reload or crash (the page is new).
     menu says why.
   - `GameTransport` gains `onConnectionChange` (`RECONNECTING` / `RECONNECTED`). This is an
     additive contract change: the worker transport never emits it.
-  - While reconnecting, `GameSession` holds inputs. The HUD shows *Reconnecting…*.
+  - While reconnecting, `GameSession` holds inputs. The HUD shows _Reconnecting…_.
   - On `RECONNECTED`, the session resets acks and recreates prediction from the next snapshot.
 
 ## Consequences

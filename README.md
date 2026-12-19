@@ -116,7 +116,7 @@ The client finds the server through `VITE_SERVER_URL`, which defaults to port 25
 host (see `.env.example`). If hosting or joining fails, the menu shows why: invalid code, full
 game, version mismatch or server unreachable.
 
-**Dropped connections.** If your connection drops, the game shows *Reconnecting…* and retries on
+**Dropped connections.** If your connection drops, the game shows _Reconnecting…_ and retries on
 its own (backoff up to every 5 s). The server keeps your character, idle, for 3 minutes
 (`RECONNECT_WINDOW_MS`); other players see it stand still. Reloading the tab also takes your seat
 back: the tab keeps a reconnection token in `sessionStorage`. After 3 minutes the character is
