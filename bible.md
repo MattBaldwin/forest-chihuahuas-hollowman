@@ -62,6 +62,12 @@ Two modes:
   | 4 | The Bone Orchard | Very hard | Rare–Epic | Epic |
   | 5 | Hollowheart (the Hollowman's lair) | Extreme | Epic–Legendary | Legendary |
 
+- **Exploration variety.** The forest must **never feel repetitive or boring**. Every ring mixes varied terrain and things to find:
+  - **Terrain features:** streams and rivers to cross (wading, stepping stones, fallen-log bridges), gullies and ravines to traverse, ridges, rock outcrops, bogs, deadfall.
+  - **Hollowed campsites:** other abandoned campsites whose occupants were completely hollowed. Each is assembled from modular parts, so no two look the same, and each carries environmental storytelling, loot and scare hooks.
+  - **Random encounters:** roaming enemies, ambushes at chokepoints (crossings, gully floors) and encounter events, all weighted by zone and paced so they never repeat back to back.
+
+  Generation enforces anti-repetition rules: minimum spacing between same-type points of interest, no repeated variant of a hollowed campsite within a session, and a mix of feature types along any route out of camp.
 - **Camp tiers.** Shared camp; every upgrade adds a twist:
 
   | Tier | Camp | Twist |
@@ -127,7 +133,8 @@ A **Dread** meter builds with isolation, darkness and scares, and drives visual 
     - Rarities and roles: as listed above.
     - Packages are scoped `@fch/*`.
 15. **Lore integrity:** chihuahuas speak in ALL CAPS, short and clipped. Snot Meat keeps the look-to-freeze mechanic. George's fate is never explained. The ending is the farewell at the forest's edge.
-16. **Every architectural deviation** from this bible requires a discussion issue that a human approves first.
+16. **Exploration must never feel repetitive or boring.** Varied terrain to cross and traverse (streams, gullies), hollowed campsites built from modular variants, and random encounters are required in every zone ring, and anti-repetition rules are enforced in worldgen and encounter spawning.
+17. **Every architectural deviation** from this bible requires a discussion issue that a human approves first.
 
 ## Success Criteria
 
