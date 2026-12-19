@@ -46,6 +46,9 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`)          |
 | `?stats=1`                          | Show the stats overlay (toggle with **F3**) |
 
+On the main menu, **Your name** and **Character** (one of the appearance presets, across all age
+bands) set how other players see you. In single player the test bots wear the presets.
+
 ### Controls (in game)
 
 | Input             | Action                                      |

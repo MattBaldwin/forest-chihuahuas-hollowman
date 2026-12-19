@@ -1,6 +1,8 @@
 import {
   MAX_PLAYERS,
   SERVER_TICK_HZ,
+  sanitizeAppearance,
+  type Appearance,
   TICK_MS,
   type EntityId,
   type EntityState,
@@ -45,6 +47,8 @@ export function initSim(): Promise<void> {
 
 export interface AddPlayerOptions {
   displayName: string;
+  /** How the player looks; `DEFAULT_APPEARANCE` if omitted. Sanitized here (untrusted). */
+  appearance?: Appearance;
 }
 
 /**
@@ -194,6 +198,7 @@ export function createSim(options: SimOptions): Sim {
         playerId: Player.playerId[eid] as string,
         displayName: Player.displayName[eid] as string,
         connected: Player.connected[eid] as boolean,
+        appearance: Player.appearance[eid] as Appearance,
         pitch: Look.pitch[eid] ?? 0,
         grounded,
         movement: grounded ? (Mover.mode[eid] ?? 'IDLE') : 'AIRBORNE',
@@ -249,7 +254,7 @@ export function createSim(options: SimOptions): Sim {
       inputQueues.set(eid, queue);
     },
 
-    addPlayer(playerId, { displayName }) {
+    addPlayer(playerId, { displayName, appearance }) {
       if (players.has(playerId)) throw new Error(`Player "${playerId}" is already in the sim`);
       if (players.size >= MAX_PLAYERS) throw new Error('Sim is full');
       const eid = addEntity(world);
@@ -277,6 +282,7 @@ export function createSim(options: SimOptions): Sim {
       Player.playerId[eid] = playerId;
       Player.displayName[eid] = displayName;
       Player.connected[eid] = true;
+      Player.appearance[eid] = sanitizeAppearance(appearance);
       PlayerInput.current[eid] = undefined;
       PlayerInput.lastSeq[eid] = 0;
       players.set(playerId, eid);

@@ -1,3 +1,4 @@
+import type { Appearance } from './appearance';
 import { MAX_DISPLAY_NAME_LENGTH } from './constants';
 import type { ErrorCode } from './errors';
 
@@ -15,6 +16,8 @@ export interface JoinGameOptions {
   displayName: string;
   /** Must equal `PROTOCOL_VERSION`; otherwise the server answers `VERSION_MISMATCH`. */
   protocolVersion: number;
+  /** How the player looks; sanitized by the server (`sanitizeAppearance`). Default if absent. */
+  appearance?: Appearance;
 }
 
 /**

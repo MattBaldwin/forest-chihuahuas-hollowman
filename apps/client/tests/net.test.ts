@@ -1,4 +1,5 @@
 import {
+  DEFAULT_APPEARANCE,
   DEFAULT_LOBBY_SETTINGS,
   MAX_INPUTS_PER_MESSAGE,
   PROTOCOL_VERSION,
@@ -29,6 +30,8 @@ import { ServerClock } from '../src/net/server-clock';
 import { TransportError, type ConnectionChange, type GameTransport } from '../src/net/transport';
 import { dispatchIntent, gameStore, resetGameState } from '../src/state/game-store';
 
+const ME = { displayName: 'Me', appearance: DEFAULT_APPEARANCE };
+
 function player(x: number, z = 0): EntityState {
   return {
     kind: 'PLAYER',
@@ -40,6 +43,7 @@ function player(x: number, z = 0): EntityState {
       grounded: true,
       movement: 'IDLE',
       connected: true,
+      appearance: DEFAULT_APPEARANCE,
     },
   };
 }
@@ -350,23 +354,18 @@ describe('transport selection', () => {
         terminate() {}
       },
     );
-    const local = await createTransport({ mode: 'SINGLE_PLAYER' }, 'Me', '', true);
+    const local = await createTransport({ mode: 'SINGLE_PLAYER' }, ME, '', true);
     expect(local.transport).toBeInstanceOf(WorkerTransport);
     vi.unstubAllGlobals();
     const mp = await createTransport(
       { mode: 'MULTIPLAYER', host: true },
-      'Me',
+      ME,
       '?lag=100&jitter=30',
       true,
     );
     expect(mp.transport).toBeInstanceOf(SimulatedNetworkTransport);
     expect(mp.interpolationDelayMs).toBe(130);
-    const prod = await createTransport(
-      { mode: 'MULTIPLAYER', host: true },
-      'Me',
-      '?lag=100',
-      false,
-    );
+    const prod = await createTransport({ mode: 'MULTIPLAYER', host: true }, ME, '?lag=100', false);
     expect(prod.transport).toBeInstanceOf(ColyseusTransport);
     expect(prod.interpolationDelayMs).toBe(100);
   });

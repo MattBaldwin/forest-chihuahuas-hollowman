@@ -178,6 +178,7 @@ function testRig(): { rig: CharacterRig; root: Group; animations: AnimationClip[
       jump: { clip: 'Jump', once: true },
       fall: { clip: 'Jump', holdAt: 0.5 },
     },
+    appearance: PLACEHOLDER_RIG.appearance,
   };
   return { rig, root, animations };
 }

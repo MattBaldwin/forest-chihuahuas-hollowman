@@ -5,6 +5,7 @@ import {
   TICK_MS,
   fullSnapshotMessage,
   sanitizeInputBatch,
+  type Appearance,
   type ClientMessage,
   type ServerMessage,
 } from '@fch/protocol';
@@ -15,9 +16,12 @@ import { botInput } from '../scenes/test-bots';
 export interface LocalGameOptions {
   seed: string;
   displayName: string;
+  appearance?: Appearance;
   staticWorld?: StaticWorldData;
   /** Scripted test bots (the test scene uses MAX_PLAYERS − 1). */
   bots?: number;
+  /** Looks for the bots, used in turn. */
+  botAppearances?: readonly Appearance[];
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -67,8 +71,15 @@ export class LocalGameHost {
       ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),
     });
     this.sim = sim;
-    const entityId = sim.addPlayer(LOCAL_PLAYER_ID, { displayName: this.options.displayName });
-    for (let b = 1; b <= this.bots; b++) sim.addPlayer(`bot-${b}`, { displayName: `bot-${b}` });
+    const { displayName, appearance, botAppearances = [] } = this.options;
+    const entityId = sim.addPlayer(LOCAL_PLAYER_ID, {
+      displayName,
+      ...(appearance ? { appearance } : {}),
+    });
+    for (let b = 1; b <= this.bots; b++) {
+      const look = botAppearances[(b - 1) % Math.max(1, botAppearances.length)];
+      sim.addPlayer(`bot-${b}`, { displayName: `bot-${b}`, ...(look ? { appearance: look } : {}) });
+    }
     this.send({
       type: 'WELCOME',
       protocolVersion: PROTOCOL_VERSION,

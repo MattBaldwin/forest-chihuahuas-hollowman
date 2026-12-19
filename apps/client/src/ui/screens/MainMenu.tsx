@@ -8,6 +8,7 @@ import { useState, type FormEvent } from 'react';
 import { QUALITY_LEVELS, type QualityLevel } from '../../engine/quality';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
+import { presetOptions, profileParams } from './profile';
 
 type Panel = 'NONE' | 'JOIN' | 'SETTINGS';
 
@@ -17,8 +18,10 @@ export function MainMenu() {
   const [panel, setPanel] = useState<Panel>(joinCode !== null ? 'JOIN' : 'NONE');
   const notice = useApp((s) => s.notice);
   const setNotice = useApp((s) => s.setNotice);
-  const displayName = useApp((s) => s.settings.displayName);
+  const settings = useApp((s) => s.settings);
   const updateSettings = useApp((s) => s.updateSettings);
+  const presets = presetOptions();
+  const chosen = presets.find((p) => p.id === settings.appearancePreset);
 
   return (
     <div className={styles.root} data-testid="main-menu">
@@ -40,7 +43,7 @@ export function MainMenu() {
           <input
             className="input"
             data-testid="display-name"
-            value={displayName}
+            value={settings.displayName}
             maxLength={MAX_DISPLAY_NAME_LENGTH}
             placeholder="Survivor"
             autoComplete="nickname"
@@ -48,17 +51,33 @@ export function MainMenu() {
             onChange={(e) => updateSettings({ displayName: e.target.value })}
           />
         </label>
+        <label className={styles.name}>
+          <span className={styles.label}>Character</span>
+          <select
+            data-testid="appearance-preset"
+            value={chosen?.id ?? ''}
+            onChange={(e) => updateSettings({ appearancePreset: e.target.value })}
+          >
+            {!chosen && <option value="">Default</option>}
+            {presets.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          {chosen && <span className={styles.help}>{chosen.description}</span>}
+        </label>
         <button
           className="btn"
           data-testid="menu-single-player"
-          onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER', displayName })}
+          onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER', ...profileParams(settings) })}
         >
           Single Player
         </button>
         <button
           className="btn"
           data-testid="menu-host"
-          onClick={() => goTo('LOBBY', { displayName })}
+          onClick={() => goTo('LOBBY', profileParams(settings))}
         >
           Host Game
         </button>
@@ -90,7 +109,7 @@ function JoinPanel() {
   const goTo = useApp((s) => s.goTo);
   const initial = useApp((s) => s.joinCode) ?? '';
   const setJoinCode = useApp((s) => s.setJoinCode);
-  const displayName = useApp((s) => s.settings.displayName);
+  const settings = useApp((s) => s.settings);
   const [code, setCode] = useState(initial);
   const valid = isValidGameCode(code);
   const showError = code.length >= GAME_CODE_LENGTH && !valid;
@@ -99,7 +118,7 @@ function JoinPanel() {
     e.preventDefault();
     if (!valid) return;
     setJoinCode(code);
-    goTo('LOBBY', { code, displayName });
+    goTo('LOBBY', { code, ...profileParams(settings) });
   };
 
   return (

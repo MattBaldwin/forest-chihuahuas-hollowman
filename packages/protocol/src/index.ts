@@ -2,6 +2,7 @@
  * @fch/protocol — shared constants and the typed client/server message contract.
  * Transport-agnostic: no Colyseus (or any network library) imports here.
  */
+export * from './appearance';
 export * from './constants';
 export * from './errors';
 export * from './game-code';

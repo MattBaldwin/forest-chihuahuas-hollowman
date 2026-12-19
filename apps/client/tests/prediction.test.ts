@@ -1,4 +1,4 @@
-import { emptyInput, type EntityState, type InputCommand } from '@fch/protocol';
+import { DEFAULT_APPEARANCE, emptyInput, type EntityState, type InputCommand } from '@fch/protocol';
 import type { AuthoritativeMotion, PlayerMotionState } from '@fch/sim';
 import { describe, expect, it } from 'vitest';
 import {
@@ -124,6 +124,7 @@ describe('LocalPrediction', () => {
         grounded: false,
         movement: 'AIRBORNE',
         connected: true,
+        appearance: DEFAULT_APPEARANCE,
         stamina: 42,
       },
     };

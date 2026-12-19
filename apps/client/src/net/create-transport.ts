@@ -1,5 +1,13 @@
-import { MAX_PLAYERS, TICK_MS } from '@fch/protocol';
+import {
+  MAX_PLAYERS,
+  TICK_MS,
+  normalizeDisplayName,
+  sanitizeAppearance,
+  type Appearance,
+} from '@fch/protocol';
 import { testStaticWorld } from '@fch/sim/test-arena';
+import { appearancePresets } from '@fch/content';
+import { gameContent } from '../content';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
 import type { ResumeTicket } from './resume-ticket';
@@ -39,6 +47,20 @@ export function serverUrl(
   return `${page.protocol}//${page.hostname}:2567`;
 }
 
+/** Who the local player is: what others see. */
+export interface PlayerProfile {
+  displayName: string;
+  appearance: Appearance;
+}
+
+/** The player profile carried in scene params (`displayName`, `appearance`), cleaned. */
+export function playerProfile(params: Readonly<Record<string, unknown>>): PlayerProfile {
+  return {
+    displayName: normalizeDisplayName(params.displayName),
+    appearance: sanitizeAppearance(params.appearance),
+  };
+}
+
 export interface TransportChoice {
   transport: GameTransport;
   interpolationDelayMs: number;
@@ -51,7 +73,7 @@ export interface TransportChoice {
  */
 export async function createTransport(
   launch: GameLaunch,
-  displayName: string,
+  player: PlayerProfile,
   search = globalThis.location?.search ?? '',
   dev = import.meta.env.DEV,
 ): Promise<TransportChoice> {
@@ -61,7 +83,7 @@ export async function createTransport(
     const { ColyseusTransport } = await import('./colyseus-transport');
     transport = new ColyseusTransport({
       serverUrl: serverUrl(),
-      displayName,
+      ...player,
       request:
         'resume' in launch
           ? { resume: launch.resume }
@@ -79,9 +101,11 @@ export async function createTransport(
     ]);
     const options = {
       seed: 'test-scene',
-      displayName,
+      ...player,
       staticWorld: testStaticWorld(),
       bots: MAX_PLAYERS - 1,
+      // Bots wear the presets, so the test scene shows the range of looks.
+      botAppearances: appearancePresets(gameContent()).map((p) => p.appearance),
     };
     // The worker is handed back when the game ends and reused for the next one.
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);

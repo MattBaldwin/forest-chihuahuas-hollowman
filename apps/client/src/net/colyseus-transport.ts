@@ -5,6 +5,7 @@ import {
   RECONNECT_WINDOW_MS,
   isErrorCode,
   joinGamePath,
+  type Appearance,
   type EventsMessage,
   type GameErrorResponse,
   type InputCommand,
@@ -43,6 +44,7 @@ export interface ColyseusTransportOptions {
   serverUrl: string;
   request: MultiplayerRequest;
   displayName: string;
+  appearance?: Appearance;
   /** How long to wait for WELCOME after the socket opens. */
   welcomeTimeoutMs?: number;
   /** How long the server keeps a dropped seat. */
@@ -236,9 +238,13 @@ export class ColyseusTransport implements GameTransport {
   private async requestSeat(
     request: Exclude<MultiplayerRequest, { resume: ResumeTicket }>,
   ): Promise<JoinGameResponse> {
-    const { serverUrl, displayName } = this.options;
+    const { serverUrl, displayName, appearance } = this.options;
     const path = request.host ? HOST_GAME_PATH : joinGamePath(request.code);
-    const body: JoinGameOptions = { displayName, protocolVersion: PROTOCOL_VERSION };
+    const body: JoinGameOptions = {
+      displayName,
+      protocolVersion: PROTOCOL_VERSION,
+      ...(appearance ? { appearance } : {}),
+    };
     let response: Response;
     try {
       response = await (this.options.fetch ?? fetch)(new URL(path, serverUrl), {

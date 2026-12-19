@@ -1,7 +1,6 @@
-import { normalizeDisplayName } from '@fch/protocol';
 import { Color, PerspectiveCamera, Scene } from 'three';
 import { activeGame, closeGame, openGame } from '../net/active-game';
-import { parseGameLaunch } from '../net/create-transport';
+import { parseGameLaunch, playerProfile } from '../net/create-transport';
 import { navigate } from '../router';
 import { gameStore } from '../state/game-store';
 import type { ClientScene, SceneServices } from './types';
@@ -29,7 +28,7 @@ export function createLobbyScene({ renderer, leaveGame, goTo }: SceneServices): 
     pointer: 'UI',
     async load(params = {}) {
       const launch = parseGameLaunch({ ...params, mode: 'MULTIPLAYER' });
-      const session = await openGame(launch, normalizeDisplayName(params.displayName));
+      const session = await openGame(launch, playerProfile(params));
       cleanup.push(session.onDisconnect((error) => leaveGame(error.playerMessage)));
       scene.background = new Color('#090c10');
     },

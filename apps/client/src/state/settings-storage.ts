@@ -22,6 +22,11 @@ export function parseSettings(raw: string | null): Settings {
         typeof value.displayName === 'string'
           ? value.displayName.slice(0, MAX_DISPLAY_NAME_LENGTH)
           : DEFAULT_SETTINGS.displayName,
+      // An unknown preset ID is harmless: it falls back to the default look when resolved.
+      appearancePreset:
+        typeof value.appearancePreset === 'string'
+          ? value.appearancePreset
+          : DEFAULT_SETTINGS.appearancePreset,
     };
   } catch {
     return DEFAULT_SETTINGS;

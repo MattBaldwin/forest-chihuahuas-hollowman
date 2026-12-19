@@ -1,4 +1,5 @@
 import {
+  DEFAULT_APPEARANCE,
   PROTOCOL_VERSION,
   emptyInput,
   type EntityState,
@@ -281,6 +282,7 @@ describe('GameSession across a reconnect', () => {
       grounded: true,
       movement: 'IDLE',
       connected: true,
+      appearance: DEFAULT_APPEARANCE,
     },
   });
   const snap = (tick: number, x: number, ack: number): SnapshotMessage => ({

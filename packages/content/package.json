@@ -16,6 +16,7 @@
     "content:index": "tsx scripts/content-index.ts"
   },
   "dependencies": {
+    "@fch/protocol": "workspace:*",
     "zod": "^4.6.7"
   }
 }
