@@ -8,7 +8,13 @@ const DETERMINISTIC_PACKAGES = ['packages/sim/**/*.ts', 'packages/worldgen/**/*.
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/node_modules/**', '**/.turbo/**', '**/coverage/**'],
+    ignores: [
+      '**/dist/**',
+      '**/node_modules/**',
+      '**/.turbo/**',
+      '**/coverage/**',
+      '**/public/decoders/**',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

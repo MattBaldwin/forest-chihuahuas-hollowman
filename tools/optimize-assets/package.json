@@ -1,0 +1,27 @@
+{
+  "name": "@fch/tools-optimize-assets",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Compresses source glTF models (Meshopt) and textures (KTX2) into the client's public assets.",
+  "scripts": {
+    "optimize": "tsx src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "fetch-sources": "tsx src/fetch-sources.ts",
+    "check": "tsx src/check-assets.ts"
+  },
+  "dependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "jpeg-js": "^0.4.4",
+    "ktx2-encoder": "0.6.0",
+    "meshoptimizer": "^1.3.0",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/pngjs": "^6.0.5"
+  }
+}

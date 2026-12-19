@@ -1,6 +1,22 @@
-import { defineConfig } from 'vite';
+import { cpSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
+
+/** Copy the Draco and Basis decoders from three.js into public/decoders (git-ignored). */
+function threeDecoders(): Plugin {
+  const copy = () => {
+    const from = (p: string) =>
+      fileURLToPath(new URL(`node_modules/three/examples/jsm/libs/${p}`, import.meta.url));
+    const to = (p: string) => fileURLToPath(new URL(`public/decoders/${p}`, import.meta.url));
+    mkdirSync(to(''), { recursive: true });
+    cpSync(from('draco/gltf'), to('draco'), { recursive: true });
+    cpSync(from('basis'), to('basis'), { recursive: true });
+  };
+  return { name: 'fch-three-decoders', buildStart: copy, configureServer: copy };
+}
 
 export default defineConfig({
+  plugins: [threeDecoders()],
   server: { port: 5173, strictPort: true },
   preview: { port: 4173, strictPort: true },
   build: {

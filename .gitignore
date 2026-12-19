@@ -11,3 +11,9 @@ playwright-report/
 blob-report/
 .DS_Store
 *.tsbuildinfo
+# Fetched asset sources (see assets-src/README.md)
+assets-src/*
+!assets-src/sources.json
+!assets-src/README.md
+# Copied from three/examples at dev/build time
+apps/client/public/decoders/

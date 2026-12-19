@@ -6,3 +6,4 @@ docs/design/art-direction.html
 bible.md
 CLAUDE.md
 packages/content/src/generated
+apps/client/src/assets/manifest.generated.json

@@ -1,0 +1,56 @@
+import { Document, NodeIO } from '@gltf-transform/core';
+import { PNG } from 'pngjs';
+import { describe, expect, it } from 'vitest';
+import {
+  classify,
+  createIO,
+  decodeRaw,
+  fitImage,
+  halveImage,
+  optimizeModel,
+} from '../src/optimize';
+
+describe('classify', () => {
+  it('maps source extensions to outputs', () => {
+    expect(classify('a/b.GLB')).toEqual({ kind: 'model', outExt: '.glb' });
+    expect(classify('a/b.gltf')).toEqual({ kind: 'model', outExt: '.glb' });
+    expect(classify('a/b.png')).toEqual({ kind: 'texture', outExt: '.ktx2' });
+    expect(classify('a/b.ogg')).toEqual({ kind: 'copy', outExt: '.ogg' });
+  });
+});
+
+describe('images', () => {
+  it('decodes PNG and halves with a box filter', async () => {
+    const png = new PNG({ width: 4, height: 2 });
+    png.data.fill(200);
+    const img = await decodeRaw(new Uint8Array(PNG.sync.write(png)));
+    expect([img.width, img.height]).toEqual([4, 2]);
+    const half = halveImage(img);
+    expect([half.width, half.height]).toEqual([2, 1]);
+    expect(half.data[0]).toBe(200);
+    expect(fitImage(img, 1)).toMatchObject({ width: 1, height: 1 });
+    await expect(decodeRaw(new Uint8Array([1, 2, 3, 4]))).rejects.toThrow(/Unsupported/);
+  });
+});
+
+describe('optimizeModel', () => {
+  it('writes a Meshopt-compressed GLB', async () => {
+    const doc = new Document();
+    const buffer = doc.createBuffer();
+    const positions = new Float32Array(3 * 300).map((_, i) => (i * 37) % 11);
+    const accessor = doc.createAccessor().setType('VEC3').setArray(positions).setBuffer(buffer);
+    const prim = doc.createPrimitive().setAttribute('POSITION', accessor);
+    const mesh = doc.createMesh().addPrimitive(prim);
+    doc.createScene().addChild(doc.createNode().setMesh(mesh));
+    const input = await new NodeIO().writeBinary(doc);
+    const io = await createIO();
+    const output = await optimizeModel(io, input, { skipTextures: true });
+    const out = await io.readBinary(output);
+    expect(
+      out
+        .getRoot()
+        .listExtensionsUsed()
+        .map((e) => e.extensionName),
+    ).toContain('EXT_meshopt_compression');
+  });
+});
