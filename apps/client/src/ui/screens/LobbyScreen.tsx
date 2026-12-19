@@ -106,6 +106,13 @@ export function LobbyView({ lobby, code, me }: LobbyViewProps) {
         </button>
         <button
           className="btn"
+          onClick={() => goTo('BUILDER', { returnTo: 'LOBBY' })}
+          data-testid="lobby-character"
+        >
+          Change character
+        </button>
+        <button
+          className="btn"
           data-testid="lobby-ready"
           aria-pressed={self?.ready ?? false}
           onClick={() => dispatchIntent({ type: 'SET_READY', ready: !(self?.ready ?? false) })}

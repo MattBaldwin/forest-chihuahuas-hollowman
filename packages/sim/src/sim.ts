@@ -100,6 +100,11 @@ export interface Sim {
   addPlayer(playerId: string, options: AddPlayerOptions): EntityId;
   removePlayer(playerId: string): void;
   /**
+   * Change a player's look. `appearance` is untrusted: invalid fields keep their current value.
+   * Callers decide when this is allowed (the lobby only allows it before the game starts).
+   */
+  setPlayerAppearance(playerId: string, appearance: unknown): void;
+  /**
    * Mark a player's connection lost or restored. A disconnected player keeps their entity and
    * every component, but stands idle and ignores input. Reconnecting restarts input numbering
    * (the client may be a fresh page), so the next command may have any seq above 0.
@@ -301,6 +306,12 @@ export function createSim(options: SimOptions): Sim {
       }
       removeEntity(world, eid);
       events.emit({ type: 'PLAYER_LEFT', tick, playerId, entityId: eid });
+    },
+
+    setPlayerAppearance(playerId, appearance) {
+      const eid = players.get(playerId);
+      if (eid === undefined) return;
+      Player.appearance[eid] = sanitizeAppearance(appearance, Player.appearance[eid] as Appearance);
     },
 
     setPlayerConnected(playerId, connected) {

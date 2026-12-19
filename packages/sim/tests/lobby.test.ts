@@ -1,4 +1,4 @@
-import { DEFAULT_LOBBY_SETTINGS, MAX_PLAYERS } from '@fch/protocol';
+import { DEFAULT_APPEARANCE, DEFAULT_LOBBY_SETTINGS, MAX_PLAYERS } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { Lobby, lateJoinOpen } from '../src/lobby';
 
@@ -102,6 +102,16 @@ describe('Lobby', () => {
     ).toEqual({ ok: true });
     expect(lobby.handleIntent('a', { type: 'START_GAME' })).toEqual({ ok: true });
     expect(lobby.handleIntent('a', { type: 'CHAT', text: 'hi' })).toBeNull();
+  });
+
+  it('allows appearance changes only before the start', () => {
+    const lobby = lobbyWith('a', 'b');
+    const change = { type: 'SET_APPEARANCE', appearance: DEFAULT_APPEARANCE } as const;
+    expect(lobby.handleIntent('b', change)).toEqual({ ok: true });
+    expect(lobby.changeAppearance('ghost')).toEqual({ ok: false, reason: 'UNKNOWN_PLAYER' });
+    lobby.setReady('a', true);
+    lobby.start('a');
+    expect(lobby.handleIntent('b', change)).toEqual({ ok: false, reason: 'ALREADY_STARTED' });
   });
 
   it('closes to new players when full, or late after the start', () => {

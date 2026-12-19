@@ -230,6 +230,9 @@ export class GameRoom extends Room {
     };
     if (!outcome) result.reason = intent ? 'UNSUPPORTED_INTENT' : 'INVALID_MESSAGE';
     else if (!outcome.ok) result.reason = outcome.reason;
+    else if (intent?.type === 'SET_APPEARANCE') {
+      this.sim?.setPlayerAppearance(client.sessionId, intent.appearance);
+    }
     client.send(result.type, result);
     this.publishLobby();
   }

@@ -1,4 +1,6 @@
+import { DEFAULT_APPEARANCE, MAX_HEIGHT_M } from '@fch/protocol';
 import { describe, expect, it, vi } from 'vitest';
+import { presetAppearance } from '../src/characters/presets';
 import { DEFAULT_SETTINGS, createAppStore } from '../src/state/app-store';
 import {
   INITIAL_GAME_STATE,
@@ -73,6 +75,7 @@ describe('settings storage', () => {
       mouseSensitivity: 3,
       invertY: true,
       displayName: 'Ana',
+      appearance: DEFAULT_SETTINGS.appearance,
       appearancePreset: DEFAULT_SETTINGS.appearancePreset,
     });
     expect(
@@ -83,6 +86,28 @@ describe('settings storage', () => {
     );
     expect(parseSettings(JSON.stringify({ displayName: 'x'.repeat(99) })).displayName).toHaveLength(
       24,
+    );
+  });
+
+  it('keeps the built look, sanitized, and migrates preset-only settings', () => {
+    const look = { ...DEFAULT_APPEARANCE, ageBand: 'ELDERLY', skinTone: '#ABCDEF', height: 7 };
+    const parsed = parseSettings(JSON.stringify({ appearance: look, appearancePreset: null }));
+    expect(parsed.appearancePreset).toBeNull();
+    expect(parsed.appearance).toMatchObject({
+      ageBand: 'ELDERLY',
+      skinTone: '#abcdef',
+      height: MAX_HEIGHT_M,
+    });
+    // Saved before the builder existed: the look comes from the preset.
+    const old = parseSettings('{"appearancePreset":"appearance-preset.retired-trapper"}');
+    expect(old.appearance).toEqual(presetAppearance('appearance-preset.retired-trapper'));
+    expect(old.appearance.ageBand).toBe('ELDERLY');
+    expect(parseSettings('{"appearancePreset":"appearance-preset.gone"}').appearance).toEqual(
+      DEFAULT_APPEARANCE,
+    );
+    // The default look is the default preset's.
+    expect(DEFAULT_SETTINGS.appearance).toEqual(
+      presetAppearance(DEFAULT_SETTINGS.appearancePreset),
     );
   });
 });

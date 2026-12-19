@@ -173,6 +173,16 @@ export class Lobby {
     return OK;
   }
 
+  /**
+   * Whether a player may change their look: only in the lobby (once the game starts, the
+   * character is fixed). The look itself lives in the sim (`Sim.setPlayerAppearance`).
+   */
+  changeAppearance(playerId: string): LobbyResult {
+    if (!this.has(playerId)) return refuse('UNKNOWN_PLAYER');
+    if (this.phaseValue !== 'LOBBY') return refuse('ALREADY_STARTED');
+    return OK;
+  }
+
   /** Apply a lobby intent from a player. Returns null if the intent is not a lobby intent. */
   handleIntent(playerId: string, intent: Intent): LobbyResult | null {
     switch (intent.type) {
@@ -182,6 +192,8 @@ export class Lobby {
         return this.updateSettings(playerId, intent.settings);
       case 'START_GAME':
         return this.start(playerId);
+      case 'SET_APPEARANCE':
+        return this.changeAppearance(playerId);
       default:
         return null;
     }

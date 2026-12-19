@@ -1,4 +1,5 @@
 import { useApp } from './app-context';
+import { BuilderScreen } from './screens/BuilderScreen';
 import { GameHud } from './screens/GameHud';
 import { LobbyScreen } from './screens/LobbyScreen';
 import { MainMenu } from './screens/MainMenu';
@@ -14,7 +15,7 @@ export function App() {
     case 'LOBBY':
       return <LobbyScreen />;
     case 'BUILDER':
-      return <Placeholder title="Character" detail="The character builder arrives later." />;
+      return <BuilderScreen />;
     case 'GAME':
       return <GameHud />;
     case 'ENDING':

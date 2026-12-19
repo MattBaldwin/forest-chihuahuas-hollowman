@@ -42,7 +42,8 @@ export interface ClientScene {
   load(params?: Readonly<Record<string, unknown>>): Promise<void>;
   enter?(params: Readonly<Record<string, unknown>>): void;
   frame(frame: FrameContext): void;
-  exit?(): void;
+  /** Leaving for scene `next` (e.g. so a connection can be kept for the scenes that adopt it). */
+  exit?(next: SceneId): void;
   /** Release everything load() acquired. */
   unload(): void;
 }

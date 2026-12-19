@@ -60,12 +60,17 @@ async function boot(): Promise<void> {
     },
     SCENE_FACTORIES,
   );
-  scenes.onChange(({ id, pointer }) => store.setState({ scene: id, pointer, loading: false }));
+  scenes.onChange(({ id, pointer, params }) =>
+    store.setState({ scene: id, pointer, sceneParams: params, loading: false }),
+  );
   store.setState({
     goTo: (scene, sceneParams) => {
       store.setState({ loading: true });
-      // The lobby owns /join/{CODE} (#20); every other scene lives at /.
-      if (scene !== 'LOBBY') navigate({ name: 'MENU' });
+      // The lobby owns /join/{CODE} (#20), also while its player is in the character builder;
+      // every other scene lives at /.
+      const inLobby =
+        scene === 'LOBBY' || (scene === 'BUILDER' && sceneParams?.returnTo === 'LOBBY');
+      if (!inLobby) navigate({ name: 'MENU' });
       if (scene !== 'MENU') store.setState({ notice: null });
       scenes.goTo(scene, sceneParams).catch((error: unknown) => {
         // A scene failed to load (e.g. the server rejected the join): back to the menu.

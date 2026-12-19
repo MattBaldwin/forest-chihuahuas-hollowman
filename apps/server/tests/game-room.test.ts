@@ -2,6 +2,7 @@ import { Writable } from 'node:stream';
 import { Client, type Room as ClientRoom } from '@colyseus/sdk';
 import { matchMaker } from '@colyseus/core';
 import {
+  DEFAULT_APPEARANCE,
   DEFAULT_LOBBY_SETTINGS,
   GAME_CODE_ALPHABET,
   HOST_GAME_PATH,
@@ -462,6 +463,21 @@ describe('GameRoom messages', () => {
     room.send('INPUT', 'garbage');
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(serverRoom(code).game.lastProcessedInput(welcome.playerId)).toBe(0);
+  });
+
+  it("changes a player's look in the lobby, but not after the start", async () => {
+    const { code, room, welcome } = await host();
+    const sim = serverRoom(code).game;
+    const lookOf = () => sim.snapshot().entities[welcome.entityId]?.player?.appearance;
+    const teen = { ...DEFAULT_APPEARANCE, ageBand: 'TEEN' as const, skinTone: '#123456' };
+    const id = intent(room, { type: 'SET_APPEARANCE', appearance: teen });
+    expect(await resultOf(room, id)).toMatchObject({ ok: true });
+    expect(lookOf()).toMatchObject({ ageBand: 'TEEN', skinTone: '#123456' });
+
+    await startGame(code, room);
+    const late = intent(room, { type: 'SET_APPEARANCE', appearance: DEFAULT_APPEARANCE });
+    expect(await resultOf(room, late)).toMatchObject({ ok: false, reason: 'ALREADY_STARTED' });
+    expect(lookOf()?.ageBand).toBe('TEEN');
   });
 
   it('answers every intent so clients never hang', async () => {

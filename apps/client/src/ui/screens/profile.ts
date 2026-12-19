@@ -1,5 +1,5 @@
 import { appearancePresets, resolveText } from '@fch/content';
-import { DEFAULT_APPEARANCE, type AgeBand, type Appearance } from '@fch/protocol';
+import type { AgeBand, Appearance } from '@fch/protocol';
 import { gameContent } from '../../content';
 import type { Settings } from '../../state/app-store';
 
@@ -13,6 +13,9 @@ export const AGE_BAND_LABELS: Readonly<Record<AgeBand, string>> = {
 
 export interface PresetOption {
   id: string;
+  /** The preset's name alone. */
+  name: string;
+  /** Name and age band, for lists. */
   label: string;
   description: string;
 }
@@ -21,21 +24,16 @@ export interface PresetOption {
 export function presetOptions(): PresetOption[] {
   return appearancePresets(gameContent()).map((p) => ({
     id: p.id,
+    name: resolveText(p.name),
     label: `${resolveText(p.name)} (${AGE_BAND_LABELS[p.appearance.ageBand]})`,
     description: resolveText(p.description),
   }));
-}
-
-/** The look for a preset ID; the default look if the ID is unknown (e.g. removed content). */
-export function presetAppearance(id: string): Appearance {
-  const preset = appearancePresets(gameContent()).find((p) => p.id === id);
-  return preset?.appearance ?? DEFAULT_APPEARANCE;
 }
 
 /** Scene params describing the local player, from their settings. */
 export function profileParams(settings: Settings): { displayName: string; appearance: Appearance } {
   return {
     displayName: settings.displayName,
-    appearance: presetAppearance(settings.appearancePreset),
+    appearance: settings.appearance,
   };
 }

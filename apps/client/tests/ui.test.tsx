@@ -74,6 +74,7 @@ describe('lobby screen', () => {
     expect(html).toContain('data-ready="false" data-connected="false"');
     expect(html).toContain('Reconnecting');
     expect(html).toContain('<option value="HARD" selected="">Hard</option>');
+    expect(html).toContain('data-testid="lobby-character"');
   });
 
   it('gives the host settings and a start button that needs a ready player', () => {

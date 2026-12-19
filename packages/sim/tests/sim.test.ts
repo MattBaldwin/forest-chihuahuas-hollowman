@@ -351,4 +351,26 @@ describe('player appearance', () => {
     sim.setPlayerConnected('t', true);
     expect(sim.snapshot().entities[teen]?.player?.appearance.ageBand).toBe('TEEN');
   });
+
+  it('changes a look, keeping the current value for invalid fields', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    const eid = sim.addPlayer('p', {
+      displayName: 'P',
+      appearance: { ...DEFAULT_APPEARANCE, ageBand: 'ELDERLY', skinTone: '#aabbcc' },
+    });
+    sim.setPlayerAppearance('p', {
+      ...DEFAULT_APPEARANCE,
+      ageBand: 'TEEN',
+      skinTone: 'not a colour',
+      hair: { style: 'BUN', color: '#010203' },
+    });
+    expect(sim.snapshot().entities[eid]?.player?.appearance).toMatchObject({
+      ageBand: 'TEEN',
+      skinTone: '#aabbcc',
+      hair: { style: 'BUN', color: '#010203' },
+    });
+    sim.setPlayerAppearance('p', null);
+    expect(sim.snapshot().entities[eid]?.player?.appearance.ageBand).toBe('TEEN');
+    sim.setPlayerAppearance('ghost', DEFAULT_APPEARANCE); // unknown: ignored
+  });
 });
