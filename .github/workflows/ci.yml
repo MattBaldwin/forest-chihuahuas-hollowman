@@ -48,3 +48,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - run: pnpm build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the server image
+        run: docker build -f apps/server/Dockerfile --build-arg GIT_SHA=${{ github.sha }} -t fch-server .
+      - name: Run it and check /health
+        run: |
+          docker run -d --name fch-server -p 2567:2567 fch-server
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:2567/health; then break; fi
+            sleep 1
+          done
+          curl -fsS http://localhost:2567/health | grep '"status":"ok"'
+          docker stop fch-server
+          test "$(docker inspect --format '{{.State.ExitCode}}' fch-server)" = 0
+          docker logs fch-server
