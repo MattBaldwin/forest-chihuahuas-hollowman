@@ -58,14 +58,20 @@ export async function createTransport(
     });
     delay = INTERPOLATION_DELAY_MS;
   } else {
-    // The in-game test scene: the local player plus scripted bots in the test arena.
-    const { LocalTransport } = await import('./local-transport');
-    transport = new LocalTransport({
+    // Single player: the sim in a Web Worker. Still the test scene for now: the local player
+    // plus scripted bots in the test arena.
+    const [{ WorkerTransport }, { releaseSimWorker, takeSimWorker }] = await Promise.all([
+      import('./worker-transport'),
+      import('./sim-worker-pool'),
+    ]);
+    const options = {
       seed: 'test-scene',
       displayName,
       staticWorld: testStaticWorld(),
       bots: MAX_PLAYERS - 1,
-    });
+    };
+    // The worker is handed back when the game ends and reused for the next one.
+    transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);
     delay = TICK_MS;
   }
   const conditions = dev ? parseNetworkConditions(search) : null;

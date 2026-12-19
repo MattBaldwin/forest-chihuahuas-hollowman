@@ -8,6 +8,9 @@ import { hasWebGL2, showWebGL2Unavailable } from './engine/webgl';
 import { TransportError } from './net/transport';
 import { navigate, parseRoute } from './router';
 import { SCENE_FACTORIES } from './scenes';
+import { GAME_SCENE_ASSETS } from './scenes/game-scene';
+import { warmSimWorker } from './net/sim-worker-pool';
+import { preloadFonts } from './ui/fonts';
 import { SceneManager } from './scenes/scene-manager';
 import { createAppStore } from './state/app-store';
 import { loadSettings, saveSettings } from './state/settings-storage';
@@ -79,6 +82,18 @@ async function boot(): Promise<void> {
   }
   await scenes.goTo('MENU');
   loading.hide();
+
+  // Single player must work with the network gone once the page has loaded, so load what it
+  // needs in the background now: the sim worker (with its physics WASM), the sim for local
+  // prediction, the transport code and the game scene's assets (kept resident).
+  const prepareSinglePlayer = () => {
+    warmSimWorker();
+    void preloadFonts();
+    void import('@fch/sim').then((sim) => sim.initSim());
+    void import('./net/worker-transport');
+    for (const ref of GAME_SCENE_ASSETS) void assets.acquire(ref).catch(() => undefined);
+  };
+  setTimeout(prepareSinglePlayer, 0);
 
   const loop = new RenderLoop(({ dt, now }) => {
     scenes.frame({ dt, now });

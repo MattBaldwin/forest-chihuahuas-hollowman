@@ -93,6 +93,13 @@ The image runs a single self-contained bundle (`dist/main.js`, built by esbuild)
 as the `node` user, with a Docker `HEALTHCHECK` on `/health`. CI builds the image and checks
 `/health` on every PR.
 
+### Single player
+
+**Single Player** needs no server. The same sim runs in a Web Worker in the browser and talks to
+the client with the same protocol messages as multiplayer. Once the page has loaded, it keeps
+working with the network disconnected: the worker, the sim, fonts and game assets are loaded in
+the background at startup.
+
 ### Playing multiplayer locally
 
 1. Start the server: `pnpm --filter @fch/server dev`.

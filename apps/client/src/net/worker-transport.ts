@@ -1,0 +1,149 @@
+import type {
+  ClientMessage,
+  EventsMessage,
+  InputCommand,
+  Intent,
+  IntentMessage,
+  IntentResultMessage,
+  SnapshotMessage,
+  WelcomeMessage,
+} from '@fch/protocol';
+import { Emitter } from './emitter';
+import type { LocalGameOptions } from './local-host';
+import { TransportError, type GameTransport } from './transport';
+import type { FromWorker, ToWorker } from './worker/messages';
+
+/** The part of a `Worker` the transport uses (a fake in tests). */
+export interface WorkerPort {
+  postMessage(message: ToWorker): void;
+  addEventListener(type: 'message', listener: (event: MessageEvent<FromWorker>) => void): void;
+  addEventListener(type: 'error', listener: (event: ErrorEvent) => void): void;
+  removeEventListener(type: 'message', listener: (event: MessageEvent<FromWorker>) => void): void;
+  removeEventListener(type: 'error', listener: (event: ErrorEvent) => void): void;
+  terminate(): void;
+}
+
+let nextGameId = 1;
+
+/**
+ * Single player: the same sim, hosted in a Web Worker, behind the same `GameTransport`
+ * interface and protocol messages as multiplayer. Nothing above the transport can tell the
+ * difference. Works with no network once the worker has loaded.
+ */
+export class WorkerTransport implements GameTransport {
+  private readonly worker: WorkerPort;
+  private readonly options: LocalGameOptions;
+  private readonly release: (worker: WorkerPort) => void;
+  private readonly gameId = nextGameId++;
+  private readonly onMessage = (event: MessageEvent<FromWorker>) => this.receive(event.data);
+  private readonly onError = (event: ErrorEvent) => this.fail(String(event.message));
+  private nextRequestId = 1;
+  private closed = false;
+  private welcome: ((message: WelcomeMessage) => void) | null = null;
+  private failure: ((error: TransportError) => void) | null = null;
+  private readonly snapshots = new Emitter<SnapshotMessage>();
+  private readonly events = new Emitter<EventsMessage>();
+  private readonly intentResults = new Emitter<IntentResultMessage>();
+  private readonly disconnects = new Emitter<TransportError>();
+
+  /**
+   * `release` hands the worker back when the game ends (the pool keeps it for the next game,
+   * which also keeps single player working offline); by default it is terminated.
+   */
+  constructor(
+    worker: WorkerPort,
+    options: LocalGameOptions,
+    release: (worker: WorkerPort) => void = (w) => w.terminate(),
+  ) {
+    this.worker = worker;
+    this.options = options;
+    this.release = release;
+    worker.addEventListener('message', this.onMessage);
+    worker.addEventListener('error', this.onError);
+  }
+
+  connect(): Promise<WelcomeMessage> {
+    return new Promise((resolve, reject) => {
+      this.welcome = resolve;
+      this.failure = reject;
+      this.worker.postMessage({ type: 'START', gameId: this.gameId, options: this.options });
+    });
+  }
+
+  sendInput(commands: readonly InputCommand[]): void {
+    if (commands.length > 0 && !this.closed) {
+      this.post({ type: 'INPUT', commands: [...commands] });
+    }
+  }
+
+  sendIntent(intent: Intent): number {
+    const message: IntentMessage = { type: 'INTENT', requestId: this.nextRequestId++, intent };
+    if (!this.closed) this.post(message);
+    return message.requestId;
+  }
+
+  onSnapshot(handler: (message: SnapshotMessage) => void): () => void {
+    return this.snapshots.on(handler);
+  }
+
+  onEvent(handler: (message: EventsMessage) => void): () => void {
+    return this.events.on(handler);
+  }
+
+  onIntentResult(handler: (message: IntentResultMessage) => void): () => void {
+    return this.intentResults.on(handler);
+  }
+
+  onDisconnect(handler: (error: TransportError) => void): () => void {
+    return this.disconnects.on(handler);
+  }
+
+  disconnect(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.worker.postMessage({ type: 'STOP', gameId: this.gameId });
+    this.worker.removeEventListener('message', this.onMessage);
+    this.worker.removeEventListener('error', this.onError);
+    this.release(this.worker);
+  }
+
+  private post(message: ClientMessage): void {
+    this.worker.postMessage({ type: 'CLIENT', gameId: this.gameId, message });
+  }
+
+  private receive(data: FromWorker): void {
+    if (this.closed || data.type === 'READY' || data.gameId !== this.gameId) return;
+    if (data.type === 'FATAL') {
+      this.fail(data.message);
+      return;
+    }
+    const message = data.message;
+    switch (message.type) {
+      case 'WELCOME':
+        this.welcome?.(message);
+        this.welcome = this.failure = null;
+        break;
+      case 'SNAPSHOT':
+        this.snapshots.emit(message);
+        break;
+      case 'EVENTS':
+        this.events.emit(message);
+        break;
+      case 'INTENT_RESULT':
+        this.intentResults.emit(message);
+        break;
+      default:
+        break; // ERROR: not sent by the local host
+    }
+  }
+
+  private fail(detail: string): void {
+    const error = new TransportError('INTERNAL', detail);
+    if (this.failure) {
+      this.failure(error);
+      this.welcome = this.failure = null;
+    } else {
+      this.disconnects.emit(error);
+    }
+  }
+}

@@ -17,7 +17,7 @@ import { Emitter } from '../src/net/emitter';
 import { EntityMirror } from '../src/net/entity-mirror';
 import { GameSession } from '../src/net/game-session';
 import { InputSender, MAX_PENDING_INPUTS } from '../src/net/input-sender';
-import { LocalTransport } from '../src/net/local-transport';
+import { WorkerTransport } from '../src/net/worker-transport';
 import {
   SimulatedNetworkTransport,
   parseNetworkConditions,
@@ -328,8 +328,17 @@ describe('transport selection', () => {
   });
 
   it('wraps transports in the simulator only in dev with conditions set', async () => {
+    vi.stubGlobal(
+      'Worker',
+      class {
+        addEventListener() {}
+        postMessage() {}
+        terminate() {}
+      },
+    );
     const local = await createTransport({ mode: 'SINGLE_PLAYER' }, 'Me', '', true);
-    expect(local.transport).toBeInstanceOf(LocalTransport);
+    expect(local.transport).toBeInstanceOf(WorkerTransport);
+    vi.unstubAllGlobals();
     const mp = await createTransport(
       { mode: 'MULTIPLAYER', host: true },
       'Me',
