@@ -46,6 +46,11 @@ const playerInput = () => ({
   lastSeq: [] as number[],
 });
 
+/** A kinematic character capsule driven by the character controller (see physics/). */
+const characterBody = () => ({
+  grounded: [] as boolean[],
+});
+
 export function createComponents() {
   return {
     Transform: transform(),
@@ -53,6 +58,7 @@ export function createComponents() {
     Kind: kind(),
     Player: player(),
     PlayerInput: playerInput(),
+    CharacterBody: characterBody(),
   };
 }
 

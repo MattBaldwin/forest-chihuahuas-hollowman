@@ -3,7 +3,8 @@
  * `defineSystem(...)` and append it to this array (order is decided by each
  * system's `stage` and `order`, not by its position here).
  */
+import { characterMotorSystem, physicsStepSystem } from './character-motor';
 import { inputSystem } from './input';
 import type { SystemDef } from './types';
 
-export const SYSTEMS: readonly SystemDef[] = [inputSystem];
+export const SYSTEMS: readonly SystemDef[] = [inputSystem, characterMotorSystem, physicsStepSystem];

@@ -3,6 +3,7 @@ import type { GameMode, InputCommand } from '@fch/protocol';
 import type { World } from 'bitecs';
 import type { Components } from '../components';
 import type { EventBus } from '../events';
+import type { PhysicsWorld } from '../physics/physics-world';
 
 /** The bitecs world, carrying this sim's component stores. */
 export type SimWorld = World<{ c: Components }>;
@@ -32,6 +33,8 @@ export interface SimContext {
   /** Fixed timestep, seconds. */
   readonly dt: number;
   readonly events: EventBus;
+  /** Rapier world with static colliders and character bodies. */
+  readonly physics: PhysicsWorld;
   /** Pending input commands per player entity, sorted by seq. Owned by the input system. */
   readonly inputQueues: Map<number, InputCommand[]>;
 }
@@ -46,7 +49,7 @@ export interface SystemDef {
    * `rng` is this system's own seeded stream (forked from the sim seed by name),
    * so adding randomness to one system never shifts another's sequence.
    */
-  setup(init: { rng: Rng; world: SimWorld }): (ctx: SimContext) => void;
+  setup(init: { rng: Rng; world: SimWorld; physics: PhysicsWorld }): (ctx: SimContext) => void;
 }
 
 export function defineSystem(def: SystemDef): SystemDef {
