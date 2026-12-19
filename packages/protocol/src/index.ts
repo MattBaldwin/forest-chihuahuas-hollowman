@@ -1,2 +1,11 @@
-/** @fch/protocol — Shared constants and the typed client/server message contract. */
-export const PACKAGE_NAME = '@fch/protocol';
+/**
+ * @fch/protocol — shared constants and the typed client/server message contract.
+ * Transport-agnostic: no Colyseus (or any network library) imports here.
+ */
+export * from './constants';
+export * from './errors';
+export * from './game-code';
+export * from './input';
+export * from './intent';
+export * from './messages';
+export * from './snapshot';

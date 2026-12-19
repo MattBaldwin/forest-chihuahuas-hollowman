@@ -1,0 +1,112 @@
+import type { ErrorCode } from './errors';
+import type { InputCommand } from './input';
+import type { Intent } from './intent';
+import type { EntityId, EntityState, WorldSnapshot } from './snapshot';
+import type { GameMode, Phase } from './constants';
+
+/* ------------------------------------------------------------------ *
+ * Client → server
+ * ------------------------------------------------------------------ */
+
+/** A batch of the most recent unacknowledged inputs (resent until acked, for loss tolerance). */
+export interface InputMessage {
+  type: 'INPUT';
+  commands: InputCommand[];
+}
+
+export interface IntentMessage {
+  type: 'INTENT';
+  /** Client-chosen id echoed in the matching `INTENT_RESULT`. */
+  requestId: number;
+  intent: Intent;
+}
+
+export type ClientMessage = InputMessage | IntentMessage;
+export type ClientMessageType = ClientMessage['type'];
+
+/* ------------------------------------------------------------------ *
+ * Server → client
+ * ------------------------------------------------------------------ */
+
+/** First message after joining. */
+export interface WelcomeMessage {
+  type: 'WELCOME';
+  protocolVersion: number;
+  playerId: string;
+  /** The entity this client controls. */
+  entityId: EntityId;
+  mode: GameMode;
+  /** Game code (multiplayer) or null (single player). */
+  code: string | null;
+  seed: string;
+  tick: number;
+}
+
+/**
+ * Authoritative state. With `baseTick === null` this is a full snapshot; otherwise
+ * `entities` holds only entities added or changed since `baseTick`, and `removed`
+ * lists ids that no longer exist. `ack` is the last input `seq` the server applied
+ * for this client (drives prediction/reconciliation).
+ */
+export interface SnapshotMessage {
+  type: 'SNAPSHOT';
+  tick: number;
+  timeMs: number;
+  phase: Phase;
+  baseTick: number | null;
+  ack: number;
+  entities: Record<EntityId, EntityState>;
+  removed: EntityId[];
+}
+
+/**
+ * Domain events emitted by the sim (for effects, audio, UI). Extend by adding entries
+ * to `SimEventPayloads`; the key is the event `type`.
+ */
+export interface SimEventPayloads {
+  PLAYER_JOINED: { playerId: string; entityId: EntityId };
+  PLAYER_LEFT: { playerId: string; entityId: EntityId };
+  ENTITY_DAMAGED: { entityId: EntityId; sourceId: EntityId | null; amount: number };
+  PHASE_CHANGED: { from: Phase; to: Phase; day: number };
+}
+export type SimEventType = keyof SimEventPayloads;
+export type SimEvent = {
+  [K in SimEventType]: { type: K; tick: number } & SimEventPayloads[K];
+}[SimEventType];
+
+export interface EventsMessage {
+  type: 'EVENTS';
+  events: SimEvent[];
+}
+
+export interface IntentResultMessage {
+  type: 'INTENT_RESULT';
+  requestId: number;
+  ok: boolean;
+  /** Short machine-readable reason when `ok` is false, e.g. `MISSING_INGREDIENTS`. */
+  reason?: string;
+}
+
+export interface ErrorMessage {
+  type: 'ERROR';
+  code: ErrorCode;
+  message: string;
+}
+
+export type ServerMessage =
+  WelcomeMessage | SnapshotMessage | EventsMessage | IntentResultMessage | ErrorMessage;
+export type ServerMessageType = ServerMessage['type'];
+
+/** Build a full (non-delta) snapshot message from a world snapshot. */
+export function fullSnapshotMessage(snapshot: WorldSnapshot, ack: number): SnapshotMessage {
+  return {
+    type: 'SNAPSHOT',
+    tick: snapshot.tick,
+    timeMs: snapshot.timeMs,
+    phase: snapshot.phase,
+    baseTick: null,
+    ack,
+    entities: snapshot.entities,
+    removed: [],
+  };
+}
