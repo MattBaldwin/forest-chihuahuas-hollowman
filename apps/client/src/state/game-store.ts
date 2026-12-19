@@ -11,6 +11,8 @@ import { createStore } from 'zustand/vanilla';
 
 export interface ClientGameState {
   connected: boolean;
+  /** The connection dropped and the game is trying to get it back. */
+  reconnecting: boolean;
   localPlayerId: string | null;
   localEntityId: EntityId | null;
   /** The multiplayer game code, or null in single player. */
@@ -31,6 +33,7 @@ export const MAX_RECENT_EVENTS = 50;
 
 export const INITIAL_GAME_STATE: ClientGameState = {
   connected: false,
+  reconnecting: false,
   localPlayerId: null,
   localEntityId: null,
   gameCode: null,

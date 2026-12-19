@@ -9,6 +9,7 @@ import { TransportError } from './net/transport';
 import { navigate, parseRoute } from './router';
 import { SCENE_FACTORIES } from './scenes';
 import { GAME_SCENE_ASSETS } from './scenes/game-scene';
+import { loadResumeTicket } from './net/resume-ticket';
 import { warmSimWorker } from './net/sim-worker-pool';
 import { preloadFonts } from './ui/fonts';
 import { SceneManager } from './scenes/scene-manager';
@@ -82,6 +83,11 @@ async function boot(): Promise<void> {
   }
   await scenes.goTo('MENU');
   loading.hide();
+
+  // This tab was in a multiplayer game (reload, crash): take the seat back while the server
+  // still holds it. If it is gone, the menu explains.
+  const resume = route.name === 'MENU' ? loadResumeTicket() : null;
+  if (resume) store.getState().goTo('GAME', { mode: 'MULTIPLAYER', resume });
 
   // Single player must work with the network gone once the page has loaded, so load what it
   // needs in the background now: the sim worker (with its physics WASM), the sim for local

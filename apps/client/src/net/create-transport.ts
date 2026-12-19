@@ -2,17 +2,25 @@ import { MAX_PLAYERS, TICK_MS } from '@fch/protocol';
 import { testStaticWorld } from '@fch/sim/test-arena';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
+import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
 /** What the GAME scene was asked to start (scene params). */
 export type GameLaunch =
   | { mode: 'SINGLE_PLAYER' }
   | { mode: 'MULTIPLAYER'; host: true }
-  | { mode: 'MULTIPLAYER'; host: false; code: string };
+  | { mode: 'MULTIPLAYER'; host: false; code: string }
+  | { mode: 'MULTIPLAYER'; resume: ResumeTicket };
+
+function isResumeTicket(value: unknown): value is ResumeTicket {
+  const v = value as Partial<ResumeTicket> | null;
+  return typeof v?.token === 'string' && typeof v.code === 'string';
+}
 
 /** Read launch params passed to the GAME scene; anything unrecognized is single player. */
 export function parseGameLaunch(params: Readonly<Record<string, unknown>>): GameLaunch {
   if (params.mode !== 'MULTIPLAYER') return { mode: 'SINGLE_PLAYER' };
+  if (isResumeTicket(params.resume)) return { mode: 'MULTIPLAYER', resume: params.resume };
   if (typeof params.code === 'string')
     return { mode: 'MULTIPLAYER', host: false, code: params.code };
   return { mode: 'MULTIPLAYER', host: true };
@@ -54,7 +62,12 @@ export async function createTransport(
     transport = new ColyseusTransport({
       serverUrl: serverUrl(),
       displayName,
-      request: launch.host ? { host: true } : { host: false, code: launch.code },
+      request:
+        'resume' in launch
+          ? { resume: launch.resume }
+          : launch.host
+            ? { host: true }
+            : { host: false, code: launch.code },
     });
     delay = INTERPOLATION_DELAY_MS;
   } else {

@@ -95,6 +95,13 @@ export interface Sim {
   applyInput(playerId: string, cmd: InputCommand): void;
   addPlayer(playerId: string, options: AddPlayerOptions): EntityId;
   removePlayer(playerId: string): void;
+  /**
+   * Mark a player's connection lost or restored. A disconnected player keeps their entity and
+   * every component, but stands idle and ignores input. Reconnecting restarts input numbering
+   * (the client may be a fresh page), so the next command may have any seq above 0.
+   */
+  setPlayerConnected(playerId: string, connected: boolean): void;
+  isPlayerConnected(playerId: string): boolean;
   hasPlayer(playerId: string): boolean;
   playerEntity(playerId: string): EntityId | undefined;
   /** Last input seq applied for the player (0 if none). */
@@ -231,7 +238,7 @@ export function createSim(options: SimOptions): Sim {
 
     applyInput(playerId, cmd) {
       const eid = players.get(playerId);
-      if (eid === undefined) return;
+      if (eid === undefined || !Player.connected[eid]) return;
       const queue = inputQueues.get(eid) ?? [];
       if (cmd.seq <= (PlayerInput.lastSeq[eid] ?? 0) || queue.some((c) => c.seq === cmd.seq)) {
         return;
@@ -288,6 +295,23 @@ export function createSim(options: SimOptions): Sim {
       }
       removeEntity(world, eid);
       events.emit({ type: 'PLAYER_LEFT', tick, playerId, entityId: eid });
+    },
+
+    setPlayerConnected(playerId, connected) {
+      const eid = players.get(playerId);
+      if (eid === undefined || Player.connected[eid] === connected) return;
+      Player.connected[eid] = connected;
+      // Either way, nothing queued from the old connection applies any more.
+      inputQueues.delete(eid);
+      PlayerInput.current[eid] = undefined;
+      if (connected) PlayerInput.lastSeq[eid] = 0;
+      const type = connected ? 'PLAYER_RECONNECTED' : 'PLAYER_DISCONNECTED';
+      events.emit({ type, tick, playerId, entityId: eid });
+    },
+
+    isPlayerConnected(playerId) {
+      const eid = players.get(playerId);
+      return eid !== undefined && Player.connected[eid] === true;
     },
 
     hasPlayer: (playerId) => players.has(playerId),

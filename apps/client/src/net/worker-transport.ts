@@ -94,6 +94,11 @@ export class WorkerTransport implements GameTransport {
     return this.intentResults.on(handler);
   }
 
+  /** The worker is in this page: there is no connection to lose. */
+  onConnectionChange(): () => void {
+    return () => undefined;
+  }
+
   onDisconnect(handler: (error: TransportError) => void): () => void {
     return this.disconnects.on(handler);
   }

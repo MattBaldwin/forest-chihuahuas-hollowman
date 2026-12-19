@@ -10,6 +10,7 @@ export function GameHud() {
   const phase = useGameState((s) => s.phase);
   const code = useGameState((s) => s.gameCode);
   const players = useGameState(selectPlayerCount);
+  const reconnecting = useGameState((s) => s.reconnecting);
   const aiming = useViewState((s) => s.aiming);
   const locked = useViewState((s) => s.pointerLocked);
   return (
@@ -27,6 +28,11 @@ export function GameHud() {
           <span className={styles.codeLabel} data-testid="player-count">
             {players} / {MAX_PLAYERS} players
           </span>
+        </div>
+      )}
+      {reconnecting && (
+        <div className={styles.reconnecting} role="status" data-testid="reconnecting">
+          Connection lost · Reconnecting…
         </div>
       )}
       {!locked && (
