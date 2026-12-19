@@ -6,6 +6,7 @@ import {
   type EntityState,
   type GameMode,
   type InputCommand,
+  type MovementMode,
   type Phase,
   type WorldSnapshot,
 } from '@fch/protocol';
@@ -46,6 +47,32 @@ export interface AddPlayerOptions {
   displayName: string;
 }
 
+/**
+ * Everything that decides how a player moves next tick. Read and written by client-side
+ * prediction to rewind the local player to an authoritative state and replay inputs.
+ */
+export interface PlayerMotionState {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  grounded: boolean;
+  mode: MovementMode;
+  stamina: number;
+  sinceDrain: number;
+  exhausted: boolean;
+  /** Buttons of the last applied command (jump edge detection). */
+  prevButtons: number;
+  /** Seq of the last applied input. */
+  lastSeq: number;
+  /** The command currently in effect (repeated while no newer one arrives). */
+  current: InputCommand | undefined;
+}
+
 export interface Sim {
   readonly seed: Seed;
   readonly mode: GameMode;
@@ -72,6 +99,10 @@ export interface Sim {
   playerEntity(playerId: string): EntityId | undefined;
   /** Last input seq applied for the player (0 if none). */
   lastProcessedInput(playerId: string): number;
+  /** The player's full motion state, or undefined if not in the sim. */
+  getPlayerMotion(playerId: string): PlayerMotionState | undefined;
+  /** Overwrite the player's motion state (teleports the capsule, drops queued inputs). */
+  setPlayerMotion(playerId: string, state: PlayerMotionState): void;
   snapshot(): WorldSnapshot;
   /** Free the physics world. The sim must not be used afterwards. */
   dispose(): void;
@@ -264,6 +295,49 @@ export function createSim(options: SimOptions): Sim {
     lastProcessedInput(playerId) {
       const eid = players.get(playerId);
       return eid === undefined ? 0 : (PlayerInput.lastSeq[eid] ?? 0);
+    },
+
+    getPlayerMotion(playerId) {
+      const eid = players.get(playerId);
+      if (eid === undefined) return undefined;
+      return {
+        x: Transform.x[eid] as number,
+        y: Transform.y[eid] as number,
+        z: Transform.z[eid] as number,
+        yaw: Transform.yaw[eid] as number,
+        pitch: Look.pitch[eid] as number,
+        vx: Velocity.x[eid] as number,
+        vy: Velocity.y[eid] as number,
+        vz: Velocity.z[eid] as number,
+        grounded: CharacterBody.grounded[eid] as boolean,
+        mode: Mover.mode[eid] as MovementMode,
+        stamina: Stamina.current[eid] as number,
+        sinceDrain: Stamina.sinceDrain[eid] as number,
+        exhausted: Stamina.exhausted[eid] as boolean,
+        prevButtons: Mover.prevButtons[eid] as number,
+        lastSeq: PlayerInput.lastSeq[eid] as number,
+        current: PlayerInput.current[eid],
+      };
+    },
+
+    setPlayerMotion(playerId, m) {
+      const eid = players.get(playerId);
+      if (eid === undefined) return;
+      setVec3(Transform, eid, m.x, m.y, m.z);
+      Transform.yaw[eid] = m.yaw;
+      Look.yaw[eid] = m.yaw;
+      Look.pitch[eid] = m.pitch;
+      setVec3(Velocity, eid, m.vx, m.vy, m.vz);
+      CharacterBody.grounded[eid] = m.grounded;
+      Mover.mode[eid] = m.mode;
+      Stamina.current[eid] = m.stamina;
+      Stamina.sinceDrain[eid] = m.sinceDrain;
+      Stamina.exhausted[eid] = m.exhausted;
+      Mover.prevButtons[eid] = m.prevButtons;
+      PlayerInput.lastSeq[eid] = m.lastSeq;
+      PlayerInput.current[eid] = m.current;
+      inputQueues.delete(eid);
+      physics.setCharacterPosition(eid, { x: m.x, y: m.y, z: m.z });
     },
 
     snapshot() {

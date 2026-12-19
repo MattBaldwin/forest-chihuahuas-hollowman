@@ -1,6 +1,7 @@
 /** @fch/sim — Deterministic, render-free ECS simulation. The only place game rules live. */
 export { createSim, initSim, MAX_TICKS_PER_STEP, MAX_QUEUED_INPUTS } from './sim';
-export type { Sim, SimOptions, AddPlayerOptions } from './sim';
+export type { Sim, SimOptions, AddPlayerOptions, PlayerMotionState } from './sim';
+export { Predictor, type AuthoritativeMotion, type PredictorOptions } from './prediction';
 export { EventBus } from './events';
 export { createComponents, type Components } from './components';
 export {
@@ -13,7 +14,8 @@ export {
   type SystemDef,
   type SystemStage,
 } from './systems/types';
-export { SYSTEMS } from './systems';
+export { MOVEMENT_SYSTEMS, SYSTEMS } from './systems';
+export { MAX_INPUT_BACKLOG } from './systems/input';
 export {
   PhysicsWorld,
   DEFAULT_CHARACTER,

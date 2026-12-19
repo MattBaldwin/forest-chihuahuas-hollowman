@@ -18,7 +18,7 @@ import { createTransport, parseGameLaunch } from '../net/create-transport';
 import { GameSession } from '../net/game-session';
 import type { MirrorChanges } from '../net/entity-mirror';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
-import { createTestWorld, type TestWorld } from './test-world';
+import { createTestWorld, testStaticWorld, type TestWorld } from './test-world';
 import type { ClientScene, SceneServices } from './types';
 
 const LANTERN = 'models/lantern';
@@ -26,7 +26,8 @@ const LANTERN = 'models/lantern';
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the local
  * test sim (single player until #18) or a Colyseus room. Characters render from snapshots,
- * interpolated a short delay behind the authority. Local-player prediction arrives in #17.
+ * interpolated a short delay behind the authority, except the local player, which is predicted
+ * (moves on input immediately) and reconciled with each snapshot.
  */
 export function createGameScene({
   renderer,
@@ -80,6 +81,11 @@ export function createGameScene({
         throw error;
       }
       session.onDisconnect((error) => leaveGame(error.playerMessage));
+      // Predict the local player with the sim's own movement code (same collision world).
+      const { Predictor, initSim } = await import('@fch/sim');
+      await initSim();
+      const staticWorld = testStaticWorld();
+      session.enablePrediction((spawn) => new Predictor({ staticWorld }, spawn));
       if (import.meta.env.DEV) Object.assign(window, { __FCH_SESSION__: session });
 
       scene.background = new Color('#07090b');
@@ -123,20 +129,25 @@ export function createGameScene({
 
       const localId = session.welcome?.entityId;
       for (const [id, view] of views) {
-        const t = session.transform(id);
-        const state = session.mirror.get(id);
-        if (!t || !state) continue;
-        view.root.position.set(t.x, t.y, t.z);
-        view.root.rotation.y = t.yaw;
-        const v = state.velocity;
-        view.update(
-          {
+        // The local player is drawn from prediction (immediate); everyone else is interpolated.
+        const predicted = id === localId ? session.prediction?.render(clock.alpha, dt) : undefined;
+        let t = predicted?.transform;
+        let motion = predicted;
+        if (!t) {
+          const state = session.mirror.get(id);
+          t = session.transform(id);
+          if (!t || !state) continue;
+          const v = state.velocity;
+          motion = {
+            transform: t,
             mode: state.player?.movement ?? 'IDLE',
             speed: v ? Math.hypot(v.x, v.z) : 0,
             vy: v?.y ?? 0,
-          },
-          dt,
-        );
+          };
+        }
+        view.root.position.set(t.x, t.y, t.z);
+        view.root.rotation.y = t.yaw;
+        if (motion) view.update({ mode: motion.mode, speed: motion.speed, vy: motion.vy }, dt);
         if (id === localId) {
           const { look, aiming, shoulder } = input.state;
           camera.update({ focus: t, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder }, dt);

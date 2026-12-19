@@ -218,6 +218,7 @@ describe('GameSession', () => {
 
     session.stop();
     expect(t.disconnected).toBe(true);
+    expect(session.prediction).toBeNull();
     expect(dispatchIntent({ type: 'CHAT', text: 'hi' })).toBeNull();
     expect(gameStore.getState().entities).toEqual({});
   });
@@ -395,5 +396,65 @@ describe('ColyseusTransport', () => {
     transport.sendInput([emptyInput(1, 1)]);
     expect(transport.sendIntent({ type: 'CHAT', text: 'x' })).toBe(1);
     transport.disconnect();
+  });
+});
+
+describe('GameSession prediction', () => {
+  afterEach(() => resetGameState());
+
+  it('creates the predictor at the first local snapshot, predicts inputs and reconciles', async () => {
+    const t = new FakeTransport();
+    const session = new GameSession(t, { interpolationDelayMs: 100, now: () => 0 });
+    await session.start();
+    const calls: string[] = [];
+    let x = 0;
+    session.enablePrediction((spawn) => {
+      calls.push(`spawn ${spawn.x}`);
+      x = spawn.x;
+      const state = () => ({
+        x,
+        y: 0,
+        z: 0,
+        yaw: 0,
+        pitch: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        grounded: true,
+        mode: 'IDLE' as const,
+        stamina: 0,
+        sinceDrain: 0,
+        exhausted: false,
+        prevButtons: 0,
+        lastSeq: 0,
+        current: undefined,
+      });
+      return {
+        get state() {
+          return state();
+        },
+        predict(cmd: InputCommand) {
+          calls.push(`predict ${cmd.seq}`);
+          x += 1;
+          return state();
+        },
+        reconcile(server: { x: number }, ack: number, pending: readonly InputCommand[]) {
+          calls.push(`reconcile ${ack} [${pending.map((c) => c.seq).join(',')}]`);
+          x = server.x + pending.length;
+          return state();
+        },
+        dispose() {
+          calls.push('dispose');
+        },
+      };
+    });
+    session.sendInput(emptyInput(1, 1)); // before any snapshot: sent, not predicted
+    t.snapshots.emit(snap(1, { 1: { ...player(5), velocity: { x: 0, y: 0, z: 0 } } }, { ack: 0 }));
+    session.sendInput(emptyInput(2, 2));
+    t.snapshots.emit(snap(2, { 1: { ...player(6), velocity: { x: 0, y: 0, z: 0 } } }, { ack: 1 }));
+    expect(calls).toEqual(['spawn 5', 'reconcile 0 [1]', 'predict 2', 'reconcile 1 [2]']);
+    expect(session.prediction?.render(1, 0).transform.x).toBeCloseTo(7, 5);
+    session.stop();
+    expect(calls.at(-1)).toBe('dispose');
   });
 });

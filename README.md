@@ -100,8 +100,10 @@ as the `node` user, with a Docker `HEALTHCHECK` on `/health`. CI builds the imag
 3. In one browser tab choose **Host Game**. The game code appears at the top left.
 4. In a second tab choose **Join Game** and enter the code.
 
-Each tab sees the other player move. Remote players are drawn about 100 ms behind the server and
-interpolated between snapshots.
+Each tab sees the other player move. Your own character is predicted: it moves the moment you
+press a key, using the sim's own movement code, and is reconciled with every server update. Small
+differences fade out over about 0.1 s, and large ones snap. Remote players are drawn about 100 ms
+behind the server and interpolated between snapshots.
 
 The client finds the server through `VITE_SERVER_URL`, which defaults to port 2567 on the page's
 host (see `.env.example`). If hosting or joining fails, the menu shows why: invalid code, full

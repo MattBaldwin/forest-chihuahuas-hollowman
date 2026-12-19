@@ -1,0 +1,135 @@
+import type { EntityState, InputCommand, MovementMode, TransformState } from '@fch/protocol';
+import type { AuthoritativeMotion, PlayerMotionState, Predictor } from '@fch/sim';
+import { lerpAngle } from '../characters/interpolation';
+
+/** Corrections larger than this (metres) snap instead of being smoothed away. */
+export const SNAP_DISTANCE = 2;
+/** Time constant (seconds) of the exponential decay that hides small corrections. */
+export const SMOOTHING_SECONDS = 0.1;
+
+/** What the predictor needs: the sim's `Predictor`, or a stand-in in tests. */
+export type PredictorLike = Pick<Predictor, 'predict' | 'reconcile' | 'dispose' | 'state'>;
+
+interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** The authoritative motion of the local player, read from its snapshot entity. */
+export function motionFromEntity(e: EntityState): AuthoritativeMotion | null {
+  if (!e.transform || !e.velocity || !e.player) return null;
+  return {
+    x: e.transform.x,
+    y: e.transform.y,
+    z: e.transform.z,
+    yaw: e.transform.yaw,
+    pitch: e.player.pitch,
+    vx: e.velocity.x,
+    vy: e.velocity.y,
+    vz: e.velocity.z,
+    grounded: e.player.grounded,
+    stamina: e.player.stamina ?? 0,
+  };
+}
+
+export interface LocalRenderState {
+  transform: TransformState;
+  mode: MovementMode;
+  speed: number;
+  vy: number;
+}
+
+/**
+ * The local player's predicted motion, for rendering. Each input is applied immediately by the
+ * sim's own movement code (through `Predictor`); each snapshot rewinds and replays. The render
+ * position interpolates between the last two predicted ticks, plus a visual offset that absorbs
+ * corrections: small ones fade out over `SMOOTHING_SECONDS`, large ones snap.
+ */
+export class LocalPrediction {
+  private readonly predictor: PredictorLike;
+  private previous: PlayerMotionState;
+  private current: PlayerMotionState;
+  private readonly offset: Vec3 = { x: 0, y: 0, z: 0 };
+  /** Size of the most recent correction (metres), for diagnostics. */
+  lastCorrection = 0;
+  snaps = 0;
+  /** The first reconcile places the player; it is not a correction to smooth. */
+  private placed = false;
+
+  constructor(predictor: PredictorLike) {
+    this.predictor = predictor;
+    this.current = predictor.state;
+    this.previous = this.current;
+  }
+
+  /** A new input: predict one tick now. */
+  predict(cmd: InputCommand): void {
+    this.previous = this.current;
+    this.current = this.predictor.predict(cmd);
+  }
+
+  /** An authoritative update: rewind to it, replay `pending`, and absorb the difference. */
+  reconcile(server: AuthoritativeMotion, ack: number, pending: readonly InputCommand[]): void {
+    const before = this.current;
+    const after = this.predictor.reconcile(server, ack, pending);
+    const dx = before.x - after.x;
+    const dy = before.y - after.y;
+    const dz = before.z - after.z;
+    const error = Math.hypot(dx, dy, dz);
+    if (!this.placed || error > SNAP_DISTANCE) {
+      this.offset.x = this.offset.y = this.offset.z = 0;
+      this.previous = after;
+      if (this.placed) this.snaps++;
+      this.lastCorrection = this.placed ? error : 0;
+      this.placed = true;
+    } else {
+      this.lastCorrection = error;
+      // Keep the drawn position where it was; the offset then decays toward the new truth.
+      this.offset.x += dx;
+      this.offset.y += dy;
+      this.offset.z += dz;
+      this.previous = {
+        ...this.previous,
+        x: this.previous.x - dx,
+        y: this.previous.y - dy,
+        z: this.previous.z - dz,
+      };
+    }
+    this.current = after;
+  }
+
+  /**
+   * The position to draw: between the last two predicted ticks at `alpha` (0..1), plus the
+   * decaying correction offset. `dt` is the frame time in seconds.
+   */
+  render(alpha: number, dt: number): LocalRenderState {
+    const decay = Math.exp(-Math.max(0, dt) / SMOOTHING_SECONDS);
+    this.offset.x *= decay;
+    this.offset.y *= decay;
+    this.offset.z *= decay;
+    const a = this.previous;
+    const b = this.current;
+    const t = Math.min(Math.max(alpha, 0), 1);
+    return {
+      transform: {
+        x: a.x + (b.x - a.x) * t + this.offset.x,
+        y: a.y + (b.y - a.y) * t + this.offset.y,
+        z: a.z + (b.z - a.z) * t + this.offset.z,
+        yaw: lerpAngle(a.yaw, b.yaw, t),
+      },
+      mode: b.grounded ? b.mode : 'AIRBORNE',
+      speed: Math.hypot(b.vx, b.vz),
+      vy: b.vy,
+    };
+  }
+
+  /** Current visual correction still being smoothed away (metres). */
+  get pendingOffset(): number {
+    return Math.hypot(this.offset.x, this.offset.y, this.offset.z);
+  }
+
+  dispose(): void {
+    this.predictor.dispose();
+  }
+}
