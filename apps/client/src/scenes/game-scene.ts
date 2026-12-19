@@ -22,6 +22,8 @@ import { createTestWorld, testStaticWorld, type TestWorld } from './test-world';
 import type { ClientScene, SceneServices } from './types';
 
 const LANTERN = 'models/lantern';
+/** Assets the in-game scene loads (preloaded at boot so single player works offline). */
+export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, PLACEHOLDER_RIG.asset];
 
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the local

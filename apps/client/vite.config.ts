@@ -21,6 +21,8 @@ export default defineConfig({
   // One `.env` at the repo root serves every app (client vars are prefixed `VITE_`).
   envDir: '../..',
   server: { port: 5173, strictPort: true },
+  // The sim worker is an ES module worker (it code-splits and loads the physics WASM).
+  worker: { format: 'es' },
   preview: { port: 4173, strictPort: true },
   build: {
     target: 'es2022',

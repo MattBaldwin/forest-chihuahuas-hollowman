@@ -1,0 +1,135 @@
+import {
+  MAX_PLAYERS,
+  PROTOCOL_VERSION,
+  SERVER_TICK_HZ,
+  TICK_MS,
+  fullSnapshotMessage,
+  sanitizeInputBatch,
+  type ClientMessage,
+  type ServerMessage,
+} from '@fch/protocol';
+import type { createSim as CreateSim, Sim, StaticWorldData } from '@fch/sim';
+import { TickClock } from '../engine/tick-clock';
+import { botInput } from '../scenes/test-bots';
+
+export interface LocalGameOptions {
+  seed: string;
+  displayName: string;
+  staticWorld?: StaticWorldData;
+  /** Scripted test bots (the test scene uses MAX_PLAYERS − 1). */
+  bots?: number;
+}
+
+/** The sim module's entry points the host needs (injected so the host stays testable). */
+export interface SimModule {
+  initSim(): Promise<void>;
+  createSim: typeof CreateSim;
+}
+
+export const LOCAL_PLAYER_ID = 'local';
+/** Never catch up more than this many ticks at once (after a stall or a background tab). */
+const MAX_TICKS_PER_UPDATE = 5;
+
+/**
+ * The single-player authority: owns a sim, ticks it on a timer at the server rate, and speaks
+ * the same protocol messages as the Colyseus room. Runs inside the sim Web Worker; the client
+ * talks to it only through `WorkerTransport`.
+ */
+export class LocalGameHost {
+  private readonly options: LocalGameOptions;
+  private readonly send: (message: ServerMessage) => void;
+  private readonly now: () => number;
+  private sim: Sim | null = null;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private last = 0;
+  private readonly clock = new TickClock(SERVER_TICK_HZ);
+
+  constructor(
+    options: LocalGameOptions,
+    send: (message: ServerMessage) => void,
+    now: () => number = () => performance.now(),
+  ) {
+    this.options = options;
+    this.send = send;
+    this.now = now;
+  }
+
+  private get bots(): number {
+    return Math.min(this.options.bots ?? 0, MAX_PLAYERS - 1);
+  }
+
+  /** Create the sim and the local player, send WELCOME and a first snapshot, start ticking. */
+  async start(simModule: SimModule, autoTick = true): Promise<void> {
+    await simModule.initSim();
+    const sim = simModule.createSim({
+      seed: this.options.seed,
+      mode: 'SINGLE_PLAYER',
+      ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),
+    });
+    this.sim = sim;
+    const entityId = sim.addPlayer(LOCAL_PLAYER_ID, { displayName: this.options.displayName });
+    for (let b = 1; b <= this.bots; b++) sim.addPlayer(`bot-${b}`, { displayName: `bot-${b}` });
+    this.send({
+      type: 'WELCOME',
+      protocolVersion: PROTOCOL_VERSION,
+      playerId: LOCAL_PLAYER_ID,
+      entityId,
+      mode: sim.mode,
+      code: null,
+      seed: this.options.seed,
+      tick: sim.tick,
+    });
+    this.publish();
+    this.last = this.now();
+    if (autoTick) this.timer = setInterval(() => this.update(), TICK_MS / 2);
+  }
+
+  /** Advance by the time elapsed since the last update (called by the timer, or by tests). */
+  update(): void {
+    const sim = this.sim;
+    if (!sim) return;
+    const now = this.now();
+    const dt = (now - this.last) / 1000;
+    this.last = now;
+    const ticks = Math.min(this.clock.advance(dt), MAX_TICKS_PER_UPDATE);
+    for (let t = 0; t < ticks; t++) {
+      // Bots get one scripted input per tick, so they move like real players.
+      const tick = sim.tick + 1;
+      for (let b = 1; b <= this.bots; b++) sim.applyInput(`bot-${b}`, botInput(b, tick, tick));
+      sim.tickOnce();
+    }
+    if (ticks > 0) this.publish();
+  }
+
+  /** A message from the client, exactly as the server would receive it. */
+  receive(message: ClientMessage): void {
+    const sim = this.sim;
+    if (!sim) return;
+    if (message.type === 'INPUT') {
+      for (const cmd of sanitizeInputBatch(message.commands)) sim.applyInput(LOCAL_PLAYER_ID, cmd);
+    } else if (message.type === 'INTENT' && Number.isSafeInteger(message.requestId)) {
+      // No intent handlers in the sim yet; answer so the client never waits (as the room does).
+      this.send({
+        type: 'INTENT_RESULT',
+        requestId: message.requestId,
+        ok: false,
+        reason: 'UNSUPPORTED_INTENT',
+      });
+    }
+  }
+
+  stop(): void {
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
+    this.sim?.dispose();
+    this.sim = null;
+  }
+
+  private publish(): void {
+    const sim = this.sim;
+    if (!sim) return;
+    this.send(fullSnapshotMessage(sim.snapshot(), sim.lastProcessedInput(LOCAL_PLAYER_ID)));
+    const events = sim.events.drain();
+    if (events.length > 0) this.send({ type: 'EVENTS', events });
+  }
+}
