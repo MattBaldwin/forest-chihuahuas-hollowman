@@ -91,7 +91,7 @@ Two modes:
 ### Lore and cast
 
 - **Tone:** mature horror and suspense, **rated 18+** (PEGI 18; the top end of ESRB M). Blood and gore are in scope and encouraged where they serve the horror. The chihuahuas' clipped **ALL CAPS** voice is the warm thread in a frightening world ("THE HOLLOW ONE WALKS TONIGHT." / "STAY IN THE LIGHT.").
-- **Forest Chihuahuas:** ancient, fierce guardians, not pets. They must be earned: through an offering (marshmallows), a trial, or purification.
+- **Forest Chihuahuas:** ancient, fierce guardians, not pets. They are **real-life chihuahua size** (about 20–25 cm at the shoulder): tiny next to a person, with their fierceness coming from glowing eyes, big ears, posture and voice, never from scale. They must be earned: through an offering (marshmallows), a trial, or purification.
 - **The Hollowman:** tall and gaunt, with a dark, hollow chest cavity of dead leaves and roots where the heart should be, a face like a split-bark mask, and small cold eyes that are his only point of light. No chest glow: he reads as a silhouette. He moves in stop-motion jerks and hollows people who stay too long. He cannot enter firelight. He stalks the edge of camp more boldly each night, speaks through the dark (and through the cabin walls), and is fought in Hollowheart.
 - **Snot Meat** (minion): greasy thief serving the Hollowman. He steals fuel, marshmallows and stored loot. **He moves only when no player is looking at him**: forward-cone dot-product check plus on-screen test, against every connected player.
 - **George:** a ghostly, flickering boy at the treeline and in deep zones. He gives cryptic warnings and hints. His fate is implied (partly hollowed) and **never explained**. He appears one last time in the ending.
