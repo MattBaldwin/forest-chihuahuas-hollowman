@@ -313,13 +313,20 @@ export function createDeadfall(): Group {
   return shadowed(root);
 }
 
-/** Stand-in chihuahua display scale (look-dev review: bigger and easier to read). */
-export const CHIHUAHUA_SCALE = 1.5;
+/**
+ * Real-life chihuahua size (bible: about 20–25 cm at the shoulder). They read through their
+ * glowing eyes, big ears and silhouette, never through scale.
+ */
+export const CHIHUAHUA_SHOULDER_HEIGHT = 0.23;
+/** Height of the top of the back in the stand-in's model units, before scaling. */
+const CHIHUAHUA_MODEL_SHOULDER = 0.3525;
+/** Display scale that puts the stand-in at `CHIHUAHUA_SHOULDER_HEIGHT`. */
+export const CHIHUAHUA_SCALE = CHIHUAHUA_SHOULDER_HEIGHT / CHIHUAHUA_MODEL_SHOULDER;
 
 /**
  * Placeholder chihuahua (silhouette from the design page): compact body,
- * enormous ears, low brow, glowing flame-core eyes. Built at real size (about 0.3 m at the
- * shoulder) and shown at `CHIHUAHUA_SCALE` so it reads at camera distance.
+ * enormous ears, low brow, glowing flame-core eyes. Modelled in loose units and shown at
+ * `CHIHUAHUA_SCALE`, so the back is `CHIHUAHUA_SHOULDER_HEIGHT` above the ground.
  */
 export function createChihuahua(): { root: Group; eyes: MeshBasicMaterial } {
   const root = new Group();
@@ -327,6 +334,7 @@ export function createChihuahua(): { root: Group; eyes: MeshBasicMaterial } {
   const tan = new MeshStandardMaterial({ color: PALETTE.chihuahuaTan, roughness: 0.8 });
   // Tan body and face catch the firelight; brown ears, legs and tail keep the silhouette.
   const body = new Mesh(new SphereGeometry(0.15, 12, 8), tan);
+  body.name = 'body';
   body.scale.set(0.8, 0.75, 1.25);
   body.position.set(0, 0.24, 0);
   const head = new Mesh(new SphereGeometry(0.1, 12, 8), tan);

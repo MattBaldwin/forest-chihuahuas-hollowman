@@ -1,4 +1,5 @@
 import {
+  Box3,
   Group,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -69,8 +70,12 @@ describe('look-dev stand-ins', () => {
     });
     expect([...bright]).toEqual([h.eyes]);
     const c = createChihuahua();
-    expect(heightOf(c.root)).toBeGreaterThan(0.75); // readable at camera distance
-    expect(heightOf(c.root)).toBeLessThan(1);
+    // Real-life size (bible): 20–25 cm at the shoulder, ears included well under half a metre.
+    c.root.updateMatrixWorld(true);
+    const back = new Box3().setFromObject(c.root.getObjectByName('body')!);
+    expect(back.max.y).toBeGreaterThanOrEqual(0.2);
+    expect(back.max.y).toBeLessThanOrEqual(0.25);
+    expect(heightOf(c.root)).toBeLessThan(0.45);
     expect(c.eyes.color.r).toBeGreaterThan(1);
   });
 
