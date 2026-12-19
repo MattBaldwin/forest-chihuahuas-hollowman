@@ -46,8 +46,12 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`)          |
 | `?stats=1`                          | Show the stats overlay (toggle with **F3**) |
 
-On the main menu, **Your name** and **Character** (one of the appearance presets, across all age
-bands) set how other players see you. In single player the test bots wear the presets.
+On the main menu, **Your name** sets how other players see you, and **Character** opens the
+character builder: pick a preset, set every appearance field (age band, build, height, skin
+tone, face, hair, facial hair, clothing and colours) on a turning 3D preview, or **Randomize**.
+The look is saved in the browser (`localStorage`) and sent when you start single player or join
+a game. In a lobby, **Change character** opens the builder without leaving the game (allowed
+until the host starts). In single player the test bots wear the presets.
 
 ### Controls (in game)
 

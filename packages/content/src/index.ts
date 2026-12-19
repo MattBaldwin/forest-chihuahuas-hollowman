@@ -19,3 +19,4 @@ export {
   type DeathTreatment,
   type GorePolicyDef,
 } from './types/gore-policy';
+export * from './appearance-fields';

@@ -1,3 +1,4 @@
+import type { Appearance } from './appearance';
 import type { LobbySettings } from './lobby';
 
 /**
@@ -25,6 +26,8 @@ export interface IntentPayloads {
   UPDATE_LOBBY_SETTINGS: { settings: Partial<LobbySettings> };
   /** Lobby, host only: start the game (needs at least one ready player). */
   START_GAME: Record<never, never>;
+  /** Lobby: change this player's look (from the character builder). Sanitized by the server. */
+  SET_APPEARANCE: { appearance: Appearance };
 }
 
 export type IntentType = keyof IntentPayloads;

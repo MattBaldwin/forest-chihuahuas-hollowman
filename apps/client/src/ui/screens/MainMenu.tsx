@@ -20,8 +20,9 @@ export function MainMenu() {
   const setNotice = useApp((s) => s.setNotice);
   const settings = useApp((s) => s.settings);
   const updateSettings = useApp((s) => s.updateSettings);
-  const presets = presetOptions();
-  const chosen = presets.find((p) => p.id === settings.appearancePreset);
+  const lookName = settings.appearancePreset
+    ? presetOptions().find((p) => p.id === settings.appearancePreset)?.name
+    : 'Custom';
 
   return (
     <div className={styles.root} data-testid="main-menu">
@@ -51,22 +52,14 @@ export function MainMenu() {
             onChange={(e) => updateSettings({ displayName: e.target.value })}
           />
         </label>
-        <label className={styles.name}>
-          <span className={styles.label}>Character</span>
-          <select
-            data-testid="appearance-preset"
-            value={chosen?.id ?? ''}
-            onChange={(e) => updateSettings({ appearancePreset: e.target.value })}
-          >
-            {!chosen && <option value="">Default</option>}
-            {presets.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-          {chosen && <span className={styles.help}>{chosen.description}</span>}
-        </label>
+        <button
+          className="btn"
+          data-testid="menu-character"
+          onClick={() => goTo('BUILDER', { returnTo: 'MENU' })}
+        >
+          Character
+          {lookName && <span className={styles.subtle}> · {lookName}</span>}
+        </button>
         <button
           className="btn"
           data-testid="menu-single-player"

@@ -1,25 +1,29 @@
 import { Color, PerspectiveCamera, Scene } from 'three';
 import { activeGame, closeGame, openGame } from '../net/active-game';
 import { parseGameLaunch, playerProfile } from '../net/create-transport';
+import { TransportError } from '../net/transport';
 import { navigate } from '../router';
 import { gameStore } from '../state/game-store';
 import type { ClientScene, SceneServices } from './types';
 
 /**
  * The multiplayer lobby. Loading it hosts, joins or resumes a game (failures go back to the
- * menu with the reason). The lobby UI reads `gameStore.lobby`; when the host starts, every
- * client moves to the GAME scene, which adopts this connection instead of opening a new one.
- * A player joining a game already in progress passes straight through.
+ * menu with the reason), or adopts the open connection (`attach`, coming back from the
+ * character builder). The lobby UI reads `gameStore.lobby`; when the host starts, every client
+ * moves to the GAME scene, which adopts this connection instead of opening a new one. A player
+ * joining a game already in progress passes straight through.
  */
 export function createLobbyScene({ renderer, leaveGame, goTo }: SceneServices): ClientScene {
   const scene = new Scene();
   const camera = new PerspectiveCamera();
   const cleanup: (() => void)[] = [];
-  let handedOff = false;
+  /** The scenes that adopt the connection; leaving for any other scene closes it. */
+  let keepConnection = false;
+  let starting = false;
 
   function startIfStarted(): void {
-    if (handedOff || gameStore.getState().lobby?.phase !== 'IN_GAME') return;
-    handedOff = true;
+    if (starting || gameStore.getState().lobby?.phase !== 'IN_GAME') return;
+    starting = true;
     goTo('GAME', { mode: 'MULTIPLAYER', attach: true });
   }
 
@@ -27,8 +31,12 @@ export function createLobbyScene({ renderer, leaveGame, goTo }: SceneServices): 
     id: 'LOBBY',
     pointer: 'UI',
     async load(params = {}) {
-      const launch = parseGameLaunch({ ...params, mode: 'MULTIPLAYER' });
-      const session = await openGame(launch, playerProfile(params));
+      let session = params.attach === true ? activeGame() : null;
+      if (params.attach === true && !session) throw new TransportError('DISCONNECTED');
+      if (!session) {
+        const launch = parseGameLaunch({ ...params, mode: 'MULTIPLAYER' });
+        session = await openGame(launch, playerProfile(params));
+      }
       cleanup.push(session.onDisconnect((error) => leaveGame(error.playerMessage)));
       scene.background = new Color('#090c10');
     },
@@ -42,10 +50,13 @@ export function createLobbyScene({ renderer, leaveGame, goTo }: SceneServices): 
     frame() {
       renderer.render(scene, camera);
     },
+    exit(next) {
+      keepConnection = next === 'GAME' || next === 'BUILDER';
+    },
     unload() {
       for (const off of cleanup.splice(0)) off();
-      // Leaving for anything but the game ends the connection.
-      if (!handedOff) closeGame();
+      // Leaving for anything but the game or the character builder ends the connection.
+      if (!keepConnection) closeGame();
       scene.clear();
     },
   };

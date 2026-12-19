@@ -102,3 +102,7 @@
   gap: var(--space-1);
   margin-bottom: var(--space-2);
 }
+.subtle {
+  color: var(--color-ink-soft);
+  font-weight: 400;
+}

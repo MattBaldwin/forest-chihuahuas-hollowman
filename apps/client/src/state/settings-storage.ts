@@ -1,4 +1,5 @@
-import { MAX_DISPLAY_NAME_LENGTH } from '@fch/protocol';
+import { MAX_DISPLAY_NAME_LENGTH, sanitizeAppearance } from '@fch/protocol';
+import { presetAppearance } from '../characters/presets';
 import { QUALITY_LEVELS } from '../engine/quality';
 import { DEFAULT_SETTINGS, type Settings } from './app-store';
 
@@ -22,15 +23,29 @@ export function parseSettings(raw: string | null): Settings {
         typeof value.displayName === 'string'
           ? value.displayName.slice(0, MAX_DISPLAY_NAME_LENGTH)
           : DEFAULT_SETTINGS.displayName,
-      // An unknown preset ID is harmless: it falls back to the default look when resolved.
-      appearancePreset:
-        typeof value.appearancePreset === 'string'
-          ? value.appearancePreset
-          : DEFAULT_SETTINGS.appearancePreset,
+      ...parseLook(value),
     };
   } catch {
     return DEFAULT_SETTINGS;
   }
+}
+
+/**
+ * The saved look. Settings from before the character builder hold only a preset ID: that
+ * preset's look is used (an unknown ID falls back to the default look).
+ */
+function parseLook(value: Partial<Settings>): Pick<Settings, 'appearance' | 'appearancePreset'> {
+  const preset =
+    typeof value.appearancePreset === 'string' || value.appearancePreset === null
+      ? value.appearancePreset
+      : DEFAULT_SETTINGS.appearancePreset;
+  if (value.appearance && typeof value.appearance === 'object') {
+    return {
+      appearance: sanitizeAppearance(value.appearance, DEFAULT_SETTINGS.appearance),
+      appearancePreset: preset,
+    };
+  }
+  return { appearance: presetAppearance(preset), appearancePreset: preset };
 }
 
 export function loadSettings(): Settings {

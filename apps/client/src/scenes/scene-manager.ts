@@ -16,7 +16,7 @@ export interface SceneChange {
 /**
  * Runs exactly one client scene at a time. Transitions are serialized: a
  * `goTo` issued during another transition waits for it. Order on transition:
- * current.exit() → current.unload() → next.load(params) → next.enter(params) → listeners.
+ * current.exit(next id) → current.unload() → next.load(params) → next.enter(params) → listeners.
  * If `load` rejects, no scene is active and `goTo` rejects; the scene must have released
  * whatever it acquired, and the caller decides where to go instead.
  */
@@ -45,7 +45,7 @@ export class SceneManager {
     const run = async () => {
       const previous = this.current;
       if (previous) {
-        previous.exit?.();
+        previous.exit?.(id);
         previous.unload();
         this.current = null;
       }

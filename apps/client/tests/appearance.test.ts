@@ -3,7 +3,8 @@ import { BufferGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { appearanceScale, applyAppearance, type RigAppearance } from '../src/characters/appearance';
 import { PLACEHOLDER_RIG } from '../src/characters/rigs';
-import { presetAppearance, presetOptions } from '../src/ui/screens/profile';
+import { presetAppearance } from '../src/characters/presets';
+import { presetOptions } from '../src/ui/screens/profile';
 
 const MAP: RigAppearance = {
   baseHeight: 1.8,
