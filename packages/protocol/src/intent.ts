@@ -1,0 +1,33 @@
+/**
+ * Intents are discrete player requests ("craft this", "equip that"). The server
+ * (or the single-player worker) decides whether they succeed; clients never
+ * apply the outcome themselves (bible Non-Negotiable #3).
+ *
+ * Extending: add an entry to `IntentPayloads` (in this file, or via declaration
+ * merging from another module). The key is the `type` tag, the value is the
+ * payload. Never rename or remove an existing entry in parallel mode.
+ */
+export interface IntentPayloads {
+  /** Use / talk to / pick up the target entity. */
+  INTERACT: { targetEntity: number };
+  CRAFT: { recipeId: string; count: number };
+  EQUIP: { itemInstanceId: number; slot: string };
+  UNEQUIP: { slot: string };
+  DROP_ITEM: { itemInstanceId: number; count: number };
+  /** Text chat (bible: text chat and pings only). */
+  CHAT: { text: string };
+  PING: { x: number; y: number; z: number };
+  /** Lobby: mark this player ready or not. */
+  SET_READY: { ready: boolean };
+}
+
+export type IntentType = keyof IntentPayloads;
+
+/** Discriminated union of every intent: `{ type: 'CRAFT', recipeId, count }`, ... */
+export type Intent = { [K in IntentType]: { type: K } & IntentPayloads[K] }[IntentType];
+
+export type IntentOf<K extends IntentType> = Extract<Intent, { type: K }>;
+
+export function isIntentType<K extends IntentType>(intent: Intent, type: K): intent is IntentOf<K> {
+  return intent.type === type;
+}

@@ -1,0 +1,59 @@
+import type { Phase } from './constants';
+
+/**
+ * World snapshots: the authoritative state the sim publishes each tick.
+ *
+ * The shape is designed to be diffable: entities are keyed by a stable numeric
+ * id, and each entity is a flat bag of optional component states. A delta is
+ * "entities added/changed" plus "ids removed" (see `SnapshotMessage.baseTick`).
+ *
+ * Extending: add optional component fields to `EntityState`. Never rename or
+ * change the meaning of an existing field in parallel mode.
+ */
+export type EntityId = number;
+
+export const ENTITY_KINDS = ['PLAYER', 'CHIHUAHUA', 'ENEMY', 'ITEM', 'STRUCTURE', 'PROP'] as const;
+export type EntityKind = (typeof ENTITY_KINDS)[number];
+
+export interface TransformState {
+  x: number;
+  y: number;
+  z: number;
+  /** Facing around the vertical axis, radians. */
+  yaw: number;
+}
+
+export interface VelocityState {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface PlayerState {
+  /** Stable per-session player id (survives reconnects). */
+  playerId: string;
+  displayName: string;
+  pitch: number;
+  grounded: boolean;
+  /** Movement mode for animation: see `MOVEMENT_MODES`. */
+  movement: MovementMode;
+  connected: boolean;
+}
+
+export const MOVEMENT_MODES = ['IDLE', 'WALK', 'SPRINT', 'CROUCH', 'AIRBORNE'] as const;
+export type MovementMode = (typeof MOVEMENT_MODES)[number];
+
+export interface EntityState {
+  kind: EntityKind;
+  transform?: TransformState;
+  velocity?: VelocityState;
+  player?: PlayerState;
+}
+
+export interface WorldSnapshot {
+  tick: number;
+  /** Sim time in milliseconds since the sim started. */
+  timeMs: number;
+  phase: Phase;
+  entities: Record<EntityId, EntityState>;
+}
