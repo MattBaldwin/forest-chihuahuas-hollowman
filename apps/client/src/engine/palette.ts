@@ -12,7 +12,8 @@ export const PALETTE = {
   ember: '#ff7a2f',
   flameCore: '#ffc45c',
   blood: '#9b1616',
-  hollowGlow: '#c4d48a',
+  /** The Hollowman's eyes (and hollowed eyes): his only point of light. */
+  hollowEyes: '#c4d48a',
   george: '#7ecce8',
   chihuahuaTan: '#c8956c',
   chihuahuaBrown: '#7d5738',

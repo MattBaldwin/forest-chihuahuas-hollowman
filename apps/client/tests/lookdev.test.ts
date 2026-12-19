@@ -60,9 +60,17 @@ describe('look-dev stand-ins', () => {
     const h = createHollowman();
     expect(heightOf(h.root)).toBeGreaterThan(2.4);
     expect(heightOf(h.root)).toBeLessThan(2.8);
-    expect(h.chest.color.g).toBeGreaterThan(1); // HDR: blooms
+    expect(h.eyes.color.g).toBeGreaterThan(1); // HDR: the eyes bloom
+    // The eyes are his only light: nothing else on him is bright enough to bloom.
+    const bright = new Set<unknown>();
+    h.root.traverse((o) => {
+      const m = (o as { material?: { color?: { r: number; g: number; b: number } } }).material;
+      if (m?.color && Math.max(m.color.r, m.color.g, m.color.b) > 0.85) bright.add(m);
+    });
+    expect([...bright]).toEqual([h.eyes]);
     const c = createChihuahua();
-    expect(heightOf(c.root)).toBeLessThan(0.7);
+    expect(heightOf(c.root)).toBeGreaterThan(0.75); // readable at camera distance
+    expect(heightOf(c.root)).toBeLessThan(1);
     expect(c.eyes.color.r).toBeGreaterThan(1);
   });
 

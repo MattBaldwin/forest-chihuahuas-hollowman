@@ -80,7 +80,9 @@ export function deriveClip(
   for (const [bone, metres] of Object.entries(offset.lower ?? {})) {
     const obj = root.getObjectByName(PropertyBinding.sanitizeNodeName(bone));
     if (!obj?.parent) continue;
-    const toParent = new Matrix3().setFromMatrix4(new Matrix4().copy(obj.parent.matrixWorld).invert());
+    const toParent = new Matrix3().setFromMatrix4(
+      new Matrix4().copy(obj.parent.matrixWorld).invert(),
+    );
     const v = new Vector3(0, -metres, 0).applyMatrix3(toParent);
     const prev = translate[obj.name];
     translate[obj.name] = prev ? { x: prev.x + v.x, y: prev.y + v.y, z: prev.z + v.z } : v;

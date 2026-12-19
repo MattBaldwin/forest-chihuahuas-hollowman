@@ -31,6 +31,13 @@ export async function createTweakPanel(look: LookSettings) {
   moon.add(look.moon, 'kelvin', 4000, 12000, 50);
   moon.add(look.moon, 'intensity', 0, 3, 0.01);
   moon.add(look.moon, 'skyIntensity', 0, 1, 0.01).name('sky (cold)');
+  moon.add(look.moon, 'cloudShade', 0, 1, 0.01).name('cloud shade');
+  const sky = gui.addFolder('Sky');
+  sky.add(look.sky, 'cloudCover', 0, 1, 0.01).name('cloud cover');
+  sky.add(look.sky, 'cloudSpeed', 0, 0.1, 0.001).name('cloud speed');
+  sky.add(look.sky, 'stars', 0, 2, 0.01);
+  sky.add(look.sky, 'moonBrightness', 0, 0.84, 0.01).name('moon');
+  sky.add(look.sky, 'horizon', 0, 3, 0.01).name('treeline band');
   const fire = gui.addFolder('Fire');
   fire.add(look.fire, 'kelvin', 1000, 4000, 50);
   fire.add(look.fire, 'intensity', 0, 100, 0.5);

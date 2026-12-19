@@ -18,7 +18,24 @@ export interface LookSettings {
     /** How strongly fog turns amber inside the fire's light radius (0..1). */
     fireTint: number;
   };
-  moon: { kelvin: number; intensity: number; skyIntensity: number };
+  moon: {
+    kelvin: number;
+    intensity: number;
+    skyIntensity: number;
+    /** How much a cloud over the moon dims the moonlight (0 none .. 1 fully). */
+    cloudShade: number;
+  };
+  sky: {
+    /** Fraction of the sky under cloud (0 clear .. 1 overcast). */
+    cloudCover: number;
+    /** Cloud drift speed (sky-plane units per second). */
+    cloudSpeed: number;
+    stars: number;
+    /** Moon disc brightness (kept under the bloom threshold). */
+    moonBrightness: number;
+    /** Brightness of the band above the treeline, relative to the fog colour. */
+    horizon: number;
+  };
   fire: { kelvin: number; intensity: number; radius: number; flicker: number; emberGlow: number };
   flashlight: { intensity: number; angleDeg: number; range: number; dust: number };
   post: {
@@ -34,8 +51,14 @@ export interface LookSettings {
 }
 
 export const DEFAULT_LOOK: LookSettings = {
-  fog: { density: 0.035, heightFalloff: 0.3, baseHeight: 0, brightness: 0.045, fireTint: 0.7 },
-  moon: { kelvin: COLOR_TEMPERATURES.moonlight, intensity: 0.45, skyIntensity: 0.12 },
+  fog: { density: 0.04, heightFalloff: 0.3, baseHeight: 0, brightness: 0.085, fireTint: 0.85 },
+  moon: {
+    kelvin: COLOR_TEMPERATURES.moonlight,
+    intensity: 0.9,
+    skyIntensity: 0.08,
+    cloudShade: 0.65,
+  },
+  sky: { cloudCover: 0.55, cloudSpeed: 0.012, stars: 1, moonBrightness: 0.7, horizon: 1 },
   fire: { kelvin: COLOR_TEMPERATURES.fire, intensity: 22, radius: 9, flicker: 1, emberGlow: 6 },
   flashlight: { intensity: 2000, angleDeg: 16, range: 30, dust: 0.6 },
   post: {

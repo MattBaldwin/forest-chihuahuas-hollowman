@@ -1,12 +1,5 @@
 import { SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
-import {
-  AmbientLight,
-  Color,
-  DirectionalLight,
-  Fog,
-  PointLight,
-  Scene,
-} from 'three';
+import { AmbientLight, Color, DirectionalLight, Fog, PointLight, Scene } from 'three';
 import type { GLTF } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
 import { CharacterView } from '../characters/character-view';

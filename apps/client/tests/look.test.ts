@@ -69,6 +69,7 @@ describe('grade', () => {
 
 describe('look settings', () => {
   it('merges a partial export and ignores bad values', () => {
+    const baseDensity = DEFAULT_LOOK.fog.density;
     const merged = mergeLook(DEFAULT_LOOK, {
       fog: { density: 0.1, nope: 3, brightness: 'x' },
       post: { grade: { shadowTint: { g: 0.5 } } },
@@ -81,7 +82,7 @@ describe('look settings', () => {
     expect(merged.post.grade.shadowTint.g).toBe(0.5);
     expect(merged.moon.intensity).toBe(DEFAULT_LOOK.moon.intensity);
     expect(mergeLook(DEFAULT_LOOK, null)).toEqual(DEFAULT_LOOK);
-    expect(DEFAULT_LOOK.fog.density).toBe(0.035); // base untouched
+    expect(DEFAULT_LOOK.fog.density).toBe(baseDensity); // base untouched
   });
   it('clones deeply', () => {
     const c = cloneLook(DEFAULT_LOOK);

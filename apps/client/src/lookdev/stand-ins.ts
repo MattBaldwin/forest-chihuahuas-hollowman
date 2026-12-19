@@ -313,18 +313,23 @@ export function createDeadfall(): Group {
   return shadowed(root);
 }
 
+/** Stand-in chihuahua display scale (look-dev review: bigger and easier to read). */
+export const CHIHUAHUA_SCALE = 1.5;
+
 /**
  * Placeholder chihuahua (silhouette from the design page): compact body,
- * enormous ears, low brow, glowing flame-core eyes. About 0.3 m at the shoulder.
+ * enormous ears, low brow, glowing flame-core eyes. Built at real size (about 0.3 m at the
+ * shoulder) and shown at `CHIHUAHUA_SCALE` so it reads at camera distance.
  */
 export function createChihuahua(): { root: Group; eyes: MeshBasicMaterial } {
   const root = new Group();
   const coat = new MeshStandardMaterial({ color: PALETTE.chihuahuaBrown, roughness: 0.8 });
   const tan = new MeshStandardMaterial({ color: PALETTE.chihuahuaTan, roughness: 0.8 });
-  const body = new Mesh(new SphereGeometry(0.15, 12, 8), coat);
+  // Tan body and face catch the firelight; brown ears, legs and tail keep the silhouette.
+  const body = new Mesh(new SphereGeometry(0.15, 12, 8), tan);
   body.scale.set(0.8, 0.75, 1.25);
   body.position.set(0, 0.24, 0);
-  const head = new Mesh(new SphereGeometry(0.1, 12, 8), coat);
+  const head = new Mesh(new SphereGeometry(0.1, 12, 8), tan);
   head.position.set(0, 0.38, 0.17);
   const snout = new Mesh(new ConeGeometry(0.045, 0.09, 8), tan);
   snout.rotation.x = Math.PI / 2;
@@ -346,7 +351,7 @@ export function createChihuahua(): { root: Group; eyes: MeshBasicMaterial } {
   tail.rotation.x = -0.7;
   const eyes = new MeshBasicMaterial({ color: glow(PALETTE.flameCore, 3) });
   for (const s of [-1, 1]) {
-    const eye = new Mesh(new SphereGeometry(0.017, 8, 6), eyes);
+    const eye = new Mesh(new SphereGeometry(0.02, 8, 6), eyes);
     eye.position.set(s * 0.042, 0.4, 0.255);
     eye.castShadow = false;
     root.add(eye);
@@ -358,16 +363,23 @@ export function createChihuahua(): { root: Group; eyes: MeshBasicMaterial } {
     brow.position.set(s * 0.042, 0.425, 0.25);
     root.add(brow);
   }
-  root.add(body, head, snout, tail);
+  const snoutTip = new Mesh(
+    new SphereGeometry(0.014, 6, 4),
+    new MeshStandardMaterial({ color: '#1b120c' }),
+  );
+  snoutTip.position.set(0, 0.35, 0.325);
+  root.add(body, head, snout, snoutTip, tail);
+  root.scale.setScalar(CHIHUAHUA_SCALE);
   shadowed(root);
   return { root, eyes };
 }
 
 /**
- * The Hollowman stand-in (design page silhouette): about 2.6 m, impossibly thin
- * limbs, a split-bark mask, and an open chest of dead leaves around a cold glow.
+ * The Hollowman stand-in (design page silhouette): about 2.6 m, impossibly thin limbs, a
+ * split-bark mask, and an open chest cavity of dead leaves and roots that gives off no light.
+ * His small cold eyes are his only point of light; everything else reads as silhouette.
  */
-export function createHollowman(): { root: Group; chest: MeshBasicMaterial } {
+export function createHollowman(): { root: Group; eyes: MeshBasicMaterial } {
   const root = new Group();
   const black = new MeshStandardMaterial({ color: '#050607', roughness: 1 });
   const bark = new MeshStandardMaterial({ color: '#1a1612', roughness: 1 });
@@ -398,29 +410,39 @@ export function createHollowman(): { root: Group; chest: MeshBasicMaterial } {
     half.rotation.z = s * 0.06;
     root.add(half);
   }
-  const chest = new MeshBasicMaterial({ color: glow(PALETTE.hollowGlow, 2.2) });
-  const core = new Mesh(new SphereGeometry(0.075, 12, 8), chest);
-  core.scale.set(1, 1.3, 0.6);
-  core.position.set(0, 1.85, 0.12);
-  core.castShadow = false;
-  // Dead leaves and roots around the glow.
+  // The open chest: a dark hollow (pure black, no light of its own) ringed by dead leaves,
+  // with roots threaded through it.
+  const hollow = new Mesh(
+    new SphereGeometry(0.1, 12, 8),
+    new MeshBasicMaterial({ color: '#000000' }),
+  );
+  hollow.scale.set(1, 1.4, 0.45);
+  hollow.position.set(0, 1.85, 0.13);
   const leaf = new MeshStandardMaterial({ color: '#2a2216', roughness: 1, side: DoubleSide });
+  const rootBark = new MeshStandardMaterial({ color: '#16120d', roughness: 1 });
   const rng = createRng('hollow-leaves');
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 22; i++) {
     const l = new Mesh(new PlaneGeometry(0.06, 0.035), leaf);
     const a = rng.float(0, Math.PI * 2);
-    l.position.set(Math.cos(a) * 0.1, 1.85 + Math.sin(a) * 0.13, 0.13 + rng.float(-0.02, 0.03));
+    const r = rng.float(0.09, 0.13);
+    l.position.set(Math.cos(a) * r, 1.85 + Math.sin(a) * r * 1.35, 0.14 + rng.float(-0.02, 0.03));
     l.rotation.set(rng.float(0, 3), rng.float(0, 3), rng.float(0, 3));
     root.add(l);
   }
-  const eyes = new MeshBasicMaterial({ color: glow(PALETTE.hollowGlow, 2) });
+  for (let i = 0; i < 5; i++) {
+    const r = new Mesh(new CylinderGeometry(0.004, 0.009, rng.float(0.18, 0.3), 4), rootBark);
+    r.position.set(rng.float(-0.07, 0.07), 1.85 + rng.float(-0.1, 0.1), 0.15);
+    r.rotation.set(rng.float(-0.4, 0.4), 0, rng.float(-1.2, 1.2));
+    root.add(r);
+  }
+  // Small cold eyes, bright enough to bloom: the only light he gives off.
+  const eyes = new MeshBasicMaterial({ color: glow(PALETTE.hollowEyes, 4) });
   for (const s of [-1, 1]) {
-    const e = new Mesh(new SphereGeometry(0.008, 6, 4), eyes);
-    e.position.set(s * 0.035, 2.53, 0.1);
+    const e = new Mesh(new SphereGeometry(0.013, 8, 6), eyes);
+    e.position.set(s * 0.036, 2.53, 0.105);
     root.add(e);
   }
-  root.add(torso, neck, core);
+  root.add(torso, neck, hollow);
   shadowed(root);
-  core.castShadow = false;
-  return { root, chest };
+  return { root, eyes };
 }

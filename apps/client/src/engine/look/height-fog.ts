@@ -97,7 +97,7 @@ const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>
 #endif`;
 
 /* Analytic exponential height fog along the view ray, then an amber tint
-   averaged over the ray's ends inside the fire radius. */
+   weighted towards the far end of the ray inside the fire radius. */
 const HF_FRAGMENT = /* glsl */ `#ifdef USE_FOG
   vec3 hfRay = vHfWorld - cameraPosition;
   float hfDist = length( hfRay );
@@ -110,7 +110,9 @@ const HF_FRAGMENT = /* glsl */ `#ifdef USE_FOG
   #else
     float fogFactor = smoothstep( fogNear, fogFar, hfDist );
   #endif
-  float hfAmber = 0.5 * ( hfFireWeight( vHfWorld ) + hfFireWeight( cameraPosition ) ) * hfFireTint;
+  // Mostly where the fogged point is, a little where the camera stands: fog around the fire
+  // glows amber while the treeline beyond stays cold even when you look from the camp.
+  float hfAmber = ( 0.8 * hfFireWeight( vHfWorld ) + 0.2 * hfFireWeight( cameraPosition ) ) * hfFireTint;
   vec3 hfColor = mix( fogColor, hfFireColor, clamp( hfAmber, 0.0, 1.0 ) );
   gl_FragColor.rgb = mix( gl_FragColor.rgb, hfColor, clamp( fogFactor, 0.0, 1.0 ) );
 #endif`;

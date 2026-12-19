@@ -8,7 +8,7 @@
  * URL: `?shot=wide|fire|hollowman|flashlight` frames a screenshot,
  * `?panel=0` hides the panel, `?quality=` picks the preset.
  */
-import { Color, type MeshBasicMaterial, PointLight, Scene, Vector3 } from 'three';
+import { Color, type MeshBasicMaterial, Scene, Vector3 } from 'three';
 import { createThreeAssetManager } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
 import { CharacterView } from '../characters/character-view';
@@ -19,6 +19,7 @@ import { HeightFog } from '../engine/look/height-fog';
 import { FireLight, Flashlight, Moonlight, createFlashlightCookie } from '../engine/look/lights';
 import { cloneLook, DEFAULT_LOOK } from '../engine/look/look-settings';
 import { mergeStatic } from '../engine/look/merge-static';
+import { NightSky } from '../engine/look/night-sky';
 import { PostPipeline } from '../engine/look/post-pipeline';
 import { RenderLoop } from '../engine/loop';
 import { PALETTE } from '../engine/palette';
@@ -85,9 +86,6 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
   hollowman.root.position.set(hx, groundHeight(hx, hz), hz);
   hollowman.root.lookAt(0, hollowman.root.position.y, 0);
   scene.add(mergeStatic(hollowman.root));
-  const chestLight = new PointLight(new Color(PALETTE.hollowGlow), 0.8, 3.5, 2);
-  chestLight.position.set(hx, groundHeight(hx, hz) + 1.85, hz + 0.3);
-  scene.add(chestLight);
 
   const rig = await loadRig(assets, PLACEHOLDER_RIG);
   const player = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
@@ -106,6 +104,9 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
 
   const camera = new ThirdPersonCamera(undefined, preset.drawDistance);
   camera.setCollidables([...scene.children.filter((o) => o !== player.root && o !== dust.points)]);
+  // Added after the collidables so the camera never collides with the sky dome.
+  const sky = new NightSky(preset.drawDistance * 0.9);
+  scene.add(sky.mesh);
   const post = new PostPipeline(renderer.three, scene, camera.camera);
   renderer.onResize((w, h) => {
     camera.setAspect(w / h);
@@ -206,7 +207,8 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
       (f.material as MeshBasicMaterial).opacity = 0.75 + (k - 1);
     }
     campfire.embers.color.copy(glow(PALETTE.ember, look.fire.emberGlow * 0.35 * fire.level));
-    moon.update(look);
+    sky.update(look, dt, camera.camera.position);
+    moon.update(look, sky.moonCover);
     moon.follow(pos.x, pos.z);
     fog.update(look, firePos, look.fire.radius, fire.level);
     post.update(look, dt);

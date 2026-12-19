@@ -181,7 +181,9 @@ export function retargetClip(
   mixer.uncacheRoot(source);
 
   const tracks = [
-    ...ordered.map((b) => new QuaternionKeyframeTrack(`${b.name}.quaternion`, times, rotations.get(b)!)),
+    ...ordered.map(
+      (b) => new QuaternionKeyframeTrack(`${b.name}.quaternion`, times, rotations.get(b)!),
+    ),
     new VectorKeyframeTrack(`${options.hip}.position`, times, hipPositions),
   ];
   return new AnimationClip(clip.name, clip.duration, tracks);

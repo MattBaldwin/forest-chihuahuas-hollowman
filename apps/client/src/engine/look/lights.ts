@@ -13,6 +13,7 @@ import { createRng } from '@fch/shared';
 import { kelvinToRgb, PALETTE } from '../palette';
 import { createFlicker } from './flicker';
 import type { LookSettings } from './look-settings';
+import { MOON_DIRECTION } from './night-sky';
 
 function kelvinColor(kelvin: number, target = new Color()): Color {
   const { r, g, b } = kelvinToRgb(kelvin);
@@ -20,15 +21,17 @@ function kelvinColor(kelvin: number, target = new Color()): Color {
 }
 
 /**
- * Cold moonlight: a dim directional key at ~8000 K plus a faint moon-coloured
- * sky term so shadows are not pure black. There is no neutral fill (two-light rule).
+ * Cold moonlight: a directional key at ~8000 K from the moon's direction plus a faint
+ * moon-coloured sky term so shadows are not pure black. There is no neutral fill (two-light
+ * rule). Near the camp the fire overpowers it, so its shadows read strongest out in the dark;
+ * a cloud over the moon dims it.
  */
 export class Moonlight {
   readonly key = new DirectionalLight();
   readonly sky = new HemisphereLight();
 
   constructor(shadowMapSize: number, shadows: boolean) {
-    this.key.position.set(-30, 45, -20);
+    this.follow(0, 0);
     this.key.castShadow = shadows;
     this.key.shadow.mapSize.set(shadowMapSize, shadowMapSize);
     const cam = this.key.shadow.camera;
@@ -46,13 +49,14 @@ export class Moonlight {
 
   /** Keep the shadow frustum centred on `x, z` (the player). */
   follow(x: number, z: number): void {
-    this.key.position.set(x - 30, 45, z - 20);
+    this.key.position.set(x, 0, z).addScaledVector(MOON_DIRECTION, 60);
     this.key.target.position.set(x, 0, z);
   }
 
-  update(look: LookSettings): void {
+  /** `moonCover` (0..1) is how much cloud is over the moon right now. */
+  update(look: LookSettings, moonCover = 0): void {
     kelvinColor(look.moon.kelvin, this.key.color);
-    this.key.intensity = look.moon.intensity;
+    this.key.intensity = look.moon.intensity * (1 - look.moon.cloudShade * moonCover);
     this.sky.color.set(PALETTE.moonlight);
     this.sky.groundColor.set(PALETTE.night);
     this.sky.intensity = look.moon.skyIntensity;
