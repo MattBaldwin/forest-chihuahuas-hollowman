@@ -1,4 +1,9 @@
-import { isValidGameCode, normalizeGameCode, GAME_CODE_LENGTH } from '@fch/protocol';
+import {
+  GAME_CODE_LENGTH,
+  MAX_DISPLAY_NAME_LENGTH,
+  isValidGameCode,
+  normalizeGameCode,
+} from '@fch/protocol';
 import { useState, type FormEvent } from 'react';
 import { QUALITY_LEVELS, type QualityLevel } from '../../engine/quality';
 import { useApp } from '../app-context';
@@ -12,6 +17,8 @@ export function MainMenu() {
   const [panel, setPanel] = useState<Panel>(joinCode !== null ? 'JOIN' : 'NONE');
   const notice = useApp((s) => s.notice);
   const setNotice = useApp((s) => s.setNotice);
+  const displayName = useApp((s) => s.settings.displayName);
+  const updateSettings = useApp((s) => s.updateSettings);
 
   return (
     <div className={styles.root} data-testid="main-menu">
@@ -28,18 +35,30 @@ export function MainMenu() {
         </div>
       )}
       <nav className={styles.nav} aria-label="Main menu">
+        <label className={styles.name}>
+          <span className={styles.label}>Your name</span>
+          <input
+            className="input"
+            data-testid="display-name"
+            value={displayName}
+            maxLength={MAX_DISPLAY_NAME_LENGTH}
+            placeholder="Survivor"
+            autoComplete="nickname"
+            spellCheck={false}
+            onChange={(e) => updateSettings({ displayName: e.target.value })}
+          />
+        </label>
         <button
           className="btn"
           data-testid="menu-single-player"
-          onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER' })}
+          onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER', displayName })}
         >
           Single Player
         </button>
         <button
           className="btn"
           data-testid="menu-host"
-          // Straight into the game until the lobby lands (#20).
-          onClick={() => goTo('GAME', { mode: 'MULTIPLAYER' })}
+          onClick={() => goTo('LOBBY', { displayName })}
         >
           Host Game
         </button>
@@ -71,6 +90,7 @@ function JoinPanel() {
   const goTo = useApp((s) => s.goTo);
   const initial = useApp((s) => s.joinCode) ?? '';
   const setJoinCode = useApp((s) => s.setJoinCode);
+  const displayName = useApp((s) => s.settings.displayName);
   const [code, setCode] = useState(initial);
   const valid = isValidGameCode(code);
   const showError = code.length >= GAME_CODE_LENGTH && !valid;
@@ -79,7 +99,7 @@ function JoinPanel() {
     e.preventDefault();
     if (!valid) return;
     setJoinCode(code);
-    goTo('GAME', { mode: 'MULTIPLAYER', code });
+    goTo('LOBBY', { code, displayName });
   };
 
   return (

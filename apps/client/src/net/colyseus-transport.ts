@@ -13,6 +13,7 @@ import {
   type IntentResultMessage,
   type JoinGameOptions,
   type JoinGameResponse,
+  type LobbyMessage,
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
@@ -68,6 +69,9 @@ export class ColyseusTransport implements GameTransport {
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
   private expired = false;
   private readonly connectionChanges = new Emitter<ConnectionChange>();
+  private readonly lobbies = new Emitter<LobbyMessage>();
+  /** The newest lobby state, replayed to late subscribers (it can arrive with WELCOME). */
+  private lastLobby: LobbyMessage | null = null;
   private nextRequestId = 1;
   private readonly snapshots = new Emitter<SnapshotMessage>();
   private readonly events = new Emitter<EventsMessage>();
@@ -118,6 +122,10 @@ export class ColyseusTransport implements GameTransport {
     room.onMessage('SNAPSHOT', (m: SnapshotMessage) => this.snapshots.emit(m));
     room.onMessage('EVENTS', (m: EventsMessage) => this.events.emit(m));
     room.onMessage('INTENT_RESULT', (m: IntentResultMessage) => this.intentResults.emit(m));
+    room.onMessage('LOBBY', (m: LobbyMessage) => {
+      this.lastLobby = m;
+      this.lobbies.emit(m);
+    });
     room.onMessage('*', () => {}); // tolerate message types newer than this client
     room.onDrop(() => this.dropped(room));
     room.onReconnect(() => this.clearExpiry());
@@ -161,6 +169,11 @@ export class ColyseusTransport implements GameTransport {
 
   onIntentResult(handler: (message: IntentResultMessage) => void): () => void {
     return this.intentResults.on(handler);
+  }
+
+  onLobby(handler: (message: LobbyMessage) => void): () => void {
+    if (this.lastLobby) handler(this.lastLobby);
+    return this.lobbies.on(handler);
   }
 
   onConnectionChange(handler: (change: ConnectionChange) => void): () => void {

@@ -3,6 +3,13 @@ export { createSim, initSim, MAX_TICKS_PER_STEP, MAX_QUEUED_INPUTS } from './sim
 export type { Sim, SimOptions, AddPlayerOptions, PlayerMotionState } from './sim';
 export { Predictor, type AuthoritativeMotion, type PredictorOptions } from './prediction';
 export { EventBus } from './events';
+export {
+  Lobby,
+  lateJoinOpen,
+  type GameProgress,
+  type LobbyRefusal,
+  type LobbyResult,
+} from './lobby';
 export { createComponents, type Components } from './components';
 export {
   SYSTEM_STAGES,

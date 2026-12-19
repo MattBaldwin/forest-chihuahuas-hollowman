@@ -10,6 +10,7 @@ import {
   type InputCommand,
   type Intent,
   type IntentResultMessage,
+  type LobbyMessage,
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
@@ -31,6 +32,8 @@ export interface GameTransport {
   onSnapshot(handler: (message: SnapshotMessage) => void): () => void;
   onEvent(handler: (message: EventsMessage) => void): () => void;
   onIntentResult(handler: (message: IntentResultMessage) => void): () => void;
+  /** Lobby state (multiplayer only; single player has no lobby and never emits). */
+  onLobby(handler: (message: LobbyMessage) => void): () => void;
   /** The connection dropped or came back; the game continues across these. */
   onConnectionChange(handler: (change: ConnectionChange) => void): () => void;
   /** The session ended without `disconnect()` being called (server closed, reconnect failed). */

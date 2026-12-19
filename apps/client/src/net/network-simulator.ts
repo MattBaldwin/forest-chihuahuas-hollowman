@@ -3,6 +3,7 @@ import type {
   InputCommand,
   Intent,
   IntentResultMessage,
+  LobbyMessage,
   SnapshotMessage,
   WelcomeMessage,
 } from '@fch/protocol';
@@ -144,6 +145,10 @@ export class SimulatedNetworkTransport implements GameTransport {
 
   onIntentResult(handler: (message: IntentResultMessage) => void): () => void {
     return this.intentResults.on(handler);
+  }
+
+  onLobby(handler: (message: LobbyMessage) => void): () => void {
+    return this.inner.onLobby(handler);
   }
 
   onConnectionChange(handler: (change: ConnectionChange) => void): () => void {

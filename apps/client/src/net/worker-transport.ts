@@ -94,6 +94,11 @@ export class WorkerTransport implements GameTransport {
     return this.intentResults.on(handler);
   }
 
+  /** Single player has no lobby. */
+  onLobby(): () => void {
+    return () => undefined;
+  }
+
   /** The worker is in this page: there is no connection to lose. */
   onConnectionChange(): () => void {
     return () => undefined;

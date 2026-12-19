@@ -1,4 +1,5 @@
 import {
+  DEFAULT_LOBBY_SETTINGS,
   MAX_INPUTS_PER_MESSAGE,
   PROTOCOL_VERSION,
   emptyInput,
@@ -7,6 +8,7 @@ import {
   type InputCommand,
   type Intent,
   type IntentResultMessage,
+  type LobbyMessage,
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
@@ -144,6 +146,7 @@ class FakeTransport implements GameTransport {
   readonly results = new Emitter<IntentResultMessage>();
   readonly drops = new Emitter<TransportError>();
   readonly changes = new Emitter<ConnectionChange>();
+  readonly lobbies = new Emitter<LobbyMessage>();
   sentInputs: InputCommand[][] = [];
   sentIntents: Intent[] = [];
   disconnected = false;
@@ -169,6 +172,7 @@ class FakeTransport implements GameTransport {
   onEvent = (h: (m: EventsMessage) => void) => this.events.on(h);
   onIntentResult = (h: (m: IntentResultMessage) => void) => this.results.on(h);
   onConnectionChange = (h: (c: ConnectionChange) => void) => this.changes.on(h);
+  onLobby = (h: (m: LobbyMessage) => void) => this.lobbies.on(h);
   onDisconnect = (h: (e: TransportError) => void) => this.drops.on(h);
   disconnect() {
     this.disconnected = true;
@@ -212,6 +216,14 @@ describe('GameSession', () => {
     expect(gameStore.getState().recentEvents).toHaveLength(1);
 
     expect(dispatchIntent({ type: 'CHAT', text: 'hi' })).toBe(1);
+    const lobby = {
+      phase: 'LOBBY' as const,
+      players: [],
+      settings: DEFAULT_LOBBY_SETTINGS,
+      acceptingPlayers: true,
+    };
+    t.lobbies.emit({ type: 'LOBBY', lobby });
+    expect(gameStore.getState().lobby).toEqual(lobby);
     const drop = vi.fn();
     session.onDisconnect(drop);
     t.drops.emit(new TransportError('DISCONNECTED'));

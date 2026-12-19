@@ -38,7 +38,7 @@
   white-space: nowrap;
 }
 
-/* Game code for sharing, until the lobby shows it (#20). */
+/* Game code, so players can still invite others while late join is open. */
 .code {
   position: absolute;
   top: var(--space-5);
