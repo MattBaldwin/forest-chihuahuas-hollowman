@@ -5,6 +5,12 @@
  */
 import { characterMotorSystem, physicsStepSystem } from './character-motor';
 import { inputSystem } from './input';
+import { playerMovementSystem } from './player-movement';
 import type { SystemDef } from './types';
 
-export const SYSTEMS: readonly SystemDef[] = [inputSystem, characterMotorSystem, physicsStepSystem];
+export const SYSTEMS: readonly SystemDef[] = [
+  inputSystem,
+  playerMovementSystem,
+  characterMotorSystem,
+  physicsStepSystem,
+];

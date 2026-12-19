@@ -9,7 +9,7 @@
  *
  * To add a component, add a factory entry to `createComponents()`.
  */
-import type { EntityKind, InputCommand } from '@fch/protocol';
+import type { EntityKind, InputCommand, MovementMode } from '@fch/protocol';
 
 /** World-space position and facing (yaw, radians). */
 const transform = () => ({
@@ -46,6 +46,26 @@ const playerInput = () => ({
   lastSeq: [] as number[],
 });
 
+/** Where the entity is looking (players: from input; camera and aim use it). */
+const look = () => ({
+  yaw: [] as number[],
+  pitch: [] as number[],
+});
+
+/** Movement bookkeeping for player-controlled movers. */
+const mover = () => ({
+  mode: [] as MovementMode[],
+  prevButtons: [] as number[],
+});
+
+/** Stamina stub: sprint drains it (full rules arrive with combat). */
+const stamina = () => ({
+  current: [] as number[],
+  max: [] as number[],
+  sinceDrain: [] as number[],
+  exhausted: [] as boolean[],
+});
+
 /** A kinematic character capsule driven by the character controller (see physics/). */
 const characterBody = () => ({
   grounded: [] as boolean[],
@@ -59,6 +79,9 @@ export function createComponents() {
     Player: player(),
     PlayerInput: playerInput(),
     CharacterBody: characterBody(),
+    Look: look(),
+    Mover: mover(),
+    Stamina: stamina(),
   };
 }
 

@@ -191,7 +191,12 @@ describe('sim physics integration', () => {
     const p = sim.snapshot().entities[eid];
     expect(p?.player?.grounded).toBe(true);
     expect(p?.transform?.y).toBeCloseTo(0, 1);
-    expect(sim.systemNames).toEqual(['input', 'character-motor', 'physics-step']);
+    expect(sim.systemNames).toEqual([
+      'input',
+      'player-movement',
+      'character-motor',
+      'physics-step',
+    ]);
     sim.removePlayer('p');
     expect(sim.physics.hasCharacter(eid)).toBe(false);
     sim.dispose();
