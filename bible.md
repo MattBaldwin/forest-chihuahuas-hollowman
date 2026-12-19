@@ -45,7 +45,7 @@ Two modes:
 | Persistence | Single player: IndexedDB (3 slots, versioned save schema). Multiplayer: server memory only | No backend database needed in v1 |
 | Audio | Web Audio API with HRTF spatial panning | Directional growls and whispers are core to the horror |
 | Testing | Vitest (sim, content, worldgen, server); Playwright (e2e, including two-client multiplayer) | Rules are tested without rendering |
-| Hosting | Client: static hosting (Cloudflare Pages, Netlify or Vercel). Server: Docker container on Fly.io or Railway. Chosen in the deployment issue | Static client on a CDN; persistent WebSocket server |
+| Hosting | **AWS Lightsail** (owner decision): a dedicated Ubuntu 24.04 instance (2 GB plan to start, Ohio `us-east-2`) running Docker Compose. Caddy serves the static client with automatic Let's Encrypt HTTPS and proxies WebSocket traffic to the Colyseus server. Domain `hollowman.pumpkinpatchgames.com` (GoDaddy DNS). Deploys from GitHub Actions: images go to GHCR, then an SSH deploy script with health check and automatic rollback. Modeled on Heartpatch's setup (`MattBaldwin/heartpatch`: `infra/`, `docs/DEPLOY.md`). Never shares a server with Heartpatch. A CDN (CloudFront) in front of static assets can be added later without changing the game | One AWS account and bill the owner already runs; proven runbook; fixed monthly cost; no database needed in v1 |
 | CI | GitHub Actions: lint, typecheck, unit tests, build, Playwright smoke | Every PR is verified |
 
 ### Game structure
