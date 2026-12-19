@@ -1,2 +1,3 @@
 /** @fch/shared — Seeded RNG and shared math utilities. */
-export const PACKAGE_NAME = '@fch/shared';
+export * from './rng';
+export * from './math';
