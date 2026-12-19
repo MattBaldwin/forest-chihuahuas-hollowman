@@ -5,7 +5,7 @@
  *
  * Controls: click to look, WASD to walk, F flashlight, X jump-scare burst,
  * V shoulder swap, right mouse to aim, H hide the panel, F3 stats.
- * URL: `?shot=wide|fire|hollowman|flashlight` frames a screenshot,
+ * URL: `?shot=wide|fire|hollowman|flashlight|hollowmanClose` frames a screenshot,
  * `?panel=0` hides the panel, `?quality=` picks the preset.
  */
 import { Color, type MeshBasicMaterial, Scene, Vector3 } from 'three';
@@ -28,7 +28,7 @@ import { Renderer } from '../engine/renderer';
 import { StatsOverlay } from '../engine/stats';
 import { PlayerInput } from '../input/player-input';
 import { DEFAULT_SETTINGS } from '../state/app-store';
-import { shotFromSearch, SHOTS } from './shots';
+import { type LookdevShot, shotFromSearch, SHOTS } from './shots';
 import {
   createCampfire,
   createChihuahua,
@@ -89,6 +89,7 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
 
   const rig = await loadRig(assets, PLACEHOLDER_RIG);
   const player = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
+  player.setAppearance(DEFAULT_SETTINGS.appearance);
   player.root.traverse((o) => {
     o.castShadow = true;
     o.receiveShadow = true;
@@ -166,8 +167,8 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
     player.update({ mode: len > 0 ? 'WALK' : 'IDLE', speed: len > 0 ? WALK_SPEED : 0, vy: 0 }, dt);
 
     const { look: aim, aiming, shoulder } = input.state;
-    const s = shot ? SHOTS[shot] : null;
-    if (s && 'camera' in s) {
+    const s: LookdevShot | null = shot ? SHOTS[shot] : null;
+    if (s?.camera) {
       camera.camera.position.set(...s.camera.position);
       camera.camera.lookAt(...s.camera.target);
     } else {

@@ -85,7 +85,13 @@ describe('shots', () => {
     expect(shotFromSearch('?shot=wide')).toBe('wide');
     expect(shotFromSearch('?shot=nope')).toBeNull();
     expect(shotFromSearch('')).toBeNull();
-    expect(Object.keys(SHOTS)).toEqual(['wide', 'fire', 'hollowman', 'flashlight']);
+    expect(Object.keys(SHOTS)).toEqual([
+      'wide',
+      'fire',
+      'hollowman',
+      'flashlight',
+      'hollowmanClose',
+    ]);
   });
 });
 

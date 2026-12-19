@@ -84,6 +84,8 @@ export const PLACEHOLDER_RIG: CharacterRig = {
   appearance: {
     baseHeight: 1.8,
     girth: { SLIGHT: 0.9, AVERAGE: 1, STURDY: 1.08, HEAVY: 1.18 },
+    // The source exports every material at roughness 0.27, metalness 0.4 (shiny plastic).
+    surface: { roughness: 0.9, metalness: 0 },
     materials: {
       Skin: 'skin',
       Skin_Darker: 'skin',

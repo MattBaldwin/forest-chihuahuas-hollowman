@@ -17,6 +17,12 @@ export const SHOTS = {
   fire: { player: { x: 2.6, z: 2.0, yaw: 0.4, pitch: -0.22 }, flashlight: false },
   hollowman: { player: { x: 0.9, z: 1.7, yaw: 0.6, pitch: 0.06 }, flashlight: false },
   flashlight: { player: { x: -4.5, z: -7.5, yaw: 1.9, pitch: 0.08 }, flashlight: true, side: -1 },
+  /** Close on the Hollowman at the treeline: dark chest, eyes his only light. */
+  hollowmanClose: {
+    player: { x: 2.4, z: 1.2, yaw: 1.1, pitch: -0.05 },
+    flashlight: false,
+    camera: { position: [-2.3, 2.2, -6.9], target: [-3.2, 1.95, -9.6] },
+  },
 } as const satisfies Record<string, LookdevShot>;
 
 export type ShotName = keyof typeof SHOTS;
