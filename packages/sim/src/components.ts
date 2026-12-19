@@ -9,7 +9,7 @@
  *
  * To add a component, add a factory entry to `createComponents()`.
  */
-import type { EntityKind, InputCommand, MovementMode } from '@fch/protocol';
+import type { Appearance, EntityKind, InputCommand, MovementMode } from '@fch/protocol';
 
 /** World-space position and facing (yaw, radians). */
 const transform = () => ({
@@ -35,6 +35,7 @@ const player = () => ({
   playerId: [] as string[],
   displayName: [] as string[],
   connected: [] as boolean[],
+  appearance: [] as Appearance[],
 });
 
 /**

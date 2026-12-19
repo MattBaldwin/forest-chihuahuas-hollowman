@@ -73,10 +73,14 @@ describe('settings storage', () => {
       mouseSensitivity: 3,
       invertY: true,
       displayName: 'Ana',
+      appearancePreset: DEFAULT_SETTINGS.appearancePreset,
     });
     expect(
       parseSettings('{"quality":"POTATO","mouseSensitivity":"x","invertY":1,"displayName":7}'),
     ).toEqual(DEFAULT_SETTINGS);
+    expect(parseSettings('{"appearancePreset":"appearance-preset.x"}').appearancePreset).toBe(
+      'appearance-preset.x',
+    );
     expect(parseSettings(JSON.stringify({ displayName: 'x'.repeat(99) })).displayName).toHaveLength(
       24,
     );

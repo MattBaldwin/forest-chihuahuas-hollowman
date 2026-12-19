@@ -67,6 +67,21 @@ IDs are namespaced kebab-case, and the namespace is the content type: `item.cros
   unknown types. It reports every problem in a batch, not just the first.
 - `validate()` checks every `ref()` once all content is registered and reports dangling
   references with the path to the field (for example `recipe.torch at inputs.1.item`).
-- `pnpm content:validate` (also at the repo root) runs both over this package's content, checks
+- A content type can declare a **collection rule**: `defineContentType(name, schema, { check })`.
+  `check` receives every definition of the type and returns violations, for invariants no single
+  definition can check. For example, `gore-policy` requires exactly one policy per age band, and
+  keeps the `TEEN` policy non-graphic (bible Non-Negotiable #8). `validate()` reports violations
+  as `RULE` issues.
+- `pnpm content:validate` (also at the repo root) runs all of these over this package's content, checks
   the generated index is current, and exits non-zero on any problem. The same checks run inside
   `pnpm test`, so CI fails on bad content.
+
+## Player appearance and gore policy
+
+- `appearance-preset`: ready-made player looks. The `Appearance` schema (age band, body type,
+  height, skin tone, face, hair, facial hair, clothing, colours) mirrors the `Appearance` type in
+  `@fch/protocol`, which carries a look over the network. A compile-time check keeps the two the
+  same.
+- `gore-policy`: one per age band (`bloodLevel`, `allowDismemberment`, `deathTreatment`,
+  `downedTreatment`). Presentation code calls `gorePolicyFor(content, ageBand)` and follows the
+  result. It never branches on the age band itself.

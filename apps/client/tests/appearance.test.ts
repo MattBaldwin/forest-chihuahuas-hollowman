@@ -1,0 +1,108 @@
+import { AGE_BANDS, DEFAULT_APPEARANCE, type Appearance } from '@fch/protocol';
+import { BufferGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
+import { describe, expect, it } from 'vitest';
+import { appearanceScale, applyAppearance, type RigAppearance } from '../src/characters/appearance';
+import { PLACEHOLDER_RIG } from '../src/characters/rigs';
+import { presetAppearance, presetOptions } from '../src/ui/screens/profile';
+
+const MAP: RigAppearance = {
+  baseHeight: 1.8,
+  girth: { SLIGHT: 0.9, AVERAGE: 1, STURDY: 1.1, HEAVY: 1.2 },
+  materials: { Shell: 'primary', Panel: 'skin' },
+  faces: [{}, { Smile: 1 }, { Smile: 0.5, Frown: 0.5 }],
+  parts: {
+    hair: { SHORT: ['HairShort'], LONG: ['HairLong'] },
+    facialHair: { BEARD: ['Beard'] },
+  },
+};
+
+/** A tiny model: a body mesh with two materials and morphs, plus modular hair/beard meshes. */
+function model(shared: { shell: MeshStandardMaterial; panel: MeshStandardMaterial }) {
+  const root = new Group();
+  const body = new Mesh(new BufferGeometry(), [shared.shell, shared.panel]);
+  body.name = 'Body';
+  body.morphTargetDictionary = { Smile: 0, Frown: 1 };
+  body.morphTargetInfluences = [0, 0];
+  root.add(body);
+  for (const name of ['HairShort', 'HairLong', 'Beard', 'Hat']) {
+    const part = new Mesh(new BufferGeometry(), shared.shell);
+    part.name = name;
+    root.add(part);
+  }
+  return root;
+}
+
+function materials() {
+  const shell = new MeshStandardMaterial({ color: '#ff8800' });
+  shell.name = 'Shell';
+  const panel = new MeshStandardMaterial({ color: '#888888' });
+  panel.name = 'Panel';
+  return { shell, panel };
+}
+
+const look = (patch: Partial<Appearance>): Appearance => ({ ...DEFAULT_APPEARANCE, ...patch });
+
+describe('applyAppearance', () => {
+  it('tints per character, sets face morphs, shows modular parts and scales by height and build', () => {
+    const shared = materials();
+    const a = model(shared);
+    const b = model(shared);
+    const scale = applyAppearance(
+      a,
+      look({
+        skinTone: '#123456',
+        face: 2,
+        height: 1.98,
+        bodyType: 'HEAVY',
+        hair: { style: 'LONG', color: '#000000' },
+        facialHair: { style: 'BEARD', color: '#000000' },
+        colors: { primary: '#abcdef', secondary: '#000000', accent: '#000000' },
+      }),
+      MAP,
+    );
+    applyAppearance(b, look({ skinTone: '#654321' }), MAP);
+
+    const body = (m: Group) => m.getObjectByName('Body') as Mesh;
+    const mats = (m: Group) => body(m).material as MeshStandardMaterial[];
+    expect(mats(a)[0]!.color.getHexString()).toBe('abcdef');
+    expect(mats(a)[1]!.color.getHexString()).toBe('123456');
+    expect(mats(b)[1]!.color.getHexString()).toBe('654321');
+    // The shared source materials are untouched (each character owns its copies).
+    expect(shared.panel.color.getHexString()).toBe('888888');
+    expect(body(a).morphTargetInfluences).toEqual([0.5, 0.5]);
+    const visible = (m: Group, n: string) => m.getObjectByName(n)!.visible;
+    expect([visible(a, 'HairShort'), visible(a, 'HairLong'), visible(a, 'Beard')]).toEqual([
+      false,
+      true,
+      true,
+    ]);
+    expect(visible(a, 'Hat')).toBe(true); // not managed by the map
+    expect(scale.y).toBeCloseTo(1.1);
+    expect(scale.x).toBeCloseTo(1.1 * 1.2);
+
+    // Applying again swaps the look without cloning materials again.
+    const before = mats(a)[0];
+    applyAppearance(a, look({ face: 1, hair: { style: 'SHORT', color: '#000000' } }), MAP);
+    expect(mats(a)[0]).toBe(before);
+    expect(body(a).morphTargetInfluences).toEqual([1, 0]);
+    expect(visible(a, 'HairShort')).toBe(true);
+    expect(visible(a, 'Beard')).toBe(false);
+  });
+
+  it('gives the placeholder rig a face for every variant and girth for every build', () => {
+    const rig = PLACEHOLDER_RIG.appearance;
+    expect(rig.faces).toHaveLength(6);
+    expect(appearanceScale(look({ height: 1.8 }), rig)).toEqual({ x: 1, y: 1, z: 1 });
+  });
+});
+
+describe('preset picker', () => {
+  it('lists the content presets with age bands and resolves their looks', () => {
+    const options = presetOptions();
+    expect(options.length).toBeGreaterThanOrEqual(8);
+    expect(options.some((o) => o.label.includes('(Teen)'))).toBe(true);
+    const bands = new Set(options.map((o) => presetAppearance(o.id).ageBand));
+    expect(bands).toEqual(new Set(AGE_BANDS));
+    expect(presetAppearance('appearance-preset.gone')).toEqual(DEFAULT_APPEARANCE);
+  });
+});

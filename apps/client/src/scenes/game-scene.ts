@@ -1,4 +1,4 @@
-import { normalizeDisplayName, SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
+import { SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
 import {
   AmbientLight,
   Color,
@@ -15,7 +15,7 @@ import { PLACEHOLDER_RIG } from '../characters/rigs';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
 import { activeGame, closeGame, openGame } from '../net/active-game';
-import { parseGameLaunch } from '../net/create-transport';
+import { parseGameLaunch, playerProfile } from '../net/create-transport';
 import type { GameSession } from '../net/game-session';
 import { TransportError } from '../net/transport';
 import type { MirrorChanges } from '../net/entity-mirror';
@@ -59,8 +59,10 @@ export function createGameScene({
     // Views wait for the rig; load() syncs every entity once it is ready.
     if (!rigSource) return;
     for (const id of added) {
-      if (views.has(id) || session?.mirror.get(id)?.kind !== 'PLAYER') continue;
+      const entity = session?.mirror.get(id);
+      if (views.has(id) || entity?.kind !== 'PLAYER') continue;
       const view = new CharacterView(PLACEHOLDER_RIG, rigSource, rigClips);
+      if (entity.player) view.setAppearance(entity.player.appearance);
       scene.add(view.root);
       views.set(id, view);
     }
@@ -76,7 +78,7 @@ export function createGameScene({
         session = activeGame();
         if (!session) throw new TransportError('DISCONNECTED');
       } else {
-        session = await openGame(parseGameLaunch(params), normalizeDisplayName(params.displayName));
+        session = await openGame(parseGameLaunch(params), playerProfile(params));
       }
       session.onChange(syncViews);
       session.onDisconnect((error) => leaveGame(error.playerMessage));

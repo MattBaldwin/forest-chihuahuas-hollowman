@@ -1,4 +1,4 @@
-import { createTransport, type GameLaunch } from './create-transport';
+import { createTransport, type GameLaunch, type PlayerProfile } from './create-transport';
 import { GameSession } from './game-session';
 
 /**
@@ -9,9 +9,9 @@ import { GameSession } from './game-session';
 let current: GameSession | null = null;
 
 /** Connect to a game (closing any previous one). Rejects with a `TransportError`. */
-export async function openGame(launch: GameLaunch, displayName: string): Promise<GameSession> {
+export async function openGame(launch: GameLaunch, player: PlayerProfile): Promise<GameSession> {
   closeGame();
-  const { transport, interpolationDelayMs } = await createTransport(launch, displayName);
+  const { transport, interpolationDelayMs } = await createTransport(launch, player);
   const session = new GameSession(transport, { interpolationDelayMs });
   try {
     await session.start();

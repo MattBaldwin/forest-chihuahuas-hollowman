@@ -9,6 +9,8 @@ export interface Settings {
   invertY: boolean;
   /** The name other players see (free text, trimmed and length-limited by the server). */
   displayName: string;
+  /** The chosen `appearance-preset` content ID (until the character builder exists). */
+  appearancePreset: string;
 }
 
 export interface AppState {
@@ -36,6 +38,7 @@ export const DEFAULT_SETTINGS: Settings = {
   mouseSensitivity: 2.2,
   invertY: false,
   displayName: '',
+  appearancePreset: 'appearance-preset.camp-counselor',
 };
 
 export type AppStore = ReturnType<typeof createAppStore>;

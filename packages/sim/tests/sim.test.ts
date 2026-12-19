@@ -1,4 +1,6 @@
 import {
+  DEFAULT_APPEARANCE,
+  MAX_HEIGHT_M,
   MAX_PLAYERS,
   SERVER_TICK_HZ,
   buttonsOf,
@@ -319,5 +321,34 @@ describe('disconnected players', () => {
     sim.setPlayerConnected('ghost', false);
     expect(sim.events.drain()).toEqual([]);
     expect(sim.isPlayerConnected('ghost')).toBe(false);
+  });
+});
+
+describe('player appearance', () => {
+  it('is part of the player state and snapshot, sanitized, with a default', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    const teen = sim.addPlayer('t', {
+      displayName: 'Teen',
+      appearance: {
+        ...DEFAULT_APPEARANCE,
+        ageBand: 'TEEN',
+        height: 9, // clamped
+        skinTone: '#8D5524', // lower-cased
+        colors: { primary: 'red', secondary: '#112233', accent: '#445566' }, // bad colour → default
+      },
+    });
+    const plain = sim.addPlayer('p', { displayName: 'Plain' });
+    const snap = sim.snapshot();
+    expect(snap.entities[teen]?.player?.appearance).toMatchObject({
+      ageBand: 'TEEN',
+      height: MAX_HEIGHT_M,
+      skinTone: '#8d5524',
+      colors: { primary: DEFAULT_APPEARANCE.colors.primary, secondary: '#112233' },
+    });
+    expect(snap.entities[plain]?.player?.appearance).toEqual(DEFAULT_APPEARANCE);
+    // Kept across a dropped connection like every other component.
+    sim.setPlayerConnected('t', false);
+    sim.setPlayerConnected('t', true);
+    expect(sim.snapshot().entities[teen]?.player?.appearance.ageBand).toBe('TEEN');
   });
 });

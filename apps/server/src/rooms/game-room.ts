@@ -5,6 +5,7 @@ import {
   RECONNECT_WINDOW_MS,
   TICK_MS,
   normalizeDisplayName,
+  sanitizeAppearance,
   sanitizeInputBatch,
   type Intent,
   type IntentResultMessage,
@@ -38,7 +39,11 @@ export function newRoomSeed(): string {
 export function validateJoinOptions(options: unknown): JoinGameOptions {
   const o = (options ?? {}) as Partial<JoinGameOptions>;
   if (o.protocolVersion !== PROTOCOL_VERSION) throw new GameError('VERSION_MISMATCH');
-  return { protocolVersion: o.protocolVersion, displayName: normalizeDisplayName(o.displayName) };
+  return {
+    protocolVersion: o.protocolVersion,
+    displayName: normalizeDisplayName(o.displayName),
+    appearance: sanitizeAppearance(o.appearance),
+  };
 }
 
 /** Listing metadata the join endpoint reads before reserving a seat. */
@@ -106,11 +111,11 @@ export class GameRoom extends Room {
 
   override onJoin(client: Client, options: unknown): void {
     const sim = this.requireSim();
-    const { displayName } = validateJoinOptions(options);
+    const { displayName, appearance } = validateJoinOptions(options);
     // The join endpoint checks this too; this covers a race and direct Colyseus joins.
     if (!this.lobby.acceptingPlayers) throw new GameError('LATE_JOIN_CLOSED');
     this.lobby.join(client.sessionId, displayName);
-    sim.addPlayer(client.sessionId, { displayName });
+    sim.addPlayer(client.sessionId, { displayName, appearance });
     this.welcome(client);
     this.publishLobby();
   }

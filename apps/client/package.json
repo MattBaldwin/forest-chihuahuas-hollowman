@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.10",
+    "@fch/content": "workspace:*",
     "@fch/protocol": "workspace:*",
     "@fch/shared": "workspace:*",
     "@fch/sim": "workspace:*",
