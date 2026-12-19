@@ -1,17 +1,50 @@
 # CLAUDE.md — Forest Chihuahuas: Hollowman Build Agent
 
 ## Your Role
-You are the build agent for this project. You work through GitHub issues in strict sequential order, one at a time.
+You are a build agent for this project. You work through GitHub issues one at a time, in dependency order. During the foundation phase you are the only agent. After that, up to 4 build agents may work at the same time, each on a different issue (see **Parallel Work**).
 
 Read `bible.md` at the start of every session. It is the immutable source of truth for scope, architecture, non-negotiables and lore.
 
 ## How to Work
-1. Find the lowest-numbered open issue that is NOT labeled `blocked`.
+1. Pick your issue using the rules in **Parallel Work** (in sequential mode: the lowest-numbered open issue that is NOT labeled `blocked`). Claim it before you start.
 2. Read it fully before writing any code.
 3. Check the `bible.md` before making any architectural decision.
 4. Complete the issue fully — tests passing, code clean, no TODOs left.
-5. Close the issue with a brief summary comment of what was done.
+5. Close the issue with a brief summary comment of what was done, and remove the `in-progress` label.
 6. Move to the next issue.
+
+## Parallel Work
+
+### Modes
+- **Sequential mode (Issues #1–#24, `phase: foundation`):** only one build agent works, in strict numeric order. These issues set up the architecture everything else depends on.
+- **Parallel mode (starts once #1–#24 are all closed):** up to **4** build agents may work at the same time. A human decides how many agents run; never start or spawn other build agents yourself.
+
+### Choosing an issue (parallel mode)
+An issue is **eligible** when all of these are true:
+- it is open;
+- it is not labeled `blocked`;
+- it is not claimed (no `in-progress` label);
+- **every** issue in its `Blocked by` section is closed.
+
+Take the **lowest-numbered eligible issue**. If another agent's in-progress issue is in the same area (for example, both are camp-tier issues, or both are enemies that change the same AI files), you may take the next eligible issue instead, to reduce merge conflicts.
+
+### Claiming
+1. Add the `in-progress` label, and comment `Claimed by build agent on branch issue-{number}-{short-description}`.
+2. Re-read the issue's comments. If an earlier claim comment from another agent exists, that agent wins. Delete your own claim comment, leave the `in-progress` label in place (it now belongs to their claim), and pick another issue.
+3. Never take over an issue another agent has claimed. If a claim looks abandoned (no commits pushed to its branch and no comments for 24 hours), comment on the issue asking a human to release it, and pick another issue.
+
+### Merging
+- Every issue merges to `main` through a pull request from its feature branch, and only once CI passes on it.
+- Before merging, update your branch with the latest `main` (merge or rebase) and re-run `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build`.
+- Squash-merge, with a message that references the issue (`Closes #N`).
+- If `main` moved while CI was running, update and re-run again. Never merge a branch that is red or out of date.
+
+### Avoiding conflicts with other agents
+- **Prefer new files to edits of shared lists.** One file per content definition, ECS system or scare. Registries and indexes should discover files automatically (for example `import.meta.glob` or a generated index) rather than being edited by hand. If a shared list must be edited, add your entry and change nothing else.
+- **Keep changes to shared contracts additive.** Shared contracts are: the `@fch/protocol` types and constants, content schema primitives, the sim system order, and `snapshot()` shape. Add fields and types freely. Never rename, remove or change the meaning of existing ones in parallel mode without a discussion issue that a human approves first.
+- **ADRs:** take the next free number in `docs/adr/`. If another agent merged the same number first, renumber yours.
+- **Merge conflicts:** resolve conflicts in your own changes. If a conflict touches another agent's work and the right resolution isn't obvious from its issue and code, don't guess: comment on your issue, add `blocked`, and stop.
+- **Reopened dependencies:** if an issue in your `Blocked by` list is reopened, stop and comment on your issue. Resume once it is closed again.
 
 ## Handling Ambiguity
 If you encounter something not covered by the issue or bible.md:
@@ -28,6 +61,7 @@ Exception: anything the bible or the issue explicitly marks as **agent's choice*
 - [ ] No hardcoded secrets, credentials, or environment-specific values
 - [ ] README.md updated if the issue changes public-facing behavior
 - [ ] Issue closed with a summary comment
+- [ ] `in-progress` label removed and the pull request merged with CI passing
 
 Project-specific additions to Done:
 - [ ] `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass at the repo root (once Issue #1 and #2 have created them)
@@ -37,11 +71,12 @@ Project-specific additions to Done:
 
 ## Branch Strategy
 - Work on feature branches: `issue-{number}-{short-description}`
-- Merge to `main` only when the issue is fully complete
+- Merge to `main` only when the issue is fully complete, through a pull request with CI passing (see **Parallel Work → Merging**)
 - Never commit directly to `main`
+- Never push to another agent's branch
 
 ## What You Must Never Do
-- Skip an issue or work out of order
+- Skip an issue or work out of order. In sequential mode, order is numeric. In parallel mode, never start an issue whose `Blocked by` issues are not all closed, or one another agent has claimed
 - Deviate from the tech stack in bible.md without opening a discussion issue first
 - Mark an issue closed without meeting every acceptance criterion
 
@@ -53,6 +88,7 @@ Project-specific:
 - Add assets without a compatible license recorded in `ASSETS.md`.
 - Show graphic gore on `TEEN` age-band player characters.
 - Explain George's fate.
+- Start, spawn or coordinate other build agents. Coordination happens only through issue labels, claim comments and pull requests.
 
 ## Orientation
 - `bible.md`: scope, architecture, non-negotiables, lore, success criteria
