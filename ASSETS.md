@@ -12,6 +12,16 @@ Write the shipped path in backticks, relative to `apps/client/public/`.
 | -------------------------------- | --------------------------------------------------------- | ------------------ | ------- | --------------------------------------------------------------------------- |
 | `assets/core/models/lantern.glb` | glTF Sample Assets, "Lantern" (optimized: Meshopt + KTX2) | Microsoft (sbtron) | CC0-1.0 | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern |
 
+## Fonts
+
+Self-hosted from npm (Fontsource) and bundled by Vite; latin subset only.
+
+| Asset                                      | Source                              | Author        | License | URL                                                     |
+| ------------------------------------------ | ----------------------------------- | ------------- | ------- | ------------------------------------------------------- |
+| IM Fell English 400 (lore, titles)         | `@fontsource/im-fell-english`       | Igino Marini  | OFL-1.1 | https://fonts.google.com/specimen/IM+Fell+English       |
+| Barlow Semi Condensed 400/600 (HUD, menus) | `@fontsource/barlow-semi-condensed` | Jeremy Tribby | OFL-1.1 | https://fonts.google.com/specimen/Barlow+Semi+Condensed |
+| Barlow Condensed 700 (chihuahua speech)    | `@fontsource/barlow-condensed`      | Jeremy Tribby | OFL-1.1 | https://fonts.google.com/specimen/Barlow+Condensed      |
+
 ## Libraries bundled as runtime files
 
 These are copied from npm packages at build time (not committed), listed for completeness.

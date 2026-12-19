@@ -1,0 +1,65 @@
+/*
+ * Design tokens (docs/design/art-direction.html → Palette, Typography).
+ * The world is cold everywhere except the fire; nothing is saturated unless it
+ * is fire, an eye, blood or rarity. UI code uses these variables, never raw hex.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Palette */
+  --color-night: #090c10;
+  --color-band: #0e1318;
+  --color-panel: #11171d;
+  --color-line: #222b33;
+  --color-line-strong: #3a434b;
+  --color-ink: #e4e8ea;
+  --color-ink-soft: #9aa6ae;
+  --color-pine: #121a20;
+  --color-far-pine: #1b2633;
+  --color-fog: #8a99a6;
+  --color-moon: #c9d8e6;
+  --color-ember: #ff7a2f;
+  --color-flame: #ffc45c;
+  --color-blood: #9b1616;
+  --color-danger-text: #e98b8b;
+  --color-hollow: #c4d48a;
+  --color-george: #7ecce8;
+  --color-chihuahua-tan: #c8956c;
+  --color-chihuahua-brown: #7d5738;
+
+  /* Rarity (item frames, collar glow, loot beams only) */
+  --rarity-normal: #b8b2a7;
+  --rarity-uncommon: #6fbf73;
+  --rarity-rare: #4aa3df;
+  --rarity-epic: #a46be0;
+  --rarity-legendary: #f2b33d;
+
+  /* Typography: lore, interface, chihuahuas */
+  --font-lore: 'IM Fell English', Georgia, serif;
+  --font-ui: 'Barlow Semi Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --font-chihuahua: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --font-size-xs: 0.8125rem;
+  --font-size-sm: 0.9375rem;
+  --font-size-md: 1.0625rem;
+  --font-size-lg: 1.375rem;
+  --font-size-xl: 2rem;
+  --font-size-title: clamp(2.5rem, 6vw, 4.5rem);
+
+  /* Spacing (4 px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+
+  --shadow-panel: 0 8px 32px rgb(0 0 0 / 55%);
+  --transition-fast: 120ms ease-out;
+  --transition-slow: 400ms ease;
+}

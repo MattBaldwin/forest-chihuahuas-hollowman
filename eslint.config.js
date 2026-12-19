@@ -79,5 +79,23 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // The React overlay reads game state through src/state/game-store.ts only (bible → UI).
+    files: ['apps/client/src/ui/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@fch/sim', '@fch/sim/*'],
+              message: 'UI must not touch the sim. Use useGameState()/dispatchIntent().',
+            },
+            { group: ['three', 'three/*'], message: 'UI is React DOM only; 3D belongs in scenes.' },
+          ],
+        },
+      ],
+    },
+  },
   prettier,
 );
