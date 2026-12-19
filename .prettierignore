@@ -1,0 +1,7 @@
+pnpm-lock.yaml
+dist
+coverage
+.turbo
+docs/design/art-direction.html
+bible.md
+CLAUDE.md
