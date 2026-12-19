@@ -49,6 +49,32 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm build
 
+  # Multiplayer smoke test: the real server and client, driven by several browsers.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Build the server
+        run: pnpm turbo run build --filter=@fch/server...
+      - name: Run the end-to-end tests
+        id: e2e
+        run: pnpm e2e --trace off
+      # Traces are recorded only to explain a failure: re-run just the failed tests with them.
+      - name: Re-run failed tests with traces
+        if: failure() && steps.e2e.outcome == 'failure'
+        run: pnpm e2e --last-failed --trace on
+      - name: Upload traces
+        if: failure() && steps.e2e.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-traces
+          path: tests/e2e/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
   docker:
     runs-on: ubuntu-latest
     steps:

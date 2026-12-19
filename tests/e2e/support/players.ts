@@ -1,0 +1,41 @@
+import { expect, type Browser, type Page } from '@playwright/test';
+
+/** One player: a browser context of its own (separate storage, like a separate person). */
+export async function openPlayer(browser: Browser, name: string, path = '/'): Promise<Page> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.on('pageerror', (error) => {
+    throw new Error(`${name}: uncaught page error: ${error.message}`);
+  });
+  await page.goto(path);
+  await page.getByTestId('display-name').fill(name);
+  return page;
+}
+
+/** Host a game from the main menu and return its code. */
+export async function hostGame(page: Page): Promise<string> {
+  await page.getByTestId('menu-host').click();
+  const code = page.getByTestId('lobby-code');
+  await expect(code).toHaveText(/^[A-Z0-9]{6}$/);
+  return (await code.textContent())!.trim();
+}
+
+/** Display names of the players this page has in its game world (from the entity mirror). */
+export function playersInWorld(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    interface DevSession {
+      mirror: {
+        ids(): Iterable<number>;
+        get(id: number): { player?: { displayName: string } } | undefined;
+      };
+      transform(id: number): unknown;
+    }
+    const session = (window as unknown as { __FCH_SESSION__?: DevSession }).__FCH_SESSION__;
+    if (!session) return [];
+    return [...session.mirror.ids()]
+      .filter((id) => session.transform(id))
+      .map((id) => session.mirror.get(id)?.player?.displayName)
+      .filter((name): name is string => typeof name === 'string')
+      .sort();
+  });
+}
