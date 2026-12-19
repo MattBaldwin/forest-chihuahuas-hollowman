@@ -16,5 +16,5 @@ void initPhysics().then(() => {
     if (result.grounded && vy < 0) vy = 0;
     physics.step();
   }
-  (self as unknown as { postMessage(v: unknown): void }).postMessage(result);
+  (globalThis as unknown as { postMessage(v: unknown): void }).postMessage(result);
 });

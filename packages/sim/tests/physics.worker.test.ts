@@ -21,8 +21,14 @@ describe('physics in a Web Worker', () => {
       const result = await page.evaluate(
         (src) =>
           new Promise((resolve, reject) => {
+            // Runs in the page; the sim's tsconfig has no DOM types, so describe Worker inline.
+            type BrowserWorker = {
+              onmessage: (e: { data: unknown }) => void;
+              onerror: (e: { message: string }) => void;
+            };
+            const g = globalThis as unknown as { Worker: new (url: string) => BrowserWorker };
             const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-            const worker = new Worker(url);
+            const worker = new g.Worker(url);
             worker.onmessage = (e) => resolve(e.data);
             worker.onerror = (e) => reject(new Error(e.message));
           }),
