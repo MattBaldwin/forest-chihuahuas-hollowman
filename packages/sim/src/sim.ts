@@ -13,11 +13,18 @@ import { createRng, type Seed } from '@fch/shared';
 import { addComponent, addEntity, createWorld, query, removeEntity } from 'bitecs';
 import { createComponents, setVec3 } from './components';
 import { EventBus } from './events';
+import { DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { PhysicsWorld } from './physics/physics-world';
 import { initPhysics } from './physics/rapier';
 import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
 import { SYSTEMS } from './systems';
-import { sortSystems, type SimContext, type SimWorld, type SystemDef } from './systems/types';
+import {
+  sortSystems,
+  type SimConfig,
+  type SimContext,
+  type SimWorld,
+  type SystemDef,
+} from './systems/types';
 
 export interface SimOptions {
   seed: Seed;
@@ -26,6 +33,8 @@ export interface SimOptions {
   systems?: readonly SystemDef[];
   /** Static collision geometry (from worldgen). Defaults to a flat ground at y = 0. */
   staticWorld?: StaticWorldData;
+  /** Override tunable rule numbers (balance, tests). */
+  config?: { movement?: Partial<MovementConfig> };
 }
 
 /** Load the physics WASM. Await once per process / worker before calling `createSim()`. */
@@ -48,6 +57,7 @@ export interface Sim {
   readonly alpha: number;
   readonly events: EventBus;
   readonly physics: PhysicsWorld;
+  readonly config: SimConfig;
   /** Ordered names of the systems that run each tick. */
   readonly systemNames: readonly string[];
   /** Advance by wall-clock `dtSeconds`, running as many fixed ticks as fit. Returns ticks run. */
@@ -76,9 +86,23 @@ const DT = 1 / SERVER_TICK_HZ;
 
 export function createSim(options: SimOptions): Sim {
   const c = createComponents();
-  const { Kind, Player, PlayerInput, Transform, Velocity, CharacterBody } = c;
+  const { Kind, Player, PlayerInput, Transform, Velocity, CharacterBody, Look, Mover, Stamina } = c;
+  const PLAYER_COMPONENTS = [
+    Kind,
+    Transform,
+    Velocity,
+    Player,
+    PlayerInput,
+    CharacterBody,
+    Look,
+    Mover,
+    Stamina,
+  ];
   const world: SimWorld = createWorld({ c });
   const events = new EventBus();
+  const config: SimConfig = {
+    movement: { ...DEFAULT_MOVEMENT, ...options.config?.movement },
+  };
   const rootRng = createRng(options.seed);
   const physics = new PhysicsWorld(DT);
   physics.addStaticWorld(options.staticWorld ?? FLAT_GROUND);
@@ -102,6 +126,7 @@ export function createSim(options: SimOptions): Sim {
       tick,
       dt: DT,
       events,
+      config,
       physics,
       inputQueues,
     };
@@ -126,14 +151,15 @@ export function createSim(options: SimOptions): Sim {
       };
     }
     if (Player.playerId[eid] !== undefined) {
-      const cmd = PlayerInput.current[eid];
+      const grounded = CharacterBody.grounded[eid] ?? false;
       state.player = {
         playerId: Player.playerId[eid] as string,
         displayName: Player.displayName[eid] as string,
         connected: Player.connected[eid] as boolean,
-        pitch: cmd?.pitch ?? 0,
-        grounded: CharacterBody.grounded[eid] ?? false,
-        movement: 'IDLE',
+        pitch: Look.pitch[eid] ?? 0,
+        grounded,
+        movement: grounded ? (Mover.mode[eid] ?? 'IDLE') : 'AIRBORNE',
+        stamina: Stamina.current[eid] ?? 0,
       };
     }
     return state;
@@ -144,6 +170,7 @@ export function createSim(options: SimOptions): Sim {
     mode: options.mode,
     events,
     physics,
+    config,
     systemNames: systems.map((s) => s.name),
     get tick() {
       return tick;
@@ -188,9 +215,7 @@ export function createSim(options: SimOptions): Sim {
       if (players.has(playerId)) throw new Error(`Player "${playerId}" is already in the sim`);
       if (players.size >= MAX_PLAYERS) throw new Error('Sim is full');
       const eid = addEntity(world);
-      for (const comp of [Kind, Transform, Velocity, Player, PlayerInput, CharacterBody]) {
-        addComponent(world, eid, comp);
-      }
+      for (const comp of PLAYER_COMPONENTS) addComponent(world, eid, comp);
       Kind.value[eid] = 'PLAYER';
       // Spawn around the camp centre in join order, so players do not overlap.
       const slot = players.size;
@@ -201,6 +226,14 @@ export function createSim(options: SimOptions): Sim {
       setVec3(Transform, eid, sx, sy, sz);
       physics.addCharacter(eid, { x: sx, y: sy, z: sz });
       CharacterBody.grounded[eid] = false;
+      Look.yaw[eid] = 0;
+      Look.pitch[eid] = 0;
+      Mover.mode[eid] = 'IDLE';
+      Mover.prevButtons[eid] = 0;
+      Stamina.max[eid] = config.movement.staminaMax;
+      Stamina.current[eid] = config.movement.staminaMax;
+      Stamina.sinceDrain[eid] = 0;
+      Stamina.exhausted[eid] = false;
       Transform.yaw[eid] = 0;
       setVec3(Velocity, eid, 0, 0, 0);
       Player.playerId[eid] = playerId;
@@ -219,7 +252,7 @@ export function createSim(options: SimOptions): Sim {
       players.delete(playerId);
       inputQueues.delete(eid);
       physics.removeCharacter(eid);
-      for (const store of [Transform, Velocity, Player, PlayerInput, Kind, CharacterBody]) {
+      for (const store of PLAYER_COMPONENTS) {
         for (const field of Object.values(store) as unknown[][]) field[eid] = undefined;
       }
       removeEntity(world, eid);

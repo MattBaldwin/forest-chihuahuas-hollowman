@@ -7,6 +7,7 @@ export {
   SYSTEM_STAGES,
   defineSystem,
   sortSystems,
+  type SimConfig,
   type SimContext,
   type SimWorld,
   type SystemDef,
@@ -28,3 +29,12 @@ export {
   type StaticPrimitive,
   type StaticWorldData,
 } from './physics/static-world';
+export {
+  DEFAULT_MOVEMENT,
+  forwardFromYaw,
+  rightFromYaw,
+  stepMover,
+  type MovementConfig,
+  type MoverResult,
+  type MoverState,
+} from './movement';

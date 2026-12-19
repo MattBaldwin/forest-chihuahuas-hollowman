@@ -3,7 +3,13 @@ import type { GameMode, InputCommand } from '@fch/protocol';
 import type { World } from 'bitecs';
 import type { Components } from '../components';
 import type { EventBus } from '../events';
+import type { MovementConfig } from '../movement';
 import type { PhysicsWorld } from '../physics/physics-world';
+
+/** Tunable rule numbers, fixed for the lifetime of a sim. */
+export interface SimConfig {
+  readonly movement: MovementConfig;
+}
 
 /** The bitecs world, carrying this sim's component stores. */
 export type SimWorld = World<{ c: Components }>;
@@ -33,6 +39,7 @@ export interface SimContext {
   /** Fixed timestep, seconds. */
   readonly dt: number;
   readonly events: EventBus;
+  readonly config: SimConfig;
   /** Rapier world with static colliders and character bodies. */
   readonly physics: PhysicsWorld;
   /** Pending input commands per player entity, sorted by seq. Owned by the input system. */

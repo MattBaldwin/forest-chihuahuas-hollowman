@@ -38,6 +38,8 @@ export interface PlayerState {
   /** Movement mode for animation: see `MOVEMENT_MODES`. */
   movement: MovementMode;
   connected: boolean;
+  /** Current stamina (0..max), for the HUD. */
+  stamina?: number;
 }
 
 export const MOVEMENT_MODES = ['IDLE', 'WALK', 'SPRINT', 'CROUCH', 'AIRBORNE'] as const;
