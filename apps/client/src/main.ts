@@ -39,7 +39,10 @@ async function boot(): Promise<void> {
     if (s.settings !== prev.settings) saveSettings(s.settings);
   });
 
-  const scenes = new SceneManager({ renderer, assets, quality: preset }, SCENE_FACTORIES);
+  const scenes = new SceneManager(
+    { renderer, assets, quality: preset, getSettings: () => store.getState().settings },
+    SCENE_FACTORIES,
+  );
   scenes.onChange(({ id, pointer }) => store.setState({ scene: id, pointer, loading: false }));
   store.setState({
     goTo: (scene, sceneParams) => {

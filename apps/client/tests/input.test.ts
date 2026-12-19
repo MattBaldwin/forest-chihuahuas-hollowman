@@ -1,0 +1,143 @@
+import { INPUT_BUTTON, MAX_PITCH } from '@fch/protocol';
+import { describe, expect, it, vi } from 'vitest';
+import { applyMouseDelta, AIM_SENSITIVITY_SCALE } from '../src/input/look';
+import { PlayerInput } from '../src/input/player-input';
+
+const settings = { mouseSensitivity: 2, invertY: false };
+
+describe('applyMouseDelta', () => {
+  it('turns right for positive dx and looks up for negative dy', () => {
+    const l = applyMouseDelta({ yaw: 0, pitch: 0 }, 100, -50, settings);
+    expect(l.yaw).toBeCloseTo(-0.2);
+    expect(l.pitch).toBeCloseTo(0.1);
+  });
+  it('inverts Y when asked', () => {
+    expect(
+      applyMouseDelta({ yaw: 0, pitch: 0 }, 0, -50, { ...settings, invertY: true }).pitch,
+    ).toBeCloseTo(-0.1);
+  });
+  it('scales by sensitivity and clamps pitch', () => {
+    expect(
+      applyMouseDelta({ yaw: 0, pitch: 0 }, 100, 0, { ...settings, mouseSensitivity: 4 }).yaw,
+    ).toBeCloseTo(-0.4);
+    expect(applyMouseDelta({ yaw: 0, pitch: 0 }, 0, -1e6, settings).pitch).toBe(MAX_PITCH);
+    expect(applyMouseDelta({ yaw: 0, pitch: 0 }, 0, 1e6, settings).pitch).toBe(-MAX_PITCH);
+  });
+  it('wraps yaw', () => {
+    const y = applyMouseDelta({ yaw: -3, pitch: 0 }, 1000, 0, settings).yaw;
+    expect(y).toBeGreaterThan(-Math.PI);
+    expect(y).toBeLessThanOrEqual(Math.PI);
+  });
+});
+
+class FakeDoc extends EventTarget {
+  pointerLockElement: unknown = null;
+  defaultView = new EventTarget();
+  exitPointerLock = vi.fn(() => {
+    this.pointerLockElement = null;
+  });
+}
+
+function setup(s = settings) {
+  const doc = new FakeDoc();
+  const target = Object.assign(new EventTarget(), {
+    ownerDocument: doc,
+    requestPointerLock: vi.fn(() => {
+      doc.pointerLockElement = target;
+      doc.dispatchEvent(new Event('pointerlockchange'));
+    }),
+  });
+  const onChange = vi.fn();
+  const input = new PlayerInput(target as unknown as HTMLElement, () => s, onChange);
+  return { doc, target, input, onChange };
+}
+
+const key = (type: 'keydown' | 'keyup', code: string) => Object.assign(new Event(type), { code });
+const mouse = (type: string, init: Record<string, number>) => Object.assign(new Event(type), init);
+
+describe('PlayerInput', () => {
+  it('locks the pointer on click and only looks while locked', () => {
+    const { doc, target, input, onChange } = setup();
+    doc.dispatchEvent(mouse('mousemove', { movementX: 100, movementY: 0 }));
+    expect(input.state.look.yaw).toBe(0);
+    target.dispatchEvent(new Event('click'));
+    expect(input.state.locked).toBe(true);
+    expect(onChange).toHaveBeenCalled();
+    doc.dispatchEvent(mouse('mousemove', { movementX: 100, movementY: 0 }));
+    expect(input.state.look.yaw).toBeCloseTo(-0.2);
+  });
+
+  it('aims while right mouse is held, with reduced sensitivity', () => {
+    const { doc, target, input } = setup();
+    doc.dispatchEvent(mouse('mousedown', { button: 2 }));
+    expect(input.state.aiming).toBe(false); // not locked yet
+    target.dispatchEvent(new Event('click'));
+    doc.dispatchEvent(mouse('mousedown', { button: 0 }));
+    expect(input.state.aiming).toBe(false);
+    doc.dispatchEvent(mouse('mousedown', { button: 2 }));
+    expect(input.state.aiming).toBe(true);
+    doc.dispatchEvent(mouse('mousemove', { movementX: 100, movementY: 0 }));
+    expect(input.state.look.yaw).toBeCloseTo(-0.2 * AIM_SENSITIVITY_SCALE);
+    expect(input.sample(1).buttons & INPUT_BUTTON.AIM).toBeTruthy();
+    doc.dispatchEvent(mouse('mouseup', { button: 2 }));
+    expect(input.state.aiming).toBe(false);
+  });
+
+  it('builds input commands from held keys', () => {
+    const { doc, target, input } = setup();
+    target.dispatchEvent(new Event('click'));
+    for (const code of ['KeyW', 'KeyD', 'ShiftLeft', 'Space', 'KeyC', 'KeyE', 'KeyF'])
+      doc.dispatchEvent(key('keydown', code));
+    doc.dispatchEvent(key('keydown', 'KeyZ'));
+    const a = input.sample(7);
+    expect(a).toMatchObject({ seq: 1, tick: 7, moveX: 1, moveY: 1 });
+    for (const b of ['JUMP', 'SPRINT', 'CROUCH', 'INTERACT', 'FLASHLIGHT'] as const) {
+      expect(a.buttons & INPUT_BUTTON[b]).toBeTruthy();
+    }
+    doc.dispatchEvent(key('keyup', 'KeyW'));
+    doc.dispatchEvent(key('keydown', 'KeyS'));
+    doc.dispatchEvent(key('keydown', 'KeyA'));
+    const b = input.sample(8);
+    expect(b).toMatchObject({ seq: 2, moveX: 0, moveY: -1 });
+  });
+
+  it('swaps shoulder once per key press', () => {
+    const { doc, target, input } = setup();
+    target.dispatchEvent(new Event('click'));
+    doc.dispatchEvent(key('keydown', 'KeyV'));
+    doc.dispatchEvent(key('keydown', 'KeyV')); // auto-repeat
+    expect(input.state.shoulder).toBe(-1);
+    doc.dispatchEvent(key('keyup', 'KeyV'));
+    doc.dispatchEvent(key('keydown', 'KeyV'));
+    expect(input.state.shoulder).toBe(1);
+  });
+
+  it('releases keys and aim when the lock is lost or the window blurs', () => {
+    const { doc, target, input } = setup();
+    target.dispatchEvent(new Event('click'));
+    doc.dispatchEvent(key('keydown', 'KeyW'));
+    doc.dispatchEvent(mouse('mousedown', { button: 2 }));
+    doc.defaultView.dispatchEvent(new Event('blur'));
+    expect(input.move.y).toBe(0);
+    expect(input.state.aiming).toBe(false);
+    doc.dispatchEvent(key('keydown', 'KeyW'));
+    doc.pointerLockElement = null;
+    doc.dispatchEvent(new Event('pointerlockchange'));
+    expect(input.state.locked).toBe(false);
+    expect(input.move.y).toBe(0);
+    doc.dispatchEvent(key('keydown', 'KeyW'));
+    expect(input.move.y).toBe(0); // ignored while unlocked
+  });
+
+  it('suppresses the context menu and cleans up on dispose', () => {
+    const { doc, target, input } = setup();
+    const e = new Event('contextmenu', { cancelable: true });
+    target.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    target.dispatchEvent(new Event('click'));
+    input.dispose();
+    expect(doc.exitPointerLock).toHaveBeenCalled();
+    doc.dispatchEvent(mouse('mousemove', { movementX: 100, movementY: 0 }));
+    expect(input.state.look.yaw).toBeCloseTo(0);
+  });
+});
