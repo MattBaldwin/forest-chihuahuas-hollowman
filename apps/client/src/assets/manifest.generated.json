@@ -1,0 +1,15 @@
+{
+  "assets": {
+    "models/lantern": {
+      "url": "/assets/core/models/lantern.glb",
+      "bundle": "core",
+      "kind": "gltf",
+      "bytes": 1068436
+    }
+  },
+  "bundles": {
+    "core": [
+      "models/lantern"
+    ]
+  }
+}

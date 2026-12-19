@@ -10,12 +10,15 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",
-    "lint": "turbo run lint && prettier --check .",
+    "lint": "turbo run lint && prettier --check . && pnpm assets:check",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "format": "prettier --write .",
     "content:validate": "pnpm --filter @fch/content content:validate",
-    "content:index": "pnpm --filter @fch/content content:index"
+    "content:index": "pnpm --filter @fch/content content:index",
+    "assets:fetch": "pnpm --filter @fch/tools-optimize-assets fetch-sources",
+    "assets:optimize": "pnpm --filter @fch/tools-optimize-assets optimize",
+    "assets:check": "pnpm --filter @fch/tools-optimize-assets check"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

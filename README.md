@@ -46,6 +46,18 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`)          |
 | `?stats=1`                          | Show the stats overlay (toggle with **F3**) |
 
+## Assets
+
+Optimized assets live in `apps/client/public/assets/<bundle>/<kind>/<name>.<ext>` and are addressed
+by asset refs such as `models/lantern`. See [`assets-src/README.md`](assets-src/README.md).
+
+| Command                                     | What it does                                                           |
+| ------------------------------------------- | ---------------------------------------------------------------------- |
+| `pnpm assets:fetch`                         | Downloads third-party sources listed in `assets-src/sources.json`      |
+| `pnpm assets:optimize`                      | Meshopt + KTX2 compression from `assets-src/` into the client's assets |
+| `pnpm assets:check`                         | Fails if a shipped asset is missing from [`ASSETS.md`](ASSETS.md) (CI) |
+| `pnpm --filter @fch/client assets:manifest` | Regenerates the asset manifest after adding files                      |
+
 ## Repository layout
 
 | Path                | Package         | Purpose                                                           |

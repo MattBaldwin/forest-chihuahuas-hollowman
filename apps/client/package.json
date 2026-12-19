@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "assets:manifest": "tsx scripts/asset-manifest.ts"
   },
   "dependencies": {
     "@fch/protocol": "workspace:*",

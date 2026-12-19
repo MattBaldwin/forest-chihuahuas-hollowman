@@ -1,0 +1,12 @@
+# Asset sources
+
+Unoptimized source assets. The optimizer (`pnpm assets:optimize`) turns them into the compressed
+files the client loads from `apps/client/public/assets/`. Only the optimized output is committed.
+
+- `sources.json` lists third-party sources by URL and SHA-256. `pnpm assets:fetch` downloads any
+  that are missing and verifies the hash. Downloaded files are git-ignored.
+- Layout: `assets-src/<bundle>/<kind>/<name>.<ext>` becomes
+  `apps/client/public/assets/<bundle>/<kind>/<name>.<ext'>` and the asset ref `<kind>/<name>`
+  (for example `core/models/lantern.glb` → ref `models/lantern` in bundle `core`).
+- Every file under `apps/client/public/assets/` must be listed in [`ASSETS.md`](../ASSETS.md)
+  with its source, author, license and URL. `pnpm assets:check` (run in CI) enforces this.
