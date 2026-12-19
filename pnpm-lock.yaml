@@ -59,7 +59,17 @@ importers:
 
   packages/shared: {}
 
-  packages/sim: {}
+  packages/sim:
+    dependencies:
+      '@fch/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@fch/shared':
+        specifier: workspace:*
+        version: link:../shared
+      bitecs:
+        specifier: 0.4.0
+        version: 0.4.0
 
   packages/worldgen: {}
 
@@ -595,6 +605,9 @@ packages:
   balanced-match@4.0.4:
     resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
     engines: {node: 18 || 20 || >=22}
+
+  bitecs@0.4.0:
+    resolution: {integrity: sha512-ho6Zop/L79DRTnBAfakPpGPuX7y0+lAjX06CpaAW+5tnAc7BH3L3RlSrWAXAqwnQGDZ10GsoxaxyTTsddlun3g==}
 
   brace-expansion@5.1.6:
     resolution: {integrity: sha512-5lEFQ+l0ycwynRkc7f9Cny32Pe2tmBvE2G7qtlXR+bFo270j9N0v5pUDuJQDzbzFPwVjEEijs70FMeAnv4bsSw==}
@@ -1543,6 +1556,8 @@ snapshots:
       js-tokens: 10.0.3
 
   balanced-match@4.0.4: {}
+
+  bitecs@0.4.0: {}
 
   brace-expansion@5.1.6:
     dependencies:

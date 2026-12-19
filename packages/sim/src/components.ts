@@ -1,0 +1,72 @@
+/**
+ * ECS components (bitecs 0.4, structure-of-arrays). Each component is an object
+ * of parallel arrays indexed by entity id. Numeric fields use plain number
+ * arrays: they grow on demand and hold doubles, exactly like the rest of the sim.
+ *
+ * Stores are created per sim (`createComponents()`), never as module globals:
+ * the server runs many rooms in one process and each sim numbers its entities
+ * from 1, so global stores would let rooms overwrite each other.
+ *
+ * To add a component, add a factory entry to `createComponents()`.
+ */
+import type { EntityKind, InputCommand } from '@fch/protocol';
+
+/** World-space position and facing (yaw, radians). */
+const transform = () => ({
+  x: [] as number[],
+  y: [] as number[],
+  z: [] as number[],
+  yaw: [] as number[],
+});
+
+const velocity = () => ({
+  x: [] as number[],
+  y: [] as number[],
+  z: [] as number[],
+});
+
+/** Which snapshot `kind` this entity reports as. */
+const kind = () => ({
+  value: [] as EntityKind[],
+});
+
+/** A connected (or reconnect-pending) human player. */
+const player = () => ({
+  playerId: [] as string[],
+  displayName: [] as string[],
+  connected: [] as boolean[],
+});
+
+/**
+ * The input command the player's entity acts on this tick, plus the last applied
+ * sequence number (sent back to the client as the snapshot `ack`).
+ */
+const playerInput = () => ({
+  current: [] as (InputCommand | undefined)[],
+  lastSeq: [] as number[],
+});
+
+export function createComponents() {
+  return {
+    Transform: transform(),
+    Velocity: velocity(),
+    Kind: kind(),
+    Player: player(),
+    PlayerInput: playerInput(),
+  };
+}
+
+export type Components = ReturnType<typeof createComponents>;
+
+/** Write all fields of a 3-vector component at once. */
+export function setVec3(
+  c: { x: number[]; y: number[]; z: number[] },
+  eid: number,
+  x: number,
+  y: number,
+  z: number,
+): void {
+  c.x[eid] = x;
+  c.y[eid] = y;
+  c.z[eid] = z;
+}

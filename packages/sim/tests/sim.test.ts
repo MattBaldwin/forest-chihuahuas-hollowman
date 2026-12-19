@@ -1,0 +1,242 @@
+import { MAX_PLAYERS, SERVER_TICK_HZ, emptyInput, type InputCommand } from '@fch/protocol';
+import { addComponent, addEntity, query } from 'bitecs';
+import { describe, expect, it } from 'vitest';
+import { MAX_QUEUED_INPUTS, MAX_TICKS_PER_STEP, createSim } from '../src/sim';
+import { defineSystem, sortSystems, type SystemDef } from '../src/systems/types';
+
+const DT = 1 / SERVER_TICK_HZ;
+const cmd = (seq: number, patch: Partial<InputCommand> = {}): InputCommand => ({
+  ...emptyInput(seq, seq),
+  ...patch,
+});
+
+describe('fixed timestep', () => {
+  it('runs one tick per 1/20 s and exposes the interpolation alpha', () => {
+    const sim = createSim({ seed: 's', mode: 'SINGLE_PLAYER' });
+    expect(sim.step(DT * 0.5)).toBe(0);
+    expect(sim.alpha).toBeCloseTo(0.5);
+    expect(sim.step(DT * 0.75)).toBe(1);
+    expect(sim.tick).toBe(1);
+    expect(sim.alpha).toBeCloseTo(0.25);
+    expect(sim.timeMs).toBe(50);
+    expect(sim.step(DT * 3)).toBe(3);
+    expect(sim.tick).toBe(4);
+  });
+
+  it('caps ticks per step after a stall and drops the backlog', () => {
+    const sim = createSim({ seed: 's', mode: 'SINGLE_PLAYER' });
+    expect(sim.step(10)).toBe(MAX_TICKS_PER_STEP);
+    expect(sim.alpha).toBeLessThan(1);
+    expect(() => sim.step(-1)).toThrow(RangeError);
+    expect(() => sim.step(Number.NaN)).toThrow(RangeError);
+  });
+});
+
+describe('systems', () => {
+  it('run in declared stage/order/name order', () => {
+    const calls: string[] = [];
+    const sys = (name: string, stage: SystemDef['stage'], order: number) =>
+      defineSystem({ name, stage, order, setup: () => () => void calls.push(name) });
+    const sim = createSim({
+      seed: 's',
+      mode: 'MULTIPLAYER',
+      systems: [
+        sys('late', 'LATE', 0),
+        sys('b', 'GAMEPLAY', 1),
+        sys('a', 'GAMEPLAY', 1),
+        sys('first', 'INPUT', 5),
+        sys('physics', 'PHYSICS', -10),
+      ],
+    });
+    expect(sim.systemNames).toEqual(['first', 'physics', 'a', 'b', 'late']);
+    sim.tickOnce();
+    expect(calls).toEqual(['first', 'physics', 'a', 'b', 'late']);
+  });
+
+  it('rejects duplicate system names', () => {
+    const s = defineSystem({ name: 'x', stage: 'LATE', order: 0, setup: () => () => {} });
+    expect(() => sortSystems([s, s])).toThrow(/Duplicate/);
+  });
+
+  it('registers the input system by default', () => {
+    expect(createSim({ seed: 1, mode: 'MULTIPLAYER' }).systemNames).toContain('input');
+  });
+});
+
+describe('players', () => {
+  it('adds and removes players, emitting events and updating the snapshot', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    const eid = sim.addPlayer('p1', { displayName: 'Ana' });
+    expect(sim.hasPlayer('p1')).toBe(true);
+    expect(sim.playerEntity('p1')).toBe(eid);
+    const snap = sim.snapshot();
+    expect(snap.entities[eid]).toMatchObject({
+      kind: 'PLAYER',
+      player: { playerId: 'p1', displayName: 'Ana', connected: true },
+    });
+    expect(sim.events.drain()).toEqual([
+      { type: 'PLAYER_JOINED', tick: 0, playerId: 'p1', entityId: eid },
+    ]);
+    expect(() => sim.addPlayer('p1', { displayName: 'Again' })).toThrow();
+    sim.removePlayer('p1');
+    sim.removePlayer('p1');
+    expect(sim.hasPlayer('p1')).toBe(false);
+    expect(sim.snapshot().entities).toEqual({});
+    expect(sim.events.drain()).toEqual([
+      { type: 'PLAYER_LEFT', tick: 0, playerId: 'p1', entityId: eid },
+    ]);
+  });
+
+  it('enforces MAX_PLAYERS', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    for (let i = 0; i < MAX_PLAYERS; i++) sim.addPlayer(`p${i}`, { displayName: `P${i}` });
+    expect(() => sim.addPlayer('extra', { displayName: 'X' })).toThrow(/full/);
+  });
+
+  it('spawns players at distinct positions', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    const a = sim.addPlayer('a', { displayName: 'A' });
+    const b = sim.addPlayer('b', { displayName: 'B' });
+    const snap = sim.snapshot();
+    expect(snap.entities[a]?.transform).not.toEqual(snap.entities[b]?.transform);
+  });
+});
+
+describe('inputs', () => {
+  it('applies one command per tick in seq order and records the last seq', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    const eid = sim.addPlayer('p', { displayName: 'P' });
+    sim.applyInput('p', cmd(3, { pitch: 0.3 }));
+    sim.applyInput('p', cmd(1, { pitch: 0.1 }));
+    sim.applyInput('p', cmd(2, { pitch: 0.2 }));
+    sim.applyInput('p', cmd(2, { pitch: 99 })); // duplicate seq ignored
+    expect(sim.lastProcessedInput('p')).toBe(0);
+    sim.tickOnce();
+    expect(sim.lastProcessedInput('p')).toBe(1);
+    expect(sim.snapshot().entities[eid]?.player?.pitch).toBe(0.1);
+    sim.tickOnce();
+    sim.tickOnce();
+    expect(sim.lastProcessedInput('p')).toBe(3);
+    expect(sim.snapshot().entities[eid]?.player?.pitch).toBe(0.3);
+    // No new input: the last command stays current.
+    sim.tickOnce();
+    expect(sim.lastProcessedInput('p')).toBe(3);
+    // Stale commands are ignored.
+    sim.applyInput('p', cmd(2));
+    sim.tickOnce();
+    expect(sim.lastProcessedInput('p')).toBe(3);
+  });
+
+  it('ignores input for unknown players and bounds the queue', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    sim.applyInput('ghost', cmd(1));
+    sim.addPlayer('p', { displayName: 'P' });
+    for (let i = 1; i <= MAX_QUEUED_INPUTS + 10; i++) sim.applyInput('p', cmd(i));
+    sim.tickOnce();
+    expect(sim.lastProcessedInput('p')).toBe(11);
+    expect(sim.lastProcessedInput('ghost')).toBe(0);
+  });
+});
+
+describe('isolation', () => {
+  it('keeps two sims in one process independent', () => {
+    const a = createSim({ seed: 'a', mode: 'MULTIPLAYER' });
+    const b = createSim({ seed: 'b', mode: 'MULTIPLAYER' });
+    const ea = a.addPlayer('x', { displayName: 'In A' });
+    const eb = b.addPlayer('y', { displayName: 'In B' });
+    expect(ea).toBe(eb); // each world numbers its own entities
+    expect(a.snapshot().entities[ea]?.player?.displayName).toBe('In A');
+    expect(b.snapshot().entities[eb]?.player?.displayName).toBe('In B');
+  });
+});
+
+describe('determinism', () => {
+  /** A test system that spawns, moves and despawns entities using its seeded RNG. */
+  const chaos = defineSystem({
+    name: 'chaos',
+    stage: 'GAMEPLAY',
+    order: 0,
+    setup: ({ rng }) => {
+      return (ctx) => {
+        const { Kind, Transform } = ctx.c;
+        if (rng.next() < 0.3) {
+          const eid = addEntity(ctx.world);
+          addComponent(ctx.world, eid, Kind);
+          addComponent(ctx.world, eid, Transform);
+          Kind.value[eid] = 'ENEMY';
+          Transform.x[eid] = rng.float(-50, 50);
+          Transform.y[eid] = 0;
+          Transform.z[eid] = rng.float(-50, 50);
+          Transform.yaw[eid] = rng.float(-Math.PI, Math.PI);
+        }
+        for (const eid of query(ctx.world, [Transform])) {
+          if (ctx.c.Player.playerId[eid] !== undefined) {
+            const input = ctx.c.PlayerInput.current[eid];
+            Transform.x[eid] = (Transform.x[eid] as number) + (input?.moveX ?? 0) * ctx.dt;
+            Transform.yaw[eid] = input?.yaw ?? 0;
+            continue;
+          }
+          Transform.x[eid] = (Transform.x[eid] as number) + rng.float(-1, 1);
+        }
+        if (ctx.tick % 50 === 0) {
+          ctx.events.emit({
+            type: 'ENTITY_DAMAGED',
+            tick: ctx.tick,
+            entityId: 0,
+            sourceId: null,
+            amount: rng.int(1, 9),
+          });
+        }
+      };
+    },
+  });
+
+  function run(seed: string) {
+    const sim = createSim({ seed, mode: 'MULTIPLAYER', systems: [chaos] });
+    const snapshots: string[] = [];
+    const events: unknown[] = [];
+    sim.addPlayer('p1', { displayName: 'One' });
+    sim.addPlayer('p2', { displayName: 'Two' });
+    const inputRng = { s: 7 };
+    for (let t = 1; t <= 1000; t++) {
+      inputRng.s = (inputRng.s * 48271) % 2147483647;
+      sim.applyInput(
+        'p1',
+        cmd(t, { moveX: (inputRng.s % 200) / 100 - 1, yaw: (inputRng.s % 628) / 100 - 3.14 }),
+      );
+      if (t % 3 === 0) sim.applyInput('p2', cmd(t / 3, { moveX: 1 }));
+      if (t === 500) sim.removePlayer('p2');
+      sim.tickOnce();
+      events.push(...sim.events.drain());
+      if (t % 100 === 0) snapshots.push(JSON.stringify(sim.snapshot()));
+    }
+    return { final: sim.snapshot(), snapshots, events };
+  }
+
+  it('same seed + same inputs → identical snapshots after 1,000 ticks', () => {
+    const a = run('determinism');
+    const b = run('determinism');
+    expect(a.final.tick).toBe(1000);
+    expect(Object.keys(a.final.entities).length).toBeGreaterThan(100);
+    expect(b.snapshots).toEqual(a.snapshots);
+    expect(b.final).toEqual(a.final);
+    expect(b.events).toEqual(a.events);
+  });
+
+  it('a different seed diverges', () => {
+    expect(run('other').final).not.toEqual(run('determinism').final);
+  });
+
+  it('the default system set is deterministic too', () => {
+    const go = () => {
+      const sim = createSim({ seed: 42, mode: 'MULTIPLAYER' });
+      sim.addPlayer('p', { displayName: 'P' });
+      for (let t = 1; t <= 1000; t++) {
+        sim.applyInput('p', cmd(t, { moveY: Math.sin(t), yaw: Math.cos(t) }));
+        sim.step(DT);
+      }
+      return sim.snapshot();
+    };
+    expect(go()).toEqual(go());
+  });
+});

@@ -1,0 +1,68 @@
+import type { Rng } from '@fch/shared';
+import type { GameMode, InputCommand } from '@fch/protocol';
+import type { World } from 'bitecs';
+import type { Components } from '../components';
+import type { EventBus } from '../events';
+
+/** The bitecs world, carrying this sim's component stores. */
+export type SimWorld = World<{ c: Components }>;
+
+/**
+ * Systems run in a declared order every fixed tick. Each belongs to a stage;
+ * within a stage, systems run by ascending `order`, then by name. The stage
+ * list is part of the shared contract: add stages, never reorder them.
+ */
+export const SYSTEM_STAGES = [
+  'INPUT',
+  'PRE_PHYSICS',
+  'PHYSICS',
+  'POST_PHYSICS',
+  'GAMEPLAY',
+  'LATE',
+] as const;
+export type SystemStage = (typeof SYSTEM_STAGES)[number];
+
+export interface SimContext {
+  readonly world: SimWorld;
+  /** Shorthand for `world.c`. */
+  readonly c: Components;
+  readonly mode: GameMode;
+  /** Tick being simulated (starts at 1 for the first tick). */
+  readonly tick: number;
+  /** Fixed timestep, seconds. */
+  readonly dt: number;
+  readonly events: EventBus;
+  /** Pending input commands per player entity, sorted by seq. Owned by the input system. */
+  readonly inputQueues: Map<number, InputCommand[]>;
+}
+
+export interface SystemDef {
+  readonly name: string;
+  readonly stage: SystemStage;
+  /** Order within the stage (lower first). */
+  readonly order: number;
+  /**
+   * Called once when the sim is created. Return the per-tick function.
+   * `rng` is this system's own seeded stream (forked from the sim seed by name),
+   * so adding randomness to one system never shifts another's sequence.
+   */
+  setup(init: { rng: Rng; world: SimWorld }): (ctx: SimContext) => void;
+}
+
+export function defineSystem(def: SystemDef): SystemDef {
+  return def;
+}
+
+export function sortSystems(systems: readonly SystemDef[]): SystemDef[] {
+  const names = new Set<string>();
+  for (const s of systems) {
+    if (names.has(s.name)) throw new Error(`Duplicate system name "${s.name}"`);
+    names.add(s.name);
+  }
+  return [...systems].sort(
+    (a, b) =>
+      SYSTEM_STAGES.indexOf(a.stage) - SYSTEM_STAGES.indexOf(b.stage) ||
+      a.order - b.order ||
+      (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+  );
+}
