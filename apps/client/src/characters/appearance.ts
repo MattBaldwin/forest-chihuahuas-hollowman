@@ -29,6 +29,11 @@ export interface RigAppearance {
   girth: Readonly<Record<BodyType, number>>;
   /** Material name in the GLB → the colour that replaces its base colour. */
   materials: Readonly<Record<string, ColorSlot>>;
+  /**
+   * Surface override for every material (standard PBR materials only), for models exported
+   * shinier than the art direction allows: cloth and skin are matte.
+   */
+  surface?: { roughness: number; metalness: number };
   /** Morph target weights per face variant (index = `Appearance.face`). */
   faces: readonly Readonly<Record<string, number>>[];
   /** Modular meshes per part. A node listed for any style of a part shows only for that style. */
@@ -65,7 +70,12 @@ export function appearanceScale(
 }
 
 const OWN_MATERIAL = Symbol('ownMaterial');
-type Tintable = Material & { color?: Color; [OWN_MATERIAL]?: true };
+type Tintable = Material & {
+  color?: Color;
+  roughness?: number;
+  metalness?: number;
+  [OWN_MATERIAL]?: true;
+};
 
 /** Clone a mesh's materials once, so tinting one character never recolours its clones. */
 function ownMaterials(mesh: Mesh): Tintable[] {
@@ -118,6 +128,10 @@ export function applyAppearance(
     for (const material of ownMaterials(node)) {
       const slot = map.materials[material.name];
       if (slot && material.color) material.color.set(slotColor(appearance, slot));
+      if (map.surface && material.roughness !== undefined && material.metalness !== undefined) {
+        material.roughness = map.surface.roughness;
+        material.metalness = map.surface.metalness;
+      }
     }
     const dict = node.morphTargetDictionary;
     const influences = node.morphTargetInfluences;

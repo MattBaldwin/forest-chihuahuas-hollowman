@@ -79,12 +79,12 @@ th{color:var(--soft);font-weight:600}
 <body>
 
 <header class="hero">
-<svg viewBox="0 0 1200 620" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A battered tent and small campfire at night in a pine forest. A chihuahua with glowing eyes sits by the fire. At the edge of the firelight stands the Hollowman, a tall gaunt figure with a glowing hollow chest. Eyes glint in the treeline.">
+<svg viewBox="0 0 1200 620" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A battered tent and small campfire at night in a pine forest. A chihuahua with glowing eyes sits by the fire. At the edge of the firelight stands the Hollowman, a tall gaunt silhouette with small cold eyes. Eyes glint in the treeline.">
 <defs>
 <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#05070a"/><stop offset="1" stop-color="#172230"/></linearGradient>
 <radialGradient id="moonh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#c9d8e6" stop-opacity=".35"/><stop offset="1" stop-color="#c9d8e6" stop-opacity="0"/></radialGradient>
 <radialGradient id="fireg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffb24a" stop-opacity=".75"/><stop offset=".35" stop-color="#ff7a2f" stop-opacity=".32"/><stop offset="1" stop-color="#ff7a2f" stop-opacity="0"/></radialGradient>
-<radialGradient id="chest" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#eef7c4"/><stop offset=".5" stop-color="#c4d48a" stop-opacity=".7"/><stop offset="1" stop-color="#c4d48a" stop-opacity="0"/></radialGradient>
+<radialGradient id="eye" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#eef7c4"/><stop offset=".5" stop-color="#c4d48a" stop-opacity=".7"/><stop offset="1" stop-color="#c4d48a" stop-opacity="0"/></radialGradient>
 <linearGradient id="fog" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a99a6" stop-opacity="0"/><stop offset=".6" stop-color="#8a99a6" stop-opacity=".22"/><stop offset="1" stop-color="#8a99a6" stop-opacity="0"/></linearGradient>
 <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1217"/><stop offset="1" stop-color="#050608"/></linearGradient>
 <g id="pine"><path d="M0 0 L-22 46 L-9 44 L-30 92 L-12 90 L-38 146 L38 146 L12 90 L30 92 L9 44 L22 46 Z"/><rect x="-4" y="146" width="8" height="20"/></g>
@@ -128,15 +128,15 @@ th{color:var(--soft);font-weight:600}
 <path d="M-6 0 C-26 4 -30 30 -24 48 L-34 70 C-44 110 -40 160 -30 236 L-18 236 C-16 190 -12 150 -4 120 L4 120 C12 150 16 190 18 236 L30 236 C40 160 44 110 34 70 L24 48 C30 30 26 4 6 0 Z" fill="#05070a"/>
 <path d="M-24 62 C-70 90 -80 150 -96 210 M-90 196 L-108 214 M-92 200 L-88 226 M-94 204 L-112 196" stroke="#05070a" stroke-width="7" fill="none" stroke-linecap="round"/>
 <path d="M24 62 C60 100 66 140 74 196 M70 186 L84 206 M72 190 L66 214" stroke="#05070a" stroke-width="7" fill="none" stroke-linecap="round"/>
-<ellipse cx="0" cy="92" rx="30" ry="36" fill="url(#chest)"/>
-<path d="M0 60 L-6 80 L-16 92 M-6 80 L4 96 L-2 116 M4 96 L14 86 M-10 104 L-18 118 M8 70 L16 62" stroke="#1d1a10" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<ellipse cx="0" cy="92" rx="26" ry="34" fill="#000"/>
+<path d="M0 60 L-6 80 L-16 92 M-6 80 L4 96 L-2 116 M4 96 L14 86 M-10 104 L-18 118 M8 70 L16 62" stroke="#2a2216" stroke-width="2.5" fill="none" stroke-linecap="round"/>
 <path d="M-14 14 L-4 8 L2 30 M6 8 L14 16" stroke="#3a4048" stroke-width="2" fill="none"/>
-<circle cx="-7" cy="22" r="2.2" fill="#c4d48a"/><circle cx="8" cy="22" r="2.2" fill="#c4d48a"/>
+<circle cx="-7" cy="22" r="6" fill="url(#eye)"/><circle cx="8" cy="22" r="6" fill="url(#eye)"/><circle cx="-7" cy="22" r="2.4" fill="#eef7c4"/><circle cx="8" cy="22" r="2.4" fill="#eef7c4"/>
 </g>
 <rect y="480" width="1200" height="80" fill="url(#fog)" opacity=".6"/>
 </svg>
 <div class="cap">
-<span class="status">Draft 1, for review before the look-dev sign-off (#108)</span>
+<span class="status">Final: look-dev values from #108, approved</span>
 <h1>Forest Chihuahuas: Hollowman. Art direction</h1>
 <p>The dark is the default. Firelight is safety, and the chihuahuas are the warmth. Everything else in the forest should feel cold, quiet and wrong.</p>
 </div>
@@ -166,9 +166,22 @@ th{color:var(--soft);font-weight:600}
 <ul class="rules" id="lightRules"></ul>
 </div>
 <div>
-<h3>Starting values for the look-dev scene</h3>
+<h3>Relative strength on Medium</h3>
 <div class="bars" id="postBars"></div>
-<p class="note" style="margin-top:12px">These are starting points to tune in #108, not final numbers. The bars show relative strength on Medium.</p>
+<h3 style="margin-top:20px">Look-dev values (#108)</h3>
+<p class="note">Tuned in the look-dev scene (<code>/lookdev</code> in dev builds). They are the defaults in <code>apps/client/src/engine/look/look-settings.ts</code>, which #27 and #28 build on. Light units are three.js physical units: candela for point and spot lights, lux for the moon.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Setting</th><th>Value</th><th>Notes</th></tr></thead><tbody>
+<tr><td>Moonlight</td><td>8000 K, 0.9, cold sky 0.08; cloud shade 65%</td><td>Directional key from the moon's direction, with shadows (trees, players, the Hollowman). The fire overpowers it in camp, so its shadows read strongest out in the dark. A cloud crossing the moon dims it by up to 65%. Shadow map size follows the quality preset; Low has none. The sky term is moon-coloured, never neutral</td></tr>
+<tr><td>Night sky</td><td>cloud cover 55%, drift 0.012, moon 0.7</td><td>Dark gradient with a drifting broken cloud layer lit from the moon's side; the moon and stars show only through gaps. Always darker than anything the fire lights. The band above the treeline is the fog colour, so the pines stand out against it. Stays under the bloom threshold</td></tr>
+<tr><td>Fire</td><td>1900 K, 22 cd, light radius 9 m (tier 1)</td><td>Point light with shadows; flicker 0.7 Hz ±12% plus 9 Hz ±8%</td></tr>
+<tr><td>Height fog</td><td>density 0.04/m, height falloff 0.3/m</td><td>Moonlit fog at 8.5% of the fog token, visible between the trunks; turns amber (85%) inside the fire radius, weighted to where the fog is, so the treeline stays cold seen from camp</td></tr>
+<tr><td>Flashlight</td><td>2000 cd, 16° cone, 30 m</td><td>~5200 K, procedural cookie with a reflector ring, dust motes in the beam</td></tr>
+<tr><td>Bloom</td><td>intensity 0.9, threshold 0.85</td><td>HDR buffer: only emissive sources (flames ×1.6–2.4, chihuahua eyes ×3, Hollowman eyes ×4) pass the threshold</td></tr>
+<tr><td>Film grain / vignette</td><td>0.09 / 0.55</td><td>Grain is an overlay blend; both rise with Dread later</td></tr>
+<tr><td>Chromatic aberration</td><td>0.006 peak, 0.6 s decay</td><td>Off by default; only bursts on a scare (X in look-dev)</td></tr>
+<tr><td>Chihuahua stand-in</td><td>23 cm at the shoulder (scale 0.65)</td><td>Real-life size: 20–25 cm at the shoulder, ankle-to-knee height on the 1.8 m player. Tan body and face catch the firelight; flame-core eyes ×3 carry the read, not scale</td></tr>
+<tr><td>Tone mapping and grade</td><td>AgX, exposure 1.1; LUT 32³</td><td>Shadows lifted toward blue-green, highlights warmed (R 1.06, B 0.90), saturation 0.85, contrast 1.08</td></tr>
+</tbody></table></div>
 </div>
 </div></section>
 
@@ -229,7 +242,7 @@ th{color:var(--soft);font-weight:600}
 <p class="soft">Every creature must be identifiable from its silhouette alone, at night, at 30 metres. Briefs are for the modelling and animation issues.</p>
 <div class="grid" id="castList"></div>
 <h3 style="margin-top:34px">Chihuahuas by rarity</h3>
-<p class="soft">The base body is the same for every chihuahua. Rarity shows in the coat detail, the collar glow and the eye colour, never in size. They are fierce, not fluffy: low brows, bared teeth when alert, and enormous ears.</p>
+<p class="soft">Chihuahuas are real-life size: about 20–25 cm (8–10 in) at the shoulder, tiny next to a 1.8 m person. Their fierceness comes from glowing eyes, big ears, posture and voice, never from scale. The base body is the same for every chihuahua. Rarity shows in the coat detail, the collar glow and the eye colour, never in size. They are fierce, not fluffy: low brows, bared teeth when alert, and enormous ears.</p>
 <div class="grid" id="chiList"></div>
 </div></section>
 
@@ -284,11 +297,11 @@ const $=id=>document.getElementById(id);
 const pillars=[
 ["Dark is the default","Most of every frame is near-black. Players should squint, then fear what they almost see."],
 ["Warm means safe","Fire, lanterns and chihuahua eyes are the only warm colours. If something warm moves in the dark, it's a friend."],
-["Cold means wrong","Moonlight, fog and the Hollowman's glow are cold and desaturated. Anything that glows cold is a threat."],
+["Cold means wrong","Moonlight, fog and the Hollowman's eyes are cold and desaturated. Anything that glows cold is a threat."],
 ["Stylized, not realistic","Low-to-mid poly with strong shapes and painted-feel textures. Atmosphere does the work, not detail."]];
 $('pillarList').innerHTML=pillars.map(p=>`<div class="card"><h3>${p[0]}</h3><p>${p[1]}</p></div>`).join('');
 
-const sw=[["Night","#090c10","Ground, UI base"],["Pine","#121a20","Near silhouettes"],["Far pine","#1b2633","Far layers"],["Fog","#8a99a6","Fog, mist, breath"],["Moonlight","#c9d8e6","Key light, cold rim"],["Ember","#ff7a2f","Fire, warmth, safety"],["Flame core","#ffc45c","Hottest light, chihuahua eyes"],["Blood","#9b1616","Blood, health, danger"],["Hollow glow","#c4d48a","The Hollowman's chest, hollowed eyes"],["George","#7ecce8","George only, at 40% opacity"],["Chihuahua tan","#c8956c","Coat base (from the prequel)"],["Chihuahua brown","#7d5738","Coat shadow"]];
+const sw=[["Night","#090c10","Ground, UI base"],["Pine","#121a20","Near silhouettes"],["Far pine","#1b2633","Far layers"],["Fog","#8a99a6","Fog, mist, breath"],["Moonlight","#c9d8e6","Key light, cold rim"],["Ember","#ff7a2f","Fire, warmth, safety"],["Flame core","#ffc45c","Hottest light, chihuahua eyes"],["Blood","#9b1616","Blood, health, danger"],["Hollow eyes","#c4d48a","The Hollowman's eyes, hollowed eyes"],["George","#7ecce8","George only, at 40% opacity"],["Chihuahua tan","#c8956c","Coat base (from the prequel)"],["Chihuahua brown","#7d5738","Coat shadow"]];
 $('swatches').innerHTML=sw.map(s=>`<div><i style="background:${s[1]}"></i><b>${s[0]}</b><span>${s[1]} · ${s[2]}</span></div>`).join('');
 
 const rar=[["Normal","#b8b2a7"],["Uncommon","#6fbf73"],["Rare","#4aa3df"],["Epic","#a46be0"],["Legendary","#f2b33d"]];
@@ -299,7 +312,7 @@ const lr=[
 ["Fog","use height fog that gets denser per ring. Fog takes the moonlight colour away from the fire and turns amber inside the light radius."],
 ["Firelight","flickers (two layered noise frequencies) and casts shadows on Medium and up. The light radius on screen must match the gameplay safe radius exactly."],
 ["Flashlight","a narrow cone with a cookie texture, dust motes in the beam, and quick battery drop-off below 20%."],
-["Bloom","only on flames, embers, eyes, rarity glows and the Hollowman's chest. Never on UI or sky."],
+["Bloom","only on flames, embers, eyes and rarity glows. Never on UI or sky."],
 ["Film grain and vignette","always on at a low level. Both rise with Dread."],
 ["Chromatic aberration","off by default, and only flashes during jump scares and high Dread. Disabled in photosensitivity mode."],
 ["Colour grading","use a LUT: lift shadows toward blue-green, keep the midtones neutral, warm the highlights."]];
@@ -318,7 +331,7 @@ const chis=[
 $('chiList').innerHTML=chis.map(c=>`<div class="card">${chiSvg(c[2],c[3],c[4],c[5])}<h3>${c[1]}</h3><p><b style="color:${rar.find(r=>r[0]===c[0])[1]}">${c[0]}</b>. ${c[6]}</p></div>`).join('');
 
 const cast=[
-["The Hollowman",`<svg viewBox="0 0 200 150" aria-hidden="true"><path d="M96 10 C86 12 84 26 88 34 L80 50 C74 80 76 110 82 148 L90 148 C92 120 94 100 98 88 L102 88 C106 100 108 120 110 148 L118 148 C124 110 126 80 120 50 L112 34 C116 26 114 12 104 10 Z" fill="#000"/><path d="M84 52 C60 70 52 100 44 140 M118 52 C140 74 146 100 152 136" stroke="#000" stroke-width="6" fill="none" stroke-linecap="round"/><ellipse cx="100" cy="66" rx="12" ry="15" fill="#c4d48a" opacity=".85"/><circle cx="95" cy="24" r="1.8" fill="#c4d48a"/><circle cx="105" cy="24" r="1.8" fill="#c4d48a"/></svg>`,"About 2.6 m tall, with impossibly thin limbs and a split-bark mask for a face. His open chest is full of dead leaves and roots around a cold glow. He moves in stop-motion: hold for 2–6 frames, then snap. He never runs where players can see."],
+["The Hollowman",`<svg viewBox="0 0 200 150" aria-hidden="true"><path d="M96 10 C86 12 84 26 88 34 L80 50 C74 80 76 110 82 148 L90 148 C92 120 94 100 98 88 L102 88 C106 100 108 120 110 148 L118 148 C124 110 126 80 120 50 L112 34 C116 26 114 12 104 10 Z" fill="#000"/><path d="M84 52 C60 70 52 100 44 140 M118 52 C140 74 146 100 152 136" stroke="#000" stroke-width="6" fill="none" stroke-linecap="round"/><ellipse cx="100" cy="66" rx="11" ry="14" fill="#0b0a08"/><path d="M96 56 L92 64 L98 72 M104 58 L106 70 L100 78" stroke="#2a2216" stroke-width="1.5" fill="none"/><circle cx="95" cy="24" r="2.2" fill="#eef7c4"/><circle cx="105" cy="24" r="2.2" fill="#eef7c4"/></svg>`,"About 2.6 m tall, with impossibly thin limbs and a split-bark mask for a face. His open chest is a dark hollow of dead leaves and roots that gives off no light. His small cold eyes are his only point of light; the rest of him reads as silhouette. He moves in stop-motion: hold for 2–6 frames, then snap. He never runs where players can see."],
 ["The Hollowed",`<svg viewBox="0 0 200 150" aria-hidden="true"><path d="M92 30 a12 12 0 1 1 18 0 L116 60 L112 100 L118 148 H106 L100 110 L94 148 H82 L88 100 L84 60 Z" fill="#1b2026"/><path d="M84 60 L66 96 M116 60 L134 90" stroke="#1b2026" stroke-width="8" stroke-linecap="round"/><ellipse cx="100" cy="72" rx="7" ry="10" fill="#c4d48a" opacity=".6"/><circle cx="96" cy="22" r="2" fill="#c4d48a"/><circle cx="105" cy="22" r="2" fill="#c4d48a"/></svg>`,"Former campers in torn outdoor gear. Their chests are hollowed with a faint version of the Hollowman's glow. They shamble with a broken gait, then sprint with jerky stretches."],
 ["Bark Skins",`<svg viewBox="0 0 200 150" aria-hidden="true"><path d="M92 148 L94 40 L80 20 M94 60 L72 44 M106 70 L128 50 M108 40 L118 18 M106 148 L106 30" stroke="#2a2016" stroke-width="10" fill="none" stroke-linecap="round"/><path d="M96 80 q4 -6 8 0" stroke="#c4d48a" stroke-width="2" fill="none"/></svg>`,"Indistinguishable from a dead tree when still. Up close, look for a seam that looks like a mouth. When they move, they creak like wood under load."],
 ["Rattlers",`<svg viewBox="0 0 200 150" aria-hidden="true"><circle cx="80" cy="110" r="18" fill="#3d3530"/><circle cx="80" cy="86" r="12" fill="#4a3f38"/><circle cx="76" cy="84" r="2" fill="#e4e8ea"/><circle cx="85" cy="84" r="2" fill="#e4e8ea"/><path d="M64 120 l-10 14 M96 120 l10 14 M70 124 l-6 18 M90 124 l6 18" stroke="#3d3530" stroke-width="4"/><rect x="118" y="96" width="30" height="30" rx="4" fill="#4a3f38" transform="rotate(14 133 111)"/><circle cx="128" cy="108" r="2" fill="#e4e8ea"/><circle cx="138" cy="110" r="2" fill="#e4e8ea"/></svg>`,"Children's toys (bears, blocks, wind-up figures) with too many legs. They are dull, faded colours, never bright, and travel in packs of 5–9. They shriek."],

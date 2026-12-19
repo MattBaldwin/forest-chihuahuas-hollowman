@@ -1,0 +1,237 @@
+import {
+  BackSide,
+  Color,
+  Mesh,
+  ShaderMaterial,
+  SphereGeometry,
+  SRGBColorSpace,
+  Vector2,
+  Vector3,
+} from 'three';
+import { PALETTE } from '../palette';
+import type { LookSettings } from './look-settings';
+
+/**
+ * Direction towards the moon (unit vector, world space). The moonlight key shines from here and
+ * the sky draws the moon disc here, so the two always agree. Low in the sky, towards -Z, so it
+ * rises behind the treeline in the default camp framing and throws long shadows.
+ */
+export const MOON_DIRECTION = new Vector3(-0.42, 0.55, -0.72).normalize();
+
+/*
+ * Cloud density. The same value-noise fBm runs in the sky shader (to draw the clouds) and here
+ * on the CPU (to dim the moonlight when a cloud crosses the moon). The hash avoids sin() so the
+ * GPU and CPU versions agree closely.
+ */
+const fract = (x: number) => x - Math.floor(x);
+
+function hash(x: number, y: number): number {
+  let a = fract(x * 0.1031);
+  let b = fract(y * 0.1031);
+  let c = fract(x * 0.1031);
+  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
+  a += d;
+  b += d;
+  c += d;
+  return fract((a + b) * c);
+}
+
+function noise(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash(ix, iy);
+  const b = hash(ix + 1, iy);
+  const c = hash(ix, iy + 1);
+  const d = hash(ix + 1, iy + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+function fbm(x: number, y: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  for (let i = 0; i < 5; i++) {
+    sum += amp * noise(x, y);
+    x = x * 2.03 + 1.7;
+    y = y * 2.03 + 9.2;
+    amp *= 0.5;
+  }
+  return sum;
+}
+
+/** Wind direction of the cloud layer (sky-plane units per second at speed 1). */
+const WIND = new Vector2(1, 0.35);
+
+/**
+ * Cloud density (0 clear .. 1 overcast) in direction `dir` at `time` seconds, for a layer with
+ * coverage `cover` (0..1) drifting at `speed`.
+ */
+export function cloudDensity(dir: Vector3, time: number, cover: number, speed: number): number {
+  const k = 0.9 / (Math.max(dir.y, 0) + 0.12);
+  const x = dir.x * k + WIND.x * speed * time;
+  const y = dir.z * k + WIND.y * speed * time;
+  const t = 0.75 - 0.55 * Math.min(Math.max(cover, 0), 1);
+  const n = fbm(x, y);
+  const s = Math.min(Math.max((n - (t - 0.08)) / 0.16, 0), 1);
+  return s * s * (3 - 2 * s);
+}
+
+const linear = (hex: string, scale: number) =>
+  new Color().setStyle(hex, SRGBColorSpace).multiplyScalar(scale);
+
+/**
+ * The night sky: a dark gradient, a drifting broken cloud layer lit from the moon's side, and
+ * the moon and stars showing only through the gaps. It is darker than anything the fire
+ * lights, but the horizon stays a touch brighter than the pines so the treeline reads. It never
+ * passes the bloom threshold (art direction: no bloom on the sky).
+ */
+export class NightSky {
+  readonly mesh: Mesh;
+  private readonly material: ShaderMaterial;
+  private time = 0;
+  /** Smoothed cloud cover over the moon (0 clear .. 1 hidden). */
+  moonCover = 0;
+
+  constructor(radius: number) {
+    this.material = new ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uCover: { value: 0.5 },
+        uSpeed: { value: 0.01 },
+        uStars: { value: 1 },
+        uMoon: { value: 0.7 },
+        uMoonDir: { value: MOON_DIRECTION.clone() },
+        uWind: { value: WIND.clone() },
+        uZenith: { value: linear(PALETTE.night, 0.35) },
+        uHorizon: { value: linear(PALETTE.farPine, 1.5) },
+        uMoonColor: { value: linear(PALETTE.moonlight, 1) },
+        uCloudDark: { value: linear(PALETTE.farPine, 0.55) },
+        uCloudLit: { value: linear(PALETTE.fog, 0.26) },
+      },
+      vertexShader: SKY_VERTEX,
+      fragmentShader: SKY_FRAGMENT,
+      side: BackSide,
+      depthWrite: false,
+      depthTest: false,
+      fog: false,
+    });
+    this.mesh = new Mesh(new SphereGeometry(radius, 32, 16), this.material);
+    this.mesh.name = 'night-sky';
+    this.mesh.renderOrder = -1000;
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = false;
+    this.mesh.receiveShadow = false;
+  }
+
+  /** Advance the clouds and keep the dome centred on the camera. */
+  update(look: LookSettings, dt: number, cameraPosition: Vector3): void {
+    const s = look.sky;
+    this.time += dt;
+    const u = this.material.uniforms;
+    u.uTime!.value = this.time;
+    u.uCover!.value = s.cloudCover;
+    u.uSpeed!.value = s.cloudSpeed;
+    u.uStars!.value = s.stars;
+    u.uMoon!.value = s.moonBrightness;
+    // The band above the treeline is the fog colour, so far trees and ground fade into it
+    // seamlessly and the near treeline stands out dark against it.
+    (u.uHorizon!.value as Color).copy(linear(PALETTE.fog, look.fog.brightness * s.horizon));
+    this.mesh.position.copy(cameraPosition);
+    const cover = cloudDensity(MOON_DIRECTION, this.time, s.cloudCover, s.cloudSpeed);
+    // Ease towards the target so a passing cloud dims the moonlight over a second or so.
+    this.moonCover += (cover - this.moonCover) * Math.min(1, dt * 1.5);
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+const SKY_VERTEX = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vDir = normalize( position );
+  gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
+}`;
+
+const SKY_FRAGMENT = /* glsl */ `
+varying vec3 vDir;
+uniform float uTime;
+uniform float uCover;
+uniform float uSpeed;
+uniform float uStars;
+uniform float uMoon;
+uniform vec3 uMoonDir;
+uniform vec2 uWind;
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uMoonColor;
+uniform vec3 uCloudDark;
+uniform vec3 uCloudLit;
+
+float hash( vec2 p ) {
+  vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
+  p3 += dot( p3, p3.yzx + 33.33 );
+  return fract( ( p3.x + p3.y ) * p3.z );
+}
+float noise( vec2 p ) {
+  vec2 i = floor( p );
+  vec2 f = fract( p );
+  vec2 u = f * f * ( 3.0 - 2.0 * f );
+  float a = hash( i );
+  float b = hash( i + vec2( 1.0, 0.0 ) );
+  float c = hash( i + vec2( 0.0, 1.0 ) );
+  float d = hash( i + vec2( 1.0, 1.0 ) );
+  return a + ( b - a ) * u.x + ( c - a ) * u.y + ( a - b - c + d ) * u.x * u.y;
+}
+float fbm( vec2 p ) {
+  float s = 0.0;
+  float a = 0.5;
+  for ( int i = 0; i < 5; i++ ) {
+    s += a * noise( p );
+    p = p * 2.03 + vec2( 1.7, 9.2 );
+    a *= 0.5;
+  }
+  return s;
+}
+
+void main() {
+  vec3 d = normalize( vDir );
+  float up = max( d.y, 0.0 );
+  vec3 col = mix( uHorizon, uZenith, pow( up, 0.45 ) );
+
+  // Stars: one candidate per cell of a stereographic grid, fading towards the horizon.
+  vec2 sp = d.xz / ( 1.0 + up ) * 260.0;
+  vec2 cell = floor( sp );
+  float h = hash( cell );
+  vec2 off = vec2( hash( cell + 17.0 ), hash( cell + 41.0 ) ) - 0.5;
+  float r = length( fract( sp ) - 0.5 - off * 0.6 );
+  float twinkle = 0.75 + 0.25 * sin( uTime * ( 1.5 + h * 3.0 ) + h * 40.0 );
+  float star = step( 0.975, h ) * smoothstep( 0.12, 0.0, r ) * twinkle * smoothstep( 0.02, 0.25, up );
+  col += vec3( 0.55, 0.6, 0.7 ) * star * ( 0.35 + 0.65 * fract( h * 91.0 ) ) * uStars;
+
+  // Moon: an enlarged disc with a soft halo.
+  float md = dot( d, uMoonDir );
+  float disc = smoothstep( cos( 0.032 ), cos( 0.027 ), md );
+  float halo = pow( max( md, 0.0 ), 90.0 );
+  col += uMoonColor * ( disc * uMoon + halo * 0.05 * uMoon );
+
+  // Clouds: a flat layer seen from below, thresholded by coverage.
+  float k = 0.9 / ( up + 0.12 );
+  vec2 cp = d.xz * k + uWind * uSpeed * uTime;
+  float n = fbm( cp );
+  float t = 0.75 - 0.55 * clamp( uCover, 0.0, 1.0 );
+  float cloud = smoothstep( t - 0.08, t + 0.08, n );
+  // Thin cloud edges and cloud near the moon catch moonlight; thick cores stay dark.
+  float edge = 1.0 - smoothstep( t + 0.02, t + 0.22, n );
+  float lit = clamp( edge * 0.6 + pow( max( md, 0.0 ), 12.0 ) * 0.9, 0.0, 1.0 );
+  vec3 cloudCol = mix( uCloudDark, uCloudLit, lit ) * mix( 0.55, 1.0, smoothstep( 0.0, 0.3, up ) );
+  // The layer thins out towards the horizon, which stays the plain fog band.
+  col = mix( col, cloudCol, cloud * 0.97 * smoothstep( 0.0, 0.15, up ) );
+
+  gl_FragColor = vec4( col, 1.0 );
+}`;

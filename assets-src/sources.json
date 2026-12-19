@@ -6,7 +6,12 @@
   },
   {
     "path": "core/models/player-placeholder.glb",
-    "url": "https://raw.githubusercontent.com/mrdoob/three.js/r170/examples/models/gltf/RobotExpressive/RobotExpressive.glb",
-    "sha256": "047f5e5fb3bb6d378bd1df16ca6137f2a596c99b3a1b5690b4020c05aaf6f319"
+    "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_men/Casual2.glb",
+    "sha256": "19c23a1878366238926ddb81de036a7a628c7f6840a3082f4ba5b6488d5586d4"
+  },
+  {
+    "path": "core/models/player-animations.gltf",
+    "url": "https://media.githubusercontent.com/media/BMOxOMB/Proyecto_ProgramacionConPatrones/main/Assets/Characters/Ultimate%20Animated%20Character%20Pack%20-%20Nov%202019/glTF/Casual_Male.gltf",
+    "sha256": "db66b2424af60d7799760795ca63c8a5be1c8af64e9f134217f0a3ff9e405379"
   }
 ]

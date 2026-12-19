@@ -6,16 +6,23 @@
       "kind": "gltf",
       "bytes": 1068436
     },
+    "models/player-animations": {
+      "url": "/assets/core/models/player-animations.glb",
+      "bundle": "core",
+      "kind": "gltf",
+      "bytes": 558292
+    },
     "models/player-placeholder": {
       "url": "/assets/core/models/player-placeholder.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 219540
+      "bytes": 173272
     }
   },
   "bundles": {
     "core": [
       "models/lantern",
+      "models/player-animations",
       "models/player-placeholder"
     ]
   }

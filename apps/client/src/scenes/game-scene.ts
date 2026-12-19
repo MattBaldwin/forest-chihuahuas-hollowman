@@ -1,16 +1,9 @@
 import { SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
-import {
-  AmbientLight,
-  Color,
-  DirectionalLight,
-  Fog,
-  type Object3D,
-  PointLight,
-  Scene,
-} from 'three';
+import { AmbientLight, Color, DirectionalLight, Fog, PointLight, Scene } from 'three';
 import type { GLTF } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
-import { CharacterView, resolveRigClips } from '../characters/character-view';
+import { CharacterView } from '../characters/character-view';
+import { type LoadedRig, loadRig, releaseRig, rigAssets } from '../characters/rig-loader';
 import { PLACEHOLDER_RIG } from '../characters/rigs';
 import { DEBUG_HANDLES } from '../debug';
 import { TickClock } from '../engine/tick-clock';
@@ -26,7 +19,7 @@ import type { ClientScene, SceneServices } from './types';
 
 const LANTERN = 'models/lantern';
 /** Assets the in-game scene loads (preloaded at boot so single player works offline). */
-export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, PLACEHOLDER_RIG.asset];
+export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, ...rigAssets(PLACEHOLDER_RIG)];
 
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
@@ -48,8 +41,7 @@ export function createGameScene({
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
-  let rigSource: Object3D | null = null;
-  let rigClips: ReturnType<typeof resolveRigClips>;
+  let rig: LoadedRig | null = null;
   const clock = new TickClock(SERVER_TICK_HZ);
 
   function syncViews({ added, removed }: MirrorChanges) {
@@ -58,11 +50,11 @@ export function createGameScene({
       views.delete(id);
     }
     // Views wait for the rig; load() syncs every entity once it is ready.
-    if (!rigSource) return;
+    if (!rig) return;
     for (const id of added) {
       const entity = session?.mirror.get(id);
       if (views.has(id) || entity?.kind !== 'PLAYER') continue;
-      const view = new CharacterView(PLACEHOLDER_RIG, rigSource, rigClips);
+      const view = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
       if (entity.player) view.setAppearance(entity.player.appearance);
       scene.add(view.root);
       views.set(id, view);
@@ -101,12 +93,11 @@ export function createGameScene({
       scene.add(world.root);
       camera.setCollidables(world.collidables);
 
-      const [lantern, rig] = await Promise.all([
+      const [lantern, loadedRig] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
-        assets.acquire<GLTF>(PLACEHOLDER_RIG.asset),
+        loadRig(assets, PLACEHOLDER_RIG),
       ]);
-      rigSource = rig.scene;
-      rigClips = resolveRigClips(PLACEHOLDER_RIG, rig.scene, rig.animations);
+      rig = loadedRig;
 
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, world.heightAt(1.5, -1.5), -1.5);
@@ -169,7 +160,8 @@ export function createGameScene({
       for (const view of views.values()) view.dispose();
       views.clear();
       assets.release(LANTERN);
-      assets.release(PLACEHOLDER_RIG.asset);
+      releaseRig(assets, PLACEHOLDER_RIG);
+      rig = null;
       world.dispose();
       scene.clear();
     },

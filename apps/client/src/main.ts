@@ -26,6 +26,13 @@ async function boot(): Promise<void> {
     showWebGL2Unavailable(root);
     return;
   }
+  // Dev-only look-dev scene (#108). The DEV check is a build-time constant, so
+  // production builds drop this branch and never emit the look-dev chunk.
+  if (import.meta.env.DEV && location.pathname.replace(/\/+$/, '') === '/lookdev') {
+    const { startLookdev } = await import('./lookdev/lookdev');
+    await startLookdev(root);
+    return;
+  }
   const params = new URLSearchParams(location.search);
   const settings = loadSettings();
   const quality = params.has('quality') ? qualityFromSearch(location.search) : settings.quality;

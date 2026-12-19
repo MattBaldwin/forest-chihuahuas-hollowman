@@ -90,9 +90,27 @@ describe('applyAppearance', () => {
     expect(visible(a, 'Beard')).toBe(false);
   });
 
-  it('gives the placeholder rig a face for every variant and girth for every build', () => {
+  it('applies a rig surface override to every material without touching the source', () => {
+    const shared = materials();
+    shared.shell.roughness = 0.27;
+    shared.shell.metalness = 0.4;
+    const m = model(shared);
+    applyAppearance(m, DEFAULT_APPEARANCE, { ...MAP, surface: { roughness: 0.9, metalness: 0 } });
+    const mats = (m.getObjectByName('Body') as Mesh).material as MeshStandardMaterial[];
+    for (const mat of mats) {
+      expect(mat.roughness).toBe(0.9);
+      expect(mat.metalness).toBe(0);
+    }
+    expect(shared.shell.metalness).toBe(0.4);
+  });
+
+  it('maps the placeholder rig: colour slots, at most one face per variant, girth per build', () => {
     const rig = PLACEHOLDER_RIG.appearance;
-    expect(rig.faces).toHaveLength(6);
+    // The placeholder person has no face morphs: every variant falls back to the neutral face.
+    expect(rig.faces.length).toBeLessThanOrEqual(6);
+    expect(new Set(Object.values(rig.materials))).toEqual(
+      new Set(['skin', 'primary', 'secondary', 'accent', 'hair']),
+    );
     expect(appearanceScale(look({ height: 1.8 }), rig)).toEqual({ x: 1, y: 1, z: 1 });
   });
 });

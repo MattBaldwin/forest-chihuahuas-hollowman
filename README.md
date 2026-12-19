@@ -54,6 +54,15 @@ The look is saved in the browser (`localStorage`) and sent when you start single
 a game. In a lobby, **Change character** opens the builder without leaving the game (allowed
 until the host starts). In single player the test bots wear the presets.
 
+### Look-dev scene (dev only)
+
+`pnpm dev`, then open http://localhost:5173/lookdev. It is a tier 1 camp at night for tuning the art
+direction (#108): fog, moonlight, fire, flashlight and post-processing, with a tweak panel that
+exports the values as JSON. Keys: **F** flashlight, **X** jump-scare aberration burst, **H** hide
+the panel. `?shot=wide|fire|hollowman|flashlight` frames the reference shots. With the dev server
+running, `pnpm --filter @fch/client lookdev:shots` re-captures them into `docs/screenshots/lookdev/`.
+The scene is excluded from production builds.
+
 ### Controls (in game)
 
 | Input             | Action                                      |
