@@ -1,5 +1,5 @@
 /** @fch/sim — Deterministic, render-free ECS simulation. The only place game rules live. */
-export { createSim, MAX_TICKS_PER_STEP, MAX_QUEUED_INPUTS } from './sim';
+export { createSim, initSim, MAX_TICKS_PER_STEP, MAX_QUEUED_INPUTS } from './sim';
 export type { Sim, SimOptions, AddPlayerOptions } from './sim';
 export { EventBus } from './events';
 export { createComponents, type Components } from './components';
@@ -13,3 +13,18 @@ export {
   type SystemStage,
 } from './systems/types';
 export { SYSTEMS } from './systems';
+export {
+  PhysicsWorld,
+  DEFAULT_CHARACTER,
+  GRAVITY,
+  type CharacterConfig,
+} from './physics/physics-world';
+export { initPhysics, isPhysicsReady } from './physics/rapier';
+export {
+  FLAT_GROUND,
+  axisAngle,
+  type HeightfieldData,
+  type PrimitiveShape,
+  type StaticPrimitive,
+  type StaticWorldData,
+} from './physics/static-world';

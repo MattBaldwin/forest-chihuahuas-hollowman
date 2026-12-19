@@ -13,6 +13,9 @@ import { createRng, type Seed } from '@fch/shared';
 import { addComponent, addEntity, createWorld, query, removeEntity } from 'bitecs';
 import { createComponents, setVec3 } from './components';
 import { EventBus } from './events';
+import { PhysicsWorld } from './physics/physics-world';
+import { initPhysics } from './physics/rapier';
+import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
 import { SYSTEMS } from './systems';
 import { sortSystems, type SimContext, type SimWorld, type SystemDef } from './systems/types';
 
@@ -21,6 +24,13 @@ export interface SimOptions {
   mode: GameMode;
   /** Override the system list (tests). Defaults to every registered system. */
   systems?: readonly SystemDef[];
+  /** Static collision geometry (from worldgen). Defaults to a flat ground at y = 0. */
+  staticWorld?: StaticWorldData;
+}
+
+/** Load the physics WASM. Await once per process / worker before calling `createSim()`. */
+export function initSim(): Promise<void> {
+  return initPhysics();
 }
 
 export interface AddPlayerOptions {
@@ -37,6 +47,7 @@ export interface Sim {
   /** Fraction of a tick left in the accumulator, in [0, 1): the render interpolation alpha. */
   readonly alpha: number;
   readonly events: EventBus;
+  readonly physics: PhysicsWorld;
   /** Ordered names of the systems that run each tick. */
   readonly systemNames: readonly string[];
   /** Advance by wall-clock `dtSeconds`, running as many fixed ticks as fit. Returns ticks run. */
@@ -52,6 +63,8 @@ export interface Sim {
   /** Last input seq applied for the player (0 if none). */
   lastProcessedInput(playerId: string): number;
   snapshot(): WorldSnapshot;
+  /** Free the physics world. The sim must not be used afterwards. */
+  dispose(): void;
 }
 
 /** Never run more than this many ticks in one `step()` (avoid a spiral of death after a stall). */
@@ -63,12 +76,17 @@ const DT = 1 / SERVER_TICK_HZ;
 
 export function createSim(options: SimOptions): Sim {
   const c = createComponents();
-  const { Kind, Player, PlayerInput, Transform, Velocity } = c;
+  const { Kind, Player, PlayerInput, Transform, Velocity, CharacterBody } = c;
   const world: SimWorld = createWorld({ c });
   const events = new EventBus();
   const rootRng = createRng(options.seed);
+  const physics = new PhysicsWorld(DT);
+  physics.addStaticWorld(options.staticWorld ?? FLAT_GROUND);
+  physics.step(); // build the query pipeline so spawn raycasts see static geometry
   const systems = sortSystems(options.systems ?? SYSTEMS);
-  const runners = systems.map((s) => s.setup({ rng: rootRng.fork(`system:${s.name}`), world }));
+  const runners = systems.map((s) =>
+    s.setup({ rng: rootRng.fork(`system:${s.name}`), world, physics }),
+  );
   const players = new Map<string, EntityId>();
   const inputQueues = new Map<number, InputCommand[]>();
   let tick = 0;
@@ -77,7 +95,16 @@ export function createSim(options: SimOptions): Sim {
 
   function tickOnce(): void {
     tick += 1;
-    const ctx: SimContext = { world, c, mode: options.mode, tick, dt: DT, events, inputQueues };
+    const ctx: SimContext = {
+      world,
+      c,
+      mode: options.mode,
+      tick,
+      dt: DT,
+      events,
+      physics,
+      inputQueues,
+    };
     for (const run of runners) run(ctx);
   }
 
@@ -105,7 +132,7 @@ export function createSim(options: SimOptions): Sim {
         displayName: Player.displayName[eid] as string,
         connected: Player.connected[eid] as boolean,
         pitch: cmd?.pitch ?? 0,
-        grounded: true,
+        grounded: CharacterBody.grounded[eid] ?? false,
         movement: 'IDLE',
       };
     }
@@ -116,6 +143,7 @@ export function createSim(options: SimOptions): Sim {
     seed: options.seed,
     mode: options.mode,
     events,
+    physics,
     systemNames: systems.map((s) => s.name),
     get tick() {
       return tick;
@@ -160,12 +188,19 @@ export function createSim(options: SimOptions): Sim {
       if (players.has(playerId)) throw new Error(`Player "${playerId}" is already in the sim`);
       if (players.size >= MAX_PLAYERS) throw new Error('Sim is full');
       const eid = addEntity(world);
-      for (const c of [Kind, Transform, Velocity, Player, PlayerInput]) addComponent(world, eid, c);
+      for (const comp of [Kind, Transform, Velocity, Player, PlayerInput, CharacterBody]) {
+        addComponent(world, eid, comp);
+      }
       Kind.value[eid] = 'PLAYER';
       // Spawn around the camp centre in join order, so players do not overlap.
       const slot = players.size;
       const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
-      setVec3(Transform, eid, Math.cos(angle) * 2, 0, Math.sin(angle) * 2);
+      const sx = Math.cos(angle) * 2;
+      const sz = Math.sin(angle) * 2;
+      const sy = (physics.groundHeightAt(sx, sz) ?? 0) + 0.05;
+      setVec3(Transform, eid, sx, sy, sz);
+      physics.addCharacter(eid, { x: sx, y: sy, z: sz });
+      CharacterBody.grounded[eid] = false;
       Transform.yaw[eid] = 0;
       setVec3(Velocity, eid, 0, 0, 0);
       Player.playerId[eid] = playerId;
@@ -183,7 +218,8 @@ export function createSim(options: SimOptions): Sim {
       if (eid === undefined) return;
       players.delete(playerId);
       inputQueues.delete(eid);
-      for (const store of [Transform, Velocity, Player, PlayerInput, Kind]) {
+      physics.removeCharacter(eid);
+      for (const store of [Transform, Velocity, Player, PlayerInput, Kind, CharacterBody]) {
         for (const field of Object.values(store) as unknown[][]) field[eid] = undefined;
       }
       removeEntity(world, eid);
@@ -202,6 +238,10 @@ export function createSim(options: SimOptions): Sim {
       const eids = [...query(world, [Kind])].sort((a, b) => a - b);
       for (const eid of eids) entities[eid] = snapshotEntity(eid);
       return { tick, timeMs: tick * TICK_MS, phase, entities };
+    },
+
+    dispose() {
+      physics.dispose();
     },
   };
   return sim;
