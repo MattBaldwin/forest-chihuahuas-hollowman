@@ -33,6 +33,44 @@ export default tseslint.config(
           message: 'Math.random is banned in sim/worldgen. Use createRng() from @fch/shared.',
         },
       ],
+      // Sim and worldgen run headless on the server and in a Web Worker (bible → Simulation).
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['three', 'three/*', 'postprocessing'],
+              message: 'No rendering in sim/worldgen.',
+            },
+            {
+              group: ['react', 'react-dom', 'react/*', 'react-dom/*'],
+              message: 'No UI in sim/worldgen.',
+            },
+            {
+              group: ['colyseus', 'colyseus.js', '@colyseus/*'],
+              message: 'No networking in sim/worldgen; rooms adapt the sim, not the reverse.',
+            },
+            {
+              group: ['@fch/client', '@fch/server'],
+              message: 'sim/worldgen must not depend on apps.',
+            },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...[
+          'window',
+          'document',
+          'navigator',
+          'localStorage',
+          'requestAnimationFrame',
+          'performance',
+        ].map((name) => ({
+          name,
+          message: `No DOM or wall-clock access (${name}) in sim/worldgen.`,
+        })),
+      ],
     },
   },
   prettier,

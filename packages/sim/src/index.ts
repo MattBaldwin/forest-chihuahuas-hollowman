@@ -1,2 +1,15 @@
 /** @fch/sim — Deterministic, render-free ECS simulation. The only place game rules live. */
-export const PACKAGE_NAME = '@fch/sim';
+export { createSim, MAX_TICKS_PER_STEP, MAX_QUEUED_INPUTS } from './sim';
+export type { Sim, SimOptions, AddPlayerOptions } from './sim';
+export { EventBus } from './events';
+export { createComponents, type Components } from './components';
+export {
+  SYSTEM_STAGES,
+  defineSystem,
+  sortSystems,
+  type SimContext,
+  type SimWorld,
+  type SystemDef,
+  type SystemStage,
+} from './systems/types';
+export { SYSTEMS } from './systems';
