@@ -37,6 +37,15 @@ All commands run through [Turborepo](https://turborepo.com), which caches result
 
 Run a command in one package with a filter, for example `pnpm --filter @fch/sim test`.
 
+## Running the client
+
+`pnpm dev` starts the Vite dev server at http://localhost:5173. Useful URL parameters:
+
+| Parameter                           | Effect                                      |
+| ----------------------------------- | ------------------------------------------- |
+| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`)          |
+| `?stats=1`                          | Show the stats overlay (toggle with **F3**) |
+
 ## Repository layout
 
 | Path                | Package         | Purpose                                                           |
