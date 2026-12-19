@@ -2,10 +2,13 @@ import { createServer, type Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createEndpoint, createRouter, matchMaker, Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
+import { GAME_ROOM_NAME } from '@fch/protocol';
 import type { ServerConfig } from './config';
+import { gameEndpoints } from './games-api';
 import { healthInfo, serverVersion } from './health';
 import type { Logger } from './logger';
 import { corsHeadersFor, isOriginAllowed } from './origins';
+import { GameRoom } from './rooms/game-room';
 
 export interface GameServer {
   readonly colyseus: Server;
@@ -17,9 +20,8 @@ export interface GameServer {
 }
 
 /**
- * The Colyseus server: WebSocket transport, `/health`, and origin checks.
- * Rooms are registered by later issues; they adapt the sim to the network and
- * hold no game rules themselves.
+ * The Colyseus server: WebSocket transport, `/health`, host/join-by-code endpoints, the
+ * `GameRoom`, and origin checks. Rooms adapt the sim to the network and hold no game rules.
  */
 export function createGameServer(config: ServerConfig, logger: Logger): GameServer {
   const startedAt = Date.now();
@@ -44,7 +46,9 @@ export function createGameServer(config: ServerConfig, logger: Logger): GameServ
     health: createEndpoint('/health', { method: 'GET' }, async () =>
       Response.json(healthInfo(version, startedAt, Date.now())),
     ),
+    ...gameEndpoints(logger.child({ component: 'games' })),
   });
+  colyseus.define(GAME_ROOM_NAME, GameRoom);
   // Colyseus defaults to `Access-Control-Allow-Origin: *`; only echo allowed origins instead.
   delete (matchMaker.controller.DEFAULT_CORS_HEADERS as Record<string, string>)[
     'Access-Control-Allow-Origin'

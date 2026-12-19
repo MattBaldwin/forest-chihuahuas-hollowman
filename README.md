@@ -68,6 +68,19 @@ variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL` and `SHUTDOWN_TIMEOUT_M
 - Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.
 - WebSockets and CORS are accepted only from `ALLOWED_ORIGINS`.
 
+Hosting and joining (body `{ displayName, protocolVersion }`):
+
+- `POST /games` creates a game. Returns `{ code, reservation }`, where `code` is a new 6-character
+  game code.
+- `POST /games/{code}/join` joins by code. The code is case-insensitive, and spaces and dashes are
+  ignored.
+- The client passes `reservation` to the Colyseus SDK's `consumeSeatReservation` to connect.
+- Failures return `{ error: { code, message } }`. The codes are `INVALID_CODE` (404), `ROOM_FULL`
+  (409, more than 10 players) and `VERSION_MISMATCH` (426).
+
+Each game is a private Colyseus room whose id is its code. The room owns one seeded sim and steps it
+at 20 Hz.
+
 Production image (build from the repo root):
 
 ```sh
