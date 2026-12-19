@@ -1,2 +1,5 @@
 /** @fch/content — Typed, zod-validated game content definitions. */
-export const PACKAGE_NAME = '@fch/content';
+export * from './schema/primitives';
+export { ref } from './schema/refs';
+export * from './registry';
+export * from './game-content';

@@ -1,0 +1,217 @@
+import type { z } from 'zod';
+import { CONTENT_TYPE_NAME_PATTERN, ContentId, contentTypeOf } from './schema/primitives';
+import { withKnownIds } from './schema/refs';
+
+/** Fields every definition has, added by `defineContentType`. */
+type BaseFields<N extends string> = { id: z.ZodType<ContentId & `${N}.${string}`, string> };
+
+export interface ContentType<N extends string = string, S extends z.ZodObject = z.ZodObject> {
+  readonly name: N;
+  /** Full schema: the author's fields plus `id`. */
+  readonly schema: z.ZodObject<S['shape'] & BaseFields<N>>;
+  /** Identity helper that type-checks a definition at authoring time. */
+  define(def: ContentInput<ContentType<N, S>>): ContentInput<ContentType<N, S>>;
+}
+
+/** The authored (input) shape of a content type. */
+export type ContentInput<T extends ContentType> = z.input<T['schema']>;
+/** The validated (output) shape stored in the registry. */
+export type ContentOf<T extends ContentType> = z.output<T['schema']>;
+
+export interface ContentDef {
+  readonly id: ContentId;
+  readonly [key: string]: unknown;
+}
+
+/**
+ * Declare a content type. `name` is kebab-case and is also the ID namespace:
+ * definitions of type `item` have IDs like `item.stick`.
+ * The schema lists the type's fields; `id` is added automatically.
+ */
+export function defineContentType<const N extends string, S extends z.ZodObject>(
+  name: N,
+  schema: S,
+): ContentType<N, S> {
+  if (!CONTENT_TYPE_NAME_PATTERN.test(name)) {
+    throw new Error(`Content type name "${name}" must be one kebab-case segment`);
+  }
+  if ('id' in schema.shape) {
+    throw new Error(`Content type "${name}" must not declare "id"; it is added automatically`);
+  }
+  const id = ContentId.refine((value) => contentTypeOf(value) === name, {
+    message: `ID must start with "${name}."`,
+  }) as unknown as BaseFields<N>['id'];
+  const full = schema.extend({ id }) as ContentType<N, S>['schema'];
+  return { name, schema: full, define: (def) => def };
+}
+
+export type ContentIssueKind =
+  | 'UNKNOWN_TYPE'
+  | 'DUPLICATE_TYPE'
+  | 'DUPLICATE_ID'
+  | 'MISSING_ID'
+  | 'SCHEMA'
+  | 'DANGLING_REFERENCE';
+
+export interface ContentIssue {
+  readonly kind: ContentIssueKind;
+  /** The definition's ID, when it has one. */
+  readonly id?: string;
+  /** Path to the offending field inside the definition. */
+  readonly path: readonly PropertyKey[];
+  readonly message: string;
+}
+
+export function formatIssue(issue: ContentIssue): string {
+  const where = issue.path.length ? ` at ${issue.path.map(String).join('.')}` : '';
+  return `[${issue.kind}] ${issue.id ?? '(no id)'}${where}: ${issue.message}`;
+}
+
+export class ContentValidationError extends Error {
+  readonly issues: readonly ContentIssue[];
+  constructor(issues: readonly ContentIssue[]) {
+    super(`Content validation failed:\n${issues.map((i) => `  ${formatIssue(i)}`).join('\n')}`);
+    this.name = 'ContentValidationError';
+    this.issues = issues;
+  }
+}
+
+function toIssues(id: string | undefined, error: z.ZodError): ContentIssue[] {
+  return error.issues.map((issue) => ({
+    kind:
+      issue.code === 'custom' &&
+      (issue as { params?: { kind?: string } }).params?.kind === 'DANGLING_REFERENCE'
+        ? 'DANGLING_REFERENCE'
+        : 'SCHEMA',
+    ...(id === undefined ? {} : { id }),
+    path: issue.path,
+    message: issue.message,
+  }));
+}
+
+/**
+ * Holds content types and definitions.
+ *
+ * - `register()` checks each definition's schema and ID uniqueness, and throws
+ *   a `ContentValidationError` listing every problem in the batch.
+ * - `validate()` checks every cross-reference once all content is registered.
+ */
+export class ContentRegistry {
+  private readonly types = new Map<string, ContentType>();
+  private readonly defs = new Map<string, ContentDef>();
+  /** Raw authored objects, re-parsed by `validate()` with reference checking on. */
+  private readonly raw = new Map<string, unknown>();
+
+  addTypes(types: readonly ContentType[]): this {
+    const issues: ContentIssue[] = [];
+    for (const type of types) {
+      if (this.types.has(type.name)) {
+        issues.push({
+          kind: 'DUPLICATE_TYPE',
+          path: [],
+          message: `Content type "${type.name}" is defined twice`,
+        });
+        continue;
+      }
+      this.types.set(type.name, type);
+    }
+    if (issues.length) throw new ContentValidationError(issues);
+    return this;
+  }
+
+  register(defs: readonly unknown[]): this {
+    const issues: ContentIssue[] = [];
+    for (const def of defs) {
+      const id = (def as { id?: unknown } | null)?.id;
+      if (typeof id !== 'string') {
+        issues.push({ kind: 'MISSING_ID', path: ['id'], message: 'Definition has no string "id"' });
+        continue;
+      }
+      const type = this.types.get(contentTypeOf(id));
+      if (!type) {
+        issues.push({
+          kind: 'UNKNOWN_TYPE',
+          id,
+          path: ['id'],
+          message: `No content type "${contentTypeOf(id)}" is defined`,
+        });
+        continue;
+      }
+      if (this.defs.has(id)) {
+        issues.push({ kind: 'DUPLICATE_ID', id, path: ['id'], message: `Duplicate ID "${id}"` });
+        continue;
+      }
+      const parsed = type.schema.safeParse(def);
+      if (!parsed.success) {
+        issues.push(...toIssues(id, parsed.error));
+        continue;
+      }
+      this.defs.set(id, parsed.data as ContentDef);
+      this.raw.set(id, def);
+    }
+    if (issues.length) throw new ContentValidationError(issues);
+    return this;
+  }
+
+  /** Check every reference between definitions. Returns the problems found (empty when valid). */
+  validate(): ContentIssue[] {
+    const known = new Map([...this.defs.keys()].map((id) => [id, contentTypeOf(id)]));
+    const issues: ContentIssue[] = [];
+    withKnownIds(known, () => {
+      for (const [id, def] of this.raw) {
+        const type = this.types.get(contentTypeOf(id)) as ContentType;
+        const parsed = type.schema.safeParse(def);
+        if (!parsed.success) issues.push(...toIssues(id, parsed.error));
+      }
+    });
+    return issues;
+  }
+
+  /** `validate()`, throwing when anything is wrong. */
+  assertValid(): this {
+    const issues = this.validate();
+    if (issues.length) throw new ContentValidationError(issues);
+    return this;
+  }
+
+  has(id: string): boolean {
+    return this.defs.has(id);
+  }
+
+  get<T extends ContentType>(type: T, id: string): ContentOf<T> | undefined;
+  get(id: string): ContentDef | undefined;
+  get(typeOrId: ContentType | string, maybeId?: string): unknown {
+    if (typeof typeOrId === 'string') return this.defs.get(typeOrId);
+    const id = maybeId as string;
+    return contentTypeOf(id) === typeOrId.name ? this.defs.get(id) : undefined;
+  }
+
+  /** Like `get`, but throws for an unknown ID. */
+  require<T extends ContentType>(type: T, id: string): ContentOf<T> {
+    const def = this.get(type, id);
+    if (!def) throw new Error(`No ${type.name} with ID "${id}"`);
+    return def;
+  }
+
+  /** Every definition of a type, in ID order (stable across runs and machines). */
+  all<T extends ContentType>(type: T): ContentOf<T>[];
+  all(type: string): ContentDef[];
+  all(type: ContentType | string): unknown[] {
+    const name = typeof type === 'string' ? type : type.name;
+    return [...this.defs.values()]
+      .filter((def) => contentTypeOf(def.id) === name)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+
+  typeNames(): string[] {
+    return [...this.types.keys()].sort();
+  }
+
+  get size(): number {
+    return this.defs.size;
+  }
+}
+
+export function createContentRegistry(): ContentRegistry {
+  return new ContentRegistry();
+}

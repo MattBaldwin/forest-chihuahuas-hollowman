@@ -1,0 +1,72 @@
+# @fch/content
+
+All game content (chihuahuas, items, recipes, enemies, zones, camp tiers, twists, structures,
+scares, dialogue, loot tables, appearance presets, ...) is typed data in this package, validated
+with [zod](https://zod.dev). Systems in `@fch/sim` read content through a `ContentRegistry`; they
+never branch on a content ID (bible Non-Negotiable #4).
+
+## Concepts
+
+| Thing           | Where                      | What it is                                                       |
+| --------------- | -------------------------- | ---------------------------------------------------------------- |
+| Primitives      | `src/schema/primitives.ts` | `ContentId`, `Rarity`, `LocalizableText`, `AssetRef`             |
+| References      | `src/schema/refs.ts`       | `ref('item')`: a validated cross-reference to another definition |
+| Content type    | `src/types/<name>.ts`      | `defineContentType(name, schema)`; one file per type             |
+| Definition      | `src/defs/<type>/<id>.ts`  | A plain object for one piece of content; one file per definition |
+| Registry        | `src/registry.ts`          | `addTypes`, `register`, `validate`, `get`, `require`, `all`      |
+| Generated index | `src/generated/`           | Imports every type and definition. Never edit by hand            |
+
+IDs are namespaced kebab-case, and the namespace is the content type: `item.crossbow-rusty`,
+`chihuahua.mohawk`, `appearance-preset.camp-counselor`.
+
+## Add a content type
+
+1. Create `src/types/<name>.ts`. The name is one kebab-case word or phrase (`item`, `loot-table`).
+   Do not declare `id`; it is added for you and must start with `<name>.`.
+
+   ```ts
+   import { z } from 'zod';
+   import { defineContentType, type ContentOf } from '../registry';
+   import { AssetRef, LocalizableText, Rarity } from '../schema/primitives';
+   import { ref } from '../schema/refs';
+
+   const RecipeType = defineContentType(
+     'recipe',
+     z.object({
+       name: LocalizableText,
+       output: ref('item'), // validated: must be an existing item ID
+       inputs: z.array(z.object({ item: ref('item'), count: z.number().int().positive() })),
+     }),
+   );
+   export default RecipeType;
+   export type RecipeDef = ContentOf<typeof RecipeType>;
+   ```
+
+2. Run `pnpm content:index` to regenerate `src/generated/content-index.ts`.
+
+## Add a definition
+
+1. Create `src/defs/<type>/<name>.ts` that default-exports the definition (or an array of them).
+   Wrap it in `<Type>.define(...)` to get type checking while you write it:
+
+   ```ts
+   import RecipeType from '../../types/recipe';
+   export default RecipeType.define({
+     id: 'recipe.torch',
+     name: 'Torch',
+     output: 'item.torch',
+     inputs: [{ item: 'item.stick', count: 1 }],
+   });
+   ```
+
+2. Run `pnpm content:index`, then `pnpm content:validate`.
+
+## Validation
+
+- `register()` checks each definition against its schema and rejects duplicate IDs and
+  unknown types. It reports every problem in a batch, not just the first.
+- `validate()` checks every `ref()` once all content is registered and reports dangling
+  references with the path to the field (for example `recipe.torch at inputs.1.item`).
+- `pnpm content:validate` (also at the repo root) runs both over this package's content, checks
+  the generated index is current, and exits non-zero on any problem. The same checks run inside
+  `pnpm test`, so CI fails on bad content.
