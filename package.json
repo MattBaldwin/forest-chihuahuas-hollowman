@@ -13,7 +13,9 @@
     "lint": "turbo run lint && prettier --check .",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "content:validate": "pnpm --filter @fch/content content:validate",
+    "content:index": "pnpm --filter @fch/content content:index"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -23,6 +25,7 @@
     "eslint-config-prettier": "^10.2.0",
     "playwright": "1.63.0",
     "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
     "turbo": "^2.11.17",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.76.0",
