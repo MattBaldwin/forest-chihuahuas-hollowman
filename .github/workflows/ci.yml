@@ -38,6 +38,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      # Cross-engine tests (e.g. the seeded RNG) run code in a real Chromium.
+      - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test
 
   build:
