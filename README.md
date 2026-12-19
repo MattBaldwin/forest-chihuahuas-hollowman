@@ -199,6 +199,19 @@ with traces off; failed tests are re-run with traces on and the traces uploaded 
 artifact) and `docker` (builds the server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
 Turborepo (`.turbo/cache`). A pull request merges only when every job is green.
 
+## Staging deployment
+
+After CI passes on `main`, `.github/workflows/deploy-staging.yml` deploys:
+
+- the game server to **Fly.io** (`fly.toml`, the same Docker image);
+- the client to **Cloudflare Pages**, built with `VITE_SERVER_URL` pointing at the server.
+
+The server's `ALLOWED_ORIGINS` is set to the client's origin, and everything is served over TLS
+(`wss://` for the game). A smoke test then checks the live hosts (`pnpm e2e:staging` with
+`STAGING_CLIENT_URL` and `STAGING_SERVER_URL` set). Secrets live only in GitHub. Until a human
+configures them, the workflow skips. Setup steps, secrets and variables:
+[docs/deployment.md](docs/deployment.md).
+
 ## Rules enforced by tooling
 
 - TypeScript `strict: true` everywhere (`tsconfig.base.json`).
