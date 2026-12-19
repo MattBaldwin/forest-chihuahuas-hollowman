@@ -7,8 +7,9 @@
  * V shoulder swap, right mouse to aim, H hide the panel, F3 stats.
  * URL: `?shot=wide|fire|hollowman|flashlight|hollowmanClose` frames a screenshot,
  * `?panel=0` hides the panel, `?quality=` picks the preset.
+ * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
  */
-import { Color, type MeshBasicMaterial, Scene, Vector3 } from 'three';
+import { Color, type Group, type MeshBasicMaterial, Scene, Vector3 } from 'three';
 import { createThreeAssetManager } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
 import { CharacterView } from '../characters/character-view';
@@ -23,7 +24,7 @@ import { NightSky } from '../engine/look/night-sky';
 import { PostPipeline } from '../engine/look/post-pipeline';
 import { RenderLoop } from '../engine/loop';
 import { PALETTE } from '../engine/palette';
-import { QUALITY_PRESETS, qualityFromSearch } from '../engine/quality';
+import { QUALITY_PRESETS, qualityFromSearch, type QualityPreset } from '../engine/quality';
 import { Renderer } from '../engine/renderer';
 import { StatsOverlay } from '../engine/stats';
 import { PlayerInput } from '../input/player-input';
@@ -45,14 +46,45 @@ import { createTweakPanel } from './tweak-panel';
 
 const WALK_SPEED = 2.2;
 
-export async function startLookdev(container: HTMLElement): Promise<void> {
-  const params = new URLSearchParams(location.search);
-  const preset = QUALITY_PRESETS[qualityFromSearch(location.search)];
+/** What drives the scene each frame: the keyboard and mouse, or the demo director. */
+export interface LookdevControls {
+  /** Player position on the ground plane. */
+  pos: { x: number; z: number };
+  /** Where the player (and the over-the-shoulder camera) looks. */
+  aim: { yaw: number; pitch: number };
+  /** Walking speed this frame, m/s (0 stands idle). */
+  speed: number;
+  aiming: boolean;
+  side: 1 | -1;
+  /** A free camera instead of over-the-shoulder. */
+  freeCamera: { position: [number, number, number]; target: [number, number, number] } | null;
+}
+
+/** The look-dev scene, built and ready to step one frame at a time. */
+export interface LookdevWorld {
+  readonly renderer: Renderer;
+  readonly scene: Scene;
+  readonly camera: ThirdPersonCamera;
+  readonly post: PostPipeline;
+  readonly flashlight: Flashlight;
+  readonly look: ReturnType<typeof cloneLook>;
+  readonly controls: LookdevControls;
+  /** The Hollowman stand-in (merged) and his eye material. */
+  readonly hollowman: { root: Group; eyes: MeshBasicMaterial };
+  /** The chihuahua stand-in (merged) and its eye material. */
+  readonly chihuahua: { root: Group; eyes: MeshBasicMaterial };
+  /** Advance the scene by `dt` seconds; draw it unless `render` is false. */
+  frame(dt: number, render?: boolean): void;
+}
+
+export async function createLookdevWorld(
+  container: HTMLElement,
+  preset: QualityPreset,
+  onDrawn?: (dt: number) => void,
+): Promise<LookdevWorld> {
   const renderer = new Renderer(container, preset);
-  const stats = new StatsOverlay(document.body, params.get('stats') !== '0');
   const assets = createThreeAssetManager(renderer.three);
   const look = cloneLook(DEFAULT_LOOK);
-  const shot = shotFromSearch(location.search);
 
   const scene = new Scene();
   scene.background = new Color(PALETTE.night);
@@ -75,17 +107,19 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
   fire.light.position.set(0, 0.7, 0);
   scene.add(fire.light);
 
-  const chihuahua = createChihuahua();
-  chihuahua.root.position.set(1.0, 0, 0.55);
-  chihuahua.root.lookAt(0, 0, 0);
-  scene.add(mergeStatic(chihuahua.root));
+  const chihuahuaParts = createChihuahua();
+  chihuahuaParts.root.position.set(1.0, 0, 0.55);
+  chihuahuaParts.root.lookAt(0, 0, 0);
+  const chihuahua = { root: mergeStatic(chihuahuaParts.root), eyes: chihuahuaParts.eyes };
+  scene.add(chihuahua.root);
 
-  const hollowman = createHollowman();
+  const hollowmanParts = createHollowman();
   const hx = -3.2;
   const hz = -9.6;
-  hollowman.root.position.set(hx, groundHeight(hx, hz), hz);
-  hollowman.root.lookAt(0, hollowman.root.position.y, 0);
-  scene.add(mergeStatic(hollowman.root));
+  hollowmanParts.root.position.set(hx, groundHeight(hx, hz), hz);
+  hollowmanParts.root.lookAt(0, hollowmanParts.root.position.y, 0);
+  const hollowman = { root: mergeStatic(hollowmanParts.root), eyes: hollowmanParts.eyes };
+  scene.add(hollowman.root);
 
   const rig = await loadRig(assets, PLACEHOLDER_RIG);
   const player = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
@@ -104,7 +138,9 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
   fog.applyTo(scene);
 
   const camera = new ThirdPersonCamera(undefined, preset.drawDistance);
-  camera.setCollidables([...scene.children.filter((o) => o !== player.root && o !== dust.points)]);
+  camera.setCollidables([
+    ...scene.children.filter((o) => o !== player.root && o !== dust.points && o !== hollowman.root),
+  ]);
   // Added after the collidables so the camera never collides with the sky dome.
   const sky = new NightSky(preset.drawDistance * 0.9);
   scene.add(sky.mesh);
@@ -114,74 +150,43 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
     post.setSize(w, h);
   });
 
-  const input = new PlayerInput(renderer.domElement, () => DEFAULT_SETTINGS);
-  const pos = { x: 1.6, z: 3.2 };
-  if (shot) {
-    const s = SHOTS[shot];
-    pos.x = s.player.x;
-    pos.z = s.player.z;
-    input.state.look = { yaw: s.player.yaw, pitch: s.player.pitch };
-    flashlight.on = s.flashlight;
-    if ('side' in s) input.state.shoulder = s.side;
-  }
-
-  let panel: Awaited<ReturnType<typeof createTweakPanel>> | null = null;
-  if (params.get('panel') !== '0') panel = await createTweakPanel(look);
-  document.addEventListener('keydown', (e) => {
-    if (e.code === 'KeyF') flashlight.on = !flashlight.on;
-    if (e.code === 'KeyX') post.triggerScare();
-    if (e.code === 'KeyH' && panel) panel.show(panel._hidden);
-  });
-  const help = document.createElement('div');
-  help.textContent =
-    'LOOK-DEV · click to look · WASD walk · F flashlight · X scare burst · V shoulder · H panel · F3 stats';
-  Object.assign(help.style, {
-    position: 'fixed',
-    left: '12px',
-    bottom: '10px',
-    font: '13px var(--font-ui, sans-serif)',
-    color: PALETTE.moonlight,
-    opacity: '0.7',
-    pointerEvents: 'none',
-  });
-  if (!shot) document.body.append(help);
+  const controls: LookdevControls = {
+    pos: { x: 1.6, z: 3.2 },
+    aim: { yaw: 0, pitch: 0 },
+    speed: 0,
+    aiming: false,
+    side: 1,
+    freeCamera: null,
+  };
 
   // Count the whole frame (shadow maps, scene and post passes), not just the last pass.
   renderer.three.info.autoReset = false;
   let time = 0;
-  const loop = new RenderLoop(({ dt }) => {
+  const frame = (dt: number, render = true) => {
     renderer.three.info.reset();
     time += dt;
-    // Visual stand-in walking for look-dev only (no game rules here).
-    const { x: mx, y: my } = input.move;
-    const yaw = input.state.look.yaw;
-    const len = Math.hypot(mx, my);
-    if (len > 0) {
-      const s = (WALK_SPEED * dt) / Math.max(1, len);
-      pos.x += (-Math.sin(yaw) * my + Math.cos(yaw) * mx) * s;
-      pos.z += (-Math.cos(yaw) * my - Math.sin(yaw) * mx) * s;
-    }
+    const { pos, aim } = controls;
     const y = groundHeight(pos.x, pos.z);
     player.root.position.set(pos.x, y, pos.z);
-    player.root.rotation.y = yaw;
-    player.update({ mode: len > 0 ? 'WALK' : 'IDLE', speed: len > 0 ? WALK_SPEED : 0, vy: 0 }, dt);
+    player.root.rotation.y = aim.yaw;
+    const moving = controls.speed > 0;
+    player.update({ mode: moving ? 'WALK' : 'IDLE', speed: controls.speed, vy: 0 }, dt);
 
-    const { look: aim, aiming, shoulder } = input.state;
-    const s: LookdevShot | null = shot ? SHOTS[shot] : null;
-    if (s?.camera) {
-      camera.camera.position.set(...s.camera.position);
-      camera.camera.lookAt(...s.camera.target);
-    } else {
-      camera.update(
-        {
-          focus: { x: pos.x, y, z: pos.z },
-          yaw: aim.yaw,
-          pitch: aim.pitch,
-          aiming,
-          side: shoulder,
-        },
-        dt,
-      );
+    // Always run the over-the-shoulder camera, so its smoothing has settled when a free
+    // camera hands back to it.
+    camera.update(
+      {
+        focus: { x: pos.x, y, z: pos.z },
+        yaw: aim.yaw,
+        pitch: aim.pitch,
+        aiming: controls.aiming,
+        side: controls.side,
+      },
+      dt,
+    );
+    if (controls.freeCamera) {
+      camera.camera.position.set(...controls.freeCamera.position);
+      camera.camera.lookAt(...controls.freeCamera.target);
     }
 
     // Flashlight held at the right hand, pointing where the camera looks.
@@ -213,8 +218,89 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
     moon.follow(pos.x, pos.z);
     fog.update(look, firePos, look.fire.radius, fire.level);
     post.update(look, dt);
+    if (!render) return;
     post.render(dt);
-    stats.update(dt, renderer.three, `LOOK-DEV · ${preset.level}`);
+    onDrawn?.(dt);
+  };
+
+  return {
+    renderer,
+    scene,
+    camera,
+    post,
+    flashlight,
+    look,
+    controls,
+    hollowman,
+    chihuahua,
+    frame,
+  };
+}
+
+export async function startLookdev(container: HTMLElement): Promise<void> {
+  const params = new URLSearchParams(location.search);
+  const preset = QUALITY_PRESETS[qualityFromSearch(location.search)];
+  if (params.get('demo') === '1') {
+    const { startDemo } = await import('./demo/director');
+    await startDemo(container, preset, params);
+    return;
+  }
+  const stats = new StatsOverlay(document.body, params.get('stats') !== '0');
+  const shot = shotFromSearch(location.search);
+  let world: LookdevWorld | null = null;
+  world = await createLookdevWorld(container, preset, (dt) => {
+    if (world) stats.update(dt, world.renderer.three, `LOOK-DEV · ${preset.level}`);
+  });
+  const { controls, flashlight, post, look, renderer } = world;
+
+  const input = new PlayerInput(renderer.domElement, () => DEFAULT_SETTINGS);
+  if (shot) {
+    const s: LookdevShot = SHOTS[shot];
+    controls.pos.x = s.player.x;
+    controls.pos.z = s.player.z;
+    input.state.look = { yaw: s.player.yaw, pitch: s.player.pitch };
+    flashlight.on = s.flashlight;
+    if (s.side) input.state.shoulder = s.side;
+    controls.freeCamera = s.camera ?? null;
+  }
+
+  let panel: Awaited<ReturnType<typeof createTweakPanel>> | null = null;
+  if (params.get('panel') !== '0') panel = await createTweakPanel(look);
+  document.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyF') flashlight.on = !flashlight.on;
+    if (e.code === 'KeyX') post.triggerScare();
+    if (e.code === 'KeyH' && panel) panel.show(panel._hidden);
+  });
+  const help = document.createElement('div');
+  help.textContent =
+    'LOOK-DEV · click to look · WASD walk · F flashlight · X scare burst · V shoulder · H panel · F3 stats';
+  Object.assign(help.style, {
+    position: 'fixed',
+    left: '12px',
+    bottom: '10px',
+    font: '13px var(--font-ui, sans-serif)',
+    color: PALETTE.moonlight,
+    opacity: '0.7',
+    pointerEvents: 'none',
+  });
+  if (!shot) document.body.append(help);
+
+  const frame = world.frame;
+  const loop = new RenderLoop(({ dt }) => {
+    // Visual stand-in walking for look-dev only (no game rules here).
+    const { x: mx, y: my } = input.move;
+    const yaw = input.state.look.yaw;
+    const len = Math.hypot(mx, my);
+    if (len > 0) {
+      const s = (WALK_SPEED * dt) / Math.max(1, len);
+      controls.pos.x += (-Math.sin(yaw) * my + Math.cos(yaw) * mx) * s;
+      controls.pos.z += (-Math.cos(yaw) * my - Math.sin(yaw) * mx) * s;
+    }
+    controls.speed = len > 0 ? WALK_SPEED : 0;
+    controls.aim = input.state.look;
+    controls.aiming = input.state.aiming;
+    controls.side = input.state.shoulder;
+    frame(dt);
   });
   loop.start();
   (globalThis as Record<string, unknown>).__lookdev = { ready: true, look };

@@ -1,0 +1,16 @@
+{
+  "name": "@fch/tools-demo-video",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Renders the prototype demo video offline, frame by frame, from the demo director's timeline (#132).",
+  "scripts": {
+    "video": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fch/shared": "workspace:*"
+  }
+}
