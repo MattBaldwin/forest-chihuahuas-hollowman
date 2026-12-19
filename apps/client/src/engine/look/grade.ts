@@ -1,0 +1,63 @@
+/**
+ * Colour grade used to build the LUT (art direction: lift shadows toward
+ * blue-green, keep midtones neutral, warm the highlights). Pure so it can be
+ * tested and baked into any LUT size.
+ */
+export interface GradeParams {
+  /** Tint added to shadows (linear-ish RGB offsets at black). */
+  shadowTint: { r: number; g: number; b: number };
+  /** Multiplier applied to highlights (white end). */
+  highlightTint: { r: number; g: number; b: number };
+  /** 0 = greyscale, 1 = unchanged. */
+  saturation: number;
+  /** Contrast around mid-grey (1 = unchanged). */
+  contrast: number;
+}
+
+export const NEUTRAL_GRADE: GradeParams = {
+  shadowTint: { r: 0, g: 0, b: 0 },
+  highlightTint: { r: 1, g: 1, b: 1 },
+  saturation: 1,
+  contrast: 1,
+};
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+
+export function gradeColor(
+  r: number,
+  g: number,
+  b: number,
+  p: GradeParams,
+): [number, number, number] {
+  const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  // Shadow weight falls off by mid-grey; highlight weight rises above it.
+  const shadow = Math.pow(1 - clamp01(luma / 0.5), 2);
+  const highlight = Math.pow(clamp01((luma - 0.5) / 0.5), 2);
+  const out = [r, g, b].map((c, i) => {
+    const key = (['r', 'g', 'b'] as const)[i]!;
+    let v = luma + (c - luma) * p.saturation;
+    v = clamp01((v - 0.5) * p.contrast + 0.5);
+    v += p.shadowTint[key] * shadow;
+    v *= 1 + (p.highlightTint[key] - 1) * highlight;
+    return clamp01(v);
+  });
+  return [out[0]!, out[1]!, out[2]!];
+}
+
+/** Bake the grade into RGBA float data for a size³ 3D LUT (r fastest, then g, then b). */
+export function bakeLut(size: number, p: GradeParams): Float32Array {
+  const data = new Float32Array(size * size * size * 4);
+  let o = 0;
+  for (let b = 0; b < size; b++) {
+    for (let g = 0; g < size; g++) {
+      for (let r = 0; r < size; r++) {
+        const [R, G, B] = gradeColor(r / (size - 1), g / (size - 1), b / (size - 1), p);
+        data[o++] = R;
+        data[o++] = G;
+        data[o++] = B;
+        data[o++] = 1;
+      }
+    }
+  }
+  return data;
+}

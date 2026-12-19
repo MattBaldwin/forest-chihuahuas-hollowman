@@ -136,7 +136,7 @@ th{color:var(--soft);font-weight:600}
 <rect y="480" width="1200" height="80" fill="url(#fog)" opacity=".6"/>
 </svg>
 <div class="cap">
-<span class="status">Draft 1, for review before the look-dev sign-off (#108)</span>
+<span class="status">Draft 2: look-dev values from #108, awaiting sign-off</span>
 <h1>Forest Chihuahuas: Hollowman. Art direction</h1>
 <p>The dark is the default. Firelight is safety, and the chihuahuas are the warmth. Everything else in the forest should feel cold, quiet and wrong.</p>
 </div>
@@ -166,9 +166,20 @@ th{color:var(--soft);font-weight:600}
 <ul class="rules" id="lightRules"></ul>
 </div>
 <div>
-<h3>Starting values for the look-dev scene</h3>
+<h3>Relative strength on Medium</h3>
 <div class="bars" id="postBars"></div>
-<p class="note" style="margin-top:12px">These are starting points to tune in #108, not final numbers. The bars show relative strength on Medium.</p>
+<h3 style="margin-top:20px">Look-dev values (#108)</h3>
+<p class="note">Tuned in the look-dev scene (<code>/lookdev</code> in dev builds). They are the defaults in <code>apps/client/src/engine/look/look-settings.ts</code>, which #27 and #28 build on. Light units are three.js physical units: candela for point and spot lights, lux for the moon.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Setting</th><th>Value</th><th>Notes</th></tr></thead><tbody>
+<tr><td>Moonlight</td><td>8000 K, 0.45, cold sky 0.12</td><td>Directional key with shadows; the sky term is moon-coloured, never neutral</td></tr>
+<tr><td>Fire</td><td>1900 K, 22 cd, light radius 9 m (tier 1)</td><td>Point light with shadows; flicker 0.7 Hz ±12% plus 9 Hz ±8%</td></tr>
+<tr><td>Height fog</td><td>density 0.035/m, height falloff 0.3/m</td><td>Moonlit fog at 4.5% of the fog token; turns amber (70%) inside the fire radius</td></tr>
+<tr><td>Flashlight</td><td>2000 cd, 16° cone, 30 m</td><td>~5200 K, procedural cookie with a reflector ring, dust motes in the beam</td></tr>
+<tr><td>Bloom</td><td>intensity 0.9, threshold 0.85</td><td>HDR buffer: only emissive sources (flames ×1.6–2.4, eyes ×3, Hollowman chest ×2.2) pass the threshold</td></tr>
+<tr><td>Film grain / vignette</td><td>0.09 / 0.55</td><td>Grain is an overlay blend; both rise with Dread later</td></tr>
+<tr><td>Chromatic aberration</td><td>0.006 peak, 0.6 s decay</td><td>Off by default; only bursts on a scare (X in look-dev)</td></tr>
+<tr><td>Tone mapping and grade</td><td>AgX, exposure 1.1; LUT 32³</td><td>Shadows lifted toward blue-green, highlights warmed (R 1.06, B 0.90), saturation 0.85, contrast 1.08</td></tr>
+</tbody></table></div>
 </div>
 </div></section>
 

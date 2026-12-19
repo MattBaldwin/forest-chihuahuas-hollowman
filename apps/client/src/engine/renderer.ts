@@ -1,4 +1,4 @@
-import { PCFSoftShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type Scene } from 'three';
+import { PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type Scene } from 'three';
 import { effectivePixelRatio, type QualityPreset } from './quality';
 
 /**
@@ -21,7 +21,7 @@ export class Renderer {
       stencil: false,
     });
     this.three.outputColorSpace = SRGBColorSpace;
-    this.three.shadowMap.type = PCFSoftShadowMap;
+    this.three.shadowMap.type = PCFShadowMap;
     container.append(this.three.domElement);
     this.applyPreset(preset);
     this.observer = new ResizeObserver(() => this.resize());
