@@ -1,3 +1,4 @@
+import { MAX_DISPLAY_NAME_LENGTH } from '@fch/protocol';
 import { QUALITY_LEVELS } from '../engine/quality';
 import { DEFAULT_SETTINGS, type Settings } from './app-store';
 
@@ -17,6 +18,10 @@ export function parseSettings(raw: string | null): Settings {
           ? value.mouseSensitivity
           : DEFAULT_SETTINGS.mouseSensitivity,
       invertY: typeof value.invertY === 'boolean' ? value.invertY : DEFAULT_SETTINGS.invertY,
+      displayName:
+        typeof value.displayName === 'string'
+          ? value.displayName.slice(0, MAX_DISPLAY_NAME_LENGTH)
+          : DEFAULT_SETTINGS.displayName,
     };
   } catch {
     return DEFAULT_SETTINGS;

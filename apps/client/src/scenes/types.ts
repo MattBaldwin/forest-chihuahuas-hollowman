@@ -22,6 +22,8 @@ export interface SceneServices {
   getSettings(): Settings;
   /** Leave the game for the main menu, showing `notice` (e.g. after losing the connection). */
   leaveGame(notice: string | null): void;
+  /** Request a scene change (e.g. the lobby moving everyone into the game). Not awaited. */
+  goTo(scene: SceneId, params?: Record<string, unknown>): void;
 }
 
 export interface FrameContext {

@@ -6,11 +6,13 @@ import {
   TICK_MS,
   normalizeDisplayName,
   sanitizeInputBatch,
+  type Intent,
   type IntentResultMessage,
   type JoinGameOptions,
+  type LobbyMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
-import { createSim, initSim, type Sim } from '@fch/sim';
+import { Lobby, createSim, initSim, type Sim } from '@fch/sim';
 import { testStaticWorld } from '@fch/sim/test-arena';
 import { randomBytes } from 'node:crypto';
 import { GameCodeAllocator } from '../game-codes';
@@ -39,10 +41,22 @@ export function validateJoinOptions(options: unknown): JoinGameOptions {
   return { protocolVersion: o.protocolVersion, displayName: normalizeDisplayName(o.displayName) };
 }
 
+/** Listing metadata the join endpoint reads before reserving a seat. */
+export interface GameRoomMetadata {
+  acceptingPlayers: boolean;
+}
+
+/** An intent payload with at least a string `type`; the sim validates the rest. */
+function asIntent(value: unknown): Intent | null {
+  const type = (value as { type?: unknown } | null)?.type;
+  return typeof type === 'string' ? (value as Intent) : null;
+}
+
 /**
  * One multiplayer game. The room id *is* the game code, so a code resolves to its room with a
- * plain id lookup. The room is a thin adapter: it owns a sim, steps it at the server tick rate,
- * and maps clients to sim players. Game rules live in `@fch/sim`.
+ * plain id lookup. The room is a thin adapter: it owns a lobby and a sim, steps the sim at the
+ * server tick rate once the game has started, and maps clients to players. Rules live in
+ * `@fch/sim`.
  */
 export class GameRoom extends Room {
   /**
@@ -54,6 +68,10 @@ export class GameRoom extends Room {
   /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
   override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
   private sim: Sim | null = null;
+  private readonly lobby = new Lobby();
+  /** Lobby version last broadcast, and the metadata last published. */
+  private lobbySent = -1;
+  private acceptingSent: boolean | null = null;
   private readonly encoders = new Map<string, SnapshotEncoder>();
 
   /** Runs before a seat is reserved (on host and on join). */
@@ -76,6 +94,7 @@ export class GameRoom extends Room {
         mode: 'MULTIPLAYER',
         staticWorld: testStaticWorld(),
       });
+      this.publishLobby();
       this.setSimulationInterval((deltaMs) => this.update(deltaMs), TICK_MS);
       this.onMessage('INPUT', (client, message: unknown) => this.receiveInput(client, message));
       this.onMessage('INTENT', (client, message: unknown) => this.receiveIntent(client, message));
@@ -88,8 +107,12 @@ export class GameRoom extends Room {
   override onJoin(client: Client, options: unknown): void {
     const sim = this.requireSim();
     const { displayName } = validateJoinOptions(options);
+    // The join endpoint checks this too; this covers a race and direct Colyseus joins.
+    if (!this.lobby.acceptingPlayers) throw new GameError('LATE_JOIN_CLOSED');
+    this.lobby.join(client.sessionId, displayName);
     sim.addPlayer(client.sessionId, { displayName });
     this.welcome(client);
+    this.publishLobby();
   }
 
   /**
@@ -100,19 +123,25 @@ export class GameRoom extends Room {
   override onDrop(client: Client): void {
     this.encoders.delete(client.sessionId);
     this.sim?.setPlayerConnected(client.sessionId, false);
+    this.lobby.setConnected(client.sessionId, false);
+    this.publishLobby();
     void this.allowReconnection(client, GameRoom.reconnectWindowMs / 1000).catch(() => undefined);
   }
 
   /** Same session id, so the same sim player and entity, with every component intact. */
   override onReconnect(client: Client): void {
     this.requireSim().setPlayerConnected(client.sessionId, true);
+    this.lobby.setConnected(client.sessionId, true);
     this.welcome(client);
+    this.publishLobby();
   }
 
   /** Left on purpose, or the reconnect window ran out. */
   override onLeave(client: Client): void {
     this.encoders.delete(client.sessionId);
     this.sim?.removePlayer(client.sessionId);
+    this.lobby.leave(client.sessionId);
+    this.publishLobby();
   }
 
   /** WELCOME, then a full snapshot right away so the client can render before the next tick. */
@@ -133,12 +162,30 @@ export class GameRoom extends Room {
     };
     client.send(welcome.type, welcome);
     this.sendSnapshot(client, sim.snapshot());
+    const lobby: LobbyMessage = { type: 'LOBBY', lobby: this.lobby.state() };
+    client.send(lobby.type, lobby);
   }
 
-  /** Advance the sim; after any tick ran, publish state and events. */
+  /** Broadcast the lobby if it changed, and keep the listing's join metadata current. */
+  private publishLobby(): void {
+    if (this.lobby.version !== this.lobbySent) {
+      this.lobbySent = this.lobby.version;
+      const message: LobbyMessage = { type: 'LOBBY', lobby: this.lobby.state() };
+      this.broadcast(message.type, message);
+    }
+    const acceptingPlayers = this.lobby.acceptingPlayers;
+    if (acceptingPlayers !== this.acceptingSent) {
+      this.acceptingSent = acceptingPlayers;
+      const metadata: GameRoomMetadata = { acceptingPlayers };
+      void this.setMetadata(metadata);
+    }
+  }
+
+  /** Once the game has started, advance the sim; after any tick ran, publish state and events. */
   private update(deltaMs: number): void {
     const sim = this.sim;
-    if (!sim || sim.step(deltaMs / 1000) === 0) return;
+    if (!sim || this.lobby.phase !== 'IN_GAME') return;
+    if (sim.step(deltaMs / 1000) === 0) return;
     const snapshot = sim.snapshot();
     for (const client of this.clients) this.sendSnapshot(client, snapshot);
     const events = sim.events.drain();
@@ -155,31 +202,42 @@ export class GameRoom extends Room {
   /** Untrusted input: sanitized, then queued in the sim, which ignores already-applied seqs. */
   private receiveInput(client: Client, message: unknown): void {
     const sim = this.sim;
-    if (!sim) return;
+    if (!sim || this.lobby.phase !== 'IN_GAME') return;
     const commands = sanitizeInputBatch((message as { commands?: unknown } | null)?.commands);
     for (const cmd of commands) sim.applyInput(client.sessionId, cmd);
   }
 
   /**
-   * Intents are answered so clients never hang on a request. No intent handlers exist in the
-   * sim yet; issues that add intents route them to the sim here.
+   * Intents are always answered, so clients never hang on a request. Lobby intents go to the
+   * lobby rules; other intents have no handler in the sim yet (issues that add them route them
+   * to the sim here).
    */
   private receiveIntent(client: Client, message: unknown): void {
-    const requestId = (message as { requestId?: unknown } | null)?.requestId;
+    const m = message as { requestId?: unknown; intent?: unknown } | null;
+    const requestId = m?.requestId;
     if (!Number.isSafeInteger(requestId)) return;
+    const intent = asIntent(m?.intent);
+    const outcome = intent ? this.lobby.handleIntent(client.sessionId, intent) : null;
     const result: IntentResultMessage = {
       type: 'INTENT_RESULT',
       requestId: requestId as number,
-      ok: false,
-      reason: 'UNSUPPORTED_INTENT',
+      ok: outcome?.ok ?? false,
     };
+    if (!outcome) result.reason = intent ? 'UNSUPPORTED_INTENT' : 'INVALID_MESSAGE';
+    else if (!outcome.ok) result.reason = outcome.reason;
     client.send(result.type, result);
+    this.publishLobby();
   }
 
   override onDispose(): void {
     gameCodes.release(this.roomId);
     this.sim?.dispose();
     this.sim = null;
+  }
+
+  /** The room's lobby (tests). */
+  get lobbyState() {
+    return this.lobby.state();
   }
 
   /** The room's sim (tests and later adapters). */

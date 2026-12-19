@@ -58,6 +58,7 @@ export class GameSession {
       this.transport.onSnapshot((m) => this.receiveSnapshot(m)),
       this.transport.onEvent((m) => publishEvents(m.events)),
       this.transport.onConnectionChange((c) => this.connectionChanged(c)),
+      this.transport.onLobby((m) => publishGameState({ lobby: m.lobby })),
     );
     const welcome = await this.transport.connect();
     this.welcomeMessage = welcome;

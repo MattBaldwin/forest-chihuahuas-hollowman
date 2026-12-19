@@ -7,7 +7,7 @@ import {
 } from '@fch/protocol';
 import { GameError } from './game-errors';
 import type { Logger } from './logger';
-import { validateJoinOptions } from './rooms/game-room';
+import { validateJoinOptions, type GameRoomMetadata } from './rooms/game-room';
 
 /** Path params arrive percent-encoded; malformed encodings are just invalid codes. */
 function decodeParam(raw: string): string {
@@ -41,13 +41,19 @@ export async function joinByCode(rawCode: string, body: unknown): Promise<JoinGa
   const [room] = await matchMaker.query({ roomId: code, name: GAME_ROOM_NAME });
   if (!room) throw new GameError('INVALID_CODE');
   if (room.clients >= room.maxClients) throw new GameError('ROOM_FULL');
+  if ((room.metadata as Partial<GameRoomMetadata> | undefined)?.acceptingPlayers === false) {
+    throw new GameError('LATE_JOIN_CLOSED');
+  }
   try {
     return { code, reservation: await matchMaker.joinById(code, options) };
   } catch (error) {
     if (error instanceof GameError) throw error;
-    // Lost a race: the room filled up (locked) or closed between the lookup and the reservation.
+    // Lost a race: the room filled up (locked), started or closed between the lookup and the
+    // reservation.
     const [after] = await matchMaker.query({ roomId: code });
-    throw new GameError(after ? 'ROOM_FULL' : 'INVALID_CODE');
+    if (!after) throw new GameError('INVALID_CODE');
+    const closed = (after.metadata as Partial<GameRoomMetadata> | undefined)?.acceptingPlayers;
+    throw new GameError(closed === false ? 'LATE_JOIN_CLOSED' : 'ROOM_FULL');
   }
 }
 

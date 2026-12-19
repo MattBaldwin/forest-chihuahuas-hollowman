@@ -14,8 +14,10 @@ import { CharacterView, resolveRigClips } from '../characters/character-view';
 import { PLACEHOLDER_RIG } from '../characters/rigs';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
-import { createTransport, parseGameLaunch } from '../net/create-transport';
-import { GameSession } from '../net/game-session';
+import { activeGame, closeGame, openGame } from '../net/active-game';
+import { parseGameLaunch } from '../net/create-transport';
+import type { GameSession } from '../net/game-session';
+import { TransportError } from '../net/transport';
 import type { MirrorChanges } from '../net/entity-mirror';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
 import { createTestWorld, testStaticWorld, type TestWorld } from './test-world';
@@ -26,8 +28,8 @@ const LANTERN = 'models/lantern';
 export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, PLACEHOLDER_RIG.asset];
 
 /**
- * In-game scene. Everything comes through a `GameSession`, whatever the transport: the local
- * test sim (single player until #18) or a Colyseus room. Characters render from snapshots,
+ * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
+ * a Web Worker (single player) or a Colyseus room (multiplayer, connected in the lobby). Characters render from snapshots,
  * interpolated a short delay behind the authority, except the local player, which is predicted
  * (moves on input immediately) and reconciled with each snapshot.
  */
@@ -68,20 +70,15 @@ export function createGameScene({
     id: 'GAME',
     pointer: 'WORLD',
     async load(params = {}) {
-      // Connect first: if it fails, nothing else has been allocated yet.
-      const { transport, interpolationDelayMs } = await createTransport(
-        parseGameLaunch(params),
-        normalizeDisplayName(params.displayName),
-      );
-      session = new GameSession(transport, { interpolationDelayMs });
-      session.onChange(syncViews);
-      try {
-        await session.start();
-      } catch (error) {
-        session.stop();
-        session = null;
-        throw error;
+      // Connect first: if it fails, nothing else has been allocated yet. A multiplayer game
+      // arrives already connected from the lobby (`attach`); single player connects here.
+      if (params.attach === true) {
+        session = activeGame();
+        if (!session) throw new TransportError('DISCONNECTED');
+      } else {
+        session = await openGame(parseGameLaunch(params), normalizeDisplayName(params.displayName));
       }
+      session.onChange(syncViews);
       session.onDisconnect((error) => leaveGame(error.playerMessage));
       // Predict the local player with the sim's own movement code (same collision world).
       const { Predictor, initSim } = await import('@fch/sim');
@@ -164,7 +161,7 @@ export function createGameScene({
     },
     unload() {
       stopResize();
-      session?.stop();
+      closeGame();
       session = null;
       for (const view of views.values()) view.dispose();
       views.clear();

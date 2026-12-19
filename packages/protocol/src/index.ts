@@ -7,6 +7,7 @@ export * from './errors';
 export * from './game-code';
 export * from './input';
 export * from './intent';
+export * from './lobby';
 export * from './messages';
 export * from './snapshot';
 export * from './rooms';

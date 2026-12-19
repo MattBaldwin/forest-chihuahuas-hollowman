@@ -7,6 +7,8 @@ export interface Settings {
   /** Radians of camera rotation per pixel of mouse movement, × 1000. */
   mouseSensitivity: number;
   invertY: boolean;
+  /** The name other players see (free text, trimmed and length-limited by the server). */
+  displayName: string;
 }
 
 export interface AppState {
@@ -33,6 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quality: 'MEDIUM',
   mouseSensitivity: 2.2,
   invertY: false,
+  displayName: '',
 };
 
 export type AppStore = ReturnType<typeof createAppStore>;

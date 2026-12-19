@@ -2,6 +2,7 @@ import { Writable } from 'node:stream';
 import { Client, type Room as ClientRoom } from '@colyseus/sdk';
 import { matchMaker } from '@colyseus/core';
 import {
+  DEFAULT_LOBBY_SETTINGS,
   GAME_CODE_ALPHABET,
   HOST_GAME_PATH,
   MAX_PLAYERS,
@@ -12,7 +13,10 @@ import {
   type GameErrorResponse,
   type InputCommand,
   type IntentResultMessage,
+  type Intent,
   type JoinGameResponse,
+  type LobbyMessage,
+  type LobbyState,
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
@@ -82,6 +86,31 @@ function serverRoom(code: string): GameRoom {
   return matchMaker.getLocalRoomById(code) as GameRoom;
 }
 
+let nextRequestId = 1;
+function intent(room: ClientRoom, body: Intent): number {
+  const requestId = nextRequestId++;
+  room.send('INTENT', { type: 'INTENT', requestId, intent: body });
+  return requestId;
+}
+
+/** Resolves with the INTENT_RESULT for `requestId`. */
+function resultOf(room: ClientRoom, requestId: number): Promise<IntentResultMessage> {
+  return new Promise((resolve) => {
+    const off = room.onMessage('INTENT_RESULT', (msg: IntentResultMessage) => {
+      if (msg.requestId !== requestId) return;
+      off();
+      resolve(msg);
+    });
+  });
+}
+
+/** The host readies up and starts the game. */
+async function startGame(code: string, hostRoom: ClientRoom): Promise<void> {
+  intent(hostRoom, { type: 'SET_READY', ready: true });
+  intent(hostRoom, { type: 'START_GAME' });
+  await expect.poll(() => serverRoom(code).lobbyState.phase).toBe('IN_GAME');
+}
+
 function expectError(res: { status: number; json: unknown }, status: number, code: string) {
   expect(res.status).toBe(status);
   expect((res.json as GameErrorResponse).error.code).toBe(code);
@@ -133,9 +162,12 @@ describe('GameRoom', () => {
     expect(sim.hasPlayer(hostWelcome.playerId)).toBe(true);
   });
 
-  it('steps the sim at the server tick rate', async () => {
-    const { code } = await host();
+  it('steps the sim at the server tick rate once the game has started', async () => {
+    const { code, room } = await host();
     const sim = serverRoom(code).game;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(sim.tick).toBe(0); // the lobby: no simulation yet
+    await startGame(code, room);
     const start = sim.tick;
     await new Promise((resolve) => setTimeout(resolve, 500));
     // 20 Hz → ~10 ticks in 500 ms; allow scheduler slack.
@@ -212,6 +244,7 @@ describe('reconnection', () => {
     const guest = await connect((res.json as JoinGameResponse).reservation);
     const sim = serverRoom(game.code).game;
     const id = guest.welcome.playerId;
+    await startGame(game.code, game.room);
     for (let seq = 1; seq <= 10; seq++) {
       const cmd: InputCommand = { ...emptyInput(seq, 0), moveX: 1, yaw: 1.25 };
       guest.room.send('INPUT', { type: 'INPUT', commands: [cmd] });
@@ -291,6 +324,97 @@ describe('reconnection', () => {
   });
 });
 
+describe('lobby', () => {
+  /** Collects LOBBY messages; `latest()` is the newest state. */
+  function lobbyOf(room: ClientRoom) {
+    const states: LobbyState[] = [];
+    room.onMessage('LOBBY', (m: LobbyMessage) => states.push(m.lobby));
+    return { states, latest: () => states.at(-1) };
+  }
+
+  it('syncs players, ready state, host settings and the start to everyone', async () => {
+    const { code, room: hostRoom, welcome: hostWelcome } = await host('Hosty');
+    const hostView = lobbyOf(hostRoom);
+    const res = await joinCode(code, 'Guesty');
+    const guestRoom = await client.consumeSeatReservation(
+      (res.json as JoinGameResponse).reservation as never,
+    );
+    open.push(guestRoom);
+    const guestView = lobbyOf(guestRoom);
+
+    await expect.poll(() => guestView.latest()?.players.length).toBe(2);
+    expect(guestView.latest()).toMatchObject({
+      phase: 'LOBBY',
+      settings: DEFAULT_LOBBY_SETTINGS,
+      acceptingPlayers: true,
+      players: [
+        { playerId: hostWelcome.playerId, displayName: 'Hosty', host: true, ready: false },
+        { displayName: 'Guesty', host: false, ready: false, connected: true },
+      ],
+    });
+
+    // Only the host changes settings; everyone sees the change.
+    const refused = intent(guestRoom, {
+      type: 'UPDATE_LOBBY_SETTINGS',
+      settings: { difficulty: 'HARD' },
+    });
+    expect(await resultOf(guestRoom, refused)).toMatchObject({ ok: false, reason: 'NOT_HOST' });
+    const changed = intent(hostRoom, {
+      type: 'UPDATE_LOBBY_SETTINGS',
+      settings: { sessionLength: 'SHORT', difficulty: 'HARD', lateJoin: false },
+    });
+    expect(await resultOf(hostRoom, changed)).toMatchObject({ ok: true });
+    await expect
+      .poll(() => guestView.latest()?.settings)
+      .toEqual({ sessionLength: 'SHORT', difficulty: 'HARD', lateJoin: false });
+
+    // Starting needs one ready player; the guest readying is enough.
+    const early = intent(hostRoom, { type: 'START_GAME' });
+    expect(await resultOf(hostRoom, early)).toMatchObject({
+      ok: false,
+      reason: 'NO_PLAYERS_READY',
+    });
+    intent(guestRoom, { type: 'SET_READY', ready: true });
+    await expect.poll(() => hostView.latest()?.players[1]?.ready).toBe(true);
+    const notHost = intent(guestRoom, { type: 'START_GAME' });
+    expect(await resultOf(guestRoom, notHost)).toMatchObject({ ok: false, reason: 'NOT_HOST' });
+    const start = intent(hostRoom, { type: 'START_GAME' });
+    expect(await resultOf(hostRoom, start)).toMatchObject({ ok: true });
+    await expect.poll(() => hostView.latest()?.phase).toBe('IN_GAME');
+    await expect.poll(() => guestView.latest()?.phase).toBe('IN_GAME');
+    expect(guestView.latest()?.acceptingPlayers).toBe(false); // late join was turned off
+    await expect.poll(() => serverRoom(code).game.tick).toBeGreaterThan(0);
+
+    // Late join is closed: the join endpoint says so.
+    expectError(await joinCode(code, 'Late'), 409, 'LATE_JOIN_CLOSED');
+  });
+
+  it('lets players join a started game while late join is open', async () => {
+    const { code, room } = await host();
+    await startGame(code, room);
+    const res = await joinCode(code, 'Late');
+    expect(res.status).toBe(200);
+    const late = await client.consumeSeatReservation(
+      (res.json as JoinGameResponse).reservation as never,
+    );
+    open.push(late);
+    const view = lobbyOf(late);
+    await expect.poll(() => view.latest()?.phase).toBe('IN_GAME');
+    expect(view.latest()?.players.map((p) => p.displayName)).toContain('Late');
+  });
+
+  it('passes the host on when the host leaves', async () => {
+    const { code, room: hostRoom } = await host('First');
+    const res = await joinCode(code, 'Second');
+    const second = await connect((res.json as JoinGameResponse).reservation);
+    const view = lobbyOf(second.room);
+    await hostRoom.leave(true);
+    await expect
+      .poll(() => view.latest()?.players.map((p) => [p.displayName, p.host]))
+      .toEqual([['Second', true]]);
+  });
+});
+
 describe('join endpoint input handling', () => {
   it('treats a malformed percent-encoding as INVALID_CODE', async () => {
     const res = await fetch(`${base}/games/%E0%A4%A/join`, {
@@ -308,9 +432,10 @@ describe('GameRoom messages', () => {
   }
 
   it('sends a full snapshot on join and every tick, with the input ack', async () => {
-    const { room, welcome } = await host();
+    const { code, room, welcome } = await host();
     const snapshots: SnapshotMessage[] = [];
     room.onMessage('SNAPSHOT', (msg: SnapshotMessage) => snapshots.push(msg));
+    await startGame(code, room);
     await expect.poll(() => snapshots.length).toBeGreaterThan(3);
     const first = snapshots[0] as SnapshotMessage;
     expect(first.baseTick).toBeNull();
@@ -329,6 +454,7 @@ describe('GameRoom messages', () => {
 
   it('ignores malformed input', async () => {
     const { code, room, welcome } = await host();
+    await startGame(code, room);
     room.send('INPUT', {
       type: 'INPUT',
       commands: [{ seq: 'x' }, null, { ...forward(1), moveY: NaN }],

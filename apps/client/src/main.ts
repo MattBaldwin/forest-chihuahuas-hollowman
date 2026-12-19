@@ -56,6 +56,7 @@ async function boot(): Promise<void> {
       quality: preset,
       getSettings: () => store.getState().settings,
       leaveGame: toMenu,
+      goTo: (scene, sceneParams) => store.getState().goTo(scene, sceneParams),
     },
     SCENE_FACTORIES,
   );
@@ -85,9 +86,11 @@ async function boot(): Promise<void> {
   loading.hide();
 
   // This tab was in a multiplayer game (reload, crash): take the seat back while the server
-  // still holds it. If it is gone, the menu explains.
-  const resume = route.name === 'MENU' ? loadResumeTicket() : null;
-  if (resume) store.getState().goTo('GAME', { mode: 'MULTIPLAYER', resume });
+  // still holds it. If it is gone, the menu explains. A link to a different game wins.
+  const resume = loadResumeTicket();
+  if (resume && (route.name === 'MENU' || (route.name === 'JOIN' && route.code === resume.code))) {
+    store.getState().goTo('LOBBY', { resume });
+  }
 
   // Single player must work with the network gone once the page has loaded, so load what it
   // needs in the background now: the sim worker (with its physics WASM), the sim for local

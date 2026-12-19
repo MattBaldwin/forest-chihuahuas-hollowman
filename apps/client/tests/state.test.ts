@@ -66,13 +66,19 @@ describe('settings storage', () => {
   it('parses stored settings defensively', () => {
     expect(parseSettings(null)).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings('not json')).toEqual(DEFAULT_SETTINGS);
-    expect(parseSettings('{"quality":"ULTRA","mouseSensitivity":3,"invertY":true}')).toEqual({
+    expect(
+      parseSettings('{"quality":"ULTRA","mouseSensitivity":3,"invertY":true,"displayName":"Ana"}'),
+    ).toEqual({
       quality: 'ULTRA',
       mouseSensitivity: 3,
       invertY: true,
+      displayName: 'Ana',
     });
-    expect(parseSettings('{"quality":"POTATO","mouseSensitivity":"x","invertY":1}')).toEqual(
-      DEFAULT_SETTINGS,
+    expect(
+      parseSettings('{"quality":"POTATO","mouseSensitivity":"x","invertY":1,"displayName":7}'),
+    ).toEqual(DEFAULT_SETTINGS);
+    expect(parseSettings(JSON.stringify({ displayName: 'x'.repeat(99) })).displayName).toHaveLength(
+      24,
     );
   });
 });

@@ -104,8 +104,13 @@ the background at startup.
 
 1. Start the server: `pnpm --filter @fch/server dev`.
 2. Start the client: `pnpm --filter @fch/client dev`.
-3. In one browser tab choose **Host Game**. The game code appears at the top left.
-4. In a second tab choose **Join Game** and enter the code.
+3. In one browser tab, type a name and choose **Host Game**. The lobby shows the game code, with
+   **Copy code** and **Copy link** (`/join/{CODE}`) buttons.
+4. In a second tab open the link, or choose **Join Game** and enter the code.
+5. In the lobby, each player sees everyone's name, ready state and the host badge. The host picks
+   the session length, difficulty and whether late join is allowed. Everyone sees the settings.
+6. When at least one player is ready, the host chooses **Start game** and every tab enters the
+   game. While late join is on, players can still join a started game until the end of Night 2.
 
 Each tab sees the other player move. Your own character is predicted: it moves the moment you
 press a key, using the sim's own movement code, and is reconciled with every server update. Small
@@ -114,7 +119,7 @@ behind the server and interpolated between snapshots.
 
 The client finds the server through `VITE_SERVER_URL`, which defaults to port 2567 on the page's
 host (see `.env.example`). If hosting or joining fails, the menu shows why: invalid code, full
-game, version mismatch or server unreachable.
+game, late join closed, version mismatch or server unreachable.
 
 **Dropped connections.** If your connection drops, the game shows _Reconnecting…_ and retries on
 its own (backoff up to every 5 s). The server keeps your character, idle, for 3 minutes

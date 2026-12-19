@@ -178,6 +178,13 @@ describe('ColyseusTransport reconnection', () => {
     expect(room.reconnection.maxRetries).toBeGreaterThan(1e6);
     expect(loadResumeTicket()).toEqual({ token: 'ABCDEF:token-1', code: 'ABCDEF' });
 
+    // The lobby can arrive right after WELCOME, before anyone subscribes: it is replayed.
+    const lobby = { phase: 'LOBBY', players: [], settings: {}, acceptingPlayers: true };
+    room.deliver('LOBBY', { type: 'LOBBY', lobby });
+    const seen: unknown[] = [];
+    transport.onLobby((m) => seen.push(m.lobby));
+    expect(seen).toEqual([lobby]);
+
     room.fireDrop();
     expect(changes).toEqual([{ state: 'RECONNECTING' }]);
     transport.sendInput([emptyInput(1, 1)]);
@@ -259,6 +266,7 @@ describe('GameSession across a reconnect', () => {
     onEvent = () => () => undefined;
     onIntentResult = () => () => undefined;
     onConnectionChange = (h: (c: ConnectionChange) => void) => this.changes.on(h);
+    onLobby = () => () => undefined;
     onDisconnect = () => () => undefined;
     disconnect() {}
   }
