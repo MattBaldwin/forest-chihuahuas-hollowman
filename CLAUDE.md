@@ -17,6 +17,7 @@ Read `bible.md` at the start of every session. It is the immutable source of tru
 
 ### Modes
 - **Sequential mode (Issues #1–#24, `phase: foundation`):** only one build agent works, in strict numeric order. These issues set up the architecture everything else depends on.
+- **Exception: #108 (look-dev and art direction sign-off) is part of the foundation.** Do it immediately after #13 closes, before #14. When it reaches its human sign-off step it is labeled `blocked`, and you continue with #14 while a human reviews.
 - **Parallel mode (starts once #1–#24 are all closed):** up to **4** build agents may work at the same time. A human decides how many agents run; never start or spawn other build agents yourself.
 
 ### Choosing an issue (parallel mode)
@@ -95,3 +96,4 @@ Project-specific:
 - `docs/architecture.md`: how the packages fit together (written in a later issue; keep it current once it exists)
 - `docs/adr/`: architecture decision records
 - `docs/adding-content.md`: how to add content without touching systems (written in a later issue)
+- `docs/design/art-direction.html`: the visual reference (palette, lighting, typography, HUD, creature briefs, camp tiers, zones, gore rules, asset budgets). Follow it for anything visual. It becomes final when a human signs off on #108

@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hollowman art direction</title>
+<meta name="claude:search" content="Art direction reference for a third-person co-op survival horror game about a forest campsite, a creature called the Hollowman and fierce chihuahua guardians. Shows an illustrated night camp scene, the colour palette, lighting and post-processing rules, typography, a HUD mock-up, creature briefs, camp tiers and forest zone rings. Reads like a game art bible or style guide.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Barlow+Semi+Condensed:wght@400;600;700&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#090c10;--band:#0e1318;--ink:#e4e8ea;--soft:#9aa6ae;--line:#222b33;--ember:#ff7a2f;--flame:#ffc45c;--moon:#c9d8e6;--blood:#9b1616;--hollow:#c4d48a;--george:#7ecce8}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Barlow Semi Condensed",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"IM Fell English",Georgia,serif;font-weight:400;line-height:1.05;margin:0 0 .4em}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(28px,3.6vw,40px)}
+h3{font-size:22px}
+p{margin:0 0 .9em;max-width:68ch}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.band:nth-of-type(even){background:var(--band)}
+.wrap{max-width:1240px;margin:0 auto}
+.soft{color:var(--soft)}
+.note{font-size:14px;color:var(--soft)}
+nav.scroll{display:flex;gap:18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);background:#07090c;position:sticky;top:0;z-index:5}
+nav a{color:var(--soft);text-decoration:none;white-space:nowrap;font-size:15px;flex:none}
+nav a:hover,nav a:focus-visible{color:var(--flame)}
+a:focus-visible{outline:2px solid var(--flame);outline-offset:3px}
+.hero{position:relative;background:#06080b}
+.hero svg{display:block;width:100%;height:clamp(380px,64vh,660px)}
+.hero .cap{position:absolute;left:max(5vw,16px);top:clamp(16px,4vw,48px);max-width:560px}
+.hero .cap p{color:#c3ccd2}
+.status{display:inline-block;font-size:14px;color:#1a0f08;background:var(--flame);padding:3px 10px;border-radius:4px;margin-bottom:10px}
+.grid{display:grid;gap:clamp(16px,2.5vw,28px);grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.two{display:grid;gap:clamp(20px,3vw,40px);grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:14px}
+.sw div{border-radius:8px;overflow:hidden;background:#11171d}
+.sw i{display:block;height:84px}
+.sw b{display:block;padding:8px 10px 0;font-weight:700}
+.sw span{display:block;padding:0 10px 10px;font-size:14px;color:var(--soft)}
+.rar{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.rar span{padding:6px 14px;border-radius:999px;border:2px solid;font-weight:700;font-size:15px}
+.rules li{margin-bottom:.5em}
+.rules b{color:var(--flame)}
+.type .d{font-family:"IM Fell English",Georgia,serif;font-size:clamp(30px,4vw,44px);line-height:1.1}
+.type .u{font-size:20px;font-weight:600}
+.type .c{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:24px;letter-spacing:.01em}
+.type>div{padding:18px 0;border-top:1px solid var(--line)}
+.hud{position:relative;border-radius:10px;overflow:hidden;background:#05070a}
+.hud svg{display:block;width:100%;height:auto}
+.bars{display:grid;gap:10px}
+.bars div{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:12px;align-items:center}
+.bars em{font-style:normal;display:block;height:16px;border-radius:3px;background:linear-gradient(90deg,#7a2f10,var(--ember),var(--flame))}
+.tiers{display:grid;gap:14px}
+.tier{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:16px;padding:14px 0;border-top:1px solid var(--line)}
+.tier h3{font-size:20px;margin:0}
+.tier small{display:block;color:var(--soft);font-size:14px}
+.tier .r{height:12px;border-radius:3px;background:linear-gradient(90deg,var(--flame),var(--ember) 60%,#40180a);margin:6px 0 8px}
+.tier p{margin:0;font-size:16px}
+.tier p b{color:#e98b8b;font-weight:600}
+.card{background:#11171d;border-radius:10px;padding:18px}
+.card svg{display:block;width:100%;height:150px;margin-bottom:12px}
+.card p{font-size:16px;margin:0}
+.dd{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.dd ul{padding-left:1.1em;margin:0}
+.dd li{margin-bottom:.45em}
+.do h3{color:var(--flame)}.dont h3{color:#e98b8b}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:16px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line)}
+th{color:var(--soft);font-weight:600}
+@media(max-width:600px){.tier{grid-template-columns:1fr}.bars div{grid-template-columns:1fr}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}.hero .cap{position:static;padding:20px 16px 0}}
+@media(prefers-reduced-motion:no-preference){.flick{animation:fl 2.4s ease-in-out infinite alternate}@keyframes fl{to{opacity:.78}}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="hero">
+<svg viewBox="0 0 1200 620" preserveAspectRatio="xMidYMax slice" role="img" aria-label="A battered tent and small campfire at night in a pine forest. A chihuahua with glowing eyes sits by the fire. At the edge of the firelight stands the Hollowman, a tall gaunt figure with a glowing hollow chest. Eyes glint in the treeline.">
+<defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#05070a"/><stop offset="1" stop-color="#172230"/></linearGradient>
+<radialGradient id="moonh" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#c9d8e6" stop-opacity=".35"/><stop offset="1" stop-color="#c9d8e6" stop-opacity="0"/></radialGradient>
+<radialGradient id="fireg" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffb24a" stop-opacity=".75"/><stop offset=".35" stop-color="#ff7a2f" stop-opacity=".32"/><stop offset="1" stop-color="#ff7a2f" stop-opacity="0"/></radialGradient>
+<radialGradient id="chest" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#eef7c4"/><stop offset=".5" stop-color="#c4d48a" stop-opacity=".7"/><stop offset="1" stop-color="#c4d48a" stop-opacity="0"/></radialGradient>
+<linearGradient id="fog" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a99a6" stop-opacity="0"/><stop offset=".6" stop-color="#8a99a6" stop-opacity=".22"/><stop offset="1" stop-color="#8a99a6" stop-opacity="0"/></linearGradient>
+<linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1217"/><stop offset="1" stop-color="#050608"/></linearGradient>
+<g id="pine"><path d="M0 0 L-22 46 L-9 44 L-30 92 L-12 90 L-38 146 L38 146 L12 90 L30 92 L9 44 L22 46 Z"/><rect x="-4" y="146" width="8" height="20"/></g>
+</defs>
+<rect width="1200" height="620" fill="url(#sky)"/>
+<circle cx="1010" cy="110" r="120" fill="url(#moonh)"/>
+<circle cx="1010" cy="110" r="34" fill="#c9d8e6"/>
+<circle cx="998" cy="102" r="6" fill="#aebdcb"/><circle cx="1022" cy="122" r="4" fill="#aebdcb"/>
+<g fill="#1b2633" opacity=".9">
+<use href="#pine" transform="translate(60 250) scale(1.3)"/><use href="#pine" transform="translate(170 230) scale(1.5)"/><use href="#pine" transform="translate(300 260) scale(1.2)"/><use href="#pine" transform="translate(430 240) scale(1.4)"/><use href="#pine" transform="translate(760 245) scale(1.35)"/><use href="#pine" transform="translate(880 230) scale(1.5)"/><use href="#pine" transform="translate(1110 250) scale(1.3)"/><use href="#pine" transform="translate(620 255) scale(1.2)"/><use href="#pine" transform="translate(1000 260) scale(1.25)"/>
+</g>
+<rect y="330" width="1200" height="140" fill="url(#fog)"/>
+<g fill="#0f161d">
+<use href="#pine" transform="translate(20 210) scale(2.1)"/><use href="#pine" transform="translate(150 230) scale(1.9)"/><use href="#pine" transform="translate(360 220) scale(2)"/><use href="#pine" transform="translate(700 220) scale(2.05)"/><use href="#pine" transform="translate(960 215) scale(2.15)"/><use href="#pine" transform="translate(1170 230) scale(1.9)"/>
+</g>
+<g fill="#c4d48a"><circle cx="243" cy="440" r="2.4"/><circle cx="253" cy="440" r="2.4"/><circle cx="808" cy="420" r="2"/><circle cx="817" cy="420" r="2"/><circle cx="1083" cy="447" r="2.2"/><circle cx="1092" cy="447" r="2.2"/></g>
+<path d="M0 470 Q300 452 600 462 T1200 466 V620 H0 Z" fill="url(#ground)"/>
+<circle class="flick" cx="560" cy="505" r="330" fill="url(#fireg)"/>
+<path d="M300 520 L392 412 L472 520 Z" fill="#3b2a1d"/>
+<path d="M392 412 L472 520 L440 520 Z" fill="#241911"/>
+<path d="M300 520 L392 412 L378 520 Z" fill="#6a4a2e"/>
+<path d="M352 470 h26 v20 h-26 z" fill="#8a6a45" transform="rotate(-8 365 480)"/>
+<path d="M382 520 L392 470 L404 520 Z" fill="#120c08"/>
+<ellipse cx="560" cy="528" rx="58" ry="12" fill="#1a120c"/>
+<rect x="518" y="516" width="86" height="12" rx="6" fill="#4a3220" transform="rotate(12 560 522)"/>
+<rect x="518" y="516" width="86" height="12" rx="6" fill="#3c2818" transform="rotate(-14 560 522)"/>
+<g class="flick"><path d="M560 444 C578 474 590 488 582 512 C576 526 544 526 538 512 C530 492 548 476 560 444 Z" fill="#ff7a2f"/><path d="M560 470 C570 488 574 500 568 512 C564 520 556 520 552 512 C546 500 552 488 560 470 Z" fill="#ffc45c"/></g>
+<g transform="translate(650 498)">
+<ellipse cx="0" cy="30" rx="34" ry="6" fill="#050608" opacity=".7"/>
+<ellipse cx="-4" cy="12" rx="24" ry="17" fill="#6b4a30"/>
+<path d="M-26 4 Q-20 18 -10 24 L-22 26 Z" fill="#4c3322"/>
+<circle cx="14" cy="-8" r="15" fill="#7d5738"/>
+<path d="M4 -16 L-4 -44 L12 -22 Z" fill="#7d5738"/><path d="M20 -20 L30 -46 L28 -16 Z" fill="#7d5738"/>
+<path d="M2 -18 L-1 -36 L9 -21 Z" fill="#c98a5e"/><path d="M22 -21 L28 -38 L26 -18 Z" fill="#c98a5e"/>
+<path d="M-6 -10 C-12 -8 -14 -2 -10 2 C-6 6 0 2 -2 -6 Z" fill="#c8956c"/>
+<circle cx="10" cy="-10" r="2.8" fill="#ffc45c"/><circle cx="21" cy="-10" r="2.8" fill="#ffc45c"/>
+<path d="M-2 28 h6 M14 28 h6" stroke="#4c3322" stroke-width="5" stroke-linecap="round"/>
+</g>
+<g transform="translate(905 300)">
+<ellipse cx="0" cy="236" rx="46" ry="7" fill="#020304" opacity=".8"/>
+<path d="M-6 0 C-26 4 -30 30 -24 48 L-34 70 C-44 110 -40 160 -30 236 L-18 236 C-16 190 -12 150 -4 120 L4 120 C12 150 16 190 18 236 L30 236 C40 160 44 110 34 70 L24 48 C30 30 26 4 6 0 Z" fill="#05070a"/>
+<path d="M-24 62 C-70 90 -80 150 -96 210 M-90 196 L-108 214 M-92 200 L-88 226 M-94 204 L-112 196" stroke="#05070a" stroke-width="7" fill="none" stroke-linecap="round"/>
+<path d="M24 62 C60 100 66 140 74 196 M70 186 L84 206 M72 190 L66 214" stroke="#05070a" stroke-width="7" fill="none" stroke-linecap="round"/>
+<ellipse cx="0" cy="92" rx="30" ry="36" fill="url(#chest)"/>
+<path d="M0 60 L-6 80 L-16 92 M-6 80 L4 96 L-2 116 M4 96 L14 86 M-10 104 L-18 118 M8 70 L16 62" stroke="#1d1a10" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M-14 14 L-4 8 L2 30 M6 8 L14 16" stroke="#3a4048" stroke-width="2" fill="none"/>
+<circle cx="-7" cy="22" r="2.2" fill="#c4d48a"/><circle cx="8" cy="22" r="2.2" fill="#c4d48a"/>
+</g>
+<rect y="480" width="1200" height="80" fill="url(#fog)" opacity=".6"/>
+</svg>
+<div class="cap">
+<span class="status">Draft 1, for review before the look-dev sign-off (#108)</span>
+<h1>Forest Chihuahuas: Hollowman. Art direction</h1>
+<p>The dark is the default. Firelight is safety, and the chihuahuas are the warmth. Everything else in the forest should feel cold, quiet and wrong.</p>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#pillars">Pillars</a><a href="#palette">Palette</a><a href="#lighting">Lighting</a><a href="#type">Type</a><a href="#hud">HUD</a><a href="#cast">Cast</a><a href="#camp">Camp tiers</a><a href="#zones">Zones</a><a href="#gore">Gore rules</a><a href="#budgets">Budgets</a><a href="#dodont">Do and don't</a>
+</nav>
+
+<section class="band" id="pillars"><div class="wrap">
+<h2>Four rules every frame must follow</h2>
+<div class="grid" id="pillarList"></div>
+</div></section>
+
+<section class="band" id="palette"><div class="wrap">
+<h2>Palette: cold everywhere except the fire</h2>
+<p class="soft">These are the colour tokens for the grading LUT, the UI and the VFX. Nothing in the world is saturated unless it is fire, an eye, blood or rarity.</p>
+<div class="sw" id="swatches"></div>
+<h3 style="margin-top:28px">Rarity colours (chihuahuas and gear)</h3>
+<p class="soft">Used for item frames, the collar glow and loot beams. The game world never uses these colours for anything else.</p>
+<div class="rar" id="rarity"></div>
+</div></section>
+
+<section class="band" id="lighting"><div class="wrap two">
+<div>
+<h2>Lighting and post-processing</h2>
+<ul class="rules" id="lightRules"></ul>
+</div>
+<div>
+<h3>Starting values for the look-dev scene</h3>
+<div class="bars" id="postBars"></div>
+<p class="note" style="margin-top:12px">These are starting points to tune in #108, not final numbers. The bars show relative strength on Medium.</p>
+</div>
+</div></section>
+
+<section class="band" id="type"><div class="wrap two">
+<div>
+<h2>Typography</h2>
+<p>There are three voices: the forest's lore, the player's interface, and the chihuahuas.</p>
+<p class="note">All three are Google Fonts under the Open Font License. Record them in ASSETS.md.</p>
+</div>
+<div class="type">
+<div><div class="d">The Hollow One walks tonight</div><span class="note">IM Fell English: titles, lore pages, George, chapter cards, the ending</span></div>
+<div><div class="u">Battery 42% · Fire strong · Night 3, 2:41 left</div><span class="note">Barlow Semi Condensed 400/600: HUD, menus, inventory, tooltips</span></div>
+<div><div class="c">STAY IN THE LIGHT.</div><span class="note">Barlow Condensed 700, always uppercase: chihuahua speech bubbles and barks</span></div>
+</div>
+</div></section>
+
+<section class="band" id="hud"><div class="wrap">
+<h2>HUD: quiet until it matters</h2>
+<p class="soft">This mock-up shows a night in the Whispering Pines. HUD elements fade out after 4 seconds of no change and come back on change, damage or a key press.</p>
+<div class="hud">
+<svg viewBox="0 0 1200 560" role="img" aria-label="Mock-up of the in-game HUD over a dark forest scene, seen in third person over the player's shoulder.">
+<defs>
+<radialGradient id="torch" cx=".55" cy=".55" r=".5"><stop offset="0" stop-color="#d9e4ea" stop-opacity=".28"/><stop offset="1" stop-color="#d9e4ea" stop-opacity="0"/></radialGradient>
+<radialGradient id="vig" cx=".5" cy=".5" r=".7"><stop offset=".55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".85"/></radialGradient>
+</defs>
+<rect width="1200" height="560" fill="#0a0f14"/>
+<g fill="#121b22"><use href="#pine" transform="translate(120 60) scale(2.4)"/><use href="#pine" transform="translate(330 90) scale(2)"/><use href="#pine" transform="translate(900 70) scale(2.3)"/><use href="#pine" transform="translate(1080 100) scale(1.9)"/></g>
+<path d="M0 400 Q600 380 1200 410 V560 H0 Z" fill="#070a0d"/>
+<path d="M560 330 L760 250 L860 470 Z" fill="url(#torch)"/>
+<g transform="translate(470 300)"><ellipse cx="0" cy="190" rx="44" ry="8" fill="#000" opacity=".6"/><path d="M-30 190 L-34 100 C-36 70 -26 50 0 48 C26 50 36 70 34 100 L30 190 Z" fill="#1d2329"/><circle cx="0" cy="28" r="22" fill="#262c31"/><path d="M28 86 L70 50" stroke="#2c3238" stroke-width="12" stroke-linecap="round"/></g>
+<g fill="#c4d48a"><circle cx="812" cy="356" r="2.5"/><circle cx="822" cy="356" r="2.5"/></g>
+<rect width="1200" height="560" fill="url(#vig)"/>
+<g font-family="Barlow Semi Condensed, sans-serif" fill="#e4e8ea">
+<text x="40" y="54" font-size="22" font-weight="600">Night 3</text><text x="40" y="78" font-size="17" fill="#9aa6ae">2:41 until dawn · Rain</text>
+<g transform="translate(1000 30)"><circle cx="70" cy="34" r="30" fill="none" stroke="#2a1b12" stroke-width="7"/><circle cx="70" cy="34" r="30" fill="none" stroke="#ff7a2f" stroke-width="7" stroke-dasharray="150 189" transform="rotate(-90 70 34)"/><path d="M70 18 C78 30 82 36 78 44 C75 50 65 50 62 44 C58 36 64 30 70 18 Z" fill="#ffc45c"/><text x="70" y="88" font-size="15" text-anchor="middle" fill="#9aa6ae">Camp fire</text></g>
+<g transform="translate(40 470)">
+<rect width="260" height="10" rx="2" fill="#2a1414"/><rect width="190" height="10" rx="2" fill="#9b1616"/>
+<rect y="18" width="260" height="6" rx="2" fill="#1f262c"/><rect y="18" width="120" height="6" rx="2" fill="#c9d8e6"/>
+<text y="50" font-size="16" fill="#9aa6ae">Flashlight 42%</text><text x="150" y="50" font-size="16" fill="#e98b8b">Mark ▲▲▲</text>
+</g>
+<g transform="translate(860 452)" font-size="13">
+<g><circle cx="30" cy="30" r="26" fill="#11171d" stroke="#b8b2a7" stroke-width="3"/><text x="30" y="35" text-anchor="middle" font-size="15">Biscuit</text><text x="30" y="76" text-anchor="middle" fill="#9aa6ae">Guardian</text></g>
+<g transform="translate(76 0)"><circle cx="30" cy="30" r="26" fill="#11171d" stroke="#4aa3df" stroke-width="3"/><circle cx="30" cy="30" r="26" fill="none" stroke="#e4e8ea" stroke-width="3" stroke-dasharray="60 104" transform="rotate(-90 30 30)" opacity=".5"/><text x="30" y="35" text-anchor="middle" font-size="15">Ash</text><text x="30" y="76" text-anchor="middle" fill="#9aa6ae">Scout</text></g>
+<g transform="translate(152 0)"><circle cx="30" cy="30" r="26" fill="#11171d" stroke="#a46be0" stroke-width="3"/><text x="30" y="35" text-anchor="middle" font-size="15">Juno</text><text x="30" y="76" text-anchor="middle" fill="#9aa6ae">Striker</text></g>
+<g transform="translate(228 0)"><circle cx="30" cy="30" r="26" fill="#11171d" stroke="#3a434b" stroke-width="2" stroke-dasharray="4 4"/><text x="30" y="35" text-anchor="middle" font-size="20" fill="#3a434b">+</text></g>
+</g>
+<g transform="translate(610 250)"><rect x="-4" y="-38" width="196" height="34" rx="6" fill="#e4e8ea"/><path d="M14 -4 L4 10 L26 -4 Z" fill="#e4e8ea"/><text x="94" y="-15" text-anchor="middle" font-family="Barlow Condensed, sans-serif" font-weight="700" font-size="19" fill="#0b0e12">SOMETHING WATCHES.</text></g>
+<g transform="translate(600 528)"><rect x="-70" y="-22" width="140" height="30" rx="6" fill="#0b0e12" stroke="#3a434b"/><text y="-2" text-anchor="middle" font-size="16"><tspan font-weight="700" fill="#ffc45c">E</tspan>  Gather deadfall</text></g>
+<g stroke="#e4e8ea" stroke-width="2" opacity=".7"><path d="M596 280 h8 M600 276 v8"/></g>
+</g>
+</svg>
+</div>
+<p class="note" style="margin-top:10px">The chihuahua names in the mock-up are sample names chosen by a player.</p>
+</div></section>
+
+<section class="band" id="cast"><div class="wrap">
+<h2>The cast: silhouettes first</h2>
+<p class="soft">Every creature must be identifiable from its silhouette alone, at night, at 30 metres. Briefs are for the modelling and animation issues.</p>
+<div class="grid" id="castList"></div>
+<h3 style="margin-top:34px">Chihuahuas by rarity</h3>
+<p class="soft">The base body is the same for every chihuahua. Rarity shows in the coat detail, the collar glow and the eye colour, never in size. They are fierce, not fluffy: low brows, bared teeth when alert, and enormous ears.</p>
+<div class="grid" id="chiList"></div>
+</div></section>
+
+<section class="band" id="camp"><div class="wrap">
+<h2>Camp tiers: the light grows, and so does the threat</h2>
+<p class="soft">Each bar shows the tier's light radius. Warm material grows with each tier: canvas, then stone, timber, and finally the cabin's hearth glow. The twist, in red, should be visible in the scene too, not just written in the UI.</p>
+<div class="tiers" id="tierList"></div>
+</div></section>
+
+<section class="band" id="zones"><div class="wrap two">
+<div>
+<h2>Zone rings: further out is darker and stranger</h2>
+<p>Each ring has its own fog colour and ground palette, so players always know roughly where they are. Every ring mixes streams, gullies, hollowed campsites and random encounters (bible Non-Negotiable #16).</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Ring</th><th>Fog and ground</th><th>Signature sights</th></tr></thead><tbody id="zoneRows"></tbody></table></div>
+</div>
+<svg viewBox="0 0 400 400" role="img" aria-label="Concentric zone rings around the camp, darker toward the outside" style="width:100%;max-width:440px;justify-self:center">
+<g id="rings"></g>
+<circle cx="200" cy="200" r="14" fill="#ff7a2f"/><text x="200" y="232" text-anchor="middle" fill="#e4e8ea" font-size="13" font-family="Barlow Semi Condensed, sans-serif">Camp</text>
+<path d="M120 60 C150 140 180 170 260 210 C300 230 330 280 350 330" stroke="#5b7b93" stroke-width="5" fill="none" opacity=".8"/>
+<text x="300" y="262" fill="#9fc0d6" font-size="12" font-family="Barlow Semi Condensed, sans-serif">Stream</text>
+</svg>
+</div></section>
+
+<section class="band" id="gore"><div class="wrap two">
+<div>
+<h2>Gore rules</h2>
+<p>The game is rated 18+ and blood and gore are in scope. Use gore to make the forest frightening, never as decoration. Every case goes through the gore policy for the character's age band.</p>
+</div>
+<div class="scroll"><table class="stack"><thead><tr><th>Who</th><th>Blood</th><th>Dismemberment</th><th>Death or downed</th></tr></thead><tbody>
+<tr><td>Minions and the Hollowman</td><td>Full</td><td>Yes</td><td>Graphic</td></tr>
+<tr><td>Adult player characters</td><td>Full</td><td>Yes</td><td>Graphic</td></tr>
+<tr><td>Teen player characters</td><td>Light spatter</td><td>Never</td><td>Cut-away or fade</td></tr>
+<tr><td>Chihuahuas</td><td>Light</td><td>Never</td><td>Collapse, whimper, eyes dim</td></tr>
+<tr><td>Reduce gore setting</td><td>Minimal</td><td>Never</td><td>Fade</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band" id="budgets"><div class="wrap">
+<h2>Asset budgets</h2>
+<p class="soft">These are starting budgets that keep the game within its performance targets (bible Non-Negotiables #9 and #11). Tune them in #108 and record the final numbers here.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Asset</th><th>Triangles (LOD0)</th><th>Texture</th><th>Notes</th></tr></thead><tbody id="budgetRows"></tbody></table></div>
+</div></section>
+
+<section class="band" id="dodont"><div class="wrap dd">
+<div class="do"><h3>Do</h3><ul id="doList"></ul></div>
+<div class="dont"><h3>Don't</h3><ul id="dontList"></ul></div>
+</div></section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const pillars=[
+["Dark is the default","Most of every frame is near-black. Players should squint, then fear what they almost see."],
+["Warm means safe","Fire, lanterns and chihuahua eyes are the only warm colours. If something warm moves in the dark, it's a friend."],
+["Cold means wrong","Moonlight, fog and the Hollowman's glow are cold and desaturated. Anything that glows cold is a threat."],
+["Stylized, not realistic","Low-to-mid poly with strong shapes and painted-feel textures. Atmosphere does the work, not detail."]];
+$('pillarList').innerHTML=pillars.map(p=>`<div class="card"><h3>${p[0]}</h3><p>${p[1]}</p></div>`).join('');
+
+const sw=[["Night","#090c10","Ground, UI base"],["Pine","#121a20","Near silhouettes"],["Far pine","#1b2633","Far layers"],["Fog","#8a99a6","Fog, mist, breath"],["Moonlight","#c9d8e6","Key light, cold rim"],["Ember","#ff7a2f","Fire, warmth, safety"],["Flame core","#ffc45c","Hottest light, chihuahua eyes"],["Blood","#9b1616","Blood, health, danger"],["Hollow glow","#c4d48a","The Hollowman's chest, hollowed eyes"],["George","#7ecce8","George only, at 40% opacity"],["Chihuahua tan","#c8956c","Coat base (from the prequel)"],["Chihuahua brown","#7d5738","Coat shadow"]];
+$('swatches').innerHTML=sw.map(s=>`<div><i style="background:${s[1]}"></i><b>${s[0]}</b><span>${s[1]} · ${s[2]}</span></div>`).join('');
+
+const rar=[["Normal","#b8b2a7"],["Uncommon","#6fbf73"],["Rare","#4aa3df"],["Epic","#a46be0"],["Legendary","#f2b33d"]];
+$('rarity').innerHTML=rar.map(r=>`<span style="border-color:${r[1]};color:${r[1]}">${r[0]}</span>`).join('');
+
+const lr=[
+["Two-light rule","every outdoor scene is lit by cold moonlight (around 8000K, low intensity) plus warm local sources (fire around 1900K, torches, flashlight). Never add neutral fill light."],
+["Fog","use height fog that gets denser per ring. Fog takes the moonlight colour away from the fire and turns amber inside the light radius."],
+["Firelight","flickers (two layered noise frequencies) and casts shadows on Medium and up. The light radius on screen must match the gameplay safe radius exactly."],
+["Flashlight","a narrow cone with a cookie texture, dust motes in the beam, and quick battery drop-off below 20%."],
+["Bloom","only on flames, embers, eyes, rarity glows and the Hollowman's chest. Never on UI or sky."],
+["Film grain and vignette","always on at a low level. Both rise with Dread."],
+["Chromatic aberration","off by default, and only flashes during jump scares and high Dread. Disabled in photosensitivity mode."],
+["Colour grading","use a LUT: lift shadows toward blue-green, keep the midtones neutral, warm the highlights."]];
+$('lightRules').innerHTML=lr.map(r=>`<li><b>${r[0]}</b>: ${r[1]}</li>`).join('');
+
+const pb=[["Fog, ring 1",30],["Fog, ring 5",85],["Bloom",35],["Film grain",25],["Vignette",40],["Chromatic aberration (on scare)",70],["Shadowed lights on Medium",50]];
+$('postBars').innerHTML=pb.map(b=>`<div><span>${b[0]}</span><em style="width:${b[1]}%"></em></div>`).join('');
+
+const chiSvg=(coat,eye,glow,extra)=>`<svg viewBox="0 0 200 150" aria-hidden="true"><ellipse cx="100" cy="138" rx="60" ry="7" fill="#05070a"/>${glow?`<circle cx="100" cy="88" r="60" fill="${glow}" opacity=".12"/>`:''}<ellipse cx="88" cy="108" rx="38" ry="24" fill="${coat}"/><circle cx="118" cy="78" r="24" fill="${coat}"/><path d="M102 64 L88 18 L114 56 Z" fill="${coat}"/><path d="M128 58 L144 14 L142 66 Z" fill="${coat}"/><path d="M100 60 L93 32 L110 56 Z" fill="#c98a5e" opacity=".6"/><path d="M131 56 L140 30 L139 62 Z" fill="#c98a5e" opacity=".6"/><path d="M104 70 l10 5 M134 70 l-10 5" stroke="#1b120c" stroke-width="3"/><circle cx="111" cy="79" r="4" fill="${eye}"/><circle cx="127" cy="79" r="4" fill="${eye}"/>${extra||''}<rect x="94" y="96" width="40" height="7" rx="3" fill="${glow||'#3a2a1c'}"/></svg>`;
+const chis=[
+["Normal","Standard","#7d5738","#ffc45c","","Plain coat and a leather collar. The base silhouette: big ears, low brows, compact body."],
+["Uncommon","Mohawk","#6b4a30","#ffc45c","#6fbf73",'<path d="M104 56 l6 -16 l6 14 l6 -16 l5 16" fill="#cc2200"/>',"The returning red mohawk. The collar has a faint moss glow."],
+["Rare","Shade","#2a2f36","#4aa3df","#4aa3df","","Dark coat that fades into the dark, with cold blue eyes. A Scout."],
+["Epic","Ember","#7a3a1c","#ffc45c","#a46be0",'<circle cx="80" cy="96" r="3" fill="#ff7a2f"/><circle cx="70" cy="110" r="2" fill="#ffc45c"/>',"Glowing ember flecks in the coat, which shed sparks when it barks."],
+["Legendary","The First Bork","#9a948a","#f2b33d","#f2b33d",'<path d="M108 88 q10 6 20 0" stroke="#d8d2c8" stroke-width="3" fill="none"/>',"Ancient, with a grey muzzle, faint runes in the coat and a gold aura. It moves slowly and makes others brave."]];
+$('chiList').innerHTML=chis.map(c=>`<div class="card">${chiSvg(c[2],c[3],c[4],c[5])}<h3>${c[1]}</h3><p><b style="color:${rar.find(r=>r[0]===c[0])[1]}">${c[0]}</b>. ${c[6]}</p></div>`).join('');
+
+const cast=[
+["The Hollowman",`<svg viewBox="0 0 200 150" aria-hidden="true"><path d="M96 10 C86 12 84 26 88 34 L80 50 C74 80 76 110 82 148 L90 148 C92 120 94 100 98 88 L102 88 C106 100 108 120 110 148 L118 148 C124 110 126 80 120 50 L112 34 C116 26 114 12 104 10 Z" fill="#000"/><path d="M84 52 C60 70 52 100 44 140 M118 52 C140 74 146 100 152 136" stroke="#000" stroke-width="6" fill="none" stroke-linecap="round"/><ellipse cx="100" cy="66" rx="12" ry="15" fill="#c4d48a" opacity=".85"/><circle cx="95" cy="24" r="1.8" fill="#c4d48a"/><circle cx="105" cy="24" r="1.8" fill="#c4d48a"/></svg>`,"About 2.6 m tall, with impossibly thin limbs and a split-bark mask for a face. His open chest is full of dead leaves and roots around a cold glow. He moves in stop-motion: hold for 2–6 frames, then snap. He never runs where players can see."],
+["The Hollowed",`<svg viewBox="0 0 200 150" aria-hidden="true"><path d="M92 30 a12 12 0 1 1 18 0 L116 60 L112 100 L118 148 H106 L100 110 L94 148 H82 L88 100 L84 60 Z" fill="#1b2026"/><path d="M84 60 L66 96 M116 60 L134 90" stroke="#1b2026" stroke-width="8" stroke-linecap="round"/><ellipse cx="100" cy="72" rx="7" ry="10" fill="#c4d48a" opacity=".6"/><circle cx="96" cy="22" r="2" fill="#c4d48a"/><circle cx="105" cy="22" r="2" fill="#c4d48a"/></svg>`,"Former campers in torn outdoor gear. Their chests are hollowed with a faint version of the Hollowman's glow. They shamble with a broken gait, then sprint with jerky stretches."],
+["Bark Skins",`<svg viewBox="0 0 200 150" aria-hidden="true"><path d="M92 148 L94 40 L80 20 M94 60 L72 44 M106 70 L128 50 M108 40 L118 18 M106 148 L106 30" stroke="#2a2016" stroke-width="10" fill="none" stroke-linecap="round"/><path d="M96 80 q4 -6 8 0" stroke="#c4d48a" stroke-width="2" fill="none"/></svg>`,"Indistinguishable from a dead tree when still. Up close, look for a seam that looks like a mouth. When they move, they creak like wood under load."],
+["Rattlers",`<svg viewBox="0 0 200 150" aria-hidden="true"><circle cx="80" cy="110" r="18" fill="#3d3530"/><circle cx="80" cy="86" r="12" fill="#4a3f38"/><circle cx="76" cy="84" r="2" fill="#e4e8ea"/><circle cx="85" cy="84" r="2" fill="#e4e8ea"/><path d="M64 120 l-10 14 M96 120 l10 14 M70 124 l-6 18 M90 124 l6 18" stroke="#3d3530" stroke-width="4"/><rect x="118" y="96" width="30" height="30" rx="4" fill="#4a3f38" transform="rotate(14 133 111)"/><circle cx="128" cy="108" r="2" fill="#e4e8ea"/><circle cx="138" cy="110" r="2" fill="#e4e8ea"/></svg>`,"Children's toys (bears, blocks, wind-up figures) with too many legs. They are dull, faded colours, never bright, and travel in packs of 5–9. They shriek."],
+["Needle Crows",`<svg viewBox="0 0 200 150" aria-hidden="true"><path d="M100 70 L40 50 L70 78 L30 96 L92 88 L100 110 L108 88 L170 96 L130 78 L160 50 Z" fill="#06080a"/><path d="M100 70 L100 46 L96 40" stroke="#9aa6ae" stroke-width="3" fill="none"/><circle cx="98" cy="62" r="2" fill="#c4d48a"/></svg>`,"Oversized crows with long needle beaks and ragged wings. They perch silent in the canopy, and you hear the wing-beat only during the drop."],
+["Snot Meat and George",`<svg viewBox="0 0 200 150" aria-hidden="true"><path d="M50 148 C40 120 44 96 58 86 C54 70 62 58 74 58 C86 58 92 70 88 86 C100 96 102 120 92 148 Z" fill="#3e4a32"/><path d="M60 64 q14 -10 28 0" stroke="#5a6e3e" stroke-width="5" fill="none"/><circle cx="70" cy="74" r="2" fill="#e4e8ea"/><circle cx="76" cy="74" r="2" fill="#e4e8ea"/><path d="M62 84 q12 8 24 0" stroke="#1b2016" stroke-width="2" fill="none"/><g opacity=".4"><circle cx="140" cy="70" r="13" fill="#7ecce8"/><path d="M128 84 h24 l4 50 h-32 Z" fill="#7ecce8"/><circle cx="156" cy="120" r="7" fill="#7ecce8"/></g></svg>`,"Snot Meat is greasy, crouched and sickly green-grey, with a grin that's too wide. George is a translucent boy in blue-grey who flickers and always holds a toy. Never show George's face clearly."]];
+$('castList').innerHTML=cast.map(c=>`<div class="card">${c[1]}<h3>${c[0]}</h3><p>${c[2]}</p></div>`).join('');
+
+const tiers=[
+["1","Battered tent and small fire","Torn canvas, a few stones","Fuel burns fast. When the fire dies, the camp is exposed.",24],
+["2","Patched tent and stone fire ring","Patched canvas, a ring of grave stones","The Hollowed pull the grave stones back. Each lost stone shrinks the light.",40],
+["3","Lean-to and supply cache","Lashed timber, a tarp, crates","Snot Meat raids the cache, so cache lids are seen ajar.",54],
+["4","Palisade and watchtower","Sharpened stakes, a tower with a lantern","Blind spots outside the walls, and crows circling the tower.",70],
+["5","Haunted cabin and fireplace","An old ranger cabin with a stone hearth","Rooms go dark as the hearth burns low, and faces appear at the windows.",88],
+["6","Signal beacon","A tall pyre on the ridge","Lighting it brings the biggest siege of the game.",100]];
+$('tierList').innerHTML=tiers.map(t=>`<div class="tier"><div><h3>${t[0]}. ${t[1]}</h3><small>${t[2]}</small></div><div><div class="r" style="width:${t[4]}%"></div><p><b>Twist:</b> ${t[3]}</p></div></div>`).join('');
+
+const zones=[
+["1. Campground Edge","#2b3a45","Blue-grey fog, mossy ground","Rotted picnic tables, trail markers, shallow streams"],
+["2. Whispering Pines","#26343b","Teal-grey fog, needle floor","Dense pines, abandoned scout camp, first hollowed campsites"],
+["3. Drowned Hollow","#24302b","Green-grey fog, black water","Flooded marsh, sunken cabins, deep fords, bogs"],
+["4. The Bone Orchard","#2e2a2a","Ash-grey fog, pale dead grass","Dead orchard, burned church, ravines"],
+["5. Hollowheart","#1c1b20","Near-black, with cold glow motes","Roots like ribs, the Hollowman's lair, no birdsong"]];
+$('zoneRows').innerHTML=zones.map(z=>`<tr><td>${z[0]}</td><td>${z[2]}</td><td>${z[3]}</td></tr>`).join('');
+const rad=[190,155,120,86,52];
+$('rings').innerHTML=zones.map((z,i)=>`<circle cx="200" cy="200" r="${rad[i]}" fill="${['#14181c','#192127','#1c262b','#202c32','#26343d'][i]}" stroke="#090c10" stroke-width="2"/><text x="200" y="${200-rad[i]+18}" text-anchor="middle" fill="#9aa6ae" font-size="12" font-family="Barlow Semi Condensed, sans-serif">${5-i}</text>`).join('');
+
+const budgets=[["Player character","10–14k","2k atlas","Shared skeleton; builder uses morph targets"],["Chihuahua","3–5k","1k","40 on screen; LOD1 at 1.5k"],["Minion","4–8k","1k","Gore profile uses swappable mesh pieces"],["The Hollowman","12–18k","2k","Single instance; extra bones for stop-motion"],["Tree","1–3k + impostor","1k atlas","Instanced, with billboard LOD"],["Camp tier set","20–40k","2k","One active tier at a time"],["Hollowed campsite part","0.5–3k","1k shared","Modular, so many variants share textures"]];
+$('budgetRows').innerHTML=budgets.map(b=>`<tr>${b.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+
+const dos=["Let darkness hide most of the frame; players should look for things","Make the fire the warmest, brightest thing on screen","Keep creature silhouettes distinct and readable at distance","Give chihuahuas personality in pose and ears, even when still","Use sound and partial visibility before showing a full creature","Make every ring's fog colour different enough to tell where you are"];
+const donts=["Make it cartoony, retro or PS1, or chase photorealism","Use saturated colour outside fire, eyes, blood and rarity","Light scenes with neutral fill so nothing is hidden","Make chihuahuas cute-fluffy pets; they're ancient guardians","Show George's face clearly or explain him","Show graphic gore on teen player characters"];
+$('doList').innerHTML=dos.map(d=>`<li>${d}</li>`).join('');
+$('dontList').innerHTML=donts.map(d=>`<li>${d}</li>`).join('');
+}
+</script>
+</body>
+</html>
