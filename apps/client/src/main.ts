@@ -17,6 +17,7 @@ import { createAppStore } from './state/app-store';
 import { loadSettings, saveSettings } from './state/settings-storage';
 import { LoadingScreen } from './ui/loading-screen';
 import { mountUi } from './ui/mount';
+import { DEBUG_HANDLES } from './debug';
 
 async function boot(): Promise<void> {
   const root = document.getElementById('app') as HTMLElement;
@@ -82,8 +83,8 @@ async function boot(): Promise<void> {
   if (route.name === 'NOT_FOUND') navigate({ name: 'MENU' }, true);
 
   mountUi(uiRoot, store);
-  if (import.meta.env.DEV) {
-    // Dev-only debugging handle (end-to-end checks read entity state through it).
+  if (DEBUG_HANDLES) {
+    // Debugging handle (end-to-end checks read app and game state through it).
     const { gameStore } = await import('./state/game-store');
     Object.assign(window, { __FCH__: { app: store, game: gameStore } });
   }

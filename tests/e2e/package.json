@@ -1,0 +1,17 @@
+{
+  "name": "@fch/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Playwright end-to-end tests: real server and client, several browsers.",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@colyseus/sdk": "^0.18.10",
+    "@fch/protocol": "workspace:*",
+    "@playwright/test": "1.63.0"
+  }
+}

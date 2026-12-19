@@ -33,6 +33,7 @@ All commands run through [Turborepo](https://turborepo.com), which caches result
 | `pnpm lint`      | ESLint in every package, then a Prettier check of the whole repo |
 | `pnpm typecheck` | `tsc` with `strict: true` in every package, including tests      |
 | `pnpm test`      | Vitest unit tests in every package                               |
+| `pnpm e2e`       | Playwright end-to-end tests (builds what it needs; see below)    |
 | `pnpm format`    | Rewrites files with Prettier                                     |
 
 Run a command in one package with a filter, for example `pnpm --filter @fch/sim test`.
@@ -168,17 +169,34 @@ by asset refs such as `models/lantern`. See [`assets-src/README.md`](assets-src/
 | `packages/worldgen` | `@fch/worldgen` | Seeded procedural world generation                                |
 | `packages/shared`   | `@fch/shared`   | Seeded RNG and math utilities                                     |
 | `tools/`            |                 | Build and content tooling                                         |
-| `tests/e2e/`        |                 | Playwright end-to-end tests                                       |
+| `tests/e2e/`        | `@fch/e2e`      | Playwright end-to-end tests                                       |
 | `docs/`             |                 | Architecture notes, ADRs (`docs/adr/`) and design references      |
 
 Library packages under `packages/` are internal source packages: their `exports` point at
 `src/index.ts`, and the apps bundle them (Vite for the client, a Node bundle for the server).
 Their `build` task type-checks the source without emitting files.
 
+## End-to-end tests
+
+`tests/e2e` drives real browsers against the real game server. `pnpm e2e` builds and starts the
+server on port 2667 and a production build of the client (in `apps/client/dist-e2e`, with
+`VITE_DEBUG_HANDLES=true` so the tests can read game state) on port 5273, then runs:
+
+- **Multiplayer smoke test**: player A hosts and reads the code; player B joins through
+  `/join/{code}`; both see two players in the lobby; B readies up, A starts; both see each other
+  in the world.
+- **Full room**: the host plus 9 headless bot connections fill the game; an 11th join gets
+  `ROOM_FULL` (from the API and in the browser).
+
+Pass Playwright options after the command, e.g. `pnpm e2e --headed` or `pnpm e2e --trace on`.
+Change the ports with `E2E_SERVER_PORT` and `E2E_CLIENT_PORT`. Already running servers on those
+ports are reused locally (never in CI).
+
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build` and `docker` (builds the server
-image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
+`.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build`, `e2e` (the end-to-end tests,
+with traces off; failed tests are re-run with traces on and the traces uploaded as the `e2e-traces`
+artifact) and `docker` (builds the server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
 Turborepo (`.turbo/cache`). A pull request merges only when every job is green.
 
 ## Rules enforced by tooling

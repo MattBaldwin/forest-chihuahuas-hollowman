@@ -13,6 +13,7 @@
     "lint": "turbo run lint && prettier --check . && pnpm assets:check",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "e2e": "pnpm --filter @fch/e2e e2e",
     "format": "prettier --write .",
     "content:validate": "pnpm --filter @fch/content content:validate",
     "content:index": "pnpm --filter @fch/content content:index",
