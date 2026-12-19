@@ -1,8 +1,14 @@
-import { isValidGameCode, normalizeGameCode, GAME_CODE_LENGTH } from '@fch/protocol';
+import {
+  GAME_CODE_LENGTH,
+  MAX_DISPLAY_NAME_LENGTH,
+  isValidGameCode,
+  normalizeGameCode,
+} from '@fch/protocol';
 import { useState, type FormEvent } from 'react';
 import { QUALITY_LEVELS, type QualityLevel } from '../../engine/quality';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
+import { presetOptions, profileParams } from './profile';
 
 type Panel = 'NONE' | 'JOIN' | 'SETTINGS';
 
@@ -10,6 +16,13 @@ export function MainMenu() {
   const goTo = useApp((s) => s.goTo);
   const joinCode = useApp((s) => s.joinCode);
   const [panel, setPanel] = useState<Panel>(joinCode !== null ? 'JOIN' : 'NONE');
+  const notice = useApp((s) => s.notice);
+  const setNotice = useApp((s) => s.setNotice);
+  const settings = useApp((s) => s.settings);
+  const updateSettings = useApp((s) => s.updateSettings);
+  const lookName = settings.appearancePreset
+    ? presetOptions().find((p) => p.id === settings.appearancePreset)?.name
+    : 'Custom';
 
   return (
     <div className={styles.root} data-testid="main-menu">
@@ -17,18 +30,47 @@ export function MainMenu() {
         <p className={styles.kicker}>Forest Chihuahuas</p>
         <h1 className={styles.title}>Hollowman</h1>
       </header>
+      {notice && (
+        <div className={styles.notice} role="alert" data-testid="menu-notice">
+          <span>{notice}</span>
+          <button className="btn" onClick={() => setNotice(null)} aria-label="Dismiss">
+            OK
+          </button>
+        </div>
+      )}
       <nav className={styles.nav} aria-label="Main menu">
+        <label className={styles.name}>
+          <span className={styles.label}>Your name</span>
+          <input
+            className="input"
+            data-testid="display-name"
+            value={settings.displayName}
+            maxLength={MAX_DISPLAY_NAME_LENGTH}
+            placeholder="Survivor"
+            autoComplete="nickname"
+            spellCheck={false}
+            onChange={(e) => updateSettings({ displayName: e.target.value })}
+          />
+        </label>
+        <button
+          className="btn"
+          data-testid="menu-character"
+          onClick={() => goTo('BUILDER', { returnTo: 'MENU' })}
+        >
+          Character
+          {lookName && <span className={styles.subtle}> · {lookName}</span>}
+        </button>
         <button
           className="btn"
           data-testid="menu-single-player"
-          onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER' })}
+          onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER', ...profileParams(settings) })}
         >
           Single Player
         </button>
         <button
           className="btn"
           data-testid="menu-host"
-          onClick={() => goTo('LOBBY', { host: true })}
+          onClick={() => goTo('LOBBY', profileParams(settings))}
         >
           Host Game
         </button>
@@ -60,6 +102,7 @@ function JoinPanel() {
   const goTo = useApp((s) => s.goTo);
   const initial = useApp((s) => s.joinCode) ?? '';
   const setJoinCode = useApp((s) => s.setJoinCode);
+  const settings = useApp((s) => s.settings);
   const [code, setCode] = useState(initial);
   const valid = isValidGameCode(code);
   const showError = code.length >= GAME_CODE_LENGTH && !valid;
@@ -68,7 +111,7 @@ function JoinPanel() {
     e.preventDefault();
     if (!valid) return;
     setJoinCode(code);
-    goTo('LOBBY', { join: code });
+    goTo('LOBBY', { code, ...profileParams(settings) });
   };
 
   return (

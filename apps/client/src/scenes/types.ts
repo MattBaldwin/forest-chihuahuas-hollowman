@@ -20,6 +20,10 @@ export interface SceneServices {
   readonly quality: QualityPreset;
   /** Current player settings (sensitivity, invert-Y, ...). Read each time; they can change in play. */
   getSettings(): Settings;
+  /** Leave the game for the main menu, showing `notice` (e.g. after losing the connection). */
+  leaveGame(notice: string | null): void;
+  /** Request a scene change (e.g. the lobby moving everyone into the game). Not awaited. */
+  goTo(scene: SceneId, params?: Record<string, unknown>): void;
 }
 
 export interface FrameContext {
@@ -31,11 +35,15 @@ export interface FrameContext {
 export interface ClientScene {
   readonly id: SceneId;
   readonly pointer: PointerOwner;
-  /** Allocate resources (scene graph, asset bundles). Called before enter(). */
-  load(): Promise<void>;
+  /**
+   * Allocate resources (scene graph, asset bundles, connections). Called before enter(), with
+   * the same params. A rejection aborts the transition (see `SceneManager.goTo`).
+   */
+  load(params?: Readonly<Record<string, unknown>>): Promise<void>;
   enter?(params: Readonly<Record<string, unknown>>): void;
   frame(frame: FrameContext): void;
-  exit?(): void;
+  /** Leaving for scene `next` (e.g. so a connection can be kept for the scenes that adopt it). */
+  exit?(next: SceneId): void;
   /** Release everything load() acquired. */
   unload(): void;
 }

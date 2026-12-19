@@ -1,4 +1,6 @@
+import type { Appearance } from '@fch/protocol';
 import { createStore } from 'zustand/vanilla';
+import { presetAppearance } from '../characters/presets';
 import type { QualityLevel } from '../engine/quality';
 import type { PointerOwner, SceneId } from '../scenes/types';
 
@@ -7,7 +9,15 @@ export interface Settings {
   /** Radians of camera rotation per pixel of mouse movement, × 1000. */
   mouseSensitivity: number;
   invertY: boolean;
+  /** The name other players see (free text, trimmed and length-limited by the server). */
+  displayName: string;
+  /** The player's look, from the character builder. Sent when joining or starting a game. */
+  appearance: Appearance;
+  /** The `appearance-preset` the look was last set from; null once a field is edited by hand. */
+  appearancePreset: string | null;
 }
+
+export const DEFAULT_APPEARANCE_PRESET = 'appearance-preset.camp-counselor';
 
 export interface AppState {
   scene: SceneId;
@@ -17,12 +27,17 @@ export interface AppState {
   /** A game code to pre-fill in the join flow (from `/join/:code`). */
   joinCode: string | null;
   settings: Settings;
+  /** A message for the main menu, e.g. why joining failed. Cleared when dismissed. */
+  notice: string | null;
+  /** The params the active scene was entered with (e.g. where the builder returns to). */
+  sceneParams: Readonly<Record<string, unknown>>;
 }
 
 export interface AppActions {
   /** Request a scene change. Wired to the SceneManager at boot. */
   goTo(scene: SceneId, params?: Record<string, unknown>): void;
   setJoinCode(code: string | null): void;
+  setNotice(notice: string | null): void;
   updateSettings(patch: Partial<Settings>): void;
 }
 
@@ -30,6 +45,9 @@ export const DEFAULT_SETTINGS: Settings = {
   quality: 'MEDIUM',
   mouseSensitivity: 2.2,
   invertY: false,
+  displayName: '',
+  appearance: presetAppearance(DEFAULT_APPEARANCE_PRESET),
+  appearancePreset: DEFAULT_APPEARANCE_PRESET,
 };
 
 export type AppStore = ReturnType<typeof createAppStore>;
@@ -40,12 +58,15 @@ export function createAppStore(initial: Partial<AppState> = {}) {
     pointer: 'UI',
     loading: false,
     joinCode: null,
+    notice: null,
+    sceneParams: {},
     settings: DEFAULT_SETTINGS,
     ...initial,
     goTo: () => {
       throw new Error('appStore.goTo called before the scene manager was bound');
     },
     setJoinCode: (joinCode) => set({ joinCode }),
+    setNotice: (notice) => set({ notice }),
     updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
   }));
 }

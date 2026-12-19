@@ -1,0 +1,491 @@
+import { Writable } from 'node:stream';
+import { Client, type Room as ClientRoom } from '@colyseus/sdk';
+import { matchMaker } from '@colyseus/core';
+import {
+  DEFAULT_APPEARANCE,
+  DEFAULT_LOBBY_SETTINGS,
+  GAME_CODE_ALPHABET,
+  HOST_GAME_PATH,
+  MAX_PLAYERS,
+  PROTOCOL_VERSION,
+  emptyInput,
+  isValidGameCode,
+  joinGamePath,
+  type GameErrorResponse,
+  type InputCommand,
+  type IntentResultMessage,
+  type Intent,
+  type JoinGameResponse,
+  type LobbyMessage,
+  type LobbyState,
+  type SnapshotMessage,
+  type WelcomeMessage,
+} from '@fch/protocol';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createGameServer, type GameServer } from '../src/app';
+import { loadConfig } from '../src/config';
+import { createLogger } from '../src/logger';
+import { GameRoom } from '../src/rooms/game-room';
+
+const quiet = new Writable({ write: (_c, _e, done) => done() });
+const OPTIONS = { displayName: 'Tester', protocolVersion: PROTOCOL_VERSION };
+
+let server: GameServer;
+let base: string;
+let client: Client;
+const open: ClientRoom[] = [];
+
+beforeAll(async () => {
+  const config = loadConfig({ PORT: '0', HOST: '127.0.0.1', LOG_LEVEL: 'silent' });
+  server = createGameServer(config, createLogger('silent', quiet));
+  const port = await server.listen();
+  base = `http://127.0.0.1:${port}`;
+  client = new Client(base);
+});
+
+afterEach(async () => {
+  await Promise.all(open.splice(0).map((room) => room.leave(true).catch(() => undefined)));
+});
+
+afterAll(async () => {
+  await server.shutdown();
+});
+
+async function post(path: string, body: unknown): Promise<{ status: number; json: unknown }> {
+  const res = await fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, json: await res.json() };
+}
+
+/** Consume a reservation and wait for the WELCOME message. */
+async function connect(
+  reservation: unknown,
+): Promise<{ room: ClientRoom; welcome: WelcomeMessage }> {
+  const room = await client.consumeSeatReservation(reservation as never);
+  open.push(room);
+  const welcome = await new Promise<WelcomeMessage>((resolve) =>
+    room.onMessage('WELCOME', (msg: WelcomeMessage) => resolve(msg)),
+  );
+  return { room, welcome };
+}
+
+async function host(name = 'Host') {
+  const { status, json } = await post(HOST_GAME_PATH, { ...OPTIONS, displayName: name });
+  expect(status).toBe(200);
+  const { code, reservation } = json as JoinGameResponse;
+  return { code, ...(await connect(reservation)) };
+}
+
+async function joinCode(code: string, name = 'Guest') {
+  return post(joinGamePath(code), { ...OPTIONS, displayName: name });
+}
+
+function serverRoom(code: string): GameRoom {
+  return matchMaker.getLocalRoomById(code) as GameRoom;
+}
+
+let nextRequestId = 1;
+function intent(room: ClientRoom, body: Intent): number {
+  const requestId = nextRequestId++;
+  room.send('INTENT', { type: 'INTENT', requestId, intent: body });
+  return requestId;
+}
+
+/** Resolves with the INTENT_RESULT for `requestId`. */
+function resultOf(room: ClientRoom, requestId: number): Promise<IntentResultMessage> {
+  return new Promise((resolve) => {
+    const off = room.onMessage('INTENT_RESULT', (msg: IntentResultMessage) => {
+      if (msg.requestId !== requestId) return;
+      off();
+      resolve(msg);
+    });
+  });
+}
+
+/** The host readies up and starts the game. */
+async function startGame(code: string, hostRoom: ClientRoom): Promise<void> {
+  intent(hostRoom, { type: 'SET_READY', ready: true });
+  intent(hostRoom, { type: 'START_GAME' });
+  await expect.poll(() => serverRoom(code).lobbyState.phase).toBe('IN_GAME');
+}
+
+function expectError(res: { status: number; json: unknown }, status: number, code: string) {
+  expect(res.status).toBe(status);
+  expect((res.json as GameErrorResponse).error.code).toBe(code);
+  expect((res.json as GameErrorResponse).error.message).toMatch(/\w/);
+}
+
+describe('GameRoom', () => {
+  it('hosts a room addressed by a fresh 6-character code', async () => {
+    const { code, welcome } = await host();
+    expect(isValidGameCode(code)).toBe(true);
+    expect([...code].every((ch) => GAME_CODE_ALPHABET.includes(ch))).toBe(true);
+    expect(welcome).toMatchObject({
+      type: 'WELCOME',
+      protocolVersion: PROTOCOL_VERSION,
+      mode: 'MULTIPLAYER',
+      code,
+    });
+    expect(welcome.seed).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('gives concurrently hosted rooms distinct codes and seeds', async () => {
+    const games = await Promise.all([host('A'), host('B'), host('C')]);
+    expect(new Set(games.map((g) => g.code)).size).toBe(3);
+    expect(new Set(games.map((g) => g.welcome.seed)).size).toBe(3);
+  });
+
+  it('joins by code, case-insensitively and with separators', async () => {
+    const { code } = await host();
+    const messy = ` ${code.slice(0, 3).toLowerCase()}-${code.slice(3)} `;
+    const res = await joinCode(messy);
+    expect(res.status).toBe(200);
+    const { welcome } = await connect((res.json as JoinGameResponse).reservation);
+    expect(welcome.code).toBe(code);
+    expect((res.json as JoinGameResponse).code).toBe(code);
+  });
+
+  it('adds players to the sim on join and removes them on leave', async () => {
+    const { code, welcome: hostWelcome } = await host();
+    const res = await joinCode(code, 'Guest');
+    const guest = await connect((res.json as JoinGameResponse).reservation);
+    const sim = serverRoom(code).game;
+    expect(sim.hasPlayer(hostWelcome.playerId)).toBe(true);
+    expect(sim.hasPlayer(guest.welcome.playerId)).toBe(true);
+    const entity = sim.snapshot().entities[guest.welcome.entityId];
+    expect(entity?.player?.displayName).toBe('Guest');
+
+    await guest.room.leave(true);
+    await expect.poll(() => sim.hasPlayer(guest.welcome.playerId)).toBe(false);
+    expect(sim.hasPlayer(hostWelcome.playerId)).toBe(true);
+  });
+
+  it('steps the sim at the server tick rate once the game has started', async () => {
+    const { code, room } = await host();
+    const sim = serverRoom(code).game;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(sim.tick).toBe(0); // the lobby: no simulation yet
+    await startGame(code, room);
+    const start = sim.tick;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    // 20 Hz → ~10 ticks in 500 ms; allow scheduler slack.
+    expect(sim.tick - start).toBeGreaterThanOrEqual(6);
+    expect(sim.tick - start).toBeLessThanOrEqual(14);
+  });
+
+  it(`caps rooms at ${MAX_PLAYERS} players and rejects the next with ROOM_FULL`, async () => {
+    const { code } = await host();
+    for (let i = 1; i < MAX_PLAYERS; i++) {
+      const res = await joinCode(code, `P${i}`);
+      expect(res.status).toBe(200);
+      await connect((res.json as JoinGameResponse).reservation);
+    }
+    expect(serverRoom(code).clients.length).toBe(MAX_PLAYERS);
+    expectError(await joinCode(code, 'Eleventh'), 409, 'ROOM_FULL');
+    // The Colyseus route is capped too, not just our endpoint.
+    await expect(client.joinById(code, OPTIONS)).rejects.toThrow();
+    expect(serverRoom(code).game.snapshot().entities).toSatisfy(
+      (entities: object) => Object.keys(entities).length === MAX_PLAYERS,
+    );
+  });
+
+  it('returns INVALID_CODE for malformed and unknown codes', async () => {
+    expectError(await joinCode('NOPE'), 404, 'INVALID_CODE');
+    expectError(await joinCode('ABCDE0'), 404, 'INVALID_CODE'); // 0 is not in the alphabet
+    let unused = 'ZZZZZZ';
+    while (matchMaker.getLocalRoomById(unused)) unused = unused === 'ZZZZZZ' ? 'YYYYYY' : 'XXXXXX';
+    expectError(await joinCode(unused), 404, 'INVALID_CODE');
+  });
+
+  it('rejects incompatible clients with VERSION_MISMATCH', async () => {
+    expectError(await post(HOST_GAME_PATH, { displayName: 'Old' }), 426, 'VERSION_MISMATCH');
+    const { code } = await host();
+    expectError(
+      await post(joinGamePath(code), { displayName: 'Old', protocolVersion: 0 }),
+      426,
+      'VERSION_MISMATCH',
+    );
+  });
+
+  it('cannot be found by public matchmaking (code required)', async () => {
+    await host();
+    await expect(client.join('game', OPTIONS)).rejects.toThrow();
+  });
+
+  it('frees the code when the last player leaves', async () => {
+    const { code, room } = await host();
+    await room.leave(true);
+    await expect.poll(() => matchMaker.getLocalRoomById(code)).toBeUndefined();
+    expectError(await joinCode(code), 404, 'INVALID_CODE');
+  });
+});
+
+describe('reconnection', () => {
+  const WINDOW_MS = GameRoom.reconnectWindowMs;
+  afterEach(() => {
+    GameRoom.reconnectWindowMs = WINDOW_MS;
+  });
+
+  /** Resolves with the next WELCOME on this room. */
+  const nextWelcome = (room: ClientRoom) =>
+    new Promise<WelcomeMessage>((resolve) => {
+      const off = room.onMessage('WELCOME', (msg: WelcomeMessage) => {
+        off();
+        resolve(msg);
+      });
+    });
+
+  /** Host plus a guest who walked a little, so their state differs from a fresh spawn. */
+  async function gameWithGuest() {
+    const game = await host();
+    const res = await joinCode(game.code, 'Guest');
+    const guest = await connect((res.json as JoinGameResponse).reservation);
+    const sim = serverRoom(game.code).game;
+    const id = guest.welcome.playerId;
+    await startGame(game.code, game.room);
+    for (let seq = 1; seq <= 10; seq++) {
+      const cmd: InputCommand = { ...emptyInput(seq, 0), moveX: 1, yaw: 1.25 };
+      guest.room.send('INPUT', { type: 'INPUT', commands: [cmd] });
+    }
+    await expect.poll(() => sim.lastProcessedInput(id)).toBe(10);
+    return { ...game, guest, sim, id };
+  }
+
+  it('keeps a dropped player idle, then restores the same entity on automatic reconnect', async () => {
+    const { guest, sim, id } = await gameWithGuest();
+    guest.room.reconnection.minUptime = 0;
+    const welcomeAgain = nextWelcome(guest.room);
+    const reconnected = new Promise<void>((resolve) => guest.room.onReconnect(() => resolve()));
+    // A drop, not a leave: the SDK starts reconnecting (so this promise does not settle yet).
+    void guest.room.leave(false);
+
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    expect(sim.hasPlayer(id)).toBe(true);
+    const kept = sim.snapshot().entities[guest.welcome.entityId];
+    expect(kept?.player).toMatchObject({ displayName: 'Guest', connected: false });
+
+    await reconnected;
+    const welcome = await welcomeAgain;
+    expect(welcome).toMatchObject({ playerId: id, entityId: guest.welcome.entityId });
+    expect(sim.isPlayerConnected(id)).toBe(true);
+    expect(sim.playerEntity(id)).toBe(guest.welcome.entityId);
+    expect(sim.snapshot().entities[guest.welcome.entityId]?.transform?.yaw).toBeCloseTo(1.25);
+
+    // Input numbering restarts after a reconnect.
+    guest.room.send('INPUT', { type: 'INPUT', commands: [emptyInput(1, 0)] });
+    await expect.poll(() => sim.lastProcessedInput(id)).toBe(1);
+  });
+
+  it('accepts a reconnection token from a new client (page reload) inside the window', async () => {
+    const { guest, sim, id } = await gameWithGuest();
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+
+    const fresh = new Client(base);
+    const room = await fresh.reconnect(token);
+    open.push(room);
+    const welcome = await nextWelcome(room);
+    expect(welcome).toMatchObject({ playerId: id, entityId: guest.welcome.entityId });
+    expect(sim.isPlayerConnected(id)).toBe(true);
+  });
+
+  it("keeps the dropped player's seat, so the room stays full", async () => {
+    const { code, guest, id, sim } = await gameWithGuest();
+    for (let i = 2; i < MAX_PLAYERS; i++) {
+      const res = await joinCode(code, `P${i}`);
+      await connect((res.json as JoinGameResponse).reservation);
+    }
+    guest.room.reconnection.enabled = false;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    expectError(await joinCode(code, 'Eleventh'), 409, 'ROOM_FULL');
+  });
+
+  it('removes the player once the window runs out, and refuses the token', async () => {
+    GameRoom.reconnectWindowMs = 300;
+    const { guest, sim, id, room: hostRoom } = await gameWithGuest();
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    // The other players see the entity disappear.
+    const left = new Promise<SnapshotMessage>((resolve) =>
+      hostRoom.onMessage('SNAPSHOT', (m: SnapshotMessage) => {
+        if (!(guest.welcome.entityId in m.entities)) resolve(m);
+      }),
+    );
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    await expect.poll(() => sim.hasPlayer(id), { timeout: 3000 }).toBe(false);
+    await left;
+    await expect(new Client(base).reconnect(token)).rejects.toThrow();
+  });
+});
+
+describe('lobby', () => {
+  /** Collects LOBBY messages; `latest()` is the newest state. */
+  function lobbyOf(room: ClientRoom) {
+    const states: LobbyState[] = [];
+    room.onMessage('LOBBY', (m: LobbyMessage) => states.push(m.lobby));
+    return { states, latest: () => states.at(-1) };
+  }
+
+  it('syncs players, ready state, host settings and the start to everyone', async () => {
+    const { code, room: hostRoom, welcome: hostWelcome } = await host('Hosty');
+    const hostView = lobbyOf(hostRoom);
+    const res = await joinCode(code, 'Guesty');
+    const guestRoom = await client.consumeSeatReservation(
+      (res.json as JoinGameResponse).reservation as never,
+    );
+    open.push(guestRoom);
+    const guestView = lobbyOf(guestRoom);
+
+    await expect.poll(() => guestView.latest()?.players.length).toBe(2);
+    expect(guestView.latest()).toMatchObject({
+      phase: 'LOBBY',
+      settings: DEFAULT_LOBBY_SETTINGS,
+      acceptingPlayers: true,
+      players: [
+        { playerId: hostWelcome.playerId, displayName: 'Hosty', host: true, ready: false },
+        { displayName: 'Guesty', host: false, ready: false, connected: true },
+      ],
+    });
+
+    // Only the host changes settings; everyone sees the change.
+    const refused = intent(guestRoom, {
+      type: 'UPDATE_LOBBY_SETTINGS',
+      settings: { difficulty: 'HARD' },
+    });
+    expect(await resultOf(guestRoom, refused)).toMatchObject({ ok: false, reason: 'NOT_HOST' });
+    const changed = intent(hostRoom, {
+      type: 'UPDATE_LOBBY_SETTINGS',
+      settings: { sessionLength: 'SHORT', difficulty: 'HARD', lateJoin: false },
+    });
+    expect(await resultOf(hostRoom, changed)).toMatchObject({ ok: true });
+    await expect
+      .poll(() => guestView.latest()?.settings)
+      .toEqual({ sessionLength: 'SHORT', difficulty: 'HARD', lateJoin: false });
+
+    // Starting needs one ready player; the guest readying is enough.
+    const early = intent(hostRoom, { type: 'START_GAME' });
+    expect(await resultOf(hostRoom, early)).toMatchObject({
+      ok: false,
+      reason: 'NO_PLAYERS_READY',
+    });
+    intent(guestRoom, { type: 'SET_READY', ready: true });
+    await expect.poll(() => hostView.latest()?.players[1]?.ready).toBe(true);
+    const notHost = intent(guestRoom, { type: 'START_GAME' });
+    expect(await resultOf(guestRoom, notHost)).toMatchObject({ ok: false, reason: 'NOT_HOST' });
+    const start = intent(hostRoom, { type: 'START_GAME' });
+    expect(await resultOf(hostRoom, start)).toMatchObject({ ok: true });
+    await expect.poll(() => hostView.latest()?.phase).toBe('IN_GAME');
+    await expect.poll(() => guestView.latest()?.phase).toBe('IN_GAME');
+    expect(guestView.latest()?.acceptingPlayers).toBe(false); // late join was turned off
+    await expect.poll(() => serverRoom(code).game.tick).toBeGreaterThan(0);
+
+    // Late join is closed: the join endpoint says so.
+    expectError(await joinCode(code, 'Late'), 409, 'LATE_JOIN_CLOSED');
+  });
+
+  it('lets players join a started game while late join is open', async () => {
+    const { code, room } = await host();
+    await startGame(code, room);
+    const res = await joinCode(code, 'Late');
+    expect(res.status).toBe(200);
+    const late = await client.consumeSeatReservation(
+      (res.json as JoinGameResponse).reservation as never,
+    );
+    open.push(late);
+    const view = lobbyOf(late);
+    await expect.poll(() => view.latest()?.phase).toBe('IN_GAME');
+    expect(view.latest()?.players.map((p) => p.displayName)).toContain('Late');
+  });
+
+  it('passes the host on when the host leaves', async () => {
+    const { code, room: hostRoom } = await host('First');
+    const res = await joinCode(code, 'Second');
+    const second = await connect((res.json as JoinGameResponse).reservation);
+    const view = lobbyOf(second.room);
+    await hostRoom.leave(true);
+    await expect
+      .poll(() => view.latest()?.players.map((p) => [p.displayName, p.host]))
+      .toEqual([['Second', true]]);
+  });
+});
+
+describe('join endpoint input handling', () => {
+  it('treats a malformed percent-encoding as INVALID_CODE', async () => {
+    const res = await fetch(`${base}/games/%E0%A4%A/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(OPTIONS),
+    });
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('GameRoom messages', () => {
+  function forward(seq: number): InputCommand {
+    return { seq, tick: seq, moveX: 0, moveY: 1, yaw: 0, pitch: 0, buttons: 0 };
+  }
+
+  it('sends a full snapshot on join and every tick, with the input ack', async () => {
+    const { code, room, welcome } = await host();
+    const snapshots: SnapshotMessage[] = [];
+    room.onMessage('SNAPSHOT', (msg: SnapshotMessage) => snapshots.push(msg));
+    await startGame(code, room);
+    await expect.poll(() => snapshots.length).toBeGreaterThan(3);
+    const first = snapshots[0] as SnapshotMessage;
+    expect(first.baseTick).toBeNull();
+    expect(first.entities[welcome.entityId]?.player?.playerId).toBe(welcome.playerId);
+    const ticks = snapshots.map((s) => s.tick);
+    expect(ticks).toEqual([...ticks].sort((a, b) => a - b));
+
+    // Resent batches overlap; the sim applies each seq once, and acks the latest.
+    room.send('INPUT', { type: 'INPUT', commands: [forward(1), forward(2)] });
+    room.send('INPUT', { type: 'INPUT', commands: [forward(2), forward(3)] });
+    await expect.poll(() => snapshots.at(-1)?.ack).toBe(3);
+    const z = snapshots.at(-1)?.entities[welcome.entityId]?.transform?.z ?? 0;
+    const startZ = first.entities[welcome.entityId]?.transform?.z ?? 0;
+    expect(z).toBeLessThan(startZ); // yaw 0 faces -Z
+  });
+
+  it('ignores malformed input', async () => {
+    const { code, room, welcome } = await host();
+    await startGame(code, room);
+    room.send('INPUT', {
+      type: 'INPUT',
+      commands: [{ seq: 'x' }, null, { ...forward(1), moveY: NaN }],
+    });
+    room.send('INPUT', 'garbage');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(serverRoom(code).game.lastProcessedInput(welcome.playerId)).toBe(0);
+  });
+
+  it("changes a player's look in the lobby, but not after the start", async () => {
+    const { code, room, welcome } = await host();
+    const sim = serverRoom(code).game;
+    const lookOf = () => sim.snapshot().entities[welcome.entityId]?.player?.appearance;
+    const teen = { ...DEFAULT_APPEARANCE, ageBand: 'TEEN' as const, skinTone: '#123456' };
+    const id = intent(room, { type: 'SET_APPEARANCE', appearance: teen });
+    expect(await resultOf(room, id)).toMatchObject({ ok: true });
+    expect(lookOf()).toMatchObject({ ageBand: 'TEEN', skinTone: '#123456' });
+
+    await startGame(code, room);
+    const late = intent(room, { type: 'SET_APPEARANCE', appearance: DEFAULT_APPEARANCE });
+    expect(await resultOf(room, late)).toMatchObject({ ok: false, reason: 'ALREADY_STARTED' });
+    expect(lookOf()?.ageBand).toBe('TEEN');
+  });
+
+  it('answers every intent so clients never hang', async () => {
+    const { room } = await host();
+    const result = new Promise<IntentResultMessage>((resolve) =>
+      room.onMessage('INTENT_RESULT', (msg: IntentResultMessage) => resolve(msg)),
+    );
+    room.send('INTENT', { type: 'INTENT', requestId: 7, intent: { type: 'CHAT', text: 'hi' } });
+    expect(await result).toMatchObject({ requestId: 7, ok: false, reason: 'UNSUPPORTED_INTENT' });
+  });
+});

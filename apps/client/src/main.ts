@@ -1,16 +1,23 @@
+import { ERROR_MESSAGES } from '@fch/protocol';
 import { createThreeAssetManager } from './assets/three-loaders';
 import { RenderLoop } from './engine/loop';
 import { QUALITY_PRESETS, qualityFromSearch } from './engine/quality';
 import { Renderer } from './engine/renderer';
 import { StatsOverlay } from './engine/stats';
 import { hasWebGL2, showWebGL2Unavailable } from './engine/webgl';
+import { TransportError } from './net/transport';
 import { navigate, parseRoute } from './router';
 import { SCENE_FACTORIES } from './scenes';
+import { GAME_SCENE_ASSETS } from './scenes/game-scene';
+import { loadResumeTicket } from './net/resume-ticket';
+import { warmSimWorker } from './net/sim-worker-pool';
+import { preloadFonts } from './ui/fonts';
 import { SceneManager } from './scenes/scene-manager';
 import { createAppStore } from './state/app-store';
 import { loadSettings, saveSettings } from './state/settings-storage';
 import { LoadingScreen } from './ui/loading-screen';
 import { mountUi } from './ui/mount';
+import { DEBUG_HANDLES } from './debug';
 
 async function boot(): Promise<void> {
   const root = document.getElementById('app') as HTMLElement;
@@ -46,24 +53,69 @@ async function boot(): Promise<void> {
     if (s.settings !== prev.settings) saveSettings(s.settings);
   });
 
+  const toMenu = (notice: string | null) => {
+    store.setState({ notice });
+    store.getState().goTo('MENU');
+  };
   const scenes = new SceneManager(
-    { renderer, assets, quality: preset, getSettings: () => store.getState().settings },
+    {
+      renderer,
+      assets,
+      quality: preset,
+      getSettings: () => store.getState().settings,
+      leaveGame: toMenu,
+      goTo: (scene, sceneParams) => store.getState().goTo(scene, sceneParams),
+    },
     SCENE_FACTORIES,
   );
-  scenes.onChange(({ id, pointer }) => store.setState({ scene: id, pointer, loading: false }));
+  scenes.onChange(({ id, pointer, params }) =>
+    store.setState({ scene: id, pointer, sceneParams: params, loading: false }),
+  );
   store.setState({
     goTo: (scene, sceneParams) => {
       store.setState({ loading: true });
-      // The lobby owns /join/{CODE} (#20); every other scene lives at /.
-      if (scene !== 'LOBBY') navigate({ name: 'MENU' });
-      void scenes.goTo(scene, sceneParams);
+      // The lobby owns /join/{CODE} (#20), also while its player is in the character builder;
+      // every other scene lives at /.
+      const inLobby =
+        scene === 'LOBBY' || (scene === 'BUILDER' && sceneParams?.returnTo === 'LOBBY');
+      if (!inLobby) navigate({ name: 'MENU' });
+      if (scene !== 'MENU') store.setState({ notice: null });
+      scenes.goTo(scene, sceneParams).catch((error: unknown) => {
+        // A scene failed to load (e.g. the server rejected the join): back to the menu.
+        console.error(error);
+        toMenu(error instanceof TransportError ? error.playerMessage : ERROR_MESSAGES.INTERNAL);
+      });
     },
   });
   if (route.name === 'NOT_FOUND') navigate({ name: 'MENU' }, true);
 
   mountUi(uiRoot, store);
+  if (DEBUG_HANDLES) {
+    // Debugging handle (end-to-end checks read app and game state through it).
+    const { gameStore } = await import('./state/game-store');
+    Object.assign(window, { __FCH__: { app: store, game: gameStore } });
+  }
   await scenes.goTo('MENU');
   loading.hide();
+
+  // This tab was in a multiplayer game (reload, crash): take the seat back while the server
+  // still holds it. If it is gone, the menu explains. A link to a different game wins.
+  const resume = loadResumeTicket();
+  if (resume && (route.name === 'MENU' || (route.name === 'JOIN' && route.code === resume.code))) {
+    store.getState().goTo('LOBBY', { resume });
+  }
+
+  // Single player must work with the network gone once the page has loaded, so load what it
+  // needs in the background now: the sim worker (with its physics WASM), the sim for local
+  // prediction, the transport code and the game scene's assets (kept resident).
+  const prepareSinglePlayer = () => {
+    warmSimWorker();
+    void preloadFonts();
+    void import('@fch/sim').then((sim) => sim.initSim());
+    void import('./net/worker-transport');
+    for (const ref of GAME_SCENE_ASSETS) void assets.acquire(ref).catch(() => undefined);
+  };
+  setTimeout(prepareSinglePlayer, 0);
 
   const loop = new RenderLoop(({ dt, now }) => {
     scenes.frame({ dt, now });

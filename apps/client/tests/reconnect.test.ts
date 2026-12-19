@@ -1,0 +1,338 @@
+import {
+  DEFAULT_APPEARANCE,
+  PROTOCOL_VERSION,
+  emptyInput,
+  type EntityState,
+  type InputCommand,
+  type SnapshotMessage,
+  type WelcomeMessage,
+} from '@fch/protocol';
+import { MatchMakeError } from '@colyseus/sdk';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ColyseusTransport, type ColyseusClientLike } from '../src/net/colyseus-transport';
+import { parseGameLaunch } from '../src/net/create-transport';
+import { Emitter } from '../src/net/emitter';
+import { GameSession } from '../src/net/game-session';
+import {
+  RESUME_STORAGE_KEY,
+  clearResumeTicket,
+  loadResumeTicket,
+  saveResumeTicket,
+} from '../src/net/resume-ticket';
+import type { ConnectionChange, GameTransport, TransportError } from '../src/net/transport';
+import { gameStore, resetGameState } from '../src/state/game-store';
+
+class MemoryStorage {
+  readonly map = new Map<string, string>();
+  getItem = (k: string) => this.map.get(k) ?? null;
+  setItem = (k: string, v: string) => void this.map.set(k, v);
+  removeItem = (k: string) => void this.map.delete(k);
+}
+
+const WELCOME: WelcomeMessage = {
+  type: 'WELCOME',
+  protocolVersion: PROTOCOL_VERSION,
+  playerId: 'me',
+  entityId: 1,
+  mode: 'MULTIPLAYER',
+  code: 'ABCDEF',
+  seed: 's',
+  tick: 0,
+};
+
+/** Just enough of a Colyseus SDK room: signals the test fires by hand. */
+class FakeRoom {
+  reconnectionToken = 'ABCDEF:token-1';
+  reconnection = {
+    isReconnecting: false,
+    minUptime: 5000,
+    maxRetries: 15,
+    delay: 100,
+    minDelay: 100,
+    maxDelay: 5000,
+  };
+  sent: [string, unknown][] = [];
+  left: boolean[] = [];
+  private readonly messages = new Map<string, (m: unknown) => void>();
+  private readonly leaves: (() => void)[] = [];
+  private readonly drops: (() => void)[] = [];
+  private readonly reconnects: (() => void)[] = [];
+  onMessage(type: string, handler: (m: unknown) => void) {
+    this.messages.set(type, handler);
+    return () => this.messages.delete(type);
+  }
+  onLeave(h: () => void) {
+    this.leaves.push(h);
+  }
+  onDrop(h: () => void) {
+    this.drops.push(h);
+  }
+  onReconnect(h: () => void) {
+    this.reconnects.push(h);
+  }
+  send(type: string, message: unknown) {
+    this.sent.push([type, message]);
+  }
+  async leave(consented = true) {
+    this.left.push(consented);
+    this.fireLeave();
+    return 4000;
+  }
+  deliver(type: string, message: unknown) {
+    this.messages.get(type)?.(message);
+  }
+  fireDrop() {
+    this.reconnection.isReconnecting = true;
+    for (const h of this.drops) h();
+  }
+  fireReconnect(token: string) {
+    this.reconnection.isReconnecting = false;
+    for (const h of this.reconnects) h();
+    this.reconnectionToken = token; // the SDK updates it after onReconnect
+  }
+  fireLeave() {
+    for (const h of this.leaves.splice(0)) h();
+  }
+}
+
+function transportWith(
+  room: FakeRoom,
+  request: ConstructorParameters<typeof ColyseusTransport>[0]['request'] = {
+    host: false,
+    code: 'ABCDEF',
+  },
+  reconnect: ColyseusClientLike['reconnect'] = async () => room as never,
+) {
+  const client: ColyseusClientLike = {
+    consumeSeatReservation: (async () => room) as never,
+    reconnect: reconnect as never,
+  };
+  const fetchMock = vi.fn(async () =>
+    Response.json({ code: 'ABCDEF', reservation: { name: 'game', roomId: 'ABCDEF' } }),
+  );
+  return new ColyseusTransport({
+    serverUrl: 'http://localhost:2567',
+    displayName: 'Me',
+    request,
+    reconnectWindowMs: 1_000,
+    fetch: fetchMock as unknown as typeof fetch,
+    client,
+  });
+}
+
+async function connected(room: FakeRoom, transport: ColyseusTransport) {
+  const welcome = transport.connect();
+  await vi.waitFor(() => expect(room.reconnection.minUptime).toBe(0));
+  room.deliver('WELCOME', WELCOME);
+  return welcome;
+}
+
+let storage: MemoryStorage;
+beforeEach(() => {
+  storage = new MemoryStorage();
+  vi.stubGlobal('sessionStorage', storage);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  resetGameState();
+});
+
+describe('resume ticket', () => {
+  it('round-trips through sessionStorage and tolerates junk', () => {
+    expect(loadResumeTicket()).toBeNull();
+    saveResumeTicket({ token: 'R:t', code: 'ABCDEF' });
+    expect(loadResumeTicket()).toEqual({ token: 'R:t', code: 'ABCDEF' });
+    storage.setItem(RESUME_STORAGE_KEY, '{not json');
+    expect(loadResumeTicket()).toBeNull();
+    storage.setItem(RESUME_STORAGE_KEY, '{"token":1}');
+    expect(loadResumeTicket()).toBeNull();
+    clearResumeTicket();
+    expect(storage.map.size).toBe(0);
+    // No storage at all (Node, blocked): every call is a no-op.
+    expect(loadResumeTicket(null)).toBeNull();
+    expect(() => saveResumeTicket({ token: 'a', code: 'b' }, null)).not.toThrow();
+  });
+
+  it('is a GAME launch param', () => {
+    const resume = { token: 'R:t', code: 'ABCDEF' };
+    expect(parseGameLaunch({ mode: 'MULTIPLAYER', resume })).toEqual({
+      mode: 'MULTIPLAYER',
+      resume,
+    });
+    expect(parseGameLaunch({ mode: 'MULTIPLAYER', resume: { token: 1 } })).toEqual({
+      mode: 'MULTIPLAYER',
+      host: true,
+    });
+  });
+});
+
+describe('ColyseusTransport reconnection', () => {
+  it('retries for the whole window, holds inputs, and reports the reconnect', async () => {
+    const room = new FakeRoom();
+    const transport = transportWith(room);
+    const changes: ConnectionChange[] = [];
+    transport.onConnectionChange((c) => changes.push(c));
+    await expect(connected(room, transport)).resolves.toEqual(WELCOME);
+    // The SDK's defaults (give up after ~1 min, never in the first 5 s) are lifted.
+    expect(room.reconnection).toMatchObject({ minUptime: 0, maxDelay: 5000, minDelay: 250 });
+    expect(room.reconnection.maxRetries).toBeGreaterThan(1e6);
+    expect(loadResumeTicket()).toEqual({ token: 'ABCDEF:token-1', code: 'ABCDEF' });
+
+    // The lobby can arrive right after WELCOME, before anyone subscribes: it is replayed.
+    const lobby = { phase: 'LOBBY', players: [], settings: {}, acceptingPlayers: true };
+    room.deliver('LOBBY', { type: 'LOBBY', lobby });
+    const seen: unknown[] = [];
+    transport.onLobby((m) => seen.push(m.lobby));
+    expect(seen).toEqual([lobby]);
+
+    room.fireDrop();
+    expect(changes).toEqual([{ state: 'RECONNECTING' }]);
+    transport.sendInput([emptyInput(1, 1)]);
+    expect(room.sent).toEqual([]); // nothing queued up to replay after the reconnect
+
+    room.fireReconnect('ABCDEF:token-2');
+    room.deliver('WELCOME', { ...WELCOME, tick: 99 });
+    expect(changes[1]).toEqual({ state: 'RECONNECTED', welcome: { ...WELCOME, tick: 99 } });
+    // The new token replaces the old one, for a reload after this point.
+    expect(loadResumeTicket()?.token).toBe('ABCDEF:token-2');
+    transport.sendInput([emptyInput(2, 2)]);
+    expect(room.sent).toHaveLength(1);
+
+    transport.disconnect();
+    expect(room.left).toEqual([true]);
+    expect(loadResumeTicket()).toBeNull();
+  });
+
+  it('gives up with RECONNECT_EXPIRED once the window is over', async () => {
+    const room = new FakeRoom();
+    const transport = transportWith(room);
+    const errors: TransportError[] = [];
+    transport.onDisconnect((e) => errors.push(e));
+    await connected(room, transport);
+    vi.useFakeTimers();
+    room.fireDrop();
+    vi.advanceTimersByTime(1_000); // the window
+    expect(room.left).toEqual([]);
+    vi.advanceTimersByTime(5_000); // plus grace
+    expect(room.left).toEqual([true]);
+    expect(errors.map((e) => e.code)).toEqual(['RECONNECT_EXPIRED']);
+    expect(loadResumeTicket()).toBeNull();
+  });
+
+  it('reports a plain DISCONNECTED when the server closes the room', async () => {
+    const room = new FakeRoom();
+    const transport = transportWith(room);
+    const errors: TransportError[] = [];
+    transport.onDisconnect((e) => errors.push(e));
+    await connected(room, transport);
+    room.fireLeave();
+    expect(errors.map((e) => e.code)).toEqual(['DISCONNECTED']);
+    expect(loadResumeTicket()).toBeNull();
+  });
+
+  it('resumes from a ticket, or explains why it cannot', async () => {
+    const room = new FakeRoom();
+    const reconnect = vi.fn(async () => room as never);
+    const ticket = { token: 'ABCDEF:token-1', code: 'ABCDEF' };
+    const transport = transportWith(room, { resume: ticket }, reconnect);
+    await expect(connected(room, transport)).resolves.toEqual(WELCOME);
+    expect(reconnect).toHaveBeenCalledWith('ABCDEF:token-1');
+    expect(transport.code).toBe('ABCDEF');
+
+    saveResumeTicket(ticket);
+    const expired = transportWith(room, { resume: ticket }, async () => {
+      throw new MatchMakeError('expired', 4212);
+    });
+    await expect(expired.connect()).rejects.toMatchObject({ code: 'RECONNECT_EXPIRED' });
+    expect(loadResumeTicket()).toBeNull();
+    const offline = transportWith(room, { resume: ticket }, async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await expect(offline.connect()).rejects.toMatchObject({ code: 'SERVER_UNREACHABLE' });
+  });
+});
+
+describe('GameSession across a reconnect', () => {
+  class ScriptedTransport implements GameTransport {
+    readonly snapshots = new Emitter<SnapshotMessage>();
+    readonly changes = new Emitter<ConnectionChange>();
+    sent: InputCommand[][] = [];
+    connect = async () => WELCOME;
+    sendInput(commands: readonly InputCommand[]) {
+      this.sent.push([...commands]);
+    }
+    sendIntent = () => 1;
+    onSnapshot = (h: (m: SnapshotMessage) => void) => this.snapshots.on(h);
+    onEvent = () => () => undefined;
+    onIntentResult = () => () => undefined;
+    onConnectionChange = (h: (c: ConnectionChange) => void) => this.changes.on(h);
+    onLobby = () => () => undefined;
+    onDisconnect = () => () => undefined;
+    disconnect() {}
+  }
+  const me = (x: number): EntityState => ({
+    kind: 'PLAYER',
+    transform: { x, y: 0, z: 0, yaw: 0 },
+    velocity: { x: 0, y: 0, z: 0 },
+    player: {
+      playerId: 'me',
+      displayName: 'Me',
+      pitch: 0,
+      grounded: true,
+      movement: 'IDLE',
+      connected: true,
+      appearance: DEFAULT_APPEARANCE,
+    },
+  });
+  const snap = (tick: number, x: number, ack: number): SnapshotMessage => ({
+    type: 'SNAPSHOT',
+    tick,
+    timeMs: tick * 50,
+    phase: 'DAY',
+    baseTick: null,
+    ack,
+    entities: { 1: me(x) },
+    removed: [],
+  });
+
+  it('holds input while reconnecting, then restarts acks and prediction', async () => {
+    const t = new ScriptedTransport();
+    const session = new GameSession(t, { interpolationDelayMs: 100, now: () => 0 });
+    await session.start();
+    const spawns: number[] = [];
+    const disposed: number[] = [];
+    session.enablePrediction((spawn) => {
+      spawns.push(spawn.x);
+      const state = { ...spawn, lastSeq: 0, current: undefined } as never;
+      return {
+        state,
+        predict: () => state,
+        reconcile: () => state,
+        dispose: () => void disposed.push(spawn.x),
+      };
+    });
+    t.snapshots.emit(snap(1, 5, 0));
+    session.sendInput(emptyInput(1, 1));
+    session.sendInput(emptyInput(2, 2));
+    expect(session.inputs.pending).toHaveLength(2);
+
+    t.changes.emit({ state: 'RECONNECTING' });
+    expect(gameStore.getState().reconnecting).toBe(true);
+    expect(session.reconnecting).toBe(true);
+    session.sendInput(emptyInput(3, 3));
+    expect(t.sent).toHaveLength(2);
+
+    t.changes.emit({ state: 'RECONNECTED', welcome: WELCOME });
+    expect(gameStore.getState().reconnecting).toBe(false);
+    expect(session.inputs.pending).toHaveLength(0);
+    expect(session.prediction).toBeNull();
+    expect(disposed).toEqual([5]);
+    // The next snapshot (the character may have moved meanwhile) seeds a fresh predictor.
+    t.snapshots.emit(snap(40, 9, 0));
+    expect(spawns).toEqual([5, 9]);
+    session.sendInput(emptyInput(4, 4));
+    expect(t.sent.at(-1)?.map((c) => c.seq)).toEqual([4]);
+    session.stop();
+  });
+});

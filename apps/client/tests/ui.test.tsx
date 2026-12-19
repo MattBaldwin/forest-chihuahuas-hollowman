@@ -1,5 +1,10 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import type { LobbyState } from '@fch/protocol';
+import { DEFAULT_LOBBY_SETTINGS } from '@fch/protocol';
+import { afterEach, describe, expect, it } from 'vitest';
+import { resetGameState } from '../src/state/game-store';
+import { LobbyView } from '../src/ui/screens/LobbyScreen';
+import { joinLink } from '../src/ui/screens/lobby-labels';
 import { createAppStore } from '../src/state/app-store';
 import { App } from '../src/ui/App';
 import { AppStoreContext } from '../src/ui/app-context';
@@ -36,9 +41,57 @@ describe('UI', () => {
     const game = () => render(createAppStore({ scene: 'GAME' }));
     expect(game()).toContain('data-testid="lock-hint"');
     expect(game()).toContain('data-aiming="false"');
-    expect(render(createAppStore({ scene: 'LOBBY' }))).toContain('Lobby');
     expect(render(createAppStore({ scene: 'BUILDER' }))).toContain('Character');
     expect(render(createAppStore({ scene: 'ENDING' }))).toContain('Dawn');
     expect(render(createAppStore({ loading: true }))).toBe('');
+  });
+});
+
+describe('lobby screen', () => {
+  afterEach(() => resetGameState());
+  const lobby = (readyB: boolean): LobbyState => ({
+    phase: 'LOBBY',
+    settings: { ...DEFAULT_LOBBY_SETTINGS, difficulty: 'HARD' },
+    acceptingPlayers: true,
+    players: [
+      { playerId: 'a', displayName: 'Ana', ready: false, host: true, connected: true },
+      { playerId: 'b', displayName: 'Bo', ready: readyB, host: false, connected: false },
+    ],
+  });
+  const lobbyHtml = (me: string, readyB = false) =>
+    renderToStaticMarkup(
+      <AppStoreContext.Provider value={createAppStore({ scene: 'LOBBY' })}>
+        <LobbyView lobby={lobby(readyB)} code="ABCDEF" me={me} />
+      </AppStoreContext.Provider>,
+    );
+
+  it('shows the code, copy buttons, players with host badge and ready state', () => {
+    const html = lobbyHtml('a');
+    expect(html).toContain('data-testid="lobby-code">ABCDEF<');
+    expect(html).toContain('data-testid="copy-code"');
+    expect(html).toContain('data-testid="copy-link"');
+    expect(html).toMatch(/Ana<span[^>]*> \(you\)<\/span><\/span><span[^>]*>Host</);
+    expect(html).toContain('data-ready="false" data-connected="false"');
+    expect(html).toContain('Reconnecting');
+    expect(html).toContain('<option value="HARD" selected="">Hard</option>');
+    expect(html).toContain('data-testid="lobby-character"');
+  });
+
+  it('gives the host settings and a start button that needs a ready player', () => {
+    const host = lobbyHtml('a');
+    expect(host).toMatch(/data-testid="lobby-start" disabled=""/);
+    expect(host).not.toMatch(/data-testid="setting-difficulty" disabled=""/);
+    expect(lobbyHtml('a', true)).not.toMatch(/data-testid="lobby-start" disabled=""/);
+    const guest = lobbyHtml('b');
+    expect(guest).not.toContain('lobby-start');
+    expect(guest).toContain('Waiting for the host');
+    expect(guest).toMatch(/data-testid="setting-difficulty" disabled=""/);
+  });
+
+  it('renders nothing until connected, and builds share links', () => {
+    expect(render(createAppStore({ scene: 'LOBBY' }))).toBe('');
+    expect(joinLink('ABCDEF', 'https://play.example.com')).toBe(
+      'https://play.example.com/join/ABCDEF',
+    );
   });
 });

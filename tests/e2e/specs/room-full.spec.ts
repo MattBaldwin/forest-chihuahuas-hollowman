@@ -1,0 +1,24 @@
+import { ERROR_MESSAGES, MAX_PLAYERS, type GameErrorResponse } from '@fch/protocol';
+import { expect, test } from '@playwright/test';
+import { joinBots, requestSeat } from '../support/bots';
+import { hostGame, openPlayer } from '../support/players';
+
+test('the 11th player is turned away with ROOM_FULL', async ({ browser }) => {
+  const host = await openPlayer(browser, 'Host');
+  const code = await hostGame(host);
+  const bots = await joinBots(code, MAX_PLAYERS - 1);
+  try {
+    await expect(host.getByTestId('lobby-player')).toHaveCount(MAX_PLAYERS);
+
+    const extra = await requestSeat(code, 'Extra');
+    expect(extra.status).toBe(409);
+    expect((extra.body as GameErrorResponse).error.code).toBe('ROOM_FULL');
+
+    // A browser player following the link is sent back to the menu with the reason.
+    const late = await openPlayer(browser, 'Late', `/join/${code}`);
+    await late.getByTestId('join-submit').click();
+    await expect(late.getByTestId('menu-notice')).toContainText(ERROR_MESSAGES.ROOM_FULL);
+  } finally {
+    await bots.leave();
+  }
+});

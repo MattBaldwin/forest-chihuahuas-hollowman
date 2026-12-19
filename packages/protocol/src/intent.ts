@@ -1,3 +1,6 @@
+import type { Appearance } from './appearance';
+import type { LobbySettings } from './lobby';
+
 /**
  * Intents are discrete player requests ("craft this", "equip that"). The server
  * (or the single-player worker) decides whether they succeed; clients never
@@ -19,6 +22,12 @@ export interface IntentPayloads {
   PING: { x: number; y: number; z: number };
   /** Lobby: mark this player ready or not. */
   SET_READY: { ready: boolean };
+  /** Lobby, host only: change some of the game settings. */
+  UPDATE_LOBBY_SETTINGS: { settings: Partial<LobbySettings> };
+  /** Lobby, host only: start the game (needs at least one ready player). */
+  START_GAME: Record<never, never>;
+  /** Lobby: change this player's look (from the character builder). Sanitized by the server. */
+  SET_APPEARANCE: { appearance: Appearance };
 }
 
 export type IntentType = keyof IntentPayloads;

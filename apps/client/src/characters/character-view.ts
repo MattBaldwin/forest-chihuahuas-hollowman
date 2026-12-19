@@ -21,6 +21,8 @@ import {
   targetWeights,
   zeroWeights,
 } from './locomotion';
+import type { Appearance } from '@fch/protocol';
+import { applyAppearance } from './appearance';
 import type { CharacterRig } from './rigs';
 
 /**
@@ -58,6 +60,7 @@ export class CharacterView {
   private weights: LocomotionWeights = zeroWeights();
   private readonly rig: CharacterRig;
   private readonly tuning: LocomotionTuning;
+  private readonly model: Object3D;
   private wasAirborne = false;
 
   constructor(
@@ -69,6 +72,7 @@ export class CharacterView {
     this.rig = rig;
     this.tuning = tuning;
     const model = cloneSkinned(source);
+    this.model = model;
     model.scale.setScalar(rig.scale);
     model.rotation.y = rig.facing;
     this.root.add(model);
@@ -93,6 +97,12 @@ export class CharacterView {
     }
     this.weights.idle = 1;
     this.actions.idle.setEffectiveWeight(1);
+  }
+
+  /** Show a player's appearance (colours, face, modular parts, height and build). */
+  setAppearance(appearance: Appearance): void {
+    const s = applyAppearance(this.model, appearance, this.rig.appearance);
+    this.model.scale.set(this.rig.scale * s.x, this.rig.scale * s.y, this.rig.scale * s.z);
   }
 
   /** Current blended weights (for debugging and tests). */

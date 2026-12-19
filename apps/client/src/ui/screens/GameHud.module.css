@@ -37,3 +37,42 @@
   pointer-events: none;
   white-space: nowrap;
 }
+
+/* Game code, so players can still invite others while late join is open. */
+.code {
+  position: absolute;
+  top: var(--space-5);
+  left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+}
+
+.codeLabel {
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.codeValue {
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  letter-spacing: 0.2em;
+}
+
+/* Shown while a dropped connection is being restored; the player's character waits idle. */
+.reconnecting {
+  position: absolute;
+  top: 30%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: var(--space-3) var(--space-5);
+  font-weight: 600;
+  color: var(--color-moon);
+  background: rgb(9 12 16 / 80%);
+  border-radius: 4px;
+  pointer-events: none;
+  white-space: nowrap;
+}

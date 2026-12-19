@@ -1,6 +1,7 @@
 import type { ErrorCode } from './errors';
 import type { InputCommand } from './input';
 import type { Intent } from './intent';
+import type { LobbyMessage } from './lobby';
 import type { EntityId, EntityState, WorldSnapshot } from './snapshot';
 import type { GameMode, Phase } from './constants';
 
@@ -66,6 +67,9 @@ export interface SnapshotMessage {
 export interface SimEventPayloads {
   PLAYER_JOINED: { playerId: string; entityId: EntityId };
   PLAYER_LEFT: { playerId: string; entityId: EntityId };
+  /** The player's connection dropped; their entity stays, idle, until they return or time out. */
+  PLAYER_DISCONNECTED: { playerId: string; entityId: EntityId };
+  PLAYER_RECONNECTED: { playerId: string; entityId: EntityId };
   ENTITY_DAMAGED: { entityId: EntityId; sourceId: EntityId | null; amount: number };
   PHASE_CHANGED: { from: Phase; to: Phase; day: number };
 }
@@ -94,7 +98,12 @@ export interface ErrorMessage {
 }
 
 export type ServerMessage =
-  WelcomeMessage | SnapshotMessage | EventsMessage | IntentResultMessage | ErrorMessage;
+  | WelcomeMessage
+  | SnapshotMessage
+  | EventsMessage
+  | IntentResultMessage
+  | ErrorMessage
+  | LobbyMessage;
 export type ServerMessageType = ServerMessage['type'];
 
 /** Build a full (non-delta) snapshot message from a world snapshot. */

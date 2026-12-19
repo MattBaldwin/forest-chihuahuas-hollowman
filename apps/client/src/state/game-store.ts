@@ -5,14 +5,20 @@
  * transport (snapshots), and intents leave through it, so single player and
  * multiplayer look identical to the UI.
  */
-import type { EntityId, EntityState, Intent, Phase, SimEvent } from '@fch/protocol';
+import type { EntityId, EntityState, Intent, LobbyState, Phase, SimEvent } from '@fch/protocol';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 
 export interface ClientGameState {
   connected: boolean;
+  /** The connection dropped and the game is trying to get it back. */
+  reconnecting: boolean;
   localPlayerId: string | null;
   localEntityId: EntityId | null;
+  /** The multiplayer game code, or null in single player. */
+  gameCode: string | null;
+  /** The multiplayer lobby (players, ready state, settings, started), or null. */
+  lobby: LobbyState | null;
   tick: number;
   phase: Phase;
   entities: Readonly<Record<EntityId, EntityState>>;
@@ -29,8 +35,11 @@ export const MAX_RECENT_EVENTS = 50;
 
 export const INITIAL_GAME_STATE: ClientGameState = {
   connected: false,
+  reconnecting: false,
   localPlayerId: null,
   localEntityId: null,
+  gameCode: null,
+  lobby: null,
   tick: 0,
   phase: 'DAY',
   entities: {},

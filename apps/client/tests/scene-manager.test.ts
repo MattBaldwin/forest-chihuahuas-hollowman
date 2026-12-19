@@ -4,6 +4,7 @@ import type { ClientScene, SceneId, SceneServices } from '../src/scenes/types';
 
 function recorder() {
   const log: string[] = [];
+  const exits: SceneId[] = [];
   const make =
     (id: SceneId, pointer: 'UI' | 'WORLD' = 'UI', delay = 0) =>
     (): ClientScene => ({
@@ -19,8 +20,9 @@ function recorder() {
       frame() {
         log.push(`${id}:frame`);
       },
-      exit() {
+      exit(next) {
         log.push(`${id}:exit`);
+        exits.push(next);
       },
       unload() {
         log.push(`${id}:unload`);
@@ -33,12 +35,12 @@ function recorder() {
     GAME: make('GAME', 'WORLD'),
     ENDING: make('ENDING'),
   };
-  return { log, manager: new SceneManager({} as SceneServices, factories) };
+  return { log, exits, manager: new SceneManager({} as SceneServices, factories) };
 }
 
 describe('SceneManager', () => {
   it('unloads the old scene before loading the next, then notifies', async () => {
-    const { log, manager } = recorder();
+    const { log, exits, manager } = recorder();
     const changes: string[] = [];
     manager.onChange((c) => changes.push(`${c.id}/${c.pointer}`));
     await manager.goTo('MENU');
@@ -54,6 +56,7 @@ describe('SceneManager', () => {
       'GAME:enter:{"mode":"SINGLE_PLAYER"}',
     ]);
     expect(changes).toEqual(['MENU/UI', 'GAME/WORLD']);
+    expect(exits).toEqual(['GAME']); // a scene learns where it is going
     expect(manager.active?.id).toBe('GAME');
   });
 

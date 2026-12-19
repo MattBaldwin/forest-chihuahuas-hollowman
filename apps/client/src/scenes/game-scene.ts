@@ -1,11 +1,4 @@
-import {
-  MAX_PLAYERS,
-  type MovementMode,
-  SERVER_TICK_HZ,
-  type TransformState,
-  TICK_MS,
-} from '@fch/protocol';
-import type { Sim } from '@fch/sim';
+import { SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
 import {
   AmbientLight,
   Color,
@@ -18,78 +11,85 @@ import {
 import type { GLTF } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
 import { CharacterView, resolveRigClips } from '../characters/character-view';
-import { InterpolationBuffer, lerpTransform } from '../characters/interpolation';
 import { PLACEHOLDER_RIG } from '../characters/rigs';
+import { DEBUG_HANDLES } from '../debug';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
+import { activeGame, closeGame, openGame } from '../net/active-game';
+import { parseGameLaunch, playerProfile } from '../net/create-transport';
+import type { GameSession } from '../net/game-session';
+import { TransportError } from '../net/transport';
+import type { MirrorChanges } from '../net/entity-mirror';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
-import { botInput } from './test-bots';
 import { createTestWorld, testStaticWorld, type TestWorld } from './test-world';
 import type { ClientScene, SceneServices } from './types';
 
 const LANTERN = 'models/lantern';
-const LOCAL_ID = 'local';
-
-interface RenderedPlayer {
-  view: CharacterView;
-  buffer: InterpolationBuffer<TransformState>;
-  speed: number;
-  vy: number;
-  mode: MovementMode;
-}
+/** Assets the in-game scene loads (preloaded at boot so single player works offline). */
+export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, PLACEHOLDER_RIG.asset];
 
 /**
- * In-game scene. Until the transport lands this is a local test scene: the sim
- * runs in-process with the local player plus scripted bots (MAX_PLAYERS in
- * total), and characters render from sim snapshots, interpolated between ticks.
+ * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
+ * a Web Worker (single player) or a Colyseus room (multiplayer, connected in the lobby). Characters render from snapshots,
+ * interpolated a short delay behind the authority, except the local player, which is predicted
+ * (moves on input immediately) and reconciled with each snapshot.
  */
 export function createGameScene({
   renderer,
   assets,
   quality,
   getSettings,
+  leaveGame,
 }: SceneServices): ClientScene {
   const scene = new Scene();
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
-  const players = new Map<string, RenderedPlayer>();
+  const views = new Map<EntityId, CharacterView>();
   let world: TestWorld;
-  let sim: Sim;
+  let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
-  let rigSource: Object3D;
+  let rigSource: Object3D | null = null;
   let rigClips: ReturnType<typeof resolveRigClips>;
   const clock = new TickClock(SERVER_TICK_HZ);
 
-  function spawnView(id: string) {
-    const view = new CharacterView(PLACEHOLDER_RIG, rigSource, rigClips);
-    scene.add(view.root);
-    players.set(id, {
-      view,
-      buffer: new InterpolationBuffer(lerpTransform),
-      speed: 0,
-      vy: 0,
-      mode: 'IDLE',
-    });
-  }
-
-  /** Feed the latest sim state into the interpolation buffers. */
-  function capture() {
-    const snap = sim.snapshot();
-    for (const e of Object.values(snap.entities)) {
-      if (!e.player || !e.transform) continue;
-      const p = players.get(e.player.playerId);
-      if (!p) continue;
-      p.buffer.push(snap.timeMs, e.transform);
-      p.speed = e.velocity ? Math.hypot(e.velocity.x, e.velocity.z) : 0;
-      p.vy = e.velocity?.y ?? 0;
-      p.mode = e.player.movement;
+  function syncViews({ added, removed }: MirrorChanges) {
+    for (const id of removed) {
+      views.get(id)?.dispose();
+      views.delete(id);
+    }
+    // Views wait for the rig; load() syncs every entity once it is ready.
+    if (!rigSource) return;
+    for (const id of added) {
+      const entity = session?.mirror.get(id);
+      if (views.has(id) || entity?.kind !== 'PLAYER') continue;
+      const view = new CharacterView(PLACEHOLDER_RIG, rigSource, rigClips);
+      if (entity.player) view.setAppearance(entity.player.appearance);
+      scene.add(view.root);
+      views.set(id, view);
     }
   }
 
   return {
     id: 'GAME',
     pointer: 'WORLD',
-    async load() {
+    async load(params = {}) {
+      // Connect first: if it fails, nothing else has been allocated yet. A multiplayer game
+      // arrives already connected from the lobby (`attach`); single player connects here.
+      if (params.attach === true) {
+        session = activeGame();
+        if (!session) throw new TransportError('DISCONNECTED');
+      } else {
+        session = await openGame(parseGameLaunch(params), playerProfile(params));
+      }
+      session.onChange(syncViews);
+      session.onDisconnect((error) => leaveGame(error.playerMessage));
+      // Predict the local player with the sim's own movement code (same collision world).
+      const { Predictor, initSim } = await import('@fch/sim');
+      await initSim();
+      const staticWorld = testStaticWorld();
+      session.enablePrediction((spawn) => new Predictor({ staticWorld }, spawn));
+      if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
+
       scene.background = new Color('#07090b');
       scene.fog = new Fog('#0b0f12', 10, quality.drawDistance);
       scene.add(new AmbientLight('#8fa3b8', 0.35));
@@ -100,15 +100,6 @@ export function createGameScene({
       world = createTestWorld();
       scene.add(world.root);
       camera.setCollidables(world.collidables);
-
-      // Loaded on demand so the sim and its physics WASM stay out of the menu's bundle.
-      const { createSim, initSim } = await import('@fch/sim');
-      await initSim();
-      sim = createSim({
-        seed: 'test-scene',
-        mode: 'SINGLE_PLAYER',
-        staticWorld: testStaticWorld(),
-      });
 
       const [lantern, rig] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
@@ -124,12 +115,7 @@ export function createGameScene({
       lanternLight.position.set(1.5, world.heightAt(1.5, -1.5) + 2.2, -0.9);
       scene.add(lanternLight);
 
-      for (let i = 0; i < MAX_PLAYERS; i++) {
-        const id = i === 0 ? LOCAL_ID : `bot-${i}`;
-        sim.addPlayer(id, { displayName: id });
-        spawnView(id);
-      }
-      capture();
+      syncViews({ added: [...session.mirror.ids()], removed: [] });
       stopResize = renderer.onResize((w, h) => camera.setAspect(w / h));
     },
     enter() {
@@ -138,26 +124,33 @@ export function createGameScene({
       );
     },
     frame({ dt }) {
-      if (!input) return;
-      // One input per player per tick, then one sim tick (capped after a stall).
+      if (!input || !session) return;
+      // Sample one input per client tick and send it with any unacknowledged ones.
       const ticks = Math.min(clock.advance(dt), 5);
-      for (let i = 0; i < ticks; i++) {
-        const tick = sim.tick + 1;
-        sim.applyInput(LOCAL_ID, input.sample(tick));
-        for (let b = 1; b < MAX_PLAYERS; b++) sim.applyInput(`bot-${b}`, botInput(b, tick, tick));
-        sim.tickOnce();
-        capture();
-      }
+      for (let i = 0; i < ticks; i++) session.sendInput(input.sample(session.mirror.tick + 1));
 
-      // Render one tick behind the newest state, between the two that bracket it.
-      const renderTime = sim.timeMs - TICK_MS + clock.alpha * TICK_MS;
-      for (const [id, p] of players) {
-        const t = p.buffer.sample(renderTime);
-        if (!t) continue;
-        p.view.root.position.set(t.x, t.y, t.z);
-        p.view.root.rotation.y = t.yaw;
-        p.view.update({ mode: p.mode, speed: p.speed, vy: p.vy }, dt);
-        if (id === LOCAL_ID) {
+      const localId = session.welcome?.entityId;
+      for (const [id, view] of views) {
+        // The local player is drawn from prediction (immediate); everyone else is interpolated.
+        const predicted = id === localId ? session.prediction?.render(clock.alpha, dt) : undefined;
+        let t = predicted?.transform;
+        let motion = predicted;
+        if (!t) {
+          const state = session.mirror.get(id);
+          t = session.transform(id);
+          if (!t || !state) continue;
+          const v = state.velocity;
+          motion = {
+            transform: t,
+            mode: state.player?.movement ?? 'IDLE',
+            speed: v ? Math.hypot(v.x, v.z) : 0,
+            vy: v?.y ?? 0,
+          };
+        }
+        view.root.position.set(t.x, t.y, t.z);
+        view.root.rotation.y = t.yaw;
+        if (motion) view.update({ mode: motion.mode, speed: motion.speed, vy: motion.vy }, dt);
+        if (id === localId) {
           const { look, aiming, shoulder } = input.state;
           camera.update({ focus: t, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder }, dt);
         }
@@ -171,9 +164,10 @@ export function createGameScene({
     },
     unload() {
       stopResize();
-      for (const p of players.values()) p.view.dispose();
-      players.clear();
-      sim.dispose();
+      closeGame();
+      session = null;
+      for (const view of views.values()) view.dispose();
+      views.clear();
       assets.release(LANTERN);
       assets.release(PLACEHOLDER_RIG.asset);
       world.dispose();

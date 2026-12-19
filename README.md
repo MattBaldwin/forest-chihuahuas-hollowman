@@ -33,6 +33,7 @@ All commands run through [Turborepo](https://turborepo.com), which caches result
 | `pnpm lint`      | ESLint in every package, then a Prettier check of the whole repo |
 | `pnpm typecheck` | `tsc` with `strict: true` in every package, including tests      |
 | `pnpm test`      | Vitest unit tests in every package                               |
+| `pnpm e2e`       | Playwright end-to-end tests (builds what it needs; see below)    |
 | `pnpm format`    | Rewrites files with Prettier                                     |
 
 Run a command in one package with a filter, for example `pnpm --filter @fch/sim test`.
@@ -45,6 +46,13 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | ----------------------------------- | ------------------------------------------- |
 | `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`)          |
 | `?stats=1`                          | Show the stats overlay (toggle with **F3**) |
+
+On the main menu, **Your name** sets how other players see you, and **Character** opens the
+character builder: pick a preset, set every appearance field (age band, build, height, skin
+tone, face, hair, facial hair, clothing and colours) on a turning 3D preview, or **Randomize**.
+The look is saved in the browser (`localStorage`) and sent when you start single player or join
+a game. In a lobby, **Change character** opens the builder without leaving the game (allowed
+until the host starts). In single player the test bots wear the presets.
 
 ### Look-dev scene (dev only)
 
@@ -66,6 +74,85 @@ The scene is excluded from production builds.
 | Shift / Space / C | Sprint / Jump / Crouch                      |
 | V                 | Swap camera shoulder                        |
 | Esc               | Release the pointer                         |
+
+## Running the game server
+
+`pnpm --filter @fch/server dev` starts the Colyseus server with reload on change, on port 2567 by
+default. It reads `.env` at the repo root if present. Copy `.env.example` and see it for every
+variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL` and `SHUTDOWN_TIMEOUT_MS`.
+
+- `GET /health` returns `200` with `{ status, service, version, protocolVersion, uptimeSeconds }`.
+- Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.
+- WebSockets and CORS are accepted only from `ALLOWED_ORIGINS`.
+
+Hosting and joining (body `{ displayName, protocolVersion }`):
+
+- `POST /games` creates a game. Returns `{ code, reservation }`, where `code` is a new 6-character
+  game code.
+- `POST /games/{code}/join` joins by code. The code is case-insensitive, and spaces and dashes are
+  ignored.
+- The client passes `reservation` to the Colyseus SDK's `consumeSeatReservation` to connect.
+- Failures return `{ error: { code, message } }`. The codes are `INVALID_CODE` (404), `ROOM_FULL`
+  (409, more than 10 players) and `VERSION_MISMATCH` (426).
+
+Each game is a private Colyseus room whose id is its code. The room owns one seeded sim and steps it
+at 20 Hz.
+
+Production image (build from the repo root):
+
+```sh
+docker build -f apps/server/Dockerfile --build-arg GIT_SHA=$(git rev-parse HEAD) -t fch-server .
+docker run --rm -p 2567:2567 -e ALLOWED_ORIGINS=https://your-client.example fch-server
+curl http://localhost:2567/health
+```
+
+The image runs a single self-contained bundle (`dist/main.js`, built by esbuild) on `node:22-slim`
+as the `node` user, with a Docker `HEALTHCHECK` on `/health`. CI builds the image and checks
+`/health` on every PR.
+
+### Single player
+
+**Single Player** needs no server. The same sim runs in a Web Worker in the browser and talks to
+the client with the same protocol messages as multiplayer. Once the page has loaded, it keeps
+working with the network disconnected: the worker, the sim, fonts and game assets are loaded in
+the background at startup.
+
+### Playing multiplayer locally
+
+1. Start the server: `pnpm --filter @fch/server dev`.
+2. Start the client: `pnpm --filter @fch/client dev`.
+3. In one browser tab, type a name and choose **Host Game**. The lobby shows the game code, with
+   **Copy code** and **Copy link** (`/join/{CODE}`) buttons.
+4. In a second tab open the link, or choose **Join Game** and enter the code.
+5. In the lobby, each player sees everyone's name, ready state and the host badge. The host picks
+   the session length, difficulty and whether late join is allowed. Everyone sees the settings.
+6. When at least one player is ready, the host chooses **Start game** and every tab enters the
+   game. While late join is on, players can still join a started game until the end of Night 2.
+
+Each tab sees the other player move. Your own character is predicted: it moves the moment you
+press a key, using the sim's own movement code, and is reconciled with every server update. Small
+differences fade out over about 0.1 s, and large ones snap. Remote players are drawn about 100 ms
+behind the server and interpolated between snapshots.
+
+The client finds the server through `VITE_SERVER_URL`, which defaults to port 2567 on the page's
+host (see `.env.example`). If hosting or joining fails, the menu shows why: invalid code, full
+game, late join closed, version mismatch or server unreachable.
+
+**Dropped connections.** If your connection drops, the game shows _Reconnecting…_ and retries on
+its own (backoff up to every 5 s). The server keeps your character, idle, for 3 minutes
+(`RECONNECT_WINDOW_MS`); other players see it stand still. Reloading the tab also takes your seat
+back: the tab keeps a reconnection token in `sessionStorage`. After 3 minutes the character is
+removed and the menu says the seat has expired. **Menu** leaves the game for good at once.
+
+**Network simulator (dev builds only).** Add `?lag=150&jitter=30&loss=0.05` to the URL to add
+latency and jitter to the connection:
+
+- `lag` is the round trip in ms.
+- `jitter` is extra one-way ms.
+- `loss` is the 0–1 drop chance for inputs and snapshots. Other messages are delayed but never
+  dropped, like TCP.
+
+It works for single player too.
 
 ## Assets
 
@@ -91,17 +178,34 @@ by asset refs such as `models/lantern`. See [`assets-src/README.md`](assets-src/
 | `packages/worldgen` | `@fch/worldgen` | Seeded procedural world generation                                |
 | `packages/shared`   | `@fch/shared`   | Seeded RNG and math utilities                                     |
 | `tools/`            |                 | Build and content tooling                                         |
-| `tests/e2e/`        |                 | Playwright end-to-end tests                                       |
+| `tests/e2e/`        | `@fch/e2e`      | Playwright end-to-end tests                                       |
 | `docs/`             |                 | Architecture notes, ADRs (`docs/adr/`) and design references      |
 
 Library packages under `packages/` are internal source packages: their `exports` point at
 `src/index.ts`, and the apps bundle them (Vite for the client, a Node bundle for the server).
 Their `build` task type-checks the source without emitting files.
 
+## End-to-end tests
+
+`tests/e2e` drives real browsers against the real game server. `pnpm e2e` builds and starts the
+server on port 2667 and a production build of the client (in `apps/client/dist-e2e`, with
+`VITE_DEBUG_HANDLES=true` so the tests can read game state) on port 5273, then runs:
+
+- **Multiplayer smoke test**: player A hosts and reads the code; player B joins through
+  `/join/{code}`; both see two players in the lobby; B readies up, A starts; both see each other
+  in the world.
+- **Full room**: the host plus 9 headless bot connections fill the game; an 11th join gets
+  `ROOM_FULL` (from the API and in the browser).
+
+Pass Playwright options after the command, e.g. `pnpm e2e --headed` or `pnpm e2e --trace on`.
+Change the ports with `E2E_SERVER_PORT` and `E2E_CLIENT_PORT`. Already running servers on those
+ports are reused locally (never in CI).
+
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `lint`, `typecheck`, `test` and `build` as separate jobs on every
-push to `main` and every pull request. Dependencies are cached by pnpm and task results by
+`.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build`, `e2e` (the end-to-end tests,
+with traces off; failed tests are re-run with traces on and the traces uploaded as the `e2e-traces`
+artifact) and `docker` (builds the server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
 Turborepo (`.turbo/cache`). A pull request merges only when every job is green.
 
 ## Rules enforced by tooling

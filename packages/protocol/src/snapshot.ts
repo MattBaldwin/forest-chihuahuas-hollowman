@@ -1,3 +1,4 @@
+import type { Appearance } from './appearance';
 import type { Phase } from './constants';
 
 /**
@@ -38,6 +39,8 @@ export interface PlayerState {
   /** Movement mode for animation: see `MOVEMENT_MODES`. */
   movement: MovementMode;
   connected: boolean;
+  /** How the player looks (every client renders it the same way). */
+  appearance: Appearance;
   /** Current stamina (0..max), for the HUD. */
   stamina?: number;
 }

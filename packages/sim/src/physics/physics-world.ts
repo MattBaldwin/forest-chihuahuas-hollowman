@@ -163,6 +163,9 @@ export class PhysicsWorld {
     const t = { x: feet.x, y: feet.y + slot.centerOffset, z: feet.z };
     slot.body.setTranslation(t, true);
     slot.body.setNextKinematicTranslation(t);
+    // The controller moves from the collider's position, which otherwise only syncs from the
+    // body at the next step(); move it now so a move right after a teleport starts here.
+    slot.collider.setTranslation(t);
   }
 
   /**

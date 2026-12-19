@@ -1,4 +1,7 @@
-/** Error codes the server can send. Clients map them to clear, human-readable messages. */
+/**
+ * Error codes the server can send, plus client-side connection failures
+ * (`SERVER_UNREACHABLE`, `DISCONNECTED`). Clients map them to clear, human-readable messages.
+ */
 export const ERROR_CODES = [
   'ROOM_FULL',
   'INVALID_CODE',
@@ -9,6 +12,8 @@ export const ERROR_CODES = [
   'NOT_HOST',
   'RATE_LIMITED',
   'INTERNAL',
+  'SERVER_UNREACHABLE',
+  'DISCONNECTED',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -23,6 +28,8 @@ export const ERROR_MESSAGES: Readonly<Record<ErrorCode, string>> = {
   NOT_HOST: 'Only the host can do that.',
   RATE_LIMITED: 'Too many requests. Slow down.',
   INTERNAL: 'Something went wrong on the server.',
+  SERVER_UNREACHABLE: 'Could not reach the game server. Check your connection and try again.',
+  DISCONNECTED: 'Lost connection to the game.',
 };
 
 export function isErrorCode(value: unknown): value is ErrorCode {

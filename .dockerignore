@@ -1,0 +1,15 @@
+**/node_modules
+**/dist
+**/.turbo
+**/coverage
+.git
+.github
+assets-src/*
+!assets-src/sources.json
+!assets-src/README.md
+apps/client/public/assets
+apps/client/public/decoders
+docs/screenshots
+.env
+.env.*
+!.env.example

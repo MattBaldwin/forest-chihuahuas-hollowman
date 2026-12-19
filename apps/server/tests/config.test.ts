@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { ConfigError, loadConfig } from '../src/config';
+import { healthInfo, serverVersion } from '../src/health';
+import { corsHeadersFor, isOriginAllowed } from '../src/origins';
+import pkg from '../package.json' with { type: 'json' };
+
+describe('loadConfig', () => {
+  it('uses defaults for missing or empty values', () => {
+    expect(loadConfig({ PORT: '', LOG_LEVEL: '  ' })).toEqual({
+      port: 2567,
+      host: '0.0.0.0',
+      allowedOrigins: ['http://localhost:5173', 'http://localhost:4173'],
+      logLevel: 'info',
+      shutdownTimeoutMs: 10_000,
+    });
+  });
+  it('reads every variable', () => {
+    const c = loadConfig({
+      PORT: '8080',
+      HOST: '127.0.0.1',
+      ALLOWED_ORIGINS: 'https://play.example.com/, https://beta.example.com',
+      LOG_LEVEL: 'debug',
+      SHUTDOWN_TIMEOUT_MS: '2500',
+    });
+    expect(c).toEqual({
+      port: 8080,
+      host: '127.0.0.1',
+      allowedOrigins: ['https://play.example.com', 'https://beta.example.com'],
+      logLevel: 'debug',
+      shutdownTimeoutMs: 2500,
+    });
+  });
+  it('rejects invalid values with a readable error', () => {
+    expect(() => loadConfig({ PORT: 'eighty' })).toThrow(ConfigError);
+    expect(() => loadConfig({ PORT: '70000' })).toThrow(/PORT/);
+    expect(() => loadConfig({ LOG_LEVEL: 'loud' })).toThrow(/LOG_LEVEL/);
+  });
+});
+
+describe('origins', () => {
+  const allowed = ['https://play.example.com'];
+  it('allows listed origins and requests without an Origin', () => {
+    expect(isOriginAllowed('https://play.example.com', allowed)).toBe(true);
+    expect(isOriginAllowed('https://play.example.com/', allowed)).toBe(true);
+    expect(isOriginAllowed(undefined, allowed)).toBe(true);
+    expect(isOriginAllowed('https://evil.example', allowed)).toBe(false);
+    expect(isOriginAllowed('https://anything', ['*'])).toBe(true);
+  });
+  it('echoes only allowed origins in CORS headers', () => {
+    expect(corsHeadersFor('https://play.example.com', allowed)['Access-Control-Allow-Origin']).toBe(
+      'https://play.example.com',
+    );
+    expect(
+      corsHeadersFor('https://evil.example', allowed)['Access-Control-Allow-Origin'],
+    ).toBeUndefined();
+    expect(corsHeadersFor(null, allowed)).toEqual({ Vary: 'Origin' });
+    expect(corsHeadersFor('https://x', ['*'])['Access-Control-Allow-Origin']).toBe('*');
+  });
+});
+
+describe('health', () => {
+  it('reports status, version, protocol and uptime', () => {
+    expect(healthInfo('1.2.3', 1000, 4600)).toEqual({
+      status: 'ok',
+      service: '@fch/server',
+      version: '1.2.3',
+      protocolVersion: 1,
+      uptimeSeconds: 4,
+    });
+    expect(healthInfo('v', 5000, 1000).uptimeSeconds).toBe(0);
+  });
+  it('appends the git commit when provided', () => {
+    expect(serverVersion({})).toBe(pkg.version);
+    expect(serverVersion({ GIT_SHA: '0123456789abcdef0123' })).toBe(`${pkg.version}+0123456789ab`);
+  });
+});

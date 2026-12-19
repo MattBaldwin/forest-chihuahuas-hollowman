@@ -1,0 +1,20 @@
+import type { ClientMessage, ServerMessage } from '@fch/protocol';
+import type { LocalGameOptions } from '../local-host';
+
+/**
+ * Messages between the main thread and the sim worker. Game traffic uses the same
+ * `@fch/protocol` messages as multiplayer; only the lifecycle messages are worker-specific.
+ * The worker is reused across games, so game traffic carries the id of the game it belongs to
+ * and stale messages from a finished game are ignored.
+ */
+export type ToWorker =
+  | { type: 'START'; gameId: number; options: LocalGameOptions }
+  | { type: 'STOP'; gameId: number }
+  | { type: 'CLIENT'; gameId: number; message: ClientMessage };
+
+export type FromWorker =
+  /** The worker has loaded the sim and physics and can start a game. */
+  | { type: 'READY' }
+  /** Starting or running a game failed (e.g. the physics WASM could not initialize). */
+  | { type: 'FATAL'; gameId: number; message: string }
+  | { type: 'SERVER'; gameId: number; message: ServerMessage };

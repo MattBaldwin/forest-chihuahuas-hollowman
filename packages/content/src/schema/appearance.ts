@@ -1,0 +1,86 @@
+import {
+  AGE_BANDS,
+  BODY_TYPES,
+  BOTTOM_STYLES,
+  FACE_VARIANTS,
+  FACIAL_HAIR_STYLES,
+  FOOTWEAR_STYLES,
+  HAIR_STYLES,
+  HEX_COLOR_PATTERN,
+  MAX_HEIGHT_M,
+  MIN_HEIGHT_M,
+  TOP_STYLES,
+  type Appearance as ProtocolAppearance,
+} from '@fch/protocol';
+import { z } from 'zod';
+
+/** Bible → Players: `TEEN` (13–17), `YOUNG_ADULT`, `ADULT`, `MIDDLE_AGED`, `ELDERLY`. */
+export const AgeBand = z.enum(AGE_BANDS);
+export type AgeBand = z.infer<typeof AgeBand>;
+
+export const HexColor = z
+  .string()
+  .regex(HEX_COLOR_PATTERN, 'Colours are lowercase "#rrggbb", e.g. "#7a3b2e"');
+
+/** A colour field: rendered as a swatch picker by the character builder. */
+const color = (title: string) => HexColor.meta({ title, control: 'color' });
+
+/**
+ * A player's look. The same shape as `Appearance` in `@fch/protocol` (which carries it over the
+ * network); this schema validates authored content such as presets.
+ *
+ * Each field's `meta` (title, option labels, control) drives the character builder, which
+ * generates its controls from this schema (`appearanceFields`): adding an option here adds it
+ * to the builder.
+ */
+export const Appearance = z.object({
+  ageBand: AgeBand.meta({
+    title: 'Age',
+    labels: {
+      TEEN: 'Teen (13–17)',
+      YOUNG_ADULT: 'Young adult',
+      ADULT: 'Adult',
+      MIDDLE_AGED: 'Middle-aged',
+      ELDERLY: 'Elderly',
+    },
+  }),
+  bodyType: z.enum(BODY_TYPES).meta({ title: 'Build' }),
+  /** Standing height in metres. */
+  height: z.number().min(MIN_HEIGHT_M).max(MAX_HEIGHT_M).meta({ title: 'Height', unit: 'm' }),
+  skinTone: color('Skin tone'),
+  face: z
+    .number()
+    .int()
+    .min(0)
+    .max(FACE_VARIANTS - 1)
+    .meta({ title: 'Face' }),
+  hair: z
+    .object({ style: z.enum(HAIR_STYLES).meta({ title: 'Style' }), color: color('Colour') })
+    .meta({ title: 'Hair' }),
+  facialHair: z
+    .object({
+      style: z.enum(FACIAL_HAIR_STYLES).meta({ title: 'Style' }),
+      color: color('Colour'),
+    })
+    .meta({ title: 'Facial hair' }),
+  clothing: z
+    .object({
+      top: z.enum(TOP_STYLES).meta({ title: 'Top', labels: { TSHIRT: 'T-shirt' } }),
+      bottom: z.enum(BOTTOM_STYLES).meta({ title: 'Bottom' }),
+      footwear: z.enum(FOOTWEAR_STYLES).meta({ title: 'Footwear' }),
+    })
+    .meta({ title: 'Clothing' }),
+  colors: z
+    .object({
+      primary: color('Main'),
+      secondary: color('Second'),
+      accent: color('Accent'),
+    })
+    .meta({ title: 'Clothing colours' }),
+});
+export type Appearance = z.infer<typeof Appearance>;
+
+// Compile-time guard: the schema and the protocol type must describe the same data.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+const sameShape: Same<Appearance, ProtocolAppearance> = true;
+void sameShape;

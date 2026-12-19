@@ -1,11 +1,14 @@
 import {
   MAX_PLAYERS,
   SERVER_TICK_HZ,
+  sanitizeAppearance,
+  type Appearance,
   TICK_MS,
   type EntityId,
   type EntityState,
   type GameMode,
   type InputCommand,
+  type MovementMode,
   type Phase,
   type WorldSnapshot,
 } from '@fch/protocol';
@@ -44,6 +47,34 @@ export function initSim(): Promise<void> {
 
 export interface AddPlayerOptions {
   displayName: string;
+  /** How the player looks; `DEFAULT_APPEARANCE` if omitted. Sanitized here (untrusted). */
+  appearance?: Appearance;
+}
+
+/**
+ * Everything that decides how a player moves next tick. Read and written by client-side
+ * prediction to rewind the local player to an authoritative state and replay inputs.
+ */
+export interface PlayerMotionState {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  grounded: boolean;
+  mode: MovementMode;
+  stamina: number;
+  sinceDrain: number;
+  exhausted: boolean;
+  /** Buttons of the last applied command (jump edge detection). */
+  prevButtons: number;
+  /** Seq of the last applied input. */
+  lastSeq: number;
+  /** The command currently in effect (repeated while no newer one arrives). */
+  current: InputCommand | undefined;
 }
 
 export interface Sim {
@@ -68,10 +99,26 @@ export interface Sim {
   applyInput(playerId: string, cmd: InputCommand): void;
   addPlayer(playerId: string, options: AddPlayerOptions): EntityId;
   removePlayer(playerId: string): void;
+  /**
+   * Change a player's look. `appearance` is untrusted: invalid fields keep their current value.
+   * Callers decide when this is allowed (the lobby only allows it before the game starts).
+   */
+  setPlayerAppearance(playerId: string, appearance: unknown): void;
+  /**
+   * Mark a player's connection lost or restored. A disconnected player keeps their entity and
+   * every component, but stands idle and ignores input. Reconnecting restarts input numbering
+   * (the client may be a fresh page), so the next command may have any seq above 0.
+   */
+  setPlayerConnected(playerId: string, connected: boolean): void;
+  isPlayerConnected(playerId: string): boolean;
   hasPlayer(playerId: string): boolean;
   playerEntity(playerId: string): EntityId | undefined;
   /** Last input seq applied for the player (0 if none). */
   lastProcessedInput(playerId: string): number;
+  /** The player's full motion state, or undefined if not in the sim. */
+  getPlayerMotion(playerId: string): PlayerMotionState | undefined;
+  /** Overwrite the player's motion state (teleports the capsule, drops queued inputs). */
+  setPlayerMotion(playerId: string, state: PlayerMotionState): void;
   snapshot(): WorldSnapshot;
   /** Free the physics world. The sim must not be used afterwards. */
   dispose(): void;
@@ -156,6 +203,7 @@ export function createSim(options: SimOptions): Sim {
         playerId: Player.playerId[eid] as string,
         displayName: Player.displayName[eid] as string,
         connected: Player.connected[eid] as boolean,
+        appearance: Player.appearance[eid] as Appearance,
         pitch: Look.pitch[eid] ?? 0,
         grounded,
         movement: grounded ? (Mover.mode[eid] ?? 'IDLE') : 'AIRBORNE',
@@ -200,7 +248,7 @@ export function createSim(options: SimOptions): Sim {
 
     applyInput(playerId, cmd) {
       const eid = players.get(playerId);
-      if (eid === undefined) return;
+      if (eid === undefined || !Player.connected[eid]) return;
       const queue = inputQueues.get(eid) ?? [];
       if (cmd.seq <= (PlayerInput.lastSeq[eid] ?? 0) || queue.some((c) => c.seq === cmd.seq)) {
         return;
@@ -211,7 +259,7 @@ export function createSim(options: SimOptions): Sim {
       inputQueues.set(eid, queue);
     },
 
-    addPlayer(playerId, { displayName }) {
+    addPlayer(playerId, { displayName, appearance }) {
       if (players.has(playerId)) throw new Error(`Player "${playerId}" is already in the sim`);
       if (players.size >= MAX_PLAYERS) throw new Error('Sim is full');
       const eid = addEntity(world);
@@ -239,6 +287,7 @@ export function createSim(options: SimOptions): Sim {
       Player.playerId[eid] = playerId;
       Player.displayName[eid] = displayName;
       Player.connected[eid] = true;
+      Player.appearance[eid] = sanitizeAppearance(appearance);
       PlayerInput.current[eid] = undefined;
       PlayerInput.lastSeq[eid] = 0;
       players.set(playerId, eid);
@@ -259,11 +308,77 @@ export function createSim(options: SimOptions): Sim {
       events.emit({ type: 'PLAYER_LEFT', tick, playerId, entityId: eid });
     },
 
+    setPlayerAppearance(playerId, appearance) {
+      const eid = players.get(playerId);
+      if (eid === undefined) return;
+      Player.appearance[eid] = sanitizeAppearance(appearance, Player.appearance[eid] as Appearance);
+    },
+
+    setPlayerConnected(playerId, connected) {
+      const eid = players.get(playerId);
+      if (eid === undefined || Player.connected[eid] === connected) return;
+      Player.connected[eid] = connected;
+      // Either way, nothing queued from the old connection applies any more.
+      inputQueues.delete(eid);
+      PlayerInput.current[eid] = undefined;
+      if (connected) PlayerInput.lastSeq[eid] = 0;
+      const type = connected ? 'PLAYER_RECONNECTED' : 'PLAYER_DISCONNECTED';
+      events.emit({ type, tick, playerId, entityId: eid });
+    },
+
+    isPlayerConnected(playerId) {
+      const eid = players.get(playerId);
+      return eid !== undefined && Player.connected[eid] === true;
+    },
+
     hasPlayer: (playerId) => players.has(playerId),
     playerEntity: (playerId) => players.get(playerId),
     lastProcessedInput(playerId) {
       const eid = players.get(playerId);
       return eid === undefined ? 0 : (PlayerInput.lastSeq[eid] ?? 0);
+    },
+
+    getPlayerMotion(playerId) {
+      const eid = players.get(playerId);
+      if (eid === undefined) return undefined;
+      return {
+        x: Transform.x[eid] as number,
+        y: Transform.y[eid] as number,
+        z: Transform.z[eid] as number,
+        yaw: Transform.yaw[eid] as number,
+        pitch: Look.pitch[eid] as number,
+        vx: Velocity.x[eid] as number,
+        vy: Velocity.y[eid] as number,
+        vz: Velocity.z[eid] as number,
+        grounded: CharacterBody.grounded[eid] as boolean,
+        mode: Mover.mode[eid] as MovementMode,
+        stamina: Stamina.current[eid] as number,
+        sinceDrain: Stamina.sinceDrain[eid] as number,
+        exhausted: Stamina.exhausted[eid] as boolean,
+        prevButtons: Mover.prevButtons[eid] as number,
+        lastSeq: PlayerInput.lastSeq[eid] as number,
+        current: PlayerInput.current[eid],
+      };
+    },
+
+    setPlayerMotion(playerId, m) {
+      const eid = players.get(playerId);
+      if (eid === undefined) return;
+      setVec3(Transform, eid, m.x, m.y, m.z);
+      Transform.yaw[eid] = m.yaw;
+      Look.yaw[eid] = m.yaw;
+      Look.pitch[eid] = m.pitch;
+      setVec3(Velocity, eid, m.vx, m.vy, m.vz);
+      CharacterBody.grounded[eid] = m.grounded;
+      Mover.mode[eid] = m.mode;
+      Stamina.current[eid] = m.stamina;
+      Stamina.sinceDrain[eid] = m.sinceDrain;
+      Stamina.exhausted[eid] = m.exhausted;
+      Mover.prevButtons[eid] = m.prevButtons;
+      PlayerInput.lastSeq[eid] = m.lastSeq;
+      PlayerInput.current[eid] = m.current;
+      inputQueues.delete(eid);
+      physics.setCharacterPosition(eid, { x: m.x, y: m.y, z: m.z });
     },
 
     snapshot() {

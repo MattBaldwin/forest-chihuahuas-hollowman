@@ -1,0 +1,58 @@
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from '@playwright/test';
+import { CLIENT_PORT, CLIENT_URL, SERVER_PORT, SERVER_URL } from './support/env';
+
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
+const ci = Boolean(process.env.CI);
+
+/**
+ * Builds and starts the real game server and a production build of the client, then drives
+ * several browsers against them. A build, not the dev server: nothing is compiled on demand
+ * mid-test (the dev server re-optimizes dependencies it discovers late, such as the sim worker's,
+ * and reloads the page), and it is what players load. The build differs from a release only by
+ * `VITE_DEBUG_HANDLES=true`, which exposes the state handles the specs read
+ * (`window.__FCH__`, `__FCH_SESSION__`), and it goes to its own folder (`dist-e2e`).
+ *
+ * Traces are off by default (`--trace off` in CI); CI re-runs failures with traces on.
+ */
+export default defineConfig({
+  testDir: './specs',
+  timeout: 60_000,
+  expect: { timeout: 20_000 },
+  fullyParallel: false,
+  workers: 1,
+  forbidOnly: ci,
+  retries: 0,
+  reporter: ci ? [['github'], ['list']] : 'list',
+  use: {
+    baseURL: CLIENT_URL,
+    viewport: { width: 1100, height: 650 },
+    // WebGL in headless Chromium without a GPU.
+    launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
+  },
+  webServer: [
+    {
+      command: 'pnpm --filter @fch/server build && node apps/server/dist/main.js',
+      cwd: repoRoot,
+      url: `${SERVER_URL}/health`,
+      env: {
+        PORT: String(SERVER_PORT),
+        HOST: '0.0.0.0',
+        ALLOWED_ORIGINS: CLIENT_URL,
+        LOG_LEVEL: 'warn',
+      },
+      reuseExistingServer: !ci,
+      timeout: 120_000,
+    },
+    {
+      command:
+        'pnpm --filter @fch/client exec vite build --outDir dist-e2e --emptyOutDir --logLevel warn' +
+        ` && pnpm --filter @fch/client exec vite preview --outDir dist-e2e --port ${CLIENT_PORT} --strictPort`,
+      cwd: repoRoot,
+      url: CLIENT_URL,
+      env: { VITE_SERVER_URL: SERVER_URL, VITE_DEBUG_HANDLES: 'true' },
+      reuseExistingServer: !ci,
+      timeout: 180_000,
+    },
+  ],
+});

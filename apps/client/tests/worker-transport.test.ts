@@ -1,0 +1,191 @@
+import {
+  PROTOCOL_VERSION,
+  emptyInput,
+  type ClientMessage,
+  type ServerMessage,
+  type SnapshotMessage,
+} from '@fch/protocol';
+import * as simModule from '@fch/sim';
+import { testStaticWorld } from '@fch/sim/test-arena';
+import { describe, expect, it, vi } from 'vitest';
+import { LOCAL_PLAYER_ID, LocalGameHost } from '../src/net/local-host';
+import { WorkerTransport, type WorkerPort } from '../src/net/worker-transport';
+import type { FromWorker, ToWorker } from '../src/net/worker/messages';
+
+/**
+ * An in-process stand-in for the sim worker: messages cross through structuredClone (as
+ * postMessage does) and are delivered asynchronously, and the other side runs a real
+ * LocalGameHost, exactly like worker/sim.worker.ts.
+ */
+class FakeWorker implements WorkerPort {
+  listeners: ((e: MessageEvent<FromWorker>) => void)[] = [];
+  private errorListeners: ((e: ErrorEvent) => void)[] = [];
+  host: LocalGameHost | null = null;
+  gameId = -1;
+  received: ToWorker[] = [];
+  terminated = false;
+  clock = 0;
+
+  postMessage(message: ToWorker): void {
+    const copy = structuredClone(message);
+    this.received.push(copy);
+    queueMicrotask(() => this.handle(copy));
+  }
+
+  addEventListener(type: 'message' | 'error', listener: never): void {
+    if (type === 'message') this.listeners.push(listener);
+    else this.errorListeners.push(listener);
+  }
+
+  removeEventListener(type: 'message' | 'error', listener: never): void {
+    if (type === 'message') this.listeners = this.listeners.filter((l) => l !== listener);
+    else this.errorListeners = this.errorListeners.filter((l) => l !== listener);
+  }
+
+  terminate(): void {
+    this.terminated = true;
+  }
+
+  emit(message: FromWorker): void {
+    const copy = structuredClone(message);
+    queueMicrotask(() => {
+      for (const l of this.listeners) l({ data: copy } as MessageEvent<FromWorker>);
+    });
+  }
+
+  crash(message: string): void {
+    for (const l of this.errorListeners) l({ message } as ErrorEvent);
+  }
+
+  /** Mirrors worker/sim.worker.ts. */
+  private handle(message: ToWorker): void {
+    if (message.type === 'START') {
+      this.host?.stop();
+      const id = message.gameId;
+      this.gameId = id;
+      this.host = new LocalGameHost(
+        message.options,
+        (m) => this.emit({ type: 'SERVER', gameId: id, message: m }),
+        () => this.clock,
+      );
+      void this.host.start(simModule, false);
+      return;
+    }
+    if (message.gameId !== this.gameId) return;
+    if (message.type === 'STOP') this.host?.stop();
+    else this.host?.receive(message.message);
+  }
+}
+
+const options = { seed: 'test', displayName: 'Solo', staticWorld: testStaticWorld(), bots: 2 };
+
+describe('LocalGameHost', () => {
+  it('speaks the multiplayer protocol: WELCOME, snapshots with acks, intent results', async () => {
+    const sent: ServerMessage[] = [];
+    let now = 0;
+    const host = new LocalGameHost(
+      options,
+      (m) => sent.push(m),
+      () => now,
+    );
+    await host.start(simModule, false);
+    expect(sent[0]).toMatchObject({
+      type: 'WELCOME',
+      protocolVersion: PROTOCOL_VERSION,
+      playerId: LOCAL_PLAYER_ID,
+      mode: 'SINGLE_PLAYER',
+      code: null,
+    });
+    const first = sent[1] as SnapshotMessage;
+    expect(first.type).toBe('SNAPSHOT');
+    expect(Object.keys(first.entities)).toHaveLength(3); // player + 2 bots
+
+    const input: ClientMessage = {
+      type: 'INPUT',
+      commands: [{ ...emptyInput(1, 1), moveY: 1 }],
+    };
+    host.receive(input);
+    host.receive({ type: 'INPUT', commands: [{ seq: 'bad' }] as never }); // sanitized away
+    now = 120; // two ticks
+    host.update();
+    const latest = sent.filter((m): m is SnapshotMessage => m.type === 'SNAPSHOT').at(-1)!;
+    expect(latest.tick).toBe(2);
+    expect(latest.ack).toBe(1);
+
+    host.receive({ type: 'INTENT', requestId: 3, intent: { type: 'CHAT', text: 'hi' } });
+    expect(sent.at(-1)).toEqual({
+      type: 'INTENT_RESULT',
+      requestId: 3,
+      ok: false,
+      reason: 'UNSUPPORTED_INTENT',
+    });
+    host.stop();
+    host.update(); // no-op once stopped
+  });
+});
+
+describe('WorkerTransport', () => {
+  it('runs a game through the worker with protocol messages only', async () => {
+    const worker = new FakeWorker();
+    const transport = new WorkerTransport(worker, options);
+    const snapshots: SnapshotMessage[] = [];
+    transport.onSnapshot((m) => snapshots.push(m));
+    const welcome = await transport.connect();
+    expect(welcome).toMatchObject({ type: 'WELCOME', mode: 'SINGLE_PLAYER' });
+    expect(worker.received[0]).toMatchObject({ type: 'START', options: { seed: 'test' } });
+    expect(worker.received.every((m) => m.gameId === worker.gameId)).toBe(true);
+
+    transport.sendInput([{ ...emptyInput(1, 1), moveY: 1 }]);
+    transport.sendInput([]); // nothing sent
+    const results: unknown[] = [];
+    transport.onIntentResult((m) => results.push(m));
+    expect(transport.sendIntent({ type: 'CHAT', text: 'hi' })).toBe(1);
+    await vi.waitFor(() => expect(results).toHaveLength(1));
+    worker.clock = 60;
+    worker.host?.update();
+    await vi.waitFor(() => expect(snapshots.at(-1)?.ack).toBe(1));
+
+    transport.disconnect();
+    transport.disconnect(); // idempotent
+    expect(worker.received.at(-1)).toEqual({ type: 'STOP', gameId: worker.gameId });
+    expect(worker.terminated).toBe(true); // default release
+    expect(worker.listeners).toHaveLength(0);
+  });
+
+  it('reuses a released worker for the next game and ignores the old game’s messages', async () => {
+    const worker = new FakeWorker();
+    const released: WorkerPort[] = [];
+    const first = new WorkerTransport(worker, options, (w) => released.push(w));
+    await first.connect();
+    const oldGame = worker.gameId;
+    first.disconnect();
+    expect(released).toEqual([worker]);
+    expect(worker.terminated).toBe(false);
+
+    const second = new WorkerTransport(worker, options, (w) => released.push(w));
+    const snapshots: SnapshotMessage[] = [];
+    second.onSnapshot((m) => snapshots.push(m));
+    await second.connect();
+    expect(worker.gameId).not.toBe(oldGame);
+    const count = snapshots.length;
+    // A late snapshot from the finished game must not leak into the new one.
+    worker.emit({ type: 'SERVER', gameId: oldGame, message: { ...snapshots[0]!, tick: 999 } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(snapshots).toHaveLength(count);
+    second.disconnect();
+  });
+
+  it('rejects connect when the worker fails, and reports later failures as disconnects', async () => {
+    const worker = new FakeWorker();
+    worker.postMessage = (m) => {
+      if (m.type === 'START') worker.emit({ type: 'FATAL', gameId: m.gameId, message: 'no wasm' });
+    };
+    const transport = new WorkerTransport(worker, options);
+    await expect(transport.connect()).rejects.toMatchObject({ code: 'INTERNAL' });
+
+    const drops: unknown[] = [];
+    transport.onDisconnect((e) => drops.push(e));
+    worker.crash('boom');
+    expect(drops).toHaveLength(1);
+  });
+});

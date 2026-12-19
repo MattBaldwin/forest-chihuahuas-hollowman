@@ -5,12 +5,29 @@ import { withKnownIds } from './schema/refs';
 /** Fields every definition has, added by `defineContentType`. */
 type BaseFields<N extends string> = { id: z.ZodType<ContentId & `${N}.${string}`, string> };
 
+/** A problem a collection rule found; `id` names the definition it is about, if any. */
+export interface RuleViolation {
+  readonly id?: string;
+  readonly path?: readonly PropertyKey[];
+  readonly message: string;
+}
+
+export interface ContentTypeOptions<Def> {
+  /**
+   * A rule over every definition of the type together, for invariants no single definition
+   * can check (e.g. "exactly one gore policy per age band"). Runs in `validate()`.
+   */
+  check?(defs: readonly Def[]): readonly RuleViolation[];
+}
+
 export interface ContentType<N extends string = string, S extends z.ZodObject = z.ZodObject> {
   readonly name: N;
   /** Full schema: the author's fields plus `id`. */
   readonly schema: z.ZodObject<S['shape'] & BaseFields<N>>;
   /** Identity helper that type-checks a definition at authoring time. */
   define(def: ContentInput<ContentType<N, S>>): ContentInput<ContentType<N, S>>;
+  /** The type's collection rule, if any (see `ContentTypeOptions.check`). */
+  readonly check?: (defs: readonly unknown[]) => readonly RuleViolation[];
 }
 
 /** The authored (input) shape of a content type. */
@@ -31,6 +48,7 @@ export interface ContentDef {
 export function defineContentType<const N extends string, S extends z.ZodObject>(
   name: N,
   schema: S,
+  options: ContentTypeOptions<z.output<S> & { id: string }> = {},
 ): ContentType<N, S> {
   if (!CONTENT_TYPE_NAME_PATTERN.test(name)) {
     throw new Error(`Content type name "${name}" must be one kebab-case segment`);
@@ -42,7 +60,8 @@ export function defineContentType<const N extends string, S extends z.ZodObject>
     message: `ID must start with "${name}."`,
   }) as unknown as BaseFields<N>['id'];
   const full = schema.extend({ id }) as ContentType<N, S>['schema'];
-  return { name, schema: full, define: (def) => def };
+  const check = options.check as ContentType['check'];
+  return { name, schema: full, define: (def) => def, ...(check ? { check } : {}) };
 }
 
 export type ContentIssueKind =
@@ -51,7 +70,9 @@ export type ContentIssueKind =
   | 'DUPLICATE_ID'
   | 'MISSING_ID'
   | 'SCHEMA'
-  | 'DANGLING_REFERENCE';
+  | 'DANGLING_REFERENCE'
+  /** A content type's collection rule (`ContentTypeOptions.check`) failed. */
+  | 'RULE';
 
 export interface ContentIssue {
   readonly kind: ContentIssueKind;
@@ -153,7 +174,10 @@ export class ContentRegistry {
     return this;
   }
 
-  /** Check every reference between definitions. Returns the problems found (empty when valid). */
+  /**
+   * Check every reference between definitions, then every content type's collection rule.
+   * Returns the problems found (empty when valid).
+   */
   validate(): ContentIssue[] {
     const known = new Map([...this.defs.keys()].map((id) => [id, contentTypeOf(id)]));
     const issues: ContentIssue[] = [];
@@ -164,6 +188,17 @@ export class ContentRegistry {
         if (!parsed.success) issues.push(...toIssues(id, parsed.error));
       }
     });
+    for (const type of this.types.values()) {
+      if (!type.check) continue;
+      for (const v of type.check(this.all(type.name))) {
+        issues.push({
+          kind: 'RULE',
+          ...(v.id ? { id: v.id } : {}),
+          path: [...(v.path ?? [])],
+          message: `${type.name}: ${v.message}`,
+        });
+      }
+    }
     return issues;
   }
 

@@ -14,3 +14,14 @@ export const SYSTEMS: readonly SystemDef[] = [
   characterMotorSystem,
   physicsStepSystem,
 ];
+
+/**
+ * The systems that move a player, and nothing else. Client-side prediction runs exactly these
+ * for the local player, so predicted movement uses the same code as the authority.
+ */
+export const MOVEMENT_SYSTEMS: readonly SystemDef[] = [
+  inputSystem,
+  playerMovementSystem,
+  characterMotorSystem,
+  physicsStepSystem,
+];

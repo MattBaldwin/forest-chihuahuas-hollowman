@@ -1,3 +1,4 @@
+import type { RigAppearance } from './appearance';
 import type { LocomotionState } from './locomotion';
 import type { PoseOffset } from './crouch-clip';
 
@@ -27,6 +28,8 @@ export interface CharacterRig {
   /** Yaw (radians) that turns the model to face -Z like the sim's yaw 0. */
   facing: number;
   clips: Readonly<Record<LocomotionState, ClipSource>>;
+  /** How this rig shows a player's appearance. */
+  appearance: RigAppearance;
 }
 
 const CROUCH: PoseOffset = {
@@ -54,5 +57,20 @@ export const PLACEHOLDER_RIG: CharacterRig = {
     crouchWalk: { clip: 'Walking', pose: CROUCH },
     jump: { clip: 'Jump', once: true },
     fall: { clip: 'Jump', holdAt: 0.55 },
+  },
+  // The robot has no hair or clothing meshes: it shows skin tone (its grey panels), the
+  // primary clothing colour (its orange shell), height, build and face (expression morphs).
+  appearance: {
+    baseHeight: 1.8,
+    girth: { SLIGHT: 0.9, AVERAGE: 1, STURDY: 1.08, HEAVY: 1.18 },
+    materials: { Grey: 'skin', Main: 'primary', Black: 'secondary' },
+    faces: [
+      {},
+      { Sad: 0.25 },
+      { Surprised: 0.3 },
+      { Angry: 0.3 },
+      { Sad: 0.15, Surprised: 0.2 },
+      { Angry: 0.5 },
+    ],
   },
 };

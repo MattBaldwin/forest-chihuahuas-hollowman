@@ -1,7 +1,16 @@
-import { MAX_PLAYERS, SERVER_TICK_HZ, emptyInput, type InputCommand } from '@fch/protocol';
+import {
+  DEFAULT_APPEARANCE,
+  MAX_HEIGHT_M,
+  MAX_PLAYERS,
+  SERVER_TICK_HZ,
+  buttonsOf,
+  emptyInput,
+  type InputCommand,
+} from '@fch/protocol';
 import { addComponent, addEntity, query } from 'bitecs';
 import { describe, expect, it } from 'vitest';
 import { MAX_QUEUED_INPUTS, MAX_TICKS_PER_STEP, createSim } from '../src/sim';
+import { MAX_INPUT_BACKLOG } from '../src/systems/input';
 import { defineSystem, sortSystems, type SystemDef } from '../src/systems/types';
 
 const DT = 1 / SERVER_TICK_HZ;
@@ -131,10 +140,28 @@ describe('inputs', () => {
     const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
     sim.applyInput('ghost', cmd(1));
     sim.addPlayer('p', { displayName: 'P' });
-    for (let i = 1; i <= MAX_QUEUED_INPUTS + 10; i++) sim.applyInput('p', cmd(i));
+    const sent = MAX_QUEUED_INPUTS + 10;
+    for (let i = 1; i <= sent; i++) sim.applyInput('p', cmd(i));
     sim.tickOnce();
-    expect(sim.lastProcessedInput('p')).toBe(11);
+    // The queue keeps the newest MAX_QUEUED_INPUTS; the backlog bound then skips to the newest few.
+    expect(sim.lastProcessedInput('p')).toBe(sent - MAX_INPUT_BACKLOG + 1);
     expect(sim.lastProcessedInput('ghost')).toBe(0);
+  });
+
+  it('skips a backlog beyond MAX_INPUT_BACKLOG, carrying button presses forward', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    sim.addPlayer('p', { displayName: 'P' });
+    for (let i = 0; i < 5; i++) sim.tickOnce(); // land
+    // A burst of 6 inputs; the 2nd presses jump.
+    for (let i = 1; i <= 6; i++) {
+      sim.applyInput('p', { ...cmd(i), buttons: i === 2 ? buttonsOf('JUMP') : 0 });
+    }
+    sim.tickOnce();
+    expect(sim.lastProcessedInput('p')).toBe(6 - MAX_INPUT_BACKLOG + 1);
+    expect(sim.getPlayerMotion('p')?.vy).toBeGreaterThan(0); // the skipped jump still happened
+    // Within the bound, inputs are applied one per tick as before.
+    sim.tickOnce();
+    expect(sim.lastProcessedInput('p')).toBe(6 - MAX_INPUT_BACKLOG + 2);
   });
 });
 
@@ -238,5 +265,112 @@ describe('determinism', () => {
       return sim.snapshot();
     };
     expect(go()).toEqual(go());
+  });
+});
+
+describe('disconnected players', () => {
+  it('keep their entity and state, stand idle, ignore input, and resume on reconnect', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    const eid = sim.addPlayer('p1', { displayName: 'One' });
+    for (let seq = 1; seq <= 20; seq++) {
+      sim.applyInput('p1', cmd(seq, { moveY: 1, yaw: 0.5 }));
+      sim.tickOnce();
+    }
+    const moving = sim.getPlayerMotion('p1');
+    expect(Math.hypot(moving?.vx ?? 0, moving?.vz ?? 0)).toBeGreaterThan(1);
+    // Queued but not yet applied when the connection drops: must not apply afterwards.
+    sim.applyInput('p1', cmd(21, { moveY: 1 }));
+    sim.events.drain();
+    sim.setPlayerConnected('p1', false);
+    expect(sim.isPlayerConnected('p1')).toBe(false);
+    expect(sim.events.drain()).toEqual([
+      { type: 'PLAYER_DISCONNECTED', tick: sim.tick, playerId: 'p1', entityId: eid },
+    ]);
+    sim.applyInput('p1', cmd(22, { moveY: 1 }));
+    for (let i = 0; i < 40; i++) sim.tickOnce();
+    const idle = sim.getPlayerMotion('p1');
+    expect(idle?.lastSeq).toBe(20);
+    expect(idle?.mode).toBe('IDLE');
+    expect(Math.hypot(idle?.vx ?? 1, idle?.vz ?? 1)).toBeLessThan(1e-3);
+    expect(sim.snapshot().entities[eid]?.player).toMatchObject({
+      playerId: 'p1',
+      displayName: 'One',
+      connected: false,
+    });
+
+    // Same entity, every component kept; input numbering restarts (a fresh page starts at 1).
+    sim.setPlayerConnected('p1', true);
+    expect(sim.events.drain()).toEqual([
+      { type: 'PLAYER_RECONNECTED', tick: sim.tick, playerId: 'p1', entityId: eid },
+    ]);
+    expect(sim.playerEntity('p1')).toBe(eid);
+    const back = sim.getPlayerMotion('p1');
+    expect({ ...back, lastSeq: 20, current: undefined }).toEqual({ ...idle, current: undefined });
+    expect(sim.lastProcessedInput('p1')).toBe(0);
+    sim.applyInput('p1', cmd(1, { moveY: 1 }));
+    sim.tickOnce();
+    expect(sim.lastProcessedInput('p1')).toBe(1);
+    expect(sim.snapshot().entities[eid]?.player?.connected).toBe(true);
+  });
+
+  it('ignores redundant and unknown connection changes', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    sim.addPlayer('p1', { displayName: 'One' });
+    sim.events.drain();
+    sim.setPlayerConnected('p1', true);
+    sim.setPlayerConnected('ghost', false);
+    expect(sim.events.drain()).toEqual([]);
+    expect(sim.isPlayerConnected('ghost')).toBe(false);
+  });
+});
+
+describe('player appearance', () => {
+  it('is part of the player state and snapshot, sanitized, with a default', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    const teen = sim.addPlayer('t', {
+      displayName: 'Teen',
+      appearance: {
+        ...DEFAULT_APPEARANCE,
+        ageBand: 'TEEN',
+        height: 9, // clamped
+        skinTone: '#8D5524', // lower-cased
+        colors: { primary: 'red', secondary: '#112233', accent: '#445566' }, // bad colour → default
+      },
+    });
+    const plain = sim.addPlayer('p', { displayName: 'Plain' });
+    const snap = sim.snapshot();
+    expect(snap.entities[teen]?.player?.appearance).toMatchObject({
+      ageBand: 'TEEN',
+      height: MAX_HEIGHT_M,
+      skinTone: '#8d5524',
+      colors: { primary: DEFAULT_APPEARANCE.colors.primary, secondary: '#112233' },
+    });
+    expect(snap.entities[plain]?.player?.appearance).toEqual(DEFAULT_APPEARANCE);
+    // Kept across a dropped connection like every other component.
+    sim.setPlayerConnected('t', false);
+    sim.setPlayerConnected('t', true);
+    expect(sim.snapshot().entities[teen]?.player?.appearance.ageBand).toBe('TEEN');
+  });
+
+  it('changes a look, keeping the current value for invalid fields', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    const eid = sim.addPlayer('p', {
+      displayName: 'P',
+      appearance: { ...DEFAULT_APPEARANCE, ageBand: 'ELDERLY', skinTone: '#aabbcc' },
+    });
+    sim.setPlayerAppearance('p', {
+      ...DEFAULT_APPEARANCE,
+      ageBand: 'TEEN',
+      skinTone: 'not a colour',
+      hair: { style: 'BUN', color: '#010203' },
+    });
+    expect(sim.snapshot().entities[eid]?.player?.appearance).toMatchObject({
+      ageBand: 'TEEN',
+      skinTone: '#aabbcc',
+      hair: { style: 'BUN', color: '#010203' },
+    });
+    sim.setPlayerAppearance('p', null);
+    expect(sim.snapshot().entities[eid]?.player?.appearance.ageBand).toBe('TEEN');
+    sim.setPlayerAppearance('ghost', DEFAULT_APPEARANCE); // unknown: ignored
   });
 });

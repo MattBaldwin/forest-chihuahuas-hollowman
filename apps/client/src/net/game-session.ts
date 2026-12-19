@@ -1,0 +1,185 @@
+import type { AuthoritativeMotion } from '@fch/sim';
+import type {
+  EntityId,
+  InputCommand,
+  SnapshotMessage,
+  TransformState,
+  WelcomeMessage,
+} from '@fch/protocol';
+import {
+  bindIntentSink,
+  publishEvents,
+  publishGameState,
+  resetGameState,
+} from '../state/game-store';
+import { EntityMirror, type MirrorChanges } from './entity-mirror';
+import { InputSender } from './input-sender';
+import { LocalPrediction, motionFromEntity, type PredictorLike } from './local-prediction';
+import { ServerClock } from './server-clock';
+import type { ConnectionChange, GameTransport, TransportError } from './transport';
+
+export interface GameSessionOptions {
+  /** How far behind the estimated server time remote entities are drawn. */
+  interpolationDelayMs: number;
+  /** Local clock in ms (injectable for tests). */
+  now?: () => number;
+}
+
+/**
+ * One connected game, whatever the transport: feeds snapshots into the entity mirror and the
+ * UI store, sends inputs with resend-until-acked, and gives the renderer an interpolated view.
+ */
+export class GameSession {
+  readonly mirror = new EntityMirror();
+  readonly clock = new ServerClock();
+  inputs = new InputSender();
+  private readonly transport: GameTransport;
+  private readonly options: GameSessionOptions;
+  private readonly now: () => number;
+  private readonly unsubscribe: (() => void)[] = [];
+  private changeListeners = new Set<(changes: MirrorChanges) => void>();
+  private welcomeMessage: WelcomeMessage | null = null;
+  private createPredictor: ((spawn: AuthoritativeMotion) => PredictorLike) | null = null;
+  /** The local player's prediction, once enabled and the player has been seen in a snapshot. */
+  prediction: LocalPrediction | null = null;
+  /** The connection dropped and is being restored; inputs are held back meanwhile. */
+  private reconnectingNow = false;
+
+  constructor(transport: GameTransport, options: GameSessionOptions) {
+    this.transport = transport;
+    this.options = options;
+    this.now = options.now ?? (() => performance.now());
+  }
+
+  /** Connect and start mirroring. Rejects with a `TransportError`. */
+  async start(): Promise<WelcomeMessage> {
+    // Subscribe first: a transport may deliver the first snapshot before connect() resolves.
+    this.unsubscribe.push(
+      this.transport.onSnapshot((m) => this.receiveSnapshot(m)),
+      this.transport.onEvent((m) => publishEvents(m.events)),
+      this.transport.onConnectionChange((c) => this.connectionChanged(c)),
+      this.transport.onLobby((m) => publishGameState({ lobby: m.lobby })),
+    );
+    const welcome = await this.transport.connect();
+    this.welcomeMessage = welcome;
+    bindIntentSink(this.transport);
+    publishGameState({
+      connected: true,
+      localPlayerId: welcome.playerId,
+      localEntityId: welcome.entityId,
+      gameCode: welcome.code,
+    });
+    return welcome;
+  }
+
+  get welcome(): WelcomeMessage | null {
+    return this.welcomeMessage;
+  }
+
+  onChange(listener: (changes: MirrorChanges) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  onDisconnect(listener: (error: TransportError) => void): () => void {
+    const off = this.transport.onDisconnect((error) => {
+      publishGameState({ connected: false, reconnecting: false });
+      listener(error);
+    });
+    this.unsubscribe.push(off);
+    return off;
+  }
+
+  /**
+   * Predict the local player from now on. `create` builds a predictor at the player's
+   * authoritative state; it is called with the next snapshot that contains the player.
+   */
+  enablePrediction(create: (spawn: AuthoritativeMotion) => PredictorLike): void {
+    this.createPredictor = create;
+  }
+
+  get reconnecting(): boolean {
+    return this.reconnectingNow;
+  }
+
+  /**
+   * Apply a newly sampled command locally (prediction), then send the unacknowledged batch.
+   * While reconnecting, the player's character stands idle on the server, so it does here too.
+   */
+  sendInput(command: InputCommand): void {
+    if (this.reconnectingNow) return;
+    this.prediction?.predict(command);
+    this.transport.sendInput(this.inputs.push(command));
+  }
+
+  /** Sim time to draw remote entities at, or null before the first snapshot. */
+  renderTime(): number | null {
+    const serverNow = this.clock.serverNow(this.now());
+    return serverNow === null ? null : serverNow - this.options.interpolationDelayMs;
+  }
+
+  /** An entity's interpolated transform at the current render time. */
+  transform(id: EntityId): TransformState | undefined {
+    const time = this.renderTime();
+    return time === null ? undefined : this.mirror.transformAt(id, time);
+  }
+
+  stop(): void {
+    for (const off of this.unsubscribe.splice(0)) off();
+    this.changeListeners.clear();
+    this.transport.disconnect();
+    this.prediction?.dispose();
+    this.prediction = null;
+    this.createPredictor = null;
+    bindIntentSink(null);
+    resetGameState();
+    this.mirror.clear();
+  }
+
+  private connectionChanged(change: ConnectionChange): void {
+    if (change.state === 'RECONNECTING') {
+      this.reconnectingNow = true;
+      publishGameState({ reconnecting: true });
+      return;
+    }
+    // Same player and entity; the server restarted input numbering and the character may have
+    // moved (pushed, hurt) meanwhile, so start acks and prediction over from its new state.
+    this.reconnectingNow = false;
+    this.welcomeMessage = change.welcome;
+    this.inputs = new InputSender();
+    this.prediction?.dispose();
+    this.prediction = null;
+    publishGameState({
+      reconnecting: false,
+      localPlayerId: change.welcome.playerId,
+      localEntityId: change.welcome.entityId,
+    });
+  }
+
+  private reconcileLocal(ack: number): void {
+    const id = this.welcomeMessage?.entityId;
+    const entity = id === undefined ? undefined : this.mirror.get(id);
+    const motion = entity ? motionFromEntity(entity) : null;
+    if (!motion) return;
+    if (!this.prediction && this.createPredictor) {
+      this.prediction = new LocalPrediction(this.createPredictor(motion));
+    }
+    this.prediction?.reconcile(motion, ack, this.inputs.pending);
+  }
+
+  private receiveSnapshot(message: SnapshotMessage): void {
+    const changes = this.mirror.apply(message);
+    if (this.mirror.tick !== message.tick) return; // stale
+    this.clock.observe(message.timeMs, this.now());
+    this.inputs.ack(message.ack);
+    this.reconcileLocal(message.ack);
+    publishGameState({
+      tick: message.tick,
+      phase: message.phase,
+      entities: this.mirror.toRecord(),
+    });
+    if (changes.added.length > 0 || changes.removed.length > 0) {
+      for (const listener of this.changeListeners) listener(changes);
+    }
+  }
+}
