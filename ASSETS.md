@@ -8,9 +8,10 @@ Write the shipped path in backticks, relative to `apps/client/public/`.
 
 ## Shipped files
 
-| Asset                            | Source                                                    | Author             | License | URL                                                                         |
-| -------------------------------- | --------------------------------------------------------- | ------------------ | ------- | --------------------------------------------------------------------------- |
-| `assets/core/models/lantern.glb` | glTF Sample Assets, "Lantern" (optimized: Meshopt + KTX2) | Microsoft (sbtron) | CC0-1.0 | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern |
+| Asset                                       | Source                                                                           | Author                                             | License | URL                                                                               |
+| ------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------- | ------- | --------------------------------------------------------------------------------- |
+| `assets/core/models/lantern.glb`            | glTF Sample Assets, "Lantern" (optimized: Meshopt + KTX2)                        | Microsoft (sbtron)                                 | CC0-1.0 | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern       |
+| `assets/core/models/player-placeholder.glb` | "RobotExpressive" via three.js examples (placeholder player; optimized: Meshopt) | Tomás Laulhé (Quaternius); modified by Don McCurdy | CC0-1.0 | https://github.com/mrdoob/three.js/tree/r170/examples/models/gltf/RobotExpressive |
 
 ## Fonts
 

@@ -16,6 +16,7 @@
   "dependencies": {
     "@fch/protocol": "workspace:*",
     "@fch/shared": "workspace:*",
+    "@fch/sim": "workspace:*",
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/barlow-semi-condensed": "^5.3.1",
     "@fontsource/im-fell-english": "^5.3.1",

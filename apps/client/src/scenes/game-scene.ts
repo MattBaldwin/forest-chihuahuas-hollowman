@@ -1,21 +1,47 @@
-import { SERVER_TICK_HZ, TICK_SECONDS } from '@fch/protocol';
-import { AmbientLight, Color, DirectionalLight, Fog, PointLight, Scene } from 'three';
+import {
+  MAX_PLAYERS,
+  type MovementMode,
+  SERVER_TICK_HZ,
+  type TransformState,
+  TICK_MS,
+} from '@fch/protocol';
+import type { Sim } from '@fch/sim';
+import {
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  Fog,
+  type Object3D,
+  PointLight,
+  Scene,
+} from 'three';
 import type { GLTF } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
+import { CharacterView, resolveRigClips } from '../characters/character-view';
+import { InterpolationBuffer, lerpTransform } from '../characters/interpolation';
+import { PLACEHOLDER_RIG } from '../characters/rigs';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
-import { createCameraTestWorld, type CameraTestWorld } from './camera-test-world';
+import { botInput } from './test-bots';
+import { createTestWorld, testStaticWorld, type TestWorld } from './test-world';
 import type { ClientScene, SceneServices } from './types';
 
 const LANTERN = 'models/lantern';
-/** Stand-in walk speed for the test scene (m/s); matches the sim's default walk. */
-const TEST_WALK_SPEED = 3.6;
+const LOCAL_ID = 'local';
+
+interface RenderedPlayer {
+  view: CharacterView;
+  buffer: InterpolationBuffer<TransformState>;
+  speed: number;
+  vy: number;
+  mode: MovementMode;
+}
 
 /**
- * In-game scene. For now a camera test scene: a stand-in body walks on test
- * terrain from local input. It is visual only: once the transport and client
- * prediction land, the body follows the sim and the same input commands go to it.
+ * In-game scene. Until the transport lands this is a local test scene: the sim
+ * runs in-process with the local player plus scripted bots (MAX_PLAYERS in
+ * total), and characters render from sim snapshots, interpolated between ticks.
  */
 export function createGameScene({
   renderer,
@@ -24,13 +50,41 @@ export function createGameScene({
   getSettings,
 }: SceneServices): ClientScene {
   const scene = new Scene();
-  const view = new ThirdPersonCamera(undefined, quality.drawDistance);
-  const clock = new TickClock(SERVER_TICK_HZ);
-  let world: CameraTestWorld;
+  const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
+  const players = new Map<string, RenderedPlayer>();
+  let world: TestWorld;
+  let sim: Sim;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
-  const prev = { x: 0, z: 0 };
-  const curr = { x: 0, z: 0 };
+  let rigSource: Object3D;
+  let rigClips: ReturnType<typeof resolveRigClips>;
+  const clock = new TickClock(SERVER_TICK_HZ);
+
+  function spawnView(id: string) {
+    const view = new CharacterView(PLACEHOLDER_RIG, rigSource, rigClips);
+    scene.add(view.root);
+    players.set(id, {
+      view,
+      buffer: new InterpolationBuffer(lerpTransform),
+      speed: 0,
+      vy: 0,
+      mode: 'IDLE',
+    });
+  }
+
+  /** Feed the latest sim state into the interpolation buffers. */
+  function capture() {
+    const snap = sim.snapshot();
+    for (const e of Object.values(snap.entities)) {
+      if (!e.player || !e.transform) continue;
+      const p = players.get(e.player.playerId);
+      if (!p) continue;
+      p.buffer.push(snap.timeMs, e.transform);
+      p.speed = e.velocity ? Math.hypot(e.velocity.x, e.velocity.z) : 0;
+      p.vy = e.velocity?.y ?? 0;
+      p.mode = e.player.movement;
+    }
+  }
 
   return {
     id: 'GAME',
@@ -43,18 +97,40 @@ export function createGameScene({
       moon.position.set(-4, 8, 3);
       scene.add(moon);
 
-      world = createCameraTestWorld();
+      world = createTestWorld();
       scene.add(world.root);
-      view.setCollidables(world.collidables);
+      camera.setCollidables(world.collidables);
 
-      const lantern = await assets.acquire<GLTF>(LANTERN);
+      // Loaded on demand so the sim and its physics WASM stay out of the menu's bundle.
+      const { createSim, initSim } = await import('@fch/sim');
+      await initSim();
+      sim = createSim({
+        seed: 'test-scene',
+        mode: 'SINGLE_PLAYER',
+        staticWorld: testStaticWorld(),
+      });
+
+      const [lantern, rig] = await Promise.all([
+        assets.acquire<GLTF>(LANTERN),
+        assets.acquire<GLTF>(PLACEHOLDER_RIG.asset),
+      ]);
+      rigSource = rig.scene;
+      rigClips = resolveRigClips(PLACEHOLDER_RIG, rig.scene, rig.animations);
+
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, world.heightAt(1.5, -1.5), -1.5);
       scene.add(lantern.scene);
       const lanternLight = new PointLight('#ffb15c', 4, 8, 2);
       lanternLight.position.set(1.5, world.heightAt(1.5, -1.5) + 2.2, -0.9);
       scene.add(lanternLight);
-      stopResize = renderer.onResize((w, h) => view.setAspect(w / h));
+
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        const id = i === 0 ? LOCAL_ID : `bot-${i}`;
+        sim.addPlayer(id, { displayName: id });
+        spawnView(id);
+      }
+      capture();
+      stopResize = renderer.onResize((w, h) => camera.setAspect(w / h));
     },
     enter() {
       input = new PlayerInput(renderer.domElement, getSettings, (s) =>
@@ -63,30 +139,30 @@ export function createGameScene({
     },
     frame({ dt }) {
       if (!input) return;
-      for (let i = clock.advance(dt); i > 0; i--) {
-        const cmd = input.sample(clock.tick);
-        prev.x = curr.x;
-        prev.z = curr.z;
-        const len = Math.hypot(cmd.moveX, cmd.moveY);
-        if (len > 0) {
-          const s = (TEST_WALK_SPEED * TICK_SECONDS) / Math.max(1, len);
-          const fx = -Math.sin(cmd.yaw);
-          const fz = -Math.cos(cmd.yaw);
-          curr.x += (fx * cmd.moveY + -fz * cmd.moveX) * s;
-          curr.z += (fz * cmd.moveY + fx * cmd.moveX) * s;
+      // One input per player per tick, then one sim tick (capped after a stall).
+      const ticks = Math.min(clock.advance(dt), 5);
+      for (let i = 0; i < ticks; i++) {
+        const tick = sim.tick + 1;
+        sim.applyInput(LOCAL_ID, input.sample(tick));
+        for (let b = 1; b < MAX_PLAYERS; b++) sim.applyInput(`bot-${b}`, botInput(b, tick, tick));
+        sim.tickOnce();
+        capture();
+      }
+
+      // Render one tick behind the newest state, between the two that bracket it.
+      const renderTime = sim.timeMs - TICK_MS + clock.alpha * TICK_MS;
+      for (const [id, p] of players) {
+        const t = p.buffer.sample(renderTime);
+        if (!t) continue;
+        p.view.root.position.set(t.x, t.y, t.z);
+        p.view.root.rotation.y = t.yaw;
+        p.view.update({ mode: p.mode, speed: p.speed, vy: p.vy }, dt);
+        if (id === LOCAL_ID) {
+          const { look, aiming, shoulder } = input.state;
+          camera.update({ focus: t, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder }, dt);
         }
       }
-      const x = prev.x + (curr.x - prev.x) * clock.alpha;
-      const z = prev.z + (curr.z - prev.z) * clock.alpha;
-      const y = world.heightAt(x, z);
-      const { look, aiming, shoulder } = input.state;
-      world.player.position.set(x, y + 0.9, z);
-      world.player.rotation.y = look.yaw;
-      view.update(
-        { focus: { x, y, z }, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder },
-        dt,
-      );
-      renderer.render(scene, view.camera);
+      renderer.render(scene, camera.camera);
     },
     exit() {
       input?.dispose();
@@ -95,7 +171,11 @@ export function createGameScene({
     },
     unload() {
       stopResize();
+      for (const p of players.values()) p.view.dispose();
+      players.clear();
+      sim.dispose();
       assets.release(LANTERN);
+      assets.release(PLACEHOLDER_RIG.asset);
       world.dispose();
       scene.clear();
     },

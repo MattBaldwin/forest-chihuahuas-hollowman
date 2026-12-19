@@ -7,6 +7,7 @@ import {
   decodeRaw,
   fitImage,
   halveImage,
+  optimizeAll,
   optimizeModel,
 } from '../src/optimize';
 
@@ -52,5 +53,22 @@ describe('optimizeModel', () => {
         .listExtensionsUsed()
         .map((e) => e.extensionName),
     ).toContain('EXT_meshopt_compression');
+  });
+});
+
+describe('optimizeAll', () => {
+  it('skips source metadata files and copies other files', async () => {
+    const { mkdtemp, mkdir: mk, writeFile, readdir: rd } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join: j } = await import('node:path');
+    const src = await mkdtemp(j(tmpdir(), 'fch-src-'));
+    const out = await mkdtemp(j(tmpdir(), 'fch-out-'));
+    await writeFile(j(src, 'README.md'), '# sources');
+    await writeFile(j(src, 'sources.json'), '[]');
+    await mk(j(src, 'core', 'data'), { recursive: true });
+    await writeFile(j(src, 'core', 'data', 'notes.txt'), 'hi');
+    const results = await optimizeAll(src, out);
+    expect(results.map((r) => r.source)).toEqual([j('core', 'data', 'notes.txt')]);
+    expect((await rd(out)).sort()).toEqual(['core']);
   });
 });

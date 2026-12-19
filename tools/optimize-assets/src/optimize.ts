@@ -147,6 +147,9 @@ export async function optimizeTexture(input: Uint8Array): Promise<Uint8Array> {
 
 export type OutputKind = 'model' | 'texture' | 'copy';
 
+/** Files at the root of `assets-src/` that describe the sources and are never shipped. */
+export const SOURCE_METADATA_FILES: readonly string[] = ['README.md', 'sources.json'];
+
 export function classify(path: string): { kind: OutputKind; outExt: string } {
   const ext = extname(path).toLowerCase();
   if (ext === '.glb' || ext === '.gltf') return { kind: 'model', outExt: '.glb' };
@@ -180,6 +183,7 @@ export async function optimizeAll(
   for await (const file of walk(srcRoot)) {
     const rel = relative(srcRoot, file);
     if (rel.split(/[\\/]/).some((part) => part.startsWith('.'))) continue;
+    if (SOURCE_METADATA_FILES.includes(rel)) continue;
     if (options.filter && !options.filter(rel)) continue;
     const { kind, outExt } = classify(file);
     // .gltf files reference sibling .bin/images; NodeIO.read resolves them.
