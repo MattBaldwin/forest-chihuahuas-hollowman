@@ -9,7 +9,10 @@ import {
   isValidGameCode,
   joinGamePath,
   type GameErrorResponse,
+  type InputCommand,
+  type IntentResultMessage,
   type JoinGameResponse,
+  type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -194,5 +197,51 @@ describe('join endpoint input handling', () => {
       body: JSON.stringify(OPTIONS),
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('GameRoom messages', () => {
+  function forward(seq: number): InputCommand {
+    return { seq, tick: seq, moveX: 0, moveY: 1, yaw: 0, pitch: 0, buttons: 0 };
+  }
+
+  it('sends a full snapshot on join and every tick, with the input ack', async () => {
+    const { room, welcome } = await host();
+    const snapshots: SnapshotMessage[] = [];
+    room.onMessage('SNAPSHOT', (msg: SnapshotMessage) => snapshots.push(msg));
+    await expect.poll(() => snapshots.length).toBeGreaterThan(3);
+    const first = snapshots[0] as SnapshotMessage;
+    expect(first.baseTick).toBeNull();
+    expect(first.entities[welcome.entityId]?.player?.playerId).toBe(welcome.playerId);
+    const ticks = snapshots.map((s) => s.tick);
+    expect(ticks).toEqual([...ticks].sort((a, b) => a - b));
+
+    // Resent batches overlap; the sim applies each seq once, and acks the latest.
+    room.send('INPUT', { type: 'INPUT', commands: [forward(1), forward(2)] });
+    room.send('INPUT', { type: 'INPUT', commands: [forward(2), forward(3)] });
+    await expect.poll(() => snapshots.at(-1)?.ack).toBe(3);
+    const z = snapshots.at(-1)?.entities[welcome.entityId]?.transform?.z ?? 0;
+    const startZ = first.entities[welcome.entityId]?.transform?.z ?? 0;
+    expect(z).toBeLessThan(startZ); // yaw 0 faces -Z
+  });
+
+  it('ignores malformed input', async () => {
+    const { code, room, welcome } = await host();
+    room.send('INPUT', {
+      type: 'INPUT',
+      commands: [{ seq: 'x' }, null, { ...forward(1), moveY: NaN }],
+    });
+    room.send('INPUT', 'garbage');
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(serverRoom(code).game.lastProcessedInput(welcome.playerId)).toBe(0);
+  });
+
+  it('answers every intent so clients never hang', async () => {
+    const { room } = await host();
+    const result = new Promise<IntentResultMessage>((resolve) =>
+      room.onMessage('INTENT_RESULT', (msg: IntentResultMessage) => resolve(msg)),
+    );
+    room.send('INTENT', { type: 'INTENT', requestId: 7, intent: { type: 'CHAT', text: 'hi' } });
+    expect(await result).toMatchObject({ requestId: 7, ok: false, reason: 'UNSUPPORTED_INTENT' });
   });
 });

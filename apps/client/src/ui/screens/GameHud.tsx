@@ -1,5 +1,6 @@
+import { MAX_PLAYERS } from '@fch/protocol';
 import { useApp } from '../app-context';
-import { useGameState } from '../../state/game-store';
+import { selectPlayerCount, useGameState } from '../../state/game-store';
 import { useViewState } from '../../state/view-store';
 import styles from './GameHud.module.css';
 
@@ -7,6 +8,8 @@ import styles from './GameHud.module.css';
 export function GameHud() {
   const goTo = useApp((s) => s.goTo);
   const phase = useGameState((s) => s.phase);
+  const code = useGameState((s) => s.gameCode);
+  const players = useGameState(selectPlayerCount);
   const aiming = useViewState((s) => s.aiming);
   const locked = useViewState((s) => s.pointerLocked);
   return (
@@ -17,6 +20,15 @@ export function GameHud() {
         data-aiming={aiming ? 'true' : 'false'}
         aria-hidden="true"
       />
+      {code && (
+        <div className={styles.code} data-testid="game-code">
+          <span className={styles.codeLabel}>Game code</span>
+          <span className={styles.codeValue}>{code}</span>
+          <span className={styles.codeLabel} data-testid="player-count">
+            {players} / {MAX_PLAYERS} players
+          </span>
+        </div>
+      )}
       {!locked && (
         <div data-testid="lock-hint" className={styles.hint}>
           Click to look around · Right mouse to aim · V to swap shoulder

@@ -1,5 +1,3 @@
-import { createRng } from '@fch/shared';
-import type { StaticWorldData } from '@fch/sim';
 import {
   BoxGeometry,
   ConeGeometry,
@@ -10,6 +8,22 @@ import {
   type Object3D,
   PlaneGeometry,
 } from 'three';
+import {
+  TEST_TRUNK_HEIGHT,
+  TEST_TRUNK_RADIUS,
+  TEST_WALL,
+  TEST_WORLD_SIZE,
+  testTerrainHeight,
+  testTrees,
+} from '@fch/sim/test-arena';
+
+export {
+  TEST_WALL,
+  TEST_WORLD_SIZE,
+  testStaticWorld,
+  testTerrainHeight,
+  testTrees,
+} from '@fch/sim/test-arena';
 
 /**
  * A throwaway test world for the camera and characters: rolling terrain, a stand of trees
@@ -21,63 +35,6 @@ export interface TestWorld {
   collidables: Object3D[];
   heightAt(x: number, z: number): number;
   dispose(): void;
-}
-
-export const TEST_WORLD_SIZE = 80;
-
-export function testTerrainHeight(x: number, z: number): number {
-  return 1.2 * Math.sin(x * 0.15) * Math.cos(z * 0.12) + 0.5 * Math.sin(x * 0.4 + z * 0.3);
-}
-
-export interface TestTree {
-  x: number;
-  z: number;
-}
-
-/** Tree positions for the test world (seeded, so the sim and the renderer agree). */
-export function testTrees(seed = 'camera-test'): TestTree[] {
-  const rng = createRng(seed);
-  const trees: TestTree[] = [];
-  for (let i = 0; i < 70; i++) {
-    const x = rng.float(-35, 35);
-    const z = rng.float(-35, 35);
-    if (Math.hypot(x, z) >= 3) trees.push({ x, z });
-  }
-  return trees;
-}
-
-export const TEST_WALL = { x: 0, z: 5, width: 6, height: 3, depth: 0.4 } as const;
-const TRUNK_HEIGHT = 6;
-const TRUNK_RADIUS = 0.3;
-
-/** The same world as collision data for the sim. */
-export function testStaticWorld(seed = 'camera-test'): StaticWorldData {
-  const cells = TEST_WORLD_SIZE;
-  const heights: number[] = [];
-  const half = TEST_WORLD_SIZE / 2;
-  for (let row = 0; row <= cells; row++) {
-    for (let col = 0; col <= cells; col++) heights.push(testTerrainHeight(col - half, row - half));
-  }
-  return {
-    heightfields: [{ rows: cells, cols: cells, heights, cellSize: 1, centerX: 0, centerZ: 0 }],
-    primitives: [
-      ...testTrees(seed).map((t) => ({
-        shape: { type: 'CYLINDER' as const, halfHeight: TRUNK_HEIGHT / 2, radius: TRUNK_RADIUS },
-        position: { x: t.x, y: testTerrainHeight(t.x, t.z) + TRUNK_HEIGHT / 2 - 0.1, z: t.z },
-      })),
-      {
-        shape: {
-          type: 'BOX' as const,
-          halfExtents: { x: TEST_WALL.width / 2, y: TEST_WALL.height / 2, z: TEST_WALL.depth / 2 },
-        },
-        position: {
-          x: TEST_WALL.x,
-          y: testTerrainHeight(TEST_WALL.x, TEST_WALL.z) + 1.2,
-          z: TEST_WALL.z,
-        },
-      },
-    ],
-  };
 }
 
 export function createTestWorld(seed = 'camera-test'): TestWorld {
@@ -100,12 +57,12 @@ export function createTestWorld(seed = 'camera-test'): TestWorld {
 
   const barkMat = track(new MeshStandardMaterial({ color: '#2b2118' }));
   const leafMat = track(new MeshStandardMaterial({ color: '#16241a' }));
-  const trunkGeo = track(new CylinderGeometry(0.18, TRUNK_RADIUS, TRUNK_HEIGHT, 8));
+  const trunkGeo = track(new CylinderGeometry(0.18, TEST_TRUNK_RADIUS, TEST_TRUNK_HEIGHT, 8));
   const canopyGeo = track(new ConeGeometry(1.8, 5, 8));
   for (const { x, z } of testTrees(seed)) {
     const y = testTerrainHeight(x, z);
     const trunk = new Mesh(trunkGeo, barkMat);
-    trunk.position.set(x, y + TRUNK_HEIGHT / 2 - 0.1, z);
+    trunk.position.set(x, y + TEST_TRUNK_HEIGHT / 2 - 0.1, z);
     const canopy = new Mesh(canopyGeo, leafMat);
     canopy.position.set(x, y + 6, z);
     root.add(trunk, canopy);

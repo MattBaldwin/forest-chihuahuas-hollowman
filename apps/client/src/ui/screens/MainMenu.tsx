@@ -10,6 +10,8 @@ export function MainMenu() {
   const goTo = useApp((s) => s.goTo);
   const joinCode = useApp((s) => s.joinCode);
   const [panel, setPanel] = useState<Panel>(joinCode !== null ? 'JOIN' : 'NONE');
+  const notice = useApp((s) => s.notice);
+  const setNotice = useApp((s) => s.setNotice);
 
   return (
     <div className={styles.root} data-testid="main-menu">
@@ -17,6 +19,14 @@ export function MainMenu() {
         <p className={styles.kicker}>Forest Chihuahuas</p>
         <h1 className={styles.title}>Hollowman</h1>
       </header>
+      {notice && (
+        <div className={styles.notice} role="alert" data-testid="menu-notice">
+          <span>{notice}</span>
+          <button className="btn" onClick={() => setNotice(null)} aria-label="Dismiss">
+            OK
+          </button>
+        </div>
+      )}
       <nav className={styles.nav} aria-label="Main menu">
         <button
           className="btn"
@@ -28,7 +38,8 @@ export function MainMenu() {
         <button
           className="btn"
           data-testid="menu-host"
-          onClick={() => goTo('LOBBY', { host: true })}
+          // Straight into the game until the lobby lands (#20).
+          onClick={() => goTo('GAME', { mode: 'MULTIPLAYER' })}
         >
           Host Game
         </button>
@@ -68,7 +79,7 @@ function JoinPanel() {
     e.preventDefault();
     if (!valid) return;
     setJoinCode(code);
-    goTo('LOBBY', { join: code });
+    goTo('GAME', { mode: 'MULTIPLAYER', code });
   };
 
   return (

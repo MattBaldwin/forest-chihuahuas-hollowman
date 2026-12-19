@@ -18,6 +18,8 @@ function threeDecoders(): Plugin {
 
 export default defineConfig({
   plugins: [react(), threeDecoders()],
+  // One `.env` at the repo root serves every app (client vars are prefixed `VITE_`).
+  envDir: '../..',
   server: { port: 5173, strictPort: true },
   preview: { port: 4173, strictPort: true },
   build: {

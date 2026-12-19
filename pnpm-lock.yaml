@@ -47,6 +47,9 @@ importers:
 
   apps/client:
     dependencies:
+      '@colyseus/sdk':
+        specifier: ^0.18.10
+        version: 0.18.10(@colyseus/core@0.18.30)(typescript@5.9.3)(zod@4.6.7)
       '@fch/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
