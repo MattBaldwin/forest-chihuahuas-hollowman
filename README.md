@@ -1,5 +1,7 @@
 # Forest Chihuahuas: Hollowman
 
+[![CI](https://github.com/MattBaldwin/forest-chihuahuas-hollowman/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MattBaldwin/forest-chihuahuas-hollowman/actions/workflows/ci.yml)
+
 A browser-based, third-person co-op survival horror game for 1–10 players (rated 18+). It is the sequel to _Forest Chihuahuas: The Yard Defender_.
 
 Survive the forest. Build the camp. Earn the chihuahuas. Defeat the Hollowman.
@@ -53,6 +55,12 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 Library packages under `packages/` are internal source packages: their `exports` point at
 `src/index.ts`, and the apps bundle them (Vite for the client, a Node bundle for the server).
 Their `build` task type-checks the source without emitting files.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs `lint`, `typecheck`, `test` and `build` as separate jobs on every
+push to `main` and every pull request. Dependencies are cached by pnpm and task results by
+Turborepo (`.turbo/cache`). A pull request merges only when every job is green.
 
 ## Rules enforced by tooling
 
