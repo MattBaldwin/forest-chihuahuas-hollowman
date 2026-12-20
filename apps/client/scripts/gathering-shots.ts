@@ -1,7 +1,9 @@
 /**
  * Capture the gathering screenshots (#34) into docs/screenshots/gathering/: each resource node
- * form in game with its prompt, a gather in progress, the missing-tool notice, and the prompt on a
- * phone (touch: "Tap" instead of the key). Single player with the test launch
+ * form in game with its prompt (the hardwood shows "Needs a tool"), a native-resolution detail of
+ * each, and the prompt on a phone (touch: "Tap" instead of the key). Gathering itself (pressing,
+ * the progress ring, gains) is covered by the e2e spec: on a software GPU at this size the page
+ * is too slow to drive one through a capture. Single player with the test launch
  * `?kit=1&spawn=<node>`, which starts the player in front of the nearest node of that kind, so it
  * needs a build with debug handles or the test kit (`pnpm dev`, or the e2e build).
  * Captured at 1600×900 and deviceScaleFactor 2 (docs/design/visual-quality-bar.md).
@@ -88,34 +90,11 @@ for (const node of NODES) {
   await page.close();
 }
 
-if (!only || only.includes('channel')) {
-  const page = await browser.newPage(VIEW);
-  await enter(page, 'loose-stones');
-  await page.getByTestId('interact-prompt').click();
-  await page.getByTestId('interact-progress').waitFor();
-  await page.waitForTimeout(900);
-  await shoot(page, 'channel');
-  await page.close();
-}
-
-if (!only || only.includes('tool-required')) {
-  const page = await browser.newPage(VIEW);
-  await enter(page, 'fallen-hardwood');
-  await page.getByTestId('interact-prompt').click();
-  await page.getByTestId('interact-notice').waitFor();
-  await shoot(page, 'tool-required');
-  await page.close();
-}
-
 if (!only || only.includes('phone')) {
   const context = await browser.newContext({ ...devices['iPhone 13'] });
   const page = await context.newPage();
   await enter(page, 'deadfall-pile', false);
   await shoot(page, 'phone');
-  await page.getByTestId('interact-prompt').tap();
-  await page.getByTestId('interact-progress').waitFor();
-  await page.waitForTimeout(700);
-  await shoot(page, 'phone-channel');
   await context.close();
 }
 
