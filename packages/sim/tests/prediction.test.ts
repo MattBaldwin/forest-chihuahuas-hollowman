@@ -60,10 +60,30 @@ describe('Predictor', () => {
 
 describe('prediction convergence (recorded inputs)', () => {
   const recording = recordedSession();
+  /**
+   * Each harness run replays a whole session through the physics (hundreds of ms, several times
+   * that on a loaded CI runner). Tests that compare with a full-precision run share it.
+   */
+  const runs = new Map<string, ReturnType<typeof runPredictionHarness>>();
+  const run = (options: Parameters<typeof runPredictionHarness>[1]) => {
+    const key = JSON.stringify(options);
+    let r = runs.get(key);
+    if (!r) runs.set(key, (r = runPredictionHarness(recording, options)));
+    return r;
+  };
+  const steady = { upTicks: 2, downTicks: 2 };
+  const jittery = {
+    upTicks: 2,
+    downTicks: 1,
+    jitterChance: 0.15,
+    inputLoss: 0.05,
+    settleTicks: 30,
+    seed: 'jitter',
+  };
 
   it('needs no corrections on a steady 150 ms+ link', () => {
     // 2 ticks each way = 200 ms round trip.
-    const r = runPredictionHarness(recording, { upTicks: 2, downTicks: 2 });
+    const r = run(steady);
     expect(r.serverAck).toBe(r.sent);
     expect(max(r.corrections)).toBeLessThan(FLOAT_TOLERANCE_M);
     expect(r.finalError).toBeLessThan(FLOAT_TOLERANCE_M);
@@ -96,8 +116,8 @@ describe('prediction convergence (recorded inputs)', () => {
   });
 
   it('converges through quantized server states with movement and jumps', () => {
-    const plain = runPredictionHarness(recording, { upTicks: 2, downTicks: 2 });
-    const r = runPredictionHarness(recording, { upTicks: 2, downTicks: 2, quantize: true });
+    const plain = run(steady);
+    const r = run({ ...steady, quantize: true });
     expect(r.serverAck).toBe(r.sent);
     expect(r.groundedChanges).toBe(plain.groundedChanges); // no extra landings or take-offs
     // Without MOTION/RESYNC, replaying from 2 mm-rounded states drifts at contacts by up to
@@ -108,10 +128,18 @@ describe('prediction convergence (recorded inputs)', () => {
     expect(r.finalError).toBeLessThan(0.002);
   });
 
+  it('corrects mispredictions from jitter and still converges', () => {
+    const r = run(jittery);
+    expect(r.serverAck).toBe(r.sent);
+    // Late inputs make the server repeat a command for a tick, so some corrections happen;
+    // each stays small enough to smooth rather than snap.
+    expect(max(r.corrections)).toBeLessThan(1);
+    expect(r.finalError).toBeLessThan(FLOAT_TOLERANCE_M);
+  });
+
   it('corrects real mispredictions through quantized server states and converges', () => {
-    const link = { upTicks: 2, downTicks: 1, jitterChance: 0.15, inputLoss: 0.05, settleTicks: 30 };
-    const r = runPredictionHarness(recording, { ...link, seed: 'jitter', quantize: true });
-    const plain = runPredictionHarness(recording, { ...link, seed: 'jitter' });
+    const r = run({ ...jittery, quantize: true });
+    const plain = run(jittery);
     expect(r.serverAck).toBe(r.sent);
     // A resync after each real misprediction, and no more corrections than at full precision.
     expect(r.resyncs).toBeGreaterThan(0);
@@ -120,21 +148,5 @@ describe('prediction convergence (recorded inputs)', () => {
     );
     expect(max(r.corrections)).toBeLessThan(1);
     expect(r.finalError).toBeLessThan(0.002);
-  });
-
-  it('corrects mispredictions from jitter and still converges', () => {
-    const r = runPredictionHarness(recording, {
-      upTicks: 2,
-      downTicks: 1,
-      jitterChance: 0.15,
-      inputLoss: 0.05,
-      settleTicks: 30,
-      seed: 'jitter',
-    });
-    expect(r.serverAck).toBe(r.sent);
-    // Late inputs make the server repeat a command for a tick, so some corrections happen;
-    // each stays small enough to smooth rather than snap.
-    expect(max(r.corrections)).toBeLessThan(1);
-    expect(r.finalError).toBeLessThan(FLOAT_TOLERANCE_M);
   });
 });
