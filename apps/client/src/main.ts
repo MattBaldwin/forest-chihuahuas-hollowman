@@ -1,5 +1,6 @@
 import { ERROR_MESSAGES } from '@fch/protocol';
 import { createThreeAssetManager } from './assets/three-loaders';
+import { zoneBundle } from './assets/zone-bundles';
 import { RenderLoop } from './engine/loop';
 import {
   DEFAULT_QUALITY,
@@ -213,6 +214,10 @@ async function boot(): Promise<void> {
     void import('./scenes/builder-scene');
     void import('./scenes/lobby-scene');
     for (const ref of GAME_SCENE_ASSETS) void assets.acquire(ref).catch(() => undefined);
+    // The camp's ring: the only zone bundle the first playable moment needs (#31). The others
+    // stream in game as the camera nears them.
+    for (const ref of assets.bundleRefs(zoneBundle(1)))
+      void assets.acquire(ref).catch(() => undefined);
   };
   setTimeout(prepareSinglePlayer, 0);
 

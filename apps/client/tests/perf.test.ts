@@ -17,7 +17,11 @@ import {
 } from '../src/engine/perf/bench-path';
 import { resultsText, summarise, type BenchEnvironment } from '../src/engine/perf/bench-results';
 import { benchUrl } from '../src/engine/perf/bench-url';
-import { benchModeFromSearch, standInsFromSearch } from '../src/engine/perf/bench';
+import {
+  benchAtFromSearch,
+  benchModeFromSearch,
+  standInsFromSearch,
+} from '../src/engine/perf/bench';
 import { GpuMemoryTracker, bytesPerTexel, mipChainBytes } from '../src/engine/perf/gpu-memory';
 import { NetMeter, SAMPLE_EVERY, netMeter } from '../src/engine/perf/net-meter';
 import { PerfMonitor } from '../src/engine/perf/perf-monitor';
@@ -96,6 +100,20 @@ describe('benchmark path', () => {
     expect(path.pose(12)).toEqual(new BenchPath({ trail, heightAt }).pose(12));
   });
 
+  it('flies outwards when the trail starts at the clearing’s edge, beyond 22 m (#31)', () => {
+    // Worldgen's trails start at the camp clearing's edge (30 m): the flight must still begin
+    // there and head out, not start at the trail's far end.
+    const fromEdge = Array.from({ length: 80 }, (_, i) => ({ x: 0, z: 30 + i * 10 }));
+    const out = new BenchPath({ trail: fromEdge, heightAt });
+    const r = (t: number) => {
+      const p = out.pose(t).position;
+      return Math.hypot(p.x, p.z);
+    };
+    expect(r(10.01)).toBeCloseTo(30, 0);
+    expect(r(30)).toBeGreaterThan(r(20));
+    expect(r(49.99)).toBeCloseTo(FLIGHT_END_RADIUS, 0);
+  });
+
   it('puts the CI views at the camp and in rings 1–3', () => {
     expect(BENCH_VIEWS).toEqual(['camp', 'ring1', 'ring2', 'ring3']);
     expect(path.view('camp')).toEqual(path.pose(3));
@@ -108,6 +126,11 @@ describe('benchmark path', () => {
   it('reads its mode and load from the URL, under any base path', () => {
     expect(benchModeFromSearch('?bench=1')).toBe('path');
     expect(benchModeFromSearch('?bench=views')).toBe('views');
+    // `?benchAt=` pins the path for same-view captures (#31).
+    expect(benchAtFromSearch('?bench=1&benchAt=24.5')).toBe(24.5);
+    expect(benchAtFromSearch('?bench=1')).toBeNull();
+    expect(benchAtFromSearch('?benchAt=-3')).toBeNull();
+    expect(benchAtFromSearch('?benchAt=')).toBeNull();
     expect(benchModeFromSearch('?stats=1')).toBeNull();
     expect(standInsFromSearch('?bench=1', 'path')).toBe(true);
     expect(standInsFromSearch('?bench=views', 'views')).toBe(false);
@@ -137,6 +160,8 @@ function sample(patch: Partial<FrameSample> = {}): FrameSample {
       textures: 30,
       renderbuffers: 2,
       totalBytes: 166 * MB,
+      bufferBytes: 12 * MB,
+      buffers: 40,
     },
     shadowLights: 1,
     heapBytes: null,
@@ -273,6 +298,9 @@ function fakeGl() {
     deleteRenderbuffer: noop,
     renderbufferStorage: noop,
     renderbufferStorageMultisample: noop,
+    bindBuffer: noop,
+    deleteBuffer: noop,
+    bufferData: noop,
   };
 }
 
@@ -323,6 +351,32 @@ describe('GPU memory tracker', () => {
     expect(tracker.snapshot().textureBytes).toBe(80 * 4 + 16);
     tracker.dispose();
     expect(gl.texStorage2D).toBe(original);
+  });
+
+  it('counts vertex and index buffers apart from the texture total (#31)', () => {
+    const fake = fakeGl();
+    const tracker = new GpuMemoryTracker(fake as unknown as WebGL2RenderingContext);
+    const gl = fake as unknown as WebGL2RenderingContext;
+    const vbo = {} as WebGLBuffer;
+    const ibo = {} as WebGLBuffer;
+    gl.bindBuffer(0x8892, vbo);
+    gl.bufferData(0x8892, new Float32Array(30), 0x88e4); // 120 B
+    gl.bindBuffer(0x8893, ibo);
+    gl.bufferData(0x8893, 64, 0x88e4); // a size
+    gl.bindBuffer(0x8892, vbo);
+    // A re-upload replaces the old size; an offset/length upload counts only that range.
+    (gl.bufferData as (...args: unknown[]) => void)(0x8892, new Float32Array(30), 0x88e4, 0, 10);
+    let snap = tracker.snapshot();
+    expect(snap.bufferBytes).toBe(40 + 64);
+    expect(snap.buffers).toBe(2);
+    expect(snap.totalBytes).toBe(snap.canvasBytes); // buffers stay out of the gated total
+    gl.deleteBuffer(vbo);
+    snap = tracker.snapshot();
+    expect(snap.bufferBytes).toBe(64);
+    // The deleted buffer is unbound: an upload to its target counts nowhere.
+    gl.bufferData(0x8892, 1000, 0x88e4);
+    expect(tracker.snapshot().bufferBytes).toBe(64);
+    tracker.dispose();
   });
 
   it('starts from zero when the context is lost', () => {

@@ -16,7 +16,12 @@ import type { BenchResult } from '../../../apps/client/src/engine/perf/bench-res
 import { QUALITY_LEVELS, type QualityLevel } from '../../../apps/client/src/engine/quality';
 
 export const VIEWPORT = { width: 1920, height: 1080 } as const;
-const LAUNCH_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+const LAUNCH_ARGS = [
+  '--use-angle=swiftshader',
+  '--enable-unsafe-swiftshader',
+  // Unrounded `performance.memory`, for the path's JS heap (#31).
+  '--enable-precise-memory-info',
+];
 
 /** Formats a static host compresses (others ship as they are: already compressed). */
 const COMPRESSIBLE = /\.(js|mjs|css|html|json|svg|wasm|txt|map)(\?|$)|\/$/;
