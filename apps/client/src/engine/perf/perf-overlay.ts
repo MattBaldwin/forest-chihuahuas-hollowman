@@ -1,0 +1,160 @@
+import { FpsCounter, STATS_TOGGLE_KEY } from '../stats';
+import { FRAME_BUDGETS, GLOBAL_BUDGETS, budgetState, type BudgetState } from './budgets';
+import type { FrameSample, PerfMonitor } from './perf-monitor';
+import type { QualityLevel } from '../quality';
+
+const COLORS: Record<BudgetState, string> = { ok: '#9fd39a', warn: '#ffd27a', over: '#ff7b6b' };
+const MB = 1024 * 1024;
+
+/** Smooths noisy per-frame times for display (exponential moving average). */
+class Smoothed {
+  private v: number | null = null;
+  private readonly k: number;
+  constructor(k = 0.1) {
+    this.k = k;
+  }
+  push(x: number): number {
+    this.v = this.v === null ? x : this.v + (x - this.v) * this.k;
+    return this.v;
+  }
+}
+
+function fmtCount(n: number): string {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+  if (n >= 1e4) return `${Math.round(n / 1e3)}k`;
+  return String(Math.round(n));
+}
+
+/** One value coloured against its budget, as HTML (numbers only, so nothing to escape). */
+function judged(text: string, value: number, budget: number): string {
+  return `<span style="color:${COLORS[budgetState(value, budget)]}">${text}</span>`;
+}
+
+/**
+ * Lines of the overlay for one frame sample (pure, unit tested). Times are smoothed by the
+ * caller; counters are exact.
+ */
+export function overlayLines(
+  s: FrameSample,
+  level: QualityLevel,
+  smooth: { fps: number; frameMs: number; cpu: FrameSample['cpu']; gpuMs: number | null },
+  label = '',
+): string[] {
+  const b = FRAME_BUDGETS[level];
+  const cpu = smooth.cpu;
+  const mem = s.gpuMemory;
+  const lines = [
+    `${judged(`${smooth.fps.toFixed(0)} fps · ${smooth.frameMs.toFixed(1)} ms`, smooth.frameMs, b.frameMs)} <span style="opacity:.6">/ ${b.frameMs.toFixed(1)}</span>`,
+    `CPU ${judged(`sim ${cpu.sim.toFixed(2)}`, cpu.sim, b.cpu.sim)} · ${judged(`scene ${cpu.scene.toFixed(2)}`, cpu.scene, b.cpu.scene)} · ${judged(`render ${cpu.render.toFixed(2)}`, cpu.render, b.cpu.render)} · ${judged(`ui ${cpu.ui.toFixed(2)}`, cpu.ui, b.cpu.ui)}`,
+    `GPU ${smooth.gpuMs === null ? 'n/a' : judged(`${smooth.gpuMs.toFixed(2)} ms`, smooth.gpuMs, b.frameMs)}`,
+    `${judged(`${s.drawCalls} draws`, s.drawCalls, b.drawCalls)} / ${b.drawCalls} · ${judged(`${fmtCount(s.triangles)} tris`, s.triangles, b.triangles)} / ${fmtCount(b.triangles)}`,
+    `${judged(`${s.programs} programs`, s.programs, b.programs)} / ${b.programs} · ${judged(`${s.shadowLights} shadow lights`, s.shadowLights, b.shadowLights + (b.localFlashlightShadow ? 1 : 0) + 0.5)}`,
+    `${s.textures} textures · ${s.geometries} geometries · ${
+      mem
+        ? `${judged(`${(mem.totalBytes / MB).toFixed(0)} MB`, mem.totalBytes, b.textureBytes)} / ${b.textureBytes / MB} MB GPU`
+        : 'GPU mem: open with ?stats=1'
+    }`,
+    `heap ${s.heapBytes === null ? 'n/a' : `${(s.heapBytes / MB).toFixed(0)} MB`} · net ↓ ${judged(
+      `${(s.net.downBytesPerSecond / 1024).toFixed(1)}`,
+      s.net.downBytesPerSecond,
+      GLOBAL_BUDGETS.networkDownBytesPerSecond,
+    )} ↑ ${judged(
+      `${(s.net.upBytesPerSecond / 1024).toFixed(1)}`,
+      s.net.upBytesPerSecond,
+      GLOBAL_BUDGETS.networkUpBytesPerSecond,
+    )} KB/s`,
+  ];
+  if (s.simTick) {
+    const t = s.simTick;
+    const top = [...t.systems]
+      .sort((a, c) => c.mean - a.mean)
+      .slice(0, 3)
+      .map((x) => `${x.name} ${x.mean.toFixed(2)}`)
+      .join(' · ');
+    lines.push(
+      `tick ${judged(`${t.mean.toFixed(2)} ms`, t.mean, GLOBAL_BUDGETS.serverTickMs)} p95 ${t.p95.toFixed(2)} · ${top}`,
+    );
+  }
+  lines.push(`<span style="opacity:.6">${level}${label ? ` · ${label}` : ''}</span>`);
+  return lines;
+}
+
+/**
+ * The F3 / `?stats=1` overlay (#156): frame time split by part, GPU time, whole-frame counters,
+ * GPU memory, heap, network and the sim's tick, each coloured against the active preset's
+ * budget (green within, amber above 85%, red over). The DOM is refreshed four times a second.
+ */
+export class PerfOverlay {
+  private readonly el: HTMLDivElement;
+  private readonly fps = new FpsCounter();
+  private readonly frameMs = new Smoothed();
+  private readonly cpu = {
+    sim: new Smoothed(),
+    scene: new Smoothed(),
+    render: new Smoothed(),
+    ui: new Smoothed(),
+    total: new Smoothed(),
+  };
+  private readonly gpu = new Smoothed();
+  private visible = false;
+  private sinceDraw = 0;
+
+  private readonly monitor: PerfMonitor;
+
+  constructor(parent: HTMLElement, monitor: PerfMonitor, visible = false) {
+    this.monitor = monitor;
+    this.el = parent.ownerDocument.createElement('div');
+    this.el.setAttribute('data-testid', 'stats-overlay');
+    this.el.style.cssText =
+      'position:fixed;top:8px;left:8px;z-index:1000;padding:4px 8px;font:12px/1.45 ui-monospace,monospace;color:#cfe3c4;background:rgba(0,0,0,.66);border-radius:4px;pointer-events:none;white-space:pre;max-width:calc(100vw - 16px);overflow:hidden';
+    parent.append(this.el);
+    this.toggle(visible);
+    parent.ownerDocument.addEventListener('keydown', this.onKey);
+  }
+
+  private readonly onKey = (e: KeyboardEvent): void => {
+    if (e.code === STATS_TOGGLE_KEY) {
+      e.preventDefault();
+      this.toggle();
+    }
+  };
+
+  toggle(force?: boolean): void {
+    this.visible = force ?? !this.visible;
+    this.el.style.display = this.visible ? 'block' : 'none';
+    // The monitor measures only while someone is looking (or the benchmark runs).
+    this.monitor.setActive('overlay', this.visible);
+  }
+
+  get isVisible(): boolean {
+    return this.visible;
+  }
+
+  /** Feed the last frame's sample (every frame while visible, so the smoothing stays current). */
+  update(sample: FrameSample | null, level: QualityLevel, label = ''): void {
+    if (!sample || !this.visible) return;
+    const fps = this.fps.frame(sample.frameMs / 1000);
+    const smooth = {
+      fps,
+      frameMs: this.frameMs.push(sample.frameMs),
+      cpu: {
+        sim: this.cpu.sim.push(sample.cpu.sim),
+        scene: this.cpu.scene.push(sample.cpu.scene),
+        render: this.cpu.render.push(sample.cpu.render),
+        ui: this.cpu.ui.push(sample.cpu.ui),
+        total: this.cpu.total.push(sample.cpu.total),
+      },
+      gpuMs: sample.gpuMs === null ? null : this.gpu.push(sample.gpuMs),
+    };
+    this.sinceDraw += sample.frameMs;
+    if (this.sinceDraw < 250) return;
+    this.sinceDraw = 0;
+    this.el.innerHTML = overlayLines(sample, level, smooth, label).join('\n');
+  }
+
+  dispose(): void {
+    this.el.ownerDocument.removeEventListener('keydown', this.onKey);
+    this.el.remove();
+    this.monitor.setActive('overlay', false);
+  }
+}

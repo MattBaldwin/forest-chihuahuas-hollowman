@@ -2,6 +2,8 @@ node_modules/
 dist/
 dist-e2e/
 dist-pages/
+dist-perf/
+tools/perf/out/
 .turbo/
 coverage/
 *.log

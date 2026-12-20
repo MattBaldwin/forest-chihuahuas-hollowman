@@ -6,6 +6,7 @@ import {
 } from '@fch/protocol';
 import { useState, type FormEvent } from 'react';
 import { QUALITY_LEVELS, type QualityLevel } from '../../engine/quality';
+import { benchUrl } from '../../engine/perf/bench-url';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
@@ -198,6 +199,13 @@ function SettingsPanel() {
         onClick={() => reviewContentWarning(true)}
       >
         Content warning (18+)
+      </button>
+      <button
+        className="btn"
+        data-testid="settings-run-benchmark"
+        onClick={() => location.assign(benchUrl(settings.quality))}
+      >
+        Run benchmark
       </button>
     </div>
   );

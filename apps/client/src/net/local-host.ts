@@ -11,7 +11,13 @@ import {
   type IntentResultMessage,
   type ServerMessage,
 } from '@fch/protocol';
-import type { createSim as CreateSim, Sim, StaticWorldData } from '@fch/sim';
+import type {
+  createSim as CreateSim,
+  Sim,
+  StaticWorldData,
+  TickProfiler as TickProfilerClass,
+  TickTimingSummary,
+} from '@fch/sim';
 import type { WorldData } from '@fch/worldgen';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
@@ -34,7 +40,12 @@ export interface LocalGameOptions {
 export interface SimModule {
   initSim(): Promise<void>;
   createSim: typeof CreateSim;
+  /** Present to time ticks (#156); hosts given a `reportTimings` callback use it. */
+  TickProfiler?: typeof TickProfilerClass;
 }
+
+/** Ticks per timing report: one a second. */
+export const TIMING_REPORT_TICKS = SERVER_TICK_HZ;
 
 export const LOCAL_PLAYER_ID = 'local';
 /** Never catch up more than this many ticks at once (after a stall or a background tab). */
@@ -53,15 +64,21 @@ export class LocalGameHost {
   private timer: ReturnType<typeof setInterval> | null = null;
   private last = 0;
   private readonly clock = new TickClock(SERVER_TICK_HZ);
+  private readonly reportTimings: ((timings: TickTimingSummary) => void) | null;
+  private profiler: TickProfilerClass | null = null;
+  private profiling = false;
 
+  /** `reportTimings`, when given, receives the sim's tick timings once a second (#156). */
   constructor(
     options: LocalGameOptions,
     send: (message: ServerMessage) => void,
     now: () => number = () => performance.now(),
+    reportTimings?: (timings: TickTimingSummary) => void,
   ) {
     this.options = options;
     this.send = send;
     this.now = now;
+    this.reportTimings = reportTimings ?? null;
   }
 
   private get bots(): number {
@@ -71,7 +88,12 @@ export class LocalGameHost {
   /** Create the sim and the local player, send WELCOME and a first snapshot, start ticking. */
   async start(simModule: SimModule, autoTick = true): Promise<void> {
     await simModule.initSim();
+    if (this.reportTimings && simModule.TickProfiler) {
+      this.profiler = new simModule.TickProfiler(this.now, TIMING_REPORT_TICKS);
+      this.profiler.enabled = this.profiling;
+    }
     const sim = simModule.createSim({
+      ...(this.profiler ? { profiler: this.profiler } : {}),
       seed: this.options.seed,
       mode: 'SINGLE_PLAYER',
       ...(this.options.world ? { world: this.options.world } : {}),
@@ -121,6 +143,21 @@ export class LocalGameHost {
       sim.tickOnce();
     }
     if (ticks > 0) this.publish();
+    if (this.profiler?.enabled && this.profiler.recorded >= TIMING_REPORT_TICKS) {
+      this.reportTimings?.(this.profiler.summary());
+      this.profiler.reset();
+    }
+  }
+
+  /**
+   * Time the sim's ticks (and report them) only while the page's perf monitor is on (#156).
+   * Off by default: the sim then runs its plain loop with no clock reads.
+   */
+  setProfiling(on: boolean): void {
+    this.profiling = on;
+    if (!this.profiler) return;
+    this.profiler.enabled = on;
+    this.profiler.reset();
   }
 
   /** A message from the client, exactly as the server would receive it. */
