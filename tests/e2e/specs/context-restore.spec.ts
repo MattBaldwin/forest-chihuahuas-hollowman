@@ -30,6 +30,21 @@ async function floorBrightness(page: Page): Promise<number> {
   }, png.toString('base64'));
 }
 
+/**
+ * The floor's brightness averaged over a few samples about 0.4 s apart. The camp's scripted
+ * players carry flashlights (#28), and they and their beams' pools walk through the strip, so a
+ * single frame varies by a quarter or more; the average does not. Textures drawing black would
+ * still take it far below the limit.
+ */
+async function meanFloorBrightness(page: Page, samples = 5): Promise<number> {
+  let sum = 0;
+  for (let i = 0; i < samples; i++) {
+    if (i > 0) await page.waitForTimeout(400);
+    sum += await floorBrightness(page);
+  }
+  return sum / samples;
+}
+
 /** Wait for `n` rendered frames. */
 const frames = (page: Page, n: number) =>
   page.evaluate(
@@ -56,8 +71,12 @@ test('the forest keeps its textures after the WebGL context is lost and restored
   opened.push(page);
   await page.getByTestId('menu-single-player').click();
   await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
+  // Switch the local flashlight off (F) and let its hold pose ease out: its ground pool lands in
+  // the measured strip and moves while the arm comes up, which would swamp what this test checks.
+  await page.keyboard.press('KeyF');
+  await page.waitForTimeout(1500);
   await frames(page, 5);
-  const before = await floorBrightness(page);
+  const before = await meanFloorBrightness(page);
 
   await page.evaluate(() => {
     const gl = document.querySelector('canvas')!.getContext('webgl2')!;
@@ -72,7 +91,7 @@ test('the forest keeps its textures after the WebGL context is lost and restored
   // The texture worker answers, the textures upload again, frames resume.
   await page.waitForTimeout(3000);
   await frames(page, 5);
-  const after = await floorBrightness(page);
+  const after = await meanFloorBrightness(page);
 
   console.info(`[context] floor brightness ${before.toFixed(1)} before, ${after.toFixed(1)} after`);
   expect(before).toBeGreaterThan(3); // the view is not black to begin with
