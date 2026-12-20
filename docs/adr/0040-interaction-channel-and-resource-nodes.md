@@ -1,4 +1,4 @@
-# ADR 0038: A generic interaction channel; resource nodes are worldgen sites with sim state
+# ADR 0040: A generic interaction channel; resource nodes are worldgen sites with sim state
 
 - Status: accepted
 - Date: 2026-12-20

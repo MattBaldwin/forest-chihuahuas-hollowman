@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
 import { InteractionTargets, targetScore } from '../src/scenes/gathering/interaction-targets';
 import { buildNodeGeometry, nodeSurface } from '../src/scenes/gathering/node-geometry';
+import { Vector3 } from 'three';
 import {
   bindIntentSink,
   publishEvents,
@@ -297,6 +298,24 @@ describe('node models', () => {
       // About one unit across (instances scale by the node's size), resting on the ground.
       expect(box.max.x - box.min.x, def.id).toBeLessThan(1.4);
       expect(box.min.y, def.id).toBeGreaterThan(-0.1);
+      g.dispose();
+    }
+  });
+
+  it('winds solid surfaces outwards, so the camera sees the outside of a log, not its far wall', () => {
+    for (const def of defs) {
+      const g = buildNodeGeometry(def);
+      const pos = g.getAttribute('position');
+      const index = g.index!;
+      const solid = g.groups[0]!;
+      // Signed volume of the solid group: positive when its faces point outwards.
+      let volume = 0;
+      const v = [new Vector3(), new Vector3(), new Vector3()];
+      for (let i = solid.start; i < solid.start + solid.count; i += 3) {
+        for (let k = 0; k < 3; k++) v[k]!.fromBufferAttribute(pos, index.getX(i + k));
+        volume += v[0]!.dot(new Vector3().crossVectors(v[1]!, v[2]!)) / 6;
+      }
+      expect(volume, def.id).toBeGreaterThan(0);
       g.dispose();
     }
   });

@@ -7,8 +7,9 @@ export default ResourceNodeType.define({
   verb: 'Gather',
   form: 'WOOD_PILE',
   size: [1.2, 1.8],
-  color: '#5a4330',
-  colorAlt: '#a58a63',
+  color: '#7a6852',
+  colorAlt: '#d4bb92',
+  colorAccent: '#56603a',
   gatherSeconds: 2.5,
   uses: 2,
   yields: [

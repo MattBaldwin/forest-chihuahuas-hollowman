@@ -3,6 +3,7 @@ import {
   DEFAULT_APPEARANCE,
   type EntityId,
   INPUT_BUTTON,
+  type Phase,
   SERVER_TICK_HZ,
   TICK_MS,
 } from '@fch/protocol';
@@ -553,9 +554,14 @@ export function createGameScene({
       }
       if (atmosphere) {
         // A phase change from the authority eases the sky, fog, light and ambience across.
-        const { phase, phaseClock, tick } = gameStore.getState();
-        atmosphere.setPhase(phase);
-        if (phaseClock?.phase === phase) {
+        const { phase: authoritative, phaseClock, tick } = gameStore.getState();
+        // Review captures (#34) can hold the look on one phase (`__FCH_PHASE__`, debug builds).
+        const held = DEBUG_HANDLES
+          ? (window as { __FCH_PHASE__?: Phase }).__FCH_PHASE__
+          : undefined;
+        const phase = held ?? authoritative;
+        atmosphere.setPhase(phase, held !== undefined);
+        if (!held && phaseClock?.phase === phase) {
           atmosphere.catchUp((tick * TICK_MS - phaseClock.startedAtMs) / 1000);
         }
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);

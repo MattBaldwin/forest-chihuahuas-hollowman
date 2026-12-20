@@ -78,6 +78,8 @@ const ResourceNodeType = defineContentType(
     color: HexColor,
     /** A second colour mixed in (bark vs. split wood, rust vs. paint). */
     colorAlt: HexColor.optional(),
+    /** A detail colour: moss on wood, lichen on stone, old paint on scrap, antler on bone. */
+    colorAccent: HexColor.optional(),
     /** Seconds of channelling per gather, before any tool's speed. */
     gatherSeconds: z.number().positive().max(30),
     /** Gathers before the node is spent. */

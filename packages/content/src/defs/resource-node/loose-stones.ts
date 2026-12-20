@@ -7,8 +7,9 @@ export default ResourceNodeType.define({
   verb: 'Gather',
   form: 'STONE_PILE',
   size: [1, 1.6],
-  color: '#6b6a64',
-  colorAlt: '#7d8070',
+  color: '#8f887c',
+  colorAlt: '#6f6c65',
+  colorAccent: '#a3a27c',
   gatherSeconds: 2,
   uses: 2,
   yields: [

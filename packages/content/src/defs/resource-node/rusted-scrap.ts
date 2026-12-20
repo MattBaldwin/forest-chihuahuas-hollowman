@@ -7,8 +7,9 @@ export default ResourceNodeType.define({
   verb: 'Search',
   form: 'SCRAP_HEAP',
   size: [1.4, 2.2],
-  color: '#5e3a24',
-  colorAlt: '#6f6a5e',
+  color: '#94502a',
+  colorAlt: '#6c6a63',
+  colorAccent: '#56604a',
   gatherSeconds: 3,
   uses: 2,
   yields: [

@@ -7,8 +7,9 @@ export default ResourceNodeType.define({
   verb: 'Search',
   form: 'BONE_PILE',
   size: [1.2, 1.8],
-  color: '#b5a98e',
-  colorAlt: '#7c6f58',
+  color: '#e6dcc4',
+  colorAlt: '#a99878',
+  colorAccent: '#6e5a44',
   gatherSeconds: 2.5,
   uses: 2,
   yields: [
