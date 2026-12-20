@@ -12,6 +12,7 @@ import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { presetOptions, profileParams } from './profile';
 import { SoundSettings } from './SoundSettings';
+import { TouchSettings } from '../touch/TouchSettings';
 
 type Panel = 'NONE' | 'JOIN' | 'SETTINGS';
 
@@ -257,6 +258,7 @@ function SettingsPanel({
         />
       </label>
       <SoundSettings />
+      <TouchSettings />
       <button
         className="btn"
         data-testid="settings-content-warning"

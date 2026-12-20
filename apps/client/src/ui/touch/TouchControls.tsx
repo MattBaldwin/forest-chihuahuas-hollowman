@@ -59,7 +59,8 @@ function measure(root: HTMLElement | null, probe: HTMLElement | null): Viewport 
   };
 }
 
-function TouchOverlay() {
+/** The overlay itself, whatever the input mode (tests render it directly). */
+export function TouchOverlay() {
   const rootRef = useRef<HTMLDivElement>(null);
   const probeRef = useRef<HTMLDivElement>(null);
   const baseRef = useRef<HTMLDivElement>(null);
