@@ -1,0 +1,234 @@
+import type { Footprint } from '../engine/contact-shadows';
+import { Matrix4, type Object3D, PropertyBinding, type SkinnedMesh, Vector3 } from 'three';
+
+/**
+ * Ground contact for a skinned character (#198): each frame, after the mixer has posed it, the
+ * model moves up or down so its lowest sole rests on the ground under that sole. The clips are
+ * authored on flat ground for another skeleton, so on its own a pose hovers or sinks a few
+ * centimetres (idle stood 4–7 cm up, a walk dipped 7 cm under), and on a slope one foot would
+ * float. The sim decides where the character is; this only settles the drawn body onto the
+ * terrain it stands on, so it changes no rule.
+ *
+ * Each foot carries two sole points (heel and toe), found once per model from the vertices
+ * skinned to the foot bone. Per frame: two short matrix chains and two ground samples per foot,
+ * and nothing is allocated.
+ */
+
+/** Sole points per foot bone, in the bone's own space, cached per source model. */
+interface Soles {
+  /** Foot bone names, as found in the model. */
+  readonly feet: readonly string[];
+  /** Per foot: heel then toe, in foot-bone space. */
+  readonly points: readonly (readonly [Vector3, Vector3])[];
+}
+
+const cache = new WeakMap<Object3D, Soles | null>();
+
+function findBone(root: Object3D, name: string): Object3D | undefined {
+  return root.getObjectByName(name) ?? root.getObjectByName(PropertyBinding.sanitizeNodeName(name));
+}
+
+/**
+ * Find the sole points of `feet` on a model standing in its rest pose: per foot, the lowest
+ * vertex skinned mostly to it in the back half of the foot (heel) and in the front half (toe).
+ * Null when the model has no skinned vertices on those bones.
+ */
+export function findSoles(model: Object3D, feet: readonly string[]): Soles | null {
+  if (cache.has(model)) return cache.get(model)!;
+  model.updateMatrixWorld(true);
+  const meshes: SkinnedMesh[] = [];
+  model.traverse((o) => {
+    if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh);
+  });
+  for (const mesh of meshes) mesh.skeleton.update();
+  const found: string[] = [];
+  const points: [Vector3, Vector3][] = [];
+  const v = new Vector3();
+  for (const name of feet) {
+    const bone = findBone(model, name);
+    if (!bone) continue;
+    const world: Vector3[] = [];
+    for (const mesh of meshes) {
+      const j = mesh.skeleton.bones.indexOf(bone as never);
+      if (j < 0) continue;
+      const pos = mesh.geometry.getAttribute('position');
+      const idx = mesh.geometry.getAttribute('skinIndex');
+      const wts = mesh.geometry.getAttribute('skinWeight');
+      if (!pos || !idx || !wts) continue;
+      for (let i = 0; i < pos.count; i++) {
+        let best = 0;
+        let bestJoint = -1;
+        for (let k = 0; k < 4; k++) {
+          const w = wts.getComponent(i, k);
+          if (w > best) {
+            best = w;
+            bestJoint = idx.getComponent(i, k);
+          }
+        }
+        if (bestJoint !== j) continue;
+        // Skinned as drawn (the node transform of a glTF skinned mesh is not its vertices').
+        mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld);
+        world.push(v.clone());
+      }
+    }
+    if (world.length < 2) continue;
+    // Along the foot: its bone's +Y axis points from the ankle towards the toes (glTF bones).
+    const along = new Vector3().setFromMatrixColumn(bone.matrixWorld, 1).setY(0).normalize();
+    const reach = world.map((p) => p.dot(along));
+    const mid = (Math.min(...reach) + Math.max(...reach)) / 2;
+    const lowest = (front: boolean) => {
+      let out: Vector3 | null = null;
+      world.forEach((p, i) => {
+        if (reach[i]! >= mid !== front) return;
+        if (!out || p.y < out.y) out = p;
+      });
+      return out ?? world[0]!;
+    };
+    const toLocal = new Matrix4().copy(bone.matrixWorld).invert();
+    points.push([
+      lowest(false).clone().applyMatrix4(toLocal),
+      lowest(true).clone().applyMatrix4(toLocal),
+    ]);
+    found.push(bone.name);
+  }
+  const soles = found.length ? { feet: found, points } : null;
+  cache.set(model, soles);
+  return soles;
+}
+
+/** How far the model may be moved to meet the ground (metres): below and above the sim's y. */
+export const GROUND_REACH = { down: 0.5, up: 0.25 };
+/** How fast the body settles onto a new contact height (1/s). */
+export const GROUND_RATE = 30;
+
+/** Ground under a point, in world metres; `null` means flat at the character's own height. */
+export type GroundAt = ((x: number, z: number) => number) | null;
+
+/** The smallest footprint radius (metres): feet together still cast a body-wide shadow. */
+const FOOTPRINT_MIN_RADIUS = 0.22;
+
+/** One character's ground contact. */
+export class GroundContact {
+  /** The model's current vertical offset (metres). */
+  offset = 0;
+  private readonly feet: Object3D[];
+  private readonly points: readonly (readonly [Vector3, Vector3])[];
+  private readonly m = new Matrix4();
+  private readonly p = new Vector3();
+  private readonly base = new Vector3();
+
+  private constructor(feet: Object3D[], points: readonly (readonly [Vector3, Vector3])[]) {
+    this.feet = feet;
+    this.points = points;
+  }
+
+  /**
+   * Contact for `model` (a clone of `source`, which must stand in its rest pose), or null when
+   * the rig has no feet to stand on.
+   */
+  static create(source: Object3D, model: Object3D, feet: readonly string[]): GroundContact | null {
+    const soles = findSoles(source, feet);
+    if (!soles) return null;
+    const bones = soles.feet.map((n) => model.getObjectByName(n));
+    if (bones.some((b) => !b)) return null;
+    return new GroundContact(bones as Object3D[], soles.points);
+  }
+
+  /** Every node's local matrix up to the scene, multiplied (the world matrix as of now). */
+  private worldOf(node: Object3D, out: Matrix4): Matrix4 {
+    out.identity();
+    for (let n: Object3D | null = node; n; n = n.parent) {
+      n.updateMatrix();
+      out.premultiply(n.matrix);
+    }
+    return out;
+  }
+
+  /**
+   * The lowest sole's height above the ground under it, as posed now (metres; negative: below
+   * it). For tests and the debug probe; does not move anything.
+   */
+  clearance(model: Object3D, groundAt: GroundAt): number {
+    return this.gap(model, groundAt) + this.offset;
+  }
+
+  /** The lowest sole's height above the ground with the current offset taken out. */
+  private gap(model: Object3D, groundAt: GroundAt): number {
+    if (!model.parent) return Infinity;
+    // The ground at the character's own position, when there is no terrain to sample.
+    this.worldOf(model.parent, this.m);
+    this.base.setFromMatrixPosition(this.m);
+    let gap = Infinity;
+    for (let f = 0; f < this.feet.length; f++) {
+      this.worldOf(this.feet[f]!, this.m);
+      const pair = this.points[f]!;
+      for (let k = 0; k < 2; k++) {
+        const p = this.p.copy(pair[k]!).applyMatrix4(this.m);
+        const ground = groundAt ? groundAt(p.x, p.z) : this.base.y;
+        const h = p.y - this.offset - ground;
+        if (h < gap) gap = h;
+      }
+    }
+    return gap;
+  }
+
+  /**
+   * Where the feet stand, as posed now, for the contact shadow: the soles' centre, the ground
+   * there, the soles' spread and the lowest sole's height above the ground.
+   */
+  footprint(model: Object3D, groundAt: GroundAt, out: Footprint): Footprint {
+    if (!model.parent) {
+      out.height = Infinity;
+      return out;
+    }
+    this.worldOf(model.parent, this.m);
+    this.base.setFromMatrixPosition(this.m);
+    let n = 0;
+    let cx = 0;
+    let cz = 0;
+    let low = Infinity;
+    for (let f = 0; f < this.feet.length; f++) {
+      this.worldOf(this.feet[f]!, this.m);
+      for (const point of this.points[f]!) {
+        const p = this.p.copy(point).applyMatrix4(this.m);
+        const ground = groundAt ? groundAt(p.x, p.z) : this.base.y;
+        low = Math.min(low, p.y - ground);
+        cx += p.x;
+        cz += p.z;
+        n++;
+      }
+    }
+    out.x = cx / n;
+    out.z = cz / n;
+    // The soles' spread round their centre: the second pass re-reads them (four points).
+    let r = 0;
+    for (let f = 0; f < this.feet.length; f++) {
+      this.worldOf(this.feet[f]!, this.m);
+      for (const point of this.points[f]!) {
+        const p = this.p.copy(point).applyMatrix4(this.m);
+        r = Math.max(r, Math.hypot(p.x - out.x, p.z - out.z));
+      }
+    }
+    out.radius = Math.max(FOOTPRINT_MIN_RADIUS, r);
+    out.ground = groundAt ? groundAt(out.x, out.z) : this.base.y;
+    out.height = low;
+    return out;
+  }
+
+  /**
+   * Settle `model` (whose position this owns) for this frame. `grounded` is false while the
+   * character is in the air: the offset then eases back to zero, so a jump keeps the sim's arc.
+   */
+  update(model: Object3D, grounded: boolean, groundAt: GroundAt, dt: number): void {
+    let target = 0;
+    if (grounded) {
+      const gap = this.gap(model, groundAt);
+      // NaN (no ground there yet) or no feet: stay at the sim's height.
+      if (Number.isFinite(gap))
+        target = Math.min(GROUND_REACH.up, Math.max(-GROUND_REACH.down, -gap));
+    }
+    const k = dt > 0 ? 1 - Math.exp(-GROUND_RATE * dt) : 1;
+    this.offset += (target - this.offset) * k;
+    model.position.y = this.offset;
+  }
+}
