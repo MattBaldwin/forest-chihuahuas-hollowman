@@ -21,6 +21,7 @@ import {
 import { DEBUG_HANDLES } from '../debug';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
+import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
 import {
   castPointShadows,
   type PointSource,
@@ -132,16 +133,17 @@ export function createGameScene({
         o.castShadow = true;
         o.receiveShadow = true;
       });
+      // Every player holds a flashlight; only the local one casts shadows. It goes in the hand
+      // before the fog is applied, so the model shares the fogged program the warm-up compiled.
+      if (lighting) {
+        const flashlight = new PlayerFlashlight(lighting, id === session?.welcome?.entityId);
+        flashlight.attach(view.root);
+        held.set(view, { id, flashlight });
+      }
       castPointShadows(view.root);
       atmosphere?.applyTo(view.root);
       scene.add(view.root);
       views.add(id, view);
-      // Every player holds a flashlight; only the local one casts shadows.
-      if (lighting)
-        held.set(view, {
-          id,
-          flashlight: new PlayerFlashlight(lighting, id === session?.welcome?.entityId),
-        });
     }
   }
 
@@ -233,7 +235,17 @@ export function createGameScene({
       const fx = new Group();
       fx.name = 'lighting';
       scene.add(fx);
-      lighting = new SceneLighting(fx, { quality, groundAt: (x, z) => terrain.heightAt(x, z) });
+      // No GPU: a single real light, the rest fakes (ADR 0021). The end-to-end harness's
+      // `__FCH_FORCE_WARMUP__` asks for the GPU path, so its shader test covers the whole pool.
+      const gpuPath =
+        (DEBUG_HANDLES &&
+          (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__ === true) ||
+        !isSoftwareRenderer(renderer.three);
+      lighting = new SceneLighting(fx, {
+        quality,
+        groundAt: (x, z) => terrain.heightAt(x, z),
+        budget: gpuPath ? undefined : SOFTWARE_LIGHT_BUDGET,
+      });
       const groundY = terrain.heightAt(0, 0);
       campfire = new CampfireView('camp-fire');
       campfire.root.position.set(0, groundY, 0);
@@ -258,7 +270,6 @@ export function createGameScene({
 
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
-      lighting.warmUp(renderer.three, scene, camera.camera);
 
       // Compile every shader the game can need now, behind the loading screen, instead of on
       // first sight mid-play: a character of each body frame (players who join later), and one
@@ -281,11 +292,18 @@ export function createGameScene({
       let warm: Awaited<ReturnType<typeof warmShaders>> | null = null;
       try {
         if (warmUp) {
-          warm = await warmShaders(renderer.three, scene, camera.camera, {
-            extras: standIns.map((v) => v.root),
-            renderFrame: () => look.render(0),
-            target: look.post.sceneTarget,
-          });
+          // Beams, their fake pools and SceneLighting's spare flashlight are hidden until needed
+          // (players usually arrive after this): show them so they never compile mid-play.
+          const hideBeams = lighting.revealForWarmUp();
+          try {
+            warm = await warmShaders(renderer.three, scene, camera.camera, {
+              extras: standIns.map((v) => v.root),
+              renderFrame: () => look.render(0),
+              target: look.post.sceneTarget,
+            });
+          } finally {
+            hideBeams();
+          }
         }
       } finally {
         for (const v of standIns) v.dispose();

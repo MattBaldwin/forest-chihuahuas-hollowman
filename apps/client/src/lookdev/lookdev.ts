@@ -159,6 +159,7 @@ export async function createLookdevWorld(
   scene.add(player.root);
 
   const flashlight = new PlayerFlashlight(lighting, true);
+  flashlight.attach(player.root); // before the fog, so the model's program is the fogged one
 
   fog.applyTo(scene);
 
@@ -170,7 +171,7 @@ export async function createLookdevWorld(
   const sky = new NightSky(preset.drawDistance * 0.9);
   scene.add(sky.mesh);
   const post = new PostPipeline(renderer.three, scene, camera.camera, preset);
-  lighting.warmUp(renderer.three, scene, camera.camera);
+  lighting.warmUp(renderer.three, scene, camera.camera, post.sceneTarget);
   renderer.onResize((w, h) => {
     camera.setAspect(w / h);
     post.setSize(w, h);

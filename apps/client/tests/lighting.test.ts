@@ -9,6 +9,7 @@ import {
   type LightRequest,
   LightPlanner,
   SLOT_HYSTERESIS,
+  SOFTWARE_LIGHT_BUDGET,
 } from '../src/engine/lighting/light-budget';
 import {
   castPointShadows,
@@ -57,6 +58,16 @@ describe('light budget', () => {
     expect(LIGHT_BUDGETS.ULTRA.pointShadowed).toBe(2);
     for (const level of QUALITY_LEVELS)
       expect(LIGHT_BUDGETS[level].spotShadowed).toBeLessThanOrEqual(1);
+  });
+
+  it('keeps one real light for the nearest fire on a software rasterizer, flashlights faked', () => {
+    expect(SOFTWARE_LIGHT_BUDGET).toEqual({ spotShadowed: 0, spot: 0, pointShadowed: 0, point: 1 });
+    const planner = new LightPlanner(SOFTWARE_LIGHT_BUDGET);
+    const local = req({ shape: 'SPOT', pinned: true, wantsShadow: true });
+    const fire = req({ shape: 'POINT', z: 4 });
+    planner.plan([local, fire], 0, 0, 0);
+    expect(local.slot).toBe(-1);
+    expect(fire).toMatchObject({ slot: 0, shadowed: false });
   });
 
   it('gives the local flashlight the shadowed slot and remote ones the nearest plain slots', () => {

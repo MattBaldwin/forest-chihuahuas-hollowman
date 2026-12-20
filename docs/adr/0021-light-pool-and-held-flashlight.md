@@ -33,12 +33,29 @@ and the beam has no "dancing lights".
    whole forest six times per shadowed point light (High went from 355 to 896 draw calls).
    Players, the Hollowman and other objects opt in with `castPointShadows`. The local flashlight's
    single spot shadow still draws everything, so trees shadow the beam.
+
    |                                        | Low | Medium | High | Ultra |
    | -------------------------------------- | --- | ------ | ---- | ----- |
    | Shadowed spot (local flashlight)       | 0   | 1      | 1    | 1     |
    | Plain spots (remote flashlights)       | 3   | 3      | 4    | 6     |
    | Shadowed points (fire, then a torch)   | 0   | 0      | 1    | 2     |
    | Plain points (fire, torches, lanterns) | 2   | 3      | 3    | 4     |
+
+   **No GPU, one light.** On a software rasterizer (SwiftShader, llvmpipe; the check #157 uses
+   to skip its warm-up) `SOFTWARE_LIGHT_BUDGET` replaces the preset's: one plain point light for
+   the nearest fire or lamp, and every flashlight is a fake. three.js unrolls each pooled light
+   into every lit shader, and there the shaders compile on the CPU. With Medium's full pool, the
+   host's first frame in the two-browser smoke test took 1.5 to 2 times as long as on `main`
+   (61 s against a 45 s limit on the CI runner). With one light it is back to `main`'s time. The
+   end-to-end harness's `__FCH_FORCE_WARMUP__` keeps the full pool, so the shader test still
+   covers it.
+
+   Players usually arrive after the loading screen, so `SceneLighting` also keeps a hidden spare
+   beam and flashlight model. The warm-up shows them, with every beam and pool, so their shaders
+   compile behind the loading screen and stay cached for the players' own copies. A held
+   flashlight is attached before the height fog patches the player, so it shares the fogged
+   program.
+
 3. **Fakes beyond the cap.** Every flashlight draws a static, additive, volumetric-looking cone
    (one draw call, no texture or noise). A flashlight with no real light also draws a soft pool
    where its beam meets the ground. Torches and the fire keep their emissive flames.

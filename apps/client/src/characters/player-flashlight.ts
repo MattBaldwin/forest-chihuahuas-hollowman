@@ -35,13 +35,22 @@ export class PlayerFlashlight {
   }
 
   /**
+   * Put the flashlight in the character's hand now. Call when the view is created, so the model
+   * is in the scene when the game compiles its shaders behind the loading screen (#157), not on
+   * the first frame of play. `update` re-binds by itself after a body swap.
+   */
+  attach(root: Object3D): void {
+    const body = root.children[0];
+    if (body) this.hold.bind(body);
+  }
+
+  /**
    * After the character's animation update: pose the hold and aim the light. `root` is the
    * character's root (a `PlayerView.root`); its first child is the current body, so a body
    * swap re-binds. `aim` is the unit direction to point the beam; `yaw` the body's facing.
    */
   update(root: Object3D, aim: Vector3, yaw: number, dt: number): void {
-    const body = root.children[0];
-    if (body) this.hold.bind(body);
+    this.attach(root);
     this.hold.update(aim, yaw, this.source.on, dt, this.lens, this.dir);
     if (!this.hold.bound) {
       // A body without the hold bones: shine from chest height so the light still works.

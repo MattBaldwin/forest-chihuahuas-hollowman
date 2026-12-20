@@ -42,6 +42,10 @@ least 256. Fire, torch and lantern shadows draw only objects opted in with `cast
 (people and the Hollowman), not the forest. These budgets stay within the frame budgets in
 `engine/perf/budgets.ts` (#156), and a test enforces this.
 
+With no usable GPU (a software rasterizer such as SwiftShader), the pool shrinks to one plain point
+light for the nearest fire or lamp, whatever the preset, and every flashlight is drawn with its
+fakes. There each pooled light makes every shader slower to compile on the CPU (ADR 0021).
+
 ### Why these choices
 
 - **The visual quality bar** (`docs/design/visual-quality-bar.md`) sets the floor: from Medium up,

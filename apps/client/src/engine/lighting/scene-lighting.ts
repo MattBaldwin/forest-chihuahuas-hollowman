@@ -9,12 +9,14 @@ import {
   type Texture,
   Vector3,
   type WebGLRenderer,
+  type WebGLRenderTarget,
 } from 'three';
 import { createFlicker } from '../look/flicker';
 import type { LookSettings } from '../look/look-settings';
 import { kelvinToRgb } from '../palette';
 import type { QualityPreset } from '../quality';
 import { createBeamCookie, FlashlightBeam, beamGroundHit } from './flashlight-beam';
+import { createFlashlightModel, type FlashlightModel } from './flashlight-model';
 import { LIGHT_BUDGETS, type LightBudget, LightPlanner, type LightRequest } from './light-budget';
 
 /**
@@ -177,6 +179,14 @@ export class SceneLighting {
   readonly points: PointLight[] = [];
   private readonly planner: LightPlanner;
   private readonly flashlights: FlashlightSource[] = [];
+  /**
+   * A beam and a flashlight model that are never shown, kept for the life of the scene. Players
+   * (and so their flashlights) usually arrive after the loading screen's shader warm-up; these let
+   * the warm-up compile every flashlight shader anyway, and since they are never disposed their
+   * programs stay cached for the players' own copies (#157: no compiles during play).
+   */
+  private readonly spareBeam = new FlashlightBeam();
+  private readonly spareModel: FlashlightModel = createFlashlightModel();
   private readonly sources: PointSource[] = [];
   private readonly requests: LightRequest[] = [];
   private readonly parent: Object3D;
@@ -191,6 +201,10 @@ export class SceneLighting {
     const { quality } = options;
     this.parent = parent;
     this.groundAt = options.groundAt ?? null;
+    this.spareBeam.addTo(parent);
+    this.spareBeam.cone.visible = false;
+    this.spareModel.root.visible = false;
+    parent.add(this.spareModel.root);
     this.budget = options.budget ?? LIGHT_BUDGETS[quality.level];
     this.planner = new LightPlanner(this.budget);
     this.cookie = createBeamCookie();
@@ -288,23 +302,45 @@ export class SceneLighting {
   }
 
   /**
-   * Compile every program the lights and beams can need now, at load, so nothing compiles
-   * mid-game when a beam's fake ground pool first appears. (`compile` skips hidden objects, so the
-   * beams are shown for the call.) Later beams share these programs: same shaders, same lights.
-   * Only the lighting's own objects are compiled, lit by `scene`'s lights; the rest of the scene
-   * is left to the general shader warm-up (#157).
+   * Compile the beam cones' and fake pools' shaders now (behind the loading screen), so a remote
+   * beam's fake pool never compiles mid-play when it first appears. `target` is where the scene is
+   * drawn (the post pipeline's scene target): three.js builds a separate program per output
+   * target (colour space, tone mapping), so compiling for the canvas would warm the wrong one.
    */
-  warmUp(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
-    const shown: boolean[] = [];
-    for (const f of this.flashlights) {
-      shown.push(f.beam.cone.visible, f.beam.pool.visible);
-      f.beam.cone.visible = f.beam.pool.visible = true;
+  warmUp(
+    renderer: WebGLRenderer,
+    scene: Scene,
+    camera: Camera,
+    target: WebGLRenderTarget | null = null,
+  ): void {
+    const hide = this.revealForWarmUp();
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    try {
+      renderer.compile(this.parent, camera, scene);
+    } finally {
+      renderer.setRenderTarget(previous);
+      hide();
     }
-    renderer.compile(this.parent, camera, scene);
-    this.flashlights.forEach((f, i) => {
-      f.beam.cone.visible = shown[i * 2]!;
-      f.beam.pool.visible = shown[i * 2 + 1]!;
-    });
+  }
+
+  /**
+   * Show every beam cone and fake pool so a shader warm-up that draws the scene (#157's
+   * `warmShaders`) compiles them in the exact state play uses. Returns a function that hides them
+   * again. Prefer this to `warmUp` wherever the caller runs a full warm-up frame.
+   */
+  revealForWarmUp(): () => void {
+    const beams = [this.spareBeam, ...this.flashlights.map((f) => f.beam)];
+    const shown = beams.map((b) => [b.cone.visible, b.pool.visible] as const);
+    for (const b of beams) b.cone.visible = b.pool.visible = true;
+    this.spareModel.root.visible = true;
+    return () => {
+      beams.forEach((b, i) => {
+        b.cone.visible = shown[i]![0];
+        b.pool.visible = shown[i]![1];
+      });
+      this.spareModel.root.visible = false;
+    };
   }
 
   /** How many sources a real light draws, and how many only their fakes (for the stats line). */
@@ -413,6 +449,8 @@ export class SceneLighting {
 
   dispose(): void {
     for (const f of this.flashlights) f.beam.dispose();
+    this.spareBeam.dispose();
+    this.spareModel.dispose();
     for (const s of this.spots) {
       s.shadow.map?.dispose();
       s.removeFromParent();

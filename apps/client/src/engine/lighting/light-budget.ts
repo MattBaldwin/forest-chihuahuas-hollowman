@@ -34,6 +34,19 @@ export const LIGHT_BUDGETS: Readonly<Record<QualityLevel, LightBudget>> = {
   ULTRA: { spotShadowed: 1, spot: 6, pointShadowed: 2, point: 4 },
 };
 
+/**
+ * The budget on a software rasterizer (no usable GPU: SwiftShader, llvmpipe), whatever the preset.
+ * There every pooled light is unrolled into every lit shader and compiled on the CPU, which more
+ * than doubles the first frame's stall, so only the nearest fire or lamp gets a real light (as
+ * before the pool existed) and every flashlight is drawn with its fake cone and pool. See ADR 0021.
+ */
+export const SOFTWARE_LIGHT_BUDGET: LightBudget = {
+  spotShadowed: 0,
+  spot: 0,
+  pointShadowed: 0,
+  point: 1,
+};
+
 export const LIGHT_SHAPES = ['SPOT', 'POINT'] as const;
 export type LightShape = (typeof LIGHT_SHAPES)[number];
 
