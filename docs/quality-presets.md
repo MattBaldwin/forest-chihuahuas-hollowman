@@ -27,8 +27,34 @@ pages keep the default.
 | Film grain, vignette                | on               | on               | on             | on             |
 | Sky (gradient, clouds, moon, stars) | on               | on               | on             | on             |
 
-Point-light (fire, torch) and flashlight shadow sizes are derived from the shadow map size by the
-lighting code (#28): half the moon's size.
+### Local lights (#28)
+
+The campfire, flashlights, torches and lanterns are drawn through a fixed pool of lights sized per
+preset (`apps/client/src/engine/lighting/light-budget.ts`; see ADR 0021). The pool never changes
+during play, so no shader variant compiles when players join or switch a flashlight on. Sources
+beyond the pool show only their fakes: the beam cone, a soft ground pool, and the flames.
+
+| Light pool                               | Low | Medium | High | Ultra |
+| ---------------------------------------- | --- | ------ | ---- | ----- |
+| Local flashlight casts shadows           | no  | yes    | yes  | yes   |
+| Remote flashlights with a real spot      | 3   | 3      | 4    | 6     |
+| Campfire casts shadows                   | no  | no     | yes  | yes   |
+| Nearest torch or lantern casts shadows   | no  | no     | no   | yes   |
+| Plain point lights (fire, torches, etc.) | 2   | 3      | 3    | 4     |
+
+Remote flashlights never cast shadows. Spot and point shadow maps are half the moon's size, and at
+least 256. Fire, torch and lantern shadows draw only objects opted in with `castPointShadows`
+(people and the Hollowman), not the forest. These budgets stay within the frame budgets in
+`engine/perf/budgets.ts` (#156), and a test enforces this.
+
+With no usable GPU (a software rasterizer such as SwiftShader), the pool shrinks to one plain point
+light for the nearest fire or lamp, whatever the preset, and every flashlight is drawn with its
+fakes. There each pooled light makes every shader slower to compile on the CPU (ADR 0021). Every
+pixel is shaded on the CPU too, so the effects also use their software tier there: a lighter
+campfire (coarser, no normal maps, smoke column or moon shadows from its parts), beam cones for the
+two nearest flashlights only (every flashlight keeps its ground pool), and coarser held
+flashlights. The benchmark and the stats overlay keep the preset's pool and the full effects, so
+their numbers describe a GPU.
 
 ### Why these choices
 

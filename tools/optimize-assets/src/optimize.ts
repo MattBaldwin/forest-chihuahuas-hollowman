@@ -143,8 +143,23 @@ export async function optimizeModel(
 /** Packed linear data maps (`*-detail.png`): UASTC, not sRGB, for normal-map precision. */
 export const isDataTexture = (path: string) => /-detail\.png$/i.test(path);
 
-export async function optimizeTexture(input: Uint8Array, data = false): Promise<Uint8Array> {
-  if (data) {
+/**
+ * How a standalone texture is encoded, from its file name. Normal maps (`_nor`, `_normal`) hold
+ * vectors, not colours: they are linear and UASTC (RDO and Zstandard), as in models, because
+ * ETC1S blocks them.
+ * Roughness, AO and packed ARM maps (`_rough`, `_ao`, `_arm`) are linear data in ETC1S. Every
+ * other texture is an sRGB colour map in ETC1S. Packed detail maps (`*-detail.png`) are
+ * handled by `optimizeTexture` before this.
+ */
+export function textureEncoding(path: string): { uastc: boolean; srgb: boolean } {
+  const name = path.replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? '';
+  if (/[_-](nor|normal)([_.-]|$)/.test(name)) return { uastc: true, srgb: false };
+  if (/[_-](rough|roughness|ao|arm)([_.-]|$)/.test(name)) return { uastc: false, srgb: false };
+  return { uastc: false, srgb: true };
+}
+
+export async function optimizeTexture(input: Uint8Array, path = ''): Promise<Uint8Array> {
+  if (isDataTexture(path)) {
     return encodeToKTX2(input, {
       isUASTC: true,
       generateMipmap: true,
@@ -156,11 +171,16 @@ export async function optimizeTexture(input: Uint8Array, data = false): Promise<
       imageDecoder: decodeImage,
     });
   }
+  const { uastc, srgb } = textureEncoding(path);
   return encodeToKTX2(input, {
-    isUASTC: false,
+    isUASTC: uastc,
+    // Zstandard over UASTC, with RDO so the blocks compress: three's KTX2Loader decodes it.
+    needSupercompression: uastc,
+    enableRDO: uastc,
+    rdoQualityLevel: 1.5,
     qualityLevel: 160,
     generateMipmap: true,
-    isSetKTX2SRGBTransferFunc: true,
+    isSetKTX2SRGBTransferFunc: srgb,
     imageDecoder: decodeImage,
   });
 }
@@ -220,7 +240,7 @@ export async function optimizeAll(
       await doc.transform(...modelTransforms(options));
       out = await io.writeBinary(doc);
     } else if (kind === 'texture') {
-      out = await optimizeTexture(input, isDataTexture(rel));
+      out = await optimizeTexture(input, rel);
     } else {
       await copyFile(file, output);
       out = input;

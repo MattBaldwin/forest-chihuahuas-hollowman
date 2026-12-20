@@ -2,7 +2,8 @@
  * Texture budgets per asset (#161). A prop is a small object on screen, so its maps are sized to
  * that: at most 512² each, and at most four 512² maps' worth of texels in all (about 1.3 MB of
  * GPU memory with mipmaps at 1 byte per texel, as ETC1S/UASTC transcode to). Characters and
- * standalone textures keep the pipeline's 1024² edge (art-direction asset budgets).
+ * standalone textures keep the pipeline's 1024² edge (art-direction asset budgets), except the
+ * tiling textures of props (`textures/props/`), which take the prop's 512² edge.
  *
  * `pnpm assets:optimize` fits every texture to its asset's edge, and `pnpm assets:check` fails
  * on any shipped asset over its budget.
@@ -24,6 +25,8 @@ const CHARACTER: TextureBudget = {
   label: 'character',
 };
 const TEXTURE: TextureBudget = { maxEdge: 1024, maxTexels: 1024 * 1024, label: 'texture' };
+/** A tiling texture for a prop (under `textures/props/`): a prop's 512² edge, one map per file. */
+const PROP_TEXTURE: TextureBudget = { maxEdge: 512, maxTexels: 512 * 512, label: 'prop texture' };
 
 /**
  * The budget for an asset by its path under `assets/` (e.g. `core/models/lantern.glb`): player
@@ -31,7 +34,8 @@ const TEXTURE: TextureBudget = { maxEdge: 1024, maxTexels: 1024 * 1024, label: '
  */
 export function textureBudget(path: string): TextureBudget {
   const p = path.replace(/\\/g, '/');
-  if (/\.(ktx2|png|jpe?g)$/i.test(p)) return TEXTURE;
+  if (/\.(ktx2|png|jpe?g)$/i.test(p))
+    return /(^|\/)textures\/props\//i.test(p) ? PROP_TEXTURE : TEXTURE;
   if (/(^|\/)(player|creature|chihuahua|hollowman)[-_/]/i.test(p)) return CHARACTER;
   return PROP;
 }

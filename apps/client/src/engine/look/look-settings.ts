@@ -58,7 +58,11 @@ export interface LookSettings {
     twilightAzimuth: number;
   };
   fire: { kelvin: number; intensity: number; radius: number; flicker: number; emberGlow: number };
-  flashlight: { intensity: number; angleDeg: number; range: number; dust: number };
+  /**
+   * The flashlight. `beam` scales the static volumetric-looking cone (0 hides it). There are no
+   * dust motes: owner feedback on #132 asks for a clean beam with nothing moving inside it.
+   */
+  flashlight: { intensity: number; angleDeg: number; range: number; beam: number };
   post: {
     bloomIntensity: number;
     bloomThreshold: number;
@@ -97,7 +101,7 @@ export const DEFAULT_LOOK: LookSettings = {
     twilightAzimuth: Math.PI,
   },
   fire: { kelvin: COLOR_TEMPERATURES.fire, intensity: 22, radius: 9, flicker: 1, emberGlow: 6 },
-  flashlight: { intensity: 2000, angleDeg: 16, range: 30, dust: 0.6 },
+  flashlight: { intensity: 2000, angleDeg: 16, range: 30, beam: 1 },
   post: {
     bloomIntensity: 0.9,
     bloomThreshold: 0.85,

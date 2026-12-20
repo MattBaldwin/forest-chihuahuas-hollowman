@@ -264,6 +264,42 @@
       "kind": "ktx2",
       "bytes": 336384
     },
+    "textures/props/pine-bark-diff": {
+      "url": "/assets/core/textures/props/pine-bark-diff.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 62733
+    },
+    "textures/props/pine-bark-nor": {
+      "url": "/assets/core/textures/props/pine-bark-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 338872
+    },
+    "textures/props/pine-bark-rough": {
+      "url": "/assets/core/textures/props/pine-bark-rough.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 48309
+    },
+    "textures/props/rock-boulder-diff": {
+      "url": "/assets/core/textures/props/rock-boulder-diff.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 63561
+    },
+    "textures/props/rock-boulder-nor": {
+      "url": "/assets/core/textures/props/rock-boulder-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 287481
+    },
+    "textures/props/rock-boulder-rough": {
+      "url": "/assets/core/textures/props/rock-boulder-rough.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 56239
+    },
     "textures/skin-detail": {
       "url": "/assets/core/textures/skin-detail.ktx2",
       "bundle": "core",
@@ -319,6 +355,12 @@
       "textures/eye",
       "textures/hair-detail",
       "textures/leather-detail",
+      "textures/props/pine-bark-diff",
+      "textures/props/pine-bark-nor",
+      "textures/props/pine-bark-rough",
+      "textures/props/rock-boulder-diff",
+      "textures/props/rock-boulder-nor",
+      "textures/props/rock-boulder-rough",
       "textures/skin-detail"
     ]
   }
