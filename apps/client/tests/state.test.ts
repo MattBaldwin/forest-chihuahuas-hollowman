@@ -72,6 +72,8 @@ describe('settings storage', () => {
       parseSettings('{"quality":"ULTRA","mouseSensitivity":3,"invertY":true,"displayName":"Ana"}'),
     ).toEqual({
       quality: 'ULTRA',
+      qualityChosen: true,
+      softwareNoticeDismissed: false,
       mouseSensitivity: 3,
       invertY: true,
       displayName: 'Ana',
@@ -87,6 +89,22 @@ describe('settings storage', () => {
     expect(parseSettings(JSON.stringify({ displayName: 'x'.repeat(99) })).displayName).toHaveLength(
       24,
     );
+  });
+
+  it('tells a chosen quality from a default one (#178)', () => {
+    const parse = (value: object) => parseSettings(JSON.stringify(value));
+    expect(DEFAULT_SETTINGS.qualityChosen).toBe(false);
+    expect(parse({ quality: 'LOW', qualityChosen: false })).toMatchObject({
+      quality: 'LOW',
+      qualityChosen: false,
+    });
+    expect(parse({ quality: 'MEDIUM', qualityChosen: true }).qualityChosen).toBe(true);
+    // Saved before the flag existed: the default was stored whether or not it was picked.
+    expect(parse({ quality: 'MEDIUM' }).qualityChosen).toBe(false);
+    expect(parse({ quality: 'HIGH' }).qualityChosen).toBe(true);
+    expect(parse({ quality: 'POTATO', qualityChosen: true }).qualityChosen).toBe(false);
+    expect(parse({ softwareNoticeDismissed: true }).softwareNoticeDismissed).toBe(true);
+    expect(parse({ softwareNoticeDismissed: 'yes' }).softwareNoticeDismissed).toBe(false);
   });
 
   it('keeps the built look, sanitized, and migrates preset-only settings', () => {

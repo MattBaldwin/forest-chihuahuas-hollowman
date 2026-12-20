@@ -6,6 +6,14 @@ import type { PointerOwner, SceneId } from '../scenes/types';
 
 export interface Settings {
   quality: QualityLevel;
+  /**
+   * True once the player has picked a quality preset in settings. Until then `quality` is only
+   * the default this machine started on (Low on a software renderer, #178) and is re-decided at
+   * every launch.
+   */
+  qualityChosen: boolean;
+  /** The player closed the "no GPU acceleration" notice (#178); it does not come back. */
+  softwareNoticeDismissed: boolean;
   /** Radians of camera rotation per pixel of mouse movement, × 1000. */
   mouseSensitivity: number;
   invertY: boolean;
@@ -37,6 +45,11 @@ export interface AppState {
   settings: Settings;
   /** A message for the main menu, e.g. why joining failed. Cleared when dismissed. */
   notice: string | null;
+  /**
+   * The game started on Low because WebGL runs on a software rasterizer (#178): the menu shows a
+   * one-line notice until the player closes it or picks a preset.
+   */
+  softwareRenderer: boolean;
   /** The params the active scene was entered with (e.g. where the builder returns to). */
   sceneParams: Readonly<Record<string, unknown>>;
 }
@@ -58,6 +71,8 @@ export interface AppActions {
 
 export const DEFAULT_SETTINGS: Settings = {
   quality: 'MEDIUM',
+  qualityChosen: false,
+  softwareNoticeDismissed: false,
   mouseSensitivity: 2.2,
   invertY: false,
   displayName: '',
@@ -75,6 +90,7 @@ export function createAppStore(initial: Partial<AppState> = {}) {
     loading: false,
     joinCode: null,
     notice: null,
+    softwareRenderer: false,
     sceneParams: {},
     settings: DEFAULT_SETTINGS,
     ...initial,
