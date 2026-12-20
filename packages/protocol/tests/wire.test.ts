@@ -13,6 +13,7 @@ import {
   QUANTA,
   RosterTracker,
   RosterView,
+  snapshotFields,
   SnapshotAssembler,
   SnapshotDecoder,
   SnapshotStream,
@@ -31,7 +32,11 @@ import {
   type EntityState,
   type InterestPolicy,
   type PlayerIdentity,
+  type PlayerState,
+  type TransformState,
+  type VelocityState,
   type WireFrame,
+  type WorldItemState,
   type WorldSnapshot,
 } from '../src';
 
@@ -148,6 +153,70 @@ describe('quantization', () => {
     expect(fromWire(toWire(back, 1), ME)).toEqual(back);
   });
 
+  it('carries every snapshot field, on the wire or in the roster (snapshotFields)', () => {
+    // Every field set: `Required` makes a new optional field fail to compile here too.
+    const player = {
+      playerId: 'p1',
+      displayName: 'Ana',
+      appearance: DEFAULT_APPEARANCE,
+      equipment: { MAIN_HAND: 'item.torch' },
+      pitch: 0.25,
+      grounded: true,
+      movement: 'SPRINT',
+      connected: true,
+      stamina: 42.5,
+    } satisfies Required<PlayerState>;
+    const full = {
+      kind: 'PLAYER',
+      transform: { x: 1.5, y: 2, z: -3, yaw: 0.5 } satisfies Required<TransformState>,
+      velocity: { x: 1, y: -2, z: 0.5 } satisfies Required<VelocityState>,
+      player,
+      item: { itemId: 'item.torch', count: 3 } satisfies Required<WorldItemState>,
+    } satisfies Required<EntityState>;
+    const groups = {
+      entity: [full, null],
+      transform: [full.transform, null],
+      velocity: [full.velocity, null],
+      player: [player, null],
+      item: [full.item, null],
+    } as const;
+    const tracker = new RosterTracker();
+    const view = new RosterView();
+    const world: WorldSnapshot = { tick: 7, timeMs: 350, phase: 'NIGHT', entities: { 3: full } };
+    view.apply(tracker.update(world)!);
+    const message = new SnapshotAssembler(view).assemble(
+      new SnapshotDecoder().decode(new SnapshotStream().encode(wireFrame(world), 0)!)!,
+    );
+    const got = message.entities[3]!;
+    expect({ tick: message.tick, timeMs: message.timeMs, phase: message.phase }).toEqual({
+      tick: 7,
+      timeMs: 350,
+      phase: 'NIGHT',
+    });
+    expect(Object.keys(snapshotFields().world).sort()).toEqual(Object.keys(world).sort());
+    const gotGroups: Record<keyof typeof groups, unknown> = {
+      entity: got,
+      transform: got.transform,
+      velocity: got.velocity,
+      player: got.player,
+      item: got.item,
+    };
+    for (const [name, [sent]] of Object.entries(groups)) {
+      const fields = snapshotFields()[name as keyof typeof groups];
+      expect(Object.keys(fields).sort(), name).toEqual(Object.keys(sent).sort());
+      const received = gotGroups[name as keyof typeof groups] as Record<string, unknown>;
+      for (const key of Object.keys(fields)) {
+        expect(received[key], `${name}.${key}`).toBeDefined();
+        const value = (sent as Record<string, unknown>)[key];
+        // Numbers are quantized; everything else arrives as sent.
+        if (typeof value === 'number') expect(received[key]).toBeCloseTo(value, 2);
+        else if (typeof value !== 'object') expect(received[key]).toEqual(value);
+      }
+    }
+    expect(got.player!.equipment).toEqual(player.equipment);
+    expect(got.player!.appearance).toEqual(player.appearance);
+  });
+
   it('wraps yaw into (-PI, PI], never writes -0, and keeps optional fields optional', () => {
     const s: EntityState = { kind: 'PROP', transform: { x: -0.0001, y: 0, z: 0, yaw: -Math.PI } };
     const back = fromWire(toWire(s, 1), undefined);
@@ -190,11 +259,19 @@ class RandomWorld {
   private readonly entities = new Map<number, EntityState>();
   private readonly velocity = new Map<number, { x: number; y: number; z: number; turn: number }>();
   private nextId = 1;
+  /** Freed ids, reused like the sim's ECS does (often the very next spawn). */
+  private readonly freeIds: number[] = [];
+  /** The ticks each id was spawned at: a reused id starts a new life. */
+  private readonly births = new Map<number, number[]>();
+  private readonly kinds: readonly EntityKind[];
+  /** Spawns that took a freed id. */
+  reuses = 0;
   tick = 0;
   phase = 0;
 
   constructor(seed: number, count: number, kinds: readonly EntityKind[] = KINDS) {
     this.random = rng(seed);
+    this.kinds = kinds;
     for (let i = 0; i < count; i++) this.spawn(kinds);
   }
 
@@ -204,7 +281,10 @@ class RandomWorld {
 
   spawn(kinds: readonly EntityKind[] = KINDS): void {
     const r = this.random;
-    const id = this.nextId++;
+    const reuse = this.freeIds.length > 0 && r() < 0.8;
+    const id = reuse ? this.freeIds.pop()! : this.nextId++;
+    if (reuse) this.reuses++;
+    this.births.set(id, [...(this.births.get(id) ?? []), this.tick]);
     const kind = this.pick(kinds);
     const e: EntityState = { kind };
     if (kind !== 'ITEM' || r() < 0.5) {
@@ -229,15 +309,21 @@ class RandomWorld {
     this.velocity.set(id, { x: r() * 6 - 3, y: 0, z: r() * 6 - 3, turn: r() * 0.2 - 0.1 });
   }
 
+  /** When the life `id` had at `tick` began. */
+  bornAt(id: number, tick: number): number {
+    return Math.max(...(this.births.get(id) ?? [0]).filter((t) => t <= tick));
+  }
+
   step(): WorldSnapshot {
     const r = this.random;
     this.tick++;
     if (r() < 0.02) this.phase = (this.phase + 1) % PHASES.length;
-    if (r() < 0.08) this.spawn();
+    if (r() < 0.08) this.spawn(this.kinds);
     for (const [id, e] of this.entities) {
       // Entity 1 stays: tests use it as the viewer.
       if (id !== 1 && r() < 0.01) {
         this.entities.delete(id);
+        this.freeIds.push(id);
         continue;
       }
       const v = this.velocity.get(id)!;
@@ -297,6 +383,8 @@ interface LinkOptions {
   seed: number;
   /** Most ticks a message (either way) can take. */
   maxDelay: number;
+  /** Fewest ticks a message (either way) takes (default 0). */
+  minDelay?: number;
   /** Chance a snapshot is lost. */
   loss: number;
   /** Chance an ack is lost. */
@@ -305,6 +393,11 @@ interface LinkOptions {
   reconnect: number;
   interest?: InterestPolicy;
   viewer?: number;
+}
+
+function delay(o: LinkOptions, random: () => number): number {
+  const min = o.minDelay ?? 0;
+  return min + Math.floor(random() * (o.maxDelay - min + 1));
 }
 
 /**
@@ -350,7 +443,7 @@ function runLink(
     bytes += message!.length;
     if (random() >= o.loss) {
       // In order, like a WebSocket: a late message holds back the ones after it.
-      lastArrival = Math.max(lastArrival, frame.tick + Math.floor(random() * (o.maxDelay + 1)));
+      lastArrival = Math.max(lastArrival, frame.tick + delay(o, random));
       down.push({ at: lastArrival, bytes: message! });
     }
     for (const m of down) {
@@ -362,7 +455,7 @@ function runLink(
       const source = frames.get(d.tick)!;
       check(d, source.frame, source.snapshot);
       if (random() >= o.ackLoss) {
-        up.push({ at: frame.tick + Math.floor(random() * (o.maxDelay + 1)), tick: d.tick });
+        up.push({ at: frame.tick + delay(o, random), tick: d.tick });
       }
     }
     down = down.filter((m) => m.at > frame.tick);
@@ -378,6 +471,8 @@ describe('snapshot codec', () => {
       { seed: 13, maxDelay: 8, loss: 0.2, ackLoss: 0.2, reconnect: 0 },
       { seed: 14, maxDelay: 4, loss: 0.5, ackLoss: 0.5, reconnect: 0.01 },
       { seed: 15, maxDelay: 40, loss: 0.05, ackLoss: 0.05, reconnect: 0 },
+      // A 2 s round trip.
+      { seed: 16, minDelay: 19, maxDelay: 21, loss: 0.05, ackLoss: 0.05, reconnect: 0 },
     ];
     for (const link of cases) {
       const world = new RandomWorld(link.seed, 40);
@@ -475,6 +570,20 @@ describe('snapshot codec', () => {
     const idle = stream.encode(wireFrame(still), 0)!;
     expect(idle.length).toBeLessThanOrEqual(12); // header + one bit per entity
     expect(first.length).toBeGreaterThan(idle.length * 10);
+  });
+
+  it('keeps sending deltas at a 2 s round trip, not a keyframe every tick', () => {
+    const world = new RandomWorld(17, 40);
+    const link = { seed: 18, minDelay: 19, maxDelay: 21, loss: 0.02, ackLoss: 0.02, reconnect: 0 };
+    const keyframeTicks: number[] = [];
+    const { decoded } = runLink(world, 600, link, (d) => {
+      if (d.keyframe) keyframeTicks.push(d.tick);
+    });
+    expect(decoded).toBeGreaterThan(500);
+    // Until the first ack comes back (one round trip, about 40 ticks) every message stands
+    // alone; after that, deltas only, although each ack is 2 s old when it arrives.
+    expect(keyframeTicks.length).toBeGreaterThan(0);
+    expect(Math.max(...keyframeTicks)).toBeLessThanOrEqual(keyframeTicks[0]! + 45);
   });
 
   it('keyframes on join, when the baseline is too old, and after reset', () => {
@@ -590,6 +699,40 @@ describe('interest management', () => {
     });
   });
 
+  it('never holds back or continues a despawned entity whose id was reused', () => {
+    const dog = (x: number): EntityState => ({
+      kind: 'CHIHUAHUA',
+      transform: { x, y: 0, z: 0, yaw: 0 },
+      velocity: { x: 0, y: 0, z: 0 },
+    });
+    const at = (tick: number, entities: Record<number, EntityState>): WorldSnapshot => ({
+      tick,
+      timeMs: tick * TICK_MS,
+      phase: 'DAY',
+      entities: { 1: player(0), ...entities },
+    });
+    const stream = new SnapshotStream({ viewer: 1, interest: DEFAULT_INTEREST });
+    const decoder = new SnapshotDecoder();
+    const roster = new RosterView();
+    const assembler = new SnapshotAssembler(roster);
+    const send = (w: WorldSnapshot) => stream.encode(wireFrame(w), 0)!;
+    // Entity 5 is a chihuahua 100 m away (updated every 4th tick), then despawns, and its id
+    // goes to a new chihuahua. The client misses the message that removed it.
+    assembler.assemble(decoder.decode(send(at(1, { 5: dog(100) })))!);
+    stream.ack(1);
+    assembler.assemble(decoder.decode(send(at(2, { 5: dog(100) })))!);
+    send(at(3, {})); // lost
+    const t4 = decoder.decode(send(at(4, { 5: dog(-90) })))!;
+    expect(t4.entities.get(5)!.wire.origin).toBe(4); // sent, not held back as the old dog
+    const m4 = assembler.assemble(t4);
+    expect(m4.removed).toEqual([5]); // the mirror drops the old dog first
+    expect(m4.entities[5]!.transform!.x).toBe(-90);
+    // Still on the old baseline, the new dog is sent again: the same entity, not a respawn.
+    const m5 = assembler.assemble(decoder.decode(send(at(5, { 5: dog(-90) })))!);
+    expect(m5.removed).toEqual([]);
+    expect(m5.entities[5]).toBe(m4.entities[5]);
+  });
+
   it('reproduces held-back creatures exactly through loss and reconnects', () => {
     const world = new RandomWorld(71, 30, ['CHIHUAHUA', 'ENEMY', 'PLAYER']);
     const history: WireFrame[] = [];
@@ -615,10 +758,13 @@ describe('interest management', () => {
           if (source) expect(sameWire(got, source)).toBe(true);
           if (got.origin === d.tick) expect(sameWire(got, frame.entities.get(id)!)).toBe(true);
           else held++;
+          // ...and from this entity's life: never a despawned one whose id was reused.
+          expect(got.origin).toBeGreaterThanOrEqual(world.bornAt(id, d.tick));
         }
       },
     );
     expect(held).toBeGreaterThan(100);
+    expect(world.reuses).toBeGreaterThan(5);
   });
 });
 

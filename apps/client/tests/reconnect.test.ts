@@ -235,6 +235,86 @@ describe('ColyseusTransport snapshots', () => {
   });
 });
 
+describe('ColyseusTransport exact motion and versions', () => {
+  function world(tick: number, x: number): WorldSnapshot {
+    return {
+      tick,
+      timeMs: tick * TICK_MS,
+      phase: 'DAY',
+      entities: {
+        1: {
+          kind: 'PLAYER',
+          transform: { x, y: 0, z: 0, yaw: 0 },
+          velocity: { x: 0, y: 0, z: 0 },
+          player: {
+            playerId: 'me',
+            displayName: 'Me',
+            appearance: DEFAULT_APPEARANCE,
+            pitch: 0,
+            grounded: true,
+            movement: 'IDLE',
+            connected: true,
+            stamina: 100,
+          },
+        },
+      },
+    };
+  }
+  const motion = (x: number) => ({
+    x,
+    y: 0,
+    z: 0,
+    yaw: 0,
+    pitch: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    grounded: true,
+    stamina: 100,
+  });
+
+  it('attaches an exact MOTION to the snapshot of its tick, and sends RESYNC on request', async () => {
+    const room = new FakeRoom();
+    const transport = transportWith(room);
+    const got: SnapshotMessage[] = [];
+    transport.onSnapshot((m) => got.push(m));
+    await connected(room, transport);
+    const stream = new SnapshotStream({ viewer: 1 });
+    const roster = new RosterTracker();
+    room.deliver('ROSTER', roster.update(world(1, 0.123456789)));
+    room.deliver('MOTION', { type: 'MOTION', tick: 1, motion: motion(0.123456789) });
+    room.deliver('SNAPSHOT', stream.encode(wireFrame(world(1, 0.123456789)), 0));
+    room.deliver('SNAPSHOT', stream.encode(wireFrame(world(2, 0.2)), 0));
+    expect(got[0]?.motion?.x).toBe(0.123456789); // exact, not rounded to 1/512 m
+    expect(got[0]?.entities[1]?.transform?.x).not.toBe(0.123456789);
+    expect(got[1]?.motion).toBeUndefined(); // only for its own tick
+    transport.requestResync();
+    expect(room.sent.filter(([type]) => type === 'RESYNC')).toEqual([
+      ['RESYNC', { type: 'RESYNC' }],
+    ]);
+    transport.disconnect();
+  });
+
+  it('ends the game once with VERSION_MISMATCH when snapshots use another wire format', async () => {
+    const room = new FakeRoom();
+    const transport = transportWith(room);
+    const drops: TransportError[] = [];
+    transport.onDisconnect((e) => drops.push(e));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await connected(room, transport);
+    const stream = new SnapshotStream({ viewer: 1 });
+    for (let tick = 1; tick <= 20; tick++) {
+      const bytes = stream.encode(wireFrame(world(tick, 0)), 0)!;
+      bytes[0] = (bytes[0]! + 1) & 0xff; // a different version byte
+      room.deliver('SNAPSHOT', bytes);
+    }
+    expect(drops.map((e) => e.code)).toEqual(['VERSION_MISMATCH']);
+    expect(room.left).toEqual([true]);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
 describe('ColyseusTransport simulated wire (?netsim=wire)', () => {
   it('delays and drops raw snapshots below the decoder, and the delta chain survives', async () => {
     vi.useFakeTimers();

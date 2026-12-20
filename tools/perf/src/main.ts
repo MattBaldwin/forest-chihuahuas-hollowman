@@ -78,7 +78,7 @@ export function simMeasurements(sim: SimBenchResult, net: NetBenchResult): Measu
     },
     {
       id: 'net.snapshotBytesPerSecond',
-      label: `Downstream per client, ${net.players} players + ${net.chihuahuas} chihuahuas at ${net.rttMs} ms (snapshots ${net.snapshotBytes.mean} B mean × 20 Hz, plus roster)`,
+      label: `Downstream per client, ${net.players} players + ${net.chihuahuas} wandering chihuahuas at ${net.rttMs} ms (snapshots ${net.snapshotBytes.mean} B mean × 20 Hz, plus roster)`,
       value: net.bytesPerSecond,
       budget: GLOBAL_BUDGETS.networkDownBytesPerSecond,
       unit: 'bytes/s',
@@ -152,8 +152,10 @@ async function main(): Promise<void> {
   console.log(`sim: tick mean ${sim.tickMs.mean} ms, p95 ${sim.tickMs.p95} ms`);
   console.log('net: 10 clients, 60 s at 150 ms round trip…');
   const net = await runNetBench();
+  // For comparison only: the benchmark stand-ins' smooth orbit (easy for prediction).
+  const netOrbit = await runNetBench({ chihuahuaMotion: 'orbit' });
   console.log(
-    `net: snapshot mean ${net.snapshotBytes.mean} B, max ${net.snapshotBytes.max} B; ${net.kbps} kbps per client`,
+    `net: snapshot mean ${net.snapshotBytes.mean} B, max ${net.snapshotBytes.max} B; ${net.kbps} kbps per client (orbiting chihuahuas: ${netOrbit.kbps} kbps)`,
   );
   const measurements = simMeasurements(sim, net);
 
@@ -198,7 +200,7 @@ async function main(): Promise<void> {
   const results = checkBudgets(measurements, debt);
   const report = markdownReport(results);
   console.log(`\n${report}\n`);
-  writeJson(join(outDir, 'results.json'), { sim, net, render, results });
+  writeJson(join(outDir, 'results.json'), { sim, net, netOrbit, render, results });
   writeFileSync(join(outDir, 'report.md'), `${report}\n`);
   if (render?.path) writeJson(join(outDir, 'bench-path.json'), cpuSideOnly(render.path));
   if (process.env.GITHUB_STEP_SUMMARY) {
@@ -211,6 +213,7 @@ async function main(): Promise<void> {
       measurements: Object.fromEntries(measurements.map((m) => [m.id, m.value])),
       sim,
       net,
+      netOrbit,
       firstPlayable: render
         ? {
             total: render.firstPlayable.total,

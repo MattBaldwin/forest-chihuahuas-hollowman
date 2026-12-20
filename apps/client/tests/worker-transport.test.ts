@@ -115,9 +115,14 @@ describe('LocalGameHost', () => {
       mode: 'SINGLE_PLAYER',
       code: null,
     });
-    // The whole roster, then a keyframe.
+    // The whole roster, the player's exact motion (for prediction), then a keyframe.
     expect(sent[1]).toMatchObject({ type: 'ROSTER', full: true });
-    expect(sent[2]).toMatchObject({ type: 'SNAPSHOT', bytes: expect.any(Uint8Array) });
+    expect(sent[2]).toMatchObject({
+      type: 'MOTION',
+      tick: 0,
+      motion: { grounded: expect.any(Boolean) },
+    });
+    expect(sent[3]).toMatchObject({ type: 'SNAPSHOT', bytes: expect.any(Uint8Array) });
     const first = decodeAll(sent)[0]!;
     expect(first.keyframe).toBe(true);
     expect(first.entities[(sent[0] as { entityId: number }).entityId]?.player).toMatchObject({
@@ -149,6 +154,15 @@ describe('LocalGameHost', () => {
     expect(latest.tick).toBe(2);
     expect(latest.ack).toBe(1);
     expect(latest.keyframe).toBe(false);
+    // Exact motion is sent again only when the client asks (RESYNC), with the next snapshot.
+    const motions = () => sent.filter((m) => m.type === 'MOTION');
+    expect(motions()).toHaveLength(1);
+    host.receive({ type: 'RESYNC' });
+    now = 180;
+    host.update();
+    expect(motions()).toHaveLength(2);
+    expect(sent.at(-1)).toMatchObject({ type: 'SNAPSHOT' });
+    expect(sent.at(-2)).toMatchObject({ type: 'MOTION', tick: decodeAll(sent).at(-1)!.tick });
 
     host.receive({ type: 'INTENT', requestId: 3, intent: { type: 'CHAT', text: 'hi' } });
     expect(sent.at(-1)).toEqual({
@@ -214,6 +228,12 @@ describe('WorkerTransport', () => {
       ).toBe(true),
     );
     expect(snapshots.at(-1)?.entities[welcome.entityId]?.player?.displayName).toBe('Solo');
+    // The first snapshot carries the exact motion the host sent with it.
+    expect(snapshots[0]?.motion).toMatchObject({ grounded: expect.any(Boolean) });
+    transport.requestResync();
+    await vi.waitFor(() =>
+      expect(worker.received.at(-1)).toMatchObject({ type: 'CLIENT', message: { type: 'RESYNC' } }),
+    );
 
     transport.disconnect();
     transport.disconnect(); // idempotent

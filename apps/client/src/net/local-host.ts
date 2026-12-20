@@ -7,6 +7,7 @@ import {
   SnapshotStream,
   TICK_MS,
   eventsFor,
+  playerMotion,
   sanitizeInputBatch,
   wireFrame,
   type Appearance,
@@ -76,6 +77,9 @@ export class LocalGameHost {
    */
   private stream = new SnapshotStream({ interest: NO_INTEREST });
   private readonly roster = new RosterTracker();
+  /** Send the player's exact motion (`MOTION`) before the next snapshot: at start and on RESYNC. */
+  private resync = true;
+  private entityId: number | undefined;
 
   /** `reportTimings`, when given, receives the sim's tick timings once a second (#156). */
   constructor(
@@ -129,6 +133,7 @@ export class LocalGameHost {
       tick: sim.tick,
     });
     this.stream = new SnapshotStream({ viewer: entityId, interest: NO_INTEREST });
+    this.entityId = entityId;
     this.roster.update(sim.snapshot());
     this.send(this.roster.full());
     this.publish();
@@ -178,6 +183,8 @@ export class LocalGameHost {
     if (!sim) return;
     if (message.type === 'ACK') {
       this.stream.ack(message.tick);
+    } else if (message.type === 'RESYNC') {
+      this.resync = true;
     } else if (message.type === 'INPUT') {
       if (message.ackTick !== undefined) this.stream.ack(message.ackTick);
       for (const cmd of sanitizeInputBatch(message.commands)) sim.applyInput(LOCAL_PLAYER_ID, cmd);
@@ -211,7 +218,17 @@ export class LocalGameHost {
     const roster = this.roster.update(snapshot);
     if (roster) this.send(roster);
     const bytes = this.stream.encode(wireFrame(snapshot), sim.lastProcessedInput(LOCAL_PLAYER_ID));
-    if (bytes) this.send({ type: 'SNAPSHOT', bytes });
+    if (bytes) {
+      const motion =
+        this.resync && this.entityId !== undefined
+          ? playerMotion(snapshot.entities[this.entityId])
+          : null;
+      if (motion) {
+        this.resync = false;
+        this.send({ type: 'MOTION', tick: snapshot.tick, motion });
+      }
+      this.send({ type: 'SNAPSHOT', bytes });
+    }
     // Bots' private events (their inventories) are not the local player's to see.
     const events = eventsFor(sim.events.drain(), LOCAL_PLAYER_ID);
     if (events.length > 0) this.send({ type: 'EVENTS', events });

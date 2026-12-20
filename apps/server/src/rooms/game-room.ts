@@ -15,10 +15,12 @@ import {
   type IntentResultMessage,
   type JoinGameOptions,
   type LobbyMessage,
+  type MotionMessage,
   type RosterMessage,
   type WelcomeMessage,
   type WireFrame,
   type WorldSnapshot,
+  playerMotion,
   wireFrame,
 } from '@fch/protocol';
 import { Lobby, createSim, initSim, type Sim } from '@fch/sim';
@@ -103,6 +105,8 @@ export class GameRoom extends Room {
    * Created on join and reconnect (so the first message is a keyframe), dropped on disconnect.
    */
   private readonly streams = new Map<string, SnapshotStream>();
+  /** Clients that get their player's exact motion with their next snapshot (`MOTION`). */
+  private readonly resync = new Set<string>();
   /** Player identity and looks, sent on change instead of in every snapshot (ADR 0027). */
   private readonly roster = new RosterTracker();
   private readonly tickMetrics = new RoomTickMetrics();
@@ -140,6 +144,10 @@ export class GameRoom extends Room {
       this.onMessage('ACK', (client, message: unknown) =>
         this.streams.get(client.sessionId)?.ack((message as { tick?: unknown } | null)?.tick),
       );
+      // At most one MOTION per client per tick, however often it asks.
+      this.onMessage('RESYNC', (client) => {
+        if (this.streams.has(client.sessionId)) this.resync.add(client.sessionId);
+      });
       GameRoom.createdReporter?.({
         code,
         worldgenMs: Math.round(worldgenMs),
@@ -169,6 +177,7 @@ export class GameRoom extends Room {
    */
   override onDrop(client: Client): void {
     this.streams.delete(client.sessionId);
+    this.resync.delete(client.sessionId);
     this.sim?.setPlayerConnected(client.sessionId, false);
     this.lobby.setConnected(client.sessionId, false);
     this.publishLobby();
@@ -186,6 +195,7 @@ export class GameRoom extends Room {
   /** Left on purpose, or the reconnect window ran out. */
   override onLeave(client: Client): void {
     this.streams.delete(client.sessionId);
+    this.resync.delete(client.sessionId);
     this.sim?.removePlayer(client.sessionId);
     this.lobby.leave(client.sessionId);
     this.publishLobby();
@@ -201,6 +211,7 @@ export class GameRoom extends Room {
     if (entityId === undefined) throw new GameError('INTERNAL');
     const stream = new SnapshotStream({ viewer: entityId });
     this.streams.set(client.sessionId, stream);
+    this.resync.add(client.sessionId); // prediction starts from the exact state
     const welcome: WelcomeMessage = {
       type: 'WELCOME',
       protocolVersion: PROTOCOL_VERSION,
@@ -216,7 +227,7 @@ export class GameRoom extends Room {
     this.publishRoster(snapshot);
     const roster: RosterMessage = this.roster.full();
     client.send(roster.type, roster);
-    this.sendSnapshot(client, wireFrame(snapshot));
+    this.sendSnapshot(client, wireFrame(snapshot), snapshot);
     // A fresh client (join, reconnect, reload) needs its private inventory and equipment once.
     const sync = [sim.inventorySync(client.sessionId), sim.equipmentSync(client.sessionId)].filter(
       (e) => e !== undefined,
@@ -260,7 +271,7 @@ export class GameRoom extends Room {
     this.publishRoster(snapshot);
     // Quantized once; each client's stream then encodes its own delta.
     const frame = wireFrame(snapshot);
-    for (const client of this.clients) this.sendSnapshot(client, frame);
+    for (const client of this.clients) this.sendSnapshot(client, frame, snapshot);
     const events = sim.events.drain();
     if (events.length === 0) return;
     if (events.every((e) => e.audience === undefined)) {
@@ -275,11 +286,20 @@ export class GameRoom extends Room {
     }
   }
 
-  private sendSnapshot(client: Client, frame: WireFrame): void {
+  private sendSnapshot(client: Client, frame: WireFrame, snapshot: WorldSnapshot): void {
     const stream = this.streams.get(client.sessionId);
     if (!stream || !this.sim) return;
     const bytes = stream.encode(frame, this.sim.lastProcessedInput(client.sessionId));
-    if (bytes) client.sendBytes('SNAPSHOT', bytes);
+    if (!bytes) return;
+    if (this.resync.delete(client.sessionId)) {
+      const id = this.sim.playerEntity(client.sessionId);
+      const motion = playerMotion(id === undefined ? undefined : snapshot.entities[id]);
+      if (motion) {
+        const message: MotionMessage = { type: 'MOTION', tick: frame.tick, motion };
+        client.send(message.type, message); // before the snapshot it belongs to
+      }
+    }
+    client.sendBytes('SNAPSHOT', bytes);
   }
 
   /** Untrusted input: sanitized, then queued in the sim, which ignores already-applied seqs. */

@@ -31,8 +31,12 @@ export interface InterestPolicy {
  */
 export const VIEW_RADIUS_M = 48;
 
-/** Close enough that every tick of a creature's motion is worth sending (agent's choice). */
-export const NEAR_RADIUS_M = 16;
+/**
+ * Close enough that every tick of a creature's motion is worth sending (agent's choice): a
+ * player's own party (chihuahuas stay within a few metres) and anything at arm's reach. Farther
+ * creatures update at 10 Hz, which the 100 ms interpolation delay spans.
+ */
+export const NEAR_RADIUS_M = 8;
 
 /**
  * Multiplayer: every tick near the player, 10 Hz to the edge of the fog, 5 Hz beyond it. Single

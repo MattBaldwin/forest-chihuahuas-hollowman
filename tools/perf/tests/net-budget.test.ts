@@ -23,7 +23,11 @@ describe('network diet (#159)', () => {
   }, 120_000);
 
   it('averages at most 32 kbps per client over 60 s with 10 players and 40 chihuahuas', async () => {
+    // Chihuahuas that stop, start, dash, turn and hop (the default), and the smooth orbit.
+    const orbit = await runNetBench({ world, rttMs: 150, chihuahuaMotion: 'orbit' });
+    expect(orbit.kbps).toBeLessThanOrEqual(32);
     const r = await runNetBench({ world, rttMs: 150 });
+    expect(r.chihuahuaMotion).toBe('wander');
     expect(r.ticks).toBe(1200);
     expect(r.chihuahuas).toBe(40);
     expect(r.snapshotBytes.max).toBeLessThanOrEqual(1536);

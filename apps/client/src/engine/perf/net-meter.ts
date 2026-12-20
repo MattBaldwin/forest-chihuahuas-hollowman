@@ -16,7 +16,7 @@
 export const SAMPLE_EVERY = 8;
 
 export type NetChannel =
-  'snapshot' | 'roster' | 'event' | 'intent-result' | 'lobby' | 'input' | 'intent';
+  'snapshot' | 'roster' | 'motion' | 'event' | 'intent-result' | 'lobby' | 'input' | 'intent';
 export interface NetRates {
   /** Bytes per second received, averaged over the last window. */
   downBytesPerSecond: number;

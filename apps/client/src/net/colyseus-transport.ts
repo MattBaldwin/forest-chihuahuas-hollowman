@@ -16,6 +16,7 @@ import {
   type JoinGameOptions,
   type JoinGameResponse,
   type LobbyMessage,
+  type MotionMessage,
   type RosterMessage,
   type SnapshotMessage,
   type WelcomeMessage,
@@ -101,9 +102,13 @@ export class ColyseusTransport implements GameTransport {
   private readonly intentResults = new Emitter<IntentResultMessage>();
   private readonly disconnects = new Emitter<TransportError>();
   /** Decodes the binary snapshots and acknowledges them (ADR 0027). */
-  private readonly receiver = new SnapshotReceiver((tick) => {
-    if (!this.reconnecting) this.send('ACK', { type: 'ACK', tick }, true);
-  });
+  private readonly receiver = new SnapshotReceiver(
+    (tick) => {
+      if (!this.reconnecting) this.send('ACK', { type: 'ACK', tick }, true);
+    },
+    undefined,
+    () => this.incompatible(),
+  );
   /** The simulated wire (`network`), one link per direction; null on a real connection. */
   private readonly wire: { up: NetworkLink; down: NetworkLink } | null;
   /** The game code, once connected. */
@@ -179,6 +184,10 @@ export class ColyseusTransport implements GameTransport {
       this.inbound((m: RosterMessage) => this.receiver.roster(m)),
     );
     room.onMessage(
+      'MOTION',
+      this.inbound((m: MotionMessage) => this.receiver.exactMotion(m)),
+    );
+    room.onMessage(
       'SNAPSHOT',
       this.inbound((bytes: Uint8Array) => {
         const message = this.receiver.snapshot(bytes);
@@ -230,6 +239,10 @@ export class ColyseusTransport implements GameTransport {
     return this.room?.reconnection.isReconnecting ?? false;
   }
 
+  requestResync(): void {
+    if (!this.reconnecting) this.send('RESYNC', { type: 'RESYNC' }, false);
+  }
+
   sendIntent(intent: Intent): number {
     const message: IntentMessage = { type: 'INTENT', requestId: this.nextRequestId++, intent };
     this.send(message.type, message, false);
@@ -270,6 +283,13 @@ export class ColyseusTransport implements GameTransport {
     const room = this.room;
     this.room = null;
     void room?.leave(true).catch(() => undefined);
+  }
+
+  /** The server speaks another snapshot format: this client is out of date. End the game once. */
+  private incompatible(): void {
+    if (this.closing) return;
+    this.disconnect();
+    this.disconnects.emit(new TransportError('VERSION_MISMATCH'));
   }
 
   /** The connection dropped; the SDK is retrying. Give up once the server's window is over. */

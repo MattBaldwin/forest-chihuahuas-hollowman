@@ -28,6 +28,10 @@ export function meterTransport(inner: GameTransport, meter: NetMeter = netMeter)
       if (meter.enabled) meter.message('up', 'intent', { type: 'INTENT', requestId: id, intent });
       return id;
     },
+    requestResync() {
+      if (meter.enabled) meter.message('up', 'motion', { type: 'RESYNC' });
+      inner.requestResync?.();
+    },
     onSnapshot: (h) => inner.onSnapshot(h),
     onEvent: down('event', (h) => inner.onEvent(h)),
     onIntentResult: down('intent-result', (h) => inner.onIntentResult(h)),

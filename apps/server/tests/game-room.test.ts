@@ -23,6 +23,7 @@ import {
   type SimEvent,
   type LobbyMessage,
   type LobbyState,
+  type MotionMessage,
   type RosterMessage,
   type SnapshotMessage,
   type WelcomeMessage,
@@ -94,6 +95,8 @@ function snapshotsOf(room: ClientRoom, onSnapshot?: (m: SnapshotMessage) => void
       listeners: [] as ((m: SnapshotMessage) => void)[],
     });
     room.onMessage('ROSTER', (m: RosterMessage) => roster.apply(m));
+    let motion: MotionMessage | null = null;
+    room.onMessage('MOTION', (m: MotionMessage) => (motion = m));
     room.onMessage('SNAPSHOT', (bytes: Uint8Array) => {
       snapshots.stats.bytes.push(bytes.length);
       const d = decoder.decode(bytes);
@@ -101,6 +104,8 @@ function snapshotsOf(room: ClientRoom, onSnapshot?: (m: SnapshotMessage) => void
       if (d.keyframe) snapshots.stats.keyframes++;
       else snapshots.stats.deltas++;
       const message = assembler.assemble(d);
+      if (motion?.tick === d.tick) message.motion = motion.motion;
+      motion = null;
       snapshots.push(message);
       room.send('ACK', { type: 'ACK', tick: d.tick });
       for (const listener of snapshots.listeners) listener(message);
@@ -629,6 +634,29 @@ describe('GameRoom messages', () => {
     const z = snapshots.at(-1)?.entities[welcome.entityId]?.transform?.z ?? 0;
     const startZ = first.entities[welcome.entityId]?.transform?.z ?? 0;
     expect(z).toBeLessThan(startZ); // yaw 0 faces -Z
+  });
+
+  it("sends the player's exact motion on join and when asked (RESYNC), not otherwise", async () => {
+    const { code, room, welcome } = await host();
+    const snapshots = snapshotsOf(room);
+    await startGame(code, room);
+    room.send('INPUT', { type: 'INPUT', commands: [forward(1), forward(2), forward(3)] });
+    await expect.poll(() => snapshots.at(-1)?.ack).toBe(3);
+    const first = snapshots[0]!;
+    const rounded = first.entities[welcome.entityId]!.transform!;
+    expect(first.motion).toBeDefined();
+    expect(Math.abs(first.motion!.x - rounded.x)).toBeLessThanOrEqual(0.5 / 512);
+    expect(snapshots.slice(1).filter((m) => m.motion)).toEqual([]);
+    // Asked twice in the same tick: one MOTION, with the next snapshot, matching the sim exactly.
+    const before = snapshots.length;
+    room.send('RESYNC', { type: 'RESYNC' });
+    room.send('RESYNC', { type: 'RESYNC' });
+    await expect.poll(() => snapshots.length).toBeGreaterThan(before + 4);
+    const answered = snapshots.slice(before).filter((m) => m.motion);
+    expect(answered).toHaveLength(1);
+    const game = serverRoom(code).game;
+    expect(game.lastProcessedInput(welcome.playerId)).toBe(3);
+    expect(answered[0]!.motion!.z).not.toBe(answered[0]!.entities[welcome.entityId]!.transform!.z);
   });
 
   it('sends roster changes, not every tick', async () => {

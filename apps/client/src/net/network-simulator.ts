@@ -137,6 +137,12 @@ export class SimulatedNetworkTransport implements GameTransport {
     }, true);
   }
 
+  requestResync(): void {
+    this.up.send(() => {
+      if (!this.closed) this.inner.requestResync?.();
+    }, false);
+  }
+
   sendIntent(intent: Intent): number {
     // The caller needs an id now; the inner transport only assigns one when the delayed send
     // happens, so results are mapped back to this id.

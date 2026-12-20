@@ -89,6 +89,10 @@ export class WorkerTransport implements GameTransport {
     }
   }
 
+  requestResync(): void {
+    if (!this.closed) this.post({ type: 'RESYNC' });
+  }
+
   sendIntent(intent: Intent): number {
     const message: IntentMessage = { type: 'INTENT', requestId: this.nextRequestId++, intent };
     if (!this.closed) this.post(message);
@@ -165,6 +169,9 @@ export class WorkerTransport implements GameTransport {
       }
       case 'ROSTER':
         this.receiver.roster(message);
+        break;
+      case 'MOTION':
+        this.receiver.exactMotion(message);
         break;
       case 'EVENTS':
         this.events.emit(message);

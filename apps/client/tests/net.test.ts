@@ -137,7 +137,7 @@ describe('SnapshotReceiver', () => {
     const bytes = stream.encode(wireFrame(world(1)), 0)!;
     expect(receiver.snapshot(bytes)?.entities[1]?.player?.displayName).toBe('P');
     expect(receiver.snapshot(bytes)).toBeNull(); // same tick again
-    expect(receiver.snapshot(new Uint8Array([0xee, 1]))).toBeNull(); // malformed: ignored
+    expect(receiver.snapshot(new Uint8Array([bytes[0]!, 0xff]))).toBeNull(); // truncated: ignored
     expect(receiver.takeAck()).toBe(1);
     expect(receiver.takeAck()).toBeUndefined();
     receiver.snapshot(stream.encode(wireFrame(world(2)), 0)!);
@@ -148,6 +148,22 @@ describe('SnapshotReceiver', () => {
     expect(receiver.snapshot(stream.encode(wireFrame(world(4)), 0)!)?.tick).toBe(4); // keyframe
     receiver.dispose();
     vi.useRealTimers();
+  });
+
+  it('reports another wire version once, then ignores snapshots', () => {
+    const incompatible = vi.fn();
+    const receiver = new SnapshotReceiver(() => {}, new NetMeter(1000, () => 0), incompatible);
+    const stream = new SnapshotStream();
+    for (let tick = 1; tick <= 5; tick++) {
+      const bytes = stream.encode(
+        wireFrame({ tick, timeMs: tick * 50, phase: 'DAY', entities: {} }),
+        0,
+      )!;
+      bytes[0] = (bytes[0]! + 1) & 0xff;
+      expect(receiver.snapshot(bytes)).toBeNull();
+    }
+    expect(incompatible).toHaveBeenCalledTimes(1);
+    receiver.dispose();
   });
 });
 
@@ -208,6 +224,7 @@ class FakeTransport implements GameTransport {
   sentInputs: InputCommand[][] = [];
   sentIntents: Intent[] = [];
   disconnected = false;
+  resyncs = 0;
   welcome: WelcomeMessage = {
     type: 'WELCOME',
     protocolVersion: PROTOCOL_VERSION,
@@ -234,6 +251,9 @@ class FakeTransport implements GameTransport {
   onDisconnect = (h: (e: TransportError) => void) => this.drops.on(h);
   disconnect() {
     this.disconnected = true;
+  }
+  requestResync() {
+    this.resyncs++;
   }
 }
 
@@ -565,5 +585,74 @@ describe('GameSession prediction', () => {
     expect(session.prediction?.render(1, 0).transform.x).toBeCloseTo(7, 5);
     session.stop();
     expect(calls.at(-1)).toBe('dispose');
+  });
+  it('asks for the exact motion when prediction falls out of sync, and replays from it', async () => {
+    const t = new FakeTransport();
+    let now = 0;
+    const session = new GameSession(t, { interpolationDelayMs: 100, now: () => now });
+    await session.start();
+    const exacts: boolean[] = [];
+    let synced = true;
+    let x = 0;
+    session.enablePrediction((spawn) => {
+      x = spawn.x;
+      const state = () => ({
+        x,
+        y: 0,
+        z: 0,
+        yaw: 0,
+        pitch: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        grounded: true,
+        mode: 'IDLE' as const,
+        stamina: 0,
+        sinceDrain: 0,
+        exhausted: false,
+        prevButtons: 0,
+        lastSeq: 0,
+        current: undefined,
+      });
+      return {
+        get state() {
+          return state();
+        },
+        get synced() {
+          return synced;
+        },
+        predict: () => state(),
+        reconcile(server: { x: number }, _ack: number, _p: unknown, exact = false) {
+          exacts.push(exact);
+          x = server.x;
+          if (exact) synced = true;
+          return state();
+        },
+        dispose() {},
+      };
+    });
+    const body = (px: number) => ({ ...player(px), velocity: { x: 0, y: 0, z: 0 } });
+    const motion = { x: 5.000001, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vy: 0, vz: 0 };
+    const exact = { ...motion, grounded: true, stamina: 0 };
+    // Join: the server's exact motion rides with the first snapshot.
+    t.snapshots.emit(snap(1, { 1: body(5) }, { motion: exact }));
+    expect(exacts).toEqual([true]);
+    expect(session.prediction?.render(1, 0).transform.x).toBe(5.000001);
+    expect(t.resyncs).toBe(0);
+    // A disagreement: one RESYNC, not one per snapshot while the answer is in flight...
+    synced = false;
+    t.snapshots.emit(snap(2, { 1: body(6) }));
+    t.snapshots.emit(snap(3, { 1: body(6) }));
+    expect(t.resyncs).toBe(1);
+    // ...but again if no answer came within a second.
+    now = 1500;
+    t.snapshots.emit(snap(4, { 1: body(6) }));
+    expect(t.resyncs).toBe(2);
+    t.snapshots.emit(snap(5, { 1: body(6) }, { motion: { ...exact, x: 6.25 } }));
+    expect(exacts).toEqual([true, false, false, false, true]);
+    expect(session.prediction?.synced).toBe(true);
+    t.snapshots.emit(snap(6, { 1: body(6) }));
+    expect(t.resyncs).toBe(2);
+    session.stop();
   });
 });

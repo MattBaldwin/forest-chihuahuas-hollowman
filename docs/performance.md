@@ -134,10 +134,13 @@ gates only numbers that do not depend on the GPU's speed, and never frame rate:
   world, 60 s of ticks after a warm-up: mean ≤ 2.5 ms and p95 ≤ 5 ms. Chihuahuas join the room
   when they get sim entities.
 - **Downstream per client (`tools/perf/src/net-bench.ts`, #159).** The same room plus 4
-  chihuahuas per player (the benchmark's stand-ins, as snapshot entities until chihuahuas have sim
-  entities), 60 s, every client with its own delta stream at a 150 ms round trip (its acks arrive
+  chihuahuas per player (snapshot entities until chihuahuas have sim entities) that wander: a
+  seeded random walk on a leash around their owner that stops, starts, changes gait and heading
+  every 0.3–2 s and hops, with acceleration limited like the movement code. 60 s, every client with its own delta stream at a 150 ms round trip (its acks arrive
   that late, so its deltas are as large as they would be). Mean snapshot message (payload + the
-  10-byte Colyseus header) × 20 Hz, plus roster changes, against the downstream budget.
+  10-byte Colyseus header) × 20 Hz, plus roster changes, against the downstream budget. The same
+  run with chihuahuas orbiting smoothly (the benchmark path's stand-ins, easy for delta
+  prediction) is reported alongside as `netOrbit`.
   `tools/perf/tests/net-budget.test.ts` also checks #159's acceptance numbers in `pnpm test`:
   every snapshot ≤ 1.5 KB with 10 players moving, and ≤ 32 kbps average with 10 + 40.
 
@@ -193,8 +196,9 @@ in `tools/perf/baseline.json`. Fixed views at 1920×1080, DPR 1, no stand-ins:
 - **Sim tick (Node, 10 players):** mean 0.46 ms, p95 0.77 ms, max 2.0 ms; `character-motor` is
   0.38 ms of it. Worldgen for the seed: 0.7 s.
 - **Snapshot:** 5,070 B per client per tick, 99 KB/s, recorded as #159's debt. After #159
-  (ADR 0027), with 40 chihuahuas at 150 ms: 187.5 B mean (p95 267 B, max 739 B), 3.7 KB/s
-  (30 kbps), no debt. A join costs a 737 B keyframe plus a 3.4 KB roster, once. The benchmark
+  (ADR 0027), with 40 wandering chihuahuas at 150 ms: 193.3 B mean (p95 255 B, max 761 B),
+  3.8 KB/s (30.9 kbps), no debt; orbiting, 27.3 kbps. A join costs a 725 B keyframe plus a 3.4 KB
+  roster, once. The benchmark
   path's F3 net ↓ in single player went from 135.1 KB/s to 1.3 KB/s.
 - **Benchmark path at Medium with the stand-ins (CI, CPU side):** draw calls p50 159, max 823 at
   the camp, where the 40 chihuahua stand-ins and their shadows add about 460: over the Medium

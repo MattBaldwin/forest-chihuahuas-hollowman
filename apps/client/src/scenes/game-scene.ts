@@ -135,9 +135,13 @@ export function createGameScene({
         cameraCollider.attach(physics);
         return {
           predict: (cmd) => predictor.predict(cmd),
-          reconcile: (server, ack, pending) => predictor.reconcile(server, ack, pending),
+          reconcile: (server, ack, pending, exact) =>
+            predictor.reconcile(server, ack, pending, exact),
           get state() {
             return predictor.state;
+          },
+          get synced() {
+            return predictor.synced;
           },
           dispose: () => {
             cameraCollider.detach(physics);

@@ -30,6 +30,14 @@ export interface AckMessage {
   tick: number;
 }
 
+/**
+ * The client's prediction of its own player disagreed with a snapshot by more than the wire's
+ * rounding: send its exact motion once (`MOTION`, ADR 0027). Rare: after a misprediction.
+ */
+export interface ResyncMessage {
+  type: 'RESYNC';
+}
+
 export interface IntentMessage {
   type: 'INTENT';
   /** Client-chosen id echoed in the matching `INTENT_RESULT`. */
@@ -37,7 +45,7 @@ export interface IntentMessage {
   intent: Intent;
 }
 
-export type ClientMessage = InputMessage | IntentMessage | AckMessage;
+export type ClientMessage = InputMessage | IntentMessage | AckMessage | ResyncMessage;
 export type ClientMessageType = ClientMessage['type'];
 
 /* ------------------------------------------------------------------ *
@@ -79,6 +87,53 @@ export interface SnapshotMessage {
    * they show the newest state the client had. Not a new sample for interpolation.
    */
   stale?: EntityId[];
+  /**
+   * The client's own player's motion at `tick`, unrounded, when the authority sent it (`MOTION`:
+   * on join, reconnect and `RESYNC`). Prediction starts from it instead of the rounded entity.
+   */
+  motion?: PlayerMotion;
+}
+
+/** A player's motion as the sim holds it, at full precision (the predictor's starting point). */
+export interface PlayerMotion {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  grounded: boolean;
+  stamina: number;
+}
+
+/**
+ * The receiving client's own player's exact motion at `tick`, sent just before that tick's
+ * snapshot (ADR 0027). Snapshots round positions to 2 mm, and the character motor is chaotic at
+ * contacts, so a prediction replayed from a rounded state drifts; this resets it exactly.
+ */
+export interface MotionMessage {
+  type: 'MOTION';
+  tick: number;
+  motion: PlayerMotion;
+}
+
+/** `PlayerMotion` of a player entity, or null for any other entity. */
+export function playerMotion(e: EntityState | undefined): PlayerMotion | null {
+  if (!e?.transform || !e.velocity || !e.player) return null;
+  return {
+    x: e.transform.x,
+    y: e.transform.y,
+    z: e.transform.z,
+    yaw: e.transform.yaw,
+    pitch: e.player.pitch,
+    vx: e.velocity.x,
+    vy: e.velocity.y,
+    vz: e.velocity.z,
+    grounded: e.player.grounded,
+    stamina: e.player.stamina ?? 0,
+  };
 }
 
 /**
@@ -192,6 +247,7 @@ export type ServerMessage =
   | WelcomeMessage
   | SnapshotBytesMessage
   | RosterMessage
+  | MotionMessage
   | EventsMessage
   | IntentResultMessage
   | ErrorMessage

@@ -7,6 +7,10 @@
  * showing the newest state it has seen for each entity, and lists held-back entities in `stale`
  * so the interpolation history gets no repeated sample for them.
  *
+ * An entity id the sim reused for a new entity (a different `born` tick) is listed in `removed`
+ * as well as in `entities`, so the mirror drops the old entity's state and interpolation history
+ * before it adds the new one.
+ *
  * Unchanged entities keep their `EntityState` objects from one snapshot to the next, so
  * identity-based consumers (the UI store, memoized views) see no change.
  */
@@ -17,6 +21,7 @@ import { fromWire, sameWire, type ChainEntity, type WireEntity } from './fields'
 import type { RosterView } from './roster';
 
 interface Shown {
+  born: number;
   wire: WireEntity;
   state: EntityState;
   rosterVersion: number;
@@ -33,10 +38,16 @@ export class SnapshotAssembler {
   assemble(d: DecodedSnapshot): SnapshotMessage {
     const entities: Record<EntityId, EntityState> = {};
     const stale: EntityId[] = [];
+    const respawned: EntityId[] = [];
     const shown = new Map<EntityId, Shown>();
     for (const id of d.ids) {
-      const decoded = (d.entities.get(id) as ChainEntity).wire;
-      const prev = this.shown.get(id);
+      const chain = d.entities.get(id) as ChainEntity;
+      const decoded = chain.wire;
+      let prev = this.shown.get(id);
+      if (prev && prev.born !== chain.born) {
+        respawned.push(id);
+        prev = undefined;
+      }
       let wire = decoded;
       if (decoded.origin < d.tick) {
         stale.push(id);
@@ -47,7 +58,7 @@ export class SnapshotAssembler {
         prev && prev.rosterVersion === rosterVersion && sameWire(prev.wire, wire)
           ? prev.state
           : fromWire(wire, this.roster.get(id));
-      shown.set(id, { wire, state, rosterVersion });
+      shown.set(id, { born: chain.born, wire, state, rosterVersion });
       entities[id] = state;
     }
     this.shown = shown;
@@ -59,7 +70,7 @@ export class SnapshotAssembler {
       baseTick: null,
       ack: d.ack,
       entities,
-      removed: [],
+      removed: respawned,
     };
     if (stale.length > 0) message.stale = stale;
     return message;

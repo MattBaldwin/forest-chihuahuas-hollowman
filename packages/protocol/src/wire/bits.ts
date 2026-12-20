@@ -134,6 +134,14 @@ export class WireFormatError extends Error {
   }
 }
 
+/** A snapshot from another protocol version: nothing after it can be decoded either. */
+export class WireVersionError extends WireFormatError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WireVersionError';
+  }
+}
+
 export class BitReader {
   private readonly bytes: Uint8Array;
   private byte = 0;

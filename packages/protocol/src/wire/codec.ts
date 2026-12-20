@@ -21,13 +21,22 @@
  *     110 fields…       changed: each field as value − prediction, zigzag-mapped, in Exp-Golomb
  *                       of that field's order (ITEM: itemChanged:1 [itemId:string])
  *     111 kind:V shape:V fields…   replaced: every field as an absolute value:Vs [itemId]
- *   added count:V, then each: id gap:V kind:V shape:V fields as absolute values:Vs [itemId]
+ *   added count:V, then each: id gap:V tick − born:V kind:V shape:V
+ *     fields as absolute values:Vs [itemId]
  * (`Vs` is a signed value, zigzag-mapped, in the prefix code.) Fields are in `FIELD_ORDER`, only
  * those in the entity's shape.
  */
 import { PHASES, PROTOCOL_VERSION, TICK_MS, type Phase } from '../constants';
 import type { EntityId, WorldSnapshot } from '../snapshot';
-import { BitReader, BitWriter, WireFormatError, expGolombLength, unzigzag, zigzag } from './bits';
+import {
+  BitReader,
+  BitWriter,
+  WireFormatError,
+  WireVersionError,
+  expGolombLength,
+  unzigzag,
+  zigzag,
+} from './bits';
 import {
   F,
   FIELD_COUNT,
@@ -54,10 +63,15 @@ import {
 /** The first byte of every snapshot: the protocol version, so a mismatch fails loudly. */
 const WIRE_VERSION = PROTOCOL_VERSION & 0xff;
 
-/** The authority uses a baseline at most this many ticks old; older means a keyframe. */
-export const MAX_BASELINE_AGE_TICKS = 32;
-/** Decoders keep this many ticks of history: more than any baseline the authority uses. */
+/** Decoders keep this many ticks of history (3.2 s) before the newest tick they decoded. */
 export const DECODER_HISTORY_TICKS = 64;
+/**
+ * The authority uses a baseline at most this many ticks old; older means a keyframe. Equal to
+ * the decoder's history: a message for tick t has a baseline ≥ t − 64, and the client's newest
+ * decoded tick is below t, so it still holds that baseline. At a 2 s round trip acks are about
+ * 40 ticks old, still well inside.
+ */
+export const MAX_BASELINE_AGE_TICKS = DECODER_HISTORY_TICKS;
 
 /** One tick of the world in wire form, built once and shared by every client's stream. */
 export interface WireFrame {
@@ -208,6 +222,13 @@ export class SnapshotStream {
   private readonly history = new Map<number, DecodedSnapshot>();
   private acked = -1;
   private lastTick = -1;
+  /**
+   * The tick each id of the last encoded frame appeared at. The sim reuses the ids of despawned
+   * entities, so an id that appeared after the baseline is a different entity from the
+   * baseline's, even with the same kind: it is sent as removed and added, never as a delta or
+   * held back. This needs every frame encoded (the room encodes every tick).
+   */
+  private born = new Map<EntityId, number>();
   private viewer: EntityId | undefined;
   private readonly interest: CompiledInterest;
 
@@ -233,6 +254,7 @@ export class SnapshotStream {
     this.history.clear();
     this.acked = -1;
     this.lastTick = -1;
+    this.born = new Map();
     if (viewer !== undefined) this.viewer = viewer;
   }
 
@@ -255,7 +277,13 @@ export class SnapshotStream {
     w.writeVarUint(Math.max(0, PHASES.indexOf(frame.phase)));
     w.writeVarInt(ack - b.ack);
 
-    const removed = b.ids.filter((id) => !frame.entities.has(id));
+    const born = new Map<EntityId, number>();
+    for (const id of frame.ids) born.set(id, this.born.get(id) ?? frame.tick);
+    this.born = born;
+    /** In the frame, but a new entity since the baseline (its id was reused). */
+    const reborn = (id: EntityId) => (born.get(id) as number) > b.tick;
+
+    const removed = b.ids.filter((id) => !frame.entities.has(id) || reborn(id));
     w.writeVarUint(removed.length);
     let prev = 0;
     for (const id of removed) {
@@ -269,14 +297,14 @@ export class SnapshotStream {
     const changed: { e: WireEntity; deltas: number[] }[] = [];
     for (const id of b.ids) {
       const e = frame.entities.get(id);
-      if (!e) continue;
+      if (!e || reborn(id)) continue;
       const old = b.entities.get(id) as ChainEntity;
       if (this.holdBack(id, e, old.wire, frame.tick, viewerPos)) {
         ops.push({ code: 'HELD' });
         next.set(id, old);
         continue;
       }
-      next.set(id, { wire: e, prev: old.wire });
+      next.set(id, { wire: e, prev: old.wire, born: old.born });
       if (e.kind !== old.wire.kind || e.shape !== old.wire.shape) {
         ops.push({ code: 'REPLACED', e });
       } else if (matchesPrediction(e, old.wire, predictValues(old, frame.tick))) {
@@ -321,14 +349,16 @@ export class SnapshotStream {
       }
     }
 
-    const added = frame.ids.filter((id) => !b.entities.has(id));
+    const added = frame.ids.filter((id) => !b.entities.has(id) || reborn(id));
     w.writeVarUint(added.length);
     prev = 0;
     for (const id of added) {
       const e = frame.entities.get(id) as WireEntity;
-      next.set(id, { wire: e, prev: null });
+      const bornAt = born.get(id) as number;
+      next.set(id, { wire: e, prev: null, born: bornAt });
       w.writeVarUint(id - prev);
       prev = id;
+      w.writeVarUint(frame.tick - bornAt);
       w.writeVarUint(e.kind);
       w.writeVarUint(e.shape);
       writeAbsolute(w, e);
@@ -403,7 +433,7 @@ export class SnapshotDecoder {
     const r = new BitReader(bytes);
     const version = r.readBits(8);
     if (version !== WIRE_VERSION) {
-      throw new WireFormatError(`Snapshot version ${version}, expected ${WIRE_VERSION}`);
+      throw new WireVersionError(`Snapshot version ${version}, expected ${WIRE_VERSION}`);
     }
     const keyframe = r.readBool();
     const tick = r.readVarUint();
@@ -438,7 +468,7 @@ export class SnapshotDecoder {
       const o = old.wire;
       if (r.readBits(1) === 0) {
         const values = predictValues(old, tick);
-        next.set(id, { wire: { ...o, values, origin: tick }, prev: o });
+        next.set(id, { wire: { ...o, values, origin: tick }, prev: o, born: old.born });
         continue;
       }
       if (r.readBits(1) === 0) {
@@ -454,15 +484,20 @@ export class SnapshotDecoder {
         if (o.shape & SHAPE.ITEM && r.readBool()) itemId = r.readString();
         wire = { kind: o.kind, shape: o.shape, values, itemId, origin: tick };
       }
-      next.set(id, { wire, prev: o });
+      next.set(id, { wire, prev: o, born: old.born });
     }
 
     const addedCount = r.readVarUint();
     prev = 0;
     for (let i = 0; i < addedCount; i++) {
       prev += r.readVarUint();
+      const bornAt = tick - r.readVarUint();
       const kind = r.readVarUint();
-      next.set(prev, { wire: readAbsolute(r, kind, r.readVarUint(), tick), prev: null });
+      next.set(prev, {
+        wire: readAbsolute(r, kind, r.readVarUint(), tick),
+        prev: null,
+        born: bornAt,
+      });
     }
 
     const ids = [...next.keys()].sort((x, y) => x - y);

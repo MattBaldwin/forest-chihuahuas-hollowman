@@ -3,9 +3,11 @@
  *
  * The room: 10 players driven by single player's scripted bot inputs in single player's world,
  * plus 4 chihuahuas per player. Chihuahuas have no sim entity yet, so they are added to each
- * tick's world snapshot here, trotting in a loose ring around their owner exactly as the
- * benchmark's stand-ins do (`apps/client/src/engine/perf/bench.ts`). When they get sim entities,
- * use those instead.
+ * tick's world snapshot here. By default they wander (`WanderingChihuahuas`): a seeded random
+ * walk on a leash around their owner that stops, starts, changes gait and heading, and hops, which
+ * is hard for delta prediction. `chihuahuaMotion: 'orbit'` trots them in a loose ring instead,
+ * exactly as the benchmark's stand-ins do (`apps/client/src/engine/perf/bench.ts`). When they get
+ * sim entities, use those instead.
  *
  * Every client has its own `SnapshotStream`, as in the room. Its messages reach the client after
  * half the round trip, and the client's acknowledgements reach the server after the other half, so
@@ -26,7 +28,7 @@ import {
   type WorldSnapshot,
 } from '@fch/protocol';
 import { loadGameContent, worldContent } from '@fch/content';
-import { createSim, initSim, type Sim } from '@fch/sim';
+import { DEFAULT_MOVEMENT, createSim, initSim, type Sim } from '@fch/sim';
 import { generateWorld, type WorldData } from '@fch/worldgen';
 import { pack } from 'msgpackr';
 import { botInput } from '../../../apps/client/src/scenes/test-bots';
@@ -49,14 +51,23 @@ export interface NetBenchOptions {
   /** Round trip in ms (default 150: the bible's playable latency). */
   rttMs?: number;
   chihuahuasPerPlayer?: number;
+  /**
+   * How the chihuahuas move: `wander` (default), a seeded random walk on a leash around the
+   * owner that stops, trots, dashes, turns suddenly and hops; or `orbit`, the benchmark
+   * stand-ins' smooth loop (easy for the codec's prediction, so it flatters the numbers).
+   */
+  chihuahuaMotion?: ChihuahuaMotion;
   interest?: InterestPolicy;
   /** Reuse a generated world (tests run several benches). */
   world?: WorldData;
 }
 
+export type ChihuahuaMotion = 'wander' | 'orbit';
+
 export interface NetBenchResult {
   players: number;
   chihuahuas: number;
+  chihuahuaMotion: ChihuahuaMotion;
   rttMs: number;
   ticks: number;
   /** Per-client snapshot message sizes over the run (payload + Colyseus header), in bytes. */
@@ -100,6 +111,119 @@ export function addChihuahuas(snapshot: WorldSnapshot, perPlayer: number): World
   return { ...snapshot, entities };
 }
 
+/** mulberry32: a small seeded RNG (the bench is deterministic). */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Speeds (m/s) of a wandering chihuahua's gaits. */
+const GAITS = [0, 0, 2.5, 2.5, 5.5] as const;
+/** How far (m) a wandering chihuahua strays from its owner before it heads back. */
+const LEASH_M = 6;
+
+interface Wanderer {
+  /** Offset from the owner, m. */
+  x: number;
+  z: number;
+  heading: number;
+  speed: number;
+  /** Facing (yaw): toward where it is going while it moves, kept while it stands. */
+  yaw: number;
+  /** Current velocity relative to the owner (it approaches heading × speed), m/s. */
+  vx: number;
+  vz: number;
+  /** Seconds until the next change of gait or heading. */
+  until: number;
+  /** Height above the owner (hops), m, and its vertical speed. */
+  y: number;
+  vy: number;
+}
+
+/**
+ * Chihuahuas that move like animals rather than on rails: each picks a gait (still, trot or
+ * dash) and a heading for a random 0.3–2 s, turns back toward its owner past the leash, and
+ * now and then hops. It changes velocity at the character motor's ground acceleration, as sim
+ * characters do. Seeded, so every run is the same.
+ */
+export class WanderingChihuahuas {
+  private readonly random: () => number;
+  private readonly dogs: Wanderer[] = [];
+
+  constructor(seed = 159) {
+    this.random = rng(seed);
+  }
+
+  /** Advance one tick and add the chihuahuas to `snapshot`. */
+  add(snapshot: WorldSnapshot, perPlayer: number): WorldSnapshot {
+    const owners = Object.entries(snapshot.entities).filter(([, e]) => e.kind === 'PLAYER');
+    if (owners.length === 0 || perPlayer <= 0) return snapshot;
+    const r = this.random;
+    const dt = 1 / SERVER_TICK_HZ;
+    const entities: Record<number, EntityState> = { ...snapshot.entities };
+    const count = owners.length * perPlayer;
+    for (let i = 0; i < count; i++) {
+      let d = this.dogs[i];
+      if (!d) {
+        d = {
+          x: r() * 4 - 2,
+          z: r() * 4 - 2,
+          heading: r() * 6.28,
+          speed: 0,
+          yaw: 0,
+          vx: 0,
+          vz: 0,
+          until: 0,
+          y: 0,
+          vy: 0,
+        };
+        this.dogs[i] = d;
+      }
+      d.until -= dt;
+      if (d.until <= 0) {
+        d.until = 0.3 + r() * 1.7;
+        d.speed = GAITS[Math.floor(r() * GAITS.length)] as number;
+        d.heading =
+          Math.hypot(d.x, d.z) > LEASH_M
+            ? Math.atan2(-d.z, -d.x) + (r() - 0.5) // back toward the owner
+            : r() * Math.PI * 2;
+        if (d.y === 0 && r() < 0.1) d.vy = 3;
+      }
+      // Accelerate like the sim's characters do (the character motor's ground acceleration).
+      const step = DEFAULT_MOVEMENT.groundAcceleration * dt;
+      const tx = Math.cos(d.heading) * d.speed - d.vx;
+      const tz = Math.sin(d.heading) * d.speed - d.vz;
+      const gap = Math.hypot(tx, tz);
+      const k = gap > step ? step / gap : 1;
+      d.vx += tx * k;
+      d.vz += tz * k;
+      const vx = d.vx;
+      const vz = d.vz;
+      d.x += vx * dt;
+      d.z += vz * dt;
+      if (Math.hypot(vx, vz) > 0.2) d.yaw = Math.atan2(-vx, -vz); // forward is (-sin, -cos)
+      d.vy -= 9.81 * dt;
+      d.y = Math.max(0, d.y + d.vy * dt);
+      if (d.y === 0) d.vy = 0;
+      const owner = owners[i % owners.length]![1];
+      const o = owner.transform!;
+      const ov = owner.velocity ?? { x: 0, y: 0, z: 0 };
+      entities[CHIHUAHUA_ID_BASE + i] = {
+        kind: 'CHIHUAHUA',
+        transform: { x: o.x + d.x, y: o.y + d.y, z: o.z + d.z, yaw: d.yaw },
+        velocity: { x: ov.x + vx, y: ov.y + d.vy, z: ov.z + vz },
+      };
+    }
+    return { ...snapshot, entities };
+  }
+}
+
 export function benchWorld(): WorldData {
   return generateWorld({ seed: SINGLE_PLAYER_SEED, ...worldContent(loadGameContent()) });
 }
@@ -122,6 +246,10 @@ export async function runNetBench(opts: NetBenchOptions = {}): Promise<NetBenchR
   const warmup = opts.warmup ?? 200;
   const rttMs = opts.rttMs ?? 150;
   const perPlayer = opts.chihuahuasPerPlayer ?? MAX_PARTY_SIZE;
+  const motion = opts.chihuahuaMotion ?? 'wander';
+  const wanderers = new WanderingChihuahuas();
+  const withChihuahuas = (s: WorldSnapshot) =>
+    motion === 'orbit' ? addChihuahuas(s, perPlayer) : wanderers.add(s, perPlayer);
   const oneWay = Math.round(rttMs / 2 / TICK_MS);
   await initSim();
   const world = opts.world ?? benchWorld();
@@ -147,14 +275,14 @@ export async function runNetBench(opts: NetBenchOptions = {}): Promise<NetBenchR
   const sizes: number[] = [];
   let rosterBytes = 0;
   let joinKeyframe = 0;
-  let snapshot = addChihuahuas(sim.snapshot(), perPlayer);
+  let snapshot = withChihuahuas(sim.snapshot());
   roster.update(snapshot);
   const joinRoster = pack(roster.full()).length;
 
   for (let i = 0; i <= ticks; i++) {
     if (i > 0) {
       step();
-      snapshot = addChihuahuas(sim.snapshot(), perPlayer);
+      snapshot = withChihuahuas(sim.snapshot());
       const diff = roster.update(snapshot);
       if (diff) rosterBytes += pack(diff).length * clients.length;
     }
@@ -185,6 +313,7 @@ export async function runNetBench(opts: NetBenchOptions = {}): Promise<NetBenchR
   return {
     players,
     chihuahuas: players * perPlayer,
+    chihuahuaMotion: motion,
     rttMs,
     ticks,
     snapshotBytes: {

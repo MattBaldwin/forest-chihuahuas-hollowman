@@ -28,6 +28,9 @@ export interface GameSessionOptions {
   now?: () => number;
 }
 
+/** How long to wait for an exact MOTION before asking again (ms). */
+const RESYNC_RETRY_MS = 1000;
+
 /**
  * One connected game, whatever the transport: feeds snapshots into the entity mirror and the
  * UI store, sends inputs with resend-until-acked, and gives the renderer an interpolated view.
@@ -39,6 +42,8 @@ export class GameSession {
   private readonly transport: GameTransport;
   private readonly options: GameSessionOptions;
   private readonly now: () => number;
+  /** When the last RESYNC was sent (ms), until an exact MOTION answers it. */
+  private resyncAskedAt: number | null = null;
   private readonly unsubscribe: (() => void)[] = [];
   private changeListeners = new Set<(changes: MirrorChanges) => void>();
   private welcomeMessage: WelcomeMessage | null = null;
@@ -166,15 +171,28 @@ export class GameSession {
     });
   }
 
-  private reconcileLocal(ack: number): void {
+  private reconcileLocal(message: SnapshotMessage): void {
     const id = this.welcomeMessage?.entityId;
     const entity = id === undefined ? undefined : this.mirror.get(id);
-    const motion = entity ? motionFromEntity(entity) : null;
+    // Exact motion (MOTION) when the server sent it; else the wire-rounded entity.
+    const motion = message.motion ?? (entity ? motionFromEntity(entity) : null);
     if (!motion) return;
+    const exact = message.motion !== undefined;
+    if (exact) this.resyncAskedAt = null;
     if (!this.prediction && this.createPredictor) {
       this.prediction = new LocalPrediction(this.createPredictor(motion));
     }
-    this.prediction?.reconcile(motion, ack, this.inputs.pending);
+    if (!this.prediction) return;
+    this.prediction.reconcile(motion, message.ack, this.inputs.pending, exact);
+    if (!this.prediction.synced) this.askForResync();
+  }
+
+  /** One RESYNC in flight at a time; ask again if no exact motion came back within a second. */
+  private askForResync(): void {
+    const now = this.now();
+    if (this.resyncAskedAt !== null && now - this.resyncAskedAt < RESYNC_RETRY_MS) return;
+    this.resyncAskedAt = now;
+    this.transport.requestResync?.();
   }
 
   private receiveSnapshot(message: SnapshotMessage): void {
@@ -182,7 +200,7 @@ export class GameSession {
     if (this.mirror.tick !== message.tick) return; // stale
     this.clock.observe(message.timeMs, this.now());
     this.inputs.ack(message.ack);
-    this.reconcileLocal(message.ack);
+    this.reconcileLocal(message);
     // Only the slices whose values changed: unchanged entities keep their objects (the mirror
     // shares structure), so selectors over them see nothing new and React does not re-render.
     publishGameState(

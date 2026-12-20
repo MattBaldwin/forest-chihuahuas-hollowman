@@ -48,7 +48,9 @@ The server sends `client.sendBytes('SNAPSHOT', bytes)`. The worker posts
   So a lost message, or a lost ack, never corrupts anything: the next message is built against a
   state the client is known to have (the Quake 3 model).
 - **Keyframes** go out on join, on reconnect (the stream is recreated), when there is no valid
-  baseline, and when the baseline is more than `MAX_BASELINE_AGE_TICKS` (32 ticks, 1.6 s) old.
+  baseline, and when the baseline is more than `MAX_BASELINE_AGE_TICKS` (64 ticks, 3.2 s) old.
+  That equals `DECODER_HISTORY_TICKS`, the most the client can still decode against, so a client
+  at a 2 s round trip keeps receiving deltas (32 ticks would lock it into keyframes).
 - **Acks.** The client acknowledges the newest tick it decoded. The ack rides on the next
   `INPUT` as `ackTick`. If no input carries it within a tick, the client sends a standalone
   `ACK { tick }`, at most once per tick (inside Colyseus's 60 messages/s limit). The authority
@@ -56,7 +58,13 @@ The server sends `client.sendBytes('SNAPSHOT', bytes)`. The worker posts
   including forged or stale values, is ignored.
 - **History.** The decoder keeps `DECODER_HISTORY_TICKS` (64) ticks of decoded state, more than
   any baseline the authority uses. It returns `null` for a message older than one it already
-  applied, or for a missing baseline. A wrong version byte throws, so a mismatch fails loudly.
+  applied, or for a missing baseline. A wrong version byte throws `WireVersionError`. The client
+  reports it once: the transport disconnects with `VERSION_MISMATCH`, which the normal error
+  screen shows ("Your game is out of date. Refresh the page to update.").
+- **Recycled ids.** An entity id can be reused by a new entity after a despawn. The stream
+  records the tick each id was born at; an id whose birth is newer than the baseline is sent as
+  removed and added again, and every added entity carries `tick − born`. The client compares
+  births, so it never holds back or continues a despawned entity under a reused id.
 
 ### 3. Quantization happens only on the wire
 
@@ -91,7 +99,7 @@ prediction costs 1 bit.
 Kinds `CHIHUAHUA` and `ENEMY` are sent to a client according to their horizontal distance from
 that client's player:
 
-- within `NEAR_RADIUS_M` (16 m): every tick;
+- within `NEAR_RADIUS_M` (8 m): every tick;
 - within `VIEW_RADIUS_M` (48 m, where the thinnest fog lets 2% of the light through): every 2nd
   tick (10 Hz);
 - beyond that: every 4th tick (5 Hz).
@@ -109,9 +117,22 @@ Updates are staggered by `(tick + id) % every`, so they spread across ticks.
   is a single tick.
 
 The literal #158 design reduced only entities "far outside the view radius". The 10 Hz mid tier
-(16–48 m) is an additive, agent's-choice policy on top. Measured at 150 ms round trip, 10 + 40:
-view-radius rule only, 36.2 kbps; with the mid tier, 30.0 kbps. The mid tier is what keeps the
-budget at real latencies.
+(8–48 m) is an additive, agent's-choice policy on top, accepted by the supervisor as policy data.
+8 m covers the player's own party and anything within reach; a creature farther away at 10 Hz is
+spanned by the 100 ms interpolation delay, so it is drawn just as smoothly.
+
+Measured at 150 ms round trip, 10 players + 40 chihuahuas that wander (seeded random walk with
+stops, starts and hops; see §Consequences):
+
+| Policy                               | kbps |
+| ------------------------------------ | ---- |
+| view-radius rule only (orbiting)     | 36.2 |
+| near 16 m, mid 10 Hz                 | 34.5 |
+| near 12 m, mid 10 Hz                 | 32.7 |
+| near 16 m, mid every 3rd tick        | 35.3 |
+| **near 8 m, mid 10 Hz** (the policy) | 30.9 |
+
+With chihuahuas that orbit smoothly, the same policy costs 27.3 kbps.
 
 ### 6. Single player uses the same encoder
 
@@ -122,8 +143,34 @@ would cost.
 ### 7. Prediction, reconciliation and interpolation are unchanged
 
 The transports still emit `SnapshotMessage` with `ack`, full entity state and identity, so the
-predictor, reconciliation and the mirror see the same data as before. The one addition is the
-`stale` list described in §5.
+predictor, reconciliation and the mirror see the same data as before. The additions are the
+`stale` list described in §5 and the exact motion described in §8.
+
+### 8. The local player's prediction replays from exact motion
+
+The character motor is chaotic at contacts (ground, slopes, colliders): replaying the same inputs
+from a start a fraction of a millimetre away can end up centimetres to half a metre apart. A
+predictor that rewound to the wire's 2 mm-rounded position would therefore keep "correcting" a
+player who stands still on a slope, and its `grounded` flag could flicker. Measured in
+`packages/sim/tests/prediction.test.ts`: up to 0.49 m of drift when reconciling from rounded
+state; even 1/65536 m rounding gave 0.56 m. Rounding velocity, yaw, pitch and stamina alone is
+harmless.
+
+So reconciliation never replays from rounded motion when it can avoid it:
+
+- When the server's state for the acknowledged tick agrees with the predictor's own history
+  within `WIRE_ROUNDING` (half a step per field plus 10⁻⁵ of float slack), the predictor keeps its
+  own full-precision state for that tick: the wire only rounded a correct prediction.
+- Otherwise it starts from the server's rounded state and reports `synced = false`. The client
+  sends `RESYNC`, at most once a second while unanswered. The authority answers with
+  `MOTION { tick, motion }` (the player's exact `PlayerMotion`, msgpack) just before that client's
+  next snapshot. The receiver attaches it to that snapshot as `SnapshotMessage.motion`, and the
+  predictor reconciles from it exactly. `MOTION` is also sent on every join and reconnect.
+
+Measured: with wire rounding, a standing player has zero `grounded` transitions over 10 s; moving
+at 150 ms latency the largest correction is 1.9 mm (two resyncs); with jitter and loss,
+corrections match full-precision snapshots. Remote entities are only drawn, never replayed, so
+they need none of this. `RESYNC`, `MOTION` and `SnapshotMessage.motion` are additive.
 
 ## Wire layout (version 2)
 
@@ -139,7 +186,7 @@ for each baseline entity still present, in id order:
   10                   held back by interest management
   110 fields           changed: (value − prediction) in Exp-Golomb, per field order
   111 kind shape fields replaced: absolute values
-added: count:V, then per entity: id gap:V kind:V shape:V absolute fields:Vs [item id]
+added: count:V, then per entity: id gap:V tick − born:V kind:V shape:V absolute fields:Vs [item id]
 ```
 
 The field order is `FIELD_ORDER`: velocity x, y, z; position x, y, z; yaw; pitch; stamina;
@@ -155,15 +202,39 @@ player flags; item count. Only the fields in the entity's shape are written.
 - To add data, add a new `SHAPE` bit and append its fields to the end of the field table and
   `FIELD_ORDER`. Never reorder, rescale or reuse an existing field or bit. Prediction must stay
   bit-identical on both ends: integer math only, no floats that differ by platform.
-- JSON messages (`ROSTER`, `INPUT.ackTick`, `ACK`) follow the existing rule for the protocol
-  package: add optional fields; never rename or remove them without an approved discussion issue.
+- JSON messages (`ROSTER`, `INPUT.ackTick`, `ACK`, `RESYNC`, `MOTION`) follow the existing rule
+  for the protocol package: add optional fields; never rename or remove them without an approved
+  discussion issue.
+
+### Adding a field to a snapshot type
+
+`snapshotFields()` in `packages/protocol/src/wire/fields.ts` lists every field of
+`WorldSnapshot`, `EntityState`, `TransformState`, `VelocityState`, `PlayerState` and
+`WorldItemState` with its carrier, `wire` or `roster`. It is checked with
+`satisfies Record<keyof …, Carrier>`, so a new field does not compile until it is listed: a field
+can never be dropped silently. `wire.test.ts` round-trips a fixture with every field set (typed
+`Required<…>`, so it must be extended too).
+
+- **A `roster` field** (identity, rarely changing): add it to `RosterEntry`, `RosterTracker`'s
+  comparison and `SnapshotAssembler`. No version bump.
+- **A `wire` field** (per-tick state): add a `SHAPE` bit if it is optional, append its fields to
+  the end of the field table and `FIELD_ORDER`, quantize it in `toWire` / `fromWire`, and bump
+  `PROTOCOL_VERSION`.
+
+`snapshotFields` is a function rather than a constant so production code never builds the
+object: V8 shares hidden classes between literals with the same keys, and strings under `x`/`y`/`z`
+would make every `{x, y, z}` vector in the render loop box its numbers (the frame-allocation test
+caught this).
 
 ## Consequences
 
 - **Measured** (`tools/perf`; 10 players with bot inputs plus 40 chihuahuas, 60 s, 150 ms round
-  trip, Colyseus's 10-byte header included): 187.5 B mean per snapshot (p95 267 B, max 739 B),
-  3.7 KB/s, 30 kbps per client, down from 5,070 B and 99 KB/s. With 10 players and no
-  chihuahuas, the largest message is well under the 1.5 KB limit. A join costs a 737 B keyframe
+  trip, Colyseus's 10-byte header included): 193.3 B mean per snapshot (max 761 B), 3.8 KB/s,
+  30.9 kbps per client, down from 5,070 B and 99 KB/s. The chihuahuas wander: a seeded random walk
+  that stops, starts, changes gait and heading every 0.3–2 s and hops, with acceleration limited
+  like the real movement code. This is the gated number. Chihuahuas that orbit smoothly (the
+  easy case for prediction) cost 27.3 kbps; both are reported. With 10 players and no
+  chihuahuas, the largest message is well under the 1.5 KB limit. A join costs a 725 B keyframe
   plus a 3.4 KB roster, once. On the benchmark path, F3 net ↓ in single player went from
   135.1 KB/s to 1.3 KB/s.
 - The perf gate now measures this (`net.snapshotBytesPerSecond`, under budget, no debt).

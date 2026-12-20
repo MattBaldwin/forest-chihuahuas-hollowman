@@ -12,7 +12,17 @@
  */
 import { DEFAULT_APPEARANCE } from '../appearance';
 import { SERVER_TICK_HZ } from '../constants';
-import { ENTITY_KINDS, MOVEMENT_MODES, type EntityKind, type EntityState } from '../snapshot';
+import type { WorldItemState } from '../inventory';
+import {
+  ENTITY_KINDS,
+  MOVEMENT_MODES,
+  type EntityKind,
+  type EntityState,
+  type PlayerState,
+  type TransformState,
+  type VelocityState,
+  type WorldSnapshot,
+} from '../snapshot';
 
 /** Which components an entity has. */
 export const SHAPE = {
@@ -36,6 +46,22 @@ export const QUANTA = {
   PITCH: 1024,
   /** Stamina: 1/16 point. */
   STAMINA: 16,
+} as const;
+
+/** Floating-point noise between two runs of the same movement code (sim and predictor). */
+const FLOAT_SLACK = 1e-5;
+
+/**
+ * How far a value a client receives can be from the authority's: half a step, plus a margin for
+ * floating-point noise. Prediction uses it to tell "the wire rounded my right prediction" from
+ * "my prediction was wrong" (ADR 0027).
+ */
+export const WIRE_ROUNDING = {
+  position: 0.5 / QUANTA.POSITION + FLOAT_SLACK,
+  velocity: 0.5 / QUANTA.VELOCITY + FLOAT_SLACK,
+  yaw: Math.PI / QUANTA.YAW_STEPS + FLOAT_SLACK,
+  pitch: 0.5 / QUANTA.PITCH + FLOAT_SLACK,
+  stamina: 0.5 / QUANTA.STAMINA + FLOAT_SLACK,
 } as const;
 
 /** Index of each numeric field in `WireEntity.values`. */
@@ -140,6 +166,49 @@ const KIND_INDEX = new Map<EntityKind, number>(ENTITY_KINDS.map((k, i) => [k, i]
 const PROP_KIND = ENTITY_KINDS.indexOf('PROP');
 const MODE_INDEX = new Map<string, number>(MOVEMENT_MODES.map((m, i) => [m, i]));
 
+/**
+ * Where every field of a world snapshot travels (ADR 0027): `wire`, encoded in binary snapshots
+ * (`toWire` / `fromWire`), or `roster`, sent in ROSTER messages on change (`RosterTracker`).
+ * `satisfies Record<keyof …>` makes these exhaustive: adding a field to a snapshot type does not
+ * compile until it is listed here, and `wire.test.ts` checks that every listed field survives
+ * the trip. A new `wire` field needs a shape bit and fields appended to the field table, and a
+ * `PROTOCOL_VERSION` bump; a `roster` field needs only `RosterEntry`.
+ *
+ * A function, not a module-level constant, so production code never builds it: V8 shares hidden
+ * classes between object literals with the same keys, and string values under `x`/`y`/`z` would
+ * turn the shared `{x, y, z}` shape from unboxed doubles to tagged values, making every vector
+ * write in the render loop allocate a heap number (caught by `frame-allocations.test.ts`).
+ */
+export const snapshotFields = () =>
+  ({
+    world: { tick: 'wire', timeMs: 'wire', phase: 'wire', entities: 'wire' },
+    entity: { kind: 'wire', transform: 'wire', velocity: 'wire', player: 'wire', item: 'wire' },
+    transform: { x: 'wire', y: 'wire', z: 'wire', yaw: 'wire' },
+    velocity: { x: 'wire', y: 'wire', z: 'wire' },
+    player: {
+      playerId: 'roster',
+      displayName: 'roster',
+      appearance: 'roster',
+      equipment: 'roster',
+      pitch: 'wire',
+      grounded: 'wire',
+      movement: 'wire',
+      connected: 'wire',
+      stamina: 'wire',
+    },
+    item: { itemId: 'wire', count: 'wire' },
+  }) as const satisfies {
+    world: Record<keyof WorldSnapshot, Carrier>;
+    entity: Record<keyof EntityState, Carrier>;
+    transform: Record<keyof TransformState, Carrier>;
+    velocity: Record<keyof VelocityState, Carrier>;
+    player: Record<keyof PlayerState, Carrier>;
+    item: Record<keyof WorldItemState, Carrier>;
+  };
+
+/** How a snapshot field reaches clients (`snapshotFields`). */
+export type Carrier = 'wire' | 'roster';
+
 /** Quantize one snapshot entity (identity fields are left to the roster). */
 export function toWire(state: EntityState, origin: number): WireEntity {
   const values = new Int32Array(FIELD_COUNT);
@@ -243,6 +312,11 @@ export function sameWire(a: WireEntity, b: WireEntity): boolean {
  * the same baseline chain) so the codec can extrapolate. Both ends build it the same way.
  */
 export interface ChainEntity {
+  /**
+   * The tick this entity appeared at on this stream (its life). An entity id can be reused by a
+   * new entity after a despawn: a different `born` tells the client it is not the same one.
+   */
+  born: number;
   readonly wire: WireEntity;
   readonly prev: WireEntity | null;
 }
