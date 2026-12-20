@@ -19,7 +19,8 @@
     "content:index": "pnpm --filter @fch/content content:index",
     "assets:fetch": "pnpm --filter @fch/tools-optimize-assets fetch-sources",
     "assets:optimize": "pnpm --filter @fch/tools-optimize-assets optimize",
-    "assets:check": "pnpm --filter @fch/tools-optimize-assets check"
+    "assets:check": "pnpm --filter @fch/tools-optimize-assets check",
+    "demo:video": "pnpm --filter @fch/tools-demo-video video"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

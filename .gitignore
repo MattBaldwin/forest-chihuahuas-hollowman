@@ -18,3 +18,5 @@ assets-src/*
 !assets-src/README.md
 # Copied from three/examples at dev/build time
 apps/client/public/decoders/
+# Demo video renders (frames, sounds and videos; published as release assets, never committed)
+tools/demo-video/out/

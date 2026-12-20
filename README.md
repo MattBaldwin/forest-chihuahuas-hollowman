@@ -63,6 +63,14 @@ the panel. `?shot=wide|fire|hollowman|flashlight` frames the reference shots. Wi
 running, `pnpm --filter @fch/client lookdev:shots` re-captures them into `docs/screenshots/lookdev/`.
 The scene is excluded from production builds.
 
+### Prototype demo video (dev only)
+
+`pnpm demo:video` renders the 90-second prototype demo video and a 10-second vertical cut into
+`tools/demo-video/out/` (#132). A demo director (`/lookdev?demo=1`) plays a timeline
+(`apps/client/src/lookdev/demo/timeline.ts`) on a fixed timestep, and every frame is captured
+offline, so it renders correctly on a machine without a GPU. Sound is synthesized and mixed with
+ffmpeg, which must be installed. See `tools/demo-video/README.md`.
+
 ### Controls (in game)
 
 | Input             | Action                                      |

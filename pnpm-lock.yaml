@@ -198,6 +198,12 @@ importers:
         specifier: 1.63.0
         version: 1.63.0
 
+  tools/demo-video:
+    dependencies:
+      '@fch/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+
   tools/optimize-assets:
     dependencies:
       '@gltf-transform/core':
