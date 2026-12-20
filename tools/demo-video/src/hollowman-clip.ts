@@ -5,7 +5,8 @@
  * 1. `audio`: the clip's sound, mixed from the recorded library (#138) to the same frames as
  *    the picture (`hollowman-mix.ts`).
  * 2. `frames`: every frame from `/lookdev?clip=hollowman`, offline on a fixed 1/30 s step.
- * 3. `stills`: the three review screenshots into `docs/screenshots/lookdev/`.
+ * 3. `stills`: the three review screenshots into `docs/screenshots/lookdev/`, plus the model
+ *    sheet (`/lookdev?sheet=hollowman`, studio light) as `hollowman-sheet.jpg`.
  * 4. `encode`: H.264 + AAC into `out/hollowman-lookdev-clip.mp4`, and a copy for review at
  *    `docs/screenshots/lookdev/hollowman-clip.mp4`.
  *
@@ -113,6 +114,21 @@ async function captureStills(browser: Browser): Promise<void> {
     console.log(`  still: ${name}.jpg (t = ${t} s)`);
     await page.close();
   }
+  const sheet = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  sheet.on('pageerror', (e) => console.error(`sheet page error: ${e.message}`));
+  await sheet.goto(`${BASE}/lookdev?sheet=hollowman`);
+  await sheet.waitForFunction(
+    () => (globalThis as { __sheet?: { ready: boolean } }).__sheet?.ready,
+    null,
+    { timeout: 300_000 },
+  );
+  await sheet.screenshot({
+    path: join(REVIEW_DIR, 'hollowman-sheet.jpg'),
+    type: 'jpeg',
+    quality: 88,
+  });
+  console.log('  still: hollowman-sheet.jpg (model sheet)');
+  await sheet.close();
 }
 
 async function main(): Promise<void> {

@@ -1,280 +1,356 @@
 /**
- * The Hollowman stand-in, rigged for stop-motion (#137, art direction → Cast). About 2.8 m tall
- * even in his predatory stoop: over-long legs, arms that hang past his knees and fingers longer
- * than a hand. His head is pushed forward of his hunched shoulders and is never upright. His
- * chest is a dark hollow of dead leaves and roots with no light of its own. His small cold eyes
- * are his only light; a fainter second pair sits deeper in the split of his face and shows only
- * up close.
+ * The Hollowman, rigged for stop-motion (#137, art direction → Cast). One continuous skinned
+ * mesh on one skeleton (`hollowman-body.ts`): a heavy hunch, a long neck that juts and dips, a
+ * gaunt ribbed chest around a dark hollow of roots and dead leaves, a split-bark mask, twig
+ * fingers and roots trailing from his limbs and back. About 2.9 m tall even stooped. His small
+ * cold eyes are his only light.
  *
- * The rig is plain joint groups, so `HollowmanPuppet` can pose the head, eyes and fingers from
- * the stop-motion rules in `@fch/sim`. A final model replaces it in the art issues; it should keep
- * the same joints.
+ * `HollowmanPuppet` poses the whole skeleton from the stop-motion rules in `@fch/sim`: on every
+ * travel jerk the WHOLE body snaps to a new pose in the same frames (it never glides, and no part
+ * moves on its own), the split in his mask snaps wider, and close to a player he leans down over
+ * them. Head tracking twists the whole neck, past what a human neck can do.
  */
 import {
   createStalker,
+  snapEase,
   stepStalker,
   type Point3,
   type StalkerState,
   type StalkerStep,
   type StopMotionConfig,
 } from '@fch/sim';
-import { createRng } from '@fch/shared';
+import { createRng, type Rng } from '@fch/shared';
 import {
-  CylinderGeometry,
-  DoubleSide,
+  Bone,
+  BufferAttribute,
+  BufferGeometry,
+  Euler,
   Group,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
-  PlaneGeometry,
+  Object3D,
+  Skeleton,
+  SkinnedMesh,
   SphereGeometry,
   Vector3,
-  type Material,
-  type Object3D,
 } from 'three';
-import { mergeStatic } from '../engine/look/merge-static';
+import { createBarkMaterial } from '../engine/look/bark-material';
 import { PALETTE } from '../engine/palette';
+import {
+  BONE_NAMES,
+  buildHollowmanBody,
+  FINGER_SEGMENTS,
+  FINGERS_PER_HAND,
+  type BoneName,
+} from './hollowman-body';
 import { glow } from './stand-ins';
 
-/** Proportions (metres, radians): agent's choice within the issue's 2.6–3 m. */
-export const HOLLOWMAN_BUILD = {
-  thigh: 0.96,
-  shin: 0.96,
-  /** Spine length and its forward lean from vertical: the predatory stoop. */
-  spine: 1.0,
-  stoop: 0.72,
-  /** The neck juts further forward still, pushing the head out ahead of the shoulders. */
-  neck: 0.4,
-  neckLean: 0.85,
-  upperArm: 0.86,
-  forearm: 0.84,
-  /** Finger segment lengths, knuckle to tip: 0.44 m fingers. */
-  finger: [0.17, 0.15, 0.12],
-  fingersPerHand: 4,
-} as const;
+export { FINGER_SEGMENTS, FINGERS_PER_HAND };
 
 export interface HollowmanRig {
   readonly root: Group;
+  /** The body: one skinned mesh. */
+  readonly mesh: SkinnedMesh;
+  readonly skeleton: Skeleton;
+  readonly bones: Readonly<Record<BoneName, Bone>>;
   /** The eyes: HDR, bright enough to bloom. His only light. */
   readonly eyes: MeshBasicMaterial;
-  /** The faint second pair deeper in the face; `opacity` fades them in only up close. */
-  readonly deepEyes: MeshBasicMaterial;
-  /** Rotated by head tracking (yaw, pitch, roll relative to the body's facing). */
-  readonly headAim: Group;
+  /** The head bone (head tracking ends here). */
+  readonly headAim: Bone;
   /** Rotated by eye tracking. */
   readonly eyePivots: readonly Group[];
-  /** Per finger, its joints from knuckle to tip. */
-  readonly fingers: readonly (readonly Group[])[];
+  /** Per finger, its bones from knuckle to tip. */
+  readonly fingers: readonly (readonly Bone[])[];
+  /** Where his breath leaves the split in his mask (rides the head). */
+  readonly mouth: Object3D;
 }
 
-/** A limb segment: a joint group with its mesh along local -y (hanging) or +y (rising). */
-function bone(len: number, r0: number, r1: number, mat: Material, up = false): Group {
-  const joint = new Group();
-  const mesh = new Mesh(new CylinderGeometry(up ? r1 : r0, up ? r0 : r1, len, 6), mat);
-  mesh.position.y = up ? len / 2 : -len / 2;
-  joint.add(mesh);
-  return joint;
-}
-
-/** Attach `child` at the far end of `parent` (a `bone`). */
-function tip(parent: Group, len: number, child: Object3D, up = false): Object3D {
-  child.position.y = up ? len : -len;
-  parent.add(child);
-  return child;
-}
-
-export function createHollowman(): HollowmanRig {
-  const B = HOLLOWMAN_BUILD;
+export function createHollowman(seed = 'hollowman'): HollowmanRig {
+  const body = buildHollowmanBody(seed);
   const root = new Group();
   root.name = 'hollowman';
-  // Dark, but not pure black: a flashlight finds bark texture; the fire and moon barely do.
-  const body = new MeshStandardMaterial({ color: '#090807', roughness: 1 });
-  const bark = new MeshStandardMaterial({ color: '#1f1a14', roughness: 1 });
 
-  // Legs: knees pushed forward, shins raked back, long splayed feet.
-  const thighLean = -0.22;
-  const shinBend = 0.42;
-  const hipY = B.thigh * Math.cos(thighLean) + B.shin * Math.cos(thighLean + shinBend) + 0.03;
-  const pelvis = new Group();
-  pelvis.position.y = hipY;
-  root.add(pelvis);
-  for (const s of [-1, 1]) {
-    const thigh = bone(B.thigh, 0.055, 0.04, body);
-    thigh.position.x = s * 0.13;
-    thigh.rotation.set(thighLean, 0, s * 0.05);
-    pelvis.add(thigh);
-    const shin = bone(B.shin, 0.04, 0.026, body);
-    shin.rotation.x = shinBend;
-    tip(thigh, B.thigh, shin);
-    const foot = bone(0.34, 0.03, 0.012, body);
-    foot.rotation.x = -Math.PI / 2 - (thighLean + shinBend);
-    tip(shin, B.shin, foot);
-  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(body.positions, 3));
+  geometry.setAttribute('normal', new BufferAttribute(body.normals, 3));
+  geometry.setAttribute('color', new BufferAttribute(body.colors, 3));
+  geometry.setAttribute('skinIndex', new BufferAttribute(body.skinIndex, 4));
+  geometry.setAttribute('skinWeight', new BufferAttribute(body.skinWeight, 4));
+  geometry.setIndex(new BufferAttribute(body.indices, 1));
+  // Bark: dark, rough and matte. The colour lives in the vertices (crevices and the chest
+  // hollow are baked darker); the material adds fine bark relief and no light of its own.
+  const material = createBarkMaterial();
+  const mesh = new SkinnedMesh(geometry, material);
+  mesh.name = 'hollowman-body';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  // He leans and reaches well outside his bind-pose bounds.
+  mesh.frustumCulled = false;
+  root.add(mesh);
 
-  // Spine: leaning forward into the stoop.
-  const spine = bone(B.spine, 0.11, 0.2, body, true);
-  spine.rotation.x = B.stoop;
-  (spine.children[0] as Mesh).scale.z = 0.7;
-  pelvis.add(spine);
+  const bones = {} as Record<BoneName, Bone>;
+  const list = body.bones.map((def) => {
+    const b = new Bone();
+    b.name = def.name;
+    bones[def.name] = b;
+    return b;
+  });
+  body.bones.forEach((def, i) => {
+    const b = list[i]!;
+    if (def.parent < 0) {
+      b.position.set(...def.at);
+      mesh.add(b);
+    } else {
+      const p = body.bones[def.parent]!.at;
+      b.position.set(def.at[0] - p[0], def.at[1] - p[1], def.at[2] - p[2]);
+      list[def.parent]!.add(b);
+    }
+  });
+  root.updateMatrixWorld(true);
+  const skeleton = new Skeleton(list);
+  mesh.bind(skeleton);
+  skeleton.update();
 
-  // The open chest: a dark hollow (pure black, no light of its own) ringed by dead leaves,
-  // with roots threaded through it.
-  const chest = new Group();
-  chest.position.set(0, B.spine * 0.62, 0.12);
-  const hollow = new Mesh(new SphereGeometry(0.1, 12, 8), new MeshBasicMaterial({ color: '#000' }));
-  hollow.scale.set(1, 1.5, 0.45);
-  chest.add(hollow);
-  const leaf = new MeshStandardMaterial({ color: '#2a2216', roughness: 1, side: DoubleSide });
-  const rootBark = new MeshStandardMaterial({ color: '#16120d', roughness: 1 });
-  const rng = createRng('hollow-leaves');
-  for (let i = 0; i < 24; i++) {
-    const l = new Mesh(new PlaneGeometry(0.06, 0.035), leaf);
-    const a = rng.float(0, Math.PI * 2);
-    const r = rng.float(0.09, 0.14);
-    l.position.set(Math.cos(a) * r, Math.sin(a) * r * 1.45, 0.01 + rng.float(-0.02, 0.03));
-    l.rotation.set(rng.float(0, 3), rng.float(0, 3), rng.float(0, 3));
-    chest.add(l);
-  }
-  for (let i = 0; i < 6; i++) {
-    const r = new Mesh(new CylinderGeometry(0.004, 0.009, rng.float(0.18, 0.32), 4), rootBark);
-    r.position.set(rng.float(-0.07, 0.07), rng.float(-0.12, 0.12), 0.02);
-    r.rotation.set(rng.float(-0.4, 0.4), 0, rng.float(-1.2, 1.2));
-    chest.add(r);
-  }
-  spine.add(chest);
-
-  const shoulders = new Group();
-  tip(spine, B.spine, shoulders, true);
-  // Bony shoulder blades hunched up around the neck.
-  for (const s of [-1, 1]) {
-    const blade = new Mesh(new CylinderGeometry(0.012, 0.07, 0.34, 5), body);
-    blade.position.set(s * 0.19, 0.1, -0.05);
-    blade.rotation.set(-B.stoop * 0.6, 0, -s * 0.38);
-    shoulders.add(blade);
-  }
-
-  // Neck and head, pushed forward. The head pivot cancels the lean so tracking angles are
-  // relative to the body's facing.
-  const neck = bone(B.neck, 0.045, 0.032, body, true);
-  neck.rotation.x = B.neckLean;
-  neck.position.set(0, -0.02, 0.02);
-  shoulders.add(neck);
-  const headPivot = new Group();
-  headPivot.rotation.x = -(B.stoop + B.neckLean);
-  tip(neck, B.neck, headPivot, true);
-  const headAim = new Group();
-  headPivot.add(headAim);
-  const head = new Group();
-  head.position.set(0, 0.1, 0.04);
-  headAim.add(head);
-  const headGeo = new SphereGeometry(0.13, 10, 8);
-  for (const s of [-1, 1]) {
-    // Split-bark mask: two long halves, touching at the brow and parting toward the jaw.
-    const half = new Mesh(headGeo, bark);
-    half.scale.set(0.46, 1.6, 0.92);
-    half.position.set(s * 0.05, 0, 0);
-    half.rotation.z = s * 0.1;
-    head.add(half);
-  }
   const eyes = new MeshBasicMaterial({ color: glow(PALETTE.hollowEyes, 4) });
-  const eyePivots: Group[] = [];
-  for (const s of [-1, 1]) {
+  const eyeGeo = new SphereGeometry(0.011, 8, 6);
+  const eyePivots = body.eyes.map(({ at, bone }) => {
+    const parent = list[bone]!;
+    const pivot = new Group();
+    const origin = body.bones[bone]!.at;
     // Each eye sits on a short stalk from a pivot inside the socket, so turning the pivot moves
     // the point of light: the eyes visibly follow a player.
-    const pivot = new Group();
-    pivot.position.set(s * 0.045, 0.05, 0.065);
-    const e = new Mesh(new SphereGeometry(0.012, 8, 6), eyes);
-    e.position.z = 0.05;
-    pivot.add(e);
-    head.add(pivot);
-    eyePivots.push(pivot);
-  }
-  const deepEyes = new MeshBasicMaterial({
-    color: glow(PALETTE.hollowEyes, 1.6),
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-  });
-  for (const s of [-1, 1]) {
-    const e = new Mesh(new SphereGeometry(0.006, 6, 4), deepEyes);
-    e.position.set(s * 0.014, -0.08, 0.075);
+    pivot.position.set(at[0] - origin[0], at[1] - origin[1], at[2] - origin[2] - 0.03);
+    const e = new Mesh(eyeGeo, eyes);
+    e.position.z = 0.03;
     e.castShadow = false;
-    head.add(e);
-  }
-
-  // Arms hang forward of the stooped body, past the knees.
-  const fingers: Group[][] = [];
-  for (const s of [-1, 1]) {
-    const upper = bone(B.upperArm, 0.045, 0.026, body);
-    upper.position.set(s * 0.27, -0.03, 0);
-    upper.rotation.set(-B.stoop - 0.25, 0, s * 0.24);
-    shoulders.add(upper);
-    const fore = bone(B.forearm, 0.03, 0.02, body);
-    fore.rotation.set(-0.55, 0, -s * 0.12);
-    tip(upper, B.upperArm, fore);
-    const hand = bone(0.1, 0.03, 0.024, body);
-    hand.rotation.x = 0.25;
-    tip(fore, B.forearm, hand);
-    for (let f = 0; f < B.fingersPerHand; f++) {
-      const spread = (f - (B.fingersPerHand - 1) / 2) * 0.022;
-      const joints: Group[] = [];
-      let parent: Group = hand;
-      let parentLen = 0.1;
-      B.finger.forEach((len, k) => {
-        const seg = bone(len, 0.009 - k * 0.002, 0.007 - k * 0.002, body);
-        if (k === 0) {
-          seg.position.x = spread;
-          seg.rotation.z = spread * 2.5;
-        }
-        tip(parent, parentLen, seg);
-        joints.push(seg);
-        parent = seg;
-        parentLen = len;
-      });
-      fingers.push(joints);
-    }
-  }
-
-  // The chest decoration never moves relative to the spine: merge it to save draw calls.
-  const merged = mergeStatic(chest);
-  spine.remove(chest);
-  merged.position.copy(chest.position);
-  spine.add(merged);
-
-  root.traverse((o) => {
-    o.castShadow = true;
-    o.receiveShadow = true;
+    pivot.add(e);
+    parent.add(pivot);
+    return pivot;
   });
-  return { root, eyes, deepEyes, headAim, eyePivots, fingers };
+  const mouth = new Object3D();
+  const headAt = body.bones[BONE_NAMES.indexOf('head')]!.at;
+  mouth.position.set(
+    body.mouth[0] - headAt[0],
+    body.mouth[1] - headAt[1],
+    body.mouth[2] - headAt[2],
+  );
+  bones.head.add(mouth);
+
+  return {
+    root,
+    mesh,
+    skeleton,
+    bones,
+    eyes,
+    headAim: bones.head,
+    eyePivots,
+    fingers: body.fingers.map((f) => f.map((i) => list[i]!)),
+    mouth,
+  };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Poses (agent's choice). Each is a set of bone rotations (radians, local x/y/z) on top of the
+// rest stoop. The rest pose is already menacing; these keep him from ever repeating a pose.
+
+type Rot = readonly [number, number, number];
+export type BodyPose = Partial<Record<BoneName, Rot>>;
+
+function mirror(p: BodyPose): BodyPose {
+  const out: BodyPose = {};
+  for (const [k, [x, y, z]] of Object.entries(p) as [BoneName, Rot][]) {
+    const m = k.replace(/L$|R$|L(?=\d)|R(?=\d)/, (s) => (s === 'L' ? 'R' : 'L')) as BoneName;
+    out[m] = [x, -y, -z];
+  }
+  return out;
+}
+
+const REACH: BodyPose = {
+  spine2: [0.06, -0.12, 0.03],
+  spine3: [0.05, -0.1, 0],
+  clavicleR: [0, 0, 0.12],
+  upperArmR: [-0.6, 0.1, 0.08],
+  forearmR: [-0.4, 0, 0],
+  upperArmL: [0.12, 0, -0.05],
+  thighL: [-0.25, 0, 0],
+  shinL: [0.3, 0, 0],
+};
+const HUNCH: BodyPose = {
+  spine1: [0.1, 0.05, 0],
+  spine2: [0.1, 0, 0],
+  clavicleL: [0, 0, -0.16],
+  clavicleR: [0, 0, 0.16],
+  upperArmL: [-0.15, 0, 0.1],
+  upperArmR: [-0.05, 0, -0.06],
+  forearmL: [-0.2, 0, 0],
+  thighL: [-0.18, 0, 0],
+  thighR: [-0.22, 0, 0],
+  shinL: [0.28, 0, 0],
+  shinR: [0.34, 0, 0],
+};
+const SPLAY: BodyPose = {
+  spine2: [0.03, 0.14, -0.04],
+  spine3: [0, 0.08, 0],
+  upperArmL: [-0.35, 0, -0.25],
+  upperArmR: [-0.3, 0, 0.3],
+  forearmL: [-0.3, 0, 0],
+  forearmR: [-0.25, 0, 0],
+  thighR: [-0.3, 0, 0],
+  shinR: [0.32, 0, 0],
+};
+
+/** Stalking poses he snaps between, one per travel jerk. */
+export const BODY_POSES: readonly BodyPose[] = [{}, REACH, HUNCH, mirror(REACH), SPLAY];
+
+/**
+ * Close to a player he leans down over them: the spine folds, the neck drops and stretches, and
+ * his arms spread wide around them like a cage.
+ */
+export const LOOM_POSE: BodyPose = {
+  spine1: [0.14, 0, 0],
+  spine2: [0.2, 0, 0],
+  spine3: [0.12, 0, 0],
+  neck0: [0.24, 0, 0],
+  neck1: [0.1, 0, 0],
+  clavicleL: [0, 0, -0.2],
+  clavicleR: [0, 0, 0.2],
+  upperArmL: [-0.45, 0.3, -0.75],
+  upperArmR: [-0.4, -0.3, 0.8],
+  forearmL: [-0.65, 0, 0.35],
+  forearmR: [-0.7, 0, -0.35],
+  thighL: [-0.3, 0, 0],
+  thighR: [-0.22, 0, 0],
+  shinL: [0.42, 0, 0],
+  shinR: [0.36, 0, 0],
+};
+/** Within this distance of the player he tracks, a jerk lands him in `LOOM_POSE`. */
+export const LOOM_DISTANCE = 3.5;
+
+/**
+ * Head tracking twists the whole neck: each joint takes a share of the head's yaw, pitch and
+ * roll, so the neck corkscrews and the head can turn and tilt past a human's range.
+ */
+const NECK_SHARE: readonly [BoneName, number, number][] = [
+  // bone, share of yaw and pitch, share of roll (the twist)
+  ['spine3', 0.08, 0.05],
+  ['neck0', 0.2, 0.15],
+  ['neck1', 0.22, 0.25],
+  ['neck2', 0.22, 0.25],
+  ['head', 0.28, 0.3],
+];
+
+/** The bones whose forward bend (x) the head counters. */
+const BEND_CHAIN: readonly BoneName[] = ['spine1', 'spine2', 'spine3', 'neck0', 'neck1', 'neck2'];
 
 /** How far each finger joint curls at full flex (radians), knuckle to tip. */
 const CURL = [0.55, 0.75, 0.85];
-/** The deep eyes fade in between these camera distances (metres). */
-export const DEEP_EYES_NEAR = 2.2;
-export const DEEP_EYES_FAR = 4;
 
-/** Apply a stalker's head, eye and finger state to the rig. */
-export function poseHollowman(rig: HollowmanRig, s: StalkerState): void {
+/** The split in the mask: its rest opening and its opening after a snap (radians per half). */
+export const SPLIT = { rest: 0.04, open: 0.26, holdSeconds: 1.1 } as const;
+
+/** A travel jerk this far or more counts as a snap when someone else places him. */
+const MOVED = 0.05;
+
+const euler = new Euler(0, 0, 0, 'YXZ');
+
+/**
+ * Pose the skeleton: a body pose (stoop variations), the head's yaw/pitch/roll spread down the
+ * neck, the mask's split, eyes and finger curl. Then lower the hips so his feet stay planted.
+ */
+export function poseHollowman(
+  rig: HollowmanRig,
+  s: StalkerState,
+  body: BodyPose,
+  split: number,
+  restAnkle: number,
+): void {
+  const rot = new Map<BoneName, [number, number, number]>();
+  for (const name of BONE_NAMES) rot.set(name, [0, 0, 0]);
+  for (const [k, v] of Object.entries(body) as [BoneName, Rot][]) {
+    const r = rot.get(k)!;
+    r[0] += v[0];
+    r[1] += v[1];
+    r[2] += v[2];
+  }
+  // Like a stalking bird, the head holds its gaze while the body bends: it takes back most of
+  // the chain's forward fold, so the face stays on the player.
+  const fold = BEND_CHAIN.reduce((sum, n) => sum + (body[n]?.[0] ?? 0), 0);
+  rot.get('head')![0] -= fold * 0.85;
   const [yaw, pitch, roll] = s.head.value as [number, number, number];
-  rig.headAim.rotation.set(-pitch, yaw, roll, 'YXZ');
-  for (const p of rig.eyePivots) p.rotation.set(-s.eyes[1], s.eyes[0], 0, 'YXZ');
+  for (const [bone, share, twist] of NECK_SHARE) {
+    const r = rot.get(bone)!;
+    r[0] -= pitch * share;
+    r[1] += yaw * share;
+    r[2] += roll * twist;
+  }
+  rot.get('maskL')![2] -= split;
+  rot.get('maskL')![1] -= split * 0.4;
+  rot.get('maskR')![2] += split;
+  rot.get('maskR')![1] += split * 0.4;
   rig.fingers.forEach((joints, i) => {
     const curl = s.fingers.value[i] ?? 0;
-    joints.forEach((j, k) => (j.rotation.x = -curl * CURL[k]!));
+    joints.forEach((j, k) => (rot.get(j.name as BoneName)![0] -= curl * CURL[k]!));
   });
+  for (const [name, [x, y, z]] of rot) rig.bones[name].quaternion.setFromEuler(euler.set(x, y, z));
+  for (const p of rig.eyePivots) p.rotation.set(-s.eyes[1], s.eyes[0], 0, 'YXZ');
+
+  // Keep his feet on the ground: drop the hips by however far bent knees lifted the ankles.
+  const hips = rig.bones.hips;
+  hips.position.y = hipsRestY(rig);
+  rig.root.updateMatrixWorld(true);
+  const local = new Vector3();
+  const lowest = Math.min(
+    ...(['footL', 'footR'] as const).map(
+      (n) => rig.root.worldToLocal(rig.bones[n].getWorldPosition(local)).y,
+    ),
+  );
+  hips.position.y -= lowest - restAnkle;
+  rig.root.updateMatrixWorld(true);
+}
+
+const hipsRest = new WeakMap<HollowmanRig, number>();
+function hipsRestY(rig: HollowmanRig): number {
+  let y = hipsRest.get(rig);
+  if (y === undefined) {
+    y = rig.bones.hips.position.y;
+    hipsRest.set(rig, y);
+  }
+  return y;
+}
+
+function blendPose(a: BodyPose, b: BodyPose, t: number): BodyPose {
+  const out: BodyPose = {};
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as BoneName[]);
+  for (const k of keys) {
+    const x = a[k] ?? [0, 0, 0];
+    const y = b[k] ?? [0, 0, 0];
+    out[k] = [x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t];
+  }
+  return out;
 }
 
 /**
  * Drives the rig from the stop-motion rules (`@fch/sim`) and a `stop-motion` content definition.
  * With `follow`, it also owns his position and facing (he jerks toward `goal`). Without it,
- * someone else places `root` (the #132 demo director) and only the head, eyes and fingers move.
+ * someone else places `root` (the #132 demo director, the #137 clip); a jump in his position
+ * then counts as a travel jerk, so the body still snaps with it.
  */
 export class HollowmanPuppet {
   readonly state: StalkerState;
   follow = true;
   goal: { x: number; z: number } | null = null;
+  /** Seconds since the last travel jerk (drives the split in his mask). */
+  sinceSnap = Infinity;
+  /** The body pose he is in (or snapping to). */
+  pose: BodyPose = BODY_POSES[0]!;
+  private from: BodyPose = BODY_POSES[0]!;
+  private poseT = 1;
+  private poseIndex = 0;
+  private readonly poseRng: Rng;
   private readonly head = new Vector3();
+  private readonly last = new Vector3(NaN, NaN, NaN);
+  /** Ankle height at rest: posing lowers the hips so the feet stay on the ground. */
+  readonly restAnkle: number;
 
   readonly rig: HollowmanRig;
   readonly motion: StopMotionConfig;
@@ -290,8 +366,13 @@ export class HollowmanPuppet {
     this.rig = rig;
     this.motion = motion;
     this.ground = ground;
+    this.poseRng = createRng(`${seed}/body`);
     this.state = createStalker(seed, at, rig.fingers.length, motion);
+    rig.root.updateMatrixWorld(true);
+    const p = new Vector3();
+    this.restAnkle = rig.root.worldToLocal(rig.bones.footL.getWorldPosition(p)).y;
     this.place(at.x, at.z, at.yaw);
+    poseHollowman(rig, this.state, this.pose, SPLIT.rest, this.restAnkle);
   }
 
   /** Put him somewhere at once (a cut), holding still. */
@@ -302,6 +383,7 @@ export class HollowmanPuppet {
     t.to = [x, z, yaw];
     t.snapT = -1;
     this.applyRoot();
+    this.last.copy(this.rig.root.position);
   }
 
   private applyRoot(): void {
@@ -310,8 +392,23 @@ export class HollowmanPuppet {
     this.rig.root.rotation.set(0, yaw, 0);
   }
 
-  /** Step one tick. `players` are the points players look from; `camera` fades the deep eyes. */
-  update(dt: number, players: readonly Point3[], camera: Point3): StalkerStep {
+  /** The whole body snaps to its next pose, over the same frames as the travel jerk. */
+  private snap(distance: number): void {
+    this.sinceSnap = 0;
+    this.from = blendPose(this.from, this.pose, snapEase(this.poseT));
+    if (distance < LOOM_DISTANCE) {
+      this.pose = LOOM_POSE;
+    } else {
+      let next = this.poseRng.int(0, BODY_POSES.length - 2);
+      if (next >= this.poseIndex) next++;
+      this.poseIndex = next;
+      this.pose = BODY_POSES[next]!;
+    }
+    this.poseT = 0;
+  }
+
+  /** Step one tick. `players` are the points players look from. */
+  update(dt: number, players: readonly Point3[]): StalkerStep {
     const root = this.rig.root;
     if (!this.follow) {
       this.state.travel.value = [root.position.x, root.position.z, root.rotation.y];
@@ -326,11 +423,25 @@ export class HollowmanPuppet {
       players,
     });
     if (this.follow) this.applyRoot();
-    poseHollowman(this.rig, this.state);
-    const d = Math.hypot(camera.x - this.head.x, camera.y - this.head.y, camera.z - this.head.z);
-    const k = (DEEP_EYES_FAR - d) / (DEEP_EYES_FAR - DEEP_EYES_NEAR);
-    this.rig.deepEyes.opacity = Math.min(1, Math.max(0, k)) * 0.9;
-    this.rig.deepEyes.visible = this.rig.deepEyes.opacity > 0;
-    return step;
+    const moved = Number.isFinite(this.last.x) && root.position.distanceTo(this.last) >= MOVED;
+    this.last.copy(root.position);
+    this.sinceSnap += dt;
+    const snapTime = Math.max(this.motion.travel.snapSeconds, 1e-3);
+    // A placed jerk spans a few frames of movement; only its first frame starts the snap.
+    const snapped = this.follow ? step.snapped : moved && this.sinceSnap > snapTime + 1e-3;
+    const target = this.state.tracked >= 0 ? players[this.state.tracked]! : null;
+    const d = target
+      ? Math.hypot(target.x - root.position.x, target.z - root.position.z)
+      : Infinity;
+    if (snapped) this.snap(d);
+    // A jerk that lands him close enough (seen on its later frames) still ends in the loom.
+    else if (this.poseT < 1 && d < LOOM_DISTANCE) this.pose = LOOM_POSE;
+    this.poseT = Math.min(1, this.poseT + dt / snapTime);
+    const body = blendPose(this.from, this.pose, snapEase(this.poseT));
+    if (this.poseT >= 1) this.from = this.pose;
+    // The split in the mask snaps open with the jerk, holds, then snaps back.
+    const split = this.sinceSnap < SPLIT.holdSeconds ? SPLIT.open : SPLIT.rest;
+    poseHollowman(this.rig, this.state, body, split, this.restAnkle);
+    return { snapped };
   }
 }

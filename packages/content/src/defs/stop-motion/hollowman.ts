@@ -17,9 +17,9 @@ export default StopMotionType.define({
   headTrack: {
     hold: { min: 0.7, max: 2.4 },
     snapSeconds: 0.1,
-    maxYawDeg: 75,
+    maxYawDeg: 110, // past a human neck (~80°): #137
     maxPitchDeg: 30,
-    tiltDeg: 24,
+    tiltDeg: 50, // past a human neck (~40°): #137
     range: 40,
   },
   eyeTrackDeg: 14,

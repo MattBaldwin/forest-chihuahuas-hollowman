@@ -33,7 +33,23 @@ reuse the same timing, and nothing may branch on a content ID (Non-Negotiable #4
   on screen still matches the gameplay safe radius (art direction → Lighting).
 - **Presentation applies the strengths.** The client's height fog gains an additive presence
   sphere (`HeightFog.setPresence`), `PresenceMist` adds low mist sprites, and the look-dev
-  `HollowmanPuppet` poses a jointed rig from the stalker state.
+  `HollowmanPuppet` poses one skinned rig from the stalker state.
+
+- **The look-dev body is one procedural skinned mesh (owner review, pass 2).**
+  `buildHollowmanBody(seed)` models him as a signed distance field (round cones, ellipsoids,
+  smooth unions and subtractions for the chest hollow, eye sockets and the split in the mask),
+  meshes it with surface nets on a grid that is finer around the head and chest, and simplifies
+  it with quadric edge collapse to the 12.5k-triangle body budget (the whole figure, with twig
+  fingers, trailing roots and the leaves in his chest, stays inside 12–18k). Skin weights come
+  from a softmin over each primitive's distance, so joints bend smoothly. Everything is seeded and
+  deterministic, with no third-party asset. A bark shader (`createBarkMaterial`) adds grooves and
+  bump in bind-pose space so the bark sticks to the body as it bends.
+- **The whole body snaps, on the sim's timing.** On each travel jerk `HollowmanPuppet` picks the
+  next pose from a small library (seeded), or a looming pose when the jerk lands within 3.5 m of
+  the tracked player, and blends to it with the same `snapEase` over `travel.snapSeconds`. The
+  split in the mask opens on the snap and holds for 1.1 s. Head yaw, pitch and tilt from the
+  stalker are spread down the neck bones. This is presentation only: the sim's state and rules
+  are unchanged; `stop-motion.hollowman` only widens its head ranges past a human neck.
 
 ## Consequences
 

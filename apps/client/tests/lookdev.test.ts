@@ -59,17 +59,26 @@ describe('look-dev stand-ins', () => {
 
   it('matches the design silhouettes: a towering Hollowman and a small chihuahua with glowing eyes', () => {
     const h = createHollowman();
-    // #137: about 2.6–3 m even in his stoop, noticeably taller than any player.
+    // #137: about 2.7–3 m even in his stoop, noticeably taller than any player.
     expect(heightOf(h.root)).toBeGreaterThan(2.6);
     expect(heightOf(h.root)).toBeLessThanOrEqual(3);
     expect(h.eyes.color.g).toBeGreaterThan(1); // HDR: the eyes bloom
     // The eyes are his only light: nothing else on him is bright enough to bloom.
     const bright = new Set<unknown>();
     h.root.traverse((o) => {
-      const m = (o as { material?: { color?: { r: number; g: number; b: number } } }).material;
-      if (m?.color && Math.max(m.color.r, m.color.g, m.color.b) > 0.85) bright.add(m);
+      const mesh = o as {
+        material?: { color?: { r: number; g: number; b: number }; vertexColors?: boolean };
+        geometry?: { getAttribute(n: string): { array: ArrayLike<number> } | undefined };
+      };
+      const m = mesh.material;
+      if (!m?.color) return;
+      let k = Math.max(m.color.r, m.color.g, m.color.b);
+      // A vertex-coloured material is as bright as its brightest vertex.
+      const colors = m.vertexColors ? mesh.geometry?.getAttribute('color')?.array : undefined;
+      if (colors) k *= Math.max(...Array.from(colors));
+      if (k > 0.85) bright.add(m);
     });
-    expect(new Set(bright)).toEqual(new Set([h.eyes, h.deepEyes]));
+    expect(new Set(bright)).toEqual(new Set([h.eyes]));
     const c = createChihuahua();
     // Real-life size (bible): 20–25 cm at the shoulder, ears included well under half a metre.
     c.root.updateMatrixWorld(true);

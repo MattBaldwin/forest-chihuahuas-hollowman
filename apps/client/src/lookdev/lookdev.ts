@@ -8,7 +8,8 @@
  * URL: `?shot=wide|fire|hollowman|flashlight|hollowmanClose` frames a screenshot,
  * `?panel=0` hides the panel, `?quality=` picks the preset.
  * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
- * `?clip=hollowman` hands it to the Hollowman look-dev clip director (#137).
+ * `?clip=hollowman` hands it to the Hollowman look-dev clip director (#137), and
+ * `?sheet=hollowman` draws his model sheet in studio light.
  */
 import { PresenceType, StopMotionType, type PresenceDef } from '@fch/content';
 import { lightGutter } from '@fch/sim';
@@ -63,6 +64,8 @@ export interface LookdevControls {
   side: 1 | -1;
   /** A free camera instead of over-the-shoulder. */
   freeCamera: { position: [number, number, number]; target: [number, number, number] } | null;
+  /** How far in front of the body the flashlight is held, metres. */
+  flashlightReach: number;
 }
 
 /** The look-dev scene, built and ready to step one frame at a time. */
@@ -180,6 +183,7 @@ export async function createLookdevWorld(
     aiming: false,
     side: 1,
     freeCamera: null,
+    flashlightReach: 0.75,
   };
 
   // Count the whole frame (shadow maps, scene and post passes), not just the last pass.
@@ -224,7 +228,7 @@ export async function createLookdevWorld(
       pos.x + Math.cos(aim.yaw) * 0.35,
       y + 1.2,
       pos.z - Math.sin(aim.yaw) * 0.35,
-    ).addScaledVector(fwd, 0.75);
+    ).addScaledVector(fwd, controls.flashlightReach);
     flashlight.light.position.copy(hand);
     flashlight.light.target.position.copy(hand).addScaledVector(fwd, 10);
     flashlight.update(look);
@@ -234,7 +238,7 @@ export async function createLookdevWorld(
     // his presence: thicker cold fog and mist around him, and the fire gutters while he stands
     // near its light's edge (its output dips; the safe radius never moves).
     const present = hollowman.root.visible;
-    puppet.update(dt, [{ x: pos.x, y: y + 1.6, z: pos.z }], camera.camera.position);
+    puppet.update(dt, [{ x: pos.x, y: y + 1.6, z: pos.z }]);
     const hp = hollowman.root.position;
     const p = hollowman.presence;
     fog.setPresence(
@@ -286,6 +290,11 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
   if (params.get('demo') === '1') {
     const { startDemo } = await import('./demo/director');
     await startDemo(container, preset, params);
+    return;
+  }
+  if (params.get('sheet') === 'hollowman') {
+    const { startHollowmanSheet } = await import('./hollowman-sheet');
+    await startHollowmanSheet(container);
     return;
   }
   if (params.get('clip') === 'hollowman') {
