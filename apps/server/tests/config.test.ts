@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from '../src/config';
 import { healthInfo, serverVersion } from '../src/health';
+import { serverWorldVersion } from '../src/world';
 import { corsHeadersFor, isOriginAllowed } from '../src/origins';
 import pkg from '../package.json' with { type: 'json' };
 
@@ -59,12 +60,13 @@ describe('origins', () => {
 });
 
 describe('health', () => {
-  it('reports status, version, protocol and uptime', () => {
+  it('reports status, version, protocol, world version and uptime', () => {
     expect(healthInfo('1.2.3', 1000, 4600)).toEqual({
       status: 'ok',
       service: '@fch/server',
       version: '1.2.3',
       protocolVersion: 2,
+      ...serverWorldVersion(),
       uptimeSeconds: 4,
     });
     expect(healthInfo('v', 5000, 1000).uptimeSeconds).toBe(0);

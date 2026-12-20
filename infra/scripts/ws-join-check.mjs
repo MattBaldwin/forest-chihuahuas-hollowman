@@ -18,11 +18,13 @@ if (!base) {
 }
 const origin = new URL(base).origin;
 
-async function seat(path, displayName, protocolVersion) {
+// The versions a client must match: protocol, worldgen and world content (#149), from /health.
+async function seat(path, displayName, health) {
+  const { protocolVersion, worldgenVersion, worldContentHash } = health;
   const res = await fetch(`${base}${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin },
-    body: JSON.stringify({ displayName, protocolVersion }),
+    body: JSON.stringify({ displayName, protocolVersion, worldgenVersion, worldContentHash }),
   });
   const body = await res.json().catch(() => null);
   if (!res.ok || !body?.reservation) {
@@ -63,13 +65,9 @@ function connect({ reservation }, who) {
 
 try {
   const health = await (await fetch(`${new URL(base).origin}/health`)).json();
-  const host = await seat('/games', 'Smoke Host', health.protocolVersion);
+  const host = await seat('/games', 'Smoke Host', health);
   const hostSocket = await connect(host, 'host');
-  const guest = await seat(
-    `/games/${encodeURIComponent(host.code)}/join`,
-    'Smoke Guest',
-    health.protocolVersion,
-  );
+  const guest = await seat(`/games/${encodeURIComponent(host.code)}/join`, 'Smoke Guest', health);
   if (guest.code !== host.code) throw new Error(`joined ${guest.code}, not ${host.code}`);
   const guestSocket = await connect(guest, 'guest');
   console.log(`two players joined game ${host.code} over ${base.replace(/^http/, 'ws')}`);
