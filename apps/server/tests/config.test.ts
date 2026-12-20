@@ -64,7 +64,7 @@ describe('health', () => {
       status: 'ok',
       service: '@fch/server',
       version: '1.2.3',
-      protocolVersion: 1,
+      protocolVersion: 2,
       uptimeSeconds: 4,
     });
     expect(healthInfo('v', 5000, 1000).uptimeSeconds).toBe(0);

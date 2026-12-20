@@ -91,7 +91,13 @@ function antialiasing(composer: unknown): { msaa: number; smaa: boolean } {
   };
 }
 
-const renderer = { toneMapping: 0, toneMappingExposure: 1 } as unknown as WebGLRenderer;
+// The paths keep the context's attributes readable through a context loss (#177).
+const gl = { getContextAttributes: () => ({ alpha: false }) };
+const renderer = {
+  toneMapping: 0,
+  toneMappingExposure: 1,
+  getContext: () => gl,
+} as unknown as WebGLRenderer;
 
 describe('every scene is anti-aliased on every preset (#157)', () => {
   it.each(QUALITY_LEVELS)('%s: no canvas MSAA, and both render paths anti-alias', (level) => {
@@ -124,7 +130,7 @@ describe('still scenes (renderIfChanged)', () => {
   it('redraw on the first frame, after a resize and after the WebGL context is restored', async () => {
     const canvas = new EventTarget();
     let resize: (w: number, h: number) => void = () => {};
-    const three = { domElement: canvas } as unknown as WebGLRenderer;
+    const three = { domElement: canvas, getContext: () => gl } as unknown as WebGLRenderer;
     const path = sceneRenderPath(
       {
         three,

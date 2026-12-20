@@ -7,6 +7,8 @@ import { createRng } from '@fch/shared';
 import {
   INPUT_BUTTON,
   MAX_INPUTS_PER_MESSAGE,
+  fromWire,
+  toWire,
   type EntityState,
   type InputCommand,
 } from '@fch/protocol';
@@ -53,6 +55,12 @@ export interface LinkOptions {
   jitterChance?: number;
   /** Idle-input ticks after the recording, to let everything arrive. */
   settleTicks?: number;
+  /**
+   * Send the server's state as clients receive it: quantized on the wire (ADR 0027), the same
+   * values the snapshot decoder yields, with the exact motion (`MOTION`) on the first snapshot
+   * and after each `RESYNC` the client sends when its prediction is out of sync.
+   */
+  quantize?: boolean;
   seed?: string;
 }
 
@@ -64,6 +72,10 @@ export interface HarnessResult {
   serverAck: number;
   /** Inputs sent, including the idle ones after the recording. */
   sent: number;
+  /** Times the predicted `grounded` changed, tick to tick. */
+  groundedChanges: number;
+  /** RESYNC requests the client sent (quantize only). */
+  resyncs: number;
 }
 
 function authoritative(e: EntityState): AuthoritativeMotion {
@@ -94,12 +106,19 @@ export function runPredictionHarness(recording: InputRecording, link: LinkOption
   const predictor = new Predictor({ staticWorld }, authoritative(spawn));
 
   const toServer: { at: number; batch: InputCommand[] }[] = [];
-  const toClient: { at: number; state: EntityState; ack: number }[] = [];
+  const toClient: { at: number; state: EntityState; ack: number; exact: boolean }[] = [];
+  /** RESYNC requests on their way to the server (arrival ticks), and whether one is answered. */
+  const resyncUp: number[] = [];
+  let resyncWanted = Boolean(link.quantize); // the server sends MOTION with the first snapshot
+  let resyncInFlight = false;
+  let resyncs = 0;
   const pending: InputCommand[] = [];
   const corrections: number[] = [];
   const total = recording.length + (link.settleTicks ?? 20);
   let lastUp = 0;
   let lastDown = 0;
+  let grounded = predictor.state.grounded;
+  let groundedChanges = 0;
 
   const last = recording[recording.length - 1];
   // After the last input is sent, keep the link running until everything in flight lands.
@@ -128,22 +147,38 @@ export function runPredictionHarness(recording: InputRecording, link: LinkOption
     while (toServer[0] && toServer[0].at <= t) {
       for (const cmd of toServer.shift()!.batch) server.applyInput('p1', cmd);
     }
+    while (resyncUp[0] !== undefined && resyncUp[0] <= t) {
+      resyncUp.shift();
+      resyncWanted = true;
+    }
     server.tickOnce();
     const extra = link.jitterChance && rng.next() < link.jitterChance ? 1 : 0;
     lastDown = Math.max(lastDown, t + link.downTicks + extra);
+    const state = server.snapshot().entities[entity]!;
+    const exact = !link.quantize || resyncWanted;
+    resyncWanted = false;
     toClient.push({
       at: lastDown,
-      state: server.snapshot().entities[entity]!,
+      state: exact ? state : fromWire(toWire(state, t), undefined),
       ack: server.lastProcessedInput('p1'),
+      exact: Boolean(link.quantize) && exact,
     });
     // Client: reconcile with every snapshot that has arrived.
     while (toClient[0] && toClient[0].at <= t) {
-      const { state, ack } = toClient.shift()!;
+      const { state, ack, exact } = toClient.shift()!;
       while (pending[0] && pending[0].seq <= ack) pending.shift();
       const before = predictor.state;
-      const after = predictor.reconcile(authoritative(state), ack, pending);
+      const after = predictor.reconcile(authoritative(state), ack, pending, exact);
+      if (exact) resyncInFlight = false;
+      if (link.quantize && !predictor.synced && !resyncInFlight) {
+        resyncInFlight = true;
+        resyncs++;
+        resyncUp.push(t + link.upTicks);
+      }
       corrections.push(Math.hypot(after.x - before.x, after.y - before.y, after.z - before.z));
     }
+    if (predictor.state.grounded !== grounded) groundedChanges++;
+    grounded = predictor.state.grounded;
   }
 
   const finalServer = server.getPlayerMotion('p1')!;
@@ -157,6 +192,8 @@ export function runPredictionHarness(recording: InputRecording, link: LinkOption
     ),
     serverAck: server.lastProcessedInput('p1'),
     sent: total,
+    groundedChanges,
+    resyncs,
   };
   predictor.dispose();
   server.dispose();

@@ -29,6 +29,11 @@ export interface GameTransport {
   sendInput(commands: readonly InputCommand[]): void;
   /** Ask the authority to do something. Returns the request id echoed in `INTENT_RESULT`. */
   sendIntent(intent: Intent): number;
+  /**
+   * Ask for the local player's exact motion with an upcoming snapshot (`RESYNC`, ADR 0027):
+   * prediction disagreed with a rounded snapshot. Optional: transports without it never round.
+   */
+  requestResync?(): void;
   onSnapshot(handler: (message: SnapshotMessage) => void): () => void;
   onEvent(handler: (message: EventsMessage) => void): () => void;
   onIntentResult(handler: (message: IntentResultMessage) => void): () => void;

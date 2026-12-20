@@ -6,8 +6,10 @@ import {
   Group,
   InstancedMesh,
   type Material,
+  type MeshStandardMaterial,
   Matrix4,
   Quaternion,
+  type Texture,
   Vector3,
   type WebGLRenderer,
 } from 'three';
@@ -110,6 +112,14 @@ export interface VegetationView {
   update(camera: { x: number; z: number }, force?: boolean): void;
   /** Triangles per tree model by species and level, for the budget check. */
   readonly triangles: Record<string, [number, number]>;
+  /** The far trees' baked billboards (one per species; none without a renderer). */
+  readonly impostorTextures: readonly Texture[];
+  /**
+   * Bake the far trees' billboards again. Their textures are render targets, which a WebGL
+   * context restore leaves empty (#177). Call it once the bark and card textures have their
+   * pixels back (`restoreTextures`), since the bake draws with them.
+   */
+  rebakeImpostors(): void;
   dispose(): void;
 }
 
@@ -191,6 +201,8 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
   });
   yield;
   const far: { geometry: BufferGeometry; material: Material | Material[] }[] = [];
+  // Each billboard's material and the model it was baked from, so it can be baked again.
+  const impostors: { material: MeshStandardMaterial; model: BufferGeometry }[] = [];
   for (let k = 0; k < species.length; k++) {
     if (!opts.renderer) {
       far.push({ geometry: lod1[k]!, material });
@@ -199,7 +211,8 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
     if (k > 0 && k % BAKES_PER_STEP === 0) yield;
     const baked = bakeImpostor(opts.renderer, lod0[k]!, materials);
     const mat = impostorMaterial(baked.texture);
-    disposables.push(mat, baked.texture);
+    disposables.push(mat);
+    impostors.push({ material: mat, model: lod0[k]! });
     far.push({ geometry: impostorGeometry(baked.halfWidth), material: mat });
   }
   disposables.push(...lod0, ...lod1, ...far.map((f) => f.geometry));
@@ -294,13 +307,26 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
     }
   };
 
+  const renderer = opts.renderer;
   return {
     root,
     materials,
     update,
     triangles,
+    get impostorTextures() {
+      return impostors.map((i) => i.material.map!);
+    },
+    rebakeImpostors() {
+      if (!renderer) return;
+      for (const impostor of impostors) {
+        const old = impostor.material.map;
+        impostor.material.map = bakeImpostor(renderer, impostor.model, materials).texture;
+        old?.dispose();
+      }
+    },
     dispose() {
       for (const d of disposables) d.dispose();
+      for (const i of impostors) i.material.map?.dispose();
       for (const layer of [near, mid, distant, coverLayer])
         for (const m of layer.meshes) m.dispose();
     },

@@ -7,6 +7,7 @@ import { PerfMonitor } from './engine/perf/perf-monitor';
 import { PerfOverlay } from './engine/perf/perf-overlay';
 import { hasWebGL2, showWebGL2Unavailable } from './engine/webgl';
 import { TransportError } from './net/transport';
+import { GraphicsContextLostError } from './engine/context-loss';
 import { SINGLE_PLAYER_SEED } from './net/single-player-seed';
 import { appPath, navigate, parseRoute } from './router';
 import { SCENE_FACTORIES } from './scenes';
@@ -126,7 +127,11 @@ async function boot(): Promise<void> {
       scenes.goTo(scene, sceneParams).catch((error: unknown) => {
         // A scene failed to load (e.g. the server rejected the join): back to the menu.
         console.error(error);
-        toMenu(error instanceof TransportError ? error.playerMessage : ERROR_MESSAGES.INTERNAL);
+        toMenu(
+          error instanceof TransportError || error instanceof GraphicsContextLostError
+            ? error.playerMessage
+            : ERROR_MESSAGES.INTERNAL,
+        );
       });
     },
   });
