@@ -56,7 +56,7 @@ export function createLobbyScene({
       startIfStarted();
     },
     frame({ dt }) {
-      path?.render(dt);
+      path?.renderIfChanged(dt);
     },
     exit(next) {
       keepConnection = next === 'GAME' || next === 'BUILDER';

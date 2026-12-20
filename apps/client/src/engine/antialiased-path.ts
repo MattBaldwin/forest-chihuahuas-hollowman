@@ -60,7 +60,13 @@ export class AntialiasedPath {
 
 /** An `AntialiasedPath` kept at the canvas size, for a scene's lifetime (load → unload). */
 export interface SceneRenderPath {
+  /** Draw this frame. */
   render(dt?: number): void;
+  /**
+   * For a still scene (the lobby's backdrop): draw only on the first frame and after a resize.
+   * The canvas keeps showing the last frame in between, so the scene costs nothing while it sits.
+   */
+  renderIfChanged(dt?: number): void;
   dispose(): void;
 }
 
@@ -74,9 +80,18 @@ export function sceneRenderPath(
   camera: Camera,
 ): SceneRenderPath {
   const path = new AntialiasedPath(renderer.three, scene, camera, quality);
-  const stopResize = renderer.onResize((w, h) => path.setSize(w, h));
+  let changed = true;
+  const stopResize = renderer.onResize((w, h) => {
+    path.setSize(w, h);
+    changed = true;
+  });
   return {
     render: (dt) => path.render(dt),
+    renderIfChanged(dt) {
+      if (!changed) return;
+      changed = false;
+      path.render(dt);
+    },
     dispose() {
       stopResize();
       path.dispose();

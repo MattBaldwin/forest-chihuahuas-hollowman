@@ -16,7 +16,7 @@ export function createPlaceholderScene(id: SceneId, pointer: PointerOwner = 'UI'
         path = sceneRenderPath(renderer, quality, scene, camera);
       },
       frame({ dt }) {
-        path?.render(dt);
+        path?.renderIfChanged(dt);
       },
       unload() {
         path?.dispose();

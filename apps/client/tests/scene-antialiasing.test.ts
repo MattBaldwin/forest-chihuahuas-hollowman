@@ -15,8 +15,13 @@ vi.mock('../src/engine/antialiased-path', () => ({
   sceneRenderPath: (_renderer: unknown, quality: unknown) => {
     const path = { quality, renders: 0, disposed: false };
     paths.created.push(path);
+    let changed = true;
     return {
       render: () => void path.renders++,
+      renderIfChanged: () => {
+        if (changed) path.renders++;
+        changed = false;
+      },
       dispose: () => void (path.disposed = true),
     };
   },
@@ -50,12 +55,13 @@ describe('scenes draw through an anti-aliased path (#157)', () => {
     paths.created.length = 0;
   });
 
+  // Still scenes (lobby, ending) draw once and then only after a resize.
   it.each([
-    ['MENU', {}],
-    ['LOBBY', { attach: true }],
-    ['BUILDER', {}],
-    ['ENDING', {}],
-  ] as const)('%s', async (id, params) => {
+    ['MENU', {}, 3],
+    ['LOBBY', { attach: true }, 1],
+    ['BUILDER', {}, 3],
+    ['ENDING', {}, 1],
+  ] as const)('%s', async (id, params, renders) => {
     const direct = vi.fn();
     const quality = QUALITY_PRESETS.MEDIUM;
     const scene = SCENE_FACTORIES[id]({
@@ -78,6 +84,6 @@ describe('scenes draw through an anti-aliased path (#157)', () => {
     scene.unload();
 
     expect(direct).not.toHaveBeenCalled();
-    expect(paths.created).toEqual([{ quality, renders: 3, disposed: true }]);
+    expect(paths.created).toEqual([{ quality, renders, disposed: true }]);
   });
 });
