@@ -182,7 +182,8 @@ the background at startup.
    game. While late join is on, players can still join a started game until the end of Night 2.
 
 Each tab sees the other player move. Your own character is predicted: it moves the moment you
-press a key, using the sim's own movement code, and is reconciled with every server update. Small
+press a key, using the sim's own movement code, and is reconciled with the newest server update
+once per frame (a tab that falls behind replays its inputs once, not once per queued update). Small
 differences fade out over about 0.1 s, and large ones snap. Remote players are drawn about 100 ms
 behind the server and interpolated between snapshots.
 
