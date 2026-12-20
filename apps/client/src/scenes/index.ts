@@ -11,6 +11,9 @@ export const SCENE_FACTORIES: Readonly<Record<SceneId, SceneFactory>> = {
   MENU: createMenuScene,
   LOBBY: (services) => import('./lobby-scene').then((m) => m.createLobbyScene(services)),
   BUILDER: (services) => import('./builder-scene').then((m) => m.createBuilderScene(services)),
-  GAME: (services) => import('./game-scene').then((m) => m.createGameScene(services)),
+  GAME: (services) =>
+    Promise.all([import('./game-scene'), import('../audio/with-game-audio')]).then(([m, a]) =>
+      a.withGameAudio(m.createGameScene(services)),
+    ),
   ENDING: createPlaceholderScene('ENDING'),
 };
