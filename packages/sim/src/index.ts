@@ -148,3 +148,15 @@ export {
   type PhasePace,
   type PhaseSyncEvent,
 } from './phase/clock';
+export {
+  Comms,
+  createComms,
+  pingTypeRules,
+  type CommsRefusal,
+  type CommsResult,
+  type CommsTime,
+  type PingOrigin,
+  type PingTypeRule,
+} from './comms/comms';
+export { DEFAULT_COMMS, type CommsConfig } from './comms/config';
+export { TokenBucket } from './comms/token-bucket';

@@ -818,7 +818,11 @@ describe('GameRoom messages', () => {
     const result = new Promise<IntentResultMessage>((resolve) =>
       room.onMessage('INTENT_RESULT', (msg: IntentResultMessage) => resolve(msg)),
     );
-    room.send('INTENT', { type: 'INTENT', requestId: 7, intent: { type: 'CHAT', text: 'hi' } });
+    room.send('INTENT', {
+      type: 'INTENT',
+      requestId: 7,
+      intent: { type: 'CRAFT', recipeId: 'recipe.none', count: 1 },
+    });
     expect(await result).toMatchObject({ requestId: 7, ok: false, reason: 'UNSUPPORTED_INTENT' });
   });
 
@@ -829,5 +833,113 @@ describe('GameRoom messages', () => {
       const id = intent(room, { type } as unknown as Intent);
       expect(await resultOf(room, id)).toMatchObject({ ok: false, reason: 'UNSUPPORTED_INTENT' });
     }
+  });
+});
+
+describe('chat and pings (#87)', () => {
+  const realClock = GameRoom.commsClock;
+  let now = 0;
+  beforeAll(() => {
+    GameRoom.commsClock = () => now;
+  });
+  afterAll(() => {
+    GameRoom.commsClock = realClock;
+  });
+
+  /** Every comms event a room receives, in order. */
+  function commsEvents(room: ClientRoom): SimEvent[] {
+    const seen: SimEvent[] = [];
+    room.onMessage('EVENTS', (m: EventsMessage) => {
+      for (const e of m.events) {
+        if (['CHAT_MESSAGE', 'PING_PLACED', 'PING_REMOVED', 'PING_SYNC'].includes(e.type)) {
+          seen.push(e);
+        }
+      }
+    });
+    return seen;
+  }
+
+  it('relays sanitized chat to everyone in the lobby, and rate limits it', async () => {
+    now = 0;
+    const { code, room: a } = await host('Ana');
+    const b = await connect(((await joinCode(code, 'Bo')).json as JoinGameResponse).reservation);
+    const heard = commsEvents(b.room);
+    const said = intent(a, { type: 'CHAT', text: ' <b>stay</b>\u202E in\u0000 the light ' });
+    expect(await resultOf(a, said)).toMatchObject({ ok: true });
+    await expect.poll(() => heard.length).toBe(1);
+    expect(heard[0]).toMatchObject({
+      type: 'CHAT_MESSAGE',
+      displayName: 'Ana',
+      text: '<b>stay</b> in the light',
+    });
+
+    const empty = intent(a, { type: 'CHAT', text: '\u200b ' });
+    expect(await resultOf(a, empty)).toMatchObject({ ok: false, reason: 'EMPTY_MESSAGE' });
+    // The burst is 4 messages; the first was spent above.
+    for (const text of ['two', 'three', 'four']) {
+      expect(await resultOf(a, intent(a, { type: 'CHAT', text }))).toMatchObject({ ok: true });
+    }
+    const spam = intent(a, { type: 'CHAT', text: 'five' });
+    expect(await resultOf(a, spam)).toMatchObject({ ok: false, reason: 'RATE_LIMITED' });
+    now += 2000;
+    expect(await resultOf(a, intent(a, { type: 'CHAT', text: 'five' }))).toMatchObject({
+      ok: true,
+    });
+    await expect.poll(() => heard.length).toBe(5);
+  });
+
+  it('places validated pings in game only, and syncs live ones to a late joiner', async () => {
+    now = 10_000;
+    const { code, room: a, welcome } = await host('Ana');
+    const lobbyPing = intent(a, { type: 'PING', x: 0, y: 0, z: 0 });
+    expect(await resultOf(a, lobbyPing)).toMatchObject({ ok: false, reason: 'NOT_IN_GAME' });
+    await startGame(code, a);
+    const at = serverRoom(code).game.getPlayerMotion(welcome.playerId)!;
+    const far = intent(a, { type: 'PING', x: at.x + 500, y: at.y, z: at.z });
+    expect(await resultOf(a, far)).toMatchObject({ ok: false, reason: 'OUT_OF_RANGE' });
+    const bad = intent(a, { type: 'PING', x: at.x, y: at.y, z: at.z, pingType: 'ping-type.x' });
+    expect(await resultOf(a, bad)).toMatchObject({ ok: false, reason: 'UNKNOWN_PING_TYPE' });
+    const seen = commsEvents(a);
+    const ok = intent(a, {
+      type: 'PING',
+      x: at.x + 5,
+      y: at.y,
+      z: at.z,
+      pingType: 'ping-type.danger',
+    });
+    expect(await resultOf(a, ok)).toMatchObject({ ok: true });
+    await expect.poll(() => seen.length).toBe(1);
+    expect(seen[0]).toMatchObject({ type: 'PING_PLACED', ping: { pingType: 'ping-type.danger' } });
+
+    now += 1000;
+    // A late joiner hears every live ping at once, with the time it has left.
+    const late = await joinCode(code, 'Late');
+    const c = await client.consumeSeatReservation(
+      (late.json as JoinGameResponse).reservation as never,
+    );
+    open.push(c);
+    const synced = commsEvents(c);
+    await expect
+      .poll(() => synced.find((e) => e.type === 'PING_SYNC'))
+      .toMatchObject({
+        pings: [{ pingType: 'ping-type.danger', remainingMs: 19_000 }],
+      });
+  });
+
+  it("removes a leaving player's pings for everyone", async () => {
+    now = 50_000;
+    const { code, room: a, welcome } = await host('Ana');
+    const b = await connect(((await joinCode(code, 'Bo')).json as JoinGameResponse).reservation);
+    await startGame(code, a);
+    const at = serverRoom(code).game.getPlayerMotion(welcome.playerId)!;
+    const placed = intent(a, { type: 'PING', x: at.x, y: at.y, z: at.z + 3 });
+    expect(await resultOf(a, placed)).toMatchObject({ ok: true });
+    const heard = commsEvents(b.room);
+    await a.leave(true);
+    await expect
+      .poll(() => heard.find((e) => e.type === 'PING_REMOVED'))
+      .toMatchObject({
+        reason: 'PLAYER_LEFT',
+      });
   });
 });
