@@ -11,7 +11,7 @@ import {
 
 /**
  * Look-dev URL params for the atmosphere (#27): `?zone=drowned-hollow` (or `zone.drowned-hollow`)
- * dresses the camp in that ring's fog, cloud and moonlight; `?phase=dusk|night|dawn` sets the
+ * dresses the camp in that ring's fog, cloud and moonlight; `?phase=day|dusk|night|dawn` sets the
  * time of night. Without either, the signed-off #108 look is returned unchanged.
  */
 export function lookdevLook(search: string, base: LookSettings = DEFAULT_LOOK): LookSettings {
