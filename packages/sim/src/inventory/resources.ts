@@ -17,8 +17,9 @@ export interface ResourcePool {
 export type ResourcePools = Partial<Record<RestorableResource, ResourcePool>>;
 
 /**
- * The pools the sim has today. Issues that add a pool (health with combat, light charge with
- * the flashlight) add an entry here; until then, effects on that pool do nothing.
+ * The pools the sim has today. Issues that add a pool (health with combat) add an entry here;
+ * until then, effects on that pool do nothing. `LIGHT_CHARGE` comes from the light model (#32,
+ * `LightActions.chargePool`), which announces each refill, so the sim adds it alongside these.
  */
 export function createResourcePools(c: Components): ResourcePools {
   const { Stamina } = c;

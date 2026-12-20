@@ -27,7 +27,8 @@ function sameEntry(a: RosterEntry, b: RosterEntry): boolean {
     a.playerId === b.playerId &&
     a.displayName === b.displayName &&
     same(a.appearance, b.appearance) &&
-    same(a.equipment, b.equipment)
+    same(a.equipment, b.equipment) &&
+    same(a.light, b.light)
   );
 }
 
@@ -51,6 +52,7 @@ export class RosterTracker {
         appearance: p.appearance,
       };
       if (p.equipment) entry.equipment = p.equipment;
+      if (p.light) entry.light = p.light;
       const known = this.entries.get(entityId);
       if (known && sameEntry(known, entry)) continue;
       this.entries.set(entityId, entry);
@@ -84,6 +86,7 @@ export class RosterView {
         appearance: e.appearance ?? DEFAULT_APPEARANCE,
       };
       if (e.equipment) identity.equipment = e.equipment;
+      if (e.light) identity.light = e.light;
       this.entries.set(e.entityId, identity);
       this.versions.set(e.entityId, this.nextVersion++);
     }

@@ -179,3 +179,13 @@ export {
   type KillCircumstances,
   type ProgressionRules,
 } from './progression/rules';
+export { DEFAULT_LIGHT, type LightConfig } from './light/config';
+export {
+  drainLight,
+  isLit,
+  lightFrom,
+  lightLookup,
+  switchLight,
+  type LightActions,
+  type LightView,
+} from './light/lights';

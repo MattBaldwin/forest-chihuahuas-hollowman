@@ -147,3 +147,4 @@ export {
   checkProgressions,
   type ProgressionDef,
 } from './types/progression';
+export { default as LightType, LightFuel, MAX_LIGHT_RADIUS, type LightDef } from './types/light';

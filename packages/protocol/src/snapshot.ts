@@ -52,6 +52,27 @@ export interface PlayerState {
    * nothing visible is equipped. Full equipment and stats are private (`EQUIPMENT_CHANGED`).
    */
   equipment?: VisibleEquipment;
+  /**
+   * The light the player carries (#32), for drawing it: omitted when they carry none. Changes
+   * only when it is switched or runs out, so it travels in the roster, not every snapshot.
+   */
+  light?: LightState;
+}
+
+/**
+ * A light as clients draw it (#32): what kind it is, whether it is lit, and its shape. Charge
+ * goes to the holder alone, in `LIGHT_CHANGED` events.
+ */
+export interface LightState {
+  /** The `light` content id (`light.flashlight`, ...). */
+  sourceId: string;
+  on: boolean;
+  /** Distance at which it fades to nothing, metres. */
+  radius: number;
+  /** Light level at the source (1 = fully lit). */
+  intensity: number;
+  /** Full beam width in radians; 2π lights all around. */
+  cone: number;
 }
 
 export const MOVEMENT_MODES = ['IDLE', 'WALK', 'SPRINT', 'CROUCH', 'AIRBORNE'] as const;
