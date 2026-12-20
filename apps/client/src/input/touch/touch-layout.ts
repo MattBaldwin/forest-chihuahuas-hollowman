@@ -131,7 +131,7 @@ export interface OrientationLayout {
 
 /**
  * Agent's choice (#219), per orientation. Every target is at least 48 px (the 44 pt minimum
- * plus margin). Portrait keeps every button within one thumb's arc of the bottom-right corner.
+ * plus margin) in portrait and 50 px in landscape. Portrait keeps every button within one thumb's arc of the bottom-right corner.
  */
 export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
   PORTRAIT: {
@@ -151,22 +151,25 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     ],
     comms: { bottom: 312, right: 0 },
   },
+  // The primary layout (owner decision on #219: landscape-first).
   LANDSCAPE: {
     stickMaxX: 0.45,
     stickMinY: 0.25,
-    stickHome: { left: 104, bottom: 100 },
+    stickHome: { left: 110, bottom: 104 },
     stickInset: 64,
-    stickRadius: 56,
-    // A short screen: the arcs open leftward (there is width to spare) and stay under the HUD's
-    // top row (pack and menu buttons).
+    stickRadius: 60,
+    // One arc around the attack button, all within about 240 pt of the bottom-right corner (a
+    // right thumb's comfortable sweep) and under the HUD's top row (pack and menu). Reading
+    // from straight up to lower left: flashlight and crouch (always), jump, block and dodge
+    // (the fight), and Use last, where the thumb rests when exploring.
     buttons: [
-      { id: 'attack', anchor: true, right: 84, bottom: 80, size: 80 },
-      { id: 'jump', angle: 90, radius: 88, size: 54 },
-      { id: 'dodge', angle: 135, radius: 88, size: 54 },
-      { id: 'interact', angle: 180, radius: 88, size: 64 },
-      { id: 'block', angle: 125, radius: 150, size: 50 },
-      { id: 'crouch', angle: 150, radius: 150, size: 50 },
-      { id: 'flashlight', angle: 175, radius: 150, size: 50 },
+      { id: 'attack', anchor: true, right: 88, bottom: 80, size: 84 },
+      { id: 'flashlight', angle: 66, radius: 112, size: 50 },
+      { id: 'crouch', angle: 94, radius: 112, size: 50 },
+      { id: 'jump', angle: 122, radius: 112, size: 50 },
+      { id: 'block', angle: 150, radius: 112, size: 50 },
+      { id: 'dodge', angle: 178, radius: 112, size: 50 },
+      { id: 'interact', angle: 208, radius: 112, size: 54 },
     ],
     comms: { bottom: 0, right: 276 },
   },

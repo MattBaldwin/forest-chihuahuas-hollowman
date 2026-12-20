@@ -12,8 +12,8 @@ requirement. The game already turns keyboard and mouse events into `InputCommand
 `PlayerInput`, which the game scene creates and samples once per client tick. Rules live in the
 sim (bible Non-Negotiable #2), and clients send only inputs and intents (#3). Several lanes work
 in parallel: the camera, the character views, combat presentation, networking and the game scene
-belong to other issues and must not be edited here. The owner hasn't yet chosen between
-landscape-first and portrait-first.
+belong to other issues and must not be edited here. The owner chose landscape-first (on #219):
+landscape is the polished layout, and portrait only has to be playable.
 
 ## Decision
 
@@ -47,7 +47,10 @@ landscape-first and portrait-first.
    - the offset that keeps the chat and ping dock clear of the buttons.
 
    The left-handed setting mirrors the layout. The overlay picks the layout from the viewport's
-   aspect, so both orientations work whichever one the owner makes primary.
+   aspect. Landscape is primary: the stick is lower left, and every action sits in one arc around
+   Attack, lower right, within 240 pt of the corner for the right thumb. In order, from the top
+   of the arc: Light, Crouch, Jump, Block, Dodge, Use. Portrait reuses the same model with a
+   two-ring cluster; it works but isn't tuned.
 
 5. **Context visibility is data too.** Each button has a visibility rule:
    - `ALWAYS`;

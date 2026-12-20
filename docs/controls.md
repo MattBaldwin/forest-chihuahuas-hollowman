@@ -57,18 +57,25 @@ learns one layout:
 
 ### Layout
 
-![Touch layout, portrait](screenshots/touch/portrait-night.png)
-![Touch layout, landscape](screenshots/touch/landscape-night.png)
+**Landscape is the primary layout** (owner decision on #219). Portrait stays fully playable.
 
-- **Portrait.** The stick spawns in the lower half of the left side. The action buttons sit on
-  two arcs around the attack button in the bottom-right corner, all within one thumb's reach.
-- **Landscape.** The stick spawns in the left 45% of the screen. The same arcs sit around the
-  attack button in the bottom-right corner.
-- Every button is at least 48 pt, and everything stays inside the safe area (notch and home
-  indicator). A new stick never starts within 64 pt of an edge, so the iOS back-swipe edge stays
-  clear, and the point where your thumb lands always reads as centred.
-- The layout is data (`apps/client/src/input/touch/touch-layout.ts`), one entry per
-  orientation. See ADR 0050.
+![Touch layout, landscape at night in a fight](screenshots/touch/landscape-night-combat.png)
+![Touch layout, portrait](screenshots/touch/portrait-night.png)
+
+- **Landscape.**
+  - The stick spawns under the left thumb, anywhere in the left 45% of the screen below the top quarter.
+  - The action buttons sit on one arc around the attack button in the bottom-right corner. Reading from straight up to the lower left: **Light**, **Crouch**, **Jump**, **Block**, **Dodge**, then **Use**, where the thumb rests while exploring.
+  - Every button is within about 240 pt of the corner, a right thumb's sweep, and stays below the pack and menu buttons.
+  - The chat and ping dock (multiplayer) sits to the left of the arc.
+- **Portrait.**
+  - The stick spawns in the lower half of the left side.
+  - The buttons sit on two arcs around the attack button in the bottom-right corner, all within one thumb's reach.
+  - The chat and ping dock sits above the arcs.
+- **Safe areas.**
+  - Everything stays inside the safe area: the notch or Dynamic Island on either side in landscape, the status bar in portrait, and the home indicator.
+  - Every button is at least 48 pt (50 pt in landscape).
+  - A new stick never starts within 64 pt of an edge, so the iOS back-swipe edge stays clear. The point where your thumb lands always reads as centred.
+- The layout is data (`apps/client/src/input/touch/touch-layout.ts`), one entry per orientation. See ADR 0050.
 
 ### Settings → Touch controls
 

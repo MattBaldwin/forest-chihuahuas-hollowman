@@ -371,8 +371,8 @@ describe('touch layout (#219)', () => {
   }
 
   it('keeps every button below the HUD top row (pack and menu buttons)', () => {
-    // The top row ends about 130 px below the safe area's top in both orientations.
-    const TOP_ROW = 130;
+    // The top row ends about 130 px below the safe area's top in both orientations; keep 20 px clear.
+    const TOP_ROW = 150;
     for (const orientation of ['PORTRAIT', 'LANDSCAPE'] as const) {
       const vp = IPHONE_13[orientation];
       for (const b of placeButtons(TOUCH_LAYOUTS[orientation], vp, false)) {
@@ -380,6 +380,15 @@ describe('touch layout (#219)', () => {
           vp.safe.top + TOP_ROW,
         );
       }
+    }
+  });
+
+  it("landscape (primary): every button is within a right thumb's reach of the corner", () => {
+    const vp = IPHONE_13.LANDSCAPE;
+    const cornerX = vp.width - vp.safe.right;
+    const cornerY = vp.height - vp.safe.bottom;
+    for (const b of placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, false)) {
+      expect(Math.hypot(cornerX - b.x, cornerY - b.y), b.def.id).toBeLessThanOrEqual(240);
     }
   });
 
