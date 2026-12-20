@@ -103,7 +103,10 @@ and the benchmark starts. A browser that has confirmed before goes straight in. 
    rings 1, 2 and 3 as the fog thickens (40 s), then a push-in on the Hollowman (10 s);
 3. shows a results card: the GPU's name, preset, frame time p50/p95/p99 and worst hitch, GPU ms
    where supported, CPU split, draw calls, triangles, programs, GPU memory and heap, each
-   against its budget. **Copy results** puts a text summary and the full JSON on the clipboard;
+   against its budget, and the load: the longest main-thread task between Play and the first
+   frame (budget 100 ms, #161; "n/a" on browsers without the Long Tasks API) and when the first
+   frame came. **Copy results** puts a text summary and the full JSON (with `load`: each
+   `fch:game:*` phase in ms from Play, `longestTaskMs`, `tasksOver100`) on the clipboard;
    **Download JSON** saves it.
 
 The first second is not recorded (first-use shader compiles and uploads). Dynamic resolution stays
@@ -159,7 +162,7 @@ Recorded with this page (#156):
 
 ## Baseline
 
-Measured on `main` @ 37dee7b (after #168) with the load and bundle work of #161 by `pnpm perf:check --write-baseline`, stored
+Measured on `main` @ 37dee7b (after #168) plus the load and bundle work of #161 by `pnpm perf:check --write-baseline`, stored
 in `tools/perf/baseline.json`. Fixed views at 1920×1080, DPR 1, no stand-ins:
 
 | Preset | View  | Draw calls | Triangles | Programs | GPU memory | Shadow lights |
@@ -172,7 +175,7 @@ in `tools/perf/baseline.json`. Fixed views at 1920×1080, DPR 1, no stand-ins:
 | Medium | ring1 |        175 |   361,904 |       24 |   319.5 MB |             1 |
 | Medium | ring2 |        187 |   401,647 |       24 |   319.5 MB |             1 |
 | Medium | ring3 |        167 |   305,401 |       24 |   319.5 MB |             1 |
-| High   | camp  |        373 |   586,444 |       24 |   343.5 MB |             1 |
+| High   | camp  |        370 |   583,482 |       24 |   343.5 MB |             1 |
 | High   | ring1 |        184 |   510,944 |       24 |   343.5 MB |             1 |
 | High   | ring2 |        187 |   592,640 |       24 |   343.5 MB |             1 |
 | High   | ring3 |        173 |   383,651 |       24 |   343.5 MB |             1 |
@@ -181,12 +184,20 @@ in `tools/perf/baseline.json`. Fixed views at 1920×1080, DPR 1, no stand-ins:
 | Ultra  | ring2 |        191 |   885,616 |       24 |   439.5 MB |             1 |
 | Ultra  | ring3 |        180 |   535,059 |       24 |   439.5 MB |             1 |
 
+- **Changes from the #156 baseline:**
+  - **GPU memory:** 16.8 MB lower at every view (the lantern's maps).
+  - **Camp draw calls and triangles:** within a few of before, both up and down (Low +2, Ultra
+    +4, Medium −6, High −7). The camp view has the bots in it, and where they stand depends on
+    timing: the same `main` build measured 364 and then 367 at Medium.
+  - **Ultra shader programs:** 22 → 24. Two shadow-depth programs are counted twice, with
+    different light-count keys (see ADR 0025: three.js draws a scene's first shadow maps before
+    it sets up that render's lights). Both builds compile the same 84 shaders.
 - **First playable:** 4.0 MB gzipped (8.0 MB raw), down from 6.6 MB (13.5 MB raw) before #161.
   The largest are the Rapier wasm (1.18 MB, fetched once and shared with the sim worker), the
   player animations (0.56 MB), the lantern model (0.39 MB, was 1.07 MB) and the menu chunk
   (0.33 MB). See **Load time** below.
-- **Sim tick (Node, 10 players):** mean 0.45 ms, p95 0.78 ms, max 2.6 ms; `character-motor` is
-  0.37 ms of it. Worldgen for the seed: 0.7 s.
+- **Sim tick (Node, 10 players):** mean 0.43 ms, p95 0.72 ms, max 1.2 ms; `character-motor` is
+  0.36 ms of it. Worldgen for the seed: 0.7 s.
 - **Snapshot:** 5,070 B per client per tick, 99 KB/s (debt above).
 - **Benchmark path at Medium with the stand-ins (CI, CPU side):** draw calls p50 160, max 823 at
   the camp, where the 40 chihuahua stand-ins and their shadows add about 460: over the Medium
@@ -231,7 +242,21 @@ the time the menu is interactive include that preload; the menu chunk is what th
 | Click → `fch:game:first-frame`                 | 2.76–2.87 s                | 2.63–2.99 s                                    |
 | `dist` size                                    | 38 MB (with maps)          | 13 MB (maps go to `dist-sourcemaps/`)          |
 
-The first frame's own task is almost all native GL time (shader compilation on SwiftShader, no JS
-hot spot in a CPU profile). On a hardware GPU the shader warm-up (#157, ADR 0023) compiles those
-programs inside `load()`, behind the loading screen; it is skipped on software rasterizers, so this
-measurement still shows them in the first frame.
+On SwiftShader the first frame is still one long task, but the game's code is not most of it.
+`frame()`, including the render call, returns about 12 ms into the task, and the rest is native
+work in the browser after the callback returns (a CPU profile shows no JS hot spot).
+
+Forcing the shader warm-up on does not change this:
+
+- `compileAsync` takes about 45 ms.
+- Each texture upload is its own task of about 5 ms.
+- The warm frame takes 260–450 ms.
+- The first frame is still 1.5–1.8 s.
+
+Before #161 the same one-time cost was split over two frames: about 1.25 s with the shader
+compiles inside the render call, then about 0.75 s. Now it lands in one frame, and the frames
+after it take about 0.5 s each. The total is about the same.
+
+A real GPU has neither the software rasterizer's cost nor its timing. The `?bench=1` results card
+reports the longest task between Play and the first frame, so a run on a device measures this
+criterion. That check is on #160.

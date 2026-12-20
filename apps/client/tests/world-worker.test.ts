@@ -119,15 +119,22 @@ describe('terrain mesh data', () => {
 class FakeWorker<In> implements WorkerPort<In> {
   readonly received: In[] = [];
   private readonly listeners = new Map<string, Set<(event: never) => void>>();
-  private readonly reply: (message: In) => [FromWorldWorker, Transferable[]];
-  constructor(reply: (message: In) => [FromWorldWorker, Transferable[]]) {
+  private readonly reply: (message: In) => [FromWorldWorker, Transferable[]] | null;
+  terminated = false;
+  /** `reply` returning null: the worker never answers (it hangs, or died silently). */
+  constructor(reply: (message: In) => [FromWorldWorker, Transferable[]] | null) {
     this.reply = reply;
+  }
+  terminate(): void {
+    this.terminated = true;
   }
   postMessage(message: In): void {
     // What crosses into the worker is cloned, as a real postMessage would.
     this.received.push(structuredClone(message));
     queueMicrotask(() => {
-      const [out, transfer] = this.reply(message);
+      const answer = this.reply(message);
+      if (!answer) return;
+      const [out, transfer] = answer;
       const data = structuredClone(out, { transfer });
       for (const l of this.listeners.get('message') ?? []) l({ data } as never);
     });
@@ -193,6 +200,7 @@ describe('loadClientWorld', () => {
     expect(loaded.terrain.chunks.length).toBeGreaterThan(0);
     expect(loaded.textures.ground.roughnessMap).toBeInstanceOf(Uint8Array);
     expect(world.listening + textures.listening).toBe(0);
+    expect(world.terminated || textures.terminated).toBe(false); // kept for the next load
   }, 30_000);
 
   it('rejects when a worker fails to load', async () => {
@@ -208,6 +216,20 @@ describe('loadClientWorld', () => {
     const failing = loadClientWorld('x');
     world.fail('boom');
     await expect(failing).rejects.toThrow('World worker: boom');
+    // Both workers of the pair are stopped, not only the one that failed.
+    expect(world.terminated && textures.terminated).toBe(true);
+  });
+
+  it('gives up on workers that never answer, and stops both (#161)', async () => {
+    const world = new FakeWorker<ToWorldWorker>(() => null);
+    const textures = new FakeWorker<ToTextureWorker>((m) => {
+      const buffer = pack(smallPixels());
+      return [{ type: 'TEXTURES', id: m.id, textures: buffer }, [buffer]];
+    });
+    setWorldWorkers({ world, textures } as WorldWorkers);
+    await expect(loadClientWorld('x', 20)).rejects.toThrow('World worker: no answer in 20 ms');
+    expect(world.terminated && textures.terminated).toBe(true);
+    expect(world.listening + textures.listening).toBe(0);
   });
 
   it('rejects with the worker’s message when a build throws', async () => {

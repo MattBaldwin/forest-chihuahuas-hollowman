@@ -49,8 +49,16 @@ heap after upload. Long tasks of 0.6–1.5 s froze the loading screen.
      page unpacks it as zero-copy views (about 20 ms for 39 MB).
    - Worldgen is deterministic, so the page and the sim worker get the same world from the same
      seed.
-5. **Textures are freed after upload.** Each procedural `DataTexture` drops its pixel array in
-   `onUpdate`, and the shared texture cache drops an entry when its texture is disposed.
+5. **Textures are freed after upload, and rebuilt after a lost context.**
+   - Each procedural `DataTexture` drops its pixel array in `onUpdate`. The shared texture cache
+     drops an entry when its texture is disposed.
+   - Once the views are built, the game scene drops any provided pixels no texture took, because
+     each set is a view onto the worker's whole transferred buffer.
+   - After a WebGL context restore, three.js uploads every texture again from `image.data`. The
+     game scene listens for `webglcontextrestored` and calls `restoreTextures`. It asks the texture
+     worker for a fresh set of pixels, regenerates on the main thread anything the worker cannot
+     serve, and marks each texture for upload. The textures draw black until the pixels arrive.
+     The e2e spec `context-restore.spec.ts` checks this with `WEBGL_lose_context`.
 6. **Scenery is built in steps.** The terrain view wraps the ready-made buffers. The vegetation is
    built by a generator (`vegetationSteps`): tree models, then three impostor bakes at a time,
    then the ground cover. The game scene yields to the browser between steps.
@@ -72,7 +80,30 @@ heap after upload. Long tasks of 0.6–1.5 s froze the loading screen.
 
    The optimizer resizes to the same budget. The lantern's maps went from 1024² to 512².
 
-10. **zod stays in the menu chunk.** The menu validates content at boot, because the default look
+10. **Workers that fail are replaced.**
+    - A sim worker whose game reported `FATAL`, or that raised an error, is terminated by its
+      transport, never handed back to the pool.
+    - If the Rapier download fails while a pre-warmed worker waits in the pool, the pool drops
+      that worker. The next game then starts a new worker and tries the download again.
+    - World and texture requests time out after 60 s (`WORLD_WORKER_TIMEOUT_MS`), so the load
+      ends in the normal load-error message instead of hanging.
+    - On a timeout or an error event, both page workers are terminated, and the next load
+      starts a new pair.
+11. **The shader warm-up runs in steps** (with #157's `warmShaders`):
+    1. `compileAsync`, which uses `KHR_parallel_shader_compile` where the driver has it.
+    2. A pause.
+    3. Each scene texture uploaded with `renderer.initTexture`, with a pause after each.
+    4. The warm frame.
+
+    Before the warm-up, the game scene puts the camera behind the player and fills the vegetation
+    around it, so the warm frame draws what the first frame will draw. It also applies the canvas
+    size first, so the post targets are not reallocated on the first frame.
+
+12. **The benchmark measures the load.** `?bench=1` records long tasks from before Play. Its result
+    gains `load`: the `fch:game:*` phase times and the longest main-thread task between
+    `load-start` and `first-frame`. A run on a real device checks the 100 ms criterion that
+    headless CI (a software GPU, where the warm-up is skipped) cannot.
+13. **zod stays in the menu chunk.** The menu validates content at boot, because the default look
     in the settings comes from a content preset. Removing zod would mean a generated zod-free
     preset snapshot in `@fch/content`. Today zod costs about 46 KB gzipped, which is not worth that
     now.
@@ -84,9 +115,18 @@ heap after upload. Long tasks of 0.6–1.5 s froze the loading screen.
     `tools/perf/baseline.json`, and the details are in `docs/performance.md` under **Load time**.
   - The menu chunk fell from 447 KB to 332 KB gzipped.
   - `dist` shrank from 38 MB to 13 MB.
-- **Main thread:** Between Play and `loaded`, no main-thread task exceeds 100 ms (the longest
-  measured is 97 ms). The first render's shader compilation is the game scene's warm-up work
-  (#157, ADR 0023).
+- **Main thread, Play to `loaded`:** no main-thread task exceeds 100 ms (the longest measured is
+  97 ms).
+- **Main thread, first frame on SwiftShader:** it is still one long task.
+  - Our `frame()` returns about 12 ms into that task, and the rest is browser-native work after
+    the callback returns. It stays the same when the warm-up is forced on.
+  - Real-GPU verification of the first frame is a criterion on #160.
+- **First-frame shadow programs:** in a scene's first render, three.js (0.187) draws the shadow
+  maps before it sets up that render's lights. So the shadow casters in the first frame get
+  depth programs keyed with no lights, and later frames add a second variant of the same shader
+  with the real light counts. Which casters are in the first frame's shadow box depends on
+  timing. At Ultra (a 50 m shadow box at the camp) the benchmark views count 24 programs instead
+  of 22: the same 84 shaders are compiled in both builds.
 - **Caching:** The Rapier `.wasm` is cached by its hashed name for a year (Caddy's `immutable`
   rule for `/assets/*-<hash>.*`). A client update that does not change Rapier downloads nothing
   for physics.

@@ -1,6 +1,14 @@
-import { copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 
@@ -76,21 +84,21 @@ export function keepSourcemapsOutOfDist(): Plugin {
     closeBundle() {
       const outDir = this.environment.config.build.outDir;
       const root = this.environment.config.root;
-      const dist = join(root, outDir);
+      const dist = resolve(root, outDir); // outDir may be absolute
       const target = `${dist}-sourcemaps`;
+      // Always start clean, so a build without maps leaves no stale ones from an earlier build.
+      rmSync(target, { recursive: true, force: true });
+      if (!existsSync(dist)) return;
       const walk = (dir: string): string[] =>
         readdirSync(dir).flatMap((name) => {
           const path = join(dir, name);
           return statSync(path).isDirectory() ? walk(path) : [path];
         });
-      let moved = 0;
       for (const file of walk(dist)) {
         if (!file.endsWith('.map')) continue;
-        if (moved === 0) rmSync(target, { recursive: true, force: true });
         const to = join(target, relative(dist, file));
         mkdirSync(dirname(to), { recursive: true });
         renameSync(file, to);
-        moved++;
       }
     },
   };

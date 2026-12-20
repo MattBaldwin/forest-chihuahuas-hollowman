@@ -22,10 +22,10 @@ import { TransportError } from '../net/transport';
 import type { MirrorChanges } from '../net/entity-mirror';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
 import { zones } from '../world';
-import { loadClientWorld, type LoadedWorld } from '../world-worker/client-world';
+import { loadClientWorld, loadTexturePixels, type LoadedWorld } from '../world-worker/client-world';
 import { rapierModule } from '../physics/rapier-wasm';
 import { SINGLE_PLAYER_SEED } from '../net/single-player-seed';
-import { provideTexturePixels } from './flora/textures';
+import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './flora/textures';
 import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
 import { gameContent } from '../content';
 import { createSitesView, type SitesView } from './flora/sites-view';
@@ -77,6 +77,7 @@ export function createGameScene({
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
+  let stopRestore = () => {};
   let rigs: LoadedPlayerRigs | null = null;
   let atmosphere: Atmosphere | null = null;
   // The benchmark's camera and extra load (#156); null in normal play.
@@ -201,6 +202,13 @@ export function createGameScene({
         material: vegetation.materials.stone,
       });
       scene.add(sites.root);
+      // Every procedural texture exists now: drop pixels none of them took (they would pin the
+      // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
+      releaseTexturePixels();
+      const canvas = renderer.domElement;
+      const onRestored = () => void restoreTextures(() => loadTexturePixels());
+      canvas.addEventListener('webglcontextrestored', onRestored);
+      stopRestore = () => canvas.removeEventListener('webglcontextrestored', onRestored);
       await yieldToMain();
 
       // Fog, moonlight, sky and post, tuned by the zone the player stands in (#27).
@@ -236,6 +244,27 @@ export function createGameScene({
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
 
+      // Size the camera and the post targets before the warm-up (`onResize` applies the current
+      // size at once), so the warm-up frame draws at the size every later frame uses and the
+      // first frame does not reallocate the targets (#161).
+      stopResize = renderer.onResize((w, h) => {
+        camera.setAspect(w / h);
+        atmosphere?.setSize(w, h);
+      });
+
+      // Put the scene where the first frame will find it: the camera behind the local player,
+      // the near trees and ground cover filled in around it, the zone air for that spot. The
+      // warm-up frame then draws (and uploads) what the first frame draws, instead of the first
+      // frame doing it all in one long task (#161).
+      const start = views.draw(session, clock.alpha, 0);
+      if (start) {
+        cameraInput.focus = start;
+        camera.update(cameraInput, 0);
+      }
+      vegetation.update(camera.camera.position);
+      atmosphere.update(0, start ?? ORIGIN, camera.camera.position);
+      await yieldToMain();
+
       // Compile every shader the game can need now, behind the loading screen, instead of on
       // first sight mid-play: a character of each body frame (players who join later), and one
       // frame through shadows and the post stack. Skipped on a software rasterizer (see
@@ -261,6 +290,7 @@ export function createGameScene({
             extras: standIns.map((v) => v.root),
             renderFrame: () => look.render(0),
             target: look.post.sceneTarget,
+            pause: yieldToMain,
           });
         }
       } finally {
@@ -271,10 +301,6 @@ export function createGameScene({
           __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
         });
       }
-      stopResize = renderer.onResize((w, h) => {
-        camera.setAspect(w / h);
-        atmosphere?.setSize(w, h);
-      });
       director = sceneDirector.get();
       director?.load({
         scene,
@@ -334,6 +360,9 @@ export function createGameScene({
     },
     unload() {
       stopResize();
+      stopRestore();
+      stopRestore = () => {};
+      releaseTexturePixels();
       director?.unload();
       director = null;
       closeGame();

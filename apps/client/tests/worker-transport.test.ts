@@ -194,6 +194,28 @@ describe('WorkerTransport', () => {
     second.disconnect();
   });
 
+  it('terminates a worker whose sim failed instead of handing it back (#161)', async () => {
+    const worker = new FakeWorker();
+    worker.postMessage = (m) => {
+      if (m.type === 'START') worker.emit({ type: 'FATAL', gameId: m.gameId, message: 'no wasm' });
+    };
+    const released: WorkerPort[] = [];
+    const transport = new WorkerTransport(worker, options, (w) => released.push(w));
+    await expect(transport.connect()).rejects.toMatchObject({ code: 'INTERNAL' });
+    transport.disconnect(); // what GameSession.stop does after a failed connect
+    expect(released).toEqual([]);
+    expect(worker.terminated).toBe(true);
+
+    // A crash mid-game too.
+    const crashed = new FakeWorker();
+    const game = new WorkerTransport(crashed, options, (w) => released.push(w));
+    await game.connect();
+    crashed.crash('boom');
+    game.disconnect();
+    expect(released).toEqual([]);
+    expect(crashed.terminated).toBe(true);
+  });
+
   it('rejects connect when the worker fails, and reports later failures as disconnects', async () => {
     const worker = new FakeWorker();
     worker.postMessage = (m) => {

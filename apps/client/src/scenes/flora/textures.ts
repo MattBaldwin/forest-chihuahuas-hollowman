@@ -41,6 +41,71 @@ export function provideTexturePixels(pixels: TexturePixels): void {
   provided = { ...pixels };
 }
 
+/**
+ * Forget provided pixels no texture took. Every set is a view onto the one buffer the worker
+ * transferred, so a single leftover set would keep all of it alive. Call once the views are built.
+ */
+export function releaseTexturePixels(): void {
+  provided = {};
+}
+
+/** The generator behind each provided set, to rebuild pixels after a lost WebGL context. */
+const GENERATORS: { [K in keyof TexturePixels]: (size?: number) => TexturePixels[K] } = {
+  bark: barkPixels,
+  stone: stonePixels,
+  atlas: cardAtlasPixels,
+  ground: groundPixels,
+};
+
+/** A live texture and where its pixels come from, so they can be rebuilt (`restoreTextures`). */
+interface LiveTexture {
+  texture: DataTexture;
+  key: keyof TexturePixels;
+  field: 'map' | 'normalMap' | 'roughnessMap';
+  size: number;
+}
+const live = new Set<LiveTexture>();
+
+/**
+ * Give every live texture its pixels again after the WebGL context was lost and restored. three.js
+ * re-uploads each texture from `image.data` after a restore, and ours were freed after the first
+ * upload. `source` supplies a fresh set (the texture worker, off the main thread); any texture it
+ * cannot serve (no source, a failure, another size) is regenerated here. Until the pixels arrive
+ * the textures draw black. A restore is rare, and a frame or two of black is better than a reload.
+ */
+export async function restoreTextures(source?: () => Promise<TexturePixels>): Promise<void> {
+  if (live.size === 0) return;
+  let fresh: Partial<TexturePixels> = {};
+  if (source) {
+    try {
+      fresh = await source();
+    } catch {
+      fresh = {};
+    }
+  }
+  const local = new Map<string, Record<string, unknown>>();
+  for (const entry of [...live]) {
+    if (!live.has(entry)) continue; // disposed while waiting
+    let set = fresh[entry.key] as unknown as Record<string, unknown> & { size: number };
+    if (!set || set.size !== entry.size) {
+      const id = `${entry.key}:${entry.size}`;
+      let made = local.get(id);
+      if (!made) {
+        made = GENERATORS[entry.key](entry.size) as unknown as Record<string, unknown>;
+        local.set(id, made);
+      }
+      set = made as Record<string, unknown> & { size: number };
+    }
+    (entry.texture.image as { data: Uint8Array | null }).data = set[entry.field] as Uint8Array;
+    entry.texture.needsUpdate = true;
+  }
+}
+
+/** Live procedural textures (tests). */
+export function liveTextureCount(): number {
+  return live.size;
+}
+
 /** Take provided pixels for `key` (once), if they match the requested size. */
 function take<K extends keyof TexturePixels>(
   key: K,
@@ -75,8 +140,17 @@ function shared<T extends object>(
   };
 }
 
-function makeTexture(data: Uint8Array, size: number, color: boolean, repeat: boolean): Texture {
+function makeTexture(
+  data: Uint8Array,
+  size: number,
+  color: boolean,
+  repeat: boolean,
+  source: Pick<LiveTexture, 'key' | 'field'>,
+): Texture {
   const t = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
+  const entry: LiveTexture = { texture: t, size, ...source };
+  live.add(entry);
+  t.addEventListener('dispose', () => live.delete(entry));
   t.colorSpace = color ? SRGBColorSpace : NoColorSpace;
   t.generateMipmaps = true;
   t.minFilter = LinearMipmapLinearFilter;
@@ -105,8 +179,8 @@ const surfaceTextures = (m: SurfaceMaps) => [m.map, m.normalMap];
 export const barkMaps = shared((size?: number): SurfaceMaps => {
   const p = take('bark', size) ?? barkPixels(size);
   return {
-    map: makeTexture(p.map, p.size, true, true),
-    normalMap: makeTexture(p.normalMap, p.size, false, true),
+    map: makeTexture(p.map, p.size, true, true, { key: 'bark', field: 'map' }),
+    normalMap: makeTexture(p.normalMap, p.size, false, true, { key: 'bark', field: 'normalMap' }),
   };
 }, surfaceTextures);
 
@@ -114,8 +188,8 @@ export const barkMaps = shared((size?: number): SurfaceMaps => {
 export const stoneMaps = shared((size?: number): SurfaceMaps => {
   const p = take('stone', size) ?? stonePixels(size);
   return {
-    map: makeTexture(p.map, p.size, true, true),
-    normalMap: makeTexture(p.normalMap, p.size, false, true),
+    map: makeTexture(p.map, p.size, true, true, { key: 'stone', field: 'map' }),
+    normalMap: makeTexture(p.normalMap, p.size, false, true, { key: 'stone', field: 'normalMap' }),
   };
 }, surfaceTextures);
 
@@ -123,7 +197,7 @@ export const stoneMaps = shared((size?: number): SurfaceMaps => {
 export const cardAtlas = shared(
   (size?: number): Texture => {
     const p = take('atlas', size) ?? cardAtlasPixels(size);
-    return makeTexture(p.map, p.size, true, false);
+    return makeTexture(p.map, p.size, true, false, { key: 'atlas', field: 'map' });
   },
   (t) => [t],
 );
@@ -133,9 +207,15 @@ export const groundMaps = shared(
   (size?: number): GroundMaps => {
     const p = take('ground', size) ?? groundPixels(size);
     return {
-      map: makeTexture(p.map, p.size, true, true),
-      normalMap: makeTexture(p.normalMap, p.size, false, true),
-      roughnessMap: makeTexture(p.roughnessMap, p.size, false, true),
+      map: makeTexture(p.map, p.size, true, true, { key: 'ground', field: 'map' }),
+      normalMap: makeTexture(p.normalMap, p.size, false, true, {
+        key: 'ground',
+        field: 'normalMap',
+      }),
+      roughnessMap: makeTexture(p.roughnessMap, p.size, false, true, {
+        key: 'ground',
+        field: 'roughnessMap',
+      }),
     };
   },
   (m) => [m.map, m.normalMap, m.roughnessMap],

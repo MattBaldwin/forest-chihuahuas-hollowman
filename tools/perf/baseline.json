@@ -1,8 +1,8 @@
 {
   "$comment": "Baseline measured by `pnpm perf:check --write-baseline` (#156): 1920×1080, DPR 1, headless Chromium on SwiftShader; Node sim on the CI runner class.",
   "measurements": {
-    "sim.tickMeanMs": 0.448,
-    "sim.tickP95Ms": 0.776,
+    "sim.tickMeanMs": 0.432,
+    "sim.tickP95Ms": 0.722,
     "net.snapshotBytesPerSecond": 101400,
     "LOW.camp.drawCalls": 174,
     "LOW.camp.triangles": 210422,
@@ -44,8 +44,8 @@
     "MEDIUM.ring3.programs": 24,
     "MEDIUM.ring3.textureBytes": 334972928,
     "MEDIUM.ring3.shadowLights": 1,
-    "HIGH.camp.drawCalls": 373,
-    "HIGH.camp.triangles": 586444,
+    "HIGH.camp.drawCalls": 370,
+    "HIGH.camp.triangles": 583482,
     "HIGH.camp.programs": 24,
     "HIGH.camp.textureBytes": 360138752,
     "HIGH.camp.shadowLights": 1,
@@ -84,7 +84,7 @@
     "ULTRA.ring3.programs": 24,
     "ULTRA.ring3.textureBytes": 460802048,
     "ULTRA.ring3.shadowLights": 1,
-    "load.firstPlayableBytes": 3982054
+    "load.firstPlayableBytes": 3983257
   },
   "sim": {
     "players": 10,
@@ -92,24 +92,24 @@
     "warmupTicks": 200,
     "ticks": 1200,
     "tickMs": {
-      "mean": 0.448,
-      "p50": 0.408,
-      "p95": 0.776,
-      "max": 2.639
+      "mean": 0.432,
+      "p50": 0.405,
+      "p95": 0.722,
+      "max": 1.193
     },
     "systems": {
-      "input": 0.003,
-      "player-movement": 0.006,
-      "character-motor": 0.373,
-      "physics-step": 0.066
+      "input": 0.002,
+      "player-movement": 0.008,
+      "character-motor": 0.363,
+      "physics-step": 0.059
     },
-    "worldgenMs": 697,
+    "worldgenMs": 731,
     "snapshotBytes": 5070,
     "snapshotBytesPerSecond": 101400
   },
   "firstPlayable": {
-    "total": 3982054,
-    "raw": 8050753,
+    "total": 3983257,
+    "raw": 8053938,
     "largest": [
       {
         "url": "/assets/rapier_wasm3d_bg-C6GCbKVJ.wasm",
@@ -122,8 +122,8 @@
         "gzipped": false
       },
       {
-        "url": "/assets/index-CLSXyNhA.js",
-        "bytes": 406802,
+        "url": "/assets/index-Bzo1dHRD.js",
+        "bytes": 406954,
         "gzipped": true
       },
       {
@@ -169,7 +169,7 @@
     "preset": "MEDIUM",
     "seed": "test-scene",
     "durationS": 59,
-    "frames": 122,
+    "frames": 118,
     "env": {
       "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
       "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.88 Safari/537.36",
@@ -186,19 +186,19 @@
       "dynamicResolution": true
     },
     "cpuMs": {
-      "sim": 0.52,
-      "scene": 1.45,
-      "render": 2.94,
+      "sim": 0.63,
+      "scene": 1.71,
+      "render": 3.35,
       "ui": 0,
-      "total": 4.91
+      "total": 5.68
     },
     "drawCalls": {
-      "p50": 160,
+      "p50": 158,
       "max": 823
     },
     "triangles": {
-      "p50": 304008,
-      "max": 504952
+      "p50": 300756,
+      "max": 502346
     },
     "programs": 25,
     "textureMB": 266.4,
@@ -208,8 +208,8 @@
       "p95": 0.7
     },
     "netKBps": {
-      "down": 135.34,
-      "up": 3.13
+      "down": 134.66,
+      "up": 3.03
     },
     "standIns": true,
     "verdict": {
@@ -217,6 +217,20 @@
       "triangles": "ok",
       "programs": "ok",
       "textureMemory": "over"
+    },
+    "load": {
+      "phases": {
+        "load-start": 0,
+        "connected": 1245,
+        "sim-ready": 1245,
+        "worldgen": 1726,
+        "scenery": 2151,
+        "assets": 2188,
+        "loaded": 2232,
+        "first-frame": 2822
+      },
+      "longestTaskMs": 2315,
+      "tasksOver100": 1
     },
     "ciNote": "CI renders on SwiftShader (a CPU GPU): frame and GPU times are omitted."
   }
