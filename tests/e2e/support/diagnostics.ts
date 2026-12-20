@@ -1,11 +1,11 @@
 import type { Page, TestInfo } from '@playwright/test';
 
 /**
- * Failure diagnostics for the multi-browser specs (#175). Each watched page records its console,
- * page errors, failed requests and WebSocket frames from the moment it opens. When a test fails,
- * `dumpDiagnostics` prints, per page, what it was doing: the app and game state, the game's load
- * marks (`fch:game:*`), the recent log and network traffic, and the visible text; and attaches a
- * screenshot. It goes to stdout, so it lands in the CI job log as well as the report.
+ * Failure diagnostics for the browser specs (#175, ADR 0028). Each watched page records its
+ * console, page errors, failed requests and WebSocket frames from the moment it opens. When a test
+ * fails, `dumpDiagnostics` prints, per page, what it was doing: the app and game state, the
+ * game's load marks (`fch:game:*`), the recent log and network traffic, and the visible text; and
+ * attaches a screenshot. It goes to stdout, so it lands in the CI job log as well as the report.
  */
 
 interface Entry {
@@ -249,7 +249,7 @@ export async function dumpDiagnostics(
   if (testInfo.status === testInfo.expectedStatus) {
     if (!timing) return;
     // A pass prints only where the time went: the steps, and each page's load and transitions.
-    const out = [`[#175 timing] ${testInfo.title} (${testInfo.duration}ms)`, format(timeline)];
+    const out = [`[e2e timing] ${testInfo.title} (${testInfo.duration}ms)`, format(timeline)];
     for (const w of watched) {
       out.push(
         `  --- ${w.name}`,
@@ -261,7 +261,7 @@ export async function dumpDiagnostics(
     return;
   }
   const out: string[] = [
-    `===== #175 diagnostics: ${testInfo.title} (${testInfo.status}) at +${now()}ms =====`,
+    `===== e2e diagnostics: ${testInfo.title} (${testInfo.status}) at +${now()}ms =====`,
     '  timeline:',
     format(timeline),
   ];
@@ -287,7 +287,7 @@ export async function dumpDiagnostics(
     out.push('    page record:', format(w.diag));
     out.push('    log:', format(w.log));
   }
-  out.push('===== end #175 diagnostics =====');
+  out.push('===== end e2e diagnostics =====');
   const text = out.join('\n');
   console.log(text);
 }
