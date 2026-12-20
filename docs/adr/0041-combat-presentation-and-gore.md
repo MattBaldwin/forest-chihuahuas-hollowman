@@ -38,8 +38,10 @@ id?)` does the lookup, so no system names `gore-profile.flesh`.
    slope. Textures are procedural RGBA8 with mipmaps (no capability-sensitive format, ADR 0034;
    pixels kept, so a restored context re-uploads them, ADR 0029). A severed piece is cut from
    the character's own skinned mesh (baked into bone space), with a wound cap; at most 8 live.
-   The shader warm-up compiles a faded (transparent) body of each frame, a severed head, arm and
-   leg, a wound cap and both particle materials, so nothing compiles mid-play (checked by e2e).
+   The shader warm-up compiles a faded (transparent) body of each frame holding a faded
+   flashlight (kept, not disposed, until the scene goes, so its programs stay compiled), a
+   severed head, arm and leg, a wound cap and both particle materials, so nothing compiles
+   mid-play (checked by e2e).
 5. **Body treatments.** `COLLAPSE` plays the death clip and spreads a pool. `FADE` eases the
    body to 22% opacity over 1.1 s after 0.5 s (a downed body stays faintly visible: it can be
    revived). `CUT_AWAY` fades the body and, for the local player, cuts the screen to a dark

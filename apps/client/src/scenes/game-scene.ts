@@ -12,6 +12,7 @@ import { Group, Scene, Vector3 } from 'three';
 import type { GLTF } from '../assets/three-loaders';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
+import { FlashlightHold } from '../characters/flashlight-hold';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
@@ -25,6 +26,7 @@ import { TOUCH_TARGET_FPS, touchPrimary } from '../engine/touch';
 import { ContactShadows, type Footprint } from '../engine/contact-shadows';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
+import { createFlashlightModel } from '../engine/lighting/flashlight-model';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
 import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
 import {
@@ -166,6 +168,8 @@ export function createGameScene({
   // The local flashlight's switch. Presentation only until the sim owns light sources and
   // battery (#32); remote players' flashlights show as on until then.
   let localFlashlightOn = true;
+  // The warm-up's faded stand-ins' flashlights (kept so their programs stay compiled).
+  const heldWarm: FlashlightHold[] = [];
   let prevButtons = 0;
   let time = 0;
   const aim = new Vector3();
@@ -499,8 +503,16 @@ export function createGameScene({
           o.castShadow = true;
           o.receiveShadow = true;
         });
+        const faded = i >= BODY_FRAMES.length;
+        if (faded && lighting) {
+          // A downed player fades with the flashlight in their hand: its see-through programs too.
+          const hold = new FlashlightHold(createFlashlightModel(lighting.modelSegments));
+          const body = view.root.children[0];
+          if (body) hold.bind(body);
+          heldWarm.push(hold);
+        }
         look.applyTo(view.root);
-        if (i >= BODY_FRAMES.length) view.character?.setOpacity(0.5);
+        if (faded) view.character?.setOpacity(0.5);
         return view;
       });
       // Severed pieces (cut from the stand-ins: their materials without skinning), a wound cap
@@ -540,6 +552,9 @@ export function createGameScene({
         }
       } finally {
         for (const v of standIns) v.dispose();
+        // Their flashlights stay until the scene goes: disposing them would release the
+        // see-through programs they compiled, and a downed player's fade would compile them again.
+        for (const h of heldWarm) h.model.root.removeFromParent();
         fxWarm?.done();
       }
       if (DEBUG_HANDLES) {
@@ -740,6 +755,8 @@ export function createGameScene({
       session = null;
       views.clear((view) => view.dispose());
       for (const h of held.values()) h.flashlight.dispose();
+      for (const h of heldWarm) h.dispose();
+      heldWarm.length = 0;
       held.clear();
       campfire?.dispose();
       campfire = null;
