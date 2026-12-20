@@ -46,11 +46,11 @@ import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './f
 import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
 import { gameContent } from '../content';
 import { impostorCoverage } from './flora/impostor';
-import { createSitesView, type SitesView } from './flora/sites-view';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
 import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
+import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
 export { GAME_SCENE_ASSETS };
@@ -91,7 +91,8 @@ export function createGameScene({
   };
   let world: TerrainView | null = null;
   let vegetation: VegetationView | null = null;
-  let sites: SitesView | null = null;
+  // Each nearby ring's bundle, terrain chunks and sites, streamed by distance (#31).
+  let scenery: ZoneScenery | null = null;
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
@@ -277,14 +278,23 @@ export function createGameScene({
       }
       scene.add(vegetation.root);
       await step();
-      sites = createSitesView({
-        pois: worldData.pois,
-        landmarks: worldData.landmarks,
-        parts: content.all(PoiPartType),
-        landmarkDefs: content.all(LandmarkType),
-        material: vegetation.materials.stone,
+      // Terrain chunks, sites and zone bundles stream with the camera's distance from the camp
+      // (#31); nothing is shown until the camera is placed below.
+      scenery = createZoneScenery({
+        zones: zoneDefs,
+        viewDistance: quality.drawDistance,
+        assets,
+        terrain,
+        sites: {
+          pois: worldData.pois,
+          landmarks: worldData.landmarks,
+          parts: content.all(PoiPartType),
+          landmarkDefs: content.all(LandmarkType),
+          material: vegetation.materials.stone,
+        },
+        parent: scene,
+        prepare: (root) => atmosphere?.applyTo(root),
       });
-      scene.add(sites.root);
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
       releaseTexturePixels();
@@ -369,6 +379,9 @@ export function createGameScene({
         camera.update(cameraInput, 0);
       }
       vegetation.update(camera.camera.position);
+      // Only the ring the camera starts in (with `core`, above) must be loaded before the first
+      // frame; the other rings in view are built now and their bundles download after it.
+      await scenery.ready(camera.camera.position);
       atmosphere.update(0, start ?? ORIGIN, camera.camera.position);
       await step();
 
@@ -432,6 +445,15 @@ export function createGameScene({
         heightAt: (x, z) => terrain.heightAt(x, z),
         applyLook: (root) => atmosphere?.applyTo(root),
         players: () => [...views.values()].map((v) => v.root),
+        streaming: () => {
+          const streamer = scenery?.streamer;
+          return {
+            acquired: streamer?.stats.acquired ?? 0,
+            released: streamer?.stats.released ?? 0,
+            worstStepMs: Math.round((streamer?.stats.worstStepMs ?? 0) * 100) / 100,
+            resident: streamer?.resident() ?? [],
+          };
+        },
       });
       gameLoadMark('loaded');
     },
@@ -501,6 +523,7 @@ export function createGameScene({
       if (directed) focus = directed;
       const eye = camera.camera.position;
       vegetation?.update(eye);
+      scenery?.update(eye);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         fire.radius = atmosphere.look.fire.radius;
@@ -518,6 +541,8 @@ export function createGameScene({
         renderer.render(scene, camera.camera);
       }
       // The first frame compiles the shaders, so after it the game is really running.
+      // The other rings' bundles download once a frame is up (a no-op after the first call).
+      scenery?.openDownloads();
       if (!firstFrameDrawn) {
         firstFrameDrawn = true;
         gameLoadMark('first-frame');
@@ -556,10 +581,11 @@ export function createGameScene({
         holdsAssets = false;
       }
       rigs = null;
+      // Sites and bundles first: the terrain's dispose frees what its chunks still hold.
+      scenery?.dispose();
+      scenery = null;
       world?.dispose();
       world = null;
-      sites?.dispose();
-      sites = null;
       vegetation?.dispose();
       vegetation = null;
       atmosphere?.dispose();

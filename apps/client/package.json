@@ -17,6 +17,7 @@
     "body-frame-shots": "tsx scripts/body-frame-shots.ts",
     "character-fidelity-shots": "tsx scripts/character-fidelity-shots.ts",
     "lighting:shots": "tsx scripts/lighting-shots.ts",
+    "streaming:shots": "tsx scripts/streaming-shots.ts",
     "flashlight:clip": "tsx scripts/flashlight-clip.ts",
     "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts"
   },

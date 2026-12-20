@@ -27,7 +27,7 @@ export interface ViewCounters {
   /** Total GPU memory: textures + render buffers + canvas (what the budget checks). */
   textureBytes: number;
   /** The parts of `textureBytes`, in bytes. */
-  memory: { textures: number; renderbuffers: number; canvas: number };
+  memory: { textures: number; renderbuffers: number; canvas: number; buffers?: number };
   shadowLights: number;
   frames: number;
 }
@@ -50,6 +50,10 @@ export interface BenchResult {
   triangles: { p50: number; max: number };
   programs: number;
   textureMB: number;
+  /** Peak vertex and index buffer memory (not in `textureMB`; #31). */
+  bufferMB?: number;
+  /** Zone streaming over the run (#31): main-thread cost of loads and releases. */
+  streaming?: StreamingStats | null;
   heapMB: number | null;
   /** The authority's sim tick (single player worker), last summary of the run. */
   simTickMs: { mean: number; p95: number } | null;
@@ -63,6 +67,17 @@ export interface BenchResult {
   verdict: Record<string, BudgetState>;
   /** The game load before the run: phase times and the longest main-thread task (#161). */
   load?: LoadTasks | null;
+}
+
+/** What zone streaming did during a run (#31). */
+export interface StreamingStats {
+  /** Rings loaded and released. */
+  acquired: number;
+  released: number;
+  /** The longest single streaming step on the main thread, in ms. */
+  worstStepMs: number;
+  /** Rings resident at the end of the run. */
+  resident: number[];
 }
 
 const r1 = (x: number) => Math.round(x * 10) / 10;
@@ -128,6 +143,7 @@ export function summarise(
     },
     programs: max((s) => s.programs),
     textureMB: r1(max((s) => s.gpuMemory?.totalBytes ?? 0) / MB),
+    bufferMB: r1(max((s) => s.gpuMemory?.bufferBytes ?? 0) / MB),
     heapMB: heap.length > 0 ? r1(Math.max(...heap) / MB) : null,
     simTickMs: last?.simTick ? { mean: r2(last.simTick.mean), p95: r2(last.simTick.p95) } : null,
     netKBps: {
