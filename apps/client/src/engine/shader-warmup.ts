@@ -68,10 +68,13 @@ export async function warmShaders(
   });
   try {
     await renderer.compileAsync(scene, camera);
-    options.renderFrame?.();
   } finally {
     for (const o of unculled) o.frustumCulled = true;
     for (const { mesh, count } of instanced) mesh.count = count;
+  }
+  try {
+    options.renderFrame?.();
+  } finally {
     for (const o of extras) scene.remove(o);
   }
   const programs = programCount(renderer);
