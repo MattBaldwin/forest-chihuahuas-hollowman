@@ -85,3 +85,34 @@ IDs are namespaced kebab-case, and the namespace is the content type: `item.cros
 - `gore-policy`: one per age band (`bloodLevel`, `allowDismemberment`, `deathTreatment`,
   `downedTreatment`). Presentation code calls `gorePolicyFor(content, ageBand)` and follows the
   result. It never branches on the age band itself.
+
+## Items
+
+`item` (`src/types/item.ts`) is everything players find, craft, carry and equip. Each definition
+has a name, description, `rarity`, `category`, optional gear `tier` (`IMPROVISED` → `RELIC`),
+`stackSize`, `weight` (kg per unit), `usableBy` (`PLAYER`, `CHIHUAHUA` or `BOTH`), optional
+`equipSlot`, `stats` (a partial record over `ITEM_STATS`), optional `use` (a list of effects,
+such as `{ kind: 'RESTORE', resource: 'STAMINA', amount: 35 }`) and an `asset`.
+
+```ts
+import ItemType from '../../types/item';
+export default ItemType.define({
+  id: 'item.stick',
+  name: 'Stick',
+  description: 'A stout branch. Better than bare hands, barely.',
+  rarity: 'NORMAL',
+  category: 'WEAPON',
+  tier: 'IMPROVISED',
+  stackSize: 10,
+  weight: 0.4,
+  usableBy: 'PLAYER',
+  equipSlot: 'MAIN_HAND',
+  stats: { DAMAGE: 5, ATTACK_SPEED: 1.2, REACH: 1.4 },
+  asset: 'models/items/stick',
+});
+```
+
+The `item` collection rule checks that equippable categories (`WEAPON`, `ARMOR`, `TRINKET`,
+`LIGHT`, `CHIHUAHUA_GEAR`) name a slot allowed by `CATEGORY_EQUIP_SLOTS`, that the slot belongs
+to the wearer in `usableBy`, and that every `CONSUMABLE` has a `use`. Inventory rules live in
+`@fch/sim` (see `docs/adr/0012-items-and-inventory.md`).

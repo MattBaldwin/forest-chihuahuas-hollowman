@@ -119,6 +119,14 @@ describe('LocalGameHost', () => {
       ok: false,
       reason: 'UNSUPPORTED_INTENT',
     });
+    // In-game intents reach the sim, which decides them (an empty inventory has no stack 1).
+    host.receive({ type: 'INTENT', requestId: 4, intent: { type: 'USE_ITEM', itemInstanceId: 1 } });
+    expect(sent.at(-1)).toEqual({
+      type: 'INTENT_RESULT',
+      requestId: 4,
+      ok: false,
+      reason: 'NO_SUCH_ITEM',
+    });
     host.stop();
     host.update(); // no-op once stopped
   });

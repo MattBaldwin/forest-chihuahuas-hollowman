@@ -1,6 +1,7 @@
 import type { ErrorCode } from './errors';
 import type { InputCommand } from './input';
 import type { Intent } from './intent';
+import type { InventoryChangeReason, InventoryState } from './inventory';
 import type { LobbyMessage } from './lobby';
 import type { EntityId, EntityState, WorldSnapshot } from './snapshot';
 import type { GameMode, Phase } from './constants';
@@ -72,6 +73,16 @@ export interface SimEventPayloads {
   PLAYER_RECONNECTED: { playerId: string; entityId: EntityId };
   ENTITY_DAMAGED: { entityId: EntityId; sourceId: EntityId | null; amount: number };
   PHASE_CHANGED: { from: Phase; to: Phase; day: number };
+  /** An entity's inventory changed; carries the whole new inventory (small, and self-healing). */
+  INVENTORY_CHANGED: {
+    entityId: EntityId;
+    reason: InventoryChangeReason;
+    inventory: InventoryState;
+  };
+  /** One unit of an item was used (for effects and audio). */
+  ITEM_USED: { entityId: EntityId; itemId: string; consumed: boolean };
+  /** Items left an inventory and now lie in the world as entity `worldItemId`. */
+  ITEM_DROPPED: { entityId: EntityId; itemId: string; count: number; worldItemId: EntityId };
 }
 export type SimEventType = keyof SimEventPayloads;
 export type SimEvent = {

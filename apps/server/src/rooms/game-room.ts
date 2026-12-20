@@ -214,15 +214,16 @@ export class GameRoom extends Room {
 
   /**
    * Intents are always answered, so clients never hang on a request. Lobby intents go to the
-   * lobby rules; other intents have no handler in the sim yet (issues that add them route them
-   * to the sim here).
+   * lobby rules; in-game intents (inventory, ...) go to the sim, which decides the outcome.
    */
   private receiveIntent(client: Client, message: unknown): void {
     const m = message as { requestId?: unknown; intent?: unknown } | null;
     const requestId = m?.requestId;
     if (!Number.isSafeInteger(requestId)) return;
     const intent = asIntent(m?.intent);
-    const outcome = intent ? this.lobby.handleIntent(client.sessionId, intent) : null;
+    const outcome = intent
+      ? (this.lobby.handleIntent(client.sessionId, intent) ?? this.gameIntent(client, intent))
+      : null;
     const result: IntentResultMessage = {
       type: 'INTENT_RESULT',
       requestId: requestId as number,
@@ -235,6 +236,12 @@ export class GameRoom extends Room {
     }
     client.send(result.type, result);
     this.publishLobby();
+  }
+
+  /** In-game intents are decided by the sim (null: no handler, or the game has not started). */
+  private gameIntent(client: Client, intent: Intent) {
+    if (!this.sim || this.lobby.phase !== 'IN_GAME') return null;
+    return this.sim.handleIntent(client.sessionId, intent);
   }
 
   override onDispose(): void {

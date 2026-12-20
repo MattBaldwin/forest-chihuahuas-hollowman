@@ -6,16 +6,25 @@ import {
   TICK_MS,
   type EntityId,
   type EntityState,
+  type Intent,
+  type InventoryState,
   type GameMode,
   type InputCommand,
   type MovementMode,
   type Phase,
   type WorldSnapshot,
 } from '@fch/protocol';
+import type { ContentRegistry } from '@fch/content';
 import { createRng, type Seed } from '@fch/shared';
 import { addComponent, addEntity, createWorld, query, removeEntity } from 'bitecs';
 import { createComponents, setVec3 } from './components';
+import { defaultContent, itemLookup } from './content';
 import { EventBus } from './events';
+import type { IntentHandlers, IntentOutcome } from './intents';
+import { createInventoryActions } from './inventory/actions';
+import { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
+import { createInventory } from './inventory/inventory';
+import { createResourcePools } from './inventory/resources';
 import { DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { PhysicsWorld } from './physics/physics-world';
 import { initPhysics } from './physics/rapier';
@@ -37,7 +46,9 @@ export interface SimOptions {
   /** Static collision geometry (from worldgen). Defaults to a flat ground at y = 0. */
   staticWorld?: StaticWorldData;
   /** Override tunable rule numbers (balance, tests). */
-  config?: { movement?: Partial<MovementConfig> };
+  config?: { movement?: Partial<MovementConfig>; inventory?: Partial<InventoryConfig> };
+  /** Validated game content. Defaults to every definition in `@fch/content`. */
+  content?: ContentRegistry;
 }
 
 /** Load the physics WASM. Await once per process / worker before calling `createSim()`. */
@@ -120,6 +131,18 @@ export interface Sim {
   /** Overwrite the player's motion state (teleports the capsule, drops queued inputs). */
   setPlayerMotion(playerId: string, state: PlayerMotionState): void;
   snapshot(): WorldSnapshot;
+  /**
+   * Apply an in-game intent from a player (untrusted payload). Returns the outcome to send back,
+   * or `null` if the sim has no handler for that intent type (lobby intents, future features).
+   */
+  handleIntent(playerId: string, intent: Intent): IntentOutcome | null;
+  /**
+   * Server-side grant of items to a player (loot, crafting, tests; never from a client).
+   * Returns the units that did not fit. Throws for an unknown player or item.
+   */
+  giveItem(playerId: string, itemId: string, count: number): number;
+  /** A copy of the player's inventory, or undefined if not in the sim. */
+  getInventory(playerId: string): InventoryState | undefined;
   /** Free the physics world. The sim must not be used afterwards. */
   dispose(): void;
 }
@@ -134,6 +157,7 @@ const DT = 1 / SERVER_TICK_HZ;
 export function createSim(options: SimOptions): Sim {
   const c = createComponents();
   const { Kind, Player, PlayerInput, Transform, Velocity, CharacterBody, Look, Mover, Stamina } = c;
+  const { Inventory, WorldItem } = c;
   const PLAYER_COMPONENTS = [
     Kind,
     Transform,
@@ -144,12 +168,15 @@ export function createSim(options: SimOptions): Sim {
     Look,
     Mover,
     Stamina,
+    Inventory,
   ];
   const world: SimWorld = createWorld({ c });
   const events = new EventBus();
   const config: SimConfig = {
     movement: { ...DEFAULT_MOVEMENT, ...options.config?.movement },
+    inventory: { ...DEFAULT_INVENTORY, ...options.config?.inventory },
   };
+  const content = options.content ?? defaultContent();
   const rootRng = createRng(options.seed);
   const physics = new PhysicsWorld(DT);
   physics.addStaticWorld(options.staticWorld ?? FLAT_GROUND);
@@ -161,6 +188,19 @@ export function createSim(options: SimOptions): Sim {
   const players = new Map<string, EntityId>();
   const inputQueues = new Map<number, InputCommand[]>();
   let tick = 0;
+  let nextInstanceId = 1;
+  const inventory = createInventoryActions({
+    world,
+    c,
+    events,
+    tick: () => tick,
+    content,
+    items: itemLookup(content),
+    pools: createResourcePools(c),
+    nextInstanceId: () => nextInstanceId++,
+  });
+  /** In-game intent handlers from every feature. A new feature adds one spread here. */
+  const intentHandlers: IntentHandlers = { ...inventory.intents };
   let accumulator = 0;
   const phase: Phase = 'DAY';
 
@@ -209,6 +249,9 @@ export function createSim(options: SimOptions): Sim {
         movement: grounded ? (Mover.mode[eid] ?? 'IDLE') : 'AIRBORNE',
         stamina: Stamina.current[eid] ?? 0,
       };
+    }
+    if (WorldItem.itemId[eid] !== undefined) {
+      state.item = { itemId: WorldItem.itemId[eid], count: WorldItem.count[eid] as number };
     }
     return state;
   }
@@ -282,6 +325,7 @@ export function createSim(options: SimOptions): Sim {
       Stamina.current[eid] = config.movement.staminaMax;
       Stamina.sinceDrain[eid] = 0;
       Stamina.exhausted[eid] = false;
+      Inventory.state[eid] = createInventory(config.inventory.playerSlots);
       Transform.yaw[eid] = 0;
       setVec3(Velocity, eid, 0, 0, 0);
       Player.playerId[eid] = playerId;
@@ -379,6 +423,26 @@ export function createSim(options: SimOptions): Sim {
       PlayerInput.current[eid] = m.current;
       inputQueues.delete(eid);
       physics.setCharacterPosition(eid, { x: m.x, y: m.y, z: m.z });
+    },
+
+    handleIntent(playerId, intent) {
+      const handler = intentHandlers[intent.type] as
+        ((eid: number, intent: Intent) => IntentOutcome) | undefined;
+      if (!handler) return null;
+      const eid = players.get(playerId);
+      if (eid === undefined || !Player.connected[eid]) return { ok: false, reason: 'NOT_IN_GAME' };
+      return handler(eid, intent);
+    },
+
+    giveItem(playerId, itemId, count) {
+      const eid = players.get(playerId);
+      if (eid === undefined) throw new Error(`Player "${playerId}" is not in the sim`);
+      return inventory.give(eid, itemId, count);
+    },
+
+    getInventory(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : inventory.get(eid);
     },
 
     snapshot() {

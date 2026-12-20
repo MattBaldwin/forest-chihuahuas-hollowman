@@ -7,6 +7,7 @@ import {
   sanitizeInputBatch,
   type Appearance,
   type ClientMessage,
+  type IntentResultMessage,
   type ServerMessage,
 } from '@fch/protocol';
 import type { createSim as CreateSim, Sim, StaticWorldData } from '@fch/sim';
@@ -119,13 +120,18 @@ export class LocalGameHost {
     if (message.type === 'INPUT') {
       for (const cmd of sanitizeInputBatch(message.commands)) sim.applyInput(LOCAL_PLAYER_ID, cmd);
     } else if (message.type === 'INTENT' && Number.isSafeInteger(message.requestId)) {
-      // No intent handlers in the sim yet; answer so the client never waits (as the room does).
-      this.send({
+      // In-game intents go to the sim; always answer, so the client never waits (as the room does).
+      const intent = message.intent as { type?: unknown } | null | undefined;
+      const outcome =
+        typeof intent?.type === 'string' ? sim.handleIntent(LOCAL_PLAYER_ID, message.intent) : null;
+      const result: IntentResultMessage = {
         type: 'INTENT_RESULT',
         requestId: message.requestId,
-        ok: false,
-        reason: 'UNSUPPORTED_INTENT',
-      });
+        ok: outcome?.ok ?? false,
+      };
+      if (!outcome) result.reason = 'UNSUPPORTED_INTENT';
+      else if (!outcome.ok) result.reason = outcome.reason;
+      this.send(result);
     }
   }
 

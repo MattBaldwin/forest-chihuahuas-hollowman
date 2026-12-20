@@ -11,6 +11,7 @@ import {
   emptyInput,
   isValidGameCode,
   joinGamePath,
+  type EventsMessage,
   type GameErrorResponse,
   type InputCommand,
   type IntentResultMessage,
@@ -478,6 +479,33 @@ describe('GameRoom messages', () => {
     const late = intent(room, { type: 'SET_APPEARANCE', appearance: DEFAULT_APPEARANCE });
     expect(await resultOf(room, late)).toMatchObject({ ok: false, reason: 'ALREADY_STARTED' });
     expect(lookOf()?.ageBand).toBe('TEEN');
+  });
+
+  it('routes in-game inventory intents to the sim, which decides the outcome', async () => {
+    const { code, room } = await host();
+    // Before the game starts there is no sim inventory to act on.
+    const early = intent(room, { type: 'USE_ITEM', itemInstanceId: 1 });
+    expect(await resultOf(room, early)).toMatchObject({ ok: false, reason: 'UNSUPPORTED_INTENT' });
+
+    await startGame(code, room);
+    const sim = serverRoom(code).game;
+    const playerId = room.sessionId;
+    sim.giveItem(playerId, 'item.wood', 5);
+    const stack = sim.getInventory(playerId)!.slots[0]!;
+    const changed = new Promise<EventsMessage>((resolve) =>
+      room.onMessage('EVENTS', (m: EventsMessage) => {
+        if (m.events.some((e) => e.type === 'INVENTORY_CHANGED' && e.reason === 'MOVED')) {
+          resolve(m);
+        }
+      }),
+    );
+    const move = intent(room, { type: 'MOVE_ITEM', itemInstanceId: stack.instanceId, toSlot: 2 });
+    expect(await resultOf(room, move)).toMatchObject({ ok: true });
+    expect(sim.getInventory(playerId)!.slots[2]).toEqual(stack);
+    await changed;
+
+    const bad = intent(room, { type: 'DROP_ITEM', itemInstanceId: stack.instanceId, count: 9 });
+    expect(await resultOf(room, bad)).toMatchObject({ ok: false, reason: 'INVALID_COUNT' });
   });
 
   it('answers every intent so clients never hang', async () => {

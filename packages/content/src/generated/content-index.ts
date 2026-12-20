@@ -2,6 +2,7 @@
 import type { ContentType } from '../registry';
 import type0 from '../types/appearance-preset';
 import type1 from '../types/gore-policy';
+import type2 from '../types/item';
 import def0 from '../defs/appearance-preset/backpacker';
 import def1 from '../defs/appearance-preset/camp-cook';
 import def2 from '../defs/appearance-preset/camp-counselor';
@@ -15,10 +16,22 @@ import def9 from '../defs/gore-policy/elderly';
 import def10 from '../defs/gore-policy/middle-aged';
 import def11 from '../defs/gore-policy/teen';
 import def12 from '../defs/gore-policy/young-adult';
+import def13 from '../defs/item/bone';
+import def14 from '../defs/item/cloth';
+import def15 from '../defs/item/fiber';
+import def16 from '../defs/item/flashlight-battery';
+import def17 from '../defs/item/marshmallow';
+import def18 from '../defs/item/rock';
+import def19 from '../defs/item/scrap-metal';
+import def20 from '../defs/item/stick';
+import def21 from '../defs/item/stone';
+import def22 from '../defs/item/torch';
+import def23 from '../defs/item/wood';
 
 export const CONTENT_TYPES: readonly ContentType[] = [
   type0,
   type1,
+  type2,
 ];
 
 /** Each definition module default-exports one definition or an array of them. */
@@ -36,4 +49,15 @@ export const CONTENT_DEFS: readonly unknown[] = [
   def10,
   def11,
   def12,
+  def13,
+  def14,
+  def15,
+  def16,
+  def17,
+  def18,
+  def19,
+  def20,
+  def21,
+  def22,
+  def23,
 ].flat();
