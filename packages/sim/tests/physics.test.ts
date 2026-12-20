@@ -192,6 +192,7 @@ describe('sim physics integration', () => {
     expect(p?.player?.grounded).toBe(true);
     expect(p?.transform?.y).toBeCloseTo(0, 1);
     expect(sim.systemNames).toEqual([
+      'phase-clock',
       'input',
       'combat-control',
       'player-movement',

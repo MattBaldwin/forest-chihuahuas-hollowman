@@ -4,6 +4,7 @@ import {
   type EntityId,
   INPUT_BUTTON,
   SERVER_TICK_HZ,
+  TICK_MS,
 } from '@fch/protocol';
 import { RingMap, worldColliders } from '@fch/worldgen';
 import { Group, Scene, Vector3 } from 'three';
@@ -26,6 +27,7 @@ import {
   SceneLighting,
 } from '../engine/lighting/scene-lighting';
 import { Atmosphere } from '../engine/look/atmosphere';
+import { gameStore } from '../state/game-store';
 import { framePhases } from '../engine/perf/frame-phases';
 import { gameLoadMark } from '../engine/perf/load-marks';
 import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director';
@@ -310,6 +312,8 @@ export function createGameScene({
         zones: zoneDefs,
         ringRadius: (x, z) => rings.ringRadius(x, z),
       });
+      // The sky shows the authoritative day/night phase (#29): as it is now, without easing.
+      atmosphere.setPhase(gameStore.getState().phase, true);
       // The camp's fire sits at the centre of the rings. Its light radius is the look's tier 1
       // value until the sim models fuel and light (#32), which will drive `radius`/`strength`.
       const fx = new Group();
@@ -533,6 +537,12 @@ export function createGameScene({
         atmosphere.setFire(fire.position, fire.radius, fire.level);
       }
       if (atmosphere) {
+        // A phase change from the authority eases the sky, fog, light and ambience across.
+        const { phase, phaseClock, tick } = gameStore.getState();
+        atmosphere.setPhase(phase);
+        if (phaseClock?.phase === phase) {
+          atmosphere.catchUp((tick * TICK_MS - phaseClock.startedAtMs) / 1000);
+        }
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
         // `?debug=gl&nopost` skips the post stack to bisect a broken frame (#191).
         if (glDebugFlags().nopost) renderer.render(scene, camera.camera);

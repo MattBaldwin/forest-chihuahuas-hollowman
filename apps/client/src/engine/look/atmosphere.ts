@@ -10,6 +10,8 @@ import {
   emptyAirSample,
   mixSkyPhase,
   moonShadowStrength,
+  phaseAmbience,
+  type PhaseAmbience,
   resolveLook,
   SKY_PHASE_LOOKS,
   type SkyPhase,
@@ -45,6 +47,11 @@ export class Atmosphere {
   readonly post: PostPipeline;
   /** The look this frame (base + zone + time of night). Read-only for callers. */
   readonly look: LookSettings;
+  /**
+   * Each phase's share of the ambience this frame, eased exactly as the sky is, so the spatial
+   * audio system (#75) crossfades its phase beds in step with the light. Read-only for callers.
+   */
+  readonly ambience: PhaseAmbience = { DAY: 0, DUSK: 0, NIGHT: 1, DAWN: 0 };
   private readonly base: LookSettings;
   private readonly air: ZoneAir;
   private readonly ringRadius: (x: number, z: number) => number;
@@ -82,7 +89,12 @@ export class Atmosphere {
     this.fireStrength = strength;
   }
 
-  /** Ease the sky towards a time of night (`immediate` jumps there). */
+  /** The phase the sky is showing or easing towards. */
+  get phase(): SkyPhase {
+    return this.phaseTo;
+  }
+
+  /** Ease the sky towards a time of day or night (`immediate` jumps there). */
   setPhase(phase: SkyPhase, immediate = false): void {
     if (immediate) {
       this.phaseFrom = this.phaseTo = phase;
@@ -93,6 +105,16 @@ export class Atmosphere {
     this.phaseFrom = this.phaseT >= 0.5 ? this.phaseTo : this.phaseFrom;
     this.phaseTo = phase;
     this.phaseT = 0;
+  }
+
+  /**
+   * Keep the ease no further behind than the authoritative clock: `secondsIntoPhase` is sim time
+   * since the current phase began. A client that stalled, runs slowly or joined mid-phase
+   * reaches the same sky as everyone else instead of easing from where its frames left off.
+   */
+  catchUp(secondsIntoPhase: number): void {
+    if (!(secondsIntoPhase > 0)) return;
+    this.phaseT = Math.max(this.phaseT, Math.min(1, secondsIntoPhase / PHASE_EASE_SECONDS));
   }
 
   /** Patch materials under `root` for the height fog (call for anything added to the scene). */
@@ -116,6 +138,7 @@ export class Atmosphere {
       this.phaseT,
       this.phaseNow,
     );
+    phaseAmbience(this.phaseFrom, this.phaseTo, this.phaseT, this.ambience);
     const air = this.air.at(this.ringRadius(focus.x, focus.z), this.airNow);
     const look = resolveLook(this.base, air, phase, this.look);
 

@@ -582,6 +582,8 @@ describe('lobby', () => {
     );
     open.push(guestRoom);
     const guestView = lobbyOf(guestRoom);
+    const guestEvents: SimEvent[] = [];
+    guestRoom.onMessage('EVENTS', (m: EventsMessage) => guestEvents.push(...m.events));
 
     await expect.poll(() => guestView.latest()?.players.length).toBe(2);
     expect(guestView.latest()).toMatchObject({
@@ -625,6 +627,11 @@ describe('lobby', () => {
     await expect.poll(() => guestView.latest()?.phase).toBe('IN_GAME');
     expect(guestView.latest()?.acceptingPlayers).toBe(false); // late join was turned off
     await expect.poll(() => serverRoom(code).game.tick).toBeGreaterThan(0);
+    // The day/night clock runs at the chosen session length, and everyone learns it (#29).
+    expect(serverRoom(code).game.phaseClock).toMatchObject({ phase: 'DAY', day: 1, days: 6 });
+    await expect
+      .poll(() => guestEvents.filter((e) => e.type === 'PHASE_SYNC').at(-1))
+      .toMatchObject({ phase: 'DAY', day: 1, startedAtMs: 0, endsAtMs: 300_000, days: 6 });
 
     // Late join is closed: the join endpoint says so.
     expectError(await joinCode(code, 'Late'), 409, 'LATE_JOIN_CLOSED');

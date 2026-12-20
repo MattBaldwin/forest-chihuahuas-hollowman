@@ -291,9 +291,28 @@ describe('GameSession', () => {
 
     t.events.emit({
       type: 'EVENTS',
-      events: [{ type: 'PHASE_CHANGED', tick: 1, from: 'DAY', to: 'DUSK', day: 1 }],
+      events: [
+        {
+          type: 'PHASE_CHANGED',
+          tick: 1,
+          from: 'DAY',
+          to: 'DUSK',
+          day: 1,
+          startedAtMs: 0,
+          endsAtMs: 2000,
+          days: 8,
+        },
+      ],
     });
     expect(gameStore.getState().recentEvents).toHaveLength(1);
+    // The HUD's clock follows the authority's phase events (#29).
+    expect(gameStore.getState().phaseClock).toEqual({
+      phase: 'DUSK',
+      day: 1,
+      startedAtMs: 0,
+      endsAtMs: 2000,
+      days: 8,
+    });
 
     expect(dispatchIntent({ type: 'CHAT', text: 'hi' })).toBe(1);
     const lobby = {
