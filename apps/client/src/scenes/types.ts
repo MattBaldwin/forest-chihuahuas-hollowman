@@ -48,4 +48,5 @@ export interface ClientScene {
   unload(): void;
 }
 
-export type SceneFactory = (services: SceneServices) => ClientScene;
+/** Makes a scene; may load its code on demand (#161: only the menu is in the first bundle). */
+export type SceneFactory = (services: SceneServices) => ClientScene | Promise<ClientScene>;

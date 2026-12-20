@@ -1,3 +1,4 @@
+import type { LoadTasks } from './load-tasks';
 import { quantile } from './quantile';
 import type { QualityLevel } from '../quality';
 import { FRAME_BUDGETS, budgetState, type BudgetState } from './budgets';
@@ -60,6 +61,8 @@ export interface BenchResult {
   views?: Record<string, ViewCounters>;
   /** Each headline value against the preset's budget. */
   verdict: Record<string, BudgetState>;
+  /** The game load before the run: phase times and the longest main-thread task (#161). */
+  load?: LoadTasks | null;
 }
 
 const r1 = (x: number) => Math.round(x * 10) / 10;

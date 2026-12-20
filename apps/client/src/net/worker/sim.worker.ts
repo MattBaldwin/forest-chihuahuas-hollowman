@@ -1,10 +1,13 @@
 /// <reference lib="webworker" />
 /**
- * The single-player sim worker. It loads the sim and physics WASM as soon as it starts (so a
- * pre-warmed worker can start a game offline) and then hosts one game at a time. The same
- * worker is reused for the next game.
+ * The single-player sim worker. It initializes the sim and physics as soon as the page sends it
+ * the compiled Rapier module (INIT), so a pre-warmed worker can start a game offline, and then
+ * hosts one game at a time. It generates each game's world from the seed itself (the same world
+ * the page's world worker builds for drawing), so no world data crosses `postMessage` (#161).
+ * The same worker is reused for the next game.
  */
 import * as simModule from '@fch/sim';
+import { worldForSeed } from '../../world';
 import { LocalGameHost } from '../local-host';
 import { transferables, type FromWorker, type ToWorker } from './messages';
 
@@ -14,16 +17,30 @@ const post = (message: FromWorker) => self.postMessage(message, transferables(me
 let host: LocalGameHost | null = null;
 let gameId = -1;
 
-const ready = simModule.initSim().then(() => post({ type: 'READY' }));
+let init: (message: Extract<ToWorker, { type: 'INIT' }>) => void = () => undefined;
+const ready = new Promise<WebAssembly.Module>((resolve, reject) => {
+  init = (message) =>
+    'rapier' in message ? resolve(message.rapier) : reject(new Error(message.error));
+})
+  .then((rapier) => simModule.initSim({ wasm: rapier }))
+  .then(() => post({ type: 'READY' }));
+// A START before INIT waits on `ready`; a failed INIT fails it (reported as FATAL).
+ready.catch(() => undefined);
 
 self.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data;
+  if (message.type === 'INIT') {
+    init(message);
+    return;
+  }
   if (message.type === 'START') {
     host?.stop();
     const id = message.gameId;
     gameId = id;
+    const options = message.options;
     const game = new LocalGameHost(
-      message.options,
+      // The world comes from the seed, generated here when the game starts.
+      { ...options, world: options.world ?? (() => worldForSeed(options.seed)) },
       (m) => post({ type: 'SERVER', gameId: id, message: m }),
       undefined,
       (timings) => post({ type: 'PERF', gameId: id, timings }),

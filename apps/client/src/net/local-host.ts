@@ -30,8 +30,12 @@ export interface LocalGameOptions {
   seed: string;
   displayName: string;
   appearance?: Appearance;
-  /** The generated world (from `seed`); takes precedence over `staticWorld`. */
-  world?: WorldData;
+  /**
+   * The generated world (from `seed`), or a function that generates it when the game starts (the
+   * sim worker's way: the page never posts world data to it, #161). Takes precedence over
+   * `staticWorld`.
+   */
+  world?: WorldData | (() => WorldData);
   /** Collision geometry without a generated world (tests). */
   staticWorld?: StaticWorldData;
   /** Scripted test bots (the test scene uses MAX_PLAYERS − 1). */
@@ -105,11 +109,13 @@ export class LocalGameHost {
       this.profiler = new simModule.TickProfiler(this.now, TIMING_REPORT_TICKS);
       this.profiler.enabled = this.profiling;
     }
+    const world =
+      typeof this.options.world === 'function' ? this.options.world() : this.options.world;
     const sim = simModule.createSim({
       ...(this.profiler ? { profiler: this.profiler } : {}),
       seed: this.options.seed,
       mode: 'SINGLE_PLAYER',
-      ...(this.options.world ? { world: this.options.world } : {}),
+      ...(world ? { world } : {}),
       ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),
     });
     this.sim = sim;

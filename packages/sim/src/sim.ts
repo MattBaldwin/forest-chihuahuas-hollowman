@@ -33,7 +33,7 @@ import { createInventory } from './inventory/inventory';
 import { createResourcePools } from './inventory/resources';
 import { DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { PhysicsWorld } from './physics/physics-world';
-import { initPhysics } from './physics/rapier';
+import { initPhysics, type InitPhysicsOptions } from './physics/rapier';
 import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
 import type { SimProfiler } from './profiling';
 import { SYSTEMS } from './systems';
@@ -76,9 +76,12 @@ export interface SimOptions {
   profiler?: SimProfiler;
 }
 
-/** Load the physics WASM. Await once per process / worker before calling `createSim()`. */
-export function initSim(): Promise<void> {
-  return initPhysics();
+/**
+ * Load the physics WASM. Await once per process / worker before calling `createSim()`. The
+ * browser client passes the compiled Rapier module (`wasm`, see `initPhysics`).
+ */
+export function initSim(options: InitPhysicsOptions = {}): Promise<void> {
+  return initPhysics(options);
 }
 
 export interface AddPlayerOptions {

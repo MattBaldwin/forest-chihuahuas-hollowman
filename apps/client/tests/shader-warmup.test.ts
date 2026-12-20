@@ -1,5 +1,9 @@
 import {
   BoxGeometry,
+  DataTexture,
+  MeshStandardMaterial,
+  ShaderMaterial,
+  WebGLRenderTarget,
   InstancedMesh,
   Mesh,
   MeshBasicMaterial,
@@ -8,10 +12,10 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { isSoftwareRenderer, warmShaders } from '../src/engine/shader-warmup';
+import { isSoftwareRenderer, sceneTextures, warmShaders } from '../src/engine/shader-warmup';
 
 /** A renderer stand-in: the warm-up only needs `compileAsync` and the program list. */
-function fakeRenderer(onCompile: () => void): WebGLRenderer {
+function fakeRenderer(onCompile: (texture?: unknown) => void): WebGLRenderer {
   const programs: unknown[] = [];
   let target: unknown = null;
   return {
@@ -28,6 +32,7 @@ function fakeRenderer(onCompile: () => void): WebGLRenderer {
       programs.push({}, {});
       return Promise.resolve();
     },
+    initTexture: (t: unknown) => onCompile(t),
   } as unknown as WebGLRenderer;
 }
 
@@ -44,8 +49,12 @@ describe('warmShaders (#157)', () => {
     const extra = new Mesh(geometry, material);
 
     const seen: unknown[] = [];
-    const renderer = fakeRenderer(() =>
-      seen.push({ forest: forest.count, empty: empty.count, culled: log.frustumCulled }),
+    const renderer = fakeRenderer((texture) =>
+      seen.push(
+        texture
+          ? { upload: texture }
+          : { forest: forest.count, empty: empty.count, culled: log.frustumCulled },
+      ),
     );
     const result = await warmShaders(renderer, scene, new PerspectiveCamera(), {
       extras: [extra],
@@ -61,7 +70,7 @@ describe('warmShaders (#157)', () => {
     expect(seen).toEqual([
       { forest: 1, empty: 1, culled: false },
       { forest: 20_000, culled: true, extraIn: true },
-    ]);
+    ]); // no textures in this scene
     expect([forest.count, empty.count]).toEqual([20_000, 0]);
     expect([forest.frustumCulled, empty.frustumCulled, log.frustumCulled]).toEqual([
       true,
@@ -70,6 +79,34 @@ describe('warmShaders (#157)', () => {
     ]);
     expect(extra.parent).toBeNull();
     expect(result.compiled).toBe(2);
+  });
+});
+
+describe('warmShaders texture uploads (#161)', () => {
+  it('uploads each texture in its own step, between the compile and the frame', async () => {
+    const scene = new Scene();
+    const a = new DataTexture(new Uint8Array(4), 1, 1);
+    const b = new DataTexture(new Uint8Array(4), 1, 1);
+    const target = new WebGLRenderTarget(4, 4);
+    const lit = new MeshStandardMaterial({ map: a, normalMap: b });
+    const custom = new ShaderMaterial({
+      uniforms: { tex: { value: a }, rt: { value: target.texture } },
+    });
+    scene.add(new Mesh(new BoxGeometry(), lit), new Mesh(new BoxGeometry(), [lit, custom]));
+    expect(sceneTextures(scene)).toEqual([a, b]);
+
+    const steps: string[] = [];
+    const renderer = fakeRenderer((texture) =>
+      steps.push(texture === a ? 'upload a' : texture === b ? 'upload b' : 'compile'),
+    );
+    const result = await warmShaders(renderer, scene, new PerspectiveCamera(), {
+      renderFrame: () => steps.push('frame'),
+      pause: async () => {
+        steps.push('pause');
+      },
+    });
+    expect(steps).toEqual(['compile', 'pause', 'upload a', 'pause', 'upload b', 'pause', 'frame']);
+    expect(result.textures).toBe(2);
   });
 });
 

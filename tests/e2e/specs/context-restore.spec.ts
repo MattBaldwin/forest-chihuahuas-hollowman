@@ -1,0 +1,76 @@
+import { expect, test, type Page } from '@playwright/test';
+import { openPlayer } from '../support/players';
+
+const opened: Page[] = [];
+test.afterEach(async () => {
+  await Promise.all(opened.splice(0).map((page) => page.context().close()));
+});
+
+/** Mean brightness (0–255) of the lower part of the view, mostly the forest floor. */
+async function floorBrightness(page: Page): Promise<number> {
+  const canvas = page.locator('canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const png = await page.screenshot({
+    clip: { x: box.x, y: box.y + box.height * 0.7, width: box.width, height: box.height * 0.3 },
+  });
+  return page.evaluate(async (base64) => {
+    const blob = await (await fetch(`data:image/png;base64,${base64}`)).blob();
+    const bitmap = await createImageBitmap(blob);
+    const c = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(bitmap, 0, 0);
+    const { data } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += (data[i]! + data[i + 1]! + data[i + 2]!) / 3;
+    return sum / (data.length / 4);
+  }, png.toString('base64'));
+}
+
+/** Wait for `n` rendered frames. */
+const frames = (page: Page, n: number) =>
+  page.evaluate(
+    (count) =>
+      new Promise<void>((resolve) => {
+        let left = count;
+        const tick = () => (--left <= 0 ? resolve() : requestAnimationFrame(tick));
+        requestAnimationFrame(tick);
+      }),
+    n,
+  );
+
+/**
+ * #161: the procedural textures (forest floor, bark, stone, foliage cards) free their pixels
+ * after the first upload. When the browser loses and restores the WebGL context, three.js uploads
+ * every texture again, so the game must give them their pixels back, or the forest floor and the
+ * trees draw black.
+ */
+test('the forest keeps its textures after the WebGL context is lost and restored', async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const page = await openPlayer(browser, 'Restore');
+  opened.push(page);
+  await page.getByTestId('menu-single-player').click();
+  await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
+  await frames(page, 5);
+  const before = await floorBrightness(page);
+
+  await page.evaluate(() => {
+    const gl = document.querySelector('canvas')!.getContext('webgl2')!;
+    const lose = gl.getExtension('WEBGL_lose_context')!;
+    Object.assign(window, { __FCH_LOSE__: lose });
+    lose.loseContext();
+  });
+  await page.waitForTimeout(500);
+  await page.evaluate(() =>
+    (window as unknown as { __FCH_LOSE__: WEBGL_lose_context }).__FCH_LOSE__.restoreContext(),
+  );
+  // The texture worker answers, the textures upload again, frames resume.
+  await page.waitForTimeout(3000);
+  await frames(page, 5);
+  const after = await floorBrightness(page);
+
+  console.info(`[context] floor brightness ${before.toFixed(1)} before, ${after.toFixed(1)} after`);
+  expect(before).toBeGreaterThan(3); // the view is not black to begin with
+  expect(after).toBeGreaterThan(before * 0.75);
+});

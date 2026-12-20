@@ -77,6 +77,7 @@ class FakeWorker implements WorkerPort {
 
   /** Mirrors worker/sim.worker.ts. */
   private handle(message: ToWorker): void {
+    if (message.type === 'INIT') return; // the sim is initialized by the test setup
     if (message.type === 'START') {
       this.host?.stop();
       const id = message.gameId;
@@ -205,7 +206,7 @@ describe('WorkerTransport', () => {
     const welcome = await transport.connect();
     expect(welcome).toMatchObject({ type: 'WELCOME', mode: 'SINGLE_PLAYER' });
     expect(worker.received[0]).toMatchObject({ type: 'START', options: { seed: 'test' } });
-    expect(worker.received.every((m) => m.gameId === worker.gameId)).toBe(true);
+    expect(worker.received.every((m) => 'gameId' in m && m.gameId === worker.gameId)).toBe(true);
 
     transport.sendInput([{ ...emptyInput(1, 1), moveY: 1 }]);
     transport.sendInput([]); // nothing sent
@@ -264,6 +265,28 @@ describe('WorkerTransport', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(snapshots).toHaveLength(count);
     second.disconnect();
+  });
+
+  it('terminates a worker whose sim failed instead of handing it back (#161)', async () => {
+    const worker = new FakeWorker();
+    worker.postMessage = (m) => {
+      if (m.type === 'START') worker.emit({ type: 'FATAL', gameId: m.gameId, message: 'no wasm' });
+    };
+    const released: WorkerPort[] = [];
+    const transport = new WorkerTransport(worker, options, (w) => released.push(w));
+    await expect(transport.connect()).rejects.toMatchObject({ code: 'INTERNAL' });
+    transport.disconnect(); // what GameSession.stop does after a failed connect
+    expect(released).toEqual([]);
+    expect(worker.terminated).toBe(true);
+
+    // A crash mid-game too.
+    const crashed = new FakeWorker();
+    const game = new WorkerTransport(crashed, options, (w) => released.push(w));
+    await game.connect();
+    crashed.crash('boom');
+    game.disconnect();
+    expect(released).toEqual([]);
+    expect(crashed.terminated).toBe(true);
   });
 
   it('rejects connect when the worker fails, and reports later failures as disconnects', async () => {

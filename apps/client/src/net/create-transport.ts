@@ -9,7 +9,6 @@ import { appearancePresets } from '@fch/content';
 import { gameContent } from '../content';
 import { DEBUG_HANDLES } from '../debug';
 import { INITIAL_SEARCH } from '../router';
-import { worldForSeed } from '../world';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
 import { SINGLE_PLAYER_SEED } from './single-player-seed';
@@ -117,7 +116,8 @@ export async function createTransport(
     delay = INTERPOLATION_DELAY_MS;
   } else {
     // Single player: the sim in a Web Worker. Still the test scene for now: the local player
-    // plus scripted bots, in the world generated from the seed.
+    // plus scripted bots, in the world the worker generates from the seed (#161: the page never
+    // generates or posts it).
     const [{ WorkerTransport }, { releaseSimWorker, takeSimWorker }] = await Promise.all([
       import('./worker-transport'),
       import('./sim-worker-pool'),
@@ -126,7 +126,6 @@ export async function createTransport(
     const options = {
       seed,
       ...player,
-      world: worldForSeed(seed),
       bots: MAX_PLAYERS - 1,
       // Bots wear the presets, so the test scene shows the range of looks.
       botAppearances: appearancePresets(gameContent()).map((p) => p.appearance),
