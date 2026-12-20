@@ -46,7 +46,10 @@ interface Point {
 /** Fingers on the screen, sent as real touch events (every active finger in each event). */
 class Fingers {
   private readonly down = new Map<number, Point>();
-  constructor(private readonly cdp: CDPSession) {}
+  private readonly cdp: CDPSession;
+  constructor(cdp: CDPSession) {
+    this.cdp = cdp;
+  }
 
   private points() {
     return [...this.down.values()].map((p) => ({ x: p.x, y: p.y, id: p.id }));
