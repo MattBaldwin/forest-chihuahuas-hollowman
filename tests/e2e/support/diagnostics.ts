@@ -130,6 +130,8 @@ function recordInPage(): void {
     if (name.startsWith('fch:game:')) record(`${at()} mark ${name.slice('fch:game:'.length)}`);
     return mark(name, options);
   };
+  for (const type of ['webglcontextlost', 'webglcontextrestored'])
+    window.addEventListener(type, () => record(`${at()} ${type}`), true);
   try {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries()) {
@@ -224,7 +226,14 @@ export async function dumpDiagnostics(testInfo: TestInfo): Promise<void> {
     // A pass prints only where the time went: the steps, and each page's load and transitions.
     const out = [`[#175 timing] ${testInfo.title} (${testInfo.duration}ms)`, format(timeline)];
     for (const w of watched) {
-      out.push(`  --- ${w.name}`, format(w.log.filter((e) => e.text.includes('[diag]'))));
+      out.push(
+        `  --- ${w.name}`,
+        format(
+          w.log
+            .filter((e) => /\[diag\]|^console\.error|PAGE|CRASH|Context Lost/.test(e.text))
+            .slice(0, 60),
+        ),
+      );
     }
     console.log(out.join('\n'));
     return;
