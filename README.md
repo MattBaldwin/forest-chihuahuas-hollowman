@@ -121,8 +121,9 @@ captures the preset, zone and phase comparisons into `docs/screenshots/atmospher
 held flashlight; `pnpm --filter @fch/client lighting:shots -- after` captures the lighting set
 (with draw-call and shader-program counts) into `docs/screenshots/lighting/after/`, and
 `pnpm --filter @fch/client flashlight:clip` renders the 1080p held-flashlight walking clip
-frame by frame (needs ffmpeg). The scene is
-excluded from production builds.
+frame by frame (needs ffmpeg). `?lineup=front|side|poses` (with `&body=` for `poses`) stands a
+row of player bodies by the fire to check proportions, grounding and clipping (#198). The scene
+is excluded from production builds.
 
 ### Prototype demo video (dev only)
 
@@ -390,7 +391,8 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
   in a Web Worker in the browser), and the look-dev scene at
   [`/lookdev`](https://mattbaldwin.github.io/forest-chihuahuas-hollowman/lookdev) once the warning
   has been confirmed. The menu and the warning fit a phone screen, but in-game controls are
-  keyboard and mouse; the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
+  keyboard and mouse (a touch screen shows no mouse and keyboard hints, and draws at a 30 fps
+  target to keep its resolution up, ADR 0038); the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
   is the phone use case. Host, Join
   and `/join/{CODE}` links explain that multiplayer needs the live server.
 - **When it updates:** every push to `main` runs `.github/workflows/preview-pages.yml`. It builds
