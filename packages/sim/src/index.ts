@@ -139,3 +139,12 @@ export {
   type MoverResult,
   type MoverState,
 } from './movement';
+export {
+  PhaseClock,
+  nextPhase,
+  phaseMs,
+  type PhaseChangedEvent,
+  type PhaseClockState,
+  type PhasePace,
+  type PhaseSyncEvent,
+} from './phase/clock';

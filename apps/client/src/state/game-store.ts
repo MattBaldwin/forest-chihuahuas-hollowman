@@ -20,10 +20,40 @@ export interface ClientGameState {
   /** The multiplayer lobby (players, ready state, settings, started), or null. */
   lobby: LobbyState | null;
   tick: number;
+  /** The authoritative day/night phase, from the newest snapshot. */
   phase: Phase;
+  /**
+   * The day/night clock from the authority's `PHASE_SYNC` and `PHASE_CHANGED` events (#29), or
+   * null before the first. Its times are sim ms, so time left is `endsAtMs - tick × TICK_MS`.
+   */
+  phaseClock: PhaseClockView | null;
   entities: Readonly<Record<EntityId, EntityState>>;
   /** Most recent domain events, newest last (bounded). */
   recentEvents: readonly SimEvent[];
+}
+
+/** Where the day/night loop is, as the authority last said. */
+export interface PhaseClockView {
+  phase: Phase;
+  /** 1-based; Night N belongs to day N. */
+  day: number;
+  startedAtMs: number;
+  endsAtMs: number;
+  /** Planned days before the final assault. */
+  days: number;
+}
+
+/** The clock an event carries, or null for any other event. */
+export function phaseClockOf(event: SimEvent): PhaseClockView | null {
+  if (event.type === 'PHASE_SYNC') {
+    const { phase, day, startedAtMs, endsAtMs, days } = event;
+    return { phase, day, startedAtMs, endsAtMs, days };
+  }
+  if (event.type === 'PHASE_CHANGED') {
+    const { to, day, startedAtMs, endsAtMs, days } = event;
+    return { phase: to, day, startedAtMs, endsAtMs, days };
+  }
+  return null;
 }
 
 export interface IntentSink {
@@ -42,6 +72,7 @@ export const INITIAL_GAME_STATE: ClientGameState = {
   lobby: null,
   tick: 0,
   phase: 'DAY',
+  phaseClock: null,
   entities: {},
   recentEvents: [],
 };
@@ -83,8 +114,11 @@ export function changedSlices(
 /** Transport layer: append domain events for the UI. */
 export function publishEvents(events: readonly SimEvent[]): void {
   if (events.length === 0) return;
+  let phaseClock: PhaseClockView | null = null;
+  for (const e of events) phaseClock = phaseClockOf(e) ?? phaseClock;
   gameStore.setState((s) => ({
     recentEvents: [...s.recentEvents, ...events].slice(-MAX_RECENT_EVENTS),
+    ...(phaseClock ? { phaseClock } : {}),
   }));
 }
 

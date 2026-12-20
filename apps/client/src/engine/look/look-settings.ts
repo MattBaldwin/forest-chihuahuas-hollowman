@@ -56,6 +56,8 @@ export interface LookSettings {
     twilightColor: Rgb;
     /** Compass direction of the glow, radians from +X towards +Z (dusk west, dawn east). */
     twilightAzimuth: number;
+    /** Overcast daylight in the sky (0 = night .. 1 = day; set by the day/night phase, #29). */
+    daylight: number;
   };
   fire: { kelvin: number; intensity: number; radius: number; flicker: number; emberGlow: number };
   /**
@@ -99,6 +101,7 @@ export const DEFAULT_LOOK: LookSettings = {
     twilight: 0,
     twilightColor: hexToRgb(PALETTE.ember),
     twilightAzimuth: Math.PI,
+    daylight: 0,
   },
   fire: { kelvin: COLOR_TEMPERATURES.fire, intensity: 22, radius: 9, flicker: 1, emberGlow: 6 },
   flashlight: { intensity: 2000, angleDeg: 16, range: 30, beam: 1 },

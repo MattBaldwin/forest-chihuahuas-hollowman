@@ -104,7 +104,7 @@ direction (#108): fog, moonlight, fire, flashlight and post-processing, with a t
 exports the values as JSON. Keys: **F** flashlight, **X** jump-scare aberration burst, **H** hide
 the panel. `?shot=wide|fire|hollowman|flashlight` frames the reference shots. With the dev server
 running, `pnpm --filter @fch/client lookdev:shots` re-captures them into `docs/screenshots/lookdev/`.
-`?zone=<zone>` (e.g. `drowned-hollow`) and `?phase=dusk|night|dawn` dress the camp in a ring's
+`?zone=<zone>` (e.g. `drowned-hollow`) and `?phase=day|dusk|night|dawn` dress the camp in a ring's
 fog, cloud and moonlight and a time of night; `pnpm --filter @fch/client atmosphere:shots`
 captures the preset, zone and phase comparisons into `docs/screenshots/atmosphere/`.
 `?body=masculine|feminine` picks the body frame, and `?shot=heldClose|heldMid|heldWalk` frames the
@@ -186,6 +186,24 @@ package version when none is set.
 the client with the same protocol messages as multiplayer. Once the page has loaded, it keeps
 working with the network disconnected: the worker, the sim, fonts and game assets are loaded in
 the background at startup.
+
+### Day and night
+
+A game runs the loop **Day → Dusk → Night → Dawn → Day**. The sim keeps the clock, and the HUD
+shows the phase, the day and the time left ("Night 3 · 2:41 until dawn"). The sky, fog and light
+ease into each phase over a few seconds. Day is overcast and foggy; the night is dark. Phase
+lengths come from the session length the host picks in the lobby, and single player has its own,
+longer days (`packages/content/src/defs/session-preset/`, ADR 0034):
+
+| Session       | Day    | Dusk    | Night   | Dawn | Days |
+| ------------- | ------ | ------- | ------- | ---- | ---- |
+| Short         | 5 min  | 1.5 min | 3 min   | 30 s | 6    |
+| Standard      | 7 min  | 2 min   | 4 min   | 30 s | 8    |
+| Long          | 9 min  | 2.5 min | 5 min   | 30 s | 10   |
+| Single player | 10 min | 2.5 min | 4.5 min | 45 s | 30   |
+
+With the dev server running, `pnpm --filter @fch/client phase:shots` captures every phase into
+`docs/screenshots/day-night/` (the game part waits for single player's real clock, about 18 min).
 
 ### Playing multiplayer locally
 

@@ -76,3 +76,11 @@
   pointer-events: none;
   white-space: nowrap;
 }
+
+/* Time left in the phase, under the phase name (art direction → HUD: "2:41 until dawn"). */
+.phaseTime {
+  margin-top: 2px;
+  font-size: var(--font-size-sm);
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+}

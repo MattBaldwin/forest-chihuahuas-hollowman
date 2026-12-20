@@ -8,6 +8,7 @@ import type { EquipmentConfig } from '../equipment/config';
 import type { EventBus } from '../events';
 import type { InventoryConfig } from '../inventory/config';
 import type { MovementConfig } from '../movement';
+import type { PhaseClock } from '../phase/clock';
 import type { PhysicsWorld } from '../physics/physics-world';
 
 /** Tunable rule numbers, fixed for the lifetime of a sim. */
@@ -53,6 +54,8 @@ export interface SimContext {
   readonly inputQueues: Map<number, InputCommand[]>;
   /** Weapons (movesets and their authored attack speed) from content (#39). */
   readonly weapons: WeaponLookup;
+  /** The day/night clock (#29). Only the `phase-clock` system advances it; others read it. */
+  readonly clock: PhaseClock;
 }
 
 export interface SystemDef {

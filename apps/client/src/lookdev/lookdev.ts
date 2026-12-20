@@ -7,7 +7,7 @@
  * V shoulder swap, right mouse to aim, H hide the panel, F3 stats.
  * URL: `?shot=wide|fire|hollowman|flashlight|hollowmanClose` frames a screenshot,
  * `?panel=0` hides the panel, `?quality=` picks the preset.
- * `?zone=<zone>` and `?phase=dusk|night|dawn` dress the camp in a ring's atmosphere (#27);
+ * `?zone=<zone>` and `?phase=day|dusk|night|dawn` dress the camp in a ring's atmosphere (#27);
  * `?camera=x,y,z,tx,ty,tz` places a free camera.
  * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
  * `?skins=fire|moon` adds the skin-tone lineup (#136) by the fire or in the moonlight.

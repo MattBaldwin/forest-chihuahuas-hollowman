@@ -8,6 +8,12 @@ function kelvinColor(kelvin: number, target = new Color()): Color {
   return target.setRGB(r, g, b, SRGBColorSpace);
 }
 
+const SKY_NIGHT = new Color(PALETTE.moonlight);
+const SKY_DAY = new Color(PALETTE.fog);
+const GROUND_NIGHT = new Color(PALETTE.night);
+/** Wet leaf litter: a dark, desaturated brown. */
+const GROUND_DAY = new Color('#3a332b');
+
 /**
  * Cold moonlight: a directional key at ~8000 K from the moon's direction plus a faint
  * moon-coloured sky term so shadows are not pure black. There is no neutral fill (two-light
@@ -45,8 +51,10 @@ export class Moonlight {
   update(look: LookSettings, moonCover = 0): void {
     kelvinColor(look.moon.kelvin, this.key.color);
     this.key.intensity = look.moon.intensity * (1 - look.moon.cloudShade * moonCover);
-    this.sky.color.set(PALETTE.moonlight);
-    this.sky.groundColor.set(PALETTE.night);
+    // By day the sky term is the overcast deck over damp leaf litter, not moonlight over black.
+    const d = Math.min(Math.max(look.sky.daylight, 0), 1);
+    this.sky.color.copy(SKY_NIGHT).lerp(SKY_DAY, d);
+    this.sky.groundColor.copy(GROUND_NIGHT).lerp(GROUND_DAY, d);
     this.sky.intensity = look.moon.skyIntensity;
   }
 }
