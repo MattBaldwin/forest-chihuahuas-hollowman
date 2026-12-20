@@ -255,18 +255,36 @@ function buildPrimitives(j: Record<BoneName, V3>, rng: Rng): Built {
     const span = Math.max(0, 1 - Math.abs(l[1] + 0.02) / 0.24);
     return -0.012 * band ** 3 * front * span + 0.006 * front * span;
   });
-  // The heavy hunch: a hump of shoulder mass, with the shoulder blades jutting up out of it.
+  // The heavy hunch: a hump of shoulder mass, broken by snapped branch stubs and splinters
+  // instead of paired shoulder blades. They are deliberately lopsided (no two match, and none is
+  // a rounded bump), so from below he reads as a broken, jagged crown of wood, never as ears.
   ellipsoid([0, 2.6, 0.32], basisFrom([0, 1, -0.4], [0, 0, 1]), [0.25, 0.19, 0.18], 'spine3', 0.08);
-  for (const s of ['L', 'R'] as const) {
-    const x = SIDE[s];
-    ellipsoid(
-      [x * 0.14, 2.74, 0.28],
-      basisFrom([x * 0.35, 1, -0.5], [0, 0, 1]),
-      [0.08, 0.13, 0.045],
-      'spine3',
-      0.05,
-    );
-  }
+  const crown = rng.fork('crown');
+  const stub = (from: V3, dir: V3, length: number, ra: number, rb: number, bone: BoneName) => {
+    const d = norm([
+      dir[0] + crown.float(-0.12, 0.12),
+      dir[1] + crown.float(-0.1, 0.1),
+      dir[2] + crown.float(-0.12, 0.12),
+    ]);
+    const len = length * crown.float(0.85, 1.15);
+    const to: V3 = [from[0] + d[0] * len, from[1] + d[1] * len, from[2] + d[2] * len];
+    seg(from, to, ra, rb, bone, 0.02);
+    return to;
+  };
+  // Agent's choice: a long splintered stub with a side spur and a short spur on the left, a
+  // snapped stump splitting into splinters on the right with a low side spike, and thin spikes
+  // raking back off the spine between them.
+  const longStub = stub([-0.12, 2.68, 0.3], [-0.45, 1, -0.55], 0.26, 0.05, 0.009, 'spine3');
+  stub(longStub, [-0.9, 0.4, -0.2], 0.07, 0.012, 0.004, 'spine3');
+  stub([-0.21, 2.62, 0.4], [-1, 0.55, 0.15], 0.12, 0.035, 0.008, 'spine3');
+  const stump = stub([0.12, 2.69, 0.36], [0.95, 0.65, 0.35], 0.11, 0.044, 0.016, 'spine3');
+  stub(stump, [0.5, 1, -0.3], 0.06, 0.014, 0.003, 'spine3');
+  stub(stump, [-0.3, 1, 0.4], 0.045, 0.011, 0.003, 'spine3');
+  stub([-0.06, 2.73, 0.27], [-0.1, 1, -0.3], 0.14, 0.024, 0.004, 'spine3');
+  stub([0.21, 2.6, 0.42], [1, 0.35, 0.3], 0.1, 0.028, 0.005, 'spine3');
+  stub([-0.02, 2.74, 0.34], [0.25, 1, 0.2], 0.08, 0.02, 0.004, 'spine3');
+  stub([0.17, 2.66, 0.3], [0.8, 0.7, -0.4], 0.07, 0.022, 0.006, 'spine3');
+  stub([0.03, 2.72, 0.2], [0.15, 0.55, -1], 0.22, 0.032, 0.005, 'spine3');
   // The spine column, filling the back between the pelvis, ribcage and hump.
   seg(j.spine1, j.spine2, 0.08, 0.085, 'spine2', 0.06);
   seg(j.spine2, j.spine3, 0.085, 0.1, 'spine3', 0.06);
@@ -332,12 +350,6 @@ function buildPrimitives(j: Record<BoneName, V3>, rng: Rng): Built {
       0.03,
       MASK,
     );
-    // Bark shards jutting back from the crown.
-    for (let i = 0; i < 2; i++) {
-      const a = headPoint([x * (0.03 + i * 0.03), 0.13 - i * 0.04, -0.02 - i * 0.03]);
-      const b = headPoint([x * (0.07 + i * 0.05), 0.27 - i * 0.06, -0.12 - i * 0.05]);
-      seg(a, b, 0.022, 0.004, 'head', 0.02, MASK);
-    }
     // Cracks across each half (subtracted grooves).
     for (let i = 0; i < 4; i++) {
       const y0 = rng.float(-0.18, 0.06);
@@ -345,6 +357,23 @@ function buildPrimitives(j: Record<BoneName, V3>, rng: Rng): Built {
       const b: V3 = [x * rng.float(0.06, 0.09), y0 + rng.float(-0.1, 0.05), 0.075];
       crackDirs.push({ a, b, side: x });
     }
+  }
+  // The crown: splintered bark shards and snapped twigs raking back off the skull, uneven in
+  // number, length and lean (three on the left, two on the right), never a mirrored pair.
+  const shards: [V3, V3, number][] = [
+    [[-0.02, 0.13, -0.02], [-0.04, 0.31, -0.15], 0.024],
+    [[-0.05, 0.11, -0.04], [-0.13, 0.22, -0.16], 0.02],
+    [[-0.07, 0.07, -0.06], [-0.16, 0.1, -0.13], 0.014],
+    [[0.03, 0.12, -0.03], [0.07, 0.19, -0.09], 0.026],
+    [[0.06, 0.09, -0.06], [0.15, 0.2, -0.2], 0.016],
+  ];
+  for (const [a, b, r] of shards) {
+    const jitter = (v: V3): V3 => [
+      v[0] + crown.float(-0.015, 0.015),
+      v[1] + crown.float(-0.015, 0.015),
+      v[2] + crown.float(-0.015, 0.015),
+    ];
+    seg(headPoint(a), headPoint(jitter(b)), r, 0.004, 'head', 0.02, MASK);
   }
   // A heavy brow, scowling down to the split: the halves meet here and it shades the eyes.
   for (const x of [-1, 1]) {
