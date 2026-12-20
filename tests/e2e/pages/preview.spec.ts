@@ -223,6 +223,12 @@ test.describe('phone, iOS float-filtering rules (#191)', () => {
     expect(luma).toBeGreaterThan(8);
     expect(black).toBeLessThan(50);
     await expect(page.getByTestId('gl-debug-overlay')).toContainText('post.lut=RGBA16F');
+    // #198: no mouse and keyboard hints on a touch screen (the bar also ran off both edges).
+    await expect(page.getByTestId('lock-hint')).toHaveCount(0);
+    await expect(page.getByTestId('game-hud')).not.toContainText(/mouse|click/i);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      390,
+    );
     expect(problems).toEqual([]);
   });
 

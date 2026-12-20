@@ -17,6 +17,7 @@ import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../cha
 import { DEBUG_HANDLES } from '../debug';
 import { glDebugFlags } from '../engine/debug/gl-debug-flags';
 import { type ContextGuard, contextGuard, guardedContext } from '../engine/context-loss';
+import { TOUCH_TARGET_FPS, touchPrimary } from '../engine/touch';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
@@ -144,11 +145,13 @@ export function createGameScene({
   const aimPoint = new Vector3();
   // The benchmark's camera and extra load (#156); null in normal play.
   let director: SceneDirector | null = null;
-  // Native resolution, dropping only while frames miss the budget (`?dynres=0` pins it, for captures).
-  const dynres =
-    new URLSearchParams(location.search).get('dynres') === '0'
-      ? null
-      : new DynamicResolution(quality.minRenderScale);
+  // Native resolution, dropping only while frames miss the budget. `?dynres=0` pins it at native,
+  // for captures; `?dynres=0.6` pins that render scale, to measure its cost.
+  const pinned = Number(new URLSearchParams(location.search).get('dynres') ?? Number.NaN);
+  const dynres = Number.isFinite(pinned)
+    ? null
+    : new DynamicResolution(quality.minRenderScale, touchPrimary() ? TOUCH_TARGET_FPS : 60);
+  if (pinned > 0) renderer.setDynamicScale(Math.min(1, pinned));
   const clock = new TickClock(SERVER_TICK_HZ);
   let firstFrameDrawn = false;
 
