@@ -18,9 +18,11 @@
     "@dimforge/rapier3d-compat": "^0.21.0",
     "@fch/protocol": "workspace:*",
     "@fch/shared": "workspace:*",
+    "@fch/worldgen": "workspace:*",
     "bitecs": "0.4.0"
   },
   "devDependencies": {
+    "@fch/content": "workspace:*",
     "esbuild": "^0.28.2"
   }
 }

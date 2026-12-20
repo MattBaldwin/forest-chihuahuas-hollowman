@@ -5,9 +5,9 @@ import {
   sanitizeAppearance,
   type Appearance,
 } from '@fch/protocol';
-import { testStaticWorld } from '@fch/sim/test-arena';
 import { appearancePresets } from '@fch/content';
 import { gameContent } from '../content';
+import { worldForSeed } from '../world';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
 import type { ResumeTicket } from './resume-ticket';
@@ -110,15 +110,16 @@ export async function createTransport(
     delay = INTERPOLATION_DELAY_MS;
   } else {
     // Single player: the sim in a Web Worker. Still the test scene for now: the local player
-    // plus scripted bots in the test arena.
+    // plus scripted bots, in the world generated from the seed.
     const [{ WorkerTransport }, { releaseSimWorker, takeSimWorker }] = await Promise.all([
       import('./worker-transport'),
       import('./sim-worker-pool'),
     ]);
+    const seed = 'test-scene';
     const options = {
-      seed: 'test-scene',
+      seed,
       ...player,
-      staticWorld: testStaticWorld(),
+      world: worldForSeed(seed),
       bots: MAX_PLAYERS - 1,
       // Bots wear the presets, so the test scene shows the range of looks.
       botAppearances: appearancePresets(gameContent()).map((p) => p.appearance),

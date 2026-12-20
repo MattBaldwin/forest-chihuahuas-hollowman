@@ -194,6 +194,11 @@ export class PhysicsWorld {
 
   /** Cast a ray down from (x, fromY, z); returns the hit height or null. Useful for spawning on terrain. */
   groundHeightAt(x: number, z: number, fromY = 1000, maxDist = 2000): number | null {
+    // A ray exactly through a heightfield vertex can slip between its triangles; nudge it.
+    return this.castDown(x, z, fromY, maxDist) ?? this.castDown(x + 1e-3, z + 7e-4, fromY, maxDist);
+  }
+
+  private castDown(x: number, z: number, fromY: number, maxDist: number): number | null {
     const R = requireRapier();
     const ray = new R.Ray({ x, y: fromY, z }, { x: 0, y: -1, z: 0 });
     // Static geometry only: character capsules are attached to bodies.
