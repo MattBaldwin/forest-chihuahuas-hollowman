@@ -16,6 +16,42 @@ if (!site) {
 }
 const TIMEOUT = 45_000;
 const problems = [];
+const started = Date.now();
+const elapsed = () => `${((Date.now() - started) / 1000).toFixed(1)} s`;
+const log = (message) => console.log(`  [${elapsed()}] ${message}`);
+const players = [];
+
+/**
+ * The game scene's load marks (apps/client/src/engine/perf/load-marks.ts) as
+ * "phase +ms" steps from load-start, so a slow or stuck load shows where its time went.
+ */
+async function loadMarks(page) {
+  try {
+    return await page.evaluate(() => {
+      const startedAt = window.__smokeStartClicked ?? 0;
+      const slow = (window.__smokeLongTasks ?? [])
+        .filter(([at]) => at >= startedAt)
+        .map(([at, ms]) => `${Math.round(ms)} ms at +${Math.round(at - startedAt)}`);
+      const tasks = `; long tasks since start: ${slow.join(', ') || 'none'}`;
+      const marks = performance
+        .getEntriesByType('mark')
+        .filter((m) => m.name.startsWith('fch:game:'))
+        .sort((a, b) => a.startTime - b.startTime);
+      if (!marks.length) return `no game load marks yet${tasks}`;
+      let previous = startedAt || marks[0].startTime;
+      return marks
+        .map((m) => {
+          const step = `${m.name.slice('fch:game:'.length)} +${Math.round(m.startTime - previous)} ms`;
+          previous = m.startTime;
+          return step;
+        })
+        .join(', ')
+        .concat(`; load ${Math.round(previous - marks[0].startTime)} ms${tasks}`);
+    });
+  } catch (error) {
+    return `marks unavailable (${error instanceof Error ? error.message : error})`;
+  }
+}
 
 const browser = await chromium.launch({
   // WebGL in headless Chromium without a GPU.
@@ -29,11 +65,22 @@ async function openPlayer(name, path) {
     viewport: { width: 1100, height: 650 },
   });
   const page = await context.newPage();
-  await page.addInitScript(() =>
+  players.push({ name, page });
+  await page.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (e) =>
       console.error(`CSP violation: ${e.violatedDirective} by ${e.sourceFile}:${e.lineNumber}`),
-    ),
-  );
+    );
+    // Main-thread tasks over 250 ms, to see what holds up a slow start.
+    window.__smokeLongTasks = [];
+    try {
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries())
+          if (e.duration > 250) window.__smokeLongTasks.push([e.startTime, e.duration]);
+      }).observe({ type: 'longtask', buffered: true });
+    } catch {
+      // No Long Tasks API: the report just has none.
+    }
+  });
   page.on('console', (m) => {
     // zod probes for eval support inside a try/catch, which Chromium reports; that one is fine.
     if (
@@ -66,6 +113,7 @@ try {
     { timeout: TIMEOUT },
   );
   const code = (await ana.getByTestId('lobby-code').textContent()).trim();
+  log(`Ana hosted game ${code}`);
 
   const bo = await openPlayer('Bo', `/join/${code}`);
   await bo.getByTestId('join-submit').click();
@@ -76,13 +124,39 @@ try {
       { timeout: TIMEOUT },
     );
   }
+  log('Bo joined; both lobbies list two players');
   await bo.getByTestId('lobby-ready').click();
+  // Time origin for each page's report: just before the start (each page has its own clock).
+  for (const { page } of players)
+    await page.evaluate(() => (window.__smokeStartClicked = performance.now()));
   await ana.getByTestId('lobby-start').click({ timeout: TIMEOUT });
-  for (const page of [ana, bo]) {
-    await page.getByTestId('game-hud').waitFor({ timeout: TIMEOUT });
+  log('Ana started the game');
+  // Both load at once (as they do for real players), each against the same deadline.
+  await Promise.all(
+    players.map(async ({ name, page }) => {
+      await page.getByTestId('game-hud').waitFor({ timeout: TIMEOUT });
+      log(`${name} reached the game HUD`);
+      // Readiness: the first game frame has been drawn (shaders compiled, world, textures and
+      // physics loaded, since the scene awaits them before the HUD shows).
+      await page.waitForFunction(
+        () => performance.getEntriesByName('fch:game:first-frame').length > 0,
+        null,
+        { timeout: TIMEOUT },
+      );
+      log(`${name} drew its first game frame: ${await loadMarks(page)}`);
+    }),
+  );
+  // A few more frames on each page, so an error in the first moments of play is reported.
+  for (const { page } of players) {
+    await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          let frames = 30;
+          const next = () => (--frames > 0 ? requestAnimationFrame(next) : resolve());
+          requestAnimationFrame(next);
+        }),
+    );
   }
-  // Let the world, the textures (Basis transcoder) and the physics finish loading.
-  await ana.waitForTimeout(8_000);
   if (process.env.BROWSER_CHECK_SCREENSHOT) {
     await ana.screenshot({ path: process.env.BROWSER_CHECK_SCREENSHOT });
   }
@@ -91,6 +165,7 @@ try {
   await browser.close();
 } catch (error) {
   console.error(String(error instanceof Error ? error.message : error));
+  for (const { name, page } of players) console.error(`  ${name}: ${await loadMarks(page)}`);
   if (problems.length) console.error(problems.join('\n'));
   await browser.close();
   process.exit(1);
