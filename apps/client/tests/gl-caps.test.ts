@@ -5,6 +5,7 @@ import {
   NearestFilter,
   PerspectiveCamera,
   Scene,
+  type TextureDataType,
   UnsignedByteType,
   type Vector2,
   type WebGLRenderer,
@@ -148,7 +149,7 @@ describe('render formats work on every WebGL2 device (#191)', () => {
 
 interface Found {
   path: string;
-  type: number;
+  type: TextureDataType;
   target: boolean;
   /** A depth attachment: DEPTH_COMPONENT32F is core WebGL2, but is never linearly filterable. */
   depth: boolean;
@@ -168,8 +169,8 @@ function texturesIn(root: unknown): Found[] {
       isDepthTexture?: boolean;
       minFilter?: number;
       magFilter?: number;
-      type?: number;
-      texture?: { type: number };
+      type?: TextureDataType;
+      texture?: { type: TextureDataType };
     };
     if (v.isWebGLRenderTarget && v.texture) {
       found.push({ path, type: v.texture.type, target: true, depth: false, nearest: false });
