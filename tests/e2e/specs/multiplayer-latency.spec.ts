@@ -69,6 +69,46 @@ async function walk(page: Page, ms: number): Promise<void> {
   await page.keyboard.up('KeyW');
 }
 
+/** What a page's session holds, for the log when convergence fails (CI keeps no trace). */
+function sessionState(page: Page): Promise<unknown> {
+  return page.evaluate(() => {
+    interface DevSession {
+      mirror: {
+        tick: number;
+        ids(): Iterable<number>;
+        get(id: number): { player?: { displayName: string } } | undefined;
+      };
+      transform(id: number): { x: number; z: number } | undefined;
+      renderTime(): number | null;
+      reconnecting: boolean;
+    }
+    const session = (window as unknown as { __FCH_SESSION__?: DevSession }).__FCH_SESSION__;
+    if (!session) return null;
+    const players: Record<string, unknown> = {};
+    for (const id of session.mirror.ids()) {
+      const name = session.mirror.get(id)?.player?.displayName;
+      if (name) players[name] = { id, at: session.transform(id) };
+    }
+    return {
+      tick: session.mirror.tick,
+      renderTime: session.renderTime(),
+      reconnecting: session.reconnecting,
+      players,
+    };
+  });
+}
+
+/** Wait for `mover`'s position on `watcher`'s page to match its own; log both pages if not. */
+async function converges(mover: Page, watcher: Page, name: string, pages: Page[]): Promise<void> {
+  try {
+    await expect.poll(() => gap(mover, watcher, name), { timeout: 10_000 }).toBeLessThan(0.25);
+  } catch (error) {
+    const states = await Promise.all(pages.map((p) => sessionState(p).catch(String)));
+    console.log(`[convergence] ${name}: ${JSON.stringify(states)}`);
+    throw error;
+  }
+}
+
 function reconnecting(page: Page): Promise<boolean | null> {
   return page.evaluate(
     () =>
@@ -102,9 +142,9 @@ test('two players at 150 ms with a lossy wire: movement converges, also after a 
     expect(start).not.toBeNull();
     await walk(bo, 2000);
     await expect.poll(() => distanceFrom(bo, 'Bo', start!)).toBeGreaterThan(1);
-    await expect.poll(() => gap(bo, ana, 'Bo'), { timeout: 10_000 }).toBeLessThan(0.25);
+    await converges(bo, ana, 'Bo', pages);
     // And Bo sees Ana where Ana is.
-    await expect.poll(() => gap(ana, bo, 'Ana'), { timeout: 10_000 }).toBeLessThan(0.25);
+    await converges(ana, bo, 'Ana', pages);
 
     // Bo's connection drops and comes back: a new keyframe and roster, then the same game.
     await bo.context().setOffline(true);
@@ -117,8 +157,8 @@ test('two players at 150 ms with a lossy wire: movement converges, also after a 
     const before = await positionOf(bo, 'Bo');
     await walk(bo, 2000);
     await expect.poll(() => distanceFrom(bo, 'Bo', before!)).toBeGreaterThan(1);
-    await expect.poll(() => gap(bo, ana, 'Bo'), { timeout: 10_000 }).toBeLessThan(0.25);
-    await expect.poll(() => gap(ana, bo, 'Ana'), { timeout: 10_000 }).toBeLessThan(0.25);
+    await converges(bo, ana, 'Bo', pages);
+    await converges(ana, bo, 'Ana', pages);
   } finally {
     await Promise.all(pages.map((page) => page.context().close()));
   }
