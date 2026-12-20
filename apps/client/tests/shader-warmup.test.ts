@@ -24,7 +24,7 @@ function fakeRenderer(onCompile: () => void): WebGLRenderer {
 }
 
 describe('warmShaders (#157)', () => {
-  it('draws one instance per instanced mesh, unculled, then restores everything', async () => {
+  it('compiles unculled with one instance per mesh, then renders the frame as the game would', async () => {
     const scene = new Scene();
     const geometry = new BoxGeometry();
     const material = new MeshBasicMaterial();
@@ -42,13 +42,17 @@ describe('warmShaders (#157)', () => {
     const result = await warmShaders(renderer, scene, new PerspectiveCamera(), {
       extras: [extra],
       renderFrame: () => {
-        seen.push({ forest: forest.count, empty: empty.count, extraIn: extra.parent === scene });
+        seen.push({
+          forest: forest.count,
+          culled: log.frustumCulled,
+          extraIn: extra.parent === scene,
+        });
       },
     });
 
     expect(seen).toEqual([
       { forest: 1, empty: 1, culled: false },
-      { forest: 1, empty: 1, extraIn: true },
+      { forest: 20_000, culled: true, extraIn: true },
     ]);
     expect([forest.count, empty.count]).toEqual([20_000, 0]);
     expect([forest.frustumCulled, empty.frustumCulled, log.frustumCulled]).toEqual([

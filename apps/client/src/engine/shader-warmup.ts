@@ -30,16 +30,17 @@ export interface ShaderWarmUpResult {
  *
  * `compileAsync` covers every material in the scene graph, visible or not, including instanced
  * layers that are empty until the camera moves (far trees, impostor cards, ground cover), and
- * lets drivers with `KHR_parallel_shader_compile` compile off the main thread. Then one frame is
- * drawn with frustum culling off, which compiles what `compileAsync` does not: shadow depth
- * variants for every caster and the post-processing passes. Light-count variants are the light
- * budget's job: lights that switch on and off (flashlights) keep a fixed pool, so the light setup
- * the warm-up sees is the one every later frame uses.
+ * lets drivers with `KHR_parallel_shader_compile` compile off the main thread. Frustum culling is
+ * off and every instanced mesh holds at most one instance while it runs (a program does not
+ * depend on the instance count; empty layers hold one so they are included).
  *
- * A program does not depend on how many instances are drawn, so during the warm-up every instanced
- * mesh draws at most one instance (empty layers draw one too, so their shadow variants compile).
- * Without this the warm-up frame would draw the whole forest unculled, which on a software
- * renderer takes long enough to trip the browser's GPU watchdog.
+ * Then one frame is drawn the way the game draws it, culled, which compiles what `compileAsync`
+ * does not: the shadow depth variants (one per kind of caster: plain, instanced, skinned) and
+ * the post-processing passes. It is not drawn unculled: on a software renderer (SwiftShader in
+ * CI) a frame of the whole forest queues pipeline builds for every object and pass, and the
+ * browser stays busy long after. Light-count variants are the light budget's job: lights that
+ * switch on and off (flashlights) keep a fixed pool, so the light setup the warm-up sees is the
+ * one every later frame uses.
  *
  * Run it behind the loading screen, after the scene is built and its lights are in place.
  */

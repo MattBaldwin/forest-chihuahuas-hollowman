@@ -39,9 +39,11 @@ found four hot paths that cost frame time or cause hitches no matter how good th
    and a heap-delta check in a plain Node child process (Vitest's module wrappers distort heap
    numbers).
 3. **Shaders compile behind the loading screen.** `warmShaders` adds one stand-in for each
-   character body, turns off frustum culling everywhere, runs `renderer.compileAsync`, renders one
-   frame through the post pipeline (shadow depth and post-pass programs only exist after a real
-   render), then restores the scene. A Playwright check asserts that the program count does not
+   character body, runs `renderer.compileAsync` with frustum culling off and one instance per
+   instanced mesh, then renders one ordinary (culled) frame through the post pipeline, because
+   shadow depth and post-pass programs only exist after a real render. An unculled frame of the
+   whole forest stalled the software-rendered CI browser, so the frame is drawn as the game draws
+   it. A Playwright check asserts that the program count does not
    grow during the first 10 s of play.
 4. **The store receives only changed slices, with structural sharing.** The entity mirror keeps the
    previous object for any entity whose data has not changed, and caches its record until
