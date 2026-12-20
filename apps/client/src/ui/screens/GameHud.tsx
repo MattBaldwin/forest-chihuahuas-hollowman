@@ -4,6 +4,7 @@ import { touchPrimary } from '../../engine/touch';
 import { useApp } from '../app-context';
 import { selectPlayerCount, useGameState } from '../../state/game-store';
 import { useViewState } from '../../state/view-store';
+import { CommsHud } from './comms/CommsHud';
 import styles from './GameHud.module.css';
 import { Icon } from './inventory/icons';
 import { InteractPrompt } from './InteractPrompt';
@@ -100,6 +101,7 @@ export function GameHud() {
         </div>
       </div>
       {!inventoryOpen && <InteractPrompt />}
+      <CommsHud />
       <XpHud />
       {inventoryOpen && <InventoryScreen />}
     </div>

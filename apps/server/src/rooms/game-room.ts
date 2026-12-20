@@ -27,6 +27,7 @@ import {
 import {
   Lobby,
   buildStaticPhysics,
+  createComms,
   createSim,
   initSim,
   motionBookkeeping,
@@ -40,6 +41,7 @@ import { serverWorldVersion } from '../world';
 import { roomWorldOffThread } from '../worldgen/pool';
 import { runInSlices } from '../worldgen/slices';
 import { RoomTickMetrics, type RoomTickReport } from './tick-metrics';
+import { routeCommsIntent } from './comms-routing';
 
 /**
  * Shared across rooms in this process. Codes of live rooms here stay reserved in the allocator;
@@ -127,11 +129,15 @@ export class GameRoom extends Room {
   static tickReporter: ((report: RoomTickReport) => void) | null = null;
   /** Where each room's creation time goes (#169): the whole of `onCreate`, and worldgen in it. */
   static createdReporter: ((report: RoomCreatedReport) => void) | null = null;
+  /** The wall clock chat and ping limits run on (#87). A static so tests can drive it. */
+  static commsClock: () => number = () => performance.now();
   override maxClients = MAX_PLAYERS;
   /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
   override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
   private sim: Sim | null = null;
   private readonly lobby = new Lobby();
+  /** Text chat and pings (#87): rules in `@fch/sim`, in the lobby and in game. */
+  private readonly comms = createComms();
   /** Lobby version last broadcast, and the metadata last published. */
   private lobbySent = -1;
   private acceptingSent: boolean | null = null;
@@ -242,6 +248,7 @@ export class GameRoom extends Room {
     this.sim?.removePlayer(client.sessionId);
     this.lobby.leave(client.sessionId);
     this.publishLobby();
+    this.broadcastEvents(this.comms.removePlayer(client.sessionId, this.commsTime()));
   }
 
   /**
@@ -280,6 +287,7 @@ export class GameRoom extends Room {
       sim.inventorySync(client.sessionId),
       sim.equipmentSync(client.sessionId),
       sim.resourceNodeSync(),
+      this.comms.sync(this.commsTime()),
       sim.progressionSync(client.sessionId),
     ].filter((e) => e !== undefined);
     if (sync.length > 0) {
@@ -381,8 +389,11 @@ export class GameRoom extends Room {
     const requestId = m?.requestId;
     if (!Number.isSafeInteger(requestId)) return;
     const intent = asIntent(m?.intent);
+    const comms = intent ? this.commsIntent(client, intent) : null;
     const outcome = intent
-      ? (this.lobby.handleIntent(client.sessionId, intent) ?? this.gameIntent(client, intent))
+      ? (comms ??
+        this.lobby.handleIntent(client.sessionId, intent) ??
+        this.gameIntent(client, intent))
       : null;
     const result: IntentResultMessage = {
       type: 'INTENT_RESULT',
@@ -395,7 +406,39 @@ export class GameRoom extends Room {
       this.sim?.setPlayerAppearance(client.sessionId, intent.appearance);
     } else if (intent?.type === 'START_GAME') this.startClock();
     client.send(result.type, result);
+    if (comms?.ok) this.broadcastEvents(comms.events);
     this.publishLobby();
+  }
+
+  /** Chat and pings go to the comms rules (null for other intents). */
+  private commsIntent(client: Client, intent: Intent) {
+    const playerId = client.sessionId;
+    const sim = this.sim;
+    const inGame = sim !== null && this.lobby.phase === 'IN_GAME';
+    return routeCommsIntent(
+      this.comms,
+      {
+        playerId,
+        displayName:
+          this.lobby.state().players.find((p) => p.playerId === playerId)?.displayName ?? '',
+        origin: () => {
+          const entityId = inGame ? sim.playerEntity(playerId) : undefined;
+          const at = entityId === undefined ? undefined : sim?.getPlayerMotion(playerId);
+          return entityId === undefined || !at ? null : { entityId, x: at.x, y: at.y, z: at.z };
+        },
+      },
+      intent,
+      this.commsTime(),
+    );
+  }
+
+  private commsTime() {
+    return { nowMs: GameRoom.commsClock(), tick: this.sim?.tick ?? 0 };
+  }
+
+  private broadcastEvents(events: EventsMessage['events']): void {
+    if (events.length > 0)
+      this.broadcast('EVENTS', { type: 'EVENTS', events } satisfies EventsMessage);
   }
 
   /**

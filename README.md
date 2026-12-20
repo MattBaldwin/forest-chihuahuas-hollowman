@@ -150,6 +150,8 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | F                 | Flashlight on/off                                 |
 | E                 | Interact: gather, pick up (press again to stop)   |
 | I                 | Open or close the inventory                       |
+| Enter / T         | Chat (multiplayer): Enter sends, Esc closes       |
+| G, then 1–3       | Ping (multiplayer) where the crosshair meets      |
 | Esc               | Release the pointer                               |
 
 The flashlight runs on batteries: switched on, one battery lasts about 400 seconds, and an empty
@@ -288,6 +290,15 @@ The client finds the server through the build-time `VITE_SERVER_URL`. Unset, the
 port 2567 on the page's host, and a production build uses `/ws` on its own origin, which is how
 the deployed site is set up (see [Deployment](#deployment) and `.env.example`). If hosting or joining fails, the menu shows why: invalid code, full
 game, late join closed, version mismatch or server unreachable.
+
+**Chat and pings** (multiplayer only; ADR 0043). Chat works in the lobby (a panel) and in game
+(Enter or T, or the **Chat** button; a compact log at the bottom right that fades when idle).
+Messages are plain text up to 140 characters. **G** opens the ping picker under the crosshair;
+**1** danger, **2** loot, **3** go here places a marker where the crosshair meets the ground. On a
+touch screen, tap **Ping**, a type, then the ground. Everyone sees the marker with its distance,
+even at night and in fog, for 20–30 s. The server enforces every limit: a few messages or pings in
+a row, then one every 2 s (chat) or 1.5 s (pings); at most 3 live pings per player, the oldest
+replaced; pings only within 120 m. Ping types are content (`packages/content/src/defs/ping-type`).
 
 **Dropped connections.** If your connection drops, the game shows _Reconnecting…_ and retries on
 its own (backoff up to every 5 s). The server keeps your character, idle, for 3 minutes

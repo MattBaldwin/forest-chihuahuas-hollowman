@@ -4,6 +4,7 @@
  */
 export * from './appearance';
 export * from './combat';
+export * from './comms';
 export * from './constants';
 export * from './equipment';
 export * from './errors';

@@ -1,0 +1,294 @@
+import type { Intent, PingView, SimEvent } from '@fch/protocol';
+import { PerspectiveCamera } from 'three';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  applyCommsEvents,
+  applyCommsResult,
+  commsStore,
+  livePings,
+  resetComms,
+  trackCommsRequest,
+} from '../src/comms/comms-store';
+import { RANGE_MARGIN, rayToGround, withinRange } from '../src/comms/ping-aim';
+import { pingTypes, placePing, setPingAimer } from '../src/comms/ping-bridge';
+import { PingMarkerLayer, WARM_POOL } from '../src/comms/ping-markers';
+import { bindIntentSink, resetGameState } from '../src/state/game-store';
+import { ChatInput, ChatLog, LobbyChat, commsVisible } from '../src/ui/screens/comms/ChatPanel';
+import { CommsHud } from '../src/ui/screens/comms/CommsHud';
+import { commsNoticeText } from '../src/ui/screens/comms/CommsNotice';
+
+afterEach(() => {
+  resetComms();
+  resetGameState();
+  bindIntentSink(null);
+  setPingAimer(null);
+});
+
+const chat = (messageId: number, text = 'hi', playerId = 'p1'): SimEvent => ({
+  type: 'CHAT_MESSAGE',
+  tick: 1,
+  messageId,
+  playerId,
+  displayName: 'Ana',
+  text,
+});
+
+const pingView = (pingId: number, extra: Partial<PingView> = {}): PingView => ({
+  pingId,
+  playerId: 'p1',
+  entityId: 1,
+  pingType: 'ping-type.danger',
+  x: 0,
+  y: 0,
+  z: -10,
+  remainingMs: 10_000,
+  ...extra,
+});
+
+describe('comms store', () => {
+  it('mirrors chat in order, once each, and keeps a bounded history', () => {
+    applyCommsEvents([chat(1, 'one'), chat(2, 'two')], 100);
+    applyCommsEvents([chat(2, 'two'), chat(3, 'three')], 200);
+    expect(commsStore.getState().messages.map((m) => m.text)).toEqual(['one', 'two', 'three']);
+    expect(commsStore.getState().messages[2]?.receivedAt).toBe(200);
+    applyCommsEvents(
+      Array.from({ length: 80 }, (_, i) => chat(10 + i)),
+      300,
+    );
+    expect(commsStore.getState().messages).toHaveLength(50);
+    expect(commsStore.getState().messages.at(-1)?.messageId).toBe(89);
+  });
+
+  it('ignores batches with no comms events (no store churn)', () => {
+    const before = commsStore.getState();
+    applyCommsEvents([{ type: 'DODGE_STARTED', tick: 1, entityId: 3 }]);
+    expect(commsStore.getState()).toBe(before);
+  });
+
+  it('adds, replaces, removes and syncs pings, expiring them by local time', () => {
+    applyCommsEvents([{ type: 'PING_PLACED', tick: 1, ping: pingView(1) }], 1000);
+    applyCommsEvents([{ type: 'PING_PLACED', tick: 1, ping: pingView(2) }], 1000);
+    expect(livePings(1000).map((p) => p.pingId)).toEqual([1, 2]);
+    applyCommsEvents([{ type: 'PING_REMOVED', tick: 2, pingId: 1, reason: 'REPLACED' }], 2000);
+    expect(livePings(2000).map((p) => p.pingId)).toEqual([2]);
+    expect(livePings(10_999).map((p) => p.pingId)).toEqual([2]);
+    expect(livePings(11_000)).toEqual([]);
+    applyCommsEvents(
+      [
+        {
+          type: 'PING_SYNC',
+          tick: 3,
+          pings: [pingView(5, { remainingMs: 300 }), pingView(6, { remainingMs: 0 })],
+        },
+      ],
+      20_000,
+    );
+    expect(livePings(20_000).map((p) => [p.pingId, p.expiresAt])).toEqual([[5, 20_300]]);
+  });
+
+  it("turns refusals of this client's own chat and pings into a notice", () => {
+    trackCommsRequest(4);
+    applyCommsResult({ type: 'INTENT_RESULT', requestId: 3, ok: false, reason: 'X' }, 1);
+    expect(commsStore.getState().notice).toBeNull();
+    applyCommsResult({ type: 'INTENT_RESULT', requestId: 4, ok: false, reason: 'RATE_LIMITED' }, 2);
+    expect(commsStore.getState().notice).toEqual({ reason: 'RATE_LIMITED', at: 2 });
+    expect(commsNoticeText('RATE_LIMITED')).toBe('Slow down a moment.');
+    expect(commsNoticeText('SOMETHING_NEW')).toMatch(/\w/);
+  });
+});
+
+describe('ping aiming', () => {
+  const flat = () => 2;
+  const slope = (x: number) => x * 0.5;
+
+  it('finds where a view ray meets the ground', () => {
+    const dir = { x: 0, y: -Math.SQRT1_2, z: -Math.SQRT1_2 };
+    const hit = rayToGround({ x: 0, y: 12, z: 0 }, dir, flat, 100);
+    expect(hit.y).toBe(2);
+    expect(hit.z).toBeCloseTo(-10, 1);
+    const up = rayToGround({ x: 0, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, slope, 50);
+    expect(up.x).toBeCloseTo(2, 1); // the rising ground meets the ray at x = 2
+  });
+
+  it('lands under the farthest point when aimed at the sky', () => {
+    const hit = rayToGround({ x: 0, y: 5, z: 0 }, { x: 0, y: 0.6, z: -0.8 }, flat, 50);
+    expect(hit).toEqual({ x: 0, y: 2, z: -40 });
+  });
+
+  it('keeps a point within range of the player, on the ground', () => {
+    const player = { x: 10, y: 0, z: 0 };
+    expect(withinRange(player, { x: 20, y: 2, z: 0 }, 50, flat)).toEqual({ x: 20, y: 2, z: 0 });
+    const far = withinRange(player, { x: 210, y: 9, z: 0 }, 50, flat);
+    expect(far).toEqual({ x: 10 + 50 * RANGE_MARGIN, y: 2, z: 0 });
+  });
+
+  it('places a ping of a content type at the aimed point', () => {
+    const sent: Intent[] = [];
+    bindIntentSink({ sendIntent: (i) => (sent.push(i), sent.length) });
+    expect(placePing('ping-type.loot')).toBe(false); // no scene to aim with yet
+    expect(commsStore.getState().notice?.reason).toBe('CANNOT_AIM');
+    const asked: number[][] = [];
+    setPingAimer({
+      aim: (x, y, range) => (asked.push([x, y, range]), { x: 1, y: 2, z: 3 }),
+    });
+    expect(placePing('ping-type.loot', 0.5, -0.25)).toBe(true);
+    expect(sent).toEqual([{ type: 'PING', pingType: 'ping-type.loot', x: 1, y: 2, z: 3 }]);
+    expect(asked).toEqual([[0.5, -0.25, 120]]);
+    expect(placePing('ping-type.nope')).toBe(false);
+  });
+
+  it('lists the content ping types in picker order', () => {
+    expect(pingTypes().map((t) => t.id)).toEqual([
+      'ping-type.danger',
+      'ping-type.loot',
+      'ping-type.go-here',
+    ]);
+  });
+});
+
+/** Just enough DOM for the marker layer (no browser in unit tests). */
+class FakeElement {
+  className = '';
+  textContent = '';
+  innerHTML = '';
+  offsetWidth = 0;
+  readonly children: FakeElement[] = [];
+  readonly dataset: Record<string, string> = {};
+  readonly attributes: Record<string, string> = {};
+  readonly style: Record<string, string> & { setProperty(k: string, v: string): void } =
+    Object.assign(Object.create(null) as Record<string, string>, {
+      setProperty(this: Record<string, string>, k: string, v: string) {
+        this[k] = v;
+      },
+    });
+  readonly classList = {
+    set: new Set<string>(),
+    add: (c: string) => void this.classList.set.add(c),
+    remove: (c: string) => void this.classList.set.delete(c),
+  };
+  parent: FakeElement | null = null;
+  readonly ownerDocument: FakeDocument;
+  constructor(doc: FakeDocument) {
+    this.ownerDocument = doc;
+  }
+  setAttribute(k: string, v: string) {
+    this.attributes[k] = v;
+  }
+  appendChild(c: FakeElement) {
+    c.parent = this;
+    this.children.push(c);
+    return c;
+  }
+  append(...cs: FakeElement[]) {
+    for (const c of cs) this.appendChild(c);
+  }
+  remove() {
+    this.parent?.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = null;
+  }
+}
+class FakeDocument {
+  created = 0;
+  defaultView = { innerWidth: 1600, innerHeight: 900 };
+  createElement() {
+    this.created++;
+    return new FakeElement(this);
+  }
+}
+
+describe('ping markers', () => {
+  function setup() {
+    const doc = new FakeDocument();
+    const host = new FakeElement(doc);
+    const layer = new PingMarkerLayer(host as unknown as HTMLElement, (id) =>
+      id === 'p1' ? 'Ana' : undefined,
+    );
+    const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 500);
+    camera.position.set(0, 2, 0); // looking down −z
+    camera.updateMatrixWorld();
+    return { doc, host, layer, camera };
+  }
+  const markers = (layer: PingMarkerLayer) =>
+    (layer.root as unknown as FakeElement).children.filter((m) => m.style.display !== 'none');
+
+  it('pools its elements: none are made per ping after warm-up', () => {
+    const { doc, layer, camera } = setup();
+    expect(layer.size).toBe(WARM_POOL);
+    const made = doc.created;
+    applyCommsEvents(
+      [1, 2, 3].map((id) => ({ type: 'PING_PLACED', tick: 1, ping: pingView(id) })),
+      0,
+    );
+    layer.update(camera, { x: 0, y: 0, z: 0 }, 0);
+    expect(markers(layer)).toHaveLength(3);
+    applyCommsEvents([{ type: 'PING_REMOVED', tick: 1, pingId: 2, reason: 'REPLACED' }], 1);
+    applyCommsEvents([{ type: 'PING_PLACED', tick: 1, ping: pingView(4) }], 1);
+    layer.update(camera, { x: 0, y: 0, z: 0 }, 1);
+    layer.update(camera, { x: 0, y: 0, z: 0 }, 20_000); // all expired
+    expect(markers(layer)).toHaveLength(0);
+    expect(doc.created).toBe(made);
+    expect(layer.size).toBe(WARM_POOL);
+  });
+
+  it('shows type, distance and owner; edge arrows for pings off screen or behind', () => {
+    const { layer, camera } = setup();
+    applyCommsEvents(
+      [
+        { type: 'PING_PLACED', tick: 1, ping: pingView(1, { z: -23.4 }) },
+        { type: 'PING_PLACED', tick: 1, ping: pingView(2, { z: 30, pingType: 'ping-type.loot' }) },
+      ],
+      0,
+    );
+    layer.update(camera, { x: 0, y: 0, z: 0 }, 0);
+    const byType = (t: string) => markers(layer).find((m) => m.dataset.pingType === t);
+    const front = byType('ping-type.danger');
+    const behind = byType('ping-type.loot');
+    const text = (m: FakeElement | undefined) =>
+      m!.children.flatMap((c) => [c.textContent, ...c.children.map((g) => g.textContent)]);
+    expect(front!.dataset.edge).toBe('false');
+    expect(text(front)).toEqual(expect.arrayContaining(['Danger', '23 m', 'Ana']));
+    expect(front!.style['--ping-color']).toBe('#ff6b5e');
+    expect(behind!.dataset.edge).toBe('true');
+    expect(text(behind)).toEqual(expect.arrayContaining(['Loot', '30 m']));
+    // Centred horizontally, below the centre (behind reads as below), inside the screen.
+    const [, x, y] = /translate3d\(([\d.-]+)px, ([\d.-]+)px/.exec(behind!.style.transform!)!;
+    expect(Number(x)).toBeCloseTo(800, 0);
+    expect(Number(y)).toBeGreaterThan(450);
+    expect(Number(y)).toBeLessThanOrEqual(900);
+  });
+
+  it('fades a marker out over the end of its life', () => {
+    const { layer, camera } = setup();
+    applyCommsEvents([{ type: 'PING_PLACED', tick: 1, ping: pingView(1) }], 0);
+    layer.update(camera, null, 1000);
+    expect(markers(layer)[0]!.style.opacity).toBe('1.000');
+    layer.update(camera, null, 9000);
+    expect(Number(markers(layer)[0]!.style.opacity)).toBeLessThan(0.5);
+  });
+});
+
+describe('comms UI', () => {
+  it('renders chat as plain text, own lines marked', () => {
+    const messages = [chat(1, '<b>stay</b> in the light', 'p1'), chat(2, 'ok', 'p2')].map((e) => ({
+      ...(e as Extract<SimEvent, { type: 'CHAT_MESSAGE' }>),
+      receivedAt: 0,
+    }));
+    const html = renderToStaticMarkup(<ChatLog messages={messages} me="p2" className="log" />);
+    expect(html).toContain('&lt;b&gt;stay&lt;/b&gt; in the light');
+    expect(html).not.toContain('<b>stay');
+    expect(html.match(/data-self="true"/g)).toHaveLength(1);
+    const input = renderToStaticMarkup(<ChatInput />);
+    expect(input).toContain('maxLength="140"');
+    expect(input).toContain('enterKeyHint="send"');
+  });
+
+  it('shows chat and pings in multiplayer only', () => {
+    expect(commsVisible('MULTIPLAYER')).toBe(true);
+    expect(commsVisible('SINGLE_PLAYER')).toBe(false);
+    expect(commsVisible(null)).toBe(false);
+    // Before WELCOME (and in single player) nothing renders.
+    expect(renderToStaticMarkup(<LobbyChat />)).toBe('');
+    expect(renderToStaticMarkup(<CommsHud />)).toBe('');
+  });
+});

@@ -24,7 +24,11 @@ export interface IntentPayloads {
   DROP_ITEM: { itemInstanceId: number; count: number };
   /** Text chat (bible: text chat and pings only). */
   CHAT: { text: string };
-  PING: { x: number; y: number; z: number };
+  /**
+   * Place a world marker at a point (#87). `pingType` is a `ping-type` content id; without it the
+   * content's default type. The server checks the type and that the point is in range.
+   */
+  PING: { x: number; y: number; z: number; pingType?: string };
   /** Lobby: mark this player ready or not. */
   SET_READY: { ready: boolean };
   /** Lobby, host only: change some of the game settings. */

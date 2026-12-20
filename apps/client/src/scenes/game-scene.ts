@@ -57,6 +57,7 @@ import { createVegetationViewInSteps, type VegetationView } from './flora/vegeta
 import { EntityDrawer } from './entity-drawer';
 import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
+import { ScenePings } from '../comms/scene-pings';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
@@ -102,6 +103,8 @@ export function createGameScene({
   let scenery: ZoneScenery | null = null;
   // Resource nodes, items on the ground and the interaction prompt (#34).
   let gathering: GatheringLayer | null = null;
+  /** Ping markers and aiming (#87). */
+  let pings: ScenePings | null = null;
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
@@ -287,6 +290,11 @@ export function createGameScene({
         o.castShadow = o.name === 'deadfall';
       });
       scene.add(terrain.root);
+      pings = new ScenePings({
+        host: renderer.domElement.parentElement ?? document.body,
+        camera: camera.camera,
+        heightAt: (x, z) => terrain.heightAt(x, z),
+      });
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
@@ -536,6 +544,7 @@ export function createGameScene({
         cameraInput.side = shoulder;
         camera.update(cameraInput, dt);
       }
+      pings?.update(local);
       // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
       // compare the brightness of two frames: the fire's flicker and flames pinned to one moment,
       // and other players' flashlights (always on until #32) off.
@@ -625,6 +634,8 @@ export function createGameScene({
       releaseTexturePixels();
       director?.unload();
       director = null;
+      pings?.dispose();
+      pings = null;
       closeGame();
       session = null;
       views.clear((view) => view.dispose());

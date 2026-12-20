@@ -165,6 +165,18 @@ export {
 } from './gathering/resource-nodes';
 export { createWorldItemPickup } from './gathering/world-items';
 export {
+  Comms,
+  createComms,
+  pingTypeRules,
+  type CommsRefusal,
+  type CommsResult,
+  type CommsTime,
+  type PingOrigin,
+  type PingTypeRule,
+} from './comms/comms';
+export { DEFAULT_COMMS, type CommsConfig } from './comms/config';
+export { TokenBucket } from './comms/token-bucket';
+export {
   NO_LIGHT,
   createProgressionActions,
   type LightQuery,
