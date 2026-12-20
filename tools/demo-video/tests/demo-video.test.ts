@@ -46,27 +46,41 @@ describe('dsp', () => {
 });
 
 describe('sounds', () => {
+  // Each test renders multi-second stereo audio (twice for determinism) and compares every
+  // sample. That takes a few seconds alone and more while turbo runs every package's tests in
+  // parallel, so allow longer than vitest's 5 s default.
+  const RENDER_TIMEOUT = 30_000;
   const ids = [...new Set(AUDIO.map((c) => c.sound))] as SoundId[];
 
-  it.each(ids)('%s is deterministic, audible and never clips', (id) => {
-    const a = renderSound(id);
-    const b = renderSound(id);
-    expect(a.left).toEqual(b.left);
-    expect(a.right).toEqual(b.right);
-    for (const ch of [a.left, a.right]) {
-      let peak = 0;
-      for (const v of ch) peak = Math.max(peak, Math.abs(v));
-      expect(peak).toBeLessThanOrEqual(1);
-      expect(rms(ch)).toBeGreaterThan(0.001);
-    }
-  });
+  it.each(ids)(
+    '%s is deterministic, audible and never clips',
+    (id) => {
+      const a = renderSound(id);
+      const b = renderSound(id);
+      expect(a.left).toEqual(b.left);
+      expect(a.right).toEqual(b.right);
+      for (const ch of [a.left, a.right]) {
+        let peak = 0;
+        for (const v of ch) peak = Math.max(peak, Math.abs(v));
+        expect(peak).toBeLessThanOrEqual(1);
+        expect(rms(ch)).toBeGreaterThan(0.001);
+      }
+    },
+    RENDER_TIMEOUT,
+  );
 
-  it('is long enough for every cue', () => {
-    for (const cue of AUDIO) {
-      expect(SOUND_LENGTHS[cue.sound]).toBeGreaterThanOrEqual(cue.duration - 1e-9);
-      expect(renderSound(cue.sound).left.length).toBeGreaterThanOrEqual(samples(cue.duration) - 1);
-    }
-  });
+  it(
+    'is long enough for every cue',
+    () => {
+      for (const cue of AUDIO) {
+        expect(SOUND_LENGTHS[cue.sound]).toBeGreaterThanOrEqual(cue.duration - 1e-9);
+        expect(renderSound(cue.sound).left.length).toBeGreaterThanOrEqual(
+          samples(cue.duration) - 1,
+        );
+      }
+    },
+    RENDER_TIMEOUT,
+  );
 });
 
 describe('mix', () => {

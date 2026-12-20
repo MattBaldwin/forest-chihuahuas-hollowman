@@ -23,6 +23,8 @@ import {
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
+import { ZoneType, loadGameContent } from '@fch/content';
+import { generateWorld } from '@fch/worldgen';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
@@ -132,6 +134,20 @@ describe('GameRoom', () => {
       code,
     });
     expect(welcome.seed).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it('builds its world from the seed, exactly as a client rebuilds it from WELCOME', async () => {
+    const { code, welcome } = await host();
+    const terrain = serverRoom(code).game.terrain!;
+    // What a client does with the seed it was sent.
+    const client = generateWorld({ seed: welcome.seed, zones: loadGameContent().all(ZoneType) });
+    expect(terrain.world.seed).toBe(welcome.seed);
+    expect(Array.from(terrain.world.heightmap.heights)).toEqual(
+      Array.from(client.heightmap.heights),
+    );
+    expect(terrain.world.features).toEqual(client.features);
+    expect(terrain.world.logs).toEqual(client.logs);
+    expect(terrain.zoneAt(0, 0).id).toBe('zone.campground-edge');
   });
 
   it('gives concurrently hosted rooms distinct codes and seeds', async () => {

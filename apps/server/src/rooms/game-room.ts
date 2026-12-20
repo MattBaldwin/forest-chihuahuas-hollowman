@@ -16,10 +16,10 @@ import {
   type WelcomeMessage,
 } from '@fch/protocol';
 import { Lobby, createSim, initSim, type Sim } from '@fch/sim';
-import { testStaticWorld } from '@fch/sim/test-arena';
 import { randomBytes } from 'node:crypto';
 import { GameCodeAllocator } from '../game-codes';
 import { GameError } from '../game-errors';
+import { roomWorld } from '../world';
 import { FullSnapshotEncoder, type SnapshotEncoder } from './snapshot-encoder';
 
 /**
@@ -95,12 +95,9 @@ export class GameRoom extends Room {
       // Private rooms are reachable only by id (code), never by `join`/`joinOrCreate` matchmaking.
       await this.setPrivate(true);
       await initSim();
-      // The shared placeholder arena until worldgen builds the world from the seed.
-      this.sim = createSim({
-        seed: newRoomSeed(),
-        mode: 'MULTIPLAYER',
-        staticWorld: testStaticWorld(),
-      });
+      // The world comes from the seed; clients rebuild the same one from the seed in WELCOME.
+      const seed = newRoomSeed();
+      this.sim = createSim({ seed, mode: 'MULTIPLAYER', world: roomWorld(seed) });
       this.publishLobby();
       this.setSimulationInterval((deltaMs) => this.update(deltaMs), TICK_MS);
       this.onMessage('INPUT', (client, message: unknown) => this.receiveInput(client, message));

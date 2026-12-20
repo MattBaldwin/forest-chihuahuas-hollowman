@@ -62,6 +62,9 @@ importers:
       '@fch/sim':
         specifier: workspace:*
         version: link:../../packages/sim
+      '@fch/worldgen':
+        specifier: workspace:*
+        version: link:../../packages/worldgen
       '@fontsource/barlow-condensed':
         specifier: ^5.3.1
         version: 5.3.1
@@ -117,6 +120,9 @@ importers:
       '@colyseus/ws-transport':
         specifier: ^0.18.5
         version: 0.18.5(@colyseus/core@0.18.30)(express@5.3.0)
+      '@fch/content':
+        specifier: workspace:*
+        version: link:../../packages/content
       '@fch/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
@@ -126,6 +132,9 @@ importers:
       '@fch/sim':
         specifier: workspace:*
         version: link:../../packages/sim
+      '@fch/worldgen':
+        specifier: workspace:*
+        version: link:../../packages/worldgen
       pino:
         specifier: ^10.4.0
         version: 10.4.0
@@ -179,15 +188,32 @@ importers:
       '@fch/shared':
         specifier: workspace:*
         version: link:../shared
+      '@fch/worldgen':
+        specifier: workspace:*
+        version: link:../worldgen
       bitecs:
         specifier: 0.4.0
         version: 0.4.0
     devDependencies:
+      '@fch/content':
+        specifier: workspace:*
+        version: link:../content
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
 
-  packages/worldgen: {}
+  packages/worldgen:
+    dependencies:
+      '@fch/content':
+        specifier: workspace:*
+        version: link:../content
+      '@fch/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
 
   tests/e2e:
     devDependencies:

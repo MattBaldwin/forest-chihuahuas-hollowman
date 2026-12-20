@@ -116,3 +116,16 @@ The `item` collection rule checks that equippable categories (`WEAPON`, `ARMOR`,
 `LIGHT`, `CHIHUAHUA_GEAR`) name a slot allowed by `CATEGORY_EQUIP_SLOTS`, that the slot belongs
 to the wearer in `usableBy`, and that every `CONSUMABLE` has a `use`. Inventory rules live in
 `@fch/sim` (see `docs/adr/0014-items-and-inventory.md`).
+
+## Zones and enemy tables
+
+- `zone`: one per concentric ring around the camp (`ring` 1..N, `innerRadius`..`outerRadius`
+  in metres). Each carries `difficulty`, `lootTier`, `chihuahuaRarityWeights`, `enemyTables`
+  (refs to `enemy-table`), `ambience` (audio asset refs), a render `palette`, and a `terrain`
+  recipe that `@fch/worldgen` reads: relief, roughness, scattered `featureDensity` per km², the
+  `featureMix` weights of `STREAM`, `GULLY`, `RIDGE`, `OUTCROP`, `BOG` and `DEADFALL`, and water,
+  gully, ridge and outcrop sizes. The collection rule keeps rings contiguous from the camp,
+  difficulty rising, loot never dropping, and every feature type weighted in every ring. Shallow
+  water must stay below 0.9 m and deep water above it (`DEEP_WATER_DEPTH` in `@fch/worldgen`).
+- `enemy-table`: weighted `entries` of `enemy` refs. The zone tables start empty; each enemy
+  issue adds its entries.

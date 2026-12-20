@@ -45,3 +45,13 @@ export {
   type UsableBy,
   type UseEffect,
 } from './types/item';
+export {
+  default as ZoneType,
+  DIFFICULTIES,
+  TERRAIN_FEATURE_TYPES,
+  checkZones,
+  type Difficulty,
+  type TerrainFeatureType,
+  type ZoneDef,
+} from './types/zone';
+export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
