@@ -650,6 +650,12 @@ describe('interest management', () => {
         transform: { x: 0, y: 0, z: 0, yaw: 0 },
         velocity: { x: 0, y: 0, z: 0 },
       },
+      // Another player, far beyond the view radius and walking: players are never held back.
+      2: {
+        kind: 'PLAYER',
+        transform: { x: VIEW_RADIUS_M * 2 + tick * 0.2, y: 0, z: 3, yaw: 0 },
+        velocity: { x: 4, y: 0, z: 0 },
+      },
     };
     distances.forEach((d, i) => {
       const a = tick * 0.1 + i;
@@ -694,7 +700,10 @@ describe('interest management', () => {
           expect(origin).toBeDefined();
           if (tick > 20) expect(d.tick - origin!).toBeLessThan(every[i]!);
         });
-        expect(message.stale ?? []).not.toContain(1); // players are never held back
+        // Players are never held back, however far: the remote one is always this tick's.
+        expect(message.stale ?? []).not.toContain(1);
+        expect(message.stale ?? []).not.toContain(2);
+        expect(message.entities[2]).toEqual(wireView(sent.get(d.tick)!)[2]);
       }
     }
     distances.forEach((_, i) => {

@@ -72,12 +72,22 @@ async function walk(page: Page, ms: number): Promise<void> {
 /** What a page's session holds, for the log when convergence fails (CI keeps no trace). */
 function sessionState(page: Page): Promise<unknown> {
   return page.evaluate(() => {
+    // Reads private fields at run time: a failure log only, so it must not need hooks in the app.
+    interface Buffer {
+      size: number;
+      latest?: { time: number; value: { x: number; z: number } };
+    }
     interface DevSession {
       mirror: {
         tick: number;
+        latestTimeMs: number;
+        buffers: Map<number, Buffer>;
         ids(): Iterable<number>;
         get(id: number): { player?: { displayName: string } } | undefined;
       };
+      clock: { offset: number | null };
+      inputs: { acked: number; unacked: { seq: number }[] };
+      prediction: { current?: { x: number; z: number }; synced?: boolean } | null;
       transform(id: number): { x: number; z: number } | undefined;
       renderTime(): number | null;
       reconnecting: boolean;
@@ -87,26 +97,50 @@ function sessionState(page: Page): Promise<unknown> {
     const players: Record<string, unknown> = {};
     for (const id of session.mirror.ids()) {
       const name = session.mirror.get(id)?.player?.displayName;
-      if (name) players[name] = { id, at: session.transform(id) };
+      const buffer = session.mirror.buffers.get(id);
+      if (name) {
+        players[name] = {
+          id,
+          at: session.transform(id),
+          buffered: buffer?.size,
+          latest: buffer?.latest,
+        };
+      }
     }
+    const unacked = session.inputs.unacked;
     return {
+      now: performance.now(),
       tick: session.mirror.tick,
+      latestTimeMs: session.mirror.latestTimeMs,
       renderTime: session.renderTime(),
+      clockOffset: session.clock.offset,
       reconnecting: session.reconnecting,
+      inputAck: session.inputs.acked,
+      unacked: unacked.length,
+      newestSeq: unacked[unacked.length - 1]?.seq,
+      predicted: session.prediction?.current,
+      synced: session.prediction?.synced,
       players,
     };
   });
 }
 
-/** Wait for `mover`'s position on `watcher`'s page to match its own; log both pages if not. */
-async function converges(mover: Page, watcher: Page, name: string, pages: Page[]): Promise<void> {
+/** Log every page's session, then rethrow: CI keeps no trace of a first failed attempt. */
+async function logged<T>(label: string, pages: Page[], check: () => Promise<T>): Promise<T> {
   try {
-    await expect.poll(() => gap(mover, watcher, name), { timeout: 10_000 }).toBeLessThan(0.25);
+    return await check();
   } catch (error) {
     const states = await Promise.all(pages.map((p) => sessionState(p).catch(String)));
-    console.log(`[convergence] ${name}: ${JSON.stringify(states)}`);
+    console.log(`[${label}] ${JSON.stringify(states)}`);
     throw error;
   }
+}
+
+/** Wait for `mover`'s position on `watcher`'s page to match its own; log both pages if not. */
+function converges(mover: Page, watcher: Page, name: string, pages: Page[]): Promise<void> {
+  return logged(`convergence ${name}`, pages, () =>
+    expect.poll(() => gap(mover, watcher, name), { timeout: 10_000 }).toBeLessThan(0.25),
+  );
 }
 
 function reconnecting(page: Page): Promise<boolean | null> {
@@ -141,7 +175,9 @@ test('two players at 150 ms with a lossy wire: movement converges, also after a 
     const start = await positionOf(bo, 'Bo');
     expect(start).not.toBeNull();
     await walk(bo, 2000);
-    await expect.poll(() => distanceFrom(bo, 'Bo', start!)).toBeGreaterThan(1);
+    await logged('walk', pages, () =>
+      expect.poll(() => distanceFrom(bo, 'Bo', start!)).toBeGreaterThan(1),
+    );
     await converges(bo, ana, 'Bo', pages);
     // And Bo sees Ana where Ana is.
     await converges(ana, bo, 'Ana', pages);
@@ -156,7 +192,9 @@ test('two players at 150 ms with a lossy wire: movement converges, also after a 
 
     const before = await positionOf(bo, 'Bo');
     await walk(bo, 2000);
-    await expect.poll(() => distanceFrom(bo, 'Bo', before!)).toBeGreaterThan(1);
+    await logged('walk after reconnect', pages, () =>
+      expect.poll(() => distanceFrom(bo, 'Bo', before!)).toBeGreaterThan(1),
+    );
     await converges(bo, ana, 'Bo', pages);
     await converges(ana, bo, 'Ana', pages);
   } finally {
