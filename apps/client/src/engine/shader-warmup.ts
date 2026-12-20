@@ -1,4 +1,11 @@
-import type { Camera, InstancedMesh, Object3D, Scene, WebGLRenderer } from 'three';
+import type {
+  Camera,
+  InstancedMesh,
+  Object3D,
+  Scene,
+  WebGLRenderer,
+  WebGLRenderTarget,
+} from 'three';
 
 export interface ShaderWarmUpOptions {
   /**
@@ -13,6 +20,12 @@ export interface ShaderWarmUpOptions {
    * compiled by this frame instead of the first one the player sees.
    */
   renderFrame?: () => void;
+  /**
+   * The render target the scene is drawn into during play (the post stack's input). A program's
+   * variant depends on its target (a linear target, not the sRGB canvas), so `compileAsync`
+   * runs with it bound; without it, every material would compile again on first sight.
+   */
+  target?: WebGLRenderTarget | null;
 }
 
 /**
@@ -81,7 +94,13 @@ export async function warmShaders(
     }
   });
   try {
-    await renderer.compileAsync(scene, camera);
+    const previous = renderer.getRenderTarget();
+    if (options.target !== undefined) renderer.setRenderTarget(options.target);
+    try {
+      await renderer.compileAsync(scene, camera);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
   } finally {
     for (const o of unculled) o.frustumCulled = true;
     for (const { mesh, count } of instanced) mesh.count = count;

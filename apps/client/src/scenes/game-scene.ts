@@ -226,13 +226,18 @@ export function createGameScene({
         look.applyTo(view.root);
         return view;
       });
-      const warm = warmUp
-        ? await warmShaders(renderer.three, scene, camera.camera, {
+      let warm: Awaited<ReturnType<typeof warmShaders>> | null = null;
+      try {
+        if (warmUp) {
+          warm = await warmShaders(renderer.three, scene, camera.camera, {
             extras: standIns.map((v) => v.root),
             renderFrame: () => look.render(0),
-          })
-        : null;
-      for (const v of standIns) v.dispose();
+            target: look.post.sceneTarget,
+          });
+        }
+      } finally {
+        for (const v of standIns) v.dispose();
+      }
       if (DEBUG_HANDLES) {
         Object.assign(window, {
           __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },

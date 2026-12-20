@@ -13,8 +13,16 @@ import { isSoftwareRenderer, warmShaders } from '../src/engine/shader-warmup';
 /** A renderer stand-in: the warm-up only needs `compileAsync` and the program list. */
 function fakeRenderer(onCompile: () => void): WebGLRenderer {
   const programs: unknown[] = [];
+  let target: unknown = null;
   return {
     info: { programs },
+    getRenderTarget: () => target,
+    setRenderTarget: (t: unknown) => {
+      target = t;
+    },
+    get boundTarget() {
+      return target;
+    },
     compileAsync: () => {
       onCompile();
       programs.push({}, {});

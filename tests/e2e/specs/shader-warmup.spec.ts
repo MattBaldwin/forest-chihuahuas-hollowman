@@ -42,6 +42,9 @@ test('no shader compiles during the first 10 s of play', async ({ browser }) => 
     () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
   );
   const start = await programs(page);
+  // Nothing compiled between the end of the warm-up and here (the first frames of play: the
+  // forest's instance lists, impostors and ground cover fill on the first frame).
+  expect(start).toBe(warm.programs);
 
   const canvas = page.locator('canvas').first();
   await canvas.click();

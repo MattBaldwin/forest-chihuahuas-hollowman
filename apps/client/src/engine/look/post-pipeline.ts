@@ -21,6 +21,7 @@ import {
   type Scene,
   Vector2,
   type WebGLRenderer,
+  type WebGLRenderTarget,
 } from 'three';
 import { bakeLut, type GradeParams } from './grade';
 import type { LookSettings } from './look-settings';
@@ -114,6 +115,11 @@ export class PostPipeline {
         new EffectPass(camera, ...(this.bloom ? [this.bloom] : []), ...graded, this.grain),
       );
     }
+  }
+
+  /** Where the scene is drawn before the post passes (what shaders compile against). */
+  get sceneTarget(): WebGLRenderTarget {
+    return this.composer.inputBuffer;
   }
 
   set camera(camera: Camera) {
