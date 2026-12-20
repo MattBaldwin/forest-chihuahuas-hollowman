@@ -1,0 +1,56 @@
+{
+  "fire-medium": {
+    "calls": 153,
+    "triangles": 158499,
+    "programs": 29
+  },
+  "fire-high": {
+    "calls": 153,
+    "triangles": 158499,
+    "programs": 29
+  },
+  "beam-masculine": {
+    "calls": 139,
+    "triangles": 162988,
+    "programs": 30
+  },
+  "held-close-masculine": {
+    "calls": 134,
+    "triangles": 162556,
+    "programs": 28
+  },
+  "held-mid-masculine": {
+    "calls": 147,
+    "triangles": 163696,
+    "programs": 30
+  },
+  "held-walk-masculine": {
+    "calls": 147,
+    "triangles": 163696,
+    "programs": 30
+  },
+  "beam-feminine": {
+    "calls": 139,
+    "triangles": 162682,
+    "programs": 29
+  },
+  "held-close-feminine": {
+    "calls": 134,
+    "triangles": 162250,
+    "programs": 28
+  },
+  "held-mid-feminine": {
+    "calls": 147,
+    "triangles": 163390,
+    "programs": 30
+  },
+  "held-walk-feminine": {
+    "calls": 147,
+    "triangles": 163390,
+    "programs": 30
+  },
+  "game-camp-low": "62 draw calls \u00b7 135,754 tris \u00b7 13 shader programs \u00b7 LOW \u00b7 GAME",
+  "game-camp-medium": "199 draw calls \u00b7 260,664 tris \u00b7 18 shader programs \u00b7 MEDIUM \u00b7 GAME",
+  "game-camp-high": "211 draw calls \u00b7 312,372 tris \u00b7 18 shader programs \u00b7 HIGH \u00b7 GAME",
+  "game-camp-ultra": "211 draw calls \u00b7 312,372 tris \u00b7 18 shader programs \u00b7 ULTRA \u00b7 GAME"
+}

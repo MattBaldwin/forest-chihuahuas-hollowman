@@ -6,6 +6,13 @@ export interface LookdevShot {
   side?: 1 | -1;
   /** A free camera instead of over-the-shoulder (wide shot). */
   camera?: { position: [number, number, number]; target: [number, number, number] };
+  /**
+   * A free camera placed relative to the player instead: `[right, up, forward]` metres in the
+   * player's frame (up from the ground under them), for close-ups that follow the player.
+   */
+  orbit?: { position: [number, number, number]; target: [number, number, number] };
+  /** Walking speed (m/s) the player animates at in place (0 or absent: standing). */
+  walk?: number;
 }
 
 export const SHOTS = {
@@ -23,7 +30,41 @@ export const SHOTS = {
     flashlight: false,
     camera: { position: [-2.3, 2.2, -6.9], target: [-3.2, 1.95, -9.6] },
   },
+  /** The held flashlight from the side, close up: hand, flashlight and the beam leaving the lens. */
+  heldClose: {
+    player: { x: 3.0, z: 5.5, yaw: Math.PI + 0.5, pitch: -0.05 },
+    flashlight: true,
+    orbit: { position: [1.35, 1.45, 0.55], target: [0.15, 1.2, 0.45] },
+  },
+  /** The held flashlight at gameplay distance, three-quarter front: whole body and beam. */
+  heldMid: {
+    player: { x: 3.0, z: 5.5, yaw: Math.PI + 0.5, pitch: -0.05 },
+    flashlight: true,
+    orbit: { position: [3.0, 1.7, 2.6], target: [0, 1.0, 1.4] },
+  },
+  /** As `heldMid`, walking: the hold pose layered on the walk cycle. */
+  heldWalk: {
+    player: { x: 3.0, z: 5.5, yaw: Math.PI + 0.5, pitch: -0.05 },
+    flashlight: true,
+    orbit: { position: [3.0, 1.7, 2.6], target: [0, 1.0, 1.4] },
+    walk: 2.2,
+  },
 } as const satisfies Record<string, LookdevShot>;
+
+/** Turn an `orbit` offset in a player's frame into a world position. */
+export function orbitPoint(
+  player: { x: number; y: number; z: number; yaw: number },
+  [right, up, forward]: readonly [number, number, number],
+): [number, number, number] {
+  const fx = -Math.sin(player.yaw);
+  const fz = -Math.cos(player.yaw);
+  // Right of a player facing (fx, fz) is (-fz, fx).
+  return [
+    player.x - fz * right + fx * forward,
+    player.y + up,
+    player.z + fx * right + fz * forward,
+  ];
+}
 
 export type ShotName = keyof typeof SHOTS;
 

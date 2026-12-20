@@ -69,6 +69,9 @@ deadfall. The server sends only the seed; every client generates the same terrai
 Each ring has its own night air (fog colour and density, cloud and moonlight, defined with the
 zone in `packages/content`), blended as you walk between rings. The graphics presets and what
 each one turns on are documented in [`docs/quality-presets.md`](docs/quality-presets.md).
+The camp has a flickering campfire with embers. Every player holds a flashlight in their right
+hand, raised to aim the beam (F switches yours). Lights are drawn under a per-preset light budget
+(ADR 0019).
 
 ### Look-dev scene (dev only)
 
@@ -79,7 +82,10 @@ the panel. `?shot=wide|fire|hollowman|flashlight` frames the reference shots. Wi
 running, `pnpm --filter @fch/client lookdev:shots` re-captures them into `docs/screenshots/lookdev/`.
 `?zone=<zone>` (e.g. `drowned-hollow`) and `?phase=dusk|night|dawn` dress the camp in a ring's
 fog, cloud and moonlight and a time of night; `pnpm --filter @fch/client atmosphere:shots`
-captures the preset, zone and phase comparisons into `docs/screenshots/atmosphere/`. The scene is
+captures the preset, zone and phase comparisons into `docs/screenshots/atmosphere/`.
+`?body=masculine|feminine` picks the body frame, and `?shot=heldClose|heldMid|heldWalk` frames the
+held flashlight; `pnpm --filter @fch/client lighting:shots -- after` captures the lighting set
+(with draw-call and shader-program counts) into `docs/screenshots/lighting/after/`. The scene is
 excluded from production builds.
 
 ### Prototype demo video (dev only)
@@ -100,6 +106,7 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | W A S D           | Move                                        |
 | Shift / Space / C | Sprint / Jump / Crouch                      |
 | V                 | Swap camera shoulder                        |
+| F                 | Flashlight on/off                           |
 | Esc               | Release the pointer                         |
 
 ## Running the game server

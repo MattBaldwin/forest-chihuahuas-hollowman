@@ -1,8 +1,9 @@
-import { DEFAULT_APPEARANCE, SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
+import { DEFAULT_APPEARANCE, INPUT_BUTTON, SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
 import { RingMap, worldColliders } from '@fch/worldgen';
-import { PointLight, Scene } from 'three';
+import { Group, Scene, Vector3 } from 'three';
 import type { GLTF } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
+import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import {
   type LoadedPlayerRigs,
@@ -12,6 +13,8 @@ import {
 } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
 import { DynamicResolution } from '../engine/dynamic-resolution';
+import { CampfireView } from '../engine/lighting/campfire-view';
+import { type PointSource, SceneLighting } from '../engine/lighting/scene-lighting';
 import { Atmosphere } from '../engine/look/atmosphere';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
@@ -51,6 +54,18 @@ export function createGameScene({
   let stopResize = () => {};
   let rigs: LoadedPlayerRigs | null = null;
   let atmosphere: Atmosphere | null = null;
+  // Campfire, flashlights and lanterns under the preset's light budget (#28).
+  let lighting: SceneLighting | null = null;
+  let campfire: CampfireView | null = null;
+  let fire: PointSource | null = null;
+  const flashlights = new Map<EntityId, PlayerFlashlight>();
+  // The local flashlight's switch. Presentation only until the sim owns light sources and
+  // battery (#32); remote players' flashlights show as on until then.
+  let localFlashlightOn = true;
+  let prevButtons = 0;
+  let time = 0;
+  const aim = new Vector3();
+  const aimPoint = new Vector3();
   // Native resolution, dropping only while frames miss the budget (`?dynres=0` pins it, for captures).
   const dynres =
     new URLSearchParams(location.search).get('dynres') === '0'
@@ -62,6 +77,8 @@ export function createGameScene({
     for (const id of removed) {
       views.get(id)?.dispose();
       views.delete(id);
+      flashlights.get(id)?.dispose();
+      flashlights.delete(id);
     }
     // Views wait for the rig; load() syncs every entity once it is ready.
     if (!rigs) return;
@@ -77,6 +94,9 @@ export function createGameScene({
       atmosphere?.applyTo(view.root);
       scene.add(view.root);
       views.set(id, view);
+      // Every player holds a flashlight; only the local one casts shadows.
+      if (lighting)
+        flashlights.set(id, new PlayerFlashlight(lighting, id === session?.welcome?.entityId));
     }
   }
 
@@ -125,9 +145,18 @@ export function createGameScene({
         zones: zoneDefs,
         ringRadius: (x, z) => rings.ringRadius(x, z),
       });
-      // The camp's fire sits at the centre of the rings. Until the campfire exists (#28) it gives
-      // no amber, but the moon's shadows still firm up with distance from it.
-      atmosphere.setFire({ x: 0, y: terrain.heightAt(0, 0), z: 0 }, atmosphere.look.fire.radius, 0);
+      // The camp's fire sits at the centre of the rings. Its light radius is the look's tier 1
+      // value until the sim models fuel and light (#32), which will drive `radius`/`strength`.
+      const fx = new Group();
+      fx.name = 'lighting';
+      scene.add(fx);
+      lighting = new SceneLighting(fx, { quality, groundAt: (x, z) => terrain.heightAt(x, z) });
+      const groundY = terrain.heightAt(0, 0);
+      campfire = new CampfireView('camp-fire');
+      campfire.root.position.set(0, groundY, 0);
+      scene.add(campfire.root);
+      fire = lighting.addFire({ x: 0, y: groundY + 1.0, z: 0 }, atmosphere.look.fire.radius);
+      atmosphere.setFire({ x: 0, y: groundY, z: 0 }, fire.radius, 1);
 
       const [lantern, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
@@ -138,12 +167,13 @@ export function createGameScene({
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
       scene.add(lantern.scene);
-      const lanternLight = new PointLight('#ffb15c', 4, 8, 2);
-      lanternLight.position.set(1.5, terrain.heightAt(1.5, -1.5) + 2.2, -0.9);
-      scene.add(lanternLight);
+      // The lantern's light hangs from the post's arm (offset in the model's own units).
+      lantern.scene.updateMatrixWorld(true);
+      lighting.attach(lantern.scene, 'LANTERN', { offset: { x: 0, y: 2.2 / 0.12, z: 0.6 / 0.12 } });
 
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
+      lighting.warmUp(renderer.three, scene, camera.camera);
       stopResize = renderer.onResize((w, h) => {
         camera.setAspect(w / h);
         atmosphere?.setSize(w, h);
@@ -158,7 +188,14 @@ export function createGameScene({
       if (!input || !session) return;
       // Sample one input per client tick and send it with any unacknowledged ones.
       const ticks = Math.min(clock.advance(dt), 5);
-      for (let i = 0; i < ticks; i++) session.sendInput(input.sample(session.mirror.tick + 1));
+      for (let i = 0; i < ticks; i++) {
+        const cmd = input.sample(session.mirror.tick + 1);
+        const pressed = cmd.buttons & ~prevButtons;
+        if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
+        prevButtons = cmd.buttons;
+        session.sendInput(cmd);
+      }
+      time += dt;
 
       const localId = session.welcome?.entityId;
       let focus: { x: number; z: number } | null = null;
@@ -187,8 +224,29 @@ export function createGameScene({
           const { look, aiming, shoulder } = input.state;
           camera.update({ focus: t, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder }, dt);
         }
+        const flashlight = flashlights.get(id);
+        if (flashlight) {
+          if (id === localId) {
+            // The local beam points at what the crosshair is on (20 m out along the view).
+            flashlight.on = localFlashlightOn;
+            camera.camera.getWorldDirection(aimPoint);
+            aimPoint.multiplyScalar(20).add(camera.camera.position);
+            aim.copy(aimPoint).sub(flashlight.lensPosition).normalize();
+            if (!Number.isFinite(aim.x) || flashlight.lensPosition.lengthSq() === 0)
+              aimFromYawPitch(t.yaw, input.state.look.pitch, aim);
+          } else {
+            aimFromYawPitch(t.yaw, session.mirror.get(id)?.player?.pitch ?? 0, aim);
+          }
+          flashlight.update(view.root, aim, t.yaw, dt);
+        }
       }
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
+      if (lighting && atmosphere && fire && campfire) {
+        fire.radius = atmosphere.look.fire.radius;
+        lighting.update(atmosphere.look, time, camera.camera.position);
+        campfire.update(time, fire.level, renderer.three.getPixelRatio());
+        atmosphere.setFire(fire.position, fire.radius, fire.level);
+      }
       if (atmosphere) {
         atmosphere.update(dt, focus ?? { x: 0, z: 0 }, camera.camera.position);
         atmosphere.render(dt);
@@ -207,6 +265,16 @@ export function createGameScene({
       session = null;
       for (const view of views.values()) view.dispose();
       views.clear();
+      for (const f of flashlights.values()) f.dispose();
+      flashlights.clear();
+      campfire?.dispose();
+      campfire = null;
+      lighting?.dispose();
+      lighting = null;
+      fire = null;
+      time = 0;
+      prevButtons = 0;
+      localFlashlightOn = true;
       assets.release(LANTERN);
       releasePlayerRigs(assets);
       rigs = null;

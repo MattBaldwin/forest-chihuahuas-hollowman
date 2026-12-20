@@ -1,0 +1,65 @@
+# ADR 0019: A fixed light pool under a per-preset budget, and a held flashlight
+
+- Status: accepted
+- Issue: #28
+
+## Context
+
+Light is safety and a weapon, so the campfire, flashlights, torches and lanterns must look central.
+They must also fit the performance budgets (bible Non-Negotiable 9). The supervisor's audit (#156,
+#160) found that every flashlight cast shadows, that the fire was a shadowed point light (six cube
+faces), and that each change in light count compiled a new shader variant. three.js bakes the
+number of lights of each type, the shadowed ones and the spot-light maps into every lit program,
+and it leaves invisible lights out of that count. The owner's feedback on the #132 demo asked for
+two things: the player visibly holds the flashlight (on both body frames and on remote players),
+and the beam has no "dancing lights".
+
+## Decision
+
+1. **One fixed light pool per scene** (`engine/lighting/scene-lighting.ts`). `LIGHT_BUDGETS`
+   (`engine/lighting/light-budget.ts`, keyed by preset, with `QUALITY_PRESETS` left untouched) sets
+   the number of shadowed and plain spot and point lights. They are created once and stay
+   visible. Unused slots get zero intensity, and an unused shadowed slot sets
+   `shadow.autoUpdate = false`, so it stops re-rendering its map. Every spot keeps the same cookie
+   map. The light count, the shadowed count and the spot-map count never change in play, so no
+   program compiles when a player joins or switches a flashlight.
+2. **A budget planner gives the slots out by distance** (pure, allocation-free, unit tested). Each
+   source is ranked by its distance from the camera to the edge of its light. The local flashlight
+   is pinned first, and a holder keeps its slot unless another source is closer by 3 m or more.
+   Only the local flashlight may take a shadowed spot slot. Point sources that allow shadows take
+   the shadowed point slots: the fire on High, plus the nearest torch or lantern on Ultra.
+   |                                        | Low | Medium | High | Ultra |
+   | -------------------------------------- | --- | ------ | ---- | ----- |
+   | Shadowed spot (local flashlight)       | 0   | 1      | 1    | 1     |
+   | Plain spots (remote flashlights)       | 3   | 3      | 4    | 6     |
+   | Shadowed points (fire, then a torch)   | 0   | 0      | 1    | 2     |
+   | Plain points (fire, torches, lanterns) | 2   | 3      | 3    | 4     |
+3. **Fakes beyond the cap.** Every flashlight draws a static, additive, volumetric-looking cone
+   (one draw call, no texture or noise). A flashlight with no real light also draws a soft pool
+   where its beam meets the ground. Torches and the fire keep their emissive flames.
+4. **A static cookie.** `cookieProfile` is a soft hotspot over a smooth falloff that never
+   brightens outwards (tested), with no smudges or rings. The dust motes are removed (bible
+   decision of 2026-12-20).
+5. **The held flashlight is a pose layer, not a rig change**
+   (`characters/flashlight-hold.ts`). After the mixer poses the skeleton, a two-bone IK raises the
+   right arm towards the aim, the hand turns so the barrel points along the aim with the thumb on
+   top, and the fingers close round the barrel. All of it blends over locomotion by a weight that
+   eases in when the light is on and out when it is off. It finds the bones by name on the shared
+   skeleton, so it works on both body frames and on any player, and it re-binds on a body-frame
+   change. The flashlight model is parented to `Hand.R`, and the beam starts at its lens.
+   `characters/*` gained two new files and no edits, which keeps it clear of #151.
+6. **Presentation only.** Fire radius and strength, and whether each flashlight is on, will come
+   from the sim's light sources (#32). Until then the fire uses the look's tier 1 radius at full
+   strength, the local F key switches the local beam on the client only, and remote flashlights
+   show as on.
+
+## Consequences
+
+- Adding a light source never changes the shader set. Raising a preset's light budget does
+  change it, but only when the scene is built.
+- Each pooled light costs fill rate on every lit fragment, even when it is dark. That is why the
+  plain pools are small and the fakes carry the rest.
+- #160 can build on the planner (for example, baked fire shadows or a shared menu and game light
+  rig) without changing who owns the slots.
+- #155 (equipped items) should use `FlashlightHold`'s approach, a hand socket plus an aim pose,
+  for held lights such as a torch.

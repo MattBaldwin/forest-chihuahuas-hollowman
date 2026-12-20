@@ -1,0 +1,340 @@
+import { Bone, Group, Object3D, Scene, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { FlashlightHold, solveTwoBone } from '../src/characters/flashlight-hold';
+import { aimFromYawPitch } from '../src/characters/player-flashlight';
+import { beamGroundHit, cookieProfile } from '../src/engine/lighting/flashlight-beam';
+import { createFlashlightModel } from '../src/engine/lighting/flashlight-model';
+import {
+  LIGHT_BUDGETS,
+  type LightRequest,
+  LightPlanner,
+  SLOT_HYSTERESIS,
+} from '../src/engine/lighting/light-budget';
+import { SceneLighting } from '../src/engine/lighting/scene-lighting';
+import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
+import { QUALITY_LEVELS, QUALITY_PRESETS } from '../src/engine/quality';
+
+function req(over: Partial<LightRequest>): LightRequest {
+  return {
+    shape: 'SPOT',
+    on: true,
+    wantsShadow: false,
+    pinned: false,
+    x: 0,
+    y: 0,
+    z: 0,
+    radius: 0,
+    slot: -1,
+    shadowed: false,
+    ...over,
+  };
+}
+
+describe('light budget', () => {
+  it('matches the audit: shadow casters per preset, fire shadow High/Ultra only', () => {
+    expect(LIGHT_BUDGETS.LOW.spotShadowed + LIGHT_BUDGETS.LOW.pointShadowed).toBe(0);
+    expect(LIGHT_BUDGETS.MEDIUM.spotShadowed).toBe(1);
+    expect(LIGHT_BUDGETS.MEDIUM.pointShadowed).toBe(0);
+    expect(LIGHT_BUDGETS.HIGH.pointShadowed).toBe(1);
+    expect(LIGHT_BUDGETS.ULTRA.pointShadowed).toBe(2);
+    for (const level of QUALITY_LEVELS)
+      expect(LIGHT_BUDGETS[level].spotShadowed).toBeLessThanOrEqual(1);
+  });
+
+  it('gives the local flashlight the shadowed slot and remote ones the nearest plain slots', () => {
+    const planner = new LightPlanner({ spotShadowed: 1, spot: 2, pointShadowed: 0, point: 0 });
+    const local = req({ pinned: true, wantsShadow: true, z: 50 });
+    const far = req({ z: 30 });
+    const near = req({ z: 5 });
+    const mid = req({ z: 10 });
+    planner.plan([far, local, near, mid], 0, 0, 0);
+    expect(local).toMatchObject({ slot: 0, shadowed: true });
+    expect(near).toMatchObject({ slot: 1, shadowed: false });
+    expect(mid).toMatchObject({ slot: 2, shadowed: false });
+    expect(far.slot).toBe(-1);
+  });
+
+  it('never shadows a remote flashlight, even with a free shadowed slot', () => {
+    const planner = new LightPlanner({ spotShadowed: 1, spot: 1, pointShadowed: 0, point: 0 });
+    const remote = req({ z: 1 });
+    planner.plan([remote], 0, 0, 0);
+    expect(remote).toMatchObject({ slot: 1, shadowed: false });
+  });
+
+  it('ranks point lights by distance to the edge of their light, and skips lights that are off', () => {
+    const planner = new LightPlanner({ spotShadowed: 0, spot: 0, pointShadowed: 1, point: 1 });
+    const fire = req({ shape: 'POINT', wantsShadow: true, z: 12, radius: 9 }); // edge 3 m away
+    const lantern = req({ shape: 'POINT', wantsShadow: true, z: 6, radius: 4 }); // edge 2 m away
+    const torch = req({ shape: 'POINT', wantsShadow: true, z: 1, radius: 8, on: false });
+    planner.plan([fire, lantern, torch], 0, 0, 0);
+    expect(lantern).toMatchObject({ slot: 0, shadowed: true });
+    expect(fire).toMatchObject({ slot: 1, shadowed: false });
+    expect(torch.slot).toBe(-1);
+  });
+
+  it('keeps a slot through small changes (hysteresis)', () => {
+    const planner = new LightPlanner({ spotShadowed: 0, spot: 1, pointShadowed: 0, point: 0 });
+    const a = req({ z: 10 });
+    const b = req({ z: 11 });
+    planner.plan([a, b], 0, 0, 0);
+    expect(a.slot).toBe(0);
+    b.z = 10 - SLOT_HYSTERESIS + 1; // closer, but not by enough to take the slot
+    planner.plan([a, b], 0, 0, 0);
+    expect(a.slot).toBe(0);
+    b.z = 10 - SLOT_HYSTERESIS - 1;
+    planner.plan([a, b], 0, 0, 0);
+    expect(b.slot).toBe(0);
+    expect(a.slot).toBe(-1);
+  });
+});
+
+describe('SceneLighting', () => {
+  const lightCount = (scene: Scene) => {
+    let spots = 0;
+    let points = 0;
+    let shadows = 0;
+    scene.traverse((o) => {
+      const l = o as { isSpotLight?: boolean; isPointLight?: boolean; castShadow?: boolean };
+      if (l.isSpotLight) spots++;
+      if (l.isPointLight) points++;
+      if ((l.isSpotLight || l.isPointLight) && l.castShadow && o.visible) shadows++;
+    });
+    return { spots, points, shadows };
+  };
+
+  it('keeps the same lights, all visible, as players join and switch flashlights', () => {
+    for (const level of QUALITY_LEVELS) {
+      const scene = new Scene();
+      const lighting = new SceneLighting(scene, { quality: QUALITY_PRESETS[level] });
+      const before = lightCount(scene);
+      const budget = LIGHT_BUDGETS[level];
+      expect(before.spots).toBe(budget.spot + budget.spotShadowed);
+      expect(before.points).toBe(budget.point + budget.pointShadowed);
+      lighting.addFire({ x: 0, y: 1, z: 0 }, 9);
+      const local = lighting.addFlashlight(true);
+      const remotes = Array.from({ length: 9 }, () => lighting.addFlashlight(false));
+      remotes.forEach((r, i) => r.aim(new Vector3(i * 2, 1, 0), new Vector3(0, 0, -1)));
+      const viewer = new Vector3(0, 2, 5);
+      lighting.update(DEFAULT_LOOK, 0, viewer);
+      local.on = false;
+      lighting.update(DEFAULT_LOOK, 0.1, viewer);
+      expect(lightCount(scene)).toEqual(before);
+      scene.traverse((o) => expect(o.visible || !(o as { isLight?: boolean }).isLight).toBe(true));
+      // Every flashlight still shows its cone; beyond the cap, only fakes.
+      const { real, fake } = lighting.counts();
+      expect(real + fake).toBe(1 + 9); // fire + 9 remotes on (local is off)
+      expect(fake).toBe(Math.max(0, 9 - budget.spot));
+      lighting.dispose();
+    }
+  });
+
+  it('only shadows the local flashlight, and the fire only on High and Ultra', () => {
+    for (const level of QUALITY_LEVELS) {
+      const scene = new Scene();
+      const lighting = new SceneLighting(scene, { quality: QUALITY_PRESETS[level] });
+      const fire = lighting.addFire({ x: 0, y: 1, z: 0 }, 9);
+      const local = lighting.addFlashlight(true);
+      const remote = lighting.addFlashlight(false);
+      local.aim(new Vector3(0, 1, 2), new Vector3(0, 0, -1));
+      remote.aim(new Vector3(1, 1, 2), new Vector3(0, 0, -1));
+      lighting.update(DEFAULT_LOOK, 0, new Vector3(0, 2, 4));
+      expect(remote.request.shadowed).toBe(false);
+      expect(local.request.shadowed).toBe(QUALITY_PRESETS[level].shadows);
+      expect(fire.request.shadowed).toBe(level === 'HIGH' || level === 'ULTRA');
+      // The lit shadowed spot is the local flashlight, at its lens.
+      const lit = lighting.spots.find((s) => s.intensity > 0 && s.castShadow);
+      if (QUALITY_PRESETS[level].shadows) expect(lit?.position.toArray()).toEqual([0, 1, 2]);
+      lighting.dispose();
+    }
+  });
+
+  it('stops re-rendering an unused shadow map and lays a fake pool for unlit remote beams', () => {
+    const scene = new Scene();
+    const lighting = new SceneLighting(scene, {
+      quality: QUALITY_PRESETS.MEDIUM,
+      groundAt: () => 0,
+      budget: { spotShadowed: 1, spot: 0, pointShadowed: 0, point: 1 },
+    });
+    const local = lighting.addFlashlight(true);
+    const remote = lighting.addFlashlight(false);
+    remote.aim(new Vector3(0, 1.3, 0), new Vector3(0, -0.4, -1).normalize());
+    local.on = false;
+    lighting.update(DEFAULT_LOOK, 0, new Vector3());
+    expect(lighting.spots[0]!.shadow.autoUpdate).toBe(false);
+    expect(remote.real).toBe(false);
+    expect(remote.beam.pool.visible).toBe(true);
+    expect(remote.beam.pool.position.y).toBeCloseTo(0.03, 2);
+    expect(remote.beam.cone.visible).toBe(true);
+    local.on = true;
+    lighting.update(DEFAULT_LOOK, 0, new Vector3());
+    expect(lighting.spots[0]!.shadow.autoUpdate).toBe(true);
+    lighting.dispose();
+  });
+
+  it('attaches a lantern to an object and follows it', () => {
+    const scene = new Scene();
+    const lighting = new SceneLighting(scene, { quality: QUALITY_PRESETS.MEDIUM });
+    const prop = new Object3D();
+    scene.add(prop);
+    const lantern = lighting.attach(prop, 'LANTERN', { offset: { x: 0, y: 2, z: 0 } });
+    prop.position.set(5, 0, 3);
+    prop.updateMatrixWorld();
+    lighting.update(DEFAULT_LOOK, 1, new Vector3(5, 1, 5));
+    expect(lantern.position.toArray()).toEqual([5, 2, 3]);
+    const lit = lighting.points.find((p) => p.intensity > 0)!;
+    expect(lit.position.toArray()).toEqual([5, 2, 3]);
+    lantern.strength = 0;
+    lighting.update(DEFAULT_LOOK, 1, new Vector3(5, 1, 5));
+    expect(lighting.points.every((p) => p.intensity === 0)).toBe(true);
+    lighting.dispose();
+  });
+
+  it('flickers the fire around its signed-off intensity', () => {
+    const lighting = new SceneLighting(new Scene(), { quality: QUALITY_PRESETS.LOW });
+    const fire = lighting.addFire({ x: 0, y: 1, z: 0 }, 9);
+    const levels: number[] = [];
+    for (let t = 0; t < 10; t += 0.05) {
+      lighting.update(DEFAULT_LOOK, t, new Vector3(0, 1, 3));
+      levels.push(fire.level);
+    }
+    expect(Math.min(...levels)).toBeGreaterThan(0.7);
+    expect(Math.max(...levels)).toBeLessThan(1.3);
+    expect(Math.max(...levels) - Math.min(...levels)).toBeGreaterThan(0.1);
+    lighting.dispose();
+  });
+});
+
+describe('flashlight cookie', () => {
+  it('is a static soft hotspot that never brightens outwards (no rings or speckles)', () => {
+    expect(cookieProfile(0)).toBeCloseTo(1, 5);
+    expect(cookieProfile(1)).toBe(0);
+    let prev = Infinity;
+    for (let r = 0; r <= 1; r += 0.01) {
+      const v = cookieProfile(r);
+      expect(v).toBeLessThanOrEqual(prev + 1e-9);
+      prev = v;
+    }
+  });
+});
+
+describe('beamGroundHit', () => {
+  it('finds where a downward beam meets the ground, and misses an upward one', () => {
+    const out = new Vector3();
+    const hit = beamGroundHit(
+      new Vector3(0, 2, 0),
+      new Vector3(0, -1, -1).normalize(),
+      20,
+      () => 0,
+      out,
+    );
+    expect(hit).not.toBeNull();
+    expect(out.z).toBeCloseTo(-2, 1);
+    expect(out.y).toBe(0);
+    expect(beamGroundHit(new Vector3(0, 2, 0), new Vector3(0, 1, 0), 20, () => 0, out)).toBeNull();
+  });
+});
+
+describe('solveTwoBone', () => {
+  it('reaches a reachable target with the given bone lengths, elbow towards the pole', () => {
+    const elbow = new Vector3();
+    const wrist = new Vector3();
+    const root = new Vector3(0, 1.4, 0);
+    const target = new Vector3(0.1, 1.1, -0.4);
+    solveTwoBone(root, 0.3, 0.27, target, new Vector3(0, -1, 0), elbow, wrist);
+    expect(wrist.distanceTo(target)).toBeLessThan(1e-6);
+    expect(elbow.distanceTo(root)).toBeCloseTo(0.3, 6);
+    expect(elbow.distanceTo(wrist)).toBeCloseTo(0.27, 6);
+    expect(elbow.y).toBeLessThan((root.y + wrist.y) / 2);
+  });
+
+  it('stretches towards an unreachable target without exceeding the chain', () => {
+    const elbow = new Vector3();
+    const wrist = new Vector3();
+    solveTwoBone(
+      new Vector3(),
+      0.3,
+      0.3,
+      new Vector3(0, 0, -5),
+      new Vector3(0, -1, 0),
+      elbow,
+      wrist,
+    );
+    expect(wrist.length()).toBeLessThanOrEqual(0.6);
+    expect(wrist.z).toBeLessThan(-0.59);
+  });
+});
+
+/** A minimal right arm with the shared skeleton's (sanitised) bone names, along +X. */
+function makeArm(): { body: Group; hand: Bone } {
+  const body = new Group();
+  const chest = new Bone();
+  chest.position.set(0, 1.4, 0);
+  const named = (name: string, x: number, y = 0, z = 0) => {
+    const b = new Bone();
+    b.name = name;
+    b.position.set(x, y, z);
+    return b;
+  };
+  const upper = named('UpperArmR', -0.18);
+  const fore = named('LowerArmR', 0, -0.3);
+  const hand = named('HandR', 0, -0.27);
+  fore.add(hand);
+  upper.add(fore);
+  chest.add(upper);
+  body.add(chest);
+  // Hand frame: fingers along -Y, index towards -Z, pinky +Z, thumb on the palm side (-X).
+  for (const f of ['Index', 'Middle', 'Ring', 'Pinky']) {
+    const z = { Index: -0.03, Middle: -0.01, Ring: 0.01, Pinky: 0.03 }[f]!;
+    const b2 = named(`${f}2R`, 0, -0.09, z);
+    const b3 = named(`${f}3R`, 0, -0.03);
+    b2.add(b3);
+    hand.add(b2);
+  }
+  const thumb = named('Thumb2R', -0.02, -0.03, -0.03);
+  hand.add(thumb);
+  return { body, hand };
+}
+
+describe('FlashlightHold', () => {
+  it('puts the flashlight in the hand and aims the beam where asked', () => {
+    const { body, hand } = makeArm();
+    const hold = new FlashlightHold(createFlashlightModel());
+    hold.bind(body);
+    expect(hold.bound).toBe(true);
+    expect(hold.model.root.parent).toBe(hand);
+    const aim = aimFromYawPitch(0, 0.1, new Vector3());
+    const lens = new Vector3();
+    const beam = new Vector3();
+    for (let i = 0; i < 120; i++) hold.update(aim, 0, true, 1 / 60, lens, beam);
+    expect(hold.weight).toBeGreaterThan(0.99);
+    expect(beam.angleTo(aim)).toBeLessThan(0.02);
+    // The lens is at the front of the flashlight, out in front of the shoulder.
+    const handPos = hand.getWorldPosition(new Vector3());
+    expect(lens.distanceTo(handPos)).toBeLessThan(0.25);
+    expect(lens.z).toBeLessThan(-0.15);
+  });
+
+  it('lowers the arm when switched off but keeps the flashlight in hand', () => {
+    const { body, hand } = makeArm();
+    const hold = new FlashlightHold(createFlashlightModel());
+    hold.bind(body);
+    const aim = new Vector3(0, 0, -1);
+    const lens = new Vector3();
+    const beam = new Vector3();
+    for (let i = 0; i < 120; i++) hold.update(aim, 0, false, 1 / 60, lens, beam);
+    expect(hold.weight).toBeLessThan(0.01);
+    expect(hold.model.root.parent).toBe(hand);
+  });
+
+  it('re-binds to a new body (a body-frame change) and ignores bodies without the bones', () => {
+    const hold = new FlashlightHold(createFlashlightModel());
+    const a = makeArm();
+    const b = makeArm();
+    hold.bind(a.body);
+    hold.bind(b.body);
+    expect(hold.model.root.parent).toBe(b.hand);
+    hold.bind(new Group());
+    expect(hold.bound).toBe(false);
+    expect(hold.model.root.parent).toBeNull();
+  });
+});

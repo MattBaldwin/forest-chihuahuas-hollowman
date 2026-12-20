@@ -72,7 +72,8 @@ export class StatsOverlay {
     const fps = this.counter.frame(dt);
     if (!this.visible) return;
     const { calls, triangles } = renderer.info.render;
-    const text = `${fps.toFixed(0)} fps\n${calls} draw calls\n${triangles.toLocaleString('en-US')} tris${extra ? `\n${extra}` : ''}`;
+    const programs = renderer.info.programs?.length ?? 0;
+    const text = `${fps.toFixed(0)} fps\n${calls} draw calls\n${triangles.toLocaleString('en-US')} tris\n${programs} shader programs${extra ? `\n${extra}` : ''}`;
     if (text !== this.lastText) {
       this.el.textContent = text;
       this.lastText = text;

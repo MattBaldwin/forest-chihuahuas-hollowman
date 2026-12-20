@@ -22,8 +22,24 @@ or with `?quality=low|medium|high|ultra`.
 | Film grain, vignette                | on               | on               | on             | on             |
 | Sky (gradient, clouds, moon, stars) | on               | on               | on             | on             |
 
-Point-light (fire, torch) and flashlight shadow sizes are derived from the shadow map size by the
-lighting code (#28): half the moon's size.
+### Local lights (#28)
+
+The campfire, flashlights, torches and lanterns are drawn through a fixed pool of lights sized per
+preset (`apps/client/src/engine/lighting/light-budget.ts`; see ADR 0019). The pool never changes
+during play, so no shader variant compiles when players join or switch a flashlight on. Sources
+beyond the pool show only their fakes: the beam cone, a soft ground pool, and the flames.
+
+| Light pool                               | Low | Medium | High | Ultra |
+| ---------------------------------------- | --- | ------ | ---- | ----- |
+| Local flashlight casts shadows           | no  | yes    | yes  | yes   |
+| Remote flashlights with a real spot      | 3   | 3      | 4    | 6     |
+| Campfire casts shadows                   | no  | no     | yes  | yes   |
+| Nearest torch or lantern casts shadows   | no  | no     | no   | yes   |
+| Plain point lights (fire, torches, etc.) | 2   | 3      | 3    | 4     |
+
+Remote flashlights never cast shadows. Spot and point shadow maps are half the moon's size, and at
+least 256. The F3 overlay counts the whole frame (shadow maps, scene and every post pass) and also
+shows the number of shader programs.
 
 ### Why these choices
 

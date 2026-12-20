@@ -126,7 +126,10 @@ async function boot(): Promise<void> {
   };
   setTimeout(prepareSinglePlayer, 0);
 
+  // Count the whole frame (shadow maps, scene and every post pass), not just the last pass.
+  renderer.three.info.autoReset = false;
   const loop = new RenderLoop(({ dt, now }) => {
+    renderer.three.info.reset();
     scenes.frame({ dt, now });
     stats.update(dt, renderer.three, `${preset.level} · ${store.getState().scene}`);
   });

@@ -1,0 +1,66 @@
+import { type Object3D, Vector3 } from 'three';
+import { createFlashlightModel } from '../engine/lighting/flashlight-model';
+import type { FlashlightSource, SceneLighting } from '../engine/lighting/scene-lighting';
+import { FlashlightHold } from './flashlight-hold';
+
+/** The unit direction for a yaw and pitch (yaw 0 faces -Z, positive pitch looks up). */
+export function aimFromYawPitch(yaw: number, pitch: number, out: Vector3): Vector3 {
+  const c = Math.cos(pitch);
+  return out.set(-Math.sin(yaw) * c, Math.sin(pitch), -Math.cos(yaw) * c);
+}
+
+/**
+ * A player's flashlight, end to end: the model in their hand, the arm holding it up, and the
+ * light and beam leaving the lens. The same for the local player and remote ones; only the local
+ * one is `local` (shadowed, always a real light).
+ */
+export class PlayerFlashlight {
+  readonly hold = new FlashlightHold(createFlashlightModel());
+  readonly source: FlashlightSource;
+  private readonly lighting: SceneLighting;
+  private readonly lens = new Vector3();
+  private readonly dir = new Vector3();
+
+  constructor(lighting: SceneLighting, local: boolean) {
+    this.lighting = lighting;
+    this.source = lighting.addFlashlight(local);
+  }
+
+  get on(): boolean {
+    return this.source.on;
+  }
+
+  set on(value: boolean) {
+    this.source.on = value;
+  }
+
+  /**
+   * After the character's animation update: pose the hold and aim the light. `root` is the
+   * character's root (a `PlayerView.root`); its first child is the current body, so a body
+   * swap re-binds. `aim` is the unit direction to point the beam; `yaw` the body's facing.
+   */
+  update(root: Object3D, aim: Vector3, yaw: number, dt: number): void {
+    const body = root.children[0];
+    if (body) this.hold.bind(body);
+    this.hold.update(aim, yaw, this.source.on, dt, this.lens, this.dir);
+    if (!this.hold.bound) {
+      // A body without the hold bones: shine from chest height so the light still works.
+      root.getWorldPosition(this.lens);
+      this.lens.y += 1.3;
+      this.lens.addScaledVector(aim, 0.4);
+      this.dir.copy(aim);
+    }
+    this.hold.model.setGlow(this.source.on ? 1 : 0);
+    this.source.aim(this.lens, this.dir);
+  }
+
+  /** Where the beam starts (the lens) this frame. */
+  get lensPosition(): Vector3 {
+    return this.lens;
+  }
+
+  dispose(): void {
+    this.lighting.remove(this.source);
+    this.hold.dispose();
+  }
+}
