@@ -1,5 +1,5 @@
 /**
- * Performance budgets per quality preset (#156, ADR 0021, `docs/performance.md`). Bible
+ * Performance budgets per quality preset (#156, ADR 0022, `docs/performance.md`). Bible
  * Non-Negotiables 9–11 set the targets; these numbers split them into counters we can measure
  * every frame (the stats overlay colours each value against them) and gate in CI (the
  * deterministic ones: draw calls, triangles, programs, GPU memory, bytes, sim tick time).
@@ -40,7 +40,7 @@ export interface FrameBudget {
 
 const MB = 1024 * 1024;
 
-/** Per preset, at 1080p. Agent's choice in #156 from the issue's proposal; see ADR 0021. */
+/** Per preset, at 1080p. Agent's choice in #156 from the issue's proposal; see ADR 0022. */
 export const FRAME_BUDGETS: Readonly<Record<QualityLevel, FrameBudget>> = {
   LOW: {
     frameMs: 1000 / 30,

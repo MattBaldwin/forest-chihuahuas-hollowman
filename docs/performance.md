@@ -1,6 +1,6 @@
 # Performance
 
-How we keep the game inside bible Non-Negotiables 9–11 as the graphics scale up (#156, ADR 0021):
+How we keep the game inside bible Non-Negotiables 9–11 as the graphics scale up (#156, ADR 0022):
 the budget per quality preset, how to read the stats overlay, the hands-free benchmark, and what CI
 gates. The budget numbers live in `apps/client/src/engine/perf/budgets.ts`; keep this page in step.
 

@@ -1,4 +1,4 @@
-# ADR 0021: Performance budgets per preset, measured in game and gated in CI
+# ADR 0022: Performance budgets per preset, measured in game and gated in CI
 
 - Status: accepted
 - Issue: #156
