@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "content:validate": "tsx src/cli/validate.ts",
-    "content:index": "tsx scripts/content-index.ts"
+    "content:index": "tsx scripts/content-index.ts",
+    "content:docs": "tsx scripts/chihuahua-docs.ts"
   },
   "dependencies": {
     "@fch/protocol": "workspace:*",
