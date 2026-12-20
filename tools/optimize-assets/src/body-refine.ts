@@ -17,6 +17,7 @@ import {
   refine,
   type RefineMesh,
   type RefineOptions,
+  smoothGroupBorders,
 } from './smooth-mesh';
 
 function attribute(accessor: Accessor | null, size: number, count: number): Float32Array {
@@ -75,7 +76,8 @@ export async function refineSkinnedNode(
     weights: Float32Array.from(weights),
   };
   const refined = await decimate(refine(source, opts), Math.round(before * growth), maxError);
-  const shaded = autoSmooth(refined, opts.creaseAngle);
+  // Material borders (necklines, cuffs, hems) as smooth curves, not the source's zigzag.
+  const shaded = autoSmooth(smoothGroupBorders(refined), opts.creaseAngle);
   const buffer = doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
   const acc = (type: 'VEC3' | 'VEC4' | 'SCALAR', array: Float32Array | Uint16Array | Uint32Array) =>
     doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);

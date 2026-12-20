@@ -7,6 +7,7 @@ import {
   fieldSurface,
   fitBaseHead,
   frameScale,
+  relaxNeck,
   sampleField,
   signedField,
   transferSkin,
@@ -195,5 +196,33 @@ describe('head sculpt', () => {
     expect(layer(6)).toBeLessThan(layer(5));
     expect(layer(7)).toBeLessThan(layer(9));
     expect(layer(2)).toBeGreaterThanOrEqual(layer(7));
+  });
+});
+
+describe('relaxNeck', () => {
+  it('evens out ridges below the jaw without thinning the neck, and leaves the face alone', () => {
+    const tube = uvSphere(1, 32, 16);
+    const rest = Float32Array.from(tube.positions);
+    // Rest heights: the lower half is "neck" (below `from`), the upper half "face".
+    const opts = { from: -0.2, to: 0.0, iterations: 10 };
+    const ridged = Float32Array.from(tube.positions);
+    for (let i = 0; i < ridged.length / 3; i++) {
+      const bump = i % 2 ? 1.08 : 0.92;
+      ridged[i * 3] = ridged[i * 3]! * bump;
+      ridged[i * 3 + 2] = ridged[i * 3 + 2]! * bump;
+    }
+    const face = ridged.slice();
+    relaxNeck(ridged, tube.indices, rest, opts);
+    const radius = (a: Float32Array, i: number) => Math.hypot(a[i * 3]!, a[i * 3 + 2]!);
+    const ring = (j: number) => Array.from({ length: 32 }, (_, i) => j * 32 + i);
+    // A ring low on the sphere: ridges smaller, mean radius kept.
+    const low = ring(12);
+    const spread = (a: Float32Array) =>
+      Math.max(...low.map((i) => radius(a, i))) - Math.min(...low.map((i) => radius(a, i)));
+    expect(spread(ridged)).toBeLessThan(spread(face) * 0.5);
+    const mean = (a: Float32Array) => low.reduce((s, i) => s + radius(a, i), 0) / low.length;
+    expect(mean(ridged)).toBeGreaterThan(mean(face) * 0.93);
+    // A ring high on the sphere (face): untouched.
+    for (const i of ring(3)) expect(ridged[i * 3]).toBe(face[i * 3]);
   });
 });

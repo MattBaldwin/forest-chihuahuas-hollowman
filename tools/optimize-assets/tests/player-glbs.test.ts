@@ -25,13 +25,21 @@ describe('shipped player bodies', () => {
           .getMesh()!
           .listPrimitives()
           .map((p) => p.getMaterial()?.getName());
-        // Hair and beards carry a second primitive of alpha-tested strand shells (issue #151);
-        // the close crop and stubble are a single layer.
-        const shell = { Hair: 'HairShell', FacialHair: 'FacialHairShell', Stubble: undefined }[
+        // Scalp hair is an under-layer and alpha-tested cards, beards a base and strand shells
+        // (issue #151); the close crop and stubble are a single layer.
+        const second = { Hair: 'HairCards', FacialHair: 'FacialHairShell', Stubble: undefined }[
           slot
         ];
-        const flat = name === 'Hair_BUZZ' || !shell;
-        expect(materials, name).toEqual(flat ? [slot] : [slot, shell]);
+        const flat = name === 'Hair_BUZZ' || !second;
+        expect(materials, name).toEqual(flat ? [slot] : [slot, second]);
+        if (slot === 'Hair' && !flat) {
+          // Cards: root-to-tip and across coordinates, and a per-layer shade; the under-layer
+          // carries its hairline fade in the same second UV set.
+          for (const prim of node!.getMesh()!.listPrimitives()) {
+            expect(prim.getAttribute('TEXCOORD_1'), name).toBeTruthy();
+            expect(prim.getAttribute('COLOR_0'), name).toBeTruthy();
+          }
+        }
       }
       const stubble = doc
         .getRoot()

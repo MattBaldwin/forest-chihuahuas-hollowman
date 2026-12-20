@@ -649,6 +649,52 @@ export function browCard(
 }
 
 /** Vertex neighbours of a triangle mesh. */
+/**
+ * Where the neck is relaxed, in base-head height (below the jaw, down the extruded collar), and
+ * how hard (agent's choice, issue #151).
+ */
+export const NECK_RELAX = { from: 6.0, to: 6.22, iterations: 16 };
+
+/**
+ * Relax the fitted neck (issue #151): fitting it to the blurred field left shallow vertical
+ * ridges that caught firelight as hard creases. Taubin smoothing (a shrink step, then an inflate
+ * step) evens them out without thinning the neck; the weight fades out under the jaw, so the
+ * face is untouched. `rest` holds the base-head positions that place the band.
+ */
+export function relaxNeck(
+  positions: Float32Array,
+  indices: Uint32Array,
+  rest: Float32Array,
+  opts: { from: number; to: number; iterations: number } = NECK_RELAX,
+): void {
+  const n = positions.length / 3;
+  const neighbours = neighboursOf(n, indices);
+  const weight = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = Math.min(1, Math.max(0, (rest[i * 3 + 1]! - opts.from) / (opts.to - opts.from)));
+    weight[i] = 1 - t * t * (3 - 2 * t);
+  }
+  const step = (factor: number) => {
+    const next = Float32Array.from(positions);
+    for (let i = 0; i < n; i++) {
+      const ns = neighbours[i]!;
+      if (weight[i]! === 0 || ns.length === 0) continue;
+      for (let a = 0; a < 3; a++) {
+        let avg = 0;
+        for (const j of ns) avg += positions[j * 3 + a]!;
+        avg /= ns.length;
+        next[i * 3 + a] =
+          positions[i * 3 + a]! + factor * weight[i]! * (avg - positions[i * 3 + a]!);
+      }
+    }
+    positions.set(next);
+  };
+  for (let it = 0; it < opts.iterations; it++) {
+    step(0.5);
+    step(-0.53);
+  }
+}
+
 function neighboursOf(count: number, indices: Uint32Array): number[][] {
   const sets = Array.from({ length: count }, () => new Set<number>());
   for (let t = 0; t < indices.length; t += 3) {
@@ -1102,6 +1148,8 @@ export async function sculptHead(
     neckY - cell * 10,
     opts,
   );
+
+  relaxNeck(fitted.positions, fitted.indices, fitted.basePositions, NECK_RELAX);
 
   // Skin weights and groups from the source; reduce; shade with the full-resolution normals
   // (the reduction keeps a subset of the vertices, so each keeps its own fine normal).

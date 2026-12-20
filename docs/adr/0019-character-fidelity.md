@@ -1,4 +1,4 @@
-# ADR 0019: Player-character fidelity (smoothed meshes, CC0 base-head faces, strand hair, detail materials)
+# ADR 0019: Player-character fidelity (smoothed meshes, CC0 base-head faces, hair cards, detail materials)
 
 - Status: accepted
 - Issue: #151
@@ -24,18 +24,47 @@ hairstyle and facial hair style works on both bodies.
      and open edges stay locked;
    - reduce back to a triangle budget with meshoptimizer's attribute-aware simplifier (borders
      locked, so material seams cannot open);
+   - smooth the borders between materials (necklines, cuffs, hems) as curves: each border vertex
+     moves toward the middle of its two border neighbours, so a neckline is a clean line, not the
+     source's zigzag (it read as a torn edge at the base of the neck);
    - recompute normals with a crease angle (auto-smooth).
 
    The runtime cost is only the triangle count. Source UVs and vertex colours are dropped; the
    client never used them.
 
-2. **Hair is a closed cap, the strands and one alpha-tested shell.** Every style except the close
-   crop gets hair-flow UVs (azimuth and polar angle around the skull; triangles that cross the seam
-   get their own vertex copies). A closed cap from the cranium sits under the strands, so no scalp
-   shows between cards. A second primitive (`HairShell` / `FacialHairShell`, `alphaMode MASK`) is
-   offset along the normal. It is alpha-tested against the strand-height channel with
-   alpha-to-coverage, so the outline breaks into strands. Stubble stays one translucent layer.
-   Parts stay in one shared map for both bodies (ADR 0013), with no per-frame hair lists.
+2. **Scalp hair is cards over a smooth envelope; beards keep one shell**
+   (`tools/optimize-assets/src/hair-cards.ts`). A first pass drew the Quaternius hair volumes
+   with an alpha-tested shell. Spiky, faceted shells with streaky texture read as a helmet, and
+   shell strands hung down the forehead as dark slivers. Every scalp style except the close crop
+   is now built from its source volume (strands plus a closed cap from the cranium) like this:
+   - **Envelope.** The volume's signed distance field (unknown cells filled from the grid's
+     border inward), grown by 2 cm so thin locks survive, then blurred. Its zero level is a
+     smooth outer envelope: spikes round off into soft clumps, the gaps between strips close, and
+     the cap under the strands has no surface of its own.
+   - **Under-layer.** The volume, reduced to 800 triangles and moved onto the envelope, a little
+     below the cards (`Hair` material, opaque with alpha-to-coverage). Its second UV set's u is a
+     **hairline fade**. Only open edges that lie on the scalp, where a hairline can be seen (the
+     forehead and temples, around the ears, the nape), fade. Within 4 cm of one, the layer thins
+     out through its strand heights, so the hairline breaks into separate hairs.
+   - **Cards** (`HairCards`, `alphaMode MASK`, double-sided) fill the rest of the style's 3,200
+     triangles, about 240 cards of five segments. Each starts at a random point on the volume
+     (fixed seed) and walks down the hair's flow over the envelope: from above the crown, out and
+     down with gravity, a few degrees of random turn. It stops where it would leave the surface,
+     turn under it toward the skull, or reach the face below the brow, so no card hangs onto the
+     face. Cards are tapered (the tip 55% narrower). Each sits on its own layer 0.6 to 3 cm above
+     the envelope, deeper layers slightly darker (`COLOR_0`). The second UV set is root-to-tip
+     and across. The client alpha-tests each card against strand height: thinner toward its
+     edges and tip, every strand ending at its own length. Each card reads as a soft clump with a
+     tapered end, and the outer layers break the silhouette into strands.
+   - **Strand highlights.** Every hair kind (cards, under-layer, beards) adds Kajiya-Kay
+     highlights along the strand direction, which comes from the flow UVs' screen-space
+     derivatives: a sharp, light band shifted toward the tips and a broad, hair-tinted one shifted
+     toward the roots (`HAIR_HIGHLIGHT`). Hair gets its band of light instead of a plastic spot.
+
+   Facial hair keeps the base plus one alpha-tested shell (`FacialHairShell`). Stubble stays one
+   translucent layer. Parts stay in one shared map for both bodies (ADR 0013), with no per-frame
+   hair lists.
+
 3. **Packed detail maps + one `DetailMaterial`.** Each surface gets one 512² map:
    - RG: tangent-space normal (OpenGL convention).
    - B: roughness.
@@ -77,6 +106,8 @@ hairstyle and facial hair style works on both bodies.
      heavier brow ridge, nose, jaw and chin on the masculine face; larger eyes, fuller lips and a
      smaller nose, jaw and chin on the feminine one. (MakeHuman's own gender targets are not in
      its source repository.)
+   - **Ears** keep the base head's shape in full: the fit leaves the whole ear alone (the first
+     pass stopped short of its top, which the fit stretched into a point).
    - **Fit.** The source head (its skin, the women's crown graft and the body's neck, joined
      and blurred as a distance field) is the target. The base head is scaled by the two heads'
      frames (eyes, ears, crown, back of the skull), then each vertex moves toward the field
@@ -85,6 +116,13 @@ hairstyle and facial hair style works on both bodies.
      fitted to it still sit right, and the neck wraps the body's neck), while the face and ears
      (weight 0) keep their own detail and are carried along smoothly. The jaw line is the base
      head's own, so it has no corners.
+   - **Neck.** Below the jaw the fitted neck is Taubin-smoothed: fitting it to the blurred field
+     left shallow vertical ridges that caught firelight as hard creases. Where the body has neck
+     skin of its own (the women's open neckline), the two necks cross at one seam just above the
+     bottom of the head's neck. Above the seam the body's skin is pulled in toward the neck's
+     axis, below it the head's neck is pulled in under the body's. The head's trimmed edge is
+     hidden, and the visible join is a smooth crossing of two surfaces with nearly the same shape
+     and shading (`tuckUnderHead`).
    - **Skin and shading.** Skin weights and material groups come from the nearest source
      vertices and triangles, as before. meshoptimizer reduces the skin to 3,000 triangles; it
      keeps a subset of the original vertices, so each keeps its full-resolution normal and the
@@ -113,14 +151,15 @@ over the shoulder. To pay for it, the body refine drops from 1.6× to 1.35× its
 (about 1.1k fewer, mostly torso, legs and feet, which sit under clothing and still show no
 faceting at the turntable distance), and the brow cards are cut to 12 samples.
 
-|                                   | Male    | Female  |
-| --------------------------------- | ------- | ------- |
-| Body incl. head, LOD0 (triangles) | 9,087   | 8,611   |
-| of which face: skin, eyes, brows  | 3,391   | 3,391   |
-| Hair (base + shell; buzz cut 646) | ≤ 3,200 | ≤ 3,200 |
-| Facial hair (mustache 608)        | ≤ 1,600 | ≤ 1,600 |
+|                                          | Male    | Female  |
+| ---------------------------------------- | ------- | ------- |
+| Body incl. head, LOD0 (triangles)        | 9,087   | 8,611   |
+| of which face: skin, eyes, brows         | 3,391   | 3,391   |
+| Hair (under-layer + cards; buzz cut 646) | ≤ 3,200 | ≤ 3,200 |
+| Facial hair (mustache 608)               | ≤ 1,600 | ≤ 1,600 |
 
-- The heaviest look is 13,887 triangles (male, long hair, full beard); the female's is 13,411.
+- The heaviest look is 13,886 triangles (male, any carded style, full beard); the female's is 13,411.
+  Cards fill each style's 3,200 to within one card, so hair costs what the shells did.
   `player-glbs.test.ts` enforces the 14k ceiling.
 - The six detail maps and the eye texture total about 1.5 MB as KTX2. Each GLB is about 430 KB.
   The base mesh is a build-time source only (`assets-src/.sources/makehuman/base.obj`); nothing
@@ -136,7 +175,8 @@ faceting at the turntable distance), and the brow cards are cut to 12 samples.
   would take MakeHuman-style expression targets later.
 - Re-running the compose step changes the GLBs. Review them with
   `pnpm --filter @fch/client character-fidelity-shots`, which captures the `/portraits` page
-  (dev only): every hair and facial hair style, the face sheets, face close-ups of every skin
+  (dev only): every hair and facial hair style (each hairstyle also in close-up on both frames
+  and three-quarter on each frame), the face sheets, face close-ups of every skin
   tone on both frames by firelight and moonlight (`/portraits?close=N&light=fire|moon`), a
   three-quarter face of each frame (`/portraits?hero=1|2&yaw=three-quarter`), a 1:1 crop, and
   the skin lineup in the look-dev forest.

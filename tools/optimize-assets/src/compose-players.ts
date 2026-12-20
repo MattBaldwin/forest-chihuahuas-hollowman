@@ -21,6 +21,17 @@ import {
   smoothPiece,
   withHairFlow,
 } from './hair-shells';
+import {
+  addCardedPiece,
+  CARD_OPTIONS,
+  type CardPiece,
+  Envelope,
+  Guide,
+  layCards,
+  reducePiece,
+  reshade,
+  underLayer,
+} from './hair-cards';
 import { type FaceFrame, hm08Face, loadBaseHead, parseObj } from './mh-head';
 import { createIO } from './optimize';
 import { DEFAULT_REFINE } from './smooth-mesh';
@@ -37,6 +48,7 @@ import {
   type HeadBox,
   mergePieces,
   normalizePiece,
+  tuckUnderHead,
   type Piece,
   renameMaterials,
   renameNodes,
@@ -173,6 +185,12 @@ const STUBBLE_ALPHA = 0.4;
  * layer), so the heaviest look, long hair with a full beard, stays within 14k.
  */
 const BODY_GROWTH = 1.35;
+/**
+ * A carded scalp-hair style's whole share (agent's choice, ADR 0019): what its base and shell
+ * layer used before, split between an under-layer and as many cards as the rest allows.
+ */
+const HAIR_TRIANGLES = 3200;
+const UNDER_TRIANGLES = 800;
 /** A long-hair cap's share of its style's base triangles. */
 const CAP_TRIANGLES = 450;
 const BASE_TRIANGLES: Record<PieceRecipe['slot'], number> = {
@@ -182,6 +200,15 @@ const BASE_TRIANGLES: Record<PieceRecipe['slot'], number> = {
 };
 /** Stubble texture repeats around the head (agent's choice): fine, short growth. */
 const STUBBLE_REPEAT = 28;
+
+/**
+ * Where a hair style's edge on the scalp can be a visible hairline (unit head box): the forehead
+ * and temples, and low on the head (around the ears, the nape). Higher up, an open edge of the
+ * source hair is a seam between strips, covered by others: it doesn't fade.
+ */
+const isHairline = (v: Vec3) => (v[2] > 0.2 && v[1] < 0.34) || v[1] < 0.08;
+/** The face below the brow ridge: hair cards stop there. */
+const isFace = (v: Vec3) => v[2] > 0.2 && v[1] < BROW + 0.08;
 
 /** A close crop's coverage of the cranium: above the brow, clear of the forehead. */
 const isCropped = (v: Vec3) => v[1] > BROW && !(v[2] > 0.3 && v[1] < 0.28);
@@ -362,6 +389,8 @@ export async function composePlayers(log = console.log): Promise<void> {
     extractHeadSpace(findMeshNode(scalpDoc, '_Head'), ['Skin']),
     boxOf(SCALP.source),
   );
+  // The whole bald head: where a hair style's open edge lies on it, that edge is a hairline.
+  const skull = new Guide(cranium);
   // Only the back of the cranium: the women's own face and forehead stay in front of it.
   const scalp = shell(
     cranium,
@@ -371,7 +400,11 @@ export async function composePlayers(log = console.log): Promise<void> {
   );
 
   // Each piece, built for a body from that body's own face (only `ownSkin` pieces use it).
-  const pieces: { recipe: PieceRecipe; build: (face: Piece, mouth: Mouth) => Piece }[] = [];
+  const pieces: {
+    recipe: PieceRecipe;
+    build: (face: Piece, mouth: Mouth) => Piece;
+    carded?: { under: CardPiece; cards: CardPiece };
+  }[] = [];
   for (const recipe of PIECES) {
     if (recipe.ownSkin) {
       pieces.push({ recipe, build: (face, mouth) => recipe.shape?.(face, mouth) ?? face });
@@ -406,6 +439,32 @@ export async function composePlayers(log = console.log): Promise<void> {
       built = mergePieces([cap, strands]);
     } else {
       built = await smoothPiece(piece, BASE_TRIANGLES[recipe.slot]);
+    }
+    if (recipe.slot === 'Hair' && !recipe.flat) {
+      // Scalp hair: an under-layer and cards laid over the smoothed volume (hair-cards.ts).
+      // Everything follows the style's smooth envelope; the under-layer is its own volume moved
+      // onto it, a little below the cards.
+      const envelope = new Envelope(built);
+      const reducedVolume = await reducePiece(built, UNDER_TRIANGLES);
+      const onEnvelope = new Float32Array(reducedVolume.positions.length);
+      for (let i = 0; i < onEnvelope.length / 3; i++) {
+        const p = reducedVolume.positions.subarray(i * 3, i * 3 + 3);
+        onEnvelope.set(envelope.closest([p[0]!, p[1]!, p[2]!]).point, i * 3);
+      }
+      const volume = reshade({ ...reducedVolume, positions: onEnvelope });
+      const reduced = withHairFlow(volume, HAIR_OPTIONS.repeat);
+      const under = underLayer(
+        reduced,
+        reduced.uvs,
+        (p) => isHairline(p) && skull.closest(p).distance < CARD_OPTIONS.hairline,
+      );
+      const perCard = CARD_OPTIONS.segments * 2;
+      const cards = layCards(envelope, HAIR_TRIANGLES - under.indices.length / 3, isFace);
+      pieces.push({ recipe, build: () => built, carded: { under, cards } });
+      log(
+        `${recipe.name}: ${under.indices.length / 3} under-layer + ${cards.indices.length / 3} in ${(cards.indices.length / 3 / perCard) | 0}+ cards`,
+      );
+      continue;
     }
     pieces.push({ recipe, build: () => built });
     const shellTris = recipe.slot === 'Stubble' || recipe.flat ? 0 : HAIR_OPTIONS.layers;
@@ -446,6 +505,15 @@ export async function composePlayers(log = console.log): Promise<void> {
       `${body.out} head: ${sculpt.before} → ${sculpt.skin} skin + ${sculpt.eyes} eyes + ${sculpt.brows} brows`,
     );
     whiten(doc, HEAD_MATERIALS.eye);
+    const tucked = tuckUnderHead(
+      findMeshNode(doc, '_Body'),
+      headNode,
+      ['Skin'],
+      ['Skin', 'Skin_Darker'],
+    );
+    log(
+      `${body.out} neck: ${tucked.body} body and ${tucked.head} head vertices tucked at the seam`,
+    );
     // The sculpted face that `ownSkin` layers (stubble) hug.
     const skinFace = normalizePiece(extractHeadSpace(headNode, ['Skin', 'Skin_Darker']), box);
     const mouth: Mouth = {
@@ -463,7 +531,6 @@ export async function composePlayers(log = console.log): Promise<void> {
     };
     // Shell layers of hair and facial hair (alpha-tested strands, see hair-shells.ts).
     const shellSlots: Partial<Record<PieceRecipe['slot'], Material>> = {
-      Hair: slotMaterial(doc, 'HairShell', [0.07, 0.03, 0.02]).setAlphaMode('MASK'),
       FacialHair: slotMaterial(doc, 'FacialHairShell', [0.06, 0.03, 0.02]).setAlphaMode('MASK'),
     };
     // Facial hair was cut from the source heads: it moves so the mustache's centre is on the new
@@ -489,7 +556,20 @@ export async function composePlayers(log = console.log): Promise<void> {
       }
       return { ...piece, positions };
     };
-    for (const { recipe, build } of pieces) {
+    const cardMaterial = slotMaterial(doc, 'HairCards', [0.07, 0.03, 0.03]).setAlphaMode('MASK');
+    for (const { recipe, build, carded } of pieces) {
+      if (carded) {
+        addCardedPiece(
+          doc,
+          mount,
+          recipe.name,
+          carded.under,
+          slots.Hair,
+          carded.cards,
+          cardMaterial,
+        );
+        continue;
+      }
       const stubble = recipe.slot === 'Stubble';
       const built = build(skinFace, mouth);
       const piece = withHairFlow(

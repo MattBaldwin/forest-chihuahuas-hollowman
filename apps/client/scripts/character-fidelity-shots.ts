@@ -1,7 +1,8 @@
 /**
  * Review captures for issue #151 (player-character fidelity), checked against
  * `docs/design/visual-quality-bar.md`: every hairstyle and every facial hair style on both body
- * frames at the four fixed angles (the `/portraits` page), face sheets of every builder skin
+ * frames at the four fixed angles (the `/portraits` page), every hairstyle again in face
+ * close-up on both frames by firelight and three-quarter on each frame by moonlight, face sheets of every builder skin
  * tone on both frames (`/portraits?faces=1|2`), face close-ups of every tone on both frames by
  * firelight and by moonlight (`/portraits?close=N&light=…`), a three-quarter face of each frame
  * (`/portraits?hero=…&yaw=three-quarter`), and the skin-tone lineup in the look-dev forest by
@@ -70,7 +71,20 @@ async function capture(path: string, file: string, clip?: Clip): Promise<void> {
 }
 
 for (const hair of HAIR_STYLES) {
-  await capture(`/portraits?hair=${hair}`, `hair-${hair.toLowerCase()}.jpg`);
+  const name = hair.toLowerCase();
+  await capture(`/portraits?hair=${hair}`, `hair-${name}.jpg`);
+  // Every style up close on both frames (by firelight), and three-quarter on each frame (by
+  // moonlight): hair is judged where it meets the face.
+  await capture(`/portraits?close=1&light=fire&hair=${hair}`, `hair-${name}-close-fire.jpg`);
+  for (const [hero, frame] of [
+    [1, 'male'],
+    [2, 'female'],
+  ] as const) {
+    await capture(
+      `/portraits?hero=${hero}&yaw=three-quarter&light=moon&hair=${hair}`,
+      `hair-${name}-three-quarter-${frame}-moon.jpg`,
+    );
+  }
 }
 for (const facialHair of FACIAL_HAIR_STYLES) {
   await capture(

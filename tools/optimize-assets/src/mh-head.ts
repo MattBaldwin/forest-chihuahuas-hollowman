@@ -461,7 +461,7 @@ export function hm08Face(head: BaseHead, frame: FaceFrame): FaceSpec {
       const ear =
         smoothstep(0.62, 0.7, Math.abs(x)) *
         smoothstep(6.68, 6.8, y) *
-        (1 - smoothstep(7.42, 7.55, y));
+        (1 - smoothstep(7.74, 7.86, y));
       return (1 - face) * (1 - ear);
     },
     tint(p) {

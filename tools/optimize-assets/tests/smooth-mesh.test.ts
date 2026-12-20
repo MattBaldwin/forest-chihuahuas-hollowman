@@ -9,6 +9,7 @@ import {
   hairFlowUVs,
   refine,
   type RefineMesh,
+  smoothGroupBorders,
   taubin,
   weld,
 } from '../src/smooth-mesh';
@@ -212,5 +213,36 @@ describe('hair flow', () => {
     // The outer shell sits `thickness` out along the normal.
     const r = Math.hypot(...shells.positions.subarray(count * 3, count * 3 + 3));
     expect(r).toBeCloseTo(1.1, 3);
+  });
+});
+
+describe('smoothGroupBorders', () => {
+  it('straightens a zigzag border between two groups and leaves the rest alone', () => {
+    // A 4×2 strip of quads; the border between the groups zigzags along the middle row.
+    const positions: number[] = [];
+    for (let j = 0; j <= 2; j++)
+      for (let i = 0; i <= 4; i++) positions.push(i, j + (j === 1 ? (i % 2 ? 0.3 : -0.3) : 0), 0);
+    const indices: number[] = [];
+    const groups: number[] = [];
+    for (let j = 0; j < 2; j++)
+      for (let i = 0; i < 4; i++) {
+        const a = j * 5 + i;
+        indices.push(a, a + 1, a + 5, a + 1, a + 6, a + 5);
+        groups.push(j, j);
+      }
+    const mesh: RefineMesh = {
+      positions: Float32Array.from(positions),
+      indices: Uint32Array.from(indices),
+      groups: Uint16Array.from(groups),
+    };
+    const out = smoothGroupBorders(mesh, 6);
+    const ys = [1, 2, 3].map((i) => out.positions[(5 + i) * 3 + 1]!);
+    // Inner border vertices pulled toward the line between the pinned ends (open edges, both at
+    // y = 0.7): the zigzag of ±0.3 flattens out.
+    expect(Math.max(...ys) - 0.7).toBeLessThan(0.25);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.2);
+    expect(out.positions[5 * 3 + 1]).toBeCloseTo(0.7, 5);
+    expect(out.positions[0 * 3 + 1]).toBe(0);
+    expect(out.indices).toEqual(mesh.indices);
   });
 });

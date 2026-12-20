@@ -138,7 +138,7 @@ const PLAYER_SURFACES: Readonly<Record<string, SurfaceSpec>> = {
   },
   Hair: hair,
   FacialHair: hair,
-  HairShell: { ...hair, kind: 'hairShell' },
+  HairCards: { ...hair, kind: 'hairCard' },
   FacialHairShell: { ...hair, kind: 'hairShell' },
   Stubble: { ...hair, kind: 'stubble', normalScale: 0.4 },
   // Brow cards (head-sculpt.ts) carry strand coordinates and a feather value: soft, not slabs.
@@ -171,7 +171,7 @@ const PLAYER_APPEARANCE: RigAppearance = {
     Eyebrows: 'hair',
     FacialHair: 'facialHair',
     Stubble: 'facialHair',
-    HairShell: 'hair',
+    HairCards: 'hair',
     FacialHairShell: 'facialHair',
     Top: 'primary',
     Bottom: 'secondary',

@@ -10,8 +10,13 @@
  *   adds a wrapped, red-shifted diffuse falloff (a cheap subsurface look), so faces don't look
  *   like plastic under firelight.
  * - `hair` uses the hair-flow coordinates the asset build gives hair pieces: strands run from the
- *   crown down. Shell layers (second UV set = layer) alpha-test against strand height, so the
- *   outer hair breaks into strands; alpha-to-coverage softens their edges under multisampling.
+ *   crown down. Its second UV set's u is a hairline fade: toward an open edge the hair thins out
+ *   through its strands. Shell layers (`hairShell`, second UV set = layer) alpha-test against
+ *   strand height, so facial hair breaks into strands at its edges. Scalp hair is drawn with
+ *   cards (`hairCard`, second UV set = along 0..1 root to tip, across -1..1): each card thins
+ *   toward its edges and tip, each strand ending at its own length. Alpha-to-coverage softens
+ *   every alpha-tested edge under multisampling. All hair kinds add Kajiya-Kay strand
+ *   highlights (a sharp light band and a broad hair-tinted one) along the strand direction.
  * - `stubble` is a see-through layer whose opacity follows short strands.
  * - `brow` is a see-through card whose opacity follows its strands and a feather value (second UV
  *   set): dense along the middle, fading out at the edges and the tail, so brows read soft.
@@ -36,7 +41,8 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 
-export type SurfaceKind = 'skin' | 'cloth' | 'hair' | 'hairShell' | 'stubble' | 'brow' | 'eye';
+export type SurfaceKind =
+  'skin' | 'cloth' | 'hair' | 'hairShell' | 'hairCard' | 'stubble' | 'brow' | 'eye';
 
 /** How one material of a rig is surfaced. */
 export interface SurfaceSpec {
@@ -70,6 +76,7 @@ varying vec3 vFchPos;
 varying vec3 vFchNormal;
 varying vec2 vFchUv;
 varying float vFchLayer;
+varying vec2 vFchCard;
 uniform float uFchTile;
 #ifndef USE_UV1
   attribute vec2 uv1;
@@ -83,6 +90,7 @@ vFchPos = position / uFchTile;
 vFchNormal = normal;
 vFchUv = uv;
 vFchLayer = uv1.x;
+vFchCard = uv1;
 `;
 
 const FRAGMENT_PARS = /* glsl */ `
@@ -90,6 +98,10 @@ varying vec3 vFchPos;
 varying vec3 vFchNormal;
 varying vec2 vFchUv;
 varying float vFchLayer;
+varying vec2 vFchCard;
+// The strand direction (view space) where hair is shaded: set with the normal, read by the
+// lights' anisotropic highlight.
+vec3 fchStrandDir = vec3( 0.0, 1.0, 0.0 );
 uniform sampler2D uFchDetail;
 uniform float uFchNormalScale;
 uniform float uFchRoughness;
@@ -148,9 +160,22 @@ const FRAGMENT_SAMPLE = /* glsl */ `
     diffuseColor.a *= 0.9 * ( 1.0 - smoothstep( 0.05, 1.0, vFchLayer ) ) *
       mix( 0.25, 1.0, smoothstep( 0.2, 0.75, fchStrand ) );
     diffuseColor.rgb *= mix( 1.0, 0.6 + 0.6 * fchStrand, uFchAlbedoDetail );
+  #elif defined( FCH_CARD )
+    // A card is a clump of strands: it thins toward its edges and its tip, and each strand
+    // stops at its own length (taller strands in the map reach further).
+    float fchReach = 0.6 + 0.4 * fchStrand;
+    diffuseColor.a = fchStrand * 1.7 - 0.1 -
+      smoothstep( 0.5, 1.0, abs( vFchCard.y ) ) * 0.9 -
+      smoothstep( fchReach - 0.3, fchReach, vFchCard.x ) * 1.2;
+    diffuseColor.rgb *= mix( 1.0, 0.5 + 0.65 * fchStrand, uFchAlbedoDetail );
   #else
     // Gaps between strands sit deeper in the hair: darker.
     diffuseColor.rgb *= mix( 1.0, 0.45 + 0.75 * fchStrand, uFchAlbedoDetail );
+    #ifdef FCH_HAIRLINE
+      // Toward an open edge (the hairline, the nape) the hair thins out through its strands
+      // instead of ending in a line. vFchLayer is the edge fade (0 away from any edge).
+      diffuseColor.a = 1.0 + ( fchStrand - vFchLayer * 1.2 ) * 2.5;
+    #endif
   #endif
   #ifdef FCH_SHELL
     // Each shell keeps only strands taller than its layer; tips thin out toward the outside.
@@ -181,6 +206,18 @@ const FRAGMENT_NORMAL = /* glsl */ `
 #else
   normal = fchPerturb( - vViewPosition, normal, fchD, vFchUv, uFchNormalScale );
 #endif
+#ifdef FCH_HAIR
+  {
+    // Strands run along v: the surface direction in which v grows (as fchPerturb's B).
+    vec3 fchQ0 = dFdx( - vViewPosition );
+    vec3 fchQ1 = dFdy( - vViewPosition );
+    vec2 fchSt0 = dFdx( vFchUv );
+    vec2 fchSt1 = dFdy( vFchUv );
+    vec3 fchB = cross( fchQ1, normal ) * fchSt0.y + cross( normal, fchQ0 ) * fchSt1.y;
+    fchB -= normal * dot( fchB, normal );
+    if ( dot( fchB, fchB ) > 1e-12 ) fchStrandDir = normalize( fchB );
+  }
+#endif
 `;
 
 /** Skin: wrapped, red-shifted direct diffuse in place of three's plain N·L. */
@@ -192,6 +229,23 @@ const SKIN_DIFFUSE_TO = /* glsl */ `
   reflectedLight.directDiffuse += fchWrapped * diffuseBRDF * ( 1.0 - F );
 #else
   ${SKIN_DIFFUSE_FROM}
+#endif
+#ifdef FCH_HAIR
+  {
+    // Kajiya-Kay highlights along the strands: a sharp, light-coloured one shifted toward the
+    // tips and a broad one tinted by the hair, shifted toward the roots, so hair has the
+    // characteristic band of light across it instead of a plastic spot.
+    vec3 fchH = normalize( directLight.direction + geometryViewDir );
+    vec3 fchT1 = normalize( fchStrandDir + geometryNormal * HAIR_SHIFT.x );
+    vec3 fchT2 = normalize( fchStrandDir + geometryNormal * HAIR_SHIFT.y );
+    float fchTH1 = dot( fchT1, fchH );
+    float fchTH2 = dot( fchT2, fchH );
+    float fchS1 = pow( sqrt( max( 0.0, 1.0 - fchTH1 * fchTH1 ) ), HAIR_EXPONENT.x );
+    float fchS2 = pow( sqrt( max( 0.0, 1.0 - fchTH2 * fchTH2 ) ), HAIR_EXPONENT.y );
+    float fchLit = smoothstep( -0.1, 0.4, dot( geometryNormal, directLight.direction ) );
+    reflectedLight.directSpecular += directLight.color * fchLit *
+      ( fchS1 * HAIR_STRENGTH.x + fchS2 * HAIR_STRENGTH.y * material.diffuseColor );
+  }
 #endif
 `;
 
@@ -211,6 +265,23 @@ function inject(source: string, hook: string, code: string, before = false): str
   return source.replace(hook, before ? `${code}\n${hook}` : `${hook}\n${code}`);
 }
 
+/** Kinds shaded as hair, with the strand highlight. */
+export const isHairKind = (kind: SurfaceKind): boolean =>
+  kind === 'hair' || kind === 'hairShell' || kind === 'hairCard';
+
+/**
+ * The strand highlights (agent's choice, issue #151): shift along the normal, exponent and
+ * strength of the sharp primary and the broad, hair-tinted secondary.
+ */
+export const HAIR_HIGHLIGHT = {
+  shift: [0.12, -0.18],
+  exponent: [90, 24],
+  strength: [0.04, 0.12],
+} as const;
+
+const glslVec2 = (v: readonly [number, number]) =>
+  `vec2( ${v.map((x) => x.toFixed(4)).join(', ')} )`;
+
 /** Patch a standard-material shader for a surface kind. Exported for tests. */
 export function patchShader(
   shader: { vertexShader: string; fragmentShader: string },
@@ -223,8 +294,14 @@ export function patchShader(
     kind === 'skin' || kind === 'cloth' ? 'FCH_TRIPLANAR' : '',
     kind === 'skin' ? 'FCH_SKIN' : '',
     kind === 'hairShell' ? 'FCH_SHELL' : '',
+    kind === 'hairCard' ? 'FCH_CARD' : '',
+    kind === 'hair' ? 'FCH_HAIRLINE' : '',
+    isHairKind(kind) ? 'FCH_HAIR' : '',
     kind === 'stubble' ? 'FCH_STUBBLE' : '',
     kind === 'brow' ? 'FCH_BROW' : '',
+    isHairKind(kind) ? `HAIR_SHIFT ${glslVec2(HAIR_HIGHLIGHT.shift)}` : '',
+    isHairKind(kind) ? `HAIR_EXPONENT ${glslVec2(HAIR_HIGHLIGHT.exponent)}` : '',
+    isHairKind(kind) ? `HAIR_STRENGTH ${glslVec2(HAIR_HIGHLIGHT.strength)}` : '',
   ]
     .filter(Boolean)
     .map((d) => `#define ${d}`)
@@ -235,8 +312,9 @@ export function patchShader(
   f = inject(f, SHADER_HOOKS.fragmentSample, FRAGMENT_SAMPLE);
   f = inject(f, SHADER_HOOKS.fragmentRoughness, FRAGMENT_ROUGHNESS);
   f = inject(f, SHADER_HOOKS.fragmentNormal, FRAGMENT_NORMAL);
-  if (kind === 'skin') {
-    // The lights chunk is included by name; expand it so its diffuse term can be replaced.
+  if (kind === 'skin' || isHairKind(kind)) {
+    // The lights chunk is included by name; expand it so its diffuse term can be replaced (skin)
+    // or followed by the strand highlight (hair).
     if (!lightsChunk.includes(SKIN_DIFFUSE_FROM)) {
       throw new Error('DetailMaterial: skin diffuse hook not found');
     }
@@ -271,11 +349,16 @@ export class DetailMaterial extends MeshStandardMaterial {
     const s = this.surface;
     this.roughness = s.roughness;
     this.metalness = 0;
-    if (s.kind === 'hairShell') {
+    if (s.kind === 'hairShell' || s.kind === 'hairCard') {
       this.alphaTest = 0.5;
       this.alphaToCoverage = true;
-      // Strands are seen from inside the shells too.
+      // Strands are seen from inside the shells too, and cards from either side.
       this.side = DoubleSide;
+    }
+    if (s.kind === 'hair') {
+      // The hairline fade (see FCH_HAIRLINE): alpha-tested strands, softened by multisampling.
+      this.alphaTest = 0.5;
+      this.alphaToCoverage = true;
     }
     if (s.kind === 'stubble' || s.kind === 'brow') {
       this.transparent = true;
@@ -400,7 +483,7 @@ export function applySurfaces(
       d.opacity = m.opacity;
       // Painted skin (lips, flush, lash line) rides on vertex colours where a mesh has them.
       d.vertexColors = (m as Partial<MeshStandardMaterial>).vertexColors ?? false;
-      if (spec.kind !== 'hairShell') d.side = m.side;
+      if (spec.kind !== 'hairShell' && spec.kind !== 'hairCard') d.side = m.side;
       if (m.transparent) d.transparent = true;
       return d;
     }

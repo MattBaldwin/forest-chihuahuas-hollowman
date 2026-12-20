@@ -1,10 +1,9 @@
 /**
- * Hair with a strand look (issue #151): the Quaternius hair is a solid, faceted volume. Each hair
- * and facial-hair piece is smoothed (`smooth-mesh.ts`), given hair-flow texture coordinates, and
- * wrapped in a few offset **shells**. The client draws the solid base with a strand texture and
- * alpha-tests each shell against strand height, so the outer layers break into individual
- * strands at the silhouette and over the surface (shell texturing, an alpha-tested equivalent of
- * hair cards). Everything stays in unit head-box space, so the same pieces fit both bodies.
+ * Strand shells for facial hair (issue #151): each piece is smoothed (`smooth-mesh.ts`), given
+ * hair-flow texture coordinates, and wrapped in an offset **shell**. The client draws the solid
+ * base with a strand texture and alpha-tests the shell against strand height, so its edges break
+ * into strands. Scalp hair uses cards instead (`hair-cards.ts`), and shares the flow mapping and
+ * smoothing here. Everything stays in unit head-box space, so the same pieces fit both bodies.
  */
 import type { Document, Material, Node } from '@gltf-transform/core';
 import type { Piece, Vec3 } from './player-bodies';

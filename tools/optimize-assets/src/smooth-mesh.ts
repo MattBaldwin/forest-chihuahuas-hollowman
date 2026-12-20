@@ -480,3 +480,56 @@ export function taubin(mesh: RefineMesh, iterations: number, lambda = 0.5, mu = 
   }
   return { ...mesh, positions: pos };
 }
+
+/**
+ * Smooth the borders between groups (issue #151): a material border follows the source's
+ * triangles, so after refining it zigzags (a shirt's neckline read as a torn edge). Each vertex
+ * on exactly one border curve (two border edges, no open edge) moves halfway toward the middle
+ * of its two border neighbours, `iterations` times. Corners where three groups meet, and open
+ * edges, stay put. Returns a new mesh; topology and groups are unchanged.
+ */
+export function smoothGroupBorders(mesh: RefineMesh, iterations = 4): RefineMesh {
+  const edgeGroups = new Map<string, number[]>();
+  const key = (a: number, b: number) => (a < b ? `${a},${b}` : `${b},${a}`);
+  for (let t = 0; t < mesh.indices.length; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = mesh.indices[t + k]!;
+      const b = mesh.indices[t + ((k + 1) % 3)]!;
+      const list = edgeGroups.get(key(a, b)) ?? [];
+      list.push(mesh.groups[t / 3]!);
+      edgeGroups.set(key(a, b), list);
+    }
+  }
+  const borderNeighbours = new Map<number, number[]>();
+  const pinned = new Set<number>();
+  for (const [k, gs] of edgeGroups) {
+    const [a, b] = k.split(',').map(Number) as [number, number];
+    if (gs.length !== 2) {
+      pinned.add(a);
+      pinned.add(b);
+      continue;
+    }
+    if (gs[0] === gs[1]) continue;
+    for (const [v, w] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      const list = borderNeighbours.get(v) ?? [];
+      list.push(w);
+      borderNeighbours.set(v, list);
+    }
+  }
+  const positions = Float32Array.from(mesh.positions);
+  for (let it = 0; it < iterations; it++) {
+    const next = Float32Array.from(positions);
+    for (const [v, ns] of borderNeighbours) {
+      if (ns.length !== 2 || pinned.has(v)) continue;
+      for (let a = 0; a < 3; a++) {
+        const mid = (positions[ns[0]! * 3 + a]! + positions[ns[1]! * 3 + a]!) / 2;
+        next[v * 3 + a] = (positions[v * 3 + a]! + mid) / 2;
+      }
+    }
+    positions.set(next);
+  }
+  return { ...mesh, positions };
+}
