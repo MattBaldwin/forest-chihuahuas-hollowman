@@ -19,10 +19,11 @@ import {
   type InputCommand,
   type MovementMode,
   type Phase,
+  type SessionLength,
   type SimEvent,
   type WorldSnapshot,
 } from '@fch/protocol';
-import type { ContentRegistry } from '@fch/content';
+import { SessionPresetType, sessionPresetFor, type ContentRegistry } from '@fch/content';
 import { createRng, type Seed } from '@fch/shared';
 import { TerrainQueries, worldColliders, type WorldData, type ZoneLayout } from '@fch/worldgen';
 import { addComponent, addEntity, createWorld, hasComponent, query, removeEntity } from 'bitecs';
@@ -39,6 +40,7 @@ import type { IntentHandlers, IntentOutcome } from './intents';
 import { createInventoryActions } from './inventory/actions';
 import { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
 import { createInventory } from './inventory/inventory';
+import { PhaseClock, type PhaseClockState } from './phase/clock';
 import { createResourcePools } from './inventory/resources';
 import { DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { DEFAULT_CHARACTER, PhysicsWorld } from './physics/physics-world';
@@ -83,6 +85,12 @@ export interface SimOptions {
     equipment?: Partial<EquipmentConfig>;
     combat?: Partial<CombatConfig>;
   };
+  /**
+   * The lobby's session length, which picks the multiplayer `session-preset` (default
+   * `STANDARD`). Single player always runs its own preset. `setSessionLength` changes it
+   * before the first tick.
+   */
+  sessionLength?: SessionLength;
   /** Validated game content. Defaults to every definition in `@fch/content`. */
   content?: ContentRegistry;
   /**
@@ -251,6 +259,17 @@ export interface Sim {
   /** Overwrite the player's motion state (teleports the capsule, drops queued inputs). */
   setPlayerMotion(playerId: string, state: PlayerMotionState): void;
   snapshot(): WorldSnapshot;
+  /** The day/night phase now (#29). */
+  readonly phase: Phase;
+  /** Where the day/night loop is: phase, day, and when the phase started and ends (sim ms). */
+  readonly phaseClock: PhaseClockState;
+  /**
+   * Pick the session's pace from the lobby's session length (ignored in single player, which has
+   * its own preset). Only before the first tick: throws once the game is running.
+   */
+  setSessionLength(sessionLength: SessionLength): void;
+  /** The day/night clock as a `PHASE_SYNC` event. Not emitted: adapters send it to a client. */
+  phaseSync(): SimEvent;
   /**
    * Apply an in-game intent from a player (untrusted payload). Returns the outcome to send back,
    * or `null` if the sim has no handler for that intent type (lobby intents, future features).
@@ -358,6 +377,10 @@ export function createSim(options: SimOptions): Sim {
     combat: { ...DEFAULT_COMBAT, ...options.config?.combat },
   };
   const content = options.content ?? defaultContent();
+  const presets = content.all(SessionPresetType);
+  const clock = new PhaseClock(
+    sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD'),
+  );
   const rootRng = createRng(options.seed);
   const prebuilt = options.staticPhysics;
   if (prebuilt && prebuilt.world !== options.world) {
@@ -407,7 +430,6 @@ export function createSim(options: SimOptions): Sim {
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
   const intentHandlers: IntentHandlers = { ...inventory.intents, ...equipment.intents };
   let accumulator = 0;
-  const phase: Phase = 'DAY';
   const profiler = options.profiler;
   const systemNames = systems.map((s) => s.name);
 
@@ -424,6 +446,7 @@ export function createSim(options: SimOptions): Sim {
       physics,
       inputQueues,
       weapons,
+      clock,
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
@@ -530,6 +553,19 @@ export function createSim(options: SimOptions): Sim {
     get alpha() {
       return accumulator / DT;
     },
+    get phase() {
+      return clock.state.phase;
+    },
+    get phaseClock() {
+      return clock.state;
+    },
+
+    setSessionLength(sessionLength) {
+      if (tick > 0) throw new Error('setSessionLength: the game is already running');
+      clock.reset(sessionPresetFor(presets, options.mode, sessionLength), tick * TICK_MS);
+    },
+
+    phaseSync: () => clock.sync(tick),
 
     step(dtSeconds) {
       if (!(dtSeconds >= 0)) throw new RangeError(`step() needs dt >= 0, got ${dtSeconds}`);
@@ -817,7 +853,7 @@ export function createSim(options: SimOptions): Sim {
       const entities: Record<EntityId, EntityState> = {};
       const eids = [...query(world, [Kind])].sort((a, b) => a - b);
       for (const eid of eids) entities[eid] = snapshotEntity(eid);
-      return { tick, timeMs: tick * TICK_MS, phase, entities };
+      return { tick, timeMs: tick * TICK_MS, phase: clock.state.phase, entities };
     },
 
     dispose() {

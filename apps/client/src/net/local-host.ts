@@ -155,9 +155,11 @@ export class LocalGameHost {
     this.roster.update(sim.snapshot());
     this.send(this.roster.full());
     this.publish();
-    const sync = [sim.inventorySync(LOCAL_PLAYER_ID), sim.equipmentSync(LOCAL_PLAYER_ID)].filter(
-      (e) => e !== undefined,
-    );
+    const sync = [
+      sim.phaseSync(),
+      sim.inventorySync(LOCAL_PLAYER_ID),
+      sim.equipmentSync(LOCAL_PLAYER_ID),
+    ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
     if (autoTick) this.timer = setInterval(() => this.update(), TICK_MS / 2);

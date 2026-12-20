@@ -201,6 +201,12 @@ export interface RosterMessage {
  * Domain events emitted by the sim (for effects, audio, UI). Extend by adding entries
  * to `SimEventPayloads`; the key is the event `type`.
  */
+/** The session's pace, carried by the day/night clock's events (#29). */
+export interface PhaseTiming {
+  /** Days the session plans before the final assault (the day counter keeps going after). */
+  days: number;
+}
+
 export interface SimEventPayloads {
   PLAYER_JOINED: { playerId: string; entityId: EntityId };
   PLAYER_LEFT: { playerId: string; entityId: EntityId };
@@ -244,7 +250,22 @@ export interface SimEventPayloads {
   ENTITY_STAGGERED: { entityId: EntityId; sourceId: EntityId | null; durationMs: number };
   /** `entityId`'s health reached zero. What follows (downed, death) is #42's. */
   ENTITY_DEFEATED: { entityId: EntityId; sourceId: EntityId | null };
-  PHASE_CHANGED: { from: Phase; to: Phase; day: number };
+  /**
+   * The day/night clock moved to a new phase (#29). `startedAtMs` and `endsAtMs` are sim time
+   * (`WorldSnapshot.timeMs`), so a client works out the time left from any later snapshot.
+   */
+  PHASE_CHANGED: {
+    from: Phase;
+    to: Phase;
+    day: number;
+    startedAtMs: number;
+    endsAtMs: number;
+  } & PhaseTiming;
+  /**
+   * The whole day/night clock, for a client that just arrived (join, reconnect, reload) or after
+   * the session's pace was set at game start. Not emitted each tick: adapters send it.
+   */
+  PHASE_SYNC: { phase: Phase; day: number; startedAtMs: number; endsAtMs: number } & PhaseTiming;
   /**
    * An entity's inventory changed; carries the whole new inventory (small, and self-healing).
    * Private: `audience` is the owning player, so only they receive it.

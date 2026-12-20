@@ -85,6 +85,24 @@ export const TWILIGHT_PEAK = 0.15;
 const linear = (hex: string, scale: number) =>
   new Color().setStyle(hex, SRGBColorSpace).multiplyScalar(scale);
 
+/** The sky's own colours at night and under the overcast day (#29), linear. */
+const SKY_COLOURS = {
+  night: {
+    zenith: linear(PALETTE.night, 0.35),
+    cloudDark: linear(PALETTE.farPine, 0.55),
+    cloudLit: linear(PALETTE.fog, 0.26),
+  },
+  /**
+   * A flat grey-blue deck: the zenith a little darker than the pale fog band at the horizon,
+   * the cloud undersides between them. All well under the bloom threshold.
+   */
+  day: {
+    zenith: linear(PALETTE.fog, 0.3),
+    cloudDark: linear(PALETTE.fog, 0.34),
+    cloudLit: linear(PALETTE.moonlight, 0.42),
+  },
+};
+
 /**
  * The night sky: a dark gradient, a drifting broken cloud layer lit from the moon's side, and
  * the moon and stars showing only through the gaps. It is darker than anything the fire
@@ -108,11 +126,11 @@ export class NightSky {
         uMoon: { value: 0.7 },
         uMoonDir: { value: MOON_DIRECTION.clone() },
         uWind: { value: WIND.clone() },
-        uZenith: { value: linear(PALETTE.night, 0.35) },
+        uZenith: { value: SKY_COLOURS.night.zenith.clone() },
         uHorizon: { value: linear(PALETTE.farPine, 1.5) },
         uMoonColor: { value: linear(PALETTE.moonlight, 1) },
-        uCloudDark: { value: linear(PALETTE.farPine, 0.55) },
-        uCloudLit: { value: linear(PALETTE.fog, 0.26) },
+        uCloudDark: { value: SKY_COLOURS.night.cloudDark.clone() },
+        uCloudLit: { value: SKY_COLOURS.night.cloudLit.clone() },
         uTwilight: { value: new Color(0, 0, 0) },
         uTwilightDir: { value: new Vector3(-1, 0, 0) },
       },
@@ -141,6 +159,12 @@ export class NightSky {
     u.uSpeed!.value = s.cloudSpeed;
     u.uStars!.value = s.stars;
     u.uMoon!.value = s.moonBrightness;
+    // Day: the dark night dome lifts to a flat overcast deck.
+    const d = Math.min(Math.max(s.daylight, 0), 1);
+    const { night, day } = SKY_COLOURS;
+    (u.uZenith!.value as Color).lerpColors(night.zenith, day.zenith, d);
+    (u.uCloudDark!.value as Color).lerpColors(night.cloudDark, day.cloudDark, d);
+    (u.uCloudLit!.value as Color).lerpColors(night.cloudLit, day.cloudLit, d);
     // The band above the treeline is the fog colour, so far trees and ground fade into it
     // seamlessly and the near treeline stands out dark against it.
     const fc = look.fog.color;

@@ -274,9 +274,11 @@ export class GameRoom extends Room {
     client.send(roster.type, roster);
     this.sendSnapshot(client, wireFrame(snapshot), snapshot);
     // A fresh client (join, reconnect, reload) needs its private inventory and equipment once.
-    const sync = [sim.inventorySync(client.sessionId), sim.equipmentSync(client.sessionId)].filter(
-      (e) => e !== undefined,
-    );
+    const sync = [
+      sim.phaseSync(),
+      sim.inventorySync(client.sessionId),
+      sim.equipmentSync(client.sessionId),
+    ].filter((e) => e !== undefined);
     if (sync.length > 0) {
       client.send('EVENTS', { type: 'EVENTS', events: sync } satisfies EventsMessage);
     }
@@ -310,6 +312,9 @@ export class GameRoom extends Room {
     const sim = this.sim;
     if (!sim || this.lobby.phase !== 'IN_GAME') return;
     if (sim.step(deltaMs / 1000) === 0) return;
+    // Late join closes by the day/night position (after Night 2 by default).
+    this.lobby.setProgress({ day: sim.phaseClock.day, phase: sim.phase });
+    this.publishLobby();
     const report = this.tickMetrics.collect(this.roomId, this.clients.length);
     if (report) GameRoom.tickReporter?.(report);
     const snapshot = sim.snapshot();
@@ -385,9 +390,19 @@ export class GameRoom extends Room {
     else if (!outcome.ok) result.reason = outcome.reason;
     else if (intent?.type === 'SET_APPEARANCE') {
       this.sim?.setPlayerAppearance(client.sessionId, intent.appearance);
-    }
+    } else if (intent?.type === 'START_GAME') this.startClock();
     client.send(result.type, result);
     this.publishLobby();
+  }
+
+  /**
+   * The game just started: its pace comes from the lobby's session length, and every client
+   * learns the clock (they joined in the lobby, before it was set).
+   */
+  private startClock(): void {
+    const sim = this.requireSim();
+    sim.setSessionLength(this.lobby.settings.sessionLength);
+    this.broadcast('EVENTS', { type: 'EVENTS', events: [sim.phaseSync()] } satisfies EventsMessage);
   }
 
   /** In-game intents are decided by the sim (null: no handler, or the game has not started). */

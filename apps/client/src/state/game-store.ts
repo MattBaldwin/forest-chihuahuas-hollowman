@@ -32,7 +32,13 @@ export interface ClientGameState {
   /** The multiplayer lobby (players, ready state, settings, started), or null. */
   lobby: LobbyState | null;
   tick: number;
+  /** The authoritative day/night phase, from the newest snapshot. */
   phase: Phase;
+  /**
+   * The day/night clock from the authority's `PHASE_SYNC` and `PHASE_CHANGED` events (#29), or
+   * null before the first. Its times are sim ms, so time left is `endsAtMs - tick × TICK_MS`.
+   */
+  phaseClock: PhaseClockView | null;
   entities: Readonly<Record<EntityId, EntityState>>;
   /** Most recent domain events, newest last (bounded). */
   recentEvents: readonly SimEvent[];
@@ -61,6 +67,30 @@ export interface SessionControls {
   setPaused(paused: boolean): boolean;
 }
 
+/** Where the day/night loop is, as the authority last said. */
+export interface PhaseClockView {
+  phase: Phase;
+  /** 1-based; Night N belongs to day N. */
+  day: number;
+  startedAtMs: number;
+  endsAtMs: number;
+  /** Planned days before the final assault. */
+  days: number;
+}
+
+/** The clock an event carries, or null for any other event. */
+export function phaseClockOf(event: SimEvent): PhaseClockView | null {
+  if (event.type === 'PHASE_SYNC') {
+    const { phase, day, startedAtMs, endsAtMs, days } = event;
+    return { phase, day, startedAtMs, endsAtMs, days };
+  }
+  if (event.type === 'PHASE_CHANGED') {
+    const { to, day, startedAtMs, endsAtMs, days } = event;
+    return { phase: to, day, startedAtMs, endsAtMs, days };
+  }
+  return null;
+}
+
 export interface IntentSink {
   /** Send an intent to the authority; returns the request id. */
   sendIntent(intent: Intent): number;
@@ -77,6 +107,7 @@ export const INITIAL_GAME_STATE: ClientGameState = {
   lobby: null,
   tick: 0,
   phase: 'DAY',
+  phaseClock: null,
   entities: {},
   recentEvents: [],
   mode: null,
@@ -149,6 +180,9 @@ export function publishEvents(events: readonly SimEvent[]): void {
       recentEvents: [...s.recentEvents, ...events].slice(-MAX_RECENT_EVENTS),
     };
     for (const e of events) {
+      // The day/night clock is public: every PHASE_SYNC / PHASE_CHANGED updates it (#29).
+      const clock = phaseClockOf(e);
+      if (clock) patch.phaseClock = clock;
       // Inventory and equipment events are private (`audience`): the authority sends a client
       // only its own player's, so they are mine even before WELCOME has been published.
       const mine = e.audience !== undefined || ('entityId' in e && e.entityId === s.localEntityId);

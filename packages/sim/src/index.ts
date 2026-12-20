@@ -165,3 +165,12 @@ export {
   presenceStrength,
   type PresenceConfig,
 } from './stalking/presence';
+export {
+  PhaseClock,
+  nextPhase,
+  phaseMs,
+  type PhaseChangedEvent,
+  type PhaseClockState,
+  type PhasePace,
+  type PhaseSyncEvent,
+} from './phase/clock';
