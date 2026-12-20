@@ -1,0 +1,30 @@
+name: Bisect 215 (temporary)
+on:
+  push:
+    branches: ['bisect-215/**']
+permissions:
+  contents: read
+jobs:
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      FCH_BASE_PATH: /forest-chihuahuas-hollowman/
+      FCH_SOURCEMAPS: 'false'
+      VITE_MULTIPLAYER: 'off'
+      VITE_LOOKDEV: 'on'
+      VITE_TEST_KIT: 'on'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter "@fch/client..." build
+      - run: pnpm exec playwright install --with-deps webkit
+      - run: pnpm e2e:webkit --trace off bisect215
+        env:
+          PAGES_DIST: dist
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: tests/e2e/test-results-webkit/
+          if-no-files-found: ignore
