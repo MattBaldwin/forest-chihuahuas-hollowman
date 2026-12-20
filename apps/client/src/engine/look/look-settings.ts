@@ -1,5 +1,18 @@
-import { COLOR_TEMPERATURES } from '../palette';
+import { COLOR_TEMPERATURES, PALETTE } from '../palette';
 import type { GradeParams } from './grade';
+
+/** A colour as sRGB channels in 0..1 (numbers, so look JSON exports merge like any value). */
+export interface Rgb {
+  r: number;
+  g: number;
+  b: number;
+}
+
+/** sRGB 0..1 channels of a `#rrggbb` colour. */
+export function hexToRgb(hex: string): Rgb {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
+}
 
 /**
  * The tunable look of a night scene: fog, lights and post-processing. The
@@ -17,6 +30,8 @@ export interface LookSettings {
     brightness: number;
     /** How strongly fog turns amber inside the fire's light radius (0..1). */
     fireTint: number;
+    /** Hue of the moonlit fog, sRGB 0..1 (the palette fog token by default; zones override it). */
+    color: Rgb;
   };
   moon: {
     kelvin: number;
@@ -35,6 +50,12 @@ export interface LookSettings {
     moonBrightness: number;
     /** Brightness of the band above the treeline, relative to the fog colour. */
     horizon: number;
+    /** Dusk or dawn glow low on the horizon (0 = full night). Stays under the bloom threshold. */
+    twilight: number;
+    /** Hue of the twilight glow, sRGB 0..1. */
+    twilightColor: Rgb;
+    /** Compass direction of the glow, radians from +X towards +Z (dusk west, dawn east). */
+    twilightAzimuth: number;
   };
   fire: { kelvin: number; intensity: number; radius: number; flicker: number; emberGlow: number };
   flashlight: { intensity: number; angleDeg: number; range: number; dust: number };
@@ -51,14 +72,30 @@ export interface LookSettings {
 }
 
 export const DEFAULT_LOOK: LookSettings = {
-  fog: { density: 0.04, heightFalloff: 0.3, baseHeight: 0, brightness: 0.085, fireTint: 0.85 },
+  fog: {
+    density: 0.04,
+    heightFalloff: 0.3,
+    baseHeight: 0,
+    brightness: 0.085,
+    fireTint: 0.85,
+    color: hexToRgb(PALETTE.fog),
+  },
   moon: {
     kelvin: COLOR_TEMPERATURES.moonlight,
     intensity: 0.9,
     skyIntensity: 0.08,
     cloudShade: 0.65,
   },
-  sky: { cloudCover: 0.55, cloudSpeed: 0.012, stars: 1, moonBrightness: 0.7, horizon: 1 },
+  sky: {
+    cloudCover: 0.55,
+    cloudSpeed: 0.012,
+    stars: 1,
+    moonBrightness: 0.7,
+    horizon: 1,
+    twilight: 0,
+    twilightColor: hexToRgb(PALETTE.ember),
+    twilightAzimuth: Math.PI,
+  },
   fire: { kelvin: COLOR_TEMPERATURES.fire, intensity: 22, radius: 9, flicker: 1, emberGlow: 6 },
   flashlight: { intensity: 2000, angleDeg: 16, range: 30, dust: 0.6 },
   post: {

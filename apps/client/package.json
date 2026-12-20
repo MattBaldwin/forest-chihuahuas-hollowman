@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "assets:manifest": "tsx scripts/asset-manifest.ts",
-    "lookdev:shots": "tsx scripts/lookdev-shots.ts"
+    "lookdev:shots": "tsx scripts/lookdev-shots.ts",
+    "atmosphere:shots": "tsx scripts/atmosphere-shots.ts"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.10",

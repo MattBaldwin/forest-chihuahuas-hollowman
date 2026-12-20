@@ -1,6 +1,8 @@
 /**
- * Graphics quality presets (bible Non-Negotiable #9: Low, Medium, High, Ultra).
- * Values are starting points; the atmosphere and lighting issues tune them.
+ * Graphics quality presets (bible Non-Negotiable #9: Low, Medium, High, Ultra), tuned in #27.
+ * The per-preset table and the reasoning behind it are in docs/quality-presets.md; keep the two
+ * in step. Fog, the LUT grade, film grain and vignette are on at every level: they are the look
+ * (art direction: "always on at a low level") and cost one cheap full-screen pass between them.
  */
 export const QUALITY_LEVELS = ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'] as const;
 export type QualityLevel = (typeof QUALITY_LEVELS)[number];
@@ -16,6 +18,16 @@ export interface QualityPreset {
   readonly shadowMapSize: number;
   /** Far clip plane in metres. */
   readonly drawDistance: number;
+  /** Half-width of the moonlight's shadow box around the player, in metres. */
+  readonly moonShadowExtent: number;
+  /** Bloom on flames, embers and eyes. */
+  readonly bloom: boolean;
+  /** Bloom's working resolution relative to the render (lower is cheaper and softer). */
+  readonly bloomResolutionScale: number;
+  /** Chromatic aberration bursts on scares (the pass is skipped entirely when off). */
+  readonly chromaticAberration: boolean;
+  /** MSAA samples on the scene render target (the post stack bypasses canvas antialiasing). */
+  readonly msaaSamples: number;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
@@ -27,6 +39,11 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     shadows: false,
     shadowMapSize: 512,
     drawDistance: 120,
+    moonShadowExtent: 25,
+    bloom: false,
+    bloomResolutionScale: 0.5,
+    chromaticAberration: false,
+    msaaSamples: 0,
   },
   MEDIUM: {
     level: 'MEDIUM',
@@ -36,6 +53,11 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     shadows: true,
     shadowMapSize: 1024,
     drawDistance: 180,
+    moonShadowExtent: 30,
+    bloom: true,
+    bloomResolutionScale: 0.5,
+    chromaticAberration: true,
+    msaaSamples: 0,
   },
   HIGH: {
     level: 'HIGH',
@@ -45,6 +67,11 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     shadows: true,
     shadowMapSize: 2048,
     drawDistance: 260,
+    moonShadowExtent: 40,
+    bloom: true,
+    bloomResolutionScale: 0.5,
+    chromaticAberration: true,
+    msaaSamples: 4,
   },
   ULTRA: {
     level: 'ULTRA',
@@ -54,6 +81,11 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     shadows: true,
     shadowMapSize: 4096,
     drawDistance: 350,
+    moonShadowExtent: 50,
+    bloom: true,
+    bloomResolutionScale: 1,
+    chromaticAberration: true,
+    msaaSamples: 4,
   },
 };
 
