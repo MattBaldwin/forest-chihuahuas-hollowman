@@ -12,10 +12,12 @@
 import type {
   Appearance,
   EntityKind,
+  EquipmentState,
   InputCommand,
   InventoryState,
   MovementMode,
 } from '@fch/protocol';
+import type { CharacterStats } from './equipment/stats';
 
 /** World-space position and facing (yaw, radians). */
 const transform = () => ({
@@ -83,6 +85,13 @@ const inventory = () => ({
   state: [] as InventoryState[],
 });
 
+/** What an entity wears and holds, and the stats that result. See equipment/. */
+const equipment = () => ({
+  state: [] as EquipmentState[],
+  /** Recomputed on every change (`aggregateStats`); systems read stats from here. */
+  stats: [] as CharacterStats[],
+});
+
 /** An item lying in the world (entity kind `ITEM`), e.g. after a drop. */
 const worldItem = () => ({
   itemId: [] as string[],
@@ -101,6 +110,7 @@ export function createComponents() {
     Mover: mover(),
     Stamina: stamina(),
     Inventory: inventory(),
+    Equipment: equipment(),
     WorldItem: worldItem(),
   };
 }

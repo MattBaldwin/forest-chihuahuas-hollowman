@@ -14,7 +14,12 @@ export interface IntentPayloads {
   /** Use / talk to / pick up the target entity. */
   INTERACT: { targetEntity: number };
   CRAFT: { recipeId: string; count: number };
+  /**
+   * Equipment: equip one unit of an inventory stack into `slot` (a `PLAYER_EQUIPMENT_SLOTS`
+   * value). Whatever the slot held (both hands for a two-handed item) goes back to the inventory.
+   */
   EQUIP: { itemInstanceId: number; slot: string };
+  /** Equipment: move the item in `slot` back to the inventory. */
   UNEQUIP: { slot: string };
   DROP_ITEM: { itemInstanceId: number; count: number };
   /** Text chat (bible: text chat and pings only). */

@@ -342,6 +342,51 @@ describe('reconnection', () => {
       .toMatchObject({ audience: id, inventory: sim.getInventory(id) });
   });
 
+  it('keeps equipment private, shows visible gear to all, and resyncs it on reload', async () => {
+    const { room: hostRoom, guest, sim, id } = await gameWithGuest();
+    const seen = (room: ClientRoom) => {
+      const events: SimEvent[] = [];
+      room.onMessage('EVENTS', (m: EventsMessage) => events.push(...m.events));
+      return events;
+    };
+    const hostSaw = seen(hostRoom);
+    const guestSaw = seen(guest.room);
+    let hostSnapshot: SnapshotMessage | undefined;
+    hostRoom.onMessage('SNAPSHOT', (m: SnapshotMessage) => (hostSnapshot = m));
+    sim.giveItem(id, 'item.torch', 1);
+    const torch = sim.getInventory(id)!.slots[0]!.instanceId;
+    guest.room.send('INTENT', {
+      type: 'INTENT',
+      requestId: 7,
+      intent: { type: 'EQUIP', itemInstanceId: torch, slot: 'OFF_HAND' },
+    });
+    const isEquipment = (e: SimEvent) => e.type === 'EQUIPMENT_CHANGED';
+    await expect
+      .poll(() => guestSaw.find((e) => isEquipment(e) && e.reason === 'EQUIPPED'))
+      .toMatchObject({ audience: id });
+    // The host sees the torch in the guest's hand, but not the guest's equipment or stats.
+    await expect
+      .poll(() => hostSnapshot?.entities[guest.welcome.entityId]?.player?.equipment)
+      .toEqual({ OFF_HAND: 'item.torch' });
+    expect(hostSaw.filter(isEquipment)).toEqual([]);
+
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    const room = await new Client(base).reconnect(token);
+    open.push(room);
+    const reloadSaw = seen(room);
+    await nextWelcome(room);
+    await expect
+      .poll(() => reloadSaw.find((e) => isEquipment(e) && e.reason === 'SYNC'))
+      .toMatchObject({
+        audience: id,
+        equipment: sim.getEquipment(id),
+        stats: sim.getStats(id),
+      });
+  });
+
   it("keeps the dropped player's seat, so the room stays full", async () => {
     const { code, guest, id, sim } = await gameWithGuest();
     for (let i = 2; i < MAX_PLAYERS; i++) {

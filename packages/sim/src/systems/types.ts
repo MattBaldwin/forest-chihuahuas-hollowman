@@ -2,6 +2,7 @@ import type { Rng } from '@fch/shared';
 import type { GameMode, InputCommand } from '@fch/protocol';
 import type { World } from 'bitecs';
 import type { Components } from '../components';
+import type { EquipmentConfig } from '../equipment/config';
 import type { EventBus } from '../events';
 import type { InventoryConfig } from '../inventory/config';
 import type { MovementConfig } from '../movement';
@@ -11,6 +12,7 @@ import type { PhysicsWorld } from '../physics/physics-world';
 export interface SimConfig {
   readonly movement: MovementConfig;
   readonly inventory: InventoryConfig;
+  readonly equipment: EquipmentConfig;
 }
 
 /** The bitecs world, carrying this sim's component stores. */

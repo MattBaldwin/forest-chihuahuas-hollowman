@@ -117,6 +117,18 @@ The `item` collection rule checks that equippable categories (`WEAPON`, `ARMOR`,
 to the wearer in `usableBy`, and that every `CONSUMABLE` has a `use`. Inventory rules live in
 `@fch/sim` (see `docs/adr/0014-items-and-inventory.md`).
 
+Gear can also set `twoHanded: true` (main-hand items only: it takes the off hand too) and
+`modifiers`, a list of `{ stat, op, value }` changes to the wearer's stats while equipped
+(`op` is `ADD`, or `MULTIPLY` with 1.1 meaning +10%):
+
+```ts
+modifiers: [{ stat: 'MOVE_SPEED', op: 'MULTIPLY', value: 1.05 }],
+```
+
+How each item `stats` value reaches the wearer (summed like `ARMOR`, the highest like
+`LIGHT_RADIUS`, or from the main hand like `DAMAGE`) is a rule in `@fch/sim`, so new gear is data
+only (see `docs/adr/0017-equipment-and-stats.md`).
+
 ## Zones and enemy tables
 
 - `zone`: one per concentric ring around the camp (`ring` 1..N, `innerRadius`..`outerRadius`

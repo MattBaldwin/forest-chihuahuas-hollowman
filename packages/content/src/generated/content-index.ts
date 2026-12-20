@@ -24,21 +24,26 @@ import def15 from '../defs/gore-policy/middle-aged';
 import def16 from '../defs/gore-policy/teen';
 import def17 from '../defs/gore-policy/young-adult';
 import def18 from '../defs/item/bone';
-import def19 from '../defs/item/cloth';
-import def20 from '../defs/item/fiber';
-import def21 from '../defs/item/flashlight-battery';
-import def22 from '../defs/item/marshmallow';
-import def23 from '../defs/item/rock';
-import def24 from '../defs/item/scrap-metal';
-import def25 from '../defs/item/stick';
-import def26 from '../defs/item/stone';
-import def27 from '../defs/item/torch';
-import def28 from '../defs/item/wood';
-import def29 from '../defs/zone/bone-orchard';
-import def30 from '../defs/zone/campground-edge';
-import def31 from '../defs/zone/drowned-hollow';
-import def32 from '../defs/zone/hollowheart';
-import def33 from '../defs/zone/whispering-pines';
+import def19 from '../defs/item/camp-jacket';
+import def20 from '../defs/item/cloth';
+import def21 from '../defs/item/fiber';
+import def22 from '../defs/item/flashlight-battery';
+import def23 from '../defs/item/hiking-boots';
+import def24 from '../defs/item/lucky-acorn';
+import def25 from '../defs/item/marshmallow';
+import def26 from '../defs/item/rock';
+import def27 from '../defs/item/scrap-metal';
+import def28 from '../defs/item/splitting-maul';
+import def29 from '../defs/item/stick';
+import def30 from '../defs/item/stone';
+import def31 from '../defs/item/torch';
+import def32 from '../defs/item/wood';
+import def33 from '../defs/item/work-gloves';
+import def34 from '../defs/zone/bone-orchard';
+import def35 from '../defs/zone/campground-edge';
+import def36 from '../defs/zone/drowned-hollow';
+import def37 from '../defs/zone/hollowheart';
+import def38 from '../defs/zone/whispering-pines';
 
 export const CONTENT_TYPES: readonly ContentType[] = [
   type0,
@@ -84,4 +89,9 @@ export const CONTENT_DEFS: readonly unknown[] = [
   def31,
   def32,
   def33,
+  def34,
+  def35,
+  def36,
+  def37,
+  def38,
 ].flat();
