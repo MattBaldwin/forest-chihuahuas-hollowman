@@ -71,6 +71,7 @@ Project-specific additions to Done:
 - [ ] Game rules added in this issue live in `packages/sim` and have Vitest coverage
 - [ ] New content is defined in `packages/content` and passes schema validation
 - [ ] Any new third-party asset is recorded in `ASSETS.md`
+- [ ] Any visible change meets `docs/design/visual-quality-bar.md` (owner decision: modern, never pixelated or "crusty"), with native-resolution captures attached to the PR
 
 ## Branch Strategy
 - Work on feature branches: `issue-{number}-{short-description}`
@@ -99,3 +100,4 @@ Project-specific:
 - `docs/adr/`: architecture decision records
 - `docs/adding-content.md`: how to add content without touching systems (written in a later issue)
 - `docs/design/art-direction.html`: the visual reference (palette, lighting, typography, HUD, creature briefs, camp tiers, zones, gore rules, asset budgets). Follow it for anything visual. It becomes final when a human signs off on #108
+- `docs/design/visual-quality-bar.md`: the rendering quality every visible change must meet before the owner sees it
