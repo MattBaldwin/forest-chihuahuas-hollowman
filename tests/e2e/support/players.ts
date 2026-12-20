@@ -1,15 +1,18 @@
 import { expect, type Browser, type Page } from '@playwright/test';
+import { note, watchPage } from './diagnostics';
 
 /** One player: a browser context of its own (separate storage, like a separate person). */
 export async function openPlayer(browser: Browser, name: string, path = '/'): Promise<Page> {
   const context = await browser.newContext();
   const page = await context.newPage();
+  await watchPage(page, name);
   page.on('pageerror', (error) => {
     throw new Error(`${name}: uncaught page error: ${error.message}`);
   });
   await page.goto(path);
   await acceptContentWarning(page);
   await page.getByTestId('display-name').fill(name);
+  note(`${name}: at the menu`);
   return page;
 }
 
