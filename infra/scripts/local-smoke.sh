@@ -2,17 +2,21 @@
 # LOCAL / CI TEST ONLY. Runs the real production path on this machine and checks it end to end,
 # so deploy changes are proven before they reach the server (adapted from Heartpatch's):
 #   1. builds both images and pushes them to a throwaway local registry
-#   2. deploys with deploy.sh, exactly as GitHub Actions does on the server
+#   2. deploys with deploy.sh, exactly as GitHub Actions does on the server, with one difference:
+#      a compose.override.yaml publishes Caddy on 127.0.0.1 only, not on every address. Some CI
+#      runners keep a process on 127.0.0.2:443 for the whole job, and the wildcard bind can never
+#      succeed there (#171). The smoke holds 127.0.0.2:443 itself for the whole run to prove it.
 #   3. checks the site through Caddy (HTTPS from Caddy's internal CA for `localhost`, the
 #      TLS-less local mode): /health and its version, the client, cache and security headers,
 #      HTTP → HTTPS, closed ports, origin checks, and two players joining one game over wss
 #      (with SMOKE_BROWSER=1, also two real browsers playing it under the site's CSP)
 #   4. a release that fails its health check rolls back to the previous one
-#   5. a second good release deploys, waiting for port 443 while another process still holds it
-#      when Caddy starts, and old images are pruned
+#   5. a deploy fails at once, naming the process, when a non-Docker process keeps 443 held;
+#      a second good release deploys, waiting for port 443 while another process still holds it
+#      briefly when Caddy starts, and old images are pruned
 #   6. a manual rollback works from the images kept on the server
 # Everything it creates (containers, volumes, registry, temp folder) is removed at the end.
-# Needs Docker, curl, ss (iproute2) and free ports 80, 443 and 5555.
+# Needs Docker, curl, ss (iproute2), and 127.0.0.1:80, 127.0.0.1:443 and 127.0.0.1:5555 free.
 #
 # Usage, from the repo root:
 #   infra/scripts/local-smoke.sh
@@ -46,13 +50,21 @@ cleanup() {
   fi
   step "cleaning up"
   (cd "$FCH_DIR" && docker compose down -v --remove-orphans >/dev/null 2>&1) || true
-  docker rm -f "$project-registry" "$project-port-holder" >/dev/null 2>&1 || true
+  docker rm -f "$project-registry" "$project-port-holder" "$project-loopback-holder" >/dev/null 2>&1 || true
   rm -rf "$FCH_DIR"
 }
 trap cleanup EXIT
 
 compose() { (cd "$FCH_DIR" && docker compose "$@"); }
 https() { curl -fsS --insecure --max-time 10 "$@"; }
+listening() { [[ -n $(ss -Hltn "src $1") ]]; }
+# Holds <address>:443 from a process outside the stack, as a host program would, for <ms>.
+hold_443() {
+  docker run -d --rm --name "$1" --network host node:22-slim node -e \
+    "const s = require('net').createServer().listen(443, '$2'); setTimeout(() => s.close(), $3)" >/dev/null
+  for _ in $(seq 1 30); do listening "$2:443" && return 0; sleep 0.5; done
+  fail "could not hold $2:443 for the test (needs ss, from iproute2)"
+}
 # Puts a release in the "incoming" folder, as the deploy workflow does over SSH.
 stage() {
   mkdir -p "$FCH_DIR/incoming"
@@ -99,6 +111,24 @@ FCH_IMAGE_PREFIX=$prefix
 FCH_SITE_ADDRESS=localhost
 ENV
 chmod 600 "$FCH_DIR/.env"
+# The one difference from the server: Caddy is published on loopback only (#171). Compose reads
+# this file next to compose.yaml; deploy.sh logs that it is there. The server has none.
+cat >"$FCH_DIR/compose.override.yaml" <<'YAML'
+services:
+  caddy:
+    ports: !override
+      - '127.0.0.1:80:80'
+      - '127.0.0.1:443:443'
+YAML
+
+step "holding 127.0.0.2:443 for the whole run"
+# As a resident proxy does on some GitHub runners (#171). If one is already there, use it.
+if listening 127.0.0.2:443; then
+  printf '  note: 127.0.0.2:443 is already held on this machine: %s\n' "$(ss -Hltn 'src 127.0.0.2:443' | tr -s ' ')"
+else
+  hold_443 "$project-loopback-holder" 127.0.0.2 86400000
+fi
+pass "127.0.0.2:443 is held"
 
 step "first deploy: good-1"
 # Caddy publishes 80 and 443 on the host. If something else holds one, say what (#169).
@@ -107,7 +137,11 @@ for port in 80 443; do
   if [[ -n $holders ]]; then printf '  note: port %s is in use before the deploy: %s\n' "$port" "$holders"; fi
 done
 stage
-"$FCH_DIR/incoming/deploy.sh" good-1 || fail "first deploy failed"
+deploy_log=$(mktemp)
+"$FCH_DIR/incoming/deploy.sh" good-1 2>&1 | tee "$deploy_log" || fail "first deploy failed"
+grep -q 'was still in use when Caddy started' "$deploy_log" && fail "the first deploy had to wait for a port"
+rm -f "$deploy_log"
+pass "deployed beside the 127.0.0.2:443 holder without waiting for a port"
 [[ $(current_version) == good-1 ]] || fail "health reports $(current_version), not good-1"
 pass "/health through Caddy reports version good-1"
 grep -qx 'FCH_TAG=good-1' "$FCH_DIR/.env" || fail ".env does not record good-1"
@@ -193,18 +227,36 @@ if "$FCH_DIR/incoming/deploy.sh" no-health; then fail "deploy of no-health succe
 grep -qx 'FCH_TAG=good-1' "$FCH_DIR/.env" || fail ".env changed by a failed deploy"
 pass "rolled back: good-1 is serving and still recorded in .env"
 
+step "a port kept by a process outside Docker fails the deploy at once, naming it"
+compose stop caddy >/dev/null 2>&1
+hold_443 "$project-port-holder" 127.0.0.1 86400000
+stage
+deploy_log=$(mktemp)
+if "$FCH_DIR/incoming/deploy.sh" good-2 >"$deploy_log" 2>&1; then
+  cat "$deploy_log"
+  fail "deploy of good-2 succeeded while 127.0.0.1:443 was held"
+fi
+cat "$deploy_log"
+grep -q 'still held after 30 s by a process outside Docker' "$deploy_log" || fail "no clear message about the holder"
+grep -q 'attempt 2/4' "$deploy_log" && fail "kept retrying a port held outside Docker"
+grep -q '127.0.0.1:443' <<<"$(grep -A1 'process outside Docker' "$deploy_log")" || fail "the message does not show the holder"
+rm -f "$deploy_log"
+pass "failed after one wait, naming the listener on 127.0.0.1:443"
+grep -qx 'FCH_TAG=good-1' "$FCH_DIR/.env" || fail ".env changed by a failed deploy"
+pass ".env still records good-1"
+docker rm -f "$project-port-holder" >/dev/null
+for _ in $(seq 1 20); do listening 127.0.0.1:443 || break; sleep 0.5; done
+
 step "second good deploy: good-2"
 # An unrelated image whose name looks similar must survive the pruning.
 unrelated=$project-unrelated-server:keep
 docker tag "$prefix-caddy:good-1" "$unrelated"
 # Docker can refuse to publish 443 for the new Caddy while the port is still held (#169): the
-# old Caddy's port proxy going away, or a process on the host. Reproduce it: free 443, hold it
-# from another process for a while, and deploy. The switch must wait for the port, not fail.
+# old Caddy's port proxy going away, or a process on the host. Reproduce it: free 443, hold the
+# address Caddy binds (127.0.0.1 here) from another process for a while, and deploy. The switch
+# must wait for the port, not fail.
 compose stop caddy >/dev/null 2>&1
-docker run -d --rm --name "$project-port-holder" --network host node:22-slim node -e \
-  "const s = require('net').createServer().listen(443, '0.0.0.0'); setTimeout(() => s.close(), 15000)" >/dev/null
-for _ in $(seq 1 30); do [[ -n $(ss -Hltn 'sport = :443') ]] && break; sleep 0.5; done
-[[ -n $(ss -Hltn 'sport = :443') ]] || fail "could not hold port 443 for the test (needs ss, from iproute2)"
+hold_443 "$project-port-holder" 127.0.0.1 15000
 stage
 deploy_log=$(mktemp)
 "$FCH_DIR/incoming/deploy.sh" good-2 2>&1 | tee "$deploy_log" || fail "deploy of good-2 failed"
@@ -233,5 +285,8 @@ grep -q 'stale upload' "$FCH_DIR/compose.yaml" && fail "manual deploy installed 
 pass "a manual deploy ignores a stale incoming/ folder"
 [[ $(current_version) == good-1 ]] || fail "health reports $(current_version), not good-1"
 pass "bin/deploy.sh good-1 used the images kept on the server"
+
+listening 127.0.0.2:443 || fail "127.0.0.2:443 was not held for the whole run"
+pass "127.0.0.2:443 stayed held for the whole run"
 
 step "all checks passed"
