@@ -25,11 +25,15 @@ import {
 } from '@fch/protocol';
 import { loadGameContent, worldContent } from '@fch/content';
 import { generateWorld, sceneryFingerprint } from '@fch/worldgen';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
 import { createLogger } from '../src/logger';
 import { GameRoom } from '../src/rooms/game-room';
+
+// Every hosted room generates its whole world (terrain, trees, sites) from the seed, which takes
+// a few seconds on a CI runner, and some tests host several rooms.
+vi.setConfig({ testTimeout: 30_000 });
 
 const quiet = new Writable({ write: (_c, _e, done) => done() });
 const OPTIONS = { displayName: 'Tester', protocolVersion: PROTOCOL_VERSION };
