@@ -8,7 +8,14 @@ import { LocalGameHost } from '../src/net/local-host';
 import type { ServerMessage } from '@fch/protocol';
 import { gameStore, publishEvents, resetGameState } from '../src/state/game-store';
 import { XpHud, XpHudView } from '../src/ui/screens/xp/XpHud';
-import { gainLabel, gainNote, perkLine, perkLines, xpLine } from '../src/ui/screens/xp/xp-labels';
+import {
+  gainLabel,
+  gainNote,
+  perkLine,
+  perkLines,
+  xpDetail,
+  xpLine,
+} from '../src/ui/screens/xp/xp-labels';
 
 const xpEvent = (
   over: Partial<Extract<SimEvent, { type: 'XP_CHANGED' }>> = {},
@@ -28,11 +35,13 @@ const xpEvent = (
 afterEach(() => resetGameState());
 
 describe('XP labels', () => {
-  it('shows progress to the next level, and the cap', () => {
-    expect(xpLine({ xp: 340, level: 4, levelXp: 180, nextLevelXp: 550 })).toBe('340 / 550 XP');
-    expect(xpLine({ xp: 6670, level: 20, levelXp: 6670, nextLevelXp: null })).toBe(
-      '6,670 XP · Max level',
-    );
+  it('shows progress within the level, on the bar’s scale, and the cap', () => {
+    const mid = { xp: 340, level: 4, levelXp: 180, nextLevelXp: 550 };
+    expect(xpLine(mid)).toBe('160 / 370 XP');
+    expect(xpDetail(mid)).toBe('210 XP to level 5 · 340 XP in all');
+    const cap = { xp: 6670, level: 20, levelXp: 6670, nextLevelXp: null };
+    expect(xpLine(cap)).toBe('Max level');
+    expect(xpDetail(cap)).toBe('Max level · 6,670 XP in all');
   });
 
   it('names the gain and calls out the night bonus', () => {
@@ -86,7 +95,7 @@ describe('XP HUD', () => {
     );
     expect(html).toContain('data-testid="xp-bar"');
     expect(html).toContain('Level 4');
-    expect(html).toContain('340 / 550 XP');
+    expect(html).toContain('160 / 370 XP');
     expect(html).toContain('aria-valuenow="43"'); // (340 − 180) / (550 − 180)
     expect(html).toContain('+60 XP');
     expect(html).toContain('Night kill outside the light ×1.5');

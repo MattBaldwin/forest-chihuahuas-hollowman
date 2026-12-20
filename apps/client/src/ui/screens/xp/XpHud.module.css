@@ -105,23 +105,22 @@
   }
 }
 
-/* Level up: a short, warm card in the upper third, out of the way of the fight. */
+/* Level up: a short card in the upper third, out of the way of the fight. A crisp panel like the
+   HUD's buttons, with a thin flame rule on top. */
 .levelUp {
   position: absolute;
   top: 22%;
   left: 50%;
   min-width: min(320px, calc(100vw - 2 * var(--space-5)));
   max-width: calc(100vw - 2 * var(--space-5));
-  padding: var(--space-6) var(--space-8);
+  padding: var(--space-4) var(--space-6);
   text-align: center;
   pointer-events: none;
-  /* A soft pool of warm dark behind the words that fades to nothing before the edges. */
-  background: radial-gradient(
-    closest-side,
-    rgb(30 20 14 / 78%) 0%,
-    rgb(14 12 12 / 62%) 55%,
-    rgb(9 12 16 / 0%) 100%
-  );
+  background: rgb(11 15 20 / 82%);
+  border: 1px solid var(--color-line-strong);
+  border-top: 2px solid var(--color-flame);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-panel);
   transform: translateX(-50%);
   animation: level-up 3.6s ease-out both;
 }
@@ -132,7 +131,6 @@
   color: var(--color-flame);
   text-transform: uppercase;
   letter-spacing: 0.24em;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 90%);
 }
 
 .levelTitle {
@@ -141,9 +139,7 @@
   font-size: var(--font-size-xl);
   line-height: 1.1;
   color: var(--color-ink);
-  text-shadow:
-    0 0 18px rgb(255 122 47 / 55%),
-    0 1px 2px rgb(0 0 0 / 90%);
+  text-shadow: 0 0 14px rgb(255 122 47 / 35%);
 }
 
 .perks {
@@ -155,11 +151,8 @@
   padding: 0;
   list-style: none;
   font-size: var(--font-size-sm);
-  color: var(--color-ink);
+  color: var(--color-ink-soft);
   font-variant-numeric: tabular-nums;
-  text-shadow:
-    0 1px 3px rgb(0 0 0 / 95%),
-    0 0 12px rgb(0 0 0 / 70%);
 }
 
 @keyframes level-up {
@@ -190,7 +183,7 @@
   /* Below the phase and the Inventory and Menu buttons. */
   .levelUp {
     top: 30%;
-    padding: var(--space-5) var(--space-5);
+    padding: var(--space-3) var(--space-4);
   }
 }
 

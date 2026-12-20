@@ -9,10 +9,21 @@ import { STAT_FORMAT, formatNumber } from '../inventory/model';
 
 const grouped = new Intl.NumberFormat('en-US');
 
-/** "340 / 550 XP", or "6,670 XP · Max level" at the cap. */
+/**
+ * Progress within the current level, on the same scale as the bar: "160 / 370 XP" means 160 of
+ * the 370 XP this level spans. "Max level" at the cap.
+ */
 export function xpLine(p: ProgressionState): string {
-  if (p.nextLevelXp === null) return `${grouped.format(p.xp)} XP · Max level`;
-  return `${grouped.format(p.xp)} / ${grouped.format(p.nextLevelXp)} XP`;
+  if (p.nextLevelXp === null) return 'Max level';
+  const into = Math.max(0, p.xp - p.levelXp);
+  return `${grouped.format(into)} / ${grouped.format(p.nextLevelXp - p.levelXp)} XP`;
+}
+
+/** For screen readers and the tooltip: "160 XP to level 5 · 340 XP in all". */
+export function xpDetail(p: ProgressionState): string {
+  const total = `${grouped.format(p.xp)} XP in all`;
+  if (p.nextLevelXp === null) return `Max level · ${total}`;
+  return `${grouped.format(p.nextLevelXp - p.xp)} XP to level ${p.level + 1} · ${total}`;
 }
 
 /** "+40 XP". */

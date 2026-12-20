@@ -4,7 +4,7 @@ import { gameContent } from '../../../content';
 import { useGameState, type XpGainView } from '../../../state/game-store';
 import { useViewState } from '../../../state/view-store';
 import styles from './XpHud.module.css';
-import { gainLabel, gainNote, perkLines, xpLine } from './xp-labels';
+import { gainLabel, gainNote, perkLines, xpDetail, xpLine } from './xp-labels';
 
 /** The HUD is quiet until it matters (art direction → HUD): the bar fades after this long. */
 export const XP_QUIET_MS = 4000;
@@ -42,7 +42,8 @@ export function XpHudView({ progression, gain, shown }: XpHudViewProps) {
         data-testid="xp-bar"
         data-level={progression.level}
         data-shown={shown ? 'true' : 'false'}
-        aria-label={`Level ${progression.level}, ${xpLine(progression)}`}
+        aria-label={`Level ${progression.level}, ${xpDetail(progression)}`}
+        title={xpDetail(progression)}
         role="group"
       >
         <div className={styles.row}>
