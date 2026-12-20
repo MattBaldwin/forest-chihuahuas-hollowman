@@ -26,6 +26,7 @@ import {
   saveResumeTicket,
 } from '../src/net/resume-ticket';
 import type { ConnectionChange, GameTransport, TransportError } from '../src/net/transport';
+import { clientWorldVersion } from '../src/world-version';
 import { gameStore, resetGameState } from '../src/state/game-store';
 
 class MemoryStorage {
@@ -44,6 +45,7 @@ const WELCOME: WelcomeMessage = {
   code: 'ABCDEF',
   seed: 's',
   tick: 0,
+  ...clientWorldVersion(),
 };
 
 /** Just enough of a Colyseus SDK room: signals the test fires by hand. */
@@ -316,6 +318,57 @@ describe('ColyseusTransport exact motion and versions', () => {
     expect(room.left).toEqual([true]);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+});
+
+describe('ColyseusTransport world version (#149)', () => {
+  it('sends its worldgen version and content hash with the join request', async () => {
+    const room = new FakeRoom();
+    const fetchMock = vi.fn(async () =>
+      Response.json({ code: 'ABCDEF', reservation: { name: 'game', roomId: 'ABCDEF' } }),
+    );
+    const transport = new ColyseusTransport({
+      serverUrl: 'http://localhost:2567',
+      displayName: 'Me',
+      request: { host: true },
+      fetch: fetchMock as unknown as typeof fetch,
+      client: { consumeSeatReservation: (async () => room) as never, reconnect: vi.fn() as never },
+    });
+    const welcome = transport.connect();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject(clientWorldVersion());
+    await vi.waitFor(() => expect(room.reconnection.minUptime).toBe(0));
+    room.deliver('WELCOME', WELCOME);
+    await expect(welcome).resolves.toEqual(WELCOME);
+    transport.disconnect();
+  });
+
+  it('refuses a server whose world would differ, with VERSION_MISMATCH', async () => {
+    for (const change of [
+      { worldContentHash: '0123456789abcdef' },
+      { worldgenVersion: WELCOME.worldgenVersion! + 1 },
+      { worldgenVersion: undefined, worldContentHash: undefined },
+    ]) {
+      const room = new FakeRoom();
+      const transport = transportWith(room);
+      const welcome = transport.connect();
+      await vi.waitFor(() => expect(room.reconnection.minUptime).toBe(0));
+      room.deliver('WELCOME', { ...WELCOME, ...change });
+      await expect(welcome).rejects.toMatchObject({ code: 'VERSION_MISMATCH' });
+      expect(room.left).toEqual([true]);
+    }
+  });
+
+  it('ends the game with VERSION_MISMATCH if a reconnect lands on another world', async () => {
+    const room = new FakeRoom();
+    const transport = transportWith(room);
+    const drops: TransportError[] = [];
+    transport.onDisconnect((e) => drops.push(e));
+    await connected(room, transport);
+    room.deliver('WELCOME', { ...WELCOME, worldContentHash: '0123456789abcdef' });
+    expect(drops.map((e) => e.code)).toEqual(['VERSION_MISMATCH']);
+    expect(room.left).toEqual([true]);
   });
 });
 

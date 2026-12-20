@@ -73,6 +73,29 @@ describe('zone rules', () => {
     );
   });
 
+  it('rejects chihuahua rarity that drops outwards (#149)', () => {
+    const z = base().sort((a, b) => a.ring - b.ring);
+    // Ring 4's commonest rarity below ring 3's (Uncommon).
+    z[3]!.chihuahuaRarityWeights = { NORMAL: 1, EPIC: 2 };
+    // Ring 5's rarest rarity below ring 4's.
+    z[4]!.chihuahuaRarityWeights = { RARE: 1 };
+    const messages = checkZones(z).map((v) => `${v.id} ${v.path?.join('.')}`);
+    expect(messages).toEqual(
+      expect.arrayContaining([
+        'zone.bone-orchard chihuahuaRarityWeights',
+        'zone.hollowheart chihuahuaRarityWeights',
+      ]),
+    );
+    expect(messages).toHaveLength(2);
+  });
+
+  it('accepts overlapping rarity ranges and ignores rarities weighted zero', () => {
+    const z = base().sort((a, b) => a.ring - b.ring);
+    z[1]!.chihuahuaRarityWeights = { NORMAL: 1, UNCOMMON: 1, LEGENDARY: 0 };
+    z[2]!.chihuahuaRarityWeights = { UNCOMMON: 1, RARE: 1 };
+    expect(checkZones(z)).toEqual([]);
+  });
+
   it('rejects fog that thins outwards', () => {
     const z = base().sort((a, b) => a.ring - b.ring);
     z[2]!.atmosphere.fogDensity = z[1]!.atmosphere.fogDensity / 2;

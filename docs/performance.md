@@ -89,7 +89,14 @@ MEDIUM · GAME
 - **tick** is the authority's sim tick when it runs in this page (single player), with the three
   slowest systems. In multiplayer each room logs it instead: one line per room per minute with
   `component: "sim"` (`"room tick time"`, or `"room tick over budget"` at `warn` when its p95 is
-  over 5 ms), with mean, p95, max and per-system means.
+  over 5 ms), with mean, p95, max and per-system means. Each room also logs `"room created"` once,
+  with `worldgenMs` and `createMs` (wall time; both mostly spent waiting on the worldgen worker,
+  ADR 0033).
+- **Room creation (server).** Hosting a game must not stall the other rooms on the process.
+  `apps/server/scripts/room-create-bench.ts` hosts rooms one after another while a 20 Hz timer
+  records its gaps. Before #149: the worst gap was 1.17 s (worldgen 0.66–0.99 s on the room thread).
+  After: under 70 ms for 5 rooms (p95 59 ms, no gap over 75 ms), and at most one gap of 77–95 ms
+  (garbage collection) when hosting 8 in a row.
 
 ## The benchmark
 

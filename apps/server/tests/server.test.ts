@@ -6,6 +6,7 @@ import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
 import { createLogger } from '../src/logger';
 import { installShutdownHandlers } from '../src/shutdown';
+import { serverWorldVersion } from '../src/world';
 
 const lines: Record<string, unknown>[] = [];
 const sink = new Writable({
@@ -58,6 +59,8 @@ describe('game server', () => {
       protocolVersion: PROTOCOL_VERSION,
     });
     expect(typeof body.version).toBe('string');
+    // What a client's world must match (#149); the smoke test hosts with these.
+    expect(body).toMatchObject(serverWorldVersion());
   });
 
   it('applies CORS only for allowed origins', async () => {

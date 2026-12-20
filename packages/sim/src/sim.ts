@@ -70,6 +70,12 @@ export interface SimOptions {
    * Ignored when `world` is given. Defaults to a flat ground at y = 0.
    */
   staticWorld?: StaticWorldData;
+  /**
+   * `world`'s static colliders, already built by `buildStaticPhysics(world)` (#149): the server
+   * builds them a few steps at a time so creating a room never stalls the rooms already ticking.
+   * Must have been built from this same `world`. Without it, `createSim` builds them itself.
+   */
+  staticPhysics?: StaticPhysics;
   /** Override tunable rule numbers (balance, tests). */
   config?: {
     movement?: Partial<MovementConfig>;
@@ -92,6 +98,30 @@ export interface SimOptions {
  */
 export function initSim(options: InitPhysicsOptions = {}): Promise<void> {
   return initPhysics(options);
+}
+
+/** A physics world with a generated world's static colliders in place (`buildStaticPhysics`). */
+export interface StaticPhysics {
+  readonly world: WorldData;
+  readonly physics: PhysicsWorld;
+  /** The terrain queries `sim.terrain` answers from (its feature index takes 20–30 ms to build). */
+  readonly terrain: TerrainQueries;
+}
+
+/**
+ * Build `world`'s terrain queries and static colliders for `createSim({ world, staticPhysics })`,
+ * one piece per `next()` (the queries, then one collider each), returning the result when done
+ * (#149). The colliders, and their order, are exactly
+ * what `createSim` builds itself, so the sim is the same either way. A full world takes 40–70 ms
+ * on a server core: the server spreads the steps over event-loop turns so the rooms already on
+ * its thread keep ticking. The sim itself never looks at a clock; the caller decides when to yield.
+ */
+export function* buildStaticPhysics(world: WorldData): Generator<void, StaticPhysics, undefined> {
+  const terrain = new TerrainQueries(world);
+  yield;
+  const physics = new PhysicsWorld(DT);
+  yield* physics.addStaticWorldSteps(worldColliders(world));
+  return { world, physics, terrain };
 }
 
 export interface AddPlayerOptions {
@@ -329,16 +359,22 @@ export function createSim(options: SimOptions): Sim {
   };
   const content = options.content ?? defaultContent();
   const rootRng = createRng(options.seed);
-  const physics = new PhysicsWorld(DT);
+  const prebuilt = options.staticPhysics;
+  if (prebuilt && prebuilt.world !== options.world) {
+    throw new Error('createSim: staticPhysics was built from another world');
+  }
+  const physics = prebuilt?.physics ?? new PhysicsWorld(DT);
   const weapons = createWeaponLookup(
     content,
     config.combat.unarmedMoveset,
     config.equipment.statRules.ATTACK_SPEED.base,
   );
-  const terrain = options.world ? new TerrainQueries(options.world) : null;
-  physics.addStaticWorld(
-    options.world ? worldColliders(options.world) : (options.staticWorld ?? FLAT_GROUND),
-  );
+  const terrain = prebuilt?.terrain ?? (options.world ? new TerrainQueries(options.world) : null);
+  if (!prebuilt) {
+    physics.addStaticWorld(
+      options.world ? worldColliders(options.world) : (options.staticWorld ?? FLAT_GROUND),
+    );
+  }
   physics.step(); // build the query pipeline so spawn raycasts see static geometry
   const systems = sortSystems(options.systems ?? SYSTEMS);
   const runners = systems.map((s) =>

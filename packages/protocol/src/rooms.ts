@@ -16,6 +16,13 @@ export interface JoinGameOptions {
   displayName: string;
   /** Must equal `PROTOCOL_VERSION`; otherwise the server answers `VERSION_MISMATCH`. */
   protocolVersion: number;
+  /**
+   * The client's worldgen version and the hash of the content worldgen reads (`WorldVersion` in
+   * `@fch/worldgen`, #149). Clients rebuild the world from WELCOME's seed, so both must equal the
+   * server's; otherwise the server answers `VERSION_MISMATCH` instead of letting the worlds drift.
+   */
+  worldgenVersion: number;
+  worldContentHash: string;
   /** How the player looks; sanitized by the server (`sanitizeAppearance`). Default if absent. */
   appearance?: Appearance;
 }
