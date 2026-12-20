@@ -7,7 +7,8 @@
  * 2. `frames`: every frame from `/lookdev?clip=hollowman`, offline on a fixed 1/30 s step.
  * 3. `stills`: the three review screenshots into `docs/screenshots/lookdev/` on Medium and on
  *    High (`<still>-medium.jpg`, `<still>-high.jpg`), one on an iPhone 13 viewport on Medium
- *    (`hollowman-iphone13-medium.jpg`, where the owner reviews), and the model sheet
+ *    (`hollowman-iphone13-medium.jpg`, where the owner reviews, with iOS Safari's WebGL
+ *    texture-filtering rules emulated: `tests/e2e/support/ios-webgl.ts`), and the model sheet
  *    (`/lookdev?sheet=hollowman`, studio light) as `hollowman-sheet.jpg`.
  * 4. `encode`: H.264 + AAC into `out/hollowman-lookdev-clip.mp4`, and a copy for review at
  *    `docs/screenshots/lookdev/hollowman-clip.mp4`.
@@ -55,6 +56,15 @@ const PHONE = { device: 'iPhone 13 landscape', still: 'hollowman-flashlight-edge
 const captureQuery = (quality: CaptureQuality) => `quality=${quality}&standins=0`;
 export const CLIP_NAME = 'hollowman-lookdev-clip.mp4';
 const REVIEW_DIR = join(repoRoot, 'docs/screenshots/lookdev');
+/**
+ * The e2e suite's iOS Safari WebGL emulation (#191), loaded at run time: that file is typed
+ * against the e2e project's DOM types, not this tool's.
+ */
+const IOS_WEBGL = join(repoRoot, 'tests/e2e/support/ios-webgl.ts');
+async function iosFloatFilteringScript(): Promise<string> {
+  const mod = (await import(IOS_WEBGL)) as { IOS_FLOAT_FILTERING_SCRIPT: string };
+  return mod.IOS_FLOAT_FILTERING_SCRIPT;
+}
 
 function arg(name: string): string | undefined {
   return process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -93,8 +103,10 @@ async function openClip(
   context: BrowserContextOptions,
   quality: CaptureQuality,
   t?: number,
+  ios = false,
 ) {
   const page = await browser.newPage(context);
+  if (ios) await page.addInitScript({ content: await iosFloatFilteringScript() });
   page.on('pageerror', (e) => console.error(`clip page error: ${e.message}`));
   const still = t === undefined ? '' : `&t=${t}`;
   await page.goto(`${BASE}/lookdev?clip=hollowman&${captureQuery(quality)}${still}`);
@@ -143,9 +155,10 @@ async function captureStills(browser: Browser): Promise<void> {
     q: CaptureQuality,
     name: Still,
     file: string,
+    ios = false,
   ) => {
     const t = CLIP_STILLS[name];
-    const page = await openClip(browser, context, q, t);
+    const page = await openClip(browser, context, q, t, ios);
     await page.screenshot({ path: join(REVIEW_DIR, file), type: 'jpeg', quality: 90 });
     console.log(`  still: ${file} (t = ${t} s)`);
     await page.close();
@@ -156,7 +169,7 @@ async function captureStills(browser: Browser): Promise<void> {
       await still(context, q, name, `${name}-${q}.jpg`);
     }
   }
-  await still(devices[PHONE.device]!, 'medium', PHONE.still, 'hollowman-iphone13-medium.jpg');
+  await still(devices[PHONE.device]!, 'medium', PHONE.still, 'hollowman-iphone13-medium.jpg', true);
   const sheet = await browser.newPage({ viewport: STILL_VIEWPORT, deviceScaleFactor: SCALE });
   sheet.on('pageerror', (e) => console.error(`sheet page error: ${e.message}`));
   await sheet.goto(`${BASE}/lookdev?sheet=hollowman`);

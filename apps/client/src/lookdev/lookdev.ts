@@ -28,6 +28,7 @@ import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlig
 import { PlayerView } from '../characters/player-view';
 import { loadPlayerRigs } from '../characters/rig-loader';
 import { gameContent } from '../content';
+import { ContactShadows, type Footprint } from '../engine/contact-shadows';
 import { hollowmanBarkMaps } from '../engine/look/bark-material';
 import { HeightFog } from '../engine/look/height-fog';
 import { PresenceMist } from '../engine/look/presence-mist';
@@ -204,6 +205,11 @@ export async function createLookdevWorld(
   const flashlight = new PlayerFlashlight(lighting, true);
   flashlight.attach(player.root); // before the fog, so the model's program is the fogged one
 
+  // The game's contact shadow under each player's feet (#198), as in the game scene.
+  const shadows = new ContactShadows();
+  scene.add(shadows.mesh);
+  const footprint: Footprint = { x: 0, z: 0, ground: 0, radius: 0, height: 0 };
+
   fog.applyTo(scene);
 
   const camera = new ThirdPersonCamera(undefined, preset.drawDistance);
@@ -214,7 +220,8 @@ export async function createLookdevWorld(
         o !== otherView?.root &&
         o !== fx &&
         o !== hollowman.root &&
-        o !== mist.root,
+        o !== mist.root &&
+        o !== shadows.mesh,
     ),
   ]);
   // Added after the collidables so the camera never collides with the sky dome.
@@ -287,6 +294,13 @@ export async function createLookdevWorld(
     );
     mist.update(hp, present ? 1 : 0, look.fog.brightness, time);
     fire.strength = present ? lightGutter(p, hp.distanceTo(firePos), look.fire.radius, time) : 1;
+
+    shadows.begin(camera.camera.position);
+    for (const view of [player, otherView]) {
+      const body = view?.root.visible ? view.character : null;
+      if (body) shadows.add(body.footprint(footprint));
+    }
+    shadows.end();
 
     lighting.update(look, time, camera.camera.position);
     campfire.update(time, fire.level, renderer.three.getPixelRatio());
