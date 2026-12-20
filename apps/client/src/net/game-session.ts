@@ -8,6 +8,8 @@ import type {
 } from '@fch/protocol';
 import {
   bindIntentSink,
+  changedSlices,
+  gameStore,
   publishEvents,
   publishGameState,
   resetGameState,
@@ -124,6 +126,12 @@ export class GameSession {
     return time === null ? undefined : this.mirror.transformAt(id, time);
   }
 
+  /** `transform`, written into `out` (no allocation). Returns `out`, or undefined. */
+  transformInto(id: EntityId, out: TransformState): TransformState | undefined {
+    const time = this.renderTime();
+    return time === null ? undefined : this.mirror.transformInto(id, time, out);
+  }
+
   stop(): void {
     for (const off of this.unsubscribe.splice(0)) off();
     this.changeListeners.clear();
@@ -173,11 +181,15 @@ export class GameSession {
     this.clock.observe(message.timeMs, this.now());
     this.inputs.ack(message.ack);
     this.reconcileLocal(message.ack);
-    publishGameState({
-      tick: message.tick,
-      phase: message.phase,
-      entities: this.mirror.toRecord(),
-    });
+    // Only the slices whose values changed: unchanged entities keep their objects (the mirror
+    // shares structure), so selectors over them see nothing new and React does not re-render.
+    publishGameState(
+      changedSlices(gameStore.getState(), {
+        tick: message.tick,
+        phase: message.phase,
+        entities: this.mirror.toRecord(),
+      }),
+    );
     if (changes.added.length > 0 || changes.removed.length > 0) {
       for (const listener of this.changeListeners) listener(changes);
     }

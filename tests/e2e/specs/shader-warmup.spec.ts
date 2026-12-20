@@ -1,0 +1,59 @@
+import { expect, test, type Page } from '@playwright/test';
+import { openPlayer } from '../support/players';
+
+interface ShaderHandle {
+  warmUp: { programs: number; compiled: number; ms: number };
+  programs(): number;
+}
+
+const programs = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { __FCH_SHADERS__: ShaderHandle }).__FCH_SHADERS__.programs(),
+  );
+
+/**
+ * #157: the game compiles its shaders behind the loading screen, so play never stalls on a
+ * compile. After loading, the shader program count must not grow during the first 10 s of play:
+ * walking and sprinting (the forest's LOD layers and impostors swap in), aiming (camera zoom) and
+ * turning.
+ */
+test('no shader compiles during the first 10 s of play', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const page = await openPlayer(browser, 'Warm');
+  await page.getByTestId('menu-single-player').click();
+  await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
+  await page.waitForFunction(() => '__FCH_SHADERS__' in window, null, { timeout: 60_000 });
+  const warm = await page.evaluate(
+    () => (window as unknown as { __FCH_SHADERS__: ShaderHandle }).__FCH_SHADERS__.warmUp,
+  );
+  expect(warm.compiled).toBeGreaterThan(0);
+  // The first frames after loading (the forest's instance lists fill on the first frame).
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  const start = await programs(page);
+
+  const canvas = page.locator('canvas').first();
+  await canvas.click();
+  const box = (await canvas.boundingBox())!;
+  const deadline = Date.now() + 10_000;
+  await page.keyboard.down('KeyW');
+  let i = 0;
+  while (Date.now() < deadline) {
+    if (i % 4 === 0) await page.keyboard.down('ShiftLeft');
+    if (i % 4 === 2) await page.keyboard.up('ShiftLeft');
+    if (i % 3 === 0) await page.mouse.down({ button: 'right' });
+    if (i % 3 === 2) await page.mouse.up({ button: 'right' });
+    await page.mouse.move(box.x + box.width / 2 + ((i * 97) % 300) - 150, box.y + box.height / 2);
+    await page.waitForTimeout(500);
+    i++;
+  }
+  await page.keyboard.up('KeyW');
+  await page.keyboard.up('ShiftLeft');
+
+  console.info(
+    `[shaders] warm-up compiled ${warm.compiled} programs in ${warm.ms.toFixed(0)} ms; ` +
+      `${start} after loading, ${await programs(page)} after 10 s of play`,
+  );
+  expect(await programs(page)).toBe(start);
+});

@@ -1,5 +1,6 @@
 import type { InputCommand } from '@fch/protocol';
 import type { MovementConfig } from './movement';
+import type { PhysicsWorld } from './physics/physics-world';
 import type { StaticWorldData } from './physics/static-world';
 import { createSim, type PlayerMotionState, type Sim } from './sim';
 import { MOVEMENT_SYSTEMS } from './systems';
@@ -61,6 +62,14 @@ export class Predictor {
   /** The current predicted state. */
   get state(): PlayerMotionState {
     return this.sim.getPlayerMotion(Predictor.ID) as PlayerMotionState;
+  }
+
+  /**
+   * The predictor's physics world: the same static colliders the authority uses. The client
+   * reads it for presentation queries (camera collision), never to decide an outcome.
+   */
+  get physics(): PhysicsWorld {
+    return this.sim.physics;
   }
 
   /** Apply a new input now and return the predicted state after it. */

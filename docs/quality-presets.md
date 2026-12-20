@@ -16,7 +16,7 @@ or with `?quality=low|medium|high|ultra`.
 | Shadows                             | off              | on               | on             | on             |
 | Shadow map size (moon)              | –                | 1024             | 2048           | 4096           |
 | Moon shadow box (half-width)        | –                | 30 m             | 40 m           | 50 m           |
-| Bloom (flames, embers, eyes)        | off              | on, ½ resolution | on, ½          | on, full       |
+| Bloom (flames, embers, eyes)        | off              | on (mipmap blur) | on             | on             |
 | Chromatic aberration (scares)       | off              | on               | on             | on             |
 | Height fog, LUT grade, AgX          | on               | on               | on             | on             |
 | Film grain, vignette                | on               | on               | on             | on             |
@@ -31,10 +31,15 @@ lighting code (#28): half the moon's size.
   rendering is native on HiDPI screens and antialiased. The post stack renders the scene into its
   own half-float target, so the canvas's `antialias` flag does nothing in game; antialiasing is
   MSAA on that target (`EffectComposer` multisampling) from Medium up, and SMAA on the final image
-  on Low.
+  on Low. The canvas is created with `antialias: false` on every preset (#157): a multisampled
+  default framebuffer at device pixel ratio 2 is memory spent on nothing in play. (The menu,
+  lobby and builder draw straight to the canvas, so on High and Ultra they now match Medium.)
 - **Dynamic resolution** keeps native resolution inside the budget. `DynamicResolution` smooths
-  the frame time and, while it misses 60 fps by 20%, steps the render scale down by 0.1 (at most
-  every 1.5 s) to the preset's floor; after 5 s back on budget it steps up by 0.05. Steps are coarse
+  the frame time and, while it misses the budget by 20%, steps the render scale down by 0.1 (at most
+  every 1.5 s) to the preset's floor; after 5 s back on budget it steps up by 0.05. The budget is
+  60 fps, or the display's refresh interval when that is longer (#157): the render loop measures
+  it as the lowest sustained frame time (a vsync-locked 50 Hz panel shows 20 ms frames, which are
+  on budget there). Refresh rates under 45 Hz are not trusted as a budget. Steps are coarse
   because each one resizes the render targets. `?dynres=0` pins native resolution (for captures).
 - **Fog, grade, grain and vignette are on everywhere.** They are the look (art direction: "film
   grain and vignette always on at a low level"; fog is how the rings read), and they cost little:
@@ -45,12 +50,14 @@ lighting code (#28): half the moon's size.
   the chromatic-aberration pass, and renders at 0.75 scale with SMAA. That is the headroom the
   bible's "30 fps on Low with 10 players, 40 chihuahuas and enemies" needs, where the CPU and draw
   calls are the pressure. (The bar lets Low give up native resolution but not antialiasing.)
-- **Medium keeps the full look**: moon shadows over a 60 m box, bloom at half resolution and MSAA
-  ×4. At 1080p (the budget's resolution) the frame is one multisampled scene render, one 1024²
-  shadow render, a half-resolution bloom chain and two full-screen effect passes; on a HiDPI laptop
+- **Medium keeps the full look**: moon shadows over a 60 m box, bloom and MSAA ×4. At 1080p (the
+  budget's resolution) the frame is one multisampled scene render, one 1024² shadow render, the
+  bloom's mip chain and two full-screen effect passes; on a HiDPI laptop
   panel, dynamic resolution trades pixels for frame time down to 0.6.
 - **High and Ultra** spend on sharpness: bigger and sharper moon shadow boxes, a higher dynamic
-  resolution floor, MSAA ×8 and full-resolution bloom on Ultra.
+  resolution floor and MSAA ×8 on Ultra. (Bloom uses `postprocessing`'s mipmap blur on every
+  preset, which works from the full-resolution input down its own mip chain; the old per-preset
+  bloom resolution scale only sized a render target nothing read, and was removed in #157.)
 
 ### Measuring
 
