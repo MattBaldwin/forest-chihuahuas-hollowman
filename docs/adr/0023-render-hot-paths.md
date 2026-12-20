@@ -37,16 +37,25 @@ found four hot paths that cost frame time or cause hitches no matter how good th
    atmosphere mixes into scratch objects. The existing record-returning APIs stay for callers
    outside the frame. Two tests guard this: a counting wrapper around Three.js math constructors,
    and a heap-delta check in a plain Node child process (Vitest's module wrappers distort heap
-   numbers).
+   numbers). That check runs with the `AnimationMixer` included. Character views disable actions
+   whose weight is zero (locomotion snaps weights under 0.2 % to zero once a blend settles), and
+   set a weight only when it changes, which cut the mixer's growth from 6.4 MB to 2.8–3.7 MB per
+   600 frames of 50 entities. The rest is inside three.js: V8 boxes the doubles returned by
+   `AnimationAction._updateTime`, `_updateTimeScale` and `_updateWeight` once its inlining budget
+   is spent (about 1.85 active actions per entity during walk/run blends). With a larger inlining
+   budget (`--max-inlined-bytecode-size-cumulative=4000`) the same run grows 0.55 MB, which shows
+   the source. The test caps mixer-included growth at 4.1 MB (worst run plus 10 %) and our code
+   alone at 96 KB.
 3. **Shaders compile behind the loading screen.** `warmShaders` adds one stand-in for each
    character body, runs `renderer.compileAsync` with frustum culling off and one instance per
-   instanced mesh, then renders one ordinary (culled) frame through the post pipeline, because
+   instanced mesh, with the post stack's scene target bound (a program's variant depends on the
+   output colour space, and play draws into that linear target, not the sRGB canvas), then renders one ordinary (culled) frame through the post pipeline, because
    shadow depth and post-pass programs only exist after a real render. An unculled frame of the
    whole forest stalled the software-rendered CI browser, so the frame is drawn as the game draws
    it. The warm-up is skipped on a software rasterizer (SwiftShader in CI, llvmpipe), where
    compiling everything up front costs seconds of loading and hides stalls nobody would notice
-   among slow frames. A Playwright check forces it there and asserts that the program count does
-   not grow during the first 10 s of play.
+   among slow frames. A Playwright check forces it there and asserts that loading adds no
+   programs after the warm-up, and that the count does not grow during the first 10 s of play.
 4. **The store receives only changed slices, with structural sharing.** The entity mirror keeps the
    previous object for any entity whose data has not changed, and caches its record until
    something changes. `changedSlices` drops unchanged slices before `publishGameState`, which skips
@@ -70,7 +79,7 @@ found four hot paths that cost frame time or cause hitches no matter how good th
 - New per-frame code has to follow the "write into a passed-in object" pattern, or the allocation
   tests fail. Code that runs once per event can keep returning new objects.
 - `PhysicsWorld` owns a few raw Rapier objects for queries; `dispose()` frees them.
-- Loading takes under a second more (35 programs in about 800 ms in the software-rendered CI
+- Loading takes under a second more (23 programs in about 350 ms in the software-rendered CI
   browser) in exchange for no compile hitches during play.
 - A new scene must draw through `AntialiasedPath` or `PostPipeline`, never `renderer.render`
   straight to the canvas; `scene-antialiasing.test.ts` checks every scene that has no post stack.
