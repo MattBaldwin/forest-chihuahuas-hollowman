@@ -1,0 +1,72 @@
+{
+  "fire-medium": {
+    "calls": 93,
+    "triangles": 110338,
+    "programs": 27
+  },
+  "fire-high": {
+    "calls": 156,
+    "triangles": 161731,
+    "programs": 35
+  },
+  "beam-masculine": {
+    "calls": 80,
+    "triangles": 115911,
+    "programs": 28
+  },
+  "held-close-masculine": {
+    "calls": 75,
+    "triangles": 115479,
+    "programs": 26
+  },
+  "held-mid-masculine": {
+    "calls": 88,
+    "triangles": 116619,
+    "programs": 28
+  },
+  "held-walk-masculine": {
+    "calls": 88,
+    "triangles": 116619,
+    "programs": 28
+  },
+  "beam-feminine": {
+    "calls": 80,
+    "triangles": 115707,
+    "programs": 27
+  },
+  "held-close-feminine": {
+    "calls": 75,
+    "triangles": 115275,
+    "programs": 26
+  },
+  "held-mid-feminine": {
+    "calls": 88,
+    "triangles": 116415,
+    "programs": 28
+  },
+  "held-walk-feminine": {
+    "calls": 88,
+    "triangles": 116415,
+    "programs": 28
+  },
+  "game-camp-low": {
+    "overlay": "101 draw calls · 163,612 tris · 19 shader programs · LOW · GAME",
+    "afterFlashlightOff": "112 draw calls · 172,702 tris · 19 shader programs · LOW · GAME",
+    "afterFlashlightOn": "102 draw calls · 167,684 tris · 19 shader programs · LOW · GAME"
+  },
+  "game-camp-medium": {
+    "overlay": "245 draw calls · 347,908 tris · 24 shader programs · MEDIUM · GAME",
+    "afterFlashlightOff": "224 draw calls · 336,682 tris · 25 shader programs · MEDIUM · GAME",
+    "afterFlashlightOn": "233 draw calls · 341,398 tris · 25 shader programs · MEDIUM · GAME"
+  },
+  "game-camp-high": {
+    "overlay": "370 draw calls · 778,082 tris · 34 shader programs · HIGH · GAME",
+    "afterFlashlightOff": "349 draw calls · 764,764 tris · 34 shader programs · HIGH · GAME",
+    "afterFlashlightOn": "342 draw calls · 762,214 tris · 34 shader programs · HIGH · GAME"
+  },
+  "game-camp-ultra": {
+    "overlay": "438 draw calls · 1,128,078 tris · 34 shader programs · ULTRA · GAME",
+    "afterFlashlightOff": "396 draw calls · 1,101,270 tris · 34 shader programs · ULTRA · GAME",
+    "afterFlashlightOn": "363 draw calls · 1,074,982 tris · 34 shader programs · ULTRA · GAME"
+  }
+}
