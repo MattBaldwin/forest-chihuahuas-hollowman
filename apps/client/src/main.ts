@@ -1,5 +1,6 @@
 import { ERROR_MESSAGES } from '@fch/protocol';
 import { createThreeAssetManager } from './assets/three-loaders';
+import { startAudio } from './audio/audio-system';
 import { zoneBundle } from './assets/zone-bundles';
 import { RenderLoop } from './engine/loop';
 import {
@@ -104,6 +105,8 @@ async function boot(): Promise<void> {
       })
     : null;
   const assets = createThreeAssetManager(renderer.three);
+  // Spatial audio (#75): armed now, unlocked by the player's first tap, click or key.
+  startAudio(assets);
 
   const loading = new LoadingScreen(document.body);
   assets.onProgress((p) => (p.fraction < 1 ? loading.update(p) : loading.hide()));

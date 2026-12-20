@@ -1,6 +1,6 @@
 import { ItemType, type ContentRegistry } from '@fch/content';
-import type { InventoryChangeReason, InventoryState, SimEvent } from '@fch/protocol';
-import { addComponent, addEntity } from 'bitecs';
+import type { InventoryChangeReason, InventoryState, ItemCount, SimEvent } from '@fch/protocol';
+import { addComponent, addEntity, hasComponent, removeEntity } from 'bitecs';
 import type { Components } from '../components';
 import type { EventBus } from '../events';
 import type { IntentHandlers, IntentOutcome } from '../intents';
@@ -8,6 +8,7 @@ import type { SimWorld } from '../systems/types';
 import {
   addItem,
   cloneInventory,
+  roomFor,
   findStack,
   moveStack,
   refuse,
@@ -41,7 +42,27 @@ export interface InventoryActions {
   announce(eid: number, reason: InventoryChangeReason): void;
   /** A `SYNC` event with the entity's full inventory, not emitted (for join and reconnect). */
   sync(eid: number): SimEvent | undefined;
+  /**
+   * Server-side grant of several items at once (gathering, #34), announced with one `ADDED`
+   * event. Whatever does not fit is dropped on the ground at the entity's feet as world items.
+   */
+  grant(eid: number, items: readonly ItemCount[]): GrantResult;
+  /** How many units of `itemId` fit in the entity's inventory now. */
+  roomFor(eid: number, itemId: string): number;
+  /**
+   * Move up to all of world item `worldItem` into the entity's inventory (#34); the world item
+   * shrinks, or is removed once empty. Returns the units taken (0 if none fit).
+   */
+  pickUp(eid: number, worldItem: number): number;
+  /** Whether `eid` is an item lying in the world. */
+  isWorldItem(eid: number): boolean;
   readonly intents: IntentHandlers;
+}
+
+/** What a grant put in the inventory and what it had to drop. */
+export interface GrantResult {
+  added: ItemCount[];
+  dropped: ItemCount[];
 }
 
 const isIndex = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
@@ -96,6 +117,14 @@ export function createInventoryActions(deps: InventoryDeps): InventoryActions {
     WorldItem.itemId[eid] = itemId;
     WorldItem.count[eid] = count;
     return eid;
+  }
+
+  function despawnWorldItem(eid: number): void {
+    const { Kind, Transform, WorldItem } = c;
+    for (const store of [Kind, Transform, WorldItem]) {
+      for (const field of Object.values(store) as unknown[][]) field[eid] = undefined;
+    }
+    removeEntity(deps.world, eid);
   }
 
   function use(eid: number, inv: InventoryState, instanceId: number): IntentOutcome {
@@ -189,6 +218,50 @@ export function createInventoryActions(deps: InventoryDeps): InventoryActions {
     sync(eid) {
       return inventoryOf(eid) ? inventoryEvent(eid, 'SYNC') : undefined;
     },
+    grant(eid, list) {
+      const inv = inventoryOf(eid);
+      if (!inv) throw new Error(`Entity ${eid} has no inventory`);
+      const added: ItemCount[] = [];
+      const dropped: ItemCount[] = [];
+      for (const { itemId, count } of list) {
+        if (!(count > 0)) continue;
+        const left = addItem(inv, itemId, count, items, deps.nextInstanceId);
+        if (left < count) added.push({ itemId, count: count - left });
+        if (left > 0) {
+          const worldItemId = spawnWorldItem(eid, itemId, left);
+          dropped.push({ itemId, count: left });
+          events.emit({
+            type: 'ITEM_DROPPED',
+            tick: deps.tick(),
+            entityId: eid,
+            itemId,
+            count: left,
+            worldItemId,
+          });
+        }
+      }
+      if (added.length > 0) changed(eid, 'ADDED');
+      return { added, dropped };
+    },
+    roomFor(eid, itemId) {
+      const inv = inventoryOf(eid);
+      return inv ? roomFor(inv, itemId, items) : 0;
+    },
+    pickUp(eid, worldItem) {
+      const inv = inventoryOf(eid);
+      const { WorldItem } = c;
+      if (!inv || !hasComponent(deps.world, worldItem, WorldItem)) return 0;
+      const itemId = WorldItem.itemId[worldItem] as string;
+      const count = WorldItem.count[worldItem] as number;
+      const left = addItem(inv, itemId, count, items, deps.nextInstanceId);
+      const taken = count - left;
+      if (taken <= 0) return 0;
+      if (left > 0) WorldItem.count[worldItem] = left;
+      else despawnWorldItem(worldItem);
+      changed(eid, 'ADDED');
+      return taken;
+    },
+    isWorldItem: (eid) => hasComponent(deps.world, eid, c.WorldItem),
     intents,
   };
 }

@@ -65,6 +65,7 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?bench=1`                          | Run the 60 s hands-free benchmark                                              |
 | `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)             |
 | `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only) |
+| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`   |
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -147,6 +148,7 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | X / Left Alt      | Dodge (in the direction you move; back if none)   |
 | V                 | Swap camera shoulder                              |
 | F                 | Flashlight on/off                                 |
+| E                 | Interact: gather, pick up (press again to stop)   |
 | I                 | Open or close the inventory                       |
 | Enter / T         | Chat (multiplayer): Enter sends, Esc closes       |
 | G, then 1–3       | Ping (multiplayer) where the crosshair meets      |
@@ -156,6 +158,15 @@ The flashlight runs on batteries: switched on, one battery lasts about 400 secon
 flashlight goes off until you **use** a Flashlight Battery from the pack and switch it on again.
 The sim decides who stands in light (the night XP bonus reads it); your own beam lights what you
 point it at, not you.
+
+### Gathering
+
+Wood piles, fallen logs, stones, reeds, scrap and bone piles are scattered through the forest,
+with richer finds further from camp. Look at one and a prompt appears: press **E** (or tap the
+prompt on a phone) and hold still while the ring fills. Moving, jumping or being hit stops it.
+Some need a tool in hand (a log needs an axe or maul); others go faster with one. What doesn't
+fit in the pack drops at your feet, where **E** picks it up again. A used-up node grows back
+after a while.
 
 ### Inventory and equipment
 
@@ -337,11 +348,20 @@ always loaded.
 first frame, gzipped as served): **6.5 MB** (6,518,370 bytes), against the 20 MB budget. Of that,
 the `core` bundle is 4.1 MB (player bodies, hair and animations, the lantern, campfire textures),
 `zone-1` is empty today (the forest is procedural), and the rest is code, fonts, the physics WASM
-and the KTX2 transcoder. The `audio` bundle (4.3 MB) and the other zones' bundles are not part of it.
+and the KTX2 transcoder. The `audio` bundle (10.3 MB on disk, Opus and AAC; a browser downloads one
+format, on demand) and the other zones' bundles are not part of it.
 
 Sound is realistic and recorded, never synthesized or retro: see
 [`docs/design/audio-direction.md`](docs/design/audio-direction.md). The audio commands need ffmpeg
 with libopus.
+
+**In-game audio (#75).** Spatial (HRTF) sound on players and the camp fire, late-autumn
+ambience that changes with the zone ring and the time of day, and music that follows the game:
+calm, tension out in the dark, combat, and safe at the fire. Sound starts on the first tap, click
+or key press (browsers, and iOS Safari above all, require one). Volumes for master, music,
+effects, ambience, voices and interface are in **Settings → Sound**. Sounds, zone soundscapes,
+music cues and emitters are content (`sound`, `soundscape`, `music-cue`, `sound-emitter`); see
+[ADR 0045](docs/adr/0045-spatial-audio.md).
 
 ## Repository layout
 

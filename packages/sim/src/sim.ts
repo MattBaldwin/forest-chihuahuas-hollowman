@@ -32,7 +32,13 @@ import {
   type Rarity,
 } from '@fch/content';
 import { createRng, type Seed } from '@fch/shared';
-import { TerrainQueries, worldColliders, type WorldData, type ZoneLayout } from '@fch/worldgen';
+import {
+  TerrainQueries,
+  worldColliders,
+  type ResourceNodeSite,
+  type WorldData,
+  type ZoneLayout,
+} from '@fch/worldgen';
 import { addComponent, addEntity, createWorld, hasComponent, query, removeEntity } from 'bitecs';
 import { combatPhase, idleCombat, neutralModifiers, type CombatMotion } from './combat/combat';
 import { DEFAULT_COMBAT, type CombatConfig } from './combat/config';
@@ -43,6 +49,10 @@ import { createEquipmentActions } from './equipment/actions';
 import { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
 import type { CharacterStats } from './equipment/stats';
 import { EventBus } from './events';
+import { createResourceNodes, type ResourceNodeView } from './gathering/resource-nodes';
+import { createWorldItemPickup } from './gathering/world-items';
+import { DEFAULT_INTERACTION, type InteractionConfig } from './interaction/config';
+import { createInteractions, type Channel } from './interaction/interaction';
 import type { IntentHandlers, IntentOutcome } from './intents';
 import { createInventoryActions } from './inventory/actions';
 import { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
@@ -95,6 +105,7 @@ export interface SimOptions {
     inventory?: Partial<InventoryConfig>;
     equipment?: Partial<EquipmentConfig>;
     combat?: Partial<CombatConfig>;
+    interaction?: Partial<InteractionConfig>;
     light?: Partial<LightConfig>;
   };
   /**
@@ -103,6 +114,11 @@ export interface SimOptions {
    * before the first tick.
    */
   sessionLength?: SessionLength;
+  /**
+   * Gatherable resource nodes (#34). Defaults to `world.resourceNodes` (none without a world);
+   * tests pass a few by hand instead of generating a world.
+   */
+  resourceNodes?: readonly ResourceNodeSite[];
   /** Validated game content. Defaults to every definition in `@fch/content`. */
   content?: ContentRegistry;
   /**
@@ -332,6 +348,15 @@ export interface Sim {
   setCombatantControl(entityId: EntityId, control: CombatantControl): void;
   /** A fighter's combat state, or undefined if the entity does not fight. */
   getCombatant(entityId: EntityId): CombatantView | undefined;
+  /**
+   * Every depleted resource node as a full `RESOURCE_NODES_CHANGED` event (#34). Public state,
+   * not emitted: adapters send it to a client on join, reconnect or reload.
+   */
+  resourceNodeSync(): SimEvent;
+  /** A resource node's state by id, or undefined (tests, tools). */
+  getResourceNode(nodeId: number): ResourceNodeView | undefined;
+  /** The player's interaction channel in progress, or undefined (tests, tools). */
+  getInteraction(playerId: string): Channel | undefined;
   /** A player's XP and level (#43), or undefined if not in the sim. */
   getProgression(playerId: string): ProgressionState | undefined;
   /**
@@ -430,6 +455,7 @@ export function createSim(options: SimOptions): Sim {
       ...options.config?.equipment,
     },
     combat: { ...DEFAULT_COMBAT, ...options.config?.combat },
+    interaction: { ...DEFAULT_INTERACTION, ...options.config?.interaction },
   };
   const content = options.content ?? defaultContent();
   const presets = content.all(SessionPresetType);
@@ -506,10 +532,37 @@ export function createSim(options: SimOptions): Sim {
     inventoryChanged: (eid, reason) => inventory.announce(eid, reason),
     modifierSources: [(eid) => progression.perks(eid)],
   });
+  const interactions = createInteractions({
+    c,
+    events,
+    tick: () => tick,
+    config: config.interaction,
+  });
+  const resourceNodes = createResourceNodes({
+    sites: options.resourceNodes ?? options.world?.resourceNodes ?? [],
+    content,
+    events,
+    tick: () => tick,
+    rng: rootRng.fork('resource-nodes'),
+    mainHand: (eid) => equipment.get(eid)?.MAIN_HAND?.itemId,
+    grant: (eid, items) => inventory.grant(eid, items),
+    owner: (eid) => c.Player.playerId[eid],
+  });
+  interactions.register(resourceNodes);
+  interactions.register(
+    createWorldItemPickup({
+      c,
+      events,
+      tick: () => tick,
+      inventory,
+      seconds: config.interaction.pickupSeconds,
+    }),
+  );
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
   const intentHandlers: IntentHandlers = {
     ...inventory.intents,
     ...equipment.intents,
+    ...interactions.intents,
     ...light.intents,
   };
   let accumulator = 0;
@@ -530,6 +583,7 @@ export function createSim(options: SimOptions): Sim {
       inputQueues,
       weapons,
       clock,
+      interactions,
       progression,
     };
     if (!profiler || profiler.enabled === false) {
@@ -728,6 +782,7 @@ export function createSim(options: SimOptions): Sim {
       if (eid === undefined) return;
       players.delete(playerId);
       inputQueues.delete(eid);
+      interactions.forget(eid);
       physics.removeCharacter(eid);
       for (const store of PLAYER_COMPONENTS) {
         for (const field of Object.values(store) as unknown[][]) field[eid] = undefined;
@@ -982,6 +1037,13 @@ export function createSim(options: SimOptions): Sim {
       const eids = [...query(world, [Kind])].sort((a, b) => a - b);
       for (const eid of eids) entities[eid] = snapshotEntity(eid);
       return { tick, timeMs: tick * TICK_MS, phase: clock.state.phase, entities };
+    },
+
+    resourceNodeSync: () => resourceNodes.sync(),
+    getResourceNode: (nodeId) => resourceNodes.view(nodeId),
+    getInteraction(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : interactions.channelOf(eid);
     },
 
     dispose() {

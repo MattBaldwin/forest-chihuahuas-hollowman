@@ -200,6 +200,7 @@ describe('sim physics integration', () => {
       'physics-step',
       'combat-hits',
       'light',
+      'interaction',
       'xp-awards',
     ]);
     sim.removePlayer('p');

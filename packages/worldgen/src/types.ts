@@ -3,6 +3,7 @@ import type {
   GroundCoverDef,
   LandmarkDef,
   PoiDef,
+  ResourceNodeDef,
   PoiPartDef,
   PoiSlot,
   Rarity,
@@ -13,7 +14,7 @@ import type {
 } from '@fch/content';
 
 /** Bump when generation changes, so saves and caches can tell worlds apart. */
-export const WORLDGEN_VERSION = 2;
+export const WORLDGEN_VERSION = 3;
 
 /**
  * The zone fields worldgen reads (a `ZoneDef` from `@fch/content` satisfies this). Without
@@ -67,6 +68,9 @@ export type LandmarkSpec = Pick<
   LandmarkDef,
   'zones' | 'count' | 'radius' | 'band' | 'setting' | 'maxSlope' | 'blocker' | 'hooks'
 > & { id: string };
+
+/** The `resource-node` fields worldgen reads (#34). */
+export type ResourceNodeSpec = Pick<ResourceNodeDef, 'size' | 'zones'> & { id: string };
 
 /** Every terrain feature type, in a fixed order (bit `i` of a coverage mask is type `i`). */
 export const FEATURE_TYPES = ['STREAM', 'GULLY', 'RIDGE', 'OUTCROP', 'BOG', 'DEADFALL'] as const;
@@ -196,6 +200,26 @@ export interface WorldData {
   cover: CoverSet;
   /** Upright cylinder obstacles other than trees: big rocks and the solid parts of sites. */
   blockers: Blocker[];
+  /**
+   * Gatherable resource nodes (#34). A node's id is its index here, which the sim and every
+   * client share (they all build this same world from the seed).
+   */
+  resourceNodes: ResourceNodeSite[];
+}
+
+/** A placed resource node: `node` content at (x, y, z), turned by `yaw`, `size` across. */
+export interface ResourceNodeSite {
+  /** Index in `WorldData.resourceNodes`. */
+  id: number;
+  /** The `resource-node` content ID. */
+  node: string;
+  /** Ring it stands in (1-based): yields grow richer further out. */
+  ring: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  size: number;
 }
 
 /** A footpath: a centre line and a clear width. */

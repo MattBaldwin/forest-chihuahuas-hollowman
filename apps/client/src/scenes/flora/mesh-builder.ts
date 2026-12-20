@@ -1,5 +1,4 @@
-import type { Color } from 'three';
-import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Vector3 } from 'three';
 import { type CardCell, cardRect } from './textures';
 
 /** Bark texture repeats per unit of model length, at most (keeps twigs from aliasing). */
@@ -33,6 +32,16 @@ export class MeshBuilder {
     this.col.push(c.r, c.g, c.b);
     this.uvs.push(u, v);
     return this.pos.length / 3 - 1;
+  }
+
+  /** A vertex's position so far (to build on an existing ring, e.g. a sawn end). */
+  positionOf(i: number): Vector3 {
+    return new Vector3(this.pos[i * 3]!, this.pos[i * 3 + 1]!, this.pos[i * 3 + 2]!);
+  }
+
+  /** A vertex's colour so far. */
+  colorOf(i: number): Color {
+    return new Color(this.col[i * 3]!, this.col[i * 3 + 1]!, this.col[i * 3 + 2]!);
   }
 
   tri(a: number, b: number, c: number): void {

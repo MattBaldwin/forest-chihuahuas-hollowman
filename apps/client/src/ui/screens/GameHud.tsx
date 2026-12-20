@@ -7,6 +7,7 @@ import { useViewState } from '../../state/view-store';
 import { CommsHud } from './comms/CommsHud';
 import styles from './GameHud.module.css';
 import { Icon } from './inventory/icons';
+import { InteractPrompt } from './InteractPrompt';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, setInventoryOpen, toggleInventory } from './inventory/open';
 import { phaseLabel } from './phase-labels';
@@ -99,6 +100,7 @@ export function GameHud() {
           </button>
         </div>
       </div>
+      {!inventoryOpen && <InteractPrompt />}
       <CommsHud />
       <XpHud />
       {inventoryOpen && <InventoryScreen />}
