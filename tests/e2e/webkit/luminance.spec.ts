@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { devices, expect, type Page, test } from '@playwright/test';
 
 /**
@@ -12,7 +13,8 @@ import { devices, expect, type Page, test } from '@playwright/test';
  * picks its default, exactly as the phone does, and the test checks that it did.
  *
  * `?debug=gl` reports the canvas's average colour (a grid of samples); `?phase=night` starts Day
- * 1 at night (test and preview builds), with the player at the camp beside the fire.
+ * 1 at night (test and preview builds), with the player at the camp beside the fire. Each test
+ * saves the frame it measured as `<phase>-medium.png` in its output folder (CI uploads them).
  */
 const { defaultBrowserType: _browser, ...iPhone } = devices['iPhone 13'];
 test.use({ ...iPhone, viewport: { width: 390, height: 664 } });
@@ -39,6 +41,24 @@ async function overlayText(page: Page): Promise<string> {
   return (await page.getByTestId('gl-debug-overlay').textContent()) ?? '';
 }
 
+/**
+ * The next frame the game draws, as PNG bytes. The overlay reads it in the same task as the draw
+ * (the events are `CAPTURE_REQUEST` / `CAPTURE_RESULT` in gl-debug-overlay.ts), because a
+ * screenshot of a WebGL page in headless WebKit can show a cleared drawing buffer.
+ */
+async function captureFrame(page: Page): Promise<Buffer> {
+  const url = await page.getByTestId('gl-debug-overlay').evaluate(
+    (el) =>
+      new Promise<string>((resolve) => {
+        el.addEventListener('fch:gl-captured', (e) => resolve((e as CustomEvent<string>).detail), {
+          once: true,
+        });
+        el.dispatchEvent(new Event('fch:gl-capture'));
+      }),
+  );
+  return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
+}
+
 function measure(text: string) {
   return {
     preset: /preset (\w+)/.exec(text)?.[1],
@@ -48,7 +68,7 @@ function measure(text: string) {
 }
 
 for (const phase of ['DAY', 'NIGHT'] as const) {
-  test(`WebKit at the iPhone's preset: the ${phase} scene is lit`, async ({ page }) => {
+  test(`WebKit at the iPhone's preset: the ${phase} scene is lit`, async ({ page }, testInfo) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await startSinglePlayer(page, phase === 'NIGHT' ? '&phase=night' : '');
@@ -68,5 +88,8 @@ for (const phase of ['DAY', 'NIGHT'] as const) {
     console.log(text);
     expect(measure(text).black).toBeLessThan(50);
     expect(errors).toEqual([]);
+    const png = await captureFrame(page);
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    await writeFile(testInfo.outputPath(`${phase.toLowerCase()}-medium.png`), png);
   });
 }

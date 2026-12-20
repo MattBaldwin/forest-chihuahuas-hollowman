@@ -101,6 +101,15 @@ jobs:
         run: pnpm e2e:webkit --trace off
         env:
           PAGES_DIST: dist
+      # The MEDIUM DAY and NIGHT frames the guard measured (#215), for review on a phone's terms.
+      - name: Upload the guard's frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-frames
+          path: tests/e2e/test-results-webkit/**/*.png
+          retention-days: 30
+          if-no-files-found: ignore
 
   # Performance budgets (#156): render counters per preset, first-playable bytes, sim tick time
   # and snapshot size. CI renders on SwiftShader (a software GPU), so only counters that do not
