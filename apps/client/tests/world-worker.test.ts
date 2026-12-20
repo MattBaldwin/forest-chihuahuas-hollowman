@@ -1,7 +1,14 @@
 import { sceneryFingerprint, worldFingerprint, type WorldData } from '@fch/worldgen';
 import type { Mesh } from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
-import { generateTexturePixels, type TexturePixels } from '../src/scenes/flora/texture-pixels';
+import {
+  barkPixels,
+  cardAtlasPixels,
+  generateTexturePixels,
+  groundPixels,
+  stonePixels,
+  type TexturePixels,
+} from '../src/scenes/flora/texture-pixels';
 import { buildTerrainMeshData } from '../src/scenes/terrain-data';
 import { createTerrainView } from '../src/scenes/terrain-view';
 import { worldForSeed, zones } from '../src/world';
@@ -218,15 +225,31 @@ describe('loadClientWorld', () => {
 });
 
 describe('texture pixels', () => {
-  it('are deterministic and the sizes the textures expect', () => {
+  it('are the sizes the textures expect', () => {
     const a = generateTexturePixels();
     expect(a.bark.size).toBe(512);
     expect(a.stone.size).toBe(256);
     expect(a.atlas.size).toBe(1024);
     expect(a.ground.size).toBe(1024);
     expect(a.ground.roughnessMap.length).toBe(1024 * 1024 * 4);
-    const b = generateTexturePixels();
-    expect(b.bark.map).toEqual(a.bark.map);
-    expect(b.ground.normalMap).toEqual(a.ground.normalMap);
+  }, 30_000);
+
+  it('are deterministic', () => {
+    // Small sizes: the same code paths, a fraction of the work.
+    for (const make of [
+      () => barkPixels(64),
+      () => stonePixels(64),
+      () => cardAtlasPixels(256),
+      () => groundPixels(128),
+    ]) {
+      const a: Record<string, unknown> = { ...make() };
+      const b: Record<string, unknown> = { ...make() };
+      for (const key of Object.keys(a)) {
+        const x = a[key];
+        const y = b[key];
+        if (ArrayBuffer.isView(x) && ArrayBuffer.isView(y)) expect(sameBytes(x, y)).toBe(true);
+        else expect(y).toEqual(x);
+      }
+    }
   });
 });

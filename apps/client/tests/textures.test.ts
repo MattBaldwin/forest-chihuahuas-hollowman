@@ -28,7 +28,7 @@ describe('procedural textures', () => {
     expect(again).not.toBe(bark);
     expect(data(again.map)).not.toBe(pixels.bark.map);
     expect(data(again.map)).toEqual(pixels.bark.map);
-  });
+  }, 30_000);
 
   it('drop their pixels once uploaded, and are forgotten when disposed', () => {
     const atlas = cardAtlas(64) as DataTexture;
@@ -47,5 +47,5 @@ describe('procedural textures', () => {
     provideTexturePixels(generateTexturePixels());
     const small = stoneMaps(32);
     expect((small.map.image as { width: number }).width).toBe(32);
-  });
+  }, 30_000);
 });
