@@ -13,6 +13,7 @@ import {
   type WorldSnapshot,
 } from '@fch/protocol';
 import { createRng, type Seed } from '@fch/shared';
+import { TerrainQueries, worldColliders, type WorldData, type ZoneLayout } from '@fch/worldgen';
 import { addComponent, addEntity, createWorld, query, removeEntity } from 'bitecs';
 import { createComponents, setVec3 } from './components';
 import { EventBus } from './events';
@@ -34,7 +35,16 @@ export interface SimOptions {
   mode: GameMode;
   /** Override the system list (tests). Defaults to every registered system. */
   systems?: readonly SystemDef[];
-  /** Static collision geometry (from worldgen). Defaults to a flat ground at y = 0. */
+  /**
+   * The generated world (`generateWorld()` from `@fch/worldgen`). Its terrain heightfield and
+   * deadfall logs become the static colliders, and `sim.terrain` answers zone, water, flow and
+   * gully queries about it.
+   */
+  world?: WorldData;
+  /**
+   * Static collision geometry without a generated world (tests, the placeholder arena).
+   * Ignored when `world` is given. Defaults to a flat ground at y = 0.
+   */
   staticWorld?: StaticWorldData;
   /** Override tunable rule numbers (balance, tests). */
   config?: { movement?: Partial<MovementConfig> };
@@ -89,6 +99,10 @@ export interface Sim {
   readonly events: EventBus;
   readonly physics: PhysicsWorld;
   readonly config: SimConfig;
+  /** Queries about the generated world, or null when the sim runs without one. */
+  readonly terrain: TerrainQueries | null;
+  /** The zone ring at a position, or null without a generated world. */
+  zoneAt(position: { x: number; z: number }): ZoneLayout | null;
   /** Ordered names of the systems that run each tick. */
   readonly systemNames: readonly string[];
   /** Advance by wall-clock `dtSeconds`, running as many fixed ticks as fit. Returns ticks run. */
@@ -152,7 +166,10 @@ export function createSim(options: SimOptions): Sim {
   };
   const rootRng = createRng(options.seed);
   const physics = new PhysicsWorld(DT);
-  physics.addStaticWorld(options.staticWorld ?? FLAT_GROUND);
+  const terrain = options.world ? new TerrainQueries(options.world) : null;
+  physics.addStaticWorld(
+    options.world ? worldColliders(options.world) : (options.staticWorld ?? FLAT_GROUND),
+  );
   physics.step(); // build the query pipeline so spawn raycasts see static geometry
   const systems = sortSystems(options.systems ?? SYSTEMS);
   const runners = systems.map((s) =>
@@ -219,6 +236,8 @@ export function createSim(options: SimOptions): Sim {
     events,
     physics,
     config,
+    terrain,
+    zoneAt: (position) => terrain?.zoneAt(position.x, position.z) ?? null,
     systemNames: systems.map((s) => s.name),
     get tick() {
       return tick;

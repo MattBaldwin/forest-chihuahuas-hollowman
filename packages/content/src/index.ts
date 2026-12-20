@@ -20,3 +20,13 @@ export {
   type GorePolicyDef,
 } from './types/gore-policy';
 export * from './appearance-fields';
+export {
+  default as ZoneType,
+  DIFFICULTIES,
+  TERRAIN_FEATURE_TYPES,
+  checkZones,
+  type Difficulty,
+  type TerrainFeatureType,
+  type ZoneDef,
+} from './types/zone';
+export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';

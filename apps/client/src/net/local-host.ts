@@ -10,6 +10,7 @@ import {
   type ServerMessage,
 } from '@fch/protocol';
 import type { createSim as CreateSim, Sim, StaticWorldData } from '@fch/sim';
+import type { WorldData } from '@fch/worldgen';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
 
@@ -17,6 +18,9 @@ export interface LocalGameOptions {
   seed: string;
   displayName: string;
   appearance?: Appearance;
+  /** The generated world (from `seed`); takes precedence over `staticWorld`. */
+  world?: WorldData;
+  /** Collision geometry without a generated world (tests). */
   staticWorld?: StaticWorldData;
   /** Scripted test bots (the test scene uses MAX_PLAYERS − 1). */
   bots?: number;
@@ -68,6 +72,7 @@ export class LocalGameHost {
     const sim = simModule.createSim({
       seed: this.options.seed,
       mode: 'SINGLE_PLAYER',
+      ...(this.options.world ? { world: this.options.world } : {}),
       ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),
     });
     this.sim = sim;

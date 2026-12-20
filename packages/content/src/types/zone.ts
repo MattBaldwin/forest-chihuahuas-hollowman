@@ -1,0 +1,176 @@
+import { z } from 'zod';
+import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
+import { AssetRef, LocalizableText, RARITIES, Rarity } from '../schema/primitives';
+import { ref } from '../schema/refs';
+
+/** Difficulty of a zone ring, easiest first (bible → Zone rings). */
+export const DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD', 'VERY_HARD', 'EXTREME'] as const;
+export const Difficulty = z.enum(DIFFICULTIES);
+export type Difficulty = z.infer<typeof Difficulty>;
+
+/**
+ * Terrain feature types worldgen places in every ring (bible → Exploration variety).
+ * `STREAM` covers streams and rivers; `GULLY` covers gullies and ravines.
+ */
+export const TERRAIN_FEATURE_TYPES = [
+  'STREAM',
+  'GULLY',
+  'RIDGE',
+  'OUTCROP',
+  'BOG',
+  'DEADFALL',
+] as const;
+export type TerrainFeatureType = (typeof TERRAIN_FEATURE_TYPES)[number];
+
+const HexColor = z.string().regex(/^#[0-9a-f]{6}$/i, 'Colours are "#rrggbb"');
+
+/** `[min, max]` in metres, min ≤ max. */
+const Range = z
+  .tuple([z.number().nonnegative(), z.number().nonnegative()])
+  .refine(([min, max]) => min <= max, 'Range must be [min, max] with min ≤ max');
+
+const Weight = z.number().nonnegative();
+
+/** How worldgen shapes the ground of a zone. All distances in metres. */
+export const ZoneTerrain = z.object({
+  /** Height of rolling hills (peak to trough, roughly). */
+  relief: z.number().nonnegative(),
+  /** 0 = smooth rolling ground, 1 = broken, bumpy ground. */
+  roughness: z.number().min(0).max(1),
+  /** Scattered features per km², on top of the two belts every ring has. */
+  featureDensity: z.number().nonnegative(),
+  /** Relative weights of the scattered feature types (and of the rough belt's segments). */
+  featureMix: z.object(
+    Object.fromEntries(TERRAIN_FEATURE_TYPES.map((t) => [t, Weight])) as Record<
+      TerrainFeatureType,
+      typeof Weight
+    >,
+  ),
+  water: z
+    .object({
+      /** Half-width of the water channel. Above 4 m a watercourse counts as a river. */
+      channelHalfWidth: Range,
+      /** Fordable water depth. */
+      shallowDepth: Range,
+      /** Too deep to wade. */
+      deepDepth: Range,
+      /** Share of each watercourse's length that is deep. */
+      deepFraction: z.number().min(0).max(1),
+    })
+    .refine((w) => w.shallowDepth[1] < w.deepDepth[0], {
+      message: 'Shallow water must be shallower than deep water',
+      path: ['deepDepth'],
+    }),
+  /** Gully depth. Deeper than 4 m counts as a ravine. */
+  gullyDepth: Range,
+  ridgeHeight: Range,
+  outcropHeight: Range,
+});
+export type ZoneTerrain = z.infer<typeof ZoneTerrain>;
+
+type ZoneFields = {
+  id: string;
+  ring: number;
+  innerRadius: number;
+  outerRadius: number;
+  difficulty: Difficulty;
+  lootTier: Rarity;
+  terrain: ZoneTerrain;
+};
+
+/**
+ * Rings are numbered 1..N without gaps, tile the world from the camp outwards without gaps or
+ * overlaps, get strictly harder with distance and never drop loot tier; every ring has every
+ * terrain feature type (bible Non-Negotiable #16).
+ */
+export function checkZones(defs: readonly ZoneFields[]): RuleViolation[] {
+  const out: RuleViolation[] = [];
+  const sorted = [...defs].sort((a, b) => a.ring - b.ring);
+  sorted.forEach((zone, i) => {
+    if (zone.ring !== i + 1) {
+      out.push({ id: zone.id, path: ['ring'], message: `Rings must be 1..N; expected ${i + 1}` });
+    }
+    if (zone.outerRadius <= zone.innerRadius) {
+      out.push({
+        id: zone.id,
+        path: ['outerRadius'],
+        message: 'outerRadius must exceed innerRadius',
+      });
+    }
+    const prev = sorted[i - 1];
+    if (!prev) {
+      if (zone.innerRadius !== 0) {
+        out.push({ id: zone.id, path: ['innerRadius'], message: 'Ring 1 starts at the camp (0)' });
+      }
+      return;
+    }
+    if (zone.innerRadius !== prev.outerRadius) {
+      out.push({
+        id: zone.id,
+        path: ['innerRadius'],
+        message: `Ring ${zone.ring} must start where ring ${prev.ring} ends (${prev.outerRadius})`,
+      });
+    }
+    if (DIFFICULTIES.indexOf(zone.difficulty) <= DIFFICULTIES.indexOf(prev.difficulty)) {
+      out.push({
+        id: zone.id,
+        path: ['difficulty'],
+        message: 'Difficulty must rise with each ring',
+      });
+    }
+    if (RARITIES.indexOf(zone.lootTier) < RARITIES.indexOf(prev.lootTier)) {
+      out.push({ id: zone.id, path: ['lootTier'], message: 'Loot tier must not drop outwards' });
+    }
+  });
+  for (const zone of defs) {
+    for (const type of TERRAIN_FEATURE_TYPES) {
+      if (!(zone.terrain.featureMix[type] > 0)) {
+        out.push({
+          id: zone.id,
+          path: ['terrain', 'featureMix', type],
+          message: `Every ring needs every terrain feature type; ${type} has no weight`,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * A concentric zone ring around the camp (bible → Zone rings). Worldgen lays out terrain from
+ * these; the sim answers `zoneAt(position)` with them; spawners read the rarity weights and
+ * enemy tables; audio plays the ambience.
+ */
+const ZoneType = defineContentType(
+  'zone',
+  z.object({
+    name: LocalizableText,
+    /** 1 = the ring around camp, counting outwards. */
+    ring: z.number().int().positive(),
+    /** Distance from the camp centre where the ring starts and ends, in metres. */
+    innerRadius: z.number().nonnegative(),
+    outerRadius: z.number().positive(),
+    difficulty: Difficulty,
+    /** Rarity of loot found here. */
+    lootTier: Rarity,
+    /** Relative chance of each rarity for chihuahuas met here; missing rarities never appear. */
+    chihuahuaRarityWeights: z
+      .partialRecord(Rarity, z.number().nonnegative())
+      .refine((w) => Object.values(w).some((v) => (v ?? 0) > 0), 'At least one positive weight'),
+    /** Enemies that spawn here. */
+    enemyTables: z.array(ref('enemy-table')).min(1),
+    /** Ambience audio beds played here. */
+    ambience: z.array(AssetRef).min(1),
+    /** Ground colours the renderer blends between zones. */
+    palette: z.object({
+      ground: HexColor,
+      groundAlt: HexColor,
+      rock: HexColor,
+      water: HexColor,
+    }),
+    terrain: ZoneTerrain,
+  }),
+  { check: checkZones },
+);
+export default ZoneType;
+export type ZoneDef = ContentOf<typeof ZoneType>;
