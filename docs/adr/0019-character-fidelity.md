@@ -58,16 +58,26 @@ hairstyle and facial hair style works on both bodies.
    - **Clump grooves.** About 45 clumps follow the hair's flow from the crown. Each presses a
      rounded groove (a few millimetres) between clumps into the mass. The grooves are part of
      the shape, not of a texture, and are a little darker (`COLOR_0`).
-   - **Shaped locks.** A few per style: fringe locks over the forehead, face-framing locks on
-     the long style, temple locks on the ponytail and bun. Each is an elliptical tube along a
-     smooth spine over the skull (lifted in the middle), tapering to a rounded tip
-     (`lockTaper`). Each lock's field is blurred on its own, then smooth-joined to the blurred
-     mass, so it grows out of the hair with no seam.
-   - **Meshing.** Surface nets on the field. Vertices are projected onto the zero level, and
-     each triangle is wound by the field's gradient. Triangles buried in the head are dropped,
-     and so are specks under 1 % of the triangles. meshoptimizer reduces the result to the
-     budget, guided by the field's normals, which every vertex keeps. Hair is sculpted per
-     body, against that body's own head (the female head is smaller).
+   - **Shaped locks.** A few broad, flat locks at the fringe, lying against the mass (the
+     messy style's scallop its edge). Each is an elliptical tube along a smooth spine over the
+     skull, tapering to a rounded tip (`lockTaper`). Each lock's field is blurred on its own,
+     then smooth-joined to the blurred mass, so it grows out of the hair with no seam. Thin
+     locks at the temples and a lone face-framing lock on the long style read as daggers and
+     tentacles; they were dropped, and the long style covers the ear instead.
+   - **Ponytail.** The source's own tail is thin and broke up, so the style's volume is trimmed
+     to 9 cm off the skin (`reach`) and a tail is sculpted in its place (`TailSpec`): three
+     strands from a tie at the back of the head, smooth-joined so soft grooves run between
+     them, along a slight S-curve, swelling past the tie and tapering to a rounded tip.
+   - **Meshing.** Surface nets on the field, with vertices projected onto the zero level and
+     each triangle wound by the field's gradient. The mesh is then clipped just above the skin
+     (0.002 head-box units), splitting crossing triangles exactly at that level, so the
+     hairline is an open border made of short, smooth segments. Specks under 1 % of the
+     triangles are dropped. meshoptimizer reduces the result to the budget with the border
+     locked, guided by the field's normals, which every vertex keeps. The edge seen is the
+     border itself. Where the hair instead ran into the head, the edge was where reduced hair
+     triangles, or the skin's own large forehead triangles, crossed it: straight runs, a
+     polygon at 1:1. Hair is sculpted per body, against that body's own head (the female head
+     is smaller).
    - **One piece, one shader.** One primitive with the `Hair` material: one draw and one shader
      program per style. Each vertex carries its strand direction (`TANGENT`, the direction in
      which the flow coordinate grows), so the Kajiya-Kay band is smooth across triangles.

@@ -41,13 +41,6 @@ export function fringe(o: FringeOptions): LockSpec[] {
   });
 }
 
-/** Mirror locks to the head's other side. */
-const mirrored = (locks: LockSpec[]): LockSpec[] =>
-  locks.flatMap((l) => [
-    l,
-    { ...l, root: [-l.root[0], l.root[1]], tip: [-l.tip[0], l.tip[1]], bow: -l.bow },
-  ]);
-
 const CLUMPS: ClumpOptions = {
   count: 45,
   width: [0.07, 0.1],
@@ -61,20 +54,21 @@ const HAIRLINE: Keys = [
   [0, 0.22],
   [26, 0.21],
   [40, 0.18],
-  [52, 0.15],
-  [60, 0.11],
-  [66, 0.04],
-  [72, -0.03],
-  [80, -0.05],
-  [86, 0.05],
-  [95, 0.1],
+  [50, 0.16],
+  [58, 0.12],
+  [64, 0.06],
+  [69, 0.0],
+  [80, -0.02],
+  [86, 0.02],
+  [92, 0.07],
+  [97, 0.1],
   [112, -0.06],
   [140, -0.26],
   [180, -0.32],
 ];
 
 /** Where a short style's own volume comes off: the face and the ears; it hangs free behind. */
-const FACELINE: Keys = [...HAIRLINE.slice(0, 10), [112, -0.06], [130, -3]];
+const FACELINE: Keys = [...HAIRLINE.slice(0, 11), [112, -0.06], [130, -3]];
 
 export const SCULPT_STYLES = {
   SHORT: {
@@ -101,15 +95,15 @@ export const SCULPT_STYLES = {
     clumps: { ...CLUMPS, groove: 0.02, gravity: 0.2 },
     locks: [
       ...fringe({
-        count: 6,
-        from: -36,
-        to: 34,
-        rootY: 0.34,
-        tipY: [0.11, 0.19],
-        sweep: -16,
-        width: 0.062,
-        thick: 0.028,
-        lift: 0.045,
+        count: 5,
+        from: -32,
+        to: 30,
+        rootY: 0.35,
+        tipY: [0.17, 0.21],
+        sweep: -10,
+        width: 0.1,
+        thick: 0.026,
+        lift: 0.022,
         seed: 12,
       }),
     ],
@@ -119,40 +113,30 @@ export const SCULPT_STYLES = {
     hairline: HAIRLINE,
     faceline: FACELINE,
     clumps: { ...CLUMPS, gravity: 0.6 },
-    locks: mirrored(
-      fringe({
-        count: 1,
-        from: 44,
-        to: 44,
-        rootY: 0.3,
-        tipY: [-0.1, -0.05],
-        sweep: 10,
-        width: 0.05,
-        thick: 0.022,
-        lift: 0.03,
-        seed: 13,
-      }),
-    ),
+    // The source's own tail is thin and breaks up: trimmed, and sculpted in its place.
+    reach: 0.09,
+    tail: {
+      tie: [180, 0.12],
+      path: [
+        [0, -0.03, -0.07],
+        [0, -0.13, -0.11],
+        [0.025, -0.27, -0.09],
+        [-0.02, -0.4, -0.05],
+        [0.01, -0.5, -0.03],
+      ],
+      strands: 3,
+      spread: 0.045,
+      width: 0.09,
+      thick: 0.075,
+    },
+    locks: [],
     seed: 3,
   },
   BUN: {
     hairline: HAIRLINE,
     faceline: FACELINE,
     clumps: { ...CLUMPS, gravity: 0.6 },
-    locks: mirrored(
-      fringe({
-        count: 1,
-        from: 46,
-        to: 46,
-        rootY: 0.3,
-        tipY: [-0.05, 0],
-        sweep: 8,
-        width: 0.05,
-        thick: 0.022,
-        lift: 0.03,
-        seed: 14,
-      }),
-    ),
+    locks: [],
     seed: 4,
   },
   LONG: {
@@ -162,9 +146,10 @@ export const SCULPT_STYLES = {
       [44, 0.18],
       [56, 0.12],
       [62, 0.05],
-      [70, -0.16],
-      [100, -0.2],
-      [130, -0.24],
+      [70, -0.12],
+      [78, -0.3],
+      [110, -0.32],
+      [130, -0.3],
       [180, -0.34],
     ],
     // Long hair falls over the ears and down the back: only the face is kept clear.
@@ -180,31 +165,17 @@ export const SCULPT_STYLES = {
     clumps: { ...CLUMPS, length: [0.3, 0.55], gravity: 0.75 },
     locks: [
       ...fringe({
-        count: 5,
-        from: -26,
-        to: 24,
-        rootY: 0.34,
-        tipY: [0.12, 0.18],
+        count: 4,
+        from: -24,
+        to: 22,
+        rootY: 0.35,
+        tipY: [0.14, 0.19],
         sweep: 14,
-        width: 0.055,
-        thick: 0.022,
-        lift: 0.04,
+        width: 0.08,
+        thick: 0.024,
+        lift: 0.025,
         seed: 15,
       }),
-      ...mirrored(
-        fringe({
-          count: 1,
-          from: 52,
-          to: 52,
-          rootY: 0.3,
-          tipY: [-0.36, -0.3],
-          sweep: 12,
-          width: 0.06,
-          thick: 0.024,
-          lift: 0.05,
-          seed: 16,
-        }),
-      ),
     ],
     seed: 5,
   },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clipBelow,
   dropIslands,
   flowTangents,
   hairlineAt,
@@ -116,6 +117,50 @@ describe('sculpted hair', () => {
       expect(t[v * 4 + 1]).toBeCloseTo(1, 6);
       expect(t[v * 4 + 2]).toBeCloseTo(0, 6);
       expect(t[v * 4 + 3]).toBe(1);
+    }
+  });
+
+  it('clips a mesh along a smooth level: crossing triangles split exactly on it, winding kept', () => {
+    const { field, grid } = sphereField(0.5, 0.05);
+    const nets = surfaceNets(field, grid);
+    const clipped = clipBelow(nets.positions, nets.indices, (p) => p[1] - 0.1);
+    const P = clipped.positions;
+    const I = clipped.indices;
+    expect(I.length).toBeGreaterThan(0);
+    expect(I.length).toBeLessThan(nets.indices.length);
+    // Nothing below the level; the open border lies on it.
+    const edges = new Map<string, number>();
+    for (let t = 0; t < I.length; t += 3) {
+      for (let e = 0; e < 3; e++) {
+        const a = I[t + e]!;
+        const b = I[t + ((e + 1) % 3)]!;
+        expect(P[a * 3 + 1]!).toBeGreaterThanOrEqual(0.1 - 1e-6);
+        const key = a < b ? `${a},${b}` : `${b},${a}`;
+        edges.set(key, (edges.get(key) ?? 0) + 1);
+      }
+    }
+    const border = [...edges].filter(([, c]) => c === 1).map(([k]) => k.split(',').map(Number));
+    expect(border.length).toBeGreaterThan(20);
+    for (const [a, b] of border) {
+      expect(P[a! * 3 + 1]!).toBeCloseTo(0.1, 6);
+      expect(P[b! * 3 + 1]!).toBeCloseTo(0.1, 6);
+    }
+    // Still wound outward.
+    for (let t = 0; t < I.length; t += 3) {
+      const [a, b, c] = [I[t]!, I[t + 1]!, I[t + 2]!].map((v) => [
+        P[v * 3]!,
+        P[v * 3 + 1]!,
+        P[v * 3 + 2]!,
+      ]) as [number[], number[], number[]];
+      const e1 = [0, 1, 2].map((x) => b[x]! - a[x]!);
+      const e2 = [0, 1, 2].map((x) => c[x]! - a[x]!);
+      const n = [
+        e1[1]! * e2[2]! - e1[2]! * e2[1]!,
+        e1[2]! * e2[0]! - e1[0]! * e2[2]!,
+        e1[0]! * e2[1]! - e1[1]! * e2[0]!,
+      ];
+      const area = Math.hypot(n[0]!, n[1]!, n[2]!);
+      if (area > 1e-9) expect(n[0]! * a[0]! + n[1]! * a[1]! + n[2]! * a[2]!).toBeGreaterThan(0);
     }
   });
 });

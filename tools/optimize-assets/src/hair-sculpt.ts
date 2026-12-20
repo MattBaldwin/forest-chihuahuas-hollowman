@@ -17,7 +17,8 @@
  * Every join is a smooth min or max, and the whole field gets a light blur, so no crease
  * survives. The zero level is meshed by surface nets on a fine grid, projected onto the level,
  * reduced by meshoptimizer to the style's budget and shaded with the field's own gradient.
- * Triangles buried in the head are dropped. Everything is in unit head-box space, so one piece
+ * The mesh is clipped just under the skin, so the hairline is a smooth open border that the
+ * reduction keeps. Everything is in unit head-box space, so one piece
  * fits both bodies; the layout comes from a fixed-seed generator, so the build is reproducible.
  */
 import { MeshoptSimplifier } from 'meshoptimizer';
@@ -348,7 +349,59 @@ export interface SculptStyle {
   faceline: Keys;
   clumps: ClumpOptions;
   locks: readonly LockSpec[];
+  /** A gathered tail (a ponytail), sculpted in place of the source volume's own. */
+  tail?: TailSpec;
+  /**
+   * How far the style's own volume may stand off the skin: anything further is trimmed away
+   * (smoothly), so a sculpted `tail` replaces the source's thin one.
+   */
+  reach?: number;
   seed: number;
+}
+
+/**
+ * A gathered tail (agent's choice, issue #151): a few strands, smooth-joined so soft grooves
+ * run between them, swept from a tie on the scalp along a gentle S-curve and tapering to a
+ * rounded tip.
+ */
+export interface TailSpec {
+  /** The tie on the scalp: [azimuth, y]. */
+  tie: [number, number];
+  /** The spine after the tie, as offsets from it (unit head box), root to tip. */
+  path: readonly Vec3[];
+  /** Strands across the tail, and how far apart their middles sit. */
+  strands: number;
+  spread: number;
+  /** Each strand's half-width and half-thickness at its widest. */
+  width: number;
+  thick: number;
+}
+
+/** A tail's strand spines (see `TailSpec`). */
+export function tailSpines(skull: Skull, spec: TailSpec, samples = 32): Spine[] {
+  const tie = skull.at(spec.tie[0], spec.tie[1], 0);
+  const keys = [tie, ...spec.path.map((d) => add(tie, d))];
+  const centre = catmullRom(keys, samples);
+  const n = centre.length;
+  const tangent = (i: number) =>
+    norm(sub(centre[Math.min(n - 1, i + 1)]!, centre[Math.max(0, i - 1)]!));
+  return Array.from({ length: spec.strands }, (_, k) => {
+    const across = spec.strands === 1 ? 0 : k / (spec.strands - 1) - 0.5;
+    const points: Vec3[] = [];
+    const up: Vec3[] = [];
+    const a: number[] = [];
+    const b: number[] = [];
+    centre.forEach((c, i) => {
+      const t = i / (n - 1);
+      const side = norm(cross(tangent(i), [0, 0, 1]));
+      const o = across * spec.spread * 2 * lockTaper(t);
+      points.push(add(c, scale(side, o)));
+      up.push(norm(cross(side, tangent(i))));
+      a.push(Math.max(0.016, spec.width * lockTaper(t)));
+      b.push(Math.max(0.014, spec.thick * lockTaper(t)));
+    });
+    return { points, up, a, b };
+  });
 }
 
 /** The sculpt's shared settings (agent's choice, issue #151), in unit head-box units. */
@@ -361,8 +414,12 @@ export const SCULPT = {
   envelopeBlur: 8,
   /** The hair is a shell: its inner wall lies this far inside the skin... */
   inner: 0.075,
-  /** ... and triangles further than this inside the skin are dropped (never seen). */
-  buried: 0.05,
+  /**
+   * The mesh is clipped where it comes this close to the skin: its border is the hairline. Just
+   * above the skin, so the edge seen is the border itself (smooth), not where the hair crosses
+   * the skin's own, larger triangles (straight runs between their edges).
+   */
+  clip: 0.002,
   /** How far from the skin the hairline cutter reaches. */
   reach: 0.22,
   /** The cutter's lean: the hair meets the skin at about this angle (degrees). */
@@ -541,7 +598,10 @@ export async function sculptHair(
   const random = rng(style.seed);
 
   // Locks first: the grid must hold them too.
-  const spines = style.locks.map((spec) => lockSpine(skull, spec));
+  const spines = [
+    ...style.locks.map((spec) => lockSpine(skull, spec)),
+    ...(style.tail ? tailSpines(skull, style.tail) : []),
+  ];
   const lo: Vec3 = [Infinity, Infinity, Infinity];
   const hi: Vec3 = [-Infinity, -Infinity, -Infinity];
   const grow = (p: Vec3, r: number) => {
@@ -589,7 +649,8 @@ export async function sculptHair(
   for (let idx = 0; idx < count; idx++) {
     const p = pos(idx);
     const s = skin[idx]!;
-    const own = smax(env[idx]!, -cutterAt(style.faceline, p, s, opts), opts.kCut);
+    let own = smax(env[idx]!, -cutterAt(style.faceline, p, s, opts), opts.kCut);
+    if (style.reach !== undefined) own = smax(own, s - style.reach, opts.kCut);
     const cap = smax(s - opts.cap, -cutterAt(style.hairline, p, s, opts), opts.kCut);
     mass0[idx] = smin(own, cap, opts.kMass);
   }
@@ -680,21 +741,21 @@ export async function sculptHair(
   blurField(field, grid, opts.blur);
   for (let idx = 0; idx < count; idx++) field[idx] = smin(field[idx]!, lockField[idx]!, opts.kLock);
 
-  // Mesh, project onto the level, drop what's buried in the head.
+  // Mesh, project onto the level, then clip at the skin: everything a little under it is cut
+  // away along a smooth line (triangles split exactly at that level), so the hairline is an
+  // open border the reduction keeps whole, not a crossing of large triangles (a polygon).
   const nets = surfaceNets(field, grid);
-  const P = nets.positions;
-  for (let v = 0; v < P.length / 3; v++) {
-    const p: Vec3 = [P[v * 3]!, P[v * 3 + 1]!, P[v * 3 + 2]!];
-    P.set(projectToSurface(field, grid, p), v * 3);
+  for (let v = 0; v < nets.positions.length / 3; v++) {
+    const p: Vec3 = [
+      nets.positions[v * 3]!,
+      nets.positions[v * 3 + 1]!,
+      nets.positions[v * 3 + 2]!,
+    ];
+    nets.positions.set(projectToSurface(field, grid, p), v * 3);
   }
-  const kept: number[] = [];
-  for (let t = 0; t < nets.indices.length; t += 3) {
-    const tri = [nets.indices[t]!, nets.indices[t + 1]!, nets.indices[t + 2]!];
-    const buried = tri.every(
-      (v) => skull.distance([P[v * 3]!, P[v * 3 + 1]!, P[v * 3 + 2]!]) < -opts.buried,
-    );
-    if (!buried) kept.push(...tri);
-  }
+  const clipped = clipBelow(nets.positions, nets.indices, (p) => skull.distance(p) - opts.clip);
+  const P = clipped.positions;
+  const kept = Array.from(clipped.indices);
   const solid = dropIslands(kept, ISLAND_SHARE);
 
   // Reduce to budget, guided by the field's normals (grooves and lock edges keep vertices).
@@ -713,7 +774,7 @@ export async function sculptHair(
     null,
     triangles * 3,
     0.02,
-    [],
+    ['LockBorder'],
   );
   // Compact.
   const remap = new Map<number, number>();
@@ -800,6 +861,51 @@ export function flowTangents(
     out.set([g[0], g[1], g[2], 1], v * 4);
   }
   return out;
+}
+
+/**
+ * Clip a mesh to where `value` is at least 0: triangles wholly below are dropped, triangles that
+ * cross are split at the zero level (new vertices interpolated on their edges, shared between
+ * neighbours), so the cut is a smooth border.
+ */
+export function clipBelow(
+  positions: Float32Array,
+  indices: Uint32Array,
+  value: (p: Vec3) => number,
+): { positions: Float32Array; indices: Uint32Array } {
+  const at = (v: number): Vec3 => [positions[v * 3]!, positions[v * 3 + 1]!, positions[v * 3 + 2]!];
+  const values = Array.from({ length: positions.length / 3 }, (_, v) => value(at(v)));
+  const out = Array.from(positions);
+  const cuts = new Map<string, number>();
+  const cut = (a: number, b: number): number => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    let v = cuts.get(key);
+    if (v === undefined) {
+      const t = values[a]! / (values[a]! - values[b]!);
+      const pa = at(a);
+      const pb = at(b);
+      v = out.length / 3;
+      out.push(...[0, 1, 2].map((x) => pa[x]! + (pb[x]! - pa[x]!) * t));
+      cuts.set(key, v);
+    }
+    return v;
+  };
+  const tris: number[] = [];
+  for (let t = 0; t < indices.length; t += 3) {
+    const tri = [indices[t]!, indices[t + 1]!, indices[t + 2]!];
+    const inside = tri.map((v) => values[v]! >= 0);
+    const n = inside.filter(Boolean).length;
+    if (n === 3) tris.push(...tri);
+    if (n === 0 || n === 3) continue;
+    // Rotate so the odd vertex (alone on its side) comes first; winding is kept.
+    const odd = inside.findIndex((x) => x === (n === 1));
+    const [a, b, c] = [tri[odd]!, tri[(odd + 1) % 3]!, tri[(odd + 2) % 3]!];
+    const ab = cut(a, b);
+    const ac = cut(a, c);
+    if (n === 1) tris.push(a, ab, ac);
+    else tris.push(ab, b, c, ab, c, ac);
+  }
+  return { positions: Float32Array.from(out), indices: Uint32Array.from(tris) };
 }
 
 /**
