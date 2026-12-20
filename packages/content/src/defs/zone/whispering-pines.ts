@@ -13,6 +13,14 @@ export default ZoneType.define({
   enemyTables: ['enemy-table.whispering-pines'],
   ambience: ['audio/ambience/whispering-pines'],
   palette: { ground: '#3a2f22', groundAlt: '#2f3324', rock: '#4d4a44', water: '#16242a' },
+  atmosphere: {
+    fogColor: '#26343b',
+    fogDensity: 0.05,
+    fogHeightFalloff: 0.32,
+    fogBrightness: 0.85,
+    cloudCover: 0.55,
+    moonlight: 0.9,
+  },
   terrain: {
     relief: 8,
     roughness: 0.35,

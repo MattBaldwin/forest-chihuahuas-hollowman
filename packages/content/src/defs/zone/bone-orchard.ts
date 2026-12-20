@@ -13,6 +13,14 @@ export default ZoneType.define({
   enemyTables: ['enemy-table.bone-orchard'],
   ambience: ['audio/ambience/bone-orchard'],
   palette: { ground: '#5a5546', groundAlt: '#47443a', rock: '#6d6a63', water: '#12161a' },
+  atmosphere: {
+    fogColor: '#2e2a2a',
+    fogDensity: 0.08,
+    fogHeightFalloff: 0.3,
+    fogBrightness: 0.8,
+    cloudCover: 0.6,
+    moonlight: 0.72,
+  },
   terrain: {
     relief: 12,
     roughness: 0.55,
