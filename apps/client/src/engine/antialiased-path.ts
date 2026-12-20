@@ -63,7 +63,8 @@ export interface SceneRenderPath {
   /** Draw this frame. */
   render(dt?: number): void;
   /**
-   * For a still scene (the lobby's backdrop): draw only on the first frame and after a resize.
+   * For a still scene (the lobby's backdrop): draw only on the first frame, after a resize and
+   * after the WebGL context is restored.
    * The canvas keeps showing the last frame in between, so the scene costs nothing while it sits.
    */
   renderIfChanged(dt?: number): void;
@@ -85,6 +86,11 @@ export function sceneRenderPath(
     path.setSize(w, h);
     changed = true;
   });
+  const restored = (): void => {
+    changed = true;
+  };
+  const canvas = renderer.three.domElement as HTMLCanvasElement | undefined;
+  canvas?.addEventListener('webglcontextrestored', restored);
   return {
     render: (dt) => path.render(dt),
     renderIfChanged(dt) {
@@ -94,6 +100,7 @@ export function sceneRenderPath(
     },
     dispose() {
       stopResize();
+      canvas?.removeEventListener('webglcontextrestored', restored);
       path.dispose();
     },
   };

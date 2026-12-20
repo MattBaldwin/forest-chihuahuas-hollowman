@@ -28,14 +28,19 @@ vi.mock('postprocessing', () => {
   class EffectComposer {
     readonly passes: unknown[] = [];
     readonly options: { multisampling?: number };
+    static last: EffectComposer | null = null;
     constructor(_renderer: unknown, options: { multisampling?: number }) {
       this.options = options;
+      EffectComposer.last = this;
     }
     addPass(pass: unknown) {
       this.passes.push(pass);
     }
     setSize() {}
-    render() {}
+    renders = 0;
+    render() {
+      this.renders++;
+    }
     dispose() {}
   }
   return {
@@ -67,7 +72,8 @@ vi.mock('postprocessing', () => {
   };
 });
 
-const { AntialiasedPath, isAntialiased } = await import('../src/engine/antialiased-path');
+const { AntialiasedPath, isAntialiased, sceneRenderPath } =
+  await import('../src/engine/antialiased-path');
 const { PostPipeline } = await import('../src/engine/look/post-pipeline');
 const { QUALITY_LEVELS, QUALITY_PRESETS } = await import('../src/engine/quality');
 
@@ -111,5 +117,45 @@ describe('every scene is anti-aliased on every preset (#157)', () => {
       smaa: false,
     });
     expect((path.finalPass as unknown as { copy?: boolean }).copy).toBe(true);
+  });
+});
+
+describe('still scenes (renderIfChanged)', () => {
+  it('redraw on the first frame, after a resize and after the WebGL context is restored', async () => {
+    const canvas = new EventTarget();
+    let resize: (w: number, h: number) => void = () => {};
+    const three = { domElement: canvas } as unknown as WebGLRenderer;
+    const path = sceneRenderPath(
+      {
+        three,
+        onResize: (listener) => {
+          resize = listener;
+          return () => {};
+        },
+      },
+      QUALITY_PRESETS.MEDIUM,
+      new Scene(),
+      new PerspectiveCamera(),
+    );
+    // The composer the path built (the stub records its renders).
+    const { EffectComposer } = (await import('postprocessing')) as unknown as {
+      EffectComposer: { last: { renders: number } };
+    };
+    const composer = EffectComposer.last;
+    const renders = () => composer.renders;
+    path.renderIfChanged();
+    const frames = (n: number) => {
+      for (let i = 0; i < n; i++) path.renderIfChanged();
+    };
+    frames(5);
+    const afterStill = renders();
+    resize(640, 360);
+    frames(3);
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    frames(3);
+    path.dispose();
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    frames(0);
+    expect({ afterStill, total: renders() }).toEqual({ afterStill: 1, total: 3 });
   });
 });
