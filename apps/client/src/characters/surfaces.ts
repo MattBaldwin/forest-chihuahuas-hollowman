@@ -344,6 +344,22 @@ const SKIN_DIFFUSE_TO = /* glsl */ `
   float fchNL = dot( geometryNormal, directLight.direction );
   vec3 fchWrapped = saturate( ( vec3( fchNL ) + uFchWrap ) / ( 1.0 + uFchWrap ) ) * directLight.color;
   reflectedLight.directDiffuse += fchWrapped * diffuseBRDF * ( 1.0 - F );
+#elif defined( FCH_CLOTH )
+  {
+    // Cloth (#211): a soft wrap past the terminator, so the fire's light rolls off a garment
+    // instead of stopping at a hard edge on the low-poly folds, and a fabric sheen at grazing
+    // angles in the garment's own hue. Fibres standing off the weave catch light at the
+    // silhouette; at night that edge is what separates a garment from the skin next to it and
+    // from the other garments.
+    float fchNL = dot( geometryNormal, directLight.direction );
+    float fchReach = saturate( ( fchNL + CLOTH_WRAP ) / ( 1.0 + CLOTH_WRAP ) );
+    reflectedLight.directDiffuse += fchReach * directLight.color * diffuseBRDF * ( 1.0 - F );
+    float fchEdge = pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), CLOTH_SHEEN_POWER );
+    vec3 fchHue = material.diffuseColor / max( max( material.diffuseColor.r, material.diffuseColor.g ),
+      max( material.diffuseColor.b, 1e-3 ) );
+    reflectedLight.directSpecular += directLight.color * fchReach * fchEdge * CLOTH_SHEEN *
+      mix( vec3( 1.0 ), fchHue, CLOTH_SHEEN_HUE );
+  }
 #else
   ${SKIN_DIFFUSE_FROM}
 #endif
@@ -358,6 +374,11 @@ const SKIN_DIFFUSE_TO = /* glsl */ `
 #endif
 #ifdef FCH_HAIR
   {
+    // Hair is not a smooth dielectric surface: three's GGX lobe (added just above) put a round,
+    // white, plastic-looking hotspot on the hair mass under the fire and the flashlight (#211).
+    // Keep only a trace of it; the strand highlights below are the hair's specular.
+    reflectedLight.directSpecular -= irradiance * specularBRDF * material.multiScatteringCompensation *
+      ( 1.0 - HAIR_GGX_KEEP );
     // Kajiya-Kay highlights along the strands: a sharp, light-coloured one shifted toward the
     // tips and a broad one tinted by the hair, shifted toward the roots, so hair has the
     // characteristic band of light across it instead of a plastic spot.
@@ -383,6 +404,40 @@ const SKIN_DIFFUSE_TO = /* glsl */ `
 #endif
 `;
 
+/**
+ * Cloth shading (agent's choice, #211): how far direct light wraps past the terminator, and the
+ * strength, edge exponent and garment-hue share of the grazing fabric sheen.
+ */
+export const CLOTH_LIGHT = { wrap: 0.35, sheen: 0.45, power: 3, hue: 0.75 } as const;
+
+/**
+ * The character fill (agent's choice, #211): a faint, cool light from the viewer's side on
+ * characters only, linear RGB. At night the fire and the lantern light the side of the player
+ * that faces away from a camera behind them, and the scene's ambient is close to black, so the
+ * back the player looks at all game was a flat black shape (about 5/255 on a phone). Film and
+ * games light characters with a fill for this; it lifts them just out of black, strongest
+ * where a surface faces the camera so the silhouette still falls off, and leaves the scene as
+ * dark as before. Ambient occlusion still darkens the creases.
+ */
+export const CHARACTER_FILL = { color: [0.03, 0.036, 0.05], facing: 0.65 } as const;
+
+const FILL = /* glsl */ `
+{
+  float fchFacing = 1.0 - CHAR_FILL_FACING + CHAR_FILL_FACING * saturate( dot( normal, geometryViewDir ) );
+  reflectedLight.indirectDiffuse += material.diffuseColor * CHAR_FILL * fchFacing;
+}
+`;
+
+/**
+ * How much of the standard GGX specular lobe hair keeps (agent's choice, #211): the strand
+ * highlights replace it, so the hair mass never shows a round, plastic hotspot.
+ */
+export const HAIR_GGX_KEEP = 0.1;
+
+/** The GGX specular term `SKIN_DIFFUSE_TO` takes back out of hair (it must precede the hook). */
+export const GGX_SPECULAR_LINE =
+  'reflectedLight.directSpecular += irradiance * specularBRDF * material.multiScatteringCompensation;';
+
 /** The shader text each hook expects to find in three's chunks (checked by the tests). */
 export const SHADER_HOOKS = {
   vertexPars: '#include <common>',
@@ -391,7 +446,9 @@ export const SHADER_HOOKS = {
   fragmentSample: '#include <map_fragment>',
   fragmentRoughness: '#include <roughnessmap_fragment>',
   fragmentNormal: '#include <normal_fragment_maps>',
+  fill: '#include <aomap_fragment>',
   skinDiffuse: SKIN_DIFFUSE_FROM,
+  ggxSpecular: GGX_SPECULAR_LINE,
 } as const;
 
 function inject(source: string, hook: string, code: string, before = false): string {
@@ -449,9 +506,17 @@ export function patchShader(
     macro && (kind === 'skin' || kind === 'cloth') ? 'FCH_MACRO' : '',
     kind === 'skin' || kind === 'cloth' ? 'FCH_TRIPLANAR' : '',
     kind === 'skin' ? 'FCH_SKIN' : '',
+    `CHAR_FILL vec3( ${CHARACTER_FILL.color.map((c) => c.toFixed(4)).join(', ')} )`,
+    `CHAR_FILL_FACING ${CHARACTER_FILL.facing.toFixed(3)}`,
+    kind === 'cloth' ? 'FCH_CLOTH' : '',
+    kind === 'cloth' ? `CLOTH_WRAP ${CLOTH_LIGHT.wrap.toFixed(3)}` : '',
+    kind === 'cloth' ? `CLOTH_SHEEN ${CLOTH_LIGHT.sheen.toFixed(3)}` : '',
+    kind === 'cloth' ? `CLOTH_SHEEN_POWER ${CLOTH_LIGHT.power.toFixed(3)}` : '',
+    kind === 'cloth' ? `CLOTH_SHEEN_HUE ${CLOTH_LIGHT.hue.toFixed(3)}` : '',
     kind === 'hairShell' ? 'FCH_SHELL' : '',
     kind === 'hair' ? 'FCH_HAIRLINE' : '',
     isHairKind(kind) ? 'FCH_HAIR' : '',
+    isHairKind(kind) ? `HAIR_GGX_KEEP ${HAIR_GGX_KEEP.toFixed(3)}` : '',
     kind === 'stubble' ? 'FCH_STUBBLE' : '',
     kind === 'brow' ? 'FCH_BROW' : '',
     kind === 'eye' ? 'FCH_EYE' : '',
@@ -474,11 +539,15 @@ export function patchShader(
   f = inject(f, SHADER_HOOKS.fragmentSample, FRAGMENT_SAMPLE);
   f = inject(f, SHADER_HOOKS.fragmentRoughness, FRAGMENT_ROUGHNESS);
   f = inject(f, SHADER_HOOKS.fragmentNormal, FRAGMENT_NORMAL);
-  if (kind === 'skin' || kind === 'eye' || isHairKind(kind)) {
+  f = inject(f, SHADER_HOOKS.fill, FILL, true);
+  if (kind === 'skin' || kind === 'cloth' || kind === 'eye' || isHairKind(kind)) {
     // The lights chunk is included by name; expand it so its diffuse term can be replaced (skin)
-    // or followed by the strand highlight (hair).
+    // (skin, cloth) or followed by the strand highlight (hair).
     if (!lightsChunk.includes(SKIN_DIFFUSE_FROM)) {
       throw new Error('DetailMaterial: skin diffuse hook not found');
+    }
+    if (!lightsChunk.includes(GGX_SPECULAR_LINE)) {
+      throw new Error('DetailMaterial: specular hook not found');
     }
     f = f.replace(
       '#include <lights_physical_pars_fragment>',

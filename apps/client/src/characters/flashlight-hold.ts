@@ -1,17 +1,33 @@
 /**
- * The held flashlight (#28, owner feedback on #132): a flashlight on the right hand bone and an
- * arm that raises and aims it, layered over whatever locomotion clip is playing.
+ * The held flashlight (#28, owner feedback on #132 and #211): a flashlight in the right hand and
+ * an arm that raises and aims it, layered over whatever locomotion clip is playing.
  *
  * It works on any rig with the shared skeleton's bone names (both body frames from #136), and on
  * local and remote players alike: it only needs the aim direction. Each frame, after the mixer has
- * posed the skeleton, it solves a two-bone IK for the upper arm and forearm, turns the hand so the
- * barrel points along the aim with the thumb on top, curls the fingers round the barrel, and
- * blends all of that over the animated pose by a weight that eases in when the light is on and out
- * when it is off (the arm drops back into its swing, the flashlight stays in the hand).
+ * posed the skeleton, it:
  *
- * It does not change the rig, the clips or `CharacterView`: it reads and writes bone rotations.
+ * 1. turns the hand so the barrel points along the aim with the thumb on top, and places the grip
+ *    point (the middle of the fist) ahead of the shoulder at chest height;
+ * 2. solves a two-bone IK for the upper arm and forearm, with the elbow put where the forearm
+ *    lines up with the hand, so the wrist stays nearly straight instead of kinking;
+ * 3. turns the flashlight in the fist the last few degrees so the beam is exactly on the aim;
+ * 4. closes the hand round the barrel that is actually there: each finger wraps round it in its
+ *    own hinge plane, joint by joint (a geometric solve, not fixed curl angles, so it fits any
+ *    hand size and bind pose), and the thumb lies along the top of the barrel towards the head.
+ *
+ * Steps 1–3 blend over the animated pose by a weight that eases in when the light is on and out
+ * when it is off (the arm drops back into its swing); the grip (4) always holds, since the
+ * flashlight never leaves the hand. It does not change the rig, the clips or `CharacterView`: it
+ * reads and writes bone rotations.
  */
-import { Matrix4, type Object3D, PropertyBinding, Quaternion, Vector3 } from 'three';
+import {
+  Matrix4,
+  type Object3D,
+  PropertyBinding,
+  Quaternion,
+  type SkinnedMesh,
+  Vector3,
+} from 'three';
 import type { FlashlightModel } from '../engine/lighting/flashlight-model';
 import { solveTwoBone } from './ik';
 
@@ -28,24 +44,40 @@ export const HOLD_BONES = {
 
 const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'] as const;
 
-/** Tunables (agent's choice): where the hand sits and how the grip looks. */
+/** Tunables (agent's choice, #211): where the hand sits and how the grip looks. */
 export const HOLD_TUNING = {
-  /** Wrist distance from the shoulder, as a fraction of the arm's full reach. */
-  reach: 0.82,
-  /** How far below the aim line the wrist sits (per metre of aim). Small (#198): the light is held
-   * up at the chest, clear of the hips and of the knee when crouched, not down at the hip. */
-  drop: 0.1,
-  /** How far the wrist comes in towards the body's centre line. */
-  inward: 0.18,
-  /** Barrel tilt from straight across the fist towards the fingers (radians). */
+  /**
+   * The raised arm (directions, normalised; agent's choice, #211). The upper arm hangs down, a
+   * little forward and out from the body; the forearm comes forward, rising slightly and turned
+   * in across the chest, so the fist is in front of the chest with the elbow relaxed at the side
+   * and the wrist close to straight. `pitch`: how much of the aim's pitch each follows.
+   */
+  upper: { down: 1, forward: 0.85, out: 0.3, pitch: 0.45 },
+  forearm: { up: 0.3, inward: 0.6, pitch: 0.9 },
+  /**
+   * How far the hand is turned up from the aim (radians); the flashlight turns back down in the
+   * fist (see `update`). A fist round a barrel pointing forward otherwise flexes the wrist hard.
+   */
+  handLift: 0.45,
+  /**
+   * Barrel angle across the palm (radians) from the knuckle line towards the fingers: it lies
+   * diagonally from the heel of the hand to the base of the index finger, so it comes out of the
+   * top of the fist pointing forward with only a slight bend at the wrist.
+   */
   barrelTilt: 0.55,
-  /** Where along the barrel the fist closes (metres from the tail): near the tail, so the body
-   * and head stand well clear of the fist. */
-  gripAt: 0.06,
-  /** Finger curl per joint (radians), base to tip, and the thumb's. */
-  curl: [1.25, 1.35, 0.9] as const,
-  /** Small: the thumb lies along the barrel instead of wrapping over it. */
-  thumbCurl: 0.12,
+  /**
+   * Where the barrel's axis sits in the fist, in hand lengths (wrist to middle knuckle) from the
+   * knuckles: into the palm, and back towards the wrist.
+   */
+  gripDepth: 0.26,
+  gripBack: 0.08,
+  /** Where along the barrel the fist closes (metres from the tail): over the knurled grip. */
+  gripAt: 0.1,
+  /** Radius (metres) the finger and thumb bones wrap at: the barrel plus half a finger. */
+  fingerWrap: 0.027,
+  thumbWrap: 0.0262,
+  /** Without skin to measure, where a last finger bone's segment centre is (share of its offset). */
+  tipLength: 0.85,
   /**
    * How far below the aim line the beam points (radians, ~7°), as a held light naturally does:
    * the beam meets the ground a few metres ahead in a bright pool instead of grazing it.
@@ -60,6 +92,7 @@ export const HOLD_TUNING = {
 export { solveTwoBone };
 
 const Y = new Vector3(0, 1, 0);
+const ZERO = new Vector3();
 
 /** The flashlight hold for one character. Re-binds itself when the body (frame) changes. */
 export class FlashlightHold {
@@ -70,12 +103,16 @@ export class FlashlightHold {
   private upper: Object3D | null = null;
   private fore: Object3D | null = null;
   private hand: Object3D | null = null;
+  /** Each finger's joints, knuckle first (2, 3, 4 on the player skeleton). */
   private fingers: Object3D[][] = [];
   private thumb: Object3D[] = [];
-  /** Hand-local frame (bind-time constants): barrel axis, palm normal and curl axis. */
+  /** Each finger and thumb segment's skin centre, in its bone's frame (`measureSegments`). */
+  private readonly segments = new Map<Object3D, Vector3>();
+  /** Hand-local frame (bind-time constants): barrel axis, palm normal, fingers, knuckle line. */
   private readonly barrel = new Vector3();
   private readonly palm = new Vector3();
-  private readonly curlAxis = new Vector3();
+  private readonly forward = new Vector3();
+  private readonly across = new Vector3();
   private readonly gripPoint = new Vector3();
   private readonly handBasisInv = new Matrix4();
   private readonly aim = new Vector3(0, 0, -1);
@@ -86,15 +123,23 @@ export class FlashlightHold {
   private readonly e2 = new Vector3();
   private readonly w2 = new Vector3();
   private readonly target = new Vector3();
-  private readonly pole = new Vector3();
   private readonly right = new Vector3();
   private readonly inward = new Vector3();
+  private readonly axisA = new Vector3();
+  private readonly axisD = new Vector3();
+  private readonly hinge = new Vector3();
+  private readonly fwdW = new Vector3();
+  private readonly p = new Vector3();
+  private readonly c = new Vector3();
+  private readonly aimFrom = new Vector3();
+  private readonly aimTo = new Vector3();
   private readonly v1 = new Vector3();
   private readonly v2 = new Vector3();
   private readonly v3 = new Vector3();
   private readonly q1 = new Quaternion();
   private readonly q2 = new Quaternion();
   private readonly q3 = new Quaternion();
+  private readonly qHand = new Quaternion();
   private readonly qAnim = new Quaternion();
   private readonly m1 = new Matrix4();
 
@@ -133,36 +178,115 @@ export class FlashlightHold {
     }
     this.fingers = FINGERS.map((f) =>
       [2, 3, 4].map((j) => find(`${f}${j}.R`)).filter((b): b is Object3D => b !== null),
-    );
+    ).filter((chain) => chain.length > 0);
     this.thumb = [2, 3, 4].map((j) => find(`Thumb${j}.R`)).filter((b): b is Object3D => !!b);
 
-    // The hand's own frame, from where its knuckles sit (constant bone offsets, any bind pose).
-    const f = this.v1.copy(middle.position).normalize();
-    const across = this.v2.copy(index.position).sub(pinky.position);
+    // Where each finger segment's skin actually is. The stock hands are not centred on their
+    // bones (a finger's skin can sit centimetres off its joint), so the grip is laid out from the
+    // segments' skin, not from the bone origins.
+    this.measureSegments(body, [...this.fingers.flat(), ...this.thumb]);
+    const inHand = (bone: Object3D, out: Vector3) => {
+      bone.updateMatrix();
+      return out.copy(this.segment(bone)).applyMatrix4(bone.matrix);
+    };
+
+    // The hand's own frame, from where the proximal finger segments sit (hand-local, bind pose).
+    const middleAt = inHand(middle, this.w);
+    const f = this.forward.copy(middleAt).normalize();
+    const across = this.across.copy(inHand(index, this.v1)).sub(inHand(pinky, this.v2));
     across.addScaledVector(f, -across.dot(f)).normalize();
     const palm = this.palm.crossVectors(f, across).normalize();
-    if (palm.dot(thumb.position) < 0) palm.negate();
-    // Curling a finger towards the palm turns it about palm × f.
-    this.curlAxis.crossVectors(palm, f).normalize();
-    // The barrel crosses the fist from the little finger towards the thumb, tipped forward.
+    if (palm.dot(inHand(thumb, this.v1)) < 0) palm.negate();
+    // The barrel crosses the palm diagonally, from the heel of the hand towards the index.
     const t = HOLD_TUNING.barrelTilt;
     this.barrel
       .copy(across)
       .multiplyScalar(Math.cos(t))
       .addScaledVector(f, Math.sin(t))
       .normalize();
-    // Inside the curled fingers: halfway to the knuckles, a little into the palm.
-    const handLen = middle.position.length();
+    // The axis runs under the proximal segments' centre, into the palm and back to the wrist.
+    const handLen = middleAt.length();
+    const knuckles = this.e2.set(0, 0, 0);
+    for (const chain of this.fingers) knuckles.add(inHand(chain[0]!, this.v1));
+    knuckles.multiplyScalar(1 / Math.max(1, this.fingers.length));
     this.gripPoint
-      .copy(middle.position)
-      .multiplyScalar(0.55)
-      .addScaledVector(palm, handLen * 0.38);
+      .copy(knuckles)
+      .addScaledVector(palm, handLen * HOLD_TUNING.gripDepth)
+      .addScaledVector(f, -handLen * HOLD_TUNING.gripBack);
     const p2 = this.v3.copy(palm).addScaledVector(this.barrel, -palm.dot(this.barrel)).normalize();
     const third = this.e.crossVectors(this.barrel, p2);
     this.handBasisInv.makeBasis(this.barrel, p2, third).invert();
 
     this.hand.add(this.model.root);
     this.model.root.quaternion.setFromUnitVectors(Y, this.barrel);
+  }
+
+  /**
+   * For each of `bones`, the centre of the skin weighted mostly to it, in the bone's own frame
+   * (constant: it moves with the bone). Bones with no skin (a bare skeleton) fall back to the
+   * middle of the bone, towards its child.
+   */
+  private measureSegments(body: Object3D, bones: readonly Object3D[]): void {
+    this.segments.clear();
+    const wanted = new Set(bones);
+    const sums = new Map<Object3D, { sum: Vector3; n: number }>();
+    const v = new Vector3();
+    body.traverse((o) => {
+      const mesh = o as SkinnedMesh;
+      if (!mesh.isSkinnedMesh) return;
+      const pos = mesh.geometry.getAttribute('position');
+      const idx = mesh.geometry.getAttribute('skinIndex');
+      const wts = mesh.geometry.getAttribute('skinWeight');
+      if (!pos || !idx || !wts) return;
+      const { bones: skel, boneInverses } = mesh.skeleton;
+      for (let i = 0; i < pos.count; i++) {
+        let best = 0;
+        let joint = -1;
+        for (let k = 0; k < 4; k++) {
+          const w = wts.getComponent(i, k);
+          if (w > best) {
+            best = w;
+            joint = idx.getComponent(i, k);
+          }
+        }
+        const bone = skel[joint];
+        if (!bone || best < 0.5 || !wanted.has(bone)) continue;
+        v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix);
+        v.applyMatrix4(boneInverses[joint]!);
+        let acc = sums.get(bone);
+        if (!acc) sums.set(bone, (acc = { sum: new Vector3(), n: 0 }));
+        acc.sum.add(v);
+        acc.n++;
+      }
+    });
+    for (const bone of bones) {
+      const acc = sums.get(bone);
+      if (acc && acc.n >= 4) {
+        this.segments.set(bone, acc.sum.multiplyScalar(1 / acc.n));
+        continue;
+      }
+      const child = bone.children.find((c) => c.position.lengthSq() > 0);
+      const mid = child
+        ? child.position.clone().multiplyScalar(0.5)
+        : bone.position.clone().multiplyScalar(0.5 * HOLD_TUNING.tipLength);
+      this.segments.set(bone, mid);
+    }
+  }
+
+  /**
+   * The point bone `j` of a chain is turned by: the next joint, or past the last joint the centre
+   * of the fingertip's skin (`measureSegments`), in world space.
+   */
+  private aimPoint(chain: readonly Object3D[], j: number, out: Vector3): Vector3 {
+    const next = chain[j + 1];
+    if (next) return next.getWorldPosition(out);
+    const bone = chain[j]!;
+    return bone.localToWorld(out.copy(this.segment(bone)));
+  }
+
+  /** A bone's segment centre in its own frame (see `measureSegments`). */
+  private segment(bone: Object3D): Vector3 {
+    return this.segments.get(bone) ?? ZERO;
   }
 
   /**
@@ -200,19 +324,24 @@ export class FlashlightHold {
     const root = this.model.root;
     root.quaternion.setFromUnitVectors(Y, this.barrel);
     const w = this.weight;
-    if (w > 1e-3) this.pose(upper, fore, hand, facingYaw, w);
-    this.grip(hand);
     if (w > 1e-3) {
+      this.pose(upper, fore, hand, facingYaw, w);
       // The arm only gets the barrel close to the aim; turn the flashlight in the fist the last
       // few degrees, so the lens, the beam and the light all point exactly along it.
       root.updateMatrixWorld();
       const has = this.v1.setFromMatrixColumn(root.matrixWorld, 1).normalize();
       const to = this.v3.copy(has).lerp(this.aim, w).normalize();
+      // About the grip point, so the barrel stays in the fist (not about the tail cap).
+      const turn = this.qAnim.setFromUnitVectors(has, to);
+      const pivot = hand.localToWorld(this.c.copy(this.gripPoint));
+      const at = root.getWorldPosition(this.p).sub(pivot).applyQuaternion(turn).add(pivot);
+      root.position.copy(hand.worldToLocal(at));
       root.getWorldQuaternion(this.q2);
-      this.q1.setFromUnitVectors(has, to).multiply(this.q2);
+      this.q1.copy(turn).multiply(this.q2);
       this.setWorldRotation(root, this.q1, 1);
     }
     root.updateMatrixWorld();
+    this.grip(hand);
     this.model.lens.getWorldPosition(lens);
     beam.setFromMatrixColumn(root.matrixWorld, 1).normalize();
   }
@@ -220,21 +349,37 @@ export class FlashlightHold {
   private pose(upper: Object3D, fore: Object3D, hand: Object3D, yaw: number, w: number): void {
     const T = HOLD_TUNING;
     const A = this.aim;
+    // Body-relative side (the elbow goes out from the body), aim-relative forward and pitch.
     this.right.set(Math.cos(yaw), 0, -Math.sin(yaw));
-    this.inward.copy(this.right).negate();
+    const flat = Math.hypot(A.x, A.z) || 1;
+    const fwd = this.fwdW.set(A.x / flat, 0, A.z / flat);
+    const side = this.inward.set(-fwd.z, 0, fwd.x); // the aim's right
+    const pitch = Math.asin(Math.max(-1, Math.min(1, A.y)));
     upper.getWorldPosition(this.s);
     fore.getWorldPosition(this.e);
     hand.getWorldPosition(this.w);
     const l1 = this.s.distanceTo(this.e);
     const l2 = this.e.distanceTo(this.w);
-    // Wrist: forward along the aim, dropped below it and in towards the chest.
-    this.v2.copy(A);
-    this.v2.y -= T.drop;
-    this.v2.addScaledVector(this.inward, T.inward).normalize();
-    this.target.copy(this.s).addScaledVector(this.v2, (l1 + l2) * T.reach);
-    // The elbow bends down and out.
-    this.pole.set(0, -1, 0).addScaledVector(this.right, 0.7);
-    solveTwoBone(this.s, l1, l2, this.target, this.pole, this.e2, this.w2);
+
+    // The upper arm hangs down, a little forward and out; the forearm comes forward and in across
+    // the chest, rising slightly, so the fist sits in front of the chest. Both follow the aim's
+    // pitch (the forearm more), so aiming up raises the light without lifting the shoulder.
+    const ud = this.v2
+      .set(0, -T.upper.down, 0)
+      .addScaledVector(fwd, T.upper.forward)
+      .addScaledVector(this.right, T.upper.out)
+      .normalize();
+    this.q1.setFromAxisAngle(side, pitch * T.upper.pitch);
+    ud.applyQuaternion(this.q1);
+    this.e2.copy(this.s).addScaledVector(ud, l1);
+    const fd = this.v3
+      .set(0, T.forearm.up, 0)
+      .addScaledVector(fwd, 1)
+      .addScaledVector(this.right, -T.forearm.inward)
+      .normalize();
+    this.q1.setFromAxisAngle(side, pitch * T.forearm.pitch);
+    fd.applyQuaternion(this.q1);
+    this.w2.copy(this.e2).addScaledVector(fd, l2);
 
     this.aimBone(upper, this.e, this.s, this.e2, w);
     upper.updateMatrixWorld(true);
@@ -243,32 +388,109 @@ export class FlashlightHold {
     this.aimBone(fore, this.w, this.e, this.w2, w);
     fore.updateMatrixWorld(true);
 
-    // Hand: barrel along the aim, palm towards the body (thumb on top), in world space.
-    const p = this.v1.copy(this.inward).addScaledVector(A, -this.inward.dot(A)).normalize();
-    const third = this.v3.crossVectors(A, p);
-    this.m1.makeBasis(A, p, third).multiply(this.handBasisInv);
-    this.q1.setFromRotationMatrix(this.m1); // desired hand world rotation
-    this.setWorldRotation(hand, this.q1, w);
+    // The hand: palm towards the body (thumb on top), the barrel along the aim tipped up by
+    // `handLift` (the flashlight turns down to the aim in the fist, which straightens the wrist).
+    this.q1.setFromAxisAngle(side, T.handLift);
+    const lifted = this.target.copy(A).applyQuaternion(this.q1);
+    const inward = this.v1.copy(this.right).negate();
+    const p = inward.addScaledVector(lifted, -inward.dot(lifted)).normalize();
+    const third = this.v3.crossVectors(lifted, p);
+    this.m1.makeBasis(lifted, p, third).multiply(this.handBasisInv);
+    this.qHand.setFromRotationMatrix(this.m1);
+    this.setWorldRotation(hand, this.qHand, w);
     hand.updateMatrixWorld(true);
   }
 
-  /** Close the fingers round the barrel (always: the flashlight never leaves the hand). */
+  /**
+   * Close the hand round the barrel as it is now (always: the flashlight never leaves the hand).
+   * Each finger wraps in its own hinge plane (normal: the knuckle line) round where the barrel's
+   * axis crosses that plane; each joint goes to the point on that circle one bone length on, so
+   * the bones lie against the barrel from the knuckle to the fingertip. The thumb lies along the
+   * barrel, on its own side (the top), reaching towards the head.
+   */
   private grip(hand: Object3D): void {
     const T = HOLD_TUNING;
+    const root = this.model.root;
+    root.getWorldPosition(this.axisA);
+    this.axisD.setFromMatrixColumn(root.matrixWorld, 1).normalize();
     hand.getWorldQuaternion(this.q2);
-    const axis = this.w.copy(this.curlAxis).applyQuaternion(this.q2).normalize();
-    for (let i = 0; i < this.fingers.length; i++) {
-      const chain = this.fingers[i]!;
-      for (let j = 0; j < chain.length; j++) this.curlBone(chain[j]!, axis, T.curl[j] ?? 0.8, 1);
+    this.hinge.copy(this.across).applyQuaternion(this.q2).normalize();
+    this.fwdW.copy(this.forward).applyQuaternion(this.q2).normalize();
+    // The barrel's section in a hinge plane is an ellipse; wrap at its mean radius.
+    const cos = Math.max(0.3, Math.abs(this.axisD.dot(this.hinge)));
+    const radius = T.fingerWrap * (0.5 + 0.5 / cos);
+    for (let i = 0; i < this.fingers.length; i++) this.wrapFinger(this.fingers[i]!, radius);
+    this.layThumb(this.thumb, T.thumbWrap);
+  }
+
+  private wrapFinger(chain: Object3D[], radius: number): void {
+    const N = this.hinge;
+    const D = this.axisD;
+    let sign = 0;
+    for (let j = 0; j < chain.length; j++) {
+      const bone = chain[j]!;
+      bone.getWorldPosition(this.p);
+      const seg = this.aimPoint(chain, j, this.v1);
+      const len = seg.distanceTo(this.p);
+      if (len < 1e-5) continue;
+      // Centre: where the barrel's axis crosses this finger's hinge plane.
+      const dn = D.dot(N);
+      const t = Math.abs(dn) > 1e-4 ? this.v2.copy(this.p).sub(this.axisA).dot(N) / dn : 0;
+      const centre = this.c.copy(this.axisA).addScaledVector(D, t);
+      const radial = this.v2.copy(this.p).sub(centre);
+      radial.addScaledVector(N, -radial.dot(N));
+      const r = radial.length();
+      if (r < 1e-5) return;
+      radial.multiplyScalar(1 / r);
+      const tangent = this.v3.crossVectors(N, radial);
+      if (sign === 0) {
+        // Wrap the way the fingers point: forward over the barrel, round to the palm side.
+        sign = tangent.dot(this.fwdW) >= 0 ? 1 : -1;
+      }
+      tangent.multiplyScalar(sign);
+      // Put the next joint (or the fingertip's skin) on the wrap circle, as far round as the bone's
+      // length allows (law of cosines in the hinge plane); one too far out just heads straight in.
+      const cosPhi = (r * r + radius * radius - len * len) / (2 * r * radius);
+      const phi = Math.acos(Math.min(1, Math.max(-1, cosPhi)));
+      const to = this.target
+        .copy(centre)
+        .addScaledVector(radial, radius * Math.cos(phi))
+        .addScaledVector(tangent, radius * Math.sin(phi));
+      this.aimBone(bone, seg, this.p, to, 1);
+      bone.updateMatrixWorld(true);
     }
-    for (let j = 0; j < this.thumb.length; j++) this.curlBone(this.thumb[j]!, axis, T.thumbCurl, 1);
+  }
+
+  private layThumb(chain: Object3D[], radius: number): void {
+    const D = this.axisD;
+    for (let j = 0; j < chain.length; j++) {
+      const bone = chain[j]!;
+      bone.getWorldPosition(this.p);
+      const seg = this.aimPoint(chain, j, this.v1);
+      const len = seg.distanceTo(this.p);
+      if (len < 1e-5) continue;
+      const along = this.v2.copy(this.p).sub(this.axisA).dot(D);
+      const radial = this.v2.copy(this.p).sub(this.axisA).addScaledVector(D, -along);
+      const r = radial.length();
+      if (r < 1e-5) return;
+      radial.multiplyScalar(1 / r);
+      // The segment on the barrel's surface on the thumb's side, reaching towards the head.
+      const drop = Math.min(len * 0.9, Math.abs(r - radius));
+      const ahead = Math.sqrt(Math.max(len * len - drop * drop, 1e-8));
+      const to = this.target
+        .copy(this.axisA)
+        .addScaledVector(D, along + ahead)
+        .addScaledVector(radial, radius);
+      this.aimBone(bone, seg, this.p, to, 1);
+      bone.updateMatrixWorld(true);
+    }
   }
 
   /** Turn `bone` so the direction from `from` to `child` points at `to`, blended by `w`. */
   private aimBone(bone: Object3D, child: Vector3, from: Vector3, to: Vector3, w: number): void {
-    const cur = this.v1.copy(child).sub(from).normalize();
-    const want = this.v3.copy(to).sub(from).normalize();
-    this.q1.setFromUnitVectors(cur, want);
+    const a = this.aimFrom.copy(child).sub(from).normalize();
+    const b = this.aimTo.copy(to).sub(from).normalize();
+    this.q1.setFromUnitVectors(a, b);
     bone.getWorldQuaternion(this.q2);
     this.q1.multiply(this.q2); // new world rotation
     this.setWorldRotation(bone, this.q1, w);
@@ -281,13 +503,6 @@ export class FlashlightHold {
     else this.q3.identity();
     this.q3.multiply(world);
     bone.quaternion.copy(this.qAnim).slerp(this.q3, w);
-  }
-
-  private curlBone(bone: Object3D, axis: Vector3, angle: number, w: number): void {
-    bone.getWorldQuaternion(this.q2);
-    this.q1.setFromAxisAngle(axis, angle).multiply(this.q2);
-    this.setWorldRotation(bone, this.q1, w);
-    bone.updateMatrixWorld(true);
   }
 
   dispose(): void {

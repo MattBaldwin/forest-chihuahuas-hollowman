@@ -1,4 +1,4 @@
-import { BoxGeometry, Mesh, MeshBasicMaterial, PlaneGeometry } from 'three';
+import { BoxGeometry, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   collideDistance,
@@ -9,7 +9,12 @@ import {
   smoothDistance,
   type Vec3,
 } from '../src/camera/camera-rig';
-import { DEFAULT_CAMERA, ThirdPersonCamera } from '../src/camera/third-person-camera';
+import {
+  DEFAULT_CAMERA,
+  PORTRAIT_CAMERA,
+  portraitAmount,
+  ThirdPersonCamera,
+} from '../src/camera/third-person-camera';
 
 const close = (a: Vec3, b: Vec3) => {
   expect(a.x).toBeCloseTo(b.x, 6);
@@ -153,6 +158,105 @@ describe('ThirdPersonCamera', () => {
     const cam = new ThirdPersonCamera();
     cam.setAspect(2);
     expect(cam.camera.aspect).toBe(2);
+  });
+});
+
+describe('ThirdPersonCamera on a portrait screen (#211)', () => {
+  const base = { focus: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, aiming: false, side: 1 as const };
+  /** Where a world point lands on screen: 0..1 from the top, and from the left. */
+  const screen = (cam: ThirdPersonCamera, x: number, y: number, z: number) => {
+    cam.camera.updateMatrixWorld();
+    const v = new Vector3(x, y, z).project(cam.camera);
+    return { top: (1 - v.y) / 2, left: (v.x + 1) / 2 };
+  };
+
+  it('keeps the landscape rig on desktop and on a phone turned sideways', () => {
+    for (const aspect of [16 / 9, 844 / 390, 1]) {
+      const cam = new ThirdPersonCamera();
+      cam.setAspect(aspect);
+      expect(cam.portraitAmount).toBe(0);
+      const p = settle(cam, base);
+      expect(p.z).toBeCloseTo(DEFAULT_CAMERA.distance, 3);
+      expect(p.y).toBeCloseTo(DEFAULT_CAMERA.pivotHeight, 3);
+      expect(cam.camera.fov).toBeCloseTo(DEFAULT_CAMERA.fov, 3);
+    }
+  });
+
+  it('uses the portrait rig on an upright phone, and blends in between', () => {
+    expect(portraitAmount(390 / 844)).toBe(1);
+    expect(portraitAmount(0.8)).toBeGreaterThan(0);
+    expect(portraitAmount(0.8)).toBeLessThan(1);
+    expect(portraitAmount(Number.NaN)).toBe(0);
+    const cam = new ThirdPersonCamera();
+    cam.setAspect(390 / 844);
+    const p = settle(cam, base);
+    expect(p.z).toBeCloseTo(PORTRAIT_CAMERA.distance, 3);
+    expect(p.y).toBeCloseTo(PORTRAIT_CAMERA.pivotHeight, 3);
+    expect(cam.camera.fov).toBeCloseTo(PORTRAIT_CAMERA.fov, 3);
+    // Back to landscape restores the landscape rig.
+    cam.setAspect(16 / 9);
+    expect(settle(cam, base).z).toBeCloseTo(DEFAULT_CAMERA.distance, 3);
+  });
+
+  it('frames the player at a quarter to a third of an iPhone portrait screen, uncropped', () => {
+    const cam = new ThirdPersonCamera();
+    cam.setAspect(390 / 844);
+    settle(cam, base);
+    const head = screen(cam, 0, 1.8, 0);
+    const feet = screen(cam, 0, 0, 0);
+    const height = feet.top - head.top;
+    expect(height).toBeGreaterThan(0.24);
+    expect(height).toBeLessThan(0.34);
+    // In the lower part of the frame, nothing cropped, and the shoulders on screen.
+    expect(head.top).toBeGreaterThan(0.45);
+    expect(feet.top).toBeLessThan(0.95);
+    expect(screen(cam, -0.3, 1.4, 0).left).toBeGreaterThan(0.05);
+    expect(screen(cam, 0.3, 1.4, 0).left).toBeLessThan(0.95);
+    // The beam aims along the view's centre line, which passes the shoulder: where it meets the
+    // ground (about 10 m out) is in view and clear of the body, as is the path further ahead.
+    const pool = screen(cam, PORTRAIT_CAMERA.shoulder, 0, -10);
+    expect(pool.top).toBeGreaterThan(0.05);
+    expect(pool.top).toBeLessThan(0.95);
+    expect(pool.left).toBeGreaterThan(screen(cam, 0.25, 1, 0).left);
+    expect(pool.left).toBeLessThan(0.95);
+    const far = screen(cam, 0, 0, -30);
+    expect(far.top).toBeLessThan(head.top);
+  });
+
+  it('keeps the player on screen when a tree behind pulls the camera in', () => {
+    // A trunk 1.2 m behind the shoulder point: the boom stops there (no ground under the camera).
+    const tree = {
+      sweepSphere: (_x: number, _y: number, _z: number, dx: number) => (dx === 0 ? 1.2 : null),
+      castRay: () => null,
+    };
+    const cam = new ThirdPersonCamera();
+    cam.setAspect(390 / 844);
+    cam.setCollider(tree);
+    settle(cam, base);
+    expect(cam.boomLength).toBeCloseTo(1.2, 3);
+    // The whole head on screen, not cut by the left edge as the full shoulder offset would, and
+    // the near shoulder too (the far one may leave the frame, as over any shoulder this close).
+    const head = screen(cam, 0, 1.75, 0);
+    expect(head.top).toBeGreaterThan(0.05);
+    expect(head.left).toBeGreaterThan(0.2);
+    expect(screen(cam, -0.12, 1.65, 0).left).toBeGreaterThan(0.02);
+    expect(screen(cam, 0.25, 1.4, 0).left).toBeLessThan(0.98);
+    // A landscape screen keeps its framing when pulled in.
+    const wide = new ThirdPersonCamera();
+    wide.setAspect(16 / 9);
+    wide.setCollider(tree);
+    const p = settle(wide, base);
+    expect(p.y).toBeCloseTo(DEFAULT_CAMERA.pivotHeight, 3);
+    expect(p.x).toBeCloseTo(DEFAULT_CAMERA.shoulder, 3);
+  });
+
+  it('keeps the aim mode wider and further back upright than sideways', () => {
+    const cam = new ThirdPersonCamera();
+    cam.setAspect(390 / 844);
+    const p = settle(cam, { ...base, aiming: true });
+    expect(p.z).toBeCloseTo(PORTRAIT_CAMERA.aimDistance, 2);
+    expect(cam.camera.fov).toBeCloseTo(PORTRAIT_CAMERA.aimFov, 2);
+    expect(PORTRAIT_CAMERA.aimDistance).toBeGreaterThan(DEFAULT_CAMERA.aimDistance);
   });
 });
 
