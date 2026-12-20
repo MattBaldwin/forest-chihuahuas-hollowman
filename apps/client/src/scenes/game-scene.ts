@@ -5,12 +5,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { PlayerView } from '../characters/player-view';
-import {
-  type LoadedPlayerRigs,
-  loadPlayerRigs,
-  playerRigAssets,
-  releasePlayerRigs,
-} from '../characters/rig-loader';
+import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { Atmosphere } from '../engine/look/atmosphere';
@@ -26,19 +21,29 @@ import type { GameSession } from '../net/game-session';
 import { TransportError } from '../net/transport';
 import type { MirrorChanges } from '../net/entity-mirror';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
-import { worldForSeed, zones } from '../world';
+import { zones } from '../world';
+import { loadClientWorld, loadTexturePixels, type LoadedWorld } from '../world-worker/client-world';
+import { rapierModule } from '../physics/rapier-wasm';
+import { SINGLE_PLAYER_SEED } from '../net/single-player-seed';
+import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './flora/textures';
 import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
 import { gameContent } from '../content';
 import { createSitesView, type SitesView } from './flora/sites-view';
-import { createVegetationView, type VegetationView } from './flora/vegetation-view';
+import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
+import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import type { ClientScene, SceneServices } from './types';
 
-const LANTERN = 'models/lantern';
+export { GAME_SCENE_ASSETS };
+
 const ORIGIN = { x: 0, z: 0 } as const;
-/** Assets the in-game scene loads (preloaded at boot so single player works offline). */
-export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, ...playerRigAssets()];
+
+/**
+ * Let the browser run a frame and handle input between the load's main-thread steps, so no
+ * step joins the next into one long task (#161).
+ */
+const yieldToMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
@@ -72,6 +77,7 @@ export function createGameScene({
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
+  let stopRestore = () => {};
   let rigs: LoadedPlayerRigs | null = null;
   let atmosphere: Atmosphere | null = null;
   // The benchmark's camera and extra load (#156); null in normal play.
@@ -108,25 +114,40 @@ export function createGameScene({
     pointer: 'WORLD',
     async load(params = {}) {
       gameLoadMark('load-start');
+      const launch = params.attach === true ? null : parseGameLaunch(params);
+      // Single player's seed is known before it connects: the world worker starts building the
+      // world now, while the sim worker generates the same world for the authority (#161).
+      const early: { seed: string; world: Promise<LoadedWorld> } | null =
+        launch?.mode === 'SINGLE_PLAYER'
+          ? { seed: SINGLE_PLAYER_SEED, world: loadClientWorld(SINGLE_PLAYER_SEED) }
+          : null;
+      early?.world.catch(() => undefined); // awaited below; a failed connect drops it
       // Connect first: if it fails, nothing else has been allocated yet. A multiplayer game
       // arrives already connected from the lobby (`attach`); single player connects here.
-      if (params.attach === true) {
+      if (!launch) {
         session = activeGame();
         if (!session) throw new TransportError('DISCONNECTED');
       } else {
-        session = await openGame(parseGameLaunch(params), playerProfile(params));
+        session = await openGame(launch, playerProfile(params));
       }
       gameLoadMark('connected');
       session.onChange(syncViews);
       session.onDisconnect((error) => leaveGame(error.playerMessage));
       // Predict the local player with the sim's own movement code (same collision world).
       const { Predictor, initSim } = await import('@fch/sim');
-      await initSim();
+      await initSim({ wasm: rapierModule() });
       gameLoadMark('sim-ready');
-      // The world comes from the seed in WELCOME: the same one the authority collides with.
+      // The world comes from the seed in WELCOME: the same one the authority collides with. The
+      // world worker builds it (and the terrain's buffers and the texture pixels) off the main
+      // thread and transfers it here.
       const seed = session.welcome?.seed;
       if (seed === undefined) throw new TransportError('DISCONNECTED');
-      const worldData = worldForSeed(seed);
+      const {
+        world: worldData,
+        terrain: terrainMesh,
+        textures,
+      } = await (early?.seed === seed ? early.world : loadClientWorld(seed));
+      provideTexturePixels(textures);
       gameLoadMark('worldgen');
       const staticWorld = worldColliders(worldData);
       session.enablePrediction((spawn) => {
@@ -148,25 +169,31 @@ export function createGameScene({
       if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
 
       const zoneDefs = zones();
-      const terrain = createTerrainView(worldData, zoneDefs, renderer.three);
+      await yieldToMain();
+      const terrain = createTerrainView(worldData, zoneDefs, renderer.three, terrainMesh);
       world = terrain;
       terrain.root.traverse((o) => {
         o.receiveShadow = true;
         o.castShadow = o.name === 'deadfall';
       });
       scene.add(terrain.root);
+      await yieldToMain();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
-      vegetation = createVegetationView({
-        trees: worldData.trees,
-        cover: worldData.cover,
-        species: content.all(TreeSpeciesType),
-        groundCover: content.all(GroundCoverType),
-        drawDistance: quality.drawDistance,
-        renderer: renderer.three,
-        shadows: quality.shadows,
-      });
+      vegetation = await createVegetationViewInSteps(
+        {
+          trees: worldData.trees,
+          cover: worldData.cover,
+          species: content.all(TreeSpeciesType),
+          groundCover: content.all(GroundCoverType),
+          drawDistance: quality.drawDistance,
+          renderer: renderer.three,
+          shadows: quality.shadows,
+        },
+        yieldToMain,
+      );
       scene.add(vegetation.root);
+      await yieldToMain();
       sites = createSitesView({
         pois: worldData.pois,
         landmarks: worldData.landmarks,
@@ -175,6 +202,14 @@ export function createGameScene({
         material: vegetation.materials.stone,
       });
       scene.add(sites.root);
+      // Every procedural texture exists now: drop pixels none of them took (they would pin the
+      // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
+      releaseTexturePixels();
+      const canvas = renderer.domElement;
+      const onRestored = () => void restoreTextures(() => loadTexturePixels());
+      canvas.addEventListener('webglcontextrestored', onRestored);
+      stopRestore = () => canvas.removeEventListener('webglcontextrestored', onRestored);
+      await yieldToMain();
 
       // Fog, moonlight, sky and post, tuned by the zone the player stands in (#27).
       const rings = new RingMap(worldData.seed, worldData.zones);
@@ -190,6 +225,7 @@ export function createGameScene({
       // no amber, but the moon's shadows still firm up with distance from it.
       atmosphere.setFire({ x: 0, y: terrain.heightAt(0, 0), z: 0 }, atmosphere.look.fire.radius, 0);
       gameLoadMark('scenery');
+      await yieldToMain();
 
       const [lantern, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
@@ -207,6 +243,27 @@ export function createGameScene({
 
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
+
+      // Size the camera and the post targets before the warm-up (`onResize` applies the current
+      // size at once), so the warm-up frame draws at the size every later frame uses and the
+      // first frame does not reallocate the targets (#161).
+      stopResize = renderer.onResize((w, h) => {
+        camera.setAspect(w / h);
+        atmosphere?.setSize(w, h);
+      });
+
+      // Put the scene where the first frame will find it: the camera behind the local player,
+      // the near trees and ground cover filled in around it, the zone air for that spot. The
+      // warm-up frame then draws (and uploads) what the first frame draws, instead of the first
+      // frame doing it all in one long task (#161).
+      const start = views.draw(session, clock.alpha, 0);
+      if (start) {
+        cameraInput.focus = start;
+        camera.update(cameraInput, 0);
+      }
+      vegetation.update(camera.camera.position);
+      atmosphere.update(0, start ?? ORIGIN, camera.camera.position);
+      await yieldToMain();
 
       // Compile every shader the game can need now, behind the loading screen, instead of on
       // first sight mid-play: a character of each body frame (players who join later), and one
@@ -233,6 +290,7 @@ export function createGameScene({
             extras: standIns.map((v) => v.root),
             renderFrame: () => look.render(0),
             target: look.post.sceneTarget,
+            pause: yieldToMain,
           });
         }
       } finally {
@@ -243,10 +301,6 @@ export function createGameScene({
           __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
         });
       }
-      stopResize = renderer.onResize((w, h) => {
-        camera.setAspect(w / h);
-        atmosphere?.setSize(w, h);
-      });
       director = sceneDirector.get();
       director?.load({
         scene,
@@ -306,6 +360,9 @@ export function createGameScene({
     },
     unload() {
       stopResize();
+      stopRestore();
+      stopRestore = () => {};
+      releaseTexturePixels();
       director?.unload();
       director = null;
       closeGame();

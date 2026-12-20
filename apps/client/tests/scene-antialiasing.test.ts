@@ -64,7 +64,7 @@ describe('scenes draw through an anti-aliased path (#157)', () => {
   ] as const)('%s', async (id, params, renders) => {
     const direct = vi.fn();
     const quality = QUALITY_PRESETS.MEDIUM;
-    const scene = SCENE_FACTORIES[id]({
+    const scene = await SCENE_FACTORIES[id]({
       renderer: {
         three: {},
         render: direct,

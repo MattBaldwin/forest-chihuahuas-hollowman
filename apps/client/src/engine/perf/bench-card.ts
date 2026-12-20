@@ -1,3 +1,4 @@
+import { LOAD_TASK_BUDGET_MS } from './load-tasks';
 import { FRAME_BUDGETS } from './budgets';
 import { resultsText, type BenchResult } from './bench-results';
 
@@ -94,6 +95,15 @@ export function showResultsCard(
     ['Shader programs', `${result.programs} (budget ${b.programs})`, 'programs'],
     ['GPU memory', `${result.textureMB} MB (budget ${b.textureBytes / MB} MB)`, 'textureMemory'],
     ['JS heap', result.heapMB === null ? 'n/a on this browser' : `${result.heapMB} MB`, null],
+    [
+      'Load: longest task, Play → first frame',
+      !result.load
+        ? 'n/a'
+        : result.load.longestTaskMs === null
+          ? `n/a on this browser (first frame at ${result.load.phases['first-frame'] ?? '?'} ms)`
+          : `${result.load.longestTaskMs} ms (budget ${LOAD_TASK_BUDGET_MS}; first frame at ${result.load.phases['first-frame'] ?? '?'} ms)`,
+      null,
+    ],
   ];
   const table = doc.createElement('dl');
   table.style.cssText = 'margin:0 0 16px;display:grid;grid-template-columns:1fr;gap:8px';

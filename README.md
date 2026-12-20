@@ -26,18 +26,33 @@ pnpm test
 
 All commands run through [Turborepo](https://turborepo.com), which caches results per package.
 
-| Command           | What it does                                                     |
-| ----------------- | ---------------------------------------------------------------- |
-| `pnpm dev`        | Starts every package's dev task (client dev server, game server) |
-| `pnpm build`      | Builds every app and package                                     |
-| `pnpm lint`       | ESLint in every package, then a Prettier check of the whole repo |
-| `pnpm typecheck`  | `tsc` with `strict: true` in every package, including tests      |
-| `pnpm test`       | Vitest unit tests in every package                               |
-| `pnpm e2e`        | Playwright end-to-end tests (builds what it needs; see below)    |
-| `pnpm perf:check` | Performance budget gates (render counters, bytes, sim tick)      |
-| `pnpm format`     | Rewrites files with Prettier                                     |
+| Command           | What it does                                                       |
+| ----------------- | ------------------------------------------------------------------ |
+| `pnpm dev`        | Starts every package's dev task (client dev server, game server)   |
+| `pnpm build`      | Builds every app and package (client: see **Client build output**) |
+| `pnpm lint`       | ESLint in every package, then a Prettier check of the whole repo   |
+| `pnpm typecheck`  | `tsc` with `strict: true` in every package, including tests        |
+| `pnpm test`       | Vitest unit tests in every package                                 |
+| `pnpm e2e`        | Playwright end-to-end tests (builds what it needs; see below)      |
+| `pnpm perf:check` | Performance budget gates (render counters, bytes, sim tick)        |
+| `pnpm format`     | Rewrites files with Prettier                                       |
 
 Run a command in one package with a filter, for example `pnpm --filter @fch/sim test`.
+
+### Client build output
+
+`apps/client/dist` is the deployable client (#161, ADR 0025):
+
+- Rapier's physics engine is one hashed file, `assets/rapier_wasm3d_bg-<hash>.wasm`, fetched once,
+  compiled with `WebAssembly.compileStreaming` and shared with the sim worker. Serve `.wasm` as
+  `application/wasm` (Caddy and GitHub Pages do); anything else still works, just without
+  streaming compilation.
+- Sourcemaps are `hidden` and moved to `apps/client/dist-sourcemaps/`, which is never deployed
+  (`FCH_SOURCEMAPS=false` skips them).
+- There is no `decoders/` folder any more: the Basis transcoder is a hashed asset and Draco is not
+  shipped.
+- The build ends with `scripts/check-bundle.mjs`, which fails if the WASM is missing or inlined
+  into JS, or if Draco or `.map` files reach `dist`.
 
 ## Running the client
 

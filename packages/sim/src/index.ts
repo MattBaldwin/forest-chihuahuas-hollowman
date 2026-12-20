@@ -80,6 +80,7 @@ export {
   type CharacterConfig,
 } from './physics/physics-world';
 export { initPhysics, isPhysicsReady } from './physics/rapier';
+export type { InitPhysicsOptions, RapierWasm } from './physics/rapier';
 export {
   FLAT_GROUND,
   axisAngle,
