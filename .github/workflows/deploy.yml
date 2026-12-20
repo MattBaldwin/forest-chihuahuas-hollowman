@@ -6,7 +6,8 @@ name: Deploy
 # the deploy job is skipped with a notice rather than failing (docs/DEPLOY.md step 5).
 #
 # Pull requests that touch the deploy setup run infra/scripts/local-smoke.sh instead: the whole
-# production stack on the runner, nothing pushed.
+# production stack on the runner, nothing pushed. Run workflow on any branch other than main runs
+# only that smoke test, to check it again without a new commit (#171).
 
 on:
   push:
@@ -31,7 +32,8 @@ permissions:
 
 concurrency:
   # One production deploy at a time, never cancelled halfway; PR runs replace each other.
-  group: ${{ github.event_name == 'pull_request' && format('deploy-pr-{0}', github.ref) || 'deploy-production' }}
+  # A manual smoke run on a branch never waits behind (or holds up) a production deploy.
+  group: ${{ github.event_name == 'pull_request' && format('deploy-pr-{0}', github.ref) || github.ref == 'refs/heads/main' && 'deploy-production' || format('deploy-smoke-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -39,7 +41,7 @@ env:
 
 jobs:
   smoke:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
