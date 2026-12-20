@@ -42,6 +42,12 @@ export interface LocalGameOptions {
   bots?: number;
   /** Looks for the bots, used in turn. */
   botAppearances?: readonly Appearance[];
+  /**
+   * Items given to the local player when the game starts. Test and preview builds only
+   * (`?kit=1`, see `create-transport.ts`): nothing grants items in play yet, and the inventory
+   * screen (#36) needs some to test and review.
+   */
+  starterKit?: readonly { itemId: string; count: number }[];
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -84,6 +90,8 @@ export class LocalGameHost {
   /** Send the player's exact motion (`MOTION`) before the next snapshot: at start and on RESYNC. */
   private resync = true;
   private entityId: number | undefined;
+  /** While paused no tick runs, so nothing in the world moves (#36). Intents are still answered. */
+  private paused = false;
 
   /** `reportTimings`, when given, receives the sim's tick timings once a second (#156). */
   constructor(
@@ -124,6 +132,10 @@ export class LocalGameHost {
       displayName,
       ...(appearance ? { appearance } : {}),
     });
+    for (const { itemId, count } of this.options.starterKit ?? []) {
+      sim.giveItem(LOCAL_PLAYER_ID, itemId, count);
+    }
+    sim.events.drain(); // the sync below carries the kit
     for (let b = 1; b <= this.bots; b++) {
       const look = botAppearances[(b - 1) % Math.max(1, botAppearances.length)];
       sim.addPlayer(`bot-${b}`, { displayName: `bot-${b}`, ...(look ? { appearance: look } : {}) });
@@ -151,10 +163,25 @@ export class LocalGameHost {
     if (autoTick) this.timer = setInterval(() => this.update(), TICK_MS / 2);
   }
 
+  /**
+   * Pause or resume ticking (single player only; the inventory screen pauses the game, #36).
+   * Intents are still handled while paused, so the inventory works, and their events are sent
+   * at once. Resuming starts timing afresh, so the paused time is never caught up.
+   */
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (!paused) this.last = this.now();
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
   /** Advance by the time elapsed since the last update (called by the timer, or by tests). */
   update(): void {
     const sim = this.sim;
-    if (!sim) return;
+    if (!sim || this.paused) return;
     const now = this.now();
     const dt = (now - this.last) / 1000;
     this.last = now;
@@ -207,6 +234,8 @@ export class LocalGameHost {
       if (!outcome) result.reason = 'UNSUPPORTED_INTENT';
       else if (!outcome.ok) result.reason = outcome.reason;
       this.send(result);
+      // Ticks send events with the next snapshot; while paused there is none, so send now.
+      if (this.paused) this.sendEvents(sim);
     }
   }
 
@@ -235,6 +264,10 @@ export class LocalGameHost {
       }
       this.send({ type: 'SNAPSHOT', bytes });
     }
+    this.sendEvents(sim);
+  }
+
+  private sendEvents(sim: Sim): void {
     // Bots' private events (their inventories) are not the local player's to see.
     const events = eventsFor(sim.events.drain(), LOCAL_PLAYER_ID);
     if (events.length > 0) this.send({ type: 'EVENTS', events });

@@ -41,6 +41,8 @@ env:
   VITE_MULTIPLAYER: 'off'
   # The look-dev scene at /lookdev (#108), shown after the 18+ confirmation.
   VITE_LOOKDEV: 'on'
+  # `?kit=1` starts single player with one of every item, to try the inventory (#36).
+  VITE_TEST_KIT: 'on'
 
 jobs:
   build:

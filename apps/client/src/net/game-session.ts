@@ -8,10 +8,12 @@ import type {
 } from '@fch/protocol';
 import {
   bindIntentSink,
+  bindSessionControls,
   changedSlices,
   gameStore,
   publishEvents,
   publishGameState,
+  publishIntentResult,
   resetGameState,
 } from '../state/game-store';
 import { EntityMirror, type MirrorChanges } from './entity-mirror';
@@ -61,6 +63,8 @@ export class GameSession {
   private deferredAck: number | null = null;
   /** Reconciles run so far (tests, diagnostics). */
   reconcileCount = 0;
+  /** Single player is paused (the inventory is open, #36): no inputs are sent or predicted. */
+  private pausedNow = false;
 
   constructor(transport: GameTransport, options: GameSessionOptions) {
     // Counts message bytes for the stats overlay (#156); a pass-through while nothing reads it.
@@ -77,11 +81,14 @@ export class GameSession {
       this.transport.onEvent((m) => publishEvents(m.events)),
       this.transport.onConnectionChange((c) => this.connectionChanged(c)),
       this.transport.onLobby((m) => publishGameState({ lobby: m.lobby })),
+      this.transport.onIntentResult((m) => publishIntentResult(m)),
     );
     const welcome = await this.transport.connect();
     this.welcomeMessage = welcome;
     bindIntentSink(this.transport);
+    bindSessionControls({ setPaused: (paused) => this.setPaused(paused) });
     publishGameState({
+      mode: welcome.mode,
       connected: true,
       localPlayerId: welcome.playerId,
       localEntityId: welcome.entityId,
@@ -120,12 +127,32 @@ export class GameSession {
     return this.reconnectingNow;
   }
 
+  get paused(): boolean {
+    return this.pausedNow;
+  }
+
+  /**
+   * Pause or resume the game (#36). Only single player pauses: in multiplayer the world never
+   * stops for one player, so this does nothing and returns false. While paused the authority
+   * runs no ticks, so no inputs are sent (the character would otherwise be predicted moving).
+   * Resuming restarts the server clock, which stood still meanwhile, so remote entities are not
+   * drawn ahead of the snapshots that come next.
+   */
+  setPaused(paused: boolean): boolean {
+    if (this.welcomeMessage?.mode !== 'SINGLE_PLAYER' || !this.transport.setPaused) return false;
+    if (this.pausedNow === paused) return paused;
+    this.pausedNow = paused;
+    this.transport.setPaused(paused);
+    if (!paused) this.clock.reset();
+    return paused;
+  }
+
   /**
    * Apply a newly sampled command locally (prediction), then send the unacknowledged batch.
    * While reconnecting, the player's character stands idle on the server, so it does here too.
    */
   sendInput(command: InputCommand): void {
-    if (this.reconnectingNow) return;
+    if (this.reconnectingNow || this.pausedNow) return;
     this.reconcilePending();
     this.prediction?.predict(command);
     this.transport.sendInput(this.inputs.push(command));
@@ -175,6 +202,8 @@ export class GameSession {
     this.prediction = null;
     this.createPredictor = null;
     bindIntentSink(null);
+    bindSessionControls(null);
+    this.pausedNow = false;
     resetGameState();
     this.mirror.clear();
   }
