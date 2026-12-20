@@ -8,6 +8,7 @@ import type {
   SnapshotMessage,
   WelcomeMessage,
 } from '@fch/protocol';
+import { simTimings } from '../engine/perf/sim-timings';
 import { Emitter } from './emitter';
 import type { LocalGameOptions } from './local-host';
 import { TransportError, type GameTransport } from './transport';
@@ -111,6 +112,7 @@ export class WorkerTransport implements GameTransport {
   disconnect(): void {
     if (this.closed) return;
     this.closed = true;
+    simTimings.set(null);
     this.worker.postMessage({ type: 'STOP', gameId: this.gameId });
     this.worker.removeEventListener('message', this.onMessage);
     this.worker.removeEventListener('error', this.onError);
@@ -125,6 +127,10 @@ export class WorkerTransport implements GameTransport {
     if (this.closed || data.type === 'READY' || data.gameId !== this.gameId) return;
     if (data.type === 'FATAL') {
       this.fail(data.message);
+      return;
+    }
+    if (data.type === 'PERF') {
+      simTimings.set(data.timings);
       return;
     }
     const message = data.message;

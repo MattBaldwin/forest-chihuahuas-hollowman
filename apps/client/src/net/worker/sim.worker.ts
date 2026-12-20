@@ -22,8 +22,11 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
     host?.stop();
     const id = message.gameId;
     gameId = id;
-    const game = new LocalGameHost(message.options, (m) =>
-      post({ type: 'SERVER', gameId: id, message: m }),
+    const game = new LocalGameHost(
+      message.options,
+      (m) => post({ type: 'SERVER', gameId: id, message: m }),
+      undefined,
+      (timings) => post({ type: 'PERF', gameId: id, timings }),
     );
     host = game;
     ready

@@ -49,6 +49,12 @@ export function createGameServer(config: ServerConfig, logger: Logger): GameServ
     ...gameEndpoints(logger.child({ component: 'games' })),
   });
   colyseus.define(GAME_ROOM_NAME, GameRoom);
+  // Sim tick timings, one line per room per minute; warn when a room is over its tick budget.
+  const simLog = logger.child({ component: 'sim' });
+  GameRoom.tickReporter = (report) =>
+    report.overBudget
+      ? simLog.warn(report, 'room tick over budget')
+      : simLog.info(report, 'room tick time');
   // Colyseus defaults to `Access-Control-Allow-Origin: *`; only echo allowed origins instead.
   delete (matchMaker.controller.DEFAULT_CORS_HEADERS as Record<string, string>)[
     'Access-Control-Allow-Origin'

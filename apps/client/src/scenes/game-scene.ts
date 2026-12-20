@@ -13,6 +13,8 @@ import {
 import { DEBUG_HANDLES } from '../debug';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { Atmosphere } from '../engine/look/atmosphere';
+import { framePhases } from '../engine/perf/frame-phases';
+import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
 import { activeGame, closeGame, openGame } from '../net/active-game';
@@ -57,6 +59,8 @@ export function createGameScene({
   let stopResize = () => {};
   let rigs: LoadedPlayerRigs | null = null;
   let atmosphere: Atmosphere | null = null;
+  // The benchmark's camera and extra load (#156); null in normal play.
+  let director: SceneDirector | null = null;
   // Native resolution, dropping only while frames miss the budget (`?dynres=0` pins it, for captures).
   const dynres =
     new URLSearchParams(location.search).get('dynres') === '0'
@@ -174,6 +178,14 @@ export function createGameScene({
         camera.setAspect(w / h);
         atmosphere?.setSize(w, h);
       });
+      director = sceneDirector.get();
+      director?.load({
+        scene,
+        world: worldData,
+        heightAt: (x, z) => terrain.heightAt(x, z),
+        applyLook: (root) => atmosphere?.applyTo(root),
+        players: () => [...views.values()].map((v) => v.root),
+      });
     },
     enter() {
       input = new PlayerInput(renderer.domElement, getSettings, (s) =>
@@ -183,14 +195,18 @@ export function createGameScene({
     frame({ dt }) {
       if (!input || !session) return;
       // Sample one input per client tick and send it with any unacknowledged ones.
+      framePhases.begin('sim');
       const ticks = Math.min(clock.advance(dt), 5);
       for (let i = 0; i < ticks; i++) session.sendInput(input.sample(session.mirror.tick + 1));
+      framePhases.end('sim');
 
       const localId = session.welcome?.entityId;
       let focus: { x: number; z: number } | null = null;
       for (const [id, view] of views) {
         // The local player is drawn from prediction (immediate); everyone else is interpolated.
+        framePhases.begin('sim');
         const predicted = id === localId ? session.prediction?.render(clock.alpha, dt) : undefined;
+        framePhases.end('sim');
         let t = predicted?.transform;
         let motion = predicted;
         if (!t) {
@@ -214,6 +230,8 @@ export function createGameScene({
           camera.update({ focus: t, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder }, dt);
         }
       }
+      const directed = director?.frame(dt, camera.camera);
+      if (directed) focus = directed;
       const eye = camera.camera.position;
       vegetation?.update({ x: eye.x, z: eye.z });
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
@@ -231,6 +249,8 @@ export function createGameScene({
     },
     unload() {
       stopResize();
+      director?.unload();
+      director = null;
       closeGame();
       session = null;
       for (const view of views.values()) view.dispose();

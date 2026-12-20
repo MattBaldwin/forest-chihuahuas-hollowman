@@ -73,6 +73,27 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # Performance budgets (#156): render counters per preset, first-playable bytes, sim tick time
+  # and snapshot size. CI renders on SwiftShader (a software GPU), so only counters that do not
+  # depend on GPU speed are gated; frame times are never gated here.
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Check performance budgets
+        run: pnpm perf:check
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-results
+          path: tools/perf/out/
+          retention-days: 30
+          if-no-files-found: ignore
+
   docker:
     runs-on: ubuntu-latest
     steps:

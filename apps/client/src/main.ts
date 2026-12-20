@@ -3,9 +3,11 @@ import { createThreeAssetManager } from './assets/three-loaders';
 import { RenderLoop } from './engine/loop';
 import { QUALITY_PRESETS, qualityFromSearch } from './engine/quality';
 import { Renderer } from './engine/renderer';
-import { StatsOverlay } from './engine/stats';
+import { PerfMonitor } from './engine/perf/perf-monitor';
+import { PerfOverlay } from './engine/perf/perf-overlay';
 import { hasWebGL2, showWebGL2Unavailable } from './engine/webgl';
 import { TransportError } from './net/transport';
+import { SINGLE_PLAYER_SEED } from './net/single-player-seed';
 import { appPath, navigate, parseRoute } from './router';
 import { SCENE_FACTORIES } from './scenes';
 import { GAME_SCENE_ASSETS } from './scenes/game-scene';
@@ -46,7 +48,19 @@ async function boot(): Promise<void> {
   const quality = params.has('quality') ? qualityFromSearch(location.search) : settings.quality;
   const preset = QUALITY_PRESETS[quality];
   const renderer = new Renderer(root, preset);
-  const stats = new StatsOverlay(document.body, params.get('stats') === '1');
+  // Installed before anything uploads a texture, so GPU memory is counted from the start (#156).
+  const monitor = new PerfMonitor(renderer.three, preset.level);
+  const stats = new PerfOverlay(document.body, params.get('stats') === '1');
+  // `?bench=1`: the hands-free benchmark (#156). Lazy, so the menu bundle does not carry it.
+  const benchMode = params.get('bench');
+  const bench = benchMode
+    ? await import('./engine/perf/bench').then(({ Benchmark, benchModeFromSearch }) => {
+        const mode = benchModeFromSearch(location.search);
+        return mode
+          ? new Benchmark({ mode, preset: preset.level, monitor, seed: SINGLE_PLAYER_SEED })
+          : null;
+      })
+    : null;
   const assets = createThreeAssetManager(renderer.three);
 
   const loading = new LoadingScreen(document.body);
@@ -59,7 +73,9 @@ async function boot(): Promise<void> {
     settings: { ...settings, quality },
     joinCode: online && route.name === 'JOIN' ? route.code : null,
     notice: !online && route.name === 'JOIN' ? MULTIPLAYER_UNAVAILABLE : null,
-    contentWarning: initialContentWarning(loadAgeConfirmed()),
+    // The benchmark shows no gore (stand-ins, no combat) and must run with no input, so it skips
+    // the 18+ gate for this page only; it never records a confirmation.
+    contentWarning: bench ? 'NONE' : initialContentWarning(loadAgeConfirmed()),
   });
   const ageGatePassed = bindAgeGate(store);
   store.subscribe((s, prev) => {
@@ -104,7 +120,8 @@ async function boot(): Promise<void> {
       });
     },
   });
-  if (route.name === 'NOT_FOUND' || (!online && route.name === 'JOIN'))
+  // The benchmark leaves the URL alone, so "Run again" reloads it under any base path (#156).
+  if (!bench && (route.name === 'NOT_FOUND' || (!online && route.name === 'JOIN')))
     navigate({ name: 'MENU' }, true);
 
   mountUi(uiRoot, store);
@@ -113,13 +130,22 @@ async function boot(): Promise<void> {
     const { gameStore } = await import('./state/game-store');
     Object.assign(window, { __FCH__: { app: store, game: gameStore } });
   }
-  await scenes.goTo('MENU');
+  if (bench) {
+    bench.start();
+    store.setState({ loading: true });
+    scenes
+      .goTo('GAME', { mode: 'SINGLE_PLAYER', displayName: 'Bench' })
+      .catch((error: unknown) => bench.fail(error));
+  } else {
+    await scenes.goTo('MENU');
+  }
   loading.hide();
 
   // This tab was in a multiplayer game (reload, crash): take the seat back while the server
   // still holds it. If it is gone, the menu explains. A link to a different game wins.
   // Only once the player has confirmed 18+ (#93): the warning comes before everything.
   void ageGatePassed.then(() => {
+    if (bench) return;
     const resume = loadResumeTicket();
     if (
       online &&
@@ -143,8 +169,12 @@ async function boot(): Promise<void> {
   setTimeout(prepareSinglePlayer, 0);
 
   const loop = new RenderLoop(({ dt, now }) => {
+    monitor.beginFrame(now);
     scenes.frame({ dt, now });
-    stats.update(dt, renderer.three, `${preset.level} · ${store.getState().scene}`);
+    monitor.sceneDone();
+    stats.update(monitor.sample, preset.level, store.getState().scene);
+    const sample = monitor.endFrame();
+    bench?.record(sample);
   });
   loop.start();
 }

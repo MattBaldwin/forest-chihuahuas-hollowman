@@ -10,6 +10,7 @@ import { gameContent } from '../content';
 import { worldForSeed } from '../world';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
+import { SINGLE_PLAYER_SEED } from './single-player-seed';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -115,7 +116,7 @@ export async function createTransport(
       import('./worker-transport'),
       import('./sim-worker-pool'),
     ]);
-    const seed = 'test-scene';
+    const seed = SINGLE_PLAYER_SEED;
     const options = {
       seed,
       ...player,

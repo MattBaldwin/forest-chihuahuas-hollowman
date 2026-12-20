@@ -1,0 +1,20 @@
+{
+  "name": "@fch/tools-perf",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Performance budget gates (#156): render counters per preset, first-playable bytes, sim tick time and snapshot size.",
+  "scripts": {
+    "check": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fch/content": "workspace:*",
+    "@fch/protocol": "workspace:*",
+    "@fch/sim": "workspace:*",
+    "@fch/worldgen": "workspace:*",
+    "msgpackr": "^2.1.4"
+  }
+}

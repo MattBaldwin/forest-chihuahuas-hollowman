@@ -26,15 +26,16 @@ pnpm test
 
 All commands run through [Turborepo](https://turborepo.com), which caches results per package.
 
-| Command          | What it does                                                     |
-| ---------------- | ---------------------------------------------------------------- |
-| `pnpm dev`       | Starts every package's dev task (client dev server, game server) |
-| `pnpm build`     | Builds every app and package                                     |
-| `pnpm lint`      | ESLint in every package, then a Prettier check of the whole repo |
-| `pnpm typecheck` | `tsc` with `strict: true` in every package, including tests      |
-| `pnpm test`      | Vitest unit tests in every package                               |
-| `pnpm e2e`       | Playwright end-to-end tests (builds what it needs; see below)    |
-| `pnpm format`    | Rewrites files with Prettier                                     |
+| Command           | What it does                                                     |
+| ----------------- | ---------------------------------------------------------------- |
+| `pnpm dev`        | Starts every package's dev task (client dev server, game server) |
+| `pnpm build`      | Builds every app and package                                     |
+| `pnpm lint`       | ESLint in every package, then a Prettier check of the whole repo |
+| `pnpm typecheck`  | `tsc` with `strict: true` in every package, including tests      |
+| `pnpm test`       | Vitest unit tests in every package                               |
+| `pnpm e2e`        | Playwright end-to-end tests (builds what it needs; see below)    |
+| `pnpm perf:check` | Performance budget gates (render counters, bytes, sim tick)      |
+| `pnpm format`     | Rewrites files with Prettier                                     |
 
 Run a command in one package with a filter, for example `pnpm --filter @fch/sim test`.
 
@@ -46,6 +47,14 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | ----------------------------------- | ------------------------------------------- |
 | `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`)          |
 | `?stats=1`                          | Show the stats overlay (toggle with **F3**) |
+| `?bench=1`                          | Run the 60 s hands-free benchmark           |
+
+The stats overlay shows frame time split into sim, scene, render and UI, GPU time, draw calls,
+triangles, shader programs, GPU memory, heap, network rates and the sim's tick, each coloured
+against the preset's budget. `?bench=1` (or **Settings → Run benchmark**) needs no input and works
+on a phone with no server: it flies a scripted path through the camp and the forest with 10
+players and 40 chihuahua stand-ins, then shows a results card with **Copy results**. Budgets,
+how to read both, and the CI gates are in [`docs/performance.md`](docs/performance.md).
 
 The game is rated 18+. The first time a browser opens it (also through a `/join/{CODE}` link),
 it shows a content warning (horror, graphic violence, blood and gore) and asks the player to
@@ -214,7 +223,7 @@ with libopus.
 | `packages/protocol` | `@fch/protocol` | Shared constants and the client/server message contract           |
 | `packages/worldgen` | `@fch/worldgen` | Seeded procedural world generation                                |
 | `packages/shared`   | `@fch/shared`   | Seeded RNG and math utilities                                     |
-| `tools/`            |                 | Build and content tooling                                         |
+| `tools/`            |                 | Build, content and performance tooling (`tools/perf`)             |
 | `tests/e2e/`        | `@fch/e2e`      | Playwright end-to-end tests                                       |
 | `docs/`             |                 | Architecture notes, ADRs (`docs/adr/`) and design references      |
 
@@ -244,7 +253,9 @@ ports are reused locally (never in CI).
 
 `.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build`, `e2e` (the end-to-end tests,
 with traces off; failed tests are re-run with traces on and the traces uploaded as the `e2e-traces`
-artifact) and `docker` (builds the server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
+artifact), `perf` (`pnpm perf:check`: the performance budget gates, results uploaded as the
+`perf-results` artifact; see [`docs/performance.md`](docs/performance.md)) and `docker` (builds the
+server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
 Turborepo (`.turbo/cache`). A pull request merges only when every job is green. The preview
 build has its own workflow (see [Preview build](#preview-build)).
 
@@ -257,7 +268,8 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
   in a Web Worker in the browser), and the look-dev scene at
   [`/lookdev`](https://mattbaldwin.github.io/forest-chihuahuas-hollowman/lookdev) once the warning
   has been confirmed. The menu and the warning fit a phone screen, but in-game controls are
-  keyboard and mouse; the benchmark mode (#156), once it lands, is the phone use case. Host, Join
+  keyboard and mouse; the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
+  is the phone use case. Host, Join
   and `/join/{CODE}` links explain that multiplayer needs the live server.
 - **When it updates:** every push to `main` runs `.github/workflows/preview-pages.yml`. It builds
   the client for the sub-path, checks there are no sourcemaps, smoke-tests the exact files
