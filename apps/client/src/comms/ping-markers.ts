@@ -1,0 +1,237 @@
+/**
+ * World markers for pings (#87), drawn as pooled HTML over the canvas rather than in the 3D
+ * scene: fog, grading, grain and darkness never touch them, so they stay readable at night, and
+ * they cost no shader programs, draw calls or GPU memory. Each frame projects every live ping
+ * through the camera and moves its element with a transform; elements are reused from a pool,
+ * so after warm-up nothing is created per ping or per frame.
+ *
+ * A marker off screen (or behind the camera) sits on the screen's edge with an arrow pointing
+ * to it. Every marker shows its type and the distance from the local player.
+ */
+import { resolveText } from '@fch/content';
+import { Vector3, type Camera } from 'three';
+import { livePings, type PingEntry } from './comms-store';
+import { groundDistance, type Vec3 } from './ping-aim';
+import { pingTypeById } from './ping-bridge';
+import { glyphSvg } from './ping-glyphs';
+import styles from './ping-markers.module.css';
+
+/** Elements made up front (each player has at most a few live pings). */
+export const WARM_POOL = 8;
+/** Screen-edge inset for markers that are off screen, CSS px. */
+const EDGE = 44;
+/** The badge floats this far above the ground point, metres. */
+const BADGE_RISE = 1.6;
+/** The last part of a ping's life, ms, over which its marker fades out. */
+const FADE_MS = 2500;
+
+interface Marker {
+  root: HTMLDivElement;
+  badge: HTMLDivElement;
+  glyph: HTMLDivElement;
+  name: HTMLSpanElement;
+  distance: HTMLSpanElement;
+  who: HTMLDivElement;
+  stem: HTMLDivElement;
+  arrow: HTMLDivElement;
+  /** What it shows now (to touch the DOM only on change). */
+  pingId: number;
+  shownMetres: number;
+  shownEdge: boolean | null;
+}
+
+const ground = new Vector3();
+const top = new Vector3();
+
+export class PingMarkerLayer {
+  readonly root: HTMLDivElement;
+  private readonly pool: Marker[] = [];
+  private readonly active = new Map<number, Marker>();
+  private readonly nameOf: (playerId: string) => string | undefined;
+  private readonly doc: Document;
+
+  constructor(host: HTMLElement, nameOf: (playerId: string) => string | undefined) {
+    this.doc = host.ownerDocument;
+    this.nameOf = nameOf;
+    this.root = this.doc.createElement('div');
+    this.root.className = styles.layer!;
+    this.root.setAttribute('aria-hidden', 'true');
+    this.root.dataset.testid = 'ping-markers';
+    host.appendChild(this.root);
+    for (let i = 0; i < WARM_POOL; i++) this.pool.push(this.make());
+  }
+
+  /** Elements in the layer, in use or pooled (tests). */
+  get size(): number {
+    return this.pool.length + this.active.size;
+  }
+
+  /**
+   * Place every live ping's marker for this frame. `player` is the local player (distances are
+   * from them), or null before they appear.
+   */
+  update(
+    camera: Camera,
+    player: Vec3 | null,
+    now: number = performance.now(),
+    width: number = this.doc.defaultView?.innerWidth ?? 0,
+    height: number = this.doc.defaultView?.innerHeight ?? 0,
+  ): void {
+    const pings = livePings(now);
+    // Release markers whose ping went away.
+    for (const [id, marker] of this.active) {
+      if (!pings.some((p) => p.pingId === id)) this.release(id, marker);
+    }
+    for (const ping of pings) {
+      const type = pingTypeById(ping.pingType);
+      if (!type) continue;
+      let marker = this.active.get(ping.pingId);
+      if (!marker) {
+        marker = this.acquire(ping, type.icon, resolveText(type.name), type.color);
+        this.active.set(ping.pingId, marker);
+      }
+      this.place(marker, ping, camera, player, now, width, height);
+    }
+  }
+
+  dispose(): void {
+    this.active.clear();
+    this.pool.length = 0;
+    this.root.remove();
+  }
+
+  private place(
+    m: Marker,
+    ping: PingEntry,
+    camera: Camera,
+    player: Vec3 | null,
+    now: number,
+    width: number,
+    height: number,
+  ): void {
+    ground.set(ping.x, ping.y, ping.z).project(camera);
+    top.set(ping.x, ping.y + BADGE_RISE, ping.z).project(camera);
+    // Behind the camera, projection mirrors the point: flip it so the arrow points the right way.
+    const behind = ground.z > 1;
+    const gx = ((behind ? -ground.x : ground.x) + 1) * 0.5 * width;
+    const gy = (1 - (behind ? -ground.y : ground.y)) * 0.5 * height;
+    let bx = (top.x + 1) * 0.5 * width;
+    let by = (1 - top.y) * 0.5 * height;
+    const onScreen =
+      !behind && bx >= EDGE && bx <= width - EDGE && by >= EDGE && by <= height - EDGE;
+    let angle = 0;
+    if (!onScreen) {
+      // Push the badge out from the centre along its direction until it meets the inset edge.
+      const cx = width / 2;
+      const cy = height / 2;
+      const dx = gx - cx;
+      let dy = gy - cy;
+      if (behind) dy = Math.max(dy, Math.abs(dx) * 0.2 + 1); // behind reads as "below"
+      const sx = (cx - EDGE) / Math.max(Math.abs(dx), 1e-6);
+      const sy = (cy - EDGE) / Math.max(Math.abs(dy), 1e-6);
+      const s = Math.min(sx, sy);
+      bx = cx + dx * s;
+      by = cy + dy * s;
+      angle = Math.atan2(dy, dx);
+    }
+    if (m.shownEdge !== !onScreen) {
+      m.shownEdge = !onScreen;
+      m.root.dataset.edge = onScreen ? 'false' : 'true';
+    }
+    const metres = player ? Math.round(groundDistance(player, ping)) : -1;
+    if (metres !== m.shownMetres) {
+      m.shownMetres = metres;
+      m.distance.textContent = metres < 0 ? '' : `${metres} m`;
+    }
+    // Nearer markers a little larger, far ones never smaller than readable.
+    const scale = metres < 0 ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));
+    const left = now - ping.expiresAt + FADE_MS;
+    const fade = left > 0 ? Math.max(0, 1 - left / FADE_MS) : 1;
+    m.root.style.opacity = fade.toFixed(3);
+    m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+    if (onScreen) {
+      // The stem joins the badge to the ground point below it.
+      const stem = Math.max(0, Math.min(140, gy - by) / scale);
+      m.stem.style.height = `${stem.toFixed(1)}px`;
+    } else {
+      m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
+    }
+  }
+
+  private make(): Marker {
+    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string | undefined) => {
+      const e = this.doc.createElement(tag);
+      if (cls) e.className = cls;
+      return e;
+    };
+    const root = el('div', styles.marker);
+    const stem = el('div', styles.stem);
+    const arrow = el('div', styles.arrow);
+    const badge = el('div', styles.badge);
+    const glyph = el('div', styles.glyph);
+    const label = el('div', styles.label);
+    const name = el('span', styles.name);
+    const distance = el('span', styles.distance);
+    const who = el('div', styles.who);
+    badge.append(glyph);
+    label.append(name, distance);
+    root.append(stem, arrow, badge, label, who);
+    root.style.display = 'none';
+    this.root.append(root);
+    return {
+      root,
+      badge,
+      glyph,
+      name,
+      distance,
+      who,
+      stem,
+      arrow,
+      pingId: -1,
+      shownMetres: Number.NaN,
+      shownEdge: null,
+    };
+  }
+
+  private acquire(
+    ping: PingEntry,
+    icon: Parameters<typeof glyphSvg>[0],
+    name: string,
+    color: string,
+  ): Marker {
+    const m = this.pool.pop() ?? this.make();
+    m.pingId = ping.pingId;
+    m.shownMetres = Number.NaN;
+    m.shownEdge = null;
+    m.root.style.setProperty('--ping-color', color);
+    m.root.dataset.pingType = ping.pingType;
+    m.glyph.innerHTML = glyphSvg(icon, 22);
+    m.name.textContent = name;
+    // Plain text: names are sanitized by the authority and never parsed as markup.
+    m.who.textContent = this.nameOf(ping.playerId) ?? '';
+    m.root.style.display = '';
+    // A short pop and a ring that pulses a few times draw the eye to a fresh ping.
+    if (this.doc.timeline && m.badge.animate) {
+      m.badge.animate(
+        [
+          { transform: 'scale(0.4)', opacity: 0 },
+          { transform: 'scale(1.12)', opacity: 1, offset: 0.6 },
+          { transform: 'scale(1)', opacity: 1 },
+        ],
+        { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' },
+      );
+      m.root.classList.remove(styles.fresh!);
+      void m.root.offsetWidth; // restart the CSS pulse (a pooled element ran it before)
+      m.root.classList.add(styles.fresh!);
+    }
+    return m;
+  }
+
+  private release(id: number, m: Marker): void {
+    this.active.delete(id);
+    m.root.style.display = 'none';
+    m.root.classList.remove(styles.fresh!);
+    m.pingId = -1;
+    this.pool.push(m);
+  }
+}
