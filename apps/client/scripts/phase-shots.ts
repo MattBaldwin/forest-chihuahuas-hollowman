@@ -19,7 +19,7 @@ await mkdir(out, { recursive: true });
 const PHASES = ['DAY', 'DUSK', 'NIGHT', 'DAWN'] as const;
 /** Out from the camp into the forest, with the look-dev tent and chihuahua behind the camera. */
 const FOREST = '1.5,1.7,-1.5,12,2.6,-12';
-/** The sky eases between phases over 8 s; wait past it before capturing. */
+/** The sky eases between phases over 8 s of sim time (`Atmosphere.catchUp`); wait past it. */
 const SETTLE_MS = 10_000;
 
 // GPU flags help headless Chromium on machines without a display; a real GPU is used when present.
@@ -71,6 +71,10 @@ if (!lookdevOnly) {
     await page.waitForTimeout(SETTLE_MS);
     if ((await hudPhase()) !== phase) throw new Error(`${phase} ended before its capture`);
     await shoot(page, `game-${phase.toLowerCase()}`);
+    // A second frame a few seconds on: the camp's scripted players wander, and one can walk
+    // between the camera and the local player.
+    await page.waitForTimeout(6000);
+    if ((await hudPhase()) === phase) await shoot(page, `game-${phase.toLowerCase()}-b`);
   }
   await page.close();
 }

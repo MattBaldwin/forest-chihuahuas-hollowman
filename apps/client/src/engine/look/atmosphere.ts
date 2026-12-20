@@ -107,6 +107,16 @@ export class Atmosphere {
     this.phaseT = 0;
   }
 
+  /**
+   * Keep the ease no further behind than the authoritative clock: `secondsIntoPhase` is sim time
+   * since the current phase began. A client that stalled, runs slowly or joined mid-phase
+   * reaches the same sky as everyone else instead of easing from where its frames left off.
+   */
+  catchUp(secondsIntoPhase: number): void {
+    if (!(secondsIntoPhase > 0)) return;
+    this.phaseT = Math.max(this.phaseT, Math.min(1, secondsIntoPhase / PHASE_EASE_SECONDS));
+  }
+
   /** Patch materials under `root` for the height fog (call for anything added to the scene). */
   applyTo(root: Object3D): void {
     this.fog.applyTo(root);

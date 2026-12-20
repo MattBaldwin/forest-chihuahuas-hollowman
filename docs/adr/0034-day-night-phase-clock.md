@@ -67,7 +67,9 @@ data-driven and tested, and the client must only display it. The network bench s
    litter at 7×, makes the fog 5× brighter but no thinner, pulls its hue halfway to neutral grey,
    and washes out 75% of the fire's amber in it. Dusk, night and dawn are unchanged from #27's
    sign-off. `Atmosphere.ambience` gives each phase's share of the ambience, eased exactly as the
-   sky is, for the audio system (#75) to crossfade its beds.
+   sky is, for the audio system (#75) to crossfade its beds. The ease is
+   never further behind than the sim time since the phase began (`Atmosphere.catchUp`), so a
+   client that stalled, runs slowly or joined mid-phase shows the same sky as everyone else.
 
 ## Consequences
 

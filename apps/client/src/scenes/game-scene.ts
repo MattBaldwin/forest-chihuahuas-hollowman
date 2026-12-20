@@ -4,6 +4,7 @@ import {
   type EntityId,
   INPUT_BUTTON,
   SERVER_TICK_HZ,
+  TICK_MS,
 } from '@fch/protocol';
 import { RingMap, worldColliders } from '@fch/worldgen';
 import { Group, Scene, Vector3 } from 'three';
@@ -513,7 +514,11 @@ export function createGameScene({
       }
       if (atmosphere) {
         // A phase change from the authority eases the sky, fog, light and ambience across.
-        atmosphere.setPhase(gameStore.getState().phase);
+        const { phase, phaseClock, tick } = gameStore.getState();
+        atmosphere.setPhase(phase);
+        if (phaseClock?.phase === phase) {
+          atmosphere.catchUp((tick * TICK_MS - phaseClock.startedAtMs) / 1000);
+        }
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
         atmosphere.render(dt);
       } else {
