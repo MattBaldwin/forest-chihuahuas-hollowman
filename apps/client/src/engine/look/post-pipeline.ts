@@ -6,6 +6,8 @@ import {
   LookupTexture,
   LUT3DEffect,
   NoiseEffect,
+  SMAAEffect,
+  SMAAPreset,
   BlendFunction,
   RenderPass,
   ToneMappingEffect,
@@ -31,6 +33,7 @@ export interface PostQuality {
   bloomResolutionScale: number;
   chromaticAberration: boolean;
   msaaSamples: number;
+  smaa: boolean;
 }
 
 const FULL_POST: PostQuality = {
@@ -38,6 +41,7 @@ const FULL_POST: PostQuality = {
   bloomResolutionScale: 0.5,
   chromaticAberration: true,
   msaaSamples: 0,
+  smaa: false,
 };
 
 /**
@@ -92,10 +96,19 @@ export class PostPipeline {
       : null;
     this.composer.addPass(this.renderPass);
     const graded = [this.tone, this.lut, this.vignette];
-    if (this.aberration) {
-      // Aberration samples the graded image at offsets, so it needs a pass of its own.
+    // Aberration and SMAA sample the graded image at offsets, so each needs a pass of its own;
+    // grain goes last so it is never smeared.
+    const sampled = [
+      ...(q.smaa ? [new SMAAEffect({ preset: SMAAPreset.HIGH })] : []),
+      ...(this.aberration ? [this.aberration] : []),
+    ];
+    if (sampled.length) {
       this.composer.addPass(new EffectPass(camera, ...(this.bloom ? [this.bloom] : []), ...graded));
-      this.composer.addPass(new EffectPass(camera, this.aberration, this.grain));
+      sampled.forEach((effect, i) =>
+        this.composer.addPass(
+          new EffectPass(camera, effect, ...(i === sampled.length - 1 ? [this.grain] : [])),
+        ),
+      );
     } else {
       this.composer.addPass(
         new EffectPass(camera, ...(this.bloom ? [this.bloom] : []), ...graded, this.grain),

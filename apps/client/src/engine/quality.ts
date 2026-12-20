@@ -28,6 +28,13 @@ export interface QualityPreset {
   readonly chromaticAberration: boolean;
   /** MSAA samples on the scene render target (the post stack bypasses canvas antialiasing). */
   readonly msaaSamples: number;
+  /** SMAA on the final image (the antialiasing Low keeps when it drops MSAA). */
+  readonly smaa: boolean;
+  /**
+   * Lowest render scale dynamic resolution may drop to when frames miss the 60 fps budget
+   * (1 = never drops). Rendering is native otherwise (docs/design/visual-quality-bar.md).
+   */
+  readonly minRenderScale: number;
 }
 
 export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
@@ -44,10 +51,12 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     bloomResolutionScale: 0.5,
     chromaticAberration: false,
     msaaSamples: 0,
+    smaa: true,
+    minRenderScale: 1,
   },
   MEDIUM: {
     level: 'MEDIUM',
-    maxPixelRatio: 1,
+    maxPixelRatio: 2,
     renderScale: 1,
     antialias: false,
     shadows: true,
@@ -57,11 +66,13 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     bloom: true,
     bloomResolutionScale: 0.5,
     chromaticAberration: true,
-    msaaSamples: 0,
+    msaaSamples: 4,
+    smaa: false,
+    minRenderScale: 0.6,
   },
   HIGH: {
     level: 'HIGH',
-    maxPixelRatio: 1.5,
+    maxPixelRatio: 2,
     renderScale: 1,
     antialias: true,
     shadows: true,
@@ -72,6 +83,8 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     bloomResolutionScale: 0.5,
     chromaticAberration: true,
     msaaSamples: 4,
+    smaa: false,
+    minRenderScale: 0.75,
   },
   ULTRA: {
     level: 'ULTRA',
@@ -85,7 +98,9 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     bloom: true,
     bloomResolutionScale: 1,
     chromaticAberration: true,
-    msaaSamples: 4,
+    msaaSamples: 8,
+    smaa: false,
+    minRenderScale: 0.85,
   },
 };
 

@@ -11,6 +11,7 @@ import {
   releasePlayerRigs,
 } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
+import { DynamicResolution } from '../engine/dynamic-resolution';
 import { Atmosphere } from '../engine/look/atmosphere';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
@@ -50,6 +51,11 @@ export function createGameScene({
   let stopResize = () => {};
   let rigs: LoadedPlayerRigs | null = null;
   let atmosphere: Atmosphere | null = null;
+  // Native resolution, dropping only while frames miss the budget (`?dynres=0` pins it, for captures).
+  const dynres =
+    new URLSearchParams(location.search).get('dynres') === '0'
+      ? null
+      : new DynamicResolution(quality.minRenderScale);
   const clock = new TickClock(SERVER_TICK_HZ);
 
   function syncViews({ added, removed }: MirrorChanges) {
@@ -182,6 +188,7 @@ export function createGameScene({
           camera.update({ focus: t, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder }, dt);
         }
       }
+      if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (atmosphere) {
         atmosphere.update(dt, focus ?? { x: 0, z: 0 }, camera.camera.position);
         atmosphere.render(dt);
@@ -207,6 +214,7 @@ export function createGameScene({
       world = null;
       atmosphere?.dispose();
       atmosphere = null;
+      renderer.setDynamicScale(1);
       scene.clear();
     },
   };

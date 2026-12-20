@@ -7,41 +7,50 @@ or with `?quality=low|medium|high|ultra`.
 
 ## Per-preset settings
 
-| Setting                             | Low      | Medium (default) | High    | Ultra    |
-| ----------------------------------- | -------- | ---------------- | ------- | -------- |
-| Pixel ratio cap × render scale      | 1 × 0.75 | 1 × 1            | 1.5 × 1 | 2 × 1    |
-| Draw distance (far plane)           | 120 m    | 180 m            | 260 m   | 350 m    |
-| Shadows                             | off      | on               | on      | on       |
-| Shadow map size (moon)              | –        | 1024             | 2048    | 4096     |
-| Moon shadow box (half-width)        | –        | 30 m             | 40 m    | 50 m     |
-| MSAA on the scene render target     | 0        | 0                | 4       | 4        |
-| Bloom (flames, embers, eyes)        | off      | on, ½ resolution | on, ½   | on, full |
-| Chromatic aberration (scares)       | off      | on               | on      | on       |
-| Height fog, LUT grade, AgX          | on       | on               | on      | on       |
-| Film grain, vignette                | on       | on               | on      | on       |
-| Sky (gradient, clouds, moon, stars) | on       | on               | on      | on       |
+| Setting                             | Low              | Medium (default) | High           | Ultra          |
+| ----------------------------------- | ---------------- | ---------------- | -------------- | -------------- |
+| Pixel ratio                         | 1 × 0.75         | native (cap 2)   | native (cap 2) | native (cap 2) |
+| Dynamic resolution floor            | off (fixed 0.75) | 0.6              | 0.75           | 0.85           |
+| Antialiasing                        | SMAA (high)      | MSAA ×4          | MSAA ×4        | MSAA ×8        |
+| Draw distance (far plane)           | 120 m            | 180 m            | 260 m          | 350 m          |
+| Shadows                             | off              | on               | on             | on             |
+| Shadow map size (moon)              | –                | 1024             | 2048           | 4096           |
+| Moon shadow box (half-width)        | –                | 30 m             | 40 m           | 50 m           |
+| Bloom (flames, embers, eyes)        | off              | on, ½ resolution | on, ½          | on, full       |
+| Chromatic aberration (scares)       | off              | on               | on             | on             |
+| Height fog, LUT grade, AgX          | on               | on               | on             | on             |
+| Film grain, vignette                | on               | on               | on             | on             |
+| Sky (gradient, clouds, moon, stars) | on               | on               | on             | on             |
 
 Point-light (fire, torch) and flashlight shadow sizes are derived from the shadow map size by the
 lighting code (#28): half the moon's size.
 
 ### Why these choices
 
+- **The visual quality bar** (`docs/design/visual-quality-bar.md`) sets the floor: from Medium up,
+  rendering is native on HiDPI screens and antialiased. The post stack renders the scene into its
+  own half-float target, so the canvas's `antialias` flag does nothing in game; antialiasing is
+  MSAA on that target (`EffectComposer` multisampling) from Medium up, and SMAA on the final image
+  on Low.
+- **Dynamic resolution** keeps native resolution inside the budget. `DynamicResolution` smooths
+  the frame time and, while it misses 60 fps by 20%, steps the render scale down by 0.1 (at most
+  every 1.5 s) to the preset's floor; after 5 s back on budget it steps up by 0.05. Steps are coarse
+  because each one resizes the render targets. `?dynres=0` pins native resolution (for captures).
 - **Fog, grade, grain and vignette are on everywhere.** They are the look (art direction: "film
   grain and vignette always on at a low level"; fog is how the rings read), and they cost little:
   the fog is a few instructions in each material's fog chunk, and tone mapping, LUT, vignette and
   grain are merged by `postprocessing` into one full-screen pass.
 - **Low drops what costs fill rate or a pass**: shadow maps (one extra depth render of the scene
-  per shadowed light per frame), bloom (a mip chain of downsample and upsample passes) and the
-  separate chromatic-aberration pass (Low merges grain into the main effect pass instead), and
-  renders at 0.75 scale. That is the headroom the bible's "30 fps on Low with 10 players, 40
-  chihuahuas and enemies" needs, where the CPU and draw calls are the pressure.
-- **Medium renders at 1× and keeps the full look** (moon shadows, bloom at half resolution, no
-  MSAA) so that 1080p on M1 / Iris Xe class integrated GPUs fits 60 fps: the frame is one scene
-  render, one 1024² shadow render over a 60 m box around the player, a half-resolution bloom chain
-  and two full-screen effect passes.
-- **High and Ultra** spend on sharpness: higher pixel ratio on HiDPI screens, MSAA (the post stack
-  renders into its own target, so canvas antialiasing does nothing in game), bigger and sharper
-  moon shadow boxes, and full-resolution bloom on Ultra.
+  per shadowed light per frame), bloom (a mip chain of downsample and upsample passes), MSAA and
+  the chromatic-aberration pass, and renders at 0.75 scale with SMAA. That is the headroom the
+  bible's "30 fps on Low with 10 players, 40 chihuahuas and enemies" needs, where the CPU and draw
+  calls are the pressure. (The bar lets Low give up native resolution but not antialiasing.)
+- **Medium keeps the full look**: moon shadows over a 60 m box, bloom at half resolution and MSAA
+  ×4. At 1080p (the budget's resolution) the frame is one multisampled scene render, one 1024²
+  shadow render, a half-resolution bloom chain and two full-screen effect passes; on a HiDPI laptop
+  panel, dynamic resolution trades pixels for frame time down to 0.6.
+- **High and Ultra** spend on sharpness: bigger and sharper moon shadow boxes, a higher dynamic
+  resolution floor, MSAA ×8 and full-resolution bloom on Ultra.
 
 ### Measuring
 
@@ -82,7 +91,7 @@ by the lighting work (#28); until there is a campfire in the game the fog has no
 ## Screenshots
 
 `docs/screenshots/atmosphere/`, captured with `pnpm --filter @fch/client atmosphere:shots`
-against a running dev server: `preset-*.jpg` (each preset, same framing), `zone-*.jpg` (the camp
+against a running dev server, at 1600×900 and deviceScaleFactor 2: `preset-*.jpg` (each preset, same framing), `zone-*.jpg` (the camp
 dressed in each ring's air), `phase-*.jpg` (dusk, night and dawn horizons) and `game-camp-*.jpg`
 (the in-game camp in single player). The look-dev scene takes `?zone=<zone>`,
 `?phase=dusk|night|dawn` and `?camera=x,y,z,tx,ty,tz` for these.

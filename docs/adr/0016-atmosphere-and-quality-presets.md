@@ -25,8 +25,11 @@ from the fire, dusk and dawn skies, and four quality presets.
    to the palette fog token's luminance; `fogBrightness` (1 = the camp) sets brightness. This
    keeps ring 1 identical to the signed-off look while each ring keeps its own colour.
 4. **Quality presets toggle effects, not just resolution.** `QualityPreset` gains
-   `moonShadowExtent`, `bloom`, `bloomResolutionScale`, `chromaticAberration` and `msaaSamples`
-   (additive fields). `PostPipeline` takes them and builds only the passes it needs. Fog, grade,
+   `moonShadowExtent`, `bloom`, `bloomResolutionScale`, `chromaticAberration`, `msaaSamples`,
+   `smaa` and `minRenderScale` (additive fields). `PostPipeline` takes them and builds only the
+   passes it needs. To meet the visual quality bar, Medium and up render at native pixel ratio
+   (cap 2) with composer MSAA, and a `DynamicResolution` controller drops the render scale only
+   while frames miss the budget; Low uses SMAA at a fixed 0.75 scale. Fog, grade,
    grain and vignette stay on at every level because they are the look. Values and reasons are in
    `docs/quality-presets.md`.
 5. **Time of night is presentation.** `DUSK`, `NIGHT` and `DAWN` sky looks are client data in

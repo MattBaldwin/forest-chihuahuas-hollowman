@@ -22,7 +22,7 @@ describe('quality presets', () => {
   });
 
   it('caps the device pixel ratio per preset', () => {
-    expect(effectivePixelRatio(3, QUALITY_PRESETS.MEDIUM)).toBe(1);
+    expect(effectivePixelRatio(3, QUALITY_PRESETS.MEDIUM)).toBe(2);
     expect(effectivePixelRatio(3, QUALITY_PRESETS.ULTRA)).toBe(2);
     expect(effectivePixelRatio(1, QUALITY_PRESETS.HIGH)).toBe(1);
     expect(effectivePixelRatio(2, QUALITY_PRESETS.LOW)).toBe(0.75);
@@ -35,6 +35,9 @@ describe('quality presets', () => {
       const [lo, hi] = [p[i - 1]!, p[i]!];
       expect(hi.shadowMapSize).toBeGreaterThanOrEqual(lo.shadowMapSize);
       expect(hi.drawDistance).toBeGreaterThan(lo.drawDistance);
+      expect(hi.minRenderScale).toBeGreaterThanOrEqual(
+        lo.minRenderScale > 0.99 ? 0 : lo.minRenderScale,
+      );
       expect(hi.maxPixelRatio * hi.renderScale).toBeGreaterThanOrEqual(
         lo.maxPixelRatio * lo.renderScale,
       );
@@ -43,14 +46,25 @@ describe('quality presets', () => {
     }
   });
 
-  it('drops shadows, bloom and aberration on Low only; Medium renders at native 1x', () => {
-    const { LOW, MEDIUM } = QUALITY_PRESETS;
+  it('drops shadows, bloom and aberration on Low only', () => {
+    const { LOW } = QUALITY_PRESETS;
     expect([LOW.shadows, LOW.bloom, LOW.chromaticAberration]).toEqual([false, false, false]);
     for (const level of ['MEDIUM', 'HIGH', 'ULTRA'] as const) {
       const q = QUALITY_PRESETS[level];
       expect([q.shadows, q.bloom, q.chromaticAberration]).toEqual([true, true, true]);
     }
-    expect(effectivePixelRatio(2, MEDIUM)).toBe(1);
-    expect(MEDIUM.msaaSamples).toBe(0);
+  });
+
+  it('meets the visual quality bar: antialiased everywhere, native on HiDPI from Medium up', () => {
+    for (const level of QUALITY_LEVELS) {
+      const q = QUALITY_PRESETS[level];
+      expect(q.msaaSamples > 0 || q.smaa).toBe(true);
+    }
+    for (const level of ['MEDIUM', 'HIGH', 'ULTRA'] as const) {
+      const q = QUALITY_PRESETS[level];
+      expect(q.msaaSamples).toBeGreaterThanOrEqual(4);
+      expect(effectivePixelRatio(2, q)).toBe(2);
+      expect(q.minRenderScale).toBeLessThan(1);
+    }
   });
 });
