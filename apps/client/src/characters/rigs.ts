@@ -1,3 +1,4 @@
+import type { BodyFrame } from '@fch/protocol';
 import type { RigAppearance } from './appearance';
 import type { LocomotionState } from './locomotion';
 import type { PoseOffset } from './crouch-clip';
@@ -57,44 +58,103 @@ const CROUCH: PoseOffset = {
   },
 };
 
+/** Every locomotion state on the shared Quaternius clips (same bone names on both bodies). */
+const PLAYER_CLIPS: CharacterRig['clips'] = {
+  idle: { clip: 'Idle' },
+  walk: { clip: 'Walk' },
+  run: { clip: 'Run' },
+  sprint: { clip: 'Run', rate: 1.25 },
+  crouchIdle: { clip: 'Idle', pose: CROUCH },
+  crouchWalk: { clip: 'Walk', pose: CROUCH },
+  jump: { clip: 'Jump', once: true },
+  fall: { clip: 'Jump', holdAt: 0.55 },
+};
+
+const PLAYER_ANIMATIONS: NonNullable<CharacterRig['animations']> = {
+  asset: 'models/player-animations',
+  hip: 'Hips',
+  rest: 'Idle',
+  inPlace: ['Jump'],
+};
+
 /**
- * CC0 placeholder (see ASSETS.md): a human-proportioned Quaternius "Modular Men" body in plain
- * clothes (T-shirt, jeans, trainers). It has no clips of its own, so Idle, Walk, Run and Jump
- * come from a Quaternius "Ultimate Animated Character Pack" rig (same bone names, both bound in
- * a T-pose) and are retargeted at load. Crouching is a pose layered on the clips; falling holds
- * a frame of the jump. No face morphs or modular parts yet.
+ * How both player bodies show an appearance. One map for both: the asset pipeline
+ * (`tools/optimize-assets/src/compose-players.ts`) gives the bodies the same material names and
+ * the same hair and facial-hair meshes, mounted on each body's head bone. So every style works
+ * on either body, and nothing here depends on the frame.
  */
-export const PLACEHOLDER_RIG: CharacterRig = {
-  asset: 'models/player-placeholder',
-  // 1.86 units to the crown of the hair → 1.8 m.
-  scale: 0.968,
-  facing: Math.PI,
-  clips: {
-    idle: { clip: 'Idle' },
-    walk: { clip: 'Walk' },
-    run: { clip: 'Run' },
-    sprint: { clip: 'Run', rate: 1.25 },
-    crouchIdle: { clip: 'Idle', pose: CROUCH },
-    crouchWalk: { clip: 'Walk', pose: CROUCH },
-    jump: { clip: 'Jump', once: true },
-    fall: { clip: 'Jump', holdAt: 0.55 },
+const PLAYER_APPEARANCE: RigAppearance = {
+  baseHeight: 1.8,
+  girth: { SLIGHT: 0.9, AVERAGE: 1, STURDY: 1.08, HEAVY: 1.18 },
+  // The sources export every material at roughness 0.27, metalness 0.4 (shiny plastic).
+  surface: { roughness: 0.9, metalness: 0 },
+  materials: {
+    Skin: 'skin',
+    Skin_Darker: 'skin',
+    Hair: 'hair',
+    Eyebrows: 'hair',
+    FacialHair: 'facialHair',
+    Stubble: 'facialHair',
+    Top: 'primary',
+    Bottom: 'secondary',
+    Shoes: 'accent',
   },
-  animations: { asset: 'models/player-animations', hip: 'Hips', rest: 'Idle', inPlace: ['Jump'] },
-  // Skin, hair and clothing take the appearance colours; height and build scale the model.
-  appearance: {
-    baseHeight: 1.8,
-    girth: { SLIGHT: 0.9, AVERAGE: 1, STURDY: 1.08, HEAVY: 1.18 },
-    // The source exports every material at roughness 0.27, metalness 0.4 (shiny plastic).
-    surface: { roughness: 0.9, metalness: 0 },
-    materials: {
-      Skin: 'skin',
-      Skin_Darker: 'skin',
-      Hair: 'hair',
-      Eyebrows: 'hair',
-      LightBrown: 'primary',
-      LightBlue: 'secondary',
-      Red_Dark: 'accent',
+  faces: [],
+  parts: {
+    hair: {
+      BUZZ: ['Hair_BUZZ'],
+      SHORT: ['Hair_SHORT'],
+      MESSY: ['Hair_MESSY'],
+      PONYTAIL: ['Hair_PONYTAIL'],
+      BUN: ['Hair_BUN'],
+      LONG: ['Hair_LONG'],
     },
-    faces: [],
+    facialHair: {
+      STUBBLE: ['FacialHair_STUBBLE'],
+      MUSTACHE: ['FacialHair_MUSTACHE'],
+      BEARD: ['FacialHair_BEARD'],
+      FULL_BEARD: ['FacialHair_FULL_BEARD'],
+    },
   },
 };
+
+/**
+ * The male base body: a CC0 Quaternius "Modular Men" body in plain clothes (T-shirt, jeans,
+ * trainers), its own hair removed. It has no clips of its own: Idle, Walk, Run and Jump come from
+ * a Quaternius "Ultimate Animated Character Pack" rig (same bone names, both bound in a T-pose)
+ * and are retargeted at load. Crouching is a pose layered on the clips; falling holds a frame of
+ * the jump. No face morphs yet.
+ */
+export const MALE_RIG: CharacterRig = {
+  asset: 'models/player-male',
+  // 1.83 units to the crown, plus a hair allowance (1.86) → 1.8 m.
+  scale: 0.968,
+  facing: Math.PI,
+  clips: PLAYER_CLIPS,
+  animations: PLAYER_ANIMATIONS,
+  appearance: PLAYER_APPEARANCE,
+};
+
+/**
+ * The female base body: a CC0 Quaternius "Modular Women" body dressed the same way as the male
+ * one (T-shirt, trousers, trainers), on a skeleton with the same bone names, driven by the same
+ * clips and the same appearance map.
+ */
+export const FEMALE_RIG: CharacterRig = {
+  asset: 'models/player-female',
+  // 1.81 units to the crown, plus the same hair allowance (1.84) → 1.8 m.
+  scale: 0.979,
+  facing: Math.PI,
+  clips: PLAYER_CLIPS,
+  animations: PLAYER_ANIMATIONS,
+  appearance: PLAYER_APPEARANCE,
+};
+
+/** The player rig for each body frame. */
+export const PLAYER_RIGS: Readonly<Record<BodyFrame, CharacterRig>> = {
+  MASCULINE: MALE_RIG,
+  FEMININE: FEMALE_RIG,
+};
+
+/** The default player body (looks from before body frames, the look-dev stand-in). */
+export const PLACEHOLDER_RIG: CharacterRig = MALE_RIG;

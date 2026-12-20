@@ -10,13 +10,13 @@
  * `?zone=<zone>` and `?phase=dusk|night|dawn` dress the camp in a ring's atmosphere (#27);
  * `?camera=x,y,z,tx,ty,tz` places a free camera.
  * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
+ * `?skins=fire|moon` adds the skin-tone lineup (#136) by the fire or in the moonlight.
  */
 import { Color, type Group, type MeshBasicMaterial, Scene, Vector3 } from 'three';
 import { createThreeAssetManager } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
-import { CharacterView } from '../characters/character-view';
-import { loadRig } from '../characters/rig-loader';
-import { PLACEHOLDER_RIG } from '../characters/rigs';
+import { PlayerView } from '../characters/player-view';
+import { loadPlayerRigs } from '../characters/rig-loader';
 import { DustMotes } from '../engine/look/dust-motes';
 import { HeightFog } from '../engine/look/height-fog';
 import { FireLight, Flashlight, Moonlight, createFlashlightCookie } from '../engine/look/lights';
@@ -32,6 +32,7 @@ import { StatsOverlay } from '../engine/stats';
 import { PlayerInput } from '../input/player-input';
 import { DEFAULT_SETTINGS } from '../state/app-store';
 import { type LookdevShot, shotFromSearch, SHOTS } from './shots';
+import { addSkinLineup, skinLineupFromSearch } from './skin-lineup';
 import {
   createCampfire,
   createChihuahua,
@@ -127,8 +128,7 @@ export async function createLookdevWorld(
   const hollowman = { root: mergeStatic(hollowmanParts.root), eyes: hollowmanParts.eyes };
   scene.add(hollowman.root);
 
-  const rig = await loadRig(assets, PLACEHOLDER_RIG);
-  const player = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
+  const player = new PlayerView(await loadPlayerRigs(assets));
   player.setAppearance(DEFAULT_SETTINGS.appearance);
   player.root.traverse((o) => {
     o.castShadow = true;
@@ -275,6 +275,12 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
   }
   const camera = freeCameraFromSearch(location.search);
   if (camera) controls.freeCamera = camera;
+  const skins = skinLineupFromSearch(location.search);
+  if (skins) {
+    // Lit by the fire or the moon alone.
+    flashlight.on = false;
+    controls.freeCamera = await addSkinLineup(world.scene, renderer.three, skins);
+  }
 
   let panel: Awaited<ReturnType<typeof createTweakPanel>> | null = null;
   if (params.get('panel') !== '0') panel = await createTweakPanel(look);

@@ -1,5 +1,6 @@
 import type { Appearance } from './appearance';
 import type { Phase } from './constants';
+import type { WorldItemState } from './inventory';
 
 /**
  * World snapshots: the authoritative state the sim publishes each tick.
@@ -53,6 +54,8 @@ export interface EntityState {
   transform?: TransformState;
   velocity?: VelocityState;
   player?: PlayerState;
+  /** Set on `ITEM` entities: what is lying there. */
+  item?: WorldItemState;
 }
 
 export interface WorldSnapshot {

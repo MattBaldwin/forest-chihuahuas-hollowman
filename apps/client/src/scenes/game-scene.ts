@@ -1,11 +1,15 @@
-import { SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
+import { DEFAULT_APPEARANCE, SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
 import { RingMap, worldColliders } from '@fch/worldgen';
 import { PointLight, Scene } from 'three';
 import type { GLTF } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
-import { CharacterView } from '../characters/character-view';
-import { type LoadedRig, loadRig, releaseRig, rigAssets } from '../characters/rig-loader';
-import { PLACEHOLDER_RIG } from '../characters/rigs';
+import { PlayerView } from '../characters/player-view';
+import {
+  type LoadedPlayerRigs,
+  loadPlayerRigs,
+  playerRigAssets,
+  releasePlayerRigs,
+} from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
 import { Atmosphere } from '../engine/look/atmosphere';
 import { TickClock } from '../engine/tick-clock';
@@ -22,7 +26,7 @@ import type { ClientScene, SceneServices } from './types';
 
 const LANTERN = 'models/lantern';
 /** Assets the in-game scene loads (preloaded at boot so single player works offline). */
-export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, ...rigAssets(PLACEHOLDER_RIG)];
+export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, ...playerRigAssets()];
 
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
@@ -39,12 +43,12 @@ export function createGameScene({
 }: SceneServices): ClientScene {
   const scene = new Scene();
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
-  const views = new Map<EntityId, CharacterView>();
+  const views = new Map<EntityId, PlayerView>();
   let world: TerrainView | null = null;
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
-  let rig: LoadedRig | null = null;
+  let rigs: LoadedPlayerRigs | null = null;
   let atmosphere: Atmosphere | null = null;
   const clock = new TickClock(SERVER_TICK_HZ);
 
@@ -54,12 +58,12 @@ export function createGameScene({
       views.delete(id);
     }
     // Views wait for the rig; load() syncs every entity once it is ready.
-    if (!rig) return;
+    if (!rigs) return;
     for (const id of added) {
       const entity = session?.mirror.get(id);
       if (views.has(id) || entity?.kind !== 'PLAYER') continue;
-      const view = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
-      if (entity.player) view.setAppearance(entity.player.appearance);
+      const view = new PlayerView(rigs);
+      view.setAppearance(entity.player?.appearance ?? DEFAULT_APPEARANCE);
       view.root.traverse((o) => {
         o.castShadow = true;
         o.receiveShadow = true;
@@ -119,11 +123,11 @@ export function createGameScene({
       // no amber, but the moon's shadows still firm up with distance from it.
       atmosphere.setFire({ x: 0, y: terrain.heightAt(0, 0), z: 0 }, atmosphere.look.fire.radius, 0);
 
-      const [lantern, loadedRig] = await Promise.all([
+      const [lantern, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
-        loadRig(assets, PLACEHOLDER_RIG),
+        loadPlayerRigs(assets),
       ]);
-      rig = loadedRig;
+      rigs = loadedRigs;
 
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
@@ -197,8 +201,8 @@ export function createGameScene({
       for (const view of views.values()) view.dispose();
       views.clear();
       assets.release(LANTERN);
-      releaseRig(assets, PLACEHOLDER_RIG);
-      rig = null;
+      releasePlayerRigs(assets);
+      rigs = null;
       world?.dispose();
       world = null;
       atmosphere?.dispose();

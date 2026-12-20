@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
+    "compose-players": "tsx src/compose-players.ts",
     "fetch-sources": "tsx src/fetch-sources.ts",
     "check": "tsx src/check-assets.ts"
   },

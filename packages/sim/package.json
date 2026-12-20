@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fch/content": "workspace:*",
     "@fch/protocol": "workspace:*",
     "@fch/shared": "workspace:*",
     "@fch/worldgen": "workspace:*",

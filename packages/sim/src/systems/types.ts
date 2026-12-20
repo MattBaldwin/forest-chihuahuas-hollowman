@@ -3,12 +3,14 @@ import type { GameMode, InputCommand } from '@fch/protocol';
 import type { World } from 'bitecs';
 import type { Components } from '../components';
 import type { EventBus } from '../events';
+import type { InventoryConfig } from '../inventory/config';
 import type { MovementConfig } from '../movement';
 import type { PhysicsWorld } from '../physics/physics-world';
 
 /** Tunable rule numbers, fixed for the lifetime of a sim. */
 export interface SimConfig {
   readonly movement: MovementConfig;
+  readonly inventory: InventoryConfig;
 }
 
 /** The bitecs world, carrying this sim's component stores. */

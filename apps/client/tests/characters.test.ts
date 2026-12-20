@@ -216,3 +216,42 @@ describe('CharacterView', () => {
     for (const s of LOCOMOTION_STATES) expect(PLACEHOLDER_RIG.clips[s].clip).toBeTruthy();
   });
 });
+
+describe('PlayerView', () => {
+  it('builds the body for the frame and swaps it when the frame changes', async () => {
+    const { PlayerView } = await import('../src/characters/player-view');
+    const { DEFAULT_APPEARANCE } = await import('@fch/protocol');
+    const male = testRig();
+    const female = testRig();
+    female.root.name = 'FemaleRoot';
+    male.root.name = 'MaleRoot';
+    const rigs = {
+      MASCULINE: {
+        source: male.root,
+        clips: resolveRigClips(male.rig, male.root, male.animations),
+      },
+      FEMININE: {
+        source: female.root,
+        clips: resolveRigClips(female.rig, female.root, female.animations),
+      },
+    };
+    const view = new PlayerView(rigs);
+    expect(view.bodyFrame).toBeNull();
+    view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'MASCULINE' });
+    expect(view.bodyFrame).toBe('MASCULINE');
+    expect(view.root.getObjectByName('MaleRoot')).toBeDefined();
+    view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'FEMININE', height: 1.6 });
+    expect(view.bodyFrame).toBe('FEMININE');
+    expect(view.root.getObjectByName('MaleRoot')).toBeUndefined();
+    expect(view.root.getObjectByName('FemaleRoot')).toBeDefined();
+    // Same frame: the body is kept, only the look changes.
+    const body = view.root.children[0];
+    view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'FEMININE', height: 1.9 });
+    expect(view.root.children[0]).toBe(body);
+    view.update({ mode: 'WALK', speed: 1, vy: 0 }, 1 / 30);
+    const parent = new Group();
+    parent.add(view.root);
+    view.dispose();
+    expect(view.root.parent).toBeNull();
+  });
+});
