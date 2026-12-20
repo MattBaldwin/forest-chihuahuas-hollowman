@@ -244,6 +244,86 @@ function snapped(b: MeshBuilder, ring: Ring, wood: Color, rng: Rng): void {
 }
 
 /**
+ * A bracket (shelf) fungus growing out of bark at `at`, reaching `reach` along `out`
+ * (horizontal): a half-disc, wider than deep, domed on top with concentric growth bands, a
+ * drooping rim and a flat, pale, pored underside. Its back is buried in the bark.
+ */
+export function bracket(
+  b: MeshBuilder,
+  at: Vector3,
+  out: Vector3,
+  reach: number,
+  color: Color,
+  rng: Rng,
+) {
+  const up = new Vector3(0, 1, 0);
+  const across = new Vector3().crossVectors(up, out).normalize();
+  const steps = 9;
+  const thick = reach * 0.34;
+  const under = shade(color.clone().lerp(new Color('#d8c9a8'), 0.7), 0.6);
+  const top: number[] = [];
+  const bottom: number[] = [];
+  const rimTop = new Vector3();
+  const rimBottom = new Vector3();
+  // Winds each triangle to face `want`, so the shelf is lit from outside whatever its frame.
+  const face = (i: number, j: number, k: number, want: Vector3) => {
+    const pi = b.positionOf(i);
+    const n = new Vector3()
+      .subVectors(b.positionOf(j), pi)
+      .cross(new Vector3().subVectors(b.positionOf(k), pi));
+    if (n.dot(want) >= 0) b.tri(i, j, k);
+    else b.tri(i, k, j);
+  };
+  const wobble = rng.float(0, 10);
+  for (let s = 0; s <= steps; s++) {
+    // −90°..90° round the front: the rim of the half-disc.
+    const phi = (s / steps - 0.5) * Math.PI;
+    const r = reach * (1 + (valueNoise(s * 0.7 + wobble, 0, 0, 77) - 0.5) * 0.25);
+    const edge = at
+      .clone()
+      .addScaledVector(out, Math.cos(phi) * r)
+      .addScaledVector(across, Math.sin(phi) * r * 1.35);
+    rimTop.copy(edge).addScaledVector(up, -thick * 0.15);
+    rimBottom.copy(edge).addScaledVector(up, -thick * 0.45);
+    // The rim is the newest growth: a pale band, then darker bands towards the bark.
+    top.push(b.vertex(rimTop, shade(color, 1.8), 0, 0));
+    bottom.push(b.vertex(rimBottom, under, 0, 0));
+  }
+  // Two inner rows of the dome (growth bands), then the crown where it meets the bark.
+  const rows = [
+    { f: 0.66, h: 0.55, col: shade(color, -0.6) },
+    { f: 0.33, h: 0.9, col: shade(color, 0.5) },
+  ];
+  let prev = top;
+  for (const row of rows) {
+    const ids: number[] = [];
+    for (let s = 0; s <= steps; s++) {
+      const rim = b.positionOf(top[s]!);
+      const p = at.clone().lerp(rim, row.f);
+      p.y = at.y + thick * row.h;
+      ids.push(b.vertex(p, row.col, 0, 0));
+    }
+    for (let s = 0; s < steps; s++) {
+      const o = b.positionOf(prev[s]!).sub(at).setY(0).normalize().addScaledVector(up, 0.6);
+      face(prev[s]!, prev[s + 1]!, ids[s + 1]!, o);
+      face(prev[s]!, ids[s + 1]!, ids[s]!, o);
+    }
+    prev = ids;
+  }
+  const crown = b.vertex(at.clone().addScaledVector(up, thick), shade(color, -1.4), 0, 0);
+  for (let s = 0; s < steps; s++) face(prev[s]!, prev[s + 1]!, crown, up);
+  // The rim's edge, and the flat underside.
+  for (let s = 0; s < steps; s++) {
+    const o = b.positionOf(top[s]!).sub(at).setY(0).normalize();
+    face(top[s]!, top[s + 1]!, bottom[s + 1]!, o);
+    face(top[s]!, bottom[s + 1]!, bottom[s]!, o);
+  }
+  const base = b.vertex(at.clone().addScaledVector(up, -thick * 0.3), under, 0, 0);
+  const down = new Vector3(0, -1, 0);
+  for (let s = 0; s < steps; s++) face(bottom[s]!, bottom[s + 1]!, base, down);
+}
+
+/**
  * A closed, lumpy shell (a stone, a moss cushion, a bone's knuckle): a subdivided octahedron
  * pushed out by smooth noise, with a flattened underside so it sits on the ground.
  */
@@ -461,17 +541,21 @@ function buildLog(b: MeshBuilder, rng: Rng, c: Palette): void {
       -0.2,
     );
   }
+  // Bracket fungus in two clusters, each a few overlapping shelves stepping down the bark.
   for (let i = 0; i < 2; i++) {
-    const ring = body[3 + i * 3]!;
-    const at = ring.centre.clone().add(new Vector3(0, ring.radius * 0.1, -ring.radius * 1.02));
-    shell(
-      b,
-      at,
-      new Vector3(0.028, 0.008, 0.02),
-      1,
-      () => 1,
-      (p) => shade(c.alt, (fbm(p, 30, 13) - 0.5) * 2 + 0.5),
-    );
+    const ring = body[3 + i * 4]!;
+    const tiers = i === 0 ? 3 : 2;
+    for (let k = 0; k < tiers; k++) {
+      const along = (k - (tiers - 1) / 2) * 0.026 + rng.float(-0.006, 0.006);
+      const lift = ring.radius * (0.32 - k * 0.24);
+      // Out of the bark on the shaded (−Z) side; the bark's surface sits at about one radius.
+      const out = new Vector3(0, 0, -1);
+      const at = ring.centre
+        .clone()
+        .add(new Vector3(along, lift, 0))
+        .addScaledVector(out, Math.sqrt(Math.max(0, ring.radius ** 2 - lift ** 2)) * 0.9);
+      bracket(b, at, out, 0.034 - k * 0.006 + rng.float(-0.003, 0.003), c.alt, rng);
+    }
   }
   // Leaves drifted against both sides and caught on top.
   for (let i = 0; i < 22; i++) {
@@ -598,7 +682,8 @@ function buildStones(b: MeshBuilder, rng: Rng, c: Palette): void {
   }
   for (const [i, st] of stones.entries()) {
     const seed = 200 + i;
-    const tone = shade(c.base.clone().lerp(c.alt, rng.next() * 0.8), rng.float(-1, 1));
+    // A little lighter than the litter around it, so a heap reads in the flashlight (#212).
+    const tone = shade(c.base.clone().lerp(c.alt, rng.next() * 0.8), rng.float(-1, 1) + 1.2);
     shell(
       b,
       st.at,

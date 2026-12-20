@@ -1,10 +1,12 @@
 import { GroundCoverType, TreeSpeciesType } from '@fch/content';
+import { createRng } from '@fch/shared';
 import { type BufferGeometry, Color, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
 import { MeshBuilder } from '../src/scenes/flora/mesh-builder';
 import { buildCoverGeometry } from '../src/scenes/flora/prop-geometry';
 import { buildTreeGeometry } from '../src/scenes/flora/tree-geometry';
+import { bracket } from '../src/scenes/gathering/node-geometry';
 
 /** The point on a polyline closest to `p` (the tube's axis under a vertex). */
 function axisPoint(path: readonly Vector3[], p: Vector3): Vector3 {
@@ -34,7 +36,7 @@ function solidFaces(g: BufferGeometry): { n: Vector3; a: Vector3; c: Vector3 }[]
   const out: { n: Vector3; a: Vector3; c: Vector3 }[] = [];
   const v = [new Vector3(), new Vector3(), new Vector3()] as const;
   for (let i = solid.start; i < solid.start + solid.count; i += 3) {
-    for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(pos, index.getX(i + k));
+    for (let k = 0; k < 3; k++) v[k]!.fromBufferAttribute(pos, index.getX(i + k));
     // Twice the area, along the normal.
     const a = new Vector3().subVectors(v[1], v[0]).cross(new Vector3().subVectors(v[2], v[0]));
     const c = new Vector3().add(v[0]).add(v[1]).add(v[2]).divideScalar(3);
@@ -128,5 +130,34 @@ describe('flora models are lit from outside (#212)', () => {
       expect(volume, def.id).toBeGreaterThan(0);
       g.dispose();
     }
+  });
+});
+
+describe('fallen-hardwood bracket fungus (#212)', () => {
+  it('is a shelf: wider than deep, much thinner than either, lit from above and below', () => {
+    const b = new MeshBuilder();
+    const at = new Vector3(0, 0.1, -0.08);
+    const out = new Vector3(0, 0, -1);
+    bracket(b, at, out, 0.034, new Color('#6b4a2e'), createRng('bracket-test'));
+    const g = b.build();
+    g.computeBoundingBox();
+    const size = new Vector3();
+    g.boundingBox!.getSize(size);
+    // Across the log (X) wider than it reaches out (Z), and flat (Y).
+    expect(size.x).toBeGreaterThan(size.z * 1.5);
+    expect(size.y).toBeLessThan(size.z * 0.6);
+    // It stands out from the bark, never back into the log.
+    expect(g.boundingBox!.max.z).toBeLessThanOrEqual(at.z + 0.034 * 0.15);
+    let upward = 0;
+    let downward = 0;
+    for (const { a } of solidFaces(g)) {
+      if (a.y > 0) upward += a.y;
+      else downward -= a.y;
+    }
+    // A domed top and a flat underside of about the same area, each facing out.
+    expect(upward).toBeGreaterThan(0);
+    expect(downward / upward).toBeGreaterThan(0.6);
+    expect(downward / upward).toBeLessThan(1.6);
+    g.dispose();
   });
 });
