@@ -1,4 +1,4 @@
-# ADR 0033: Inventory screen reads private events; single player pauses at the host
+# ADR 0035: Inventory screen reads private events; single player pauses at the host
 
 - Status: accepted
 - Date: 2026-12-20
