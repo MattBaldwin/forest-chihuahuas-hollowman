@@ -168,15 +168,34 @@ async function startedSession() {
   });
   await session.start();
   const predictors: Predictor[] = [];
+  /** What reached the predictor, in order: `reconcile <ack>` and `predict <seq>`. */
+  const calls: string[] = [];
   session.enablePrediction((spawn) => {
     const p = new Predictor({ staticWorld: FLAT_GROUND }, spawn);
     predictors.push(p);
-    return p;
+    return {
+      predict: (cmd) => {
+        calls.push(`predict ${cmd.seq}`);
+        return p.predict(cmd);
+      },
+      reconcile: (server, ack, pending, exact) => {
+        calls.push(`reconcile ${ack}`);
+        return p.reconcile(server, ack, pending, exact);
+      },
+      get state() {
+        return p.state;
+      },
+      get synced() {
+        return p.synced;
+      },
+      dispose: () => p.dispose(),
+    };
   });
   const join = snapshot(1, 0, wireEntity({ ...SPAWN } as PlayerMotionState, 1));
   t.snapshots.emit({ ...join, motion: SPAWN });
   for (let seq = 1; seq <= INPUTS; seq++) session.sendInput(input(seq));
-  return { t, session, predictors };
+  calls.length = 0;
+  return { t, session, predictors, calls };
 }
 
 /**
@@ -221,6 +240,8 @@ describe('snapshot backlog reconciliation (#179)', () => {
     all.session.reconcilePending();
     all.session.reconcilePending(); // a second call in the same frame has nothing to do
     expect(all.session.reconcileCount - allBefore).toBe(1);
+    // ...against the NEWEST snapshot's ack, not the first one queued.
+    expect(all.calls).toEqual([`reconcile ${LAST_ACK}`]);
 
     const coalesced = all.predictors[0]?.state as PlayerMotionState;
     const sequential = one.predictors[0]?.state as PlayerMotionState;
@@ -303,6 +324,18 @@ describe('snapshot backlog reconciliation (#179)', () => {
     expect(all.t.resyncs).toBe(0);
     one.session.stop();
     all.session.stop();
+  });
+
+  it('reconciles a waiting backlog before predicting a new input', async () => {
+    const messages = backlog(authorityStates());
+    const { t, session, calls } = await startedSession();
+    for (const m of messages) t.snapshots.emit(m);
+    expect(calls).toEqual([]); // still waiting for the frame
+    session.sendInput(input(INPUTS + 1));
+    expect(calls).toEqual([`reconcile ${LAST_ACK}`, `predict ${INPUTS + 1}`]);
+    session.reconcilePending(); // the frame: nothing left to do
+    expect(calls).toHaveLength(2);
+    session.stop();
   });
 
   it('drops a deferred reconcile when the session stops', async () => {
