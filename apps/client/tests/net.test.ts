@@ -16,6 +16,7 @@ import {
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
+import { idleCombat } from '@fch/sim';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ColyseusTransport, serverEndpoint } from '../src/net/colyseus-transport';
 import { createTransport, parseGameLaunch, serverUrl } from '../src/net/create-transport';
@@ -557,6 +558,7 @@ describe('GameSession prediction', () => {
         prevButtons: 0,
         lastSeq: 0,
         current: undefined,
+        combat: idleCombat(),
       });
       return {
         get state() {
@@ -587,6 +589,58 @@ describe('GameSession prediction', () => {
     session.stop();
     expect(calls.at(-1)).toBe('dispose');
   });
+  it('mirrors the player own equipment into prediction, before and after it exists', async () => {
+    const t = new FakeTransport();
+    const session = new GameSession(t, { interpolationDelayMs: 100, now: () => 0 });
+    await session.start();
+    const mirrored: string[] = [];
+    session.enablePrediction((spawn) => {
+      const state = { ...spawn, mode: 'IDLE' as const, sinceDrain: 0, exhausted: false };
+      const full = {
+        ...state,
+        prevButtons: 0,
+        lastSeq: 0,
+        current: undefined,
+        combat: idleCombat(),
+      };
+      return {
+        state: full,
+        predict: () => full,
+        reconcile: () => full,
+        dispose: () => {},
+        setEquipment: (equipment, stats) => {
+          mirrored.push(`${equipment.MAIN_HAND?.itemId ?? 'none'} ${stats?.MOVE_SPEED}`);
+        },
+      };
+    });
+    const equipment = (itemId: string | null, entityId = 1) => ({
+      type: 'EQUIPMENT_CHANGED' as const,
+      tick: 1,
+      audience: 'me',
+      entityId,
+      reason: 'SYNC' as const,
+      equipment: {
+        HEAD: null,
+        BODY: null,
+        HANDS: null,
+        FEET: null,
+        MAIN_HAND: itemId ? { instanceId: 1, itemId, count: 1 } : null,
+        OFF_HAND: null,
+        TRINKET_1: null,
+        TRINKET_2: null,
+      },
+      stats: { MOVE_SPEED: itemId ? 0.95 : 1 },
+    });
+    t.events.emit({ type: 'EVENTS', events: [equipment('item.splitting-maul')] });
+    expect(mirrored).toEqual([]); // no predictor yet: kept for when it is made
+    t.snapshots.emit(snap(1, { 1: { ...player(0), velocity: { x: 0, y: 0, z: 0 } } }, { ack: 0 }));
+    session.reconcilePending(); // the next frame makes the predictor
+    expect(mirrored).toEqual(['item.splitting-maul 0.95']);
+    t.events.emit({ type: 'EVENTS', events: [equipment(null, 2), equipment(null)] });
+    expect(mirrored).toEqual(['item.splitting-maul 0.95', 'none 1']);
+    session.stop();
+  });
+
   it('asks for the exact motion when prediction falls out of sync, and replays from it', async () => {
     const t = new FakeTransport();
     let now = 0;
@@ -614,6 +668,7 @@ describe('GameSession prediction', () => {
         prevButtons: 0,
         lastSeq: 0,
         current: undefined,
+        combat: idleCombat(),
       });
       return {
         get state() {

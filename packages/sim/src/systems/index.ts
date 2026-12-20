@@ -4,23 +4,30 @@
  * system's `stage` and `order`, not by its position here).
  */
 import { characterMotorSystem, physicsStepSystem } from './character-motor';
+import { combatControlSystem } from './combat-control';
+import { combatHitsSystem } from './combat-hits';
 import { inputSystem } from './input';
 import { playerMovementSystem } from './player-movement';
 import type { SystemDef } from './types';
 
 export const SYSTEMS: readonly SystemDef[] = [
   inputSystem,
+  combatControlSystem,
   playerMovementSystem,
   characterMotorSystem,
   physicsStepSystem,
+  combatHitsSystem,
 ];
 
 /**
  * The systems that move a player, and nothing else. Client-side prediction runs exactly these
- * for the local player, so predicted movement uses the same code as the authority.
+ * for the local player, so predicted movement uses the same code as the authority. Combat control
+ * is one of them: attacking, blocking and dodging change how the player moves and spend stamina.
+ * Hits (`combat-hits`) are not: they depend on other entities, which only the authority knows.
  */
 export const MOVEMENT_SYSTEMS: readonly SystemDef[] = [
   inputSystem,
+  combatControlSystem,
   playerMovementSystem,
   characterMotorSystem,
   physicsStepSystem,

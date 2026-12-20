@@ -101,6 +101,28 @@ describe('PlayerInput', () => {
     expect(b).toMatchObject({ seq: 2, moveX: 0, moveY: -1 });
   });
 
+  it('sends combat buttons, and a click shorter than a tick still reaches the next command', () => {
+    const { doc, target, input } = setup();
+    doc.dispatchEvent(mouse('mousedown', { button: 0 }));
+    expect(input.sample(1).buttons).toBe(0); // not locked: the click only locks the pointer
+    target.dispatchEvent(new Event('click'));
+    doc.dispatchEvent(mouse('mousedown', { button: 0 }));
+    doc.dispatchEvent(mouse('mouseup', { button: 0 }));
+    doc.dispatchEvent(key('keydown', 'KeyX'));
+    doc.dispatchEvent(key('keyup', 'KeyX'));
+    doc.dispatchEvent(key('keydown', 'KeyQ'));
+    const a = input.sample(2).buttons;
+    expect(a & INPUT_BUTTON.ATTACK_LIGHT).toBeTruthy();
+    expect(a & INPUT_BUTTON.DODGE).toBeTruthy();
+    expect(a & INPUT_BUTTON.BLOCK).toBeTruthy();
+    // Latched presses go out once; a held block stays held.
+    expect(input.sample(3).buttons).toBe(INPUT_BUTTON.BLOCK);
+    doc.dispatchEvent(key('keyup', 'KeyQ'));
+    doc.dispatchEvent(mouse('mousedown', { button: 1 }));
+    doc.dispatchEvent(key('keydown', 'KeyR'));
+    expect(input.sample(4).buttons).toBe(INPUT_BUTTON.ATTACK_HEAVY);
+  });
+
   it('swaps shoulder once per key press', () => {
     const { doc, target, input } = setup();
     target.dispatchEvent(new Event('click'));

@@ -1,12 +1,18 @@
 import {
+  DAMAGE_TYPES,
   MAX_PLAYERS,
   SERVER_TICK_HZ,
   sanitizeAppearance,
   type Appearance,
   TICK_MS,
+  type CombatAction,
+  type CombatPhase,
+  type DamageType,
+  type EntityKind,
   type EntityId,
   type EntityState,
   type EquipmentState,
+  type CharacterStatsState,
   type Intent,
   type InventoryState,
   type GameMode,
@@ -20,6 +26,9 @@ import type { ContentRegistry } from '@fch/content';
 import { createRng, type Seed } from '@fch/shared';
 import { TerrainQueries, worldColliders, type WorldData, type ZoneLayout } from '@fch/worldgen';
 import { addComponent, addEntity, createWorld, hasComponent, query, removeEntity } from 'bitecs';
+import { combatPhase, idleCombat, neutralModifiers, type CombatMotion } from './combat/combat';
+import { DEFAULT_COMBAT, type CombatConfig } from './combat/config';
+import { createWeaponLookup } from './combat/weapons';
 import { createComponents, setVec3 } from './components';
 import { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
 import { createEquipmentActions } from './equipment/actions';
@@ -32,7 +41,7 @@ import { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
 import { createInventory } from './inventory/inventory';
 import { createResourcePools } from './inventory/resources';
 import { DEFAULT_MOVEMENT, type MovementConfig } from './movement';
-import { PhysicsWorld } from './physics/physics-world';
+import { DEFAULT_CHARACTER, PhysicsWorld } from './physics/physics-world';
 import { initPhysics, type InitPhysicsOptions } from './physics/rapier';
 import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
 import type { SimProfiler } from './profiling';
@@ -66,6 +75,7 @@ export interface SimOptions {
     movement?: Partial<MovementConfig>;
     inventory?: Partial<InventoryConfig>;
     equipment?: Partial<EquipmentConfig>;
+    combat?: Partial<CombatConfig>;
   };
   /** Validated game content. Defaults to every definition in `@fch/content`. */
   content?: ContentRegistry;
@@ -114,6 +124,54 @@ export interface PlayerMotionState {
   lastSeq: number;
   /** The command currently in effect (repeated while no newer one arrives). */
   current: InputCommand | undefined;
+  /**
+   * The combat state machine (#39): attacking, blocking and dodging change how the player moves.
+   * Hits taken (staggers) come from the authority only, so prediction corrects for those.
+   */
+  combat: CombatMotion;
+}
+
+/** A non-player fighter (#39): an enemy, or a training target. Spawned by the server only. */
+export interface CombatantOptions {
+  /** Snapshot kind; `ENEMY` if omitted. */
+  kind?: EntityKind;
+  /** Fighters on different sides are hostile. Players are on `PLAYER_FACTION`. */
+  faction: string;
+  position: { x: number; y: number; z: number };
+  yaw?: number;
+  healthMax: number;
+  /** Stamina pool (blocking and dodging need it). Defaults to the movement config's. */
+  staminaMax?: number;
+  /** Weapon numbers; anything left out is the unarmed base from the stat rules. */
+  stats?: Partial<CharacterStats>;
+  /** Moveset content id; the configured unarmed moveset if omitted. */
+  moveset?: string;
+  /** Flat physical damage reduction. */
+  armor?: number;
+  /** Fraction of each damage type ignored (1 = immune, negative = weak). */
+  resist?: Partial<Record<DamageType, number>>;
+  /** The hit capsule; a player-sized one if omitted. */
+  hitbox?: { radius: number; height: number };
+}
+
+/** What a fighter is doing, for tests, tools and adapters. */
+export interface CombatantView {
+  health: number;
+  healthMax: number;
+  stamina: number;
+  staminaMax: number;
+  action: CombatAction;
+  phase: CombatPhase;
+  faction: string;
+}
+
+/** Buttons and movement for a non-player fighter this tick (`INPUT_BUTTON` flags). */
+export interface CombatantControl {
+  buttons: number;
+  moveX?: number;
+  moveY?: number;
+  /** Facing (radians); also turns the fighter. */
+  yaw?: number;
 }
 
 export interface Sim {
@@ -189,8 +247,37 @@ export interface Sim {
    * addressed to them. Not emitted: adapters send it on join, reconnect or reload.
    */
   equipmentSync(playerId: string): SimEvent | undefined;
+  /**
+   * Make the player's equipment exactly `equipment` (no inventory change, no event). Only for
+   * client-side prediction, which mirrors what the authority sent in `EQUIPMENT_CHANGED` so the
+   * predicted player moves and fights with the same stats and weapon. `stats` (from the same
+   * event) replace the recomputed ones, so modifier sources the predictor lacks still count.
+   */
+  mirrorEquipment(playerId: string, equipment: EquipmentState, stats?: CharacterStatsState): void;
+  /** Spawn a non-player fighter (server side: enemies, tests). Returns its entity id. */
+  spawnCombatant(options: CombatantOptions): EntityId;
+  /** Remove a fighter spawned with `spawnCombatant`. */
+  despawnCombatant(entityId: EntityId): void;
+  /** Set a non-player fighter's buttons and movement (AI). Held until changed. */
+  setCombatantControl(entityId: EntityId, control: CombatantControl): void;
+  /** A fighter's combat state, or undefined if the entity does not fight. */
+  getCombatant(entityId: EntityId): CombatantView | undefined;
   /** Free the physics world. The sim must not be used afterwards. */
   dispose(): void;
+}
+
+/** The side every player (and, later, their chihuahuas) fights on. */
+export const PLAYER_FACTION = 'PLAYERS';
+
+/** Players' hit capsule: the character controller's. */
+const PLAYER_HITBOX = {
+  radius: DEFAULT_CHARACTER.radius,
+  height: 2 * (DEFAULT_CHARACTER.halfHeight + DEFAULT_CHARACTER.radius),
+};
+
+/** A copy (its `attack` is never mutated, so it can be shared). */
+function copyCombat(c: CombatMotion): CombatMotion {
+  return { ...c };
 }
 
 /** Never run more than this many ticks in one `step()` (avoid a spiral of death after a stall). */
@@ -204,6 +291,9 @@ export function createSim(options: SimOptions): Sim {
   const c = createComponents();
   const { Kind, Player, PlayerInput, Transform, Velocity, CharacterBody, Look, Mover, Stamina } = c;
   const { Inventory, Equipment, WorldItem } = c;
+  const { Health, DamageResistance, Combat, Hitbox, CombatProfile, CombatControl } = c;
+  /** Components every fighter has (players add theirs to `PLAYER_COMPONENTS`). */
+  const FIGHTER_COMPONENTS = [Health, DamageResistance, Combat, Hitbox, Stamina];
   const PLAYER_COMPONENTS = [
     Kind,
     Transform,
@@ -216,6 +306,10 @@ export function createSim(options: SimOptions): Sim {
     Stamina,
     Inventory,
     Equipment,
+    Health,
+    DamageResistance,
+    Combat,
+    Hitbox,
   ];
   const world: SimWorld = createWorld({ c });
   const events = new EventBus();
@@ -231,10 +325,16 @@ export function createSim(options: SimOptions): Sim {
       },
       ...options.config?.equipment,
     },
+    combat: { ...DEFAULT_COMBAT, ...options.config?.combat },
   };
   const content = options.content ?? defaultContent();
   const rootRng = createRng(options.seed);
   const physics = new PhysicsWorld(DT);
+  const weapons = createWeaponLookup(
+    content,
+    config.combat.unarmedMoveset,
+    config.equipment.statRules.ATTACK_SPEED.base,
+  );
   const terrain = options.world ? new TerrainQueries(options.world) : null;
   physics.addStaticWorld(
     options.world ? worldColliders(options.world) : (options.staticWorld ?? FLAT_GROUND),
@@ -287,6 +387,7 @@ export function createSim(options: SimOptions): Sim {
       config,
       physics,
       inputQueues,
+      weapons,
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
@@ -336,6 +437,15 @@ export function createSim(options: SimOptions): Sim {
       const visible = equipment.visible(eid);
       if (visible) state.player.equipment = visible;
     }
+    const fight = Combat.state[eid];
+    if (fight && Health.current[eid] !== undefined) {
+      state.combat = {
+        health: Health.current[eid] as number,
+        healthMax: Health.max[eid] as number,
+        action: fight.action,
+        phase: combatPhase(fight),
+      };
+    }
     if (hasComponent(world, eid, WorldItem)) {
       state.item = {
         itemId: WorldItem.itemId[eid] as string,
@@ -343,6 +453,27 @@ export function createSim(options: SimOptions): Sim {
       };
     }
     return state;
+  }
+
+  /** Fighter components' starting values (the components themselves are already added). */
+  function initFighter(
+    eid: number,
+    faction: string,
+    healthMax: number,
+    box: { radius: number; height: number } = PLAYER_HITBOX,
+  ): void {
+    Health.max[eid] = healthMax;
+    Health.current[eid] = healthMax;
+    DamageResistance.armor[eid] = 0;
+    DamageResistance.resist[eid] = { PHYSICAL: 0, FIRE: 0, LIGHT: 0 };
+    Combat.state[eid] = idleCombat();
+    Combat.faction[eid] = faction;
+    Combat.struck[eid] = [];
+    Combat.moves[eid] = neutralModifiers(config.movement.staminaMax);
+    Hitbox.radius[eid] = box.radius;
+    Hitbox.height[eid] = box.height;
+    Stamina.sinceDrain[eid] = 0;
+    Stamina.exhausted[eid] = false;
   }
 
   const sim: Sim = {
@@ -418,6 +549,7 @@ export function createSim(options: SimOptions): Sim {
       Stamina.exhausted[eid] = false;
       Inventory.state[eid] = createInventory(config.inventory.playerSlots);
       equipment.init(eid);
+      initFighter(eid, PLAYER_FACTION, config.combat.playerHealthMax);
       Transform.yaw[eid] = 0;
       setVec3(Velocity, eid, 0, 0, 0);
       Player.playerId[eid] = playerId;
@@ -494,6 +626,7 @@ export function createSim(options: SimOptions): Sim {
         prevButtons: Mover.prevButtons[eid] as number,
         lastSeq: PlayerInput.lastSeq[eid] as number,
         current: PlayerInput.current[eid],
+        combat: copyCombat(Combat.state[eid] as CombatMotion),
       };
     },
 
@@ -513,6 +646,8 @@ export function createSim(options: SimOptions): Sim {
       Mover.prevButtons[eid] = m.prevButtons;
       PlayerInput.lastSeq[eid] = m.lastSeq;
       PlayerInput.current[eid] = m.current;
+      Combat.state[eid] = copyCombat(m.combat);
+      Combat.struck[eid] = [];
       inputQueues.delete(eid);
       physics.setCharacterPosition(eid, { x: m.x, y: m.y, z: m.z });
     },
@@ -558,6 +693,88 @@ export function createSim(options: SimOptions): Sim {
     equipmentSync(playerId) {
       const eid = players.get(playerId);
       return eid === undefined ? undefined : equipment.sync(eid);
+    },
+
+    mirrorEquipment(playerId, state, stats) {
+      const eid = players.get(playerId);
+      if (eid === undefined) return;
+      equipment.mirror(eid, state, stats);
+    },
+
+    spawnCombatant(o) {
+      const eid = addEntity(world);
+      for (const comp of [Kind, Transform, Velocity, CombatProfile, CombatControl]) {
+        addComponent(world, eid, comp);
+      }
+      for (const comp of FIGHTER_COMPONENTS) addComponent(world, eid, comp);
+      Kind.value[eid] = o.kind ?? 'ENEMY';
+      setVec3(Transform, eid, o.position.x, o.position.y, o.position.z);
+      Transform.yaw[eid] = o.yaw ?? 0;
+      setVec3(Velocity, eid, 0, 0, 0);
+      const rules = config.equipment.statRules;
+      const stats = {} as CharacterStats;
+      for (const [stat, rule] of Object.entries(rules) as [
+        keyof CharacterStats,
+        { base: number },
+      ][]) {
+        stats[stat] = o.stats?.[stat] ?? rule.base;
+      }
+      stats.STAMINA_MAX = o.staminaMax ?? config.movement.staminaMax;
+      CombatProfile.stats[eid] = stats;
+      CombatProfile.moveset[eid] = o.moveset ?? config.combat.unarmedMoveset;
+      CombatProfile.attackSpeed[eid] = stats.ATTACK_SPEED;
+      CombatControl.buttons[eid] = 0;
+      CombatControl.moveX[eid] = 0;
+      CombatControl.moveY[eid] = 0;
+      CombatControl.yaw[eid] = o.yaw ?? 0;
+      initFighter(eid, o.faction, o.healthMax, o.hitbox);
+      DamageResistance.armor[eid] = Math.max(0, o.armor ?? 0);
+      for (const type of DAMAGE_TYPES) {
+        (DamageResistance.resist[eid] as Record<DamageType, number>)[type] = o.resist?.[type] ?? 0;
+      }
+      Stamina.max[eid] = stats.STAMINA_MAX;
+      Stamina.current[eid] = stats.STAMINA_MAX;
+      return eid;
+    },
+
+    despawnCombatant(eid) {
+      if (!hasComponent(world, eid, CombatProfile)) return; // players leave by removePlayer
+      for (const store of [
+        Kind,
+        Transform,
+        Velocity,
+        CombatProfile,
+        CombatControl,
+        ...FIGHTER_COMPONENTS,
+      ]) {
+        for (const field of Object.values(store) as unknown[][]) field[eid] = undefined;
+      }
+      removeEntity(world, eid);
+    },
+
+    setCombatantControl(eid, control) {
+      if (!hasComponent(world, eid, CombatControl)) return;
+      CombatControl.buttons[eid] = control.buttons;
+      CombatControl.moveX[eid] = control.moveX ?? 0;
+      CombatControl.moveY[eid] = control.moveY ?? 0;
+      if (control.yaw !== undefined) {
+        CombatControl.yaw[eid] = control.yaw;
+        Transform.yaw[eid] = control.yaw;
+      }
+    },
+
+    getCombatant(eid) {
+      const fight = Combat.state[eid];
+      if (!fight || Health.current[eid] === undefined) return undefined;
+      return {
+        health: Health.current[eid] as number,
+        healthMax: Health.max[eid] as number,
+        stamina: Stamina.current[eid] as number,
+        staminaMax: Stamina.max[eid] as number,
+        action: fight.action,
+        phase: combatPhase(fight),
+        faction: Combat.faction[eid] as string,
+      };
     },
 
     snapshot() {

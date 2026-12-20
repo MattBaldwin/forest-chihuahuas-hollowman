@@ -1,10 +1,12 @@
 import { query } from 'bitecs';
+import { neutralModifiers } from '../combat/combat';
 import { stepMover } from '../movement';
 import { defineSystem } from './types';
 
 /**
  * Turns each player's current input command into look direction, horizontal
- * velocity, jumps, stamina and a movement mode. Runs before physics; the
+ * velocity, jumps, stamina and a movement mode, as changed by the player's stats and combat
+ * action (`Combat.moves`, from combat-control). Runs before physics; the
  * character motor then moves the capsule by the resulting velocity.
  */
 export const playerMovementSystem = defineSystem({
@@ -12,7 +14,7 @@ export const playerMovementSystem = defineSystem({
   stage: 'PRE_PHYSICS',
   order: 0,
   setup: () => (ctx) => {
-    const { PlayerInput, Transform, Velocity, CharacterBody, Look, Mover, Stamina } = ctx.c;
+    const { PlayerInput, Transform, Velocity, CharacterBody, Look, Mover, Stamina, Combat } = ctx.c;
     const config = ctx.config.movement;
     for (const eid of query(ctx.world, [
       PlayerInput,
@@ -42,6 +44,8 @@ export const playerMovementSystem = defineSystem({
         cmd,
         config,
         ctx.dt,
+        // Set by combat-control this tick (stats, attacking, blocking, dodging).
+        Combat.moves[eid] ?? neutralModifiers(Stamina.max[eid] ?? config.staminaMax),
       );
       Velocity.x[eid] = result.vx;
       Velocity.y[eid] = result.vy;

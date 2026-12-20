@@ -1,4 +1,5 @@
 import type { Appearance } from './appearance';
+import type { CombatState } from './combat';
 import type { Phase } from './constants';
 import type { VisibleEquipment } from './equipment';
 import type { WorldItemState } from './inventory';
@@ -63,6 +64,8 @@ export interface EntityState {
   player?: PlayerState;
   /** Set on `ITEM` entities: what is lying there. */
   item?: WorldItemState;
+  /** Set on entities that can fight and be hurt (players, later enemies and chihuahuas). */
+  combat?: CombatState;
 }
 
 export interface WorldSnapshot {
