@@ -47,7 +47,7 @@ export async function createTweakPanel(look: LookSettings) {
   flash.add(look.flashlight, 'intensity', 0, 5000, 10).name('intensity (cd)');
   flash.add(look.flashlight, 'angleDeg', 5, 45, 0.5).name('cone (deg)');
   flash.add(look.flashlight, 'range', 5, 60, 1);
-  flash.add(look.flashlight, 'dust', 0, 1, 0.05).name('dust motes');
+  flash.add(look.flashlight, 'beam', 0, 3, 0.05).name('beam cone');
   const post = gui.addFolder('Post');
   post.add(look.post, 'bloomIntensity', 0, 3, 0.01).name('bloom');
   post.add(look.post, 'bloomThreshold', 0, 3, 0.01).name('bloom threshold');

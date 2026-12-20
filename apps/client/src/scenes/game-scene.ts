@@ -1,14 +1,29 @@
-import { BODY_FRAMES, DEFAULT_APPEARANCE, SERVER_TICK_HZ } from '@fch/protocol';
+import {
+  BODY_FRAMES,
+  DEFAULT_APPEARANCE,
+  type EntityId,
+  INPUT_BUTTON,
+  SERVER_TICK_HZ,
+} from '@fch/protocol';
 import { RingMap, worldColliders } from '@fch/worldgen';
-import { PointLight, Scene } from 'three';
+import { Group, Scene, Vector3 } from 'three';
 import type { GLTF } from '../assets/three-loaders';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
+import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
 import { type ContextGuard, contextGuard, guardedContext } from '../engine/context-loss';
 import { DynamicResolution } from '../engine/dynamic-resolution';
+import { CampfireView } from '../engine/lighting/campfire-view';
+import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
+import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
+import {
+  castPointShadows,
+  type PointSource,
+  SceneLighting,
+} from '../engine/lighting/scene-lighting';
 import { Atmosphere } from '../engine/look/atmosphere';
 import { framePhases } from '../engine/perf/frame-phases';
 import { gameLoadMark } from '../engine/perf/load-marks';
@@ -107,6 +122,23 @@ export function createGameScene({
     await gpu?.live();
   };
   let atmosphere: Atmosphere | null = null;
+  // Campfire, flashlights and lanterns under the preset's light budget (#28).
+  let lighting: SceneLighting | null = null;
+  let campfire: CampfireView | null = null;
+  let campfireMapsHeld = false;
+  let fire: PointSource | null = null;
+  // Each player's flashlight, by view (the drawer's arrays stay the one list of players).
+  const held = new Map<
+    PlayerView,
+    { readonly id: EntityId; readonly flashlight: PlayerFlashlight }
+  >();
+  // The local flashlight's switch. Presentation only until the sim owns light sources and
+  // battery (#32); remote players' flashlights show as on until then.
+  let localFlashlightOn = true;
+  let prevButtons = 0;
+  let time = 0;
+  const aim = new Vector3();
+  const aimPoint = new Vector3();
   // The benchmark's camera and extra load (#156); null in normal play.
   let director: SceneDirector | null = null;
   // Native resolution, dropping only while frames miss the budget (`?dynres=0` pins it, for captures).
@@ -118,7 +150,13 @@ export function createGameScene({
   let firstFrameDrawn = false;
 
   function syncViews({ added, removed }: MirrorChanges) {
-    for (const id of removed) views.remove(id)?.dispose();
+    for (const id of removed) {
+      const view = views.remove(id);
+      if (!view) continue;
+      held.get(view)?.flashlight.dispose();
+      held.delete(view);
+      view.dispose();
+    }
     // Views wait for the rig; load() syncs every entity once it is ready.
     if (!rigs) return;
     for (const id of added) {
@@ -130,6 +168,14 @@ export function createGameScene({
         o.castShadow = true;
         o.receiveShadow = true;
       });
+      // Every player holds a flashlight; only the local one casts shadows. It goes in the hand
+      // before the fog is applied, so the model shares the fogged program the warm-up compiled.
+      if (lighting) {
+        const flashlight = new PlayerFlashlight(lighting, id === session?.welcome?.entityId);
+        flashlight.attach(view.root);
+        held.set(view, { id, flashlight });
+      }
+      castPointShadows(view.root);
       atmosphere?.applyTo(view.root);
       scene.add(view.root);
       views.add(id, view);
@@ -253,9 +299,36 @@ export function createGameScene({
         zones: zoneDefs,
         ringRadius: (x, z) => rings.ringRadius(x, z),
       });
-      // The camp's fire sits at the centre of the rings. Until the campfire exists (#28) it gives
-      // no amber, but the moon's shadows still firm up with distance from it.
-      atmosphere.setFire({ x: 0, y: terrain.heightAt(0, 0), z: 0 }, atmosphere.look.fire.radius, 0);
+      // The camp's fire sits at the centre of the rings. Its light radius is the look's tier 1
+      // value until the sim models fuel and light (#32), which will drive `radius`/`strength`.
+      const fx = new Group();
+      fx.name = 'lighting';
+      scene.add(fx);
+      // No GPU: a single real light, the rest fakes (ADR 0021). Runs that stand in for a GPU on
+      // a software rasterizer keep the preset's pool: the benchmark and the stats overlay
+      // (`?bench`, `?stats=1`: #156's gate and the captures), and the end-to-end shader test
+      // (`__FCH_FORCE_WARMUP__`).
+      const search = new URLSearchParams(location.search);
+      const gpuPath =
+        search.has('bench') ||
+        search.get('stats') === '1' ||
+        (DEBUG_HANDLES &&
+          (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__ === true) ||
+        !isSoftwareRenderer(renderer.three);
+      lighting = new SceneLighting(fx, {
+        quality,
+        groundAt: (x, z) => terrain.heightAt(x, z),
+        budget: gpuPath ? undefined : SOFTWARE_LIGHT_BUDGET,
+        lite: !gpuPath,
+      });
+      const groundY = terrain.heightAt(0, 0);
+      const campfireMaps = await acquireCampfireMaps(assets);
+      campfireMapsHeld = true;
+      campfire = new CampfireView('camp-fire', campfireMaps, gpuPath ? 'FULL' : 'LITE');
+      campfire.root.position.set(0, groundY, 0);
+      scene.add(campfire.root);
+      fire = lighting.addFire({ x: 0, y: groundY + 1.0, z: 0 }, atmosphere.look.fire.radius);
+      atmosphere.setFire({ x: 0, y: groundY, z: 0 }, fire.radius, 1);
       gameLoadMark('scenery');
       await step();
 
@@ -270,9 +343,9 @@ export function createGameScene({
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
       scene.add(lantern.scene);
-      const lanternLight = new PointLight('#ffb15c', 4, 8, 2);
-      lanternLight.position.set(1.5, terrain.heightAt(1.5, -1.5) + 2.2, -0.9);
-      scene.add(lanternLight);
+      // The lantern's light hangs from the post's arm (offset in the model's own units).
+      lantern.scene.updateMatrixWorld(true);
+      lighting.attach(lantern.scene, 'LANTERN', { offset: { x: 0, y: 2.2 / 0.12, z: 0.6 / 0.12 } });
 
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
@@ -319,19 +392,26 @@ export function createGameScene({
       let warm: Awaited<ReturnType<typeof warmShaders>> | null = null;
       try {
         if (warmUp) {
-          // `compileAsync` polls each program until it links, and a lost context never answers,
-          // so the warm-up is raced against the context not coming back (#177).
-          const guard = gpu;
-          const warming = warmShaders(renderer.three, scene, camera.camera, {
-            extras: standIns.map((v) => v.root),
-            // Not after the load gave up: the scene is unloaded by then.
-            renderFrame: () => {
-              if (!guard?.failed) look.render(0);
-            },
-            target: look.post.sceneTarget,
-            pause: step,
-          });
-          warm = await (guard ? guard.race(warming) : warming);
+          // Beams, their fake pools and SceneLighting's spare flashlight are hidden until needed
+          // (players usually arrive after this): show them so they never compile mid-play.
+          const hideBeams = lighting.revealForWarmUp();
+          try {
+            // `compileAsync` polls each program until it links, and a lost context never answers,
+            // so the warm-up is raced against the context not coming back (#177).
+            const guard = gpu;
+            const warming = warmShaders(renderer.three, scene, camera.camera, {
+              extras: standIns.map((v) => v.root),
+              // Not after the load gave up: the scene is unloaded by then.
+              renderFrame: () => {
+                if (!guard?.failed) look.render(0);
+              },
+              target: look.post.sceneTarget,
+              pause: step,
+            });
+            warm = await (guard ? guard.race(warming) : warming);
+          } finally {
+            hideBeams();
+          }
         }
       } finally {
         for (const v of standIns) v.dispose();
@@ -366,8 +446,15 @@ export function createGameScene({
       // Snapshots that queued up since the last frame are reconciled once, against the newest.
       session.reconcilePending();
       const ticks = Math.min(clock.advance(dt), 5);
-      for (let i = 0; i < ticks; i++) session.sendInput(input.sample(session.mirror.tick + 1));
+      for (let i = 0; i < ticks; i++) {
+        const cmd = input.sample(session.mirror.tick + 1);
+        const pressed = cmd.buttons & ~prevButtons;
+        if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
+        prevButtons = cmd.buttons;
+        session.sendInput(cmd);
+      }
       framePhases.end('sim');
+      time += dt;
 
       // The local player is drawn from prediction (immediate); everyone else is interpolated.
       const local = views.draw(session, clock.alpha, dt);
@@ -381,11 +468,46 @@ export function createGameScene({
         cameraInput.side = shoulder;
         camera.update(cameraInput, dt);
       }
+      // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
+      // compare the brightness of two frames: the fire's flicker and flames pinned to one moment,
+      // and other players' flashlights (always on until #32) off.
+      const steady =
+        DEBUG_HANDLES &&
+        (window as { __FCH_STEADY_LIGHTS__?: boolean }).__FCH_STEADY_LIGHTS__ === true;
+      // Flashlights after the views are posed and the camera has moved (the local aim uses it).
+      // The drawer's own array and Map lookups, so nothing is allocated per frame.
+      const drawn = views.values();
+      for (let i = 0; i < drawn.length; i++) {
+        const view = drawn[i]!;
+        const h = held.get(view);
+        if (!h) continue;
+        const yaw = view.root.rotation.y;
+        if (h.id === session.welcome?.entityId) {
+          // The local beam points at what the crosshair is on (20 m out along the view).
+          h.flashlight.on = localFlashlightOn;
+          camera.camera.getWorldDirection(aimPoint);
+          aimPoint.multiplyScalar(20).add(camera.camera.position);
+          aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
+          if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
+            aimFromYawPitch(yaw, input.state.look.pitch, aim);
+        } else {
+          if (DEBUG_HANDLES) h.flashlight.on = !steady;
+          aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
+        }
+        h.flashlight.update(view.root, aim, yaw, dt);
+      }
       const directed = director?.frame(dt, camera.camera);
       if (directed) focus = directed;
       const eye = camera.camera.position;
       vegetation?.update(eye);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
+      if (lighting && atmosphere && fire && campfire) {
+        fire.radius = atmosphere.look.fire.radius;
+        const lightTime = steady ? 0 : time;
+        lighting.update(atmosphere.look, lightTime, camera.camera.position);
+        campfire.update(lightTime, fire.level, renderer.three.getPixelRatio());
+        atmosphere.setFire(fire.position, fire.radius, fire.level);
+      }
       if (atmosphere) {
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
         atmosphere.render(dt);
@@ -413,6 +535,18 @@ export function createGameScene({
       closeGame();
       session = null;
       views.clear((view) => view.dispose());
+      for (const h of held.values()) h.flashlight.dispose();
+      held.clear();
+      campfire?.dispose();
+      campfire = null;
+      lighting?.dispose();
+      lighting = null;
+      fire = null;
+      time = 0;
+      prevButtons = 0;
+      localFlashlightOn = true;
+      if (campfireMapsHeld) releaseCampfireMaps(assets);
+      campfireMapsHeld = false;
       if (holdsAssets) {
         assets.release(LANTERN);
         releasePlayerRigs(assets);

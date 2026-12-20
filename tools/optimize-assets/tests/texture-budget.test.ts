@@ -56,6 +56,8 @@ describe('texture budgets', () => {
     expect(textureBudget('core/models/lantern.glb').maxEdge).toBe(512);
     expect(textureBudget('core/models/player-male.glb').maxEdge).toBe(1024);
     expect(textureBudget('core/textures/moon.ktx2').maxEdge).toBe(1024);
+    expect(textureBudget('core/textures/props/bark-diff.jpg').maxEdge).toBe(512);
+    expect(textureBudget('core/textures/props/bark-diff.ktx2').maxTexels).toBe(512 * 512);
   });
 
   it('reads KTX2 sizes and GLB images', () => {

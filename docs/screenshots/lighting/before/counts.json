@@ -1,0 +1,72 @@
+{
+  "game-camp-low": {
+    "overlay": "145 draw calls · 200,390 tris · 16 shader programs · LOW · GAME",
+    "afterFlashlightOff": "155 draw calls · 206,280 tris · 16 shader programs · LOW · GAME",
+    "afterFlashlightOn": "146 draw calls · 202,870 tris · 16 shader programs · LOW · GAME"
+  },
+  "game-camp-medium": {
+    "overlay": "331 draw calls · 405,839 tris · 24 shader programs · MEDIUM · GAME",
+    "afterFlashlightOff": "321 draw calls · 399,949 tris · 24 shader programs · MEDIUM · GAME",
+    "afterFlashlightOn": "300 draw calls · 386,209 tris · 24 shader programs · MEDIUM · GAME"
+  },
+  "game-camp-high": {
+    "overlay": "355 draw calls · 584,245 tris · 24 shader programs · HIGH · GAME",
+    "afterFlashlightOff": "351 draw calls · 580,579 tris · 24 shader programs · HIGH · GAME",
+    "afterFlashlightOn": "331 draw calls · 568,659 tris · 24 shader programs · HIGH · GAME"
+  },
+  "game-camp-ultra": {
+    "overlay": "351 draw calls · 765,485 tris · 24 shader programs · ULTRA · GAME",
+    "afterFlashlightOff": "351 draw calls · 765,485 tris · 24 shader programs · ULTRA · GAME",
+    "afterFlashlightOn": "333 draw calls · 755,791 tris · 24 shader programs · ULTRA · GAME"
+  },
+  "fire-medium": {
+    "calls": 279,
+    "triangles": 2028275,
+    "programs": 32
+  },
+  "fire-high": {
+    "calls": 279,
+    "triangles": 2028275,
+    "programs": 32
+  },
+  "beam-masculine": {
+    "calls": 279,
+    "triangles": 2240447,
+    "programs": 32
+  },
+  "held-close-masculine": {
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
+  },
+  "held-mid-masculine": {
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
+  },
+  "held-walk-masculine": {
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
+  },
+  "beam-feminine": {
+    "calls": 279,
+    "triangles": 2240447,
+    "programs": 32
+  },
+  "held-close-feminine": {
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
+  },
+  "held-mid-feminine": {
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
+  },
+  "held-walk-feminine": {
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
+  }
+}
