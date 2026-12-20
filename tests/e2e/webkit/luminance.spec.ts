@@ -21,7 +21,10 @@ test.use({ ...iPhone, viewport: { width: 390, height: 664 } });
 const MIN_LUMA = { DAY: 40, NIGHT: 12 } as const;
 
 async function startSinglePlayer(page: Page, query: string): Promise<void> {
-  await page.goto(`./?debug=gl${query}`);
+  // `dynres=0.6` pins Medium's dynamic-resolution floor, where a phone's 30 fps touch target
+  // takes it (#198). It is the same pipeline (MSAA, bloom, half float) with fewer pixels, so the
+  // runner's software GL loads and draws it in time.
+  await page.goto(`./?debug=gl&dynres=0.6${query}`);
   await page.getByTestId('age-confirm').tap();
   await page.getByTestId('menu-single-player').tap();
   await expect(page.getByTestId('game-hud')).toBeVisible();
