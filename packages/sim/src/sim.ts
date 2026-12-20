@@ -35,6 +35,7 @@ import { DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { PhysicsWorld } from './physics/physics-world';
 import { initPhysics } from './physics/rapier';
 import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
+import type { SimProfiler } from './profiling';
 import { SYSTEMS } from './systems';
 import {
   sortSystems,
@@ -68,6 +69,11 @@ export interface SimOptions {
   };
   /** Validated game content. Defaults to every definition in `@fch/content`. */
   content?: ContentRegistry;
+  /**
+   * Time each system on every tick (#156). Optional and observational: it never changes what a
+   * tick does. Without it, `tickOnce()` takes no timings at all.
+   */
+  profiler?: SimProfiler;
 }
 
 /** Load the physics WASM. Await once per process / worker before calling `createSim()`. */
@@ -263,6 +269,8 @@ export function createSim(options: SimOptions): Sim {
   const intentHandlers: IntentHandlers = { ...inventory.intents, ...equipment.intents };
   let accumulator = 0;
   const phase: Phase = 'DAY';
+  const profiler = options.profiler;
+  const systemNames = systems.map((s) => s.name);
 
   function tickOnce(): void {
     tick += 1;
@@ -277,7 +285,20 @@ export function createSim(options: SimOptions): Sim {
       physics,
       inputQueues,
     };
-    for (const run of runners) run(ctx);
+    if (!profiler || profiler.enabled === false) {
+      for (const run of runners) run(ctx);
+      return;
+    }
+    // Same runners in the same order, with a clock read around each one.
+    const start = profiler.now();
+    let before = start;
+    for (let i = 0; i < runners.length; i++) {
+      (runners[i] as (ctx: SimContext) => void)(ctx);
+      const after = profiler.now();
+      profiler.system(systemNames[i] as string, after - before);
+      before = after;
+    }
+    profiler.tick(before - start);
   }
 
   function snapshotEntity(eid: number): EntityState {
@@ -329,7 +350,7 @@ export function createSim(options: SimOptions): Sim {
     config,
     terrain,
     zoneAt: (position) => terrain?.zoneAt(position.x, position.z) ?? null,
-    systemNames: systems.map((s) => s.name),
+    systemNames,
     get tick() {
       return tick;
     },

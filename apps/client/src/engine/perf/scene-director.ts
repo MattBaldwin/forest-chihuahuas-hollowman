@@ -1,0 +1,39 @@
+import type { Object3D, PerspectiveCamera, Scene } from 'three';
+import type { WorldData } from '@fch/worldgen';
+
+/** What the game scene hands a director once its world is built. */
+export interface DirectorContext {
+  readonly scene: Scene;
+  readonly world: WorldData;
+  heightAt(x: number, z: number): number;
+  /** Give `root`'s materials the zone fog, as the scene does for its own objects. */
+  applyLook(root: Object3D): void;
+  /** The player characters' roots (positions are current after each frame's update). */
+  players(): Iterable<Object3D>;
+}
+
+/**
+ * Takes over the game scene's camera and adds load to it (the benchmark, #156). The game scene
+ * calls the registered director, if any, at load, every frame after its own camera update, and
+ * at unload. No director is registered in normal play, so the game is unchanged.
+ */
+export interface SceneDirector {
+  load(ctx: DirectorContext): void;
+  /**
+   * Called after the game camera has updated; may move it. Returns where the zone air should
+   * follow (the camera, when flying away from the player), or null to keep the player.
+   */
+  frame(dt: number, camera: PerspectiveCamera): { x: number; z: number } | null;
+  unload(): void;
+}
+
+let current: SceneDirector | null = null;
+
+export const sceneDirector = {
+  set(director: SceneDirector | null): void {
+    current = director;
+  },
+  get(): SceneDirector | null {
+    return current;
+  },
+};

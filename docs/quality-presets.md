@@ -58,7 +58,8 @@ These numbers have not yet been measured on the reference hardware (an M1 or Iri
 headless CI browser renders with SwiftShader on the CPU, so its frame times say nothing about a
 GPU. Use the stats overlay (`?stats=1` or **F3**) in the game or in `/lookdev?quality=…` on the
 reference laptop; the documented perf test (bible → Success criteria) is where the budget gets
-signed off.
+signed off. The per-preset budgets, the overlay's colours, the hands-free benchmark (`?bench=1`)
+and the CI gates are in [`performance.md`](performance.md).
 
 ## Atmosphere
 
