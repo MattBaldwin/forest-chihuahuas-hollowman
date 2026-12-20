@@ -722,7 +722,12 @@ function SlotCell({
     >
       {stack ? (
         <>
-          <ItemIcon def={def} size={34} className={styles.itemIcon} fluid />
+          <ItemIcon
+            def={def}
+            size={34}
+            className={showName ? `${styles.itemIcon} ${styles.itemIconLabelled}` : styles.itemIcon}
+            fluid
+          />
           {showName && <span className={styles.itemName}>{name}</span>}
           {stack.count > 1 && <span className={styles.count}>{stack.count}</span>}
         </>

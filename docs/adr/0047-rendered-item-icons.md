@@ -42,8 +42,9 @@ build, icon })`. `items/registry.ts` finds them with `import.meta.glob`; adding 
    It is composited on a dark vignette that fades to transparent inside the cell, so it sits in
    any rarity frame.
 4. **A 2048×512 WebP atlas (about 240 KB) plus a JSON index**, committed in
-   `apps/client/src/items/icons/`. Cells are 256 px. A pack cell draws its icon at 86% of the cell's width (46–124 CSS px), so
-   the item fills about three quarters of the cell. 256 px covers a phone's cells at DPR 3. The inventory's `ItemIcon` draws its cell as a CSS
+   `apps/client/src/items/icons/`. Cells are 256 px. A labelled pack cell keeps a band of about a quarter of its height for the item's
+   name and fits the icon in the area above it (74% of the cell's height), so the item never sits
+   under the label's glyphs. An unlabelled cell draws its icon at 86% of its width. 256 px covers a phone's cells at DPR 3. The inventory's `ItemIcon` draws its cell as a CSS
    background in percentages, so CSS sizes the icon to its cell. It falls back to the item's
    line icon when the atlas lacks the item. The atlas is preloaded with single-player warm-up.
 5. **Staleness is a test failure.** The JSON stores, per icon, a hash of every input: the model

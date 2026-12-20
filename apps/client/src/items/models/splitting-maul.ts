@@ -18,8 +18,8 @@ const HEAD_Y = 0.325;
 /** Half the poll's thickness (x). */
 const POLL_HALF = 0.03;
 /** z where the cheeks start to taper toward the edge, and the edge itself. */
-const TAPER_FROM = -0.005;
-const EDGE = 0.13;
+const TAPER_FROM = -0.022;
+const EDGE = 0.135;
 /** The head drawn a little heavy, as icons do, so its mass reads at phone size. */
 const HEAD_SCALE = 1.3;
 
@@ -32,17 +32,30 @@ function profile(): Shape {
       pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
     }
   };
-  const h = 0.036; // half the body's height
-  const e = 0.042; // half the edge's height: barely flared, unlike an axe
-  // Underside, poll to blade, then the curved edge, then the top back to the long sledge poll.
-  add([-0.09, -h], [0.04, -h], 12);
-  add([0.04, -h], [EDGE - 0.004, -e], 8);
+  const h = 0.035; // half the poll's height
+  const waist = 0.029; // half the height at the eye
+  const e = 0.058; // half the edge's height: an axe's flared bit
+  const flareFrom = 0.025;
+  const flareTo = EDGE - 0.004;
+  const bit = (z: number) => waist + (e - waist) * ((z - flareFrom) / (flareTo - flareFrom)) ** 2;
+  // Underside: the square sledge poll, a slight waist at the eye, then the flared bit.
+  add([-0.09, -h], [-0.02, -h], 8);
+  add([-0.02, -h], [flareFrom, -waist], 6);
+  for (let k = 0; k < 14; k++) {
+    const z = flareFrom + ((flareTo - flareFrom) * k) / 14;
+    pts.push([z, -bit(z)]);
+  }
+  // The curved cutting edge.
   for (let k = 0; k <= 12; k++) {
     const a = -Math.PI / 2 + (k / 12) * Math.PI;
-    pts.push([EDGE - 0.004 + Math.cos(a) * 0.006, Math.sin(a) * e]);
+    pts.push([flareTo + Math.cos(a) * 0.007, Math.sin(a) * e]);
   }
-  add([EDGE - 0.004, e], [0.04, h], 8);
-  add([0.04, h], [-0.09, h], 12);
+  for (let k = 13; k >= 1; k--) {
+    const z = flareFrom + ((flareTo - flareFrom) * k) / 14;
+    pts.push([z, bit(z)]);
+  }
+  add([flareFrom, waist], [-0.02, h], 6);
+  add([-0.02, h], [-0.09, h], 8);
   add([-0.09, h], [-0.09, -h], 6);
   return new Shape(pts.map(([z, y]) => new Vector2(z, y)));
 }
@@ -51,12 +64,12 @@ function profile(): Shape {
 function halfThickness(z: number): number {
   if (z <= TAPER_FROM) return POLL_HALF;
   // The cheeks taper to a short, steeper ground bevel along the edge.
-  const BEVEL_FROM = EDGE - 0.022;
+  const BEVEL_FROM = EDGE - 0.03;
   const cheek = (zz: number) =>
-    POLL_HALF + ((0.009 - POLL_HALF) * (zz - TAPER_FROM)) / (BEVEL_FROM - TAPER_FROM);
+    POLL_HALF + ((0.007 - POLL_HALF) * (zz - TAPER_FROM)) / (BEVEL_FROM - TAPER_FROM);
   if (z <= BEVEL_FROM) return cheek(z);
   const t = Math.min(1, (z - BEVEL_FROM) / (EDGE - BEVEL_FROM));
-  return 0.009 * (1 - t) + 0.0012 * t;
+  return 0.007 * (1 - t) + 0.0008 * t;
 }
 
 export default defineItemModel({
@@ -76,7 +89,7 @@ export default defineItemModel({
       bevelSegments: 4,
       curveSegments: 8,
     });
-    const head = new TessellateModifier(0.006, 8).modify(extruded);
+    const head = new TessellateModifier(0.0025, 14).modify(extruded);
     deform(head, (p) => {
       // Extruded (z, y, w) → world (x = across, y, z = toward the edge).
       const z = p.x;
@@ -87,20 +100,20 @@ export default defineItemModel({
         .setY(HEAD_Y + p.y * HEAD_SCALE);
     });
     // Forging: hammer marks on the cheeks.
-    displace(head, (p) => 0.0005 * fbm3(p.x * 200, p.y * 200, p.z * 200, 3, 41));
+    displace(head, (p) => 0.0003 * fbm3(p.x * 90, p.y * 90, p.z * 90, 3, 41));
     smoothNormals(head);
     // Black forge scale on the body, bright steel where the edge is ground and the poll is struck.
     paint(head, (p) => {
       const scale = 0.5 + 0.5 * fbm3(p.x * 90, p.y * 90, p.z * 90, 3, 42);
       const z = p.z / HEAD_SCALE;
-      const ground = Math.min(1, Math.max(0, (z - (EDGE - 0.026)) / 0.006));
-      const struck = Math.min(1, Math.max(0, (-0.084 - z) / 0.006));
-      const base = 0.34 + 0.22 * scale;
+      const ground = Math.min(1, Math.max(0, (z - (EDGE - 0.034)) / 0.006));
+      const struck = Math.min(1, Math.max(0, (-0.085 - z) / 0.005));
+      const base = 0.42 + 0.22 * scale;
       const k = base + (1 - base) * Math.max(ground, struck);
       return [k, k * 0.98, k * 0.96];
     });
     const steel = new MeshStandardMaterial({
-      color: 0x7d868e,
+      color: 0x8f98a0,
       metalness: 0.7,
       roughness: 0.42,
       vertexColors: true,
@@ -136,5 +149,5 @@ export default defineItemModel({
     root.add(new Mesh(haft, hickory));
     return root;
   },
-  icon: { yaw: 40, pitch: 55, roll: -38, zoom: 1 },
+  icon: { yaw: 75, pitch: 60, roll: 25, zoom: 1 },
 });
