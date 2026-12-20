@@ -1,4 +1,10 @@
-import { DoubleSide, type Material, MeshStandardMaterial, type WebGLRenderer } from 'three';
+import {
+  DoubleSide,
+  type Material,
+  MeshStandardMaterial,
+  ShaderChunk,
+  type WebGLRenderer,
+} from 'three';
 import { barkMaps, cardAtlas, groundMaps, stoneMaps } from './textures';
 
 /**
@@ -82,9 +88,56 @@ export function createGroundMaterial(renderer?: WebGLRenderer): MeshStandardMate
     roughnessMap: maps.roughnessMap,
     roughness: 1,
   });
+  antiTile(material);
   // Dispose the generated maps with the material.
   material.addEventListener('dispose', () => {
     for (const t of [maps.map, maps.normalMap, maps.roughnessMap]) t.dispose();
   });
   return material;
+}
+
+/**
+ * Hide the forest floor's tiling: every map is sampled twice (the second at another scale and
+ * rotation) and the two are blended by a low-frequency mask in world space, so no repeat shows at
+ * mid-distance. Same textures, two extra lookups per map.
+ */
+function antiTile(material: MeshStandardMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        vec2 fchUv2(vec2 uv) {
+          return mat2(0.799, -0.602, 0.602, 0.799) * uv * 0.613 + vec2(0.37, 0.71);
+        }
+        float fchMask(vec2 uv) {
+          // uv is metres / tile; a slow, wandering blend between the two samples.
+          float a = sin(uv.x * 0.37 + sin(uv.y * 0.23) * 2.1);
+          float b = sin(uv.y * 0.41 - sin(uv.x * 0.19) * 1.7);
+          return smoothstep(-0.45, 0.45, a * 0.6 + b * 0.4);
+        }
+        vec4 fchSample(sampler2D tex, vec2 uv) {
+          return mix(texture2D(tex, uv), texture2D(tex, fchUv2(uv)), fchMask(uv));
+        }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'fchSample( map, vMapUv )'),
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        ShaderChunk.roughnessmap_fragment.replace(
+          'texture2D( roughnessMap, vRoughnessMapUv )',
+          'fchSample( roughnessMap, vRoughnessMapUv )',
+        ),
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        ShaderChunk.normal_fragment_maps.replaceAll(
+          'texture2D( normalMap, vNormalMapUv )',
+          'fchSample( normalMap, vNormalMapUv )',
+        ),
+      );
+  };
+  material.customProgramCacheKey = () => 'fch-anti-tile';
 }

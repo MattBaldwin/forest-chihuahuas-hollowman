@@ -313,34 +313,45 @@ function buildCardAtlas(size = 1024): Texture {
     blades.stroke(mx, my, mx + lean * 0.8, 0.06 + h, 0.004, 0.6 + r(i, 11) * 0.3);
   }
   const bare = new CellPainter(data, size, CARD.TWIGS);
-  // A bare twig spray: a stem forking into finer, kinked twigs with buds (late autumn, leafless).
-  const branch = (x: number, y: number, ang: number, len: number, r: number, depth: number) => {
+  // Bare late-autumn twigs: a thin stem that forks two or three times into finer, slightly kinked
+  // twigs. Sparse, so the sky shows through; no buds or leaves (clinging leaves are their own cards).
+  const twig = (
+    x: number,
+    y: number,
+    ang: number,
+    len: number,
+    r: number,
+    depth: number,
+    id: number,
+  ) => {
     let cx = x;
     let cy = y;
     let a = ang;
-    const steps = 3;
+    const steps = 4;
     for (let k = 0; k < steps; k++) {
-      a += (hash(depth, k + Math.round(x * 997 + y * 389), 61) - 0.5) * 0.5;
+      a += (hash(id, k, 61) - 0.5) * 0.35;
       const nx = cx + Math.cos(a) * (len / steps) * 2;
       const ny = cy + Math.sin(a) * (len / steps);
-      bare.stroke(cx, cy, nx, ny, r * (1 - k * 0.2), 0.62);
+      const taper = 1 - (k + 1) / (steps + 1);
+      bare.stroke(cx, cy, nx, ny, Math.max(0.0035, r * (0.45 + 0.55 * taper)), 0.42);
       cx = nx;
       cy = ny;
-      if (depth > 0 && k < steps - 1) {
-        const side = hash(depth, k, Math.round(cx * 1013)) < 0.5 ? -1 : 1;
-        branch(
+      // One fork partway along, alternating sides.
+      if (depth > 0 && (k === 1 || (k === 2 && hash(id, 9, 3) < 0.5))) {
+        const side = (id + k) % 2 ? 1 : -1;
+        twig(
           cx,
           cy,
-          a + side * (0.45 + hash(k, depth, 7) * 0.35),
+          a + side * (0.5 + hash(id, k, 7) * 0.3),
           len * 0.55,
           r * 0.6,
           depth - 1,
+          id * 7 + k + 1,
         );
       }
     }
-    bare.stroke(cx, cy, cx, cy, r * 1.4, 0.5);
   };
-  branch(0.5, 0.04, Math.PI / 2, 0.9, 0.04, 3);
+  twig(0.5, 0.04, Math.PI / 2, 0.9, 0.012, 2, 1);
   return makeTexture(data, size, true, false);
 }
 
@@ -367,32 +378,33 @@ function buildGroundMaps(size = 1024): GroundMaps {
       const soil = fbm(u, v, 16, 16, 71, 4);
       const i = y * size + x;
       height[i] = soil * 0.25;
-      const l = 0.4 + soil * 0.18;
+      const l = 0.34 + soil * 0.12;
       col[i * 3] = l;
-      col[i * 3 + 1] = l * 0.92;
-      col[i * 3 + 2] = l * 0.85;
+      col[i * 3 + 1] = l * 0.9;
+      col[i * 3 + 2] = l * 0.82;
     }
   }
   // Leaf hues: tan, russet, grey-brown and a few darker, wet ones (before the vertex tint).
+  // Damp umber and brown, desaturated; only a few leaves catch a paler highlight.
   const hues: [number, number, number][] = [
-    [1, 0.86, 0.66],
-    [1, 0.74, 0.55],
-    [0.86, 0.8, 0.72],
-    [0.95, 0.68, 0.5],
-    [0.6, 0.54, 0.46],
+    [0.62, 0.5, 0.4],
+    [0.58, 0.44, 0.34],
+    [0.5, 0.44, 0.38],
+    [0.66, 0.5, 0.38],
+    [0.42, 0.36, 0.3],
   ];
   const leaves = Math.round((size * size) / 450);
   for (let k = 0; k < leaves; k++) {
     const cx = hash(k, 1, 83) * size;
     const cy = hash(k, 2, 83) * size;
     // Leaves drift into clumps with bare soil and needles between.
-    if (fbm(cx / size, cy / size, 4, 4, 97, 2) < 0.3 + hash(k, 10, 83) * 0.14) continue;
+    if (fbm(cx / size, cy / size, 4, 4, 97, 2) < 0.18 + hash(k, 10, 83) * 0.12) continue;
     const len = size * (0.012 + Math.pow(hash(k, 3, 83), 2) * 0.045);
     const wid = len * (0.35 + hash(k, 4, 83) * 0.3);
     const ang = hash(k, 5, 83) * Math.PI * 2;
     const lobes = 2 + Math.floor(hash(k, 6, 83) * 3);
     const hue = hues[Math.floor(hash(k, 7, 83) * hues.length)]!;
-    const bright = 0.62 + hash(k, 8, 83) * 0.3;
+    const bright = hash(k, 8, 83) < 0.04 ? 1.05 : 0.66 + hash(k, 8, 83) * 0.18;
     const layer = 0.3 + (k / leaves) * 0.6;
     const curl = hash(k, 9, 83) * 0.25;
     const ca = Math.cos(ang);
@@ -415,7 +427,7 @@ function buildGroundMaps(size = 1024): GroundMaps {
         const vein = Math.abs(ly) < 0.06 ? 0.75 : 1;
         const shadeL = bright * vein * (0.85 + 0.15 * (1 - Math.abs(ly)));
         for (let c = 0; c < 3; c++)
-          col[i * 3 + c] = col[i * 3 + c]! * (1 - cover) + hue[c]! * shadeL * 0.6 * cover;
+          col[i * 3 + c] = col[i * 3 + c]! * (1 - cover) + hue[c]! * shadeL * cover;
         const h = layer + curl * Math.abs(ly) + (1 - Math.abs(ly)) * 0.04;
         height[i] = height[i]! * (1 - cover) + h * cover;
         rough[i] = rough[i]! * (1 - cover) + 0.78 * cover;
@@ -442,7 +454,7 @@ function buildGroundMaps(size = 1024): GroundMaps {
   const albedo = new Uint8Array(n * 4);
   const roughness = new Uint8Array(n * 4);
   for (let i = 0; i < n; i++) {
-    for (let c = 0; c < 3; c++) albedo[i * 4 + c] = Math.min(255, col[i * 3 + c]! * 1.45 * 255);
+    for (let c = 0; c < 3; c++) albedo[i * 4 + c] = Math.min(255, col[i * 3 + c]! * 1.15 * 255);
     albedo[i * 4 + 3] = 255;
     // three.js reads roughness from the green channel.
     roughness[i * 4 + 1] = rough[i]! * 255;

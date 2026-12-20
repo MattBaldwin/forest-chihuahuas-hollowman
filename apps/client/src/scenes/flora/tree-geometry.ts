@@ -94,21 +94,36 @@ function limb(
   const len = dir.length();
   dir.normalize();
   const out = new Vector3(dir.x, 0, dir.z).normalize();
-  const mid = from
-    .clone()
-    .lerp(to, 0.45)
-    .addScaledVector(UP, len * 0.08);
-  const tip = to
-    .clone()
-    .addScaledVector(dir, len * 0.22)
-    .addScaledVector(UP, -len * 0.03);
-  const path = [from, mid, to, tip];
-  b.tube(path, [r, r * 0.6, r * 0.35, r * 0.12], opts.sides, bark);
-  const twigBark = shade(bark, 0.5);
+  const side = new Vector3(-out.z, 0, out.x);
+  // A gently curving, unevenly tapering limb: it arches up, wanders sideways and kinks a little,
+  // instead of straight segments meeting at sharp angles.
+  const arch = len * rng.float(0.05, 0.12);
+  const wander = len * rng.float(-0.06, 0.06);
+  const n = opts.sides > 3 ? 6 : 4;
+  const path: Vector3[] = [];
+  const radii: number[] = [];
+  const falloff = rng.float(0.75, 1.25);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    const reach = t * 1.22; // the tip runs on a little past `to`
+    const p = from.clone().lerp(to, reach);
+    p.addScaledVector(UP, Math.sin(Math.min(1, t * 1.1) * Math.PI) * arch - t * t * len * 0.05);
+    p.addScaledVector(side, Math.sin(t * Math.PI) * wander);
+    if (i > 0 && i < n)
+      p.add(
+        new Vector3(rng.float(-1, 1), rng.float(-1, 1), rng.float(-1, 1)).multiplyScalar(
+          len * 0.015,
+        ),
+      );
+    path.push(p);
+    radii.push(r * Math.max(0.1, Math.pow(1 - t * 0.88, falloff)));
+  }
+  b.tube(path, radii, opts.sides, bark);
+  const twigBark = shade(bark, -0.2);
   for (let k = 0; k < opts.branches; k++) {
-    const at = rng.float(0.45, 0.95);
-    const seg = at < 0.7 ? 1 : 2;
-    const base = (path[seg] as Vector3).clone().lerp(path[seg + 1] as Vector3, rng.float(0, 1));
+    const at = rng.float(0.4, 0.85) * (path.length - 1);
+    const seg = Math.min(path.length - 2, Math.floor(at));
+    const base = (path[seg] as Vector3).clone().lerp(path[seg + 1] as Vector3, at - seg);
     const bdir = new Vector3(
       out.x + rng.float(-0.9, 0.9),
       rng.float(0.2, 0.9),
@@ -132,13 +147,13 @@ function limb(
       const te = tb.clone().addScaledVector(tdir, blen * rng.float(0.35, 0.6));
       b.tube([tb, te], [br * 0.35, br * 0.1], 3, twigBark);
       if (opts.leaves && rng.next() < opts.leaves.chance)
-        deadLeaves(b, te, blen * 0.12, opts.leaves.color, rng);
+        deadLeaves(b, te, blen * 0.07, opts.leaves.color, rng);
     }
     // The fine, leafless twig spray at the branch's end.
     twigSpray(b, bend.clone().lerp(base, 0.35), bdir, blen * 0.8, twigBark, rng, opts.sides > 3);
   }
   // And at the limb's tip, where a crown's outline is made of twigs.
-  twigSpray(b, to, dir, len * 0.4, twigBark, rng, opts.sides > 3);
+  twigSpray(b, path[path.length - 2]!, dir, len * 0.4, twigBark, rng, opts.sides > 3);
 }
 
 /**
@@ -177,7 +192,7 @@ function twigSpray(
 
 /** A few dead leaves still clinging to a twig end, hanging from their stems. */
 function deadLeaves(b: MeshBuilder, at: Vector3, size: number, color: Color, rng: Rng): void {
-  const count = 2 + rng.int(0, 2);
+  const count = 1 + rng.int(0, 1);
   for (let i = 0; i < count; i++) {
     const c = shade(color, rng.float(-1, 1));
     const o = at
@@ -250,7 +265,7 @@ function hardwood(b: MeshBuilder, s: Species, lod: TreeLod, rng: Rng): void {
           branches: form === 'UPRIGHT' ? 2 : 3,
           twigs: 2,
           leaves: s.colors.leaves
-            ? { color: new Color(s.colors.leaves), chance: Math.min(1, s.leafRetention * 2.2) }
+            ? { color: new Color(s.colors.leaves), chance: Math.min(1, s.leafRetention * 1.1) }
             : null,
         }
       : { sides: 3, branches: 1, twigs: 0, leaves: null };
