@@ -1,5 +1,8 @@
 import {
   Box3,
+  CircleGeometry,
+  CylinderGeometry,
+  DoubleSide,
   CatmullRomCurve3,
   Group,
   Mesh,
@@ -9,7 +12,7 @@ import {
   TubeGeometry,
   Vector3,
 } from 'three';
-import { deform, paint } from '../kit/geometry';
+import { deform, paint, smoothNormals, sweep } from '../kit/geometry';
 import { bakeTransforms } from '../kit/kit';
 import { defineItemModel, surfaceRefs } from '../model';
 
@@ -91,6 +94,55 @@ export default defineItemModel({
     collar.position.copy(rimCentre);
     root.add(collar);
 
+    // The opening itself: a lining wall going down into the dark inside of the boot.
+    const DEEP = 0.045;
+    const lining = new CylinderGeometry(1, 1, DEEP, 48, 8, true);
+    lining.translate(0, -DEEP / 2, 0);
+    paint(lining, (p) => {
+      const k = 0.08 + 0.92 * Math.pow(1 + p.y / DEEP, 2.5);
+      return [k, k, k];
+    });
+    const inside = new Mesh(
+      lining,
+      new MeshStandardMaterial({
+        color: 0x4a3828,
+        roughness: 1,
+        side: DoubleSide,
+        vertexColors: true,
+      }),
+    );
+    inside.scale.set(rimSize.x * 0.46, 1, rimSize.z * 0.46);
+    inside.position.copy(rimCentre).setY(top + 0.001);
+    root.add(inside);
+    const floorDisc = new Mesh(
+      new CircleGeometry(1, 48),
+      new MeshStandardMaterial({ color: 0x050403, roughness: 1 }),
+    );
+    floorDisc.rotation.x = -Math.PI / 2;
+    floorDisc.scale.set(rimSize.x * 0.46, rimSize.z * 0.46, 1);
+    floorDisc.position.copy(rimCentre).setY(top + 0.001 - DEEP);
+    root.add(floorDisc);
+
+    // The tongue: a padded leather flap standing up out of the front of the opening.
+    const tongueBase = new Vector3(rimCentre.x, top - 0.012, rimCentre.z + toe * rimSize.z * 0.3);
+    const tongue = sweep({
+      path: (t) =>
+        tongueBase.clone().add(new Vector3(0, 0.034 * t, toe * (0.004 * t + 0.01 * t * t))),
+      radius: (t) => 0.013 * (t > 0.85 ? Math.sqrt(Math.max(0, 1 - ((t - 0.85) / 0.15) ** 2)) : 1),
+      lengthSegments: 40,
+      radialSegments: 32,
+      uRepeat: 1,
+      vScale: 0.05,
+    });
+    // Flattened front to back into a flap a few millimetres thick.
+    deform(tongue, (p) => {
+      const c = tongueBase.z + toe * (0.004 * ((p.y - tongueBase.y) / 0.034));
+      return p.setZ(c + (p.z - c) * 0.32);
+    });
+    smoothNormals(tongue);
+    paint(tongue, () => [1, 1, 1]);
+    root.add(new Mesh(tongue, boot.material));
+
     // Eyelets and laces, from just in front of the opening down toward the toe.
     const cast = new Raycaster();
     const surface = (x: number, z: number) => {
@@ -162,5 +214,5 @@ export default defineItemModel({
     root.add(laces);
     return root;
   },
-  icon: { yaw: -70, pitch: 30, roll: 0 },
+  icon: { yaw: -40, pitch: 48, roll: 0 },
 });

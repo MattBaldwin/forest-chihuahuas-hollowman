@@ -338,12 +338,18 @@
   color: var(--color-ink);
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 60%));
 }
-/* A rendered icon (ADR 0047) grows with its cell: large on desktop, never under 40 px on a phone. */
+/*
+ * A rendered icon (ADR 0047) grows with its cell, so the item fills about three quarters of it.
+ * Its transparent margins tuck under the name, which is drawn over it.
+ */
 .itemIcon[data-icon='rendered'] {
-  width: clamp(40px, 62%, 88px);
+  width: clamp(46px, 86%, 124px);
+  margin-block: -8px -12px;
   filter: none;
 }
 .itemName {
+  position: relative;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 90%);
   max-width: 100%;
   overflow: hidden;
   font-size: 12px;

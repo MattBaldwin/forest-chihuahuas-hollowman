@@ -75,8 +75,8 @@ describe('item icon atlas', () => {
   });
 
   it('stays small enough for a phone', () => {
-    // Cells hold at least 3× the largest icon the UI draws (48 CSS px) for a sharp DPR 3.
-    expect(ITEM_ICON_ATLAS.cell).toBeGreaterThanOrEqual(144);
+    // A phone's pack cell draws its icon at up to about 64 CSS px: 192 px at DPR 3.
+    expect(ITEM_ICON_ATLAS.cell).toBeGreaterThanOrEqual(192);
     expect(Math.max(ITEM_ICON_ATLAS.width, ITEM_ICON_ATLAS.height)).toBeLessThanOrEqual(4096);
     const file = fileURLToPath(new URL('../src/items/icons/item-icons.webp', import.meta.url));
     expect(readFileSync(file).byteLength).toBeLessThan(512 * 1024);

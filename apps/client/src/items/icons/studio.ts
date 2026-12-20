@@ -39,7 +39,9 @@ import type { IconView } from '../model';
 export const STUDIO_FOV = 24;
 
 /** How much of the frame the model's silhouette fills at zoom 1 (half-extent in NDC). */
-export const STUDIO_FILL = 0.8;
+export const STUDIO_FILL = 0.9;
+/** Radius of the circle every point stays inside, as a multiple of `STUDIO_FILL`. */
+export const STUDIO_CORNER = 0.95;
 
 export interface Studio {
   scene: Scene;
@@ -173,13 +175,23 @@ export function frame(root: Object3D, camera: PerspectiveCamera, fill: number): 
       maxY = Math.max(maxY, v.y);
     }
     const half = Math.max(maxX - minX, maxY - minY) / 2;
+    // Distance of the furthest point from the silhouette's centre: kept inside a circle, so a
+    // long item lying corner to corner leaves the cell's corners (rarity pip, count) clear.
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    let radial = 0;
+    for (const p of pts) {
+      v.copy(p).project(camera);
+      radial = Math.max(radial, Math.hypot(v.x - cx, v.y - cy));
+    }
     // Shift the silhouette's centre onto the view axis, at the object's depth.
     const depth = camera.position.z - root.position.z;
     const tanY = Math.tan(((camera.fov / 2) * Math.PI) / 180);
     root.position.x -= ((minX + maxX) / 2) * depth * tanY;
     root.position.y -= ((minY + maxY) / 2) * depth * tanY;
-    // Move along the view axis so the half-extent becomes `fill` (extent scales as 1/depth).
-    const nextDepth = (depth * half) / fill;
+    // Move along the view axis so the half-extent becomes `fill`, or the furthest point reaches
+    // the circle, whichever is closer (extent scales as 1/depth).
+    const nextDepth = depth * Math.max(half / fill, radial / (fill * STUDIO_CORNER));
     root.position.z = camera.position.z - nextDepth;
     root.updateMatrixWorld(true);
   }

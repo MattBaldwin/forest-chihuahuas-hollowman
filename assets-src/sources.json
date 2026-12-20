@@ -250,56 +250,6 @@
     "sha256": "2b0aa0fcf7ed8363bdb9a7f200c64620780ef3581f44b63cc55ef5f7bc6c6a9c"
   },
   {
-    "path": ".sources/polyhaven/models/wooden_axe_02/wooden_axe_02.gltf",
-    "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/wooden_axe_02/wooden_axe_02_1k.gltf",
-    "sha256": "c89b229b673b10e3e6af575f20478f0071a2a5e0b72d0f75ebac5a7d1f552ebd"
-  },
-  {
-    "path": ".sources/polyhaven/models/wooden_axe_02/textures/wooden_axe_02_nor_gl_1k.jpg",
-    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_axe_02/wooden_axe_02_nor_gl_1k.jpg",
-    "sha256": "dcdffc034434dd640b620b5ef7a9e44992e62b46fd94beb476d32e1b27016ce2"
-  },
-  {
-    "path": ".sources/polyhaven/models/wooden_axe_02/wooden_axe_02.bin",
-    "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/wooden_axe_02/wooden_axe_02.bin",
-    "sha256": "8af8b62e3e36b986cdb510b6e7b3fbcfffe3b030c408d89261351041ab69565f"
-  },
-  {
-    "path": ".sources/polyhaven/models/wooden_axe_02/textures/wooden_axe_02_diff_1k.jpg",
-    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_axe_02/wooden_axe_02_diff_1k.jpg",
-    "sha256": "3e31ee8bd5deb7c059ada8c2943c84af44a03dbf470ec0b02e317d04d6bced40"
-  },
-  {
-    "path": ".sources/polyhaven/models/wooden_axe_02/textures/wooden_axe_02_arm_1k.jpg",
-    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/wooden_axe_02/wooden_axe_02_arm_1k.jpg",
-    "sha256": "135ba6e4d3fa8e0672f78ccea8f740a59e2eee4a6418296bd066dab3d11fce92"
-  },
-  {
-    "path": ".sources/polyhaven/models/can_rusted/can_rusted.gltf",
-    "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/can_rusted/can_rusted_1k.gltf",
-    "sha256": "0014435958bacf2744a4a8e1d6aa180fbd4411533db59e5f80bc7c13bbd235c2"
-  },
-  {
-    "path": ".sources/polyhaven/models/can_rusted/textures/can_rusted_diff_1k.jpg",
-    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/can_rusted/can_rusted_diff_1k.jpg",
-    "sha256": "ed838bd8c1f0bd73d5a2914cebb68b394d97b18e191785f214b919a233b4b246"
-  },
-  {
-    "path": ".sources/polyhaven/models/can_rusted/textures/can_rusted_nor_gl_1k.jpg",
-    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/can_rusted/can_rusted_nor_gl_1k.jpg",
-    "sha256": "f4f049846ec80e39d65b29dee588ea643643e0e3ca12b56d6f6374acffefd366"
-  },
-  {
-    "path": ".sources/polyhaven/models/can_rusted/can_rusted.bin",
-    "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/can_rusted/can_rusted.bin",
-    "sha256": "169b333e0cbbb987f2874fa4d4af1b0d9bc710a39156e0e9b11b3b2283b2ccae"
-  },
-  {
-    "path": ".sources/polyhaven/models/can_rusted/textures/can_rusted_arm_1k.jpg",
-    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/can_rusted/can_rusted_arm_1k.jpg",
-    "sha256": "d1eb839ad1f4c3eca3032de0298176ce5ef7ae49e10cd0c13dd789945ce36849"
-  },
-  {
     "path": ".sources/polyhaven/fabric_leather_02_diff_1k.jpg",
     "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/fabric_leather_02/fabric_leather_02_diff_1k.jpg",
     "sha256": "97ba9480c7619efc9b8c08202c3e3773d1dd532dacce4dfe97f86e95339cf132"

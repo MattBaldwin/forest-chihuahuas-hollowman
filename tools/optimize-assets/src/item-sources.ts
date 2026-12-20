@@ -85,14 +85,6 @@ export const ITEM_MODEL_SOURCES: readonly ItemModelSource[] = [
     size: 0.37,
     keepTextures: false,
   },
-  {
-    name: 'splitting-maul',
-    scan: 'wooden_axe_02',
-    node: 'wooden_axe_02',
-    size: 0.82,
-    keepTextures: true,
-  },
-  { name: 'scrap-metal', scan: 'can_rusted', node: 'can_rusted', size: 0.15, keepTextures: true },
 ];
 
 /** Agent's choice (#194): tiling scans for the procedural item models. */

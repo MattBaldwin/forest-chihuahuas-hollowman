@@ -20,12 +20,15 @@ Poly Haven CC0 photoscans preferred; additive content changes.
 build, icon })`. `items/registry.ts` finds them with `import.meta.glob`; adding an item's model
    is adding a file. `uses` lists every asset ref the model loads, and the kit refuses any other.
 2. **Photoscans where Poly Haven has the object, code where it does not.** Rock, stone, stick,
-   work gloves, hiking boots, splitting maul and scrap metal start from Poly Haven CC0 glTF scans
-   (`pnpm assets:item-sources` cuts out the node, centers and scales it). The kit reshapes some in
-   code (boot shaft and laces, maul wedge, crushed can). The other nine (bone, jacket, cloth,
-   fiber, battery, acorn, marshmallow, torch, firewood) are built in code from a small geometry
-   kit (`items/kit/`: swept tubes, prisms, noise displacement, Laplacian relax, painted canvas
-   textures) and dressed in six scan surfaces (leather, split wood, bark, rust, canvas, bone).
+   work gloves and hiking boots start from Poly Haven CC0 glTF scans (`pnpm assets:item-sources`
+   cuts out the node, centers and scales it). Some are reshaped in code: the boot's shaft,
+   opening, tongue and laces; the gloves' shorter fingers. The other eleven are built in code
+   from a small geometry kit (`items/kit/`: swept tubes, prisms, noise displacement, Laplacian
+   relax, painted canvas textures). They are the bone, jacket, cloth, fiber, battery, acorn,
+   marshmallow, torch, firewood, splitting maul and scrap metal. They are dressed in six scan
+   surfaces: leather, split wood, bark, rust, canvas and bone. A scan whose silhouette is the
+   wrong object stays out, even if it is close: an axe is not a maul, and a labelled can is
+   not scrap steel.
    They live in a new lazy `items` asset bundle, about 4.6 MB, which is never loaded before
    first play.
 3. **One studio, rendered at build time.** `pnpm --filter @fch/client item-icons:render` serves
@@ -33,12 +36,14 @@ build, icon })`. `items/registry.ts` finds them with `import.meta.glob`; adding 
    each model with the same rig. The rig is a fixed fov-24 camera with per-model yaw, pitch, roll
    and zoom; automatic framing to 80% of the frame; a dim warm key (about 3500 K) with a shadow;
    a cool moonlight rim; a faint hemisphere fill; a dark dome for reflections; AgX tone mapping.
+   Framing fits the model's projected vertices (not a bounding sphere, which would leave long
+   thin items small) to 90% of the frame, so every item fills the same share of its cell.
    Each render is made at 1024² and halved down to 512² (contact sheet) and 256² (atlas cell).
    It is composited on a dark vignette that fades to transparent inside the cell, so it sits in
    any rarity frame.
 4. **A 2048×512 WebP atlas (about 240 KB) plus a JSON index**, committed in
-   `apps/client/src/items/icons/`. Cells are 256 px: the largest icon the UI draws is 88 CSS px,
-   and 256 px covers it at DPR ≈ 3. The inventory's `ItemIcon` draws its cell as a CSS
+   `apps/client/src/items/icons/`. Cells are 256 px. A pack cell draws its icon at 86% of the cell's width (46–124 CSS px), so
+   the item fills about three quarters of the cell. 256 px covers a phone's cells at DPR 3. The inventory's `ItemIcon` draws its cell as a CSS
    background in percentages, so CSS sizes the icon to its cell. It falls back to the item's
    line icon when the atlas lacks the item. The atlas is preloaded with single-player warm-up.
 5. **Staleness is a test failure.** The JSON stores, per icon, a hash of every input: the model

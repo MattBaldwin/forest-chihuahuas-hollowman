@@ -438,18 +438,6 @@
       "kind": "gltf",
       "bytes": 441264
     },
-    "models/items/scrap-metal": {
-      "url": "/assets/items/models/items/scrap-metal.glb",
-      "bundle": "items",
-      "kind": "gltf",
-      "bytes": 457972
-    },
-    "models/items/splitting-maul": {
-      "url": "/assets/items/models/items/splitting-maul.glb",
-      "bundle": "items",
-      "kind": "gltf",
-      "bytes": 450484
-    },
     "models/items/stick": {
       "url": "/assets/items/models/items/stick.glb",
       "bundle": "items",
@@ -656,8 +644,6 @@
     "items": [
       "models/items/hiking-boots",
       "models/items/rock",
-      "models/items/scrap-metal",
-      "models/items/splitting-maul",
       "models/items/stick",
       "models/items/stone",
       "models/items/work-gloves",
