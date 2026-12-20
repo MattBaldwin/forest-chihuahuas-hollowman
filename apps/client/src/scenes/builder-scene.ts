@@ -12,6 +12,7 @@ import {
   Scene,
 } from 'three';
 import { PlayerView } from '../characters/player-view';
+import { DEBUG_HANDLES } from '../debug';
 import { loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { activeGame, closeGame } from '../net/active-game';
 import { TransportError } from '../net/transport';
@@ -46,6 +47,8 @@ export function createBuilderScene({
   const disposables: { dispose(): void }[] = [];
   const cleanup: (() => void)[] = [];
   let view: PlayerView | null = null;
+  /** A fixed turntable angle (radians, as `root.rotation.y`) instead of the spin. */
+  let heldYaw: number | null = null;
   let shown: Appearance | null = null;
   let fire: PointLight;
   let fromLobby = false;
@@ -107,6 +110,13 @@ export function createBuilderScene({
       );
     },
     enter() {
+      // Review screenshots (`body-frame-shots`) hold the turntable at fixed angles.
+      if (DEBUG_HANDLES) {
+        Object.assign(window, {
+          __FCH_BUILDER__: { holdYaw: (yaw: number | null) => (heldYaw = yaw) },
+        });
+        cleanup.push(() => Reflect.deleteProperty(window, '__FCH_BUILDER__'));
+      }
       if (!fromLobby) return;
       cleanup.push(gameStore.subscribe(followLobbyIntoGame));
       followLobbyIntoGame();
@@ -119,7 +129,8 @@ export function createBuilderScene({
           view.setAppearance(appearance);
           shown = appearance;
         }
-        view.root.rotation.y += dt * SPIN;
+        if (heldYaw === null) view.root.rotation.y += dt * SPIN;
+        else view.root.rotation.y = heldYaw;
         view.update({ mode: 'IDLE', speed: 0, vy: 0 }, dt);
       }
       fire.intensity = 5.5 + Math.sin(t * 7.3) * 0.6 + Math.sin(t * 2.1) * 0.4;

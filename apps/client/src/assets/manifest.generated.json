@@ -220,13 +220,13 @@
       "url": "/assets/core/models/player-female.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 374216
+      "bytes": 380480
     },
     "models/player-male": {
       "url": "/assets/core/models/player-male.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 373352
+      "bytes": 378864
     }
   },
   "bundles": {

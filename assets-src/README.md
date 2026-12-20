@@ -13,5 +13,5 @@ files the client loads from `apps/client/public/assets/`. Only the optimized out
 - Sources that are only inputs to a build step live under `assets-src/.sources/` (folders
   starting with `.` are never optimized or shipped). `pnpm assets:compose-players` builds the
   player bodies (`core/models/player-male.glb`, `player-female.glb`) from the Quaternius sources
-  there: hair and facial hair are shared by both bodies (see `docs/adr/0012-body-frames.md`).
+  there: hair and facial hair are shared by both bodies (see `docs/adr/0013-body-frames.md`).
   Run it before `pnpm assets:optimize`.

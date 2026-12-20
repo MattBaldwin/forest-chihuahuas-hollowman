@@ -129,7 +129,7 @@ describe('applyAppearance', () => {
     expect(FEMALE_RIG.animations).toEqual(MALE_RIG.animations);
   });
 
-  it('has a mesh for every hairstyle, the same on either body, and filters nothing by frame', () => {
+  it('has a mesh for every hairstyle and facial hair style, the same on either body, and filters nothing by frame', () => {
     for (const frame of BODY_FRAMES) {
       const parts = PLAYER_RIGS[frame].appearance.parts!;
       for (const style of HAIR_STYLES) {
@@ -137,8 +137,8 @@ describe('applyAppearance', () => {
         else expect(parts.hair![style]).toEqual([`Hair_${style}`]);
       }
       for (const style of FACIAL_HAIR_STYLES) {
-        const nodes = parts.facialHair![style];
-        if (nodes) expect(nodes).toEqual([`FacialHair_${style}`]);
+        if (style === 'NONE') expect(parts.facialHair![style]).toBeUndefined();
+        else expect(parts.facialHair![style]).toEqual([`FacialHair_${style}`]);
       }
     }
   });

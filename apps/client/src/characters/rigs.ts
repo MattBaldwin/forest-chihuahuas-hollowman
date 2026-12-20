@@ -94,6 +94,7 @@ const PLAYER_APPEARANCE: RigAppearance = {
     Hair: 'hair',
     Eyebrows: 'hair',
     FacialHair: 'facialHair',
+    Stubble: 'facialHair',
     Top: 'primary',
     Bottom: 'secondary',
     Shoes: 'accent',
@@ -108,8 +109,8 @@ const PLAYER_APPEARANCE: RigAppearance = {
       BUN: ['Hair_BUN'],
       LONG: ['Hair_LONG'],
     },
-    // Stubble has no mesh yet: it shows as a clean-shaven face.
     facialHair: {
+      STUBBLE: ['FacialHair_STUBBLE'],
       MUSTACHE: ['FacialHair_MUSTACHE'],
       BEARD: ['FacialHair_BEARD'],
       FULL_BEARD: ['FacialHair_FULL_BEARD'],

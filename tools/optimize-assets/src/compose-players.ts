@@ -11,7 +11,7 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Document } from '@gltf-transform/core';
+import type { Document, Material } from '@gltf-transform/core';
 import { createIO } from './optimize';
 import {
   addHeadMount,
@@ -96,10 +96,20 @@ interface PieceSource {
 interface PieceRecipe {
   /** Node name in the GLB; the client's part map refers to it. */
   name: string;
-  slot: 'Hair' | 'FacialHair';
+  slot: 'Hair' | 'FacialHair' | 'Stubble';
   from: readonly PieceSource[];
   /** Final touches in unit head-box space. */
   shape?: (p: Piece) => Piece;
+  /**
+   * Lay a hair-coloured cap (the men's cranium where `keep` holds, pushed out by `offset`) under
+   * the strands, so skin never shows between them from any side.
+   */
+  cap?: { offset: number; keep: (v: Vec3) => boolean };
+  /**
+   * Shape each body's own head skin instead of `from` (a layer that has to hug that face, so
+   * the style looks the same on both bodies).
+   */
+  ownSkin?: boolean;
 }
 
 /** Facial hair sits low and in front; scalp hair above or behind. */
@@ -107,6 +117,15 @@ interface PieceRecipe {
 const BROW = 0.02;
 
 const isFacial = (c: Vec3) => c[1] < -0.05 && c[2] > 0.05;
+
+/** Where stubble grows: below the cheekbones, in front of the ears. */
+const isJaw = (v: Vec3) => v[1] < STUBBLE.top && v[1] > STUBBLE.bottom && v[2] > STUBBLE.back;
+const STUBBLE = { top: -0.15, bottom: -0.75, back: 0.05 };
+/** Stubble's opacity over the skin (agent's choice): a shadow, not a beard. */
+const STUBBLE_ALPHA = 0.4;
+
+/** A close crop's coverage of the cranium: above the brow, clear of the forehead. */
+const isCropped = (v: Vec3) => v[1] > BROW && !(v[2] > 0.3 && v[1] < 0.28);
 
 /**
  * Agent's choice (issue #136): which source hair becomes which style.
@@ -118,7 +137,7 @@ export const PIECES: readonly PieceRecipe[] = [
     name: 'Hair_BUZZ',
     slot: 'Hair',
     from: [{ source: 'modular_men/Casual2.glb', materials: ['Skin'] }],
-    shape: (p) => shell(p, (v) => v[1] > BROW && !(v[2] > 0.3 && v[1] < 0.28), 0.02),
+    shape: (p) => shell(p, isCropped, 0.02),
   },
   {
     name: 'Hair_SHORT',
@@ -144,6 +163,19 @@ export const PIECES: readonly PieceRecipe[] = [
     name: 'Hair_LONG',
     slot: 'Hair',
     from: [{ source: 'modular_women/Soldier.glb', materials: ['Hair_Brown'] }],
+    // Long hair falls behind the ears and over the nape: the cap goes down there too.
+    cap: {
+      offset: 0.015,
+      keep: (v) => (v[1] > BROW && !(v[2] > 0.3 && v[1] < 0.16)) || (v[1] > -0.5 && v[2] < 0.1),
+    },
+  },
+  {
+    // A shadow of growth: the men's jaw, lip and chin, lifted a little and half see-through.
+    name: 'FacialHair_STUBBLE',
+    slot: 'Stubble',
+    from: [],
+    ownSkin: true,
+    shape: (p) => shell(p, isJaw, 0.008),
   },
   {
     name: 'FacialHair_MUSTACHE',
@@ -209,17 +241,19 @@ export async function composePlayers(log = console.log): Promise<void> {
     };
   };
   const scalpDoc = await read(SCALP.source);
-  const scalp = shell(
-    normalizePiece(
-      extractHeadSpace(findMeshNode(scalpDoc, '_Head'), ['Skin']),
-      boxOf(SCALP.source),
-    ),
-    (v) => v[1] > SCALP.above && v[2] < SCALP.front,
-    0,
+  const cranium = normalizePiece(
+    extractHeadSpace(findMeshNode(scalpDoc, '_Head'), ['Skin']),
+    boxOf(SCALP.source),
   );
+  const scalp = shell(cranium, (v) => v[1] > SCALP.above && v[2] < SCALP.front, 0);
 
-  const pieces: { recipe: PieceRecipe; piece: Piece }[] = [];
+  // Each piece, built for a body from that body's own face (only `ownSkin` pieces use it).
+  const pieces: { recipe: PieceRecipe; build: (face: Piece) => Piece }[] = [];
   for (const recipe of PIECES) {
+    if (recipe.ownSkin) {
+      pieces.push({ recipe, build: (face) => recipe.shape?.(face) ?? face });
+      continue;
+    }
     const parts: Piece[] = [];
     for (const src of recipe.from) {
       const doc = await read(src.source);
@@ -230,19 +264,30 @@ export async function composePlayers(log = console.log): Promise<void> {
     }
     let piece = mergePieces(parts);
     if (recipe.shape) piece = recipe.shape(piece);
-    pieces.push({ recipe, piece });
+    if (recipe.cap) {
+      piece = mergePieces([shell(cranium, recipe.cap.keep, recipe.cap.offset), piece]);
+    }
+    const built = piece;
+    pieces.push({ recipe, build: () => built });
     log(`${recipe.name}: ${piece.indices.length / 3} triangles`);
   }
 
   for (const body of BODIES) {
     const doc = await read(body.source);
     const box = boxOf(body.source);
+    // Before the head loses anything: the face that `ownSkin` layers hug.
+    const face = normalizePiece(extractHeadSpace(findMeshNode(doc, '_Head'), ['Skin']), box);
     dropPrimitives(findMeshNode(doc, '_Head'), body.hair);
     renameMaterials(doc, body.materials);
     renameNodes(doc, body.joints);
     const mount = addHeadMount(doc, box);
-    const hair = slotMaterial(doc, 'Hair', [0.07, 0.03, 0.01]);
-    const facialHair = slotMaterial(doc, 'FacialHair', [0.07, 0.03, 0.01]);
+    // Distinct base colours (the client re-tints them all): the optimizer merges materials that
+    // are identical, and each slot must survive as its own material.
+    const slots: Record<PieceRecipe['slot'], Material> = {
+      Hair: slotMaterial(doc, 'Hair', [0.07, 0.03, 0.01]),
+      FacialHair: slotMaterial(doc, 'FacialHair', [0.06, 0.03, 0.01]),
+      Stubble: slotMaterial(doc, 'Stubble', [0.05, 0.03, 0.01], STUBBLE_ALPHA),
+    };
     if (body.scalp) {
       const skin = doc
         .getRoot()
@@ -251,8 +296,8 @@ export async function composePlayers(log = console.log): Promise<void> {
       if (!skin) throw new Error(`${body.source} has no Skin material`);
       addPiece(doc, mount, 'Scalp', scalp, skin);
     }
-    for (const { recipe, piece } of pieces) {
-      addPiece(doc, mount, recipe.name, piece, recipe.slot === 'Hair' ? hair : facialHair);
+    for (const { recipe, build } of pieces) {
+      addPiece(doc, mount, recipe.name, build(face), slots[recipe.slot]);
     }
     const out = join(root, body.out);
     await mkdir(dirname(out), { recursive: true });

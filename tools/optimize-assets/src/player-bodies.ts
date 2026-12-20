@@ -342,19 +342,23 @@ export function addPiece(
   return node;
 }
 
-/** A matte material named for its colour slot (the client tints it per player). */
-export function slotMaterial(doc: Document, name: string, color: Vec3): Material {
+/**
+ * A matte material named for its colour slot (the client tints it per player). Below full
+ * `alpha` it blends over what is under it (stubble over skin).
+ */
+export function slotMaterial(doc: Document, name: string, color: Vec3, alpha = 1): Material {
   const existing = doc
     .getRoot()
     .listMaterials()
     .find((m) => m.getName() === name);
   if (existing) return existing;
-  return doc
+  const material = doc
     .createMaterial(name)
-    .setBaseColorFactor([...color, 1])
+    .setBaseColorFactor([...color, alpha])
     .setRoughnessFactor(0.9)
     .setMetallicFactor(0)
     .setDoubleSided(true);
+  return alpha < 1 ? material.setAlphaMode('BLEND') : material;
 }
 
 /**
