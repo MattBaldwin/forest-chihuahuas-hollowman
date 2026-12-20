@@ -581,6 +581,7 @@ describe('GameSession prediction', () => {
     t.snapshots.emit(snap(1, { 1: { ...player(5), velocity: { x: 0, y: 0, z: 0 } } }, { ack: 0 }));
     session.sendInput(emptyInput(2, 2));
     t.snapshots.emit(snap(2, { 1: { ...player(6), velocity: { x: 0, y: 0, z: 0 } } }, { ack: 1 }));
+    session.reconcilePending(); // the next frame
     expect(calls).toEqual(['spawn 5', 'reconcile 0 [1]', 'predict 2', 'reconcile 1 [2]']);
     expect(session.prediction?.render(1, 0).transform.x).toBeCloseTo(7, 5);
     session.stop();
@@ -632,26 +633,31 @@ describe('GameSession prediction', () => {
       };
     });
     const body = (px: number) => ({ ...player(px), velocity: { x: 0, y: 0, z: 0 } });
+    // One frame per snapshot.
+    const emit = (m: SnapshotMessage) => {
+      t.snapshots.emit(m);
+      session.reconcilePending();
+    };
     const motion = { x: 5.000001, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vy: 0, vz: 0 };
     const exact = { ...motion, grounded: true, stamina: 0 };
     // Join: the server's exact motion rides with the first snapshot.
-    t.snapshots.emit(snap(1, { 1: body(5) }, { motion: exact }));
+    emit(snap(1, { 1: body(5) }, { motion: exact }));
     expect(exacts).toEqual([true]);
     expect(session.prediction?.render(1, 0).transform.x).toBe(5.000001);
     expect(t.resyncs).toBe(0);
     // A disagreement: one RESYNC, not one per snapshot while the answer is in flight...
     synced = false;
-    t.snapshots.emit(snap(2, { 1: body(6) }));
-    t.snapshots.emit(snap(3, { 1: body(6) }));
+    emit(snap(2, { 1: body(6) }));
+    emit(snap(3, { 1: body(6) }));
     expect(t.resyncs).toBe(1);
     // ...but again if no answer came within a second.
     now = 1500;
-    t.snapshots.emit(snap(4, { 1: body(6) }));
+    emit(snap(4, { 1: body(6) }));
     expect(t.resyncs).toBe(2);
-    t.snapshots.emit(snap(5, { 1: body(6) }, { motion: { ...exact, x: 6.25 } }));
+    emit(snap(5, { 1: body(6) }, { motion: { ...exact, x: 6.25 } }));
     expect(exacts).toEqual([true, false, false, false, true]);
     expect(session.prediction?.synced).toBe(true);
-    t.snapshots.emit(snap(6, { 1: body(6) }));
+    emit(snap(6, { 1: body(6) }));
     expect(t.resyncs).toBe(2);
     session.stop();
   });

@@ -443,6 +443,8 @@ export function createGameScene({
       if (!input || !session) return;
       // Sample one input per client tick and send it with any unacknowledged ones.
       framePhases.begin('sim');
+      // Snapshots that queued up since the last frame are reconciled once, against the newest.
+      session.reconcilePending();
       const ticks = Math.min(clock.advance(dt), 5);
       for (let i = 0; i < ticks; i++) {
         const cmd = input.sample(session.mirror.tick + 1);

@@ -5,6 +5,11 @@ atmosphere they control (#27). The presets live in `apps/client/src/engine/quali
 table in step with it. Players pick a preset in **Settings → Graphics quality** on the main menu,
 or with `?quality=low|medium|high|ultra`.
 
+A browser with no GPU acceleration (a software rasterizer: SwiftShader, llvmpipe or softpipe)
+starts on **Low** instead of Medium and says so on the main menu, until the player picks a preset
+themselves (#178, ADR 0030). A picked preset and `?quality=` always win; `?bench` and `?stats=1`
+pages keep the default.
+
 ## Per-preset settings
 
 | Setting                             | Low              | Medium (default) | High           | Ultra          |

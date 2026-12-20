@@ -30,20 +30,33 @@ import {
   type WelcomeMessage,
 } from '@fch/protocol';
 import { loadGameContent, worldContent } from '@fch/content';
-import { generateWorld, sceneryFingerprint } from '@fch/worldgen';
+import { generateWorld, sceneryFingerprint, type WorldData } from '@fch/worldgen';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
 import { createLogger } from '../src/logger';
+import { roomWorld, worldgenContent } from '../src/world';
 import {
   GameRoom,
   MOTION_MIN_INTERVAL_TICKS,
   type RoomCreatedReport,
 } from '../src/rooms/game-room';
 
-// Every hosted room generates its whole world (terrain, trees, sites) from the seed, which takes
-// a few seconds on a CI runner, and some tests host several rooms.
+// The one test that compares the server's world with a client's generates the full world twice,
+// which takes a few seconds on a loaded CI runner.
 vi.setConfig({ testTimeout: 30_000 });
+
+/**
+ * The world rooms build in these tests (#186): the real generator from the room's own seed, minus
+ * trees and undergrowth and at a coarser grid, so hosting a room costs ~80 ms instead of ~750 ms
+ * (several times that on a loaded CI runner). Only the test that compares the server's world with
+ * a client's uses the full `roomWorld`.
+ */
+function testWorld(seed: string): WorldData {
+  return generateWorld({ seed, ...worldgenContent(), vegetation: false, cellSize: 8 });
+}
+
+const DEFAULT_WORLD_FOR = GameRoom.worldFor;
 
 const quiet = new Writable({ write: (_c, _e, done) => done() });
 const OPTIONS = { displayName: 'Tester', protocolVersion: PROTOCOL_VERSION };
@@ -54,6 +67,7 @@ let client: Client;
 const open: ClientRoom[] = [];
 
 beforeAll(async () => {
+  GameRoom.worldFor = testWorld;
   const config = loadConfig({ PORT: '0', HOST: '127.0.0.1', LOG_LEVEL: 'silent' });
   server = createGameServer(config, createLogger('silent', quiet));
   const port = await server.listen();
@@ -66,6 +80,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
+  GameRoom.worldFor = roomWorld;
   await server.shutdown();
 });
 
@@ -195,8 +210,20 @@ describe('GameRoom', () => {
     expect(welcome.seed).toMatch(/^[0-9a-f]{16}$/);
   });
 
+  it('builds the full world by default', () => {
+    // Read before `beforeAll` swaps it: the game must never run on the test world.
+    expect(DEFAULT_WORLD_FOR).toBe(roomWorld);
+  });
+
   it('builds its world from the seed, exactly as a client rebuilds it from WELCOME', async () => {
-    const { code, welcome } = await host();
+    GameRoom.worldFor = roomWorld;
+    let hosted: Awaited<ReturnType<typeof host>>;
+    try {
+      hosted = await host();
+    } finally {
+      GameRoom.worldFor = testWorld;
+    }
+    const { code, welcome } = hosted;
     const terrain = serverRoom(code).game.terrain!;
     // What a client does with the seed it was sent.
     const client = generateWorld({ seed: welcome.seed, ...worldContent(loadGameContent()) });

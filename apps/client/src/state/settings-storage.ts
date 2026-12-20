@@ -1,6 +1,6 @@
 import { DEFAULT_APPEARANCE, MAX_DISPLAY_NAME_LENGTH, sanitizeAppearance } from '@fch/protocol';
 import { presetAppearance } from '../characters/presets';
-import { QUALITY_LEVELS } from '../engine/quality';
+import { DEFAULT_QUALITY, QUALITY_LEVELS } from '../engine/quality';
 import { DEFAULT_SETTINGS, type Settings } from './app-store';
 
 const KEY = 'fch.settings.v1';
@@ -10,10 +10,11 @@ export function parseSettings(raw: string | null): Settings {
   if (!raw) return DEFAULT_SETTINGS;
   try {
     const value = JSON.parse(raw) as Partial<Settings>;
+    const validQuality = (QUALITY_LEVELS as readonly string[]).includes(value.quality as string);
     return {
-      quality: (QUALITY_LEVELS as readonly string[]).includes(value.quality as string)
-        ? (value.quality as Settings['quality'])
-        : DEFAULT_SETTINGS.quality,
+      quality: validQuality ? (value.quality as Settings['quality']) : DEFAULT_SETTINGS.quality,
+      qualityChosen: qualityChosen(value, validQuality),
+      softwareNoticeDismissed: value.softwareNoticeDismissed === true,
       mouseSensitivity:
         typeof value.mouseSensitivity === 'number' && Number.isFinite(value.mouseSensitivity)
           ? value.mouseSensitivity
@@ -28,6 +29,17 @@ export function parseSettings(raw: string | null): Settings {
   } catch {
     return DEFAULT_SETTINGS;
   }
+}
+
+/**
+ * Whether the saved quality is the player's own choice (#178). Settings saved before the flag
+ * existed stored the default (Medium) whenever anything else changed, so there only a level other
+ * than the default counts as chosen.
+ */
+function qualityChosen(value: Partial<Settings>, validQuality: boolean): boolean {
+  if (!validQuality) return false;
+  if (typeof value.qualityChosen === 'boolean') return value.qualityChosen;
+  return value.quality !== DEFAULT_QUALITY;
 }
 
 /**

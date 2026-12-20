@@ -16,7 +16,8 @@
     "atmosphere:shots": "tsx scripts/atmosphere-shots.ts",
     "body-frame-shots": "tsx scripts/body-frame-shots.ts",
     "lighting:shots": "tsx scripts/lighting-shots.ts",
-    "flashlight:clip": "tsx scripts/flashlight-clip.ts"
+    "flashlight:clip": "tsx scripts/flashlight-clip.ts",
+    "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.10",

@@ -117,6 +117,38 @@ export function qualityFromSearch(
     : fallback;
 }
 
+export interface StartupQualityInput {
+  /** `?quality=` from the URL, or null when absent. Always wins. */
+  readonly requested: QualityLevel | null;
+  /** The preset the player saved in settings, or null when they never picked one. */
+  readonly saved: QualityLevel | null;
+  /**
+   * A page opened to measure (`?bench`, `?stats=1`): it keeps the preset it would get without
+   * the renderer check, so measurements stay comparable between machines (#178).
+   */
+  readonly measuring: boolean;
+  /** WebGL runs on a software rasterizer (`isSoftwareRenderer`). */
+  readonly software: boolean;
+}
+
+export interface StartupQuality {
+  readonly level: QualityLevel;
+  /** True when Low was picked because the renderer is software (the menu then says so). */
+  readonly softwareDefault: boolean;
+}
+
+/**
+ * The preset the game starts on (#178). In order: an explicit `?quality=`, the player's saved
+ * choice, Low on a software rasterizer (Medium runs at a few frames per second there), else the
+ * default. Measuring pages skip the software check.
+ */
+export function startupQuality(input: StartupQualityInput): StartupQuality {
+  if (input.requested) return { level: input.requested, softwareDefault: false };
+  if (input.saved) return { level: input.saved, softwareDefault: false };
+  if (input.software && !input.measuring) return { level: 'LOW', softwareDefault: true };
+  return { level: DEFAULT_QUALITY, softwareDefault: false };
+}
+
 /** The pixel ratio to render at for a device pixel ratio under a preset. */
 export function effectivePixelRatio(devicePixelRatio: number, preset: QualityPreset): number {
   const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;

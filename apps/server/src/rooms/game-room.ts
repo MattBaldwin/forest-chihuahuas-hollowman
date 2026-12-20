@@ -28,6 +28,7 @@ import { Lobby, createSim, initSim, type Sim } from '@fch/sim';
 import { randomBytes } from 'node:crypto';
 import { GameCodeAllocator } from '../game-codes';
 import { GameError } from '../game-errors';
+import type { WorldData } from '@fch/worldgen';
 import { roomWorld } from '../world';
 import { RoomTickMetrics, type RoomTickReport } from './tick-metrics';
 
@@ -94,6 +95,11 @@ export class GameRoom extends Room {
    * the game always uses `RECONNECT_WINDOW_MS`.
    */
   static reconnectWindowMs = RECONNECT_WINDOW_MS;
+  /**
+   * Builds a room's world from its seed. A static so tests that only need a valid world can use
+   * a cheaper one (#186); the game always uses `roomWorld`, which clients rebuild from WELCOME.
+   */
+  static worldFor: (seed: string) => WorldData = roomWorld;
   /** Where each room's periodic tick-time summary goes (#156). The server sets it to its logger. */
   static tickReporter: ((report: RoomTickReport) => void) | null = null;
   /** Where each room's creation time goes (#169): the whole of `onCreate`, and worldgen in it. */
@@ -137,7 +143,7 @@ export class GameRoom extends Room {
       // The world comes from the seed; clients rebuild the same one from the seed in WELCOME.
       const seed = newRoomSeed();
       const worldgenStarted = performance.now();
-      const world = roomWorld(seed);
+      const world = GameRoom.worldFor(seed);
       const worldgenMs = performance.now() - worldgenStarted;
       this.sim = createSim({
         seed,

@@ -52,6 +52,15 @@ export class GameSession {
   prediction: LocalPrediction | null = null;
   /** The connection dropped and is being restored; inputs are held back meanwhile. */
   private reconnectingNow = false;
+  /**
+   * The ack of the newest snapshot whose (wire-rounded) reconcile has not run yet, or null.
+   * Reconciliation replays every pending input, so it runs once per frame against the newest
+   * snapshot rather than once per snapshot (#179): a client that fell behind would otherwise
+   * replay its inputs once for each queued snapshot and fall further behind.
+   */
+  private deferredAck: number | null = null;
+  /** Reconciles run so far (tests, diagnostics). */
+  reconcileCount = 0;
 
   constructor(transport: GameTransport, options: GameSessionOptions) {
     // Counts message bytes for the stats overlay (#156); a pass-through while nothing reads it.
@@ -117,6 +126,7 @@ export class GameSession {
    */
   sendInput(command: InputCommand): void {
     if (this.reconnectingNow) return;
+    this.reconcilePending();
     this.prediction?.predict(command);
     this.transport.sendInput(this.inputs.push(command));
   }
@@ -139,8 +149,26 @@ export class GameSession {
     return time === null ? undefined : this.mirror.transformInto(id, time, out);
   }
 
+  /**
+   * Run the deferred reconciliation, if a snapshot arrived since the last one: once, against the
+   * newest snapshot, with the inputs still pending now. Call it once per frame before reading
+   * the prediction. Reconciling the newest snapshot gives the same state as reconciling each in
+   * turn: every reconcile rewinds to its snapshot's ack and replays everything after it, so only
+   * the last one's start survives (to within wire rounding; see `Predictor.reconcile`).
+   */
+  reconcilePending(): void {
+    const ack = this.deferredAck;
+    if (ack === null) return;
+    this.deferredAck = null;
+    const id = this.welcomeMessage?.entityId;
+    const entity = id === undefined ? undefined : this.mirror.get(id);
+    const motion = entity ? motionFromEntity(entity) : null;
+    if (motion) this.reconcileLocal(motion, ack, false);
+  }
+
   stop(): void {
     for (const off of this.unsubscribe.splice(0)) off();
+    this.deferredAck = null;
     this.changeListeners.clear();
     this.transport.disconnect();
     this.prediction?.dispose();
@@ -162,6 +190,7 @@ export class GameSession {
     this.reconnectingNow = false;
     this.welcomeMessage = change.welcome;
     this.inputs = new InputSender();
+    this.deferredAck = null;
     this.prediction?.dispose();
     this.prediction = null;
     publishGameState({
@@ -171,19 +200,14 @@ export class GameSession {
     });
   }
 
-  private reconcileLocal(message: SnapshotMessage): void {
-    const id = this.welcomeMessage?.entityId;
-    const entity = id === undefined ? undefined : this.mirror.get(id);
-    // Exact motion (MOTION) when the server sent it; else the wire-rounded entity.
-    const motion = message.motion ?? (entity ? motionFromEntity(entity) : null);
-    if (!motion) return;
-    const exact = message.motion !== undefined;
+  private reconcileLocal(motion: AuthoritativeMotion, ack: number, exact: boolean): void {
     if (exact) this.resyncAskedAt = null;
     if (!this.prediction && this.createPredictor) {
       this.prediction = new LocalPrediction(this.createPredictor(motion));
     }
     if (!this.prediction) return;
-    this.prediction.reconcile(motion, message.ack, this.inputs.pending, exact);
+    this.reconcileCount++;
+    this.prediction.reconcile(motion, ack, this.inputs.pending, exact);
     if (!this.prediction.synced) this.askForResync();
   }
 
@@ -200,7 +224,16 @@ export class GameSession {
     if (this.mirror.tick !== message.tick) return; // stale
     this.clock.observe(message.timeMs, this.now());
     this.inputs.ack(message.ack);
-    this.reconcileLocal(message);
+    if (message.motion) {
+      // Exact motion (MOTION, at most once a second) is reconciled at once: it is the start a
+      // later rounded snapshot is checked against, and the inputs after its ack are dropped by
+      // the next ack. It supersedes any older deferred reconcile.
+      this.deferredAck = null;
+      this.reconcileLocal(message.motion, message.ack, true);
+    } else {
+      // Wire-rounded: read from the mirror when the frame reconciles (`reconcilePending`).
+      this.deferredAck = message.ack;
+    }
     // Only the slices whose values changed: unchanged entities keep their objects (the mirror
     // shares structure), so selectors over them see nothing new and React does not re-render.
     publishGameState(

@@ -58,11 +58,11 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 
 `pnpm dev` starts the Vite dev server at http://localhost:5173. Useful URL parameters:
 
-| Parameter                           | Effect                                      |
-| ----------------------------------- | ------------------------------------------- |
-| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`)          |
-| `?stats=1`                          | Show the stats overlay (toggle with **F3**) |
-| `?bench=1`                          | Run the 60 s hands-free benchmark           |
+| Parameter                           | Effect                                                             |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration) |
+| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                        |
+| `?bench=1`                          | Run the 60 s hands-free benchmark                                  |
 
 The stats overlay shows frame time split into sim, scene, render and UI, GPU time, draw calls,
 triangles, shader programs, GPU memory, heap, network rates and the sim's tick, each coloured
@@ -191,7 +191,8 @@ the background at startup.
    game. While late join is on, players can still join a started game until the end of Night 2.
 
 Each tab sees the other player move. Your own character is predicted: it moves the moment you
-press a key, using the sim's own movement code, and is reconciled with every server update. Small
+press a key, using the sim's own movement code, and is reconciled with the newest server update
+once per frame (a tab that falls behind replays its inputs once, not once per queued update). Small
 differences fade out over about 0.1 s, and large ones snap. Remote players are drawn about 100 ms
 behind the server and interpolated between snapshots.
 
