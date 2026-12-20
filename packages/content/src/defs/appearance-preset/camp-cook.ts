@@ -5,6 +5,7 @@ export default AppearancePresetType.define({
   name: 'Camp Cook',
   description: 'Feeds the whole camp. Swings a cleaver like they mean it.',
   appearance: {
+    bodyFrame: 'MASCULINE',
     ageBand: 'ADULT',
     bodyType: 'HEAVY',
     height: 1.78,

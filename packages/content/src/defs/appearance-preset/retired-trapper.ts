@@ -5,6 +5,7 @@ export default AppearancePresetType.define({
   name: 'Retired Trapper',
   description: 'Remembers the last time the forest went quiet like this.',
   appearance: {
+    bodyFrame: 'MASCULINE',
     ageBand: 'ELDERLY',
     bodyType: 'SLIGHT',
     height: 1.7,

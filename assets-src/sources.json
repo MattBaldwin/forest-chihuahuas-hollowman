@@ -5,13 +5,53 @@
     "sha256": "a79458c4b02d695187a952f23a63b8bf278e7bc3d316a3c2a314f2d6974181f1"
   },
   {
-    "path": "core/models/player-placeholder.glb",
+    "path": "core/models/player-animations.gltf",
+    "url": "https://media.githubusercontent.com/media/BMOxOMB/Proyecto_ProgramacionConPatrones/main/Assets/Characters/Ultimate%20Animated%20Character%20Pack%20-%20Nov%202019/glTF/Casual_Male.gltf",
+    "sha256": "db66b2424af60d7799760795ca63c8a5be1c8af64e9f134217f0a3ff9e405379"
+  },
+  {
+    "path": ".sources/quaternius/modular_men/Casual2.glb",
     "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_men/Casual2.glb",
     "sha256": "19c23a1878366238926ddb81de036a7a628c7f6840a3082f4ba5b6488d5586d4"
   },
   {
-    "path": "core/models/player-animations.gltf",
-    "url": "https://media.githubusercontent.com/media/BMOxOMB/Proyecto_ProgramacionConPatrones/main/Assets/Characters/Ultimate%20Animated%20Character%20Pack%20-%20Nov%202019/glTF/Casual_Male.gltf",
-    "sha256": "db66b2424af60d7799760795ca63c8a5be1c8af64e9f134217f0a3ff9e405379"
+    "path": ".sources/quaternius/modular_men/Casual.glb",
+    "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_men/Casual.glb",
+    "sha256": "dc2d86e50075e372df870bb60cee46c56033cc2ecb28722523caab93ab1d0111"
+  },
+  {
+    "path": ".sources/quaternius/modular_men/Beach.glb",
+    "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_men/Beach.glb",
+    "sha256": "3a5c04f6f504aa0f31428ad971e77fe282e9ecb98aee22d5f1afa92a0bb99632"
+  },
+  {
+    "path": ".sources/quaternius/modular_men/Worker.glb",
+    "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_men/Worker.glb",
+    "sha256": "1c07d49d6ef060fb3d69897d91334093d389f0e729a874d7647fdb6b59f92127"
+  },
+  {
+    "path": ".sources/quaternius/modular_men/Adventurer.glb",
+    "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_men/Adventurer.glb",
+    "sha256": "2cb27a7729954cd463b9e9dd8b3b7e64919f3a41f0613a2075ad910bb14ce324"
+  },
+  {
+    "path": ".sources/quaternius/modular_men/King.glb",
+    "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_men/King.glb",
+    "sha256": "2514ebd1927e536a28d2800ef087e12a1e39edde8195c7873cebfd399477c724"
+  },
+  {
+    "path": ".sources/quaternius/modular_women/Casual.glb",
+    "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_women/Casual.glb",
+    "sha256": "522cd442880c6769bdf079f1a2161a1aaffe78b32f1de64fb990644b2e327fea"
+  },
+  {
+    "path": ".sources/quaternius/modular_women/Formal.glb",
+    "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_women/Formal.glb",
+    "sha256": "f1b635c27f9fc2b200eb188ba18c625e7d9b0e19d46e8e4d1695e6100fa3735d"
+  },
+  {
+    "path": ".sources/quaternius/modular_women/Soldier.glb",
+    "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_women/Soldier.glb",
+    "sha256": "875bf2bed49498a58b8c7116536863bdb4f23ca09e22dc83ea60d091cc516fd1"
   }
 ]
