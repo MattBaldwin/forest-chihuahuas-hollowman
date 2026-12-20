@@ -50,6 +50,9 @@ importers:
       '@colyseus/sdk':
         specifier: ^0.18.10
         version: 0.18.10(@colyseus/core@0.18.30)(typescript@5.9.3)(zod@4.6.7)
+      '@dimforge/rapier3d-compat':
+        specifier: ^0.21.0
+        version: 0.21.0
       '@fch/content':
         specifier: workspace:*
         version: link:../../packages/content

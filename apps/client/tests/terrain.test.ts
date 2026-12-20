@@ -1,7 +1,13 @@
 import * as simModule from '@fch/sim';
 import { DEFAULT_CAMERA, ThirdPersonCamera } from '../src/camera/third-person-camera';
 import type { BufferAttribute, InstancedMesh, Mesh } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { GroundCoverType, TreeSpeciesType } from '@fch/content';
+import { gameContent } from '../src/content';
+import {
+  createVegetationView,
+  createVegetationViewInSteps,
+} from '../src/scenes/flora/vegetation-view';
 import { LocalGameHost } from '../src/net/local-host';
 import { createTerrainView } from '../src/scenes/terrain-view';
 import { worldForSeed, zones } from '../src/world';
@@ -92,5 +98,50 @@ describe('single player on generated terrain', () => {
     expect(s?.terrain?.world).toBe(world);
     expect(s?.zoneAt({ x: 0, z: 0 })?.id).toBe('zone.campground-edge');
     host.stop();
+  });
+
+  it('generates the world when the game starts, from a function (the sim worker, #161)', async () => {
+    const make = vi.fn(() => worldForSeed('client-terrain'));
+    let sim: simModule.Sim | null = null;
+    const host = new LocalGameHost(
+      { seed: 'client-terrain', displayName: 'Solo', world: make },
+      () => {},
+      () => 0,
+    );
+    expect(make).not.toHaveBeenCalled();
+    await host.start(
+      { initSim: simModule.initSim, createSim: (options) => (sim = simModule.createSim(options)) },
+      false,
+    );
+    expect(make).toHaveBeenCalledTimes(1);
+    expect((sim as simModule.Sim | null)?.terrain?.world).toBe(worldForSeed('client-terrain'));
+    host.stop();
+  });
+});
+
+describe('vegetation view in steps', () => {
+  it('builds the same view as the one-go build, pausing between steps', async () => {
+    const world = worldForSeed('client-terrain');
+    const content = gameContent();
+    const opts = {
+      trees: world.trees,
+      cover: world.cover,
+      species: content.all(TreeSpeciesType),
+      groundCover: content.all(GroundCoverType),
+      drawDistance: 120,
+    };
+    const whole = createVegetationView(opts);
+    const pause = vi.fn(() => Promise.resolve());
+    const stepped = await createVegetationViewInSteps(opts, pause);
+    expect(pause.mock.calls.length).toBeGreaterThanOrEqual(2);
+    const names = (v: typeof whole) => v.root.children.map((c) => c.name);
+    expect(names(stepped)).toEqual(names(whole));
+    expect(stepped.triangles).toEqual(whole.triangles);
+    whole.update({ x: 0, z: 0 });
+    stepped.update({ x: 0, z: 0 });
+    const counts = (v: typeof whole) => v.root.children.map((c) => (c as InstancedMesh).count);
+    expect(counts(stepped)).toEqual(counts(whole));
+    whole.dispose();
+    stepped.dispose();
   });
 });
