@@ -62,7 +62,7 @@ Two modes:
   | 4 | The Bone Orchard | Very hard | Rare–Epic | Epic |
   | 5 | Hollowheart (the Hollowman's lair) | Extreme | Epic–Legendary | Legendary |
 
-- **Forest composition (owner decision):** a mixed North American forest, not conifers alone. Conifers (pine, hemlock, spruce) grow alongside hardwoods (oak, maple, beech, birch) and dead snags. Each zone's species mix is content data; Whispering Pines leans conifer but stays mixed. Hardwoods have open, spreading limbs that layer with the fog and give creatures places to perch and be glimpsed in the branches.
+- **Forest composition (owner decision):** a mixed North American forest, not conifers alone. Conifers (pine, hemlock, spruce) grow alongside hardwoods (oak, maple, beech, birch) and dead snags. Each zone's species mix is content data; Whispering Pines leans conifer but stays mixed. The season is **late autumn**: hardwoods are mostly bare, with a few dead leaves clinging on and a thick leaf-litter floor. Their open, spreading limbs layer with the fog and give creatures places to perch and be glimpsed in the branches.
 - **Exploration variety.** The forest must **never feel repetitive or boring**. Every ring mixes varied terrain and things to find:
   - **Terrain features:** streams and rivers to cross (wading, stepping stones, fallen-log bridges), gullies and ravines to traverse, ridges, rock outcrops, bogs, deadfall.
   - **Hollowed campsites:** other abandoned campsites whose occupants were completely hollowed. Each is assembled from modular parts, so no two look the same, and each carries environmental storytelling, loot and scare hooks.
