@@ -130,6 +130,16 @@ export {
   type SessionPresetDef,
 } from './types/session-preset';
 export {
+  default as PingTypeType,
+  MAX_PING_LIFETIME_SECONDS,
+  MAX_PING_RANGE_METERS,
+  PING_ICONS,
+  checkPingTypes,
+  pingTypesInOrder,
+  type PingIcon,
+  type PingTypeDef,
+} from './types/ping-type';
+export {
   default as ProgressionType,
   LevelDef,
   MAX_ENEMY_TIER,
