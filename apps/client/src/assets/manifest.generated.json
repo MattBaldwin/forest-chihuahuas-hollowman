@@ -1,5 +1,209 @@
 {
   "assets": {
+    "ambience/forest-night.aac": {
+      "url": "/assets/audio/ambience/forest-night.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 569269
+    },
+    "ambience/forest-night": {
+      "url": "/assets/audio/ambience/forest-night.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 346811
+    },
+    "ambience/owl-distant.aac": {
+      "url": "/assets/audio/ambience/owl-distant.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 50218
+    },
+    "ambience/owl-distant": {
+      "url": "/assets/audio/ambience/owl-distant.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 32423
+    },
+    "creature/branch-snap.aac": {
+      "url": "/assets/audio/creature/branch-snap.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 29815
+    },
+    "creature/branch-snap": {
+      "url": "/assets/audio/creature/branch-snap.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 18869
+    },
+    "creature/chihuahua-bark.aac": {
+      "url": "/assets/audio/creature/chihuahua-bark.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 28716
+    },
+    "creature/chihuahua-bark": {
+      "url": "/assets/audio/creature/chihuahua-bark.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 20190
+    },
+    "creature/chihuahua-growl.aac": {
+      "url": "/assets/audio/creature/chihuahua-growl.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 31531
+    },
+    "creature/chihuahua-growl": {
+      "url": "/assets/audio/creature/chihuahua-growl.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 22805
+    },
+    "creature/hollowman-breathing.aac": {
+      "url": "/assets/audio/creature/hollowman-breathing.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 126584
+    },
+    "creature/hollowman-breathing": {
+      "url": "/assets/audio/creature/hollowman-breathing.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 88013
+    },
+    "creature/hollowman-growl-distant.aac": {
+      "url": "/assets/audio/creature/hollowman-growl-distant.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 55139
+    },
+    "creature/hollowman-growl-distant": {
+      "url": "/assets/audio/creature/hollowman-growl-distant.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 35130
+    },
+    "creature/wood-creak.aac": {
+      "url": "/assets/audio/creature/wood-creak.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 65001
+    },
+    "creature/wood-creak": {
+      "url": "/assets/audio/creature/wood-creak.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 43894
+    },
+    "foley/campfire-far.aac": {
+      "url": "/assets/audio/foley/campfire-far.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 429112
+    },
+    "foley/campfire-far": {
+      "url": "/assets/audio/foley/campfire-far.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 273251
+    },
+    "foley/campfire-near.aac": {
+      "url": "/assets/audio/foley/campfire-near.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 442726
+    },
+    "foley/campfire-near": {
+      "url": "/assets/audio/foley/campfire-near.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 272215
+    },
+    "foley/flashlight-click.aac": {
+      "url": "/assets/audio/foley/flashlight-click.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2733
+    },
+    "foley/flashlight-click": {
+      "url": "/assets/audio/foley/flashlight-click.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 1752
+    },
+    "foley/footsteps-dirt.aac": {
+      "url": "/assets/audio/foley/footsteps-dirt.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 60004
+    },
+    "foley/footsteps-dirt": {
+      "url": "/assets/audio/foley/footsteps-dirt.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 40834
+    },
+    "foley/footsteps-leaves.aac": {
+      "url": "/assets/audio/foley/footsteps-leaves.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 67876
+    },
+    "foley/footsteps-leaves": {
+      "url": "/assets/audio/foley/footsteps-leaves.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 46928
+    },
+    "foley/footsteps-wood.aac": {
+      "url": "/assets/audio/foley/footsteps-wood.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 67917
+    },
+    "foley/footsteps-wood": {
+      "url": "/assets/audio/foley/footsteps-wood.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 45434
+    },
+    "music/dread-drone.aac": {
+      "url": "/assets/audio/music/dread-drone.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 434482
+    },
+    "music/dread-drone": {
+      "url": "/assets/audio/music/dread-drone.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 382964
+    },
+    "stinger/stinger-scrape.aac": {
+      "url": "/assets/audio/stinger/stinger-scrape.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 71391
+    },
+    "stinger/stinger-scrape": {
+      "url": "/assets/audio/stinger/stinger-scrape.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 44114
+    },
+    "stinger/stinger-slam.aac": {
+      "url": "/assets/audio/stinger/stinger-slam.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 57145
+    },
+    "stinger/stinger-slam": {
+      "url": "/assets/audio/stinger/stinger-slam.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 33954
+    },
     "models/lantern": {
       "url": "/assets/core/models/lantern.glb",
       "bundle": "core",
@@ -20,6 +224,42 @@
     }
   },
   "bundles": {
+    "audio": [
+      "ambience/forest-night.aac",
+      "ambience/forest-night",
+      "ambience/owl-distant.aac",
+      "ambience/owl-distant",
+      "creature/branch-snap.aac",
+      "creature/branch-snap",
+      "creature/chihuahua-bark.aac",
+      "creature/chihuahua-bark",
+      "creature/chihuahua-growl.aac",
+      "creature/chihuahua-growl",
+      "creature/hollowman-breathing.aac",
+      "creature/hollowman-breathing",
+      "creature/hollowman-growl-distant.aac",
+      "creature/hollowman-growl-distant",
+      "creature/wood-creak.aac",
+      "creature/wood-creak",
+      "foley/campfire-far.aac",
+      "foley/campfire-far",
+      "foley/campfire-near.aac",
+      "foley/campfire-near",
+      "foley/flashlight-click.aac",
+      "foley/flashlight-click",
+      "foley/footsteps-dirt.aac",
+      "foley/footsteps-dirt",
+      "foley/footsteps-leaves.aac",
+      "foley/footsteps-leaves",
+      "foley/footsteps-wood.aac",
+      "foley/footsteps-wood",
+      "music/dread-drone.aac",
+      "music/dread-drone",
+      "stinger/stinger-scrape.aac",
+      "stinger/stinger-scrape",
+      "stinger/stinger-slam.aac",
+      "stinger/stinger-slam"
+    ],
     "core": [
       "models/lantern",
       "models/player-animations",

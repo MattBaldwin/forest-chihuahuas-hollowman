@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { AUDIO, DEMO_DURATION, type SoundId } from '../../../apps/client/src/lookdev/demo/timeline';
 import { frameName, frameRange, lookdevFrames } from '../src/capture';
 import { biquad, encodeWav, osc, reverb, SAMPLE_RATE, samples } from '../src/dsp';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { LIMIT, mixArgs } from '../src/mix';
+import { parseSoundSource, RECORDED, recordedPath } from '../src/recorded';
 import { renderSound, SOUND_LENGTHS } from '../src/sounds';
 
 const rms = (x: Float32Array) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
@@ -89,6 +92,36 @@ describe('mix', () => {
     expect(graph).toContain(`amix=inputs=${AUDIO.length}:normalize=0`);
     expect(graph).toContain(`atrim=0:${DEMO_DURATION}`);
     expect(graph).toContain(`alimiter=limit=${LIMIT}`);
+  });
+});
+
+describe('recorded sound (#138)', () => {
+  const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));
+  const ids = [...new Set(AUDIO.map((c) => c.sound))] as SoundId[];
+
+  it('is the default; synthesis is opt-in', () => {
+    expect(parseSoundSource(undefined)).toBe('recorded');
+    expect(parseSoundSource('synth')).toBe('synth');
+    expect(() => parseSoundSource('chiptune')).toThrow();
+  });
+
+  it.each(ids)('%s comes from a shipped library recording', (id) => {
+    expect(existsSync(recordedPath(repoRoot, id))).toBe(true);
+  });
+
+  it('loops the beds for as long as their cues', () => {
+    const args = mixArgs(
+      AUDIO,
+      (s) => `${s}.ogg`,
+      DEMO_DURATION,
+      'mix.wav',
+      (s) => RECORDED[s].loop,
+    );
+    const looped = AUDIO.filter((c) => RECORDED[c.sound].loop).length;
+    expect(args.filter((a) => a === '-stream_loop')).toHaveLength(looped);
+    for (const [i, a] of args.entries()) {
+      if (a === '-stream_loop') expect(args.slice(i + 1, i + 3)).toEqual(['-1', '-i']);
+    }
   });
 });
 
