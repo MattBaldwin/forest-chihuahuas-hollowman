@@ -140,6 +140,32 @@ export {
   type MoverState,
 } from './movement';
 export {
+  angleDelta,
+  createJerk,
+  createStalker,
+  nearestIndex,
+  snapEase,
+  stepJerk,
+  stepStalker,
+  yawTo,
+  type JerkState,
+  type JerkTiming,
+  type Point3,
+  type Range,
+  type StalkerInput,
+  type StalkerState,
+  type StalkerStep,
+  type StopMotionConfig,
+} from './stalking/stop-motion';
+export {
+  ambientVolume,
+  edgeProximity,
+  gust,
+  lightGutter,
+  presenceStrength,
+  type PresenceConfig,
+} from './stalking/presence';
+export {
   PhaseClock,
   nextPhase,
   phaseMs,

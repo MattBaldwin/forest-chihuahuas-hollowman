@@ -10,20 +10,28 @@
  * `?zone=<zone>` and `?phase=day|dusk|night|dawn` dress the camp in a ring's atmosphere (#27);
  * `?camera=x,y,z,tx,ty,tz` places a free camera.
  * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
+ * `?clip=hollowman` hands it to the Hollowman look-dev clip director (#137), and
+ * `?sheet=hollowman` draws his model sheet in studio light.
  * `?skins=fire|moon` adds the skin-tone lineup (#136) by the fire or in the moonlight.
  * `?lineup=front|side|poses` adds the proportions and pose sheet (#198).
  * `?body=masculine|feminine` picks the player's body frame (default: the default appearance's).
  * `?hair=`, `?other=`, `?otherAt=` and `?standins=0` set up a gameplay-distance pair of players
  * (see `gameplay-pair.ts`).
  */
+import { PresenceType, StopMotionType, type PresenceDef } from '@fch/content';
 import { BODY_FRAMES, type BodyFrame } from '@fch/protocol';
+import { lightGutter } from '@fch/sim';
 import { Color, Group, type MeshBasicMaterial, Scene, Vector3 } from 'three';
 import { createThreeAssetManager } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import { loadPlayerRigs } from '../characters/rig-loader';
+import { gameContent } from '../content';
+import { ContactShadows, type Footprint } from '../engine/contact-shadows';
+import { hollowmanBarkMaps } from '../engine/look/bark-material';
 import { HeightFog } from '../engine/look/height-fog';
+import { PresenceMist } from '../engine/look/presence-mist';
 import { CampfireView } from '../engine/lighting/campfire-view';
 import { acquireCampfireMaps } from '../engine/lighting/campfire-maps';
 import { castPointShadows, SceneLighting } from '../engine/lighting/scene-lighting';
@@ -39,6 +47,7 @@ import { Renderer } from '../engine/renderer';
 import { StatsOverlay } from '../engine/stats';
 import { PlayerInput } from '../input/player-input';
 import { DEFAULT_SETTINGS } from '../state/app-store';
+import { createHollowman, HollowmanPuppet, type HollowmanRig } from './hollowman';
 import { type LookdevShot, orbitPoint, shotFromSearch, SHOTS } from './shots';
 import { addSkinLineup, skinLineupFromSearch } from './skin-lineup';
 import { addPoseLineup, poseLineupFromSearch } from './pose-lineup';
@@ -46,7 +55,6 @@ import {
   createChihuahua,
   createDeadfall,
   createGround,
-  createHollowman,
   createStream,
   createTent,
   groundHeight,
@@ -87,8 +95,11 @@ export interface LookdevWorld {
   readonly lighting: SceneLighting;
   readonly look: ReturnType<typeof cloneLook>;
   readonly controls: LookdevControls;
-  /** The Hollowman stand-in (merged) and his eye material. */
-  readonly hollowman: { root: Group; eyes: MeshBasicMaterial };
+  /**
+   * The Hollowman: his rig (`root`, `eyes`), the stop-motion puppet that poses it, and his
+   * presence (fog, mist and a guttering fire while `root` is visible).
+   */
+  readonly hollowman: HollowmanRig & { puppet: HollowmanPuppet; presence: PresenceDef };
   /** The chihuahua stand-in (merged) and its eye material. */
   readonly chihuahua: { root: Group; eyes: MeshBasicMaterial };
   /** A second player (`?other=`), standing idle where `otherAt` puts it; null without one. */
@@ -144,14 +155,28 @@ export async function createLookdevWorld(
   chihuahua.root.visible = pair.standins;
   scene.add(chihuahua.root);
 
-  const hollowmanParts = createHollowman();
+  // The Hollowman, driven by the game's stop-motion and presence content (#137). He is the real
+  // creature, not a placeholder, so `?standins=0` hides him only for the gameplay-pair shots.
+  const content = gameContent();
+  const rig = createHollowman();
   const hx = -3.2;
   const hz = -9.6;
-  hollowmanParts.root.position.set(hx, groundHeight(hx, hz), hz);
-  hollowmanParts.root.lookAt(0, hollowmanParts.root.position.y, 0);
-  const hollowman = { root: mergeStatic(hollowmanParts.root), eyes: hollowmanParts.eyes };
+  const puppet = new HollowmanPuppet(
+    rig,
+    content.require(StopMotionType, 'stop-motion.hollowman'),
+    'lookdev-hollowman',
+    { x: hx, z: hz, yaw: Math.atan2(-hx, -hz) },
+    groundHeight,
+  );
+  const hollowman = {
+    ...rig,
+    puppet,
+    presence: content.require(PresenceType, 'presence.hollowman'),
+  };
   hollowman.root.visible = pair.standins;
   scene.add(hollowman.root);
+  const mist = new PresenceMist();
+  scene.add(mist.root);
 
   const rigs = await loadPlayerRigs(assets);
   const player = new PlayerView(rigs);
@@ -180,12 +205,23 @@ export async function createLookdevWorld(
   const flashlight = new PlayerFlashlight(lighting, true);
   flashlight.attach(player.root); // before the fog, so the model's program is the fogged one
 
+  // The game's contact shadow under each player's feet (#198), as in the game scene.
+  const shadows = new ContactShadows();
+  scene.add(shadows.mesh);
+  const footprint: Footprint = { x: 0, z: 0, ground: 0, radius: 0, height: 0 };
+
   fog.applyTo(scene);
 
   const camera = new ThirdPersonCamera(undefined, preset.drawDistance);
   camera.setCollidables([
     ...scene.children.filter(
-      (o) => o !== player.root && o !== otherView?.root && o !== fx && o !== hollowman.root,
+      (o) =>
+        o !== player.root &&
+        o !== otherView?.root &&
+        o !== fx &&
+        o !== hollowman.root &&
+        o !== mist.root &&
+        o !== shadows.mesh,
     ),
   ]);
   // Added after the collidables so the camera never collides with the sky dome.
@@ -211,6 +247,7 @@ export async function createLookdevWorld(
   renderer.three.info.autoReset = false;
   let time = 0;
   const aimDir = new Vector3();
+  const presenceAt = new Vector3();
   const frame = (dt: number, render = true) => {
     renderer.three.info.reset();
     time += dt;
@@ -242,6 +279,29 @@ export async function createLookdevWorld(
     // The flashlight in the right hand, aimed where the camera looks.
     flashlight.update(player.root, aimFromYawPitch(aim.yaw, aim.pitch, aimDir), aim.yaw, dt);
     fire.radius = look.fire.radius;
+
+    // The Hollowman: stop-motion head, eyes and fingers (and travel, when the puppet leads), then
+    // his presence: thicker cold fog and mist around him, and the fire gutters while he stands
+    // near its light's edge (its output dips; the safe radius never moves).
+    const present = hollowman.root.visible;
+    puppet.update(dt, [{ x: pos.x, y: y + 1.6, z: pos.z }]);
+    const hp = hollowman.root.position;
+    const p = hollowman.presence;
+    fog.setPresence(
+      presenceAt.set(hp.x, hp.y + 0.6, hp.z),
+      p.fogRadius,
+      present ? p.fogDensity : 0,
+    );
+    mist.update(hp, present ? 1 : 0, look.fog.brightness, time);
+    fire.strength = present ? lightGutter(p, hp.distanceTo(firePos), look.fire.radius, time) : 1;
+
+    shadows.begin(camera.camera.position);
+    for (const view of [player, otherView]) {
+      const body = view?.root.visible ? view.character : null;
+      if (body) shadows.add(body.footprint(footprint));
+    }
+    shadows.end();
+
     lighting.update(look, time, camera.camera.position);
     campfire.update(time, fire.level, renderer.three.getPixelRatio());
     sky.update(look, dt, camera.camera.position);
@@ -257,6 +317,8 @@ export async function createLookdevWorld(
     post.render(dt);
     onDrawn?.(dt);
   };
+  // The Hollowman's bark maps load in the background; screenshots wait for them.
+  await hollowmanBarkMaps().ready;
 
   return {
     renderer,
@@ -294,6 +356,16 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
   if (params.get('demo') === '1') {
     const { startDemo } = await import('./demo/director');
     await startDemo(container, preset, params);
+    return;
+  }
+  if (params.get('sheet') === 'hollowman') {
+    const { startHollowmanSheet } = await import('./hollowman-sheet');
+    await startHollowmanSheet(container);
+    return;
+  }
+  if (params.get('clip') === 'hollowman') {
+    const { startHollowmanClip } = await import('./hollowman-clip/director');
+    await startHollowmanClip(container, preset, params);
     return;
   }
   const stats = new StatsOverlay(document.body, params.get('stats') !== '0');

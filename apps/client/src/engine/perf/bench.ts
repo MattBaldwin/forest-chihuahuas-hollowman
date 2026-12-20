@@ -9,7 +9,8 @@
  */
 import { Group, type Object3D, type PerspectiveCamera } from 'three';
 import { mergeStatic } from '../look/merge-static';
-import { createChihuahua, createHollowman } from '../../lookdev/stand-ins';
+import { createHollowman } from '../../lookdev/hollowman';
+import { createChihuahua } from '../../lookdev/stand-ins';
 import type { QualityLevel } from '../quality';
 import { BENCH_DURATION_S, BENCH_VIEWS, BenchPath, type CameraPose } from './bench-path';
 import { showResultsCard } from './bench-card';
@@ -133,9 +134,9 @@ export class Benchmark {
       const m = this.path.hollowman;
       hollowman.root.position.set(m.x, m.y, m.z);
       hollowman.root.rotation.y = this.path.hollowmanYaw;
-      const merged = mergeStatic(hollowman.root);
-      merged.traverse((o) => (o.castShadow = true));
-      this.extras.add(merged);
+      // The real creature (#137): one skinned mesh, so it is drawn as is, not merged.
+      hollowman.root.traverse((o) => (o.castShadow = true));
+      this.extras.add(hollowman.root);
       const players = [...ctx.players()].length || 10;
       this.dogs = chihuahuaPack(players * CHIHUAHUAS_PER_PLAYER);
       this.extras.add(...this.dogs);

@@ -12,10 +12,12 @@ import type8 from '../types/moveset';
 import type9 from '../types/ping-type';
 import type10 from '../types/poi-part';
 import type11 from '../types/poi';
-import type12 from '../types/progression';
-import type13 from '../types/session-preset';
-import type14 from '../types/tree-species';
-import type15 from '../types/zone';
+import type12 from '../types/presence';
+import type13 from '../types/progression';
+import type14 from '../types/session-preset';
+import type15 from '../types/stop-motion';
+import type16 from '../types/tree-species';
+import type17 from '../types/zone';
 import def0 from '../defs/appearance-preset/backpacker';
 import def1 from '../defs/appearance-preset/camp-cook';
 import def2 from '../defs/appearance-preset/camp-counselor';
@@ -157,25 +159,27 @@ import def137 from '../defs/poi-part/torn-map';
 import def138 from '../defs/poi-part/toys-in-a-row';
 import def139 from '../defs/poi-part/trail-marker-post';
 import def140 from '../defs/poi-part/voice-in-the-trees';
-import def141 from '../defs/progression/player';
-import def142 from '../defs/session-preset/long';
-import def143 from '../defs/session-preset/short';
-import def144 from '../defs/session-preset/single-player';
-import def145 from '../defs/session-preset/standard';
-import def146 from '../defs/tree-species/american-beech';
-import def147 from '../defs/tree-species/charred-snag';
-import def148 from '../defs/tree-species/eastern-hemlock';
-import def149 from '../defs/tree-species/grey-snag';
-import def150 from '../defs/tree-species/paper-birch';
-import def151 from '../defs/tree-species/red-oak';
-import def152 from '../defs/tree-species/red-spruce';
-import def153 from '../defs/tree-species/sugar-maple';
-import def154 from '../defs/tree-species/white-pine';
-import def155 from '../defs/zone/bone-orchard';
-import def156 from '../defs/zone/campground-edge';
-import def157 from '../defs/zone/drowned-hollow';
-import def158 from '../defs/zone/hollowheart';
-import def159 from '../defs/zone/whispering-pines';
+import def141 from '../defs/presence/hollowman';
+import def142 from '../defs/progression/player';
+import def143 from '../defs/session-preset/long';
+import def144 from '../defs/session-preset/short';
+import def145 from '../defs/session-preset/single-player';
+import def146 from '../defs/session-preset/standard';
+import def147 from '../defs/stop-motion/hollowman';
+import def148 from '../defs/tree-species/american-beech';
+import def149 from '../defs/tree-species/charred-snag';
+import def150 from '../defs/tree-species/eastern-hemlock';
+import def151 from '../defs/tree-species/grey-snag';
+import def152 from '../defs/tree-species/paper-birch';
+import def153 from '../defs/tree-species/red-oak';
+import def154 from '../defs/tree-species/red-spruce';
+import def155 from '../defs/tree-species/sugar-maple';
+import def156 from '../defs/tree-species/white-pine';
+import def157 from '../defs/zone/bone-orchard';
+import def158 from '../defs/zone/campground-edge';
+import def159 from '../defs/zone/drowned-hollow';
+import def160 from '../defs/zone/hollowheart';
+import def161 from '../defs/zone/whispering-pines';
 
 export const CONTENT_TYPES: readonly ContentType[] = [
   type0,
@@ -194,6 +198,8 @@ export const CONTENT_TYPES: readonly ContentType[] = [
   type13,
   type14,
   type15,
+  type16,
+  type17,
 ];
 
 /** Each definition module default-exports one definition or an array of them. */
@@ -358,4 +364,6 @@ export const CONTENT_DEFS: readonly unknown[] = [
   def157,
   def158,
   def159,
+  def160,
+  def161,
 ].flat();

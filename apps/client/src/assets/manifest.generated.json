@@ -258,6 +258,24 @@
       "kind": "ktx2",
       "bytes": 171907
     },
+    "textures/hollowman-bark-albedo": {
+      "url": "/assets/core/textures/hollowman-bark-albedo.jpg",
+      "bundle": "core",
+      "kind": "image",
+      "bytes": 1044664
+    },
+    "textures/hollowman-bark-normal": {
+      "url": "/assets/core/textures/hollowman-bark-normal.jpg",
+      "bundle": "core",
+      "kind": "image",
+      "bytes": 1496533
+    },
+    "textures/hollowman-bark-roughness": {
+      "url": "/assets/core/textures/hollowman-bark-roughness.jpg",
+      "bundle": "core",
+      "kind": "image",
+      "bytes": 96028
+    },
     "textures/leather-detail": {
       "url": "/assets/core/textures/leather-detail.ktx2",
       "bundle": "core",
@@ -354,6 +372,9 @@
       "textures/denim-detail",
       "textures/eye",
       "textures/hair-detail",
+      "textures/hollowman-bark-albedo",
+      "textures/hollowman-bark-normal",
+      "textures/hollowman-bark-roughness",
       "textures/leather-detail",
       "textures/props/pine-bark-diff",
       "textures/props/pine-bark-nor",

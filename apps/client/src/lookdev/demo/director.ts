@@ -55,6 +55,8 @@ export class DemoDirector {
     this.overlay = overlay;
     this.chihuahuaBaseYaw = world.chihuahua.root.rotation.y;
     this.eyeColor = world.hollowman.eyes.color.clone();
+    // The timeline places him (its `hold` keys are his jerks); the puppet poses head and hands.
+    world.hollowman.puppet.follow = false;
   }
 
   /** Set every scene control for video time `t`. */

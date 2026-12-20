@@ -20,6 +20,8 @@ export {
   type GorePolicyDef,
 } from './types/gore-policy';
 export * from './appearance-fields';
+export { default as StopMotionType, type StopMotionDef } from './types/stop-motion';
+export { default as PresenceType, type PresenceDef } from './types/presence';
 export {
   default as ItemType,
   CATEGORY_EQUIP_SLOTS,
