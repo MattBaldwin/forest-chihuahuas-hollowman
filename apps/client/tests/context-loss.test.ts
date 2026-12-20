@@ -1,4 +1,6 @@
 import { PerspectiveCamera, Scene, type Vector2, type WebGLRenderer } from 'three';
+import { GroundCoverType, TreeSpeciesType } from '@fch/content';
+import type { CoverSet, TreeSet } from '@fch/worldgen';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AntialiasedPath } from '../src/engine/antialiased-path';
 import {
@@ -8,6 +10,8 @@ import {
   keepContextAttributes,
 } from '../src/engine/context-loss';
 import { PostPipeline } from '../src/engine/look/post-pipeline';
+import { gameContent } from '../src/content';
+import { createVegetationView } from '../src/scenes/flora/vegetation-view';
 
 /**
  * #177: a WebGL context lost while the game scene loads. jsdom has no WebGL, so the renderer is a
@@ -203,11 +207,7 @@ describe('contextGuard', () => {
 });
 
 describe('far-tree billboards after a context restore (#177)', () => {
-  it('bakes every billboard again into a fresh texture and frees the lost one', async () => {
-    const { GroundCoverType, TreeSpeciesType } = await import('@fch/content');
-    const { gameContent } = await import('../src/content');
-    const { worldForSeed } = await import('../src/world');
-    const { createVegetationView } = await import('../src/scenes/flora/vegetation-view');
+  it('bakes every billboard again into a fresh texture and frees the lost one', () => {
     // Records the bakes: each one is a render into a target.
     const renders: unknown[] = [];
     let target: unknown = null;
@@ -221,17 +221,45 @@ describe('far-tree billboards after a context restore (#177)', () => {
       clear: () => {},
       render: () => renders.push(target),
     } as unknown as WebGLRenderer;
-    const world = worldForSeed('client-terrain');
     const content = gameContent();
+    const allSpecies = content.all(TreeSpeciesType);
+    // One tree of every species and one piece of each ground cover (#183): the bakes are per
+    // species, so a generated world's 20k trees and 24k cover pieces only cost time (seconds on a
+    // busy runner).
+    const n = allSpecies.length;
+    const row = (fill: number) => new Float32Array(n).fill(fill);
+    const trees: TreeSet = {
+      species: allSpecies.map((d) => d.id),
+      kinds: [],
+      perches: allSpecies.map(() => []),
+      speciesIndex: Uint8Array.from(allSpecies, (_, k) => k),
+      x: Float32Array.from(allSpecies, (_, k) => k * 4),
+      y: row(0),
+      z: row(0),
+      yaw: row(0),
+      height: row(12),
+      radius: row(0.4),
+    };
+    const coverKinds = content.all(GroundCoverType);
+    const cover: CoverSet = {
+      kinds: coverKinds.map((d) => d.id),
+      kind: Uint8Array.from(coverKinds, (_, k) => k),
+      x: Float32Array.from(coverKinds, (_, k) => k * 2),
+      y: new Float32Array(coverKinds.length),
+      z: new Float32Array(coverKinds.length).fill(6),
+      yaw: new Float32Array(coverKinds.length),
+      size: new Float32Array(coverKinds.length).fill(1),
+    };
     const view = createVegetationView({
-      trees: world.trees,
-      cover: world.cover,
-      species: content.all(TreeSpeciesType),
-      groundCover: content.all(GroundCoverType),
+      trees,
+      cover,
+      species: allSpecies,
+      groundCover: coverKinds,
       drawDistance: 120,
       renderer,
     });
-    const species = new Set(world.trees.species).size;
+    const species = new Set(trees.species).size;
+    expect(species).toBeGreaterThan(1);
     const before = [...view.impostorTextures];
     expect(before).toHaveLength(species);
     expect(renders).toHaveLength(species);

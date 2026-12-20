@@ -1,8 +1,14 @@
 import { ERROR_MESSAGES } from '@fch/protocol';
 import { createThreeAssetManager } from './assets/three-loaders';
 import { RenderLoop } from './engine/loop';
-import { QUALITY_PRESETS, qualityFromSearch } from './engine/quality';
+import {
+  DEFAULT_QUALITY,
+  QUALITY_PRESETS,
+  qualityFromSearch,
+  startupQuality,
+} from './engine/quality';
 import { Renderer } from './engine/renderer';
+import { isSoftwareRenderer } from './engine/shader-warmup';
 import { PerfMonitor } from './engine/perf/perf-monitor';
 import { PerfOverlay } from './engine/perf/perf-overlay';
 import { hasWebGL2, showWebGL2Unavailable } from './engine/webgl';
@@ -54,12 +60,21 @@ async function boot(): Promise<void> {
   }
   const params = new URLSearchParams(location.search);
   const settings = loadSettings();
-  const quality = params.has('quality') ? qualityFromSearch(location.search) : settings.quality;
-  const preset = QUALITY_PRESETS[quality];
-  const renderer = new Renderer(root, preset);
   // Off (and free) until the overlay or the benchmark turns it on (#156). GPU memory is counted
   // only on a page opened to measure: the tracker must be in place before the first upload.
   const measuring = params.get('stats') === '1' || params.has('bench');
+  // The preset needs the renderer (a software rasterizer starts on Low, #178). Every preset
+  // creates the canvas alike (`antialias: false`), so it is applied once the context exists.
+  const renderer = new Renderer(root, QUALITY_PRESETS[DEFAULT_QUALITY]);
+  const start = startupQuality({
+    requested: params.has('quality') ? qualityFromSearch(location.search) : null,
+    saved: settings.qualityChosen ? settings.quality : null,
+    measuring,
+    software: isSoftwareRenderer(renderer.three),
+  });
+  const quality = start.level;
+  const preset = QUALITY_PRESETS[quality];
+  renderer.applyPreset(preset);
   const monitor = new PerfMonitor(renderer.three, preset.level, { trackMemory: measuring });
   const stats = new PerfOverlay(document.body, monitor, params.get('stats') === '1');
   // `?bench=1`: the hands-free benchmark (#156). Lazy, so the menu bundle does not carry it.
@@ -82,6 +97,7 @@ async function boot(): Promise<void> {
   const online = multiplayerAvailable();
   const store = createAppStore({
     settings: { ...settings, quality },
+    softwareRenderer: start.softwareDefault,
     joinCode: online && route.name === 'JOIN' ? route.code : null,
     notice: !online && route.name === 'JOIN' ? MULTIPLAYER_UNAVAILABLE : null,
     // The benchmark too waits behind the 18+ warning on first launch (bible NN8); a browser that
