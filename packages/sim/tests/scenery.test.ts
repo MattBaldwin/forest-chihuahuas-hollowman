@@ -8,7 +8,13 @@ describe('sim with trees, rocks and sites', () => {
   let sim: Sim;
 
   beforeAll(() => {
-    world = generateWorld({ seed: 'sim-scenery', ...worldContent(loadGameContent()) });
+    // The two inner rings (#205): ~4.6k trees, rocks, trails and sites in a sixth of the time
+    // of the whole forest (~20k trees, ~0.8 s locally and over 10 s on a loaded CI runner).
+    // What is checked here is how the sim builds and queries scenery, not the forest's size;
+    // the whole world is covered by worldgen's own tests.
+    const content = worldContent(loadGameContent());
+    const zones = [...content.zones].sort((a, b) => a.ring - b.ring).slice(0, 2);
+    world = generateWorld({ seed: 'sim-scenery', ...content, zones });
     sim = createSim({ seed: 'sim-scenery', mode: 'MULTIPLAYER', world });
   });
   afterAll(() => sim.dispose());
@@ -25,6 +31,7 @@ describe('sim with trees, rocks and sites', () => {
 
   it('groups static colliders into chunks, so a forest does not slow every physics step', () => {
     // Rapier's step() costs time per collider; ~23k separate trunks made each tick ~10× slower.
+    expect(world.trees.x.length).toBeGreaterThan(4000);
     const colliders = sim.physics.world.colliders.len();
     const primitives = world.trees.x.length + world.blockers.length;
     expect(colliders).toBeLessThan(primitives / 20);

@@ -1,0 +1,60 @@
+import { Raycaster, Vector2, type Camera } from 'three';
+import { gameStore } from '../state/game-store';
+import { rayToGround, withinRange, type Vec3 } from './ping-aim';
+import { setPingAimer } from './ping-bridge';
+import { PingMarkerLayer } from './ping-markers';
+
+/** What the game scene gives the pings (#87): where to draw, its camera and the ground. */
+export interface ScenePingsOptions {
+  /** The element over the canvas the markers go in (the canvas's parent). */
+  host: HTMLElement;
+  camera: Camera;
+  heightAt: (x: number, z: number) => number;
+}
+
+/**
+ * Pings in the game scene: the marker layer, and the aimer the ping UI places pings with (the
+ * crosshair, or a tapped point on touch screens). The scene calls `update` once a frame after
+ * the camera moves, with the local player's drawn position.
+ */
+export class ScenePings {
+  private readonly layer: PingMarkerLayer;
+  private readonly camera: Camera;
+  private player: Vec3 | null = null;
+  private readonly ray = new Raycaster();
+  private readonly ndc = new Vector2();
+
+  constructor({ host, camera, heightAt }: ScenePingsOptions) {
+    this.camera = camera;
+    this.layer = new PingMarkerLayer(host, (playerId) => {
+      const lobby = gameStore.getState().lobby;
+      return lobby?.players.find((p) => p.playerId === playerId)?.displayName;
+    });
+    setPingAimer({
+      aim: (x, y, range) => {
+        const player = this.player;
+        if (!player) return null;
+        this.ndc.set(x, y);
+        this.ray.setFromCamera(this.ndc, this.camera);
+        const { origin, direction } = this.ray.ray;
+        // Far enough to reach the edge of the range on the far side of the player.
+        const reach =
+          Math.hypot(origin.x - player.x, origin.y - player.y, origin.z - player.z) + range;
+        const hit = rayToGround(origin, direction, heightAt, reach);
+        return withinRange(player, hit, range, heightAt);
+      },
+    });
+  }
+
+  update(player: Vec3 | null): void {
+    this.player = player ? { x: player.x, y: player.y, z: player.z } : null;
+    // Project with this frame's camera, not the one the last render left (no lag when turning).
+    this.camera.updateMatrixWorld();
+    this.layer.update(this.camera, this.player);
+  }
+
+  dispose(): void {
+    setPingAimer(null);
+    this.layer.dispose();
+  }
+}

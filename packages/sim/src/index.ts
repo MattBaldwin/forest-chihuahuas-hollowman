@@ -175,6 +175,18 @@ export {
   type PhaseSyncEvent,
 } from './phase/clock';
 export {
+  Comms,
+  createComms,
+  pingTypeRules,
+  type CommsRefusal,
+  type CommsResult,
+  type CommsTime,
+  type PingOrigin,
+  type PingTypeRule,
+} from './comms/comms';
+export { DEFAULT_COMMS, type CommsConfig } from './comms/config';
+export { TokenBucket } from './comms/token-bucket';
+export {
   NO_LIGHT,
   createProgressionActions,
   type LightQuery,
@@ -193,3 +205,13 @@ export {
   type KillCircumstances,
   type ProgressionRules,
 } from './progression/rules';
+export { DEFAULT_LIGHT, type LightConfig } from './light/config';
+export {
+  drainLight,
+  isLit,
+  lightFrom,
+  lightLookup,
+  switchLight,
+  type LightActions,
+  type LightView,
+} from './light/lights';

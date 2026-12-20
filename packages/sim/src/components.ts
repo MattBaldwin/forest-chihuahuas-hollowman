@@ -162,6 +162,33 @@ const worldItem = () => ({
   count: [] as number[],
 });
 
+/**
+ * A light the entity carries or is (#32): a flashlight, torch, lantern, the campfire. Numbers are
+ * copied from its `light` content definition when attached (see light/), so later rules (gear,
+ * camp upgrades) can change one light without touching the content. `fuel` and `fuelMax` are
+ * Infinity for a light that never runs out. The beam points where the entity looks (`Look`, or
+ * its `Transform` yaw level with the ground).
+ */
+const lightSource = () => ({
+  sourceId: [] as string[],
+  on: [] as boolean[],
+  radius: [] as number[],
+  intensity: [] as number[],
+  /** Full beam width, radians (2π: all around). */
+  cone: [] as number[],
+  /** Height of the source above the entity's origin, metres. */
+  height: [] as number[],
+  toggleable: [] as boolean[],
+  fuel: [] as number[],
+  fuelMax: [] as number[],
+  drainPerSecond: [] as number[],
+  /** Whether the FLASHLIGHT button was held last tick (it toggles on the press). */
+  buttonHeld: [] as boolean[],
+  /** Tick it was last switched, and how many ticks must pass before it can switch again. */
+  switchedAt: [] as number[],
+  cooldownTicks: [] as number[],
+});
+
 export function createComponents() {
   return {
     Transform: transform(),
@@ -183,6 +210,7 @@ export function createComponents() {
     CombatProfile: combatProfile(),
     CombatControl: combatControl(),
     Progression: progression(),
+    LightSource: lightSource(),
   };
 }
 

@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { dispatchIntent, useGameState } from '../../state/game-store';
 import { useApp } from '../app-context';
 import { DIFFICULTY_LABELS, SESSION_LENGTH_LABELS, joinLink } from './lobby-labels';
+import { LobbyChat } from './comms/ChatPanel';
 import styles from './LobbyScreen.module.css';
 
 /** Copy text, showing "Copied" on the button briefly. Falls back to a prompt without clipboard. */
@@ -99,6 +100,8 @@ export function LobbyView({ lobby, code, me }: LobbyViewProps) {
 
         <SettingsPanel lobby={lobby} editable={isHost} />
       </div>
+
+      <LobbyChat />
 
       <footer className={styles.footer}>
         <button className="btn" onClick={() => goTo('MENU')} data-testid="lobby-leave">

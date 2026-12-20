@@ -172,6 +172,7 @@ describe('quantization', () => {
       movement: 'SPRINT',
       connected: true,
       stamina: 42.5,
+      light: { sourceId: 'light.flashlight', on: true, radius: 18, intensity: 1, cone: 0.7 },
     } satisfies Required<PlayerState>;
     const full = {
       kind: 'PLAYER',
@@ -230,6 +231,7 @@ describe('quantization', () => {
     }
     expect(got.player!.equipment).toEqual(player.equipment);
     expect(got.player!.appearance).toEqual(player.appearance);
+    expect(got.player!.light).toEqual(player.light);
   });
 
   it('wraps yaw into (-PI, PI], never writes -0, and keeps optional fields optional', () => {
@@ -916,6 +918,21 @@ describe('roster', () => {
     view.apply(tracker.full());
     expect(view.get(2)).toBeUndefined();
     expect(view.version(2)).toBe(0);
+  });
+
+  it('sends a light only when it is switched (#32)', () => {
+    const beam = { sourceId: 'light.flashlight', on: false, radius: 18, intensity: 1, cone: 0.7 };
+    const tracker = new RosterTracker();
+    const view = new RosterView();
+    view.apply(tracker.update(world({ 1: { light: beam } }))!);
+    expect(view.get(1)?.light).toEqual(beam);
+    expect(tracker.update(world({ 1: { light: { ...beam } } }))).toBeNull();
+    const lit = tracker.update(world({ 1: { light: { ...beam, on: true } } }))!;
+    expect(lit.entries).toEqual([
+      expect.objectContaining({ entityId: 1, light: { ...beam, on: true } }),
+    ]);
+    view.apply(lit);
+    expect(view.get(1)?.light?.on).toBe(true);
   });
 });
 
