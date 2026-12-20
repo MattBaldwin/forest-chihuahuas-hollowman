@@ -138,3 +138,11 @@ export {
   sessionSeconds,
   type SessionPresetDef,
 } from './types/session-preset';
+export {
+  default as ProgressionType,
+  LevelDef,
+  MAX_ENEMY_TIER,
+  MAX_LEVEL,
+  checkProgressions,
+  type ProgressionDef,
+} from './types/progression';

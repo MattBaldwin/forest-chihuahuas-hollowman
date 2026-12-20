@@ -273,11 +273,12 @@ export class GameRoom extends Room {
     const roster: RosterMessage = this.roster.full();
     client.send(roster.type, roster);
     this.sendSnapshot(client, wireFrame(snapshot), snapshot);
-    // A fresh client (join, reconnect, reload) needs its private inventory and equipment once.
+    // A fresh client (join, reconnect, reload) needs its private inventory, equipment and XP once.
     const sync = [
       sim.phaseSync(),
       sim.inventorySync(client.sessionId),
       sim.equipmentSync(client.sessionId),
+      sim.progressionSync(client.sessionId),
     ].filter((e) => e !== undefined);
     if (sync.length > 0) {
       client.send('EVENTS', { type: 'EVENTS', events: sync } satisfies EventsMessage);

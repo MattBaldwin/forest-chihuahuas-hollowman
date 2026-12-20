@@ -148,3 +148,22 @@ export {
   type PhasePace,
   type PhaseSyncEvent,
 } from './phase/clock';
+export {
+  NO_LIGHT,
+  createProgressionActions,
+  type LightQuery,
+  type ProgressionActions,
+  type ProgressionDeps,
+} from './progression/actions';
+export {
+  campUpgradeXp,
+  killMultiplier,
+  killXp,
+  levelForXp,
+  perksForLevel,
+  poiXp,
+  progressionFor,
+  recruitmentXp,
+  type KillCircumstances,
+  type ProgressionRules,
+} from './progression/rules';
