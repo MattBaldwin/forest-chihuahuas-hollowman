@@ -68,7 +68,7 @@ export function MainMenu() {
             type="button"
             className={styles.dismiss}
             data-testid="software-notice-dismiss"
-            aria-label="Dismiss notice"
+            aria-label="Close the GPU notice"
             onClick={() => updateSettings({ softwareNoticeDismissed: true })}
           >
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">

@@ -19,7 +19,7 @@ test('a software renderer starts on Low with a notice; a picked preset wins', as
   await expect(quality).toHaveValue('LOW');
 
   // Closing it is remembered; the default is still decided afresh at every launch.
-  await page.getByRole('button', { name: 'Dismiss notice' }).click();
+  await page.getByRole('button', { name: 'Close the GPU notice' }).click();
   await expect(notice).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId('main-menu')).toBeVisible();

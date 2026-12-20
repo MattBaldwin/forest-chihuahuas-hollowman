@@ -39,7 +39,7 @@ describe('UI', () => {
     const html = software();
     expect(html).toContain(notice);
     expect(html).toContain('role="status"');
-    expect(html).toContain('aria-label="Dismiss notice"');
+    expect(html).toContain('aria-label="Close the GPU notice"');
     expect(html).toContain('data-testid="software-notice-settings"');
     expect(render()).not.toContain(notice);
     expect(software({ softwareNoticeDismissed: true })).not.toContain(notice);
