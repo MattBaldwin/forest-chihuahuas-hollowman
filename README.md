@@ -289,8 +289,8 @@ their memory freed (reference counted, so anything still in use stays). Physics 
 always loaded.
 
 **Measured initial download** (`pnpm perf:check`, everything the page loads until single player's
-first frame, gzipped as served): **4.9 MB** (4,901,373 bytes), against the 20 MB budget. Of that,
-the `core` bundle is 2.6 MB (player bodies and animations, the lantern, campfire textures),
+first frame, gzipped as served): **6.5 MB** (6,518,370 bytes), against the 20 MB budget. Of that,
+the `core` bundle is 4.1 MB (player bodies, hair and animations, the lantern, campfire textures),
 `zone-1` is empty today (the forest is procedural), and the rest is code, fonts, the physics WASM
 and the KTX2 transcoder. The `audio` bundle (4.3 MB) and the other zones' bundles are not part of it.
 
