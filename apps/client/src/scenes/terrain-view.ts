@@ -20,8 +20,19 @@ import { createGroundMaterial } from './flora/materials';
 import { barkMaps } from './flora/textures';
 import { buildTerrainMeshData, type MeshBuffers, type TerrainMeshData } from './terrain-data';
 
+/** One terrain chunk's meshes and the distances from the camp it spans (for streaming, #31). */
+export interface TerrainChunkView {
+  /** The ground, and the water surface over it if any. */
+  meshes: Mesh[];
+  /** Nearest and farthest horizontal distance from the camp, in metres. */
+  lo: number;
+  hi: number;
+}
+
 export interface TerrainView {
   root: Group;
+  /** The heightmap's chunks, which `zone-scenery.ts` streams by distance. */
+  chunks: readonly TerrainChunkView[];
   /** Meshes the camera must not clip into. */
   collidables: Object3D[];
   queries: TerrainQueries;
@@ -38,6 +49,19 @@ function geometry(buffers: MeshBuffers): BufferGeometry {
   const s = buffers.sphere;
   geo.boundingSphere = new Sphere(new Vector3(s[0], s[1], s[2]), s[3]);
   return geo;
+}
+
+/** Nearest and farthest horizontal distance from the camp of a box (min x, y, z, max x, y, z). */
+export function radialSpan(box: ArrayLike<number>): { lo: number; hi: number } {
+  const x0 = box[0]!;
+  const z0 = box[2]!;
+  const x1 = box[3]!;
+  const z1 = box[5]!;
+  const nx = Math.max(x0, Math.min(0, x1));
+  const nz = Math.max(z0, Math.min(0, z1));
+  const fx = Math.max(Math.abs(x0), Math.abs(x1));
+  const fz = Math.max(Math.abs(z0), Math.abs(z1));
+  return { lo: Math.hypot(nx, nz), hi: Math.hypot(fx, fz) };
 }
 
 /**
@@ -69,6 +93,7 @@ export function createTerrainView(
     opacity: 0.86,
   });
   disposables.push(groundMat, waterMat);
+  const chunks: TerrainChunkView[] = [];
 
   for (const chunk of mesh.chunks) {
     const geo = geometry(chunk);
@@ -80,6 +105,8 @@ export function createTerrainView(
     root.add(ground);
     collidables.push(ground);
     disposables.push(geo);
+    const view: TerrainChunkView = { meshes: [ground], ...radialSpan(b) };
+    chunks.push(view);
     if (chunk.water) {
       const wgeo = geometry(chunk.water);
       const water = new Mesh(wgeo, waterMat);
@@ -87,6 +114,7 @@ export function createTerrainView(
       water.renderOrder = 1;
       root.add(water);
       disposables.push(wgeo);
+      view.meshes.push(water);
     }
   }
 
@@ -120,6 +148,7 @@ export function createTerrainView(
 
   return {
     root,
+    chunks,
     collidables,
     queries,
     heightAt: (x, z) => queries.heightAt(x, z),
