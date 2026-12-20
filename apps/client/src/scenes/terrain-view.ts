@@ -13,7 +13,10 @@ import {
   type Object3D,
   Quaternion,
   Vector3,
+  type WebGLRenderer,
 } from 'three';
+import { createGroundMaterial, GROUND_TILE } from './flora/materials';
+import { barkMaps } from './flora/textures';
 
 /** Cells per side of one terrain chunk (one mesh, culled as a unit). */
 const CHUNK = 63;
@@ -65,7 +68,11 @@ function palettes(world: WorldData, zones: readonly ZoneDef[]): Palette[] {
  * and bogs, and the deadfall logs. Presentation only: every shape comes from `WorldData`, the
  * same data the sim collides with.
  */
-export function createTerrainView(world: WorldData, zones: readonly ZoneDef[]): TerrainView {
+export function createTerrainView(
+  world: WorldData,
+  zones: readonly ZoneDef[],
+  renderer?: WebGLRenderer,
+): TerrainView {
   const root = new Group();
   root.name = 'terrain';
   const collidables: Object3D[] = [];
@@ -77,7 +84,7 @@ export function createTerrainView(world: WorldData, zones: readonly ZoneDef[]): 
   const hm = world.heightmap;
   const w = hm.cols + 1;
   const half = hm.cols / 2;
-  const groundMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  const groundMat = createGroundMaterial(renderer);
   const waterMat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.12,
@@ -197,6 +204,13 @@ export function createTerrainView(world: WorldData, zones: readonly ZoneDef[]): 
       geo.setAttribute('position', new BufferAttribute(pos, 3));
       geo.setAttribute('normal', new BufferAttribute(nor, 3));
       geo.setAttribute('color', new BufferAttribute(col, 3));
+      // World-space UVs, so the forest-floor texture tiles seamlessly across chunks.
+      const uv = new Float32Array((pos.length / 3) * 2);
+      for (let v = 0; v < pos.length / 3; v++) {
+        uv[v * 2] = pos[v * 3]! / GROUND_TILE;
+        uv[v * 2 + 1] = pos[v * 3 + 2]! / GROUND_TILE;
+      }
+      geo.setAttribute('uv', new BufferAttribute(uv, 2));
       geo.setIndex(index);
       geo.computeBoundingSphere();
       geo.computeBoundingBox();
@@ -263,7 +277,13 @@ export function createTerrainView(world: WorldData, zones: readonly ZoneDef[]): 
 
   if (world.logs.length) {
     const logGeo = new CylinderGeometry(1, 1, 1, 7);
-    const logMat = new MeshStandardMaterial({ color: '#2b2118', roughness: 1 });
+    const bark = barkMaps();
+    const logMat = new MeshStandardMaterial({
+      color: '#5a4636',
+      map: bark.map,
+      normalMap: bark.normalMap,
+      roughness: 0.95,
+    });
     disposables.push(logGeo, logMat);
     const logs = new InstancedMesh(logGeo, logMat, world.logs.length);
     logs.name = 'deadfall';

@@ -112,7 +112,7 @@ export function createGameScene({
       if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
 
       const zoneDefs = zones();
-      const terrain = createTerrainView(worldData, zoneDefs);
+      const terrain = createTerrainView(worldData, zoneDefs, renderer.three);
       world = terrain;
       terrain.root.traverse((o) => {
         o.receiveShadow = true;

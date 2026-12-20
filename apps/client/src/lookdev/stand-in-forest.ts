@@ -10,6 +10,7 @@ import { poissonDisc } from '@fch/worldgen';
 import {
   type BufferGeometry,
   Group,
+  type Mesh,
   InstancedMesh,
   Matrix4,
   Quaternion,
@@ -17,7 +18,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { gameContent } from '../content';
-import { createFloraMaterials } from '../scenes/flora/materials';
+import { createFloraMaterials, createGroundMaterial, GROUND_TILE } from '../scenes/flora/materials';
 import { buildTreeGeometry } from '../scenes/flora/tree-geometry';
 
 /** The zone whose species mix the look-dev forest uses. */
@@ -101,4 +102,21 @@ export function createForest(
     root.add(mesh);
   }
   return { root, near, far, kinds };
+}
+
+/**
+ * Give the look-dev ground the game's forest floor (PBR leaf litter over soil), keeping its
+ * vertex-colour drifts as the tint. UVs are rescaled to metres / `GROUND_TILE`.
+ */
+export function dressGround(ground: Mesh, size: number, renderer?: WebGLRenderer): Mesh {
+  const uv = ground.geometry.attributes.uv;
+  if (uv) {
+    for (let i = 0; i < uv.count; i++)
+      uv.setXY(i, (uv.getX(i) * size) / GROUND_TILE, (uv.getY(i) * size) / GROUND_TILE);
+    uv.needsUpdate = true;
+  }
+  const old = ground.material;
+  ground.material = createGroundMaterial(renderer);
+  for (const m of Array.isArray(old) ? old : [old]) m.dispose();
+  return ground;
 }

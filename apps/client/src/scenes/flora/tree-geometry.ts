@@ -134,6 +134,44 @@ function limb(
       if (opts.leaves && rng.next() < opts.leaves.chance)
         deadLeaves(b, te, blen * 0.12, opts.leaves.color, rng);
     }
+    // The fine, leafless twig spray at the branch's end.
+    twigSpray(b, bend.clone().lerp(base, 0.35), bdir, blen * 0.8, twigBark, rng, opts.sides > 3);
+  }
+  // And at the limb's tip, where a crown's outline is made of twigs.
+  twigSpray(b, to, dir, len * 0.4, twigBark, rng, opts.sides > 3);
+}
+
+/**
+ * A bare twig spray: two crossed alpha-tested cards (one at the mid level) continuing a branch,
+ * so late-autumn crowns get a fine, twiggy outline instead of stopping at blunt tubes.
+ */
+function twigSpray(
+  b: MeshBuilder,
+  from: Vector3,
+  dir: Vector3,
+  len: number,
+  color: Color,
+  rng: Rng,
+  crossed: boolean,
+): void {
+  const d = dir
+    .clone()
+    .add(new Vector3(rng.float(-0.25, 0.25), rng.float(0, 0.35), rng.float(-0.25, 0.25)))
+    .normalize();
+  const tip = from.clone().addScaledVector(d, len);
+  const side = new Vector3(-d.z, 0, d.x);
+  if (side.lengthSq() < 1e-6) side.set(1, 0, 0);
+  side.normalize();
+  const other = new Vector3().crossVectors(side, d).normalize();
+  const roll = rng.float(0, Math.PI);
+  const a1 = side.clone().multiplyScalar(Math.cos(roll)).addScaledVector(other, Math.sin(roll));
+  b.card(CARD.TWIGS, from, tip, a1, len * 0.5, color);
+  if (crossed) {
+    const a2 = side
+      .clone()
+      .multiplyScalar(Math.cos(roll + Math.PI / 2))
+      .addScaledVector(other, Math.sin(roll + Math.PI / 2));
+    b.card(CARD.TWIGS, from, tip, a2, len * 0.5, shade(color, -0.4));
   }
 }
 

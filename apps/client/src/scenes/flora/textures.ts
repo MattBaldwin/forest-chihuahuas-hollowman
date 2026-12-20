@@ -20,15 +20,33 @@ import {
  * Generation is deterministic (a hash, not `Math.random`) so every client sees the same forest.
  */
 
-/** Cells of the card atlas (2 × 2). Each cell's content sits inside a transparent margin. */
-export const CARD = { NEEDLES: 0, LEAF: 1, FROND: 2, BLADES: 3 } as const;
+/**
+ * Cells of the card atlas: 4 columns × 2 rows of tall cells (cards are longer than wide). Each
+ * cell's content sits inside a transparent margin.
+ */
+export const CARD = { NEEDLES: 0, LEAF: 1, FROND: 2, BLADES: 3, TWIGS: 4 } as const;
 export type CardCell = (typeof CARD)[keyof typeof CARD];
+const ATLAS_COLS = 4;
+const ATLAS_ROWS = 2;
 
 /** UV rectangle [u0, v0, u1, v1] of an atlas cell. */
 export function cardRect(cell: CardCell): [number, number, number, number] {
-  const u0 = (cell % 2) * 0.5;
-  const v0 = Math.floor(cell / 2) * 0.5;
-  return [u0, v0, u0 + 0.5, v0 + 0.5];
+  const u0 = (cell % ATLAS_COLS) / ATLAS_COLS;
+  const v0 = Math.floor(cell / ATLAS_COLS) / ATLAS_ROWS;
+  return [u0, v0, u0 + 1 / ATLAS_COLS, v0 + 1 / ATLAS_ROWS];
+}
+
+/**
+ * Generated once per page and shared: disposing a material or texture only frees GPU memory,
+ * and three.js uploads the same data again if a later view uses it.
+ */
+function memo<T>(build: (size?: number) => T): (size?: number) => T {
+  const cache = new Map<number | undefined, T>();
+  return (size?: number) => {
+    let v = cache.get(size);
+    if (v === undefined) cache.set(size, (v = build(size)));
+    return v;
+  };
 }
 
 function hash(x: number, y: number, seed: number): number {
@@ -103,7 +121,8 @@ export interface SurfaceMaps {
 }
 
 /** Furrowed bark: vertical ridges broken into plates (u around the trunk, v up it). */
-export function barkMaps(size = 512): SurfaceMaps {
+export const barkMaps = memo(buildBarkMaps);
+function buildBarkMaps(size = 512): SurfaceMaps {
   const height = new Float32Array(size * size);
   const albedo = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
@@ -132,7 +151,8 @@ export function barkMaps(size = 512): SurfaceMaps {
 }
 
 /** Weathered stone: lumpy, pitted, lichen-flecked. */
-export function stoneMaps(size = 256): SurfaceMaps {
+export const stoneMaps = memo(buildStoneMaps);
+function buildStoneMaps(size = 256): SurfaceMaps {
   const height = new Float32Array(size * size);
   const albedo = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
@@ -168,32 +188,30 @@ class CellPainter {
     this.atlas = atlas;
     this.cell = cell;
   }
-  private get size() {
-    return this.atlas / 2;
-  }
-  /** A capsule from a to b, radius r (cell units), with brightness l. */
+  /** A capsule from a to b (cell coordinates 0..1), radius r (in cell widths), brightness l. */
   stroke(ax: number, ay: number, bx: number, by: number, r: number, l: number) {
-    const s = this.size;
-    const ox = (this.cell % 2) * s;
-    const oy = Math.floor(this.cell / 2) * s;
-    // Keep a transparent margin so mip levels never bleed between cells.
-    const lo = 6 / s;
-    const hi = 1 - 6 / s;
-    const x0 = Math.max(Math.floor((Math.min(ax, bx) - r) * s), Math.ceil(lo * s));
-    const x1 = Math.min(Math.ceil((Math.max(ax, bx) + r) * s), Math.floor(hi * s));
-    const y0 = Math.max(Math.floor((Math.min(ay, by) - r) * s), Math.ceil(lo * s));
-    const y1 = Math.min(Math.ceil((Math.max(ay, by) + r) * s), Math.floor(hi * s));
-    const dx = bx - ax;
-    const dy = by - ay;
+    const sx = this.atlas / ATLAS_COLS;
+    const sy = this.atlas / ATLAS_ROWS;
+    const ox = (this.cell % ATLAS_COLS) * sx;
+    const oy = Math.floor(this.cell / ATLAS_COLS) * sy;
+    // In pixels. Keep a transparent margin so mip levels never bleed between cells.
+    const m = 6;
+    const [pax, pay, pbx, pby] = [ax * sx, ay * sy, bx * sx, by * sy];
+    const rpx = Math.max(r * sx, 0.6);
+    const x0 = Math.max(Math.floor(Math.min(pax, pbx) - rpx - 1), m);
+    const x1 = Math.min(Math.ceil(Math.max(pax, pbx) + rpx + 1), sx - m - 1);
+    const y0 = Math.max(Math.floor(Math.min(pay, pby) - rpx - 1), m);
+    const y1 = Math.min(Math.ceil(Math.max(pay, pby) + rpx + 1), sy - m - 1);
+    const dx = pbx - pax;
+    const dy = pby - pay;
     const dd = dx * dx + dy * dy || 1e-9;
-    const rpx = Math.max(r * s, 0.6);
     for (let y = y0; y <= y1; y++) {
       for (let x = x0; x <= x1; x++) {
-        const px = (x + 0.5) / s;
-        const py = (y + 0.5) / s;
-        const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / dd));
-        const ex = (ax + dx * t - px) * s;
-        const ey = (ay + dy * t - py) * s;
+        const px = x + 0.5;
+        const py = y + 0.5;
+        const t = Math.max(0, Math.min(1, ((px - pax) * dx + (py - pay) * dy) / dd));
+        const ex = pax + dx * t - px;
+        const ey = pay + dy * t - py;
         const d = Math.sqrt(ex * ex + ey * ey);
         const cover = Math.max(0, Math.min(1, rpx + 0.5 - d));
         if (cover <= 0) continue;
@@ -214,7 +232,8 @@ class CellPainter {
  * a twig. LEAF: a curled, lobed dead leaf, stem at v = 0. FROND: a frost-killed fern frond.
  * BLADES: a tuft of dead grass or reeds.
  */
-export function cardAtlas(size = 1024): Texture {
+export const cardAtlas = memo(buildCardAtlas);
+function buildCardAtlas(size = 1024): Texture {
   // Transparent pixels carry a mid grey so filtering never pulls dark fringes into the cards.
   const data = new Uint8Array(size * size * 4).map((_, i) => (i % 4 === 3 ? 0 : 150));
   const r = (i: number, k: number) => hash(i, k, 97);
@@ -245,7 +264,7 @@ export function cardAtlas(size = 1024): Texture {
           py,
           px + Math.cos(ang) * nl,
           py + Math.sin(ang) * nl,
-          0.0035,
+          0.005,
           0.72 + r(n, 3) * 0.28,
         );
         n++;
@@ -293,5 +312,145 @@ export function cardAtlas(size = 1024): Texture {
     blades.stroke(x, 0.06, mx, my, 0.007, 0.55 + r(i, 10) * 0.3);
     blades.stroke(mx, my, mx + lean * 0.8, 0.06 + h, 0.004, 0.6 + r(i, 11) * 0.3);
   }
+  const bare = new CellPainter(data, size, CARD.TWIGS);
+  // A bare twig spray: a stem forking into finer, kinked twigs with buds (late autumn, leafless).
+  const branch = (x: number, y: number, ang: number, len: number, r: number, depth: number) => {
+    let cx = x;
+    let cy = y;
+    let a = ang;
+    const steps = 3;
+    for (let k = 0; k < steps; k++) {
+      a += (hash(depth, k + Math.round(x * 997 + y * 389), 61) - 0.5) * 0.5;
+      const nx = cx + Math.cos(a) * (len / steps) * 2;
+      const ny = cy + Math.sin(a) * (len / steps);
+      bare.stroke(cx, cy, nx, ny, r * (1 - k * 0.2), 0.62);
+      cx = nx;
+      cy = ny;
+      if (depth > 0 && k < steps - 1) {
+        const side = hash(depth, k, Math.round(cx * 1013)) < 0.5 ? -1 : 1;
+        branch(
+          cx,
+          cy,
+          a + side * (0.45 + hash(k, depth, 7) * 0.35),
+          len * 0.55,
+          r * 0.6,
+          depth - 1,
+        );
+      }
+    }
+    bare.stroke(cx, cy, cx, cy, r * 1.4, 0.5);
+  };
+  branch(0.5, 0.04, Math.PI / 2, 0.9, 0.04, 3);
   return makeTexture(data, size, true, false);
+}
+
+export interface GroundMaps extends SurfaceMaps {
+  roughnessMap: Texture;
+}
+
+/**
+ * Late-autumn forest floor (tileable): dark soil under overlapping fallen leaves (lobed oak and
+ * maple shapes, curled, some skeletonised), with twigs and needles. Albedo is a soft, mostly
+ * neutral detail layer; the terrain's vertex colours (zone palette and leaf-litter drifts) tint
+ * it. Height from leaf layering drives the normal map; leaves are a little glossier than soil.
+ */
+export const groundMaps = memo(buildGroundMaps);
+function buildGroundMaps(size = 1024): GroundMaps {
+  const n = size * size;
+  const height = new Float32Array(n);
+  const rough = new Float32Array(n).fill(1);
+  const col = new Float32Array(n * 3);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const soil = fbm(u, v, 16, 16, 71, 4);
+      const i = y * size + x;
+      height[i] = soil * 0.25;
+      const l = 0.4 + soil * 0.18;
+      col[i * 3] = l;
+      col[i * 3 + 1] = l * 0.92;
+      col[i * 3 + 2] = l * 0.85;
+    }
+  }
+  // Leaf hues: tan, russet, grey-brown and a few darker, wet ones (before the vertex tint).
+  const hues: [number, number, number][] = [
+    [1, 0.86, 0.66],
+    [1, 0.74, 0.55],
+    [0.86, 0.8, 0.72],
+    [0.95, 0.68, 0.5],
+    [0.6, 0.54, 0.46],
+  ];
+  const leaves = Math.round((size * size) / 450);
+  for (let k = 0; k < leaves; k++) {
+    const cx = hash(k, 1, 83) * size;
+    const cy = hash(k, 2, 83) * size;
+    // Leaves drift into clumps with bare soil and needles between.
+    if (fbm(cx / size, cy / size, 4, 4, 97, 2) < 0.3 + hash(k, 10, 83) * 0.14) continue;
+    const len = size * (0.012 + Math.pow(hash(k, 3, 83), 2) * 0.045);
+    const wid = len * (0.35 + hash(k, 4, 83) * 0.3);
+    const ang = hash(k, 5, 83) * Math.PI * 2;
+    const lobes = 2 + Math.floor(hash(k, 6, 83) * 3);
+    const hue = hues[Math.floor(hash(k, 7, 83) * hues.length)]!;
+    const bright = 0.62 + hash(k, 8, 83) * 0.3;
+    const layer = 0.3 + (k / leaves) * 0.6;
+    const curl = hash(k, 9, 83) * 0.25;
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    const reach = Math.ceil(len) + 1;
+    for (let dy = -reach; dy <= reach; dy++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        // Leaf space: along (0..1 from stem to tip) and across (−1..1).
+        const lx = (dx * ca + dy * sa) / len + 0.5;
+        const ly = (-dx * sa + dy * ca) / wid;
+        if (lx < 0 || lx > 1) continue;
+        const outline =
+          Math.sin(lx * Math.PI) * (0.75 + 0.25 * Math.abs(Math.sin(lx * Math.PI * lobes)));
+        const edge = outline - Math.abs(ly);
+        if (edge <= 0) continue;
+        const cover = Math.min(1, edge * wid * 0.9);
+        const px = (((Math.round(cx) + dx) % size) + size) % size;
+        const py = (((Math.round(cy) + dy) % size) + size) % size;
+        const i = py * size + px;
+        const vein = Math.abs(ly) < 0.06 ? 0.75 : 1;
+        const shadeL = bright * vein * (0.85 + 0.15 * (1 - Math.abs(ly)));
+        for (let c = 0; c < 3; c++)
+          col[i * 3 + c] = col[i * 3 + c]! * (1 - cover) + hue[c]! * shadeL * 0.6 * cover;
+        const h = layer + curl * Math.abs(ly) + (1 - Math.abs(ly)) * 0.04;
+        height[i] = height[i]! * (1 - cover) + h * cover;
+        rough[i] = rough[i]! * (1 - cover) + 0.78 * cover;
+      }
+    }
+  }
+  // Twigs and fallen needles on top.
+  for (let k = 0; k < leaves / 6; k++) {
+    const x0 = hash(k, 11, 89) * size;
+    const y0 = hash(k, 12, 89) * size;
+    const ang = hash(k, 13, 89) * Math.PI * 2;
+    const len = size * (0.01 + hash(k, 14, 89) * 0.05);
+    const steps = Math.ceil(len);
+    for (let s = 0; s <= steps; s++) {
+      const px = ((Math.round(x0 + Math.cos(ang) * s) % size) + size) % size;
+      const py = ((Math.round(y0 + Math.sin(ang) * s) % size) + size) % size;
+      const i = py * size + px;
+      col[i * 3] = 0.3;
+      col[i * 3 + 1] = 0.25;
+      col[i * 3 + 2] = 0.2;
+      height[i] = 1;
+    }
+  }
+  const albedo = new Uint8Array(n * 4);
+  const roughness = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) albedo[i * 4 + c] = Math.min(255, col[i * 3 + c]! * 1.45 * 255);
+    albedo[i * 4 + 3] = 255;
+    // three.js reads roughness from the green channel.
+    roughness[i * 4 + 1] = rough[i]! * 255;
+    roughness[i * 4 + 3] = 255;
+  }
+  return {
+    map: makeTexture(albedo, size, true, true),
+    normalMap: makeTexture(normalsFrom(height, size, 2.5), size, false, true),
+    roughnessMap: makeTexture(roughness, size, false, true),
+  };
 }

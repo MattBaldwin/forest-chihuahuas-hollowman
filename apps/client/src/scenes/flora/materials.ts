@@ -1,5 +1,5 @@
 import { DoubleSide, type Material, MeshStandardMaterial, type WebGLRenderer } from 'three';
-import { barkMaps, cardAtlas, stoneMaps } from './textures';
+import { barkMaps, cardAtlas, groundMaps, stoneMaps } from './textures';
 
 /**
  * Materials for vegetation, ground cover and placeholder props: PBR (albedo + normal +
@@ -61,4 +61,30 @@ export function createFloraMaterials(renderer?: WebGLRenderer): FloraMaterials {
         t.dispose();
     },
   };
+}
+
+/** Metres per repeat of the forest-floor texture. */
+export const GROUND_TILE = 3;
+
+/**
+ * The forest floor: PBR leaf litter over soil (albedo + normal + roughness), tinted by the
+ * terrain's vertex colours. Geometry needs UVs in metres / `GROUND_TILE`.
+ */
+export function createGroundMaterial(renderer?: WebGLRenderer): MeshStandardMaterial {
+  const maps = groundMaps();
+  const aniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1;
+  for (const t of [maps.map, maps.normalMap, maps.roughnessMap]) t.anisotropy = aniso;
+  const material = new MeshStandardMaterial({
+    name: 'forest-floor',
+    vertexColors: true,
+    map: maps.map,
+    normalMap: maps.normalMap,
+    roughnessMap: maps.roughnessMap,
+    roughness: 1,
+  });
+  // Dispose the generated maps with the material.
+  material.addEventListener('dispose', () => {
+    for (const t of [maps.map, maps.normalMap, maps.roughnessMap]) t.dispose();
+  });
+  return material;
 }

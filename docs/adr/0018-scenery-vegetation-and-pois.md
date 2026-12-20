@@ -45,8 +45,9 @@ every trunk, and the world is still never sent over the network.
    `onTrail`, `trailDistance`, `siteAt` and `poisNear` answer other placement questions.
 6. **Rendering** (client only): procedural placeholder models built from content (conifers are
    whorls of alpha-tested needle-spray cards on a textured trunk; hardwoods are bare branching
-   tubes with a few dead-leaf cards; snags are broken trunks), PBR materials with procedural bark,
-   stone and card-atlas textures generated at start-up (no download), instanced per species in
+   tubes ending in alpha-tested twig-spray cards, with a few dead-leaf cards; snags are broken
+   trunks), PBR materials with procedural bark, stone, forest-floor (leaf litter: albedo, normal,
+   roughness) and card-atlas textures generated once at start-up (no download), instanced per species in
    three detail levels (near with shadows, mid, baked billboard impostors to the draw distance),
    refilled from a 32 m grid as the camera moves. Undergrowth draws to 70 m, rocks to the draw
    distance.
