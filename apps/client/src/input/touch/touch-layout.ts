@@ -122,10 +122,11 @@ export interface OrientationLayout {
   stickRadius: number;
   buttons: readonly ButtonPlacement[];
   /**
-   * Space the controls take, for other HUD parts to stay clear of (CSS custom properties on the
-   * HUD: `--touch-reserve-left`, `--touch-reserve-right`, from the bottom of the safe area).
+   * Where the chat and ping dock (#87) moves to stay clear of the buttons: px added to its
+   * bottom and right offsets (CSS custom properties `--touch-comms-bottom` and
+   * `--touch-comms-right` on the HUD). Above the arc in portrait, left of it in landscape.
    */
-  reserve: { left: number; right: number };
+  comms: { bottom: number; right: number };
 }
 
 /**
@@ -136,19 +137,19 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
   PORTRAIT: {
     stickMaxX: 0.5,
     stickMinY: 0.4,
-    stickHome: { left: 92, bottom: 118 },
+    stickHome: { left: 84, bottom: 100 },
     stickInset: 64,
     stickRadius: 56,
     buttons: [
-      { id: 'attack', anchor: true, right: 76, bottom: 104, size: 84 },
-      { id: 'jump', angle: 90, radius: 96, size: 56 },
-      { id: 'dodge', angle: 135, radius: 96, size: 56 },
-      { id: 'interact', angle: 180, radius: 104, size: 68 },
-      { id: 'block', angle: 104, radius: 164, size: 52 },
-      { id: 'crouch', angle: 136, radius: 164, size: 52 },
-      { id: 'flashlight', angle: 168, radius: 172, size: 52 },
+      { id: 'attack', anchor: true, right: 70, bottom: 96, size: 84 },
+      { id: 'jump', angle: 95, radius: 94, size: 56 },
+      { id: 'dodge', angle: 140, radius: 94, size: 56 },
+      { id: 'interact', angle: 186, radius: 100, size: 64 },
+      { id: 'block', angle: 98, radius: 162, size: 52 },
+      { id: 'crouch', angle: 126, radius: 160, size: 52 },
+      { id: 'flashlight', angle: 154, radius: 160, size: 52 },
     ],
-    reserve: { left: 210, right: 280 },
+    comms: { bottom: 296, right: 0 },
   },
   LANDSCAPE: {
     stickMaxX: 0.45,
@@ -165,7 +166,7 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
       { id: 'crouch', angle: 128, radius: 156, size: 50 },
       { id: 'flashlight', angle: 158, radius: 160, size: 50 },
     ],
-    reserve: { left: 230, right: 270 },
+    comms: { bottom: 0, right: 276 },
   },
 };
 

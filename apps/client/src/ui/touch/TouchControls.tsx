@@ -146,6 +146,18 @@ export function TouchOverlay() {
 
   useLayoutEffect(() => drawStick());
 
+  // Move the chat and ping dock clear of the buttons (the HUD's other parts read these).
+  useLayoutEffect(() => {
+    const hud = rootRef.current?.parentElement;
+    if (!hud) return;
+    hud.style.setProperty('--touch-comms-bottom', `${layout.comms.bottom}px`);
+    hud.style.setProperty('--touch-comms-right', `${layout.comms.right}px`);
+    return () => {
+      hud.style.removeProperty('--touch-comms-bottom');
+      hud.style.removeProperty('--touch-comms-right');
+    };
+  }, [layout]);
+
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
