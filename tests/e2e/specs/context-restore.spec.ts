@@ -30,6 +30,38 @@ async function floorBrightness(page: Page): Promise<number> {
   }, png.toString('base64'));
 }
 
+interface Billboard {
+  coverage: number;
+  luma: number;
+}
+
+/** How much of each far-tree billboard is drawn, read back from the GPU (`__FCH_IMPOSTORS__`). */
+function billboards(page: Page): Promise<Billboard[]> {
+  return page.evaluate(() =>
+    (window as unknown as { __FCH_IMPOSTORS__: () => Billboard[] }).__FCH_IMPOSTORS__(),
+  );
+}
+
+/**
+ * Every far-tree billboard shows a tree: part of it kept by the alpha test, and lit. One lost
+ * with the context reads as empty (nothing kept) or as a black card (everything kept, unlit).
+ */
+async function expectBillboardsDrawn(page: Page, label: string): Promise<void> {
+  // The bark and card pixels come back from the texture worker first, then the bake runs.
+  await expect
+    .poll(async () => {
+      const all = await billboards(page);
+      return (
+        all.length > 0 && all.every((b) => b.coverage > 0.01 && b.coverage < 0.9 && b.luma > 0.5)
+      );
+    })
+    .toBe(true);
+  const all = await billboards(page);
+  console.info(
+    `[context] ${label}: billboards ${all.map((b) => `${(b.coverage * 100).toFixed(0)}%/${b.luma.toFixed(0)}`).join(' ')}`,
+  );
+}
+
 /** Wait for `n` rendered frames. */
 const frames = (page: Page, n: number) =>
   page.evaluate(
@@ -48,7 +80,7 @@ const frames = (page: Page, n: number) =>
  * every texture again, so the game must give them their pixels back, or the forest floor and the
  * trees draw black.
  */
-test('the forest keeps its textures after the WebGL context is lost and restored', async ({
+test('the forest keeps its textures and far trees after the WebGL context is lost in play', async ({
   browser,
 }) => {
   test.setTimeout(150_000);
@@ -58,6 +90,7 @@ test('the forest keeps its textures after the WebGL context is lost and restored
   await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
   await frames(page, 5);
   const before = await floorBrightness(page);
+  await expectBillboardsDrawn(page, 'before the loss');
 
   await page.evaluate(() => {
     const gl = document.querySelector('canvas')!.getContext('webgl2')!;
@@ -73,6 +106,8 @@ test('the forest keeps its textures after the WebGL context is lost and restored
   await page.waitForTimeout(3000);
   await frames(page, 5);
   const after = await floorBrightness(page);
+  // The far trees' billboards are render targets, which the restore empties: baked again (#177).
+  await expectBillboardsDrawn(page, 'after the restore');
 
   console.info(`[context] floor brightness ${before.toFixed(1)} before, ${after.toFixed(1)} after`);
   expect(before).toBeGreaterThan(3); // the view is not black to begin with
@@ -147,6 +182,7 @@ for (const mark of LOAD_MARKS) {
     await page.waitForTimeout(3000);
     await frames(page, 5);
     expect(await floorBrightness(page)).toBeGreaterThan(3);
+    await expectBillboardsDrawn(page, `lost at ${mark}`);
   });
 }
 

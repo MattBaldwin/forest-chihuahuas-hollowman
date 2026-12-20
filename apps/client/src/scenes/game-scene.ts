@@ -29,6 +29,7 @@ import { SINGLE_PLAYER_SEED } from '../net/single-player-seed';
 import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './flora/textures';
 import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
 import { gameContent } from '../content';
+import { impostorCoverage } from './flora/impostor';
 import { createSitesView, type SitesView } from './flora/sites-view';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
@@ -83,6 +84,20 @@ export function createGameScene({
   // True from the moment the load asks for the lantern and rigs, so `unload` releases only what
   // this scene acquired (a failed load unloads itself).
   let holdsAssets = false;
+  // A context restore empties the far trees' baked billboards (render targets). They are baked
+  // again once the bark and card textures have their pixels back (#177). A restore while the
+  // vegetation is still being built leaves `impostorsLost` set for the load to finish.
+  let impostorsLost = false;
+  let restoring: Promise<void> = Promise.resolve();
+  const onRestored = () => {
+    impostorsLost = true;
+    restoring = restoreTextures(() => loadTexturePixels()).then(rebakeIfLost);
+  };
+  function rebakeIfLost() {
+    if (!impostorsLost || !vegetation) return;
+    impostorsLost = false;
+    vegetation.rebakeImpostors();
+  }
   // Watches the WebGL context while a load runs (#177); see `load` below.
   let gpu: ContextGuard | null = null;
   // Between the load's steps: let the browser run, then wait out a lost context, so nothing
@@ -192,6 +207,7 @@ export function createGameScene({
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
+      impostorsLost = false; // a restore before the bakes start does not touch them
       vegetation = await createVegetationViewInSteps(
         {
           trees: worldData.trees,
@@ -204,6 +220,10 @@ export function createGameScene({
         },
         step,
       );
+      if (impostorsLost) {
+        await restoring;
+        rebakeIfLost();
+      }
       scene.add(vegetation.root);
       await step();
       sites = createSitesView({
@@ -315,6 +335,9 @@ export function createGameScene({
       if (DEBUG_HANDLES) {
         Object.assign(window, {
           __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
+          // How much of each far-tree billboard is drawn, read from the GPU (#177).
+          __FCH_IMPOSTORS__: () =>
+            (vegetation?.impostorTextures ?? []).map((t) => impostorCoverage(renderer.three, t)),
         });
       }
       director = sceneDirector.get();
@@ -417,7 +440,7 @@ export function createGameScene({
     // The texture pixels are freed after upload (ADR 0025). Listen for a restore from the start,
     // so the textures the impostor bakes upload during the load get their pixels back too.
     const canvas = renderer.domElement;
-    const onRestored = () => void restoreTextures(() => loadTexturePixels());
+    impostorsLost = false;
     canvas.addEventListener('webglcontextrestored', onRestored);
     stopRestore = () => canvas.removeEventListener('webglcontextrestored', onRestored);
     try {

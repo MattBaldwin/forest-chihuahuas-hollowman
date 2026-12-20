@@ -51,6 +51,19 @@ memory runs short. If that happened while the game scene loaded, the load threw
    vegetation. The impostor bakes upload the bark and card textures, which then free their
    pixels. A restore during the load must give those textures their pixels back too.
 
+5. **The far trees' billboards are baked again after a restore.** They are render-target
+   textures, and a restore does not bring back what was drawn into them (they sampled as empty).
+   - On `webglcontextrestored`, the game scene first restores the texture pixels
+     (`restoreTextures`), because the bake draws with the bark and card textures. Then it calls
+     `VegetationView.rebakeImpostors()`, which bakes each species again into a fresh texture and
+     frees the lost one. This covers a loss during the load and during play.
+   - A restore while the vegetation is still being built is finished by the load, once the view
+     exists. A restore before the bakes start does not trigger a re-bake.
+   - These billboards are the only render-target textures that are not redrawn every frame. The
+     post targets and shadow maps are redrawn each frame.
+   - Debug builds expose `window.__FCH_IMPOSTORS__()`. It draws each billboard into a small target
+     and reads back how much of it the alpha test keeps and how bright that part is.
+
 ## Consequences
 
 - `context-restore.spec.ts` loses the context at each `fch:game:*` mark and restores it 1.5 s
@@ -63,8 +76,9 @@ memory runs short. If that happened while the game scene loaded, the load threw
 - `tests/context-loss.test.ts` builds the real `postprocessing` composer against a stand-in
   context that returns `null` attributes. It checks that a bare composer throws and that the
   game's paths do not.
-- **Not covered: impostors baked before a loss.** Their textures are render targets, and a
-  restore does not bring back what was drawn into them. If the context is lost after the
-  vegetation step (the `scenery` mark or later, or during play), the far tree cards draw empty
-  until the next load. This was already true for losses during play (ADR 0025). Re-baking them
-  on restore is a follow-up.
+- The e2e cases (each load mark, and the loss during play) also check every billboard with
+  `__FCH_IMPOSTORS__`. A billboard must keep between 1% and 90% of its pixels, lit. Real
+  billboards keep 3–36%. Lost ones read 0%, and so does every billboard after a restore without
+  the re-bake.
+- `tests/context-loss.test.ts` also checks that `rebakeImpostors` bakes each species again into a
+  new texture and frees the old one.

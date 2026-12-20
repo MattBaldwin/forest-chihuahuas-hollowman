@@ -201,3 +201,56 @@ describe('contextGuard', () => {
     expect(CONTEXT_RESTORE_TIMEOUT_MS).toBeGreaterThanOrEqual(10_000);
   });
 });
+
+describe('far-tree billboards after a context restore (#177)', () => {
+  it('bakes every billboard again into a fresh texture and frees the lost one', async () => {
+    const { GroundCoverType, TreeSpeciesType } = await import('@fch/content');
+    const { gameContent } = await import('../src/content');
+    const { worldForSeed } = await import('../src/world');
+    const { createVegetationView } = await import('../src/scenes/flora/vegetation-view');
+    // Records the bakes: each one is a render into a target.
+    const renders: unknown[] = [];
+    let target: unknown = null;
+    const renderer = {
+      capabilities: { getMaxAnisotropy: () => 4 },
+      getRenderTarget: () => target,
+      setRenderTarget: (t: unknown) => (target = t),
+      getClearColor: (c: unknown) => c,
+      getClearAlpha: () => 1,
+      setClearColor: () => {},
+      clear: () => {},
+      render: () => renders.push(target),
+    } as unknown as WebGLRenderer;
+    const world = worldForSeed('client-terrain');
+    const content = gameContent();
+    const view = createVegetationView({
+      trees: world.trees,
+      cover: world.cover,
+      species: content.all(TreeSpeciesType),
+      groundCover: content.all(GroundCoverType),
+      drawDistance: 120,
+      renderer,
+    });
+    const species = new Set(world.trees.species).size;
+    const before = [...view.impostorTextures];
+    expect(before).toHaveLength(species);
+    expect(renders).toHaveLength(species);
+    const disposed = before.map((t) => {
+      const spy = vi.fn();
+      t.addEventListener('dispose', spy);
+      return spy;
+    });
+
+    view.rebakeImpostors();
+
+    expect(renders).toHaveLength(species * 2);
+    const after = view.impostorTextures;
+    expect(after).toHaveLength(species);
+    after.forEach((t, k) => {
+      expect(t).not.toBe(before[k]);
+      expect(disposed[k]).toHaveBeenCalledTimes(1);
+    });
+    expect(target).toBeNull(); // the renderer is left drawing where it was
+    view.dispose();
+  });
+});
