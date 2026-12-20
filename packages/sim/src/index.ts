@@ -148,6 +148,22 @@ export {
   type PhasePace,
   type PhaseSyncEvent,
 } from './phase/clock';
+export { DEFAULT_INTERACTION, type InteractionConfig } from './interaction/config';
+export {
+  createInteractions,
+  type BeginResult,
+  type Channel,
+  type InteractionProvider,
+  type InteractionRuntime,
+  type TargetPlace,
+} from './interaction/interaction';
+export {
+  createResourceNodes,
+  rollYield,
+  type ResourceNodeView,
+  type ResourceNodes,
+} from './gathering/resource-nodes';
+export { createWorldItemPickup } from './gathering/world-items';
 export {
   Comms,
   createComms,

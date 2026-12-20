@@ -7,6 +7,7 @@ import { buildHeightmap } from './heightmap';
 import { CAMP_CLEARING_RADIUS, RIM_WIDTH, RingMap, sortZones, toLayout } from './layout';
 import { logCollider, placeLogs } from './logs';
 import { TerrainQueries } from './queries';
+import { scatterResourceNodes, type Circle } from './scenery/resource-nodes';
 import { SegmentGrid } from './scenery/segments';
 import { placeLandmarks, placePois, type SiteContext } from './scenery/sites';
 import { TRAIL_HALF_WIDTH, planTrails } from './scenery/trails';
@@ -21,6 +22,7 @@ import {
   type Log,
   type PoiPartSpec,
   type PoiSpec,
+  type ResourceNodeSpec,
   type TreeSet,
   type TreeSpeciesSpec,
   type TerrainFeature,
@@ -46,6 +48,8 @@ export interface GenerateWorldOptions {
   pois?: readonly PoiSpec[];
   poiParts?: readonly PoiPartSpec[];
   landmarks?: readonly LandmarkSpec[];
+  /** Kinds of gatherable resource node, and where each grows (#34). */
+  resourceNodes?: readonly ResourceNodeSpec[];
   /** Skip trees, rocks and undergrowth (tests that only need sites and trails). */
   vegetation?: boolean;
 }
@@ -98,6 +102,7 @@ export function generateWorld(options: GenerateWorldOptions): WorldData {
     trees: emptyTrees(),
     cover: emptyCover(),
     blockers: [],
+    resourceNodes: [],
   };
   placeScenery(world, p.zones, options, rng.fork('scenery'));
   return world;
@@ -139,6 +144,40 @@ function placeScenery(
     world.cover = scatterCover(scatter, byId(options.groundCover), blockers, rng.fork('cover'));
   }
   world.blockers = blockers;
+  world.resourceNodes = scatterResourceNodes(
+    {
+      ground: q,
+      zones,
+      extent: world.radius,
+      campClearingRadius: world.campClearingRadius,
+      trailDistance: (x, z) => trails.distance(x, z),
+      trailHalfWidth: TRAIL_HALF_WIDTH,
+      sites: ctx.occupied,
+      obstacles: obstaclesOf(world),
+    },
+    byId(options.resourceNodes),
+    rng.fork('resource-nodes'),
+  );
+}
+
+/** Every trunk, rock, site part and log as circles on the ground (logs as a row of them). */
+function obstaclesOf(world: WorldData): Circle[] {
+  const out: Circle[] = [];
+  const t = world.trees;
+  for (let i = 0; i < t.x.length; i++) {
+    out.push({ x: t.x[i] as number, z: t.z[i] as number, radius: t.radius[i] as number });
+  }
+  for (const b of world.blockers) out.push({ x: b.x, z: b.z, radius: b.radius });
+  for (const log of world.logs) {
+    const steps = Math.max(1, Math.ceil(log.length / (2 * log.radius + 0.5)));
+    const ex = detCos(log.yaw) * log.length;
+    const ez = detSin(log.yaw) * log.length;
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps - 0.5;
+      out.push({ x: log.x + ex * f, z: log.z + ez * f, radius: log.radius + 0.2 });
+    }
+  }
+  return out;
 }
 
 /** Content in ID order, so the same content in any order makes the same world. */
