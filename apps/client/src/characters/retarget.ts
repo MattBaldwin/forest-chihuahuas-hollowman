@@ -4,6 +4,7 @@ import {
   type Bone,
   Matrix4,
   type Object3D,
+  PropertyBinding,
   Quaternion,
   QuaternionKeyframeTrack,
   type SkinnedMesh,
@@ -81,6 +82,11 @@ export interface RetargetOptions {
   hip: string;
   /** Samples per second (default 30). */
   fps?: number;
+  /**
+   * Bones that ride on the hip's translation. One the target hangs from elsewhere than the hip
+   * gets the same world motion as a position track of its own (see `CharacterRig.animations`).
+   */
+  withHip?: readonly string[];
   /** Drop the hip's translation (for clips whose motion the sim already moves, e.g. a jump). */
   inPlace?: boolean;
   /**
@@ -128,10 +134,30 @@ export function retargetClip(
   const hipParentInverse = new Matrix4();
   if (hipBone.parent) hipParentInverse.copy(hipBone.parent.matrixWorld).invert();
 
+  // Bones that must follow the hip's motion but do not hang from it in the target.
+  const isUnder = (bone: Bone, ancestor: Bone) => {
+    for (let p = bone.parent; p; p = p.parent) if (p === ancestor) return true;
+    return false;
+  };
+  const riders = (options.withHip ?? [])
+    .map((name) => {
+      const sanitized = PropertyBinding.sanitizeNodeName(name);
+      return ordered.find((b) => b.name === name || b.name === sanitized);
+    })
+    .filter((b): b is Bone => b !== undefined && b !== hipBone && !isUnder(b, hipBone))
+    .map((bone) => ({
+      bone,
+      rest: bone.getWorldPosition(new Vector3()),
+      parentInverse: new Matrix4().copy(bone.parent!.matrixWorld).invert(),
+    }));
+
   const frames = Math.max(2, Math.round(clip.duration * fps) + 1);
   const times = new Float32Array(frames);
   const rotations = new Map(ordered.map((b) => [b, new Float32Array(frames * 4)]));
   const hipPositions = new Float32Array(frames * 3);
+  const riderPositions = riders.map(() => new Float32Array(frames * 3));
+  const motion = new Vector3();
+  const riderPos = new Vector3();
 
   const mixer = new AnimationMixer(source);
   mixer.clipAction(clip).play();
@@ -176,6 +202,17 @@ export function retargetClip(
       hipPos.copy(tHipRest);
       hipPos.applyMatrix4(hipParentInverse).toArray(hipPositions, f * 3);
     }
+    // The hip's world motion this frame (hipPos is in its parent's space by now).
+    motion.copy(hipPos);
+    if (hipBone.parent) motion.applyMatrix4(hipBone.parent.matrixWorld);
+    motion.sub(tHipRest);
+    riders.forEach((r, i) =>
+      riderPos
+        .copy(r.rest)
+        .add(motion)
+        .applyMatrix4(r.parentInverse)
+        .toArray(riderPositions[i]!, f * 3),
+    );
   }
   mixer.stopAllAction();
   mixer.uncacheRoot(source);
@@ -185,6 +222,9 @@ export function retargetClip(
       (b) => new QuaternionKeyframeTrack(`${b.name}.quaternion`, times, rotations.get(b)!),
     ),
     new VectorKeyframeTrack(`${options.hip}.position`, times, hipPositions),
+    ...riders.map(
+      (r, i) => new VectorKeyframeTrack(`${r.bone.name}.position`, times, riderPositions[i]!),
+    ),
   ];
   return new AnimationClip(clip.name, clip.duration, tracks);
 }

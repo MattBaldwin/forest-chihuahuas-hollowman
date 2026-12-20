@@ -3,6 +3,7 @@ import { Group } from 'three';
 import { CharacterView } from './character-view';
 import type { LocomotionInput } from './locomotion';
 import type { LoadedPlayerRigs } from './rig-loader';
+import type { GroundAt } from './ground-contact';
 import { PLAYER_RIGS } from './rigs';
 
 /**
@@ -13,6 +14,7 @@ export class PlayerView {
   readonly root = new Group();
   private body: CharacterView | null = null;
   private frame: BodyFrame | null = null;
+  private ground: GroundAt = null;
 
   private readonly rigs: LoadedPlayerRigs;
 
@@ -31,10 +33,22 @@ export class PlayerView {
       const rig = PLAYER_RIGS[appearance.bodyFrame];
       const loaded = this.rigs[appearance.bodyFrame];
       this.body = new CharacterView(rig, loaded.source, loaded.clips);
+      this.body.groundAt = this.ground;
       this.root.add(this.body.root);
       this.frame = appearance.bodyFrame;
     }
     this.body.setAppearance(appearance);
+  }
+
+  /** The terrain under a point, so the feet meet it (null: flat at the root's height). */
+  set groundAt(ground: GroundAt) {
+    this.ground = ground;
+    if (this.body) this.body.groundAt = ground;
+  }
+
+  /** The current body (null before the first appearance). */
+  get character(): CharacterView | null {
+    return this.body;
   }
 
   update(input: LocomotionInput, dt: number): void {

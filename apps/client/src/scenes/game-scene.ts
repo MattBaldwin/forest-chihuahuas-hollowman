@@ -152,6 +152,9 @@ export function createGameScene({
   const clock = new TickClock(SERVER_TICK_HZ);
   let firstFrameDrawn = false;
 
+  // The terrain under a point, so drawn feet meet the ground (#198). NaN before the world loads.
+  const groundAt = (x: number, z: number): number => (world ? world.heightAt(x, z) : Number.NaN);
+
   function syncViews({ added, removed }: MirrorChanges) {
     for (const id of removed) {
       const view = views.remove(id);
@@ -166,6 +169,7 @@ export function createGameScene({
       const entity = session?.mirror.get(id);
       if (views.has(id) || entity?.kind !== 'PLAYER') continue;
       const view = new PlayerView(rigs);
+      view.groundAt = groundAt;
       view.setAppearance(entity.player?.appearance ?? DEFAULT_APPEARANCE);
       view.root.traverse((o) => {
         o.castShadow = true;
@@ -246,7 +250,17 @@ export function createGameScene({
           },
         };
       });
-      if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
+      if (DEBUG_HANDLES)
+        Object.assign(window, {
+          __FCH_SESSION__: session,
+          // Every drawn player's movement mode and how far its lowest sole is off the ground (#198).
+          __FCH_FIGURES__: () =>
+            [...held].map(([view, h]) => ({
+              local: h.id === session?.welcome?.entityId,
+              mode: session?.mirror.get(h.id)?.player?.movement ?? null,
+              clearance: view.character?.groundClearance() ?? null,
+            })),
+        });
 
       const zoneDefs = zones();
       await step();

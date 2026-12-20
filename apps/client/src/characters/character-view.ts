@@ -26,6 +26,8 @@ import {
 import type { Appearance } from '@fch/protocol';
 import { applyAppearance } from './appearance';
 import type { CharacterRig } from './rigs';
+import { GroundContact, type GroundAt } from './ground-contact';
+import { ArmClearance } from './arm-clearance';
 
 /**
  * Clips for a rig, resolved once per loaded GLB and shared by every character
@@ -75,6 +77,12 @@ export class CharacterView {
   private readonly tuning: LocomotionTuning;
   private readonly model: Object3D;
   private wasAirborne = false;
+  /** Keeps the soles on the ground (null for a rig without feet). */
+  private readonly contact: GroundContact | null;
+  /** Keeps the arms out of the body (null for a rig without the bones). */
+  private readonly clearance: ArmClearance | null;
+  /** The terrain height under a point; null treats the ground as flat at the root's height. */
+  groundAt: GroundAt = null;
 
   constructor(
     rig: CharacterRig,
@@ -113,6 +121,8 @@ export class CharacterView {
       this.clipRates[i] = src.rate ?? 1;
       this.authoredSpeed[i] = authoredSpeed(state, tuning) ?? 0;
     }
+    this.contact = rig.feet ? GroundContact.create(source, model, rig.feet) : null;
+    this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
     this.weights[LOCOMOTION_STATES.indexOf('idle')] = 1;
     this.actions.idle.setEffectiveWeight(1);
   }
@@ -182,6 +192,21 @@ export class CharacterView {
       if (action.timeScale !== rate) action.setEffectiveTimeScale(rate);
     }
     this.mixer.update(dt);
+    this.clearance?.update();
+    this.contact?.update(this.model, !airborne, this.groundAt, dt);
+  }
+
+  /** The model's ground-contact offset this frame (metres; for tests and debugging). */
+  get groundOffset(): number {
+    return this.contact?.offset ?? 0;
+  }
+
+  /**
+   * How far the lowest sole is above the ground under it as posed now (metres; NaN for a rig
+   * without feet). For tests and the debug probe.
+   */
+  groundClearance(): number {
+    return this.contact ? this.contact.clearance(this.model, this.groundAt) : Number.NaN;
   }
 
   dispose(): void {
