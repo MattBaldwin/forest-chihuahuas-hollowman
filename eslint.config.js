@@ -11,6 +11,7 @@ export default tseslint.config(
     ignores: [
       '**/dist/**',
       '**/dist-e2e/**',
+      '**/dist-pages/**',
       '**/node_modules/**',
       '**/.turbo/**',
       '**/coverage/**',

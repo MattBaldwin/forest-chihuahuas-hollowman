@@ -5,6 +5,7 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { AssetManager } from './asset-manager';
+import { resolveAssetUrl } from './asset-url';
 import manifest from './manifest.generated.json';
 import type { AssetManifest, ManifestEntry } from './manifest-types';
 
@@ -45,9 +46,9 @@ export function createThreeAssetManager(renderer: WebGLRenderer): AssetManager {
     manifest as AssetManifest,
     {
       gltf: (entry: ManifestEntry, onProgress) =>
-        gltf.loadAsync(entry.url, progressHandler(onProgress)),
+        gltf.loadAsync(resolveAssetUrl(entry.url), progressHandler(onProgress)),
       ktx2: (entry: ManifestEntry, onProgress) =>
-        ktx2.loadAsync(entry.url, progressHandler(onProgress)),
+        ktx2.loadAsync(resolveAssetUrl(entry.url), progressHandler(onProgress)),
     },
     (value, entry) => {
       if (entry.kind === 'gltf') disposeObject((value as GLTF).scene);

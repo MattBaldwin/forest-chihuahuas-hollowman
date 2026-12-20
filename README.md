@@ -237,7 +237,34 @@ ports are reused locally (never in CI).
 `.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build`, `e2e` (the end-to-end tests,
 with traces off; failed tests are re-run with traces on and the traces uploaded as the `e2e-traces`
 artifact) and `docker` (builds the server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
-Turborepo (`.turbo/cache`). A pull request merges only when every job is green.
+Turborepo (`.turbo/cache`). A pull request merges only when every job is green. The preview
+build has its own workflow (see [Preview build](#preview-build)).
+
+## Preview build
+
+A public preview of the single-player client: **https://mattbaldwin.github.io/forest-chihuahuas-hollowman/**
+(ADR 0020). It is not production (that is the Lightsail deploy below) and has no game server.
+
+- **What works there:** the 18+ content warning, the main menu and single player (the sim runs
+  in a Web Worker in the browser), and the look-dev scene at
+  [`/lookdev`](https://mattbaldwin.github.io/forest-chihuahuas-hollowman/lookdev) once the warning
+  has been confirmed. The menu and the warning fit a phone screen, but in-game controls are
+  keyboard and mouse; the benchmark mode (#156), once it lands, is the phone use case. Host, Join
+  and `/join/{CODE}` links explain that multiplayer needs the live server.
+- **When it updates:** every push to `main` runs `.github/workflows/preview-pages.yml`. It builds
+  the client for the sub-path, checks there are no sourcemaps, smoke-tests the exact files
+  (`pnpm e2e:pages`), then deploys them. Pull requests that touch the client run the build and
+  smoke test only. **Run workflow** on `main` redeploys by hand.
+- **One-time setting:** Settings → Pages → Source: **GitHub Actions**.
+- **Build settings** (environment variables at build time, nothing hard-coded per environment):
+  `FCH_BASE_PATH` (the sub-path, default `/`), `FCH_SOURCEMAPS=false` (default on) and
+  `VITE_MULTIPLAYER=off` (default on) and `VITE_LOOKDEV=on` (default off outside dev). Every build also writes `404.html`, a copy of
+  `index.html`, so static hosts serve the app for deep links.
+- **Locally:** `pnpm e2e:pages` builds the preview into `apps/client/dist-pages` under
+  `/fch-preview/` (or `FCH_BASE_PATH`) and runs the smoke test against `vite preview --base`:
+  the menu, single player's first frame with every request under the base path and none failing,
+  the multiplayer message, look-dev behind the warning, no sourcemaps, and the content warning and menu by touch at 390×844
+  and 390×664. `PAGES_CAPTURE_DIR=<dir>` saves screenshots.
 
 ## Deployment
 
