@@ -234,6 +234,17 @@ about 5.1–5.2k. To pay for it:
   KB. The base mesh is a build-time source only (`assets-src/.sources/makehuman/base.obj`);
   nothing new ships to the client.
 
+### LOW preset
+
+With #28's camp (campfire, flashlights) merged, ten of these characters put the LOW camp view at
+about 309k triangles, over its 300k budget (main alone: about 260k). LOW may give up smoothness
+(`visual-quality-bar.md`), so on LOW the skin and the scalp hair keep half their triangles
+(`SurfaceSpec.lowDetail`, agent's choice): `low-detail.ts` simplifies each such mesh's index
+buffer at load with meshoptimizer, the open border locked so the neck seam and the hairline do not
+move. The vertices, materials and programs are shared with the full mesh; only a second index
+buffer is added. The simplifier (about 30 KB gzipped, with its WebAssembly) is imported only on
+LOW. Medium and above are unchanged.
+
 ## Consequences
 
 - Faces have real anatomy at about 3k triangles; the head keeps its skeleton, Head/Neck weights,

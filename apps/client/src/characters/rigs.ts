@@ -86,6 +86,8 @@ const skin: SurfaceSpec = {
   roughness: 0.55,
   roughnessDetail: 0.5,
   albedoDetail: 0.4,
+  // LOW keeps the camp within its triangle budget with ten detailed characters on screen.
+  lowDetail: 0.5,
 };
 /** Garment-scale folds over every fabric. */
 const folds = { detail: 'textures/cloth-folds-detail', tile: 0.45, normalScale: 0.75 };
@@ -146,6 +148,7 @@ const PLAYER_SURFACES: Readonly<Record<string, SurfaceSpec>> = {
     roughnessDetail: 0,
     albedoDetail: 0.3,
     scalp: true,
+    lowDetail: 0.5,
     sheen: {
       shift: [0.08, -0.12],
       exponent: [28, 9],

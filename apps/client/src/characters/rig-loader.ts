@@ -6,6 +6,7 @@ import { resolveRigClips } from './character-view';
 import type { LocomotionState } from './locomotion';
 import { hipAtStart, retargetClip } from './retarget';
 import { PLAYER_RIGS, type CharacterRig } from './rigs';
+import { loadSimplifier, prepareLowDetail, setLowDetail } from './low-detail';
 import { applySurfaces, prepareDetailMap } from './surfaces';
 
 export interface LoadedRig {
@@ -98,9 +99,25 @@ export function playerRigAssets(): string[] {
   return [...new Set(BODY_FRAMES.flatMap((frame) => rigAssets(PLAYER_RIGS[frame])))];
 }
 
-/** Load both player bodies: any player can change frame, and remote players use either. */
-export async function loadPlayerRigs(assets: AssetManager): Promise<LoadedPlayerRigs> {
-  const loaded = await Promise.all(BODY_FRAMES.map((frame) => loadRig(assets, PLAYER_RIGS[frame])));
+/**
+ * Load both player bodies: any player can change frame, and remote players use either.
+ * `lowDetail` (the LOW preset) draws the lighter meshes of `low-detail.ts`; clones share the
+ * geometry, so set it before any character is built.
+ */
+export async function loadPlayerRigs(
+  assets: AssetManager,
+  options: { lowDetail?: boolean } = {},
+): Promise<LoadedPlayerRigs> {
+  const [loaded, simplify] = await Promise.all([
+    Promise.all(BODY_FRAMES.map((frame) => loadRig(assets, PLAYER_RIGS[frame]))),
+    options.lowDetail ? loadSimplifier() : null,
+  ]);
+  BODY_FRAMES.forEach((frame, i) => {
+    const { source } = loaded[i]!;
+    const surfaces = PLAYER_RIGS[frame].appearance.surfaces ?? {};
+    if (simplify) prepareLowDetail(source, surfaces, simplify);
+    setLowDetail(source, options.lowDetail ?? false);
+  });
   return Object.fromEntries(BODY_FRAMES.map((frame, i) => [frame, loaded[i]!])) as Record<
     BodyFrame,
     LoadedRig

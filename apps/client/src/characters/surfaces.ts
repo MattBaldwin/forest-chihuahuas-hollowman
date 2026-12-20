@@ -76,6 +76,11 @@ export interface SurfaceSpec {
    * the skin under and just beyond it is shaded as a soft hairline (see `SCALP_LINE`).
    */
   scalp?: boolean;
+  /**
+   * On the LOW preset, the share of this surface's triangles kept (0..1; agent's choice, #151):
+   * its index buffer is simplified at load with the mesh's border locked (`low-detail.ts`).
+   */
+  lowDetail?: number;
 }
 
 /** A hair kind's strand highlight (see `HAIR_HIGHLIGHT`). */

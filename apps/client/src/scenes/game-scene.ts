@@ -335,7 +335,7 @@ export function createGameScene({
       holdsAssets = true;
       const [lantern, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
-        loadPlayerRigs(assets),
+        loadPlayerRigs(assets, { lowDetail: quality.level === 'LOW' }),
       ]);
       rigs = loadedRigs;
       gameLoadMark('assets');

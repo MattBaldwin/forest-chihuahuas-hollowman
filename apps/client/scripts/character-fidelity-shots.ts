@@ -6,11 +6,12 @@
  * tone on both frames (`/portraits?faces=1|2`), face close-ups of every tone on both frames by
  * firelight and by moonlight (`/portraits?close=N&light=…`), a three-quarter face of each frame
  * (`/portraits?hero=…&yaw=three-quarter`), and the skin-tone lineup in the look-dev forest by
- * firelight and moonlight, whole and in close-up. Every image is a full-frame render at 1600×900
- * CSS pixels and device scale factor 2 (3200×1800), with multisampling, never scaled up. The
- * crops (`*-crop-100.png`: a face, the fringe and the jaw outline against a pale backdrop,
- * `bg=bright`; the hairline edge; the side of the long style) are 1:1 pixel cut-outs (no
- * resampling, lossless).
+ * firelight and moonlight, whole and in close-up, and every main hairstyle at gameplay distance
+ * (`game-*`: the look-dev camp, default camera, by the fire and by moonlight). Every image is a
+ * full-frame render at 1600×900 CSS pixels and device scale factor 2 (3200×1800), with
+ * multisampling, never scaled up. The crops (`*-crop-100.png`: a face, the fringe and the jaw
+ * outline against a pale backdrop, `bg=bright`; the hairline edge; the side of the long style)
+ * are 1:1 pixel cut-outs (no resampling, lossless).
  * Writes docs/screenshots/character-fidelity/.
  *
  * Start the dev server first (`pnpm dev`), then run
@@ -170,6 +171,22 @@ for (const light of ['fire', 'moon'] as const) {
   await capture(lookdev, `skin-${light}.jpg`);
   for (const group of CLOSE_UPS) {
     await capture(`${lookdev}&close=${group}`, `skin-${light}-close-${group}.jpg`);
+  }
+}
+
+// Gameplay distance: the default over-the-shoulder camera at the camp, by the fire and out in
+// the moonlight, at Medium and High. Each style on the local player and on a second player
+// 5 m ahead of them, facing the camera; no placeholder stand-ins in frame.
+const GAMEPLAY_STYLES = ['SHORT', 'LONG', 'MESSY', 'PONYTAIL', 'BUN'] as const;
+for (const quality of ['medium', 'high'] as const) {
+  for (const light of ['fire', 'moon'] as const) {
+    for (const hair of GAMEPLAY_STYLES) {
+      const shot = light === 'fire' ? 'campFire' : 'campMoon';
+      await capture(
+        `/lookdev?shot=${shot}&quality=${quality}&hair=${hair}&other=${hair}&otherAt=5,1.2&standins=0&panel=0&stats=0`,
+        `game-${light}-${quality}-${hair.toLowerCase()}.jpg`,
+      );
+    }
   }
 }
 await browser.close();
