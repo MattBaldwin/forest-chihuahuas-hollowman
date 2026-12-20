@@ -1,0 +1,15 @@
+{
+  "name": "@fch/tools-audio-library",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fetches the recorded (CC0) source sounds and processes them with ffmpeg into the game's Opus/AAC sound library (#138).",
+  "scripts": {
+    "fetch-sources": "tsx src/fetch.ts",
+    "build-library": "tsx src/build.ts",
+    "listen": "tsx src/listen.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run"
+  }
+}

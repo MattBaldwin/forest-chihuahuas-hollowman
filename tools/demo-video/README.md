@@ -6,7 +6,7 @@ frame by frame:
 ```sh
 pnpm install
 pnpm demo:video                      # everything: sound, frames, vertical cut, encode
-pnpm demo:video --steps=audio        # just the sound mix
+pnpm demo:video --steps=audio        # just the sound mix (recorded library; --sound=synth for the old fallback)
 pnpm demo:video --steps=encode       # re-encode from frames already captured
 pnpm demo:video --steps=clean,audio,frames,vertical,encode   # from scratch
 ```
@@ -42,12 +42,18 @@ look-dev scene and demo director only exist in dev builds.
 
 ## Sound
 
-Every sound is synthesized from seeded noise and oscillators (`src/sounds.ts`, `src/dsp.ts`), so
-there are no third-party recordings to license. The sounds are dedicated CC0 and recorded in
-`ASSETS.md`. They are identical on every render. `src/mix.ts` builds the ffmpeg graph: each cue is
-trimmed, faded, set to its level and delayed to its start. The cues are then summed without
-normalization and passed through a limiter at 0.89 (about −1 dBFS). The result is about −21
-LUFS integrated, which leaves headroom for the stinger.
+The sounds come from the game's **recorded sound library** (#138,
+[`docs/design/audio-direction.md`](../../docs/design/audio-direction.md)): real CC0 recordings,
+processed and committed under `apps/client/public/assets/audio/`. `src/recorded.ts` maps each cue
+to a library sound; the ambience, fire and drone are seamless loops that repeat for as long as the
+cue needs. `src/mix.ts` builds the ffmpeg graph: each cue is trimmed, faded, set to its level and
+delayed to its start. The cues are then summed without normalization and passed through a limiter
+at 0.89 (about −1 dBFS). The result is about −23 LUFS integrated, which leaves headroom for the
+stinger.
+
+The old synthesized placeholders (`src/sounds.ts`, `src/dsp.ts`) are kept only as an opt-in
+fallback, `pnpm demo:video --steps=audio --sound=synth`. They are off by default and must never be
+used for anything that ships.
 
 Mix levels (the source of truth is `AUDIO` in the timeline):
 
