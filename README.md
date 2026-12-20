@@ -61,6 +61,11 @@ The look is saved in the browser (`localStorage`) and sent when you start single
 a game. In a lobby, **Change character** opens the builder without leaving the game (allowed
 until the host starts). In single player the test bots wear the presets.
 
+Games are played on a world generated from the room's seed (`@fch/worldgen`): five zone rings
+around the camp clearing (Campground Edge, Whispering Pines, Drowned Hollow, The Bone Orchard,
+Hollowheart), each with streams and rivers, gullies and ravines, ridges, outcrops, bogs and
+deadfall. The server sends only the seed; every client generates the same terrain from it.
+
 ### Look-dev scene (dev only)
 
 `pnpm dev`, then open http://localhost:5173/lookdev. It is a tier 1 camp at night for tuning the art

@@ -1,7 +1,7 @@
 /**
- * The placeholder test arena: rolling terrain, a stand of trees and a wall. The server room,
- * the single-player sim and the client renderer all build from this data, so collision and
- * visuals agree. Replaced by worldgen terrain later.
+ * A small placeholder arena: rolling terrain, a stand of trees and a wall. Games now run on
+ * worldgen terrain (`generateWorld()` in `@fch/worldgen`); this stays as compact collision
+ * geometry for prediction and transport tests.
  *
  * Imported from `@fch/sim/test-arena` (not the package root) so the client can draw the arena
  * without pulling the physics WASM into its main bundle.
