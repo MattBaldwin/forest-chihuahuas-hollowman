@@ -21,6 +21,31 @@ export {
 } from './types/gore-policy';
 export * from './appearance-fields';
 export {
+  default as ItemType,
+  CATEGORY_EQUIP_SLOTS,
+  CHIHUAHUA_EQUIP_SLOTS,
+  EQUIP_SLOTS,
+  GEAR_TIERS,
+  ITEM_CATEGORIES,
+  ITEM_STATS,
+  PLAYER_EQUIP_SLOTS,
+  RESTORABLE_RESOURCES,
+  USABLE_BY,
+  checkItems,
+  isPlayerEquipSlot,
+  type ChihuahuaEquipSlot,
+  type EquipSlot,
+  type GearTier,
+  type ItemCategory,
+  type ItemDef,
+  type ItemStat,
+  type ItemUse,
+  type PlayerEquipSlot,
+  type RestorableResource,
+  type UsableBy,
+  type UseEffect,
+} from './types/item';
+export {
   default as ZoneType,
   DIFFICULTIES,
   TERRAIN_FEATURE_TYPES,

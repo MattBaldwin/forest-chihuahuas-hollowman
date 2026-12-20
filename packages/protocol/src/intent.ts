@@ -28,6 +28,15 @@ export interface IntentPayloads {
   START_GAME: Record<never, never>;
   /** Lobby: change this player's look (from the character builder). Sanitized by the server. */
   SET_APPEARANCE: { appearance: Appearance };
+  /**
+   * Inventory: move a stack to slot `toSlot`. Onto an empty slot it moves; onto the same item
+   * it merges as many units as fit; onto a different item the two swap.
+   */
+  MOVE_ITEM: { itemInstanceId: number; toSlot: number };
+  /** Inventory: split `count` units off a stack into an empty slot (`toSlot`, or the first). */
+  SPLIT_STACK: { itemInstanceId: number; count: number; toSlot?: number };
+  /** Inventory: use one unit of a stack (eat, drink, load a battery). */
+  USE_ITEM: { itemInstanceId: number };
 }
 
 export type IntentType = keyof IntentPayloads;

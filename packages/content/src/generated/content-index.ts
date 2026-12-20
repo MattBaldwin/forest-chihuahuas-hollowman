@@ -3,7 +3,8 @@ import type { ContentType } from '../registry';
 import type0 from '../types/appearance-preset';
 import type1 from '../types/enemy-table';
 import type2 from '../types/gore-policy';
-import type3 from '../types/zone';
+import type3 from '../types/item';
+import type4 from '../types/zone';
 import def0 from '../defs/appearance-preset/backpacker';
 import def1 from '../defs/appearance-preset/camp-cook';
 import def2 from '../defs/appearance-preset/camp-counselor';
@@ -22,17 +23,29 @@ import def14 from '../defs/gore-policy/elderly';
 import def15 from '../defs/gore-policy/middle-aged';
 import def16 from '../defs/gore-policy/teen';
 import def17 from '../defs/gore-policy/young-adult';
-import def18 from '../defs/zone/bone-orchard';
-import def19 from '../defs/zone/campground-edge';
-import def20 from '../defs/zone/drowned-hollow';
-import def21 from '../defs/zone/hollowheart';
-import def22 from '../defs/zone/whispering-pines';
+import def18 from '../defs/item/bone';
+import def19 from '../defs/item/cloth';
+import def20 from '../defs/item/fiber';
+import def21 from '../defs/item/flashlight-battery';
+import def22 from '../defs/item/marshmallow';
+import def23 from '../defs/item/rock';
+import def24 from '../defs/item/scrap-metal';
+import def25 from '../defs/item/stick';
+import def26 from '../defs/item/stone';
+import def27 from '../defs/item/torch';
+import def28 from '../defs/item/wood';
+import def29 from '../defs/zone/bone-orchard';
+import def30 from '../defs/zone/campground-edge';
+import def31 from '../defs/zone/drowned-hollow';
+import def32 from '../defs/zone/hollowheart';
+import def33 from '../defs/zone/whispering-pines';
 
 export const CONTENT_TYPES: readonly ContentType[] = [
   type0,
   type1,
   type2,
   type3,
+  type4,
 ];
 
 /** Each definition module default-exports one definition or an array of them. */
@@ -60,4 +73,15 @@ export const CONTENT_DEFS: readonly unknown[] = [
   def20,
   def21,
   def22,
+  def23,
+  def24,
+  def25,
+  def26,
+  def27,
+  def28,
+  def29,
+  def30,
+  def31,
+  def32,
+  def33,
 ].flat();

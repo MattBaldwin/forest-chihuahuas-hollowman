@@ -9,7 +9,13 @@
  *
  * To add a component, add a factory entry to `createComponents()`.
  */
-import type { Appearance, EntityKind, InputCommand, MovementMode } from '@fch/protocol';
+import type {
+  Appearance,
+  EntityKind,
+  InputCommand,
+  InventoryState,
+  MovementMode,
+} from '@fch/protocol';
 
 /** World-space position and facing (yaw, radians). */
 const transform = () => ({
@@ -72,6 +78,17 @@ const characterBody = () => ({
   grounded: [] as boolean[],
 });
 
+/** Items an entity carries (players today; chihuahuas and containers later). See inventory/. */
+const inventory = () => ({
+  state: [] as InventoryState[],
+});
+
+/** An item lying in the world (entity kind `ITEM`), e.g. after a drop. */
+const worldItem = () => ({
+  itemId: [] as string[],
+  count: [] as number[],
+});
+
 export function createComponents() {
   return {
     Transform: transform(),
@@ -83,6 +100,8 @@ export function createComponents() {
     Look: look(),
     Mover: mover(),
     Stamina: stamina(),
+    Inventory: inventory(),
+    WorldItem: worldItem(),
   };
 }
 

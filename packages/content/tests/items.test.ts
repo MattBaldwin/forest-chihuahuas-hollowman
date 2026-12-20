@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import { loadGameContent } from '../src/game-content';
+import { ContentRegistry, formatIssue } from '../src/registry';
+import ItemType, { checkItems } from '../src/types/item';
+
+const base = {
+  name: 'Thing',
+  description: 'A thing.',
+  rarity: 'NORMAL',
+  stackSize: 1,
+  weight: 1,
+  asset: 'models/items/thing',
+} as const;
+
+function issuesFor(defs: readonly unknown[]): string[] {
+  const registry = new ContentRegistry().addTypes([ItemType]);
+  try {
+    registry.register(defs);
+  } catch (error) {
+    return (error as { issues: Parameters<typeof formatIssue>[0][] }).issues.map(formatIssue);
+  }
+  return registry.validate().map(formatIssue);
+}
+
+describe('item content', () => {
+  it('ships the initial item set', () => {
+    const ids = loadGameContent()
+      .all(ItemType)
+      .map((d) => d.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'item.wood',
+        'item.stone',
+        'item.fiber',
+        'item.bone',
+        'item.cloth',
+        'item.scrap-metal',
+        'item.stick',
+        'item.rock',
+        'item.torch',
+        'item.marshmallow',
+        'item.flashlight-battery',
+      ]),
+    );
+  });
+
+  it('fills defaults: no stats, consumed on use', () => {
+    const content = loadGameContent();
+    expect(content.require(ItemType, 'item.wood').stats).toEqual({});
+    expect(content.require(ItemType, 'item.marshmallow').use?.consumed).toBe(true);
+  });
+
+  it('accepts a well-formed item of each wearer', () => {
+    expect(
+      issuesFor([
+        { ...base, id: 'item.a', category: 'RESOURCE', usableBy: 'BOTH' },
+        {
+          ...base,
+          id: 'item.b',
+          category: 'ARMOR',
+          usableBy: 'PLAYER',
+          equipSlot: 'HEAD',
+          tier: 'CRAFTED',
+          stats: { ARMOR: 2 },
+        },
+        {
+          ...base,
+          id: 'item.c',
+          category: 'CHIHUAHUA_GEAR',
+          usableBy: 'CHIHUAHUA',
+          equipSlot: 'COLLAR',
+          rarity: 'LEGENDARY',
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('rejects malformed fields', () => {
+    const issues = issuesFor([
+      {
+        ...base,
+        id: 'item.bad',
+        category: 'chihuahua-gear',
+        usableBy: 'DOG',
+        stackSize: 0,
+        weight: -1,
+        rarity: 'COMMON',
+        stats: { SPEEDINESS: 3 },
+        asset: 'Models/Thing',
+      },
+    ]);
+    for (const field of [
+      'category',
+      'usableBy',
+      'stackSize',
+      'weight',
+      'rarity',
+      'stats',
+      'asset',
+    ]) {
+      expect(issues.some((i) => i.includes(` at ${field}`))).toBe(true);
+    }
+  });
+
+  it('rejects a use with no effects or an unknown resource', () => {
+    const issues = issuesFor([
+      { ...base, id: 'item.x', category: 'CONSUMABLE', usableBy: 'PLAYER', use: { effects: [] } },
+      {
+        ...base,
+        id: 'item.y',
+        category: 'CONSUMABLE',
+        usableBy: 'PLAYER',
+        use: { effects: [{ kind: 'RESTORE', resource: 'MANA', amount: 5 }] },
+      },
+    ]);
+    expect(issues).toHaveLength(2);
+  });
+});
+
+describe('checkItems', () => {
+  const rule = (def: Record<string, unknown>) =>
+    checkItems([{ id: 'item.t', ...def } as Parameters<typeof checkItems>[0][number]]).map(
+      (v) => v.message,
+    );
+
+  it('requires an equip slot for equippable categories, and none for the rest', () => {
+    expect(rule({ category: 'WEAPON', usableBy: 'PLAYER' })).toEqual(['WEAPON needs an equipSlot']);
+    expect(rule({ category: 'RESOURCE', usableBy: 'PLAYER', equipSlot: 'HEAD' })[0]).toMatch(
+      /RESOURCE cannot go in HEAD/,
+    );
+  });
+
+  it('keeps the slot inside the category', () => {
+    expect(rule({ category: 'ARMOR', usableBy: 'PLAYER', equipSlot: 'MAIN_HAND' })[0]).toMatch(
+      /ARMOR cannot go in MAIN_HAND/,
+    );
+  });
+
+  it('matches the slot to the wearer', () => {
+    expect(rule({ category: 'CHIHUAHUA_GEAR', usableBy: 'PLAYER', equipSlot: 'COLLAR' })).toEqual([
+      'COLLAR is a CHIHUAHUA slot, so usableBy must be CHIHUAHUA',
+    ]);
+    expect(rule({ category: 'WEAPON', usableBy: 'BOTH', equipSlot: 'MAIN_HAND' })).toEqual([
+      'MAIN_HAND is a PLAYER slot, so usableBy must be PLAYER',
+    ]);
+  });
+
+  it('requires a use on consumables', () => {
+    expect(rule({ category: 'CONSUMABLE', usableBy: 'BOTH' })).toEqual([
+      'A CONSUMABLE needs a use',
+    ]);
+    expect(rule({ category: 'CONSUMABLE', usableBy: 'BOTH', use: { effects: [] } })).toEqual([]);
+  });
+});
