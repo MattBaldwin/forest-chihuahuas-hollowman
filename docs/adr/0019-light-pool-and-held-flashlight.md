@@ -28,6 +28,11 @@ and the beam has no "dancing lights".
    is pinned first, and a holder keeps its slot unless another source is closer by 3 m or more.
    Only the local flashlight may take a shadowed spot slot. Point sources that allow shadows take
    the shadowed point slots: the fire on High, plus the nearest torch or lantern on Ultra.
+   Point-light shadows draw only `POINT_SHADOW_LAYER`. A cube shadow renders six times, and the
+   forest's instanced vegetation (#162) is never frustum-culled, so drawing everything cost the
+   whole forest six times per shadowed point light (High went from 355 to 896 draw calls).
+   Players, the Hollowman and other objects opt in with `castPointShadows`. The local flashlight's
+   single spot shadow still draws everything, so trees shadow the beam.
    |                                        | Low | Medium | High | Ultra |
    | -------------------------------------- | --- | ------ | ---- | ----- |
    | Shadowed spot (local flashlight)       | 0   | 1      | 1    | 1     |

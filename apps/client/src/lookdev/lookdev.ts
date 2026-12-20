@@ -22,7 +22,7 @@ import { PlayerView } from '../characters/player-view';
 import { loadPlayerRigs } from '../characters/rig-loader';
 import { HeightFog } from '../engine/look/height-fog';
 import { Embers } from '../engine/lighting/campfire-view';
-import { SceneLighting } from '../engine/lighting/scene-lighting';
+import { castPointShadows, SceneLighting } from '../engine/lighting/scene-lighting';
 import { Moonlight } from '../engine/look/lights';
 import type { cloneLook } from '../engine/look/look-settings';
 import { mergeStatic } from '../engine/look/merge-static';
@@ -154,6 +154,8 @@ export async function createLookdevWorld(
     o.castShadow = true;
     o.receiveShadow = true;
   });
+  castPointShadows(player.root);
+  castPointShadows(hollowman.root);
   scene.add(player.root);
 
   const flashlight = new PlayerFlashlight(lighting, true);

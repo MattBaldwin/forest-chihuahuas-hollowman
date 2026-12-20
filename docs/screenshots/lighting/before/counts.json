@@ -1,56 +1,72 @@
 {
+  "game-camp-low": {
+    "overlay": "145 draw calls · 200,390 tris · 16 shader programs · LOW · GAME",
+    "afterFlashlightOff": "155 draw calls · 206,280 tris · 16 shader programs · LOW · GAME",
+    "afterFlashlightOn": "146 draw calls · 202,870 tris · 16 shader programs · LOW · GAME"
+  },
+  "game-camp-medium": {
+    "overlay": "331 draw calls · 405,839 tris · 24 shader programs · MEDIUM · GAME",
+    "afterFlashlightOff": "321 draw calls · 399,949 tris · 24 shader programs · MEDIUM · GAME",
+    "afterFlashlightOn": "300 draw calls · 386,209 tris · 24 shader programs · MEDIUM · GAME"
+  },
+  "game-camp-high": {
+    "overlay": "355 draw calls · 584,245 tris · 24 shader programs · HIGH · GAME",
+    "afterFlashlightOff": "351 draw calls · 580,579 tris · 24 shader programs · HIGH · GAME",
+    "afterFlashlightOn": "331 draw calls · 568,659 tris · 24 shader programs · HIGH · GAME"
+  },
+  "game-camp-ultra": {
+    "overlay": "351 draw calls · 765,485 tris · 24 shader programs · ULTRA · GAME",
+    "afterFlashlightOff": "351 draw calls · 765,485 tris · 24 shader programs · ULTRA · GAME",
+    "afterFlashlightOn": "333 draw calls · 755,791 tris · 24 shader programs · ULTRA · GAME"
+  },
   "fire-medium": {
-    "calls": 153,
-    "triangles": 158499,
-    "programs": 29
+    "calls": 279,
+    "triangles": 2028275,
+    "programs": 32
   },
   "fire-high": {
-    "calls": 153,
-    "triangles": 158499,
-    "programs": 29
+    "calls": 279,
+    "triangles": 2028275,
+    "programs": 32
   },
   "beam-masculine": {
-    "calls": 139,
-    "triangles": 162988,
-    "programs": 30
+    "calls": 279,
+    "triangles": 2240447,
+    "programs": 32
   },
   "held-close-masculine": {
-    "calls": 134,
-    "triangles": 162556,
-    "programs": 28
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
   },
   "held-mid-masculine": {
-    "calls": 147,
-    "triangles": 163696,
-    "programs": 30
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
   },
   "held-walk-masculine": {
-    "calls": 147,
-    "triangles": 163696,
-    "programs": 30
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
   },
   "beam-feminine": {
-    "calls": 139,
-    "triangles": 162682,
-    "programs": 29
+    "calls": 279,
+    "triangles": 2240447,
+    "programs": 32
   },
   "held-close-feminine": {
-    "calls": 134,
-    "triangles": 162250,
-    "programs": 28
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
   },
   "held-mid-feminine": {
-    "calls": 147,
-    "triangles": 163390,
-    "programs": 30
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
   },
   "held-walk-feminine": {
-    "calls": 147,
-    "triangles": 163390,
-    "programs": 30
-  },
-  "game-camp-low": "62 draw calls \u00b7 135,754 tris \u00b7 13 shader programs \u00b7 LOW \u00b7 GAME",
-  "game-camp-medium": "199 draw calls \u00b7 260,664 tris \u00b7 18 shader programs \u00b7 MEDIUM \u00b7 GAME",
-  "game-camp-high": "211 draw calls \u00b7 312,372 tris \u00b7 18 shader programs \u00b7 HIGH \u00b7 GAME",
-  "game-camp-ultra": "211 draw calls \u00b7 312,372 tris \u00b7 18 shader programs \u00b7 ULTRA \u00b7 GAME"
+    "calls": 295,
+    "triangles": 2242318,
+    "programs": 33
+  }
 }

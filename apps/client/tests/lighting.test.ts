@@ -10,7 +10,11 @@ import {
   LightPlanner,
   SLOT_HYSTERESIS,
 } from '../src/engine/lighting/light-budget';
-import { SceneLighting } from '../src/engine/lighting/scene-lighting';
+import {
+  castPointShadows,
+  POINT_SHADOW_LAYER,
+  SceneLighting,
+} from '../src/engine/lighting/scene-lighting';
 import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
 import { QUALITY_LEVELS, QUALITY_PRESETS } from '../src/engine/quality';
 
@@ -146,6 +150,29 @@ describe('SceneLighting', () => {
       if (QUALITY_PRESETS[level].shadows) expect(lit?.position.toArray()).toEqual([0, 1, 2]);
       lighting.dispose();
     }
+  });
+
+  it('draws point-light shadows only from opted-in casters, never the whole forest', () => {
+    const lighting = new SceneLighting(new Scene(), { quality: QUALITY_PRESETS.ULTRA });
+    const shadowed = lighting.points.filter((p) => p.castShadow);
+    expect(shadowed.length).toBeGreaterThan(0);
+    for (const p of shadowed) {
+      expect(p.shadow.camera.layers.isEnabled(POINT_SHADOW_LAYER)).toBe(true);
+      expect(p.shadow.camera.layers.isEnabled(0)).toBe(false);
+    }
+    // The flashlight's spot shadow keeps the default layers: trees still shadow the beam.
+    for (const s of lighting.spots.filter((x) => x.castShadow))
+      expect(s.shadow.camera.layers.isEnabled(POINT_SHADOW_LAYER)).toBe(false);
+    const person = new Group();
+    const body = new Object3D();
+    body.castShadow = true;
+    const decal = new Object3D();
+    person.add(body, decal);
+    castPointShadows(person);
+    expect(body.layers.isEnabled(POINT_SHADOW_LAYER)).toBe(true);
+    expect(body.layers.isEnabled(0)).toBe(true); // still drawn by the camera
+    expect(decal.layers.isEnabled(POINT_SHADOW_LAYER)).toBe(false);
+    lighting.dispose();
   });
 
   it('stops re-rendering an unused shadow map and lays a fake pool for unlit remote beams', () => {

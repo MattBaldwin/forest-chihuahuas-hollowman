@@ -14,7 +14,11 @@ import {
 import { DEBUG_HANDLES } from '../debug';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
-import { type PointSource, SceneLighting } from '../engine/lighting/scene-lighting';
+import {
+  castPointShadows,
+  type PointSource,
+  SceneLighting,
+} from '../engine/lighting/scene-lighting';
 import { Atmosphere } from '../engine/look/atmosphere';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
@@ -97,6 +101,7 @@ export function createGameScene({
         o.castShadow = true;
         o.receiveShadow = true;
       });
+      castPointShadows(view.root);
       atmosphere?.applyTo(view.root);
       scene.add(view.root);
       views.set(id, view);

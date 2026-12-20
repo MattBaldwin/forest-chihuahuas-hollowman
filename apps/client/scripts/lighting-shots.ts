@@ -57,7 +57,12 @@ for (const [name, query] of Object.entries(SHOTS)) {
     { timeout: 120_000 },
   );
   await page.waitForTimeout(3000);
-  await page.screenshot({ path: join(out, `${name}.jpg`), type: 'jpeg', quality: 88 });
+  await page.screenshot({
+    path: join(out, `${name}.jpg`),
+    type: 'jpeg',
+    quality: 88,
+    timeout: 240_000,
+  });
   counts[name] = await page.evaluate(() =>
     (globalThis as { __lookdev?: { info?: () => unknown } }).__lookdev?.info?.(),
   );
@@ -90,7 +95,12 @@ for (const quality of ['low', 'medium', 'high', 'ultra']) {
     const el = document.querySelector<HTMLElement>('[data-testid="stats-overlay"]');
     if (el) el.style.display = 'none';
   });
-  await page.screenshot({ path: join(out, `${name}.jpg`), type: 'jpeg', quality: 88 });
+  await page.screenshot({
+    path: join(out, `${name}.jpg`),
+    type: 'jpeg',
+    quality: 88,
+    timeout: 240_000,
+  });
   console.log(`wrote ${name}.jpg`, counts[name]);
   await page.close();
 }

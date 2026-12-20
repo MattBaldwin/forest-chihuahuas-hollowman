@@ -17,6 +17,21 @@ import type { QualityPreset } from '../quality';
 import { createBeamCookie, FlashlightBeam, beamGroundHit } from './flashlight-beam';
 import { LIGHT_BUDGETS, type LightBudget, LightPlanner, type LightRequest } from './light-budget';
 
+/**
+ * The layer point-light (fire, torch, lantern) shadows draw. A cube shadow renders six times, and the
+ * forest's instanced vegetation is never frustum-culled, so drawing everything would cost the whole
+ * forest six times per point light. Only objects opted in with `castPointShadows` (people, camp
+ * props) cast them; the flashlight's single spot shadow still draws everything.
+ */
+export const POINT_SHADOW_LAYER = 4;
+
+/** Let an object's shadow-casting meshes cast fire, torch and lantern shadows. */
+export function castPointShadows(root: Object3D): void {
+  root.traverse((o) => {
+    if (o.castShadow) o.layers.enable(POINT_SHADOW_LAYER);
+  });
+}
+
 /** Local light sources a scene can have. Fire values come from the look; the rest from here. */
 export const POINT_KINDS = ['FIRE', 'TORCH', 'LANTERN'] as const;
 export type PointKind = (typeof POINT_KINDS)[number];
@@ -211,6 +226,7 @@ export class SceneLighting {
         p.shadow.bias = -0.002;
         p.shadow.normalBias = 0.05;
         p.shadow.camera.near = 0.2;
+        p.shadow.camera.layers.set(POINT_SHADOW_LAYER);
       }
       parent.add(p);
       this.points.push(p);
