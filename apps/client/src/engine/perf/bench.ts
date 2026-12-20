@@ -15,7 +15,6 @@ import { BENCH_DURATION_S, BENCH_VIEWS, BenchPath, type CameraPose } from './ben
 import { showResultsCard } from './bench-card';
 import { summarise, type BenchResult, type ViewCounters } from './bench-results';
 import { gpuName } from './device-info';
-import { netMeter } from './net-meter';
 import type { FrameSample, PerfMonitor } from './perf-monitor';
 import { sceneDirector, type DirectorContext, type SceneDirector } from './scene-director';
 
@@ -106,7 +105,6 @@ export class Benchmark {
     this.standIns = standInsFromSearch(location.search, this.mode);
     this.status = { state: 'loading', mode: this.mode, result: null };
     Object.assign(globalThis, { __FCH_BENCH__: this.status });
-    netMeter.enabled = true;
   }
 
   /** The director the game scene drives (registered by `start`). */
@@ -250,12 +248,14 @@ export class Benchmark {
     });
     this.status.result = result;
     this.status.state = 'done';
+    this.monitor.setActive('bench', false);
     console.info('[bench]', JSON.stringify(result));
     showResultsCard(this.doc, result, { menuUrl: import.meta.env.BASE_URL });
   }
 
   fail(error: unknown): void {
     this.status.state = 'failed';
+    this.monitor.setActive('bench', false);
     this.status.error = String(error);
     const p = this.doc.createElement('p');
     p.dataset.testid = 'bench-failed';
@@ -268,5 +268,8 @@ export class Benchmark {
   /** Register the director; the caller then starts single player. */
   start(): void {
     sceneDirector.set(this.director);
+    // The CI views record shadow lights and GPU memory on every recorded frame.
+    this.monitor.detailEveryFrame = this.mode === 'views';
+    this.monitor.setActive('bench', true);
   }
 }

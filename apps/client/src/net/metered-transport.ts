@@ -1,5 +1,5 @@
 import type { Intent, InputCommand } from '@fch/protocol';
-import { netMeter, type NetMeter } from '../engine/perf/net-meter';
+import { netMeter, type NetChannel, type NetMeter } from '../engine/perf/net-meter';
 import type { GameTransport } from './transport';
 
 /**
@@ -9,27 +9,28 @@ import type { GameTransport } from './transport';
  */
 export function meterTransport(inner: GameTransport, meter: NetMeter = netMeter): GameTransport {
   const down =
-    <T>(subscribe: (h: (m: T) => void) => () => void) =>
+    <T>(channel: NetChannel, subscribe: (h: (m: T) => void) => () => void) =>
     (handler: (m: T) => void) =>
       subscribe((m) => {
-        meter.message('down', m);
+        if (meter.enabled) meter.message('down', channel, m);
         handler(m);
       });
   return {
     connect: () => inner.connect(),
     sendInput(commands: readonly InputCommand[]) {
-      if (commands.length > 0) meter.message('up', { type: 'INPUT', commands });
+      if (meter.enabled && commands.length > 0)
+        meter.message('up', 'input', { type: 'INPUT', commands });
       inner.sendInput(commands);
     },
     sendIntent(intent: Intent) {
       const id = inner.sendIntent(intent);
-      meter.message('up', { type: 'INTENT', requestId: id, intent });
+      if (meter.enabled) meter.message('up', 'intent', { type: 'INTENT', requestId: id, intent });
       return id;
     },
-    onSnapshot: down((h) => inner.onSnapshot(h)),
-    onEvent: down((h) => inner.onEvent(h)),
-    onIntentResult: down((h) => inner.onIntentResult(h)),
-    onLobby: down((h) => inner.onLobby(h)),
+    onSnapshot: down('snapshot', (h) => inner.onSnapshot(h)),
+    onEvent: down('event', (h) => inner.onEvent(h)),
+    onIntentResult: down('intent-result', (h) => inner.onIntentResult(h)),
+    onLobby: down('lobby', (h) => inner.onLobby(h)),
     onConnectionChange: (h) => inner.onConnectionChange(h),
     onDisconnect: (h) => inner.onDisconnect(h),
     disconnect: () => inner.disconnect(),

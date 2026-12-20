@@ -285,7 +285,7 @@ export function createSim(options: SimOptions): Sim {
       physics,
       inputQueues,
     };
-    if (!profiler) {
+    if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
       return;
     }

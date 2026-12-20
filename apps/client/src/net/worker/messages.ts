@@ -11,6 +11,8 @@ import type { LocalGameOptions } from '../local-host';
 export type ToWorker =
   | { type: 'START'; gameId: number; options: LocalGameOptions }
   | { type: 'STOP'; gameId: number }
+  /** Time the sim's ticks and send PERF reports (only while the page's perf monitor is on). */
+  | { type: 'PROFILE'; gameId: number; on: boolean }
   | { type: 'CLIENT'; gameId: number; message: ClientMessage };
 
 export type FromWorker =

@@ -15,7 +15,7 @@ Per preset, at 1080p. Counters cover the whole frame: every pass, shadow maps an
 | Triangles                              | 300k    | 800k               | 1.5M               | 3M                 |
 | GPU memory (textures, buffers, canvas) | 128 MB  | 256 MB             | 512 MB             | 1 GB               |
 | Shader programs                        | 40      | 60                 | 80                 | 100                |
-| CPU ms: sim / scene / render / UI      | 1/6/6/1 | 1/5/5/1            | 1/5/6/1            | 1/5/7/1            |
+| CPU ms: sim / scene / render / UI      | 1/3/3/1 | 1/2/3/1            | 1/2/4/1            | 1/3/4/1            |
 | Shadow-casting lights                  | 0       | 1 + own flashlight | 2 + own flashlight | 3 + own flashlight |
 
 Whatever the preset:
@@ -38,21 +38,31 @@ the browser also needs a slice (compositing, input, garbage collection):
 
 - **sim (≤ 1 ms):** sending input and client-side prediction of the local player. The authority's
   own tick runs in the sim worker (single player) or on the server, not in the frame.
-- **scene (≤ 5 ms):** everything the game scene does before drawing: interpolating and animating
+- **scene (≤ 2 ms at Medium):** everything the game scene does before drawing: interpolating and animating
   characters, the camera (and its collision), vegetation streaming, atmosphere updates.
-- **render (≤ 5 ms):** the CPU side of Three.js drawing: culling, state changes and one call per
+- **render (≤ 3 ms at Medium):** the CPU side of Three.js drawing: culling, state changes and one call per
   draw, for every pass. Draw calls are what drive it, which is why they have a budget.
 - **UI (≤ 1 ms):** the rest of the frame: the overlay and store updates. React renders on its own
   schedule and is not in this number.
 - **GPU (≤ the frame):** the shading cost, mostly fill rate: resolution, MSAA, shadow maps, bloom
   and full-screen passes. Dynamic resolution trades pixels for GPU time on Medium and up.
 
-That leaves 4–5 ms of the CPU's 16.7 ms unbudgeted, on purpose.
+At Medium that is 7 ms of the CPU's 16.7 ms (the issue's sim / render / UI of 1 / 5 / 1, with
+render split into scene 2 + render 3). The rest is left unbudgeted on purpose: for the browser,
+and for headroom on slower CPUs than the budget assumes.
 
 ## The stats overlay
 
 Press **F3** in game (or open with `?stats=1`). Values are green within budget, amber above 85% of
 it and red over it, against the active preset's budget.
+
+Measuring costs nothing while the overlay is hidden and no benchmark runs: the monitor does not
+wrap `render`, issues no GPU timer queries, reads no clocks around the sim, does not count network
+messages and builds no per-frame sample, and the sim worker does not time its ticks. While it is
+on, the shadow-light count and the GPU-memory total refresh four times a second. **GPU memory**
+needs the page opened with `?stats=1` (or `?bench=`): its tracker wraps the WebGL calls that
+allocate storage and must be in place before the first upload, so F3 on a page opened without it
+shows "GPU mem: open with ?stats=1".
 
 ```
 58 fps · 17.2 ms / 16.7          frame time (smoothed) against the frame budget
@@ -72,6 +82,8 @@ MEDIUM · GAME
 - **heap** is Chromium only (`performance.memory`).
 - **net** is the size of the protocol messages the client sends and receives (as JSON, close to
   the msgpack wire size). In single player it shows what the same game would cost in multiplayer.
+  To keep it off the main thread's budget, one message in 8 per channel (snapshots, events,
+  inputs, …) is serialised to measure it and the others count at that size.
 - **tick** is the authority's sim tick when it runs in this page (single player), with the three
   slowest systems. In multiplayer each room logs it instead: one line per room per minute with
   `component: "sim"` (`"room tick time"`, or `"room tick over budget"` at `warn` when its p95 is
@@ -81,7 +93,9 @@ MEDIUM · GAME
 
 Open the game with `?bench=1`, or **Settings → Run benchmark** on the main menu (it uses the
 graphics quality chosen there). It needs no input, works on touch screens and with no game
-server, and works under any base path (the GitHub Pages preview). It:
+server, and works under any base path (the GitHub Pages preview). Like every page of the game, it
+shows the 18+ content warning first on a browser that has not confirmed it (bible NN8); one tap
+and the benchmark starts. A browser that has confirmed before goes straight in. It:
 
 1. starts single player on the fixed seed with 10 players (you and 9 scripted bots) and 40
    chihuahua stand-ins trotting around them (4 each), and the Hollowman stand-in in ring 3;

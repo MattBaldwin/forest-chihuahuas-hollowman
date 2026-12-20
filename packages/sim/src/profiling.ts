@@ -13,6 +13,8 @@ export interface SimProfiler {
   system(name: string, ms: number): void;
   /** The whole tick (every system plus the sim's own bookkeeping), in ms. */
   tick(ms: number): void;
+  /** When false the sim skips timing (no clock reads) until it is true again. Default on. */
+  readonly enabled?: boolean;
 }
 
 /** Summary of a window of ticks (all times in ms). */
@@ -42,6 +44,8 @@ export function quantile(values: ArrayLike<number>, q: number): number {
  */
 export class TickProfiler implements SimProfiler {
   readonly now: () => number;
+  /** Turn timing off to make the profiled sim run exactly like an unprofiled one. */
+  enabled = true;
   private readonly size: number;
   private readonly ticks: Float64Array;
   private count = 0;

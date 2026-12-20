@@ -29,25 +29,36 @@ and the Node sim's tick time are the same on any machine (or, for the tick, scal
    | Triangles                         | 300k    | 800k      | 1.5M      | 3M        |
    | GPU memory (textures + buffers)   | 128 MB  | 256 MB    | 512 MB    | 1 GB      |
    | Shader programs                   | 40      | 60        | 80        | 100       |
-   | CPU ms: sim / scene / render / UI | 1/6/6/1 | 1/5/5/1   | 1/5/6/1   | 1/5/7/1   |
+   | CPU ms: sim / scene / render / UI | 1/3/3/1 | 1/2/3/1   | 1/2/4/1   | 1/3/4/1   |
    | Shadow-casting lights             | 0       | 1 + local | 2 + local | 3 + local |
 
    Server: ≤ 5 ms per room per tick. Network: ≤ 4 KB/s down (40 kbps less headroom), ≤ 2 KB/s up.
    Load: < 20 MB gzipped before first playable. The issue's "render" CPU budget is split into
    `scene` (updates, animation, camera) and `render` (Three.js render calls) so the overlay can
-   tell them apart; together they match its number.
+   tell them apart. The two halves sum to the issue's number for every preset (Low 3 + 3 = 6,
+   Medium 2 + 3 = 5, High 2 + 4 = 6, Ultra 3 + 4 = 7), and a test holds them to it.
 
-2. **Measure in the game, every frame.** `PerfMonitor` turns `renderer.info.autoReset` off and
+2. **Measure in the game, only while someone is looking.** `PerfMonitor` is off until the
+   overlay is shown or the benchmark runs; off, it wraps nothing, issues no GPU queries, reads no
+   clocks and builds no sample, and the network meter and the worker's tick timing are off too.
+   On, it turns `renderer.info.autoReset` off and
    resets once per frame, so counters cover every pass (shadow maps and post included). CPU time
    is split by subtraction: render is the time inside `WebGLRenderer.render` (wrapped), sim is
    what the scene brackets with `framePhases`, scene is the rest of the scene's frame, UI is the
    rest of the frame. GPU time uses `EXT_disjoint_timer_query_webgl2` ("n/a" without it). GPU
    memory is counted by wrapping the WebGL2 calls that allocate texture and render-buffer storage,
    so render targets, MSAA buffers and shadow maps are included, in format bytes (deterministic).
+   The tracker must exist before the first upload, so it is installed only on a page opened to
+   measure (`?stats=1`, `?bench=`); its per-frame wrappers (`bindTexture`, `activeTexture`)
+   allocate nothing, and a lost context resets it. The shadow-light walk and the memory total
+   refresh at 4 Hz (every frame for the CI views). The network meter serialises one message in 8
+   per channel and counts the rest at that size.
 3. **The sim's timing hook is optional and observational.** `createSim({ profiler })` takes a
    `SimProfiler` (`now`, `system`, `tick`). Without it `tickOnce()` is unchanged; with it the same
    runners run in the same order with a clock read between them. The system order, RNG streams and
-   `snapshot()` shape are untouched. The single-player worker reports a summary each second (new
+   `snapshot()` shape are untouched (a test checks this on a generated world with six players
+   over 220 ticks). A profiler can be switched off (`enabled = false`), and then the sim runs its
+   plain loop. The single-player worker reports a summary each second (new
    `PERF` worker message); each server room logs one line per minute (`component: sim`, `warn`
    when its p95 is over 5 ms).
 4. **A hands-free benchmark inside the real game.** `?bench=1` boots single player (fixed seed,
@@ -55,6 +66,7 @@ and the Node sim's tick time are the same on any machine (or, for the tick, scal
    load, per frame and at unload (a few additive lines in `game-scene.ts`). The director flies a
    scripted path from world data and adds 40 chihuahua stand-ins and the Hollowman stand-in (the
    projected load; neither creature is in the sim yet). It ends on a phone-readable results card.
+   It waits behind the 18+ warning like the rest of the game on a browser's first visit.
    Using the real scene, not a copy, means the benchmark measures whatever the game draws as
    lighting, characters and scenery land.
 5. **CI gates only deterministic numbers.** `pnpm perf:check` (`tools/perf`, CI job `perf`):
@@ -66,8 +78,8 @@ and the Node sim's tick time are the same on any machine (or, for the tick, scal
    - the 60 s path is archived (CPU-side numbers only) as the `perf-results` artifact.
 6. **Debt is recorded, never hidden.** Anything over budget today is listed in
    `tools/perf/known-debt.json` with the issue that will fix it and a cap of the measured value
-   - 10%. The gate passes while it stays under its cap, fails if it grows, and reminds us to
-     delete the entry once it is under budget. Budgets are never raised to make CI pass.
+   plus 10%. The gate passes while it stays under its cap, fails if it grows, and reminds us to
+   delete the entry once it is under budget. Budgets are never raised to make CI pass.
 
 ## Consequences
 

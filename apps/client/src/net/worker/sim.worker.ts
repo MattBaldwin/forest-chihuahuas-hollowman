@@ -38,6 +38,8 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
   if (message.type === 'STOP') {
     host?.stop();
     host = null;
+  } else if (message.type === 'PROFILE') {
+    host?.setProfiling(message.on);
   } else {
     host?.receive(message.message);
   }

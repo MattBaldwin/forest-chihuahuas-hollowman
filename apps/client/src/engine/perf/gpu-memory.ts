@@ -92,29 +92,53 @@ export interface GpuMemorySnapshot {
 
 type AnyGl = WebGL2RenderingContext & Record<string, unknown>;
 
+/** One key per (texture unit, bind target): targets are GL enums below 0x10000. */
+const bindKey = (unit: number, target: number) => unit * 0x10000 + target;
+
 /**
- * Wraps a WebGL2 context's allocation calls. Install once, as soon as the context exists and
- * before anything uploads textures (in `main.ts`, right after the renderer is created).
+ * Wraps a WebGL2 context's allocation calls. Install as soon as the context exists and before
+ * anything uploads textures: it can only count what is allocated after it is installed. `main.ts`
+ * installs it only when the page is opened to measure (`?stats=1` or `?bench=`), so a normal
+ * session has no wrappers at all.
+ *
+ * The wrappers of the calls made every frame (`activeTexture`, `bindTexture`,
+ * `bindRenderbuffer`) have fixed arity and allocate nothing; the allocation calls are rare
+ * (uploads) and take the generic path. A lost context frees everything, so the counts reset;
+ * Three.js re-uploads through the same wrapped calls once it is restored.
  */
 export class GpuMemoryTracker {
   private readonly gl: WebGL2RenderingContext;
   private readonly textures = new Map<WebGLTexture, Map<string, number>>();
   private readonly renderbuffers = new Map<WebGLRenderbuffer, number>();
   private unit = 0;
-  /** Bound textures per unit, keyed by bind target. */
-  private readonly bound = new Map<number, Map<number, WebGLTexture | null>>();
+  /** Bound texture per `bindKey(unit, target)`. */
+  private readonly bound = new Map<number, WebGLTexture>();
   private boundRenderbuffer: WebGLRenderbuffer | null = null;
   private readonly restore: (() => void)[] = [];
 
   constructor(gl: WebGL2RenderingContext) {
     this.gl = gl;
     this.install();
+    const canvas = (gl as { canvas?: unknown }).canvas as EventTarget | undefined;
+    if (canvas && typeof canvas.addEventListener === 'function') {
+      canvas.addEventListener('webglcontextlost', this.onContextLost);
+      this.restore.push(() => canvas.removeEventListener('webglcontextlost', this.onContextLost));
+    }
   }
+
+  /** Everything the context held is gone (also its bindings). */
+  private readonly onContextLost = (): void => {
+    this.textures.clear();
+    this.renderbuffers.clear();
+    this.bound.clear();
+    this.boundRenderbuffer = null;
+    this.unit = 0;
+  };
 
   private bindingFor(target: number): WebGLTexture | null {
     const bindTarget =
       target >= CUBE_FACE_FIRST && target <= CUBE_FACE_LAST ? TEXTURE_CUBE_MAP : target;
-    return this.bound.get(this.unit)?.get(bindTarget) ?? null;
+    return this.bound.get(bindKey(this.unit, bindTarget)) ?? null;
   }
 
   private setLevel(target: number, key: string, bytes: number): void {
@@ -128,39 +152,68 @@ export class GpuMemoryTracker {
     levels.set(key, bytes);
   }
 
-  private wrap<K extends keyof WebGL2RenderingContext>(
+  /** Replace `gl[name]`, remembering the original for `dispose`. */
+  private replace<K extends keyof WebGL2RenderingContext>(
     name: K,
-    after: (...args: unknown[]) => void,
+    make: (original: WebGL2RenderingContext[K]) => WebGL2RenderingContext[K],
   ): void {
     const gl = this.gl as AnyGl;
-    const original = gl[name] as (...args: unknown[]) => unknown;
+    const original = gl[name] as WebGL2RenderingContext[K];
     if (typeof original !== 'function') return;
-    const wrapped = function (this: unknown, ...args: unknown[]) {
-      const result = original.apply(gl, args);
-      after(...args);
-      return result;
-    };
-    gl[name] = wrapped as never;
+    gl[name] = make(original) as never;
     this.restore.push(() => {
       gl[name] = original as never;
     });
   }
 
+  /** Generic wrapper for the rare, overloaded allocation calls (uploads). */
+  private wrap<K extends keyof WebGL2RenderingContext>(
+    name: K,
+    after: (...args: unknown[]) => void,
+  ): void {
+    const gl = this.gl;
+    this.replace(name, (original) => {
+      const fn = original as unknown as (...args: unknown[]) => unknown;
+      return function (...args: unknown[]) {
+        const result = fn.apply(gl, args);
+        after(...args);
+        return result;
+      } as never;
+    });
+  }
+
   private install(): void {
+    const gl = this.gl;
     const n = (v: unknown) => Number(v);
-    this.wrap('activeTexture', (unit) => {
-      this.unit = n(unit) - TEXTURE0;
+    // Hot path (many calls per frame): fixed arity, no allocation.
+    this.replace('activeTexture', (original) => (unit: GLenum) => {
+      original.call(gl, unit);
+      this.unit = unit - TEXTURE0;
     });
-    this.wrap('bindTexture', (target, tex) => {
-      let unit = this.bound.get(this.unit);
-      if (!unit) {
-        unit = new Map();
-        this.bound.set(this.unit, unit);
-      }
-      unit.set(n(target), (tex as WebGLTexture | null) ?? null);
+    this.replace('bindTexture', (original) => (target: GLenum, tex: WebGLTexture | null) => {
+      original.call(gl, target, tex);
+      if (tex) this.bound.set(bindKey(this.unit, target), tex);
+      else this.bound.delete(bindKey(this.unit, target));
     });
-    this.wrap('deleteTexture', (tex) => {
-      if (tex) this.textures.delete(tex as WebGLTexture);
+    this.replace(
+      'bindRenderbuffer',
+      (original) => (target: GLenum, rb: WebGLRenderbuffer | null) => {
+        original.call(gl, target, rb);
+        this.boundRenderbuffer = rb;
+      },
+    );
+    this.replace('deleteTexture', (original) => (tex: WebGLTexture | null) => {
+      original.call(gl, tex);
+      if (!tex) return;
+      this.textures.delete(tex);
+      // Deleting a bound texture unbinds it (and the object must not be kept alive here).
+      for (const [key, bound] of this.bound) if (bound === tex) this.bound.delete(key);
+    });
+    this.replace('deleteRenderbuffer', (original) => (rb: WebGLRenderbuffer | null) => {
+      original.call(gl, rb);
+      if (!rb) return;
+      this.renderbuffers.delete(rb);
+      if (this.boundRenderbuffer === rb) this.boundRenderbuffer = null;
     });
     this.wrap('texStorage2D', (target, levels, format, w, h) => {
       const faces = n(target) === TEXTURE_CUBE_MAP ? 6 : 1;
@@ -177,7 +230,9 @@ export class GpuMemoryTracker {
       this.setLevel(n(target), 'storage', bytes);
     });
     this.wrap('texImage2D', (...args) => {
-      const [target, level, format] = args.map(n);
+      const target = n(args[0]);
+      const level = n(args[1]);
+      const format = n(args[2]);
       let w: number;
       let h: number;
       if (args.length >= 8) {
@@ -189,11 +244,7 @@ export class GpuMemoryTracker {
         w = src?.width ?? 0;
         h = src?.height ?? 0;
       }
-      this.setLevel(
-        target as number,
-        `${target}:${level}`,
-        w * h * bytesPerTexel(format as number),
-      );
+      this.setLevel(target, `${target}:${level}`, w * h * bytesPerTexel(format));
     });
     this.wrap('texImage3D', (target, level, format, w, h, d) => {
       this.setLevel(
@@ -216,12 +267,6 @@ export class GpuMemoryTracker {
     this.wrap('compressedTexImage3D', (target, level, _f, _w, _h, _d, _b, data) =>
       compressed(target, level, data, typeof data === 'number' ? data : undefined),
     );
-    this.wrap('bindRenderbuffer', (_target, rb) => {
-      this.boundRenderbuffer = (rb as WebGLRenderbuffer | null) ?? null;
-    });
-    this.wrap('deleteRenderbuffer', (rb) => {
-      if (rb) this.renderbuffers.delete(rb as WebGLRenderbuffer);
-    });
     this.wrap('renderbufferStorage', (_target, format, w, h) => {
       if (this.boundRenderbuffer)
         this.renderbuffers.set(this.boundRenderbuffer, n(w) * n(h) * bytesPerTexel(n(format)));
@@ -251,7 +296,7 @@ export class GpuMemoryTracker {
     };
   }
 
-  /** Put the original GL functions back (tests). */
+  /** Put the original GL functions back and stop listening. */
   dispose(): void {
     for (const r of this.restore.reverse()) r();
     this.restore.length = 0;

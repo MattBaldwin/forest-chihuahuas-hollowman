@@ -57,19 +57,45 @@ export class GpuTimer {
 
   private poll(): void {
     const gl = this.gl;
+    if (this.pending.length === 0) return;
+    // A disjoint event (clock change, context switch, power state) invalidates every query in
+    // flight, not just the oldest: discard them all. Reading the flag also clears it.
+    if (gl.getParameter(this.ext.GPU_DISJOINT_EXT) as boolean) {
+      this.discardPending();
+      return;
+    }
     while (this.pending.length > 0) {
       const q = this.pending[0] as WebGLQuery;
       if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
       this.pending.shift();
-      const disjoint = gl.getParameter(this.ext.GPU_DISJOINT_EXT) as boolean;
-      if (!disjoint) this.last = (gl.getQueryParameter(q, gl.QUERY_RESULT) as number) / 1e6;
+      this.last = (gl.getQueryParameter(q, gl.QUERY_RESULT) as number) / 1e6;
       this.free.push(q);
     }
+  }
+
+  /** Throw away every query in flight; fresh ones replace them in the pool. */
+  private discardPending(): void {
+    for (const q of this.pending) {
+      this.gl.deleteQuery(q);
+      const fresh = this.gl.createQuery();
+      if (fresh) this.free.push(fresh);
+    }
+    this.pending.length = 0;
   }
 
   /** The latest completed frame's GPU time in ms (null until one completes). */
   get ms(): number | null {
     return this.last;
+  }
+
+  /**
+   * The context was lost: its queries no longer exist, so forget them without GL calls. The
+   * owner makes a new timer once the context is restored.
+   */
+  lost(): void {
+    this.free.length = 0;
+    this.pending.length = 0;
+    this.active = null;
   }
 
   dispose(): void {

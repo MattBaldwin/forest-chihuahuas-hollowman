@@ -16,5 +16,10 @@
     "@fch/sim": "workspace:*",
     "@fch/worldgen": "workspace:*",
     "msgpackr": "^2.1.4"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0",
+    "tsx": "^4.23.16",
+    "vite": "^8.4.4"
   }
 }

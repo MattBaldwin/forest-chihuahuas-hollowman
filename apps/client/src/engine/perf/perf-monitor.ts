@@ -45,58 +45,132 @@ export function countShadowLights(root: Object3D): number {
   return n;
 }
 
+/** Who has the monitor on. */
+export type PerfUser = 'overlay' | 'bench';
+
+/** How often the costlier fields (scene walk for shadow lights, GPU memory sum) refresh. */
+export const DETAIL_INTERVAL_MS = 250;
+
 /**
  * Measures each frame of the main loop. `main.ts` brackets the frame:
  *
- *     monitor.beginFrame(dt); scenes.frame(...); monitor.sceneDone(); ...; monitor.endFrame();
+ *     monitor.beginFrame(now); scenes.frame(...); monitor.sceneDone(); ...; monitor.endFrame();
  *
  * CPU time is split by subtraction: `render` is the time inside `WebGLRenderer.render` (every
  * pass, timed by wrapping it), `sim` is what the scene marked with `framePhases`, `scene` is the
  * rest of the scene's frame, and `ui` is everything after it (overlay, store updates).
+ *
+ * It costs nothing until something turns it on (`setActive`): the overlay while it is visible,
+ * the benchmark while it runs. Until then the three calls return at once, `render` is not
+ * wrapped, `info.autoReset` keeps Three's default, no GPU timer queries are issued, frame phases
+ * are not timed and the network meter does not count. GPU memory is counted only when the page
+ * is opened to measure (`trackMemory`), because the tracker must be installed before the first
+ * upload. While on, the shadow-light walk and the GPU-memory sum refresh at 4 Hz
+ * (`DETAIL_INTERVAL_MS`), or every frame when `detailEveryFrame` is set (the CI views).
  */
 export class PerfMonitor {
   readonly renderer: WebGLRenderer;
   level: QualityLevel;
-  private readonly gpuTimer: GpuTimer | null;
+  /** Refresh shadow lights and GPU memory every frame instead of at 4 Hz. */
+  detailEveryFrame = false;
+  private readonly users = new Set<PerfUser>();
+  private gpuTimer: GpuTimer | null = null;
   private readonly memory: GpuMemoryTracker | null;
-  private readonly unwrapRender: () => void;
+  private readonly originalRender: WebGLRenderer['render'];
+  private readonly timedRender: WebGLRenderer['render'];
+  private contextLost = false;
   private renderMs = 0;
   private frameStart = 0;
   private sceneEnd = 0;
   private sceneStart = 0;
   private lastDt = 0;
   private lastNow = -1;
+  private lastDetail = -Infinity;
   private shadowLights = 0;
+  private gpuMemory: GpuMemorySnapshot | null = null;
   /** Scenes rendered this frame (the game scene and the post passes' own small scenes). */
   private readonly scenes = new Set<Scene>();
   private current: FrameSample | null = null;
 
-  constructor(renderer: WebGLRenderer, level: QualityLevel) {
+  constructor(renderer: WebGLRenderer, level: QualityLevel, opts: { trackMemory?: boolean } = {}) {
     this.renderer = renderer;
     this.level = level;
-    renderer.info.autoReset = false;
     const gl = renderer.getContext();
-    this.gpuTimer = GpuTimer.create(gl);
-    this.memory = trackGpuMemory(gl);
-    // Time every render call (the post stack makes several per frame).
-    const original = renderer.render;
-    renderer.render = (scene, camera) => {
+    this.memory = opts.trackMemory ? trackGpuMemory(gl) : null;
+    this.originalRender = renderer.render;
+    const original = this.originalRender;
+    // Time every render call (the post stack makes several per frame). Installed only while on.
+    this.timedRender = (scene, camera) => {
       this.scenes.add(scene as Scene);
       const t = performance.now();
       original.call(renderer, scene, camera);
       this.renderMs += performance.now() - t;
     };
-    this.unwrapRender = () => {
-      renderer.render = original;
-    };
+    const canvas = renderer.domElement as HTMLCanvasElement | undefined;
+    canvas?.addEventListener?.('webglcontextlost', this.onContextLost);
+    canvas?.addEventListener?.('webglcontextrestored', this.onContextRestored);
+  }
+
+  private readonly onContextLost = (): void => {
+    this.contextLost = true;
+    this.gpuTimer?.lost();
+    this.gpuTimer = null;
+  };
+
+  private readonly onContextRestored = (): void => {
+    this.contextLost = false;
+    if (this.active) this.gpuTimer = GpuTimer.create(this.renderer.getContext());
+  };
+
+  /** Whether anything has the monitor on. */
+  get active(): boolean {
+    return this.users.size > 0;
+  }
+
+  /** Turn measuring on or off for one user; it stays on while any user wants it. */
+  setActive(user: PerfUser, on: boolean): void {
+    const was = this.active;
+    if (on) this.users.add(user);
+    else this.users.delete(user);
+    if (this.active === was) return;
+    if (this.active) this.start();
+    else this.stop();
+  }
+
+  private start(): void {
+    this.renderer.info.autoReset = false;
+    this.renderer.render = this.timedRender;
+    if (!this.contextLost) this.gpuTimer = GpuTimer.create(this.renderer.getContext());
+    framePhases.enabled = true;
+    netMeter.enabled = true;
+    simTimings.setWanted(true);
+    this.lastNow = -1;
+    this.lastDetail = -Infinity;
+  }
+
+  private stop(): void {
+    this.renderer.render = this.originalRender;
+    this.renderer.info.autoReset = true;
+    this.gpuTimer?.dispose();
+    this.gpuTimer = null;
+    framePhases.enabled = false;
+    netMeter.enabled = false;
+    simTimings.setWanted(false);
+    this.current = null;
   }
 
   get gpuTimerSupported(): boolean {
     return this.gpuTimer !== null;
   }
 
+  /** Whether GPU memory is being counted (the page was opened with `?stats=1` or `?bench=`). */
+  get tracksMemory(): boolean {
+    return this.memory !== null;
+  }
+
   /** `now` is the frame's rAF timestamp: frame time is measured from it, unclamped. */
   beginFrame(now: number): void {
+    if (!this.active) return;
     this.lastDt = this.lastNow < 0 ? 0 : now - this.lastNow;
     this.lastNow = now;
     this.renderer.info.reset();
@@ -110,22 +184,28 @@ export class PerfMonitor {
 
   /** The scene's frame (update and render) is done. */
   sceneDone(): void {
+    if (!this.active) return;
     this.gpuTimer?.end();
     this.sceneEnd = performance.now();
   }
 
-  /** Finish the frame and build its sample. */
-  endFrame(): FrameSample {
+  /** Finish the frame and build its sample (null while off). */
+  endFrame(): FrameSample | null {
+    if (!this.active) return null;
     const end = performance.now();
     const sim = framePhases.take('sim');
     const sceneTotal = this.sceneEnd - this.sceneStart;
     const render = this.renderMs;
     const { render: r, memory, programs } = this.renderer.info;
-    // A short walk (instancing keeps the graph small); outside the frame's CPU timings.
-    let n = 0;
-    if (this.renderer.shadowMap.enabled)
-      for (const scene of this.scenes) n += countShadowLights(scene);
-    this.shadowLights = n;
+    // The costlier fields, outside the frame's CPU timings: at 4 Hz unless asked for every frame.
+    if (this.detailEveryFrame || end - this.lastDetail >= DETAIL_INTERVAL_MS) {
+      this.lastDetail = end;
+      let n = 0;
+      if (this.renderer.shadowMap.enabled)
+        for (const scene of this.scenes) n += countShadowLights(scene);
+      this.shadowLights = n;
+      this.gpuMemory = this.memory?.snapshot() ?? null;
+    }
     const perf = performance as Performance & { memory?: MemoryInfo };
     this.current = {
       frameMs: this.lastDt,
@@ -142,7 +222,7 @@ export class PerfMonitor {
       programs: programs?.length ?? 0,
       geometries: memory.geometries,
       textures: memory.textures,
-      gpuMemory: this.memory?.snapshot() ?? null,
+      gpuMemory: this.gpuMemory,
       shadowLights: this.shadowLights,
       heapBytes: perf.memory?.usedJSHeapSize ?? null,
       net: netMeter.read(),
@@ -151,15 +231,17 @@ export class PerfMonitor {
     return this.current;
   }
 
-  /** The last finished frame's sample. */
+  /** The last finished frame's sample (null while off). */
   get sample(): FrameSample | null {
     return this.current;
   }
 
   dispose(): void {
-    this.unwrapRender();
-    this.gpuTimer?.dispose();
+    this.users.clear();
+    this.stop();
     this.memory?.dispose();
-    this.renderer.info.autoReset = true;
+    const canvas = this.renderer.domElement as HTMLCanvasElement | undefined;
+    canvas?.removeEventListener?.('webglcontextlost', this.onContextLost);
+    canvas?.removeEventListener?.('webglcontextrestored', this.onContextRestored);
   }
 }

@@ -1,10 +1,20 @@
 /**
  * Network bytes per second, down and up, for the stats overlay and the benchmark (#156). The
- * transports report each message they send or receive (`net/metered-transport.ts`). Sizes are the
- * JSON length of the message: close to the msgpack wire size for these mostly-numeric messages,
- * and the same measure in single player (where nothing crosses a network) and multiplayer.
- * Counting only happens while something is reading (`enabled`), so it costs nothing otherwise.
+ * transports report each message they send or receive (`net/metered-transport.ts`), by channel.
+ * Sizes are the JSON length of the message: close to the msgpack wire size for these
+ * mostly-numeric messages, and the same measure in single player (where nothing crosses a
+ * network) and multiplayer. Neither transport keeps the wire bytes (Colyseus decodes before the
+ * handler; the worker posts structured clones), so the size is measured on one message in
+ * `SAMPLE_EVERY` per channel and the others count at that channel's last measured size: the
+ * messages of a channel are close in size from tick to tick, and serialising every snapshot on
+ * the main thread would cost more than the rest of the meter. Counting only happens while the
+ * perf monitor is on (`enabled`), so it costs nothing otherwise.
  */
+
+/** Serialise one message in this many per channel to measure its size. */
+export const SAMPLE_EVERY = 8;
+
+export type NetChannel = 'snapshot' | 'event' | 'intent-result' | 'lobby' | 'input' | 'intent';
 export interface NetRates {
   /** Bytes per second received, averaged over the last window. */
   downBytesPerSecond: number;
@@ -26,10 +36,18 @@ export class NetMeter {
     this.windowStart = now();
   }
 
-  /** Count a message (any JSON-serialisable value) in one direction. */
-  message(direction: 'down' | 'up', message: unknown): void {
+  private readonly channels = new Map<NetChannel, { count: number; size: number }>();
+
+  /** Count a message (any JSON-serialisable value) on a channel, in one direction. */
+  message(direction: 'down' | 'up', channel: NetChannel, message: unknown): void {
     if (!this.enabled) return;
-    this.bytes(direction, JSON.stringify(message)?.length ?? 0);
+    let c = this.channels.get(channel);
+    if (!c) {
+      c = { count: 0, size: 0 };
+      this.channels.set(channel, c);
+    }
+    if (c.count++ % SAMPLE_EVERY === 0) c.size = JSON.stringify(message)?.length ?? 0;
+    this.bytes(direction, c.size);
   }
 
   bytes(direction: 'down' | 'up', bytes: number): void {

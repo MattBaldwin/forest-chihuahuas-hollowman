@@ -1,4 +1,6 @@
-import { emptyInput } from '@fch/protocol';
+import { loadGameContent, worldContent } from '@fch/content';
+import { INPUT_BUTTON, emptyInput } from '@fch/protocol';
+import { generateWorld, type WorldData } from '@fch/worldgen';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TickProfiler, quantile, type SimProfiler } from '../src/profiling';
 import { createSim, initSim } from '../src/sim';
@@ -50,6 +52,72 @@ describe('sim timing hook', () => {
     // One clock read per system plus one at the start: each system took exactly 1 "ms".
     expect(ticks).toHaveLength(30);
     expect(ticks.every((t) => t === plain.names.length)).toBe(true);
+  });
+
+  it('leaves a generated world with several players unchanged over 200 ticks', () => {
+    // The shipped zones (trees, rocks, POIs, landmarks) put the physics-heavy systems to work.
+    const world: WorldData = generateWorld({
+      seed: 'profiling-world',
+      ...worldContent(loadGameContent()),
+    });
+    const PLAYERS = 6;
+    const TICKS = 220;
+    const run = (profiler?: TickProfiler) => {
+      const sim = createSim({
+        seed: 'profiling-world',
+        mode: 'MULTIPLAYER',
+        world,
+        ...(profiler ? { profiler } : {}),
+      });
+      const ids = Array.from({ length: PLAYERS }, (_, i) => `p${i}`);
+      for (const id of ids) sim.addPlayer(id, { displayName: id });
+      const hashes: string[] = [];
+      for (let t = 1; t <= TICKS; t++) {
+        ids.forEach((id, i) => {
+          // Each player wanders differently: walking, strafing, sprinting, turning, jumping.
+          const phase = Math.floor(t / 40) + i;
+          sim.applyInput(id, {
+            ...emptyInput(t, t),
+            moveY: phase % 3 === 0 ? 0 : 1,
+            moveX: phase % 2 === 0 ? 0.5 : -0.5,
+            yaw: (t * 0.02 + i) % (Math.PI * 2),
+            buttons:
+              (phase % 4 === 1 ? INPUT_BUTTON.SPRINT : 0) |
+              (t % 50 === i ? INPUT_BUTTON.JUMP : 0) |
+              (phase % 5 === 2 ? INPUT_BUTTON.FLASHLIGHT : 0),
+          });
+        });
+        sim.tickOnce();
+        if (t % 20 === 0) hashes.push(JSON.stringify(sim.snapshot()));
+      }
+      const snapshot = sim.snapshot();
+      sim.dispose();
+      return { snapshot, hashes };
+    };
+    const profiler = new TickProfiler(steppingClock(), 1000);
+    const profiled = run(profiler);
+    const plain = run();
+    expect(profiler.recorded).toBe(TICKS);
+    expect(profiled.hashes).toEqual(plain.hashes);
+    expect(profiled.snapshot).toEqual(plain.snapshot);
+    expect(Object.values(plain.snapshot.entities).filter((e) => e.kind === 'PLAYER')).toHaveLength(
+      PLAYERS,
+    );
+  }, 120_000);
+
+  it('runs a plain loop with no clock reads while the profiler is disabled', () => {
+    let reads = 0;
+    const profiler = new TickProfiler(() => reads++, 10);
+    profiler.enabled = false;
+    const sim = createSim({ seed: 'off', mode: 'SINGLE_PLAYER', profiler });
+    sim.addPlayer('a', { displayName: 'A' });
+    for (let i = 0; i < 5; i++) sim.tickOnce();
+    expect(reads).toBe(0);
+    expect(profiler.recorded).toBe(0);
+    profiler.enabled = true;
+    sim.tickOnce();
+    expect(profiler.recorded).toBe(1);
+    sim.dispose();
   });
 
   it('runs a test system list through the profiler too', () => {

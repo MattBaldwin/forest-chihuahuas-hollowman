@@ -51,7 +51,7 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 
 The stats overlay shows frame time split into sim, scene, render and UI, GPU time, draw calls,
 triangles, shader programs, GPU memory, heap, network rates and the sim's tick, each coloured
-against the preset's budget. `?bench=1` (or **Settings → Run benchmark**) needs no input and works
+against the preset's budget. `?bench=1` (or **Settings → Run benchmark**) needs no input (after the 18+ warning on a first visit) and works
 on a phone with no server: it flies a scripted path through the camp and the forest with 10
 players and 40 chihuahua stand-ins, then shows a results card with **Copy results**. Budgets,
 how to read both, and the CI gates are in [`docs/performance.md`](docs/performance.md).

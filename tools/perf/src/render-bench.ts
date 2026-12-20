@@ -97,6 +97,9 @@ async function waitForBench(page: Page, timeoutMs: number, onRunning?: () => voi
 
 async function newPage(browser: Browser): Promise<Page> {
   const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+  // A browser that has already confirmed 18+ (apps/client state/age-confirmation.ts), so the
+  // benchmark starts with no input. A first visit shows the warning first (bible NN8).
+  await context.addInitScript(() => localStorage.setItem('fch.age-confirmed.v1', 'true'));
   const page = await context.newPage();
   page.on('pageerror', (e) => console.error(`[page] ${e.message}`));
   return page;

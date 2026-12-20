@@ -19,7 +19,9 @@ import { resultsText, summarise, type BenchEnvironment } from '../src/engine/per
 import { benchUrl } from '../src/engine/perf/bench-url';
 import { benchModeFromSearch, standInsFromSearch } from '../src/engine/perf/bench';
 import { GpuMemoryTracker, bytesPerTexel, mipChainBytes } from '../src/engine/perf/gpu-memory';
-import { NetMeter } from '../src/engine/perf/net-meter';
+import { NetMeter, SAMPLE_EVERY, netMeter } from '../src/engine/perf/net-meter';
+import { PerfMonitor } from '../src/engine/perf/perf-monitor';
+import { simTimings } from '../src/engine/perf/sim-timings';
 import type { FrameSample } from '../src/engine/perf/perf-monitor';
 import { overlayLines } from '../src/engine/perf/perf-overlay';
 import { quantile } from '../src/engine/perf/quantile';
@@ -47,6 +49,12 @@ describe('performance budgets', () => {
       const b = FRAME_BUDGETS[QUALITY_LEVELS[i]!];
       for (const key of ['drawCalls', 'triangles', 'textureBytes', 'programs'] as const)
         expect(b[key]).toBeGreaterThan(a[key]);
+    }
+    // The issue's CPU split is sim / render / UI; scene + render share its "render" number.
+    const issueCpu = { LOW: [1, 6, 1], MEDIUM: [1, 5, 1], HIGH: [1, 6, 1], ULTRA: [1, 7, 1] };
+    for (const level of QUALITY_LEVELS) {
+      const { sim, scene, render, ui } = FRAME_BUDGETS[level].cpu;
+      expect([sim, scene + render, ui]).toEqual(issueCpu[level]);
     }
     expect(GLOBAL_BUDGETS.ciSimTickMs).toBe(GLOBAL_BUDGETS.serverTickMs / 2);
     // Bible: under 40 kbps; the gate keeps headroom under it.
@@ -217,7 +225,18 @@ describe('stats overlay', () => {
 });
 
 describe('frame phases', () => {
+  it('reads no clock while off', () => {
+    const now = vi.spyOn(performance, 'now');
+    framePhases.enabled = false;
+    framePhases.begin('sim');
+    framePhases.end('sim');
+    expect(now).not.toHaveBeenCalled();
+    expect(framePhases.take('sim')).toBe(0);
+    now.mockRestore();
+  });
+
   it('accumulates marked time until taken', () => {
+    framePhases.enabled = true;
     const now = vi.spyOn(performance, 'now');
     now
       .mockReturnValueOnce(10)
@@ -231,6 +250,7 @@ describe('frame phases', () => {
     expect(framePhases.take('sim')).toBe(3);
     expect(framePhases.take('sim')).toBe(0);
     now.mockRestore();
+    framePhases.enabled = false;
   });
 });
 
@@ -297,19 +317,109 @@ describe('GPU memory tracker', () => {
     snap = tracker.snapshot();
     expect(snap.textureBytes).toBe(80 * 4 + 16);
     expect(snap.renderbufferBytes).toBe(0);
+    // The deleted cube map is no longer bound: an upload to the cube target now counts nowhere.
+    g.activeTexture(0x84c0);
+    g.texStorage2D(0x8513, 1, 0x881a, 4, 4);
+    expect(tracker.snapshot().textureBytes).toBe(80 * 4 + 16);
     tracker.dispose();
     expect(gl.texStorage2D).toBe(original);
+  });
+
+  it('starts from zero when the context is lost', () => {
+    const canvas = new EventTarget();
+    const gl = { ...fakeGl(), canvas };
+    const tracker = new GpuMemoryTracker(gl as unknown as WebGL2RenderingContext);
+    const g = gl as unknown as WebGL2RenderingContext;
+    g.activeTexture(0x84c0);
+    g.bindTexture(0x0de1, {} as WebGLTexture);
+    g.texStorage2D(0x0de1, 1, 0x8058, 2, 2);
+    expect(tracker.snapshot().textureBytes).toBe(16);
+    canvas.dispatchEvent(new Event('webglcontextlost'));
+    expect(tracker.snapshot()).toMatchObject({ textureBytes: 0, textures: 0 });
+    // The old binding is gone too.
+    g.texStorage2D(0x0de1, 1, 0x8058, 2, 2);
+    expect(tracker.snapshot().textureBytes).toBe(0);
+    tracker.dispose();
+  });
+});
+
+/** A stand-in renderer with what `PerfMonitor` touches. */
+function fakeRenderer() {
+  const render = vi.fn();
+  return {
+    render,
+    info: {
+      autoReset: true,
+      reset: vi.fn(),
+      render: { calls: 3, triangles: 30 },
+      memory: { geometries: 1, textures: 2 },
+      programs: [],
+    },
+    shadowMap: { enabled: false },
+    domElement: new EventTarget(),
+    getContext: () => ({}),
+  };
+}
+
+describe('perf monitor', () => {
+  it('costs nothing until the overlay or the benchmark turns it on', () => {
+    const r = fakeRenderer();
+    const original = r.render;
+    const monitor = new PerfMonitor(r as never, 'MEDIUM');
+    expect(r.render).toBe(original);
+    monitor.beginFrame(16);
+    monitor.sceneDone();
+    expect(monitor.endFrame()).toBeNull();
+    expect(r.info.reset).not.toHaveBeenCalled();
+    expect(netMeter.enabled).toBe(false);
+    expect(simTimings.wanted).toBe(false);
+
+    monitor.setActive('overlay', true);
+    monitor.setActive('bench', true);
+    expect(r.render).not.toBe(original);
+    expect(r.info.autoReset).toBe(false);
+    expect(netMeter.enabled && framePhases.enabled && simTimings.wanted).toBe(true);
+    monitor.beginFrame(32);
+    (r.render as unknown as (s: object, c: object) => void)({}, {});
+    monitor.sceneDone();
+    expect(monitor.endFrame()).toMatchObject({ drawCalls: 3, triangles: 30, gpuMemory: null });
+    expect(original).toHaveBeenCalledTimes(1);
+
+    // On while either user wants it.
+    monitor.setActive('overlay', false);
+    expect(monitor.active).toBe(true);
+    monitor.setActive('bench', false);
+    expect(r.render).toBe(original);
+    expect(r.info.autoReset).toBe(true);
+    expect(netMeter.enabled || framePhases.enabled || simTimings.wanted).toBe(false);
+    expect(monitor.sample).toBeNull();
+    monitor.dispose();
   });
 });
 
 describe('network meter', () => {
+  it('serialises one message in SAMPLE_EVERY per channel', () => {
+    let t = 0;
+    const meter = new NetMeter(1000, () => t);
+    meter.enabled = true;
+    const stringify = vi.spyOn(JSON, 'stringify');
+    for (let i = 0; i < SAMPLE_EVERY * 2; i++) meter.message('down', 'snapshot', { i: 1 });
+    expect(stringify).toHaveBeenCalledTimes(2);
+    stringify.mockRestore();
+    t = 1000;
+    // Every message counts, at its channel's measured size.
+    expect(meter.read().downBytesPerSecond).toBe(
+      SAMPLE_EVERY * 2 * JSON.stringify({ i: 1 }).length,
+    );
+  });
+
   it('measures bytes per second only while enabled', () => {
     let t = 0;
     const meter = new NetMeter(1000, () => t);
-    meter.message('down', { type: 'SNAPSHOT' });
+    meter.message('down', 'snapshot', { type: 'SNAPSHOT' });
     meter.enabled = true;
     meter.bytes('down', 2048);
-    meter.message('up', 'abcd'); // JSON: 6 bytes with quotes
+    meter.message('up', 'input', 'abcd'); // JSON: 6 bytes with quotes
     t = 2000;
     expect(meter.read()).toEqual({ downBytesPerSecond: 1024, upBytesPerSecond: 3 });
   });
@@ -354,7 +464,7 @@ describe('network meter', () => {
 });
 
 describe('single-player tick timings', () => {
-  it('reports the sim’s tick timings once a second when asked', async () => {
+  it('reports the sim’s tick timings once a second while profiling is on', async () => {
     let clock = 0;
     const reports: simModule.TickTimingSummary[] = [];
     const host = new LocalGameHost(
@@ -364,10 +474,17 @@ describe('single-player tick timings', () => {
       (t) => reports.push(t),
     );
     await host.start(simModule, false);
-    for (let i = 0; i < TIMING_REPORT_TICKS; i++) {
-      clock += 50;
-      host.update();
-    }
+    const run = (ticks: number) => {
+      for (let i = 0; i < ticks; i++) {
+        clock += 50;
+        host.update();
+      }
+    };
+    // Off by default (the perf monitor is off): no timing, no reports.
+    run(TIMING_REPORT_TICKS * 2);
+    expect(reports).toHaveLength(0);
+    host.setProfiling(true);
+    run(TIMING_REPORT_TICKS);
     expect(reports).toHaveLength(1);
     expect(reports[0]!.ticks).toBe(TIMING_REPORT_TICKS);
     expect(reports[0]!.systems.map((s) => s.name)).toContain('character-motor');

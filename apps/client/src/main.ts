@@ -48,9 +48,11 @@ async function boot(): Promise<void> {
   const quality = params.has('quality') ? qualityFromSearch(location.search) : settings.quality;
   const preset = QUALITY_PRESETS[quality];
   const renderer = new Renderer(root, preset);
-  // Installed before anything uploads a texture, so GPU memory is counted from the start (#156).
-  const monitor = new PerfMonitor(renderer.three, preset.level);
-  const stats = new PerfOverlay(document.body, params.get('stats') === '1');
+  // Off (and free) until the overlay or the benchmark turns it on (#156). GPU memory is counted
+  // only on a page opened to measure: the tracker must be in place before the first upload.
+  const measuring = params.get('stats') === '1' || params.has('bench');
+  const monitor = new PerfMonitor(renderer.three, preset.level, { trackMemory: measuring });
+  const stats = new PerfOverlay(document.body, monitor, params.get('stats') === '1');
   // `?bench=1`: the hands-free benchmark (#156). Lazy, so the menu bundle does not carry it.
   const benchMode = params.get('bench');
   const bench = benchMode
@@ -73,9 +75,9 @@ async function boot(): Promise<void> {
     settings: { ...settings, quality },
     joinCode: online && route.name === 'JOIN' ? route.code : null,
     notice: !online && route.name === 'JOIN' ? MULTIPLAYER_UNAVAILABLE : null,
-    // The benchmark shows no gore (stand-ins, no combat) and must run with no input, so it skips
-    // the 18+ gate for this page only; it never records a confirmation.
-    contentWarning: bench ? 'NONE' : initialContentWarning(loadAgeConfirmed()),
+    // The benchmark too waits behind the 18+ warning on first launch (bible NN8); a browser that
+    // has confirmed before goes straight in, with no input.
+    contentWarning: initialContentWarning(loadAgeConfirmed()),
   });
   const ageGatePassed = bindAgeGate(store);
   store.subscribe((s, prev) => {
@@ -131,11 +133,14 @@ async function boot(): Promise<void> {
     Object.assign(window, { __FCH__: { app: store, game: gameStore } });
   }
   if (bench) {
-    bench.start();
-    store.setState({ loading: true });
-    scenes
-      .goTo('GAME', { mode: 'SINGLE_PLAYER', displayName: 'Bench' })
-      .catch((error: unknown) => bench.fail(error));
+    // Starts the moment the gate is passed: at once if this browser confirmed 18+ before.
+    void ageGatePassed.then(() => {
+      bench.start();
+      store.setState({ loading: true });
+      scenes
+        .goTo('GAME', { mode: 'SINGLE_PLAYER', displayName: 'Bench' })
+        .catch((error: unknown) => bench.fail(error));
+    });
   } else {
     await scenes.goTo('MENU');
   }
@@ -174,7 +179,7 @@ async function boot(): Promise<void> {
     monitor.sceneDone();
     stats.update(monitor.sample, preset.level, store.getState().scene);
     const sample = monitor.endFrame();
-    bench?.record(sample);
+    if (sample) bench?.record(sample);
   });
   loop.start();
 }

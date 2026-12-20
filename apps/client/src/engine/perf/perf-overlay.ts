@@ -1,7 +1,6 @@
 import { FpsCounter, STATS_TOGGLE_KEY } from '../stats';
 import { FRAME_BUDGETS, GLOBAL_BUDGETS, budgetState, type BudgetState } from './budgets';
-import { netMeter } from './net-meter';
-import type { FrameSample } from './perf-monitor';
+import type { FrameSample, PerfMonitor } from './perf-monitor';
 import type { QualityLevel } from '../quality';
 
 const COLORS: Record<BudgetState, string> = { ok: '#9fd39a', warn: '#ffd27a', over: '#ff7b6b' };
@@ -53,7 +52,7 @@ export function overlayLines(
     `${s.textures} textures · ${s.geometries} geometries · ${
       mem
         ? `${judged(`${(mem.totalBytes / MB).toFixed(0)} MB`, mem.totalBytes, b.textureBytes)} / ${b.textureBytes / MB} MB GPU`
-        : 'GPU mem n/a'
+        : 'GPU mem: open with ?stats=1'
     }`,
     `heap ${s.heapBytes === null ? 'n/a' : `${(s.heapBytes / MB).toFixed(0)} MB`} · net ↓ ${judged(
       `${(s.net.downBytesPerSecond / 1024).toFixed(1)}`,
@@ -100,7 +99,10 @@ export class PerfOverlay {
   private visible = false;
   private sinceDraw = 0;
 
-  constructor(parent: HTMLElement, visible = false) {
+  private readonly monitor: PerfMonitor;
+
+  constructor(parent: HTMLElement, monitor: PerfMonitor, visible = false) {
+    this.monitor = monitor;
     this.el = parent.ownerDocument.createElement('div');
     this.el.setAttribute('data-testid', 'stats-overlay');
     this.el.style.cssText =
@@ -120,17 +122,17 @@ export class PerfOverlay {
   toggle(force?: boolean): void {
     this.visible = force ?? !this.visible;
     this.el.style.display = this.visible ? 'block' : 'none';
-    // Count network bytes only while someone is looking.
-    netMeter.enabled = this.visible;
+    // The monitor measures only while someone is looking (or the benchmark runs).
+    this.monitor.setActive('overlay', this.visible);
   }
 
   get isVisible(): boolean {
     return this.visible;
   }
 
-  /** Feed the last frame's sample (every frame, so the smoothing stays current). */
+  /** Feed the last frame's sample (every frame while visible, so the smoothing stays current). */
   update(sample: FrameSample | null, level: QualityLevel, label = ''): void {
-    if (!sample) return;
+    if (!sample || !this.visible) return;
     const fps = this.fps.frame(sample.frameMs / 1000);
     const smooth = {
       fps,
@@ -144,7 +146,6 @@ export class PerfOverlay {
       },
       gpuMs: sample.gpuMs === null ? null : this.gpu.push(sample.gpuMs),
     };
-    if (!this.visible) return;
     this.sinceDraw += sample.frameMs;
     if (this.sinceDraw < 250) return;
     this.sinceDraw = 0;
@@ -154,6 +155,6 @@ export class PerfOverlay {
   dispose(): void {
     this.el.ownerDocument.removeEventListener('keydown', this.onKey);
     this.el.remove();
-    netMeter.enabled = false;
+    this.monitor.setActive('overlay', false);
   }
 }
