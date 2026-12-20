@@ -34,16 +34,32 @@ export function parseGameLaunch(params: Readonly<Record<string, unknown>>): Game
   return { mode: 'MULTIPLAYER', host: true };
 }
 
-type PageLocation = Pick<Location, 'protocol' | 'hostname'>;
-const FALLBACK_PAGE: PageLocation = { protocol: 'http:', hostname: 'localhost' };
+type PageLocation = Pick<Location, 'protocol' | 'hostname' | 'origin'>;
+const FALLBACK_PAGE: PageLocation = {
+  protocol: 'http:',
+  hostname: 'localhost',
+  origin: 'http://localhost',
+};
 
-/** Game server base URL: `VITE_SERVER_URL`, else port 2567 on the page's host (local dev). */
+/**
+ * Path under the page's origin where a deployed build reaches the game server. Caddy proxies it
+ * to the server container (`infra/caddy/Caddyfile`), so client and server share one origin.
+ */
+export const SAME_ORIGIN_SERVER_PATH = '/ws';
+
+/**
+ * Game server base URL (it may include a path, such as `https://host/ws`):
+ * - `VITE_SERVER_URL` when the build sets it;
+ * - else, in a production build, the page's own origin plus `/ws` (the deployed setup);
+ * - else, in dev, port 2567 on the page's host.
+ */
 export function serverUrl(
-  env: { VITE_SERVER_URL?: string } = import.meta.env,
+  env: { VITE_SERVER_URL?: string; DEV?: boolean } = import.meta.env,
   page: PageLocation = globalThis.location ?? FALLBACK_PAGE,
 ): string {
   const configured = env.VITE_SERVER_URL?.trim();
   if (configured) return configured.replace(/\/+$/, '');
+  if (!env.DEV) return `${page.origin}${SAME_ORIGIN_SERVER_PATH}`;
   return `${page.protocol}//${page.hostname}:2567`;
 }
 

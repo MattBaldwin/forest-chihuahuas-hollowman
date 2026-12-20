@@ -69,8 +69,10 @@ describe('health', () => {
     });
     expect(healthInfo('v', 5000, 1000).uptimeSeconds).toBe(0);
   });
-  it('appends the git commit when provided', () => {
+  it('reports the deployed commit as the version when provided', () => {
     expect(serverVersion({})).toBe(pkg.version);
-    expect(serverVersion({ GIT_SHA: '0123456789abcdef0123' })).toBe(`${pkg.version}+0123456789ab`);
+    expect(serverVersion({ GIT_SHA: '  ' })).toBe(pkg.version);
+    const sha = '0123456789abcdef0123456789abcdef01234567';
+    expect(serverVersion({ GIT_SHA: sha })).toBe(sha);
   });
 });

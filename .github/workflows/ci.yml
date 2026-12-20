@@ -78,7 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the server image
-        run: docker build -f apps/server/Dockerfile --build-arg GIT_SHA=${{ github.sha }} -t fch-server .
+        run: docker build -f infra/docker/server.Dockerfile --build-arg GIT_SHA=${{ github.sha }} -t fch-server .
       - name: Run it and check /health
         run: |
           docker run -d --name fch-server -p 2567:2567 fch-server

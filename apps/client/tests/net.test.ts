@@ -14,7 +14,7 @@ import {
   type WelcomeMessage,
 } from '@fch/protocol';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ColyseusTransport } from '../src/net/colyseus-transport';
+import { ColyseusTransport, serverEndpoint } from '../src/net/colyseus-transport';
 import { createTransport, parseGameLaunch, serverUrl } from '../src/net/create-transport';
 import { Emitter } from '../src/net/emitter';
 import { EntityMirror } from '../src/net/entity-mirror';
@@ -333,15 +333,39 @@ describe('transport selection', () => {
     });
   });
 
-  it('resolves the server URL from env or the page host', () => {
-    expect(serverUrl({ VITE_SERVER_URL: 'https://game.example.com/' })).toBe(
+  it('resolves the server URL from env, the page origin (builds) or the page host (dev)', () => {
+    const page = {
+      protocol: 'https:',
+      hostname: 'play.example.com',
+      origin: 'https://play.example.com',
+    };
+    expect(serverUrl({ VITE_SERVER_URL: 'https://game.example.com/' }, page)).toBe(
       'https://game.example.com',
     );
-    expect(serverUrl({}, { protocol: 'https:', hostname: 'play.example.com' })).toBe(
-      'https://play.example.com:2567',
+    expect(serverUrl({ VITE_SERVER_URL: 'https://game.example.com/ws/' }, page)).toBe(
+      'https://game.example.com/ws',
     );
-    expect(serverUrl({ VITE_SERVER_URL: '  ' }, { protocol: 'http:', hostname: 'h' })).toBe(
-      'http://h:2567',
+    // A production build defaults to its own origin: Caddy proxies /ws to the server.
+    expect(serverUrl({ DEV: false }, page)).toBe('https://play.example.com/ws');
+    expect(serverUrl({ VITE_SERVER_URL: '  ', DEV: false }, page)).toBe(
+      'https://play.example.com/ws',
+    );
+    // The dev server defaults to port 2567 on the page's host.
+    expect(serverUrl({ DEV: true }, page)).toBe('https://play.example.com:2567');
+    expect(
+      serverUrl(
+        { VITE_SERVER_URL: '  ', DEV: true },
+        { ...page, protocol: 'http:', hostname: 'h' },
+      ),
+    ).toBe('http://h:2567');
+  });
+
+  it('keeps the server URL path when building HTTP endpoints', () => {
+    expect(serverEndpoint('https://play.example.com/ws', '/games')).toBe(
+      'https://play.example.com/ws/games',
+    );
+    expect(serverEndpoint('http://localhost:2567/', '/games/ABC/join')).toBe(
+      'http://localhost:2567/games/ABC/join',
     );
   });
 

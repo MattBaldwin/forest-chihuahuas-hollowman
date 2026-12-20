@@ -1,0 +1,78 @@
+# Production stack (docs/DEPLOY.md). On the server this file lives at /opt/hollowman/compose.yaml
+# next to .env, so plain `docker compose …` commands work from that folder. The deploy workflow
+# copies it there on every deploy.
+#
+# FCH_TAG (the image tag, a commit SHA) is written into .env by infra/scripts/deploy.sh.
+# Only Caddy publishes ports; the game server is reachable on the private Docker network only.
+# There is no database: games live in the server's memory (ADR 0011).
+name: hollowman
+
+x-logging: &logging # Rotate container logs so a chatty day can't fill the disk.
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
+services:
+  caddy:
+    image: ${FCH_IMAGE_PREFIX:-ghcr.io/mattbaldwin/hollowman}-caddy:${FCH_TAG:?FCH_TAG is not set; deploy.sh writes it into .env}
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      FCH_SITE_ADDRESS: ${FCH_SITE_ADDRESS:-hollowman.pumpkinpatchgames.com}
+    volumes:
+      # Certificates and ACME account: kept across deploys so Let's Encrypt isn't asked for a
+      # new certificate each time.
+      - caddy-data:/data
+      - caddy-config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ['no-new-privileges:true']
+    healthcheck:
+      # The admin API answers once Caddy has loaded its config.
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:2019/config/']
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    logging: *logging
+
+  server:
+    image: ${FCH_IMAGE_PREFIX:-ghcr.io/mattbaldwin/hollowman}-server:${FCH_TAG:?FCH_TAG is not set; deploy.sh writes it into .env}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Fixed by this stack, so .env can't get them wrong.
+      NODE_ENV: production
+      PORT: '2567'
+      HOST: 0.0.0.0
+      # /health reports this as `version`: the deployed commit.
+      GIT_SHA: ${FCH_TAG}
+      # Browsers may only call the server and open WebSockets from the site itself.
+      ALLOWED_ORIGINS: https://${FCH_SITE_ADDRESS:-hollowman.pumpkinpatchgames.com}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    # SHUTDOWN_TIMEOUT_MS (10 s by default) for rooms to close, plus a margin.
+    stop_grace_period: 20s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:2567/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging: *logging
+
+volumes:
+  caddy-data:
+  caddy-config:
