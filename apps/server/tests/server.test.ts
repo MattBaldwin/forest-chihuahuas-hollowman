@@ -1,4 +1,5 @@
 import { Writable } from 'node:stream';
+import { PROTOCOL_VERSION } from '@fch/protocol';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { createGameServer, type GameServer } from '../src/app';
@@ -52,7 +53,11 @@ describe('game server', () => {
     const res = await fetch(`${base}/health`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({ status: 'ok', service: '@fch/server', protocolVersion: 2 });
+    expect(body).toMatchObject({
+      status: 'ok',
+      service: '@fch/server',
+      protocolVersion: PROTOCOL_VERSION,
+    });
     expect(typeof body.version).toBe('string');
     // What a client's world must match (#149); the smoke test hosts with these.
     expect(body).toMatchObject(serverWorldVersion());

@@ -710,6 +710,11 @@ describe('GameRoom messages', () => {
     const first = snapshots[0]!;
     const rounded = first.entities[welcome.entityId]!.transform!;
     expect(first.motion).toBeDefined();
+    // With the combat and stamina bookkeeping prediction cannot follow (ADR 0031).
+    expect(first.motion).toMatchObject({
+      combat: { action: 'NONE', elapsed: 0, duration: 0 },
+      exhausted: false,
+    });
     expect(Math.abs(first.motion!.x - rounded.x)).toBeLessThanOrEqual(0.5 / 512);
     expect(snapshots.slice(1).filter((m) => m.motion)).toEqual([]);
     // Asked twice in the same tick: one MOTION, matching the sim exactly, no sooner than a

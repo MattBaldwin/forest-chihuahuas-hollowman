@@ -5,15 +5,49 @@ export {
   initSim,
   MAX_TICKS_PER_STEP,
   MAX_QUEUED_INPUTS,
+  PLAYER_FACTION,
   type StaticPhysics,
 } from './sim';
-export type { Sim, SimOptions, AddPlayerOptions, PlayerMotionState } from './sim';
-export { Predictor, type AuthoritativeMotion, type PredictorOptions } from './prediction';
+export type {
+  Sim,
+  SimOptions,
+  AddPlayerOptions,
+  PlayerMotionState,
+  CombatantOptions,
+  CombatantControl,
+  CombatantView,
+} from './sim';
+export {
+  Predictor,
+  motionBookkeeping,
+  type AuthoritativeMotion,
+  type PredictorOptions,
+} from './prediction';
 export { EventBus } from './events';
 export { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
 export type { IntentHandlers, IntentOutcome } from './intents';
 export { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
 export { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
+export { DEFAULT_COMBAT, STAT_LIMITS, type CombatConfig } from './combat/config';
+export {
+  combatPhase,
+  idleCombat,
+  moveModifiers,
+  msToTicks,
+  neutralModifiers,
+  stepCombat,
+  type CombatMotion,
+  type MoveModifiers,
+  type ResolvedAttack,
+} from './combat/combat';
+export { mitigate, resolveHit, sweepStrike, type HitOutcome } from './combat/hits';
+export {
+  createWeaponLookup,
+  effectiveStats,
+  resolveAttack,
+  type Weapon,
+  type WeaponLookup,
+} from './combat/weapons';
 export {
   PLAYER_SLOT_KINDS,
   cloneEquipment,

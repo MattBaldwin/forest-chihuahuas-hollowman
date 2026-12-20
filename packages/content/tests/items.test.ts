@@ -195,6 +195,25 @@ describe('checkItems', () => {
     expect(rule({ category: 'RESOURCE', usableBy: 'BOTH', twoHanded: true })).toHaveLength(1);
   });
 
+  it('allows a moveset only on main-hand items', () => {
+    expect(
+      rule({
+        category: 'WEAPON',
+        usableBy: 'PLAYER',
+        equipSlot: 'MAIN_HAND',
+        moveset: 'moveset.club',
+      }),
+    ).toEqual([]);
+    expect(
+      rule({
+        category: 'LIGHT',
+        usableBy: 'PLAYER',
+        equipSlot: 'OFF_HAND',
+        moveset: 'moveset.club',
+      }),
+    ).toEqual(['Only a MAIN_HAND item attacks, so only it can have a moveset']);
+  });
+
   it('requires a use on consumables', () => {
     expect(rule({ category: 'CONSUMABLE', usableBy: 'BOTH' })).toEqual([
       'A CONSUMABLE needs a use',

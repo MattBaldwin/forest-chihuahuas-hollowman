@@ -11,12 +11,14 @@
  */
 import type {
   Appearance,
+  DamageType,
   EntityKind,
   EquipmentState,
   InputCommand,
   InventoryState,
   MovementMode,
 } from '@fch/protocol';
+import type { CombatMotion, MoveModifiers } from './combat/combat';
 import type { CharacterStats } from './equipment/stats';
 
 /** World-space position and facing (yaw, radians). */
@@ -67,7 +69,10 @@ const mover = () => ({
   prevButtons: [] as number[],
 });
 
-/** Stamina stub: sprint drains it (full rules arrive with combat). */
+/**
+ * Stamina: sprinting, attacks, blocks and dodges spend it; it regenerates after `staminaRegenDelay`
+ * seconds without spending. `max` follows the wearer's STAMINA_MAX stat (#39).
+ */
 const stamina = () => ({
   current: [] as number[],
   max: [] as number[],
@@ -92,6 +97,56 @@ const equipment = () => ({
   stats: [] as CharacterStats[],
 });
 
+/** Hit points (#39). Reaching 0 defeats the entity (combat action `DEFEATED`). */
+const health = () => ({
+  current: [] as number[],
+  max: [] as number[],
+});
+
+/**
+ * What protects an entity from damage (#39): flat `armor` against physical hits (players: their
+ * ARMOR stat, refreshed every tick) and, per damage type, the fraction ignored (negative: weak).
+ */
+const damageResistance = () => ({
+  armor: [] as number[],
+  resist: [] as Record<DamageType, number>[],
+});
+
+/** A fighter (#39): its combat state machine, side, and this tick's effect on its movement. */
+const combat = () => ({
+  state: [] as CombatMotion[],
+  /** Entities on different sides are hostile. Players and their chihuahuas share one. */
+  faction: [] as string[],
+  /** Targets the current attack has already resolved against (each is struck once a swing). */
+  struck: [] as number[][],
+  /** Written by the combat-control system before movement; movement reads it. */
+  moves: [] as MoveModifiers[],
+});
+
+/** A vertical capsule standing on the entity's position: what strikes can touch (#39). */
+const hitbox = () => ({
+  radius: [] as number[],
+  height: [] as number[],
+});
+
+/**
+ * For fighters without equipment (enemies): their stats and moveset. Fighters with `Equipment`
+ * use their aggregated stats and main-hand item instead.
+ */
+const combatProfile = () => ({
+  stats: [] as CharacterStats[],
+  moveset: [] as string[],
+  attackSpeed: [] as number[],
+});
+
+/** Buttons and movement for a fighter that is not a player (written by AI, #44). */
+const combatControl = () => ({
+  buttons: [] as number[],
+  moveX: [] as number[],
+  moveY: [] as number[],
+  yaw: [] as number[],
+});
+
 /** An item lying in the world (entity kind `ITEM`), e.g. after a drop. */
 const worldItem = () => ({
   itemId: [] as string[],
@@ -112,6 +167,12 @@ export function createComponents() {
     Inventory: inventory(),
     Equipment: equipment(),
     WorldItem: worldItem(),
+    Health: health(),
+    DamageResistance: damageResistance(),
+    Combat: combat(),
+    Hitbox: hitbox(),
+    CombatProfile: combatProfile(),
+    CombatControl: combatControl(),
   };
 }
 
