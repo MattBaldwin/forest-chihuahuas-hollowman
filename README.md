@@ -263,11 +263,17 @@ server on port 2667 and a production build of the client (in `apps/client/dist-e
 
 - **Multiplayer smoke test**: player A hosts and reads the code; player B joins through
   `/join/{code}`; both see two players in the lobby; B readies up, A starts; both see each other
-  in the world.
+  in the world. Each player has a browser of their own: pages of one browser share its GPU
+  process, and on CI's software rasterizer one player's frames held up the other's game start
+  for many seconds (#175). A pass prints where its time went.
 - **Content warning**: first launch through a join link shows the 18+ warning; declining shows
   the exit screen; confirming opens the join flow and survives a reload; Settings shows it again.
 - **Full room**: the host plus 9 headless bot connections fill the game; an 11th join gets
   `ROOM_FULL` (from the API and in the browser).
+
+When a browser test fails, it prints for each browser its app and game state, the
+`fch:game:*` load marks, long main-thread tasks, console, page errors, WebSocket control messages
+and visible text to the job log, and attaches screenshots (`tests/e2e/support/diagnostics.ts`).
 
 Pass Playwright options after the command, e.g. `pnpm e2e --headed` or `pnpm e2e --trace on`.
 Change the ports with `E2E_SERVER_PORT` and `E2E_CLIENT_PORT`. Already running servers on those
@@ -277,7 +283,8 @@ ports are reused locally (never in CI).
 
 `.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build`, `e2e` (the end-to-end tests,
 with traces off; failed tests are re-run with traces on and the traces uploaded as the `e2e-traces`
-artifact), `perf` (`pnpm perf:check`: the performance budget gates, results uploaded as the
+artifact; the re-run often passes, so the first failure's diagnostics are in the job log, see
+[End-to-end tests](#end-to-end-tests)), `perf` (`pnpm perf:check`: the performance budget gates, results uploaded as the
 `perf-results` artifact; see [`docs/performance.md`](docs/performance.md)) and `docker` (builds the
 server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
 Turborepo (`.turbo/cache`). A pull request merges only when every job is green. The preview
