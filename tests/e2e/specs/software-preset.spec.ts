@@ -15,8 +15,9 @@ test('a software renderer starts on Low with a notice; a picked preset wins', as
   // The link opens settings with focus on the quality picker, which shows Low.
   await page.getByTestId('software-notice-settings').click();
   const quality = page.getByTestId('settings-quality');
-  await expect(quality).toBeFocused();
-  await expect(quality).toHaveValue('LOW');
+  const preset = (name: string) => quality.getByRole('radio', { name });
+  await expect(preset('Low')).toBeFocused();
+  await expect(preset('Low')).toBeChecked();
 
   // Closing it is remembered; the default is still decided afresh at every launch.
   await page.getByRole('button', { name: 'Close the GPU notice' }).click();
@@ -25,16 +26,16 @@ test('a software renderer starts on Low with a notice; a picked preset wins', as
   await expect(page.getByTestId('main-menu')).toBeVisible();
   await expect(notice).toHaveCount(0);
   await page.getByTestId('menu-settings').click();
-  await expect(quality).toHaveValue('LOW');
+  await expect(preset('Low')).toBeChecked();
 
   // A preset the player picks is kept over the software default.
-  await quality.selectOption('MEDIUM');
+  await preset('Medium').check();
   await page.reload();
   await page.getByTestId('menu-settings').click();
-  await expect(quality).toHaveValue('MEDIUM');
+  await expect(preset('Medium')).toBeChecked();
 
   // An explicit ?quality= wins too.
   await page.goto('/?quality=high');
   await page.getByTestId('menu-settings').click();
-  await expect(quality).toHaveValue('HIGH');
+  await expect(preset('High')).toBeChecked();
 });
