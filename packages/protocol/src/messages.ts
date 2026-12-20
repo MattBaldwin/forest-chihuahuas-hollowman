@@ -1,3 +1,4 @@
+import type { CharacterStatsState, EquipmentChangeReason, EquipmentState } from './equipment';
 import type { ErrorCode } from './errors';
 import type { InputCommand } from './input';
 import type { Intent } from './intent';
@@ -86,6 +87,17 @@ export interface SimEventPayloads {
   ITEM_USED: { entityId: EntityId; itemId: string; consumed: boolean };
   /** Items left an inventory and now lie in the world as entity `worldItemId`. */
   ITEM_DROPPED: { entityId: EntityId; itemId: string; count: number; worldItemId: EntityId };
+  /**
+   * An entity's equipment changed; carries all of it and the resulting stats. Private:
+   * `audience` is the owning player. Items moved between inventory and equipment also produce
+   * an `INVENTORY_CHANGED` in the same tick.
+   */
+  EQUIPMENT_CHANGED: {
+    entityId: EntityId;
+    reason: EquipmentChangeReason;
+    equipment: EquipmentState;
+    stats: CharacterStatsState;
+  };
 }
 export type SimEventType = keyof SimEventPayloads;
 export type SimEvent = {

@@ -3,9 +3,32 @@ export { createSim, initSim, MAX_TICKS_PER_STEP, MAX_QUEUED_INPUTS } from './sim
 export type { Sim, SimOptions, AddPlayerOptions, PlayerMotionState } from './sim';
 export { Predictor, type AuthoritativeMotion, type PredictorOptions } from './prediction';
 export { EventBus } from './events';
-export { defaultContent, itemLookup } from './content';
+export { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
 export type { IntentHandlers, IntentOutcome } from './intents';
 export { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
+export { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
+export {
+  PLAYER_SLOT_KINDS,
+  cloneEquipment,
+  createEquipment,
+  equipItem,
+  parseSlot,
+  unequipItem,
+  type EquipmentResult,
+  type GearLookup,
+  type GearRules,
+} from './equipment/equipment';
+export {
+  DEFAULT_STAT_RULES,
+  aggregateStats,
+  type CharacterStats,
+  type StatItem,
+  type StatItemLookup,
+  type StatRule,
+  type StatRules,
+  type StatSource,
+} from './equipment/stats';
+export { type ModifierSource } from './equipment/actions';
 export {
   addItem,
   cloneInventory,

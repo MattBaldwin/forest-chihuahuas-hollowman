@@ -31,6 +31,10 @@ export const INVENTORY_CHANGE_REASONS = [
   'SPLIT',
   'DROPPED',
   'USED',
+  /** A unit went from the inventory into an equipment slot (anything displaced came back). */
+  'EQUIPPED',
+  /** An equipped item came back into the inventory. */
+  'UNEQUIPPED',
   /** Not a change: the full inventory, sent to its owner on join, reconnect or reload. */
   'SYNC',
 ] as const;

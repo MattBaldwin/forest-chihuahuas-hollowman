@@ -6,6 +6,7 @@ import {
   TICK_MS,
   type EntityId,
   type EntityState,
+  type EquipmentState,
   type Intent,
   type InventoryState,
   type GameMode,
@@ -20,7 +21,10 @@ import { createRng, type Seed } from '@fch/shared';
 import { TerrainQueries, worldColliders, type WorldData, type ZoneLayout } from '@fch/worldgen';
 import { addComponent, addEntity, createWorld, hasComponent, query, removeEntity } from 'bitecs';
 import { createComponents, setVec3 } from './components';
-import { defaultContent, itemLookup } from './content';
+import { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
+import { createEquipmentActions } from './equipment/actions';
+import { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
+import type { CharacterStats } from './equipment/stats';
 import { EventBus } from './events';
 import type { IntentHandlers, IntentOutcome } from './intents';
 import { createInventoryActions } from './inventory/actions';
@@ -57,7 +61,11 @@ export interface SimOptions {
    */
   staticWorld?: StaticWorldData;
   /** Override tunable rule numbers (balance, tests). */
-  config?: { movement?: Partial<MovementConfig>; inventory?: Partial<InventoryConfig> };
+  config?: {
+    movement?: Partial<MovementConfig>;
+    inventory?: Partial<InventoryConfig>;
+    equipment?: Partial<EquipmentConfig>;
+  };
   /** Validated game content. Defaults to every definition in `@fch/content`. */
   content?: ContentRegistry;
 }
@@ -163,6 +171,15 @@ export interface Sim {
    * to them. Not emitted: adapters send it to that client on join, reconnect or reload.
    */
   inventorySync(playerId: string): SimEvent | undefined;
+  /** A copy of the player's equipment, or undefined if not in the sim. */
+  getEquipment(playerId: string): EquipmentState | undefined;
+  /** A copy of the player's stats after equipment, or undefined if not in the sim. */
+  getStats(playerId: string): CharacterStats | undefined;
+  /**
+   * The player's full equipment and stats as an `EQUIPMENT_CHANGED` event with reason `SYNC`,
+   * addressed to them. Not emitted: adapters send it on join, reconnect or reload.
+   */
+  equipmentSync(playerId: string): SimEvent | undefined;
   /** Free the physics world. The sim must not be used afterwards. */
   dispose(): void;
 }
@@ -177,7 +194,7 @@ const DT = 1 / SERVER_TICK_HZ;
 export function createSim(options: SimOptions): Sim {
   const c = createComponents();
   const { Kind, Player, PlayerInput, Transform, Velocity, CharacterBody, Look, Mover, Stamina } = c;
-  const { Inventory, WorldItem } = c;
+  const { Inventory, Equipment, WorldItem } = c;
   const PLAYER_COMPONENTS = [
     Kind,
     Transform,
@@ -189,12 +206,22 @@ export function createSim(options: SimOptions): Sim {
     Mover,
     Stamina,
     Inventory,
+    Equipment,
   ];
   const world: SimWorld = createWorld({ c });
   const events = new EventBus();
+  const movement = { ...DEFAULT_MOVEMENT, ...options.config?.movement };
   const config: SimConfig = {
-    movement: { ...DEFAULT_MOVEMENT, ...options.config?.movement },
+    movement,
     inventory: { ...DEFAULT_INVENTORY, ...options.config?.inventory },
+    equipment: {
+      ...DEFAULT_EQUIPMENT,
+      statRules: {
+        ...DEFAULT_EQUIPMENT.statRules,
+        STAMINA_MAX: { base: movement.staminaMax, source: 'SUM' },
+      },
+      ...options.config?.equipment,
+    },
   };
   const content = options.content ?? defaultContent();
   const rootRng = createRng(options.seed);
@@ -222,8 +249,18 @@ export function createSim(options: SimOptions): Sim {
     pools: createResourcePools(c),
     nextInstanceId: () => nextInstanceId++,
   });
+  const equipment = createEquipmentActions({
+    c,
+    events,
+    tick: () => tick,
+    gear: gearLookup(content),
+    statItems: statItemLookup(content),
+    statRules: config.equipment.statRules,
+    nextInstanceId: () => nextInstanceId++,
+    inventoryChanged: (eid, reason) => inventory.announce(eid, reason),
+  });
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
-  const intentHandlers: IntentHandlers = { ...inventory.intents };
+  const intentHandlers: IntentHandlers = { ...inventory.intents, ...equipment.intents };
   let accumulator = 0;
   const phase: Phase = 'DAY';
 
@@ -272,6 +309,8 @@ export function createSim(options: SimOptions): Sim {
         movement: grounded ? (Mover.mode[eid] ?? 'IDLE') : 'AIRBORNE',
         stamina: Stamina.current[eid] ?? 0,
       };
+      const visible = equipment.visible(eid);
+      if (visible) state.player.equipment = visible;
     }
     if (hasComponent(world, eid, WorldItem)) {
       state.item = {
@@ -354,6 +393,7 @@ export function createSim(options: SimOptions): Sim {
       Stamina.sinceDrain[eid] = 0;
       Stamina.exhausted[eid] = false;
       Inventory.state[eid] = createInventory(config.inventory.playerSlots);
+      equipment.init(eid);
       Transform.yaw[eid] = 0;
       setVec3(Velocity, eid, 0, 0, 0);
       Player.playerId[eid] = playerId;
@@ -479,6 +519,21 @@ export function createSim(options: SimOptions): Sim {
     inventorySync(playerId) {
       const eid = players.get(playerId);
       return eid === undefined ? undefined : inventory.sync(eid);
+    },
+
+    getEquipment(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : equipment.get(eid);
+    },
+
+    getStats(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : equipment.stats(eid);
+    },
+
+    equipmentSync(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : equipment.sync(eid);
     },
 
     snapshot() {

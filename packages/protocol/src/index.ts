@@ -4,6 +4,7 @@
  */
 export * from './appearance';
 export * from './constants';
+export * from './equipment';
 export * from './errors';
 export * from './game-code';
 export * from './input';

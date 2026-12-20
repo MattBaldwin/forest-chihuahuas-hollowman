@@ -98,8 +98,10 @@ export class LocalGameHost {
       tick: sim.tick,
     });
     this.publish();
-    const sync = sim.inventorySync(LOCAL_PLAYER_ID);
-    if (sync) this.send({ type: 'EVENTS', events: [sync] });
+    const sync = [sim.inventorySync(LOCAL_PLAYER_ID), sim.equipmentSync(LOCAL_PLAYER_ID)].filter(
+      (e) => e !== undefined,
+    );
+    if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
     if (autoTick) this.timer = setInterval(() => this.update(), TICK_MS / 2);
   }
