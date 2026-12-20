@@ -136,9 +136,24 @@ const PLAYER_SURFACES: Readonly<Record<string, SurfaceSpec>> = {
     roughnessDetail: 0.9,
     albedoDetail: 0.8,
   },
-  // Scalp hair (its mass and sculpted locks) is stylized: the strand map only softly breaks up
-  // its shading, as painted streaks.
-  Hair: { ...hair, normalScale: 0.25, roughnessDetail: 0.3 },
+  // Scalp hair (its mass and sculpted locks) is stylized and painted: smooth shading (no strand
+  // normals or roughness streaks), its colour broken up by the build's painted clumps, and a
+  // broad, soft sheen that wanders slowly over the hair rather than a sharp, ruled band.
+  Hair: {
+    ...hair,
+    normalScale: 0,
+    roughness: 0.72,
+    roughnessDetail: 0,
+    albedoDetail: 0.3,
+    scalp: true,
+    sheen: {
+      shift: [0.08, -0.12],
+      exponent: [28, 9],
+      strength: [0.03, 0.07],
+      rim: 0.05,
+      wander: 0.12,
+    },
+  },
   FacialHair: hair,
   FacialHairShell: { ...hair, kind: 'hairShell' },
   Stubble: { ...hair, kind: 'stubble', normalScale: 0.4 },

@@ -8,7 +8,8 @@
  * - `skin` and `cloth` are mapped **triplanar** in bind-pose object space (scaled to metres), so
  *   the low-poly sources need no UV layout and the detail sticks to the body as it animates. Skin
  *   adds a wrapped, red-shifted diffuse falloff (a cheap subsurface look), so faces don't look
- *   like plastic under firelight.
+ *   like plastic under firelight, and a soft hairline where the scalp hair's border lies on it
+ *   (`SCALP_LINE`, `scalp.ts`).
  * - `hair` uses the hair-flow coordinates the asset build gives hair pieces: strands run from the
  *   crown down. Its second UV set's u is an edge fade: toward an open edge the hair is cut back
  *   to a clean, antialiased edge. Scalp hair (an opaque mass with sculpted locks over it) is
@@ -30,7 +31,10 @@
  * name), never keyed on content IDs.
  */
 import {
+  Color,
   DoubleSide,
+  Vector2,
+  Vector4,
   SkinnedMesh,
   SRGBColorSpace,
   Vector3,
@@ -65,6 +69,28 @@ export interface SurfaceSpec {
    * as cloth from further away than the weave resolves.
    */
   macro?: { detail: string; tile: number; normalScale: number };
+  /** The strand highlight (hair kinds), when not the default `HAIR_HIGHLIGHT`. */
+  sheen?: HairSheen;
+  /**
+   * Scalp hair (agent's choice, issue #151): its open border is where it meets the scalp, and
+   * the skin under and just beyond it is shaded as a soft hairline (see `SCALP_LINE`).
+   */
+  scalp?: boolean;
+}
+
+/** A hair kind's strand highlight (see `HAIR_HIGHLIGHT`). */
+export interface HairSheen {
+  /** Shift along the normal of the sharp primary and the broad, hair-tinted secondary. */
+  shift: readonly [number, number];
+  exponent: readonly [number, number];
+  strength: readonly [number, number];
+  /** A gentle rim of each light where the hair turns away from the viewer. */
+  rim: number;
+  /**
+   * How far the shift wanders over the hair, slowly (bands some centimetres across), so the
+   * highlight breaks into broad, painted patches instead of a ruled line.
+   */
+  wander: number;
 }
 
 /**
@@ -118,9 +144,29 @@ uniform float uFchRoughness;
 uniform float uFchRoughnessDetail;
 uniform float uFchAlbedoDetail;
 uniform vec3 uFchWrap;
+uniform float uFchTile;
+uniform float uFchUnitScale;
 uniform sampler2D uFchMacro;
 uniform float uFchMacroRatio;
 uniform float uFchMacroNormalScale;
+#ifdef FCH_HAIR
+  uniform vec2 uFchHairShift;
+  uniform vec2 uFchHairExponent;
+  uniform vec2 uFchHairStrength;
+  uniform float uFchHairRim;
+  uniform float uFchHairWander;
+#endif
+#ifdef FCH_SKIN
+  // The scalp hair's border (see SCALP_LINE): points in this mesh's position units; w is 0 where
+  // a new loop starts, else 1 (a segment from the point before).
+  uniform vec4 uFchScalp[ SCALP_POINTS ];
+  uniform int uFchScalpCount;
+  // Where the border's hairline can reach: centre and radius (position units).
+  uniform vec4 uFchScalpBounds;
+  // Metres per position unit, and the hair's colour (linear).
+  uniform float uFchScalpScale;
+  uniform vec3 uFchScalpColor;
+#endif
 
 // Tangent frame from screen-space derivatives (as three's getTangentFrame): works for any
 // mapping, including triplanar projections on a skinned, deforming mesh.
@@ -185,6 +231,35 @@ const FRAGMENT_SAMPLE = /* glsl */ `
     vec4 fchMY = texture2D( uFchMacro, fchUvY * uFchMacroRatio );
     vec4 fchMZ = texture2D( uFchMacro, fchUvZ * uFchMacroRatio );
     diffuseColor.rgb *= ( fchMX.a * fchW.x + fchMY.a * fchW.y + fchMZ.a * fchW.z ) * 2.0;
+  #endif
+  #ifdef FCH_SKIN
+    // A soft hairline: the skin under and just beyond the hair's border takes on the hair's
+    // colour and darkens (fine hair and shadow there), and is occluded right at the contact, so
+    // the hair sits on the scalp instead of being cut out of it.
+    if ( uFchScalpCount > 1 ) {
+      vec3 fchP = vFchPos * uFchTile;
+      vec3 fchO = fchP - uFchScalpBounds.xyz;
+      if ( dot( fchO, fchO ) < uFchScalpBounds.w * uFchScalpBounds.w ) {
+        float fchD2 = 1e20;
+        for ( int i = 1; i < SCALP_POINTS; i++ ) {
+          if ( i >= uFchScalpCount ) break;
+          vec4 fchB = uFchScalp[ i ];
+          if ( fchB.w < 0.5 ) continue;
+          vec3 fchA = uFchScalp[ i - 1 ].xyz;
+          vec3 fchAB = fchB.xyz - fchA;
+          vec3 fchAP = fchP - fchA;
+          float fchT = clamp( dot( fchAP, fchAB ) / max( dot( fchAB, fchAB ), 1e-12 ), 0.0, 1.0 );
+          vec3 fchE = fchAP - fchAB * fchT;
+          fchD2 = min( fchD2, dot( fchE, fchE ) );
+        }
+        float fchD = sqrt( fchD2 ) * uFchScalpScale;
+        float fchBand = 1.0 - smoothstep( 0.0, SCALP_WIDTH, fchD );
+        float fchContact = 1.0 - smoothstep( 0.0, SCALP_CONTACT, fchD );
+        vec3 fchTinted = mix( diffuseColor.rgb, uFchScalpColor, SCALP_TINT ) * SCALP_DARKEN;
+        diffuseColor.rgb = mix( diffuseColor.rgb, fchTinted, fchBand ) *
+          ( 1.0 - SCALP_OCCLUSION * fchContact );
+      }
+    }
   #endif
 #else
   vec4 fchD = texture2D( uFchDetail, vFchUv );
@@ -282,19 +357,23 @@ const SKIN_DIFFUSE_TO = /* glsl */ `
     // tips and a broad one tinted by the hair, shifted toward the roots, so hair has the
     // characteristic band of light across it instead of a plastic spot.
     vec3 fchH = normalize( directLight.direction + geometryViewDir );
-    vec3 fchT1 = normalize( fchStrandDir + geometryNormal * HAIR_SHIFT.x );
-    vec3 fchT2 = normalize( fchStrandDir + geometryNormal * HAIR_SHIFT.y );
+    // The shift wanders slowly over the hair (bind pose, metres): broad patches, no streaks.
+    vec3 fchWp = vFchPos * uFchTile * uFchUnitScale;
+    float fchWander = uFchHairWander *
+      sin( dot( fchWp, vec3( 23.0, 31.0, 17.0 ) ) ) * sin( dot( fchWp, vec3( -19.0, 13.0, 29.0 ) ) + 1.3 );
+    vec3 fchT1 = normalize( fchStrandDir + geometryNormal * ( uFchHairShift.x + fchWander ) );
+    vec3 fchT2 = normalize( fchStrandDir + geometryNormal * ( uFchHairShift.y + fchWander ) );
     float fchTH1 = dot( fchT1, fchH );
     float fchTH2 = dot( fchT2, fchH );
-    float fchS1 = pow( sqrt( max( 0.0, 1.0 - fchTH1 * fchTH1 ) ), HAIR_EXPONENT.x );
-    float fchS2 = pow( sqrt( max( 0.0, 1.0 - fchTH2 * fchTH2 ) ), HAIR_EXPONENT.y );
+    float fchS1 = pow( sqrt( max( 0.0, 1.0 - fchTH1 * fchTH1 ) ), uFchHairExponent.x );
+    float fchS2 = pow( sqrt( max( 0.0, 1.0 - fchTH2 * fchTH2 ) ), uFchHairExponent.y );
     float fchLit = smoothstep( -0.1, 0.4, dot( geometryNormal, directLight.direction ) );
     reflectedLight.directSpecular += directLight.color * fchLit *
-      ( fchS1 * HAIR_STRENGTH.x + fchS2 * HAIR_STRENGTH.y * material.diffuseColor );
+      ( fchS1 * uFchHairStrength.x + fchS2 * uFchHairStrength.y * material.diffuseColor );
     // A soft rim where the hair turns away from the viewer, on the side the light reaches.
     float fchRim = pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), 3.0 ) *
       saturate( dot( geometryNormal, directLight.direction ) + 0.5 );
-    reflectedLight.directSpecular += directLight.color * fchRim * HAIR_RIM;
+    reflectedLight.directSpecular += directLight.color * fchRim * uFchHairRim;
   }
 #endif
 `;
@@ -322,12 +401,26 @@ export const isHairKind = (kind: SurfaceKind): boolean => kind === 'hair' || kin
  * The strand highlights (agent's choice, issue #151): shift along the normal, exponent and
  * strength of the sharp primary and the broad, hair-tinted secondary.
  */
-export const HAIR_HIGHLIGHT = {
+export const HAIR_HIGHLIGHT: HairSheen = {
   shift: [0.12, -0.18],
   exponent: [90, 24],
   strength: [0.04, 0.12],
-  /** A gentle rim of each light where the hair turns away from the viewer. */
   rim: 0.08,
+  wander: 0,
+};
+
+/**
+ * The soft hairline on the skin (agent's choice, issue #151): how many border points the skin
+ * shader takes; the band (metres) over which the skin turns toward the hair's colour, how far
+ * (0..1) and how much darker; and the contact occlusion's reach (metres) and depth.
+ */
+export const SCALP_LINE = {
+  points: 48,
+  width: 0.01,
+  tint: 0.6,
+  darken: 0.66,
+  contact: 0.004,
+  occlusion: 0.35,
 } as const;
 
 /**
@@ -360,10 +453,12 @@ export function patchShader(
     kind === 'eye' ? `EYE_IRIS ${EYE.iris.toFixed(4)}` : '',
     kind === 'eye' ? `EYE_DEPTH ${EYE.depth.toFixed(4)}` : '',
     kind === 'eye' ? `EYE_GLINT ${glslVec2(EYE.glint)}` : '',
-    isHairKind(kind) ? `HAIR_SHIFT ${glslVec2(HAIR_HIGHLIGHT.shift)}` : '',
-    isHairKind(kind) ? `HAIR_EXPONENT ${glslVec2(HAIR_HIGHLIGHT.exponent)}` : '',
-    isHairKind(kind) ? `HAIR_STRENGTH ${glslVec2(HAIR_HIGHLIGHT.strength)}` : '',
-    isHairKind(kind) ? `HAIR_RIM ${HAIR_HIGHLIGHT.rim.toFixed(3)}` : '',
+    kind === 'skin' ? `SCALP_POINTS ${SCALP_LINE.points}` : '',
+    kind === 'skin' ? `SCALP_WIDTH ${SCALP_LINE.width.toFixed(4)}` : '',
+    kind === 'skin' ? `SCALP_TINT ${SCALP_LINE.tint.toFixed(3)}` : '',
+    kind === 'skin' ? `SCALP_DARKEN ${SCALP_LINE.darken.toFixed(3)}` : '',
+    kind === 'skin' ? `SCALP_CONTACT ${SCALP_LINE.contact.toFixed(4)}` : '',
+    kind === 'skin' ? `SCALP_OCCLUSION ${SCALP_LINE.occlusion.toFixed(3)}` : '',
   ]
     .filter(Boolean)
     .map((d) => `#define ${d}`)
@@ -399,6 +494,16 @@ export class DetailMaterial extends MeshStandardMaterial {
   macroMap: Texture | null = null;
   /** Metres per unit of the mesh's position attribute (quantized meshes have their own units). */
   unitScale = 1;
+  /**
+   * The scalp hair's border on this skin (`setScalpLine`), shared with the shader by reference,
+   * so a new hairstyle or hair colour needs no recompile.
+   */
+  readonly scalp = {
+    points: { value: new Float32Array(SCALP_LINE.points * 4) },
+    count: { value: 0 },
+    bounds: { value: new Vector4() },
+    color: { value: new Color() },
+  };
 
   constructor(surface: SurfaceSpec, detailMap: Texture | null = null) {
     super();
@@ -442,6 +547,18 @@ export class DetailMaterial extends MeshStandardMaterial {
     shader.uniforms.uFchRoughnessDetail = { value: s.roughnessDetail };
     shader.uniforms.uFchAlbedoDetail = { value: s.albedoDetail };
     shader.uniforms.uFchWrap = { value: SKIN_WRAP };
+    shader.uniforms.uFchUnitScale = { value: this.unitScale };
+    const sheen = s.sheen ?? HAIR_HIGHLIGHT;
+    shader.uniforms.uFchHairShift = { value: new Vector2(...sheen.shift) };
+    shader.uniforms.uFchHairExponent = { value: new Vector2(...sheen.exponent) };
+    shader.uniforms.uFchHairStrength = { value: new Vector2(...sheen.strength) };
+    shader.uniforms.uFchHairRim = { value: sheen.rim };
+    shader.uniforms.uFchHairWander = { value: sheen.wander };
+    shader.uniforms.uFchScalp = this.scalp.points;
+    shader.uniforms.uFchScalpCount = this.scalp.count;
+    shader.uniforms.uFchScalpBounds = this.scalp.bounds;
+    shader.uniforms.uFchScalpScale = { value: this.unitScale };
+    shader.uniforms.uFchScalpColor = this.scalp.color;
     shader.uniforms.uFchMacro = { value: this.macroMap };
     shader.uniforms.uFchMacroRatio = { value: s.macro ? (s.tile ?? 1) / s.macro.tile : 1 };
     shader.uniforms.uFchMacroNormalScale = { value: s.macro?.normalScale ?? 0 };
@@ -465,6 +582,10 @@ export class DetailMaterial extends MeshStandardMaterial {
       this.detailMap = d.detailMap;
       this.unitScale = d.unitScale;
       this.macroMap = d.macroMap;
+      this.scalp.points.value.set(d.scalp.points.value);
+      this.scalp.count.value = d.scalp.count.value;
+      this.scalp.bounds.value.copy(d.scalp.bounds.value);
+      this.scalp.color.value.copy(d.scalp.color.value);
     }
     return this;
   }

@@ -9,6 +9,7 @@ import {
   type TopStyle,
 } from '@fch/protocol';
 import { type Color, type Material, Mesh, type Object3D } from 'three';
+import { setScalpLine } from './scalp';
 import type { SurfaceSpec } from './surfaces';
 
 /** Which appearance colour tints a material. */
@@ -151,5 +152,7 @@ export function applyAppearance(
       for (const [name, index] of Object.entries(dict)) influences[index] = face[name] ?? 0;
     }
   });
+  // The skin's soft hairline follows whichever scalp hair is shown now, in its colour.
+  setScalpLine(model);
   return appearanceScale(appearance, map);
 }

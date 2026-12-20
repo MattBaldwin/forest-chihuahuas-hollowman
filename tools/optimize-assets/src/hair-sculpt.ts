@@ -10,9 +10,9 @@
  *   face: below a hairline curve (per style, by azimuth) and near the skin. The cutter's wall
  *   leans back over the hair, so the hair's surface runs down into the skin at a shallow angle
  *   and meets it along a smooth curve: a tucked edge, never a cut line or a wall.
- * - **Locks.** A few shaped locks at the fringe and temples (and face-framing locks on long
- *   hair): tubes with an elliptical section along Catmull-Rom spines over the skull, tapering to
- *   rounded tips, blended into the mass at their roots with a smooth union.
+ * - **Fringe.** A scalloped hairline (`ScallopSpec`): rounded lobes over the forehead.
+ * - **Locks** (optional, `LockSpec`): tubes with an elliptical section along Catmull-Rom spines
+ *   over the skull, closing in round lobes, blended into the mass with a smooth union.
  *
  * Every join is a smooth min or max, and the whole field gets a light blur, so no crease
  * survives. The zero level is meshed by surface nets on a fine grid, projected onto the level,
@@ -351,12 +351,45 @@ export interface SculptStyle {
   locks: readonly LockSpec[];
   /** A gathered tail (a ponytail), sculpted in place of the source volume's own. */
   tail?: TailSpec;
+  /** A softly scalloped front edge: rounded locks along the hairline (see `ScallopSpec`). */
+  scallop?: ScallopSpec;
   /**
    * How far the style's own volume may stand off the skin: anything further is trimmed away
    * (smoothly), so a sculpted `tail` replaces the source's thin one.
    */
   reach?: number;
   seed: number;
+}
+
+/**
+ * A softly scalloped hairline (agent's choice, issue #151): rounded locks lie over the forehead,
+ * so the edge is a gentle wave of lobes, each a smooth bump, overlapping so the notches between
+ * them stay rounded (no points, no sawtooth).
+ */
+export interface ScallopSpec {
+  /** Signed azimuths (degrees) of the first and last lobe's middles. */
+  from: number;
+  to: number;
+  count: number;
+  /** How far each lobe hangs below the hairline (unit head box). */
+  depth: number;
+  seed: number;
+}
+
+/** The scallop's drop below the hairline at a signed azimuth (0 outside its lobes). */
+export function scallopAt(spec: ScallopSpec | undefined, azimuth: number): number {
+  if (!spec) return 0;
+  const random = rng(spec.seed);
+  const step = spec.count > 1 ? (spec.to - spec.from) / (spec.count - 1) : 20;
+  const half = step * 0.8;
+  let drop = 0;
+  for (let i = 0; i < spec.count; i++) {
+    const centre = spec.from + step * i + (random() - 0.5) * step * 0.2;
+    const size = 0.8 + 0.4 * random();
+    const x = (azimuth - centre) / (half * size);
+    if (Math.abs(x) < 1) drop += spec.depth * size * (1 - x * x) ** 2;
+  }
+  return drop;
 }
 
 /**
@@ -430,7 +463,21 @@ export const SCULPT = {
   kLock: 0.03,
   /** Final blur of the whole field, in cells. */
   blur: 3,
+  /** The shading normals' field: blurred this much more (cells), sampled this far apart. */
+  normalBlur: 2,
+  normalSpan: 1.5,
+  /**
+   * How far (relative to the hair's size) the first reduction pass may move the hairline
+   * border: about 0.4 mm, invisible, but enough to thin its straighter runs.
+   */
+  borderError: 0.0015,
 };
+
+/** Painted clump colour (agent's choice, issue #151): brightness and warmth spread per clump. */
+export const CLUMP_PAINT = { value: 0.16, warmth: 0.06 };
+
+/** Contact occlusion baked into the hair where it meets the scalp: its depth and reach. */
+export const CONTACT_AO = { floor: 0.5, reach: 0.06 };
 
 /** The hairline height at an azimuth (degrees, either side): smooth interpolation of the keys. */
 export function hairlineAt(keys: Keys, azimuth: number): number {
@@ -457,6 +504,13 @@ function ellipsoid(x: number, y: number, z: number, a: number, b: number, c: num
 /** A lock's width along it (0 root .. 1 tip): full early, then tapering to a rounded tip. */
 export const lockTaper = (t: number) => Math.min(1, 0.6 + 2 * t) * Math.pow(1 - t, 0.55);
 
+/**
+ * A fringe lock's width along it (0 root .. 1 tip): broad almost to the end, closing in a round
+ * lobe (with its rounded cap), never a point.
+ */
+export const lockWidth = (t: number) =>
+  Math.min(1, 0.7 + 1.5 * t) * (0.5 + 0.5 * Math.sqrt(1 - t * t));
+
 interface Spine {
   points: Vec3[];
   /** Normal to the skin (the section's thin axis) at each point. */
@@ -464,6 +518,8 @@ interface Spine {
   /** Half-width and half-thickness at each point. */
   a: number[];
   b: number[];
+  /** Close the tip with a cap as long as the lock is wide (a round lobe), not a flat one. */
+  roundTip?: boolean;
 }
 
 /** A lock's spine over the skull: root under the mass, its middle lifted, tip near the skin. */
@@ -477,11 +533,11 @@ export function lockSpine(skull: Skull, spec: LockSpec, samples = 28): Spine {
   });
   const trimmed = catmullRom(keys, samples);
   const up = trimmed.map((p) => skull.normal(p));
-  const a = trimmed.map((_, i) => Math.max(0.02, spec.width * lockTaper(i / (trimmed.length - 1))));
+  const a = trimmed.map((_, i) => Math.max(0.02, spec.width * lockWidth(i / (trimmed.length - 1))));
   const b = trimmed.map((_, i) =>
     Math.max(0.016, spec.thick * lockTaper(i / (trimmed.length - 1))),
   );
-  return { points: trimmed, up, a, b };
+  return { points: trimmed, up, a, b, roundTip: true };
 }
 
 /**
@@ -524,7 +580,8 @@ function splatSpine(out: Float32Array, grid: Grid, spine: Spine): void {
           const a = lerp(spine.a[s]!, spine.a[s + 1]!, u);
           const b = lerp(spine.b[s]!, spine.b[s + 1]!, u);
           const over = along < 0 ? along : along > segLen ? along - segLen : 0;
-          const dist = ellipsoid(dot(r, side), dot(r, up), over, a, b, isLast && over > 0 ? b : a);
+          const tip = isLast && over > 0 && !spine.roundTip ? b : a;
+          const dist = ellipsoid(dot(r, side), dot(r, up), over, a, b, tip);
           const idx = i + nx * (j + ny * k);
           if (dist < out[idx]!) out[idx] = dist;
         }
@@ -578,11 +635,16 @@ function clumpPath(
  * The cutter that takes hair off the face below a hairline: negative inside (the face, near
  * the skin). Its wall leans back over the hair by the tuck angle.
  */
-function cutterAt(keys: Keys, p: Vec3, s: number, opts: typeof SCULPT): number {
+function cutterAt(
+  line: (azimuth: number) => number,
+  p: Vec3,
+  s: number,
+  opts: typeof SCULPT,
+): number {
   const azimuth = Math.atan2(p[0] - SKULL_MIDDLE[0], p[2] - SKULL_MIDDLE[2]) / RAD;
-  const h = hairlineAt(keys, azimuth);
+  const h = line(azimuth);
   // Distance across the hairline, roughly perpendicular to it (azimuth as arc on the skull).
-  const slope = (hairlineAt(keys, azimuth + 1) - hairlineAt(keys, azimuth - 1)) / (2 * 0.45 * RAD);
+  const slope = (line(azimuth + 1) - line(azimuth - 1)) / (2 * 0.45 * RAD);
   const above = (p[1] - h) / Math.sqrt(1 + slope * slope);
   return Math.max(s - opts.reach, above - s / Math.tan(opts.tuckAngle * RAD));
 }
@@ -646,12 +708,14 @@ export async function sculptHair(
   const env = resample(envelope.field, envelope.grid, grid);
   blurField(env, grid, opts.envelopeBlur);
   const mass0 = new Float32Array(count);
+  const faceline = (az: number) => hairlineAt(style.faceline, az) - scallopAt(style.scallop, az);
+  const hairline = (az: number) => hairlineAt(style.hairline, az) - scallopAt(style.scallop, az);
   for (let idx = 0; idx < count; idx++) {
     const p = pos(idx);
     const s = skin[idx]!;
-    let own = smax(env[idx]!, -cutterAt(style.faceline, p, s, opts), opts.kCut);
+    let own = smax(env[idx]!, -cutterAt(faceline, p, s, opts), opts.kCut);
     if (style.reach !== undefined) own = smax(own, s - style.reach, opts.kCut);
-    const cap = smax(s - opts.cap, -cutterAt(style.hairline, p, s, opts), opts.kCut);
+    const cap = smax(s - opts.cap, -cutterAt(hairline, p, s, opts), opts.kCut);
     mass0[idx] = smin(own, cap, opts.kMass);
   }
 
@@ -662,6 +726,8 @@ export async function sculptHair(
     if (Math.abs(mass0[idx]!) < grid.cell * 0.5 && skin[idx]! > 0.01) band.push(idx);
   }
   const clumpQ = new Float32Array(count).fill(9);
+  // Which clump is nearest (painted colour per clump, below).
+  const clumpOf = new Int16Array(count).fill(-1);
   const roots: Vec3[] = [];
   for (let c = 0; c < style.clumps.count; c++) {
     let best: Vec3 | null = null;
@@ -676,7 +742,8 @@ export async function sculptHair(
     }
     roots.push(best!);
   }
-  for (const root of roots) {
+  const paint = roots.map(() => [random() * 2 - 1, random() * 2 - 1] as const);
+  for (const [c, root] of roots.entries()) {
     const [w0, w1] = style.clumps.width;
     const [l0, l1] = style.clumps.length;
     const width = lerp(w0, w1, random());
@@ -713,7 +780,10 @@ export async function sculptHair(
             const d = len(sub(p, add(p0, scale(seg, u))));
             const w = lerp(path.widths[s]!, path.widths[s + 1]!, u);
             const q = d / w;
-            if (q < clumpQ[idx]!) clumpQ[idx] = q;
+            if (q < clumpQ[idx]!) {
+              clumpQ[idx] = q;
+              clumpOf[idx] = c;
+            }
           }
         }
       }
@@ -758,14 +828,35 @@ export async function sculptHair(
   const kept = Array.from(clipped.indices);
   const solid = dropIslands(kept, ISLAND_SHARE);
 
-  // Reduce to budget, guided by the field's normals (grooves and lock edges keep vertices).
+  // Shading normals: the gradient of a lightly smoothed copy of the field, over a few cells, so
+  // they turn smoothly across the reduced mesh's large triangles (a trilinear field's gradient
+  // over one cell jumps at every cell face: fine ridges in the sheen). They also guide the
+  // reduction (grooves and lock edges keep vertices).
+  const shading = field.slice();
+  blurField(shading, grid, opts.normalBlur);
   const normalsDense = new Float32Array(P.length);
   for (let v = 0; v < P.length / 3; v++) {
-    normalsDense.set(fieldNormal(field, grid, [P[v * 3]!, P[v * 3 + 1]!, P[v * 3 + 2]!]), v * 3);
+    const p: Vec3 = [P[v * 3]!, P[v * 3 + 1]!, P[v * 3 + 2]!];
+    normalsDense.set(smoothGradient(shading, grid, p, opts.normalSpan), v * 3);
   }
   await MeshoptSimplifier.ready;
-  const [reduced] = MeshoptSimplifier.simplifyWithAttributes(
+  // First thin the dense hairline border (a vertex per grid cell) wherever that stays within a
+  // fraction of a millimetre of it, so the budget below goes to the hair's surface, not to its
+  // edge: with the border locked, it took about half the vertices and the silhouette faceted.
+  const [thinned] = MeshoptSimplifier.simplifyWithAttributes(
     Uint32Array.from(solid),
+    P,
+    3,
+    normalsDense,
+    3,
+    [0.5, 0.5, 0.5],
+    null,
+    0,
+    opts.borderError,
+    [],
+  );
+  const [reduced] = MeshoptSimplifier.simplifyWithAttributes(
+    thinned,
     P,
     3,
     normalsDense,
@@ -805,11 +896,20 @@ export async function sculptHair(
       flowing.positions[v * 3 + 1]!,
       flowing.positions[v * 3 + 2]!,
     ];
-    // Grooves and roots (near the skin) sit deeper in the hair: darker. Locks are lit.
+    // Grooves and roots (near the skin) sit deeper in the hair: darker; where the hair meets
+    // the scalp it is occluded most, so it sits on the head. Locks are lit.
     const inLock = smoothstepRange(0.01, -0.005, sampleField(lockField, grid, p));
     const g = sampleField(groove, grid, p) * (1 - inLock);
-    const root = smoothstepRange(0, 0.06, skull.distance(p));
-    colors.fill(lerp(0.72, 1, root) * (1 - 0.22 * g), v * 3, v * 3 + 3);
+    const root = smoothstepRange(0, CONTACT_AO.reach, skull.distance(p));
+    const shade = lerp(CONTACT_AO.floor, 1, Math.sqrt(root)) * (1 - 0.22 * g);
+    // Painted clumps: each a little lighter or darker, warmer or cooler, fading out to its edge.
+    const at = nearestIndex(grid, p);
+    const c = clumpOf[at]!;
+    const weight = c >= 0 ? smoothstepRange(1.2, 0.3, clumpQ[at]!) : 0;
+    const [tone, warm] = c >= 0 ? paint[c]! : [0, 0];
+    const k = shade * (1 + CLUMP_PAINT.value * tone * weight);
+    const w = CLUMP_PAINT.warmth * warm * weight;
+    colors.set([k * (1 + w), k, k * (1 - w)], v * 3);
   }
   return {
     positions: flowing.positions,
@@ -954,6 +1054,27 @@ export function dropIslands(indices: number[], share: number): number[] {
 
 /** Hair-flow repeat on a sculpted style (agent's choice): broad, painted streaks. */
 export const SCULPT_REPEAT = 2;
+
+/** The grid node nearest a point. */
+function nearestIndex(grid: Grid, p: Vec3): number {
+  const [nx, ny, nz] = grid.dims;
+  const c = (a: number, n: number) =>
+    Math.min(n - 1, Math.max(0, Math.round((p[a]! - grid.min[a]!) / grid.cell)));
+  return c(0, nx) + nx * (c(1, ny) + ny * c(2, nz));
+}
+
+/** A field's gradient direction from central differences `span` cells apart. */
+function smoothGradient(field: Float32Array, grid: Grid, p: Vec3, span: number): Vec3 {
+  const h = grid.cell * span;
+  const d = (axis: number) => {
+    const a = [...p] as Vec3;
+    const b = [...p] as Vec3;
+    a[axis]! += h;
+    b[axis]! -= h;
+    return sampleField(field, grid, a) - sampleField(field, grid, b);
+  };
+  return norm([d(0), d(1), d(2)]);
+}
 
 /** GLSL's smoothstep (edges may run either way). */
 function smoothstepRange(e0: number, e1: number, x: number): number {

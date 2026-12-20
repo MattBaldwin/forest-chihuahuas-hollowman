@@ -82,9 +82,11 @@ describe('detail material shaders', () => {
       const lit = kind === 'skin' || hair;
       expect(shader.fragmentShader.includes('#include <lights_physical_pars_fragment>')).toBe(!lit);
       expect(shader.fragmentShader.includes('uFchWrap )')).toBe(lit);
-      expect(shader.fragmentShader.includes('fchStrandDir + geometryNormal * HAIR_SHIFT')).toBe(
-        lit,
-      );
+      expect(
+        shader.fragmentShader.includes('fchStrandDir + geometryNormal * ( uFchHairShift.x'),
+      ).toBe(lit);
+      // Skin shades a soft hairline from the scalp hair's border (its points are uniforms).
+      expect(shader.fragmentShader.includes('#define SCALP_POINTS')).toBe(kind === 'skin');
     },
   );
 
@@ -152,6 +154,46 @@ describe('DetailMaterial', () => {
     expect(shader.fragmentShader).toContain('EYE_GLINT');
     expect(eye.customProgramCacheKey()).toBe('fch-detail-eye');
     expect(eye.clone().map).toBe(map);
+  });
+
+  it('takes its sheen and hairline as uniforms: one hair program, one skin program', () => {
+    const compile = (m: DetailMaterial) => {
+      const shader = { ...standard(), uniforms: {} } as never as {
+        fragmentShader: string;
+        uniforms: Record<string, { value: unknown }>;
+      };
+      m.onBeforeCompile(shader as never);
+      return shader;
+    };
+    const sheen = {
+      shift: [0.1, -0.1],
+      exponent: [20, 8],
+      strength: [0.02, 0.05],
+      rim: 0.04,
+      wander: 0.1,
+    } as const;
+    const scalp = new DetailMaterial({ ...SKIN, kind: 'hair', scalp: true, sheen });
+    const beard = new DetailMaterial({ ...SKIN, kind: 'hair' });
+    // Same program, different uniforms.
+    expect(scalp.customProgramCacheKey()).toBe(beard.customProgramCacheKey());
+    const a = compile(scalp);
+    const b = compile(beard);
+    expect(a.fragmentShader).toBe(b.fragmentShader);
+    expect((a.uniforms.uFchHairExponent!.value as { x: number }).x).toBe(20);
+    expect((b.uniforms.uFchHairExponent!.value as { x: number }).x).toBe(90);
+    expect(a.uniforms.uFchHairWander!.value).toBe(0.1);
+    // The skin's hairline uniforms are the material's own objects, so a new hairstyle updates
+    // them without a recompile, and a clone (one per character) gets its own copy.
+    const skin = new DetailMaterial(SKIN);
+    skin.scalp.count.value = 5;
+    skin.scalp.points.value[0] = 3;
+    const u = compile(skin).uniforms;
+    expect(u.uFchScalpCount).toBe(skin.scalp.count);
+    expect(u.uFchScalp).toBe(skin.scalp.points);
+    const c = skin.clone();
+    expect(c.scalp.count.value).toBe(5);
+    expect(c.scalp.points.value[0]).toBe(3);
+    expect(c.scalp.points).not.toBe(skin.scalp.points);
   });
 
   it('prepares detail maps to tile', () => {

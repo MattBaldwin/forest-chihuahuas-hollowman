@@ -5,6 +5,8 @@ import {
   flowTangents,
   hairlineAt,
   lockTaper,
+  lockWidth,
+  scallopAt,
   smax,
   smin,
   surfaceNets,
@@ -95,6 +97,35 @@ describe('sculpted hair', () => {
     expect(lockTaper(1)).toBe(0);
     // Monotone after the widest point.
     for (let t = 0.25; t < 0.9; t += 0.05) expect(lockTaper(t + 0.05)).toBeLessThan(lockTaper(t));
+  });
+
+  it('fringe locks stay broad and close in a round lobe, never a point', () => {
+    for (let t = 0; t <= 1.0001; t += 0.05) expect(lockWidth(Math.min(1, t))).toBeGreaterThan(0.45);
+    expect(lockWidth(0.5)).toBeGreaterThan(0.9);
+    // Rounding off toward the tip, without a kink: small steps everywhere.
+    for (let t = 0; t < 0.99; t += 0.01) {
+      expect(Math.abs(lockWidth(t + 0.01) - lockWidth(t))).toBeLessThan(0.08);
+    }
+  });
+
+  it('scallops a hairline into smooth, rounded lobes within its span only', () => {
+    const spec = { from: -30, to: 30, count: 4, depth: 0.03, seed: 1 };
+    expect(scallopAt(undefined, 0)).toBe(0);
+    expect(scallopAt(spec, 70)).toBe(0);
+    expect(scallopAt(spec, -70)).toBe(0);
+    let lo = Infinity;
+    let hi = 0;
+    for (let az = -30; az <= 30; az += 0.25) {
+      const d = scallopAt(spec, az);
+      lo = Math.min(lo, d);
+      hi = Math.max(hi, d);
+      // No cusps: the drop changes smoothly.
+      expect(Math.abs(scallopAt(spec, az + 0.25) - d)).toBeLessThan(0.002);
+    }
+    // Lobes and the notches between them, but the notches never cut back to the bare line.
+    expect(hi).toBeGreaterThan(0.025);
+    expect(lo).toBeGreaterThan(0);
+    expect(hi - lo).toBeGreaterThan(0.005);
   });
 
   it('drops small islands and keeps the main piece', () => {

@@ -54,13 +54,20 @@ hairstyle and facial hair style works on both bodies.
      keyed hairline (azimuth → height, smoothstep between keys): forehead, temples, sideburns
      in front of the ear, over the ear, the nape. The wall leans about 50°, so the hair tucks
      onto the skin with a rounded edge. There is no alpha cut on any sculpted style (`uv1` is
-     0 everywhere).
+     0 everywhere). The forehead is of normal height, and the temples are full: the line
+     sweeps from the forehead through the temple into the sideburn, stays close over the ear
+     and comes down behind it, with no bare wedge. Short, messy and long hair have a **scalloped**
+     front edge (`ScallopSpec`): overlapping rounded lobes lower the hairline over the
+     forehead, so the fringe is a soft wave of locks lying on the skin. Separate fringe locks
+     left V-notches and points between them (a sawtooth at 1:1).
    - **Clump grooves.** About 45 clumps follow the hair's flow from the crown. Each presses a
      rounded groove (a few millimetres) between clumps into the mass. The grooves are part of
      the shape, not of a texture, and are a little darker (`COLOR_0`).
-   - **Shaped locks.** A few broad, flat locks at the fringe, lying against the mass (the
-     messy style's scallop its edge). Each is an elliptical tube along a smooth spine over the
-     skull, tapering to a rounded tip (`lockTaper`). Each lock's field is blurred on its own,
+   - **Shaped locks.** A style may add locks (`LockSpec`): elliptical tubes along smooth
+     spines over the skull, staying broad and closing in a round lobe (`lockWidth`, with a cap
+     as long as the lock is wide). No current style uses them. At the hair's budget, small locks
+     got too few triangles and their tips read as angular spikes, so every fringe is now a
+     scalloped hairline (above). Each lock's field is blurred on its own,
      then smooth-joined to the blurred mass, so it grows out of the hair with no seam. Thin
      locks at the temples and a lone face-framing lock on the long style read as daggers and
      tentacles; they were dropped, and the long style covers the ear instead.
@@ -72,8 +79,10 @@ hairstyle and facial hair style works on both bodies.
      each triangle wound by the field's gradient. The mesh is then clipped just above the skin
      (0.002 head-box units), splitting crossing triangles exactly at that level, so the
      hairline is an open border made of short, smooth segments. Specks under 1 % of the
-     triangles are dropped. meshoptimizer reduces the result to the budget with the border
-     locked, guided by the field's normals, which every vertex keeps. The edge seen is the
+     triangles are dropped. meshoptimizer first thins the border wherever that keeps it within
+     about 0.4 mm (it had a vertex per grid cell, about half of all vertices once reduced, so
+     the surface faceted). It then reduces the result to the budget with the border locked,
+     guided by the field's normals, which every vertex keeps. The edge seen is the
      border itself. Where the hair instead ran into the head, the edge was where reduced hair
      triangles, or the skin's own large forehead triangles, crossed it: straight runs, a
      polygon at 1:1. Hair is sculpted per body, against that body's own head (the female head
@@ -83,8 +92,26 @@ hairstyle and facial hair style works on both bodies.
      which the flow coordinate grows), so the Kajiya-Kay band is smooth across triangles.
      Derivative-based directions were flat per triangle and showed as sheen planes. Meshes
      without the attribute (the buzz cut, facial hair) keep the per-pixel derivative
-     direction. The strand map paints only broad, soft streaks (a low hair-flow repeat). Hair
-     casts no shadow in the look-dev portraits, as in play, where players cast none.
+     direction. Hair casts no shadow in the look-dev portraits, as in play, where players
+     cast none.
+   - **Painted, soft shading.** The shading normals are the gradient of a lightly smoothed
+     copy of the field, taken over 1.5 cells. The gradient of the raw trilinear field jumps at
+     every cell face, which showed as fine ridges in the sheen. Scalp hair takes no strand
+     normals or roughness streaks from the detail map, and only a trace of its albedo. Its
+     colour variation is painted into `COLOR_0` instead: each clump is a little lighter or
+     darker and warmer or cooler. The highlight is a broad, low dual-lobe Kajiya-Kay at
+     roughness 0.72 (exponents 28 and 9). Its shift wanders slowly over the hair (bands some
+     centimetres across), so the highlight breaks into broad patches, never a ruled line. The
+     sheen is per material (uniforms, `SurfaceSpec.sheen`), so beards keep theirs and all
+     hair still shares one program.
+   - **Soft hairline on the skin.** The hair is darkest where it meets the scalp (contact
+     occlusion baked into `COLOR_0`). The skin under and just beyond its border is shaded in
+     the skin shader (`SCALP_LINE`, `characters/scalp.ts`): over about 1 cm it turns toward the
+     hair's colour and darkens, with a few millimetres of contact occlusion. The border is the
+     hair mesh's own open edge. It is found once per hair mesh and carried into each skin's
+     bind-pose units through the head bone, so it holds in any pose. It is resampled to 48
+     points and given to the skin material as uniforms. A new hairstyle or colour changes
+     uniforms only: one skin program, no recompile.
 
    Facial hair keeps the base plus one alpha-tested shell (`FacialHairShell`). Stubble stays one
    translucent layer. Parts stay in one shared map for both bodies (ADR 0013), with no per-frame
