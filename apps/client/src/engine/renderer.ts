@@ -1,4 +1,5 @@
 import { PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type Scene } from 'three';
+import { keepContextAttributes } from './context-loss';
 import { effectivePixelRatio, type QualityPreset } from './quality';
 
 /**
@@ -21,6 +22,8 @@ export class Renderer {
       powerPreference: 'high-performance',
       stencil: false,
     });
+    // The post stacks read the context's attributes; keep them readable through a loss (#177).
+    keepContextAttributes(this.three);
     this.three.outputColorSpace = SRGBColorSpace;
     this.three.shadowMap.type = PCFShadowMap;
     container.append(this.three.domElement);

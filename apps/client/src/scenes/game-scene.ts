@@ -14,6 +14,7 @@ import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlig
 import { PlayerView } from '../characters/player-view';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
+import { type ContextGuard, contextGuard, guardedContext } from '../engine/context-loss';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
@@ -43,6 +44,7 @@ import { SINGLE_PLAYER_SEED } from '../net/single-player-seed';
 import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './flora/textures';
 import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
 import { gameContent } from '../content';
+import { impostorCoverage } from './flora/impostor';
 import { createSitesView, type SitesView } from './flora/sites-view';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
@@ -94,6 +96,31 @@ export function createGameScene({
   let stopResize = () => {};
   let stopRestore = () => {};
   let rigs: LoadedPlayerRigs | null = null;
+  // True from the moment the load asks for the lantern and rigs, so `unload` releases only what
+  // this scene acquired (a failed load unloads itself).
+  let holdsAssets = false;
+  // A context restore empties the far trees' baked billboards (render targets). They are baked
+  // again once the bark and card textures have their pixels back (#177). A restore while the
+  // vegetation is still being built leaves `impostorsLost` set for the load to finish.
+  let impostorsLost = false;
+  let restoring: Promise<void> = Promise.resolve();
+  const onRestored = () => {
+    impostorsLost = true;
+    restoring = restoreTextures(() => loadTexturePixels()).then(rebakeIfLost);
+  };
+  function rebakeIfLost() {
+    if (!impostorsLost || !vegetation) return;
+    impostorsLost = false;
+    vegetation.rebakeImpostors();
+  }
+  // Watches the WebGL context while a load runs (#177); see `load` below.
+  let gpu: ContextGuard | null = null;
+  // Between the load's steps: let the browser run, then wait out a lost context, so nothing
+  // (terrain, impostor bakes, the post stack, the warm-up) is built against a dead one.
+  const step = async () => {
+    await yieldToMain();
+    await gpu?.live();
+  };
   let atmosphere: Atmosphere | null = null;
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
   let lighting: SceneLighting | null = null;
@@ -155,7 +182,7 @@ export function createGameScene({
     }
   }
 
-  return {
+  const game: ClientScene = {
     id: 'GAME',
     pointer: 'WORLD',
     async load(params = {}) {
@@ -215,7 +242,7 @@ export function createGameScene({
       if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
 
       const zoneDefs = zones();
-      await yieldToMain();
+      await step();
       const terrain = createTerrainView(worldData, zoneDefs, renderer.three, terrainMesh);
       world = terrain;
       terrain.root.traverse((o) => {
@@ -223,9 +250,10 @@ export function createGameScene({
         o.castShadow = o.name === 'deadfall';
       });
       scene.add(terrain.root);
-      await yieldToMain();
+      await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
+      impostorsLost = false; // a restore before the bakes start does not touch them
       vegetation = await createVegetationViewInSteps(
         {
           trees: worldData.trees,
@@ -236,10 +264,14 @@ export function createGameScene({
           renderer: renderer.three,
           shadows: quality.shadows,
         },
-        yieldToMain,
+        step,
       );
+      if (impostorsLost) {
+        await restoring;
+        rebakeIfLost();
+      }
       scene.add(vegetation.root);
-      await yieldToMain();
+      await step();
       sites = createSitesView({
         pois: worldData.pois,
         landmarks: worldData.landmarks,
@@ -251,11 +283,7 @@ export function createGameScene({
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
       releaseTexturePixels();
-      const canvas = renderer.domElement;
-      const onRestored = () => void restoreTextures(() => loadTexturePixels());
-      canvas.addEventListener('webglcontextrestored', onRestored);
-      stopRestore = () => canvas.removeEventListener('webglcontextrestored', onRestored);
-      await yieldToMain();
+      await step();
 
       // Fog, moonlight, sky and post, tuned by the zone the player stands in (#27).
       const rings = new RingMap(worldData.seed, worldData.zones);
@@ -297,8 +325,9 @@ export function createGameScene({
       fire = lighting.addFire({ x: 0, y: groundY + 1.0, z: 0 }, atmosphere.look.fire.radius);
       atmosphere.setFire({ x: 0, y: groundY, z: 0 }, fire.radius, 1);
       gameLoadMark('scenery');
-      await yieldToMain();
+      await step();
 
+      holdsAssets = true;
       const [lantern, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
         loadPlayerRigs(assets),
@@ -335,7 +364,7 @@ export function createGameScene({
       }
       vegetation.update(camera.camera.position);
       atmosphere.update(0, start ?? ORIGIN, camera.camera.position);
-      await yieldToMain();
+      await step();
 
       // Compile every shader the game can need now, behind the loading screen, instead of on
       // first sight mid-play: a character of each body frame (players who join later), and one
@@ -362,12 +391,19 @@ export function createGameScene({
           // (players usually arrive after this): show them so they never compile mid-play.
           const hideBeams = lighting.revealForWarmUp();
           try {
-            warm = await warmShaders(renderer.three, scene, camera.camera, {
+            // `compileAsync` polls each program until it links, and a lost context never answers,
+            // so the warm-up is raced against the context not coming back (#177).
+            const guard = gpu;
+            const warming = warmShaders(renderer.three, scene, camera.camera, {
               extras: standIns.map((v) => v.root),
-              renderFrame: () => look.render(0),
+              // Not after the load gave up: the scene is unloaded by then.
+              renderFrame: () => {
+                if (!guard?.failed) look.render(0);
+              },
               target: look.post.sceneTarget,
-              pause: yieldToMain,
+              pause: step,
             });
+            warm = await (guard ? guard.race(warming) : warming);
           } finally {
             hideBeams();
           }
@@ -378,6 +414,9 @@ export function createGameScene({
       if (DEBUG_HANDLES) {
         Object.assign(window, {
           __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
+          // How much of each far-tree billboard is drawn, read from the GPU (#177).
+          __FCH_IMPOSTORS__: () =>
+            (vegetation?.impostorTextures ?? []).map((t) => impostorCoverage(renderer.three, t)),
         });
       }
       director = sceneDirector.get();
@@ -491,10 +530,13 @@ export function createGameScene({
       time = 0;
       prevButtons = 0;
       localFlashlightOn = true;
-      assets.release(LANTERN);
       if (campfireMapsHeld) releaseCampfireMaps(assets);
       campfireMapsHeld = false;
-      releasePlayerRigs(assets);
+      if (holdsAssets) {
+        assets.release(LANTERN);
+        releasePlayerRigs(assets);
+        holdsAssets = false;
+      }
       rigs = null;
       world?.dispose();
       world = null;
@@ -508,4 +550,33 @@ export function createGameScene({
       scene.clear();
     },
   };
+
+  // A lost WebGL context must not break the load (#177). The load runs under a guard: its GPU
+  // steps wait for the context to come back, and it fails with the normal load-error message if
+  // the context does not. A failed load unloads what it built, so Play can try again.
+  const loadSteps = game.load.bind(game);
+  game.load = async (params) => {
+    // End-to-end tests shorten the wait with `__FCH_CONTEXT_TIMEOUT_MS__`.
+    const timeoutMs = DEBUG_HANDLES
+      ? (window as { __FCH_CONTEXT_TIMEOUT_MS__?: number }).__FCH_CONTEXT_TIMEOUT_MS__
+      : undefined;
+    const guard = contextGuard(guardedContext(renderer.three), { timeoutMs });
+    gpu = guard;
+    // The texture pixels are freed after upload (ADR 0025). Listen for a restore from the start,
+    // so the textures the impostor bakes upload during the load get their pixels back too.
+    const canvas = renderer.domElement;
+    impostorsLost = false;
+    canvas.addEventListener('webglcontextrestored', onRestored);
+    stopRestore = () => canvas.removeEventListener('webglcontextrestored', onRestored);
+    try {
+      await loadSteps(params);
+    } catch (error) {
+      game.unload();
+      throw error;
+    } finally {
+      guard.dispose();
+      if (gpu === guard) gpu = null;
+    }
+  };
+  return game;
 }

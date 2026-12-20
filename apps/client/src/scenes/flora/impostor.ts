@@ -8,6 +8,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   type Material,
+  NoBlending,
   OrthographicCamera,
   Scene,
   type Texture,
@@ -123,4 +124,55 @@ export function impostorMaterial(texture: Texture): MeshStandardMaterial {
     side: DoubleSide,
     roughness: 1,
   });
+}
+
+/**
+ * How much of a baked billboard a tree covers, read back from the GPU (debug handles and tests,
+ * #177): `coverage` is the fraction of pixels the cards' alpha test keeps, and `luma` the mean
+ * brightness (0–255) of those pixels. A billboard lost with the WebGL context reads as empty
+ * (nothing kept) or as a black rectangle (everything kept, luma near 0).
+ */
+export function impostorCoverage(
+  renderer: WebGLRenderer,
+  texture: Texture,
+): { coverage: number; luma: number } {
+  const target = new WebGLRenderTarget(SIZE.w / 2, SIZE.h / 2);
+  const scene = new Scene();
+  // Copy colour and alpha as they are (an opaque material would write alpha 1).
+  const material = new MeshBasicMaterial({ map: texture, transparent: true, blending: NoBlending });
+  const plane = new BufferGeometry();
+  plane.setAttribute(
+    'position',
+    new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3),
+  );
+  plane.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
+  plane.setIndex([0, 1, 2, 0, 2, 3]);
+  scene.add(new Mesh(plane, material));
+  const camera = new OrthographicCamera(-1, 1, 1, -1, -1, 1);
+  const previous = renderer.getRenderTarget();
+  const clear = new Color();
+  renderer.getClearColor(clear);
+  const alpha = renderer.getClearAlpha();
+  const pixels = new Uint8Array(target.width * target.height * 4);
+  try {
+    renderer.setRenderTarget(target);
+    renderer.setClearColor(0x000000, 0);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, pixels);
+  } finally {
+    renderer.setRenderTarget(previous);
+    renderer.setClearColor(clear, alpha);
+    target.dispose();
+    material.dispose();
+    plane.dispose();
+  }
+  let kept = 0;
+  let luma = 0;
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i + 3]! < 115) continue; // the cards' alpha test (0.45)
+    kept++;
+    luma += (pixels[i]! + pixels[i + 1]! + pixels[i + 2]!) / 3;
+  }
+  return { coverage: kept / (pixels.length / 4), luma: kept ? luma / kept : 0 };
 }
