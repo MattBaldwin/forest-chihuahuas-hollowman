@@ -31,21 +31,17 @@ const countOf = (page: Page, itemId: string) =>
   }, itemId);
 
 /**
- * The game takes keys once the pointer is locked to its canvas (as in the latency spec): click the
- * canvas away from the prompt and wait for the lock before pressing a key.
+ * The game takes keys once the pointer is locked to its canvas: click the canvas away from the
+ * prompt, then wait for the game itself to say so (its "click to look around" hint goes).
+ * `document.pointerLockElement` changes before the game's `pointerlockchange` handler runs, so a
+ * key pressed on that alone can arrive while the game still thinks it is unlocked.
  */
 async function lockPointer(page: Page): Promise<void> {
   const box = await page.locator('canvas').first().boundingBox();
   if (!box) throw new Error('no game canvas');
-  const locked = page.evaluate(
-    () =>
-      document.pointerLockElement !== null ||
-      new Promise<boolean>((resolve) =>
-        document.addEventListener('pointerlockchange', () => resolve(true), { once: true }),
-      ),
-  );
   await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.25);
-  expect(await locked).toBe(true);
+  await expect(page.getByTestId('lock-hint')).toHaveCount(0);
+  note('pointer locked');
 }
 
 async function startBeside(page: Page, node: string): Promise<void> {
@@ -72,8 +68,9 @@ test('single player: gather a deadfall pile with the key', async ({ page }) => {
   await expect
     .poll(async () => (await countOf(page, 'item.stick')) + (await countOf(page, 'item.wood')))
     .toBeGreaterThan(before);
+  // The ring goes when the channel ends. (The "+N" notice is too short-lived to assert after the
+  // inventory poll on a slow machine; its text is unit-tested.)
   await expect(page.getByTestId('interact-progress')).toHaveCount(0);
-  await expect(page.getByTestId('interact-notice')).toContainText('+');
 });
 
 test('single player: a log needs a chopping tool; equipped, it chops', async ({ page }) => {
