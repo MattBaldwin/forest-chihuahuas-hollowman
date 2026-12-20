@@ -76,6 +76,7 @@ describe('movesets', () => {
         equipSlot: 'MAIN_HAND',
         moveset: 'moveset.missing',
         asset: 'models/items/club',
+        icon: { paths: ['M5 19 15 9'] },
       },
     ]);
     expect(issues.join('\n')).toMatch(/no moveset with ID "moveset.missing"/);

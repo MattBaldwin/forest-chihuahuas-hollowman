@@ -110,8 +110,14 @@ export default ItemType.define({
   stats: { DAMAGE: 5, ATTACK_SPEED: 1.2, REACH: 1.4 },
   moveset: 'moveset.club',
   asset: 'models/items/stick',
+  // Its inventory icon: SVG path data on a 24×24 grid, stroked by the UI at one line weight.
+  icon: { paths: ['M4 20 16 8', 'M16 8l3-4.5', 'M11 13 8.5 9'] },
 });
 ```
+
+Every item needs an `icon` of its own (ADR 0042): validation rejects an item without one, and a
+content test fails if two items share one. Draw it as 1–16 stroked paths on the 24×24 grid, no
+fill, so it matches the rest of the HUD.
 
 The `item` collection rule checks that equippable categories (`WEAPON`, `ARMOR`, `TRINKET`,
 `LIGHT`, `CHIHUAHUA_GEAR`) name a slot allowed by `CATEGORY_EQUIP_SLOTS`, that the slot belongs

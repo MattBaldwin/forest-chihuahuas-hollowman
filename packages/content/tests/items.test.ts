@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { loadGameContent } from '../src/game-content';
 import { ContentRegistry, formatIssue } from '../src/registry';
 import ItemType, { checkItems } from '../src/types/item';
+import { iconKey } from '../src/schema/icon';
 
 const base = {
   name: 'Thing',
@@ -10,6 +11,7 @@ const base = {
   stackSize: 1,
   weight: 1,
   asset: 'models/items/thing',
+  icon: { paths: ['M4 4h16v16H4Z'] },
 } as const;
 
 function issuesFor(defs: readonly unknown[]): string[] {
@@ -154,6 +156,43 @@ describe('item content', () => {
       },
     ]);
     expect(issues).toHaveLength(2);
+  });
+});
+
+describe('item icons (#194)', () => {
+  it('rejects an item with no icon', () => {
+    const { icon: _icon, ...noIcon } = base;
+    const issues = issuesFor([
+      { ...noIcon, id: 'item.a', category: 'RESOURCE', usableBy: 'PLAYER' },
+    ]);
+    expect(issues.join('\n')).toMatch(/item\.a.*icon/);
+  });
+
+  it('rejects an empty icon and paths that are not SVG path data', () => {
+    for (const icon of [
+      { paths: [] },
+      { paths: [''] },
+      { paths: ['<path d="M0 0"/>'] },
+      { paths: ['L4 4'] },
+    ]) {
+      const issues = issuesFor([
+        { ...base, icon, id: 'item.a', category: 'RESOURCE', usableBy: 'PLAYER' },
+      ]);
+      expect(issues.join('\n'), JSON.stringify(icon)).toMatch(/icon/);
+    }
+  });
+
+  it('gives every shipped item an icon of its own', () => {
+    const defs = loadGameContent().all(ItemType);
+    const byIcon = new Map<string, string[]>();
+    for (const def of defs) {
+      expect(def.icon.paths.length, def.id).toBeGreaterThan(0);
+      const key = iconKey(def.icon);
+      byIcon.set(key, [...(byIcon.get(key) ?? []), def.id]);
+    }
+    // Items may share an icon only when they are variants of each other; none are yet.
+    const shared = [...byIcon.values()].filter((ids) => ids.length > 1);
+    expect(shared).toEqual([]);
   });
 });
 

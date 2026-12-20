@@ -10,4 +10,12 @@ export default ItemType.define({
   weight: 1,
   usableBy: 'PLAYER',
   asset: 'models/items/wood',
+  icon: {
+    paths: [
+      'M4 15.5 13 7l3.5 3.5-9 8.5Z',
+      'M8 10.5 17 4l3 3.8-9 6.5',
+      'M14.5 16.5H20v3.5h-5.5Z',
+      'M5.5 17.5l1.8 1.8',
+    ],
+  },
 });
