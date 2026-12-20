@@ -96,6 +96,12 @@ export async function watchPage(page: Page, name: string): Promise<void> {
       // Snapshots stream at 20 Hz: keep the tail, but count them all.
       push(w.frames, `${direction} ${summary}`, FRAME_LIMIT);
       if (!/SNAPSHOT|INPUT/.test(summary)) push(w.control, `${direction} ${summary}`, LOG_LIMIT);
+      if (/WELCOME/.test(summary) && typeof data.payload !== 'string')
+        push(
+          w.log,
+          `WELCOME ${data.payload.toString('latin1').replace(/[^\x20-\x7e]+/g, ' ')}`,
+          LOG_LIMIT,
+        );
     };
     ws.on('framereceived', record('<-'));
     ws.on('framesent', record('->'));
@@ -113,6 +119,17 @@ function recordInPage(): void {
   const longTasks: string[] = [];
   Object.assign(window, { __FCH_DIAG__: { events, longTasks } });
   const at = () => Math.round(performance.now());
+  // Echoed to the console as it happens: the console still reaches the test if the page's main
+  // thread later blocks and `page.evaluate` can no longer answer.
+  const record = (text: string) => {
+    events.push(text);
+    console.debug(`[diag] ${text}`);
+  };
+  const mark = performance.mark.bind(performance);
+  performance.mark = (name: string, options?: PerformanceMarkOptions) => {
+    if (name.startsWith('fch:game:')) record(`${at()} mark ${name.slice('fch:game:'.length)}`);
+    return mark(name, options);
+  };
   try {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries()) {
@@ -131,21 +148,21 @@ function recordInPage(): void {
     const handles = (window as unknown as { __FCH__?: { app: Store; game: Store } }).__FCH__;
     if (!handles) return;
     clearInterval(timer);
-    events.push(`${at()} handles`);
+    record(`${at()} handles`);
     handles.app.subscribe((s, p) => {
       if (s.scene !== p.scene || s.loading !== p.loading || s.notice !== p.notice)
-        events.push(
+        record(
           `${at()} app scene=${String(s.scene)} loading=${String(s.loading)} notice=${String(s.notice)}`,
         );
     });
     handles.game.subscribe((s, p) => {
       const phase = (x: Record<string, unknown>) => (x.lobby as { phase?: string } | null)?.phase;
       if (phase(s) !== phase(p) || s.connected !== p.connected || s.reconnecting !== p.reconnecting)
-        events.push(
+        record(
           `${at()} game lobby=${String(phase(s))} connected=${String(s.connected)} reconnecting=${String(s.reconnecting)}`,
         );
       if ((s.tick as number) > 0 && !((p.tick as number) > 0))
-        events.push(`${at()} first snapshot tick ${String(s.tick)}`);
+        record(`${at()} first snapshot tick ${String(s.tick)}`);
     });
   }, 20);
 }
