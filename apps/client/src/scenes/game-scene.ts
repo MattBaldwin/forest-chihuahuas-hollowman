@@ -13,6 +13,9 @@ import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
+import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
+import { CombatPresenter } from '../combat-fx/combat-presenter';
+import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
 import { glDebugFlags } from '../engine/debug/gl-debug-flags';
@@ -60,6 +63,13 @@ import type { ClientScene, SceneServices } from './types';
 export { GAME_SCENE_ASSETS };
 
 const ORIGIN = { x: 0, z: 0 } as const;
+
+/** A review capture's camera (end-to-end builds only): where it is and what it looks at. */
+interface CaptureCamera {
+  from: [number, number, number];
+  at: [number, number, number];
+  fov?: number;
+}
 
 /**
  * Let the browser run a frame and handle input between the load's main-thread steps, so no
@@ -134,6 +144,13 @@ export function createGameScene({
   let campfireMapsHeld = false;
   let fire: PointSource | null = null;
   // Each player's flashlight, by view (the drawer's arrays stay the one list of players).
+  // Combat presentation (#40): sparks, blood, gore and impact feel from the authority's events.
+  let combat: CombatPresenter | null = null;
+  let stopCombatEvents = () => {};
+  const fighters = new Map<EntityId, DrawnFighter>();
+  let gores: GoreLookup | null = null;
+  const reducedMotion =
+    typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   const held = new Map<
     PlayerView,
     { readonly id: EntityId; readonly flashlight: PlayerFlashlight }
@@ -169,23 +186,30 @@ export function createGameScene({
       if (!view) continue;
       held.get(view)?.flashlight.dispose();
       held.delete(view);
+      fighters.delete(id);
+      combat?.forget(id);
       view.dispose();
     }
     // Views wait for the rig; load() syncs every entity once it is ready.
     if (!rigs) return;
     for (const id of added) {
       const entity = session?.mirror.get(id);
-      if (views.has(id) || entity?.kind !== 'PLAYER') continue;
+      if (!entity || views.has(id)) continue;
+      // Players, and any other fighter (drawn as a stand-in until creatures have models, #44).
+      const isPlayer = entity.kind === 'PLAYER';
+      if (!isPlayer && !entity.combat) continue;
       const view = new PlayerView(rigs);
       view.groundAt = groundAt;
-      view.setAppearance(entity.player?.appearance ?? DEFAULT_APPEARANCE);
+      view.setAppearance(
+        isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
+      );
       view.root.traverse((o) => {
         o.castShadow = true;
         o.receiveShadow = true;
       });
       // Every player holds a flashlight; only the local one casts shadows. It goes in the hand
       // before the fog is applied, so the model shares the fogged program the warm-up compiled.
-      if (lighting) {
+      if (lighting && isPlayer) {
         const flashlight = new PlayerFlashlight(lighting, id === session?.welcome?.entityId);
         flashlight.attach(view.root);
         held.set(view, { id, flashlight });
@@ -194,6 +218,7 @@ export function createGameScene({
       atmosphere?.applyTo(view.root);
       scene.add(view.root);
       views.add(id, view);
+      if (gores) fighters.set(id, new DrawnFighter(id, view, (i) => session?.mirror.get(i), gores));
     }
   }
 
@@ -388,6 +413,26 @@ export function createGameScene({
       // Before the warm-up, so its one program compiles behind the loading screen.
       shadows = new ContactShadows();
       scene.add(shadows.mesh);
+      gores = new GoreLookup(gameContent());
+      const look0 = atmosphere;
+      combat = new CombatPresenter({
+        fighter: (id) => fighters.get(id) ?? null,
+        localId: () => session?.welcome?.entityId,
+        groundAt,
+        settings: () => {
+          const s = getSettings();
+          return {
+            reduceGore: s.reduceGore,
+            impactEffects: s.impactEffects,
+            reducedMotion: reducedMotion?.matches === true,
+          };
+        },
+        applyLook: (root) => look0.applyTo(root),
+        overlayParent: renderer.domElement.parentElement,
+      });
+      scene.add(combat.root);
+      const presenter = combat;
+      stopCombatEvents = session.onEvents((events) => presenter.handle(events));
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
 
@@ -423,7 +468,9 @@ export function createGameScene({
       const forced =
         DEBUG_HANDLES && (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__;
       const warmUp = forced || !isSoftwareRenderer(renderer.three);
-      const standIns = (warmUp ? BODY_FRAMES : []).map((bodyFrame) => {
+      // Each body frame twice: as drawn, and faded (a downed body's fade draws it see-through:
+      // another program, #40).
+      const standIns = (warmUp ? [...BODY_FRAMES, ...BODY_FRAMES] : []).map((bodyFrame, i) => {
         const view = new PlayerView(loadedRigs);
         view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
         view.root.traverse((o) => {
@@ -431,8 +478,20 @@ export function createGameScene({
           o.receiveShadow = true;
         });
         look.applyTo(view.root);
+        if (i >= BODY_FRAMES.length) view.character?.setOpacity(0.5);
         return view;
       });
+      // Severed pieces (cut from the stand-ins: their materials without skinning), a wound cap
+      // and the pools' particles.
+      const fxWarm = warmUp
+        ? combat.warmUpExtras(
+            standIns
+              .slice(0, BODY_FRAMES.length)
+              .flatMap((v) => (v.character ? [v.character] : [])),
+            standIns[0]?.rig ?? null,
+          )
+        : null;
+      for (const o of fxWarm?.objects ?? []) look.applyTo(o);
       let warm: Awaited<ReturnType<typeof warmShaders>> | null = null;
       try {
         if (warmUp) {
@@ -444,7 +503,7 @@ export function createGameScene({
             // so the warm-up is raced against the context not coming back (#177).
             const guard = gpu;
             const warming = warmShaders(renderer.three, scene, camera.camera, {
-              extras: standIns.map((v) => v.root),
+              extras: [...standIns.map((v) => v.root), ...(fxWarm?.objects ?? [])],
               // Not after the load gave up: the scene is unloaded by then.
               renderFrame: () => {
                 if (!guard?.failed) look.render(0);
@@ -459,10 +518,18 @@ export function createGameScene({
         }
       } finally {
         for (const v of standIns) v.dispose();
+        fxWarm?.done();
       }
       if (DEBUG_HANDLES) {
         Object.assign(window, {
           __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
+          // What combat presentation is showing (#40): live effects, and a fighter's treatment.
+          __FCH_COMBAT__: {
+            stats: () => combat?.stats ?? null,
+            treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
+            opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
+            layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
+          },
           // How much of each far-tree billboard is drawn, read from the GPU (#177).
           __FCH_IMPOSTORS__: () =>
             (vegetation?.impostorTextures ?? []).map((t) => impostorCoverage(renderer.three, t)),
@@ -521,6 +588,8 @@ export function createGameScene({
         cameraInput.side = shoulder;
         camera.update(cameraInput, dt);
       }
+      // After the fighters are posed: effects follow their bones.
+      combat?.update(dt, camera.camera);
       // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
       // compare the brightness of two frames: the fire's flicker and flames pinned to one moment,
       // and other players' flashlights (always on until #32) off.
@@ -551,6 +620,20 @@ export function createGameScene({
       }
       const directed = director?.frame(dt, camera.camera);
       if (directed) focus = directed;
+      // End-to-end builds can frame a shot for review captures (#40): the camera placed and
+      // aimed by the test (`__FCH_CAPTURE_CAMERA__`), the world drawn as usual.
+      const shot = DEBUG_HANDLES
+        ? (window as { __FCH_CAPTURE_CAMERA__?: CaptureCamera | null }).__FCH_CAPTURE_CAMERA__
+        : null;
+      if (shot) {
+        camera.camera.position.set(shot.from[0], shot.from[1], shot.from[2]);
+        camera.camera.lookAt(shot.at[0], shot.at[1], shot.at[2]);
+        if (shot.fov && camera.camera.fov !== shot.fov) {
+          camera.camera.fov = shot.fov;
+          camera.camera.updateProjectionMatrix();
+        }
+        focus = { x: shot.at[0], z: shot.at[2] };
+      }
       const eye = camera.camera.position;
       if (shadows) {
         shadows.begin(eye);
@@ -570,6 +653,8 @@ export function createGameScene({
         campfire.update(lightTime, fire.level, renderer.three.getPixelRatio());
         atmosphere.setFire(fire.position, fire.radius, fire.level);
       }
+      // Last, so nothing aimed from the camera (the local beam) shakes with it.
+      if (local && !shot) combat?.applyShake(camera.camera);
       if (atmosphere) {
         // A phase change from the authority eases the sky, fog, light and ambience across.
         const { phase, phaseClock, tick } = gameStore.getState();
@@ -604,6 +689,12 @@ export function createGameScene({
       releaseTexturePixels();
       director?.unload();
       director = null;
+      stopCombatEvents();
+      stopCombatEvents = () => {};
+      combat?.dispose();
+      combat = null;
+      fighters.clear();
+      gores = null;
       closeGame();
       session = null;
       views.clear((view) => view.dispose());

@@ -1,6 +1,7 @@
 import {
   AnimationClip,
   AnimationMixer,
+  LoopOnce,
   type Bone,
   Matrix4,
   type Object3D,
@@ -66,7 +67,12 @@ function restRotations(root: Object3D, mesh: SkinnedMesh): Map<string, Quaternio
 /** The hip's world position at the start of `clip` (the standing reference for hip motion). */
 export function hipAtStart(source: Object3D, clip: AnimationClip, hip: string): Vector3 {
   const mixer = new AnimationMixer(source);
-  mixer.clipAction(clip).play();
+  // Played once and held: a looping action wraps `setTime(duration)` back to the first frame,
+  // which made the last key of every play-once clip the standing pose (#40).
+  const sampled = mixer.clipAction(clip);
+  sampled.setLoop(LoopOnce, 1);
+  sampled.clampWhenFinished = true;
+  sampled.play();
   mixer.setTime(0);
   source.updateMatrixWorld(true);
   const bone = source.getObjectByName(hip);
@@ -163,7 +169,12 @@ export function retargetClip(
   const riderPos = new Vector3();
 
   const mixer = new AnimationMixer(source);
-  mixer.clipAction(clip).play();
+  // Played once and held: a looping action wraps `setTime(duration)` back to the first frame,
+  // which made the last key of every play-once clip the standing pose (#40).
+  const sampled = mixer.clipAction(clip);
+  sampled.setLoop(LoopOnce, 1);
+  sampled.clampWhenFinished = true;
+  sampled.play();
   const world = new Map<Bone, Quaternion>();
   const delta = new Quaternion();
   const desired = new Quaternion();

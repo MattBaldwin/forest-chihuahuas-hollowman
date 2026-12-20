@@ -1,0 +1,107 @@
+import { INPUT_BUTTON } from '@fch/protocol';
+import { DEBUG_HANDLES } from '../debug';
+
+/**
+ * A sparring ground for development, tests and captures (#40, `?spar=1`): scripted fighters
+ * spawned by the single-player host round the local player, so every combat presentation case
+ * can be seen on demand before enemies exist (#44). Nothing here is a game rule: the fighters are
+ * ordinary sim combatants with fixed buttons, and the sim decides every outcome.
+ *
+ * - `DUELIST`: ahead and to the left of the player, throws a light attack every 2.5 s (block it: sparks).
+ * - `TARGET`: straight ahead, never fights back, a few punches from down (blood, then a severing
+ *   killing blow, by its gore profile).
+ * - `EXECUTIONER`: stands over the sparring teen (a `TEEN` test player who never moves) and hits
+ *   it until it goes down (the teen gore policy: minimal blood, a fade, never gore).
+ */
+export type SparRole = 'DUELIST' | 'TARGET' | 'EXECUTIONER';
+
+export interface SparSpawn {
+  role: SparRole;
+  position: { x: number; y: number; z: number };
+  yaw: number;
+  healthMax: number;
+  stats?: { DAMAGE?: number; REACH?: number };
+}
+
+/** The faction the sparring fighters are on (hostile to players). */
+export const SPAR_FACTION = 'SPARRING';
+/** The sparring teen's player id (a test player that never moves). */
+export const SPAR_TEEN_ID = 'spar-teen';
+
+interface Point {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Yaw (sim convention: 0 faces -Z) that faces from `a` towards `b`. */
+export function yawTowards(a: Point, b: Point): number {
+  return Math.atan2(-(b.x - a.x), -(b.z - a.z));
+}
+
+/** Where the sparring fighters stand, given the local player and the sparring teen. */
+export function sparSpawns(player: Point & { yaw: number }, teen: Point | null): SparSpawn[] {
+  const fx = -Math.sin(player.yaw);
+  const fz = -Math.cos(player.yaw);
+  // The player's right hand side.
+  const rx = -fz;
+  const rz = fx;
+  const at = (forward: number, right: number): Point => ({
+    x: player.x + fx * forward + rx * right,
+    y: player.y,
+    z: player.z + fz * forward + rz * right,
+  });
+  // The target straight ahead (the player's swing finds it without turning), the duelist
+  // ahead and to the left, inside the block's arc.
+  const target = at(1.05, 0);
+  const duelist = at(1.0, -1.0);
+  const out: SparSpawn[] = [
+    {
+      role: 'DUELIST',
+      position: duelist,
+      yaw: yawTowards(duelist, player),
+      healthMax: 400,
+      stats: { DAMAGE: 3, REACH: 1.5 },
+    },
+    { role: 'TARGET', position: target, yaw: yawTowards(target, player), healthMax: 12 },
+  ];
+  if (teen) {
+    const spot = { x: teen.x + 1.05, y: teen.y, z: teen.z };
+    out.push({
+      role: 'EXECUTIONER',
+      position: spot,
+      yaw: yawTowards(spot, teen),
+      healthMax: 400,
+      stats: { DAMAGE: 12, REACH: 1.2 },
+    });
+  }
+  return out;
+}
+
+/** Ticks between the duelist's attacks, and the executioner's. */
+const DUELIST_EVERY = 50;
+const EXECUTIONER_EVERY = 36;
+/** Ticks before the fighters start (let the scene load and settle). */
+const SPAR_START = 60;
+
+/** The buttons a sparring fighter holds on `tick` (a press lasts one tick). */
+export function sparButtons(role: SparRole, tick: number): number {
+  if (tick < SPAR_START) return 0;
+  const t = tick - SPAR_START;
+  switch (role) {
+    case 'DUELIST':
+      return t % DUELIST_EVERY === 0 ? INPUT_BUTTON.ATTACK_LIGHT : 0;
+    case 'EXECUTIONER':
+      return t % EXECUTIONER_EVERY === 0 ? INPUT_BUTTON.ATTACK_HEAVY : 0;
+    case 'TARGET':
+      return 0;
+  }
+}
+
+/**
+ * Whether this launch asked for the sparring ground: `?spar=1`, honoured only in dev and test
+ * builds (`DEBUG_HANDLES`), like `?kit=1`.
+ */
+export function wantsSparring(search: string, allowed = DEBUG_HANDLES): boolean {
+  return allowed && new URLSearchParams(search).get('spar') === '1';
+}

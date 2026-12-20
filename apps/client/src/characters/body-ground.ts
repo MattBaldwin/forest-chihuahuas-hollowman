@@ -1,6 +1,7 @@
 import {
   AnimationClip,
   AnimationMixer,
+  LoopOnce,
   Matrix4,
   type Object3D,
   PropertyBinding,
@@ -69,7 +70,12 @@ export function groundToBody(model: Object3D, clip: AnimationClip): AnimationCli
   );
 
   const mixer = new AnimationMixer(model);
-  mixer.clipAction(clip).play();
+  // Played once and held: a looping action wraps `setTime(duration)` back to the first frame,
+  // which made the last key of every play-once clip the standing pose (#40).
+  const sampled = mixer.clipAction(clip);
+  sampled.setLoop(LoopOnce, 1);
+  sampled.clampWhenFinished = true;
+  sampled.play();
   const toParent = new Matrix4();
   const lift = new Vector3();
   const tracks = clip.tracks.map((track) => {

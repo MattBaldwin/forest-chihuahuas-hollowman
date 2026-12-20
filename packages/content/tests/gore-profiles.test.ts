@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { GoreProfileType, checkGoreProfiles, loadGameContent } from '../src';
+import {
+  GoreProfileType,
+  checkGoreFallback,
+  checkGoreProfiles,
+  goreProfileFor,
+  loadGameContent,
+} from '../src';
 
 const content = loadGameContent();
 
@@ -32,11 +38,24 @@ describe('gore profiles (#40)', () => {
     expect(checkGoreProfiles(profiles)).toEqual([]);
   });
 
+  it('has exactly one fallback profile, used for a creature that names none', () => {
+    expect(profiles.filter((p) => p.fallback).map((p) => p.id)).toEqual(['gore-profile.flesh']);
+    expect(goreProfileFor(content).id).toBe('gore-profile.flesh');
+    expect(goreProfileFor(content, 'gore-profile.unknown').id).toBe('gore-profile.flesh');
+    expect(goreProfileFor(content, 'gore-profile.splinter').id).toBe('gore-profile.splinter');
+    expect(checkGoreFallback(profiles)).toEqual([]);
+    const a = { id: 'gore-profile.a', fallback: false };
+    const b = { id: 'gore-profile.b', fallback: true };
+    expect(checkGoreFallback([a]).map((v) => v.id)).toEqual(['gore-profile.a']);
+    expect(checkGoreFallback([b, { ...a, fallback: true }]).map((v) => v.id)).toEqual([
+      'gore-profile.a',
+    ]);
+    expect(checkGoreFallback([a, b])).toEqual([]);
+  });
+
   it('rejects a bad colour and an unknown part', () => {
     const flesh = content.get(GoreProfileType, 'gore-profile.flesh');
-    expect(() =>
-      GoreProfileType.schema.parse({ ...flesh, bloodColor: 'red' }),
-    ).toThrow();
+    expect(() => GoreProfileType.schema.parse({ ...flesh, bloodColor: 'red' })).toThrow();
     expect(() =>
       GoreProfileType.schema.parse({
         ...flesh,

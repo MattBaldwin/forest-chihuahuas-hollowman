@@ -79,7 +79,15 @@ export class DecalPool {
    * Lay a decal of `radius` m at (x, z), growing in over `growSeconds` after `delay` seconds
    * (a pool spreads; a splat lands at once).
    */
-  add(x: number, z: number, radius: number, color: Color, yaw: number, growSeconds = 0.12, delay = 0): void {
+  add(
+    x: number,
+    z: number,
+    radius: number,
+    color: Color,
+    yaw: number,
+    growSeconds = 0.12,
+    delay = 0,
+  ): void {
     if (!(radius > 0)) return;
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.options.capacity;
@@ -111,7 +119,8 @@ export class DecalPool {
   clear(): void {
     this.data.fill(0);
     this.active = 0;
-    for (let i = 0; i < this.options.capacity; i++) this.mesh.setMatrixAt(i, this.m.makeScale(0, 0, 0));
+    for (let i = 0; i < this.options.capacity; i++)
+      this.mesh.setMatrixAt(i, this.m.makeScale(0, 0, 0));
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 

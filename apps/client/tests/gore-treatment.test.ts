@@ -68,10 +68,13 @@ function everyEvent(): GoreEvent[] {
 const RULES = everyRules();
 const EVENTS = everyEvent();
 
-function forEveryCase(check: (rules: GoreRules, reduce: boolean, e: GoreEvent, t: GoreTreatment) => void) {
+function forEveryCase(
+  check: (rules: GoreRules, reduce: boolean, e: GoreEvent, t: GoreTreatment) => void,
+) {
   for (const rules of RULES)
     for (const reduceGore of [false, true])
-      for (const event of EVENTS) check(rules, reduceGore, event, resolveGoreTreatment(rules, { reduceGore }, event));
+      for (const event of EVENTS)
+        check(rules, reduceGore, event, resolveGoreTreatment(rules, { reduceGore }, event));
 }
 
 /** Graphic gore, as Non-Negotiable #8 means it. */
@@ -108,7 +111,9 @@ describe('resolveGoreTreatment', () => {
     for (const band of AGE_BANDS) {
       const policy = gorePolicyFor(content, band);
       const t = resolveGoreTreatment(policy, { reduceGore: false }, { kind: 'DOWNED' });
-      expect(t.body).toBe(policy.downedTreatment === 'GRAPHIC' ? 'COLLAPSE' : policy.downedTreatment);
+      expect(t.body).toBe(
+        policy.downedTreatment === 'GRAPHIC' ? 'COLLAPSE' : policy.downedTreatment,
+      );
     }
   });
 
@@ -200,7 +205,11 @@ describe('resolveGoreTreatment', () => {
       downedTreatment: 'GRAPHIC',
       sever: [{ location: 'HEAD', part: 'HEAD', minDamageFraction: 0.2, lethalOnly: true }],
     };
-    const hit = (damage: number, lethal: boolean, hitLocation: HitLocation = 'HEAD'): GoreEvent => ({
+    const hit = (
+      damage: number,
+      lethal: boolean,
+      hitLocation: HitLocation = 'HEAD',
+    ): GoreEvent => ({
       kind: 'HIT',
       damage,
       healthMax: 100,
@@ -219,15 +228,19 @@ describe('resolveGoreTreatment', () => {
   it('scales spray with the size of the hit', () => {
     const adult = gorePolicyFor(content, 'ADULT');
     const spray = (damage: number) =>
-      resolveGoreTreatment(adult, { reduceGore: false }, {
-        kind: 'HIT',
-        damage,
-        healthMax: 100,
-        hitLocation: 'TORSO',
-        damageType: 'PHYSICAL',
-        blocked: false,
-        lethal: false,
-      }).spray;
+      resolveGoreTreatment(
+        adult,
+        { reduceGore: false },
+        {
+          kind: 'HIT',
+          damage,
+          healthMax: 100,
+          hitLocation: 'TORSO',
+          damageType: 'PHYSICAL',
+          blocked: false,
+          lethal: false,
+        },
+      ).spray;
     expect(spray(2)).toBeLessThan(spray(10));
     expect(spray(10)).toBeLessThan(spray(20));
     expect(spray(20)).toBe(spray(80));

@@ -72,7 +72,10 @@ export function bakeSkinnedPart(mesh: SkinnedMesh, bone: Bone): BufferGeometry |
     }
     if (tri.length > 0) {
       // Mesh bind space → the bone's bind space.
-      const toBone = new Matrix4().multiplyMatrices(mesh.skeleton.boneInverses[k]!, mesh.bindMatrix);
+      const toBone = new Matrix4().multiplyMatrices(
+        mesh.skeleton.boneInverses[k]!,
+        mesh.bindMatrix,
+      );
       const normalMatrix = new Matrix3().getNormalMatrix(toBone);
       const remap = new Map<number, number>();
       const order: number[] = [];
@@ -95,9 +98,14 @@ export function bakeSkinnedPart(mesh: SkinnedMesh, bone: Bone): BufferGeometry |
         order.forEach((v, i) => {
           for (let c = 0; c < size; c++) out[i * size + c] = attr.getComponent(v, c);
           if (name === 'position') {
-            p.fromArray(out, i * 3).applyMatrix4(toBone).toArray(out, i * 3);
+            p.fromArray(out, i * 3)
+              .applyMatrix4(toBone)
+              .toArray(out, i * 3);
           } else if (name === 'normal') {
-            p.fromArray(out, i * 3).applyMatrix3(normalMatrix).normalize().toArray(out, i * 3);
+            p.fromArray(out, i * 3)
+              .applyMatrix3(normalMatrix)
+              .normalize()
+              .toArray(out, i * 3);
           }
         });
         geometry.setAttribute(name, new BufferAttribute(out, size, attr.normalized));

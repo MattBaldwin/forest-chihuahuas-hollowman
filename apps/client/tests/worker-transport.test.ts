@@ -1,4 +1,5 @@
 import {
+  DEFAULT_APPEARANCE,
   PROTOCOL_VERSION,
   RosterView,
   SnapshotAssembler,
@@ -187,6 +188,34 @@ describe('LocalGameHost', () => {
     });
     host.stop();
     host.update(); // no-op once stopped
+  });
+  it('spawns the sparring ground (#40): scripted fighters that the sim lets fight', async () => {
+    const sent: ServerMessage[] = [];
+    let now = 0;
+    const host = new LocalGameHost(
+      {
+        ...options,
+        bots: 0,
+        sparring: { teenAppearance: { ...DEFAULT_APPEARANCE, ageBand: 'TEEN' } },
+      },
+      (m) => sent.push(m),
+      () => now,
+    );
+    await host.start(simModule, false);
+    const kinds = () =>
+      Object.values(decodeAll(sent).at(-1)!.entities)
+        .map((e) => e.kind)
+        .sort();
+    // The player, the sparring teen, and the duelist, target and executioner.
+    expect(kinds()).toEqual(['ENEMY', 'ENEMY', 'ENEMY', 'PLAYER', 'PLAYER']);
+    // Within a few seconds the scripted fighters have attacked (the sim decides what lands).
+    for (let i = 0; i < 100; i++) {
+      now += 50;
+      host.update();
+    }
+    const events = sent.flatMap((m) => (m.type === 'EVENTS' ? m.events : []));
+    expect(events.some((e) => e.type === 'ATTACK_STARTED')).toBe(true);
+    host.stop();
   });
 });
 

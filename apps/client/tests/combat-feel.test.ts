@@ -111,8 +111,8 @@ describe('combat settings (#40)', () => {
     expect(DEFAULT_SETTINGS.impactEffects).toBe('FULL');
     const saved = JSON.stringify({ ...DEFAULT_SETTINGS, reduceGore: true, impactEffects: 'OFF' });
     expect(parseSettings(saved)).toMatchObject({ reduceGore: true, impactEffects: 'OFF' });
-    expect(parseSettings(JSON.stringify({ impactEffects: 'LOUD', reduceGore: 'yes' }))).toMatchObject(
-      { reduceGore: false, impactEffects: 'FULL' },
-    );
+    expect(
+      parseSettings(JSON.stringify({ impactEffects: 'LOUD', reduceGore: 'yes' })),
+    ).toMatchObject({ reduceGore: false, impactEffects: 'FULL' });
   });
 });

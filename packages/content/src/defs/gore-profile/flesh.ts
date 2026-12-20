@@ -3,7 +3,7 @@ import GoreProfileType from '../../types/gore-profile';
 /**
  * Flesh: the Hollowed and other once-human minions (art direction: full blood, dismemberment,
  * graphic death). The blood is the palette's blood token, darkened for the night grade.
- * Until enemies name their profile (#44), every enemy uses this one.
+ * The fallback: until enemies name their profile (#44), every enemy uses this one.
  */
 export default GoreProfileType.define({
   id: 'gore-profile.flesh',
@@ -19,4 +19,5 @@ export default GoreProfileType.define({
   ],
   deathTreatment: 'GRAPHIC',
   downedTreatment: 'GRAPHIC',
+  fallback: true,
 });

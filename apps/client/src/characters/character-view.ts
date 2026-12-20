@@ -1,5 +1,4 @@
-import type {
-  Vector3} from 'three';
+import type { Vector3 } from 'three';
 import {
   type AnimationAction,
   AnimationMixer,
@@ -11,7 +10,7 @@ import {
   type Material,
   Mesh,
   type Object3D,
-  PropertyBinding
+  PropertyBinding,
 } from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { deriveClip } from './crouch-clip';
@@ -125,6 +124,10 @@ export class CharacterView {
   private readonly bodyContact: boolean[] = [];
   /** The combat clip playing or fading out (index), or -1. */
   private combatIndex = -1;
+  /** Per combat clip: an attack, whose length `ATTACK_STARTED` gives. */
+  private readonly attackClip: boolean[] = [];
+  /** An attack length that arrived before its attack started (ms; 0 for none). */
+  private pendingLengthMs = 0;
   /** The clip the current action asked for (index), or -1. */
   private wantedIndex = -1;
   private combatWeight = 0;
@@ -214,17 +217,22 @@ export class CharacterView {
         this.combatActions.push(action);
         const source = rig.combatClips?.[clip].clip ?? '';
         this.bodyContact.push(rig.animations?.bodyContact?.includes(source) ?? false);
+        this.attackClip.push(clip === 'attackLight' || clip === 'attackHeavy');
       }
     }
   }
 
   /**
    * The current attack lasts `ms` (wind-up, active and recovery, from `ATTACK_STARTED`): fit its
-   * clip to that length.
+   * clip to that length. The event can arrive before the snapshot (or prediction) starts the
+   * attack, so a length with no attack playing is kept for the next one.
    */
   setActionLength(ms: number): void {
     const i = this.wantedIndex;
-    if (i < 0 || i === this.flinchIndex) return;
+    if (i < 0 || !this.attackClip[i]) {
+      this.pendingLengthMs = ms;
+      return;
+    }
     const action = this.combatActions[i]!;
     action.setEffectiveTimeScale(fitRate(action.getClip().duration, ms));
   }
@@ -256,6 +264,17 @@ export class CharacterView {
     return bone.getWorldPosition(out);
   }
 
+  /** Restore every severed bone (the fighter got up again: a revive or a respawn). */
+  unsever(): void {
+    for (const bone of this.severed) bone.scale.setScalar(1);
+    this.severed.length = 0;
+  }
+
+  /** The skinned model (combat presentation cuts severed pieces from it). */
+  get body(): Object3D {
+    return this.model;
+  }
+
   /** Whether a bone has been severed. */
   isSevered(boneName: string): boolean {
     const name = PropertyBinding.sanitizeNodeName(boneName);
@@ -283,6 +302,11 @@ export class CharacterView {
       if (!(node instanceof Mesh)) return;
       const list = node.material as Material | Material[];
       for (const m of Array.isArray(list) ? list : [list]) {
+        // The material's own look, kept the first time it fades (hair cards can be see-through).
+        if (m.userData.fchOpacity === undefined) {
+          m.userData.fchOpacity = m.opacity;
+          m.userData.fchTransparent = m.transparent;
+        }
         if (crossed) {
           m.transparent = o < 1 || m.userData.fchTransparent === true;
           m.needsUpdate = true;
@@ -300,6 +324,16 @@ export class CharacterView {
   setAppearance(appearance: Appearance): void {
     const s = applyAppearance(this.model, appearance, this.rig.appearance);
     this.model.scale.set(this.rig.scale * s.x, this.rig.scale * s.y, this.rig.scale * s.z);
+  }
+
+  /** The combat clip playing and its weight (for debugging and tests). */
+  get combatLayer(): { clip: CombatClip | null; weight: number; time: number } {
+    const i = this.combatIndex;
+    return {
+      clip: i >= 0 ? COMBAT_CLIPS[i]! : null,
+      weight: this.combatWeight,
+      time: i >= 0 ? this.combatActions[i]!.time : 0,
+    };
   }
 
   /** Current blended weights (for debugging and tests). */
@@ -444,6 +478,10 @@ export class CharacterView {
         const action = this.combatActions[wanted]!;
         action.reset();
         action.setEffectiveTimeScale(1);
+        if (this.attackClip[wanted] && this.pendingLengthMs > 0) {
+          action.setEffectiveTimeScale(fitRate(action.getClip().duration, this.pendingLengthMs));
+        }
+        this.pendingLengthMs = 0;
         action.enabled = true;
         this.combatIndex = wanted;
       }

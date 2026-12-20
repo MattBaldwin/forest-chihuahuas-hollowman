@@ -5,10 +5,7 @@ import {
   normalizeGameCode,
 } from '@fch/protocol';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import {
-  IMPACT_EFFECT_LEVELS,
-  type ImpactEffectLevel,
-} from '../../combat-fx/impact-feel';
+import { IMPACT_EFFECT_LEVELS, type ImpactEffectLevel } from '../../combat-fx/impact-feel';
 import { QUALITY_LEVELS, type QualityLevel } from '../../engine/quality';
 import { benchUrl } from '../../engine/perf/bench-url';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';

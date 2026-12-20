@@ -44,6 +44,21 @@ export function checkGoreProfiles(defs: readonly GoreProfileFields[]): RuleViola
   return out;
 }
 
+/** Exactly one profile is the fallback, for a creature that names none. */
+export function checkGoreFallback(
+  defs: readonly { id: string; fallback: boolean }[],
+): RuleViolation[] {
+  if (defs.length === 0) return [];
+  const fallbacks = defs.filter((d) => d.fallback);
+  if (fallbacks.length === 1) return [];
+  const blamed = fallbacks.length === 0 ? defs.slice(0, 1) : fallbacks.slice(1);
+  return blamed.map((def) => ({
+    id: def.id,
+    path: ['fallback'],
+    message: 'exactly one gore profile must be the fallback',
+  }));
+}
+
 /**
  * How violence is shown on a creature (#40, art direction → Gore rules): an enemy's blood, what
  * can be severed, and how it goes down and dies. Enemies point at one (`enemy.goreProfile`, #44);
@@ -64,8 +79,28 @@ const GoreProfileType = defineContentType(
     sever: z.array(SeverRule).default([]),
     deathTreatment: DeathTreatment,
     downedTreatment: DeathTreatment,
+    /**
+     * The profile for a creature that names none (every enemy, until enemies carry
+     * `goreProfile`, #44). Exactly one profile is the fallback.
+     */
+    fallback: z.boolean().default(false),
   }),
-  { check: checkGoreProfiles },
+  { check: (defs) => [...checkGoreProfiles(defs), ...checkGoreFallback(defs)] },
 );
 export default GoreProfileType;
 export type GoreProfileDef = ContentOf<typeof GoreProfileType>;
+
+/**
+ * The gore profile `id` names, or the fallback profile when `id` is absent or unknown: a creature
+ * always has rules to follow.
+ */
+export function goreProfileFor(
+  content: { all(type: typeof GoreProfileType): GoreProfileDef[] },
+  id?: string,
+): GoreProfileDef {
+  const all = content.all(GoreProfileType);
+  const found =
+    (id !== undefined ? all.find((p) => p.id === id) : undefined) ?? all.find((p) => p.fallback);
+  if (!found) throw new Error('No fallback gore profile');
+  return found;
+}

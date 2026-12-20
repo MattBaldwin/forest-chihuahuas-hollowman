@@ -1,4 +1,4 @@
-import type { BodyFrame } from '@fch/protocol';
+import type { BodyFrame, HitLocation } from '@fch/protocol';
 import type { SeverablePart } from '@fch/content';
 import type { RigAppearance } from './appearance';
 import type { CombatClip } from './combat-pose';
@@ -42,6 +42,8 @@ export interface CharacterRig {
    * both, and the hit picks one.
    */
   severBones?: Readonly<Record<SeverablePart, readonly string[]>>;
+  /** The bone a hit at each location lands on: where blood and sparks come from (#40). */
+  hitBones?: Readonly<Record<HitLocation, string>>;
   /**
    * Where the clips come from when the model has none of its own: another GLB on a skeleton
    * with the same bone names, bound in the same pose. Its clips are retargeted onto this model
@@ -206,6 +208,12 @@ const PLAYER_SEVER_BONES: NonNullable<CharacterRig['severBones']> = {
   HEAD: ['Head'],
   ARM: ['UpperArm.L', 'UpperArm.R'],
   LEG: ['LowerLeg.L', 'LowerLeg.R'],
+};
+
+const PLAYER_HIT_BONES: NonNullable<CharacterRig['hitBones']> = {
+  HEAD: 'Head',
+  TORSO: 'Chest',
+  LEGS: 'UpperLeg.R',
 };
 
 const PLAYER_ANIMATIONS: NonNullable<CharacterRig['animations']> = {
@@ -396,6 +404,7 @@ export const MALE_RIG: CharacterRig = {
   clips: PLAYER_CLIPS,
   combatClips: PLAYER_COMBAT_CLIPS,
   severBones: PLAYER_SEVER_BONES,
+  hitBones: PLAYER_HIT_BONES,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
   feet: PLAYER_FEET,
@@ -418,6 +427,7 @@ export const FEMALE_RIG: CharacterRig = {
   clips: PLAYER_CLIPS,
   combatClips: PLAYER_COMBAT_CLIPS,
   severBones: PLAYER_SEVER_BONES,
+  hitBones: PLAYER_HIT_BONES,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
   feet: PLAYER_FEET,

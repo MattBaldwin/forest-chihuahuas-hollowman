@@ -23,7 +23,9 @@ export {
   default as GoreProfileType,
   SEVERABLE_PARTS,
   SeverRule,
+  checkGoreFallback,
   checkGoreProfiles,
+  goreProfileFor,
   type GoreProfileDef,
   type SeverablePart,
 } from './types/gore-profile';

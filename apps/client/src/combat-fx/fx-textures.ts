@@ -42,7 +42,11 @@ function lcg(seed: number): () => number {
 }
 
 /** Smooth value noise on a periodic grid (for ragged edges and surface relief). */
-function valueNoise(size: number, cells: number, rand: () => number): (x: number, y: number) => number {
+function valueNoise(
+  size: number,
+  cells: number,
+  rand: () => number,
+): (x: number, y: number) => number {
   const grid = Array.from({ length: cells * cells }, () => rand());
   const at = (i: number, j: number) => grid[((j + cells) % cells) * cells + ((i + cells) % cells)]!;
   return (x, y) => {
