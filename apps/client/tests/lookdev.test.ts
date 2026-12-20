@@ -21,13 +21,13 @@ import {
   createChihuahua,
   createDeadfall,
   createGround,
-  createHollowman,
   createPines,
   createStream,
   createTent,
   groundHeight,
   STREAM_LEVEL,
 } from '../src/lookdev/stand-ins';
+import { createHollowman } from '../src/lookdev/hollowman';
 
 function heightOf(o: Group): number {
   o.updateMatrixWorld(true);
@@ -57,10 +57,11 @@ describe('look-dev stand-ins', () => {
     expect(createDeadfall().children.length).toBeGreaterThan(20);
   });
 
-  it('matches the design silhouettes: a ~2.6 m Hollowman and a small chihuahua with glowing eyes', () => {
+  it('matches the design silhouettes: a towering Hollowman and a small chihuahua with glowing eyes', () => {
     const h = createHollowman();
-    expect(heightOf(h.root)).toBeGreaterThan(2.4);
-    expect(heightOf(h.root)).toBeLessThan(2.8);
+    // #137: about 2.6–3 m even in his stoop, noticeably taller than any player.
+    expect(heightOf(h.root)).toBeGreaterThan(2.6);
+    expect(heightOf(h.root)).toBeLessThanOrEqual(3);
     expect(h.eyes.color.g).toBeGreaterThan(1); // HDR: the eyes bloom
     // The eyes are his only light: nothing else on him is bright enough to bloom.
     const bright = new Set<unknown>();
@@ -68,7 +69,7 @@ describe('look-dev stand-ins', () => {
       const m = (o as { material?: { color?: { r: number; g: number; b: number } } }).material;
       if (m?.color && Math.max(m.color.r, m.color.g, m.color.b) > 0.85) bright.add(m);
     });
-    expect([...bright]).toEqual([h.eyes]);
+    expect(new Set(bright)).toEqual(new Set([h.eyes, h.deepEyes]));
     const c = createChihuahua();
     // Real-life size (bible): 20–25 cm at the shoulder, ears included well under half a metre.
     c.root.updateMatrixWorld(true);

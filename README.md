@@ -63,6 +63,11 @@ the panel. `?shot=wide|fire|hollowman|flashlight` frames the reference shots. Wi
 running, `pnpm --filter @fch/client lookdev:shots` re-captures them into `docs/screenshots/lookdev/`.
 The scene is excluded from production builds.
 
+`/lookdev?clip=hollowman` plays the Hollowman look-dev clip (#137): his stop-motion creep,
+head and eye tracking, and presence (fog, mist, a guttering fire). With ffmpeg installed,
+`pnpm --filter @fch/tools-demo-video hollowman-clip` renders it with placeholder sound, and
+writes the review stills and clip into `docs/screenshots/lookdev/`.
+
 ### Prototype demo video (dev only)
 
 `pnpm demo:video` renders the 90-second prototype demo video and a 10-second vertical cut into

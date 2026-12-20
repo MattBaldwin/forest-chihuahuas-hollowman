@@ -18,6 +18,10 @@ export class HeightFog {
     hfFireRadius: { value: 8 },
     hfFireTint: { value: 0.6 },
     hfFireColor: { value: new Color() },
+    /** A creature's presence (#137): a sphere of thicker fog around it. Density 0 = none. */
+    hfPresencePos: { value: new Vector3() },
+    hfPresenceRadius: { value: 1 },
+    hfPresenceDensity: { value: 0 },
   };
   private readonly patched = new WeakSet<Material>();
 
@@ -39,6 +43,16 @@ export class HeightFog {
     u.hfFireTint.value = f.fireTint * fireStrength;
     const { r, g, b } = kelvinToRgb(look.fire.kelvin);
     u.hfFireColor.value.setRGB(r, g, b).multiplyScalar(f.brightness * 1.6);
+  }
+
+  /**
+   * Thicken the fog in a sphere around a creature (`presence` content: `fogDensity` per metre
+   * of view ray inside `fogRadius`). Pass density 0 to clear it.
+   */
+  setPresence(center: Vector3, radius: number, density: number): void {
+    this.uniforms.hfPresencePos.value.copy(center);
+    this.uniforms.hfPresenceRadius.value = radius;
+    this.uniforms.hfPresenceDensity.value = density;
   }
 
   /** Patch every material under `root` (idempotent). */
@@ -91,6 +105,19 @@ const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>
   uniform float hfFireRadius;
   uniform float hfFireTint;
   uniform vec3 hfFireColor;
+  uniform vec3 hfPresencePos;
+  uniform float hfPresenceRadius;
+  uniform float hfPresenceDensity;
+  // Length of the first 'len' metres of the view ray that lie inside the presence sphere.
+  float hfPresenceChord( vec3 ro, vec3 rd, float len ) {
+    vec3 oc = ro - hfPresencePos;
+    float b = dot( oc, rd );
+    float c = dot( oc, oc ) - hfPresenceRadius * hfPresenceRadius;
+    float h = b * b - c;
+    if ( h <= 0.0 ) return 0.0;
+    h = sqrt( h );
+    return max( min( -b + h, len ) - max( -b - h, 0.0 ), 0.0 );
+  }
   float hfFireWeight( vec3 p ) {
     return 1.0 - smoothstep( hfFireRadius * 0.35, hfFireRadius, distance( p.xz, hfFirePos.xz ) );
   }
@@ -105,8 +132,17 @@ const HF_FRAGMENT = /* glsl */ `#ifdef USE_FOG
   float hfDy = hfRay.y * hfFalloff;
   float hfShape = abs( hfDy ) > 1e-3 ? ( 1.0 - exp( -hfDy ) ) / hfDy : 1.0;
   float hfAmount = hfDist * exp( -hfFalloff * hfY0 ) * hfShape;
+  // A creature's presence: extra fog along the part of the ray inside its sphere, heaviest
+  // low down, where the moonlit mist pools.
+  float hfPresence = 0.0;
+  if ( hfPresenceDensity > 0.0 && hfDist > 1e-3 ) {
+    vec3 hfDir = hfRay / hfDist;
+    float hfChord = hfPresenceChord( cameraPosition, hfDir, hfDist );
+    float hfMidY = max( vHfWorld.y - hfBaseHeight, 0.0 );
+    hfPresence = hfPresenceDensity * hfChord * exp( -0.35 * hfMidY );
+  }
   #ifdef FOG_EXP2
-    float fogFactor = 1.0 - exp( -fogDensity * hfAmount );
+    float fogFactor = 1.0 - exp( -fogDensity * hfAmount - hfPresence );
   #else
     float fogFactor = smoothstep( fogNear, fogFar, hfDist );
   #endif

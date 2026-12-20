@@ -8,7 +8,8 @@
     "video": "tsx src/main.ts",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "hollowman-clip": "tsx src/hollowman-clip.ts"
   },
   "dependencies": {
     "@fch/shared": "workspace:*"
