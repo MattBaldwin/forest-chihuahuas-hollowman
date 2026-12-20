@@ -55,6 +55,7 @@ export function createGameServer(config: ServerConfig, logger: Logger): GameServ
     report.overBudget
       ? simLog.warn(report, 'room tick over budget')
       : simLog.info(report, 'room tick time');
+  GameRoom.createdReporter = (report) => simLog.info(report, 'room created');
   // Colyseus defaults to `Access-Control-Allow-Origin: *`; only echo allowed origins instead.
   delete (matchMaker.controller.DEFAULT_CORS_HEADERS as Record<string, string>)[
     'Access-Control-Allow-Origin'
