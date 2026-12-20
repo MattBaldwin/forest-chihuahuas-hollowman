@@ -6,13 +6,15 @@ test.use({ ...iPhone, viewport: { width: 390, height: 664 } });
 test.setTimeout(240_000);
 
 const VARIANTS = [
-  'quality=low',
   'quality=medium',
-  'quality=medium&nopost',
-  'quality=medium&nolut',
-  'quality=medium&noshadows',
-  'quality=medium&nofog',
-  'quality=high',
+  'quality=medium&x215=nobloom',
+  'quality=medium&x215=nomsaa',
+  'quality=medium&x215=noca',
+  'quality=medium&x215=rgba8',
+  'quality=medium&x215=nobloom,nomsaa',
+  'quality=low&x215=bloom',
+  'quality=low&x215=msaa',
+  'quality=low&x215=ca',
 ];
 
 for (const v of VARIANTS) {

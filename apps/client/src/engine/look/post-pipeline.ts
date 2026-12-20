@@ -17,6 +17,7 @@ import {
 import {
   type Camera,
   FloatType,
+  UnsignedByteType,
   NoToneMapping,
   type Scene,
   Vector2,
@@ -81,12 +82,20 @@ export class PostPipeline {
     quality: Partial<PostQuality> = {},
   ) {
     const q = { ...FULL_POST, ...quality };
+    // #215 bisect experiment (temporary).
+    const x215 = typeof location === 'undefined' ? [] : (new URLSearchParams(location.search).get('x215') ?? '').split(',');
+    if (x215.includes('nobloom')) q.bloom = false;
+    if (x215.includes('bloom')) q.bloom = true;
+    if (x215.includes('nomsaa')) q.msaaSamples = 0;
+    if (x215.includes('msaa')) q.msaaSamples = 4;
+    if (x215.includes('noca')) q.chromaticAberration = false;
+    if (x215.includes('ca')) q.chromaticAberration = true;
     this.renderer = renderer;
     renderer.toneMapping = NoToneMapping;
     // The composer reads the context's attributes, which are null while the context is lost.
     keepContextAttributes(renderer);
     this.caps = readGlCaps(renderer);
-    const type = frameBufferType(this.caps);
+    const type = x215.includes('rgba8') ? UnsignedByteType : frameBufferType(this.caps);
     const samples = msaaSamples(q.msaaSamples, this.caps);
     this.composer = new EffectComposer(renderer, { frameBufferType: type, multisampling: samples });
     chosenFormats.set('post.target', `${typeName(type)}×${samples}`);
