@@ -20,7 +20,7 @@ import {
 } from 'react';
 import { gameContent } from '../../../content';
 import { dispatchIntent, useGameState, type ClientGameState } from '../../../state/game-store';
-import { Icon, SLOT_ICON, itemIcon } from './icons';
+import { Icon, ItemIcon, SLOT_ICON } from './icons';
 import {
   CATEGORY_LABEL,
   DOLL_COLUMNS,
@@ -722,7 +722,7 @@ function SlotCell({
     >
       {stack ? (
         <>
-          <Icon name={itemIcon(def)} size={34} className={styles.itemIcon} />
+          <ItemIcon def={def} size={34} className={styles.itemIcon} />
           {showName && <span className={styles.itemName}>{name}</span>}
           {stack.count > 1 && <span className={styles.count}>{stack.count}</span>}
         </>
@@ -793,7 +793,7 @@ function ItemCard({ source, equipment }: { source: ItemSource; equipment: Equipm
   return (
     <div className={styles.card} style={rarityStyle(def)} data-testid="item-card">
       <div className={styles.cardHead}>
-        <Icon name={itemIcon(def)} size={30} className={styles.cardIcon} />
+        <ItemIcon def={def} size={30} className={styles.cardIcon} />
         <div>
           <div className={styles.cardName}>{name}</div>
           <div className={styles.cardKind}>
@@ -876,7 +876,7 @@ function DragGhost({ source, x, y }: { source: ItemSource; x: number; y: number 
       aria-hidden="true"
       data-testid="drag-ghost"
     >
-      <Icon name={itemIcon(def)} size={34} />
+      <ItemIcon def={def} size={34} />
       {source.stack.count > 1 && <span className={styles.count}>{source.stack.count}</span>}
     </div>
   );

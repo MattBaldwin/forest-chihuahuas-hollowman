@@ -13,6 +13,7 @@ export * from './intent';
 export * from './inventory';
 export * from './lobby';
 export * from './messages';
+export * from './progression';
 export * from './snapshot';
 export * from './rooms';
 export * from './wire';

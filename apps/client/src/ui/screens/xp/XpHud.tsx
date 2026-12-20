@@ -1,0 +1,139 @@
+import { levelProgress, type ProgressionState } from '@fch/protocol';
+import { useEffect, useMemo, useState } from 'react';
+import { gameContent } from '../../../content';
+import { useGameState, type XpGainView } from '../../../state/game-store';
+import { useViewState } from '../../../state/view-store';
+import styles from './XpHud.module.css';
+import { gainLabel, gainNote, perkLines, xpDetail, xpLine } from './xp-labels';
+
+/** The HUD is quiet until it matters (art direction → HUD): the bar fades after this long. */
+export const XP_QUIET_MS = 4000;
+/** How long the level-up banner stays up. */
+export const LEVEL_UP_MS = 3600;
+
+/**
+ * The local player's level and XP bar (bottom left, with the vitals), the XP each award gave,
+ * and a level-up banner (#43). Display only: everything comes from the authority's `XP_CHANGED`.
+ */
+export function XpHud() {
+  const progression = useGameState((s) => s.progression);
+  const gain = useGameState((s) => s.lastXpGain);
+  const inventoryOpen = useViewState((s) => s.inventoryOpen);
+  const awake = useAwake(gain?.seq ?? 0);
+  if (!progression) return null;
+  return <XpHudView progression={progression} gain={gain} shown={awake || inventoryOpen} />;
+}
+
+export interface XpHudViewProps {
+  progression: ProgressionState;
+  /** The newest award, if any. */
+  gain: XpGainView | null;
+  /** Whether the bar (and the award note) shows, or has faded out. */
+  shown: boolean;
+}
+
+/** The XP HUD from its inputs (the store-free part, for tests and captures). */
+export function XpHudView({ progression, gain, shown }: XpHudViewProps) {
+  const fill = levelProgress(progression);
+  return (
+    <>
+      <div
+        className={styles.xp}
+        data-testid="xp-bar"
+        data-level={progression.level}
+        data-shown={shown ? 'true' : 'false'}
+        aria-label={`Level ${progression.level}, ${xpDetail(progression)}`}
+        title={xpDetail(progression)}
+        role="group"
+      >
+        <div className={styles.row}>
+          <span className={styles.level} data-testid="xp-level">
+            Level {progression.level}
+          </span>
+          <span className={styles.amount} data-testid="xp-amount">
+            {xpLine(progression)}
+          </span>
+        </div>
+        <div
+          className={styles.track}
+          role="progressbar"
+          aria-label="Experience to next level"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(fill * 100)}
+        >
+          <div className={styles.fill} style={{ transform: `scaleX(${fill})` }} />
+        </div>
+        {gain && shown && <GainNote key={gain.seq} gain={gain} />}
+      </div>
+      {gain && gain.levelsGained > 0 && <LevelUp key={gain.seq} gain={gain} />}
+    </>
+  );
+}
+
+function GainNote({ gain }: { gain: XpGainView }) {
+  const note = gainNote(gain);
+  return (
+    <div className={styles.gain} data-testid="xp-gain" role="status">
+      <span className={styles.gainAmount}>{gainLabel(gain)}</span>
+      {note && (
+        <span className={styles.gainNote} data-bonus={gain.multiplier > 1 ? 'true' : 'false'}>
+          {note}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function LevelUp({ gain }: { gain: XpGainView }) {
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setDone(true), LEVEL_UP_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const perks = useMemo(
+    () => perkLines(gameContent(), gain.level, gain.levelsGained),
+    [gain.level, gain.levelsGained],
+  );
+  if (done) return null;
+  return (
+    <div className={styles.levelUp} data-testid="level-up" role="status" aria-live="polite">
+      <div className={styles.eyebrow}>Level up</div>
+      <div className={styles.levelTitle}>Level {gain.level}</div>
+      {perks.length > 0 && (
+        <ul className={styles.perks}>
+          {perks.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Whether the bar is showing: for `XP_QUIET_MS` after each award (`seq` changes) and after any
+ * key press or touch, then it fades out.
+ */
+function useAwake(seq: number): boolean {
+  const [wokeAt, setWokeAt] = useState(() => Date.now());
+  const [awake, setAwake] = useState(true);
+  useEffect(() => {
+    setWokeAt(Date.now());
+  }, [seq]);
+  useEffect(() => {
+    const wake = () => setWokeAt(Date.now());
+    window.addEventListener('keydown', wake);
+    window.addEventListener('touchstart', wake, { passive: true });
+    return () => {
+      window.removeEventListener('keydown', wake);
+      window.removeEventListener('touchstart', wake);
+    };
+  }, []);
+  useEffect(() => {
+    setAwake(true);
+    const t = setTimeout(() => setAwake(false), XP_QUIET_MS);
+    return () => clearTimeout(t);
+  }, [wokeAt]);
+  return awake;
+}
