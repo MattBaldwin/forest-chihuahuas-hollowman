@@ -56,6 +56,13 @@ export class LocalPrediction {
   snaps = 0;
   /** The first reconcile places the player; it is not a correction to smooth. */
   private placed = false;
+  /** What `render` returns, reused every frame. */
+  private readonly out: LocalRenderState = {
+    transform: { x: 0, y: 0, z: 0, yaw: 0 },
+    mode: 'IDLE',
+    speed: 0,
+    vy: 0,
+  };
 
   constructor(predictor: PredictorLike) {
     this.predictor = predictor;
@@ -101,7 +108,8 @@ export class LocalPrediction {
 
   /**
    * The position to draw: between the last two predicted ticks at `alpha` (0..1), plus the
-   * decaying correction offset. `dt` is the frame time in seconds.
+   * decaying correction offset. `dt` is the frame time in seconds. The result is reused by the
+   * next call (copy it to keep it).
    */
   render(alpha: number, dt: number): LocalRenderState {
     const decay = Math.exp(-Math.max(0, dt) / SMOOTHING_SECONDS);
@@ -111,17 +119,15 @@ export class LocalPrediction {
     const a = this.previous;
     const b = this.current;
     const t = Math.min(Math.max(alpha, 0), 1);
-    return {
-      transform: {
-        x: a.x + (b.x - a.x) * t + this.offset.x,
-        y: a.y + (b.y - a.y) * t + this.offset.y,
-        z: a.z + (b.z - a.z) * t + this.offset.z,
-        yaw: lerpAngle(a.yaw, b.yaw, t),
-      },
-      mode: b.grounded ? b.mode : 'AIRBORNE',
-      speed: Math.hypot(b.vx, b.vz),
-      vy: b.vy,
-    };
+    const out = this.out;
+    out.transform.x = a.x + (b.x - a.x) * t + this.offset.x;
+    out.transform.y = a.y + (b.y - a.y) * t + this.offset.y;
+    out.transform.z = a.z + (b.z - a.z) * t + this.offset.z;
+    out.transform.yaw = lerpAngle(a.yaw, b.yaw, t);
+    out.mode = b.grounded ? b.mode : 'AIRBORNE';
+    out.speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
+    out.vy = b.vy;
+    return out;
   }
 
   /** Current visual correction still being smoothed away (metres). */

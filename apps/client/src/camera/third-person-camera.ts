@@ -1,14 +1,7 @@
-import { type Object3D, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { type Object3D, PerspectiveCamera } from 'three';
 import { damp } from '@fch/shared';
-import {
-  collideDistance,
-  desiredCameraPosition,
-  lookDirection,
-  probeRing,
-  shoulderPoint,
-  smoothDistance,
-  type Vec3,
-} from './camera-rig';
+import { type CameraCollider, MeshCameraCollider } from './camera-collider';
+import { smoothDistance, type Vec3 } from './camera-rig';
 
 /** Camera tunables (agent-chosen starting values). */
 export interface CameraConfig {
@@ -60,28 +53,40 @@ export interface CameraInput {
 }
 
 /**
- * Over-the-shoulder camera with smoothing, aim mode, shoulder swap and
- * collision against `collidables` (sphere-cast approximated by a ray bundle).
+ * Over-the-shoulder camera with smoothing, aim mode, shoulder swap and collision. Collision is a
+ * sphere swept through a `CameraCollider`: in game, the local predictor's Rapier world
+ * (`PhysicsCameraCollider`). The math follows `camera-rig.ts` but works on scalars, so a frame
+ * allocates nothing.
  */
 export class ThirdPersonCamera {
   readonly camera: PerspectiveCamera;
   readonly config: CameraConfig;
-  private readonly raycaster = new Raycaster();
-  private collidables: Object3D[] = [];
+  private collider: CameraCollider | null = null;
   private currentDistance: number;
   private aimBlend = 0;
   private shoulderBlend = 1;
-  private readonly tmpOrigin = new Vector3();
-  private readonly tmpDir = new Vector3();
+  /** The position `update` returns; reused every frame (copy it to keep it). */
+  private readonly result: Vec3 = { x: 0, y: 0, z: 0 };
 
   constructor(config: CameraConfig = DEFAULT_CAMERA, far = 300) {
     this.config = config;
     this.camera = new PerspectiveCamera(config.fov, 1, 0.05, far);
+    // Yaw, then pitch, no roll: what lookAt along the view direction gives, set directly.
+    this.camera.rotation.order = 'YXZ';
     this.currentDistance = config.distance;
   }
 
+  /** Collide with this (null: nothing). */
+  setCollider(collider: CameraCollider | null): void {
+    this.collider = collider;
+  }
+
+  /**
+   * Collide with these meshes through Three.js raycasts (`MeshCameraCollider`). For scenes
+   * without a physics world; in game use `setCollider` with the predictor's world.
+   */
   setCollidables(objects: Object3D[]): void {
-    this.collidables = objects;
+    this.collider = objects.length ? new MeshCameraCollider(objects) : null;
   }
 
   setAspect(aspect: number): void {
@@ -89,20 +94,13 @@ export class ThirdPersonCamera {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Nearest hit distance along a ray against the collidables, or null. */
-  castRay = (origin: Vec3, dir: Vec3, maxDist: number): number | null => {
-    this.raycaster.set(
-      this.tmpOrigin.set(origin.x, origin.y, origin.z),
-      this.tmpDir.set(dir.x, dir.y, dir.z),
-    );
-    this.raycaster.far = maxDist;
-    const hit = this.raycaster.intersectObjects(this.collidables, true)[0];
-    return hit ? hit.distance : null;
-  };
-
-  /** Update the camera for this frame. Returns the final camera position. */
-  update(input: CameraInput, dt: number): Vec3 {
+  /**
+   * Update the camera for this frame. Returns the final camera position (an object reused every
+   * frame).
+   */
+  update(input: CameraInput, dt: number): Readonly<Vec3> {
     const c = this.config;
+    const collider = this.collider;
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);
     this.shoulderBlend = damp(this.shoulderBlend, input.side, c.shoulderRate, dt);
     const distance = c.distance + (c.aimDistance - c.distance) * this.aimBlend;
@@ -113,53 +111,79 @@ export class ThirdPersonCamera {
       this.camera.updateProjectionMatrix();
     }
 
-    const pivot = { x: input.focus.x, y: input.focus.y + c.pivotHeight, z: input.focus.z };
-    const shoulder = shoulderMag * this.shoulderBlend;
-    const desired = desiredCameraPosition(pivot, input.yaw, input.pitch, { distance, shoulder });
+    // Pivot above the feet; right vector and look direction (see camera-rig.ts).
+    const px = input.focus.x;
+    const py = input.focus.y + c.pivotHeight;
+    const pz = input.focus.z;
+    const sinYaw = Math.sin(input.yaw);
+    const cosYaw = Math.cos(input.yaw);
+    const cosPitch = Math.cos(input.pitch);
+    const rx = cosYaw;
+    const rz = -sinYaw;
+    const lx = -sinYaw * cosPitch;
+    const ly = Math.sin(input.pitch);
+    const lz = -cosYaw * cosPitch;
 
-    // Cast from the pivot (inside the character, always clear) to the desired position.
-    // First the shoulder offset, then the boom, so walls beside the player also pull the camera in.
-    const sp = shoulderPoint(pivot, input.yaw, shoulder);
-    const sideAllowed = collideDistance(pivot, sp, this.castRay, c.collisionRadius, 0);
+    // Sweep from the pivot (inside the character, always clear) out to the shoulder first, then
+    // back along the boom, so walls beside the player also pull the camera in.
+    const shoulder = shoulderMag * this.shoulderBlend;
+    const side = Math.sign(shoulder);
     const sideLen = Math.abs(shoulder);
-    const sideT = sideLen > 1e-6 ? sideAllowed / sideLen : 0;
-    const start = {
-      x: pivot.x + (sp.x - pivot.x) * sideT,
-      y: pivot.y,
-      z: pivot.z + (sp.z - pivot.z) * sideT,
-    };
-    const boomDir = { x: desired.x - sp.x, y: desired.y - sp.y, z: desired.z - sp.z };
-    const end = { x: start.x + boomDir.x, y: start.y + boomDir.y, z: start.z + boomDir.z };
-    const dir = lookDirection(input.yaw, input.pitch);
-    const allowed = collideDistance(
-      start,
-      end,
-      this.castRay,
-      c.collisionRadius,
-      c.minDistance,
-      probeRing({ x: -dir.x, y: -dir.y, z: -dir.z }, c.collisionRadius * 0.8),
-    );
+    let sideAllowed = sideLen;
+    if (collider && sideLen > 1e-6) {
+      const hit = collider.sweepSphere(
+        px,
+        py,
+        pz,
+        rx * side,
+        0,
+        rz * side,
+        sideLen,
+        c.collisionRadius,
+      );
+      if (hit !== null) sideAllowed = Math.min(sideLen, Math.max(0, hit));
+    }
+    const sx = px + rx * side * sideAllowed;
+    const sz = pz + rz * side * sideAllowed;
+
+    let allowed = distance;
+    if (distance < 1e-6) {
+      allowed = 0;
+    } else if (collider) {
+      const hit = collider.sweepSphere(sx, py, sz, -lx, -ly, -lz, distance, c.collisionRadius);
+      if (hit !== null) allowed = Math.min(distance, Math.max(c.minDistance, hit));
+    }
     this.currentDistance = Math.min(
       allowed,
       smoothDistance(this.currentDistance, allowed, dt, c.pullInRate, c.pushOutRate),
     );
-    const t = distance > 1e-6 ? this.currentDistance / distance : 0;
-    const pos = {
-      x: start.x + boomDir.x * t,
-      y: start.y + boomDir.y * t,
-      z: start.z + boomDir.z * t,
-    };
+    const pos = this.result;
+    pos.x = sx - lx * this.currentDistance;
+    pos.y = py - ly * this.currentDistance;
+    pos.z = sz - lz * this.currentDistance;
 
     // Keep clear of the ground under the camera. Cast down from pivot height so
     // canopies above the player never count as "ground".
-    const topY = Math.max(pos.y, pivot.y);
-    const reach = topY - pos.y + c.groundClearance;
-    const down = this.castRay({ x: pos.x, y: topY, z: pos.z }, { x: 0, y: -1, z: 0 }, reach);
-    if (down !== null) pos.y = Math.max(pos.y, topY - down + c.groundClearance);
+    if (collider) {
+      const topY = Math.max(pos.y, py);
+      const reach = topY - pos.y + c.groundClearance;
+      const down = collider.castRay(pos.x, topY, pos.z, 0, -1, 0, reach);
+      if (down !== null) pos.y = Math.max(pos.y, topY - down + c.groundClearance);
+    }
 
     this.camera.position.set(pos.x, pos.y, pos.z);
-    this.camera.lookAt(pos.x + dir.x, pos.y + dir.y, pos.z + dir.z);
+    // Looking along (lx, ly, lz): the same orientation as lookAt(pos + look), without its
+    // matrix → quaternion → Euler round trip each frame.
+    this.camera.rotation.set(input.pitch, input.yaw, 0);
     return pos;
+  }
+
+  /**
+   * Current distance from the shoulder point back to the camera. At `minDistance` the boom is
+   * fully blocked: the camera holds there rather than entering the character's head.
+   */
+  get boomLength(): number {
+    return this.currentDistance;
   }
 
   get aimAmount(): number {

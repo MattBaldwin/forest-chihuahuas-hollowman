@@ -13,7 +13,13 @@ export interface QualityPreset {
   readonly maxPixelRatio: number;
   /** Internal render scale applied on top of the pixel ratio (1 = native). */
   readonly renderScale: number;
-  readonly antialias: boolean;
+  /**
+   * The canvas's own MSAA. Off on every preset: every scene renders into a target of its own
+   * (the game's post stack, or `AntialiasedPath` for the others) anti-aliased by `msaaSamples` /
+   * `smaa`, so a multisampled default framebuffer would only cost memory (a 4× buffer at the full
+   * device pixel ratio) without smoothing anything.
+   */
+  readonly antialias: false;
   readonly shadows: boolean;
   readonly shadowMapSize: number;
   /** Far clip plane in metres. */
@@ -22,8 +28,6 @@ export interface QualityPreset {
   readonly moonShadowExtent: number;
   /** Bloom on flames, embers and eyes. */
   readonly bloom: boolean;
-  /** Bloom's working resolution relative to the render (lower is cheaper and softer). */
-  readonly bloomResolutionScale: number;
   /** Chromatic aberration bursts on scares (the pass is skipped entirely when off). */
   readonly chromaticAberration: boolean;
   /** MSAA samples on the scene render target (the post stack bypasses canvas antialiasing). */
@@ -48,7 +52,6 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     drawDistance: 120,
     moonShadowExtent: 25,
     bloom: false,
-    bloomResolutionScale: 0.5,
     chromaticAberration: false,
     msaaSamples: 0,
     smaa: true,
@@ -64,7 +67,6 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     drawDistance: 180,
     moonShadowExtent: 30,
     bloom: true,
-    bloomResolutionScale: 0.5,
     chromaticAberration: true,
     msaaSamples: 4,
     smaa: false,
@@ -74,13 +76,12 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     level: 'HIGH',
     maxPixelRatio: 2,
     renderScale: 1,
-    antialias: true,
+    antialias: false,
     shadows: true,
     shadowMapSize: 2048,
     drawDistance: 260,
     moonShadowExtent: 40,
     bloom: true,
-    bloomResolutionScale: 0.5,
     chromaticAberration: true,
     msaaSamples: 4,
     smaa: false,
@@ -90,13 +91,12 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     level: 'ULTRA',
     maxPixelRatio: 2,
     renderScale: 1,
-    antialias: true,
+    antialias: false,
     shadows: true,
     shadowMapSize: 4096,
     drawDistance: 350,
     moonShadowExtent: 50,
     bloom: true,
-    bloomResolutionScale: 1,
     chromaticAberration: true,
     msaaSamples: 8,
     smaa: false,

@@ -60,9 +60,24 @@ export function dispatchIntent(intent: Intent): number | null {
   return sink ? sink.sendIntent(intent) : null;
 }
 
-/** Transport layer: publish new authoritative state to the UI. */
+/**
+ * Transport layer: publish new authoritative state to the UI. An empty patch notifies nobody;
+ * build per-tick patches with `changedSlices` so subscribers only hear about real changes.
+ */
 export function publishGameState(patch: Partial<ClientGameState>): void {
-  gameStore.setState(patch);
+  if (Object.keys(patch).length > 0) gameStore.setState(patch);
+}
+
+/** The fields of `patch` whose values differ (by identity) from `state`. */
+export function changedSlices(
+  state: ClientGameState,
+  patch: Partial<ClientGameState>,
+): Partial<ClientGameState> {
+  const out: Partial<ClientGameState> = {};
+  for (const key of Object.keys(patch) as (keyof ClientGameState)[]) {
+    if (!Object.is(state[key], patch[key])) (out as Record<string, unknown>)[key] = patch[key];
+  }
+  return out;
 }
 
 /** Transport layer: append domain events for the UI. */

@@ -4,6 +4,7 @@ import { parseGameLaunch, playerProfile } from '../net/create-transport';
 import { TransportError } from '../net/transport';
 import { navigate } from '../router';
 import { gameStore } from '../state/game-store';
+import { sceneRenderPath, type SceneRenderPath } from '../engine/antialiased-path';
 import type { ClientScene, SceneServices } from './types';
 
 /**
@@ -13,13 +14,19 @@ import type { ClientScene, SceneServices } from './types';
  * moves to the GAME scene, which adopts this connection instead of opening a new one. A player
  * joining a game already in progress passes straight through.
  */
-export function createLobbyScene({ renderer, leaveGame, goTo }: SceneServices): ClientScene {
+export function createLobbyScene({
+  renderer,
+  quality,
+  leaveGame,
+  goTo,
+}: SceneServices): ClientScene {
   const scene = new Scene();
   const camera = new PerspectiveCamera();
   const cleanup: (() => void)[] = [];
   /** The scenes that adopt the connection; leaving for any other scene closes it. */
   let keepConnection = false;
   let starting = false;
+  let path: SceneRenderPath | null = null;
 
   function startIfStarted(): void {
     if (starting || gameStore.getState().lobby?.phase !== 'IN_GAME') return;
@@ -39,6 +46,7 @@ export function createLobbyScene({ renderer, leaveGame, goTo }: SceneServices): 
       }
       cleanup.push(session.onDisconnect((error) => leaveGame(error.playerMessage)));
       scene.background = new Color('#090c10');
+      path = sceneRenderPath(renderer, quality, scene, camera);
     },
     enter() {
       // The lobby's address is the share link, so a reload or a copied URL leads back here.
@@ -47,8 +55,8 @@ export function createLobbyScene({ renderer, leaveGame, goTo }: SceneServices): 
       cleanup.push(gameStore.subscribe(startIfStarted));
       startIfStarted();
     },
-    frame() {
-      renderer.render(scene, camera);
+    frame({ dt }) {
+      path?.renderIfChanged(dt);
     },
     exit(next) {
       keepConnection = next === 'GAME' || next === 'BUILDER';
@@ -57,6 +65,8 @@ export function createLobbyScene({ renderer, leaveGame, goTo }: SceneServices): 
       for (const off of cleanup.splice(0)) off();
       // Leaving for anything but the game or the character builder ends the connection.
       if (!keepConnection) closeGame();
+      path?.dispose();
+      path = null;
       scene.clear();
     },
   };
