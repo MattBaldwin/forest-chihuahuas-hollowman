@@ -1,5 +1,5 @@
 import { ItemType, type ContentRegistry } from '@fch/content';
-import type { InventoryChangeReason, InventoryState } from '@fch/protocol';
+import type { InventoryChangeReason, InventoryState, SimEvent } from '@fch/protocol';
 import { addComponent, addEntity } from 'bitecs';
 import type { Components } from '../components';
 import type { EventBus } from '../events';
@@ -37,6 +37,8 @@ export interface InventoryActions {
   give(eid: number, itemId: string, count: number): number;
   /** A copy of the entity's inventory, or undefined if it has none. */
   get(eid: number): InventoryState | undefined;
+  /** A `SYNC` event with the entity's full inventory, not emitted (for join and reconnect). */
+  sync(eid: number): SimEvent | undefined;
   readonly intents: IntentHandlers;
 }
 
@@ -51,15 +53,24 @@ export function createInventoryActions(deps: InventoryDeps): InventoryActions {
   const { c, events, items } = deps;
   const { Inventory } = c;
 
-  const changed = (eid: number, reason: InventoryChangeReason): void => {
-    const inv = Inventory.state[eid] as InventoryState;
-    events.emit({
+  /** The event announcing an entity's inventory, addressed to its owning player only. */
+  const inventoryEvent = (
+    eid: number,
+    reason: InventoryChangeReason,
+  ): Extract<SimEvent, { type: 'INVENTORY_CHANGED' }> => {
+    const owner = c.Player.playerId[eid];
+    return {
       type: 'INVENTORY_CHANGED',
       tick: deps.tick(),
+      ...(owner === undefined ? {} : { audience: owner }),
       entityId: eid,
       reason,
-      inventory: cloneInventory(inv),
-    });
+      inventory: cloneInventory(Inventory.state[eid] as InventoryState),
+    };
+  };
+
+  const changed = (eid: number, reason: InventoryChangeReason): void => {
+    events.emit(inventoryEvent(eid, reason));
   };
 
   const done = (eid: number, result: InventoryResult, reason: InventoryChangeReason) => {
@@ -169,6 +180,9 @@ export function createInventoryActions(deps: InventoryDeps): InventoryActions {
     get(eid) {
       const inv = inventoryOf(eid);
       return inv && cloneInventory(inv);
+    },
+    sync(eid) {
+      return inventoryOf(eid) ? inventoryEvent(eid, 'SYNC') : undefined;
     },
     intents,
   };

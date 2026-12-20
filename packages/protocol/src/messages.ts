@@ -73,7 +73,10 @@ export interface SimEventPayloads {
   PLAYER_RECONNECTED: { playerId: string; entityId: EntityId };
   ENTITY_DAMAGED: { entityId: EntityId; sourceId: EntityId | null; amount: number };
   PHASE_CHANGED: { from: Phase; to: Phase; day: number };
-  /** An entity's inventory changed; carries the whole new inventory (small, and self-healing). */
+  /**
+   * An entity's inventory changed; carries the whole new inventory (small, and self-healing).
+   * Private: `audience` is the owning player, so only they receive it.
+   */
   INVENTORY_CHANGED: {
     entityId: EntityId;
     reason: InventoryChangeReason;
@@ -86,8 +89,21 @@ export interface SimEventPayloads {
 }
 export type SimEventType = keyof SimEventPayloads;
 export type SimEvent = {
-  [K in SimEventType]: { type: K; tick: number } & SimEventPayloads[K];
+  [K in SimEventType]: {
+    type: K;
+    tick: number;
+    /**
+     * When set, only the player with this id may receive the event (private state such as their
+     * own inventory). Adapters deliver it to that player alone; see `eventsFor`.
+     */
+    audience?: string;
+  } & SimEventPayloads[K];
 }[SimEventType];
+
+/** The events one player may receive: public events, plus those addressed to them. */
+export function eventsFor(events: readonly SimEvent[], playerId: string): SimEvent[] {
+  return events.filter((e) => e.audience === undefined || e.audience === playerId);
+}
 
 export interface EventsMessage {
   type: 'EVENTS';

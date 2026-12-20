@@ -12,11 +12,12 @@ import {
   type InputCommand,
   type MovementMode,
   type Phase,
+  type SimEvent,
   type WorldSnapshot,
 } from '@fch/protocol';
 import type { ContentRegistry } from '@fch/content';
 import { createRng, type Seed } from '@fch/shared';
-import { addComponent, addEntity, createWorld, query, removeEntity } from 'bitecs';
+import { addComponent, addEntity, createWorld, hasComponent, query, removeEntity } from 'bitecs';
 import { createComponents, setVec3 } from './components';
 import { defaultContent, itemLookup } from './content';
 import { EventBus } from './events';
@@ -143,6 +144,11 @@ export interface Sim {
   giveItem(playerId: string, itemId: string, count: number): number;
   /** A copy of the player's inventory, or undefined if not in the sim. */
   getInventory(playerId: string): InventoryState | undefined;
+  /**
+   * The player's full inventory as an `INVENTORY_CHANGED` event with reason `SYNC`, addressed
+   * to them. Not emitted: adapters send it to that client on join, reconnect or reload.
+   */
+  inventorySync(playerId: string): SimEvent | undefined;
   /** Free the physics world. The sim must not be used afterwards. */
   dispose(): void;
 }
@@ -250,8 +256,11 @@ export function createSim(options: SimOptions): Sim {
         stamina: Stamina.current[eid] ?? 0,
       };
     }
-    if (WorldItem.itemId[eid] !== undefined) {
-      state.item = { itemId: WorldItem.itemId[eid], count: WorldItem.count[eid] as number };
+    if (hasComponent(world, eid, WorldItem)) {
+      state.item = {
+        itemId: WorldItem.itemId[eid] as string,
+        count: WorldItem.count[eid] as number,
+      };
     }
     return state;
   }
@@ -426,9 +435,12 @@ export function createSim(options: SimOptions): Sim {
     },
 
     handleIntent(playerId, intent) {
-      const handler = intentHandlers[intent.type] as
+      // Own keys only: an untrusted type such as "__proto__" or "toString" must not resolve.
+      const type: unknown = intent.type;
+      if (typeof type !== 'string' || !Object.hasOwn(intentHandlers, type)) return null;
+      const handler = intentHandlers[type as Intent['type']] as
         ((eid: number, intent: Intent) => IntentOutcome) | undefined;
-      if (!handler) return null;
+      if (typeof handler !== 'function') return null;
       const eid = players.get(playerId);
       if (eid === undefined || !Player.connected[eid]) return { ok: false, reason: 'NOT_IN_GAME' };
       return handler(eid, intent);
@@ -443,6 +455,11 @@ export function createSim(options: SimOptions): Sim {
     getInventory(playerId) {
       const eid = players.get(playerId);
       return eid === undefined ? undefined : inventory.get(eid);
+    },
+
+    inventorySync(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : inventory.sync(eid);
     },
 
     snapshot() {

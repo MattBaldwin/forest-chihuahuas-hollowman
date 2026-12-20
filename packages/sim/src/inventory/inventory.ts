@@ -173,8 +173,9 @@ export function moveStack(
   if (from === toSlot) return OK;
   const target = stackAt(inv, toSlot);
   if (target && target.itemId === source.itemId) {
-    const { stackSize } = rulesOrThrow(lookup, source.itemId);
-    const n = Math.min(source.count, stackSize - target.count);
+    const rules = lookup(source.itemId);
+    if (!rules) return refuse('UNKNOWN_ITEM');
+    const n = Math.min(source.count, rules.stackSize - target.count);
     if (n <= 0) {
       // Both full: swapping identical full stacks changes nothing a player can see.
       inv.slots[from] = target;

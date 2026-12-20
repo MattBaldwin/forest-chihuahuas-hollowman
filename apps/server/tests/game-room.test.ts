@@ -17,6 +17,7 @@ import {
   type IntentResultMessage,
   type Intent,
   type JoinGameResponse,
+  type SimEvent,
   type LobbyMessage,
   type LobbyState,
   type SnapshotMessage,
@@ -295,6 +296,36 @@ describe('reconnection', () => {
     expect(sim.isPlayerConnected(id)).toBe(true);
   });
 
+  it('sends inventory changes only to their owner, and the full inventory on reload', async () => {
+    const { room: hostRoom, guest, sim, id } = await gameWithGuest();
+    const seen = (room: ClientRoom) => {
+      const events: SimEvent[] = [];
+      room.onMessage('EVENTS', (m: EventsMessage) => events.push(...m.events));
+      return events;
+    };
+    const hostSaw = seen(hostRoom);
+    const guestSaw = seen(guest.room);
+    sim.giveItem(id, 'item.wood', 4);
+    const isInventory = (e: SimEvent) => e.type === 'INVENTORY_CHANGED';
+    await expect.poll(() => guestSaw.filter(isInventory).length).toBe(1);
+    // The host keeps receiving its own snapshots and events, but never the guest's inventory.
+    const hostTick = sim.tick;
+    await expect.poll(() => sim.tick).toBeGreaterThan(hostTick + 2);
+    expect(hostSaw.filter(isInventory)).toEqual([]);
+
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    const room = await new Client(base).reconnect(token);
+    open.push(room);
+    const reloadSaw = seen(room);
+    await nextWelcome(room);
+    await expect
+      .poll(() => reloadSaw.find((e) => isInventory(e) && e.reason === 'SYNC'))
+      .toMatchObject({ audience: id, inventory: sim.getInventory(id) });
+  });
+
   it("keeps the dropped player's seat, so the room stays full", async () => {
     const { code, guest, id, sim } = await gameWithGuest();
     for (let i = 2; i < MAX_PLAYERS; i++) {
@@ -515,5 +546,14 @@ describe('GameRoom messages', () => {
     );
     room.send('INTENT', { type: 'INTENT', requestId: 7, intent: { type: 'CHAT', text: 'hi' } });
     expect(await result).toMatchObject({ requestId: 7, ok: false, reason: 'UNSUPPORTED_INTENT' });
+  });
+
+  it('answers intents whose type is a prototype key, in game too', async () => {
+    const { code, room } = await host();
+    await startGame(code, room);
+    for (const type of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+      const id = intent(room, { type } as unknown as Intent);
+      expect(await resultOf(room, id)).toMatchObject({ ok: false, reason: 'UNSUPPORTED_INTENT' });
+    }
   });
 });

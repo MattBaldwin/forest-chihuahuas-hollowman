@@ -149,6 +149,19 @@ describe('moveStack', () => {
     expect(view(inv)).toEqual(['wood x6', '-', '-', '-']);
   });
 
+  it('refuses to merge a stack whose item definition is gone, instead of throwing', () => {
+    const { inv, add, nextId } = setup();
+    add('item.wood', 4);
+    splitStack(inv, inv.slots[0]!.instanceId, 2, undefined, nextId);
+    const before = cloneInventory(inv);
+    const noWood: ItemLookup = (id) => (id === 'item.wood' ? undefined : lookup(id));
+    expect(moveStack(inv, inv.slots[1]!.instanceId, 0, noWood)).toEqual({
+      ok: false,
+      reason: 'UNKNOWN_ITEM',
+    });
+    expect(inv).toEqual(before);
+  });
+
   it('moving onto its own slot is a no-op', () => {
     const { inv, add } = setup();
     add('item.wood', 1);

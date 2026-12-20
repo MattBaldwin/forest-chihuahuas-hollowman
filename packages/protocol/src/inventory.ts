@@ -31,6 +31,8 @@ export const INVENTORY_CHANGE_REASONS = [
   'SPLIT',
   'DROPPED',
   'USED',
+  /** Not a change: the full inventory, sent to its owner on join, reconnect or reload. */
+  'SYNC',
 ] as const;
 export type InventoryChangeReason = (typeof INVENTORY_CHANGE_REASONS)[number];
 
@@ -52,6 +54,8 @@ export const INVENTORY_REFUSALS = [
   'WRONG_USER',
   /** Using it now would do nothing (e.g. stamina already full); the item is kept. */
   'NO_EFFECT',
+  /** The stack's item definition no longer exists in content. */
+  'UNKNOWN_ITEM',
   /** The player is not in the game (or disconnected). */
   'NOT_IN_GAME',
 ] as const;

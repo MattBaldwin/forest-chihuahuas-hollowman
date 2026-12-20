@@ -3,6 +3,7 @@ import {
   PROTOCOL_VERSION,
   SERVER_TICK_HZ,
   TICK_MS,
+  eventsFor,
   fullSnapshotMessage,
   sanitizeInputBatch,
   type Appearance,
@@ -92,6 +93,8 @@ export class LocalGameHost {
       tick: sim.tick,
     });
     this.publish();
+    const sync = sim.inventorySync(LOCAL_PLAYER_ID);
+    if (sync) this.send({ type: 'EVENTS', events: [sync] });
     this.last = this.now();
     if (autoTick) this.timer = setInterval(() => this.update(), TICK_MS / 2);
   }
@@ -146,7 +149,8 @@ export class LocalGameHost {
     const sim = this.sim;
     if (!sim) return;
     this.send(fullSnapshotMessage(sim.snapshot(), sim.lastProcessedInput(LOCAL_PLAYER_ID)));
-    const events = sim.events.drain();
+    // Bots' private events (their inventories) are not the local player's to see.
+    const events = eventsFor(sim.events.drain(), LOCAL_PLAYER_ID);
     if (events.length > 0) this.send({ type: 'EVENTS', events });
   }
 }

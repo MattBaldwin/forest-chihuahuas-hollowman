@@ -163,6 +163,39 @@ describe('personal inventory in the sim', () => {
     expect(sim.handleIntent('p1', { type: 'SET_READY', ready: true })).toBeNull();
   });
 
+  it('never resolves prototype keys as intent handlers', () => {
+    const { act } = setup();
+    for (const type of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf']) {
+      expect(act({ type } as unknown as Intent)).toBeNull();
+    }
+    expect(act({ type: 7 } as unknown as Intent)).toBeNull();
+  });
+
+  it('addresses inventory events to the owning player only; effects stay public', () => {
+    const { sim, idAt, act } = setup();
+    sim.giveItem('p1', 'item.stone', 2);
+    act({ type: 'DROP_ITEM', itemInstanceId: idAt(0), count: 1 });
+    const events = sim.events.drain();
+    for (const e of ofType(events, 'INVENTORY_CHANGED')) expect(e.audience).toBe('p1');
+    expect(ofType(events, 'ITEM_DROPPED')[0]?.audience).toBeUndefined();
+  });
+
+  it('builds a SYNC event with the full inventory, without emitting it', () => {
+    const { sim, eid, inv } = setup();
+    sim.giveItem('p1', 'item.wood', 3);
+    sim.events.drain();
+    expect(sim.inventorySync('p1')).toEqual({
+      type: 'INVENTORY_CHANGED',
+      tick: sim.tick,
+      audience: 'p1',
+      entityId: eid,
+      reason: 'SYNC',
+      inventory: inv(),
+    });
+    expect(sim.events.drain()).toEqual([]);
+    expect(sim.inventorySync('ghost')).toBeUndefined();
+  });
+
   it('keeps inventories separate per player and frees them on removal', () => {
     const { sim } = setup();
     sim.addPlayer('p2', { displayName: 'P2' });

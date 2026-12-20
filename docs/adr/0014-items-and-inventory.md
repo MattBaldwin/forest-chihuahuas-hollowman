@@ -36,10 +36,19 @@ roster (#62) all build on this, so the shapes must extend without renames.
   `IntentHandlers` and returns the outcome, or `null` when no feature handles that intent. The
   Colyseus room and the single-player host try the lobby first, then the sim, and answer every
   intent. Payloads are untrusted, so handlers check every field.
-- **Changes are events.** Every change emits `INVENTORY_CHANGED` with the whole new inventory
-  (at most a few hundred bytes, only on change, and it self-heals a client that missed one).
-  `ITEM_USED` and `ITEM_DROPPED` are there for effects and audio. Inventories are **not** in
-  snapshots: they would be resent at 20 Hz for every player, against the 40 kbps budget.
+- **Changes are events, addressed to the owner.** Every change emits `INVENTORY_CHANGED` with
+  the whole new inventory (a few hundred bytes at most, sent only on change, and it repairs a
+  client that missed one). The event carries `audience` (the owning player id), a new optional
+  field on every `SimEvent`. The room and the single-player host send such events only to that
+  player (`eventsFor`), so inventories stay private and their bandwidth does not grow with
+  player count. `ITEM_USED` and `ITEM_DROPPED` are public, for effects and audio. Inventories are
+  **not** in snapshots: they would be resent at 20 Hz for every player, against the 40 kbps
+  budget.
+- **A fresh client gets its inventory once.** On welcome (join, reconnect, reload) the adapter
+  sends `Sim.inventorySync(playerId)`, an `INVENTORY_CHANGED` event with reason `SYNC`.
+- **Intent dispatch checks own keys only.** `handleIntent` looks handlers up with
+  `Object.hasOwn`, so an untrusted type such as `__proto__` or `toString` gets `null`
+  (`UNSUPPORTED_INTENT`), never a prototype member.
 - **Drops become world items.** `DROP_ITEM` spawns an `ITEM` entity (snapshot field `item`) at the
   player's position, so dropped items are not destroyed. Picking them up belongs to a later issue.
 - **Used items restore pools through `ResourcePools`.** Only `STAMINA` exists today; health and
@@ -52,7 +61,8 @@ roster (#62) all build on this, so the shapes must extend without renames.
 
 - New intents (equip, craft, feed a chihuahua) are new entries in a feature's own
   `IntentHandlers` object, plus one spread in `createSim`.
-- A client that joins or reconnects mid-game needs its inventory sent once. The room can use
-  `Sim.getInventory` for that when the reconnect flow needs it.
+- Any future private state can use `audience` the same way.
+- Items carried by a player who leaves for good (or whose reconnect window runs out) are
+  destroyed with their entity. Dropping them on leave can be added later.
 - Capacity is a slot count (`DEFAULT_INVENTORY.playerSlots`, 20). Weight is carried in content
   and `totalWeight()` sums it, but no limit is enforced yet. Encumbrance can add one later.

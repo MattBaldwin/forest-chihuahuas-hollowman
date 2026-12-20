@@ -4,9 +4,11 @@ import {
   PROTOCOL_VERSION,
   RECONNECT_WINDOW_MS,
   TICK_MS,
+  eventsFor,
   normalizeDisplayName,
   sanitizeAppearance,
   sanitizeInputBatch,
+  type EventsMessage,
   type Intent,
   type IntentResultMessage,
   type JoinGameOptions,
@@ -167,6 +169,9 @@ export class GameRoom extends Room {
     };
     client.send(welcome.type, welcome);
     this.sendSnapshot(client, sim.snapshot());
+    // A fresh client (join, reconnect, reload) needs its private inventory once.
+    const sync = sim.inventorySync(client.sessionId);
+    if (sync) client.send('EVENTS', { type: 'EVENTS', events: [sync] } satisfies EventsMessage);
     const lobby: LobbyMessage = { type: 'LOBBY', lobby: this.lobby.state() };
     client.send(lobby.type, lobby);
   }
@@ -194,7 +199,17 @@ export class GameRoom extends Room {
     const snapshot = sim.snapshot();
     for (const client of this.clients) this.sendSnapshot(client, snapshot);
     const events = sim.events.drain();
-    if (events.length > 0) this.broadcast('EVENTS', { type: 'EVENTS', events });
+    if (events.length === 0) return;
+    if (events.every((e) => e.audience === undefined)) {
+      this.broadcast('EVENTS', { type: 'EVENTS', events } satisfies EventsMessage);
+      return;
+    }
+    // Some events are private (an inventory): each client gets only the ones it may see.
+    for (const client of this.clients) {
+      const mine = eventsFor(events, client.sessionId);
+      if (mine.length > 0)
+        client.send('EVENTS', { type: 'EVENTS', events: mine } satisfies EventsMessage);
+    }
   }
 
   private sendSnapshot(client: Client, snapshot: ReturnType<Sim['snapshot']>): void {

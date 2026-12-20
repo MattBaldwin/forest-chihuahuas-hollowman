@@ -98,6 +98,11 @@ describe('LocalGameHost', () => {
     });
     const first = sent[1] as SnapshotMessage;
     expect(first.type).toBe('SNAPSHOT');
+    // The local player's (empty) inventory follows, once.
+    const synced = sent.flatMap((m) => (m.type === 'EVENTS' ? m.events : []));
+    expect(synced.filter((e) => e.type === 'INVENTORY_CHANGED')).toEqual([
+      expect.objectContaining({ reason: 'SYNC', audience: LOCAL_PLAYER_ID }),
+    ]);
     expect(Object.keys(first.entities)).toHaveLength(3); // player + 2 bots
 
     const input: ClientMessage = {
