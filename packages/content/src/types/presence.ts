@@ -15,7 +15,11 @@ const PresenceType = defineContentType(
       radius: z.number().positive(),
       /** Effects are at full strength inside this distance, metres. */
       innerRadius: z.number().nonnegative(),
-      /** Extra fog density around the source at full strength (added to the scene's, per m). */
+      /**
+       * Extra fog density around the source at full strength (added to the scene's, per m). It
+       * fades smoothly to nothing at `fogRadius`. A view ray through the source picks up as much
+       * as a uniform sphere of this density would.
+       */
       fogDensity: z.number().nonnegative(),
       /** How far the thicker fog reaches from the source, metres. */
       fogRadius: z.number().positive(),

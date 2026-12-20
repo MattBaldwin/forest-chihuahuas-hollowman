@@ -32,7 +32,10 @@ reuse the same timing, and nothing may branch on a content ID (Non-Negotiable #4
 - **Guttering never moves the safe radius.** It dips the fire's light output only, so the light
   on screen still matches the gameplay safe radius (art direction → Lighting).
 - **Presentation applies the strengths.** The client's height fog gains an additive presence
-  sphere (`HeightFog.setPresence`), `PresenceMist` adds low mist sprites, and the look-dev
+  sphere (`HeightFog.setPresence`). Its density falls smoothly to zero at the rim
+  (`15/8 (1 - r²/R²)²`, integrated along each view ray in closed form, `presenceFogDepth`), so the
+  sphere never shows a silhouette. A uniform sphere drew a hard, curved edge where view rays
+  grazed it (supervisor review). `PresenceMist` adds low mist sprites, and the look-dev
   `HollowmanPuppet` poses one skinned rig from the stalker state.
 
 - **The look-dev body is one procedural skinned mesh (owner review, pass 2).**

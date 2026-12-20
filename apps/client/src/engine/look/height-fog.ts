@@ -18,6 +18,36 @@ import type { LookSettings } from './look-settings';
  * single update retunes the whole scene. `scene.fog` stays a FogExp2 so
  * three.js keeps managing `fogColor` and `fogDensity`.
  */
+/**
+ * The presence fog's depth (metres of fog) along a view ray (#137): the first `len` metres of
+ * the ray from `ro` along the unit vector `rd`, through a sphere of `radius` round `center`. The
+ * density inside, `15/8 (1 - r²/R²)²`, falls smoothly to 0 at the rim, so a ray that grazes the
+ * rim picks up almost no fog and the sphere never shows a hard silhouette. A ray straight
+ * through the centre gets `2R`, as a uniform sphere of density 1 would. The fog shader computes
+ * the same (`hfPresenceChord`).
+ */
+export function presenceFogDepth(
+  ro: readonly [number, number, number],
+  rd: readonly [number, number, number],
+  len: number,
+  center: readonly [number, number, number],
+  radius: number,
+): number {
+  const ox = ro[0] - center[0];
+  const oy = ro[1] - center[1];
+  const oz = ro[2] - center[2];
+  const b = ox * rd[0] + oy * rd[1] + oz * rd[2];
+  const r2 = radius * radius;
+  const h2 = b * b - (ox * ox + oy * oy + oz * oz - r2);
+  if (h2 <= 0) return 0;
+  const h = Math.sqrt(h2);
+  const s0 = Math.max(-h, b);
+  const s1 = Math.min(h, len + b);
+  if (s1 <= s0) return 0;
+  const f = (x: number) => x * (h2 * h2 - (2 / 3) * h2 * x * x + 0.2 * x ** 4);
+  return (1.875 * (f(s1) - f(s0))) / (r2 * r2);
+}
+
 export class HeightFog {
   readonly fog: FogExp2;
   readonly uniforms = {
@@ -120,15 +150,25 @@ const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>
   uniform vec3 hfPresencePos;
   uniform float hfPresenceRadius;
   uniform float hfPresenceDensity;
-  // Length of the first 'len' metres of the view ray that lie inside the presence sphere.
+  // Fog depth (metres) along the first 'len' metres of the view ray from the presence sphere,
+  // whose density 15/8 (1 - r²/R²)² falls smoothly to 0 at the rim, so the sphere has no
+  // visible silhouette. Mirrors presenceFogDepth() in height-fog.ts.
+  float hfPresenceF( float s, float h2 ) {
+    float s2 = s * s;
+    return s * ( h2 * h2 - 2.0 / 3.0 * h2 * s2 + 0.2 * s2 * s2 );
+  }
   float hfPresenceChord( vec3 ro, vec3 rd, float len ) {
     vec3 oc = ro - hfPresencePos;
     float b = dot( oc, rd );
-    float c = dot( oc, oc ) - hfPresenceRadius * hfPresenceRadius;
-    float h = b * b - c;
-    if ( h <= 0.0 ) return 0.0;
-    h = sqrt( h );
-    return max( min( -b + h, len ) - max( -b - h, 0.0 ), 0.0 );
+    float r2 = hfPresenceRadius * hfPresenceRadius;
+    float h2 = b * b - ( dot( oc, oc ) - r2 );
+    if ( h2 <= 0.0 ) return 0.0;
+    float h = sqrt( h2 );
+    // s: distance along the ray from the point nearest the centre.
+    float s0 = max( -h, b );
+    float s1 = min( h, len + b );
+    if ( s1 <= s0 ) return 0.0;
+    return 1.875 * ( hfPresenceF( s1, h2 ) - hfPresenceF( s0, h2 ) ) / ( r2 * r2 );
   }
   float hfFireWeight( vec3 p ) {
     return 1.0 - smoothstep( hfFireRadius * 0.35, hfFireRadius, distance( p.xz, hfFirePos.xz ) );

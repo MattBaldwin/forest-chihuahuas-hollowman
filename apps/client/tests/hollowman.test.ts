@@ -3,7 +3,7 @@ import { Box3, Mesh, MeshBasicMaterial, Scene, ShaderLib, SkinnedMesh, Vector3 }
 import { describe, expect, it, vi } from 'vitest';
 import { gameContent } from '../src/content';
 import { createBarkMaterial, hollowmanBarkMaps } from '../src/engine/look/bark-material';
-import { HeightFog } from '../src/engine/look/height-fog';
+import { HeightFog, presenceFogDepth } from '../src/engine/look/height-fog';
 import { simplify } from '../src/engine/mesh/simplify';
 import { axisSamples, connectedPieces, surfaceNets } from '../src/engine/mesh/surface-nets';
 import {
@@ -276,6 +276,27 @@ describe('presence fog', () => {
     fog.setPresence(new Vector3(1, 2, 3), presence.fogRadius, presence.fogDensity);
     expect(fog.uniforms.hfPresenceDensity.value).toBe(presence.fogDensity);
     expect(fog.uniforms.hfPresencePos.value.toArray()).toEqual([1, 2, 3]);
+  });
+
+  it('fades to nothing at the sphere rim, so it has no hard silhouette', () => {
+    const R = 6;
+    const c = [0, 0, 0] as const;
+    // A ray along +z, offset sideways by d from the centre, from well outside the sphere.
+    const depth = (d: number, len = 100) => presenceFogDepth([d, 0, -20], [0, 0, 1], len, c, R);
+    // Straight through the centre: 2R, as much as a uniform sphere of density 1.
+    expect(depth(0)).toBeCloseTo(2 * R, 6);
+    // Less fog the further out the ray passes, and none outside.
+    for (let d = 0.5; d < R; d += 0.5) expect(depth(d)).toBeLessThan(depth(d - 0.5));
+    expect(depth(R)).toBe(0);
+    expect(depth(R + 1)).toBe(0);
+    // No step at the rim: the slope there goes to zero (a uniform sphere's goes to infinity).
+    const slope = (d: number) => (depth(d - 1e-3) - depth(d)) / 1e-3;
+    expect(slope(R - 0.01)).toBeLessThan(0.01);
+    expect(slope(R - 0.01)).toBeLessThan(slope(R - 1) / 50);
+    // The ray stops at what it hits: half the sphere's fog for a hit at the centre.
+    expect(depth(0, 20)).toBeCloseTo(R, 6);
+    // From inside the sphere, only what lies ahead.
+    expect(presenceFogDepth([0, 0, 0], [0, 0, 1], 100, c, R)).toBeCloseTo(R, 6);
   });
 });
 
