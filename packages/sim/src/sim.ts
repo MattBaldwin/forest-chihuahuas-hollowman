@@ -1,6 +1,7 @@
 import {
   DAMAGE_TYPES,
   MAX_PLAYERS,
+  PHASES,
   SERVER_TICK_HZ,
   sanitizeAppearance,
   type Appearance,
@@ -305,6 +306,12 @@ export interface Sim {
    * its own preset). Only before the first tick: throws once the game is running.
    */
   setSessionLength(sessionLength: SessionLength): void;
+  /**
+   * Start Day 1 at `phase` instead of `DAY`, at the session's pace (#215: test launches and
+   * captures that need the night without waiting for it). Only before the first tick: throws
+   * once the game is running.
+   */
+  setStartPhase(phase: Phase): void;
   /** The day/night clock as a `PHASE_SYNC` event. Not emitted: adapters send it to a client. */
   phaseSync(): SimEvent;
   /**
@@ -703,6 +710,12 @@ export function createSim(options: SimOptions): Sim {
     setSessionLength(sessionLength) {
       if (tick > 0) throw new Error('setSessionLength: the game is already running');
       clock.reset(sessionPresetFor(presets, options.mode, sessionLength), tick * TICK_MS);
+    },
+
+    setStartPhase(phase) {
+      if (tick > 0) throw new Error('setStartPhase: the game is already running');
+      if (!PHASES.includes(phase)) throw new RangeError(`setStartPhase: unknown phase ${phase}`);
+      clock.reset(clock.currentPace, tick * TICK_MS, phase);
     },
 
     phaseSync: () => clock.sync(tick),

@@ -99,6 +99,7 @@ export class PostPipeline {
           luminanceSmoothing: 0.2,
         })
       : null;
+    if (this.bloom) finiteBloomInput(this.bloom);
     this.tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
     this.lut = new LUT3DEffect(lookupTexture(NEUTRAL_GRADE));
     this.vignette = new VignetteEffect({ offset: 0.3 });
@@ -193,6 +194,44 @@ export class PostPipeline {
   dispose(): void {
     this.composer.dispose();
   }
+}
+
+/** How `postprocessing`'s luminance shader reads the scene (the bloom's only read of it). */
+const LUMINANCE_READ = 'vec4 texel=texture2D(inputBuffer,vUv);';
+const LUMINANCE_MAIN = 'void main(){';
+
+/**
+ * A texel with a NaN or infinite channel reads as black (#215). The bit test can't be optimized
+ * away: a fast-math compiler may assume NaN never happens and fold `isnan()` or `x != x` to false.
+ * NaN and Inf are the floats whose exponent bits are all set.
+ */
+export const FINITE_TEXEL_GLSL = /* glsl */ `
+vec4 fchFiniteTexel( vec4 c ) {
+  bvec4 bad = equal( floatBitsToUint( c ) & 0x7f800000u, uvec4( 0x7f800000u ) );
+  return any( bad.rgb ) ? vec4( 0.0 ) : c;
+}
+`;
+
+/**
+ * Make the bloom ignore non-finite scene texels (#215). The bloom's mip chain averages every
+ * texel into its neighbours level after level, so a single NaN in the scene (a shader taking
+ * `pow()` of a negative number, say) becomes NaN across the whole upsampled bloom, and the
+ * frame is black. MSAA makes such pixels likely: an edge pixel is shaded with its varyings
+ * extrapolated past the triangle. Each NaN source is fixed where it is written; this keeps a
+ * new one to its own few pixels instead of the whole screen. The bloom reads the scene only
+ * through its luminance pass, so that read is the one guarded.
+ */
+export function finiteBloomInput(bloom: BloomEffect): void {
+  const material = bloom.luminanceMaterial;
+  const shader = material.fragmentShader;
+  if (!shader.includes(LUMINANCE_READ) || !shader.includes(LUMINANCE_MAIN)) {
+    // A postprocessing upgrade changed the shader: fail loudly, never silently unguarded.
+    throw new Error('finiteBloomInput: the bloom luminance shader is not the expected one');
+  }
+  material.fragmentShader = shader
+    .replace(LUMINANCE_MAIN, `${FINITE_TEXEL_GLSL}${LUMINANCE_MAIN}`)
+    .replace(LUMINANCE_READ, 'vec4 texel=fchFiniteTexel(texture2D(inputBuffer,vUv));');
+  material.needsUpdate = true;
 }
 
 /**

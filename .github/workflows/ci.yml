@@ -78,6 +78,39 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # #215: the game scene is lit in real WebKit (Safari's engine, which every iPhone browser uses)
+  # at the iPhone's own default preset, by DAY and at NIGHT by the camp fire, measured as the
+  # canvas's mean luminance. On every PR: the Pages workflow's WebKit job runs Low only and only
+  # for client changes, and missed the phone going black.
+  webkit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The single-player static build, as the Pages workflow makes it (no game server).
+      FCH_BASE_PATH: /fch-preview/
+      FCH_SOURCEMAPS: 'false'
+      VITE_MULTIPLAYER: 'off'
+      VITE_LOOKDEV: 'on'
+      VITE_TEST_KIT: 'on'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter "@fch/client..." build
+      - run: pnpm exec playwright install --with-deps webkit
+      - name: WebKit luminance guard (DAY and NIGHT at the iPhone's preset)
+        id: webkit
+        run: pnpm e2e:webkit --trace off
+        env:
+          PAGES_DIST: dist
+      - name: Upload the captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-captures
+          path: tests/e2e/test-results-webkit/
+          retention-days: 7
+          if-no-files-found: ignore
+
   # Performance budgets (#156): render counters per preset, first-playable bytes, sim tick time
   # and snapshot size. CI renders on SwiftShader (a software GPU), so only counters that do not
   # depend on GPU speed are gated; frame times are never gated here.
