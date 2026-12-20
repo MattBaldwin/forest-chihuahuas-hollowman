@@ -8,7 +8,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { warmShaders } from '../src/engine/shader-warmup';
+import { isSoftwareRenderer, warmShaders } from '../src/engine/shader-warmup';
 
 /** A renderer stand-in: the warm-up only needs `compileAsync` and the program list. */
 function fakeRenderer(onCompile: () => void): WebGLRenderer {
@@ -62,5 +62,32 @@ describe('warmShaders (#157)', () => {
     ]);
     expect(extra.parent).toBeNull();
     expect(result.compiled).toBe(2);
+  });
+});
+
+describe('isSoftwareRenderer', () => {
+  const withRenderer = (name: string, debugInfo = true) =>
+    ({
+      getContext: () => ({
+        RENDERER: 0x1f01,
+        getExtension: () => (debugInfo ? { UNMASKED_RENDERER_WEBGL: 0x9246 } : null),
+        getParameter: (p: number) => (p === (debugInfo ? 0x9246 : 0x1f01) ? name : 'other'),
+      }),
+    }) as unknown as WebGLRenderer;
+
+  it('recognises software rasterizers, so the warm-up is skipped there', () => {
+    expect(
+      isSoftwareRenderer(
+        withRenderer('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader)'),
+      ),
+    ).toBe(true);
+    expect(isSoftwareRenderer(withRenderer('llvmpipe (LLVM 15.0.7, 256 bits)', false))).toBe(true);
+  });
+
+  it('keeps the warm-up on real GPUs', () => {
+    expect(isSoftwareRenderer(withRenderer('ANGLE (Apple, ANGLE Metal Renderer: Apple M1)'))).toBe(
+      false,
+    );
+    expect(isSoftwareRenderer(withRenderer('Intel(R) Iris(R) Xe Graphics', false))).toBe(false);
   });
 });

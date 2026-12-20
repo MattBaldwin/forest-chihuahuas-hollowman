@@ -15,6 +15,19 @@ export interface ShaderWarmUpOptions {
   renderFrame?: () => void;
 }
 
+/**
+ * True when WebGL runs on a software rasterizer (SwiftShader, llvmpipe), as in headless CI or on
+ * a machine whose GPU the browser blocklists. There the warm-up is skipped: compiling every
+ * program up front takes seconds per program set and delays play, while the compile stalls it
+ * would hide are lost among frames that are slow anyway.
+ */
+export function isSoftwareRenderer(renderer: WebGLRenderer): boolean {
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const name = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+  return /swiftshader|llvmpipe|softpipe|software/i.test(name);
+}
+
 export interface ShaderWarmUpResult {
   /** Shader programs the renderer holds after the warm-up. */
   programs: number;

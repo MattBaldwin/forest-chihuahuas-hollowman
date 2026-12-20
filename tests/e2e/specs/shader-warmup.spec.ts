@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { openPlayer } from '../support/players';
 
 interface ShaderHandle {
-  warmUp: { programs: number; compiled: number; ms: number };
+  warmUp: { programs: number; compiled: number; ms: number } | null;
   programs(): number;
 }
 
@@ -20,12 +20,15 @@ const programs = (page: Page) =>
 test('no shader compiles during the first 10 s of play', async ({ browser }) => {
   test.setTimeout(120_000);
   const page = await openPlayer(browser, 'Warm');
+  // CI renders on SwiftShader, where the game skips the warm-up; this test checks the warm-up.
+  await page.evaluate(() => Object.assign(window, { __FCH_FORCE_WARMUP__: true }));
   await page.getByTestId('menu-single-player').click();
   await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
   await page.waitForFunction(() => '__FCH_SHADERS__' in window, null, { timeout: 60_000 });
   const warm = await page.evaluate(
     () => (window as unknown as { __FCH_SHADERS__: ShaderHandle }).__FCH_SHADERS__.warmUp,
   );
+  if (!warm) throw new Error('the warm-up did not run');
   expect(warm.compiled).toBeGreaterThan(0);
   // The first frames after loading (the forest's instance lists fill on the first frame).
   await page.evaluate(

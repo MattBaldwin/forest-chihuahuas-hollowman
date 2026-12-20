@@ -43,8 +43,10 @@ found four hot paths that cost frame time or cause hitches no matter how good th
    instanced mesh, then renders one ordinary (culled) frame through the post pipeline, because
    shadow depth and post-pass programs only exist after a real render. An unculled frame of the
    whole forest stalled the software-rendered CI browser, so the frame is drawn as the game draws
-   it. A Playwright check asserts that the program count does not
-   grow during the first 10 s of play.
+   it. The warm-up is skipped on a software rasterizer (SwiftShader in CI, llvmpipe), where
+   compiling everything up front costs seconds of loading and hides stalls nobody would notice
+   among slow frames. A Playwright check forces it there and asserts that the program count does
+   not grow during the first 10 s of play.
 4. **The store receives only changed slices, with structural sharing.** The entity mirror keeps the
    previous object for any entity whose data has not changed, and caches its record until
    something changes. `changedSlices` drops unchanged slices before `publishGameState`, which skips

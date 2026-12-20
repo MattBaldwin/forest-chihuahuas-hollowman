@@ -16,7 +16,7 @@ import { DynamicResolution } from '../engine/dynamic-resolution';
 import { Atmosphere } from '../engine/look/atmosphere';
 import { framePhases } from '../engine/perf/frame-phases';
 import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director';
-import { programCount, warmShaders } from '../engine/shader-warmup';
+import { isSoftwareRenderer, programCount, warmShaders } from '../engine/shader-warmup';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
 import { activeGame, closeGame, openGame } from '../net/active-game';
@@ -202,9 +202,13 @@ export function createGameScene({
 
       // Compile every shader the game can need now, behind the loading screen, instead of on
       // first sight mid-play: a character of each body frame (players who join later), and one
-      // frame through shadows and the post stack.
+      // frame through shadows and the post stack. Skipped on a software rasterizer (see
+      // `isSoftwareRenderer`); end-to-end tests force it with `__FCH_FORCE_WARMUP__`.
       const look = atmosphere;
-      const standIns = BODY_FRAMES.map((bodyFrame) => {
+      const forced =
+        DEBUG_HANDLES && (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__;
+      const warmUp = forced || !isSoftwareRenderer(renderer.three);
+      const standIns = (warmUp ? BODY_FRAMES : []).map((bodyFrame) => {
         const view = new PlayerView(loadedRigs);
         view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
         view.root.traverse((o) => {
@@ -214,10 +218,12 @@ export function createGameScene({
         look.applyTo(view.root);
         return view;
       });
-      const warm = await warmShaders(renderer.three, scene, camera.camera, {
-        extras: standIns.map((v) => v.root),
-        renderFrame: () => look.render(0),
-      });
+      const warm = warmUp
+        ? await warmShaders(renderer.three, scene, camera.camera, {
+            extras: standIns.map((v) => v.root),
+            renderFrame: () => look.render(0),
+          })
+        : null;
       for (const v of standIns) v.dispose();
       if (DEBUG_HANDLES) {
         Object.assign(window, {
