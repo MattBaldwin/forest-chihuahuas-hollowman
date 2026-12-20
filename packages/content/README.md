@@ -108,6 +108,7 @@ export default ItemType.define({
   usableBy: 'PLAYER',
   equipSlot: 'MAIN_HAND',
   stats: { DAMAGE: 5, ATTACK_SPEED: 1.2, REACH: 1.4 },
+  moveset: 'moveset.club',
   asset: 'models/items/stick',
 });
 ```
@@ -128,6 +129,16 @@ modifiers: [{ stat: 'MOVE_SPEED', op: 'MULTIPLY', value: 1.05 }],
 How each item `stats` value reaches the wearer (summed like `ARMOR`, the highest like
 `LIGHT_RADIUS`, or from the main hand like `DAMAGE`) is a rule in `@fch/sim`, so new gear is data
 only (see `docs/adr/0017-equipment-and-stats.md`).
+
+## Movesets
+
+`moveset` (`src/types/moveset.ts`) says how a melee weapon attacks: its `damageType`
+(`PHYSICAL`, `FIRE`, `LIGHT`), `hitRadius` (metres), and a `light` and a `heavy` move, each with
+`windupMs`, `activeMs` (at least one 50 ms tick), `recoveryMs`, `damageMultiplier` (of the
+wielder's `DAMAGE`), `staminaCost`, `arcDegrees` (the strike's sweep) and `hitStaggerMs`. A
+main-hand item points at one with `moveset`; several items can share one. Timings are authored at
+the item's own `ATTACK_SPEED`. Fists use `moveset.unarmed` (named in the sim's combat config), and
+so does a main-hand item without a moveset. See `docs/adr/0031-combat-core.md`.
 
 ## Zones and enemy tables
 

@@ -1,3 +1,4 @@
+import type { AttackKind, DamageType, HitLocation } from './combat';
 import type { CharacterStatsState, EquipmentChangeReason, EquipmentState } from './equipment';
 import type { ErrorCode } from './errors';
 import type { InputCommand } from './input';
@@ -180,7 +181,43 @@ export interface SimEventPayloads {
   /** The player's connection dropped; their entity stays, idle, until they return or time out. */
   PLAYER_DISCONNECTED: { playerId: string; entityId: EntityId };
   PLAYER_RECONNECTED: { playerId: string; entityId: EntityId };
-  ENTITY_DAMAGED: { entityId: EntityId; sourceId: EntityId | null; amount: number };
+  /**
+   * An entity lost health. Combat (#39) always sets `damageType`, `hitLocation`, `blocked` and
+   * `health`; they are optional only because they were added after the event.
+   */
+  ENTITY_DAMAGED: {
+    entityId: EntityId;
+    sourceId: EntityId | null;
+    amount: number;
+    damageType?: DamageType;
+    /** Where the hit landed, for blood and hit reactions. */
+    hitLocation?: HitLocation;
+    /** The defender blocked: `amount` is what got through. */
+    blocked?: boolean;
+    /** The defender's health after the hit. */
+    health?: number;
+  };
+  /**
+   * A melee attack began (for animation and sound). Durations are in ms, after the attacker's
+   * attack speed; `windupMs` until the hit can land, then `activeMs`, then `recoveryMs`.
+   */
+  ATTACK_STARTED: {
+    entityId: EntityId;
+    attack: AttackKind;
+    windupMs: number;
+    activeMs: number;
+    recoveryMs: number;
+  };
+  /** `entityId` parried `sourceId`'s attack: no damage, and the attacker is staggered. */
+  ATTACK_PARRIED: { entityId: EntityId; sourceId: EntityId };
+  /** `entityId` dodged through `sourceId`'s attack (invulnerability frames). */
+  ATTACK_EVADED: { entityId: EntityId; sourceId: EntityId };
+  /** `entityId` started a dodge (for animation and sound). */
+  DODGE_STARTED: { entityId: EntityId };
+  /** `entityId` cannot act for `durationMs` (parried, guard broken, or a heavy blow). */
+  ENTITY_STAGGERED: { entityId: EntityId; sourceId: EntityId | null; durationMs: number };
+  /** `entityId`'s health reached zero. What follows (downed, death) is #42's. */
+  ENTITY_DEFEATED: { entityId: EntityId; sourceId: EntityId | null };
   PHASE_CHANGED: { from: Phase; to: Phase; day: number };
   /**
    * An entity's inventory changed; carries the whole new inventory (small, and self-healing).

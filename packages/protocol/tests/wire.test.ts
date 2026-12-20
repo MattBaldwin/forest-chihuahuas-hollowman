@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   BitReader,
   BitWriter,
+  COMBAT_ACTIONS,
+  COMBAT_PHASES,
   DEFAULT_APPEARANCE,
   DEFAULT_INTEREST,
   ENTITY_KINDS,
@@ -31,6 +33,7 @@ import {
   wireFrame,
   zigzag,
   unzigzag,
+  type CombatState,
   type DecodedSnapshot,
   type EntityKind,
   type EntityState,
@@ -176,6 +179,12 @@ describe('quantization', () => {
       velocity: { x: 1, y: -2, z: 0.5 } satisfies Required<VelocityState>,
       player,
       item: { itemId: 'item.torch', count: 3 } satisfies Required<WorldItemState>,
+      combat: {
+        health: 37.5,
+        healthMax: 100,
+        action: 'HEAVY_ATTACK',
+        phase: 'ACTIVE',
+      } satisfies Required<CombatState>,
     } satisfies Required<EntityState>;
     const groups = {
       entity: [full, null],
@@ -183,6 +192,7 @@ describe('quantization', () => {
       velocity: [full.velocity, null],
       player: [player, null],
       item: [full.item, null],
+      combat: [full.combat, null],
     } as const;
     const tracker = new RosterTracker();
     const view = new RosterView();
@@ -204,6 +214,7 @@ describe('quantization', () => {
       velocity: got.velocity,
       player: got.player,
       item: got.item,
+      combat: got.combat,
     };
     for (const [name, [sent]] of Object.entries(groups)) {
       const fields = snapshotFields()[name as keyof typeof groups];
@@ -234,6 +245,20 @@ describe('quantization', () => {
     }
     const item: EntityState = { kind: 'ITEM', item: { itemId: 'item.torch', count: 3 } };
     expect(fromWire(toWire(item, 1), undefined)).toEqual(item);
+    expect(fromWire(toWire(item, 1), undefined)).not.toHaveProperty('combat');
+  });
+
+  it('carries every combat action and phase, and health to 1/16 of a point', () => {
+    for (const action of COMBAT_ACTIONS) {
+      for (const phase of COMBAT_PHASES) {
+        const combat: CombatState = { health: 12.34, healthMax: 80, action, phase };
+        const back = fromWire(toWire({ kind: 'ENEMY', combat }, 1), undefined).combat!;
+        expect(back.action).toBe(action);
+        expect(back.phase).toBe(phase);
+        expect(Math.abs(back.health - 12.34)).toBeLessThanOrEqual(0.5 / QUANTA.HEALTH);
+        expect(back.healthMax).toBe(80);
+      }
+    }
   });
 });
 
@@ -309,6 +334,9 @@ class RandomWorld {
       };
     }
     if (kind === 'ITEM') e.item = { itemId: this.pick(['item.torch', 'item.stick']), count: 1 };
+    if (kind === 'PLAYER' || kind === 'ENEMY') {
+      e.combat = { health: 100, healthMax: 100, action: 'NONE', phase: 'NONE' };
+    }
     this.entities.set(id, e);
     this.velocity.set(id, { x: r() * 6 - 3, y: 0, z: r() * 6 - 3, turn: r() * 0.2 - 0.1 });
   }
@@ -365,6 +393,17 @@ class RandomWorld {
         if (r() < 0.02) next.player.displayName = `P${id}-${this.tick}`;
         if (r() < 0.02) next.player.equipment = { HEAD: 'item.hood' };
         if (r() < 0.01) delete next.player.stamina;
+      }
+      if (e.combat) {
+        // Mostly unchanged while the entity moves (the gated group), now and then a hit or a swing.
+        const c = e.combat;
+        next.combat = {
+          health: r() < 0.03 ? Math.max(0, c.health - r() * 20) : c.health,
+          healthMax: r() < 0.005 ? 50 + Math.floor(r() * 100) : c.healthMax,
+          action: r() < 0.05 ? this.pick(COMBAT_ACTIONS) : c.action,
+          phase: r() < 0.05 ? this.pick(COMBAT_PHASES) : c.phase,
+        };
+        if (r() < 0.005) delete next.combat;
       }
       if (e.item) {
         next.item = {
@@ -574,6 +613,44 @@ describe('snapshot codec', () => {
     const idle = stream.encode(wireFrame(still), 0)!;
     expect(idle.length).toBeLessThanOrEqual(12); // header + one bit per entity
     expect(first.length).toBeGreaterThan(idle.length * 10);
+  });
+
+  it('costs a moving fighter one bit for unchanged combat, and sends it when it changes', () => {
+    const fighter = (tick: number, combat?: CombatState): WorldSnapshot => ({
+      tick,
+      timeMs: tick * TICK_MS,
+      phase: 'DAY',
+      entities: {
+        1: {
+          kind: 'ENEMY',
+          // Accelerating: a changed entity every tick.
+          transform: { x: tick * tick * 0.01, y: 0, z: 0, yaw: 0 },
+          velocity: { x: tick * 0.4, y: 0, z: 0 },
+          ...(combat ? { combat } : {}),
+        },
+      },
+    });
+    const bits = (combat: (tick: number) => CombatState | undefined) => {
+      const stream = new SnapshotStream();
+      const decoder = new SnapshotDecoder();
+      let total = 0;
+      for (let tick = 1; tick <= 40; tick++) {
+        const snapshot = fighter(tick, combat(tick));
+        const bytes = stream.encode(wireFrame(snapshot), 0)!;
+        const d = decoder.decode(bytes)!;
+        stream.ack(d.tick);
+        expect(fromWire(d.entities.get(1)!.wire, undefined)).toEqual(wireView(snapshot)[1]);
+        if (tick > 2) total += bytes.length * 8;
+      }
+      return total;
+    };
+    const steady: CombatState = { health: 80, healthMax: 100, action: 'BLOCK', phase: 'NONE' };
+    const plain = bits(() => undefined);
+    const quiet = bits(() => steady);
+    const busy = bits((t) => ({ ...steady, health: 80 - t, action: t % 2 ? 'DODGE' : 'NONE' }));
+    // Byte padding hides a bit here and there: a bit a tick is at most 38 bits over 38 ticks.
+    expect(quiet - plain).toBeLessThanOrEqual(38 + 8);
+    expect(busy).toBeGreaterThan(quiet);
   });
 
   it('keeps sending deltas at a 2 s round trip, not a keyframe every tick', () => {

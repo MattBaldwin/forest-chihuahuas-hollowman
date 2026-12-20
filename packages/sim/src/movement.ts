@@ -3,6 +3,7 @@
  * re-run them on replayed inputs and reach the same result as the server.
  */
 import { hasButton, type InputCommand, type MovementMode } from '@fch/protocol';
+import type { MoveModifiers } from './combat/combat';
 
 /** Tunable movement numbers. Systems read these; they never hard-code speeds. */
 export interface MovementConfig {
@@ -18,7 +19,7 @@ export interface MovementConfig {
   airAcceleration: number;
   /** Initial upward speed of a jump (m/s). */
   jumpSpeed: number;
-  /** Stamina stub (full rules arrive with combat). */
+  /** Stamina pool with nothing equipped (the STAMINA_MAX stat's base). */
   staminaMax: number;
   sprintDrainPerSecond: number;
   staminaRegenPerSecond: number;
@@ -80,13 +81,21 @@ function approach(current: number, target: number, maxDelta: number): number {
   return Math.max(current - maxDelta, target);
 }
 
-/** Apply one input command for one tick. Pure: same inputs, same outputs. */
+/**
+ * Apply one input command for one tick. Pure: same inputs, same outputs. `mods` carries what the
+ * mover's stats and combat action change this tick (#39): speed (MOVE_SPEED, attacking,
+ * blocking), whether it may sprint or jump, regeneration, the stamina pool, and a dodge's fixed
+ * velocity. Without it, the mover is unarmed and free.
+ */
 export function stepMover(
   state: MoverState,
   cmd: InputCommand | undefined,
   config: MovementConfig,
   dt: number,
+  mods?: MoveModifiers,
 ): MoverResult {
+  const staminaMax = mods?.staminaMax ?? config.staminaMax;
+  const speedFactor = mods?.speedFactor ?? 1;
   const buttons = cmd?.buttons ?? 0;
   const moveX = cmd?.moveX ?? 0;
   const moveY = cmd?.moveY ?? 0;
@@ -96,7 +105,12 @@ export function stepMover(
 
   // Stamina and sprint.
   let { stamina, sinceDrain, exhausted } = state;
-  const wantsSprint = hasButton(buttons, 'SPRINT') && moveY > 0 && !crouching && state.grounded;
+  const wantsSprint =
+    hasButton(buttons, 'SPRINT') &&
+    moveY > 0 &&
+    !crouching &&
+    state.grounded &&
+    (mods?.canSprint ?? true);
   const sprinting = wantsSprint && !exhausted && stamina > 0;
   if (sprinting) {
     stamina = Math.max(0, stamina - config.sprintDrainPerSecond * dt);
@@ -105,13 +119,16 @@ export function stepMover(
   } else {
     sinceDrain += dt;
     if (sinceDrain >= config.staminaRegenDelay) {
-      stamina = Math.min(config.staminaMax, stamina + config.staminaRegenPerSecond * dt);
+      const regen = config.staminaRegenPerSecond * (mods?.regenFactor ?? 1) * dt;
+      stamina = Math.min(staminaMax, stamina + regen);
     }
     if (exhausted && stamina >= config.sprintRestartStamina) exhausted = false;
   }
 
   // Target horizontal velocity, relative to the look yaw.
-  const speed = crouching ? config.crouchSpeed : sprinting ? config.sprintSpeed : config.walkSpeed;
+  const speed =
+    (crouching ? config.crouchSpeed : sprinting ? config.sprintSpeed : config.walkSpeed) *
+    speedFactor;
   const fwd = forwardFromYaw(yaw);
   const right = rightFromYaw(yaw);
   const forwardAmount = moveY > 0 ? moveY : moveY * config.backpedalFactor;
@@ -129,14 +146,15 @@ export function stepMover(
       ? config.groundAcceleration
       : config.groundDeceleration
     : config.airAcceleration;
-  const vx = approach(state.vx, tx, accel * dt);
-  const vz = approach(state.vz, tz, accel * dt);
+  const overriding = mods?.overrideVx != null && mods.overrideVz != null && state.grounded;
+  const vx = overriding ? (mods.overrideVx as number) : approach(state.vx, tx, accel * dt);
+  const vz = overriding ? (mods.overrideVz as number) : approach(state.vz, tz, accel * dt);
 
   // Jump on the press edge only, and only from the ground.
   let vy = state.vy;
   const jumpPressed = hasButton(buttons, 'JUMP') && !hasButton(state.prevButtons, 'JUMP');
   let grounded = state.grounded;
-  if (jumpPressed && grounded && !crouching) {
+  if (jumpPressed && grounded && !crouching && (mods?.canJump ?? true)) {
     vy = config.jumpSpeed;
     grounded = false;
   }

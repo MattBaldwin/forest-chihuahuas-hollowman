@@ -180,6 +180,8 @@ they need none of this. `RESYNC`, `MOTION` and `SnapshotMessage.motion` are addi
 
 ## Wire layout (version 2)
 
+Version 3 (ADR 0031) appends the `COMBAT` shape bit and its three fields; nothing below changed.
+
 A bit stream; `V` is a prefix-coded unsigned varint (4/8/12/16/32-bit buckets), `Vs` is a
 zigzag-mapped signed `V`.
 

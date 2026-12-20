@@ -1,0 +1,351 @@
+/**
+ * Combat rules as pure functions (#39, ADR 0031), so client-side prediction can re-run the part
+ * that moves the local player (`stepCombat`) and reach the same result as the authority. The
+ * systems in `systems/combat-*.ts` call these; nothing here touches the ECS.
+ *
+ * Time is counted in whole ticks. Content and config give milliseconds; `msToTicks` converts.
+ */
+import {
+  hasButton,
+  INPUT_BUTTON,
+  TICK_MS,
+  type AttackKind,
+  type CombatAction,
+  type CombatPhase,
+  type DamageType,
+} from '@fch/protocol';
+import { forwardFromYaw, rightFromYaw } from '../movement';
+import type { CombatConfig } from './config';
+
+/** Milliseconds to whole ticks (nearest). */
+export function msToTicks(ms: number): number {
+  return Math.max(0, Math.round(ms / TICK_MS));
+}
+
+/** An attack as it will play out: the moveset's numbers resolved against the wielder's stats. */
+export interface ResolvedAttack {
+  readonly kind: AttackKind;
+  /** Phase lengths in ticks (`active` is at least 1). */
+  readonly windup: number;
+  readonly active: number;
+  readonly recovery: number;
+  /** Damage of one hit, before the target's block, armour and resistances. */
+  readonly damage: number;
+  readonly damageType: DamageType;
+  /** Length of the strike from the shoulder, metres. */
+  readonly reach: number;
+  /** Radius of the striking part, metres. */
+  readonly hitRadius: number;
+  /** Horizontal sweep across the active ticks, radians. */
+  readonly arc: number;
+  readonly staminaCost: number;
+  /** Ticks a target hit without blocking cannot act. */
+  readonly hitStagger: number;
+}
+
+/** A press waiting for the combatant to be free. */
+export type BufferedAction = AttackKind | 'DODGE';
+
+/**
+ * What a combatant is doing, tick by tick. Everything `stepCombat` needs from one tick to the
+ * next, so prediction can rewind and replay it (it is part of `PlayerMotionState`).
+ */
+export interface CombatMotion {
+  action: CombatAction;
+  /** Ticks since the current action began (0 on its first tick). */
+  elapsed: number;
+  /** The attack in progress (`LIGHT_ATTACK` / `HEAVY_ATTACK`), else null. */
+  attack: ResolvedAttack | null;
+  /** Length of a `DODGE` or `STAGGER`, ticks. */
+  duration: number;
+  /** Dodge direction (unit, world space). */
+  dirX: number;
+  dirZ: number;
+  /** Facing the strike sweeps around: follows the look during wind-up, fixed once it lands. */
+  attackYaw: number;
+  buffered: BufferedAction | null;
+  /** Ticks the buffered press stays valid. */
+  bufferLeft: number;
+  /** Buttons of the previous tick (press edges). */
+  prevButtons: number;
+}
+
+export function idleCombat(): CombatMotion {
+  return {
+    action: 'NONE',
+    elapsed: 0,
+    attack: null,
+    duration: 0,
+    dirX: 0,
+    dirZ: 0,
+    attackYaw: 0,
+    buffered: null,
+    bufferLeft: 0,
+    prevButtons: 0,
+  };
+}
+
+/** The phase of the attack in progress, or `NONE`. */
+export function combatPhase(c: CombatMotion): CombatPhase {
+  const a = c.attack;
+  if (!a || (c.action !== 'LIGHT_ATTACK' && c.action !== 'HEAVY_ATTACK')) return 'NONE';
+  if (c.elapsed < a.windup) return 'WINDUP';
+  if (c.elapsed < a.windup + a.active) return 'ACTIVE';
+  return 'RECOVERY';
+}
+
+/** Whether a dodge's invulnerability frames cover this tick. */
+export function isInvulnerable(c: CombatMotion, config: CombatConfig): boolean {
+  return (
+    c.action === 'DODGE' &&
+    c.elapsed >= msToTicks(config.dodgeIframeStartMs) &&
+    c.elapsed < msToTicks(config.dodgeIframeEndMs)
+  );
+}
+
+/** Whether a block raised this recently parries (the block's first ticks). */
+export function isParrying(c: CombatMotion, config: CombatConfig): boolean {
+  return c.action === 'BLOCK' && c.elapsed < msToTicks(config.parryWindowMs);
+}
+
+/** Interrupt whatever the combatant was doing: it cannot act for `ticks`. */
+export function stagger(c: CombatMotion, ticks: number): void {
+  if (c.action === 'DEFEATED' || ticks <= 0) return;
+  // A longer stagger already running wins.
+  if (c.action === 'STAGGER' && c.duration - c.elapsed >= ticks) return;
+  c.action = 'STAGGER';
+  c.elapsed = 0;
+  c.duration = ticks;
+  c.attack = null;
+  c.buffered = null;
+  c.bufferLeft = 0;
+}
+
+/** How this tick's action changes movement. Neutral for a free combatant. */
+export interface MoveModifiers {
+  /** Multiplies every movement speed (walk, sprint, crouch). */
+  speedFactor: number;
+  canSprint: boolean;
+  canJump: boolean;
+  /** Multiplies stamina regeneration. */
+  regenFactor: number;
+  /** The stamina pool's size. */
+  staminaMax: number;
+  /** When set, horizontal velocity is exactly this (a dodge), ignoring acceleration. */
+  overrideVx: number | null;
+  overrideVz: number | null;
+}
+
+export function neutralModifiers(staminaMax: number, speedFactor = 1): MoveModifiers {
+  return {
+    speedFactor,
+    canSprint: true,
+    canJump: true,
+    regenFactor: 1,
+    staminaMax,
+    overrideVx: null,
+    overrideVz: null,
+  };
+}
+
+export interface CombatInput {
+  buttons: number;
+  /** Movement axes relative to `yaw` (a dodge goes this way). */
+  moveX: number;
+  moveY: number;
+  yaw: number;
+  grounded: boolean;
+}
+
+export interface StaminaState {
+  current: number;
+  exhausted: boolean;
+  /** Seconds since stamina was last spent. */
+  sinceDrain: number;
+}
+
+export interface CombatStepResult {
+  /** The action started this tick, if any (for events). */
+  started: BufferedAction | null;
+}
+
+/** Spend stamina on an action; running dry exhausts (as sprinting does). */
+function spend(stamina: StaminaState, cost: number): void {
+  stamina.current = Math.max(0, stamina.current - cost);
+  stamina.sinceDrain = 0;
+  if (stamina.current === 0 && cost > 0) stamina.exhausted = true;
+}
+
+/** Whether the pool can pay for an action now. */
+export function canAfford(stamina: StaminaState, cost: number): boolean {
+  return !stamina.exhausted && stamina.current >= cost;
+}
+
+const isAttack = (a: CombatAction) => a === 'LIGHT_ATTACK' || a === 'HEAVY_ATTACK';
+
+/**
+ * Advance one combatant by one tick: finish actions whose time is up, take new presses (buffered
+ * while busy), and start what the combatant can afford. Mutates `combat` and `stamina`.
+ * `resolve` turns an attack kind into the wielder's current attack (weapon and stats).
+ */
+export function stepCombat(
+  combat: CombatMotion,
+  input: CombatInput,
+  stamina: StaminaState,
+  resolve: (kind: AttackKind) => ResolvedAttack,
+  config: CombatConfig,
+): CombatStepResult {
+  const c = combat;
+  const pressed = input.buttons & ~c.prevButtons;
+  c.prevButtons = input.buttons;
+  if (c.action === 'DEFEATED') return { started: null };
+
+  // 1. Advance the action in progress; end it when its time is up.
+  if (c.action !== 'NONE') c.elapsed += 1;
+  if (isAttack(c.action)) {
+    const a = c.attack as ResolvedAttack;
+    if (c.elapsed >= a.windup + a.active + a.recovery) endAction(c);
+  } else if (c.action === 'DODGE' || c.action === 'STAGGER') {
+    if (c.elapsed >= c.duration) endAction(c);
+  } else if (c.action === 'BLOCK' && !hasButton(input.buttons, 'BLOCK')) {
+    endAction(c);
+  }
+
+  // 2. Presses: the newest wins (dodge over heavy over light), remembered for a moment.
+  if (c.buffered !== null && --c.bufferLeft <= 0) c.buffered = null;
+  const press: BufferedAction | null =
+    pressed & INPUT_BUTTON.DODGE
+      ? 'DODGE'
+      : pressed & INPUT_BUTTON.ATTACK_HEAVY
+        ? 'HEAVY'
+        : pressed & INPUT_BUTTON.ATTACK_LIGHT
+          ? 'LIGHT'
+          : null;
+  if (press !== null && c.action !== 'STAGGER') {
+    c.buffered = press;
+    c.bufferLeft = Math.max(1, msToTicks(config.inputBufferMs));
+  }
+
+  // 3. Act on the buffered press when free. Attacks and dodges may come out of a block; a dodge
+  //    may cut an attack's recovery short.
+  let started: BufferedAction | null = null;
+  const want = c.buffered;
+  if (want !== null) {
+    const free = c.action === 'NONE' || c.action === 'BLOCK';
+    const cancel =
+      want === 'DODGE' &&
+      config.dodgeCancelsRecovery &&
+      isAttack(c.action) &&
+      combatPhase(c) === 'RECOVERY';
+    if (free || cancel) {
+      if (want === 'DODGE') {
+        if (input.grounded && canAfford(stamina, config.dodgeStaminaCost)) {
+          spend(stamina, config.dodgeStaminaCost);
+          startDodge(c, input, config);
+          started = 'DODGE';
+        }
+      } else {
+        const attack = resolve(want);
+        if (canAfford(stamina, attack.staminaCost)) {
+          spend(stamina, attack.staminaCost);
+          c.action = want === 'LIGHT' ? 'LIGHT_ATTACK' : 'HEAVY_ATTACK';
+          c.elapsed = 0;
+          c.attack = attack;
+          c.attackYaw = input.yaw;
+          started = want;
+        }
+      }
+      if (started !== null) {
+        c.buffered = null;
+        c.bufferLeft = 0;
+      }
+    }
+  }
+
+  // 4. A held block goes up whenever the combatant is free and has stamina left.
+  if (
+    c.action === 'NONE' &&
+    hasButton(input.buttons, 'BLOCK') &&
+    !stamina.exhausted &&
+    stamina.current > 0
+  ) {
+    c.action = 'BLOCK';
+    c.elapsed = 0;
+  }
+
+  // The strike follows the look until its first active tick, then stays put.
+  if (isAttack(c.action) && c.elapsed <= (c.attack as ResolvedAttack).windup) {
+    c.attackYaw = input.yaw;
+  }
+  return { started };
+}
+
+function endAction(c: CombatMotion): void {
+  c.action = 'NONE';
+  c.elapsed = 0;
+  c.attack = null;
+  c.duration = 0;
+}
+
+function startDodge(c: CombatMotion, input: CombatInput, config: CombatConfig): void {
+  // The movement keys pick the direction; with none held, step back.
+  const mx = input.moveX;
+  let my = input.moveY;
+  if (mx === 0 && my === 0) my = -1;
+  const fwd = forwardFromYaw(input.yaw);
+  const right = rightFromYaw(input.yaw);
+  let dx = fwd.x * my + right.x * mx;
+  let dz = fwd.z * my + right.z * mx;
+  const len = Math.hypot(dx, dz) || 1;
+  dx /= len;
+  dz /= len;
+  c.action = 'DODGE';
+  c.elapsed = 0;
+  c.attack = null;
+  c.duration = Math.max(1, msToTicks(config.dodgeMs));
+  c.dirX = dx;
+  c.dirZ = dz;
+}
+
+/** How the combatant's current action changes this tick's movement. */
+export function moveModifiers(
+  c: CombatMotion,
+  config: CombatConfig,
+  staminaMax: number,
+  moveSpeed: number,
+): MoveModifiers {
+  const mods = neutralModifiers(staminaMax, moveSpeed);
+  switch (c.action) {
+    case 'NONE':
+      return mods;
+    case 'LIGHT_ATTACK':
+    case 'HEAVY_ATTACK':
+      mods.speedFactor *= config.attackMoveFactor;
+      break;
+    case 'BLOCK':
+      mods.speedFactor *= config.blockMoveFactor;
+      mods.regenFactor = config.blockRegenFactor;
+      break;
+    case 'DODGE':
+      mods.overrideVx = c.dirX * config.dodgeSpeed;
+      mods.overrideVz = c.dirZ * config.dodgeSpeed;
+      break;
+    case 'STAGGER':
+    case 'DEFEATED':
+      mods.speedFactor = 0;
+      break;
+  }
+  mods.canSprint = false;
+  mods.canJump = false;
+  return mods;
+}
+
+/** Health reached zero: the combatant stops acting for good (what follows is #42's). */
+export function defeat(c: CombatMotion): void {
+  c.action = 'DEFEATED';
+  c.elapsed = 0;
+  c.attack = null;
+  c.duration = 0;
+  c.buffered = null;
+  c.bufferLeft = 0;
+}

@@ -1,4 +1,10 @@
-import { WIRE_ROUNDING, type InputCommand } from '@fch/protocol';
+import {
+  WIRE_ROUNDING,
+  type CharacterStatsState,
+  type EquipmentState,
+  type InputCommand,
+} from '@fch/protocol';
+import { idleCombat } from './combat/combat';
 import type { MovementConfig } from './movement';
 import type { PhysicsWorld } from './physics/physics-world';
 import type { StaticWorldData } from './physics/static-world';
@@ -37,8 +43,10 @@ export interface PredictorOptions {
  *   and replays the inputs the authority has not applied yet.
  *
  * Snapshots carry position, velocity, grounded and stamina. The bookkeeping they do not carry
- * (jump edge, stamina regen timer, the command in effect) comes from this predictor's own
- * history at `ack`; it follows from the same inputs, so it matches the authority.
+ * (jump edge, stamina regen timer, the command in effect, the combat state machine) comes from
+ * this predictor's own history at `ack`; it follows from the same inputs, so it matches the
+ * authority. What it cannot follow (a stagger from being hit or parried) shows up as a
+ * disagreement and is corrected like any other.
  *
  * Snapshots arrive rounded to the wire's steps (ADR 0027). When every value agrees with this
  * predictor's own state at `ack` to within that rounding, the prediction was right and its exact
@@ -132,6 +140,15 @@ export class Predictor {
     return this.state;
   }
 
+  /**
+   * Mirror the player's equipment and stats from the authority (`EQUIPMENT_CHANGED`), so
+   * predicted movement and attacks use the same MOVE_SPEED, STAMINA_MAX and weapon (#39). Takes
+   * effect from the next predicted or replayed tick.
+   */
+  setEquipment(equipment: EquipmentState, stats?: CharacterStatsState): void {
+    this.sim.mirrorEquipment(Predictor.ID, equipment, stats);
+  }
+
   dispose(): void {
     this.sim.dispose();
   }
@@ -149,6 +166,7 @@ export class Predictor {
       prevButtons: known?.prevButtons ?? 0,
       lastSeq: ack,
       current: known?.current,
+      combat: known?.combat ?? idleCombat(),
     };
   }
 }

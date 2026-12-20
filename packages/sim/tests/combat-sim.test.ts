@@ -1,0 +1,428 @@
+import { INPUT_BUTTON, type EquipmentState, type InputCommand, type SimEvent } from '@fch/protocol';
+import { describe, expect, it } from 'vitest';
+import { msToTicks } from '../src/combat/combat';
+import { DEFAULT_COMBAT, STAT_LIMITS } from '../src/combat/config';
+import { DEFAULT_MOVEMENT } from '../src/movement';
+import { FLAT_GROUND, type StaticWorldData } from '../src/physics/static-world';
+import { Predictor } from '../src/prediction';
+import { createSim, type CombatantOptions } from '../src/sim';
+
+const { ATTACK_LIGHT, ATTACK_HEAVY, BLOCK, DODGE } = INPUT_BUTTON;
+const config = DEFAULT_COMBAT;
+
+const ofType = <K extends SimEvent['type']>(events: SimEvent[], type: K) =>
+  events.filter((e): e is Extract<SimEvent, { type: K }> => e.type === type);
+
+/** One player at the camp, settled on flat ground, facing -Z. */
+function arena(staticWorld: StaticWorldData = FLAT_GROUND) {
+  const sim = createSim({ seed: 'combat', mode: 'MULTIPLAYER', staticWorld });
+  const eid = sim.addPlayer('p', { displayName: 'P' });
+  let seq = 0;
+  const step = (buttons = 0, extra: Partial<InputCommand> = {}) => {
+    sim.applyInput('p', {
+      seq: ++seq,
+      tick: sim.tick + 1,
+      moveX: 0,
+      moveY: 0,
+      yaw: 0,
+      pitch: 0,
+      buttons,
+      ...extra,
+    });
+    sim.tickOnce();
+  };
+  for (let i = 0; i < 10; i++) step();
+  const at = sim.getPlayerMotion('p')!;
+  /** An enemy `distance` metres in front of the player, facing it. */
+  const enemy = (distance: number, o: Partial<CombatantOptions> = {}) =>
+    sim.spawnCombatant({
+      faction: 'HOLLOW',
+      position: { x: at.x, y: 0, z: at.z - distance },
+      yaw: Math.PI,
+      healthMax: 50,
+      ...o,
+    });
+  const give = (itemId: string, slot: string) => {
+    sim.giveItem('p', itemId, 1);
+    const stack = sim.getInventory('p')!.slots.find((s) => s?.itemId === itemId)!;
+    expect(
+      sim.handleIntent('p', { type: 'EQUIP', itemInstanceId: stack.instanceId, slot }),
+    ).toEqual({
+      ok: true,
+    });
+  };
+  sim.events.drain();
+  return { sim, eid, step, enemy, give, at };
+}
+
+describe('melee in the sim', () => {
+  it('lands an unarmed punch on the first active tick, with source, type and location', () => {
+    const { sim, eid, step, enemy } = arena();
+    const target = enemy(1.2);
+    const pressed = sim.tick + 1;
+    step(ATTACK_LIGHT);
+    const started = ofType(sim.events.peek() as SimEvent[], 'ATTACK_STARTED');
+    expect(started).toEqual([
+      {
+        type: 'ATTACK_STARTED',
+        tick: pressed,
+        entityId: eid,
+        attack: 'LIGHT',
+        windupMs: 150,
+        activeMs: 100,
+        recoveryMs: 200,
+      },
+    ]);
+    for (let t = 0; t < 12; t++) step();
+    const hits = ofType(sim.events.drain(), 'ENTITY_DAMAGED');
+    expect(hits).toEqual([
+      {
+        type: 'ENTITY_DAMAGED',
+        tick: pressed + msToTicks(150),
+        entityId: target,
+        sourceId: eid,
+        amount: 2,
+        damageType: 'PHYSICAL',
+        hitLocation: 'TORSO',
+        blocked: false,
+        health: 48,
+      },
+    ]);
+    expect(sim.getCombatant(target)).toMatchObject({ health: 48, healthMax: 50, action: 'NONE' });
+  });
+
+  it('shows health and the action in the snapshot', () => {
+    const { sim, eid, step, enemy } = arena();
+    const target = enemy(5, { healthMax: 30 });
+    expect(sim.snapshot().entities[eid]?.combat).toEqual({
+      health: config.playerHealthMax,
+      healthMax: config.playerHealthMax,
+      action: 'NONE',
+      phase: 'NONE',
+    });
+    step(ATTACK_HEAVY);
+    expect(sim.snapshot().entities[eid]?.combat).toMatchObject({
+      action: 'HEAVY_ATTACK',
+      phase: 'WINDUP',
+    });
+    expect(sim.snapshot().entities[target]).toMatchObject({
+      kind: 'ENEMY',
+      combat: { health: 30, healthMax: 30, action: 'NONE', phase: 'NONE' },
+    });
+  });
+
+  it('strikes each target once per swing, and never other players', () => {
+    const { sim, step, enemy } = arena();
+    const a = enemy(1.1);
+    const b = enemy(1.3, { faction: 'PLAYERS' }); // an ally: never struck
+    sim.addPlayer('q', { displayName: 'Q' });
+    step(ATTACK_HEAVY);
+    for (let t = 0; t < 30; t++) step();
+    const hits = ofType(sim.events.drain(), 'ENTITY_DAMAGED');
+    expect(hits.map((h) => h.entityId)).toEqual([a]);
+    expect(sim.getCombatant(b)?.health).toBe(50);
+  });
+
+  it('does not strike through a wall', () => {
+    const { sim, step, enemy, at } = arena({
+      ...FLAT_GROUND,
+      primitives: [
+        {
+          shape: { type: 'BOX', halfExtents: { x: 3, y: 2, z: 0.05 } },
+          position: { x: 2, y: 1, z: -0.5 },
+        },
+      ],
+    });
+    expect(at.z).toBeCloseTo(0, 1); // the wall stands between the player and the enemy
+    enemy(1.2);
+    step(ATTACK_LIGHT);
+    for (let t = 0; t < 12; t++) step();
+    expect(ofType(sim.events.drain(), 'ENTITY_DAMAGED')).toEqual([]);
+  });
+
+  it('defeats a fighter at zero health; it no longer acts or takes hits', () => {
+    const { sim, eid, step, enemy } = arena();
+    const target = enemy(1.2, { healthMax: 3 });
+    for (let swing = 0; swing < 3; swing++) {
+      step(ATTACK_LIGHT);
+      for (let t = 0; t < 10; t++) step();
+    }
+    const events = sim.events.drain();
+    expect(ofType(events, 'ENTITY_DAMAGED').map((e) => e.health)).toEqual([1, 0]);
+    expect(ofType(events, 'ENTITY_DEFEATED')).toEqual([
+      expect.objectContaining({ entityId: target, sourceId: eid }),
+    ]);
+    expect(sim.getCombatant(target)).toMatchObject({ health: 0, action: 'DEFEATED' });
+    sim.setCombatantControl(target, { buttons: ATTACK_LIGHT });
+    sim.tickOnce();
+    expect(sim.getCombatant(target)?.action).toBe('DEFEATED');
+    sim.despawnCombatant(target);
+    expect(sim.getCombatant(target)).toBeUndefined();
+    expect(sim.snapshot().entities[target]).toBeUndefined();
+  });
+
+  it('makes a stick and a rock reach and hit harder than fists', () => {
+    for (const [item, damage] of [
+      ['item.stick', 5],
+      ['item.rock', 6],
+    ] as const) {
+      const { sim, step, enemy, give } = arena();
+      give(item, 'MAIN_HAND');
+      const target = enemy(item === 'item.stick' ? 1.9 : 1.2);
+      sim.events.drain();
+      step(ATTACK_LIGHT);
+      for (let t = 0; t < 20; t++) step();
+      const hits = ofType(sim.events.drain(), 'ENTITY_DAMAGED');
+      expect(
+        hits.map((h) => [h.entityId, h.amount]),
+        item,
+      ).toEqual([[target, damage]]);
+    }
+    // Fists do not reach 1.9 m.
+    const { sim, step, enemy } = arena();
+    enemy(1.9);
+    step(ATTACK_LIGHT);
+    for (let t = 0; t < 20; t++) step();
+    expect(ofType(sim.events.drain(), 'ENTITY_DAMAGED')).toEqual([]);
+  });
+
+  it('refuses an attack the player cannot afford', () => {
+    const { sim, step, enemy } = arena();
+    enemy(1.2);
+    sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, stamina: 5 });
+    step(ATTACK_LIGHT);
+    expect(sim.getCombatant(sim.playerEntity('p')!)?.action).toBe('NONE');
+    for (let t = 0; t < 12; t++) step();
+    expect(ofType(sim.events.drain(), 'ATTACK_STARTED')).toEqual([]);
+  });
+});
+
+describe('defending in the sim', () => {
+  /** An enemy 1.2 m in front of the player starts a light punch on the next tick. */
+  function duel(o: Partial<CombatantOptions> = {}) {
+    const a = arena();
+    const foe = a.enemy(1.2, o);
+    const punch = () => {
+      a.sim.setCombatantControl(foe, { buttons: ATTACK_LIGHT, yaw: Math.PI });
+    };
+    const release = () => a.sim.setCombatantControl(foe, { buttons: 0, yaw: Math.PI });
+    return { ...a, foe, punch, release };
+  }
+  const WINDUP = msToTicks(150); // unarmed
+
+  it('parries a block raised just before the strike: no damage, the attacker reels', () => {
+    const { sim, eid, step, foe, punch, release } = duel();
+    punch();
+    step();
+    release();
+    step(BLOCK);
+    for (let t = 0; t < 4; t++) step(BLOCK);
+    const events = sim.events.drain();
+    expect(ofType(events, 'ATTACK_PARRIED')).toEqual([
+      expect.objectContaining({ entityId: eid, sourceId: foe }),
+    ]);
+    expect(ofType(events, 'ENTITY_STAGGERED')).toEqual([
+      expect.objectContaining({ entityId: foe, sourceId: eid, durationMs: config.parryStaggerMs }),
+    ]);
+    expect(ofType(events, 'ENTITY_DAMAGED')).toEqual([]);
+    expect(sim.getCombatant(foe)?.action).toBe('STAGGER');
+    // A staggered attacker cannot strike back for the stagger's length.
+    sim.setCombatantControl(foe, { buttons: ATTACK_LIGHT });
+    step(BLOCK);
+    expect(sim.getCombatant(foe)?.action).toBe('STAGGER');
+  });
+
+  it('blocks a strike after the parry window: reduced damage, stamina spent', () => {
+    const { sim, eid, step, punch, release } = duel();
+    for (let t = 0; t < 10; t++) step(BLOCK);
+    const before = sim.getCombatant(eid)!.stamina;
+    punch();
+    step(BLOCK);
+    release();
+    for (let t = 0; t < WINDUP + 1; t++) step(BLOCK);
+    const hit = ofType(sim.events.drain(), 'ENTITY_DAMAGED');
+    expect(hit).toEqual([expect.objectContaining({ entityId: eid, blocked: true })]);
+    expect(hit[0]!.amount).toBeCloseTo(2 * (1 - config.blockDamageReduction));
+    const spent = 2 * config.blockStaminaPerDamage;
+    const regen = DEFAULT_MOVEMENT.staminaRegenPerSecond * config.blockRegenFactor * 0.05;
+    expect(sim.getCombatant(eid)!.stamina).toBeLessThanOrEqual(before - spent + 4 * regen);
+  });
+
+  it('breaks the guard of a blocker without the stamina for the blow', () => {
+    const { sim, eid, step, punch, release } = duel({ stats: { DAMAGE: 60 } });
+    for (let t = 0; t < 10; t++) step(BLOCK);
+    punch();
+    step(BLOCK);
+    release();
+    for (let t = 0; t < WINDUP + 1; t++) step(BLOCK);
+    const events = sim.events.drain();
+    expect(ofType(events, 'ENTITY_DAMAGED')).toEqual([
+      expect.objectContaining({ entityId: eid, amount: 60, blocked: false, health: 40 }),
+    ]);
+    expect(ofType(events, 'ENTITY_STAGGERED')).toEqual([
+      expect.objectContaining({ entityId: eid, durationMs: config.guardBreakStaggerMs }),
+    ]);
+    expect(sim.getCombatant(eid)).toMatchObject({ stamina: 0, action: 'STAGGER' });
+  });
+
+  it('dodges through a strike inside the i-frames, and is hit without them', () => {
+    // A long reach, so the strike still touches the player stepping back.
+    const reach = { stats: { REACH: 3 } };
+    const dodged = duel(reach);
+    dodged.punch();
+    dodged.step();
+    dodged.release();
+    dodged.step(DODGE);
+    for (let t = 0; t < 6; t++) dodged.step();
+    const events = dodged.sim.events.drain();
+    expect(ofType(events, 'DODGE_STARTED')).toHaveLength(1);
+    expect(ofType(events, 'ATTACK_EVADED')).toEqual([
+      expect.objectContaining({ entityId: dodged.eid, sourceId: dodged.foe }),
+    ]);
+    expect(ofType(events, 'ENTITY_DAMAGED')).toEqual([]);
+
+    const hit = duel(reach);
+    hit.punch();
+    hit.step();
+    hit.release();
+    for (let t = 0; t < 6; t++) hit.step();
+    expect(ofType(hit.sim.events.drain(), 'ENTITY_DAMAGED')).toHaveLength(1);
+  });
+
+  it('applies the wearer ARMOR to hits taken', () => {
+    const { sim, eid, step, punch, release, give } = duel({ stats: { DAMAGE: 10 } });
+    give('item.camp-jacket', 'BODY');
+    give('item.hiking-boots', 'FEET');
+    const armor = sim.getStats('p')!.ARMOR;
+    expect(armor).toBeGreaterThan(0);
+    sim.events.drain();
+    punch();
+    step();
+    release();
+    for (let t = 0; t < 6; t++) step();
+    expect(ofType(sim.events.drain(), 'ENTITY_DAMAGED')).toEqual([
+      expect.objectContaining({ entityId: eid, amount: 10 - armor }),
+    ]);
+  });
+});
+
+describe('stats in movement and stamina', () => {
+  const speedAfter = (sim: ReturnType<typeof arena>, ticks = 20) => {
+    for (let t = 0; t < ticks; t++) sim.step(0, { moveY: 1 });
+    const m = sim.sim.getPlayerMotion('p')!;
+    return Math.hypot(m.vx, m.vz);
+  };
+
+  it('moves at the MOVE_SPEED stat, floored when content zeroes it', () => {
+    const plain = arena();
+    expect(speedAfter(plain)).toBeCloseTo(DEFAULT_MOVEMENT.walkSpeed);
+    const maul = arena();
+    maul.give('item.splitting-maul', 'MAIN_HAND');
+    expect(maul.sim.getStats('p')!.MOVE_SPEED).toBeCloseTo(0.95);
+    expect(speedAfter(maul)).toBeCloseTo(DEFAULT_MOVEMENT.walkSpeed * 0.95);
+    const zero = arena();
+    zero.sim.mirrorEquipment('p', zero.sim.getEquipment('p')!, { MOVE_SPEED: 0 });
+    expect(speedAfter(zero)).toBeCloseTo(DEFAULT_MOVEMENT.walkSpeed * STAT_LIMITS.MOVE_SPEED.min);
+  });
+
+  it('slows attackers and blockers', () => {
+    const attacking = arena();
+    attacking.step(ATTACK_HEAVY, { moveY: 1 });
+    expect(speedAfter(attacking, 8)).toBeCloseTo(
+      DEFAULT_MOVEMENT.walkSpeed * config.attackMoveFactor,
+    );
+    const blocking = arena();
+    for (let t = 0; t < 20; t++) blocking.step(BLOCK, { moveY: 1 });
+    const m = blocking.sim.getPlayerMotion('p')!;
+    expect(Math.hypot(m.vx, m.vz)).toBeCloseTo(DEFAULT_MOVEMENT.walkSpeed * config.blockMoveFactor);
+  });
+
+  it('sizes the stamina pool by STAMINA_MAX, floored, and regenerates after a delay', () => {
+    const { sim, step, eid } = arena();
+    sim.mirrorEquipment('p', sim.getEquipment('p')!, { STAMINA_MAX: 150 });
+    for (let t = 0; t < 100; t++) step();
+    expect(sim.getCombatant(eid)).toMatchObject({ stamina: 150, staminaMax: 150 });
+    sim.mirrorEquipment('p', sim.getEquipment('p')!, { STAMINA_MAX: -5 });
+    step();
+    expect(sim.getCombatant(eid)).toMatchObject({
+      stamina: STAT_LIMITS.STAMINA_MAX.min,
+      staminaMax: STAT_LIMITS.STAMINA_MAX.min,
+    });
+
+    // Regeneration waits `staminaRegenDelay` after spending.
+    sim.mirrorEquipment('p', sim.getEquipment('p')!, { STAMINA_MAX: 100 });
+    for (let t = 0; t < 200; t++) step();
+    step(DODGE);
+    const after = sim.getCombatant(eid)!.stamina;
+    expect(after).toBe(100 - config.dodgeStaminaCost);
+    // The spending tick counts towards the delay: nothing comes back for `delay - 1` more ticks.
+    const delay = Math.round(DEFAULT_MOVEMENT.staminaRegenDelay * 20);
+    for (let t = 0; t < delay - 2; t++) step();
+    expect(sim.getCombatant(eid)!.stamina).toBe(after);
+    for (let t = 0; t < 5; t++) step();
+    expect(sim.getCombatant(eid)!.stamina).toBeGreaterThan(after);
+  });
+});
+
+describe('client-side prediction of combat', () => {
+  it('predicts attacking, blocking and dodging exactly, with the authority equipment', () => {
+    const { sim, give } = arena();
+    give('item.splitting-maul', 'MAIN_HAND');
+    const changed = ofType(sim.events.drain(), 'EQUIPMENT_CHANGED').at(-1)!;
+    const m = sim.getPlayerMotion('p')!;
+    const predictor = new Predictor({ staticWorld: FLAT_GROUND }, m);
+    predictor.setEquipment(changed.equipment, changed.stats);
+    let seq = sim.lastProcessedInput('p');
+    const script: [number, number, number][] = [];
+    for (let t = 0; t < 120; t++) {
+      const phase = Math.floor(t / 20);
+      const buttons =
+        phase === 0 && t % 20 === 0
+          ? ATTACK_LIGHT
+          : phase === 1 && t % 20 === 2
+            ? ATTACK_HEAVY
+            : phase === 2
+              ? BLOCK
+              : phase === 3 && t % 20 === 1
+                ? DODGE
+                : phase === 4 && t % 5 === 0
+                  ? ATTACK_LIGHT
+                  : 0;
+      script.push([buttons, t % 7 === 0 ? 1 : 0, phase % 2 ? 0.3 : -0.2]);
+    }
+    for (const [buttons, moveY, yaw] of script) {
+      const cmd: InputCommand = {
+        seq: ++seq,
+        tick: sim.tick + 1,
+        moveX: 0,
+        moveY,
+        yaw,
+        pitch: 0,
+        buttons,
+      };
+      sim.applyInput('p', cmd);
+      sim.tickOnce();
+      const predicted = predictor.predict(cmd);
+      const actual = sim.getPlayerMotion('p')!;
+      expect(predicted.x).toBe(actual.x);
+      expect(predicted.z).toBe(actual.z);
+      expect(predicted.stamina).toBe(actual.stamina);
+      expect(predicted.combat.action).toBe(actual.combat.action);
+    }
+    predictor.dispose();
+  });
+
+  it('mirrors equipment for prediction without touching the inventory', () => {
+    const { sim } = arena();
+    const empty = sim.getEquipment('p')!;
+    const withMaul = {
+      ...empty,
+      MAIN_HAND: { instanceId: 99, itemId: 'item.splitting-maul', count: 1 },
+    };
+    sim.mirrorEquipment('p', withMaul as EquipmentState);
+    expect(sim.getEquipment('p')!.MAIN_HAND?.itemId).toBe('item.splitting-maul');
+    expect(sim.getStats('p')!.DAMAGE).toBe(14);
+    expect(sim.getInventory('p')!.slots.every((s) => s === null)).toBe(true);
+    expect(sim.events.drain()).toEqual([]);
+  });
+});

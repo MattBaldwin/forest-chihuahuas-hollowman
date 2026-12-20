@@ -13,9 +13,39 @@ export const KEY_BINDINGS = {
   interact: ['KeyE'],
   flashlight: ['KeyF'],
   shoulderSwap: ['KeyV'],
+  // Combat (#39). The light attack is the left mouse button; the heavy one also the middle one.
+  attackHeavy: ['KeyR'],
+  block: ['KeyQ'],
+  dodge: ['KeyX', 'AltLeft'],
 } as const;
 
-type Action = keyof typeof KEY_BINDINGS;
+/** Mouse buttons that act (MouseEvent.button → action); the right button aims. */
+export const MOUSE_BINDINGS: Readonly<Record<number, MouseAction>> = {
+  0: 'attackLight',
+  1: 'attackHeavy',
+};
+
+type MouseAction = 'attackLight' | 'attackHeavy';
+type Action = keyof typeof KEY_BINDINGS | MouseAction;
+
+/**
+ * Actions sent as presses: a press shorter than a tick (a quick click) still reaches the next
+ * command, because it is latched until sampled.
+ */
+const LATCHED: ReadonlySet<Action> = new Set(['attackLight', 'attackHeavy', 'dodge']);
+
+/** Each held (or latched) action's input button. */
+const ACTION_BUTTONS: Partial<Record<Action, number>> = {
+  jump: INPUT_BUTTON.JUMP,
+  sprint: INPUT_BUTTON.SPRINT,
+  crouch: INPUT_BUTTON.CROUCH,
+  interact: INPUT_BUTTON.INTERACT,
+  flashlight: INPUT_BUTTON.FLASHLIGHT,
+  attackLight: INPUT_BUTTON.ATTACK_LIGHT,
+  attackHeavy: INPUT_BUTTON.ATTACK_HEAVY,
+  block: INPUT_BUTTON.BLOCK,
+  dodge: INPUT_BUTTON.DODGE,
+};
 
 const ACTION_BY_CODE = new Map<string, Action>(
   (Object.entries(KEY_BINDINGS) as [Action, readonly string[]][]).flatMap(([action, codes]) =>
@@ -37,6 +67,8 @@ export interface PlayerInputState {
  */
 export class PlayerInput {
   private readonly held = new Set<Action>();
+  /** Latched presses not yet sent (see `LATCHED`). */
+  private readonly pressed = new Set<Action>();
   private readonly listeners: [EventTarget, string, EventListener][] = [];
   private seq = 0;
   readonly state: PlayerInputState = {
@@ -90,6 +122,11 @@ export class PlayerInput {
   }
 
   handleMouseButton(button: number, down: boolean): void {
+    const action = MOUSE_BINDINGS[button];
+    if (action) {
+      this.setHeld(action, down && this.state.locked);
+      return;
+    }
     if (button !== 2) return;
     if (down && !this.state.locked) return;
     if (this.state.aiming === down) return;
@@ -107,12 +144,18 @@ export class PlayerInput {
         this.onChange(this.state);
       }
     }
+    this.setHeld(action, down);
+  }
+
+  private setHeld(action: Action, down: boolean): void {
+    if (down && !this.held.has(action) && LATCHED.has(action)) this.pressed.add(action);
     if (down) this.held.add(action);
     else this.held.delete(action);
   }
 
   private releaseAll(): void {
     this.held.clear();
+    this.pressed.clear();
     if (this.state.aiming) {
       this.state.aiming = false;
       this.onChange(this.state);
@@ -130,11 +173,9 @@ export class PlayerInput {
   sample(tick: number): InputCommand {
     const { x, y } = this.move;
     let buttons = 0;
-    if (this.held.has('jump')) buttons |= INPUT_BUTTON.JUMP;
-    if (this.held.has('sprint')) buttons |= INPUT_BUTTON.SPRINT;
-    if (this.held.has('crouch')) buttons |= INPUT_BUTTON.CROUCH;
-    if (this.held.has('interact')) buttons |= INPUT_BUTTON.INTERACT;
-    if (this.held.has('flashlight')) buttons |= INPUT_BUTTON.FLASHLIGHT;
+    for (const action of this.held) buttons |= ACTION_BUTTONS[action] ?? 0;
+    for (const action of this.pressed) buttons |= ACTION_BUTTONS[action] ?? 0;
+    this.pressed.clear();
     if (this.state.aiming) buttons |= INPUT_BUTTON.AIM;
     return {
       seq: ++this.seq,

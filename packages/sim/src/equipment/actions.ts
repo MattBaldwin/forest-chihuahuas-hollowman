@@ -1,6 +1,7 @@
 import type { StatModifier } from '@fch/content';
 import {
   VISIBLE_EQUIPMENT_SLOTS,
+  type CharacterStatsState,
   type EquipmentChangeReason,
   type EquipmentState,
   type InventoryChangeReason,
@@ -56,6 +57,11 @@ export interface EquipmentActions {
   refreshStats(eid: number): void;
   /** The visible slots' item ids for the snapshot, or undefined when none are filled. */
   visible(eid: number): VisibleEquipment | undefined;
+  /**
+   * Make the entity's equipment `state` and its stats `stats` (or recompute them), without an
+   * event or any inventory change. Client-side prediction only: it mirrors the authority.
+   */
+  mirror(eid: number, state: EquipmentState, stats?: CharacterStatsState): void;
   /** A `SYNC` event with the entity's full equipment and stats, not emitted. */
   sync(eid: number): SimEvent | undefined;
   readonly intents: IntentHandlers;
@@ -169,6 +175,19 @@ export function createEquipmentActions(deps: EquipmentDeps): EquipmentActions {
         if (s) (out ??= {})[slot] = s.itemId;
       }
       return out;
+    },
+    mirror(eid, state, stats) {
+      if (!Equipment.state[eid]) return;
+      Equipment.state[eid] = cloneEquipment(state);
+      const computed = compute(eid);
+      if (stats) {
+        // The authority's numbers win (they include modifier sources the mirror does not know).
+        for (const key of Object.keys(computed) as (keyof CharacterStats)[]) {
+          const value = stats[key];
+          if (typeof value === 'number' && Number.isFinite(value)) computed[key] = value;
+        }
+      }
+      Equipment.stats[eid] = computed;
     },
     sync(eid) {
       return Equipment.state[eid] ? equipmentEvent(eid, 'SYNC') : undefined;

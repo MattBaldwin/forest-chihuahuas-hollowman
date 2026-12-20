@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from '../src/config';
 import { healthInfo, serverVersion } from '../src/health';
@@ -64,7 +65,7 @@ describe('health', () => {
       status: 'ok',
       service: '@fch/server',
       version: '1.2.3',
-      protocolVersion: 2,
+      protocolVersion: PROTOCOL_VERSION,
       uptimeSeconds: 4,
     });
     expect(healthInfo('v', 5000, 1000).uptimeSeconds).toBe(0);
