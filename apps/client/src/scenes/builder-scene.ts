@@ -11,9 +11,9 @@ import {
   PointLight,
   Scene,
 } from 'three';
-import { CharacterView } from '../characters/character-view';
-import { loadRig, releaseRig } from '../characters/rig-loader';
-import { PLACEHOLDER_RIG } from '../characters/rigs';
+import { PlayerView } from '../characters/player-view';
+import { DEBUG_HANDLES } from '../debug';
+import { loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { activeGame, closeGame } from '../net/active-game';
 import { TransportError } from '../net/transport';
 import { dispatchIntent, gameStore } from '../state/game-store';
@@ -46,7 +46,9 @@ export function createBuilderScene({
   const camera = new PerspectiveCamera(35, 1, 0.1, 60);
   const disposables: { dispose(): void }[] = [];
   const cleanup: (() => void)[] = [];
-  let view: CharacterView | null = null;
+  let view: PlayerView | null = null;
+  /** A fixed turntable angle (radians, as `root.rotation.y`) instead of the spin. */
+  let heldYaw: number | null = null;
   let shown: Appearance | null = null;
   let fire: PointLight;
   let fromLobby = false;
@@ -92,9 +94,9 @@ export function createBuilderScene({
       scene.add(stand);
       disposables.push(standGeo, standMat);
 
-      const rig = await loadRig(assets, PLACEHOLDER_RIG);
+      const rigs = await loadPlayerRigs(assets);
       rigAcquired = true;
-      view = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
+      view = new PlayerView(rigs);
       scene.add(view.root);
 
       // Frame the character on the left, leaving room for the builder panel on the right.
@@ -108,6 +110,13 @@ export function createBuilderScene({
       );
     },
     enter() {
+      // Review screenshots (`body-frame-shots`) hold the turntable at fixed angles.
+      if (DEBUG_HANDLES) {
+        Object.assign(window, {
+          __FCH_BUILDER__: { holdYaw: (yaw: number | null) => (heldYaw = yaw) },
+        });
+        cleanup.push(() => Reflect.deleteProperty(window, '__FCH_BUILDER__'));
+      }
       if (!fromLobby) return;
       cleanup.push(gameStore.subscribe(followLobbyIntoGame));
       followLobbyIntoGame();
@@ -120,7 +129,8 @@ export function createBuilderScene({
           view.setAppearance(appearance);
           shown = appearance;
         }
-        view.root.rotation.y += dt * SPIN;
+        if (heldYaw === null) view.root.rotation.y += dt * SPIN;
+        else view.root.rotation.y = heldYaw;
         view.update({ mode: 'IDLE', speed: 0, vy: 0 }, dt);
       }
       fire.intensity = 5.5 + Math.sin(t * 7.3) * 0.6 + Math.sin(t * 2.1) * 0.4;
@@ -138,7 +148,7 @@ export function createBuilderScene({
       if (fromLobby && !keepConnection) closeGame();
       view?.dispose();
       view = null;
-      if (rigAcquired) releaseRig(assets, PLACEHOLDER_RIG);
+      if (rigAcquired) releasePlayerRigs(assets);
       for (const d of disposables) d.dispose();
       scene.clear();
     },

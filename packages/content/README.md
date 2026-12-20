@@ -117,6 +117,18 @@ The `item` collection rule checks that equippable categories (`WEAPON`, `ARMOR`,
 to the wearer in `usableBy`, and that every `CONSUMABLE` has a `use`. Inventory rules live in
 `@fch/sim` (see `docs/adr/0014-items-and-inventory.md`).
 
+Gear can also set `twoHanded: true` (main-hand items only: it takes the off hand too) and
+`modifiers`, a list of `{ stat, op, value }` changes to the wearer's stats while equipped
+(`op` is `ADD`, or `MULTIPLY` with 1.1 meaning +10%):
+
+```ts
+modifiers: [{ stat: 'MOVE_SPEED', op: 'MULTIPLY', value: 1.05 }],
+```
+
+How each item `stats` value reaches the wearer (summed like `ARMOR`, the highest like
+`LIGHT_RADIUS`, or from the main hand like `DAMAGE`) is a rule in `@fch/sim`, so new gear is data
+only (see `docs/adr/0017-equipment-and-stats.md`).
+
 ## Zones and enemy tables
 
 - `zone`: one per concentric ring around the camp (`ring` 1..N, `innerRadius`..`outerRadius`
@@ -129,3 +141,23 @@ to the wearer in `usableBy`, and that every `CONSUMABLE` has a `use`. Inventory 
   water must stay below 0.9 m and deep water above it (`DEEP_WATER_DEPTH` in `@fch/worldgen`).
 - `enemy-table`: weighted `entries` of `enemy` refs. The zone tables start empty; each enemy
   issue adds its entries.
+
+## Vegetation, points of interest and landmarks
+
+- `zone.vegetation`: tree, rock and foliage densities (per hectare), weighted `trees` (species
+  refs) and `groundCover` (cover refs), and leaf litter amount and colour. `zone.poiDensity` is
+  points of interest per km².
+- `tree-species`: `kind` (`CONIFER`, `HARDWOOD`, `SNAG`), crown `form` (it sets the silhouette),
+  height, trunk radius, colours, `leafRetention` (late autumn: hardwoods hold at most 35%),
+  `wetland` weighting and `perches` (positions as fractions of the tree, with tags such as
+  `crow`). The collection needs at least three conifers, three hardwoods and one snag.
+- `ground-cover`: rocks and undergrowth (`STONE`, `BOULDER`, `FERN`, `GRASS`, `SHRUB`,
+  `LEAF_PILE`, `BRANCH`); a `blocker` makes it collide.
+- `poi`: a point of interest kind: eligible zones, weight, `minPerRing`, footprint `radius`,
+  `minSpacing` between sites of the same kind, setting (`DRY` or `WATERSIDE`), and `parts`: the
+  part group and how many parts per slot (`SHELTER`, `BELONGINGS`, `OCCUPANT`, `LORE`, `LOOT`,
+  `SCARE`). `uniqueVariants` stops a world repeating the same assembly (hollowed campsites).
+- `poi-part`: one modular part in one or more `groups`, for one slot, with optional ring limits,
+  a placeholder (primitive shapes) or `model`, a `blocker`, `hooks`, lore `text` and loot rolls.
+- `landmark`: a one-off set-piece in a radial `band` of its zone's ring, with a placeholder or
+  `setPiece` model. `worldContent(registry)` gathers everything `@fch/worldgen` needs.

@@ -166,9 +166,13 @@ export class GameRoom extends Room {
     };
     client.send(welcome.type, welcome);
     this.sendSnapshot(client, sim.snapshot());
-    // A fresh client (join, reconnect, reload) needs its private inventory once.
-    const sync = sim.inventorySync(client.sessionId);
-    if (sync) client.send('EVENTS', { type: 'EVENTS', events: [sync] } satisfies EventsMessage);
+    // A fresh client (join, reconnect, reload) needs its private inventory and equipment once.
+    const sync = [sim.inventorySync(client.sessionId), sim.equipmentSync(client.sessionId)].filter(
+      (e) => e !== undefined,
+    );
+    if (sync.length > 0) {
+      client.send('EVENTS', { type: 'EVENTS', events: sync } satisfies EventsMessage);
+    }
     const lobby: LobbyMessage = { type: 'LOBBY', lobby: this.lobby.state() };
     client.send(lobby.type, lobby);
   }

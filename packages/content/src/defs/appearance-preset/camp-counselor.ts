@@ -5,6 +5,7 @@ export default AppearancePresetType.define({
   name: 'Camp Counselor',
   description: 'Responsible for everyone. Carries the first-aid kit.',
   appearance: {
+    bodyFrame: 'FEMININE',
     ageBand: 'YOUNG_ADULT',
     bodyType: 'AVERAGE',
     height: 1.72,

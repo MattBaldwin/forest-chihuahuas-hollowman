@@ -1,12 +1,18 @@
-import { SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
-import { worldColliders } from '@fch/worldgen';
-import { AmbientLight, Color, DirectionalLight, Fog, PointLight, Scene } from 'three';
+import { DEFAULT_APPEARANCE, SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
+import { RingMap, worldColliders } from '@fch/worldgen';
+import { PointLight, Scene } from 'three';
 import type { GLTF } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
-import { CharacterView } from '../characters/character-view';
-import { type LoadedRig, loadRig, releaseRig, rigAssets } from '../characters/rig-loader';
-import { PLACEHOLDER_RIG } from '../characters/rigs';
+import { PlayerView } from '../characters/player-view';
+import {
+  type LoadedPlayerRigs,
+  loadPlayerRigs,
+  playerRigAssets,
+  releasePlayerRigs,
+} from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
+import { DynamicResolution } from '../engine/dynamic-resolution';
+import { Atmosphere } from '../engine/look/atmosphere';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
 import { activeGame, closeGame, openGame } from '../net/active-game';
@@ -16,12 +22,16 @@ import { TransportError } from '../net/transport';
 import type { MirrorChanges } from '../net/entity-mirror';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
 import { worldForSeed, zones } from '../world';
+import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
+import { gameContent } from '../content';
+import { createSitesView, type SitesView } from './flora/sites-view';
+import { createVegetationView, type VegetationView } from './flora/vegetation-view';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import type { ClientScene, SceneServices } from './types';
 
 const LANTERN = 'models/lantern';
 /** Assets the in-game scene loads (preloaded at boot so single player works offline). */
-export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, ...rigAssets(PLACEHOLDER_RIG)];
+export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, ...playerRigAssets()];
 
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
@@ -38,12 +48,20 @@ export function createGameScene({
 }: SceneServices): ClientScene {
   const scene = new Scene();
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
-  const views = new Map<EntityId, CharacterView>();
+  const views = new Map<EntityId, PlayerView>();
   let world: TerrainView | null = null;
+  let vegetation: VegetationView | null = null;
+  let sites: SitesView | null = null;
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
-  let rig: LoadedRig | null = null;
+  let rigs: LoadedPlayerRigs | null = null;
+  let atmosphere: Atmosphere | null = null;
+  // Native resolution, dropping only while frames miss the budget (`?dynres=0` pins it, for captures).
+  const dynres =
+    new URLSearchParams(location.search).get('dynres') === '0'
+      ? null
+      : new DynamicResolution(quality.minRenderScale);
   const clock = new TickClock(SERVER_TICK_HZ);
 
   function syncViews({ added, removed }: MirrorChanges) {
@@ -52,12 +70,17 @@ export function createGameScene({
       views.delete(id);
     }
     // Views wait for the rig; load() syncs every entity once it is ready.
-    if (!rig) return;
+    if (!rigs) return;
     for (const id of added) {
       const entity = session?.mirror.get(id);
       if (views.has(id) || entity?.kind !== 'PLAYER') continue;
-      const view = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
-      if (entity.player) view.setAppearance(entity.player.appearance);
+      const view = new PlayerView(rigs);
+      view.setAppearance(entity.player?.appearance ?? DEFAULT_APPEARANCE);
+      view.root.traverse((o) => {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      });
+      atmosphere?.applyTo(view.root);
       scene.add(view.root);
       views.set(id, view);
     }
@@ -88,23 +111,55 @@ export function createGameScene({
       session.enablePrediction((spawn) => new Predictor({ staticWorld }, spawn));
       if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
 
-      scene.background = new Color('#07090b');
-      scene.fog = new Fog('#0b0f12', 10, quality.drawDistance);
-      scene.add(new AmbientLight('#8fa3b8', 0.35));
-      const moon = new DirectionalLight('#9fb4d6', 1.2);
-      moon.position.set(-4, 8, 3);
-      scene.add(moon);
-
-      const terrain = createTerrainView(worldData, zones());
+      const zoneDefs = zones();
+      const terrain = createTerrainView(worldData, zoneDefs, renderer.three);
       world = terrain;
+      terrain.root.traverse((o) => {
+        o.receiveShadow = true;
+        o.castShadow = o.name === 'deadfall';
+      });
       scene.add(terrain.root);
-      camera.setCollidables(terrain.collidables);
+      // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
+      const content = gameContent();
+      vegetation = createVegetationView({
+        trees: worldData.trees,
+        cover: worldData.cover,
+        species: content.all(TreeSpeciesType),
+        groundCover: content.all(GroundCoverType),
+        drawDistance: quality.drawDistance,
+        renderer: renderer.three,
+        shadows: quality.shadows,
+      });
+      scene.add(vegetation.root);
+      sites = createSitesView({
+        pois: worldData.pois,
+        landmarks: worldData.landmarks,
+        parts: content.all(PoiPartType),
+        landmarkDefs: content.all(LandmarkType),
+        material: vegetation.materials.stone,
+      });
+      scene.add(sites.root);
+      camera.setCollidables([...terrain.collidables, ...sites.collidables]);
 
-      const [lantern, loadedRig] = await Promise.all([
+      // Fog, moonlight, sky and post, tuned by the zone the player stands in (#27).
+      const rings = new RingMap(worldData.seed, worldData.zones);
+      atmosphere = new Atmosphere({
+        renderer: renderer.three,
+        scene,
+        camera: camera.camera,
+        quality,
+        zones: zoneDefs,
+        ringRadius: (x, z) => rings.ringRadius(x, z),
+      });
+      // The camp's fire sits at the centre of the rings. Until the campfire exists (#28) it gives
+      // no amber, but the moon's shadows still firm up with distance from it.
+      atmosphere.setFire({ x: 0, y: terrain.heightAt(0, 0), z: 0 }, atmosphere.look.fire.radius, 0);
+
+      const [lantern, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
-        loadRig(assets, PLACEHOLDER_RIG),
+        loadPlayerRigs(assets),
       ]);
-      rig = loadedRig;
+      rigs = loadedRigs;
 
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
@@ -113,8 +168,12 @@ export function createGameScene({
       lanternLight.position.set(1.5, terrain.heightAt(1.5, -1.5) + 2.2, -0.9);
       scene.add(lanternLight);
 
+      atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
-      stopResize = renderer.onResize((w, h) => camera.setAspect(w / h));
+      stopResize = renderer.onResize((w, h) => {
+        camera.setAspect(w / h);
+        atmosphere?.setSize(w, h);
+      });
     },
     enter() {
       input = new PlayerInput(renderer.domElement, getSettings, (s) =>
@@ -128,6 +187,7 @@ export function createGameScene({
       for (let i = 0; i < ticks; i++) session.sendInput(input.sample(session.mirror.tick + 1));
 
       const localId = session.welcome?.entityId;
+      let focus: { x: number; z: number } | null = null;
       for (const [id, view] of views) {
         // The local player is drawn from prediction (immediate); everyone else is interpolated.
         const predicted = id === localId ? session.prediction?.render(clock.alpha, dt) : undefined;
@@ -149,11 +209,20 @@ export function createGameScene({
         view.root.rotation.y = t.yaw;
         if (motion) view.update({ mode: motion.mode, speed: motion.speed, vy: motion.vy }, dt);
         if (id === localId) {
+          focus = t;
           const { look, aiming, shoulder } = input.state;
           camera.update({ focus: t, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder }, dt);
         }
       }
-      renderer.render(scene, camera.camera);
+      const eye = camera.camera.position;
+      vegetation?.update({ x: eye.x, z: eye.z });
+      if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
+      if (atmosphere) {
+        atmosphere.update(dt, focus ?? { x: 0, z: 0 }, camera.camera.position);
+        atmosphere.render(dt);
+      } else {
+        renderer.render(scene, camera.camera);
+      }
     },
     exit() {
       input?.dispose();
@@ -167,10 +236,17 @@ export function createGameScene({
       for (const view of views.values()) view.dispose();
       views.clear();
       assets.release(LANTERN);
-      releaseRig(assets, PLACEHOLDER_RIG);
-      rig = null;
+      releasePlayerRigs(assets);
+      rigs = null;
       world?.dispose();
       world = null;
+      sites?.dispose();
+      sites = null;
+      vegetation?.dispose();
+      vegetation = null;
+      atmosphere?.dispose();
+      atmosphere = null;
+      renderer.setDynamicScale(1);
       scene.clear();
     },
   };

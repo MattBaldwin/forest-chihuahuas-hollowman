@@ -18,6 +18,8 @@ interface FieldBase {
 export interface ChoiceField extends FieldBase {
   kind: 'choice';
   options: { value: string; label: string }[];
+  /** `toggle`: a few options shown side by side (the body frame); otherwise a list. */
+  control?: 'toggle';
 }
 
 export interface RangeField extends FieldBase {
@@ -30,7 +32,10 @@ export interface RangeField extends FieldBase {
 
 export interface ColorField extends FieldBase {
   kind: 'color';
-  /** Suggested colours: every value the presets use for this field, in first-seen order. */
+  /**
+   * Suggested colours: the schema's own palette (if it has one), then every other value the
+   * presets use for this field, in first-seen order.
+   */
   swatches: string[];
 }
 
@@ -41,6 +46,7 @@ interface FieldMeta {
   labels?: Record<string, string>;
   control?: string;
   unit?: string;
+  swatches?: readonly string[];
 }
 
 interface AnySchema {
@@ -76,6 +82,7 @@ function describe(
         value,
         label: meta.labels?.[value] ?? humanize(value),
       })),
+      ...(meta.control === 'toggle' ? { control: 'toggle' as const } : {}),
     };
   }
   if (schema.def.type === 'number') {
@@ -90,13 +97,15 @@ function describe(
       ...(meta.unit ? { unit: meta.unit } : {}),
     };
   }
-  if (meta.control === 'color') return { ...base, kind: 'color', swatches: [] };
+  if (meta.control === 'color')
+    return { ...base, kind: 'color', swatches: [...(meta.swatches ?? [])] };
   return null;
 }
 
 /**
  * Every editable appearance field, generated from the content `Appearance` schema in schema
- * order. With content, colour fields carry the colours the presets use as swatches.
+ * order. Colour fields carry the schema's palette as swatches and, with content, every other
+ * colour the presets use.
  */
 export function appearanceFields(content?: ContentRegistry): AppearanceField[] {
   const fields: AppearanceField[] = [];
@@ -117,7 +126,7 @@ export function appearanceFields(content?: ContentRegistry): AppearanceField[] {
     const presets = content.all(AppearancePresetType);
     for (const field of fields) {
       if (field.kind !== 'color') continue;
-      const seen = new Set<string>();
+      const seen = new Set<string>(field.swatches);
       for (const preset of presets) seen.add(readField(preset.appearance, field.path) as string);
       field.swatches = [...seen];
     }

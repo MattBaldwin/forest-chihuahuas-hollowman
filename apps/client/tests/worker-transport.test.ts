@@ -103,6 +103,10 @@ describe('LocalGameHost', () => {
     expect(synced.filter((e) => e.type === 'INVENTORY_CHANGED')).toEqual([
       expect.objectContaining({ reason: 'SYNC', audience: LOCAL_PLAYER_ID }),
     ]);
+    // And its equipment and stats.
+    expect(synced.filter((e) => e.type === 'EQUIPMENT_CHANGED')).toEqual([
+      expect.objectContaining({ reason: 'SYNC', audience: LOCAL_PLAYER_ID }),
+    ]);
     expect(Object.keys(first.entities)).toHaveLength(3); // player + 2 bots
 
     const input: ClientMessage = {

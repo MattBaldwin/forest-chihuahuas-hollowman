@@ -68,6 +68,49 @@ export const ZoneTerrain = z.object({
 });
 export type ZoneTerrain = z.infer<typeof ZoneTerrain>;
 
+/**
+ * What grows in a zone (bible → Zone rings, "Forest composition"): its tree species mix, and how
+ * dense the trees, rocks and undergrowth are. Densities are per hectare (100 m × 100 m).
+ */
+export const ZoneVegetation = z.object({
+  /** Trees per hectare. */
+  treeDensity: z.number().nonnegative(),
+  /** The species mix: relative weights of `tree-species`. */
+  trees: z.array(z.object({ species: ref('tree-species'), weight: Weight })).min(1),
+  /** Rocks per hectare. */
+  rockDensity: z.number().nonnegative(),
+  /** Undergrowth (ferns, shrubs, leaf drifts, fallen branches) per hectare. */
+  foliageDensity: z.number().nonnegative(),
+  /** Relative weights of `ground-cover` (rocks and undergrowth are drawn from their own class). */
+  groundCover: z.array(z.object({ cover: ref('ground-cover'), weight: Weight })).min(1),
+  /** How much of the floor is deep leaf litter, 0..1 (late autumn: high under hardwoods). */
+  leafLitter: z.number().min(0).max(1),
+  /** Colour of the fallen leaves. */
+  litterColor: HexColor,
+});
+export type ZoneVegetation = z.infer<typeof ZoneVegetation>;
+
+/**
+ * How a zone's air looks at night (art direction → Zone rings and Lighting): each ring has its
+ * own fog colour, and fog gets denser and the moon dimmer further from camp. The renderer blends
+ * these across ring boundaries; they never affect game rules.
+ */
+export const ZoneAtmosphere = z.object({
+  /** Hue of the moonlit fog (the art direction's ring swatch; its brightness is ignored). */
+  fogColor: HexColor,
+  /** Exponential fog density at ground level, per metre. */
+  fogDensity: z.number().positive().max(0.5),
+  /** How fast the fog thins with height, per metre (higher = fog pools low). */
+  fogHeightFalloff: z.number().nonnegative().max(5),
+  /** How much moonlight the fog catches, relative to the camp's look-dev fog (1 = camp). */
+  fogBrightness: z.number().min(0).max(2),
+  /** Fraction of the sky under cloud, 0 clear .. 1 overcast. */
+  cloudCover: z.number().min(0).max(1),
+  /** Moonlight strength relative to the look-dev default (1 = camp). */
+  moonlight: z.number().min(0).max(1.5),
+});
+export type ZoneAtmosphere = z.infer<typeof ZoneAtmosphere>;
+
 type ZoneFields = {
   id: string;
   ring: number;
@@ -76,11 +119,12 @@ type ZoneFields = {
   difficulty: Difficulty;
   lootTier: Rarity;
   terrain: ZoneTerrain;
+  atmosphere: ZoneAtmosphere;
 };
 
 /**
  * Rings are numbered 1..N without gaps, tile the world from the camp outwards without gaps or
- * overlaps, get strictly harder with distance and never drop loot tier; every ring has every
+ * overlaps, get strictly harder with distance and never drop loot tier or thin their fog; every ring has every
  * terrain feature type (bible Non-Negotiable #16).
  */
 export function checkZones(defs: readonly ZoneFields[]): RuleViolation[] {
@@ -120,6 +164,13 @@ export function checkZones(defs: readonly ZoneFields[]): RuleViolation[] {
     }
     if (RARITIES.indexOf(zone.lootTier) < RARITIES.indexOf(prev.lootTier)) {
       out.push({ id: zone.id, path: ['lootTier'], message: 'Loot tier must not drop outwards' });
+    }
+    if (zone.atmosphere.fogDensity < prev.atmosphere.fogDensity) {
+      out.push({
+        id: zone.id,
+        path: ['atmosphere', 'fogDensity'],
+        message: 'Fog must not thin outwards (each ring is at least as foggy as the one inside it)',
+      });
     }
   });
   for (const zone of defs) {
@@ -169,6 +220,12 @@ const ZoneType = defineContentType(
       water: HexColor,
     }),
     terrain: ZoneTerrain,
+    /** Optional: a zone without it gets no trees, rocks or undergrowth. */
+    vegetation: ZoneVegetation.optional(),
+    /** Points of interest per km² (at least three per ring). */
+    poiDensity: z.number().nonnegative().optional(),
+    /** Fog, cloud and moonlight the renderer uses here. */
+    atmosphere: ZoneAtmosphere,
   }),
   { check: checkZones },
 );

@@ -23,13 +23,17 @@ import {
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
-import { ZoneType, loadGameContent } from '@fch/content';
-import { generateWorld } from '@fch/worldgen';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { loadGameContent, worldContent } from '@fch/content';
+import { generateWorld, sceneryFingerprint } from '@fch/worldgen';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
 import { createLogger } from '../src/logger';
 import { GameRoom } from '../src/rooms/game-room';
+
+// Every hosted room generates its whole world (terrain, trees, sites) from the seed, which takes
+// a few seconds on a CI runner, and some tests host several rooms.
+vi.setConfig({ testTimeout: 30_000 });
 
 const quiet = new Writable({ write: (_c, _e, done) => done() });
 const OPTIONS = { displayName: 'Tester', protocolVersion: PROTOCOL_VERSION };
@@ -140,13 +144,16 @@ describe('GameRoom', () => {
     const { code, welcome } = await host();
     const terrain = serverRoom(code).game.terrain!;
     // What a client does with the seed it was sent.
-    const client = generateWorld({ seed: welcome.seed, zones: loadGameContent().all(ZoneType) });
+    const client = generateWorld({ seed: welcome.seed, ...worldContent(loadGameContent()) });
     expect(terrain.world.seed).toBe(welcome.seed);
     expect(Array.from(terrain.world.heightmap.heights)).toEqual(
       Array.from(client.heightmap.heights),
     );
     expect(terrain.world.features).toEqual(client.features);
     expect(terrain.world.logs).toEqual(client.logs);
+    // Trees, rocks and sites too: their colliders are part of the authority's world.
+    expect(sceneryFingerprint(terrain.world)).toBe(sceneryFingerprint(client));
+    expect(terrain.world.trees.x.length).toBeGreaterThan(1000);
     expect(terrain.zoneAt(0, 0).id).toBe('zone.campground-edge');
   });
 
@@ -340,6 +347,51 @@ describe('reconnection', () => {
     await expect
       .poll(() => reloadSaw.find((e) => isInventory(e) && e.reason === 'SYNC'))
       .toMatchObject({ audience: id, inventory: sim.getInventory(id) });
+  });
+
+  it('keeps equipment private, shows visible gear to all, and resyncs it on reload', async () => {
+    const { room: hostRoom, guest, sim, id } = await gameWithGuest();
+    const seen = (room: ClientRoom) => {
+      const events: SimEvent[] = [];
+      room.onMessage('EVENTS', (m: EventsMessage) => events.push(...m.events));
+      return events;
+    };
+    const hostSaw = seen(hostRoom);
+    const guestSaw = seen(guest.room);
+    let hostSnapshot: SnapshotMessage | undefined;
+    hostRoom.onMessage('SNAPSHOT', (m: SnapshotMessage) => (hostSnapshot = m));
+    sim.giveItem(id, 'item.torch', 1);
+    const torch = sim.getInventory(id)!.slots[0]!.instanceId;
+    guest.room.send('INTENT', {
+      type: 'INTENT',
+      requestId: 7,
+      intent: { type: 'EQUIP', itemInstanceId: torch, slot: 'OFF_HAND' },
+    });
+    const isEquipment = (e: SimEvent) => e.type === 'EQUIPMENT_CHANGED';
+    await expect
+      .poll(() => guestSaw.find((e) => isEquipment(e) && e.reason === 'EQUIPPED'))
+      .toMatchObject({ audience: id });
+    // The host sees the torch in the guest's hand, but not the guest's equipment or stats.
+    await expect
+      .poll(() => hostSnapshot?.entities[guest.welcome.entityId]?.player?.equipment)
+      .toEqual({ OFF_HAND: 'item.torch' });
+    expect(hostSaw.filter(isEquipment)).toEqual([]);
+
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    const room = await new Client(base).reconnect(token);
+    open.push(room);
+    const reloadSaw = seen(room);
+    await nextWelcome(room);
+    await expect
+      .poll(() => reloadSaw.find((e) => isEquipment(e) && e.reason === 'SYNC'))
+      .toMatchObject({
+        audience: id,
+        equipment: sim.getEquipment(id),
+        stats: sim.getStats(id),
+      });
   });
 
   it("keeps the dropped player's seat, so the room stays full", async () => {

@@ -13,7 +13,10 @@ import {
   type Object3D,
   Quaternion,
   Vector3,
+  type WebGLRenderer,
 } from 'three';
+import { createGroundMaterial, GROUND_TILE } from './flora/materials';
+import { barkMaps } from './flora/textures';
 
 /** Cells per side of one terrain chunk (one mesh, culled as a unit). */
 const CHUNK = 63;
@@ -34,17 +37,27 @@ interface Palette {
   groundAlt: Color;
   rock: Color;
   water: Color;
+  /** Fallen leaves (late autumn), and how much of the floor they cover (0..1). */
+  litter: Color;
+  litterAmount: Color;
 }
+
+/** Worn earth on trails. */
+const TRAIL_COLOR = new Color('#231b14');
 
 function palettes(world: WorldData, zones: readonly ZoneDef[]): Palette[] {
   return world.zones.map((layout) => {
     const def = zones.find((z) => z.id === layout.id);
     const p = def?.palette ?? { ground: '#222', groundAlt: '#222', rock: '#444', water: '#111' };
+    const amount = def?.vegetation?.leafLitter ?? 0;
     return {
       ground: new Color(p.ground),
       groundAlt: new Color(p.groundAlt),
       rock: new Color(p.rock),
       water: new Color(p.water),
+      litter: new Color(def?.vegetation?.litterColor ?? p.ground),
+      // Carried as a grey colour so it blends across ring boundaries like the others.
+      litterAmount: new Color(amount, amount, amount),
     };
   });
 }
@@ -55,7 +68,11 @@ function palettes(world: WorldData, zones: readonly ZoneDef[]): Palette[] {
  * and bogs, and the deadfall logs. Presentation only: every shape comes from `WorldData`, the
  * same data the sim collides with.
  */
-export function createTerrainView(world: WorldData, zones: readonly ZoneDef[]): TerrainView {
+export function createTerrainView(
+  world: WorldData,
+  zones: readonly ZoneDef[],
+  renderer?: WebGLRenderer,
+): TerrainView {
   const root = new Group();
   root.name = 'terrain';
   const collidables: Object3D[] = [];
@@ -67,7 +84,7 @@ export function createTerrainView(world: WorldData, zones: readonly ZoneDef[]): 
   const hm = world.heightmap;
   const w = hm.cols + 1;
   const half = hm.cols / 2;
-  const groundMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+  const groundMat = createGroundMaterial(renderer);
   const waterMat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.12,
@@ -96,6 +113,9 @@ export function createTerrainView(world: WorldData, zones: readonly ZoneDef[]): 
   const alt = new Color();
   const rock = new Color();
   const wet = new Color();
+  const litter = new Color();
+  const litterAmount = new Color();
+  const drifts = createNoise(`${world.seed}/render/litter`);
   const h = (row: number, col: number) =>
     hm.heights[Math.min(hm.rows, Math.max(0, row)) * w + Math.min(hm.cols, Math.max(0, col))]!;
   for (let row = 0; row <= hm.rows; row++) {
@@ -114,6 +134,11 @@ export function createTerrainView(world: WorldData, zones: readonly ZoneDef[]): 
       blend(rr, (p) => p.ground, ground);
       blend(rr, (p) => p.groundAlt, alt);
       ground.lerp(alt, 0.5 + 0.5 * patches.fbm(x / 24, z / 24, 3));
+      // Late autumn: a thick floor of fallen leaves, in drifts.
+      blend(rr, (p) => p.litterAmount, litterAmount);
+      blend(rr, (p) => p.litter, litter);
+      const drift = 0.55 + 0.45 * drifts.fbm(x / 9, z / 9, 3);
+      ground.lerp(litter, Math.min(1, Math.max(0, litterAmount.r * drift * 1.1)));
       const steep = 1 - ny / nl;
       ground.lerp(
         blend(rr, (p) => p.rock, rock),
@@ -128,6 +153,9 @@ export function createTerrainView(world: WorldData, zones: readonly ZoneDef[]): 
           blend(rr, (p) => p.water, wet),
           water ? 0.55 : 0.3,
         );
+      // Trails: worn, darker earth through the leaves.
+      const td = queries.trailDistance(x, z);
+      if (td < 3) ground.lerp(TRAIL_COLOR, 0.75 * (1 - Math.max(0, td - 1) / 2));
       colors[i * 3] = ground.r;
       colors[i * 3 + 1] = ground.g;
       colors[i * 3 + 2] = ground.b;
@@ -176,6 +204,13 @@ export function createTerrainView(world: WorldData, zones: readonly ZoneDef[]): 
       geo.setAttribute('position', new BufferAttribute(pos, 3));
       geo.setAttribute('normal', new BufferAttribute(nor, 3));
       geo.setAttribute('color', new BufferAttribute(col, 3));
+      // World-space UVs, so the forest-floor texture tiles seamlessly across chunks.
+      const uv = new Float32Array((pos.length / 3) * 2);
+      for (let v = 0; v < pos.length / 3; v++) {
+        uv[v * 2] = pos[v * 3]! / GROUND_TILE;
+        uv[v * 2 + 1] = pos[v * 3 + 2]! / GROUND_TILE;
+      }
+      geo.setAttribute('uv', new BufferAttribute(uv, 2));
       geo.setIndex(index);
       geo.computeBoundingSphere();
       geo.computeBoundingBox();
@@ -242,7 +277,13 @@ export function createTerrainView(world: WorldData, zones: readonly ZoneDef[]): 
 
   if (world.logs.length) {
     const logGeo = new CylinderGeometry(1, 1, 1, 7);
-    const logMat = new MeshStandardMaterial({ color: '#2b2118', roughness: 1 });
+    const bark = barkMaps();
+    const logMat = new MeshStandardMaterial({
+      color: '#5a4636',
+      map: bark.map,
+      normalMap: bark.normalMap,
+      roughness: 0.95,
+    });
     disposables.push(logGeo, logMat);
     const logs = new InstancedMesh(logGeo, logMat, world.logs.length);
     logs.name = 'deadfall';

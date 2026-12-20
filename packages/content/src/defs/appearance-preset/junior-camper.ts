@@ -5,6 +5,7 @@ export default AppearancePresetType.define({
   name: 'Junior Camper',
   description: 'First summer away from home. Quick, and scared of the dark.',
   appearance: {
+    bodyFrame: 'MASCULINE',
     ageBand: 'TEEN',
     bodyType: 'SLIGHT',
     height: 1.58,

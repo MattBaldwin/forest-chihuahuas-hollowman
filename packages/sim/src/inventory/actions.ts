@@ -37,6 +37,8 @@ export interface InventoryActions {
   give(eid: number, itemId: string, count: number): number;
   /** A copy of the entity's inventory, or undefined if it has none. */
   get(eid: number): InventoryState | undefined;
+  /** Emit `INVENTORY_CHANGED` for a change another feature made (equipping, crafting). */
+  announce(eid: number, reason: InventoryChangeReason): void;
   /** A `SYNC` event with the entity's full inventory, not emitted (for join and reconnect). */
   sync(eid: number): SimEvent | undefined;
   readonly intents: IntentHandlers;
@@ -180,6 +182,9 @@ export function createInventoryActions(deps: InventoryDeps): InventoryActions {
     get(eid) {
       const inv = inventoryOf(eid);
       return inv && cloneInventory(inv);
+    },
+    announce(eid, reason) {
+      if (inventoryOf(eid)) changed(eid, reason);
     },
     sync(eid) {
       return inventoryOf(eid) ? inventoryEvent(eid, 'SYNC') : undefined;

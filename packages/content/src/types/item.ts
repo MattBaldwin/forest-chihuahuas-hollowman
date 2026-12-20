@@ -85,9 +85,30 @@ export const ITEM_STATS = [
   'LIGHT_RADIUS',
   /** How long one full charge or one item burns, seconds. */
   'LIGHT_DURATION',
+  /** Stamina pool size, points (wearer stat; base from movement config). */
+  'STAMINA_MAX',
+  /** Movement speed multiplier (wearer stat; base 1). */
+  'MOVE_SPEED',
 ] as const;
 export const ItemStat = z.enum(ITEM_STATS);
 export type ItemStat = z.infer<typeof ItemStat>;
+
+/**
+ * How a stat modifier combines: all `ADD`s are summed onto the base value, then the result is
+ * multiplied by every `MULTIPLY` value (1.1 = +10%). Items, chihuahua passives and other
+ * sources all use this one shape, so one aggregation serves them all.
+ */
+export const STAT_OPS = ['ADD', 'MULTIPLY'] as const;
+export const StatOp = z.enum(STAT_OPS);
+export type StatOp = z.infer<typeof StatOp>;
+
+/** One change to a wearer's stat, e.g. `{ stat: 'MOVE_SPEED', op: 'MULTIPLY', value: 1.05 }`. */
+export const StatModifier = z.object({
+  stat: ItemStat,
+  op: StatOp,
+  value: z.number().finite(),
+});
+export type StatModifier = z.infer<typeof StatModifier>;
 
 /** Pools a used item can refill. The sim applies a pool only to wearers that have it. */
 export const RESTORABLE_RESOURCES = ['HEALTH', 'STAMINA', 'LIGHT_CHARGE'] as const;
@@ -117,6 +138,7 @@ type ItemRuleFields = {
   category: ItemCategory;
   usableBy: UsableBy;
   equipSlot?: EquipSlot | undefined;
+  twoHanded?: boolean | undefined;
   use?: unknown;
 };
 
@@ -152,6 +174,13 @@ export function checkItems(defs: readonly ItemRuleFields[]): RuleViolation[] {
         });
       }
     }
+    if (def.twoHanded === true && def.equipSlot !== 'MAIN_HAND') {
+      out.push({
+        id: def.id,
+        path: ['twoHanded'],
+        message: 'Only a MAIN_HAND item can be twoHanded (it also takes the off hand)',
+      });
+    }
     if (def.category === 'CONSUMABLE' && def.use === undefined) {
       out.push({ id: def.id, path: ['use'], message: 'A CONSUMABLE needs a use' });
     }
@@ -175,7 +204,15 @@ const ItemType = defineContentType(
     usableBy: UsableBy,
     /** The slot kind the item is equipped in; omit if it is never equipped. */
     equipSlot: EquipSlot.optional(),
+    /**
+     * The item's own numbers. How each one reaches the wearer (summed, the highest, or from the
+     * main hand only) is a per-stat rule in the sim's stat aggregation.
+     */
     stats: z.partialRecord(ItemStat, z.number().finite()).default({}),
+    /** Changes to the wearer's stats while equipped, applied after every item's `stats`. */
+    modifiers: z.array(StatModifier).default([]),
+    /** Takes both hands: equipped in MAIN_HAND, it also blocks OFF_HAND. */
+    twoHanded: z.boolean().default(false),
     /** What using it does; omit if it cannot be used. */
     use: ItemUse.optional(),
     /** World model / icon, from the asset manifest. */

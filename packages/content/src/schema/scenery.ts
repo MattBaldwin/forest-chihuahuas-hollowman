@@ -1,0 +1,59 @@
+import { z } from 'zod';
+import { HexColor } from './appearance';
+
+/**
+ * Schema pieces shared by the scenery content types (trees, ground cover, points of interest,
+ * their parts and landmarks). All distances are metres.
+ */
+
+/** `[min, max]`, min ≤ max. */
+export const Range = z
+  .tuple([z.number().nonnegative(), z.number().nonnegative()])
+  .refine(([min, max]) => min <= max, 'Range must be [min, max] with min ≤ max');
+export type Range = z.infer<typeof Range>;
+
+/** `[x, y, z]`. */
+export const Vec3 = z.tuple([z.number(), z.number(), z.number()]);
+export type Vec3 = z.infer<typeof Vec3>;
+
+/** Primitive shapes a placeholder model is built from. */
+export const PLACEHOLDER_SHAPES = ['BOX', 'CYLINDER', 'CONE', 'SPHERE', 'WEDGE'] as const;
+export type PlaceholderShapeType = (typeof PLACEHOLDER_SHAPES)[number];
+
+/**
+ * One primitive of a placeholder model, in the model's own space (+Y up, +Z forward, origin on
+ * the ground). `size` is the bounding box (width, height, depth); `at` is its centre; `rotation`
+ * is Euler XYZ in radians. A `WEDGE` is a triangular prism with its ridge along Z (a tent or a
+ * roof).
+ */
+export const PlaceholderShape = z.object({
+  shape: z.enum(PLACEHOLDER_SHAPES),
+  size: Vec3,
+  at: Vec3,
+  rotation: Vec3.optional(),
+  color: HexColor,
+});
+export type PlaceholderShape = z.infer<typeof PlaceholderShape>;
+
+/**
+ * A model built from primitives until the art issues replace it with a glTF asset. Generated in
+ * code, so it costs no download and needs no third-party licence.
+ */
+export const Placeholder = z.array(PlaceholderShape).min(1);
+export type Placeholder = z.infer<typeof Placeholder>;
+
+/** A static obstacle: an upright cylinder at the thing's position. */
+export const Blocker = z.object({ radius: z.number().positive(), height: z.number().positive() });
+export type Blocker = z.infer<typeof Blocker>;
+
+/** Hook tags are kebab-case: the Scare Director's scares name the tags they can use. */
+export const HookTag = z
+  .string()
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'Hook tags are kebab-case, e.g. "tent-flap-moves"');
+
+/**
+ * A place in or on a model where something can happen: a scare (a whisper from the tent, a
+ * shape behind the car), a loot spawn, a creature perch. `at` is in the model's space.
+ */
+export const Hook = z.object({ tag: HookTag, at: Vec3 });
+export type Hook = z.infer<typeof Hook>;

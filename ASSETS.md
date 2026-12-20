@@ -8,11 +8,12 @@ Write the shipped path in backticks, relative to `apps/client/public/`.
 
 ## Shipped files
 
-| Asset                                       | Source                                                                                                          | Author             | License | URL                                                                                     |
-| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ------------------ | ------- | --------------------------------------------------------------------------------------- |
-| `assets/core/models/lantern.glb`            | glTF Sample Assets, "Lantern" (optimized: Meshopt + KTX2)                                                       | Microsoft (sbtron) | CC0-1.0 | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern             |
-| `assets/core/models/player-placeholder.glb` | Quaternius "Ultimate Modular Men", Casual2 body (placeholder player; optimized: Meshopt)                        | Quaternius         | CC0-1.0 | https://github.com/trebeljahr/quaternius-showcase/tree/main/public/glb/modular_men      |
-| `assets/core/models/player-animations.glb`  | Quaternius "Ultimate Animated Character Pack", Casual_Male (clips only, retargeted at load; optimized: Meshopt) | Quaternius         | CC0-1.0 | https://github.com/BMOxOMB/Proyecto_ProgramacionConPatrones/tree/main/Assets/Characters |
+| Asset                                      | Source                                                                                                                                                                                                                                                                                  | Author             | License | URL                                                                                     |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------- | --------------------------------------------------------------------------------------- |
+| `assets/core/models/lantern.glb`           | glTF Sample Assets, "Lantern" (optimized: Meshopt + KTX2)                                                                                                                                                                                                                               | Microsoft (sbtron) | CC0-1.0 | https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Lantern             |
+| `assets/core/models/player-male.glb`       | Composed by `pnpm assets:compose-players` (optimized: Meshopt). Body: Quaternius "Ultimate Modular Men", Casual2 (hair removed). Hair and facial hair cut from the Modular Men Casual, Casual2, Beach, Worker, Adventurer and King heads and the Modular Women Formal and Soldier heads | Quaternius         | CC0-1.0 | https://github.com/trebeljahr/quaternius-showcase/tree/main/public/glb/modular_men      |
+| `assets/core/models/player-female.glb`     | Composed by `pnpm assets:compose-players` (optimized: Meshopt). Body: Quaternius "Ultimate Modular Women", Casual (hair removed; scalp from Modular Men Casual2). Same hair and facial hair as the male body                                                                            | Quaternius         | CC0-1.0 | https://github.com/trebeljahr/quaternius-showcase/tree/main/public/glb/modular_women    |
+| `assets/core/models/player-animations.glb` | Quaternius "Ultimate Animated Character Pack", Casual_Male (clips only, retargeted at load; optimized: Meshopt)                                                                                                                                                                         | Quaternius         | CC0-1.0 | https://github.com/BMOxOMB/Proyecto_ProgramacionConPatrones/tree/main/Assets/Characters |
 
 ## Recorded sound library (#138)
 
@@ -77,6 +78,16 @@ committed or shipped, and must not be used for anything that ships (owner decisi
 | Asset                                                                                                                            | Source                                           | Author                    | License | URL                                                                                                 |
 | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------- | ------- | --------------------------------------------------------------------------------------------------- |
 | Demo sounds: forest night ambience, fire crackle, distant growl, jump-scare stinger, chihuahua bark, flashlight click, low drone | Procedurally generated by this repository's tool | Forest Chihuahuas project | CC0-1.0 | https://github.com/MattBaldwin/forest-chihuahuas-hollowman/blob/main/tools/demo-video/src/sounds.ts |
+
+## Procedural scenery placeholders
+
+Trees, ground cover, point-of-interest parts and landmark placeholders (#26) are built in code
+at run time from their content, with procedurally generated bark, stone and card-atlas
+textures. Nothing is downloaded and no third-party file is used.
+
+| Asset                                                                                       | Source                              | Author                    | License | URL                                                                                               |
+| ------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| Placeholder tree, ground-cover and site models; bark, stone, forest-floor and card textures | Generated by this repository's code | Forest Chihuahuas project | CC0-1.0 | https://github.com/MattBaldwin/forest-chihuahuas-hollowman/tree/main/apps/client/src/scenes/flora |
 
 ## Fonts
 
