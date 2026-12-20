@@ -115,4 +115,4 @@ export default ItemType.define({
 The `item` collection rule checks that equippable categories (`WEAPON`, `ARMOR`, `TRINKET`,
 `LIGHT`, `CHIHUAHUA_GEAR`) name a slot allowed by `CATEGORY_EQUIP_SLOTS`, that the slot belongs
 to the wearer in `usableBy`, and that every `CONSUMABLE` has a `use`. Inventory rules live in
-`@fch/sim` (see `docs/adr/0012-items-and-inventory.md`).
+`@fch/sim` (see `docs/adr/0014-items-and-inventory.md`).

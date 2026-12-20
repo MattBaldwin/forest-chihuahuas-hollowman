@@ -1,4 +1,4 @@
-# ADR 0012: Items are content; inventories are sim state changed only by intents
+# ADR 0014: Items are content; inventories are sim state changed only by intents
 
 - Status: accepted
 - Date: 2026-12-20
