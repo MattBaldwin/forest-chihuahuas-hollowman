@@ -65,6 +65,7 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?bench=1`                          | Run the 60 s hands-free benchmark                                              |
 | `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)             |
 | `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only) |
+| `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)   |
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -149,6 +150,24 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | F                 | Flashlight on/off                                 |
 | I                 | Open or close the inventory                       |
 | Esc               | Release the pointer                               |
+
+### Combat presentation
+
+Every blow the sim lands is shown from its events: sparks off a block or parry, blood spray and
+ground splats on a hit, a severed part on a creature's killing blow (by its gore profile), a
+pool under a graphic death, and a short hit-stop and camera shake scaled by the damage. A
+player's blood, dismemberment and downed treatment follow the gore policy of their age band:
+**teen characters are never shown with graphic gore** (light spatter at most, and a fade when
+downed). Enemies are drawn as a hollowed stand-in until they have their own models.
+
+Two settings on the main menu: **Reduce gore** (minimal blood, no dismemberment and a fade, for
+everyone) and **Camera shake and hit-stop** (Full, Reduced or Off). The system's
+reduced-motion preference turns shake off and shortens hit-stop.
+
+`?spar=1` (dev and e2e builds) replaces the roaming test bots with a sparring ground: a duelist
+ahead and to the left who attacks every few seconds (block it with **Q**), a target straight
+ahead that never fights back (**R** to hit it), and a teen test player downed by an executioner.
+See [ADR 0041](docs/adr/0041-combat-presentation-and-gore.md).
 
 ### Inventory and equipment
 
