@@ -117,6 +117,7 @@ export { default as PoiType, type PoiDef } from './types/poi';
 export { default as LandmarkType, type LandmarkDef } from './types/landmark';
 export * from './schema/scenery';
 export * from './schema/placement';
+export * from './schema/icon';
 export { worldContent, type WorldContent } from './world-content';
 export {
   default as SessionPresetType,
