@@ -25,6 +25,18 @@ const PLACES: Record<
 /** How far beyond the centre (away from the camera) the row stands, at its middle. */
 const ROW_DEPTH: Record<SkinLineupLight, number> = { fire: 2.6, moon: 0 };
 
+/** How many close-up groups the lineup splits into. */
+export const CLOSE_GROUPS = 7;
+
+/**
+ * `&close=1…7` frames two of the lineup head and shoulders instead of the whole row: the
+ * close-ups of the quality-bar review (#151). 0 is the whole row.
+ */
+export function skinCloseFromSearch(search: string): number {
+  const v = Number(new URLSearchParams(search).get('close'));
+  return Number.isInteger(v) && v >= 1 && v <= CLOSE_GROUPS ? v : 0;
+}
+
 export function skinLineupFromSearch(search: string): SkinLineupLight | null {
   const v = new URLSearchParams(search).get('skins');
   return v === 'fire' || v === 'moon' ? v : null;
@@ -54,6 +66,8 @@ export async function addSkinLineup(
   const { center, camera } = PLACES[light];
   const root = new Group();
   const looks = lineupLooks();
+  const close = skinCloseFromSearch(location.search);
+  const heads: [number, number][] = [];
   // A row across the camera's view, curved slightly toward it, everyone facing the camera.
   const fx = center[0] - camera[0];
   const fz = center[1] - camera[2];
@@ -69,6 +83,8 @@ export async function addSkinLineup(
     const view = new PlayerView(rigs);
     view.setAppearance(look);
     view.root.position.set(x, groundHeight(x, z), z);
+    const group = Math.floor((i * CLOSE_GROUPS) / looks.length) + 1;
+    if (close === group) heads.push([x, z]);
     view.root.rotation.y = Math.atan2(camera[0] - x, camera[2] - z) + Math.PI;
     view.update({ mode: 'IDLE', speed: 0, vy: 0 }, 0.016);
     view.root.traverse((o) => {
@@ -78,6 +94,16 @@ export async function addSkinLineup(
     root.add(view.root);
   });
   scene.add(root);
+  if (close && heads.length) {
+    // Head height, centred on this group, from the lineup camera's side.
+    const hx = heads.reduce((sum, h) => sum + h[0], 0) / heads.length;
+    const hz = heads.reduce((sum, h) => sum + h[1], 0) / heads.length;
+    const y = groundHeight(hx, hz) + 1.5;
+    return {
+      position: [hx - forward[0] * 1.15, y + 0.08, hz - forward[1] * 1.15],
+      target: [hx, y - 0.05, hz],
+    };
+  }
   const aim = ROW_DEPTH[light] + 0.6;
   return {
     position: camera,

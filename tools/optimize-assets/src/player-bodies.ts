@@ -396,3 +396,131 @@ export function shell(piece: Piece, keep: (p: Vec3) => boolean, offset: number):
   }
   return compact({ positions, normals: piece.normals, indices: Uint32Array.from(indices) });
 }
+
+/** The inverse of an affine 4×4 matrix (column-major, as glTF stores them). */
+export function invertAffine(m: ArrayLike<number>): number[] {
+  const [a, b, c, d, e, f, g, h, i] = [
+    m[0]!,
+    m[4]!,
+    m[8]!,
+    m[1]!,
+    m[5]!,
+    m[9]!,
+    m[2]!,
+    m[6]!,
+    m[10]!,
+  ];
+  const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+  if (Math.abs(det) < 1e-12) throw new Error('invertAffine: singular matrix');
+  // Rows of the inverse 3×3.
+  const r = [
+    [(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det],
+    [(f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det],
+    [(d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det],
+  ];
+  const t = [m[12]!, m[13]!, m[14]!];
+  const out = new Array<number>(16).fill(0);
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) out[col * 4 + row] = r[row]![col]!;
+    out[12 + row] = -(r[row]![0]! * t[0]! + r[row]![1]! * t[1]! + r[row]![2]! * t[2]!);
+  }
+  out[15] = 1;
+  return out;
+}
+
+/**
+ * The head-to-body neck join (agent's choice, issue #151), as fractions of the neck's radius: the
+ * seam's height above the bottom of the head's neck, how far each surface is pulled in on its
+ * hidden side, and the height of the body's blend band above the seam.
+ */
+export const NECK_TUCK = { seam: 0.35, depth: 0.12, above: 0.25 };
+
+const smooth01 = (t: number) => {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
+};
+
+/** Move the positions of `node`'s primitives that use `materials`, in the `Head` bone's space. */
+function moveInHeadSpace(
+  node: Node,
+  materials: readonly string[],
+  move: (q: Vec3) => Vec3 | null,
+): number {
+  const ibm = inverseBindOf(node, HEAD_BONE);
+  const bind = invertAffine(ibm);
+  let moved = 0;
+  for (const prim of node.getMesh()!.listPrimitives()) {
+    if (!materials.includes(prim.getMaterial()?.getName() ?? '')) continue;
+    const pos = prim.getAttribute('POSITION')!;
+    const el: number[] = [];
+    for (let v = 0; v < pos.getCount(); v++) {
+      pos.getElement(v, el);
+      const q = move(transformPoint(ibm, [el[0]!, el[1]!, el[2]!]));
+      if (!q) continue;
+      pos.setElement(v, transformPoint(bind, q));
+      moved++;
+    }
+  }
+  return moved;
+}
+
+/**
+ * Join the head's neck to the body's (issue #151). The two are fitted separately, so the body's
+ * skin poked out through the head's in places, and the head's trimmed bottom edge showed as a
+ * torn line where the body's neck carried on below it. Now the two cross at one seam, a little
+ * above the bottom of the head's neck: above it the body's skin is pulled in toward the neck's
+ * axis (blending in over a short band), below it the head's neck is pulled in under the body's,
+ * so the trimmed edge is hidden and the visible join is a smooth crossing of two surfaces with
+ * nearly the same shape and shading. A body with no neck skin of its own (a collared shirt)
+ * leaves the head as it is. Returns how many body and head vertices moved.
+ */
+export function tuckUnderHead(
+  body: Node,
+  head: Node,
+  bodyMaterials: readonly string[],
+  headMaterials: readonly string[],
+  tuck = NECK_TUCK,
+): { body: number; head: number } {
+  const headSkin = extractHeadSpace(head, headMaterials).positions;
+  let bottom = Infinity;
+  let top = -Infinity;
+  for (let i = 1; i < headSkin.length; i += 3) {
+    bottom = Math.min(bottom, headSkin[i]!);
+    top = Math.max(top, headSkin[i]!);
+  }
+  // The neck's axis and radius: the head's lowest band of vertices.
+  const band = bottom + (top - bottom) * 0.05;
+  let cx = 0;
+  let cz = 0;
+  let n = 0;
+  for (let i = 0; i < headSkin.length; i += 3) {
+    if (headSkin[i + 1]! > band) continue;
+    cx += headSkin[i]!;
+    cz += headSkin[i + 2]!;
+    n++;
+  }
+  cx /= n;
+  cz /= n;
+  let radius = 0;
+  for (let i = 0; i < headSkin.length; i += 3) {
+    if (headSkin[i + 1]! > band) continue;
+    radius += Math.hypot(headSkin[i]! - cx, headSkin[i + 2]! - cz) / n;
+  }
+  const seam = bottom + tuck.seam * radius;
+  const pull = (q: Vec3, t: number): Vec3 => {
+    const s = 1 - tuck.depth * smooth01(t);
+    return [cx + (q[0] - cx) * s, q[1], cz + (q[2] - cz) * s];
+  };
+  const bodyMoved = moveInHeadSpace(body, bodyMaterials, (q) =>
+    q[1] <= seam || Math.hypot(q[0] - cx, q[2] - cz) > radius * 1.6
+      ? null
+      : pull(q, (q[1] - seam) / (tuck.above * radius)),
+  );
+  const headMoved =
+    bodyMoved === 0
+      ? 0
+      : moveInHeadSpace(head, headMaterials, (q) =>
+          q[1] >= seam ? null : pull(q, (seam - q[1]) / (seam - bottom)),
+        );
+  return { body: bodyMoved, head: headMoved };
+}

@@ -10,6 +10,7 @@ import {
   findMeshNode,
   fingerShift,
   HEAD_MOUNT,
+  invertAffine,
   headBox,
   mergePieces,
   normalizePiece,
@@ -130,5 +131,21 @@ describe('player body helpers', () => {
     const piece = addPiece(doc, mount, 'Hair_SHORT', tri, hair);
     expect(mount.listChildren()).toContain(piece);
     expect(piece.getMesh()!.listPrimitives()[0]!.getMaterial()).toBe(hair);
+  });
+});
+
+describe('invertAffine', () => {
+  it('inverts rotation, scale and translation', () => {
+    const c = Math.cos(0.7);
+    const sn = Math.sin(0.7);
+    // Column-major: rotate about y, scale 2, translate (1, 2, 3).
+    const m = [2 * c, 0, -2 * sn, 0, 0, 2, 0, 0, 2 * sn, 0, 2 * c, 0, 1, 2, 3, 1];
+    const inv = invertAffine(m);
+    const apply = (a: number[], p: number[]) =>
+      [0, 1, 2].map((r) => a[r]! * p[0]! + a[4 + r]! * p[1]! + a[8 + r]! * p[2]! + a[12 + r]!);
+    const p = [0.3, -1.2, 4];
+    const back = apply(inv, apply(m, p));
+    back.forEach((v, i) => expect(v).toBeCloseTo(p[i]!, 6));
+    expect(() => invertAffine(new Array(16).fill(0))).toThrow();
   });
 });
