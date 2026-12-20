@@ -19,8 +19,16 @@ export interface Settings {
 
 export const DEFAULT_APPEARANCE_PRESET = 'appearance-preset.camp-counselor';
 
+/**
+ * The 18+ content warning (#93, bible Non-Negotiable #8). `GATE`: first launch, the player must
+ * confirm they are 18 or older before anything else. `DECLINED`: they said they are not; a polite
+ * exit screen. `REVIEW`: re-opened from settings after confirming. `NONE`: not shown.
+ */
+export type ContentWarningView = 'NONE' | 'GATE' | 'DECLINED' | 'REVIEW';
+
 export interface AppState {
   scene: SceneId;
+  contentWarning: ContentWarningView;
   pointer: PointerOwner;
   /** True while a scene transition is loading. */
   loading: boolean;
@@ -39,6 +47,13 @@ export interface AppActions {
   setJoinCode(code: string | null): void;
   setNotice(notice: string | null): void;
   updateSettings(patch: Partial<Settings>): void;
+  /**
+   * Answer the content warning: confirmed 18+ (closes it), not (the exit screen), or null to go
+   * back from the exit screen to the question (a misclick).
+   */
+  answerContentWarning(adult: boolean | null): void;
+  /** Show the content warning again (from settings), or close it once confirmed. */
+  reviewContentWarning(open: boolean): void;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -55,6 +70,7 @@ export type AppStore = ReturnType<typeof createAppStore>;
 export function createAppStore(initial: Partial<AppState> = {}) {
   return createStore<AppState & AppActions>()((set) => ({
     scene: 'MENU',
+    contentWarning: 'NONE',
     pointer: 'UI',
     loading: false,
     joinCode: null,
@@ -68,5 +84,17 @@ export function createAppStore(initial: Partial<AppState> = {}) {
     setJoinCode: (joinCode) => set({ joinCode }),
     setNotice: (notice) => set({ notice }),
     updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
+    answerContentWarning: (adult) =>
+      set((s) =>
+        s.contentWarning === 'GATE' || s.contentWarning === 'DECLINED'
+          ? { contentWarning: adult === null ? 'GATE' : adult ? 'NONE' : 'DECLINED' }
+          : {},
+      ),
+    reviewContentWarning: (open) =>
+      set((s) =>
+        s.contentWarning === 'NONE' || s.contentWarning === 'REVIEW'
+          ? { contentWarning: open ? 'REVIEW' : 'NONE' }
+          : {},
+      ),
   }));
 }

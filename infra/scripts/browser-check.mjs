@@ -48,6 +48,8 @@ async function openPlayer(name, path) {
     problems.push(`${name}: request failed: ${r.url()} (${r.failure()?.errorText})`),
   );
   await page.goto(`${site}${path}`);
+  // A fresh browser shows the 18+ content warning first: confirm it like a player would.
+  await page.getByTestId('age-confirm').click({ timeout: TIMEOUT });
   await page.getByTestId('display-name').fill(name);
   return page;
 }
