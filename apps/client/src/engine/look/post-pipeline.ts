@@ -120,6 +120,7 @@ export class PostPipeline {
         })
       : null;
     this.composer.addPass(this.renderPass);
+    if (typeof window !== 'undefined') Object.assign(window, { __x215: { renderer, composer: this.composer, bloom: this.bloom } });
     // `?debug=gl&nolut` leaves the grade out to bisect a broken frame (#191).
     const graded = glDebugFlags().nolut
       ? [this.tone, this.vignette]
