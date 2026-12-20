@@ -198,6 +198,21 @@ describe('stamina gating', () => {
     expect(combat.action).toBe('BLOCK');
   });
 
+  it('refuses attacks and dodges while exhausted, even with the stamina for them', () => {
+    for (const button of [
+      INPUT_BUTTON.ATTACK_LIGHT,
+      INPUT_BUTTON.ATTACK_HEAVY,
+      INPUT_BUTTON.DODGE,
+    ]) {
+      const { combat, stamina, step } = fighter();
+      stamina.current = 100; // far above any cost
+      stamina.exhausted = true;
+      step(button);
+      expect(combat.action).toBe('NONE');
+      expect(stamina.current).toBe(100);
+    }
+  });
+
   it('needs the dodge cost and solid ground; a refused press waits out the buffer window', () => {
     const { combat, stamina, step } = fighter();
     stamina.current = config.dodgeStaminaCost - 1;
@@ -234,6 +249,57 @@ describe('block, parry and dodge windows', () => {
     expect(combat.action).toBe('BLOCK');
     step(0);
     expect(combat.action).toBe('NONE');
+  });
+
+  it('opens a parry window only on a fresh press, never on a block held up again', () => {
+    const { combat, step } = fighter();
+    const { BLOCK, ATTACK_LIGHT } = INPUT_BUTTON;
+    // Out of a held block into an attack and back: the block goes up again, but cannot parry.
+    step(BLOCK);
+    expect(isParrying(combat, config)).toBe(true);
+    step(BLOCK | ATTACK_LIGHT);
+    expect(combat.action).toBe('LIGHT_ATTACK');
+    for (let t = 0; t < 10 && combat.action !== 'BLOCK'; t++) step(BLOCK);
+    expect(combat.action).toBe('BLOCK');
+    expect(isParrying(combat, config)).toBe(false);
+    // Through a stagger, the same.
+    stagger(combat, 3);
+    for (let t = 0; t < 5 && combat.action !== 'BLOCK'; t++) step(BLOCK);
+    expect(combat.action).toBe('BLOCK');
+    expect(isParrying(combat, config)).toBe(false);
+  });
+
+  it('does not parry within the re-arm time of releasing block; blocking still works', () => {
+    const { combat, step } = fighter();
+    const { BLOCK } = INPUT_BUTTON;
+    const rearm = msToTicks(config.parryRearmMs);
+    expect(rearm).toBe(8);
+    // Tapping: hold 4 ticks, release 1, press again.
+    const parried: boolean[] = [];
+    for (let round = 0; round < 5; round++) {
+      for (let t = 0; t < 4; t++) {
+        step(BLOCK);
+        parried.push(isParrying(combat, config));
+      }
+      step(0);
+      parried.push(false);
+    }
+    // Only the very first press (from rest) opens a window.
+    expect(parried.filter(Boolean)).toHaveLength(4);
+    expect(parried.slice(5).some(Boolean)).toBe(false);
+    // Each later block still blocks.
+    step(BLOCK);
+    expect(combat.action).toBe('BLOCK');
+    // Pressed again one tick before the re-arm time is up: no parry.
+    step(0); // released (tick 0)
+    for (let t = 1; t < rearm - 1; t++) step(0);
+    step(BLOCK); // tick rearm - 1
+    expect(isParrying(combat, config)).toBe(false);
+    // Pressed exactly the re-arm time after release: a fresh press parries again.
+    step(0);
+    for (let t = 1; t < rearm; t++) step(0);
+    step(BLOCK); // tick rearm
+    expect(isParrying(combat, config)).toBe(true);
   });
 
   it('is invulnerable only inside the dodge i-frames, and moves at dodge speed', () => {
@@ -304,10 +370,12 @@ describe('hit resolution', () => {
     resist: { PHYSICAL: 0, FIRE: 0, LIGHT: 0 },
     ...extra,
   });
+  /** A block raised by a fresh press (it may parry). */
   const blocking = (elapsed: number): CombatMotion => ({
     ...idleCombat(),
     action: 'BLOCK',
     elapsed,
+    parryable: true,
   });
 
   it('lands a clean hit in full, with the move stagger', () => {
@@ -325,6 +393,14 @@ describe('hit resolution', () => {
   it('parries a strike from the front at the start of a block', () => {
     const out = resolveHit(defender(blocking(1)), 0, -1, ATTACK, config);
     expect(out).toEqual({ kind: 'PARRIED', attackerStagger: msToTicks(config.parryStaggerMs) });
+  });
+
+  it('only blocks, never parries, with a block that was not freshly pressed', () => {
+    const held = { ...blocking(1), parryable: false };
+    expect(resolveHit(defender(held), 0, -1, ATTACK, config)).toMatchObject({
+      kind: 'DAMAGED',
+      blocked: true,
+    });
   });
 
   it('blocks a strike from the front: less damage, stamina per damage', () => {

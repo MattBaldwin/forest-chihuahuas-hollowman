@@ -9,7 +9,12 @@ export type {
   CombatantControl,
   CombatantView,
 } from './sim';
-export { Predictor, type AuthoritativeMotion, type PredictorOptions } from './prediction';
+export {
+  Predictor,
+  motionBookkeeping,
+  type AuthoritativeMotion,
+  type PredictorOptions,
+} from './prediction';
 export { EventBus } from './events';
 export { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
 export type { IntentHandlers, IntentOutcome } from './intents';

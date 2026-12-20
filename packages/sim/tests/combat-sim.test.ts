@@ -1,10 +1,16 @@
-import { INPUT_BUTTON, type EquipmentState, type InputCommand, type SimEvent } from '@fch/protocol';
+import {
+  INPUT_BUTTON,
+  playerMotion,
+  type EquipmentState,
+  type InputCommand,
+  type SimEvent,
+} from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { msToTicks } from '../src/combat/combat';
 import { DEFAULT_COMBAT, STAT_LIMITS } from '../src/combat/config';
 import { DEFAULT_MOVEMENT } from '../src/movement';
 import { FLAT_GROUND, type StaticWorldData } from '../src/physics/static-world';
-import { Predictor } from '../src/prediction';
+import { motionBookkeeping, Predictor, type AuthoritativeMotion } from '../src/prediction';
 import { createSim, type CombatantOptions } from '../src/sim';
 
 const { ATTACK_LIGHT, ATTACK_HEAVY, BLOCK, DODGE } = INPUT_BUTTON;
@@ -140,6 +146,37 @@ describe('melee in the sim', () => {
     expect(ofType(sim.events.drain(), 'ENTITY_DAMAGED')).toEqual([]);
   });
 
+  it('does not strike past a thin wall beside the strike, between attacker and target', () => {
+    // The wall runs along the strike's path (x 2.4–2.5 m, z 0 to −4 m), not across it; the
+    // enemy stands flush behind it. Without the wall, the same punch lands.
+    const punch = (wall: boolean) => {
+      const a = arena({
+        ...FLAT_GROUND,
+        primitives: wall
+          ? [
+              {
+                shape: { type: 'BOX', halfExtents: { x: 0.05, y: 2, z: 2 } },
+                position: { x: 2.45, y: 1, z: -2 },
+              },
+            ]
+          : [],
+      });
+      expect(a.at.x).toBeCloseTo(2, 1);
+      expect(a.at.z).toBeCloseTo(0, 1);
+      a.sim.spawnCombatant({
+        faction: 'HOLLOW',
+        position: { x: 2.8, y: 0, z: -0.8 },
+        yaw: Math.PI,
+        healthMax: 50,
+      });
+      a.step(ATTACK_LIGHT);
+      for (let t = 0; t < 12; t++) a.step();
+      return ofType(a.sim.events.drain(), 'ENTITY_DAMAGED');
+    };
+    expect(punch(false)).toHaveLength(1);
+    expect(punch(true)).toEqual([]);
+  });
+
   it('defeats a fighter at zero health; it no longer acts or takes hits', () => {
     const { sim, eid, step, enemy } = arena();
     const target = enemy(1.2, { healthMax: 3 });
@@ -225,11 +262,31 @@ describe('defending in the sim', () => {
       expect.objectContaining({ entityId: foe, sourceId: eid, durationMs: config.parryStaggerMs }),
     ]);
     expect(ofType(events, 'ENTITY_DAMAGED')).toEqual([]);
+    // A parry is free: the parrier's stamina is untouched (still full, never drained).
+    expect(sim.getCombatant(eid)!.stamina).toBe(sim.getCombatant(eid)!.staminaMax);
+    expect(sim.getPlayerMotion('p')!.sinceDrain).toBeGreaterThan(0.5);
     expect(sim.getCombatant(foe)?.action).toBe('STAGGER');
     // A staggered attacker cannot strike back for the stagger's length.
     sim.setCombatantControl(foe, { buttons: ATTACK_LIGHT });
     step(BLOCK);
     expect(sim.getCombatant(foe)?.action).toBe('STAGGER');
+  });
+
+  it('lands both strikes of a same-tick trade, whichever fighter has the lower id', () => {
+    const { sim, eid, step, foe } = duel();
+    expect(eid).toBeLessThan(foe); // the player resolves first
+    // Both swing a heavy (it staggers) on the same tick: the player's landing first must not
+    // cancel the enemy's.
+    sim.setCombatantControl(foe, { buttons: ATTACK_HEAVY, yaw: Math.PI });
+    step(ATTACK_HEAVY);
+    sim.setCombatantControl(foe, { buttons: 0, yaw: Math.PI });
+    for (let t = 0; t < 20; t++) step();
+    const hits = ofType(sim.events.drain(), 'ENTITY_DAMAGED');
+    expect(hits.map((h) => [h.entityId, h.sourceId])).toEqual([
+      [foe, eid],
+      [eid, foe],
+    ]);
+    expect(hits[0]!.tick).toBe(hits[1]!.tick);
   });
 
   it('blocks a strike after the parry window: reduced damage, stamina spent', () => {
@@ -409,6 +466,102 @@ describe('client-side prediction of combat', () => {
       expect(predicted.stamina).toBe(actual.stamina);
       expect(predicted.combat.action).toBe(actual.combat.action);
     }
+    predictor.dispose();
+  });
+
+  /** The player and a predictor in lockstep: each input goes to both. */
+  function predicted(o: Partial<CombatantOptions> = {}) {
+    const a = arena();
+    const foe = a.enemy(1.2, o);
+    const predictor = new Predictor({ staticWorld: FLAT_GROUND }, a.sim.getPlayerMotion('p')!);
+    let seq = a.sim.lastProcessedInput('p');
+    const step = (buttons = 0) => {
+      const cmd: InputCommand = {
+        seq: ++seq,
+        tick: a.sim.tick + 1,
+        moveX: 0,
+        moveY: 0,
+        yaw: 0,
+        pitch: 0,
+        buttons,
+      };
+      a.sim.applyInput('p', cmd);
+      a.sim.tickOnce();
+      predictor.predict(cmd);
+    };
+    /** What a snapshot says now (its motion and combat action), and the exact `MOTION`. */
+    const fromSnapshot = (): AuthoritativeMotion => {
+      const e = a.sim.snapshot().entities[a.eid]!;
+      return { ...playerMotion(e)!, combatAction: e.combat!.action };
+    };
+    const exactMotion = (): AuthoritativeMotion => ({
+      ...playerMotion(a.sim.snapshot().entities[a.eid])!,
+      ...motionBookkeeping(a.sim.getPlayerMotion('p')!),
+    });
+    return { ...a, foe, predictor, step, seq: () => seq, fromSnapshot, exactMotion };
+  }
+
+  it('adopts a stagger it could not predict: at once from the snapshot, exactly from MOTION', () => {
+    const { sim, foe, predictor, step, seq, fromSnapshot, exactMotion } = predicted();
+    // The player swings; the enemy raises a fresh block just before the strike lands.
+    step(ATTACK_LIGHT);
+    sim.setCombatantControl(foe, { buttons: BLOCK, yaw: Math.PI });
+    for (let t = 0; t < 4; t++) step();
+    expect(sim.getPlayerMotion('p')!.combat.action).toBe('STAGGER');
+    // The predictor (alone in its world) saw no parry.
+    expect(predictor.state.combat.action).not.toBe('STAGGER');
+
+    predictor.reconcile(fromSnapshot(), seq(), []);
+    expect(predictor.state.combat.action).toBe('STAGGER');
+    expect(predictor.synced).toBe(false); // asks for the exact state
+
+    predictor.reconcile(exactMotion(), seq(), [], true);
+    expect(predictor.synced).toBe(true);
+    const server = sim.getPlayerMotion('p')!;
+    expect(predictor.state.combat).toMatchObject({
+      action: 'STAGGER',
+      elapsed: server.combat.elapsed,
+      duration: server.combat.duration,
+    });
+    // From here the prediction matches the authority tick for tick, through the stagger's end.
+    for (let t = 0; t < 25; t++) {
+      step(t === 20 ? ATTACK_LIGHT : 0);
+      const actual = sim.getPlayerMotion('p')!;
+      expect(predictor.state.combat.action).toBe(actual.combat.action);
+      expect(predictor.state.x).toBe(actual.x);
+      expect(predictor.state.z).toBe(actual.z);
+      predictor.reconcile(fromSnapshot(), seq(), []);
+      expect(predictor.synced).toBe(true);
+    }
+    predictor.dispose();
+  });
+
+  it('adopts a defeat and exhaustion from the authority, and stays in sync', () => {
+    const { sim, foe, predictor, step, seq, fromSnapshot, exactMotion } = predicted({
+      stats: { DAMAGE: 10_000 },
+    });
+    sim.setCombatantControl(foe, { buttons: ATTACK_LIGHT, yaw: Math.PI });
+    step();
+    sim.setCombatantControl(foe, { buttons: 0, yaw: Math.PI });
+    for (let t = 0; t < 6; t++) step();
+    expect(sim.getPlayerMotion('p')!.combat.action).toBe('DEFEATED');
+
+    predictor.reconcile(fromSnapshot(), seq(), []);
+    expect(predictor.state.combat.action).toBe('DEFEATED');
+    predictor.reconcile(exactMotion(), seq(), [], true);
+    for (let t = 0; t < 10; t++) {
+      step(ATTACK_LIGHT);
+      predictor.reconcile(fromSnapshot(), seq(), []);
+      expect(predictor.state.combat.action).toBe('DEFEATED');
+      expect(predictor.synced).toBe(true);
+    }
+
+    // Exhaustion (a guard broken by a blow) arrives with the exact state too.
+    const fresh = predicted();
+    const motion = { ...fresh.exactMotion(), exhausted: true, sinceDrain: 0 };
+    fresh.predictor.reconcile(motion, fresh.seq(), [], true);
+    expect(fresh.predictor.state).toMatchObject({ exhausted: true, sinceDrain: 0 });
+    fresh.predictor.dispose();
     predictor.dispose();
   });
 

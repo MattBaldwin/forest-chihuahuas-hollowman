@@ -920,7 +920,7 @@ describe('roster', () => {
 });
 
 describe('MOTION wire form', () => {
-  it('round-trips exact motion in 78 bytes and rejects other versions and sizes', () => {
+  it('round-trips exact motion in 91 bytes and rejects other versions and sizes', () => {
     const motion = {
       x: 0.1 + 0.2,
       y: -1e-9,
@@ -935,7 +935,7 @@ describe('MOTION wire form', () => {
     };
     const bytes = encodeMotion(4_000_000_000, motion);
     expect(bytes.byteLength).toBe(MOTION_BYTES);
-    expect(MOTION_BYTES).toBe(78);
+    expect(MOTION_BYTES).toBe(91);
     expect(decodeMotion(bytes)).toEqual({ type: 'MOTION', tick: 4_000_000_000, motion });
     expect(decodeMotion(encodeMotion(1, { ...motion, grounded: false })).motion.grounded).toBe(
       false,
@@ -944,5 +944,33 @@ describe('MOTION wire form', () => {
     other[0] = (other[0]! + 1) & 0xff;
     expect(() => decodeMotion(other)).toThrow(WireVersionError);
     expect(() => decodeMotion(bytes.subarray(0, 40))).toThrow(WireFormatError);
+  });
+
+  it('carries the combat and stamina bookkeeping prediction cannot follow', () => {
+    const base = {
+      x: 1,
+      y: 2,
+      z: 3,
+      yaw: 0.5,
+      pitch: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      grounded: true,
+      stamina: 0,
+    };
+    for (const action of COMBAT_ACTIONS) {
+      for (const exhausted of [false, true]) {
+        const motion = {
+          ...base,
+          combat: { action, elapsed: 7, duration: 18 },
+          exhausted,
+          sinceDrain: 0.35,
+        };
+        expect(decodeMotion(encodeMotion(9, motion)).motion).toEqual(motion);
+      }
+    }
+    // Without it, nothing is invented.
+    expect(decodeMotion(encodeMotion(9, base)).motion).toEqual(base);
   });
 });

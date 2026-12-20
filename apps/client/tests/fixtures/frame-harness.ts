@@ -84,6 +84,8 @@ const IDLE_COMBAT: CombatMotion = {
   buffered: null,
   bufferLeft: 0,
   prevButtons: 0,
+  parryable: false,
+  sinceBlockRelease: 1 << 16,
 };
 
 function motion(x: number): PlayerMotionState {

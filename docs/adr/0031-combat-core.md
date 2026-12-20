@@ -26,8 +26,7 @@ anything that changes how the player moves must run the same way on the client. 
   pool, a dodge's fixed velocity). `stepMover` takes them as a new optional argument. It is one of
   the `MOVEMENT_SYSTEMS`, so the predictor attacks, blocks and dodges exactly as the authority does.
 - **`combat-hits`** (`GAMEPLAY`, order 0) lands strikes. It needs other entities, which only the
-  authority knows, so it is not predicted. A stagger from being parried or hit shows up on the
-  client as a disagreement and is reconciled like any other (ADR 0027 §8).
+  authority knows, so it is not predicted (see _What prediction cannot follow_).
 
 The combat state machine (`CombatMotion`) is part of `PlayerMotionState`, and the predictor takes
 it from its own history at `ack` (like the stamina regen timer), because snapshots carry only the
@@ -40,7 +39,8 @@ An action begins on the tick its button is pressed (or, buffered, when the fight
 elapsed 0. An attack is `windup` ticks, then `active` ticks (at least 1), then `recovery` ticks.
 Hits are tested on each active tick, in the same tick. Dodge and stagger run for a duration;
 a dodge is invulnerable from `dodgeIframeStartMs` to `dodgeIframeEndMs`. A block is up while the
-button is held; its first `parryWindowMs` parry. Attacks and dodges may come out of a block; a
+button is held; its first `parryWindowMs` parry, but only for a block raised by a fresh press
+(see _Parry_). Attacks and dodges may come out of a block; a
 dodge may cut an attack's recovery short. The strike follows the look during the wind-up and is
 fixed from its first active tick, so spinning the camera cannot sweep a wider arc.
 
@@ -64,9 +64,18 @@ On each active tick the strike is a capsule from the attacker's shoulder (`strik
 of its hitbox height) out to its reach, `hitRadius` thick. It sweeps its share of the attack's arc
 (`arc / active` per tick), tested at angles no more than 15° apart, against each hostile fighter's
 hitbox (a vertical capsule standing on its position; players use the character controller's).
-A contact is discarded when a static-world ray from the shoulder to it hits something (no hits
-through walls). Each target is struck at most once per swing. Fighters and targets are visited in
-entity-id order, so a tick is deterministic. The hit location (`HEAD`, `TORSO`, `LEGS`) is the
+A contact is discarded when a static-world ray from the shoulder to it hits something, or a ray
+from the shoulder to the target's own axis (at shoulder height, clamped to its hitbox) does: a
+wall across the strike stops it, and so does a thin wall beside the strike's path that stands
+between attacker and target. Each target is struck at most once per swing.
+
+A tick's strikes are **simultaneous**. Every active attacker's contacts are gathered first, against
+the state everyone had at the start of the tick; then they are applied in entity-id order (so the
+outcome is deterministic), each defender judged by its start-of-tick block, parry and dodge. A
+stagger or defeat applied earlier in the loop therefore never cancels a later fighter's strike of
+the same tick: two fighters that trade both land, whatever their ids (players spawn first and
+would otherwise always win). A parried strike stops there, and a target defeated earlier in the
+tick takes no more hits. The hit location (`HEAD`, `TORSO`, `LEGS`) is the
 height where the strike met the target, as a fraction of the hitbox height.
 
 ### Resolution order
@@ -85,6 +94,32 @@ never below `minArmorFraction` of the hit. At 0 health the fighter is `DEFEATED`
 downed, revive and death are #42's. Co-op only (bible): fighters on the same `faction` never strike
 each other; every player is on `PLAYER_FACTION`.
 
+### Parry
+
+A parry window opens only when a block is raised by a **fresh press** (the button's rising edge
+on that tick). A block held up again on its own, after an attack, dodge or stagger with the
+button still held, blocks but cannot parry. After the button is **released**, a block raised
+within `parryRearmMs` (400 ms) cannot parry either; it still blocks. A parry costs no stamina.
+Without these, holding block four ticks and releasing one parried on 80% of ticks for free, and
+holding block through an action re-armed a parry window without a press. `CombatMotion` carries
+`parryable` and `sinceBlockRelease` for this, so prediction follows it exactly.
+
+### What prediction cannot follow
+
+`combat-hits` is not predicted, so a stagger, a defeat or exhaustion from a blocked blow happens
+on the authority with no input from the player. The predictor adopts them instead of predicting a
+free player and rubber-banding:
+
+- A snapshot's combat action (`EntityState.combat.action`) that differs from the predictor's at
+  `ack` counts as a disagreement (`synced` turns false, the client sends `RESYNC`). A `STAGGER`
+  or `DEFEATED` it shows is adopted at once (a stagger it cannot time is held until the authority
+  ends it), and a snapshot showing `NONE` ends one the predictor holds.
+- `MOTION` carries the bookkeeping exactly: the combat action, its elapsed ticks and duration,
+  `exhausted` and the regen timer (`PlayerMotion.combat`, `exhausted`, `sinceDrain`). The
+  predictor adopts a stagger, defeat or idle state from it with its timer; an attack, block or
+  dodge in progress comes from the player's own inputs, so the predictor keeps its own record
+  (with the resolved attack). A defeated player therefore stays `DEFEATED` and in sync.
+
 ### Contracts (all additive)
 
 - `@fch/protocol`: `combat.ts` (`DAMAGE_TYPES`, `HIT_LOCATIONS`, `ATTACK_KINDS`, `COMBAT_ACTIONS`,
@@ -101,6 +136,10 @@ each other; every player is on `PLAYER_FACTION`.
   changed, and otherwise only the fighters whose combat changed send it (one `moved` bit for the
   others). Without this, three more fields cost 12 bits of Exp-Golomb orders in every message and
   pushed the 10-player bench from 31.6 to 32.1 kbps, over the 32 kbps budget; with it, 31.7.
+- **`MOTION` (ADR 0027 §8)** grows from 78 to 91 bytes within version 3: flags bit 1 marks the
+  bookkeeping tail (action:u8, elapsed:u16, duration:u16, sinceDrain:float64), bit 2 is
+  `exhausted`. `PlayerMotion` gains the optional `combat` (`MotionCombat`), `exhausted` and
+  `sinceDrain`; the sim exports `motionBookkeeping(state)` for the senders.
 - Content: the `moveset` type and the optional item `moveset` field.
 - Sim: `SimConfig.combat`, `SimContext.weapons`, `PlayerMotionState.combat`, `stepMover`'s
   optional `mods`, and `Sim.spawnCombatant` / `despawnCombatant` / `setCombatantControl` /
@@ -118,8 +157,8 @@ movement speed, stamina pool and weapon timings then match the server's.
 ## Numbers (agent's choice; balance may change them)
 
 `DEFAULT_COMBAT`: player health 100; attacking ×0.4 speed, blocking ×0.5 speed and ×0.5 regen;
-block arc 120°, 80% reduction, 2 stamina per point; parry window 200 ms, parry stagger 900 ms,
-guard-break stagger 700 ms; dodge 400 ms at 7 m/s, 20 stamina, i-frames 50–300 ms, cancels
+block arc 120°, 80% reduction, 2 stamina per point; parry window 200 ms on a fresh press only,
+re-armed 400 ms after release, free of stamina; parry stagger 900 ms, guard-break stagger 700 ms; dodge 400 ms at 7 m/s, 20 stamina, i-frames 50–300 ms, cancels
 recovery; input buffer 250 ms; armour floor 25%. Movesets:
 
 | Moveset             | Light (wind-up/active/recovery ms, ×dmg, stamina, arc) | Heavy                              |

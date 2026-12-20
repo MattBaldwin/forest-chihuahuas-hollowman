@@ -68,6 +68,13 @@ export interface CombatMotion {
   bufferLeft: number;
   /** Buttons of the previous tick (press edges). */
   prevButtons: number;
+  /**
+   * The current block may parry: it was raised by a fresh press of block (not held up again after
+   * another action), outside `parryRearmMs` of the last release.
+   */
+  parryable: boolean;
+  /** Ticks since the block button was last released (counts up to the re-arm time). */
+  sinceBlockRelease: number;
 }
 
 export function idleCombat(): CombatMotion {
@@ -82,8 +89,13 @@ export function idleCombat(): CombatMotion {
     buffered: null,
     bufferLeft: 0,
     prevButtons: 0,
+    parryable: false,
+    sinceBlockRelease: PARRY_ARMED,
   };
 }
+
+/** `sinceBlockRelease` stops counting here: longer than any re-arm time. */
+const PARRY_ARMED = 1 << 16;
 
 /** The phase of the attack in progress, or `NONE`. */
 export function combatPhase(c: CombatMotion): CombatPhase {
@@ -103,9 +115,12 @@ export function isInvulnerable(c: CombatMotion, config: CombatConfig): boolean {
   );
 }
 
-/** Whether a block raised this recently parries (the block's first ticks). */
+/**
+ * Whether the block parries: its first `parryWindowMs`, and only for a block raised by a fresh
+ * press outside `parryRearmMs` of the last release (`parryable`).
+ */
 export function isParrying(c: CombatMotion, config: CombatConfig): boolean {
-  return c.action === 'BLOCK' && c.elapsed < msToTicks(config.parryWindowMs);
+  return c.action === 'BLOCK' && c.parryable && c.elapsed < msToTicks(config.parryWindowMs);
 }
 
 /** Interrupt whatever the combatant was doing: it cannot act for `ticks`. */
@@ -197,7 +212,10 @@ export function stepCombat(
 ): CombatStepResult {
   const c = combat;
   const pressed = input.buttons & ~c.prevButtons;
+  const released = c.prevButtons & ~input.buttons;
   c.prevButtons = input.buttons;
+  if (released & INPUT_BUTTON.BLOCK) c.sinceBlockRelease = 0;
+  else if (c.sinceBlockRelease < PARRY_ARMED) c.sinceBlockRelease += 1;
   if (c.action === 'DEFEATED') return { started: null };
 
   // 1. Advance the action in progress; end it when its time is up.
@@ -262,7 +280,8 @@ export function stepCombat(
     }
   }
 
-  // 4. A held block goes up whenever the combatant is free and has stamina left.
+  // 4. A held block goes up whenever the combatant is free and has stamina left. Only a block
+  //    pressed this tick, outside the re-arm time of the last release, can parry.
   if (
     c.action === 'NONE' &&
     hasButton(input.buttons, 'BLOCK') &&
@@ -271,6 +290,8 @@ export function stepCombat(
   ) {
     c.action = 'BLOCK';
     c.elapsed = 0;
+    c.parryable =
+      (pressed & INPUT_BUTTON.BLOCK) !== 0 && c.sinceBlockRelease >= msToTicks(config.parryRearmMs);
   }
 
   // The strike follows the look until its first active tick, then stays put.

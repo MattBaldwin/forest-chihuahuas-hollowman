@@ -1,4 +1,4 @@
-import type { AttackKind, DamageType, HitLocation } from './combat';
+import type { AttackKind, CombatAction, DamageType, HitLocation } from './combat';
 import type { CharacterStatsState, EquipmentChangeReason, EquipmentState } from './equipment';
 import type { ErrorCode } from './errors';
 import type { InputCommand } from './input';
@@ -107,6 +107,25 @@ export interface PlayerMotion {
   vz: number;
   grounded: boolean;
   stamina: number;
+  /**
+   * The bookkeeping prediction cannot follow from the player's own inputs (#39): its combat
+   * action and timer (a stagger, a defeat) and stamina exhaustion. Present in `MOTION`; the
+   * predictor adopts it, so being hit or parried does not leave it predicting a free player.
+   */
+  combat?: MotionCombat;
+  /** Stamina ran dry (sprint, a block): no sprinting, blocking, attacking or dodging. */
+  exhausted?: boolean;
+  /** Seconds since stamina was last spent (regen waits for this). */
+  sinceDrain?: number;
+}
+
+/** A player's combat state machine as `MOTION` carries it. */
+export interface MotionCombat {
+  action: CombatAction;
+  /** Ticks since the action began. */
+  elapsed: number;
+  /** Length of a `STAGGER` or `DODGE`, ticks (0 otherwise). */
+  duration: number;
 }
 
 /**

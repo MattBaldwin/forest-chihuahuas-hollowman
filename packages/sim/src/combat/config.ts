@@ -24,6 +24,11 @@ export interface CombatConfig {
   readonly blockStaminaPerDamage: number;
   /** A block raised no longer ago than this parries instead (ms). */
   readonly parryWindowMs: number;
+  /**
+   * After the block button is released, a block raised within this long cannot parry (it still
+   * blocks): tapping block cannot keep a parry window open.
+   */
+  readonly parryRearmMs: number;
   /** How long a parried attacker cannot act (ms). */
   readonly parryStaggerMs: number;
   /** How long a blocker whose stamina ran out (guard broken) cannot act (ms). */
@@ -62,6 +67,7 @@ export const DEFAULT_COMBAT: CombatConfig = {
   blockDamageReduction: 0.8,
   blockStaminaPerDamage: 2,
   parryWindowMs: 200,
+  parryRearmMs: 400,
   parryStaggerMs: 900,
   guardBreakStaggerMs: 700,
 

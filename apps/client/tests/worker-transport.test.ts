@@ -164,6 +164,10 @@ describe('LocalGameHost', () => {
     expect(motions()).toHaveLength(2);
     expect(sent.at(-1)).toMatchObject({ type: 'SNAPSHOT' });
     expect(sent.at(-2)).toMatchObject({ type: 'MOTION', tick: decodeAll(sent).at(-1)!.tick });
+    // With the combat and stamina bookkeeping prediction cannot follow (ADR 0031).
+    expect(sent.at(-2)).toMatchObject({
+      motion: { combat: { action: 'NONE', elapsed: 0, duration: 0 }, exhausted: false },
+    });
 
     host.receive({ type: 'INTENT', requestId: 3, intent: { type: 'CHAT', text: 'hi' } });
     expect(sent.at(-1)).toEqual({

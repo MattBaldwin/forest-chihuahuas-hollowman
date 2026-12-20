@@ -170,7 +170,9 @@ So reconciliation never replays from rounded motion when it can avoid it:
   at once on every join and reconnect.
 - On Colyseus `MOTION` is a 78-byte bytes message (`encodeMotion` / `decodeMotion`):
   `version:u8 flags:u8 tick:u32le`, then `x y z yaw pitch vx vy vz stamina` as float64le
-  (flags bit 0: grounded). msgpack with key names took 148 bytes. The sim worker posts the
+  (flags bit 0: grounded). Version 3 (ADR 0031) appends the combat and stamina bookkeeping
+  prediction cannot follow (`action:u8 elapsed:u16le duration:u16le sinceDrain:float64le`;
+  flags bit 1: present, bit 2: exhausted), making it 91 bytes. msgpack with key names took 148 bytes. The sim worker posts the
   object.
 
 Measured: with wire rounding, a standing player has zero `grounded` transitions over 10 s; moving

@@ -40,6 +40,8 @@ export function motionFromEntity(e: EntityState): AuthoritativeMotion | null {
     vz: e.velocity.z,
     grounded: e.player.grounded,
     stamina: e.player.stamina ?? 0,
+    // A stagger or defeat the predictor could not foresee (ADR 0031).
+    ...(e.combat ? { combatAction: e.combat.action } : {}),
   };
 }
 
