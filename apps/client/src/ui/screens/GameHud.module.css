@@ -76,3 +76,39 @@
   pointer-events: none;
   white-space: nowrap;
 }
+
+.buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.packButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: auto;
+}
+
+.key {
+  padding: 0 5px;
+  font-family: var(--font-ui);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-ink-soft);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+}
+
+/* Touch screens have no keyboard: the key cap is noise there. */
+@media (hover: none), (pointer: coarse) {
+  .key {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  .packLabel {
+    display: none;
+  }
+}

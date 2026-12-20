@@ -32,6 +32,7 @@ export function meterTransport(inner: GameTransport, meter: NetMeter = netMeter)
       if (meter.enabled) meter.message('up', 'motion', { type: 'RESYNC' });
       inner.requestResync?.();
     },
+    ...(inner.setPaused ? { setPaused: (paused: boolean) => inner.setPaused?.(paused) } : {}),
     onSnapshot: (h) => inner.onSnapshot(h),
     onEvent: down('event', (h) => inner.onEvent(h)),
     onIntentResult: down('intent-result', (h) => inner.onIntentResult(h)),

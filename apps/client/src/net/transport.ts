@@ -34,6 +34,11 @@ export interface GameTransport {
    * prediction disagreed with a rounded snapshot. Optional: transports without it never round.
    */
   requestResync?(): void;
+  /**
+   * Pause or resume the authority (single player only, #36: an open inventory pauses single
+   * player but never multiplayer). Transports without a pausable authority leave it out.
+   */
+  setPaused?(paused: boolean): void;
   onSnapshot(handler: (message: SnapshotMessage) => void): () => void;
   onEvent(handler: (message: EventsMessage) => void): () => void;
   onIntentResult(handler: (message: IntentResultMessage) => void): () => void;

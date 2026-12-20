@@ -57,6 +57,8 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
     host = null;
   } else if (message.type === 'PROFILE') {
     host?.setProfiling(message.on);
+  } else if (message.type === 'PAUSE') {
+    host?.setPaused(message.paused);
   } else {
     host?.receive(message.message);
   }

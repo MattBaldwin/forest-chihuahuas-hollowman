@@ -1,8 +1,12 @@
 import { MAX_PLAYERS } from '@fch/protocol';
+import { useEffect } from 'react';
 import { useApp } from '../app-context';
 import { selectPlayerCount, useGameState } from '../../state/game-store';
 import { useViewState } from '../../state/view-store';
 import styles from './GameHud.module.css';
+import { Icon } from './inventory/icons';
+import { InventoryScreen } from './inventory/InventoryScreen';
+import { isTyping, setInventoryOpen, toggleInventory } from './inventory/open';
 
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
 export function GameHud() {
@@ -13,6 +17,8 @@ export function GameHud() {
   const reconnecting = useGameState((s) => s.reconnecting);
   const aiming = useViewState((s) => s.aiming);
   const locked = useViewState((s) => s.pointerLocked);
+  const inventoryOpen = useViewState((s) => s.inventoryOpen);
+  useInventoryKey();
   return (
     <div data-testid="game-hud" style={{ position: 'absolute', inset: 0 }}>
       <div
@@ -35,9 +41,9 @@ export function GameHud() {
           Connection lost · Reconnecting…
         </div>
       )}
-      {!locked && (
+      {!locked && !inventoryOpen && (
         <div data-testid="lock-hint" className={styles.hint}>
-          Click to look around · Right mouse to aim · V to swap shoulder
+          Click to look around · Right mouse to aim · V to swap shoulder · I for inventory
         </div>
       )}
       <div
@@ -49,14 +55,48 @@ export function GameHud() {
         }}
       >
         <div style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}>{phase}</div>
-        <button
-          className="btn ui-interactive"
-          style={{ marginTop: 'var(--space-2)', width: 'auto' }}
-          onClick={() => goTo('MENU')}
-        >
-          Menu
-        </button>
+        <div className={styles.buttons}>
+          <button
+            type="button"
+            className={`btn ui-interactive ${styles.packButton}`}
+            onClick={() => toggleInventory()}
+            aria-label="Inventory"
+            aria-keyshortcuts="I"
+            aria-expanded={inventoryOpen}
+            data-testid="open-inventory"
+          >
+            <Icon name="pack" size={20} />
+            <span className={styles.packLabel}>Inventory</span>
+            <kbd className={styles.key}>I</kbd>
+          </button>
+          <button
+            type="button"
+            className="btn ui-interactive"
+            style={{ width: 'auto' }}
+            onClick={() => goTo('MENU')}
+          >
+            Menu
+          </button>
+        </div>
       </div>
+      {inventoryOpen && <InventoryScreen />}
     </div>
   );
+}
+
+/** `I` opens and closes the inventory anywhere in the game (except while typing). */
+function useInventoryKey(): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyI' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isTyping(e.target)) return;
+      e.preventDefault();
+      toggleInventory();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      setInventoryOpen(false);
+    };
+  }, []);
 }
