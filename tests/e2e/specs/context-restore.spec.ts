@@ -31,18 +31,14 @@ async function floorBrightness(page: Page): Promise<number> {
 }
 
 /**
- * The floor's brightness averaged over a few samples about 0.4 s apart. The camp's scripted
- * players carry flashlights (#28), and they and their beams' pools walk through the strip, so a
- * single frame varies by a quarter or more; the average does not. Textures drawing black would
- * still take it far below the limit.
+ * The floor's brightness over two frames. The camp's scripted players carry flashlights (#28),
+ * and they and their beams' pools walk through the strip, so one frame can be off by a fifth.
+ * Each screenshot waits for a frame, which on a CI runner's software rasterizer can take many
+ * seconds, so it is two and no more. Textures drawing black would still take it far below the
+ * limit.
  */
-async function meanFloorBrightness(page: Page, samples = 5): Promise<number> {
-  let sum = 0;
-  for (let i = 0; i < samples; i++) {
-    if (i > 0) await page.waitForTimeout(400);
-    sum += await floorBrightness(page);
-  }
-  return sum / samples;
+async function meanFloorBrightness(page: Page): Promise<number> {
+  return ((await floorBrightness(page)) + (await floorBrightness(page))) / 2;
 }
 
 interface Billboard {
@@ -98,7 +94,9 @@ const frames = (page: Page, n: number) =>
 test('the forest keeps its textures and far trees after the WebGL context is lost in play', async ({
   browser,
 }) => {
-  test.setTimeout(150_000);
+  // Two floor samples on each side, each a frame that a CI runner's software rasterizer can take
+  // 10 s or more to draw (#28's lights and campfire).
+  test.setTimeout(210_000);
   const page = await openPlayer(browser, 'Restore');
   opened.push(page);
   await page.getByTestId('menu-single-player').click();
