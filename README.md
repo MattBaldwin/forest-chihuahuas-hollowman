@@ -239,7 +239,12 @@ server on port 2667 and a production build of the client (in `apps/client/dist-e
 
 - **Multiplayer smoke test**: player A hosts and reads the code; player B joins through
   `/join/{code}`; both see two players in the lobby; B readies up, A starts; both see each other
-  in the world.
+  in the world. Both players render at the Low preset (`?quality=low`): CI draws on a software
+  rasterizer, and two clients at the default preset starve each other until the test cannot see
+  the game start (#175). If this test fails, it prints for each browser its app and game state,
+  `fch:game:*` load marks, long main-thread tasks, console, WebSocket control messages and
+  visible text to the job log (`tests/e2e/support/diagnostics.ts`); a pass prints where its
+  time went.
 - **Content warning**: first launch through a join link shows the 18+ warning; declining shows
   the exit screen; confirming opens the join flow and survives a reload; Settings shows it again.
 - **Full room**: the host plus 9 headless bot connections fill the game; an 11th join gets
