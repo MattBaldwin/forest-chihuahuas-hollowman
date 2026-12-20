@@ -95,6 +95,10 @@ export class WorkerTransport implements GameTransport {
     if (!this.closed) this.post({ type: 'RESYNC' });
   }
 
+  setPaused(paused: boolean): void {
+    if (!this.closed) this.worker.postMessage({ type: 'PAUSE', gameId: this.gameId, paused });
+  }
+
   sendIntent(intent: Intent): number {
     const message: IntentMessage = { type: 'INTENT', requestId: this.nextRequestId++, intent };
     if (!this.closed) this.post(message);

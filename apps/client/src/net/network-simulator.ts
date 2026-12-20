@@ -137,6 +137,11 @@ export class SimulatedNetworkTransport implements GameTransport {
     }, true);
   }
 
+  /** Pausing is local control, not game traffic: it is never delayed or dropped. */
+  setPaused(paused: boolean): void {
+    if (!this.closed) this.inner.setPaused?.(paused);
+  }
+
   requestResync(): void {
     this.up.send(() => {
       if (!this.closed) this.inner.requestResync?.();

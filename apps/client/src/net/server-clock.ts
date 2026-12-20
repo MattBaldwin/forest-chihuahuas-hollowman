@@ -18,6 +18,11 @@ export class ServerClock {
     else this.offset += (sample - this.offset) * this.driftPerSample;
   }
 
+  /** Forget the estimate; the next snapshot starts it afresh (after a single-player pause). */
+  reset(): void {
+    this.offset = null;
+  }
+
   get synced(): boolean {
     return this.offset !== null;
   }

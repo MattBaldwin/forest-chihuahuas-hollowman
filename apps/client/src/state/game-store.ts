@@ -5,7 +5,19 @@
  * transport (snapshots), and intents leave through it, so single player and
  * multiplayer look identical to the UI.
  */
-import type { EntityId, EntityState, Intent, LobbyState, Phase, SimEvent } from '@fch/protocol';
+import type {
+  CharacterStatsState,
+  EntityId,
+  EntityState,
+  EquipmentState,
+  GameMode,
+  Intent,
+  IntentResultMessage,
+  InventoryState,
+  LobbyState,
+  Phase,
+  SimEvent,
+} from '@fch/protocol';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 
@@ -24,6 +36,29 @@ export interface ClientGameState {
   entities: Readonly<Record<EntityId, EntityState>>;
   /** Most recent domain events, newest last (bounded). */
   recentEvents: readonly SimEvent[];
+  /** Single player or multiplayer, from WELCOME; null before connecting. */
+  mode: GameMode | null;
+  /**
+   * The local player's inventory, equipment and stats as the authority last sent them
+   * (`INVENTORY_CHANGED` / `EQUIPMENT_CHANGED`, private to this player). Null until the first
+   * sync. The UI only displays these; changes go out as intents (#36).
+   */
+  inventory: InventoryState | null;
+  equipment: EquipmentState | null;
+  stats: CharacterStatsState | null;
+  /** The newest refused intent (`INTENT_RESULT` with `ok: false`), for UI feedback. */
+  lastRefusal: IntentResultMessage | null;
+  /** Single player only: the authority is paused (the inventory is open). */
+  paused: boolean;
+}
+
+/** Controls a session offers the UI besides intents. */
+export interface SessionControls {
+  /**
+   * Pause or resume the authority. Single player only: the multiplayer transport has no pause,
+   * so this returns false there and the world keeps running (#36).
+   */
+  setPaused(paused: boolean): boolean;
 }
 
 export interface IntentSink {
@@ -44,15 +79,38 @@ export const INITIAL_GAME_STATE: ClientGameState = {
   phase: 'DAY',
   entities: {},
   recentEvents: [],
+  mode: null,
+  inventory: null,
+  equipment: null,
+  stats: null,
+  lastRefusal: null,
+  paused: false,
 };
 
 export const gameStore = createStore<ClientGameState>()(() => INITIAL_GAME_STATE);
 
 let sink: IntentSink | null = null;
+let controls: SessionControls | null = null;
 
 /** Transport layer: connect (or disconnect with null) the intent sink. */
 export function bindIntentSink(next: IntentSink | null): void {
   sink = next;
+}
+
+/** Transport layer: connect (or disconnect with null) the session controls. */
+export function bindSessionControls(next: SessionControls | null): void {
+  controls = next;
+}
+
+/**
+ * UI: pause or resume the game while a screen such as the inventory is open. Only single
+ * player pauses; returns whether the game is now paused.
+ */
+export function requestPause(paused: boolean): boolean {
+  const done = controls?.setPaused(paused) ?? false;
+  const now = paused && done;
+  if (gameStore.getState().paused !== now) gameStore.setState({ paused: now });
+  return now;
 }
 
 /** UI: ask the authority to do something. Returns the request id, or null when offline. */
@@ -80,12 +138,34 @@ export function changedSlices(
   return out;
 }
 
-/** Transport layer: append domain events for the UI. */
+/**
+ * Transport layer: append domain events for the UI. The local player's own inventory and
+ * equipment events also replace the `inventory`, `equipment` and `stats` slices.
+ */
 export function publishEvents(events: readonly SimEvent[]): void {
   if (events.length === 0) return;
-  gameStore.setState((s) => ({
-    recentEvents: [...s.recentEvents, ...events].slice(-MAX_RECENT_EVENTS),
-  }));
+  gameStore.setState((s) => {
+    const patch: Partial<ClientGameState> = {
+      recentEvents: [...s.recentEvents, ...events].slice(-MAX_RECENT_EVENTS),
+    };
+    for (const e of events) {
+      // Inventory and equipment events are private (`audience`): the authority sends a client
+      // only its own player's, so they are mine even before WELCOME has been published.
+      const mine = e.audience !== undefined || ('entityId' in e && e.entityId === s.localEntityId);
+      if (!mine) continue;
+      if (e.type === 'INVENTORY_CHANGED') patch.inventory = e.inventory;
+      else if (e.type === 'EQUIPMENT_CHANGED') {
+        patch.equipment = e.equipment;
+        patch.stats = e.stats;
+      }
+    }
+    return patch;
+  });
+}
+
+/** Transport layer: an intent was answered. Refusals are kept for UI feedback. */
+export function publishIntentResult(result: IntentResultMessage): void {
+  if (!result.ok) gameStore.setState({ lastRefusal: result });
 }
 
 export function resetGameState(): void {

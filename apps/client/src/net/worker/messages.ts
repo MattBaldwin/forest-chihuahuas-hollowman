@@ -23,6 +23,8 @@ export type ToWorker =
   | { type: 'STOP'; gameId: number }
   /** Time the sim's ticks and send PERF reports (only while the page's perf monitor is on). */
   | { type: 'PROFILE'; gameId: number; on: boolean }
+  /** Pause or resume the game's ticks (single player: the inventory is open, #36). */
+  | { type: 'PAUSE'; gameId: number; paused: boolean }
   | { type: 'CLIENT'; gameId: number; message: ClientMessage };
 
 export type FromWorker =

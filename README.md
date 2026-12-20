@@ -58,12 +58,13 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 
 `pnpm dev` starts the Vite dev server at http://localhost:5173. Useful URL parameters:
 
-| Parameter                           | Effect                                                             |
-| ----------------------------------- | ------------------------------------------------------------------ |
-| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration) |
-| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                        |
-| `?bench=1`                          | Run the 60 s hands-free benchmark                                  |
-| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour) |
+| Parameter                           | Effect                                                                         |
+| ----------------------------------- | ------------------------------------------------------------------------------ |
+| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)             |
+| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                    |
+| `?bench=1`                          | Run the 60 s hands-free benchmark                                              |
+| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)             |
+| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only) |
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -145,7 +146,28 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | X / Left Alt      | Dodge (in the direction you move; back if none)   |
 | V                 | Swap camera shoulder                              |
 | F                 | Flashlight on/off                                 |
+| I                 | Open or close the inventory                       |
 | Esc               | Release the pointer                               |
+
+### Inventory and equipment
+
+**I** (or the **Inventory** button, top right) opens the pack and the eight equipment slots.
+Opening it pauses single player; multiplayer keeps running. Every action is a request to the
+sim, so nothing changes on screen until the sim answers; refusals (a full pack, the wrong slot)
+show as a short message.
+
+| Input                       | Action                                                                                                  |
+| --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Drag (mouse, pen or finger) | Move, merge or swap in the pack; equip onto a slot; drag gear back to unequip; drop on the ground strip |
+| Hover / keyboard focus      | Tooltip: rarity, kind, stats, effects, who can use it, and a comparison with what is equipped           |
+| Right-click / Shift+F10     | Actions menu: equip, use, split, drop one, drop all                                                     |
+| Double-click                | Equip or use                                                                                            |
+| Arrows                      | Move between slots (paper doll on the left, pack grid)                                                  |
+| Enter / Space               | Pick up the focused item, then put it down on another slot                                              |
+| E / U / S                   | Equip or unequip / use / split the stack in half                                                        |
+| X / Shift+X                 | Drop the stack / drop one                                                                               |
+| Esc                         | Cancel a move or menu, then close                                                                       |
+| Tap (touch screens)         | Item sheet with its details and action buttons                                                          |
 
 ## Running the game server
 
@@ -334,7 +356,9 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
 - **One-time setting:** Settings → Pages → Source: **GitHub Actions**.
 - **Build settings** (environment variables at build time, nothing hard-coded per environment):
   `FCH_BASE_PATH` (the sub-path, default `/`), `FCH_SOURCEMAPS=false` (default on) and
-  `VITE_MULTIPLAYER=off` (default on) and `VITE_LOOKDEV=on` (default off outside dev). Every build also writes `404.html`, a copy of
+  `VITE_MULTIPLAYER=off` (default on), `VITE_LOOKDEV=on` (default off outside dev) and
+  `VITE_TEST_KIT=on` (lets `?kit=1` start single player with one of every item, to try the
+  inventory; default off). Every build also writes `404.html`, a copy of
   `index.html`, so static hosts serve the app for deep links.
 - **Locally:** `pnpm e2e:pages` builds the preview into `apps/client/dist-pages` under
   `/fch-preview/` (or `FCH_BASE_PATH`) and runs the smoke test against `vite preview --base`:
