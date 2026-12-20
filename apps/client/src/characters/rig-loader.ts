@@ -9,6 +9,7 @@ import { hipAtStart, retargetClip } from './retarget';
 import { PLAYER_RIGS, type CharacterRig } from './rigs';
 import { loadSimplifier, prepareLowDetail, setLowDetail } from './low-detail';
 import { applySurfaces, prepareDetailMap } from './surfaces';
+import { applyProportions } from './proportions';
 
 export interface LoadedRig {
   /** The model to clone per character. */
@@ -46,10 +47,12 @@ const resolved = new WeakMap<Object3D, RigClips>();
 export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF): RigClips {
   const cached = resolved.get(model.scene);
   if (cached) return cached;
+  // Before anything reads the skeleton: retargeting, derived clips, clones.
+  applyProportions(model.scene, rig.proportions);
   let animations = model.animations;
   if (rig.animations) {
     if (!animationSource) throw new Error(`Rig ${rig.asset} needs ${rig.animations.asset}`);
-    const { hip, inPlace = [], groundedInPlace = [], rest } = rig.animations;
+    const { hip, inPlace = [], groundedInPlace = [], rest, withHip = [] } = rig.animations;
     const restClip = animationSource.animations.find((a) => a.name === rest);
     if (!restClip) throw new Error(`${rig.animations.asset} has no rest clip "${rest}"`);
     const sourceHipRest = hipAtStart(animationSource.scene, restClip, hip);
@@ -61,6 +64,7 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
       if (!clip) throw new Error(`${rig.animations!.asset} has no clip "${name}"`);
       return retargetClip(model.scene, animationSource.scene, clip, {
         hip,
+        withHip,
         inPlace: inPlace.includes(name)
           ? true
           : groundedInPlace.includes(name)

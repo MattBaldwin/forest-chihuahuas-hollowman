@@ -121,9 +121,12 @@ and the benchmark starts. A browser that has confirmed before goes straight in. 
 The first second is not recorded (first-use shader compiles and uploads). Dynamic resolution stays
 on, as players get it; add `&dynres=0` for native resolution throughout. Other parameters:
 `&quality=low|medium|high|ultra`, `&standins=0` (no chihuahua or Hollowman stand-ins),
-`?bench=views` (the CI viewpoints instead of the path). The chihuahuas and the Hollowman are
-render-only stand-ins until they exist in the sim: they project the draw and shadow cost of the
-bible's "10 players + 40 chihuahuas" load, not their AI.
+`?bench=views` (the CI viewpoints instead of the path), `&benchAt=<s>` (hold the camera at that
+moment of the path, for same-view captures; the run then never ends). The JSON also has
+`bufferMB` (peak vertex and index buffers, not part of GPU memory's budget) and `streaming`
+(rings loaded and released, and the longest streaming step on the main thread, #31). The
+chihuahuas and the Hollowman are render-only stand-ins until they exist in the sim: they project
+the draw and shadow cost of the bible's "10 players + 40 chihuahuas" load, not their AI.
 
 The results are also on `window.__FCH_BENCH__` (`{ state, result }`) and logged to the console as
 `[bench] {...}`.

@@ -8,6 +8,11 @@ files the client loads from `apps/client/public/assets/`. Only the optimized out
 - Layout: `assets-src/<bundle>/<kind>/<name>.<ext>` becomes
   `apps/client/public/assets/<bundle>/<kind>/<name>.<ext'>` and the asset ref `<kind>/<name>`
   (for example `core/models/lantern.glb` → ref `models/lantern` in bundle `core`).
+- Bundles stream (#31, `docs/adr/0037-zone-streaming.md`): `core` loads before the first playable
+  moment and stays resident; `zone-<ring>` (for example `assets-src/zone-2/...`) holds what only
+  that zone ring needs, is fetched as the camera nears the ring and is released when it is far
+  away. Only `zone-1` (the camp's ring) is needed before the first playable moment. Put anything
+  that can appear anywhere (players, creatures, items) in `core`.
 - Every file under `apps/client/public/assets/` must be listed in [`ASSETS.md`](../ASSETS.md)
   with its source, author, license and URL. `pnpm assets:check` (run in CI) enforces this.
 - Sources that are only inputs to a build step live under `assets-src/.sources/` (folders

@@ -5,6 +5,8 @@ import type { CombatClip } from './combat-pose';
 import type { LocomotionState } from './locomotion';
 import type { PoseOffset } from './crouch-clip';
 import type { SurfaceSpec } from './surfaces';
+import type { ArmClearanceSpec } from './arm-clearance';
+import type { Proportions } from './proportions';
 
 /** Where a locomotion state's animation comes from in a rig's GLB. */
 export interface ClipSource {
@@ -49,6 +51,12 @@ export interface CharacterRig {
     asset: string;
     /** Hip bone name in both skeletons. */
     hip: string;
+    /**
+     * Bones that move with the hip's translation. Where the target skeleton hangs one from
+     * elsewhere than the hip (the feminine body's thighs hang from the root), it gets the hip's
+     * motion as a track of its own; where it hangs from the hip already, nothing is added.
+     */
+    withHip?: readonly string[];
     /** The source's standing clip: hip motion is measured from its first frame. */
     rest: string;
     /** Clips played in place (the sim moves the character), e.g. a jump with its own lift. */
@@ -58,27 +66,104 @@ export interface CharacterRig {
   };
   /** How this rig shows a player's appearance. */
   appearance: RigAppearance;
+  /** Foot bones whose soles are kept on the ground (`ground-contact.ts`). */
+  feet?: readonly string[];
+  /** The body parts the arms are kept out of (`arm-clearance.ts`). */
+  armClearance?: ArmClearanceSpec;
+  /** Corrections to the skeleton's proportions (`proportions.ts`), applied once at load. */
+  proportions?: Proportions;
 }
 
+/**
+ * Crouching, layered on the standing clips (#198): the hips drop and the torso leans in, and the
+ * legs are re-solved with IK so the feet stay planted where the standing clip puts them. The
+ * old crouch lowered only the hips and bent the legs by fixed angles; on the feminine skeleton
+ * the thighs hang from the root, so the torso folded down while the bent legs lifted the feet a
+ * third of a metre off the ground.
+ */
+/** Upper-arm abduction for `ARMS_CLEAR` (radians). */
+const ARM_SPREAD = 0.16;
+/** How far the gaits carry the arms forward (radians; negative x is forward for an arm). */
+const GAIT_ARM_FORWARD = -0.22;
+
 const CROUCH: PoseOffset = {
-  lower: { Hips: 0.34 },
+  // The pelvis: the hips and the thighs (on the feminine skeleton the thighs hang from the root,
+  // not the hips, so they must be lowered with them; on the masculine one they follow anyway).
+  lower: { Hips: 0.36, 'UpperLeg.L': 0.36, 'UpperLeg.R': 0.36 },
   bend: {
-    'UpperLeg.L': { x: -0.6, y: 0, z: 0 },
-    'UpperLeg.R': { x: -0.6, y: 0, z: 0 },
-    'LowerLeg.L': { x: 1.2, y: 0, z: 0 },
-    'LowerLeg.R': { x: 1.2, y: 0, z: 0 },
-    Abdomen: { x: 0.25, y: 0, z: 0 },
+    // The chest leans over the knees (positive x is forward on this skeleton), so the weight
+    // sits over the planted feet.
+    Abdomen: { x: 0.42, y: 0, z: 0 },
+    // The head comes back up, so the eyes stay on the path ahead.
+    Neck: { x: -0.3, y: 0, z: 0 },
+    // The arms carried forward over the knees (negative x swings an arm forward), out of the
+    // way of the raised thighs.
+    'UpperArm.L': { x: -0.5, y: 0, z: 0 },
+    'UpperArm.R': { x: -0.5, y: 0, z: 0 },
+  },
+  // A sneaking step: a smaller arm swing than the walk it comes from.
+  swing: { 'UpperArm.L': 0.45, 'UpperArm.R': 0.45, 'LowerArm.L': 0.6, 'LowerArm.R': 0.6 },
+  plant: [
+    ['UpperLeg.L', 'LowerLeg.L', 'Foot.L'],
+    ['UpperLeg.R', 'LowerLeg.R', 'Foot.R'],
+  ],
+  stride: 0.6,
+};
+
+/**
+ * The arms carried a little away from the body in every clip (#198). The clips were authored for
+ * a slimmer rig: on these bodies the hanging hands sat up to 11 cm inside the hips and the walk's
+ * arm swing passed through them. Swinging each upper arm out about the forward axis clears them.
+ * Agent's choice, tuned with the pose check in `tests/pose-quality.test.ts`.
+ */
+const ARMS_CLEAR: PoseOffset = {
+  bend: {
+    'UpperArm.L': { x: 0, y: 0, z: ARM_SPREAD },
+    'UpperArm.R': { x: 0, y: 0, z: -ARM_SPREAD },
   },
 };
 
+/** Layer pose offsets: their `bend`s and `rotate`s add up per bone; the first one's other fields win. */
+function layered(...offsets: PoseOffset[]): PoseOffset {
+  type Euler3 = { x: number; y: number; z: number };
+  const sum = (
+    a: Readonly<Record<string, Euler3>> = {},
+    b: Readonly<Record<string, Euler3>> = {},
+  ): Record<string, Euler3> => {
+    const out: Record<string, Euler3> = { ...a };
+    for (const [bone, e] of Object.entries(b)) {
+      const p = out[bone];
+      out[bone] = p ? { x: p.x + e.x, y: p.y + e.y, z: p.z + e.z } : e;
+    }
+    return out;
+  };
+  return offsets.reduce((a, b) => ({
+    ...b,
+    ...a,
+    bend: sum(a.bend, b.bend),
+    rotate: sum(a.rotate, b.rotate),
+  }));
+}
+
+/**
+ * The gaits carry the arms a little forward (negative x swings a hanging arm forward): otherwise
+ * the leading thigh swept through the hand on its side at the top of each stride.
+ */
+const GAIT_ARMS: PoseOffset = layered(ARMS_CLEAR, {
+  bend: {
+    'UpperArm.L': { x: GAIT_ARM_FORWARD, y: 0, z: 0 },
+    'UpperArm.R': { x: GAIT_ARM_FORWARD, y: 0, z: 0 },
+  },
+});
+
 /** Every locomotion state on the shared Quaternius clips (same bone names on both bodies). */
 const PLAYER_CLIPS: CharacterRig['clips'] = {
-  idle: { clip: 'Idle' },
-  walk: { clip: 'Walk' },
-  run: { clip: 'Run' },
-  sprint: { clip: 'Run', rate: 1.25 },
-  crouchIdle: { clip: 'Idle', pose: CROUCH },
-  crouchWalk: { clip: 'Walk', pose: CROUCH },
+  idle: { clip: 'Idle', pose: ARMS_CLEAR },
+  walk: { clip: 'Walk', pose: GAIT_ARMS },
+  run: { clip: 'Run', pose: GAIT_ARMS },
+  sprint: { clip: 'Run', rate: 1.25, pose: GAIT_ARMS },
+  crouchIdle: { clip: 'Idle', pose: layered(CROUCH, ARMS_CLEAR) },
+  crouchWalk: { clip: 'Walk', pose: layered(CROUCH, ARMS_CLEAR) },
   jump: { clip: 'Jump', once: true },
   fall: { clip: 'Jump', holdAt: 0.55 },
 };
@@ -117,6 +202,8 @@ const PLAYER_SEVER_BONES: NonNullable<CharacterRig['severBones']> = {
 const PLAYER_ANIMATIONS: NonNullable<CharacterRig['animations']> = {
   asset: 'models/player-animations',
   hip: 'Hips',
+  // The thighs ride on the pelvis's motion (the hip bob of a walk or run) on either skeleton.
+  withHip: ['UpperLeg.L', 'UpperLeg.R'],
   rest: 'Idle',
   inPlace: ['Jump'],
   groundedInPlace: ['Punch', 'SwordSlash', 'Roll', 'RecieveHit', 'Death'],
@@ -260,6 +347,30 @@ const PLAYER_APPEARANCE: RigAppearance = {
 };
 
 /**
+ * Proportion corrections shared by both bodies (#198, agent's choice): a larger head on a
+ * shorter neck, a longer upper arm (the stock one is shorter than the forearm) and smaller hands.
+ * The fingertips still hang at mid-thigh. Each body also shortens its own torso.
+ */
+const PLAYER_SIZE = { Head: 1.1, 'Hand.L': 0.78, 'Hand.R': 0.78 } as const;
+const PLAYER_LENGTH = { Head: 0.75, 'LowerArm.L': 1.2, 'LowerArm.R': 1.2 } as const;
+
+const PLAYER_FEET = ['Foot.L', 'Foot.R'] as const;
+
+/** The torso (hips to chest) and each thigh, which the forearms and hands stay out of. */
+const PLAYER_ARM_CLEARANCE: ArmClearanceSpec = {
+  solids: [
+    { axis: 'Torso', bones: ['Hips', 'Abdomen', 'Torso', 'Chest'] },
+    { axis: 'UpperLeg.L', bones: ['UpperLeg.L'] },
+    { axis: 'UpperLeg.R', bones: ['UpperLeg.R'] },
+  ],
+  arms: [
+    ['UpperArm.L', 'LowerArm.L', 'Hand.L', 'Middle2.L', 'Thumb2.L'],
+    ['UpperArm.R', 'LowerArm.R', 'Hand.R', 'Middle2.R', 'Thumb2.R'],
+  ],
+  margin: 0.03,
+};
+
+/**
  * The male base body: a CC0 Quaternius "Modular Men" body in plain clothes (T-shirt, jeans,
  * trainers), its own hair removed. It has no clips of its own: Idle, Walk, Run and Jump come from
  * a Quaternius "Ultimate Animated Character Pack" rig (same bone names, both bound in a T-pose)
@@ -268,14 +379,19 @@ const PLAYER_APPEARANCE: RigAppearance = {
  */
 export const MALE_RIG: CharacterRig = {
   asset: 'models/player-male',
-  // 1.83 units to the crown, plus a hair allowance (1.86) → 1.8 m.
-  scale: 0.968,
+  // 1.83 units to the crown, plus a hair allowance (1.86) → 1.8 m; ×1.031 for the shorter
+  // torso and neck of `proportions`.
+  scale: 0.998,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
   combatClips: PLAYER_COMBAT_CLIPS,
   severBones: PLAYER_SEVER_BONES,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
+  feet: PLAYER_FEET,
+  armClearance: PLAYER_ARM_CLEARANCE,
+  // The chest segment is the masculine body's longest: shorten it and the neck.
+  proportions: { size: PLAYER_SIZE, length: { ...PLAYER_LENGTH, Chest: 0.82, Neck: 0.85 } },
 };
 
 /**
@@ -285,14 +401,18 @@ export const MALE_RIG: CharacterRig = {
  */
 export const FEMALE_RIG: CharacterRig = {
   asset: 'models/player-female',
-  // 1.81 units to the crown, plus the same hair allowance (1.84) → 1.8 m.
-  scale: 0.979,
+  // 1.81 units to the crown, plus the same hair allowance (1.84) → 1.8 m; ×1.017 for
+  // `proportions`.
+  scale: 0.995,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
   combatClips: PLAYER_COMBAT_CLIPS,
   severBones: PLAYER_SEVER_BONES,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
+  feet: PLAYER_FEET,
+  armClearance: PLAYER_ARM_CLEARANCE,
+  proportions: { size: PLAYER_SIZE, length: { ...PLAYER_LENGTH, Chest: 0.9, Neck: 0.85 } },
 };
 
 /** The player rig for each body frame. */

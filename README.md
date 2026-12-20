@@ -120,8 +120,9 @@ captures the preset, zone and phase comparisons into `docs/screenshots/atmospher
 held flashlight; `pnpm --filter @fch/client lighting:shots -- after` captures the lighting set
 (with draw-call and shader-program counts) into `docs/screenshots/lighting/after/`, and
 `pnpm --filter @fch/client flashlight:clip` renders the 1080p held-flashlight walking clip
-frame by frame (needs ffmpeg). The scene is
-excluded from production builds.
+frame by frame (needs ffmpeg). `?lineup=front|side|poses` (with `&body=` for `poses`) stands a
+row of player bodies by the fire to check proportions, grounding and clipping (#198). The scene
+is excluded from production builds.
 
 ### Prototype demo video (dev only)
 
@@ -297,6 +298,21 @@ by asset refs such as `models/lantern`. See [`assets-src/README.md`](assets-src/
 | `pnpm audio:build`                          | Processes them with ffmpeg into `assets/audio/` (Opus + AAC fallback)   |
 | `pnpm audio:listen`                         | Writes a listening page that plays every sound, with its credits        |
 
+### Zone streaming and the initial download
+
+Zone assets stream by distance ([ADR 0037](docs/adr/0037-zone-streaming.md), #31). Before the first
+playable moment the game needs only `core` and `zone-1` (the camp's ring). As the camera nears
+another ring (60 m before it can be seen) that ring's `zone-<ring>` bundle downloads, and its
+terrain chunks and points of interest are drawn; 120 m further out than that they are released and
+their memory freed (reference counted, so anything still in use stays). Physics is sim-side and
+always loaded.
+
+**Measured initial download** (`pnpm perf:check`, everything the page loads until single player's
+first frame, gzipped as served): **6.5 MB** (6,518,370 bytes), against the 20 MB budget. Of that,
+the `core` bundle is 4.1 MB (player bodies, hair and animations, the lantern, campfire textures),
+`zone-1` is empty today (the forest is procedural), and the rest is code, fonts, the physics WASM
+and the KTX2 transcoder. The `audio` bundle (4.3 MB) and the other zones' bundles are not part of it.
+
 Sound is realistic and recorded, never synthesized or retro: see
 [`docs/design/audio-direction.md`](docs/design/audio-direction.md). The audio commands need ffmpeg
 with libopus.
@@ -364,7 +380,8 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
   in a Web Worker in the browser), and the look-dev scene at
   [`/lookdev`](https://mattbaldwin.github.io/forest-chihuahuas-hollowman/lookdev) once the warning
   has been confirmed. The menu and the warning fit a phone screen, but in-game controls are
-  keyboard and mouse; the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
+  keyboard and mouse (a touch screen shows no mouse and keyboard hints, and draws at a 30 fps
+  target to keep its resolution up, ADR 0038); the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
   is the phone use case. Host, Join
   and `/join/{CODE}` links explain that multiplayer needs the live server.
 - **When it updates:** every push to `main` runs `.github/workflows/preview-pages.yml`. It builds

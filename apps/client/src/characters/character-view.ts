@@ -40,6 +40,9 @@ import {
 } from './combat-pose';
 import { applyAppearance } from './appearance';
 import type { CharacterRig } from './rigs';
+import { GroundContact, type GroundAt } from './ground-contact';
+import { ArmClearance } from './arm-clearance';
+import type { Footprint } from '../engine/contact-shadows';
 
 /**
  * Clips for a rig, resolved once per loaded GLB and shared by every character
@@ -129,6 +132,23 @@ export class CharacterView {
   /** Bones severed (#40): held collapsed after every mixer update. */
   private readonly severed: Bone[] = [];
   private opacityNow = 1;
+  /** Keeps the soles on the ground (null for a rig without feet). */
+  private readonly contact: GroundContact | null;
+  /** Keeps the arms out of the body (null for a rig without the bones). */
+  private readonly clearance: ArmClearance | null;
+  /**
+   * Every bone, and its animated pose (position xyz, quaternion xyzw) as the mixer left it last
+   * frame. three's mixer only writes a bone whose animated value changed since the frame before,
+   * so a bone held still by its clip (the fingers in the idle), or one no clip animates, keeps
+   * whatever the procedural layers did to it after the mixer: the flashlight grip then curled the
+   * fingers a little further every frame, spinning them round the barrel (#198). Restoring this
+   * before each mixer update makes every layer start from the clip's pose.
+   */
+  private readonly bones: Object3D[] = [];
+  private readonly animated: Float64Array;
+  private posed = false;
+  /** The terrain height under a point; null treats the ground as flat at the root's height. */
+  groundAt: GroundAt = null;
 
   constructor(
     rig: CharacterRig,
@@ -144,6 +164,10 @@ export class CharacterView {
     model.scale.setScalar(rig.scale);
     model.rotation.y = rig.facing;
     this.root.add(model);
+    model.traverse((o) => {
+      if ((o as Bone).isBone) this.bones.push(o);
+    });
+    this.animated = new Float64Array(this.bones.length * 7);
     this.mixer = new AnimationMixer(model);
     this.actions = {} as Record<LocomotionState, AnimationAction>;
     for (const state of LOCOMOTION_STATES) {
@@ -168,6 +192,8 @@ export class CharacterView {
       this.clipRates[i] = src.rate ?? 1;
       this.authoredSpeed[i] = authoredSpeed(state, tuning) ?? 0;
     }
+    this.contact = rig.feet ? GroundContact.create(source, model, rig.feet) : null;
+    this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
     this.weights[LOCOMOTION_STATES.indexOf('idle')] = 1;
     this.actions.idle.setEffectiveWeight(1);
     if (combatClips) {
@@ -335,8 +361,58 @@ export class CharacterView {
       const rate = stride * this.clipRates[i]!;
       if (action.timeScale !== rate) action.setEffectiveTimeScale(rate);
     }
+    if (this.posed) this.restoreAnimatedPose();
     this.mixer.update(dt);
+    this.saveAnimatedPose();
+    this.clearance?.update();
+    this.contact?.update(this.model, !airborne, this.groundAt, dt);
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
+  }
+
+  private saveAnimatedPose(): void {
+    const a = this.animated;
+    for (let i = 0, k = 0; i < this.bones.length; i++, k += 7) {
+      const { position: p, quaternion: q } = this.bones[i]!;
+      a[k] = p.x;
+      a[k + 1] = p.y;
+      a[k + 2] = p.z;
+      a[k + 3] = q.x;
+      a[k + 4] = q.y;
+      a[k + 5] = q.z;
+      a[k + 6] = q.w;
+    }
+    this.posed = true;
+  }
+
+  private restoreAnimatedPose(): void {
+    const a = this.animated;
+    for (let i = 0, k = 0; i < this.bones.length; i++, k += 7) {
+      const { position: p, quaternion: q } = this.bones[i]!;
+      p.set(a[k]!, a[k + 1]!, a[k + 2]!);
+      q.set(a[k + 3]!, a[k + 4]!, a[k + 5]!, a[k + 6]!);
+    }
+  }
+
+  /** Where the feet stand now, for the contact shadow (`height` Infinity for a rig without feet). */
+  footprint(out: Footprint): Footprint {
+    if (!this.contact) {
+      out.height = Number.POSITIVE_INFINITY;
+      return out;
+    }
+    return this.contact.footprint(this.model, this.groundAt, out);
+  }
+
+  /** The model's ground-contact offset this frame (metres; for tests and debugging). */
+  get groundOffset(): number {
+    return this.contact?.offset ?? 0;
+  }
+
+  /**
+   * How far the lowest sole is above the ground under it as posed now (metres; NaN for a rig
+   * without feet). For tests and the debug probe.
+   */
+  groundClearance(): number {
+    return this.contact ? this.contact.clearance(this.model, this.groundAt) : Number.NaN;
   }
 
   /**

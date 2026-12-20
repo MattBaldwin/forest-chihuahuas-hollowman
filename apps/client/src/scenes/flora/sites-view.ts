@@ -31,6 +31,11 @@ export function createSitesView(opts: {
   landmarkDefs: readonly LandmarkDef[];
   /** A textured material to share (the vegetation's stone); the view does not dispose it. */
   material?: Material;
+  /**
+   * Shared models by part or landmark ID (built once, reused by every ring's view, #31); the
+   * view does not dispose them. Without it, each view builds and owns its own.
+   */
+  geometries?: ReadonlyMap<string, BufferGeometry>;
 }): SitesView {
   const root = new Group();
   root.name = 'sites';
@@ -63,8 +68,16 @@ export function createSitesView(opts: {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     root.add(mesh);
-    disposables.push(geometry, mesh);
+    disposables.push(mesh);
     if (solid) collidables.push(mesh);
+  };
+  // A shared model, or one this view builds (and so disposes).
+  const model = (id: string, placeholder: Parameters<typeof buildPlaceholderGeometry>[0]) => {
+    const shared = opts.geometries?.get(id);
+    if (shared) return shared;
+    const own = buildPlaceholderGeometry(placeholder);
+    disposables.push(own);
+    return own;
   };
 
   const byPart = new Map<string, { x: number; y: number; z: number; yaw: number }[]>();
@@ -78,12 +91,7 @@ export function createSitesView(opts: {
   for (const [id, spots] of byPart) {
     const def = opts.parts.find((d) => d.id === id);
     if (!def) continue;
-    draw(
-      `poi-part:${id}`,
-      buildPlaceholderGeometry(def.placeholder),
-      spots,
-      def.blocker !== undefined,
-    );
+    draw(`poi-part:${id}`, model(id, def.placeholder), spots, def.blocker !== undefined);
   }
   const byLandmark = new Map<string, LandmarkSite[]>();
   for (const l of opts.landmarks)
@@ -91,7 +99,7 @@ export function createSitesView(opts: {
   for (const [id, spots] of byLandmark) {
     const def = opts.landmarkDefs.find((d) => d.id === id);
     if (!def) continue;
-    draw(`landmark:${id}`, buildPlaceholderGeometry(def.placeholder), spots, true);
+    draw(`landmark:${id}`, model(id, def.placeholder), spots, true);
   }
   return {
     root,
