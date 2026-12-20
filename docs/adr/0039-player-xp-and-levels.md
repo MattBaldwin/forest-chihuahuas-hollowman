@@ -1,4 +1,4 @@
-# ADR 0038: Player XP and levels — a content curve, award hooks, perks as a stat modifier source, XP by private event
+# ADR 0039: Player XP and levels — a content curve, award hooks, perks as a stat modifier source, XP by private event
 
 - Status: accepted
 - Date: 2026-12-20

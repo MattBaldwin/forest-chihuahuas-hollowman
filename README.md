@@ -242,7 +242,7 @@ reaching a place for the first time, for recruiting chihuahuas and when the camp
 level, up to 20, adds stats automatically: max stamina every level, then damage or armour, and a
 little move speed every fifth level. The HUD shows your level and XP bar bottom left, the XP each
 award gave, and a short card on level-up. The curve and every reward are content
-(`packages/content/src/defs/progression/player.ts`, ADR 0038). With the dev server running,
+(`packages/content/src/defs/progression/player.ts`, ADR 0039). With the dev server running,
 `pnpm --filter @fch/client xp:shots` captures the HUD into `docs/screenshots/xp/`.
 
 ### Playing multiplayer locally
