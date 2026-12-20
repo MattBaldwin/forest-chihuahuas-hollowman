@@ -159,7 +159,12 @@ export class PostPipeline {
       this.bloom.intensity = p.bloomIntensity;
       this.bloom.luminanceMaterial.threshold = p.bloomThreshold;
     }
-    this.grain.blendMode.opacity.value = p.grain;
+    const device = typeof window === 'undefined' ? 1 : window.devicePixelRatio;
+    this.grain.blendMode.opacity.value = grainOpacity(
+      p.grain,
+      this.renderer.getPixelRatio(),
+      device,
+    );
     this.vignette.darkness = p.vignette;
     this.renderer.toneMappingExposure = p.exposure;
     this.scare = Math.max(0, this.scare - dt / 0.6);
@@ -188,6 +193,19 @@ export class PostPipeline {
   dispose(): void {
     this.composer.dispose();
   }
+}
+
+/**
+ * Film grain's opacity for the pixel ratio the scene is drawn at (#198). The grain is one random
+ * value per drawn pixel, so drawn below the screen's own density each grain cell covers several
+ * screen pixels and reads as coarse, heavy noise (a phone at 3× drawing at 1.2× shows cells 2.5
+ * pixels wide). How strong white noise looks scales with its cell size, so the opacity scales
+ * down by the same ratio: the grain looks the same on a 1× monitor, a 2× laptop and a phone.
+ */
+export function grainOpacity(grain: number, pixelRatio: number, devicePixelRatio: number): number {
+  const device = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  if (!(pixelRatio > 0)) return grain;
+  return grain * Math.min(1, pixelRatio / device);
 }
 
 /**

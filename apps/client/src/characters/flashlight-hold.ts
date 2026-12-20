@@ -13,6 +13,7 @@
  */
 import { Matrix4, type Object3D, PropertyBinding, Quaternion, Vector3 } from 'three';
 import type { FlashlightModel } from '../engine/lighting/flashlight-model';
+import { solveTwoBone } from './ik';
 
 /** Bone names on the shared player skeleton (Quaternius naming, both bodies). */
 export const HOLD_BONES = {
@@ -31,8 +32,9 @@ const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'] as const;
 export const HOLD_TUNING = {
   /** Wrist distance from the shoulder, as a fraction of the arm's full reach. */
   reach: 0.82,
-  /** How far below the aim line the wrist sits (per metre of aim; lifts the beam to eye line). */
-  drop: 0.35,
+  /** How far below the aim line the wrist sits (per metre of aim). Small (#198): the light is held
+   * up at the chest, clear of the hips and of the knee when crouched, not down at the hip. */
+  drop: 0.1,
   /** How far the wrist comes in towards the body's centre line. */
   inward: 0.18,
   /** Barrel tilt from straight across the fist towards the fingers (radians). */
@@ -54,50 +56,8 @@ export const HOLD_TUNING = {
   aimRate: 22,
 };
 
-/**
- * Two-bone IK: the elbow for a chain `root → elbow → wrist` of lengths `l1`, `l2` reaching for
- * `target`, bending towards `pole` (a direction). The wrist goes to `target`, or as close as the
- * chain reaches. Writes `outElbow` and `outWrist`; allocates nothing.
- */
-export function solveTwoBone(
-  root: Vector3,
-  l1: number,
-  l2: number,
-  target: Vector3,
-  pole: Vector3,
-  outElbow: Vector3,
-  outWrist: Vector3,
-): void {
-  const dx = target.x - root.x;
-  const dy = target.y - root.y;
-  const dz = target.z - root.z;
-  const len = Math.hypot(dx, dy, dz) || 1e-6;
-  const d = Math.min(Math.max(len, Math.abs(l1 - l2) + 1e-4), (l1 + l2) * 0.999);
-  const ux = dx / len;
-  const uy = dy / len;
-  const uz = dz / len;
-  outWrist.set(root.x + ux * d, root.y + uy * d, root.z + uz * d);
-  const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
-  const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
-  // Pole direction, made perpendicular to the root → wrist line.
-  const pd = pole.x * ux + pole.y * uy + pole.z * uz;
-  let px = pole.x - ux * pd;
-  let py = pole.y - uy * pd;
-  let pz = pole.z - uz * pd;
-  let pl = Math.hypot(px, py, pz);
-  if (pl < 1e-6) {
-    // Pole along the line: any perpendicular will do.
-    px = -uz;
-    py = 0;
-    pz = ux;
-    pl = Math.hypot(px, py, pz) || 1;
-  }
-  outElbow.set(
-    root.x + ux * a + (px / pl) * h,
-    root.y + uy * a + (py / pl) * h,
-    root.z + uz * a + (pz / pl) * h,
-  );
-}
+/** Re-exported: the solver lives in `ik.ts`, shared with the crouch's planted feet. */
+export { solveTwoBone };
 
 const Y = new Vector3(0, 1, 0);
 
