@@ -270,6 +270,56 @@ export function foldDetail(size = DETAIL_SIZE): DecodedImage {
   );
 }
 
+/**
+ * The eye (colour, sRGB): the eyeball's front-view coordinates put its front pole at the centre,
+ * and the sphere's silhouette at the edge (radius 0.5). A warm off-white sclera with faint
+ * veins toward the corners, a hazel iris with radial fibres and a dark limbal ring, and a black
+ * pupil. The catchlight is the light's own reflection: the eye material is glossy.
+ */
+export function eyeTexture(size = 256): DecodedImage {
+  const random = rng(1512);
+  const fibres = Array.from({ length: 96 }, () => random());
+  const veins = valueNoise(size, 10, random);
+  const data = new Uint8Array(size * size * 4);
+  /** Sphere-surface radii (of the eyeball's 0.5): iris, pupil, limbal ring width. */
+  const IRIS = 0.26;
+  const PUPIL = 0.1;
+  const LIMBUS = 0.03;
+  const sclera = [0.9, 0.87, 0.82];
+  const irisIn = [0.42, 0.3, 0.14];
+  const irisOut = [0.24, 0.17, 0.08];
+  const smooth = (a: number, b: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size - 0.5;
+      const v = (y + 0.5) / size - 0.5;
+      const r = Math.hypot(u, v);
+      const angle = Math.atan2(v, u) / (Math.PI * 2) + 0.5;
+      const f = fibres[Math.floor(angle * fibres.length) % fibres.length]!;
+      const t = Math.max(0, Math.min(1, (r - PUPIL) / (IRIS - PUPIL)));
+      // The iris: lighter near the pupil, darker outward, with radial fibres and a dark limbus.
+      const fibre = 0.82 + f * 0.36;
+      const limbus = 1 - 0.65 * smooth(IRIS - LIMBUS, IRIS, r);
+      const iris = irisIn.map((c, k) => (c + (irisOut[k]! - c) * t) * fibre * limbus);
+      // The sclera: faint warm veins and shading toward the sphere's edge.
+      const vein = Math.max(0, veins[y * size + x]! - 0.72) * smooth(0.22, 0.42, r) * 1.2;
+      const edge = 1 - 0.25 * smooth(0.25, 0.5, r);
+      const white = sclera.map((c, k) => c * edge * (1 - vein * [0.1, 0.5, 0.5][k]!));
+      const inIris = 1 - smooth(IRIS - 0.004, IRIS + 0.004, r);
+      const inPupil = 1 - smooth(PUPIL - 0.006, PUPIL + 0.002, r);
+      for (let k = 0; k < 3; k++) {
+        const c = (white[k]! * (1 - inIris) + iris[k]! * inIris) * (1 - inPupil) + 0.015 * inPupil;
+        data[(y * size + x) * 4 + k] = byte(c);
+      }
+      data[(y * size + x) * 4 + 3] = 255;
+    }
+  }
+  return { data, width: size, height: size };
+}
+
 /** The scans used for clothing (Poly Haven asset → file stems), see ASSETS.md. */
 export const SCANS = {
   'cotton-jersey': ['cotton_jersey_diff_1k', 'cotton_jersey_nor_gl_1k', 'cotton_jersey_rough_1k'],
@@ -296,7 +346,8 @@ export async function buildCharacterTextures(log = console.log): Promise<void> {
   await writePng(join(OUT, 'skin-detail.png'), skinDetail());
   await writePng(join(OUT, 'hair-detail.png'), hairDetail());
   await writePng(join(OUT, 'cloth-folds-detail.png'), foldDetail());
-  log('skin-detail.png, hair-detail.png, cloth-folds-detail.png');
+  await writePng(join(OUT, 'eye.png'), eyeTexture());
+  log('skin-detail.png, hair-detail.png, cloth-folds-detail.png, eye.png');
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

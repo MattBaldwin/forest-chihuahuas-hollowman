@@ -11,8 +11,9 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Document, Material } from '@gltf-transform/core';
+import type { Document, Material, Node } from '@gltf-transform/core';
 import { refineSkinnedNode, skinnedMeshNodes } from './body-refine';
+import { DEFAULT_SCULPT, sculptHead } from './head-sculpt';
 import {
   addTexturedPiece,
   HAIR_OPTIONS,
@@ -21,10 +22,9 @@ import {
   withHairFlow,
 } from './hair-shells';
 import { createIO } from './optimize';
-import { DEFAULT_REFINE, type RefineOptions } from './smooth-mesh';
+import { DEFAULT_REFINE } from './smooth-mesh';
 import {
   addHeadMount,
-  addPiece,
   boundsOf,
   type Box,
   dropPrimitives,
@@ -141,18 +141,6 @@ const STUBBLE_ALPHA = 0.4;
  * beard, stays within 14k.
  */
 const BODY_GROWTH = 1.6;
-/**
- * The head is what the camera looks at most: it refines further and smooths over the sources'
- * hard facial planes (jaw, cheeks, brow), keeping only near-right-angle creases.
- */
-const HEAD_GROWTH = 4.5;
-const HEAD_REFINE: RefineOptions = {
-  splitAngle: 9,
-  creaseAngle: 88,
-  minEdge: 0.002,
-  passes: 3,
-  relax: 14,
-};
 /** A long-hair cap's share of its style's base triangles. */
 const CAP_TRIANGLES = 450;
 const BASE_TRIANGLES: Record<PieceRecipe['slot'], number> = {
@@ -262,8 +250,54 @@ const PACK_FIT: Readonly<Record<string, { scale: Vec3; offset: Vec3 }>> = {
   modular_women: { scale: [1.06, 1.06, 1.06], offset: [0, 0.06, 0.06] },
 };
 
+/** The head materials by role, after renaming (both bodies). */
+const HEAD_MATERIALS = { skin: ['Skin', 'Skin_Darker'], eye: 'Eye', brow: 'Eyebrows' } as const;
+
+/** A piece from the unit head box back into head-bone space (what the head mount does). */
+function fromHeadBox(piece: Piece, box: HeadBox): Piece {
+  const positions = new Float32Array(piece.positions.length);
+  for (let i = 0; i < positions.length; i++) {
+    positions[i] = piece.positions[i]! * box.size[i % 3]! + box.center[i % 3]!;
+  }
+  return { ...piece, positions };
+}
+
+/** A head-space point in the unit head box. */
+const toHeadBox = (p: Vec3, box: HeadBox): Vec3 =>
+  [0, 1, 2].map((a) => (p[a]! - box.center[a]!) / box.size[a]!) as Vec3;
+
+/** The eyes carry their colour in `eye.png`: their material's own colour must not tint it. */
+function whiten(doc: Document, name: string): void {
+  const m = doc
+    .getRoot()
+    .listMaterials()
+    .find((x) => x.getName() === name);
+  if (!m) throw new Error(`No ${name} material`);
+  m.setBaseColorFactor([1, 1, 1, 1]).setMetallicFactor(0).setRoughnessFactor(0.1);
+}
+
 /** The bald cranium of the men's base head, in unit head-box space: crown, sides and back. */
-const SCALP = { source: 'modular_men/Casual2.glb', above: -0.35, front: 0.42 };
+const SCALP = {
+  source: 'modular_men/Casual2.glb',
+  above: -0.35,
+  front: 0,
+  crown: 0.15,
+  hairline: 0.1,
+};
+/** Where the scalp graft replaces the head's own skin: the back of the skull (ears kept). */
+const isGraftedBack = (v: Vec3) => v[2] < -0.05 && v[1] > -0.45 && Math.abs(v[0]) < 0.38;
+
+/** How far the body's neck is pushed out before it joins the head's field (unit head box). */
+const NECK_INFLATE = 0.012;
+
+/** The top of the body's neck, from just under the head's neck rim up, in unit head-box space. */
+function neckCollar(bodyNode: Node, headNode: Node, box: HeadBox): Piece {
+  const head = normalizePiece(extractHeadSpace(headNode, ['Skin', 'Skin_Darker']), box);
+  let rim = Infinity;
+  for (let i = 1; i < head.positions.length; i += 3) rim = Math.min(rim, head.positions[i]!);
+  const neck = normalizePiece(extractHeadSpace(bodyNode, ['Skin']), box);
+  return shell(neck, (v) => v[1] > rim - 0.12 && Math.hypot(v[0], v[2]) < 0.35, NECK_INFLATE);
+}
 
 export async function composePlayers(log = console.log): Promise<void> {
   const io = await createIO();
@@ -295,9 +329,12 @@ export async function composePlayers(log = console.log): Promise<void> {
     extractHeadSpace(findMeshNode(scalpDoc, '_Head'), ['Skin']),
     boxOf(SCALP.source),
   );
-  const scalp = await smoothPiece(
-    shell(cranium, (v) => v[1] > SCALP.above && v[2] < SCALP.front, 0),
-    1000,
+  // Only the back of the cranium: the women's own face and forehead stay in front of it.
+  const scalp = shell(
+    cranium,
+    (v) =>
+      v[1] > SCALP.above && (v[2] < SCALP.front || (v[1] > SCALP.crown && v[2] < SCALP.hairline)),
+    0,
   );
 
   // Each piece, built for a body from that body's own face (only `ownSkin` pieces use it).
@@ -346,21 +383,30 @@ export async function composePlayers(log = console.log): Promise<void> {
     const doc = await read(body.source);
     const box = boxOf(body.source);
     dropPrimitives(findMeshNode(doc, '_Head'), body.hair);
-    // Smooth organic forms (issue #151): every skinned mesh, on the same skeleton.
+    // Smooth organic forms (issue #151): every skinned mesh, on the same skeleton. The head is
+    // re-sculpted below, once its materials have their shared names.
     for (const node of skinnedMeshNodes(doc)) {
-      const head = node.getName().endsWith('_Head');
-      const r = await refineSkinnedNode(
-        doc,
-        node,
-        head ? HEAD_GROWTH : BODY_GROWTH,
-        head ? HEAD_REFINE : DEFAULT_REFINE,
-        head ? 0.012 : 0.025,
-      );
+      if (node.getName().endsWith('_Head')) continue;
+      const r = await refineSkinnedNode(doc, node, BODY_GROWTH, DEFAULT_REFINE, 0.025);
       log(`${body.out} ${r.node}: ${r.before} → ${r.after} triangles`);
     }
-    // The smoothed face that `ownSkin` layers hug.
-    const face = normalizePiece(extractHeadSpace(findMeshNode(doc, '_Head'), ['Skin']), box);
     renameMaterials(doc, body.materials);
+    // One closed, smooth head with real eyes and brow cards (head-sculpt.ts). The women's scalp
+    // graft joins the head's own skin there, so a bald head has no seam.
+    const headNode = findMeshNode(doc, '_Head');
+    const graft = body.scalp ? [fromHeadBox(scalp, box)] : [];
+    // The body's own neck, a little inflated, joins the field too: the head's neck then wraps
+    // around it, and the body never shows through below the chin.
+    graft.push(fromHeadBox(neckCollar(findMeshNode(doc, '_Body'), headNode, box), box));
+    const sculpt = await sculptHead(doc, headNode, HEAD_MATERIALS, graft, DEFAULT_SCULPT, (c) =>
+      body.scalp ? isGraftedBack(toHeadBox(c, box)) : false,
+    );
+    log(
+      `${body.out} head: ${sculpt.before} → ${sculpt.skin} skin + ${sculpt.eyes} eyes + ${sculpt.brows} brows`,
+    );
+    whiten(doc, HEAD_MATERIALS.eye);
+    // The sculpted face that `ownSkin` layers (stubble) hug.
+    const face = normalizePiece(extractHeadSpace(headNode, ['Skin', 'Skin_Darker']), box);
     renameNodes(doc, body.joints);
     const mount = addHeadMount(doc, box);
     // Distinct base colours (the client re-tints them all): the optimizer merges materials that
@@ -375,14 +421,6 @@ export async function composePlayers(log = console.log): Promise<void> {
       Hair: slotMaterial(doc, 'HairShell', [0.07, 0.03, 0.02]).setAlphaMode('MASK'),
       FacialHair: slotMaterial(doc, 'FacialHairShell', [0.06, 0.03, 0.02]).setAlphaMode('MASK'),
     };
-    if (body.scalp) {
-      const skin = doc
-        .getRoot()
-        .listMaterials()
-        .find((m) => m.getName() === 'Skin');
-      if (!skin) throw new Error(`${body.source} has no Skin material`);
-      addPiece(doc, mount, 'Scalp', scalp, skin);
-    }
     for (const { recipe, build } of pieces) {
       const stubble = recipe.slot === 'Stubble';
       const piece = withHairFlow(build(face), stubble ? STUBBLE_REPEAT : HAIR_OPTIONS.repeat);

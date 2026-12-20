@@ -42,6 +42,27 @@ describe('shipped player bodies', () => {
     });
   }
 
+  for (const file of ['player-male.glb', 'player-female.glb']) {
+    it(`${file}: the head is one sculpted skin with textured eyes and strand brows`, async () => {
+      const doc = await (await createIO()).read(models + file);
+      const nodes = doc.getRoot().listNodes();
+      // The women's scalp is joined into the head itself: no separate scalp mesh, no seam.
+      expect(nodes.some((n) => n.getName() === 'Scalp')).toBe(false);
+      const head = nodes.find((n) => n.getName().endsWith('_Head') && n.getMesh())!;
+      const prims = head.getMesh()!.listPrimitives();
+      const by = (name: string) => prims.filter((p) => p.getMaterial()?.getName() === name);
+      expect(by('Skin')).toHaveLength(1);
+      // Two eyeballs, mapped for eye.png; two brow cards with hair-flow UVs and a shell layer.
+      expect(by('Eye')).toHaveLength(2);
+      expect(by('Eyebrows')).toHaveLength(2);
+      for (const p of by('Eye')) expect(p.getAttribute('TEXCOORD_0')).toBeTruthy();
+      for (const p of by('Eyebrows')) {
+        expect(p.getAttribute('TEXCOORD_0')).toBeTruthy();
+        expect(p.getAttribute('TEXCOORD_1')).toBeTruthy();
+      }
+    });
+  }
+
   /** Triangles in a node's mesh. */
   const triangles = (doc: Document, name: string) =>
     doc

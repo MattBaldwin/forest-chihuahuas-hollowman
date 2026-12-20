@@ -141,6 +141,16 @@ const PLAYER_SURFACES: Readonly<Record<string, SurfaceSpec>> = {
   HairShell: { ...hair, kind: 'hairShell' },
   FacialHairShell: { ...hair, kind: 'hairShell' },
   Stubble: { ...hair, kind: 'stubble', normalScale: 0.4 },
+  // Brow cards (head-sculpt.ts) carry hair-flow coordinates and a shell layer: strands, not slabs.
+  Eyebrows: { ...hair, kind: 'hairShell' },
+  Eye: {
+    kind: 'eye',
+    detail: 'textures/eye',
+    normalScale: 0,
+    roughness: 0.08,
+    roughnessDetail: 0,
+    albedoDetail: 0,
+  },
 };
 
 /**

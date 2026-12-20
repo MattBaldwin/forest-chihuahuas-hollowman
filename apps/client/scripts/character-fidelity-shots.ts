@@ -1,9 +1,11 @@
 /**
  * Review captures for issue #151 (player-character fidelity), checked against
  * `docs/design/visual-quality-bar.md`: every hairstyle and every facial hair style on both body
- * frames at the four fixed angles (the `/portraits` page), and the skin-tone lineup by firelight
- * and moonlight, whole and in close-up. Every image is a full-frame render at 1600×900 CSS pixels
- * and device scale factor 2 (3200×1800), with multisampling: nothing is cropped or scaled up.
+ * frames at the four fixed angles (the `/portraits` page), face close-ups of every builder skin
+ * tone on both frames (`/portraits?faces=1|2`), and the skin-tone lineup by firelight and
+ * moonlight, whole and in close-up. Every image is a full-frame render at 1600×900 CSS pixels
+ * and device scale factor 2 (3200×1800), with multisampling, never scaled up. The one crop,
+ * `faces-crop-100.png`, is a 1:1 pixel cut-out of a face sheet (no resampling, lossless).
  * Writes docs/screenshots/character-fidelity/.
  *
  * Start the dev server first (`pnpm dev`), then run
@@ -28,7 +30,15 @@ const browser = await chromium.launch({
 /** The lineup close-ups captured: the lightest, a middle and the darkest pair of skin tones. */
 const CLOSE_UPS = [1, 4, 7];
 
-async function capture(path: string, file: string): Promise<void> {
+/** A clip in CSS pixels (captured at the device scale factor, so 2 image pixels per unit). */
+interface Clip {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+async function capture(path: string, file: string, clip?: Clip): Promise<void> {
   const page = await browser.newPage({
     viewport: { width: 1600, height: 900 },
     deviceScaleFactor: 2,
@@ -44,7 +54,11 @@ async function capture(path: string, file: string): Promise<void> {
     { timeout: 240_000 },
   );
   await page.waitForTimeout(2000);
-  await page.screenshot({ path: join(out, file), type: 'jpeg', quality: 85 });
+  await page.screenshot(
+    clip
+      ? { path: join(out, file), type: 'png', clip }
+      : { path: join(out, file), type: 'jpeg', quality: 85 },
+  );
   await page.close();
   console.log(file);
 }
@@ -58,6 +72,16 @@ for (const facialHair of FACIAL_HAIR_STYLES) {
     `facial-hair-${facialHair.toLowerCase()}.jpg`,
   );
 }
+for (const page of [1, 2]) {
+  await capture(`/portraits?faces=${page}`, `faces-${page}.jpg`);
+}
+// Both frames with one mid skin tone (#f1c27d), at 100%: the second row of the first face sheet.
+await capture('/portraits?faces=1', 'faces-crop-100.png', {
+  x: 0,
+  y: 225,
+  width: 800,
+  height: 225,
+});
 for (const light of ['fire', 'moon'] as const) {
   const lookdev = `/lookdev?skins=${light}&panel=0&stats=0&quality=ULTRA`;
   await capture(lookdev, `skin-${light}.jpg`);

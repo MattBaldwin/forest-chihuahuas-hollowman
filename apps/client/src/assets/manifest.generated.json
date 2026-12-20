@@ -220,13 +220,13 @@
       "url": "/assets/core/models/player-female.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 431696
+      "bytes": 423156
     },
     "models/player-male": {
       "url": "/assets/core/models/player-male.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 431308
+      "bytes": 443200
     },
     "textures/cloth-folds-detail": {
       "url": "/assets/core/textures/cloth-folds-detail.ktx2",
@@ -245,6 +245,12 @@
       "bundle": "core",
       "kind": "ktx2",
       "bytes": 319736
+    },
+    "textures/eye": {
+      "url": "/assets/core/textures/eye.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 12060
     },
     "textures/hair-detail": {
       "url": "/assets/core/textures/hair-detail.ktx2",
@@ -310,6 +316,7 @@
       "textures/cloth-folds-detail",
       "textures/cotton-jersey-detail",
       "textures/denim-detail",
+      "textures/eye",
       "textures/hair-detail",
       "textures/leather-detail",
       "textures/skin-detail"

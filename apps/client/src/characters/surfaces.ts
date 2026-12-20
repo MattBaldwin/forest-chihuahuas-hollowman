@@ -13,6 +13,8 @@
  *   crown down. Shell layers (second UV set = layer) alpha-test against strand height, so the
  *   outer hair breaks into strands; alpha-to-coverage softens their edges under multisampling.
  * - `stubble` is a see-through layer whose opacity follows short strands.
+ * - `eye` is a plain glossy colour map (sclera, iris, pupil): its "detail" is the eye's own
+ *   colour texture, and the catchlight is the lights' specular reflection. No shader hooks.
  *
  * Which material gets which surface is data on the rig (`RigAppearance.surfaces`, by material
  * name), never keyed on content IDs.
@@ -20,6 +22,7 @@
 import {
   DoubleSide,
   SkinnedMesh,
+  SRGBColorSpace,
   Vector3,
   MeshStandardMaterial,
   ShaderChunk,
@@ -31,7 +34,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 
-export type SurfaceKind = 'skin' | 'cloth' | 'hair' | 'hairShell' | 'stubble';
+export type SurfaceKind = 'skin' | 'cloth' | 'hair' | 'hairShell' | 'stubble' | 'eye';
 
 /** How one material of a rig is surfaced. */
 export interface SurfaceSpec {
@@ -270,10 +273,15 @@ export class DetailMaterial extends MeshStandardMaterial {
       this.transparent = true;
       this.depthWrite = false;
     }
+    if (s.kind === 'eye' && this.detailMap) {
+      this.detailMap.colorSpace = SRGBColorSpace;
+      this.map = this.detailMap;
+    }
   }
 
   override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
     const s = this.surface;
+    if (s.kind === 'eye') return;
     shader.uniforms.uFchDetail = { value: this.detailMap };
     shader.uniforms.uFchTile = { value: (s.tile ?? 1) / this.unitScale };
     shader.uniforms.uFchNormalScale = { value: s.normalScale };

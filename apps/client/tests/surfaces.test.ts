@@ -10,6 +10,7 @@ import {
   RepeatWrapping,
   ShaderChunk,
   ShaderLib,
+  SRGBColorSpace,
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { rigAssets, rigTextures } from '../src/characters/rig-loader';
@@ -107,6 +108,22 @@ describe('DetailMaterial', () => {
     expect(c.detailMap).toBe(map);
     expect(c.unitScale).toBe(0.25);
     expect(c.color.getHexString()).toBe('a0704f');
+  });
+
+  it('draws eyes as a glossy colour map, untouched by the detail shader hooks', () => {
+    const map = new DataTexture();
+    const eye = new DetailMaterial(
+      { ...SKIN, kind: 'eye', detail: 'textures/eye', roughness: 0.08 },
+      map,
+    );
+    expect(eye.map).toBe(map);
+    expect(map.colorSpace).toBe(SRGBColorSpace);
+    expect(eye.roughness).toBeLessThan(0.15);
+    const shader = { ...standard(), uniforms: {} } as never;
+    const before = JSON.stringify(shader);
+    eye.onBeforeCompile(shader);
+    expect(JSON.stringify(shader)).toBe(before);
+    expect(eye.clone().map).toBe(map);
   });
 
   it('prepares detail maps to tile', () => {

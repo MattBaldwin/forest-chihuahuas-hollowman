@@ -7,6 +7,9 @@
  *
  * URL: `?hair=<HairStyle>&facialHair=<FacialHairStyle>&skin=<hex>`. The builder's lighting
  * (moonlit key, fire from the side, cold rim). `window.__portraits.ready` turns true once drawn.
+ *
+ * `&faces=1|2` is the face sheet instead: every builder skin swatch (eight per page), each on
+ * both frames side by side, face close-ups turned slightly toward the key light.
  */
 import {
   type Appearance,
@@ -29,6 +32,7 @@ import {
   SRGBColorSpace,
   WebGLRenderer,
 } from 'three';
+import { SKIN_TONE_SWATCHES } from '@fch/content';
 import { createThreeAssetManager } from '../assets/three-loaders';
 import { PlayerView } from '../characters/player-view';
 import { loadPlayerRigs } from '../characters/rig-loader';
@@ -60,6 +64,28 @@ export function portraitLook(search: string): Omit<Appearance, 'bodyFrame'> {
     skinTone:
       skin && /^#[0-9a-f]{6}$/i.test(skin) ? skin.toLowerCase() : DEFAULT_APPEARANCE.skinTone,
   };
+}
+
+/** Face-sheet page (1 or 2) from the query string, or 0 for the turntable sheet. */
+export function facesPageFromSearch(search: string): number {
+  const v = Number(new URLSearchParams(search).get('faces'));
+  return v === 1 || v === 2 ? v : 0;
+}
+
+/** Skin swatches per face-sheet page: 4 × 4 cells, each swatch on both frames side by side. */
+export const FACES_PER_PAGE = 8;
+
+/** The skin swatches on one face-sheet page. */
+export function facesPageSkins(page: number): string[] {
+  return SKIN_TONE_SWATCHES.slice((page - 1) * FACES_PER_PAGE, page * FACES_PER_PAGE);
+}
+
+/** One portrait cell: which view, which skin (or the look's own), from which angle. */
+interface Cell {
+  frame: number;
+  skin?: string;
+  yaw: number;
+  label: string;
 }
 
 export async function startPortraits(container: HTMLElement): Promise<void> {
@@ -106,10 +132,33 @@ export async function startPortraits(container: HTMLElement): Promise<void> {
     return view;
   });
 
-  // Head and shoulders, at eye level.
+  const facesPage = facesPageFromSearch(location.search);
+  const frameName = (r: number) => (BODY_FRAMES[r] === 'MASCULINE' ? 'Male' : 'Female');
+  // Turntable sheet: frames × angles. Face sheet: frames × skins, face on, turned a little.
+  const skins = facesPage ? facesPageSkins(facesPage) : [];
+  const faceCells: Cell[] = skins.flatMap((skin) =>
+    views.map((_, frame) => ({
+      frame,
+      skin,
+      yaw: Math.PI + 0.35,
+      label: `${frameName(frame)} · ${skin}`,
+    })),
+  );
+  const rows: Cell[][] = facesPage
+    ? Array.from({ length: Math.ceil(faceCells.length / 4) }, (_, r) =>
+        faceCells.slice(r * 4, r * 4 + 4),
+      )
+    : views.map((_, frame) =>
+        PORTRAIT_ANGLES.map((angle) => ({
+          frame,
+          yaw: angle.yaw,
+          label: `${frameName(frame)} · ${angle.label}`,
+        })),
+      );
+  const cols = facesPage ? 4 : PORTRAIT_ANGLES.length;
+
+  // Head and shoulders at eye level; the face sheet comes in closer.
   const camera = new PerspectiveCamera(24, 1, 0.05, 20);
-  const cols = PORTRAIT_ANGLES.length;
-  const rows = views.length;
   const labels = document.createElement('div');
   Object.assign(labels.style, {
     position: 'fixed',
@@ -124,17 +173,26 @@ export async function startPortraits(container: HTMLElement): Promise<void> {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const cw = w / cols;
-    const ch = h / rows;
+    const ch = h / rows.length;
     camera.aspect = cw / ch;
     camera.updateProjectionMatrix();
     const headY = 1.5 * (look.height / 1.8);
-    camera.position.set(0, headY + 0.02, 1.45);
-    camera.lookAt(0, headY - 0.03, 0);
+    if (facesPage) {
+      camera.position.set(0, headY + 0.12, 0.95);
+      camera.lookAt(0, headY + 0.1, 0);
+    } else {
+      camera.position.set(0, headY + 0.02, 1.45);
+      camera.lookAt(0, headY - 0.03, 0);
+    }
     labels.replaceChildren();
-    views.forEach((view, r) => {
-      view.root.visible = true;
-      PORTRAIT_ANGLES.forEach((angle, c) => {
-        view.root.rotation.y = angle.yaw;
+    rows.forEach((row, r) => {
+      row.forEach((cell, c) => {
+        const view = views[cell.frame]!;
+        if (cell.skin) {
+          view.setAppearance({ ...look, skinTone: cell.skin, bodyFrame: BODY_FRAMES[cell.frame]! });
+        }
+        view.root.visible = true;
+        view.root.rotation.y = cell.yaw;
         view.root.updateMatrixWorld(true);
         // WebGL's origin is the bottom-left corner.
         const x = c * cw;
@@ -142,8 +200,9 @@ export async function startPortraits(container: HTMLElement): Promise<void> {
         renderer.setViewport(x, y, cw, ch);
         renderer.setScissor(x, y, cw, ch);
         renderer.render(scene, camera);
+        view.root.visible = false;
         const label = document.createElement('div');
-        label.textContent = `${BODY_FRAMES[r] === 'MASCULINE' ? 'Male' : 'Female'} · ${angle.label}`;
+        label.textContent = cell.label;
         Object.assign(label.style, {
           position: 'absolute',
           left: `${x + 12}px`,
@@ -151,7 +210,6 @@ export async function startPortraits(container: HTMLElement): Promise<void> {
         });
         labels.append(label);
       });
-      view.root.visible = false;
     });
   };
   // Shadow maps and shader programs settle over the first frames; draw a few, then report.
