@@ -29,9 +29,9 @@ GPU process with another player, so the game itself did not change.
 ## Decision
 
 1. **A spec that puts two or more players in the game gives each one a browser of their own.**
-   The first player uses the test's `browser`; each further one uses
-   `playwright[browserName].launch(launchOptions)` (same flags), and the spec closes it after the
-   test. Players who stay in the menu or lobby (for example the 11th player in `room-full`) may
+   The first player uses the test's `browser`. Each further one uses `launchPlayerBrowser` in
+   `tests/e2e/support/players.ts`, which launches another browser of the same type with the same
+   flags (`playwright[browserName].launch(launchOptions)`). The spec closes it after the test. Players who stay in the menu or lobby (for example the 11th player in `room-full`) may
    share the test's browser.
 2. **Players render at the default preset.** Lowering the preset only shortens the other page's
    frames. A shared browser at Low still put the HUD 18.75 s into its 20 s wait on CI.

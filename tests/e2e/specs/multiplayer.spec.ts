@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
-import { hostGame, openPlayer, playersInWorld } from '../support/players';
+import { hostGame, launchPlayerBrowser, openPlayer, playersInWorld } from '../support/players';
 
 /** Players' pages and extra browsers, closed after the test: a page left rendering slows later specs. */
 const opened: Page[] = [];
@@ -35,7 +35,7 @@ test('two players: host, join by link, ready up, start and see each other in the
   note(`Ana hosted ${code}`);
 
   // Bo follows the share link: the join panel opens with the code filled in.
-  const boBrowser = await playwright[browserName].launch(launchOptions);
+  const boBrowser = await launchPlayerBrowser({ playwright, browserName, launchOptions });
   browsers.push(boBrowser);
   const bo = await openPlayer(boBrowser, 'Bo', `/join/${code}`);
   opened.push(bo);

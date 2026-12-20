@@ -1,5 +1,26 @@
-import { expect, type Browser, type Page } from '@playwright/test';
+import {
+  expect,
+  type Browser,
+  type Page,
+  type PlaywrightWorkerArgs,
+  type PlaywrightWorkerOptions,
+} from '@playwright/test';
 import { note, watchPage } from './diagnostics';
+
+/**
+ * A browser of a player's own, launched like the test's (ADR 0028): every player beyond the first
+ * who enters the game needs one, so no two game pages share a GPU process. Close it after the test.
+ */
+export function launchPlayerBrowser({
+  playwright,
+  browserName,
+  launchOptions,
+}: Pick<
+  PlaywrightWorkerArgs & PlaywrightWorkerOptions,
+  'playwright' | 'browserName' | 'launchOptions'
+>): Promise<Browser> {
+  return playwright[browserName].launch(launchOptions);
+}
 
 /** One player: a browser context of its own (separate storage, like a separate person). */
 export async function openPlayer(browser: Browser, name: string, path = '/'): Promise<Page> {
