@@ -69,4 +69,6 @@ files in `ASSETS.md`, and listen to it on the review page before committing.
 ## Out of scope for this document
 
 Run-time mixing (buses, ducking, the Dread meter's audio distortion, HRTF settings) belongs to the
-client audio system and the Scare Director, which use this library.
+client audio system and the Scare Director, which use this library. The client audio system
+(#75, `apps/client/src/audio/`, [ADR 0045](../adr/0045-spatial-audio.md)) plays sounds by
+content ID (`packages/content/src/defs/sound/`), never by file.

@@ -1,0 +1,535 @@
+import { MusicCueType, SoundType, type SoundDef } from '@fch/content';
+import type { ClientGameState } from '../src/state/game-store';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createStore, type StoreApi } from 'zustand/vanilla';
+import { gameContent } from '../src/content';
+import {
+  DEFAULT_VOLUMES,
+  faderGain,
+  parseVolumes,
+  setVolume,
+  volumeStore,
+} from '../src/audio/audio-settings';
+import { AudioEngine } from '../src/audio/engine';
+import { GameAudio } from '../src/audio/game-audio';
+import {
+  clearingCrossing,
+  distanceFade,
+  occlusion,
+  OCCLUSION_MIN_CUTOFF,
+  PHASE_CROSSFADE_SECONDS,
+  stepPhaseWeights,
+  zoneWeights,
+} from '../src/audio/mix';
+import {
+  COMBAT_LINGER_SECONDS,
+  isLocalCombat,
+  MusicDirector,
+  musicStateFor,
+} from '../src/audio/music';
+import { installAudioUnlock, UNLOCK_EVENTS } from '../src/audio/unlock';
+import { pickVariation } from '../src/audio/variation';
+import { LoopVoice, playOneShot } from '../src/audio/voices';
+import { INITIAL_GAME_STATE } from '../src/state/game-store';
+import { zones } from '../src/world';
+import type { FakeFilter, FakeGain, FakePanner } from './fixtures/fake-audio';
+import { FakeAudioContext, FakeNode, FakeParam, fetchUrlBytes, flush } from './fixtures/fake-audio';
+
+/** A seeded stand-in for Math.random (mulberry32). */
+function seeded(seed = 1): () => number {
+  let a = seed;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function engineWith(ctx: FakeAudioContext, oggOpus = true): AudioEngine {
+  const engine = new AudioEngine({
+    resolveUrl: (ref) => `/assets/audio/${ref}`,
+    createContext: () => ctx as unknown as AudioContext,
+    oggOpus,
+    fetchBytes: fetchUrlBytes,
+  });
+  engine.ensureContext();
+  return engine;
+}
+
+const sound = (id: string): SoundDef => {
+  const s = gameContent()
+    .all(SoundType)
+    .find((d) => d.id === id);
+  if (!s) throw new Error(id);
+  return s;
+};
+
+describe('volume settings (#75)', () => {
+  afterEach(() => volumeStore.setState({ ...DEFAULT_VOLUMES }));
+
+  it('parses saved volumes, clamping and ignoring junk', () => {
+    expect(parseVolumes(null)).toEqual(DEFAULT_VOLUMES);
+    expect(parseVolumes('nope')).toEqual(DEFAULT_VOLUMES);
+    const v = parseVolumes(JSON.stringify({ MUSIC: 0.2, SFX: 3, UI: 'loud', MASTER: -1 }));
+    expect(v).toEqual({ ...DEFAULT_VOLUMES, MUSIC: 0.2, SFX: 1, MASTER: 0 });
+  });
+
+  it('drives the bus gains, squared like an audio fader', () => {
+    const ctx = new FakeAudioContext();
+    const engine = engineWith(ctx);
+    expect(engine.busGain('MUSIC')).toBeCloseTo(faderGain(DEFAULT_VOLUMES.MUSIC));
+    setVolume('MUSIC', 0.5);
+    expect(engine.busGain('MUSIC')).toBeCloseTo(0.25);
+    setVolume('MASTER', 0);
+    expect(engine.busGain('MASTER')).toBe(0);
+    // Every bus feeds master, which feeds the speakers.
+    const master = (engine.bus('MUSIC') as unknown as FakeGain).connections[0] as FakeGain;
+    expect(master.connections[0]).toBe(ctx.destination);
+    for (const bus of ['MUSIC', 'SFX', 'AMBIENCE', 'VOCAL', 'UI'] as const) {
+      expect((engine.bus(bus) as unknown as FakeGain).connections[0]).toBe(master);
+    }
+  });
+});
+
+describe('audio unlock on the first gesture (iOS Safari rules, #75)', () => {
+  class Target {
+    listeners = new Map<string, Set<() => void>>();
+    addEventListener(type: string, l: () => void) {
+      if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+      this.listeners.get(type)!.add(l);
+    }
+    removeEventListener(type: string, l: () => void) {
+      this.listeners.get(type)?.delete(l);
+    }
+    fire(type: string) {
+      for (const l of [...(this.listeners.get(type) ?? [])]) l();
+    }
+    count() {
+      return [...this.listeners.values()].reduce((n, s) => n + s.size, 0);
+    }
+  }
+
+  it('creates the context inside the gesture, plays a silent sample and resumes', async () => {
+    const target = new Target();
+    const ctx = new FakeAudioContext();
+    let created = 0;
+    const nav = { audioSession: { type: 'auto' } };
+    const unlock = installAudioUnlock(
+      target,
+      () => {
+        created++;
+        return ctx as never;
+      },
+      null,
+      nav,
+    );
+    expect(created).toBe(0);
+    // touchstart is not a user activation on iOS: not listened to.
+    expect(UNLOCK_EVENTS).not.toContain('touchstart' as never);
+    target.fire('touchend');
+    await unlock.unlocked;
+    expect(created).toBe(1);
+    expect(ctx.state).toBe('running');
+    expect(ctx.sources[0]?.started).toEqual([0, 0]);
+    expect(nav.audioSession.type).toBe('playback');
+    // Done: the gesture listeners are gone.
+    expect(target.count()).toBe(0);
+  });
+
+  it('re-arms when iOS interrupts the context, and recovers on the next tap', async () => {
+    const target = new Target();
+    const ctx = new FakeAudioContext();
+    const unlock = installAudioUnlock(target, () => ctx as never, null, null);
+    target.fire('click');
+    await unlock.unlocked;
+    ctx.allowResume = false;
+    ctx.setState('interrupted');
+    expect(target.count()).toBeGreaterThan(0);
+    ctx.allowResume = true;
+    target.fire('pointerup');
+    await flush();
+    expect(ctx.state).toBe('running');
+    expect(target.count()).toBe(0);
+    unlock.dispose();
+  });
+
+  it('keeps trying on later gestures while resume is refused', async () => {
+    const target = new Target();
+    const ctx = new FakeAudioContext();
+    ctx.allowResume = false;
+    installAudioUnlock(target, () => ctx as never, null, null);
+    target.fire('keydown');
+    await flush();
+    expect(ctx.state).toBe('suspended');
+    expect(target.count()).toBeGreaterThan(0);
+    ctx.allowResume = true;
+    target.fire('touchend');
+    await flush();
+    expect(ctx.state).toBe('running');
+  });
+});
+
+describe('engine (#75)', () => {
+  it('loads Ogg Opus where it plays, else the AAC twin, and falls back when Opus will not decode', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.setState('running');
+    const aac = engineWith(ctx, false);
+    await aac.acquire('music/calm-cello');
+    expect(ctx.decoded).toEqual(['/assets/audio/music/calm-cello.aac']);
+
+    const ctx2 = new FakeAudioContext();
+    ctx2.failDecode = (b) => !new TextDecoder().decode(b).endsWith('.aac');
+    const ogg = engineWith(ctx2, true);
+    await ogg.acquire('music/calm-cello');
+    expect(ctx2.decoded).toEqual(['/assets/audio/music/calm-cello.aac']);
+    // It learned: the next sound goes straight to AAC.
+    await ogg.acquire('music/combat-pulse');
+    expect(ctx2.decoded.at(-1)).toBe('/assets/audio/music/combat-pulse.aac');
+  });
+
+  it('shares one decoded recording between users and releases it after the last', async () => {
+    const ctx = new FakeAudioContext();
+    const engine = engineWith(ctx);
+    await Promise.all([engine.acquire('foley/x'), engine.acquire('foley/x')]);
+    expect(ctx.decoded).toHaveLength(1);
+    engine.release('foley/x');
+    engine.release('foley/x');
+    expect(engine.bufferCount).toBe(1); // within the grace period
+  });
+
+  it('places the listener', () => {
+    const ctx = new FakeAudioContext();
+    const engine = engineWith(ctx);
+    engine.setListener(1, 2, 3, 0, 0, -1, 0, 1, 0);
+    expect([
+      ctx.listener.positionX.value,
+      ctx.listener.positionY.value,
+      ctx.listener.positionZ.value,
+    ]).toEqual([1, 2, 3]);
+  });
+});
+
+describe('mixing math (#75)', () => {
+  const rings = zones()
+    .slice()
+    .sort((a, b) => a.ring - b.ring);
+  const w = new Float64Array(rings.length);
+
+  it('hears one ring inside it and crossfades across a boundary', () => {
+    zoneWeights(100, rings, w);
+    expect([...w]).toEqual([1, 0, 0, 0, 0]);
+    const edge = rings[0]!.outerRadius;
+    zoneWeights(edge, rings, w);
+    expect(w[0]).toBeCloseTo(0.5);
+    expect(w[1]).toBeCloseTo(0.5);
+    for (let r = 0; r < 1300; r += 7) {
+      zoneWeights(r, rings, w);
+      expect(w.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
+    }
+    zoneWeights(5000, rings, w);
+    expect(w[rings.length - 1]).toBe(1);
+  });
+
+  it('crossfades phases over time, always summing to 1', () => {
+    const p = new Float64Array(4);
+    stepPhaseWeights(p, 'DAY', 0, true);
+    expect([...p]).toEqual([1, 0, 0, 0]);
+    stepPhaseWeights(p, 'DUSK', PHASE_CROSSFADE_SECONDS / 2);
+    expect(p[0]).toBeCloseTo(0.5);
+    expect(p[1]).toBeCloseTo(0.5);
+    stepPhaseWeights(p, 'DUSK', PHASE_CROSSFADE_SECONDS);
+    expect([...p]).toEqual([0, 1, 0, 0]);
+  });
+
+  it('muffles far sounds through the trees, not across the clearing', () => {
+    const o = { cutoff: 0, gain: 0 };
+    occlusion(3, 0, o);
+    expect(o).toEqual({ cutoff: 20000, gain: 1 });
+    occlusion(200, 0, o);
+    expect(o.cutoff).toBeCloseTo(OCCLUSION_MIN_CUTOFF);
+    expect(o.gain).toBeLessThan(0.6);
+    const through = occlusion(40, 0, { cutoff: 0, gain: 0 }).cutoff;
+    const open = occlusion(40, 40, { cutoff: 0, gain: 0 }).cutoff;
+    expect(open).toBeGreaterThan(through);
+    // A line across the clearing: its open part.
+    expect(clearingCrossing(-20, 0, 20, 0, 10)).toBeCloseTo(20);
+    expect(clearingCrossing(-20, 15, 20, 15, 10)).toBe(0);
+  });
+
+  it('fades emitter layers by distance', () => {
+    expect(distanceFade(5, [0, 16], 8)).toBe(1);
+    expect(distanceFade(24, [0, 16], 8)).toBe(0);
+    expect(distanceFade(20, [0, 16], 8)).toBeCloseTo(0.5);
+    expect(distanceFade(4, [12, 200], 8)).toBe(0);
+    expect(distanceFade(999, undefined, 4)).toBe(1);
+  });
+
+  it('never repeats a variation back to back, and honours weights', () => {
+    const pool = [{ weight: 2 }, { weight: 1 }, { weight: 1 }];
+    const random = seeded(7);
+    let last = -1;
+    const counts = [0, 0, 0];
+    for (let i = 0; i < 4000; i++) {
+      const next = pickVariation(pool, last, random);
+      expect(next).not.toBe(last);
+      counts[next]!++;
+      last = next;
+    }
+    expect(counts[0]).toBeGreaterThan(counts[1]!);
+    expect(pickVariation([{ weight: 1 }], 0, random)).toBe(0);
+  });
+});
+
+describe('music states (#75)', () => {
+  const base = {
+    phase: 'DAY' as const,
+    inFireLight: false,
+    nearestEnemy: Infinity,
+    sinceCombat: Infinity,
+  };
+  it('chooses calm, tension, combat and safe-at-fire from game state', () => {
+    expect(musicStateFor(base)).toBe('CALM');
+    expect(musicStateFor({ ...base, phase: 'NIGHT' })).toBe('TENSION');
+    expect(musicStateFor({ ...base, phase: 'NIGHT', inFireLight: true })).toBe('SAFE_AT_FIRE');
+    expect(musicStateFor({ ...base, nearestEnemy: 10 })).toBe('TENSION');
+    expect(musicStateFor({ ...base, phase: 'NIGHT', inFireLight: true, nearestEnemy: 10 })).toBe(
+      'TENSION',
+    );
+    expect(musicStateFor({ ...base, phase: 'NIGHT', inFireLight: true, sinceCombat: 1 })).toBe(
+      'COMBAT',
+    );
+    expect(musicStateFor({ ...base, sinceCombat: COMBAT_LINGER_SECONDS + 1 })).toBe('CALM');
+  });
+
+  it('holds a state before changing, except into combat', () => {
+    const d = new MusicDirector((s) => (s === 'TENSION' ? 8 : 0));
+    expect(d.update('TENSION', 0)).toBe('TENSION');
+    expect(d.update('CALM', 3)).toBe('TENSION');
+    expect(d.update('CALM', 6)).toBe('CALM');
+    d.update('TENSION', 0);
+    expect(d.update('COMBAT', 0.1)).toBe('COMBAT');
+  });
+
+  it('counts only fights the local player is in', () => {
+    const hit = { type: 'ENTITY_DAMAGED', tick: 1, entityId: 5, sourceId: 9, amount: 3 } as const;
+    expect(isLocalCombat(hit, 5)).toBe(true);
+    expect(isLocalCombat(hit, 9)).toBe(true);
+    expect(isLocalCombat(hit, 2)).toBe(false);
+    expect(isLocalCombat({ type: 'DODGE_STARTED', tick: 1, entityId: 5 }, 5)).toBe(false);
+  });
+});
+
+describe('voices (#75)', () => {
+  it('pans positional sounds with HRTF, muffles them, and stops when silent', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.setState('running');
+    const engine = engineWith(ctx);
+    const voice = new LoopVoice(engine, sound('sound.campfire-near'), 1, true, seeded());
+    voice.target = 1;
+    voice.setPosition(4, 1, -2);
+    voice.setOcclusion(1200, 0.8);
+    voice.update(0.016);
+    await flush();
+    voice.update(0.016);
+    const src = ctx.playing()[0]!;
+    expect(src.loop).toBe(true);
+    expect(src.loopEnd).toBe(30); // the designed length, not the padded file
+    const level = src.connections[0] as FakeGain;
+    const filter = level.connections[0] as FakeFilter;
+    const panner = filter.connections[0] as FakePanner;
+    expect(panner.panningModel).toBe('HRTF');
+    expect(panner.refDistance).toBe(3);
+    expect([panner.positionX.value, panner.positionY.value, panner.positionZ.value]).toEqual([
+      4, 1, -2,
+    ]);
+    expect(filter.frequency.value).toBe(1200);
+    expect(level.gain.value).toBeCloseTo(0.8);
+    voice.target = 0;
+    for (let i = 0; i < 600; i++) voice.update(1 / 60);
+    expect(ctx.playing()).toHaveLength(0);
+    expect(src.stopped).toBe(true);
+  });
+
+  it('plays one-shots from the pool and cleans up after them', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.setState('running');
+    const engine = engineWith(ctx);
+    const stinger = sound('sound.stinger');
+    await playOneShot(engine, stinger, { random: seeded(3) });
+    await playOneShot(engine, stinger, { random: seeded(3) });
+    expect(ctx.decoded).toHaveLength(2);
+    expect(new Set(ctx.decoded).size).toBe(2); // never the same one twice running
+    for (const s of ctx.sources) s.end();
+    expect(ctx.sources.every((s) => s.connections.length === 0)).toBe(true);
+  });
+});
+
+describe('game audio bridge (#75)', () => {
+  let ctx: FakeAudioContext;
+  let engine: AudioEngine;
+  let store: StoreApi<ClientGameState>;
+  let camera: PerspectiveCamera;
+  let audio: GameAudio;
+
+  const at = (x: number, z: number) => {
+    camera.position.set(x, 2, z);
+    camera.lookAt(new Vector3(x, 2, z - 1));
+    camera.updateMatrixWorld(true);
+  };
+  const run = async (seconds: number, step = 1 / 30) => {
+    for (let t = 0; t < seconds; t += step) audio.update(step);
+    await flush();
+    audio.update(step);
+  };
+
+  beforeEach(() => {
+    ctx = new FakeAudioContext();
+    ctx.setState('running');
+    engine = engineWith(ctx);
+    store = createStore<ClientGameState>()(() => ({
+      ...INITIAL_GAME_STATE,
+      localEntityId: 1,
+      phase: 'DAY',
+      entities: {
+        1: {
+          kind: 'PLAYER',
+          transform: { x: 0, y: 0, z: 3, yaw: 0 },
+          player: {
+            playerId: 'a',
+            displayName: 'A',
+            pitch: 0,
+            grounded: true,
+            movement: 'IDLE',
+            connected: true,
+            appearance: {} as never,
+          },
+        },
+      },
+    }));
+    camera = new PerspectiveCamera();
+    at(0, 6);
+    audio = new GameAudio({
+      engine,
+      content: gameContent(),
+      zones: zones(),
+      camera: () => camera,
+      store,
+      fireRadius: 9,
+      random: seeded(11),
+    });
+  });
+  afterEach(() => audio.dispose());
+
+  it('plays the zone and phase beds, crossfading into night', async () => {
+    await run(0.1);
+    expect(audio.debug().beds).toEqual({ 'sound.autumn-day': 1 });
+    store.setState({ phase: 'DUSK' });
+    await run(PHASE_CROSSFADE_SECONDS / 2);
+    const mid = audio.debug().beds;
+    expect(mid['sound.autumn-day']).toBeGreaterThan(0.5);
+    expect(mid['sound.autumn-night']).toBeGreaterThan(0.2);
+    store.setState({ phase: 'NIGHT' });
+    await run(PHASE_CROSSFADE_SECONDS * 1.2);
+    expect(audio.debug().beds).toEqual({ 'sound.autumn-night': 1 });
+  });
+
+  it('brings in a ring accent as the listener walks out into it', async () => {
+    store.setState({ phase: 'NIGHT' });
+    at(0, 400); // Whispering Pines
+    await run(0.1);
+    const beds = audio.debug().beds;
+    expect(beds['sound.autumn-night']).toBe(1);
+    expect(beds['sound.pines-wind']).toBeGreaterThan(0.6);
+    expect(ctx.decoded).toContain('/assets/audio/ambience/pines-wind');
+  });
+
+  it('follows the camera with the listener', async () => {
+    at(12, -5);
+    await run(0.05);
+    expect(ctx.listener.positionX.value).toBeCloseTo(12);
+    expect(ctx.listener.positionZ.value).toBeCloseTo(-5);
+    expect(ctx.listener.forwardZ.value).toBeCloseTo(-1);
+  });
+
+  it('plays the fire up close, then only its far crackle from the treeline', async () => {
+    await run(0.2);
+    expect(ctx.decoded).toContain('/assets/audio/foley/campfire-near');
+    at(0, 120);
+    await run(0.2);
+    expect(ctx.decoded).toContain('/assets/audio/foley/campfire-far');
+  });
+
+  it('drives the music: calm by day, safe at the fire at night, tension outside, combat on a hit', async () => {
+    await run(0.1);
+    expect(audio.debug().music).toBe('CALM');
+    store.setState({ phase: 'NIGHT' });
+    await run(1);
+    expect(audio.debug().music).toBe('SAFE_AT_FIRE');
+    store.setState({
+      recentEvents: [{ type: 'ENTITY_DAMAGED', tick: 5, entityId: 1, sourceId: 7, amount: 4 }],
+    });
+    await run(0.1);
+    expect(audio.debug().music).toBe('COMBAT');
+    expect(ctx.decoded).toContain('/assets/audio/music/combat-pulse');
+    const cues = gameContent().all(MusicCueType);
+    const hold = cues.find((c) => c.state === 'COMBAT')!.holdSeconds;
+    store.setState({
+      entities: {
+        1: { ...store.getState().entities[1]!, transform: { x: 60, y: 0, z: 0, yaw: 0 } },
+      },
+    });
+    await run(Math.max(hold, COMBAT_LINGER_SECONDS) + 1);
+    expect(audio.debug().music).toBe('TENSION');
+  });
+
+  it('attaches footsteps to moving players only', async () => {
+    store.setState({
+      entities: {
+        ...store.getState().entities,
+        2: {
+          kind: 'PLAYER',
+          transform: { x: 2, y: 0, z: 4, yaw: 0 },
+          player: {
+            playerId: 'b',
+            displayName: 'B',
+            pitch: 0,
+            grounded: true,
+            movement: 'WALK',
+            connected: true,
+            appearance: {} as never,
+          },
+        },
+      },
+    });
+    await run(0.2);
+    // Walk, sprint and crouch emitters on each of the two players.
+    expect(audio.debug().entityVoices).toBe(6);
+    expect(ctx.decoded).toContain('/assets/audio/foley/footsteps-leaves');
+    const steps = ctx.playing().filter((s) => s.playbackRate.value === 1 && s.loopEnd === 8);
+    expect(steps).toHaveLength(1);
+    store.setState({ entities: { 1: store.getState().entities[1]! } });
+    expect(audio.debug().entityVoices).toBe(3);
+  });
+
+  it('scatters distant calls round the listener at night', async () => {
+    store.setState({ phase: 'NIGHT' });
+    at(0, 100);
+    await run(240, 0.25);
+    expect(audio.debug().oneShots).toBeGreaterThan(2);
+  });
+
+  it('creates no nodes and schedules no automation in a steady frame', async () => {
+    store.setState({ phase: 'NIGHT' });
+    // Settle: beds, fire and music started, the phase crossfade and fades done.
+    await run(PHASE_CROSSFADE_SECONDS + 10);
+    const nodes = FakeNode.created;
+    const calls = FakeParam.calls;
+    // Short of the scatter's shortest interval, so no one-shot is due.
+    for (let i = 0; i < 60; i++) audio.update(1 / 60);
+    expect(FakeNode.created).toBe(nodes);
+    expect(FakeParam.calls).toBe(calls);
+  });
+});

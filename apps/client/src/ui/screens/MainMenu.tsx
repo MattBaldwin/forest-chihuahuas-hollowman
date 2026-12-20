@@ -11,6 +11,7 @@ import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multipl
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { presetOptions, profileParams } from './profile';
+import { SoundSettings } from './SoundSettings';
 
 type Panel = 'NONE' | 'JOIN' | 'SETTINGS';
 
@@ -145,7 +146,11 @@ export function MainMenu() {
           <SettingsPanel focusQuality={focusQuality} onFocused={() => setFocusQuality(false)} />
         )}
       </nav>
-      <p className={styles.warning}>STAY IN THE LIGHT.</p>
+      <p
+        className={panel === 'NONE' ? styles.warning : `${styles.warning} ${styles.warningInFlow}`}
+      >
+        STAY IN THE LIGHT.
+      </p>
     </div>
   );
 }
@@ -251,6 +256,7 @@ function SettingsPanel({
           onChange={(e) => update({ invertY: e.target.checked })}
         />
       </label>
+      <SoundSettings />
       <button
         className="btn"
         data-testid="settings-content-warning"
