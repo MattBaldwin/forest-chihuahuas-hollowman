@@ -172,10 +172,10 @@
   }
 }
 
-/* Narrow screens (phones): lift the bar clear of the bottom hint bar. */
+/* Narrow screens (phones): a tighter inset. */
 @media (max-width: 520px) {
   .xp {
-    bottom: calc(max(var(--space-4), env(safe-area-inset-bottom)) + 52px);
+    bottom: max(var(--space-4), env(safe-area-inset-bottom));
     left: max(var(--space-4), env(safe-area-inset-left));
     width: min(220px, calc(100vw - 2 * var(--space-4)));
   }
@@ -184,6 +184,16 @@
   .levelUp {
     top: 30%;
     padding: var(--space-3) var(--space-4);
+  }
+}
+
+/*
+ * A narrow window with a mouse still shows the wrapping mouse hint at the bottom (#198 hides it
+ * only for a coarse pointer, the same test as touchPrimary): lift the bar clear of it.
+ */
+@media (max-width: 520px) and (not (pointer: coarse)) {
+  .xp {
+    bottom: calc(max(var(--space-4), env(safe-area-inset-bottom)) + 52px);
   }
 }
 
