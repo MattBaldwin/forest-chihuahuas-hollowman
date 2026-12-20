@@ -16,7 +16,7 @@ Two modes:
 
 - **Not PvP.** Co-op only in v1. The design must not make PvP impossible later, but nothing PvP is built.
 - **Not a single HTML file**, and not a port of the prequel. No prequel code is reused.
-- **Not mobile.** Desktop browsers only (current Chrome, Edge, Firefox, Safari). No touch controls in v1.
+- **Not an app-store install.** The game runs in the browser. It is **mobile-first** (amended by #216): the primary platform is the phone browser (iOS Safari and Chrome on iOS, both WebKit, on iPhone 12 or newer, plus Android Chrome), and desktop browsers (current Chrome, Edge, Firefox, Safari) stay fully supported. Touch controls are a v1 requirement.
 - **No accounts, logins, server-side database, payments, ads, or player-identifying analytics** in v1.
 - **No voice chat** (text chat and pings only). **No voice acting** in v1: text dialogue plus vocal sounds such as barks, growls and whispers.
 - **No sexual content.**
@@ -122,6 +122,7 @@ A **Dread** meter builds with isolation, darkness and scares, and drives visual 
 9. **Performance budgets:**
    - 60 fps at 1080p on Medium on an Apple M1 / Intel Iris Xe class laptop.
    - 30 fps or better on Low with 10 players + 40 chihuahuas + enemies.
+   - 30 fps on an iPhone 12-class phone on the touch default preset with 10 players + 40 chihuahuas + enemies, using dynamic resolution (#216).
    - Quality presets: Low, Medium, High, Ultra.
 10. **Network budget:** 20 Hz tick, under 40 kbps average downstream per client, playable at 150 ms latency.
 11. **Load budget:** main menu interactive in under 5 s on broadband; under 20 MB downloaded before the first playable moment; zone assets streamed after that.
@@ -135,11 +136,13 @@ A **Dread** meter builds with isolation, darkness and scares, and drives visual 
     - Packages are scoped `@fch/*`.
 15. **Lore integrity:** chihuahuas speak in ALL CAPS, short and clipped. Snot Meat keeps the look-to-freeze mechanic. George's fate is never explained. The ending is the farewell at the forest's edge.
 16. **Exploration must never feel repetitive or boring.** Varied terrain to cross and traverse (streams, gullies), hollowed campsites built from modular variants, and random encounters are required in every zone ring, and anti-repetition rules are enforced in worldgen and encounter spawning.
-17. **Every architectural deviation** from this bible requires a discussion issue that a human approves first.
+17. **Phone first** (#216). Every visible feature is designed and reviewed on a phone first, in the real game at gameplay camera distance (see `docs/design/visual-quality-bar.md`). A WebKit render check runs on every pull request.
+18. **Every architectural deviation** from this bible requires a discussion issue that a human approves first.
 
 ## Success Criteria
 
-- [ ] A player can open the game URL in a desktop browser and reach the main menu without installing anything.
+- [ ] A player can open the game URL in a phone or desktop browser and reach the main menu without installing anything.
+- [ ] A player on an iPhone can play a full day/night cycle using only touch controls.
 - [ ] A player can create a character from a preset or the builder (age from teen to elderly, body, skin, face, hair, clothing) and see it in third person.
 - [ ] Teen player characters never show graphic gore when downed or killed; adult characters and enemies do.
 - [ ] A player can host a multiplayer game, get a 6-character code and share link, and up to 9 others can join with it. An 11th player is rejected with a clear message.
