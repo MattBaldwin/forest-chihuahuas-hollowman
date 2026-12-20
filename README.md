@@ -235,6 +235,16 @@ longer days (`packages/content/src/defs/session-preset/`, ADR 0036):
 With the dev server running, `pnpm --filter @fch/client phase:shots` captures every phase into
 `docs/screenshots/day-night/` (the game part waits for single player's real clock, about 18 min).
 
+### XP and levels
+
+Players earn XP for kills (more for tougher enemies, ×1.5 at night outside the firelight), for
+reaching a place for the first time, for recruiting chihuahuas and when the camp is upgraded. Each
+level, up to 20, adds stats automatically: max stamina every level, then damage or armour, and a
+little move speed every fifth level. The HUD shows your level and XP bar bottom left, the XP each
+award gave, and a short card on level-up. The curve and every reward are content
+(`packages/content/src/defs/progression/player.ts`, ADR 0038). With the dev server running,
+`pnpm --filter @fch/client xp:shots` captures the HUD into `docs/screenshots/xp/`.
+
 ### Playing multiplayer locally
 
 1. Start the server: `pnpm --filter @fch/server dev`.

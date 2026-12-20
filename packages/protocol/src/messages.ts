@@ -9,6 +9,7 @@ import type { Appearance } from './appearance';
 import type { VisibleEquipment } from './equipment';
 import type { EntityId, EntityState, WorldSnapshot } from './snapshot';
 import type { GameMode, Phase } from './constants';
+import type { ProgressionState, XpSource } from './progression';
 
 /* ------------------------------------------------------------------ *
  * Client → server
@@ -290,6 +291,22 @@ export interface SimEventPayloads {
     equipment: EquipmentState;
     stats: CharacterStatsState;
   };
+  /**
+   * A player's XP changed (#43); carries the whole progression, so the bar never drifts.
+   * `gained` is this award's XP (0 for `SYNC`), `multiplier` the bonus it got (1 if none: >1 for
+   * a kill at night outside the light), and `levelsGained` how many levels it crossed. Private:
+   * `audience` is the player.
+   */
+  XP_CHANGED: {
+    entityId: EntityId;
+    source: XpSource;
+    gained: number;
+    multiplier: number;
+    levelsGained: number;
+    progression: ProgressionState;
+  };
+  /** A player reached a new level (#43): public, for everyone's level-up flourish. */
+  PLAYER_LEVELED_UP: { entityId: EntityId; playerId: string; level: number };
 }
 export type SimEventType = keyof SimEventPayloads;
 export type SimEvent = {

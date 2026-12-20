@@ -8,6 +8,7 @@ import { Icon } from './inventory/icons';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, setInventoryOpen, toggleInventory } from './inventory/open';
 import { phaseLabel } from './phase-labels';
+import { XpHud } from './xp/XpHud';
 
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
 export function GameHud() {
@@ -94,6 +95,7 @@ export function GameHud() {
           </button>
         </div>
       </div>
+      <XpHud />
       {inventoryOpen && <InventoryScreen />}
     </div>
   );
