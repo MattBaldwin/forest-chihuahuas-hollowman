@@ -48,7 +48,7 @@ function measure(text: string) {
 }
 
 for (const phase of ['DAY', 'NIGHT'] as const) {
-  test(`WebKit at the iPhone's preset: the ${phase} scene is lit`, async ({ page }, info) => {
+  test(`WebKit at the iPhone's preset: the ${phase} scene is lit`, async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     await startSinglePlayer(page, phase === 'NIGHT' ? '&phase=night' : '');
@@ -59,18 +59,14 @@ for (const phase of ['DAY', 'NIGHT'] as const) {
     expect(measure(first).preset).toBe('MEDIUM');
     expect(first).toMatch(/post\.target=RGBA16F×[1-9]/);
     // The overlay re-samples the canvas twice a second: the frame must come up lit. A broken
-    // frame stays black (luma 3.4 on the commit this guards against) and times out here.
+    // frame stays black (luma 3.4 on the commit this guards against) and times out here,
+    // reporting the last luma it read.
     await expect
-      .poll(async () => {
-        const m = measure(await overlayText(page));
-        return m.luma > MIN_LUMA[phase] && m.black < 50;
-      })
-      .toBe(true);
+      .poll(async () => measure(await overlayText(page)).luma, { message: `${phase} luma` })
+      .toBeGreaterThan(MIN_LUMA[phase]);
     const text = await overlayText(page);
     console.log(text);
-    // Native-resolution capture of what the guard measured, for review.
-    await page.screenshot({ path: info.outputPath(`iphone-${phase.toLowerCase()}.png`) });
-    expect(measure(text).luma).toBeGreaterThan(MIN_LUMA[phase]);
+    expect(measure(text).black).toBeLessThan(50);
     expect(errors).toEqual([]);
   });
 }

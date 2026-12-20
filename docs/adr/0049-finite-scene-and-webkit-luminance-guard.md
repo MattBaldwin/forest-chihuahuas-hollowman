@@ -56,8 +56,12 @@ flips it.
    the `webkit` job in `ci.yml`). It uses an iPhone 13 portrait viewport, with touch. It sets no
    `quality`, so the game picks its default as on a phone, and the test asserts that this is
    Medium with a multisampled half-float target. It checks the canvas's mean luminance by DAY
-   (> 40) and at NIGHT by the camp (> 12). Broken frames measured 3.4. Captures of both are
-   uploaded as a CI artifact.
+   (> 40) and at NIGHT by the camp (> 12). Broken frames measured 3.4. It draws at Medium's dynamic-resolution floor
+   (`?dynres=0.6`, where a phone's 30 fps touch target takes it) so the runner's software GL
+   loads and draws in time; the pipeline (MSAA, bloom, half float) is the same. It measures the
+   drawn frame in the frame (`?debug=gl`), not with a page screenshot: headless WebKit's
+   screenshots of a WebGL canvas without `preserveDrawingBuffer` can show a stale or cleared
+   buffer (review captures force it on, test-only).
 4. **`?phase=` test launch** (`sim.setStartPhase`, gated exactly like `?kit=1`: dev, e2e and
    preview builds only). It starts Day 1 at another phase, so the guard and captures can reach
    NIGHT without waiting seven minutes. The sim still owns the clock. The option only picks where
