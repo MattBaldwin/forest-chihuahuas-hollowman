@@ -66,17 +66,25 @@ describe('per-frame allocations (#157)', () => {
     expect(camera.camera.position.y).toBeGreaterThan(0);
   });
 
-  it('does not grow the heap over 600 frames', () => {
-    const ours = heapGrowth('--no-mixer');
+  it('keeps heap growth over 600 frames within budget, with the animation mixer running', () => {
     const withMixer = heapGrowth();
+    const ours = heapGrowth('--no-mixer');
     const entities = PLAYERS + CHIHUAHUAS;
     console.info(
-      `[alloc] ${ours.frames} frames × ${entities} entities: our code +${ours.grown} bytes ` +
-        `(${(ours.grown / ours.frames).toFixed(1)} B/frame); with three.js AnimationMixer ` +
-        `+${withMixer.grown} bytes (${(withMixer.grown / withMixer.frames / entities).toFixed(1)} B/entity/frame)`,
+      `[alloc] ${withMixer.frames} frames × ${entities} entities: +${withMixer.grown} bytes with ` +
+        `three.js's AnimationMixer (${(withMixer.grown / withMixer.frames / entities).toFixed(1)} ` +
+        `B/entity/frame); our code alone +${ours.grown} bytes ` +
+        `(${(ours.grown / ours.frames).toFixed(1)} B/frame)`,
     );
-    // One 16-byte object per entity per frame would be 480 KB; before #157 this frame grew the
-    // heap by ~4 MB. Measured after #157: ~45 KB (V8 number boxing in three.js setters).
+    // Everything, mixer included. Characters switch off the actions of clips they are not
+    // showing, so each one runs 1–2 actions. What remains is inside three.js: the mixer's
+    // AnimationAction methods (`_updateTime`, `_updateTimeScale`, `_updateWeight`) return
+    // numbers that V8 boxes once its inlining budget runs out (with a larger budget,
+    // `--max-inlined-bytecode-size-cumulative=4000`, the same run grows ~0.55 MB). Before #157:
+    // ~6.4 MB (214 B/entity/frame); measured after: 2.8–3.7 MB. The cap is the worst run + 10%.
+    expect(withMixer.grown).toBeLessThan(4.1 * 1024 * 1024);
+    // Our code alone (the mixer's clip evaluation stubbed out): ~45 KB, V8 number boxing in
+    // three.js setters. One 16-byte object per entity per frame would be 480 KB.
     expect(ours.grown).toBeLessThan(96 * 1024);
   }, 120_000);
 });

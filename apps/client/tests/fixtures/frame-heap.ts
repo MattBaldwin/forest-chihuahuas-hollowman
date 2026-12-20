@@ -18,7 +18,8 @@ const FRAMES = 600;
 const bands = JSON.parse(process.env.FCH_ZONE_BANDS ?? '[]') as AirBand[];
 const harness = frameHarness(bands);
 if (process.argv.includes('--no-mixer')) {
-  // Leave out three.js's own clip evaluation (AnimationMixer internals), to measure our code.
+  // Leave out three.js's own clip evaluation (AnimationMixer internals), to measure our code
+  // alone. The default run includes it.
   for (const view of harness.views) {
     (view as unknown as { mixer: { update(dt: number): void } }).mixer.update = () => {};
   }

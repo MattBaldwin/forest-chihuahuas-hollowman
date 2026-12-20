@@ -64,6 +64,10 @@ export class CharacterView {
   private readonly target: WeightArray = new Float64Array(STATE_COUNT);
   /** Actions and per-clip rate multipliers in `LOCOMOTION_STATES` order (no keyed lookups per frame). */
   private readonly actionList: AnimationAction[] = [];
+  /** Per action: the effective weight last given to the mixer (NaN: must be set again). */
+  private readonly applied = new Float64Array(STATE_COUNT).fill(Number.NaN);
+  /** Per action: a looping gait clip (not played once, not held on a frame). */
+  private readonly looping: boolean[] = [];
   private readonly clipRates = new Float64Array(STATE_COUNT);
   /** Ground speed each clip was authored for (0: plays at its own rate; see `playbackRate`). */
   private readonly authoredSpeed = new Float64Array(STATE_COUNT);
@@ -104,6 +108,7 @@ export class CharacterView {
       }
       this.actions[state] = own;
       this.actionList.push(own);
+      this.looping.push(!src.once && src.holdAt === undefined);
       const i = this.actionList.length - 1;
       this.clipRates[i] = src.rate ?? 1;
       this.authoredSpeed[i] = authoredSpeed(state, tuning) ?? 0;
@@ -134,13 +139,41 @@ export class CharacterView {
       dt,
       this.weights,
     );
+    // The looping action leading the blend: one that fades in picks up its gait phase.
+    let lead = -1;
+    for (let i = 0; i < STATE_COUNT; i++) {
+      if (
+        this.looping[i] &&
+        this.actionList[i]!.enabled &&
+        (lead < 0 || this.weights[i]! > this.weights[lead]!)
+      )
+        lead = i;
+    }
     for (let i = 0; i < STATE_COUNT; i++) {
       // Only touch an action whose value changed: once a blend settles, a character standing or
       // moving steadily makes no calls into the mixer's setters at all.
       const action = this.actionList[i]!;
       const weight = this.weights[i]!;
-      if (action.weight !== weight || action.getEffectiveWeight() !== weight) {
+      // An action at zero weight is switched off, so the mixer does no per-frame work for it
+      // (three.js advances the time and weight of every enabled action, which allocates). It
+      // comes back in step with the gait it blends into.
+      if (weight === 0) {
+        if (action.enabled) {
+          action.enabled = false;
+          this.applied[i] = Number.NaN; // the mixer zeroes a disabled action's effective weight
+        }
+        continue;
+      }
+      if (!action.enabled) {
+        action.enabled = true;
+        if (this.looping[i] && lead >= 0 && lead !== i) {
+          const from = this.actionList[lead]!;
+          action.time = (from.time / from.getClip().duration) * action.getClip().duration;
+        }
+      }
+      if (this.applied[i] !== weight) {
         action.setEffectiveWeight(weight);
+        this.applied[i] = weight;
       }
       // `playbackRate`, inlined: the per-frame path makes no call that returns a number.
       const authored = this.authoredSpeed[i]!;

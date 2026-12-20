@@ -176,6 +176,9 @@ export function blendWeights(
 }
 
 /** `blendWeights` on weight arrays, written into `out` (which may be `current`; no allocation). */
+/** A blend weight below this, fading towards zero, is zero: the clip no longer shows. */
+export const FADED_WEIGHT = 0.002;
+
 export function blendWeightsInto(
   current: WeightArray,
   target: WeightArray,
@@ -185,7 +188,11 @@ export function blendWeightsInto(
 ): WeightArray {
   let sum = 0;
   for (let i = 0; i < STATE_COUNT; i++) {
-    out[i] = damp(current[i]!, target[i]!, rate, dt);
+    const t = target[i]!;
+    const w = damp(current[i]!, t, rate, dt);
+    // Damping never reaches zero by itself: a fading clip snaps to zero once it no longer shows,
+    // so the character view can switch its action off (#157).
+    out[i] = t === 0 && w < FADED_WEIGHT ? 0 : w;
     sum += out[i]!;
   }
   if (sum > 1e-6) for (let i = 0; i < STATE_COUNT; i++) out[i] = out[i]! / sum;
