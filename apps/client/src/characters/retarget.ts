@@ -81,8 +81,11 @@ export interface RetargetOptions {
   hip: string;
   /** Samples per second (default 30). */
   fps?: number;
-  /** Drop the hip's translation (for clips whose motion the sim already moves, e.g. a jump). */
-  inPlace?: boolean;
+  /**
+   * Drop the hip's translation (for clips whose motion the sim already moves, e.g. a jump), or
+   * only its horizontal part (`'HORIZONTAL'`: a roll or a lunge keeps its dip, #40).
+   */
+  inPlace?: boolean | 'HORIZONTAL';
   /**
    * The source hip's world position when standing (e.g. `hipAtStart` of its idle clip). Hip
    * motion is measured from here and scaled by the ratio of standing hip heights.
@@ -169,8 +172,12 @@ export function retargetClip(
       local.toArray(rotations.get(bone)!, f * 4);
     }
     const sHip = sBones.get(options.hip);
-    if (sHip && !options.inPlace) {
+    if (sHip && options.inPlace !== true) {
       sHip.getWorldPosition(hipPos).sub(sHipRest).multiplyScalar(hipScale).add(tHipRest);
+      if (options.inPlace === 'HORIZONTAL') {
+        hipPos.x = tHipRest.x;
+        hipPos.z = tHipRest.z;
+      }
       hipPos.applyMatrix4(hipParentInverse).toArray(hipPositions, f * 3);
     } else {
       hipPos.copy(tHipRest);

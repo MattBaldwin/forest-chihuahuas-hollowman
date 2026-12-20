@@ -1,5 +1,6 @@
 import type {
   CharacterStatsState,
+  CombatAction,
   EntityState,
   EquipmentState,
   InputCommand,
@@ -50,6 +51,8 @@ export interface LocalRenderState {
   mode: MovementMode;
   speed: number;
   vy: number;
+  /** The predicted combat action (#40), for the combat animation layer. */
+  action: CombatAction;
 }
 
 /**
@@ -74,6 +77,7 @@ export class LocalPrediction {
     mode: 'IDLE',
     speed: 0,
     vy: 0,
+    action: 'NONE',
   };
 
   constructor(predictor: PredictorLike) {
@@ -163,6 +167,7 @@ export class LocalPrediction {
     out.mode = b.grounded ? b.mode : 'AIRBORNE';
     out.speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
     out.vy = b.vy;
+    out.action = b.combat?.action ?? 'NONE';
     return out;
   }
 

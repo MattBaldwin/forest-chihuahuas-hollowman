@@ -19,6 +19,14 @@ export {
   type DeathTreatment,
   type GorePolicyDef,
 } from './types/gore-policy';
+export {
+  default as GoreProfileType,
+  SEVERABLE_PARTS,
+  SeverRule,
+  checkGoreProfiles,
+  type GoreProfileDef,
+  type SeverablePart,
+} from './types/gore-profile';
 export * from './appearance-fields';
 export {
   default as ItemType,

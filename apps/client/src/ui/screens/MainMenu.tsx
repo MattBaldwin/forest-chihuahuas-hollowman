@@ -5,6 +5,10 @@ import {
   normalizeGameCode,
 } from '@fch/protocol';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  IMPACT_EFFECT_LEVELS,
+  type ImpactEffectLevel,
+} from '../../combat-fx/impact-feel';
 import { QUALITY_LEVELS, type QualityLevel } from '../../engine/quality';
 import { benchUrl } from '../../engine/perf/bench-url';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
@@ -250,6 +254,30 @@ function SettingsPanel({
           checked={settings.invertY}
           onChange={(e) => update({ invertY: e.target.checked })}
         />
+      </label>
+      <label className={styles.row}>
+        <span className={styles.label}>Reduce gore</span>
+        <input
+          type="checkbox"
+          data-testid="settings-reduce-gore"
+          checked={settings.reduceGore}
+          onChange={(e) => update({ reduceGore: e.target.checked })}
+        />
+      </label>
+      <label className={styles.row}>
+        <span className={styles.label}>Camera shake and hit-stop</span>
+        <select
+          data-testid="settings-impact-effects"
+          value={settings.impactEffects}
+          onChange={(e) => update({ impactEffects: e.target.value as ImpactEffectLevel })}
+        >
+          {IMPACT_EFFECT_LEVELS.map((level) => (
+            <option key={level} value={level}>
+              {level[0]}
+              {level.slice(1).toLowerCase()}
+            </option>
+          ))}
+        </select>
       </label>
       <button
         className="btn"

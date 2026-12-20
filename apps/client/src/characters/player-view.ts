@@ -30,11 +30,22 @@ export class PlayerView {
       this.body?.dispose();
       const rig = PLAYER_RIGS[appearance.bodyFrame];
       const loaded = this.rigs[appearance.bodyFrame];
-      this.body = new CharacterView(rig, loaded.source, loaded.clips);
+      this.body = new CharacterView(
+        rig,
+        loaded.source,
+        loaded.clips,
+        undefined,
+        loaded.combatClips,
+      );
       this.root.add(this.body.root);
       this.frame = appearance.bodyFrame;
     }
     this.body.setAppearance(appearance);
+  }
+
+  /** The character shown now (null before the first appearance), for combat presentation. */
+  get character(): CharacterView | null {
+    return this.body;
   }
 
   update(input: LocomotionInput, dt: number): void {

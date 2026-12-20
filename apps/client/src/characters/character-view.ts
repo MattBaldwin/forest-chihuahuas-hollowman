@@ -2,10 +2,15 @@ import {
   type AnimationAction,
   AnimationMixer,
   type AnimationClip,
+  type Bone,
   Group,
   LoopOnce,
   LoopRepeat,
+  type Material,
+  Mesh,
   type Object3D,
+  PropertyBinding,
+  Vector3,
 } from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { deriveClip } from './crouch-clip';
@@ -24,6 +29,15 @@ import {
   weightsRecord,
 } from './locomotion';
 import type { Appearance } from '@fch/protocol';
+import {
+  blendCombatWeight,
+  COMBAT_CLIPS,
+  type CombatClip,
+  combatClipFor,
+  fitRate,
+  flinchWeight,
+  FLINCH_SECONDS,
+} from './combat-pose';
 import { applyAppearance } from './appearance';
 import type { CharacterRig } from './rigs';
 
@@ -54,6 +68,32 @@ export function resolveRigClips(
   return out;
 }
 
+/** A rig's combat clips (#40), resolved like its locomotion clips; undefined if it has none. */
+export function resolveCombatClips(
+  rig: CharacterRig,
+  source: Object3D,
+  animations: readonly AnimationClip[],
+): Record<CombatClip, AnimationClip> | undefined {
+  if (!rig.combatClips) return undefined;
+  const byName = new Map(animations.map((a) => [a.name, a]));
+  const out = {} as Record<CombatClip, AnimationClip>;
+  const seen = new Set<AnimationClip>();
+  for (const clip of COMBAT_CLIPS) {
+    const src = rig.combatClips[clip];
+    const base = byName.get(src.clip);
+    if (!base) throw new Error(`Rig ${rig.asset} has no clip "${src.clip}" for ${clip}`);
+    let resolved = src.pose ? deriveClip(base, `${src.clip}+${clip}`, src.pose, source) : base;
+    // Each combat clip gets its own action, and never shares a locomotion clip's.
+    if (seen.has(resolved) || !src.pose) resolved = resolved.clone();
+    seen.add(resolved);
+    out[clip] = resolved;
+  }
+  return out;
+}
+
+/** Scale a severed bone collapses to (not 0: a singular matrix breaks skinning normals). */
+const SEVERED_SCALE = 1e-4;
+
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 export class CharacterView {
   readonly root = new Group();
@@ -75,12 +115,27 @@ export class CharacterView {
   private readonly tuning: LocomotionTuning;
   private readonly model: Object3D;
   private wasAirborne = false;
+  /** Combat layer (#40), indexed like `COMBAT_CLIPS`; empty for a rig without combat clips. */
+  private readonly combatActions: AnimationAction[] = [];
+  /** The combat clip playing or fading out (index), or -1. */
+  private combatIndex = -1;
+  /** The clip the current action asked for (index), or -1. */
+  private wantedIndex = -1;
+  private combatWeight = 0;
+  private readonly flinchIndex = COMBAT_CLIPS.indexOf('flinch');
+  private flinchTime = Number.POSITIVE_INFINITY;
+  /** Seconds of hit-stop left: the pose holds still. */
+  private frozen = 0;
+  /** Bones severed (#40): held collapsed after every mixer update. */
+  private readonly severed: Bone[] = [];
+  private opacityNow = 1;
 
   constructor(
     rig: CharacterRig,
     source: Object3D,
     clips: Record<LocomotionState, AnimationClip>,
     tuning: LocomotionTuning = DEFAULT_LOCOMOTION_TUNING,
+    combatClips?: Record<CombatClip, AnimationClip>,
   ) {
     this.rig = rig;
     this.tuning = tuning;
@@ -115,6 +170,99 @@ export class CharacterView {
     }
     this.weights[LOCOMOTION_STATES.indexOf('idle')] = 1;
     this.actions.idle.setEffectiveWeight(1);
+    if (combatClips) {
+      for (const clip of COMBAT_CLIPS) {
+        const action = this.mixer.clipAction(combatClips[clip]);
+        if (rig.combatClips?.[clip].once) {
+          action.setLoop(LoopOnce, 1);
+          action.clampWhenFinished = true;
+        } else {
+          action.setLoop(LoopRepeat, Infinity);
+        }
+        action.enabled = false;
+        action.setEffectiveWeight(0);
+        action.play();
+        this.combatActions.push(action);
+      }
+    }
+  }
+
+  /**
+   * The current attack lasts `ms` (wind-up, active and recovery, from `ATTACK_STARTED`): fit its
+   * clip to that length.
+   */
+  setActionLength(ms: number): void {
+    const i = this.wantedIndex;
+    if (i < 0 || i === this.flinchIndex) return;
+    const action = this.combatActions[i]!;
+    action.setEffectiveTimeScale(fitRate(action.getClip().duration, ms));
+  }
+
+  /** A blow landed without a stagger: a short flinch over whatever is playing. */
+  flinch(): void {
+    if (this.flinchIndex < 0 || !this.combatActions.length) return;
+    this.flinchTime = 0;
+    const action = this.combatActions[this.flinchIndex]!;
+    action.reset();
+    action.enabled = true;
+  }
+
+  /** Hold the pose still for `ms` (hit-stop). */
+  hitStop(ms: number): void {
+    this.frozen = Math.max(this.frozen, ms / 1000);
+  }
+
+  /**
+   * Collapse a bone and everything skinned below it (a severed part, #40). Returns the bone's
+   * world position (into `out`), or null when the rig has no such bone.
+   */
+  sever(boneName: string, out: Vector3): Vector3 | null {
+    const name = PropertyBinding.sanitizeNodeName(boneName);
+    const bone = this.model.getObjectByName(name) ?? this.model.getObjectByName(boneName);
+    if (!bone || !(bone as Bone).isBone) return null;
+    if (!this.severed.includes(bone as Bone)) this.severed.push(bone as Bone);
+    this.model.updateMatrixWorld(true);
+    return bone.getWorldPosition(out);
+  }
+
+  /** Whether a bone has been severed. */
+  isSevered(boneName: string): boolean {
+    const name = PropertyBinding.sanitizeNodeName(boneName);
+    return this.severed.some((b) => b.name === name || b.name === boneName);
+  }
+
+  /** A bone's world position now (for wounds and where blood comes from), or null. */
+  boneWorldPosition(boneName: string, out: Vector3): Vector3 | null {
+    const name = PropertyBinding.sanitizeNodeName(boneName);
+    const bone = this.model.getObjectByName(name) ?? this.model.getObjectByName(boneName);
+    return bone ? bone.getWorldPosition(out) : null;
+  }
+
+  /**
+   * Fade the whole character (a non-graphic downed or death treatment, #40). Below 1 its
+   * materials draw transparent; the game's shader warm-up compiles that variant up front.
+   */
+  setOpacity(opacity: number): void {
+    const o = Math.max(0, Math.min(1, opacity));
+    if (o === this.opacityNow) return;
+    const crossed = (o < 1) !== (this.opacityNow < 1);
+    this.opacityNow = o;
+    this.model.visible = o > 0.001;
+    this.model.traverse((node) => {
+      if (!(node instanceof Mesh)) return;
+      const list = node.material as Material | Material[];
+      for (const m of Array.isArray(list) ? list : [list]) {
+        if (crossed) {
+          m.transparent = o < 1 || m.userData.fchTransparent === true;
+          m.needsUpdate = true;
+        }
+        m.opacity = o * ((m.userData.fchOpacity as number | undefined) ?? 1);
+      }
+    });
+  }
+
+  get opacity(): number {
+    return this.opacityNow;
   }
 
   /** Show a player's appearance (colours, face, modular parts, height and build). */
@@ -129,6 +277,12 @@ export class CharacterView {
   }
 
   update(input: LocomotionInput, dt: number): void {
+    // Hit-stop: the pose holds; weights and clips resume where they were.
+    if (this.frozen > 0) {
+      this.frozen -= dt;
+      dt = 0;
+    }
+    const layer = this.updateCombatLayer(input, dt);
     const airborne = input.mode === 'AIRBORNE';
     if (airborne && !this.wasAirborne) this.actions.jump.reset().play();
     this.wasAirborne = airborne;
@@ -153,7 +307,7 @@ export class CharacterView {
       // Only touch an action whose value changed: once a blend settles, a character standing or
       // moving steadily makes no calls into the mixer's setters at all.
       const action = this.actionList[i]!;
-      const weight = this.weights[i]!;
+      const weight = this.weights[i]! * layer;
       // An action at zero weight is switched off, so the mixer does no per-frame work for it
       // (three.js advances the time and weight of every enabled action, which allocates). It
       // comes back in step with the gait it blends into.
@@ -182,6 +336,57 @@ export class CharacterView {
       if (action.timeScale !== rate) action.setEffectiveTimeScale(rate);
     }
     this.mixer.update(dt);
+    for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
+  }
+
+  /**
+   * Drive the combat layer from this frame's action; returns the share of the pose left to
+   * locomotion (1 when no combat clip plays).
+   */
+  private updateCombatLayer(input: LocomotionInput, dt: number): number {
+    if (this.combatActions.length === 0) return 1;
+    const clip = combatClipFor(input.action ?? 'NONE');
+    const wanted = clip === null ? -1 : COMBAT_CLIPS.indexOf(clip);
+    if (wanted !== this.wantedIndex) {
+      this.wantedIndex = wanted;
+      if (wanted >= 0) {
+        if (this.combatIndex >= 0 && this.combatIndex !== wanted) {
+          const old = this.combatActions[this.combatIndex]!;
+          old.setEffectiveWeight(0);
+          old.enabled = false;
+        }
+        const action = this.combatActions[wanted]!;
+        action.reset();
+        action.setEffectiveTimeScale(1);
+        action.enabled = true;
+        this.combatIndex = wanted;
+      }
+    }
+    this.combatWeight = blendCombatWeight(this.combatWeight, wanted >= 0, dt);
+    if (this.combatIndex >= 0) {
+      const action = this.combatActions[this.combatIndex]!;
+      if (this.combatWeight === 0 && wanted < 0) {
+        action.setEffectiveWeight(0);
+        action.enabled = false;
+        this.combatIndex = -1;
+      } else if (action.getEffectiveWeight() !== this.combatWeight) {
+        action.setEffectiveWeight(this.combatWeight);
+      }
+    }
+    // A flinch shows only over locomotion, not over another combat clip.
+    let flinch = 0;
+    if (this.flinchTime < FLINCH_SECONDS) {
+      this.flinchTime += dt;
+      flinch = this.combatIndex < 0 ? flinchWeight(this.flinchTime) : 0;
+      const action = this.combatActions[this.flinchIndex]!;
+      if (this.flinchTime >= FLINCH_SECONDS) {
+        action.setEffectiveWeight(0);
+        action.enabled = false;
+      } else {
+        action.setEffectiveWeight(flinch);
+      }
+    }
+    return Math.max(0, 1 - this.combatWeight - flinch);
   }
 
   dispose(): void {

@@ -1,5 +1,6 @@
 import { DEFAULT_APPEARANCE, MAX_DISPLAY_NAME_LENGTH, sanitizeAppearance } from '@fch/protocol';
 import { presetAppearance } from '../characters/presets';
+import { IMPACT_EFFECT_LEVELS } from '../combat-fx/impact-feel';
 import { DEFAULT_QUALITY, QUALITY_LEVELS } from '../engine/quality';
 import { DEFAULT_SETTINGS, type Settings } from './app-store';
 
@@ -24,6 +25,10 @@ export function parseSettings(raw: string | null): Settings {
         typeof value.displayName === 'string'
           ? value.displayName.slice(0, MAX_DISPLAY_NAME_LENGTH)
           : DEFAULT_SETTINGS.displayName,
+      reduceGore: value.reduceGore === true,
+      impactEffects: (IMPACT_EFFECT_LEVELS as readonly unknown[]).includes(value.impactEffects)
+        ? (value.impactEffects as Settings['impactEffects'])
+        : DEFAULT_SETTINGS.impactEffects,
       ...parseLook(value),
     };
   } catch {

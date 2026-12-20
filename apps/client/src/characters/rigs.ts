@@ -1,5 +1,7 @@
 import type { BodyFrame } from '@fch/protocol';
+import type { SeverablePart } from '@fch/content';
 import type { RigAppearance } from './appearance';
+import type { CombatClip } from './combat-pose';
 import type { LocomotionState } from './locomotion';
 import type { PoseOffset } from './crouch-clip';
 import type { SurfaceSpec } from './surfaces';
@@ -30,6 +32,14 @@ export interface CharacterRig {
   /** Yaw (radians) that turns the model to face -Z like the sim's yaw 0. */
   facing: number;
   clips: Readonly<Record<LocomotionState, ClipSource>>;
+  /** Combat clips (#40), layered over locomotion while a combat action plays. */
+  combatClips?: Readonly<Record<CombatClip, ClipSource>>;
+  /**
+   * Bones that root each severable part (#40), as authored. A severed part's bone collapses to
+   * nothing (its skinned limb with it) and a severed piece flies off; a part with two sides lists
+   * both, and the hit picks one.
+   */
+  severBones?: Readonly<Record<SeverablePart, readonly string[]>>;
   /**
    * Where the clips come from when the model has none of its own: another GLB on a skeleton
    * with the same bone names, bound in the same pose. Its clips are retargeted onto this model
@@ -43,6 +53,8 @@ export interface CharacterRig {
     rest: string;
     /** Clips played in place (the sim moves the character), e.g. a jump with its own lift. */
     inPlace?: readonly string[];
+    /** Clips kept in place horizontally only: a roll keeps its dip, a death its fall (#40). */
+    groundedInPlace?: readonly string[];
   };
   /** How this rig shows a player's appearance. */
   appearance: RigAppearance;
@@ -71,11 +83,43 @@ const PLAYER_CLIPS: CharacterRig['clips'] = {
   fall: { clip: 'Jump', holdAt: 0.55 },
 };
 
+/** Guard up: both forearms raised in front of the face, elbows in (layered on Idle, #40). */
+const BLOCK: PoseOffset = {
+  bend: {
+    'UpperArm.L': { x: -1.15, y: 0, z: -0.35 },
+    'UpperArm.R': { x: -1.15, y: 0, z: 0.35 },
+    'LowerArm.L': { x: -1.5, y: 0, z: 0 },
+    'LowerArm.R': { x: -1.5, y: 0, z: 0 },
+    Abdomen: { x: 0.12, y: 0, z: 0 },
+  },
+};
+
+/**
+ * Combat on the same Quaternius pack (#40): fists for light attacks, the sword slash's big swing
+ * for heavy ones, its roll, hit reaction and death. Played over locomotion; see `combat-pose.ts`.
+ */
+const PLAYER_COMBAT_CLIPS: NonNullable<CharacterRig['combatClips']> = {
+  attackLight: { clip: 'Punch', once: true },
+  attackHeavy: { clip: 'SwordSlash', once: true },
+  block: { clip: 'Idle', pose: BLOCK },
+  dodge: { clip: 'Roll', once: true },
+  stagger: { clip: 'RecieveHit', once: true },
+  defeated: { clip: 'Death', once: true },
+  flinch: { clip: 'RecieveHit', once: true },
+};
+
+const PLAYER_SEVER_BONES: NonNullable<CharacterRig['severBones']> = {
+  HEAD: ['Head'],
+  ARM: ['UpperArm.L', 'UpperArm.R'],
+  LEG: ['LowerLeg.L', 'LowerLeg.R'],
+};
+
 const PLAYER_ANIMATIONS: NonNullable<CharacterRig['animations']> = {
   asset: 'models/player-animations',
   hip: 'Hips',
   rest: 'Idle',
   inPlace: ['Jump'],
+  groundedInPlace: ['Punch', 'SwordSlash', 'Roll', 'RecieveHit', 'Death'],
 };
 
 const skin: SurfaceSpec = {
@@ -228,6 +272,8 @@ export const MALE_RIG: CharacterRig = {
   scale: 0.968,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
+  combatClips: PLAYER_COMBAT_CLIPS,
+  severBones: PLAYER_SEVER_BONES,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
 };
@@ -243,6 +289,8 @@ export const FEMALE_RIG: CharacterRig = {
   scale: 0.979,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
+  combatClips: PLAYER_COMBAT_CLIPS,
+  severBones: PLAYER_SEVER_BONES,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
 };
