@@ -90,7 +90,10 @@ export class TerrainQueries {
     const grid = new Map<number, number[]>();
     const t = this.world.trees;
     for (let i = 0; i < t.x.length; i++) {
-      const key = treeKey(Math.floor((t.x[i] as number) / TREE_BUCKET), Math.floor((t.z[i] as number) / TREE_BUCKET));
+      const key = treeKey(
+        Math.floor((t.x[i] as number) / TREE_BUCKET),
+        Math.floor((t.z[i] as number) / TREE_BUCKET),
+      );
       let list = grid.get(key);
       if (!list) grid.set(key, (list = []));
       list.push(i);

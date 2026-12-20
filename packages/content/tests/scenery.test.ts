@@ -34,7 +34,8 @@ describe('tree species (bible → Forest composition)', () => {
   });
 
   it('gives conifers, hardwoods and snags different silhouettes', () => {
-    const forms = (k: string) => new Set(species.filter((s) => s.kind === k).map((s) => s.crown.form));
+    const forms = (k: string) =>
+      new Set(species.filter((s) => s.kind === k).map((s) => s.crown.form));
     const conifer = forms('CONIFER');
     const hardwood = forms('HARDWOOD');
     expect([...conifer].some((f) => hardwood.has(f))).toBe(false);
@@ -47,7 +48,9 @@ describe('tree species (bible → Forest composition)', () => {
 
   it('rejects a forest without enough of each kind, or green leaves on a hardwood', () => {
     const oak = species.find((s) => s.kind === 'HARDWOOD') as TreeSpeciesDef;
-    const v = checkTreeSpecies([{ ...oak, leafRetention: 0.9, colors: { ...oak.colors, foliage: '#00ff00' } }]);
+    const v = checkTreeSpecies([
+      { ...oak, leafRetention: 0.9, colors: { ...oak.colors, foliage: '#00ff00' } },
+    ]);
     const messages = v.map((x) => x.message).join('\n');
     expect(messages).toMatch(/at least 3 CONIFER/);
     expect(messages).toMatch(/only conifers have foliage/);
@@ -81,7 +84,7 @@ describe('zone vegetation', () => {
           .reduce((a, t) => a + t.weight, 0);
       expect(weight('CONIFER'), zone.id).toBeGreaterThan(0);
       expect(weight('HARDWOOD'), zone.id).toBeGreaterThan(0);
-      if (zone.id === 'zone.whispering-pines') {
+      if (String(zone.id) === 'zone.whispering-pines') {
         expect(weight('CONIFER')).toBeGreaterThan(weight('HARDWOOD') + weight('SNAG'));
       }
     }
@@ -105,13 +108,18 @@ describe('points of interest and landmarks', () => {
   const parts = registry.all(PoiPartType);
 
   it('puts hollowed campsites in every ring, never repeating a variant (bible #16)', () => {
-    const camp = pois.find((p) => p.id === 'poi.hollowed-campsite');
+    const camp = pois.find((p) => String(p.id) === 'poi.hollowed-campsite');
     expect(camp?.zones.length).toBe(zones.length);
     expect(camp?.minPerRing).toBeGreaterThanOrEqual(1);
     expect(camp?.uniqueVariants).toBe(true);
-    expect(camp?.parts.slots.map((s) => s.slot).sort()).toEqual(
-      ['BELONGINGS', 'LOOT', 'LORE', 'OCCUPANT', 'SCARE', 'SHELTER'],
-    );
+    expect(camp?.parts.slots.map((s) => s.slot).sort()).toEqual([
+      'BELONGINGS',
+      'LOOT',
+      'LORE',
+      'OCCUPANT',
+      'SCARE',
+      'SHELTER',
+    ]);
   });
 
   it('has parts for every required slot of every kind, in every ring it appears in', () => {

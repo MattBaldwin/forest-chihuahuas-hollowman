@@ -55,9 +55,7 @@ function clearance(p: WorldPrimitive, x: number, z: number): number {
   const dz = qx / len;
   const half = p.shape.halfHeight;
   const t = Math.max(-half, Math.min(half, (x - p.position.x) * dx + (z - p.position.z) * dz));
-  return (
-    Math.hypot(x - (p.position.x + dx * t), z - (p.position.z + dz * t)) - p.shape.radius
-  );
+  return Math.hypot(x - (p.position.x + dx * t), z - (p.position.z + dz * t)) - p.shape.radius;
 }
 
 describe('scenery placement', () => {
@@ -95,8 +93,7 @@ describe('scenery placement', () => {
         const zone = zoneById.get(layout.id) as ZoneDef;
         const m = perRing.get(layout.ring)!;
         const count = [...m.values()].reduce((a, b) => a + b, 0);
-        const area =
-          Math.PI * (layout.outerRadius ** 2 - layout.innerRadius ** 2) * 1e-4;
+        const area = Math.PI * (layout.outerRadius ** 2 - layout.innerRadius ** 2) * 1e-4;
         // Water, trails, sites and the clearing take some ground; the rest is at density.
         const perHa = count / area;
         expect(perHa, `${seed} ${layout.id}`).toBeGreaterThan(zone.vegetation.treeDensity * 0.7);
@@ -173,9 +170,10 @@ describe('scenery placement', () => {
           const x = a.x + ((b.x - a.x) * s) / len;
           const z = a.z + ((b.z - a.z) * s) / len;
           for (const p of around) {
-            expect(clearance(p, x, z), `trail ${trail.id} at ${x.toFixed(1)},${z.toFixed(1)}`).toBeGreaterThan(
-              trail.halfWidth + TRAIL_MARGIN - 1e-6,
-            );
+            expect(
+              clearance(p, x, z),
+              `trail ${trail.id} at ${x.toFixed(1)},${z.toFixed(1)}`,
+            ).toBeGreaterThan(trail.halfWidth + TRAIL_MARGIN - 1e-6);
           }
         }
       }
@@ -204,13 +202,16 @@ describe('scenery placement', () => {
     for (const seed of ['scenery-a', 'scenery-b', 'scenery-c']) {
       const w = world(seed);
       const q = new TerrainQueries(w);
-      const expected = content.landmarks.flatMap((l) => Array.from({ length: l.count }, () => l.id));
+      const expected = content.landmarks.flatMap((l) =>
+        Array.from({ length: l.count }, () => l.id),
+      );
       expect(w.landmarks.map((l) => l.landmark).sort()).toEqual([...expected].sort());
       for (const site of w.landmarks) {
         const def = content.landmarks.find((l) => l.id === site.landmark)!;
         const zone = w.zones[site.ring - 1]!;
         expect(def.zones).toContain(zone.id);
-        const t = (Math.hypot(site.x, site.z) - zone.innerRadius) / (zone.outerRadius - zone.innerRadius);
+        const t =
+          (Math.hypot(site.x, site.z) - zone.innerRadius) / (zone.outerRadius - zone.innerRadius);
         expect(t).toBeGreaterThanOrEqual(def.band[0] - 1e-9);
         expect(t).toBeLessThanOrEqual(def.band[1] + 1e-9);
         expect(q.trailDistance(site.x, site.z)).toBeGreaterThan(site.radius);
@@ -243,7 +244,9 @@ describe('scenery placement', () => {
         }
       }
       for (const zone of w.zones) {
-        const camps = w.pois.filter((p) => p.ring === zone.ring && p.poi === 'poi.hollowed-campsite');
+        const camps = w.pois.filter(
+          (p) => p.ring === zone.ring && p.poi === 'poi.hollowed-campsite',
+        );
         expect(camps.length, `${seed} ring ${zone.ring}`).toBeGreaterThanOrEqual(1);
       }
     }
@@ -295,7 +298,8 @@ describe('Poisson-disc sampling', () => {
     let closest = Infinity;
     for (let i = 0; i < pts.x.length; i += 7) {
       for (let j = 0; j < pts.x.length; j++) {
-        if (i !== j) closest = Math.min(closest, Math.hypot(pts.x[i]! - pts.x[j]!, pts.z[i]! - pts.z[j]!));
+        if (i !== j)
+          closest = Math.min(closest, Math.hypot(pts.x[i]! - pts.x[j]!, pts.z[i]! - pts.z[j]!));
       }
     }
     expect(closest).toBeGreaterThanOrEqual(spacing - 1e-9);

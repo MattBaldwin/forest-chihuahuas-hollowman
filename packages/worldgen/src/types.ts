@@ -52,7 +52,15 @@ export type PoiSpec = Pick<
 /** The `poi-part` fields worldgen reads. */
 export type PoiPartSpec = Pick<
   PoiPartDef,
-  'groups' | 'slot' | 'weight' | 'rings' | 'placement' | 'distance' | 'blocker' | 'hooks' | 'lootRolls'
+  | 'groups'
+  | 'slot'
+  | 'weight'
+  | 'rings'
+  | 'placement'
+  | 'distance'
+  | 'blocker'
+  | 'hooks'
+  | 'lootRolls'
 > & { id: string };
 /** The `landmark` fields worldgen reads. */
 export type LandmarkSpec = Pick<

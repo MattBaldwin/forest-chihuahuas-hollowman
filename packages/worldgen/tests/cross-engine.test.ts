@@ -67,8 +67,7 @@ describe('worldgen across engines', () => {
       expect(inWorker).toEqual(node);
       // Trees, rocks and sites too: the client builds its prediction colliders from them.
       const sceneryInPage = await page.evaluate(
-        (seeds) =>
-          (globalThis as unknown as { scenery: (s: string[]) => string[] }).scenery(seeds),
+        (seeds) => (globalThis as unknown as { scenery: (s: string[]) => string[] }).scenery(seeds),
         SCENERY_SEEDS,
       );
       const sceneryInWorker = await page.evaluate(

@@ -101,6 +101,7 @@ describe('shots', () => {
       'hollowman',
       'flashlight',
       'hollowmanClose',
+      'forest',
     ]);
   });
 });

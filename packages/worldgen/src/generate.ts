@@ -21,7 +21,6 @@ import {
   type Log,
   type PoiPartSpec,
   type PoiSpec,
-  type Trail,
   type TreeSet,
   type TreeSpeciesSpec,
   type TerrainFeature,
@@ -152,7 +151,10 @@ function logBlocksTrail(log: Log, trails: SegmentGrid): boolean {
   const ez = (detSin(log.yaw) * log.length) / 2;
   for (let i = 0; i <= 6; i++) {
     const t = i / 3 - 1;
-    if (trails.distance(log.x + ex * t, log.z + ez * t) < TRAIL_HALF_WIDTH + TRAIL_MARGIN + log.radius) {
+    if (
+      trails.distance(log.x + ex * t, log.z + ez * t) <
+      TRAIL_HALF_WIDTH + TRAIL_MARGIN + log.radius
+    ) {
       return true;
     }
   }
@@ -194,7 +196,11 @@ export function treeCollider(trees: TreeSet, i: number): WorldPrimitive {
   const h = (trees.height[i] as number) * TRUNK_COLLIDER_HEIGHT;
   return {
     shape: { type: 'CYLINDER', halfHeight: h / 2, radius: trees.radius[i] as number },
-    position: { x: trees.x[i] as number, y: (trees.y[i] as number) + h / 2, z: trees.z[i] as number },
+    position: {
+      x: trees.x[i] as number,
+      y: (trees.y[i] as number) + h / 2,
+      z: trees.z[i] as number,
+    },
     rotation: { x: 0, y: 0, z: 0, w: 1 },
   };
 }

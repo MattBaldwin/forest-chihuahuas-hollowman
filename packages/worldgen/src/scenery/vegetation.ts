@@ -96,7 +96,8 @@ function choose<T extends { wetland: number }>(
   let total = 0;
   const weights: number[] = [];
   for (const o of options) {
-    let w = o.weight * (0.25 + 1.5 * (0.5 + 0.5 * o.stand.fbm(x / STAND_SCALE, z / STAND_SCALE, 2)));
+    let w =
+      o.weight * (0.25 + 1.5 * (0.5 + 0.5 * o.stand.fbm(x / STAND_SCALE, z / STAND_SCALE, 2)));
     if (wet) w *= o.def.wetland;
     if (inWater && o.def.wetland < WADER) w = 0;
     if (!(w > 0)) w = 0;
