@@ -57,6 +57,12 @@ export function routePath(route: Route): string {
   }
 }
 
+/**
+ * The page's query string when it loaded. Navigating between routes drops the query string, so
+ * options read when a game starts (the network simulator's `?lag=`) come from here.
+ */
+export const INITIAL_SEARCH: string = globalThis.location?.search ?? '';
+
 /** Push a route onto browser history without reloading. */
 export function navigate(route: Route, replace = false): void {
   const path = pagePath(routePath(route));

@@ -16,15 +16,21 @@ export interface NetworkConditions {
   latencyMs: number;
   /** Extra random one-way delay in [0, jitterMs]. */
   jitterMs: number;
-  /** Probability in [0, 1] that an INPUT or SNAPSHOT message is dropped. */
+  /** Probability in [0, 1] that an INPUT or SNAPSHOT message (or an ACK) is dropped. */
   loss: number;
+  /**
+   * Apply the conditions to the raw messages inside the multiplayer transport, below the snapshot
+   * decoder (`?netsim=wire`), so the delta and acknowledgement chain sees the loss and the delay
+   * (ADR 0027). Otherwise they apply to decoded messages, around any transport.
+   */
+  wire?: boolean;
 }
 
 export const NO_NETWORK_CONDITIONS: NetworkConditions = { latencyMs: 0, jitterMs: 0, loss: 0 };
 
 /**
- * Read `?lag=150&jitter=20&loss=0.05` (ms, ms, 0..1). Returns null when none are set, so the
- * simulator is skipped entirely.
+ * Read `?lag=150&jitter=20&loss=0.05` (ms, ms, 0..1), and `&netsim=wire` for the wire layer.
+ * Returns null when none of lag, jitter and loss are set, so the simulator is skipped entirely.
  */
 export function parseNetworkConditions(search: string): NetworkConditions | null {
   const params = new URLSearchParams(search);
@@ -33,7 +39,13 @@ export function parseNetworkConditions(search: string): NetworkConditions | null
     const v = Number(params.get(key));
     return Number.isFinite(v) ? Math.min(Math.max(v, 0), max) : 0;
   };
-  return { latencyMs: num('lag', 5000), jitterMs: num('jitter', 2000), loss: num('loss', 1) };
+  const conditions: NetworkConditions = {
+    latencyMs: num('lag', 5000),
+    jitterMs: num('jitter', 2000),
+    loss: num('loss', 1),
+  };
+  if (params.get('netsim') === 'wire') conditions.wire = true;
+  return conditions;
 }
 
 export interface SimulatorClock {
@@ -42,7 +54,7 @@ export interface SimulatorClock {
   random(): number;
 }
 
-const browserClock: SimulatorClock = {
+export const browserClock: SimulatorClock = {
   now: () => performance.now(),
   schedule: (fn, delay) => void setTimeout(fn, delay),
   // Client-only dev tooling: not part of the deterministic sim.
@@ -54,7 +66,7 @@ const browserClock: SimulatorClock = {
  * reordered (WebSockets run over TCP, so jitter shows up as bunching, not reordering).
  * Only messages marked `droppable` can be lost; the rest model TCP's reliable delivery.
  */
-class Link {
+export class NetworkLink {
   private lastDelivery = 0;
   private readonly conditions: NetworkConditions;
   private readonly clock: SimulatorClock;
@@ -77,8 +89,8 @@ class Link {
 /** Wraps a transport and degrades it: latency, jitter and loss in both directions. */
 export class SimulatedNetworkTransport implements GameTransport {
   private readonly inner: GameTransport;
-  private readonly up: Link;
-  private readonly down: Link;
+  private readonly up: NetworkLink;
+  private readonly down: NetworkLink;
   private readonly snapshots = new Emitter<SnapshotMessage>();
   private readonly events = new Emitter<EventsMessage>();
   private readonly intentResults = new Emitter<IntentResultMessage>();
@@ -94,8 +106,8 @@ export class SimulatedNetworkTransport implements GameTransport {
     clock: SimulatorClock = browserClock,
   ) {
     this.inner = inner;
-    this.up = new Link(conditions, clock);
-    this.down = new Link(conditions, clock);
+    this.up = new NetworkLink(conditions, clock);
+    this.down = new NetworkLink(conditions, clock);
     const relay =
       <T>(emitter: Emitter<T>, droppable: boolean) =>
       (message: T) =>

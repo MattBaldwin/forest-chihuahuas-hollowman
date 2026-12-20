@@ -186,13 +186,16 @@ its own (backoff up to every 5 s). The server keeps your character, idle, for 3 
 back: the tab keeps a reconnection token in `sessionStorage`. After 3 minutes the character is
 removed and the menu says the seat has expired. **Menu** leaves the game for good at once.
 
-**Network simulator (dev builds only).** Add `?lag=150&jitter=30&loss=0.05` to the URL to add
-latency and jitter to the connection:
+**Network simulator (dev and end-to-end test builds only).** Add `?lag=150&jitter=30&loss=0.05`
+to the URL to add latency and jitter to the connection:
 
 - `lag` is the round trip in ms.
 - `jitter` is extra one-way ms.
 - `loss` is the 0–1 drop chance for inputs and snapshots. Other messages are delayed but never
   dropped, like TCP.
+- `netsim=wire` (multiplayer) applies them to the raw messages inside the transport, below the
+  snapshot decoder, so lost snapshots and acknowledgements reach the delta chain (ADR 0027).
+  Without it they apply to decoded messages.
 
 It works for single player too.
 

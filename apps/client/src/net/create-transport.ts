@@ -7,6 +7,8 @@ import {
 } from '@fch/protocol';
 import { appearancePresets } from '@fch/content';
 import { gameContent } from '../content';
+import { DEBUG_HANDLES } from '../debug';
+import { INITIAL_SEARCH } from '../router';
 import { worldForSeed } from '../world';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
@@ -84,18 +86,21 @@ export interface TransportChoice {
 }
 
 /**
- * Pick the transport for a launch. In dev builds, `?lag=&jitter=&loss=` wraps it in the network
- * simulator, and the interpolation delay grows by the jitter so remote motion stays smooth.
+ * Pick the transport for a launch. In dev and end-to-end test builds (`DEBUG_HANDLES`, never a
+ * deployed build), `?lag=&jitter=&loss=` adds the network simulator: around the transport, or
+ * with `&netsim=wire` inside the multiplayer transport, below the snapshot decoder. The
+ * interpolation delay grows by the jitter so remote motion stays smooth.
  * Transports load on demand, so the menu bundle carries neither the Colyseus SDK nor the sim.
  */
 export async function createTransport(
   launch: GameLaunch,
   player: PlayerProfile,
-  search = globalThis.location?.search ?? '',
-  dev = import.meta.env.DEV,
+  search = INITIAL_SEARCH,
+  dev = DEBUG_HANDLES,
 ): Promise<TransportChoice> {
   let transport: GameTransport;
   let delay: number;
+  const conditions = dev ? parseNetworkConditions(search) : null;
   if (launch.mode === 'MULTIPLAYER') {
     const { ColyseusTransport } = await import('./colyseus-transport');
     transport = new ColyseusTransport({
@@ -107,6 +112,7 @@ export async function createTransport(
           : launch.host
             ? { host: true }
             : { host: false, code: launch.code },
+      ...(conditions?.wire ? { network: conditions } : {}),
     });
     delay = INTERPOLATION_DELAY_MS;
   } else {
@@ -129,9 +135,11 @@ export async function createTransport(
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);
     delay = TICK_MS;
   }
-  const conditions = dev ? parseNetworkConditions(search) : null;
   if (conditions) {
-    transport = new SimulatedNetworkTransport(transport, conditions);
+    // Single player has no wire: its conditions always apply around the transport.
+    if (!(conditions.wire && launch.mode === 'MULTIPLAYER')) {
+      transport = new SimulatedNetworkTransport(transport, conditions);
+    }
     delay += conditions.jitterMs;
   }
   return { transport, interpolationDelayMs: delay };

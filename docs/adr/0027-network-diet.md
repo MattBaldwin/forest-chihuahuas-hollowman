@@ -170,9 +170,12 @@ player flags; item count. Only the fields in the entity's shape are written.
   `tools/perf/tests/net-budget.test.ts` checks #159's limits in `pnpm test`.
 - The server's CPU cost per client is one encode per tick over the frame quantized once. The
   decoder costs the client about what msgpack decoding did.
-- The dev network simulator (`?lag=`) wraps the transport above the decoder. Its loss and delay
-  apply to decoded messages, and acks reflect real arrival. The packet-loss, ack-loss and
-  reconnect cases of the wire format are covered by the property tests in
-  `packages/protocol/tests/wire.test.ts` instead.
+- The network simulator (`?lag=&jitter=&loss=`) works in dev and end-to-end builds
+  (`DEBUG_HANDLES`), never in a deployed one. `&netsim=wire` moves it inside the Colyseus
+  transport, below the decoder: raw snapshots, inputs and acks are delayed and can be lost, so the
+  delta and ack chain sees real loss. The e2e spec `multiplayer-latency.spec.ts` runs two clients
+  at 150 ms (jitter 20 ms, 5% loss) through it, with movement and a reconnect, and checks that
+  each player's view of the other converges. The property tests in
+  `packages/protocol/tests/wire.test.ts` cover the same cases exhaustively at the codec level.
 - `apps/server/src/rooms/snapshot-encoder.ts` (`FullSnapshotEncoder`, ADR 0004) is gone.
   `fullSnapshotMessage` stays as the reference full form for tests and measurements.

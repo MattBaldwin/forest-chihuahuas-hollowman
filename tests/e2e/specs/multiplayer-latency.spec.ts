@@ -1,0 +1,125 @@
+import { expect, test, type Page } from '@playwright/test';
+import { hostGame, openPlayer, playersInWorld } from '../support/players';
+
+/**
+ * #159: the two-client game at 150 ms round trip, with jitter and loss on the wire below the
+ * snapshot decoder (`?netsim=wire`, end-to-end builds only), so the delta and acknowledgement
+ * chain (ADR 0027) is lossy and late. Each player's view of the other must converge on where
+ * that player really is, before and after a reconnect.
+ */
+const NET = '?lag=150&jitter=20&loss=0.05&netsim=wire';
+
+interface Position {
+  x: number;
+  z: number;
+}
+
+/** Where `name` is in this page's world: the local player's own view, or a remote one. */
+function positionOf(page: Page, name: string): Promise<Position | null> {
+  return page.evaluate((who) => {
+    interface DevSession {
+      mirror: {
+        ids(): Iterable<number>;
+        get(id: number): { player?: { displayName: string } } | undefined;
+      };
+      transform(id: number): { x: number; z: number } | undefined;
+    }
+    const session = (window as unknown as { __FCH_SESSION__?: DevSession }).__FCH_SESSION__;
+    if (!session) return null;
+    for (const id of session.mirror.ids()) {
+      if (session.mirror.get(id)?.player?.displayName !== who) continue;
+      const t = session.transform(id);
+      return t ? { x: t.x, z: t.z } : null;
+    }
+    return null;
+  }, name);
+}
+
+/** How far `name` is, on this page, from `from`. */
+async function distanceFrom(page: Page, name: string, from: Position): Promise<number> {
+  const p = await positionOf(page, name);
+  return p ? Math.hypot(p.x - from.x, p.z - from.z) : 0;
+}
+
+/** Horizontal gap between where `mover` is on its own page and on `watcher`'s page. */
+async function gap(mover: Page, watcher: Page, name: string): Promise<number> {
+  const [own, seen] = await Promise.all([positionOf(mover, name), positionOf(watcher, name)]);
+  if (!own || !seen) return Infinity;
+  return Math.hypot(own.x - seen.x, own.z - seen.z);
+}
+
+/**
+ * Walk forward for `ms`. The game takes keys once the pointer is locked to its canvas: its own
+ * `pointerlockchange` handler (registered first) must have run before the key goes down.
+ */
+async function walk(page: Page, ms: number): Promise<void> {
+  const box = await page.locator('canvas').first().boundingBox();
+  if (!box) throw new Error('no game canvas');
+  const locked = page.evaluate(
+    () =>
+      document.pointerLockElement !== null ||
+      new Promise<boolean>((resolve) =>
+        document.addEventListener('pointerlockchange', () => resolve(true), { once: true }),
+      ),
+  );
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  expect(await locked).toBe(true);
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(ms);
+  await page.keyboard.up('KeyW');
+}
+
+function reconnecting(page: Page): Promise<boolean | null> {
+  return page.evaluate(
+    () =>
+      (window as unknown as { __FCH_SESSION__?: { reconnecting: boolean } }).__FCH_SESSION__
+        ?.reconnecting ?? null,
+  );
+}
+
+test('two players at 150 ms with a lossy wire: movement converges, also after a reconnect', async ({
+  browser,
+}) => {
+  test.setTimeout(120_000); // two rendering pages on a software GPU, plus a reconnect
+  const ana = await openPlayer(browser, 'Ana', `/${NET}`);
+  const pages = [ana];
+  try {
+    const code = await hostGame(ana);
+    const bo = await openPlayer(browser, 'Bo', `/join/${code}${NET}`);
+    pages.push(bo);
+    await bo.getByTestId('join-submit').click();
+    await expect(bo.getByTestId('lobby-player')).toHaveCount(2);
+    await bo.getByTestId('lobby-ready').click();
+    await expect(ana.getByTestId('lobby-start')).toBeEnabled();
+    await ana.getByTestId('lobby-start').click();
+    for (const page of [ana, bo]) {
+      await expect(page.getByTestId('game-hud')).toBeVisible();
+      await expect.poll(() => playersInWorld(page)).toEqual(['Ana', 'Bo']);
+    }
+
+    // Bo walks; Ana's view of Bo catches up with where Bo is.
+    const start = await positionOf(bo, 'Bo');
+    expect(start).not.toBeNull();
+    await walk(bo, 2000);
+    await expect.poll(() => distanceFrom(bo, 'Bo', start!)).toBeGreaterThan(1);
+    await expect.poll(() => gap(bo, ana, 'Bo'), { timeout: 10_000 }).toBeLessThan(0.25);
+    // And Bo sees Ana where Ana is.
+    await expect.poll(() => gap(ana, bo, 'Ana'), { timeout: 10_000 }).toBeLessThan(0.25);
+
+    // Bo's connection drops and comes back: a new keyframe and roster, then the same game.
+    await bo.context().setOffline(true);
+    await expect.poll(() => reconnecting(bo)).toBe(true);
+    await bo.waitForTimeout(1500);
+    await bo.context().setOffline(false);
+    await expect.poll(() => reconnecting(bo), { timeout: 20_000 }).toBe(false);
+    await expect.poll(() => playersInWorld(bo)).toEqual(['Ana', 'Bo']);
+
+    const before = await positionOf(bo, 'Bo');
+    await walk(bo, 2000);
+    await expect.poll(() => distanceFrom(bo, 'Bo', before!)).toBeGreaterThan(1);
+    await expect.poll(() => gap(bo, ana, 'Bo'), { timeout: 10_000 }).toBeLessThan(0.25);
+    await expect.poll(() => gap(ana, bo, 'Ana'), { timeout: 10_000 }).toBeLessThan(0.25);
+  } finally {
+    await Promise.all(pages.map((page) => page.context().close()));
+  }
+});

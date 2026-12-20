@@ -443,6 +443,15 @@ describe('transport selection', () => {
     );
     expect(mp.transport).toBeInstanceOf(SimulatedNetworkTransport);
     expect(mp.interpolationDelayMs).toBe(130);
+    const wire = await createTransport(
+      { mode: 'MULTIPLAYER', host: true },
+      ME,
+      '?lag=100&jitter=30&netsim=wire',
+      true,
+    );
+    // Below the decoder: the multiplayer transport simulates its own wire.
+    expect(wire.transport).toBeInstanceOf(ColyseusTransport);
+    expect(wire.interpolationDelayMs).toBe(130);
     const prod = await createTransport({ mode: 'MULTIPLAYER', host: true }, ME, '?lag=100', false);
     expect(prod.transport).toBeInstanceOf(ColyseusTransport);
     expect(prod.interpolationDelayMs).toBe(100);

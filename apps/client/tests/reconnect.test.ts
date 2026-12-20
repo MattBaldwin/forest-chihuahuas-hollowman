@@ -235,6 +235,91 @@ describe('ColyseusTransport snapshots', () => {
   });
 });
 
+describe('ColyseusTransport simulated wire (?netsim=wire)', () => {
+  it('delays and drops raw snapshots below the decoder, and the delta chain survives', async () => {
+    vi.useFakeTimers();
+    const due: { at: number; fn: () => void }[] = [];
+    let now = 0;
+    let drop = false;
+    const clock = {
+      now: () => now,
+      schedule: (fn: () => void, delayMs: number) => due.push({ at: now + delayMs, fn }),
+      random: () => (drop ? 0 : 0.99),
+    };
+    const advance = (ms: number) => {
+      now += ms;
+      for (const d of due.filter((d) => d.at <= now)) d.fn();
+      due.splice(0, due.length, ...due.filter((d) => d.at > now));
+    };
+    const room = new FakeRoom();
+    const transport = new ColyseusTransport({
+      serverUrl: 'http://server',
+      request: { host: true },
+      displayName: 'Me',
+      network: { latencyMs: 100, jitterMs: 0, loss: 0.5 },
+      networkClock: clock,
+      fetch: (async () =>
+        new Response(JSON.stringify({ code: 'ABCDEF', reservation: {} }))) as typeof fetch,
+      client: {
+        consumeSeatReservation: async () => room as never,
+        reconnect: async () => room as never,
+      },
+    });
+    const got: number[] = [];
+    transport.onSnapshot((m) => got.push(m.tick));
+    const welcome = transport.connect();
+    await vi.waitFor(() => expect(room.reconnection.minUptime).toBe(0));
+    room.deliver('WELCOME', WELCOME);
+    await welcome;
+    const stream = new SnapshotStream({ viewer: 1 });
+    const roster = new RosterTracker();
+    const world = (tick: number) => ({
+      tick,
+      timeMs: tick * TICK_MS,
+      phase: 'DAY' as const,
+      entities: {
+        1: {
+          kind: 'PLAYER' as const,
+          transform: { x: tick, y: 0, z: 0, yaw: 0 },
+          velocity: { x: 20, y: 0, z: 0 },
+          player: {
+            playerId: 'me',
+            displayName: 'Me',
+            appearance: DEFAULT_APPEARANCE,
+            pitch: 0,
+            grounded: true,
+            movement: 'WALK' as const,
+            connected: true,
+            stamina: 100,
+          },
+        },
+      },
+    });
+    const serverSend = (tick: number) => {
+      const diff = roster.update(world(tick));
+      if (diff) room.deliver('ROSTER', diff);
+      room.deliver('SNAPSHOT', stream.encode(wireFrame(world(tick)), tick));
+    };
+    serverSend(1);
+    expect(got).toEqual([]); // still on the wire
+    advance(50);
+    expect(got).toEqual([1]);
+    vi.advanceTimersByTime(TICK_MS); // no input carried the ack, so it goes on its own...
+    expect(room.sent.find(([type]) => type === 'ACK')).toBeUndefined();
+    advance(50); // ...after half the round trip
+    const ack = room.sent.find(([type]) => type === 'ACK');
+    expect(ack?.[1]).toEqual({ type: 'ACK', tick: 1 });
+    stream.ack(1);
+    drop = true;
+    serverSend(2); // lost on the wire
+    drop = false;
+    serverSend(3); // a delta against tick 1, which the client has
+    advance(50);
+    expect(got).toEqual([1, 3]);
+    transport.disconnect();
+  });
+});
+
 describe('ColyseusTransport reconnection', () => {
   it('retries for the whole window, holds inputs, and reports the reconnect', async () => {
     const room = new FakeRoom();
