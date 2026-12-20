@@ -1,16 +1,19 @@
 /**
  * Render the prototype demo video (#132): `pnpm demo:video`.
  *
- * 1. Synthesize the sounds and mix them with ffmpeg (`audio`).
+ * 1. Mix the sounds with ffmpeg (`audio`): the recorded library by default (#138), or the old
+ *    synthesized placeholders with `--sound=synth`.
  * 2. Start the game server and the client dev server (the look-dev director is dev-only).
  * 3. Capture every frame offline (`frames`), then the vertical cut's frames (`vertical`).
  * 4. Encode both videos with ffmpeg (`encode`).
  *
- * Options: `--steps=audio,frames,vertical,encode` (default: all; add `clean` to start over), `--out=<dir>` (default
+ * Options: `--steps=audio,frames,vertical,encode` (default: all; add `clean` to start over),
+ * `--sound=recorded|synth` (default `recorded`), `--out=<dir>` (default
  * `tools/demo-video/out`). Frames already captured are kept, so a rerun resumes; delete the
  * output folder to render from scratch. Needs ffmpeg with libx264 on the PATH (or `FFMPEG`).
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +30,7 @@ import {
 import { captureBuilder, captureLobby, captureLookdev, frameRange, lookdevFrames } from './capture';
 import { encodeWav } from './dsp';
 import { mixArgs } from './mix';
+import { parseSoundSource, RECORDED, recordedPath, type SoundSource } from './recorded';
 import { renderSound } from './sounds';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -114,17 +118,34 @@ async function startServers(): Promise<ChildProcess[]> {
   return children;
 }
 
-async function renderAudio(out: string): Promise<string> {
-  const dir = join(out, 'audio');
-  await mkdir(dir, { recursive: true });
+async function renderAudio(out: string, source: SoundSource): Promise<string> {
   const ids = [...new Set(AUDIO.map((c) => c.sound))] as SoundId[];
-  const wavFor = (id: SoundId) => join(dir, `${id}.wav`);
-  for (const id of ids) {
-    await writeFile(wavFor(id), encodeWav(renderSound(id)));
-    console.log(`  sound: ${id}`);
-  }
   const mix = join(out, 'mix.wav');
-  ffmpeg(mixArgs(AUDIO, wavFor, DEMO_DURATION, mix));
+  if (source === 'recorded') {
+    for (const id of ids) {
+      const file = recordedPath(repoRoot, id);
+      if (!existsSync(file)) throw new Error(`demo video: ${file} is missing (pnpm audio:build)`);
+      console.log(`  sound: ${id} ← ${RECORDED[id].name}`);
+    }
+    ffmpeg(
+      mixArgs(
+        AUDIO,
+        (id) => recordedPath(repoRoot, id),
+        DEMO_DURATION,
+        mix,
+        (id) => RECORDED[id].loop,
+      ),
+    );
+  } else {
+    const dir = join(out, 'audio');
+    await mkdir(dir, { recursive: true });
+    const wavFor = (id: SoundId) => join(dir, `${id}.wav`);
+    for (const id of ids) {
+      await writeFile(wavFor(id), encodeWav(renderSound(id)));
+      console.log(`  sound: ${id} (synthesized)`);
+    }
+    ffmpeg(mixArgs(AUDIO, wavFor, DEMO_DURATION, mix));
+  }
   console.log(`  mix: ${mix}`);
   return mix;
 }
@@ -245,8 +266,9 @@ async function main(): Promise<void> {
   if (steps.has('clean')) await rm(out, { recursive: true, force: true });
   await mkdir(out, { recursive: true });
   if (steps.has('audio')) {
-    console.log('Synthesizing and mixing sound…');
-    await renderAudio(out);
+    const source = parseSoundSource(arg('sound'));
+    console.log(`Mixing sound (${source})…`);
+    await renderAudio(out, source);
   }
   if (steps.has('frames') || steps.has('vertical')) await captureFrames(out, steps);
   if (steps.has('encode')) {

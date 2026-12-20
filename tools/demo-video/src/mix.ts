@@ -10,19 +10,29 @@ export const LIMIT = 0.89;
 const fmt = (n: number) => Number(n.toFixed(4)).toString();
 
 /**
- * ffmpeg arguments (without the binary) that read one WAV per cue (`wavFor(sound)`) and write
- * a `duration`-second mix to `out`.
+ * ffmpeg arguments (without the binary) that read one audio file per cue (`wavFor(sound)`) and
+ * write a `duration`-second mix to `out`. Sounds for which `loops(sound)` is true are seamless
+ * loops and repeat for as long as their cue needs.
  */
 export function mixArgs(
   cues: readonly SoundCue[],
   wavFor: (sound: SoundId) => string,
   duration: number,
   out: string,
+  loops: (sound: SoundId) => boolean = () => false,
 ): string[] {
   const args = ['-y', '-hide_banner', '-loglevel', 'error'];
-  for (const cue of cues) args.push('-i', wavFor(cue.sound));
+  for (const cue of cues) {
+    if (loops(cue.sound)) args.push('-stream_loop', '-1');
+    args.push('-i', wavFor(cue.sound));
+  }
   const chains = cues.map((cue, i) => {
-    const filters = [`atrim=0:${fmt(cue.duration)}`, 'asetpts=PTS-STARTPTS'];
+    const filters = [
+      'aresample=48000',
+      'aformat=channel_layouts=stereo',
+      `atrim=0:${fmt(cue.duration)}`,
+      'asetpts=PTS-STARTPTS',
+    ];
     if (cue.fadeIn > 0) filters.push(`afade=t=in:st=0:d=${fmt(cue.fadeIn)}`);
     if (cue.fadeOut > 0)
       filters.push(`afade=t=out:st=${fmt(cue.duration - cue.fadeOut)}:d=${fmt(cue.fadeOut)}`);
