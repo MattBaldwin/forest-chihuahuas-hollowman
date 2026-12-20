@@ -840,11 +840,11 @@ export interface SculptOptions {
 export const DEFAULT_SCULPT: SculptOptions = {
   resolution: 100,
   blur: 2.4,
-  triangles: 2500,
+  triangles: 2150,
   relax: 8,
   splitAngle: 4,
   splitPasses: 3,
-  splitTolerance: 0.0018,
+  splitTolerance: 0.0016,
   stiffness: 0.5,
   passes: [300, 60, 25],
 };

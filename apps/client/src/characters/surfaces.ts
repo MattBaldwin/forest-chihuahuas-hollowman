@@ -10,14 +10,13 @@
  *   adds a wrapped, red-shifted diffuse falloff (a cheap subsurface look), so faces don't look
  *   like plastic under firelight.
  * - `hair` uses the hair-flow coordinates the asset build gives hair pieces: strands run from the
- *   crown down. Its second UV set's u is a hairline fade: toward an open edge the hair thins out
- *   through its strands. Shell layers (`hairShell`, second UV set = layer) alpha-test against
- *   strand height, so facial hair breaks into strands at its edges. Scalp hair is drawn with
- *   cards (`hairCard`, second UV set = along 0..1 root to tip, across -1..1): each card thins
- *   toward its edges and tip, each strand ending at its own length (one clump of the card map
- *   per card, with coverage-preserving mip scales). Alpha-to-coverage softens every
- *   alpha-tested edge under multisampling. All hair kinds add Kajiya-Kay strand
- *   highlights (a sharp light band and a broad hair-tinted one) along the strand direction.
+ *   crown down. Its second UV set's u is an edge fade: toward an open edge the hair is cut back
+ *   to a clean, antialiased edge. Scalp hair (an opaque mass with sculpted locks over it) is
+ *   stylized: the strand map only paints soft streaks into it. Shell layers (`hairShell`,
+ *   second UV set = layer) alpha-test against strand height, so facial hair breaks into strands
+ *   at its edges. Alpha-to-coverage antialiases every alpha-tested edge under multisampling.
+ *   All hair kinds add Kajiya-Kay strand highlights (a sharp light band and a broad
+ *   hair-tinted one) along the strand direction, and a soft rim of each light.
  * - `stubble` is a see-through layer whose opacity follows short strands.
  * - `brow` is a see-through card whose opacity follows its strands and a feather value (second UV
  *   set): dense along the middle, fading out at the edges and the tail, so brows read soft.
@@ -44,16 +43,8 @@ import {
   type Object3D,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
-import cardCoverage from './hair-card-coverage.generated.json';
 
-/**
- * The hair-card map's coverage-preserving alpha scale per mip level, and the alpha cutoff it
- * was computed for (`pnpm assets:character-textures` writes both with the map).
- */
-export const HAIR_CARD_COVERAGE: { cutoff: number; scales: readonly number[] } = cardCoverage;
-
-export type SurfaceKind =
-  'skin' | 'cloth' | 'hair' | 'hairShell' | 'hairCard' | 'stubble' | 'brow' | 'eye';
+export type SurfaceKind = 'skin' | 'cloth' | 'hair' | 'hairShell' | 'stubble' | 'brow' | 'eye';
 
 /** How one material of a rig is surfaced. */
 export interface SurfaceSpec {
@@ -87,7 +78,6 @@ varying vec3 vFchPos;
 varying vec3 vFchNormal;
 varying vec2 vFchUv;
 varying float vFchLayer;
-varying vec2 vFchCard;
 uniform float uFchTile;
 #ifndef USE_UV1
   attribute vec2 uv1;
@@ -101,7 +91,6 @@ vFchPos = position / uFchTile;
 vFchNormal = normal;
 vFchUv = uv;
 vFchLayer = uv1.x;
-vFchCard = uv1;
 `;
 
 const FRAGMENT_PARS = /* glsl */ `
@@ -109,12 +98,9 @@ varying vec3 vFchPos;
 varying vec3 vFchNormal;
 varying vec2 vFchUv;
 varying float vFchLayer;
-varying vec2 vFchCard;
 // The strand direction (view space) where hair is shaded: set with the normal, read by the
 // lights' anisotropic highlight.
 vec3 fchStrandDir = vec3( 0.0, 1.0, 0.0 );
-// Each card strand's own offset (-0.5..0.5) for its highlight; 0 elsewhere.
-float fchStrandVar = 0.0;
 // How open the eye is where it is shaded (1 in the open eye, less under the lids and in the
 // corners): scales the eye's catchlight.
 float fchLid = 1.0;
@@ -127,9 +113,6 @@ uniform vec3 uFchWrap;
 uniform sampler2D uFchMacro;
 uniform float uFchMacroRatio;
 uniform float uFchMacroNormalScale;
-#ifdef FCH_CARD
-  uniform float uFchCoverage[ FCH_COVERAGE_LEVELS ];
-#endif
 
 // Tangent frame from screen-space derivatives (as three's getTangentFrame): works for any
 // mapping, including triplanar projections on a skinned, deforming mesh.
@@ -205,37 +188,19 @@ const FRAGMENT_SAMPLE = /* glsl */ `
     diffuseColor.a *= 0.9 * ( 1.0 - smoothstep( 0.05, 1.0, vFchLayer ) ) *
       mix( 0.25, 1.0, smoothstep( 0.2, 0.75, fchStrand ) );
     diffuseColor.rgb *= mix( 1.0, 0.6 + 0.6 * fchStrand, uFchAlbedoDetail );
-  #elif defined( FCH_CARD )
-    // A card shows one whole clump of its map (root at v = 0, tip at v = 1): A is coverage, B a
-    // tone per strand. Minified, coverage is scaled up by the mip level's coverage-preserving
-    // factor (Castaño; computed with the map), so distant hair keeps its density.
-    vec2 fchTexels = vFchUv * vec2( textureSize( uFchDetail, 0 ) );
-    vec2 fchDx = dFdx( fchTexels );
-    vec2 fchDy = dFdy( fchTexels );
-    float fchPMax = max( length( fchDx ), length( fchDy ) );
-    float fchPMin = max( min( length( fchDx ), length( fchDy ) ), 1e-6 );
-    // The level the hardware samples with anisotropic filtering (up to 8 taps).
-    float fchLod = clamp( log2( fchPMax / min( fchPMax / fchPMin, 8.0 ) ), 0.0,
-      float( FCH_COVERAGE_LEVELS - 1 ) );
-    int fchL0 = int( floor( fchLod ) );
-    int fchL1 = min( fchL0 + 1, FCH_COVERAGE_LEVELS - 1 );
-    // Roots fade in over the first part of the card: a card that starts partway down the hair
-    // blends into the clumps above it instead of starting with a straight edge.
-    diffuseColor.a = fchStrand * smoothstep( 0.0, 0.3, vFchCard.x ) *
-      mix( uFchCoverage[ fchL0 ], uFchCoverage[ fchL1 ], fract( fchLod ) );
-    diffuseColor.rgb *= mix( 1.0, 0.55 + 0.9 * fchD.b, uFchAlbedoDetail );
-    fchStrandVar = fchD.b - 0.5;
-    // Roots sit deeper in the hair than tips: a little darker.
-    diffuseColor.rgb *= 0.8 + 0.2 * smoothstep( 0.0, 0.45, vFchCard.x );
   #else
-    // Gaps between strands sit deeper in the hair: darker.
-    diffuseColor.rgb *= mix( 1.0, 0.45 + 0.75 * fchStrand, uFchAlbedoDetail );
     #ifdef FCH_HAIRLINE
-      // Toward an open edge (the hairline, the nape, a lock's end) the under-layer fades out
-      // softly: a gradient, unevened a little by the strands, resolved by alpha-to-coverage
-      // without an alpha test. (Cutting it per strand drew a comb of blunt strand ends.) The
-      // cards over it give the edge its locks. vFchLayer is the edge fade (0 away from edges).
-      diffuseColor.a = saturate( 1.0 - vFchLayer * 1.25 + ( fchStrand - 0.4 ) * 0.35 );
+      // Painted feel (art direction: stylized): broad, soft streaks, not fine strands.
+      diffuseColor.rgb *= mix( 1.0, 0.8 + 0.3 * fchStrand, uFchAlbedoDetail );
+    #else
+      // Gaps between strands sit deeper in the hair: darker.
+      diffuseColor.rgb *= mix( 1.0, 0.45 + 0.75 * fchStrand, uFchAlbedoDetail );
+    #endif
+    #ifdef FCH_HAIRLINE
+      // Toward an open edge (the hairline, the nape) the mass is cut back to a clean line
+      // partway across its edge triangles (alpha test, antialiased by alpha-to-coverage). A
+      // gradient there showed as translucent steps. vFchLayer is the edge fade (0 inside).
+      diffuseColor.a = saturate( 1.2 - vFchLayer * 1.5 );
     #endif
   #endif
   #ifdef FCH_SHELL
@@ -306,19 +271,19 @@ const SKIN_DIFFUSE_TO = /* glsl */ `
     // tips and a broad one tinted by the hair, shifted toward the roots, so hair has the
     // characteristic band of light across it instead of a plastic spot.
     vec3 fchH = normalize( directLight.direction + geometryViewDir );
-    // On cards every strand shifts its highlight a little and has its own strength, so the
-    // band of light breaks into strands instead of lighting a card's whole rectangle evenly.
-    float fchShift = fchStrandVar * 0.4;
-    vec3 fchT1 = normalize( fchStrandDir + geometryNormal * ( HAIR_SHIFT.x + fchShift ) );
-    vec3 fchT2 = normalize( fchStrandDir + geometryNormal * ( HAIR_SHIFT.y + fchShift ) );
+    vec3 fchT1 = normalize( fchStrandDir + geometryNormal * HAIR_SHIFT.x );
+    vec3 fchT2 = normalize( fchStrandDir + geometryNormal * HAIR_SHIFT.y );
     float fchTH1 = dot( fchT1, fchH );
     float fchTH2 = dot( fchT2, fchH );
     float fchS1 = pow( sqrt( max( 0.0, 1.0 - fchTH1 * fchTH1 ) ), HAIR_EXPONENT.x );
     float fchS2 = pow( sqrt( max( 0.0, 1.0 - fchTH2 * fchTH2 ) ), HAIR_EXPONENT.y );
     float fchLit = smoothstep( -0.1, 0.4, dot( geometryNormal, directLight.direction ) );
-    fchLit *= 1.0 + fchStrandVar * 1.6;
     reflectedLight.directSpecular += directLight.color * fchLit *
       ( fchS1 * HAIR_STRENGTH.x + fchS2 * HAIR_STRENGTH.y * material.diffuseColor );
+    // A soft rim where the hair turns away from the viewer, on the side the light reaches.
+    float fchRim = pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), 3.0 ) *
+      saturate( dot( geometryNormal, directLight.direction ) + 0.5 );
+    reflectedLight.directSpecular += directLight.color * fchRim * HAIR_RIM;
   }
 #endif
 `;
@@ -340,8 +305,7 @@ function inject(source: string, hook: string, code: string, before = false): str
 }
 
 /** Kinds shaded as hair, with the strand highlight. */
-export const isHairKind = (kind: SurfaceKind): boolean =>
-  kind === 'hair' || kind === 'hairShell' || kind === 'hairCard';
+export const isHairKind = (kind: SurfaceKind): boolean => kind === 'hair' || kind === 'hairShell';
 
 /**
  * The strand highlights (agent's choice, issue #151): shift along the normal, exponent and
@@ -351,6 +315,8 @@ export const HAIR_HIGHLIGHT = {
   shift: [0.12, -0.18],
   exponent: [90, 24],
   strength: [0.04, 0.12],
+  /** A gentle rim of each light where the hair turns away from the viewer. */
+  rim: 0.08,
 } as const;
 
 /**
@@ -375,8 +341,6 @@ export function patchShader(
     kind === 'skin' || kind === 'cloth' ? 'FCH_TRIPLANAR' : '',
     kind === 'skin' ? 'FCH_SKIN' : '',
     kind === 'hairShell' ? 'FCH_SHELL' : '',
-    kind === 'hairCard' ? 'FCH_CARD' : '',
-    kind === 'hairCard' ? `FCH_COVERAGE_LEVELS ${HAIR_CARD_COVERAGE.scales.length}` : '',
     kind === 'hair' ? 'FCH_HAIRLINE' : '',
     isHairKind(kind) ? 'FCH_HAIR' : '',
     kind === 'stubble' ? 'FCH_STUBBLE' : '',
@@ -388,6 +352,7 @@ export function patchShader(
     isHairKind(kind) ? `HAIR_SHIFT ${glslVec2(HAIR_HIGHLIGHT.shift)}` : '',
     isHairKind(kind) ? `HAIR_EXPONENT ${glslVec2(HAIR_HIGHLIGHT.exponent)}` : '',
     isHairKind(kind) ? `HAIR_STRENGTH ${glslVec2(HAIR_HIGHLIGHT.strength)}` : '',
+    isHairKind(kind) ? `HAIR_RIM ${HAIR_HIGHLIGHT.rim.toFixed(3)}` : '',
   ]
     .filter(Boolean)
     .map((d) => `#define ${d}`)
@@ -435,22 +400,16 @@ export class DetailMaterial extends MeshStandardMaterial {
     const s = this.surface;
     this.roughness = s.roughness;
     this.metalness = 0;
-    if (s.kind === 'hairCard') {
-      // Coverage straight to multisample coverage: a strand's soft edge and tapering tip keep
-      // their partial coverage instead of being cut at a threshold (which drew blunt, stepped
-      // ends). Depth is written only for the samples covered.
-      this.alphaToCoverage = true;
-      this.side = DoubleSide;
-    }
     if (s.kind === 'hairShell') {
       this.alphaTest = 0.5;
       this.alphaToCoverage = true;
-      // Strands are seen from inside the shells too, and cards from either side.
+      // Strands are seen from inside the shells too.
       this.side = DoubleSide;
     }
     if (s.kind === 'hair') {
-      // The hairline fade (see FCH_HAIRLINE): a soft gradient resolved by alpha-to-coverage
-      // under multisampling (no alpha test, which would sharpen it into a cut).
+      // The edge cut (see FCH_HAIRLINE): three sharpens alpha-to-coverage over the pixel
+      // footprint when alphaTest is set, so the cut is a crisp, antialiased line.
+      this.alphaTest = 0.5;
       this.alphaToCoverage = true;
     }
     if (s.kind === 'stubble' || s.kind === 'brow') {
@@ -475,7 +434,6 @@ export class DetailMaterial extends MeshStandardMaterial {
     shader.uniforms.uFchMacro = { value: this.macroMap };
     shader.uniforms.uFchMacroRatio = { value: s.macro ? (s.tile ?? 1) / s.macro.tile : 1 };
     shader.uniforms.uFchMacroNormalScale = { value: s.macro?.normalScale ?? 0 };
-    shader.uniforms.uFchCoverage = { value: HAIR_CARD_COVERAGE.scales };
     patchShader(
       shader,
       s.kind,
@@ -576,7 +534,7 @@ export function applySurfaces(
       d.opacity = m.opacity;
       // Painted skin (lips, flush, lash line) rides on vertex colours where a mesh has them.
       d.vertexColors = (m as Partial<MeshStandardMaterial>).vertexColors ?? false;
-      if (spec.kind !== 'hairShell' && spec.kind !== 'hairCard') d.side = m.side;
+      if (spec.kind !== 'hairShell') d.side = m.side;
       if (m.transparent) d.transparent = true;
       return d;
     }

@@ -1,17 +1,16 @@
 /**
- * Hair cards (issue #151): the Quaternius hair is a solid, faceted volume, and shells over it
- * still read as a helmet. Each scalp-hair style is now drawn as
+ * Stylized scalp hair (issue #151; art direction: stylized, not realistic). The Quaternius hair
+ * is a solid, faceted volume. Each scalp-hair style is drawn as one opaque piece:
  *
- * - an **under-layer**: the style's smoothed volume pulled in a little, opaque, with strand
- *   texture; toward its open edges (the hairline, the nape) its alpha falls off through the
- *   strand heights, so the hairline thins out into separate hairs instead of ending in a line;
- * - **cards**: a few hundred tapered strips laid over that volume along the hair's flow (from
- *   the crown, outward and down), each on its own layer a little above the last. The client
- *   alpha-tests every card against strand height with alpha-to-coverage, so each card is a soft
- *   clump of strands with a thinning, tapered tip, and the outer layers break the silhouette
- *   into strands.
+ * - a **mass** (the under-layer): the style's volume, reduced, moved onto its smooth envelope
+ *   and shaded with the envelope's normals; cut away in front of the ears and from the
+ *   forehead, and cut back to a clean line at every open edge;
+ * - **sculpted locks** over it: a couple of dozen smooth tubes with an elliptical cross-section,
+ *   each following the hair's flow over the envelope (from the crown, outward and down) and
+ *   tapering to a point. Fringe locks start on the front of the crown and sweep forward over
+ *   the forehead, ending at uneven heights.
  *
- * Everything is in unit head-box space, so one set of cards fits both bodies. Seeds come from a
+ * Everything is in unit head-box space, so one layout fits both bodies. Roots come from a
  * fixed-seed generator: the build is reproducible.
  */
 import type { Document, Material, Node } from '@gltf-transform/core';
@@ -27,55 +26,22 @@ import {
 } from './head-sculpt';
 import { autoSmooth, decimate, vertexNormals, weld } from './smooth-mesh';
 
-/** Agent's choice (issue #151), tuned on the turntable and the close-ups. */
-export interface CardOptions {
-  /** Segments along each card (two triangles each). */
-  segments: number;
-  /** Card length range (unit head box). */
-  length: [number, number];
-  /** Card width at the root (unit head box). */
-  width: [number, number];
-  /** How much narrower the tip is than the root (0..1). */
-  taper: number;
-  /** Lift above the volume of the innermost and outermost card layers. */
-  lift: [number, number];
+/** The under-layer (agent's choice, issue #151), in unit head-box units. */
+export interface UnderOptions {
   /** How far the under-layer sits below the volume. */
   sink: number;
-  /** How far in from an open edge the under-layer's hairline fade reaches. */
+  /** How far in from a hairline (an open edge on the scalp) its edge cut reaches. */
   fade: number;
-  /** How far in from a free edge (a lock's end) the under-layer thins out. */
+  /** How far in from a free edge (the end of the mass) its edge cut reaches. */
   tipFade: number;
-  /** How much the flow bends down with gravity (0 radiates from the crown). */
-  gravity: number;
-  /** Random turn of each card's flow (radians). */
-  jitter: number;
-  /** Clumps across the card map (each card draws one, see `hairCardDetail`). */
-  clumps: number;
-  /** Seed of the card layout. */
-  seed: number;
-  /**
-   * A card stops where the surface turns to face the skull this much (cosine between its normal
-   * and the way out from the skull's middle): the underside of a fringe or a lock's end.
-   */
-  underside: number;
-  /** How close to the scalp an open edge must be to count as a hairline (and fade). */
+  /** How close to the scalp an open edge must be to count as a hairline. */
   hairline: number;
 }
 
-export const CARD_OPTIONS: CardOptions = {
-  segments: 4,
-  length: [0.18, 0.34],
-  width: [0.07, 0.12],
-  taper: 0.5,
-  lift: [0.006, 0.03],
+export const UNDER_OPTIONS: UnderOptions = {
   sink: 0.004,
-  fade: 0.05,
-  tipFade: 0.05,
-  gravity: 0.7,
-  jitter: 0.1,
-  clumps: 4,
-  seed: 151,
-  underside: 0.15,
+  fade: 0.02,
+  tipFade: 0.03,
   hairline: 0.025,
 };
 
@@ -85,12 +51,12 @@ const SKULL_CENTRE: Vec3 = [0, -0.05, 0];
 /** Where the flow radiates from: above the head's centre, a little behind. */
 const CROWN: Vec3 = [0, 0.15, -0.08];
 
-/** A card mesh or under-layer: textured, with a second UV set and a per-vertex shade. */
+/** A textured hair piece (mass or locks): a second UV set and a per-vertex shade. */
 export interface CardPiece extends Piece {
   uvs: Float32Array;
-  /** Second UV set: cards (along 0 root..1 tip, across -1..1); under-layer (edge fade, 0). */
+  /** Second UV set: (edge cut 0..1, 0); locks are 0 throughout. */
   uv1: Float32Array;
-  /** Per-vertex colour multiplier (deeper layers darker). */
+  /** Per-vertex colour multiplier (lock roots and undersides darker). */
   colors: Float32Array;
 }
 
@@ -270,7 +236,7 @@ export class Guide {
   private cumulative?: Float32Array;
 }
 
-/** What cards are laid over: closest points, seed points, and whether a point can be seen. */
+/** What locks are laid over: closest points, seed points, and whether a point can be seen. */
 export interface HairSurface {
   closest(p: Vec3): { point: Vec3; normal: Vec3; distance: number };
   sample(random: () => number): Vec3;
@@ -383,24 +349,72 @@ function rotate(v: Vec3, axis: Vec3, angle: number): Vec3 {
   return add(add(scale(v, c), scale(cross(axis, v), s)), scale(axis, dot(axis, v) * (1 - c)));
 }
 
+/** Sculpted locks (agent's choice, issue #151 review): sizes in unit head-box units. */
+export interface LockOptions {
+  /** Segments along a lock. */
+  segments: number;
+  /** Vertices around a lock's cross-section (an ellipse). */
+  ring: number;
+  /** Length range; a lock that meets the face or the volume's edge stops early. */
+  length: [number, number];
+  /** Width range at a lock's widest. */
+  width: [number, number];
+  /** Thickness as a share of the width. */
+  thickness: number;
+  /** How far a lock's middle stands off the volume. */
+  lift: number;
+  /** How much the flow bends down with gravity (0 radiates from the crown). */
+  gravity: number;
+  /** Random turn of each lock's flow (radians). */
+  jitter: number;
+  /** Candidates drawn for each lock's root; the one farthest from the roots so far wins. */
+  candidates: number;
+  /** Strand-texture span across a lock (u), and along it per unit length (v). */
+  uv: [number, number];
+  /** A lock stops where the surface turns to face the skull this much (see `layLocks`). */
+  underside: number;
+  /** A lock stops where the surface turns more than this in one step (cosine). */
+  bend: number;
+  seed: number;
+}
+
+export const LOCK_OPTIONS: LockOptions = {
+  segments: 6,
+  ring: 8,
+  length: [0.3, 0.55],
+  width: [0.14, 0.22],
+  thickness: 0.28,
+  lift: 0.004,
+  gravity: 0.7,
+  jitter: 0.18,
+  candidates: 12,
+  uv: [0.03, 0.5],
+  underside: 0.15,
+  bend: 0.75,
+  seed: 151,
+};
+
+/** A lock's half-width along it (0 root .. 1 tip): full early on, tapering to a point. */
+export const lockProfile = (t: number) => Math.min(1, 0.7 + 1.5 * t) * Math.pow(1 - t, 0.75);
+
 /**
- * Lay cards over a hair volume, up to `maxTriangles`. Each starts at a random point, walks down
+ * Lay sculpted locks over a hair volume, up to `maxTriangles`. Each starts at a root on the
+ * volume (best of a few candidates: far from the roots so far, weighted by `prefer`), walks down
  * the flow over the surface (re-projected every step, so it hugs the volume's shape), and stops
- * early where it would leave the volume, turns under it, or reaches `keepOff` (the face), so no
- * card hangs off a hairline onto the face. `keepOff` gets a random 0..1 per card, so cards stop
- * at different heights (a fringe breaks into locks instead of ending on one line).
+ * early where it would leave the volume, turn under it, or reach `keepOff` (the face). `keepOff`
+ * gets a random 0..1 per lock, so locks stop at different heights: a fringe breaks into locks of
+ * uneven length, never one line.
  *
- * Each card's sides are projected back onto the surface, so a card bends around the head's
- * curvature instead of standing off it as a flat slab. Whatever its length, a card shows one whole clump of
- * the card map from root to tip (v 0..1), so every card ends in the clump's soft, uneven tips
- * rather than a cut edge.
+ * A lock is a closed tube with an elliptical cross-section, its width following `lockProfile`
+ * over its own length, so it always ends in a point. Its root sinks into the volume, its
+ * middle stands off it by `lift`. Smooth (analytic) normals; opaque (`uv1` 0). `COLOR_0` is a
+ * little darker at the root and on the underside.
  */
-export function layCards(
+export function layLocks(
   guide: HairSurface,
   maxTriangles: number,
   keepOff: (p: Vec3, jitter: number) => boolean = () => false,
-  opts: CardOptions = CARD_OPTIONS,
-  /** How likely a seed point is kept (0..1): more cards where the edge of a style shows. */
+  opts: LockOptions = LOCK_OPTIONS,
   prefer: (p: Vec3) => number = () => 1,
 ): CardPiece {
   const random = rng(opts.seed);
@@ -410,79 +424,94 @@ export function layCards(
   const uv1: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
+  const roots: Vec3[] = [];
   const lerp = (r: [number, number], t: number) => r[0] + (r[1] - r[0]) * t;
-  const perCard = opts.segments * 2;
-  // Cards that stop early are short: keep laying them until the budget is spent.
-  const attempts = (4 * maxTriangles) / perCard;
-  for (let c = 0; c < attempts && indices.length / 3 + perCard <= maxTriangles; c++) {
+  const R = opts.ring;
+  const perLock = opts.segments * R * 2;
+  const attempts = (12 * maxTriangles) / perLock;
+  for (let c = 0; c < attempts && indices.length / 3 + perLock <= maxTriangles; c++) {
     const length = lerp(opts.length, random());
     const width = lerp(opts.width, random());
-    const layer = random();
-    const lift = lerp(opts.lift, layer);
     const turn = (random() - 0.5) * 2 * opts.jitter;
-    const clump = Math.floor(random() * opts.clumps);
     const jitter = random();
+    const u0 = random();
     const step = length / opts.segments;
-    const seed = () => {
-      let p = guide.sample(random);
-      for (let tries = 0; tries < 8 && random() > prefer(p); tries++) p = guide.sample(random);
-      return guide.closest(p);
-    };
-    let hit = seed();
-    // Seeds buried inside the volume are drawn again (a few tries, then the card is dropped).
-    for (let tries = 0; tries < 8 && !guide.exposed(hit.point, hit.normal); tries++) {
-      hit = seed();
+    // Best candidate: spread the roots evenly, more of them where `prefer` is high.
+    let hit: ReturnType<HairSurface['closest']> | undefined;
+    let best = -1;
+    for (let k = 0; k < opts.candidates; k++) {
+      const h = guide.closest(guide.sample(random));
+      if (!guide.exposed(h.point, h.normal) || keepOff(h.point, jitter)) continue;
+      const gap = roots.reduce((m, r) => Math.min(m, len(sub(r, h.point))), 1);
+      const score = gap * (0.4 + prefer(h.point));
+      if (score > best) [best, hit] = [score, h];
     }
-    if (!guide.exposed(hit.point, hit.normal)) continue;
-    if (keepOff(hit.point, jitter)) continue;
+    if (!hit) continue;
     const spine: { point: Vec3; normal: Vec3; flow: Vec3 }[] = [];
+    let at = hit;
     for (let k = 0; k <= opts.segments; k++) {
-      const flow = rotate(flowAt(hit.point, hit.normal, opts.gravity), hit.normal, turn);
-      spine.push({ point: hit.point, normal: hit.normal, flow });
+      const flow = rotate(flowAt(at.point, at.normal, opts.gravity), at.normal, turn);
+      spine.push({ point: at.point, normal: at.normal, flow });
       if (k === opts.segments) break;
-      const ahead = add(hit.point, scale(flow, step));
-      const next = guide.closest(ahead);
-      // Off the volume's edge: the projection falls well short of the step.
+      const next = guide.closest(add(at.point, scale(flow, step)));
       if (next.distance > step * 0.5) break;
-      // Round the edge onto the underside, facing the skull: the hair ends there.
       if (dot(next.normal, norm(sub(next.point, SKULL_CENTRE))) < opts.underside) break;
-      // Never down over the face.
       if (keepOff(next.point, jitter)) break;
-      hit = next;
+      // Around a sharp turn of the surface (the volume's rim): stop rather than kink.
+      if (dot(next.normal, at.normal) < opts.bend) break;
+      at = next;
     }
-    if (spine.length < 3) continue;
+    if (spine.length < 4) continue;
+    // Smooth the spine (its ends fixed) and re-seat it on the surface: no kinks or twists.
+    for (let pass = 0; pass < 3; pass++) {
+      for (let k = 1; k < spine.length - 1; k++) {
+        const mid = scale(add(spine[k - 1]!.point, spine[k + 1]!.point), 0.5);
+        const on = guide.closest(scale(add(spine[k]!.point, mid), 0.5));
+        spine[k] = { ...spine[k]!, point: on.point, normal: on.normal };
+      }
+    }
+    for (let k = 0; k < spine.length; k++) {
+      const ahead = spine[Math.min(k + 1, spine.length - 1)]!.point;
+      const behind = spine[Math.max(k - 1, 0)]!.point;
+      const d = sub(ahead, behind);
+      const n = spine[k]!.normal;
+      spine[k]!.flow = norm(sub(d, scale(n, dot(d, n))));
+    }
+    roots.push(hit.point);
     const base = positions.length / 3;
     const last = spine.length - 1;
-    // Texture v by arc length over the card's own length: one whole clump, root to tip.
     const arc = [0];
     for (let k = 1; k < spine.length; k++) {
       arc.push(arc[k - 1]! + len(sub(spine[k]!.point, spine[k - 1]!.point)));
     }
-    const total = arc[last]! || 1;
-    const column = (u: number) => (clump + 0.5 + u * 0.47) / opts.clumps;
+    const total = arc[last]!;
     spine.forEach((s, k) => {
       const t = arc[k]! / total;
-      const half = (width / 2) * (1 - opts.taper * t);
+      // Never wider than about half its own length: a lock that stops early is a slender spike.
+      const w = Math.max((Math.min(width, total * 0.45) / 2) * lockProfile(t), 1e-4);
+      const h = w * opts.thickness;
       const side = norm(cross(s.normal, s.flow));
-      for (const a of [-1, 1]) {
-        // Each side is projected back onto the surface: the card wraps the head's curvature
-        // across its width (a card of up to 3 cm strays from the curve by under a millimetre
-        // between its sides), instead of standing off it as a flat slab.
-        const on = guide.closest(add(s.point, scale(side, a * half)));
-        positions.push(...add(on.point, scale(on.normal, lift)));
-        normals.push(...norm(add(s.normal, on.normal)));
-        uvs.push(column(a), 0.01 + 0.98 * t);
-        uv1.push(t, a);
-        const shade = 0.84 + 0.16 * layer;
-        colors.push(shade, shade, shade);
+      // Root sunk into the volume, rising to stand off it by `lift`.
+      const centre = add(s.point, scale(s.normal, h * 0.4 + opts.lift * Math.min(1, t * 2)));
+      const shade = 0.8 + 0.2 * Math.min(1, t * 3);
+      for (let j = 0; j < R; j++) {
+        const a = (2 * Math.PI * j) / R;
+        const [ca, sa] = [Math.cos(a), Math.sin(a)];
+        positions.push(...add(centre, add(scale(side, ca * w), scale(s.normal, sa * h))));
+        normals.push(...norm(add(scale(side, ca / w), scale(s.normal, sa / h))));
+        uvs.push(u0 + opts.uv[0] * (0.5 + 0.5 * ca), arc[k]! * opts.uv[1]);
+        uv1.push(0, 0);
+        const under = sa < 0 ? 0.7 : 1;
+        colors.push(shade * under, shade * under, shade * under);
       }
     });
     for (let k = 0; k < last; k++) {
-      const v = base + k * 2;
-      // Wound so the face's normal points out of the hair like the vertex normals: double-sided
-      // cards flip their normal on back faces, and cards wound the other way were lit from
-      // inside (black).
-      indices.push(v, v + 2, v + 1, v + 1, v + 2, v + 3);
+      for (let j = 0; j < R; j++) {
+        const a = base + k * R + j;
+        const b = base + k * R + ((j + 1) % R);
+        // Outward-facing: the ring runs from the side vector toward the normal.
+        indices.push(a, b, a + R, b, b + R, a + R);
+      }
     }
   }
   return {
@@ -495,18 +524,42 @@ export function layCards(
   };
 }
 
+/** One piece from several (indices offset). */
+export function mergeCardPieces(pieces: CardPiece[]): CardPiece {
+  const cat = (f: (p: CardPiece) => Float32Array) => {
+    const out = new Float32Array(pieces.reduce((n, p) => n + f(p).length, 0));
+    let o = 0;
+    for (const p of pieces) out.set(f(p), (o += f(p).length) - f(p).length);
+    return out;
+  };
+  const indices: number[] = [];
+  let base = 0;
+  for (const p of pieces) {
+    for (const i of p.indices) indices.push(i + base);
+    base += p.positions.length / 3;
+  }
+  return {
+    positions: cat((p) => p.positions),
+    normals: cat((p) => p.normals),
+    uvs: cat((p) => p.uvs),
+    uv1: cat((p) => p.uv1),
+    colors: cat((p) => p.colors),
+    indices: Uint32Array.from(indices),
+  };
+}
+
 /**
- * The under-layer: the volume pulled in by `sink`, with `uv1.x` its edge fade: 1 on an open
- * edge, 0 from `fade` in along the mesh for an edge that lies on the scalp (a hairline), and
- * from `tipFade` in for a free edge (the end of a loose lock), so a long style's under-layer
- * thins out into its strands instead of ending in a straight, torn edge. Edge distance is
- * measured along the mesh's edges (Dijkstra). The layer is deeper than the cards: darker.
+ * The under-layer (the mass): the volume pulled in by `sink`, with `uv1.x` its edge cut: 1 on an
+ * open edge, 0 from `fade` in along the mesh for an edge that lies on the scalp (a hairline),
+ * and from `tipFade` in for a free edge. The client cuts the mass back where it passes 0.47, a
+ * clean antialiased line partway across the edge triangles. Edge distance is measured along the
+ * mesh's edges (Dijkstra). A little darker than the locks over it.
  */
 export function underLayer(
   piece: Piece,
   uvs: Float32Array,
   onScalp: (p: Vec3) => boolean,
-  opts: CardOptions = CARD_OPTIONS,
+  opts: UnderOptions = UNDER_OPTIONS,
 ): CardPiece {
   const count = piece.positions.length / 3;
   // Open edges, by position (the piece's vertices may be split at creases).
@@ -594,7 +647,7 @@ export async function reducePiece(piece: Piece, triangles: number, maxError = 0.
   return { positions: shaded.positions, normals: shaded.normals, indices: shaded.indices };
 }
 
-function cardPrimitive(doc: Document, piece: CardPiece, material: Material) {
+function hairPrimitive(doc: Document, piece: CardPiece, material: Material) {
   const buffer = doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
   const acc = (type: 'VEC2' | 'VEC3' | 'SCALAR', array: Float32Array | Uint32Array) =>
     doc.createAccessor().setType(type).setArray(array).setBuffer(buffer);
@@ -609,20 +662,15 @@ function cardPrimitive(doc: Document, piece: CardPiece, material: Material) {
     .setMaterial(material);
 }
 
-/** Add a carded hair style as a rigid mesh node under `parent`: its under-layer, then its cards. */
-export function addCardedPiece(
+/** Add a scalp-hair style (under-layer and locks, one primitive) as a mesh node under `parent`. */
+export function addHairPiece(
   doc: Document,
   parent: Node,
   name: string,
-  under: CardPiece,
-  underMaterial: Material,
-  cards: CardPiece,
-  cardMaterial: Material,
+  piece: CardPiece,
+  material: Material,
 ): Node {
-  const mesh = doc
-    .createMesh(name)
-    .addPrimitive(cardPrimitive(doc, under, underMaterial))
-    .addPrimitive(cardPrimitive(doc, cards, cardMaterial));
+  const mesh = doc.createMesh(name).addPrimitive(hairPrimitive(doc, piece, material));
   const node = doc.createNode(name).setMesh(mesh);
   parent.addChild(node);
   return node;

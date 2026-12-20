@@ -22,12 +22,14 @@ import {
   withHairFlow,
 } from './hair-shells';
 import {
-  addCardedPiece,
-  CARD_OPTIONS,
+  addHairPiece,
   type CardPiece,
+  UNDER_OPTIONS,
   Envelope,
   Guide,
-  layCards,
+  layLocks,
+  LOCK_OPTIONS,
+  mergeCardPieces,
   reducePiece,
   reshade,
   underLayer,
@@ -189,8 +191,10 @@ const BODY_GROWTH = 1.1;
  * A carded scalp-hair style's whole share (agent's choice, ADR 0019): what its base and shell
  * layer used before, split between an under-layer and as many cards as the rest allows.
  */
-const HAIR_TRIANGLES = 2850;
+const HAIR_TRIANGLES = 2650;
 const UNDER_TRIANGLES = 800;
+/** Hair-flow repeat on a scalp mass (agent's choice): broad, painted streaks, not strands. */
+const SCALP_REPEAT = 2;
 /** A long-hair cap's share of its style's base triangles. */
 const CAP_TRIANGLES = 450;
 const BASE_TRIANGLES: Record<PieceRecipe['slot'], number> = {
@@ -213,8 +217,11 @@ const isHairline = (v: Vec3) => (v[2] > 0.2 && v[1] < 0.34) || v[1] < 0.08;
  */
 const isFace = (v: Vec3, jitter = 0.5) => v[2] > 0.2 && v[1] < BROW + 0.02 + jitter * 0.1;
 
-/** The front of the scalp, above the brow: where a fringe and the hairline show. */
-const isFringe = (v: Vec3) => v[2] > 0.05 && v[1] < BROW + 0.32 && v[1] > BROW - 0.05;
+/**
+ * The front of the crown, above the hairline: where fringe locks start, so they sweep forward
+ * and down over the forehead and end at uneven heights, never as short chips at the hairline.
+ */
+const isFringeRoot = (v: Vec3) => v[2] > 0.08 && v[1] > BROW + 0.16 && v[1] < BROW + 0.46;
 
 /** GLSL's smoothstep (edges may run either way). */
 function smoothstep(e0: number, e1: number, x: number): number {
@@ -223,12 +230,18 @@ function smoothstep(e0: number, e1: number, x: number): number {
 }
 
 /**
- * How far the under-layer fades in front of the ears below the brow (0 kept, 1 gone; agent's
+ * Where the under-layer is cut away in front of the ears below the brow (over 0.3 on a triangle's average; agent's
  * choice). The source volumes close there in thin, pointed sideburns, with no open edge to fade
- * from: drawn solid, they read as hard dark wedges on the cheek. Cards cover that hair instead.
+ * from: drawn solid, they read as hard dark wedges on the cheek. Locks cover that hair instead.
  */
 const sideburnFade = (v: Vec3) =>
-  smoothstep(BROW + 0.02, BROW - 0.12, v[1]) * smoothstep(0, 0.08, v[2]);
+  smoothstep(BROW + 0.01, BROW - 0.05, v[1]) * smoothstep(0, 0.06, v[2]);
+/**
+ * The mass is also cut back from the forehead (agent's choice): its outline there follows its
+ * reduced triangles, angular. The fringe locks, which always taper to points, draw the hairline.
+ */
+const foreheadCut = (v: Vec3) =>
+  smoothstep(BROW + 0.12, BROW + 0.06, v[1]) * smoothstep(0.12, 0.2, v[2]);
 
 /** A close crop's coverage of the cranium: above the brow, clear of the forehead. */
 const isCropped = (v: Vec3) => v[1] > BROW && !(v[2] > 0.3 && v[1] < 0.28);
@@ -423,7 +436,7 @@ export async function composePlayers(log = console.log): Promise<void> {
   const pieces: {
     recipe: PieceRecipe;
     build: (face: Piece, mouth: Mouth) => Piece;
-    carded?: { under: CardPiece; cards: CardPiece };
+    carded?: CardPiece;
   }[] = [];
   for (const recipe of PIECES) {
     if (recipe.ownSkin) {
@@ -477,18 +490,28 @@ export async function composePlayers(log = console.log): Promise<void> {
         const p = volume.positions.subarray(i * 3, i * 3 + 3);
         volume.normals.set(envelope.closest([p[0]!, p[1]!, p[2]!]).normal, i * 3);
       }
-      const reduced = withHairFlow(volume, HAIR_OPTIONS.repeat);
+      const flowing = withHairFlow(volume, SCALP_REPEAT);
+      // Cut the mass away in front of the ears and from the forehead (`sideburnFade`,
+      // `foreheadCut`): it ends in a clean edge, and locks draw the hair there.
+      const kept: number[] = [];
+      const at = (i: number): Vec3 => [
+        flowing.positions[i * 3]!,
+        flowing.positions[i * 3 + 1]!,
+        flowing.positions[i * 3 + 2]!,
+      ];
+      for (let t = 0; t < flowing.indices.length; t += 3) {
+        const tri = [0, 1, 2].map((k) => flowing.indices[t + k]!);
+        const cut =
+          tri.reduce((sum, i) => sum + Math.max(sideburnFade(at(i)), foreheadCut(at(i))), 0) / 3;
+        if (cut < 0.3) kept.push(...tri);
+      }
+      const reduced = { ...flowing, indices: Uint32Array.from(kept) };
       const under = underLayer(
         reduced,
         reduced.uvs,
-        (p) => isHairline(p) && skull.closest(p).distance < CARD_OPTIONS.hairline,
+        (p) => isHairline(p) && skull.closest(p).distance < UNDER_OPTIONS.hairline,
       );
-      for (let i = 0; i < under.uv1.length / 2; i++) {
-        const p = under.positions.subarray(i * 3, i * 3 + 3);
-        const f = sideburnFade([p[0]!, p[1]!, p[2]!]);
-        under.uv1[i * 2] = Math.max(under.uv1[i * 2]!, f);
-      }
-      const perCard = CARD_OPTIONS.segments * 2;
+      const perLock = LOCK_OPTIONS.segments * LOCK_OPTIONS.ring * 2;
       const edgePoints: Vec3[] = [];
       for (let i = 0; i < under.uv1.length / 2; i++) {
         if (under.uv1[i * 2]! > 0.5) {
@@ -501,18 +524,20 @@ export async function composePlayers(log = console.log): Promise<void> {
       }
       const nearFreeEdge = (p: Vec3) =>
         edgePoints.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.08);
-      const cards = layCards(
+      const locks = layLocks(
         envelope,
         HAIR_TRIANGLES - under.indices.length / 3,
-        isFace,
-        CARD_OPTIONS,
-        // More cards where the style's edge shows: the fringe, and over the under-layer's free
-        // edges (a long style's face-framing locks and ends), which cards should break up.
-        (p) => (isFringe(p) || nearFreeEdge(p) ? 1 : 0.45),
+        // Off the face, and off the cheek in front of the ears where the mass was cut away (a
+        // lock there would lie alone on the skin).
+        (p, jitter) => isFace(p, jitter) || sideburnFade(p) > 0.5,
+        LOCK_OPTIONS,
+        // More locks where the style's edge shows: the fringe, and over the under-layer's
+        // cut edges (a long style's face-framing hair and ends).
+        (p) => (isFringeRoot(p) ? 3 : nearFreeEdge(p) ? 1 : 0.2),
       );
-      pieces.push({ recipe, build: () => built, carded: { under, cards } });
+      pieces.push({ recipe, build: () => built, carded: mergeCardPieces([under, locks]) });
       log(
-        `${recipe.name}: ${under.indices.length / 3} under-layer + ${cards.indices.length / 3} in ${(cards.indices.length / 3 / perCard) | 0}+ cards`,
+        `${recipe.name}: ${under.indices.length / 3} under-layer + ${locks.indices.length / 3} in ${locks.indices.length / 3 / perLock} locks`,
       );
       continue;
     }
@@ -606,18 +631,9 @@ export async function composePlayers(log = console.log): Promise<void> {
       }
       return { ...piece, positions };
     };
-    const cardMaterial = slotMaterial(doc, 'HairCards', [0.07, 0.03, 0.03]).setAlphaMode('MASK');
     for (const { recipe, build, carded } of pieces) {
       if (carded) {
-        addCardedPiece(
-          doc,
-          mount,
-          recipe.name,
-          carded.under,
-          slots.Hair,
-          carded.cards,
-          cardMaterial,
-        );
+        addHairPiece(doc, mount, recipe.name, carded, slots.Hair);
         continue;
       }
       const stubble = recipe.slot === 'Stubble';

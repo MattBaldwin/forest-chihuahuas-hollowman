@@ -136,17 +136,10 @@ const PLAYER_SURFACES: Readonly<Record<string, SurfaceSpec>> = {
     roughnessDetail: 0.9,
     albedoDetail: 0.8,
   },
-  Hair: hair,
+  // Scalp hair (its mass and sculpted locks) is stylized: the strand map only softly breaks up
+  // its shading, as painted streaks.
+  Hair: { ...hair, normalScale: 0.25, roughnessDetail: 0.3 },
   FacialHair: hair,
-  // Cards draw one whole clump each from their own map (coverage in A, strand tone in B), so
-  // their roughness is the material's.
-  HairCards: {
-    ...hair,
-    kind: 'hairCard',
-    detail: 'textures/hair-card-detail',
-    normalScale: 0.6,
-    roughnessDetail: 0,
-  },
   FacialHairShell: { ...hair, kind: 'hairShell' },
   Stubble: { ...hair, kind: 'stubble', normalScale: 0.4 },
   // Brow cards (head-sculpt.ts) carry strand coordinates and a feather value: soft, not slabs.
@@ -179,7 +172,6 @@ const PLAYER_APPEARANCE: RigAppearance = {
     Eyebrows: 'hair',
     FacialHair: 'facialHair',
     Stubble: 'facialHair',
-    HairCards: 'hair',
     FacialHairShell: 'facialHair',
     Top: 'primary',
     Bottom: 'secondary',

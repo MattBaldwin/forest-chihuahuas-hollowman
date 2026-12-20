@@ -173,10 +173,10 @@ export async function startPortraits(container: HTMLElement): Promise<void> {
     view.setAppearance({ ...look, bodyFrame });
     view.update({ mode: 'IDLE', speed: 0, vy: 0 }, 0);
     view.root.traverse((o) => {
-      // Hair cards cast no shadow: their coverage is in the detail map, which the shadow
-      // pass doesn't read, so each would cast a solid quad. The under-layer casts the hair's.
-      const named = (o as { material?: { name?: string } }).material?.name;
-      o.castShadow = named !== 'HairCards';
+      // Hair casts no shadow, as in play (players cast none): the shadow pass ignores its
+      // faded edges, so they would darken the face where no hair is drawn.
+      const named = (o as { material?: { name?: string } }).material?.name ?? '';
+      o.castShadow = !named.startsWith('Hair');
       o.receiveShadow = true;
     });
     view.root.visible = false;

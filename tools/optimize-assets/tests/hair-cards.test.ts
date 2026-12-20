@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CARD_OPTIONS,
   Envelope,
   fillFromOutside,
   flowAt,
   Guide,
-  layCards,
+  layLocks,
+  LOCK_OPTIONS,
+  mergeCardPieces,
+  UNDER_OPTIONS,
   rng,
   underLayer,
 } from '../src/hair-cards';
@@ -45,7 +47,7 @@ function sphere(r: number, segments = 32, rings = 20, upTo = rings): Piece {
 
 const at = (a: Float32Array, i: number): Vec3 => [a[i * 3]!, a[i * 3 + 1]!, a[i * 3 + 2]!];
 
-describe('hair cards', () => {
+describe('stylized hair', () => {
   it('rng is reproducible and in 0..1', () => {
     const a = rng(7);
     const b = rng(7);
@@ -75,7 +77,7 @@ describe('hair cards', () => {
   });
 
   it('flow runs across the surface, away from the crown and down', () => {
-    const side = flowAt([0.5, 0, 0], [1, 0, 0], CARD_OPTIONS.gravity);
+    const side = flowAt([0.5, 0, 0], [1, 0, 0], LOCK_OPTIONS.gravity);
     expect(Math.abs(side[0])).toBeLessThan(1e-6);
     expect(side[1]).toBeLessThan(-0.9);
   });
@@ -119,7 +121,7 @@ describe('hair cards', () => {
     expect(cap.distance([0, 0.4, 0])).toBeLessThan(0);
   });
 
-  it('lays tapered cards that hug the volume at their layer and stay off the face', () => {
+  it('lays smooth locks that hug the volume, end in points and stay off the face', () => {
     const envelope = new Envelope(sphere(0.4, 24, 16), {
       cell: 0.02,
       band: 0.1,
@@ -127,34 +129,64 @@ describe('hair cards', () => {
       dilate: 0.02,
     });
     const face = (p: Vec3) => p[2] > 0.25 && p[1] < 0;
-    const cards = layCards(envelope, 400, face);
-    const opts = CARD_OPTIONS;
-    // Fills the budget (to within one card), never over it.
-    expect(cards.indices.length / 3).toBeGreaterThan(400 - opts.segments * 2);
-    expect(cards.indices.length / 3).toBeLessThanOrEqual(400);
-    const count = cards.positions.length / 3;
-    for (let i = 0; i < count; i++) {
-      const p = at(cards.positions, i);
-      const out = envelope.distance(p);
-      expect(out).toBeGreaterThan(opts.lift[0] * 0.5);
-      expect(out).toBeLessThan(opts.lift[1] + opts.width[1]);
-      expect(cards.uv1[i * 2]!).toBeGreaterThanOrEqual(0);
-      expect(cards.uv1[i * 2]!).toBeLessThanOrEqual(1);
-      expect(Math.abs(cards.uv1[i * 2 + 1]!)).toBe(1);
+    const locks = layLocks(envelope, 600, face);
+    const opts = LOCK_OPTIONS;
+    const R = opts.ring;
+    // Within the budget, and close to it (locks that stop early leave a little over).
+    expect(locks.indices.length / 3).toBeLessThanOrEqual(600);
+    expect(locks.indices.length / 3).toBeGreaterThan(600 - opts.segments * R * 2 * 2);
+    const rings = locks.positions.length / 3 / R;
+    const centre = (r: number) =>
+      [0, 1, 2].map(
+        (a) =>
+          Array.from({ length: R }, (_, j) => locks.positions[(r * R + j) * 3 + a]!).reduce(
+            (x, y) => x + y,
+          ) / R,
+      ) as Vec3;
+    let tips = 0;
+    for (let r = 0; r < rings; r++) {
+      const c = centre(r);
+      // On the volume: roots sink a little into it, the rest stands just off it.
+      expect(envelope.distance(c)).toBeGreaterThan(-opts.width[1]);
+      expect(envelope.distance(c)).toBeLessThan(opts.width[1]);
+      let radius = 0;
+      for (let j = 0; j < R; j++) {
+        const v = r * R + j;
+        const out = [0, 1, 2].map((a) => locks.positions[v * 3 + a]! - c[a]!) as Vec3;
+        radius = Math.max(radius, Math.hypot(...out));
+        // Smooth normals point out of the lock.
+        if (Math.hypot(...out) > 1e-3) {
+          const n = at(locks.normals, v);
+          expect(n[0] * out[0] + n[1] * out[1] + n[2] * out[2]).toBeGreaterThan(0);
+        }
+        // Opaque: no edge cut on locks.
+        expect(locks.uv1[v * 2]).toBe(0);
+      }
+      if (radius < 1e-3) tips++;
     }
-    // Each card's tip is narrower than its root (pairs of vertices across, root first).
-    const width = (k: number) =>
-      Math.hypot(
-        ...[0, 1, 2].map((a) => cards.positions[k * 6 + a]! - cards.positions[k * 6 + 3 + a]!),
-      );
-    expect(width(1)).toBeLessThan(width(0));
+    // Every lock ends in a point (one degenerate ring per lock).
+    expect(tips).toBeGreaterThan(5);
     // Reproducible.
-    expect(layCards(envelope, 400, face).positions).toEqual(cards.positions);
+    expect(layLocks(envelope, 600, face).positions).toEqual(locks.positions);
   });
 
-  it('fades the under-layer toward every open edge: hairlines and free ends', () => {
+  it('merges hair pieces into one, offsetting indices', () => {
+    const piece = (n: number) => ({
+      positions: new Float32Array(n * 3),
+      normals: new Float32Array(n * 3),
+      uvs: new Float32Array(n * 2),
+      uv1: new Float32Array(n * 2),
+      colors: new Float32Array(n * 3),
+      indices: Uint32Array.from([0, 1, 2]),
+    });
+    const merged = mergeCardPieces([piece(3), piece(4)]);
+    expect(merged.positions.length).toBe(21);
+    expect(Array.from(merged.indices)).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it('cuts the under-layer back at every open edge: hairlines and free ends', () => {
     // A cap (top rings of a sphere): its open edge is a hairline where `onScalp` says, a free
-    // end elsewhere; both thin out (a free end must not end in a hard, torn edge).
+    // end elsewhere; both get the edge cut.
     const cap = sphere(0.5, 24, 16, 6);
     const uvs = new Float32Array((cap.positions.length / 3) * 2);
     const front = underLayer(cap, uvs, (p) => p[2] > 0);
@@ -170,7 +202,7 @@ describe('hair cards', () => {
     expect(backEdge).toBe(1);
     // Away from the edges (the top of the cap) it stays whole.
     expect(front.uv1[0]).toBe(0);
-    // Pulled in under the cards.
-    expect(Math.hypot(...at(front.positions, 0))).toBeCloseTo(0.5 - CARD_OPTIONS.sink, 3);
+    // Pulled in a little below the volume.
+    expect(Math.hypot(...at(front.positions, 0))).toBeCloseTo(0.5 - UNDER_OPTIONS.sink, 3);
   });
 });

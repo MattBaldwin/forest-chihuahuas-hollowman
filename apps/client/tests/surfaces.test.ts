@@ -19,7 +19,6 @@ import {
   applySurfaces,
   DetailMaterial,
   EYE,
-  HAIR_CARD_COVERAGE,
   isHairKind,
   meshUnitScale,
   patchShader,
@@ -62,7 +61,7 @@ describe('detail material shaders', () => {
     expect(ShaderChunk.lights_physical_pars_fragment).toContain(SHADER_HOOKS.skinDiffuse);
   });
 
-  it.each<SurfaceKind>(['skin', 'cloth', 'hair', 'hairShell', 'hairCard', 'stubble', 'brow'])(
+  it.each<SurfaceKind>(['skin', 'cloth', 'hair', 'hairShell', 'stubble', 'brow'])(
     'patches a %s shader with its defines',
     (kind) => {
       const shader = standard();
@@ -74,7 +73,6 @@ describe('detail material shaders', () => {
       expect(shader.fragmentShader.includes('#define FCH_MACRO')).toBe(triplanar);
       expect(shader.fragmentShader.includes('#define FCH_SHELL')).toBe(kind === 'hairShell');
       expect(shader.fragmentShader.includes('#define FCH_BROW')).toBe(kind === 'brow');
-      expect(shader.fragmentShader.includes('#define FCH_CARD')).toBe(kind === 'hairCard');
       expect(shader.fragmentShader.includes('#define FCH_HAIRLINE')).toBe(kind === 'hair');
       const hair = isHairKind(kind);
       expect(shader.fragmentShader.includes('#define FCH_HAIR\n')).toBe(hair);
@@ -84,7 +82,7 @@ describe('detail material shaders', () => {
       const lit = kind === 'skin' || hair;
       expect(shader.fragmentShader.includes('#include <lights_physical_pars_fragment>')).toBe(!lit);
       expect(shader.fragmentShader.includes('uFchWrap )')).toBe(lit);
-      expect(shader.fragmentShader.includes('fchStrandDir + geometryNormal * ( HAIR_SHIFT')).toBe(
+      expect(shader.fragmentShader.includes('fchStrandDir + geometryNormal * HAIR_SHIFT')).toBe(
         lit,
       );
     },
@@ -103,15 +101,10 @@ describe('DetailMaterial', () => {
     expect(shell.alphaTest).toBe(0.5);
     expect(shell.alphaToCoverage).toBe(true);
     expect(shell.side).toBe(DoubleSide);
-    // Cards: coverage straight to multisample coverage (soft strand ends, no threshold cut),
-    // seen from both sides.
-    const card = new DetailMaterial({ ...SKIN, kind: 'hairCard' });
-    expect(card.alphaTest).toBe(0);
-    expect(card.alphaToCoverage).toBe(true);
-    expect(card.side).toBe(DoubleSide);
-    // The under-layer: its edges fade out as a soft gradient through coverage, single-sided.
+    // Scalp hair: opaque, its mass cut back at open edges to a clean antialiased line (alpha
+    // test sharpened by alpha-to-coverage), single-sided.
     const hair = new DetailMaterial({ ...SKIN, kind: 'hair' });
-    expect(hair.alphaTest).toBe(0);
+    expect(hair.alphaTest).toBe(0.5);
     expect(hair.alphaToCoverage).toBe(true);
     expect(hair.side).not.toBe(DoubleSide);
     const stubble = new DetailMaterial({ ...SKIN, kind: 'stubble' });
@@ -159,22 +152,6 @@ describe('DetailMaterial', () => {
     expect(shader.fragmentShader).toContain('EYE_GLINT');
     expect(eye.customProgramCacheKey()).toBe('fch-detail-eye');
     expect(eye.clone().map).toBe(map);
-  });
-
-  it("scales hair-card coverage per mip level with the map's own coverage-preserving factors", () => {
-    expect(HAIR_CARD_COVERAGE.scales[0]).toBe(1);
-    expect(HAIR_CARD_COVERAGE.scales.length).toBe(10);
-    for (const s of HAIR_CARD_COVERAGE.scales) expect(s).toBeGreaterThanOrEqual(1);
-    const card = new DetailMaterial({ ...SKIN, kind: 'hairCard' });
-    const shader = { ...standard(), uniforms: {} } as never as {
-      fragmentShader: string;
-      uniforms: Record<string, { value: unknown }>;
-    };
-    card.onBeforeCompile(shader as never);
-    expect(shader.fragmentShader).toContain(
-      `#define FCH_COVERAGE_LEVELS ${HAIR_CARD_COVERAGE.scales.length}`,
-    );
-    expect(shader.uniforms.uFchCoverage!.value).toBe(HAIR_CARD_COVERAGE.scales);
   });
 
   it('prepares detail maps to tile', () => {

@@ -25,20 +25,16 @@ describe('shipped player bodies', () => {
           .getMesh()!
           .listPrimitives()
           .map((p) => p.getMaterial()?.getName());
-        // Scalp hair is an under-layer and alpha-tested cards, beards a base and strand shells
-        // (issue #151); the close crop and stubble are a single layer.
-        const second = { Hair: 'HairCards', FacialHair: 'FacialHairShell', Stubble: undefined }[
-          slot
-        ];
-        const flat = name === 'Hair_BUZZ' || !second;
-        expect(materials, name).toEqual(flat ? [slot] : [slot, second]);
-        if (slot === 'Hair' && !flat) {
-          // Cards: root-to-tip and across coordinates, and a per-layer shade; the under-layer
-          // carries its hairline fade in the same second UV set.
-          for (const prim of node!.getMesh()!.listPrimitives()) {
-            expect(prim.getAttribute('TEXCOORD_1'), name).toBeTruthy();
-            expect(prim.getAttribute('COLOR_0'), name).toBeTruthy();
-          }
+        // Scalp hair is one opaque piece (a mass and sculpted locks: one material, one shader),
+        // beards a base and strand shells (issue #151); the close crop and stubble are a single
+        // layer.
+        const second = { Hair: undefined, FacialHair: 'FacialHairShell', Stubble: undefined }[slot];
+        expect(materials, name).toEqual(second ? [slot, second] : [slot]);
+        if (slot === 'Hair' && name !== 'Hair_BUZZ') {
+          // The mass's edge cut (second UV set) and the locks' shading (vertex colour).
+          const prim = node!.getMesh()!.listPrimitives()[0]!;
+          expect(prim.getAttribute('TEXCOORD_1'), name).toBeTruthy();
+          expect(prim.getAttribute('COLOR_0'), name).toBeTruthy();
         }
       }
       const stubble = doc
