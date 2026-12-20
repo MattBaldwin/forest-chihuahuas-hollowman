@@ -36,12 +36,13 @@ import {
   createDeadfall,
   createGround,
   createHollowman,
-  createPines,
   createStream,
   createTent,
   glow,
   groundHeight,
+  inStream,
 } from './stand-ins';
+import { createForest } from './stand-in-forest';
 import { createTweakPanel } from './tweak-panel';
 
 const WALK_SPEED = 2.2;
@@ -93,8 +94,8 @@ export async function createLookdevWorld(
   moon.addTo(scene);
 
   scene.add(createGround(), createStream(), mergeStatic(createDeadfall()));
-  const pines = createPines();
-  scene.add(pines.root);
+  const forest = createForest(groundHeight, inStream, renderer.three);
+  scene.add(forest.root);
   const tent = createTent();
   tent.position.set(-2.7, 0, 1.4);
   tent.rotation.y = 0.5;

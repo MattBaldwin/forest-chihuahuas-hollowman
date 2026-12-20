@@ -16,6 +16,10 @@ import { TransportError } from '../net/transport';
 import type { MirrorChanges } from '../net/entity-mirror';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
 import { worldForSeed, zones } from '../world';
+import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
+import { gameContent } from '../content';
+import { createSitesView, type SitesView } from './flora/sites-view';
+import { createVegetationView, type VegetationView } from './flora/vegetation-view';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import type { ClientScene, SceneServices } from './types';
 
@@ -40,6 +44,8 @@ export function createGameScene({
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
   const views = new Map<EntityId, CharacterView>();
   let world: TerrainView | null = null;
+  let vegetation: VegetationView | null = null;
+  let sites: SitesView | null = null;
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
@@ -98,7 +104,27 @@ export function createGameScene({
       const terrain = createTerrainView(worldData, zones());
       world = terrain;
       scene.add(terrain.root);
-      camera.setCollidables(terrain.collidables);
+      // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
+      const content = gameContent();
+      vegetation = createVegetationView({
+        trees: worldData.trees,
+        cover: worldData.cover,
+        species: content.all(TreeSpeciesType),
+        groundCover: content.all(GroundCoverType),
+        drawDistance: quality.drawDistance,
+        renderer: renderer.three,
+        shadows: quality.shadows,
+      });
+      scene.add(vegetation.root);
+      sites = createSitesView({
+        pois: worldData.pois,
+        landmarks: worldData.landmarks,
+        parts: content.all(PoiPartType),
+        landmarkDefs: content.all(LandmarkType),
+        material: vegetation.materials.stone,
+      });
+      scene.add(sites.root);
+      camera.setCollidables([...terrain.collidables, ...sites.collidables]);
 
       const [lantern, loadedRig] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
@@ -153,6 +179,8 @@ export function createGameScene({
           camera.update({ focus: t, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder }, dt);
         }
       }
+      const eye = camera.camera.position;
+      vegetation?.update({ x: eye.x, z: eye.z });
       renderer.render(scene, camera.camera);
     },
     exit() {
@@ -171,6 +199,10 @@ export function createGameScene({
       rig = null;
       world?.dispose();
       world = null;
+      sites?.dispose();
+      sites = null;
+      vegetation?.dispose();
+      vegetation = null;
       scene.clear();
     },
   };

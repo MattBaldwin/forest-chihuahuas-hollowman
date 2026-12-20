@@ -21,8 +21,8 @@ import {
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
-import { ZoneType, loadGameContent } from '@fch/content';
-import { generateWorld } from '@fch/worldgen';
+import { loadGameContent, worldContent } from '@fch/content';
+import { generateWorld, sceneryFingerprint } from '@fch/worldgen';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
@@ -138,13 +138,16 @@ describe('GameRoom', () => {
     const { code, welcome } = await host();
     const terrain = serverRoom(code).game.terrain!;
     // What a client does with the seed it was sent.
-    const client = generateWorld({ seed: welcome.seed, zones: loadGameContent().all(ZoneType) });
+    const client = generateWorld({ seed: welcome.seed, ...worldContent(loadGameContent()) });
     expect(terrain.world.seed).toBe(welcome.seed);
     expect(Array.from(terrain.world.heightmap.heights)).toEqual(
       Array.from(client.heightmap.heights),
     );
     expect(terrain.world.features).toEqual(client.features);
     expect(terrain.world.logs).toEqual(client.logs);
+    // Trees, rocks and sites too: their colliders are part of the authority's world.
+    expect(sceneryFingerprint(terrain.world)).toBe(sceneryFingerprint(client));
+    expect(terrain.world.trees.x.length).toBeGreaterThan(1000);
     expect(terrain.zoneAt(0, 0).id).toBe('zone.campground-edge');
   });
 

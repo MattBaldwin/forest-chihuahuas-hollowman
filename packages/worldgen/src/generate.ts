@@ -1,13 +1,29 @@
 import { createRng } from '@fch/shared';
+import { detCos, detSin } from './det-math';
 import { BaseTerrain } from './base-terrain';
 import { FeatureIndex } from './feature-index';
 import { generateFeatures, planBelts } from './features';
 import { buildHeightmap } from './heightmap';
 import { CAMP_CLEARING_RADIUS, RIM_WIDTH, RingMap, sortZones, toLayout } from './layout';
 import { logCollider, placeLogs } from './logs';
+import { TerrainQueries } from './queries';
+import { SegmentGrid } from './scenery/segments';
+import { placeLandmarks, placePois, type SiteContext } from './scenery/sites';
+import { TRAIL_HALF_WIDTH, planTrails } from './scenery/trails';
+import { TRAIL_MARGIN, scatterCover, scatterTrees } from './scenery/vegetation';
 import {
   WORLDGEN_VERSION,
+  type Blocker,
+  type CoverSet,
+  type GroundCoverSpec,
   type Heightmap,
+  type LandmarkSpec,
+  type Log,
+  type PoiPartSpec,
+  type PoiSpec,
+  type Trail,
+  type TreeSet,
+  type TreeSpeciesSpec,
   type TerrainFeature,
   type WorldData,
   type WorldPrimitive,
@@ -23,6 +39,16 @@ export interface GenerateWorldOptions {
   /** Zone content, any order (rings 1..N). */
   zones: readonly ZoneSpec[];
   cellSize?: number;
+  /** Tree species the zones' `vegetation.trees` mixes refer to (content ID order). */
+  treeSpecies?: readonly TreeSpeciesSpec[];
+  /** Rocks and undergrowth the zones' `vegetation.groundCover` mixes refer to. */
+  groundCover?: readonly GroundCoverSpec[];
+  /** Kinds of point of interest, and the parts they are assembled from. */
+  pois?: readonly PoiSpec[];
+  poiParts?: readonly PoiPartSpec[];
+  landmarks?: readonly LandmarkSpec[];
+  /** Skip trees, rocks and undergrowth (tests that only need sites and trails). */
+  vegetation?: boolean;
 }
 
 interface Plan {
@@ -56,8 +82,9 @@ export function generateWorld(options: GenerateWorldOptions): WorldData {
   const extent = p.radius + RIM_WIDTH + 10;
   const index = new FeatureIndex(p.features, extent + 60);
   const heightmap = buildHeightmap(p.base, index, extent, options.cellSize ?? DEFAULT_CELL_SIZE);
-  const logs = placeLogs(p.features, heightmap, createRng(`worldgen:${p.seed}`).fork('logs'));
-  return {
+  const rng = createRng(`worldgen:${p.seed}`);
+  const logs = placeLogs(p.features, heightmap, rng.fork('logs'));
+  const world: WorldData = {
     version: WORLDGEN_VERSION,
     seed: p.seed,
     radius: p.radius,
@@ -66,13 +93,131 @@ export function generateWorld(options: GenerateWorldOptions): WorldData {
     heightmap,
     features: p.features,
     logs,
+    trails: [],
+    landmarks: [],
+    pois: [],
+    trees: emptyTrees(),
+    cover: emptyCover(),
+    blockers: [],
+  };
+  placeScenery(world, p.zones, options, rng.fork('scenery'));
+  return world;
+}
+
+/**
+ * Trails, landmarks, points of interest, then trees, rocks and undergrowth around them
+ * (ADR 0017). Trails go first so everything else keeps off them; deadfall logs that would block
+ * a trail are cleared.
+ */
+function placeScenery(
+  world: WorldData,
+  zones: readonly ZoneSpec[],
+  options: GenerateWorldOptions,
+  rng: ReturnType<typeof createRng>,
+): void {
+  const q = new TerrainQueries(world);
+  world.trails = planTrails(world.seed, q, rng.fork('trails'));
+  const trails = new SegmentGrid(
+    world.trails.map((t) => t.points),
+    80,
+  );
+  world.logs = world.logs.filter((log) => !logBlocksTrail(log, trails));
+  const ctx: SiteContext = { q, trails, occupied: [], blockers: [] };
+  world.landmarks = placeLandmarks(ctx, byId(options.landmarks), rng.fork('landmarks'));
+  world.pois = placePois(ctx, zones, byId(options.pois), byId(options.poiParts), rng.fork('pois'));
+  const blockers: Blocker[] = ctx.blockers;
+  if (options.vegetation !== false) {
+    const scatter = {
+      seed: world.seed,
+      q,
+      zones,
+      trails,
+      trailHalfWidth: TRAIL_HALF_WIDTH,
+      sites: ctx.occupied,
+      extent: world.radius + RIM_WIDTH * 0.5,
+    };
+    world.trees = scatterTrees(scatter, byId(options.treeSpecies), rng.fork('trees'));
+    world.cover = scatterCover(scatter, byId(options.groundCover), blockers, rng.fork('cover'));
+  }
+  world.blockers = blockers;
+}
+
+/** Content in ID order, so the same content in any order makes the same world. */
+function byId<T extends { id: string }>(list: readonly T[] | undefined): T[] {
+  return [...(list ?? [])].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+function logBlocksTrail(log: Log, trails: SegmentGrid): boolean {
+  const ex = (detCos(log.yaw) * log.length) / 2;
+  const ez = (detSin(log.yaw) * log.length) / 2;
+  for (let i = 0; i <= 6; i++) {
+    const t = i / 3 - 1;
+    if (trails.distance(log.x + ex * t, log.z + ez * t) < TRAIL_HALF_WIDTH + TRAIL_MARGIN + log.radius) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function emptyTrees(): TreeSet {
+  return {
+    species: [],
+    kinds: [],
+    perches: [],
+    speciesIndex: new Uint8Array(0),
+    x: new Float32Array(0),
+    y: new Float32Array(0),
+    z: new Float32Array(0),
+    yaw: new Float32Array(0),
+    height: new Float32Array(0),
+    radius: new Float32Array(0),
   };
 }
 
-/** Static collision for the sim: the terrain heightfield plus a capsule per log. */
+export function emptyCover(): CoverSet {
+  return {
+    kinds: [],
+    kind: new Uint8Array(0),
+    x: new Float32Array(0),
+    y: new Float32Array(0),
+    z: new Float32Array(0),
+    yaw: new Float32Array(0),
+    size: new Float32Array(0),
+  };
+}
+
+/** Fraction of a tree's height its trunk collider covers (the rest is crown). */
+export const TRUNK_COLLIDER_HEIGHT = 0.5;
+
+/** A tree trunk as a static upright cylinder: base radius, half the tree's height. */
+export function treeCollider(trees: TreeSet, i: number): WorldPrimitive {
+  const h = (trees.height[i] as number) * TRUNK_COLLIDER_HEIGHT;
+  return {
+    shape: { type: 'CYLINDER', halfHeight: h / 2, radius: trees.radius[i] as number },
+    position: { x: trees.x[i] as number, y: (trees.y[i] as number) + h / 2, z: trees.z[i] as number },
+    rotation: { x: 0, y: 0, z: 0, w: 1 },
+  };
+}
+
+/** A blocker (big rock, solid part of a site) as a static upright cylinder. */
+export function blockerCollider(b: Blocker): WorldPrimitive {
+  return {
+    shape: { type: 'CYLINDER', halfHeight: b.height / 2, radius: b.radius },
+    position: { x: b.x, y: b.y + b.height / 2, z: b.z },
+    rotation: { x: 0, y: 0, z: 0, w: 1 },
+  };
+}
+
+/**
+ * Static collision for the sim: the terrain heightfield, a capsule per log, a cylinder per tree
+ * trunk, and a cylinder per blocker (big rocks, the solid parts of sites).
+ */
 export function worldColliders(world: WorldData): {
   heightfields: Heightmap[];
   primitives: WorldPrimitive[];
 } {
-  return { heightfields: [world.heightmap], primitives: world.logs.map(logCollider) };
+  const primitives = world.logs.map(logCollider);
+  for (let i = 0; i < world.trees.x.length; i++) primitives.push(treeCollider(world.trees, i));
+  for (const b of world.blockers) primitives.push(blockerCollider(b));
+  return { heightfields: [world.heightmap], primitives };
 }

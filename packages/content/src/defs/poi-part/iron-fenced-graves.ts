@@ -1,0 +1,178 @@
+import PoiPartType from '../../types/poi-part';
+
+/** A family plot behind a rusted iron fence; one grave is open. */
+export default PoiPartType.define({
+  id: 'poi-part.iron-fenced-graves',
+  name: 'Iron-Fenced Graves',
+  groups: ['overgrown-grave-plot'],
+  slot: 'SHELTER',
+  placement: 'CENTRE',
+  placeholder: [
+    {
+      shape: 'BOX',
+      size: [0.5, 0.9, 0.15],
+      at: [-1.4, 0.45, 0],
+      color: '#4a4844',
+      rotation: [0, 0, -0.07],
+    },
+    {
+      shape: 'BOX',
+      size: [0.5, 0.9, 0.15],
+      at: [-0.4, 0.45, 0],
+      color: '#4a4844',
+      rotation: [0, 0, -0.02],
+    },
+    {
+      shape: 'BOX',
+      size: [0.5, 0.9, 0.15],
+      at: [0.6, 0.45, 0],
+      color: '#4a4844',
+      rotation: [0, 0, 0.03],
+    },
+    {
+      shape: 'BOX',
+      size: [0.5, 0.9, 0.15],
+      at: [1.6, 0.45, 0],
+      color: '#4a4844',
+      rotation: [0, 0, 0.08],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [-2.5, 0.55, -1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [-2.5, 0.55, 1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [-2.0, 0.55, -1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [-2.0, 0.55, 1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [-1.5, 0.55, -1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [-1.5, 0.55, 1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [-1.0, 0.55, -1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [-1.0, 0.55, 1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [-0.5, 0.55, -1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [-0.5, 0.55, 1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [0.0, 0.55, -1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [0.0, 0.55, 1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [0.5, 0.55, -1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [0.5, 0.55, 1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [1.0, 0.55, -1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [1.0, 0.55, 1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [1.5, 0.55, -1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [1.5, 0.55, 1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [2.0, 0.55, -1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [2.0, 0.55, 1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [2.5, 0.55, -1.4],
+      color: '#1c1a19',
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.04, 1.1, 0.04],
+      at: [2.5, 0.55, 1.4],
+      color: '#1c1a19',
+    },
+  ],
+  hooks: [
+    {
+      tag: 'grave-open-on-return',
+      at: [0.6, 0, 0.8],
+    },
+  ],
+});
