@@ -6,10 +6,11 @@ import { Renderer } from './engine/renderer';
 import { StatsOverlay } from './engine/stats';
 import { hasWebGL2, showWebGL2Unavailable } from './engine/webgl';
 import { TransportError } from './net/transport';
-import { navigate, parseRoute } from './router';
+import { appPath, navigate, parseRoute } from './router';
 import { SCENE_FACTORIES } from './scenes';
 import { GAME_SCENE_ASSETS } from './scenes/game-scene';
 import { loadResumeTicket } from './net/resume-ticket';
+import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from './net/multiplayer';
 import { warmSimWorker } from './net/sim-worker-pool';
 import { preloadFonts } from './ui/fonts';
 import { SceneManager } from './scenes/scene-manager';
@@ -27,9 +28,15 @@ async function boot(): Promise<void> {
     showWebGL2Unavailable(root);
     return;
   }
-  // Dev-only look-dev scene (#108). The DEV check is a build-time constant, so
-  // production builds drop this branch and never emit the look-dev chunk.
-  if (import.meta.env.DEV && location.pathname.replace(/\/+$/, '') === '/lookdev') {
+  // Look-dev scene (#108): dev, and builds with `VITE_LOOKDEV=on` (the Pages preview, #163). Both
+  // are build-time constants, so other builds drop this branch and never emit the look-dev chunk.
+  // Outside dev it shows only once the player has confirmed 18+ (#93); until then the link opens
+  // the menu, behind the content warning.
+  if (
+    (import.meta.env.DEV || import.meta.env.VITE_LOOKDEV === 'on') &&
+    appPath(location.pathname).replace(/\/+$/, '') === '/lookdev' &&
+    (import.meta.env.DEV || loadAgeConfirmed())
+  ) {
     const { startLookdev } = await import('./lookdev/lookdev');
     await startLookdev(root);
     return;
@@ -46,9 +53,12 @@ async function boot(): Promise<void> {
   assets.onProgress((p) => (p.fraction < 1 ? loading.update(p) : loading.hide()));
 
   const route = parseRoute(location.pathname);
+  // A build with no game server (the Pages preview, #163) explains, instead of trying to connect.
+  const online = multiplayerAvailable();
   const store = createAppStore({
     settings: { ...settings, quality },
-    joinCode: route.name === 'JOIN' ? route.code : null,
+    joinCode: online && route.name === 'JOIN' ? route.code : null,
+    notice: !online && route.name === 'JOIN' ? MULTIPLAYER_UNAVAILABLE : null,
     contentWarning: initialContentWarning(loadAgeConfirmed()),
   });
   const ageGatePassed = bindAgeGate(store);
@@ -76,6 +86,10 @@ async function boot(): Promise<void> {
   );
   store.setState({
     goTo: (scene, sceneParams) => {
+      if (scene === 'LOBBY' && !online) {
+        toMenu(MULTIPLAYER_UNAVAILABLE);
+        return;
+      }
       store.setState({ loading: true });
       // The lobby owns /join/{CODE} (#20), also while its player is in the character builder;
       // every other scene lives at /.
@@ -90,7 +104,8 @@ async function boot(): Promise<void> {
       });
     },
   });
-  if (route.name === 'NOT_FOUND') navigate({ name: 'MENU' }, true);
+  if (route.name === 'NOT_FOUND' || (!online && route.name === 'JOIN'))
+    navigate({ name: 'MENU' }, true);
 
   mountUi(uiRoot, store);
   if (DEBUG_HANDLES) {
@@ -107,6 +122,7 @@ async function boot(): Promise<void> {
   void ageGatePassed.then(() => {
     const resume = loadResumeTicket();
     if (
+      online &&
       resume &&
       (route.name === 'MENU' || (route.name === 'JOIN' && route.code === resume.code))
     ) {
