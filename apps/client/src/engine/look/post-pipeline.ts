@@ -99,7 +99,10 @@ export class PostPipeline {
           luminanceSmoothing: 0.2,
         })
       : null;
-    if (this.bloom) finiteBloomInput(this.bloom);
+    if (this.bloom) {
+      const guarded = finiteBloomInput(this.bloom);
+      chosenFormats.set('post.bloomInput', guarded ? 'finite' : 'UNGUARDED');
+    }
     this.tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
     this.lut = new LUT3DEffect(lookupTexture(NEUTRAL_GRADE));
     this.vignette = new VignetteEffect({ offset: 0.3 });
@@ -219,19 +222,22 @@ vec4 fchFiniteTexel( vec4 c ) {
  * frame is black. MSAA makes such pixels likely: an edge pixel is shaded with its varyings
  * extrapolated past the triangle. Each NaN source is fixed where it is written; this keeps a
  * new one to its own few pixels instead of the whole screen. The bloom reads the scene only
- * through its luminance pass, so that read is the one guarded.
+ * through its luminance pass, so that read is the one guarded. Returns false, and warns, when
+ * the shader is not the one this expects (a `postprocessing` upgrade): the game still draws, and
+ * the unit test that pins the guard fails.
  */
-export function finiteBloomInput(bloom: BloomEffect): void {
-  const material = bloom.luminanceMaterial;
-  const shader = material.fragmentShader;
-  if (!shader.includes(LUMINANCE_READ) || !shader.includes(LUMINANCE_MAIN)) {
-    // A postprocessing upgrade changed the shader: fail loudly, never silently unguarded.
-    throw new Error('finiteBloomInput: the bloom luminance shader is not the expected one');
+export function finiteBloomInput(bloom: BloomEffect): boolean {
+  const material = bloom.luminanceMaterial as BloomEffect['luminanceMaterial'] | undefined;
+  const shader = material?.fragmentShader;
+  if (!material || !shader?.includes(LUMINANCE_READ) || !shader.includes(LUMINANCE_MAIN)) {
+    console.warn('finiteBloomInput: unexpected bloom luminance shader; bloom input unguarded');
+    return false;
   }
   material.fragmentShader = shader
     .replace(LUMINANCE_MAIN, `${FINITE_TEXEL_GLSL}${LUMINANCE_MAIN}`)
     .replace(LUMINANCE_READ, 'vec4 texel=fchFiniteTexel(texture2D(inputBuffer,vUv));');
   material.needsUpdate = true;
+  return true;
 }
 
 /**

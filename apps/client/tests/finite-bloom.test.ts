@@ -8,6 +8,7 @@
 import { chromium } from 'playwright';
 import { PerspectiveCamera, Scene, type WebGLRenderer } from 'three';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chosenFormats } from '../src/engine/debug/gl-debug-flags';
 import { FINITE_TEXEL_GLSL, PostPipeline } from '../src/engine/look/post-pipeline';
 import { QUALITY_LEVELS, QUALITY_PRESETS } from '../src/engine/quality';
 
@@ -52,6 +53,7 @@ describe('the bloom reads only finite scene texels (#215)', () => {
       expect(shader).toContain('fchFiniteTexel(texture2D(inputBuffer,vUv))');
       // The unguarded read is gone: it was the bloom's only read of the scene.
       expect(shader).not.toMatch(/texel=texture2D\(inputBuffer/);
+      expect(chosenFormats.get('post.bloomInput')).toBe('finite');
       post.dispose();
     },
   );
