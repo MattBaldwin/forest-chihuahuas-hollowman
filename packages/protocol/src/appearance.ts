@@ -12,6 +12,14 @@
 export const AGE_BANDS = ['TEEN', 'YOUNG_ADULT', 'ADULT', 'MIDDLE_AGED', 'ELDERLY'] as const;
 export type AgeBand = (typeof AGE_BANDS)[number];
 
+/**
+ * Male or female base body (owner decision, issue #136). Labelled "Male" / "Female" in the
+ * builder. Every other option (hair, facial hair, clothing, colours, height, build, age band) is
+ * available on either frame: nothing is filtered or locked by it.
+ */
+export const BODY_FRAMES = ['MASCULINE', 'FEMININE'] as const;
+export type BodyFrame = (typeof BODY_FRAMES)[number];
+
 export const BODY_TYPES = ['SLIGHT', 'AVERAGE', 'STURDY', 'HEAVY'] as const;
 export type BodyType = (typeof BODY_TYPES)[number];
 
@@ -55,6 +63,7 @@ export type HexColor = string;
 export const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/;
 
 export interface Appearance {
+  bodyFrame: BodyFrame;
   ageBand: AgeBand;
   bodyType: BodyType;
   height: number;
@@ -69,6 +78,9 @@ export interface Appearance {
 
 /** Used when a client sends no (or unusable) appearance. */
 export const DEFAULT_APPEARANCE: Readonly<Appearance> = {
+  // Looks saved before body frames existed all rendered on the male base mesh, so a missing
+  // frame keeps them looking the same.
+  bodyFrame: 'MASCULINE',
   ageBand: 'ADULT',
   bodyType: 'AVERAGE',
   height: 1.75,
@@ -116,6 +128,7 @@ export function sanitizeAppearance(
       ? (r.face as number)
       : base.face;
   return {
+    bodyFrame: pick(BODY_FRAMES, r.bodyFrame, base.bodyFrame),
     ageBand: pick(AGE_BANDS, r.ageBand, base.ageBand),
     bodyType: pick(BODY_TYPES, r.bodyType, base.bodyType),
     height,
