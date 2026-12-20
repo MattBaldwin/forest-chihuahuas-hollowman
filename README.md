@@ -175,6 +175,13 @@ by asset refs such as `models/lantern`. See [`assets-src/README.md`](assets-src/
 | `pnpm assets:optimize`                      | Meshopt + KTX2 compression from `assets-src/` into the client's assets |
 | `pnpm assets:check`                         | Fails if a shipped asset is missing from [`ASSETS.md`](ASSETS.md) (CI) |
 | `pnpm --filter @fch/client assets:manifest` | Regenerates the asset manifest after adding files                      |
+| `pnpm audio:fetch`                          | Downloads the recorded (CC0) source sounds, verified by SHA-256        |
+| `pnpm audio:build`                          | Processes them with ffmpeg into `assets/audio/` (Opus + AAC fallback)  |
+| `pnpm audio:listen`                         | Writes a listening page that plays every sound, with its credits       |
+
+Sound is realistic and recorded, never synthesized or retro: see
+[`docs/design/audio-direction.md`](docs/design/audio-direction.md). The audio commands need ffmpeg
+with libopus.
 
 ## Repository layout
 
