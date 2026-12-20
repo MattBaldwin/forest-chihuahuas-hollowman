@@ -1,11 +1,13 @@
 /**
  * Review captures for issue #151 (player-character fidelity), checked against
  * `docs/design/visual-quality-bar.md`: every hairstyle and every facial hair style on both body
- * frames at the four fixed angles (the `/portraits` page), face close-ups of every builder skin
- * tone on both frames (`/portraits?faces=1|2`), and the skin-tone lineup by firelight and
- * moonlight, whole and in close-up. Every image is a full-frame render at 1600×900 CSS pixels
+ * frames at the four fixed angles (the `/portraits` page), face sheets of every builder skin
+ * tone on both frames (`/portraits?faces=1|2`), face close-ups of every tone on both frames by
+ * firelight and by moonlight (`/portraits?close=N&light=…`), a three-quarter face of each frame
+ * (`/portraits?hero=…&yaw=three-quarter`), and the skin-tone lineup in the look-dev forest by
+ * firelight and moonlight, whole and in close-up. Every image is a full-frame render at 1600×900 CSS pixels
  * and device scale factor 2 (3200×1800), with multisampling, never scaled up. The one crop,
- * `faces-crop-100.png`, is a 1:1 pixel cut-out of a face sheet (no resampling, lossless).
+ * `faces-crop-100.png`, is a 1:1 pixel cut-out of a face close-up (no resampling, lossless).
  * Writes docs/screenshots/character-fidelity/.
  *
  * Start the dev server first (`pnpm dev`), then run
@@ -16,6 +18,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FACIAL_HAIR_STYLES, HAIR_STYLES } from '@fch/protocol';
+import { SKIN_TONE_SWATCHES } from '@fch/content';
 import { chromium } from 'playwright';
 
 const base = process.argv[2] ?? 'http://localhost:5173';
@@ -78,12 +81,28 @@ for (const facialHair of FACIAL_HAIR_STYLES) {
 for (const page of [1, 2]) {
   await capture(`/portraits?faces=${page}`, `faces-${page}.jpg`);
 }
-// Both frames with one mid skin tone (#f1c27d), at 100%: the second row of the first face sheet.
-await capture('/portraits?faces=1', 'faces-crop-100.png', {
+/** Close-up pages: four skin tones each, as `/portraits` lays them out (CLOSE_UPS_PER_PAGE). */
+const CLOSE_UP_PAGES = Math.ceil(SKIN_TONE_SWATCHES.length / 4);
+for (const light of ['fire', 'moon'] as const) {
+  for (let page = 1; page <= CLOSE_UP_PAGES; page++) {
+    await capture(`/portraits?close=${page}&light=${light}`, `faces-close-${light}-${page}.jpg`);
+  }
+  for (const [hero, name] of [
+    [1, 'male'],
+    [2, 'female'],
+  ] as const) {
+    await capture(
+      `/portraits?hero=${hero}&yaw=three-quarter&light=${light}`,
+      `faces-three-quarter-${name}-${light}.jpg`,
+    );
+  }
+}
+// One male face (the first skin tone, by firelight) at 100%: a 1:1 cut of its close-up cell.
+await capture('/portraits?close=1&light=fire', 'faces-crop-100.png', {
   x: 0,
-  y: 225,
-  width: 800,
-  height: 225,
+  y: 0,
+  width: 400,
+  height: 450,
 });
 for (const light of ['fire', 'moon'] as const) {
   const lookdev = `/lookdev?skins=${light}&panel=0&stats=0&quality=ULTRA`;

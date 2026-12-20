@@ -8,7 +8,7 @@
  * Then `pnpm assets:optimize` compresses them into the client's public assets. See
  * `player-bodies.ts` for how the bodies and the shared hair are put together.
  */
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Document, Material, Node } from '@gltf-transform/core';
@@ -21,6 +21,7 @@ import {
   smoothPiece,
   withHairFlow,
 } from './hair-shells';
+import { type FaceFrame, hm08Face, loadBaseHead, parseObj } from './mh-head';
 import { createIO } from './optimize';
 import { DEFAULT_REFINE } from './smooth-mesh';
 import {
@@ -47,6 +48,8 @@ import {
 
 const root = fileURLToPath(new URL('../../../assets-src/', import.meta.url));
 const SOURCES = join(root, '.sources/quaternius');
+/** MakeHuman's CC0 hm08 base mesh: the faces' anatomy (mh-head.ts). */
+const BASE_MESH = join(root, '.sources/makehuman/base.obj');
 
 /** Shared material names, so both bodies use one colour-slot map in the client. */
 const MALE_MATERIALS = {
@@ -75,6 +78,8 @@ interface BodyRecipe {
    * under the hair, so a bald or close-cropped head needs a scalp).
    */
   scalp?: boolean;
+  /** Which face this body gets (mh-head.ts). */
+  face: FaceFrame;
 }
 
 const BODIES: readonly BodyRecipe[] = [
@@ -84,6 +89,7 @@ const BODIES: readonly BodyRecipe[] = [
     hair: ['Hair'],
     materials: MALE_MATERIALS,
     joints: {},
+    face: 'masculine',
   },
   {
     source: 'modular_women/Casual.glb',
@@ -92,6 +98,7 @@ const BODIES: readonly BodyRecipe[] = [
     materials: FEMALE_MATERIALS,
     joints: fingerShift(),
     scalp: true,
+    face: 'feminine',
   },
 ];
 
@@ -108,17 +115,23 @@ interface PieceRecipe {
   slot: 'Hair' | 'FacialHair' | 'Stubble';
   from: readonly PieceSource[];
   /** Final touches in unit head-box space. */
-  shape?: (p: Piece) => Piece;
+  shape?: (p: Piece, mouth?: Mouth) => Piece;
   /**
    * Lay a hair-coloured cap (the men's cranium where `keep` holds, pushed out by `offset`) under
    * the strands, so skin never shows between them from any side.
    */
   cap?: { offset: number; keep: (v: Vec3) => boolean };
+  /**
+   * This piece sits on the upper lip: its centre places every facial hair piece on the new face
+   * (they were cut from source heads that had no mouth).
+   */
+  lip?: boolean;
   /** No shell layers (a close crop lies flat on the scalp). */
   flat?: boolean;
   /**
    * Shape each body's own head skin instead of `from` (a layer that has to hug that face, so
-   * the style looks the same on both bodies).
+   * the style looks the same on both bodies). `shape` then also gets the mouth, in the unit
+   * head box.
    */
   ownSkin?: boolean;
 }
@@ -129,18 +142,37 @@ const BROW = 0.02;
 
 const isFacial = (c: Vec3) => c[1] < -0.05 && c[2] > 0.05;
 
-/** Where stubble grows: below the cheekbones, in front of the ears. */
-const isJaw = (v: Vec3) => v[1] < STUBBLE.top && v[1] > STUBBLE.bottom && v[2] > STUBBLE.back;
+/** The mouth's lip line in the unit head box (from the sculpted face). */
+interface Mouth {
+  center: Vec3;
+  halfWidth: number;
+}
+
+/**
+ * Where stubble grows: below the cheekbones, in front of the ears, but not on the lips (an
+ * ellipse around the lip line, a little wider than the mouth).
+ */
+const isJaw = (mouth?: Mouth) => (v: Vec3) =>
+  v[1] < STUBBLE.top &&
+  v[1] > STUBBLE.bottom &&
+  v[2] > STUBBLE.back &&
+  !(
+    mouth &&
+    ((v[0] - mouth.center[0]) / (mouth.halfWidth * 1.1)) ** 2 +
+      ((v[1] - mouth.center[1]) / (mouth.halfWidth * 0.5)) ** 2 <
+      1
+  );
 const STUBBLE = { top: -0.15, bottom: -0.75, back: 0.05 };
 /** Stubble's opacity over the skin (agent's choice): a shadow, not a beard. */
 const STUBBLE_ALPHA = 0.4;
 /**
- * Triangle budget (agent's choice within the art direction's 10–14k per player character): the
- * smoothed body (with a finer head) ends at about 8.5k, a hair base at 1600 and a facial-hair
- * base at 800 (each doubled by its shell layer), so the heaviest look, long hair with a full
- * beard, stays within 14k.
+ * Triangle budget (agent's choice within the art direction's 10–14k per player character; ADR
+ * 0019): faces come first, because players see them up close. The smoothed body ends at about
+ * 5.7–6.6k (refined to 1.35× its source; most of it is under clothing), the face at 3k plus
+ * eyes and brows, a hair base at 1600 and a facial-hair base at 800 (each doubled by its shell
+ * layer), so the heaviest look, long hair with a full beard, stays within 14k.
  */
-const BODY_GROWTH = 1.6;
+const BODY_GROWTH = 1.35;
 /** A long-hair cap's share of its style's base triangles. */
 const CAP_TRIANGLES = 450;
 const BASE_TRIANGLES: Record<PieceRecipe['slot'], number> = {
@@ -213,11 +245,12 @@ export const PIECES: readonly PieceRecipe[] = [
     slot: 'Stubble',
     from: [],
     ownSkin: true,
-    shape: (p) => shell(p, isJaw, 0.008),
+    shape: (p, mouth) => shell(p, isJaw(mouth), 0.008),
   },
   {
     name: 'FacialHair_MUSTACHE',
     slot: 'FacialHair',
+    lip: true,
     from: [{ source: 'modular_men/Worker.glb', materials: ['Moustache'] }],
   },
   {
@@ -338,10 +371,10 @@ export async function composePlayers(log = console.log): Promise<void> {
   );
 
   // Each piece, built for a body from that body's own face (only `ownSkin` pieces use it).
-  const pieces: { recipe: PieceRecipe; build: (face: Piece) => Piece }[] = [];
+  const pieces: { recipe: PieceRecipe; build: (face: Piece, mouth: Mouth) => Piece }[] = [];
   for (const recipe of PIECES) {
     if (recipe.ownSkin) {
-      pieces.push({ recipe, build: (face) => recipe.shape?.(face) ?? face });
+      pieces.push({ recipe, build: (face, mouth) => recipe.shape?.(face, mouth) ?? face });
       continue;
     }
     const parts: Piece[] = [];
@@ -379,6 +412,7 @@ export async function composePlayers(log = console.log): Promise<void> {
     log(`${recipe.name}: ${(built.indices.length / 3) * (1 + shellTris)} triangles with shells`);
   }
 
+  const baseHead = loadBaseHead(parseObj(await readFile(BASE_MESH, 'utf8')));
   for (const body of BODIES) {
     const doc = await read(body.source);
     const box = boxOf(body.source);
@@ -391,22 +425,33 @@ export async function composePlayers(log = console.log): Promise<void> {
       log(`${body.out} ${r.node}: ${r.before} → ${r.after} triangles`);
     }
     renameMaterials(doc, body.materials);
-    // One closed, smooth head with real eyes and brow cards (head-sculpt.ts). The women's scalp
-    // graft joins the head's own skin there, so a bald head has no seam.
+    // The hm08 face fitted onto this body's head, with real eyes and soft brow cards
+    // (head-sculpt.ts). The women's scalp graft gives the fit its crown, so a bald head is whole.
     const headNode = findMeshNode(doc, '_Head');
     const graft = body.scalp ? [fromHeadBox(scalp, box)] : [];
     // The body's own neck, a little inflated, joins the field too: the head's neck then wraps
     // around it, and the body never shows through below the chin.
     graft.push(fromHeadBox(neckCollar(findMeshNode(doc, '_Body'), headNode, box), box));
-    const sculpt = await sculptHead(doc, headNode, HEAD_MATERIALS, graft, DEFAULT_SCULPT, (c) =>
-      body.scalp ? isGraftedBack(toHeadBox(c, box)) : false,
+    const face = hm08Face(baseHead, body.face);
+    const sculpt = await sculptHead(
+      doc,
+      headNode,
+      HEAD_MATERIALS,
+      face,
+      graft,
+      DEFAULT_SCULPT,
+      (c) => (body.scalp ? isGraftedBack(toHeadBox(c, box)) : false),
     );
     log(
       `${body.out} head: ${sculpt.before} → ${sculpt.skin} skin + ${sculpt.eyes} eyes + ${sculpt.brows} brows`,
     );
     whiten(doc, HEAD_MATERIALS.eye);
     // The sculpted face that `ownSkin` layers (stubble) hug.
-    const face = normalizePiece(extractHeadSpace(headNode, ['Skin', 'Skin_Darker']), box);
+    const skinFace = normalizePiece(extractHeadSpace(headNode, ['Skin', 'Skin_Darker']), box);
+    const mouth: Mouth = {
+      center: toHeadBox(sculpt.mouth.center, box),
+      halfWidth: sculpt.mouth.halfWidth / box.size[0],
+    };
     renameNodes(doc, body.joints);
     const mount = addHeadMount(doc, box);
     // Distinct base colours (the client re-tints them all): the optimizer merges materials that
@@ -421,9 +466,36 @@ export async function composePlayers(log = console.log): Promise<void> {
       Hair: slotMaterial(doc, 'HairShell', [0.07, 0.03, 0.02]).setAlphaMode('MASK'),
       FacialHair: slotMaterial(doc, 'FacialHairShell', [0.06, 0.03, 0.02]).setAlphaMode('MASK'),
     };
+    // Facial hair was cut from the source heads: it moves so the mustache's centre is on the new
+    // upper lip (up and forward only), then hugs the new face.
+    const lipPiece = pieces.find((p) => p.recipe.lip);
+    const shift: Vec3 = [0, 0, 0];
+    if (lipPiece) {
+      const lip = fromHeadBox(lipPiece.build(skinFace, mouth), box).positions;
+      const n = lip.length / 3;
+      for (const a of [1, 2]) {
+        let sum = 0;
+        for (let i = 0; i < n; i++) sum += lip[i * 3 + a]!;
+        shift[a] = sculpt.upperLip[a]! - sum / n;
+      }
+    }
+    const conformed = (piece: Piece): Piece => {
+      const inHead = fromHeadBox(piece, box);
+      const positions = new Float32Array(piece.positions.length);
+      for (let i = 0; i < positions.length / 3; i++) {
+        const p = inHead.positions.subarray(i * 3, i * 3 + 3);
+        const moved: Vec3 = [p[0]!, p[1]! + shift[1], p[2]! + shift[2]];
+        positions.set(toHeadBox(sculpt.conform(moved), box), i * 3);
+      }
+      return { ...piece, positions };
+    };
     for (const { recipe, build } of pieces) {
       const stubble = recipe.slot === 'Stubble';
-      const piece = withHairFlow(build(face), stubble ? STUBBLE_REPEAT : HAIR_OPTIONS.repeat);
+      const built = build(skinFace, mouth);
+      const piece = withHairFlow(
+        recipe.slot === 'FacialHair' ? conformed(built) : built,
+        stubble ? STUBBLE_REPEAT : HAIR_OPTIONS.repeat,
+      );
       const shellMaterial = recipe.flat ? undefined : shellSlots[recipe.slot];
       const shells = shellMaterial && {
         stack: shellStack(piece, HAIR_OPTIONS.layers, HAIR_OPTIONS.thickness),

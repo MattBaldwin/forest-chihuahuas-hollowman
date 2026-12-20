@@ -21,7 +21,8 @@
  */
 import type { Document, Material, Node } from '@gltf-transform/core';
 import { HEAD_BONE, inverseBindOf, type Piece } from './player-bodies';
-import { autoSmooth, decimate, groupOf, taubin, type Vec3, weld } from './smooth-mesh';
+import { applyWarps, type FaceSpec } from './mh-head';
+import { decimate, type Vec3, vertexNormals, weld } from './smooth-mesh';
 
 /** A regular grid of samples: `values[i + nx * (j + ny * k)]` is at `min + (i, j, k) * cell`. */
 export interface Grid {
@@ -299,12 +300,6 @@ export function fillUnknown(
   }
 }
 
-/** Polynomial smooth maximum (Quílez): max(a, b) with a rounded blend of width k. */
-export function smoothMax(a: number, b: number, k: number): number {
-  const h = Math.max(0, Math.min(1, 0.5 - (0.5 * (b - a)) / k));
-  return b * (1 - h) + a * h + k * h * (1 - h);
-}
-
 /** A separable Gaussian blur of a field, in place (`sigma` in cells). */
 export function blurField(field: Float32Array, grid: Grid, sigma: number): void {
   const r = Math.ceil(sigma * 3);
@@ -371,129 +366,6 @@ export function projectToSurface(field: Float32Array, grid: Grid, p: Vec3, offse
     q = sub(q, scale(n, sampleField(field, grid, q)));
   }
   return add(q, scale(fieldNormal(field, grid, q), offset));
-}
-
-/**
- * Naive surface nets: one vertex per cell the surface passes through (the mean of its edge
- * crossings), one quad per grid edge it crosses. Cells where `keep` fails (below the neck cut)
- * get no vertex, which leaves the surface open there. Triangles face out (down the gradient of
- * the field).
- */
-export function surfaceNets(
-  field: Float32Array,
-  grid: Grid,
-  keep: (p: Vec3) => boolean = () => true,
-): Soup {
-  const { min, cell, dims } = grid;
-  const [nx, ny, nz] = dims;
-  const id = (i: number, j: number, k: number) => i + nx * (j + ny * k);
-  const vertexOf = new Int32Array(nx * ny * nz).fill(-1);
-  const positions: number[] = [];
-  const corner = [
-    [0, 0, 0],
-    [1, 0, 0],
-    [0, 1, 0],
-    [1, 1, 0],
-    [0, 0, 1],
-    [1, 0, 1],
-    [0, 1, 1],
-    [1, 1, 1],
-  ] as const;
-  const edges = [
-    [0, 1],
-    [2, 3],
-    [4, 5],
-    [6, 7],
-    [0, 2],
-    [1, 3],
-    [4, 6],
-    [5, 7],
-    [0, 4],
-    [1, 5],
-    [2, 6],
-    [3, 7],
-  ] as const;
-  for (let k = 0; k < nz - 1; k++) {
-    for (let j = 0; j < ny - 1; j++) {
-      for (let i = 0; i < nx - 1; i++) {
-        const v = corner.map(([a, b, c]) => field[id(i + a, j + b, k + c)]!);
-        const inside = v.map((x) => x < 0);
-        if (inside.every(Boolean) || !inside.some(Boolean)) continue;
-        const sum: Vec3 = [0, 0, 0];
-        let n = 0;
-        for (const [a, b] of edges) {
-          if (inside[a] === inside[b]) continue;
-          const t = v[a]! / (v[a]! - v[b]!);
-          for (let x = 0; x < 3; x++)
-            sum[x]! += corner[a]![x]! + (corner[b]![x]! - corner[a]![x]!) * t;
-          n++;
-        }
-        const p: Vec3 = [
-          min[0] + (i + sum[0] / n) * cell,
-          min[1] + (j + sum[1] / n) * cell,
-          min[2] + (k + sum[2] / n) * cell,
-        ];
-        if (!keep(p)) continue;
-        vertexOf[id(i, j, k)] = positions.length / 3;
-        positions.push(...p);
-      }
-    }
-  }
-  const indices: number[] = [];
-  const quad = (a: number, b: number, c: number, d: number, flip: boolean) => {
-    if (a < 0 || b < 0 || c < 0 || d < 0) return;
-    if (flip) indices.push(a, c, b, a, d, c);
-    else indices.push(a, b, c, a, c, d);
-  };
-  for (let k = 1; k < nz - 1; k++) {
-    for (let j = 1; j < ny - 1; j++) {
-      for (let i = 1; i < nx - 1; i++) {
-        const v0 = field[id(i, j, k)]! < 0;
-        // The edge along x from (i, j, k), shared by the cells around it in y and z.
-        if (i < nx - 1 && v0 !== field[id(i + 1, j, k)]! < 0) {
-          quad(
-            vertexOf[id(i, j - 1, k - 1)]!,
-            vertexOf[id(i, j, k - 1)]!,
-            vertexOf[id(i, j, k)]!,
-            vertexOf[id(i, j - 1, k)]!,
-            !v0,
-          );
-        }
-        if (j < ny - 1 && v0 !== field[id(i, j + 1, k)]! < 0) {
-          quad(
-            vertexOf[id(i - 1, j, k - 1)]!,
-            vertexOf[id(i - 1, j, k)]!,
-            vertexOf[id(i, j, k)]!,
-            vertexOf[id(i, j, k - 1)]!,
-            !v0,
-          );
-        }
-        if (k < nz - 1 && v0 !== field[id(i, j, k + 1)]! < 0) {
-          quad(
-            vertexOf[id(i - 1, j - 1, k)]!,
-            vertexOf[id(i, j - 1, k)]!,
-            vertexOf[id(i, j, k)]!,
-            vertexOf[id(i - 1, j, k)]!,
-            !v0,
-          );
-        }
-      }
-    }
-  }
-  // Make every triangle face out: against the field's gradient is inward.
-  const P = Float32Array.from(positions);
-  const I = Uint32Array.from(indices);
-  for (let t = 0; t < I.length; t += 3) {
-    const [a, b, c] = [at(P, I[t]!), at(P, I[t + 1]!), at(P, I[t + 2]!)];
-    const n = cross(sub(b, a), sub(c, a));
-    const centroid = scale(add(a, add(b, c)), 1 / 3);
-    if (dot(n, fieldNormal(field, grid, centroid)) < 0) {
-      const tmp = I[t + 1]!;
-      I[t + 1] = I[t + 2]!;
-      I[t + 2] = tmp;
-    }
-  }
-  return { positions: P, indices: I };
 }
 
 /** A source skin: positions with four joints and weights per vertex, in head space. */
@@ -628,50 +500,132 @@ export function eyeball(
   };
 }
 
+/** A surface to lay cards on: a projection onto it, and its outward normal near it. */
+export interface Surface {
+  project(p: Vec3, offset?: number): Vec3;
+  normal(p: Vec3): Vec3;
+}
+
+/** A field's zero level as a `Surface`. */
+export const fieldSurface = (field: Float32Array, grid: Grid): Surface => ({
+  project: (p, offset = 0) => projectToSurface(field, grid, p, offset),
+  normal: (p) => fieldNormal(field, grid, p),
+});
+
 /**
- * A brow card: a ribbon through `path` (inner end first), lying on the head surface `lift` out,
- * as wide as `width(t)` across, with a centre row so it can feather. Coordinates: u across the
+ * A triangle mesh as a `Surface`: the closest point (brute force, for the few dozen vertices of
+ * a card) and the vertex normals blended across the closest triangle.
+ */
+export function meshSurface(
+  positions: Float32Array,
+  indices: Uint32Array,
+  normals: Float32Array,
+): Surface {
+  const closest = (p: Vec3) => {
+    let best = { d: Infinity, q: p, t: 0 };
+    for (let t = 0; t < indices.length; t += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => at(positions, indices[t + k]!)) as [Vec3, Vec3, Vec3];
+      const [q] = closestOnTriangle(p, a, b, c);
+      const d = len(sub(p, q));
+      if (d < best.d) best = { d, q, t };
+    }
+    return best;
+  };
+  const normalAt = (q: Vec3, t: number): Vec3 => {
+    const [a, b, c] = [0, 1, 2].map((k) => at(positions, indices[t + k]!)) as [Vec3, Vec3, Vec3];
+    const area = (x: Vec3, y: Vec3, z: Vec3) => len(cross(sub(y, x), sub(z, x)));
+    const total = area(a, b, c) || 1;
+    const w = [area(q, b, c), area(a, q, c), area(a, b, q)].map((x) => x / total);
+    return norm(
+      [0, 1, 2].reduce<Vec3>(
+        (s, k) => add(s, scale(at(normals, indices[t + k]!), w[k]!)),
+        [0, 0, 0],
+      ),
+    );
+  };
+  return {
+    project(p, offset = 0) {
+      const { q, t } = closest(p);
+      return add(q, scale(normalAt(q, t), offset));
+    },
+    normal(p) {
+      const { q, t } = closest(p);
+      return normalAt(q, t);
+    },
+  };
+}
+
+/** `count` points along a Catmull-Rom spline through `points` (ends included). */
+export function catmullRom(points: readonly Vec3[], count: number): Vec3[] {
+  const p = (i: number) => points[Math.max(0, Math.min(points.length - 1, i))]!;
+  const out: Vec3[] = [];
+  for (let k = 0; k < count; k++) {
+    const f = (k / (count - 1)) * (points.length - 1);
+    const i = Math.min(points.length - 2, Math.floor(f));
+    const t = f - i;
+    const [p0, p1, p2, p3] = [p(i - 1), p(i), p(i + 1), p(i + 2)];
+    out.push(
+      [0, 1, 2].map(
+        (a) =>
+          0.5 *
+          (2 * p1[a]! +
+            (p2[a]! - p0[a]!) * t +
+            (2 * p0[a]! - 5 * p1[a]! + 4 * p2[a]! - p3[a]!) * t * t +
+            (3 * p1[a]! - p0[a]! - 3 * p2[a]! + p3[a]!) * t * t * t),
+      ) as Vec3,
+    );
+  }
+  return out;
+}
+
+/** Rows across a brow card: edge, half, centre, half, edge. */
+const BROW_ROWS = [-1, -0.5, 0, 0.5, 1] as const;
+
+/**
+ * A brow card: a ribbon through `path` (inner end first), lying on `surface` `lift` out, as wide
+ * as `width(t)` across, with five rows so it can fade out softly. Coordinates: u across the
  * ribbon (`across` of the hair texture's width: a few dozen strands), v along it (`repeat` of
- * its height), so strands run along the brow. The second set holds the shell layer: `layer` on
- * the centre line, rising to `edgeLayer` at the edges and ends, so fewer strands survive there
- * and the brow thins out softly instead of ending in a hard edge.
+ * its height), so strands run along the brow. The second set holds a feather value: `layer` on
+ * the centre line, rising to `edgeLayer` at the edges and ends. The brow material fades with it
+ * (and with the strands), so the brow is dense in the middle and feathers out at its edges and
+ * tail instead of ending in a hard outline.
  */
 export function browCard(
-  field: Float32Array,
-  grid: Grid,
+  surface: Surface,
   path: readonly Vec3[],
   width: (t: number) => number,
   lift: number,
-  { repeat = 0.3, across: uSpan = 0.08, layer = 0.2, edgeLayer = 0.7 } = {},
+  { repeat = 0.3, across: uSpan = 0.3, layer = 0.1, edgeLayer = 1 } = {},
 ): FacePart {
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
   const uvs1: number[] = [];
-  const pts = path.map((p) => projectToSurface(field, grid, p, lift));
+  const pts = path.map((p) => surface.project(p, lift));
   pts.forEach((p, i) => {
     const t = i / (pts.length - 1);
     const along = norm(sub(pts[Math.min(pts.length - 1, i + 1)]!, pts[Math.max(0, i - 1)]!));
-    const n = fieldNormal(field, grid, p);
+    const n = surface.normal(p);
     const across = norm(cross(n, along));
     const w = width(t) / 2;
     // Thinner toward both ends (most at the tail).
     const end = Math.max(Math.min(1, t * 5), 0) * Math.min(1, (1 - t) * 2.5);
     const centre = layer + (edgeLayer - layer) * (1 - end);
-    for (const side of [-1, 0, 1]) {
+    for (const side of BROW_ROWS) {
       // Each vertex sits on the surface too, so the card hugs the brow ridge.
-      const q = projectToSurface(field, grid, add(p, scale(across, side * w)), lift);
+      const q = surface.project(add(p, scale(across, side * w)), lift);
       positions.push(...q);
-      normals.push(...fieldNormal(field, grid, q));
+      normals.push(...surface.normal(q));
       uvs.push(((side + 1) / 2) * uSpan, t * repeat);
-      uvs1.push(side === 0 ? centre : edgeLayer, 0);
+      uvs1.push(centre + (edgeLayer - centre) * Math.abs(side), 0);
     }
   });
+  const rows = BROW_ROWS.length;
   const indices: number[] = [];
   for (let i = 0; i < pts.length - 1; i++) {
-    for (let k = 0; k < 2; k++) {
-      const a = i * 3 + k;
-      indices.push(a, a + 3, a + 1, a + 1, a + 3, a + 4);
+    for (let k = 0; k < rows - 1; k++) {
+      const a = i * rows + k;
+      indices.push(a, a + rows, a + 1, a + 1, a + rows, a + rows + 1);
     }
   }
   // Face the same way as the surface.
@@ -694,33 +648,262 @@ export function browCard(
   };
 }
 
-/** Tuning for one head (agent's choice, tuned on the portrait sheet). */
+/** Vertex neighbours of a triangle mesh. */
+function neighboursOf(count: number, indices: Uint32Array): number[][] {
+  const sets = Array.from({ length: count }, () => new Set<number>());
+  for (let t = 0; t < indices.length; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const a = indices[t + k]!;
+      const b = indices[t + ((k + 1) % 3)]!;
+      sets[a]!.add(b);
+      sets[b]!.add(a);
+    }
+  }
+  return sets.map((s) => [...s]);
+}
+
+/**
+ * Normalized Laplacian smoothing of a weighted vector field over a mesh: `values` (3 per vertex)
+ * count with `weights`, and spread `iterations` rings. Where the weights are near zero the
+ * result is filled in from around them; `floor` keeps it there from growing when only a little
+ * weight reaches it (0 lets it grow to the full value).
+ */
+export function smoothWeighted(
+  values: Float32Array,
+  weights: Float32Array,
+  neighbours: readonly number[][],
+  iterations: number,
+  floor = 0,
+): Float32Array {
+  const n = weights.length;
+  let wv = new Float32Array(n * 3);
+  let w = Float32Array.from(weights);
+  for (let i = 0; i < n; i++)
+    for (let a = 0; a < 3; a++) wv[i * 3 + a] = values[i * 3 + a]! * w[i]!;
+  for (let it = 0; it < iterations; it++) {
+    const nwv = new Float32Array(n * 3);
+    const nw = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const ns = neighbours[i]!;
+      let sw = w[i]!;
+      const s: Vec3 = [wv[i * 3]!, wv[i * 3 + 1]!, wv[i * 3 + 2]!];
+      for (const j of ns) {
+        sw += w[j]!;
+        for (let a = 0; a < 3; a++) s[a] = s[a]! + wv[j * 3 + a]!;
+      }
+      const k = 1 / (ns.length + 1);
+      nw[i] = sw * k;
+      for (let a = 0; a < 3; a++) nwv[i * 3 + a] = s[a]! * k;
+    }
+    wv = nwv;
+    w = nw;
+  }
+  const out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const d = Math.max(w[i]!, floor, 1e-9);
+    for (let a = 0; a < 3; a++) out[i * 3 + a] = wv[i * 3 + a]! / d;
+  }
+  return out;
+}
+
+/** Where a source head is, in Head-bone space: what the base head's frame is fitted to. */
+export interface HeadFrame {
+  /** Centre of the two eyes (x, y) at their front (z). */
+  eyes: Vec3;
+  /** Half the width across the ears. */
+  halfWidth: number;
+  /** Top of the crown. */
+  top: number;
+  /** Back of the skull. */
+  back: number;
+}
+
+/**
+ * The frame of a head mesh in its own units, given its eye line. Width and back are measured
+ * over the upper head only (above half the eye-to-crown height below the eyes), so a neck or
+ * shoulders never count.
+ */
+export function frameOf(positions: Float32Array, eyes: Vec3): HeadFrame {
+  let top = -Infinity;
+  for (let i = 1; i < positions.length; i += 3) top = Math.max(top, positions[i]!);
+  const above = eyes[1] - 0.5 * (top - eyes[1]);
+  let halfWidth = 0;
+  let back = Infinity;
+  for (let i = 0; i < positions.length; i += 3) {
+    if (positions[i + 1]! < above) continue;
+    halfWidth = Math.max(halfWidth, Math.abs(positions[i]!));
+    back = Math.min(back, positions[i + 2]!);
+  }
+  return { eyes, halfWidth, top, back };
+}
+
+/**
+ * Per-axis scale from one frame to another: across the ears, eyes to crown, and eyes' front to
+ * the back of the skull. `stiffness` (0..1) pulls the three toward their geometric mean, so the
+ * face is not squashed to fit a box; the displacement fit takes care of the rest.
+ */
+export function frameScale(from: HeadFrame, to: HeadFrame, stiffness: number): Vec3 {
+  const s: Vec3 = [
+    to.halfWidth / from.halfWidth,
+    (to.top - to.eyes[1]) / (from.top - from.eyes[1]),
+    (to.eyes[2] - to.back) / (from.eyes[2] - from.back),
+  ];
+  const mean = Math.cbrt(s[0] * s[1] * s[2]);
+  return s.map((v) => mean * (v / mean) ** (1 - stiffness)) as Vec3;
+}
+
+/** Tuning for the face fit (agent's choice, tuned on the portrait sheet). */
 export interface SculptOptions {
-  /** Grid cells across the skull's depth. */
+  /** Grid cells across the skull's depth (the source head's field). */
   resolution: number;
-  /** Blur radius (Gaussian sigma), in cells. */
+  /** Blur radius of the source field (Gaussian sigma, in cells): what the fit aims for. */
   blur: number;
   /** Triangles for the head skin after reduction. */
   triangles: number;
-  /** Eyeball radius, as a fraction of the painted eye's width. */
-  eyeRadius: number;
-  /** Socket size over the eyeball radius, across (x) and up (y). */
-  socket: [number, number];
-  /** How far the eyeball's front stands ahead of the painted eye (fraction of its radius). */
-  eyeForward: number;
-  /** Width of the socket rim's rounding, over the eyeball radius. */
-  socketSoftness: number;
+  /** How much the base head's proportions resist the source box (0..1, see `frameScale`). */
+  stiffness: number;
+  /**
+   * Smoothing rings for each displacement pass, coarse to fine. The first carries the face along
+   * with its surroundings; later ones only refine where the fit applies (cranium, jaw, neck).
+   */
+  passes: readonly number[];
 }
 
 export const DEFAULT_SCULPT: SculptOptions = {
   resolution: 100,
   blur: 2.4,
-  triangles: 1800,
-  eyeRadius: 0.48,
-  socket: [1.3, 0.8],
-  eyeForward: -0.4,
-  socketSoftness: 0.5,
+  triangles: 3000,
+  stiffness: 0.5,
+  passes: [300, 60, 25],
 };
+
+/** A base head fitted into a source head (head space). */
+export interface FittedHead {
+  positions: Float32Array;
+  indices: Uint32Array;
+  /** Per vertex, the base head's own position (for masks defined on it). */
+  basePositions: Float32Array;
+  /** Eyeball centres and per-axis radii. */
+  eyes: { center: Vec3; radii: Vec3 }[];
+  /** A base-head point carried into head space the way the fit carried the mesh. */
+  carry(p: Vec3): Vec3;
+  /** The frame scale from base-head units to head space, per axis. */
+  scale: Vec3;
+}
+
+/**
+ * Fit a base head (`mh-head.ts`) into a source head's field:
+ *
+ * 1. Scale and place it by the two heads' frames (eyes, ears, crown, back of the skull).
+ * 2. Move each vertex toward the field's zero level, but only through a smoothed displacement:
+ *    the low-frequency shape (skull, jaw line, neck) comes from the source, while the lips,
+ *    nose, eyelids and ears keep the base head's own detail. `fitWeight` (0..1, on the base
+ *    head) says where the source's shape applies at all.
+ * 3. Trim the neck below `neckBottom`.
+ */
+export function fitBaseHead(
+  face: Pick<FaceSpec, 'head' | 'warps' | 'fitWeight'>,
+  target: Surface,
+  frame: HeadFrame,
+  neckBottom: number,
+  opts: SculptOptions,
+): FittedHead {
+  const { head: rest, warps, fitWeight } = face;
+  // The stylized base head; its eyes scale with the warp around them.
+  const base = {
+    positions: new Float32Array(rest.positions.length),
+    indices: rest.indices,
+    eyes: rest.eyes.map(({ center, r }) => {
+      const c = applyWarps(center, warps);
+      const edge = applyWarps(add(center, [r, 0, 0]), warps);
+      return { center: c, r: len(sub(edge, c)) };
+    }),
+  };
+  for (let i = 0; i < rest.positions.length / 3; i++) {
+    base.positions.set(applyWarps(at(rest.positions, i), warps), i * 3);
+  }
+  const [eye] = base.eyes;
+  const baseFrame = frameOf(base.positions, [0, eye!.center[1], eye!.center[2] + eye!.r]);
+  const s = frameScale(baseFrame, frame, opts.stiffness);
+  const place = (p: Vec3): Vec3 =>
+    [0, 1, 2].map((a) => (p[a]! - baseFrame.eyes[a]!) * s[a]! + frame.eyes[a]!) as Vec3;
+  const n = base.positions.length / 3;
+  const pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) pos.set(place(at(base.positions, i)), i * 3);
+  const weights = new Float32Array(n);
+  for (let i = 0; i < n; i++) weights[i] = fitWeight(at(rest.positions, i));
+  const neighbours = neighboursOf(n, base.indices);
+  const total = new Float32Array(n * 3);
+  opts.passes.forEach((rings, pass) => {
+    const d = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const p = at(pos, i);
+      d.set(sub(target.project(p), p), i * 3);
+    }
+    const smooth = smoothWeighted(d, weights, neighbours, rings, pass === 0 ? 0 : 0.5);
+    for (let i = 0; i < pos.length; i++) {
+      pos[i] = pos[i]! + smooth[i]!;
+      total[i] = total[i]! + smooth[i]!;
+    }
+  });
+  // The displacement near a base-head point: inverse-distance blend of its nearest vertices.
+  const displacement = (p: Vec3): Vec3 => {
+    const best: { d: number; i: number }[] = [];
+    for (let i = 0; i < n; i++) {
+      const d = len(sub(p, at(base.positions, i)));
+      if (best.length < 8 || d < best[best.length - 1]!.d) {
+        best.push({ d, i });
+        best.sort((a, b) => a.d - b.d);
+        if (best.length > 8) best.pop();
+      }
+    }
+    let sw = 0;
+    let acc: Vec3 = [0, 0, 0];
+    for (const { d, i } of best) {
+      const w = 1 / (d + 1e-6) ** 2;
+      sw += w;
+      acc = add(acc, scale(at(total, i), w));
+    }
+    return scale(acc, 1 / sw);
+  };
+  const carry = (p: Vec3) => {
+    const q = applyWarps(p, warps);
+    return add(place(q), displacement(q));
+  };
+  // Trim the neck: keep triangles with any vertex above the cut.
+  const kept: number[] = [];
+  for (let t = 0; t < base.indices.length; t += 3) {
+    const tri = [0, 1, 2].map((k) => base.indices[t + k]!);
+    if (tri.some((v) => pos[v * 3 + 1]! > neckBottom)) kept.push(...tri);
+  }
+  const remap = new Map<number, number>();
+  const order: number[] = [];
+  const indices = Uint32Array.from(kept, (v) => {
+    let id = remap.get(v);
+    if (id === undefined) {
+      id = order.length;
+      remap.set(v, id);
+      order.push(v);
+    }
+    return id;
+  });
+  const pick = (src: Float32Array) => {
+    const out = new Float32Array(order.length * 3);
+    order.forEach((v, i) => out.set(src.subarray(v * 3, v * 3 + 3), i * 3));
+    return out;
+  };
+  return {
+    positions: pick(pos),
+    indices,
+    basePositions: pick(rest.positions),
+    eyes: rest.eyes.map(({ center }, i) => ({
+      center: carry(center),
+      radii: scale(s, base.eyes[i]!.r),
+    })),
+    carry,
+    scale: s,
+  };
+}
 
 /** The materials of a head, by role, after renaming. */
 export interface HeadMaterials {
@@ -787,16 +970,28 @@ export interface SculptReport {
   skin: number;
   eyes: number;
   brows: number;
+  /**
+   * Move a head-space point that sat `d` above the source head's skin to `d` above the new face
+   * (at least a little above it): facial hair made for the source heads hugs the new lips and
+   * jaw this way.
+   */
+  conform(p: Vec3): Vec3;
+  /** The middle of the upper lip in head space (facial hair is placed from it). */
+  upperLip: Vec3;
+  /** The mouth in head space: centre of the lip line and half its width (stubble avoids it). */
+  mouth: { center: Vec3; halfWidth: number };
 }
 
 /**
- * Replace a skinned head mesh's skin, eyes and brows with the sculpted head (see the module
- * comment). `extra` are skin surfaces to join in head space (a scalp graft).
+ * Replace a skinned head mesh's skin, eyes and brows with the base head (`face`) fitted onto it
+ * (see the module comment). `extra` are skin surfaces to join the source field in head space
+ * (a scalp graft, the body's neck).
  */
 export async function sculptHead(
   doc: Document,
   node: Node,
   materials: HeadMaterials,
+  face: FaceSpec,
   extra: readonly Piece[] = [],
   opts: SculptOptions = DEFAULT_SCULPT,
   /** Source skin to leave out of the field (head space), where a graft gives the shape. */
@@ -847,29 +1042,21 @@ export async function sculptHead(
     weights: Float32Array.from(srcWeights),
   };
 
-  // The painted eyes and brows, split into left and right.
-  const sides = (name: string) => {
-    const pts: Vec3[] = [];
-    for (const prim of byName(name)) {
-      const p = toHead(readAttr(prim, 'POSITION', 3));
-      for (let i = 0; i < p.length / 3; i++) pts.push(at(p, i));
-    }
-    if (pts.length === 0) throw new Error(`${node.getName()} has no ${name}`);
-    return [pts.filter((p) => p[0] < 0), pts.filter((p) => p[0] >= 0)];
-  };
-  const eyes = sides(materials.eye).map((pts) => {
-    const lo = [0, 1, 2].map((a) => Math.min(...pts.map((p) => p[a]!)));
-    const hi = [0, 1, 2].map((a) => Math.max(...pts.map((p) => p[a]!)));
-    const r = (hi[0]! - lo[0]!) * opts.eyeRadius;
-    const center: Vec3 = [
-      (lo[0]! + hi[0]!) / 2,
-      (lo[1]! + hi[1]!) / 2,
-      hi[2]! + r * opts.eyeForward - r,
-    ];
-    return { center, r };
-  });
+  // The painted eyes place the base head's eyes.
+  const painted: Vec3[] = [];
+  for (const prim of byName(materials.eye)) {
+    const p = toHead(readAttr(prim, 'POSITION', 3));
+    for (let i = 0; i < p.length / 3; i++) painted.push(at(p, i));
+  }
+  if (painted.length === 0) throw new Error(`${node.getName()} has no ${materials.eye}`);
+  const eyeLine: Vec3 = [
+    0,
+    painted.reduce((s, p) => s + p[1], 0) / painted.length,
+    Math.max(...painted.map((p) => p[2])),
+  ];
 
-  // The field: every skin surface, joined, with the eye sockets carved out.
+  // The source field: every skin surface, joined and blurred. This is the shape the base head
+  // is fitted to (its skull, jaw line and neck), never meshed itself.
   const kept: number[] = [];
   for (let t = 0; t < source.indices.length; t += 3) {
     const tri = [0, 1, 2].map((k) => at(source.positions, source.indices[t + k]!));
@@ -901,84 +1088,60 @@ export async function sculptHead(
   const cutJ = Math.floor((neckY - grid.min[1]) / cell);
   fillUnknown(field, grid, band, (j) => j <= cutJ);
   blurField(field, grid, opts.blur);
-  // Sockets after the blur, with a soft rim: crisp lids that still read as skin.
-  const [nx, ny, nz] = grid.dims;
-  for (const { center, r } of eyes) {
-    const radii: Vec3 = [r * opts.socket[0], r * opts.socket[1], r * opts.socket[0]];
-    for (let k = 0; k < nz; k++) {
-      for (let j = 0; j < ny; j++) {
-        for (let i = 0; i < nx; i++) {
-          const p: Vec3 = [grid.min[0] + i * cell, grid.min[1] + j * cell, grid.min[2] + k * cell];
-          const q = sub(p, center);
-          const e =
-            (len([q[0] / radii[0], q[1] / radii[1], q[2] / radii[2]]) - 1) * Math.min(...radii);
-          const idx = i + nx * (j + ny * k);
-          field[idx] = smoothMax(field[idx]!, -e, r * opts.socketSoftness);
-        }
-      }
-    }
-  }
 
-  // Re-mesh, relax, carry skin and groups over, reduce, shade.
-  const nets = surfaceNets(field, grid, (p) => p[1] > neckY - cell * 4);
-  const welded = taubin(
-    {
-      positions: nets.positions,
-      indices: nets.indices,
-      groups: new Uint16Array(nets.indices.length / 3),
-    },
-    4,
+  // The head's frame: its skin and any graft (the women's crown), without the body's neck.
+  const frameSkin = Float32Array.from([
+    ...source.positions,
+    ...extra.slice(0, -1).flatMap((s) => Array.from(s.positions)),
+  ]);
+  const fitted = fitBaseHead(
+    face,
+    fieldSurface(field, grid),
+    frameOf(frameSkin, eyeLine),
+    // Well into the body's collar, so the nape never shows a gap above the shirt.
+    neckY - cell * 10,
+    opts,
   );
-  const groups = nearestGroups(welded, source, Uint16Array.from(srcGroups));
-  const skinned = transferSkin(welded.positions, sourceSkin);
+
+  // Skin weights and groups from the source; reduce; shade with the full-resolution normals
+  // (the reduction keeps a subset of the vertices, so each keeps its own fine normal).
+  const groups = nearestGroups(fitted, source, Uint16Array.from(srcGroups));
+  const skinned = transferSkin(fitted.positions, sourceSkin);
+  const fine = { positions: fitted.positions, indices: fitted.indices, groups };
+  const normals = vertexNormals(fine);
   const reduced = await decimate(
-    { ...welded, groups, joints: skinned.joints, weights: skinned.weights },
+    { ...fine, joints: skinned.joints, weights: skinned.weights },
     opts.triangles,
     0.02,
   );
-  const shaded = autoSmooth(reduced, 80);
-  // Shade with the blurred field's own gradient: the full-resolution form, so the decimated
-  // mesh's broad facets don't show at close range. Where the two disagree a lot (thin parts such
-  // as the ears' rims, where the blur rounded the field off), the mesh's own normal stays.
-  for (let v = 0; v < shaded.normals.length / 3; v++) {
-    const own = at(shaded.normals, v);
-    const n = fieldNormal(field, grid, at(shaded.positions, v));
-    if (dot(own, n) > 0.6) shaded.normals.set(n, v * 3);
+  const tints = new Float32Array(fitted.positions.length);
+  for (let i = 0; i < tints.length / 3; i++) {
+    tints.set(face.tint(at(fitted.basePositions, i)), i * 3);
   }
 
-  // Eyes and brows.
-  const eyeParts = eyes.map(({ center, r }) => eyeball(center, r));
-  const browParts = sides(materials.brow).map((pts) => {
-    const inner = pts[0]![0] < 0 ? Math.max : Math.min;
-    const xs = pts.map((p) => p[0]);
-    const xInner = inner(...xs);
-    const xOuter = (inner === Math.max ? Math.min : Math.max)(...xs);
-    const span = xOuter - xInner;
-    const samples = 9;
-    const path: Vec3[] = [];
-    const widths: number[] = [];
-    for (let s = 0; s < samples; s++) {
-      const x = xInner + (span * s) / (samples - 1);
-      const near = pts.filter((p) => Math.abs(p[0] - x) <= Math.abs(span) / (samples - 1));
-      const use = near.length ? near : pts;
-      const mean = (a: number) => use.reduce((sum, p) => sum + p[a]!, 0) / use.length;
-      path.push([x, mean(1), mean(2)]);
-      widths.push(Math.max(...use.map((p) => p[1])) - Math.min(...use.map((p) => p[1])));
+  // Eyes: the base head's eye spheres, carried along and scaled like its sockets.
+  const eyeParts = fitted.eyes.map(({ center, radii }) => {
+    const unit = eyeball([0, 0, 0], 1);
+    for (let i = 0; i < unit.positions.length / 3; i++) {
+      const p = at(unit.positions, i);
+      const nrm = at(unit.normals, i);
+      unit.positions.set(add(center, [p[0] * radii[0], p[1] * radii[1], p[2] * radii[2]]), i * 3);
+      unit.normals.set(norm([nrm[0] / radii[0], nrm[1] / radii[1], nrm[2] / radii[2]]), i * 3);
     }
-    const widthAt = (t: number) => {
-      const f = t * (samples - 1);
-      const i = Math.min(samples - 2, Math.floor(f));
-      return widths[i]! + (widths[i + 1]! - widths[i]!) * (f - i);
-    };
-    // Fuller at the inner end, tapering out (agent's choice).
-    return browCard(
-      field,
-      grid,
-      path,
-      (t) => widthAt(t) * (1 - 0.45 * t) * Math.min(1, 0.45 + t * 4),
-      cell * 0.35,
-    );
+    return unit;
   });
+
+  // Brows: soft cards along the base head's brow ridge, on the reduced surface.
+  const unit = Math.cbrt(fitted.scale[0] * fitted.scale[1] * fitted.scale[2]);
+  const surface = meshSurface(fitted.positions, reduced.indices, normals);
+  const browParts = [-1, 1].map((side) =>
+    browCard(
+      surface,
+      catmullRom(face.brow, 12).map(([x, y, z]) => fitted.carry([x * side, y, z])),
+      (t) => face.browWidth(t) * unit,
+      face.head.eyes[0].r * unit * 0.04,
+    ),
+  );
 
   // Write the new primitives in mesh space.
   const buffer = doc.getRoot().listBuffers()[0] ?? doc.createBuffer();
@@ -1010,18 +1173,40 @@ export async function sculptHead(
 
   let skinTriangles = 0;
   skinMaterials.forEach((material, g) => {
-    const part = groupOf(shaded, g);
-    if (part.indices.length === 0) return;
-    skinTriangles += part.indices.length / 3;
-    const { p, n } = meshSpace(part.positions, part.normals);
+    // This group's triangles, with only the vertices they use.
+    const remap = new Map<number, number>();
+    const order: number[] = [];
+    const indices: number[] = [];
+    for (let t = 0; t < reduced.groups.length; t++) {
+      if (reduced.groups[t] !== g) continue;
+      for (let k = 0; k < 3; k++) {
+        const v = reduced.indices[t * 3 + k]!;
+        let id = remap.get(v);
+        if (id === undefined) {
+          id = order.length;
+          remap.set(v, id);
+          order.push(v);
+        }
+        indices.push(id);
+      }
+    }
+    if (indices.length === 0) return;
+    skinTriangles += indices.length / 3;
+    const pick = <T extends Float32Array | Uint16Array>(src: T, size: number): T => {
+      const out = new (src.constructor as new (n: number) => T)(order.length * size);
+      order.forEach((v, i) => out.set(src.subarray(v * size, v * size + size), i * size));
+      return out;
+    };
+    const { p, n } = meshSpace(pick(fitted.positions, 3), pick(normals, 3));
     mesh.addPrimitive(
       doc
         .createPrimitive()
         .setAttribute('POSITION', acc('VEC3', p))
         .setAttribute('NORMAL', acc('VEC3', n))
-        .setAttribute('JOINTS_0', acc('VEC4', part.joints!))
-        .setAttribute('WEIGHTS_0', acc('VEC4', part.weights!))
-        .setIndices(acc('SCALAR', part.indices))
+        .setAttribute('COLOR_0', acc('VEC3', pick(tints, 3)))
+        .setAttribute('JOINTS_0', acc('VEC4', pick(skinned.joints, 4)))
+        .setAttribute('WEIGHTS_0', acc('VEC4', pick(skinned.weights, 4)))
+        .setIndices(acc('SCALAR', Uint32Array.from(indices)))
         .setMaterial(material),
     );
   });
@@ -1050,5 +1235,9 @@ export async function sculptHead(
     skin: skinTriangles,
     eyes: addPart(eyeParts, eyeMaterial),
     brows: addPart(browParts, browMaterial),
+    conform: (p) =>
+      surface.project(p, Math.max(sampleField(field, grid, p), face.head.eyes[0].r * unit * 0.05)),
+    upperLip: fitted.carry(face.upperLip),
+    mouth: { center: fitted.carry(face.mouth.center), halfWidth: face.mouth.halfWidth * unit },
   };
 }

@@ -13,6 +13,8 @@
  *   crown down. Shell layers (second UV set = layer) alpha-test against strand height, so the
  *   outer hair breaks into strands; alpha-to-coverage softens their edges under multisampling.
  * - `stubble` is a see-through layer whose opacity follows short strands.
+ * - `brow` is a see-through card whose opacity follows its strands and a feather value (second UV
+ *   set): dense along the middle, fading out at the edges and the tail, so brows read soft.
  * - `eye` is a plain glossy colour map (sclera, iris, pupil): its "detail" is the eye's own
  *   colour texture, and the catchlight is the lights' specular reflection. No shader hooks.
  *
@@ -34,7 +36,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 
-export type SurfaceKind = 'skin' | 'cloth' | 'hair' | 'hairShell' | 'stubble' | 'eye';
+export type SurfaceKind = 'skin' | 'cloth' | 'hair' | 'hairShell' | 'stubble' | 'brow' | 'eye';
 
 /** How one material of a rig is surfaced. */
 export interface SurfaceSpec {
@@ -141,6 +143,11 @@ const FRAGMENT_SAMPLE = /* glsl */ `
   float fchStrand = fchD.a;
   #if defined( FCH_STUBBLE )
     diffuseColor.a *= smoothstep( 0.15, 0.55, fchStrand );
+  #elif defined( FCH_BROW )
+    // Soft hair over skin: a dense middle that feathers out, broken up by its strands.
+    diffuseColor.a *= 0.9 * ( 1.0 - smoothstep( 0.05, 1.0, vFchLayer ) ) *
+      mix( 0.25, 1.0, smoothstep( 0.2, 0.75, fchStrand ) );
+    diffuseColor.rgb *= mix( 1.0, 0.6 + 0.6 * fchStrand, uFchAlbedoDetail );
   #else
     // Gaps between strands sit deeper in the hair: darker.
     diffuseColor.rgb *= mix( 1.0, 0.45 + 0.75 * fchStrand, uFchAlbedoDetail );
@@ -217,6 +224,7 @@ export function patchShader(
     kind === 'skin' ? 'FCH_SKIN' : '',
     kind === 'hairShell' ? 'FCH_SHELL' : '',
     kind === 'stubble' ? 'FCH_STUBBLE' : '',
+    kind === 'brow' ? 'FCH_BROW' : '',
   ]
     .filter(Boolean)
     .map((d) => `#define ${d}`)
@@ -269,7 +277,7 @@ export class DetailMaterial extends MeshStandardMaterial {
       // Strands are seen from inside the shells too.
       this.side = DoubleSide;
     }
-    if (s.kind === 'stubble') {
+    if (s.kind === 'stubble' || s.kind === 'brow') {
       this.transparent = true;
       this.depthWrite = false;
     }
@@ -390,6 +398,8 @@ export function applySurfaces(
       const color = (m as Tinted).color;
       if (color) d.color.copy(color as never);
       d.opacity = m.opacity;
+      // Painted skin (lips, flush, lash line) rides on vertex colours where a mesh has them.
+      d.vertexColors = (m as Partial<MeshStandardMaterial>).vertexColors ?? false;
       if (spec.kind !== 'hairShell') d.side = m.side;
       if (m.transparent) d.transparent = true;
       return d;

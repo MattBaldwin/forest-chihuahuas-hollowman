@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
-  blurField,
   browCard,
   eyeball,
-  fieldNormal,
   gridAround,
+  DEFAULT_SCULPT,
+  fieldSurface,
+  fitBaseHead,
+  frameScale,
   sampleField,
   signedField,
-  surfaceNets,
   transferSkin,
 } from '../src/head-sculpt';
+import type { Sphere } from '../src/mh-head';
+import type { Vec3 } from '../src/smooth-mesh';
 import { eyeTexture } from '../src/character-textures';
 
 /** A closed cube, side 2 around the origin, wound outward. */
@@ -22,6 +25,31 @@ function cube() {
     6, 1, 6, 5,
   ]);
   return { positions, indices };
+}
+
+/** A UV sphere (poles on y), wound outward. */
+function uvSphere(r: number, segments: number, rings: number) {
+  const positions: number[] = [];
+  for (let j = 0; j <= rings; j++) {
+    const theta = (j / rings) * Math.PI;
+    for (let i = 0; i < segments; i++) {
+      const phi = (i / segments) * Math.PI * 2;
+      positions.push(
+        r * Math.sin(theta) * Math.sin(phi),
+        r * Math.cos(theta),
+        r * Math.sin(theta) * Math.cos(phi),
+      );
+    }
+  }
+  const indices: number[] = [];
+  for (let j = 0; j < rings; j++) {
+    for (let i = 0; i < segments; i++) {
+      const a = j * segments + i;
+      const b = j * segments + ((i + 1) % segments);
+      indices.push(a, a + segments, b, b, a + segments, b + segments);
+    }
+  }
+  return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
 }
 
 function field() {
@@ -38,42 +66,64 @@ describe('head sculpt', () => {
     expect(sampleField(f, grid, [0, -1.2, 0.2])).toBeGreaterThan(0);
   });
 
-  it('re-meshes the field into a closed surface whose triangles face outward', () => {
-    const { grid, field: f } = field();
-    blurField(f, grid, 1.5);
-    const nets = surfaceNets(f, grid);
-    expect(nets.indices.length).toBeGreaterThan(0);
-    // Closed: every edge is shared by exactly two triangles, once in each direction.
-    const edges = new Map<string, number>();
-    for (let t = 0; t < nets.indices.length; t += 3) {
-      for (let k = 0; k < 3; k++) {
-        const a = nets.indices[t + k]!;
-        const b = nets.indices[t + ((k + 1) % 3)]!;
-        edges.set(`${a},${b}`, (edges.get(`${a},${b}`) ?? 0) + 1);
+  it('fits a base head: its outline onto the target, its face kept, its neck trimmed', () => {
+    // A unit sphere as the base head, eyes on its front; the target is a sphere of radius 2.
+    const base = uvSphere(1, 24, 16);
+    const head = {
+      ...base,
+      eyes: [
+        { center: [-0.3, 0.2, 0.85], r: 0.1 },
+        { center: [0.3, 0.2, 0.85], r: 0.1 },
+      ] as [Sphere, Sphere],
+    };
+    const target = {
+      project: (p: Vec3) => {
+        const l = Math.hypot(...p) || 1;
+        return p.map((v) => (v / l) * 2) as Vec3;
+      },
+      normal: (p: Vec3) => {
+        const l = Math.hypot(...p) || 1;
+        return p.map((v) => v / l) as Vec3;
+      },
+    };
+    const isFace = (p: Vec3) => p[2] > 0.6 && Math.abs(p[1]) < 0.5;
+    // The frame (eyes, ears, crown, back) is twice the base head's: the fit scales it up first.
+    const frame = { eyes: [0, 0.4, 1.9] as Vec3, halfWidth: 2, top: 2, back: -2 };
+    const fitted = fitBaseHead(
+      { head, warps: [], fitWeight: (p) => (isFace(p) ? 0 : 1) },
+      target,
+      frame,
+      -1.6,
+      { ...DEFAULT_SCULPT, passes: [60, 10] },
+    );
+    let outline = 0;
+    let n = 0;
+    for (let i = 0; i < fitted.positions.length / 3; i++) {
+      const p = [0, 1, 2].map((a) => fitted.positions[i * 3 + a]!) as Vec3;
+      const b = [0, 1, 2].map((a) => fitted.basePositions[i * 3 + a]!) as Vec3;
+      // The neck is trimmed: nothing far below the cut.
+      expect(p[1]).toBeGreaterThan(-2.4);
+      if (!isFace(b) && b[2] < 0) {
+        outline += Math.abs(Math.hypot(...p) - 2);
+        n++;
       }
     }
-    for (const [key, n] of edges) {
-      const [a, b] = key.split(',');
-      expect(n).toBe(1);
-      expect(edges.get(`${b},${a}`)).toBe(1);
-    }
-    // Outward: each triangle's normal agrees with the field's gradient there.
-    const at = (i: number) =>
-      [0, 1, 2].map((k) => nets.positions[i * 3 + k]!) as [number, number, number];
-    let agree = 0;
-    for (let t = 0; t < nets.indices.length; t += 3) {
-      const [a, b, c] = [at(nets.indices[t]!), at(nets.indices[t + 1]!), at(nets.indices[t + 2]!)];
-      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-      const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-      const n = [
-        u[1]! * v[2]! - u[2]! * v[1]!,
-        u[2]! * v[0]! - u[0]! * v[2]!,
-        u[0]! * v[1]! - u[1]! * v[0]!,
-      ];
-      const g = fieldNormal(f, grid, a);
-      if (n[0]! * g[0] + n[1]! * g[1] + n[2]! * g[2] > 0) agree++;
-    }
-    expect(agree).toBe(nets.indices.length / 3);
+    // The back of the head lands on the target...
+    expect(outline / n).toBeLessThan(0.05);
+    // ...and the eyes move and scale with the head.
+    expect(fitted.eyes[0]!.center[2]).toBeGreaterThan(1.5);
+    expect(fitted.eyes[0]!.radii[0]).toBeCloseTo(0.2, 5);
+    // Carrying a base-head point agrees with where the fit put the eye.
+    const carried = fitted.carry([-0.3, 0.2, 0.85]);
+    expect(carried[2]).toBeCloseTo(fitted.eyes[0]!.center[2], 5);
+  });
+
+  it('scales frames per axis, pulled toward uniform by stiffness', () => {
+    const from = { eyes: [0, 0, 1] as Vec3, halfWidth: 1, top: 1, back: -1 };
+    const to = { eyes: [0, 0, 2] as Vec3, halfWidth: 2, top: 4, back: -2 };
+    expect(frameScale(from, to, 0)).toEqual([2, 4, 2]);
+    const uniform = frameScale(from, to, 1);
+    for (const v of uniform) expect(v).toBeCloseTo(Math.cbrt(16), 5);
   });
 
   it('carries skin weights over that sum to one, from the nearest source vertices', () => {
@@ -124,23 +174,26 @@ describe('head sculpt', () => {
     expect(sclera[1]!).toBeGreaterThan(170);
   });
 
-  it('lays brow cards on the surface, feathered: fewer strands at the edges and ends', () => {
+  it('lays brow cards on the surface, feathered: fading at the edges and ends', () => {
     const { grid, field: f } = field();
     const path: [number, number, number][] = [
       [-0.5, 0.5, 1],
       [0, 0.6, 1],
       [0.5, 0.5, 1],
     ];
-    const card = browCard(f, grid, path, () => 0.2, 0.01);
-    expect(card.positions.length / 3).toBe(path.length * 3);
-    expect(card.indices.length / 3).toBe((path.length - 1) * 4);
+    const card = browCard(fieldSurface(f, grid), path, () => 0.2, 0.01);
+    // Five rows across (edge, half, centre, half, edge), so the feather fades smoothly.
+    expect(card.positions.length / 3).toBe(path.length * 5);
+    expect(card.indices.length / 3).toBe((path.length - 1) * 8);
     // On the cube's front face (z = 1), just outside it.
     for (let i = 2; i < card.positions.length; i += 3)
       expect(card.positions[i]!).toBeCloseTo(1.01, 1);
     const layer = (i: number) => card.uvs1![i * 2]!;
-    // Middle sample: centre row below the edges; end samples: no lower than the middle centre.
-    expect(layer(4)).toBeLessThan(layer(3));
-    expect(layer(4)).toBeLessThan(layer(5));
-    expect(layer(1)).toBeGreaterThanOrEqual(layer(4));
+    // Middle sample (vertices 5–9): centre row below the half rows, below the edges; end
+    // samples: no lower than the middle centre.
+    expect(layer(7)).toBeLessThan(layer(6));
+    expect(layer(6)).toBeLessThan(layer(5));
+    expect(layer(7)).toBeLessThan(layer(9));
+    expect(layer(2)).toBeGreaterThanOrEqual(layer(7));
   });
 });

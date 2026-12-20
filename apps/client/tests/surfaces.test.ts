@@ -59,7 +59,7 @@ describe('detail material shaders', () => {
     expect(ShaderChunk.lights_physical_pars_fragment).toContain(SHADER_HOOKS.skinDiffuse);
   });
 
-  it.each<SurfaceKind>(['skin', 'cloth', 'hair', 'hairShell', 'stubble'])(
+  it.each<SurfaceKind>(['skin', 'cloth', 'hair', 'hairShell', 'stubble', 'brow'])(
     'patches a %s shader with its defines',
     (kind) => {
       const shader = standard();
@@ -70,6 +70,7 @@ describe('detail material shaders', () => {
       expect(shader.fragmentShader.includes('#define FCH_TRIPLANAR')).toBe(triplanar);
       expect(shader.fragmentShader.includes('#define FCH_MACRO')).toBe(triplanar);
       expect(shader.fragmentShader.includes('#define FCH_SHELL')).toBe(kind === 'hairShell');
+      expect(shader.fragmentShader.includes('#define FCH_BROW')).toBe(kind === 'brow');
       // Only skin swaps the lights chunk for its wrapped, red-shifted diffuse.
       expect(shader.fragmentShader.includes('uFchWrap )')).toBe(kind === 'skin');
       expect(shader.fragmentShader.includes('#include <lights_physical_pars_fragment>')).toBe(
@@ -94,6 +95,11 @@ describe('DetailMaterial', () => {
     const stubble = new DetailMaterial({ ...SKIN, kind: 'stubble' });
     expect(stubble.transparent).toBe(true);
     expect(stubble.depthWrite).toBe(false);
+    // Brows are soft hair over skin: blended, not alpha-tested.
+    const brow = new DetailMaterial({ ...SKIN, kind: 'brow' });
+    expect(brow.transparent).toBe(true);
+    expect(brow.depthWrite).toBe(false);
+    expect(brow.alphaTest).toBe(0);
     expect(new DetailMaterial(SKIN).customProgramCacheKey()).toBe('fch-detail-skin');
   });
 
@@ -158,9 +164,17 @@ describe('applySurfaces', () => {
     expect(d.color.getHexString()).toBe('c08060');
     expect(d.unitScale).toBeCloseTo(2, 5);
     expect(b).toBe(eyes);
+    expect(d.vertexColors).toBe(false);
     // A second pass is a no-op.
     applySurfaces(root, { Skin: SKIN }, new Map());
     expect((mesh.material as MeshStandardMaterial[])[0]).toBe(a);
+  });
+
+  it('keeps vertex colours (painted lips and flush) on the detail material', () => {
+    const skin = new MeshStandardMaterial({ name: 'Skin', vertexColors: true });
+    const mesh = new Mesh(new BoxGeometry(), skin);
+    applySurfaces(new Group().add(mesh), { Skin: SKIN }, new Map());
+    expect((mesh.material as DetailMaterial).vertexColors).toBe(true);
   });
 });
 

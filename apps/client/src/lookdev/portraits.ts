@@ -10,6 +10,11 @@
  *
  * `&faces=1|2` is the face sheet instead: every builder skin swatch (eight per page), each on
  * both frames side by side, face close-ups turned slightly toward the key light.
+ *
+ * `&close=1..4` is a close-up face page: four skin swatches per page, each on both frames, each
+ * face filling its cell. `&hero=1|2` is one face (male, female) filling the whole frame, with
+ * `&yaw=front|three-quarter`. Both take `&light=fire|moon` (default: the builder's lighting):
+ * a lone campfire low in front and to the side, or cold moonlight from above with no fire.
  */
 import {
   type Appearance,
@@ -80,6 +85,33 @@ export function facesPageSkins(page: number): string[] {
   return SKIN_TONE_SWATCHES.slice((page - 1) * FACES_PER_PAGE, page * FACES_PER_PAGE);
 }
 
+/** Skin swatches per close-up page (each on both frames: 2 rows of 4 faces). */
+export const CLOSE_UPS_PER_PAGE = 4;
+
+/** The close-up face pages needed for every swatch. */
+export const CLOSE_UP_PAGES = Math.ceil(SKIN_TONE_SWATCHES.length / CLOSE_UPS_PER_PAGE);
+
+export type PortraitLight = 'studio' | 'fire' | 'moon';
+
+/** Close-up options from the query string (`close`, `hero`, `yaw`, `light`). */
+export function closeUpFromSearch(search: string): {
+  page: number;
+  hero: number;
+  yaw: number;
+  light: PortraitLight;
+} {
+  const p = new URLSearchParams(search);
+  const page = Number(p.get('close'));
+  const hero = Number(p.get('hero'));
+  const light = p.get('light');
+  return {
+    page: Number.isInteger(page) && page >= 1 && page <= CLOSE_UP_PAGES ? page : 0,
+    hero: hero === 1 || hero === 2 ? hero : 0,
+    yaw: Math.PI + (p.get('yaw') === 'three-quarter' ? Math.PI / 4 : 0.2),
+    light: light === 'fire' || light === 'moon' ? light : 'studio',
+  };
+}
+
 /** One portrait cell: which view, which skin (or the look's own), from which angle. */
 interface Cell {
   frame: number;
@@ -116,6 +148,21 @@ export async function startPortraits(container: HTMLElement): Promise<void> {
   const rim = new PointLight('#9fb4d6', 5, 10, 2);
   rim.position.set(-1.8, 2.4, -1.6);
   scene.add(fire, rim);
+  const close = closeUpFromSearch(location.search);
+  // Night lighting for close-ups (agent's choice, after the art direction's lighting page): the
+  // fire is the warmest, brightest thing, low and in front; moonlight is cold, from high up.
+  if (close.light !== 'studio') {
+    const ambient = scene.children.find((o) => o instanceof HemisphereLight) as HemisphereLight;
+    ambient.intensity = close.light === 'fire' ? 0.15 : 0.45;
+    fire.visible = close.light === 'fire';
+    fire.color.set('#ff8a3d');
+    fire.intensity = 2.4;
+    fire.position.set(0.9, 0.7, 1.4);
+    key.color.set('#a9bfe6');
+    key.intensity = close.light === 'moon' ? 2.8 : 0.3;
+    key.position.set(-1, 4, 2.6);
+    rim.intensity = close.light === 'moon' ? 3 : 1.5;
+  }
 
   const rigs = await loadPlayerRigs(createThreeAssetManager(renderer));
   const look = portraitLook(location.search);
@@ -133,6 +180,8 @@ export async function startPortraits(container: HTMLElement): Promise<void> {
   });
 
   const facesPage = facesPageFromSearch(location.search);
+  const closePage = close.page;
+  const hero = close.hero;
   const frameName = (r: number) => (BODY_FRAMES[r] === 'MASCULINE' ? 'Male' : 'Female');
   // Turntable sheet: frames × angles. Face sheet: frames × skins, face on, turned a little.
   const skins = facesPage ? facesPageSkins(facesPage) : [];
@@ -144,18 +193,33 @@ export async function startPortraits(container: HTMLElement): Promise<void> {
       label: `${frameName(frame)} · ${skin}`,
     })),
   );
-  const rows: Cell[][] = facesPage
-    ? Array.from({ length: Math.ceil(faceCells.length / 4) }, (_, r) =>
-        faceCells.slice(r * 4, r * 4 + 4),
-      )
-    : views.map((_, frame) =>
-        PORTRAIT_ANGLES.map((angle) => ({
-          frame,
-          yaw: angle.yaw,
-          label: `${frameName(frame)} · ${angle.label}`,
-        })),
-      );
-  const cols = facesPage ? 4 : PORTRAIT_ANGLES.length;
+  const closeSkins = SKIN_TONE_SWATCHES.slice(
+    (closePage - 1) * CLOSE_UPS_PER_PAGE,
+    closePage * CLOSE_UPS_PER_PAGE,
+  );
+  const rows: Cell[][] = hero
+    ? [[{ frame: hero - 1, yaw: close.yaw, label: frameName(hero - 1) }]]
+    : closePage
+      ? views.map((_, frame) =>
+          closeSkins.map((skin) => ({
+            frame,
+            skin,
+            yaw: close.yaw,
+            label: `${frameName(frame)} · ${skin}`,
+          })),
+        )
+      : facesPage
+        ? Array.from({ length: Math.ceil(faceCells.length / 4) }, (_, r) =>
+            faceCells.slice(r * 4, r * 4 + 4),
+          )
+        : views.map((_, frame) =>
+            PORTRAIT_ANGLES.map((angle) => ({
+              frame,
+              yaw: angle.yaw,
+              label: `${frameName(frame)} · ${angle.label}`,
+            })),
+          );
+  const cols = hero ? 1 : closePage ? closeSkins.length : facesPage ? 4 : PORTRAIT_ANGLES.length;
 
   // Head and shoulders at eye level; the face sheet comes in closer.
   const camera = new PerspectiveCamera(24, 1, 0.05, 20);
@@ -177,7 +241,11 @@ export async function startPortraits(container: HTMLElement): Promise<void> {
     camera.aspect = cw / ch;
     camera.updateProjectionMatrix();
     const headY = 1.5 * (look.height / 1.8);
-    if (facesPage) {
+    if (hero || closePage) {
+      // The face fills the cell: brow to chin, ears at the edges.
+      camera.position.set(0, headY + 0.13, hero ? 0.62 : 0.66);
+      camera.lookAt(0, headY + 0.115, 0);
+    } else if (facesPage) {
       camera.position.set(0, headY + 0.12, 0.95);
       camera.lookAt(0, headY + 0.1, 0);
     } else {

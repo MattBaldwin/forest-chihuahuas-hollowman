@@ -43,7 +43,7 @@ describe('shipped player bodies', () => {
   }
 
   for (const file of ['player-male.glb', 'player-female.glb']) {
-    it(`${file}: the head is one sculpted skin with textured eyes and strand brows`, async () => {
+    it(`${file}: the head is one fitted skin with painted lips, textured eyes and soft brows`, async () => {
       const doc = await (await createIO()).read(models + file);
       const nodes = doc.getRoot().listNodes();
       // The women's scalp is joined into the head itself: no separate scalp mesh, no seam.
@@ -52,6 +52,8 @@ describe('shipped player bodies', () => {
       const prims = head.getMesh()!.listPrimitives();
       const by = (name: string) => prims.filter((p) => p.getMaterial()?.getName() === name);
       expect(by('Skin')).toHaveLength(1);
+      // Painted skin (lips, flush, lash line) as vertex colours on the face.
+      expect(by('Skin')[0]!.getAttribute('COLOR_0')).toBeTruthy();
       // Two eyeballs, mapped for eye.png; two brow cards with hair-flow UVs and a shell layer.
       expect(by('Eye')).toHaveLength(2);
       expect(by('Eyebrows')).toHaveLength(2);

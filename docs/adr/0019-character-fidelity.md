@@ -1,4 +1,4 @@
-# ADR 0019: Player-character fidelity (smoothed meshes, sculpted heads, strand hair, detail materials)
+# ADR 0019: Player-character fidelity (smoothed meshes, CC0 base-head faces, strand hair, detail materials)
 
 - Status: accepted
 - Issue: #151
@@ -60,57 +60,83 @@ hairstyle and facial hair style works on both bodies.
    name to a `SurfaceSpec`. `rigAssets` loads the referenced maps with the rig. Nothing branches
    on a content ID.
 
-5. **Heads are re-sculpted, not refined** (`tools/optimize-assets/src/head-sculpt.ts`). The
-   source heads were too coarse to refine: about 400 flat triangles, with eyes and brows painted
-   on as black slabs. The women's head was also open behind the hairline. Each head is rebuilt
-   in Head-bone space:
-   - Every skin surface is turned into a signed distance field: the head's own skin, the back of
-     the men's cranium (women only, so a bald head has no seam), and the top of the body's neck
-     pushed out a little, so the body never shows through under the chin. Each surface's field
-     uses angle-weighted pseudo-normals; the union is the minimum. Cells far from any surface are
-     sorted inside or outside by casting rays along the six axes. Below the neck cut, the field
-     carries straight down.
-   - The field is blurred (Gaussian), which gives smooth nose, jaw and cheek forms, and eye
-     sockets are carved after the blur.
-   - The surface is re-meshed (surface nets), relaxed (Taubin) and reduced to about 1.8k
-     triangles (meshoptimizer). Shading normals come from the blurred field's own gradient, so the
-     reduced mesh's broad facets don't show up close.
-   - Material groups come from the nearest source triangle. Skin weights are an inverse-distance
-     blend of the four nearest source vertices, so the head deforms on the same Head/Neck joints.
-   - **Eyeballs** are UV-sphere front caps, rigid to the Head joint. They use a procedural
-     `eye.ktx2` (sclera, hazel iris with fibres and a limbal ring, pupil) on a new `eye` surface
-     kind: a plain glossy colour map (roughness 0.08), so the lights leave a catchlight. The
-     sockets are shorter than the eyeball, so skin lids cover its top and bottom.
-   - **Brows** are ribbon cards projected onto the brow ridge, with three vertices across. They
-     use the hair shell material (`Eyebrows` → `hairShell`): strands run along the brow, and the
-     shell layer rises toward the edges and ends, so the brow feathers out. The hair colour still
-     tints them.
+5. **Faces come from a CC0 base head with real anatomy** (`tools/optimize-assets/src/mh-head.ts`,
+   fitted by `head-sculpt.ts`). The Quaternius heads are about 400 flat triangles with eyes and
+   brows painted on, and no mouth at all; a first pass re-meshed them from a blurred distance
+   field, but that only rounded a mannequin: no lips, a ridge for a nose, corners on the jaw. The
+   face is now the head of **MakeHuman's `hm08` base mesh** (CC0, `pnpm assets:fetch`), which has
+   lips with corners and a closed mouth line, a nose with bridge, tip and nostrils, eyelids that
+   wrap the eyeballs, a smooth jaw and real ears. For each body:
+   - **Load.** The head above the neck is triangulated, its neck ring extruded straight down
+     (a clean column, no shoulders), and faces nobody can see are dropped by ray tests against
+     an occupancy grid (mouth bag, nasal cavity, the socket behind the eyeballs). Faces just
+     inside the lips are always kept, so the mouth line is the dark inside of the mouth, never a
+     hole. About 6.4k triangles.
+   - **Stylize.** Soft local warps (like sculpting brushes, `HM08_STYLE`): eyes 16% larger, a
+     slightly smaller nose, a shorter mid-face. Each body frame adds its own (`HM08_FRAMES`): a
+     heavier brow ridge, nose, jaw and chin on the masculine face; larger eyes, fuller lips and a
+     smaller nose, jaw and chin on the feminine one. (MakeHuman's own gender targets are not in
+     its source repository.)
+   - **Fit.** The source head (its skin, the women's crown graft and the body's neck, joined
+     and blurred as a distance field) is the target. The base head is scaled by the two heads'
+     frames (eyes, ears, crown, back of the skull), then each vertex moves toward the field
+     through a _smoothed_ displacement (normalized Laplacian smoothing over the mesh, coarse to
+     fine): the skull, the back of the head and the neck take the source's shape (so hair caps
+     fitted to it still sit right, and the neck wraps the body's neck), while the face and ears
+     (weight 0) keep their own detail and are carried along smoothly. The jaw line is the base
+     head's own, so it has no corners.
+   - **Skin and shading.** Skin weights and material groups come from the nearest source
+     vertices and triangles, as before. meshoptimizer reduces the skin to 3,000 triangles; it
+     keeps a subset of the original vertices, so each keeps its full-resolution normal and the
+     reduced mesh shades like the dense one.
+   - **Painted skin.** Lips (deeper and redder, with a cupid's bow), a flush on the cheeks, nose
+     tip and ears, a soft dark lash line on the upper lid and the inside of the mouth are vertex
+     colours (`COLOR_0`), multiplied into the tinted skin colour, so every skin tone keeps its
+     own hue. The client's detail material keeps `vertexColors` from the loader.
+   - **Eyes** are the base head's eye spheres, carried and scaled like their sockets (the
+     procedural `eye.ktx2`, glossy enough for a catchlight).
+   - **Brows** are cards along the base head's brow ridge (a spline, 12 samples, five rows
+     across) on a new `brow` surface kind: blended, not alpha-tested, with opacity from the
+     strands and a feather value that fades the edges and the tail. Soft, not jagged.
+   - **Facial hair** was cut from the source heads, which had no mouth: each piece is moved so
+     the moustache sits between the nose and the upper lip, then every vertex keeps its height
+     above the old skin, measured from the new face (`conform`). Stubble avoids the lips.
 
    Appearance options are unchanged: skin tone, hair and facial hair tint the same material
-   names, so old saves load as before. The `Scalp` node is gone, but the client never referenced it.
+   names, so old saves load as before.
 
 ## Budgets
 
+The art direction's player-character budget is 10–14k triangles at LOD0. The ceiling stays at
+14k; the face gets the largest share of it, because players see it up close in the builder and
+over the shoulder. To pay for it, the body refine drops from 1.6× to 1.35× its source triangles
+(about 1.1k fewer, mostly torso, legs and feet, which sit under clothing and still show no
+faceting at the turntable distance), and the brow cards are cut to 12 samples.
+
 |                                   | Male    | Female  |
 | --------------------------------- | ------- | ------- |
-| Body incl. head, LOD0 (triangles) | 9,204   | 8,388   |
-| of which head: skin, eyes, brows  | 2,486   | 2,080   |
+| Body incl. head, LOD0 (triangles) | 9,087   | 8,611   |
+| of which face: skin, eyes, brows  | 3,391   | 3,391   |
 | Hair (base + shell; buzz cut 646) | ≤ 3,200 | ≤ 3,200 |
 | Facial hair (mustache 608)        | ≤ 1,600 | ≤ 1,600 |
 
-- The heaviest look on either body is about 13.9k triangles. `player-glbs.test.ts` enforces the
-  14k ceiling, so the male head has no room to grow without taking triangles from the body or
-  the hair.
+- The heaviest look is 13,887 triangles (male, long hair, full beard); the female's is 13,411.
+  `player-glbs.test.ts` enforces the 14k ceiling.
 - The six detail maps and the eye texture total about 1.5 MB as KTX2. Each GLB is about 430 KB.
+  The base mesh is a build-time source only (`assets-src/.sources/makehuman/base.obj`); nothing
+  new ships to the client.
 
 ## Consequences
 
-- Faces keep Quaternius's proportions (a strong jaw on the men, a small chin on the women),
-  smoothed. Their silhouettes are still about 2k triangles: the jaw outline shows a few corners in
-  extreme close-up, but the shading is smooth.
+- Faces have real anatomy at about 3k triangles; the head keeps its skeleton, Head/Neck weights,
+  hair mount and every appearance option on both frames.
 - There is one eye colour. Adding one to the appearance would be an additive protocol change: a
   tint on the iris only.
+- The faces have no morph targets yet (`RigAppearance.faces` stays empty). The hm08 topology
+  would take MakeHuman-style expression targets later.
 - Re-running the compose step changes the GLBs. Review them with
   `pnpm --filter @fch/client character-fidelity-shots`, which captures the `/portraits` page
-  (dev only), the face sheets of every skin tone on both frames (`/portraits?faces=1|2`), a 1:1
-  crop of one sheet, and the skin lineup close-ups.
+  (dev only): every hair and facial hair style, the face sheets, face close-ups of every skin
+  tone on both frames by firelight and moonlight (`/portraits?close=N&light=fire|moon`), a
+  three-quarter face of each frame (`/portraits?hero=1|2&yaw=three-quarter`), a 1:1 crop, and
+  the skin lineup in the look-dev forest.
