@@ -13,14 +13,16 @@ import {
   Scene,
 } from 'three';
 import { createRng } from '@fch/shared';
+import { sceneRenderPath, type SceneRenderPath } from '../engine/antialiased-path';
 import type { ClientScene, SceneServices } from './types';
 
 /** Main menu backdrop: a ring of dark pines around a low ember glow, camera slowly drifting. */
-export function createMenuScene({ renderer }: SceneServices): ClientScene {
+export function createMenuScene({ renderer, quality }: SceneServices): ClientScene {
   const scene = new Scene();
   const camera = new PerspectiveCamera(55, 1, 0.1, 200);
   const disposables: { dispose(): void }[] = [];
   let stopResize = () => {};
+  let path: SceneRenderPath | null = null;
   let ember: PointLight;
   let t = 0;
 
@@ -54,6 +56,7 @@ export function createMenuScene({ renderer }: SceneServices): ClientScene {
       }
       scene.add(pines);
       disposables.push(groundGeo, groundMat, coneGeo, coneMat);
+      path = sceneRenderPath(renderer, quality, scene, camera);
       stopResize = renderer.onResize((w, h) => {
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
@@ -64,10 +67,12 @@ export function createMenuScene({ renderer }: SceneServices): ClientScene {
       camera.position.set(Math.cos(t * 0.03) * 9, 2.2, Math.sin(t * 0.03) * 9);
       camera.lookAt(0, 1.2, 0);
       ember.intensity = 5.5 + Math.sin(t * 7.3) * 0.6 + Math.sin(t * 2.1) * 0.4;
-      renderer.render(scene, camera);
+      path?.render(dt);
     },
     unload() {
       stopResize();
+      path?.dispose();
+      path = null;
       for (const d of disposables) d.dispose();
       scene.clear();
     },

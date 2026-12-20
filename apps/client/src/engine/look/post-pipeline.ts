@@ -21,6 +21,7 @@ import {
   type Scene,
   Vector2,
   type WebGLRenderer,
+  type WebGLRenderTarget,
 } from 'three';
 import { bakeLut, type GradeParams } from './grade';
 import type { LookSettings } from './look-settings';
@@ -30,7 +31,6 @@ const LUT_SIZE = 32;
 /** Which parts of the stack run, from the quality preset. Everything is on when omitted. */
 export interface PostQuality {
   bloom: boolean;
-  bloomResolutionScale: number;
   chromaticAberration: boolean;
   msaaSamples: number;
   smaa: boolean;
@@ -38,7 +38,6 @@ export interface PostQuality {
 
 const FULL_POST: PostQuality = {
   bloom: true,
-  bloomResolutionScale: 0.5,
   chromaticAberration: true,
   msaaSamples: 0,
   smaa: false,
@@ -58,7 +57,8 @@ export class PostPipeline {
   private readonly vignette: VignetteEffect;
   private readonly grain: NoiseEffect;
   private readonly aberration: ChromaticAberrationEffect | null;
-  private gradeKey = '';
+  /** The grade the LUT was last baked for (compared field by field, every frame). */
+  private baked: GradeParams | null = null;
   private scare = 0;
   private readonly renderer: WebGLRenderer;
 
@@ -78,9 +78,10 @@ export class PostPipeline {
     this.renderPass = new RenderPass(scene, camera);
     this.bloom = q.bloom
       ? new BloomEffect({
+          // The mipmap blur works from the full-resolution input down its own mip chain, so
+          // there is no resolution scale to set (it would only size a target nothing reads).
           mipmapBlur: true,
           luminanceSmoothing: 0.2,
-          resolutionScale: q.bloomResolutionScale,
         })
       : null;
     this.tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
@@ -116,6 +117,11 @@ export class PostPipeline {
     }
   }
 
+  /** Where the scene is drawn before the post passes (what shaders compile against). */
+  get sceneTarget(): WebGLRenderTarget {
+    return this.composer.inputBuffer;
+  }
+
   set camera(camera: Camera) {
     this.renderPass.mainCamera = camera;
   }
@@ -145,9 +151,13 @@ export class PostPipeline {
   }
 
   private setGrade(grade: GradeParams): void {
-    const key = JSON.stringify(grade);
-    if (key === this.gradeKey) return;
-    this.gradeKey = key;
+    if (this.baked && sameGrade(this.baked, grade)) return;
+    this.baked = {
+      shadowTint: { ...grade.shadowTint },
+      highlightTint: { ...grade.highlightTint },
+      saturation: grade.saturation,
+      contrast: grade.contrast,
+    };
     const old = this.lut.lut;
     this.lut.lut = new LookupTexture(bakeLut(LUT_SIZE, grade), LUT_SIZE);
     old.dispose();
@@ -160,4 +170,17 @@ export class PostPipeline {
   dispose(): void {
     this.composer.dispose();
   }
+}
+
+function sameGrade(a: GradeParams, b: GradeParams): boolean {
+  return (
+    a.saturation === b.saturation &&
+    a.contrast === b.contrast &&
+    a.shadowTint.r === b.shadowTint.r &&
+    a.shadowTint.g === b.shadowTint.g &&
+    a.shadowTint.b === b.shadowTint.b &&
+    a.highlightTint.r === b.highlightTint.r &&
+    a.highlightTint.g === b.highlightTint.g &&
+    a.highlightTint.b === b.highlightTint.b
+  );
 }

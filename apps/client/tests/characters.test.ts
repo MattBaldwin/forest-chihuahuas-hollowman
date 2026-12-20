@@ -73,6 +73,9 @@ describe('locomotion state machine', () => {
     let w = mid;
     for (let i = 0; i < 100; i++) w = blendWeights(w, to, T.blendRate, 0.05);
     expect(w.walk).toBeCloseTo(1);
+    // A faded clip reaches exactly zero, so its action can be switched off (#157).
+    expect(w.idle).toBe(0);
+    expect(w.walk).toBe(1);
     expect(sum(blendWeights(zeroWeights(), zeroWeights(), 1, 1))).toBe(0);
   });
 });

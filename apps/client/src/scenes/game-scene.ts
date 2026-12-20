@@ -1,8 +1,15 @@
-import { DEFAULT_APPEARANCE, INPUT_BUTTON, SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
+import {
+  BODY_FRAMES,
+  DEFAULT_APPEARANCE,
+  type EntityId,
+  INPUT_BUTTON,
+  SERVER_TICK_HZ,
+} from '@fch/protocol';
 import { RingMap, worldColliders } from '@fch/worldgen';
 import { Group, Scene, Vector3 } from 'three';
 import type { GLTF } from '../assets/three-loaders';
-import { ThirdPersonCamera } from '../camera/third-person-camera';
+import { PhysicsCameraCollider } from '../camera/camera-collider';
+import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import {
@@ -23,6 +30,7 @@ import { Atmosphere } from '../engine/look/atmosphere';
 import { framePhases } from '../engine/perf/frame-phases';
 import { gameLoadMark } from '../engine/perf/load-marks';
 import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director';
+import { isSoftwareRenderer, programCount, warmShaders } from '../engine/shader-warmup';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
 import { activeGame, closeGame, openGame } from '../net/active-game';
@@ -36,10 +44,12 @@ import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fc
 import { gameContent } from '../content';
 import { createSitesView, type SitesView } from './flora/sites-view';
 import { createVegetationView, type VegetationView } from './flora/vegetation-view';
+import { EntityDrawer } from './entity-drawer';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import type { ClientScene, SceneServices } from './types';
 
 const LANTERN = 'models/lantern';
+const ORIGIN = { x: 0, z: 0 } as const;
 /** Assets the in-game scene loads (preloaded at boot so single player works offline). */
 export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, ...playerRigAssets()];
 
@@ -58,7 +68,17 @@ export function createGameScene({
 }: SceneServices): ClientScene {
   const scene = new Scene();
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
-  const views = new Map<EntityId, PlayerView>();
+  const views = new EntityDrawer<PlayerView>();
+  // Camera collision queries the local predictor's Rapier world (the authority's colliders).
+  const cameraCollider = new PhysicsCameraCollider();
+  camera.setCollider(cameraCollider);
+  const cameraInput: CameraInput = {
+    focus: { x: 0, y: 0, z: 0 },
+    yaw: 0,
+    pitch: 0,
+    aiming: false,
+    side: 1,
+  };
   let world: TerrainView | null = null;
   let vegetation: VegetationView | null = null;
   let sites: SitesView | null = null;
@@ -71,7 +91,11 @@ export function createGameScene({
   let lighting: SceneLighting | null = null;
   let campfire: CampfireView | null = null;
   let fire: PointSource | null = null;
-  const flashlights = new Map<EntityId, PlayerFlashlight>();
+  // Each player's flashlight, by view (the drawer's arrays stay the one list of players).
+  const held = new Map<
+    PlayerView,
+    { readonly id: EntityId; readonly flashlight: PlayerFlashlight }
+  >();
   // The local flashlight's switch. Presentation only until the sim owns light sources and
   // battery (#32); remote players' flashlights show as on until then.
   let localFlashlightOn = true;
@@ -91,10 +115,11 @@ export function createGameScene({
 
   function syncViews({ added, removed }: MirrorChanges) {
     for (const id of removed) {
-      views.get(id)?.dispose();
-      views.delete(id);
-      flashlights.get(id)?.dispose();
-      flashlights.delete(id);
+      const view = views.remove(id);
+      if (!view) continue;
+      held.get(view)?.flashlight.dispose();
+      held.delete(view);
+      view.dispose();
     }
     // Views wait for the rig; load() syncs every entity once it is ready.
     if (!rigs) return;
@@ -110,10 +135,13 @@ export function createGameScene({
       castPointShadows(view.root);
       atmosphere?.applyTo(view.root);
       scene.add(view.root);
-      views.set(id, view);
+      views.add(id, view);
       // Every player holds a flashlight; only the local one casts shadows.
       if (lighting)
-        flashlights.set(id, new PlayerFlashlight(lighting, id === session?.welcome?.entityId));
+        held.set(view, {
+          id,
+          flashlight: new PlayerFlashlight(lighting, id === session?.welcome?.entityId),
+        });
     }
   }
 
@@ -143,7 +171,22 @@ export function createGameScene({
       const worldData = worldForSeed(seed);
       gameLoadMark('worldgen');
       const staticWorld = worldColliders(worldData);
-      session.enablePrediction((spawn) => new Predictor({ staticWorld }, spawn));
+      session.enablePrediction((spawn) => {
+        const predictor = new Predictor({ staticWorld }, spawn);
+        const physics = predictor.physics;
+        cameraCollider.attach(physics);
+        return {
+          predict: (cmd) => predictor.predict(cmd),
+          reconcile: (server, ack, pending) => predictor.reconcile(server, ack, pending),
+          get state() {
+            return predictor.state;
+          },
+          dispose: () => {
+            cameraCollider.detach(physics);
+            predictor.dispose();
+          },
+        };
+      });
       if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
 
       const zoneDefs = zones();
@@ -174,7 +217,6 @@ export function createGameScene({
         material: vegetation.materials.stone,
       });
       scene.add(sites.root);
-      camera.setCollidables([...terrain.collidables, ...sites.collidables]);
 
       // Fog, moonlight, sky and post, tuned by the zone the player stands in (#27).
       const rings = new RingMap(worldData.seed, worldData.zones);
@@ -217,6 +259,42 @@ export function createGameScene({
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
       lighting.warmUp(renderer.three, scene, camera.camera);
+
+      // Compile every shader the game can need now, behind the loading screen, instead of on
+      // first sight mid-play: a character of each body frame (players who join later), and one
+      // frame through shadows and the post stack. Skipped on a software rasterizer (see
+      // `isSoftwareRenderer`); end-to-end tests force it with `__FCH_FORCE_WARMUP__`.
+      const look = atmosphere;
+      const forced =
+        DEBUG_HANDLES && (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__;
+      const warmUp = forced || !isSoftwareRenderer(renderer.three);
+      const standIns = (warmUp ? BODY_FRAMES : []).map((bodyFrame) => {
+        const view = new PlayerView(loadedRigs);
+        view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
+        view.root.traverse((o) => {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        });
+        look.applyTo(view.root);
+        return view;
+      });
+      let warm: Awaited<ReturnType<typeof warmShaders>> | null = null;
+      try {
+        if (warmUp) {
+          warm = await warmShaders(renderer.three, scene, camera.camera, {
+            extras: standIns.map((v) => v.root),
+            renderFrame: () => look.render(0),
+            target: look.post.sceneTarget,
+          });
+        }
+      } finally {
+        for (const v of standIns) v.dispose();
+      }
+      if (DEBUG_HANDLES) {
+        Object.assign(window, {
+          __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
+        });
+      }
       stopResize = renderer.onResize((w, h) => {
         camera.setAspect(w / h);
         atmosphere?.setSize(w, h);
@@ -251,55 +329,43 @@ export function createGameScene({
       framePhases.end('sim');
       time += dt;
 
-      const localId = session.welcome?.entityId;
-      let focus: { x: number; z: number } | null = null;
-      for (const [id, view] of views) {
-        // The local player is drawn from prediction (immediate); everyone else is interpolated.
-        framePhases.begin('sim');
-        const predicted = id === localId ? session.prediction?.render(clock.alpha, dt) : undefined;
-        framePhases.end('sim');
-        let t = predicted?.transform;
-        let motion = predicted;
-        if (!t) {
-          const state = session.mirror.get(id);
-          t = session.transform(id);
-          if (!t || !state) continue;
-          const v = state.velocity;
-          motion = {
-            transform: t,
-            mode: state.player?.movement ?? 'IDLE',
-            speed: v ? Math.hypot(v.x, v.z) : 0,
-            vy: v?.y ?? 0,
-          };
+      // The local player is drawn from prediction (immediate); everyone else is interpolated.
+      const local = views.draw(session, clock.alpha, dt);
+      let focus: { x: number; z: number } | null = local;
+      if (local) {
+        const { look, aiming, shoulder } = input.state;
+        cameraInput.focus = local;
+        cameraInput.yaw = look.yaw;
+        cameraInput.pitch = look.pitch;
+        cameraInput.aiming = aiming;
+        cameraInput.side = shoulder;
+        camera.update(cameraInput, dt);
+      }
+      // Flashlights after the views are posed and the camera has moved (the local aim uses it).
+      // The drawer's own array and Map lookups, so nothing is allocated per frame.
+      const drawn = views.values();
+      for (let i = 0; i < drawn.length; i++) {
+        const view = drawn[i]!;
+        const h = held.get(view);
+        if (!h) continue;
+        const yaw = view.root.rotation.y;
+        if (h.id === session.welcome?.entityId) {
+          // The local beam points at what the crosshair is on (20 m out along the view).
+          h.flashlight.on = localFlashlightOn;
+          camera.camera.getWorldDirection(aimPoint);
+          aimPoint.multiplyScalar(20).add(camera.camera.position);
+          aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
+          if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
+            aimFromYawPitch(yaw, input.state.look.pitch, aim);
+        } else {
+          aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
         }
-        view.root.position.set(t.x, t.y, t.z);
-        view.root.rotation.y = t.yaw;
-        if (motion) view.update({ mode: motion.mode, speed: motion.speed, vy: motion.vy }, dt);
-        if (id === localId) {
-          focus = t;
-          const { look, aiming, shoulder } = input.state;
-          camera.update({ focus: t, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder }, dt);
-        }
-        const flashlight = flashlights.get(id);
-        if (flashlight) {
-          if (id === localId) {
-            // The local beam points at what the crosshair is on (20 m out along the view).
-            flashlight.on = localFlashlightOn;
-            camera.camera.getWorldDirection(aimPoint);
-            aimPoint.multiplyScalar(20).add(camera.camera.position);
-            aim.copy(aimPoint).sub(flashlight.lensPosition).normalize();
-            if (!Number.isFinite(aim.x) || flashlight.lensPosition.lengthSq() === 0)
-              aimFromYawPitch(t.yaw, input.state.look.pitch, aim);
-          } else {
-            aimFromYawPitch(t.yaw, session.mirror.get(id)?.player?.pitch ?? 0, aim);
-          }
-          flashlight.update(view.root, aim, t.yaw, dt);
-        }
+        h.flashlight.update(view.root, aim, yaw, dt);
       }
       const directed = director?.frame(dt, camera.camera);
       if (directed) focus = directed;
       const eye = camera.camera.position;
-      vegetation?.update({ x: eye.x, z: eye.z });
+      vegetation?.update(eye);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         fire.radius = atmosphere.look.fire.radius;
@@ -308,7 +374,7 @@ export function createGameScene({
         atmosphere.setFire(fire.position, fire.radius, fire.level);
       }
       if (atmosphere) {
-        atmosphere.update(dt, focus ?? { x: 0, z: 0 }, camera.camera.position);
+        atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
         atmosphere.render(dt);
       } else {
         renderer.render(scene, camera.camera);
@@ -330,10 +396,9 @@ export function createGameScene({
       director = null;
       closeGame();
       session = null;
-      for (const view of views.values()) view.dispose();
-      views.clear();
-      for (const f of flashlights.values()) f.dispose();
-      flashlights.clear();
+      views.clear((view) => view.dispose());
+      for (const h of held.values()) h.flashlight.dispose();
+      held.clear();
       campfire?.dispose();
       campfire = null;
       lighting?.dispose();
