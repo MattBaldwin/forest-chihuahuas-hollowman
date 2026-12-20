@@ -16,6 +16,7 @@ import {
   SceneLighting,
 } from '../src/engine/lighting/scene-lighting';
 import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
+import { FRAME_BUDGETS } from '../src/engine/perf/budgets';
 import { QUALITY_LEVELS, QUALITY_PRESETS } from '../src/engine/quality';
 
 function req(over: Partial<LightRequest>): LightRequest {
@@ -35,6 +36,15 @@ function req(over: Partial<LightRequest>): LightRequest {
 }
 
 describe('light budget', () => {
+  it('stays inside the frame budget (#156): shadow lights and the local flashlight shadow', () => {
+    for (const level of QUALITY_LEVELS) {
+      const b = LIGHT_BUDGETS[level];
+      const frame = FRAME_BUDGETS[level];
+      expect(b.spotShadowed + b.pointShadowed).toBeLessThanOrEqual(frame.shadowLights);
+      expect(b.spotShadowed > 0).toBe(frame.localFlashlightShadow);
+    }
+  });
+
   it('matches the audit: shadow casters per preset, fire shadow High/Ultra only', () => {
     expect(LIGHT_BUDGETS.LOW.spotShadowed + LIGHT_BUDGETS.LOW.pointShadowed).toBe(0);
     expect(LIGHT_BUDGETS.MEDIUM.spotShadowed).toBe(1);

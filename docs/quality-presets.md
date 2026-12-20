@@ -38,8 +38,9 @@ beyond the pool show only their fakes: the beam cone, a soft ground pool, and th
 | Plain point lights (fire, torches, etc.) | 2   | 3      | 3    | 4     |
 
 Remote flashlights never cast shadows. Spot and point shadow maps are half the moon's size, and at
-least 256. The F3 overlay counts the whole frame (shadow maps, scene and every post pass) and also
-shows the number of shader programs.
+least 256. Fire, torch and lantern shadows draw only objects opted in with `castPointShadows`
+(people and the Hollowman), not the forest. These budgets stay within the frame budgets in
+`engine/perf/budgets.ts` (#156), and a test enforces this.
 
 ### Why these choices
 
@@ -74,7 +75,8 @@ These numbers have not yet been measured on the reference hardware (an M1 or Iri
 headless CI browser renders with SwiftShader on the CPU, so its frame times say nothing about a
 GPU. Use the stats overlay (`?stats=1` or **F3**) in the game or in `/lookdev?quality=…` on the
 reference laptop; the documented perf test (bible → Success criteria) is where the budget gets
-signed off.
+signed off. The per-preset budgets, the overlay's colours, the hands-free benchmark (`?bench=1`)
+and the CI gates are in [`performance.md`](performance.md).
 
 ## Atmosphere
 

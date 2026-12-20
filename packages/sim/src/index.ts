@@ -71,6 +71,7 @@ export {
   type SystemStage,
 } from './systems/types';
 export { MOVEMENT_SYSTEMS, SYSTEMS } from './systems';
+export { TickProfiler, quantile, type SimProfiler, type TickTimingSummary } from './profiling';
 export { MAX_INPUT_BACKLOG } from './systems/input';
 export {
   PhysicsWorld,

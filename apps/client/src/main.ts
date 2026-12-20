@@ -3,9 +3,11 @@ import { createThreeAssetManager } from './assets/three-loaders';
 import { RenderLoop } from './engine/loop';
 import { QUALITY_PRESETS, qualityFromSearch } from './engine/quality';
 import { Renderer } from './engine/renderer';
-import { StatsOverlay } from './engine/stats';
+import { PerfMonitor } from './engine/perf/perf-monitor';
+import { PerfOverlay } from './engine/perf/perf-overlay';
 import { hasWebGL2, showWebGL2Unavailable } from './engine/webgl';
 import { TransportError } from './net/transport';
+import { SINGLE_PLAYER_SEED } from './net/single-player-seed';
 import { appPath, navigate, parseRoute } from './router';
 import { SCENE_FACTORIES } from './scenes';
 import { GAME_SCENE_ASSETS } from './scenes/game-scene';
@@ -46,7 +48,21 @@ async function boot(): Promise<void> {
   const quality = params.has('quality') ? qualityFromSearch(location.search) : settings.quality;
   const preset = QUALITY_PRESETS[quality];
   const renderer = new Renderer(root, preset);
-  const stats = new StatsOverlay(document.body, params.get('stats') === '1');
+  // Off (and free) until the overlay or the benchmark turns it on (#156). GPU memory is counted
+  // only on a page opened to measure: the tracker must be in place before the first upload.
+  const measuring = params.get('stats') === '1' || params.has('bench');
+  const monitor = new PerfMonitor(renderer.three, preset.level, { trackMemory: measuring });
+  const stats = new PerfOverlay(document.body, monitor, params.get('stats') === '1');
+  // `?bench=1`: the hands-free benchmark (#156). Lazy, so the menu bundle does not carry it.
+  const benchMode = params.get('bench');
+  const bench = benchMode
+    ? await import('./engine/perf/bench').then(({ Benchmark, benchModeFromSearch }) => {
+        const mode = benchModeFromSearch(location.search);
+        return mode
+          ? new Benchmark({ mode, preset: preset.level, monitor, seed: SINGLE_PLAYER_SEED })
+          : null;
+      })
+    : null;
   const assets = createThreeAssetManager(renderer.three);
 
   const loading = new LoadingScreen(document.body);
@@ -59,6 +75,8 @@ async function boot(): Promise<void> {
     settings: { ...settings, quality },
     joinCode: online && route.name === 'JOIN' ? route.code : null,
     notice: !online && route.name === 'JOIN' ? MULTIPLAYER_UNAVAILABLE : null,
+    // The benchmark too waits behind the 18+ warning on first launch (bible NN8); a browser that
+    // has confirmed before goes straight in, with no input.
     contentWarning: initialContentWarning(loadAgeConfirmed()),
   });
   const ageGatePassed = bindAgeGate(store);
@@ -104,7 +122,8 @@ async function boot(): Promise<void> {
       });
     },
   });
-  if (route.name === 'NOT_FOUND' || (!online && route.name === 'JOIN'))
+  // The benchmark leaves the URL alone, so "Run again" reloads it under any base path (#156).
+  if (!bench && (route.name === 'NOT_FOUND' || (!online && route.name === 'JOIN')))
     navigate({ name: 'MENU' }, true);
 
   mountUi(uiRoot, store);
@@ -113,13 +132,25 @@ async function boot(): Promise<void> {
     const { gameStore } = await import('./state/game-store');
     Object.assign(window, { __FCH__: { app: store, game: gameStore } });
   }
-  await scenes.goTo('MENU');
+  if (bench) {
+    // Starts the moment the gate is passed: at once if this browser confirmed 18+ before.
+    void ageGatePassed.then(() => {
+      bench.start();
+      store.setState({ loading: true });
+      scenes
+        .goTo('GAME', { mode: 'SINGLE_PLAYER', displayName: 'Bench' })
+        .catch((error: unknown) => bench.fail(error));
+    });
+  } else {
+    await scenes.goTo('MENU');
+  }
   loading.hide();
 
   // This tab was in a multiplayer game (reload, crash): take the seat back while the server
   // still holds it. If it is gone, the menu explains. A link to a different game wins.
   // Only once the player has confirmed 18+ (#93): the warning comes before everything.
   void ageGatePassed.then(() => {
+    if (bench) return;
     const resume = loadResumeTicket();
     if (
       online &&
@@ -142,12 +173,13 @@ async function boot(): Promise<void> {
   };
   setTimeout(prepareSinglePlayer, 0);
 
-  // Count the whole frame (shadow maps, scene and every post pass), not just the last pass.
-  renderer.three.info.autoReset = false;
   const loop = new RenderLoop(({ dt, now }) => {
-    renderer.three.info.reset();
+    monitor.beginFrame(now);
     scenes.frame({ dt, now });
-    stats.update(dt, renderer.three, `${preset.level} · ${store.getState().scene}`);
+    monitor.sceneDone();
+    stats.update(monitor.sample, preset.level, store.getState().scene);
+    const sample = monitor.endFrame();
+    if (sample) bench?.record(sample);
   });
   loop.start();
 }
