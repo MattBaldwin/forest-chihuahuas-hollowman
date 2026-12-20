@@ -195,6 +195,10 @@ press a key, using the sim's own movement code, and is reconciled with every ser
 differences fade out over about 0.1 s, and large ones snap. Remote players are drawn about 100 ms
 behind the server and interpolated between snapshots.
 
+Snapshots are compact binary deltas against what each client last acknowledged, with names and
+appearance sent only when they change (ADR 0027). A full game of 10 players and 40 chihuahuas
+uses about 30 kbps per client.
+
 The client finds the server through the build-time `VITE_SERVER_URL`. Unset, the dev server uses
 port 2567 on the page's host, and a production build uses `/ws` on its own origin, which is how
 the deployed site is set up (see [Deployment](#deployment) and `.env.example`). If hosting or joining fails, the menu shows why: invalid code, full
@@ -206,13 +210,16 @@ its own (backoff up to every 5 s). The server keeps your character, idle, for 3 
 back: the tab keeps a reconnection token in `sessionStorage`. After 3 minutes the character is
 removed and the menu says the seat has expired. **Menu** leaves the game for good at once.
 
-**Network simulator (dev builds only).** Add `?lag=150&jitter=30&loss=0.05` to the URL to add
-latency and jitter to the connection:
+**Network simulator (dev and end-to-end test builds only).** Add `?lag=150&jitter=30&loss=0.05`
+to the URL to add latency and jitter to the connection:
 
 - `lag` is the round trip in ms.
 - `jitter` is extra one-way ms.
 - `loss` is the 0–1 drop chance for inputs and snapshots. Other messages are delayed but never
   dropped, like TCP.
+- `netsim=wire` (multiplayer) applies them to the raw messages inside the transport, below the
+  snapshot decoder, so lost snapshots and acknowledgements reach the delta chain (ADR 0027).
+  Without it they apply to decoded messages.
 
 It works for single player too.
 

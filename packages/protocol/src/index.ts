@@ -14,3 +14,4 @@ export * from './lobby';
 export * from './messages';
 export * from './snapshot';
 export * from './rooms';
+export * from './wire';

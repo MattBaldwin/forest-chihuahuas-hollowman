@@ -8,7 +8,10 @@ export const SNAP_DISTANCE = 2;
 export const SMOOTHING_SECONDS = 0.1;
 
 /** What the predictor needs: the sim's `Predictor`, or a stand-in in tests. */
-export type PredictorLike = Pick<Predictor, 'predict' | 'reconcile' | 'dispose' | 'state'>;
+export type PredictorLike = Pick<Predictor, 'predict' | 'reconcile' | 'dispose' | 'state'> & {
+  /** False once a snapshot disagreed beyond wire rounding: ask for the exact motion. */
+  readonly synced?: boolean;
+};
 
 interface Vec3 {
   x: number;
@@ -76,10 +79,26 @@ export class LocalPrediction {
     this.current = this.predictor.predict(cmd);
   }
 
-  /** An authoritative update: rewind to it, replay `pending`, and absorb the difference. */
-  reconcile(server: AuthoritativeMotion, ack: number, pending: readonly InputCommand[]): void {
+  /**
+   * Whether the predictor replays from exactly the server's motion. When false, the session asks
+   * for an exact `MOTION` (see ADR 0027): a rounded start makes the motor drift at contacts.
+   */
+  get synced(): boolean {
+    return this.predictor.synced ?? true;
+  }
+
+  /**
+   * An authoritative update: rewind to it, replay `pending`, and absorb the difference. `exact`
+   * marks motion sent at full precision (`MOTION`), not rounded by the wire.
+   */
+  reconcile(
+    server: AuthoritativeMotion,
+    ack: number,
+    pending: readonly InputCommand[],
+    exact = false,
+  ): void {
     const before = this.current;
-    const after = this.predictor.reconcile(server, ack, pending);
+    const after = this.predictor.reconcile(server, ack, pending, exact);
     const dx = before.x - after.x;
     const dy = before.y - after.y;
     const dz = before.z - after.z;

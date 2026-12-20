@@ -1,4 +1,4 @@
-import type { InputCommand } from '@fch/protocol';
+import { WIRE_ROUNDING, type InputCommand } from '@fch/protocol';
 import type { MovementConfig } from './movement';
 import type { PhysicsWorld } from './physics/physics-world';
 import type { StaticWorldData } from './physics/static-world';
@@ -39,12 +39,20 @@ export interface PredictorOptions {
  * Snapshots carry position, velocity, grounded and stamina. The bookkeeping they do not carry
  * (jump edge, stamina regen timer, the command in effect) comes from this predictor's own
  * history at `ack`; it follows from the same inputs, so it matches the authority.
+ *
+ * Snapshots arrive rounded to the wire's steps (ADR 0027). When every value agrees with this
+ * predictor's own state at `ack` to within that rounding, the prediction was right and its exact
+ * values are kept: the character motor is chaotic at contacts, and replaying from a rounded
+ * position would drift from the authority (measured: 0.5 m from 2 mm). Otherwise the
+ * authority's values are used, as before, and `synced` turns false until an exact state (`exact`,
+ * from a `MOTION` message) arrives: the client asks for one with `RESYNC`.
  */
 export class Predictor {
   private readonly sim: Sim;
   private readonly history = new Map<number, PlayerMotionState>();
   private readonly historySize: number;
   private static readonly ID = 'predicted';
+  private inSync = false;
 
   constructor(options: PredictorOptions, spawn: AuthoritativeMotion) {
     this.sim = createSim({
@@ -57,6 +65,14 @@ export class Predictor {
     this.historySize = options.historySize ?? 64;
     this.sim.addPlayer(Predictor.ID, { displayName: Predictor.ID });
     this.sim.setPlayerMotion(Predictor.ID, this.compose(spawn, undefined, 0));
+  }
+
+  /**
+   * False after a reconcile that had to start from a rounded authoritative state (the prediction
+   * disagreed, or there was no exact state yet): ask the authority for its exact motion.
+   */
+  get synced(): boolean {
+    return this.inSync;
   }
 
   /** The current predicted state. */
@@ -87,15 +103,28 @@ export class Predictor {
 
   /**
    * Rewind to the authority's state after input `ack`, then replay `pending` (commands with
-   * seq > ack, oldest first). Returns the new predicted state.
+   * seq > ack, oldest first). `exact`: `server` is unrounded (`MOTION`). Returns the new
+   * predicted state.
    */
   reconcile(
     server: AuthoritativeMotion,
     ack: number,
     pending: readonly InputCommand[],
+    exact = false,
   ): PlayerMotionState {
     for (const seq of this.history.keys()) if (seq < ack) this.history.delete(seq);
-    this.sim.setPlayerMotion(Predictor.ID, this.compose(server, this.history.get(ack), ack));
+    const known = this.history.get(ack);
+    let start: AuthoritativeMotion = server;
+    if (exact) {
+      this.inSync = true;
+    } else if (known && agreesWithinWireRounding(known, server)) {
+      start = known; // keeps `inSync` as it was: exact only if the chain was
+    } else {
+      this.inSync = false;
+    }
+    this.sim.setPlayerMotion(Predictor.ID, this.compose(start, known, ack));
+    // An exact state is the best record of `ack` (a later snapshot may acknowledge it again).
+    if (exact) this.history.set(ack, this.state);
     for (const cmd of pending) {
       if (cmd.seq <= ack) continue;
       this.predict(cmd);
@@ -122,4 +151,30 @@ export class Predictor {
       current: known?.current,
     };
   }
+}
+
+/** Angle difference folded into [0, PI]. */
+function angleGap(a: number, b: number): number {
+  const d = Math.abs(a - b) % (2 * Math.PI);
+  return d > Math.PI ? 2 * Math.PI - d : d;
+}
+
+/** Whether `server` is `known` as the wire would round it (every field within half a step). */
+export function agreesWithinWireRounding(
+  known: AuthoritativeMotion,
+  server: AuthoritativeMotion,
+): boolean {
+  const near = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance;
+  return (
+    known.grounded === server.grounded &&
+    near(known.x, server.x, WIRE_ROUNDING.position) &&
+    near(known.y, server.y, WIRE_ROUNDING.position) &&
+    near(known.z, server.z, WIRE_ROUNDING.position) &&
+    near(known.vx, server.vx, WIRE_ROUNDING.velocity) &&
+    near(known.vy, server.vy, WIRE_ROUNDING.velocity) &&
+    near(known.vz, server.vz, WIRE_ROUNDING.velocity) &&
+    angleGap(known.yaw, server.yaw) <= WIRE_ROUNDING.yaw &&
+    near(known.pitch, server.pitch, WIRE_ROUNDING.pitch) &&
+    near(known.stamina, server.stamina, WIRE_ROUNDING.stamina)
+  );
 }

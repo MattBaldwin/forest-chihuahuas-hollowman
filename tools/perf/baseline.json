@@ -3,7 +3,7 @@
   "measurements": {
     "sim.tickMeanMs": 0.432,
     "sim.tickP95Ms": 0.722,
-    "net.snapshotBytesPerSecond": 101400,
+    "net.snapshotBytesPerSecond": 3952,
     "LOW.camp.drawCalls": 174,
     "LOW.camp.triangles": 210422,
     "LOW.camp.programs": 16,
@@ -103,9 +103,55 @@
       "character-motor": 0.363,
       "physics-step": 0.059
     },
-    "worldgenMs": 731,
-    "snapshotBytes": 5070,
-    "snapshotBytesPerSecond": 101400
+    "worldgenMs": 731
+  },
+  "net": {
+    "players": 10,
+    "chihuahuas": 40,
+    "chihuahuaMotion": "wander",
+    "rttMs": 150,
+    "ticks": 1200,
+    "snapshotBytes": {
+      "mean": 193.3,
+      "p95": 255,
+      "max": 761
+    },
+    "rosterBytesPerSecond": 0,
+    "joinBytes": {
+      "keyframe": 725,
+      "roster": 3389,
+      "motion": 86
+    },
+    "resyncsPerSecond": 1,
+    "motionBytesPerSecond": 86,
+    "resyncBytes": 23,
+    "bytesPerSecond": 3952,
+    "kbps": 31.6,
+    "fullSnapshotMsgpackBytes": 5068
+  },
+  "netOrbit": {
+    "players": 10,
+    "chihuahuas": 40,
+    "chihuahuaMotion": "orbit",
+    "rttMs": 150,
+    "ticks": 1200,
+    "snapshotBytes": {
+      "mean": 170.4,
+      "p95": 238,
+      "max": 777
+    },
+    "rosterBytesPerSecond": 0,
+    "joinBytes": {
+      "keyframe": 743,
+      "roster": 3389,
+      "motion": 86
+    },
+    "resyncsPerSecond": 1,
+    "motionBytesPerSecond": 86,
+    "resyncBytes": 23,
+    "bytesPerSecond": 3493,
+    "kbps": 27.9,
+    "fullSnapshotMsgpackBytes": 5068
   },
   "firstPlayable": {
     "total": 3983257,
