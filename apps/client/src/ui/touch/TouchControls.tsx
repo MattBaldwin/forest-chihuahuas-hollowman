@@ -1,0 +1,251 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { installTouchGuards } from '../../input/touch/browser-guards';
+import { useInputMode, watchInputMode } from '../../input/touch/input-mode';
+import { touchSink } from '../../input/touch/touch-bridge';
+import { TouchController, type TouchButtonSpec } from '../../input/touch/touch-controller';
+import {
+  buttonVisible,
+  clampStick,
+  inStickZone,
+  orientationOf,
+  placeButtons,
+  stickHome,
+  TOUCH_BUTTONS,
+  TOUCH_LAYOUTS,
+  type OrientationLayout,
+  type TouchButtonId,
+  type Viewport,
+} from '../../input/touch/touch-layout';
+import { useTouchSettings } from '../../input/touch/touch-settings';
+import { interactionStore, useInteractionState } from '../../state/interaction-store';
+import styles from './TouchControls.module.css';
+import { useTouchContext } from './touch-context';
+import { TouchGlyph } from './touch-icons';
+
+/**
+ * Touch controls (#219, ADR 0050): the floating stick, drag-to-look and the context buttons.
+ * Shown only while the player is using a finger (`useInputMode`), so desktop is unchanged and a
+ * mouse that appears hides them at once. Everything goes through `TouchController` into the
+ * game's `PlayerInput`, as the same intents the keyboard and mouse send.
+ */
+export function TouchControls() {
+  useEffect(() => watchInputMode(), []);
+  const mode = useInputMode();
+  return mode === 'TOUCH' ? <TouchOverlay /> : null;
+}
+
+const SPECS: ReadonlyMap<string, TouchButtonSpec> = new Map(
+  TOUCH_BUTTONS.map((d) => [d.id, { behavior: d.behavior, look: d.look }]),
+);
+
+const NO_SAFE = { top: 0, right: 0, bottom: 0, left: 0 };
+
+function measure(root: HTMLElement | null, probe: HTMLElement | null): Viewport {
+  const rect = root?.getBoundingClientRect();
+  const width = rect?.width || (typeof innerWidth === 'number' ? innerWidth : 390);
+  const height = rect?.height || (typeof innerHeight === 'number' ? innerHeight : 844);
+  if (!probe || typeof getComputedStyle !== 'function') return { width, height, safe: NO_SAFE };
+  const cs = getComputedStyle(probe);
+  const px = (v: string) => Number.parseFloat(v) || 0;
+  return {
+    width,
+    height,
+    safe: {
+      top: px(cs.paddingTop),
+      right: px(cs.paddingRight),
+      bottom: px(cs.paddingBottom),
+      left: px(cs.paddingLeft),
+    },
+  };
+}
+
+function TouchOverlay() {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const probeRef = useRef<HTMLDivElement>(null);
+  const baseRef = useRef<HTMLDivElement>(null);
+  const knobRef = useRef<HTMLDivElement>(null);
+  const buttonRefs = useRef(new Map<string, HTMLElement>());
+  const settings = useTouchSettings((s) => s);
+  const ctx = useTouchContext();
+  const channeling = useInteractionState((s) => s.channel !== null);
+  const [vp, setVp] = useState<Viewport>(() => measure(null, null));
+  const orientation = orientationOf(vp.width, vp.height);
+  const layout = TOUCH_LAYOUTS[orientation];
+  const mirror = settings.leftHanded;
+  const placed = useMemo(() => placeButtons(layout, vp, mirror), [layout, vp, mirror]);
+  const home = stickHome(layout, vp, mirror);
+
+  // The controller reads the newest layout through this ref (it is created once).
+  const live = useRef<{
+    layout: OrientationLayout;
+    vp: Viewport;
+    mirror: boolean;
+    home: typeof home;
+  }>({
+    layout,
+    vp,
+    mirror,
+    home,
+  });
+  live.current = { layout, vp, mirror, home };
+
+  const controller = useMemo(
+    () =>
+      new TouchController({
+        sink: touchSink,
+        inStickZone: (x, y) => {
+          const l = live.current;
+          return inStickZone(l.layout, l.vp, l.mirror, x, y);
+        },
+        clampStickOrigin: (x, y, out) => {
+          const l = live.current;
+          clampStick(l.layout, l.vp, x, y, out);
+        },
+        isChanneling: () => interactionStore.getState().channel !== null,
+        onChange: () => drawStick(),
+      }),
+    [],
+  );
+  controller.stick.tuning = {
+    ...controller.stick.tuning,
+    radius: layout.stickRadius * settings.stickScale,
+  };
+
+  function drawStick() {
+    const base = baseRef.current;
+    const knob = knobRef.current;
+    if (!base || !knob) return;
+    const s = controller.stick;
+    const h = live.current.home;
+    const bx = s.active ? s.originX : h.x;
+    const by = s.active ? s.originY : h.y;
+    const kx = s.active ? s.knobX : h.x;
+    const ky = s.active ? s.knobY : h.y;
+    base.style.transform = `translate3d(${bx}px, ${by}px, 0)`;
+    knob.style.transform = `translate3d(${kx}px, ${ky}px, 0)`;
+    base.dataset.active = s.active ? 'true' : 'false';
+    base.dataset.sprint = s.sprint ? 'true' : 'false';
+    for (const [id, el] of buttonRefs.current) {
+      el.dataset.pressed = controller.pressed.has(id) ? 'true' : 'false';
+    }
+    const crouch = buttonRefs.current.get('crouch');
+    if (crouch) crouch.dataset.on = touchSink()?.isHeld('crouch') ? 'true' : 'false';
+  }
+
+  useLayoutEffect(() => {
+    const update = () => setVp(measure(rootRef.current, probeRef.current));
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+    };
+  }, []);
+
+  useLayoutEffect(() => drawStick());
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const removeGuards = installTouchGuards(root);
+    const local = (e: PointerEvent) => {
+      const r = root.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const onDown = (e: PointerEvent) => {
+      const el = (e.target as Element | null)?.closest?.(
+        '[data-touch-button]',
+      ) as HTMLElement | null;
+      const id = el?.dataset.touchButton ?? '';
+      const spec = (el && el.dataset.visible === 'true' && SPECS.get(id)) || null;
+      const p = local(e);
+      const role = controller.down(e.pointerId, p.x, p.y, spec, spec ? id : '');
+      if (role !== 'NONE') {
+        e.preventDefault();
+        try {
+          root.setPointerCapture(e.pointerId);
+        } catch {
+          // A synthetic or already-ended pointer: moves still arrive while it stays over the root.
+        }
+      }
+    };
+    const onMove = (e: PointerEvent) => {
+      const p = local(e);
+      controller.move(e.pointerId, p.x, p.y);
+    };
+    const onUp = (e: PointerEvent) => controller.up(e.pointerId, e.type === 'pointercancel');
+    const onBlur = () => controller.cancelAll();
+    root.addEventListener('pointerdown', onDown);
+    root.addEventListener('pointermove', onMove);
+    root.addEventListener('pointerup', onUp);
+    root.addEventListener('pointercancel', onUp);
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onBlur);
+    return () => {
+      root.removeEventListener('pointerdown', onDown);
+      root.removeEventListener('pointermove', onMove);
+      root.removeEventListener('pointerup', onUp);
+      root.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onBlur);
+      removeGuards();
+      controller.dispose();
+    };
+  }, [controller]);
+
+  const stickSize = layout.stickRadius * 2 * settings.stickScale;
+  const rootStyle = {
+    '--touch-opacity': settings.opacity,
+    '--stick-size': `${stickSize}px`,
+  } as CSSProperties;
+
+  return (
+    <div
+      ref={rootRef}
+      className={`ui-interactive ${styles.root}`}
+      style={rootStyle}
+      data-testid="touch-controls"
+      data-orientation={orientation}
+      data-mirror={mirror ? 'true' : 'false'}
+    >
+      <div ref={probeRef} className={styles.safeProbe} aria-hidden="true" />
+      <div
+        ref={baseRef}
+        className={styles.stickBase}
+        data-testid="touch-stick"
+        aria-hidden="true"
+      />
+      <div ref={knobRef} className={styles.stickKnob} aria-hidden="true" />
+      {placed.map(({ def, x, y, size }) => {
+        const visible = buttonVisible(def, ctx);
+        const label = def.id === 'interact' && channeling ? 'Stop' : def.label;
+        return (
+          <div
+            key={def.id}
+            ref={(el) => {
+              if (el) buttonRefs.current.set(def.id, el);
+              else buttonRefs.current.delete(def.id);
+            }}
+            role="button"
+            aria-label={label}
+            aria-hidden={!visible}
+            className={styles.button}
+            data-touch-button={def.id satisfies TouchButtonId}
+            data-testid={`touch-${def.id}`}
+            data-visible={visible ? 'true' : 'false'}
+            data-primary={def.primary ? 'true' : 'false'}
+            style={{
+              width: size,
+              height: size,
+              transform: `translate3d(${x - size / 2}px, ${y - size / 2}px, 0)`,
+            }}
+          >
+            <TouchGlyph name={def.icon} size={Math.round(size * 0.42)} />
+            <span className={styles.caption}>{label}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

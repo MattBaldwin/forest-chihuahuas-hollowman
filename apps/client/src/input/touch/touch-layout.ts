@@ -1,0 +1,284 @@
+/**
+ * The touch layout as data (#219, ADR 0050): which buttons exist, what each does, when each
+ * shows, and where each sits in each orientation. The overlay only reads this, so tuning the
+ * layout (or the owner's orientation decision) never touches the controller or the HUD code.
+ *
+ * Positions are in CSS px (points on an iPhone), measured inside the safe area. Buttons sit on
+ * arcs around the attack button, so the right thumb pivots to reach them; the left-handed
+ * setting mirrors everything left to right.
+ */
+import type { ButtonBehavior } from './touch-controller';
+
+export type Orientation = 'PORTRAIT' | 'LANDSCAPE';
+
+export type TouchButtonId =
+  'attack' | 'interact' | 'jump' | 'dodge' | 'block' | 'crouch' | 'flashlight';
+
+/**
+ * When a button shows (art direction → HUD: quiet until it matters):
+ * - ALWAYS;
+ * - INTERACT: something is in reach to use, or a channel is running;
+ * - COMBAT: a weapon is in the main hand, or a hostile is near (so an unarmed player can
+ *   still fight back);
+ * - THREAT: a hostile is near.
+ */
+export type TouchVisibility = 'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT';
+
+export type TouchIcon = TouchButtonId;
+
+export interface TouchButtonDef {
+  id: TouchButtonId;
+  /** Accessible name, and the short caption under the icon. */
+  label: string;
+  icon: TouchIcon;
+  behavior: ButtonBehavior;
+  visibility: TouchVisibility;
+  /** A finger that starts on it also turns the camera as it slides. */
+  look?: boolean;
+  /** Drawn larger and brighter: the button the thumb rests on. */
+  primary?: boolean;
+}
+
+/** Hold time that turns a tap into a heavy attack, or a tap on interact into hold-to-channel. */
+export const HOLD_MS = 320;
+
+export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
+  {
+    id: 'attack',
+    label: 'Attack',
+    icon: 'attack',
+    behavior: { kind: 'TAP_HOLD', tap: 'attackLight', hold: 'attackHeavy', holdMs: HOLD_MS },
+    visibility: 'COMBAT',
+    look: true,
+    primary: true,
+  },
+  {
+    id: 'interact',
+    label: 'Use',
+    icon: 'interact',
+    behavior: { kind: 'CHANNEL', action: 'interact', holdMs: HOLD_MS },
+    visibility: 'INTERACT',
+  },
+  {
+    id: 'jump',
+    label: 'Jump',
+    icon: 'jump',
+    behavior: { kind: 'PRESS', action: 'jump' },
+    visibility: 'ALWAYS',
+  },
+  {
+    id: 'dodge',
+    label: 'Dodge',
+    icon: 'dodge',
+    behavior: { kind: 'PRESS', action: 'dodge' },
+    visibility: 'COMBAT',
+  },
+  {
+    id: 'block',
+    label: 'Block',
+    icon: 'block',
+    behavior: { kind: 'HOLD', action: 'block' },
+    visibility: 'THREAT',
+  },
+  {
+    id: 'crouch',
+    label: 'Crouch',
+    icon: 'crouch',
+    behavior: { kind: 'TOGGLE', action: 'crouch' },
+    visibility: 'ALWAYS',
+  },
+  {
+    id: 'flashlight',
+    label: 'Light',
+    icon: 'flashlight',
+    behavior: { kind: 'PRESS', action: 'flashlight' },
+    visibility: 'ALWAYS',
+  },
+];
+
+/** A button's place: the anchor's centre from the safe area's bottom-right corner, or polar from it. */
+export type ButtonPlacement =
+  | { id: TouchButtonId; anchor: true; right: number; bottom: number; size: number }
+  | {
+      id: TouchButtonId;
+      anchor?: false;
+      /** Degrees counter-clockwise from pointing right (90 = straight up, 180 = left). */
+      angle: number;
+      /** Distance from the anchor's centre, px. */
+      radius: number;
+      size: number;
+    };
+
+export interface OrientationLayout {
+  /** A free finger starts the stick when it lands left of this fraction of the width… */
+  stickMaxX: number;
+  /** …and below this fraction of the height. */
+  stickMinY: number;
+  /** Where the idle stick is drawn (its centre), from the safe area's bottom-left corner. */
+  stickHome: { left: number; bottom: number };
+  /** A new stick's centre stays this far inside the safe area (clear of the iOS edge swipe). */
+  stickInset: number;
+  /** Stick travel to full speed at stick scale 1, px. */
+  stickRadius: number;
+  buttons: readonly ButtonPlacement[];
+  /**
+   * Space the controls take, for other HUD parts to stay clear of (CSS custom properties on the
+   * HUD: `--touch-reserve-left`, `--touch-reserve-right`, from the bottom of the safe area).
+   */
+  reserve: { left: number; right: number };
+}
+
+/**
+ * Agent's choice (#219), per orientation. Every target is at least 48 px (the 44 pt minimum
+ * plus margin). Portrait keeps every button within one thumb's arc of the bottom-right corner.
+ */
+export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
+  PORTRAIT: {
+    stickMaxX: 0.5,
+    stickMinY: 0.4,
+    stickHome: { left: 92, bottom: 118 },
+    stickInset: 64,
+    stickRadius: 56,
+    buttons: [
+      { id: 'attack', anchor: true, right: 76, bottom: 104, size: 84 },
+      { id: 'jump', angle: 90, radius: 96, size: 56 },
+      { id: 'dodge', angle: 135, radius: 96, size: 56 },
+      { id: 'interact', angle: 180, radius: 104, size: 68 },
+      { id: 'block', angle: 104, radius: 164, size: 52 },
+      { id: 'crouch', angle: 136, radius: 164, size: 52 },
+      { id: 'flashlight', angle: 168, radius: 172, size: 52 },
+    ],
+    reserve: { left: 210, right: 280 },
+  },
+  LANDSCAPE: {
+    stickMaxX: 0.45,
+    stickMinY: 0.25,
+    stickHome: { left: 104, bottom: 100 },
+    stickInset: 64,
+    stickRadius: 56,
+    buttons: [
+      { id: 'attack', anchor: true, right: 84, bottom: 84, size: 80 },
+      { id: 'jump', angle: 90, radius: 92, size: 54 },
+      { id: 'dodge', angle: 135, radius: 92, size: 54 },
+      { id: 'interact', angle: 180, radius: 100, size: 64 },
+      { id: 'block', angle: 100, radius: 156, size: 50 },
+      { id: 'crouch', angle: 128, radius: 156, size: 50 },
+      { id: 'flashlight', angle: 158, radius: 160, size: 50 },
+    ],
+    reserve: { left: 230, right: 270 },
+  },
+};
+
+export interface SafeArea {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface Viewport {
+  width: number;
+  height: number;
+  safe: SafeArea;
+}
+
+/** A button's resolved centre and size, in viewport px. */
+export interface PlacedButton {
+  def: TouchButtonDef;
+  x: number;
+  y: number;
+  size: number;
+}
+
+export function orientationOf(width: number, height: number): Orientation {
+  return width > height ? 'LANDSCAPE' : 'PORTRAIT';
+}
+
+/** Resolve every button's centre for this viewport. `mirror` puts the arc on the left. */
+export function placeButtons(
+  layout: OrientationLayout,
+  vp: Viewport,
+  mirror: boolean,
+): PlacedButton[] {
+  const anchor = layout.buttons.find((b) => b.anchor);
+  if (!anchor || !anchor.anchor) return [];
+  // In "right-handed" coordinates: x measured leftward from the safe area's right edge.
+  const ax = anchor.right;
+  const ay = anchor.bottom;
+  const out: PlacedButton[] = [];
+  for (const p of layout.buttons) {
+    const def = TOUCH_BUTTONS.find((d) => d.id === p.id);
+    if (!def) continue;
+    let fromRight: number;
+    let fromBottom: number;
+    if (p.anchor) {
+      fromRight = ax;
+      fromBottom = ay;
+    } else {
+      const a = (p.angle * Math.PI) / 180;
+      fromRight = ax - Math.cos(a) * p.radius;
+      fromBottom = ay + Math.sin(a) * p.radius;
+    }
+    const x = mirror ? vp.safe.left + fromRight : vp.width - vp.safe.right - fromRight;
+    const y = vp.height - vp.safe.bottom - fromBottom;
+    out.push({ def, x, y, size: p.size });
+  }
+  return out;
+}
+
+/** The idle stick's centre for this viewport. */
+export function stickHome(layout: OrientationLayout, vp: Viewport, mirror: boolean) {
+  const { left, bottom } = layout.stickHome;
+  return {
+    x: mirror ? vp.width - vp.safe.right - left : vp.safe.left + left,
+    y: vp.height - vp.safe.bottom - bottom,
+  };
+}
+
+/** Whether a free finger at (x, y) starts the stick. */
+export function inStickZone(
+  layout: OrientationLayout,
+  vp: Viewport,
+  mirror: boolean,
+  x: number,
+  y: number,
+): boolean {
+  const split = vp.width * layout.stickMaxX;
+  const sideOk = mirror ? x >= vp.width - split : x <= split;
+  return sideOk && y >= vp.height * layout.stickMinY;
+}
+
+/** Keep a new stick's centre `stickInset` inside the safe area. */
+export function clampStick(
+  layout: OrientationLayout,
+  vp: Viewport,
+  x: number,
+  y: number,
+  out: { x: number; y: number },
+): void {
+  const i = layout.stickInset;
+  out.x = Math.min(vp.width - vp.safe.right - i, Math.max(vp.safe.left + i, x));
+  out.y = Math.min(vp.height - vp.safe.bottom - i, Math.max(vp.safe.top + i, y));
+}
+
+export interface TouchContext {
+  /** Something to use is in reach, or a channel is running. */
+  interact: boolean;
+  /** A weapon is in the main hand. */
+  armed: boolean;
+  /** A hostile is near. */
+  threat: boolean;
+}
+
+export function buttonVisible(def: TouchButtonDef, ctx: TouchContext): boolean {
+  switch (def.visibility) {
+    case 'ALWAYS':
+      return true;
+    case 'INTERACT':
+      return ctx.interact;
+    case 'COMBAT':
+      return ctx.armed || ctx.threat;
+    case 'THREAT':
+      return ctx.threat;
+  }
+}

@@ -8,6 +8,7 @@ import { CommsHud } from './comms/CommsHud';
 import styles from './GameHud.module.css';
 import { Icon } from './inventory/icons';
 import { InteractPrompt } from './InteractPrompt';
+import { TouchControls } from '../touch/TouchControls';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, setInventoryOpen, toggleInventory } from './inventory/open';
 import { phaseLabel } from './phase-labels';
@@ -31,6 +32,8 @@ export function GameHud() {
   useInventoryKey();
   return (
     <div data-testid="game-hud" style={{ position: 'absolute', inset: 0 }}>
+      {/* First, so the rest of the HUD sits above it (#219). */}
+      <TouchControls />
       <div
         data-testid="reticle"
         className={styles.reticle}
