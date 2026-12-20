@@ -1,7 +1,17 @@
-import { Bone, Group, type Mesh, type MeshStandardMaterial, Object3D, Scene, Vector3 } from 'three';
+import {
+  Bone,
+  Group,
+  type Mesh,
+  type MeshStandardMaterial,
+  Object3D,
+  Scene,
+  type ShaderMaterial,
+  Vector3,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import { FlashlightHold, HOLD_TUNING, solveTwoBone } from '../src/characters/flashlight-hold';
 import { aimFromYawPitch } from '../src/characters/player-flashlight';
+import { CampfireView } from '../src/engine/lighting/campfire-view';
 import { beamGroundHit, cookieProfile } from '../src/engine/lighting/flashlight-beam';
 import { createFlashlightModel, FLASHLIGHT_LENGTH } from '../src/engine/lighting/flashlight-model';
 import {
@@ -413,5 +423,31 @@ describe('FlashlightHold', () => {
     hold.bind(new Group());
     expect(hold.bound).toBe(false);
     expect(hold.model.root.parent).toBeNull();
+  });
+});
+
+describe('CampfireView', () => {
+  it('draws the whole fire in a handful of calls and follows the light’s flicker', () => {
+    const fire = new CampfireView('test-fire');
+    const draws: string[] = [];
+    fire.root.traverse((o) => {
+      if ((o as Mesh).isMesh || (o as { isPoints?: boolean }).isPoints) draws.push(o.type);
+    });
+    // Logs, stones, ash, coals (merged), flames, smoke and embers: one draw each.
+    expect(draws.length).toBe(7);
+    const materials = new Set<string>();
+    fire.root.traverse((o) => {
+      const m = (o as Mesh).material as { customProgramCacheKey?: () => string } | undefined;
+      if (m?.customProgramCacheKey) materials.add(m.customProgramCacheKey());
+    });
+    expect(materials).toContain('campfire-log');
+    expect(materials).toContain('campfire-coals');
+    fire.update(2, 0.7, 1);
+    const flames = (fire.root.children[0]!.children as Mesh[]).find(
+      (m) => (m.material as ShaderMaterial).uniforms?.uCore,
+    )!;
+    expect((flames.material as ShaderMaterial).uniforms.uLevel!.value).toBe(0.7);
+    expect((flames.material as ShaderMaterial).uniforms.uTime!.value).toBe(2);
+    fire.dispose();
   });
 });

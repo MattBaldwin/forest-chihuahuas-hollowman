@@ -78,9 +78,9 @@ const CONE_FRAG = /* glsl */ `
     vec3 toEye = normalize(cameraPosition - vWorld);
     // Bright where we look through the most beam (facing the cone's surface), soft at the rim.
     float facing = abs(dot(normalize(vNormalW), toEye));
-    float body = pow(facing, 2.6);
+    float body = pow(facing, 2.0);
     // Fades in over the first few centimetres (no hard tip at the lens) and out along its length.
-    float along = smoothstep(0.0, 0.06, vAlong) * pow(1.0 - vAlong, 2.2);
+    float along = smoothstep(0.0, 0.06, vAlong) * pow(1.0 - vAlong, 1.6);
     // Fades out where it meets the ground, so the cone never shows a cut line.
     float ground = smoothstep(0.0, 1.1, vWorld.y - uGroundY);
     // Distant beams sink into the fog like everything else.

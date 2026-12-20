@@ -48,6 +48,18 @@ export const SHOTS = {
     flashlight: true,
     orbit: { position: [3.0, 1.7, 2.6], target: [0, 1.0, 1.4] },
   },
+  /** The beam from the side, away from the player: the cone through the fog and its pool. */
+  beamSide: {
+    player: { x: 3.0, z: 5.5, yaw: Math.PI + 0.5, pitch: -0.05 },
+    flashlight: true,
+    orbit: { position: [5.5, 1.5, 4.5], target: [0, 0.9, 4.5] },
+  },
+  /** The campfire close up: flames, coals, charred logs and the stone ring. */
+  fireClose: {
+    player: { x: 2.6, z: 2.0, yaw: 0.4, pitch: -0.22 },
+    flashlight: false,
+    camera: { position: [1.25, 0.95, 1.55], target: [0, 0.42, 0] },
+  },
   /** As `heldMid`, walking: the hold pose layered on the walk cycle. */
   heldWalk: {
     player: { x: 3.0, z: 5.5, yaw: Math.PI + 0.5, pitch: -0.05 },

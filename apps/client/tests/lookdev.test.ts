@@ -15,7 +15,6 @@ import { HeightFog } from '../src/engine/look/height-fog';
 import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
 import { orbitPoint, SHOTS, shotFromSearch } from '../src/lookdev/shots';
 import {
-  createCampfire,
   createChihuahua,
   createDeadfall,
   createGround,
@@ -47,8 +46,6 @@ describe('look-dev stand-ins', () => {
   it('builds every scene element', () => {
     expect(createGround(20).geometry.attributes.color).toBeDefined();
     expect(createStream().position.y).toBe(STREAM_LEVEL);
-    const fire = createCampfire();
-    expect(fire.flames).toHaveLength(3);
     expect(createTent().children.length).toBeGreaterThan(4);
     const forest = createForest(groundHeight, inStream);
     expect(forest.near.reduce((n, m) => n + m.count, 0)).toBeGreaterThan(50);
@@ -102,6 +99,8 @@ describe('shots', () => {
       'forest',
       'heldClose',
       'heldMid',
+      'beamSide',
+      'fireClose',
       'heldWalk',
     ]);
   });

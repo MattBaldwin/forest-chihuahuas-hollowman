@@ -1,7 +1,7 @@
 /**
  * Capture the lighting screenshots (#28) into docs/screenshots/lighting/<set>/: the held
  * flashlight and its beam on both body frames (close up, at gameplay distance and walking), the
- * beam over the shoulder, the campfire, and the in-game camp with remote players' flashlights.
+ * beam over the shoulder and from the side, the campfire (and a close view of it), and the in-game camp with remote players' flashlights.
  * Also prints the whole-frame draw calls and shader programs for each capture (look-dev: its
  * renderer counters; game: the F3 overlay). Captured at 1600×900 and deviceScaleFactor 2
  * (docs/design/visual-quality-bar.md).
@@ -27,9 +27,11 @@ const BODIES = ['masculine', 'feminine'] as const;
 const SHOTS: Record<string, string> = {
   'fire-medium': 'shot=fire&quality=medium',
   'fire-high': 'shot=fire&quality=high',
+  'fire-close': 'shot=fireClose&quality=high',
 };
 for (const body of BODIES) {
   SHOTS[`beam-${body}`] = `shot=flashlight&body=${body}`;
+  SHOTS[`beam-side-${body}`] = `shot=beamSide&body=${body}`;
   SHOTS[`held-close-${body}`] = `shot=heldClose&body=${body}`;
   SHOTS[`held-mid-${body}`] = `shot=heldMid&body=${body}`;
   SHOTS[`held-walk-${body}`] = `shot=heldWalk&body=${body}`;

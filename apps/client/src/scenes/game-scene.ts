@@ -16,6 +16,7 @@ import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../cha
 import { DEBUG_HANDLES } from '../debug';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
+import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
 import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
 import {
   castPointShadows,
@@ -97,6 +98,7 @@ export function createGameScene({
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
   let lighting: SceneLighting | null = null;
   let campfire: CampfireView | null = null;
+  let campfireMapsHeld = false;
   let fire: PointSource | null = null;
   // Each player's flashlight, by view (the drawer's arrays stay the one list of players).
   const held = new Map<
@@ -287,7 +289,9 @@ export function createGameScene({
         budget: gpuPath ? undefined : SOFTWARE_LIGHT_BUDGET,
       });
       const groundY = terrain.heightAt(0, 0);
-      campfire = new CampfireView('camp-fire');
+      const campfireMaps = await acquireCampfireMaps(assets);
+      campfireMapsHeld = true;
+      campfire = new CampfireView('camp-fire', campfireMaps);
       campfire.root.position.set(0, groundY, 0);
       scene.add(campfire.root);
       fire = lighting.addFire({ x: 0, y: groundY + 1.0, z: 0 }, atmosphere.look.fire.radius);
@@ -488,6 +492,8 @@ export function createGameScene({
       prevButtons = 0;
       localFlashlightOn = true;
       assets.release(LANTERN);
+      if (campfireMapsHeld) releaseCampfireMaps(assets);
+      campfireMapsHeld = false;
       releasePlayerRigs(assets);
       rigs = null;
       world?.dispose();

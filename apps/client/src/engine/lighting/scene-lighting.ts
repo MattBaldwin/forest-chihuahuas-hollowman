@@ -63,9 +63,9 @@ export const POINT_STYLES: Readonly<Record<Exclude<PointKind, 'FIRE'>, PointStyl
 /** How far a point light's cut-off sits beyond its radius (the fire's signed-off 2.2). */
 const REACH = 2.2;
 const FLASHLIGHT_KELVIN = 5200;
-const PENUMBRA = 0.35;
+const PENUMBRA = 0.5;
 /** Brightness of the volumetric-looking cone (kept well under the bloom threshold). */
-const BEAM_STRENGTH = 0.022;
+const BEAM_STRENGTH = 0.034;
 
 function kelvinColor(kelvin: number, target: Color): Color {
   const { r, g, b } = kelvinToRgb(kelvin);

@@ -21,7 +21,8 @@ import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlig
 import { PlayerView } from '../characters/player-view';
 import { loadPlayerRigs } from '../characters/rig-loader';
 import { HeightFog } from '../engine/look/height-fog';
-import { Embers } from '../engine/lighting/campfire-view';
+import { CampfireView } from '../engine/lighting/campfire-view';
+import { acquireCampfireMaps } from '../engine/lighting/campfire-maps';
 import { castPointShadows, SceneLighting } from '../engine/lighting/scene-lighting';
 import { Moonlight } from '../engine/look/lights';
 import type { cloneLook } from '../engine/look/look-settings';
@@ -38,14 +39,12 @@ import { DEFAULT_SETTINGS } from '../state/app-store';
 import { type LookdevShot, orbitPoint, shotFromSearch, SHOTS } from './shots';
 import { addSkinLineup, skinLineupFromSearch } from './skin-lineup';
 import {
-  createCampfire,
   createChihuahua,
   createDeadfall,
   createGround,
   createHollowman,
   createStream,
   createTent,
-  glow,
   groundHeight,
   inStream,
 } from './stand-ins';
@@ -120,16 +119,15 @@ export async function createLookdevWorld(
   scene.add(mergeStatic(tent));
 
   const firePos = new Vector3(0, 0, 0);
-  const campfire = createCampfire();
-  scene.add(mergeStatic(campfire.root, new Set(campfire.flames)));
+  // The game's own campfire (#28), not a stand-in.
+  const campfire = new CampfireView('lookdev-fire', await acquireCampfireMaps(assets));
+  scene.add(campfire.root);
   // Lights, beams and embers live in their own group, so the camera never collides with them.
   const fx = new Group();
   fx.name = 'lighting';
   scene.add(fx);
   const lighting = new SceneLighting(fx, { quality: preset, groundAt: groundHeight });
   const fire = lighting.addFire({ x: 0, y: 0.7, z: 0 }, look.fire.radius);
-  const embers = new Embers(70, 'lookdev-embers');
-  fx.add(embers.points);
 
   const chihuahuaParts = createChihuahua();
   chihuahuaParts.root.position.set(1.0, 0, 0.55);
@@ -221,14 +219,7 @@ export async function createLookdevWorld(
     flashlight.update(player.root, aimFromYawPitch(aim.yaw, aim.pitch, aimDir), aim.yaw, dt);
     fire.radius = look.fire.radius;
     lighting.update(look, time, camera.camera.position);
-    embers.update(time, fire.level, renderer.three.getPixelRatio());
-
-    for (const [i, f] of campfire.flames.entries()) {
-      const k = fire.level;
-      f.scale.set(1, 0.85 + (k - 1) * (2 + i) + Math.sin(time * (7 + i * 3)) * 0.06, 1);
-      (f.material as MeshBasicMaterial).opacity = 0.75 + (k - 1);
-    }
-    campfire.embers.color.copy(glow(PALETTE.ember, look.fire.emberGlow * 0.35 * fire.level));
+    campfire.update(time, fire.level, renderer.three.getPixelRatio());
     sky.update(look, dt, camera.camera.position);
     moon.update(look, sky.moonCover);
     moon.follow(pos.x, pos.z);

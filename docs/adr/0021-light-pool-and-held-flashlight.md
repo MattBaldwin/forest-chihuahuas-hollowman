@@ -60,7 +60,22 @@ and the beam has no "dancing lights".
 3. **Fakes beyond the cap.** Every flashlight draws a static, additive, volumetric-looking cone
    (one draw call, no texture or noise), as wide as the light and soft at its rim, along its length
    and where it meets the ground. A flashlight with no real light also draws a soft pool
-   where its beam meets the ground. Torches and the fire keep their emissive flames.
+   where its beam meets the ground. Every spot has a 0.5 penumbra, so the real pools also fade
+   at their edges instead of ending in a ring.
+   **The campfire** (`engine/lighting/campfire-view.ts`) is built from cheap parts that pulse with
+   the fire light's flicker. Its flame is eight camera-facing cards: domain-warped noise tongues,
+   additive, with a white-yellow core over an orange and red outer layer, scaled so the stack
+   stays orange instead of clipping white. Above them sit embers and a faint, fogged smoke column.
+   The logs are subdivided cylinders with a scanned pine bark (albedo, normal and roughness), and
+   they char black towards the fire, with a glow in the deepest cracks. The ring stones are smooth,
+   lumpy spheres with a flattened base, in three shapes, with a scanned boulder surface projected
+   from above at its real scale. Both scans are Poly Haven CC0 sets, pinned in
+   `assets-src/sources.json` and listed in `ASSETS.md`; `CampfireView` falls back to the forest's
+   procedural bark and stone maps when they are not given (unit tests). The optimizer now encodes
+   normal maps as linear UASTC with Zstandard, and roughness maps as linear ETC1S, chosen by file
+   name; colour maps stay sRGB ETC1S. The coals breathe, each at its own pace, with hot patches in
+   a black crust. Logs, stones, ash and coals merge into one draw each; flames, smoke and embers
+   are animated on the GPU (7 draws, two cached programs of its own).
 4. **A static cookie.** `cookieProfile` is a soft hotspot over a smooth falloff that never
    brightens outwards (tested), with no smudges or rings. The dust motes are removed (bible
    decision of 2026-12-20).
