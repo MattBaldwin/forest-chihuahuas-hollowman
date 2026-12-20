@@ -1,6 +1,6 @@
 # Visual quality bar
 
-**Owner decision (Matt, 2026-12-20):** every rendering must look **modern, not pixelated or "crusty old graphics"**. Nothing visual goes in front of the owner until it passes this bar. The art direction (`docs/design/art-direction.html`) says *what* things look like; this page says *how well* they must be rendered.
+**Owner decision (Matt, 2026-12-20):** every rendering must look **modern, not pixelated or "crusty old graphics"**. Nothing visual goes in front of the owner until it passes this bar. The art direction (`docs/design/art-direction.html`) says _what_ things look like; this page says _how well_ they must be rendered.
 
 "Stylized dark 3D" (bible Non-Negotiable 1) means a modern stylized horror look: considered shapes, real material detail, clean edges and good lighting. It does not mean low-poly, flat-coloured or aliased.
 
