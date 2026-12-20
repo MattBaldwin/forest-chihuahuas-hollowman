@@ -7,6 +7,7 @@ import {
   SRGBColorSpace,
   Vector3,
 } from 'three';
+import { glDebugFlags } from '../debug/gl-debug-flags';
 import { kelvinToRgb, PALETTE } from '../palette';
 import type { LookSettings } from './look-settings';
 
@@ -37,7 +38,8 @@ export class HeightFog {
   /** Apply look settings; `fireStrength` (0..1) scales the amber with the fire's current output. */
   update(look: LookSettings, firePosition: Vector3, fireRadius: number, fireStrength = 1): void {
     const f = look.fog;
-    this.fog.density = f.density;
+    // `?debug=gl&nofog` clears the fog to bisect a broken frame (#191).
+    this.fog.density = glDebugFlags().nofog ? 0 : f.density;
     this.fog.color
       .setRGB(f.color.r, f.color.g, f.color.b, SRGBColorSpace)
       .multiplyScalar(f.brightness);

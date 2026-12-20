@@ -31,6 +31,7 @@ import { bindAgeGate, initialContentWarning, loadAgeConfirmed } from './state/ag
 import { LoadingScreen } from './ui/loading-screen';
 import { mountUi } from './ui/mount';
 import { DEBUG_HANDLES } from './debug';
+import { glDebugFlags } from './engine/debug/gl-debug-flags';
 
 async function boot(): Promise<void> {
   const root = document.getElementById('app') as HTMLElement;
@@ -52,6 +53,12 @@ async function boot(): Promise<void> {
     await startLookdev(root);
     return;
   }
+  // Dev-only character portrait sheet (#151), for quality-bar review.
+  if (import.meta.env.DEV && location.pathname.replace(/\/+$/, '') === '/portraits') {
+    const { startPortraits } = await import('./lookdev/portraits');
+    await startPortraits(root);
+    return;
+  }
   const params = new URLSearchParams(location.search);
   const settings = loadSettings();
   // Off (and free) until the overlay or the benchmark turns it on (#156). GPU memory is counted
@@ -69,6 +76,14 @@ async function boot(): Promise<void> {
   const quality = start.level;
   const preset = QUALITY_PRESETS[quality];
   renderer.applyPreset(preset);
+  // `?debug=gl` (#191): graphics diagnostics for a phone screenshot. Lazy, and absent otherwise.
+  const glDebug = glDebugFlags();
+  if (glDebug.overlay) {
+    const { GlDebugOverlay } = await import('./engine/debug/gl-debug-overlay');
+    new GlDebugOverlay(document.body, renderer.three, glDebug, () =>
+      start.softwareDefault ? `${preset.level} (software default)` : preset.level,
+    );
+  }
   const monitor = new PerfMonitor(renderer.three, preset.level, { trackMemory: measuring });
   const stats = new PerfOverlay(document.body, monitor, params.get('stats') === '1');
   // `?bench=1`: the hands-free benchmark (#156). Lazy, so the menu bundle does not carry it.

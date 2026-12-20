@@ -67,6 +67,13 @@ export const SHOTS = {
     orbit: { position: [3.0, 1.7, 2.6], target: [0, 1.0, 1.4] },
     walk: 2.2,
   },
+  /**
+   * Gameplay distance at the camp (#151), the default over-the-shoulder camera: the fire on the
+   * left of the frame, lighting a second player (`?other=`) who faces the camera.
+   */
+  campFire: { player: { x: 2.5, z: 2.5, yaw: 0, pitch: -0.08 }, flashlight: false },
+  /** As `campFire`, out past the fire's light: moonlight only. */
+  campMoon: { player: { x: 10, z: 9, yaw: -2.31, pitch: -0.08 }, flashlight: false },
 } as const satisfies Record<string, LookdevShot>;
 
 /** Turn an `orbit` offset in a player's frame into a world position. */

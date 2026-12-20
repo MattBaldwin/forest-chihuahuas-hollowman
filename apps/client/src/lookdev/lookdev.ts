@@ -12,6 +12,8 @@
  * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
  * `?skins=fire|moon` adds the skin-tone lineup (#136) by the fire or in the moonlight.
  * `?body=masculine|feminine` picks the player's body frame (default: the default appearance's).
+ * `?hair=`, `?other=`, `?otherAt=` and `?standins=0` set up a gameplay-distance pair of players
+ * (see `gameplay-pair.ts`).
  */
 import { BODY_FRAMES, type BodyFrame } from '@fch/protocol';
 import { Color, Group, type MeshBasicMaterial, Scene, Vector3 } from 'three';
@@ -53,6 +55,7 @@ import { createTweakPanel } from './tweak-panel';
 import { configureMoonShadow } from '../engine/look/atmosphere';
 import { moonShadowStrength } from '../engine/look/zone-atmosphere';
 import { freeCameraFromSearch, lookdevLook } from './atmosphere-params';
+import { gameplayPairFromSearch, otherAppearance, otherPlacement } from './gameplay-pair';
 
 const WALK_SPEED = 2.2;
 
@@ -86,6 +89,8 @@ export interface LookdevWorld {
   readonly hollowman: { root: Group; eyes: MeshBasicMaterial };
   /** The chihuahua stand-in (merged) and its eye material. */
   readonly chihuahua: { root: Group; eyes: MeshBasicMaterial };
+  /** A second player (`?other=`), standing idle where `otherAt` puts it; null without one. */
+  readonly other: { root: Group; place(x: number, z: number, yaw: number): void } | null;
   /** Advance the scene by `dt` seconds; draw it unless `render` is false. */
   frame(dt: number, render?: boolean): void;
 }
@@ -98,6 +103,7 @@ export async function createLookdevWorld(
   const renderer = new Renderer(container, preset);
   const assets = createThreeAssetManager(renderer.three);
   const look = lookdevLook(location.search);
+  const pair = gameplayPairFromSearch(location.search);
 
   const scene = new Scene();
   scene.background = new Color(PALETTE.night);
@@ -116,7 +122,7 @@ export async function createLookdevWorld(
   const tent = createTent();
   tent.position.set(-2.7, 0, 1.4);
   tent.rotation.y = 0.5;
-  scene.add(mergeStatic(tent));
+  if (pair.standins) scene.add(mergeStatic(tent));
 
   const firePos = new Vector3(0, 0, 0);
   // The game's own campfire (#28), not a stand-in.
@@ -133,6 +139,7 @@ export async function createLookdevWorld(
   chihuahuaParts.root.position.set(1.0, 0, 0.55);
   chihuahuaParts.root.lookAt(0, 0, 0);
   const chihuahua = { root: mergeStatic(chihuahuaParts.root), eyes: chihuahuaParts.eyes };
+  chihuahua.root.visible = pair.standins;
   scene.add(chihuahua.root);
 
   const hollowmanParts = createHollowman();
@@ -141,18 +148,28 @@ export async function createLookdevWorld(
   hollowmanParts.root.position.set(hx, groundHeight(hx, hz), hz);
   hollowmanParts.root.lookAt(0, hollowmanParts.root.position.y, 0);
   const hollowman = { root: mergeStatic(hollowmanParts.root), eyes: hollowmanParts.eyes };
+  hollowman.root.visible = pair.standins;
   scene.add(hollowman.root);
 
-  const player = new PlayerView(await loadPlayerRigs(assets));
-  player.setAppearance({
+  const rigs = await loadPlayerRigs(assets);
+  const player = new PlayerView(rigs);
+  const appearance = {
     ...DEFAULT_SETTINGS.appearance,
     bodyFrame: bodyFrameFromSearch(location.search) ?? DEFAULT_SETTINGS.appearance.bodyFrame,
-  });
-  player.root.traverse((o) => {
-    o.castShadow = true;
-    o.receiveShadow = true;
-  });
-  castPointShadows(player.root);
+  };
+  if (pair.hair) appearance.hair = { ...appearance.hair, style: pair.hair };
+  player.setAppearance(appearance);
+  const otherView = pair.other ? new PlayerView(rigs) : null;
+  otherView?.setAppearance(otherAppearance(appearance, pair.other ?? 'SHORT'));
+  for (const view of [player, otherView]) {
+    if (!view) continue;
+    view.root.traverse((o) => {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    });
+    castPointShadows(view.root);
+  }
+  if (otherView) scene.add(otherView.root);
   castPointShadows(hollowman.root);
   scene.add(player.root);
 
@@ -163,7 +180,9 @@ export async function createLookdevWorld(
 
   const camera = new ThirdPersonCamera(undefined, preset.drawDistance);
   camera.setCollidables([
-    ...scene.children.filter((o) => o !== player.root && o !== fx && o !== hollowman.root),
+    ...scene.children.filter(
+      (o) => o !== player.root && o !== otherView?.root && o !== fx && o !== hollowman.root,
+    ),
   ]);
   // Added after the collidables so the camera never collides with the sky dome.
   const sky = new NightSky(preset.drawDistance * 0.9);
@@ -197,6 +216,7 @@ export async function createLookdevWorld(
     player.root.rotation.y = aim.yaw;
     const moving = controls.speed > 0;
     player.update({ mode: moving ? 'WALK' : 'IDLE', speed: controls.speed, vy: 0 }, dt);
+    otherView?.update({ mode: 'IDLE', speed: 0, vy: 0 }, dt);
 
     // Always run the over-the-shoulder camera, so its smoothing has settled when a free
     // camera hands back to it.
@@ -245,6 +265,15 @@ export async function createLookdevWorld(
     controls,
     hollowman,
     chihuahua,
+    other: otherView
+      ? {
+          root: otherView.root,
+          place: (x: number, z: number, yaw: number) => {
+            otherView.root.position.set(x, groundHeight(x, z), z);
+            otherView.root.rotation.y = yaw;
+          },
+        }
+      : null,
     frame,
   };
 }
@@ -289,6 +318,13 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
       };
     }
     shotWalk = s.walk ?? 0;
+  }
+  if (world.other) {
+    const at = otherPlacement(
+      { ...controls.pos, yaw: input.state.look.yaw },
+      gameplayPairFromSearch(location.search).otherAt,
+    );
+    world.other.place(at.x, at.z, at.yaw);
   }
   const camera = freeCameraFromSearch(location.search);
   if (camera) controls.freeCamera = camera;

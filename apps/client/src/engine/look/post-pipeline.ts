@@ -16,7 +16,7 @@ import {
 } from 'postprocessing';
 import {
   type Camera,
-  HalfFloatType,
+  FloatType,
   NoToneMapping,
   type Scene,
   Vector2,
@@ -24,7 +24,16 @@ import {
   type WebGLRenderTarget,
 } from 'three';
 import { keepContextAttributes } from '../context-loss';
-import { bakeLut, type GradeParams } from './grade';
+import { chosenFormats, glDebugFlags } from '../debug/gl-debug-flags';
+import {
+  frameBufferType,
+  type GlCaps,
+  LUT_TEXEL_TYPE,
+  msaaSamples,
+  readGlCaps,
+  typeName,
+} from '../gl-caps';
+import { bakeLut, bakeLutHalf, type GradeParams, NEUTRAL_GRADE } from './grade';
 import type { LookSettings } from './look-settings';
 
 const LUT_SIZE = 32;
@@ -62,6 +71,8 @@ export class PostPipeline {
   private baked: GradeParams | null = null;
   private scare = 0;
   private readonly renderer: WebGLRenderer;
+  /** What the context supports, and the formats chosen from it (shown by `?debug=gl`). */
+  readonly caps: GlCaps;
 
   constructor(
     renderer: WebGLRenderer,
@@ -74,10 +85,11 @@ export class PostPipeline {
     renderer.toneMapping = NoToneMapping;
     // The composer reads the context's attributes, which are null while the context is lost.
     keepContextAttributes(renderer);
-    this.composer = new EffectComposer(renderer, {
-      frameBufferType: HalfFloatType,
-      multisampling: q.msaaSamples,
-    });
+    this.caps = readGlCaps(renderer);
+    const type = frameBufferType(this.caps);
+    const samples = msaaSamples(q.msaaSamples, this.caps);
+    this.composer = new EffectComposer(renderer, { frameBufferType: type, multisampling: samples });
+    chosenFormats.set('post.target', `${typeName(type)}×${samples}`);
     this.renderPass = new RenderPass(scene, camera);
     this.bloom = q.bloom
       ? new BloomEffect({
@@ -88,7 +100,7 @@ export class PostPipeline {
         })
       : null;
     this.tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
-    this.lut = new LUT3DEffect(LookupTexture.createNeutral(LUT_SIZE));
+    this.lut = new LUT3DEffect(lookupTexture(NEUTRAL_GRADE));
     this.vignette = new VignetteEffect({ offset: 0.3 });
     this.grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false });
     this.aberration = q.chromaticAberration
@@ -99,7 +111,10 @@ export class PostPipeline {
         })
       : null;
     this.composer.addPass(this.renderPass);
-    const graded = [this.tone, this.lut, this.vignette];
+    // `?debug=gl&nolut` leaves the grade out to bisect a broken frame (#191).
+    const graded = glDebugFlags().nolut
+      ? [this.tone, this.vignette]
+      : [this.tone, this.lut, this.vignette];
     // Aberration and SMAA sample the graded image at offsets, so each needs a pass of its own;
     // grain goes last so it is never smeared.
     const sampled = [
@@ -162,7 +177,7 @@ export class PostPipeline {
       contrast: grade.contrast,
     };
     const old = this.lut.lut;
-    this.lut.lut = new LookupTexture(bakeLut(LUT_SIZE, grade), LUT_SIZE);
+    this.lut.lut = lookupTexture(grade);
     old.dispose();
   }
 
@@ -173,6 +188,22 @@ export class PostPipeline {
   dispose(): void {
     this.composer.dispose();
   }
+}
+
+/**
+ * A grade baked into a half-float 3D LUT. `LookupTexture` defaults to 32-bit float texels, which
+ * read as black where `OES_texture_float_linear` is missing (iOS Safari, #191).
+ */
+function lookupTexture(grade: GradeParams): LookupTexture {
+  // `?debug=gl&floatlut` brings the 32-bit float LUT back, to confirm #191 on a device.
+  if (glDebugFlags().floatlut) {
+    chosenFormats.set('post.lut', typeName(FloatType));
+    return new LookupTexture(bakeLut(LUT_SIZE, grade), LUT_SIZE);
+  }
+  const lut = new LookupTexture(bakeLutHalf(LUT_SIZE, grade), LUT_SIZE);
+  lut.type = LUT_TEXEL_TYPE;
+  chosenFormats.set('post.lut', typeName(LUT_TEXEL_TYPE));
+  return lut;
 }
 
 function sameGrade(a: GradeParams, b: GradeParams): boolean {

@@ -73,6 +73,14 @@ jobs:
         env:
           PAGES_DIST: dist
 
+      # #191: the iPhone rendered the game scene black. Real WebKit, at a phone viewport (#192).
+      - run: pnpm exec playwright install --with-deps webkit
+
+      - name: WebKit smoke test (the game scene is not black)
+        run: pnpm e2e:webkit --trace off
+        env:
+          PAGES_DIST: dist
+
       - name: Upload the Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3

@@ -102,6 +102,8 @@ describe('shots', () => {
       'beamSide',
       'fireClose',
       'heldWalk',
+      'campFire',
+      'campMoon',
     ]);
   });
 
