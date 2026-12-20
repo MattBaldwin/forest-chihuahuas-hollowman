@@ -60,19 +60,29 @@ function toSample(a: ZoneAtmosphere): AirSample {
   };
 }
 
-function mixSample(a: AirSample, b: AirSample, t: number): AirSample {
+/** A zeroed `AirSample`, to reuse as the `out` of `ZoneAir.at`. */
+export function emptyAirSample(): AirSample {
   return {
-    fogColor: {
-      r: lerp(a.fogColor.r, b.fogColor.r, t),
-      g: lerp(a.fogColor.g, b.fogColor.g, t),
-      b: lerp(a.fogColor.b, b.fogColor.b, t),
-    },
-    fogDensity: lerp(a.fogDensity, b.fogDensity, t),
-    fogHeightFalloff: lerp(a.fogHeightFalloff, b.fogHeightFalloff, t),
-    fogBrightness: lerp(a.fogBrightness, b.fogBrightness, t),
-    cloudCover: lerp(a.cloudCover, b.cloudCover, t),
-    moonlight: lerp(a.moonlight, b.moonlight, t),
+    fogColor: { r: 0, g: 0, b: 0 },
+    fogDensity: 0,
+    fogHeightFalloff: 0,
+    fogBrightness: 0,
+    cloudCover: 0,
+    moonlight: 0,
   };
+}
+
+/** Blend `a` towards `b` into `out` (which may be `a`). */
+function mixSampleInto(a: AirSample, b: AirSample, t: number, out: AirSample): AirSample {
+  out.fogColor.r = lerp(a.fogColor.r, b.fogColor.r, t);
+  out.fogColor.g = lerp(a.fogColor.g, b.fogColor.g, t);
+  out.fogColor.b = lerp(a.fogColor.b, b.fogColor.b, t);
+  out.fogDensity = lerp(a.fogDensity, b.fogDensity, t);
+  out.fogHeightFalloff = lerp(a.fogHeightFalloff, b.fogHeightFalloff, t);
+  out.fogBrightness = lerp(a.fogBrightness, b.fogBrightness, t);
+  out.cloudCover = lerp(a.cloudCover, b.cloudCover, t);
+  out.moonlight = lerp(a.moonlight, b.moonlight, t);
+  return out;
 }
 
 /**
@@ -90,8 +100,9 @@ export class ZoneAir {
       .map((b) => ({ outerRadius: b.outerRadius, air: toSample(b.atmosphere) }));
   }
 
-  at(ringRadius: number): AirSample {
-    let out = this.bands[0]!.air;
+  /** The air at a ring radius, written into `out` (pass one to reuse it every frame). */
+  at(ringRadius: number, out: AirSample = emptyAirSample()): AirSample {
+    mixSampleInto(this.bands[0]!.air, this.bands[0]!.air, 0, out);
     for (let i = 0; i < this.bands.length - 1; i++) {
       const edge = this.bands[i]!.outerRadius;
       if (ringRadius < edge - ZONE_AIR_BLEND) break;
@@ -99,7 +110,7 @@ export class ZoneAir {
         1,
         Math.max(0, (ringRadius - (edge - ZONE_AIR_BLEND)) / (2 * ZONE_AIR_BLEND)),
       );
-      out = mixSample(out, this.bands[i + 1]!.air, smooth(t));
+      mixSampleInto(out, this.bands[i + 1]!.air, smooth(t), out);
     }
     return out;
   }
@@ -156,19 +167,28 @@ export const SKY_PHASE_LOOKS: Readonly<Record<SkyPhase, SkyPhaseLook>> = {
   },
 };
 
-/** Blend two sky phases (`t` 0 = `a`, 1 = `b`); the glow's hue and side switch at the midpoint. */
-export function mixSkyPhase(a: SkyPhaseLook, b: SkyPhaseLook, t: number): SkyPhaseLook {
+/**
+ * Blend two sky phases (`t` 0 = `a`, 1 = `b`); the glow's hue and side switch at the midpoint.
+ * Written into `out` (pass one to reuse it every frame; it must not be `a` or `b`).
+ */
+export function mixSkyPhase(
+  a: SkyPhaseLook,
+  b: SkyPhaseLook,
+  t: number,
+  out: SkyPhaseLook = { ...SKY_PHASE_LOOKS.NIGHT, twilightColor: { r: 0, g: 0, b: 0 } },
+): SkyPhaseLook {
   const k = Math.min(1, Math.max(0, t));
   // Night has no glow, so take the hue and side from whichever end has one.
   const glow = a.twilight > 0 && (b.twilight === 0 || k < 0.5) ? a : b;
-  return {
-    twilight: lerp(a.twilight, b.twilight, k),
-    twilightColor: { ...glow.twilightColor },
-    twilightAzimuth: glow.twilightAzimuth,
-    stars: lerp(a.stars, b.stars, k),
-    moon: lerp(a.moon, b.moon, k),
-    fogBrightness: lerp(a.fogBrightness, b.fogBrightness, k),
-  };
+  out.twilight = lerp(a.twilight, b.twilight, k);
+  out.twilightColor.r = glow.twilightColor.r;
+  out.twilightColor.g = glow.twilightColor.g;
+  out.twilightColor.b = glow.twilightColor.b;
+  out.twilightAzimuth = glow.twilightAzimuth;
+  out.stars = lerp(a.stars, b.stars, k);
+  out.moon = lerp(a.moon, b.moon, k);
+  out.fogBrightness = lerp(a.fogBrightness, b.fogBrightness, k);
+  return out;
 }
 
 /**

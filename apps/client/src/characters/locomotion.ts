@@ -65,40 +65,87 @@ export function targetWeights(
   input: LocomotionInput,
   t: LocomotionTuning = DEFAULT_LOCOMOTION_TUNING,
 ): LocomotionWeights {
-  const w = zeroWeights();
+  return weightsRecord(targetWeightsInto(input, t, new Float64Array(STATE_COUNT)));
+}
+
+/** Number of locomotion states; `WeightArray` index = position in `LOCOMOTION_STATES`. */
+export const STATE_COUNT = LOCOMOTION_STATES.length;
+const IDLE = 0;
+const WALK = 1;
+const RUN = 2;
+const SPRINT = 3;
+const CROUCH_IDLE = 4;
+const CROUCH_WALK = 5;
+const JUMP = 6;
+const FALL = 7;
+
+/**
+ * Weights as a typed array indexed like `LOCOMOTION_STATES`: what the per-frame path uses, because
+ * writing doubles into a typed array never allocates (V8 boxes a double written through a dynamic
+ * string key into a record).
+ */
+export type WeightArray = Float64Array;
+
+/** A record view of a weight array (for tests and debugging; allocates). */
+export function weightsRecord(w: WeightArray): LocomotionWeights {
+  const out = zeroWeights();
+  LOCOMOTION_STATES.forEach((s, i) => (out[s] = w[i]!));
+  return out;
+}
+
+/** `targetWeights`, written into `out` (no allocation; for the per-frame path). */
+export function targetWeightsInto(
+  input: LocomotionInput,
+  t: LocomotionTuning,
+  out: WeightArray,
+): WeightArray {
+  out.fill(0);
   const speed = Math.max(0, input.speed);
   if (input.mode === 'AIRBORNE') {
-    w[input.vy > t.jumpRiseSpeed ? 'jump' : 'fall'] = 1;
-    return w;
+    out[input.vy > t.jumpRiseSpeed ? JUMP : FALL] = 1;
+    return out;
   }
   if (input.mode === 'CROUCH') {
     const k = clamp((speed - t.idleSpeed) / Math.max(1e-6, t.crouchSpeed - t.idleSpeed), 0, 1);
-    w.crouchIdle = 1 - k;
-    w.crouchWalk = k;
-    return w;
+    out[CROUCH_IDLE] = 1 - k;
+    out[CROUCH_WALK] = k;
+    return out;
   }
-  const stops: [LocomotionState, number][] = [
-    ['idle', t.idleSpeed],
-    ['walk', t.walkSpeed],
-    ['run', t.runSpeed],
-    ['sprint', t.sprintSpeed],
-  ];
-  if (speed <= stops[0]![1]) {
-    w.idle = 1;
-    return w;
+  // Standing: idle → walk → run → sprint by speed.
+  if (speed <= t.idleSpeed) {
+    out[IDLE] = 1;
+  } else if (speed <= t.walkSpeed) {
+    const k = (speed - t.idleSpeed) / (t.walkSpeed - t.idleSpeed);
+    out[IDLE] = 1 - k;
+    out[WALK] = k;
+  } else if (speed <= t.runSpeed) {
+    const k = (speed - t.walkSpeed) / (t.runSpeed - t.walkSpeed);
+    out[WALK] = 1 - k;
+    out[RUN] = k;
+  } else if (speed <= t.sprintSpeed) {
+    const k = (speed - t.runSpeed) / (t.sprintSpeed - t.runSpeed);
+    out[RUN] = 1 - k;
+    out[SPRINT] = k;
+  } else {
+    out[SPRINT] = 1;
   }
-  for (let i = 1; i < stops.length; i++) {
-    const [name, at] = stops[i]!;
-    const [prevName, prevAt] = stops[i - 1]!;
-    if (speed <= at) {
-      const k = (speed - prevAt) / (at - prevAt);
-      w[prevName] = 1 - k;
-      w[name] = k;
-      return w;
-    }
-  }
-  w.sprint = 1;
-  return w;
+  return out;
+}
+
+/** The ground speed a state's clip was authored for, or undefined when it has none (idle, jump). */
+export function authoredSpeed(
+  state: LocomotionState,
+  t: LocomotionTuning = DEFAULT_LOCOMOTION_TUNING,
+): number | undefined {
+  return state === 'walk'
+    ? t.walkSpeed
+    : state === 'run'
+      ? t.runSpeed
+      : state === 'sprint'
+        ? t.sprintSpeed
+        : state === 'crouchWalk'
+          ? t.crouchSpeed
+          : undefined;
 }
 
 /** Playback rate for a clip so its stride matches the actual speed. */
@@ -107,13 +154,7 @@ export function playbackRate(
   speed: number,
   t: LocomotionTuning = DEFAULT_LOCOMOTION_TUNING,
 ): number {
-  const authored: Partial<Record<LocomotionState, number>> = {
-    walk: t.walkSpeed,
-    run: t.runSpeed,
-    sprint: t.sprintSpeed,
-    crouchWalk: t.crouchSpeed,
-  };
-  const at = authored[state];
+  const at = authoredSpeed(state, t);
   if (at === undefined) return 1;
   return clamp(speed / at, 0.5, 1.5);
 }
@@ -125,12 +166,35 @@ export function blendWeights(
   rate: number,
   dt: number,
 ): LocomotionWeights {
-  const out = zeroWeights();
+  const a = new Float64Array(STATE_COUNT);
+  const b = new Float64Array(STATE_COUNT);
+  LOCOMOTION_STATES.forEach((s, i) => {
+    a[i] = current[s];
+    b[i] = target[s];
+  });
+  return weightsRecord(blendWeightsInto(a, b, rate, dt, a));
+}
+
+/** `blendWeights` on weight arrays, written into `out` (which may be `current`; no allocation). */
+/** A blend weight below this, fading towards zero, is zero: the clip no longer shows. */
+export const FADED_WEIGHT = 0.002;
+
+export function blendWeightsInto(
+  current: WeightArray,
+  target: WeightArray,
+  rate: number,
+  dt: number,
+  out: WeightArray,
+): WeightArray {
   let sum = 0;
-  for (const s of LOCOMOTION_STATES) {
-    out[s] = damp(current[s], target[s], rate, dt);
-    sum += out[s];
+  for (let i = 0; i < STATE_COUNT; i++) {
+    const t = target[i]!;
+    const w = damp(current[i]!, t, rate, dt);
+    // Damping never reaches zero by itself: a fading clip snaps to zero once it no longer shows,
+    // so the character view can switch its action off (#157).
+    out[i] = t === 0 && w < FADED_WEIGHT ? 0 : w;
+    sum += out[i]!;
   }
-  if (sum > 1e-6) for (const s of LOCOMOTION_STATES) out[s] /= sum;
+  if (sum > 1e-6) for (let i = 0; i < STATE_COUNT; i++) out[i] = out[i]! / sum;
   return out;
 }

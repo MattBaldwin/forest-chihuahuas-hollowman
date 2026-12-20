@@ -17,6 +17,7 @@ import { loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { activeGame, closeGame } from '../net/active-game';
 import { TransportError } from '../net/transport';
 import { dispatchIntent, gameStore } from '../state/game-store';
+import { sceneRenderPath, type SceneRenderPath } from '../engine/antialiased-path';
 import { builderReturn } from './builder-return';
 import type { ClientScene, SceneId, SceneServices } from './types';
 
@@ -35,6 +36,7 @@ export { builderReturn };
  */
 export function createBuilderScene({
   renderer,
+  quality,
   assets,
   getSettings,
   leaveGame,
@@ -53,6 +55,7 @@ export function createBuilderScene({
   let starting = false;
   let keepConnection = false;
   let rigAcquired = false;
+  let path: SceneRenderPath | null = null;
   let t = 0;
 
   function followLobbyIntoGame(): void {
@@ -97,6 +100,12 @@ export function createBuilderScene({
       view = new PlayerView(rigs);
       scene.add(view.root);
 
+      path = sceneRenderPath(renderer, quality, scene, camera);
+      cleanup.push(() => {
+        path?.dispose();
+        path = null;
+      });
+
       // Frame the character on the left, leaving room for the builder panel on the right.
       camera.position.set(0.9, 1.35, 4.6);
       camera.lookAt(0.9, 0.95, 0);
@@ -132,7 +141,7 @@ export function createBuilderScene({
         view.update({ mode: 'IDLE', speed: 0, vy: 0 }, dt);
       }
       fire.intensity = 5.5 + Math.sin(t * 7.3) * 0.6 + Math.sin(t * 2.1) * 0.4;
-      renderer.render(scene, camera);
+      path?.render(dt);
     },
     exit(next: SceneId) {
       if (!fromLobby) return;

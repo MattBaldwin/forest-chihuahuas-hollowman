@@ -28,6 +28,29 @@ export function lerpTransform(a: TransformState, b: TransformState, t: number): 
   };
 }
 
+/** `lerpTransform` written into `out` (no allocation). */
+export function lerpTransformInto(
+  a: TransformState,
+  b: TransformState,
+  t: number,
+  out: TransformState,
+): TransformState {
+  out.x = lerp(a.x, b.x, t);
+  out.y = lerp(a.y, b.y, t);
+  out.z = lerp(a.z, b.z, t);
+  out.yaw = lerpAngle(a.yaw, b.yaw, t);
+  return out;
+}
+
+/** Copy a transform into `out`. */
+export function copyTransform(src: TransformState, out: TransformState): TransformState {
+  out.x = src.x;
+  out.y = src.y;
+  out.z = src.z;
+  out.yaw = src.yaw;
+  return out;
+}
+
 /** A short time-ordered buffer of states for one entity. */
 export class InterpolationBuffer<T> {
   private readonly states: TimedState<T>[] = [];
@@ -73,5 +96,30 @@ export class InterpolationBuffer<T> {
       }
     }
     return this.states[n - 1]!.value;
+  }
+
+  /**
+   * `sample`, written into `out` with `mixInto` (between two states) or `copy` (holding one), so
+   * drawing every entity every frame allocates nothing. Returns `out`, or undefined when empty.
+   */
+  sampleInto(
+    time: number,
+    out: T,
+    mixInto: (a: T, b: T, t: number, out: T) => T,
+    copy: (src: T, out: T) => T,
+  ): T | undefined {
+    const n = this.states.length;
+    if (n === 0) return undefined;
+    const first = this.states[0]!;
+    if (time <= first.time) return copy(first.value, out);
+    for (let i = n - 1; i > 0; i--) {
+      const a = this.states[i - 1]!;
+      const b = this.states[i]!;
+      if (time >= a.time) {
+        if (time >= b.time) return copy(b.value, out);
+        return mixInto(a.value, b.value, (time - a.time) / (b.time - a.time), out);
+      }
+    }
+    return copy(this.states[n - 1]!.value, out);
   }
 }
