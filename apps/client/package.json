@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "assets:manifest": "tsx scripts/asset-manifest.ts",
-    "lookdev:shots": "tsx scripts/lookdev-shots.ts"
+    "lookdev:shots": "tsx scripts/lookdev-shots.ts",
+    "body-frame-shots": "tsx scripts/body-frame-shots.ts"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.10",
@@ -20,6 +21,7 @@
     "@fch/protocol": "workspace:*",
     "@fch/shared": "workspace:*",
     "@fch/sim": "workspace:*",
+    "@fch/worldgen": "workspace:*",
     "@fontsource/barlow-condensed": "^5.3.1",
     "@fontsource/barlow-semi-condensed": "^5.3.1",
     "@fontsource/im-fell-english": "^5.3.1",

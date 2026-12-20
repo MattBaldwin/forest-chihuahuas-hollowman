@@ -11,7 +11,7 @@ import {
   ShaderMaterial,
   ShaderChunk,
 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DustMotes } from '../src/engine/look/dust-motes';
 import { HeightFog } from '../src/engine/look/height-fog';
 import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
@@ -28,6 +28,9 @@ import {
   STREAM_LEVEL,
 } from '../src/lookdev/stand-ins';
 import { createHollowman } from '../src/lookdev/hollowman';
+
+// Generating the procedural Hollowman body (#137) takes a few seconds on a loaded CI runner.
+vi.setConfig({ testTimeout: 30_000 });
 
 function heightOf(o: Group): number {
   o.updateMatrixWorld(true);

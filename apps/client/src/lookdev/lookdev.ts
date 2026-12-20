@@ -10,16 +10,16 @@
  * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
  * `?clip=hollowman` hands it to the Hollowman look-dev clip director (#137), and
  * `?sheet=hollowman` draws his model sheet in studio light.
+ * `?skins=fire|moon` adds the skin-tone lineup (#136) by the fire or in the moonlight.
  */
 import { PresenceType, StopMotionType, type PresenceDef } from '@fch/content';
 import { lightGutter } from '@fch/sim';
 import { Color, type Group, type MeshBasicMaterial, Scene, Vector3 } from 'three';
 import { createThreeAssetManager } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
-import { CharacterView } from '../characters/character-view';
+import { PlayerView } from '../characters/player-view';
+import { loadPlayerRigs } from '../characters/rig-loader';
 import { gameContent } from '../content';
-import { loadRig } from '../characters/rig-loader';
-import { PLACEHOLDER_RIG } from '../characters/rigs';
 import { DustMotes } from '../engine/look/dust-motes';
 import { HeightFog } from '../engine/look/height-fog';
 import { FireLight, Flashlight, Moonlight, createFlashlightCookie } from '../engine/look/lights';
@@ -37,6 +37,7 @@ import { PlayerInput } from '../input/player-input';
 import { DEFAULT_SETTINGS } from '../state/app-store';
 import { createHollowman, HollowmanPuppet, type HollowmanRig } from './hollowman';
 import { type LookdevShot, shotFromSearch, SHOTS } from './shots';
+import { addSkinLineup, skinLineupFromSearch } from './skin-lineup';
 import {
   createCampfire,
   createChihuahua,
@@ -145,8 +146,7 @@ export async function createLookdevWorld(
   const mist = new PresenceMist();
   scene.add(mist.root);
 
-  const playerRig = await loadRig(assets, PLACEHOLDER_RIG);
-  const player = new CharacterView(PLACEHOLDER_RIG, playerRig.source, playerRig.clips);
+  const player = new PlayerView(await loadPlayerRigs(assets));
   player.setAppearance(DEFAULT_SETTINGS.appearance);
   player.root.traverse((o) => {
     o.castShadow = true;
@@ -319,6 +319,12 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
     flashlight.on = s.flashlight;
     if (s.side) input.state.shoulder = s.side;
     controls.freeCamera = s.camera ?? null;
+  }
+  const skins = skinLineupFromSearch(location.search);
+  if (skins) {
+    // Lit by the fire or the moon alone.
+    flashlight.on = false;
+    controls.freeCamera = await addSkinLineup(world.scene, renderer.three, skins);
   }
 
   let panel: Awaited<ReturnType<typeof createTweakPanel>> | null = null;

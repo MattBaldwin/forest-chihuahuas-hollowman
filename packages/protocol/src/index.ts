@@ -4,10 +4,12 @@
  */
 export * from './appearance';
 export * from './constants';
+export * from './equipment';
 export * from './errors';
 export * from './game-code';
 export * from './input';
 export * from './intent';
+export * from './inventory';
 export * from './lobby';
 export * from './messages';
 export * from './snapshot';

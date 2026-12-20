@@ -10,6 +10,7 @@ import {
   RECONNECT_WINDOW_MS,
   SERVER_TICK_HZ,
   TICK_MS,
+  eventsFor,
   fullSnapshotMessage,
   isErrorCode,
   isIntentType,
@@ -17,6 +18,7 @@ import {
   type IntentOf,
   type Phase,
   type ServerMessage,
+  type SimEvent,
   type WorldSnapshot,
 } from '../src';
 
@@ -52,6 +54,19 @@ describe('intents', () => {
     expect(isIntentType(intent, 'CRAFT')).toBe(true);
     expect(isIntentType(intent, 'EQUIP')).toBe(false);
     if (isIntentType(intent, 'CRAFT')) expectTypeOf(intent).toEqualTypeOf<IntentOf<'CRAFT'>>();
+  });
+});
+
+describe('events', () => {
+  it('lets each player see public events and only their own private ones', () => {
+    const inventory = { capacity: 0, slots: [] };
+    const events: SimEvent[] = [
+      { type: 'PLAYER_JOINED', tick: 1, playerId: 'a', entityId: 1 },
+      { type: 'INVENTORY_CHANGED', tick: 1, audience: 'a', entityId: 1, reason: 'SYNC', inventory },
+      { type: 'INVENTORY_CHANGED', tick: 1, audience: 'b', entityId: 2, reason: 'SYNC', inventory },
+    ];
+    expect(eventsFor(events, 'a').map((e) => e.audience)).toEqual([undefined, 'a']);
+    expect(eventsFor(events, 'c')).toEqual([events[0]]);
   });
 });
 

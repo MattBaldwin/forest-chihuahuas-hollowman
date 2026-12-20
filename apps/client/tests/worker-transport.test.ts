@@ -98,6 +98,15 @@ describe('LocalGameHost', () => {
     });
     const first = sent[1] as SnapshotMessage;
     expect(first.type).toBe('SNAPSHOT');
+    // The local player's (empty) inventory follows, once.
+    const synced = sent.flatMap((m) => (m.type === 'EVENTS' ? m.events : []));
+    expect(synced.filter((e) => e.type === 'INVENTORY_CHANGED')).toEqual([
+      expect.objectContaining({ reason: 'SYNC', audience: LOCAL_PLAYER_ID }),
+    ]);
+    // And its equipment and stats.
+    expect(synced.filter((e) => e.type === 'EQUIPMENT_CHANGED')).toEqual([
+      expect.objectContaining({ reason: 'SYNC', audience: LOCAL_PLAYER_ID }),
+    ]);
     expect(Object.keys(first.entities)).toHaveLength(3); // player + 2 bots
 
     const input: ClientMessage = {
@@ -118,6 +127,14 @@ describe('LocalGameHost', () => {
       requestId: 3,
       ok: false,
       reason: 'UNSUPPORTED_INTENT',
+    });
+    // In-game intents reach the sim, which decides them (an empty inventory has no stack 1).
+    host.receive({ type: 'INTENT', requestId: 4, intent: { type: 'USE_ITEM', itemInstanceId: 1 } });
+    expect(sent.at(-1)).toEqual({
+      type: 'INTENT_RESULT',
+      requestId: 4,
+      ok: false,
+      reason: 'NO_SUCH_ITEM',
     });
     host.stop();
     host.update(); // no-op once stopped

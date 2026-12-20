@@ -5,6 +5,7 @@ export default AppearancePresetType.define({
   name: 'Backpacker',
   description: 'Was only passing through when the trail closed behind them.',
   appearance: {
+    bodyFrame: 'MASCULINE',
     ageBand: 'YOUNG_ADULT',
     bodyType: 'SLIGHT',
     height: 1.69,

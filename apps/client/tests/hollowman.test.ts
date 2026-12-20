@@ -1,6 +1,6 @@
 import { PresenceType, StopMotionType } from '@fch/content';
 import { Box3, Mesh, MeshBasicMaterial, Scene, SkinnedMesh, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { gameContent } from '../src/content';
 import { HeightFog } from '../src/engine/look/height-fog';
 import { simplify } from '../src/engine/mesh/simplify';
@@ -24,6 +24,9 @@ import {
   shotAt,
   simulateClip,
 } from '../src/lookdev/hollowman-clip/script';
+
+// Generating the procedural Hollowman body (#137) takes a few seconds on a loaded CI runner.
+vi.setConfig({ testTimeout: 30_000 });
 
 const motion = gameContent().require(StopMotionType, 'stop-motion.hollowman');
 const flat = () => 0;

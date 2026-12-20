@@ -1,11 +1,24 @@
 import { useApp } from './app-context';
 import { BuilderScreen } from './screens/BuilderScreen';
+import { ContentWarning } from './screens/ContentWarning';
 import { GameHud } from './screens/GameHud';
 import { LobbyScreen } from './screens/LobbyScreen';
 import { MainMenu } from './screens/MainMenu';
 import { Placeholder } from './screens/Placeholder';
 
 export function App() {
+  const contentWarning = useApp((s) => s.contentWarning);
+  // Until the player confirms 18+, the warning is all there is (#93): no menu, no join flow.
+  if (contentWarning === 'GATE' || contentWarning === 'DECLINED') return <ContentWarning />;
+  return (
+    <>
+      <Screen />
+      {contentWarning === 'REVIEW' && <ContentWarning />}
+    </>
+  );
+}
+
+function Screen() {
   const scene = useApp((s) => s.scene);
   const loading = useApp((s) => s.loading);
   if (loading) return null;

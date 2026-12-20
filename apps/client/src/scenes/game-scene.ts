@@ -1,10 +1,15 @@
-import { SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
+import { DEFAULT_APPEARANCE, SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
+import { worldColliders } from '@fch/worldgen';
 import { AmbientLight, Color, DirectionalLight, Fog, PointLight, Scene } from 'three';
 import type { GLTF } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
-import { CharacterView } from '../characters/character-view';
-import { type LoadedRig, loadRig, releaseRig, rigAssets } from '../characters/rig-loader';
-import { PLACEHOLDER_RIG } from '../characters/rigs';
+import { PlayerView } from '../characters/player-view';
+import {
+  type LoadedPlayerRigs,
+  loadPlayerRigs,
+  playerRigAssets,
+  releasePlayerRigs,
+} from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
@@ -14,12 +19,13 @@ import type { GameSession } from '../net/game-session';
 import { TransportError } from '../net/transport';
 import type { MirrorChanges } from '../net/entity-mirror';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
-import { createTestWorld, testStaticWorld, type TestWorld } from './test-world';
+import { worldForSeed, zones } from '../world';
+import { createTerrainView, type TerrainView } from './terrain-view';
 import type { ClientScene, SceneServices } from './types';
 
 const LANTERN = 'models/lantern';
 /** Assets the in-game scene loads (preloaded at boot so single player works offline). */
-export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, ...rigAssets(PLACEHOLDER_RIG)];
+export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, ...playerRigAssets()];
 
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
@@ -36,12 +42,12 @@ export function createGameScene({
 }: SceneServices): ClientScene {
   const scene = new Scene();
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
-  const views = new Map<EntityId, CharacterView>();
-  let world: TestWorld;
+  const views = new Map<EntityId, PlayerView>();
+  let world: TerrainView | null = null;
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
-  let rig: LoadedRig | null = null;
+  let rigs: LoadedPlayerRigs | null = null;
   const clock = new TickClock(SERVER_TICK_HZ);
 
   function syncViews({ added, removed }: MirrorChanges) {
@@ -50,12 +56,12 @@ export function createGameScene({
       views.delete(id);
     }
     // Views wait for the rig; load() syncs every entity once it is ready.
-    if (!rig) return;
+    if (!rigs) return;
     for (const id of added) {
       const entity = session?.mirror.get(id);
       if (views.has(id) || entity?.kind !== 'PLAYER') continue;
-      const view = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
-      if (entity.player) view.setAppearance(entity.player.appearance);
+      const view = new PlayerView(rigs);
+      view.setAppearance(entity.player?.appearance ?? DEFAULT_APPEARANCE);
       scene.add(view.root);
       views.set(id, view);
     }
@@ -78,7 +84,11 @@ export function createGameScene({
       // Predict the local player with the sim's own movement code (same collision world).
       const { Predictor, initSim } = await import('@fch/sim');
       await initSim();
-      const staticWorld = testStaticWorld();
+      // The world comes from the seed in WELCOME: the same one the authority collides with.
+      const seed = session.welcome?.seed;
+      if (seed === undefined) throw new TransportError('DISCONNECTED');
+      const worldData = worldForSeed(seed);
+      const staticWorld = worldColliders(worldData);
       session.enablePrediction((spawn) => new Predictor({ staticWorld }, spawn));
       if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
 
@@ -89,21 +99,22 @@ export function createGameScene({
       moon.position.set(-4, 8, 3);
       scene.add(moon);
 
-      world = createTestWorld();
-      scene.add(world.root);
-      camera.setCollidables(world.collidables);
+      const terrain = createTerrainView(worldData, zones());
+      world = terrain;
+      scene.add(terrain.root);
+      camera.setCollidables(terrain.collidables);
 
-      const [lantern, loadedRig] = await Promise.all([
+      const [lantern, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
-        loadRig(assets, PLACEHOLDER_RIG),
+        loadPlayerRigs(assets),
       ]);
-      rig = loadedRig;
+      rigs = loadedRigs;
 
       lantern.scene.scale.setScalar(0.12);
-      lantern.scene.position.set(1.5, world.heightAt(1.5, -1.5), -1.5);
+      lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
       scene.add(lantern.scene);
       const lanternLight = new PointLight('#ffb15c', 4, 8, 2);
-      lanternLight.position.set(1.5, world.heightAt(1.5, -1.5) + 2.2, -0.9);
+      lanternLight.position.set(1.5, terrain.heightAt(1.5, -1.5) + 2.2, -0.9);
       scene.add(lanternLight);
 
       syncViews({ added: [...session.mirror.ids()], removed: [] });
@@ -160,9 +171,10 @@ export function createGameScene({
       for (const view of views.values()) view.dispose();
       views.clear();
       assets.release(LANTERN);
-      releaseRig(assets, PLACEHOLDER_RIG);
-      rig = null;
-      world.dispose();
+      releasePlayerRigs(assets);
+      rigs = null;
+      world?.dispose();
+      world = null;
       scene.clear();
     },
   };

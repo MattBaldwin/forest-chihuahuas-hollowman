@@ -1,5 +1,8 @@
 import {
   AGE_BANDS,
+  BODY_FRAMES,
+  FACIAL_HAIR_STYLES,
+  sanitizeAppearance,
   DEFAULT_APPEARANCE,
   FACE_VARIANTS,
   HAIR_STYLES,
@@ -11,6 +14,7 @@ import {
   appearanceFields,
   appearancePresets,
   loadGameContent,
+  SKIN_TONE_SWATCHES,
   readField,
   writeField,
   type AppearanceField,
@@ -26,8 +30,9 @@ describe('appearanceFields', () => {
   const content = loadGameContent();
   const fields = appearanceFields(content);
 
-  it('covers every leaf field of an appearance, age band first', () => {
+  it('covers every leaf field of an appearance, body frame then age band first', () => {
     expect(fields.map((f) => f.key)).toEqual([
+      'bodyFrame',
       'ageBand',
       'bodyType',
       'height',
@@ -73,17 +78,91 @@ describe('appearanceFields', () => {
     });
   });
 
-  it('offers the colours the presets use as swatches', () => {
+  it('offers the skin palette, then any other colours the presets use, as swatches', () => {
     const skin = byKey(fields, 'skinTone');
     if (skin.kind !== 'color') throw new Error('skinTone should be a colour');
+    expect(skin.swatches.slice(0, SKIN_TONE_SWATCHES.length)).toEqual([...SKIN_TONE_SWATCHES]);
     const used = appearancePresets(content).map((p) => p.appearance.skinTone);
-    expect(new Set(skin.swatches)).toEqual(new Set(used));
-    expect(skin.swatches.length).toBeGreaterThan(1);
+    for (const tone of used) expect(skin.swatches).toContain(tone);
+    expect(new Set(skin.swatches).size).toBe(skin.swatches.length);
+    const hair = byKey(fields, 'hair.color');
+    if (hair.kind !== 'color') throw new Error('hair.color should be a colour');
+    expect(new Set(hair.swatches)).toEqual(
+      new Set(appearancePresets(content).map((p) => p.appearance.hair.color)),
+    );
   });
 
-  it('has no swatches without content', () => {
+  it('has a broad skin range: at least 12 tones, very light to very deep', () => {
+    expect(SKIN_TONE_SWATCHES.length).toBeGreaterThanOrEqual(12);
+    const luminance = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const values = SKIN_TONE_SWATCHES.map(luminance);
+    expect(Math.max(...values)).toBeGreaterThan(0.85);
+    expect(Math.min(...values)).toBeLessThan(0.15);
+    // Ordered light to deep, so the picker reads as a range.
+    for (let i = 1; i < values.length; i++) expect(values[i]!).toBeLessThan(values[i - 1]!);
+  });
+
+  it('has only the schema palette without content', () => {
     const skin = byKey(appearanceFields(), 'skinTone');
-    expect(skin).toMatchObject({ kind: 'color', swatches: [] });
+    expect(skin).toMatchObject({ kind: 'color', swatches: [...SKIN_TONE_SWATCHES] });
+    expect(byKey(appearanceFields(), 'hair.color')).toMatchObject({ kind: 'color', swatches: [] });
+  });
+
+  it('offers the body frame as a Male / Female toggle', () => {
+    const frame = byKey(fields, 'bodyFrame');
+    expect(frame).toMatchObject({ kind: 'choice', control: 'toggle', title: 'Body' });
+    if (frame.kind !== 'choice') return;
+    expect(frame.options).toEqual([
+      { value: 'MASCULINE', label: 'Male' },
+      { value: 'FEMININE', label: 'Female' },
+    ]);
+    expect(frame.options.map((o) => o.value)).toEqual([...BODY_FRAMES]);
+  });
+
+  it('never limits hair, facial hair or any other option by body frame', () => {
+    // Options come from the schema alone: the same for both frames.
+    for (const field of fields) {
+      if (field.key === 'bodyFrame' || field.kind !== 'choice') continue;
+      expect(field.options.length).toBeGreaterThan(1);
+    }
+    const hair = byKey(fields, 'hair.style');
+    if (hair.kind !== 'choice') throw new Error('hair.style should be a choice');
+    for (const frame of BODY_FRAMES) {
+      for (const style of HAIR_STYLES) {
+        const look = writeField(
+          { ...DEFAULT_APPEARANCE, bodyFrame: frame },
+          ['hair', 'style'],
+          style,
+        );
+        expect(look).toMatchObject({ bodyFrame: frame, hair: { style } });
+      }
+      for (const style of FACIAL_HAIR_STYLES) {
+        const look = writeField(
+          { ...DEFAULT_APPEARANCE, bodyFrame: frame },
+          ['facialHair', 'style'],
+          style,
+        );
+        expect(look).toMatchObject({ bodyFrame: frame, facialHair: { style } });
+      }
+    }
+    // Switching frame keeps every other choice.
+    const styled = { ...DEFAULT_APPEARANCE, hair: { style: 'LONG' as const, color: '#112233' } };
+    expect(writeField(styled, ['bodyFrame'], 'FEMININE')).toEqual({
+      ...styled,
+      bodyFrame: 'FEMININE',
+    });
+  });
+
+  it('loads looks saved before body frames with the male frame they rendered with', () => {
+    const { bodyFrame: _omit, ...old } = DEFAULT_APPEARANCE;
+    const loaded = sanitizeAppearance({ ...old, hair: { style: 'BUN', color: '#a0522d' } });
+    expect(loaded.bodyFrame).toBe('MASCULINE');
+    expect(loaded.hair).toEqual({ style: 'BUN', color: '#a0522d' });
+    expect(sanitizeAppearance({ ...old, bodyFrame: 'ROBOT' }).bodyFrame).toBe('MASCULINE');
+    expect(sanitizeAppearance({ ...old, bodyFrame: 'FEMININE' }).bodyFrame).toBe('FEMININE');
   });
 });
 

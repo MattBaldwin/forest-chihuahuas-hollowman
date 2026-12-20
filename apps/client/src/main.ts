@@ -15,6 +15,7 @@ import { preloadFonts } from './ui/fonts';
 import { SceneManager } from './scenes/scene-manager';
 import { createAppStore } from './state/app-store';
 import { loadSettings, saveSettings } from './state/settings-storage';
+import { bindAgeGate, initialContentWarning, loadAgeConfirmed } from './state/age-confirmation';
 import { LoadingScreen } from './ui/loading-screen';
 import { mountUi } from './ui/mount';
 import { DEBUG_HANDLES } from './debug';
@@ -48,7 +49,9 @@ async function boot(): Promise<void> {
   const store = createAppStore({
     settings: { ...settings, quality },
     joinCode: route.name === 'JOIN' ? route.code : null,
+    contentWarning: initialContentWarning(loadAgeConfirmed()),
   });
+  const ageGatePassed = bindAgeGate(store);
   store.subscribe((s, prev) => {
     if (s.settings !== prev.settings) saveSettings(s.settings);
   });
@@ -100,10 +103,16 @@ async function boot(): Promise<void> {
 
   // This tab was in a multiplayer game (reload, crash): take the seat back while the server
   // still holds it. If it is gone, the menu explains. A link to a different game wins.
-  const resume = loadResumeTicket();
-  if (resume && (route.name === 'MENU' || (route.name === 'JOIN' && route.code === resume.code))) {
-    store.getState().goTo('LOBBY', { resume });
-  }
+  // Only once the player has confirmed 18+ (#93): the warning comes before everything.
+  void ageGatePassed.then(() => {
+    const resume = loadResumeTicket();
+    if (
+      resume &&
+      (route.name === 'MENU' || (route.name === 'JOIN' && route.code === resume.code))
+    ) {
+      store.getState().goTo('LOBBY', { resume });
+    }
+  });
 
   // Single player must work with the network gone once the page has loaded, so load what it
   // needs in the background now: the sim worker (with its physics WASM), the sim for local
