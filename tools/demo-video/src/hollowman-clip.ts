@@ -37,9 +37,9 @@ const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
 const BASE = 'http://localhost:5173';
 /** Stills: a 1600×900 viewport at deviceScaleFactor 2, so 3200×1800 native pixels. */
 const STILL_VIEWPORT = { width: 1600, height: 900 };
-/** Every capture renders at native 2x resolution (never upscaled) with a multisampled composer. */
+/** Every capture renders at native 2x resolution (never upscaled) on Ultra (8x MSAA, #27). */
 const SCALE = 2;
-const CAPTURE_QUERY = 'quality=ultra&msaa=4';
+const CAPTURE_QUERY = 'quality=ultra';
 export const CLIP_NAME = 'hollowman-lookdev-clip.mp4';
 const REVIEW_DIR = join(repoRoot, 'docs/screenshots/lookdev');
 

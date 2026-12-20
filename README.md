@@ -66,16 +66,21 @@ Games are played on a world generated from the room's seed (`@fch/worldgen`): fi
 around the camp clearing (Campground Edge, Whispering Pines, Drowned Hollow, The Bone Orchard,
 Hollowheart), each with streams and rivers, gullies and ravines, ridges, outcrops, bogs and
 deadfall. The server sends only the seed; every client generates the same terrain from it.
+Each ring has its own night air (fog colour and density, cloud and moonlight, defined with the
+zone in `packages/content`), blended as you walk between rings. The graphics presets and what
+each one turns on are documented in [`docs/quality-presets.md`](docs/quality-presets.md).
 
 ### Look-dev scene (dev only)
 
 `pnpm dev`, then open http://localhost:5173/lookdev. It is a tier 1 camp at night for tuning the art
 direction (#108): fog, moonlight, fire, flashlight and post-processing, with a tweak panel that
 exports the values as JSON. Keys: **F** flashlight, **X** jump-scare aberration burst, **H** hide
-the panel. `?shot=wide|fire|hollowman|flashlight` frames the reference shots. `?msaa=4` multisamples the post composer
-(captures use it until #27 restores MSAA in the engine). With the dev server
+the panel. `?shot=wide|fire|hollowman|flashlight` frames the reference shots. With the dev server
 running, `pnpm --filter @fch/client lookdev:shots` re-captures them into `docs/screenshots/lookdev/`.
-The scene is excluded from production builds.
+`?zone=<zone>` (e.g. `drowned-hollow`) and `?phase=dusk|night|dawn` dress the camp in a ring's
+fog, cloud and moonlight and a time of night; `pnpm --filter @fch/client atmosphere:shots`
+captures the preset, zone and phase comparisons into `docs/screenshots/atmosphere/`. The scene is
+excluded from production builds.
 
 `/lookdev?clip=hollowman` plays the Hollowman look-dev clip (#137): his stop-motion creep,
 head and eye tracking, and presence (fog, mist, a guttering fire). With ffmpeg installed,

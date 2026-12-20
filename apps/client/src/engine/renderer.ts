@@ -10,6 +10,7 @@ export class Renderer {
   private readonly container: HTMLElement;
   private readonly observer: ResizeObserver;
   private preset: QualityPreset;
+  private dynamicScale = 1;
   private readonly resizeListeners = new Set<(w: number, h: number) => void>();
 
   constructor(container: HTMLElement, preset: QualityPreset) {
@@ -44,6 +45,13 @@ export class Renderer {
     this.resize();
   }
 
+  /** Dynamic resolution: render at `scale` × the preset's pixel ratio (1 = native). */
+  setDynamicScale(scale: number): void {
+    if (scale === this.dynamicScale) return;
+    this.dynamicScale = scale;
+    this.resize();
+  }
+
   onResize(listener: (width: number, height: number) => void): () => void {
     this.resizeListeners.add(listener);
     listener(this.size.width, this.size.height);
@@ -53,7 +61,9 @@ export class Renderer {
   readonly resize = (): void => {
     const { width, height } = this.size;
     if (width === 0 || height === 0) return;
-    this.three.setPixelRatio(effectivePixelRatio(window.devicePixelRatio, this.preset));
+    this.three.setPixelRatio(
+      effectivePixelRatio(window.devicePixelRatio, this.preset) * this.dynamicScale,
+    );
     this.three.setSize(width, height, false);
     for (const listener of this.resizeListeners) listener(width, height);
   };

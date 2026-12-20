@@ -1,4 +1,12 @@
-import { Color, FogExp2, type Material, type Object3D, type Scene, Vector3 } from 'three';
+import {
+  Color,
+  FogExp2,
+  type Material,
+  type Object3D,
+  type Scene,
+  SRGBColorSpace,
+  Vector3,
+} from 'three';
 import { kelvinToRgb, PALETTE } from '../palette';
 import type { LookSettings } from './look-settings';
 
@@ -34,7 +42,9 @@ export class HeightFog {
   update(look: LookSettings, firePosition: Vector3, fireRadius: number, fireStrength = 1): void {
     const f = look.fog;
     this.fog.density = f.density;
-    this.fog.color.set(PALETTE.fog).multiplyScalar(f.brightness);
+    this.fog.color
+      .setRGB(f.color.r, f.color.g, f.color.b, SRGBColorSpace)
+      .multiplyScalar(f.brightness);
     const u = this.uniforms;
     u.hfFalloff.value = f.heightFalloff;
     u.hfBaseHeight.value = f.baseHeight;
