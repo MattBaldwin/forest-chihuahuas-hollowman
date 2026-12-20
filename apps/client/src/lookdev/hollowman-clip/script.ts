@@ -22,7 +22,8 @@ import { DEFAULT_LOOK } from '../../engine/look/look-settings';
 import { sample, type Track } from '../demo/tracks';
 
 export const CLIP_FPS = 30;
-export const CLIP_SIZE = { width: 1280, height: 720 } as const;
+/** Output size in pixels (captured at deviceScaleFactor 2 from a half-size viewport). */
+export const CLIP_SIZE = { width: 1920, height: 1080 } as const;
 /** Which content drives him: the look-dev uses the game's definitions, nothing special-cased. */
 export const CLIP_CONTENT = { motion: 'stop-motion.hollowman', presence: 'presence.hollowman' };
 const FIRE_RADIUS = DEFAULT_LOOK.fire.radius;
@@ -102,7 +103,7 @@ export const CLIP_SHOTS: readonly ClipShot[] = [
     aimAt: [
       { t: 10, v: [-7.2, 1.6, -14.6] },
       { t: 12.6, v: [-6.0, 2.2, -12.4] },
-      { t: 13.0, v: [-6.11, 1.95, -12.11] },
+      { t: 13.0, v: [-6.63, 2.05, -11.82] },
     ],
     flashlight: true,
     camera: { position: [-5.22, 1.6, -11.08], target: [-5.97, 2.12, -12.44] },

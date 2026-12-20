@@ -6,7 +6,8 @@
  * Controls: click to look, WASD to walk, F flashlight, X jump-scare burst,
  * V shoulder swap, right mouse to aim, H hide the panel, F3 stats.
  * URL: `?shot=wide|fire|hollowman|flashlight|hollowmanClose` frames a screenshot,
- * `?panel=0` hides the panel, `?quality=` picks the preset.
+ * `?panel=0` hides the panel, `?quality=` picks the preset, `?msaa=4` multisamples the post
+ * composer (captures only).
  * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
  * `?clip=hollowman` hands it to the Hollowman look-dev clip director (#137), and
  * `?sheet=hollowman` draws his model sheet in studio light.
@@ -27,6 +28,7 @@ import { cloneLook, DEFAULT_LOOK } from '../engine/look/look-settings';
 import { mergeStatic } from '../engine/look/merge-static';
 import { NightSky } from '../engine/look/night-sky';
 import { PostPipeline } from '../engine/look/post-pipeline';
+import { hollowmanBarkMaps } from '../engine/look/bark-material';
 import { PresenceMist } from '../engine/look/presence-mist';
 import { RenderLoop } from '../engine/loop';
 import { PALETTE } from '../engine/palette';
@@ -171,6 +173,10 @@ export async function createLookdevWorld(
   const sky = new NightSky(preset.drawDistance * 0.9);
   scene.add(sky.mesh);
   const post = new PostPipeline(renderer.three, scene, camera.camera);
+  // Capture path only (#137): `?msaa=N` multisamples the composer's render target so stills
+  // don't stair-step. The engine's own default is left alone (the #27 lane owns that).
+  const msaa = Number(new URLSearchParams(location.search).get('msaa'));
+  if (Number.isInteger(msaa) && msaa > 0) post.composer.multisampling = Math.min(msaa, 8);
   renderer.onResize((w, h) => {
     camera.setAspect(w / h);
     post.setSize(w, h);
@@ -269,6 +275,8 @@ export async function createLookdevWorld(
     post.render(dt);
     onDrawn?.(dt);
   };
+  // The Hollowman's bark maps load in the background; screenshots wait for them.
+  await hollowmanBarkMaps().ready;
 
   return {
     renderer,

@@ -227,6 +227,24 @@
       "bundle": "core",
       "kind": "gltf",
       "bytes": 378864
+    },
+    "textures/hollowman-bark-albedo": {
+      "url": "/assets/core/textures/hollowman-bark-albedo.jpg",
+      "bundle": "core",
+      "kind": "image",
+      "bytes": 1044664
+    },
+    "textures/hollowman-bark-normal": {
+      "url": "/assets/core/textures/hollowman-bark-normal.jpg",
+      "bundle": "core",
+      "kind": "image",
+      "bytes": 1496533
+    },
+    "textures/hollowman-bark-roughness": {
+      "url": "/assets/core/textures/hollowman-bark-roughness.jpg",
+      "bundle": "core",
+      "kind": "image",
+      "bytes": 96028
     }
   },
   "bundles": {
@@ -270,7 +288,10 @@
       "models/lantern",
       "models/player-animations",
       "models/player-female",
-      "models/player-male"
+      "models/player-male",
+      "textures/hollowman-bark-albedo",
+      "textures/hollowman-bark-normal",
+      "textures/hollowman-bark-roughness"
     ]
   }
 }

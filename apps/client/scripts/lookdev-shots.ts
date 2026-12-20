@@ -17,13 +17,18 @@ const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 for (const shot of Object.keys(SHOTS)) {
-  const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
-  await page.goto(`${base}/lookdev?shot=${shot}&panel=0&stats=0`);
+  // Native 2x: a 1600×900 viewport at deviceScaleFactor 2 on the Ultra preset (pixel ratio 2), with
+  // the composer multisampled, gives 3200×1800 stills that are never upscaled.
+  const page = await browser.newPage({
+    viewport: { width: 1600, height: 900 },
+    deviceScaleFactor: 2,
+  });
+  await page.goto(`${base}/lookdev?shot=${shot}&panel=0&stats=0&quality=ultra&msaa=4`);
   await page.waitForFunction(
     () => (globalThis as { __lookdev?: { ready: boolean } }).__lookdev?.ready,
     null,
     {
-      timeout: 60_000,
+      timeout: 180_000,
     },
   );
   await page.waitForTimeout(2500);

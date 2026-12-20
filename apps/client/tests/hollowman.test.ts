@@ -1,7 +1,8 @@
 import { PresenceType, StopMotionType } from '@fch/content';
-import { Box3, Mesh, MeshBasicMaterial, Scene, SkinnedMesh, Vector3 } from 'three';
+import { Box3, Mesh, MeshBasicMaterial, Scene, ShaderLib, SkinnedMesh, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { gameContent } from '../src/content';
+import { createBarkMaterial, hollowmanBarkMaps } from '../src/engine/look/bark-material';
 import { HeightFog } from '../src/engine/look/height-fog';
 import { simplify } from '../src/engine/mesh/simplify';
 import { axisSamples, connectedPieces, surfaceNets } from '../src/engine/mesh/surface-nets';
@@ -74,6 +75,31 @@ describe('surface nets and simplification', () => {
     expect(small.indices.length / 3).toBeLessThanOrEqual(400);
     expect(connectedPieces(small.indices, small.positions.length / 3)).toBe(1);
     expect(signedVolume(small.positions, small.indices)).toBeGreaterThan(0.4);
+  });
+});
+
+describe('PBR bark material (#137)', () => {
+  it('patches every shader chunk it relies on: triplanar albedo, normal and roughness maps', async () => {
+    const m = createBarkMaterial();
+    const shader = {
+      uniforms: {} as Record<string, unknown>,
+      vertexShader: ShaderLib.physical.vertexShader,
+      fragmentShader: ShaderLib.physical.fragmentShader,
+    };
+    m.onBeforeCompile(shader as never, undefined as never);
+    expect(shader.vertexShader).toContain('vBarkToView = normalMatrix * mat3( skinMatrix )');
+    expect(shader.vertexShader).toContain('vBarkRestN = objectNormal');
+    for (const marker of [
+      'albedo / max(mean',
+      'roughnessFactor = mix(barkRoughRange',
+      'normal = normalize(vBarkToView * rest)',
+      'material.specularColor *= barkSheen',
+    ])
+      expect(shader.fragmentShader).toContain(marker);
+    for (const u of ['barkAlbedo', 'barkNormal', 'barkRough'])
+      expect(shader.uniforms[u]).toBeDefined();
+    expect(m.emissive.getHex()).toBe(0);
+    await expect(hollowmanBarkMaps().ready).resolves.toBeUndefined();
   });
 });
 

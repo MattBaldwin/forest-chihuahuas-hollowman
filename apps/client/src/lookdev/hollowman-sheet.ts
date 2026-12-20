@@ -4,6 +4,7 @@
  * side, back, the loom, and the split-bark mask closed and snapped open. Not game lighting.
  * Sets `__sheet.ready` once drawn (the clip tool screenshots it).
  */
+import { hollowmanBarkMaps } from '../engine/look/bark-material';
 import { StopMotionType } from '@fch/content';
 import {
   ACESFilmicToneMapping,
@@ -101,13 +102,15 @@ export const SHEET_PANELS: readonly Panel[] = [
 ];
 
 export async function startHollowmanSheet(container: HTMLElement): Promise<void> {
+  await hollowmanBarkMaps().ready;
   const W = 1600;
   const H = 900;
   const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.5;
-  renderer.setPixelRatio(1);
+  // Native resolution for 2x captures (the clip tool shoots at deviceScaleFactor 2).
+  renderer.setPixelRatio(window.devicePixelRatio);
   renderer.setSize(W, H);
   renderer.setScissorTest(true);
   container.appendChild(renderer.domElement);

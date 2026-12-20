@@ -42,8 +42,17 @@ reuse the same timing, and nothing may branch on a content ID (Non-Negotiable #4
   it with quadric edge collapse to the 12.5k-triangle body budget (the whole figure, with twig
   fingers, trailing roots and the leaves in his chest, stays inside 12–18k). Skin weights come
   from a softmin over each primitive's distance, so joints bend smoothly. Everything is seeded and
-  deterministic, with no third-party asset. A bark shader (`createBarkMaterial`) adds grooves and
-  bump in bind-pose space so the bark sticks to the body as it bends.
+  deterministic, with no third-party asset. The surface is PBR (`createBarkMaterial`): CC0 bark
+  albedo, normal and roughness maps (Poly Haven, in `ASSETS.md`) projected triplanar in
+  bind-pose space, since the generated mesh has no UVs. The bark therefore sticks to the body as
+  it bends, and each fragment's normal is carried to view space by its skinning matrix. The
+  albedo map is applied as detail around the vertex-colour tint (normalised by the map's average),
+  so he stays as dark as art direction asks.
+- **Look-dev captures are native 2x.** The clip tool and `lookdev:shots` shoot at Playwright
+  `deviceScaleFactor` 2 on the Ultra preset (pixel ratio 2), so stills are 3200×1800 and the clip
+  is 1920×1080, never upscaled. Until the #27 lane restores MSAA on the post composer, the capture
+  URLs pass `?msaa=4`, which multisamples the composer in look-dev only; engine defaults are
+  unchanged.
 - **The whole body snaps, on the sim's timing.** On each travel jerk `HollowmanPuppet` picks the
   next pose from a small library (seeded), or a looming pose when the jerk lands within 3.5 m of
   the tracked player, and blends to it with the same `snapEase` over `travel.snapSeconds`. The

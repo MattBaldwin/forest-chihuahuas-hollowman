@@ -72,7 +72,8 @@ deadfall. The server sends only the seed; every client generates the same terrai
 `pnpm dev`, then open http://localhost:5173/lookdev. It is a tier 1 camp at night for tuning the art
 direction (#108): fog, moonlight, fire, flashlight and post-processing, with a tweak panel that
 exports the values as JSON. Keys: **F** flashlight, **X** jump-scare aberration burst, **H** hide
-the panel. `?shot=wide|fire|hollowman|flashlight` frames the reference shots. With the dev server
+the panel. `?shot=wide|fire|hollowman|flashlight` frames the reference shots. `?msaa=4` multisamples the post composer
+(captures use it until #27 restores MSAA in the engine). With the dev server
 running, `pnpm --filter @fch/client lookdev:shots` re-captures them into `docs/screenshots/lookdev/`.
 The scene is excluded from production builds.
 

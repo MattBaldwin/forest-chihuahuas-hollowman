@@ -35,7 +35,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '../../..');
 const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
 const BASE = 'http://localhost:5173';
-const STILL_SIZE = { width: 1600, height: 900 };
+/** Stills: a 1600×900 viewport at deviceScaleFactor 2, so 3200×1800 native pixels. */
+const STILL_VIEWPORT = { width: 1600, height: 900 };
+/** Every capture renders at native 2x resolution (never upscaled) with a multisampled composer. */
+const SCALE = 2;
+const CAPTURE_QUERY = 'quality=ultra&msaa=4';
 export const CLIP_NAME = 'hollowman-lookdev-clip.mp4';
 const REVIEW_DIR = join(repoRoot, 'docs/screenshots/lookdev');
 
@@ -71,11 +75,11 @@ async function startClient(): Promise<ChildProcess | null> {
   throw new Error('hollowman clip: the client dev server did not come up');
 }
 
-async function openClip(browser: Browser, size: { width: number; height: number }, t?: number) {
-  const page = await browser.newPage({ viewport: size });
+async function openClip(browser: Browser, viewport: { width: number; height: number }, t?: number) {
+  const page = await browser.newPage({ viewport, deviceScaleFactor: SCALE });
   page.on('pageerror', (e) => console.error(`clip page error: ${e.message}`));
   const still = t === undefined ? '' : `&t=${t}`;
-  await page.goto(`${BASE}/lookdev?clip=hollowman&quality=medium${still}`);
+  await page.goto(`${BASE}/lookdev?clip=hollowman&${CAPTURE_QUERY}${still}`);
   await page.waitForFunction(
     () => (globalThis as { __clip?: { ready: boolean } }).__clip?.ready,
     null,
@@ -90,7 +94,10 @@ async function captureFrames(browser: Browser, dir: string): Promise<void> {
   await mkdir(dir, { recursive: true });
   const name = (f: number) => join(dir, `${String(f).padStart(5, '0')}.jpg`);
   if (existsSync(name(CLIP_FRAMES - 1))) return;
-  const page = await openClip(browser, CLIP_SIZE);
+  const page = await openClip(browser, {
+    width: CLIP_SIZE.width / SCALE,
+    height: CLIP_SIZE.height / SCALE,
+  });
   const started = Date.now();
   for (let f = 0; f < CLIP_FRAMES; f++) {
     await page.evaluate((frame) => {
@@ -109,12 +116,12 @@ async function captureFrames(browser: Browser, dir: string): Promise<void> {
 async function captureStills(browser: Browser): Promise<void> {
   await mkdir(REVIEW_DIR, { recursive: true });
   for (const [name, t] of Object.entries(CLIP_STILLS)) {
-    const page = await openClip(browser, STILL_SIZE, t);
+    const page = await openClip(browser, STILL_VIEWPORT, t);
     await page.screenshot({ path: join(REVIEW_DIR, `${name}.jpg`), type: 'jpeg', quality: 88 });
     console.log(`  still: ${name}.jpg (t = ${t} s)`);
     await page.close();
   }
-  const sheet = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  const sheet = await browser.newPage({ viewport: STILL_VIEWPORT, deviceScaleFactor: SCALE });
   sheet.on('pageerror', (e) => console.error(`sheet page error: ${e.message}`));
   await sheet.goto(`${BASE}/lookdev?sheet=hollowman`);
   await sheet.waitForFunction(

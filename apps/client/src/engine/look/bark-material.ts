@@ -1,68 +1,169 @@
-import { MeshStandardMaterial } from 'three';
+import {
+  LinearMipmapLinearFilter,
+  MeshStandardMaterial,
+  RepeatWrapping,
+  SRGBColorSpace,
+  Texture,
+  TextureLoader,
+} from 'three';
+
+/** PBR bark maps (albedo, OpenGL-convention normal, roughness) for generated creature meshes. */
+export interface BarkMaps {
+  readonly albedo: Texture;
+  readonly normal: Texture;
+  readonly roughness: Texture;
+  /** Resolves once all three images have loaded (look-dev captures wait for it). */
+  readonly ready: Promise<void>;
+}
+
+const BARK_DIR = `${import.meta.env.BASE_URL}assets/core/textures/`;
+const HOLLOWMAN_BARK = {
+  albedo: 'hollowman-bark-albedo.jpg',
+  normal: 'hollowman-bark-normal.jpg',
+  roughness: 'hollowman-bark-roughness.jpg',
+} as const;
+let hollowmanMaps: BarkMaps | null = null;
+
+function prepare(t: Texture, color: boolean): Texture {
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.anisotropy = 8;
+  if (color) t.colorSpace = SRGBColorSpace;
+  return t;
+}
 
 /**
- * A rough bark surface for generated creature meshes (#137). The base colour comes from vertex
- * colours (crevices baked darker); the shader adds fine bark relief the triangle budget cannot
- * carry: long fibrous ridges and knots from 3D noise of the bind-pose position, so the bark
- * stays stuck to the body as it bends. It only bumps the normal and darkens grooves; it never
- * emits light.
+ * The Hollowman's bark maps (CC0, Poly Haven "Bark Willow 02"; see ASSETS.md), loaded once and
+ * shared. Without a DOM (unit tests) the textures stay empty and `ready` resolves at once.
+ */
+export function hollowmanBarkMaps(): BarkMaps {
+  if (hollowmanMaps) return hollowmanMaps;
+  const textures = {
+    albedo: prepare(new Texture(), true),
+    normal: prepare(new Texture(), false),
+    roughness: prepare(new Texture(), false),
+  };
+  let ready = Promise.resolve();
+  if (typeof document !== 'undefined') {
+    const loader = new TextureLoader();
+    ready = Promise.all(
+      (Object.keys(HOLLOWMAN_BARK) as (keyof typeof HOLLOWMAN_BARK)[]).map(async (key) => {
+        const image = (await loader.loadAsync(BARK_DIR + HOLLOWMAN_BARK[key])).image;
+        // Fill the shared texture in place, so materials made before the load pick it up.
+        textures[key].image = image;
+        textures[key].needsUpdate = true;
+      }),
+    ).then(() => undefined);
+  }
+  hollowmanMaps = { ...textures, ready };
+  return hollowmanMaps;
+}
+
+/**
+ * A PBR bark surface for generated creature meshes (#137). The mesh has no UVs, so the albedo,
+ * normal and roughness maps are projected triplanar in bind-pose space: the bark stays stuck to
+ * the body as it bends, and the per-fragment normal is carried into view space by the same
+ * skinning matrix as the vertex normal. Vertex colours keep the art-directed tint and the baked
+ * crevice darkening. The albedo map adds the detail around that tint, normalised by the map's own
+ * average (read from its smallest mip), so the overall darkness stays where art direction put
+ * it. It never emits light.
  */
 export function createBarkMaterial(
-  opts: { scale?: number; strength?: number; sheen?: number } = {},
+  opts: {
+    maps?: BarkMaps;
+    /** Texture repeats per metre. */
+    tile?: number;
+    /** 0 = flat colour, 1 = the photo's full contrast. */
+    detail?: number;
+    /** Normal-map strength. */
+    strength?: number;
+    sheen?: number;
+    roughness?: readonly [number, number];
+  } = {},
 ) {
-  const scale = opts.scale ?? 1;
-  const strength = opts.strength ?? 1;
-  const sheen = opts.sheen ?? 0.12;
+  const maps = opts.maps ?? hollowmanBarkMaps();
   const m = new MeshStandardMaterial({
     color: '#ffffff',
     vertexColors: true,
     roughness: 0.95,
     metalness: 0,
   });
+  const range = opts.roughness ?? [0.72, 1];
+  const uniforms = {
+    barkAlbedo: { value: maps.albedo },
+    barkNormal: { value: maps.normal },
+    barkRough: { value: maps.roughness },
+    barkTile: { value: opts.tile ?? 1.6 },
+    barkDetail: { value: opts.detail ?? 1 },
+    barkStrength: { value: opts.strength ?? 1 },
+    barkSheen: { value: opts.sheen ?? 0.12 },
+    barkRoughRange: { value: [range[0], range[1]] },
+  };
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.barkScale = { value: scale };
-    shader.uniforms.barkStrength = { value: strength };
-    shader.uniforms.barkSheen = { value: sheen };
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBarkRest;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBarkRest = position;');
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vBarkRest;
+varying vec3 vBarkRestN;
+varying mat3 vBarkToView;`,
+      )
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBarkRest = position;')
+      .replace(
+        '#include <beginnormal_vertex>',
+        '#include <beginnormal_vertex>\nvBarkRestN = objectNormal;',
+      )
+      .replace(
+        '#include <skinnormal_vertex>',
+        `#include <skinnormal_vertex>
+#ifdef USE_SKINNING
+vBarkToView = normalMatrix * mat3( skinMatrix );
+#else
+vBarkToView = normalMatrix;
+#endif`,
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
 varying vec3 vBarkRest;
-uniform float barkScale;
+varying vec3 vBarkRestN;
+varying mat3 vBarkToView;
+uniform sampler2D barkAlbedo;
+uniform sampler2D barkNormal;
+uniform sampler2D barkRough;
+uniform float barkTile;
+uniform float barkDetail;
 uniform float barkStrength;
 uniform float barkSheen;
-float barkHash(vec3 p) {
-  p = fract(p * 0.3183099 + 0.1);
-  p *= 17.0;
-  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-}
-float barkNoise(vec3 x) {
-  vec3 i = floor(x);
-  vec3 f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(barkHash(i), barkHash(i + vec3(1, 0, 0)), f.x),
-        mix(barkHash(i + vec3(0, 1, 0)), barkHash(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(barkHash(i + vec3(0, 0, 1)), barkHash(i + vec3(1, 0, 1)), f.x),
-        mix(barkHash(i + vec3(0, 1, 1)), barkHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
-float barkHeight(vec3 p) {
-  p *= barkScale;
-  // Long fibres along the limbs, cut by finer cracks, with the odd knot.
-  float fibre = 1.0 - abs(2.0 * barkNoise(p * vec3(60.0, 9.0, 60.0)) - 1.0);
-  float crack = 1.0 - abs(2.0 * barkNoise(p * vec3(140.0, 30.0, 140.0)) - 1.0);
-  float knot = smoothstep(0.72, 0.9, barkNoise(p * 14.0));
-  return fibre * 0.65 + crack * 0.35 - knot * 0.6;
+uniform vec2 barkRoughRange;
+vec3 barkTriplanar(sampler2D map, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 w) {
+  return texture2D(map, uvX).rgb * w.x + texture2D(map, uvY).rgb * w.y + texture2D(map, uvZ).rgb * w.z;
 }`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-float barkH = barkHeight(vBarkRest);
-diffuseColor.rgb *= mix(0.08, 1.4, pow(clamp(barkH, 0.0, 1.0), 1.6));`,
+vec3 barkN = normalize(vBarkRestN);
+vec3 barkW = pow(abs(barkN), vec3(4.0));
+barkW /= barkW.x + barkW.y + barkW.z;
+vec3 barkP = vBarkRest * barkTile;
+vec2 barkUvX = barkP.zy;
+vec2 barkUvY = barkP.xz;
+vec2 barkUvZ = barkP.xy;
+{
+  vec3 albedo = barkTriplanar(barkAlbedo, barkUvX, barkUvY, barkUvZ, barkW);
+  vec3 mean = textureLod(barkAlbedo, vec2(0.5), 16.0).rgb;
+  vec3 detail = clamp(albedo / max(mean, vec3(1e-3)), 0.0, 3.0);
+  diffuseColor.rgb *= mix(vec3(1.0), detail, barkDetail);
+}`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+roughnessFactor = mix(barkRoughRange.x, barkRoughRange.y,
+  barkTriplanar(barkRough, barkUvX, barkUvY, barkUvZ, barkW).r);`,
       )
       .replace(
         '#include <lights_physical_fragment>',
@@ -76,18 +177,24 @@ material.specularF90 *= barkSheen;`,
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
 {
-  vec3 dpdx = dFdx(-vViewPosition);
-  vec3 dpdy = dFdy(-vViewPosition);
-  float dhx = dFdx(barkH) * 0.008 * barkStrength;
-  float dhy = dFdy(barkH) * 0.008 * barkStrength;
-  vec3 r1 = cross(dpdy, normal);
-  vec3 r2 = cross(normal, dpdx);
-  float det = dot(dpdx, r1);
-  vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
-  normal = normalize(abs(det) * normal - grad);
+  // Triplanar normal mapping with a whiteout blend, in bind-pose space, then into view space.
+  vec3 tx = texture2D(barkNormal, barkUvX).xyz * 2.0 - 1.0;
+  vec3 ty = texture2D(barkNormal, barkUvY).xyz * 2.0 - 1.0;
+  vec3 tz = texture2D(barkNormal, barkUvZ).xyz * 2.0 - 1.0;
+  tx.xy *= barkStrength;
+  ty.xy *= barkStrength;
+  tz.xy *= barkStrength;
+  tx = vec3(tx.xy + barkN.zy, abs(tx.z) * barkN.x);
+  ty = vec3(ty.xy + barkN.xz, abs(ty.z) * barkN.y);
+  tz = vec3(tz.xy + barkN.xy, abs(tz.z) * barkN.z);
+  vec3 rest = normalize(tx.zyx * barkW.x + ty.xzy * barkW.y + tz.xyz * barkW.z);
+  normal = normalize(vBarkToView * rest);
+  #ifdef DOUBLE_SIDED
+  normal *= faceDirection;
+  #endif
 }`,
       );
   };
-  m.customProgramCacheKey = () => 'bark-material';
+  m.customProgramCacheKey = () => 'bark-material-pbr';
   return m;
 }
