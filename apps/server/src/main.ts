@@ -3,6 +3,7 @@ import { createGameServer } from './app';
 import { ConfigError, loadConfig, type ServerConfig } from './config';
 import { createLogger } from './logger';
 import { installShutdownHandlers } from './shutdown';
+import { worldgenPool } from './worldgen/pool';
 
 let config: ServerConfig;
 try {
@@ -17,6 +18,8 @@ try {
 const logger = createLogger(config.logLevel);
 const server = createGameServer(config, logger);
 installShutdownHandlers(process, server, logger, config.shutdownTimeoutMs);
+// Load the worldgen workers and their content now, so the first host does not wait for them.
+worldgenPool.warm();
 try {
   await server.listen();
 } catch (err) {

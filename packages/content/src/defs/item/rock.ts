@@ -12,5 +12,6 @@ export default ItemType.define({
   usableBy: 'PLAYER',
   equipSlot: 'MAIN_HAND',
   stats: { DAMAGE: 6, ATTACK_SPEED: 0.8, THROW_RANGE: 15 },
+  moveset: 'moveset.hand-stone',
   asset: 'models/items/rock',
 });

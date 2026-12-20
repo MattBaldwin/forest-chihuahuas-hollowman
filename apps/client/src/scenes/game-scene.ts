@@ -14,6 +14,7 @@ import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlig
 import { PlayerView } from '../characters/player-view';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
+import { glDebugFlags } from '../engine/debug/gl-debug-flags';
 import { type ContextGuard, contextGuard, guardedContext } from '../engine/context-loss';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
@@ -510,7 +511,9 @@ export function createGameScene({
       }
       if (atmosphere) {
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
-        atmosphere.render(dt);
+        // `?debug=gl&nopost` skips the post stack to bisect a broken frame (#191).
+        if (glDebugFlags().nopost) renderer.render(scene, camera.camera);
+        else atmosphere.render(dt);
       } else {
         renderer.render(scene, camera.camera);
       }

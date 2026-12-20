@@ -24,12 +24,21 @@ import {
   playerMotion,
   wireFrame,
 } from '@fch/protocol';
-import { Lobby, createSim, initSim, type Sim } from '@fch/sim';
+import {
+  Lobby,
+  buildStaticPhysics,
+  createSim,
+  initSim,
+  motionBookkeeping,
+  type Sim,
+} from '@fch/sim';
 import { randomBytes } from 'node:crypto';
 import { GameCodeAllocator } from '../game-codes';
 import { GameError } from '../game-errors';
-import type { WorldData } from '@fch/worldgen';
-import { roomWorld } from '../world';
+import { sameWorldVersion, type WorldData } from '@fch/worldgen';
+import { serverWorldVersion } from '../world';
+import { roomWorldOffThread } from '../worldgen/pool';
+import { runInSlices } from '../worldgen/slices';
 import { RoomTickMetrics, type RoomTickReport } from './tick-metrics';
 
 /**
@@ -52,12 +61,19 @@ export function newRoomSeed(): string {
   return randomBytes(8).toString('hex');
 }
 
-/** Reject anything that is not a compatible host/join request. */
+/**
+ * Reject anything that is not a compatible host/join request: another wire protocol, or another
+ * worldgen version or world content (#149), with which the client would rebuild a different world
+ * from the seed than the one this server simulates.
+ */
 export function validateJoinOptions(options: unknown): JoinGameOptions {
   const o = (options ?? {}) as Partial<JoinGameOptions>;
   if (o.protocolVersion !== PROTOCOL_VERSION) throw new GameError('VERSION_MISMATCH');
+  const world = serverWorldVersion();
+  if (!sameWorldVersion(world, o)) throw new GameError('VERSION_MISMATCH');
   return {
     protocolVersion: o.protocolVersion,
+    ...world,
     displayName: normalizeDisplayName(o.displayName),
     appearance: sanitizeAppearance(o.appearance),
   };
@@ -83,9 +99,15 @@ function asIntent(value: unknown): Intent | null {
 /** How long a room took to create (logged once per room). */
 export interface RoomCreatedReport {
   code: string;
-  /** Generating the room's world from its seed. */
+  /**
+   * Generating the room's world from its seed, wall time. It runs on a worldgen worker (#149), so
+   * this thread, and every other room on it, keeps ticking meanwhile.
+   */
   worldgenMs: number;
-  /** All of `onCreate`: code, sim and physics init, worldgen, sim creation. */
+  /**
+   * All of `onCreate`, wall time: code, sim and physics init, worldgen, static colliders (built in
+   * slices), sim creation. Most of it is spent waiting, not blocking this thread (#149).
+   */
   createMs: number;
 }
 
@@ -97,9 +119,10 @@ export class GameRoom extends Room {
   static reconnectWindowMs = RECONNECT_WINDOW_MS;
   /**
    * Builds a room's world from its seed. A static so tests that only need a valid world can use
-   * a cheaper one (#186); the game always uses `roomWorld`, which clients rebuild from WELCOME.
+   * a cheaper one (#186); the game always uses `roomWorldOffThread`: `roomWorld` (which clients
+   * rebuild from WELCOME) on a worldgen worker, so creating a room never stalls the others (#149).
    */
-  static worldFor: (seed: string) => WorldData = roomWorld;
+  static worldFor: (seed: string) => WorldData | Promise<WorldData> = roomWorldOffThread;
   /** Where each room's periodic tick-time summary goes (#156). The server sets it to its logger. */
   static tickReporter: ((report: RoomTickReport) => void) | null = null;
   /** Where each room's creation time goes (#169): the whole of `onCreate`, and worldgen in it. */
@@ -143,12 +166,15 @@ export class GameRoom extends Room {
       // The world comes from the seed; clients rebuild the same one from the seed in WELCOME.
       const seed = newRoomSeed();
       const worldgenStarted = performance.now();
-      const world = GameRoom.worldFor(seed);
+      const world = await GameRoom.worldFor(seed);
       const worldgenMs = performance.now() - worldgenStarted;
+      // The colliders a slice at a time, so the rooms already on this thread keep ticking.
+      const staticPhysics = await runInSlices(buildStaticPhysics(world));
       this.sim = createSim({
         seed,
         mode: 'MULTIPLAYER',
         world,
+        staticPhysics,
         profiler: this.tickMetrics.profiler,
       });
       this.publishLobby();
@@ -239,6 +265,7 @@ export class GameRoom extends Room {
       code: this.roomId,
       seed: String(sim.seed),
       tick: sim.tick,
+      ...serverWorldVersion(),
     };
     client.send(welcome.type, welcome);
     const snapshot = sim.snapshot();
@@ -316,8 +343,11 @@ export class GameRoom extends Room {
       this.motionSent.set(client.sessionId, frame.tick);
       const id = this.sim.playerEntity(client.sessionId);
       const motion = playerMotion(id === undefined ? undefined : snapshot.entities[id]);
-      if (motion) {
-        client.sendBytes('MOTION', encodeMotion(frame.tick, motion)); // before its snapshot
+      const state = this.sim.getPlayerMotion(client.sessionId);
+      if (motion && state) {
+        // With the bookkeeping prediction cannot follow (a stagger, exhaustion; ADR 0031).
+        const exact = { ...motion, ...motionBookkeeping(state) };
+        client.sendBytes('MOTION', encodeMotion(frame.tick, exact)); // before its snapshot
       }
     }
     client.sendBytes('SNAPSHOT', bytes);

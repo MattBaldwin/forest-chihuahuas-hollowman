@@ -14,6 +14,7 @@ coverage/
 !infra/compose/.env.prod.example
 test-results/
 test-results-pages/
+test-results-webkit/
 playwright-report/
 blob-report/
 .DS_Store

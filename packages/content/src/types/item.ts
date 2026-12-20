@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
 import { AssetRef, LocalizableText, Rarity } from '../schema/primitives';
+import { ref } from '../schema/refs';
 
 /*
  * Items: everything players find, craft, carry and equip (bible → Gear progression).
@@ -140,6 +141,7 @@ type ItemRuleFields = {
   equipSlot?: EquipSlot | undefined;
   twoHanded?: boolean | undefined;
   use?: unknown;
+  moveset?: string | undefined;
 };
 
 /** Rules linking category, wearer and slot, so an item can always be equipped where it says. */
@@ -181,6 +183,13 @@ export function checkItems(defs: readonly ItemRuleFields[]): RuleViolation[] {
         message: 'Only a MAIN_HAND item can be twoHanded (it also takes the off hand)',
       });
     }
+    if (def.moveset !== undefined && def.equipSlot !== 'MAIN_HAND') {
+      out.push({
+        id: def.id,
+        path: ['moveset'],
+        message: 'Only a MAIN_HAND item attacks, so only it can have a moveset',
+      });
+    }
     if (def.category === 'CONSUMABLE' && def.use === undefined) {
       out.push({ id: def.id, path: ['use'], message: 'A CONSUMABLE needs a use' });
     }
@@ -213,6 +222,11 @@ const ItemType = defineContentType(
     modifiers: z.array(StatModifier).default([]),
     /** Takes both hands: equipped in MAIN_HAND, it also blocks OFF_HAND. */
     twoHanded: z.boolean().default(false),
+    /**
+     * How it attacks in the main hand (#39). Omit for items that do not change how their holder
+     * fights: they use the sim's unarmed moveset, with the item's stats.
+     */
+    moveset: ref('moveset').optional(),
     /** What using it does; omit if it cannot be used. */
     use: ItemUse.optional(),
     /** World model / icon, from the asset manifest. */

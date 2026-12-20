@@ -63,6 +63,14 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration) |
 | `?stats=1`                          | Show the stats overlay (toggle with **F3**)                        |
 | `?bench=1`                          | Run the 60 s hands-free benchmark                                  |
+| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour) |
+
+`?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
+shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
+errors, console warnings and the average colour of the canvas. With it, `&nopost`, `&nolut`,
+`&noshadows` and `&nofog` turn one part of the frame off each, to bisect a broken frame, and
+`&floatlut` brings back the 32-bit float colour-grade LUT that was black on iOS (#191). None of
+them does anything without `debug=gl`.
 
 The stats overlay shows frame time split into sim, scene, render and UI, GPU time, draw calls,
 triangles, shader programs, GPU memory, heap, network rates and the sim's tick, each coloured
@@ -124,16 +132,20 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 
 ### Controls (in game)
 
-| Input             | Action                                      |
-| ----------------- | ------------------------------------------- |
-| Click             | Lock the pointer for mouse look             |
-| Mouse             | Look (sensitivity and invert-Y in Settings) |
-| Right mouse       | Aim (hold)                                  |
-| W A S D           | Move                                        |
-| Shift / Space / C | Sprint / Jump / Crouch                      |
-| V                 | Swap camera shoulder                        |
-| F                 | Flashlight on/off                           |
-| Esc               | Release the pointer                         |
+| Input             | Action                                            |
+| ----------------- | ------------------------------------------------- |
+| Click             | Lock the pointer for mouse look                   |
+| Mouse             | Look (sensitivity and invert-Y in Settings)       |
+| Right mouse       | Aim (hold)                                        |
+| W A S D           | Move                                              |
+| Shift / Space / C | Sprint / Jump / Crouch                            |
+| Left mouse        | Light attack                                      |
+| R / Middle mouse  | Heavy attack                                      |
+| Q                 | Block (hold); raise it just before a hit to parry |
+| X / Left Alt      | Dodge (in the direction you move; back if none)   |
+| V                 | Swap camera shoulder                              |
+| F                 | Flashlight on/off                                 |
+| Esc               | Release the pointer                               |
 
 ## Running the game server
 
@@ -145,7 +157,7 @@ variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL` and `SHUTDOWN_TIMEOUT_M
 - Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.
 - WebSockets and CORS are accepted only from `ALLOWED_ORIGINS`.
 
-Hosting and joining (body `{ displayName, protocolVersion }`):
+Hosting and joining (body `{ displayName, protocolVersion, worldgenVersion, worldContentHash }`):
 
 - `POST /games` creates a game. Returns `{ code, reservation }`, where `code` is a new 6-character
   game code.
@@ -153,10 +165,14 @@ Hosting and joining (body `{ displayName, protocolVersion }`):
   ignored.
 - The client passes `reservation` to the Colyseus SDK's `consumeSeatReservation` to connect.
 - Failures return `{ error: { code, message } }`. The codes are `INVALID_CODE` (404), `ROOM_FULL`
-  (409, more than 10 players) and `VERSION_MISMATCH` (426).
+  (409, more than 10 players) and `VERSION_MISMATCH` (426). `VERSION_MISMATCH` covers another wire
+  protocol and another world: clients rebuild the world from the room's seed, so their worldgen
+  version and the hash of the world content must equal the server's (ADR 0033).
 
 Each game is a private Colyseus room whose id is its code. The room owns one seeded sim and steps it
-at 20 Hz.
+at 20 Hz. A new room's world is generated on a worldgen worker thread and its colliders are built in
+slices, so hosting a game never stalls the rooms already running (ADR 0033). To measure it:
+`pnpm --filter @fch/server exec tsx scripts/room-create-bench.ts --rooms=5`.
 
 Production image (build from the repo root):
 
@@ -166,7 +182,8 @@ docker run --rm -p 2567:2567 -e ALLOWED_ORIGINS=https://your-client.example fch-
 curl http://localhost:2567/health
 ```
 
-The image runs a single self-contained bundle (`dist/main.js`, built by esbuild) on `node:22-slim`
+The image runs a self-contained bundle (`dist/main.js` and its worldgen worker
+`dist/worldgen-worker.js`, built by esbuild) on `node:22-slim`
 as the `node` user, with a Docker `HEALTHCHECK` on `/health`. CI builds the image and checks
 `/health` on every PR. `/health` reports the deployed commit (`GIT_SHA`) as `version`, or the
 package version when none is set.

@@ -1,4 +1,11 @@
-import type { EntityState, InputCommand, MovementMode, TransformState } from '@fch/protocol';
+import type {
+  CharacterStatsState,
+  EntityState,
+  EquipmentState,
+  InputCommand,
+  MovementMode,
+  TransformState,
+} from '@fch/protocol';
 import type { AuthoritativeMotion, PlayerMotionState, Predictor } from '@fch/sim';
 import { lerpAngle } from '../characters/interpolation';
 
@@ -11,7 +18,7 @@ export const SMOOTHING_SECONDS = 0.1;
 export type PredictorLike = Pick<Predictor, 'predict' | 'reconcile' | 'dispose' | 'state'> & {
   /** False once a snapshot disagreed beyond wire rounding: ask for the exact motion. */
   readonly synced?: boolean;
-};
+} & Partial<Pick<Predictor, 'setEquipment'>>;
 
 interface Vec3 {
   x: number;
@@ -33,6 +40,8 @@ export function motionFromEntity(e: EntityState): AuthoritativeMotion | null {
     vz: e.velocity.z,
     grounded: e.player.grounded,
     stamina: e.player.stamina ?? 0,
+    // A stagger or defeat the predictor could not foresee (ADR 0031).
+    ...(e.combat ? { combatAction: e.combat.action } : {}),
   };
 }
 
@@ -71,6 +80,14 @@ export class LocalPrediction {
     this.predictor = predictor;
     this.current = predictor.state;
     this.previous = this.current;
+  }
+
+  /**
+   * The local player's equipment and stats changed on the authority (`EQUIPMENT_CHANGED`):
+   * predict with the same MOVE_SPEED, STAMINA_MAX and weapon from the next tick on.
+   */
+  setEquipment(equipment: EquipmentState, stats: CharacterStatsState): void {
+    this.predictor.setEquipment?.(equipment, stats);
   }
 
   /** A new input: predict one tick now. */

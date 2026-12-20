@@ -170,7 +170,9 @@ So reconciliation never replays from rounded motion when it can avoid it:
   at once on every join and reconnect.
 - On Colyseus `MOTION` is a 78-byte bytes message (`encodeMotion` / `decodeMotion`):
   `version:u8 flags:u8 tick:u32le`, then `x y z yaw pitch vx vy vz stamina` as float64le
-  (flags bit 0: grounded). msgpack with key names took 148 bytes. The sim worker posts the
+  (flags bit 0: grounded). Version 3 (ADR 0031) appends the combat and stamina bookkeeping
+  prediction cannot follow (`action:u8 elapsed:u16le duration:u16le sinceDrain:float64le`;
+  flags bit 1: present, bit 2: exhausted), making it 91 bytes. msgpack with key names took 148 bytes. The sim worker posts the
   object.
 
 Measured: with wire rounding, a standing player has zero `grounded` transitions over 10 s; moving
@@ -179,6 +181,13 @@ corrections match full-precision snapshots. Remote entities are only drawn, neve
 they need none of this. `RESYNC`, `MOTION` and `SnapshotMessage.motion` are additive.
 
 ## Wire layout (version 2)
+
+Version 3 (ADR 0031) appends the `COMBAT` shape bit and its three fields, and makes `COMBAT` a
+_gated group_ (`GATED_SHAPES`): after `changed:1` comes one `live` bit per gated group, and the
+group's field orders are written only when it is live (some changed entity sends it). In a live
+group each changed entity leads the group with `moved:1` and sends its fields only when moved.
+A group that rarely changes therefore costs one bit a message, not 4 bits a field plus a bit an
+entity. The rest of the layout below is unchanged.
 
 A bit stream; `V` is a prefix-coded unsigned varint (4/8/12/16/32-bit buckets), `Vs` is a
 zigzag-mapped signed `V`.

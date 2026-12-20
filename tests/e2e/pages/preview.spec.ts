@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { devices, expect, test, type Page } from '@playwright/test';
+import { IOS_FLOAT_FILTERING_SCRIPT } from '../support/ios-webgl';
 import { PAGES_BASE } from '../support/pages-env';
 
 /**
@@ -188,3 +189,47 @@ for (const height of [844, 664]) {
     });
   });
 }
+
+// #191: on iOS Safari the game reached the HUD over a black scene. The post stack's grade LUT was
+// a 32-bit float texture, which iOS cannot filter, so every pixel graded to black. Chromium here
+// follows iOS's filtering rules (`support/ios-webgl.ts`), and `?debug=gl` reports the average
+// colour of the canvas.
+test.describe('phone, iOS float-filtering rules (#191)', () => {
+  test.use({ ...iPhone, viewport: { width: 390, height: 664 } });
+
+  async function sceneAverage(page: Page, query: string): Promise<{ luma: number; black: number }> {
+    await page.addInitScript({ content: IOS_FLOAT_FILTERING_SCRIPT });
+    await page.goto(`./?debug=gl&quality=medium${query}`);
+    await page.getByTestId('age-confirm').tap();
+    await page.getByTestId('menu-single-player').tap();
+    await expect(page.getByTestId('game-hud')).toBeVisible();
+    await expect(page.getByTestId('loading-screen')).toBeHidden();
+    const overlay = page.getByTestId('gl-debug-overlay');
+    // The emulation is on: the extension iOS lacks is gone.
+    await expect(overlay).toContainText('-OES_texture_float_linear');
+    // Sampled after a few frames of play.
+    await expect(overlay).toContainText(/frames ([2-9]\d|\d{3,})/);
+    await expect(overlay).toContainText(/avg pixel rgb/);
+    const text = (await overlay.textContent()) ?? '';
+    const luma = Number(/luma ([\d.]+)/.exec(text)?.[1] ?? NaN);
+    const black = Number(/black (\d+)%/.exec(text)?.[1] ?? NaN);
+    return { luma, black };
+  }
+
+  test('the game scene is not black', async ({ page }) => {
+    const problems = watchRequests(page);
+    const { luma, black } = await sceneAverage(page, '');
+    await capture(page, 'phone-ios-rules-game');
+    expect(luma).toBeGreaterThan(8);
+    expect(black).toBeLessThan(50);
+    await expect(page.getByTestId('gl-debug-overlay')).toContainText('post.lut=RGBA16F');
+    expect(problems).toEqual([]);
+  });
+
+  test('a 32-bit float LUT is black there: the emulation catches the bug', async ({ page }) => {
+    const { luma, black } = await sceneAverage(page, '&floatlut');
+    await capture(page, 'phone-ios-rules-float-lut');
+    expect(luma).toBeLessThan(2);
+    expect(black).toBeGreaterThan(90);
+  });
+});

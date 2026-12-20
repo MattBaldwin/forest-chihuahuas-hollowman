@@ -20,6 +20,7 @@ import {
   type InputCommand,
   type IntentResultMessage,
   type Intent,
+  type JoinGameOptions,
   type JoinGameResponse,
   type SimEvent,
   type LobbyMessage,
@@ -35,7 +36,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
 import { createLogger } from '../src/logger';
-import { roomWorld, worldgenContent } from '../src/world';
+import { serverWorldVersion, worldgenContent } from '../src/world';
+import { roomWorldOffThread, worldgenPool } from '../src/worldgen/pool';
 import {
   GameRoom,
   MOTION_MIN_INTERVAL_TICKS,
@@ -59,7 +61,11 @@ function testWorld(seed: string): WorldData {
 const DEFAULT_WORLD_FOR = GameRoom.worldFor;
 
 const quiet = new Writable({ write: (_c, _e, done) => done() });
-const OPTIONS = { displayName: 'Tester', protocolVersion: PROTOCOL_VERSION };
+const OPTIONS: JoinGameOptions = {
+  displayName: 'Tester',
+  protocolVersion: PROTOCOL_VERSION,
+  ...serverWorldVersion(),
+};
 
 let server: GameServer;
 let base: string;
@@ -80,7 +86,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  GameRoom.worldFor = roomWorld;
+  GameRoom.worldFor = DEFAULT_WORLD_FOR;
   await server.shutdown();
 });
 
@@ -210,13 +216,14 @@ describe('GameRoom', () => {
     expect(welcome.seed).toMatch(/^[0-9a-f]{16}$/);
   });
 
-  it('builds the full world by default', () => {
-    // Read before `beforeAll` swaps it: the game must never run on the test world.
-    expect(DEFAULT_WORLD_FOR).toBe(roomWorld);
+  it('builds the full world by default, on a worldgen worker', () => {
+    // Read before `beforeAll` swaps it: the game must never run on the test world (#186), nor
+    // generate it on the thread that ticks the rooms (#149).
+    expect(DEFAULT_WORLD_FOR).toBe(roomWorldOffThread);
   });
 
   it('builds its world from the seed, exactly as a client rebuilds it from WELCOME', async () => {
-    GameRoom.worldFor = roomWorld;
+    GameRoom.worldFor = DEFAULT_WORLD_FOR;
     let hosted: Awaited<ReturnType<typeof host>>;
     try {
       hosted = await host();
@@ -225,6 +232,8 @@ describe('GameRoom', () => {
     }
     const { code, welcome } = hosted;
     const terrain = serverRoom(code).game.terrain!;
+    // Built on a worker thread, not this one.
+    expect(worldgenPool.builtBy.get(terrain.world)).toBeGreaterThan(0);
     // What a client does with the seed it was sent.
     const client = generateWorld({ seed: welcome.seed, ...worldContent(loadGameContent()) });
     expect(terrain.world.seed).toBe(welcome.seed);
@@ -326,10 +335,34 @@ describe('GameRoom', () => {
     expectError(await post(HOST_GAME_PATH, { displayName: 'Old' }), 426, 'VERSION_MISMATCH');
     const { code } = await host();
     expectError(
-      await post(joinGamePath(code), { displayName: 'Old', protocolVersion: 0 }),
+      await post(joinGamePath(code), { ...OPTIONS, displayName: 'Old', protocolVersion: 0 }),
       426,
       'VERSION_MISMATCH',
     );
+  });
+
+  it('rejects clients with another worldgen or world content with VERSION_MISMATCH (#149)', async () => {
+    const { code } = await host();
+    const ours = serverWorldVersion();
+    const stale: Partial<JoinGameOptions>[] = [
+      { worldgenVersion: ours.worldgenVersion - 1 },
+      { worldContentHash: '0123456789abcdef' },
+      { worldgenVersion: undefined, worldContentHash: undefined },
+    ];
+    for (const change of stale) {
+      const body = { ...OPTIONS, ...change };
+      expectError(await post(HOST_GAME_PATH, body), 426, 'VERSION_MISMATCH');
+      expectError(await post(joinGamePath(code), body), 426, 'VERSION_MISMATCH');
+    }
+    // A direct Colyseus join is checked too.
+    await expect(
+      client.joinById(code, { ...OPTIONS, worldContentHash: 'stale' }),
+    ).rejects.toThrow();
+  });
+
+  it('tells clients its worldgen version and content hash in WELCOME', async () => {
+    const { welcome } = await host();
+    expect(welcome).toMatchObject(serverWorldVersion());
   });
 
   it('cannot be found by public matchmaking (code required)', async () => {
@@ -677,6 +710,11 @@ describe('GameRoom messages', () => {
     const first = snapshots[0]!;
     const rounded = first.entities[welcome.entityId]!.transform!;
     expect(first.motion).toBeDefined();
+    // With the combat and stamina bookkeeping prediction cannot follow (ADR 0031).
+    expect(first.motion).toMatchObject({
+      combat: { action: 'NONE', elapsed: 0, duration: 0 },
+      exhausted: false,
+    });
     expect(Math.abs(first.motion!.x - rounded.x)).toBeLessThanOrEqual(0.5 / 512);
     expect(snapshots.slice(1).filter((m) => m.motion)).toEqual([]);
     // Asked twice in the same tick: one MOTION, matching the sim exactly, no sooner than a
