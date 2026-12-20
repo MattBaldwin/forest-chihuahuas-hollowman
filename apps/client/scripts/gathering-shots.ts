@@ -74,7 +74,6 @@ async function phase(page: Page, p: Phase): Promise<void> {
 
 /** Lock the pointer (the game takes keys and mouse buttons only then). */
 async function lock(page: Page): Promise<void> {
-  const box = (await page.locator('canvas').first().boundingBox())!;
   const locked = page.evaluate(
     () =>
       document.pointerLockElement !== null ||
@@ -82,7 +81,9 @@ async function lock(page: Page): Promise<void> {
         document.addEventListener('pointerlockchange', () => resolve(true), { once: true }),
       ),
   );
-  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.25);
+  // The canvas fills the viewport; click by coordinates, as a busy page can't answer a layout
+  // query until its current (slow, CPU-rendered) frame ends.
+  await page.mouse.click(VIEW.viewport.width * 0.25, VIEW.viewport.height * 0.25);
   await locked;
   // The game picks the lock up on its next frame; a frame at 3200×1800 on the CPU is slow.
   await page.waitForTimeout(1500);
