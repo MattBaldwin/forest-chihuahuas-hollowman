@@ -73,6 +73,24 @@ describe('zone rules', () => {
     );
   });
 
+  it('rejects fog that thins outwards', () => {
+    const z = base().sort((a, b) => a.ring - b.ring);
+    z[2]!.atmosphere.fogDensity = z[1]!.atmosphere.fogDensity / 2;
+    const messages = checkZones(z).map((v) => `${v.id} ${v.path?.join('.')}`);
+    expect(messages).toEqual(['zone.drowned-hollow atmosphere.fogDensity']);
+  });
+
+  it('gives every ring its own fog colour, densest and darkest at the heart', () => {
+    const z = zones().sort((a, b) => a.ring - b.ring);
+    expect(new Set(z.map((d) => d.atmosphere.fogColor)).size).toBe(z.length);
+    const last = z[z.length - 1]!.atmosphere;
+    for (const d of z.slice(0, -1)) {
+      expect(last.fogDensity).toBeGreaterThan(d.atmosphere.fogDensity);
+      expect(last.fogBrightness).toBeLessThan(d.atmosphere.fogBrightness);
+      expect(last.moonlight).toBeLessThan(d.atmosphere.moonlight);
+    }
+  });
+
   it('rejects rings that are not numbered 1..N from the camp', () => {
     const z = base();
     z[0]!.innerRadius = 5;

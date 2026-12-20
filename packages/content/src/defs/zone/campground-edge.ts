@@ -13,6 +13,14 @@ export default ZoneType.define({
   enemyTables: ['enemy-table.campground-edge'],
   ambience: ['audio/ambience/campground-edge'],
   palette: { ground: '#2a3324', groundAlt: '#353d2b', rock: '#4a4c48', water: '#1a2a30' },
+  atmosphere: {
+    fogColor: '#2b3a45',
+    fogDensity: 0.04,
+    fogHeightFalloff: 0.3,
+    fogBrightness: 1,
+    cloudCover: 0.45,
+    moonlight: 1,
+  },
   terrain: {
     relief: 4,
     roughness: 0.2,

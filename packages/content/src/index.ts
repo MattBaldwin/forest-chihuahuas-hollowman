@@ -55,6 +55,7 @@ export {
   checkZones,
   type Difficulty,
   type TerrainFeatureType,
+  type ZoneAtmosphere,
   type ZoneDef,
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';

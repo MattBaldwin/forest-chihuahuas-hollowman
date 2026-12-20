@@ -13,6 +13,14 @@ export default ZoneType.define({
   enemyTables: ['enemy-table.hollowheart'],
   ambience: ['audio/ambience/hollowheart'],
   palette: { ground: '#1e1c20', groundAlt: '#26222a', rock: '#322e33', water: '#0a090c' },
+  atmosphere: {
+    fogColor: '#1c1b20',
+    fogDensity: 0.11,
+    fogHeightFalloff: 0.2,
+    fogBrightness: 0.35,
+    cloudCover: 0.8,
+    moonlight: 0.5,
+  },
   terrain: {
     relief: 16,
     roughness: 0.7,

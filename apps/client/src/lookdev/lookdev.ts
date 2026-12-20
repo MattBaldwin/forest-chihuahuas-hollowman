@@ -7,6 +7,8 @@
  * V shoulder swap, right mouse to aim, H hide the panel, F3 stats.
  * URL: `?shot=wide|fire|hollowman|flashlight|hollowmanClose` frames a screenshot,
  * `?panel=0` hides the panel, `?quality=` picks the preset.
+ * `?zone=<zone>` and `?phase=dusk|night|dawn` dress the camp in a ring's atmosphere (#27);
+ * `?camera=x,y,z,tx,ty,tz` places a free camera.
  * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
  * `?skins=fire|moon` adds the skin-tone lineup (#136) by the fire or in the moonlight.
  */
@@ -18,7 +20,7 @@ import { loadPlayerRigs } from '../characters/rig-loader';
 import { DustMotes } from '../engine/look/dust-motes';
 import { HeightFog } from '../engine/look/height-fog';
 import { FireLight, Flashlight, Moonlight, createFlashlightCookie } from '../engine/look/lights';
-import { cloneLook, DEFAULT_LOOK } from '../engine/look/look-settings';
+import type { cloneLook } from '../engine/look/look-settings';
 import { mergeStatic } from '../engine/look/merge-static';
 import { NightSky } from '../engine/look/night-sky';
 import { PostPipeline } from '../engine/look/post-pipeline';
@@ -44,6 +46,9 @@ import {
   groundHeight,
 } from './stand-ins';
 import { createTweakPanel } from './tweak-panel';
+import { configureMoonShadow } from '../engine/look/atmosphere';
+import { moonShadowStrength } from '../engine/look/zone-atmosphere';
+import { freeCameraFromSearch, lookdevLook } from './atmosphere-params';
 
 const WALK_SPEED = 2.2;
 
@@ -85,12 +90,13 @@ export async function createLookdevWorld(
 ): Promise<LookdevWorld> {
   const renderer = new Renderer(container, preset);
   const assets = createThreeAssetManager(renderer.three);
-  const look = cloneLook(DEFAULT_LOOK);
+  const look = lookdevLook(location.search);
 
   const scene = new Scene();
   scene.background = new Color(PALETTE.night);
   const fog = new HeightFog(scene);
   const moon = new Moonlight(preset.shadowMapSize, preset.shadows);
+  configureMoonShadow(moon, preset);
   moon.addTo(scene);
 
   scene.add(createGround(), createStream(), mergeStatic(createDeadfall()));
@@ -144,7 +150,7 @@ export async function createLookdevWorld(
   // Added after the collidables so the camera never collides with the sky dome.
   const sky = new NightSky(preset.drawDistance * 0.9);
   scene.add(sky.mesh);
-  const post = new PostPipeline(renderer.three, scene, camera.camera);
+  const post = new PostPipeline(renderer.three, scene, camera.camera, preset);
   renderer.onResize((w, h) => {
     camera.setAspect(w / h);
     post.setSize(w, h);
@@ -216,6 +222,10 @@ export async function createLookdevWorld(
     sky.update(look, dt, camera.camera.position);
     moon.update(look, sky.moonCover);
     moon.follow(pos.x, pos.z);
+    moon.key.shadow.intensity = moonShadowStrength(
+      Math.hypot(pos.x - firePos.x, pos.z - firePos.z),
+      look.fire.radius,
+    );
     fog.update(look, firePos, look.fire.radius, fire.level);
     post.update(look, dt);
     if (!render) return;
@@ -263,6 +273,8 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
     if (s.side) input.state.shoulder = s.side;
     controls.freeCamera = s.camera ?? null;
   }
+  const camera = freeCameraFromSearch(location.search);
+  if (camera) controls.freeCamera = camera;
   const skins = skinLineupFromSearch(location.search);
   if (skins) {
     // Lit by the fire or the moon alone.

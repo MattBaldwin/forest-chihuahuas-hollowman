@@ -6,6 +6,8 @@ import {
   LookupTexture,
   LUT3DEffect,
   NoiseEffect,
+  SMAAEffect,
+  SMAAPreset,
   BlendFunction,
   RenderPass,
   ToneMappingEffect,
@@ -25,6 +27,23 @@ import type { LookSettings } from './look-settings';
 
 const LUT_SIZE = 32;
 
+/** Which parts of the stack run, from the quality preset. Everything is on when omitted. */
+export interface PostQuality {
+  bloom: boolean;
+  bloomResolutionScale: number;
+  chromaticAberration: boolean;
+  msaaSamples: number;
+  smaa: boolean;
+}
+
+const FULL_POST: PostQuality = {
+  bloom: true,
+  bloomResolutionScale: 0.5,
+  chromaticAberration: true,
+  msaaSamples: 0,
+  smaa: false,
+};
+
 /**
  * The night post stack: bloom on emissive sources only (HDR buffer with a
  * luminance threshold above lit surfaces), AgX tone mapping, LUT grade,
@@ -33,34 +52,68 @@ const LUT_SIZE = 32;
 export class PostPipeline {
   readonly composer: EffectComposer;
   private readonly renderPass: RenderPass;
-  private readonly bloom: BloomEffect;
+  private readonly bloom: BloomEffect | null;
   private readonly tone: ToneMappingEffect;
   private readonly lut: LUT3DEffect;
   private readonly vignette: VignetteEffect;
   private readonly grain: NoiseEffect;
-  private readonly aberration: ChromaticAberrationEffect;
+  private readonly aberration: ChromaticAberrationEffect | null;
   private gradeKey = '';
   private scare = 0;
   private readonly renderer: WebGLRenderer;
 
-  constructor(renderer: WebGLRenderer, scene: Scene, camera: Camera) {
+  constructor(
+    renderer: WebGLRenderer,
+    scene: Scene,
+    camera: Camera,
+    quality: Partial<PostQuality> = {},
+  ) {
+    const q = { ...FULL_POST, ...quality };
     this.renderer = renderer;
     renderer.toneMapping = NoToneMapping;
-    this.composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType });
+    this.composer = new EffectComposer(renderer, {
+      frameBufferType: HalfFloatType,
+      multisampling: q.msaaSamples,
+    });
     this.renderPass = new RenderPass(scene, camera);
-    this.bloom = new BloomEffect({ mipmapBlur: true, luminanceSmoothing: 0.2 });
+    this.bloom = q.bloom
+      ? new BloomEffect({
+          mipmapBlur: true,
+          luminanceSmoothing: 0.2,
+          resolutionScale: q.bloomResolutionScale,
+        })
+      : null;
     this.tone = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
     this.lut = new LUT3DEffect(LookupTexture.createNeutral(LUT_SIZE));
     this.vignette = new VignetteEffect({ offset: 0.3 });
     this.grain = new NoiseEffect({ blendFunction: BlendFunction.OVERLAY, premultiply: false });
-    this.aberration = new ChromaticAberrationEffect({
-      offset: new Vector2(),
-      radialModulation: true,
-      modulationOffset: 0.15,
-    });
+    this.aberration = q.chromaticAberration
+      ? new ChromaticAberrationEffect({
+          offset: new Vector2(),
+          radialModulation: true,
+          modulationOffset: 0.15,
+        })
+      : null;
     this.composer.addPass(this.renderPass);
-    this.composer.addPass(new EffectPass(camera, this.bloom, this.tone, this.lut, this.vignette));
-    this.composer.addPass(new EffectPass(camera, this.aberration, this.grain));
+    const graded = [this.tone, this.lut, this.vignette];
+    // Aberration and SMAA sample the graded image at offsets, so each needs a pass of its own;
+    // grain goes last so it is never smeared.
+    const sampled = [
+      ...(q.smaa ? [new SMAAEffect({ preset: SMAAPreset.HIGH })] : []),
+      ...(this.aberration ? [this.aberration] : []),
+    ];
+    if (sampled.length) {
+      this.composer.addPass(new EffectPass(camera, ...(this.bloom ? [this.bloom] : []), ...graded));
+      sampled.forEach((effect, i) =>
+        this.composer.addPass(
+          new EffectPass(camera, effect, ...(i === sampled.length - 1 ? [this.grain] : [])),
+        ),
+      );
+    } else {
+      this.composer.addPass(
+        new EffectPass(camera, ...(this.bloom ? [this.bloom] : []), ...graded, this.grain),
+      );
+    }
   }
 
   set camera(camera: Camera) {
@@ -78,14 +131,16 @@ export class PostPipeline {
 
   update(look: LookSettings, dt: number): void {
     const p = look.post;
-    this.bloom.intensity = p.bloomIntensity;
-    this.bloom.luminanceMaterial.threshold = p.bloomThreshold;
+    if (this.bloom) {
+      this.bloom.intensity = p.bloomIntensity;
+      this.bloom.luminanceMaterial.threshold = p.bloomThreshold;
+    }
     this.grain.blendMode.opacity.value = p.grain;
     this.vignette.darkness = p.vignette;
     this.renderer.toneMappingExposure = p.exposure;
     this.scare = Math.max(0, this.scare - dt / 0.6);
     const ca = p.scareAberration * this.scare * this.scare;
-    this.aberration.offset.set(ca, ca * 0.6);
+    this.aberration?.offset.set(ca, ca * 0.6);
     this.setGrade(p.grade);
   }
 
