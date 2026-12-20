@@ -373,4 +373,26 @@ describe('player appearance', () => {
     expect(sim.snapshot().entities[eid]?.player?.appearance.ageBand).toBe('TEEN');
     sim.setPlayerAppearance('ghost', DEFAULT_APPEARANCE); // unknown: ignored
   });
+
+  it('carries the body frame in the snapshot, so remote players see the right body', () => {
+    const sim = createSim({ seed: 's', mode: 'MULTIPLAYER' });
+    const eid = sim.addPlayer('f', {
+      displayName: 'F',
+      appearance: {
+        ...DEFAULT_APPEARANCE,
+        bodyFrame: 'FEMININE',
+        hair: { style: 'BUZZ', color: '#111111' },
+      },
+    });
+    expect(sim.snapshot().entities[eid]?.player?.appearance).toMatchObject({
+      bodyFrame: 'FEMININE',
+      hair: { style: 'BUZZ' },
+    });
+    sim.setPlayerAppearance('f', { ...DEFAULT_APPEARANCE, bodyFrame: 'MASCULINE' });
+    expect(sim.snapshot().entities[eid]?.player?.appearance.bodyFrame).toBe('MASCULINE');
+    // A look from an older client (no frame) keeps the current frame.
+    const { bodyFrame: _omit, ...old } = DEFAULT_APPEARANCE;
+    sim.setPlayerAppearance('f', { ...old, bodyFrame: undefined });
+    expect(sim.snapshot().entities[eid]?.player?.appearance.bodyFrame).toBe('MASCULINE');
+  });
 });

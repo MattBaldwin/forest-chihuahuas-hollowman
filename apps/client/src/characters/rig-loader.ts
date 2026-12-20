@@ -1,10 +1,11 @@
+import { BODY_FRAMES, type BodyFrame } from '@fch/protocol';
 import type { AnimationClip, Object3D } from 'three';
 import type { AssetManager } from '../assets/asset-manager';
 import type { GLTF } from '../assets/three-loaders';
 import { resolveRigClips } from './character-view';
 import type { LocomotionState } from './locomotion';
 import { hipAtStart, retargetClip } from './retarget';
-import type { CharacterRig } from './rigs';
+import { PLAYER_RIGS, type CharacterRig } from './rigs';
 
 export interface LoadedRig {
   /** The model to clone per character. */
@@ -61,4 +62,25 @@ export async function loadRig(assets: AssetManager, rig: CharacterRig): Promise<
 
 export function releaseRig(assets: AssetManager, rig: CharacterRig): void {
   for (const ref of rigAssets(rig)) assets.release(ref);
+}
+
+/** Both player bodies, loaded. */
+export type LoadedPlayerRigs = Readonly<Record<BodyFrame, LoadedRig>>;
+
+/** Every asset the player bodies need (each listed once). */
+export function playerRigAssets(): string[] {
+  return [...new Set(BODY_FRAMES.flatMap((frame) => rigAssets(PLAYER_RIGS[frame])))];
+}
+
+/** Load both player bodies: any player can change frame, and remote players use either. */
+export async function loadPlayerRigs(assets: AssetManager): Promise<LoadedPlayerRigs> {
+  const loaded = await Promise.all(BODY_FRAMES.map((frame) => loadRig(assets, PLAYER_RIGS[frame])));
+  return Object.fromEntries(BODY_FRAMES.map((frame, i) => [frame, loaded[i]!])) as Record<
+    BodyFrame,
+    LoadedRig
+  >;
+}
+
+export function releasePlayerRigs(assets: AssetManager): void {
+  for (const frame of BODY_FRAMES) releaseRig(assets, PLAYER_RIGS[frame]);
 }

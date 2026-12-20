@@ -1,8 +1,15 @@
-import { AGE_BANDS, DEFAULT_APPEARANCE, type Appearance } from '@fch/protocol';
+import {
+  AGE_BANDS,
+  BODY_FRAMES,
+  DEFAULT_APPEARANCE,
+  FACIAL_HAIR_STYLES,
+  HAIR_STYLES,
+  type Appearance,
+} from '@fch/protocol';
 import { BufferGeometry, Group, Mesh, MeshStandardMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import { appearanceScale, applyAppearance, type RigAppearance } from '../src/characters/appearance';
-import { PLACEHOLDER_RIG } from '../src/characters/rigs';
+import { FEMALE_RIG, MALE_RIG, PLAYER_RIGS } from '../src/characters/rigs';
 import { presetAppearance } from '../src/characters/presets';
 import { presetOptions } from '../src/ui/screens/profile';
 
@@ -104,14 +111,54 @@ describe('applyAppearance', () => {
     expect(shared.shell.metalness).toBe(0.4);
   });
 
-  it('maps the placeholder rig: colour slots, at most one face per variant, girth per build', () => {
-    const rig = PLACEHOLDER_RIG.appearance;
-    // The placeholder person has no face morphs: every variant falls back to the neutral face.
+  it('maps the player rigs: colour slots, at most one face per variant, girth per build', () => {
+    const rig = MALE_RIG.appearance;
+    // The bodies have no face morphs: every variant falls back to the neutral face.
     expect(rig.faces.length).toBeLessThanOrEqual(6);
     expect(new Set(Object.values(rig.materials))).toEqual(
-      new Set(['skin', 'primary', 'secondary', 'accent', 'hair']),
+      new Set(['skin', 'primary', 'secondary', 'accent', 'hair', 'facialHair']),
     );
     expect(appearanceScale(look({ height: 1.8 }), rig)).toEqual({ x: 1, y: 1, z: 1 });
+  });
+
+  it('gives both body frames one appearance map, one clip set and one animation source', () => {
+    expect(Object.keys(PLAYER_RIGS).sort()).toEqual([...BODY_FRAMES].sort());
+    expect(FEMALE_RIG.asset).not.toBe(MALE_RIG.asset);
+    expect(FEMALE_RIG.appearance).toBe(MALE_RIG.appearance);
+    expect(FEMALE_RIG.clips).toBe(MALE_RIG.clips);
+    expect(FEMALE_RIG.animations).toEqual(MALE_RIG.animations);
+  });
+
+  it('has a mesh for every hairstyle and facial hair style, the same on either body, and filters nothing by frame', () => {
+    for (const frame of BODY_FRAMES) {
+      const parts = PLAYER_RIGS[frame].appearance.parts!;
+      for (const style of HAIR_STYLES) {
+        if (style === 'NONE') expect(parts.hair![style]).toBeUndefined();
+        else expect(parts.hair![style]).toEqual([`Hair_${style}`]);
+      }
+      for (const style of FACIAL_HAIR_STYLES) {
+        if (style === 'NONE') expect(parts.facialHair![style]).toBeUndefined();
+        else expect(parts.facialHair![style]).toEqual([`FacialHair_${style}`]);
+      }
+    }
+  });
+
+  it('shows every hairstyle on both frames (same node, whatever the frame)', () => {
+    const names = HAIR_STYLES.filter((s) => s !== 'NONE').map((s) => `Hair_${s}`);
+    for (const frame of BODY_FRAMES) {
+      for (const style of HAIR_STYLES) {
+        const root = new Group();
+        for (const name of names) {
+          const mesh = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ name: 'Hair' }));
+          mesh.name = name;
+          root.add(mesh);
+        }
+        const appearance = look({ bodyFrame: frame, hair: { style, color: '#123456' } });
+        applyAppearance(root, appearance, PLAYER_RIGS[frame].appearance);
+        const shown = root.children.filter((c) => c.visible).map((c) => c.name);
+        expect(shown).toEqual(style === 'NONE' ? [] : [`Hair_${style}`]);
+      }
+    }
   });
 });
 
@@ -123,5 +170,15 @@ describe('preset picker', () => {
     const bands = new Set(options.map((o) => presetAppearance(o.id).ageBand));
     expect(bands).toEqual(new Set(AGE_BANDS));
     expect(presetAppearance('appearance-preset.gone')).toEqual(DEFAULT_APPEARANCE);
+  });
+
+  it('mixes male and female presets evenly, both in the youngest and oldest half', () => {
+    const looks = presetOptions().map((o) => presetAppearance(o.id));
+    const count = (frame: string) => looks.filter((l) => l.bodyFrame === frame).length;
+    expect(count('MASCULINE')).toBe(count('FEMININE'));
+    const young = looks.filter((l) => l.ageBand === 'TEEN' || l.ageBand === 'YOUNG_ADULT');
+    expect(new Set(young.map((l) => l.bodyFrame))).toEqual(new Set(BODY_FRAMES));
+    const older = looks.filter((l) => l.ageBand !== 'TEEN' && l.ageBand !== 'YOUNG_ADULT');
+    expect(new Set(older.map((l) => l.bodyFrame))).toEqual(new Set(BODY_FRAMES));
   });
 });

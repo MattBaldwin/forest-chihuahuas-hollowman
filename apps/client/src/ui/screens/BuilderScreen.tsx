@@ -61,6 +61,9 @@ export interface BuilderViewProps {
 /** The builder panel, presentational (the 3D preview is the BUILDER scene behind it). */
 export function BuilderView(props: BuilderViewProps) {
   const { appearance, presetId, presets, fields, doneLabel } = props;
+  // Toggles (the Male / Female body frame) sit at the top, above the presets.
+  const toggles = fields.filter((f) => f.kind === 'choice' && f.control === 'toggle');
+  const rest = fields.filter((f) => !toggles.includes(f));
   return (
     <div className={styles.root} data-testid="builder">
       <aside className={`${styles.panel} ui-interactive`}>
@@ -68,6 +71,15 @@ export function BuilderView(props: BuilderViewProps) {
           <p className={styles.kicker}>Character</p>
           <h1 className={styles.title}>Who are you?</h1>
         </header>
+
+        {toggles.map((field) => (
+          <FieldControl
+            key={field.key}
+            field={field}
+            value={readField(appearance, field.path)}
+            onChange={(value) => props.onField(field, value)}
+          />
+        ))}
 
         <section aria-labelledby="builder-presets" className={styles.section}>
           <h2 id="builder-presets" className={styles.sectionTitle}>
@@ -91,7 +103,7 @@ export function BuilderView(props: BuilderViewProps) {
           </div>
         </section>
 
-        {fieldSections(fields).map((section) => (
+        {fieldSections(rest).map((section) => (
           <section key={section.title} className={styles.section}>
             <h2 className={styles.sectionTitle}>{section.title}</h2>
             {section.fields.map((field) => (
@@ -140,6 +152,30 @@ function FieldControl({
   const id = `builder-${field.key.replace('.', '-')}`;
   switch (field.kind) {
     case 'choice':
+      if (field.control === 'toggle') {
+        return (
+          <div
+            className={styles.toggle}
+            role="radiogroup"
+            aria-label={field.title}
+            data-testid={id}
+          >
+            {field.options.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                className={styles.toggleOption}
+                aria-checked={o.value === value}
+                data-testid={`${id}-${o.value}`}
+                onClick={() => onChange(o.value)}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        );
+      }
       return (
         <label className={styles.row} htmlFor={id}>
           <span className={styles.label}>{field.title}</span>
