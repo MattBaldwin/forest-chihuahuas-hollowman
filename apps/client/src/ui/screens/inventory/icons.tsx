@@ -2,37 +2,19 @@ import type { ItemDef } from '@fch/content';
 import type { PlayerEquipmentSlot } from '@fch/protocol';
 
 /*
- * Line icons for items and slots: vector, so they stay crisp at any pixel ratio (visual quality
- * bar). Chosen by category and slot kind, never by item id, so new items get an icon from data.
- * Item models replace these when item art arrives.
+ * Line icons: vector, so they stay crisp at any pixel ratio (visual quality bar). Every icon is
+ * stroked the same way (1.5 units on a 24×24 grid, round caps and joins), so items and slots
+ * share one line weight.
+ *
+ * Items draw the icon in their own content definition (`icon.paths`, #194): this file never
+ * chooses an item's icon by id or category. The glyphs here are for the UI itself: empty
+ * equipment slots and the HUD's pack button.
  */
 
 export type IconName =
-  | 'resource'
-  | 'weapon'
-  | 'head'
-  | 'body'
-  | 'hands'
-  | 'feet'
-  | 'trinket'
-  | 'consumable'
-  | 'light'
-  | 'key'
-  | 'collar'
-  | 'mainHand'
-  | 'offHand'
-  | 'pack';
+  'head' | 'body' | 'hands' | 'feet' | 'trinket' | 'mainHand' | 'offHand' | 'pack';
 
 const PATHS: Readonly<Record<IconName, readonly string[]>> = {
-  // A bundle of split wood.
-  resource: [
-    'M4 15.5 13 7l3.5 3.5-9 8.5Z',
-    'M8 10.5 17 4l3 3.8-9 6.5',
-    'M14.5 16.5H20v3.5h-5.5Z',
-    'M5.5 17.5l1.8 1.8',
-  ],
-  // A hatchet.
-  weapon: ['M5 20 15.5 9.5', 'M13 5.5c2.5-1.8 5.6-1.6 7 .5l-5.4 5.4-3.2-3.2Z', 'M4 21l2-2'],
   // A knit cap.
   head: [
     'M5 15c0-4.4 3.1-8 7-8s7 3.6 7 8',
@@ -63,26 +45,6 @@ const PATHS: Readonly<Record<IconName, readonly string[]>> = {
     'M7.5 10.5c0 5 2.2 8.5 4.5 9.5 2.3-1 4.5-4.5 4.5-9.5',
     'M12 5.5V3.5',
   ],
-  // A flask.
-  consumable: [
-    'M10 3h4',
-    'M10.5 3v5L6 17a2.4 2.4 0 0 0 2.2 3.5h7.6A2.4 2.4 0 0 0 18 17l-4.5-9V3',
-    'M8 14h8',
-  ],
-  // A torch with a flame.
-  light: [
-    'M10.5 11h3l-1 10h-1Z',
-    'M12 3c2.2 2.2 3 3.8 3 5.2A3 3 0 0 1 12 11a3 3 0 0 1-3-2.8c0-1.4.8-2.6 1.8-3.4.1 1 .5 1.6 1.2 2C12 5.6 11.8 4.4 12 3Z',
-  ],
-  // A key.
-  key: ['M14.5 9.5a4 4 0 1 0 .01 0', 'M11.5 12.5 4 20', 'M6 18l2 2', 'M8 16l2 2'],
-  // A collar with a tag.
-  collar: [
-    'M4 10c0 2.8 3.6 5 8 5s8-2.2 8-5',
-    'M4 8c0 2.8 3.6 5 8 5s8-2.2 8-5',
-    'M12 15v1.5',
-    'M12 19.5a1.5 1.5 0 1 0 .01 0',
-  ],
   // A knife (empty main hand).
   mainHand: ['M5 19 15 9l2.5-4.5L19 6l-4.5 2.5', 'M5 19l-1 1', 'M7.5 14.5l2 2'],
   // A lantern (empty off hand).
@@ -102,14 +64,15 @@ const PATHS: Readonly<Record<IconName, readonly string[]>> = {
   ],
 };
 
-export function Icon({
-  name,
-  size = 24,
+/** Draws stroked paths on the shared 24×24 icon grid. */
+function LineIcon({
+  paths,
+  size,
   className,
 }: {
-  name: IconName;
-  size?: number;
-  className?: string;
+  paths: readonly string[];
+  size: number;
+  className?: string | undefined;
 }) {
   return (
     <svg
@@ -125,40 +88,40 @@ export function Icon({
       aria-hidden="true"
       focusable="false"
     >
-      {PATHS[name].map((d) => (
+      {paths.map((d) => (
         <path key={d} d={d} />
       ))}
     </svg>
   );
 }
 
-const ARMOR_ICON: Readonly<Record<string, IconName>> = {
-  HEAD: 'head',
-  BODY: 'body',
-  HANDS: 'hands',
-  FEET: 'feet',
-};
+/** A UI glyph (empty slots, the pack button). */
+export function Icon({
+  name,
+  size = 24,
+  className,
+}: {
+  name: IconName;
+  size?: number;
+  className?: string;
+}) {
+  return <LineIcon paths={PATHS[name]} size={size} className={className} />;
+}
 
-/** An item's icon, from its category (and slot kind, for armour). */
-export function itemIcon(def: ItemDef | undefined): IconName {
-  switch (def?.category) {
-    case 'WEAPON':
-      return 'weapon';
-    case 'ARMOR':
-      return ARMOR_ICON[def.equipSlot ?? ''] ?? 'body';
-    case 'TRINKET':
-      return 'trinket';
-    case 'CONSUMABLE':
-      return 'consumable';
-    case 'LIGHT':
-      return 'light';
-    case 'KEY':
-      return 'key';
-    case 'CHIHUAHUA_GEAR':
-      return 'collar';
-    default:
-      return 'resource';
-  }
+/**
+ * An item's own icon, from its content definition. An id that content does not know (a stale
+ * save, a newer server) shows the pack glyph rather than nothing.
+ */
+export function ItemIcon({
+  def,
+  size = 24,
+  className,
+}: {
+  def: ItemDef | undefined;
+  size?: number;
+  className?: string;
+}) {
+  return <LineIcon paths={def?.icon.paths ?? PATHS.pack} size={size} className={className} />;
 }
 
 /** The faint icon an empty equipment slot shows. */

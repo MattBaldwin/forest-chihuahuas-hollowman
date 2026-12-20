@@ -19,11 +19,18 @@ import {
   type InputCommand,
   type MovementMode,
   type Phase,
+  type ProgressionState,
   type SessionLength,
   type SimEvent,
   type WorldSnapshot,
 } from '@fch/protocol';
-import { SessionPresetType, sessionPresetFor, type ContentRegistry } from '@fch/content';
+import {
+  ProgressionType,
+  SessionPresetType,
+  sessionPresetFor,
+  type ContentRegistry,
+  type Rarity,
+} from '@fch/content';
 import { createRng, type Seed } from '@fch/shared';
 import {
   TerrainQueries,
@@ -50,7 +57,11 @@ import type { IntentHandlers, IntentOutcome } from './intents';
 import { createInventoryActions } from './inventory/actions';
 import { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
 import { createInventory } from './inventory/inventory';
+import { DEFAULT_LIGHT, type LightConfig } from './light/config';
+import { createLightActions, lightLookup, type LightView } from './light/lights';
 import { PhaseClock, type PhaseClockState } from './phase/clock';
+import { createProgressionActions, type LightQuery } from './progression/actions';
+import type { ProgressionRules } from './progression/rules';
 import { createResourcePools } from './inventory/resources';
 import { DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { DEFAULT_CHARACTER, PhysicsWorld } from './physics/physics-world';
@@ -95,6 +106,7 @@ export interface SimOptions {
     equipment?: Partial<EquipmentConfig>;
     combat?: Partial<CombatConfig>;
     interaction?: Partial<InteractionConfig>;
+    light?: Partial<LightConfig>;
   };
   /**
    * The lobby's session length, which picks the multiplayer `session-preset` (default
@@ -114,6 +126,13 @@ export interface SimOptions {
    * tick does. Without it, `tickOnce()` takes no timings at all.
    */
   profiler?: SimProfiler;
+  /**
+   * Whether an entity stands in light, for the night XP bonus (#43). Defaults to the light
+   * model's own query (#32, `Sim.isInLight`); tests may override it.
+   */
+  isInLight?: LightQuery;
+  /** Override the content's `progression` (XP curve, rewards) for tests. */
+  progression?: ProgressionRules;
 }
 
 /**
@@ -206,6 +225,8 @@ export interface CombatantOptions {
   resist?: Partial<Record<DamageType, number>>;
   /** The hit capsule; a player-sized one if omitted. */
   hitbox?: { radius: number; height: number };
+  /** Tier for kill XP (#43; 1 = easiest). Omit for fighters that give no XP (training targets). */
+  xpTier?: number;
 }
 
 /** What a fighter is doing, for tests, tools and adapters. */
@@ -336,6 +357,38 @@ export interface Sim {
   getResourceNode(nodeId: number): ResourceNodeView | undefined;
   /** The player's interaction channel in progress, or undefined (tests, tools). */
   getInteraction(playerId: string): Channel | undefined;
+  /** A player's XP and level (#43), or undefined if not in the sim. */
+  getProgression(playerId: string): ProgressionState | undefined;
+  /**
+   * The player's whole progression as an `XP_CHANGED` event with source `SYNC`, addressed to
+   * them. Not emitted: adapters send it on join, reconnect or reload.
+   */
+  progressionSync(playerId: string): SimEvent | undefined;
+  /**
+   * XP hook for point-of-interest discovery (#43): the player reached `poiKey` (a stable id from
+   * worldgen). Awards XP the first time per player only. Returns the XP awarded.
+   */
+  discoverPoi(playerId: string, poiKey: string): number;
+  /** XP hook for recruitment (#43): the player recruited a chihuahua of `rarity`. */
+  awardRecruitment(playerId: string, rarity: Rarity): number;
+  /** XP hook for camp upgrades (#43): the shared camp reached `tier`; every player gains XP. */
+  awardCampUpgrade(tier: number): number;
+  /** An entity's light (#32), or undefined if it has none. */
+  getLight(entityId: EntityId): LightView | undefined;
+  /**
+   * Give an entity a light of kind `sourceId` (a `light` content id), replacing any it had
+   * (server side: the campfire, a placed lantern). Throws for an unknown id.
+   */
+  attachLight(entityId: EntityId, sourceId: string): void;
+  /** The light level (0–1) at a point (#32): the sky's for the phase plus every lit source. */
+  lightLevelAt(position: { x: number; y: number; z: number }): number;
+  /** Whether an entity stands in light (#32; its own flashlight beam does not count). */
+  isInLight(entityId: EntityId): boolean;
+  /**
+   * The player's light as a `LIGHT_CHANGED` event with reason `SYNC`, addressed to them (charge
+   * for the HUD). Not emitted: adapters send it on join, reconnect or reload.
+   */
+  lightSync(playerId: string): SimEvent | undefined;
   /** Free the physics world. The sim must not be used afterwards. */
   dispose(): void;
 }
@@ -384,6 +437,8 @@ export function createSim(options: SimOptions): Sim {
     DamageResistance,
     Combat,
     Hitbox,
+    c.Progression,
+    c.LightSource,
   ];
   const world: SimWorld = createWorld({ c });
   const events = new EventBus();
@@ -433,6 +488,18 @@ export function createSim(options: SimOptions): Sim {
   const inputQueues = new Map<number, InputCommand[]>();
   let tick = 0;
   let nextInstanceId = 1;
+  const lightConfig: LightConfig = { ...DEFAULT_LIGHT, ...options.config?.light };
+  const lights = lightLookup(content);
+  const light = createLightActions({
+    world,
+    c,
+    events,
+    tick: () => tick,
+    phase: () => clock.state.phase,
+    lights,
+    config: lightConfig,
+    ticksPerSecond: SERVER_TICK_HZ,
+  });
   const inventory = createInventoryActions({
     world,
     c,
@@ -440,8 +507,19 @@ export function createSim(options: SimOptions): Sim {
     tick: () => tick,
     content,
     items: itemLookup(content),
-    pools: createResourcePools(c),
+    pools: { ...createResourcePools(c), LIGHT_CHARGE: light.chargePool },
     nextInstanceId: () => nextInstanceId++,
+  });
+  const progressionDef = content.all(ProgressionType)[0];
+  const progressionRules = options.progression ?? progressionDef;
+  if (!progressionRules) throw new Error('createSim: the content has no progression');
+  const progression = createProgressionActions({
+    c,
+    events,
+    tick: () => tick,
+    rules: progressionRules,
+    isInLight: options.isInLight ?? light.isInLight,
+    levelChanged: (eid) => equipment.refreshStats(eid),
   });
   const equipment = createEquipmentActions({
     c,
@@ -452,6 +530,7 @@ export function createSim(options: SimOptions): Sim {
     statRules: config.equipment.statRules,
     nextInstanceId: () => nextInstanceId++,
     inventoryChanged: (eid, reason) => inventory.announce(eid, reason),
+    modifierSources: [(eid) => progression.perks(eid)],
   });
   const interactions = createInteractions({
     c,
@@ -484,6 +563,7 @@ export function createSim(options: SimOptions): Sim {
     ...inventory.intents,
     ...equipment.intents,
     ...interactions.intents,
+    ...light.intents,
   };
   let accumulator = 0;
   const profiler = options.profiler;
@@ -504,6 +584,7 @@ export function createSim(options: SimOptions): Sim {
       weapons,
       clock,
       interactions,
+      progression,
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
@@ -552,6 +633,8 @@ export function createSim(options: SimOptions): Sim {
       };
       const visible = equipment.visible(eid);
       if (visible) state.player.equipment = visible;
+      const carried = light.state(eid);
+      if (carried) state.player.light = carried;
     }
     const fight = Combat.state[eid];
     if (fight && Health.current[eid] !== undefined) {
@@ -677,7 +760,9 @@ export function createSim(options: SimOptions): Sim {
       Stamina.sinceDrain[eid] = 0;
       Stamina.exhausted[eid] = false;
       Inventory.state[eid] = createInventory(config.inventory.playerSlots);
+      progression.init(eid);
       equipment.init(eid);
+      if (lights.has(lightConfig.playerLight)) light.attach(eid, lightConfig.playerLight);
       initFighter(eid, PLAYER_FACTION, config.combat.playerHealthMax);
       Transform.yaw[eid] = 0;
       setVec3(Velocity, eid, 0, 0, 0);
@@ -853,6 +938,7 @@ export function createSim(options: SimOptions): Sim {
       CombatProfile.stats[eid] = stats;
       CombatProfile.moveset[eid] = o.moveset ?? config.combat.unarmedMoveset;
       CombatProfile.attackSpeed[eid] = stats.ATTACK_SPEED;
+      CombatProfile.xpTier[eid] = o.xpTier;
       CombatControl.buttons[eid] = 0;
       CombatControl.moveX[eid] = 0;
       CombatControl.moveY[eid] = 0;
@@ -905,6 +991,45 @@ export function createSim(options: SimOptions): Sim {
         phase: combatPhase(fight),
         faction: Combat.faction[eid] as string,
       };
+    },
+
+    getProgression(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : progression.get(eid);
+    },
+
+    progressionSync(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : progression.sync(eid);
+    },
+
+    discoverPoi(playerId, poiKey) {
+      const eid = players.get(playerId);
+      return eid === undefined ? 0 : progression.discoverPoi(eid, poiKey);
+    },
+
+    awardRecruitment(playerId, rarity) {
+      const eid = players.get(playerId);
+      return eid === undefined ? 0 : progression.awardRecruitment(eid, rarity);
+    },
+
+    awardCampUpgrade(tier) {
+      return progression.awardCampUpgrade([...players.values()], tier);
+    },
+
+    getLight: (eid) => light.get(eid),
+
+    attachLight(eid, sourceId) {
+      if (!hasComponent(world, eid, Kind)) throw new Error(`No entity ${eid}`);
+      light.attach(eid, sourceId);
+    },
+
+    lightLevelAt: (position) => light.levelAt(position),
+    isInLight: (eid) => light.isInLight(eid),
+
+    lightSync(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : light.sync(eid);
     },
 
     snapshot() {

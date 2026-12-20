@@ -42,6 +42,12 @@ export interface IntentPayloads {
   SPLIT_STACK: { itemInstanceId: number; count: number; toSlot?: number };
   /** Inventory: use one unit of a stack (eat, drink, load a battery). */
   USE_ITEM: { itemInstanceId: number };
+  /**
+   * Light (#32): switch the player's own light (their flashlight) on or off. Without `on` it
+   * toggles. Fails with `NO_LIGHT`, `NOT_TOGGLEABLE`, `NO_CHARGE` (switching on an empty one) or
+   * `TOO_SOON` (switched again within the sim's short switch cooldown).
+   */
+  TOGGLE_FLASHLIGHT: { on?: boolean };
 }
 
 export type IntentType = keyof IntentPayloads;

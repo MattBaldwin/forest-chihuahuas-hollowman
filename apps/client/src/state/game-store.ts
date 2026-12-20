@@ -16,7 +16,9 @@ import type {
   InventoryState,
   LobbyState,
   Phase,
+  ProgressionState,
   SimEvent,
+  XpSource,
 } from '@fch/protocol';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
@@ -52,10 +54,27 @@ export interface ClientGameState {
   inventory: InventoryState | null;
   equipment: EquipmentState | null;
   stats: CharacterStatsState | null;
+  /**
+   * The local player's XP and level (#43) from the authority's private `XP_CHANGED`, or null
+   * before the first sync.
+   */
+  progression: ProgressionState | null;
+  /** The newest XP award (not a sync), for the HUD's gain and level-up feedback. */
+  lastXpGain: XpGainView | null;
   /** The newest refused intent (`INTENT_RESULT` with `ok: false`), for UI feedback. */
   lastRefusal: IntentResultMessage | null;
   /** Single player only: the authority is paused (the inventory is open). */
   paused: boolean;
+}
+
+/** One XP award as the HUD shows it; `seq` rises with every award so repeats still animate. */
+export interface XpGainView {
+  seq: number;
+  source: XpSource;
+  gained: number;
+  multiplier: number;
+  levelsGained: number;
+  level: number;
 }
 
 /** Controls a session offers the UI besides intents. */
@@ -114,6 +133,8 @@ export const INITIAL_GAME_STATE: ClientGameState = {
   inventory: null,
   equipment: null,
   stats: null,
+  progression: null,
+  lastXpGain: null,
   lastRefusal: null,
   paused: false,
 };
@@ -182,8 +203,9 @@ export function onGameEvents(listener: (events: readonly SimEvent[]) => void): (
 }
 
 /**
- * Transport layer: append domain events for the UI. The local player's own inventory and
- * equipment events also replace the `inventory`, `equipment` and `stats` slices.
+ * Transport layer: append domain events for the UI. The local player's own inventory,
+ * equipment and XP events also replace the `inventory`, `equipment`, `stats` and `progression`
+ * slices.
  */
 export function publishEvents(events: readonly SimEvent[]): void {
   if (events.length === 0) return;
@@ -208,6 +230,19 @@ function publishToStore(events: readonly SimEvent[]): void {
       else if (e.type === 'EQUIPMENT_CHANGED') {
         patch.equipment = e.equipment;
         patch.stats = e.stats;
+      } else if (e.type === 'XP_CHANGED') {
+        patch.progression = e.progression;
+        if (e.source !== 'SYNC') {
+          const seq = (patch.lastXpGain ?? s.lastXpGain)?.seq ?? 0;
+          patch.lastXpGain = {
+            seq: seq + 1,
+            source: e.source,
+            gained: e.gained,
+            multiplier: e.multiplier,
+            levelsGained: e.levelsGained,
+            level: e.progression.level,
+          };
+        }
       }
     }
     return patch;

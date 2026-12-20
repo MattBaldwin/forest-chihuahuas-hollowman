@@ -199,7 +199,9 @@ describe('sim physics integration', () => {
       'character-motor',
       'physics-step',
       'combat-hits',
+      'light',
       'interaction',
+      'xp-awards',
     ]);
     sim.removePlayer('p');
     expect(sim.physics.hasCharacter(eid)).toBe(false);

@@ -164,3 +164,32 @@ export {
   type ResourceNodes,
 } from './gathering/resource-nodes';
 export { createWorldItemPickup } from './gathering/world-items';
+export {
+  NO_LIGHT,
+  createProgressionActions,
+  type LightQuery,
+  type ProgressionActions,
+  type ProgressionDeps,
+} from './progression/actions';
+export {
+  campUpgradeXp,
+  killMultiplier,
+  killXp,
+  levelForXp,
+  perksForLevel,
+  poiXp,
+  progressionFor,
+  recruitmentXp,
+  type KillCircumstances,
+  type ProgressionRules,
+} from './progression/rules';
+export { DEFAULT_LIGHT, type LightConfig } from './light/config';
+export {
+  drainLight,
+  isLit,
+  lightFrom,
+  lightLookup,
+  switchLight,
+  type LightActions,
+  type LightView,
+} from './light/lights';

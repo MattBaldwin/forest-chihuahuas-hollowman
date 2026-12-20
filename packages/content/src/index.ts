@@ -117,6 +117,7 @@ export { default as PoiType, type PoiDef } from './types/poi';
 export { default as LandmarkType, type LandmarkDef } from './types/landmark';
 export * from './schema/scenery';
 export * from './schema/placement';
+export * from './schema/icon';
 export { worldContent, type WorldContent } from './world-content';
 export {
   default as SessionPresetType,
@@ -138,3 +139,12 @@ export {
   type ResourceNodeDef,
   type ResourceNodeForm,
 } from './types/resource-node';
+export {
+  default as ProgressionType,
+  LevelDef,
+  MAX_ENEMY_TIER,
+  MAX_LEVEL,
+  checkProgressions,
+  type ProgressionDef,
+} from './types/progression';
+export { default as LightType, LightFuel, MAX_LIGHT_RADIUS, type LightDef } from './types/light';

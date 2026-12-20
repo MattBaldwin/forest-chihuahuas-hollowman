@@ -534,6 +534,38 @@ describe('reconnection', () => {
       });
   });
 
+  it('sends XP privately, level-ups to everyone, and the XP sync on reconnect (#43)', async () => {
+    const { room: hostRoom, guest, id, sim } = await gameWithGuest();
+    const seen = (room: ClientRoom) => {
+      const events: SimEvent[] = [];
+      room.onMessage('EVENTS', (m: EventsMessage) => events.push(...m.events));
+      return events;
+    };
+    const hostSaw = seen(hostRoom);
+    const guestSaw = seen(guest.room);
+    sim.awardRecruitment(id, 'LEGENDARY'); // 350 XP: level 1 → 4
+    await expect
+      .poll(() => guestSaw.find((e) => e.type === 'XP_CHANGED' && e.source !== 'SYNC'))
+      .toMatchObject({ audience: id, source: 'RECRUITMENT', levelsGained: 3 });
+    await expect
+      .poll(() => hostSaw.find((e) => e.type === 'PLAYER_LEVELED_UP'))
+      .toMatchObject({ playerId: id, level: 4 });
+    // The guest's private XP never reaches the host.
+    expect(hostSaw.filter((e) => e.type === 'XP_CHANGED' && e.audience === id)).toEqual([]);
+
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    const room = await new Client(base).reconnect(token);
+    open.push(room);
+    const reloadSaw = seen(room);
+    await nextWelcome(room);
+    await expect
+      .poll(() => reloadSaw.find((e) => e.type === 'XP_CHANGED' && e.source === 'SYNC'))
+      .toMatchObject({ audience: id, progression: sim.getProgression(id) });
+  });
+
   it("keeps the dropped player's seat, so the room stays full", async () => {
     const { code, guest, id, sim } = await gameWithGuest();
     for (let i = 2; i < MAX_PLAYERS; i++) {

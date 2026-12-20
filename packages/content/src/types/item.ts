@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
 import { AssetRef, LocalizableText, Rarity } from '../schema/primitives';
 import { ref } from '../schema/refs';
+import { LineIcon } from '../schema/icon';
 
 /*
  * Items: everything players find, craft, carry and equip (bible → Gear progression).
@@ -239,8 +240,13 @@ const ItemType = defineContentType(
     toolKinds: z.array(ToolKind).default([]),
     /** What using it does; omit if it cannot be used. */
     use: ItemUse.optional(),
-    /** World model / icon, from the asset manifest. */
+    /** World model, from the asset manifest. */
     asset: AssetRef,
+    /**
+     * The item's own line icon in the inventory and HUD (#194). Required: an item without an
+     * icon fails validation. Items share an icon only when they are variants of each other.
+     */
+    icon: LineIcon,
   }),
   { check: checkItems },
 );

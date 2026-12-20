@@ -152,6 +152,11 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | I                 | Open or close the inventory                       |
 | Esc               | Release the pointer                               |
 
+The flashlight runs on batteries: switched on, one battery lasts about 400 seconds, and an empty
+flashlight goes off until you **use** a Flashlight Battery from the pack and switch it on again.
+The sim decides who stands in light (the night XP bonus reads it); your own beam lights what you
+point it at, not you.
+
 ### Gathering
 
 Wood piles, fallen logs, stones, reeds, scrap and bone piles are scattered through the forest,
@@ -246,6 +251,16 @@ longer days (`packages/content/src/defs/session-preset/`, ADR 0036):
 
 With the dev server running, `pnpm --filter @fch/client phase:shots` captures every phase into
 `docs/screenshots/day-night/` (the game part waits for single player's real clock, about 18 min).
+
+### XP and levels
+
+Players earn XP for kills (more for tougher enemies, ×1.5 at night outside the firelight), for
+reaching a place for the first time, for recruiting chihuahuas and when the camp is upgraded. Each
+level, up to 20, adds stats automatically: max stamina every level, then damage or armour, and a
+little move speed every fifth level. The HUD shows your level and XP bar bottom left, the XP each
+award gave, and a short card on level-up. The curve and every reward are content
+(`packages/content/src/defs/progression/player.ts`, ADR 0039). With the dev server running,
+`pnpm --filter @fch/client xp:shots` captures the HUD into `docs/screenshots/xp/`.
 
 ### Playing multiplayer locally
 
