@@ -225,9 +225,8 @@ function refinePass(mesh: RefineMesh, opts: RefineOptions, minLen: number): Refi
       continue;
     }
     // Rotate so the pattern is canonical: one split → edge 0; two splits → edges 0 and 1.
-    let r = 0;
-    if (count === 1) r = split.indexOf(true);
-    else r = split.indexOf(false) === 0 ? 1 : split.indexOf(false) === 1 ? 2 : 0;
+    const unsplit = split.indexOf(false);
+    const r = count === 1 ? split.indexOf(true) : unsplit === 0 ? 1 : unsplit === 1 ? 2 : 0;
     const [a, b, c] = [v[r]!, v[(r + 1) % 3]!, v[(r + 2) % 3]!];
     const [m0, m1] = [m[r]!, m[(r + 1) % 3]!];
     if (count === 1) {
@@ -308,7 +307,7 @@ export function autoSmooth(mesh: RefineMesh, creaseAngle = DEFAULT_REFINE.crease
       const sum: Vec3 = [0, 0, 0];
       for (const f of around.get(v)!) {
         if (dot(faceN[f]!, faceN[t]!) < cosCrease) continue;
-        for (let a = 0; a < 3; a++) sum[a] += faceA[f]![a]!;
+        for (let a = 0; a < 3; a++) sum[a] = sum[a]! + faceA[f]![a]!;
       }
       const nrm = norm(sum);
       const key = `${v}:${nrm.map((x) => Math.round(x * 1000)).join(',')}`;

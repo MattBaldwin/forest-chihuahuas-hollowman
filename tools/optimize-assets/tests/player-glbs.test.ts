@@ -27,7 +27,9 @@ describe('shipped player bodies', () => {
           .map((p) => p.getMaterial()?.getName());
         // Hair and beards carry a second primitive of alpha-tested strand shells (issue #151);
         // the close crop and stubble are a single layer.
-        const shell = { Hair: 'HairShell', FacialHair: 'FacialHairShell', Stubble: undefined }[slot];
+        const shell = { Hair: 'HairShell', FacialHair: 'FacialHairShell', Stubble: undefined }[
+          slot
+        ];
         const flat = name === 'Hair_BUZZ' || !shell;
         expect(materials, name).toEqual(flat ? [slot] : [slot, shell]);
       }
@@ -59,7 +61,11 @@ describe('shipped player bodies', () => {
         .filter((n) => n.getSkin() && n.getMesh())
         .reduce(
           (sum, n) =>
-            sum + n.getMesh()!.listPrimitives().reduce((s, p) => s + p.getIndices()!.getCount() / 3, 0),
+            sum +
+            n
+              .getMesh()!
+              .listPrimitives()
+              .reduce((s, p) => s + p.getIndices()!.getCount() / 3, 0),
           0,
         );
       const hair = Math.max(
@@ -68,7 +74,10 @@ describe('shipped player bodies', () => {
       const facial = Math.max(
         ...PIECES.filter((p) => p.slot !== 'Hair').map((p) => triangles(doc, p.name)),
       );
-      const scalp = doc.getRoot().listNodes().some((n) => n.getName() === 'Scalp')
+      const scalp = doc
+        .getRoot()
+        .listNodes()
+        .some((n) => n.getName() === 'Scalp')
         ? triangles(doc, 'Scalp')
         : 0;
       // Smoothed, not a low-poly block (owner bar), and within the per-character budget.

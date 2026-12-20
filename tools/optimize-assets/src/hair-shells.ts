@@ -112,7 +112,7 @@ export function shellStack(piece: TexturedPiece, layers: number, thickness: numb
   const sums = new Map<string, Vec3>();
   for (let i = 0; i < count; i++) {
     const s = sums.get(key(i)) ?? [0, 0, 0];
-    for (let a = 0; a < 3; a++) s[a] += piece.normals[i * 3 + a]!;
+    for (let a = 0; a < 3; a++) s[a] = s[a]! + piece.normals[i * 3 + a]!;
     sums.set(key(i), s);
   }
   const positions = new Float32Array(count * 3 * layers);
