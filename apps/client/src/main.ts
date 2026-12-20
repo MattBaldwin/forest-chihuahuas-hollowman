@@ -60,6 +60,12 @@ async function boot(): Promise<void> {
     await startPortraits(root);
     return;
   }
+  // Dev-only item icon studio (#194): `scripts/item-icons/render.ts` renders the icon atlas here.
+  if (import.meta.env.DEV && location.pathname.replace(/\/+$/, '') === '/item-icons') {
+    const { startItemIconPage } = await import('./items/icons/render-page');
+    await startItemIconPage(root);
+    return;
+  }
   const params = new URLSearchParams(location.search);
   const settings = loadSettings();
   // Off (and free) until the overlay or the benchmark turns it on (#156). GPU memory is counted
@@ -208,6 +214,7 @@ async function boot(): Promise<void> {
     warmSimWorker();
     warmWorldWorker();
     void preloadFonts();
+    void import('./items/icons/atlas').then((icons) => icons.preloadItemIcons());
     void import('@fch/sim').then((sim) => sim.initSim({ wasm: rapierModule() }));
     void import('./net/worker-transport');
     void import('./scenes/game-scene');

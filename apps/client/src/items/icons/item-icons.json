@@ -1,0 +1,72 @@
+{
+  "cell": 256,
+  "columns": 8,
+  "width": 2048,
+  "height": 512,
+  "icons": {
+    "models/items/bone": {
+      "index": 0,
+      "hash": "abb2cdcffec72982"
+    },
+    "models/items/camp-jacket": {
+      "index": 1,
+      "hash": "c604d68a72e143af"
+    },
+    "models/items/cloth": {
+      "index": 2,
+      "hash": "fc4057c2b9283e90"
+    },
+    "models/items/fiber": {
+      "index": 3,
+      "hash": "2318b2c0fe87d21f"
+    },
+    "models/items/flashlight-battery": {
+      "index": 4,
+      "hash": "fa34741b9a3e9faa"
+    },
+    "models/items/hiking-boots": {
+      "index": 5,
+      "hash": "4c1363a4d4b22a0a"
+    },
+    "models/items/lucky-acorn": {
+      "index": 6,
+      "hash": "c91a9f7c83910004"
+    },
+    "models/items/marshmallow": {
+      "index": 7,
+      "hash": "4fd3a69875eb0332"
+    },
+    "models/items/rock": {
+      "index": 8,
+      "hash": "f07ed7e700d01fd2"
+    },
+    "models/items/scrap-metal": {
+      "index": 9,
+      "hash": "0682f4ba2e524a34"
+    },
+    "models/items/splitting-maul": {
+      "index": 10,
+      "hash": "e1082f425321c99d"
+    },
+    "models/items/stick": {
+      "index": 11,
+      "hash": "76d62210272c5c58"
+    },
+    "models/items/stone": {
+      "index": 12,
+      "hash": "6a50a6645993dacb"
+    },
+    "models/items/torch": {
+      "index": 13,
+      "hash": "ca5d48ca81990d11"
+    },
+    "models/items/wood": {
+      "index": 14,
+      "hash": "94ca675b814ad19d"
+    },
+    "models/items/work-gloves": {
+      "index": 15,
+      "hash": "cc428d46626922ad"
+    }
+  }
+}

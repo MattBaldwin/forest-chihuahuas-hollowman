@@ -338,6 +338,11 @@
   color: var(--color-ink);
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 60%));
 }
+/* A rendered icon (ADR 0047) grows with its cell: large on desktop, never under 40 px on a phone. */
+.itemIcon[data-icon='rendered'] {
+  width: clamp(40px, 62%, 88px);
+  filter: none;
+}
 .itemName {
   max-width: 100%;
   overflow: hidden;

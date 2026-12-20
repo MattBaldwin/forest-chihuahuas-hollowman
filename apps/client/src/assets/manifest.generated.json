@@ -305,6 +305,156 @@
       "bundle": "core",
       "kind": "ktx2",
       "bytes": 272979
+    },
+    "models/items/hiking-boots": {
+      "url": "/assets/items/models/items/hiking-boots.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 114968
+    },
+    "models/items/rock": {
+      "url": "/assets/items/models/items/rock.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 441264
+    },
+    "models/items/scrap-metal": {
+      "url": "/assets/items/models/items/scrap-metal.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 457972
+    },
+    "models/items/splitting-maul": {
+      "url": "/assets/items/models/items/splitting-maul.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 450484
+    },
+    "models/items/stick": {
+      "url": "/assets/items/models/items/stick.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 528940
+    },
+    "models/items/stone": {
+      "url": "/assets/items/models/items/stone.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 454536
+    },
+    "models/items/work-gloves": {
+      "url": "/assets/items/models/items/work-gloves.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 64656
+    },
+    "textures/props/item-bark-diff": {
+      "url": "/assets/items/textures/props/item-bark-diff.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 66920
+    },
+    "textures/props/item-bark-nor": {
+      "url": "/assets/items/textures/props/item-bark-nor.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 332598
+    },
+    "textures/props/item-bark-rough": {
+      "url": "/assets/items/textures/props/item-bark-rough.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 54034
+    },
+    "textures/props/item-bone-diff": {
+      "url": "/assets/items/textures/props/item-bone-diff.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 59485
+    },
+    "textures/props/item-bone-nor": {
+      "url": "/assets/items/textures/props/item-bone-nor.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 182388
+    },
+    "textures/props/item-bone-rough": {
+      "url": "/assets/items/textures/props/item-bone-rough.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 59172
+    },
+    "textures/props/item-canvas-diff": {
+      "url": "/assets/items/textures/props/item-canvas-diff.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 55919
+    },
+    "textures/props/item-canvas-nor": {
+      "url": "/assets/items/textures/props/item-canvas-nor.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 249996
+    },
+    "textures/props/item-canvas-rough": {
+      "url": "/assets/items/textures/props/item-canvas-rough.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 53971
+    },
+    "textures/props/item-leather-diff": {
+      "url": "/assets/items/textures/props/item-leather-diff.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 57456
+    },
+    "textures/props/item-leather-nor": {
+      "url": "/assets/items/textures/props/item-leather-nor.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 199574
+    },
+    "textures/props/item-leather-rough": {
+      "url": "/assets/items/textures/props/item-leather-rough.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 60096
+    },
+    "textures/props/item-rust-diff": {
+      "url": "/assets/items/textures/props/item-rust-diff.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 57359
+    },
+    "textures/props/item-rust-nor": {
+      "url": "/assets/items/textures/props/item-rust-nor.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 206395
+    },
+    "textures/props/item-rust-rough": {
+      "url": "/assets/items/textures/props/item-rust-rough.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 54049
+    },
+    "textures/props/item-split-wood-diff": {
+      "url": "/assets/items/textures/props/item-split-wood-diff.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 61314
+    },
+    "textures/props/item-split-wood-nor": {
+      "url": "/assets/items/textures/props/item-split-wood-nor.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 295716
+    },
+    "textures/props/item-split-wood-rough": {
+      "url": "/assets/items/textures/props/item-split-wood-rough.ktx2",
+      "bundle": "items",
+      "kind": "ktx2",
+      "bytes": 40606
     }
   },
   "bundles": {
@@ -362,6 +512,33 @@
       "textures/props/rock-boulder-nor",
       "textures/props/rock-boulder-rough",
       "textures/skin-detail"
+    ],
+    "items": [
+      "models/items/hiking-boots",
+      "models/items/rock",
+      "models/items/scrap-metal",
+      "models/items/splitting-maul",
+      "models/items/stick",
+      "models/items/stone",
+      "models/items/work-gloves",
+      "textures/props/item-bark-diff",
+      "textures/props/item-bark-nor",
+      "textures/props/item-bark-rough",
+      "textures/props/item-bone-diff",
+      "textures/props/item-bone-nor",
+      "textures/props/item-bone-rough",
+      "textures/props/item-canvas-diff",
+      "textures/props/item-canvas-nor",
+      "textures/props/item-canvas-rough",
+      "textures/props/item-leather-diff",
+      "textures/props/item-leather-nor",
+      "textures/props/item-leather-rough",
+      "textures/props/item-rust-diff",
+      "textures/props/item-rust-nor",
+      "textures/props/item-rust-rough",
+      "textures/props/item-split-wood-diff",
+      "textures/props/item-split-wood-nor",
+      "textures/props/item-split-wood-rough"
     ]
   }
 }
