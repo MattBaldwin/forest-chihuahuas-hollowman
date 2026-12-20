@@ -275,7 +275,7 @@ port 2567 on the page's host, and a production build uses `/ws` on its own origi
 the deployed site is set up (see [Deployment](#deployment) and `.env.example`). If hosting or joining fails, the menu shows why: invalid code, full
 game, late join closed, version mismatch or server unreachable.
 
-**Chat and pings** (multiplayer only; ADR 0038). Chat works in the lobby (a panel) and in game
+**Chat and pings** (multiplayer only; ADR 0043). Chat works in the lobby (a panel) and in game
 (Enter or T, or the **Chat** button; a compact log at the bottom right that fades when idle).
 Messages are plain text up to 140 characters. **G** opens the ping picker under the crosshair;
 **1** danger, **2** loot, **3** go here places a marker where the crosshair meets the ground. On a

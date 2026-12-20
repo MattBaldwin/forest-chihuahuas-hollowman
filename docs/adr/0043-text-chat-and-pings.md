@@ -1,4 +1,4 @@
-# ADR 0038: Text chat and world pings
+# ADR 0043: Text chat and world pings
 
 - Status: accepted
 - Issue: #87
