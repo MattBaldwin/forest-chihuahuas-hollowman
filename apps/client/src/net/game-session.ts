@@ -19,6 +19,7 @@ import {
   publishIntentResult,
   resetGameState,
 } from '../state/game-store';
+import { applyCommsEvents, applyCommsResult, resetComms } from '../comms/comms-store';
 import { EntityMirror, type MirrorChanges } from './entity-mirror';
 import { InputSender } from './input-sender';
 import { LocalPrediction, motionFromEntity, type PredictorLike } from './local-prediction';
@@ -81,17 +82,22 @@ export class GameSession {
 
   /** Connect and start mirroring. Rejects with a `TransportError`. */
   async start(): Promise<WelcomeMessage> {
+    resetComms();
     // Subscribe first: a transport may deliver the first snapshot before connect() resolves.
     this.unsubscribe.push(
       this.transport.onSnapshot((m) => this.receiveSnapshot(m)),
       this.transport.onEvent((m) => {
         this.receiveEvents(m.events);
         publishEvents(m.events);
+        applyCommsEvents(m.events);
         for (const listener of this.eventListeners) listener(m.events);
       }),
       this.transport.onConnectionChange((c) => this.connectionChanged(c)),
       this.transport.onLobby((m) => publishGameState({ lobby: m.lobby })),
-      this.transport.onIntentResult((m) => publishIntentResult(m)),
+      this.transport.onIntentResult((m) => {
+        publishIntentResult(m);
+        applyCommsResult(m);
+      }),
     );
     const welcome = await this.transport.connect();
     this.welcomeMessage = welcome;
@@ -221,6 +227,7 @@ export class GameSession {
     bindSessionControls(null);
     this.pausedNow = false;
     resetGameState();
+    resetComms();
     this.mirror.clear();
   }
 

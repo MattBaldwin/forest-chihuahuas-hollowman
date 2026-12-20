@@ -19,7 +19,10 @@
     "lighting:shots": "tsx scripts/lighting-shots.ts",
     "streaming:shots": "tsx scripts/streaming-shots.ts",
     "phase:shots": "tsx scripts/phase-shots.ts",
+    "gathering:shots": "tsx scripts/gathering-shots.ts",
+    "comms:shots": "tsx scripts/comms-shots.ts",
     "xp:shots": "tsx scripts/xp-shots.ts",
+    "inventory-icons:shots": "tsx scripts/inventory-icon-shots.ts",
     "combat:shots": "tsx scripts/combat-shots.ts",
     "flashlight:clip": "tsx scripts/flashlight-clip.ts",
     "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts"

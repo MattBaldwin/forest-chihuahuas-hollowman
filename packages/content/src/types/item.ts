@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
 import { AssetRef, LocalizableText, Rarity } from '../schema/primitives';
 import { ref } from '../schema/refs';
+import { LineIcon } from '../schema/icon';
 
 /*
  * Items: everything players find, craft, carry and equip (bible → Gear progression).
@@ -110,6 +111,14 @@ export const StatModifier = z.object({
   value: z.number().finite(),
 });
 export type StatModifier = z.infer<typeof StatModifier>;
+
+/**
+ * What a held tool is good for (#34). A resource node may need one of these in the main hand,
+ * or gather faster with it. Extend by appending values.
+ */
+export const TOOL_KINDS = ['CHOPPING', 'PRYING', 'DIGGING'] as const;
+export const ToolKind = z.enum(TOOL_KINDS);
+export type ToolKind = z.infer<typeof ToolKind>;
 
 /** Pools a used item can refill. The sim applies a pool only to wearers that have it. */
 export const RESTORABLE_RESOURCES = ['HEALTH', 'STAMINA', 'LIGHT_CHARGE'] as const;
@@ -227,10 +236,17 @@ const ItemType = defineContentType(
      * fights: they use the sim's unarmed moveset, with the item's stats.
      */
     moveset: ref('moveset').optional(),
+    /** Tool kinds it serves as while held in the main hand (#34). */
+    toolKinds: z.array(ToolKind).default([]),
     /** What using it does; omit if it cannot be used. */
     use: ItemUse.optional(),
-    /** World model / icon, from the asset manifest. */
+    /** World model, from the asset manifest. */
     asset: AssetRef,
+    /**
+     * The item's own line icon in the inventory and HUD (#194). Required: an item without an
+     * icon fails validation. Items share an icon only when they are variants of each other.
+     */
+    icon: LineIcon,
   }),
   { check: checkItems },
 );

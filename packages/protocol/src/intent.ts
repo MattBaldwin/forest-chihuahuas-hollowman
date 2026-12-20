@@ -24,7 +24,11 @@ export interface IntentPayloads {
   DROP_ITEM: { itemInstanceId: number; count: number };
   /** Text chat (bible: text chat and pings only). */
   CHAT: { text: string };
-  PING: { x: number; y: number; z: number };
+  /**
+   * Place a world marker at a point (#87). `pingType` is a `ping-type` content id; without it the
+   * content's default type. The server checks the type and that the point is in range.
+   */
+  PING: { x: number; y: number; z: number; pingType?: string };
   /** Lobby: mark this player ready or not. */
   SET_READY: { ready: boolean };
   /** Lobby, host only: change some of the game settings. */
@@ -42,6 +46,12 @@ export interface IntentPayloads {
   SPLIT_STACK: { itemInstanceId: number; count: number; toSlot?: number };
   /** Inventory: use one unit of a stack (eat, drink, load a battery). */
   USE_ITEM: { itemInstanceId: number };
+  /**
+   * Light (#32): switch the player's own light (their flashlight) on or off. Without `on` it
+   * toggles. Fails with `NO_LIGHT`, `NOT_TOGGLEABLE`, `NO_CHARGE` (switching on an empty one) or
+   * `TOO_SOON` (switched again within the sim's short switch cooldown).
+   */
+  TOGGLE_FLASHLIGHT: { on?: boolean };
 }
 
 export type IntentType = keyof IntentPayloads;

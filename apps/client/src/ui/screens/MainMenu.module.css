@@ -78,6 +78,11 @@
   letter-spacing: 0.06em;
   color: var(--color-flame);
 }
+/* With a panel open the menu can outgrow the screen: the tagline follows it instead of overlapping. */
+.warningInFlow {
+  position: static;
+  margin-top: var(--space-5);
+}
 .notice {
   display: flex;
   align-items: center;

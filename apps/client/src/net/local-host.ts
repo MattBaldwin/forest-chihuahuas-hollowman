@@ -22,7 +22,7 @@ import type {
   TickProfiler as TickProfilerClass,
   TickTimingSummary,
 } from '@fch/sim';
-import type { WorldData } from '@fch/worldgen';
+import { sampleHeightmap, type WorldData } from '@fch/worldgen';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
 import { SPAR_FACTION, SPAR_TEEN_ID, sparButtons, sparSpawns, type SparRole } from './sparring';
@@ -49,6 +49,11 @@ export interface LocalGameOptions {
    * screen (#36) needs some to test and review.
    */
   starterKit?: readonly { itemId: string; count: number }[];
+  /**
+   * Start the local player just in front of (and facing) the nearest resource node of this
+   * kind (#34). Test and preview builds only (`?spawn=`, see `create-transport.ts`).
+   */
+  spawnNear?: string;
   /**
    * The sparring ground (`?spar=1`, dev and test builds only; see `sparring.ts`): scripted
    * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
@@ -140,6 +145,7 @@ export class LocalGameHost {
       displayName,
       ...(appearance ? { appearance } : {}),
     });
+    if (this.options.spawnNear && world) spawnNear(sim, world, this.options.spawnNear);
     for (const { itemId, count } of this.options.starterKit ?? []) {
       sim.giveItem(LOCAL_PLAYER_ID, itemId, count);
     }
@@ -168,6 +174,7 @@ export class LocalGameHost {
       sim.phaseSync(),
       sim.inventorySync(LOCAL_PLAYER_ID),
       sim.equipmentSync(LOCAL_PLAYER_ID),
+      sim.resourceNodeSync(),
       sim.progressionSync(LOCAL_PLAYER_ID),
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
@@ -328,4 +335,85 @@ export class LocalGameHost {
     const events = eventsFor(sim.events.drain(), LOCAL_PLAYER_ID);
     if (events.length > 0) this.send({ type: 'EVENTS', events });
   }
+}
+
+/** How far to the right of straight ahead a test spawn puts its node (radians). */
+const SPAWN_ANGLE = 0.55;
+/** How far out on the −Z side a test spawn looks for its node first (m). */
+const SPAWN_CAMP_CLEARANCE = 45;
+/** …but no further than this from the camp, where the light and the ground are kinder (m). */
+const SPAWN_MAX_RANGE = 130;
+
+/** Put the local player in front of a node of `kind` near the camp, facing it (−Z). */
+function spawnNear(sim: Sim, world: WorldData, kind: string): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  // The world's own heightmap: far from camp the physics ground may not be loaded yet.
+  const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
+  // Trunks, boulders and sites, to keep the player and the camera behind them in the open.
+  const solids: { x: number; z: number; r: number }[] = world.blockers.map((b) => ({
+    x: b.x,
+    z: b.z,
+    r: b.radius,
+  }));
+  for (const site of [...world.pois, ...world.landmarks]) {
+    solids.push({ x: site.x, z: site.z, r: site.radius });
+  }
+  // Fallen logs along their length: the camera's collider pulls it in front of one.
+  for (const log of world.logs) {
+    const steps = Math.max(1, Math.ceil(log.length / (2 * log.radius + 0.5)));
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps - 0.5;
+      solids.push({
+        x: log.x + Math.cos(log.yaw) * log.length * f,
+        z: log.z + Math.sin(log.yaw) * log.length * f,
+        r: log.radius + 0.2,
+      });
+    }
+  }
+  for (let i = 0; i < world.trees.x.length; i++) {
+    solids.push({ x: world.trees.x[i]!, z: world.trees.z[i]!, r: world.trees.radius[i]! });
+  }
+  // Shrubs and ferns big enough to swallow the camera.
+  for (let i = 0; i < world.cover.x.length; i++) {
+    const size = world.cover.size[i]!;
+    if (size > 1) solids.push({ x: world.cover.x[i]!, z: world.cover.z[i]!, r: size / 2 });
+  }
+  const nodes = world.resourceNodes
+    .filter((n) => n.node === kind)
+    .sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  // The player looks down −Z at yaw 0, as the camera starts. Stand on the node's +Z side, a little
+  // to its left, so the node is ahead and to the right (inside the facing cone) and the camera
+  // over the shoulder sees it beside the player rather than behind them.
+  const place = (n: (typeof nodes)[number]) => {
+    const d = n.size / 2 + 1.1;
+    return { x: n.x - d * Math.sin(SPAWN_ANGLE), z: n.z + d * Math.cos(SPAWN_ANGLE) };
+  };
+  // Prefer a node well out on the −Z side (the camp behind the camera) with open, level ground
+  // where the player and the camera stand; any node of the kind, failing that.
+  const open = (n: (typeof nodes)[number]) => {
+    // No trunk or boulder right beside the node, to hide it or throw it into shadow.
+    if (solids.some((s) => Math.hypot(s.x - n.x, s.z - n.z) < s.r + n.size / 2 + 1.5)) {
+      return false;
+    }
+    const p = place(n);
+    for (const back of [0, 1.5, 3, 4.5, 6]) {
+      const [x, z] = [p.x + 0.6, p.z + back];
+      // Level, and not down in a stream bed or bog (they are carved below the forest floor).
+      const h = ground(x, z);
+      if (Math.abs(h - n.y) > 0.6 || h < -0.15) return false;
+      if (solids.some((s) => Math.hypot(s.x - x, s.z - z) < s.r + 0.9)) return false;
+    }
+    return true;
+  };
+  const best =
+    nodes.find(
+      (n) => n.z < -SPAWN_CAMP_CLEARANCE && Math.hypot(n.x, n.z) < SPAWN_MAX_RANGE && open(n),
+    ) ??
+    nodes.find(open) ??
+    nodes[0];
+  if (!best) return;
+  const { x, z } = place(best);
+  const y = ground(x, z) + 0.05;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, x, y, z, yaw: 0, vx: 0, vy: 0, vz: 0 });
 }

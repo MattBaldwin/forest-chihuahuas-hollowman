@@ -40,7 +40,12 @@ jobs:
       - uses: ./.github/actions/setup
       # Cross-engine tests (e.g. the seeded RNG) run code in a real Chromium.
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test
+      # Two packages at a time (#205). Turbo's default runs up to 10 test tasks at once, and each
+      # Vitest starts a worker per core: ~15 workers plus Chromium and child processes on this
+      # 4-vCPU runner. Tests then ran 3–10× slower than alone and crossed their 5 s / 10 s
+      # timeouts at random (scenery, prediction, context-loss). Timeouts are unchanged; each test
+      # just gets the CPU it is written for. Costs ~10 s of wall time.
+      - run: pnpm test --concurrency=2
 
   build:
     runs-on: ubuntu-latest

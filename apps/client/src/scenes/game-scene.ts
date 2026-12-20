@@ -3,6 +3,7 @@ import {
   DEFAULT_APPEARANCE,
   type EntityId,
   INPUT_BUTTON,
+  type Phase,
   SERVER_TICK_HZ,
   TICK_MS,
 } from '@fch/protocol';
@@ -53,10 +54,13 @@ import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './f
 import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
 import { gameContent } from '../content';
 import { impostorCoverage } from './flora/impostor';
+import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
+import { pressInteract, resetInteractionState } from '../state/interaction-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
 import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
+import { ScenePings } from '../comms/scene-pings';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
@@ -107,6 +111,10 @@ export function createGameScene({
   let vegetation: VegetationView | null = null;
   // Each nearby ring's bundle, terrain chunks and sites, streamed by distance (#31).
   let scenery: ZoneScenery | null = null;
+  // Resource nodes, items on the ground and the interaction prompt (#34).
+  let gathering: GatheringLayer | null = null;
+  /** Ping markers and aiming (#87). */
+  let pings: ScenePings | null = null;
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
@@ -181,6 +189,7 @@ export function createGameScene({
   const groundAt = (x: number, z: number): number => (world ? world.heightAt(x, z) : Number.NaN);
 
   function syncViews({ added, removed }: MirrorChanges) {
+    gathering?.sync({ added, removed });
     for (const id of removed) {
       const view = views.remove(id);
       if (!view) continue;
@@ -306,6 +315,11 @@ export function createGameScene({
         o.castShadow = o.name === 'deadfall';
       });
       scene.add(terrain.root);
+      pings = new ScenePings({
+        host: renderer.domElement.parentElement ?? document.body,
+        camera: camera.camera,
+        heightAt: (x, z) => terrain.heightAt(x, z),
+      });
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
@@ -345,6 +359,14 @@ export function createGameScene({
         parent: scene,
         prepare: (root) => atmosphere?.applyTo(root),
       });
+      gathering = createGatheringLayer({
+        nodes: worldData.resourceNodes,
+        content,
+        materials: vegetation.materials,
+        session,
+        shadows: quality.shadows,
+      });
+      scene.add(...gathering.roots);
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
       releaseTexturePixels();
@@ -579,6 +601,7 @@ export function createGameScene({
         const cmd = input.sample(session.mirror.tick + 1);
         const pressed = cmd.buttons & ~prevButtons;
         if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
+        if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
         prevButtons = cmd.buttons;
         session.sendInput(cmd);
       }
@@ -597,6 +620,7 @@ export function createGameScene({
         cameraInput.side = shoulder;
         camera.update(cameraInput, dt);
       }
+      pings?.update(local);
       // After the fighters are posed: effects follow their bones.
       combat?.update(dt, camera.camera);
       // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
@@ -654,6 +678,7 @@ export function createGameScene({
       }
       vegetation?.update(eye);
       scenery?.update(eye);
+      gathering?.update(eye, local, input.state.look.yaw);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         fire.radius = atmosphere.look.fire.radius;
@@ -666,9 +691,14 @@ export function createGameScene({
       if (local && !shot) combat?.applyShake(camera.camera);
       if (atmosphere) {
         // A phase change from the authority eases the sky, fog, light and ambience across.
-        const { phase, phaseClock, tick } = gameStore.getState();
-        atmosphere.setPhase(phase);
-        if (phaseClock?.phase === phase) {
+        const { phase: authoritative, phaseClock, tick } = gameStore.getState();
+        // Review captures (#34) can hold the look on one phase (`__FCH_PHASE__`, debug builds).
+        const held = DEBUG_HANDLES
+          ? (window as { __FCH_PHASE__?: Phase }).__FCH_PHASE__
+          : undefined;
+        const phase = held ?? authoritative;
+        atmosphere.setPhase(phase, held !== undefined);
+        if (!held && phaseClock?.phase === phase) {
           atmosphere.catchUp((tick * TICK_MS - phaseClock.startedAtMs) / 1000);
         }
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
@@ -698,6 +728,8 @@ export function createGameScene({
       releaseTexturePixels();
       director?.unload();
       director = null;
+      pings?.dispose();
+      pings = null;
       stopCombatEvents();
       stopCombatEvents = () => {};
       combat?.dispose();
@@ -732,6 +764,9 @@ export function createGameScene({
       scenery = null;
       world?.dispose();
       world = null;
+      gathering?.dispose();
+      gathering = null;
+      resetInteractionState();
       vegetation?.dispose();
       vegetation = null;
       atmosphere?.dispose();

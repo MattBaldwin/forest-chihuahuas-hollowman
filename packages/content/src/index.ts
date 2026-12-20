@@ -127,6 +127,7 @@ export { default as PoiType, type PoiDef } from './types/poi';
 export { default as LandmarkType, type LandmarkDef } from './types/landmark';
 export * from './schema/scenery';
 export * from './schema/placement';
+export * from './schema/icon';
 export { worldContent, type WorldContent } from './world-content';
 export {
   default as SessionPresetType,
@@ -138,6 +139,26 @@ export {
   sessionSeconds,
   type SessionPresetDef,
 } from './types/session-preset';
+export { TOOL_KINDS, ToolKind } from './types/item';
+export {
+  default as ResourceNodeType,
+  RESOURCE_NODE_FORMS,
+  ResourceTool,
+  ResourceYield,
+  checkResourceNodes,
+  type ResourceNodeDef,
+  type ResourceNodeForm,
+} from './types/resource-node';
+export {
+  default as PingTypeType,
+  MAX_PING_LIFETIME_SECONDS,
+  MAX_PING_RANGE_METERS,
+  PING_ICONS,
+  checkPingTypes,
+  pingTypesInOrder,
+  type PingIcon,
+  type PingTypeDef,
+} from './types/ping-type';
 export {
   default as ProgressionType,
   LevelDef,
@@ -146,3 +167,5 @@ export {
   checkProgressions,
   type ProgressionDef,
 } from './types/progression';
+export * from './audio';
+export { default as LightType, LightFuel, MAX_LIGHT_RADIUS, type LightDef } from './types/light';

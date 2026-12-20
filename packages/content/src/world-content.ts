@@ -3,6 +3,7 @@ import GroundCoverType from './types/ground-cover';
 import LandmarkType from './types/landmark';
 import PoiType from './types/poi';
 import PoiPartType from './types/poi-part';
+import ResourceNodeType from './types/resource-node';
 import TreeSpeciesType from './types/tree-species';
 import ZoneType from './types/zone';
 
@@ -18,6 +19,7 @@ export function worldContent(registry: ContentRegistry) {
     pois: registry.all(PoiType),
     poiParts: registry.all(PoiPartType),
     landmarks: registry.all(LandmarkType),
+    resourceNodes: registry.all(ResourceNodeType),
   };
 }
 export type WorldContent = ReturnType<typeof worldContent>;

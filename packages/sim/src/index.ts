@@ -148,6 +148,34 @@ export {
   type PhasePace,
   type PhaseSyncEvent,
 } from './phase/clock';
+export { DEFAULT_INTERACTION, type InteractionConfig } from './interaction/config';
+export {
+  createInteractions,
+  type BeginResult,
+  type Channel,
+  type InteractionProvider,
+  type InteractionRuntime,
+  type TargetPlace,
+} from './interaction/interaction';
+export {
+  createResourceNodes,
+  rollYield,
+  type ResourceNodeView,
+  type ResourceNodes,
+} from './gathering/resource-nodes';
+export { createWorldItemPickup } from './gathering/world-items';
+export {
+  Comms,
+  createComms,
+  pingTypeRules,
+  type CommsRefusal,
+  type CommsResult,
+  type CommsTime,
+  type PingOrigin,
+  type PingTypeRule,
+} from './comms/comms';
+export { DEFAULT_COMMS, type CommsConfig } from './comms/config';
+export { TokenBucket } from './comms/token-bucket';
 export {
   NO_LIGHT,
   createProgressionActions,
@@ -167,3 +195,13 @@ export {
   type KillCircumstances,
   type ProgressionRules,
 } from './progression/rules';
+export { DEFAULT_LIGHT, type LightConfig } from './light/config';
+export {
+  drainLight,
+  isLit,
+  lightFrom,
+  lightLookup,
+  switchLight,
+  type LightActions,
+  type LightView,
+} from './light/lights';
