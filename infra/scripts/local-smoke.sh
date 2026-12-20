@@ -8,10 +8,11 @@
 #      HTTP → HTTPS, closed ports, origin checks, and two players joining one game over wss
 #      (with SMOKE_BROWSER=1, also two real browsers playing it under the site's CSP)
 #   4. a release that fails its health check rolls back to the previous one
-#   5. a second good release deploys and old images are pruned
+#   5. a second good release deploys, waiting for port 443 while another process still holds it
+#      when Caddy starts, and old images are pruned
 #   6. a manual rollback works from the images kept on the server
 # Everything it creates (containers, volumes, registry, temp folder) is removed at the end.
-# Needs Docker, curl and free ports 80, 443 and 5555.
+# Needs Docker, curl, ss (iproute2) and free ports 80, 443 and 5555.
 #
 # Usage, from the repo root:
 #   infra/scripts/local-smoke.sh
@@ -45,7 +46,7 @@ cleanup() {
   fi
   step "cleaning up"
   (cd "$FCH_DIR" && docker compose down -v --remove-orphans >/dev/null 2>&1) || true
-  docker rm -f "$project-registry" >/dev/null 2>&1 || true
+  docker rm -f "$project-registry" "$project-port-holder" >/dev/null 2>&1 || true
   rm -rf "$FCH_DIR"
 }
 trap cleanup EXIT
@@ -100,6 +101,11 @@ ENV
 chmod 600 "$FCH_DIR/.env"
 
 step "first deploy: good-1"
+# Caddy publishes 80 and 443 on the host. If something else holds one, say what (#169).
+for port in 80 443; do
+  holders=$({ sudo -n ss -Hltnp "sport = :$port" 2>/dev/null || ss -Hltnp "sport = :$port" 2>/dev/null || true; } | tr -s ' ')
+  if [[ -n $holders ]]; then printf '  note: port %s is in use before the deploy: %s\n' "$port" "$holders"; fi
+done
 stage
 "$FCH_DIR/incoming/deploy.sh" good-1 || fail "first deploy failed"
 [[ $(current_version) == good-1 ]] || fail "health reports $(current_version), not good-1"
@@ -175,6 +181,9 @@ if [[ ${SMOKE_BROWSER:-} == 1 ]]; then
   step "two browsers play one game under the site's headers (CSP)"
   (cd "$repo" && node infra/scripts/browser-check.mjs https://localhost) || fail "browser check"
   pass "both browsers reached the game with no errors or CSP violations"
+  # The server's side of the start: room creation, worldgen included (#169).
+  compose logs --no-color --no-log-prefix server 2>/dev/null | grep '"room created"' |
+    sed -n 's/.*"code":"\([A-Z0-9]*\)".*"worldgenMs":\([0-9]*\).*"createMs":\([0-9]*\).*/  room \1 created in \3 ms (worldgen \2 ms)/p' || true
 fi
 
 step "a release that fails /health rolls back"
@@ -188,8 +197,20 @@ step "second good deploy: good-2"
 # An unrelated image whose name looks similar must survive the pruning.
 unrelated=$project-unrelated-server:keep
 docker tag "$prefix-caddy:good-1" "$unrelated"
+# Docker can refuse to publish 443 for the new Caddy while the port is still held (#169): the
+# old Caddy's port proxy going away, or a process on the host. Reproduce it: free 443, hold it
+# from another process for a while, and deploy. The switch must wait for the port, not fail.
+compose stop caddy >/dev/null 2>&1
+docker run -d --rm --name "$project-port-holder" --network host node:22-slim node -e \
+  "const s = require('net').createServer().listen(443, '0.0.0.0'); setTimeout(() => s.close(), 15000)" >/dev/null
+for _ in $(seq 1 30); do [[ -n $(ss -Hltn 'sport = :443') ]] && break; sleep 0.5; done
+[[ -n $(ss -Hltn 'sport = :443') ]] || fail "could not hold port 443 for the test (needs ss, from iproute2)"
 stage
-"$FCH_DIR/incoming/deploy.sh" good-2 || fail "deploy of good-2 failed"
+deploy_log=$(mktemp)
+"$FCH_DIR/incoming/deploy.sh" good-2 2>&1 | tee "$deploy_log" || fail "deploy of good-2 failed"
+grep -q 'port 443 was still in use when Caddy started' "$deploy_log" || fail "the port race was not exercised"
+rm -f "$deploy_log"
+pass "the switch waited for port 443 to be released instead of failing"
 [[ $(current_version) == good-2 ]] || fail "health reports $(current_version), not good-2"
 pass "serving good-2"
 images=$(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -F "$prefix-server" | sort | tr '\n' ' ')

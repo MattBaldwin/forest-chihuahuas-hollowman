@@ -66,6 +66,15 @@ function asIntent(value: unknown): Intent | null {
  * server tick rate once the game has started, and maps clients to players. Rules live in
  * `@fch/sim`.
  */
+/** How long a room took to create (logged once per room). */
+export interface RoomCreatedReport {
+  code: string;
+  /** Generating the room's world from its seed. */
+  worldgenMs: number;
+  /** All of `onCreate`: code, sim and physics init, worldgen, sim creation. */
+  createMs: number;
+}
+
 export class GameRoom extends Room {
   /**
    * How long a dropped player's seat and entity are kept. A static so tests can shorten it;
@@ -74,6 +83,8 @@ export class GameRoom extends Room {
   static reconnectWindowMs = RECONNECT_WINDOW_MS;
   /** Where each room's periodic tick-time summary goes (#156). The server sets it to its logger. */
   static tickReporter: ((report: RoomTickReport) => void) | null = null;
+  /** Where each room's creation time goes (#169): the whole of `onCreate`, and worldgen in it. */
+  static createdReporter: ((report: RoomCreatedReport) => void) | null = null;
   override maxClients = MAX_PLAYERS;
   /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
   override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
@@ -92,6 +103,7 @@ export class GameRoom extends Room {
   }
 
   override async onCreate(): Promise<void> {
+    const createStarted = performance.now();
     // The code stays reserved in this process until the room is disposed.
     const code = await gameCodes.allocate();
     try {
@@ -101,16 +113,24 @@ export class GameRoom extends Room {
       await initSim();
       // The world comes from the seed; clients rebuild the same one from the seed in WELCOME.
       const seed = newRoomSeed();
+      const worldgenStarted = performance.now();
+      const world = roomWorld(seed);
+      const worldgenMs = performance.now() - worldgenStarted;
       this.sim = createSim({
         seed,
         mode: 'MULTIPLAYER',
-        world: roomWorld(seed),
+        world,
         profiler: this.tickMetrics.profiler,
       });
       this.publishLobby();
       this.setSimulationInterval((deltaMs) => this.update(deltaMs), TICK_MS);
       this.onMessage('INPUT', (client, message: unknown) => this.receiveInput(client, message));
       this.onMessage('INTENT', (client, message: unknown) => this.receiveIntent(client, message));
+      GameRoom.createdReporter?.({
+        code,
+        worldgenMs: Math.round(worldgenMs),
+        createMs: Math.round(performance.now() - createStarted),
+      });
     } catch (error) {
       gameCodes.release(code);
       throw error;

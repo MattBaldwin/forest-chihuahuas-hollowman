@@ -21,6 +21,7 @@ import {
 } from '../engine/lighting/scene-lighting';
 import { Atmosphere } from '../engine/look/atmosphere';
 import { framePhases } from '../engine/perf/frame-phases';
+import { gameLoadMark } from '../engine/perf/load-marks';
 import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
@@ -86,6 +87,7 @@ export function createGameScene({
       ? null
       : new DynamicResolution(quality.minRenderScale);
   const clock = new TickClock(SERVER_TICK_HZ);
+  let firstFrameDrawn = false;
 
   function syncViews({ added, removed }: MirrorChanges) {
     for (const id of removed) {
@@ -119,6 +121,7 @@ export function createGameScene({
     id: 'GAME',
     pointer: 'WORLD',
     async load(params = {}) {
+      gameLoadMark('load-start');
       // Connect first: if it fails, nothing else has been allocated yet. A multiplayer game
       // arrives already connected from the lobby (`attach`); single player connects here.
       if (params.attach === true) {
@@ -127,15 +130,18 @@ export function createGameScene({
       } else {
         session = await openGame(parseGameLaunch(params), playerProfile(params));
       }
+      gameLoadMark('connected');
       session.onChange(syncViews);
       session.onDisconnect((error) => leaveGame(error.playerMessage));
       // Predict the local player with the sim's own movement code (same collision world).
       const { Predictor, initSim } = await import('@fch/sim');
       await initSim();
+      gameLoadMark('sim-ready');
       // The world comes from the seed in WELCOME: the same one the authority collides with.
       const seed = session.welcome?.seed;
       if (seed === undefined) throw new TransportError('DISCONNECTED');
       const worldData = worldForSeed(seed);
+      gameLoadMark('worldgen');
       const staticWorld = worldColliders(worldData);
       session.enablePrediction((spawn) => new Predictor({ staticWorld }, spawn));
       if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
@@ -192,12 +198,14 @@ export function createGameScene({
       scene.add(campfire.root);
       fire = lighting.addFire({ x: 0, y: groundY + 1.0, z: 0 }, atmosphere.look.fire.radius);
       atmosphere.setFire({ x: 0, y: groundY, z: 0 }, fire.radius, 1);
+      gameLoadMark('scenery');
 
       const [lantern, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
         loadPlayerRigs(assets),
       ]);
       rigs = loadedRigs;
+      gameLoadMark('assets');
 
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
@@ -221,6 +229,7 @@ export function createGameScene({
         applyLook: (root) => atmosphere?.applyTo(root),
         players: () => [...views.values()].map((v) => v.root),
       });
+      gameLoadMark('loaded');
     },
     enter() {
       input = new PlayerInput(renderer.domElement, getSettings, (s) =>
@@ -303,6 +312,11 @@ export function createGameScene({
         atmosphere.render(dt);
       } else {
         renderer.render(scene, camera.camera);
+      }
+      // The first frame compiles the shaders, so after it the game is really running.
+      if (!firstFrameDrawn) {
+        firstFrameDrawn = true;
+        gameLoadMark('first-frame');
       }
     },
     exit() {

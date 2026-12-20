@@ -102,6 +102,53 @@ wait_healthy() {
 
 show_logs() { compose logs --no-color --tail 60 server caddy >&2 || true; }
 
+# Who is listening on a host port: the process if this user may see it, and any container
+# publishing it. For the log when a port is taken.
+port_holders() {
+  local port=$1
+  { sudo -n ss -Hltnp "sport = :$port" 2>/dev/null || ss -Hltnp "sport = :$port" 2>/dev/null || true; } |
+    sed 's/^/    /'
+  docker ps --filter "publish=$port" --format '    container {{.Names}} ({{.Status}})' 2>/dev/null || true
+}
+
+port_in_use() { [[ -n $(ss -Hltn "sport = :$1" 2>/dev/null) ]]; }
+
+# Starts the release (`compose up --wait`). Docker can refuse to publish Caddy's ports 80/443
+# with "address already in use" when the port is still held at that instant: by the container
+# being replaced while Docker tears its port proxy down, or by something on the host. That is
+# not a broken release, so wait for the port to be released and try again (a few times, with a
+# clear log line and who held it); any other failure is final. The container that failed to start
+# is removed first: Docker would start it again with none of its ports published (#169).
+compose_up() {
+  local attempt out status port
+  out=$(mktemp)
+  for attempt in 1 2 3 4; do
+    status=0
+    compose up -d --wait --wait-timeout 180 --remove-orphans 2>&1 | tee "$out" >&2 || status=$?
+    if ((status == 0)); then
+      rm -f "$out"
+      return 0
+    fi
+    # Docker 28: "…bind host port for 0.0.0.0:443:172.18.0.3:443/tcp: address already in use";
+    # Docker 29: "…bind host port 0.0.0.0:443/tcp: address already in use".
+    port=$(sed -nE 's/.*failed to bind host port (for )?(\[[^]]*\]|[0-9.]+):([0-9]+)[:/].*address already in use.*/\3/p' "$out" | head -n 1)
+    if [[ -z $port ]] || ((attempt == 4)); then
+      rm -f "$out"
+      return "$status"
+    fi
+    log "port $port was still in use when Caddy started (attempt $attempt/4); held by:"
+    port_holders "$port" >&2
+    local waited=0
+    while port_in_use "$port" && ((waited < 30)); do
+      sleep 1
+      waited=$((waited + 1))
+    done
+    compose ps -aq --status created | xargs -r docker rm -f >/dev/null
+    log "port $port is $(port_in_use "$port" && echo 'STILL in use' || echo free) after ${waited} s; starting again"
+    sleep "$attempt"
+  done
+}
+
 rollback() {
   log "FAILED: $1"
   show_logs
@@ -111,7 +158,7 @@ rollback() {
   fi
   log "rolling back to $previous_tag"
   deploy_tag=$previous_tag
-  if compose up -d --wait --wait-timeout 180 --remove-orphans && wait_healthy; then
+  if compose_up && wait_healthy; then
     fail "deploy of $tag failed; rolled back to $previous_tag, which is healthy"
   fi
   show_logs
@@ -138,7 +185,7 @@ fi
 # Games live in the server's memory, so switching ends the games in progress. Players see
 # "Reconnecting…" and then the menu; that's accepted for playtests (ADR 0011).
 log "switching to $tag"
-compose up -d --wait --wait-timeout 180 --remove-orphans || rollback "containers did not become healthy"
+compose_up || rollback "containers did not become healthy"
 
 log "checking /health"
 wait_healthy || rollback "/health did not report version $tag"

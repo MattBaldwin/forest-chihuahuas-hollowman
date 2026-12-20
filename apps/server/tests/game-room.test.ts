@@ -29,7 +29,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
 import { createLogger } from '../src/logger';
-import { GameRoom } from '../src/rooms/game-room';
+import { GameRoom, type RoomCreatedReport } from '../src/rooms/game-room';
 
 // Every hosted room generates its whole world (terrain, trees, sites) from the seed, which takes
 // a few seconds on a CI runner, and some tests host several rooms.
@@ -155,6 +155,21 @@ describe('GameRoom', () => {
     expect(sceneryFingerprint(terrain.world)).toBe(sceneryFingerprint(client));
     expect(terrain.world.trees.x.length).toBeGreaterThan(1000);
     expect(terrain.zoneAt(0, 0).id).toBe('zone.campground-edge');
+  });
+
+  it('reports how long it took to create, worldgen included', async () => {
+    const reports: RoomCreatedReport[] = [];
+    GameRoom.createdReporter = (report) => reports.push(report);
+    try {
+      const { code } = await host();
+      expect(reports).toHaveLength(1);
+      const report = reports[0]!;
+      expect(report.code).toBe(code);
+      expect(report.worldgenMs).toBeGreaterThanOrEqual(0);
+      expect(report.createMs).toBeGreaterThanOrEqual(report.worldgenMs);
+    } finally {
+      GameRoom.createdReporter = null;
+    }
   });
 
   it('gives concurrently hosted rooms distinct codes and seeds', async () => {
