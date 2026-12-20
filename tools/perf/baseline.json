@@ -1,8 +1,8 @@
 {
   "$comment": "Baseline measured by `pnpm perf:check --write-baseline` (#156): 1920×1080, DPR 1, headless Chromium on SwiftShader; Node sim on the CI runner class.",
   "measurements": {
-    "sim.tickMeanMs": 0.435,
-    "sim.tickP95Ms": 0.714,
+    "sim.tickMeanMs": 0.448,
+    "sim.tickP95Ms": 0.776,
     "net.snapshotBytesPerSecond": 101400,
     "LOW.camp.drawCalls": 174,
     "LOW.camp.triangles": 210422,
@@ -24,8 +24,8 @@
     "LOW.ring3.programs": 16,
     "LOW.ring3.textureBytes": 89864176,
     "LOW.ring3.shadowLights": 0,
-    "MEDIUM.camp.drawCalls": 362,
-    "MEDIUM.camp.triangles": 434179,
+    "MEDIUM.camp.drawCalls": 358,
+    "MEDIUM.camp.triangles": 430829,
     "MEDIUM.camp.programs": 24,
     "MEDIUM.camp.textureBytes": 334972928,
     "MEDIUM.camp.shadowLights": 1,
@@ -44,8 +44,8 @@
     "MEDIUM.ring3.programs": 24,
     "MEDIUM.ring3.textureBytes": 334972928,
     "MEDIUM.ring3.shadowLights": 1,
-    "HIGH.camp.drawCalls": 370,
-    "HIGH.camp.triangles": 583828,
+    "HIGH.camp.drawCalls": 373,
+    "HIGH.camp.triangles": 586444,
     "HIGH.camp.programs": 24,
     "HIGH.camp.textureBytes": 360138752,
     "HIGH.camp.shadowLights": 1,
@@ -64,8 +64,8 @@
     "HIGH.ring3.programs": 24,
     "HIGH.ring3.textureBytes": 360138752,
     "HIGH.ring3.shadowLights": 1,
-    "ULTRA.camp.drawCalls": 385,
-    "ULTRA.camp.triangles": 794299,
+    "ULTRA.camp.drawCalls": 386,
+    "ULTRA.camp.triangles": 794703,
     "ULTRA.camp.programs": 24,
     "ULTRA.camp.textureBytes": 460802048,
     "ULTRA.camp.shadowLights": 1,
@@ -84,7 +84,7 @@
     "ULTRA.ring3.programs": 24,
     "ULTRA.ring3.textureBytes": 460802048,
     "ULTRA.ring3.shadowLights": 1,
-    "load.firstPlayableBytes": 3976966
+    "load.firstPlayableBytes": 3982054
   },
   "sim": {
     "players": 10,
@@ -92,24 +92,24 @@
     "warmupTicks": 200,
     "ticks": 1200,
     "tickMs": {
-      "mean": 0.435,
-      "p50": 0.406,
-      "p95": 0.714,
-      "max": 1.344
+      "mean": 0.448,
+      "p50": 0.408,
+      "p95": 0.776,
+      "max": 2.639
     },
     "systems": {
       "input": 0.003,
-      "player-movement": 0.005,
-      "character-motor": 0.362,
-      "physics-step": 0.064
+      "player-movement": 0.006,
+      "character-motor": 0.373,
+      "physics-step": 0.066
     },
-    "worldgenMs": 712,
+    "worldgenMs": 697,
     "snapshotBytes": 5070,
     "snapshotBytesPerSecond": 101400
   },
   "firstPlayable": {
-    "total": 3976966,
-    "raw": 8039528,
+    "total": 3982054,
+    "raw": 8050753,
     "largest": [
       {
         "url": "/assets/rapier_wasm3d_bg-C6GCbKVJ.wasm",
@@ -120,6 +120,11 @@
         "url": "/assets/core/models/player-animations.glb",
         "bytes": 558292,
         "gzipped": false
+      },
+      {
+        "url": "/assets/index-CLSXyNhA.js",
+        "bytes": 406802,
+        "gzipped": true
       },
       {
         "url": "/assets/core/models/lantern.glb",
@@ -137,29 +142,24 @@
         "gzipped": false
       },
       {
-        "url": "/assets/index-9kcY1kXu.js",
-        "bytes": 332605,
-        "gzipped": true
-      },
-      {
         "url": "/assets/basis_transcoder-VXdx5NbI.wasm",
         "bytes": 247535,
         "gzipped": true
       },
       {
-        "url": "/assets/sim.worker-D5nQlxV6.js",
-        "bytes": 114226,
-        "gzipped": true
-      },
-      {
-        "url": "/assets/game-scene-CFqaRLA3.js",
-        "bytes": 101037,
+        "url": "/assets/sim.worker-Blw_3dqW.js",
+        "bytes": 114625,
         "gzipped": true
       },
       {
         "url": "/assets/world.worker-KBmomgxo.js",
         "bytes": 88650,
         "gzipped": true
+      },
+      {
+        "url": "/assets/im-fell-english-latin-400-normal-BhowGHCQ.woff2",
+        "bytes": 59880,
+        "gzipped": false
       }
     ]
   },
@@ -169,7 +169,7 @@
     "preset": "MEDIUM",
     "seed": "test-scene",
     "durationS": 59,
-    "frames": 120,
+    "frames": 122,
     "env": {
       "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
       "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.88 Safari/537.36",
@@ -186,30 +186,30 @@
       "dynamicResolution": true
     },
     "cpuMs": {
-      "sim": 0.49,
-      "scene": 5.92,
-      "render": 3,
+      "sim": 0.52,
+      "scene": 1.45,
+      "render": 2.94,
       "ui": 0,
-      "total": 9.41
+      "total": 4.91
     },
     "drawCalls": {
-      "p50": 159,
-      "max": 824
+      "p50": 160,
+      "max": 823
     },
     "triangles": {
-      "p50": 303690,
+      "p50": 304008,
       "max": 504952
     },
     "programs": 25,
     "textureMB": 266.4,
     "heapMB": 9.5,
     "simTickMs": {
-      "mean": 0.64,
+      "mean": 0.56,
       "p95": 0.7
     },
     "netKBps": {
-      "down": 135.48,
-      "up": 3.23
+      "down": 135.34,
+      "up": 3.13
     },
     "standIns": true,
     "verdict": {

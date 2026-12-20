@@ -85,7 +85,7 @@ heap after upload. Long tasks of 0.6–1.5 s froze the loading screen.
   - The menu chunk fell from 447 KB to 332 KB gzipped.
   - `dist` shrank from 38 MB to 13 MB.
 - **Main thread:** Between Play and `loaded`, no main-thread task exceeds 100 ms (the longest
-  measured is 69 ms). The first render's shader compilation is the game scene's warm-up work
+  measured is 97 ms). The first render's shader compilation is the game scene's warm-up work
   (#157, ADR 0023).
 - **Caching:** The Rapier `.wasm` is cached by its hashed name for a year (Caddy's `immutable`
   rule for `/assets/*-<hash>.*`). A client update that does not change Rapier downloads nothing

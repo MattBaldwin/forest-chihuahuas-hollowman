@@ -159,7 +159,7 @@ Recorded with this page (#156):
 
 ## Baseline
 
-Measured on `main` @ 7ac17d8 with the load and bundle work of #161 by `pnpm perf:check --write-baseline`, stored
+Measured on `main` @ 37dee7b (after #168) with the load and bundle work of #161 by `pnpm perf:check --write-baseline`, stored
 in `tools/perf/baseline.json`. Fixed views at 1920×1080, DPR 1, no stand-ins:
 
 | Preset | View  | Draw calls | Triangles | Programs | GPU memory | Shadow lights |
@@ -168,15 +168,15 @@ in `tools/perf/baseline.json`. Fixed views at 1920×1080, DPR 1, no stand-ins:
 | Low    | ring1 |         97 |   179,261 |       16 |    85.7 MB |             0 |
 | Low    | ring2 |        105 |   185,444 |       16 |    85.7 MB |             0 |
 | Low    | ring3 |         82 |   143,391 |       16 |    85.7 MB |             0 |
-| Medium | camp  |        362 |   434,179 |       24 |   319.5 MB |             1 |
+| Medium | camp  |        358 |   430,829 |       24 |   319.5 MB |             1 |
 | Medium | ring1 |        175 |   361,904 |       24 |   319.5 MB |             1 |
 | Medium | ring2 |        187 |   401,647 |       24 |   319.5 MB |             1 |
 | Medium | ring3 |        167 |   305,401 |       24 |   319.5 MB |             1 |
-| High   | camp  |        370 |   583,828 |       24 |   343.5 MB |             1 |
+| High   | camp  |        373 |   586,444 |       24 |   343.5 MB |             1 |
 | High   | ring1 |        184 |   510,944 |       24 |   343.5 MB |             1 |
 | High   | ring2 |        187 |   592,640 |       24 |   343.5 MB |             1 |
 | High   | ring3 |        173 |   383,651 |       24 |   343.5 MB |             1 |
-| Ultra  | camp  |        385 |   794,299 |       24 |   439.5 MB |             1 |
+| Ultra  | camp  |        386 |   794,703 |       24 |   439.5 MB |             1 |
 | Ultra  | ring1 |        190 |   748,267 |       24 |   439.5 MB |             1 |
 | Ultra  | ring2 |        191 |   885,616 |       24 |   439.5 MB |             1 |
 | Ultra  | ring3 |        180 |   535,059 |       24 |   439.5 MB |             1 |
@@ -185,10 +185,10 @@ in `tools/perf/baseline.json`. Fixed views at 1920×1080, DPR 1, no stand-ins:
   The largest are the Rapier wasm (1.18 MB, fetched once and shared with the sim worker), the
   player animations (0.56 MB), the lantern model (0.39 MB, was 1.07 MB) and the menu chunk
   (0.33 MB). See **Load time** below.
-- **Sim tick (Node, 10 players):** mean 0.44 ms, p95 0.71 ms, max 1.3 ms; `character-motor` is
-  0.36 ms of it. Worldgen for the seed: 0.7 s.
+- **Sim tick (Node, 10 players):** mean 0.45 ms, p95 0.78 ms, max 2.6 ms; `character-motor` is
+  0.37 ms of it. Worldgen for the seed: 0.7 s.
 - **Snapshot:** 5,070 B per client per tick, 99 KB/s (debt above).
-- **Benchmark path at Medium with the stand-ins (CI, CPU side):** draw calls p50 159, max 823 at
+- **Benchmark path at Medium with the stand-ins (CI, CPU side):** draw calls p50 160, max 823 at
   the camp, where the 40 chihuahua stand-ins and their shadows add about 460: over the Medium
   budget of 600 once chihuahuas exist unless characters get cheaper (#160). Triangles max 505k,
   25 programs.
@@ -220,16 +220,18 @@ over 2–3 runs each, using the `fch:game:*` user-timing marks and the Long Task
 starts preloading single player (`prepareSinglePlayer`) right after boot, so the bytes requested by
 the time the menu is interactive include that preload; the menu chunk is what the menu itself needs:
 
-| Measurement                                    | Before #161           | After #161                                     |
-| ---------------------------------------------- | --------------------- | ---------------------------------------------- |
-| Menu chunk (`index-*.js`, gzipped)             | 447 KB                | 332 KB                                         |
-| Gzipped bytes requested by menu-interactive    | 5.9 MB                | 3.4 MB                                         |
-| Gzipped bytes to first playable (`perf:check`) | 6.6 MB                | 4.0 MB                                         |
-| Menu interactive                               | 0.79–0.97 s           | 0.65–0.78 s (one run 1.09 s)                   |
-| Longest main-thread task, Play → `loaded`      | 1.48 s (terrain view) | 69 ms                                          |
-| Longest main-thread task, first render         | 1.1–1.3 s             | 1.5–1.7 s on SwiftShader: shader compile, #157 |
-| Click → `fch:game:first-frame`                 | 2.76–2.87 s           | 2.63–2.83 s                                    |
-| `dist` size                                    | 38 MB (with maps)     | 13 MB (maps go to `dist-sourcemaps/`)          |
+| Measurement                                    | Before #161                | After #161                                     |
+| ---------------------------------------------- | -------------------------- | ---------------------------------------------- |
+| Menu chunk (`index-*.js`, gzipped)             | 447 KB                     | 332 KB                                         |
+| Gzipped bytes requested by menu-interactive    | 5.9 MB                     | 3.4 MB                                         |
+| Gzipped bytes to first playable (`perf:check`) | 6.6 MB                     | 4.0 MB                                         |
+| Menu interactive                               | 0.79–0.97 s                | 0.65–1.22 s (noisy here; no consistent change) |
+| Longest main-thread task, Play → `loaded`      | 1.42–1.48 s (terrain view) | 97 ms (most runs under 75 ms)                  |
+| Longest main-thread task, first render         | 1.1–1.3 s                  | 1.5–1.7 s on SwiftShader (shader compile)      |
+| Click → `fch:game:first-frame`                 | 2.76–2.87 s                | 2.63–2.99 s                                    |
+| `dist` size                                    | 38 MB (with maps)          | 13 MB (maps go to `dist-sourcemaps/`)          |
 
 The first frame's own task is almost all native GL time (shader compilation on SwiftShader, no JS
-hot spot in a CPU profile). Shader warm-up is #157's work.
+hot spot in a CPU profile). On a hardware GPU the shader warm-up (#157, ADR 0023) compiles those
+programs inside `load()`, behind the loading screen; it is skipped on software rasterizers, so this
+measurement still shows them in the first frame.
