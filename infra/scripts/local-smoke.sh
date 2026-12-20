@@ -181,6 +181,9 @@ if [[ ${SMOKE_BROWSER:-} == 1 ]]; then
   step "two browsers play one game under the site's headers (CSP)"
   (cd "$repo" && node infra/scripts/browser-check.mjs https://localhost) || fail "browser check"
   pass "both browsers reached the game with no errors or CSP violations"
+  # The server's side of the start: room creation, worldgen included (#169).
+  compose logs --no-color --no-log-prefix server 2>/dev/null | grep '"room created"' |
+    sed -n 's/.*"code":"\([A-Z0-9]*\)".*"worldgenMs":\([0-9]*\).*"createMs":\([0-9]*\).*/  room \1 created in \3 ms (worldgen \2 ms)/p' || true
 fi
 
 step "a release that fails /health rolls back"
