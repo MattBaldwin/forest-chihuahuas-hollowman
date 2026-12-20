@@ -63,7 +63,15 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)             |
 | `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                    |
 | `?bench=1`                          | Run the 60 s hands-free benchmark                                              |
+| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)             |
 | `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only) |
+
+`?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
+shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
+errors, console warnings and the average colour of the canvas. With it, `&nopost`, `&nolut`,
+`&noshadows` and `&nofog` turn one part of the frame off each, to bisect a broken frame, and
+`&floatlut` brings back the 32-bit float colour-grade LUT that was black on iOS (#191). None of
+them does anything without `debug=gl`.
 
 The stats overlay shows frame time split into sim, scene, render and UI, GPU time, draw calls,
 triangles, shader programs, GPU memory, heap, network rates and the sim's tick, each coloured

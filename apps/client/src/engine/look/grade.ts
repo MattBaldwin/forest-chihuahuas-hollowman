@@ -1,3 +1,5 @@
+import { DataUtils } from 'three';
+
 /**
  * Colour grade used to build the LUT (art direction: lift shadows toward
  * blue-green, keep midtones neutral, warm the highlights). Pure so it can be
@@ -60,4 +62,16 @@ export function bakeLut(size: number, p: GradeParams): Float32Array {
     }
   }
   return data;
+}
+
+/**
+ * The same LUT as half floats (`HalfFloatType` texels), the format the post stack uploads:
+ * RGBA16F is filterable on every WebGL2 context, where a 32-bit float LUT is black without
+ * `OES_texture_float_linear` (iOS Safari, #191).
+ */
+export function bakeLutHalf(size: number, p: GradeParams): Uint16Array {
+  const data = bakeLut(size, p);
+  const half = new Uint16Array(data.length);
+  for (let i = 0; i < data.length; i++) half[i] = DataUtils.toHalfFloat(data[i]!);
+  return half;
 }

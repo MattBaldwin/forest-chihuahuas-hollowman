@@ -15,6 +15,7 @@
     "test": "turbo run test",
     "e2e": "pnpm --filter @fch/e2e e2e",
     "e2e:pages": "pnpm --filter @fch/e2e e2e:pages",
+    "e2e:webkit": "pnpm --filter @fch/e2e e2e:webkit",
     "perf:check": "pnpm --filter @fch/tools-perf check",
     "format": "prettier --write .",
     "content:validate": "pnpm --filter @fch/content content:validate",
