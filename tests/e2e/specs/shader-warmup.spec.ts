@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openPlayer } from '../support/players';
 
+/** Players' browsers opened by the test, closed after it: a page left rendering slows later specs. */
+const opened: Page[] = [];
+test.afterEach(async () => {
+  await Promise.all(opened.splice(0).map((page) => page.context().close()));
+});
+
 interface ShaderHandle {
   warmUp: { programs: number; compiled: number; ms: number } | null;
   programs(): number;
@@ -20,6 +26,7 @@ const programs = (page: Page) =>
 test('no shader compiles during the first 10 s of play', async ({ browser }) => {
   test.setTimeout(120_000);
   const page = await openPlayer(browser, 'Warm');
+  opened.push(page);
   // CI renders on SwiftShader, where the game skips the warm-up; this test checks the warm-up.
   await page.evaluate(() => Object.assign(window, { __FCH_FORCE_WARMUP__: true }));
   await page.getByTestId('menu-single-player').click();
