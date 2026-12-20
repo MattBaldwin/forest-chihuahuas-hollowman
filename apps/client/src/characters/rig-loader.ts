@@ -3,8 +3,9 @@ import type { AnimationClip, Object3D, Texture } from 'three';
 import type { AssetManager } from '../assets/asset-manager';
 import type { GLTF } from '../assets/three-loaders';
 import { resolveCombatClips, resolveRigClips } from './character-view';
-import type { CombatClip } from './combat-pose';
+import { COMBAT_CLIPS, type CombatClip } from './combat-pose';
 import type { LocomotionState } from './locomotion';
+import { groundToBody } from './body-ground';
 import { hipAtStart, retargetClip } from './retarget';
 import { PLAYER_RIGS, type CharacterRig } from './rigs';
 import { loadSimplifier, prepareLowDetail, setLowDetail } from './low-detail';
@@ -76,6 +77,14 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
   }
   const clips = resolveRigClips(rig, model.scene, animations);
   const combatClips = resolveCombatClips(rig, model.scene, animations);
+  // Clips that leave the feet are fitted to the ground as they play, pose offsets included.
+  const bodyContact = rig.animations?.bodyContact ?? [];
+  if (combatClips && rig.combatClips) {
+    for (const clip of COMBAT_CLIPS) {
+      if (bodyContact.includes(rig.combatClips[clip].clip))
+        combatClips[clip] = groundToBody(model.scene, combatClips[clip]);
+    }
+  }
   const out: RigClips = combatClips ? { clips, combatClips } : { clips };
   resolved.set(model.scene, out);
   return out;

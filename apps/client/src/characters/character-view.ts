@@ -1,3 +1,5 @@
+import type {
+  Vector3} from 'three';
 import {
   type AnimationAction,
   AnimationMixer,
@@ -9,8 +11,7 @@ import {
   type Material,
   Mesh,
   type Object3D,
-  PropertyBinding,
-  Vector3,
+  PropertyBinding
 } from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { deriveClip } from './crouch-clip';
@@ -120,6 +121,8 @@ export class CharacterView {
   private wasAirborne = false;
   /** Combat layer (#40), indexed like `COMBAT_CLIPS`; empty for a rig without combat clips. */
   private readonly combatActions: AnimationAction[] = [];
+  /** Per combat clip: it leaves the feet, so the body, not the soles, meets the ground. */
+  private readonly bodyContact: boolean[] = [];
   /** The combat clip playing or fading out (index), or -1. */
   private combatIndex = -1;
   /** The clip the current action asked for (index), or -1. */
@@ -209,6 +212,8 @@ export class CharacterView {
         action.setEffectiveWeight(0);
         action.play();
         this.combatActions.push(action);
+        const source = rig.combatClips?.[clip].clip ?? '';
+        this.bodyContact.push(rig.animations?.bodyContact?.includes(source) ?? false);
       }
     }
   }
@@ -271,7 +276,7 @@ export class CharacterView {
   setOpacity(opacity: number): void {
     const o = Math.max(0, Math.min(1, opacity));
     if (o === this.opacityNow) return;
-    const crossed = (o < 1) !== (this.opacityNow < 1);
+    const crossed = o < 1 !== this.opacityNow < 1;
     this.opacityNow = o;
     this.model.visible = o > 0.001;
     this.model.traverse((node) => {
@@ -365,7 +370,12 @@ export class CharacterView {
     this.mixer.update(dt);
     this.saveAnimatedPose();
     this.clearance?.update();
-    this.contact?.update(this.model, !airborne, this.groundAt, dt);
+    // A roll or a fall is fitted to the ground already (`body-ground.ts`): the soles stand aside.
+    const onBody =
+      this.combatIndex >= 0 &&
+      this.bodyContact[this.combatIndex] === true &&
+      this.combatWeight > 0.5;
+    this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt);
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
   }
 

@@ -63,6 +63,11 @@ export interface CharacterRig {
     inPlace?: readonly string[];
     /** Clips kept in place horizontally only: a roll keeps its dip, a death its fall (#40). */
     groundedInPlace?: readonly string[];
+    /**
+     * Clips that leave the feet (a roll, a death fall): fitted at load so the lowest point of the
+     * body stays on the ground, and played without foot contact (`body-ground.ts`, #40).
+     */
+    bodyContact?: readonly string[];
   };
   /** How this rig shows a player's appearance. */
   appearance: RigAppearance;
@@ -168,13 +173,17 @@ const PLAYER_CLIPS: CharacterRig['clips'] = {
   fall: { clip: 'Jump', holdAt: 0.55 },
 };
 
-/** Guard up: both forearms raised in front of the face, elbows in (layered on Idle, #40). */
+/**
+ * Guard up: both forearms raised in front of the face, the upper arms forward and a little out
+ * like `ARMS_CLEAR`, so the forearms stay clear of the chest (layered on Idle, #40). Agent's
+ * choice, tuned with the pose check in `tests/pose-quality.test.ts`.
+ */
 const BLOCK: PoseOffset = {
   bend: {
-    'UpperArm.L': { x: -1.15, y: 0, z: -0.35 },
-    'UpperArm.R': { x: -1.15, y: 0, z: 0.35 },
-    'LowerArm.L': { x: -1.5, y: 0, z: 0 },
-    'LowerArm.R': { x: -1.5, y: 0, z: 0 },
+    'UpperArm.L': { x: -1.3, y: 0, z: ARM_SPREAD },
+    'UpperArm.R': { x: -1.3, y: 0, z: -ARM_SPREAD },
+    'LowerArm.L': { x: -1.4, y: 0, z: 0 },
+    'LowerArm.R': { x: -1.4, y: 0, z: 0 },
     Abdomen: { x: 0.12, y: 0, z: 0 },
   },
 };
@@ -189,7 +198,7 @@ const PLAYER_COMBAT_CLIPS: NonNullable<CharacterRig['combatClips']> = {
   block: { clip: 'Idle', pose: BLOCK },
   dodge: { clip: 'Roll', once: true },
   stagger: { clip: 'RecieveHit', once: true },
-  defeated: { clip: 'Death', once: true },
+  defeated: { clip: 'Death', once: true, pose: ARMS_CLEAR },
   flinch: { clip: 'RecieveHit', once: true },
 };
 
@@ -207,6 +216,7 @@ const PLAYER_ANIMATIONS: NonNullable<CharacterRig['animations']> = {
   rest: 'Idle',
   inPlace: ['Jump'],
   groundedInPlace: ['Punch', 'SwordSlash', 'Roll', 'RecieveHit', 'Death'],
+  bodyContact: ['Roll', 'Death'],
 };
 
 const skin: SurfaceSpec = {

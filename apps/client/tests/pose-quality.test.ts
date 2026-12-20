@@ -3,9 +3,10 @@
  * flashlight raised, the soles stay on the ground and the arms, hands and flashlight stay out of
  * the torso and thighs. The models are skinned on the CPU in Node, a few frames a second.
  */
-import { Vector3 } from 'three';
+import { type Object3D, type SkinnedMesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BODY_FRAMES } from '@fch/protocol';
+import { BODY_FRAMES, type CombatAction } from '@fch/protocol';
+import { lowestPoint } from '../src/characters/body-ground';
 import { CharacterView } from '../src/characters/character-view';
 import { FlashlightHold } from '../src/characters/flashlight-hold';
 import type { LocomotionInput } from '../src/characters/locomotion';
@@ -98,5 +99,66 @@ describe('held flashlight', () => {
       });
     }
     expect(worst).toBeLessThan(0.002);
+  });
+});
+
+/**
+ * Combat on the real bodies (#40): every combat clip, hit reactions included, keeps the arms out
+ * of the body and the character on the ground. Clips that stay on their feet are held by foot
+ * contact like the gaits; a roll or a death fall leaves the feet, so there the lowest point of
+ * the whole body must rest on the ground (`body-ground.ts`): no floating mid-roll, no sinking.
+ */
+const COMBAT: Record<string, { action: CombatAction; flinch?: boolean; gait?: LocomotionInput }> = {
+  lightAttack: { action: 'LIGHT_ATTACK' },
+  heavyAttack: { action: 'HEAVY_ATTACK' },
+  block: { action: 'BLOCK' },
+  dodge: { action: 'DODGE' },
+  stagger: { action: 'STAGGER' },
+  defeated: { action: 'DEFEATED' },
+  flinch: { action: 'NONE', flinch: true },
+  flinchWalking: { action: 'NONE', flinch: true, gait: GAITS.walk },
+};
+const ON_BODY = new Set(['dodge', 'defeated']);
+
+function visibleSkins(root: Object3D): SkinnedMesh[] {
+  const out: SkinnedMesh[] = [];
+  root.traverseVisible((o) => {
+    if ((o as SkinnedMesh).isSkinnedMesh) out.push(o as SkinnedMesh);
+  });
+  return out;
+}
+
+describe.each(BODY_FRAMES)('%s body in combat', (frame) => {
+  it.each(Object.keys(COMBAT))('%s: grounded, arms clear of the body', async (name) => {
+    const rig = await loadRealRig(frame);
+    const { action, flinch, gait = GAITS.idle! } = COMBAT[name]!;
+    const view = new CharacterView(
+      PLAYER_RIGS[frame],
+      rig.source,
+      rig.clips,
+      undefined,
+      rig.combatClips,
+    );
+    for (let i = 0; i < SETTLE; i++) view.update(gait, DT);
+    if (flinch) view.flinch();
+    const skins = visibleSkins(view.root);
+    let deepest = 0;
+    let low = Infinity;
+    let high = -Infinity;
+    // 2.6 s: the longest clip (the death fall) plays through and holds its last pose.
+    for (let i = 0; i < 26; i++) {
+      view.update({ ...gait, action }, DT);
+      deepest = Math.max(deepest, armPenetration(view.root, SKIN));
+      const gap = ON_BODY.has(name) ? lowestPoint(view.root, skins) : view.groundClearance();
+      low = Math.min(low, gap);
+      high = Math.max(high, gap);
+    }
+    expect(deepest, 'deepest clip').toBeLessThanOrEqual(MAX_PENETRATION);
+    expect(low, ON_BODY.has(name) ? 'lowest point' : 'lowest sole').toBeGreaterThanOrEqual(
+      GROUND.below,
+    );
+    expect(high, ON_BODY.has(name) ? 'lowest point' : 'lowest sole').toBeLessThanOrEqual(
+      gait === GAITS.idle ? GROUND.above : 0.05,
+    );
   });
 });
