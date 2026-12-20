@@ -1,8 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
+import { dumpDiagnostics, resetDiagnostics } from '../support/diagnostics';
 import { openPlayer } from '../support/players';
 
 const opened: Page[] = [];
-test.afterEach(async () => {
+test.beforeEach(() => resetDiagnostics());
+// eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern before testInfo
+test.afterEach(async ({}, testInfo) => {
+  await dumpDiagnostics(testInfo); // before closing: a failure prints what each browser was doing
   await Promise.all(opened.splice(0).map((page) => page.context().close()));
 });
 
