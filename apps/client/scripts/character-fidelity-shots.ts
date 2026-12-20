@@ -6,10 +6,11 @@
  * tone on both frames (`/portraits?faces=1|2`), face close-ups of every tone on both frames by
  * firelight and by moonlight (`/portraits?close=N&light=…`), a three-quarter face of each frame
  * (`/portraits?hero=…&yaw=three-quarter`), and the skin-tone lineup in the look-dev forest by
- * firelight and moonlight, whole and in close-up. Every image is a full-frame render at 1600×900 CSS pixels
- * and device scale factor 2 (3200×1800), with multisampling, never scaled up. The crops
- * (`*-crop-100.png`: a face, the fringe, the jaw outline against a pale backdrop, `bg=bright`)
- * are 1:1 pixel cut-outs (no resampling, lossless).
+ * firelight and moonlight, whole and in close-up. Every image is a full-frame render at 1600×900
+ * CSS pixels and device scale factor 2 (3200×1800), with multisampling, never scaled up. The
+ * crops (`*-crop-100.png`: a face, the fringe and the jaw outline against a pale backdrop,
+ * `bg=bright`; the hairline edge; the side of the long style) are 1:1 pixel cut-outs (no
+ * resampling, lossless).
  * Writes docs/screenshots/character-fidelity/.
  *
  * Start the dev server first (`pnpm dev`), then run
@@ -129,6 +130,30 @@ await capture('/portraits?hero=1&bg=bright&hair=SHORT', 'hair-fringe-crop-100.pn
   width: 800,
   height: 420,
 });
+// The hairline edge at 100%: where the short style tucks onto the temple and forehead and the
+// sideburn meets the ear (three-quarter, male, by moonlight).
+await capture(
+  '/portraits?hero=1&yaw=three-quarter&light=moon&hair=SHORT',
+  'hair-hairline-crop-100.png',
+  {
+    x: 450,
+    y: 40,
+    width: 850,
+    height: 460,
+  },
+);
+// The side of the long style at 100%: over the ear, the face-framing lock and the ends
+// (three-quarter, female, by firelight).
+await capture(
+  '/portraits?hero=2&yaw=three-quarter&light=fire&hair=LONG',
+  'hair-long-side-crop-100.png',
+  {
+    x: 480,
+    y: 0,
+    width: 820,
+    height: 780,
+  },
+);
 // The jaw and cheek outline against the pale backdrop, three-quarter, both frames (1:1 cuts).
 for (const [hero, frame] of [
   [1, 'male'],

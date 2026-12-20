@@ -21,19 +21,9 @@ import {
   smoothPiece,
   withHairFlow,
 } from './hair-shells';
-import {
-  addHairPiece,
-  type CardPiece,
-  UNDER_OPTIONS,
-  Envelope,
-  Guide,
-  layLocks,
-  LOCK_OPTIONS,
-  mergeCardPieces,
-  reducePiece,
-  reshade,
-  underLayer,
-} from './hair-cards';
+import { addHairPiece, type CardPiece, Envelope } from './hair-cards';
+import { sculptHair, type SculptStyle, Skull } from './hair-sculpt';
+import { SCULPT_STYLES } from './hair-styles';
 import { type FaceFrame, hm08Face, loadBaseHead, parseObj } from './mh-head';
 import { createIO } from './optimize';
 import { DEFAULT_REFINE } from './smooth-mesh';
@@ -140,6 +130,8 @@ interface PieceRecipe {
    * (they were cut from source heads that had no mouth).
    */
   lip?: boolean;
+  /** Sculpt this scalp style as one solid (hair-sculpt.ts) from its envelope. */
+  sculpt?: SculptStyle;
   /** No shell layers (a close crop lies flat on the scalp). */
   flat?: boolean;
   /**
@@ -188,13 +180,10 @@ const STUBBLE_ALPHA = 0.4;
  */
 const BODY_GROWTH = 1.1;
 /**
- * A carded scalp-hair style's whole share (agent's choice, ADR 0019): what its base and shell
- * layer used before, split between an under-layer and as many cards as the rest allows.
+ * A sculpted scalp-hair style's triangles (agent's choice, ADR 0019): the sculpt is reduced to
+ * this, under the 3,200 cap, so the heaviest look stays within 14k.
  */
 const HAIR_TRIANGLES = 2650;
-const UNDER_TRIANGLES = 800;
-/** Hair-flow repeat on a scalp mass (agent's choice): broad, painted streaks, not strands. */
-const SCALP_REPEAT = 2;
 /** A long-hair cap's share of its style's base triangles. */
 const CAP_TRIANGLES = 450;
 const BASE_TRIANGLES: Record<PieceRecipe['slot'], number> = {
@@ -204,44 +193,6 @@ const BASE_TRIANGLES: Record<PieceRecipe['slot'], number> = {
 };
 /** Stubble texture repeats around the head (agent's choice): fine, short growth. */
 const STUBBLE_REPEAT = 28;
-
-/**
- * Where a hair style's edge on the scalp can be a visible hairline (unit head box): the forehead
- * and temples, and low on the head (around the ears, the nape). Higher up, an open edge of the
- * source hair is a seam between strips, covered by others: it doesn't fade.
- */
-const isHairline = (v: Vec3) => (v[2] > 0.2 && v[1] < 0.34) || v[1] < 0.08;
-/**
- * The face below the brow ridge: hair cards stop there, each at its own height (`jitter` 0..1 per
- * card), so a fringe ends in uneven locks rather than one straight line across the forehead.
- */
-const isFace = (v: Vec3, jitter = 0.5) => v[2] > 0.2 && v[1] < BROW + 0.02 + jitter * 0.1;
-
-/**
- * The front of the crown, above the hairline: where fringe locks start, so they sweep forward
- * and down over the forehead and end at uneven heights, never as short chips at the hairline.
- */
-const isFringeRoot = (v: Vec3) => v[2] > 0.08 && v[1] > BROW + 0.16 && v[1] < BROW + 0.46;
-
-/** GLSL's smoothstep (edges may run either way). */
-function smoothstep(e0: number, e1: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
-  return t * t * (3 - 2 * t);
-}
-
-/**
- * Where the under-layer is cut away in front of the ears below the brow (over 0.3 on a triangle's average; agent's
- * choice). The source volumes close there in thin, pointed sideburns, with no open edge to fade
- * from: drawn solid, they read as hard dark wedges on the cheek. Locks cover that hair instead.
- */
-const sideburnFade = (v: Vec3) =>
-  smoothstep(BROW + 0.01, BROW - 0.05, v[1]) * smoothstep(0, 0.06, v[2]);
-/**
- * The mass is also cut back from the forehead (agent's choice): its outline there follows its
- * reduced triangles, angular. The fringe locks, which always taper to points, draw the hairline.
- */
-const foreheadCut = (v: Vec3) =>
-  smoothstep(BROW + 0.12, BROW + 0.06, v[1]) * smoothstep(0.12, 0.2, v[2]);
 
 /** A close crop's coverage of the cranium: above the brow, clear of the forehead. */
 const isCropped = (v: Vec3) => v[1] > BROW && !(v[2] > 0.3 && v[1] < 0.28);
@@ -269,24 +220,28 @@ export const PIECES: readonly PieceRecipe[] = [
     name: 'Hair_SHORT',
     slot: 'Hair',
     from: [{ source: 'modular_men/Casual.glb', materials: ['Hair'] }],
+    sculpt: SCULPT_STYLES.SHORT,
     cap: UNDER_CAP,
   },
   {
     name: 'Hair_MESSY',
     slot: 'Hair',
     from: [{ source: 'modular_men/Beach.glb', materials: ['Hair'] }],
+    sculpt: SCULPT_STYLES.MESSY,
     cap: UNDER_CAP,
   },
   {
     name: 'Hair_PONYTAIL',
     slot: 'Hair',
     from: [{ source: 'modular_men/Casual2.glb', materials: ['Hair'] }],
+    sculpt: SCULPT_STYLES.PONYTAIL,
     cap: UNDER_CAP,
   },
   {
     name: 'Hair_BUN',
     slot: 'Hair',
     from: [{ source: 'modular_women/Formal.glb', materials: ['Red'] }],
+    sculpt: SCULPT_STYLES.BUN,
     cap: UNDER_CAP,
   },
   {
@@ -294,6 +249,7 @@ export const PIECES: readonly PieceRecipe[] = [
     slot: 'Hair',
     from: [{ source: 'modular_women/Soldier.glb', materials: ['Hair_Brown'] }],
     // Long hair falls behind the ears and over the nape: the cap goes down there too.
+    sculpt: SCULPT_STYLES.LONG,
     cap: {
       offset: 0.015,
       keep: (v) => (v[1] > BROW && !(v[2] > 0.3 && v[1] < 0.16)) || (v[1] > -0.5 && v[2] < 0.1),
@@ -422,8 +378,6 @@ export async function composePlayers(log = console.log): Promise<void> {
     extractHeadSpace(findMeshNode(scalpDoc, '_Head'), ['Skin']),
     boxOf(SCALP.source),
   );
-  // The whole bald head: where a hair style's open edge lies on it, that edge is a hairline.
-  const skull = new Guide(cranium);
   // Only the back of the cranium: the women's own face and forehead stay in front of it.
   const scalp = shell(
     cranium,
@@ -436,7 +390,9 @@ export async function composePlayers(log = console.log): Promise<void> {
   const pieces: {
     recipe: PieceRecipe;
     build: (face: Piece, mouth: Mouth) => Piece;
-    carded?: CardPiece;
+    /** A sculpted style's envelope, then (once the heads are sculpted) its mesh per body. */
+    envelope?: Envelope;
+    carded?: CardPiece[];
   }[] = [];
   for (const recipe of PIECES) {
     if (recipe.ownSkin) {
@@ -473,72 +429,10 @@ export async function composePlayers(log = console.log): Promise<void> {
     } else {
       built = await smoothPiece(piece, BASE_TRIANGLES[recipe.slot]);
     }
-    if (recipe.slot === 'Hair' && !recipe.flat) {
-      // Scalp hair: an under-layer and cards laid over the smoothed volume (hair-cards.ts).
-      // Everything follows the style's smooth envelope. The under-layer is the volume moved onto
-      // the envelope a little below the cards and shaded with the envelope's own normals, so its
-      // facets never show as flat slabs; its open edges fade out softly (`underLayer`).
-      const envelope = new Envelope(built);
-      const reducedVolume = await reducePiece(built, UNDER_TRIANGLES);
-      const onEnvelope = new Float32Array(reducedVolume.positions.length);
-      for (let i = 0; i < onEnvelope.length / 3; i++) {
-        const p = reducedVolume.positions.subarray(i * 3, i * 3 + 3);
-        onEnvelope.set(envelope.closest([p[0]!, p[1]!, p[2]!]).point, i * 3);
-      }
-      const volume = reshade({ ...reducedVolume, positions: onEnvelope });
-      for (let i = 0; i < volume.positions.length / 3; i++) {
-        const p = volume.positions.subarray(i * 3, i * 3 + 3);
-        volume.normals.set(envelope.closest([p[0]!, p[1]!, p[2]!]).normal, i * 3);
-      }
-      const flowing = withHairFlow(volume, SCALP_REPEAT);
-      // Cut the mass away in front of the ears and from the forehead (`sideburnFade`,
-      // `foreheadCut`): it ends in a clean edge, and locks draw the hair there.
-      const kept: number[] = [];
-      const at = (i: number): Vec3 => [
-        flowing.positions[i * 3]!,
-        flowing.positions[i * 3 + 1]!,
-        flowing.positions[i * 3 + 2]!,
-      ];
-      for (let t = 0; t < flowing.indices.length; t += 3) {
-        const tri = [0, 1, 2].map((k) => flowing.indices[t + k]!);
-        const cut =
-          tri.reduce((sum, i) => sum + Math.max(sideburnFade(at(i)), foreheadCut(at(i))), 0) / 3;
-        if (cut < 0.3) kept.push(...tri);
-      }
-      const reduced = { ...flowing, indices: Uint32Array.from(kept) };
-      const under = underLayer(
-        reduced,
-        reduced.uvs,
-        (p) => isHairline(p) && skull.closest(p).distance < UNDER_OPTIONS.hairline,
-      );
-      const perLock = LOCK_OPTIONS.segments * LOCK_OPTIONS.ring * 2;
-      const edgePoints: Vec3[] = [];
-      for (let i = 0; i < under.uv1.length / 2; i++) {
-        if (under.uv1[i * 2]! > 0.5) {
-          edgePoints.push([
-            under.positions[i * 3]!,
-            under.positions[i * 3 + 1]!,
-            under.positions[i * 3 + 2]!,
-          ]);
-        }
-      }
-      const nearFreeEdge = (p: Vec3) =>
-        edgePoints.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.08);
-      const locks = layLocks(
-        envelope,
-        HAIR_TRIANGLES - under.indices.length / 3,
-        // Off the face, and off the cheek in front of the ears where the mass was cut away (a
-        // lock there would lie alone on the skin).
-        (p, jitter) => isFace(p, jitter) || sideburnFade(p) > 0.5,
-        LOCK_OPTIONS,
-        // More locks where the style's edge shows: the fringe, and over the under-layer's
-        // cut edges (a long style's face-framing hair and ends).
-        (p) => (isFringeRoot(p) ? 3 : nearFreeEdge(p) ? 1 : 0.2),
-      );
-      pieces.push({ recipe, build: () => built, carded: mergeCardPieces([under, locks]) });
-      log(
-        `${recipe.name}: ${under.indices.length / 3} under-layer + ${locks.indices.length / 3} in ${locks.indices.length / 3 / perLock} locks`,
-      );
+    if (recipe.sculpt) {
+      // Scalp hair is sculpted as one solid (hair-sculpt.ts) from the style's envelope, once
+      // both heads are sculpted: it tucks into their skin at the hairline.
+      pieces.push({ recipe, build: () => built, envelope: new Envelope(built) });
       continue;
     }
     pieces.push({ recipe, build: () => built });
@@ -547,6 +441,10 @@ export async function composePlayers(log = console.log): Promise<void> {
   }
 
   const baseHead = loadBaseHead(parseObj(await readFile(BASE_MESH, 'utf8')));
+  // Each body's sculpted skin (unit head box), and what is left to do for it once the shared
+  // hair is sculpted against both.
+  const skins: Piece[] = [];
+  const finish: (() => Promise<void>)[] = [];
   for (const body of BODIES) {
     const doc = await read(body.source);
     const box = boxOf(body.source);
@@ -631,29 +529,45 @@ export async function composePlayers(log = console.log): Promise<void> {
       }
       return { ...piece, positions };
     };
-    for (const { recipe, build, carded } of pieces) {
-      if (carded) {
-        addHairPiece(doc, mount, recipe.name, carded, slots.Hair);
-        continue;
+    const bodyIndex = skins.push(skinFace) - 1;
+    finish.push(async () => {
+      for (const { recipe, build, carded } of pieces) {
+        if (carded) {
+          addHairPiece(doc, mount, recipe.name, carded[bodyIndex]!, slots.Hair);
+          continue;
+        }
+        const stubble = recipe.slot === 'Stubble';
+        const built = build(skinFace, mouth);
+        const piece = withHairFlow(
+          recipe.slot === 'FacialHair' ? conformed(built) : built,
+          stubble ? STUBBLE_REPEAT : HAIR_OPTIONS.repeat,
+        );
+        const shellMaterial = recipe.flat ? undefined : shellSlots[recipe.slot];
+        const shells = shellMaterial && {
+          stack: shellStack(piece, HAIR_OPTIONS.layers, HAIR_OPTIONS.thickness),
+          material: shellMaterial,
+        };
+        addTexturedPiece(doc, mount, recipe.name, piece, slots[recipe.slot], shells);
       }
-      const stubble = recipe.slot === 'Stubble';
-      const built = build(skinFace, mouth);
-      const piece = withHairFlow(
-        recipe.slot === 'FacialHair' ? conformed(built) : built,
-        stubble ? STUBBLE_REPEAT : HAIR_OPTIONS.repeat,
-      );
-      const shellMaterial = recipe.flat ? undefined : shellSlots[recipe.slot];
-      const shells = shellMaterial && {
-        stack: shellStack(piece, HAIR_OPTIONS.layers, HAIR_OPTIONS.thickness),
-        material: shellMaterial,
-      };
-      addTexturedPiece(doc, mount, recipe.name, piece, slots[recipe.slot], shells);
-    }
-    const out = join(root, body.out);
-    await mkdir(dirname(out), { recursive: true });
-    await io.write(out, doc);
-    log(`${body.out}: head box centre ${fmt(box.center)}, size ${fmt(box.size)}`);
+      const out = join(root, body.out);
+      await mkdir(dirname(out), { recursive: true });
+      await io.write(out, doc);
+      log(`${body.out}: head box centre ${fmt(box.center)}, size ${fmt(box.size)}`);
+    });
   }
+  // Sculpted hair fits each body's own head: it tucks into that skin at the hairline.
+  const skulls = skins.map((skin) => new Skull([skin]));
+  for (const p of pieces) {
+    if (!p.envelope || !p.recipe.sculpt) continue;
+    p.carded = [];
+    for (const skull of skulls) {
+      p.carded.push(await sculptHair(p.envelope, skull, p.recipe.sculpt, HAIR_TRIANGLES));
+    }
+    log(
+      `${p.recipe.name}: ${p.carded.map((c) => c.indices.length / 3).join(' / ')} sculpted triangles`,
+    );
+  }
+  for (const f of finish) await f();
 }
 
 const fmt = (v: Vec3) => v.map((x) => x.toFixed(3)).join(' ');

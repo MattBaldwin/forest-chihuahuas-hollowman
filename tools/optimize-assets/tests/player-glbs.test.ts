@@ -109,6 +109,8 @@ describe('shipped player bodies', () => {
         : 0;
       // Smoothed, not a low-poly block (owner bar), and within the per-character budget.
       expect(body).toBeGreaterThan(7000);
+      // Scalp hair within its own budget (issue #151 review).
+      expect(hair).toBeLessThanOrEqual(3_200);
       expect(body + hair + facial + scalp).toBeLessThanOrEqual(14_000);
     });
   }

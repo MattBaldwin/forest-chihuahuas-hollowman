@@ -32,44 +32,49 @@ hairstyle and facial hair style works on both bodies.
    The runtime cost is only the triangle count. Source UVs and vertex colours are dropped; the
    client never used them.
 
-2. **Scalp hair is stylized: an opaque mass with sculpted locks; beards keep one shell**
-   (`tools/optimize-assets/src/hair-cards.ts`). The art direction asks for stylized characters
-   ("low-to-mid poly with strong shapes and painted-feel textures", not photorealism). Two
-   earlier passes missed it. Alpha-tested shells read as a helmet. Alpha strand cards (a
-   photoreal technique) read, at this budget, as blocky card ends, streaks down the neck and a
-   veil over the cheek (supervisor review of 549c963). Every scalp style except the close crop
-   is now built from its source volume (strands plus a closed cap from the cranium) like this:
-   - **Envelope.** The volume's signed distance field (unknown cells filled from the grid's
-     border inward), grown by 2 cm so thin locks survive, then blurred. Its zero level is a
-     smooth outer envelope: spikes round off into soft clumps, the gaps between strips close, and
-     the cap under the strands has no surface of its own.
-   - **Mass.** The volume, reduced to about 800 triangles, moved onto the envelope a little
-     below it and shaded with the envelope's own normals, so its facets never show. It is cut
-     away in front of the ears below the brow (the source volumes close there in thin pointed
-     sideburns that read as dark wedges) and back from the forehead (its outline there follows
-     its reduced triangles, angular). Every open edge is cut back to a clean line: the second UV
-     set's u rises to 1 over 2 to 3 cm toward an open edge, and the client alpha-tests it at
-     about 0.47 with alpha-to-coverage, which three sharpens over the pixel footprint. A soft
-     gradient there showed as translucent steps under 4× MSAA.
-   - **Locks.** About 20 sculpted locks fill the rest of the style's 2,650 triangles. Each is a
-     closed tube with an elliptical cross-section (8 around, 6 segments, a third as thick as it
-     is wide), smooth analytic normals, and a width that follows `lockProfile`: full near the
-     root, then tapering to a point. A lock never ends square. Roots are spread by
-     best-candidate sampling, weighted toward the front of the crown so that fringe locks sweep
-     forward and down over the forehead. Each lock walks down the hair's flow over the envelope
-     (from above the crown, out and down with gravity, a little random turn), re-projected every
-     step. The spine is smoothed and re-seated, so there are no kinks or twists. A lock stops
-     where it would leave the surface, turn under it, round a sharp rim, reach the face below
-     the brow (at a height drawn per lock, so a fringe ends unevenly) or reach the cheek where
-     the mass was cut. A lock that stops early is no wider than half its length: a slender
-     spike, not a chip. Roots sink into the mass, and the middle stands just off it. Undersides
-     and roots are a little darker (`COLOR_0`).
-   - **One piece, one shader.** Mass and locks are one primitive with the `Hair` material: one
-     draw and one shader program per style, opaque except for the edge cut. The strand map
-     paints only broad, soft streaks into it (a low hair-flow repeat, mild albedo and normal
-     detail). The Kajiya-Kay highlight band runs along each lock's flow, plus a gentle rim of
-     each light (`HAIR_HIGHLIGHT.rim`). Hair casts no shadow in the look-dev portraits, as in
-     play, where players cast none.
+2. **Scalp hair is one sculpted implicit solid; beards keep one shell**
+   (`tools/optimize-assets/src/hair-sculpt.ts`, styles in `hair-styles.ts`). The art direction
+   asks for stylized characters ("low-to-mid poly with strong shapes and painted-feel
+   textures", not photorealism). Earlier passes missed it. Alpha-tested shells read as a helmet.
+   Alpha strand cards read as blocky card ends and a veil over the cheek (review of 549c963).
+   A mass with lock tubes laid over it (cb3bbcf) showed hard creases on 8-sided tubes, a
+   jagged cut edge that followed the triangles above the forehead, flat sheen planes, and a
+   straight cut in front of the ear: dated, slightly anime (owner review, PR #164).
+
+   Options weighed: authored meshes from headless Blender, CC0 stylized hair meshes, or a
+   better procedural path. No CC0 hair set matched both heads and every style. The chosen path
+   is implicit modelling, as a sculptor would block hair in: each style is a signed distance
+   field on a fine grid (0.75 % of the head box), meshed once at build time. It is offline,
+   reproducible (seeded), tested, and needs no new third-party asset. Every join is a smooth
+   min or max, so no crease exists in the shape before it is meshed:
+   - **Mass.** The style's source volume (Quaternius strands plus a closed cranium cap) as a
+     blurred envelope (`Envelope` in `hair-cards.ts`), joined with a thin layer that follows
+     the skull, so the hair sits on the forehead and temples, not inside them.
+   - **Hairline.** A slanted cutter, smooth-subtracted, takes the mass off the face along a
+     keyed hairline (azimuth → height, smoothstep between keys): forehead, temples, sideburns
+     in front of the ear, over the ear, the nape. The wall leans about 50°, so the hair tucks
+     onto the skin with a rounded edge. There is no alpha cut on any sculpted style (`uv1` is
+     0 everywhere).
+   - **Clump grooves.** About 45 clumps follow the hair's flow from the crown. Each presses a
+     rounded groove (a few millimetres) between clumps into the mass. The grooves are part of
+     the shape, not of a texture, and are a little darker (`COLOR_0`).
+   - **Shaped locks.** A few per style: fringe locks over the forehead, face-framing locks on
+     the long style, temple locks on the ponytail and bun. Each is an elliptical tube along a
+     smooth spine over the skull (lifted in the middle), tapering to a rounded tip
+     (`lockTaper`). Each lock's field is blurred on its own, then smooth-joined to the blurred
+     mass, so it grows out of the hair with no seam.
+   - **Meshing.** Surface nets on the field. Vertices are projected onto the zero level, and
+     each triangle is wound by the field's gradient. Triangles buried in the head are dropped,
+     and so are specks under 1 % of the triangles. meshoptimizer reduces the result to the
+     budget, guided by the field's normals, which every vertex keeps. Hair is sculpted per
+     body, against that body's own head (the female head is smaller).
+   - **One piece, one shader.** One primitive with the `Hair` material: one draw and one shader
+     program per style. Each vertex carries its strand direction (`TANGENT`, the direction in
+     which the flow coordinate grows), so the Kajiya-Kay band is smooth across triangles.
+     Derivative-based directions were flat per triangle and showed as sheen planes. Meshes
+     without the attribute (the buzz cut, facial hair) keep the per-pixel derivative
+     direction. The strand map paints only broad, soft streaks (a low hair-flow repeat). Hair
+     casts no shadow in the look-dev portraits, as in play, where players cast none.
 
    Facial hair keeps the base plus one alpha-tested shell (`FacialHairShell`). Stubble stays one
    translucent layer. Parts stay in one shared map for both bodies (ADR 0013), with no per-frame
@@ -176,18 +181,18 @@ about 5.1–5.2k. To pay for it:
 
 - the body refine drops from 1.35× to 1.1× its source triangles (about 900 fewer: torso, legs and
   feet, under clothing, seen at turntable distance, where no faceting shows);
-- scalp hair goes from 3,200 to 2,650 triangles a style (locks fill it to within one lock);
+- scalp hair goes from 3,200 to 2,650 triangles a style (the sculpt is reduced to it);
 - the facial-hair base goes from 800 to 650 (about 1,300 with its shell).
 
 |                                   | Male    | Female  |
 | --------------------------------- | ------- | ------- |
 | Body incl. head, LOD0 (triangles) | 10,030  | 9,371   |
 | of which face: skin, eyes, brows  | 5,214   | 5,051   |
-| Hair (mass + locks; buzz cut 646) | ≤ 2,601 | ≤ 2,601 |
+| Hair (sculpted; buzz cut 646)     | ≤ 2,650 | ≤ 2,650 |
 | Facial hair (mustache 608)        | ≤ 1,312 | ≤ 1,312 |
 
-- The heaviest look is 13,943 triangles (male, the ponytail, the beard).
-  `player-glbs.test.ts` enforces the 14k ceiling.
+- The heaviest look is 13,992 triangles (male, a 2,650-triangle style, the beard).
+  `player-glbs.test.ts` enforces the 14k ceiling and the 3,200 cap on scalp hair.
 - The six detail maps and the eye texture total about 1.5 MB as KTX2. Each player GLB is about 390
   KB. The base mesh is a build-time source only (`assets-src/.sources/makehuman/base.obj`);
   nothing new ships to the client.

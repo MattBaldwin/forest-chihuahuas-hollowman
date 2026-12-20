@@ -82,6 +82,12 @@ uniform float uFchTile;
 #ifndef USE_UV1
   attribute vec2 uv1;
 #endif
+// Sculpted hair carries its strand direction per vertex (smooth across triangles); other meshes
+// have none, and read the default (0, 0, 0, 1).
+#ifndef USE_TANGENT
+  attribute vec4 tangent;
+#endif
+varying vec3 vFchFlow;
 `;
 
 const VERTEX_MAIN = /* glsl */ `
@@ -91,6 +97,7 @@ vFchPos = position / uFchTile;
 vFchNormal = normal;
 vFchUv = uv;
 vFchLayer = uv1.x;
+vFchFlow = ( modelViewMatrix * vec4( tangent.xyz, 0.0 ) ).xyz;
 `;
 
 const FRAGMENT_PARS = /* glsl */ `
@@ -98,6 +105,7 @@ varying vec3 vFchPos;
 varying vec3 vFchNormal;
 varying vec2 vFchUv;
 varying float vFchLayer;
+varying vec3 vFchFlow;
 // The strand direction (view space) where hair is shaded: set with the normal, read by the
 // lights' anisotropic highlight.
 vec3 fchStrandDir = vec3( 0.0, 1.0, 0.0 );
@@ -234,14 +242,17 @@ const FRAGMENT_NORMAL = /* glsl */ `
 #endif
 #ifdef FCH_HAIR
   {
-    // Strands run along v: the surface direction in which v grows (as fchPerturb's B).
+    // Strands run along v: the surface direction in which v grows. Per vertex where the mesh
+    // has it (smooth), else from screen derivatives (as fchPerturb's B; flat per triangle).
+    vec3 fchFlow = vFchFlow - normal * dot( vFchFlow, normal );
     vec3 fchQ0 = dFdx( - vViewPosition );
     vec3 fchQ1 = dFdy( - vViewPosition );
     vec2 fchSt0 = dFdx( vFchUv );
     vec2 fchSt1 = dFdy( vFchUv );
     vec3 fchB = cross( fchQ1, normal ) * fchSt0.y + cross( normal, fchQ0 ) * fchSt1.y;
     fchB -= normal * dot( fchB, normal );
-    if ( dot( fchB, fchB ) > 1e-12 ) fchStrandDir = normalize( fchB );
+    if ( dot( fchFlow, fchFlow ) > 1e-8 ) fchStrandDir = normalize( fchFlow );
+    else if ( dot( fchB, fchB ) > 1e-12 ) fchStrandDir = normalize( fchB );
   }
 #endif
 `;
