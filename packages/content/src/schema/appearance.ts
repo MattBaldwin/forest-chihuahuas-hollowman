@@ -1,5 +1,6 @@
 import {
   AGE_BANDS,
+  BODY_FRAMES,
   BODY_TYPES,
   BOTTOM_STYLES,
   FACE_VARIANTS,
@@ -23,7 +24,30 @@ export const HexColor = z
   .regex(HEX_COLOR_PATTERN, 'Colours are lowercase "#rrggbb", e.g. "#7a3b2e"');
 
 /** A colour field: rendered as a swatch picker by the character builder. */
-const color = (title: string) => HexColor.meta({ title, control: 'color' });
+const color = (title: string, swatches?: readonly string[]) =>
+  HexColor.meta({ title, control: 'color', ...(swatches ? { swatches } : {}) });
+
+/**
+ * Skin tones offered in the builder, very light to very deep (agent's choice; issue #136 asks
+ * for at least 12, checked under firelight and moonlight in look-dev). Any other colour can still
+ * be picked with the custom colour control.
+ */
+export const SKIN_TONE_SWATCHES = [
+  '#fbe6d6',
+  '#f5d3b8',
+  '#f1c27d',
+  '#e8b796',
+  '#e0ac8a',
+  '#d9a066',
+  '#c68c63',
+  '#a86b4c',
+  '#8d5524',
+  '#6f4e37',
+  '#7b4a2d',
+  '#58392a',
+  '#45291b',
+  '#2e1c14',
+] as const;
 
 /**
  * A player's look. The same shape as `Appearance` in `@fch/protocol` (which carries it over the
@@ -34,6 +58,11 @@ const color = (title: string) => HexColor.meta({ title, control: 'color' });
  * to the builder.
  */
 export const Appearance = z.object({
+  bodyFrame: z.enum(BODY_FRAMES).meta({
+    title: 'Body',
+    labels: { MASCULINE: 'Male', FEMININE: 'Female' },
+    control: 'toggle',
+  }),
   ageBand: AgeBand.meta({
     title: 'Age',
     labels: {
@@ -47,7 +76,7 @@ export const Appearance = z.object({
   bodyType: z.enum(BODY_TYPES).meta({ title: 'Build' }),
   /** Standing height in metres. */
   height: z.number().min(MIN_HEIGHT_M).max(MAX_HEIGHT_M).meta({ title: 'Height', unit: 'm' }),
-  skinTone: color('Skin tone'),
+  skinTone: color('Skin tone', SKIN_TONE_SWATCHES),
   face: z
     .number()
     .int()

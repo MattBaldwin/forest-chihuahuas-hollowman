@@ -216,11 +216,17 @@
       "kind": "gltf",
       "bytes": 558292
     },
-    "models/player-placeholder": {
-      "url": "/assets/core/models/player-placeholder.glb",
+    "models/player-female": {
+      "url": "/assets/core/models/player-female.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 173272
+      "bytes": 374216
+    },
+    "models/player-male": {
+      "url": "/assets/core/models/player-male.glb",
+      "bundle": "core",
+      "kind": "gltf",
+      "bytes": 373352
     }
   },
   "bundles": {
@@ -263,7 +269,8 @@
     "core": [
       "models/lantern",
       "models/player-animations",
-      "models/player-placeholder"
+      "models/player-female",
+      "models/player-male"
     ]
   }
 }

@@ -1,0 +1,49 @@
+import type { Appearance, BodyFrame } from '@fch/protocol';
+import { Group } from 'three';
+import { CharacterView } from './character-view';
+import type { LocomotionInput } from './locomotion';
+import type { LoadedPlayerRigs } from './rig-loader';
+import { PLAYER_RIGS } from './rigs';
+
+/**
+ * A player character: the body for their frame (male or female), rebuilt when the frame
+ * changes. Everything else in the appearance applies the same way on either body.
+ */
+export class PlayerView {
+  readonly root = new Group();
+  private body: CharacterView | null = null;
+  private frame: BodyFrame | null = null;
+
+  private readonly rigs: LoadedPlayerRigs;
+
+  constructor(rigs: LoadedPlayerRigs) {
+    this.rigs = rigs;
+  }
+
+  /** The body frame currently shown (null before the first appearance). */
+  get bodyFrame(): BodyFrame | null {
+    return this.frame;
+  }
+
+  setAppearance(appearance: Appearance): void {
+    if (appearance.bodyFrame !== this.frame || !this.body) {
+      this.body?.dispose();
+      const rig = PLAYER_RIGS[appearance.bodyFrame];
+      const loaded = this.rigs[appearance.bodyFrame];
+      this.body = new CharacterView(rig, loaded.source, loaded.clips);
+      this.root.add(this.body.root);
+      this.frame = appearance.bodyFrame;
+    }
+    this.body.setAppearance(appearance);
+  }
+
+  update(input: LocomotionInput, dt: number): void {
+    this.body?.update(input, dt);
+  }
+
+  dispose(): void {
+    this.body?.dispose();
+    this.body = null;
+    this.root.removeFromParent();
+  }
+}

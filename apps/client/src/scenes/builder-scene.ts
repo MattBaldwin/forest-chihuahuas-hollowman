@@ -11,9 +11,8 @@ import {
   PointLight,
   Scene,
 } from 'three';
-import { CharacterView } from '../characters/character-view';
-import { loadRig, releaseRig } from '../characters/rig-loader';
-import { PLACEHOLDER_RIG } from '../characters/rigs';
+import { PlayerView } from '../characters/player-view';
+import { loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { activeGame, closeGame } from '../net/active-game';
 import { TransportError } from '../net/transport';
 import { dispatchIntent, gameStore } from '../state/game-store';
@@ -46,7 +45,7 @@ export function createBuilderScene({
   const camera = new PerspectiveCamera(35, 1, 0.1, 60);
   const disposables: { dispose(): void }[] = [];
   const cleanup: (() => void)[] = [];
-  let view: CharacterView | null = null;
+  let view: PlayerView | null = null;
   let shown: Appearance | null = null;
   let fire: PointLight;
   let fromLobby = false;
@@ -92,9 +91,9 @@ export function createBuilderScene({
       scene.add(stand);
       disposables.push(standGeo, standMat);
 
-      const rig = await loadRig(assets, PLACEHOLDER_RIG);
+      const rigs = await loadPlayerRigs(assets);
       rigAcquired = true;
-      view = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
+      view = new PlayerView(rigs);
       scene.add(view.root);
 
       // Frame the character on the left, leaving room for the builder panel on the right.
@@ -138,7 +137,7 @@ export function createBuilderScene({
       if (fromLobby && !keepConnection) closeGame();
       view?.dispose();
       view = null;
-      if (rigAcquired) releaseRig(assets, PLACEHOLDER_RIG);
+      if (rigAcquired) releasePlayerRigs(assets);
       for (const d of disposables) d.dispose();
       scene.clear();
     },

@@ -10,3 +10,8 @@ files the client loads from `apps/client/public/assets/`. Only the optimized out
   (for example `core/models/lantern.glb` → ref `models/lantern` in bundle `core`).
 - Every file under `apps/client/public/assets/` must be listed in [`ASSETS.md`](../ASSETS.md)
   with its source, author, license and URL. `pnpm assets:check` (run in CI) enforces this.
+- Sources that are only inputs to a build step live under `assets-src/.sources/` (folders
+  starting with `.` are never optimized or shipped). `pnpm assets:compose-players` builds the
+  player bodies (`core/models/player-male.glb`, `player-female.glb`) from the Quaternius sources
+  there: hair and facial hair are shared by both bodies (see `docs/adr/0012-body-frames.md`).
+  Run it before `pnpm assets:optimize`.
