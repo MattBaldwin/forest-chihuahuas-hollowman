@@ -7,8 +7,10 @@ import {
   SMAAEffect,
   SMAAPreset,
 } from 'postprocessing';
-import { type Camera, HalfFloatType, type Scene, type WebGLRenderer } from 'three';
+import { type Camera, type Scene, type WebGLRenderer } from 'three';
 import { keepContextAttributes } from './context-loss';
+import { chosenFormats } from './debug/gl-debug-flags';
+import { frameBufferType, msaaSamples, readGlCaps, typeName } from './gl-caps';
 import type { QualityPreset } from './quality';
 
 /** The preset fields that decide how a scene is anti-aliased. */
@@ -21,7 +23,7 @@ export function isAntialiased(q: AntialiasQuality): boolean {
 
 /**
  * The minimal render path for scenes without the night post stack (menu, lobby, character
- * builder): the scene into a half-float target with the preset's MSAA, then SMAA where the preset
+ * builder): the scene into a half-float target (8-bit where the context cannot render half float) with the preset's MSAA, then SMAA where the preset
  * uses it, or a plain copy to the canvas. No tone mapping, grade or grain, so these scenes look
  * as they did when they drew straight to the canvas, only anti-aliased.
  *
@@ -36,10 +38,12 @@ export class AntialiasedPath {
   constructor(renderer: WebGLRenderer, scene: Scene, camera: Camera, quality: AntialiasQuality) {
     // The composer reads the context's attributes, which are null while the context is lost.
     keepContextAttributes(renderer);
-    this.composer = new EffectComposer(renderer, {
-      frameBufferType: HalfFloatType,
-      multisampling: quality.msaaSamples,
-    });
+    const caps = readGlCaps(renderer);
+    const type = frameBufferType(caps);
+    const samples = msaaSamples(quality.msaaSamples, caps);
+    // Half float where the context can render to it, else 8-bit (#191).
+    this.composer = new EffectComposer(renderer, { frameBufferType: type, multisampling: samples });
+    chosenFormats.set('aa.target', `${typeName(type)}×${samples}`);
     this.composer.addPass(new RenderPass(scene, camera));
     this.finalPass = quality.smaa
       ? new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH }))

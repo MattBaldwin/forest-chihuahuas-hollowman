@@ -1,5 +1,6 @@
 import { PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type Scene } from 'three';
 import { keepContextAttributes } from './context-loss';
+import { glDebugFlags } from './debug/gl-debug-flags';
 import { effectivePixelRatio, type QualityPreset } from './quality';
 
 /**
@@ -44,7 +45,8 @@ export class Renderer {
 
   applyPreset(preset: QualityPreset): void {
     this.preset = preset;
-    this.three.shadowMap.enabled = preset.shadows;
+    // `?debug=gl&noshadows` turns shadow maps off to bisect a broken frame (#191).
+    this.three.shadowMap.enabled = preset.shadows && !glDebugFlags().noshadows;
     this.resize();
   }
 
