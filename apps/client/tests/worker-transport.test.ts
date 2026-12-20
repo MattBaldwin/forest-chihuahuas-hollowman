@@ -1,5 +1,8 @@
 import {
   PROTOCOL_VERSION,
+  RosterView,
+  SnapshotAssembler,
+  SnapshotDecoder,
   emptyInput,
   type ClientMessage,
   type ServerMessage,
@@ -10,7 +13,22 @@ import { testStaticWorld } from '@fch/sim/test-arena';
 import { describe, expect, it, vi } from 'vitest';
 import { LOCAL_PLAYER_ID, LocalGameHost } from '../src/net/local-host';
 import { WorkerTransport, type WorkerPort } from '../src/net/worker-transport';
-import type { FromWorker, ToWorker } from '../src/net/worker/messages';
+import { transferables, type FromWorker, type ToWorker } from '../src/net/worker/messages';
+
+/** The host's messages as the client sees them: binary snapshots decoded, roster joined in. */
+function decodeAll(sent: readonly ServerMessage[]): (SnapshotMessage & { keyframe: boolean })[] {
+  const roster = new RosterView();
+  const assembler = new SnapshotAssembler(roster);
+  const decoder = new SnapshotDecoder();
+  const out: (SnapshotMessage & { keyframe: boolean })[] = [];
+  for (const m of sent) {
+    if (m.type === 'ROSTER') roster.apply(m);
+    if (m.type !== 'SNAPSHOT') continue;
+    const d = decoder.decode(m.bytes);
+    if (d) out.push({ ...assembler.assemble(d), keyframe: d.keyframe });
+  }
+  return out;
+}
 
 /**
  * An in-process stand-in for the sim worker: messages cross through structuredClone (as
@@ -97,8 +115,15 @@ describe('LocalGameHost', () => {
       mode: 'SINGLE_PLAYER',
       code: null,
     });
-    const first = sent[1] as SnapshotMessage;
-    expect(first.type).toBe('SNAPSHOT');
+    // The whole roster, then a keyframe.
+    expect(sent[1]).toMatchObject({ type: 'ROSTER', full: true });
+    expect(sent[2]).toMatchObject({ type: 'SNAPSHOT', bytes: expect.any(Uint8Array) });
+    const first = decodeAll(sent)[0]!;
+    expect(first.keyframe).toBe(true);
+    expect(first.entities[(sent[0] as { entityId: number }).entityId]?.player).toMatchObject({
+      playerId: LOCAL_PLAYER_ID,
+      displayName: 'Solo',
+    });
     // The local player's (empty) inventory follows, once.
     const synced = sent.flatMap((m) => (m.type === 'EVENTS' ? m.events : []));
     expect(synced.filter((e) => e.type === 'INVENTORY_CHANGED')).toEqual([
@@ -116,11 +141,14 @@ describe('LocalGameHost', () => {
     };
     host.receive(input);
     host.receive({ type: 'INPUT', commands: [{ seq: 'bad' }] as never }); // sanitized away
+    // The client acknowledged the keyframe (on its next input): the next snapshot is a delta.
+    host.receive({ type: 'ACK', tick: first.tick });
     now = 120; // two ticks
     host.update();
-    const latest = sent.filter((m): m is SnapshotMessage => m.type === 'SNAPSHOT').at(-1)!;
+    const latest = decodeAll(sent).at(-1)!;
     expect(latest.tick).toBe(2);
     expect(latest.ack).toBe(1);
+    expect(latest.keyframe).toBe(false);
 
     host.receive({ type: 'INTENT', requestId: 3, intent: { type: 'CHAT', text: 'hi' } });
     expect(sent.at(-1)).toEqual({
@@ -139,6 +167,18 @@ describe('LocalGameHost', () => {
     });
     host.stop();
     host.update(); // no-op once stopped
+  });
+});
+
+describe('sim worker messages', () => {
+  it('transfers snapshot bytes instead of cloning them', () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const message: FromWorker = { type: 'SERVER', gameId: 1, message: { type: 'SNAPSHOT', bytes } };
+    expect(transferables(message)).toEqual([bytes.buffer]);
+    const moved = structuredClone(message, { transfer: transferables(message) });
+    expect(bytes.byteLength).toBe(0); // detached: moved, not copied
+    expect(moved).toMatchObject({ message: { bytes: new Uint8Array([1, 2, 3]) } });
+    expect(transferables({ type: 'READY' })).toEqual([]);
   });
 });
 
@@ -162,6 +202,18 @@ describe('WorkerTransport', () => {
     worker.clock = 60;
     worker.host?.update();
     await vi.waitFor(() => expect(snapshots.at(-1)?.ack).toBe(1));
+    // Each decoded snapshot is acknowledged: on the next input, or on its own within a tick.
+    await vi.waitFor(() =>
+      expect(
+        worker.received.some(
+          (m) =>
+            m.type === 'CLIENT' &&
+            (m.message.type === 'ACK' ||
+              (m.message.type === 'INPUT' && m.message.ackTick !== undefined)),
+        ),
+      ).toBe(true),
+    );
+    expect(snapshots.at(-1)?.entities[welcome.entityId]?.player?.displayName).toBe('Solo');
 
     transport.disconnect();
     transport.disconnect(); // idempotent
@@ -187,7 +239,8 @@ describe('WorkerTransport', () => {
     expect(worker.gameId).not.toBe(oldGame);
     const count = snapshots.length;
     // A late snapshot from the finished game must not leak into the new one.
-    worker.emit({ type: 'SERVER', gameId: oldGame, message: { ...snapshots[0]!, tick: 999 } });
+    const late = new Uint8Array([PROTOCOL_VERSION, 0xff]);
+    worker.emit({ type: 'SERVER', gameId: oldGame, message: { type: 'SNAPSHOT', bytes: late } });
     await new Promise((r) => setTimeout(r, 0));
     expect(snapshots).toHaveLength(count);
     second.disconnect();

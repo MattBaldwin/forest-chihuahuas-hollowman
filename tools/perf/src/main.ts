@@ -1,7 +1,8 @@
 /**
  * `pnpm perf:check` (#156): measure, compare with the budgets, fail on regressions.
  *
- * 1. Node: the sim's tick time with a full room, and the msgpack size of a client's snapshot.
+ * 1. Node: the sim's tick time with a full room, and what each of its clients receives per second
+ *    (wire snapshots and roster, 10 players + 40 chihuahuas at 150 ms round trip; `net-bench`).
  * 2. Browser (production build, headless Chromium on SwiftShader): per-preset render counters at
  *    fixed viewpoints, first-playable bytes, and the 60 s benchmark path (archived).
  * 3. Compare with `FRAME_BUDGETS` / `GLOBAL_BUDGETS` (apps/client/src/engine/perf/budgets.ts) and
@@ -35,6 +36,7 @@ import {
 } from './budget-check';
 import { issueFor } from './debt-issues';
 import { runRenderBench, startPreview, type RenderBenchResult } from './render-bench';
+import { runNetBench, type NetBenchResult } from './net-bench';
 import { runSimBench, type SimBenchResult } from './sim-bench';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -58,7 +60,7 @@ const VIEW_METRICS = [
   ['shadowLights', 'shadow-casting lights', 'count'],
 ] as const;
 
-export function simMeasurements(sim: SimBenchResult): Measurement[] {
+export function simMeasurements(sim: SimBenchResult, net: NetBenchResult): Measurement[] {
   return [
     {
       id: 'sim.tickMeanMs',
@@ -76,8 +78,8 @@ export function simMeasurements(sim: SimBenchResult): Measurement[] {
     },
     {
       id: 'net.snapshotBytesPerSecond',
-      label: `Snapshot downstream per client (${sim.snapshotBytes} B × 20 Hz)`,
-      value: sim.snapshotBytesPerSecond,
+      label: `Downstream per client, ${net.players} players + ${net.chihuahuas} chihuahuas at ${net.rttMs} ms (snapshots ${net.snapshotBytes.mean} B mean × 20 Hz, plus roster)`,
+      value: net.bytesPerSecond,
       budget: GLOBAL_BUDGETS.networkDownBytesPerSecond,
       unit: 'bytes/s',
     },
@@ -147,10 +149,13 @@ async function main(): Promise<void> {
 
   console.log('sim: 10-player room, 60 s of ticks…');
   const sim = await runSimBench();
+  console.log(`sim: tick mean ${sim.tickMs.mean} ms, p95 ${sim.tickMs.p95} ms`);
+  console.log('net: 10 clients, 60 s at 150 ms round trip…');
+  const net = await runNetBench();
   console.log(
-    `sim: tick mean ${sim.tickMs.mean} ms, p95 ${sim.tickMs.p95} ms; snapshot ${sim.snapshotBytes} B`,
+    `net: snapshot mean ${net.snapshotBytes.mean} B, max ${net.snapshotBytes.max} B; ${net.kbps} kbps per client`,
   );
-  const measurements = simMeasurements(sim);
+  const measurements = simMeasurements(sim, net);
 
   let render: RenderBenchResult | null = null;
   if (!flag('skip-render')) {
@@ -193,7 +198,7 @@ async function main(): Promise<void> {
   const results = checkBudgets(measurements, debt);
   const report = markdownReport(results);
   console.log(`\n${report}\n`);
-  writeJson(join(outDir, 'results.json'), { sim, render, results });
+  writeJson(join(outDir, 'results.json'), { sim, net, render, results });
   writeFileSync(join(outDir, 'report.md'), `${report}\n`);
   if (render?.path) writeJson(join(outDir, 'bench-path.json'), cpuSideOnly(render.path));
   if (process.env.GITHUB_STEP_SUMMARY) {
@@ -205,6 +210,7 @@ async function main(): Promise<void> {
         'Baseline measured by `pnpm perf:check --write-baseline` (#156): 1920×1080, DPR 1, headless Chromium on SwiftShader; Node sim on the CI runner class.',
       measurements: Object.fromEntries(measurements.map((m) => [m.id, m.value])),
       sim,
+      net,
       firstPlayable: render
         ? {
             total: render.firstPlayable.total,

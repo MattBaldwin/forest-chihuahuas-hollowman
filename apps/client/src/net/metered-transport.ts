@@ -5,7 +5,8 @@ import type { GameTransport } from './transport';
 /**
  * Counts the protocol messages a transport sends and receives, for the stats overlay's network
  * rates (#156). A pass-through decorator: it changes no message and no timing, and the meter
- * counts only while something reads it.
+ * counts only while something reads it. Snapshots are not counted here: the transports count
+ * their binary wire size as they decode them (`SnapshotReceiver`, ADR 0027).
  */
 export function meterTransport(inner: GameTransport, meter: NetMeter = netMeter): GameTransport {
   const down =
@@ -27,7 +28,7 @@ export function meterTransport(inner: GameTransport, meter: NetMeter = netMeter)
       if (meter.enabled) meter.message('up', 'intent', { type: 'INTENT', requestId: id, intent });
       return id;
     },
-    onSnapshot: down('snapshot', (h) => inner.onSnapshot(h)),
+    onSnapshot: (h) => inner.onSnapshot(h),
     onEvent: down('event', (h) => inner.onEvent(h)),
     onIntentResult: down('intent-result', (h) => inner.onIntentResult(h)),
     onLobby: down('lobby', (h) => inner.onLobby(h)),

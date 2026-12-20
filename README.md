@@ -171,6 +171,10 @@ press a key, using the sim's own movement code, and is reconciled with every ser
 differences fade out over about 0.1 s, and large ones snap. Remote players are drawn about 100 ms
 behind the server and interpolated between snapshots.
 
+Snapshots are compact binary deltas against what each client last acknowledged, with names and
+appearance sent only when they change (ADR 0027). A full game of 10 players and 40 chihuahuas
+uses about 30 kbps per client.
+
 The client finds the server through the build-time `VITE_SERVER_URL`. Unset, the dev server uses
 port 2567 on the page's host, and a production build uses `/ws` on its own origin, which is how
 the deployed site is set up (see [Deployment](#deployment) and `.env.example`). If hosting or joining fails, the menu shows why: invalid code, full

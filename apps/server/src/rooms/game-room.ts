@@ -3,6 +3,8 @@ import {
   MAX_PLAYERS,
   PROTOCOL_VERSION,
   RECONNECT_WINDOW_MS,
+  RosterTracker,
+  SnapshotStream,
   TICK_MS,
   eventsFor,
   normalizeDisplayName,
@@ -13,14 +15,17 @@ import {
   type IntentResultMessage,
   type JoinGameOptions,
   type LobbyMessage,
+  type RosterMessage,
   type WelcomeMessage,
+  type WireFrame,
+  type WorldSnapshot,
+  wireFrame,
 } from '@fch/protocol';
 import { Lobby, createSim, initSim, type Sim } from '@fch/sim';
 import { randomBytes } from 'node:crypto';
 import { GameCodeAllocator } from '../game-codes';
 import { GameError } from '../game-errors';
 import { roomWorld } from '../world';
-import { FullSnapshotEncoder, type SnapshotEncoder } from './snapshot-encoder';
 import { RoomTickMetrics, type RoomTickReport } from './tick-metrics';
 
 /**
@@ -93,7 +98,13 @@ export class GameRoom extends Room {
   /** Lobby version last broadcast, and the metadata last published. */
   private lobbySent = -1;
   private acceptingSent: boolean | null = null;
-  private readonly encoders = new Map<string, SnapshotEncoder>();
+  /**
+   * Each client's snapshot stream (ADR 0027): deltas against what that client acknowledged.
+   * Created on join and reconnect (so the first message is a keyframe), dropped on disconnect.
+   */
+  private readonly streams = new Map<string, SnapshotStream>();
+  /** Player identity and looks, sent on change instead of in every snapshot (ADR 0027). */
+  private readonly roster = new RosterTracker();
   private readonly tickMetrics = new RoomTickMetrics();
 
   /** Runs before a seat is reserved (on host and on join). */
@@ -126,6 +137,9 @@ export class GameRoom extends Room {
       this.setSimulationInterval((deltaMs) => this.update(deltaMs), TICK_MS);
       this.onMessage('INPUT', (client, message: unknown) => this.receiveInput(client, message));
       this.onMessage('INTENT', (client, message: unknown) => this.receiveIntent(client, message));
+      this.onMessage('ACK', (client, message: unknown) =>
+        this.streams.get(client.sessionId)?.ack((message as { tick?: unknown } | null)?.tick),
+      );
       GameRoom.createdReporter?.({
         code,
         worldgenMs: Math.round(worldgenMs),
@@ -154,7 +168,7 @@ export class GameRoom extends Room {
    * When the window runs out, Colyseus calls `onLeave` and the player is removed.
    */
   override onDrop(client: Client): void {
-    this.encoders.delete(client.sessionId);
+    this.streams.delete(client.sessionId);
     this.sim?.setPlayerConnected(client.sessionId, false);
     this.lobby.setConnected(client.sessionId, false);
     this.publishLobby();
@@ -171,18 +185,22 @@ export class GameRoom extends Room {
 
   /** Left on purpose, or the reconnect window ran out. */
   override onLeave(client: Client): void {
-    this.encoders.delete(client.sessionId);
+    this.streams.delete(client.sessionId);
     this.sim?.removePlayer(client.sessionId);
     this.lobby.leave(client.sessionId);
     this.publishLobby();
   }
 
-  /** WELCOME, then a full snapshot right away so the client can render before the next tick. */
+  /**
+   * WELCOME, the whole roster, then a keyframe right away so the client can render before the
+   * next tick. Everyone else gets the roster change (a new or returning player) first.
+   */
   private welcome(client: Client): void {
     const sim = this.requireSim();
     const entityId = sim.playerEntity(client.sessionId);
     if (entityId === undefined) throw new GameError('INTERNAL');
-    this.encoders.set(client.sessionId, new FullSnapshotEncoder());
+    const stream = new SnapshotStream({ viewer: entityId });
+    this.streams.set(client.sessionId, stream);
     const welcome: WelcomeMessage = {
       type: 'WELCOME',
       protocolVersion: PROTOCOL_VERSION,
@@ -194,7 +212,11 @@ export class GameRoom extends Room {
       tick: sim.tick,
     };
     client.send(welcome.type, welcome);
-    this.sendSnapshot(client, sim.snapshot());
+    const snapshot = sim.snapshot();
+    this.publishRoster(snapshot);
+    const roster: RosterMessage = this.roster.full();
+    client.send(roster.type, roster);
+    this.sendSnapshot(client, wireFrame(snapshot));
     // A fresh client (join, reconnect, reload) needs its private inventory and equipment once.
     const sync = [sim.inventorySync(client.sessionId), sim.equipmentSync(client.sessionId)].filter(
       (e) => e !== undefined,
@@ -204,6 +226,12 @@ export class GameRoom extends Room {
     }
     const lobby: LobbyMessage = { type: 'LOBBY', lobby: this.lobby.state() };
     client.send(lobby.type, lobby);
+  }
+
+  /** Send everyone what changed in the roster since the last call, before the snapshot. */
+  private publishRoster(snapshot: WorldSnapshot): void {
+    const diff = this.roster.update(snapshot);
+    if (diff) this.broadcast(diff.type, diff);
   }
 
   /** Broadcast the lobby if it changed, and keep the listing's join metadata current. */
@@ -229,7 +257,10 @@ export class GameRoom extends Room {
     const report = this.tickMetrics.collect(this.roomId, this.clients.length);
     if (report) GameRoom.tickReporter?.(report);
     const snapshot = sim.snapshot();
-    for (const client of this.clients) this.sendSnapshot(client, snapshot);
+    this.publishRoster(snapshot);
+    // Quantized once; each client's stream then encodes its own delta.
+    const frame = wireFrame(snapshot);
+    for (const client of this.clients) this.sendSnapshot(client, frame);
     const events = sim.events.drain();
     if (events.length === 0) return;
     if (events.every((e) => e.audience === undefined)) {
@@ -244,18 +275,21 @@ export class GameRoom extends Room {
     }
   }
 
-  private sendSnapshot(client: Client, snapshot: ReturnType<Sim['snapshot']>): void {
-    const encoder = this.encoders.get(client.sessionId);
-    if (!encoder || !this.sim) return;
-    const message = encoder.encode(snapshot, this.sim.lastProcessedInput(client.sessionId));
-    client.send(message.type, message);
+  private sendSnapshot(client: Client, frame: WireFrame): void {
+    const stream = this.streams.get(client.sessionId);
+    if (!stream || !this.sim) return;
+    const bytes = stream.encode(frame, this.sim.lastProcessedInput(client.sessionId));
+    if (bytes) client.sendBytes('SNAPSHOT', bytes);
   }
 
   /** Untrusted input: sanitized, then queued in the sim, which ignores already-applied seqs. */
   private receiveInput(client: Client, message: unknown): void {
     const sim = this.sim;
+    const m = message as { commands?: unknown; ackTick?: unknown } | null;
+    // The newest snapshot the client decoded rides along with its inputs (ADR 0027).
+    if (m?.ackTick !== undefined) this.streams.get(client.sessionId)?.ack(m.ackTick);
     if (!sim || this.lobby.phase !== 'IN_GAME') return;
-    const commands = sanitizeInputBatch((message as { commands?: unknown } | null)?.commands);
+    const commands = sanitizeInputBatch(m?.commands);
     for (const cmd of commands) sim.applyInput(client.sessionId, cmd);
   }
 

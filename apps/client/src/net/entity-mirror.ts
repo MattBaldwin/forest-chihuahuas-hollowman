@@ -48,6 +48,8 @@ export class EntityMirror {
         this.record = null;
       }
     }
+    // Held back by interest management: shown as before, and not a new interpolation sample.
+    const stale = message.stale && message.stale.length > 0 ? new Set(message.stale) : null;
     for (const [key, incoming] of Object.entries(message.entities)) {
       const id = Number(key);
       const previous = this.states.get(id);
@@ -58,7 +60,7 @@ export class EntityMirror {
         this.states.set(id, state);
         this.record = null;
       }
-      if (state.transform) {
+      if (state.transform && (!stale?.has(id) || !this.buffers.has(id))) {
         let buffer = this.buffers.get(id);
         if (!buffer) {
           buffer = new InterpolationBuffer(lerpTransform);

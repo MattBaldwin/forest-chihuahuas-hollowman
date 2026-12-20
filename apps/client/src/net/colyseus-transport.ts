@@ -10,15 +10,18 @@ import {
   type GameErrorResponse,
   type InputCommand,
   type Intent,
+  type InputMessage,
   type IntentMessage,
   type IntentResultMessage,
   type JoinGameOptions,
   type JoinGameResponse,
   type LobbyMessage,
+  type RosterMessage,
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
 import { Emitter } from './emitter';
+import { SnapshotReceiver } from './snapshot-receiver';
 import { clearResumeTicket, saveResumeTicket, type ResumeTicket } from './resume-ticket';
 import { TransportError, type ConnectionChange, type GameTransport } from './transport';
 
@@ -84,6 +87,10 @@ export class ColyseusTransport implements GameTransport {
   private readonly events = new Emitter<EventsMessage>();
   private readonly intentResults = new Emitter<IntentResultMessage>();
   private readonly disconnects = new Emitter<TransportError>();
+  /** Decodes the binary snapshots and acknowledges them (ADR 0027). */
+  private readonly receiver = new SnapshotReceiver((tick) => {
+    if (!this.reconnecting) this.room?.send('ACK', { type: 'ACK', tick });
+  });
   /** The game code, once connected. */
   code: string | null = null;
 
@@ -118,6 +125,8 @@ export class ColyseusTransport implements GameTransport {
           this.welcomed = true;
           resolve(message);
         } else {
+          // A new connection: its snapshot stream starts over (keyframe, full roster).
+          this.receiver.reset();
           this.connectionChanges.emit({ state: 'RECONNECTED', welcome: message });
         }
       });
@@ -126,7 +135,11 @@ export class ColyseusTransport implements GameTransport {
         reject(new TransportError('DISCONNECTED'));
       });
     });
-    room.onMessage('SNAPSHOT', (m: SnapshotMessage) => this.snapshots.emit(m));
+    room.onMessage('ROSTER', (m: RosterMessage) => this.receiver.roster(m));
+    room.onMessage('SNAPSHOT', (bytes: Uint8Array) => {
+      const message = this.receiver.snapshot(bytes);
+      if (message) this.snapshots.emit(message);
+    });
     room.onMessage('EVENTS', (m: EventsMessage) => this.events.emit(m));
     room.onMessage('INTENT_RESULT', (m: IntentResultMessage) => this.intentResults.emit(m));
     room.onMessage('LOBBY', (m: LobbyMessage) => {
@@ -152,7 +165,10 @@ export class ColyseusTransport implements GameTransport {
 
   sendInput(commands: readonly InputCommand[]): void {
     if (commands.length === 0 || this.reconnecting) return;
-    this.room?.send('INPUT', { type: 'INPUT', commands });
+    const ackTick = this.receiver.takeAck();
+    const message: InputMessage = { type: 'INPUT', commands: [...commands] };
+    if (ackTick !== undefined) message.ackTick = ackTick;
+    this.room?.send(message.type, message);
   }
 
   /** True while a dropped connection is being retried. */
@@ -194,6 +210,7 @@ export class ColyseusTransport implements GameTransport {
   /** Leave the game for good: the server frees the seat at once, and the tab forgets it. */
   disconnect(): void {
     this.closing = true;
+    this.receiver.dispose();
     this.clearExpiry();
     clearResumeTicket();
     const room = this.room;

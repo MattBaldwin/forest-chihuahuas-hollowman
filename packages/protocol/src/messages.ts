@@ -4,6 +4,8 @@ import type { InputCommand } from './input';
 import type { Intent } from './intent';
 import type { InventoryChangeReason, InventoryState } from './inventory';
 import type { LobbyMessage } from './lobby';
+import type { Appearance } from './appearance';
+import type { VisibleEquipment } from './equipment';
 import type { EntityId, EntityState, WorldSnapshot } from './snapshot';
 import type { GameMode, Phase } from './constants';
 
@@ -15,6 +17,17 @@ import type { GameMode, Phase } from './constants';
 export interface InputMessage {
   type: 'INPUT';
   commands: InputCommand[];
+  /** The newest snapshot tick the client decoded, if not yet acknowledged (ADR 0027). */
+  ackTick?: number;
+}
+
+/**
+ * The newest snapshot tick the client decoded (ADR 0027), sent on its own only when no `INPUT`
+ * carried it soon after (no inputs flow while the tab is hidden, for example).
+ */
+export interface AckMessage {
+  type: 'ACK';
+  tick: number;
 }
 
 export interface IntentMessage {
@@ -24,7 +37,7 @@ export interface IntentMessage {
   intent: Intent;
 }
 
-export type ClientMessage = InputMessage | IntentMessage;
+export type ClientMessage = InputMessage | IntentMessage | AckMessage;
 export type ClientMessageType = ClientMessage['type'];
 
 /* ------------------------------------------------------------------ *
@@ -46,9 +59,10 @@ export interface WelcomeMessage {
 }
 
 /**
- * Authoritative state. With `baseTick === null` this is a full snapshot; otherwise
- * `entities` holds only entities added or changed since `baseTick`, and `removed`
- * lists ids that no longer exist. `ack` is the last input `seq` the server applied
+ * Authoritative state, as transports deliver it to the client (decoded from the binary
+ * `SnapshotBytesMessage` and the roster; ADR 0027). With `baseTick === null` this is a full
+ * snapshot; otherwise `entities` holds only entities added or changed since `baseTick`, and
+ * `removed` lists ids that no longer exist. `ack` is the last input `seq` the server applied
  * for this client (drives prediction/reconciliation).
  */
 export interface SnapshotMessage {
@@ -59,6 +73,43 @@ export interface SnapshotMessage {
   baseTick: number | null;
   ack: number;
   entities: Record<EntityId, EntityState>;
+  removed: EntityId[];
+  /**
+   * Entities whose state here is not new at `tick`: interest management held them back, and
+   * they show the newest state the client had. Not a new sample for interpolation.
+   */
+  stale?: EntityId[];
+}
+
+/**
+ * A snapshot on the wire: the binary format of ADR 0027 (`SnapshotStream` encodes it,
+ * `SnapshotDecoder` decodes it). Colyseus carries `bytes` as a bytes message of type `SNAPSHOT`;
+ * the sim worker posts it as a transferable buffer.
+ */
+export interface SnapshotBytesMessage {
+  type: 'SNAPSHOT';
+  bytes: Uint8Array;
+}
+
+/** Who a player entity is and how it looks. Keyed by entity id. */
+export interface RosterEntry {
+  entityId: EntityId;
+  playerId: string;
+  displayName: string;
+  appearance: Appearance;
+  /** Item ids in the visible equipment slots; omitted when nothing visible is equipped. */
+  equipment?: VisibleEquipment;
+}
+
+/**
+ * Player identity and looks, kept out of the per-tick snapshot (ADR 0027). `full` replaces the
+ * client's roster (join, reconnect); otherwise `entries` are added or replaced and `removed`
+ * entries dropped. Always sent before the snapshot that needs it.
+ */
+export interface RosterMessage {
+  type: 'ROSTER';
+  full: boolean;
+  entries: RosterEntry[];
   removed: EntityId[];
 }
 
@@ -136,16 +187,18 @@ export interface ErrorMessage {
   message: string;
 }
 
+/** Messages on the wire from the authority. Snapshots go as bytes (see `SnapshotBytesMessage`). */
 export type ServerMessage =
   | WelcomeMessage
-  | SnapshotMessage
+  | SnapshotBytesMessage
+  | RosterMessage
   | EventsMessage
   | IntentResultMessage
   | ErrorMessage
   | LobbyMessage;
 export type ServerMessageType = ServerMessage['type'];
 
-/** Build a full (non-delta) snapshot message from a world snapshot. */
+/** A full (non-delta) snapshot message from a world snapshot, unquantized (tests, reference). */
 export function fullSnapshotMessage(snapshot: WorldSnapshot, ack: number): SnapshotMessage {
   return {
     type: 'SNAPSHOT',

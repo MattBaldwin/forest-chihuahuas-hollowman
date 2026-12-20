@@ -1,11 +1,16 @@
 import {
   DEFAULT_APPEARANCE,
   PROTOCOL_VERSION,
+  RosterTracker,
+  SnapshotStream,
+  TICK_MS,
   emptyInput,
+  wireFrame,
   type EntityState,
   type InputCommand,
   type SnapshotMessage,
   type WelcomeMessage,
+  type WorldSnapshot,
 } from '@fch/protocol';
 import { MatchMakeError } from '@colyseus/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -164,6 +169,69 @@ describe('resume ticket', () => {
       mode: 'MULTIPLAYER',
       host: true,
     });
+  });
+});
+
+describe('ColyseusTransport snapshots', () => {
+  function world(tick: number, x: number): WorldSnapshot {
+    return {
+      tick,
+      timeMs: tick * TICK_MS,
+      phase: 'DAY',
+      entities: {
+        1: {
+          kind: 'PLAYER',
+          transform: { x, y: 0, z: 0, yaw: 0 },
+          velocity: { x: 0, y: 0, z: 0 },
+          player: {
+            playerId: 'me',
+            displayName: 'Me',
+            appearance: DEFAULT_APPEARANCE,
+            pitch: 0,
+            grounded: true,
+            movement: 'IDLE',
+            connected: true,
+            stamina: 100,
+          },
+        },
+      },
+    };
+  }
+
+  it('decodes binary snapshots with the roster, and acknowledges each tick once', async () => {
+    vi.useFakeTimers();
+    const room = new FakeRoom();
+    const transport = transportWith(room);
+    const got: SnapshotMessage[] = [];
+    transport.onSnapshot((m) => got.push(m));
+    const welcome = transport.connect();
+    await vi.waitFor(() => expect(room.reconnection.minUptime).toBe(0));
+    room.deliver('WELCOME', WELCOME);
+    await welcome;
+    const stream = new SnapshotStream({ viewer: 1 });
+    const roster = new RosterTracker();
+    const send = (tick: number, x: number) => {
+      const w = world(tick, x);
+      const diff = roster.update(w);
+      if (diff) room.deliver('ROSTER', diff);
+      room.deliver('SNAPSHOT', stream.encode(wireFrame(w), tick));
+    };
+    send(1, 0);
+    expect(got.at(-1)?.entities[1]?.player).toMatchObject({ playerId: 'me', displayName: 'Me' });
+    // The ack rides on the next input...
+    transport.sendInput([emptyInput(1, 1)]);
+    expect(room.sent.at(-1)).toEqual(['INPUT', expect.objectContaining({ ackTick: 1 })]);
+    stream.ack(1);
+    // ...or goes on its own a tick later, once, for the newest of a burst.
+    send(2, 1);
+    send(3, 2);
+    expect(got.map((m) => m.tick)).toEqual([1, 2, 3]);
+    expect(got.at(-1)?.entities[1]?.transform?.x).toBe(2);
+    vi.advanceTimersByTime(TICK_MS);
+    expect(room.sent.filter(([type]) => type === 'ACK')).toEqual([
+      ['ACK', { type: 'ACK', tick: 3 }],
+    ]);
+    transport.disconnect();
   });
 });
 

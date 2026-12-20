@@ -1,10 +1,11 @@
 /**
  * Network bytes per second, down and up, for the stats overlay and the benchmark (#156). The
  * transports report each message they send or receive (`net/metered-transport.ts`), by channel.
- * Sizes are the JSON length of the message: close to the msgpack wire size for these
- * mostly-numeric messages, and the same measure in single player (where nothing crosses a
- * network) and multiplayer. Neither transport keeps the wire bytes (Colyseus decodes before the
- * handler; the worker posts structured clones), so the size is measured on one message in
+ * Snapshots are binary (ADR 0027) and counted at their exact wire size by the transports
+ * (`SnapshotReceiver`), in single player too, so it shows what multiplayer would cost. Other
+ * sizes are the JSON length of the message: close to the msgpack wire size for these
+ * mostly-numeric messages. Colyseus decodes those before the handler and the worker posts
+ * structured clones, so neither keeps their wire bytes; the size is measured on one message in
  * `SAMPLE_EVERY` per channel and the others count at that channel's last measured size: the
  * messages of a channel are close in size from tick to tick, and serialising every snapshot on
  * the main thread would cost more than the rest of the meter. Counting only happens while the
@@ -14,7 +15,14 @@
 /** Serialise one message in this many per channel to measure its size. */
 export const SAMPLE_EVERY = 8;
 
-export type NetChannel = 'snapshot' | 'event' | 'intent-result' | 'lobby' | 'input' | 'intent';
+export type NetChannel =
+  | 'snapshot'
+  | 'roster'
+  | 'event'
+  | 'intent-result'
+  | 'lobby'
+  | 'input'
+  | 'intent';
 export interface NetRates {
   /** Bytes per second received, averaged over the last window. */
   downBytesPerSecond: number;

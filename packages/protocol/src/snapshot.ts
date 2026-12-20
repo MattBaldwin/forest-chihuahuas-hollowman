@@ -7,8 +7,9 @@ import type { WorldItemState } from './inventory';
  * World snapshots: the authoritative state the sim publishes each tick.
  *
  * The shape is designed to be diffable: entities are keyed by a stable numeric
- * id, and each entity is a flat bag of optional component states. A delta is
- * "entities added/changed" plus "ids removed" (see `SnapshotMessage.baseTick`).
+ * id, and each entity is a flat bag of optional component states. On the wire it
+ * is quantized and delta-encoded per client, and player identity and looks go in
+ * the `ROSTER` message (`wire/`, ADR 0027): a new field needs a wire encoding too.
  *
  * Extending: add optional component fields to `EntityState`. Never rename or
  * change the meaning of an existing field in parallel mode.

@@ -1,11 +1,14 @@
 import {
   MAX_PLAYERS,
+  NO_INTEREST,
   PROTOCOL_VERSION,
+  RosterTracker,
   SERVER_TICK_HZ,
+  SnapshotStream,
   TICK_MS,
   eventsFor,
-  fullSnapshotMessage,
   sanitizeInputBatch,
+  wireFrame,
   type Appearance,
   type ClientMessage,
   type IntentResultMessage,
@@ -67,6 +70,12 @@ export class LocalGameHost {
   private readonly reportTimings: ((timings: TickTimingSummary) => void) | null;
   private profiler: TickProfilerClass | null = null;
   private profiling = false;
+  /**
+   * The same snapshot encoding as multiplayer (ADR 0027). Interest management is off: there is
+   * no network to save, and single player draws remote entities only one tick behind.
+   */
+  private stream = new SnapshotStream({ interest: NO_INTEREST });
+  private readonly roster = new RosterTracker();
 
   /** `reportTimings`, when given, receives the sim's tick timings once a second (#156). */
   constructor(
@@ -119,6 +128,9 @@ export class LocalGameHost {
       seed: this.options.seed,
       tick: sim.tick,
     });
+    this.stream = new SnapshotStream({ viewer: entityId, interest: NO_INTEREST });
+    this.roster.update(sim.snapshot());
+    this.send(this.roster.full());
     this.publish();
     const sync = [sim.inventorySync(LOCAL_PLAYER_ID), sim.equipmentSync(LOCAL_PLAYER_ID)].filter(
       (e) => e !== undefined,
@@ -164,7 +176,10 @@ export class LocalGameHost {
   receive(message: ClientMessage): void {
     const sim = this.sim;
     if (!sim) return;
-    if (message.type === 'INPUT') {
+    if (message.type === 'ACK') {
+      this.stream.ack(message.tick);
+    } else if (message.type === 'INPUT') {
+      if (message.ackTick !== undefined) this.stream.ack(message.ackTick);
       for (const cmd of sanitizeInputBatch(message.commands)) sim.applyInput(LOCAL_PLAYER_ID, cmd);
     } else if (message.type === 'INTENT' && Number.isSafeInteger(message.requestId)) {
       // In-game intents go to the sim; always answer, so the client never waits (as the room does).
@@ -192,7 +207,11 @@ export class LocalGameHost {
   private publish(): void {
     const sim = this.sim;
     if (!sim) return;
-    this.send(fullSnapshotMessage(sim.snapshot(), sim.lastProcessedInput(LOCAL_PLAYER_ID)));
+    const snapshot = sim.snapshot();
+    const roster = this.roster.update(snapshot);
+    if (roster) this.send(roster);
+    const bytes = this.stream.encode(wireFrame(snapshot), sim.lastProcessedInput(LOCAL_PLAYER_ID));
+    if (bytes) this.send({ type: 'SNAPSHOT', bytes });
     // Bots' private events (their inventories) are not the local player's to see.
     const events = eventsFor(sim.events.drain(), LOCAL_PLAYER_ID);
     if (events.length > 0) this.send({ type: 'EVENTS', events });

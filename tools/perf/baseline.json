@@ -3,7 +3,7 @@
   "measurements": {
     "sim.tickMeanMs": 0.456,
     "sim.tickP95Ms": 0.766,
-    "net.snapshotBytesPerSecond": 101400,
+    "net.snapshotBytesPerSecond": 3750,
     "LOW.camp.drawCalls": 172,
     "LOW.camp.triangles": 209870,
     "LOW.camp.programs": 16,
@@ -103,9 +103,26 @@
       "character-motor": 0.377,
       "physics-step": 0.07
     },
-    "worldgenMs": 710,
-    "snapshotBytes": 5070,
-    "snapshotBytesPerSecond": 101400
+    "worldgenMs": 710
+  },
+  "net": {
+    "players": 10,
+    "chihuahuas": 40,
+    "rttMs": 150,
+    "ticks": 1200,
+    "snapshotBytes": {
+      "mean": 187.5,
+      "p95": 267,
+      "max": 739
+    },
+    "rosterBytesPerSecond": 0,
+    "joinBytes": {
+      "keyframe": 737,
+      "roster": 3389
+    },
+    "bytesPerSecond": 3750,
+    "kbps": 30,
+    "fullSnapshotMsgpackBytes": 5068
   },
   "firstPlayable": {
     "total": 6599876,

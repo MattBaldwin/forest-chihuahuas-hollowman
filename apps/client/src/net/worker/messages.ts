@@ -23,3 +23,14 @@ export type FromWorker =
   | { type: 'SERVER'; gameId: number; message: ServerMessage }
   /** The sim's tick timings over the last second (#156; shown in the stats overlay). */
   | { type: 'PERF'; gameId: number; timings: TickTimingSummary };
+
+/**
+ * What to transfer rather than copy when posting `message`: a snapshot's bytes (ADR 0027), so
+ * no structured clone of the world crosses `postMessage` each tick.
+ */
+export function transferables(message: FromWorker): Transferable[] {
+  if (message.type === 'SERVER' && message.message.type === 'SNAPSHOT') {
+    return [message.message.bytes.buffer as ArrayBuffer];
+  }
+  return [];
+}

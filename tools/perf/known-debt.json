@@ -28,13 +28,6 @@
       "cap": 386925158.4,
       "issue": "#160",
       "note": "Post composer keeps two full-resolution MSAA half-float targets (input and output) plus depth."
-    },
-    {
-      "id": "net.snapshotBytesPerSecond",
-      "measured": 101400,
-      "cap": 111540,
-      "issue": "#159",
-      "note": "Full snapshots every tick; roster on change, deltas, quantization."
     }
   ]
 }

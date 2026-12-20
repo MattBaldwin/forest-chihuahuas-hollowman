@@ -3,7 +3,10 @@ import {
   DEFAULT_LOBBY_SETTINGS,
   MAX_INPUTS_PER_MESSAGE,
   PROTOCOL_VERSION,
+  RosterTracker,
+  SnapshotStream,
   emptyInput,
+  wireFrame,
   type EntityState,
   type EventsMessage,
   type InputCommand,
@@ -18,6 +21,8 @@ import { ColyseusTransport, serverEndpoint } from '../src/net/colyseus-transport
 import { createTransport, parseGameLaunch, serverUrl } from '../src/net/create-transport';
 import { Emitter } from '../src/net/emitter';
 import { EntityMirror } from '../src/net/entity-mirror';
+import { SnapshotReceiver } from '../src/net/snapshot-receiver';
+import { NetMeter } from '../src/engine/perf/net-meter';
 import { GameSession } from '../src/net/game-session';
 import { InputSender, MAX_PENDING_INPUTS } from '../src/net/input-sender';
 import { WorkerTransport } from '../src/net/worker-transport';
@@ -113,6 +118,39 @@ describe('ServerClock', () => {
   });
 });
 
+describe('SnapshotReceiver', () => {
+  it('decodes, meters wire bytes, and acknowledges at most once a tick', () => {
+    vi.useFakeTimers();
+    const acks: number[] = [];
+    const meter = new NetMeter(1000, () => 0);
+    meter.enabled = true;
+    const receiver = new SnapshotReceiver((tick) => acks.push(tick), meter);
+    const stream = new SnapshotStream();
+    const tracker = new RosterTracker();
+    const world = (tick: number) => ({
+      tick,
+      timeMs: tick * 50,
+      phase: 'DAY' as const,
+      entities: { 1: { ...player(tick), velocity: { x: 0, y: 0, z: 0 } } },
+    });
+    receiver.roster(tracker.update(world(1))!);
+    const bytes = stream.encode(wireFrame(world(1)), 0)!;
+    expect(receiver.snapshot(bytes)?.entities[1]?.player?.displayName).toBe('P');
+    expect(receiver.snapshot(bytes)).toBeNull(); // same tick again
+    expect(receiver.snapshot(new Uint8Array([0xee, 1]))).toBeNull(); // malformed: ignored
+    expect(receiver.takeAck()).toBe(1);
+    expect(receiver.takeAck()).toBeUndefined();
+    receiver.snapshot(stream.encode(wireFrame(world(2)), 0)!);
+    receiver.snapshot(stream.encode(wireFrame(world(3)), 0)!);
+    vi.advanceTimersByTime(50);
+    expect(acks).toEqual([3]);
+    receiver.reset();
+    expect(receiver.snapshot(stream.encode(wireFrame(world(4)), 0)!)?.tick).toBe(4); // keyframe
+    receiver.dispose();
+    vi.useRealTimers();
+  });
+});
+
 describe('EntityMirror', () => {
   it('applies full snapshots, reporting added and removed entities', () => {
     const m = new EntityMirror();
@@ -135,6 +173,16 @@ describe('EntityMirror', () => {
     expect([...m.ids()].sort()).toEqual([1, 3]);
     expect(m.apply(snap(3, { 4: player(0) }))).toEqual({ added: [], removed: [] });
     expect(m.tick).toBe(3);
+  });
+
+  it('takes no interpolation sample from entities held back by interest management', () => {
+    const m = new EntityMirror();
+    m.apply(snap(1, { 1: player(0), 2: player(0) }));
+    m.apply(snap(2, { 1: player(10), 2: player(0) }, { stale: [2] }));
+    m.apply(snap(3, { 1: player(20), 2: player(20) }));
+    // Entity 2 has samples at ticks 1 and 3 only, so tick 2 is halfway between them.
+    expect(m.transformAt(1, 100)?.x).toBeCloseTo(10);
+    expect(m.transformAt(2, 100)?.x).toBeCloseTo(10);
   });
 
   it('interpolates transforms between snapshots', () => {
