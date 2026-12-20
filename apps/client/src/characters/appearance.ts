@@ -9,6 +9,7 @@ import {
   type TopStyle,
 } from '@fch/protocol';
 import { type Color, type Material, Mesh, type Object3D } from 'three';
+import type { SurfaceSpec } from './surfaces';
 
 /** Which appearance colour tints a material. */
 export type ColorSlot = 'skin' | 'hair' | 'facialHair' | 'primary' | 'secondary' | 'accent';
@@ -34,6 +35,11 @@ export interface RigAppearance {
    * shinier than the art direction allows: cloth and skin are matte.
    */
   surface?: { roughness: number; metalness: number };
+  /**
+   * Material name in the GLB → its surface detail (`surfaces.ts`): textured skin, cloth and
+   * hair. These materials keep their own roughness instead of `surface`.
+   */
+  surfaces?: Readonly<Record<string, SurfaceSpec>>;
   /** Morph target weights per face variant (index = `Appearance.face`). */
   faces: readonly Readonly<Record<string, number>>[];
   /** Modular meshes per part. A node listed for any style of a part shows only for that style. */
@@ -128,7 +134,13 @@ export function applyAppearance(
     for (const material of ownMaterials(node)) {
       const slot = map.materials[material.name];
       if (slot && material.color) material.color.set(slotColor(appearance, slot));
-      if (map.surface && material.roughness !== undefined && material.metalness !== undefined) {
+      const own = map.surfaces?.[material.name] !== undefined;
+      if (
+        map.surface &&
+        !own &&
+        material.roughness !== undefined &&
+        material.metalness !== undefined
+      ) {
         material.roughness = map.surface.roughness;
         material.metalness = map.surface.metalness;
       }

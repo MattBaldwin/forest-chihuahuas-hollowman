@@ -19,6 +19,7 @@
     "content:index": "pnpm --filter @fch/content content:index",
     "assets:fetch": "pnpm --filter @fch/tools-optimize-assets fetch-sources",
     "assets:compose-players": "pnpm --filter @fch/tools-optimize-assets compose-players",
+    "assets:character-textures": "pnpm --filter @fch/tools-optimize-assets character-textures",
     "assets:optimize": "pnpm --filter @fch/tools-optimize-assets optimize",
     "assets:check": "pnpm --filter @fch/tools-optimize-assets check",
     "demo:video": "pnpm --filter @fch/tools-demo-video video",

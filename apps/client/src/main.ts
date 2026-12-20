@@ -34,6 +34,12 @@ async function boot(): Promise<void> {
     await startLookdev(root);
     return;
   }
+  // Dev-only character portrait sheet (#151), for quality-bar review.
+  if (import.meta.env.DEV && location.pathname.replace(/\/+$/, '') === '/portraits') {
+    const { startPortraits } = await import('./lookdev/portraits');
+    await startPortraits(root);
+    return;
+  }
   const params = new URLSearchParams(location.search);
   const settings = loadSettings();
   const quality = params.has('quality') ? qualityFromSearch(location.search) : settings.quality;

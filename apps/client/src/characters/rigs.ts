@@ -2,6 +2,7 @@ import type { BodyFrame } from '@fch/protocol';
 import type { RigAppearance } from './appearance';
 import type { LocomotionState } from './locomotion';
 import type { PoseOffset } from './crouch-clip';
+import type { SurfaceSpec } from './surfaces';
 
 /** Where a locomotion state's animation comes from in a rig's GLB. */
 export interface ClipSource {
@@ -77,6 +78,71 @@ const PLAYER_ANIMATIONS: NonNullable<CharacterRig['animations']> = {
   inPlace: ['Jump'],
 };
 
+const skin: SurfaceSpec = {
+  kind: 'skin',
+  detail: 'textures/skin-detail',
+  tile: 0.08,
+  normalScale: 0.35,
+  roughness: 0.55,
+  roughnessDetail: 0.5,
+  albedoDetail: 0.4,
+};
+/** Garment-scale folds over every fabric. */
+const folds = { detail: 'textures/cloth-folds-detail', tile: 0.45, normalScale: 0.75 };
+const hair: SurfaceSpec = {
+  kind: 'hair',
+  detail: 'textures/hair-detail',
+  normalScale: 0.9,
+  roughness: 0.5,
+  roughnessDetail: 0.8,
+  albedoDetail: 1,
+};
+
+/**
+ * Surface detail per player material (issue #151; numbers are agent's choice, tuned on the
+ * portrait sheet). Tiles are the real size of each scan: cotton jersey 26 cm, denim 10 cm,
+ * leather 40 cm (Poly Haven), skin 8 cm.
+ */
+const PLAYER_SURFACES: Readonly<Record<string, SurfaceSpec>> = {
+  Skin: skin,
+  Skin_Darker: skin,
+  Top: {
+    kind: 'cloth',
+    detail: 'textures/cotton-jersey-detail',
+    macro: folds,
+    tile: 0.26,
+    normalScale: 1.6,
+    roughness: 0.9,
+    roughnessDetail: 0.85,
+    albedoDetail: 0.9,
+  },
+  Bottom: {
+    kind: 'cloth',
+    detail: 'textures/denim-detail',
+    macro: folds,
+    tile: 0.1,
+    normalScale: 1,
+    roughness: 0.85,
+    roughnessDetail: 0.85,
+    albedoDetail: 1,
+  },
+  Shoes: {
+    kind: 'cloth',
+    detail: 'textures/leather-detail',
+    macro: { ...folds, normalScale: 0.3 },
+    tile: 0.4,
+    normalScale: 1,
+    roughness: 0.6,
+    roughnessDetail: 0.9,
+    albedoDetail: 0.8,
+  },
+  Hair: hair,
+  FacialHair: hair,
+  HairShell: { ...hair, kind: 'hairShell' },
+  FacialHairShell: { ...hair, kind: 'hairShell' },
+  Stubble: { ...hair, kind: 'stubble', normalScale: 0.4 },
+};
+
 /**
  * How both player bodies show an appearance. One map for both: the asset pipeline
  * (`tools/optimize-assets/src/compose-players.ts`) gives the bodies the same material names and
@@ -95,10 +161,13 @@ const PLAYER_APPEARANCE: RigAppearance = {
     Eyebrows: 'hair',
     FacialHair: 'facialHair',
     Stubble: 'facialHair',
+    HairShell: 'hair',
+    FacialHairShell: 'facialHair',
     Top: 'primary',
     Bottom: 'secondary',
     Shoes: 'accent',
   },
+  surfaces: PLAYER_SURFACES,
   faces: [],
   parts: {
     hair: {

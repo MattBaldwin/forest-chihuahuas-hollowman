@@ -53,5 +53,50 @@
     "path": ".sources/quaternius/modular_women/Soldier.glb",
     "url": "https://raw.githubusercontent.com/trebeljahr/quaternius-showcase/main/public/glb/modular_women/Soldier.glb",
     "sha256": "875bf2bed49498a58b8c7116536863bdb4f23ca09e22dc83ea60d091cc516fd1"
+  },
+  {
+    "path": ".sources/polyhaven/brown_leather_albedo_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brown_leather/brown_leather_albedo_1k.png",
+    "sha256": "24f8bf54ee3b436f3077eacefb710ab77f62772fb75c5298e862854b597cd664"
+  },
+  {
+    "path": ".sources/polyhaven/brown_leather_nor_gl_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brown_leather/brown_leather_nor_gl_1k.png",
+    "sha256": "6354daff40330a2fcd6c1061912876ddc79889c960975adba336b013db5edcd5"
+  },
+  {
+    "path": ".sources/polyhaven/brown_leather_rough_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brown_leather/brown_leather_rough_1k.png",
+    "sha256": "80f3b3b886e2ca6deb1b54559457fc50945745df021c7773e39e1bebc9d8daa1"
+  },
+  {
+    "path": ".sources/polyhaven/cotton_jersey_diff_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/cotton_jersey/cotton_jersey_diff_1k.png",
+    "sha256": "fcaa29ddc133f0c807e964cb92abd47983cf6b210d82f63ed557d65dbd678582"
+  },
+  {
+    "path": ".sources/polyhaven/cotton_jersey_nor_gl_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/cotton_jersey/cotton_jersey_nor_gl_1k.png",
+    "sha256": "d2d3bf79f2dd4214d8efa4c82bec9ce5ef409daea33b7d3add10d4fed08bb5a4"
+  },
+  {
+    "path": ".sources/polyhaven/cotton_jersey_rough_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/cotton_jersey/cotton_jersey_rough_1k.png",
+    "sha256": "4c44c3f0efa4d95ce9ee1c86aae12e6f3ac22a46b4c7ee9bc2c55804a7946c41"
+  },
+  {
+    "path": ".sources/polyhaven/denim_fabric_diff_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/denim_fabric/denim_fabric_diff_1k.png",
+    "sha256": "45bb6b6e6cc1aa8b558c49a8408fa4a720871fcd3c4cddc1b9ebe77ec7781309"
+  },
+  {
+    "path": ".sources/polyhaven/denim_fabric_nor_gl_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/denim_fabric/denim_fabric_nor_gl_1k.png",
+    "sha256": "4f79950c299e972f0fd3edaa5a6c0cdb625ae7c413c1b90e8da51d9cff7ae685"
+  },
+  {
+    "path": ".sources/polyhaven/denim_fabric_rough_1k.png",
+    "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/denim_fabric/denim_fabric_rough_1k.png",
+    "sha256": "59522ca847bebb9ecc046738f48cb5abb1a6a2786bc38a41328d6a24586f51dc"
   }
 ]

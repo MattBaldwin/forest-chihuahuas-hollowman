@@ -1,11 +1,12 @@
 import { BODY_FRAMES, type BodyFrame } from '@fch/protocol';
-import type { AnimationClip, Object3D } from 'three';
+import type { AnimationClip, Object3D, Texture } from 'three';
 import type { AssetManager } from '../assets/asset-manager';
 import type { GLTF } from '../assets/three-loaders';
 import { resolveRigClips } from './character-view';
 import type { LocomotionState } from './locomotion';
 import { hipAtStart, retargetClip } from './retarget';
 import { PLAYER_RIGS, type CharacterRig } from './rigs';
+import { applySurfaces, prepareDetailMap } from './surfaces';
 
 export interface LoadedRig {
   /** The model to clone per character. */
@@ -13,10 +14,23 @@ export interface LoadedRig {
   clips: Record<LocomotionState, AnimationClip>;
 }
 
-/** Every asset a rig needs: its model, and the GLB its clips come from if separate. */
-export function rigAssets(rig: CharacterRig): string[] {
-  return rig.animations ? [rig.asset, rig.animations.asset] : [rig.asset];
+/** The detail maps a rig's surfaces use (each once). */
+export function rigTextures(rig: CharacterRig): string[] {
+  const surfaces = Object.values(rig.appearance.surfaces ?? {});
+  return [...new Set(surfaces.flatMap((s) => (s.macro ? [s.detail, s.macro.detail] : [s.detail])))];
 }
+
+/**
+ * Every asset a rig needs: its model, the GLB its clips come from if separate, and its surface
+ * detail maps.
+ */
+export function rigAssets(rig: CharacterRig): string[] {
+  const models = rig.animations ? [rig.asset, rig.animations.asset] : [rig.asset];
+  return [...models, ...rigTextures(rig)];
+}
+
+/** Models whose materials already carry their surfaces (clones share them). */
+const surfaced = new WeakSet<Object3D>();
 
 /** Clips per loaded model: retargeting runs once, however many scenes load the rig. */
 const resolved = new WeakMap<Object3D, Record<LocomotionState, AnimationClip>>();
@@ -54,9 +68,21 @@ export function rigClips(
 
 /** Acquire a rig's assets and resolve its clips. Pair with `releaseRig`. */
 export async function loadRig(assets: AssetManager, rig: CharacterRig): Promise<LoadedRig> {
-  const [model, animationSource] = await Promise.all(
-    rigAssets(rig).map((ref) => assets.acquire<GLTF>(ref)),
-  );
+  const textureRefs = rigTextures(rig);
+  const [loaded, maps] = await Promise.all([
+    Promise.all(
+      rigAssets(rig)
+        .filter((ref) => !textureRefs.includes(ref))
+        .map((ref) => assets.acquire<GLTF>(ref)),
+    ),
+    Promise.all(textureRefs.map((ref) => assets.acquire<Texture>(ref))),
+  ]);
+  const [model, animationSource] = loaded;
+  if (rig.appearance.surfaces && !surfaced.has(model!.scene)) {
+    const byRef = new Map(textureRefs.map((ref, i) => [ref, prepareDetailMap(maps[i]!)]));
+    applySurfaces(model!.scene, rig.appearance.surfaces, byRef);
+    surfaced.add(model!.scene);
+  }
   return { source: model!.scene, clips: rigClips(rig, model!, animationSource) };
 }
 

@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import type { Document } from '@gltf-transform/core';
 import { PIECES } from '../src/compose-players';
 import { createIO } from '../src/optimize';
 import { HEAD_MOUNT } from '../src/player-bodies';
@@ -24,7 +25,11 @@ describe('shipped player bodies', () => {
           .getMesh()!
           .listPrimitives()
           .map((p) => p.getMaterial()?.getName());
-        expect(materials, name).toEqual([slot]);
+        // Hair and beards carry a second primitive of alpha-tested strand shells (issue #151);
+        // the close crop and stubble are a single layer.
+        const shell = { Hair: 'HairShell', FacialHair: 'FacialHairShell', Stubble: undefined }[slot];
+        const flat = name === 'Hair_BUZZ' || !shell;
+        expect(materials, name).toEqual(flat ? [slot] : [slot, shell]);
       }
       const stubble = doc
         .getRoot()
@@ -32,6 +37,43 @@ describe('shipped player bodies', () => {
         .find((m) => m.getName() === 'Stubble')!;
       expect(stubble.getAlphaMode()).toBe('BLEND');
       expect(stubble.getAlpha()).toBeLessThan(1);
+    });
+  }
+
+  /** Triangles in a node's mesh. */
+  const triangles = (doc: Document, name: string) =>
+    doc
+      .getRoot()
+      .listNodes()
+      .find((n) => n.getName() === name)!
+      .getMesh()!
+      .listPrimitives()
+      .reduce((sum, p) => sum + p.getIndices()!.getCount() / 3, 0);
+
+  for (const file of ['player-male.glb', 'player-female.glb']) {
+    it(`${file}: the heaviest look stays within the 14k-triangle LOD0 budget`, async () => {
+      const doc = await (await createIO()).read(models + file);
+      const body = doc
+        .getRoot()
+        .listNodes()
+        .filter((n) => n.getSkin() && n.getMesh())
+        .reduce(
+          (sum, n) =>
+            sum + n.getMesh()!.listPrimitives().reduce((s, p) => s + p.getIndices()!.getCount() / 3, 0),
+          0,
+        );
+      const hair = Math.max(
+        ...PIECES.filter((p) => p.slot === 'Hair').map((p) => triangles(doc, p.name)),
+      );
+      const facial = Math.max(
+        ...PIECES.filter((p) => p.slot !== 'Hair').map((p) => triangles(doc, p.name)),
+      );
+      const scalp = doc.getRoot().listNodes().some((n) => n.getName() === 'Scalp')
+        ? triangles(doc, 'Scalp')
+        : 0;
+      // Smoothed, not a low-poly block (owner bar), and within the per-character budget.
+      expect(body).toBeGreaterThan(7000);
+      expect(body + hair + facial + scalp).toBeLessThanOrEqual(14_000);
     });
   }
 });
