@@ -3,9 +3,20 @@ import {
   PROTOCOL_VERSION,
   joinGamePath,
   type GameErrorResponse,
+  type JoinGameOptions,
   type JoinGameResponse,
 } from '@fch/protocol';
 import { SERVER_URL } from './env';
+
+let worldVersion: Promise<{ worldgenVersion: number; worldContentHash: string }> | null = null;
+
+/** The server's worldgen version and content hash (#149), which a join must match. */
+function serverWorldVersion() {
+  worldVersion ??= fetch(`${SERVER_URL}/health`)
+    .then((res) => res.json() as Promise<{ worldgenVersion: number; worldContentHash: string }>)
+    .then(({ worldgenVersion, worldContentHash }) => ({ worldgenVersion, worldContentHash }));
+  return worldVersion;
+}
 
 /** Ask the server for a seat in game `code` (the HTTP half of joining). */
 export async function requestSeat(
@@ -15,7 +26,11 @@ export async function requestSeat(
   const res = await fetch(`${SERVER_URL}${joinGamePath(code)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ displayName, protocolVersion: PROTOCOL_VERSION }),
+    body: JSON.stringify({
+      displayName,
+      protocolVersion: PROTOCOL_VERSION,
+      ...(await serverWorldVersion()),
+    } satisfies JoinGameOptions),
   });
   return { status: res.status, body: (await res.json()) as JoinGameResponse | GameErrorResponse };
 }

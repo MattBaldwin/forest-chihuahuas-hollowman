@@ -171,7 +171,7 @@ variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL` and `SHUTDOWN_TIMEOUT_M
 - Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.
 - WebSockets and CORS are accepted only from `ALLOWED_ORIGINS`.
 
-Hosting and joining (body `{ displayName, protocolVersion }`):
+Hosting and joining (body `{ displayName, protocolVersion, worldgenVersion, worldContentHash }`):
 
 - `POST /games` creates a game. Returns `{ code, reservation }`, where `code` is a new 6-character
   game code.
@@ -179,10 +179,14 @@ Hosting and joining (body `{ displayName, protocolVersion }`):
   ignored.
 - The client passes `reservation` to the Colyseus SDK's `consumeSeatReservation` to connect.
 - Failures return `{ error: { code, message } }`. The codes are `INVALID_CODE` (404), `ROOM_FULL`
-  (409, more than 10 players) and `VERSION_MISMATCH` (426).
+  (409, more than 10 players) and `VERSION_MISMATCH` (426). `VERSION_MISMATCH` covers another wire
+  protocol and another world: clients rebuild the world from the room's seed, so their worldgen
+  version and the hash of the world content must equal the server's (ADR 0033).
 
 Each game is a private Colyseus room whose id is its code. The room owns one seeded sim and steps it
-at 20 Hz.
+at 20 Hz. A new room's world is generated on a worldgen worker thread and its colliders are built in
+slices, so hosting a game never stalls the rooms already running (ADR 0033). To measure it:
+`pnpm --filter @fch/server exec tsx scripts/room-create-bench.ts --rooms=5`.
 
 Production image (build from the repo root):
 
@@ -192,7 +196,8 @@ docker run --rm -p 2567:2567 -e ALLOWED_ORIGINS=https://your-client.example fch-
 curl http://localhost:2567/health
 ```
 
-The image runs a single self-contained bundle (`dist/main.js`, built by esbuild) on `node:22-slim`
+The image runs a self-contained bundle (`dist/main.js` and its worldgen worker
+`dist/worldgen-worker.js`, built by esbuild) on `node:22-slim`
 as the `node` user, with a Docker `HEALTHCHECK` on `/health`. CI builds the image and checks
 `/health` on every PR. `/health` reports the deployed commit (`GIT_SHA`) as `version`, or the
 package version when none is set.

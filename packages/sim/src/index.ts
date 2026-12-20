@@ -1,5 +1,13 @@
 /** @fch/sim — Deterministic, render-free ECS simulation. The only place game rules live. */
-export { createSim, initSim, MAX_TICKS_PER_STEP, MAX_QUEUED_INPUTS, PLAYER_FACTION } from './sim';
+export {
+  buildStaticPhysics,
+  createSim,
+  initSim,
+  MAX_TICKS_PER_STEP,
+  MAX_QUEUED_INPUTS,
+  PLAYER_FACTION,
+  type StaticPhysics,
+} from './sim';
 export type {
   Sim,
   SimOptions,
