@@ -7,7 +7,9 @@
  * - `.glb` / `.gltf`: dedup, prune, weld, then textures → KTX2 (Basis ETC1S for
  *   colour, UASTC for normal maps), then Meshopt geometry compression
  *   (EXT_meshopt_compression). Output is always `.glb`.
- * - `.png` / `.jpg`: → `.ktx2` (ETC1S with mipmaps).
+ * - `.png` / `.jpg`: → `.ktx2` (ETC1S with mipmaps). Packed data maps named `*-detail.png`
+ *   (normal, roughness and albedo detail in one, see `character-textures.ts`) → linear UASTC
+ *   with Zstandard supercompression, so the normals survive compression.
  * - Anything else (audio `.ogg`/`.m4a`, `.json`, fonts): copied unchanged.
  */
 import { mkdir, readdir, readFile, stat, writeFile, copyFile } from 'node:fs/promises';
@@ -103,7 +105,9 @@ export interface ModelOptions {
 }
 
 export function modelTransforms(options: ModelOptions = {}): Transform[] {
-  const transforms: Transform[] = [dedup(), prune(), weld()];
+  // Keep vertex attributes no texture refers to: hair carries hair-flow coordinates (and shells
+  // their layer) that the client's own shaders read (issue #151).
+  const transforms: Transform[] = [dedup(), prune({ keepAttributes: true }), weld()];
   if (!options.skipTextures) {
     transforms.push(
       ktx2({
@@ -136,12 +140,16 @@ export async function optimizeModel(
   return io.writeBinary(doc);
 }
 
+/** Packed linear data maps (`*-detail.png`): UASTC, not sRGB, for normal-map precision. */
+export const isDataTexture = (path: string) => /-detail\.png$/i.test(path);
+
 /**
  * How a standalone texture is encoded, from its file name. Normal maps (`_nor`, `_normal`) hold
  * vectors, not colours: they are linear and UASTC (RDO and Zstandard), as in models, because
  * ETC1S blocks them.
  * Roughness, AO and packed ARM maps (`_rough`, `_ao`, `_arm`) are linear data in ETC1S. Every
- * other texture is an sRGB colour map in ETC1S.
+ * other texture is an sRGB colour map in ETC1S. Packed detail maps (`*-detail.png`) are
+ * handled by `optimizeTexture` before this.
  */
 export function textureEncoding(path: string): { uastc: boolean; srgb: boolean } {
   const name = path.replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? '';
@@ -151,6 +159,18 @@ export function textureEncoding(path: string): { uastc: boolean; srgb: boolean }
 }
 
 export async function optimizeTexture(input: Uint8Array, path = ''): Promise<Uint8Array> {
+  if (isDataTexture(path)) {
+    return encodeToKTX2(input, {
+      isUASTC: true,
+      generateMipmap: true,
+      isSetKTX2SRGBTransferFunc: false,
+      isPerceptual: false,
+      needSupercompression: true,
+      enableRDO: true,
+      rdoQualityLevel: 1,
+      imageDecoder: decodeImage,
+    });
+  }
   const { uastc, srgb } = textureEncoding(path);
   return encodeToKTX2(input, {
     isUASTC: uastc,

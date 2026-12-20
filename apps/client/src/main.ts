@@ -53,6 +53,12 @@ async function boot(): Promise<void> {
     await startLookdev(root);
     return;
   }
+  // Dev-only character portrait sheet (#151), for quality-bar review.
+  if (import.meta.env.DEV && location.pathname.replace(/\/+$/, '') === '/portraits') {
+    const { startPortraits } = await import('./lookdev/portraits');
+    await startPortraits(root);
+    return;
+  }
   const params = new URLSearchParams(location.search);
   const settings = loadSettings();
   // Off (and free) until the overlay or the benchmark turns it on (#156). GPU memory is counted
