@@ -220,9 +220,10 @@ const ZoneType = defineContentType(
       water: HexColor,
     }),
     terrain: ZoneTerrain,
-    vegetation: ZoneVegetation,
+    /** Optional: a zone without it gets no trees, rocks or undergrowth. */
+    vegetation: ZoneVegetation.optional(),
     /** Points of interest per km² (at least three per ring). */
-    poiDensity: z.number().nonnegative(),
+    poiDensity: z.number().nonnegative().optional(),
     /** Fog, cloud and moonlight the renderer uses here. */
     atmosphere: ZoneAtmosphere,
   }),

@@ -64,7 +64,7 @@ export function poissonDisc(
   for (let s = 0; s < 64; s++) {
     const x = rng.float(-extent, extent);
     const z = rng.float(-extent, extent);
-    const r = spacing(x, z);
+    const r = Math.min(spacing(x, z), maxSpacing);
     if (x * x + z * z <= e2 && r > 0 && fits(x, z, r)) add(x, z, r, true);
   }
   while (active.length > 0) {
@@ -83,6 +83,8 @@ export function poissonDisc(
       const empty = !(rc > 0);
       if (empty) rc = r;
       if (rc < minSpacing) rc = minSpacing;
+      // The neighbour search reaches only `maxSpacing`; never ask for more.
+      if (rc > maxSpacing) rc = maxSpacing;
       if (!fits(x, z, rc)) continue;
       add(x, z, rc, !empty);
       placed = true;

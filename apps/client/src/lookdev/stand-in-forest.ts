@@ -45,7 +45,7 @@ export function createForest(
 ): StandInForest {
   const content = gameContent();
   const zone = content.require(ZoneType, LOOKDEV_FOREST_ZONE);
-  const species = zone.vegetation.trees.map((t) => ({
+  const species = (zone.vegetation?.trees ?? []).map((t) => ({
     def: content.require(TreeSpeciesType, t.species),
     weight: t.weight,
   }));

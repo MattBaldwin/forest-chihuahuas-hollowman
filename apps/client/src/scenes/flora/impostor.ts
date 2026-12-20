@@ -63,7 +63,11 @@ export function bakeImpostor(
   renderer.setRenderTarget(previous);
   renderer.setClearColor(clear, alpha);
   for (const m of materials) m.dispose();
-  return { texture: target.texture, halfWidth };
+  // Keep the resolved texture; free the multisampled framebuffers behind it.
+  const texture = target.texture;
+  target.texture = texture.clone();
+  target.dispose();
+  return { texture, halfWidth };
 }
 
 /** Two crossed cards, one unit tall and `2 × halfWidth` wide, trunk base at the origin. */

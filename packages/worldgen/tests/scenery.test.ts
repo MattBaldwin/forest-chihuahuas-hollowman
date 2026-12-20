@@ -96,9 +96,9 @@ describe('scenery placement', () => {
         const area = Math.PI * (layout.outerRadius ** 2 - layout.innerRadius ** 2) * 1e-4;
         // Water, trails, sites and the clearing take some ground; the rest is at density.
         const perHa = count / area;
-        expect(perHa, `${seed} ${layout.id}`).toBeGreaterThan(zone.vegetation.treeDensity * 0.7);
-        expect(perHa, `${seed} ${layout.id}`).toBeLessThan(zone.vegetation.treeDensity * 1.2);
-        for (const { species } of zone.vegetation.trees) {
+        expect(perHa, `${seed} ${layout.id}`).toBeGreaterThan(zone.vegetation!.treeDensity * 0.7);
+        expect(perHa, `${seed} ${layout.id}`).toBeLessThan(zone.vegetation!.treeDensity * 1.2);
+        for (const { species } of zone.vegetation!.trees) {
           expect(m.get(species) ?? 0, `${seed} ${layout.id} ${species}`).toBeGreaterThan(0);
         }
       }

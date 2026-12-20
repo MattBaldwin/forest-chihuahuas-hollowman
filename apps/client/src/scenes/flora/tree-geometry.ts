@@ -302,10 +302,10 @@ function conifer(b: MeshBuilder, s: Species, lod: TreeLod, rng: Rng): void {
   const r0 = baseRadius(s);
   const crossed = lod === 0;
   if (form === 'TUFTED') {
-    // Old white pine: a long bare trunk, then ragged, flat tufts on short limbs, swept one way.
+    // Old white pine: a long bare trunk, then ragged, layered boughs, swept one way.
     const path = trunk(b, s, 1, r0 * 0.12, lod === 0 ? 12 : 6, rng);
     const sweep = rng.float(0, Math.PI * 2);
-    const tufts = lod === 0 ? limbs + 2 : Math.max(3, limbs - 1);
+    const tufts = lod === 0 ? limbs + 4 : Math.max(4, limbs);
     const spots: Vector3[] = s.perches.map((p) => new Vector3(p.at[0], p.at[1], p.at[2]));
     for (let i = spots.length; i < tufts; i++) {
       const t = i / tufts;
@@ -317,19 +317,54 @@ function conifer(b: MeshBuilder, s: Species, lod: TreeLod, rng: Rng): void {
     }
     for (const p of spots) {
       const from = onTrunk(path, Math.max(base, p.y - 0.05));
-      if (Math.hypot(p.x, p.z) > 0.03)
-        b.tube([from, p], [r0 * 0.22, r0 * 0.08], lod === 0 ? 5 : 3, bark);
-      // A flat, ragged tuft: sprays fanning out level and a little up from the limb's end.
-      const size = width * rng.float(0.3, 0.42);
-      const n = lod === 0 ? 8 : 4;
-      const turn = rng.float(0, Math.PI * 2);
-      for (let k = 0; k < n; k++) {
-        const th = turn + (k / n) * Math.PI * 2 + rng.float(-0.3, 0.3);
-        const len = size * rng.float(0.75, 1.1);
-        const tip = p
-          .clone()
-          .add(new Vector3(Math.cos(th) * len, len * rng.float(0.05, 0.3), Math.sin(th) * len));
-        spray(b, p, tip, len * 0.85, shade(foliage, rng.float(-1, 1)), rng, crossed);
+      // A limb that sags, then lifts towards its end, with needles clumped along its outer
+      // two thirds: a heavy layered bough, not a bare pole with a tuft on the end.
+      const run = new Vector3().subVectors(p, from);
+      const len = run.length();
+      const limbPath: Vector3[] = [];
+      if (len > 0.03) {
+        const side = new Vector3(-run.z, 0, run.x).normalize();
+        const wander = len * rng.float(-0.12, 0.12);
+        for (let i = 0; i <= 4; i++) {
+          const t = i / 4;
+          limbPath.push(
+            from
+              .clone()
+              .addScaledVector(run, t)
+              .addScaledVector(UP, -Math.sin(t * Math.PI) * len * 0.1 + t * t * len * 0.04)
+              .addScaledVector(side, Math.sin(t * Math.PI) * wander),
+          );
+        }
+        b.tube(
+          limbPath,
+          limbPath.map((_, i) => r0 * (0.22 - i * 0.035)),
+          lod === 0 ? 5 : 3,
+          bark,
+        );
+      } else {
+        limbPath.push(p);
+      }
+      const clumps = len > 0.03 ? (lod === 0 ? 4 : 2) : 1;
+      for (let c = 0; c < clumps; c++) {
+        const t = clumps === 1 ? 1 : 0.35 + (0.65 * (c + 1)) / clumps;
+        const at = t * (limbPath.length - 1);
+        const seg = Math.min(limbPath.length - 2, Math.floor(at));
+        const q =
+          limbPath.length > 1
+            ? (limbPath[seg] as Vector3).clone().lerp(limbPath[seg + 1] as Vector3, at - seg)
+            : p.clone();
+        // A flat, ragged clump: sprays fanning out level and a little up, largest at the end.
+        const size = width * rng.float(0.26, 0.36) * (0.7 + 0.3 * t);
+        const n = lod === 0 ? 7 : 3;
+        const turn = rng.float(0, Math.PI * 2);
+        for (let k = 0; k < n; k++) {
+          const th = turn + (k / n) * Math.PI * 2 + rng.float(-0.3, 0.3);
+          const l = size * rng.float(0.75, 1.1);
+          const tip = q
+            .clone()
+            .add(new Vector3(Math.cos(th) * l, l * rng.float(0.0, 0.25), Math.sin(th) * l));
+          spray(b, q, tip, l * 0.9, shade(foliage, rng.float(-1, 1)), rng, crossed);
+        }
       }
     }
     return;

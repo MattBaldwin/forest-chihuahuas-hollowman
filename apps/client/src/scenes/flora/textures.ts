@@ -393,20 +393,26 @@ function buildGroundMaps(size = 1024): GroundMaps {
     [0.66, 0.5, 0.38],
     [0.42, 0.36, 0.3],
   ];
-  const leaves = Math.round((size * size) / 450);
+  const leaves = Math.round((size * size) / 300);
   for (let k = 0; k < leaves; k++) {
     const cx = hash(k, 1, 83) * size;
     const cy = hash(k, 2, 83) * size;
     // Leaves drift into clumps with bare soil and needles between.
     if (fbm(cx / size, cy / size, 4, 4, 97, 2) < 0.18 + hash(k, 10, 83) * 0.12) continue;
-    const len = size * (0.012 + Math.pow(hash(k, 3, 83), 2) * 0.045);
-    const wid = len * (0.35 + hash(k, 4, 83) * 0.3);
+    const len = size * (0.01 + Math.pow(hash(k, 3, 83), 1.5) * 0.03);
+    const wid = len * (0.28 + hash(k, 4, 83) * 0.24);
     const ang = hash(k, 5, 83) * Math.PI * 2;
     const lobes = 2 + Math.floor(hash(k, 6, 83) * 3);
     const hue = hues[Math.floor(hash(k, 7, 83) * hues.length)]!;
     const bright = hash(k, 8, 83) < 0.04 ? 1.05 : 0.66 + hash(k, 8, 83) * 0.18;
-    const layer = 0.3 + (k / leaves) * 0.6;
-    const curl = hash(k, 9, 83) * 0.25;
+    // Leaves lie nearly flat on one another: small steps, so edges don't read as cracks.
+    const layer = 0.12 + (k / leaves) * 0.12;
+    const tint = [
+      0.85 + hash(k, 15, 83) * 0.3,
+      0.85 + hash(k, 16, 83) * 0.3,
+      0.9 + hash(k, 17, 83) * 0.2,
+    ];
+    const curl = hash(k, 9, 83) * 0.08;
     const ca = Math.cos(ang);
     const sa = Math.sin(ang);
     const reach = Math.ceil(len) + 1;
@@ -416,19 +422,30 @@ function buildGroundMaps(size = 1024): GroundMaps {
         const lx = (dx * ca + dy * sa) / len + 0.5;
         const ly = (-dx * sa + dy * ca) / wid;
         if (lx < 0 || lx > 1) continue;
+        // Pointed at the tip, lobed along the sides.
         const outline =
-          Math.sin(lx * Math.PI) * (0.75 + 0.25 * Math.abs(Math.sin(lx * Math.PI * lobes)));
+          Math.pow(Math.sin(lx * Math.PI), 0.8) *
+          (1 - lx * 0.35) *
+          (0.7 + 0.3 * Math.abs(Math.sin(lx * Math.PI * lobes)));
         const edge = outline - Math.abs(ly);
         if (edge <= 0) continue;
-        const cover = Math.min(1, edge * wid * 0.9);
+        const cover = Math.min(1, edge * wid * 0.6);
         const px = (((Math.round(cx) + dx) % size) + size) % size;
         const py = (((Math.round(cy) + dy) % size) + size) % size;
         const i = py * size + px;
         const vein = Math.abs(ly) < 0.06 ? 0.75 : 1;
-        const shadeL = bright * vein * (0.85 + 0.15 * (1 - Math.abs(ly)));
+        // Darker at the stem and the rim, paler towards the tip, mottled across the blade.
+        const mottle = 0.85 + 0.3 * hash(px >> 2, py >> 2, k & 15);
+        const shadeL =
+          bright *
+          vein *
+          mottle *
+          (0.78 + 0.3 * lx) *
+          (0.7 + 0.3 * Math.min(1, edge * 5)) *
+          (0.85 + 0.15 * (1 - Math.abs(ly)));
         for (let c = 0; c < 3; c++)
-          col[i * 3 + c] = col[i * 3 + c]! * (1 - cover) + hue[c]! * shadeL * cover;
-        const h = layer + curl * Math.abs(ly) + (1 - Math.abs(ly)) * 0.04;
+          col[i * 3 + c] = col[i * 3 + c]! * (1 - cover) + hue[c]! * tint[c]! * shadeL * cover;
+        const h = layer + curl * Math.abs(ly) + (1 - Math.abs(ly)) * 0.03;
         height[i] = height[i]! * (1 - cover) + h * cover;
         rough[i] = rough[i]! * (1 - cover) + 0.78 * cover;
       }
@@ -462,7 +479,7 @@ function buildGroundMaps(size = 1024): GroundMaps {
   }
   return {
     map: makeTexture(albedo, size, true, true),
-    normalMap: makeTexture(normalsFrom(height, size, 2.5), size, false, true),
+    normalMap: makeTexture(normalsFrom(height, size, 1.6), size, false, true),
     roughnessMap: makeTexture(roughness, size, false, true),
   };
 }

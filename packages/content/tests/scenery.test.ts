@@ -79,7 +79,7 @@ describe('zone vegetation', () => {
   it('mixes conifers and hardwoods in every zone; Whispering Pines leans conifer', () => {
     for (const zone of zones) {
       const weight = (k: string) =>
-        zone.vegetation.trees
+        (zone.vegetation?.trees ?? [])
           .filter((t) => kindOf.get(t.species) === k)
           .reduce((a, t) => a + t.weight, 0);
       expect(weight('CONIFER'), zone.id).toBeGreaterThan(0);
@@ -93,7 +93,8 @@ describe('zone vegetation', () => {
   it('has thick leaf litter, rocks and undergrowth in every zone', () => {
     const cover = new Map(registry.all(GroundCoverType).map((c) => [c.id as string, c]));
     for (const zone of zones) {
-      const v = zone.vegetation;
+      const v = zone.vegetation!;
+      expect(v, zone.id).toBeDefined();
       expect(v.leafLitter, zone.id).toBeGreaterThanOrEqual(0.4);
       expect(v.rockDensity).toBeGreaterThan(0);
       expect(v.foliageDensity).toBeGreaterThan(0);
