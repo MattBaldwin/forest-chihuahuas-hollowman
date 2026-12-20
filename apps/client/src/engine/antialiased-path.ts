@@ -8,6 +8,7 @@ import {
   SMAAPreset,
 } from 'postprocessing';
 import { type Camera, HalfFloatType, type Scene, type WebGLRenderer } from 'three';
+import { keepContextAttributes } from './context-loss';
 import type { QualityPreset } from './quality';
 
 /** The preset fields that decide how a scene is anti-aliased. */
@@ -33,6 +34,8 @@ export class AntialiasedPath {
   readonly finalPass: Pass;
 
   constructor(renderer: WebGLRenderer, scene: Scene, camera: Camera, quality: AntialiasQuality) {
+    // The composer reads the context's attributes, which are null while the context is lost.
+    keepContextAttributes(renderer);
     this.composer = new EffectComposer(renderer, {
       frameBufferType: HalfFloatType,
       multisampling: quality.msaaSamples,

@@ -23,6 +23,7 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
+import { keepContextAttributes } from '../context-loss';
 import { bakeLut, type GradeParams } from './grade';
 import type { LookSettings } from './look-settings';
 
@@ -71,6 +72,8 @@ export class PostPipeline {
     const q = { ...FULL_POST, ...quality };
     this.renderer = renderer;
     renderer.toneMapping = NoToneMapping;
+    // The composer reads the context's attributes, which are null while the context is lost.
+    keepContextAttributes(renderer);
     this.composer = new EffectComposer(renderer, {
       frameBufferType: HalfFloatType,
       multisampling: q.msaaSamples,
