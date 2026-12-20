@@ -9,14 +9,18 @@ import type5 from '../types/item';
 import type6 from '../types/landmark';
 import type7 from '../types/light';
 import type8 from '../types/moveset';
-import type9 from '../types/ping-type';
-import type10 from '../types/poi-part';
-import type11 from '../types/poi';
-import type12 from '../types/progression';
-import type13 from '../types/resource-node';
-import type14 from '../types/session-preset';
-import type15 from '../types/tree-species';
-import type16 from '../types/zone';
+import type9 from '../types/music-cue';
+import type10 from '../types/ping-type';
+import type11 from '../types/poi-part';
+import type12 from '../types/poi';
+import type13 from '../types/progression';
+import type14 from '../types/resource-node';
+import type15 from '../types/session-preset';
+import type16 from '../types/sound-emitter';
+import type17 from '../types/sound';
+import type18 from '../types/soundscape';
+import type19 from '../types/tree-species';
+import type20 from '../types/zone';
 import def0 from '../defs/appearance-preset/backpacker';
 import def1 from '../defs/appearance-preset/camp-cook';
 import def2 from '../defs/appearance-preset/camp-counselor';
@@ -88,101 +92,138 @@ import def67 from '../defs/moveset/club';
 import def68 from '../defs/moveset/hand-stone';
 import def69 from '../defs/moveset/heavy-two-handed';
 import def70 from '../defs/moveset/unarmed';
-import def71 from '../defs/ping-type/danger';
-import def72 from '../defs/ping-type/go-here';
-import def73 from '../defs/ping-type/loot';
-import def74 from '../defs/poi/abandoned-car';
-import def75 from '../defs/poi/abandoned-scout-camp';
-import def76 from '../defs/poi/bone-cairn';
-import def77 from '../defs/poi/burned-church';
-import def78 from '../defs/poi/collapsed-root-cellar';
-import def79 from '../defs/poi/deer-stand';
-import def80 from '../defs/poi/hollowed-campsite';
-import def81 from '../defs/poi/overgrown-grave-plot';
-import def82 from '../defs/poi/rotted-picnic-site';
-import def83 from '../defs/poi/sunken-cabin';
-import def84 from '../defs/poi/trail-shelter';
-import def85 from '../defs/poi-part/abandoned-station-wagon';
-import def86 from '../defs/poi-part/antler-totem';
-import def87 from '../defs/poi-part/bone-wind-chime';
-import def88 from '../defs/poi-part/boots-lined-up';
-import def89 from '../defs/poi-part/box-blind';
-import def90 from '../defs/poi-part/burned-church-nave';
-import def91 from '../defs/poi-part/carved-warning';
-import def92 from '../defs/poi-part/caved-root-cellar';
-import def93 from '../defs/poi-part/charred-pews';
-import def94 from '../defs/poi-part/clothesline';
-import def95 from '../defs/poi-part/cold-fire-pit';
-import def96 from '../defs/poi-part/collapsed-dome-tent';
-import def97 from '../defs/poi-part/collapsed-picnic-table';
-import def98 from '../defs/poi-part/collapsed-trail-shelter';
-import def99 from '../defs/poi-part/cracked-mirror';
-import def100 from '../defs/poi-part/dana-says';
-import def101 from '../defs/poi-part/dead-lantern';
-import def102 from '../defs/poi-part/dropped-pack';
-import def103 from '../defs/poi-part/empty-husk';
-import def104 from '../defs/poi-part/faded-teddy-bear';
-import def105 from '../defs/poi-part/fallen-bell';
-import def106 from '../defs/poi-part/folded-camp-chair';
-import def107 from '../defs/poi-part/hidden-tin';
-import def108 from '../defs/poi-part/hollowed-figure-seated';
-import def109 from '../defs/poi-part/hollowed-sleeper';
-import def110 from '../defs/poi-part/iron-fenced-graves';
-import def111 from '../defs/poi-part/journal-on-stump';
-import def112 from '../defs/poi-part/ladder-deer-stand';
-import def113 from '../defs/poi-part/leaning-headstones';
-import def114 from '../defs/poi-part/note-on-post';
-import def115 from '../defs/poi-part/overturned-cooler';
-import def116 from '../defs/poi-part/picnic-shelter-roof';
-import def117 from '../defs/poi-part/root-cellar-door';
-import def118 from '../defs/poi-part/rotted-picnic-table';
-import def119 from '../defs/poi-part/rusted-camper-van';
-import def120 from '../defs/poi-part/rusted-pickup';
-import def121 from '../defs/poi-part/rusted-wheelbarrow';
-import def122 from '../defs/poi-part/scattered-remains';
-import def123 from '../defs/poi-part/scout-flagpole';
-import def124 from '../defs/poi-part/scout-logbook';
-import def125 from '../defs/poi-part/scout-mess-tarp';
-import def126 from '../defs/poi-part/scout-wall-tents';
-import def127 from '../defs/poi-part/scratched-tree-face';
-import def128 from '../defs/poi-part/spilled-backpack';
-import def129 from '../defs/poi-part/stacked-bone-cairn';
-import def130 from '../defs/poi-part/stick-lean-to';
-import def131 from '../defs/poi-part/sunken-cabin-collapsed';
-import def132 from '../defs/poi-part/sunken-cabin-shell';
-import def133 from '../defs/poi-part/supply-crate';
-import def134 from '../defs/poi-part/swaying-hammock';
-import def135 from '../defs/poi-part/tarp-shelter';
-import def136 from '../defs/poi-part/torn-a-frame-tent';
-import def137 from '../defs/poi-part/torn-map';
-import def138 from '../defs/poi-part/toys-in-a-row';
-import def139 from '../defs/poi-part/trail-marker-post';
-import def140 from '../defs/poi-part/voice-in-the-trees';
-import def141 from '../defs/progression/player';
-import def142 from '../defs/resource-node/bone-pile';
-import def143 from '../defs/resource-node/deadfall-pile';
-import def144 from '../defs/resource-node/dry-reeds';
-import def145 from '../defs/resource-node/fallen-hardwood';
-import def146 from '../defs/resource-node/loose-stones';
-import def147 from '../defs/resource-node/rusted-scrap';
-import def148 from '../defs/session-preset/long';
-import def149 from '../defs/session-preset/short';
-import def150 from '../defs/session-preset/single-player';
-import def151 from '../defs/session-preset/standard';
-import def152 from '../defs/tree-species/american-beech';
-import def153 from '../defs/tree-species/charred-snag';
-import def154 from '../defs/tree-species/eastern-hemlock';
-import def155 from '../defs/tree-species/grey-snag';
-import def156 from '../defs/tree-species/paper-birch';
-import def157 from '../defs/tree-species/red-oak';
-import def158 from '../defs/tree-species/red-spruce';
-import def159 from '../defs/tree-species/sugar-maple';
-import def160 from '../defs/tree-species/white-pine';
-import def161 from '../defs/zone/bone-orchard';
-import def162 from '../defs/zone/campground-edge';
-import def163 from '../defs/zone/drowned-hollow';
-import def164 from '../defs/zone/hollowheart';
-import def165 from '../defs/zone/whispering-pines';
+import def71 from '../defs/music-cue/calm';
+import def72 from '../defs/music-cue/combat';
+import def73 from '../defs/music-cue/safe-at-fire';
+import def74 from '../defs/music-cue/tension';
+import def75 from '../defs/ping-type/danger';
+import def76 from '../defs/ping-type/go-here';
+import def77 from '../defs/ping-type/loot';
+import def78 from '../defs/poi/abandoned-car';
+import def79 from '../defs/poi/abandoned-scout-camp';
+import def80 from '../defs/poi/bone-cairn';
+import def81 from '../defs/poi/burned-church';
+import def82 from '../defs/poi/collapsed-root-cellar';
+import def83 from '../defs/poi/deer-stand';
+import def84 from '../defs/poi/hollowed-campsite';
+import def85 from '../defs/poi/overgrown-grave-plot';
+import def86 from '../defs/poi/rotted-picnic-site';
+import def87 from '../defs/poi/sunken-cabin';
+import def88 from '../defs/poi/trail-shelter';
+import def89 from '../defs/poi-part/abandoned-station-wagon';
+import def90 from '../defs/poi-part/antler-totem';
+import def91 from '../defs/poi-part/bone-wind-chime';
+import def92 from '../defs/poi-part/boots-lined-up';
+import def93 from '../defs/poi-part/box-blind';
+import def94 from '../defs/poi-part/burned-church-nave';
+import def95 from '../defs/poi-part/carved-warning';
+import def96 from '../defs/poi-part/caved-root-cellar';
+import def97 from '../defs/poi-part/charred-pews';
+import def98 from '../defs/poi-part/clothesline';
+import def99 from '../defs/poi-part/cold-fire-pit';
+import def100 from '../defs/poi-part/collapsed-dome-tent';
+import def101 from '../defs/poi-part/collapsed-picnic-table';
+import def102 from '../defs/poi-part/collapsed-trail-shelter';
+import def103 from '../defs/poi-part/cracked-mirror';
+import def104 from '../defs/poi-part/dana-says';
+import def105 from '../defs/poi-part/dead-lantern';
+import def106 from '../defs/poi-part/dropped-pack';
+import def107 from '../defs/poi-part/empty-husk';
+import def108 from '../defs/poi-part/faded-teddy-bear';
+import def109 from '../defs/poi-part/fallen-bell';
+import def110 from '../defs/poi-part/folded-camp-chair';
+import def111 from '../defs/poi-part/hidden-tin';
+import def112 from '../defs/poi-part/hollowed-figure-seated';
+import def113 from '../defs/poi-part/hollowed-sleeper';
+import def114 from '../defs/poi-part/iron-fenced-graves';
+import def115 from '../defs/poi-part/journal-on-stump';
+import def116 from '../defs/poi-part/ladder-deer-stand';
+import def117 from '../defs/poi-part/leaning-headstones';
+import def118 from '../defs/poi-part/note-on-post';
+import def119 from '../defs/poi-part/overturned-cooler';
+import def120 from '../defs/poi-part/picnic-shelter-roof';
+import def121 from '../defs/poi-part/root-cellar-door';
+import def122 from '../defs/poi-part/rotted-picnic-table';
+import def123 from '../defs/poi-part/rusted-camper-van';
+import def124 from '../defs/poi-part/rusted-pickup';
+import def125 from '../defs/poi-part/rusted-wheelbarrow';
+import def126 from '../defs/poi-part/scattered-remains';
+import def127 from '../defs/poi-part/scout-flagpole';
+import def128 from '../defs/poi-part/scout-logbook';
+import def129 from '../defs/poi-part/scout-mess-tarp';
+import def130 from '../defs/poi-part/scout-wall-tents';
+import def131 from '../defs/poi-part/scratched-tree-face';
+import def132 from '../defs/poi-part/spilled-backpack';
+import def133 from '../defs/poi-part/stacked-bone-cairn';
+import def134 from '../defs/poi-part/stick-lean-to';
+import def135 from '../defs/poi-part/sunken-cabin-collapsed';
+import def136 from '../defs/poi-part/sunken-cabin-shell';
+import def137 from '../defs/poi-part/supply-crate';
+import def138 from '../defs/poi-part/swaying-hammock';
+import def139 from '../defs/poi-part/tarp-shelter';
+import def140 from '../defs/poi-part/torn-a-frame-tent';
+import def141 from '../defs/poi-part/torn-map';
+import def142 from '../defs/poi-part/toys-in-a-row';
+import def143 from '../defs/poi-part/trail-marker-post';
+import def144 from '../defs/poi-part/voice-in-the-trees';
+import def145 from '../defs/progression/player';
+import def146 from '../defs/resource-node/bone-pile';
+import def147 from '../defs/resource-node/deadfall-pile';
+import def148 from '../defs/resource-node/dry-reeds';
+import def149 from '../defs/resource-node/fallen-hardwood';
+import def150 from '../defs/resource-node/loose-stones';
+import def151 from '../defs/resource-node/rusted-scrap';
+import def152 from '../defs/session-preset/long';
+import def153 from '../defs/session-preset/short';
+import def154 from '../defs/session-preset/single-player';
+import def155 from '../defs/session-preset/standard';
+import def156 from '../defs/sound/autumn-day';
+import def157 from '../defs/sound/autumn-night';
+import def158 from '../defs/sound/branch-snap';
+import def159 from '../defs/sound/calm-cello';
+import def160 from '../defs/sound/campfire-far';
+import def161 from '../defs/sound/campfire-near';
+import def162 from '../defs/sound/chihuahua-bark';
+import def163 from '../defs/sound/chihuahua-growl';
+import def164 from '../defs/sound/combat-pulse';
+import def165 from '../defs/sound/creek';
+import def166 from '../defs/sound/crows-distant';
+import def167 from '../defs/sound/deep-wind';
+import def168 from '../defs/sound/dread-drone';
+import def169 from '../defs/sound/fireside-guitar';
+import def170 from '../defs/sound/flashlight-click';
+import def171 from '../defs/sound/footsteps-leaves';
+import def172 from '../defs/sound/hollowman-breathing';
+import def173 from '../defs/sound/hollowman-growl-distant';
+import def174 from '../defs/sound/night-call';
+import def175 from '../defs/sound/owl-distant';
+import def176 from '../defs/sound/pines-wind';
+import def177 from '../defs/sound/stinger';
+import def178 from '../defs/sound/tension-shimmer';
+import def179 from '../defs/sound/wood-creak';
+import def180 from '../defs/sound-emitter/camp-fire';
+import def181 from '../defs/sound-emitter/footsteps-crouch';
+import def182 from '../defs/sound-emitter/footsteps-sprint';
+import def183 from '../defs/sound-emitter/footsteps-walk';
+import def184 from '../defs/soundscape/bone-orchard';
+import def185 from '../defs/soundscape/campground-edge';
+import def186 from '../defs/soundscape/drowned-hollow';
+import def187 from '../defs/soundscape/hollowheart';
+import def188 from '../defs/soundscape/whispering-pines';
+import def189 from '../defs/tree-species/american-beech';
+import def190 from '../defs/tree-species/charred-snag';
+import def191 from '../defs/tree-species/eastern-hemlock';
+import def192 from '../defs/tree-species/grey-snag';
+import def193 from '../defs/tree-species/paper-birch';
+import def194 from '../defs/tree-species/red-oak';
+import def195 from '../defs/tree-species/red-spruce';
+import def196 from '../defs/tree-species/sugar-maple';
+import def197 from '../defs/tree-species/white-pine';
+import def198 from '../defs/zone/bone-orchard';
+import def199 from '../defs/zone/campground-edge';
+import def200 from '../defs/zone/drowned-hollow';
+import def201 from '../defs/zone/hollowheart';
+import def202 from '../defs/zone/whispering-pines';
 
 export const CONTENT_TYPES: readonly ContentType[] = [
   type0,
@@ -202,6 +243,10 @@ export const CONTENT_TYPES: readonly ContentType[] = [
   type14,
   type15,
   type16,
+  type17,
+  type18,
+  type19,
+  type20,
 ];
 
 /** Each definition module default-exports one definition or an array of them. */
@@ -372,4 +417,41 @@ export const CONTENT_DEFS: readonly unknown[] = [
   def163,
   def164,
   def165,
+  def166,
+  def167,
+  def168,
+  def169,
+  def170,
+  def171,
+  def172,
+  def173,
+  def174,
+  def175,
+  def176,
+  def177,
+  def178,
+  def179,
+  def180,
+  def181,
+  def182,
+  def183,
+  def184,
+  def185,
+  def186,
+  def187,
+  def188,
+  def189,
+  def190,
+  def191,
+  def192,
+  def193,
+  def194,
+  def195,
+  def196,
+  def197,
+  def198,
+  def199,
+  def200,
+  def201,
+  def202,
 ].flat();

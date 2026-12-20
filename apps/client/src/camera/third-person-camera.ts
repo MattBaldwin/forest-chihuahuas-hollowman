@@ -1,5 +1,6 @@
 import { type Object3D, PerspectiveCamera } from 'three';
 import { damp } from '@fch/shared';
+import { setActiveCamera } from './active-camera';
 import { type CameraCollider, MeshCameraCollider } from './camera-collider';
 import { smoothDistance, type Vec3 } from './camera-rig';
 
@@ -99,6 +100,7 @@ export class ThirdPersonCamera {
    * frame).
    */
   update(input: CameraInput, dt: number): Readonly<Vec3> {
+    setActiveCamera(this.camera);
     const c = this.config;
     const collider = this.collider;
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);

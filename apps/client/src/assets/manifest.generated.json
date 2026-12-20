@@ -1,5 +1,65 @@
 {
   "assets": {
+    "ambience/autumn-day.aac": {
+      "url": "/assets/audio/ambience/autumn-day.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 456098
+    },
+    "ambience/autumn-day": {
+      "url": "/assets/audio/ambience/autumn-day.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 288665
+    },
+    "ambience/autumn-night.aac": {
+      "url": "/assets/audio/ambience/autumn-night.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 456357
+    },
+    "ambience/autumn-night": {
+      "url": "/assets/audio/ambience/autumn-night.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 284213
+    },
+    "ambience/creek.aac": {
+      "url": "/assets/audio/ambience/creek.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 436623
+    },
+    "ambience/creek": {
+      "url": "/assets/audio/ambience/creek.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 282849
+    },
+    "ambience/crows-distant.aac": {
+      "url": "/assets/audio/ambience/crows-distant.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 51376
+    },
+    "ambience/crows-distant": {
+      "url": "/assets/audio/ambience/crows-distant.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 43099
+    },
+    "ambience/deep-wind.aac": {
+      "url": "/assets/audio/ambience/deep-wind.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 250551
+    },
+    "ambience/deep-wind": {
+      "url": "/assets/audio/ambience/deep-wind.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 191730
+    },
     "ambience/forest-night.aac": {
       "url": "/assets/audio/ambience/forest-night.aac.m4a",
       "bundle": "audio",
@@ -23,6 +83,18 @@
       "bundle": "audio",
       "kind": "audio",
       "bytes": 32423
+    },
+    "ambience/pines-wind.aac": {
+      "url": "/assets/audio/ambience/pines-wind.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 427852
+    },
+    "ambience/pines-wind": {
+      "url": "/assets/audio/ambience/pines-wind.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 261351
     },
     "creature/branch-snap.aac": {
       "url": "/assets/audio/creature/branch-snap.aac.m4a",
@@ -168,6 +240,30 @@
       "kind": "audio",
       "bytes": 45434
     },
+    "music/calm-cello.aac": {
+      "url": "/assets/audio/music/calm-cello.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 429784
+    },
+    "music/calm-cello": {
+      "url": "/assets/audio/music/calm-cello.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 374184
+    },
+    "music/combat-pulse.aac": {
+      "url": "/assets/audio/music/combat-pulse.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 228522
+    },
+    "music/combat-pulse": {
+      "url": "/assets/audio/music/combat-pulse.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 148423
+    },
     "music/dread-drone.aac": {
       "url": "/assets/audio/music/dread-drone.aac.m4a",
       "bundle": "audio",
@@ -179,6 +275,30 @@
       "bundle": "audio",
       "kind": "audio",
       "bytes": 382964
+    },
+    "music/fireside-guitar.aac": {
+      "url": "/assets/audio/music/fireside-guitar.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 399524
+    },
+    "music/fireside-guitar": {
+      "url": "/assets/audio/music/fireside-guitar.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 375535
+    },
+    "music/tension-shimmer.aac": {
+      "url": "/assets/audio/music/tension-shimmer.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 341708
+    },
+    "music/tension-shimmer": {
+      "url": "/assets/audio/music/tension-shimmer.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 220537
     },
     "stinger/stinger-scrape.aac": {
       "url": "/assets/audio/stinger/stinger-scrape.aac.m4a",
@@ -309,10 +429,22 @@
   },
   "bundles": {
     "audio": [
+      "ambience/autumn-day.aac",
+      "ambience/autumn-day",
+      "ambience/autumn-night.aac",
+      "ambience/autumn-night",
+      "ambience/creek.aac",
+      "ambience/creek",
+      "ambience/crows-distant.aac",
+      "ambience/crows-distant",
+      "ambience/deep-wind.aac",
+      "ambience/deep-wind",
       "ambience/forest-night.aac",
       "ambience/forest-night",
       "ambience/owl-distant.aac",
       "ambience/owl-distant",
+      "ambience/pines-wind.aac",
+      "ambience/pines-wind",
       "creature/branch-snap.aac",
       "creature/branch-snap",
       "creature/chihuahua-bark.aac",
@@ -337,8 +469,16 @@
       "foley/footsteps-leaves",
       "foley/footsteps-wood.aac",
       "foley/footsteps-wood",
+      "music/calm-cello.aac",
+      "music/calm-cello",
+      "music/combat-pulse.aac",
+      "music/combat-pulse",
       "music/dread-drone.aac",
       "music/dread-drone",
+      "music/fireside-guitar.aac",
+      "music/fireside-guitar",
+      "music/tension-shimmer.aac",
+      "music/tension-shimmer",
       "stinger/stinger-scrape.aac",
       "stinger/stinger-scrape",
       "stinger/stinger-slam.aac",

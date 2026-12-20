@@ -92,12 +92,18 @@ describe('built files', () => {
     expect(found).toEqual(expected);
   });
 
+  const opusBytes = (sounds: readonly (typeof SOUNDS)[number][]) =>
+    sounds.reduce((sum, s) => sum + statSync(join(PUBLIC_DIR, outputFiles(s).ogg)).size, 0);
+
   it('stays well inside the 20 MB first-playable budget', () => {
-    const bytes = SOUNDS.reduce(
-      (sum, s) => sum + statSync(join(PUBLIC_DIR, outputFiles(s).ogg)).size,
-      0,
-    );
-    expect(bytes).toBeLessThan(2.5 * 1024 * 1024);
+    // Core sounds only: streamed ones load on demand once the game runs (#75).
+    expect(opusBytes(SOUNDS.filter((s) => !s.streamed))).toBeLessThan(2.5 * 1024 * 1024);
+  });
+
+  it('keeps the streamed zone accents and music small', () => {
+    const streamed = SOUNDS.filter((s) => s.streamed);
+    expect(streamed.length).toBeGreaterThan(0);
+    expect(opusBytes(streamed)).toBeLessThan(2.5 * 1024 * 1024);
   });
 });
 
