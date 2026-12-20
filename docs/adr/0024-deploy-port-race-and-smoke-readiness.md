@@ -42,9 +42,10 @@ that container again succeeds and passes its healthcheck, but with **no ports pu
    - The browser check waits for `first-frame` on both pages, instead of a fixed sleep, and
      prints each phase and the long main-thread tasks since the start click.
    - The marks cost nothing measurable and also show in DevTools.
-4. **Timeouts are unchanged (45 s).** On the runner, each browser loads the game in about 4.8 s
-   (worldgen 1.7–1.9 s, scenery 1.9–2.2 s, first frame about 0.9 s), and both HUDs show 5.5–8 s
-   after the start. A timeout should only change when these numbers justify it.
+4. **Timeouts are unchanged (45 s).** Across the first runs on the runner, each browser loaded
+   the game in 3.8–7.8 s (worldgen 1.4–2.1 s, scenery 1.7–2.3 s, first frame 0.7–4.2 s), and
+   the HUDs showed 4.2–16 s after the start. A timeout should only change when these numbers
+   justify it.
 
 ## Consequences
 
