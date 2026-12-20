@@ -51,7 +51,7 @@ The owner plays on an iPhone, so both need a touch path.
    crosshair meets the ground. Touch: the ping button, a type, then a tap on the ground. The
    client ray-marches the terrain height from the camera (`ping-aim.ts`) and pulls a point beyond
    the type's range back toward the player, so a ping always lands; the authority checks again.
-   Chat opens with Enter or T (or the chat button); in game it is a compact log at the bottom left
+   Chat opens with Enter or T (or the chat button); in game it is a compact log at the bottom right
    that fades when idle, and in the lobby a panel. Inputs use 16 px text so iOS Safari never zooms.
 
 ## Consequences

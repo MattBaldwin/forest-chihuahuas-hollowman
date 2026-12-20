@@ -1,6 +1,6 @@
 /*
- * Chat and pings (#87). Compact, bottom-left in game so the play area stays clear (on an iPhone
- * in landscape too); a plain panel in the lobby. Text inputs use 16 px so iOS Safari does not
+ * Chat and pings (#87). Compact, bottom-right in game so the play area stays clear (on an iPhone
+ * in landscape too) and the bottom left stays the vitals' and XP bar's; a plain panel in the lobby. Text inputs use 16 px so iOS Safari does not
  * zoom the page when they take focus.
  */
 
@@ -8,12 +8,12 @@
 
 .hud {
   position: absolute;
-  left: max(var(--space-4), env(safe-area-inset-left));
+  right: max(var(--space-4), env(safe-area-inset-right));
   bottom: max(var(--space-4), env(safe-area-inset-bottom));
   width: min(380px, calc(100vw - 2 * var(--space-4)));
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: flex-end;
   gap: var(--space-2);
   z-index: 2;
 }
@@ -41,7 +41,7 @@
 }
 
 .hudLog .line {
-  align-self: flex-start;
+  align-self: flex-end;
   padding: 3px var(--space-2);
   border-radius: var(--radius-sm);
   background: rgb(9 12 16 / 62%);

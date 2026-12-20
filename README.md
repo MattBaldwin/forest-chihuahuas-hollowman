@@ -238,6 +238,16 @@ longer days (`packages/content/src/defs/session-preset/`, ADR 0036):
 With the dev server running, `pnpm --filter @fch/client phase:shots` captures every phase into
 `docs/screenshots/day-night/` (the game part waits for single player's real clock, about 18 min).
 
+### XP and levels
+
+Players earn XP for kills (more for tougher enemies, ×1.5 at night outside the firelight), for
+reaching a place for the first time, for recruiting chihuahuas and when the camp is upgraded. Each
+level, up to 20, adds stats automatically: max stamina every level, then damage or armour, and a
+little move speed every fifth level. The HUD shows your level and XP bar bottom left, the XP each
+award gave, and a short card on level-up. The curve and every reward are content
+(`packages/content/src/defs/progression/player.ts`, ADR 0039). With the dev server running,
+`pnpm --filter @fch/client xp:shots` captures the HUD into `docs/screenshots/xp/`.
+
 ### Playing multiplayer locally
 
 1. Start the server: `pnpm --filter @fch/server dev`.
@@ -266,7 +276,7 @@ the deployed site is set up (see [Deployment](#deployment) and `.env.example`). 
 game, late join closed, version mismatch or server unreachable.
 
 **Chat and pings** (multiplayer only; ADR 0038). Chat works in the lobby (a panel) and in game
-(Enter or T, or the **Chat** button; a compact log at the bottom left that fades when idle).
+(Enter or T, or the **Chat** button; a compact log at the bottom right that fades when idle).
 Messages are plain text up to 140 characters. **G** opens the ping picker under the crosshair;
 **1** danger, **2** loot, **3** go here places a marker where the crosshair meets the ground. On a
 touch screen, tap **Ping**, a type, then the ground. Everyone sees the marker with its distance,

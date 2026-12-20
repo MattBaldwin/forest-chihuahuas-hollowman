@@ -138,3 +138,11 @@ export {
   type PingIcon,
   type PingTypeDef,
 } from './types/ping-type';
+export {
+  default as ProgressionType,
+  LevelDef,
+  MAX_ENEMY_TIER,
+  MAX_LEVEL,
+  checkProgressions,
+  type ProgressionDef,
+} from './types/progression';

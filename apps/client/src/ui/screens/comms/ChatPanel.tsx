@@ -30,7 +30,7 @@ const COUNT_FROM = MAX_CHAT_LENGTH - 30;
 
 /**
  * Text chat (#87), multiplayer only (the parts hide themselves in single player). In the lobby it is a panel with its input always open; in
- * game a compact log at the bottom left that fades when idle, opened with Enter or T, or the
+ * game a compact log at the bottom right that fades when idle, opened with Enter or T, or the
  * chat button on a touch screen. Text goes to the authority as a `CHAT` intent; it decides the
  * limits, and every line shown here came back from it (sanitized plain text, rendered as text).
  */

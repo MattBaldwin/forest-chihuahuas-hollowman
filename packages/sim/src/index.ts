@@ -160,3 +160,22 @@ export {
 } from './comms/comms';
 export { DEFAULT_COMMS, type CommsConfig } from './comms/config';
 export { TokenBucket } from './comms/token-bucket';
+export {
+  NO_LIGHT,
+  createProgressionActions,
+  type LightQuery,
+  type ProgressionActions,
+  type ProgressionDeps,
+} from './progression/actions';
+export {
+  campUpgradeXp,
+  killMultiplier,
+  killXp,
+  levelForXp,
+  perksForLevel,
+  poiXp,
+  progressionFor,
+  recruitmentXp,
+  type KillCircumstances,
+  type ProgressionRules,
+} from './progression/rules';
