@@ -7,7 +7,7 @@ import {
   InstancedMesh,
   type Material,
   Matrix4,
-  MeshStandardMaterial,
+  type MeshStandardMaterial,
   Quaternion,
   Vector3,
 } from 'three';
@@ -18,6 +18,8 @@ import { buildNodeGeometry, nodeSurface } from './node-geometry';
 export const NODE_DRAW_DISTANCE = 140;
 /** Refill the instance lists once the camera has moved this far. */
 const REFRESH_DISTANCE = 8;
+/** Albedo tint of node surfaces over the scenery's (1 = the same). */
+const NODE_LIFT = 1.35;
 
 export interface ResourceNodeViewOptions {
   nodes: readonly ResourceNodeSite[];
@@ -55,19 +57,28 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
   const reach = opts.drawDistance ?? NODE_DRAW_DISTANCE;
   const kinds = opts.defs.filter((d) => opts.nodes.some((n) => n.node === d.id));
   const kindIndex = new Map(kinds.map((d, i) => [d.id as string, i]));
+  // Nodes are what a player is looking for, so they sit a little brighter than the scenery
+  // around them. Own instances of the vegetation's materials: same textures and the same
+  // shader parameters (so the same compiled programs), only the albedo tint differs.
+  const lifted = (m: MeshStandardMaterial, name: string, lift: number) => {
+    const c = m.clone();
+    c.name = name;
+    c.color.setScalar(lift);
+    return c;
+  };
+  const bark = lifted(opts.materials.bark, 'node-bark', NODE_LIFT);
+  const stone = lifted(opts.materials.stone, 'node-stone', NODE_LIFT);
   // Rust and paint: a little metal under the grime, but still rough (no mirror shine at night).
-  const metal = new MeshStandardMaterial({
-    name: 'node-metal',
-    vertexColors: true,
-    map: opts.materials.stone.map,
-    normalMap: opts.materials.stone.normalMap,
-    roughness: 0.72,
-    metalness: 0.45,
-  });
+  const metal = lifted(opts.materials.stone, 'node-metal', NODE_LIFT);
+  metal.roughness = 0.7;
+  metal.metalness = 0.3;
+  // Reed blades, twigs and the leaves caught on a node.
+  const cards = lifted(opts.materials.cards, 'node-cards', NODE_LIFT);
+  const owned = [bark, stone, metal, cards];
   const pairs: Record<string, Material[]> = {
-    WOOD: opts.materials.woody,
-    STONE: opts.materials.rocky,
-    METAL: [metal, opts.materials.cards],
+    WOOD: [bark, cards],
+    STONE: [stone, cards],
+    METAL: [metal, cards],
   };
   const geometries: BufferGeometry[] = [];
   const counts = kinds.map((d) => opts.nodes.filter((n) => n.node === d.id).length);
@@ -126,7 +137,7 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
     },
     dispose() {
       for (const g of geometries) g.dispose();
-      metal.dispose();
+      for (const m of owned) m.dispose();
       for (const m of meshes) m.dispose();
       root.clear();
     },

@@ -169,10 +169,7 @@ async function boot(): Promise<void> {
   if (DEBUG_HANDLES) {
     // Debugging handle (end-to-end checks read app and game state through it).
     const { gameStore } = await import('./state/game-store');
-    const { interactionStore } = await import('./state/interaction-store');
-    Object.assign(window, {
-      __FCH__: { app: store, game: gameStore, interaction: interactionStore },
-    });
+    Object.assign(window, { __FCH__: { app: store, game: gameStore } });
   }
   if (bench) {
     // Starts the moment the gate is passed: at once if this browser confirmed 18+ before.

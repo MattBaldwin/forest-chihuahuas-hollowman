@@ -7,7 +7,7 @@ export default ResourceNodeType.define({
   verb: 'Chop',
   form: 'LOG',
   size: [3, 4.5],
-  color: '#6a5846',
+  color: '#77624d',
   colorAlt: '#cfa775',
   colorAccent: '#4f5c30',
   gatherSeconds: 4,

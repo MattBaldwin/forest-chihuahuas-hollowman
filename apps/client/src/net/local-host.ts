@@ -335,6 +335,11 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   for (let i = 0; i < world.trees.x.length; i++) {
     solids.push({ x: world.trees.x[i]!, z: world.trees.z[i]!, r: world.trees.radius[i]! });
   }
+  // Shrubs and ferns big enough to swallow the camera.
+  for (let i = 0; i < world.cover.x.length; i++) {
+    const size = world.cover.size[i]!;
+    if (size > 1) solids.push({ x: world.cover.x[i]!, z: world.cover.z[i]!, r: size / 2 });
+  }
   const nodes = world.resourceNodes
     .filter((n) => n.node === kind)
     .sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
@@ -348,6 +353,10 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   // Prefer a node well out on the −Z side (the camp behind the camera) with open, level ground
   // where the player and the camera stand; any node of the kind, failing that.
   const open = (n: (typeof nodes)[number]) => {
+    // No trunk or boulder right beside the node, to hide it or throw it into shadow.
+    if (solids.some((s) => Math.hypot(s.x - n.x, s.z - n.z) < s.r + n.size / 2 + 1.5)) {
+      return false;
+    }
     const p = place(n);
     for (const back of [0, 1.5, 3, 4.5, 6]) {
       const [x, z] = [p.x + 0.6, p.z + back];

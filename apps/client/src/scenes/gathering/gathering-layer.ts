@@ -2,6 +2,7 @@ import { ResourceNodeType, type ContentRegistry } from '@fch/content';
 import type { EntityId } from '@fch/protocol';
 import type { ResourceNodeSite } from '@fch/worldgen';
 import type { Group } from 'three';
+import { DEBUG_HANDLES } from '../../debug';
 import { gameStore } from '../../state/game-store';
 import { interactionStore, setPromptTarget } from '../../state/interaction-store';
 import type { FloraMaterials } from '../flora/materials';
@@ -45,6 +46,9 @@ export interface GatheringLayer {
 
 export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLayer {
   const defs = opts.content.all(ResourceNodeType);
+  // Review captures (#34) record a gather's channel here and show it again held halfway.
+  if (DEBUG_HANDLES && typeof window !== 'undefined')
+    Object.assign(window, { __FCH_INTERACTION__: interactionStore });
   const nodes = createResourceNodeView({
     nodes: opts.nodes,
     defs,

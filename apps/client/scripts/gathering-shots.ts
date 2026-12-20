@@ -3,8 +3,8 @@
  *
  * - each resource node in game at gameplay distance, at the High and Medium presets, by day and
  *   at night with the flashlight on (High also at dusk): `<node>-<preset>-<phase>.jpg`;
- * - each node from the aiming camera (closer, over the shoulder), High, by day:
- *   `<node>-high-close.jpg`;
+ * - each node from the aiming camera (closer, over the shoulder, crosshair on the node), High,
+ *   by day and at night with the flashlight: `<node>-high-close.jpg`, `<node>-high-close-night.jpg`;
  * - the gather progress ring held at about 50 %, on desktop and on a phone (iPhone 13):
  *   `progress-desktop.jpg`, `progress-phone.jpg`, and the phone's tap prompt: `prompt-phone.jpg`.
  *
@@ -18,6 +18,8 @@
  *
  * `pnpm --filter @fch/client gathering:shots -- [base URL]` (default http://localhost:5173).
  * `SHOTS=deadfall-pile,progress` limits it to some nodes or to the progress shots.
+ * `QUALITY=high|medium` limits it to one preset.
+ * `SCALE=1 OUT=<dir>` makes a quick preview at deviceScaleFactor 1 somewhere else.
  */
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -25,7 +27,9 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Page } from 'playwright';
 
 const base = process.argv.find((a) => a.startsWith('http')) ?? 'http://localhost:5173';
-const out = join(dirname(fileURLToPath(import.meta.url)), '../../../docs/screenshots/gathering');
+const out =
+  process.env.OUT ??
+  join(dirname(fileURLToPath(import.meta.url)), '../../../docs/screenshots/gathering');
 await mkdir(out, { recursive: true });
 const only = process.env.SHOTS?.split(',');
 const wanted = (name: string) => !only || only.includes(name);
@@ -44,12 +48,16 @@ const PRESETS: { quality: 'high' | 'medium'; phases: Phase[]; close: boolean }[]
   { quality: 'medium', phases: ['DAY', 'NIGHT'], close: false },
 ];
 /** Frames to let the post stack's temporal parts and the shadow map settle after a change. */
-const SETTLE_MS = 4000;
+const SETTLE_MS = 6000;
 
 const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
-const VIEW = { viewport: { width: 1600, height: 900 }, deviceScaleFactor: 2 };
+// `SCALE=1` (with `OUT=<dir>`) is a quick preview; review captures use 2.
+const VIEW = {
+  viewport: { width: 1600, height: 900 },
+  deviceScaleFactor: Number(process.env.SCALE ?? 2),
+};
 
 async function enter(page: Page, node: string, quality: string): Promise<void> {
   await page.goto(`${base}/?kit=1&spawn=resource-node.${node}&quality=${quality}&dynres=0`);
@@ -76,6 +84,20 @@ async function lock(page: Page): Promise<void> {
   );
   await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.25);
   await locked;
+  // The game picks the lock up on its next frame; a frame at 3200×1800 on the CPU is slow.
+  await page.waitForTimeout(1500);
+}
+
+/**
+ * Turn the view by a mouse movement (pixels), as a player lines up on a node. The game reads
+ * mouse movement only while the pointer is locked, from the events' movement deltas. The test
+ * spawn faces the player down −Z with the node ahead and to the right.
+ */
+async function look(page: Page, dx: number, dy: number): Promise<void> {
+  await page.evaluate(
+    ([x, y]) => document.dispatchEvent(new MouseEvent('mousemove', { movementX: x, movementY: y })),
+    [dx, dy] as const,
+  );
 }
 
 /** Tap a key for a few ticks while the pointer is locked. */
@@ -97,28 +119,38 @@ async function shoot(page: Page, name: string): Promise<void> {
 }
 
 for (const { quality, phases, close } of PRESETS) {
+  if (process.env.QUALITY && process.env.QUALITY !== quality) continue;
   for (const node of NODES) {
     if (!wanted(node)) continue;
     const page = await browser.newPage(VIEW);
     await enter(page, node, quality);
     await lock(page);
-    let torch = false;
+    // Look down onto the node, so the flashlight (aimed at the crosshair) falls on it at night.
+    await look(page, 0, 120);
+    // The flashlight starts on; a player switches it off by day and on as the light goes.
+    let torch = true;
+    const flashlight = async (on: boolean) => {
+      if (on === torch) return;
+      await press(page, 'KeyF');
+      torch = on;
+    };
     for (const p of phases) {
-      // A player switches the flashlight on as the light goes.
-      if (p !== 'DAY' && !torch) {
-        await press(page, 'KeyF');
-        torch = true;
-      }
+      await flashlight(p !== 'DAY');
       await phase(page, p);
       await shoot(page, `${node}-${quality}-${p.toLowerCase()}`);
     }
     if (close) {
-      if (torch) await press(page, 'KeyF');
+      // The aiming camera: closer and over the shoulder, with the crosshair on the node; by
+      // day, then at night where the flashlight (aimed at the crosshair) falls on it.
+      await flashlight(false);
       await phase(page, 'DAY');
-      // The aiming camera: closer and over the shoulder, as when lining up a hit.
       await page.mouse.down({ button: 'right' });
-      await page.waitForTimeout(1500);
+      await look(page, 800, 400);
+      await page.waitForTimeout(SETTLE_MS);
       await shoot(page, `${node}-${quality}-close`);
+      await flashlight(true);
+      await phase(page, 'NIGHT');
+      await shoot(page, `${node}-${quality}-close-night`);
       await page.mouse.up({ button: 'right' });
     }
     await page.close();
@@ -136,13 +168,11 @@ async function progress(page: Page, start: () => Promise<void>, name: string): P
       new Promise<unknown>((resolve) => {
         const store = (
           window as unknown as {
-            __FCH__: {
-              interaction: {
-                subscribe(f: (s: { channel: unknown }) => void): () => void;
-              };
+            __FCH_INTERACTION__: {
+              subscribe(f: (s: { channel: unknown }) => void): () => void;
             };
           }
-        ).__FCH__.interaction;
+        ).__FCH_INTERACTION__;
         const stop = store.subscribe((s) => {
           if (s.channel) {
             stop();
@@ -158,9 +188,9 @@ async function progress(page: Page, start: () => Promise<void>, name: string): P
     const { durationMs } = c as { durationMs: number };
     const store = (
       window as unknown as {
-        __FCH__: { interaction: { setState(s: { channel: unknown; notice: null }): void } };
+        __FCH_INTERACTION__: { setState(s: { channel: unknown; notice: null }): void };
       }
-    ).__FCH__.interaction;
+    ).__FCH_INTERACTION__;
     store.setState({
       channel: { ...(c as object), startedAt: performance.now() - durationMs / 2 },
       notice: null,

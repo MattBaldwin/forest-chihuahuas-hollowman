@@ -450,7 +450,7 @@ function buildLog(b: MeshBuilder, rng: Rng, c: Palette): void {
       .clone()
       .addScaledVector(ring.up, 0)
       .add(new Vector3(0, ring.radius * 0.92, rng.float(-0.02, 0.02)));
-    const s = rng.float(0.022, 0.04);
+    const s = rng.float(0.016, 0.028);
     shell(
       b,
       at,
