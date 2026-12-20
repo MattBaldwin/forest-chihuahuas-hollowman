@@ -125,7 +125,8 @@ excluded from production builds.
 `/lookdev?clip=hollowman` plays the Hollowman look-dev clip (#137): his stop-motion creep,
 head and eye tracking, and presence (fog, mist, a guttering fire). With ffmpeg installed,
 `pnpm --filter @fch/tools-demo-video hollowman-clip` renders it with sound mixed from the recorded library, and
-writes the review stills, the clip and a model sheet into `docs/screenshots/lookdev/`.
+writes the review stills (Medium and High, plus an iPhone 13 still), the clip and a model sheet
+into `docs/screenshots/lookdev/`.
 `/lookdev?sheet=hollowman` shows that model sheet: his procedural skinned body from the front,
 side and back, the looming pose, and his split-bark mask at rest and split open.
 

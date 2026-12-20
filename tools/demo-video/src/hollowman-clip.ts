@@ -5,8 +5,10 @@
  * 1. `audio`: the clip's sound, mixed from the recorded library (#138) to the same frames as
  *    the picture (`hollowman-mix.ts`).
  * 2. `frames`: every frame from `/lookdev?clip=hollowman`, offline on a fixed 1/30 s step.
- * 3. `stills`: the three review screenshots into `docs/screenshots/lookdev/`, plus the model
- *    sheet (`/lookdev?sheet=hollowman`, studio light) as `hollowman-sheet.jpg`.
+ * 3. `stills`: the three review screenshots into `docs/screenshots/lookdev/` on Medium and on
+ *    High (`<still>-medium.jpg`, `<still>-high.jpg`), one on an iPhone 13 viewport on Medium
+ *    (`hollowman-iphone13-medium.jpg`, where the owner reviews), and the model sheet
+ *    (`/lookdev?sheet=hollowman`, studio light) as `hollowman-sheet.jpg`.
  * 4. `encode`: H.264 + AAC into `out/hollowman-lookdev-clip.mp4`, and a copy for review at
  *    `docs/screenshots/lookdev/hollowman-clip.mp4`.
  *
@@ -18,7 +20,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser } from 'playwright';
+import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright';
 import {
   CLIP_DURATION,
   CLIP_FPS,
@@ -37,9 +39,20 @@ const FFMPEG = process.env.FFMPEG ?? 'ffmpeg';
 const BASE = 'http://localhost:5173';
 /** Stills: a 1600×900 viewport at deviceScaleFactor 2, so 3200×1800 native pixels. */
 const STILL_VIEWPORT = { width: 1600, height: 900 };
-/** Every capture renders at native 2x resolution (never upscaled) on Ultra (8x MSAA, #27). */
+/** Every capture renders at native 2x resolution (never upscaled). */
 const SCALE = 2;
-const CAPTURE_QUERY = 'quality=ultra';
+/** The presets the stills are reviewed on (the visual quality bar holds from Medium up). */
+const STILL_QUALITIES = ['medium', 'high'] as const;
+type CaptureQuality = (typeof STILL_QUALITIES)[number];
+/** The clip renders on High. */
+const CLIP_QUALITY: CaptureQuality = 'high';
+/** The owner reviews on a phone: one still on an iPhone 13 (landscape, its own 3x scale). */
+const PHONE = { device: 'iPhone 13 landscape', still: 'hollowman-flashlight-edge' } as const;
+/**
+ * Only the Hollowman, the game's campfire and the forest: the placeholder tent and chihuahua
+ * stay out of every frame (`standins=0`). The look-dev page draws no HUD.
+ */
+const captureQuery = (quality: CaptureQuality) => `quality=${quality}&standins=0`;
 export const CLIP_NAME = 'hollowman-lookdev-clip.mp4';
 const REVIEW_DIR = join(repoRoot, 'docs/screenshots/lookdev');
 
@@ -75,11 +88,16 @@ async function startClient(): Promise<ChildProcess | null> {
   throw new Error('hollowman clip: the client dev server did not come up');
 }
 
-async function openClip(browser: Browser, viewport: { width: number; height: number }, t?: number) {
-  const page = await browser.newPage({ viewport, deviceScaleFactor: SCALE });
+async function openClip(
+  browser: Browser,
+  context: BrowserContextOptions,
+  quality: CaptureQuality,
+  t?: number,
+) {
+  const page = await browser.newPage(context);
   page.on('pageerror', (e) => console.error(`clip page error: ${e.message}`));
   const still = t === undefined ? '' : `&t=${t}`;
-  await page.goto(`${BASE}/lookdev?clip=hollowman&${CAPTURE_QUERY}${still}`);
+  await page.goto(`${BASE}/lookdev?clip=hollowman&${captureQuery(quality)}${still}`);
   await page.waitForFunction(
     () => (globalThis as { __clip?: { ready: boolean } }).__clip?.ready,
     null,
@@ -94,10 +112,14 @@ async function captureFrames(browser: Browser, dir: string): Promise<void> {
   await mkdir(dir, { recursive: true });
   const name = (f: number) => join(dir, `${String(f).padStart(5, '0')}.jpg`);
   if (existsSync(name(CLIP_FRAMES - 1))) return;
-  const page = await openClip(browser, {
-    width: CLIP_SIZE.width / SCALE,
-    height: CLIP_SIZE.height / SCALE,
-  });
+  const page = await openClip(
+    browser,
+    {
+      viewport: { width: CLIP_SIZE.width / SCALE, height: CLIP_SIZE.height / SCALE },
+      deviceScaleFactor: SCALE,
+    },
+    CLIP_QUALITY,
+  );
   const started = Date.now();
   for (let f = 0; f < CLIP_FRAMES; f++) {
     await page.evaluate((frame) => {
@@ -115,12 +137,26 @@ async function captureFrames(browser: Browser, dir: string): Promise<void> {
 
 async function captureStills(browser: Browser): Promise<void> {
   await mkdir(REVIEW_DIR, { recursive: true });
-  for (const [name, t] of Object.entries(CLIP_STILLS)) {
-    const page = await openClip(browser, STILL_VIEWPORT, t);
-    await page.screenshot({ path: join(REVIEW_DIR, `${name}.jpg`), type: 'jpeg', quality: 88 });
-    console.log(`  still: ${name}.jpg (t = ${t} s)`);
+  type Still = keyof typeof CLIP_STILLS;
+  const still = async (
+    context: BrowserContextOptions,
+    q: CaptureQuality,
+    name: Still,
+    file: string,
+  ) => {
+    const t = CLIP_STILLS[name];
+    const page = await openClip(browser, context, q, t);
+    await page.screenshot({ path: join(REVIEW_DIR, file), type: 'jpeg', quality: 90 });
+    console.log(`  still: ${file} (t = ${t} s)`);
     await page.close();
+  };
+  for (const q of STILL_QUALITIES) {
+    for (const name of Object.keys(CLIP_STILLS) as Still[]) {
+      const context = { viewport: STILL_VIEWPORT, deviceScaleFactor: SCALE };
+      await still(context, q, name, `${name}-${q}.jpg`);
+    }
   }
+  await still(devices[PHONE.device]!, 'medium', PHONE.still, 'hollowman-iphone13-medium.jpg');
   const sheet = await browser.newPage({ viewport: STILL_VIEWPORT, deviceScaleFactor: SCALE });
   sheet.on('pageerror', (e) => console.error(`sheet page error: ${e.message}`));
   await sheet.goto(`${BASE}/lookdev?sheet=hollowman`);

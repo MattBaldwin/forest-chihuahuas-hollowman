@@ -48,9 +48,13 @@ reuse the same timing, and nothing may branch on a content ID (Non-Negotiable #4
   it bends, and each fragment's normal is carried to view space by its skinning matrix. The
   albedo map is applied as detail around the vertex-colour tint (normalised by the map's average),
   so he stays as dark as art direction asks.
-- **Look-dev captures are native 2x.** The clip tool and `lookdev:shots` shoot at Playwright
-  `deviceScaleFactor` 2 on the Ultra preset (pixel ratio 2, 8x MSAA from #27), so stills are
-  3200×1800 and the clip is 1920×1080, never upscaled.
+- **Look-dev captures are native 2x.** The clip tool shoots at Playwright `deviceScaleFactor` 2
+  (pixel ratio 2, the presets' MSAA from #27): stills are 3200×1800 on Medium and High, plus one
+  on an iPhone 13 viewport on Medium, and the clip is 1920×1080 on High, never upscaled. The
+  placeholder stand-ins are hidden (`standins=0`).
+- **Guttering dims the fire's output only.** The look-dev sets the fire source's `strength`
+  (main's `SceneLighting`, #28) to the sim's `lightGutter`. Its `radius`, the safe radius, is
+  never touched.
 - **The whole body snaps, on the sim's timing.** On each travel jerk `HollowmanPuppet` picks the
   next pose from a small library (seeded), or a looming pose when the jerk lands within 3.5 m of
   the tracked player, and blends to it with the same `snapEase` over `travel.snapSeconds`. The

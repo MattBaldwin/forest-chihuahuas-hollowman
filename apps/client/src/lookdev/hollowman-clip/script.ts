@@ -86,10 +86,10 @@ export const CLIP_SHOTS: readonly ClipShot[] = [
     aimAt: [
       { t: 5.5, v: [-10.8, 1.3, -8.6] },
       { t: 8, v: [-9.2, 1.7, -11.2] },
-      { t: 9.3, v: [-8.75, 2.7, -11.65] },
+      { t: 9.3, v: [-8.1, 2.7, -12.8] },
     ],
     flashlight: true,
-    side: 1,
+    camera: { position: [-2.07, 1.9, -6.95], target: [-6.9, 1.4, -10.3] },
     hollowman: { at: [-8.6, -14.6], toward: [-6.2, -10.4] },
     still: 9.6,
   },
@@ -101,7 +101,7 @@ export const CLIP_SHOTS: readonly ClipShot[] = [
     aimAt: [
       { t: 10, v: [-7.2, 1.6, -14.6] },
       { t: 12.6, v: [-6.0, 2.2, -12.4] },
-      { t: 13.0, v: [-6.63, 2.05, -11.82] },
+      { t: 13.0, v: [-6.4, 3.4, -12.7] },
     ],
     flashlight: true,
     camera: { position: [-5.22, 1.6, -11.08], target: [-5.97, 2.12, -12.44] },
