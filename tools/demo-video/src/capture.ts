@@ -162,6 +162,8 @@ async function openApp(context: BrowserContext, base: string, path = '/'): Promi
   const page = await context.newPage();
   page.on('pageerror', (e) => console.error(`app page error: ${e.message}`));
   await page.goto(`${base}${path}`);
+  // A fresh browser shows the 18+ content warning first (#93): confirm it like a player would.
+  await page.getByTestId('age-confirm').click({ timeout: 120_000 });
   await page.getByTestId('main-menu').waitFor({ timeout: 120_000 });
   return page;
 }
