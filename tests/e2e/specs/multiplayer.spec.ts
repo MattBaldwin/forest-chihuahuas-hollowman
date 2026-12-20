@@ -8,7 +8,7 @@ test.beforeEach(() => resetDiagnostics());
 // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern before testInfo
 test.afterEach(async ({}, testInfo) => {
   // Before closing anything: a failure prints what each browser was doing (#175).
-  await dumpDiagnostics(testInfo);
+  await dumpDiagnostics(testInfo, { timing: true });
   await Promise.all(opened.splice(0).map((page) => page.context().close()));
 });
 

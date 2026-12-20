@@ -220,9 +220,16 @@ function pageState(page: Page) {
 
 const format = (list: Entry[]) => list.map((e) => `    +${e.t}ms ${e.text}`).join('\n');
 
-/** Print what every watched page was doing, and attach screenshots. Only when the test failed. */
-export async function dumpDiagnostics(testInfo: TestInfo): Promise<void> {
+/**
+ * When the test failed, print what every watched page was doing and attach screenshots. With
+ * `timing`, a pass prints where its time went (the steps, each page's load and long tasks).
+ */
+export async function dumpDiagnostics(
+  testInfo: TestInfo,
+  { timing = false }: { timing?: boolean } = {},
+): Promise<void> {
   if (testInfo.status === testInfo.expectedStatus) {
+    if (!timing) return;
     // A pass prints only where the time went: the steps, and each page's load and transitions.
     const out = [`[#175 timing] ${testInfo.title} (${testInfo.duration}ms)`, format(timeline)];
     for (const w of watched) {
