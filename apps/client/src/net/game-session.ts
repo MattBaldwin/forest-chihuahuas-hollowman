@@ -17,6 +17,7 @@ import {
 import { EntityMirror, type MirrorChanges } from './entity-mirror';
 import { InputSender } from './input-sender';
 import { LocalPrediction, motionFromEntity, type PredictorLike } from './local-prediction';
+import { meterTransport } from './metered-transport';
 import { ServerClock } from './server-clock';
 import type { ConnectionChange, GameTransport, TransportError } from './transport';
 
@@ -48,7 +49,8 @@ export class GameSession {
   private reconnectingNow = false;
 
   constructor(transport: GameTransport, options: GameSessionOptions) {
-    this.transport = transport;
+    // Counts message bytes for the stats overlay (#156); a pass-through while nothing reads it.
+    this.transport = meterTransport(transport);
     this.options = options;
     this.now = options.now ?? (() => performance.now());
   }

@@ -1,6 +1,7 @@
 import type { EntityId, EntityState, TransformState } from '@fch/protocol';
 import type { Object3D } from 'three';
 import type { LocomotionInput } from '../characters/locomotion';
+import { framePhases } from '../engine/perf/frame-phases';
 import type { LocalRenderState } from '../net/local-prediction';
 
 /** A drawn entity: its root follows the entity's transform; `update` animates it. */
@@ -39,6 +40,11 @@ export class EntityDrawer<V extends DrawnView> {
 
   has(id: EntityId): boolean {
     return this.index.has(id);
+  }
+
+  /** The views in draw order (the drawer's own array: copy it before changing the set). */
+  values(): readonly V[] {
+    return this.views;
   }
 
   get(id: EntityId): V | undefined {
@@ -92,7 +98,13 @@ export class EntityDrawer<V extends DrawnView> {
       const view = this.views[i]!;
       let t: TransformState | undefined;
       let motion: LocomotionInput;
-      const predicted = id === localId ? source.prediction?.render(alpha, dt) : undefined;
+      let predicted: LocalRenderState | undefined;
+      if (id === localId) {
+        // Client prediction is local simulation work for the perf monitor (#156).
+        framePhases.begin('sim');
+        predicted = source.prediction?.render(alpha, dt);
+        framePhases.end('sim');
+      }
       if (predicted) {
         t = predicted.transform;
         motion = predicted;

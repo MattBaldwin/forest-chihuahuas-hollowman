@@ -12,6 +12,7 @@ export default tseslint.config(
       '**/dist/**',
       '**/dist-e2e/**',
       '**/dist-pages/**',
+      '**/dist-perf/**',
       '**/node_modules/**',
       '**/.turbo/**',
       '**/coverage/**',

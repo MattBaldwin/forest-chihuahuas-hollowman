@@ -21,6 +21,7 @@ import { GameCodeAllocator } from '../game-codes';
 import { GameError } from '../game-errors';
 import { roomWorld } from '../world';
 import { FullSnapshotEncoder, type SnapshotEncoder } from './snapshot-encoder';
+import { RoomTickMetrics, type RoomTickReport } from './tick-metrics';
 
 /**
  * Shared across rooms in this process. Codes of live rooms here stay reserved in the allocator;
@@ -71,6 +72,8 @@ export class GameRoom extends Room {
    * the game always uses `RECONNECT_WINDOW_MS`.
    */
   static reconnectWindowMs = RECONNECT_WINDOW_MS;
+  /** Where each room's periodic tick-time summary goes (#156). The server sets it to its logger. */
+  static tickReporter: ((report: RoomTickReport) => void) | null = null;
   override maxClients = MAX_PLAYERS;
   /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
   override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
@@ -80,6 +83,7 @@ export class GameRoom extends Room {
   private lobbySent = -1;
   private acceptingSent: boolean | null = null;
   private readonly encoders = new Map<string, SnapshotEncoder>();
+  private readonly tickMetrics = new RoomTickMetrics();
 
   /** Runs before a seat is reserved (on host and on join). */
   static override async onAuth(_token: string, options: unknown): Promise<true> {
@@ -97,7 +101,12 @@ export class GameRoom extends Room {
       await initSim();
       // The world comes from the seed; clients rebuild the same one from the seed in WELCOME.
       const seed = newRoomSeed();
-      this.sim = createSim({ seed, mode: 'MULTIPLAYER', world: roomWorld(seed) });
+      this.sim = createSim({
+        seed,
+        mode: 'MULTIPLAYER',
+        world: roomWorld(seed),
+        profiler: this.tickMetrics.profiler,
+      });
       this.publishLobby();
       this.setSimulationInterval((deltaMs) => this.update(deltaMs), TICK_MS);
       this.onMessage('INPUT', (client, message: unknown) => this.receiveInput(client, message));
@@ -197,6 +206,8 @@ export class GameRoom extends Room {
     const sim = this.sim;
     if (!sim || this.lobby.phase !== 'IN_GAME') return;
     if (sim.step(deltaMs / 1000) === 0) return;
+    const report = this.tickMetrics.collect(this.roomId, this.clients.length);
+    if (report) GameRoom.tickReporter?.(report);
     const snapshot = sim.snapshot();
     for (const client of this.clients) this.sendSnapshot(client, snapshot);
     const events = sim.events.drain();

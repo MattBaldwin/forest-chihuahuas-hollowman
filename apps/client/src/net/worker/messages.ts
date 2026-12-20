@@ -1,4 +1,5 @@
 import type { ClientMessage, ServerMessage } from '@fch/protocol';
+import type { TickTimingSummary } from '@fch/sim';
 import type { LocalGameOptions } from '../local-host';
 
 /**
@@ -10,6 +11,8 @@ import type { LocalGameOptions } from '../local-host';
 export type ToWorker =
   | { type: 'START'; gameId: number; options: LocalGameOptions }
   | { type: 'STOP'; gameId: number }
+  /** Time the sim's ticks and send PERF reports (only while the page's perf monitor is on). */
+  | { type: 'PROFILE'; gameId: number; on: boolean }
   | { type: 'CLIENT'; gameId: number; message: ClientMessage };
 
 export type FromWorker =
@@ -17,4 +20,6 @@ export type FromWorker =
   | { type: 'READY' }
   /** Starting or running a game failed (e.g. the physics WASM could not initialize). */
   | { type: 'FATAL'; gameId: number; message: string }
-  | { type: 'SERVER'; gameId: number; message: ServerMessage };
+  | { type: 'SERVER'; gameId: number; message: ServerMessage }
+  /** The sim's tick timings over the last second (#156; shown in the stats overlay). */
+  | { type: 'PERF'; gameId: number; timings: TickTimingSummary };

@@ -8,6 +8,7 @@ import type {
   SnapshotMessage,
   WelcomeMessage,
 } from '@fch/protocol';
+import { simTimings } from '../engine/perf/sim-timings';
 import { Emitter } from './emitter';
 import type { LocalGameOptions } from './local-host';
 import { TransportError, type GameTransport } from './transport';
@@ -39,6 +40,7 @@ export class WorkerTransport implements GameTransport {
   private readonly onError = (event: ErrorEvent) => this.fail(String(event.message));
   private nextRequestId = 1;
   private closed = false;
+  private unfollowTimings: (() => void) | null = null;
   private welcome: ((message: WelcomeMessage) => void) | null = null;
   private failure: ((error: TransportError) => void) | null = null;
   private readonly snapshots = new Emitter<SnapshotMessage>();
@@ -67,6 +69,8 @@ export class WorkerTransport implements GameTransport {
       this.welcome = resolve;
       this.failure = reject;
       this.worker.postMessage({ type: 'START', gameId: this.gameId, options: this.options });
+      this.profile(simTimings.wanted);
+      this.unfollowTimings = simTimings.onWanted((on) => this.profile(on));
     });
   }
 
@@ -111,10 +115,17 @@ export class WorkerTransport implements GameTransport {
   disconnect(): void {
     if (this.closed) return;
     this.closed = true;
+    simTimings.set(null);
+    this.unfollowTimings?.();
+    this.unfollowTimings = null;
     this.worker.postMessage({ type: 'STOP', gameId: this.gameId });
     this.worker.removeEventListener('message', this.onMessage);
     this.worker.removeEventListener('error', this.onError);
     this.release(this.worker);
+  }
+
+  private profile(on: boolean): void {
+    if (!this.closed) this.worker.postMessage({ type: 'PROFILE', gameId: this.gameId, on });
   }
 
   private post(message: ClientMessage): void {
@@ -125,6 +136,10 @@ export class WorkerTransport implements GameTransport {
     if (this.closed || data.type === 'READY' || data.gameId !== this.gameId) return;
     if (data.type === 'FATAL') {
       this.fail(data.message);
+      return;
+    }
+    if (data.type === 'PERF') {
+      if (simTimings.wanted) simTimings.set(data.timings);
       return;
     }
     const message = data.message;
