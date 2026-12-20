@@ -147,13 +147,14 @@ function addSurfaceShading(material: MeshStandardMaterial): void {
     shader.uniforms.uRim = { value: RIM_COLOR.clone().multiplyScalar(RIM_STRENGTH) };
     shader.uniforms.uKnurl = { value: new Vector2(KNURL.around, KNURL.along) };
     shader.uniforms.uKnurlDepth = { value: KNURL.depth };
-    shader.vertexShader = `attribute vec2 aSurf;\nvarying vec2 vSurf;\nvarying vec2 vKnurlUv;\n${shader.vertexShader}`.replace(
-      '#include <uv_vertex>',
-      `#include <uv_vertex>
+    shader.vertexShader =
+      `attribute vec2 aSurf;\nvarying vec2 vSurf;\nvarying vec2 vKnurlUv;\n${shader.vertexShader}`.replace(
+        '#include <uv_vertex>',
+        `#include <uv_vertex>
       vSurf = aSurf;
       // Round the tube (0..1, continuous across the seam) and along it (metres).
       vKnurlUv = vec2(uv.x, position.y);`,
-    );
+      );
     shader.fragmentShader =
       `uniform vec3 uRim;\nuniform vec2 uKnurl;\nuniform float uKnurlDepth;\nvarying vec2 vSurf;\nvarying vec2 vKnurlUv;\n${shader.fragmentShader}`
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurf.y;')

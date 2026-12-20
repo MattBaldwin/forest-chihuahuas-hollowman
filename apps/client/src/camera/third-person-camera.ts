@@ -269,7 +269,8 @@ export class ThirdPersonCamera {
       0,
       1,
     );
-    const pivotY = input.focus.y + c.closePivotHeight + (c.pivotHeight - c.closePivotHeight) * reach;
+    const pivotY =
+      input.focus.y + c.closePivotHeight + (c.pivotHeight - c.closePivotHeight) * reach;
     const shoulderK = c.closeShoulderScale + (1 - c.closeShoulderScale) * reach;
     const pos = this.result;
     pos.x = px + (sx - px) * shoulderK - lx * this.currentDistance;

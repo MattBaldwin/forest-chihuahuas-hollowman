@@ -40,6 +40,7 @@ Owner feedback on #211: Matt plays only on an iPhone held upright, and the playe
    The zones are vertex colours plus per-vertex roughness and knurl, with a procedural diamond
    knurl bump. The lens has an LED and reflector texture and an emissive glow, plus a small
    additive glow sprite so the beam visibly starts at the lens. It needs no new texture assets.
+
 3. **Grip from the skinned hand's shape** (`characters/flashlight-hold.ts`). The hand frame and
    the grip point come from each finger segment's skin centroid, measured once at bind. The arm is
    posed by forward kinematics from the aim. The in-fist aim correction rotates about the grip
