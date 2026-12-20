@@ -299,7 +299,7 @@ by asset refs such as `models/lantern`. See [`assets-src/README.md`](assets-src/
 
 ### Zone streaming and the initial download
 
-Zone assets stream by distance ([ADR 0036](docs/adr/0036-zone-streaming.md), #31). Before the first
+Zone assets stream by distance ([ADR 0037](docs/adr/0037-zone-streaming.md), #31). Before the first
 playable moment the game needs only `core` and `zone-1` (the camp's ring). As the camera nears
 another ring (60 m before it can be seen) that ring's `zone-<ring>` bundle downloads, and its
 terrain chunks and points of interest are drawn; 120 m further out than that they are released and

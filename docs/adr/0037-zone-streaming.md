@@ -1,4 +1,4 @@
-# ADR 0036: Stream zone assets by distance
+# ADR 0037: Stream zone assets by distance
 
 - Status: accepted
 - Issue: #31
