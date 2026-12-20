@@ -20,7 +20,10 @@
     "assets:fetch": "pnpm --filter @fch/tools-optimize-assets fetch-sources",
     "assets:optimize": "pnpm --filter @fch/tools-optimize-assets optimize",
     "assets:check": "pnpm --filter @fch/tools-optimize-assets check",
-    "demo:video": "pnpm --filter @fch/tools-demo-video video"
+    "demo:video": "pnpm --filter @fch/tools-demo-video video",
+    "audio:fetch": "pnpm --filter @fch/tools-audio-library fetch-sources",
+    "audio:build": "pnpm --filter @fch/tools-audio-library build-library",
+    "audio:listen": "pnpm --filter @fch/tools-audio-library listen"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

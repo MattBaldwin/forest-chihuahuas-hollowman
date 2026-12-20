@@ -224,6 +224,8 @@ importers:
         specifier: 1.63.0
         version: 1.63.0
 
+  tools/audio-library: {}
+
   tools/demo-video:
     dependencies:
       '@fch/shared':
