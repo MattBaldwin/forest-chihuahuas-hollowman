@@ -12,16 +12,26 @@ test.afterEach(async ({}, testInfo) => {
   await Promise.all(opened.splice(0).map((page) => page.context().close()));
 });
 
+/**
+ * Both players render at the Low preset (#175). This spec checks hosting, joining and starting,
+ * not the picture, and CI draws on a software rasterizer (SwiftShader): two clients rendering the
+ * default preset at once (MSAA, shadows, bloom) saturate the runner's CPUs and the one GPU
+ * process they share. A page's load and first frames then run as main-thread tasks of 10 s or
+ * more, and Playwright cannot observe the page between them, so the HUD wait ran out although
+ * the game had started. Under the same load, Low passed 9 of 9 runs and the default 5 of 9.
+ */
+const LOW = '?quality=low';
+
 test('two players: host, join by link, ready up, start and see each other in the world', async ({
   browser,
 }) => {
-  const ana = await openPlayer(browser, 'Ana');
+  const ana = await openPlayer(browser, 'Ana', `/${LOW}`);
   opened.push(ana);
   const code = await hostGame(ana);
   note(`Ana hosted ${code}`);
 
   // Bo follows the share link: the join panel opens with the code filled in.
-  const bo = await openPlayer(browser, 'Bo', `/join/${code}`);
+  const bo = await openPlayer(browser, 'Bo', `/join/${code}${LOW}`);
   opened.push(bo);
   await expect(bo.getByTestId('join-code-input')).toHaveValue(code);
   await bo.getByTestId('join-submit').click();
