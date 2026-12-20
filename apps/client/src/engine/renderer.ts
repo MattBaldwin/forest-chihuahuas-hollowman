@@ -1,4 +1,6 @@
 import { PCFShadowMap, SRGBColorSpace, WebGLRenderer, type Camera, type Scene } from 'three';
+import { keepContextAttributes } from './context-loss';
+import { glDebugFlags } from './debug/gl-debug-flags';
 import { effectivePixelRatio, type QualityPreset } from './quality';
 
 /**
@@ -21,6 +23,8 @@ export class Renderer {
       powerPreference: 'high-performance',
       stencil: false,
     });
+    // The post stacks read the context's attributes; keep them readable through a loss (#177).
+    keepContextAttributes(this.three);
     this.three.outputColorSpace = SRGBColorSpace;
     this.three.shadowMap.type = PCFShadowMap;
     container.append(this.three.domElement);
@@ -41,7 +45,8 @@ export class Renderer {
 
   applyPreset(preset: QualityPreset): void {
     this.preset = preset;
-    this.three.shadowMap.enabled = preset.shadows;
+    // `?debug=gl&noshadows` turns shadow maps off to bisect a broken frame (#191).
+    this.three.shadowMap.enabled = preset.shadows && !glDebugFlags().noshadows;
     this.resize();
   }
 

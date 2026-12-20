@@ -3,6 +3,7 @@
  * Transport-agnostic: no Colyseus (or any network library) imports here.
  */
 export * from './appearance';
+export * from './combat';
 export * from './constants';
 export * from './equipment';
 export * from './errors';
@@ -14,3 +15,4 @@ export * from './lobby';
 export * from './messages';
 export * from './snapshot';
 export * from './rooms';
+export * from './wire';

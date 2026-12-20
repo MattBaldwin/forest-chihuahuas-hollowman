@@ -7,9 +7,11 @@ import {
 } from '@fch/protocol';
 import { appearancePresets } from '@fch/content';
 import { gameContent } from '../content';
-import { worldForSeed } from '../world';
+import { DEBUG_HANDLES } from '../debug';
+import { INITIAL_SEARCH } from '../router';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
+import { SINGLE_PLAYER_SEED } from './single-player-seed';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -83,18 +85,21 @@ export interface TransportChoice {
 }
 
 /**
- * Pick the transport for a launch. In dev builds, `?lag=&jitter=&loss=` wraps it in the network
- * simulator, and the interpolation delay grows by the jitter so remote motion stays smooth.
+ * Pick the transport for a launch. In dev and end-to-end test builds (`DEBUG_HANDLES`, never a
+ * deployed build), `?lag=&jitter=&loss=` adds the network simulator: around the transport, or
+ * with `&netsim=wire` inside the multiplayer transport, below the snapshot decoder. The
+ * interpolation delay grows by the jitter so remote motion stays smooth.
  * Transports load on demand, so the menu bundle carries neither the Colyseus SDK nor the sim.
  */
 export async function createTransport(
   launch: GameLaunch,
   player: PlayerProfile,
-  search = globalThis.location?.search ?? '',
-  dev = import.meta.env.DEV,
+  search = INITIAL_SEARCH,
+  dev = DEBUG_HANDLES,
 ): Promise<TransportChoice> {
   let transport: GameTransport;
   let delay: number;
+  const conditions = dev ? parseNetworkConditions(search) : null;
   if (launch.mode === 'MULTIPLAYER') {
     const { ColyseusTransport } = await import('./colyseus-transport');
     transport = new ColyseusTransport({
@@ -106,20 +111,21 @@ export async function createTransport(
           : launch.host
             ? { host: true }
             : { host: false, code: launch.code },
+      ...(conditions?.wire ? { network: conditions } : {}),
     });
     delay = INTERPOLATION_DELAY_MS;
   } else {
     // Single player: the sim in a Web Worker. Still the test scene for now: the local player
-    // plus scripted bots, in the world generated from the seed.
+    // plus scripted bots, in the world the worker generates from the seed (#161: the page never
+    // generates or posts it).
     const [{ WorkerTransport }, { releaseSimWorker, takeSimWorker }] = await Promise.all([
       import('./worker-transport'),
       import('./sim-worker-pool'),
     ]);
-    const seed = 'test-scene';
+    const seed = SINGLE_PLAYER_SEED;
     const options = {
       seed,
       ...player,
-      world: worldForSeed(seed),
       bots: MAX_PLAYERS - 1,
       // Bots wear the presets, so the test scene shows the range of looks.
       botAppearances: appearancePresets(gameContent()).map((p) => p.appearance),
@@ -128,9 +134,11 @@ export async function createTransport(
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);
     delay = TICK_MS;
   }
-  const conditions = dev ? parseNetworkConditions(search) : null;
   if (conditions) {
-    transport = new SimulatedNetworkTransport(transport, conditions);
+    // Single player has no wire: its conditions always apply around the transport.
+    if (!(conditions.wire && launch.mode === 'MULTIPLAYER')) {
+      transport = new SimulatedNetworkTransport(transport, conditions);
+    }
     delay += conditions.jitterMs;
   }
   return { transport, interpolationDelayMs: delay };

@@ -10,19 +10,14 @@ import {
   Color,
   ConeGeometry,
   CylinderGeometry,
-  DodecahedronGeometry,
   DoubleSide,
   Float32BufferAttribute,
   Group,
-  InstancedMesh,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
-  Quaternion,
   SphereGeometry,
-  Vector3,
 } from 'three';
 import { PALETTE } from '../engine/palette';
 
@@ -61,6 +56,8 @@ export function createGround(size = 180): Mesh {
   const colors: number[] = [];
   const moss = new Color('#1b211c');
   const needles = new Color('#211c17');
+  // Late autumn: thick drifts of fallen leaves over the moss (Campground Edge litter).
+  const leaves = new Color('#4a3322');
   const mud = new Color('#141311');
   const c = new Color();
   const rng = createRng('ground');
@@ -70,6 +67,11 @@ export function createGround(size = 180): Mesh {
     const y = groundHeight(x, z);
     pos.setY(i, y);
     c.copy(moss).lerp(needles, rng.float(0, 1) * 0.6);
+    const drift =
+      0.5 +
+      0.25 * Math.sin(x * 0.37 + Math.sin(z * 0.21) * 2) +
+      0.25 * Math.sin(z * 0.43 - x * 0.12);
+    c.lerp(leaves, Math.min(0.85, drift * 0.9 + rng.float(-0.1, 0.1)));
     if (y < STREAM_LEVEL + 0.15) c.lerp(mud, 0.8);
     colors.push(c.r, c.g, c.b);
   }
@@ -89,67 +91,6 @@ export function createStream(): Mesh {
   water.position.set(11, STREAM_LEVEL, 0);
   water.receiveShadow = true;
   return water;
-}
-
-/** A tier 1 campfire: crossed logs, a few stones, an ember bed and flames. */
-export function createCampfire(): { root: Group; flames: Mesh[]; embers: MeshBasicMaterial } {
-  const root = new Group();
-  const bark = new MeshStandardMaterial({ color: '#2a1d14', roughness: 0.9 });
-  const char = new MeshStandardMaterial({
-    color: '#120c09',
-    roughness: 1,
-    emissive: new Color(PALETTE.ember),
-    emissiveIntensity: 0.25,
-  });
-  const logGeo = new CylinderGeometry(0.07, 0.09, 0.9, 7);
-  for (let i = 0; i < 4; i++) {
-    const log = new Mesh(logGeo, i % 2 ? bark : char);
-    const a = (i / 4) * Math.PI * 2;
-    log.position.set(Math.cos(a) * 0.18, 0.2, Math.sin(a) * 0.18);
-    log.rotation.set(0, -a, 0);
-    log.rotateZ(Math.PI / 2 - 0.55);
-    root.add(log);
-  }
-  const stone = new MeshStandardMaterial({ color: '#2f3132', roughness: 0.85 });
-  const rng = createRng('stones');
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2 + rng.float(-0.3, 0.3);
-    const s = new Mesh(new DodecahedronGeometry(rng.float(0.1, 0.16), 0), stone);
-    s.position.set(Math.cos(a) * 0.62, 0.06, Math.sin(a) * 0.62);
-    s.rotation.set(rng.float(0, 3), rng.float(0, 3), 0);
-    s.scale.y = 0.7;
-    root.add(s);
-  }
-  const embers = new MeshBasicMaterial({ color: glow(PALETTE.ember, 2.2) });
-  const bed = new Mesh(new SphereGeometry(0.32, 12, 6), embers);
-  bed.scale.y = 0.18;
-  bed.position.y = 0.04;
-  root.add(bed);
-  const flames: Mesh[] = [];
-  const flameCols = [
-    glow(PALETTE.ember, 1.6),
-    glow(PALETTE.ember, 2.2),
-    glow(PALETTE.flameCore, 2.4),
-  ];
-  [0.55, 0.42, 0.26].forEach((h, i) => {
-    const f = new Mesh(
-      new ConeGeometry(0.2 - i * 0.05, h, 8, 1, true),
-      new MeshBasicMaterial({
-        color: flameCols[i]!,
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-      }),
-    );
-    f.position.y = 0.12 + h / 2;
-    f.castShadow = false;
-    flames.push(f);
-    root.add(f);
-  });
-  shadowed(root, true, true);
-  for (const f of flames) f.castShadow = false;
-  bed.castShadow = false;
-  return { root, flames, embers };
 }
 
 /** A battered A-frame tent: sagging, torn canvas with a flap hanging open. */
@@ -238,50 +179,7 @@ function scatter(
   return out;
 }
 
-const inStream = (x: number, z: number) => Math.abs(x - (11 + Math.sin(z * 0.08) * 3)) < 4;
-
-/** Instanced pines in a near and a far layer (far pines are larger and colder). */
-export function createPines(): { root: Group; near: InstancedMesh[]; far: InstancedMesh[] } {
-  const root = new Group();
-  const rng = createRng('pines');
-  const make = (n: number, rMin: number, rMax: number, color: string, scale: number) => {
-    const spots = scatter(rng, n, rMin, rMax, inStream);
-    const trunk = new InstancedMesh(
-      new CylinderGeometry(0.12, 0.28, 1, 6),
-      new MeshStandardMaterial({ color: '#17120e', roughness: 1 }),
-      spots.length,
-    );
-    const canopy = new InstancedMesh(
-      new ConeGeometry(1, 1, 7),
-      new MeshStandardMaterial({ color, roughness: 1 }),
-      spots.length * 3,
-    );
-    const m = new Matrix4();
-    const q = new Quaternion();
-    const up = new Vector3(0, 1, 0);
-    spots.forEach((p, i) => {
-      const s = p.s * scale;
-      const y = groundHeight(p.x, p.z);
-      q.setFromAxisAngle(up, p.rot);
-      m.compose(new Vector3(p.x, y + 1.5 * s, p.z), q, new Vector3(s, 3 * s, s));
-      trunk.setMatrixAt(i, m);
-      for (let k = 0; k < 3; k++) {
-        const w = (2.2 - k * 0.55) * s;
-        const h = (3.2 - k * 0.5) * s;
-        m.compose(new Vector3(p.x, y + (2.2 + k * 1.9) * s + h / 2, p.z), q, new Vector3(w, h, w));
-        canopy.setMatrixAt(i * 3 + k, m);
-      }
-    });
-    shadowed(trunk);
-    shadowed(canopy);
-    root.add(trunk, canopy);
-    return [trunk, canopy];
-  };
-  const near = make(90, 13, 34, PALETTE.pine, 1);
-  const far = make(170, 36, 80, PALETTE.farPine, 1.5);
-  for (const f of far) f.castShadow = false;
-  return { root, near, far };
-}
+export const inStream = (x: number, z: number) => Math.abs(x - (11 + Math.sin(z * 0.08) * 3)) < 4;
 
 /** Fallen logs, broken branches and stumps around the clearing. */
 export function createDeadfall(): Group {

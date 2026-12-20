@@ -3,7 +3,10 @@ import {
   DEFAULT_LOBBY_SETTINGS,
   MAX_INPUTS_PER_MESSAGE,
   PROTOCOL_VERSION,
+  RosterTracker,
+  SnapshotStream,
   emptyInput,
+  wireFrame,
   type EntityState,
   type EventsMessage,
   type InputCommand,
@@ -13,11 +16,14 @@ import {
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
+import { idleCombat } from '@fch/sim';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ColyseusTransport, serverEndpoint } from '../src/net/colyseus-transport';
 import { createTransport, parseGameLaunch, serverUrl } from '../src/net/create-transport';
 import { Emitter } from '../src/net/emitter';
 import { EntityMirror } from '../src/net/entity-mirror';
+import { SnapshotReceiver } from '../src/net/snapshot-receiver';
+import { NetMeter } from '../src/engine/perf/net-meter';
 import { GameSession } from '../src/net/game-session';
 import { InputSender, MAX_PENDING_INPUTS } from '../src/net/input-sender';
 import { WorkerTransport } from '../src/net/worker-transport';
@@ -29,6 +35,13 @@ import {
 import { ServerClock } from '../src/net/server-clock';
 import { TransportError, type ConnectionChange, type GameTransport } from '../src/net/transport';
 import { dispatchIntent, gameStore, resetGameState } from '../src/state/game-store';
+import { clientWorldVersion } from '../src/world-version';
+
+// These tests pick transports; they don't need the generated world. Generating it in full
+// (scatter, points of interest, landmarks since #26) takes seconds on a busy CI runner.
+vi.mock('../src/world', () => ({
+  worldForSeed: (seed: string) => ({ seed }),
+}));
 
 const ME = { displayName: 'Me', appearance: DEFAULT_APPEARANCE };
 
@@ -107,6 +120,55 @@ describe('ServerClock', () => {
   });
 });
 
+describe('SnapshotReceiver', () => {
+  it('decodes, meters wire bytes, and acknowledges at most once a tick', () => {
+    vi.useFakeTimers();
+    const acks: number[] = [];
+    const meter = new NetMeter(1000, () => 0);
+    meter.enabled = true;
+    const receiver = new SnapshotReceiver((tick) => acks.push(tick), meter);
+    const stream = new SnapshotStream();
+    const tracker = new RosterTracker();
+    const world = (tick: number) => ({
+      tick,
+      timeMs: tick * 50,
+      phase: 'DAY' as const,
+      entities: { 1: { ...player(tick), velocity: { x: 0, y: 0, z: 0 } } },
+    });
+    receiver.roster(tracker.update(world(1))!);
+    const bytes = stream.encode(wireFrame(world(1)), 0)!;
+    expect(receiver.snapshot(bytes)?.entities[1]?.player?.displayName).toBe('P');
+    expect(receiver.snapshot(bytes)).toBeNull(); // same tick again
+    expect(receiver.snapshot(new Uint8Array([bytes[0]!, 0xff]))).toBeNull(); // truncated: ignored
+    expect(receiver.takeAck()).toBe(1);
+    expect(receiver.takeAck()).toBeUndefined();
+    receiver.snapshot(stream.encode(wireFrame(world(2)), 0)!);
+    receiver.snapshot(stream.encode(wireFrame(world(3)), 0)!);
+    vi.advanceTimersByTime(50);
+    expect(acks).toEqual([3]);
+    receiver.reset();
+    expect(receiver.snapshot(stream.encode(wireFrame(world(4)), 0)!)?.tick).toBe(4); // keyframe
+    receiver.dispose();
+    vi.useRealTimers();
+  });
+
+  it('reports another wire version once, then ignores snapshots', () => {
+    const incompatible = vi.fn();
+    const receiver = new SnapshotReceiver(() => {}, new NetMeter(1000, () => 0), incompatible);
+    const stream = new SnapshotStream();
+    for (let tick = 1; tick <= 5; tick++) {
+      const bytes = stream.encode(
+        wireFrame({ tick, timeMs: tick * 50, phase: 'DAY', entities: {} }),
+        0,
+      )!;
+      bytes[0] = (bytes[0]! + 1) & 0xff;
+      expect(receiver.snapshot(bytes)).toBeNull();
+    }
+    expect(incompatible).toHaveBeenCalledTimes(1);
+    receiver.dispose();
+  });
+});
+
 describe('EntityMirror', () => {
   it('applies full snapshots, reporting added and removed entities', () => {
     const m = new EntityMirror();
@@ -129,6 +191,16 @@ describe('EntityMirror', () => {
     expect([...m.ids()].sort()).toEqual([1, 3]);
     expect(m.apply(snap(3, { 4: player(0) }))).toEqual({ added: [], removed: [] });
     expect(m.tick).toBe(3);
+  });
+
+  it('takes no interpolation sample from entities held back by interest management', () => {
+    const m = new EntityMirror();
+    m.apply(snap(1, { 1: player(0), 2: player(0) }));
+    m.apply(snap(2, { 1: player(10), 2: player(0) }, { stale: [2] }));
+    m.apply(snap(3, { 1: player(20), 2: player(20) }));
+    // Entity 2 has samples at ticks 1 and 3 only, so tick 2 is halfway between them.
+    expect(m.transformAt(1, 100)?.x).toBeCloseTo(10);
+    expect(m.transformAt(2, 100)?.x).toBeCloseTo(10);
   });
 
   it('interpolates transforms between snapshots', () => {
@@ -154,6 +226,7 @@ class FakeTransport implements GameTransport {
   sentInputs: InputCommand[][] = [];
   sentIntents: Intent[] = [];
   disconnected = false;
+  resyncs = 0;
   welcome: WelcomeMessage = {
     type: 'WELCOME',
     protocolVersion: PROTOCOL_VERSION,
@@ -180,6 +253,9 @@ class FakeTransport implements GameTransport {
   onDisconnect = (h: (e: TransportError) => void) => this.drops.on(h);
   disconnect() {
     this.disconnected = true;
+  }
+  requestResync() {
+    this.resyncs++;
   }
 }
 
@@ -389,6 +465,15 @@ describe('transport selection', () => {
     );
     expect(mp.transport).toBeInstanceOf(SimulatedNetworkTransport);
     expect(mp.interpolationDelayMs).toBe(130);
+    const wire = await createTransport(
+      { mode: 'MULTIPLAYER', host: true },
+      ME,
+      '?lag=100&jitter=30&netsim=wire',
+      true,
+    );
+    // Below the decoder: the multiplayer transport simulates its own wire.
+    expect(wire.transport).toBeInstanceOf(ColyseusTransport);
+    expect(wire.interpolationDelayMs).toBe(130);
     const prod = await createTransport({ mode: 'MULTIPLAYER', host: true }, ME, '?lag=100', false);
     expect(prod.transport).toBeInstanceOf(ColyseusTransport);
     expect(prod.interpolationDelayMs).toBe(100);
@@ -420,6 +505,7 @@ describe('ColyseusTransport', () => {
     expect(JSON.parse(String(init.body))).toEqual({
       displayName: 'Me',
       protocolVersion: PROTOCOL_VERSION,
+      ...clientWorldVersion(),
     });
   });
 
@@ -474,6 +560,7 @@ describe('GameSession prediction', () => {
         prevButtons: 0,
         lastSeq: 0,
         current: undefined,
+        combat: idleCombat(),
       });
       return {
         get state() {
@@ -498,9 +585,137 @@ describe('GameSession prediction', () => {
     t.snapshots.emit(snap(1, { 1: { ...player(5), velocity: { x: 0, y: 0, z: 0 } } }, { ack: 0 }));
     session.sendInput(emptyInput(2, 2));
     t.snapshots.emit(snap(2, { 1: { ...player(6), velocity: { x: 0, y: 0, z: 0 } } }, { ack: 1 }));
+    session.reconcilePending(); // the next frame
     expect(calls).toEqual(['spawn 5', 'reconcile 0 [1]', 'predict 2', 'reconcile 1 [2]']);
     expect(session.prediction?.render(1, 0).transform.x).toBeCloseTo(7, 5);
     session.stop();
     expect(calls.at(-1)).toBe('dispose');
+  });
+  it('mirrors the player own equipment into prediction, before and after it exists', async () => {
+    const t = new FakeTransport();
+    const session = new GameSession(t, { interpolationDelayMs: 100, now: () => 0 });
+    await session.start();
+    const mirrored: string[] = [];
+    session.enablePrediction((spawn) => {
+      const state = { ...spawn, mode: 'IDLE' as const, sinceDrain: 0, exhausted: false };
+      const full = {
+        ...state,
+        prevButtons: 0,
+        lastSeq: 0,
+        current: undefined,
+        combat: idleCombat(),
+      };
+      return {
+        state: full,
+        predict: () => full,
+        reconcile: () => full,
+        dispose: () => {},
+        setEquipment: (equipment, stats) => {
+          mirrored.push(`${equipment.MAIN_HAND?.itemId ?? 'none'} ${stats?.MOVE_SPEED}`);
+        },
+      };
+    });
+    const equipment = (itemId: string | null, entityId = 1) => ({
+      type: 'EQUIPMENT_CHANGED' as const,
+      tick: 1,
+      audience: 'me',
+      entityId,
+      reason: 'SYNC' as const,
+      equipment: {
+        HEAD: null,
+        BODY: null,
+        HANDS: null,
+        FEET: null,
+        MAIN_HAND: itemId ? { instanceId: 1, itemId, count: 1 } : null,
+        OFF_HAND: null,
+        TRINKET_1: null,
+        TRINKET_2: null,
+      },
+      stats: { MOVE_SPEED: itemId ? 0.95 : 1 },
+    });
+    t.events.emit({ type: 'EVENTS', events: [equipment('item.splitting-maul')] });
+    expect(mirrored).toEqual([]); // no predictor yet: kept for when it is made
+    t.snapshots.emit(snap(1, { 1: { ...player(0), velocity: { x: 0, y: 0, z: 0 } } }, { ack: 0 }));
+    session.reconcilePending(); // the next frame makes the predictor
+    expect(mirrored).toEqual(['item.splitting-maul 0.95']);
+    t.events.emit({ type: 'EVENTS', events: [equipment(null, 2), equipment(null)] });
+    expect(mirrored).toEqual(['item.splitting-maul 0.95', 'none 1']);
+    session.stop();
+  });
+
+  it('asks for the exact motion when prediction falls out of sync, and replays from it', async () => {
+    const t = new FakeTransport();
+    let now = 0;
+    const session = new GameSession(t, { interpolationDelayMs: 100, now: () => now });
+    await session.start();
+    const exacts: boolean[] = [];
+    let synced = true;
+    let x = 0;
+    session.enablePrediction((spawn) => {
+      x = spawn.x;
+      const state = () => ({
+        x,
+        y: 0,
+        z: 0,
+        yaw: 0,
+        pitch: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        grounded: true,
+        mode: 'IDLE' as const,
+        stamina: 0,
+        sinceDrain: 0,
+        exhausted: false,
+        prevButtons: 0,
+        lastSeq: 0,
+        current: undefined,
+        combat: idleCombat(),
+      });
+      return {
+        get state() {
+          return state();
+        },
+        get synced() {
+          return synced;
+        },
+        predict: () => state(),
+        reconcile(server: { x: number }, _ack: number, _p: unknown, exact = false) {
+          exacts.push(exact);
+          x = server.x;
+          if (exact) synced = true;
+          return state();
+        },
+        dispose() {},
+      };
+    });
+    const body = (px: number) => ({ ...player(px), velocity: { x: 0, y: 0, z: 0 } });
+    // One frame per snapshot.
+    const emit = (m: SnapshotMessage) => {
+      t.snapshots.emit(m);
+      session.reconcilePending();
+    };
+    const motion = { x: 5.000001, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vy: 0, vz: 0 };
+    const exact = { ...motion, grounded: true, stamina: 0 };
+    // Join: the server's exact motion rides with the first snapshot.
+    emit(snap(1, { 1: body(5) }, { motion: exact }));
+    expect(exacts).toEqual([true]);
+    expect(session.prediction?.render(1, 0).transform.x).toBe(5.000001);
+    expect(t.resyncs).toBe(0);
+    // A disagreement: one RESYNC, not one per snapshot while the answer is in flight...
+    synced = false;
+    emit(snap(2, { 1: body(6) }));
+    emit(snap(3, { 1: body(6) }));
+    expect(t.resyncs).toBe(1);
+    // ...but again if no answer came within a second.
+    now = 1500;
+    emit(snap(4, { 1: body(6) }));
+    expect(t.resyncs).toBe(2);
+    emit(snap(5, { 1: body(6) }, { motion: { ...exact, x: 6.25 } }));
+    expect(exacts).toEqual([true, false, false, false, true]);
+    expect(session.prediction?.synced).toBe(true);
+    emit(snap(6, { 1: body(6) }));
+    expect(t.resyncs).toBe(2);
+    session.stop();
   });
 });

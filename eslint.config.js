@@ -11,10 +11,12 @@ export default tseslint.config(
     ignores: [
       '**/dist/**',
       '**/dist-e2e/**',
+      '**/dist-pages/**',
+      '**/dist-perf/**',
+      '**/dist*-sourcemaps/**',
       '**/node_modules/**',
       '**/.turbo/**',
       '**/coverage/**',
-      '**/public/decoders/**',
     ],
   },
   js.configs.recommended,

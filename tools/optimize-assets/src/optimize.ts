@@ -7,7 +7,9 @@
  * - `.glb` / `.gltf`: dedup, prune, weld, then textures → KTX2 (Basis ETC1S for
  *   colour, UASTC for normal maps), then Meshopt geometry compression
  *   (EXT_meshopt_compression). Output is always `.glb`.
- * - `.png` / `.jpg`: → `.ktx2` (ETC1S with mipmaps).
+ * - `.png` / `.jpg`: → `.ktx2` (ETC1S with mipmaps). Packed data maps named `*-detail.png`
+ *   (normal, roughness and albedo detail in one, see `character-textures.ts`) → linear UASTC
+ *   with Zstandard supercompression, so the normals survive compression.
  * - Anything else (audio `.ogg`/`.m4a`, `.json`, fonts): copied unchanged.
  */
 import { mkdir, readdir, readFile, stat, writeFile, copyFile } from 'node:fs/promises';
@@ -20,6 +22,7 @@ import { ktx2 } from 'ktx2-encoder/gltf-transform';
 import { encodeToKTX2 } from 'ktx2-encoder';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { PNG } from 'pngjs';
+import { textureBudget } from './texture-budget';
 
 export interface DecodedImage {
   data: Uint8Array;
@@ -102,7 +105,9 @@ export interface ModelOptions {
 }
 
 export function modelTransforms(options: ModelOptions = {}): Transform[] {
-  const transforms: Transform[] = [dedup(), prune(), weld()];
+  // Keep vertex attributes no texture refers to: hair carries hair-flow coordinates (and shells
+  // their layer) that the client's own shaders read (issue #151).
+  const transforms: Transform[] = [dedup(), prune({ keepAttributes: true }), weld()];
   if (!options.skipTextures) {
     transforms.push(
       ktx2({
@@ -135,12 +140,47 @@ export async function optimizeModel(
   return io.writeBinary(doc);
 }
 
-export async function optimizeTexture(input: Uint8Array): Promise<Uint8Array> {
+/** Packed linear data maps (`*-detail.png`): UASTC, not sRGB, for normal-map precision. */
+export const isDataTexture = (path: string) => /-detail\.png$/i.test(path);
+
+/**
+ * How a standalone texture is encoded, from its file name. Normal maps (`_nor`, `_normal`) hold
+ * vectors, not colours: they are linear and UASTC (RDO and Zstandard), as in models, because
+ * ETC1S blocks them.
+ * Roughness, AO and packed ARM maps (`_rough`, `_ao`, `_arm`) are linear data in ETC1S. Every
+ * other texture is an sRGB colour map in ETC1S. Packed detail maps (`*-detail.png`) are
+ * handled by `optimizeTexture` before this.
+ */
+export function textureEncoding(path: string): { uastc: boolean; srgb: boolean } {
+  const name = path.replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? '';
+  if (/[_-](nor|normal)([_.-]|$)/.test(name)) return { uastc: true, srgb: false };
+  if (/[_-](rough|roughness|ao|arm)([_.-]|$)/.test(name)) return { uastc: false, srgb: false };
+  return { uastc: false, srgb: true };
+}
+
+export async function optimizeTexture(input: Uint8Array, path = ''): Promise<Uint8Array> {
+  if (isDataTexture(path)) {
+    return encodeToKTX2(input, {
+      isUASTC: true,
+      generateMipmap: true,
+      isSetKTX2SRGBTransferFunc: false,
+      isPerceptual: false,
+      needSupercompression: true,
+      enableRDO: true,
+      rdoQualityLevel: 1,
+      imageDecoder: decodeImage,
+    });
+  }
+  const { uastc, srgb } = textureEncoding(path);
   return encodeToKTX2(input, {
-    isUASTC: false,
+    isUASTC: uastc,
+    // Zstandard over UASTC, with RDO so the blocks compress: three's KTX2Loader decodes it.
+    needSupercompression: uastc,
+    enableRDO: uastc,
+    rdoQualityLevel: 1.5,
     qualityLevel: 160,
     generateMipmap: true,
-    isSetKTX2SRGBTransferFunc: true,
+    isSetKTX2SRGBTransferFunc: srgb,
     imageDecoder: decodeImage,
   });
 }
@@ -191,6 +231,8 @@ export async function optimizeAll(
     const output = join(outRoot, rel.slice(0, rel.length - extname(rel).length) + outExt);
     await mkdir(dirname(output), { recursive: true });
     const input = new Uint8Array(await readFile(file));
+    // Fit each texture to its asset's budget (props are smaller on screen than characters).
+    setMaxTextureSize(Math.min(DEFAULT_MAX_TEXTURE_SIZE, textureBudget(rel).maxEdge));
     let out: Uint8Array;
     if (kind === 'model') {
       const doc =
@@ -198,7 +240,7 @@ export async function optimizeAll(
       await doc.transform(...modelTransforms(options));
       out = await io.writeBinary(doc);
     } else if (kind === 'texture') {
-      out = await optimizeTexture(input);
+      out = await optimizeTexture(input, rel);
     } else {
       await copyFile(file, output);
       out = input;
@@ -211,5 +253,6 @@ export async function optimizeAll(
       outBytes: out.byteLength,
     });
   }
+  setMaxTextureSize(DEFAULT_MAX_TEXTURE_SIZE);
   return results;
 }

@@ -4,8 +4,10 @@ import {
   isValidGameCode,
   normalizeGameCode,
 } from '@fch/protocol';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { QUALITY_LEVELS, type QualityLevel } from '../../engine/quality';
+import { benchUrl } from '../../engine/perf/bench-url';
+import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { presetOptions, profileParams } from './profile';
@@ -20,6 +22,14 @@ export function MainMenu() {
   const setNotice = useApp((s) => s.setNotice);
   const settings = useApp((s) => s.settings);
   const updateSettings = useApp((s) => s.updateSettings);
+  // No game server in this build (the Pages preview, #163): Host and Join explain why.
+  const online = multiplayerAvailable();
+  // No GPU acceleration (#178): the game started on Low, and says so until the player closes the
+  // notice or picks a preset themselves.
+  const softwareRenderer = useApp((s) => s.softwareRenderer);
+  const showSoftwareNotice =
+    softwareRenderer && !settings.qualityChosen && !settings.softwareNoticeDismissed;
+  const [focusQuality, setFocusQuality] = useState(false);
   const lookName = settings.appearancePreset
     ? presetOptions().find((p) => p.id === settings.appearancePreset)?.name
     : 'Custom';
@@ -35,6 +45,40 @@ export function MainMenu() {
           <span>{notice}</span>
           <button className="btn" onClick={() => setNotice(null)} aria-label="Dismiss">
             OK
+          </button>
+        </div>
+      )}
+      {showSoftwareNotice && (
+        <div className={styles.softwareNotice} role="status" data-testid="software-notice">
+          <p className={styles.softwareText}>
+            No GPU acceleration on this device, so graphics start on Low.{' '}
+            <button
+              type="button"
+              className={styles.inlineLink}
+              data-testid="software-notice-settings"
+              onClick={() => {
+                setPanel('SETTINGS');
+                setFocusQuality(true);
+              }}
+            >
+              Graphics settings
+            </button>
+          </p>
+          <button
+            type="button"
+            className={styles.dismiss}
+            data-testid="software-notice-dismiss"
+            aria-label="Close the GPU notice"
+            onClick={() => updateSettings({ softwareNoticeDismissed: true })}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path
+                d="M4 4l8 8M12 4l-8 8"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+              />
+            </svg>
           </button>
         </div>
       )}
@@ -70,7 +114,9 @@ export function MainMenu() {
         <button
           className="btn"
           data-testid="menu-host"
-          onClick={() => goTo('LOBBY', profileParams(settings))}
+          onClick={() =>
+            online ? goTo('LOBBY', profileParams(settings)) : setNotice(MULTIPLAYER_UNAVAILABLE)
+          }
         >
           Host Game
         </button>
@@ -78,7 +124,11 @@ export function MainMenu() {
           className="btn"
           data-testid="menu-join"
           aria-expanded={panel === 'JOIN'}
-          onClick={() => setPanel(panel === 'JOIN' ? 'NONE' : 'JOIN')}
+          onClick={() =>
+            online
+              ? setPanel(panel === 'JOIN' ? 'NONE' : 'JOIN')
+              : setNotice(MULTIPLAYER_UNAVAILABLE)
+          }
         >
           Join Game
         </button>
@@ -91,7 +141,9 @@ export function MainMenu() {
         >
           Settings
         </button>
-        {panel === 'SETTINGS' && <SettingsPanel />}
+        {panel === 'SETTINGS' && (
+          <SettingsPanel focusQuality={focusQuality} onFocused={() => setFocusQuality(false)} />
+        )}
       </nav>
       <p className={styles.warning}>STAY IN THE LIGHT.</p>
     </div>
@@ -144,17 +196,33 @@ function JoinPanel() {
   );
 }
 
-function SettingsPanel() {
+function SettingsPanel({
+  focusQuality = false,
+  onFocused,
+}: {
+  /** Move focus to the quality picker (opened from the software-renderer notice, #178). */
+  focusQuality?: boolean;
+  onFocused?: () => void;
+}) {
   const settings = useApp((s) => s.settings);
   const update = useApp((s) => s.updateSettings);
   const reviewContentWarning = useApp((s) => s.reviewContentWarning);
+  const qualityRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (!focusQuality) return;
+    qualityRef.current?.focus();
+    onFocused?.();
+  }, [focusQuality, onFocused]);
   return (
     <div className={styles.panel} data-testid="settings-panel">
       <label className={styles.row}>
         <span className={styles.label}>Graphics quality</span>
         <select
+          ref={qualityRef}
+          data-testid="settings-quality"
           value={settings.quality}
-          onChange={(e) => update({ quality: e.target.value as QualityLevel })}
+          // A preset picked here is the player's: it wins over the software-renderer default.
+          onChange={(e) => update({ quality: e.target.value as QualityLevel, qualityChosen: true })}
         >
           {QUALITY_LEVELS.map((q) => (
             <option key={q} value={q}>
@@ -189,6 +257,13 @@ function SettingsPanel() {
         onClick={() => reviewContentWarning(true)}
       >
         Content warning (18+)
+      </button>
+      <button
+        className="btn"
+        data-testid="settings-run-benchmark"
+        onClick={() => location.assign(benchUrl(settings.quality))}
+      >
+        Run benchmark
       </button>
     </div>
   );

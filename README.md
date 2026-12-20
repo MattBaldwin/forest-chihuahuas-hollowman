@@ -26,26 +26,58 @@ pnpm test
 
 All commands run through [Turborepo](https://turborepo.com), which caches results per package.
 
-| Command          | What it does                                                     |
-| ---------------- | ---------------------------------------------------------------- |
-| `pnpm dev`       | Starts every package's dev task (client dev server, game server) |
-| `pnpm build`     | Builds every app and package                                     |
-| `pnpm lint`      | ESLint in every package, then a Prettier check of the whole repo |
-| `pnpm typecheck` | `tsc` with `strict: true` in every package, including tests      |
-| `pnpm test`      | Vitest unit tests in every package                               |
-| `pnpm e2e`       | Playwright end-to-end tests (builds what it needs; see below)    |
-| `pnpm format`    | Rewrites files with Prettier                                     |
+| Command           | What it does                                                       |
+| ----------------- | ------------------------------------------------------------------ |
+| `pnpm dev`        | Starts every package's dev task (client dev server, game server)   |
+| `pnpm build`      | Builds every app and package (client: see **Client build output**) |
+| `pnpm lint`       | ESLint in every package, then a Prettier check of the whole repo   |
+| `pnpm typecheck`  | `tsc` with `strict: true` in every package, including tests        |
+| `pnpm test`       | Vitest unit tests in every package                                 |
+| `pnpm e2e`        | Playwright end-to-end tests (builds what it needs; see below)      |
+| `pnpm perf:check` | Performance budget gates (render counters, bytes, sim tick)        |
+| `pnpm format`     | Rewrites files with Prettier                                       |
 
 Run a command in one package with a filter, for example `pnpm --filter @fch/sim test`.
+
+### Client build output
+
+`apps/client/dist` is the deployable client (#161, ADR 0025):
+
+- Rapier's physics engine is one hashed file, `assets/rapier_wasm3d_bg-<hash>.wasm`, fetched once,
+  compiled with `WebAssembly.compileStreaming` and shared with the sim worker. Serve `.wasm` as
+  `application/wasm` (Caddy and GitHub Pages do); anything else still works, just without
+  streaming compilation.
+- Sourcemaps are `hidden` and moved to `apps/client/dist-sourcemaps/`, which is never deployed
+  (`FCH_SOURCEMAPS=false` skips them).
+- There is no `decoders/` folder any more: the Basis transcoder is a hashed asset and Draco is not
+  shipped.
+- The build ends with `scripts/check-bundle.mjs`, which fails if the WASM is missing or inlined
+  into JS, or if Draco or `.map` files reach `dist`.
 
 ## Running the client
 
 `pnpm dev` starts the Vite dev server at http://localhost:5173. Useful URL parameters:
 
-| Parameter                           | Effect                                      |
-| ----------------------------------- | ------------------------------------------- |
-| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`)          |
-| `?stats=1`                          | Show the stats overlay (toggle with **F3**) |
+| Parameter                           | Effect                                                             |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration) |
+| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                        |
+| `?bench=1`                          | Run the 60 s hands-free benchmark                                  |
+| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour) |
+
+`?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
+shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
+errors, console warnings and the average colour of the canvas. With it, `&nopost`, `&nolut`,
+`&noshadows` and `&nofog` turn one part of the frame off each, to bisect a broken frame, and
+`&floatlut` brings back the 32-bit float colour-grade LUT that was black on iOS (#191). None of
+them does anything without `debug=gl`.
+
+The stats overlay shows frame time split into sim, scene, render and UI, GPU time, draw calls,
+triangles, shader programs, GPU memory, heap, network rates and the sim's tick, each coloured
+against the preset's budget. `?bench=1` (or **Settings → Run benchmark**) needs no input (after the 18+ warning on a first visit) and works
+on a phone with no server: it flies a scripted path through the camp and the forest with 10
+players and 40 chihuahua stand-ins, then shows a results card with **Copy results**. Budgets,
+how to read both, and the CI gates are in [`docs/performance.md`](docs/performance.md).
 
 The game is rated 18+. The first time a browser opens it (also through a `/join/{CODE}` link),
 it shows a content warning (horror, graphic violence, blood and gore) and asks the player to
@@ -69,6 +101,9 @@ deadfall. The server sends only the seed; every client generates the same terrai
 Each ring has its own night air (fog colour and density, cloud and moonlight, defined with the
 zone in `packages/content`), blended as you walk between rings. The graphics presets and what
 each one turns on are documented in [`docs/quality-presets.md`](docs/quality-presets.md).
+The camp has a flickering campfire with embers. Every player holds a flashlight in their right
+hand, raised to aim the beam (F switches yours). Lights are drawn under a per-preset light budget
+(ADR 0021).
 
 ### Look-dev scene (dev only)
 
@@ -79,7 +114,12 @@ the panel. `?shot=wide|fire|hollowman|flashlight` frames the reference shots. Wi
 running, `pnpm --filter @fch/client lookdev:shots` re-captures them into `docs/screenshots/lookdev/`.
 `?zone=<zone>` (e.g. `drowned-hollow`) and `?phase=dusk|night|dawn` dress the camp in a ring's
 fog, cloud and moonlight and a time of night; `pnpm --filter @fch/client atmosphere:shots`
-captures the preset, zone and phase comparisons into `docs/screenshots/atmosphere/`. The scene is
+captures the preset, zone and phase comparisons into `docs/screenshots/atmosphere/`.
+`?body=masculine|feminine` picks the body frame, and `?shot=heldClose|heldMid|heldWalk` frames the
+held flashlight; `pnpm --filter @fch/client lighting:shots -- after` captures the lighting set
+(with draw-call and shader-program counts) into `docs/screenshots/lighting/after/`, and
+`pnpm --filter @fch/client flashlight:clip` renders the 1080p held-flashlight walking clip
+frame by frame (needs ffmpeg). The scene is
 excluded from production builds.
 
 `/lookdev?clip=hollowman` plays the Hollowman look-dev clip (#137): his stop-motion creep,
@@ -99,15 +139,20 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 
 ### Controls (in game)
 
-| Input             | Action                                      |
-| ----------------- | ------------------------------------------- |
-| Click             | Lock the pointer for mouse look             |
-| Mouse             | Look (sensitivity and invert-Y in Settings) |
-| Right mouse       | Aim (hold)                                  |
-| W A S D           | Move                                        |
-| Shift / Space / C | Sprint / Jump / Crouch                      |
-| V                 | Swap camera shoulder                        |
-| Esc               | Release the pointer                         |
+| Input             | Action                                            |
+| ----------------- | ------------------------------------------------- |
+| Click             | Lock the pointer for mouse look                   |
+| Mouse             | Look (sensitivity and invert-Y in Settings)       |
+| Right mouse       | Aim (hold)                                        |
+| W A S D           | Move                                              |
+| Shift / Space / C | Sprint / Jump / Crouch                            |
+| Left mouse        | Light attack                                      |
+| R / Middle mouse  | Heavy attack                                      |
+| Q                 | Block (hold); raise it just before a hit to parry |
+| X / Left Alt      | Dodge (in the direction you move; back if none)   |
+| V                 | Swap camera shoulder                              |
+| F                 | Flashlight on/off                                 |
+| Esc               | Release the pointer                               |
 
 ## Running the game server
 
@@ -119,7 +164,7 @@ variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL` and `SHUTDOWN_TIMEOUT_M
 - Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.
 - WebSockets and CORS are accepted only from `ALLOWED_ORIGINS`.
 
-Hosting and joining (body `{ displayName, protocolVersion }`):
+Hosting and joining (body `{ displayName, protocolVersion, worldgenVersion, worldContentHash }`):
 
 - `POST /games` creates a game. Returns `{ code, reservation }`, where `code` is a new 6-character
   game code.
@@ -127,10 +172,14 @@ Hosting and joining (body `{ displayName, protocolVersion }`):
   ignored.
 - The client passes `reservation` to the Colyseus SDK's `consumeSeatReservation` to connect.
 - Failures return `{ error: { code, message } }`. The codes are `INVALID_CODE` (404), `ROOM_FULL`
-  (409, more than 10 players) and `VERSION_MISMATCH` (426).
+  (409, more than 10 players) and `VERSION_MISMATCH` (426). `VERSION_MISMATCH` covers another wire
+  protocol and another world: clients rebuild the world from the room's seed, so their worldgen
+  version and the hash of the world content must equal the server's (ADR 0033).
 
 Each game is a private Colyseus room whose id is its code. The room owns one seeded sim and steps it
-at 20 Hz.
+at 20 Hz. A new room's world is generated on a worldgen worker thread and its colliders are built in
+slices, so hosting a game never stalls the rooms already running (ADR 0033). To measure it:
+`pnpm --filter @fch/server exec tsx scripts/room-create-bench.ts --rooms=5`.
 
 Production image (build from the repo root):
 
@@ -140,7 +189,8 @@ docker run --rm -p 2567:2567 -e ALLOWED_ORIGINS=https://your-client.example fch-
 curl http://localhost:2567/health
 ```
 
-The image runs a single self-contained bundle (`dist/main.js`, built by esbuild) on `node:22-slim`
+The image runs a self-contained bundle (`dist/main.js` and its worldgen worker
+`dist/worldgen-worker.js`, built by esbuild) on `node:22-slim`
 as the `node` user, with a Docker `HEALTHCHECK` on `/health`. CI builds the image and checks
 `/health` on every PR. `/health` reports the deployed commit (`GIT_SHA`) as `version`, or the
 package version when none is set.
@@ -165,9 +215,14 @@ the background at startup.
    game. While late join is on, players can still join a started game until the end of Night 2.
 
 Each tab sees the other player move. Your own character is predicted: it moves the moment you
-press a key, using the sim's own movement code, and is reconciled with every server update. Small
+press a key, using the sim's own movement code, and is reconciled with the newest server update
+once per frame (a tab that falls behind replays its inputs once, not once per queued update). Small
 differences fade out over about 0.1 s, and large ones snap. Remote players are drawn about 100 ms
 behind the server and interpolated between snapshots.
+
+Snapshots are compact binary deltas against what each client last acknowledged, with names and
+appearance sent only when they change (ADR 0027). A full game of 10 players and 40 chihuahuas
+uses about 30 kbps per client.
 
 The client finds the server through the build-time `VITE_SERVER_URL`. Unset, the dev server uses
 port 2567 on the page's host, and a production build uses `/ws` on its own origin, which is how
@@ -180,13 +235,16 @@ its own (backoff up to every 5 s). The server keeps your character, idle, for 3 
 back: the tab keeps a reconnection token in `sessionStorage`. After 3 minutes the character is
 removed and the menu says the seat has expired. **Menu** leaves the game for good at once.
 
-**Network simulator (dev builds only).** Add `?lag=150&jitter=30&loss=0.05` to the URL to add
-latency and jitter to the connection:
+**Network simulator (dev and end-to-end test builds only).** Add `?lag=150&jitter=30&loss=0.05`
+to the URL to add latency and jitter to the connection:
 
 - `lag` is the round trip in ms.
 - `jitter` is extra one-way ms.
 - `loss` is the 0–1 drop chance for inputs and snapshots. Other messages are delayed but never
   dropped, like TCP.
+- `netsim=wire` (multiplayer) applies them to the raw messages inside the transport, below the
+  snapshot decoder, so lost snapshots and acknowledgements reach the delta chain (ADR 0027).
+  Without it they apply to decoded messages.
 
 It works for single player too.
 
@@ -221,7 +279,7 @@ with libopus.
 | `packages/protocol` | `@fch/protocol` | Shared constants and the client/server message contract           |
 | `packages/worldgen` | `@fch/worldgen` | Seeded procedural world generation                                |
 | `packages/shared`   | `@fch/shared`   | Seeded RNG and math utilities                                     |
-| `tools/`            |                 | Build and content tooling                                         |
+| `tools/`            |                 | Build, content and performance tooling (`tools/perf`)             |
 | `tests/e2e/`        | `@fch/e2e`      | Playwright end-to-end tests                                       |
 | `docs/`             |                 | Architecture notes, ADRs (`docs/adr/`) and design references      |
 
@@ -237,11 +295,17 @@ server on port 2667 and a production build of the client (in `apps/client/dist-e
 
 - **Multiplayer smoke test**: player A hosts and reads the code; player B joins through
   `/join/{code}`; both see two players in the lobby; B readies up, A starts; both see each other
-  in the world.
+  in the world. Each player has a browser of their own: pages of one browser share its GPU
+  process, and on CI's software rasterizer one player's frames held up the other's game start
+  for many seconds (#175). A pass prints where its time went.
 - **Content warning**: first launch through a join link shows the 18+ warning; declining shows
   the exit screen; confirming opens the join flow and survives a reload; Settings shows it again.
 - **Full room**: the host plus 9 headless bot connections fill the game; an 11th join gets
   `ROOM_FULL` (from the API and in the browser).
+
+When a browser test fails, it prints for each browser its app and game state, the
+`fch:game:*` load marks, long main-thread tasks, console, page errors, WebSocket control messages
+and visible text to the job log, and attaches screenshots (`tests/e2e/support/diagnostics.ts`).
 
 Pass Playwright options after the command, e.g. `pnpm e2e --headed` or `pnpm e2e --trace on`.
 Change the ports with `E2E_SERVER_PORT` and `E2E_CLIENT_PORT`. Already running servers on those
@@ -251,8 +315,39 @@ ports are reused locally (never in CI).
 
 `.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build`, `e2e` (the end-to-end tests,
 with traces off; failed tests are re-run with traces on and the traces uploaded as the `e2e-traces`
-artifact) and `docker` (builds the server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
-Turborepo (`.turbo/cache`). A pull request merges only when every job is green.
+artifact; the re-run often passes, so the first failure's diagnostics are in the job log, see
+[End-to-end tests](#end-to-end-tests)), `perf` (`pnpm perf:check`: the performance budget gates, results uploaded as the
+`perf-results` artifact; see [`docs/performance.md`](docs/performance.md)) and `docker` (builds the
+server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
+Turborepo (`.turbo/cache`). A pull request merges only when every job is green. The preview
+build has its own workflow (see [Preview build](#preview-build)).
+
+## Preview build
+
+A public preview of the single-player client: **https://mattbaldwin.github.io/forest-chihuahuas-hollowman/**
+(ADR 0020). It is not production (that is the Lightsail deploy below) and has no game server.
+
+- **What works there:** the 18+ content warning, the main menu and single player (the sim runs
+  in a Web Worker in the browser), and the look-dev scene at
+  [`/lookdev`](https://mattbaldwin.github.io/forest-chihuahuas-hollowman/lookdev) once the warning
+  has been confirmed. The menu and the warning fit a phone screen, but in-game controls are
+  keyboard and mouse; the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
+  is the phone use case. Host, Join
+  and `/join/{CODE}` links explain that multiplayer needs the live server.
+- **When it updates:** every push to `main` runs `.github/workflows/preview-pages.yml`. It builds
+  the client for the sub-path, checks there are no sourcemaps, smoke-tests the exact files
+  (`pnpm e2e:pages`), then deploys them. Pull requests that touch the client run the build and
+  smoke test only. **Run workflow** on `main` redeploys by hand.
+- **One-time setting:** Settings → Pages → Source: **GitHub Actions**.
+- **Build settings** (environment variables at build time, nothing hard-coded per environment):
+  `FCH_BASE_PATH` (the sub-path, default `/`), `FCH_SOURCEMAPS=false` (default on) and
+  `VITE_MULTIPLAYER=off` (default on) and `VITE_LOOKDEV=on` (default off outside dev). Every build also writes `404.html`, a copy of
+  `index.html`, so static hosts serve the app for deep links.
+- **Locally:** `pnpm e2e:pages` builds the preview into `apps/client/dist-pages` under
+  `/fch-preview/` (or `FCH_BASE_PATH`) and runs the smoke test against `vite preview --base`:
+  the menu, single player's first frame with every request under the base path and none failing,
+  the multiplayer message, look-dev behind the warning, no sourcemaps, and the content warning and menu by touch at 390×844
+  and 390×664. `PAGES_CAPTURE_DIR=<dir>` saves screenshots.
 
 ## Deployment
 

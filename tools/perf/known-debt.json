@@ -1,0 +1,33 @@
+{
+  "$comment": "Measurements over budget when recorded (#156). The gate passes while each stays at or under its cap and fails if it grows. Delete an entry once its issue brings it under budget. Never raise a cap to make CI pass.",
+  "entries": [
+    {
+      "id": "MEDIUM.camp.textureBytes",
+      "measured": 334972928,
+      "cap": 368470220.8,
+      "issue": "#160",
+      "note": "Post composer keeps two full-resolution MSAA half-float targets (input and output) plus depth."
+    },
+    {
+      "id": "MEDIUM.ring1.textureBytes",
+      "measured": 334972928,
+      "cap": 368470220.8,
+      "issue": "#160",
+      "note": "Post composer keeps two full-resolution MSAA half-float targets (input and output) plus depth."
+    },
+    {
+      "id": "MEDIUM.ring2.textureBytes",
+      "measured": 334972928,
+      "cap": 368470220.8,
+      "issue": "#160",
+      "note": "Post composer keeps two full-resolution MSAA half-float targets (input and output) plus depth."
+    },
+    {
+      "id": "MEDIUM.ring3.textureBytes",
+      "measured": 334972928,
+      "cap": 368470220.8,
+      "issue": "#160",
+      "note": "Post composer keeps two full-resolution MSAA half-float targets (input and output) plus depth."
+    }
+  ]
+}

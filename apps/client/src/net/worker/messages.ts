@@ -1,4 +1,5 @@
 import type { ClientMessage, ServerMessage } from '@fch/protocol';
+import type { TickTimingSummary } from '@fch/sim';
 import type { LocalGameOptions } from '../local-host';
 
 /**
@@ -8,8 +9,20 @@ import type { LocalGameOptions } from '../local-host';
  * and stale messages from a finished game are ignored.
  */
 export type ToWorker =
+  /**
+   * First message to a new worker: the Rapier module the page compiled (shared, not copied; one
+   * download and one compile per page, #161), or why it could not be loaded.
+   */
+  | { type: 'INIT'; rapier: WebAssembly.Module }
+  | { type: 'INIT'; error: string }
+  /**
+   * Start a game. The worker generates the world from `options.seed` itself (#161): world data
+   * is never posted to it.
+   */
   | { type: 'START'; gameId: number; options: LocalGameOptions }
   | { type: 'STOP'; gameId: number }
+  /** Time the sim's ticks and send PERF reports (only while the page's perf monitor is on). */
+  | { type: 'PROFILE'; gameId: number; on: boolean }
   | { type: 'CLIENT'; gameId: number; message: ClientMessage };
 
 export type FromWorker =
@@ -17,4 +30,17 @@ export type FromWorker =
   | { type: 'READY' }
   /** Starting or running a game failed (e.g. the physics WASM could not initialize). */
   | { type: 'FATAL'; gameId: number; message: string }
-  | { type: 'SERVER'; gameId: number; message: ServerMessage };
+  | { type: 'SERVER'; gameId: number; message: ServerMessage }
+  /** The sim's tick timings over the last second (#156; shown in the stats overlay). */
+  | { type: 'PERF'; gameId: number; timings: TickTimingSummary };
+
+/**
+ * What to transfer rather than copy when posting `message`: a snapshot's bytes (ADR 0027), so
+ * no structured clone of the world crosses `postMessage` each tick.
+ */
+export function transferables(message: FromWorker): Transferable[] {
+  if (message.type === 'SERVER' && message.message.type === 'SNAPSHOT') {
+    return [message.message.bytes.buffer as ArrayBuffer];
+  }
+  return [];
+}

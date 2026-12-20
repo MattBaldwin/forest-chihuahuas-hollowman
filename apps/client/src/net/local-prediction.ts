@@ -1,4 +1,11 @@
-import type { EntityState, InputCommand, MovementMode, TransformState } from '@fch/protocol';
+import type {
+  CharacterStatsState,
+  EntityState,
+  EquipmentState,
+  InputCommand,
+  MovementMode,
+  TransformState,
+} from '@fch/protocol';
 import type { AuthoritativeMotion, PlayerMotionState, Predictor } from '@fch/sim';
 import { lerpAngle } from '../characters/interpolation';
 
@@ -8,7 +15,10 @@ export const SNAP_DISTANCE = 2;
 export const SMOOTHING_SECONDS = 0.1;
 
 /** What the predictor needs: the sim's `Predictor`, or a stand-in in tests. */
-export type PredictorLike = Pick<Predictor, 'predict' | 'reconcile' | 'dispose' | 'state'>;
+export type PredictorLike = Pick<Predictor, 'predict' | 'reconcile' | 'dispose' | 'state'> & {
+  /** False once a snapshot disagreed beyond wire rounding: ask for the exact motion. */
+  readonly synced?: boolean;
+} & Partial<Pick<Predictor, 'setEquipment'>>;
 
 interface Vec3 {
   x: number;
@@ -30,6 +40,8 @@ export function motionFromEntity(e: EntityState): AuthoritativeMotion | null {
     vz: e.velocity.z,
     grounded: e.player.grounded,
     stamina: e.player.stamina ?? 0,
+    // A stagger or defeat the predictor could not foresee (ADR 0031).
+    ...(e.combat ? { combatAction: e.combat.action } : {}),
   };
 }
 
@@ -56,11 +68,26 @@ export class LocalPrediction {
   snaps = 0;
   /** The first reconcile places the player; it is not a correction to smooth. */
   private placed = false;
+  /** What `render` returns, reused every frame. */
+  private readonly out: LocalRenderState = {
+    transform: { x: 0, y: 0, z: 0, yaw: 0 },
+    mode: 'IDLE',
+    speed: 0,
+    vy: 0,
+  };
 
   constructor(predictor: PredictorLike) {
     this.predictor = predictor;
     this.current = predictor.state;
     this.previous = this.current;
+  }
+
+  /**
+   * The local player's equipment and stats changed on the authority (`EQUIPMENT_CHANGED`):
+   * predict with the same MOVE_SPEED, STAMINA_MAX and weapon from the next tick on.
+   */
+  setEquipment(equipment: EquipmentState, stats: CharacterStatsState): void {
+    this.predictor.setEquipment?.(equipment, stats);
   }
 
   /** A new input: predict one tick now. */
@@ -69,10 +96,26 @@ export class LocalPrediction {
     this.current = this.predictor.predict(cmd);
   }
 
-  /** An authoritative update: rewind to it, replay `pending`, and absorb the difference. */
-  reconcile(server: AuthoritativeMotion, ack: number, pending: readonly InputCommand[]): void {
+  /**
+   * Whether the predictor replays from exactly the server's motion. When false, the session asks
+   * for an exact `MOTION` (see ADR 0027): a rounded start makes the motor drift at contacts.
+   */
+  get synced(): boolean {
+    return this.predictor.synced ?? true;
+  }
+
+  /**
+   * An authoritative update: rewind to it, replay `pending`, and absorb the difference. `exact`
+   * marks motion sent at full precision (`MOTION`), not rounded by the wire.
+   */
+  reconcile(
+    server: AuthoritativeMotion,
+    ack: number,
+    pending: readonly InputCommand[],
+    exact = false,
+  ): void {
     const before = this.current;
-    const after = this.predictor.reconcile(server, ack, pending);
+    const after = this.predictor.reconcile(server, ack, pending, exact);
     const dx = before.x - after.x;
     const dy = before.y - after.y;
     const dz = before.z - after.z;
@@ -101,7 +144,8 @@ export class LocalPrediction {
 
   /**
    * The position to draw: between the last two predicted ticks at `alpha` (0..1), plus the
-   * decaying correction offset. `dt` is the frame time in seconds.
+   * decaying correction offset. `dt` is the frame time in seconds. The result is reused by the
+   * next call (copy it to keep it).
    */
   render(alpha: number, dt: number): LocalRenderState {
     const decay = Math.exp(-Math.max(0, dt) / SMOOTHING_SECONDS);
@@ -111,17 +155,15 @@ export class LocalPrediction {
     const a = this.previous;
     const b = this.current;
     const t = Math.min(Math.max(alpha, 0), 1);
-    return {
-      transform: {
-        x: a.x + (b.x - a.x) * t + this.offset.x,
-        y: a.y + (b.y - a.y) * t + this.offset.y,
-        z: a.z + (b.z - a.z) * t + this.offset.z,
-        yaw: lerpAngle(a.yaw, b.yaw, t),
-      },
-      mode: b.grounded ? b.mode : 'AIRBORNE',
-      speed: Math.hypot(b.vx, b.vz),
-      vy: b.vy,
-    };
+    const out = this.out;
+    out.transform.x = a.x + (b.x - a.x) * t + this.offset.x;
+    out.transform.y = a.y + (b.y - a.y) * t + this.offset.y;
+    out.transform.z = a.z + (b.z - a.z) * t + this.offset.z;
+    out.transform.yaw = lerpAngle(a.yaw, b.yaw, t);
+    out.mode = b.grounded ? b.mode : 'AIRBORNE';
+    out.speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
+    out.vy = b.vy;
+    return out;
   }
 
   /** Current visual correction still being smoothed away (metres). */

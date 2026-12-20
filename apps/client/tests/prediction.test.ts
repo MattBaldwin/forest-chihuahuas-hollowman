@@ -1,5 +1,5 @@
 import { DEFAULT_APPEARANCE, emptyInput, type EntityState, type InputCommand } from '@fch/protocol';
-import type { AuthoritativeMotion, PlayerMotionState } from '@fch/sim';
+import { idleCombat, type AuthoritativeMotion, type PlayerMotionState } from '@fch/sim';
 import { describe, expect, it } from 'vitest';
 import {
   LocalPrediction,
@@ -27,6 +27,7 @@ function motion(x: number, extra: Partial<PlayerMotionState> = {}): PlayerMotion
     prevButtons: 0,
     lastSeq: 0,
     current: undefined,
+    combat: idleCombat(),
     ...extra,
   };
 }

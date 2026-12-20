@@ -1,11 +1,17 @@
 import {
   DEFAULT_APPEARANCE,
   PROTOCOL_VERSION,
+  RosterTracker,
+  SnapshotStream,
+  TICK_MS,
   emptyInput,
+  encodeMotion,
+  wireFrame,
   type EntityState,
   type InputCommand,
   type SnapshotMessage,
   type WelcomeMessage,
+  type WorldSnapshot,
 } from '@fch/protocol';
 import { MatchMakeError } from '@colyseus/sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,6 +26,7 @@ import {
   saveResumeTicket,
 } from '../src/net/resume-ticket';
 import type { ConnectionChange, GameTransport, TransportError } from '../src/net/transport';
+import { clientWorldVersion } from '../src/world-version';
 import { gameStore, resetGameState } from '../src/state/game-store';
 
 class MemoryStorage {
@@ -38,6 +45,7 @@ const WELCOME: WelcomeMessage = {
   code: 'ABCDEF',
   seed: 's',
   tick: 0,
+  ...clientWorldVersion(),
 };
 
 /** Just enough of a Colyseus SDK room: signals the test fires by hand. */
@@ -51,6 +59,7 @@ class FakeRoom {
     minDelay: 100,
     maxDelay: 5000,
   };
+  connection = { isOpen: true };
   sent: [string, unknown][] = [];
   left: boolean[] = [];
   private readonly messages = new Map<string, (m: unknown) => void>();
@@ -82,10 +91,12 @@ class FakeRoom {
     this.messages.get(type)?.(message);
   }
   fireDrop() {
+    this.connection.isOpen = false;
     this.reconnection.isReconnecting = true;
     for (const h of this.drops) h();
   }
   fireReconnect(token: string) {
+    this.connection.isOpen = true;
     this.reconnection.isReconnecting = false;
     for (const h of this.reconnects) h();
     this.reconnectionToken = token; // the SDK updates it after onReconnect
@@ -164,6 +175,300 @@ describe('resume ticket', () => {
       mode: 'MULTIPLAYER',
       host: true,
     });
+  });
+});
+
+describe('ColyseusTransport snapshots', () => {
+  function world(tick: number, x: number): WorldSnapshot {
+    return {
+      tick,
+      timeMs: tick * TICK_MS,
+      phase: 'DAY',
+      entities: {
+        1: {
+          kind: 'PLAYER',
+          transform: { x, y: 0, z: 0, yaw: 0 },
+          velocity: { x: 0, y: 0, z: 0 },
+          player: {
+            playerId: 'me',
+            displayName: 'Me',
+            appearance: DEFAULT_APPEARANCE,
+            pitch: 0,
+            grounded: true,
+            movement: 'IDLE',
+            connected: true,
+            stamina: 100,
+          },
+        },
+      },
+    };
+  }
+
+  it('decodes binary snapshots with the roster, and acknowledges each tick once', async () => {
+    vi.useFakeTimers();
+    const room = new FakeRoom();
+    const transport = transportWith(room);
+    const got: SnapshotMessage[] = [];
+    transport.onSnapshot((m) => got.push(m));
+    const welcome = transport.connect();
+    await vi.waitFor(() => expect(room.reconnection.minUptime).toBe(0));
+    room.deliver('WELCOME', WELCOME);
+    await welcome;
+    const stream = new SnapshotStream({ viewer: 1 });
+    const roster = new RosterTracker();
+    const send = (tick: number, x: number) => {
+      const w = world(tick, x);
+      const diff = roster.update(w);
+      if (diff) room.deliver('ROSTER', diff);
+      room.deliver('SNAPSHOT', stream.encode(wireFrame(w), tick));
+    };
+    send(1, 0);
+    expect(got.at(-1)?.entities[1]?.player).toMatchObject({ playerId: 'me', displayName: 'Me' });
+    // The ack rides on the next input...
+    transport.sendInput([emptyInput(1, 1)]);
+    expect(room.sent.at(-1)).toEqual(['INPUT', expect.objectContaining({ ackTick: 1 })]);
+    stream.ack(1);
+    // ...or goes on its own a tick later, once, for the newest of a burst.
+    send(2, 1);
+    send(3, 2);
+    expect(got.map((m) => m.tick)).toEqual([1, 2, 3]);
+    expect(got.at(-1)?.entities[1]?.transform?.x).toBe(2);
+    vi.advanceTimersByTime(TICK_MS);
+    expect(room.sent.filter(([type]) => type === 'ACK')).toEqual([
+      ['ACK', { type: 'ACK', tick: 3 }],
+    ]);
+    transport.disconnect();
+  });
+});
+
+describe('ColyseusTransport exact motion and versions', () => {
+  function world(tick: number, x: number): WorldSnapshot {
+    return {
+      tick,
+      timeMs: tick * TICK_MS,
+      phase: 'DAY',
+      entities: {
+        1: {
+          kind: 'PLAYER',
+          transform: { x, y: 0, z: 0, yaw: 0 },
+          velocity: { x: 0, y: 0, z: 0 },
+          player: {
+            playerId: 'me',
+            displayName: 'Me',
+            appearance: DEFAULT_APPEARANCE,
+            pitch: 0,
+            grounded: true,
+            movement: 'IDLE',
+            connected: true,
+            stamina: 100,
+          },
+        },
+      },
+    };
+  }
+  const motion = (x: number) => ({
+    x,
+    y: 0,
+    z: 0,
+    yaw: 0,
+    pitch: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    grounded: true,
+    stamina: 100,
+  });
+
+  it('attaches an exact MOTION to the snapshot of its tick, and sends RESYNC on request', async () => {
+    const room = new FakeRoom();
+    const transport = transportWith(room);
+    const got: SnapshotMessage[] = [];
+    transport.onSnapshot((m) => got.push(m));
+    await connected(room, transport);
+    const stream = new SnapshotStream({ viewer: 1 });
+    const roster = new RosterTracker();
+    room.deliver('ROSTER', roster.update(world(1, 0.123456789)));
+    room.deliver('MOTION', encodeMotion(1, motion(0.123456789)));
+    room.deliver('SNAPSHOT', stream.encode(wireFrame(world(1, 0.123456789)), 0));
+    room.deliver('SNAPSHOT', stream.encode(wireFrame(world(2, 0.2)), 0));
+    expect(got[0]?.motion?.x).toBe(0.123456789); // exact, not rounded to 1/512 m
+    expect(got[0]?.entities[1]?.transform?.x).not.toBe(0.123456789);
+    expect(got[1]?.motion).toBeUndefined(); // only for its own tick
+    transport.requestResync();
+    expect(room.sent.filter(([type]) => type === 'RESYNC')).toEqual([
+      ['RESYNC', { type: 'RESYNC' }],
+    ]);
+    transport.disconnect();
+  });
+
+  it('ends the game once with VERSION_MISMATCH when snapshots use another wire format', async () => {
+    const room = new FakeRoom();
+    const transport = transportWith(room);
+    const drops: TransportError[] = [];
+    transport.onDisconnect((e) => drops.push(e));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await connected(room, transport);
+    const stream = new SnapshotStream({ viewer: 1 });
+    for (let tick = 1; tick <= 20; tick++) {
+      const bytes = stream.encode(wireFrame(world(tick, 0)), 0)!;
+      bytes[0] = (bytes[0]! + 1) & 0xff; // a different version byte
+      room.deliver('SNAPSHOT', bytes);
+    }
+    expect(drops.map((e) => e.code)).toEqual(['VERSION_MISMATCH']);
+    expect(room.left).toEqual([true]);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});
+
+describe('ColyseusTransport world version (#149)', () => {
+  it('sends its worldgen version and content hash with the join request', async () => {
+    const room = new FakeRoom();
+    const fetchMock = vi.fn(async () =>
+      Response.json({ code: 'ABCDEF', reservation: { name: 'game', roomId: 'ABCDEF' } }),
+    );
+    const transport = new ColyseusTransport({
+      serverUrl: 'http://localhost:2567',
+      displayName: 'Me',
+      request: { host: true },
+      fetch: fetchMock as unknown as typeof fetch,
+      client: { consumeSeatReservation: (async () => room) as never, reconnect: vi.fn() as never },
+    });
+    const welcome = transport.connect();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(JSON.parse(String(init.body))).toMatchObject(clientWorldVersion());
+    await vi.waitFor(() => expect(room.reconnection.minUptime).toBe(0));
+    room.deliver('WELCOME', WELCOME);
+    await expect(welcome).resolves.toEqual(WELCOME);
+    transport.disconnect();
+  });
+
+  it('refuses a server whose world would differ, with VERSION_MISMATCH', async () => {
+    for (const change of [
+      { worldContentHash: '0123456789abcdef' },
+      { worldgenVersion: WELCOME.worldgenVersion! + 1 },
+      { worldgenVersion: undefined, worldContentHash: undefined },
+    ]) {
+      const room = new FakeRoom();
+      const transport = transportWith(room);
+      const welcome = transport.connect();
+      await vi.waitFor(() => expect(room.reconnection.minUptime).toBe(0));
+      room.deliver('WELCOME', { ...WELCOME, ...change });
+      await expect(welcome).rejects.toMatchObject({ code: 'VERSION_MISMATCH' });
+      expect(room.left).toEqual([true]);
+    }
+  });
+
+  it('ends the game with VERSION_MISMATCH if a reconnect lands on another world', async () => {
+    const room = new FakeRoom();
+    const transport = transportWith(room);
+    const drops: TransportError[] = [];
+    transport.onDisconnect((e) => drops.push(e));
+    await connected(room, transport);
+    room.deliver('WELCOME', { ...WELCOME, worldContentHash: '0123456789abcdef' });
+    expect(drops.map((e) => e.code)).toEqual(['VERSION_MISMATCH']);
+    expect(room.left).toEqual([true]);
+  });
+});
+
+describe('ColyseusTransport simulated wire (?netsim=wire)', () => {
+  it('delays and drops raw snapshots below the decoder, and the delta chain survives', async () => {
+    vi.useFakeTimers();
+    const due: { at: number; fn: () => void }[] = [];
+    let now = 0;
+    let drop = false;
+    const clock = {
+      now: () => now,
+      schedule: (fn: () => void, delayMs: number) => due.push({ at: now + delayMs, fn }),
+      random: () => (drop ? 0 : 0.99),
+    };
+    const advance = (ms: number) => {
+      now += ms;
+      for (const d of due.filter((d) => d.at <= now)) d.fn();
+      due.splice(0, due.length, ...due.filter((d) => d.at > now));
+    };
+    const room = new FakeRoom();
+    const transport = new ColyseusTransport({
+      serverUrl: 'http://server',
+      request: { host: true },
+      displayName: 'Me',
+      network: { latencyMs: 100, jitterMs: 0, loss: 0.5 },
+      networkClock: clock,
+      fetch: (async () =>
+        new Response(JSON.stringify({ code: 'ABCDEF', reservation: {} }))) as typeof fetch,
+      client: {
+        consumeSeatReservation: async () => room as never,
+        reconnect: async () => room as never,
+      },
+    });
+    const got: number[] = [];
+    transport.onSnapshot((m) => got.push(m.tick));
+    const welcome = transport.connect();
+    await vi.waitFor(() => expect(room.reconnection.minUptime).toBe(0));
+    room.deliver('WELCOME', WELCOME);
+    await welcome;
+    const stream = new SnapshotStream({ viewer: 1 });
+    const roster = new RosterTracker();
+    const world = (tick: number) => ({
+      tick,
+      timeMs: tick * TICK_MS,
+      phase: 'DAY' as const,
+      entities: {
+        1: {
+          kind: 'PLAYER' as const,
+          transform: { x: tick, y: 0, z: 0, yaw: 0 },
+          velocity: { x: 20, y: 0, z: 0 },
+          player: {
+            playerId: 'me',
+            displayName: 'Me',
+            appearance: DEFAULT_APPEARANCE,
+            pitch: 0,
+            grounded: true,
+            movement: 'WALK' as const,
+            connected: true,
+            stamina: 100,
+          },
+        },
+      },
+    });
+    const serverSend = (tick: number) => {
+      const diff = roster.update(world(tick));
+      if (diff) room.deliver('ROSTER', diff);
+      room.deliver('SNAPSHOT', stream.encode(wireFrame(world(tick)), tick));
+    };
+    serverSend(1);
+    expect(got).toEqual([]); // still on the wire
+    advance(50);
+    expect(got).toEqual([1]);
+    vi.advanceTimersByTime(TICK_MS); // no input carried the ack, so it goes on its own...
+    expect(room.sent.find(([type]) => type === 'ACK')).toBeUndefined();
+    advance(50); // ...after half the round trip
+    const ack = room.sent.find(([type]) => type === 'ACK');
+    expect(ack?.[1]).toEqual({ type: 'ACK', tick: 1 });
+    stream.ack(1);
+    drop = true;
+    serverSend(2); // lost on the wire
+    drop = false;
+    serverSend(3); // a delta against tick 1, which the client has
+    advance(50);
+    expect(got).toEqual([1, 3]);
+
+    // An INPUT still on the wire when the connection drops is lost with it: it never reaches the
+    // SDK's send queue, which would replay it (old input numbering) after the reconnect.
+    room.sent.length = 0;
+    transport.sendInput([emptyInput(400, 400)]);
+    transport.sendIntent({ type: 'CHAT', text: 'hi' }); // reliable: kept, like the SDK's queue
+    room.fireDrop();
+    advance(50);
+    room.fireReconnect('ABCDEF:token-2');
+    room.deliver('WELCOME', { ...WELCOME, tick: 99 });
+    advance(50);
+    expect(room.sent.map(([type]) => type)).toEqual(['INTENT']);
+    transport.sendInput([emptyInput(1, 101)]); // the new numbering goes through
+    advance(50);
+    expect(room.sent.map(([type]) => type)).toEqual(['INTENT', 'INPUT']);
+    transport.disconnect();
   });
 });
 
@@ -330,6 +635,7 @@ describe('GameSession across a reconnect', () => {
     expect(disposed).toEqual([5]);
     // The next snapshot (the character may have moved meanwhile) seeds a fresh predictor.
     t.snapshots.emit(snap(40, 9, 0));
+    session.reconcilePending(); // the next frame
     expect(spawns).toEqual([5, 9]);
     session.sendInput(emptyInput(4, 4));
     expect(t.sent.at(-1)?.map((c) => c.seq)).toEqual([4]);

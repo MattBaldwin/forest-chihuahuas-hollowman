@@ -13,24 +13,31 @@
  * `?clip=hollowman` hands it to the Hollowman look-dev clip director (#137), and
  * `?sheet=hollowman` draws his model sheet in studio light.
  * `?skins=fire|moon` adds the skin-tone lineup (#136) by the fire or in the moonlight.
+ * `?body=masculine|feminine` picks the player's body frame (default: the default appearance's).
+ * `?hair=`, `?other=`, `?otherAt=` and `?standins=0` set up a gameplay-distance pair of players
+ * (see `gameplay-pair.ts`).
  */
 import { PresenceType, StopMotionType, type PresenceDef } from '@fch/content';
+import { BODY_FRAMES, type BodyFrame } from '@fch/protocol';
 import { lightGutter } from '@fch/sim';
-import { Color, type Group, type MeshBasicMaterial, Scene, Vector3 } from 'three';
+import { Color, Group, type MeshBasicMaterial, Scene, Vector3 } from 'three';
 import { createThreeAssetManager } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
+import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import { loadPlayerRigs } from '../characters/rig-loader';
 import { gameContent } from '../content';
-import { DustMotes } from '../engine/look/dust-motes';
+import { hollowmanBarkMaps } from '../engine/look/bark-material';
 import { HeightFog } from '../engine/look/height-fog';
-import { FireLight, Flashlight, Moonlight, createFlashlightCookie } from '../engine/look/lights';
+import { PresenceMist } from '../engine/look/presence-mist';
+import { CampfireView } from '../engine/lighting/campfire-view';
+import { acquireCampfireMaps } from '../engine/lighting/campfire-maps';
+import { castPointShadows, SceneLighting } from '../engine/lighting/scene-lighting';
+import { Moonlight } from '../engine/look/lights';
 import type { cloneLook } from '../engine/look/look-settings';
 import { mergeStatic } from '../engine/look/merge-static';
 import { NightSky } from '../engine/look/night-sky';
 import { PostPipeline } from '../engine/look/post-pipeline';
-import { hollowmanBarkMaps } from '../engine/look/bark-material';
-import { PresenceMist } from '../engine/look/presence-mist';
 import { RenderLoop } from '../engine/loop';
 import { PALETTE } from '../engine/palette';
 import { QUALITY_PRESETS, qualityFromSearch, type QualityPreset } from '../engine/quality';
@@ -39,23 +46,23 @@ import { StatsOverlay } from '../engine/stats';
 import { PlayerInput } from '../input/player-input';
 import { DEFAULT_SETTINGS } from '../state/app-store';
 import { createHollowman, HollowmanPuppet, type HollowmanRig } from './hollowman';
-import { type LookdevShot, shotFromSearch, SHOTS } from './shots';
+import { type LookdevShot, orbitPoint, shotFromSearch, SHOTS } from './shots';
 import { addSkinLineup, skinLineupFromSearch } from './skin-lineup';
 import {
-  createCampfire,
   createChihuahua,
   createDeadfall,
   createGround,
-  createPines,
   createStream,
   createTent,
-  glow,
   groundHeight,
+  inStream,
 } from './stand-ins';
+import { createForest, dressGround } from './stand-in-forest';
 import { createTweakPanel } from './tweak-panel';
 import { configureMoonShadow } from '../engine/look/atmosphere';
 import { moonShadowStrength } from '../engine/look/zone-atmosphere';
 import { freeCameraFromSearch, lookdevLook } from './atmosphere-params';
+import { gameplayPairFromSearch, otherAppearance, otherPlacement } from './gameplay-pair';
 
 const WALK_SPEED = 2.2;
 
@@ -71,8 +78,6 @@ export interface LookdevControls {
   side: 1 | -1;
   /** A free camera instead of over-the-shoulder. */
   freeCamera: { position: [number, number, number]; target: [number, number, number] } | null;
-  /** How far in front of the body the flashlight is held, metres. */
-  flashlightReach: number;
 }
 
 /** The look-dev scene, built and ready to step one frame at a time. */
@@ -81,16 +86,21 @@ export interface LookdevWorld {
   readonly scene: Scene;
   readonly camera: ThirdPersonCamera;
   readonly post: PostPipeline;
-  readonly flashlight: Flashlight;
+  /** The player's held flashlight (`on` switches it). */
+  readonly flashlight: PlayerFlashlight;
+  /** Every local light (campfire, flashlights) under the preset's light budget. */
+  readonly lighting: SceneLighting;
   readonly look: ReturnType<typeof cloneLook>;
   readonly controls: LookdevControls;
   /**
-   * The Hollowman stand-in: his rig (`root`, `eyes`), the stop-motion puppet that poses it, and
-   * his presence (fog, mist and a guttering fire while `root` is visible).
+   * The Hollowman: his rig (`root`, `eyes`), the stop-motion puppet that poses it, and his
+   * presence (fog, mist and a guttering fire while `root` is visible).
    */
   readonly hollowman: HollowmanRig & { puppet: HollowmanPuppet; presence: PresenceDef };
   /** The chihuahua stand-in (merged) and its eye material. */
   readonly chihuahua: { root: Group; eyes: MeshBasicMaterial };
+  /** A second player (`?other=`), standing idle where `otherAt` puts it; null without one. */
+  readonly other: { root: Group; place(x: number, z: number, yaw: number): void } | null;
   /** Advance the scene by `dt` seconds; draw it unless `render` is false. */
   frame(dt: number, render?: boolean): void;
 }
@@ -103,6 +113,7 @@ export async function createLookdevWorld(
   const renderer = new Renderer(container, preset);
   const assets = createThreeAssetManager(renderer.three);
   const look = lookdevLook(location.search);
+  const pair = gameplayPairFromSearch(location.search);
 
   const scene = new Scene();
   scene.background = new Color(PALETTE.night);
@@ -111,28 +122,38 @@ export async function createLookdevWorld(
   configureMoonShadow(moon, preset);
   moon.addTo(scene);
 
-  scene.add(createGround(), createStream(), mergeStatic(createDeadfall()));
-  const pines = createPines();
-  scene.add(pines.root);
+  scene.add(
+    dressGround(createGround(), 180, renderer.three),
+    createStream(),
+    mergeStatic(createDeadfall()),
+  );
+  const forest = createForest(groundHeight, inStream, renderer.three);
+  scene.add(forest.root);
   const tent = createTent();
   tent.position.set(-2.7, 0, 1.4);
   tent.rotation.y = 0.5;
-  scene.add(mergeStatic(tent));
+  if (pair.standins) scene.add(mergeStatic(tent));
 
   const firePos = new Vector3(0, 0, 0);
-  const campfire = createCampfire();
-  scene.add(mergeStatic(campfire.root, new Set(campfire.flames)));
-  const fire = new FireLight('lookdev-fire', preset.shadowMapSize, preset.shadows);
-  fire.light.position.set(0, 0.7, 0);
-  scene.add(fire.light);
+  // The game's own campfire (#28), not a stand-in.
+  const campfire = new CampfireView('lookdev-fire', await acquireCampfireMaps(assets));
+  scene.add(campfire.root);
+  // Lights, beams and embers live in their own group, so the camera never collides with them.
+  const fx = new Group();
+  fx.name = 'lighting';
+  scene.add(fx);
+  const lighting = new SceneLighting(fx, { quality: preset, groundAt: groundHeight });
+  const fire = lighting.addFire({ x: 0, y: 0.7, z: 0 }, look.fire.radius);
 
   const chihuahuaParts = createChihuahua();
   chihuahuaParts.root.position.set(1.0, 0, 0.55);
   chihuahuaParts.root.lookAt(0, 0, 0);
   const chihuahua = { root: mergeStatic(chihuahuaParts.root), eyes: chihuahuaParts.eyes };
+  chihuahua.root.visible = pair.standins;
   scene.add(chihuahua.root);
 
-  // The Hollowman, driven by the game's stop-motion and presence content (#137).
+  // The Hollowman, driven by the game's stop-motion and presence content (#137). He is the real
+  // creature, not a placeholder, so `?standins=0` hides him only for the gameplay-pair shots.
   const content = gameContent();
   const rig = createHollowman();
   const hx = -3.2;
@@ -149,35 +170,54 @@ export async function createLookdevWorld(
     puppet,
     presence: content.require(PresenceType, 'presence.hollowman'),
   };
+  hollowman.root.visible = pair.standins;
   scene.add(hollowman.root);
   const mist = new PresenceMist();
   scene.add(mist.root);
 
-  const player = new PlayerView(await loadPlayerRigs(assets));
-  player.setAppearance(DEFAULT_SETTINGS.appearance);
-  player.root.traverse((o) => {
-    o.castShadow = true;
-    o.receiveShadow = true;
-  });
+  const rigs = await loadPlayerRigs(assets);
+  const player = new PlayerView(rigs);
+  const appearance = {
+    ...DEFAULT_SETTINGS.appearance,
+    bodyFrame: bodyFrameFromSearch(location.search) ?? DEFAULT_SETTINGS.appearance.bodyFrame,
+  };
+  if (pair.hair) appearance.hair = { ...appearance.hair, style: pair.hair };
+  player.setAppearance(appearance);
+  const otherView = pair.other ? new PlayerView(rigs) : null;
+  otherView?.setAppearance(otherAppearance(appearance, pair.other ?? 'SHORT'));
+  for (const view of [player, otherView]) {
+    if (!view) continue;
+    view.root.traverse((o) => {
+      o.castShadow = true;
+      o.receiveShadow = true;
+    });
+    castPointShadows(view.root);
+  }
+  if (otherView) scene.add(otherView.root);
+  castPointShadows(hollowman.root);
   scene.add(player.root);
 
-  const flashlight = new Flashlight(createFlashlightCookie(), preset.shadowMapSize);
-  flashlight.addTo(scene);
-  const dust = new DustMotes();
-  scene.add(dust.points);
+  const flashlight = new PlayerFlashlight(lighting, true);
+  flashlight.attach(player.root); // before the fog, so the model's program is the fogged one
 
   fog.applyTo(scene);
 
   const camera = new ThirdPersonCamera(undefined, preset.drawDistance);
   camera.setCollidables([
     ...scene.children.filter(
-      (o) => o !== player.root && o !== dust.points && o !== hollowman.root && o !== mist.root,
+      (o) =>
+        o !== player.root &&
+        o !== otherView?.root &&
+        o !== fx &&
+        o !== hollowman.root &&
+        o !== mist.root,
     ),
   ]);
   // Added after the collidables so the camera never collides with the sky dome.
   const sky = new NightSky(preset.drawDistance * 0.9);
   scene.add(sky.mesh);
   const post = new PostPipeline(renderer.three, scene, camera.camera, preset);
+  lighting.warmUp(renderer.three, scene, camera.camera, post.sceneTarget);
   renderer.onResize((w, h) => {
     camera.setAspect(w / h);
     post.setSize(w, h);
@@ -190,12 +230,12 @@ export async function createLookdevWorld(
     aiming: false,
     side: 1,
     freeCamera: null,
-    flashlightReach: 0.75,
   };
 
   // Count the whole frame (shadow maps, scene and post passes), not just the last pass.
   renderer.three.info.autoReset = false;
   let time = 0;
+  const aimDir = new Vector3();
   const presenceAt = new Vector3();
   const frame = (dt: number, render = true) => {
     renderer.three.info.reset();
@@ -206,6 +246,7 @@ export async function createLookdevWorld(
     player.root.rotation.y = aim.yaw;
     const moving = controls.speed > 0;
     player.update({ mode: moving ? 'WALK' : 'IDLE', speed: controls.speed, vy: 0 }, dt);
+    otherView?.update({ mode: 'IDLE', speed: 0, vy: 0 }, dt);
 
     // Always run the over-the-shoulder camera, so its smoothing has settled when a free
     // camera hands back to it.
@@ -224,22 +265,9 @@ export async function createLookdevWorld(
       camera.camera.lookAt(...controls.freeCamera.target);
     }
 
-    // Flashlight held at the right hand, pointing where the camera looks.
-    const fwd = new Vector3(
-      -Math.sin(aim.yaw) * Math.cos(aim.pitch),
-      Math.sin(aim.pitch),
-      -Math.cos(aim.yaw) * Math.cos(aim.pitch),
-    );
-    // Held out in front of the body so the character's own mesh never shadows the beam.
-    const hand = new Vector3(
-      pos.x + Math.cos(aim.yaw) * 0.35,
-      y + 1.2,
-      pos.z - Math.sin(aim.yaw) * 0.35,
-    ).addScaledVector(fwd, controls.flashlightReach);
-    flashlight.light.position.copy(hand);
-    flashlight.light.target.position.copy(hand).addScaledVector(fwd, 10);
-    flashlight.update(look);
-    dust.update(flashlight.light, look.flashlight.dust, dt, time);
+    // The flashlight in the right hand, aimed where the camera looks.
+    flashlight.update(player.root, aimFromYawPitch(aim.yaw, aim.pitch, aimDir), aim.yaw, dt);
+    fire.radius = look.fire.radius;
 
     // The Hollowman: stop-motion head, eyes and fingers (and travel, when the puppet leads), then
     // his presence: thicker cold fog and mist around him, and the fire gutters while he stands
@@ -254,19 +282,12 @@ export async function createLookdevWorld(
       present ? p.fogDensity : 0,
     );
     mist.update(hp, present ? 1 : 0, look.fog.brightness, time);
+    fire.strength = present
+      ? lightGutter(p, hp.distanceTo(firePos), look.fire.radius, time)
+      : 1;
 
-    fire.update(look, time);
-    if (present) {
-      const gutter = lightGutter(p, hp.distanceTo(firePos), look.fire.radius, time);
-      fire.light.intensity *= gutter;
-      fire.level *= gutter;
-    }
-    for (const [i, f] of campfire.flames.entries()) {
-      const k = fire.level;
-      f.scale.set(1, 0.85 + (k - 1) * (2 + i) + Math.sin(time * (7 + i * 3)) * 0.06, 1);
-      (f.material as MeshBasicMaterial).opacity = 0.75 + (k - 1);
-    }
-    campfire.embers.color.copy(glow(PALETTE.ember, look.fire.emberGlow * 0.35 * fire.level));
+    lighting.update(look, time, camera.camera.position);
+    campfire.update(time, fire.level, renderer.three.getPixelRatio());
     sky.update(look, dt, camera.camera.position);
     moon.update(look, sky.moonCover);
     moon.follow(pos.x, pos.z);
@@ -289,12 +310,28 @@ export async function createLookdevWorld(
     camera,
     post,
     flashlight,
+    lighting,
     look,
     controls,
     hollowman,
     chihuahua,
+    other: otherView
+      ? {
+          root: otherView.root,
+          place: (x: number, z: number, yaw: number) => {
+            otherView.root.position.set(x, groundHeight(x, z), z);
+            otherView.root.rotation.y = yaw;
+          },
+        }
+      : null,
     frame,
   };
+}
+
+/** `?body=masculine|feminine` (case-insensitive), or null. */
+export function bodyFrameFromSearch(search: string): BodyFrame | null {
+  const raw = new URLSearchParams(search).get('body')?.toUpperCase();
+  return (BODY_FRAMES as readonly string[]).includes(raw ?? '') ? (raw as BodyFrame) : null;
 }
 
 export async function startLookdev(container: HTMLElement): Promise<void> {
@@ -324,6 +361,7 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
   const { controls, flashlight, post, look, renderer } = world;
 
   const input = new PlayerInput(renderer.domElement, () => DEFAULT_SETTINGS);
+  let shotWalk = 0;
   if (shot) {
     const s: LookdevShot = SHOTS[shot];
     controls.pos.x = s.player.x;
@@ -332,6 +370,21 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
     flashlight.on = s.flashlight;
     if (s.side) input.state.shoulder = s.side;
     controls.freeCamera = s.camera ?? null;
+    if (s.orbit) {
+      const at = { ...s.player, y: groundHeight(s.player.x, s.player.z) };
+      controls.freeCamera = {
+        position: orbitPoint(at, s.orbit.position),
+        target: orbitPoint(at, s.orbit.target),
+      };
+    }
+    shotWalk = s.walk ?? 0;
+  }
+  if (world.other) {
+    const at = otherPlacement(
+      { ...controls.pos, yaw: input.state.look.yaw },
+      gameplayPairFromSearch(location.search).otherAt,
+    );
+    world.other.place(at.x, at.z, at.yaw);
   }
   const camera = freeCameraFromSearch(location.search);
   if (camera) controls.freeCamera = camera;
@@ -374,12 +427,61 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
       controls.pos.x += (-Math.sin(yaw) * my + Math.cos(yaw) * mx) * s;
       controls.pos.z += (-Math.cos(yaw) * my - Math.sin(yaw) * mx) * s;
     }
-    controls.speed = len > 0 ? WALK_SPEED : 0;
+    controls.speed = len > 0 ? WALK_SPEED : shotWalk;
     controls.aim = input.state.look;
     controls.aiming = input.state.aiming;
     controls.side = input.state.shoulder;
     frame(dt);
   });
   loop.start();
-  (globalThis as Record<string, unknown>).__lookdev = { ready: true, look };
+  (globalThis as Record<string, unknown>).__lookdev = {
+    ready: true,
+    look,
+    /**
+     * Step one frame by hand, for offline clips (`scripts/flashlight-clip.ts`): stops the real-time
+     * loop, places the player, sets its walk speed and aim, and renders exactly `dt` seconds.
+     */
+    step: (
+      dt: number,
+      drive: {
+        x: number;
+        z: number;
+        speed: number;
+        yaw: number;
+        pitch: number;
+        /** A camera in the player's frame (right, up, forward; see `orbitPoint`) at yaw `yaw`. */
+        orbit?: { position: readonly number[]; target: readonly number[]; yaw: number };
+      },
+    ) => {
+      loop.stop();
+      help.remove();
+      if (drive.orbit) {
+        const at = {
+          x: drive.x,
+          y: groundHeight(drive.x, drive.z),
+          z: drive.z,
+          yaw: drive.orbit.yaw,
+        };
+        const [px, py, pz] = drive.orbit.position as [number, number, number];
+        const [tx, ty, tz] = drive.orbit.target as [number, number, number];
+        controls.freeCamera = {
+          position: orbitPoint(at, [px, py, pz]),
+          target: orbitPoint(at, [tx, ty, tz]),
+        };
+      }
+      controls.pos.x = drive.x;
+      controls.pos.z = drive.z;
+      controls.speed = drive.speed;
+      input.state.look = { yaw: drive.yaw, pitch: drive.pitch };
+      controls.aim = input.state.look;
+      controls.aiming = false;
+      controls.side = input.state.shoulder;
+      frame(dt);
+    },
+    /** Whole-frame renderer counts, for the before/after numbers in lighting PRs. */
+    info: () => {
+      const { calls, triangles } = renderer.three.info.render;
+      return { calls, triangles, programs: renderer.three.info.programs?.length ?? 0 };
+    },
+  };
 }

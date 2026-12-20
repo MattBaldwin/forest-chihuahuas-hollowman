@@ -108,6 +108,7 @@ export default ItemType.define({
   usableBy: 'PLAYER',
   equipSlot: 'MAIN_HAND',
   stats: { DAMAGE: 5, ATTACK_SPEED: 1.2, REACH: 1.4 },
+  moveset: 'moveset.club',
   asset: 'models/items/stick',
 });
 ```
@@ -129,6 +130,35 @@ How each item `stats` value reaches the wearer (summed like `ARMOR`, the highest
 `LIGHT_RADIUS`, or from the main hand like `DAMAGE`) is a rule in `@fch/sim`, so new gear is data
 only (see `docs/adr/0017-equipment-and-stats.md`).
 
+## Movesets
+
+`moveset` (`src/types/moveset.ts`) says how a melee weapon attacks: its `damageType`
+(`PHYSICAL`, `FIRE`, `LIGHT`), `hitRadius` (metres), and a `light` and a `heavy` move, each with
+`windupMs`, `activeMs` (at least one 50 ms tick), `recoveryMs`, `damageMultiplier` (of the
+wielder's `DAMAGE`), `staminaCost`, `arcDegrees` (the strike's sweep) and `hitStaggerMs`. A
+main-hand item points at one with `moveset`; several items can share one. Timings are authored at
+the item's own `ATTACK_SPEED`. Fists use `moveset.unarmed` (named in the sim's combat config), and
+so does a main-hand item without a moveset. See `docs/adr/0031-combat-core.md`.
+
+## Chihuahuas
+
+`chihuahua` (`src/types/chihuahua.ts`) is one definition per type, in
+`src/defs/chihuahua/<name>.ts` (see `docs/adr/0032-chihuahua-content.md`). Each has a name,
+description, `rarity`, `role` (`GUARDIAN`, `STRIKER`, `WARDEN`, `SCOUT`, `KEEPER`), `baseStats`,
+a `passive` (a name and a list of item-style `StatModifier`s applied to the owner), an `ability`,
+a `campJob`, `craftingUnlocks`, `equipmentSlots` (1–3, by rarity), `spawn` rules (zone, weight,
+phases, conditions, optional flag), `recruitment` methods (`OFFERING`, `TRIAL`, `PURIFY`),
+grouped `dialogue` and a `model`.
+
+- Dialogue lines must be ALL CAPS and at most 48 characters, in every translation; anything
+  else fails validation.
+- `ability`, `campJob` and `craftingUnlocks` are pending references: format-checked IDs of
+  types later issues add (`ability`, `camp-job`, `recipe`). Once a type exists, every ID the
+  roster names must be defined (`danglingPendingRefs`, checked in tests).
+- The collection rule needs at least two types per rarity and per role.
+- After adding or changing a chihuahua, run `pnpm content:index` and `pnpm content:docs`, which
+  regenerates `docs/design/chihuahuas.md` (tests fail while it is stale).
+
 ## Zones and enemy tables
 
 - `zone`: one per concentric ring around the camp (`ring` 1..N, `innerRadius`..`outerRadius`
@@ -141,3 +171,23 @@ only (see `docs/adr/0017-equipment-and-stats.md`).
   water must stay below 0.9 m and deep water above it (`DEEP_WATER_DEPTH` in `@fch/worldgen`).
 - `enemy-table`: weighted `entries` of `enemy` refs. The zone tables start empty; each enemy
   issue adds its entries.
+
+## Vegetation, points of interest and landmarks
+
+- `zone.vegetation`: tree, rock and foliage densities (per hectare), weighted `trees` (species
+  refs) and `groundCover` (cover refs), and leaf litter amount and colour. `zone.poiDensity` is
+  points of interest per km².
+- `tree-species`: `kind` (`CONIFER`, `HARDWOOD`, `SNAG`), crown `form` (it sets the silhouette),
+  height, trunk radius, colours, `leafRetention` (late autumn: hardwoods hold at most 35%),
+  `wetland` weighting and `perches` (positions as fractions of the tree, with tags such as
+  `crow`). The collection needs at least three conifers, three hardwoods and one snag.
+- `ground-cover`: rocks and undergrowth (`STONE`, `BOULDER`, `FERN`, `GRASS`, `SHRUB`,
+  `LEAF_PILE`, `BRANCH`); a `blocker` makes it collide.
+- `poi`: a point of interest kind: eligible zones, weight, `minPerRing`, footprint `radius`,
+  `minSpacing` between sites of the same kind, setting (`DRY` or `WATERSIDE`), and `parts`: the
+  part group and how many parts per slot (`SHELTER`, `BELONGINGS`, `OCCUPANT`, `LORE`, `LOOT`,
+  `SCARE`). `uniqueVariants` stops a world repeating the same assembly (hollowed campsites).
+- `poi-part`: one modular part in one or more `groups`, for one slot, with optional ring limits,
+  a placeholder (primitive shapes) or `model`, a `blocker`, `hooks`, lore `text` and loot rolls.
+- `landmark`: a one-off set-piece in a radial `band` of its zone's ring, with a placeholder or
+  `setPiece` model. `worldContent(registry)` gathers everything `@fch/worldgen` needs.

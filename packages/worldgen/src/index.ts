@@ -16,12 +16,36 @@ export {
 export { FeatureIndex, type FeatureHit } from './feature-index';
 export { sampleHeightmap } from './heightmap';
 export { logCollider } from './logs';
-export { TerrainQueries, featureBit, type GullySample, type WaterSample } from './queries';
+export {
+  TerrainQueries,
+  featureBit,
+  type GullySample,
+  type PerchPoint,
+  type WaterSample,
+} from './queries';
 export { coverageGrid, routeVariety, type CoverageGrid, type RouteVariety } from './routes';
 export { worldFingerprint } from './hash';
+export { sameWorldVersion, worldContentHash, worldVersion, type WorldVersion } from './version';
 export {
   DEFAULT_CELL_SIZE,
+  TRUNK_COLLIDER_HEIGHT,
+  blockerCollider,
+  emptyCover,
+  emptyTrees,
   generateWorld,
+  treeCollider,
   worldColliders,
   type GenerateWorldOptions,
 } from './generate';
+export { POISSON_PACKING, poissonDisc, spacingFor } from './scenery/poisson';
+export { SegmentGrid } from './scenery/segments';
+export { ROUTE_BINS, binBearing, turn, turnFraction } from './scenery/sites';
+export { TRAIL_COUNT, TRAIL_HALF_WIDTH } from './scenery/trails';
+export { CLEARING_MARGIN, TRAIL_MARGIN } from './scenery/vegetation';
+export {
+  POI_VARIETY,
+  poiRoutes,
+  poiVariety,
+  sceneryFingerprint,
+  type PoiVariety,
+} from './scenery/variety';

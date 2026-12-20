@@ -1,12 +1,71 @@
-import type { Difficulty, Rarity, TerrainFeatureType, ZoneDef } from '@fch/content';
+import type {
+  Difficulty,
+  GroundCoverDef,
+  LandmarkDef,
+  PoiDef,
+  PoiPartDef,
+  PoiSlot,
+  Rarity,
+  TerrainFeatureType,
+  TreeKind,
+  TreeSpeciesDef,
+  ZoneDef,
+} from '@fch/content';
 
 /** Bump when generation changes, so saves and caches can tell worlds apart. */
-export const WORLDGEN_VERSION = 1;
+export const WORLDGEN_VERSION = 2;
 
-/** The zone fields worldgen reads (a `ZoneDef` from `@fch/content` satisfies this). */
+/**
+ * The zone fields worldgen reads (a `ZoneDef` from `@fch/content` satisfies this). Without
+ * `vegetation` a zone gets no trees, rocks or undergrowth; without `poiDensity`, no points of
+ * interest.
+ */
 export type ZoneSpec = Pick<
   ZoneDef,
   'ring' | 'innerRadius' | 'outerRadius' | 'difficulty' | 'lootTier' | 'terrain'
+> &
+  Partial<Pick<ZoneDef, 'vegetation' | 'poiDensity'>> & { id: string };
+
+/** The `tree-species` fields worldgen reads. */
+export type TreeSpeciesSpec = Pick<
+  TreeSpeciesDef,
+  'kind' | 'height' | 'trunkRadius' | 'crown' | 'wetland' | 'perches'
+> & { id: string };
+/** The `ground-cover` fields worldgen reads. */
+export type GroundCoverSpec = Pick<GroundCoverDef, 'class' | 'size' | 'blocker' | 'wetland'> & {
+  id: string;
+};
+/** The `poi` fields worldgen reads. */
+export type PoiSpec = Pick<
+  PoiDef,
+  | 'zones'
+  | 'weight'
+  | 'minPerRing'
+  | 'radius'
+  | 'minSpacing'
+  | 'setting'
+  | 'maxSlope'
+  | 'parts'
+  | 'uniqueVariants'
+  | 'hooks'
+> & { id: string };
+/** The `poi-part` fields worldgen reads. */
+export type PoiPartSpec = Pick<
+  PoiPartDef,
+  | 'groups'
+  | 'slot'
+  | 'weight'
+  | 'rings'
+  | 'placement'
+  | 'distance'
+  | 'blocker'
+  | 'hooks'
+  | 'lootRolls'
+> & { id: string };
+/** The `landmark` fields worldgen reads. */
+export type LandmarkSpec = Pick<
+  LandmarkDef,
+  'zones' | 'count' | 'radius' | 'band' | 'setting' | 'maxSlope' | 'blocker' | 'hooks'
 > & { id: string };
 
 /** Every terrain feature type, in a fixed order (bit `i` of a coverage mask is type `i`). */
@@ -92,7 +151,9 @@ export interface Heightmap {
 
 /** A static collider; the same shape as `StaticPrimitive` in `@fch/sim`. */
 export interface WorldPrimitive {
-  shape: { type: 'CAPSULE'; halfHeight: number; radius: number };
+  shape:
+    | { type: 'CAPSULE'; halfHeight: number; radius: number }
+    | { type: 'CYLINDER'; halfHeight: number; radius: number };
   position: { x: number; y: number; z: number };
   rotation: { x: number; y: number; z: number; w: number };
 }
@@ -123,4 +184,123 @@ export interface WorldData {
   heightmap: Heightmap;
   features: TerrainFeature[];
   logs: Log[];
+  /** Footpaths from the camp clearing out through every ring; kept clear of colliders. */
+  trails: Trail[];
+  /** Hand-authored set-piece slots (landmark content), placed by seed. */
+  landmarks: LandmarkSite[];
+  /** Points of interest (poi content), each assembled from parts. */
+  pois: PoiSite[];
+  /** Every tree, as columns (one entry per tree). */
+  trees: TreeSet;
+  /** Rocks and undergrowth, as columns. */
+  cover: CoverSet;
+  /** Upright cylinder obstacles other than trees: big rocks and the solid parts of sites. */
+  blockers: Blocker[];
+}
+
+/** A footpath: a centre line and a clear width. */
+export interface Trail {
+  id: number;
+  points: { x: number; z: number }[];
+  /** Distance from the centre line that stays clear of trees, rocks and sites. */
+  halfWidth: number;
+}
+
+/** A tagged spot for the Scare Director (and later loot and encounters), in world space. */
+export interface SiteHook {
+  tag: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * One placed part of a point of interest. `yaw` turns the part's model about +Y (three.js
+ * `rotation.y`): a point (lx, lz) in the model lands at x + lx·cos(yaw) + lz·sin(yaw),
+ * z − lx·sin(yaw) + lz·cos(yaw).
+ */
+export interface PlacedPart {
+  part: string;
+  slot: PoiSlot;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** Loot rolls rolled for this part (0 if it holds none). */
+  loot: number;
+}
+
+export interface PoiSite {
+  id: number;
+  /** The `poi` content ID. */
+  poi: string;
+  ring: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  radius: number;
+  /** The parts it was assembled from, as a stable key (same key = same-looking site). */
+  variant: string;
+  parts: PlacedPart[];
+  hooks: SiteHook[];
+}
+
+export interface LandmarkSite {
+  id: number;
+  /** The `landmark` content ID. */
+  landmark: string;
+  ring: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  radius: number;
+  hooks: SiteHook[];
+}
+
+/** A perch in a species' own space, as a fraction of tree height (see `tree-species`). */
+export interface SpeciesPerch {
+  at: readonly [number, number, number];
+  tags: readonly string[];
+}
+
+/**
+ * Every tree in the world, as typed columns (compact to keep in memory and to post to the
+ * worker). Tree `i` is `species[speciesIndex[i]]` at (`x[i]`, `y[i]`, `z[i]`), turned by
+ * `yaw[i]` like a `PlacedPart`, `height[i]` tall with a trunk `radius[i]` at the base.
+ */
+export interface TreeSet {
+  /** Species content IDs; `speciesIndex` points into this. */
+  species: string[];
+  kinds: TreeKind[];
+  /** Each species' perches. */
+  perches: SpeciesPerch[][];
+  speciesIndex: Uint8Array;
+  x: Float32Array;
+  y: Float32Array;
+  z: Float32Array;
+  yaw: Float32Array;
+  height: Float32Array;
+  radius: Float32Array;
+}
+
+/** Rocks and undergrowth: `kinds[kind[i]]` (a ground-cover ID), `size[i]` across. */
+export interface CoverSet {
+  kinds: string[];
+  kind: Uint8Array;
+  x: Float32Array;
+  y: Float32Array;
+  z: Float32Array;
+  yaw: Float32Array;
+  size: Float32Array;
+}
+
+/** An upright cylinder obstacle standing on the ground at (x, y, z). */
+export interface Blocker {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  height: number;
 }

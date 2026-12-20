@@ -9,6 +9,7 @@ import {
   halveImage,
   optimizeAll,
   optimizeModel,
+  textureEncoding,
 } from '../src/optimize';
 
 describe('classify', () => {
@@ -17,6 +18,18 @@ describe('classify', () => {
     expect(classify('a/b.gltf')).toEqual({ kind: 'model', outExt: '.glb' });
     expect(classify('a/b.png')).toEqual({ kind: 'texture', outExt: '.ktx2' });
     expect(classify('a/b.ogg')).toEqual({ kind: 'copy', outExt: '.ogg' });
+  });
+});
+
+describe('textureEncoding', () => {
+  it('keeps data maps linear and normal maps UASTC', () => {
+    expect(textureEncoding('core/textures/bark-diff.jpg')).toEqual({ uastc: false, srgb: true });
+    expect(textureEncoding('core/textures/bark_nor_gl.jpg')).toEqual({ uastc: true, srgb: false });
+    expect(textureEncoding('core/textures/bark-normal.png')).toEqual({ uastc: true, srgb: false });
+    expect(textureEncoding('core/textures/bark-rough.jpg')).toEqual({ uastc: false, srgb: false });
+    expect(textureEncoding('core/textures/rock_arm.jpg')).toEqual({ uastc: false, srgb: false });
+    // Only the file name counts, and only a whole word in it.
+    expect(textureEncoding('core/nor/northern-sky.jpg')).toEqual({ uastc: false, srgb: true });
   });
 });
 

@@ -5,6 +5,11 @@ atmosphere they control (#27). The presets live in `apps/client/src/engine/quali
 table in step with it. Players pick a preset in **Settings → Graphics quality** on the main menu,
 or with `?quality=low|medium|high|ultra`.
 
+A browser with no GPU acceleration (a software rasterizer: SwiftShader, llvmpipe or softpipe)
+starts on **Low** instead of Medium and says so on the main menu, until the player picks a preset
+themselves (#178, ADR 0030). A picked preset and `?quality=` always win; `?bench` and `?stats=1`
+pages keep the default.
+
 ## Per-preset settings
 
 | Setting                             | Low              | Medium (default) | High           | Ultra          |
@@ -16,14 +21,40 @@ or with `?quality=low|medium|high|ultra`.
 | Shadows                             | off              | on               | on             | on             |
 | Shadow map size (moon)              | –                | 1024             | 2048           | 4096           |
 | Moon shadow box (half-width)        | –                | 30 m             | 40 m           | 50 m           |
-| Bloom (flames, embers, eyes)        | off              | on, ½ resolution | on, ½          | on, full       |
+| Bloom (flames, embers, eyes)        | off              | on (mipmap blur) | on             | on             |
 | Chromatic aberration (scares)       | off              | on               | on             | on             |
 | Height fog, LUT grade, AgX          | on               | on               | on             | on             |
 | Film grain, vignette                | on               | on               | on             | on             |
 | Sky (gradient, clouds, moon, stars) | on               | on               | on             | on             |
 
-Point-light (fire, torch) and flashlight shadow sizes are derived from the shadow map size by the
-lighting code (#28): half the moon's size.
+### Local lights (#28)
+
+The campfire, flashlights, torches and lanterns are drawn through a fixed pool of lights sized per
+preset (`apps/client/src/engine/lighting/light-budget.ts`; see ADR 0021). The pool never changes
+during play, so no shader variant compiles when players join or switch a flashlight on. Sources
+beyond the pool show only their fakes: the beam cone, a soft ground pool, and the flames.
+
+| Light pool                               | Low | Medium | High | Ultra |
+| ---------------------------------------- | --- | ------ | ---- | ----- |
+| Local flashlight casts shadows           | no  | yes    | yes  | yes   |
+| Remote flashlights with a real spot      | 3   | 3      | 4    | 6     |
+| Campfire casts shadows                   | no  | no     | yes  | yes   |
+| Nearest torch or lantern casts shadows   | no  | no     | no   | yes   |
+| Plain point lights (fire, torches, etc.) | 2   | 3      | 3    | 4     |
+
+Remote flashlights never cast shadows. Spot and point shadow maps are half the moon's size, and at
+least 256. Fire, torch and lantern shadows draw only objects opted in with `castPointShadows`
+(people and the Hollowman), not the forest. These budgets stay within the frame budgets in
+`engine/perf/budgets.ts` (#156), and a test enforces this.
+
+With no usable GPU (a software rasterizer such as SwiftShader), the pool shrinks to one plain point
+light for the nearest fire or lamp, whatever the preset, and every flashlight is drawn with its
+fakes. There each pooled light makes every shader slower to compile on the CPU (ADR 0021). Every
+pixel is shaded on the CPU too, so the effects also use their software tier there: a lighter
+campfire (coarser, no normal maps, smoke column or moon shadows from its parts), beam cones for the
+two nearest flashlights only (every flashlight keeps its ground pool), and coarser held
+flashlights. The benchmark and the stats overlay keep the preset's pool and the full effects, so
+their numbers describe a GPU.
 
 ### Why these choices
 
@@ -31,10 +62,17 @@ lighting code (#28): half the moon's size.
   rendering is native on HiDPI screens and antialiased. The post stack renders the scene into its
   own half-float target, so the canvas's `antialias` flag does nothing in game; antialiasing is
   MSAA on that target (`EffectComposer` multisampling) from Medium up, and SMAA on the final image
-  on Low.
+  on Low. The canvas is created with `antialias: false` on every preset (#157): a multisampled
+  default framebuffer at device pixel ratio 2 is memory spent on nothing in play. The menu,
+  lobby, builder and ending scenes, which have no post stack, draw through `AntialiasedPath`: the
+  same MSAA or SMAA as the game, without tone mapping or grade, so every scene is antialiased on
+  every preset (before #157 they were aliased on Low and Medium).
 - **Dynamic resolution** keeps native resolution inside the budget. `DynamicResolution` smooths
-  the frame time and, while it misses 60 fps by 20%, steps the render scale down by 0.1 (at most
-  every 1.5 s) to the preset's floor; after 5 s back on budget it steps up by 0.05. Steps are coarse
+  the frame time and, while it misses the budget by 20%, steps the render scale down by 0.1 (at most
+  every 1.5 s) to the preset's floor; after 5 s back on budget it steps up by 0.05. The budget is
+  60 fps, or the display's refresh interval when that is longer (#157): the render loop measures
+  it as the lowest sustained frame time (a vsync-locked 50 Hz panel shows 20 ms frames, which are
+  on budget there). Refresh rates under 45 Hz are not trusted as a budget. Steps are coarse
   because each one resizes the render targets. `?dynres=0` pins native resolution (for captures).
 - **Fog, grade, grain and vignette are on everywhere.** They are the look (art direction: "film
   grain and vignette always on at a low level"; fog is how the rings read), and they cost little:
@@ -45,12 +83,14 @@ lighting code (#28): half the moon's size.
   the chromatic-aberration pass, and renders at 0.75 scale with SMAA. That is the headroom the
   bible's "30 fps on Low with 10 players, 40 chihuahuas and enemies" needs, where the CPU and draw
   calls are the pressure. (The bar lets Low give up native resolution but not antialiasing.)
-- **Medium keeps the full look**: moon shadows over a 60 m box, bloom at half resolution and MSAA
-  ×4. At 1080p (the budget's resolution) the frame is one multisampled scene render, one 1024²
-  shadow render, a half-resolution bloom chain and two full-screen effect passes; on a HiDPI laptop
+- **Medium keeps the full look**: moon shadows over a 60 m box, bloom and MSAA ×4. At 1080p (the
+  budget's resolution) the frame is one multisampled scene render, one 1024² shadow render, the
+  bloom's mip chain and two full-screen effect passes; on a HiDPI laptop
   panel, dynamic resolution trades pixels for frame time down to 0.6.
 - **High and Ultra** spend on sharpness: bigger and sharper moon shadow boxes, a higher dynamic
-  resolution floor, MSAA ×8 and full-resolution bloom on Ultra.
+  resolution floor and MSAA ×8 on Ultra. (Bloom uses `postprocessing`'s mipmap blur on every
+  preset, which works from the full-resolution input down its own mip chain; the old per-preset
+  bloom resolution scale only sized a render target nothing read, and was removed in #157.)
 
 ### Measuring
 
@@ -58,7 +98,8 @@ These numbers have not yet been measured on the reference hardware (an M1 or Iri
 headless CI browser renders with SwiftShader on the CPU, so its frame times say nothing about a
 GPU. Use the stats overlay (`?stats=1` or **F3**) in the game or in `/lookdev?quality=…` on the
 reference laptop; the documented perf test (bible → Success criteria) is where the budget gets
-signed off.
+signed off. The per-preset budgets, the overlay's colours, the hands-free benchmark (`?bench=1`)
+and the CI gates are in [`performance.md`](performance.md).
 
 ## Atmosphere
 

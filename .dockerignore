@@ -9,7 +9,7 @@ assets-src/*
 !assets-src/sources.json
 !assets-src/README.md
 apps/client/public/assets
-apps/client/public/decoders
+**/dist*-sourcemaps
 docs/screenshots
 .env
 .env.*

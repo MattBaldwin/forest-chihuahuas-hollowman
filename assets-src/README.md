@@ -14,4 +14,9 @@ files the client loads from `apps/client/public/assets/`. Only the optimized out
   starting with `.` are never optimized or shipped). `pnpm assets:compose-players` builds the
   player bodies (`core/models/player-male.glb`, `player-female.glb`) from the Quaternius sources
   there: hair and facial hair are shared by both bodies (see `docs/adr/0013-body-frames.md`).
-  Run it before `pnpm assets:optimize`.
+  It also smooths the meshes, re-sculpts the heads (with eyeballs and brow cards) and builds the
+  strand hair (see `docs/adr/0019-character-fidelity.md`).
+  `pnpm assets:character-textures` packs the Poly Haven cloth scans under `.sources/polyhaven/`
+  and generates the procedural skin, hair and fold maps into `core/textures/*-detail.png`, and
+  the eye colour map `core/textures/eye.png`. Run both before `pnpm assets:optimize`, which
+  encodes `*-detail.png` as linear UASTC KTX2 (other textures, such as the eye, as sRGB ETC1S).

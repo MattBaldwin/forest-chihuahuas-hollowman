@@ -175,7 +175,7 @@ th{color:var(--soft);font-weight:600}
 <tr><td>Night sky</td><td>cloud cover 55%, drift 0.012, moon 0.7</td><td>Dark gradient with a drifting broken cloud layer lit from the moon's side; the moon and stars show only through gaps. Always darker than anything the fire lights. The band above the treeline is the fog colour, so the pines stand out against it. Stays under the bloom threshold</td></tr>
 <tr><td>Fire</td><td>1900 K, 22 cd, light radius 9 m (tier 1)</td><td>Point light with shadows; flicker 0.7 Hz ±12% plus 9 Hz ±8%</td></tr>
 <tr><td>Height fog</td><td>density 0.04/m, height falloff 0.3/m</td><td>Moonlit fog at 8.5% of the fog token, visible between the trunks; turns amber (85%) inside the fire radius, weighted to where the fog is, so the treeline stays cold seen from camp</td></tr>
-<tr><td>Flashlight</td><td>2000 cd, 16° cone, 30 m</td><td>~5200 K, procedural cookie with a reflector ring, dust motes in the beam</td></tr>
+<tr><td>Flashlight</td><td>2000 cd, 16° cone, 30 m</td><td>~5200 K, held in the right hand with the beam from the lens; static soft-hotspot cookie and a faint static cone, with no dust or moving speckles (owner decision, 2026-12-20)</td></tr>
 <tr><td>Bloom</td><td>intensity 0.9, threshold 0.85</td><td>HDR buffer: only emissive sources (flames ×1.6–2.4, chihuahua eyes ×3, Hollowman eyes ×4) pass the threshold</td></tr>
 <tr><td>Film grain / vignette</td><td>0.09 / 0.55</td><td>Grain is an overlay blend; both rise with Dread later</td></tr>
 <tr><td>Chromatic aberration</td><td>0.006 peak, 0.6 s decay</td><td>Off by default; only bursts on a scare (X in look-dev)</td></tr>
@@ -311,7 +311,7 @@ const lr=[
 ["Two-light rule","every outdoor scene is lit by cold moonlight (around 8000K, low intensity) plus warm local sources (fire around 1900K, torches, flashlight). Never add neutral fill light."],
 ["Fog","use height fog that gets denser per ring. Fog takes the moonlight colour away from the fire and turns amber inside the light radius."],
 ["Firelight","flickers (two layered noise frequencies) and casts shadows on Medium and up. The light radius on screen must match the gameplay safe radius exactly."],
-["Flashlight","a narrow cone with a cookie texture, dust motes in the beam, and quick battery drop-off below 20%."],
+["Flashlight","held in the hand: a narrow cone with a static cookie texture and a clean beam (no dust motes or moving speckles), and quick battery drop-off below 20%."],
 ["Bloom","only on flames, embers, eyes and rarity glows. Never on UI or sky."],
 ["Film grain and vignette","always on at a low level. Both rise with Dread."],
 ["Chromatic aberration","off by default, and only flashes during jump scares and high Dread. Disabled in photosensitivity mode."],

@@ -13,7 +13,13 @@ export interface QualityPreset {
   readonly maxPixelRatio: number;
   /** Internal render scale applied on top of the pixel ratio (1 = native). */
   readonly renderScale: number;
-  readonly antialias: boolean;
+  /**
+   * The canvas's own MSAA. Off on every preset: every scene renders into a target of its own
+   * (the game's post stack, or `AntialiasedPath` for the others) anti-aliased by `msaaSamples` /
+   * `smaa`, so a multisampled default framebuffer would only cost memory (a 4× buffer at the full
+   * device pixel ratio) without smoothing anything.
+   */
+  readonly antialias: false;
   readonly shadows: boolean;
   readonly shadowMapSize: number;
   /** Far clip plane in metres. */
@@ -22,8 +28,6 @@ export interface QualityPreset {
   readonly moonShadowExtent: number;
   /** Bloom on flames, embers and eyes. */
   readonly bloom: boolean;
-  /** Bloom's working resolution relative to the render (lower is cheaper and softer). */
-  readonly bloomResolutionScale: number;
   /** Chromatic aberration bursts on scares (the pass is skipped entirely when off). */
   readonly chromaticAberration: boolean;
   /** MSAA samples on the scene render target (the post stack bypasses canvas antialiasing). */
@@ -48,7 +52,6 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     drawDistance: 120,
     moonShadowExtent: 25,
     bloom: false,
-    bloomResolutionScale: 0.5,
     chromaticAberration: false,
     msaaSamples: 0,
     smaa: true,
@@ -64,7 +67,6 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     drawDistance: 180,
     moonShadowExtent: 30,
     bloom: true,
-    bloomResolutionScale: 0.5,
     chromaticAberration: true,
     msaaSamples: 4,
     smaa: false,
@@ -74,13 +76,12 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     level: 'HIGH',
     maxPixelRatio: 2,
     renderScale: 1,
-    antialias: true,
+    antialias: false,
     shadows: true,
     shadowMapSize: 2048,
     drawDistance: 260,
     moonShadowExtent: 40,
     bloom: true,
-    bloomResolutionScale: 0.5,
     chromaticAberration: true,
     msaaSamples: 4,
     smaa: false,
@@ -90,13 +91,12 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     level: 'ULTRA',
     maxPixelRatio: 2,
     renderScale: 1,
-    antialias: true,
+    antialias: false,
     shadows: true,
     shadowMapSize: 4096,
     drawDistance: 350,
     moonShadowExtent: 50,
     bloom: true,
-    bloomResolutionScale: 1,
     chromaticAberration: true,
     msaaSamples: 8,
     smaa: false,
@@ -115,6 +115,38 @@ export function qualityFromSearch(
   return (QUALITY_LEVELS as readonly string[]).includes(raw ?? '')
     ? (raw as QualityLevel)
     : fallback;
+}
+
+export interface StartupQualityInput {
+  /** `?quality=` from the URL, or null when absent. Always wins. */
+  readonly requested: QualityLevel | null;
+  /** The preset the player saved in settings, or null when they never picked one. */
+  readonly saved: QualityLevel | null;
+  /**
+   * A page opened to measure (`?bench`, `?stats=1`): it keeps the preset it would get without
+   * the renderer check, so measurements stay comparable between machines (#178).
+   */
+  readonly measuring: boolean;
+  /** WebGL runs on a software rasterizer (`isSoftwareRenderer`). */
+  readonly software: boolean;
+}
+
+export interface StartupQuality {
+  readonly level: QualityLevel;
+  /** True when Low was picked because the renderer is software (the menu then says so). */
+  readonly softwareDefault: boolean;
+}
+
+/**
+ * The preset the game starts on (#178). In order: an explicit `?quality=`, the player's saved
+ * choice, Low on a software rasterizer (Medium runs at a few frames per second there), else the
+ * default. Measuring pages skip the software check.
+ */
+export function startupQuality(input: StartupQualityInput): StartupQuality {
+  if (input.requested) return { level: input.requested, softwareDefault: false };
+  if (input.saved) return { level: input.saved, softwareDefault: false };
+  if (input.software && !input.measuring) return { level: 'LOW', softwareDefault: true };
+  return { level: DEFAULT_QUALITY, softwareDefault: false };
 }
 
 /** The pixel ratio to render at for a device pixel ratio under a preset. */

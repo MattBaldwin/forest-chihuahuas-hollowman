@@ -2,10 +2,32 @@ import type {
   Collider,
   KinematicCharacterController,
   RigidBody,
+  Shape,
   World,
 } from '@dimforge/rapier3d-compat';
 import { requireRapier } from './rapier';
-import type { HeightfieldData, StaticPrimitive, StaticWorldData } from './static-world';
+import type {
+  HeightfieldData,
+  PrimitiveShape,
+  StaticPrimitive,
+  StaticWorldData,
+} from './static-world';
+
+/** Static primitives are grouped into one compound collider per square this wide (metres). */
+export const STATIC_CHUNK = 128;
+
+function primitiveShape(R: ReturnType<typeof requireRapier>, s: PrimitiveShape): Shape {
+  switch (s.type) {
+    case 'BOX':
+      return new R.Cuboid(s.halfExtents.x, s.halfExtents.y, s.halfExtents.z);
+    case 'SPHERE':
+      return new R.Ball(s.radius);
+    case 'CAPSULE':
+      return new R.Capsule(s.halfHeight, s.radius);
+    case 'CYLINDER':
+      return new R.Cylinder(s.halfHeight, s.radius);
+  }
+}
 
 /** Tunables for the kinematic character controller. Values are agent-chosen starting points. */
 export interface CharacterConfig {
@@ -61,6 +83,8 @@ export class PhysicsWorld {
   private readonly controller: KinematicCharacterController;
   private readonly characters = new Map<number, CharacterSlot>();
   readonly character: CharacterConfig;
+  /** Raw (wasm) inputs reused by the static queries below; see `StaticQueryScratch`. */
+  private query: StaticQueryScratch | null = null;
 
   constructor(dt: number, character: CharacterConfig = DEFAULT_CHARACTER) {
     const R = requireRapier();
@@ -77,8 +101,58 @@ export class PhysicsWorld {
   }
 
   addStaticWorld(data: StaticWorldData): void {
-    for (const hf of data.heightfields ?? []) this.addHeightfield(hf);
-    for (const p of data.primitives ?? []) this.addPrimitive(p);
+    for (const _ of this.addStaticWorldSteps(data));
+  }
+
+  /**
+   * `addStaticWorld` one collider at a time: each `next()` adds one heightfield or one chunk's
+   * compound and returns. The colliders, and their order, are exactly `addStaticWorld`'s, so a
+   * caller can spread the work over several event-loop turns (`buildStaticPhysics`, #149).
+   */
+  *addStaticWorldSteps(data: StaticWorldData): Generator<void, void, undefined> {
+    for (const hf of data.heightfields ?? []) {
+      this.addHeightfield(hf);
+      yield;
+    }
+    yield* this.addPrimitiveSteps(data.primitives ?? []);
+  }
+
+  /**
+   * Add many static primitives as one compound collider per `STATIC_CHUNK` square of the world.
+   * Rapier's `step()` costs time per collider even for static ones (≈3 ms for a forest's 23k
+   * trunks), so a forest of separate colliders would slow every tick on the server and every
+   * prediction replay on the client. A compound keeps each primitive's exact shape, so
+   * collisions and ray hits are unchanged, and it finds the parts near a query through its own
+   * tree. Grouping follows the input order, so every engine builds the same colliders.
+   */
+  addPrimitives(primitives: readonly StaticPrimitive[]): void {
+    for (const _ of this.addPrimitiveSteps(primitives));
+  }
+
+  /** `addPrimitives`, yielding after each collider it creates (see `addStaticWorldSteps`). */
+  *addPrimitiveSteps(primitives: readonly StaticPrimitive[]): Generator<void, void, undefined> {
+    const R = requireRapier();
+    const chunks = new Map<string, StaticPrimitive[]>();
+    for (const p of primitives) {
+      const key = `${Math.floor(p.position.x / STATIC_CHUNK)},${Math.floor(p.position.z / STATIC_CHUNK)}`;
+      const list = chunks.get(key);
+      if (list) list.push(p);
+      else chunks.set(key, [p]);
+    }
+    for (const list of chunks.values()) {
+      if (list.length === 1) {
+        this.addPrimitive(list[0]!);
+        yield;
+        continue;
+      }
+      // Parts sit at their absolute positions (the compound at the origin), so every part lands
+      // on exactly the same float coordinates as a separate collider would.
+      const shapes = list.map((p) => primitiveShape(R, p.shape));
+      const positions = list.map((p) => ({ x: p.position.x, y: p.position.y, z: p.position.z }));
+      const rotations = list.map((p) => p.rotation ?? { x: 0, y: 0, z: 0, w: 1 });
+      this.world.createCollider(R.ColliderDesc.compound(shapes, positions, rotations));
+      yield;
+    }
   }
 
   addHeightfield(hf: HeightfieldData): Collider {
@@ -215,8 +289,142 @@ export class PhysicsWorld {
     return hit ? fromY - hit.timeOfImpact : null;
   }
 
+  /**
+   * Sweep a sphere through the **static** world (heightfield and scenery; character capsules are
+   * ignored) from (`ox`, `oy`, `oz`) along the unit direction (`dx`, `dy`, `dz`). Returns how far
+   * its centre travels before touching anything (0 when it starts touching), or null when it
+   * travels `maxDist` freely. Presentation queries (the client's camera collision) use this: it
+   * decides nothing in the game, and the broad phase keeps its cost flat as scenery grows.
+   *
+   * Called every frame, so it goes through Rapier's raw (wasm) query API with inputs made once
+   * and reused: the wrapped API builds a wasm-bindgen object for every vector, rotation and shape
+   * of every query (~1.5 KB of garbage per cast). Only a hit allocates its one result handle.
+   */
+  sweepStaticSphere(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxDist: number,
+    radius: number,
+  ): number | null {
+    if (!(maxDist > 0)) return null;
+    const q = this.scratch();
+    if (q.radius !== radius) {
+      q.ball.free();
+      q.ball = new (requireRapier().Ball)(radius).intoRaw();
+      q.radius = radius;
+    }
+    q.origin.x = ox;
+    q.origin.y = oy;
+    q.origin.z = oz;
+    q.dir.x = dx;
+    q.dir.y = dy;
+    q.dir.z = dz;
+    const w = this.world;
+    const hit = w.broadPhase.raw.castShape(
+      w.narrowPhase.raw,
+      w.bodies.raw,
+      w.colliders.raw,
+      q.origin,
+      q.rotation,
+      q.dir,
+      q.ball,
+      0,
+      maxDist,
+      true,
+      q.onlyFixed,
+      undefined,
+      undefined,
+      undefined,
+      undefined as unknown as () => boolean,
+    );
+    if (!hit) return null;
+    hit.getComponents(q.hitBuffer);
+    hit.free();
+    return q.hitBuffer[0]!;
+  }
+
+  /**
+   * Cast a ray through the static world (as `sweepStaticSphere`, for a point). Returns the
+   * distance to the first hit, or null within `maxDist`.
+   */
+  castStaticRay(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxDist: number,
+  ): number | null {
+    if (!(maxDist > 0)) return null;
+    const q = this.scratch();
+    q.origin.x = ox;
+    q.origin.y = oy;
+    q.origin.z = oz;
+    q.dir.x = dx;
+    q.dir.y = dy;
+    q.dir.z = dz;
+    const w = this.world;
+    const hit = w.broadPhase.raw.castRay(
+      w.narrowPhase.raw,
+      w.bodies.raw,
+      w.colliders.raw,
+      q.origin,
+      q.dir,
+      maxDist,
+      true,
+      q.onlyFixed,
+      undefined,
+      undefined,
+      undefined,
+      undefined as unknown as () => boolean,
+    );
+    if (!hit) return null;
+    const toi = hit.timeOfImpact();
+    hit.free();
+    return toi;
+  }
+
+  private scratch(): StaticQueryScratch {
+    if (this.query) return this.query;
+    const R = requireRapier();
+    this.query = {
+      origin: R.VectorOps.intoRaw({ x: 0, y: 0, z: 0 }),
+      dir: R.VectorOps.intoRaw({ x: 0, y: -1, z: 0 }),
+      rotation: R.RotationOps.intoRaw({ x: 0, y: 0, z: 0, w: 1 }),
+      ball: new R.Ball(0.25).intoRaw(),
+      radius: 0.25,
+      hitBuffer: new Float32Array(16),
+      onlyFixed: R.QueryFilterFlags.ONLY_FIXED,
+    };
+    return this.query;
+  }
+
   dispose(): void {
+    if (this.query) {
+      const q = this.query;
+      for (const raw of [q.origin, q.dir, q.rotation, q.ball]) raw.free();
+      this.query = null;
+    }
     this.world.free();
     this.characters.clear();
   }
+}
+
+type RapierModule = ReturnType<typeof requireRapier>;
+
+/** Raw (wasm) query inputs, made once per world and mutated in place for each query. */
+interface StaticQueryScratch {
+  origin: ReturnType<RapierModule['VectorOps']['intoRaw']>;
+  dir: ReturnType<RapierModule['VectorOps']['intoRaw']>;
+  rotation: ReturnType<RapierModule['RotationOps']['intoRaw']>;
+  ball: ReturnType<InstanceType<RapierModule['Ball']>['intoRaw']>;
+  radius: number;
+  /** Receives a shape-cast hit's components: [0] is the time of impact. */
+  hitBuffer: Float32Array;
+  onlyFixed: number;
 }

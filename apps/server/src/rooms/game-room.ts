@@ -3,7 +3,11 @@ import {
   MAX_PLAYERS,
   PROTOCOL_VERSION,
   RECONNECT_WINDOW_MS,
+  RosterTracker,
+  SERVER_TICK_HZ,
+  SnapshotStream,
   TICK_MS,
+  encodeMotion,
   eventsFor,
   normalizeDisplayName,
   sanitizeAppearance,
@@ -13,14 +17,29 @@ import {
   type IntentResultMessage,
   type JoinGameOptions,
   type LobbyMessage,
+  type RosterMessage,
   type WelcomeMessage,
+  type WireFrame,
+  type WorldSnapshot,
+  playerMotion,
+  wireFrame,
 } from '@fch/protocol';
-import { Lobby, createSim, initSim, type Sim } from '@fch/sim';
+import {
+  Lobby,
+  buildStaticPhysics,
+  createSim,
+  initSim,
+  motionBookkeeping,
+  type Sim,
+} from '@fch/sim';
 import { randomBytes } from 'node:crypto';
 import { GameCodeAllocator } from '../game-codes';
 import { GameError } from '../game-errors';
-import { roomWorld } from '../world';
-import { FullSnapshotEncoder, type SnapshotEncoder } from './snapshot-encoder';
+import { sameWorldVersion, type WorldData } from '@fch/worldgen';
+import { serverWorldVersion } from '../world';
+import { roomWorldOffThread } from '../worldgen/pool';
+import { runInSlices } from '../worldgen/slices';
+import { RoomTickMetrics, type RoomTickReport } from './tick-metrics';
 
 /**
  * Shared across rooms in this process. Codes of live rooms here stay reserved in the allocator;
@@ -31,18 +50,30 @@ export const gameCodes = new GameCodeAllocator(
 );
 
 export const MAX_CLIENT_MESSAGES_PER_SECOND = 60;
+/**
+ * The least time between two `MOTION`s to one client (ADR 0027): a second, the client's own
+ * RESYNC retry interval. Join and reconnect send one at once whatever the interval.
+ */
+export const MOTION_MIN_INTERVAL_TICKS = SERVER_TICK_HZ;
 
 /** A fresh room seed: 64 bits of entropy as hex. Every system's RNG forks from it. */
 export function newRoomSeed(): string {
   return randomBytes(8).toString('hex');
 }
 
-/** Reject anything that is not a compatible host/join request. */
+/**
+ * Reject anything that is not a compatible host/join request: another wire protocol, or another
+ * worldgen version or world content (#149), with which the client would rebuild a different world
+ * from the seed than the one this server simulates.
+ */
 export function validateJoinOptions(options: unknown): JoinGameOptions {
   const o = (options ?? {}) as Partial<JoinGameOptions>;
   if (o.protocolVersion !== PROTOCOL_VERSION) throw new GameError('VERSION_MISMATCH');
+  const world = serverWorldVersion();
+  if (!sameWorldVersion(world, o)) throw new GameError('VERSION_MISMATCH');
   return {
     protocolVersion: o.protocolVersion,
+    ...world,
     displayName: normalizeDisplayName(o.displayName),
     appearance: sanitizeAppearance(o.appearance),
   };
@@ -65,12 +96,37 @@ function asIntent(value: unknown): Intent | null {
  * server tick rate once the game has started, and maps clients to players. Rules live in
  * `@fch/sim`.
  */
+/** How long a room took to create (logged once per room). */
+export interface RoomCreatedReport {
+  code: string;
+  /**
+   * Generating the room's world from its seed, wall time. It runs on a worldgen worker (#149), so
+   * this thread, and every other room on it, keeps ticking meanwhile.
+   */
+  worldgenMs: number;
+  /**
+   * All of `onCreate`, wall time: code, sim and physics init, worldgen, static colliders (built in
+   * slices), sim creation. Most of it is spent waiting, not blocking this thread (#149).
+   */
+  createMs: number;
+}
+
 export class GameRoom extends Room {
   /**
    * How long a dropped player's seat and entity are kept. A static so tests can shorten it;
    * the game always uses `RECONNECT_WINDOW_MS`.
    */
   static reconnectWindowMs = RECONNECT_WINDOW_MS;
+  /**
+   * Builds a room's world from its seed. A static so tests that only need a valid world can use
+   * a cheaper one (#186); the game always uses `roomWorldOffThread`: `roomWorld` (which clients
+   * rebuild from WELCOME) on a worldgen worker, so creating a room never stalls the others (#149).
+   */
+  static worldFor: (seed: string) => WorldData | Promise<WorldData> = roomWorldOffThread;
+  /** Where each room's periodic tick-time summary goes (#156). The server sets it to its logger. */
+  static tickReporter: ((report: RoomTickReport) => void) | null = null;
+  /** Where each room's creation time goes (#169): the whole of `onCreate`, and worldgen in it. */
+  static createdReporter: ((report: RoomCreatedReport) => void) | null = null;
   override maxClients = MAX_PLAYERS;
   /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
   override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
@@ -79,7 +135,18 @@ export class GameRoom extends Room {
   /** Lobby version last broadcast, and the metadata last published. */
   private lobbySent = -1;
   private acceptingSent: boolean | null = null;
-  private readonly encoders = new Map<string, SnapshotEncoder>();
+  /**
+   * Each client's snapshot stream (ADR 0027): deltas against what that client acknowledged.
+   * Created on join and reconnect (so the first message is a keyframe), dropped on disconnect.
+   */
+  private readonly streams = new Map<string, SnapshotStream>();
+  /** Clients that get their player's exact motion with their next snapshot (`MOTION`). */
+  private readonly resync = new Set<string>();
+  /** The tick of each client's last `MOTION`, for `MOTION_MIN_INTERVAL_TICKS`. */
+  private readonly motionSent = new Map<string, number>();
+  /** Player identity and looks, sent on change instead of in every snapshot (ADR 0027). */
+  private readonly roster = new RosterTracker();
+  private readonly tickMetrics = new RoomTickMetrics();
 
   /** Runs before a seat is reserved (on host and on join). */
   static override async onAuth(_token: string, options: unknown): Promise<true> {
@@ -88,6 +155,7 @@ export class GameRoom extends Room {
   }
 
   override async onCreate(): Promise<void> {
+    const createStarted = performance.now();
     // The code stays reserved in this process until the room is disposed.
     const code = await gameCodes.allocate();
     try {
@@ -97,11 +165,35 @@ export class GameRoom extends Room {
       await initSim();
       // The world comes from the seed; clients rebuild the same one from the seed in WELCOME.
       const seed = newRoomSeed();
-      this.sim = createSim({ seed, mode: 'MULTIPLAYER', world: roomWorld(seed) });
+      const worldgenStarted = performance.now();
+      const world = await GameRoom.worldFor(seed);
+      const worldgenMs = performance.now() - worldgenStarted;
+      // The colliders a slice at a time, so the rooms already on this thread keep ticking.
+      const staticPhysics = await runInSlices(buildStaticPhysics(world));
+      this.sim = createSim({
+        seed,
+        mode: 'MULTIPLAYER',
+        world,
+        staticPhysics,
+        profiler: this.tickMetrics.profiler,
+      });
       this.publishLobby();
       this.setSimulationInterval((deltaMs) => this.update(deltaMs), TICK_MS);
       this.onMessage('INPUT', (client, message: unknown) => this.receiveInput(client, message));
       this.onMessage('INTENT', (client, message: unknown) => this.receiveIntent(client, message));
+      this.onMessage('ACK', (client, message: unknown) =>
+        this.streams.get(client.sessionId)?.ack((message as { tick?: unknown } | null)?.tick),
+      );
+      // At most one MOTION per client per second (MOTION_MIN_INTERVAL_TICKS), however often
+      // it asks: the client retries an unanswered RESYNC after a second too.
+      this.onMessage('RESYNC', (client) => {
+        if (this.streams.has(client.sessionId)) this.resync.add(client.sessionId);
+      });
+      GameRoom.createdReporter?.({
+        code,
+        worldgenMs: Math.round(worldgenMs),
+        createMs: Math.round(performance.now() - createStarted),
+      });
     } catch (error) {
       gameCodes.release(code);
       throw error;
@@ -125,7 +217,9 @@ export class GameRoom extends Room {
    * When the window runs out, Colyseus calls `onLeave` and the player is removed.
    */
   override onDrop(client: Client): void {
-    this.encoders.delete(client.sessionId);
+    this.streams.delete(client.sessionId);
+    this.resync.delete(client.sessionId);
+    this.motionSent.delete(client.sessionId);
     this.sim?.setPlayerConnected(client.sessionId, false);
     this.lobby.setConnected(client.sessionId, false);
     this.publishLobby();
@@ -142,18 +236,26 @@ export class GameRoom extends Room {
 
   /** Left on purpose, or the reconnect window ran out. */
   override onLeave(client: Client): void {
-    this.encoders.delete(client.sessionId);
+    this.streams.delete(client.sessionId);
+    this.resync.delete(client.sessionId);
+    this.motionSent.delete(client.sessionId);
     this.sim?.removePlayer(client.sessionId);
     this.lobby.leave(client.sessionId);
     this.publishLobby();
   }
 
-  /** WELCOME, then a full snapshot right away so the client can render before the next tick. */
+  /**
+   * WELCOME, the whole roster, then a keyframe right away so the client can render before the
+   * next tick. Everyone else gets the roster change (a new or returning player) first.
+   */
   private welcome(client: Client): void {
     const sim = this.requireSim();
     const entityId = sim.playerEntity(client.sessionId);
     if (entityId === undefined) throw new GameError('INTERNAL');
-    this.encoders.set(client.sessionId, new FullSnapshotEncoder());
+    const stream = new SnapshotStream({ viewer: entityId });
+    this.streams.set(client.sessionId, stream);
+    this.resync.add(client.sessionId); // prediction starts from the exact state, right away
+    this.motionSent.delete(client.sessionId);
     const welcome: WelcomeMessage = {
       type: 'WELCOME',
       protocolVersion: PROTOCOL_VERSION,
@@ -163,9 +265,14 @@ export class GameRoom extends Room {
       code: this.roomId,
       seed: String(sim.seed),
       tick: sim.tick,
+      ...serverWorldVersion(),
     };
     client.send(welcome.type, welcome);
-    this.sendSnapshot(client, sim.snapshot());
+    const snapshot = sim.snapshot();
+    this.publishRoster(snapshot);
+    const roster: RosterMessage = this.roster.full();
+    client.send(roster.type, roster);
+    this.sendSnapshot(client, wireFrame(snapshot), snapshot);
     // A fresh client (join, reconnect, reload) needs its private inventory and equipment once.
     const sync = [sim.inventorySync(client.sessionId), sim.equipmentSync(client.sessionId)].filter(
       (e) => e !== undefined,
@@ -175,6 +282,12 @@ export class GameRoom extends Room {
     }
     const lobby: LobbyMessage = { type: 'LOBBY', lobby: this.lobby.state() };
     client.send(lobby.type, lobby);
+  }
+
+  /** Send everyone what changed in the roster since the last call, before the snapshot. */
+  private publishRoster(snapshot: WorldSnapshot): void {
+    const diff = this.roster.update(snapshot);
+    if (diff) this.broadcast(diff.type, diff);
   }
 
   /** Broadcast the lobby if it changed, and keep the listing's join metadata current. */
@@ -197,8 +310,13 @@ export class GameRoom extends Room {
     const sim = this.sim;
     if (!sim || this.lobby.phase !== 'IN_GAME') return;
     if (sim.step(deltaMs / 1000) === 0) return;
+    const report = this.tickMetrics.collect(this.roomId, this.clients.length);
+    if (report) GameRoom.tickReporter?.(report);
     const snapshot = sim.snapshot();
-    for (const client of this.clients) this.sendSnapshot(client, snapshot);
+    this.publishRoster(snapshot);
+    // Quantized once; each client's stream then encodes its own delta.
+    const frame = wireFrame(snapshot);
+    for (const client of this.clients) this.sendSnapshot(client, frame, snapshot);
     const events = sim.events.drain();
     if (events.length === 0) return;
     if (events.every((e) => e.audience === undefined)) {
@@ -213,18 +331,36 @@ export class GameRoom extends Room {
     }
   }
 
-  private sendSnapshot(client: Client, snapshot: ReturnType<Sim['snapshot']>): void {
-    const encoder = this.encoders.get(client.sessionId);
-    if (!encoder || !this.sim) return;
-    const message = encoder.encode(snapshot, this.sim.lastProcessedInput(client.sessionId));
-    client.send(message.type, message);
+  private sendSnapshot(client: Client, frame: WireFrame, snapshot: WorldSnapshot): void {
+    const stream = this.streams.get(client.sessionId);
+    if (!stream || !this.sim) return;
+    const bytes = stream.encode(frame, this.sim.lastProcessedInput(client.sessionId));
+    if (!bytes) return;
+    const last = this.motionSent.get(client.sessionId);
+    const due = last === undefined || frame.tick - last >= MOTION_MIN_INTERVAL_TICKS;
+    // A request inside the interval waits (it stays in `resync`) instead of being dropped.
+    if (due && this.resync.delete(client.sessionId)) {
+      this.motionSent.set(client.sessionId, frame.tick);
+      const id = this.sim.playerEntity(client.sessionId);
+      const motion = playerMotion(id === undefined ? undefined : snapshot.entities[id]);
+      const state = this.sim.getPlayerMotion(client.sessionId);
+      if (motion && state) {
+        // With the bookkeeping prediction cannot follow (a stagger, exhaustion; ADR 0031).
+        const exact = { ...motion, ...motionBookkeeping(state) };
+        client.sendBytes('MOTION', encodeMotion(frame.tick, exact)); // before its snapshot
+      }
+    }
+    client.sendBytes('SNAPSHOT', bytes);
   }
 
   /** Untrusted input: sanitized, then queued in the sim, which ignores already-applied seqs. */
   private receiveInput(client: Client, message: unknown): void {
     const sim = this.sim;
+    const m = message as { commands?: unknown; ackTick?: unknown } | null;
+    // The newest snapshot the client decoded rides along with its inputs (ADR 0027).
+    if (m?.ackTick !== undefined) this.streams.get(client.sessionId)?.ack(m.ackTick);
     if (!sim || this.lobby.phase !== 'IN_GAME') return;
-    const commands = sanitizeInputBatch((message as { commands?: unknown } | null)?.commands);
+    const commands = sanitizeInputBatch(m?.commands);
     for (const cmd of commands) sim.applyInput(client.sessionId, cmd);
   }
 

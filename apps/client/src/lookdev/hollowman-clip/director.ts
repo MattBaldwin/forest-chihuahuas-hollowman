@@ -48,7 +48,6 @@ export class HollowmanClipDirector {
       ? { position: [...shot.camera.position], target: [...shot.camera.target] }
       : null;
     flashlight.on = shot.flashlight;
-    controls.flashlightReach = shot.flashlightReach ?? 0.75;
     hollowman.root.visible = f.visible;
     hollowman.root.position.set(f.x, groundHeight(f.x, f.z), f.z);
     hollowman.root.rotation.set(0, f.yaw, 0);

@@ -1,17 +1,27 @@
 import {
   MAX_PLAYERS,
+  NO_INTEREST,
   PROTOCOL_VERSION,
+  RosterTracker,
   SERVER_TICK_HZ,
+  SnapshotStream,
   TICK_MS,
   eventsFor,
-  fullSnapshotMessage,
+  playerMotion,
   sanitizeInputBatch,
+  wireFrame,
   type Appearance,
   type ClientMessage,
   type IntentResultMessage,
   type ServerMessage,
 } from '@fch/protocol';
-import type { createSim as CreateSim, Sim, StaticWorldData } from '@fch/sim';
+import type {
+  createSim as CreateSim,
+  Sim,
+  StaticWorldData,
+  TickProfiler as TickProfilerClass,
+  TickTimingSummary,
+} from '@fch/sim';
 import type { WorldData } from '@fch/worldgen';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
@@ -20,8 +30,12 @@ export interface LocalGameOptions {
   seed: string;
   displayName: string;
   appearance?: Appearance;
-  /** The generated world (from `seed`); takes precedence over `staticWorld`. */
-  world?: WorldData;
+  /**
+   * The generated world (from `seed`), or a function that generates it when the game starts (the
+   * sim worker's way: the page never posts world data to it, #161). Takes precedence over
+   * `staticWorld`.
+   */
+  world?: WorldData | (() => WorldData);
   /** Collision geometry without a generated world (tests). */
   staticWorld?: StaticWorldData;
   /** Scripted test bots (the test scene uses MAX_PLAYERS − 1). */
@@ -34,7 +48,12 @@ export interface LocalGameOptions {
 export interface SimModule {
   initSim(): Promise<void>;
   createSim: typeof CreateSim;
+  /** Present to time ticks (#156); hosts given a `reportTimings` callback use it. */
+  TickProfiler?: typeof TickProfilerClass;
 }
+
+/** Ticks per timing report: one a second. */
+export const TIMING_REPORT_TICKS = SERVER_TICK_HZ;
 
 export const LOCAL_PLAYER_ID = 'local';
 /** Never catch up more than this many ticks at once (after a stall or a background tab). */
@@ -53,15 +72,30 @@ export class LocalGameHost {
   private timer: ReturnType<typeof setInterval> | null = null;
   private last = 0;
   private readonly clock = new TickClock(SERVER_TICK_HZ);
+  private readonly reportTimings: ((timings: TickTimingSummary) => void) | null;
+  private profiler: TickProfilerClass | null = null;
+  private profiling = false;
+  /**
+   * The same snapshot encoding as multiplayer (ADR 0027). Interest management is off: there is
+   * no network to save, and single player draws remote entities only one tick behind.
+   */
+  private stream = new SnapshotStream({ interest: NO_INTEREST });
+  private readonly roster = new RosterTracker();
+  /** Send the player's exact motion (`MOTION`) before the next snapshot: at start and on RESYNC. */
+  private resync = true;
+  private entityId: number | undefined;
 
+  /** `reportTimings`, when given, receives the sim's tick timings once a second (#156). */
   constructor(
     options: LocalGameOptions,
     send: (message: ServerMessage) => void,
     now: () => number = () => performance.now(),
+    reportTimings?: (timings: TickTimingSummary) => void,
   ) {
     this.options = options;
     this.send = send;
     this.now = now;
+    this.reportTimings = reportTimings ?? null;
   }
 
   private get bots(): number {
@@ -71,10 +105,17 @@ export class LocalGameHost {
   /** Create the sim and the local player, send WELCOME and a first snapshot, start ticking. */
   async start(simModule: SimModule, autoTick = true): Promise<void> {
     await simModule.initSim();
+    if (this.reportTimings && simModule.TickProfiler) {
+      this.profiler = new simModule.TickProfiler(this.now, TIMING_REPORT_TICKS);
+      this.profiler.enabled = this.profiling;
+    }
+    const world =
+      typeof this.options.world === 'function' ? this.options.world() : this.options.world;
     const sim = simModule.createSim({
+      ...(this.profiler ? { profiler: this.profiler } : {}),
       seed: this.options.seed,
       mode: 'SINGLE_PLAYER',
-      ...(this.options.world ? { world: this.options.world } : {}),
+      ...(world ? { world } : {}),
       ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),
     });
     this.sim = sim;
@@ -97,6 +138,10 @@ export class LocalGameHost {
       seed: this.options.seed,
       tick: sim.tick,
     });
+    this.stream = new SnapshotStream({ viewer: entityId, interest: NO_INTEREST });
+    this.entityId = entityId;
+    this.roster.update(sim.snapshot());
+    this.send(this.roster.full());
     this.publish();
     const sync = [sim.inventorySync(LOCAL_PLAYER_ID), sim.equipmentSync(LOCAL_PLAYER_ID)].filter(
       (e) => e !== undefined,
@@ -121,13 +166,33 @@ export class LocalGameHost {
       sim.tickOnce();
     }
     if (ticks > 0) this.publish();
+    if (this.profiler?.enabled && this.profiler.recorded >= TIMING_REPORT_TICKS) {
+      this.reportTimings?.(this.profiler.summary());
+      this.profiler.reset();
+    }
+  }
+
+  /**
+   * Time the sim's ticks (and report them) only while the page's perf monitor is on (#156).
+   * Off by default: the sim then runs its plain loop with no clock reads.
+   */
+  setProfiling(on: boolean): void {
+    this.profiling = on;
+    if (!this.profiler) return;
+    this.profiler.enabled = on;
+    this.profiler.reset();
   }
 
   /** A message from the client, exactly as the server would receive it. */
   receive(message: ClientMessage): void {
     const sim = this.sim;
     if (!sim) return;
-    if (message.type === 'INPUT') {
+    if (message.type === 'ACK') {
+      this.stream.ack(message.tick);
+    } else if (message.type === 'RESYNC') {
+      this.resync = true;
+    } else if (message.type === 'INPUT') {
+      if (message.ackTick !== undefined) this.stream.ack(message.ackTick);
       for (const cmd of sanitizeInputBatch(message.commands)) sim.applyInput(LOCAL_PLAYER_ID, cmd);
     } else if (message.type === 'INTENT' && Number.isSafeInteger(message.requestId)) {
       // In-game intents go to the sim; always answer, so the client never waits (as the room does).
@@ -155,7 +220,36 @@ export class LocalGameHost {
   private publish(): void {
     const sim = this.sim;
     if (!sim) return;
-    this.send(fullSnapshotMessage(sim.snapshot(), sim.lastProcessedInput(LOCAL_PLAYER_ID)));
+    const snapshot = sim.snapshot();
+    const roster = this.roster.update(snapshot);
+    if (roster) this.send(roster);
+    const bytes = this.stream.encode(wireFrame(snapshot), sim.lastProcessedInput(LOCAL_PLAYER_ID));
+    if (bytes) {
+      const found =
+        this.resync && this.entityId !== undefined
+          ? playerMotion(snapshot.entities[this.entityId])
+          : null;
+      const state = found ? sim.getPlayerMotion(LOCAL_PLAYER_ID) : undefined;
+      // With the bookkeeping prediction cannot follow (a stagger, exhaustion; ADR 0031).
+      const motion =
+        found && state
+          ? {
+              ...found,
+              combat: {
+                action: state.combat.action,
+                elapsed: state.combat.elapsed,
+                duration: state.combat.duration,
+              },
+              exhausted: state.exhausted,
+              sinceDrain: state.sinceDrain,
+            }
+          : null;
+      if (motion) {
+        this.resync = false;
+        this.send({ type: 'MOTION', tick: snapshot.tick, motion });
+      }
+      this.send({ type: 'SNAPSHOT', bytes });
+    }
     // Bots' private events (their inventories) are not the local player's to see.
     const events = eventsFor(sim.events.drain(), LOCAL_PLAYER_ID);
     if (events.length > 0) this.send({ type: 'EVENTS', events });

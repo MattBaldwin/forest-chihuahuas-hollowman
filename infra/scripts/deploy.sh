@@ -71,6 +71,11 @@ if [[ $script_dir == "$FCH_DIR/incoming" ]]; then
   staged=true
 fi
 [[ -f compose.yaml ]] || fail "$FCH_DIR/compose.yaml is missing; deploy through GitHub Actions first"
+# Compose also reads compose.override.yaml from this folder. The server has none; the smoke test
+# (local-smoke.sh) adds one to publish Caddy on 127.0.0.1 only (#171). Say so if one is here.
+for override in compose.override.yaml compose.override.yml; do
+  if [[ -f $override ]]; then log "also using $FCH_DIR/$override (local testing only; production has none)"; fi
+done
 
 restore_config() {
   if [[ $staged == true ]]; then
@@ -102,6 +107,78 @@ wait_healthy() {
 
 show_logs() { compose logs --no-color --tail 60 server caddy >&2 || true; }
 
+# Who is listening on a host port: the process if this user may see it, and any container
+# publishing it. For the log when a port is taken.
+port_holders() {
+  local port=$1
+  { sudo -n ss -Hltnp "sport = :$port" 2>/dev/null || ss -Hltnp "sport = :$port" 2>/dev/null || true; } |
+    sed 's/^/    /'
+  docker ps --filter "publish=$port" --format '    container {{.Names}} ({{.Status}})' 2>/dev/null || true
+}
+
+# Listening sockets on a host port that block a bind to <address>:<port>: the same address, or a
+# wildcard (0.0.0.0, [::], *) on either side. A listener on another loopback address, such as a
+# runner's resident proxy on 127.0.0.2:443, does not block 127.0.0.1:443 (#171).
+port_conflicts() {
+  local address=$1 port=$2
+  ss -Hltn "sport = :$port" 2>/dev/null | awk -v want="$address" '
+    function wildcard(a) { return a == "0.0.0.0" || a == "[::]" || a == "::" || a == "*" }
+    {
+      listener = $4
+      sub(/:[0-9]+$/, "", listener)
+      sub(/%[^%]*$/, "", listener) # interface suffix, e.g. 127.0.0.53%lo
+      if (wildcard(want) || wildcard(listener) || listener == want || listener == "[" want "]") print
+    }'
+}
+
+port_in_use() { [[ -n $(port_conflicts "$1" "$2") ]]; }
+
+# Starts the release (`compose up --wait`). Docker can refuse to publish Caddy's ports 80/443
+# with "address already in use" when the port is still held at that instant: by the container
+# being replaced while Docker tears its port proxy down, or by something on the host. That is
+# not a broken release, so wait for the port to be released and try again (a few times, with a
+# clear log line and who held it); any other failure is final. The container that failed to start
+# is removed first: Docker would start it again with none of its ports published (#169).
+# A holder that outlasts the wait and is not Docker's (no container publishes the port) will not
+# go away by itself, so that fails at once with its name rather than after every attempt (#171).
+compose_up() {
+  local attempt out status bind address port
+  out=$(mktemp)
+  for attempt in 1 2 3 4; do
+    status=0
+    compose up -d --wait --wait-timeout 180 --remove-orphans 2>&1 | tee "$out" >&2 || status=$?
+    if ((status == 0)); then
+      rm -f "$out"
+      return 0
+    fi
+    # Docker 28: "…bind host port for 0.0.0.0:443:172.18.0.3:443/tcp: address already in use";
+    # Docker 29: "…bind host port 0.0.0.0:443/tcp: address already in use".
+    bind=$(sed -nE 's/.*failed to bind host port (for )?(\[[^]]*\]|[0-9.]+):([0-9]+)[:/].*address already in use.*/\2 \3/p' "$out" | head -n 1)
+    read -r address port <<<"$bind" || true
+    if [[ -z $port ]] || ((attempt == 4)); then
+      rm -f "$out"
+      return "$status"
+    fi
+    log "port $port was still in use when Caddy started (attempt $attempt/4); held by:"
+    port_holders "$port" >&2
+    local waited=0
+    while port_in_use "$address" "$port" && ((waited < 30)); do
+      sleep 1
+      waited=$((waited + 1))
+    done
+    compose ps -aq --status created | xargs -r docker rm -f >/dev/null
+    if port_in_use "$address" "$port" && [[ -z $(docker ps -q --filter "publish=$port" 2>/dev/null) ]]; then
+      log "ERROR: port $port is still held after ${waited} s by a process outside Docker (no container publishes it), so Caddy cannot bind $address:$port:"
+      port_conflicts "$address" "$port" | sed 's/^/    /' >&2
+      log "only Caddy may listen on 80 and 443: stop that process (sudo ss -ltnp 'sport = :$port'; docs/DEPLOY.md, Troubleshooting)"
+      rm -f "$out"
+      return "$status"
+    fi
+    log "port $port is $(port_in_use "$address" "$port" && echo 'STILL in use' || echo free) after ${waited} s; starting again"
+    sleep "$attempt"
+  done
+}
+
 rollback() {
   log "FAILED: $1"
   show_logs
@@ -111,7 +188,7 @@ rollback() {
   fi
   log "rolling back to $previous_tag"
   deploy_tag=$previous_tag
-  if compose up -d --wait --wait-timeout 180 --remove-orphans && wait_healthy; then
+  if compose_up && wait_healthy; then
     fail "deploy of $tag failed; rolled back to $previous_tag, which is healthy"
   fi
   show_logs
@@ -138,7 +215,7 @@ fi
 # Games live in the server's memory, so switching ends the games in progress. Players see
 # "Reconnecting…" and then the menu; that's accepted for playtests (ADR 0011).
 log "switching to $tag"
-compose up -d --wait --wait-timeout 180 --remove-orphans || rollback "containers did not become healthy"
+compose_up || rollback "containers did not become healthy"
 
 log "checking /health"
 wait_healthy || rollback "/health did not report version $tag"

@@ -2,14 +2,17 @@ import type {
   ClientMessage,
   EventsMessage,
   InputCommand,
+  InputMessage,
   Intent,
   IntentMessage,
   IntentResultMessage,
   SnapshotMessage,
   WelcomeMessage,
 } from '@fch/protocol';
+import { simTimings } from '../engine/perf/sim-timings';
 import { Emitter } from './emitter';
 import type { LocalGameOptions } from './local-host';
+import { SnapshotReceiver } from './snapshot-receiver';
 import { TransportError, type GameTransport } from './transport';
 import type { FromWorker, ToWorker } from './worker/messages';
 
@@ -39,12 +42,19 @@ export class WorkerTransport implements GameTransport {
   private readonly onError = (event: ErrorEvent) => this.fail(String(event.message));
   private nextRequestId = 1;
   private closed = false;
+  /** The worker reported FATAL or an error: it is never handed back for another game (#161). */
+  private broken = false;
+  private unfollowTimings: (() => void) | null = null;
   private welcome: ((message: WelcomeMessage) => void) | null = null;
   private failure: ((error: TransportError) => void) | null = null;
   private readonly snapshots = new Emitter<SnapshotMessage>();
   private readonly events = new Emitter<EventsMessage>();
   private readonly intentResults = new Emitter<IntentResultMessage>();
   private readonly disconnects = new Emitter<TransportError>();
+  /** Decodes the binary snapshots the worker posts and acknowledges them (ADR 0027). */
+  private readonly receiver = new SnapshotReceiver((tick) => {
+    if (!this.closed) this.post({ type: 'ACK', tick });
+  });
 
   /**
    * `release` hands the worker back when the game ends (the pool keeps it for the next game,
@@ -67,13 +77,22 @@ export class WorkerTransport implements GameTransport {
       this.welcome = resolve;
       this.failure = reject;
       this.worker.postMessage({ type: 'START', gameId: this.gameId, options: this.options });
+      this.profile(simTimings.wanted);
+      this.unfollowTimings = simTimings.onWanted((on) => this.profile(on));
     });
   }
 
   sendInput(commands: readonly InputCommand[]): void {
     if (commands.length > 0 && !this.closed) {
-      this.post({ type: 'INPUT', commands: [...commands] });
+      const message: InputMessage = { type: 'INPUT', commands: [...commands] };
+      const ackTick = this.receiver.takeAck();
+      if (ackTick !== undefined) message.ackTick = ackTick;
+      this.post(message);
     }
+  }
+
+  requestResync(): void {
+    if (!this.closed) this.post({ type: 'RESYNC' });
   }
 
   sendIntent(intent: Intent): number {
@@ -111,10 +130,20 @@ export class WorkerTransport implements GameTransport {
   disconnect(): void {
     if (this.closed) return;
     this.closed = true;
+    this.receiver.dispose();
+    simTimings.set(null);
+    this.unfollowTimings?.();
+    this.unfollowTimings = null;
     this.worker.postMessage({ type: 'STOP', gameId: this.gameId });
     this.worker.removeEventListener('message', this.onMessage);
     this.worker.removeEventListener('error', this.onError);
-    this.release(this.worker);
+    // A worker whose sim failed (a failed Rapier load, a crash) would fail every later game too.
+    if (this.broken) this.worker.terminate();
+    else this.release(this.worker);
+  }
+
+  private profile(on: boolean): void {
+    if (!this.closed) this.worker.postMessage({ type: 'PROFILE', gameId: this.gameId, on });
   }
 
   private post(message: ClientMessage): void {
@@ -127,14 +156,26 @@ export class WorkerTransport implements GameTransport {
       this.fail(data.message);
       return;
     }
+    if (data.type === 'PERF') {
+      if (simTimings.wanted) simTimings.set(data.timings);
+      return;
+    }
     const message = data.message;
     switch (message.type) {
       case 'WELCOME':
         this.welcome?.(message);
         this.welcome = this.failure = null;
         break;
-      case 'SNAPSHOT':
-        this.snapshots.emit(message);
+      case 'SNAPSHOT': {
+        const snapshot = this.receiver.snapshot(message.bytes);
+        if (snapshot) this.snapshots.emit(snapshot);
+        break;
+      }
+      case 'ROSTER':
+        this.receiver.roster(message);
+        break;
+      case 'MOTION':
+        this.receiver.exactMotion(message);
         break;
       case 'EVENTS':
         this.events.emit(message);
@@ -148,6 +189,7 @@ export class WorkerTransport implements GameTransport {
   }
 
   private fail(detail: string): void {
+    this.broken = true;
     const error = new TransportError('INTERNAL', detail);
     if (this.failure) {
       this.failure(error);

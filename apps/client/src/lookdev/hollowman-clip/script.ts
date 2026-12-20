@@ -40,8 +40,6 @@ export interface ClipShot {
   /** Where the player (and the flashlight) aims, as a point to look at. */
   readonly aimAt: Track<V3>;
   readonly flashlight: boolean;
-  /** How far in front of the player the flashlight is held (default 0.75 m). */
-  readonly flashlightReach?: number;
   /** Over-the-shoulder side, or a free camera. */
   readonly side?: 1 | -1;
   readonly camera?: { readonly position: V3; readonly target: V3 };
@@ -108,7 +106,6 @@ export const CLIP_SHOTS: readonly ClipShot[] = [
     flashlight: true,
     camera: { position: [-5.22, 1.6, -11.08], target: [-5.97, 2.12, -12.44] },
     hollowman: { at: [-8.03, -16.27], toward: [-5.73, -11.97] },
-    flashlightReach: 0.2,
     seed: 'clip/closeUp/150',
     still: 13.1,
   },

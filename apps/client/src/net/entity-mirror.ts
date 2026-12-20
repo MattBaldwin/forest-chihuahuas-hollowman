@@ -1,5 +1,11 @@
 import type { EntityId, EntityState, SnapshotMessage, TransformState } from '@fch/protocol';
-import { InterpolationBuffer, lerpTransform } from '../characters/interpolation';
+import {
+  copyTransform,
+  InterpolationBuffer,
+  lerpTransform,
+  lerpTransformInto,
+} from '../characters/interpolation';
+import { share } from './structural-share';
 
 export interface MirrorChanges {
   added: EntityId[];
@@ -19,6 +25,8 @@ export class EntityMirror {
   private readonly buffers = new Map<EntityId, InterpolationBuffer<TransformState>>();
   private lastTick = -1;
   private timeMs = 0;
+  /** The record `toRecord` returns, rebuilt only when an entity changed, appeared or left. */
+  private record: Record<EntityId, EntityState> | null = null;
 
   /** Apply a snapshot. Stale (older or repeated) ticks are ignored. Returns what changed. */
   apply(message: SnapshotMessage): MirrorChanges {
@@ -37,13 +45,22 @@ export class EntityMirror {
       if (this.states.delete(id)) {
         this.buffers.delete(id);
         changes.removed.push(id);
+        this.record = null;
       }
     }
-    for (const [key, state] of Object.entries(message.entities)) {
+    // Held back by interest management: shown as before, and not a new interpolation sample.
+    const stale = message.stale && message.stale.length > 0 ? new Set(message.stale) : null;
+    for (const [key, incoming] of Object.entries(message.entities)) {
       const id = Number(key);
-      if (!this.states.has(id)) changes.added.push(id);
-      this.states.set(id, state);
-      if (state.transform) {
+      const previous = this.states.get(id);
+      if (!previous) changes.added.push(id);
+      // Keep the previous objects for everything that did not change (see structural-share.ts).
+      const state = share(previous, incoming);
+      if (state !== previous) {
+        this.states.set(id, state);
+        this.record = null;
+      }
+      if (state.transform && (!stale?.has(id) || !this.buffers.has(id))) {
         let buffer = this.buffers.get(id);
         if (!buffer) {
           buffer = new InterpolationBuffer(lerpTransform);
@@ -72,9 +89,14 @@ export class EntityMirror {
     return this.states.keys();
   }
 
-  /** A plain record of every entity (for the UI store). */
+  /**
+   * A plain record of every entity (for the UI store). The same object until an entity changes,
+   * appears or leaves, and unchanged entities (and unchanged parts of changed ones) keep their
+   * objects, so identity-based selectors see only real changes.
+   */
   toRecord(): Record<EntityId, EntityState> {
-    return Object.fromEntries(this.states);
+    this.record ??= Object.fromEntries(this.states);
+    return this.record;
   }
 
   /** The entity's transform at `timeMs` (sim time), interpolated between snapshots. */
@@ -82,7 +104,13 @@ export class EntityMirror {
     return this.buffers.get(id)?.sample(timeMs);
   }
 
+  /** `transformAt`, written into `out` (no allocation). Returns `out`, or undefined. */
+  transformInto(id: EntityId, timeMs: number, out: TransformState): TransformState | undefined {
+    return this.buffers.get(id)?.sampleInto(timeMs, out, lerpTransformInto, copyTransform);
+  }
+
   clear(): void {
+    this.record = null;
     this.states.clear();
     this.buffers.clear();
     this.lastTick = -1;

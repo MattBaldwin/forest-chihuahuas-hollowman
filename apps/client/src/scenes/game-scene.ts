@@ -1,18 +1,35 @@
-import { DEFAULT_APPEARANCE, SERVER_TICK_HZ, type EntityId } from '@fch/protocol';
-import { RingMap, worldColliders } from '@fch/worldgen';
-import { PointLight, Scene } from 'three';
-import type { GLTF } from '../assets/three-loaders';
-import { ThirdPersonCamera } from '../camera/third-person-camera';
-import { PlayerView } from '../characters/player-view';
 import {
-  type LoadedPlayerRigs,
-  loadPlayerRigs,
-  playerRigAssets,
-  releasePlayerRigs,
-} from '../characters/rig-loader';
+  BODY_FRAMES,
+  DEFAULT_APPEARANCE,
+  type EntityId,
+  INPUT_BUTTON,
+  SERVER_TICK_HZ,
+} from '@fch/protocol';
+import { RingMap, worldColliders } from '@fch/worldgen';
+import { Group, Scene, Vector3 } from 'three';
+import type { GLTF } from '../assets/three-loaders';
+import { PhysicsCameraCollider } from '../camera/camera-collider';
+import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
+import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
+import { PlayerView } from '../characters/player-view';
+import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
+import { glDebugFlags } from '../engine/debug/gl-debug-flags';
+import { type ContextGuard, contextGuard, guardedContext } from '../engine/context-loss';
 import { DynamicResolution } from '../engine/dynamic-resolution';
+import { CampfireView } from '../engine/lighting/campfire-view';
+import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
+import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
+import {
+  castPointShadows,
+  type PointSource,
+  SceneLighting,
+} from '../engine/lighting/scene-lighting';
 import { Atmosphere } from '../engine/look/atmosphere';
+import { framePhases } from '../engine/perf/frame-phases';
+import { gameLoadMark } from '../engine/perf/load-marks';
+import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director';
+import { isSoftwareRenderer, programCount, warmShaders } from '../engine/shader-warmup';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
 import { activeGame, closeGame, openGame } from '../net/active-game';
@@ -21,13 +38,30 @@ import type { GameSession } from '../net/game-session';
 import { TransportError } from '../net/transport';
 import type { MirrorChanges } from '../net/entity-mirror';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
-import { worldForSeed, zones } from '../world';
+import { zones } from '../world';
+import { loadClientWorld, loadTexturePixels, type LoadedWorld } from '../world-worker/client-world';
+import { rapierModule } from '../physics/rapier-wasm';
+import { SINGLE_PLAYER_SEED } from '../net/single-player-seed';
+import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './flora/textures';
+import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
+import { gameContent } from '../content';
+import { impostorCoverage } from './flora/impostor';
+import { createSitesView, type SitesView } from './flora/sites-view';
+import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
+import { EntityDrawer } from './entity-drawer';
+import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import type { ClientScene, SceneServices } from './types';
 
-const LANTERN = 'models/lantern';
-/** Assets the in-game scene loads (preloaded at boot so single player works offline). */
-export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, ...playerRigAssets()];
+export { GAME_SCENE_ASSETS };
+
+const ORIGIN = { x: 0, z: 0 } as const;
+
+/**
+ * Let the browser run a frame and handle input between the load's main-thread steps, so no
+ * step joins the next into one long task (#161).
+ */
+const yieldToMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
@@ -44,24 +78,85 @@ export function createGameScene({
 }: SceneServices): ClientScene {
   const scene = new Scene();
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
-  const views = new Map<EntityId, PlayerView>();
+  const views = new EntityDrawer<PlayerView>();
+  // Camera collision queries the local predictor's Rapier world (the authority's colliders).
+  const cameraCollider = new PhysicsCameraCollider();
+  camera.setCollider(cameraCollider);
+  const cameraInput: CameraInput = {
+    focus: { x: 0, y: 0, z: 0 },
+    yaw: 0,
+    pitch: 0,
+    aiming: false,
+    side: 1,
+  };
   let world: TerrainView | null = null;
+  let vegetation: VegetationView | null = null;
+  let sites: SitesView | null = null;
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
+  let stopRestore = () => {};
   let rigs: LoadedPlayerRigs | null = null;
+  // True from the moment the load asks for the lantern and rigs, so `unload` releases only what
+  // this scene acquired (a failed load unloads itself).
+  let holdsAssets = false;
+  // A context restore empties the far trees' baked billboards (render targets). They are baked
+  // again once the bark and card textures have their pixels back (#177). A restore while the
+  // vegetation is still being built leaves `impostorsLost` set for the load to finish.
+  let impostorsLost = false;
+  let restoring: Promise<void> = Promise.resolve();
+  const onRestored = () => {
+    impostorsLost = true;
+    restoring = restoreTextures(() => loadTexturePixels()).then(rebakeIfLost);
+  };
+  function rebakeIfLost() {
+    if (!impostorsLost || !vegetation) return;
+    impostorsLost = false;
+    vegetation.rebakeImpostors();
+  }
+  // Watches the WebGL context while a load runs (#177); see `load` below.
+  let gpu: ContextGuard | null = null;
+  // Between the load's steps: let the browser run, then wait out a lost context, so nothing
+  // (terrain, impostor bakes, the post stack, the warm-up) is built against a dead one.
+  const step = async () => {
+    await yieldToMain();
+    await gpu?.live();
+  };
   let atmosphere: Atmosphere | null = null;
+  // Campfire, flashlights and lanterns under the preset's light budget (#28).
+  let lighting: SceneLighting | null = null;
+  let campfire: CampfireView | null = null;
+  let campfireMapsHeld = false;
+  let fire: PointSource | null = null;
+  // Each player's flashlight, by view (the drawer's arrays stay the one list of players).
+  const held = new Map<
+    PlayerView,
+    { readonly id: EntityId; readonly flashlight: PlayerFlashlight }
+  >();
+  // The local flashlight's switch. Presentation only until the sim owns light sources and
+  // battery (#32); remote players' flashlights show as on until then.
+  let localFlashlightOn = true;
+  let prevButtons = 0;
+  let time = 0;
+  const aim = new Vector3();
+  const aimPoint = new Vector3();
+  // The benchmark's camera and extra load (#156); null in normal play.
+  let director: SceneDirector | null = null;
   // Native resolution, dropping only while frames miss the budget (`?dynres=0` pins it, for captures).
   const dynres =
     new URLSearchParams(location.search).get('dynres') === '0'
       ? null
       : new DynamicResolution(quality.minRenderScale);
   const clock = new TickClock(SERVER_TICK_HZ);
+  let firstFrameDrawn = false;
 
   function syncViews({ added, removed }: MirrorChanges) {
     for (const id of removed) {
-      views.get(id)?.dispose();
-      views.delete(id);
+      const view = views.remove(id);
+      if (!view) continue;
+      held.get(view)?.flashlight.dispose();
+      held.delete(view);
+      view.dispose();
     }
     // Views wait for the rig; load() syncs every entity once it is ready.
     if (!rigs) return;
@@ -74,46 +169,126 @@ export function createGameScene({
         o.castShadow = true;
         o.receiveShadow = true;
       });
+      // Every player holds a flashlight; only the local one casts shadows. It goes in the hand
+      // before the fog is applied, so the model shares the fogged program the warm-up compiled.
+      if (lighting) {
+        const flashlight = new PlayerFlashlight(lighting, id === session?.welcome?.entityId);
+        flashlight.attach(view.root);
+        held.set(view, { id, flashlight });
+      }
+      castPointShadows(view.root);
       atmosphere?.applyTo(view.root);
       scene.add(view.root);
-      views.set(id, view);
+      views.add(id, view);
     }
   }
 
-  return {
+  const game: ClientScene = {
     id: 'GAME',
     pointer: 'WORLD',
     async load(params = {}) {
+      gameLoadMark('load-start');
+      const launch = params.attach === true ? null : parseGameLaunch(params);
+      // Single player's seed is known before it connects: the world worker starts building the
+      // world now, while the sim worker generates the same world for the authority (#161).
+      const early: { seed: string; world: Promise<LoadedWorld> } | null =
+        launch?.mode === 'SINGLE_PLAYER'
+          ? { seed: SINGLE_PLAYER_SEED, world: loadClientWorld(SINGLE_PLAYER_SEED) }
+          : null;
+      early?.world.catch(() => undefined); // awaited below; a failed connect drops it
       // Connect first: if it fails, nothing else has been allocated yet. A multiplayer game
       // arrives already connected from the lobby (`attach`); single player connects here.
-      if (params.attach === true) {
+      if (!launch) {
         session = activeGame();
         if (!session) throw new TransportError('DISCONNECTED');
       } else {
-        session = await openGame(parseGameLaunch(params), playerProfile(params));
+        session = await openGame(launch, playerProfile(params));
       }
+      gameLoadMark('connected');
       session.onChange(syncViews);
       session.onDisconnect((error) => leaveGame(error.playerMessage));
       // Predict the local player with the sim's own movement code (same collision world).
       const { Predictor, initSim } = await import('@fch/sim');
-      await initSim();
-      // The world comes from the seed in WELCOME: the same one the authority collides with.
+      await initSim({ wasm: rapierModule() });
+      gameLoadMark('sim-ready');
+      // The world comes from the seed in WELCOME: the same one the authority collides with. The
+      // world worker builds it (and the terrain's buffers and the texture pixels) off the main
+      // thread and transfers it here.
       const seed = session.welcome?.seed;
       if (seed === undefined) throw new TransportError('DISCONNECTED');
-      const worldData = worldForSeed(seed);
+      const {
+        world: worldData,
+        terrain: terrainMesh,
+        textures,
+      } = await (early?.seed === seed ? early.world : loadClientWorld(seed));
+      provideTexturePixels(textures);
+      gameLoadMark('worldgen');
       const staticWorld = worldColliders(worldData);
-      session.enablePrediction((spawn) => new Predictor({ staticWorld }, spawn));
+      session.enablePrediction((spawn) => {
+        const predictor = new Predictor({ staticWorld }, spawn);
+        const physics = predictor.physics;
+        cameraCollider.attach(physics);
+        return {
+          predict: (cmd) => predictor.predict(cmd),
+          reconcile: (server, ack, pending, exact) =>
+            predictor.reconcile(server, ack, pending, exact),
+          get state() {
+            return predictor.state;
+          },
+          get synced() {
+            return predictor.synced;
+          },
+          dispose: () => {
+            cameraCollider.detach(physics);
+            predictor.dispose();
+          },
+        };
+      });
       if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
 
       const zoneDefs = zones();
-      const terrain = createTerrainView(worldData, zoneDefs);
+      await step();
+      const terrain = createTerrainView(worldData, zoneDefs, renderer.three, terrainMesh);
       world = terrain;
       terrain.root.traverse((o) => {
         o.receiveShadow = true;
         o.castShadow = o.name === 'deadfall';
       });
       scene.add(terrain.root);
-      camera.setCollidables(terrain.collidables);
+      await step();
+      // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
+      const content = gameContent();
+      impostorsLost = false; // a restore before the bakes start does not touch them
+      vegetation = await createVegetationViewInSteps(
+        {
+          trees: worldData.trees,
+          cover: worldData.cover,
+          species: content.all(TreeSpeciesType),
+          groundCover: content.all(GroundCoverType),
+          drawDistance: quality.drawDistance,
+          renderer: renderer.three,
+          shadows: quality.shadows,
+        },
+        step,
+      );
+      if (impostorsLost) {
+        await restoring;
+        rebakeIfLost();
+      }
+      scene.add(vegetation.root);
+      await step();
+      sites = createSitesView({
+        pois: worldData.pois,
+        landmarks: worldData.landmarks,
+        parts: content.all(PoiPartType),
+        landmarkDefs: content.all(LandmarkType),
+        material: vegetation.materials.stone,
+      });
+      scene.add(sites.root);
+      // Every procedural texture exists now: drop pixels none of them took (they would pin the
+      // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
+      releaseTexturePixels();
+      await step();
 
       // Fog, moonlight, sky and post, tuned by the zone the player stands in (#27).
       const rings = new RingMap(worldData.seed, worldData.zones);
@@ -125,29 +300,140 @@ export function createGameScene({
         zones: zoneDefs,
         ringRadius: (x, z) => rings.ringRadius(x, z),
       });
-      // The camp's fire sits at the centre of the rings. Until the campfire exists (#28) it gives
-      // no amber, but the moon's shadows still firm up with distance from it.
-      atmosphere.setFire({ x: 0, y: terrain.heightAt(0, 0), z: 0 }, atmosphere.look.fire.radius, 0);
+      // The camp's fire sits at the centre of the rings. Its light radius is the look's tier 1
+      // value until the sim models fuel and light (#32), which will drive `radius`/`strength`.
+      const fx = new Group();
+      fx.name = 'lighting';
+      scene.add(fx);
+      // No GPU: a single real light, the rest fakes (ADR 0021). Runs that stand in for a GPU on
+      // a software rasterizer keep the preset's pool: the benchmark and the stats overlay
+      // (`?bench`, `?stats=1`: #156's gate and the captures), and the end-to-end shader test
+      // (`__FCH_FORCE_WARMUP__`).
+      const search = new URLSearchParams(location.search);
+      const gpuPath =
+        search.has('bench') ||
+        search.get('stats') === '1' ||
+        (DEBUG_HANDLES &&
+          (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__ === true) ||
+        !isSoftwareRenderer(renderer.three);
+      lighting = new SceneLighting(fx, {
+        quality,
+        groundAt: (x, z) => terrain.heightAt(x, z),
+        budget: gpuPath ? undefined : SOFTWARE_LIGHT_BUDGET,
+        lite: !gpuPath,
+      });
+      const groundY = terrain.heightAt(0, 0);
+      const campfireMaps = await acquireCampfireMaps(assets);
+      campfireMapsHeld = true;
+      campfire = new CampfireView('camp-fire', campfireMaps, gpuPath ? 'FULL' : 'LITE');
+      campfire.root.position.set(0, groundY, 0);
+      scene.add(campfire.root);
+      fire = lighting.addFire({ x: 0, y: groundY + 1.0, z: 0 }, atmosphere.look.fire.radius);
+      atmosphere.setFire({ x: 0, y: groundY, z: 0 }, fire.radius, 1);
+      gameLoadMark('scenery');
+      await step();
 
+      holdsAssets = true;
       const [lantern, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
-        loadPlayerRigs(assets),
+        loadPlayerRigs(assets, { lowDetail: quality.level === 'LOW' }),
       ]);
       rigs = loadedRigs;
+      gameLoadMark('assets');
 
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
       scene.add(lantern.scene);
-      const lanternLight = new PointLight('#ffb15c', 4, 8, 2);
-      lanternLight.position.set(1.5, terrain.heightAt(1.5, -1.5) + 2.2, -0.9);
-      scene.add(lanternLight);
+      // The lantern's light hangs from the post's arm (offset in the model's own units).
+      lantern.scene.updateMatrixWorld(true);
+      lighting.attach(lantern.scene, 'LANTERN', { offset: { x: 0, y: 2.2 / 0.12, z: 0.6 / 0.12 } });
 
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
+
+      // Size the camera and the post targets before the warm-up (`onResize` applies the current
+      // size at once), so the warm-up frame draws at the size every later frame uses and the
+      // first frame does not reallocate the targets (#161).
       stopResize = renderer.onResize((w, h) => {
         camera.setAspect(w / h);
         atmosphere?.setSize(w, h);
       });
+
+      // Put the scene where the first frame will find it: the camera behind the local player,
+      // the near trees and ground cover filled in around it, the zone air for that spot. The
+      // warm-up frame then draws (and uploads) what the first frame draws, instead of the first
+      // frame doing it all in one long task (#161).
+      const start = views.draw(session, clock.alpha, 0);
+      if (start) {
+        cameraInput.focus = start;
+        camera.update(cameraInput, 0);
+      }
+      vegetation.update(camera.camera.position);
+      atmosphere.update(0, start ?? ORIGIN, camera.camera.position);
+      await step();
+
+      // Compile every shader the game can need now, behind the loading screen, instead of on
+      // first sight mid-play: a character of each body frame (players who join later), and one
+      // frame through shadows and the post stack. Skipped on a software rasterizer (see
+      // `isSoftwareRenderer`); end-to-end tests force it with `__FCH_FORCE_WARMUP__`.
+      const look = atmosphere;
+      const forced =
+        DEBUG_HANDLES && (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__;
+      const warmUp = forced || !isSoftwareRenderer(renderer.three);
+      const standIns = (warmUp ? BODY_FRAMES : []).map((bodyFrame) => {
+        const view = new PlayerView(loadedRigs);
+        view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
+        view.root.traverse((o) => {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        });
+        look.applyTo(view.root);
+        return view;
+      });
+      let warm: Awaited<ReturnType<typeof warmShaders>> | null = null;
+      try {
+        if (warmUp) {
+          // Beams, their fake pools and SceneLighting's spare flashlight are hidden until needed
+          // (players usually arrive after this): show them so they never compile mid-play.
+          const hideBeams = lighting.revealForWarmUp();
+          try {
+            // `compileAsync` polls each program until it links, and a lost context never answers,
+            // so the warm-up is raced against the context not coming back (#177).
+            const guard = gpu;
+            const warming = warmShaders(renderer.three, scene, camera.camera, {
+              extras: standIns.map((v) => v.root),
+              // Not after the load gave up: the scene is unloaded by then.
+              renderFrame: () => {
+                if (!guard?.failed) look.render(0);
+              },
+              target: look.post.sceneTarget,
+              pause: step,
+            });
+            warm = await (guard ? guard.race(warming) : warming);
+          } finally {
+            hideBeams();
+          }
+        }
+      } finally {
+        for (const v of standIns) v.dispose();
+      }
+      if (DEBUG_HANDLES) {
+        Object.assign(window, {
+          __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
+          // How much of each far-tree billboard is drawn, read from the GPU (#177).
+          __FCH_IMPOSTORS__: () =>
+            (vegetation?.impostorTextures ?? []).map((t) => impostorCoverage(renderer.three, t)),
+        });
+      }
+      director = sceneDirector.get();
+      director?.load({
+        scene,
+        world: worldData,
+        heightAt: (x, z) => terrain.heightAt(x, z),
+        applyLook: (root) => atmosphere?.applyTo(root),
+        players: () => [...views.values()].map((v) => v.root),
+      });
+      gameLoadMark('loaded');
     },
     enter() {
       input = new PlayerInput(renderer.domElement, getSettings, (s) =>
@@ -157,43 +443,84 @@ export function createGameScene({
     frame({ dt }) {
       if (!input || !session) return;
       // Sample one input per client tick and send it with any unacknowledged ones.
+      framePhases.begin('sim');
+      // Snapshots that queued up since the last frame are reconciled once, against the newest.
+      session.reconcilePending();
       const ticks = Math.min(clock.advance(dt), 5);
-      for (let i = 0; i < ticks; i++) session.sendInput(input.sample(session.mirror.tick + 1));
-
-      const localId = session.welcome?.entityId;
-      let focus: { x: number; z: number } | null = null;
-      for (const [id, view] of views) {
-        // The local player is drawn from prediction (immediate); everyone else is interpolated.
-        const predicted = id === localId ? session.prediction?.render(clock.alpha, dt) : undefined;
-        let t = predicted?.transform;
-        let motion = predicted;
-        if (!t) {
-          const state = session.mirror.get(id);
-          t = session.transform(id);
-          if (!t || !state) continue;
-          const v = state.velocity;
-          motion = {
-            transform: t,
-            mode: state.player?.movement ?? 'IDLE',
-            speed: v ? Math.hypot(v.x, v.z) : 0,
-            vy: v?.y ?? 0,
-          };
-        }
-        view.root.position.set(t.x, t.y, t.z);
-        view.root.rotation.y = t.yaw;
-        if (motion) view.update({ mode: motion.mode, speed: motion.speed, vy: motion.vy }, dt);
-        if (id === localId) {
-          focus = t;
-          const { look, aiming, shoulder } = input.state;
-          camera.update({ focus: t, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder }, dt);
-        }
+      for (let i = 0; i < ticks; i++) {
+        const cmd = input.sample(session.mirror.tick + 1);
+        const pressed = cmd.buttons & ~prevButtons;
+        if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
+        prevButtons = cmd.buttons;
+        session.sendInput(cmd);
       }
+      framePhases.end('sim');
+      time += dt;
+
+      // The local player is drawn from prediction (immediate); everyone else is interpolated.
+      const local = views.draw(session, clock.alpha, dt);
+      let focus: { x: number; z: number } | null = local;
+      if (local) {
+        const { look, aiming, shoulder } = input.state;
+        cameraInput.focus = local;
+        cameraInput.yaw = look.yaw;
+        cameraInput.pitch = look.pitch;
+        cameraInput.aiming = aiming;
+        cameraInput.side = shoulder;
+        camera.update(cameraInput, dt);
+      }
+      // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
+      // compare the brightness of two frames: the fire's flicker and flames pinned to one moment,
+      // and other players' flashlights (always on until #32) off.
+      const steady =
+        DEBUG_HANDLES &&
+        (window as { __FCH_STEADY_LIGHTS__?: boolean }).__FCH_STEADY_LIGHTS__ === true;
+      // Flashlights after the views are posed and the camera has moved (the local aim uses it).
+      // The drawer's own array and Map lookups, so nothing is allocated per frame.
+      const drawn = views.values();
+      for (let i = 0; i < drawn.length; i++) {
+        const view = drawn[i]!;
+        const h = held.get(view);
+        if (!h) continue;
+        const yaw = view.root.rotation.y;
+        if (h.id === session.welcome?.entityId) {
+          // The local beam points at what the crosshair is on (20 m out along the view).
+          h.flashlight.on = localFlashlightOn;
+          camera.camera.getWorldDirection(aimPoint);
+          aimPoint.multiplyScalar(20).add(camera.camera.position);
+          aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
+          if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
+            aimFromYawPitch(yaw, input.state.look.pitch, aim);
+        } else {
+          if (DEBUG_HANDLES) h.flashlight.on = !steady;
+          aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
+        }
+        h.flashlight.update(view.root, aim, yaw, dt);
+      }
+      const directed = director?.frame(dt, camera.camera);
+      if (directed) focus = directed;
+      const eye = camera.camera.position;
+      vegetation?.update(eye);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
+      if (lighting && atmosphere && fire && campfire) {
+        fire.radius = atmosphere.look.fire.radius;
+        const lightTime = steady ? 0 : time;
+        lighting.update(atmosphere.look, lightTime, camera.camera.position);
+        campfire.update(lightTime, fire.level, renderer.three.getPixelRatio());
+        atmosphere.setFire(fire.position, fire.radius, fire.level);
+      }
       if (atmosphere) {
-        atmosphere.update(dt, focus ?? { x: 0, z: 0 }, camera.camera.position);
-        atmosphere.render(dt);
+        atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
+        // `?debug=gl&nopost` skips the post stack to bisect a broken frame (#191).
+        if (glDebugFlags().nopost) renderer.render(scene, camera.camera);
+        else atmosphere.render(dt);
       } else {
         renderer.render(scene, camera.camera);
+      }
+      // The first frame compiles the shaders, so after it the game is really running.
+      if (!firstFrameDrawn) {
+        firstFrameDrawn = true;
+        gameLoadMark('first-frame');
       }
     },
     exit() {
@@ -203,19 +530,71 @@ export function createGameScene({
     },
     unload() {
       stopResize();
+      stopRestore();
+      stopRestore = () => {};
+      releaseTexturePixels();
+      director?.unload();
+      director = null;
       closeGame();
       session = null;
-      for (const view of views.values()) view.dispose();
-      views.clear();
-      assets.release(LANTERN);
-      releasePlayerRigs(assets);
+      views.clear((view) => view.dispose());
+      for (const h of held.values()) h.flashlight.dispose();
+      held.clear();
+      campfire?.dispose();
+      campfire = null;
+      lighting?.dispose();
+      lighting = null;
+      fire = null;
+      time = 0;
+      prevButtons = 0;
+      localFlashlightOn = true;
+      if (campfireMapsHeld) releaseCampfireMaps(assets);
+      campfireMapsHeld = false;
+      if (holdsAssets) {
+        assets.release(LANTERN);
+        releasePlayerRigs(assets);
+        holdsAssets = false;
+      }
       rigs = null;
       world?.dispose();
       world = null;
+      sites?.dispose();
+      sites = null;
+      vegetation?.dispose();
+      vegetation = null;
       atmosphere?.dispose();
       atmosphere = null;
       renderer.setDynamicScale(1);
       scene.clear();
     },
   };
+
+  // A lost WebGL context must not break the load (#177). The load runs under a guard: its GPU
+  // steps wait for the context to come back, and it fails with the normal load-error message if
+  // the context does not. A failed load unloads what it built, so Play can try again.
+  const loadSteps = game.load.bind(game);
+  game.load = async (params) => {
+    // End-to-end tests shorten the wait with `__FCH_CONTEXT_TIMEOUT_MS__`.
+    const timeoutMs = DEBUG_HANDLES
+      ? (window as { __FCH_CONTEXT_TIMEOUT_MS__?: number }).__FCH_CONTEXT_TIMEOUT_MS__
+      : undefined;
+    const guard = contextGuard(guardedContext(renderer.three), { timeoutMs });
+    gpu = guard;
+    // The texture pixels are freed after upload (ADR 0025). Listen for a restore from the start,
+    // so the textures the impostor bakes upload during the load get their pixels back too.
+    const canvas = renderer.domElement;
+    impostorsLost = false;
+    canvas.addEventListener('webglcontextrestored', onRestored);
+    stopRestore = () => canvas.removeEventListener('webglcontextrestored', onRestored);
+    try {
+      await loadSteps(params);
+    } catch (error) {
+      game.unload();
+      throw error;
+    } finally {
+      guard.dispose();
+      if (gpu === guard) gpu = null;
+    }
+  };
+  return game;
 }

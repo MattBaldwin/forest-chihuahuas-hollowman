@@ -9,6 +9,7 @@ import { healthInfo, serverVersion } from './health';
 import type { Logger } from './logger';
 import { corsHeadersFor, isOriginAllowed } from './origins';
 import { GameRoom } from './rooms/game-room';
+import { worldgenPool } from './worldgen/pool';
 
 export interface GameServer {
   readonly colyseus: Server;
@@ -49,6 +50,13 @@ export function createGameServer(config: ServerConfig, logger: Logger): GameServ
     ...gameEndpoints(logger.child({ component: 'games' })),
   });
   colyseus.define(GAME_ROOM_NAME, GameRoom);
+  // Sim tick timings, one line per room per minute; warn when a room is over its tick budget.
+  const simLog = logger.child({ component: 'sim' });
+  GameRoom.tickReporter = (report) =>
+    report.overBudget
+      ? simLog.warn(report, 'room tick over budget')
+      : simLog.info(report, 'room tick time');
+  GameRoom.createdReporter = (report) => simLog.info(report, 'room created');
   // Colyseus defaults to `Access-Control-Allow-Origin: *`; only echo allowed origins instead.
   delete (matchMaker.controller.DEFAULT_CORS_HEADERS as Record<string, string>)[
     'Access-Control-Allow-Origin'
@@ -74,6 +82,7 @@ export function createGameServer(config: ServerConfig, logger: Logger): GameServ
         logger.info('shutting down');
         await colyseus.gracefullyShutdown(false);
         if (http.listening) await new Promise<void>((resolve) => http.close(() => resolve()));
+        await worldgenPool.close();
         logger.info('shutdown complete');
       })();
       return stopping;

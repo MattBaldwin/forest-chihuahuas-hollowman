@@ -1,0 +1,283 @@
+{
+  "$comment": "Baseline measured by `pnpm perf:check --write-baseline` (#156): 1920×1080, DPR 1, headless Chromium on SwiftShader; Node sim on the CI runner class.",
+  "measurements": {
+    "sim.tickMeanMs": 0.432,
+    "sim.tickP95Ms": 0.722,
+    "net.snapshotBytesPerSecond": 3952,
+    "LOW.camp.drawCalls": 174,
+    "LOW.camp.triangles": 210422,
+    "LOW.camp.programs": 16,
+    "LOW.camp.textureBytes": 89864176,
+    "LOW.camp.shadowLights": 0,
+    "LOW.ring1.drawCalls": 97,
+    "LOW.ring1.triangles": 179261,
+    "LOW.ring1.programs": 16,
+    "LOW.ring1.textureBytes": 89864176,
+    "LOW.ring1.shadowLights": 0,
+    "LOW.ring2.drawCalls": 105,
+    "LOW.ring2.triangles": 185444,
+    "LOW.ring2.programs": 16,
+    "LOW.ring2.textureBytes": 89864176,
+    "LOW.ring2.shadowLights": 0,
+    "LOW.ring3.drawCalls": 82,
+    "LOW.ring3.triangles": 143391,
+    "LOW.ring3.programs": 16,
+    "LOW.ring3.textureBytes": 89864176,
+    "LOW.ring3.shadowLights": 0,
+    "MEDIUM.camp.drawCalls": 358,
+    "MEDIUM.camp.triangles": 430829,
+    "MEDIUM.camp.programs": 24,
+    "MEDIUM.camp.textureBytes": 334972928,
+    "MEDIUM.camp.shadowLights": 1,
+    "MEDIUM.ring1.drawCalls": 175,
+    "MEDIUM.ring1.triangles": 361904,
+    "MEDIUM.ring1.programs": 24,
+    "MEDIUM.ring1.textureBytes": 334972928,
+    "MEDIUM.ring1.shadowLights": 1,
+    "MEDIUM.ring2.drawCalls": 187,
+    "MEDIUM.ring2.triangles": 401647,
+    "MEDIUM.ring2.programs": 24,
+    "MEDIUM.ring2.textureBytes": 334972928,
+    "MEDIUM.ring2.shadowLights": 1,
+    "MEDIUM.ring3.drawCalls": 167,
+    "MEDIUM.ring3.triangles": 305401,
+    "MEDIUM.ring3.programs": 24,
+    "MEDIUM.ring3.textureBytes": 334972928,
+    "MEDIUM.ring3.shadowLights": 1,
+    "HIGH.camp.drawCalls": 370,
+    "HIGH.camp.triangles": 583482,
+    "HIGH.camp.programs": 24,
+    "HIGH.camp.textureBytes": 360138752,
+    "HIGH.camp.shadowLights": 1,
+    "HIGH.ring1.drawCalls": 184,
+    "HIGH.ring1.triangles": 510944,
+    "HIGH.ring1.programs": 24,
+    "HIGH.ring1.textureBytes": 360138752,
+    "HIGH.ring1.shadowLights": 1,
+    "HIGH.ring2.drawCalls": 187,
+    "HIGH.ring2.triangles": 592640,
+    "HIGH.ring2.programs": 24,
+    "HIGH.ring2.textureBytes": 360138752,
+    "HIGH.ring2.shadowLights": 1,
+    "HIGH.ring3.drawCalls": 173,
+    "HIGH.ring3.triangles": 383651,
+    "HIGH.ring3.programs": 24,
+    "HIGH.ring3.textureBytes": 360138752,
+    "HIGH.ring3.shadowLights": 1,
+    "ULTRA.camp.drawCalls": 386,
+    "ULTRA.camp.triangles": 794703,
+    "ULTRA.camp.programs": 24,
+    "ULTRA.camp.textureBytes": 460802048,
+    "ULTRA.camp.shadowLights": 1,
+    "ULTRA.ring1.drawCalls": 190,
+    "ULTRA.ring1.triangles": 748267,
+    "ULTRA.ring1.programs": 24,
+    "ULTRA.ring1.textureBytes": 460802048,
+    "ULTRA.ring1.shadowLights": 1,
+    "ULTRA.ring2.drawCalls": 191,
+    "ULTRA.ring2.triangles": 885616,
+    "ULTRA.ring2.programs": 24,
+    "ULTRA.ring2.textureBytes": 460802048,
+    "ULTRA.ring2.shadowLights": 1,
+    "ULTRA.ring3.drawCalls": 180,
+    "ULTRA.ring3.triangles": 535059,
+    "ULTRA.ring3.programs": 24,
+    "ULTRA.ring3.textureBytes": 460802048,
+    "ULTRA.ring3.shadowLights": 1,
+    "load.firstPlayableBytes": 3983257
+  },
+  "sim": {
+    "players": 10,
+    "chihuahuas": 0,
+    "warmupTicks": 200,
+    "ticks": 1200,
+    "tickMs": {
+      "mean": 0.432,
+      "p50": 0.405,
+      "p95": 0.722,
+      "max": 1.193
+    },
+    "systems": {
+      "input": 0.002,
+      "player-movement": 0.008,
+      "character-motor": 0.363,
+      "physics-step": 0.059
+    },
+    "worldgenMs": 731
+  },
+  "net": {
+    "players": 10,
+    "chihuahuas": 40,
+    "chihuahuaMotion": "wander",
+    "rttMs": 150,
+    "ticks": 1200,
+    "snapshotBytes": {
+      "mean": 193.3,
+      "p95": 255,
+      "max": 761
+    },
+    "rosterBytesPerSecond": 0,
+    "joinBytes": {
+      "keyframe": 725,
+      "roster": 3389,
+      "motion": 86
+    },
+    "resyncsPerSecond": 1,
+    "motionBytesPerSecond": 86,
+    "resyncBytes": 23,
+    "bytesPerSecond": 3952,
+    "kbps": 31.6,
+    "fullSnapshotMsgpackBytes": 5068
+  },
+  "netOrbit": {
+    "players": 10,
+    "chihuahuas": 40,
+    "chihuahuaMotion": "orbit",
+    "rttMs": 150,
+    "ticks": 1200,
+    "snapshotBytes": {
+      "mean": 170.4,
+      "p95": 238,
+      "max": 777
+    },
+    "rosterBytesPerSecond": 0,
+    "joinBytes": {
+      "keyframe": 743,
+      "roster": 3389,
+      "motion": 86
+    },
+    "resyncsPerSecond": 1,
+    "motionBytesPerSecond": 86,
+    "resyncBytes": 23,
+    "bytesPerSecond": 3493,
+    "kbps": 27.9,
+    "fullSnapshotMsgpackBytes": 5068
+  },
+  "firstPlayable": {
+    "total": 3983257,
+    "raw": 8053938,
+    "largest": [
+      {
+        "url": "/assets/rapier_wasm3d_bg-C6GCbKVJ.wasm",
+        "bytes": 1175669,
+        "gzipped": true
+      },
+      {
+        "url": "/assets/core/models/player-animations.glb",
+        "bytes": 558292,
+        "gzipped": false
+      },
+      {
+        "url": "/assets/index-Bzo1dHRD.js",
+        "bytes": 406954,
+        "gzipped": true
+      },
+      {
+        "url": "/assets/core/models/lantern.glb",
+        "bytes": 385036,
+        "gzipped": false
+      },
+      {
+        "url": "/assets/core/models/player-female.glb",
+        "bytes": 380480,
+        "gzipped": false
+      },
+      {
+        "url": "/assets/core/models/player-male.glb",
+        "bytes": 378864,
+        "gzipped": false
+      },
+      {
+        "url": "/assets/basis_transcoder-VXdx5NbI.wasm",
+        "bytes": 247535,
+        "gzipped": true
+      },
+      {
+        "url": "/assets/sim.worker-Blw_3dqW.js",
+        "bytes": 114625,
+        "gzipped": true
+      },
+      {
+        "url": "/assets/world.worker-KBmomgxo.js",
+        "bytes": 88650,
+        "gzipped": true
+      },
+      {
+        "url": "/assets/im-fell-english-latin-400-normal-BhowGHCQ.woff2",
+        "bytes": 59880,
+        "gzipped": false
+      }
+    ]
+  },
+  "pathCpu": {
+    "version": 1,
+    "kind": "path",
+    "preset": "MEDIUM",
+    "seed": "test-scene",
+    "durationS": 59,
+    "frames": 118,
+    "env": {
+      "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.88 Safari/537.36",
+      "viewport": {
+        "width": 1920,
+        "height": 1080,
+        "devicePixelRatio": 1
+      },
+      "drawingBuffer": {
+        "width": 1152,
+        "height": 648
+      },
+      "gpuTimer": false,
+      "dynamicResolution": true
+    },
+    "cpuMs": {
+      "sim": 0.63,
+      "scene": 1.71,
+      "render": 3.35,
+      "ui": 0,
+      "total": 5.68
+    },
+    "drawCalls": {
+      "p50": 158,
+      "max": 823
+    },
+    "triangles": {
+      "p50": 300756,
+      "max": 502346
+    },
+    "programs": 25,
+    "textureMB": 266.4,
+    "heapMB": 9.5,
+    "simTickMs": {
+      "mean": 0.56,
+      "p95": 0.7
+    },
+    "netKBps": {
+      "down": 134.66,
+      "up": 3.03
+    },
+    "standIns": true,
+    "verdict": {
+      "drawCalls": "over",
+      "triangles": "ok",
+      "programs": "ok",
+      "textureMemory": "over"
+    },
+    "load": {
+      "phases": {
+        "load-start": 0,
+        "connected": 1245,
+        "sim-ready": 1245,
+        "worldgen": 1726,
+        "scenery": 2151,
+        "assets": 2188,
+        "loaded": 2232,
+        "first-frame": 2822
+      },
+      "longestTaskMs": 2315,
+      "tasksOver100": 1
+    },
+    "ciNote": "CI renders on SwiftShader (a CPU GPU): frame and GPU times are omitted."
+  }
+}
