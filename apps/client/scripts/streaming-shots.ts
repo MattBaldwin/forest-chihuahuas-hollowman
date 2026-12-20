@@ -31,7 +31,7 @@ const SHOTS: Record<string, number> = {
 const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
-for (const quality of ['medium', 'high']) {
+for (const quality of ['medium']) {
   for (const [name, t] of Object.entries(SHOTS)) {
     const context = await browser.newContext({
       viewport: { width: 1600, height: 900 },
@@ -46,10 +46,14 @@ for (const quality of ['medium', 'high']) {
       null,
       { timeout: 180_000 },
     );
-    // A few frames at the pinned pose (the software GPU is slow at 3200×1800).
-    await page.waitForTimeout(6000);
+    // Three frames at the pinned pose: rings stream on the first. As a string, so the bundler's
+    // helpers are not needed in the page.
+    await page.evaluate(
+      'new Promise((done) => { let n = 0; const f = () => (++n < 3 ? requestAnimationFrame(f) : done()); requestAnimationFrame(f); })',
+    );
     const file = join(out, `${quality}-${name}${suffix}.png`);
-    await page.screenshot({ path: file });
+    // The software GPU takes about 5 s a frame at 3200×1800, and a screenshot waits for one.
+    await page.screenshot({ path: file, timeout: 180_000 });
     console.log(`wrote ${file}`);
     await context.close();
   }

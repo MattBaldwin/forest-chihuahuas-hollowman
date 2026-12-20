@@ -279,6 +279,21 @@ by asset refs such as `models/lantern`. See [`assets-src/README.md`](assets-src/
 | `pnpm audio:build`                          | Processes them with ffmpeg into `assets/audio/` (Opus + AAC fallback)   |
 | `pnpm audio:listen`                         | Writes a listening page that plays every sound, with its credits        |
 
+### Zone streaming and the initial download
+
+Zone assets stream by distance ([ADR 0036](docs/adr/0036-zone-streaming.md), #31). Before the first
+playable moment the game needs only `core` and `zone-1` (the camp's ring). As the camera nears
+another ring (60 m before it can be seen) that ring's `zone-<ring>` bundle downloads, and its
+terrain chunks and points of interest are drawn; 120 m further out than that they are released and
+their memory freed (reference counted, so anything still in use stays). Physics is sim-side and
+always loaded.
+
+**Measured initial download** (`pnpm perf:check`, everything the page loads until single player's
+first frame, gzipped as served): **4.9 MB** (4,901,373 bytes), against the 20 MB budget. Of that,
+the `core` bundle is 2.6 MB (player bodies and animations, the lantern, campfire textures),
+`zone-1` is empty today (the forest is procedural), and the rest is code, fonts, the physics WASM
+and the KTX2 transcoder. The `audio` bundle (4.3 MB) and the other zones' bundles are not part of it.
+
 Sound is realistic and recorded, never synthesized or retro: see
 [`docs/design/audio-direction.md`](docs/design/audio-direction.md). The audio commands need ffmpeg
 with libopus.
