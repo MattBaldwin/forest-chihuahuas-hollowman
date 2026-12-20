@@ -141,3 +141,23 @@ only (see `docs/adr/0017-equipment-and-stats.md`).
   water must stay below 0.9 m and deep water above it (`DEEP_WATER_DEPTH` in `@fch/worldgen`).
 - `enemy-table`: weighted `entries` of `enemy` refs. The zone tables start empty; each enemy
   issue adds its entries.
+
+## Vegetation, points of interest and landmarks
+
+- `zone.vegetation`: tree, rock and foliage densities (per hectare), weighted `trees` (species
+  refs) and `groundCover` (cover refs), and leaf litter amount and colour. `zone.poiDensity` is
+  points of interest per km².
+- `tree-species`: `kind` (`CONIFER`, `HARDWOOD`, `SNAG`), crown `form` (it sets the silhouette),
+  height, trunk radius, colours, `leafRetention` (late autumn: hardwoods hold at most 35%),
+  `wetland` weighting and `perches` (positions as fractions of the tree, with tags such as
+  `crow`). The collection needs at least three conifers, three hardwoods and one snag.
+- `ground-cover`: rocks and undergrowth (`STONE`, `BOULDER`, `FERN`, `GRASS`, `SHRUB`,
+  `LEAF_PILE`, `BRANCH`); a `blocker` makes it collide.
+- `poi`: a point of interest kind: eligible zones, weight, `minPerRing`, footprint `radius`,
+  `minSpacing` between sites of the same kind, setting (`DRY` or `WATERSIDE`), and `parts`: the
+  part group and how many parts per slot (`SHELTER`, `BELONGINGS`, `OCCUPANT`, `LORE`, `LOOT`,
+  `SCARE`). `uniqueVariants` stops a world repeating the same assembly (hollowed campsites).
+- `poi-part`: one modular part in one or more `groups`, for one slot, with optional ring limits,
+  a placeholder (primitive shapes) or `model`, a `blocker`, `hooks`, lore `text` and loot rolls.
+- `landmark`: a one-off set-piece in a radial `band` of its zone's ring, with a placeholder or
+  `setPiece` model. `worldContent(registry)` gathers everything `@fch/worldgen` needs.

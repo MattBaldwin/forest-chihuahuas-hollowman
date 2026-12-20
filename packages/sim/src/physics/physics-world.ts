@@ -2,10 +2,32 @@ import type {
   Collider,
   KinematicCharacterController,
   RigidBody,
+  Shape,
   World,
 } from '@dimforge/rapier3d-compat';
 import { requireRapier } from './rapier';
-import type { HeightfieldData, StaticPrimitive, StaticWorldData } from './static-world';
+import type {
+  HeightfieldData,
+  PrimitiveShape,
+  StaticPrimitive,
+  StaticWorldData,
+} from './static-world';
+
+/** Static primitives are grouped into one compound collider per square this wide (metres). */
+export const STATIC_CHUNK = 128;
+
+function primitiveShape(R: ReturnType<typeof requireRapier>, s: PrimitiveShape): Shape {
+  switch (s.type) {
+    case 'BOX':
+      return new R.Cuboid(s.halfExtents.x, s.halfExtents.y, s.halfExtents.z);
+    case 'SPHERE':
+      return new R.Ball(s.radius);
+    case 'CAPSULE':
+      return new R.Capsule(s.halfHeight, s.radius);
+    case 'CYLINDER':
+      return new R.Cylinder(s.halfHeight, s.radius);
+  }
+}
 
 /** Tunables for the kinematic character controller. Values are agent-chosen starting points. */
 export interface CharacterConfig {
@@ -78,7 +100,38 @@ export class PhysicsWorld {
 
   addStaticWorld(data: StaticWorldData): void {
     for (const hf of data.heightfields ?? []) this.addHeightfield(hf);
-    for (const p of data.primitives ?? []) this.addPrimitive(p);
+    this.addPrimitives(data.primitives ?? []);
+  }
+
+  /**
+   * Add many static primitives as one compound collider per `STATIC_CHUNK` square of the world.
+   * Rapier's `step()` costs time per collider even for static ones (≈3 ms for a forest's 23k
+   * trunks), so a forest of separate colliders would slow every tick on the server and every
+   * prediction replay on the client. A compound keeps each primitive's exact shape, so
+   * collisions and ray hits are unchanged, and it finds the parts near a query through its own
+   * tree. Grouping follows the input order, so every engine builds the same colliders.
+   */
+  addPrimitives(primitives: readonly StaticPrimitive[]): void {
+    const R = requireRapier();
+    const chunks = new Map<string, StaticPrimitive[]>();
+    for (const p of primitives) {
+      const key = `${Math.floor(p.position.x / STATIC_CHUNK)},${Math.floor(p.position.z / STATIC_CHUNK)}`;
+      const list = chunks.get(key);
+      if (list) list.push(p);
+      else chunks.set(key, [p]);
+    }
+    for (const list of chunks.values()) {
+      if (list.length === 1) {
+        this.addPrimitive(list[0]!);
+        continue;
+      }
+      // Parts sit at their absolute positions (the compound at the origin), so every part lands
+      // on exactly the same float coordinates as a separate collider would.
+      const shapes = list.map((p) => primitiveShape(R, p.shape));
+      const positions = list.map((p) => ({ x: p.position.x, y: p.position.y, z: p.position.z }));
+      const rotations = list.map((p) => p.rotation ?? { x: 0, y: 0, z: 0, w: 1 });
+      this.world.createCollider(R.ColliderDesc.compound(shapes, positions, rotations));
+    }
   }
 
   addHeightfield(hf: HeightfieldData): Collider {

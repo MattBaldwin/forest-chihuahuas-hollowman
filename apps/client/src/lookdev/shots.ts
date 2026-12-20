@@ -30,6 +30,12 @@ export const SHOTS = {
     flashlight: false,
     camera: { position: [-2.3, 2.2, -6.9], target: [-3.2, 1.95, -9.6] },
   },
+  /** The treeline around the camp: the mixed late-autumn forest (conifers, bare hardwoods, snags). */
+  forest: {
+    player: { x: 2.4, z: 1.2, yaw: 1.1, pitch: -0.05 },
+    flashlight: false,
+    camera: { position: [3, 1.9, 7.5], target: [-6, 5.5, -28] },
+  },
   /** The held flashlight from the side, close up: hand, flashlight and the beam leaving the lens. */
   heldClose: {
     player: { x: 3.0, z: 5.5, yaw: Math.PI + 0.5, pitch: -0.05 },

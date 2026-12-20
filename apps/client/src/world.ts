@@ -1,4 +1,4 @@
-import { ZoneType, type ZoneDef } from '@fch/content';
+import { ZoneType, worldContent, type ZoneDef } from '@fch/content';
 import { generateWorld, type WorldData } from '@fch/worldgen';
 import { gameContent } from './content';
 
@@ -16,6 +16,6 @@ export function zones(): ZoneDef[] {
  * worker and the game scene share one generation.
  */
 export function worldForSeed(seed: string): WorldData {
-  if (last?.seed !== seed) last = generateWorld({ seed, zones: zones() });
+  if (last?.seed !== seed) last = generateWorld({ seed, ...worldContent(gameContent()) });
   return last;
 }
