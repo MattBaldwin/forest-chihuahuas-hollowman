@@ -131,25 +131,28 @@ export interface OrientationLayout {
 
 /**
  * Agent's choice (#219), per orientation. Every target is at least 48 px (the 44 pt minimum
- * plus margin) in portrait and 50 px in landscape. Portrait keeps every button within one thumb's arc of the bottom-right corner.
+ * plus margin) in portrait and 50 px in landscape. Landscape is primary.
  */
 export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
   PORTRAIT: {
-    stickMaxX: 0.5,
+    // Playable, not tuned (landscape is primary). The stick zone stops at 42% of the width,
+    // and the buttons stack in two staggered columns above Attack, so a stick started
+    // anywhere in its zone keeps clear of every button.
+    stickMaxX: 0.42,
     stickMinY: 0.4,
     stickHome: { left: 84, bottom: 100 },
     stickInset: 64,
     stickRadius: 56,
     buttons: [
-      { id: 'attack', anchor: true, right: 70, bottom: 96, size: 84 },
-      { id: 'jump', angle: 95, radius: 94, size: 56 },
-      { id: 'dodge', angle: 140, radius: 94, size: 56 },
-      { id: 'interact', angle: 186, radius: 100, size: 64 },
-      { id: 'block', angle: 98, radius: 162, size: 52 },
-      { id: 'crouch', angle: 126, radius: 160, size: 52 },
-      { id: 'flashlight', angle: 154, radius: 160, size: 52 },
+      { id: 'attack', anchor: true, right: 70, bottom: 90, size: 84 },
+      { id: 'dodge', angle: 127, radius: 96, size: 52 },
+      { id: 'jump', angle: 87, radius: 100, size: 52 },
+      { id: 'interact', angle: 113, radius: 152, size: 60 },
+      { id: 'crouch', angle: 88, radius: 164, size: 52 },
+      { id: 'block', angle: 106, radius: 212, size: 52 },
+      { id: 'flashlight', angle: 88, radius: 228, size: 52 },
     ],
-    comms: { bottom: 312, right: 0 },
+    comms: { bottom: 356, right: 0 },
   },
   // The primary layout (owner decision on #219: landscape-first).
   LANDSCAPE: {

@@ -417,6 +417,31 @@ describe('touch layout (#219)', () => {
     }
   });
 
+  it('a stick started anywhere in its zone keeps clear of every button', () => {
+    // The stick's base is centred where the thumb lands (after the clamp). Its worst case is a
+    // landing on the zone's inner edge, at any height in the zone.
+    const GAP = 8;
+    for (const orientation of ['PORTRAIT', 'LANDSCAPE'] as const) {
+      const layout = TOUCH_LAYOUTS[orientation];
+      const vp = IPHONE_13[orientation];
+      const edge = { x: 0, y: 0 };
+      for (const mirror of [false, true]) {
+        const split = vp.width * layout.stickMaxX;
+        const innerX = mirror ? vp.width - split : split;
+        for (let y = vp.height * layout.stickMinY; y <= vp.height; y += 4) {
+          clampStick(layout, vp, innerX, y, edge);
+          for (const b of placeButtons(layout, vp, mirror)) {
+            const d = Math.hypot(b.x - edge.x, b.y - edge.y) - b.size / 2 - layout.stickRadius;
+            expect(
+              d,
+              `${orientation} ${mirror ? 'mirrored ' : ''}${b.def.id}`,
+            ).toBeGreaterThanOrEqual(GAP);
+          }
+        }
+      }
+    }
+  });
+
   it('mirrors for left-handed players', () => {
     const vp = IPHONE_13.PORTRAIT;
     const right = placeButtons(TOUCH_LAYOUTS.PORTRAIT, vp, false);

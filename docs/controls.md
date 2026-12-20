@@ -70,8 +70,8 @@ learns one layout:
   - The chat and ping dock (multiplayer) sits to the left of the arc.
 - **Portrait.**
   - The stick spawns in the lower half of the left side.
-  - The buttons sit on two arcs around the attack button in the bottom-right corner, all within one thumb's reach.
-  - The chat and ping dock sits above the arcs.
+  - The other buttons sit in two staggered columns above the attack button in the bottom-right corner. The stick only starts in the left 42% of the screen, so its base never covers a button.
+  - The chat and ping dock sits above the columns.
 - **Safe areas.**
   - Everything stays inside the safe area: the notch or Dynamic Island on either side in landscape, the status bar in portrait, and the home indicator.
   - Every button is at least 48 pt (50 pt in landscape).
