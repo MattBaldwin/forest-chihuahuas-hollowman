@@ -7,7 +7,7 @@ import type { InventoryChangeReason, InventoryState } from './inventory';
 import type { LobbyMessage } from './lobby';
 import type { Appearance } from './appearance';
 import type { VisibleEquipment } from './equipment';
-import type { EntityId, EntityState, WorldSnapshot } from './snapshot';
+import type { EntityId, EntityState, LightState, WorldSnapshot } from './snapshot';
 import type { GameMode, Phase } from './constants';
 import type { ProgressionState, XpSource } from './progression';
 
@@ -184,6 +184,8 @@ export interface RosterEntry {
   appearance: Appearance;
   /** Item ids in the visible equipment slots; omitted when nothing visible is equipped. */
   equipment?: VisibleEquipment;
+  /** The light the player carries (#32); omitted when they carry none. */
+  light?: LightState;
 }
 
 /**
@@ -307,7 +309,25 @@ export interface SimEventPayloads {
   };
   /** A player reached a new level (#43): public, for everyone's level-up flourish. */
   PLAYER_LEVELED_UP: { entityId: EntityId; playerId: string; level: number };
+  /**
+   * An entity's light changed (#32): switched, ran out or was refilled. Carries its charge
+   * and drain so a HUD counts down between events (`charge - drainPerSecond × elapsed` while on).
+   * `chargeMax` is 0 for a light that never runs out. Private: `audience` is the holder.
+   */
+  LIGHT_CHANGED: {
+    entityId: EntityId;
+    sourceId: string;
+    reason: LightChangeReason;
+    on: boolean;
+    charge: number;
+    chargeMax: number;
+    drainPerSecond: number;
+  };
 }
+
+/** Why a light changed (`LIGHT_CHANGED`). `SYNC` is a full resend, not a change. */
+export const LIGHT_CHANGE_REASONS = ['TOGGLED', 'EMPTY', 'REFILLED', 'SYNC'] as const;
+export type LightChangeReason = (typeof LIGHT_CHANGE_REASONS)[number];
 export type SimEventType = keyof SimEventPayloads;
 export type SimEvent = {
   [K in SimEventType]: {

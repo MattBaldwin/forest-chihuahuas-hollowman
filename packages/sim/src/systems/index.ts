@@ -7,6 +7,7 @@ import { characterMotorSystem, physicsStepSystem } from './character-motor';
 import { combatControlSystem } from './combat-control';
 import { combatHitsSystem } from './combat-hits';
 import { inputSystem } from './input';
+import { lightSystem } from './light';
 import { phaseClockSystem } from './phase-clock';
 import { playerMovementSystem } from './player-movement';
 import type { SystemDef } from './types';
@@ -21,6 +22,7 @@ export const SYSTEMS: readonly SystemDef[] = [
   combatHitsSystem,
   phaseClockSystem,
   xpAwardsSystem,
+  lightSystem,
 ];
 
 /**

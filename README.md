@@ -150,6 +150,11 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | I                 | Open or close the inventory                       |
 | Esc               | Release the pointer                               |
 
+The flashlight runs on batteries: switched on, one battery lasts about 400 seconds, and an empty
+flashlight goes off until you **use** a Flashlight Battery from the pack and switch it on again.
+The sim decides who stands in light (the night XP bonus reads it); your own beam lights what you
+point it at, not you.
+
 ### Inventory and equipment
 
 **I** (or the **Inventory** button, top right) opens the pack and the eight equipment slots.

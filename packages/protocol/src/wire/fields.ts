@@ -221,6 +221,7 @@ export const snapshotFields = () =>
       displayName: 'roster',
       appearance: 'roster',
       equipment: 'roster',
+      light: 'roster',
       pitch: 'wire',
       grounded: 'wire',
       movement: 'wire',
@@ -295,6 +296,7 @@ export interface PlayerIdentity {
   displayName: string;
   appearance: NonNullable<EntityState['player']>['appearance'];
   equipment?: NonNullable<EntityState['player']>['equipment'];
+  light?: NonNullable<EntityState['player']>['light'];
 }
 
 /**
@@ -334,6 +336,7 @@ export function fromWire(w: WireEntity, identity: PlayerIdentity | undefined): E
       state.player.stamina = dequant(q[F.STAMINA] as number, QUANTA.STAMINA);
     }
     if (identity?.equipment) state.player.equipment = identity.equipment;
+    if (identity?.light) state.player.light = identity.light;
   }
   if (w.shape & SHAPE.ITEM) {
     state.item = { itemId: w.itemId, count: q[F.ITEM_COUNT] as number };
