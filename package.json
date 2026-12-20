@@ -19,6 +19,7 @@
     "format": "prettier --write .",
     "content:validate": "pnpm --filter @fch/content content:validate",
     "content:index": "pnpm --filter @fch/content content:index",
+    "content:docs": "pnpm --filter @fch/content content:docs",
     "assets:fetch": "pnpm --filter @fch/tools-optimize-assets fetch-sources",
     "assets:compose-players": "pnpm --filter @fch/tools-optimize-assets compose-players",
     "assets:optimize": "pnpm --filter @fch/tools-optimize-assets optimize",

@@ -129,6 +129,25 @@ How each item `stats` value reaches the wearer (summed like `ARMOR`, the highest
 `LIGHT_RADIUS`, or from the main hand like `DAMAGE`) is a rule in `@fch/sim`, so new gear is data
 only (see `docs/adr/0017-equipment-and-stats.md`).
 
+## Chihuahuas
+
+`chihuahua` (`src/types/chihuahua.ts`) is one definition per type, in
+`src/defs/chihuahua/<name>.ts` (see `docs/adr/0032-chihuahua-content.md`). Each has a name,
+description, `rarity`, `role` (`GUARDIAN`, `STRIKER`, `WARDEN`, `SCOUT`, `KEEPER`), `baseStats`,
+a `passive` (a name and a list of item-style `StatModifier`s applied to the owner), an `ability`,
+a `campJob`, `craftingUnlocks`, `equipmentSlots` (1–3, by rarity), `spawn` rules (zone, weight,
+phases, conditions, optional flag), `recruitment` methods (`OFFERING`, `TRIAL`, `PURIFY`),
+grouped `dialogue` and a `model`.
+
+- Dialogue lines must be ALL CAPS and at most 48 characters, in every translation; anything
+  else fails validation.
+- `ability`, `campJob` and `craftingUnlocks` are pending references: format-checked IDs of
+  types later issues add (`ability`, `camp-job`, `recipe`). Once a type exists, every ID the
+  roster names must be defined (`danglingPendingRefs`, checked in tests).
+- The collection rule needs at least two types per rarity and per role.
+- After adding or changing a chihuahua, run `pnpm content:index` and `pnpm content:docs`, which
+  regenerates `docs/design/chihuahuas.md` (tests fail while it is stale).
+
 ## Zones and enemy tables
 
 - `zone`: one per concentric ring around the camp (`ring` 1..N, `innerRadius`..`outerRadius`

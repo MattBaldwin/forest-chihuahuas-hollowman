@@ -1,4 +1,5 @@
 /** `pnpm content:validate`: validate every definition and cross-reference; exit 1 on any problem. */
+import { isChihuahuaDocsCurrent } from '../../scripts/chihuahua-docs';
 import { isIndexCurrent } from '../../scripts/content-index';
 import { CONTENT_DEFS, CONTENT_TYPES } from '../generated/content-index';
 import { validateGameContent } from '../game-content';
@@ -10,6 +11,10 @@ if (!isIndexCurrent()) {
   failed = true;
 }
 const issues = validateGameContent();
+if (!issues.length && !isChihuahuaDocsCurrent()) {
+  console.error('docs/design/chihuahuas.md is stale. Run `pnpm content:docs`.');
+  failed = true;
+}
 for (const issue of issues) console.error(formatIssue(issue));
 if (issues.length) failed = true;
 
