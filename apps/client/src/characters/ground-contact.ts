@@ -1,3 +1,4 @@
+import type { Footprint } from '../engine/contact-shadows';
 import { Matrix4, type Object3D, PropertyBinding, type SkinnedMesh, Vector3 } from 'three';
 
 /**
@@ -103,6 +104,9 @@ export const GROUND_RATE = 30;
 /** Ground under a point, in world metres; `null` means flat at the character's own height. */
 export type GroundAt = ((x: number, z: number) => number) | null;
 
+/** The smallest footprint radius (metres): feet together still cast a body-wide shadow. */
+const FOOTPRINT_MIN_RADIUS = 0.22;
+
 /** One character's ground contact. */
 export class GroundContact {
   /** The model's current vertical offset (metres). */
@@ -166,6 +170,49 @@ export class GroundContact {
       }
     }
     return gap;
+  }
+
+  /**
+   * Where the feet stand, as posed now, for the contact shadow: the soles' centre, the ground
+   * there, the soles' spread and the lowest sole's height above the ground.
+   */
+  footprint(model: Object3D, groundAt: GroundAt, out: Footprint): Footprint {
+    if (!model.parent) {
+      out.height = Infinity;
+      return out;
+    }
+    this.worldOf(model.parent, this.m);
+    this.base.setFromMatrixPosition(this.m);
+    let n = 0;
+    let cx = 0;
+    let cz = 0;
+    let low = Infinity;
+    for (let f = 0; f < this.feet.length; f++) {
+      this.worldOf(this.feet[f]!, this.m);
+      for (const point of this.points[f]!) {
+        const p = this.p.copy(point).applyMatrix4(this.m);
+        const ground = groundAt ? groundAt(p.x, p.z) : this.base.y;
+        low = Math.min(low, p.y - ground);
+        cx += p.x;
+        cz += p.z;
+        n++;
+      }
+    }
+    out.x = cx / n;
+    out.z = cz / n;
+    // The soles' spread round their centre: the second pass re-reads them (four points).
+    let r = 0;
+    for (let f = 0; f < this.feet.length; f++) {
+      this.worldOf(this.feet[f]!, this.m);
+      for (const point of this.points[f]!) {
+        const p = this.p.copy(point).applyMatrix4(this.m);
+        r = Math.max(r, Math.hypot(p.x - out.x, p.z - out.z));
+      }
+    }
+    out.radius = Math.max(FOOTPRINT_MIN_RADIUS, r);
+    out.ground = groundAt ? groundAt(out.x, out.z) : this.base.y;
+    out.height = low;
+    return out;
   }
 
   /**

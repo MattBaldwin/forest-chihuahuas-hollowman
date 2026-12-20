@@ -75,6 +75,19 @@ Root causes, measured on the real GLBs in Node (`tests/fixtures/real-rig.ts`) an
 8. **No mouse and keyboard hints on a touch screen.** On desktop the bar wraps instead of
    overflowing.
 
+9. **A contact shadow under every character** (`engine/contact-shadows.ts`, supervisor review).
+   On an overcast day no visible light casts shadows, so feet with their soles on the terrain
+   still looked as if they hovered.
+   - One pooled `InstancedMesh` with one shared material draws a soft blob per caster: one draw
+     call, and one shader program compiled at warm-up.
+   - The blob is sized from the caster's footprint (`CharacterView.footprint`, from the soles).
+   - It fades and widens with the caster's height above the ground, so a jump reads as a jump,
+     and fades out with camera distance into the fog.
+   - It darkens what is already drawn (`dst × (1 − src)`, alpha untouched), so it takes on the
+     ground's own light and fog.
+   - It needs no shadow maps and runs on every preset, software Low included. Anything with a
+     footprint can use it (players, remote players, bots, and later creatures).
+
 ## Consequences
 
 - Any new post-mixer layer can write bones freely. A layer that needs last frame's result must

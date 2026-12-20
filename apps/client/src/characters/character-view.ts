@@ -29,6 +29,7 @@ import { applyAppearance } from './appearance';
 import type { CharacterRig } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
+import type { Footprint } from '../engine/contact-shadows';
 
 /**
  * Clips for a rig, resolved once per loaded GLB and shared by every character
@@ -236,6 +237,15 @@ export class CharacterView {
       p.set(a[k]!, a[k + 1]!, a[k + 2]!);
       q.set(a[k + 3]!, a[k + 4]!, a[k + 5]!, a[k + 6]!);
     }
+  }
+
+  /** Where the feet stand now, for the contact shadow (`height` Infinity for a rig without feet). */
+  footprint(out: Footprint): Footprint {
+    if (!this.contact) {
+      out.height = Number.POSITIVE_INFINITY;
+      return out;
+    }
+    return this.contact.footprint(this.model, this.groundAt, out);
   }
 
   /** The model's ground-contact offset this frame (metres; for tests and debugging). */
