@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { LobbyState } from '@fch/protocol';
 import { DEFAULT_LOBBY_SETTINGS } from '@fch/protocol';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetGameState } from '../src/state/game-store';
 import { LobbyView } from '../src/ui/screens/LobbyScreen';
 import { joinLink } from '../src/ui/screens/lobby-labels';
@@ -63,6 +63,18 @@ describe('UI', () => {
     expect(render(createAppStore({ scene: 'BUILDER' }))).toContain('Character');
     expect(render(createAppStore({ scene: 'ENDING' }))).toContain('Dawn');
     expect(render(createAppStore({ loading: true }))).toBe('');
+  });
+
+  it('shows no mouse and keyboard hint on a touch screen (#198)', () => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(pointer: coarse)' }));
+    try {
+      const html = render(createAppStore({ scene: 'GAME' }));
+      expect(html).toContain('game-hud');
+      expect(html).not.toContain('data-testid="lock-hint"');
+      expect(html).not.toMatch(/mouse|click/i);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

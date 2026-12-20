@@ -11,6 +11,7 @@
  * `?camera=x,y,z,tx,ty,tz` places a free camera.
  * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
  * `?skins=fire|moon` adds the skin-tone lineup (#136) by the fire or in the moonlight.
+ * `?lineup=front|side|poses` adds the proportions and pose sheet (#198).
  * `?body=masculine|feminine` picks the player's body frame (default: the default appearance's).
  * `?hair=`, `?other=`, `?otherAt=` and `?standins=0` set up a gameplay-distance pair of players
  * (see `gameplay-pair.ts`).
@@ -40,6 +41,7 @@ import { PlayerInput } from '../input/player-input';
 import { DEFAULT_SETTINGS } from '../state/app-store';
 import { type LookdevShot, orbitPoint, shotFromSearch, SHOTS } from './shots';
 import { addSkinLineup, skinLineupFromSearch } from './skin-lineup';
+import { addPoseLineup, poseLineupFromSearch } from './pose-lineup';
 import {
   createChihuahua,
   createDeadfall,
@@ -153,6 +155,7 @@ export async function createLookdevWorld(
 
   const rigs = await loadPlayerRigs(assets);
   const player = new PlayerView(rigs);
+  player.groundAt = groundHeight;
   const appearance = {
     ...DEFAULT_SETTINGS.appearance,
     bodyFrame: bodyFrameFromSearch(location.search) ?? DEFAULT_SETTINGS.appearance.bodyFrame,
@@ -160,6 +163,7 @@ export async function createLookdevWorld(
   if (pair.hair) appearance.hair = { ...appearance.hair, style: pair.hair };
   player.setAppearance(appearance);
   const otherView = pair.other ? new PlayerView(rigs) : null;
+  if (otherView) otherView.groundAt = groundHeight;
   otherView?.setAppearance(otherAppearance(appearance, pair.other ?? 'SHORT'));
   for (const view of [player, otherView]) {
     if (!view) continue;
@@ -333,6 +337,20 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
     // Lit by the fire or the moon alone.
     flashlight.on = false;
     controls.freeCamera = await addSkinLineup(world.scene, renderer.three, skins);
+  }
+
+  const lineup = poseLineupFromSearch(location.search);
+  if (lineup) {
+    // The sheet only: the walking stand-in steps out of frame, its light off.
+    flashlight.on = false;
+    controls.pos.x = 40;
+    controls.pos.z = 40;
+    controls.freeCamera = await addPoseLineup(
+      world.scene,
+      renderer.three,
+      lineup,
+      bodyFrameFromSearch(location.search) ?? 'MASCULINE',
+    );
   }
 
   let panel: Awaited<ReturnType<typeof createTweakPanel>> | null = null;

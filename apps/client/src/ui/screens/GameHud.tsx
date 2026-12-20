@@ -1,5 +1,6 @@
 import { MAX_PLAYERS } from '@fch/protocol';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { touchPrimary } from '../../engine/touch';
 import { useApp } from '../app-context';
 import { selectPlayerCount, useGameState } from '../../state/game-store';
 import { useViewState } from '../../state/view-store';
@@ -22,6 +23,8 @@ export function GameHud() {
   const aiming = useViewState((s) => s.aiming);
   const locked = useViewState((s) => s.pointerLocked);
   const inventoryOpen = useViewState((s) => s.inventoryOpen);
+  // The hints are for a mouse and keyboard; a phone has neither (and no touch controls in v1).
+  const [touch] = useState(touchPrimary);
   useInventoryKey();
   return (
     <div data-testid="game-hud" style={{ position: 'absolute', inset: 0 }}>
@@ -45,7 +48,7 @@ export function GameHud() {
           Connection lost · Reconnecting…
         </div>
       )}
-      {!locked && !inventoryOpen && (
+      {!locked && !inventoryOpen && !touch && (
         <div data-testid="lock-hint" className={styles.hint}>
           Click to look around · Right mouse to aim · V to swap shoulder · I for inventory
         </div>

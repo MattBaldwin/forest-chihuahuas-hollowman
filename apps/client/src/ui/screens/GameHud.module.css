@@ -35,7 +35,10 @@
   background: rgb(9 12 16 / 70%);
   border-radius: 4px;
   pointer-events: none;
-  white-space: nowrap;
+  /* A narrow window wraps the line instead of running off both edges. */
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-4));
+  text-align: center;
 }
 
 /* Game code, so players can still invite others while late join is open. */

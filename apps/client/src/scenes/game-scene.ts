@@ -17,6 +17,8 @@ import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../cha
 import { DEBUG_HANDLES } from '../debug';
 import { glDebugFlags } from '../engine/debug/gl-debug-flags';
 import { type ContextGuard, contextGuard, guardedContext } from '../engine/context-loss';
+import { TOUCH_TARGET_FPS, touchPrimary } from '../engine/touch';
+import { ContactShadows, type Footprint } from '../engine/contact-shadows';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
@@ -145,13 +147,21 @@ export function createGameScene({
   const aimPoint = new Vector3();
   // The benchmark's camera and extra load (#156); null in normal play.
   let director: SceneDirector | null = null;
-  // Native resolution, dropping only while frames miss the budget (`?dynres=0` pins it, for captures).
-  const dynres =
-    new URLSearchParams(location.search).get('dynres') === '0'
-      ? null
-      : new DynamicResolution(quality.minRenderScale);
+  // Native resolution, dropping only while frames miss the budget. `?dynres=0` pins it at native,
+  // for captures; `?dynres=0.6` pins that render scale, to measure its cost.
+  const pinned = Number(new URLSearchParams(location.search).get('dynres') ?? Number.NaN);
+  const dynres = Number.isFinite(pinned)
+    ? null
+    : new DynamicResolution(quality.minRenderScale, touchPrimary() ? TOUCH_TARGET_FPS : 60);
+  if (pinned > 0) renderer.setDynamicScale(Math.min(1, pinned));
   const clock = new TickClock(SERVER_TICK_HZ);
   let firstFrameDrawn = false;
+
+  // A soft shadow under every figure's feet, in any light (#198): one pooled draw.
+  let shadows: ContactShadows | null = null;
+  const footprint: Footprint = { x: 0, z: 0, ground: 0, radius: 0, height: 0 };
+  // The terrain under a point, so drawn feet meet the ground (#198). NaN before the world loads.
+  const groundAt = (x: number, z: number): number => (world ? world.heightAt(x, z) : Number.NaN);
 
   function syncViews({ added, removed }: MirrorChanges) {
     for (const id of removed) {
@@ -167,6 +177,7 @@ export function createGameScene({
       const entity = session?.mirror.get(id);
       if (views.has(id) || entity?.kind !== 'PLAYER') continue;
       const view = new PlayerView(rigs);
+      view.groundAt = groundAt;
       view.setAppearance(entity.player?.appearance ?? DEFAULT_APPEARANCE);
       view.root.traverse((o) => {
         o.castShadow = true;
@@ -247,7 +258,19 @@ export function createGameScene({
           },
         };
       });
-      if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
+      if (DEBUG_HANDLES)
+        Object.assign(window, {
+          __FCH_SESSION__: session,
+          // Every drawn player's movement mode and how far its lowest sole is off the ground (#198).
+          __FCH_FIGURES__: () =>
+            [...held].map(([view, h]) => ({
+              local: h.id === session?.welcome?.entityId,
+              mode: session?.mirror.get(h.id)?.player?.movement ?? null,
+              clearance: view.character?.groundClearance() ?? null,
+            })),
+          // The contact-shadow pool: blobs drawn last frame (#198).
+          __FCH_CONTACT_SHADOWS__: () => shadows,
+        });
 
       const zoneDefs = zones();
       await step();
@@ -362,6 +385,9 @@ export function createGameScene({
       lantern.scene.updateMatrixWorld(true);
       lighting.attach(lantern.scene, 'LANTERN', { offset: { x: 0, y: 2.2 / 0.12, z: 0.6 / 0.12 } });
 
+      // Before the warm-up, so its one program compiles behind the loading screen.
+      shadows = new ContactShadows();
+      scene.add(shadows.mesh);
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
 
@@ -526,6 +552,14 @@ export function createGameScene({
       const directed = director?.frame(dt, camera.camera);
       if (directed) focus = directed;
       const eye = camera.camera.position;
+      if (shadows) {
+        shadows.begin(eye);
+        for (let i = 0; i < drawn.length; i++) {
+          const body = drawn[i]!.character;
+          if (body) shadows.add(body.footprint(footprint));
+        }
+        shadows.end();
+      }
       vegetation?.update(eye);
       scenery?.update(eye);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
@@ -577,6 +611,8 @@ export function createGameScene({
       held.clear();
       campfire?.dispose();
       campfire = null;
+      shadows?.dispose();
+      shadows = null;
       lighting?.dispose();
       lighting = null;
       fire = null;
