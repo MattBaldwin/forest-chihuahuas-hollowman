@@ -251,9 +251,7 @@ void main() {
 
   // Dusk or dawn: a glow hugging the horizon on the sun's side; zero at night.
   vec2 hz = d.xz / max( length( d.xz ), 1e-4 );
-  // Clamped (#215): rounding (fp16 on phones) can take the base just below 0, and pow() of a
-  // negative base is NaN, which no zero twilight multiplies away.
-  float side = pow( clamp( dot( hz, uTwilightDir.xz ) * 0.5 + 0.5, 0.0, 1.0 ), 3.0 );
+  float side = pow( dot( hz, uTwilightDir.xz ) * 0.5 + 0.5, 3.0 );
   float low = exp( -up * 6.0 );
   vec3 twilight = uTwilight * ( 0.15 + 0.85 * side ) * low;
   col += twilight;
