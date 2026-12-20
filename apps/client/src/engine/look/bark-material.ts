@@ -79,6 +79,13 @@ export function createBarkMaterial(
     strength?: number;
     sheen?: number;
     roughness?: readonly [number, number];
+    /**
+     * Lit radiance where highlights start to roll off. A point-blank flashlight on dark bark
+     * should read as damp wood with its grooves intact, not as a white cutout.
+     */
+    knee?: number;
+    /** Exponent of the roll-off above the knee (1 = none). */
+    rolloff?: number;
   } = {},
 ) {
   const maps = opts.maps ?? hollowmanBarkMaps();
@@ -94,10 +101,12 @@ export function createBarkMaterial(
     barkNormal: { value: maps.normal },
     barkRough: { value: maps.roughness },
     barkTile: { value: opts.tile ?? 1.6 },
-    barkDetail: { value: opts.detail ?? 1 },
-    barkStrength: { value: opts.strength ?? 1 },
+    barkDetail: { value: opts.detail ?? 1.3 },
+    barkStrength: { value: opts.strength ?? 1.2 },
     barkSheen: { value: opts.sheen ?? 0.12 },
     barkRoughRange: { value: [range[0], range[1]] },
+    barkKnee: { value: opts.knee ?? 0.012 },
+    barkRolloff: { value: opts.rolloff ?? 0.32 },
   };
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -138,6 +147,8 @@ uniform float barkDetail;
 uniform float barkStrength;
 uniform float barkSheen;
 uniform vec2 barkRoughRange;
+uniform float barkKnee;
+uniform float barkRolloff;
 vec3 barkTriplanar(sampler2D map, vec2 uvX, vec2 uvY, vec2 uvZ, vec3 w) {
   return texture2D(map, uvX).rgb * w.x + texture2D(map, uvY).rgb * w.y + texture2D(map, uvZ).rgb * w.z;
 }`,
@@ -174,6 +185,18 @@ material.specularColor *= barkSheen;
 material.specularF90 *= barkSheen;`,
       )
       .replace(
+        '#include <opaque_fragment>',
+        `// Soft highlight roll-off: unchanged in dim light, compressed (never clipped) under a
+// point-blank beam, so the bark keeps its grooves and dark, damp look.
+float barkLum = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+if (barkLum > barkKnee) {
+  // A power curve keeps the ratio between lit ridges and grooves, and the hue; a hard shoulder
+  // would flatten every lit fragment to the same grey.
+  outgoingLight *= barkKnee * pow(barkLum / barkKnee, barkRolloff) / barkLum;
+}
+#include <opaque_fragment>`,
+      )
+      .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
 {
@@ -188,10 +211,14 @@ material.specularF90 *= barkSheen;`,
   ty = vec3(ty.xy + barkN.xz, abs(ty.z) * barkN.y);
   tz = vec3(tz.xy + barkN.xy, abs(tz.z) * barkN.z);
   vec3 rest = normalize(tx.zyx * barkW.x + ty.xzy * barkW.y + tz.xyz * barkW.z);
-  normal = normalize(vBarkToView * rest);
+  vec3 bumped = normalize(vBarkToView * rest);
   #ifdef DOUBLE_SIDED
-  normal *= faceDirection;
+  bumped *= faceDirection;
   #endif
+  // Fade the bark relief out where the surface turns edge-on, so the silhouette never picks up
+  // black flecks from normals tipped away from the eye.
+  float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+  normal = normalize(mix(normal, bumped, smoothstep(0.05, 0.4, facing)));
 }`,
       );
   };
