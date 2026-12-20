@@ -282,9 +282,7 @@ export async function createLookdevWorld(
       present ? p.fogDensity : 0,
     );
     mist.update(hp, present ? 1 : 0, look.fog.brightness, time);
-    fire.strength = present
-      ? lightGutter(p, hp.distanceTo(firePos), look.fire.radius, time)
-      : 1;
+    fire.strength = present ? lightGutter(p, hp.distanceTo(firePos), look.fire.radius, time) : 1;
 
     lighting.update(look, time, camera.camera.position);
     campfire.update(time, fire.level, renderer.three.getPixelRatio());
