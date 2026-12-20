@@ -55,7 +55,7 @@ export function showResultsCard(
   card.setAttribute('role', 'dialog');
   card.setAttribute('aria-label', 'Benchmark results');
   card.style.cssText =
-    'position:fixed;inset:0;z-index:2000;overflow:auto;padding:16px;box-sizing:border-box;background:rgba(8,10,9,.92);color:#e8e2d6;font:16px/1.45 system-ui,sans-serif;-webkit-text-size-adjust:100%';
+    'position:fixed;inset:0;z-index:2000;overflow:auto;padding:16px;box-sizing:border-box;background:rgba(8,10,9,.98);color:#e8e2d6;font:16px/1.45 system-ui,sans-serif;-webkit-text-size-adjust:100%';
   const inner = doc.createElement('div');
   inner.style.cssText = 'max-width:640px;margin:0 auto';
   card.append(inner);
