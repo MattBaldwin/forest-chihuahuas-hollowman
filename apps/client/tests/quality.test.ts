@@ -5,6 +5,7 @@ import {
   QUALITY_PRESETS,
   effectivePixelRatio,
   qualityFromSearch,
+  startupQuality,
 } from '../src/engine/quality';
 
 describe('quality presets', () => {
@@ -66,5 +67,41 @@ describe('quality presets', () => {
       expect(effectivePixelRatio(2, q)).toBe(2);
       expect(q.minRenderScale).toBeLessThan(1);
     }
+  });
+});
+
+describe('startup quality (#178)', () => {
+  const none = { requested: null, saved: null, measuring: false };
+
+  it('starts a software renderer on Low and a hardware one on the default', () => {
+    expect(startupQuality({ ...none, software: true })).toEqual({
+      level: 'LOW',
+      softwareDefault: true,
+    });
+    expect(startupQuality({ ...none, software: false })).toEqual({
+      level: DEFAULT_QUALITY,
+      softwareDefault: false,
+    });
+  });
+
+  it('keeps a saved preference on either renderer', () => {
+    for (const software of [true, false]) {
+      expect(startupQuality({ ...none, saved: 'ULTRA', software })).toEqual({
+        level: 'ULTRA',
+        softwareDefault: false,
+      });
+      expect(startupQuality({ ...none, saved: 'MEDIUM', software }).level).toBe('MEDIUM');
+    }
+  });
+
+  it('lets ?quality= win over everything, and measuring pages skip the software check', () => {
+    expect(startupQuality({ ...none, requested: 'HIGH', saved: 'LOW', software: true })).toEqual({
+      level: 'HIGH',
+      softwareDefault: false,
+    });
+    expect(startupQuality({ ...none, measuring: true, software: true })).toEqual({
+      level: DEFAULT_QUALITY,
+      softwareDefault: false,
+    });
   });
 });
