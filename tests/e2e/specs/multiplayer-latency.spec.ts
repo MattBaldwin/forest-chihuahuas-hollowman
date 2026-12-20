@@ -50,10 +50,15 @@ async function gap(mover: Page, watcher: Page, name: string): Promise<number> {
 }
 
 /**
- * Walk forward for `ms`. The game takes keys once the pointer is locked to its canvas: its own
- * `pointerlockchange` handler (registered first) must have run before the key goes down.
+ * Walk `name` forward until its own page shows it more than a metre from where it started, then
+ * let go. Holding the key for a fixed time is not enough: a page busy for seconds on a software GPU
+ * (CI) handles the key-down and the key-up back to back, with no frame in between to sample it.
+ * The game takes keys once the pointer is locked to its canvas: its own `pointerlockchange`
+ * handler (registered first) must have run before the key goes down.
  */
-async function walk(page: Page, ms: number): Promise<void> {
+async function walk(page: Page, name: string, pages: Page[]): Promise<void> {
+  const from = await positionOf(page, name);
+  expect(from).not.toBeNull();
   const box = await page.locator('canvas').first().boundingBox();
   if (!box) throw new Error('no game canvas');
   const locked = page.evaluate(
@@ -66,8 +71,13 @@ async function walk(page: Page, ms: number): Promise<void> {
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   expect(await locked).toBe(true);
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(ms);
-  await page.keyboard.up('KeyW');
+  try {
+    await logged(`walk ${name}`, pages, () =>
+      expect.poll(() => distanceFrom(page, name, from!)).toBeGreaterThan(1),
+    );
+  } finally {
+    await page.keyboard.up('KeyW');
+  }
 }
 
 /** What a page's session holds, for the log when convergence fails (CI keeps no trace). */
@@ -189,12 +199,7 @@ test('two players at 150 ms with a lossy wire: movement converges, also after a 
   }
 
   // Bo walks; Ana's view of Bo catches up with where Bo is.
-  const start = await positionOf(bo, 'Bo');
-  expect(start).not.toBeNull();
-  await walk(bo, 2000);
-  await logged('walk', pages, () =>
-    expect.poll(() => distanceFrom(bo, 'Bo', start!)).toBeGreaterThan(1),
-  );
+  await walk(bo, 'Bo', pages);
   await converges(bo, ana, 'Bo', pages);
   // And Bo sees Ana where Ana is.
   await converges(ana, bo, 'Ana', pages);
@@ -207,11 +212,7 @@ test('two players at 150 ms with a lossy wire: movement converges, also after a 
   await expect.poll(() => reconnecting(bo), { timeout: 20_000 }).toBe(false);
   await expect.poll(() => playersInWorld(bo)).toEqual(['Ana', 'Bo']);
 
-  const before = await positionOf(bo, 'Bo');
-  await walk(bo, 2000);
-  await logged('walk after reconnect', pages, () =>
-    expect.poll(() => distanceFrom(bo, 'Bo', before!)).toBeGreaterThan(1),
-  );
+  await walk(bo, 'Bo', pages);
   await converges(bo, ana, 'Bo', pages);
   await converges(ana, bo, 'Ana', pages);
 });
