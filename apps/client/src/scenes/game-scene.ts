@@ -210,10 +210,14 @@ export function createGameScene({
         look.applyTo(view.root);
         return view;
       });
-      const warm = await warmShaders(renderer.three, scene, camera.camera, {
-        extras: standIns.map((v) => v.root),
-        renderFrame: () => look.render(0),
-      });
+      // TEMP(#157 CI bisect): skip the warm-up in the Pages build.
+      const warm =
+        import.meta.env.VITE_MULTIPLAYER === 'off'
+          ? { programs: 0, compiled: 0, ms: 0 }
+          : await warmShaders(renderer.three, scene, camera.camera, {
+              extras: standIns.map((v) => v.root),
+              renderFrame: () => look.render(0),
+            });
       for (const v of standIns) v.dispose();
       if (DEBUG_HANDLES) {
         Object.assign(window, {
