@@ -10,10 +10,12 @@ import { TransportError } from './net/transport';
 import { SINGLE_PLAYER_SEED } from './net/single-player-seed';
 import { appPath, navigate, parseRoute } from './router';
 import { SCENE_FACTORIES } from './scenes';
-import { GAME_SCENE_ASSETS } from './scenes/game-scene';
+import { GAME_SCENE_ASSETS } from './scenes/game-assets';
 import { loadResumeTicket } from './net/resume-ticket';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from './net/multiplayer';
 import { warmSimWorker } from './net/sim-worker-pool';
+import { rapierModule } from './physics/rapier-wasm';
+import { warmWorldWorker } from './world-worker/client-world';
 import { preloadFonts } from './ui/fonts';
 import { SceneManager } from './scenes/scene-manager';
 import { createAppStore } from './state/app-store';
@@ -168,13 +170,18 @@ async function boot(): Promise<void> {
   });
 
   // Single player must work with the network gone once the page has loaded, so load what it
-  // needs in the background now: the sim worker (with its physics WASM), the sim for local
-  // prediction, the transport code and the game scene's assets (kept resident).
+  // needs in the background now: the physics WASM (compiled once, shared with the sim worker),
+  // the sim worker, the world worker, the sim for local prediction, the transport code, the
+  // scenes' code (not in the menu bundle) and the game scene's assets (kept resident).
   const prepareSinglePlayer = () => {
     warmSimWorker();
+    warmWorldWorker();
     void preloadFonts();
-    void import('@fch/sim').then((sim) => sim.initSim());
+    void import('@fch/sim').then((sim) => sim.initSim({ wasm: rapierModule() }));
     void import('./net/worker-transport');
+    void import('./scenes/game-scene');
+    void import('./scenes/builder-scene');
+    void import('./scenes/lobby-scene');
     for (const ref of GAME_SCENE_ASSETS) void assets.acquire(ref).catch(() => undefined);
   };
   setTimeout(prepareSinglePlayer, 0);

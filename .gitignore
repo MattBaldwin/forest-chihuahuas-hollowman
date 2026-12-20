@@ -3,6 +3,7 @@ dist/
 dist-e2e/
 dist-pages/
 dist-perf/
+dist*-sourcemaps/
 tools/perf/out/
 .turbo/
 coverage/
@@ -21,8 +22,6 @@ blob-report/
 assets-src/*
 !assets-src/sources.json
 !assets-src/README.md
-# Copied from three/examples at dev/build time
-apps/client/public/decoders/
 # Demo video renders (frames, sounds and videos; published as release assets, never committed)
 tools/demo-video/out/
 # Recorded sound sources and scratch renders (see docs/design/audio-direction.md)

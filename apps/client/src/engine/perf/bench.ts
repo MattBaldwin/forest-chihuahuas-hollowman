@@ -15,6 +15,7 @@ import { BENCH_DURATION_S, BENCH_VIEWS, BenchPath, type CameraPose } from './ben
 import { showResultsCard } from './bench-card';
 import { summarise, type BenchResult, type ViewCounters } from './bench-results';
 import { gpuName } from './device-info';
+import { watchLoadTasks } from './load-tasks';
 import type { FrameSample, PerfMonitor } from './perf-monitor';
 import { sceneDirector, type DirectorContext, type SceneDirector } from './scene-director';
 
@@ -89,6 +90,7 @@ export class Benchmark {
   private viewIndex = 0;
   private viewFrame = 0;
   private readonly views: Record<string, ViewCounters> = {};
+  private loadTasks: ReturnType<typeof watchLoadTasks> | null = null;
 
   constructor(opts: {
     mode: BenchMode;
@@ -246,6 +248,8 @@ export class Benchmark {
       },
       ...(this.mode === 'views' ? { views: this.views } : {}),
     });
+    result.load = this.loadTasks?.read() ?? null;
+    this.loadTasks?.stop();
     this.status.result = result;
     this.status.state = 'done';
     this.monitor.setActive('bench', false);
@@ -267,6 +271,8 @@ export class Benchmark {
 
   /** Register the director; the caller then starts single player. */
   start(): void {
+    // From before Play, so the load's long tasks are seen (bible NN 11, #161).
+    this.loadTasks = watchLoadTasks();
     sceneDirector.set(this.director);
     // The CI views record shadow lights and GPU memory on every recorded frame.
     this.monitor.detailEveryFrame = this.mode === 'views';

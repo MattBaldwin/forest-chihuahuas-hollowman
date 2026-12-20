@@ -18,15 +18,13 @@ import { activeGame, closeGame } from '../net/active-game';
 import { TransportError } from '../net/transport';
 import { dispatchIntent, gameStore } from '../state/game-store';
 import { sceneRenderPath, type SceneRenderPath } from '../engine/antialiased-path';
+import { builderReturn } from './builder-return';
 import type { ClientScene, SceneId, SceneServices } from './types';
 
 /** Turntable speed, radians per second. */
 const SPIN = 0.45;
 
-/** Where the builder goes back to: the lobby it was opened from, or the main menu. */
-export function builderReturn(params: Readonly<Record<string, unknown>>): 'LOBBY' | 'MENU' {
-  return params.returnTo === 'LOBBY' ? 'LOBBY' : 'MENU';
-}
+export { builderReturn };
 
 /**
  * The character builder: the local player's look on a slowly turning stand by the fire,

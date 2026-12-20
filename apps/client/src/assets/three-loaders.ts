@@ -1,6 +1,5 @@
 import type { WebGLRenderer } from 'three';
 import { Mesh, type Material, type Object3D, type Texture } from 'three';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -8,9 +7,6 @@ import { AssetManager } from './asset-manager';
 import { resolveAssetUrl } from './asset-url';
 import manifest from './manifest.generated.json';
 import type { AssetManifest, ManifestEntry } from './manifest-types';
-
-/** Where the Draco and Basis decoders are served from (copied by the Vite plugin). */
-export const DECODER_PATH = `${import.meta.env.BASE_URL}decoders/`;
 
 function progressHandler(onProgress: (f: number) => void) {
   return (event: ProgressEvent) => {
@@ -33,14 +29,16 @@ function disposeObject(root: Object3D): void {
   });
 }
 
-/** An AssetManager wired to Three.js loaders: GLB with Meshopt + Draco + KTX2, standalone KTX2. */
+/**
+ * An AssetManager wired to Three.js loaders: GLB with Meshopt + KTX2, standalone KTX2.
+ *
+ * No Draco: no model uses it (`pnpm assets:check` rejects one that does), so its decoder is not
+ * shipped (#161). The Basis transcoder is the one three.js references by `import.meta.url`, which
+ * Vite emits once as hashed files under the build's base path (no transcoder path is set).
+ */
 export function createThreeAssetManager(renderer: WebGLRenderer): AssetManager {
-  const draco = new DRACOLoader().setDecoderPath(`${DECODER_PATH}draco/`);
-  const ktx2 = new KTX2Loader().setTranscoderPath(`${DECODER_PATH}basis/`).detectSupport(renderer);
-  const gltf = new GLTFLoader()
-    .setDRACOLoader(draco)
-    .setKTX2Loader(ktx2)
-    .setMeshoptDecoder(MeshoptDecoder);
+  const ktx2 = new KTX2Loader().detectSupport(renderer);
+  const gltf = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
 
   return new AssetManager(
     manifest as AssetManifest,

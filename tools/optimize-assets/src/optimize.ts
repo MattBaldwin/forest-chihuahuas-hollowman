@@ -22,6 +22,7 @@ import { ktx2 } from 'ktx2-encoder/gltf-transform';
 import { encodeToKTX2 } from 'ktx2-encoder';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { PNG } from 'pngjs';
+import { textureBudget } from './texture-budget';
 
 export interface DecodedImage {
   data: Uint8Array;
@@ -210,6 +211,8 @@ export async function optimizeAll(
     const output = join(outRoot, rel.slice(0, rel.length - extname(rel).length) + outExt);
     await mkdir(dirname(output), { recursive: true });
     const input = new Uint8Array(await readFile(file));
+    // Fit each texture to its asset's budget (props are smaller on screen than characters).
+    setMaxTextureSize(Math.min(DEFAULT_MAX_TEXTURE_SIZE, textureBudget(rel).maxEdge));
     let out: Uint8Array;
     if (kind === 'model') {
       const doc =
@@ -230,5 +233,6 @@ export async function optimizeAll(
       outBytes: out.byteLength,
     });
   }
+  setMaxTextureSize(DEFAULT_MAX_TEXTURE_SIZE);
   return results;
 }
