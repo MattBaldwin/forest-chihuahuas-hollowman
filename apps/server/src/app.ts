@@ -9,6 +9,7 @@ import { healthInfo, serverVersion } from './health';
 import type { Logger } from './logger';
 import { corsHeadersFor, isOriginAllowed } from './origins';
 import { GameRoom } from './rooms/game-room';
+import { worldgenPool } from './worldgen/pool';
 
 export interface GameServer {
   readonly colyseus: Server;
@@ -81,6 +82,7 @@ export function createGameServer(config: ServerConfig, logger: Logger): GameServ
         logger.info('shutting down');
         await colyseus.gracefullyShutdown(false);
         if (http.listening) await new Promise<void>((resolve) => http.close(() => resolve()));
+        await worldgenPool.close();
         logger.info('shutdown complete');
       })();
       return stopping;

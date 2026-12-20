@@ -64,6 +64,13 @@ export interface WelcomeMessage {
   code: string | null;
   seed: string;
   tick: number;
+  /**
+   * The server's worldgen version and content hash (#149), as in `JoinGameOptions`. A multiplayer
+   * client that builds a different world from `seed` ends the game with `VERSION_MISMATCH`.
+   * Single player's worker is part of the same build and leaves them out.
+   */
+  worldgenVersion?: number;
+  worldContentHash?: string;
 }
 
 /**

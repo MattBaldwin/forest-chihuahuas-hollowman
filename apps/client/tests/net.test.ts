@@ -34,6 +34,7 @@ import {
 import { ServerClock } from '../src/net/server-clock';
 import { TransportError, type ConnectionChange, type GameTransport } from '../src/net/transport';
 import { dispatchIntent, gameStore, resetGameState } from '../src/state/game-store';
+import { clientWorldVersion } from '../src/world-version';
 
 // These tests pick transports; they don't need the generated world. Generating it in full
 // (scatter, points of interest, landmarks since #26) takes seconds on a busy CI runner.
@@ -503,6 +504,7 @@ describe('ColyseusTransport', () => {
     expect(JSON.parse(String(init.body))).toEqual({
       displayName: 'Me',
       protocolVersion: PROTOCOL_VERSION,
+      ...clientWorldVersion(),
     });
   });
 

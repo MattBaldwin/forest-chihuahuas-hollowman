@@ -101,8 +101,20 @@ export class PhysicsWorld {
   }
 
   addStaticWorld(data: StaticWorldData): void {
-    for (const hf of data.heightfields ?? []) this.addHeightfield(hf);
-    this.addPrimitives(data.primitives ?? []);
+    for (const _ of this.addStaticWorldSteps(data));
+  }
+
+  /**
+   * `addStaticWorld` one collider at a time: each `next()` adds one heightfield or one chunk's
+   * compound and returns. The colliders, and their order, are exactly `addStaticWorld`'s, so a
+   * caller can spread the work over several event-loop turns (`buildStaticPhysics`, #149).
+   */
+  *addStaticWorldSteps(data: StaticWorldData): Generator<void, void, undefined> {
+    for (const hf of data.heightfields ?? []) {
+      this.addHeightfield(hf);
+      yield;
+    }
+    yield* this.addPrimitiveSteps(data.primitives ?? []);
   }
 
   /**
@@ -114,6 +126,11 @@ export class PhysicsWorld {
    * tree. Grouping follows the input order, so every engine builds the same colliders.
    */
   addPrimitives(primitives: readonly StaticPrimitive[]): void {
+    for (const _ of this.addPrimitiveSteps(primitives));
+  }
+
+  /** `addPrimitives`, yielding after each collider it creates (see `addStaticWorldSteps`). */
+  *addPrimitiveSteps(primitives: readonly StaticPrimitive[]): Generator<void, void, undefined> {
     const R = requireRapier();
     const chunks = new Map<string, StaticPrimitive[]>();
     for (const p of primitives) {
@@ -125,6 +142,7 @@ export class PhysicsWorld {
     for (const list of chunks.values()) {
       if (list.length === 1) {
         this.addPrimitive(list[0]!);
+        yield;
         continue;
       }
       // Parts sit at their absolute positions (the compound at the origin), so every part lands
@@ -133,6 +151,7 @@ export class PhysicsWorld {
       const positions = list.map((p) => ({ x: p.position.x, y: p.position.y, z: p.position.z }));
       const rotations = list.map((p) => p.rotation ?? { x: 0, y: 0, z: 0, w: 1 });
       this.world.createCollider(R.ColliderDesc.compound(shapes, positions, rotations));
+      yield;
     }
   }
 

@@ -147,6 +147,21 @@ describe('chihuahua roster', () => {
     expect(bad).toEqual([]);
   });
 
+  it('meets every rarity each zone allows with at least one type that spawns there (#149)', () => {
+    // The zones' rarity ranges rise outwards (checkZones); the roster must fill each of them.
+    const missing: string[] = [];
+    for (const zone of content.all(ZoneType)) {
+      for (const [rarity, weight] of Object.entries(zone.chihuahuaRarityWeights)) {
+        if (!(weight! > 0)) continue;
+        const types = roster.filter(
+          (d) => d.rarity === rarity && d.spawn.some((rule) => rule.zone === zone.id),
+        );
+        if (types.length === 0) missing.push(`${rarity} in ${zone.id}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
   it('never puts a Legendary type in rings 1–3', () => {
     for (const def of roster.filter((d) => d.rarity === 'LEGENDARY')) {
       for (const rule of def.spawn) {

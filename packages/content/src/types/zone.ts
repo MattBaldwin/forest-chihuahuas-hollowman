@@ -118,14 +118,31 @@ type ZoneFields = {
   outerRadius: number;
   difficulty: Difficulty;
   lootTier: Rarity;
+  chihuahuaRarityWeights: Partial<Record<Rarity, number>>;
   terrain: ZoneTerrain;
   atmosphere: ZoneAtmosphere;
 };
 
 /**
+ * The rarest and the commonest chihuahua rarity a zone can produce (positive weight), as indexes
+ * into `RARITIES`; null if it has none (the schema rejects that).
+ */
+export function chihuahuaRarityRange(
+  weights: Partial<Record<Rarity, number>>,
+): { lowest: number; highest: number } | null {
+  const present = RARITIES.flatMap((r, i) => ((weights[r] ?? 0) > 0 ? [i] : []));
+  if (present.length === 0) return null;
+  return { lowest: present[0]!, highest: present[present.length - 1]! };
+}
+
+/**
  * Rings are numbered 1..N without gaps, tile the world from the camp outwards without gaps or
- * overlaps, get strictly harder with distance and never drop loot tier or thin their fog; every ring has every
- * terrain feature type (bible Non-Negotiable #16).
+ * overlaps, get strictly harder with distance and never drop loot tier, chihuahua rarity or thin
+ * their fog; every ring has every terrain feature type (bible Non-Negotiable #16).
+ *
+ * Chihuahua rarity rises with distance (bible → Zone rings, #149): neither end of a ring's range
+ * of rarities (those with a positive weight) may be commoner than the ring inside it. Ranges may
+ * overlap, as the bible's do (Normal in rings 1–2, Uncommon in 2–3, ...).
  */
 export function checkZones(defs: readonly ZoneFields[]): RuleViolation[] {
   const out: RuleViolation[] = [];
@@ -164,6 +181,21 @@ export function checkZones(defs: readonly ZoneFields[]): RuleViolation[] {
     }
     if (RARITIES.indexOf(zone.lootTier) < RARITIES.indexOf(prev.lootTier)) {
       out.push({ id: zone.id, path: ['lootTier'], message: 'Loot tier must not drop outwards' });
+    }
+    const range = chihuahuaRarityRange(zone.chihuahuaRarityWeights);
+    const prevRange = chihuahuaRarityRange(prev.chihuahuaRarityWeights);
+    if (
+      range &&
+      prevRange &&
+      (range.lowest < prevRange.lowest || range.highest < prevRange.highest)
+    ) {
+      out.push({
+        id: zone.id,
+        path: ['chihuahuaRarityWeights'],
+        message:
+          'Chihuahua rarity must not drop outwards (neither its commonest nor its rarest ' +
+          `rarity may be below ring ${prev.ring}'s)`,
+      });
     }
     if (zone.atmosphere.fogDensity < prev.atmosphere.fogDensity) {
       out.push({
