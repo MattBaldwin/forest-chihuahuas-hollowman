@@ -80,10 +80,12 @@ MEDIUM · GAME
 - **GPU memory** counts every texture level, render target, MSAA buffer and the canvas, in the
   bytes their formats need (what a driver adds for alignment is not included).
 - **heap** is Chromium only (`performance.memory`).
-- **net** is the size of the protocol messages the client sends and receives (as JSON, close to
-  the msgpack wire size). In single player it shows what the same game would cost in multiplayer.
-  To keep it off the main thread's budget, one message in 8 per channel (snapshots, events,
-  inputs, …) is serialised to measure it and the others count at that size.
+- **net** is the size of the protocol messages the client sends and receives. Snapshots are
+  binary (ADR 0027) and count at their exact wire size plus Colyseus's 10-byte header, in single
+  player too, so it shows what the same game would cost in multiplayer. Other messages count as
+  JSON (close to the msgpack wire size); to keep that off the main thread's budget, one message in
+  8 per channel (events, roster, inputs, …) is serialised to measure it and the others count at
+  that size.
 - **tick** is the authority's sim tick when it runs in this page (single player), with the three
   slowest systems. In multiplayer each room logs it instead: one line per room per minute with
   `component: "sim"` (`"room tick time"`, or `"room tick over budget"` at `warn` when its p95 is
@@ -134,8 +136,17 @@ gates only numbers that do not depend on the GPU's speed, and never frame rate:
 - **Sim tick (Node).** A room of 10 players with the bots' scripted inputs on the single-player
   world, 60 s of ticks after a warm-up: mean ≤ 2.5 ms and p95 ≤ 5 ms. Chihuahuas join the room
   when they get sim entities.
-- **Snapshot size.** One client's `SNAPSHOT` message from that room, msgpack-encoded (as Colyseus
-  sends it), × 20 Hz against the downstream budget.
+- **Downstream per client (`tools/perf/src/net-bench.ts`, #159).** The same room plus 4
+  chihuahuas per player (snapshot entities until chihuahuas have sim entities) that wander: a
+  seeded random walk on a leash around their owner that stops, starts, changes gait and heading
+  every 0.3–2 s and hops, with acceleration limited like the movement code. 60 s, every client with its own delta stream at a 150 ms round trip (its acks arrive
+  that late, so its deltas are as large as they would be). Mean snapshot message (payload + the
+  10-byte Colyseus header) × 20 Hz, plus roster changes and one exact-motion `MOTION` per client
+  per second (the most the server sends), against the downstream budget. The same
+  run with chihuahuas orbiting smoothly (the benchmark path's stand-ins, easy for delta
+  prediction) is reported alongside as `netOrbit`.
+  `tools/perf/tests/net-budget.test.ts` also checks #159's acceptance numbers in `pnpm test`:
+  every snapshot ≤ 1.5 KB with 10 players moving, and ≤ 32 kbps average with 10 + 40.
 
 It also runs the 60 s benchmark path at Medium and archives its CPU-side numbers (frame and GPU
 times are dropped; they are meaningless on SwiftShader). Results are in the `perf-results`
@@ -153,12 +164,11 @@ and the report shows it as debt; if it grows past the cap the gate fails; once i
 the report asks for the entry to be deleted. Add an entry only for a reviewed, ticketed overrun
 (`--record-debt` writes entries for everything over budget, so check what it wrote).
 
-Recorded with this page (#156):
+Recorded with this page (#156); #159 cleared the snapshot entry (ADR 0027):
 
-| Measurement                    | Today     | Budget | Issue | Cause                                                                                                                                  |
-| ------------------------------ | --------- | ------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Medium GPU memory (every view) | 319.5 MB  | 256 MB | #160  | Two full-resolution 4× MSAA half-float targets with depth (≈ 199 MB): the post composer's output buffer is multisampled like its input |
-| Snapshot downstream per client | 99.0 KB/s | 4 KB/s | #159  | Full snapshots every tick with each player's appearance and names (5,070 B × 20 Hz)                                                    |
+| Measurement                    | Today    | Budget | Issue | Cause                                                                                                                                  |
+| ------------------------------ | -------- | ------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Medium GPU memory (every view) | 319.5 MB | 256 MB | #160  | Two full-resolution 4× MSAA half-float targets with depth (≈ 199 MB): the post composer's output buffer is multisampled like its input |
 
 ## Baseline
 
@@ -198,7 +208,12 @@ in `tools/perf/baseline.json`. Fixed views at 1920×1080, DPR 1, no stand-ins:
   (0.33 MB). See **Load time** below.
 - **Sim tick (Node, 10 players):** mean 0.43 ms, p95 0.72 ms, max 1.2 ms; `character-motor` is
   0.36 ms of it. Worldgen for the seed: 0.7 s.
-- **Snapshot:** 5,070 B per client per tick, 99 KB/s (debt above).
+- **Snapshot:** 5,070 B per client per tick, 99 KB/s, before #159. After #159
+  (ADR 0027), with 40 wandering chihuahuas at 150 ms: 193.3 B mean (p95 255 B, max 761 B);
+  with a `MOTION` resync every second (a client that always mispredicts) 3.95 KB/s (31.6 kbps),
+  no debt; orbiting, 27.9 kbps. A join costs a 725 B keyframe, a 3.4 KB roster and an 86 B
+  `MOTION`, once. The benchmark path's F3 net ↓ in single player went from 135.1 KB/s to
+  1.3 KB/s.
 - **Benchmark path at Medium with the stand-ins (CI, CPU side):** draw calls p50 160, max 823 at
   the camp, where the 40 chihuahua stand-ins and their shadows add about 460: over the Medium
   budget of 600 once chihuahuas exist unless characters get cheaper (#160). Triangles max 505k,

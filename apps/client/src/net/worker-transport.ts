@@ -2,6 +2,7 @@ import type {
   ClientMessage,
   EventsMessage,
   InputCommand,
+  InputMessage,
   Intent,
   IntentMessage,
   IntentResultMessage,
@@ -11,6 +12,7 @@ import type {
 import { simTimings } from '../engine/perf/sim-timings';
 import { Emitter } from './emitter';
 import type { LocalGameOptions } from './local-host';
+import { SnapshotReceiver } from './snapshot-receiver';
 import { TransportError, type GameTransport } from './transport';
 import type { FromWorker, ToWorker } from './worker/messages';
 
@@ -49,6 +51,10 @@ export class WorkerTransport implements GameTransport {
   private readonly events = new Emitter<EventsMessage>();
   private readonly intentResults = new Emitter<IntentResultMessage>();
   private readonly disconnects = new Emitter<TransportError>();
+  /** Decodes the binary snapshots the worker posts and acknowledges them (ADR 0027). */
+  private readonly receiver = new SnapshotReceiver((tick) => {
+    if (!this.closed) this.post({ type: 'ACK', tick });
+  });
 
   /**
    * `release` hands the worker back when the game ends (the pool keeps it for the next game,
@@ -78,8 +84,15 @@ export class WorkerTransport implements GameTransport {
 
   sendInput(commands: readonly InputCommand[]): void {
     if (commands.length > 0 && !this.closed) {
-      this.post({ type: 'INPUT', commands: [...commands] });
+      const message: InputMessage = { type: 'INPUT', commands: [...commands] };
+      const ackTick = this.receiver.takeAck();
+      if (ackTick !== undefined) message.ackTick = ackTick;
+      this.post(message);
     }
+  }
+
+  requestResync(): void {
+    if (!this.closed) this.post({ type: 'RESYNC' });
   }
 
   sendIntent(intent: Intent): number {
@@ -117,6 +130,7 @@ export class WorkerTransport implements GameTransport {
   disconnect(): void {
     if (this.closed) return;
     this.closed = true;
+    this.receiver.dispose();
     simTimings.set(null);
     this.unfollowTimings?.();
     this.unfollowTimings = null;
@@ -152,8 +166,16 @@ export class WorkerTransport implements GameTransport {
         this.welcome?.(message);
         this.welcome = this.failure = null;
         break;
-      case 'SNAPSHOT':
-        this.snapshots.emit(message);
+      case 'SNAPSHOT': {
+        const snapshot = this.receiver.snapshot(message.bytes);
+        if (snapshot) this.snapshots.emit(snapshot);
+        break;
+      }
+      case 'ROSTER':
+        this.receiver.roster(message);
+        break;
+      case 'MOTION':
+        this.receiver.exactMotion(message);
         break;
       case 'EVENTS':
         this.events.emit(message);

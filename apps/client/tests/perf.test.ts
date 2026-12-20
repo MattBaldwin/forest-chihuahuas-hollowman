@@ -458,7 +458,8 @@ describe('network meter', () => {
     expect(inner.disconnect).toHaveBeenCalled();
     t = 1000;
     const rates = meter.read();
-    expect(rates.downBytesPerSecond).toBe(JSON.stringify(snap).length);
+    // Snapshots pass through uncounted: the transport counts their binary size as it decodes them.
+    expect(rates.downBytesPerSecond).toBe(0);
     expect(rates.upBytesPerSecond).toBeGreaterThan(0);
   });
 });

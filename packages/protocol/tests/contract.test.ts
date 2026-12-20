@@ -17,7 +17,7 @@ import {
   type Intent,
   type IntentOf,
   type Phase,
-  type ServerMessage,
+  type SnapshotMessage,
   type SimEvent,
   type WorldSnapshot,
 } from '../src';
@@ -78,7 +78,7 @@ describe('snapshots', () => {
       phase: 'DAY',
       entities: { 1: { kind: 'PLAYER', transform: { x: 0, y: 0, z: 0, yaw: 0 } } },
     };
-    const msg: ServerMessage = fullSnapshotMessage(world, 9);
+    const msg: SnapshotMessage = fullSnapshotMessage(world, 9);
     expect(msg).toEqual({
       type: 'SNAPSHOT',
       tick: 5,

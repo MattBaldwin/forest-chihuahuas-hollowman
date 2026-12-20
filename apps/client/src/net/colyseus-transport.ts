@@ -1,6 +1,7 @@
 import { Client, MatchMakeError, ServerError, type Room } from '@colyseus/sdk';
 import {
   HOST_GAME_PATH,
+  decodeMotion,
   PROTOCOL_VERSION,
   RECONNECT_WINDOW_MS,
   isErrorCode,
@@ -10,15 +11,24 @@ import {
   type GameErrorResponse,
   type InputCommand,
   type Intent,
+  type InputMessage,
   type IntentMessage,
   type IntentResultMessage,
   type JoinGameOptions,
   type JoinGameResponse,
   type LobbyMessage,
+  type RosterMessage,
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
 import { Emitter } from './emitter';
+import {
+  browserClock,
+  NetworkLink,
+  type NetworkConditions,
+  type SimulatorClock,
+} from './network-simulator';
+import { SnapshotReceiver } from './snapshot-receiver';
 import { clearResumeTicket, saveResumeTicket, type ResumeTicket } from './resume-ticket';
 import { TransportError, type ConnectionChange, type GameTransport } from './transport';
 
@@ -54,6 +64,13 @@ export interface ColyseusTransportOptions {
   welcomeTimeoutMs?: number;
   /** How long the server keeps a dropped seat. */
   reconnectWindowMs?: number;
+  /**
+   * Dev and test builds only (`?netsim=wire`): delay and drop the room's raw messages, below the
+   * snapshot decoder. Snapshots, inputs and acks can be lost; everything else is only delayed.
+   */
+  network?: NetworkConditions;
+  /** Injectable for tests. */
+  networkClock?: SimulatorClock;
   /** Injectable for tests. */
   fetch?: typeof fetch;
   client?: ColyseusClientLike;
@@ -75,6 +92,8 @@ export class ColyseusTransport implements GameTransport {
   /** Set while a dropped connection is being retried; fires when the seat is surely gone. */
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
   private expired = false;
+  /** Counts dropped connections, so a message delayed on the simulated wire knows its own. */
+  private epoch = 0;
   private readonly connectionChanges = new Emitter<ConnectionChange>();
   private readonly lobbies = new Emitter<LobbyMessage>();
   /** The newest lobby state, replayed to late subscribers (it can arrive with WELCOME). */
@@ -84,12 +103,61 @@ export class ColyseusTransport implements GameTransport {
   private readonly events = new Emitter<EventsMessage>();
   private readonly intentResults = new Emitter<IntentResultMessage>();
   private readonly disconnects = new Emitter<TransportError>();
+  /** Decodes the binary snapshots and acknowledges them (ADR 0027). */
+  private readonly receiver = new SnapshotReceiver(
+    (tick) => {
+      if (!this.reconnecting) this.send('ACK', { type: 'ACK', tick }, true);
+    },
+    undefined,
+    () => this.incompatible(),
+  );
+  /** The simulated wire (`network`), one link per direction; null on a real connection. */
+  private readonly wire: { up: NetworkLink; down: NetworkLink } | null;
   /** The game code, once connected. */
   code: string | null = null;
 
   constructor(options: ColyseusTransportOptions) {
     this.options = options;
     this.client = options.client ?? new Client(options.serverUrl);
+    const { network, networkClock = browserClock } = options;
+    this.wire = network
+      ? { up: new NetworkLink(network, networkClock), down: new NetworkLink(network, networkClock) }
+      : null;
+  }
+
+  /** Deliver a received message, through the simulated wire when there is one. */
+  private inbound<T>(handler: (message: T) => void, droppable = false): (message: T) => void {
+    const wire = this.wire;
+    if (!wire) return handler;
+    return (message) =>
+      wire.down.send(() => {
+        if (!this.closing) handler(message);
+      }, droppable);
+  }
+
+  /**
+   * Send a message, through the simulated wire when there is one.
+   *
+   * A droppable message (INPUT, ACK) only ever goes out on the open connection it was sent on.
+   * The SDK queues anything sent while its socket is not open and replays it after a reconnect,
+   * but the server restarts input numbering on reconnect (ADR 0007): a replayed old INPUT, with a
+   * high `seq`, would make it ignore the new numbering's inputs until they catch up. Dropping is
+   * safe: unacknowledged commands go again in the next INPUT, and a newer ACK supersedes.
+   */
+  private send(type: string, message: unknown, droppable: boolean): void {
+    const epoch = this.epoch;
+    const go = () => {
+      if (this.closing) return;
+      if (droppable && (epoch !== this.epoch || !this.connectionOpen())) return;
+      this.room?.send(type, message);
+    };
+    if (this.wire) this.wire.up.send(go, droppable);
+    else go();
+  }
+
+  private connectionOpen(): boolean {
+    const room = this.room;
+    return room !== null && !room.reconnection.isReconnecting && room.connection.isOpen;
   }
 
   async connect(): Promise<WelcomeMessage> {
@@ -118,6 +186,8 @@ export class ColyseusTransport implements GameTransport {
           this.welcomed = true;
           resolve(message);
         } else {
+          // A new connection: its snapshot stream starts over (keyframe, full roster).
+          this.receiver.reset();
           this.connectionChanges.emit({ state: 'RECONNECTED', welcome: message });
         }
       });
@@ -126,13 +196,42 @@ export class ColyseusTransport implements GameTransport {
         reject(new TransportError('DISCONNECTED'));
       });
     });
-    room.onMessage('SNAPSHOT', (m: SnapshotMessage) => this.snapshots.emit(m));
-    room.onMessage('EVENTS', (m: EventsMessage) => this.events.emit(m));
-    room.onMessage('INTENT_RESULT', (m: IntentResultMessage) => this.intentResults.emit(m));
-    room.onMessage('LOBBY', (m: LobbyMessage) => {
-      this.lastLobby = m;
-      this.lobbies.emit(m);
-    });
+    room.onMessage(
+      'ROSTER',
+      this.inbound((m: RosterMessage) => this.receiver.roster(m)),
+    );
+    room.onMessage(
+      'MOTION',
+      this.inbound((bytes: Uint8Array) => {
+        try {
+          this.receiver.exactMotion(decodeMotion(bytes));
+        } catch {
+          // Malformed, or another version: snapshots report that (VERSION_MISMATCH).
+        }
+      }),
+    );
+    room.onMessage(
+      'SNAPSHOT',
+      this.inbound((bytes: Uint8Array) => {
+        const message = this.receiver.snapshot(bytes);
+        if (message) this.snapshots.emit(message);
+      }, true),
+    );
+    room.onMessage(
+      'EVENTS',
+      this.inbound((m: EventsMessage) => this.events.emit(m)),
+    );
+    room.onMessage(
+      'INTENT_RESULT',
+      this.inbound((m: IntentResultMessage) => this.intentResults.emit(m)),
+    );
+    room.onMessage(
+      'LOBBY',
+      this.inbound((m: LobbyMessage) => {
+        this.lastLobby = m;
+        this.lobbies.emit(m);
+      }),
+    );
     room.onMessage('*', () => {}); // tolerate message types newer than this client
     room.onDrop(() => this.dropped(room));
     room.onReconnect(() => this.clearExpiry());
@@ -152,7 +251,10 @@ export class ColyseusTransport implements GameTransport {
 
   sendInput(commands: readonly InputCommand[]): void {
     if (commands.length === 0 || this.reconnecting) return;
-    this.room?.send('INPUT', { type: 'INPUT', commands });
+    const ackTick = this.receiver.takeAck();
+    const message: InputMessage = { type: 'INPUT', commands: [...commands] };
+    if (ackTick !== undefined) message.ackTick = ackTick;
+    this.send(message.type, message, true);
   }
 
   /** True while a dropped connection is being retried. */
@@ -160,9 +262,13 @@ export class ColyseusTransport implements GameTransport {
     return this.room?.reconnection.isReconnecting ?? false;
   }
 
+  requestResync(): void {
+    if (!this.reconnecting) this.send('RESYNC', { type: 'RESYNC' }, false);
+  }
+
   sendIntent(intent: Intent): number {
     const message: IntentMessage = { type: 'INTENT', requestId: this.nextRequestId++, intent };
-    this.room?.send(message.type, message);
+    this.send(message.type, message, false);
     return message.requestId;
   }
 
@@ -194,6 +300,7 @@ export class ColyseusTransport implements GameTransport {
   /** Leave the game for good: the server frees the seat at once, and the tab forgets it. */
   disconnect(): void {
     this.closing = true;
+    this.receiver.dispose();
     this.clearExpiry();
     clearResumeTicket();
     const room = this.room;
@@ -201,9 +308,17 @@ export class ColyseusTransport implements GameTransport {
     void room?.leave(true).catch(() => undefined);
   }
 
+  /** The server speaks another snapshot format: this client is out of date. End the game once. */
+  private incompatible(): void {
+    if (this.closing) return;
+    this.disconnect();
+    this.disconnects.emit(new TransportError('VERSION_MISMATCH'));
+  }
+
   /** The connection dropped; the SDK is retrying. Give up once the server's window is over. */
   private dropped(room: Room): void {
     if (this.closing || this.expiryTimer) return;
+    this.epoch++;
     this.connectionChanges.emit({ state: 'RECONNECTING' });
     const windowMs = this.options.reconnectWindowMs ?? RECONNECT_WINDOW_MS;
     this.expiryTimer = setTimeout(() => {
