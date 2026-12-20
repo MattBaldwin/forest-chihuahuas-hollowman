@@ -20,18 +20,20 @@ test.use({ ...iPhone, viewport: { width: 390, height: 664 } });
 /** Luma (0..255) the frame must stay above. Broken frames measured 3.4 in DAY and at NIGHT. */
 const MIN_LUMA = { DAY: 40, NIGHT: 12 } as const;
 
-async function startSinglePlayer(page: Page, query: string): Promise<string> {
+async function startSinglePlayer(page: Page, query: string): Promise<void> {
   await page.goto(`./?debug=gl${query}`);
   await page.getByTestId('age-confirm').tap();
   await page.getByTestId('menu-single-player').tap();
   await expect(page.getByTestId('game-hud')).toBeVisible();
   await expect(page.getByTestId('loading-screen')).toBeHidden();
-  const overlay = page.getByTestId('gl-debug-overlay');
-  // Enough frames for the sky to settle and the bloom to have run on a full scene.
-  await expect(overlay).toContainText(/frames ([3-9]\d|\d{3,})/);
-  const text = (await overlay.textContent()) ?? '';
-  console.log(text);
-  return text;
+  // Ten frames of the full scene: the sky starts at the launch's phase (no easing), and a NaN
+  // pixel blacks out the very first frame it reaches the bloom. Medium runs at a few frames per
+  // second on the CI runner's software GL, so the count stays small.
+  await expect(page.getByTestId('gl-debug-overlay')).toContainText(/frames ([1-9]\d|\d{3,})/);
+}
+
+async function overlayText(page: Page): Promise<string> {
+  return (await page.getByTestId('gl-debug-overlay').textContent()) ?? '';
 }
 
 function measure(text: string) {
@@ -46,17 +48,26 @@ for (const phase of ['DAY', 'NIGHT'] as const) {
   test(`WebKit at the iPhone's preset: the ${phase} scene is lit`, async ({ page }, info) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    const text = await startSinglePlayer(page, phase === 'NIGHT' ? '&phase=night' : '');
-    const m = measure(text);
+    await startSinglePlayer(page, phase === 'NIGHT' ? '&phase=night' : '');
     // The HUD shows the phase the sim started at (`Day 1` / `Night 1`).
     await expect(page.getByTestId('phase')).toContainText(phase === 'DAY' ? 'Day 1' : 'Night 1');
+    const first = await overlayText(page);
     // The phone's preset, with its MSAA, bloom and half-float scene target.
-    expect(m.preset).toBe('MEDIUM');
-    expect(text).toMatch(/post\.target=RGBA16F×[1-9]/);
+    expect(measure(first).preset).toBe('MEDIUM');
+    expect(first).toMatch(/post\.target=RGBA16F×[1-9]/);
+    // The overlay re-samples the canvas twice a second: the frame must come up lit. A broken
+    // frame stays black (luma 3.4 on the commit this guards against) and times out here.
+    await expect
+      .poll(async () => {
+        const m = measure(await overlayText(page));
+        return m.luma > MIN_LUMA[phase] && m.black < 50;
+      })
+      .toBe(true);
+    const text = await overlayText(page);
+    console.log(text);
     // Native-resolution capture of what the guard measured, for review.
     await page.screenshot({ path: info.outputPath(`iphone-${phase.toLowerCase()}.png`) });
-    expect(m.luma).toBeGreaterThan(MIN_LUMA[phase]);
-    expect(m.black).toBeLessThan(50);
+    expect(measure(text).luma).toBeGreaterThan(MIN_LUMA[phase]);
     expect(errors).toEqual([]);
   });
 }
