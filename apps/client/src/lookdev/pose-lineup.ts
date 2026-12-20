@@ -70,8 +70,9 @@ export async function addPoseLineup(
   const root = new Group();
   const list = figures(kind, body);
   const spacing = kind === 'poses' ? 1.05 : 0.95;
-  // Off to the side of the fire, which lights the row from the front left.
-  const cx = 2.6;
+  // Off to the side of the fire, which lights the row from the front left; far enough that the
+  // fire, the camp's stand-in props and the chihuahua stand-in stay out of frame.
+  const cx = 4.4;
   const z = -1.2;
   // Facing the camera (+Z), or side on (the poses too: grounding and strides read best there).
   const yaw = kind === 'front' ? 0 : Math.PI / 2;

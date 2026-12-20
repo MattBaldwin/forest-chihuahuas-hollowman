@@ -8,7 +8,7 @@ export function touchPrimary(): boolean {
 }
 
 /**
- * Dynamic resolution's frame-rate target on a touch device (#198, ADR 0037). Chasing 60 fps
+ * Dynamic resolution's frame-rate target on a touch device (#198, ADR 0038). Chasing 60 fps
  * there dropped a phone's render scale to the preset's floor (0.6 of a 2× cap: 1.2 pixels per
  * point on a 3× screen), and thin branches and leaf cards broke into stair steps. The scene's
  * cost grows about linearly with pixels drawn, so a 30 fps target holds roughly twice the pixels
