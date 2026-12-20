@@ -8,8 +8,15 @@ export async function openPlayer(browser: Browser, name: string, path = '/'): Pr
     throw new Error(`${name}: uncaught page error: ${error.message}`);
   });
   await page.goto(path);
+  await acceptContentWarning(page);
   await page.getByTestId('display-name').fill(name);
   return page;
+}
+
+/** A fresh browser shows the 18+ content warning first (#93): confirm it like a player would. */
+export async function acceptContentWarning(page: Page): Promise<void> {
+  await page.getByTestId('age-confirm').click();
+  await expect(page.getByTestId('age-gate')).toHaveCount(0);
 }
 
 /** Host a game from the main menu and return its code. */

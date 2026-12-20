@@ -147,6 +147,7 @@ function JoinPanel() {
 function SettingsPanel() {
   const settings = useApp((s) => s.settings);
   const update = useApp((s) => s.updateSettings);
+  const reviewContentWarning = useApp((s) => s.reviewContentWarning);
   return (
     <div className={styles.panel} data-testid="settings-panel">
       <label className={styles.row}>
@@ -182,6 +183,13 @@ function SettingsPanel() {
           onChange={(e) => update({ invertY: e.target.checked })}
         />
       </label>
+      <button
+        className="btn"
+        data-testid="settings-content-warning"
+        onClick={() => reviewContentWarning(true)}
+      >
+        Content warning (18+)
+      </button>
     </div>
   );
 }

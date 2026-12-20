@@ -47,6 +47,13 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`)          |
 | `?stats=1`                          | Show the stats overlay (toggle with **F3**) |
 
+The game is rated 18+. The first time a browser opens it (also through a `/join/{CODE}` link),
+it shows a content warning (horror, graphic violence, blood and gore) and asks the player to
+confirm they are 18 or older; declining shows an exit screen. The confirmation is saved in
+`localStorage` (`fch.age-confirmed.v1`; where storage is blocked, as in some private windows, the
+warning comes back on the next visit), and **Settings → Content warning (18+)** shows it again.
+Browser automation confirms it like a player (`acceptContentWarning` in `tests/e2e/support`).
+
 On the main menu, **Your name** sets how other players see you, and **Character** opens the
 character builder: pick a preset, set every appearance field (age band, build, height, skin
 tone, face, hair, facial hair, clothing and colours) on a turning 3D preview, or **Randomize**.
@@ -216,6 +223,8 @@ server on port 2667 and a production build of the client (in `apps/client/dist-e
 - **Multiplayer smoke test**: player A hosts and reads the code; player B joins through
   `/join/{code}`; both see two players in the lobby; B readies up, A starts; both see each other
   in the world.
+- **Content warning**: first launch through a join link shows the 18+ warning; declining shows
+  the exit screen; confirming opens the join flow and survives a reload; Settings shows it again.
 - **Full room**: the host plus 9 headless bot connections fill the game; an 11th join gets
   `ROOM_FULL` (from the API and in the browser).
 
