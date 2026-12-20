@@ -149,7 +149,7 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
       { id: 'crouch', angle: 126, radius: 160, size: 52 },
       { id: 'flashlight', angle: 154, radius: 160, size: 52 },
     ],
-    comms: { bottom: 296, right: 0 },
+    comms: { bottom: 312, right: 0 },
   },
   LANDSCAPE: {
     stickMaxX: 0.45,
@@ -157,14 +157,16 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     stickHome: { left: 104, bottom: 100 },
     stickInset: 64,
     stickRadius: 56,
+    // A short screen: the arcs open leftward (there is width to spare) and stay under the HUD's
+    // top row (pack and menu buttons).
     buttons: [
-      { id: 'attack', anchor: true, right: 84, bottom: 84, size: 80 },
-      { id: 'jump', angle: 90, radius: 92, size: 54 },
-      { id: 'dodge', angle: 135, radius: 92, size: 54 },
-      { id: 'interact', angle: 180, radius: 100, size: 64 },
-      { id: 'block', angle: 100, radius: 156, size: 50 },
-      { id: 'crouch', angle: 128, radius: 156, size: 50 },
-      { id: 'flashlight', angle: 158, radius: 160, size: 50 },
+      { id: 'attack', anchor: true, right: 84, bottom: 80, size: 80 },
+      { id: 'jump', angle: 90, radius: 88, size: 54 },
+      { id: 'dodge', angle: 135, radius: 88, size: 54 },
+      { id: 'interact', angle: 180, radius: 88, size: 64 },
+      { id: 'block', angle: 125, radius: 150, size: 50 },
+      { id: 'crouch', angle: 150, radius: 150, size: 50 },
+      { id: 'flashlight', angle: 175, radius: 150, size: 50 },
     ],
     comms: { bottom: 0, right: 276 },
   },

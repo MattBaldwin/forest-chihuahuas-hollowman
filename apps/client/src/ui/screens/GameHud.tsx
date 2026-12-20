@@ -40,6 +40,7 @@ export function GameHud() {
         data-testid="reticle"
         className={styles.reticle}
         data-aiming={aiming ? 'true' : 'false'}
+        data-touch={touch ? 'true' : 'false'}
         aria-hidden="true"
       />
       {code && (
@@ -61,14 +62,7 @@ export function GameHud() {
           Click to look around · Right mouse to aim · V to swap shoulder · I for inventory
         </div>
       )}
-      <div
-        style={{
-          position: 'absolute',
-          top: 'var(--space-5)',
-          right: 'var(--space-5)',
-          textAlign: 'right',
-        }}
-      >
+      <div className={styles.topRight}>
         <div
           data-testid="phase"
           data-phase={phase}

@@ -370,6 +370,19 @@ describe('touch layout (#219)', () => {
     });
   }
 
+  it('keeps every button below the HUD top row (pack and menu buttons)', () => {
+    // The top row ends about 130 px below the safe area's top in both orientations.
+    const TOP_ROW = 130;
+    for (const orientation of ['PORTRAIT', 'LANDSCAPE'] as const) {
+      const vp = IPHONE_13[orientation];
+      for (const b of placeButtons(TOUCH_LAYOUTS[orientation], vp, false)) {
+        expect(b.y - b.size / 2, `${orientation} ${b.def.id}`).toBeGreaterThan(
+          vp.safe.top + TOP_ROW,
+        );
+      }
+    }
+  });
+
   it('mirrors for left-handed players', () => {
     const vp = IPHONE_13.PORTRAIT;
     const right = placeButtons(TOUCH_LAYOUTS.PORTRAIT, vp, false);

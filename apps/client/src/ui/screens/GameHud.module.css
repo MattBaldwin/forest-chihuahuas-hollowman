@@ -19,6 +19,15 @@
   pointer-events: none;
 }
 
+/*
+ * Touch (#219): no aim mode to raise it, but pings and the flashlight aim at the screen centre,
+ * so a dimmer dot stays up.
+ */
+.reticle[data-touch='true'] {
+  opacity: 0.55;
+  transform: scale(0.85);
+}
+
 .reticle[data-aiming='true'] {
   opacity: 0.9;
   transform: scale(1);
@@ -44,8 +53,9 @@
 /* Game code, so players can still invite others while late join is open. */
 .code {
   position: absolute;
-  top: var(--space-5);
-  left: var(--space-5);
+  /* Clear of a phone's status bar, notch and rounded corners (#219). */
+  top: max(var(--space-5), env(safe-area-inset-top));
+  left: max(var(--space-5), env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -122,4 +132,12 @@
   .packLabel {
     display: none;
   }
+}
+
+/* Phase, time and the pack and menu buttons: top right, clear of the notch (#219). */
+.topRight {
+  position: absolute;
+  top: max(var(--space-5), env(safe-area-inset-top));
+  right: max(var(--space-5), env(safe-area-inset-right));
+  text-align: right;
 }

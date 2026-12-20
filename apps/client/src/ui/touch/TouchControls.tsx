@@ -251,7 +251,10 @@ export function TouchOverlay() {
             style={{
               width: size,
               height: size,
-              transform: `translate3d(${x - size / 2}px, ${y - size / 2}px, 0)`,
+              // left/top, not a transform: the pressed and hidden looks scale the button, and a
+              // scale would also scale a translate (the button would jump toward the corner).
+              left: x - size / 2,
+              top: y - size / 2,
             }}
           >
             <TouchGlyph name={def.icon} size={Math.round(size * 0.42)} />
