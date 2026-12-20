@@ -19,6 +19,7 @@ Read `bible.md` at the start of every session. It is the immutable source of tru
 - **Sequential mode (Issues #1–#24, `phase: foundation`):** only one build agent works, in strict numeric order. These issues set up the architecture everything else depends on.
 - **Exception: #108 (look-dev and art direction sign-off) is part of the foundation.** Do it immediately after #13 closes, before #14. When it reaches its human sign-off step it is labeled `blocked`, and you continue with #14 while a human reviews.
 - **Exception: #132 (prototype demo video and screen-test guide) is also part of the foundation.** Do it as soon as #108 is closed (approved by a human), ahead of any remaining foundation or core issue. It ends with its own human review step.
+- **Exception: owner feedback on the demo (#136–#139).** Once #24 is closed, these issues and their blockers go first, ahead of other core issues: #27 → #28, #136, #137, #138, then #139 (the re-rendered demo). In parallel mode, prefer them whenever they are eligible. #137 and #139 end with owner review (`blocked`).
 - **Parallel mode (starts once #1–#24 are all closed):** up to **4** build agents may work at the same time. A human decides how many agents run; never start or spawn other build agents yourself.
 
 ### Choosing an issue (parallel mode)
