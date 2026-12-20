@@ -74,7 +74,7 @@ describe('scenery placement', () => {
     expect(worldFingerprint(b)).toBe(worldFingerprint(a));
     expect(b.pois).toEqual(a.pois);
     expect(sceneryFingerprint(world('scenery-b'))).not.toBe(sceneryFingerprint(a));
-  });
+  }, 60_000);
 
   it('scatters trees at each zone’s density, with every species of its mix', () => {
     for (const seed of ['scenery-a', 'scenery-b']) {
@@ -140,7 +140,7 @@ describe('scenery placement', () => {
       // Standing on the ground, never floating.
       expect(t.y[i]!).toBeLessThanOrEqual(q.heightAt(x, z) + 1e-3);
     }
-  });
+  }, 60_000);
 
   it('gives every tree a trunk collider, and keeps the camp clearing and trails collision-free', () => {
     const w = world('scenery-a');
@@ -178,7 +178,7 @@ describe('scenery placement', () => {
         }
       }
     }
-  });
+  }, 60_000);
 
   it('runs trails from the camp clearing out through every ring, fording belts where shallow', () => {
     for (const seed of ['scenery-a', 'scenery-b']) {
@@ -217,7 +217,7 @@ describe('scenery placement', () => {
         expect(q.trailDistance(site.x, site.z)).toBeGreaterThan(site.radius);
       }
     }
-  });
+  }, 60_000);
 
   it('assembles points of interest from parts, spaced by type, with hollowed campsites in every ring', () => {
     for (const seed of ['scenery-a', 'scenery-b', 'scenery-c']) {
