@@ -46,9 +46,10 @@ and the beam has no "dancing lights".
    the nearest fire or lamp, and every flashlight is a fake. three.js unrolls each pooled light
    into every lit shader, and there the shaders compile on the CPU. With Medium's full pool, the
    host's first frame in the two-browser smoke test took 1.5 to 2 times as long as on `main`
-   (61 s against a 45 s limit on the CI runner). With one light it is back to `main`'s time. The
-   end-to-end harness's `__FCH_FORCE_WARMUP__` keeps the full pool, so the shader test still
-   covers it.
+   (61 s against a 45 s limit on the CI runner). With one light it is back to `main`'s time. Runs
+   that stand in for a GPU keep the preset's pool: the benchmark and the stats overlay (`?bench`,
+   `?stats=1`, so #156's perf gate and the captures measure what a GPU runs) and the end-to-end
+   shader test (`__FCH_FORCE_WARMUP__`).
 
    Players usually arrive after the loading screen, so `SceneLighting` also keeps a hidden spare
    beam and flashlight model. The warm-up shows them, with every beam and pool, so their shaders

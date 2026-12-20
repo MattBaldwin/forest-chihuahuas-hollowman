@@ -235,9 +235,14 @@ export function createGameScene({
       const fx = new Group();
       fx.name = 'lighting';
       scene.add(fx);
-      // No GPU: a single real light, the rest fakes (ADR 0021). The end-to-end harness's
-      // `__FCH_FORCE_WARMUP__` asks for the GPU path, so its shader test covers the whole pool.
+      // No GPU: a single real light, the rest fakes (ADR 0021). Runs that stand in for a GPU on
+      // a software rasterizer keep the preset's pool: the benchmark and the stats overlay
+      // (`?bench`, `?stats=1`: #156's gate and the captures), and the end-to-end shader test
+      // (`__FCH_FORCE_WARMUP__`).
+      const search = new URLSearchParams(location.search);
       const gpuPath =
+        search.has('bench') ||
+        search.get('stats') === '1' ||
         (DEBUG_HANDLES &&
           (window as { __FCH_FORCE_WARMUP__?: boolean }).__FCH_FORCE_WARMUP__ === true) ||
         !isSoftwareRenderer(renderer.three);

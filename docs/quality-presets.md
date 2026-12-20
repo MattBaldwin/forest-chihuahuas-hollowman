@@ -44,7 +44,8 @@ least 256. Fire, torch and lantern shadows draw only objects opted in with `cast
 
 With no usable GPU (a software rasterizer such as SwiftShader), the pool shrinks to one plain point
 light for the nearest fire or lamp, whatever the preset, and every flashlight is drawn with its
-fakes. There each pooled light makes every shader slower to compile on the CPU (ADR 0021).
+fakes. There each pooled light makes every shader slower to compile on the CPU (ADR 0021). The
+benchmark and the stats overlay keep the preset's pool, so their numbers describe a GPU.
 
 ### Why these choices
 
