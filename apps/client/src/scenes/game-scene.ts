@@ -210,6 +210,17 @@ export function createGameScene({
         look.applyTo(view.root);
         return view;
       });
+      // Pose the scene as the first frame will see it (camera behind the player, vegetation and
+      // atmosphere around them), with the stand-ins beside the player, so the warm-up frame draws
+      // the same shadow casters and passes.
+      const first = views.draw(session, 0, 0);
+      if (first) {
+        cameraInput.focus = first;
+        camera.update(cameraInput, 1);
+        for (const v of standIns) v.root.position.set(first.x, first.y, first.z);
+      }
+      vegetation?.update(camera.camera.position);
+      look.update(0, first ?? ORIGIN, camera.camera.position);
       const warm = await warmShaders(renderer.three, scene, camera.camera, {
         extras: standIns.map((v) => v.root),
         renderFrame: () => look.render(0),
