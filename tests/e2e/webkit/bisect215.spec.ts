@@ -3,14 +3,9 @@ import { devices, test } from '@playwright/test';
 // #215 bisect experiment (temporary, never merged): one run per variant, log the overlay.
 const { defaultBrowserType: _browser, ...iPhone } = devices['iPhone 13'];
 test.use({ ...iPhone, viewport: { width: 390, height: 664 } });
-test.setTimeout(240_000);
+test.setTimeout(480_000);
 
-const VARIANTS = [
-  'quality=medium',
-  'quality=medium&x215=nomsaa',
-  'quality=medium&x215=nobloom',
-  'quality=medium&x215=rgba8',
-];
+const VARIANTS = ['quality=medium'];
 
 for (const v of VARIANTS) {
   test(`variant ${v}`, async ({ page }) => {
@@ -68,6 +63,61 @@ for (const v of VARIANTS) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       return out.join('\n');
     });
+
+    const hunt = await page.evaluate(() => {
+      const x = (window as any).__x215;
+      const r = x.renderer;
+      const gl = r.getContext() as WebGL2RenderingContext;
+      const rp = x.composer.passes[0];
+      const scene = rp.scene;
+      const camera = rp.mainCamera ?? rp.camera;
+      const target = x.composer.inputBuffer;
+      const count = () => {
+        r.setRenderTarget(target);
+        r.clear();
+        r.render(scene, camera);
+        r.setRenderTarget(null);
+        const fb = r.properties.get(target).__webglFramebuffer;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        const f = new Float32Array(target.width * target.height * 4);
+        gl.readPixels(0, 0, target.width, target.height, gl.RGBA, gl.FLOAT, f);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        let n = 0;
+        for (let i = 0; i < f.length; i += 4) if (Number.isNaN(f[i]! + f[i + 1]! + f[i + 2]!)) n++;
+        return n;
+      };
+      const groups = new Map<string, any[]>();
+      scene.traverseVisible((o: any) => {
+        if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        const m = mats[0];
+        const prog = r.properties.get(m)?.currentProgram?.name ?? '';
+        const key = `${m?.type}|${m?.name || '-'}|${prog}|${o.isInstancedMesh ? 'inst' : ''}${o.isSkinnedMesh ? 'skin' : ''}|${o.name || o.parent?.name || '-'}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(o);
+      });
+      const base = count();
+      const out = [`baseline nan=${base} groups=${groups.size}`];
+      const t0 = performance.now();
+      for (const [key, objs] of groups) {
+        if (performance.now() - t0 > 150_000) { out.push('time budget hit'); break; }
+        for (const o of objs) o.visible = false;
+        const n = count();
+        for (const o of objs) o.visible = true;
+        if (n < base) out.push(`hide [${key}] x${objs.length} -> nan=${n}`);
+      }
+      // Solo pass: each group alone.
+      for (const [key, objs] of groups) {
+        if (performance.now() - t0 > 200_000) { out.push('solo time budget hit'); break; }
+        const hidden: any[] = [];
+        for (const [, others] of groups) if (others !== objs) for (const o of others) { o.visible = false; hidden.push(o); }
+        const n = count();
+        for (const o of hidden) o.visible = true;
+        if (n > 0) out.push(`solo [${key}] -> nan=${n}`);
+      }
+      return out.join('\n');
+    });
+    console.log(`HUNT\n${hunt}`);
     console.log(`PROBE [${v}]\n${probe}`);
     console.log(`RESULT [${v}] luma=${luma}\n${text}\nerrors: ${errors.slice(0, 8).join(' | ')}`);
     await page.screenshot({ path: `test-results-webkit/bisect-${v.replace(/[^a-z0-9]+/gi, '_')}.png` });
