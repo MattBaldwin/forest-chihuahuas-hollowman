@@ -137,3 +137,4 @@ export {
   checkProgressions,
   type ProgressionDef,
 } from './types/progression';
+export * from './audio';
