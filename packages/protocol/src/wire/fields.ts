@@ -11,6 +11,7 @@
  * Never reorder, reuse or rescale an existing entry without bumping `PROTOCOL_VERSION`.
  */
 import { DEFAULT_APPEARANCE } from '../appearance';
+import { COMBAT_ACTIONS, COMBAT_PHASES, type CombatState } from '../combat';
 import { SERVER_TICK_HZ } from '../constants';
 import type { WorldItemState } from '../inventory';
 import {
@@ -32,7 +33,16 @@ export const SHAPE = {
   /** `player.stamina` is set (it is optional in `PlayerState`). */
   STAMINA: 1 << 3,
   ITEM: 1 << 4,
+  /** `combat` is set (health and what the combatant is doing; #39, ADR 0031). */
+  COMBAT: 1 << 5,
 } as const;
+
+/**
+ * Field groups that rarely change while the rest of the entity does (health, combat action). In a
+ * changed entity, one bit says whether any of the group's fields differ from their prediction;
+ * only then are they written. A moving player pays 1 bit for them, not one per field (ADR 0031).
+ */
+export const GATED_SHAPES = SHAPE.COMBAT;
 
 /** Quantization steps per unit (agent's choice, recorded in ADR 0027). */
 export const QUANTA = {
@@ -46,6 +56,8 @@ export const QUANTA = {
   PITCH: 1024,
   /** Stamina: 1/16 point. */
   STAMINA: 16,
+  /** Health and maximum health: 1/16 point. */
+  HEALTH: 16,
 } as const;
 
 /** Floating-point noise between two runs of the same movement code (sim and predictor). */
@@ -78,9 +90,13 @@ export const F = {
   /** grounded (bit 0), connected (bit 1), movement mode index (bits 2+). */
   PLAYER_FLAGS: 9,
   ITEM_COUNT: 10,
+  HEALTH: 11,
+  HEALTH_MAX: 12,
+  /** Combat phase index (bits 0–1), combat action index (bits 2+). */
+  COMBAT_FLAGS: 13,
 } as const;
 
-export const FIELD_COUNT = 11;
+export const FIELD_COUNT = 14;
 
 /** The shape bit each field belongs to, in field order (the order fields are written). */
 export const FIELD_SHAPE: readonly number[] = [
@@ -95,6 +111,9 @@ export const FIELD_SHAPE: readonly number[] = [
   SHAPE.STAMINA,
   SHAPE.PLAYER,
   SHAPE.ITEM,
+  SHAPE.COMBAT,
+  SHAPE.COMBAT,
+  SHAPE.COMBAT,
 ];
 
 /**
@@ -113,6 +132,9 @@ export const FIELD_ORDER: readonly number[] = [
   F.STAMINA,
   F.PLAYER_FLAGS,
   F.ITEM_COUNT,
+  F.HEALTH,
+  F.HEALTH_MAX,
+  F.COMBAT_FLAGS,
 ];
 
 /** Fields that are angles in `YAW_STEPS` per turn: deltas wrap around. */
@@ -165,6 +187,8 @@ const dequant = (q: number, scale: number) => (q === 0 ? 0 : q / scale);
 const KIND_INDEX = new Map<EntityKind, number>(ENTITY_KINDS.map((k, i) => [k, i]));
 const PROP_KIND = ENTITY_KINDS.indexOf('PROP');
 const MODE_INDEX = new Map<string, number>(MOVEMENT_MODES.map((m, i) => [m, i]));
+const ACTION_INDEX = new Map<string, number>(COMBAT_ACTIONS.map((a, i) => [a, i]));
+const PHASE_INDEX = new Map<string, number>(COMBAT_PHASES.map((p, i) => [p, i]));
 
 /**
  * Where every field of a world snapshot travels (ADR 0027): `wire`, encoded in binary snapshots
@@ -182,7 +206,14 @@ const MODE_INDEX = new Map<string, number>(MOVEMENT_MODES.map((m, i) => [m, i]))
 export const snapshotFields = () =>
   ({
     world: { tick: 'wire', timeMs: 'wire', phase: 'wire', entities: 'wire' },
-    entity: { kind: 'wire', transform: 'wire', velocity: 'wire', player: 'wire', item: 'wire' },
+    entity: {
+      kind: 'wire',
+      transform: 'wire',
+      velocity: 'wire',
+      player: 'wire',
+      item: 'wire',
+      combat: 'wire',
+    },
     transform: { x: 'wire', y: 'wire', z: 'wire', yaw: 'wire' },
     velocity: { x: 'wire', y: 'wire', z: 'wire' },
     player: {
@@ -197,6 +228,7 @@ export const snapshotFields = () =>
       stamina: 'wire',
     },
     item: { itemId: 'wire', count: 'wire' },
+    combat: { health: 'wire', healthMax: 'wire', action: 'wire', phase: 'wire' },
   }) as const satisfies {
     world: Record<keyof WorldSnapshot, Carrier>;
     entity: Record<keyof EntityState, Carrier>;
@@ -204,6 +236,7 @@ export const snapshotFields = () =>
     velocity: Record<keyof VelocityState, Carrier>;
     player: Record<keyof PlayerState, Carrier>;
     item: Record<keyof WorldItemState, Carrier>;
+    combat: Record<keyof CombatState, Carrier>;
   };
 
 /** How a snapshot field reaches clients (`snapshotFields`). */
@@ -244,6 +277,14 @@ export function toWire(state: EntityState, origin: number): WireEntity {
     shape |= SHAPE.ITEM;
     itemId = state.item.itemId;
     values[F.ITEM_COUNT] = quant(state.item.count, 1);
+  }
+  const k = state.combat;
+  if (k) {
+    shape |= SHAPE.COMBAT;
+    values[F.HEALTH] = quant(k.health, QUANTA.HEALTH);
+    values[F.HEALTH_MAX] = quant(k.healthMax, QUANTA.HEALTH);
+    values[F.COMBAT_FLAGS] =
+      (PHASE_INDEX.get(k.phase) ?? 0) | ((ACTION_INDEX.get(k.action) ?? 0) << 2);
   }
   return { kind: KIND_INDEX.get(state.kind) ?? PROP_KIND, shape, values, itemId, origin };
 }
@@ -297,6 +338,15 @@ export function fromWire(w: WireEntity, identity: PlayerIdentity | undefined): E
   if (w.shape & SHAPE.ITEM) {
     state.item = { itemId: w.itemId, count: q[F.ITEM_COUNT] as number };
   }
+  if (w.shape & SHAPE.COMBAT) {
+    const flags = q[F.COMBAT_FLAGS] as number;
+    state.combat = {
+      health: dequant(q[F.HEALTH] as number, QUANTA.HEALTH),
+      healthMax: dequant(q[F.HEALTH_MAX] as number, QUANTA.HEALTH),
+      action: COMBAT_ACTIONS[flags >> 2] ?? 'NONE',
+      phase: COMBAT_PHASES[flags & 3] ?? 'NONE',
+    };
+  }
   return state;
 }
 
@@ -322,7 +372,14 @@ export interface ChainEntity {
 }
 
 /** Fields that are discrete states, never extrapolated. */
-const DISCRETE_FIELDS: ReadonlySet<number> = new Set([F.PLAYER_FLAGS, F.ITEM_COUNT]);
+const DISCRETE_FIELDS: ReadonlySet<number> = new Set([
+  F.PLAYER_FLAGS,
+  F.ITEM_COUNT,
+  // Health moves in steps (hits), not along a slope; extrapolating one would cost bits.
+  F.HEALTH,
+  F.HEALTH_MAX,
+  F.COMBAT_FLAGS,
+]);
 
 /**
  * What the decoder expects each field to be at `tick`, from the entity's state at the baseline:

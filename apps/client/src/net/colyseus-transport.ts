@@ -21,6 +21,8 @@ import {
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
+import { sameWorldVersion, type WorldVersion } from '@fch/worldgen';
+import { clientWorldVersion } from '../world-version';
 import { Emitter } from './emitter';
 import {
   browserClock,
@@ -74,6 +76,8 @@ export interface ColyseusTransportOptions {
   /** Injectable for tests. */
   fetch?: typeof fetch;
   client?: ColyseusClientLike;
+  /** This build's worldgen version and content hash (#149); defaults to `clientWorldVersion()`. */
+  worldVersion?: WorldVersion;
 }
 
 const DEFAULT_WELCOME_TIMEOUT_MS = 10_000;
@@ -180,6 +184,17 @@ export class ColyseusTransport implements GameTransport {
       // The server sends WELCOME on join and again on every reconnect.
       room.onMessage('WELCOME', (message: WelcomeMessage) => {
         clearTimeout(timer);
+        // The server checked our versions at join; this covers a resumed seat and any server
+        // that let a mismatch through. A different world from the same seed would desync
+        // silently, so end the game with a clear message instead (#149).
+        if (!sameWorldVersion(this.worldVersion(), message)) {
+          if (this.welcomed) this.incompatible();
+          else {
+            reject(new TransportError('VERSION_MISMATCH')); // before leaving reports DISCONNECTED
+            this.disconnect();
+          }
+          return;
+        }
         this.code = message.code ?? this.code;
         saveResumeTicket({ token: room.reconnectionToken, code: this.code ?? '' });
         if (!this.welcomed) {
@@ -308,6 +323,10 @@ export class ColyseusTransport implements GameTransport {
     void room?.leave(true).catch(() => undefined);
   }
 
+  private worldVersion(): WorldVersion {
+    return this.options.worldVersion ?? clientWorldVersion();
+  }
+
   /** The server speaks another snapshot format: this client is out of date. End the game once. */
   private incompatible(): void {
     if (this.closing) return;
@@ -363,6 +382,7 @@ export class ColyseusTransport implements GameTransport {
     const body: JoinGameOptions = {
       displayName,
       protocolVersion: PROTOCOL_VERSION,
+      ...this.worldVersion(),
       ...(appearance ? { appearance } : {}),
     };
     let response: Response;

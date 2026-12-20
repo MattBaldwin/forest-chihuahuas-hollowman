@@ -1,6 +1,7 @@
 /**
  * Bundle the server (and the workspace packages it imports as TypeScript
- * source) into a single ESM file, `dist/main.js`, for the production image.
+ * source) into ESM files for the production image: `dist/main.js`, and the
+ * worldgen worker thread it starts, `dist/worldgen-worker.js` (#149).
  */
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
@@ -9,8 +10,9 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 
 await build({
   absWorkingDir: root,
-  entryPoints: ['src/main.ts'],
-  outfile: 'dist/main.js',
+  // `src/worldgen/pool.ts` loads the worker from `./worldgen-worker.js` next to `main.js`.
+  entryPoints: { main: 'src/main.ts', 'worldgen-worker': 'src/worldgen/worker.ts' },
+  outdir: 'dist',
   bundle: true,
   platform: 'node',
   format: 'esm',
@@ -25,4 +27,4 @@ await build({
   external: ['@colyseus/tools', '@colyseus/auth', '@pm2/io', 'bufferutil', 'utf-8-validate'],
   logLevel: 'warning',
 });
-console.log('bundled dist/main.js');
+console.log('bundled dist/main.js and dist/worldgen-worker.js');

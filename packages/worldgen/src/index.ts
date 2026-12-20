@@ -25,6 +25,7 @@ export {
 } from './queries';
 export { coverageGrid, routeVariety, type CoverageGrid, type RouteVariety } from './routes';
 export { worldFingerprint } from './hash';
+export { sameWorldVersion, worldContentHash, worldVersion, type WorldVersion } from './version';
 export {
   DEFAULT_CELL_SIZE,
   TRUNK_COLLIDER_HEIGHT,

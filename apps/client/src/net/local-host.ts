@@ -225,9 +225,24 @@ export class LocalGameHost {
     if (roster) this.send(roster);
     const bytes = this.stream.encode(wireFrame(snapshot), sim.lastProcessedInput(LOCAL_PLAYER_ID));
     if (bytes) {
-      const motion =
+      const found =
         this.resync && this.entityId !== undefined
           ? playerMotion(snapshot.entities[this.entityId])
+          : null;
+      const state = found ? sim.getPlayerMotion(LOCAL_PLAYER_ID) : undefined;
+      // With the bookkeeping prediction cannot follow (a stagger, exhaustion; ADR 0031).
+      const motion =
+        found && state
+          ? {
+              ...found,
+              combat: {
+                action: state.combat.action,
+                elapsed: state.combat.elapsed,
+                duration: state.combat.duration,
+              },
+              exhausted: state.exhausted,
+              sinceDrain: state.sinceDrain,
+            }
           : null;
       if (motion) {
         this.resync = false;
