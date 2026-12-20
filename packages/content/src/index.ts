@@ -55,6 +55,7 @@ export {
   checkZones,
   type Difficulty,
   type TerrainFeatureType,
+  type ZoneAtmosphere,
   type ZoneDef,
   type ZoneVegetation,
 } from './types/zone';

@@ -13,6 +13,14 @@ export default ZoneType.define({
   enemyTables: ['enemy-table.drowned-hollow'],
   ambience: ['audio/ambience/drowned-hollow'],
   palette: { ground: '#263026', groundAlt: '#1f2a22', rock: '#3e443d', water: '#0b1210' },
+  atmosphere: {
+    fogColor: '#24302b',
+    fogDensity: 0.065,
+    fogHeightFalloff: 0.45,
+    fogBrightness: 0.75,
+    cloudCover: 0.65,
+    moonlight: 0.8,
+  },
   terrain: {
     relief: 6,
     roughness: 0.3,

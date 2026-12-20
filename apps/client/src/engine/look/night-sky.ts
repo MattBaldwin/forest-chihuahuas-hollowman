@@ -79,6 +79,9 @@ export function cloudDensity(dir: Vector3, time: number, cover: number, speed: n
   return s * s * (3 - 2 * s);
 }
 
+/** Linear brightness of the twilight glow at full strength, at the horizon under the glow. */
+export const TWILIGHT_PEAK = 0.15;
+
 const linear = (hex: string, scale: number) =>
   new Color().setStyle(hex, SRGBColorSpace).multiplyScalar(scale);
 
@@ -110,6 +113,8 @@ export class NightSky {
         uMoonColor: { value: linear(PALETTE.moonlight, 1) },
         uCloudDark: { value: linear(PALETTE.farPine, 0.55) },
         uCloudLit: { value: linear(PALETTE.fog, 0.26) },
+        uTwilight: { value: new Color(0, 0, 0) },
+        uTwilightDir: { value: new Vector3(-1, 0, 0) },
       },
       vertexShader: SKY_VERTEX,
       fragmentShader: SKY_FRAGMENT,
@@ -138,7 +143,21 @@ export class NightSky {
     u.uMoon!.value = s.moonBrightness;
     // The band above the treeline is the fog colour, so far trees and ground fade into it
     // seamlessly and the near treeline stands out dark against it.
-    (u.uHorizon!.value as Color).copy(linear(PALETTE.fog, look.fog.brightness * s.horizon));
+    const fc = look.fog.color;
+    (u.uHorizon!.value as Color)
+      .setRGB(fc.r, fc.g, fc.b, SRGBColorSpace)
+      .multiplyScalar(look.fog.brightness * s.horizon);
+    // Dusk and dawn: a low glow on one side of the sky, a fraction of the fog band's brightness
+    // above it, so it never outshines the fire or reaches the bloom threshold.
+    const tc = s.twilightColor;
+    (u.uTwilight!.value as Color)
+      .setRGB(tc.r, tc.g, tc.b, SRGBColorSpace)
+      .multiplyScalar(TWILIGHT_PEAK * Math.min(Math.max(s.twilight, 0), 1));
+    (u.uTwilightDir!.value as Vector3).set(
+      Math.cos(s.twilightAzimuth),
+      0,
+      Math.sin(s.twilightAzimuth),
+    );
     this.mesh.position.copy(cameraPosition);
     const cover = cloudDensity(MOON_DIRECTION, this.time, s.cloudCover, s.cloudSpeed);
     // Ease towards the target so a passing cloud dims the moonlight over a second or so.
@@ -172,6 +191,8 @@ uniform vec3 uHorizon;
 uniform vec3 uMoonColor;
 uniform vec3 uCloudDark;
 uniform vec3 uCloudLit;
+uniform vec3 uTwilight;
+uniform vec3 uTwilightDir;
 
 float hash( vec2 p ) {
   vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
@@ -204,6 +225,14 @@ void main() {
   float up = max( d.y, 0.0 );
   vec3 col = mix( uHorizon, uZenith, pow( up, 0.45 ) );
 
+  // Dusk or dawn: a glow hugging the horizon on the sun's side; zero at night.
+  vec2 hz = d.xz / max( length( d.xz ), 1e-4 );
+  float side = pow( dot( hz, uTwilightDir.xz ) * 0.5 + 0.5, 3.0 );
+  float low = exp( -up * 6.0 );
+  vec3 twilight = uTwilight * ( 0.15 + 0.85 * side ) * low;
+  col += twilight;
+  float starFade = 1.0 - clamp( length( uTwilight ) * 8.0, 0.0, 0.8 );
+
   // Stars: one candidate per cell of a stereographic grid, fading towards the horizon.
   vec2 sp = d.xz / ( 1.0 + up ) * 260.0;
   vec2 cell = floor( sp );
@@ -212,7 +241,7 @@ void main() {
   float r = length( fract( sp ) - 0.5 - off * 0.6 );
   float twinkle = 0.75 + 0.25 * sin( uTime * ( 1.5 + h * 3.0 ) + h * 40.0 );
   float star = step( 0.975, h ) * smoothstep( 0.12, 0.0, r ) * twinkle * smoothstep( 0.02, 0.25, up );
-  col += vec3( 0.55, 0.6, 0.7 ) * star * ( 0.35 + 0.65 * fract( h * 91.0 ) ) * uStars;
+  col += vec3( 0.55, 0.6, 0.7 ) * star * ( 0.35 + 0.65 * fract( h * 91.0 ) ) * uStars * starFade;
 
   // Moon: an enlarged disc with a soft halo.
   float md = dot( d, uMoonDir );
@@ -230,6 +259,8 @@ void main() {
   float edge = 1.0 - smoothstep( t + 0.02, t + 0.22, n );
   float lit = clamp( edge * 0.6 + pow( max( md, 0.0 ), 12.0 ) * 0.9, 0.0, 1.0 );
   vec3 cloudCol = mix( uCloudDark, uCloudLit, lit ) * mix( 0.55, 1.0, smoothstep( 0.0, 0.3, up ) );
+  // Cloud undersides on the glow's side catch a little of it.
+  cloudCol += twilight * 0.6;
   // The layer thins out towards the horizon, which stays the plain fog band.
   col = mix( col, cloudCol, cloud * 0.97 * smoothstep( 0.0, 0.15, up ) );
 
