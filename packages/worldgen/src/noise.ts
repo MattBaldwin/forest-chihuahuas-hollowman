@@ -25,6 +25,9 @@ const GRADIENTS: readonly (readonly [number, number])[] = [
   [0.9238795325112867, -0.3826834323650898],
 ];
 
+/** The gradients as [x0, z0, x1, z1, ...], for fast lookup. */
+const GRAD_FLAT = Float64Array.from(GRADIENTS.flat());
+
 function hash2(ix: number, iz: number, salt: number): number {
   let h = Math.imul(ix | 0, 0x27d4eb2d) ^ Math.imul(iz | 0, 0x165667b1) ^ salt;
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
@@ -48,10 +51,7 @@ export interface Noise2D {
 /** A noise field keyed by a string; different keys give unrelated fields. */
 export function createNoise(key: string): Noise2D {
   const salt = hashString(key)[0];
-  function grad(ix: number, iz: number, dx: number, dz: number): number {
-    const g = GRADIENTS[hash2(ix, iz, salt) & 15] as readonly [number, number];
-    return g[0] * dx + g[1] * dz;
-  }
+  const G = GRAD_FLAT;
   function at(x: number, z: number): number {
     const x0 = Math.floor(x);
     const z0 = Math.floor(z);
@@ -59,10 +59,14 @@ export function createNoise(key: string): Noise2D {
     const fz = z - z0;
     const u = fade(fx);
     const v = fade(fz);
-    const n00 = grad(x0, z0, fx, fz);
-    const n10 = grad(x0 + 1, z0, fx - 1, fz);
-    const n01 = grad(x0, z0 + 1, fx, fz - 1);
-    const n11 = grad(x0 + 1, z0 + 1, fx - 1, fz - 1);
+    const g00 = (hash2(x0, z0, salt) & 15) * 2;
+    const g10 = (hash2(x0 + 1, z0, salt) & 15) * 2;
+    const g01 = (hash2(x0, z0 + 1, salt) & 15) * 2;
+    const g11 = (hash2(x0 + 1, z0 + 1, salt) & 15) * 2;
+    const n00 = (G[g00] as number) * fx + (G[g00 + 1] as number) * fz;
+    const n10 = (G[g10] as number) * (fx - 1) + (G[g10 + 1] as number) * fz;
+    const n01 = (G[g01] as number) * fx + (G[g01 + 1] as number) * (fz - 1);
+    const n11 = (G[g11] as number) * (fx - 1) + (G[g11 + 1] as number) * (fz - 1);
     const a = n00 + (n10 - n00) * u;
     const b = n01 + (n11 - n01) * u;
     // Gradient noise peaks near ±0.7; scale so it spans about [-1, 1].

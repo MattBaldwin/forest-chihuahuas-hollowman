@@ -110,7 +110,9 @@ export class FeatureIndex {
     for (let i = 0; i < list.length; i += 2) {
       const fi = list[i] as number;
       const s = list[i + 1] as number;
-      const [a, b] = endpoints(this.features[fi] as TerrainFeature, s);
+      const pts = (this.features[fi] as TerrainFeature).points;
+      const a = pts[s] as FeatureVertex;
+      const b = (pts.length === 1 ? a : pts[s + 1 === pts.length ? 0 : s + 1]) as FeatureVertex;
       const ex = b.x - a.x;
       const ez = b.z - a.z;
       const len2 = ex * ex + ez * ez;

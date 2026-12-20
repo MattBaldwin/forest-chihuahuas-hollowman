@@ -21,9 +21,13 @@ export class BaseTerrain {
   private readonly hills: Noise2D;
   private readonly bumps: Noise2D;
   readonly radius: number;
-  private readonly zones: readonly ZoneSpec[];
   private readonly rings: RingMap;
-  private readonly valleys: readonly Valley[];
+  // Flat copies of the zone and valley numbers: `height()` runs for every heightmap sample.
+  private readonly bounds: Float64Array;
+  private readonly reliefs: Float64Array;
+  private readonly roughs: Float64Array;
+  private readonly valleyRadius: Float64Array;
+  private readonly valleyHalf: Float64Array;
 
   constructor(
     seed: string,
@@ -31,22 +35,24 @@ export class BaseTerrain {
     rings: RingMap,
     valleys: readonly Valley[],
   ) {
-    this.zones = zones;
     this.rings = rings;
-    this.valleys = valleys;
     this.hills = createNoise(`${seed}/terrain/hills`);
     this.bumps = createNoise(`${seed}/terrain/bumps`);
     this.radius = (zones[zones.length - 1] as ZoneSpec).outerRadius;
+    this.bounds = Float64Array.from(zones, (z) => z.outerRadius);
+    this.reliefs = Float64Array.from(zones, (z) => z.terrain.relief);
+    this.roughs = Float64Array.from(zones, (z) => z.terrain.roughness);
+    this.valleyRadius = Float64Array.from(valleys, (v) => v.radius);
+    this.valleyHalf = Float64Array.from(valleys, (v) => v.halfWidth);
   }
 
-  /** A zone terrain value at ring radius `rr`, blended smoothly across boundaries. */
-  zoneValue(rr: number, get: (z: ZoneSpec) => number): number {
-    const zones = this.zones;
-    let value = get(zones[0] as ZoneSpec);
-    for (let i = 0; i < zones.length - 1; i++) {
-      const b = (zones[i] as ZoneSpec).outerRadius;
+  /** A per-zone value (`values[i]` for zone i) at ring radius `rr`, blended across boundaries. */
+  private zoneValue(rr: number, values: Float64Array): number {
+    let value = values[0] as number;
+    for (let i = 0; i < values.length - 1; i++) {
+      const b = this.bounds[i] as number;
       if (rr < b - BLEND) break;
-      value = mix(value, get(zones[i + 1] as ZoneSpec), smooth(b - BLEND, b + BLEND, rr));
+      value = mix(value, values[i + 1] as number, smooth(b - BLEND, b + BLEND, rr));
     }
     return value;
   }
@@ -54,21 +60,26 @@ export class BaseTerrain {
   height(x: number, z: number): number {
     const r = len2(x, z);
     const rr = this.rings.ringRadius(x, z);
-    const relief = this.zoneValue(rr, (zn) => zn.terrain.relief);
-    const roughness = this.zoneValue(rr, (zn) => zn.terrain.roughness);
+    const relief = this.zoneValue(rr, this.reliefs);
+    const roughness = this.zoneValue(rr, this.roughs);
     let h =
       0.5 *
       relief *
       (0.7 * this.hills.fbm(x / 230, z / 230, 4) +
         0.6 * roughness * this.bumps.fbm(x / 38, z / 38, 3));
     let flatten = 1;
-    for (const v of this.valleys) {
-      const d = r > v.radius ? r - v.radius : v.radius - r;
-      flatten *= 1 - 0.85 * (1 - smooth(v.halfWidth * 0.6, v.halfWidth, d));
+    for (let i = 0; i < this.valleyRadius.length; i++) {
+      const vr = this.valleyRadius[i] as number;
+      const hw = this.valleyHalf[i] as number;
+      const d = r > vr ? r - vr : vr - r;
+      // Beyond the valley the factor is exactly 1; skip the work.
+      if (d >= hw) continue;
+      flatten *= 1 - 0.85 * (1 - smooth(hw * 0.6, hw, d));
     }
     h *= flatten;
-    h *= smooth(CAMP_CLEARING_RADIUS, CAMP_CLEARING_RADIUS + 25, r);
-    h += RIM_HEIGHT * smooth(this.radius, this.radius + RIM_WIDTH, r);
+    if (r < CAMP_CLEARING_RADIUS + 25)
+      h *= smooth(CAMP_CLEARING_RADIUS, CAMP_CLEARING_RADIUS + 25, r);
+    if (r > this.radius) h += RIM_HEIGHT * smooth(this.radius, this.radius + RIM_WIDTH, r);
     return h;
   }
 }
