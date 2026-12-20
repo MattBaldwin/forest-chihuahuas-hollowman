@@ -108,7 +108,7 @@ describe('demo timeline', () => {
   it('montages real presets from teen to elderly', () => {
     const presets = appearancePresets(gameContent());
     const bands = BUILDER.presets.map((p) => {
-      const preset = presets.find((c) => c.id === p.id);
+      const preset = presets.find((c) => String(c.id) === p.id);
       expect(preset, p.id).toBeDefined();
       return preset!.appearance.ageBand;
     });
