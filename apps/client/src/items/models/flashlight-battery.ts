@@ -30,15 +30,17 @@ function wrapper() {
     ctx.fillRect(0, s - band - 6, s, 4);
     // Print: the cell size and voltage, along the cell's length.
     ctx.save();
-    ctx.translate(s * 0.25, s * 0.82);
+    ctx.translate(s * 0.13, s * 0.82);
     ctx.rotate(-Math.PI / 2);
     ctx.fillStyle = '#d8d2c4';
     ctx.font = '700 150px "Barlow Condensed", "Arial Narrow", sans-serif';
     ctx.fillText('D', 0, 0);
-    ctx.font = '600 60px "Barlow Condensed", "Arial Narrow", sans-serif';
-    ctx.fillText('1.5V', 0, 70);
+    // "ALKALINE" over "1.5V", beside the "D" along the cell's length, so all three print within
+    // the same span of the circumference and face the camera together.
     ctx.font = '600 44px "Barlow Condensed", "Arial Narrow", sans-serif';
-    ctx.fillText('ALKALINE', 140, -60);
+    ctx.fillText('ALKALINE', 130, -62);
+    ctx.font = '600 56px "Barlow Condensed", "Arial Narrow", sans-serif';
+    ctx.fillText('1.5V', 130, 0);
     ctx.restore();
     ctx.fillStyle = '#d8d2c4';
     ctx.font = '700 70px "Barlow Condensed", "Arial Narrow", sans-serif';
