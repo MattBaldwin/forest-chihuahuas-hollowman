@@ -109,14 +109,15 @@ at 20 Hz.
 Production image (build from the repo root):
 
 ```sh
-docker build -f apps/server/Dockerfile --build-arg GIT_SHA=$(git rev-parse HEAD) -t fch-server .
+docker build -f infra/docker/server.Dockerfile --build-arg GIT_SHA=$(git rev-parse HEAD) -t fch-server .
 docker run --rm -p 2567:2567 -e ALLOWED_ORIGINS=https://your-client.example fch-server
 curl http://localhost:2567/health
 ```
 
 The image runs a single self-contained bundle (`dist/main.js`, built by esbuild) on `node:22-slim`
 as the `node` user, with a Docker `HEALTHCHECK` on `/health`. CI builds the image and checks
-`/health` on every PR.
+`/health` on every PR. `/health` reports the deployed commit (`GIT_SHA`) as `version`, or the
+package version when none is set.
 
 ### Single player
 
@@ -142,8 +143,9 @@ press a key, using the sim's own movement code, and is reconciled with every ser
 differences fade out over about 0.1 s, and large ones snap. Remote players are drawn about 100 ms
 behind the server and interpolated between snapshots.
 
-The client finds the server through `VITE_SERVER_URL`, which defaults to port 2567 on the page's
-host (see `.env.example`). If hosting or joining fails, the menu shows why: invalid code, full
+The client finds the server through the build-time `VITE_SERVER_URL`. Unset, the dev server uses
+port 2567 on the page's host, and a production build uses `/ws` on its own origin, which is how
+the deployed site is set up (see [Deployment](#deployment) and `.env.example`). If hosting or joining fails, the menu shows why: invalid code, full
 game, late join closed, version mismatch or server unreachable.
 
 **Dropped connections.** If your connection drops, the game shows _Reconnecting…_ and retries on
@@ -215,6 +217,26 @@ ports are reused locally (never in CI).
 with traces off; failed tests are re-run with traces on and the traces uploaded as the `e2e-traces`
 artifact) and `docker` (builds the server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
 Turborepo (`.turbo/cache`). A pull request merges only when every job is green.
+
+## Deployment
+
+The game runs at **https://hollowman.pumpkinpatchgames.com** on a dedicated AWS Lightsail server
+(ADR 0011), set up like Heartpatch's:
+
+- Docker Compose runs two containers: **Caddy** (automatic HTTPS from Let's Encrypt, the built
+  client, and a proxy for `/health` and `/ws/*` to the game server) and the **game server**,
+  which publishes no port. Client and server share one origin; the server only accepts browsers
+  from that origin.
+- Every push to `main` runs `.github/workflows/deploy.yml`: it builds both images, pushes them to
+  GHCR tagged with the commit SHA, and deploys over SSH with `infra/scripts/deploy.sh` (pull,
+  switch, health check that `/health` reports the new commit, automatic rollback). Until the
+  `LIGHTSAIL_*` repository secrets exist, the deploy step is skipped with a notice.
+- Pull requests that touch the deploy setup run `infra/scripts/local-smoke.sh`: the whole
+  production stack on the runner (TLS from Caddy's local CA), origin checks, two players joining
+  over `wss`, two browsers playing under the site's CSP, and a rollback.
+
+The runbook, from an empty AWS account to a live deploy, with logs, rollback and costs, is
+[docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Rules enforced by tooling
 

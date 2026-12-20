@@ -1,7 +1,9 @@
+# syntax=docker/dockerfile:1
 # Production image for the game server. Build from the repository root:
-#   docker build -f apps/server/Dockerfile -t fch-server .
+#   docker build -f infra/docker/server.Dockerfile --build-arg GIT_SHA=$(git rev-parse HEAD) -t fch-server .
 #   docker run --rm -p 2567:2567 fch-server
-# Config comes from environment variables (see .env.example).
+# Config comes from environment variables (see .env.example). In production it runs behind
+# Caddy (infra/compose/docker-compose.prod.yml), which publishes no server port.
 
 FROM node:22-slim AS build
 WORKDIR /repo

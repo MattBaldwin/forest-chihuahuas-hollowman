@@ -1,0 +1,73 @@
+# Hollowman edge (docs/DEPLOY.md, ADR 0011): automatic HTTPS, the built client from /srv, and
+# the game server (Colyseus HTTP + WebSockets) proxied on the Docker network. Client and server
+# share one origin: the client's production build talks to `/ws` on its own origin.
+#
+# FCH_SITE_ADDRESS defaults to the production host. The local smoke test sets it to `localhost`,
+# for which Caddy issues a certificate from its own internal CA.
+{
+	servers {
+		# HTTP/1.1 + HTTP/2 only: HTTP/3 needs UDP 443, which the firewall doesn't open.
+		protocols h1 h2
+	}
+}
+
+{$FCH_SITE_ADDRESS:hollowman.pumpkinpatchgames.com} {
+	encode zstd gzip
+
+	# Security headers on every response. `defer` applies them after a proxied response, so
+	# they win over upstream values.
+	header {
+		defer
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		# Scripts from this origin only (no inline or third-party scripts). 'unsafe-eval' is
+		# needed by three.js's Basis/KTX2 texture transcoder: its Emscripten bindings build
+		# functions with `new Function` inside a blob: worker, and textures fail to load without
+		# it (found by a browser run of the game behind this Caddyfile). 'wasm-unsafe-eval' lets
+		# the physics (Rapier) and the decoders compile WebAssembly. Workers are same-origin
+		# modules or blob: (three.js decoders). Game traffic is wss:// to this host.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' data: blob: wss://{http.request.hostport}; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	# Liveness and the deployed commit (`version`), straight from the game server.
+	handle /health {
+		reverse_proxy server:2567
+	}
+
+	# The game server: host/join (`/ws/games…`), matchmaking and the WebSocket upgrades
+	# (`/ws/{processId}/{roomId}`). The prefix is stripped, so the server sees its own paths.
+	handle_path /ws/* {
+		reverse_proxy server:2567
+	}
+
+	handle {
+		root * /srv
+
+		# Vite's hashed bundles (top level of /assets) never change, so cache them for good.
+		# Game assets under /assets/<pack>/ and the decoders keep their names across releases,
+		# so they are revalidated like everything else.
+		@hashed path_regexp ^/assets/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@unhashed not path_regexp ^/assets/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$
+		header @unhashed Cache-Control "no-cache"
+
+		# Unknown paths get the app shell, so client routes such as /join/{CODE} survive a
+		# reload. A missing asset or decoder stays a real 404 rather than HTML.
+		@appRoute {
+			not path /assets/* /decoders/*
+			not file
+		}
+		rewrite @appRoute /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

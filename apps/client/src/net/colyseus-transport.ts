@@ -22,6 +22,11 @@ import { Emitter } from './emitter';
 import { clearResumeTicket, saveResumeTicket, type ResumeTicket } from './resume-ticket';
 import { TransportError, type ConnectionChange, type GameTransport } from './transport';
 
+/** An HTTP endpoint under the server URL, keeping any path it has (`/ws` + `/games`). */
+export function serverEndpoint(base: string, path: string): string {
+  return `${base.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+}
+
 /** Host a new game, join one by code, or take back this tab's seat after a reload. */
 export type MultiplayerRequest =
   { host: true } | { host: false; code: string } | { resume: ResumeTicket };
@@ -247,7 +252,7 @@ export class ColyseusTransport implements GameTransport {
     };
     let response: Response;
     try {
-      response = await (this.options.fetch ?? fetch)(new URL(path, serverUrl), {
+      response = await (this.options.fetch ?? fetch)(serverEndpoint(serverUrl, path), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),

@@ -3,12 +3,14 @@ import pkg from '../package.json' with { type: 'json' };
 
 export const SERVICE_NAME = '@fch/server';
 
-/** Server version: the package version, plus the git commit when the build provides one. */
+/**
+ * Server version: the deployed commit (`GIT_SHA`, set by the image build and the production
+ * compose file) when there is one, else the package version (local runs).
+ */
 export function serverVersion(
   env: Readonly<Record<string, string | undefined>> = process.env,
 ): string {
-  const sha = env.GIT_SHA?.trim();
-  return sha ? `${pkg.version}+${sha.slice(0, 12)}` : pkg.version;
+  return env.GIT_SHA?.trim() || pkg.version;
 }
 
 export interface HealthInfo {
