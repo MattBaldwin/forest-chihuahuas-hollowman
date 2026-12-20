@@ -93,6 +93,7 @@ class FakeWorker implements WorkerPort {
     if (message.gameId !== this.gameId) return;
     if (message.type === 'STOP') this.host?.stop();
     else if (message.type === 'PROFILE') this.host?.setProfiling(message.on);
+    else if (message.type === 'PAUSE') this.host?.setPaused(message.paused);
     else this.host?.receive(message.message);
   }
 }

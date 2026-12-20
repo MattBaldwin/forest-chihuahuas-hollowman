@@ -8,9 +8,15 @@ import { createStore } from 'zustand/vanilla';
 export interface ViewState {
   pointerLocked: boolean;
   aiming: boolean;
+  /** The inventory screen is open (#36). */
+  inventoryOpen: boolean;
 }
 
-export const INITIAL_VIEW_STATE: ViewState = { pointerLocked: false, aiming: false };
+export const INITIAL_VIEW_STATE: ViewState = {
+  pointerLocked: false,
+  aiming: false,
+  inventoryOpen: false,
+};
 
 export const viewStore = createStore<ViewState>()(() => INITIAL_VIEW_STATE);
 

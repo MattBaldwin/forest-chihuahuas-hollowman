@@ -12,6 +12,7 @@ import { INITIAL_SEARCH } from '../router';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
 import { SINGLE_PLAYER_SEED } from './single-player-seed';
+import { starterKit, wantsStarterKit } from './starter-kit';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -129,6 +130,7 @@ export async function createTransport(
       bots: MAX_PLAYERS - 1,
       // Bots wear the presets, so the test scene shows the range of looks.
       botAppearances: appearancePresets(gameContent()).map((p) => p.appearance),
+      ...(wantsStarterKit(search) ? { starterKit: starterKit(gameContent()) } : {}),
     };
     // The worker is handed back when the game ends and reused for the next one.
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);
