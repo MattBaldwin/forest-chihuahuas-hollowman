@@ -180,22 +180,22 @@ const STUBBLE_ALPHA = 0.4;
 /**
  * Triangle budget (agent's choice within the art direction's 10–14k per player character; ADR
  * 0019): faces come first, because players see them up close. The smoothed body ends at about
- * 5.7–6.6k (refined to 1.35× its source; most of it is under clothing), the face at 3k plus
- * eyes and brows, a hair base at 1600 and a facial-hair base at 800 (each doubled by its shell
- * layer), so the heaviest look, long hair with a full beard, stays within 14k.
+ * 4.3–4.8k (refined to 1.1× its source; most of it is under clothing), the face at about 4.6k
+ * plus eyes and brows (its outline tessellated smooth), carded hair at 2,850 and a facial-hair
+ * base at 650 (doubled by its shell layer), so the heaviest look stays within 14k.
  */
-const BODY_GROWTH = 1.35;
+const BODY_GROWTH = 1.1;
 /**
  * A carded scalp-hair style's whole share (agent's choice, ADR 0019): what its base and shell
  * layer used before, split between an under-layer and as many cards as the rest allows.
  */
-const HAIR_TRIANGLES = 3200;
+const HAIR_TRIANGLES = 2850;
 const UNDER_TRIANGLES = 800;
 /** A long-hair cap's share of its style's base triangles. */
 const CAP_TRIANGLES = 450;
 const BASE_TRIANGLES: Record<PieceRecipe['slot'], number> = {
   Hair: 1600,
-  FacialHair: 800,
+  FacialHair: 650,
   Stubble: 1000,
 };
 /** Stubble texture repeats around the head (agent's choice): fine, short growth. */
@@ -207,8 +207,28 @@ const STUBBLE_REPEAT = 28;
  * source hair is a seam between strips, covered by others: it doesn't fade.
  */
 const isHairline = (v: Vec3) => (v[2] > 0.2 && v[1] < 0.34) || v[1] < 0.08;
-/** The face below the brow ridge: hair cards stop there. */
-const isFace = (v: Vec3) => v[2] > 0.2 && v[1] < BROW + 0.08;
+/**
+ * The face below the brow ridge: hair cards stop there, each at its own height (`jitter` 0..1 per
+ * card), so a fringe ends in uneven locks rather than one straight line across the forehead.
+ */
+const isFace = (v: Vec3, jitter = 0.5) => v[2] > 0.2 && v[1] < BROW + 0.02 + jitter * 0.1;
+
+/** The front of the scalp, above the brow: where a fringe and the hairline show. */
+const isFringe = (v: Vec3) => v[2] > 0.05 && v[1] < BROW + 0.32 && v[1] > BROW - 0.05;
+
+/** GLSL's smoothstep (edges may run either way). */
+function smoothstep(e0: number, e1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * How far the under-layer fades in front of the ears below the brow (0 kept, 1 gone; agent's
+ * choice). The source volumes close there in thin, pointed sideburns, with no open edge to fade
+ * from: drawn solid, they read as hard dark wedges on the cheek. Cards cover that hair instead.
+ */
+const sideburnFade = (v: Vec3) =>
+  smoothstep(BROW + 0.02, BROW - 0.12, v[1]) * smoothstep(0, 0.08, v[2]);
 
 /** A close crop's coverage of the cranium: above the brow, clear of the forehead. */
 const isCropped = (v: Vec3) => v[1] > BROW && !(v[2] > 0.3 && v[1] < 0.28);
@@ -442,8 +462,9 @@ export async function composePlayers(log = console.log): Promise<void> {
     }
     if (recipe.slot === 'Hair' && !recipe.flat) {
       // Scalp hair: an under-layer and cards laid over the smoothed volume (hair-cards.ts).
-      // Everything follows the style's smooth envelope; the under-layer is its own volume moved
-      // onto it, a little below the cards.
+      // Everything follows the style's smooth envelope. The under-layer is the volume moved onto
+      // the envelope a little below the cards and shaded with the envelope's own normals, so its
+      // facets never show as flat slabs; its open edges fade out softly (`underLayer`).
       const envelope = new Envelope(built);
       const reducedVolume = await reducePiece(built, UNDER_TRIANGLES);
       const onEnvelope = new Float32Array(reducedVolume.positions.length);
@@ -452,14 +473,43 @@ export async function composePlayers(log = console.log): Promise<void> {
         onEnvelope.set(envelope.closest([p[0]!, p[1]!, p[2]!]).point, i * 3);
       }
       const volume = reshade({ ...reducedVolume, positions: onEnvelope });
+      for (let i = 0; i < volume.positions.length / 3; i++) {
+        const p = volume.positions.subarray(i * 3, i * 3 + 3);
+        volume.normals.set(envelope.closest([p[0]!, p[1]!, p[2]!]).normal, i * 3);
+      }
       const reduced = withHairFlow(volume, HAIR_OPTIONS.repeat);
       const under = underLayer(
         reduced,
         reduced.uvs,
         (p) => isHairline(p) && skull.closest(p).distance < CARD_OPTIONS.hairline,
       );
+      for (let i = 0; i < under.uv1.length / 2; i++) {
+        const p = under.positions.subarray(i * 3, i * 3 + 3);
+        const f = sideburnFade([p[0]!, p[1]!, p[2]!]);
+        under.uv1[i * 2] = Math.max(under.uv1[i * 2]!, f);
+      }
       const perCard = CARD_OPTIONS.segments * 2;
-      const cards = layCards(envelope, HAIR_TRIANGLES - under.indices.length / 3, isFace);
+      const edgePoints: Vec3[] = [];
+      for (let i = 0; i < under.uv1.length / 2; i++) {
+        if (under.uv1[i * 2]! > 0.5) {
+          edgePoints.push([
+            under.positions[i * 3]!,
+            under.positions[i * 3 + 1]!,
+            under.positions[i * 3 + 2]!,
+          ]);
+        }
+      }
+      const nearFreeEdge = (p: Vec3) =>
+        edgePoints.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.08);
+      const cards = layCards(
+        envelope,
+        HAIR_TRIANGLES - under.indices.length / 3,
+        isFace,
+        CARD_OPTIONS,
+        // More cards where the style's edge shows: the fringe, and over the under-layer's free
+        // edges (a long style's face-framing locks and ends), which cards should break up.
+        (p) => (isFringe(p) || nearFreeEdge(p) ? 1 : 0.45),
+      );
       pieces.push({ recipe, build: () => built, carded: { under, cards } });
       log(
         `${recipe.name}: ${under.indices.length / 3} under-layer + ${cards.indices.length / 3} in ${(cards.indices.length / 3 / perCard) | 0}+ cards`,

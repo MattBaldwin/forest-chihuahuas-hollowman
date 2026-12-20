@@ -391,11 +391,14 @@ export function hairFlowUVs(positions: Float32Array, center: Vec3, repeat: numbe
  * Each material group is simplified on its own with its borders locked, so material seams and
  * open edges (neck, cuffs) stay exactly where they were, and vertices only ever collapse onto
  * existing ones (their skin weights stay valid). `maxError` is relative to the mesh's extent.
+ * The target counts the whole mesh, locked vertices' triangles included.
  */
 export async function decimate(
   mesh: RefineMesh,
   targetTriangles: number,
   maxError = 0.004,
+  /** Vertices that must stay (1), with every triangle around them: detail kept at full density. */
+  lock: Uint8Array | null = null,
 ): Promise<RefineMesh> {
   const total = mesh.indices.length / 3;
   if (total <= targetTriangles) return mesh;
@@ -418,7 +421,7 @@ export async function decimate(
       normals,
       3,
       [0.6, 0.6, 0.6],
-      null,
+      lock,
       target,
       maxError,
       ['LockBorder'],
@@ -532,4 +535,142 @@ export function smoothGroupBorders(mesh: RefineMesh, iterations = 4): RefineMesh
     positions.set(next);
   }
   return { ...mesh, positions };
+}
+
+/** A mesh with given shading normals and per-vertex attributes (3 per vertex) to carry along. */
+export interface PnMesh {
+  positions: Float32Array;
+  indices: Uint32Array;
+  groups: Uint16Array;
+  normals: Float32Array;
+  carried: Float32Array[];
+}
+
+/**
+ * Silhouette-aware tessellation at build time (issue #151): split the edges along which the
+ * surface turns (their end normals differ by more than `splitAngle`) far enough that the edge's
+ * chord strays from the curve by more than `tolerance` (its sagitta, about length × angle / 8:
+ * a long edge across a gentle curve shows as a corner in an outline, a short one around a sharp
+ * one does not), at the midpoint of the
+ * cubic PN curve through their ends, `passes` times. PN curves meet the tangent plane of every
+ * vertex they pass through, so an outline drawn through them is smooth (tangent-continuous) at
+ * the old vertices too: a reduced mesh's jaw or cheek loses its corners, and only where the
+ * surface curves does it cost triangles. New normals follow the PN quadratic (Vlachos et al.),
+ * attributes are interpolated linearly. Edges `splittable` rejects (fine detail, open rims) stay.
+ * The normals given are the shading normals the result keeps (for example, those of the
+ * full-resolution mesh before it was reduced).
+ */
+export function pnTessellate(
+  mesh: PnMesh,
+  splitAngle: number,
+  passes: number,
+  tolerance: number,
+  splittable: (a: number, b: number, mesh: PnMesh) => boolean = () => true,
+): PnMesh {
+  let cur = mesh;
+  const cosSplit = Math.cos((splitAngle * Math.PI) / 180);
+  for (let pass = 0; pass < passes; pass++) {
+    const n = cur.positions.length / 3;
+    const positions = Array.from(cur.positions);
+    const normals = Array.from(cur.normals);
+    const carried = cur.carried.map((c) => Array.from(c));
+    const mids = new Map<number, number>();
+    const edgeKey = (a: number, b: number) => (a < b ? a * n + b : b * n + a);
+    // Only interior (two-sided) edges split: an open rim stays exactly where it is.
+    const uses = new Map<number, number>();
+    for (let t = 0; t < cur.indices.length; t += 3) {
+      for (let k = 0; k < 3; k++) {
+        const key = edgeKey(cur.indices[t + k]!, cur.indices[t + ((k + 1) % 3)]!);
+        uses.set(key, (uses.get(key) ?? 0) + 1);
+      }
+    }
+    const midpoint = (a: number, b: number): number => {
+      const key = edgeKey(a, b);
+      const known = mids.get(key);
+      if (known !== undefined) return known;
+      const pa = get3(cur.positions, a);
+      const pb = get3(cur.positions, b);
+      const na = get3(cur.normals, a);
+      const nb = get3(cur.normals, b);
+      const d = sub(pb, pa);
+      const l2 = dot(d, d);
+      const cos = dot(na, nb);
+      if (
+        cos >= cosSplit ||
+        uses.get(key) !== 2 ||
+        (Math.sqrt(l2) * Math.acos(Math.max(-1, Math.min(1, cos)))) / 8 < tolerance ||
+        !splittable(a, b, cur)
+      ) {
+        mids.set(key, -1);
+        return -1;
+      }
+      const wab = dot(d, na);
+      const wba = -dot(d, nb);
+      const m = [0, 1, 2].map((k) => (pa[k]! + pb[k]!) / 2 - (wab * na[k]! + wba * nb[k]!) / 8);
+      const v = (2 * dot(d, [na[0] + nb[0], na[1] + nb[1], na[2] + nb[2]])) / l2;
+      const nm = norm([0, 1, 2].map((k) => na[k]! + nb[k]! - v * d[k]!) as Vec3);
+      const id = positions.length / 3;
+      positions.push(...m);
+      normals.push(...nm);
+      cur.carried.forEach((src, c) => {
+        for (let k = 0; k < 3; k++) carried[c]!.push((src[a * 3 + k]! + src[b * 3 + k]!) / 2);
+      });
+      mids.set(key, id);
+      return id;
+    };
+    const indices: number[] = [];
+    const groups: number[] = [];
+    const len2 = (a: number, b: number) => {
+      const d = sub(get3(positions, a), get3(positions, b));
+      return dot(d, d);
+    };
+    for (let t = 0; t < cur.indices.length; t += 3) {
+      const v = [cur.indices[t]!, cur.indices[t + 1]!, cur.indices[t + 2]!];
+      const m = [midpoint(v[0]!, v[1]!), midpoint(v[1]!, v[2]!), midpoint(v[2]!, v[0]!)];
+      const g = cur.groups[t / 3]!;
+      const tri = (a: number, b: number, c: number) => {
+        indices.push(a, b, c);
+        groups.push(g);
+      };
+      const split = m.map((x) => x >= 0);
+      const count = split.filter(Boolean).length;
+      if (count === 0) {
+        tri(v[0]!, v[1]!, v[2]!);
+        continue;
+      }
+      if (count === 3) {
+        tri(v[0]!, m[0]!, m[2]!);
+        tri(m[0]!, v[1]!, m[1]!);
+        tri(m[2]!, m[1]!, v[2]!);
+        tri(m[0]!, m[1]!, m[2]!);
+        continue;
+      }
+      const unsplit = split.indexOf(false);
+      const r = count === 1 ? split.indexOf(true) : unsplit === 0 ? 1 : unsplit === 1 ? 2 : 0;
+      const [a, b, c] = [v[r]!, v[(r + 1) % 3]!, v[(r + 2) % 3]!];
+      const [m0, m1] = [m[r]!, m[(r + 1) % 3]!];
+      if (count === 1) {
+        tri(a, m0, c);
+        tri(m0, b, c);
+      } else {
+        tri(m0, b, m1);
+        if (len2(a, m1) < len2(m0, c)) {
+          tri(a, m0, m1);
+          tri(a, m1, c);
+        } else {
+          tri(a, m0, c);
+          tri(m0, m1, c);
+        }
+      }
+    }
+    if (positions.length === cur.positions.length) break;
+    cur = {
+      positions: Float32Array.from(positions),
+      normals: Float32Array.from(normals),
+      indices: Uint32Array.from(indices),
+      groups: Uint16Array.from(groups),
+      carried: carried.map((c) => Float32Array.from(c)),
+    };
+  }
+  return cur;
 }

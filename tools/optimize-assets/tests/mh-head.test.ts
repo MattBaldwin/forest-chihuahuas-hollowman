@@ -96,5 +96,13 @@ describe('MakeHuman base head', () => {
     expect(face.fitWeight([0, 6.95, 1.6])).toBe(0);
     expect(face.fitWeight([0, 7.6, -0.3])).toBe(1);
     expect(hm08Face(head, 'feminine').warps).not.toEqual(face.warps);
+    // Detail that keeps its exact shape (eyelids, lips, nose, ears); the jaw and the skull are
+    // free to be relaxed and tessellated into a smooth outline.
+    expect(face.keepDetail([0.3078, 7.284 + 0.16, 1.3])).toBe(1);
+    expect(face.keepDetail([mx, my, 1.55])).toBe(1);
+    expect(face.keepDetail([0, 7.0, 1.6])).toBe(1);
+    expect(face.keepDetail([0.75, 7.2, 0])).toBe(1);
+    expect(face.keepDetail([0.45, 6.3, 0.9])).toBe(0);
+    expect(face.keepDetail([0, 8.3, -0.2])).toBe(0);
   });
 });

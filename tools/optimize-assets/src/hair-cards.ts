@@ -43,12 +43,14 @@ export interface CardOptions {
   sink: number;
   /** How far in from an open edge the under-layer's hairline fade reaches. */
   fade: number;
+  /** How far in from a free edge (a lock's end) the under-layer thins out. */
+  tipFade: number;
   /** How much the flow bends down with gravity (0 radiates from the crown). */
   gravity: number;
   /** Random turn of each card's flow (radians). */
   jitter: number;
-  /** Strand-texture tiles per unit head box (matches the hair-flow mapping's scale). */
-  tiles: number;
+  /** Clumps across the card map (each card draws one, see `hairCardDetail`). */
+  clumps: number;
   /** Seed of the card layout. */
   seed: number;
   /**
@@ -61,16 +63,17 @@ export interface CardOptions {
 }
 
 export const CARD_OPTIONS: CardOptions = {
-  segments: 5,
-  length: [0.16, 0.32],
-  width: [0.07, 0.11],
-  taper: 0.55,
+  segments: 4,
+  length: [0.18, 0.34],
+  width: [0.07, 0.12],
+  taper: 0.5,
   lift: [0.006, 0.03],
   sink: 0.004,
-  fade: 0.04,
+  fade: 0.05,
+  tipFade: 0.05,
   gravity: 0.7,
   jitter: 0.1,
-  tiles: 2,
+  clumps: 4,
   seed: 151,
   underside: 0.15,
   hairline: 0.025,
@@ -381,16 +384,24 @@ function rotate(v: Vec3, axis: Vec3, angle: number): Vec3 {
 }
 
 /**
- * Lay cards over a hair volume, up to `maxTriangles`. Each starts at a random point, walks down the flow over
- * the surface (re-projected every step, so it hugs the volume's shape), and stops early where it
- * would leave the volume, turns under it, or reaches `keepOff` (the face), so no card hangs off
- * a hairline onto the face.
+ * Lay cards over a hair volume, up to `maxTriangles`. Each starts at a random point, walks down
+ * the flow over the surface (re-projected every step, so it hugs the volume's shape), and stops
+ * early where it would leave the volume, turns under it, or reaches `keepOff` (the face), so no
+ * card hangs off a hairline onto the face. `keepOff` gets a random 0..1 per card, so cards stop
+ * at different heights (a fringe breaks into locks instead of ending on one line).
+ *
+ * Each card's sides are projected back onto the surface, so a card bends around the head's
+ * curvature instead of standing off it as a flat slab. Whatever its length, a card shows one whole clump of
+ * the card map from root to tip (v 0..1), so every card ends in the clump's soft, uneven tips
+ * rather than a cut edge.
  */
 export function layCards(
   guide: HairSurface,
   maxTriangles: number,
-  keepOff: (p: Vec3) => boolean = () => false,
+  keepOff: (p: Vec3, jitter: number) => boolean = () => false,
   opts: CardOptions = CARD_OPTIONS,
+  /** How likely a seed point is kept (0..1): more cards where the edge of a style shows. */
+  prefer: (p: Vec3) => number = () => 1,
 ): CardPiece {
   const random = rng(opts.seed);
   const positions: number[] = [];
@@ -409,15 +420,21 @@ export function layCards(
     const layer = random();
     const lift = lerp(opts.lift, layer);
     const turn = (random() - 0.5) * 2 * opts.jitter;
-    const u0 = random() * 8;
-    const v0 = random() * 8;
+    const clump = Math.floor(random() * opts.clumps);
+    const jitter = random();
     const step = length / opts.segments;
-    let hit = guide.closest(guide.sample(random));
+    const seed = () => {
+      let p = guide.sample(random);
+      for (let tries = 0; tries < 8 && random() > prefer(p); tries++) p = guide.sample(random);
+      return guide.closest(p);
+    };
+    let hit = seed();
     // Seeds buried inside the volume are drawn again (a few tries, then the card is dropped).
     for (let tries = 0; tries < 8 && !guide.exposed(hit.point, hit.normal); tries++) {
-      hit = guide.closest(guide.sample(random));
+      hit = seed();
     }
     if (!guide.exposed(hit.point, hit.normal)) continue;
+    if (keepOff(hit.point, jitter)) continue;
     const spine: { point: Vec3; normal: Vec3; flow: Vec3 }[] = [];
     for (let k = 0; k <= opts.segments; k++) {
       const flow = rotate(flowAt(hit.point, hit.normal, opts.gravity), hit.normal, turn);
@@ -430,24 +447,31 @@ export function layCards(
       // Round the edge onto the underside, facing the skull: the hair ends there.
       if (dot(next.normal, norm(sub(next.point, SKULL_CENTRE))) < opts.underside) break;
       // Never down over the face.
-      if (keepOff(next.point)) break;
+      if (keepOff(next.point, jitter)) break;
       hit = next;
     }
     if (spine.length < 3) continue;
     const base = positions.length / 3;
     const last = spine.length - 1;
-    // The card's real length, so its strands keep the texture's scale.
-    let along = 0;
+    // Texture v by arc length over the card's own length: one whole clump, root to tip.
+    const arc = [0];
+    for (let k = 1; k < spine.length; k++) {
+      arc.push(arc[k - 1]! + len(sub(spine[k]!.point, spine[k - 1]!.point)));
+    }
+    const total = arc[last]! || 1;
+    const column = (u: number) => (clump + 0.5 + u * 0.47) / opts.clumps;
     spine.forEach((s, k) => {
-      if (k > 0) along += len(sub(s.point, spine[k - 1]!.point));
-      const t = k / opts.segments;
+      const t = arc[k]! / total;
       const half = (width / 2) * (1 - opts.taper * t);
       const side = norm(cross(s.normal, s.flow));
-      const centre = add(s.point, scale(s.normal, lift));
       for (const a of [-1, 1]) {
-        positions.push(...add(centre, scale(side, a * half)));
-        normals.push(...s.normal);
-        uvs.push(u0 + ((a * half) / 1) * opts.tiles, v0 + along * opts.tiles);
+        // Each side is projected back onto the surface: the card wraps the head's curvature
+        // across its width (a card of up to 3 cm strays from the curve by under a millimetre
+        // between its sides), instead of standing off it as a flat slab.
+        const on = guide.closest(add(s.point, scale(side, a * half)));
+        positions.push(...add(on.point, scale(on.normal, lift)));
+        normals.push(...norm(add(s.normal, on.normal)));
+        uvs.push(column(a), 0.01 + 0.98 * t);
         uv1.push(t, a);
         const shade = 0.84 + 0.16 * layer;
         colors.push(shade, shade, shade);
@@ -455,7 +479,10 @@ export function layCards(
     });
     for (let k = 0; k < last; k++) {
       const v = base + k * 2;
-      indices.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+      // Wound so the face's normal points out of the hair like the vertex normals: double-sided
+      // cards flip their normal on back faces, and cards wound the other way were lit from
+      // inside (black).
+      indices.push(v, v + 2, v + 1, v + 1, v + 2, v + 3);
     }
   }
   return {
@@ -469,9 +496,11 @@ export function layCards(
 }
 
 /**
- * The under-layer: the volume pulled in by `sink`, with `uv1.x` its hairline fade (1 on an open
- * edge that lies on the scalp, 0 from `fade` in; the free edges of a loose lock don't fade).
- * Edge distance is measured along the mesh's edges (Dijkstra).
+ * The under-layer: the volume pulled in by `sink`, with `uv1.x` its edge fade: 1 on an open
+ * edge, 0 from `fade` in along the mesh for an edge that lies on the scalp (a hairline), and
+ * from `tipFade` in for a free edge (the end of a loose lock), so a long style's under-layer
+ * thins out into its strands instead of ending in a straight, torn edge. Edge distance is
+ * measured along the mesh's edges (Dijkstra). The layer is deeper than the cards: darker.
  */
 export function underLayer(
   piece: Piece,
@@ -504,38 +533,45 @@ export function underLayer(
       }
     }
   }
-  const dist = new Map<string, number>();
-  const queue: [number, string][] = [];
   const where = new Map<string, Vec3>();
   for (let i = 0; i < count; i++) where.set(key(i), at(piece.positions, i));
-  for (const [e, uses] of edgeUse) {
-    if (uses !== 1) continue;
-    for (const v of e.split('|')) {
-      if (!onScalp(where.get(v)!)) continue;
-      dist.set(v, 0);
-      queue.push([0, v]);
-    }
-  }
-  // Small graphs: a sorted array is a fine priority queue.
-  while (queue.length) {
-    queue.sort((x, y) => y[0] - x[0]);
-    const [d, v] = queue.pop()!;
-    if (d > (dist.get(v) ?? Infinity) || d > opts.fade) continue;
-    for (const [w, e] of neighbours.get(v) ?? []) {
-      const nd = d + e;
-      if (nd < (dist.get(w) ?? Infinity)) {
-        dist.set(w, nd);
-        queue.push([nd, w]);
+  /** Distance along the mesh from the open edges `seed` accepts, up to `reach`. */
+  const distanceFrom = (seed: (p: Vec3) => boolean, reach: number) => {
+    const dist = new Map<string, number>();
+    const queue: [number, string][] = [];
+    for (const [e, uses] of edgeUse) {
+      if (uses !== 1) continue;
+      for (const v of e.split('|')) {
+        if (!seed(where.get(v)!)) continue;
+        dist.set(v, 0);
+        queue.push([0, v]);
       }
     }
-  }
+    // Small graphs: a sorted array is a fine priority queue.
+    while (queue.length) {
+      queue.sort((x, y) => y[0] - x[0]);
+      const [d, v] = queue.pop()!;
+      if (d > (dist.get(v) ?? Infinity) || d > reach) continue;
+      for (const [w, e] of neighbours.get(v) ?? []) {
+        const nd = d + e;
+        if (nd < (dist.get(w) ?? Infinity)) {
+          dist.set(w, nd);
+          queue.push([nd, w]);
+        }
+      }
+    }
+    return dist;
+  };
+  const scalpEdge = distanceFrom(onScalp, opts.fade);
+  const freeEdge = distanceFrom((p) => !onScalp(p), opts.tipFade);
   const positions = new Float32Array(count * 3);
   const uv1 = new Float32Array(count * 2);
   for (let i = 0; i < count; i++) {
     const n = at(piece.normals, i);
     positions.set(sub(at(piece.positions, i), scale(n, opts.sink)), i * 3);
-    const d = dist.get(key(i)) ?? Infinity;
-    uv1[i * 2] = Math.max(0, 1 - d / opts.fade);
+    const ds = scalpEdge.get(key(i)) ?? Infinity;
+    const df = freeEdge.get(key(i)) ?? Infinity;
+    uv1[i * 2] = Math.max(0, 1 - ds / opts.fade, 1 - df / opts.tipFade);
   }
   return {
     positions,
@@ -543,7 +579,7 @@ export function underLayer(
     indices: Uint32Array.from(piece.indices),
     uvs: Float32Array.from(uvs),
     uv1,
-    colors: new Float32Array(count * 3).fill(0.84),
+    colors: new Float32Array(count * 3).fill(0.7),
   };
 }
 

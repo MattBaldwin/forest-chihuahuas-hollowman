@@ -152,13 +152,12 @@ describe('hair cards', () => {
     expect(layCards(envelope, 400, face).positions).toEqual(cards.positions);
   });
 
-  it('fades the under-layer only toward open edges on the scalp', () => {
-    // A cap (top rings of a sphere): its open edge is a hairline only where `onScalp` says.
+  it('fades the under-layer toward every open edge: hairlines and free ends', () => {
+    // A cap (top rings of a sphere): its open edge is a hairline where `onScalp` says, a free
+    // end elsewhere; both thin out (a free end must not end in a hard, torn edge).
     const cap = sphere(0.5, 24, 16, 6);
     const uvs = new Float32Array((cap.positions.length / 3) * 2);
     const front = underLayer(cap, uvs, (p) => p[2] > 0);
-    const none = underLayer(cap, uvs, () => false);
-    expect(Math.max(...none.uv1)).toBe(0);
     let frontEdge = 0;
     let backEdge = 0;
     const edgeRing = 6 * 24;
@@ -168,7 +167,9 @@ describe('hair cards', () => {
       if (cap.positions[v * 3 + 2]! < -0.1) backEdge = Math.max(backEdge, front.uv1[v * 2]!);
     }
     expect(frontEdge).toBe(1);
-    expect(backEdge).toBe(0);
+    expect(backEdge).toBe(1);
+    // Away from the edges (the top of the cap) it stays whole.
+    expect(front.uv1[0]).toBe(0);
     // Pulled in under the cards.
     expect(Math.hypot(...at(front.positions, 0))).toBeCloseTo(0.5 - CARD_OPTIONS.sink, 3);
   });

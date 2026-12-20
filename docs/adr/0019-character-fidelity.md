@@ -42,24 +42,47 @@ hairstyle and facial hair style works on both bodies.
      smooth outer envelope: spikes round off into soft clumps, the gaps between strips close, and
      the cap under the strands has no surface of its own.
    - **Under-layer.** The volume, reduced to 800 triangles and moved onto the envelope, a little
-     below the cards (`Hair` material, opaque with alpha-to-coverage). Its second UV set's u is a
-     **hairline fade**. Only open edges that lie on the scalp, where a hairline can be seen (the
-     forehead and temples, around the ears, the nape), fade. Within 4 cm of one, the layer thins
-     out through its strand heights, so the hairline breaks into separate hairs.
-   - **Cards** (`HairCards`, `alphaMode MASK`, double-sided) fill the rest of the style's 3,200
-     triangles, about 240 cards of five segments. Each starts at a random point on the volume
-     (fixed seed) and walks down the hair's flow over the envelope: from above the crown, out and
-     down with gravity, a few degrees of random turn. It stops where it would leave the surface,
-     turn under it toward the skull, or reach the face below the brow, so no card hangs onto the
-     face. Cards are tapered (the tip 55% narrower). Each sits on its own layer 0.6 to 3 cm above
-     the envelope, deeper layers slightly darker (`COLOR_0`). The second UV set is root-to-tip
-     and across. The client alpha-tests each card against strand height: thinner toward its
-     edges and tip, every strand ending at its own length. Each card reads as a soft clump with a
-     tapered end, and the outer layers break the silhouette into strands.
+     below the cards, and shaded with the envelope field's own normals, so its facets never
+     show as flat planes (`Hair` material, alpha-to-coverage without an alpha test). Its second
+     UV set's u is an **edge fade**: within 5% of the head box of any open edge (a hairline on
+     the scalp, or the free end of a lock) it fades out as a soft gradient, slightly unevened by
+     the strand map. Cutting it per strand drew a comb of blunt strand ends. In front of the ears
+     below the brow it fades out too: the source volumes close there in thin pointed sideburns
+     with no open edge, which drawn solid read as hard dark wedges on the cheek (and, on the
+     long style, as a flat face-framing slab). Cards are seeded more densely over every faded
+     edge, so the hair there is strands.
+   - **Cards** (`HairCards`, double-sided, alpha-to-coverage) fill the rest of the style's 2,850
+     triangles, about 270 cards of four segments. Each starts at a random point on the volume
+     (fixed seed; seeds on the fringe and near the under-layer's free edges are kept more often)
+     and walks down the hair's flow over the envelope: from above the crown, out and down with
+     gravity, a few degrees of random turn. It stops where it would leave the surface, turn under
+     it toward the skull, or reach the face below the brow, at a height drawn per card, so a
+     fringe ends in uneven locks rather than one line. Both sides of every card are projected
+     onto the envelope, so a card wraps the head's curvature. Cards are tapered (the tip 50%
+     narrower), each on its own layer 0.6 to 3 cm above the envelope, deeper layers slightly
+     darker (`COLOR_0`), and wound so their faces point out of the hair (the first cards were
+     wound inward, and double-sided lighting lit them from inside: black). Every card shows one
+     whole clump of its own map (`hair-card-detail`, below) from root to tip, however long it is:
+     it fades in at the root and ends in the clump's soft, uneven tips, never a cut edge.
    - **Strand highlights.** Every hair kind (cards, under-layer, beards) adds Kajiya-Kay
      highlights along the strand direction, which comes from the flow UVs' screen-space
      derivatives: a sharp, light band shifted toward the tips and a broad, hair-tinted one shifted
      toward the roots (`HAIR_HIGHLIGHT`). Hair gets its band of light instead of a plastic spot.
+
+   **The card map** (`hair-card-detail`, issue #151 review) holds four clumps side by side: 17
+   to 21 overlapping strands 9 to 15 texels wide with round normals and a tone each, a solid
+   body that separates into strands only toward its edges and its tips, and an alpha falloff at
+   every strand's end. Strand detail stays several pixels wide on screen, so it never aliases
+   into a comb (the first cards tiled about 460 one-to-two-texel strands across the same width).
+   Coverage goes straight to multisample coverage (no threshold, so strand ends keep their
+   partial coverage). Each strand's highlight is shifted and weighted by its own tone, so the
+   strand-direction (Kajiya-Kay) highlight, constant along a straight card, never lights a card's
+   whole rectangle evenly. Minified, the client scales coverage by the mip level's
+   **coverage-preserving factor** (Castaño): the build box-filters the map's alpha down its mip
+   chain and finds, per level, the scale at which as many texels pass 0.5 as at level 0
+   (`hair-card-coverage.generated.json`, checked against the map by a test). The shared strand
+   map (`hair-detail`, under-layer and beards) was cut to about 140 strands 5 to 11 texels wide
+   for the same reason.
 
    Facial hair keeps the base plus one alpha-tested shell (`FacialHairShell`). Stubble stays one
    translucent layer. Parts stay in one shared map for both bodies (ADR 0013), with no per-frame
@@ -123,16 +146,29 @@ hairstyle and facial hair style works on both bodies.
      axis, below it the head's neck is pulled in under the body's. The head's trimmed edge is
      hidden, and the visible join is a smooth crossing of two surfaces with nearly the same shape
      and shading (`tuckUnderHead`).
-   - **Skin and shading.** Skin weights and material groups come from the nearest source
-     vertices and triangles, as before. meshoptimizer reduces the skin to 3,000 triangles; it
-     keeps a subset of the original vertices, so each keeps its full-resolution normal and the
-     reduced mesh shades like the dense one.
+   - **Skin, shading and outline.** Material groups come from the nearest source triangles, as
+     before. The base mesh's own jaw, cheek and cranium are coarse polygons (even unreduced,
+     the hm08 head showed corners in its outline at close-up), so before the reduction they get
+     8 iterations of Taubin smoothing, masked away from the eyelids, lips, nose and ears
+     (`FaceSpec.keepDetail`). meshoptimizer then reduces the skin to 2,500 triangles, keeping a
+     subset of the vertices, each with its full-resolution normal. Last, **silhouette-aware
+     tessellation** (`pnTessellate`): an edge along which the surface turns, far enough that its
+     chord strays from the curve by more than 0.18% of the head's extent (its sagitta, about
+     length × angle / 8), is split at the midpoint of its PN-triangle curve, three passes, with
+     quadratic PN normals. PN curves are tangent to every vertex's plane, so the outline has no
+     corners, and triangles go only where the surface curves (about 4.4 to 4.6k in all). Skin
+     weights are then taken from the source for every vertex.
    - **Painted skin.** Lips (deeper and redder, with a cupid's bow), a flush on the cheeks, nose
      tip and ears, a soft dark lash line on the upper lid and the inside of the mouth are vertex
      colours (`COLOR_0`), multiplied into the tinted skin colour, so every skin tone keeps its
      own hue. The client's detail material keeps `vertexColors` from the loader.
    - **Eyes** are the base head's eye spheres, carried and scaled like their sockets (the
-     procedural `eye.ktx2`, glossy enough for a catchlight).
+     procedural `eye.ktx2`: sclera, a light hazel iris with fibres and a limbal ring, pupil).
+     The client's eye shader samples the iris with parallax (it lies behind the cornea), shades
+     the top of the eyeball under the upper lid and the corners deeper in the socket, gives the
+     sclera the skin's wrapped diffuse (so it never drops to black by firelight), and adds a
+     sharp cornea catchlight from each light where the lids leave the eye open (`EYE`). The
+     first eyes, a plain glossy map, read as dark holes by firelight.
    - **Brows** are cards along the base head's brow ridge (a spline, 12 samples, five rows
      across) on a new `brow` surface kind: blended, not alpha-tested, with opacity from the
      strands and a feather value that fades the edges and the tail. Soft, not jagged.
@@ -146,24 +182,28 @@ hairstyle and facial hair style works on both bodies.
 ## Budgets
 
 The art direction's player-character budget is 10–14k triangles at LOD0. The ceiling stays at
-14k; the face gets the largest share of it, because players see it up close in the builder and
-over the shoulder. To pay for it, the body refine drops from 1.6× to 1.35× its source triangles
-(about 1.1k fewer, mostly torso, legs and feet, which sit under clothing and still show no
-faceting at the turntable distance), and the brow cards are cut to 12 samples.
+14k. The face takes the largest share, because players see it up close in the builder and over
+the shoulder, and its outline must be smooth there. The supervisor review of 0546fcb found
+corners in the jaw and cheek outline at 3k; silhouette tessellation brings the head to about
+4.6k. To pay for it:
+
+- the body refine drops from 1.35× to 1.1× its source triangles (about 900 fewer: torso, legs and
+  feet, under clothing, seen at turntable distance, where no faceting shows);
+- carded hair goes from 3,200 to 2,850 triangles a style (cards fill it to within one card);
+- the facial-hair base goes from 800 to 650 (about 1,300 with its shell).
 
 |                                          | Male    | Female  |
 | ---------------------------------------- | ------- | ------- |
-| Body incl. head, LOD0 (triangles)        | 9,087   | 8,611   |
-| of which face: skin, eyes, brows         | 3,391   | 3,391   |
-| Hair (under-layer + cards; buzz cut 646) | ≤ 3,200 | ≤ 3,200 |
-| Facial hair (mustache 608)               | ≤ 1,600 | ≤ 1,600 |
+| Body incl. head, LOD0 (triangles)        | 9,806   | 9,137   |
+| of which face: skin, eyes, brows         | 4,990   | 4,817   |
+| Hair (under-layer + cards; buzz cut 646) | ≤ 2,850 | ≤ 2,850 |
+| Facial hair (mustache 608)               | ≤ 1,312 | ≤ 1,312 |
 
-- The heaviest look is 13,886 triangles (male, any carded style, full beard); the female's is 13,411.
-  Cards fill each style's 3,200 to within one card, so hair costs what the shells did.
+- The heaviest look is 13,966 triangles (male, the messy style, the beard).
   `player-glbs.test.ts` enforces the 14k ceiling.
-- The six detail maps and the eye texture total about 1.5 MB as KTX2. Each GLB is about 430 KB.
-  The base mesh is a build-time source only (`assets-src/.sources/makehuman/base.obj`); nothing
-  new ships to the client.
+- The seven detail maps and the eye texture total about 1.6 MB as KTX2. Each GLB is about 580
+  KB. The base mesh is a build-time source only (`assets-src/.sources/makehuman/base.obj`);
+  nothing new ships to the client.
 
 ## Consequences
 

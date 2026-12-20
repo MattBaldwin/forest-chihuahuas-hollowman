@@ -7,6 +7,7 @@ import {
   DEFAULT_REFINE,
   groupOf,
   hairFlowUVs,
+  pnTessellate,
   refine,
   type RefineMesh,
   smoothGroupBorders,
@@ -244,5 +245,36 @@ describe('smoothGroupBorders', () => {
     expect(out.positions[5 * 3 + 1]).toBeCloseTo(0.7, 5);
     expect(out.positions[0 * 3 + 1]).toBe(0);
     expect(out.indices).toEqual(mesh.indices);
+  });
+});
+
+describe('pnTessellate (silhouette-aware tessellation)', () => {
+  /** The welded icosahedron with its true (sphere) normals: a coarse outline of a round body. */
+  const coarse = () => {
+    const w = weld(icosahedron());
+    const normals = Float32Array.from(w.positions);
+    return { ...w, normals, carried: [Float32Array.from(w.positions)] };
+  };
+  const radius = (p: Float32Array, i: number) =>
+    Math.hypot(p[i * 3]!, p[i * 3 + 1]!, p[i * 3 + 2]!);
+
+  it('splits curved edges onto the curve, not their chords: the outline rounds out', () => {
+    const before = coarse();
+    const out = pnTessellate(before, 4, 2, 0);
+    expect(out.indices.length / 3).toBeGreaterThan(before.indices.length / 3);
+    // Every new vertex lies near the unit sphere (a chord's midpoint is at about 0.85).
+    for (let i = before.positions.length / 3; i < out.positions.length / 3; i++) {
+      expect(radius(out.positions, i)).toBeGreaterThan(0.95);
+      expect(radius(out.normals, i)).toBeCloseTo(1, 5);
+    }
+    // Attributes are carried (linearly) and every triangle stays in its group.
+    expect(out.carried[0]!.length).toBe(out.positions.length);
+    expect(out.groups.length).toBe(out.indices.length / 3);
+  });
+
+  it('leaves alone what is already within tolerance, and what the caller keeps', () => {
+    const before = coarse();
+    expect(pnTessellate(before, 4, 2, 10).indices).toEqual(before.indices);
+    expect(pnTessellate(before, 4, 2, 0, () => false).indices).toEqual(before.indices);
   });
 });

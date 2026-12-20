@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
+  coverageScales,
   foldDetail,
+  HAIR_CARD_CLUMPS,
+  HAIR_CARD_COVERAGE,
+  hairCardCoverage,
+  hairCardDetail,
   hairDetail,
   packScan,
   rng,
@@ -76,5 +82,39 @@ describe('character detail maps', () => {
       kind: 'texture',
       outExt: '.ktx2',
     });
+  });
+});
+
+describe('hair-card map', () => {
+  const map = hairCardDetail();
+  const alpha = (x: number, y: number) => map.data[(y * map.width + x) * 4 + 3]! / 255;
+
+  it('draws one whole clump per column: solid at the root, clear at the tip and between columns', () => {
+    const column = map.width / HAIR_CARD_CLUMPS;
+    for (let c = 0; c < HAIR_CARD_CLUMPS; c++) {
+      const mid = Math.floor(c * column + column / 2);
+      expect(alpha(mid, 8)).toBeGreaterThan(0.85);
+      expect(alpha(mid, map.height - 1)).toBeLessThan(0.05);
+      expect(alpha(c * column, 8)).toBeLessThan(0.05);
+    }
+    expect(hairCardDetail().data).toEqual(map.data);
+  });
+
+  it('keeps alpha-tested coverage across mip levels (scales from level 0 upward)', () => {
+    // Thin strands one texel apart: averaging halves their alpha, so a test at 0.5 would drop
+    // them all at the first level without the scale.
+    const size = 16;
+    const a = new Float32Array(size * size);
+    for (let i = 0; i < a.length; i++) a[i] = i % 2 === 0 ? 1 : 0;
+    const scales = coverageScales(a, size);
+    expect(scales).toHaveLength(5);
+    expect(scales[0]).toBe(1);
+    expect(scales[1]!).toBeGreaterThanOrEqual(1);
+    expect(0.5 * scales[1]!).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('ships the coverage scales the client reads, matching the map', () => {
+    const shipped = JSON.parse(readFileSync(HAIR_CARD_COVERAGE, 'utf8'));
+    expect(shipped).toEqual(hairCardCoverage(map));
   });
 });

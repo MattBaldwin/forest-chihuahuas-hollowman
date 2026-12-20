@@ -406,6 +406,12 @@ export interface FaceSpec {
   warps: readonly Warp[];
   /** Where the source head's shape applies (1) or the base head keeps its own (0). */
   fitWeight(p: Vec3): number;
+  /**
+   * Where the base head's detail must keep its exact shape (1), or may be relaxed and
+   * tessellated into a smooth outline (0): eyelids around the eyeballs, the lips, the nose and
+   * the ears keep theirs; the jaw, cheeks, chin, cranium and neck are rounded off.
+   */
+  keepDetail(p: Vec3): number;
   /** Linear colour multiplier for the skin at a base-head point (lips, cheeks, lash line). */
   tint(p: Vec3): Vec3;
   /** The left brow's path (x > 0; mirrored for the right), inner end first. */
@@ -463,6 +469,30 @@ export function hm08Face(head: BaseHead, frame: FaceFrame): FaceSpec {
         smoothstep(6.68, 6.8, y) *
         (1 - smoothstep(7.74, 7.86, y));
       return (1 - face) * (1 - ear);
+    },
+    keepDetail(p) {
+      const [x, y, z] = p;
+      const ax = Math.abs(x);
+      // Eyelids: a shell around each eyeball (they wrap it; smoothing would open a gap).
+      let eye = 0;
+      for (const e of head.eyes) {
+        eye = Math.max(eye, 1 - smoothstep(e.r * 0.35, e.r * 0.9, len(sub(p, e.center)) - e.r));
+      }
+      // Lips and the mouth line: inside the mouth's width, around its height, in front.
+      const lips =
+        (1 - smoothstep(mouth.halfWidth * 1.15, mouth.halfWidth * 1.6, ax)) *
+        (1 - smoothstep(0.14, 0.24, Math.abs(y - mouth.center[1]))) *
+        smoothstep(1.15, 1.3, z);
+      // The nose: bridge, tip and nostrils.
+      const nose =
+        (1 - smoothstep(0.16, 0.26, ax)) *
+        smoothstep(6.72, 6.8, y) *
+        (1 - smoothstep(7.35, 7.5, y)) *
+        smoothstep(1.35, 1.48, z);
+      // The ears (as in fitWeight, a little wider).
+      const ear =
+        smoothstep(0.6, 0.68, ax) * smoothstep(6.64, 6.76, y) * (1 - smoothstep(7.76, 7.9, y));
+      return Math.max(eye, lips, nose, ear);
     },
     tint(p) {
       const [x, y, z] = p;

@@ -132,7 +132,9 @@ export async function startPortraits(container: HTMLElement): Promise<void> {
   container.append(renderer.domElement);
 
   const scene = new Scene();
-  scene.background = new Color('#090c10');
+  // `bg=bright` puts the figure against a pale backdrop, to judge its outline (a jaw, a hairline).
+  const bright = new URLSearchParams(location.search).get('bg') === 'bright';
+  scene.background = new Color(bright ? '#e6e1d8' : '#090c10');
   scene.add(new HemisphereLight('#c9d8e6', '#1a140f', 0.9));
   const key = new DirectionalLight('#dfe8f2', 1.9);
   key.position.set(1.5, 3, 4);
@@ -171,7 +173,10 @@ export async function startPortraits(container: HTMLElement): Promise<void> {
     view.setAppearance({ ...look, bodyFrame });
     view.update({ mode: 'IDLE', speed: 0, vy: 0 }, 0);
     view.root.traverse((o) => {
-      o.castShadow = true;
+      // Hair cards cast no shadow: their coverage is in the detail map, which the shadow
+      // pass doesn't read, so each would cast a solid quad. The under-layer casts the hair's.
+      const named = (o as { material?: { name?: string } }).material?.name;
+      o.castShadow = named !== 'HairCards';
       o.receiveShadow = true;
     });
     view.root.visible = false;

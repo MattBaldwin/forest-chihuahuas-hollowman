@@ -138,7 +138,15 @@ const PLAYER_SURFACES: Readonly<Record<string, SurfaceSpec>> = {
   },
   Hair: hair,
   FacialHair: hair,
-  HairCards: { ...hair, kind: 'hairCard' },
+  // Cards draw one whole clump each from their own map (coverage in A, strand tone in B), so
+  // their roughness is the material's.
+  HairCards: {
+    ...hair,
+    kind: 'hairCard',
+    detail: 'textures/hair-card-detail',
+    normalScale: 0.6,
+    roughnessDetail: 0,
+  },
   FacialHairShell: { ...hair, kind: 'hairShell' },
   Stubble: { ...hair, kind: 'stubble', normalScale: 0.4 },
   // Brow cards (head-sculpt.ts) carry strand coordinates and a feather value: soft, not slabs.

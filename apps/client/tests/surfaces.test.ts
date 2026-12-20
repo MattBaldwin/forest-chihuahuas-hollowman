@@ -18,6 +18,8 @@ import { PLAYER_RIGS } from '../src/characters/rigs';
 import {
   applySurfaces,
   DetailMaterial,
+  EYE,
+  HAIR_CARD_COVERAGE,
   isHairKind,
   meshUnitScale,
   patchShader,
@@ -82,7 +84,7 @@ describe('detail material shaders', () => {
       const lit = kind === 'skin' || hair;
       expect(shader.fragmentShader.includes('#include <lights_physical_pars_fragment>')).toBe(!lit);
       expect(shader.fragmentShader.includes('uFchWrap )')).toBe(lit);
-      expect(shader.fragmentShader.includes('fchStrandDir + geometryNormal * HAIR_SHIFT')).toBe(
+      expect(shader.fragmentShader.includes('fchStrandDir + geometryNormal * ( HAIR_SHIFT')).toBe(
         lit,
       );
     },
@@ -101,14 +103,15 @@ describe('DetailMaterial', () => {
     expect(shell.alphaTest).toBe(0.5);
     expect(shell.alphaToCoverage).toBe(true);
     expect(shell.side).toBe(DoubleSide);
-    // Cards: alpha-tested with coverage, seen from both sides.
+    // Cards: coverage straight to multisample coverage (soft strand ends, no threshold cut),
+    // seen from both sides.
     const card = new DetailMaterial({ ...SKIN, kind: 'hairCard' });
-    expect(card.alphaTest).toBe(0.5);
+    expect(card.alphaTest).toBe(0);
     expect(card.alphaToCoverage).toBe(true);
     expect(card.side).toBe(DoubleSide);
-    // The under-layer: its hairline thins out through alpha-tested strands, single-sided.
+    // The under-layer: its edges fade out as a soft gradient through coverage, single-sided.
     const hair = new DetailMaterial({ ...SKIN, kind: 'hair' });
-    expect(hair.alphaTest).toBe(0.5);
+    expect(hair.alphaTest).toBe(0);
     expect(hair.alphaToCoverage).toBe(true);
     expect(hair.side).not.toBe(DoubleSide);
     const stubble = new DetailMaterial({ ...SKIN, kind: 'stubble' });
@@ -135,7 +138,7 @@ describe('DetailMaterial', () => {
     expect(c.color.getHexString()).toBe('a0704f');
   });
 
-  it('draws eyes as a glossy colour map, untouched by the detail shader hooks', () => {
+  it('draws eyes from their colour map with the eye shader (parallax iris, lids, catchlight)', () => {
     const map = new DataTexture();
     const eye = new DetailMaterial(
       { ...SKIN, kind: 'eye', detail: 'textures/eye', roughness: 0.08 },
@@ -144,11 +147,34 @@ describe('DetailMaterial', () => {
     expect(eye.map).toBe(map);
     expect(map.colorSpace).toBe(SRGBColorSpace);
     expect(eye.roughness).toBeLessThan(0.15);
-    const shader = { ...standard(), uniforms: {} } as never;
-    const before = JSON.stringify(shader);
-    eye.onBeforeCompile(shader);
-    expect(JSON.stringify(shader)).toBe(before);
+    const shader = { ...standard(), uniforms: {} } as never as {
+      fragmentShader: string;
+      uniforms: Record<string, unknown>;
+    };
+    eye.onBeforeCompile(shader as never);
+    expect(shader.fragmentShader).toContain('#define FCH_EYE');
+    expect(shader.fragmentShader).toContain(`#define EYE_DEPTH ${EYE.depth.toFixed(4)}`);
+    // The sclera takes the skin's wrapped diffuse, and every light adds a cornea glint.
+    expect(shader.fragmentShader).toContain('#if defined( FCH_SKIN ) || defined( FCH_EYE )');
+    expect(shader.fragmentShader).toContain('EYE_GLINT');
+    expect(eye.customProgramCacheKey()).toBe('fch-detail-eye');
     expect(eye.clone().map).toBe(map);
+  });
+
+  it("scales hair-card coverage per mip level with the map's own coverage-preserving factors", () => {
+    expect(HAIR_CARD_COVERAGE.scales[0]).toBe(1);
+    expect(HAIR_CARD_COVERAGE.scales.length).toBe(10);
+    for (const s of HAIR_CARD_COVERAGE.scales) expect(s).toBeGreaterThanOrEqual(1);
+    const card = new DetailMaterial({ ...SKIN, kind: 'hairCard' });
+    const shader = { ...standard(), uniforms: {} } as never as {
+      fragmentShader: string;
+      uniforms: Record<string, { value: unknown }>;
+    };
+    card.onBeforeCompile(shader as never);
+    expect(shader.fragmentShader).toContain(
+      `#define FCH_COVERAGE_LEVELS ${HAIR_CARD_COVERAGE.scales.length}`,
+    );
+    expect(shader.uniforms.uFchCoverage!.value).toBe(HAIR_CARD_COVERAGE.scales);
   });
 
   it('prepares detail maps to tile', () => {

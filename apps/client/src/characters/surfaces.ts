@@ -14,14 +14,18 @@
  *   through its strands. Shell layers (`hairShell`, second UV set = layer) alpha-test against
  *   strand height, so facial hair breaks into strands at its edges. Scalp hair is drawn with
  *   cards (`hairCard`, second UV set = along 0..1 root to tip, across -1..1): each card thins
- *   toward its edges and tip, each strand ending at its own length. Alpha-to-coverage softens
- *   every alpha-tested edge under multisampling. All hair kinds add Kajiya-Kay strand
+ *   toward its edges and tip, each strand ending at its own length (one clump of the card map
+ *   per card, with coverage-preserving mip scales). Alpha-to-coverage softens every
+ *   alpha-tested edge under multisampling. All hair kinds add Kajiya-Kay strand
  *   highlights (a sharp light band and a broad hair-tinted one) along the strand direction.
  * - `stubble` is a see-through layer whose opacity follows short strands.
  * - `brow` is a see-through card whose opacity follows its strands and a feather value (second UV
  *   set): dense along the middle, fading out at the edges and the tail, so brows read soft.
- * - `eye` is a plain glossy colour map (sclera, iris, pupil): its "detail" is the eye's own
- *   colour texture, and the catchlight is the lights' specular reflection. No shader hooks.
+ * - `eye` is the eye's colour map (sclera, iris with limbal ring, pupil) with an eye shader: the
+ *   iris is sampled with parallax (it lies behind the cornea), the upper lid and the corners
+ *   shade the eyeball, the sclera gets the skin's wrapped diffuse (it is translucent, so it
+ *   never drops to black under firelight), and each light leaves a sharp catchlight on the
+ *   cornea where the lids leave the eye open.
  *
  * Which material gets which surface is data on the rig (`RigAppearance.surfaces`, by material
  * name), never keyed on content IDs.
@@ -40,6 +44,13 @@ import {
   type Object3D,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
+import cardCoverage from './hair-card-coverage.generated.json';
+
+/**
+ * The hair-card map's coverage-preserving alpha scale per mip level, and the alpha cutoff it
+ * was computed for (`pnpm assets:character-textures` writes both with the map).
+ */
+export const HAIR_CARD_COVERAGE: { cutoff: number; scales: readonly number[] } = cardCoverage;
 
 export type SurfaceKind =
   'skin' | 'cloth' | 'hair' | 'hairShell' | 'hairCard' | 'stubble' | 'brow' | 'eye';
@@ -102,6 +113,11 @@ varying vec2 vFchCard;
 // The strand direction (view space) where hair is shaded: set with the normal, read by the
 // lights' anisotropic highlight.
 vec3 fchStrandDir = vec3( 0.0, 1.0, 0.0 );
+// Each card strand's own offset (-0.5..0.5) for its highlight; 0 elsewhere.
+float fchStrandVar = 0.0;
+// How open the eye is where it is shaded (1 in the open eye, less under the lids and in the
+// corners): scales the eye's catchlight.
+float fchLid = 1.0;
 uniform sampler2D uFchDetail;
 uniform float uFchNormalScale;
 uniform float uFchRoughness;
@@ -111,6 +127,9 @@ uniform vec3 uFchWrap;
 uniform sampler2D uFchMacro;
 uniform float uFchMacroRatio;
 uniform float uFchMacroNormalScale;
+#ifdef FCH_CARD
+  uniform float uFchCoverage[ FCH_COVERAGE_LEVELS ];
+#endif
 
 // Tangent frame from screen-space derivatives (as three's getTangentFrame): works for any
 // mapping, including triplanar projections on a skinned, deforming mesh.
@@ -133,6 +152,32 @@ vec3 fchPerturb( vec3 eyePos, vec3 surfNormal, vec4 texel, vec2 uv, float streng
 
 /** Sample the detail map: triplanar for skin and cloth, along hair flow for hair. */
 const FRAGMENT_SAMPLE = /* glsl */ `
+#ifdef FCH_EYE
+  {
+    // The iris lies behind the cornea: sample it shifted against the view (parallax), so it
+    // keeps its depth as the eye turns. Tangent frame from screen derivatives (as fchPerturb).
+    vec3 fchQ0 = dFdx( - vViewPosition );
+    vec3 fchQ1 = dFdy( - vViewPosition );
+    vec2 fchSt0 = dFdx( vMapUv );
+    vec2 fchSt1 = dFdy( vMapUv );
+    vec3 fchN = normalize( vNormal );
+    vec3 fchT = cross( fchQ1, fchN ) * fchSt0.x + cross( fchN, fchQ0 ) * fchSt1.x;
+    vec3 fchB = cross( fchQ1, fchN ) * fchSt0.y + cross( fchN, fchQ0 ) * fchSt1.y;
+    float fchDet = max( dot( fchT, fchT ), dot( fchB, fchB ) );
+    float fchS = fchDet == 0.0 ? 0.0 : inversesqrt( fchDet );
+    vec3 fchV = normalize( vViewPosition );
+    vec2 fchR = vMapUv - 0.5;
+    float fchIris = 1.0 - smoothstep( EYE_IRIS - 0.02, EYE_IRIS + 0.01, length( fchR ) );
+    vec2 fchOff = vec2( dot( fchV, fchT ), dot( fchV, fchB ) ) * fchS / max( dot( fchV, fchN ), 0.3 );
+    vec4 fchEye = texture2D( map, vMapUv - fchOff * EYE_DEPTH * fchIris );
+    diffuseColor.rgb = diffuse * fchEye.rgb;
+    // The upper lid shades the top of the eyeball, the corners sit deeper in the socket: the
+    // eye reads as a wet ball in its socket instead of a flat disc (or a dark hole).
+    fchLid = mix( 0.42, 1.0, smoothstep( 0.3, 0.47, vMapUv.y ) ) *
+      mix( 0.65, 1.0, 1.0 - smoothstep( 0.22, 0.42, abs( fchR.x ) ) );
+    diffuseColor.rgb *= fchLid;
+  }
+#endif
 #ifdef FCH_TRIPLANAR
   vec3 fchW = pow( abs( normalize( vFchNormal ) ), vec3( 4.0 ) );
   fchW /= dot( fchW, vec3( 1.0 ) );
@@ -161,20 +206,36 @@ const FRAGMENT_SAMPLE = /* glsl */ `
       mix( 0.25, 1.0, smoothstep( 0.2, 0.75, fchStrand ) );
     diffuseColor.rgb *= mix( 1.0, 0.6 + 0.6 * fchStrand, uFchAlbedoDetail );
   #elif defined( FCH_CARD )
-    // A card is a clump of strands: it thins toward its edges and its tip, and each strand
-    // stops at its own length (taller strands in the map reach further).
-    float fchReach = 0.6 + 0.4 * fchStrand;
-    diffuseColor.a = fchStrand * 1.7 - 0.1 -
-      smoothstep( 0.5, 1.0, abs( vFchCard.y ) ) * 0.9 -
-      smoothstep( fchReach - 0.3, fchReach, vFchCard.x ) * 1.2;
-    diffuseColor.rgb *= mix( 1.0, 0.5 + 0.65 * fchStrand, uFchAlbedoDetail );
+    // A card shows one whole clump of its map (root at v = 0, tip at v = 1): A is coverage, B a
+    // tone per strand. Minified, coverage is scaled up by the mip level's coverage-preserving
+    // factor (Castaño; computed with the map), so distant hair keeps its density.
+    vec2 fchTexels = vFchUv * vec2( textureSize( uFchDetail, 0 ) );
+    vec2 fchDx = dFdx( fchTexels );
+    vec2 fchDy = dFdy( fchTexels );
+    float fchPMax = max( length( fchDx ), length( fchDy ) );
+    float fchPMin = max( min( length( fchDx ), length( fchDy ) ), 1e-6 );
+    // The level the hardware samples with anisotropic filtering (up to 8 taps).
+    float fchLod = clamp( log2( fchPMax / min( fchPMax / fchPMin, 8.0 ) ), 0.0,
+      float( FCH_COVERAGE_LEVELS - 1 ) );
+    int fchL0 = int( floor( fchLod ) );
+    int fchL1 = min( fchL0 + 1, FCH_COVERAGE_LEVELS - 1 );
+    // Roots fade in over the first part of the card: a card that starts partway down the hair
+    // blends into the clumps above it instead of starting with a straight edge.
+    diffuseColor.a = fchStrand * smoothstep( 0.0, 0.3, vFchCard.x ) *
+      mix( uFchCoverage[ fchL0 ], uFchCoverage[ fchL1 ], fract( fchLod ) );
+    diffuseColor.rgb *= mix( 1.0, 0.55 + 0.9 * fchD.b, uFchAlbedoDetail );
+    fchStrandVar = fchD.b - 0.5;
+    // Roots sit deeper in the hair than tips: a little darker.
+    diffuseColor.rgb *= 0.8 + 0.2 * smoothstep( 0.0, 0.45, vFchCard.x );
   #else
     // Gaps between strands sit deeper in the hair: darker.
     diffuseColor.rgb *= mix( 1.0, 0.45 + 0.75 * fchStrand, uFchAlbedoDetail );
     #ifdef FCH_HAIRLINE
-      // Toward an open edge (the hairline, the nape) the hair thins out through its strands
-      // instead of ending in a line. vFchLayer is the edge fade (0 away from any edge).
-      diffuseColor.a = 1.0 + ( fchStrand - vFchLayer * 1.2 ) * 2.5;
+      // Toward an open edge (the hairline, the nape, a lock's end) the under-layer fades out
+      // softly: a gradient, unevened a little by the strands, resolved by alpha-to-coverage
+      // without an alpha test. (Cutting it per strand drew a comb of blunt strand ends.) The
+      // cards over it give the edge its locks. vFchLayer is the edge fade (0 away from edges).
+      diffuseColor.a = saturate( 1.0 - vFchLayer * 1.25 + ( fchStrand - 0.4 ) * 0.35 );
     #endif
   #endif
   #ifdef FCH_SHELL
@@ -223,12 +284,21 @@ const FRAGMENT_NORMAL = /* glsl */ `
 /** Skin: wrapped, red-shifted direct diffuse in place of three's plain N·L. */
 const SKIN_DIFFUSE_FROM = 'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );';
 const SKIN_DIFFUSE_TO = /* glsl */ `
-#ifdef FCH_SKIN
+#if defined( FCH_SKIN ) || defined( FCH_EYE )
   float fchNL = dot( geometryNormal, directLight.direction );
   vec3 fchWrapped = saturate( ( vec3( fchNL ) + uFchWrap ) / ( 1.0 + uFchWrap ) ) * directLight.color;
   reflectedLight.directDiffuse += fchWrapped * diffuseBRDF * ( 1.0 - F );
 #else
   ${SKIN_DIFFUSE_FROM}
+#endif
+#ifdef FCH_EYE
+  {
+    // The cornea's catchlight: a small, sharp reflection of each light on the wet eye, where
+    // the lids leave it open.
+    vec3 fchH = normalize( directLight.direction + geometryViewDir );
+    float fchSpec = pow( saturate( dot( geometryNormal, fchH ) ), EYE_GLINT.x ) * EYE_GLINT.y;
+    reflectedLight.directSpecular += directLight.color * fchSpec * smoothstep( 0.6, 1.0, fchLid );
+  }
 #endif
 #ifdef FCH_HAIR
   {
@@ -236,13 +306,17 @@ const SKIN_DIFFUSE_TO = /* glsl */ `
     // tips and a broad one tinted by the hair, shifted toward the roots, so hair has the
     // characteristic band of light across it instead of a plastic spot.
     vec3 fchH = normalize( directLight.direction + geometryViewDir );
-    vec3 fchT1 = normalize( fchStrandDir + geometryNormal * HAIR_SHIFT.x );
-    vec3 fchT2 = normalize( fchStrandDir + geometryNormal * HAIR_SHIFT.y );
+    // On cards every strand shifts its highlight a little and has its own strength, so the
+    // band of light breaks into strands instead of lighting a card's whole rectangle evenly.
+    float fchShift = fchStrandVar * 0.4;
+    vec3 fchT1 = normalize( fchStrandDir + geometryNormal * ( HAIR_SHIFT.x + fchShift ) );
+    vec3 fchT2 = normalize( fchStrandDir + geometryNormal * ( HAIR_SHIFT.y + fchShift ) );
     float fchTH1 = dot( fchT1, fchH );
     float fchTH2 = dot( fchT2, fchH );
     float fchS1 = pow( sqrt( max( 0.0, 1.0 - fchTH1 * fchTH1 ) ), HAIR_EXPONENT.x );
     float fchS2 = pow( sqrt( max( 0.0, 1.0 - fchTH2 * fchTH2 ) ), HAIR_EXPONENT.y );
     float fchLit = smoothstep( -0.1, 0.4, dot( geometryNormal, directLight.direction ) );
+    fchLit *= 1.0 + fchStrandVar * 1.6;
     reflectedLight.directSpecular += directLight.color * fchLit *
       ( fchS1 * HAIR_STRENGTH.x + fchS2 * HAIR_STRENGTH.y * material.diffuseColor );
   }
@@ -279,6 +353,13 @@ export const HAIR_HIGHLIGHT = {
   strength: [0.04, 0.12],
 } as const;
 
+/**
+ * Eye shading (agent's choice, issue #151): the iris radius in the eye map's uv, how deep the
+ * iris lies behind the cornea (uv units of parallax), and the cornea catchlight's exponent and
+ * strength.
+ */
+export const EYE = { iris: 0.26, depth: 0.035, glint: [900, 5] as [number, number] } as const;
+
 const glslVec2 = (v: readonly [number, number]) =>
   `vec2( ${v.map((x) => x.toFixed(4)).join(', ')} )`;
 
@@ -295,10 +376,15 @@ export function patchShader(
     kind === 'skin' ? 'FCH_SKIN' : '',
     kind === 'hairShell' ? 'FCH_SHELL' : '',
     kind === 'hairCard' ? 'FCH_CARD' : '',
+    kind === 'hairCard' ? `FCH_COVERAGE_LEVELS ${HAIR_CARD_COVERAGE.scales.length}` : '',
     kind === 'hair' ? 'FCH_HAIRLINE' : '',
     isHairKind(kind) ? 'FCH_HAIR' : '',
     kind === 'stubble' ? 'FCH_STUBBLE' : '',
     kind === 'brow' ? 'FCH_BROW' : '',
+    kind === 'eye' ? 'FCH_EYE' : '',
+    kind === 'eye' ? `EYE_IRIS ${EYE.iris.toFixed(4)}` : '',
+    kind === 'eye' ? `EYE_DEPTH ${EYE.depth.toFixed(4)}` : '',
+    kind === 'eye' ? `EYE_GLINT ${glslVec2(EYE.glint)}` : '',
     isHairKind(kind) ? `HAIR_SHIFT ${glslVec2(HAIR_HIGHLIGHT.shift)}` : '',
     isHairKind(kind) ? `HAIR_EXPONENT ${glslVec2(HAIR_HIGHLIGHT.exponent)}` : '',
     isHairKind(kind) ? `HAIR_STRENGTH ${glslVec2(HAIR_HIGHLIGHT.strength)}` : '',
@@ -312,7 +398,7 @@ export function patchShader(
   f = inject(f, SHADER_HOOKS.fragmentSample, FRAGMENT_SAMPLE);
   f = inject(f, SHADER_HOOKS.fragmentRoughness, FRAGMENT_ROUGHNESS);
   f = inject(f, SHADER_HOOKS.fragmentNormal, FRAGMENT_NORMAL);
-  if (kind === 'skin' || isHairKind(kind)) {
+  if (kind === 'skin' || kind === 'eye' || isHairKind(kind)) {
     // The lights chunk is included by name; expand it so its diffuse term can be replaced (skin)
     // or followed by the strand highlight (hair).
     if (!lightsChunk.includes(SKIN_DIFFUSE_FROM)) {
@@ -349,15 +435,22 @@ export class DetailMaterial extends MeshStandardMaterial {
     const s = this.surface;
     this.roughness = s.roughness;
     this.metalness = 0;
-    if (s.kind === 'hairShell' || s.kind === 'hairCard') {
+    if (s.kind === 'hairCard') {
+      // Coverage straight to multisample coverage: a strand's soft edge and tapering tip keep
+      // their partial coverage instead of being cut at a threshold (which drew blunt, stepped
+      // ends). Depth is written only for the samples covered.
+      this.alphaToCoverage = true;
+      this.side = DoubleSide;
+    }
+    if (s.kind === 'hairShell') {
       this.alphaTest = 0.5;
       this.alphaToCoverage = true;
       // Strands are seen from inside the shells too, and cards from either side.
       this.side = DoubleSide;
     }
     if (s.kind === 'hair') {
-      // The hairline fade (see FCH_HAIRLINE): alpha-tested strands, softened by multisampling.
-      this.alphaTest = 0.5;
+      // The hairline fade (see FCH_HAIRLINE): a soft gradient resolved by alpha-to-coverage
+      // under multisampling (no alpha test, which would sharpen it into a cut).
       this.alphaToCoverage = true;
     }
     if (s.kind === 'stubble' || s.kind === 'brow') {
@@ -372,7 +465,6 @@ export class DetailMaterial extends MeshStandardMaterial {
 
   override onBeforeCompile(shader: WebGLProgramParametersWithUniforms): void {
     const s = this.surface;
-    if (s.kind === 'eye') return;
     shader.uniforms.uFchDetail = { value: this.detailMap };
     shader.uniforms.uFchTile = { value: (s.tile ?? 1) / this.unitScale };
     shader.uniforms.uFchNormalScale = { value: s.normalScale };
@@ -383,6 +475,7 @@ export class DetailMaterial extends MeshStandardMaterial {
     shader.uniforms.uFchMacro = { value: this.macroMap };
     shader.uniforms.uFchMacroRatio = { value: s.macro ? (s.tile ?? 1) / s.macro.tile : 1 };
     shader.uniforms.uFchMacroNormalScale = { value: s.macro?.normalScale ?? 0 };
+    shader.uniforms.uFchCoverage = { value: HAIR_CARD_COVERAGE.scales };
     patchShader(
       shader,
       s.kind,

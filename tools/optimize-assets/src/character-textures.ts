@@ -23,6 +23,18 @@ const root = fileURLToPath(new URL('../../../assets-src/', import.meta.url));
 const POLYHAVEN = join(root, '.sources/polyhaven');
 const OUT = join(root, 'core/textures');
 
+/** Where the client reads the hair cards' coverage scales (see `coverageScales`). */
+export const HAIR_CARD_COVERAGE = fileURLToPath(
+  new URL('../../../apps/client/src/characters/hair-card-coverage.generated.json', import.meta.url),
+);
+
+/** The coverage scales of a hair-card map, as the client reads them. */
+export function hairCardCoverage(img: DecodedImage, cutoff = 0.5) {
+  const alpha = new Float32Array(img.width * img.height);
+  for (let i = 0; i < alpha.length; i++) alpha[i] = img.data[i * 4 + 3]! / 255;
+  return { cutoff, scales: coverageScales(alpha, img.width, cutoff) };
+}
+
 /** Edge of every detail map (agent's choice: sharp at close-up, small to download). */
 export const DETAIL_SIZE = 512;
 
@@ -206,10 +218,12 @@ export function hairDetail(size = DETAIL_SIZE): DecodedImage {
   const random = rng(1511);
   const height = new Float32Array(size * size);
   const tone = new Float32Array(size * size).fill(0.35);
-  const strands = Math.round(size * 0.9);
+  // A few wide strands (agent's choice, issue #151): ~460 one-to-two-texel strands tiled six
+  // times around the head were far above the pixel frequency and aliased into a barcode.
+  const strands = Math.round(size * 0.28);
   for (let s = 0; s < strands; s++) {
     const cx = random() * size;
-    const width = 0.9 + random() * 1.6;
+    const width = 2.5 + random() * 3;
     const start = random() * size;
     const length = size * (0.35 + random() * 0.65);
     const peak = 0.55 + random() * 0.45;
@@ -242,6 +256,142 @@ export function hairDetail(size = DETAIL_SIZE): DecodedImage {
     // Hair's A is strand height (shells alpha-test it); the shader shades gaps darker from it.
     (i) => Math.max(height[i]!, 0) * 0.85 + tone[i]! * 0.15 * (height[i]! > 0 ? 1 : 0),
   );
+}
+
+/**
+ * Hair-card clumps (issue #151): the card texture, separate from the strand map that shells
+ * and the under-layer tile. A card is drawn across one of `HAIR_CARD_CLUMPS` columns (u) and
+ * from root (v = 0) to tip (v = 1), so every card shows one whole clump:
+ *
+ * - 17 to 21 overlapping strands per clump, each 9 to 15 texels wide with a soft round profile, so a
+ *   strand stays several pixels wide on screen and never aliases into a comb (the first cards
+ *   tiled ~460 one-to-two-texel strands over the same width: strand detail far above the pixel
+ *   frequency, which read as a barcode);
+ * - strands run side by side and gather toward the tip, each ending at its own length with an
+ *   alpha falloff, so a card ends in soft, irregular points, never a cut edge;
+ * - thinner toward the clump's edges, so neighbouring cards blend instead of butting.
+ *
+ * Channels: RG the strands' round normal, B a per-strand tone (0.5 neutral; cards take their
+ * roughness from the material), A coverage. The client alpha-tests A with alpha-to-coverage, its
+ * mip levels scaled by `coverageScales` so clumps keep their coverage when minified.
+ */
+export const HAIR_CARD_CLUMPS = 4;
+
+export function hairCardDetail(size = DETAIL_SIZE): DecodedImage {
+  const random = rng(15112);
+  const column = size / HAIR_CARD_CLUMPS;
+  const coverage = new Float32Array(size * size);
+  const height = new Float32Array(size * size);
+  const tone = new Float32Array(size * size).fill(0.5);
+  const smooth = (a: number, b: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let c = 0; c < HAIR_CARD_CLUMPS; c++) {
+    const left = c * column;
+    const mid = left + column / 2;
+    const strands = 17 + Math.floor(random() * 5);
+    for (let s = 0; s < strands; s++) {
+      // Roots spread over the middle 80% of the column (the clump's edges are the outer strands).
+      const root = left + column * (0.1 + 0.8 * ((s + 0.25 + random() * 0.5) / strands));
+      const tip = mid + (root - mid) * (0.3 + random() * 0.25) + (random() - 0.5) * column * 0.08;
+      const length = size * (0.62 + random() * 0.36);
+      const halfWidth = 4.5 + random() * 3;
+      const sway = (random() - 0.5) * column * 0.06;
+      const shade = 0.5 + (random() - 0.5) * 0.45;
+      // Outer strands are a little thinner: the clump thins toward its edges.
+      const edge = Math.abs(root - mid) / (column * 0.4);
+      const peak = 1 - 0.35 * smooth(0.5, 1, edge);
+      for (let y = 0; y < length; y++) {
+        const along = y / length;
+        const x0 = root + (tip - root) * along ** 2.2 + sway * Math.sin(along * Math.PI);
+        const w = halfWidth * (1 - 0.6 * along ** 1.5);
+        // Each strand fades out over the last quarter of its own length.
+        const fade = peak * (1 - smooth(0.72, 1, along));
+        for (let x = Math.floor(x0 - w - 1); x <= Math.ceil(x0 + w + 1); x++) {
+          if (x < left || x >= left + column) continue;
+          const d = Math.abs(x + 0.5 - x0) / w;
+          if (d >= 1) continue;
+          const profile = Math.cos((d * Math.PI) / 2) ** 2;
+          const i = y * size + x;
+          const a = profile * fade;
+          coverage[i] = 1 - (1 - coverage[i]!) * (1 - a);
+          const h = Math.sqrt(1 - d * d) * fade;
+          if (h > height[i]!) {
+            height[i] = h;
+            tone[i] = shade;
+          }
+        }
+      }
+    }
+  }
+  // The clump's body is solid: strands separate only toward its edges and its tips (alpha
+  // gaps between every strand read as stripes). Strand definition inside it is shading: the
+  // strands' normals and tones.
+  for (let c = 0; c < HAIR_CARD_CLUMPS; c++) {
+    const mid = c * column + column / 2;
+    for (let y = 0; y < size; y++) {
+      const along = y / size;
+      const halfWidth = column * 0.36 * (1 - 0.55 * along ** 1.6);
+      const body = 0.95 * (1 - smooth(0.45, 0.8, along));
+      for (let x = c * column; x < (c + 1) * column; x++) {
+        const d = Math.abs(x + 0.5 - mid) / halfWidth;
+        const fill = body * (1 - smooth(0.55, 1, d));
+        const i = y * size + x;
+        coverage[i] = Math.max(coverage[i]!, fill);
+      }
+    }
+  }
+  const normal = heightToNormal(height, size, 1.6);
+  return pack(
+    size,
+    normal,
+    (i) => tone[i]!,
+    (i) => coverage[i]!,
+  );
+}
+
+/** Box-filter a square single-channel image to half its size (one mip level). */
+function halve(src: Float32Array, size: number): Float32Array {
+  const half = size / 2;
+  const out = new Float32Array(half * half);
+  for (let y = 0; y < half; y++) {
+    for (let x = 0; x < half; x++) {
+      const i = y * 2 * size + x * 2;
+      out[y * half + x] = (src[i]! + src[i + 1]! + src[i + size]! + src[i + size + 1]!) / 4;
+    }
+  }
+  return out;
+}
+
+/**
+ * Coverage-preserving alpha scales per mip level (Castaño, "Computing alpha mipmaps"): averaging
+ * thin strands lowers their alpha, so an alpha test at `cutoff` thins them out level by level
+ * until distant hair turns see-through. For each level, the scale that makes the same fraction of
+ * texels pass the test as at level 0 (binary search). The client multiplies alpha by the scale of
+ * the level it samples, since the KTX2 encoder builds the mip chain itself.
+ */
+export function coverageScales(alpha: Float32Array, size: number, cutoff = 0.5): number[] {
+  const covered = (a: Float32Array, s: number) => {
+    let n = 0;
+    for (let i = 0; i < a.length; i++) if (a[i]! * s >= cutoff) n++;
+    return n / a.length;
+  };
+  const target = covered(alpha, 1);
+  const scales = [1];
+  let level = alpha;
+  for (let n = size; n > 1; n /= 2) {
+    level = halve(level, n);
+    let lo = 1;
+    let hi = 16;
+    for (let it = 0; it < 30; it++) {
+      const m = (lo + hi) / 2;
+      if (covered(level, m) < target) lo = m;
+      else hi = m;
+    }
+    scales.push(Math.round(hi * 1000) / 1000);
+  }
+  return scales;
 }
 
 /**
@@ -285,9 +435,10 @@ export function eyeTexture(size = 256): DecodedImage {
   const IRIS = 0.26;
   const PUPIL = 0.1;
   const LIMBUS = 0.03;
-  const sclera = [0.9, 0.87, 0.82];
-  const irisIn = [0.42, 0.3, 0.14];
-  const irisOut = [0.24, 0.17, 0.08];
+  const sclera = [0.93, 0.9, 0.86];
+  // Light enough to read as a colour by firelight (a darker iris read as a black hole).
+  const irisIn = [0.6, 0.44, 0.22];
+  const irisOut = [0.36, 0.26, 0.12];
   const smooth = (a: number, b: number, x: number) => {
     const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
     return t * t * (3 - 2 * t);
@@ -347,7 +498,15 @@ export async function buildCharacterTextures(log = console.log): Promise<void> {
   await writePng(join(OUT, 'hair-detail.png'), hairDetail());
   await writePng(join(OUT, 'cloth-folds-detail.png'), foldDetail());
   await writePng(join(OUT, 'eye.png'), eyeTexture());
-  log('skin-detail.png, hair-detail.png, cloth-folds-detail.png, eye.png');
+  const cards = hairCardDetail();
+  await writePng(join(OUT, 'hair-card-detail.png'), cards);
+  const coverage = hairCardCoverage(cards);
+  // Written in Prettier's layout, so a rebuild never fails the format check.
+  await writeFile(
+    HAIR_CARD_COVERAGE,
+    `{\n  "cutoff": ${coverage.cutoff},\n  "scales": [${coverage.scales.join(', ')}]\n}\n`,
+  );
+  log('skin-detail.png, hair-detail.png, hair-card-detail.png, cloth-folds-detail.png, eye.png');
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

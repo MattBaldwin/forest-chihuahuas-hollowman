@@ -22,7 +22,7 @@
 import type { Document, Material, Node } from '@gltf-transform/core';
 import { HEAD_BONE, inverseBindOf, type Piece } from './player-bodies';
 import { applyWarps, type FaceSpec } from './mh-head';
-import { decimate, type Vec3, vertexNormals, weld } from './smooth-mesh';
+import { decimate, type PnMesh, pnTessellate, type Vec3, vertexNormals, weld } from './smooth-mesh';
 
 /** A regular grid of samples: `values[i + nx * (j + ny * k)]` is at `min + (i, j, k) * cell`. */
 export interface Grid {
@@ -668,12 +668,26 @@ export function relaxNeck(
   opts: { from: number; to: number; iterations: number } = NECK_RELAX,
 ): void {
   const n = positions.length / 3;
-  const neighbours = neighboursOf(n, indices);
   const weight = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const t = Math.min(1, Math.max(0, (rest[i * 3 + 1]! - opts.from) / (opts.to - opts.from)));
     weight[i] = 1 - t * t * (3 - 2 * t);
   }
+  taubinMasked(positions, indices, weight, opts.iterations);
+}
+
+/**
+ * Taubin smoothing (a shrink step, then an inflate step, so the mesh keeps its size) of the
+ * vertices where `weight` (0..1) is above zero, in place.
+ */
+export function taubinMasked(
+  positions: Float32Array,
+  indices: Uint32Array,
+  weight: Float32Array,
+  iterations: number,
+): void {
+  const n = positions.length / 3;
+  const neighbours = neighboursOf(n, indices);
   const step = (factor: number) => {
     const next = Float32Array.from(positions);
     for (let i = 0; i < n; i++) {
@@ -689,7 +703,7 @@ export function relaxNeck(
     }
     positions.set(next);
   };
-  for (let it = 0; it < opts.iterations; it++) {
+  for (let it = 0; it < iterations; it++) {
     step(0.5);
     step(-0.53);
   }
@@ -806,6 +820,14 @@ export interface SculptOptions {
   blur: number;
   /** Triangles for the head skin after reduction. */
   triangles: number;
+  /** Taubin iterations over the fitted head outside `keepDetail` (its outline's own kinks). */
+  relax: number;
+  /** After the reduction, split edges along which the surface turns more than this (degrees). */
+  splitAngle: number;
+  /** PN tessellation passes (see `tessellateHead`). */
+  splitPasses: number;
+  /** How far (relative to the head's extent) an edge's chord may stray from its curve. */
+  splitTolerance: number;
   /** How much the base head's proportions resist the source box (0..1, see `frameScale`). */
   stiffness: number;
   /**
@@ -818,10 +840,72 @@ export interface SculptOptions {
 export const DEFAULT_SCULPT: SculptOptions = {
   resolution: 100,
   blur: 2.4,
-  triangles: 3000,
+  triangles: 2500,
+  relax: 8,
+  splitAngle: 4,
+  splitPasses: 3,
+  splitTolerance: 0.0018,
   stiffness: 0.5,
   passes: [300, 60, 25],
 };
+
+/** The used vertices of an indexed mesh, renumbered, with their normals and attributes. */
+export function compactMesh(
+  indices: Uint32Array,
+  groups: Uint16Array,
+  positions: Float32Array,
+  normals: Float32Array,
+  carried: readonly Float32Array[],
+): PnMesh {
+  const remap = new Map<number, number>();
+  const order: number[] = [];
+  const out = new Uint32Array(indices.length);
+  indices.forEach((v, i) => {
+    let id = remap.get(v);
+    if (id === undefined) {
+      id = order.length;
+      remap.set(v, id);
+      order.push(v);
+    }
+    out[i] = id;
+  });
+  const pick = (src: Float32Array) => {
+    const dst = new Float32Array(order.length * 3);
+    order.forEach((v, i) => dst.set(src.subarray(v * 3, v * 3 + 3), i * 3));
+    return dst;
+  };
+  return {
+    positions: pick(positions),
+    indices: out,
+    groups: Uint16Array.from(groups),
+    normals: pick(normals),
+    carried: carried.map(pick),
+  };
+}
+
+/**
+ * Round off a reduced head's outline (issue #151): PN tessellation (`pnTessellate`) where the
+ * surface curves, away from the detail that must keep its exact shape (`keepDetail`: eyelids,
+ * lips, nose, ears). `carried[0]` holds the base-head positions the mask is defined on.
+ */
+export function tessellateHead(
+  head: PnMesh,
+  face: Pick<FaceSpec, 'keepDetail'>,
+  opts: Pick<SculptOptions, 'splitAngle' | 'splitPasses' | 'splitTolerance'>,
+): PnMesh {
+  let extent = 0;
+  for (let i = 0; i < head.positions.length; i++)
+    extent = Math.max(extent, Math.abs(head.positions[i]!));
+  return pnTessellate(
+    head,
+    opts.splitAngle,
+    opts.splitPasses,
+    extent * opts.splitTolerance,
+    (a, b, mesh) =>
+      face.keepDetail(at(mesh.carried[0]!, a)) < 0.5 &&
+      face.keepDetail(at(mesh.carried[0]!, b)) < 0.5,
+  );
+}
 
 /** A base head fitted into a source head (head space). */
 export interface FittedHead {
@@ -1150,21 +1234,35 @@ export async function sculptHead(
   );
 
   relaxNeck(fitted.positions, fitted.indices, fitted.basePositions, NECK_RELAX);
+  // The base mesh's jaw, cheeks and cranium are polygons at close-up. Relax their own kinks
+  // (masked Taubin smoothing, away from the eyelids, lips, nose and ears) before the reduction;
+  // the reduced outline is then rounded off by PN tessellation (`tessellateHead`).
+  const relax = new Float32Array(fitted.positions.length / 3);
+  for (let i = 0; i < relax.length; i++) {
+    relax[i] = 1 - face.keepDetail(at(fitted.basePositions, i));
+  }
+  taubinMasked(fitted.positions, fitted.indices, relax, opts.relax);
 
-  // Skin weights and groups from the source; reduce; shade with the full-resolution normals
-  // (the reduction keeps a subset of the vertices, so each keeps its own fine normal).
+  // Groups from the source; reduce; shade with the full-resolution normals (the reduction keeps
+  // a subset of the vertices, so each keeps its own fine normal). Then tessellate where the
+  // surface curves (`pnTessellate`), so the reduced outline has no corners, and take skin
+  // weights from the source for every vertex of the result.
   const groups = nearestGroups(fitted, source, Uint16Array.from(srcGroups));
-  const skinned = transferSkin(fitted.positions, sourceSkin);
   const fine = { positions: fitted.positions, indices: fitted.indices, groups };
-  const normals = vertexNormals(fine);
-  const reduced = await decimate(
-    { ...fine, joints: skinned.joints, weights: skinned.weights },
-    opts.triangles,
-    0.02,
+  const fineNormals = vertexNormals(fine);
+  const reduced = await decimate(fine, opts.triangles, 0.02);
+  const head = tessellateHead(
+    compactMesh(reduced.indices, reduced.groups, fitted.positions, fineNormals, [
+      fitted.basePositions,
+    ]),
+    face,
+    opts,
   );
-  const tints = new Float32Array(fitted.positions.length);
+  const normals = head.normals;
+  const skinned = transferSkin(head.positions, sourceSkin);
+  const tints = new Float32Array(head.positions.length);
   for (let i = 0; i < tints.length / 3; i++) {
-    tints.set(face.tint(at(fitted.basePositions, i)), i * 3);
+    tints.set(face.tint(at(head.carried[0]!, i)), i * 3);
   }
 
   // Eyes: the base head's eye spheres, carried along and scaled like its sockets.
@@ -1181,7 +1279,7 @@ export async function sculptHead(
 
   // Brows: soft cards along the base head's brow ridge, on the reduced surface.
   const unit = Math.cbrt(fitted.scale[0] * fitted.scale[1] * fitted.scale[2]);
-  const surface = meshSurface(fitted.positions, reduced.indices, normals);
+  const surface = meshSurface(head.positions, head.indices, normals);
   const browParts = [-1, 1].map((side) =>
     browCard(
       surface,
@@ -1225,10 +1323,10 @@ export async function sculptHead(
     const remap = new Map<number, number>();
     const order: number[] = [];
     const indices: number[] = [];
-    for (let t = 0; t < reduced.groups.length; t++) {
-      if (reduced.groups[t] !== g) continue;
+    for (let t = 0; t < head.groups.length; t++) {
+      if (head.groups[t] !== g) continue;
       for (let k = 0; k < 3; k++) {
-        const v = reduced.indices[t * 3 + k]!;
+        const v = head.indices[t * 3 + k]!;
         let id = remap.get(v);
         if (id === undefined) {
           id = order.length;
@@ -1245,7 +1343,7 @@ export async function sculptHead(
       order.forEach((v, i) => out.set(src.subarray(v * size, v * size + size), i * size));
       return out;
     };
-    const { p, n } = meshSpace(pick(fitted.positions, 3), pick(normals, 3));
+    const { p, n } = meshSpace(pick(head.positions, 3), pick(normals, 3));
     mesh.addPrimitive(
       doc
         .createPrimitive()
