@@ -24,7 +24,7 @@ interface Watched {
   frameCounts: Map<string, number>;
 }
 
-const LOG_LIMIT = 80;
+const LOG_LIMIT = 120;
 const FRAME_LIMIT = 24;
 
 let origin = Date.now();
@@ -134,6 +134,8 @@ function recordInPage(): void {
     new PerformanceObserver((list) => {
       for (const e of list.getEntries()) {
         longTasks.push(`${Math.round(e.startTime)}+${Math.round(e.duration)}`);
+        if (e.duration >= 300)
+          record(`${Math.round(e.startTime)} long task ${Math.round(e.duration)}ms`);
         if (longTasks.length > 60) longTasks.shift();
       }
     }).observe({ type: 'longtask', buffered: true });
@@ -218,7 +220,15 @@ const format = (list: Entry[]) => list.map((e) => `    +${e.t}ms ${e.text}`).joi
 
 /** Print what every watched page was doing, and attach screenshots. Only when the test failed. */
 export async function dumpDiagnostics(testInfo: TestInfo): Promise<void> {
-  if (testInfo.status === testInfo.expectedStatus) return;
+  if (testInfo.status === testInfo.expectedStatus) {
+    // A pass prints only where the time went: the steps, and each page's load and transitions.
+    const out = [`[#175 timing] ${testInfo.title} (${testInfo.duration}ms)`, format(timeline)];
+    for (const w of watched) {
+      out.push(`  --- ${w.name}`, format(w.log.filter((e) => e.text.includes('[diag]'))));
+    }
+    console.log(out.join('\n'));
+    return;
+  }
   const out: string[] = [
     `===== #175 diagnostics: ${testInfo.title} (${testInfo.status}) at +${now()}ms =====`,
     '  timeline:',
