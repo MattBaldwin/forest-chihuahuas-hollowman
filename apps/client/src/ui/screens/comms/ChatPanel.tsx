@@ -127,11 +127,21 @@ export function ChatLog({
   /** With a time, lines fade over the last part of their stay (the idle in-game log). */
   fadeFrom?: number | undefined;
 }) {
-  const end = useRef<HTMLLIElement>(null);
+  const list = useRef<HTMLOListElement>(null);
   const last = messages.at(-1)?.messageId;
-  useEffect(() => end.current?.scrollIntoView?.({ block: 'end' }), [last]);
+  // Keep the newest line in view (the log's own scroll only, never the page's).
+  useEffect(() => {
+    const el = list.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [last]);
   return (
-    <ol className={className} aria-live="polite" aria-label="Chat messages" data-testid="chat-log">
+    <ol
+      ref={list}
+      className={className}
+      aria-live="polite"
+      aria-label="Chat messages"
+      data-testid="chat-log"
+    >
       {messages.map((m) => {
         const age = fadeFrom === undefined ? 0 : fadeFrom - m.receivedAt;
         const fading = age > HUD_LINE_MS - 3000;
@@ -148,7 +158,6 @@ export function ChatLog({
           </li>
         );
       })}
-      <li ref={end} aria-hidden="true" className={styles.end} />
     </ol>
   );
 }

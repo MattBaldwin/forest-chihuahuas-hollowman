@@ -86,10 +86,6 @@
   white-space: pre-wrap;
 }
 
-.end {
-  height: 0;
-}
-
 .iconButton {
   display: inline-flex;
   align-items: center;
@@ -111,6 +107,12 @@
     border-color var(--transition-fast),
     color var(--transition-fast);
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Icons never take the pointer: a tap anywhere on the button is the button's. */
+.iconButton svg,
+.pickerItem svg {
+  pointer-events: none;
 }
 
 .iconButton:hover,
@@ -203,6 +205,9 @@
 /* ---------- Lobby chat ---------- */
 
 .lobby {
+  /* As wide as the lobby's players and settings columns above it. */
+  max-width: 900px;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -229,8 +234,7 @@
   overscroll-behavior: contain;
 }
 
-.lobbyLog:empty::before,
-.lobbyLog:has(> .end:only-child)::before {
+.lobbyLog:empty::before {
   content: 'No messages yet.';
   color: var(--color-ink-soft);
 }
