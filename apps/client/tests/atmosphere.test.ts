@@ -142,7 +142,7 @@ describe('look-dev atmosphere params', () => {
   });
   it('dresses the camp in a ring and a time of night', () => {
     const hollow = lookdevLook('?zone=drowned-hollow');
-    const def = zones().find((z) => z.id === 'zone.drowned-hollow')!;
+    const def = zones().find((z) => (z.id as string) === 'zone.drowned-hollow')!;
     expect(hollow.fog.density).toBe(def.atmosphere.fogDensity);
     expect(lookdevLook('?zone=zone.hollowheart').fog.density).toBeGreaterThan(hollow.fog.density);
     expect(lookdevLook('?phase=dusk').sky.twilight).toBe(SKY_PHASE_LOOKS.DUSK.twilight);
