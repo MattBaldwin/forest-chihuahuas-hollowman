@@ -582,6 +582,7 @@ describe('GameSession across a reconnect', () => {
     expect(disposed).toEqual([5]);
     // The next snapshot (the character may have moved meanwhile) seeds a fresh predictor.
     t.snapshots.emit(snap(40, 9, 0));
+    session.reconcilePending(); // the next frame
     expect(spawns).toEqual([5, 9]);
     session.sendInput(emptyInput(4, 4));
     expect(t.sent.at(-1)?.map((c) => c.seq)).toEqual([4]);
