@@ -1,7 +1,10 @@
 import type { AuthoritativeMotion } from '@fch/sim';
 import type {
+  CharacterStatsState,
   EntityId,
+  EquipmentState,
   InputCommand,
+  SimEvent,
   SnapshotMessage,
   TransformState,
   WelcomeMessage,
@@ -65,6 +68,8 @@ export class GameSession {
   reconcileCount = 0;
   /** Single player is paused (the inventory is open, #36): no inputs are sent or predicted. */
   private pausedNow = false;
+  /** The local player's latest equipment and stats, mirrored into prediction (#39). */
+  private ownEquipment: { equipment: EquipmentState; stats: CharacterStatsState } | null = null;
 
   constructor(transport: GameTransport, options: GameSessionOptions) {
     // Counts message bytes for the stats overlay (#156); a pass-through while nothing reads it.
@@ -78,7 +83,10 @@ export class GameSession {
     // Subscribe first: a transport may deliver the first snapshot before connect() resolves.
     this.unsubscribe.push(
       this.transport.onSnapshot((m) => this.receiveSnapshot(m)),
-      this.transport.onEvent((m) => publishEvents(m.events)),
+      this.transport.onEvent((m) => {
+        this.receiveEvents(m.events);
+        publishEvents(m.events);
+      }),
       this.transport.onConnectionChange((c) => this.connectionChanged(c)),
       this.transport.onLobby((m) => publishGameState({ lobby: m.lobby })),
       this.transport.onIntentResult((m) => publishIntentResult(m)),
@@ -233,11 +241,26 @@ export class GameSession {
     if (exact) this.resyncAskedAt = null;
     if (!this.prediction && this.createPredictor) {
       this.prediction = new LocalPrediction(this.createPredictor(motion));
+      const own = this.ownEquipment;
+      if (own) this.prediction.setEquipment(own.equipment, own.stats);
     }
     if (!this.prediction) return;
     this.reconcileCount++;
     this.prediction.reconcile(motion, ack, this.inputs.pending, exact);
     if (!this.prediction.synced) this.askForResync();
+  }
+
+  /**
+   * Keep prediction's stats and weapon equal to the authority's: the server sends the player's
+   * own `EQUIPMENT_CHANGED` (privately) on join, reconnect and every change.
+   */
+  private receiveEvents(events: readonly SimEvent[]): void {
+    const own = this.welcomeMessage?.entityId;
+    for (const e of events) {
+      if (e.type !== 'EQUIPMENT_CHANGED' || e.entityId !== own) continue;
+      this.ownEquipment = { equipment: e.equipment, stats: e.stats };
+      this.prediction?.setEquipment(e.equipment, e.stats);
+    }
   }
 
   /** One RESYNC in flight at a time; ask again if no exact motion came back within a second. */

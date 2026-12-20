@@ -7,7 +7,7 @@ import {
   type SnapshotMessage,
   type TransformState,
 } from '@fch/protocol';
-import type { PlayerMotionState } from '@fch/sim';
+import type { CombatMotion, PlayerMotionState } from '@fch/sim';
 import type { CameraCollider } from '../../src/camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../../src/camera/third-person-camera';
 import { CharacterView, resolveRigClips } from '../../src/characters/character-view';
@@ -69,6 +69,25 @@ function snapshot(tick: number): SnapshotMessage {
   };
 }
 
+/**
+ * An idle combat state, written out: importing a value from `@fch/sim` would load the whole sim
+ * into the heap-measuring process (fixtures/frame-heap.ts) and change what it measures.
+ */
+const IDLE_COMBAT: CombatMotion = {
+  action: 'NONE',
+  elapsed: 0,
+  attack: null,
+  duration: 0,
+  dirX: 0,
+  dirZ: 0,
+  attackYaw: 0,
+  buffered: null,
+  bufferLeft: 0,
+  prevButtons: 0,
+  parryable: false,
+  sinceBlockRelease: 1 << 16,
+};
+
 function motion(x: number): PlayerMotionState {
   return {
     x,
@@ -87,6 +106,7 @@ function motion(x: number): PlayerMotionState {
     prevButtons: 0,
     lastSeq: 0,
     current: undefined,
+    combat: IDLE_COMBAT,
   };
 }
 

@@ -24,7 +24,7 @@ import {
   playerMotion,
   wireFrame,
 } from '@fch/protocol';
-import { Lobby, createSim, initSim, type Sim } from '@fch/sim';
+import { Lobby, createSim, initSim, motionBookkeeping, type Sim } from '@fch/sim';
 import { randomBytes } from 'node:crypto';
 import { GameCodeAllocator } from '../game-codes';
 import { GameError } from '../game-errors';
@@ -316,8 +316,11 @@ export class GameRoom extends Room {
       this.motionSent.set(client.sessionId, frame.tick);
       const id = this.sim.playerEntity(client.sessionId);
       const motion = playerMotion(id === undefined ? undefined : snapshot.entities[id]);
-      if (motion) {
-        client.sendBytes('MOTION', encodeMotion(frame.tick, motion)); // before its snapshot
+      const state = this.sim.getPlayerMotion(client.sessionId);
+      if (motion && state) {
+        // With the bookkeeping prediction cannot follow (a stagger, exhaustion; ADR 0031).
+        const exact = { ...motion, ...motionBookkeeping(state) };
+        client.sendBytes('MOTION', encodeMotion(frame.tick, exact)); // before its snapshot
       }
     }
     client.sendBytes('SNAPSHOT', bytes);

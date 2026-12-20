@@ -12,5 +12,6 @@ export default ItemType.define({
   usableBy: 'PLAYER',
   equipSlot: 'MAIN_HAND',
   stats: { DAMAGE: 5, ATTACK_SPEED: 1.2, REACH: 1.4 },
+  moveset: 'moveset.club',
   asset: 'models/items/stick',
 });

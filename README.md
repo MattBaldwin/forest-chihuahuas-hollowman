@@ -125,17 +125,21 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 
 ### Controls (in game)
 
-| Input             | Action                                      |
-| ----------------- | ------------------------------------------- |
-| Click             | Lock the pointer for mouse look             |
-| Mouse             | Look (sensitivity and invert-Y in Settings) |
-| Right mouse       | Aim (hold)                                  |
-| W A S D           | Move                                        |
-| Shift / Space / C | Sprint / Jump / Crouch                      |
-| V                 | Swap camera shoulder                        |
-| F                 | Flashlight on/off                           |
-| I                 | Open or close the inventory                 |
-| Esc               | Release the pointer                         |
+| Input             | Action                                            |
+| ----------------- | ------------------------------------------------- |
+| Click             | Lock the pointer for mouse look                   |
+| Mouse             | Look (sensitivity and invert-Y in Settings)       |
+| Right mouse       | Aim (hold)                                        |
+| W A S D           | Move                                              |
+| Shift / Space / C | Sprint / Jump / Crouch                            |
+| Left mouse        | Light attack                                      |
+| R / Middle mouse  | Heavy attack                                      |
+| Q                 | Block (hold); raise it just before a hit to parry |
+| X / Left Alt      | Dodge (in the direction you move; back if none)   |
+| V                 | Swap camera shoulder                              |
+| F                 | Flashlight on/off                                 |
+| I                 | Open or close the inventory                       |
+| Esc               | Release the pointer                               |
 
 ### Inventory and equipment
 

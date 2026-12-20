@@ -193,9 +193,11 @@ describe('sim physics integration', () => {
     expect(p?.transform?.y).toBeCloseTo(0, 1);
     expect(sim.systemNames).toEqual([
       'input',
+      'combat-control',
       'player-movement',
       'character-motor',
       'physics-step',
+      'combat-hits',
     ]);
     sim.removePlayer('p');
     expect(sim.physics.hasCharacter(eid)).toBe(false);

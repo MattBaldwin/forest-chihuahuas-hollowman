@@ -14,12 +14,17 @@
  *   version:8  keyframe:1  tick:V  [tick − baseTick:V]  timeMs − tick·TICK_MS:Vs  phase:V
  *   ack − baseAck:Vs
  *   removed count:V, then each id as a gap from the previous:V        (ids ascending)
- *   any changed:1 [Exp-Golomb order for each field's deltas in this message: FIELD_COUNT × 4 bits]
+ *   any changed:1 [live:1 for each gated group (`GATED_SHAPES`, low bit first): whether any
+ *     changed entity sends it in this message; then the Exp-Golomb order for each field's deltas
+ *     in this message, 4 bits each, for every field outside a gated group that is not live]
  *   for each baseline entity still present, in id order:
  *     0                 unchanged (every field equals its prediction)
  *     10                held back by interest management (keeps its baseline state and origin)
  *     110 fields…       changed: each field as value − prediction, zigzag-mapped, in Exp-Golomb
- *                       of that field's order (ITEM: itemChanged:1 [itemId:string])
+ *                       of that field's order (ITEM: itemChanged:1 [itemId:string]). A gated
+ *                       group (`GATED_SHAPES`) that is live in this message is led by moved:1 at
+ *                       its first field, and its fields follow only when moved is 1; a group
+ *                       that is not live, or not moved, equals its prediction and costs nothing
  *     111 kind:V shape:V fields…   replaced: every field as an absolute value:Vs [itemId]
  *   added count:V, then each: id gap:V tick − born:V kind:V shape:V
  *     fields as absolute values:Vs [itemId]
@@ -42,6 +47,7 @@ import {
   FIELD_COUNT,
   FIELD_ORDER,
   FIELD_SHAPE,
+  GATED_SHAPES,
   QUANTA,
   SHAPE,
   applyDelta,
@@ -136,6 +142,32 @@ function residuals(e: WireEntity, base: ChainEntity, tick: number): number[] {
   return out;
 }
 
+/**
+ * The gated groups (`GATED_SHAPES`) of `shape` whose every field equals its prediction (zigzagged
+ * residual 0), as a shape bit mask: they are sent as a single 0 bit.
+ */
+function quietGroups(shape: number, deltas: readonly number[]): number {
+  let quiet = shape & GATED_SHAPES;
+  let n = 0;
+  for (const i of FIELD_ORDER) {
+    const bit = FIELD_SHAPE[i] as number;
+    if ((shape & bit) === 0) continue;
+    if (deltas[n++] !== 0) quiet &= ~bit;
+  }
+  return quiet;
+}
+
+/** The gated groups, low bit first (the order their live bits are written in). */
+const GATED_GROUPS: readonly number[] = Array.from({ length: 32 }, (_, n) => (1 << n) >>> 0).filter(
+  (bit) => (GATED_SHAPES & bit) !== 0,
+);
+
+/** True when field `i` has an Exp-Golomb order in a message whose live gated groups are `live`. */
+function hasOrder(i: number, live: number): boolean {
+  const bit = FIELD_SHAPE[i] as number;
+  return (bit & GATED_SHAPES) === 0 || (live & bit) !== 0;
+}
+
 /** Absolute values, in `FIELD_ORDER`, for `e`'s shape (keyframes, added or replaced entities). */
 function writeAbsolute(w: BitWriter, e: WireEntity): void {
   for (const i of FIELD_ORDER) {
@@ -157,19 +189,27 @@ function readDeltas(
   base: ChainEntity,
   tick: number,
   orders: readonly number[],
+  live: number,
 ): Int32Array {
   const shape = base.wire.shape;
   const values = new Int32Array(FIELD_COUNT);
   const predicted = predictValues(base, tick);
   let positioned = false;
+  let announced = 0;
+  let quiet = 0;
   for (const i of FIELD_ORDER) {
-    if ((shape & (FIELD_SHAPE[i] as number)) === 0) continue;
+    const bit = FIELD_SHAPE[i] as number;
+    if ((shape & bit) === 0) continue;
     if (!positioned && i === F.PX) {
       // Velocity is read by now: predict position from it, as the encoder did.
       predictPosition(base, tick, values, predicted);
       positioned = true;
     }
-    const d = unzigzag(r.readExpGolomb(orders[i] as number));
+    if (bit & GATED_SHAPES && (announced & bit) === 0) {
+      announced |= bit;
+      if (!(live & bit) || !r.readBool()) quiet |= bit;
+    }
+    const d = quiet & bit ? 0 : unzigzag(r.readExpGolomb(orders[i] as number));
     values[i] = applyDelta(i, predicted[i] as number, d);
   }
   return values;
@@ -186,15 +226,19 @@ function matchesPrediction(e: WireEntity, base: WireEntity, predicted: Int32Arra
 }
 
 /** For each field, the Exp-Golomb order that writes its values in this message in fewest bits. */
-function bestOrders(changed: readonly { e: WireEntity; deltas: number[] }[]): number[] {
+function bestOrders(
+  changed: readonly { e: WireEntity; deltas: number[]; quiet: number }[],
+): number[] {
   const costs: number[][] = Array.from({ length: FIELD_COUNT }, () =>
     new Array<number>(MAX_ORDER + 1).fill(0),
   );
-  for (const { e, deltas } of changed) {
+  for (const { e, deltas, quiet } of changed) {
     let n = 0;
     for (const i of FIELD_ORDER) {
-      if ((e.shape & (FIELD_SHAPE[i] as number)) === 0) continue;
+      const bit = FIELD_SHAPE[i] as number;
+      if ((e.shape & bit) === 0) continue;
       const u = deltas[n++] as number;
+      if (quiet & bit) continue; // not written
       const row = costs[i] as number[];
       for (let m = 0; m <= MAX_ORDER; m++) row[m] = (row[m] as number) + expGolombLength(u, m);
     }
@@ -205,7 +249,7 @@ function bestOrders(changed: readonly { e: WireEntity; deltas: number[] }[]): nu
 type Op =
   | { code: 'SAME' }
   | { code: 'HELD' }
-  | { code: 'CHANGED'; e: WireEntity; old: WireEntity; deltas: number[] }
+  | { code: 'CHANGED'; e: WireEntity; old: WireEntity; deltas: number[]; quiet: number }
   | { code: 'REPLACED'; e: WireEntity };
 
 export interface SnapshotStreamOptions {
@@ -294,7 +338,7 @@ export class SnapshotStream {
     const next = new Map<EntityId, ChainEntity>();
     const viewerPos = this.viewerPosition(frame);
     const ops: Op[] = [];
-    const changed: { e: WireEntity; deltas: number[] }[] = [];
+    const changed: { e: WireEntity; deltas: number[]; quiet: number }[] = [];
     for (const id of b.ids) {
       const e = frame.entities.get(id);
       if (!e || reborn(id)) continue;
@@ -310,19 +354,30 @@ export class SnapshotStream {
       } else if (matchesPrediction(e, old.wire, predictValues(old, frame.tick))) {
         ops.push({ code: 'SAME' });
       } else {
+        const deltas = residuals(e, old, frame.tick);
         const op = {
           code: 'CHANGED',
           e,
           old: old.wire,
-          deltas: residuals(e, old, frame.tick),
+          deltas,
+          quiet: quietGroups(e.shape, deltas),
         } as const;
         ops.push(op);
         changed.push(op);
       }
     }
     const orders = bestOrders(changed);
+    // A gated group is live when some changed entity sends it; otherwise neither its orders nor
+    // its entities' moved bits are written.
+    let live = 0;
+    for (const { e, quiet } of changed) live |= e.shape & GATED_SHAPES & ~quiet;
     w.writeBool(changed.length > 0);
-    if (changed.length > 0) for (const m of orders) w.writeBits(m, 4);
+    if (changed.length > 0) {
+      for (const g of GATED_GROUPS) w.writeBool((live & g) !== 0);
+      for (let i = 0; i < FIELD_COUNT; i++) {
+        if (hasOrder(i, live)) w.writeBits(orders[i] as number, 4);
+      }
+    }
     for (const op of ops) {
       if (op.code === 'SAME') {
         w.writeBits(0, 1);
@@ -336,10 +391,16 @@ export class SnapshotStream {
       } else {
         w.writeBits(0b110, 3);
         let n = 0;
+        let announced = 0;
         for (const i of FIELD_ORDER) {
-          if (op.e.shape & (FIELD_SHAPE[i] as number)) {
-            w.writeExpGolomb(op.deltas[n++] as number, orders[i] as number);
+          const bit = FIELD_SHAPE[i] as number;
+          if ((op.e.shape & bit) === 0) continue;
+          const u = op.deltas[n++] as number;
+          if (bit & GATED_SHAPES && (announced & bit) === 0) {
+            announced |= bit;
+            if (live & bit) w.writeBool((op.quiet & bit) === 0);
           }
+          if ((op.quiet & bit) === 0) w.writeExpGolomb(u, orders[i] as number);
         }
         if (op.e.shape & SHAPE.ITEM) {
           const itemChanged = op.e.itemId !== op.old.itemId;
@@ -460,7 +521,11 @@ export class SnapshotDecoder {
 
     const orders: number[] = [];
     const hasOrders = r.readBool();
-    for (let i = 0; i < FIELD_COUNT; i++) orders.push(hasOrders ? r.readBits(4) : 0);
+    let live = 0;
+    if (hasOrders) for (const g of GATED_GROUPS) if (r.readBool()) live |= g;
+    for (let i = 0; i < FIELD_COUNT; i++) {
+      orders.push(hasOrders && hasOrder(i, live) ? r.readBits(4) : 0);
+    }
     const next = new Map<EntityId, ChainEntity>();
     for (const id of b.ids) {
       if (removed.has(id)) continue;
@@ -479,7 +544,7 @@ export class SnapshotDecoder {
       if (r.readBool()) {
         wire = readAbsolute(r, r.readVarUint(), r.readVarUint(), tick);
       } else {
-        const values = readDeltas(r, old, tick, orders);
+        const values = readDeltas(r, old, tick, orders, live);
         let itemId = o.itemId;
         if (o.shape & SHAPE.ITEM && r.readBool()) itemId = r.readString();
         wire = { kind: o.kind, shape: o.shape, values, itemId, origin: tick };
