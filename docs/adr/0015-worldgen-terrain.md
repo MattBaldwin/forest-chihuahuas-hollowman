@@ -1,4 +1,4 @@
-# ADR 0012: Seeded terrain, zone rings and terrain features
+# ADR 0015: Seeded terrain, zone rings and terrain features
 
 - Status: accepted
 - Issue: #25
