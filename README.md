@@ -274,7 +274,8 @@ ports are reused locally (never in CI).
 
 `.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build`, `e2e` (the end-to-end tests,
 with traces off; failed tests are re-run with traces on and the traces uploaded as the `e2e-traces`
-artifact), `perf` (`pnpm perf:check`: the performance budget gates, results uploaded as the
+artifact; the re-run often passes, so the first failure's diagnostics are in the job log, see
+[End-to-end tests](#end-to-end-tests)), `perf` (`pnpm perf:check`: the performance budget gates, results uploaded as the
 `perf-results` artifact; see [`docs/performance.md`](docs/performance.md)) and `docker` (builds the
 server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
 Turborepo (`.turbo/cache`). A pull request merges only when every job is green. The preview
