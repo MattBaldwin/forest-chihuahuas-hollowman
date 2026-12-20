@@ -13,7 +13,12 @@ import { FlashlightHold, HOLD_TUNING, solveTwoBone } from '../src/characters/fla
 import { aimFromYawPitch } from '../src/characters/player-flashlight';
 import { CampfireView } from '../src/engine/lighting/campfire-view';
 import { beamGroundHit, cookieProfile } from '../src/engine/lighting/flashlight-beam';
-import { createFlashlightModel, FLASHLIGHT_LENGTH } from '../src/engine/lighting/flashlight-model';
+import {
+  createFlashlightModel,
+  FLASHLIGHT_LENGTH,
+  FLASHLIGHT_SEGMENTS,
+  FLASHLIGHT_SEGMENTS_LITE,
+} from '../src/engine/lighting/flashlight-model';
 import {
   LIGHT_BUDGETS,
   type LightRequest,
@@ -71,7 +76,13 @@ describe('light budget', () => {
   });
 
   it('keeps one real light for the nearest fire on a software rasterizer, flashlights faked', () => {
-    expect(SOFTWARE_LIGHT_BUDGET).toEqual({ spotShadowed: 0, spot: 0, pointShadowed: 0, point: 1 });
+    expect(SOFTWARE_LIGHT_BUDGET).toEqual({
+      spotShadowed: 0,
+      spot: 0,
+      pointShadowed: 0,
+      point: 1,
+      beams: 2,
+    });
     const planner = new LightPlanner(SOFTWARE_LIGHT_BUDGET);
     const local = req({ shape: 'SPOT', pinned: true, wantsShadow: true });
     const fire = req({ shape: 'POINT', z: 4 });
@@ -230,6 +241,54 @@ describe('SceneLighting', () => {
     local.on = true;
     lighting.update(DEFAULT_LOOK, 0, new Vector3());
     expect(lighting.spots[0]!.shadow.autoUpdate).toBe(true);
+    lighting.dispose();
+  });
+
+  it('draws beam cones only for the nearest flashlights on the software tier, pools for all', () => {
+    const scene = new Scene();
+    const lighting = new SceneLighting(scene, {
+      quality: QUALITY_PRESETS.HIGH,
+      groundAt: () => 0,
+      budget: SOFTWARE_LIGHT_BUDGET,
+      lite: true,
+    });
+    const down = new Vector3(0, -0.4, -1).normalize();
+    const remotes = [30, 4, 12, 8].map((x) => {
+      const f = lighting.addFlashlight(false);
+      f.aim(new Vector3(x, 1.3, 0), down);
+      return f;
+    });
+    const local = lighting.addFlashlight(true);
+    local.aim(new Vector3(50, 1.3, 0), down);
+    lighting.update(DEFAULT_LOOK, 0, new Vector3(0, 1.6, 0));
+    expect(SOFTWARE_LIGHT_BUDGET.beams).toBe(2);
+    // The local beam always, then the nearest remote one (x = 4).
+    expect(local.beam.cone.visible).toBe(true);
+    expect(remotes.map((f) => f.beam.cone.visible)).toEqual([false, true, false, false]);
+    expect(remotes.every((f) => f.beam.pool.visible)).toBe(true);
+    // A flashlight switched off frees its cone for the next nearest.
+    remotes[1]!.on = false;
+    lighting.update(DEFAULT_LOOK, 0, new Vector3(0, 1.6, 0));
+    expect(remotes.map((f) => f.beam.cone.visible)).toEqual([false, false, false, true]);
+    // The software tier's held flashlights are built coarser.
+    expect(lighting.modelSegments).toBe(FLASHLIGHT_SEGMENTS_LITE);
+    lighting.dispose();
+  });
+
+  it('draws every beam cone when the budget sets no cap (any GPU preset)', () => {
+    const lighting = new SceneLighting(new Scene(), {
+      quality: QUALITY_PRESETS.LOW,
+      groundAt: () => 0,
+    });
+    const beams = [0, 1, 2, 3, 4].map((x) => {
+      const f = lighting.addFlashlight(false);
+      f.aim(new Vector3(x, 1.3, 0), new Vector3(0, -0.4, -1).normalize());
+      return f;
+    });
+    lighting.update(DEFAULT_LOOK, 0, new Vector3());
+    for (const level of QUALITY_LEVELS) expect(LIGHT_BUDGETS[level].beams).toBeUndefined();
+    expect(beams.every((f) => f.beam.cone.visible)).toBe(true);
+    expect(lighting.modelSegments).toBe(FLASHLIGHT_SEGMENTS);
     lighting.dispose();
   });
 
@@ -424,6 +483,20 @@ describe('FlashlightHold', () => {
     expect(hold.bound).toBe(false);
     expect(hold.model.root.parent).toBeNull();
   });
+
+  it('builds a coarser barrel for the software tier, with vertex colours to match', () => {
+    const full = createFlashlightModel();
+    const lite = createFlashlightModel(FLASHLIGHT_SEGMENTS_LITE);
+    const count = (m: typeof full) =>
+      (m.root.children[0] as Mesh).geometry.attributes.position!.count;
+    const colours = (m: typeof full) =>
+      (m.root.children[0] as Mesh).geometry.attributes.color!.count;
+    expect(count(lite)).toBeLessThan(count(full) / 2);
+    expect(colours(lite)).toBe(count(lite));
+    expect(colours(full)).toBe(count(full));
+    full.dispose();
+    lite.dispose();
+  });
 });
 
 describe('CampfireView', () => {
@@ -449,5 +522,33 @@ describe('CampfireView', () => {
     expect((flames.material as ShaderMaterial).uniforms.uLevel!.value).toBe(0.7);
     expect((flames.material as ShaderMaterial).uniforms.uTime!.value).toBe(2);
     fire.dispose();
+  });
+
+  it('builds a lighter fire for the software tier: coarser, no smoke, normal maps or shadows', () => {
+    const measure = (fire: CampfireView) => {
+      let vertices = 0;
+      let draws = 0;
+      let casts = false;
+      let normalMaps = false;
+      fire.root.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh && !(o as { isPoints?: boolean }).isPoints) return;
+        draws++;
+        vertices += m.geometry.attributes.position!.count;
+        casts ||= m.castShadow;
+        normalMaps ||= Boolean((m.material as MeshStandardMaterial).normalMap);
+      });
+      return { vertices, draws, casts, normalMaps };
+    };
+    const full = new CampfireView('test-fire');
+    const lite = new CampfireView('test-fire', undefined, 'LITE');
+    const f = measure(full);
+    const l = measure(lite);
+    expect(f).toMatchObject({ draws: 7, casts: true, normalMaps: true });
+    // Logs, stones, ash, coals, flames and embers: the smoke column is left out.
+    expect(l).toMatchObject({ draws: 6, casts: false, normalMaps: false });
+    expect(l.vertices).toBeLessThan(f.vertices / 4);
+    full.dispose();
+    lite.dispose();
   });
 });

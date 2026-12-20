@@ -184,9 +184,10 @@ export class FlashlightBeam {
     groundY: number,
     fogDensity: number,
     poolAt: Vector3 | null,
+    cone = true,
   ): void {
     const visible = strength > 0;
-    this.cone.visible = visible;
+    this.cone.visible = visible && cone;
     this.pool.visible = visible && poolAt !== null;
     if (!visible) return;
     // The geometry is unit radius at its far end: widen it to the light's angle at that range,

@@ -16,7 +16,12 @@ import type { LookSettings } from '../look/look-settings';
 import { kelvinToRgb } from '../palette';
 import type { QualityPreset } from '../quality';
 import { createBeamCookie, FlashlightBeam, beamGroundHit } from './flashlight-beam';
-import { createFlashlightModel, type FlashlightModel } from './flashlight-model';
+import {
+  createFlashlightModel,
+  FLASHLIGHT_SEGMENTS,
+  FLASHLIGHT_SEGMENTS_LITE,
+  type FlashlightModel,
+} from './flashlight-model';
 import { LIGHT_BUDGETS, type LightBudget, LightPlanner, type LightRequest } from './light-budget';
 
 /**
@@ -70,6 +75,11 @@ const BEAM_STRENGTH = 0.034;
 function kelvinColor(kelvin: number, target: Color): Color {
   const { r, g, b } = kelvinToRgb(kelvin);
   return target.setRGB(r, g, b, SRGBColorSpace);
+}
+
+/** Beam-cone order: the local flashlight first, then by distance from the viewer. */
+function coneKey(f: FlashlightSource, viewer: Vector3): number {
+  return f.local ? -1 : f.origin.distanceToSquared(viewer);
 }
 
 /** A flashlight in the scene. Move it each frame with `aim`; switch it with `on`. */
@@ -151,8 +161,13 @@ export interface SceneLightingOptions {
   quality: QualityPreset;
   /** Ground height, for where remote beams beyond the light budget land (their fake pool). */
   groundAt?: (x: number, z: number) => number;
-  /** Override the preset's budget (tests, look-dev). */
+  /** Override the preset's budget (tests, look-dev, `SOFTWARE_LIGHT_BUDGET`). */
   budget?: LightBudget;
+  /**
+   * The software-rasterizer tier (with `SOFTWARE_LIGHT_BUDGET`): held flashlight models are built
+   * with fewer lathe segments (`modelSegments`). ADR 0021.
+   */
+  lite?: boolean;
 }
 
 /**
@@ -186,7 +201,9 @@ export class SceneLighting {
    * programs stay cached for the players' own copies (#157: no compiles during play).
    */
   private readonly spareBeam = new FlashlightBeam();
-  private readonly spareModel: FlashlightModel = createFlashlightModel();
+  private readonly spareModel: FlashlightModel;
+  /** Lathe segments for flashlight models in this scene (fewer on the software tier). */
+  readonly modelSegments: number;
   private readonly sources: PointSource[] = [];
   private readonly requests: LightRequest[] = [];
   private readonly parent: Object3D;
@@ -201,6 +218,8 @@ export class SceneLighting {
     const { quality } = options;
     this.parent = parent;
     this.groundAt = options.groundAt ?? null;
+    this.modelSegments = options.lite ? FLASHLIGHT_SEGMENTS_LITE : FLASHLIGHT_SEGMENTS;
+    this.spareModel = createFlashlightModel(this.modelSegments);
     this.spareBeam.addTo(parent);
     this.spareBeam.cone.visible = false;
     this.spareModel.root.visible = false;
@@ -343,6 +362,24 @@ export class SceneLighting {
     };
   }
 
+  /**
+   * Where `f`'s beam cone ranks for the budget's `beams` cap: how many lit flashlights come before
+   * it (the local one first, then nearer the viewer, then earlier added). No allocation.
+   */
+  private coneRank(f: FlashlightSource, viewer: Vector3): number {
+    if (!f.on) return Infinity;
+    const d = coneKey(f, viewer);
+    const at = this.flashlights.indexOf(f);
+    let rank = 0;
+    for (let i = 0; i < this.flashlights.length; i++) {
+      const g = this.flashlights[i]!;
+      if (g === f || !g.on) continue;
+      const dg = coneKey(g, viewer);
+      if (dg < d || (dg === d && i < at)) rank++;
+    }
+    return rank;
+  }
+
   /** How many sources a real light draws, and how many only their fakes (for the stats line). */
   counts(): { real: number; fake: number } {
     let real = 0;
@@ -374,6 +411,7 @@ export class SceneLighting {
 
     const fl = look.flashlight;
     const halfAngle = (fl.angleDeg * Math.PI) / 180;
+    const coneCap = this.budget.beams ?? Infinity;
     kelvinColor(FLASHLIGHT_KELVIN, this.beamColor);
     for (let i = 0; i < this.flashlights.length; i++) {
       const f = this.flashlights[i]!;
@@ -401,6 +439,7 @@ export class SceneLighting {
         groundY,
         look.fog.density,
         pool,
+        coneCap === Infinity || this.coneRank(f, viewer) < coneCap,
       );
     }
     for (let i = 0; i < this.sources.length; i++) {

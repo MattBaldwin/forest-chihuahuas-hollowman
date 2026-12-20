@@ -30,17 +30,6 @@ async function floorBrightness(page: Page): Promise<number> {
   }, png.toString('base64'));
 }
 
-/**
- * The floor's brightness over two frames. The camp's scripted players carry flashlights (#28),
- * and they and their beams' pools walk through the strip, so one frame can be off by a fifth.
- * Each screenshot waits for a frame, which on a CI runner's software rasterizer can take many
- * seconds, so it is two and no more. Textures drawing black would still take it far below the
- * limit.
- */
-async function meanFloorBrightness(page: Page): Promise<number> {
-  return ((await floorBrightness(page)) + (await floorBrightness(page))) / 2;
-}
-
 interface Billboard {
   coverage: number;
   luma: number;
@@ -94,19 +83,20 @@ const frames = (page: Page, n: number) =>
 test('the forest keeps its textures and far trees after the WebGL context is lost in play', async ({
   browser,
 }) => {
-  // Two floor samples on each side, each a frame that a CI runner's software rasterizer can take
-  // 10 s or more to draw (#28's lights and campfire).
-  test.setTimeout(210_000);
+  test.setTimeout(150_000);
   const page = await openPlayer(browser, 'Restore');
   opened.push(page);
   await page.getByTestId('menu-single-player').click();
   await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
-  // Switch the local flashlight off (F) and let its hold pose ease out: its ground pool lands in
-  // the measured strip and moves while the arm comes up, which would swamp what this test checks.
+  // Hold the lights still (#28): the campfire that lights the floor in view, whose flicker alone
+  // swings it by a third, pinned to one moment (the same after the restore), and the camp's
+  // scripted players' flashlights off, whose beams sweep the strip as they walk. Switch the local
+  // flashlight off too (F), and let its hold pose ease out.
+  await page.evaluate(() => Object.assign(window, { __FCH_STEADY_LIGHTS__: true }));
   await page.keyboard.press('KeyF');
   await page.waitForTimeout(1500);
   await frames(page, 5);
-  const before = await meanFloorBrightness(page);
+  const before = await floorBrightness(page);
   await expectBillboardsDrawn(page, 'before the loss');
 
   await page.evaluate(() => {
@@ -122,7 +112,7 @@ test('the forest keeps its textures and far trees after the WebGL context is los
   // The texture worker answers, the textures upload again, frames resume.
   await page.waitForTimeout(3000);
   await frames(page, 5);
-  const after = await meanFloorBrightness(page);
+  const after = await floorBrightness(page);
   // The far trees' billboards are render targets, which the restore empties: baked again (#177).
   await expectBillboardsDrawn(page, 'after the restore');
 

@@ -19,6 +19,11 @@ export interface LightBudget {
   readonly pointShadowed: number;
   /** Unshadowed point lights (fire on Low/Medium, torches and lanterns). */
   readonly point: number;
+  /**
+   * How many flashlights draw their beam cone, nearest first (the local one always). Unset: every
+   * flashlight. The rest keep their ground pool. Only the software tier caps it.
+   */
+  readonly beams?: number;
 }
 
 /**
@@ -38,13 +43,16 @@ export const LIGHT_BUDGETS: Readonly<Record<QualityLevel, LightBudget>> = {
  * The budget on a software rasterizer (no usable GPU: SwiftShader, llvmpipe), whatever the preset.
  * There every pooled light is unrolled into every lit shader and compiled on the CPU, which more
  * than doubles the first frame's stall, so only the nearest fire or lamp gets a real light (as
- * before the pool existed) and every flashlight is drawn with its fake cone and pool. See ADR 0021.
+ * before the pool existed) and every flashlight is drawn with its fake pool. Every pixel is shaded
+ * on the CPU too, and a beam cone seen from the side covers a large part of the screen, so only
+ * the two nearest flashlights draw their cone. See ADR 0021.
  */
 export const SOFTWARE_LIGHT_BUDGET: LightBudget = {
   spotShadowed: 0,
   spot: 0,
   pointShadowed: 0,
   point: 1,
+  beams: 2,
 };
 
 export const LIGHT_SHAPES = ['SPOT', 'POINT'] as const;

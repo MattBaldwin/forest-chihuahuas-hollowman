@@ -319,11 +319,12 @@ export function createGameScene({
         quality,
         groundAt: (x, z) => terrain.heightAt(x, z),
         budget: gpuPath ? undefined : SOFTWARE_LIGHT_BUDGET,
+        lite: !gpuPath,
       });
       const groundY = terrain.heightAt(0, 0);
       const campfireMaps = await acquireCampfireMaps(assets);
       campfireMapsHeld = true;
-      campfire = new CampfireView('camp-fire', campfireMaps);
+      campfire = new CampfireView('camp-fire', campfireMaps, gpuPath ? 'FULL' : 'LITE');
       campfire.root.position.set(0, groundY, 0);
       scene.add(campfire.root);
       fire = lighting.addFire({ x: 0, y: groundY + 1.0, z: 0 }, atmosphere.look.fire.radius);
@@ -465,6 +466,12 @@ export function createGameScene({
         cameraInput.side = shoulder;
         camera.update(cameraInput, dt);
       }
+      // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
+      // compare the brightness of two frames: the fire's flicker and flames pinned to one moment,
+      // and other players' flashlights (always on until #32) off.
+      const steady =
+        DEBUG_HANDLES &&
+        (window as { __FCH_STEADY_LIGHTS__?: boolean }).__FCH_STEADY_LIGHTS__ === true;
       // Flashlights after the views are posed and the camera has moved (the local aim uses it).
       // The drawer's own array and Map lookups, so nothing is allocated per frame.
       const drawn = views.values();
@@ -482,6 +489,7 @@ export function createGameScene({
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
             aimFromYawPitch(yaw, input.state.look.pitch, aim);
         } else {
+          if (DEBUG_HANDLES) h.flashlight.on = !steady;
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
         }
         h.flashlight.update(view.root, aim, yaw, dt);
@@ -493,8 +501,9 @@ export function createGameScene({
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         fire.radius = atmosphere.look.fire.radius;
-        lighting.update(atmosphere.look, time, camera.camera.position);
-        campfire.update(time, fire.level, renderer.three.getPixelRatio());
+        const lightTime = steady ? 0 : time;
+        lighting.update(atmosphere.look, lightTime, camera.camera.position);
+        campfire.update(lightTime, fire.level, renderer.three.getPixelRatio());
         atmosphere.setFire(fire.position, fire.radius, fire.level);
       }
       if (atmosphere) {

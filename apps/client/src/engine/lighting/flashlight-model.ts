@@ -86,6 +86,14 @@ export interface FlashlightModel {
   dispose(): void;
 }
 
+/** Lathe segments around the barrel: smooth at close range on a GPU. */
+export const FLASHLIGHT_SEGMENTS = 32;
+/**
+ * The software-rasterizer tier's barrel (`SceneLighting`'s `lite`): a flashlight in a hand is a
+ * few pixels across there, and every vertex is transformed on the CPU.
+ */
+export const FLASHLIGHT_SEGMENTS_LITE = 12;
+
 /**
  * A modern camping flashlight, built as one smooth lathe (32 segments, so no faceting at close
  * range) plus a lens disc: two draw calls. The barrel points along +Y, lens at the top. One PBR
@@ -94,9 +102,9 @@ export interface FlashlightModel {
  * dark metal body, bright bezel) differ by vertex colour. A moonlight-tinted fresnel rim (see
  * `addMoonRim`) keeps the silhouette readable in hand when it is on the unlit side.
  */
-export function createFlashlightModel(): FlashlightModel {
+export function createFlashlightModel(segments = FLASHLIGHT_SEGMENTS): FlashlightModel {
   const { points, zone } = profile();
-  const geo = new LatheGeometry(points, 32);
+  const geo = new LatheGeometry(points, segments);
   const colors: number[] = [];
   const zoneColors = [
     new Color('#33363b'),
@@ -104,8 +112,7 @@ export function createFlashlightModel(): FlashlightModel {
     new Color('#454a52'),
     new Color('#c4c8cf'),
   ];
-  const segments = 33;
-  for (let s = 0; s < segments; s++) {
+  for (let s = 0; s <= segments; s++) {
     for (let p = 0; p < points.length; p++) {
       const c = zoneColors[zone[p]!]!;
       colors.push(c.r, c.g, c.b);
@@ -131,7 +138,7 @@ export function createFlashlightModel(): FlashlightModel {
     emissive: new Color('#fff1dc'),
     emissiveIntensity: 0,
   });
-  const lensGeo = new CircleGeometry(0.0272, 32);
+  const lensGeo = new CircleGeometry(0.0272, segments);
   lensGeo.rotateX(-Math.PI / 2);
   const lensMesh = new Mesh(lensGeo, lensMaterial);
   lensMesh.position.y = FLASHLIGHT_LENGTH - 0.0025;

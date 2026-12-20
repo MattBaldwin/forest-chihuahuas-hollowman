@@ -118,6 +118,49 @@ export class Embers {
   }
 }
 
+/**
+ * How much geometry and shading the campfire spends. `FULL` wherever a GPU draws it. `LITE` is the
+ * software-rasterizer tier (SwiftShader, llvmpipe: headless CI, no usable GPU), alongside
+ * `SOFTWARE_LIGHT_BUDGET`. There every vertex and pixel is shaded on the CPU, and the full campfire
+ * cost about a twentieth of the frame. `LITE` keeps the logs, stones, coals, flames and embers,
+ * their colours and their animation, with:
+ * - coarser tessellation;
+ * - no normal maps (their per-pixel tangent frame was the costliest part of the logs and stones);
+ * - no smoke column (large blended cards: a lot of pixels for a faint effect);
+ * - no moon shadows from its small parts.
+ * See ADR 0021.
+ */
+export type CampfireDetail = 'FULL' | 'LITE';
+
+interface DetailSpec {
+  log: { radial: number; height: number };
+  stone: { width: number; height: number };
+  coalDetail: number;
+  /** The faint smoke column: large blended cards, so a lot of pixels for little effect. */
+  smoke: boolean;
+  normalMaps: boolean;
+  castShadows: boolean;
+}
+
+const DETAIL: Readonly<Record<CampfireDetail, DetailSpec>> = {
+  FULL: {
+    log: { radial: 28, height: 10 },
+    stone: { width: 28, height: 18 },
+    coalDetail: 1,
+    smoke: true,
+    normalMaps: true,
+    castShadows: true,
+  },
+  LITE: {
+    log: { radial: 10, height: 4 },
+    stone: { width: 12, height: 8 },
+    coalDetail: 0,
+    smoke: false,
+    normalMaps: false,
+    castShadows: false,
+  },
+};
+
 /** Value noise and fBm shared by the flame and smoke shaders (static, no texture lookups). */
 const NOISE_GLSL = /* glsl */ `
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -259,13 +302,17 @@ function cardGeometry(cards: readonly Card[]): BufferGeometry {
 }
 
 /** Bark logs, charred black towards the fire with embers glowing in the cracks. */
-function logMaterial(glow: { value: number }, bark: PbrMaps): MeshStandardMaterial {
+function logMaterial(
+  glow: { value: number },
+  bark: PbrMaps,
+  normalMaps: boolean,
+): MeshStandardMaterial {
   const m = new MeshStandardMaterial({
     // The scanned bark is already dark; the procedural one is pale and is toned down.
     color: bark.roughnessMap ? '#ffffff' : '#8c7b69',
     roughness: bark.roughnessMap ? 1 : 0.92,
     map: bark.map,
-    normalMap: bark.normalMap,
+    normalMap: normalMaps ? bark.normalMap : null,
     roughnessMap: bark.roughnessMap ?? null,
     vertexColors: true,
   });
@@ -288,7 +335,7 @@ function logMaterial(glow: { value: number }, bark: PbrMaps): MeshStandardMateri
         totalEmissiveRadiance += uEmber * uGlow * pow(charF, 3.0) * (0.02 + 1.4 * crack);`,
       );
   };
-  m.customProgramCacheKey = () => 'campfire-log';
+  m.customProgramCacheKey = () => (normalMaps ? 'campfire-log' : 'campfire-log-lite');
   return m;
 }
 
@@ -342,9 +389,11 @@ export class CampfireView {
   /**
    * `maps`: the scanned bark and rock sets (`acquireCampfireMaps`), owned by the asset manager and
    * never disposed here. Without them the forest's procedural bark and stone maps stand in.
+   * `detail`: `LITE` on a software rasterizer only (see `CampfireDetail`).
    */
-  constructor(seed = 'campfire', maps?: CampfireMaps) {
+  constructor(seed = 'campfire', maps?: CampfireMaps, detail: CampfireDetail = 'FULL') {
     const rng = createRng(seed);
+    const spec = DETAIL[detail];
     const parts = new Group();
     const keep = new Set<Mesh | Points>();
     const centre = new Vector3();
@@ -354,10 +403,10 @@ export class CampfireView {
 
     // Logs leaning in, tepee-fashion; how charred each vertex is depends on how near the flames
     // it sits (the vertex colour carries it through the merge).
-    const logs = logMaterial(this.glow, maps?.bark ?? barkMaps());
+    const logs = logMaterial(this.glow, maps?.bark ?? barkMaps(), spec.normalMaps);
     for (let i = 0; i < 6; i++) {
       const len = rng.float(0.8, 1.0);
-      const geo = new CylinderGeometry(0.068, 0.085, len, 28, 10);
+      const geo = new CylinderGeometry(0.068, 0.085, len, spec.log.radial, spec.log.height);
       const uv = geo.attributes.uv!;
       for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 2, uv.getY(k) * len * 2.2);
       const log = new Mesh(geo, logs);
@@ -376,7 +425,7 @@ export class CampfireView {
         col.set([c, c, c], k * 3);
       }
       geo.setAttribute('color', new Float32BufferAttribute(col, 3));
-      log.castShadow = true;
+      log.castShadow = spec.castShadows;
       log.receiveShadow = true;
       parts.add(log);
       this.disposables.push(geo);
@@ -387,14 +436,14 @@ export class CampfireView {
       color: rock.roughnessMap ? '#7c7873' : '#6b6a68',
       roughness: rock.roughnessMap ? 1 : 0.9,
       map: rock.map,
-      normalMap: rock.normalMap,
+      normalMap: spec.normalMaps ? rock.normalMap : null,
       roughnessMap: rock.roughnessMap ?? null,
     });
     // Smooth, rounded field stones in three shapes: a sphere with broad lumps and a flattened
     // base. UVs are projected from above at the rock scan's real scale (about 0.8 m per tile), so
     // the grain is not crushed onto a small stone the way the sphere's own UVs would.
     const stoneGeos = Array.from({ length: 3 }, () => {
-      const g = new SphereGeometry(0.13, 28, 18);
+      const g = new SphereGeometry(0.13, spec.stone.width, spec.stone.height);
       const p = g.attributes.position!;
       const uvs = g.attributes.uv!;
       const lumps = Array.from({ length: 6 }, () => ({
@@ -423,7 +472,7 @@ export class CampfireView {
       // Turned about the vertical only (plus a slight tilt), so they sit flat side down.
       s.rotation.set(rng.float(-0.15, 0.15), rng.float(0, Math.PI * 2), rng.float(-0.15, 0.15));
       s.scale.set(rng.float(0.85, 1.3), rng.float(0.6, 0.85), rng.float(0.85, 1.3));
-      s.castShadow = true;
+      s.castShadow = spec.castShadows;
       s.receiveShadow = true;
       parts.add(s);
     }
@@ -437,7 +486,7 @@ export class CampfireView {
     ashBed.receiveShadow = true;
     parts.add(ashBed);
     const coals = coalMaterial(this.time, this.level);
-    const coalGeo = new IcosahedronGeometry(1, 1);
+    const coalGeo = new IcosahedronGeometry(1, spec.coalDetail);
     for (let i = 0; i < 44; i++) {
       const a = rng.float(0, Math.PI * 2);
       const r = Math.sqrt(rng.float(0, 1)) * 0.42;
@@ -530,8 +579,10 @@ export class CampfireView {
     const smoke = new Mesh(smokeGeo, this.smoke);
     smoke.frustumCulled = false;
     smoke.renderOrder = 6;
-    parts.add(smoke);
-    keep.add(smoke);
+    if (spec.smoke) {
+      parts.add(smoke);
+      keep.add(smoke);
+    }
 
     this.embers = new Embers(55, `${seed}-embers`);
     parts.add(this.embers.points);

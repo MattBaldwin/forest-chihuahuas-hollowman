@@ -51,6 +51,21 @@ and the beam has no "dancing lights".
    `?stats=1`, so #156's perf gate and the captures measure what a GPU runs) and the end-to-end
    shader test (`__FCH_FORCE_WARMUP__`).
 
+   **No GPU, lighter fakes.** The same check also picks the software tier of the effects. There
+   every pixel is shaded on the CPU too, so the cost of an effect is roughly its area on screen.
+   On SwiftShader, at the camp's spawn view, the full campfire cost about 9.5 ms of a 180 ms main
+   pass, ten fake beam cones 4 ms and eleven held flashlights 1 ms. CI's end-to-end run was
+   10–15% slower than `main`, enough to push it past its time limit. On the software tier:
+   - the campfire is built `LITE` (`CampfireDetail`): coarser logs, stones and coals, no normal
+     maps (their per-pixel tangent frame was the costliest part), no smoke column and no moon
+     shadows from its small parts. The flames, embers, coals' glow and charred logs stay;
+   - `SOFTWARE_LIGHT_BUDGET.beams` lets only the two nearest flashlights (the local one first)
+     draw their beam cone. Every flashlight keeps its ground pool;
+   - held flashlight models have 12 lathe segments instead of 32.
+
+   That brings the campfire to about 4 ms and the beams to about 1.5 ms. A GPU draws the full
+   versions at every preset.
+
    Players usually arrive after the loading screen, so `SceneLighting` also keeps a hidden spare
    beam and flashlight model. The warm-up shows them, with every beam and pool, so their shaders
    compile behind the loading screen and stay cached for the players' own copies. A held

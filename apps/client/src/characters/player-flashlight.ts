@@ -15,7 +15,7 @@ export function aimFromYawPitch(yaw: number, pitch: number, out: Vector3): Vecto
  * one is `local` (shadowed, always a real light).
  */
 export class PlayerFlashlight {
-  readonly hold = new FlashlightHold(createFlashlightModel());
+  readonly hold: FlashlightHold;
   readonly source: FlashlightSource;
   private readonly lighting: SceneLighting;
   private readonly lens = new Vector3();
@@ -23,6 +23,7 @@ export class PlayerFlashlight {
 
   constructor(lighting: SceneLighting, local: boolean) {
     this.lighting = lighting;
+    this.hold = new FlashlightHold(createFlashlightModel(lighting.modelSegments));
     this.source = lighting.addFlashlight(local);
   }
 
