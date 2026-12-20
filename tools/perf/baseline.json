@@ -3,7 +3,7 @@
   "measurements": {
     "sim.tickMeanMs": 0.432,
     "sim.tickP95Ms": 0.722,
-    "net.snapshotBytesPerSecond": 3866,
+    "net.snapshotBytesPerSecond": 3952,
     "LOW.camp.drawCalls": 174,
     "LOW.camp.triangles": 210422,
     "LOW.camp.programs": 16,
@@ -119,10 +119,14 @@
     "rosterBytesPerSecond": 0,
     "joinBytes": {
       "keyframe": 725,
-      "roster": 3389
+      "roster": 3389,
+      "motion": 86
     },
-    "bytesPerSecond": 3866,
-    "kbps": 30.9,
+    "resyncsPerSecond": 1,
+    "motionBytesPerSecond": 86,
+    "resyncBytes": 23,
+    "bytesPerSecond": 3952,
+    "kbps": 31.6,
     "fullSnapshotMsgpackBytes": 5068
   },
   "netOrbit": {
@@ -139,10 +143,14 @@
     "rosterBytesPerSecond": 0,
     "joinBytes": {
       "keyframe": 743,
-      "roster": 3389
+      "roster": 3389,
+      "motion": 86
     },
-    "bytesPerSecond": 3407,
-    "kbps": 27.3,
+    "resyncsPerSecond": 1,
+    "motionBytesPerSecond": 86,
+    "resyncBytes": 23,
+    "bytesPerSecond": 3493,
+    "kbps": 27.9,
     "fullSnapshotMsgpackBytes": 5068
   },
   "firstPlayable": {

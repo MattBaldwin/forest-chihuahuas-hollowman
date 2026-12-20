@@ -22,6 +22,8 @@ import {
   SnapshotStream,
   TICK_MS,
   fullSnapshotMessage,
+  encodeMotion,
+  playerMotion,
   wireFrame,
   type EntityState,
   type InterestPolicy,
@@ -40,6 +42,11 @@ import { SINGLE_PLAYER_SEED } from '../../../apps/client/src/net/single-player-s
  */
 export const COLYSEUS_BYTES_HEADER = 10;
 
+/** A Colyseus message with a string type, as `client.send(type, message)` sends it. */
+export function colyseusMessageBytes(type: string, message: unknown): number {
+  return 1 + pack(type).length + pack(message).length;
+}
+
 /** First chihuahua entity id (far above any sim entity id in these runs). */
 const CHIHUAHUA_ID_BASE = 100_000;
 
@@ -57,6 +64,12 @@ export interface NetBenchOptions {
    * stand-ins' smooth loop (easy for the codec's prediction, so it flatters the numbers).
    */
   chihuahuaMotion?: ChihuahuaMotion;
+  /**
+   * Exact-motion resyncs per client per second (ADR 0027 §8): each costs a `MOTION` down (and a
+   * `RESYNC` up). Default 1, the most the server sends (`MOTION_MIN_INTERVAL_TICKS`): a client
+   * whose prediction disagrees all the time. A client that predicts well needs almost none.
+   */
+  resyncsPerSecond?: number;
   interest?: InterestPolicy;
   /** Reuse a generated world (tests run several benches). */
   world?: WorldData;
@@ -74,9 +87,14 @@ export interface NetBenchResult {
   snapshotBytes: { mean: number; p95: number; max: number };
   /** Roster messages over the run, per client per second (diffs; 0 when nobody changes). */
   rosterBytesPerSecond: number;
-  /** The first message a client gets: a keyframe, plus the full roster. */
-  joinBytes: { keyframe: number; roster: number };
-  /** Average downstream per client: snapshots and roster, bytes per second. */
+  /** The first messages a client gets: a keyframe, the full roster and its exact motion. */
+  joinBytes: { keyframe: number; roster: number; motion: number };
+  resyncsPerSecond: number;
+  /** `MOTION` messages, per client per second (`resyncsPerSecond` of them). */
+  motionBytesPerSecond: number;
+  /** One `RESYNC`, upstream (not in `bytesPerSecond`). */
+  resyncBytes: number;
+  /** Average downstream per client: snapshots, roster and MOTION, bytes per second. */
   bytesPerSecond: number;
   kbps: number;
   /** The same tick before #159: one full snapshot, msgpack (as `sim-bench` measured it). */
@@ -247,6 +265,8 @@ export async function runNetBench(opts: NetBenchOptions = {}): Promise<NetBenchR
   const rttMs = opts.rttMs ?? 150;
   const perPlayer = opts.chihuahuasPerPlayer ?? MAX_PARTY_SIZE;
   const motion = opts.chihuahuaMotion ?? 'wander';
+  const resyncsPerSecond = opts.resyncsPerSecond ?? 1;
+  const resyncEvery = resyncsPerSecond > 0 ? Math.round(SERVER_TICK_HZ / resyncsPerSecond) : 0;
   const wanderers = new WanderingChihuahuas();
   const withChihuahuas = (s: WorldSnapshot) =>
     motion === 'orbit' ? addChihuahuas(s, perPlayer) : wanderers.add(s, perPlayer);
@@ -274,6 +294,8 @@ export async function runNetBench(opts: NetBenchOptions = {}): Promise<NetBenchR
   }));
   const sizes: number[] = [];
   let rosterBytes = 0;
+  let motionBytes = 0;
+  let joinMotion = 0;
   let joinKeyframe = 0;
   let snapshot = withChihuahuas(sim.snapshot());
   roster.update(snapshot);
@@ -294,6 +316,14 @@ export async function runNetBench(opts: NetBenchOptions = {}): Promise<NetBenchR
       if (!bytes) return;
       if (i === 0) joinKeyframe = Math.max(joinKeyframe, bytes.length + COLYSEUS_BYTES_HEADER);
       else sizes.push(bytes.length + COLYSEUS_BYTES_HEADER);
+      // MOTION goes with the join keyframe, then every `resyncEvery` ticks (staggered).
+      if (i === 0 || (resyncEvery > 0 && (i + n) % resyncEvery === 0)) {
+        const exact = playerMotion(snapshot.entities[ids[n] as number]);
+        // A bytes message, like SNAPSHOT: code + type string + payload.
+        const size = exact ? 1 + pack('MOTION').length + encodeMotion(frame.tick, exact).length : 0;
+        if (i === 0) joinMotion = Math.max(joinMotion, size);
+        else motionBytes += size;
+      }
       c.down.push([frame.tick + oneWay, bytes]);
       for (const [at, b] of c.down) {
         if (at > frame.tick) break;
@@ -309,7 +339,8 @@ export async function runNetBench(opts: NetBenchOptions = {}): Promise<NetBenchR
   const mean = sizes.reduce((s, v) => s + v, 0) / Math.max(1, sizes.length);
   const seconds = ticks / SERVER_TICK_HZ;
   const rosterPerSecond = rosterBytes / clients.length / seconds;
-  const bytesPerSecond = mean * SERVER_TICK_HZ + rosterPerSecond;
+  const motionPerSecond = motionBytes / clients.length / seconds;
+  const bytesPerSecond = mean * SERVER_TICK_HZ + rosterPerSecond + motionPerSecond;
   return {
     players,
     chihuahuas: players * perPlayer,
@@ -322,7 +353,10 @@ export async function runNetBench(opts: NetBenchOptions = {}): Promise<NetBenchR
       max: sorted.at(-1) ?? 0,
     },
     rosterBytesPerSecond: Math.round(rosterPerSecond),
-    joinBytes: { keyframe: joinKeyframe, roster: joinRoster },
+    joinBytes: { keyframe: joinKeyframe, roster: joinRoster, motion: joinMotion },
+    resyncsPerSecond,
+    motionBytesPerSecond: Math.round(motionPerSecond),
+    resyncBytes: colyseusMessageBytes('RESYNC', { type: 'RESYNC' }),
     bytesPerSecond: Math.round(bytesPerSecond),
     kbps: Math.round((bytesPerSecond * 8) / 100) / 10,
     fullSnapshotMsgpackBytes: full,

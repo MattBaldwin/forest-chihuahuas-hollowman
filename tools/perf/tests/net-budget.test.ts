@@ -26,8 +26,12 @@ describe('network diet (#159)', () => {
     // Chihuahuas that stop, start, dash, turn and hop (the default), and the smooth orbit.
     const orbit = await runNetBench({ world, rttMs: 150, chihuahuaMotion: 'orbit' });
     expect(orbit.kbps).toBeLessThanOrEqual(32);
+    // The gated run counts a client that mispredicts all the time: one MOTION every second.
     const r = await runNetBench({ world, rttMs: 150 });
     expect(r.chihuahuaMotion).toBe('wander');
+    expect(r.resyncsPerSecond).toBe(1);
+    expect(r.motionBytesPerSecond).toBeGreaterThan(50);
+    expect(r.joinBytes.motion).toBeGreaterThan(50);
     expect(r.ticks).toBe(1200);
     expect(r.chihuahuas).toBe(40);
     expect(r.snapshotBytes.max).toBeLessThanOrEqual(1536);

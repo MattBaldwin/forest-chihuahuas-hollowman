@@ -1,6 +1,7 @@
 import { Client, MatchMakeError, ServerError, type Room } from '@colyseus/sdk';
 import {
   HOST_GAME_PATH,
+  decodeMotion,
   PROTOCOL_VERSION,
   RECONNECT_WINDOW_MS,
   isErrorCode,
@@ -16,7 +17,6 @@ import {
   type JoinGameOptions,
   type JoinGameResponse,
   type LobbyMessage,
-  type MotionMessage,
   type RosterMessage,
   type SnapshotMessage,
   type WelcomeMessage,
@@ -202,7 +202,13 @@ export class ColyseusTransport implements GameTransport {
     );
     room.onMessage(
       'MOTION',
-      this.inbound((m: MotionMessage) => this.receiver.exactMotion(m)),
+      this.inbound((bytes: Uint8Array) => {
+        try {
+          this.receiver.exactMotion(decodeMotion(bytes));
+        } catch {
+          // Malformed, or another version: snapshots report that (VERSION_MISMATCH).
+        }
+      }),
     );
     room.onMessage(
       'SNAPSHOT',

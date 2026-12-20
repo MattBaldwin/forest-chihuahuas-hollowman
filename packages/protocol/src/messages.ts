@@ -112,6 +112,8 @@ export interface PlayerMotion {
  * The receiving client's own player's exact motion at `tick`, sent just before that tick's
  * snapshot (ADR 0027). Snapshots round positions to 2 mm, and the character motor is chaotic at
  * contacts, so a prediction replayed from a rounded state drifts; this resets it exactly.
+ * Colyseus carries it as a bytes message of type `MOTION` (`encodeMotion` / `decodeMotion`);
+ * the sim worker posts the object.
  */
 export interface MotionMessage {
   type: 'MOTION';

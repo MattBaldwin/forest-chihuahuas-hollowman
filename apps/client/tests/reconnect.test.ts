@@ -5,6 +5,7 @@ import {
   SnapshotStream,
   TICK_MS,
   emptyInput,
+  encodeMotion,
   wireFrame,
   type EntityState,
   type InputCommand,
@@ -285,7 +286,7 @@ describe('ColyseusTransport exact motion and versions', () => {
     const stream = new SnapshotStream({ viewer: 1 });
     const roster = new RosterTracker();
     room.deliver('ROSTER', roster.update(world(1, 0.123456789)));
-    room.deliver('MOTION', { type: 'MOTION', tick: 1, motion: motion(0.123456789) });
+    room.deliver('MOTION', encodeMotion(1, motion(0.123456789)));
     room.deliver('SNAPSHOT', stream.encode(wireFrame(world(1, 0.123456789)), 0));
     room.deliver('SNAPSHOT', stream.encode(wireFrame(world(2, 0.2)), 0));
     expect(got[0]?.motion?.x).toBe(0.123456789); // exact, not rounded to 1/512 m

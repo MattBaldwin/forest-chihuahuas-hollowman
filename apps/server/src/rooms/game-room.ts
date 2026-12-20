@@ -4,8 +4,10 @@ import {
   PROTOCOL_VERSION,
   RECONNECT_WINDOW_MS,
   RosterTracker,
+  SERVER_TICK_HZ,
   SnapshotStream,
   TICK_MS,
+  encodeMotion,
   eventsFor,
   normalizeDisplayName,
   sanitizeAppearance,
@@ -15,7 +17,6 @@ import {
   type IntentResultMessage,
   type JoinGameOptions,
   type LobbyMessage,
-  type MotionMessage,
   type RosterMessage,
   type WelcomeMessage,
   type WireFrame,
@@ -39,6 +40,11 @@ export const gameCodes = new GameCodeAllocator(
 );
 
 export const MAX_CLIENT_MESSAGES_PER_SECOND = 60;
+/**
+ * The least time between two `MOTION`s to one client (ADR 0027): a second, the client's own
+ * RESYNC retry interval. Join and reconnect send one at once whatever the interval.
+ */
+export const MOTION_MIN_INTERVAL_TICKS = SERVER_TICK_HZ;
 
 /** A fresh room seed: 64 bits of entropy as hex. Every system's RNG forks from it. */
 export function newRoomSeed(): string {
@@ -107,6 +113,8 @@ export class GameRoom extends Room {
   private readonly streams = new Map<string, SnapshotStream>();
   /** Clients that get their player's exact motion with their next snapshot (`MOTION`). */
   private readonly resync = new Set<string>();
+  /** The tick of each client's last `MOTION`, for `MOTION_MIN_INTERVAL_TICKS`. */
+  private readonly motionSent = new Map<string, number>();
   /** Player identity and looks, sent on change instead of in every snapshot (ADR 0027). */
   private readonly roster = new RosterTracker();
   private readonly tickMetrics = new RoomTickMetrics();
@@ -144,7 +152,8 @@ export class GameRoom extends Room {
       this.onMessage('ACK', (client, message: unknown) =>
         this.streams.get(client.sessionId)?.ack((message as { tick?: unknown } | null)?.tick),
       );
-      // At most one MOTION per client per tick, however often it asks.
+      // At most one MOTION per client per second (MOTION_MIN_INTERVAL_TICKS), however often
+      // it asks: the client retries an unanswered RESYNC after a second too.
       this.onMessage('RESYNC', (client) => {
         if (this.streams.has(client.sessionId)) this.resync.add(client.sessionId);
       });
@@ -178,6 +187,7 @@ export class GameRoom extends Room {
   override onDrop(client: Client): void {
     this.streams.delete(client.sessionId);
     this.resync.delete(client.sessionId);
+    this.motionSent.delete(client.sessionId);
     this.sim?.setPlayerConnected(client.sessionId, false);
     this.lobby.setConnected(client.sessionId, false);
     this.publishLobby();
@@ -196,6 +206,7 @@ export class GameRoom extends Room {
   override onLeave(client: Client): void {
     this.streams.delete(client.sessionId);
     this.resync.delete(client.sessionId);
+    this.motionSent.delete(client.sessionId);
     this.sim?.removePlayer(client.sessionId);
     this.lobby.leave(client.sessionId);
     this.publishLobby();
@@ -211,7 +222,8 @@ export class GameRoom extends Room {
     if (entityId === undefined) throw new GameError('INTERNAL');
     const stream = new SnapshotStream({ viewer: entityId });
     this.streams.set(client.sessionId, stream);
-    this.resync.add(client.sessionId); // prediction starts from the exact state
+    this.resync.add(client.sessionId); // prediction starts from the exact state, right away
+    this.motionSent.delete(client.sessionId);
     const welcome: WelcomeMessage = {
       type: 'WELCOME',
       protocolVersion: PROTOCOL_VERSION,
@@ -291,12 +303,15 @@ export class GameRoom extends Room {
     if (!stream || !this.sim) return;
     const bytes = stream.encode(frame, this.sim.lastProcessedInput(client.sessionId));
     if (!bytes) return;
-    if (this.resync.delete(client.sessionId)) {
+    const last = this.motionSent.get(client.sessionId);
+    const due = last === undefined || frame.tick - last >= MOTION_MIN_INTERVAL_TICKS;
+    // A request inside the interval waits (it stays in `resync`) instead of being dropped.
+    if (due && this.resync.delete(client.sessionId)) {
+      this.motionSent.set(client.sessionId, frame.tick);
       const id = this.sim.playerEntity(client.sessionId);
       const motion = playerMotion(id === undefined ? undefined : snapshot.entities[id]);
       if (motion) {
-        const message: MotionMessage = { type: 'MOTION', tick: frame.tick, motion };
-        client.send(message.type, message); // before the snapshot it belongs to
+        client.sendBytes('MOTION', encodeMotion(frame.tick, motion)); // before its snapshot
       }
     }
     client.sendBytes('SNAPSHOT', bytes);

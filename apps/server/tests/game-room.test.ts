@@ -11,6 +11,7 @@ import {
   RosterView,
   SnapshotAssembler,
   SnapshotDecoder,
+  decodeMotion,
   emptyInput,
   isValidGameCode,
   joinGamePath,
@@ -34,7 +35,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
 import { createLogger } from '../src/logger';
-import { GameRoom, type RoomCreatedReport } from '../src/rooms/game-room';
+import {
+  GameRoom,
+  MOTION_MIN_INTERVAL_TICKS,
+  type RoomCreatedReport,
+} from '../src/rooms/game-room';
 
 // Every hosted room generates its whole world (terrain, trees, sites) from the seed, which takes
 // a few seconds on a CI runner, and some tests host several rooms.
@@ -96,7 +101,7 @@ function snapshotsOf(room: ClientRoom, onSnapshot?: (m: SnapshotMessage) => void
     });
     room.onMessage('ROSTER', (m: RosterMessage) => roster.apply(m));
     let motion: MotionMessage | null = null;
-    room.onMessage('MOTION', (m: MotionMessage) => (motion = m));
+    room.onMessage('MOTION', (bytes: Uint8Array) => (motion = decodeMotion(bytes)));
     room.onMessage('SNAPSHOT', (bytes: Uint8Array) => {
       snapshots.stats.bytes.push(bytes.length);
       const d = decoder.decode(bytes);
@@ -647,16 +652,23 @@ describe('GameRoom messages', () => {
     expect(first.motion).toBeDefined();
     expect(Math.abs(first.motion!.x - rounded.x)).toBeLessThanOrEqual(0.5 / 512);
     expect(snapshots.slice(1).filter((m) => m.motion)).toEqual([]);
-    // Asked twice in the same tick: one MOTION, with the next snapshot, matching the sim exactly.
+    // Asked twice in the same tick: one MOTION, matching the sim exactly, no sooner than a
+    // second after the last one (MOTION_MIN_INTERVAL_TICKS).
     const before = snapshots.length;
     room.send('RESYNC', { type: 'RESYNC' });
     room.send('RESYNC', { type: 'RESYNC' });
-    await expect.poll(() => snapshots.length).toBeGreaterThan(before + 4);
-    const answered = snapshots.slice(before).filter((m) => m.motion);
-    expect(answered).toHaveLength(1);
+    const answers = () => snapshots.slice(before).filter((m) => m.motion);
+    await expect.poll(() => answers().length, { timeout: 5_000 }).toBe(1);
+    const answered = answers()[0]!;
+    expect(answered.tick - first.tick).toBeGreaterThanOrEqual(MOTION_MIN_INTERVAL_TICKS);
     const game = serverRoom(code).game;
     expect(game.lastProcessedInput(welcome.playerId)).toBe(3);
-    expect(answered[0]!.motion!.z).not.toBe(answered[0]!.entities[welcome.entityId]!.transform!.z);
+    expect(answered.motion!.z).not.toBe(answered.entities[welcome.entityId]!.transform!.z);
+    // Asked again at once: answered a second after the previous MOTION, not with the next tick.
+    room.send('RESYNC', { type: 'RESYNC' });
+    await expect.poll(() => answers().length, { timeout: 5_000 }).toBe(2);
+    expect(answers()[1]!.tick - answered.tick).toBeGreaterThanOrEqual(MOTION_MIN_INTERVAL_TICKS);
+    expect(answers()[1]!.tick - answered.tick).toBeLessThanOrEqual(MOTION_MIN_INTERVAL_TICKS + 2);
   });
 
   it('sends roster changes, not every tick', async () => {

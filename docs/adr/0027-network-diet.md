@@ -162,10 +162,16 @@ So reconciliation never replays from rounded motion when it can avoid it:
   within `WIRE_ROUNDING` (half a step per field plus 10⁻⁵ of float slack), the predictor keeps its
   own full-precision state for that tick: the wire only rounded a correct prediction.
 - Otherwise it starts from the server's rounded state and reports `synced = false`. The client
-  sends `RESYNC`, at most once a second while unanswered. The authority answers with
-  `MOTION { tick, motion }` (the player's exact `PlayerMotion`, msgpack) just before that client's
-  next snapshot. The receiver attaches it to that snapshot as `SnapshotMessage.motion`, and the
-  predictor reconciles from it exactly. `MOTION` is also sent on every join and reconnect.
+  sends `RESYNC`, at most once a second while unanswered. The authority answers with `MOTION`
+  (the player's exact `PlayerMotion` at that tick) just before that client's next snapshot, but
+  never sooner than `MOTION_MIN_INTERVAL_TICKS` (one second) after the previous one; a request
+  inside that interval waits. The receiver attaches it to that snapshot as
+  `SnapshotMessage.motion`, and the predictor reconciles from it exactly. `MOTION` is also sent
+  at once on every join and reconnect.
+- On Colyseus `MOTION` is a 78-byte bytes message (`encodeMotion` / `decodeMotion`):
+  `version:u8 flags:u8 tick:u32le`, then `x y z yaw pitch vx vy vz stamina` as float64le
+  (flags bit 0: grounded). msgpack with key names took 148 bytes. The sim worker posts the
+  object.
 
 Measured: with wire rounding, a standing player has zero `grounded` transitions over 10 s; moving
 at 150 ms latency the largest correction is 1.9 mm (two resyncs); with jitter and loss,
@@ -202,7 +208,8 @@ player flags; item count. Only the fields in the entity's shape are written.
 - To add data, add a new `SHAPE` bit and append its fields to the end of the field table and
   `FIELD_ORDER`. Never reorder, rescale or reuse an existing field or bit. Prediction must stay
   bit-identical on both ends: integer math only, no floats that differ by platform.
-- JSON messages (`ROSTER`, `INPUT.ackTick`, `ACK`, `RESYNC`, `MOTION`) follow the existing rule
+- The `MOTION` layout starts with the same version byte and follows the same rule.
+- JSON messages (`ROSTER`, `INPUT.ackTick`, `ACK`, `RESYNC`) follow the existing rule
   for the protocol package: add optional fields; never rename or remove them without an approved
   discussion issue.
 
@@ -229,13 +236,15 @@ caught this).
 ## Consequences
 
 - **Measured** (`tools/perf`; 10 players with bot inputs plus 40 chihuahuas, 60 s, 150 ms round
-  trip, Colyseus's 10-byte header included): 193.3 B mean per snapshot (max 761 B), 3.8 KB/s,
-  30.9 kbps per client, down from 5,070 B and 99 KB/s. The chihuahuas wander: a seeded random walk
-  that stops, starts, changes gait and heading every 0.3–2 s and hops, with acceleration limited
-  like the real movement code. This is the gated number. Chihuahuas that orbit smoothly (the
-  easy case for prediction) cost 27.3 kbps; both are reported. With 10 players and no
-  chihuahuas, the largest message is well under the 1.5 KB limit. A join costs a 725 B keyframe
-  plus a 3.4 KB roster, once. On the benchmark path, F3 net ↓ in single player went from
+  trip, Colyseus's 10-byte header included): 193.3 B mean per snapshot (max 761 B), down from
+  5,070 B. The chihuahuas wander: a seeded random walk that stops, starts, changes gait and
+  heading every 0.3–2 s and hops, with acceleration limited like the real movement code. The
+  gated number also counts a client that mispredicts all the time, so it gets a `MOTION` (86 B
+  with its header) every second, the most the server sends: 3.95 KB/s, 31.6 kbps per client,
+  down from 99 KB/s. Without resyncs it is 30.9 kbps. Chihuahuas that orbit smoothly (the easy
+  case for prediction) cost 27.9 kbps with the same resyncs; both are reported. With 10 players and no
+  chihuahuas, the largest message is well under the 1.5 KB limit. A join costs a 725 B keyframe,
+  a 3.4 KB roster and an 86 B `MOTION`, once. On the benchmark path, F3 net ↓ in single player went from
   135.1 KB/s to 1.3 KB/s.
 - The perf gate now measures this (`net.snapshotBytesPerSecond`, under budget, no debt).
   `tools/perf/tests/net-budget.test.ts` checks #159's limits in `pnpm test`.

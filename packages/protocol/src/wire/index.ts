@@ -4,4 +4,5 @@ export * from './bits';
 export * from './codec';
 export * from './fields';
 export * from './interest';
+export * from './motion';
 export * from './roster';

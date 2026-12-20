@@ -19,7 +19,11 @@ import {
   SnapshotStream,
   TICK_MS,
   VIEW_RADIUS_M,
+  MOTION_BYTES,
   WireFormatError,
+  WireVersionError,
+  decodeMotion,
+  encodeMotion,
   expGolombLength,
   fromWire,
   sameWire,
@@ -826,5 +830,33 @@ describe('roster', () => {
     view.apply(tracker.full());
     expect(view.get(2)).toBeUndefined();
     expect(view.version(2)).toBe(0);
+  });
+});
+
+describe('MOTION wire form', () => {
+  it('round-trips exact motion in 78 bytes and rejects other versions and sizes', () => {
+    const motion = {
+      x: 0.1 + 0.2,
+      y: -1e-9,
+      z: 123456.789,
+      yaw: Math.PI / 3,
+      pitch: -0.3,
+      vx: 1 / 3,
+      vy: -9.81,
+      vz: 0,
+      grounded: true,
+      stamina: 99.99,
+    };
+    const bytes = encodeMotion(4_000_000_000, motion);
+    expect(bytes.byteLength).toBe(MOTION_BYTES);
+    expect(MOTION_BYTES).toBe(78);
+    expect(decodeMotion(bytes)).toEqual({ type: 'MOTION', tick: 4_000_000_000, motion });
+    expect(decodeMotion(encodeMotion(1, { ...motion, grounded: false })).motion.grounded).toBe(
+      false,
+    );
+    const other = bytes.slice();
+    other[0] = (other[0]! + 1) & 0xff;
+    expect(() => decodeMotion(other)).toThrow(WireVersionError);
+    expect(() => decodeMotion(bytes.subarray(0, 40))).toThrow(WireFormatError);
   });
 });

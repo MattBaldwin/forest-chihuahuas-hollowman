@@ -141,7 +141,8 @@ gates only numbers that do not depend on the GPU's speed, and never frame rate:
   seeded random walk on a leash around their owner that stops, starts, changes gait and heading
   every 0.3–2 s and hops, with acceleration limited like the movement code. 60 s, every client with its own delta stream at a 150 ms round trip (its acks arrive
   that late, so its deltas are as large as they would be). Mean snapshot message (payload + the
-  10-byte Colyseus header) × 20 Hz, plus roster changes, against the downstream budget. The same
+  10-byte Colyseus header) × 20 Hz, plus roster changes and one exact-motion `MOTION` per client
+  per second (the most the server sends), against the downstream budget. The same
   run with chihuahuas orbiting smoothly (the benchmark path's stand-ins, easy for delta
   prediction) is reported alongside as `netOrbit`.
   `tools/perf/tests/net-budget.test.ts` also checks #159's acceptance numbers in `pnpm test`:
@@ -208,10 +209,11 @@ in `tools/perf/baseline.json`. Fixed views at 1920×1080, DPR 1, no stand-ins:
 - **Sim tick (Node, 10 players):** mean 0.43 ms, p95 0.72 ms, max 1.2 ms; `character-motor` is
   0.36 ms of it. Worldgen for the seed: 0.7 s.
 - **Snapshot:** 5,070 B per client per tick, 99 KB/s, before #159. After #159
-  (ADR 0027), with 40 wandering chihuahuas at 150 ms: 193.3 B mean (p95 255 B, max 761 B),
-  3.8 KB/s (30.9 kbps), no debt; orbiting, 27.3 kbps. A join costs a 725 B keyframe plus a 3.4 KB
-  roster, once. The benchmark
-  path's F3 net ↓ in single player went from 135.1 KB/s to 1.3 KB/s.
+  (ADR 0027), with 40 wandering chihuahuas at 150 ms: 193.3 B mean (p95 255 B, max 761 B);
+  with a `MOTION` resync every second (a client that always mispredicts) 3.95 KB/s (31.6 kbps),
+  no debt; orbiting, 27.9 kbps. A join costs a 725 B keyframe, a 3.4 KB roster and an 86 B
+  `MOTION`, once. The benchmark path's F3 net ↓ in single player went from 135.1 KB/s to
+  1.3 KB/s.
 - **Benchmark path at Medium with the stand-ins (CI, CPU side):** draw calls p50 160, max 823 at
   the camp, where the 40 chihuahua stand-ins and their shadows add about 460: over the Medium
   budget of 600 once chihuahuas exist unless characters get cheaper (#160). Triangles max 505k,
