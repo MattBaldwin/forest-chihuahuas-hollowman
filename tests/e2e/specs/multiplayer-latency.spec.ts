@@ -93,7 +93,8 @@ test('two players at 150 ms with a lossy wire: movement converges, also after a 
     await expect(ana.getByTestId('lobby-start')).toBeEnabled();
     await ana.getByTestId('lobby-start').click();
     for (const page of [ana, bo]) {
-      await expect(page.getByTestId('game-hud')).toBeVisible();
+      // Both pages load the game at once on a software GPU (slower still with traces on).
+      await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 45_000 });
       await expect.poll(() => playersInWorld(page)).toEqual(['Ana', 'Bo']);
     }
 

@@ -92,6 +92,8 @@ export class ColyseusTransport implements GameTransport {
   /** Set while a dropped connection is being retried; fires when the seat is surely gone. */
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
   private expired = false;
+  /** Counts dropped connections, so a message delayed on the simulated wire knows its own. */
+  private epoch = 0;
   private readonly connectionChanges = new Emitter<ConnectionChange>();
   private readonly lobbies = new Emitter<LobbyMessage>();
   /** The newest lobby state, replayed to late subscribers (it can arrive with WELCOME). */
@@ -133,14 +135,29 @@ export class ColyseusTransport implements GameTransport {
       }, droppable);
   }
 
+  /**
+   * Send a message, through the simulated wire when there is one.
+   *
+   * A droppable message (INPUT, ACK) only ever goes out on the open connection it was sent on.
+   * The SDK queues anything sent while its socket is not open and replays it after a reconnect,
+   * but the server restarts input numbering on reconnect (ADR 0007): a replayed old INPUT, with a
+   * high `seq`, would make it ignore the new numbering's inputs until they catch up. Dropping is
+   * safe: unacknowledged commands go again in the next INPUT, and a newer ACK supersedes.
+   */
   private send(type: string, message: unknown, droppable: boolean): void {
-    if (!this.wire) {
+    const epoch = this.epoch;
+    const go = () => {
+      if (this.closing) return;
+      if (droppable && (epoch !== this.epoch || !this.connectionOpen())) return;
       this.room?.send(type, message);
-      return;
-    }
-    this.wire.up.send(() => {
-      if (!this.closing) this.room?.send(type, message);
-    }, droppable);
+    };
+    if (this.wire) this.wire.up.send(go, droppable);
+    else go();
+  }
+
+  private connectionOpen(): boolean {
+    const room = this.room;
+    return room !== null && !room.reconnection.isReconnecting && room.connection.isOpen;
   }
 
   async connect(): Promise<WelcomeMessage> {
@@ -295,6 +312,7 @@ export class ColyseusTransport implements GameTransport {
   /** The connection dropped; the SDK is retrying. Give up once the server's window is over. */
   private dropped(room: Room): void {
     if (this.closing || this.expiryTimer) return;
+    this.epoch++;
     this.connectionChanges.emit({ state: 'RECONNECTING' });
     const windowMs = this.options.reconnectWindowMs ?? RECONNECT_WINDOW_MS;
     this.expiryTimer = setTimeout(() => {

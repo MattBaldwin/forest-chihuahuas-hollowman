@@ -56,6 +56,7 @@ class FakeRoom {
     minDelay: 100,
     maxDelay: 5000,
   };
+  connection = { isOpen: true };
   sent: [string, unknown][] = [];
   left: boolean[] = [];
   private readonly messages = new Map<string, (m: unknown) => void>();
@@ -87,10 +88,12 @@ class FakeRoom {
     this.messages.get(type)?.(message);
   }
   fireDrop() {
+    this.connection.isOpen = false;
     this.reconnection.isReconnecting = true;
     for (const h of this.drops) h();
   }
   fireReconnect(token: string) {
+    this.connection.isOpen = true;
     this.reconnection.isReconnecting = false;
     for (const h of this.reconnects) h();
     this.reconnectionToken = token; // the SDK updates it after onReconnect
@@ -396,6 +399,21 @@ describe('ColyseusTransport simulated wire (?netsim=wire)', () => {
     serverSend(3); // a delta against tick 1, which the client has
     advance(50);
     expect(got).toEqual([1, 3]);
+
+    // An INPUT still on the wire when the connection drops is lost with it: it never reaches the
+    // SDK's send queue, which would replay it (old input numbering) after the reconnect.
+    room.sent.length = 0;
+    transport.sendInput([emptyInput(400, 400)]);
+    transport.sendIntent({ type: 'CHAT', text: 'hi' }); // reliable: kept, like the SDK's queue
+    room.fireDrop();
+    advance(50);
+    room.fireReconnect('ABCDEF:token-2');
+    room.deliver('WELCOME', { ...WELCOME, tick: 99 });
+    advance(50);
+    expect(room.sent.map(([type]) => type)).toEqual(['INTENT']);
+    transport.sendInput([emptyInput(1, 101)]); // the new numbering goes through
+    advance(50);
+    expect(room.sent.map(([type]) => type)).toEqual(['INTENT', 'INPUT']);
     transport.disconnect();
   });
 });

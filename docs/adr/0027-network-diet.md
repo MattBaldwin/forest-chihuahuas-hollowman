@@ -246,7 +246,10 @@ caught this).
   transport, below the decoder: raw snapshots, inputs and acks are delayed and can be lost, so the
   delta and ack chain sees real loss. The e2e spec `multiplayer-latency.spec.ts` runs two clients
   at 150 ms (jitter 20 ms, 5% loss) through it, with movement and a reconnect, and checks that
-  each player's view of the other converges. The property tests in
+  each player's view of the other converges. It caught a reconnect race: the SDK queues messages sent while
+  its socket is closed and replays them after reconnecting, so an old INPUT (from before the
+  server restarted input numbering) could stall the player's new inputs. Droppable messages
+  (`INPUT`, `ACK`) now go out only on the open connection they were sent on. The property tests in
   `packages/protocol/tests/wire.test.ts` cover the same cases exhaustively at the codec level.
 - `apps/server/src/rooms/snapshot-encoder.ts` (`FullSnapshotEncoder`, ADR 0004) is gone.
   `fullSnapshotMessage` stays as the reference full form for tests and measurements.
