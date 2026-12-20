@@ -62,7 +62,7 @@ export function GameHud() {
           Click to look around · Right mouse to aim · V to swap shoulder · I for inventory
         </div>
       )}
-      <div className={styles.topRight}>
+      <div className={styles.topRight} data-touch={touch ? 'true' : 'false'}>
         <div
           data-testid="phase"
           data-phase={phase}

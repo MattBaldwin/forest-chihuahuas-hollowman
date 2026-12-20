@@ -392,6 +392,31 @@ describe('touch layout (#219)', () => {
     }
   });
 
+  it('landscape (primary): Attack hugs the corner, and every action is a short thumb move from it', () => {
+    const vp = IPHONE_13.LANDSCAPE;
+    for (const mirror of [false, true]) {
+      const placed = placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, mirror);
+      const attack = placed.find((b) => b.def.id === 'attack');
+      expect(attack).toBeDefined();
+      if (!attack) return;
+      // Attack's edge is 24 to 36 pt inside the safe area's side and bottom.
+      const side = mirror
+        ? attack.x - attack.size / 2 - vp.safe.left
+        : vp.width - vp.safe.right - (attack.x + attack.size / 2);
+      const bottom = vp.height - vp.safe.bottom - (attack.y + attack.size / 2);
+      expect(side).toBeGreaterThanOrEqual(24);
+      expect(side).toBeLessThanOrEqual(36);
+      expect(bottom).toBeGreaterThanOrEqual(24);
+      expect(bottom).toBeLessThanOrEqual(36);
+      for (const b of placed) {
+        if (b === attack) continue;
+        const d = Math.hypot(b.x - attack.x, b.y - attack.y);
+        expect(d, b.def.id).toBeGreaterThanOrEqual(110);
+        expect(d, b.def.id).toBeLessThanOrEqual(130);
+      }
+    }
+  });
+
   it('mirrors for left-handed players', () => {
     const vp = IPHONE_13.PORTRAIT;
     const right = placeButtons(TOUCH_LAYOUTS.PORTRAIT, vp, false);

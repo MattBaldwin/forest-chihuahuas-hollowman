@@ -64,8 +64,9 @@ learns one layout:
 
 - **Landscape.**
   - The stick spawns under the left thumb, anywhere in the left 45% of the screen below the top quarter.
-  - The action buttons sit on one arc around the attack button in the bottom-right corner. Reading from straight up to the lower left: **Light**, **Crouch**, **Jump**, **Block**, **Dodge**, then **Use**, where the thumb rests while exploring.
-  - Every button is within about 240 pt of the corner, a right thumb's sweep, and stays below the pack and menu buttons.
+  - The attack button, the largest, sits in the bottom-right corner, just inside the safe area, where the right thumb pivots.
+  - The other actions sit on one tight ring 110 to 130 pt from it. Reading from straight up to the lower left: **Light**, **Crouch**, **Jump**, **Dodge**, **Block**, then **Use**.
+  - Everything stays below the pack and menu buttons. With touch controls up, those two become compact glass buttons, 44 pt tall.
   - The chat and ping dock (multiplayer) sits to the left of the arc.
 - **Portrait.**
   - The stick spawns in the lower half of the left side.

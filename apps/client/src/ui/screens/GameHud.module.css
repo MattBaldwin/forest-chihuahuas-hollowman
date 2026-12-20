@@ -141,3 +141,46 @@
   right: max(var(--space-5), env(safe-area-inset-right));
   text-align: right;
 }
+
+/*
+ * With touch controls up, the pack and menu buttons match the touch discs: compact glass,
+ * 44 pt tall, with the same moonlight rim (#219). The pack button shows its icon only.
+ */
+.topRight[data-touch='true'] .buttons {
+  gap: var(--space-3);
+}
+
+.topRight[data-touch='true'] .buttons :global(.btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 var(--space-4);
+  color: var(--color-moon);
+  font-size: var(--font-size-sm);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: radial-gradient(circle at 50% 35%, rgb(27 38 51 / 70%), rgb(9 12 16 / 72%));
+  border: 1.5px solid rgb(201 216 230 / 32%);
+  border-radius: 22px;
+  box-shadow:
+    0 2px 10px rgb(0 0 0 / 45%),
+    inset 0 1px 0 rgb(255 255 255 / 6%);
+}
+
+.topRight[data-touch='true'] .buttons .packButton {
+  width: 44px;
+  padding: 0;
+}
+
+.topRight[data-touch='true'] .packLabel,
+.topRight[data-touch='true'] .key {
+  display: none;
+}
+
+.topRight[data-touch='true'] .packButton svg {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+}

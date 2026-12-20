@@ -9,13 +9,13 @@ Review order:
    - `-rest`: no fingers down.
    - `landscape-night-combat.png`: the combat set (Attack, Block, Dodge).
 2. Portrait: `portrait-*.png`, the same set.
-3. `landscape-recording.mp4`: about 100 s, real time and real touch input. It shows gathering, equipping, moving and looking with two thumbs, light and heavy attacks, holding Block, Dodge, and the flashlight. White dots show where fingers are.
+3. `landscape-recording.mp4`: about 100 s, real time and real touch input, with the same build as the stills. It shows gathering, equipping, moving and looking with two thumbs, light and heavy attacks, holding Block, Dodge, and the flashlight. White dots show where fingers are.
    - **The recording is 844×390, 1 px per point, not 3×.** Headless Chromium's screencast and video recorder only deliver CSS-pixel frames. A 3× screenshot loop runs at about 0.3 fps, which is too choppy to judge. The stills are the native-resolution reference.
 
 Other files:
 
 - `-multiplayer-night`: a hosted game, showing the chat and ping dock clear of the buttons. Attack and Dodge are hidden there: no weapon, no enemy near.
-- `crops-*.png`: native-pixel crops, never scaled, from the landscape stills. They show the stick at rest and while dragged, the button cluster in combat, the reticle, and the comms dock.
+- `crops-*.png`: native-pixel crops, never scaled, from the landscape stills. They show the stick at rest and while dragged, the button cluster in combat, the reticle, the comms dock, and the pack and menu buttons (glass, 44 pt, while touch controls are up).
 
 How they were made:
 
