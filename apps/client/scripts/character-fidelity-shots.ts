@@ -9,7 +9,8 @@
  * Writes docs/screenshots/character-fidelity/.
  *
  * Start the dev server first (`pnpm dev`), then run
- * `pnpm --filter @fch/client character-fidelity-shots` (optionally with a base URL).
+ * `pnpm --filter @fch/client character-fidelity-shots` (optionally with a base URL, then a file
+ * name prefix to capture only some of the set, e.g. `skin-`).
  */
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -18,6 +19,7 @@ import { FACIAL_HAIR_STYLES, HAIR_STYLES } from '@fch/protocol';
 import { chromium } from 'playwright';
 
 const base = process.argv[2] ?? 'http://localhost:5173';
+const only = process.argv[3];
 const out = join(
   dirname(fileURLToPath(import.meta.url)),
   '../../../docs/screenshots/character-fidelity',
@@ -39,6 +41,7 @@ interface Clip {
 }
 
 async function capture(path: string, file: string, clip?: Clip): Promise<void> {
+  if (only && !file.startsWith(only)) return;
   const page = await browser.newPage({
     viewport: { width: 1600, height: 900 },
     deviceScaleFactor: 2,
@@ -56,8 +59,8 @@ async function capture(path: string, file: string, clip?: Clip): Promise<void> {
   await page.waitForTimeout(2000);
   await page.screenshot(
     clip
-      ? { path: join(out, file), type: 'png', clip }
-      : { path: join(out, file), type: 'jpeg', quality: 85 },
+      ? { path: join(out, file), type: 'png', clip, timeout: 240_000 }
+      : { path: join(out, file), type: 'jpeg', quality: 85, timeout: 240_000 },
   );
   await page.close();
   console.log(file);
