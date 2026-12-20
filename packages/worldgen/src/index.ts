@@ -49,3 +49,12 @@ export {
   sceneryFingerprint,
   type PoiVariety,
 } from './scenery/variety';
+export {
+  NODE_CLEARING_MARGIN,
+  NODE_MAX_SLOPE,
+  NODE_OBSTACLE_GAP,
+  scatterResourceNodes,
+  type Circle,
+  type NodeGround,
+  type NodeScatterContext,
+} from './scenery/resource-nodes';

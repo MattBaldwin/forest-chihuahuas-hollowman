@@ -128,3 +128,13 @@ export {
   sessionSeconds,
   type SessionPresetDef,
 } from './types/session-preset';
+export { TOOL_KINDS, ToolKind } from './types/item';
+export {
+  default as ResourceNodeType,
+  RESOURCE_NODE_FORMS,
+  ResourceTool,
+  ResourceYield,
+  checkResourceNodes,
+  type ResourceNodeDef,
+  type ResourceNodeForm,
+} from './types/resource-node';

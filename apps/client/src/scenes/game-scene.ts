@@ -48,6 +48,8 @@ import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './f
 import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
 import { gameContent } from '../content';
 import { impostorCoverage } from './flora/impostor';
+import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
+import { pressInteract, resetInteractionState } from '../state/interaction-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
 import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
@@ -95,6 +97,8 @@ export function createGameScene({
   let vegetation: VegetationView | null = null;
   // Each nearby ring's bundle, terrain chunks and sites, streamed by distance (#31).
   let scenery: ZoneScenery | null = null;
+  // Resource nodes, items on the ground and the interaction prompt (#34).
+  let gathering: GatheringLayer | null = null;
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
@@ -154,6 +158,7 @@ export function createGameScene({
   let firstFrameDrawn = false;
 
   function syncViews({ added, removed }: MirrorChanges) {
+    gathering?.sync({ added, removed });
     for (const id of removed) {
       const view = views.remove(id);
       if (!view) continue;
@@ -297,6 +302,14 @@ export function createGameScene({
         parent: scene,
         prepare: (root) => atmosphere?.applyTo(root),
       });
+      gathering = createGatheringLayer({
+        nodes: worldData.resourceNodes,
+        content,
+        materials: vegetation.materials,
+        session,
+        shadows: quality.shadows,
+      });
+      scene.add(...gathering.roots);
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
       releaseTexturePixels();
@@ -477,6 +490,7 @@ export function createGameScene({
         const cmd = input.sample(session.mirror.tick + 1);
         const pressed = cmd.buttons & ~prevButtons;
         if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
+        if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
         prevButtons = cmd.buttons;
         session.sendInput(cmd);
       }
@@ -528,6 +542,7 @@ export function createGameScene({
       const eye = camera.camera.position;
       vegetation?.update(eye);
       scenery?.update(eye);
+      gathering?.update(eye, local, input.state.look.yaw);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         fire.radius = atmosphere.look.fire.radius;
@@ -596,6 +611,9 @@ export function createGameScene({
       scenery = null;
       world?.dispose();
       world = null;
+      gathering?.dispose();
+      gathering = null;
+      resetInteractionState();
       vegetation?.dispose();
       vegetation = null;
       atmosphere?.dispose();

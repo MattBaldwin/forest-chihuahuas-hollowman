@@ -65,6 +65,7 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?bench=1`                          | Run the 60 s hands-free benchmark                                              |
 | `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)             |
 | `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only) |
+| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`   |
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -146,8 +147,18 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | X / Left Alt      | Dodge (in the direction you move; back if none)   |
 | V                 | Swap camera shoulder                              |
 | F                 | Flashlight on/off                                 |
+| E                 | Interact: gather, pick up (press again to stop)   |
 | I                 | Open or close the inventory                       |
 | Esc               | Release the pointer                               |
+
+### Gathering
+
+Wood piles, fallen logs, stones, reeds, scrap and bone piles are scattered through the forest,
+with richer finds further from camp. Look at one and a prompt appears: press **E** (or tap the
+prompt on a phone) and hold still while the ring fills. Moving, jumping or being hit stops it.
+Some need a tool in hand (a log needs an axe or maul); others go faster with one. What doesn't
+fit in the pack drops at your feet, where **E** picks it up again. A used-up node grows back
+after a while.
 
 ### Inventory and equipment
 

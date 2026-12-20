@@ -48,6 +48,11 @@ export interface LocalGameOptions {
    * screen (#36) needs some to test and review.
    */
   starterKit?: readonly { itemId: string; count: number }[];
+  /**
+   * Start the local player just in front of (and facing) the nearest resource node of this
+   * kind (#34). Test and preview builds only (`?spawn=`, see `create-transport.ts`).
+   */
+  spawnNear?: string;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -132,6 +137,7 @@ export class LocalGameHost {
       displayName,
       ...(appearance ? { appearance } : {}),
     });
+    if (this.options.spawnNear && world) spawnNear(sim, world, this.options.spawnNear);
     for (const { itemId, count } of this.options.starterKit ?? []) {
       sim.giveItem(LOCAL_PLAYER_ID, itemId, count);
     }
@@ -159,6 +165,7 @@ export class LocalGameHost {
       sim.phaseSync(),
       sim.inventorySync(LOCAL_PLAYER_ID),
       sim.equipmentSync(LOCAL_PLAYER_ID),
+      sim.resourceNodeSync(),
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
@@ -289,4 +296,32 @@ export class LocalGameHost {
     const events = eventsFor(sim.events.drain(), LOCAL_PLAYER_ID);
     if (events.length > 0) this.send({ type: 'EVENTS', events });
   }
+}
+
+/** How far to the right of straight ahead a test spawn puts its node (radians). */
+const SPAWN_ANGLE = 0.55;
+/** How far out on the −Z side a test spawn looks for its node first (m). */
+const SPAWN_CAMP_CLEARANCE = 45;
+
+/** Put the local player in front of a node of `kind` near the camp, facing it (−Z). */
+function spawnNear(sim: Sim, world: WorldData, kind: string): void {
+  // The nearest well out on the −Z side, so the camp is behind the camera; any, failing that.
+  let best: WorldData['resourceNodes'][number] | undefined;
+  for (const pass of [true, false]) {
+    for (const n of world.resourceNodes) {
+      if (n.node !== kind || (pass && n.z > -SPAWN_CAMP_CLEARANCE)) continue;
+      if (!best || Math.hypot(n.x, n.z) < Math.hypot(best.x, best.z)) best = n;
+    }
+    if (best) break;
+  }
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!best || !motion) return;
+  // The player looks down −Z at yaw 0, as the camera starts. Stand on the node's +Z side, a little
+  // to its left, so the node is ahead and to the right (inside the facing cone) and the camera
+  // over the shoulder sees it beside the player rather than behind them.
+  const d = best.size / 2 + 1.1;
+  const x = best.x - d * Math.sin(SPAWN_ANGLE);
+  const z = best.z + d * Math.cos(SPAWN_ANGLE);
+  const y = (sim.physics.groundHeightAt(x, z) ?? best.y) + 0.05;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, x, y, z, yaw: 0, vx: 0, vy: 0, vz: 0 });
 }

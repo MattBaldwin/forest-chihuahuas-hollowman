@@ -111,6 +111,14 @@ export const StatModifier = z.object({
 });
 export type StatModifier = z.infer<typeof StatModifier>;
 
+/**
+ * What a held tool is good for (#34). A resource node may need one of these in the main hand,
+ * or gather faster with it. Extend by appending values.
+ */
+export const TOOL_KINDS = ['CHOPPING', 'PRYING', 'DIGGING'] as const;
+export const ToolKind = z.enum(TOOL_KINDS);
+export type ToolKind = z.infer<typeof ToolKind>;
+
 /** Pools a used item can refill. The sim applies a pool only to wearers that have it. */
 export const RESTORABLE_RESOURCES = ['HEALTH', 'STAMINA', 'LIGHT_CHARGE'] as const;
 export const RestorableResource = z.enum(RESTORABLE_RESOURCES);
@@ -227,6 +235,8 @@ const ItemType = defineContentType(
      * fights: they use the sim's unarmed moveset, with the item's stats.
      */
     moveset: ref('moveset').optional(),
+    /** Tool kinds it serves as while held in the main hand (#34). */
+    toolKinds: z.array(ToolKind).default([]),
     /** What using it does; omit if it cannot be used. */
     use: ItemUse.optional(),
     /** World model / icon, from the asset manifest. */

@@ -1,0 +1,29 @@
+import ResourceNodeType from '../../types/resource-node';
+
+/** A heap of rusted junk dumped in the woods: cans, a bed frame, a car door. Worth digging through. */
+export default ResourceNodeType.define({
+  id: 'resource-node.rusted-scrap',
+  name: 'Rusted Scrap',
+  verb: 'Search',
+  form: 'SCRAP_HEAP',
+  size: [1.4, 2.2],
+  color: '#5e3a24',
+  colorAlt: '#6f6a5e',
+  gatherSeconds: 3,
+  uses: 2,
+  yields: [
+    { item: 'item.scrap-metal', count: [1, 2] },
+    { item: 'item.cloth', count: [1, 1], chance: 0.4 },
+    { item: 'item.flashlight-battery', count: [1, 1], chance: 0.25, minRing: 3 },
+  ],
+  richness: 0.35,
+  tool: { kind: 'PRYING', required: false, speed: 1.5 },
+  respawn: { seconds: 900 },
+  zones: [
+    { zone: 'zone.campground-edge', weight: 0.08 },
+    { zone: 'zone.whispering-pines', weight: 0.15 },
+    { zone: 'zone.drowned-hollow', weight: 0.2 },
+    { zone: 'zone.bone-orchard', weight: 0.25 },
+    { zone: 'zone.hollowheart', weight: 0.2 },
+  ],
+});

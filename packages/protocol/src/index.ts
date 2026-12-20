@@ -10,6 +10,7 @@ export * from './errors';
 export * from './game-code';
 export * from './input';
 export * from './intent';
+export * from './interaction';
 export * from './inventory';
 export * from './lobby';
 export * from './messages';

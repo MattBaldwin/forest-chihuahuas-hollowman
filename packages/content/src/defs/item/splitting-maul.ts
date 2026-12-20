@@ -14,6 +14,7 @@ export default ItemType.define({
   twoHanded: true,
   stats: { DAMAGE: 14, ATTACK_SPEED: 0.6, REACH: 1.8 },
   moveset: 'moveset.heavy-two-handed',
+  toolKinds: ['CHOPPING'],
   modifiers: [{ stat: 'MOVE_SPEED', op: 'MULTIPLY', value: 0.95 }],
   asset: 'models/items/splitting-maul',
 });

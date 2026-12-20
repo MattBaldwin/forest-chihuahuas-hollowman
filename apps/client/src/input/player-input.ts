@@ -32,7 +32,7 @@ type Action = keyof typeof KEY_BINDINGS | MouseAction;
  * Actions sent as presses: a press shorter than a tick (a quick click) still reaches the next
  * command, because it is latched until sampled.
  */
-const LATCHED: ReadonlySet<Action> = new Set(['attackLight', 'attackHeavy', 'dodge']);
+const LATCHED: ReadonlySet<Action> = new Set(['attackLight', 'attackHeavy', 'dodge', 'interact']);
 
 /** Each held (or latched) action's input button. */
 const ACTION_BUTTONS: Partial<Record<Action, number>> = {
