@@ -25,7 +25,7 @@ or with `?quality=low|medium|high|ultra`.
 ### Local lights (#28)
 
 The campfire, flashlights, torches and lanterns are drawn through a fixed pool of lights sized per
-preset (`apps/client/src/engine/lighting/light-budget.ts`; see ADR 0019). The pool never changes
+preset (`apps/client/src/engine/lighting/light-budget.ts`; see ADR 0021). The pool never changes
 during play, so no shader variant compiles when players join or switch a flashlight on. Sources
 beyond the pool show only their fakes: the beam cone, a soft ground pool, and the flames.
 

@@ -349,6 +349,47 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
   (globalThis as Record<string, unknown>).__lookdev = {
     ready: true,
     look,
+    /**
+     * Step one frame by hand, for offline clips (`scripts/flashlight-clip.ts`): stops the real-time
+     * loop, places the player, sets its walk speed and aim, and renders exactly `dt` seconds.
+     */
+    step: (
+      dt: number,
+      drive: {
+        x: number;
+        z: number;
+        speed: number;
+        yaw: number;
+        pitch: number;
+        /** A camera in the player's frame (right, up, forward; see `orbitPoint`) at yaw `yaw`. */
+        orbit?: { position: readonly number[]; target: readonly number[]; yaw: number };
+      },
+    ) => {
+      loop.stop();
+      help.remove();
+      if (drive.orbit) {
+        const at = {
+          x: drive.x,
+          y: groundHeight(drive.x, drive.z),
+          z: drive.z,
+          yaw: drive.orbit.yaw,
+        };
+        const [px, py, pz] = drive.orbit.position as [number, number, number];
+        const [tx, ty, tz] = drive.orbit.target as [number, number, number];
+        controls.freeCamera = {
+          position: orbitPoint(at, [px, py, pz]),
+          target: orbitPoint(at, [tx, ty, tz]),
+        };
+      }
+      controls.pos.x = drive.x;
+      controls.pos.z = drive.z;
+      controls.speed = drive.speed;
+      input.state.look = { yaw: drive.yaw, pitch: drive.pitch };
+      controls.aim = input.state.look;
+      controls.aiming = false;
+      controls.side = input.state.shoulder;
+      frame(dt);
+    },
     /** Whole-frame renderer counts, for the before/after numbers in lighting PRs. */
     info: () => {
       const { calls, triangles } = renderer.three.info.render;

@@ -1,4 +1,4 @@
-# ADR 0019: A fixed light pool under a per-preset budget, and a held flashlight
+# ADR 0021: A fixed light pool under a per-preset budget, and a held flashlight
 
 - Status: accepted
 - Issue: #28
@@ -52,6 +52,12 @@ and the beam has no "dancing lights".
    eases in when the light is on and out when it is off. It finds the bones by name on the shared
    skeleton, so it works on both body frames and on any player, and it re-binds on a body-frame
    change. The flashlight model is parented to `Hand.R`, and the beam starts at its lens.
+   It has to read in the hand. It is a full-size camping flashlight (26 cm, 3 cm head). The fist
+   closes near the tail, so the body and head stand clear of it, and the thumb lies along the
+   barrel. The grip is a light grey and the bezel is bright, and the material is mostly
+   dielectric: with no environment map a metal loses its diffuse response and reads black at
+   night. A moonlight-tinted fresnel rim keeps its silhouette visible on the unlit side. The rim
+   is a cool tint, not neutral fill, and costs one shader program shared by every flashlight.
    `characters/*` gained two new files and no edits, which keeps it clear of #151.
 6. **Presentation only.** Fire radius and strength, and whether each flashlight is on, will come
    from the sim's light sources (#32). Until then the fire uses the look's tier 1 radius at full

@@ -1,9 +1,9 @@
-import { Bone, Group, Object3D, Scene, Vector3 } from 'three';
+import { Bone, Group, type Mesh, type MeshStandardMaterial, Object3D, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { FlashlightHold, solveTwoBone } from '../src/characters/flashlight-hold';
 import { aimFromYawPitch } from '../src/characters/player-flashlight';
 import { beamGroundHit, cookieProfile } from '../src/engine/lighting/flashlight-beam';
-import { createFlashlightModel } from '../src/engine/lighting/flashlight-model';
+import { createFlashlightModel, FLASHLIGHT_LENGTH } from '../src/engine/lighting/flashlight-model';
 import {
   LIGHT_BUDGETS,
   type LightRequest,
@@ -40,7 +40,11 @@ describe('light budget', () => {
     for (const level of QUALITY_LEVELS) {
       const b = LIGHT_BUDGETS[level];
       const frame = FRAME_BUDGETS[level];
-      expect(b.spotShadowed + b.pointShadowed).toBeLessThanOrEqual(frame.shadowLights);
+      // `shadowLights` counts every shadow-casting light except the local flashlight, so the
+      // moon (whenever shadows are on) plus the shadowed fire, torch and lantern slots.
+      const moon = QUALITY_PRESETS[level].shadows ? 1 : 0;
+      expect(moon + b.pointShadowed).toBeLessThanOrEqual(frame.shadowLights);
+      expect(b.spotShadowed).toBeLessThanOrEqual(frame.localFlashlightShadow ? 1 : 0);
       expect(b.spotShadowed > 0).toBe(frame.localFlashlightShadow);
     }
   });
@@ -331,6 +335,29 @@ function makeArm(): { body: Group; hand: Bone } {
   hand.add(thumb);
   return { body, hand };
 }
+
+describe('flashlight model', () => {
+  it('reads in the hand: full size, not a black metal, with a moonlight rim', () => {
+    const model = createFlashlightModel();
+    expect(FLASHLIGHT_LENGTH).toBeGreaterThanOrEqual(0.24);
+    const barrel = model.root.children[0] as Mesh;
+    const material = barrel.material as MeshStandardMaterial;
+    // No environment map in the scene: a metal would lose its diffuse response and read black.
+    expect(material.metalness).toBeLessThanOrEqual(0.3);
+    expect(material.customProgramCacheKey()).toBe('flashlight-rim');
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      fragmentShader: 'void main() {\n#include <emissivemap_fragment>\n}',
+      vertexShader: '',
+    };
+    material.onBeforeCompile(shader as never, undefined as never);
+    expect(shader.fragmentShader).toContain('totalEmissiveRadiance += uRim');
+    expect(shader.uniforms.uRim).toBeDefined();
+    // The lens sits just past the head, where the beam starts.
+    expect(model.lens.position.y).toBeGreaterThan(FLASHLIGHT_LENGTH);
+    model.dispose();
+  });
+});
 
 describe('FlashlightHold', () => {
   it('puts the flashlight in the hand and aims the beam where asked', () => {

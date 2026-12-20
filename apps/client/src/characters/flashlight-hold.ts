@@ -37,11 +37,13 @@ export const HOLD_TUNING = {
   inward: 0.18,
   /** Barrel tilt from straight across the fist towards the fingers (radians). */
   barrelTilt: 0.55,
-  /** Where along the barrel the fist closes (metres from the tail). */
-  gripAt: 0.065,
+  /** Where along the barrel the fist closes (metres from the tail): near the tail, so the body
+   * and head stand well clear of the fist. */
+  gripAt: 0.06,
   /** Finger curl per joint (radians), base to tip, and the thumb's. */
   curl: [1.25, 1.35, 0.9] as const,
-  thumbCurl: 0.45,
+  /** Small: the thumb lies along the barrel instead of wrapping over it. */
+  thumbCurl: 0.12,
   /** Ease rates (1/s) for the hold weight and the aim. */
   weightRate: 9,
   aimRate: 22,

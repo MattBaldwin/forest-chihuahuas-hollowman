@@ -1,72 +1,72 @@
 {
   "fire-medium": {
     "calls": 135,
-    "triangles": 732180,
+    "triangles": 732436,
     "programs": 29
   },
   "fire-high": {
     "calls": 152,
-    "triangles": 739704,
+    "triangles": 739960,
     "programs": 33
   },
   "beam-masculine": {
     "calls": 136,
-    "triangles": 945742,
+    "triangles": 945998,
     "programs": 30
   },
   "held-close-masculine": {
     "calls": 131,
-    "triangles": 945310,
+    "triangles": 945566,
     "programs": 28
   },
   "held-mid-masculine": {
     "calls": 144,
-    "triangles": 946450,
+    "triangles": 946706,
     "programs": 30
   },
   "held-walk-masculine": {
     "calls": 144,
-    "triangles": 946450,
+    "triangles": 946706,
     "programs": 30
   },
   "beam-feminine": {
     "calls": 136,
-    "triangles": 945538,
+    "triangles": 945794,
     "programs": 29
   },
   "held-close-feminine": {
     "calls": 131,
-    "triangles": 945106,
+    "triangles": 945362,
     "programs": 28
   },
   "held-mid-feminine": {
     "calls": 144,
-    "triangles": 946246,
+    "triangles": 946502,
     "programs": 30
   },
   "held-walk-feminine": {
     "calls": 144,
-    "triangles": 946246,
+    "triangles": 946502,
     "programs": 30
   },
   "game-camp-low": {
-    "overlay": "185 draw calls · 232,754 tris · 24 shader programs · LOW · GAME",
-    "afterFlashlightOff": "184 draw calls · 234,774 tris · 24 shader programs · LOW · GAME",
-    "afterFlashlightOn": "174 draw calls · 226,112 tris · 24 shader programs · LOW · GAME"
+    "overlay": "CPU sim 0.50 · scene 6.23 · render 9.05 · ui 0.12 · GPU n/a · 185 draws / 300 · 234k tris / 300k · 24 programs / 40 · 0 shadow lights · 110 textures · 159 geometries · 85 MB / 128 MB GPU · heap 28 MB · net ↓ 136.8 ↑ 2.8 KB/s · tick 0.52 ms p95 0.70 · character-motor 0.36 · physics-step 0.14 · player-movement 0.01 · LOW · GAME",
+    "afterFlashlightOff": "CPU sim 0.50 · scene 6.22 · render 5.97 · ui 0.12 · GPU n/a · 173 draws / 300 · 226k tris / 300k · 24 programs / 40 · 0 shadow lights · 110 textures · 159 geometries · 85 MB / 128 MB GPU · heap 28 MB · net ↓ 135.1 ↑ 4.6 KB/s · tick 0.54 ms p95 0.60 · character-motor 0.39 · physics-step 0.13 · player-movement 0.02 · LOW · GAME",
+    "afterFlashlightOn": "CPU sim 0.53 · scene 6.38 · render 4.73 · ui 0.14 · GPU n/a · 174 draws / 300 · 227k tris / 300k · 24 programs / 40 · 0 shadow lights · 110 textures · 159 geometries · 85 MB / 128 MB GPU · heap 28 MB · net ↓ 81.7 ↑ 3.9 KB/s · tick 0.75 ms p95 0.90 · character-motor 0.51 · physics-step 0.19 · player-movement 0.03 · LOW · GAME"
   },
   "game-camp-medium": {
-    "overlay": "403 draw calls · 528,949 tris · 32 shader programs · MEDIUM · GAME",
-    "afterFlashlightOff": "403 draw calls · 528,949 tris · 32 shader programs · MEDIUM · GAME",
-    "afterFlashlightOn": "394 draw calls · 523,087 tris · 32 shader programs · MEDIUM · GAME"
+    "overlay": "CPU sim 0.42 · scene 4.83 · render 108.65 · ui 0.07 · GPU n/a · 413 draws / 600 · 535k tris / 800k · 32 programs / 60 · 2 shadow lights · 131 textures · 162 geometries · 834 MB / 256 MB GPU · heap 26 MB · net ↓ 134.8 ↑ 0.5 KB/s · tick 0.71 ms p95 1.20 · character-motor 0.43 · physics-step 0.21 · player-movement 0.04 · MEDIUM · GAME",
+    "afterFlashlightOff": "CPU sim 0.50 · scene 5.35 · render 80.81 · ui 0.13 · GPU n/a · 402 draws / 600 · 528k tris / 800k · 32 programs / 60 · 2 shadow lights · 131 textures · 162 geometries · 834 MB / 256 MB GPU · heap 26 MB · net ↓ 0.0 ↑ 0.6 KB/s · tick 0.61 ms p95 1.00 · character-motor 0.41 · physics-step 0.16 · player-movement 0.03 · MEDIUM · GAME",
+    "afterFlashlightOn": "CPU sim 0.52 · scene 5.58 · render 66.51 · ui 0.13 · GPU n/a · 391 draws / 600 · 518k tris / 800k · 32 programs / 60 · 2 shadow lights · 131 textures · 162 geometries · 834 MB / 256 MB GPU · heap 26 MB · net ↓ 395.7 ↑ 0.9 KB/s · tick 0.68 ms p95 0.90 · character-motor 0.45 · physics-step 0.19 · player-movement 0.03 · MEDIUM · GAME"
   },
   "game-camp-high": {
-    "overlay": "540 draw calls · 811,152 tris · 36 shader programs · HIGH · GAME",
-    "afterFlashlightOff": "530 draw calls · 805,666 tris · 36 shader programs · HIGH · GAME",
-    "afterFlashlightOn": "518 draw calls · 797,728 tris · 36 shader programs · HIGH · GAME"
+    "overlay": "CPU sim 0.39 · scene 4.84 · render 140.88 · ui 0.04 · GPU n/a · 553 draws / 1000 · 820k tris / 1.50M · 36 programs / 80 · 3 shadow lights · 133 textures · 175 geometries · 912 MB / 512 MB GPU · heap 26 MB · net ↓ 138.3 ↑ 0.2 KB/s · tick 0.66 ms p95 0.80 · character-motor 0.42 · physics-step 0.20 · player-movement 0.02 · HIGH · GAME",
+    "afterFlashlightOff": "CPU sim 0.58 · scene 5.44 · render 104.79 · ui 0.06 · GPU n/a · 529 draws / 1000 · 805k tris / 1.50M · 36 programs / 80 · 3 shadow lights · 133 textures · 175 geometries · 912 MB / 512 MB GPU · heap 26 MB · net ↓ 0.0 ↑ 0.3 KB/s · tick 0.61 ms p95 0.70 · character-motor 0.40 · physics-step 0.17 · input 0.03 · HIGH · GAME",
+    "afterFlashlightOn": "CPU sim 0.58 · scene 5.68 · render 85.96 · ui 0.08 · GPU n/a · 541 draws / 1000 · 820k tris / 1.50M · 36 programs / 80 · 3 shadow lights · 133 textures · 176 geometries · 912 MB / 512 MB GPU · heap 26 MB · net ↓ 347.6 ↑ 0.4 KB/s · tick 0.65 ms p95 0.80 · character-motor 0.46 · physics-step 0.16 · input 0.02 · HIGH · GAME"
   },
   "game-camp-ultra": {
-    "overlay": "592 draw calls · 1,088,940 tris · 36 shader programs · ULTRA · GAME",
-    "afterFlashlightOff": "505 draw calls · 1,022,246 tris · 36 shader programs · ULTRA · GAME",
-    "afterFlashlightOn": "583 draw calls · 1,081,262 tris · 36 shader programs · ULTRA · GAME"
+    "overlay": "CPU sim 0.34 · scene 4.31 · render 209.57 · ui 0.09 · GPU n/a · 595 draws / 1500 · 1.09M tris / 3.00M · 36 programs / 100 · 4 shadow lights · 135 textures · 173 geometries · 1368 MB / 1024 MB GPU · heap 26 MB · net ↓ 137.4 ↑ 0.2 KB/s · tick 0.58 ms p95 0.70 · character-motor 0.43 · physics-step 0.13 · player-movement 0.01 · ULTRA · GAME",
+    "afterFlashlightOff": "CPU sim 0.42 · scene 4.76 · render 171.08 · ui 0.11 · GPU n/a · 531 draws / 1500 · 1.04M tris / 3.00M · 36 programs / 100 · 4 shadow lights · 135 textures · 173 geometries · 1368 MB / 1024 MB GPU · heap 26 MB · net ↓ 78.2 ↑ 0.2 KB/s · tick 0.77 ms p95 1.60 · character-motor 0.47 · physics-step 0.19 · input 0.08 · ULTRA · GAME",
+    "afterFlashlightOn": "CPU sim 0.53 · scene 5.11 · render 139.79 · ui 0.12 · GPU n/a · 543 draws / 1500 · 1.05M tris / 3.00M · 36 programs / 100 · 4 shadow lights · 135 textures · 173 geometries · 1368 MB / 1024 MB GPU · heap 26 MB · net ↓ 271.7 ↑ 0.5 KB/s · tick 0.62 ms p95 0.90 · character-motor 0.46 · physics-step 0.13 · player-movement 0.02 · ULTRA · GAME"
   }
 }
