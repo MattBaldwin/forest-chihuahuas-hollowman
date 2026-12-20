@@ -5,6 +5,7 @@ export default AppearancePresetType.define({
   name: 'Lifeguard Trainee',
   description: 'Knows the lake trails and swims better than anyone in camp.',
   appearance: {
+    bodyFrame: 'FEMININE',
     ageBand: 'TEEN',
     bodyType: 'AVERAGE',
     height: 1.66,

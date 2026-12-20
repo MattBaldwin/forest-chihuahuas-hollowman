@@ -8,13 +8,13 @@
  * URL: `?shot=wide|fire|hollowman|flashlight|hollowmanClose` frames a screenshot,
  * `?panel=0` hides the panel, `?quality=` picks the preset.
  * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
+ * `?skins=fire|moon` adds the skin-tone lineup (#136) by the fire or in the moonlight.
  */
 import { Color, type Group, type MeshBasicMaterial, Scene, Vector3 } from 'three';
 import { createThreeAssetManager } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
-import { CharacterView } from '../characters/character-view';
-import { loadRig } from '../characters/rig-loader';
-import { PLACEHOLDER_RIG } from '../characters/rigs';
+import { PlayerView } from '../characters/player-view';
+import { loadPlayerRigs } from '../characters/rig-loader';
 import { DustMotes } from '../engine/look/dust-motes';
 import { HeightFog } from '../engine/look/height-fog';
 import { FireLight, Flashlight, Moonlight, createFlashlightCookie } from '../engine/look/lights';
@@ -30,6 +30,7 @@ import { StatsOverlay } from '../engine/stats';
 import { PlayerInput } from '../input/player-input';
 import { DEFAULT_SETTINGS } from '../state/app-store';
 import { type LookdevShot, shotFromSearch, SHOTS } from './shots';
+import { addSkinLineup, skinLineupFromSearch } from './skin-lineup';
 import {
   createCampfire,
   createChihuahua,
@@ -122,8 +123,7 @@ export async function createLookdevWorld(
   const hollowman = { root: mergeStatic(hollowmanParts.root), eyes: hollowmanParts.eyes };
   scene.add(hollowman.root);
 
-  const rig = await loadRig(assets, PLACEHOLDER_RIG);
-  const player = new CharacterView(PLACEHOLDER_RIG, rig.source, rig.clips);
+  const player = new PlayerView(await loadPlayerRigs(assets));
   player.setAppearance(DEFAULT_SETTINGS.appearance);
   player.root.traverse((o) => {
     o.castShadow = true;
@@ -263,6 +263,12 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
     flashlight.on = s.flashlight;
     if (s.side) input.state.shoulder = s.side;
     controls.freeCamera = s.camera ?? null;
+  }
+  const skins = skinLineupFromSearch(location.search);
+  if (skins) {
+    // Lit by the fire or the moon alone.
+    flashlight.on = false;
+    controls.freeCamera = await addSkinLineup(world.scene, renderer.three, skins);
   }
 
   let panel: Awaited<ReturnType<typeof createTweakPanel>> | null = null;

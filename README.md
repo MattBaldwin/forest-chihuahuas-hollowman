@@ -55,8 +55,9 @@ warning comes back on the next visit), and **Settings → Content warning (18+)*
 Browser automation confirms it like a player (`acceptContentWarning` in `tests/e2e/support`).
 
 On the main menu, **Your name** sets how other players see you, and **Character** opens the
-character builder: pick a preset, set every appearance field (age band, build, height, skin
-tone, face, hair, facial hair, clothing and colours) on a turning 3D preview, or **Randomize**.
+character builder: choose a **Male** or **Female** body at the top, pick a preset, set every
+appearance field (age band, build, height, skin tone, face, hair, facial hair, clothing and
+colours) on a turning 3D preview, or **Randomize**. Every option works on either body.
 The look is saved in the browser (`localStorage`) and sent when you start single player or join
 a game. In a lobby, **Change character** opens the builder without leaving the game (allowed
 until the host starts). In single player the test bots wear the presets.
@@ -181,15 +182,16 @@ It works for single player too.
 Optimized assets live in `apps/client/public/assets/<bundle>/<kind>/<name>.<ext>` and are addressed
 by asset refs such as `models/lantern`. See [`assets-src/README.md`](assets-src/README.md).
 
-| Command                                     | What it does                                                           |
-| ------------------------------------------- | ---------------------------------------------------------------------- |
-| `pnpm assets:fetch`                         | Downloads third-party sources listed in `assets-src/sources.json`      |
-| `pnpm assets:optimize`                      | Meshopt + KTX2 compression from `assets-src/` into the client's assets |
-| `pnpm assets:check`                         | Fails if a shipped asset is missing from [`ASSETS.md`](ASSETS.md) (CI) |
-| `pnpm --filter @fch/client assets:manifest` | Regenerates the asset manifest after adding files                      |
-| `pnpm audio:fetch`                          | Downloads the recorded (CC0) source sounds, verified by SHA-256        |
-| `pnpm audio:build`                          | Processes them with ffmpeg into `assets/audio/` (Opus + AAC fallback)  |
-| `pnpm audio:listen`                         | Writes a listening page that plays every sound, with its credits       |
+| Command                                     | What it does                                                            |
+| ------------------------------------------- | ----------------------------------------------------------------------- |
+| `pnpm assets:fetch`                         | Downloads third-party sources listed in `assets-src/sources.json`       |
+| `pnpm assets:compose-players`               | Builds the male and female player bodies (shared hair) from the sources |
+| `pnpm assets:optimize`                      | Meshopt + KTX2 compression from `assets-src/` into the client's assets  |
+| `pnpm assets:check`                         | Fails if a shipped asset is missing from [`ASSETS.md`](ASSETS.md) (CI)  |
+| `pnpm --filter @fch/client assets:manifest` | Regenerates the asset manifest after adding files                       |
+| `pnpm audio:fetch`                          | Downloads the recorded (CC0) source sounds, verified by SHA-256         |
+| `pnpm audio:build`                          | Processes them with ffmpeg into `assets/audio/` (Opus + AAC fallback)   |
+| `pnpm audio:listen`                         | Writes a listening page that plays every sound, with its credits        |
 
 Sound is realistic and recorded, never synthesized or retro: see
 [`docs/design/audio-direction.md`](docs/design/audio-direction.md). The audio commands need ffmpeg

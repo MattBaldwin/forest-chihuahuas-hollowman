@@ -1,0 +1,30 @@
+# Visual quality bar
+
+**Owner decision (Matt, 2026-12-20):** every rendering must look **modern, not pixelated or "crusty old graphics"**. Nothing visual goes in front of the owner until it passes this bar. The art direction (`docs/design/art-direction.html`) says _what_ things look like; this page says _how well_ they must be rendered.
+
+"Stylized dark 3D" (bible Non-Negotiable 1) means a modern stylized horror look: considered shapes, real material detail, clean edges and good lighting. It does not mean low-poly, flat-coloured or aliased.
+
+## The bar
+
+Every change that adds or alters anything visible (models, materials, lighting, post-processing, UI, VFX) must meet all of these at the **Medium** preset and above:
+
+1. **Clean edges.** No stair-stepped or shimmering edges at 1080p. Antialiasing must actually be active in the final image. MSAA on the renderer has no effect behind the post-processing composer, so use composer multisampling and/or SMAA.
+2. **Native resolution.** Render at the display's pixel ratio (clamped per preset), not a reduced internal resolution on HiDPI screens. Drop below native only through dynamic resolution, when frame time misses the budget.
+3. **Real materials on hero surfaces.** Characters, chihuahuas, enemies, the Hollowman, near vegetation, the ground and camp structures use PBR materials (albedo + normal + roughness, plus metalness or AO where it helps). No flat, single-colour, untextured surfaces on anything the camera sees up close.
+4. **Smooth organic forms.** No visible faceting on heads, bodies, limbs, trunks or creature silhouettes at their normal viewing distance. Hair, foliage, twigs and fur use alpha-tested or alpha-to-coverage cards (or an equivalent), never solid blocks.
+5. **Sharp textures.** Mipmapped textures with anisotropic filtering, and enough texel density that close-ups don't blur or pixelate. Textures are compressed (e.g. KTX2/Basis) to stay within the asset and load budgets.
+6. **Clean lighting and post.** Soft shadow filtering with no acne, peter-panning or crawling. No colour banding (keep half-float targets). Film grain is subtle and resolution-aware: it must not read as noise or pixelation at 100%.
+7. **Within budget.** All of the above holds while meeting bible Non-Negotiables 9–11 (60 fps at 1080p on Medium on M1 / Iris Xe class, 30 fps on Low under heavy load, under 20 MB before first playable). Low may give up 1–6 where it must, but must still use at least FXAA/SMAA.
+
+## Review material
+
+Every PR with a visual change attaches captures that show the bar is met:
+
+- Captured with Playwright at `deviceScaleFactor: 2` and a viewport of at least 1600×900, with antialiasing on.
+- **Never crop a small region and scale it up.** Use a closer camera instead.
+- Clips at 1080p or above.
+- For changes to rendering quality, a before/after pair of the same view at 100% crop.
+
+## Gate
+
+The supervisor reviews every capture against this page before anything is shown to the owner, and sends back anything that fails with the specific items it misses. An issue with a visual change is not done until its captures pass.

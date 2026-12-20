@@ -1,6 +1,8 @@
+import type { CharacterStatsState, EquipmentChangeReason, EquipmentState } from './equipment';
 import type { ErrorCode } from './errors';
 import type { InputCommand } from './input';
 import type { Intent } from './intent';
+import type { InventoryChangeReason, InventoryState } from './inventory';
 import type { LobbyMessage } from './lobby';
 import type { EntityId, EntityState, WorldSnapshot } from './snapshot';
 import type { GameMode, Phase } from './constants';
@@ -72,11 +74,48 @@ export interface SimEventPayloads {
   PLAYER_RECONNECTED: { playerId: string; entityId: EntityId };
   ENTITY_DAMAGED: { entityId: EntityId; sourceId: EntityId | null; amount: number };
   PHASE_CHANGED: { from: Phase; to: Phase; day: number };
+  /**
+   * An entity's inventory changed; carries the whole new inventory (small, and self-healing).
+   * Private: `audience` is the owning player, so only they receive it.
+   */
+  INVENTORY_CHANGED: {
+    entityId: EntityId;
+    reason: InventoryChangeReason;
+    inventory: InventoryState;
+  };
+  /** One unit of an item was used (for effects and audio). */
+  ITEM_USED: { entityId: EntityId; itemId: string; consumed: boolean };
+  /** Items left an inventory and now lie in the world as entity `worldItemId`. */
+  ITEM_DROPPED: { entityId: EntityId; itemId: string; count: number; worldItemId: EntityId };
+  /**
+   * An entity's equipment changed; carries all of it and the resulting stats. Private:
+   * `audience` is the owning player. Items moved between inventory and equipment also produce
+   * an `INVENTORY_CHANGED` in the same tick.
+   */
+  EQUIPMENT_CHANGED: {
+    entityId: EntityId;
+    reason: EquipmentChangeReason;
+    equipment: EquipmentState;
+    stats: CharacterStatsState;
+  };
 }
 export type SimEventType = keyof SimEventPayloads;
 export type SimEvent = {
-  [K in SimEventType]: { type: K; tick: number } & SimEventPayloads[K];
+  [K in SimEventType]: {
+    type: K;
+    tick: number;
+    /**
+     * When set, only the player with this id may receive the event (private state such as their
+     * own inventory). Adapters deliver it to that player alone; see `eventsFor`.
+     */
+    audience?: string;
+  } & SimEventPayloads[K];
 }[SimEventType];
+
+/** The events one player may receive: public events, plus those addressed to them. */
+export function eventsFor(events: readonly SimEvent[], playerId: string): SimEvent[] {
+  return events.filter((e) => e.audience === undefined || e.audience === playerId);
+}
 
 export interface EventsMessage {
   type: 'EVENTS';

@@ -86,6 +86,49 @@ IDs are namespaced kebab-case, and the namespace is the content type: `item.cros
   `downedTreatment`). Presentation code calls `gorePolicyFor(content, ageBand)` and follows the
   result. It never branches on the age band itself.
 
+## Items
+
+`item` (`src/types/item.ts`) is everything players find, craft, carry and equip. Each definition
+has a name, description, `rarity`, `category`, optional gear `tier` (`IMPROVISED` → `RELIC`),
+`stackSize`, `weight` (kg per unit), `usableBy` (`PLAYER`, `CHIHUAHUA` or `BOTH`), optional
+`equipSlot`, `stats` (a partial record over `ITEM_STATS`), optional `use` (a list of effects,
+such as `{ kind: 'RESTORE', resource: 'STAMINA', amount: 35 }`) and an `asset`.
+
+```ts
+import ItemType from '../../types/item';
+export default ItemType.define({
+  id: 'item.stick',
+  name: 'Stick',
+  description: 'A stout branch. Better than bare hands, barely.',
+  rarity: 'NORMAL',
+  category: 'WEAPON',
+  tier: 'IMPROVISED',
+  stackSize: 10,
+  weight: 0.4,
+  usableBy: 'PLAYER',
+  equipSlot: 'MAIN_HAND',
+  stats: { DAMAGE: 5, ATTACK_SPEED: 1.2, REACH: 1.4 },
+  asset: 'models/items/stick',
+});
+```
+
+The `item` collection rule checks that equippable categories (`WEAPON`, `ARMOR`, `TRINKET`,
+`LIGHT`, `CHIHUAHUA_GEAR`) name a slot allowed by `CATEGORY_EQUIP_SLOTS`, that the slot belongs
+to the wearer in `usableBy`, and that every `CONSUMABLE` has a `use`. Inventory rules live in
+`@fch/sim` (see `docs/adr/0014-items-and-inventory.md`).
+
+Gear can also set `twoHanded: true` (main-hand items only: it takes the off hand too) and
+`modifiers`, a list of `{ stat, op, value }` changes to the wearer's stats while equipped
+(`op` is `ADD`, or `MULTIPLY` with 1.1 meaning +10%):
+
+```ts
+modifiers: [{ stat: 'MOVE_SPEED', op: 'MULTIPLY', value: 1.05 }],
+```
+
+How each item `stats` value reaches the wearer (summed like `ARMOR`, the highest like
+`LIGHT_RADIUS`, or from the main hand like `DAMAGE`) is a rule in `@fch/sim`, so new gear is data
+only (see `docs/adr/0017-equipment-and-stats.md`).
+
 ## Zones and enemy tables
 
 - `zone`: one per concentric ring around the camp (`ring` 1..N, `innerRadius`..`outerRadius`

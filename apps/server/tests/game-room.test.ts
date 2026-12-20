@@ -11,11 +11,13 @@ import {
   emptyInput,
   isValidGameCode,
   joinGamePath,
+  type EventsMessage,
   type GameErrorResponse,
   type InputCommand,
   type IntentResultMessage,
   type Intent,
   type JoinGameResponse,
+  type SimEvent,
   type LobbyMessage,
   type LobbyState,
   type SnapshotMessage,
@@ -313,6 +315,81 @@ describe('reconnection', () => {
     expect(sim.isPlayerConnected(id)).toBe(true);
   });
 
+  it('sends inventory changes only to their owner, and the full inventory on reload', async () => {
+    const { room: hostRoom, guest, sim, id } = await gameWithGuest();
+    const seen = (room: ClientRoom) => {
+      const events: SimEvent[] = [];
+      room.onMessage('EVENTS', (m: EventsMessage) => events.push(...m.events));
+      return events;
+    };
+    const hostSaw = seen(hostRoom);
+    const guestSaw = seen(guest.room);
+    sim.giveItem(id, 'item.wood', 4);
+    const isInventory = (e: SimEvent) => e.type === 'INVENTORY_CHANGED';
+    await expect.poll(() => guestSaw.filter(isInventory).length).toBe(1);
+    // The host keeps receiving its own snapshots and events, but never the guest's inventory.
+    const hostTick = sim.tick;
+    await expect.poll(() => sim.tick).toBeGreaterThan(hostTick + 2);
+    expect(hostSaw.filter(isInventory)).toEqual([]);
+
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    const room = await new Client(base).reconnect(token);
+    open.push(room);
+    const reloadSaw = seen(room);
+    await nextWelcome(room);
+    await expect
+      .poll(() => reloadSaw.find((e) => isInventory(e) && e.reason === 'SYNC'))
+      .toMatchObject({ audience: id, inventory: sim.getInventory(id) });
+  });
+
+  it('keeps equipment private, shows visible gear to all, and resyncs it on reload', async () => {
+    const { room: hostRoom, guest, sim, id } = await gameWithGuest();
+    const seen = (room: ClientRoom) => {
+      const events: SimEvent[] = [];
+      room.onMessage('EVENTS', (m: EventsMessage) => events.push(...m.events));
+      return events;
+    };
+    const hostSaw = seen(hostRoom);
+    const guestSaw = seen(guest.room);
+    let hostSnapshot: SnapshotMessage | undefined;
+    hostRoom.onMessage('SNAPSHOT', (m: SnapshotMessage) => (hostSnapshot = m));
+    sim.giveItem(id, 'item.torch', 1);
+    const torch = sim.getInventory(id)!.slots[0]!.instanceId;
+    guest.room.send('INTENT', {
+      type: 'INTENT',
+      requestId: 7,
+      intent: { type: 'EQUIP', itemInstanceId: torch, slot: 'OFF_HAND' },
+    });
+    const isEquipment = (e: SimEvent) => e.type === 'EQUIPMENT_CHANGED';
+    await expect
+      .poll(() => guestSaw.find((e) => isEquipment(e) && e.reason === 'EQUIPPED'))
+      .toMatchObject({ audience: id });
+    // The host sees the torch in the guest's hand, but not the guest's equipment or stats.
+    await expect
+      .poll(() => hostSnapshot?.entities[guest.welcome.entityId]?.player?.equipment)
+      .toEqual({ OFF_HAND: 'item.torch' });
+    expect(hostSaw.filter(isEquipment)).toEqual([]);
+
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    const room = await new Client(base).reconnect(token);
+    open.push(room);
+    const reloadSaw = seen(room);
+    await nextWelcome(room);
+    await expect
+      .poll(() => reloadSaw.find((e) => isEquipment(e) && e.reason === 'SYNC'))
+      .toMatchObject({
+        audience: id,
+        equipment: sim.getEquipment(id),
+        stats: sim.getStats(id),
+      });
+  });
+
   it("keeps the dropped player's seat, so the room stays full", async () => {
     const { code, guest, id, sim } = await gameWithGuest();
     for (let i = 2; i < MAX_PLAYERS; i++) {
@@ -499,6 +576,33 @@ describe('GameRoom messages', () => {
     expect(lookOf()?.ageBand).toBe('TEEN');
   });
 
+  it('routes in-game inventory intents to the sim, which decides the outcome', async () => {
+    const { code, room } = await host();
+    // Before the game starts there is no sim inventory to act on.
+    const early = intent(room, { type: 'USE_ITEM', itemInstanceId: 1 });
+    expect(await resultOf(room, early)).toMatchObject({ ok: false, reason: 'UNSUPPORTED_INTENT' });
+
+    await startGame(code, room);
+    const sim = serverRoom(code).game;
+    const playerId = room.sessionId;
+    sim.giveItem(playerId, 'item.wood', 5);
+    const stack = sim.getInventory(playerId)!.slots[0]!;
+    const changed = new Promise<EventsMessage>((resolve) =>
+      room.onMessage('EVENTS', (m: EventsMessage) => {
+        if (m.events.some((e) => e.type === 'INVENTORY_CHANGED' && e.reason === 'MOVED')) {
+          resolve(m);
+        }
+      }),
+    );
+    const move = intent(room, { type: 'MOVE_ITEM', itemInstanceId: stack.instanceId, toSlot: 2 });
+    expect(await resultOf(room, move)).toMatchObject({ ok: true });
+    expect(sim.getInventory(playerId)!.slots[2]).toEqual(stack);
+    await changed;
+
+    const bad = intent(room, { type: 'DROP_ITEM', itemInstanceId: stack.instanceId, count: 9 });
+    expect(await resultOf(room, bad)).toMatchObject({ ok: false, reason: 'INVALID_COUNT' });
+  });
+
   it('answers every intent so clients never hang', async () => {
     const { room } = await host();
     const result = new Promise<IntentResultMessage>((resolve) =>
@@ -506,5 +610,14 @@ describe('GameRoom messages', () => {
     );
     room.send('INTENT', { type: 'INTENT', requestId: 7, intent: { type: 'CHAT', text: 'hi' } });
     expect(await result).toMatchObject({ requestId: 7, ok: false, reason: 'UNSUPPORTED_INTENT' });
+  });
+
+  it('answers intents whose type is a prototype key, in game too', async () => {
+    const { code, room } = await host();
+    await startGame(code, room);
+    for (const type of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
+      const id = intent(room, { type } as unknown as Intent);
+      expect(await resultOf(room, id)).toMatchObject({ ok: false, reason: 'UNSUPPORTED_INTENT' });
+    }
   });
 });

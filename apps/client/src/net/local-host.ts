@@ -3,10 +3,12 @@ import {
   PROTOCOL_VERSION,
   SERVER_TICK_HZ,
   TICK_MS,
+  eventsFor,
   fullSnapshotMessage,
   sanitizeInputBatch,
   type Appearance,
   type ClientMessage,
+  type IntentResultMessage,
   type ServerMessage,
 } from '@fch/protocol';
 import type { createSim as CreateSim, Sim, StaticWorldData } from '@fch/sim';
@@ -96,6 +98,10 @@ export class LocalGameHost {
       tick: sim.tick,
     });
     this.publish();
+    const sync = [sim.inventorySync(LOCAL_PLAYER_ID), sim.equipmentSync(LOCAL_PLAYER_ID)].filter(
+      (e) => e !== undefined,
+    );
+    if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
     if (autoTick) this.timer = setInterval(() => this.update(), TICK_MS / 2);
   }
@@ -124,13 +130,18 @@ export class LocalGameHost {
     if (message.type === 'INPUT') {
       for (const cmd of sanitizeInputBatch(message.commands)) sim.applyInput(LOCAL_PLAYER_ID, cmd);
     } else if (message.type === 'INTENT' && Number.isSafeInteger(message.requestId)) {
-      // No intent handlers in the sim yet; answer so the client never waits (as the room does).
-      this.send({
+      // In-game intents go to the sim; always answer, so the client never waits (as the room does).
+      const intent = message.intent as { type?: unknown } | null | undefined;
+      const outcome =
+        typeof intent?.type === 'string' ? sim.handleIntent(LOCAL_PLAYER_ID, message.intent) : null;
+      const result: IntentResultMessage = {
         type: 'INTENT_RESULT',
         requestId: message.requestId,
-        ok: false,
-        reason: 'UNSUPPORTED_INTENT',
-      });
+        ok: outcome?.ok ?? false,
+      };
+      if (!outcome) result.reason = 'UNSUPPORTED_INTENT';
+      else if (!outcome.ok) result.reason = outcome.reason;
+      this.send(result);
     }
   }
 
@@ -145,7 +156,8 @@ export class LocalGameHost {
     const sim = this.sim;
     if (!sim) return;
     this.send(fullSnapshotMessage(sim.snapshot(), sim.lastProcessedInput(LOCAL_PLAYER_ID)));
-    const events = sim.events.drain();
+    // Bots' private events (their inventories) are not the local player's to see.
+    const events = eventsFor(sim.events.drain(), LOCAL_PLAYER_ID);
     if (events.length > 0) this.send({ type: 'EVENTS', events });
   }
 }

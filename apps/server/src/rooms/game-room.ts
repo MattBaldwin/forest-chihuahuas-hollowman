@@ -4,9 +4,11 @@ import {
   PROTOCOL_VERSION,
   RECONNECT_WINDOW_MS,
   TICK_MS,
+  eventsFor,
   normalizeDisplayName,
   sanitizeAppearance,
   sanitizeInputBatch,
+  type EventsMessage,
   type Intent,
   type IntentResultMessage,
   type JoinGameOptions,
@@ -164,6 +166,13 @@ export class GameRoom extends Room {
     };
     client.send(welcome.type, welcome);
     this.sendSnapshot(client, sim.snapshot());
+    // A fresh client (join, reconnect, reload) needs its private inventory and equipment once.
+    const sync = [sim.inventorySync(client.sessionId), sim.equipmentSync(client.sessionId)].filter(
+      (e) => e !== undefined,
+    );
+    if (sync.length > 0) {
+      client.send('EVENTS', { type: 'EVENTS', events: sync } satisfies EventsMessage);
+    }
     const lobby: LobbyMessage = { type: 'LOBBY', lobby: this.lobby.state() };
     client.send(lobby.type, lobby);
   }
@@ -191,7 +200,17 @@ export class GameRoom extends Room {
     const snapshot = sim.snapshot();
     for (const client of this.clients) this.sendSnapshot(client, snapshot);
     const events = sim.events.drain();
-    if (events.length > 0) this.broadcast('EVENTS', { type: 'EVENTS', events });
+    if (events.length === 0) return;
+    if (events.every((e) => e.audience === undefined)) {
+      this.broadcast('EVENTS', { type: 'EVENTS', events } satisfies EventsMessage);
+      return;
+    }
+    // Some events are private (an inventory): each client gets only the ones it may see.
+    for (const client of this.clients) {
+      const mine = eventsFor(events, client.sessionId);
+      if (mine.length > 0)
+        client.send('EVENTS', { type: 'EVENTS', events: mine } satisfies EventsMessage);
+    }
   }
 
   private sendSnapshot(client: Client, snapshot: ReturnType<Sim['snapshot']>): void {
@@ -211,15 +230,16 @@ export class GameRoom extends Room {
 
   /**
    * Intents are always answered, so clients never hang on a request. Lobby intents go to the
-   * lobby rules; other intents have no handler in the sim yet (issues that add them route them
-   * to the sim here).
+   * lobby rules; in-game intents (inventory, ...) go to the sim, which decides the outcome.
    */
   private receiveIntent(client: Client, message: unknown): void {
     const m = message as { requestId?: unknown; intent?: unknown } | null;
     const requestId = m?.requestId;
     if (!Number.isSafeInteger(requestId)) return;
     const intent = asIntent(m?.intent);
-    const outcome = intent ? this.lobby.handleIntent(client.sessionId, intent) : null;
+    const outcome = intent
+      ? (this.lobby.handleIntent(client.sessionId, intent) ?? this.gameIntent(client, intent))
+      : null;
     const result: IntentResultMessage = {
       type: 'INTENT_RESULT',
       requestId: requestId as number,
@@ -232,6 +252,12 @@ export class GameRoom extends Room {
     }
     client.send(result.type, result);
     this.publishLobby();
+  }
+
+  /** In-game intents are decided by the sim (null: no handler, or the game has not started). */
+  private gameIntent(client: Client, intent: Intent) {
+    if (!this.sim || this.lobby.phase !== 'IN_GAME') return null;
+    return this.sim.handleIntent(client.sessionId, intent);
   }
 
   override onDispose(): void {

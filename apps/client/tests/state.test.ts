@@ -105,6 +105,15 @@ describe('settings storage', () => {
     expect(parseSettings('{"appearancePreset":"appearance-preset.gone"}').appearance).toEqual(
       DEFAULT_APPEARANCE,
     );
+    // A look saved before body frames: it was built on the masculine body, so it stays there
+    // even though the default preset is feminine. An invalid frame is treated the same way.
+    const { bodyFrame: _dropped, ...preFrames } = look;
+    for (const saved of [preFrames, { ...preFrames, bodyFrame: 'ROBOT' }]) {
+      const migrated = parseSettings(JSON.stringify({ appearance: saved, appearancePreset: null }));
+      expect(migrated.appearance.bodyFrame).toBe('MASCULINE');
+      expect(migrated.appearance.ageBand).toBe('ELDERLY');
+    }
+    expect(DEFAULT_SETTINGS.appearance.bodyFrame).toBe('FEMININE');
     // The default look is the default preset's.
     expect(DEFAULT_SETTINGS.appearance).toEqual(
       presetAppearance(DEFAULT_SETTINGS.appearancePreset),

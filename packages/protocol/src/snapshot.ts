@@ -1,5 +1,7 @@
 import type { Appearance } from './appearance';
 import type { Phase } from './constants';
+import type { VisibleEquipment } from './equipment';
+import type { WorldItemState } from './inventory';
 
 /**
  * World snapshots: the authoritative state the sim publishes each tick.
@@ -43,6 +45,11 @@ export interface PlayerState {
   appearance: Appearance;
   /** Current stamina (0..max), for the HUD. */
   stamina?: number;
+  /**
+   * Item ids in the visible equipment slots, for drawing them on the character. Omitted when
+   * nothing visible is equipped. Full equipment and stats are private (`EQUIPMENT_CHANGED`).
+   */
+  equipment?: VisibleEquipment;
 }
 
 export const MOVEMENT_MODES = ['IDLE', 'WALK', 'SPRINT', 'CROUCH', 'AIRBORNE'] as const;
@@ -53,6 +60,8 @@ export interface EntityState {
   transform?: TransformState;
   velocity?: VelocityState;
   player?: PlayerState;
+  /** Set on `ITEM` entities: what is lying there. */
+  item?: WorldItemState;
 }
 
 export interface WorldSnapshot {

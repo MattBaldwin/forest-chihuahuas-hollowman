@@ -1,5 +1,5 @@
 import { appearanceFields, readField } from '@fch/content';
-import { DEFAULT_APPEARANCE, sanitizeAppearance } from '@fch/protocol';
+import { BODY_FRAMES, DEFAULT_APPEARANCE, HAIR_STYLES, sanitizeAppearance } from '@fch/protocol';
 import { createRng } from '@fch/shared';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -43,6 +43,17 @@ describe('randomAppearance', () => {
         for (const v of values) expect(field.swatches).toContain(v);
       }
       if (field.kind === 'range') expect(values.size).toBeGreaterThan(1);
+    }
+  });
+
+  it('pairs either body frame with every hairstyle', () => {
+    const pairs = new Set<string>();
+    for (let i = 0; i < 400; i++) {
+      const look = randomAppearance(fields, createRng(`pair-${i}`), DEFAULT_APPEARANCE);
+      pairs.add(`${look.bodyFrame}/${look.hair.style}`);
+    }
+    for (const frame of BODY_FRAMES) {
+      for (const style of HAIR_STYLES) expect(pairs).toContain(`${frame}/${style}`);
     }
   });
 
@@ -93,6 +104,16 @@ describe('builder', () => {
       expect(html).toContain(`data-testid="builder-${field.key.replace('.', '-')}"`);
     }
     expect(html).toContain('<option value="TEEN" selected="">Teen (13–17)</option>');
+    // The Male / Female toggle sits at the top, above the presets.
+    expect(html.indexOf('data-testid="builder-bodyFrame"')).toBeLessThan(
+      html.indexOf('data-testid="builder-presets"'),
+    );
+    expect(html).toMatch(
+      /role="radio"[^>]*aria-checked="true"[^>]*data-testid="builder-bodyFrame-MASCULINE"[^>]*>Male</,
+    );
+    expect(html).toMatch(
+      /role="radio"[^>]*aria-checked="false"[^>]*data-testid="builder-bodyFrame-FEMININE"[^>]*>Female</,
+    );
     expect(html).toContain('data-testid="builder-randomize"');
     expect(html).toContain('data-testid="builder-done"');
   });
