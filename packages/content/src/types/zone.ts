@@ -69,6 +69,28 @@ export const ZoneTerrain = z.object({
 export type ZoneTerrain = z.infer<typeof ZoneTerrain>;
 
 /**
+ * What grows in a zone (bible → Zone rings, "Forest composition"): its tree species mix, and how
+ * dense the trees, rocks and undergrowth are. Densities are per hectare (100 m × 100 m).
+ */
+export const ZoneVegetation = z.object({
+  /** Trees per hectare. */
+  treeDensity: z.number().nonnegative(),
+  /** The species mix: relative weights of `tree-species`. */
+  trees: z.array(z.object({ species: ref('tree-species'), weight: Weight })).min(1),
+  /** Rocks per hectare. */
+  rockDensity: z.number().nonnegative(),
+  /** Undergrowth (ferns, shrubs, leaf drifts, fallen branches) per hectare. */
+  foliageDensity: z.number().nonnegative(),
+  /** Relative weights of `ground-cover` (rocks and undergrowth are drawn from their own class). */
+  groundCover: z.array(z.object({ cover: ref('ground-cover'), weight: Weight })).min(1),
+  /** How much of the floor is deep leaf litter, 0..1 (late autumn: high under hardwoods). */
+  leafLitter: z.number().min(0).max(1),
+  /** Colour of the fallen leaves. */
+  litterColor: HexColor,
+});
+export type ZoneVegetation = z.infer<typeof ZoneVegetation>;
+
+/**
  * How a zone's air looks at night (art direction → Zone rings and Lighting): each ring has its
  * own fog colour, and fog gets denser and the moon dimmer further from camp. The renderer blends
  * these across ring boundaries; they never affect game rules.
@@ -198,6 +220,10 @@ const ZoneType = defineContentType(
       water: HexColor,
     }),
     terrain: ZoneTerrain,
+    /** Optional: a zone without it gets no trees, rocks or undergrowth. */
+    vegetation: ZoneVegetation.optional(),
+    /** Points of interest per km² (at least three per ring). */
+    poiDensity: z.number().nonnegative().optional(),
     /** Fog, cloud and moonlight the renderer uses here. */
     atmosphere: ZoneAtmosphere,
   }),

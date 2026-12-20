@@ -30,6 +30,12 @@ import { ServerClock } from '../src/net/server-clock';
 import { TransportError, type ConnectionChange, type GameTransport } from '../src/net/transport';
 import { dispatchIntent, gameStore, resetGameState } from '../src/state/game-store';
 
+// These tests pick transports; they don't need the generated world. Generating it in full
+// (scatter, points of interest, landmarks since #26) takes seconds on a busy CI runner.
+vi.mock('../src/world', () => ({
+  worldForSeed: (seed: string) => ({ seed }),
+}));
+
 const ME = { displayName: 'Me', appearance: DEFAULT_APPEARANCE };
 
 function player(x: number, z = 0): EntityState {

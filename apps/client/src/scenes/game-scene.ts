@@ -22,6 +22,10 @@ import { TransportError } from '../net/transport';
 import type { MirrorChanges } from '../net/entity-mirror';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
 import { worldForSeed, zones } from '../world';
+import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
+import { gameContent } from '../content';
+import { createSitesView, type SitesView } from './flora/sites-view';
+import { createVegetationView, type VegetationView } from './flora/vegetation-view';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import type { ClientScene, SceneServices } from './types';
 
@@ -46,6 +50,8 @@ export function createGameScene({
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
   const views = new Map<EntityId, PlayerView>();
   let world: TerrainView | null = null;
+  let vegetation: VegetationView | null = null;
+  let sites: SitesView | null = null;
   let session: GameSession | null = null;
   let input: PlayerInput | null = null;
   let stopResize = () => {};
@@ -106,14 +112,34 @@ export function createGameScene({
       if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
 
       const zoneDefs = zones();
-      const terrain = createTerrainView(worldData, zoneDefs);
+      const terrain = createTerrainView(worldData, zoneDefs, renderer.three);
       world = terrain;
       terrain.root.traverse((o) => {
         o.receiveShadow = true;
         o.castShadow = o.name === 'deadfall';
       });
       scene.add(terrain.root);
-      camera.setCollidables(terrain.collidables);
+      // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
+      const content = gameContent();
+      vegetation = createVegetationView({
+        trees: worldData.trees,
+        cover: worldData.cover,
+        species: content.all(TreeSpeciesType),
+        groundCover: content.all(GroundCoverType),
+        drawDistance: quality.drawDistance,
+        renderer: renderer.three,
+        shadows: quality.shadows,
+      });
+      scene.add(vegetation.root);
+      sites = createSitesView({
+        pois: worldData.pois,
+        landmarks: worldData.landmarks,
+        parts: content.all(PoiPartType),
+        landmarkDefs: content.all(LandmarkType),
+        material: vegetation.materials.stone,
+      });
+      scene.add(sites.root);
+      camera.setCollidables([...terrain.collidables, ...sites.collidables]);
 
       // Fog, moonlight, sky and post, tuned by the zone the player stands in (#27).
       const rings = new RingMap(worldData.seed, worldData.zones);
@@ -188,6 +214,8 @@ export function createGameScene({
           camera.update({ focus: t, yaw: look.yaw, pitch: look.pitch, aiming, side: shoulder }, dt);
         }
       }
+      const eye = camera.camera.position;
+      vegetation?.update({ x: eye.x, z: eye.z });
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (atmosphere) {
         atmosphere.update(dt, focus ?? { x: 0, z: 0 }, camera.camera.position);
@@ -212,6 +240,10 @@ export function createGameScene({
       rigs = null;
       world?.dispose();
       world = null;
+      sites?.dispose();
+      sites = null;
+      vegetation?.dispose();
+      vegetation = null;
       atmosphere?.dispose();
       atmosphere = null;
       renderer.setDynamicScale(1);

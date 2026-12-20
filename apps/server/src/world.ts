@@ -1,12 +1,17 @@
-import { ZoneType, loadGameContent } from '@fch/content';
+import { loadGameContent, worldContent, type WorldContent } from '@fch/content';
 import { generateWorld, type WorldData, type ZoneSpec } from '@fch/worldgen';
 
-let zones: ZoneSpec[] | null = null;
+let content: WorldContent | null = null;
+
+/** Everything worldgen reads (zones, trees, ground cover, sites), validated once per process. */
+export function worldgenContent(): WorldContent {
+  content ??= worldContent(loadGameContent());
+  return content;
+}
 
 /** The zone content, validated once per process. */
 export function zoneContent(): ZoneSpec[] {
-  zones ??= loadGameContent().all(ZoneType);
-  return zones;
+  return worldgenContent().zones;
 }
 
 /**
@@ -14,5 +19,5 @@ export function zoneContent(): ZoneSpec[] {
  * WELCOME (worldgen is bit-identical across engines), so it is never sent over the network.
  */
 export function roomWorld(seed: string): WorldData {
-  return generateWorld({ seed, zones: zoneContent() });
+  return generateWorld({ seed, ...worldgenContent() });
 }

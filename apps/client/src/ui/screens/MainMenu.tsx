@@ -6,6 +6,7 @@ import {
 } from '@fch/protocol';
 import { useState, type FormEvent } from 'react';
 import { QUALITY_LEVELS, type QualityLevel } from '../../engine/quality';
+import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { presetOptions, profileParams } from './profile';
@@ -20,6 +21,8 @@ export function MainMenu() {
   const setNotice = useApp((s) => s.setNotice);
   const settings = useApp((s) => s.settings);
   const updateSettings = useApp((s) => s.updateSettings);
+  // No game server in this build (the Pages preview, #163): Host and Join explain why.
+  const online = multiplayerAvailable();
   const lookName = settings.appearancePreset
     ? presetOptions().find((p) => p.id === settings.appearancePreset)?.name
     : 'Custom';
@@ -70,7 +73,9 @@ export function MainMenu() {
         <button
           className="btn"
           data-testid="menu-host"
-          onClick={() => goTo('LOBBY', profileParams(settings))}
+          onClick={() =>
+            online ? goTo('LOBBY', profileParams(settings)) : setNotice(MULTIPLAYER_UNAVAILABLE)
+          }
         >
           Host Game
         </button>
@@ -78,7 +83,11 @@ export function MainMenu() {
           className="btn"
           data-testid="menu-join"
           aria-expanded={panel === 'JOIN'}
-          onClick={() => setPanel(panel === 'JOIN' ? 'NONE' : 'JOIN')}
+          onClick={() =>
+            online
+              ? setPanel(panel === 'JOIN' ? 'NONE' : 'JOIN')
+              : setNotice(MULTIPLAYER_UNAVAILABLE)
+          }
         >
           Join Game
         </button>
