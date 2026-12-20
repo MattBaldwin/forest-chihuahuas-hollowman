@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
-import { hostGame, openPlayer, playersInWorld } from '../support/players';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { dumpDiagnostics, resetDiagnostics } from '../support/diagnostics';
+import { hostGame, launchPlayerBrowser, openPlayer, playersInWorld } from '../support/players';
 
 /**
  * #159: the two-client game at 150 ms round trip, with jitter and loss on the wire below the
@@ -151,53 +152,66 @@ function reconnecting(page: Page): Promise<boolean | null> {
   );
 }
 
+/** Players' pages and extra browsers, closed after the test (a page left rendering slows others). */
+const pages: Page[] = [];
+const browsers: Browser[] = [];
+test.beforeEach(() => resetDiagnostics());
+// eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern before testInfo
+test.afterEach(async ({}, testInfo) => {
+  await dumpDiagnostics(testInfo, { timing: true });
+  await Promise.all(pages.splice(0).map((page) => page.context().close()));
+  await Promise.all(browsers.splice(0).map((b) => b.close()));
+});
+
 test('two players at 150 ms with a lossy wire: movement converges, also after a reconnect', async ({
   browser,
+  browserName,
+  playwright,
+  launchOptions,
 }) => {
   test.setTimeout(120_000); // two rendering pages on a software GPU, plus a reconnect
   const ana = await openPlayer(browser, 'Ana', `/${NET}`);
-  const pages = [ana];
-  try {
-    const code = await hostGame(ana);
-    const bo = await openPlayer(browser, 'Bo', `/join/${code}${NET}`);
-    pages.push(bo);
-    await bo.getByTestId('join-submit').click();
-    await expect(bo.getByTestId('lobby-player')).toHaveCount(2);
-    await bo.getByTestId('lobby-ready').click();
-    await expect(ana.getByTestId('lobby-start')).toBeEnabled();
-    await ana.getByTestId('lobby-start').click();
-    for (const page of [ana, bo]) {
-      await expect(page.getByTestId('game-hud')).toBeVisible();
-      await expect.poll(() => playersInWorld(page)).toEqual(['Ana', 'Bo']);
-    }
-
-    // Bo walks; Ana's view of Bo catches up with where Bo is.
-    const start = await positionOf(bo, 'Bo');
-    expect(start).not.toBeNull();
-    await walk(bo, 2000);
-    await logged('walk', pages, () =>
-      expect.poll(() => distanceFrom(bo, 'Bo', start!)).toBeGreaterThan(1),
-    );
-    await converges(bo, ana, 'Bo', pages);
-    // And Bo sees Ana where Ana is.
-    await converges(ana, bo, 'Ana', pages);
-
-    // Bo's connection drops and comes back: a new keyframe and roster, then the same game.
-    await bo.context().setOffline(true);
-    await expect.poll(() => reconnecting(bo)).toBe(true);
-    await bo.waitForTimeout(1500);
-    await bo.context().setOffline(false);
-    await expect.poll(() => reconnecting(bo), { timeout: 20_000 }).toBe(false);
-    await expect.poll(() => playersInWorld(bo)).toEqual(['Ana', 'Bo']);
-
-    const before = await positionOf(bo, 'Bo');
-    await walk(bo, 2000);
-    await logged('walk after reconnect', pages, () =>
-      expect.poll(() => distanceFrom(bo, 'Bo', before!)).toBeGreaterThan(1),
-    );
-    await converges(bo, ana, 'Bo', pages);
-    await converges(ana, bo, 'Ana', pages);
-  } finally {
-    await Promise.all(pages.map((page) => page.context().close()));
+  pages.push(ana);
+  const code = await hostGame(ana);
+  // A browser of Bo's own, so the two games do not share one GPU process (ADR 0028).
+  const boBrowser = await launchPlayerBrowser({ playwright, browserName, launchOptions });
+  browsers.push(boBrowser);
+  const bo = await openPlayer(boBrowser, 'Bo', `/join/${code}${NET}`);
+  pages.push(bo);
+  await bo.getByTestId('join-submit').click();
+  await expect(bo.getByTestId('lobby-player')).toHaveCount(2);
+  await bo.getByTestId('lobby-ready').click();
+  await expect(ana.getByTestId('lobby-start')).toBeEnabled();
+  await ana.getByTestId('lobby-start').click();
+  for (const page of [ana, bo]) {
+    await expect(page.getByTestId('game-hud')).toBeVisible();
+    await expect.poll(() => playersInWorld(page)).toEqual(['Ana', 'Bo']);
   }
+
+  // Bo walks; Ana's view of Bo catches up with where Bo is.
+  const start = await positionOf(bo, 'Bo');
+  expect(start).not.toBeNull();
+  await walk(bo, 2000);
+  await logged('walk', pages, () =>
+    expect.poll(() => distanceFrom(bo, 'Bo', start!)).toBeGreaterThan(1),
+  );
+  await converges(bo, ana, 'Bo', pages);
+  // And Bo sees Ana where Ana is.
+  await converges(ana, bo, 'Ana', pages);
+
+  // Bo's connection drops and comes back: a new keyframe and roster, then the same game.
+  await bo.context().setOffline(true);
+  await expect.poll(() => reconnecting(bo)).toBe(true);
+  await bo.waitForTimeout(1500);
+  await bo.context().setOffline(false);
+  await expect.poll(() => reconnecting(bo), { timeout: 20_000 }).toBe(false);
+  await expect.poll(() => playersInWorld(bo)).toEqual(['Ana', 'Bo']);
+
+  const before = await positionOf(bo, 'Bo');
+  await walk(bo, 2000);
+  await logged('walk after reconnect', pages, () =>
+    expect.poll(() => distanceFrom(bo, 'Bo', before!)).toBeGreaterThan(1),
+  );
+  await converges(bo, ana, 'Bo', pages);
+  await converges(ana, bo, 'Ana', pages);
 });
