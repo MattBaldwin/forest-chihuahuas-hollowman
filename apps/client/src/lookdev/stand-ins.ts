@@ -14,15 +14,11 @@ import {
   DoubleSide,
   Float32BufferAttribute,
   Group,
-  InstancedMesh,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
-  Quaternion,
   SphereGeometry,
-  Vector3,
 } from 'three';
 import { PALETTE } from '../engine/palette';
 
@@ -61,6 +57,8 @@ export function createGround(size = 180): Mesh {
   const colors: number[] = [];
   const moss = new Color('#1b211c');
   const needles = new Color('#211c17');
+  // Late autumn: thick drifts of fallen leaves over the moss (Campground Edge litter).
+  const leaves = new Color('#4a3322');
   const mud = new Color('#141311');
   const c = new Color();
   const rng = createRng('ground');
@@ -70,6 +68,11 @@ export function createGround(size = 180): Mesh {
     const y = groundHeight(x, z);
     pos.setY(i, y);
     c.copy(moss).lerp(needles, rng.float(0, 1) * 0.6);
+    const drift =
+      0.5 +
+      0.25 * Math.sin(x * 0.37 + Math.sin(z * 0.21) * 2) +
+      0.25 * Math.sin(z * 0.43 - x * 0.12);
+    c.lerp(leaves, Math.min(0.85, drift * 0.9 + rng.float(-0.1, 0.1)));
     if (y < STREAM_LEVEL + 0.15) c.lerp(mud, 0.8);
     colors.push(c.r, c.g, c.b);
   }
@@ -238,50 +241,7 @@ function scatter(
   return out;
 }
 
-const inStream = (x: number, z: number) => Math.abs(x - (11 + Math.sin(z * 0.08) * 3)) < 4;
-
-/** Instanced pines in a near and a far layer (far pines are larger and colder). */
-export function createPines(): { root: Group; near: InstancedMesh[]; far: InstancedMesh[] } {
-  const root = new Group();
-  const rng = createRng('pines');
-  const make = (n: number, rMin: number, rMax: number, color: string, scale: number) => {
-    const spots = scatter(rng, n, rMin, rMax, inStream);
-    const trunk = new InstancedMesh(
-      new CylinderGeometry(0.12, 0.28, 1, 6),
-      new MeshStandardMaterial({ color: '#17120e', roughness: 1 }),
-      spots.length,
-    );
-    const canopy = new InstancedMesh(
-      new ConeGeometry(1, 1, 7),
-      new MeshStandardMaterial({ color, roughness: 1 }),
-      spots.length * 3,
-    );
-    const m = new Matrix4();
-    const q = new Quaternion();
-    const up = new Vector3(0, 1, 0);
-    spots.forEach((p, i) => {
-      const s = p.s * scale;
-      const y = groundHeight(p.x, p.z);
-      q.setFromAxisAngle(up, p.rot);
-      m.compose(new Vector3(p.x, y + 1.5 * s, p.z), q, new Vector3(s, 3 * s, s));
-      trunk.setMatrixAt(i, m);
-      for (let k = 0; k < 3; k++) {
-        const w = (2.2 - k * 0.55) * s;
-        const h = (3.2 - k * 0.5) * s;
-        m.compose(new Vector3(p.x, y + (2.2 + k * 1.9) * s + h / 2, p.z), q, new Vector3(w, h, w));
-        canopy.setMatrixAt(i * 3 + k, m);
-      }
-    });
-    shadowed(trunk);
-    shadowed(canopy);
-    root.add(trunk, canopy);
-    return [trunk, canopy];
-  };
-  const near = make(90, 13, 34, PALETTE.pine, 1);
-  const far = make(170, 36, 80, PALETTE.farPine, 1.5);
-  for (const f of far) f.castShadow = false;
-  return { root, near, far };
-}
+export const inStream = (x: number, z: number) => Math.abs(x - (11 + Math.sin(z * 0.08) * 3)) < 4;
 
 /** Fallen logs, broken branches and stumps around the clearing. */
 export function createDeadfall(): Group {

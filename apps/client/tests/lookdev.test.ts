@@ -22,12 +22,13 @@ import {
   createDeadfall,
   createGround,
   createHollowman,
-  createPines,
   createStream,
   createTent,
   groundHeight,
+  inStream,
   STREAM_LEVEL,
 } from '../src/lookdev/stand-ins';
+import { createForest } from '../src/lookdev/stand-in-forest';
 
 function heightOf(o: Group): number {
   o.updateMatrixWorld(true);
@@ -51,9 +52,13 @@ describe('look-dev stand-ins', () => {
     const fire = createCampfire();
     expect(fire.flames).toHaveLength(3);
     expect(createTent().children.length).toBeGreaterThan(4);
-    const pines = createPines();
-    expect(pines.near[0]!.count).toBeGreaterThan(50);
-    expect(pines.far[0]!.count).toBeGreaterThan(pines.near[0]!.count);
+    const forest = createForest(groundHeight, inStream);
+    expect(forest.near.reduce((n, m) => n + m.count, 0)).toBeGreaterThan(50);
+    expect(forest.far.reduce((n, m) => n + m.count, 0)).toBeGreaterThan(50);
+    // The same mixed late-autumn forest as the game: conifers, bare hardwoods and snags.
+    expect(forest.kinds.CONIFER).toBeGreaterThan(20);
+    expect(forest.kinds.HARDWOOD).toBeGreaterThan(20);
+    expect(forest.kinds.SNAG).toBeGreaterThan(5);
     expect(createDeadfall().children.length).toBeGreaterThan(20);
   });
 
@@ -96,6 +101,7 @@ describe('shots', () => {
       'hollowman',
       'flashlight',
       'hollowmanClose',
+      'forest',
     ]);
   });
 });

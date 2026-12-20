@@ -23,6 +23,12 @@ export const SHOTS = {
     flashlight: false,
     camera: { position: [-2.3, 2.2, -6.9], target: [-3.2, 1.95, -9.6] },
   },
+  /** The treeline around the camp: the mixed late-autumn forest (conifers, bare hardwoods, snags). */
+  forest: {
+    player: { x: 2.4, z: 1.2, yaw: 1.1, pitch: -0.05 },
+    flashlight: false,
+    camera: { position: [3, 1.9, 7.5], target: [-6, 5.5, -28] },
+  },
 } as const satisfies Record<string, LookdevShot>;
 
 export type ShotName = keyof typeof SHOTS;

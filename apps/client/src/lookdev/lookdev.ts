@@ -39,12 +39,13 @@ import {
   createDeadfall,
   createGround,
   createHollowman,
-  createPines,
   createStream,
   createTent,
   glow,
   groundHeight,
+  inStream,
 } from './stand-ins';
+import { createForest, dressGround } from './stand-in-forest';
 import { createTweakPanel } from './tweak-panel';
 import { configureMoonShadow } from '../engine/look/atmosphere';
 import { moonShadowStrength } from '../engine/look/zone-atmosphere';
@@ -99,9 +100,13 @@ export async function createLookdevWorld(
   configureMoonShadow(moon, preset);
   moon.addTo(scene);
 
-  scene.add(createGround(), createStream(), mergeStatic(createDeadfall()));
-  const pines = createPines();
-  scene.add(pines.root);
+  scene.add(
+    dressGround(createGround(), 180, renderer.three),
+    createStream(),
+    mergeStatic(createDeadfall()),
+  );
+  const forest = createForest(groundHeight, inStream, renderer.three);
+  scene.add(forest.root);
   const tent = createTent();
   tent.position.set(-2.7, 0, 1.4);
   tent.rotation.y = 0.5;
