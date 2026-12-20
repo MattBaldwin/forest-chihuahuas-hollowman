@@ -75,6 +75,10 @@ export function createBarkMaterial(
     tile?: number;
     /** 0 = flat colour, 1 = the photo's full contrast. */
     detail?: number;
+    /** Exponent on the photo's detail: above 1 pushes the grooves toward black. */
+    contrast?: number;
+    /** Linear multiply on the albedo: the photo is pale grey, he is dark, damp, brown-black bark. */
+    tint?: readonly [number, number, number];
     /** Normal-map strength. */
     strength?: number;
     sheen?: number;
@@ -95,15 +99,17 @@ export function createBarkMaterial(
     roughness: 0.95,
     metalness: 0,
   });
-  const range = opts.roughness ?? [0.72, 1];
+  const range = opts.roughness ?? [0.5, 0.92];
   const uniforms = {
     barkAlbedo: { value: maps.albedo },
     barkNormal: { value: maps.normal },
     barkRough: { value: maps.roughness },
     barkTile: { value: opts.tile ?? 1.6 },
     barkDetail: { value: opts.detail ?? 1.3 },
+    barkContrast: { value: opts.contrast ?? 1.8 },
+    barkTint: { value: [...(opts.tint ?? [0.5, 0.4, 0.31])] },
     barkStrength: { value: opts.strength ?? 1.2 },
-    barkSheen: { value: opts.sheen ?? 0.12 },
+    barkSheen: { value: opts.sheen ?? 0.3 },
     barkRoughRange: { value: [range[0], range[1]] },
     barkKnee: { value: opts.knee ?? 0.012 },
     barkRolloff: { value: opts.rolloff ?? 0.32 },
@@ -144,6 +150,8 @@ uniform sampler2D barkNormal;
 uniform sampler2D barkRough;
 uniform float barkTile;
 uniform float barkDetail;
+uniform float barkContrast;
+uniform vec3 barkTint;
 uniform float barkStrength;
 uniform float barkSheen;
 uniform vec2 barkRoughRange;
@@ -163,11 +171,14 @@ vec3 barkP = vBarkRest * barkTile;
 vec2 barkUvX = barkP.zy;
 vec2 barkUvY = barkP.xz;
 vec2 barkUvZ = barkP.xy;
+// The bark's darkening tint and grooves are applied after the highlight roll-off (below), so the
+// roll-off only tames the beam and never squeezes the dark tint or the groove contrast.
+vec3 barkMul;
 {
   vec3 albedo = barkTriplanar(barkAlbedo, barkUvX, barkUvY, barkUvZ, barkW);
   vec3 mean = textureLod(barkAlbedo, vec2(0.5), 16.0).rgb;
-  vec3 detail = clamp(albedo / max(mean, vec3(1e-3)), 0.0, 3.0);
-  diffuseColor.rgb *= mix(vec3(1.0), detail, barkDetail);
+  vec3 detail = pow(clamp(albedo / max(mean, vec3(1e-3)), 0.0, 3.0), vec3(barkContrast));
+  barkMul = barkTint * mix(vec3(1.0), detail, barkDetail);
 }`,
       )
       .replace(
@@ -179,8 +190,8 @@ roughnessFactor = mix(barkRoughRange.x, barkRoughRange.y,
       .replace(
         '#include <lights_physical_fragment>',
         `#include <lights_physical_fragment>
-// Bark is dull: almost none of the 4% sheen of a smooth dielectric, so a flashlight finds dark
-// wood rather than a pale, dusty shine.
+// Damp bark: a faint wet sheen, well under the 4% of a smooth dielectric, so a flashlight
+// finds dark wood rather than a pale, dusty shine.
 material.specularColor *= barkSheen;
 material.specularF90 *= barkSheen;`,
       )
@@ -194,6 +205,7 @@ if (barkLum > barkKnee) {
   // would flatten every lit fragment to the same grey.
   outgoingLight *= barkKnee * pow(barkLum / barkKnee, barkRolloff) / barkLum;
 }
+outgoingLight *= barkMul;
 #include <opaque_fragment>`,
       )
       .replace(

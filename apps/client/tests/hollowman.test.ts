@@ -95,6 +95,7 @@ describe('PBR bark material (#137)', () => {
       'bumped = normalize(vBarkToView * rest)',
       'material.specularColor *= barkSheen',
       'barkKnee * pow(barkLum / barkKnee, barkRolloff)',
+      'outgoingLight *= barkMul',
     ])
       expect(shader.fragmentShader).toContain(marker);
     for (const u of ['barkAlbedo', 'barkNormal', 'barkRough'])
