@@ -1,4 +1,4 @@
-# ADR 0034: The day/night phase clock — a sim system on sim time, session presets as content, phase timing by event
+# ADR 0035: The day/night phase clock — a sim system on sim time, session presets as content, phase timing by event
 
 - Status: accepted
 - Date: 2026-12-20

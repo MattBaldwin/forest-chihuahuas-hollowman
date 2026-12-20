@@ -201,7 +201,7 @@ A game runs the loop **Day → Dusk → Night → Dawn → Day**. The sim keeps 
 shows the phase, the day and the time left ("Night 3 · 2:41 until dawn"). The sky, fog and light
 ease into each phase over a few seconds. Day is overcast and foggy; the night is dark. Phase
 lengths come from the session length the host picks in the lobby, and single player has its own,
-longer days (`packages/content/src/defs/session-preset/`, ADR 0034):
+longer days (`packages/content/src/defs/session-preset/`, ADR 0035):
 
 | Session       | Day    | Dusk    | Night   | Dawn | Days |
 | ------------- | ------ | ------- | ------- | ---- | ---- |
