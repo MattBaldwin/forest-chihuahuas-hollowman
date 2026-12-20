@@ -98,7 +98,7 @@ describe('personal inventory in the sim', () => {
   it('keeps the item when using it would do nothing', () => {
     const { sim, inv, idAt, act } = setup();
     sim.giveItem('p1', 'item.marshmallow', 1); // stamina is already full
-    sim.giveItem('p1', 'item.flashlight-battery', 1); // no light-charge pool on players yet
+    sim.giveItem('p1', 'item.flashlight-battery', 1); // the flashlight is already full
     sim.giveItem('p1', 'item.wood', 1); // not usable at all
     sim.events.drain();
     expect(act({ type: 'USE_ITEM', itemInstanceId: idAt(0) })).toEqual({
