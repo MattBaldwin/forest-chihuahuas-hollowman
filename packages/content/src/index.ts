@@ -30,6 +30,8 @@ export {
   ITEM_STATS,
   PLAYER_EQUIP_SLOTS,
   RESTORABLE_RESOURCES,
+  STAT_OPS,
+  StatModifier,
   USABLE_BY,
   checkItems,
   isPlayerEquipSlot,
@@ -42,6 +44,7 @@ export {
   type ItemUse,
   type PlayerEquipSlot,
   type RestorableResource,
+  type StatOp,
   type UsableBy,
   type UseEffect,
 } from './types/item';

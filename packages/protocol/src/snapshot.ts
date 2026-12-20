@@ -1,5 +1,6 @@
 import type { Appearance } from './appearance';
 import type { Phase } from './constants';
+import type { VisibleEquipment } from './equipment';
 import type { WorldItemState } from './inventory';
 
 /**
@@ -44,6 +45,11 @@ export interface PlayerState {
   appearance: Appearance;
   /** Current stamina (0..max), for the HUD. */
   stamina?: number;
+  /**
+   * Item ids in the visible equipment slots, for drawing them on the character. Omitted when
+   * nothing visible is equipped. Full equipment and stats are private (`EQUIPMENT_CHANGED`).
+   */
+  equipment?: VisibleEquipment;
 }
 
 export const MOVEMENT_MODES = ['IDLE', 'WALK', 'SPRINT', 'CROUCH', 'AIRBORNE'] as const;

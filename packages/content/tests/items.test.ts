@@ -102,6 +102,46 @@ describe('item content', () => {
     }
   });
 
+  it('defaults to no modifiers and one hand, and ships gear for every visible slot kind', () => {
+    const content = loadGameContent();
+    expect(content.require(ItemType, 'item.stick')).toMatchObject({
+      modifiers: [],
+      twoHanded: false,
+    });
+    expect(content.require(ItemType, 'item.splitting-maul').twoHanded).toBe(true);
+    const slots = new Set(content.all(ItemType).map((d) => d.equipSlot));
+    for (const slot of ['BODY', 'HANDS', 'FEET', 'MAIN_HAND', 'OFF_HAND', 'TRINKET']) {
+      expect(slots.has(slot as never), slot).toBe(true);
+    }
+  });
+
+  it('accepts stat modifiers and rejects malformed ones', () => {
+    const armor = { ...base, category: 'ARMOR', usableBy: 'PLAYER', equipSlot: 'FEET' } as const;
+    expect(
+      issuesFor([
+        {
+          ...armor,
+          id: 'item.ok',
+          modifiers: [
+            { stat: 'MOVE_SPEED', op: 'MULTIPLY', value: 1.1 },
+            { stat: 'STAMINA_MAX', op: 'ADD', value: 5 },
+          ],
+        },
+      ]),
+    ).toEqual([]);
+    for (const bad of [
+      { stat: 'LUCK', op: 'ADD', value: 1 },
+      { stat: 'ARMOR', op: 'DIVIDE', value: 2 },
+      { stat: 'ARMOR', op: 'ADD', value: Number.POSITIVE_INFINITY },
+    ]) {
+      const issues = issuesFor([{ ...armor, id: 'item.bad', modifiers: [bad] }]);
+      expect(
+        issues.some((i) => i.includes(' at modifiers')),
+        JSON.stringify(bad),
+      ).toBe(true);
+    }
+  });
+
   it('rejects a use with no effects or an unknown resource', () => {
     const issues = issuesFor([
       { ...base, id: 'item.x', category: 'CONSUMABLE', usableBy: 'PLAYER', use: { effects: [] } },
@@ -143,6 +183,16 @@ describe('checkItems', () => {
     expect(rule({ category: 'WEAPON', usableBy: 'BOTH', equipSlot: 'MAIN_HAND' })).toEqual([
       'MAIN_HAND is a PLAYER slot, so usableBy must be PLAYER',
     ]);
+  });
+
+  it('allows twoHanded only on main-hand items', () => {
+    expect(
+      rule({ category: 'WEAPON', usableBy: 'PLAYER', equipSlot: 'MAIN_HAND', twoHanded: true }),
+    ).toEqual([]);
+    expect(
+      rule({ category: 'WEAPON', usableBy: 'PLAYER', equipSlot: 'OFF_HAND', twoHanded: true }),
+    ).toEqual(['Only a MAIN_HAND item can be twoHanded (it also takes the off hand)']);
+    expect(rule({ category: 'RESOURCE', usableBy: 'BOTH', twoHanded: true })).toHaveLength(1);
   });
 
   it('requires a use on consumables', () => {
