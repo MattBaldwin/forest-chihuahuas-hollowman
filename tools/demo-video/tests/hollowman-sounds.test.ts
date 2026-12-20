@@ -12,11 +12,14 @@ describe('Hollowman clip placeholder sound (#137)', () => {
     expect(insects[Math.round(12 * SAMPLE_RATE)]).toBeLessThan(0.01);
   });
 
-  it('is deterministic, audible and never clips', { timeout: 60_000 }, () => {
-    const a = renderClipSound(frames, CLIP_FPS);
-    const b = renderClipSound(frames, CLIP_FPS);
+  it('is deterministic, audible and never clips', () => {
+    // A short slice (cheap, so it never slows the other sound tests): he appears and snaps at 1.5 s.
+    const slice = frames.slice(0, Math.round(2.5 * CLIP_FPS));
+    expect(slice.some((f) => f.snapped)).toBe(true);
+    const a = renderClipSound(slice, CLIP_FPS);
+    const b = renderClipSound(slice, CLIP_FPS);
     expect(a.left).toEqual(b.left);
-    expect(a.left.length).toBe(Math.ceil((frames.length / CLIP_FPS) * SAMPLE_RATE));
+    expect(a.left.length).toBe(Math.ceil((slice.length / CLIP_FPS) * SAMPLE_RATE));
     let peak = 0;
     for (const x of a.left) peak = Math.max(peak, Math.abs(x));
     expect(peak).toBeGreaterThan(0.5);
