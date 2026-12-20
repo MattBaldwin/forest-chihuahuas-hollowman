@@ -11,15 +11,20 @@
  * `?camera=x,y,z,tx,ty,tz` places a free camera.
  * `?demo=1` hands the scene to the demo director (#132) instead of the keyboard and mouse.
  * `?skins=fire|moon` adds the skin-tone lineup (#136) by the fire or in the moonlight.
+ * `?body=masculine|feminine` picks the player's body frame (default: the default appearance's).
  */
-import { Color, type Group, type MeshBasicMaterial, Scene, Vector3 } from 'three';
+import { BODY_FRAMES, type BodyFrame } from '@fch/protocol';
+import { Color, Group, type MeshBasicMaterial, Scene, Vector3 } from 'three';
 import { createThreeAssetManager } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
+import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import { loadPlayerRigs } from '../characters/rig-loader';
-import { DustMotes } from '../engine/look/dust-motes';
 import { HeightFog } from '../engine/look/height-fog';
-import { FireLight, Flashlight, Moonlight, createFlashlightCookie } from '../engine/look/lights';
+import { CampfireView } from '../engine/lighting/campfire-view';
+import { acquireCampfireMaps } from '../engine/lighting/campfire-maps';
+import { castPointShadows, SceneLighting } from '../engine/lighting/scene-lighting';
+import { Moonlight } from '../engine/look/lights';
 import type { cloneLook } from '../engine/look/look-settings';
 import { mergeStatic } from '../engine/look/merge-static';
 import { NightSky } from '../engine/look/night-sky';
@@ -31,17 +36,15 @@ import { Renderer } from '../engine/renderer';
 import { StatsOverlay } from '../engine/stats';
 import { PlayerInput } from '../input/player-input';
 import { DEFAULT_SETTINGS } from '../state/app-store';
-import { type LookdevShot, shotFromSearch, SHOTS } from './shots';
+import { type LookdevShot, orbitPoint, shotFromSearch, SHOTS } from './shots';
 import { addSkinLineup, skinLineupFromSearch } from './skin-lineup';
 import {
-  createCampfire,
   createChihuahua,
   createDeadfall,
   createGround,
   createHollowman,
   createStream,
   createTent,
-  glow,
   groundHeight,
   inStream,
 } from './stand-ins';
@@ -73,7 +76,10 @@ export interface LookdevWorld {
   readonly scene: Scene;
   readonly camera: ThirdPersonCamera;
   readonly post: PostPipeline;
-  readonly flashlight: Flashlight;
+  /** The player's held flashlight (`on` switches it). */
+  readonly flashlight: PlayerFlashlight;
+  /** Every local light (campfire, flashlights) under the preset's light budget. */
+  readonly lighting: SceneLighting;
   readonly look: ReturnType<typeof cloneLook>;
   readonly controls: LookdevControls;
   /** The Hollowman stand-in (merged) and his eye material. */
@@ -113,11 +119,15 @@ export async function createLookdevWorld(
   scene.add(mergeStatic(tent));
 
   const firePos = new Vector3(0, 0, 0);
-  const campfire = createCampfire();
-  scene.add(mergeStatic(campfire.root, new Set(campfire.flames)));
-  const fire = new FireLight('lookdev-fire', preset.shadowMapSize, preset.shadows);
-  fire.light.position.set(0, 0.7, 0);
-  scene.add(fire.light);
+  // The game's own campfire (#28), not a stand-in.
+  const campfire = new CampfireView('lookdev-fire', await acquireCampfireMaps(assets));
+  scene.add(campfire.root);
+  // Lights, beams and embers live in their own group, so the camera never collides with them.
+  const fx = new Group();
+  fx.name = 'lighting';
+  scene.add(fx);
+  const lighting = new SceneLighting(fx, { quality: preset, groundAt: groundHeight });
+  const fire = lighting.addFire({ x: 0, y: 0.7, z: 0 }, look.fire.radius);
 
   const chihuahuaParts = createChihuahua();
   chihuahuaParts.root.position.set(1.0, 0, 0.55);
@@ -134,28 +144,32 @@ export async function createLookdevWorld(
   scene.add(hollowman.root);
 
   const player = new PlayerView(await loadPlayerRigs(assets));
-  player.setAppearance(DEFAULT_SETTINGS.appearance);
+  player.setAppearance({
+    ...DEFAULT_SETTINGS.appearance,
+    bodyFrame: bodyFrameFromSearch(location.search) ?? DEFAULT_SETTINGS.appearance.bodyFrame,
+  });
   player.root.traverse((o) => {
     o.castShadow = true;
     o.receiveShadow = true;
   });
+  castPointShadows(player.root);
+  castPointShadows(hollowman.root);
   scene.add(player.root);
 
-  const flashlight = new Flashlight(createFlashlightCookie(), preset.shadowMapSize);
-  flashlight.addTo(scene);
-  const dust = new DustMotes();
-  scene.add(dust.points);
+  const flashlight = new PlayerFlashlight(lighting, true);
+  flashlight.attach(player.root); // before the fog, so the model's program is the fogged one
 
   fog.applyTo(scene);
 
   const camera = new ThirdPersonCamera(undefined, preset.drawDistance);
   camera.setCollidables([
-    ...scene.children.filter((o) => o !== player.root && o !== dust.points && o !== hollowman.root),
+    ...scene.children.filter((o) => o !== player.root && o !== fx && o !== hollowman.root),
   ]);
   // Added after the collidables so the camera never collides with the sky dome.
   const sky = new NightSky(preset.drawDistance * 0.9);
   scene.add(sky.mesh);
   const post = new PostPipeline(renderer.three, scene, camera.camera, preset);
+  lighting.warmUp(renderer.three, scene, camera.camera, post.sceneTarget);
   renderer.onResize((w, h) => {
     camera.setAspect(w / h);
     post.setSize(w, h);
@@ -173,6 +187,7 @@ export async function createLookdevWorld(
   // Count the whole frame (shadow maps, scene and post passes), not just the last pass.
   renderer.three.info.autoReset = false;
   let time = 0;
+  const aimDir = new Vector3();
   const frame = (dt: number, render = true) => {
     renderer.three.info.reset();
     time += dt;
@@ -200,30 +215,11 @@ export async function createLookdevWorld(
       camera.camera.lookAt(...controls.freeCamera.target);
     }
 
-    // Flashlight held at the right hand, pointing where the camera looks.
-    const fwd = new Vector3(
-      -Math.sin(aim.yaw) * Math.cos(aim.pitch),
-      Math.sin(aim.pitch),
-      -Math.cos(aim.yaw) * Math.cos(aim.pitch),
-    );
-    // Held out in front of the body so the character's own mesh never shadows the beam.
-    const hand = new Vector3(
-      pos.x + Math.cos(aim.yaw) * 0.35,
-      y + 1.2,
-      pos.z - Math.sin(aim.yaw) * 0.35,
-    ).addScaledVector(fwd, 0.75);
-    flashlight.light.position.copy(hand);
-    flashlight.light.target.position.copy(hand).addScaledVector(fwd, 10);
-    flashlight.update(look);
-    dust.update(flashlight.light, look.flashlight.dust, dt, time);
-
-    fire.update(look, time);
-    for (const [i, f] of campfire.flames.entries()) {
-      const k = fire.level;
-      f.scale.set(1, 0.85 + (k - 1) * (2 + i) + Math.sin(time * (7 + i * 3)) * 0.06, 1);
-      (f.material as MeshBasicMaterial).opacity = 0.75 + (k - 1);
-    }
-    campfire.embers.color.copy(glow(PALETTE.ember, look.fire.emberGlow * 0.35 * fire.level));
+    // The flashlight in the right hand, aimed where the camera looks.
+    flashlight.update(player.root, aimFromYawPitch(aim.yaw, aim.pitch, aimDir), aim.yaw, dt);
+    fire.radius = look.fire.radius;
+    lighting.update(look, time, camera.camera.position);
+    campfire.update(time, fire.level, renderer.three.getPixelRatio());
     sky.update(look, dt, camera.camera.position);
     moon.update(look, sky.moonCover);
     moon.follow(pos.x, pos.z);
@@ -244,12 +240,19 @@ export async function createLookdevWorld(
     camera,
     post,
     flashlight,
+    lighting,
     look,
     controls,
     hollowman,
     chihuahua,
     frame,
   };
+}
+
+/** `?body=masculine|feminine` (case-insensitive), or null. */
+export function bodyFrameFromSearch(search: string): BodyFrame | null {
+  const raw = new URLSearchParams(search).get('body')?.toUpperCase();
+  return (BODY_FRAMES as readonly string[]).includes(raw ?? '') ? (raw as BodyFrame) : null;
 }
 
 export async function startLookdev(container: HTMLElement): Promise<void> {
@@ -269,6 +272,7 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
   const { controls, flashlight, post, look, renderer } = world;
 
   const input = new PlayerInput(renderer.domElement, () => DEFAULT_SETTINGS);
+  let shotWalk = 0;
   if (shot) {
     const s: LookdevShot = SHOTS[shot];
     controls.pos.x = s.player.x;
@@ -277,6 +281,14 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
     flashlight.on = s.flashlight;
     if (s.side) input.state.shoulder = s.side;
     controls.freeCamera = s.camera ?? null;
+    if (s.orbit) {
+      const at = { ...s.player, y: groundHeight(s.player.x, s.player.z) };
+      controls.freeCamera = {
+        position: orbitPoint(at, s.orbit.position),
+        target: orbitPoint(at, s.orbit.target),
+      };
+    }
+    shotWalk = s.walk ?? 0;
   }
   const camera = freeCameraFromSearch(location.search);
   if (camera) controls.freeCamera = camera;
@@ -319,12 +331,61 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
       controls.pos.x += (-Math.sin(yaw) * my + Math.cos(yaw) * mx) * s;
       controls.pos.z += (-Math.cos(yaw) * my - Math.sin(yaw) * mx) * s;
     }
-    controls.speed = len > 0 ? WALK_SPEED : 0;
+    controls.speed = len > 0 ? WALK_SPEED : shotWalk;
     controls.aim = input.state.look;
     controls.aiming = input.state.aiming;
     controls.side = input.state.shoulder;
     frame(dt);
   });
   loop.start();
-  (globalThis as Record<string, unknown>).__lookdev = { ready: true, look };
+  (globalThis as Record<string, unknown>).__lookdev = {
+    ready: true,
+    look,
+    /**
+     * Step one frame by hand, for offline clips (`scripts/flashlight-clip.ts`): stops the real-time
+     * loop, places the player, sets its walk speed and aim, and renders exactly `dt` seconds.
+     */
+    step: (
+      dt: number,
+      drive: {
+        x: number;
+        z: number;
+        speed: number;
+        yaw: number;
+        pitch: number;
+        /** A camera in the player's frame (right, up, forward; see `orbitPoint`) at yaw `yaw`. */
+        orbit?: { position: readonly number[]; target: readonly number[]; yaw: number };
+      },
+    ) => {
+      loop.stop();
+      help.remove();
+      if (drive.orbit) {
+        const at = {
+          x: drive.x,
+          y: groundHeight(drive.x, drive.z),
+          z: drive.z,
+          yaw: drive.orbit.yaw,
+        };
+        const [px, py, pz] = drive.orbit.position as [number, number, number];
+        const [tx, ty, tz] = drive.orbit.target as [number, number, number];
+        controls.freeCamera = {
+          position: orbitPoint(at, [px, py, pz]),
+          target: orbitPoint(at, [tx, ty, tz]),
+        };
+      }
+      controls.pos.x = drive.x;
+      controls.pos.z = drive.z;
+      controls.speed = drive.speed;
+      input.state.look = { yaw: drive.yaw, pitch: drive.pitch };
+      controls.aim = input.state.look;
+      controls.aiming = false;
+      controls.side = input.state.shoulder;
+      frame(dt);
+    },
+    /** Whole-frame renderer counts, for the before/after numbers in lighting PRs. */
+    info: () => {
+      const { calls, triangles } = renderer.three.info.render;
+      return { calls, triangles, programs: renderer.three.info.programs?.length ?? 0 };
+    },
+  };
 }

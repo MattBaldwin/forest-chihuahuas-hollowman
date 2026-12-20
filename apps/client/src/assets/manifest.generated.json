@@ -227,6 +227,42 @@
       "bundle": "core",
       "kind": "gltf",
       "bytes": 378864
+    },
+    "textures/props/pine-bark-diff": {
+      "url": "/assets/core/textures/props/pine-bark-diff.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 62733
+    },
+    "textures/props/pine-bark-nor": {
+      "url": "/assets/core/textures/props/pine-bark-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 338872
+    },
+    "textures/props/pine-bark-rough": {
+      "url": "/assets/core/textures/props/pine-bark-rough.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 48309
+    },
+    "textures/props/rock-boulder-diff": {
+      "url": "/assets/core/textures/props/rock-boulder-diff.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 63561
+    },
+    "textures/props/rock-boulder-nor": {
+      "url": "/assets/core/textures/props/rock-boulder-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 287481
+    },
+    "textures/props/rock-boulder-rough": {
+      "url": "/assets/core/textures/props/rock-boulder-rough.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 56239
     }
   },
   "bundles": {
@@ -270,7 +306,13 @@
       "models/lantern",
       "models/player-animations",
       "models/player-female",
-      "models/player-male"
+      "models/player-male",
+      "textures/props/pine-bark-diff",
+      "textures/props/pine-bark-nor",
+      "textures/props/pine-bark-rough",
+      "textures/props/rock-boulder-diff",
+      "textures/props/rock-boulder-nor",
+      "textures/props/rock-boulder-rough"
     ]
   }
 }

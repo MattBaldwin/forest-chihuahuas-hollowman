@@ -6,18 +6,15 @@ import {
   Mesh,
   BoxGeometry,
   Scene,
-  SpotLight,
   Vector3,
   ShaderMaterial,
   ShaderChunk,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DustMotes } from '../src/engine/look/dust-motes';
 import { HeightFog } from '../src/engine/look/height-fog';
 import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
-import { SHOTS, shotFromSearch } from '../src/lookdev/shots';
+import { orbitPoint, SHOTS, shotFromSearch } from '../src/lookdev/shots';
 import {
-  createCampfire,
   createChihuahua,
   createDeadfall,
   createGround,
@@ -49,8 +46,6 @@ describe('look-dev stand-ins', () => {
   it('builds every scene element', () => {
     expect(createGround(20).geometry.attributes.color).toBeDefined();
     expect(createStream().position.y).toBe(STREAM_LEVEL);
-    const fire = createCampfire();
-    expect(fire.flames).toHaveLength(3);
     expect(createTent().children.length).toBeGreaterThan(4);
     const forest = createForest(groundHeight, inStream);
     expect(forest.near.reduce((n, m) => n + m.count, 0)).toBeGreaterThan(50);
@@ -102,7 +97,17 @@ describe('shots', () => {
       'flashlight',
       'hollowmanClose',
       'forest',
+      'heldClose',
+      'heldMid',
+      'beamSide',
+      'fireClose',
+      'heldWalk',
     ]);
+  });
+
+  it('places orbit cameras in the player frame (right, up, forward)', () => {
+    const at = { x: 1, y: 0.5, z: 2, yaw: 0 }; // facing -Z, right is +X
+    expect(orbitPoint(at, [2, 1, 3])).toEqual([3, 1.5, -1]);
   });
 });
 
@@ -142,32 +147,6 @@ describe('HeightFog', () => {
     for (const chunk of ['fog_vertex', 'fog_pars_vertex', 'fog_fragment', 'fog_pars_fragment']) {
       expect(ShaderChunk[chunk as keyof typeof ShaderChunk]).toBeTruthy();
     }
-  });
-});
-
-describe('DustMotes', () => {
-  it('keeps motes inside the beam and hides them when the light is off', () => {
-    const light = new SpotLight(0xffffff, 1, 20, 0.3);
-    light.position.set(0, 1, 0);
-    light.target.position.set(0, 1, -10);
-    const root = new Group();
-    root.add(light, light.target);
-    root.updateMatrixWorld(true);
-    const dust = new DustMotes(50);
-    for (let i = 0; i < 30; i++) dust.update(light, 1, 0.1, i * 0.1);
-    const pos = dust.points.geometry.attributes.position!;
-    for (let i = 0; i < pos.count; i++) {
-      const z = pos.getZ(i);
-      expect(z).toBeLessThanOrEqual(0.0001);
-      const r = Math.hypot(pos.getX(i), pos.getY(i) - 1);
-      expect(r).toBeLessThanOrEqual(Math.tan(0.3) * -z + 0.05);
-    }
-    dust.update(light, 0.5, 0.1, 4);
-    expect(dust.points.visible).toBe(true);
-    light.visible = false;
-    dust.update(light, 1, 0.1, 5);
-    expect(dust.points.visible).toBe(false);
-    dust.dispose();
   });
 });
 

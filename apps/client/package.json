@@ -15,6 +15,8 @@
     "lookdev:shots": "tsx scripts/lookdev-shots.ts",
     "atmosphere:shots": "tsx scripts/atmosphere-shots.ts",
     "body-frame-shots": "tsx scripts/body-frame-shots.ts",
+    "lighting:shots": "tsx scripts/lighting-shots.ts",
+    "flashlight:clip": "tsx scripts/flashlight-clip.ts",
     "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts"
   },
   "dependencies": {
