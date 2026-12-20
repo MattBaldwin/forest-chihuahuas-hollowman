@@ -49,10 +49,17 @@ async function say(page: Page, text: string): Promise<void> {
   await page.getByTestId('chat-input').press('Enter');
 }
 
+/** A finger on the centre of an element (a raw touch, as a player taps). */
+async function touch(page: Page, testId: string): Promise<void> {
+  const box = (await page.getByTestId(testId).boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
 /** Bo's touch flow: the ping button, a type, then a tap on the ground at (x, y) CSS px. */
 async function tapPing(page: Page, type: string, x: number, y: number): Promise<void> {
-  await page.getByTestId('open-ping').tap();
-  await page.getByTestId(`ping-type-${type}`).tap();
+  await touch(page, 'open-ping');
+  await page.getByTestId('ping-picker').waitFor();
+  await touch(page, `ping-type-${type}`);
   await page.getByTestId('ping-tap-catcher').waitFor();
   await page.touchscreen.tap(x, y);
   await page.getByTestId('ping-tap-catcher').waitFor({ state: 'detached' });
@@ -95,21 +102,23 @@ await ana.waitForTimeout(SETTLE_MS);
 
 // Bo marks danger off to the right, loot near on the left, and where to go straight ahead.
 const { width, height } = PHONE.viewport!;
-await tapPing(bo, 'ping-type.danger', width * 0.78, height * 0.56);
-await bo.waitForTimeout(1600); // past the ping rate limit's refill
+// Danger last: it has the shortest lifetime, and the 3200×1800 frame is slow to render.
 await tapPing(bo, 'ping-type.loot', width * 0.3, height * 0.72);
-await bo.waitForTimeout(1600);
+await bo.waitForTimeout(1600); // past the ping rate limit's refill
 await tapPing(bo, 'ping-type.go-here', width * 0.52, height * 0.5);
+await bo.waitForTimeout(1600);
+await tapPing(bo, 'ping-type.danger', width * 0.78, height * 0.56);
 await bo.waitForTimeout(1600); // past the markers' entrance pulse
 
 await shoot(ana, 'night-pings-desktop');
 await shoot(bo, 'night-pings-iphone13');
 
 // The in-game chat, open on both, over the night with the markers.
+await ana.keyboard.press('Enter'); // in game, Enter opens the chat
 await say(ana, 'Bo, what is that by the trees?');
 await ana.keyboard.press('Enter');
 await ana.getByTestId('chat-input').fill('Coming to the waypoint');
-await bo.getByTestId('open-chat').tap();
+await touch(bo, 'open-chat');
 await bo.getByTestId('chat-input').fill('Loot by the stump');
 await shoot(ana, 'night-chat-desktop');
 await shoot(bo, 'night-chat-iphone13');
@@ -120,10 +129,10 @@ await ana.keyboard.press('KeyG');
 await ana.getByTestId('ping-picker').waitFor();
 await shoot(ana, 'night-picker-desktop');
 await bo.getByTestId('chat-input').press('Escape');
-await bo.getByTestId('open-ping').tap();
+await touch(bo, 'open-ping');
 await bo.getByTestId('ping-picker').waitFor();
 await shoot(bo, 'night-picker-iphone13');
-await bo.getByTestId('ping-type-ping-type.danger').tap();
+await touch(bo, 'ping-type-ping-type.danger');
 await bo.getByTestId('ping-tap-catcher').waitFor();
 await shoot(bo, 'night-placing-iphone13');
 

@@ -1,5 +1,5 @@
 import { resolveText } from '@fch/content';
-import { useEffect, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { commsStore, setPicker, useComms } from '../../../comms/comms-store';
 import { pingTypes, placePing } from '../../../comms/ping-bridge';
 import { viewStore } from '../../../state/view-store';
@@ -75,13 +75,9 @@ export function PingOverlays() {
       {placing && (
         <>
           {/* Catches the tap that places the ping; the HUD stays above it. */}
-          <div
-            className={`ui-interactive ${styles.tapCatcher}`}
-            data-testid="ping-tap-catcher"
-            onPointerUp={(e) => {
-              const w = window.innerWidth;
-              const h = window.innerHeight;
-              placePing(placing.id, (e.clientX / w) * 2 - 1, 1 - (e.clientY / h) * 2);
+          <TapCatcher
+            onTap={(x, y) => {
+              placePing(placing.id, x, y);
               setPicker({ mode: 'CLOSED' });
             }}
           />
@@ -135,4 +131,32 @@ function usePingKeys(): void {
       setPicker({ mode: 'CLOSED' });
     };
   }, []);
+}
+
+/**
+ * A full-screen layer that reports one tap, in normalized device coordinates. Only a press that
+ * started on it counts: the end of the touch that chose the type (or the mouse events a touch
+ * browser sends after it) lands here as the layer appears, and must not place a ping. It places
+ * on the click, not the pointer-up, so the layer is still there to take that click: let through,
+ * it would reach the game canvas, which takes a click as a request for pointer lock.
+ */
+function TapCatcher({ onTap }: { onTap: (ndcX: number, ndcY: number) => void }) {
+  const pressed = useRef(false);
+  return (
+    <div
+      className={`ui-interactive ${styles.tapCatcher}`}
+      data-testid="ping-tap-catcher"
+      onPointerDown={() => {
+        pressed.current = true;
+      }}
+      onPointerCancel={() => {
+        pressed.current = false;
+      }}
+      onClick={(e) => {
+        if (!pressed.current) return;
+        pressed.current = false;
+        onTap((e.clientX / window.innerWidth) * 2 - 1, 1 - (e.clientY / window.innerHeight) * 2);
+      }}
+    />
+  );
 }
