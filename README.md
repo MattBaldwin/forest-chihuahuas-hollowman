@@ -65,7 +65,7 @@ The scene is excluded from production builds.
 
 `/lookdev?clip=hollowman` plays the Hollowman look-dev clip (#137): his stop-motion creep,
 head and eye tracking, and presence (fog, mist, a guttering fire). With ffmpeg installed,
-`pnpm --filter @fch/tools-demo-video hollowman-clip` renders it with placeholder sound, and
+`pnpm --filter @fch/tools-demo-video hollowman-clip` renders it with sound mixed from the recorded library, and
 writes the review stills and clip into `docs/screenshots/lookdev/`.
 
 ### Prototype demo video (dev only)

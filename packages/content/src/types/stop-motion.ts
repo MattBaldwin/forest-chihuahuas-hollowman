@@ -51,8 +51,11 @@ const StopMotionType = defineContentType(
     eyeTrackDeg: z.number().min(0).max(45),
     /** Fingers flexing at rest: each finger curls to a random amount (0..1) in jerks. */
     fingerFlex: Channel.extend({ amount: Range }),
-    /** Played on every travel jerk (placeholder until the recorded library from #138). */
-    snapSound: AssetRef.optional(),
+    /**
+     * Played together on every travel jerk, from the recorded library (#138), e.g. a branch snap
+     * and a wood creak.
+     */
+    snapSounds: z.array(AssetRef).default([]),
   }),
   {
     check: (defs: readonly { id: string; travel: { step: { max: number } } }[]) => {

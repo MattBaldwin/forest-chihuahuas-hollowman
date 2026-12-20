@@ -28,5 +28,5 @@ export default StopMotionType.define({
     snapSeconds: 0.05,
     amount: { min: 0.05, max: 0.85 },
   },
-  snapSound: 'audio/hollowman/bark-snap',
+  snapSounds: ['audio/creature/branch-snap', 'audio/creature/wood-creak'],
 });

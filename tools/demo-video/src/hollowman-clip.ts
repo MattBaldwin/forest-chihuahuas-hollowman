@@ -2,7 +2,8 @@
  * Render the Hollowman look-dev clip and review stills (#137):
  * `pnpm --filter @fch/tools-demo-video hollowman-clip`.
  *
- * 1. `audio`: the clip's placeholder sound, built from the same frames as the picture.
+ * 1. `audio`: the clip's sound, mixed from the recorded library (#138) to the same frames as
+ *    the picture (`hollowman-mix.ts`).
  * 2. `frames`: every frame from `/lookdev?clip=hollowman`, offline on a fixed 1/30 s step.
  * 3. `stills`: the three review screenshots into `docs/screenshots/lookdev/`.
  * 4. `encode`: H.264 + AAC into `out/hollowman-lookdev-clip.mp4`, and a copy for review at
@@ -23,10 +24,11 @@ import {
   CLIP_FRAMES,
   CLIP_SIZE,
   CLIP_STILLS,
+  clipContent,
   simulateClip,
 } from '../../../apps/client/src/lookdev/hollowman-clip/script';
 import { encodeWav } from './dsp';
-import { renderClipSound } from './hollowman-sounds';
+import { decodeWithFfmpeg, libraryFile, mixClipSound } from './hollowman-mix';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '../../..');
@@ -120,8 +122,15 @@ async function main(): Promise<void> {
   await mkdir(out, { recursive: true });
   const wav = join(out, 'sound.wav');
   if (steps.has('audio')) {
-    console.log('Synthesizing the placeholder sound…');
-    await writeFile(wav, encodeWav(renderClipSound(simulateClip(), CLIP_FPS)));
+    console.log('Mixing the sound from the recorded library…');
+    const content = clipContent();
+    const sound = mixClipSound(
+      simulateClip(content),
+      CLIP_FPS,
+      { snapSounds: content.motion.snapSounds, loopSound: content.presence.loopSound },
+      (ref) => decodeWithFfmpeg(libraryFile(repoRoot, ref), FFMPEG),
+    );
+    await writeFile(wav, encodeWav(sound));
   }
   if (steps.has('frames') || steps.has('stills')) {
     const client = await startClient();

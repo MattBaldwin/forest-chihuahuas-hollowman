@@ -13,5 +13,5 @@ export default PresenceType.define({
   fogRadius: 6,
   ambientSilence: 1,
   lightGutter: { depth: 0.45, hz: 1.6, band: 3 },
-  loopSound: 'audio/hollowman/breath-creak',
+  loopSound: 'audio/creature/hollowman-breathing',
 });

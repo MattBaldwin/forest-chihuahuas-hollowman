@@ -31,7 +31,7 @@ const PresenceType = defineContentType(
         hz: z.number().positive(),
         band: z.number().positive(),
       }),
-      /** A low loop (breathing, creaking) heard near the source. */
+      /** A low loop heard near the source (recorded library, #138), louder with strength. */
       loopSound: AssetRef.optional(),
     })
     .refine((p) => p.innerRadius < p.radius, {

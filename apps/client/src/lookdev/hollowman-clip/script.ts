@@ -159,8 +159,8 @@ export interface ClipFrame {
 }
 
 export interface ClipContent {
-  readonly motion: StopMotionConfig;
-  readonly presence: PresenceConfig;
+  readonly motion: StopMotionConfig & { readonly snapSounds: readonly string[] };
+  readonly presence: PresenceConfig & { readonly loopSound?: string };
 }
 
 export function clipContent(): ClipContent {
