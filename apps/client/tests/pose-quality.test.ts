@@ -3,7 +3,7 @@
  * flashlight raised, the soles stay on the ground and the arms, hands and flashlight stay out of
  * the torso and thighs. The models are skinned on the CPU in Node, a few frames a second.
  */
-import { type Object3D, type SkinnedMesh, Vector3 } from 'three';
+import { type Bone, type Object3D, type SkinnedMesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { BODY_FRAMES, type CombatAction } from '@fch/protocol';
 import { lowestPoint } from '../src/characters/body-ground';
@@ -119,6 +119,9 @@ const COMBAT: Record<string, { action: CombatAction; flinch?: boolean; gait?: Lo
   flinchWalking: { action: 'NONE', flinch: true, gait: GAITS.walk },
 };
 const ON_BODY = new Set(['dodge', 'defeated']);
+const LIMB_JOINTS = new Set(
+  ['LowerLeg', 'Foot', 'LowerArm', 'Hand'].flatMap((b) => [`${b}.L`, `${b}.R`]).concat('Head'),
+);
 
 function visibleSkins(root: Object3D): SkinnedMesh[] {
   const out: SkinnedMesh[] = [];
@@ -142,6 +145,16 @@ describe.each(BODY_FRAMES)('%s body in combat', (frame) => {
     for (let i = 0; i < SETTLE; i++) view.update(gait, DT);
     if (flinch) view.flinch();
     const skins = visibleSkins(view.root);
+    // Each limb joint's distance from its parent, standing: no clip may pull a limb off the body.
+    const bones: Bone[] = [];
+    view.root.traverse((o) => {
+      if ((o as Bone).isBone && LIMB_JOINTS.has(o.name)) bones.push(o as Bone);
+    });
+    const at = (b: Object3D) => b.getWorldPosition(new Vector3());
+    const length = (b: Bone) => at(b).distanceTo(at(b.parent!));
+    view.root.updateMatrixWorld(true);
+    const standing = bones.map(length);
+    let stretch = 0;
     let deepest = 0;
     let low = Infinity;
     let high = -Infinity;
@@ -149,11 +162,14 @@ describe.each(BODY_FRAMES)('%s body in combat', (frame) => {
     for (let i = 0; i < 26; i++) {
       view.update({ ...gait, action }, DT);
       deepest = Math.max(deepest, armPenetration(view.root, SKIN));
+      view.root.updateMatrixWorld(true);
+      bones.forEach((b, j) => (stretch = Math.max(stretch, Math.abs(length(b) - standing[j]!))));
       const gap = ON_BODY.has(name) ? lowestPoint(view.root, skins) : view.groundClearance();
       low = Math.min(low, gap);
       high = Math.max(high, gap);
     }
     expect(deepest, 'deepest clip').toBeLessThanOrEqual(MAX_PENETRATION);
+    expect(stretch, 'a bone pulled off its parent (m)').toBeLessThanOrEqual(0.01);
     expect(low, ON_BODY.has(name) ? 'lowest point' : 'lowest sole').toBeGreaterThanOrEqual(
       GROUND.below,
     );

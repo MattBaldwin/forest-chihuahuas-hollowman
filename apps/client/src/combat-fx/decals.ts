@@ -65,7 +65,9 @@ export class DecalPool {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = true;
-    this.mesh.renderOrder = 1;
+    // Lying on the ground, first in the see-through pass: before a faded body's depth twin
+    // (character-view.ts), so blood under a ghost still shows through it.
+    this.mesh.renderOrder = -2;
     this.mesh.count = options.capacity;
     for (let i = 0; i < options.capacity; i++) this.mesh.setMatrixAt(i, this.m.makeScale(0, 0, 0));
   }

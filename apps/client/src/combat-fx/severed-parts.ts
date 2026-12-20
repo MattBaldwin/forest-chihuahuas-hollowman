@@ -178,6 +178,7 @@ export function buildSeveredPiece(model: Object3D, bone: Bone): Group | null {
     }
     if (!under) return;
     const copy = new Mesh(mesh.geometry, mesh.material as Material | Material[]);
+    copy.name = mesh.name;
     copy.matrixAutoUpdate = false;
     copy.matrix.multiplyMatrices(toBone, mesh.matrixWorld);
     piece.add(copy);

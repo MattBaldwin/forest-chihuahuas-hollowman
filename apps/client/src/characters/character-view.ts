@@ -9,8 +9,10 @@ import {
   LoopRepeat,
   type Material,
   Mesh,
+  MeshBasicMaterial,
   type Object3D,
   PropertyBinding,
+  SkinnedMesh,
 } from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { deriveClip } from './crouch-clip';
@@ -43,6 +45,17 @@ import type { CharacterRig } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
 import type { Footprint } from '../engine/contact-shadows';
+
+/**
+ * Depth only, drawn just before a faded character's own surfaces (#40): only its nearest surface
+ * then blends, so overlapping layers (shoes over socks, a shirt over skin) do not stack into a
+ * solid patch, and a ghost does not show its own insides. It draws with the see-through pass,
+ * after everything solid, so it hides nothing that should show through the body. One shared
+ * material, one program.
+ */
+const DEPTH_ONLY = new MeshBasicMaterial({ colorWrite: false, transparent: true });
+/** Before the character's surfaces (0) and after ground decals (-2) in the see-through pass. */
+export const DEPTH_TWIN_ORDER = -1;
 
 /**
  * Clips for a rig, resolved once per loaded GLB and shared by every character
@@ -298,26 +311,68 @@ export class CharacterView {
     const crossed = o < 1 !== this.opacityNow < 1;
     this.opacityNow = o;
     this.model.visible = o > 0.001;
+    if (crossed) this.showDepthTwins(o < 1);
     this.model.traverse((node) => {
-      if (!(node instanceof Mesh)) return;
+      if (!(node instanceof Mesh) || node.userData.fchDepthTwin === true) return;
       const list = node.material as Material | Material[];
       for (const m of Array.isArray(list) ? list : [list]) {
         // The material's own look, kept the first time it fades (hair cards can be see-through).
         if (m.userData.fchOpacity === undefined) {
           m.userData.fchOpacity = m.opacity;
           m.userData.fchTransparent = m.transparent;
+          m.userData.fchAlphaTest = m.alphaTest;
         }
         if (crossed) {
           m.transparent = o < 1 || m.userData.fchTransparent === true;
           m.needsUpdate = true;
         }
-        m.opacity = o * ((m.userData.fchOpacity as number | undefined) ?? 1);
+        // Cut-out cards (hair shells) stack several layers deep, so they fade faster, and their
+        // cut moves with the fade so the strands keep their shape (the cut stays non-zero, so the
+        // program does not change).
+        const cut = (m.userData.fchAlphaTest as number | undefined) ?? 0;
+        if (cut > 0) m.alphaTest = cut * Math.max(o * o, 0.01);
+        m.opacity = (cut > 0 ? o * o : o) * ((m.userData.fchOpacity as number | undefined) ?? 1);
       }
     });
   }
 
   get opacity(): number {
     return this.opacityNow;
+  }
+
+  /** Depth-only twins of the opaque skinned parts, made the first time the character fades. */
+  private depthTwins: SkinnedMesh[] | null = null;
+
+  private showDepthTwins(on: boolean): void {
+    if (!this.depthTwins) {
+      if (!on) return;
+      const sources: SkinnedMesh[] = [];
+      this.model.traverse((node) => {
+        const mesh = node as SkinnedMesh;
+        if (!mesh.isSkinnedMesh || !mesh.visible || node.userData.fchDepthTwin === true) return;
+        const list = mesh.material as Material | Material[];
+        // See-through layers (brows, stubble) never hide what is under them.
+        if ((Array.isArray(list) ? list : [list]).some((m) => m.transparent)) return;
+        sources.push(mesh);
+      });
+      this.depthTwins = sources.map((mesh) => {
+        const twin = new SkinnedMesh(mesh.geometry, DEPTH_ONLY);
+        twin.userData.fchDepthTwin = true;
+        twin.name = `${mesh.name}_depth`;
+        twin.bindMode = mesh.bindMode;
+        twin.bind(mesh.skeleton, mesh.bindMatrix);
+        twin.position.copy(mesh.position);
+        twin.quaternion.copy(mesh.quaternion);
+        twin.scale.copy(mesh.scale);
+        twin.frustumCulled = mesh.frustumCulled;
+        twin.castShadow = false;
+        twin.receiveShadow = false;
+        twin.renderOrder = DEPTH_TWIN_ORDER;
+        mesh.parent?.add(twin);
+        return twin;
+      });
+    }
+    for (const twin of this.depthTwins) twin.visible = on;
   }
 
   /** Show a player's appearance (colours, face, modular parts, height and build). */

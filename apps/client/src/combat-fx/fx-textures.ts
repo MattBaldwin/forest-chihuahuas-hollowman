@@ -94,14 +94,18 @@ export function splatTextures(size = 256, seed = 40): SplatTextures {
   const rand = lcg(seed);
   const edge = valueNoise(size, 9, rand);
   const fine = valueNoise(size, 31, rand);
-  const drops: { x: number; y: number; r: number }[] = [];
-  for (let k = 0; k < 14; k++) {
+  // Satellite drops thrown outwards: streaks stretched along their flight, not round beads.
+  const drops: { x: number; y: number; r: number; cx: number; cy: number; len: number }[] = [];
+  for (let k = 0; k < 5; k++) {
     const angle = rand() * Math.PI * 2;
-    const dist = 0.22 + rand() * 0.22;
+    const dist = 0.24 + rand() * 0.16;
     drops.push({
       x: 0.5 + Math.cos(angle) * dist,
       y: 0.5 + Math.sin(angle) * dist,
-      r: 0.012 + rand() * 0.035,
+      r: 0.008 + rand() * 0.016,
+      cx: Math.cos(angle),
+      cy: Math.sin(angle),
+      len: 1.4 + rand() * 1.2,
     });
   }
   const height = new Float32Array(size * size);
@@ -112,12 +116,17 @@ export function splatTextures(size = 256, seed = 40): SplatTextures {
       const dx = u - 0.5;
       const dy = v - 0.5;
       const r = Math.sqrt(dx * dx + dy * dy);
-      // A pool whose edge wanders with the noise.
-      const rim = 0.2 + 0.09 * (edge(x, y) - 0.5) * 2 + 0.025 * (fine(x, y) - 0.5);
-      let h = 1 - smooth(rim - 0.03, rim, r);
+      // A pool whose edge wanders with the noise, lobed rather than round.
+      const lobes = 0.035 * Math.sin(Math.atan2(dy, dx) * 5 + edge(x, y) * 4);
+      const rim = 0.19 + 0.1 * (edge(x, y) - 0.5) * 2 + lobes + 0.02 * (fine(x, y) - 0.5);
+      let h = 1 - smooth(rim - 0.05, rim, r);
       for (const d of drops) {
-        const dd = Math.hypot(u - d.x, v - d.y);
-        h = Math.max(h, 1 - smooth(d.r * 0.6, d.r, dd));
+        // Distance in the drop's own frame: along its flight (stretched) and across it.
+        const ox = u - d.x;
+        const oy = v - d.y;
+        const along = (ox * d.cx + oy * d.cy) / d.len;
+        const across = -ox * d.cy + oy * d.cx;
+        h = Math.max(h, 0.8 * (1 - smooth(d.r * 0.4, d.r, Math.hypot(along, across))));
       }
       // Thicker in the middle, with fine ripples; fades to nothing at the outer edge of the tile.
       height[y * size + x] = h * (0.55 + 0.45 * (1 - smooth(0, rim, r))) * smooth(0.5, 0.44, r);
@@ -131,12 +140,12 @@ export function splatTextures(size = 256, seed = 40): SplatTextures {
     for (let x = 0; x < size; x++) {
       const h = at(x, y);
       const i = (y * size + x) * 4;
-      const shade = Math.round((0.72 + 0.28 * (1 - h)) * 255);
+      const shade = Math.round((0.6 + 0.25 * (1 - h)) * 255);
       albedo[i] = albedo[i + 1] = albedo[i + 2] = shade;
       albedo[i + 3] = Math.round(smooth(0.02, 0.2, h) * 255);
       // Normals from the height's slope: a meniscus at the rim, flat on top.
-      const sx = (at(x + 1, y) - at(x - 1, y)) * 3;
-      const sy = (at(x, y + 1) - at(x, y - 1)) * 3;
+      const sx = (at(x + 1, y) - at(x - 1, y)) * 1.4;
+      const sy = (at(x, y + 1) - at(x, y - 1)) * 1.4;
       const len = Math.sqrt(sx * sx + sy * sy + 1);
       normals[i] = Math.round((-sx / len) * 127.5 + 127.5);
       normals[i + 1] = Math.round((-sy / len) * 127.5 + 127.5);

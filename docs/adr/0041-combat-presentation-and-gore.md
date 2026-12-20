@@ -44,7 +44,10 @@ id?)` does the lookup, so no system names `gore-profile.flesh`.
    body to 22% opacity over 1.1 s after 0.5 s (a downed body stays faintly visible: it can be
    revived). `CUT_AWAY` fades the body and, for the local player, cuts the screen to a dark
    vignette for 1.4 s, then holds it at 55%. A fighter whose action leaves `DEFEATED` is
-   restored (unsevered, opaque).
+   restored (unsevered, opaque). A faded body draws depth-only twins of its solid skinned parts
+   just before its own surfaces in the see-through pass (after ground decals), so only its
+   nearest surface blends: overlapping layers (shoes, a shirt over skin) do not stack into
+   solid patches. Cut-out hair cards fade by opacity² with their alpha cut scaled to match.
 6. **Impact feel.** Hit-stop (35–110 ms, 120 ms on a parry) freezes both fighters' animation
    only; camera shake is felt only by a player who dealt or took the blow. Both scale with the
    share of health the blow took, and the **Camera shake and hit-stop** setting (Full, Reduced,
@@ -63,7 +66,11 @@ id?)` does the lookup, so no system names `gore-profile.flesh`.
 9. **A sparring ground for tests and review.** `?spar=1` (dev and e2e builds only, like
    `?kit=1`) spawns scripted sim combatants round the single player: a duelist, a target and an
    executioner standing over a `TEEN` test player. They are ordinary fighters with fixed buttons;
-   the sim decides every outcome. Enemies draw as a hollowed stand-in body until #44/#46.
+   the sim decides every outcome. Enemies draw as a hollowed stand-in body until #44/#46. The
+   duelist's blows are light (1 damage), so it tests a block without downing a reviewer. Review
+   captures (`pnpm --filter @fch/client combat:shots`) play the fight in a small window, then hold
+   one instant (`__FCH_HOLD__` stops frame time; the single-player authority is paused) while a
+   3200×1800 frame renders on the CPU rasterizer.
 
 ## Consequences
 

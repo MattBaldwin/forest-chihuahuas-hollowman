@@ -61,7 +61,8 @@ export function sparSpawns(player: Point & { yaw: number }, teen: Point | null):
       position: duelist,
       yaw: yawTowards(duelist, player),
       healthMax: 400,
-      stats: { DAMAGE: 3, REACH: 1.5 },
+      // Light blows (a scratch each), so a reviewer who never blocks is not downed by it.
+      stats: { DAMAGE: 1, REACH: 1.5 },
     },
     { role: 'TARGET', position: target, yaw: yawTowards(target, player), healthMax: 12 },
   ];

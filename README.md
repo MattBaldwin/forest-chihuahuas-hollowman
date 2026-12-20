@@ -167,7 +167,8 @@ reduced-motion preference turns shake off and shortens hit-stop.
 `?spar=1` (dev and e2e builds) replaces the roaming test bots with a sparring ground: a duelist
 ahead and to the left who attacks every few seconds (block it with **Q**), a target straight
 ahead that never fights back (**R** to hit it), and a teen test player downed by an executioner.
-See [ADR 0041](docs/adr/0041-combat-presentation-and-gore.md).
+With the dev server running, `pnpm --filter @fch/client combat:shots` captures it into
+`docs/screenshots/combat/`. See [ADR 0041](docs/adr/0041-combat-presentation-and-gore.md).
 
 ### Inventory and equipment
 

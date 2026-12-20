@@ -96,6 +96,8 @@ const POOL: Readonly<Record<BloodLevel, number>> = { NONE: 0, MINIMAL: 0, LIGHT:
 /** The most sparks off a block, and embers off a fire or light hit. */
 const MAX_SPARKS = 24;
 const MAX_EMBERS = 16;
+/** A block always reads, however little of the blow gets through. */
+const MIN_SPARKS = 10;
 
 /** How hard a hit reads, 0..1: a fifth of the target's health or more is the full effect. */
 export function hitSeverity(damage: number, healthMax: number): number {
@@ -148,7 +150,7 @@ export function resolveGoreTreatment(
   if (event.damage <= 0) return NONE;
   const severity = hitSeverity(event.damage, event.healthMax);
   if (event.blocked) {
-    return { ...NONE, sparks: Math.max(4, Math.round(MAX_SPARKS * severity)) };
+    return { ...NONE, sparks: Math.max(MIN_SPARKS, Math.round(MAX_SPARKS * severity)) };
   }
   if (event.damageType !== 'PHYSICAL') {
     return { ...NONE, embers: Math.max(3, Math.round(MAX_EMBERS * severity)) };

@@ -26,6 +26,7 @@ import {
   MeshStandardMaterial,
   type Object3D,
   SphereGeometry,
+  Vector2,
   Vector3,
 } from 'three';
 import type { CharacterView } from '../characters/character-view';
@@ -89,7 +90,7 @@ const SPURT_SECONDS = 1.3;
 const MAX_PIECES = 8;
 const PIECE_LIFE = 40;
 const DROP_SPEED = 3.2;
-const GROUND_DARKEN = 0.5;
+const GROUND_DARKEN = 0.32;
 
 interface BodyState {
   treatment: BodyTreatment;
@@ -160,14 +161,17 @@ export class CombatPresenter {
       toneMapped: false,
     });
     const splat = splatTextures();
-    // Wet: glossy, with the rim's relief, so the flashlight and moon catch it.
+    // Wet: a soft sheen and the rim's relief. Glossier, the moon's highlight washes it pale.
     const decalMaterial = new MeshStandardMaterial({
       map: splat.map,
       normalMap: splat.normalMap,
+      normalScale: new Vector2(0.35, 0.35),
       transparent: true,
       depthWrite: false,
-      roughness: 0.32,
+      roughness: 0.8,
       metalness: 0,
+      // A flat pool at a grazing angle otherwise mirrors the pale fog and sky and reads as milk.
+      envMapIntensity: 0.2,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,

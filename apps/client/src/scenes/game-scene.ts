@@ -529,6 +529,11 @@ export function createGameScene({
             treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
             opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
+            // Where a fighter's body is drawn (its hips), for review captures of a fallen body.
+            bodyAt: (id: EntityId) => {
+              const hips = views.get(id)?.character?.body.getObjectByName('Hips');
+              return hips ? hips.getWorldPosition(new Vector3()).toArray() : null;
+            },
           },
           // How much of each far-tree billboard is drawn, read from the GPU (#177).
           __FCH_IMPOSTORS__: () =>
@@ -559,12 +564,16 @@ export function createGameScene({
         viewStore.setState({ pointerLocked: s.locked, aiming: s.aiming }),
       );
     },
-    frame({ dt }) {
+    frame({ dt: frameDt }) {
       if (!input || !session) return;
+      // End-to-end builds can hold the moment still (`__FCH_HOLD__`, #40): no time passes for
+      // inputs, animation or effects, so a slow full-resolution review capture shows one instant.
+      const holding = DEBUG_HANDLES && (window as { __FCH_HOLD__?: boolean }).__FCH_HOLD__ === true;
+      const dt = holding ? 0 : frameDt;
       // Sample one input per client tick and send it with any unacknowledged ones.
       framePhases.begin('sim');
       // Snapshots that queued up since the last frame are reconciled once, against the newest.
-      session.reconcilePending();
+      if (!holding) session.reconcilePending();
       const ticks = Math.min(clock.advance(dt), 5);
       for (let i = 0; i < ticks; i++) {
         const cmd = input.sample(session.mirror.tick + 1);
