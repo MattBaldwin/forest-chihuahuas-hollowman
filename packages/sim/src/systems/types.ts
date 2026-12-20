@@ -6,6 +6,8 @@ import type { WeaponLookup } from '../combat/weapons';
 import type { Components } from '../components';
 import type { EquipmentConfig } from '../equipment/config';
 import type { EventBus } from '../events';
+import type { InteractionConfig } from '../interaction/config';
+import type { InteractionRuntime } from '../interaction/interaction';
 import type { InventoryConfig } from '../inventory/config';
 import type { MovementConfig } from '../movement';
 import type { PhaseClock } from '../phase/clock';
@@ -18,6 +20,7 @@ export interface SimConfig {
   readonly inventory: InventoryConfig;
   readonly equipment: EquipmentConfig;
   readonly combat: CombatConfig;
+  readonly interaction: InteractionConfig;
 }
 
 /** The bitecs world, carrying this sim's component stores. */
@@ -57,6 +60,8 @@ export interface SimContext {
   readonly weapons: WeaponLookup;
   /** The day/night clock (#29). Only the `phase-clock` system advances it; others read it. */
   readonly clock: PhaseClock;
+  /** Interaction channels and their providers (#34); absent in prediction. */
+  readonly interactions?: InteractionRuntime;
   /** Player XP and levels (#43): systems that award XP call it. */
   readonly progression: ProgressionActions;
 }

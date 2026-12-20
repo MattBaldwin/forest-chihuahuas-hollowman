@@ -190,6 +190,18 @@ export function changedSlices(
   return out;
 }
 
+const eventListeners = new Set<(events: readonly SimEvent[]) => void>();
+
+/**
+ * Hear every batch of domain events as it arrives, after the store has been updated (feature
+ * stores that keep their own state from events, e.g. resource nodes and interactions, #34).
+ * Returns the unsubscribe function.
+ */
+export function onGameEvents(listener: (events: readonly SimEvent[]) => void): () => void {
+  eventListeners.add(listener);
+  return () => eventListeners.delete(listener);
+}
+
 /**
  * Transport layer: append domain events for the UI. The local player's own inventory,
  * equipment and XP events also replace the `inventory`, `equipment`, `stats` and `progression`
@@ -197,6 +209,11 @@ export function changedSlices(
  */
 export function publishEvents(events: readonly SimEvent[]): void {
   if (events.length === 0) return;
+  publishToStore(events);
+  for (const listener of eventListeners) listener(events);
+}
+
+function publishToStore(events: readonly SimEvent[]): void {
   gameStore.setState((s) => {
     const patch: Partial<ClientGameState> = {
       recentEvents: [...s.recentEvents, ...events].slice(-MAX_RECENT_EVENTS),

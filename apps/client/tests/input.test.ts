@@ -56,6 +56,14 @@ const key = (type: 'keydown' | 'keyup', code: string) => Object.assign(new Event
 const mouse = (type: string, init: Record<string, number>) => Object.assign(new Event(type), init);
 
 describe('PlayerInput', () => {
+  it('latches a tap of the interact key shorter than a tick (#34)', () => {
+    const { doc, target, input } = setup();
+    target.dispatchEvent(new Event('click'));
+    doc.dispatchEvent(key('keydown', 'KeyE'));
+    doc.dispatchEvent(key('keyup', 'KeyE'));
+    expect(input.sample(1).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+    expect(input.sample(2).buttons & INPUT_BUTTON.INTERACT).toBe(0);
+  });
   it('locks the pointer on click and only looks while locked', () => {
     const { doc, target, input, onChange } = setup();
     doc.dispatchEvent(mouse('mousemove', { movementX: 100, movementY: 0 }));

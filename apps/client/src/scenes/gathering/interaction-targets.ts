@@ -1,0 +1,150 @@
+import { ItemType, resolveText, type ContentRegistry, type ResourceNodeDef } from '@fch/content';
+import {
+  INTERACTION_FACING_FREE_DISTANCE,
+  INTERACTION_FACING_HALF_ANGLE,
+  INTERACTION_REACH,
+  type EntityId,
+  type EntityState,
+} from '@fch/protocol';
+import type { ResourceNodeSite } from '@fch/worldgen';
+import type { PromptTarget } from '../../state/interaction-store';
+
+/**
+ * The prompt shows a little inside what the authority accepts, so a target that shows a prompt
+ * is not refused for a few centimetres or degrees of prediction error.
+ */
+const REACH = INTERACTION_REACH - 0.15;
+const HALF_ANGLE = INTERACTION_FACING_HALF_ANGLE - (10 * Math.PI) / 180;
+/** How big an item on the ground is, for reach (as the sim's). */
+const ITEM_RADIUS = 0.25;
+
+/**
+ * How well a player at (px, pz) looking along `yaw` is aimed at a target at (x, z) of `radius`:
+ * the angle off their look (radians) plus a little for distance, lower is better; Infinity when
+ * it is out of reach or outside the look cone. Forward is (−sin yaw, −cos yaw), as in the sim.
+ */
+export function targetScore(
+  px: number,
+  pz: number,
+  yaw: number,
+  x: number,
+  z: number,
+  radius: number,
+): number {
+  const dx = x - px;
+  const dz = z - pz;
+  const d = Math.hypot(dx, dz);
+  if (d - radius > REACH) return Infinity;
+  if (d <= INTERACTION_FACING_FREE_DISTANCE) return d * 0.05;
+  const cos = Math.max(-1, Math.min(1, (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / d));
+  const angle = Math.acos(cos);
+  return angle > HALF_ANGLE ? Infinity : angle + d * 0.05;
+}
+
+export interface InteractionTargetsOptions {
+  nodes: readonly ResourceNodeSite[];
+  content: ContentRegistry;
+  nodeDefs: readonly ResourceNodeDef[];
+}
+
+/** Everything the picker reads each frame. */
+export interface LookState {
+  x: number;
+  z: number;
+  yaw: number;
+  /** Spent nodes (never offered). */
+  depleted: ReadonlySet<number>;
+  /** The item held in the main hand, if any (to tell the player a tool is missing). */
+  mainHand: string | undefined;
+  /** Items lying in the world, by entity id. */
+  items: Iterable<EntityId>;
+  item: (id: EntityId) => EntityState | undefined;
+}
+
+/**
+ * Decides what the local player is looking at (#34): the resource node or item in reach whose
+ * direction is closest to their look. Only decides what the prompt offers; the authority checks
+ * reach and facing again when asked. Prompt objects are cached, so a frame allocates nothing
+ * while the target stays the same.
+ */
+export class InteractionTargets {
+  private readonly nodes: readonly ResourceNodeSite[];
+  private readonly defs: Map<string, ResourceNodeDef>;
+  private readonly content: ContentRegistry;
+  private readonly prompts = new Map<string, PromptTarget>();
+
+  constructor(opts: InteractionTargetsOptions) {
+    this.nodes = opts.nodes;
+    this.content = opts.content;
+    this.defs = new Map(opts.nodeDefs.map((d) => [d.id as string, d]));
+  }
+
+  pick(look: LookState): PromptTarget | null {
+    let best = Infinity;
+    let node = -1;
+    for (const n of this.nodes) {
+      // Cheap reject before the trig.
+      if (Math.abs(n.x - look.x) > 4 || Math.abs(n.z - look.z) > 4) continue;
+      if (look.depleted.has(n.id)) continue;
+      const score = targetScore(look.x, look.z, look.yaw, n.x, n.z, n.size / 2);
+      if (score < best) {
+        best = score;
+        node = n.id;
+      }
+    }
+    let item: EntityId | null = null;
+    for (const id of look.items) {
+      const t = look.item(id)?.transform;
+      if (!t) continue;
+      const score = targetScore(look.x, look.z, look.yaw, t.x, t.z, ITEM_RADIUS);
+      if (score < best) {
+        best = score;
+        item = id;
+      }
+    }
+    if (item !== null) return this.itemPrompt(item, look.item(item));
+    if (node >= 0) return this.nodePrompt(node, look.mainHand);
+    return null;
+  }
+
+  private nodePrompt(id: number, mainHand: string | undefined): PromptTarget | null {
+    const site = this.nodes[id];
+    const def = site && this.defs.get(site.node);
+    if (!def) return null;
+    let missingTool: string | undefined;
+    if (def.tool?.required) {
+      const kinds: readonly string[] =
+        (mainHand && this.content.get(ItemType, mainHand)?.toolKinds) || [];
+      if (!kinds.includes(def.tool.kind)) missingTool = def.tool.kind;
+    }
+    const key = `n${id}:${missingTool ?? ''}`;
+    let prompt = this.prompts.get(key);
+    if (!prompt) {
+      prompt = {
+        target: { kind: 'RESOURCE_NODE', id },
+        verb: resolveText(def.verb),
+        name: resolveText(def.name),
+        ...(missingTool ? { missingTool } : {}),
+      };
+      this.prompts.set(key, prompt);
+    }
+    return prompt;
+  }
+
+  private itemPrompt(id: EntityId, e: EntityState | undefined): PromptTarget | null {
+    if (!e?.item) return null;
+    const key = `i${id}:${e.item.itemId}:${e.item.count}`;
+    let prompt = this.prompts.get(key);
+    if (!prompt) {
+      const def = this.content.get(ItemType, e.item.itemId);
+      const name = def ? resolveText(def.name) : e.item.itemId;
+      prompt = {
+        target: { kind: 'WORLD_ITEM', id },
+        verb: 'Pick up',
+        name: e.item.count > 1 ? `${name} ×${e.item.count}` : name,
+      };
+      this.prompts.set(key, prompt);
+    }
+    return prompt;
+  }
+}
