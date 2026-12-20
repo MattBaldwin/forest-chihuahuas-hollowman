@@ -3,6 +3,32 @@ export { createSim, initSim, MAX_TICKS_PER_STEP, MAX_QUEUED_INPUTS } from './sim
 export type { Sim, SimOptions, AddPlayerOptions, PlayerMotionState } from './sim';
 export { Predictor, type AuthoritativeMotion, type PredictorOptions } from './prediction';
 export { EventBus } from './events';
+export { defaultContent, itemLookup } from './content';
+export type { IntentHandlers, IntentOutcome } from './intents';
+export { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
+export {
+  addItem,
+  cloneInventory,
+  countItem,
+  createInventory,
+  findStack,
+  moveStack,
+  removeItem,
+  roomFor,
+  splitStack,
+  takeFromStack,
+  totalWeight,
+  type InstanceIdAllocator,
+  type InventoryResult,
+  type ItemLookup,
+  type ItemRules,
+} from './inventory/inventory';
+export {
+  createResourcePools,
+  restore,
+  type ResourcePool,
+  type ResourcePools,
+} from './inventory/resources';
 export {
   Lobby,
   lateJoinOpen,
