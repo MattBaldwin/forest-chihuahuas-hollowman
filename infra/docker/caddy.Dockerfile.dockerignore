@@ -3,6 +3,7 @@
 # assets are kept: the client build ships them.
 **/node_modules
 **/dist
+**/dist*-sourcemaps
 **/dist-e2e
 **/.turbo
 **/coverage
@@ -11,7 +12,6 @@
 assets-src/*
 !assets-src/sources.json
 !assets-src/README.md
-apps/client/public/decoders
 docs/screenshots
 tools/demo-video/out
 .env

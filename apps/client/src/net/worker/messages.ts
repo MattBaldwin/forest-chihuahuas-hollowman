@@ -9,6 +9,16 @@ import type { LocalGameOptions } from '../local-host';
  * and stale messages from a finished game are ignored.
  */
 export type ToWorker =
+  /**
+   * First message to a new worker: the Rapier module the page compiled (shared, not copied; one
+   * download and one compile per page, #161), or why it could not be loaded.
+   */
+  | { type: 'INIT'; rapier: WebAssembly.Module }
+  | { type: 'INIT'; error: string }
+  /**
+   * Start a game. The worker generates the world from `options.seed` itself (#161): world data
+   * is never posted to it.
+   */
   | { type: 'START'; gameId: number; options: LocalGameOptions }
   | { type: 'STOP'; gameId: number }
   /** Time the sim's ticks and send PERF reports (only while the page's perf monitor is on). */

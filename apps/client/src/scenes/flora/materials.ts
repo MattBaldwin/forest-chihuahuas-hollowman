@@ -69,8 +69,8 @@ export function createFloraMaterials(renderer?: WebGLRenderer): FloraMaterials {
   };
 }
 
-/** Metres per repeat of the forest-floor texture. */
-export const GROUND_TILE = 3;
+/** Metres per repeat of the forest-floor texture (defined with the terrain's UVs). */
+export { GROUND_TILE } from '../terrain-data';
 
 /**
  * The forest floor: PBR leaf litter over soil (albedo + normal + roughness), tinted by the

@@ -208,7 +208,7 @@
       "url": "/assets/core/models/lantern.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 1068436
+      "bytes": 385036
     },
     "models/player-animations": {
       "url": "/assets/core/models/player-animations.glb",

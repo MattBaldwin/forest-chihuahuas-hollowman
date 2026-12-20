@@ -154,40 +154,82 @@ Recorded with this page (#156):
 
 | Measurement                    | Today     | Budget | Issue | Cause                                                                                                                                  |
 | ------------------------------ | --------- | ------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Medium GPU memory (every view) | 335.5 MB  | 256 MB | #160  | Two full-resolution 4× MSAA half-float targets with depth (≈ 199 MB): the post composer's output buffer is multisampled like its input |
+| Medium GPU memory (every view) | 319.5 MB  | 256 MB | #160  | Two full-resolution 4× MSAA half-float targets with depth (≈ 199 MB): the post composer's output buffer is multisampled like its input |
 | Snapshot downstream per client | 99.0 KB/s | 4 KB/s | #159  | Full snapshots every tick with each player's appearance and names (5,070 B × 20 Hz)                                                    |
 
 ## Baseline
 
-Measured on `main` @ ea43aee (after the forest, #26) by `pnpm perf:check --write-baseline`, stored
+Measured on `main` @ 7ac17d8 with the load and bundle work of #161 by `pnpm perf:check --write-baseline`, stored
 in `tools/perf/baseline.json`. Fixed views at 1920×1080, DPR 1, no stand-ins:
 
 | Preset | View  | Draw calls | Triangles | Programs | GPU memory | Shadow lights |
 | ------ | ----- | ---------: | --------: | -------: | ---------: | ------------: |
-| Low    | camp  |        172 |   209,870 |       16 |   101.6 MB |             0 |
-| Low    | ring1 |         97 |   179,261 |       16 |   101.6 MB |             0 |
-| Low    | ring2 |        105 |   185,444 |       16 |   101.6 MB |             0 |
-| Low    | ring3 |         82 |   143,391 |       16 |   101.6 MB |             0 |
-| Medium | camp  |        364 |   435,085 |       24 |   335.5 MB |             1 |
-| Medium | ring1 |        175 |   361,904 |       24 |   335.5 MB |             1 |
-| Medium | ring2 |        187 |   401,647 |       24 |   335.5 MB |             1 |
-| Medium | ring3 |        167 |   305,401 |       24 |   335.5 MB |             1 |
-| High   | camp  |        377 |   588,126 |       24 |   359.5 MB |             1 |
-| High   | ring1 |        184 |   510,944 |       24 |   359.5 MB |             1 |
-| High   | ring2 |        187 |   592,640 |       24 |   359.5 MB |             1 |
-| High   | ring3 |        173 |   383,651 |       24 |   359.5 MB |             1 |
-| Ultra  | camp  |        382 |   789,197 |       22 |   455.5 MB |             1 |
-| Ultra  | ring1 |        190 |   748,267 |       22 |   455.5 MB |             1 |
-| Ultra  | ring2 |        191 |   885,616 |       22 |   455.5 MB |             1 |
-| Ultra  | ring3 |        180 |   535,059 |       22 |   455.5 MB |             1 |
+| Low    | camp  |        174 |   210,422 |       16 |    85.7 MB |             0 |
+| Low    | ring1 |         97 |   179,261 |       16 |    85.7 MB |             0 |
+| Low    | ring2 |        105 |   185,444 |       16 |    85.7 MB |             0 |
+| Low    | ring3 |         82 |   143,391 |       16 |    85.7 MB |             0 |
+| Medium | camp  |        362 |   434,179 |       24 |   319.5 MB |             1 |
+| Medium | ring1 |        175 |   361,904 |       24 |   319.5 MB |             1 |
+| Medium | ring2 |        187 |   401,647 |       24 |   319.5 MB |             1 |
+| Medium | ring3 |        167 |   305,401 |       24 |   319.5 MB |             1 |
+| High   | camp  |        370 |   583,828 |       24 |   343.5 MB |             1 |
+| High   | ring1 |        184 |   510,944 |       24 |   343.5 MB |             1 |
+| High   | ring2 |        187 |   592,640 |       24 |   343.5 MB |             1 |
+| High   | ring3 |        173 |   383,651 |       24 |   343.5 MB |             1 |
+| Ultra  | camp  |        385 |   794,299 |       24 |   439.5 MB |             1 |
+| Ultra  | ring1 |        190 |   748,267 |       24 |   439.5 MB |             1 |
+| Ultra  | ring2 |        191 |   885,616 |       24 |   439.5 MB |             1 |
+| Ultra  | ring3 |        180 |   535,059 |       24 |   439.5 MB |             1 |
 
-- **First playable:** 6.6 MB gzipped (13.5 MB raw); the largest are the sim worker (1.71 MB) and
-  the main sim chunk (1.66 MB), each with its own copy of the Rapier wasm (#161), and the lantern
-  model (1.07 MB).
-- **Sim tick (Node, 10 players):** mean 0.46 ms, p95 0.77 ms, max 2.0 ms; `character-motor` is
-  0.38 ms of it. Worldgen for the seed: 0.7 s.
+- **First playable:** 4.0 MB gzipped (8.0 MB raw), down from 6.6 MB (13.5 MB raw) before #161.
+  The largest are the Rapier wasm (1.18 MB, fetched once and shared with the sim worker), the
+  player animations (0.56 MB), the lantern model (0.39 MB, was 1.07 MB) and the menu chunk
+  (0.33 MB). See **Load time** below.
+- **Sim tick (Node, 10 players):** mean 0.44 ms, p95 0.71 ms, max 1.3 ms; `character-motor` is
+  0.36 ms of it. Worldgen for the seed: 0.7 s.
 - **Snapshot:** 5,070 B per client per tick, 99 KB/s (debt above).
 - **Benchmark path at Medium with the stand-ins (CI, CPU side):** draw calls p50 159, max 823 at
   the camp, where the 40 chihuahua stand-ins and their shadows add about 460: over the Medium
   budget of 600 once chihuahuas exist unless characters get cheaper (#160). Triangles max 505k,
   25 programs.
+
+## Load time
+
+What happens between the menu and the first frame of single player (#161, ADR 0025):
+
+- **Rapier is one `.wasm` file** (`assets/rapier_wasm3d_bg-<hash>.wasm`), not a base64 string
+  inside a JS chunk. The page compiles it once with `WebAssembly.compileStreaming` and posts the
+  compiled module to the sim worker, so it is downloaded and compiled once and is HTTP-cached by
+  its hashed name. `pnpm build` runs `apps/client/scripts/check-bundle.mjs`, which fails if the
+  file is missing or duplicated, if any JS file carries an inlined copy, or if Draco files or
+  `.map` files reach `dist`.
+- **The world is built off the main thread.** The sim worker generates the world from the seed
+  itself. Two page workers run at the same time: `world.worker` generates the world and the
+  terrain's mesh buffers, and `textures.worker` generates the procedural bark, stone, card-atlas
+  and ground pixels. Each sends one `ArrayBuffer` back as a transfer (JSON plus aligned typed
+  arrays, `world-worker/transfer.ts`), so nothing is structured-cloned. The pixels are freed from
+  the JS heap once each texture is uploaded to the GPU.
+- **Scenery is built in steps.** The terrain view wraps the ready-made buffers; the vegetation is
+  built in steps (tree models, three impostor bakes at a time, ground cover) with a yield to the
+  browser between them.
+- **The menu chunk stays small.** The game, lobby and builder scenes are separate chunks, fetched
+  while the menu is open once the player picks single player.
+
+Measured with a production build served locally in headless Chromium (SwiftShader), 1280×720,
+over 2–3 runs each, using the `fch:game:*` user-timing marks and the Long Tasks API. The page
+starts preloading single player (`prepareSinglePlayer`) right after boot, so the bytes requested by
+the time the menu is interactive include that preload; the menu chunk is what the menu itself needs:
+
+| Measurement                                    | Before #161           | After #161                                     |
+| ---------------------------------------------- | --------------------- | ---------------------------------------------- |
+| Menu chunk (`index-*.js`, gzipped)             | 447 KB                | 332 KB                                         |
+| Gzipped bytes requested by menu-interactive    | 5.9 MB                | 3.4 MB                                         |
+| Gzipped bytes to first playable (`perf:check`) | 6.6 MB                | 4.0 MB                                         |
+| Menu interactive                               | 0.79–0.97 s           | 0.65–0.78 s (one run 1.09 s)                   |
+| Longest main-thread task, Play → `loaded`      | 1.48 s (terrain view) | 69 ms                                          |
+| Longest main-thread task, first render         | 1.1–1.3 s             | 1.5–1.7 s on SwiftShader: shader compile, #157 |
+| Click → `fch:game:first-frame`                 | 2.76–2.87 s           | 2.63–2.83 s                                    |
+| `dist` size                                    | 38 MB (with maps)     | 13 MB (maps go to `dist-sourcemaps/`)          |
+
+The first frame's own task is almost all native GL time (shader compilation on SwiftShader, no JS
+hot spot in a CPU profile). Shader warm-up is #157's work.

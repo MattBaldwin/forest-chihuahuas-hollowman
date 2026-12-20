@@ -59,6 +59,7 @@ class FakeWorker implements WorkerPort {
 
   /** Mirrors worker/sim.worker.ts. */
   private handle(message: ToWorker): void {
+    if (message.type === 'INIT') return; // the sim is initialized by the test setup
     if (message.type === 'START') {
       this.host?.stop();
       const id = message.gameId;
@@ -151,7 +152,7 @@ describe('WorkerTransport', () => {
     const welcome = await transport.connect();
     expect(welcome).toMatchObject({ type: 'WELCOME', mode: 'SINGLE_PLAYER' });
     expect(worker.received[0]).toMatchObject({ type: 'START', options: { seed: 'test' } });
-    expect(worker.received.every((m) => m.gameId === worker.gameId)).toBe(true);
+    expect(worker.received.every((m) => 'gameId' in m && m.gameId === worker.gameId)).toBe(true);
 
     transport.sendInput([{ ...emptyInput(1, 1), moveY: 1 }]);
     transport.sendInput([]); // nothing sent

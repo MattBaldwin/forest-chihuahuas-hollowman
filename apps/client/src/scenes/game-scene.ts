@@ -4,12 +4,7 @@ import { PointLight, Scene } from 'three';
 import type { GLTF } from '../assets/three-loaders';
 import { ThirdPersonCamera } from '../camera/third-person-camera';
 import { PlayerView } from '../characters/player-view';
-import {
-  type LoadedPlayerRigs,
-  loadPlayerRigs,
-  playerRigAssets,
-  releasePlayerRigs,
-} from '../characters/rig-loader';
+import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { Atmosphere } from '../engine/look/atmosphere';
@@ -24,17 +19,26 @@ import type { GameSession } from '../net/game-session';
 import { TransportError } from '../net/transport';
 import type { MirrorChanges } from '../net/entity-mirror';
 import { INITIAL_VIEW_STATE, viewStore } from '../state/view-store';
-import { worldForSeed, zones } from '../world';
+import { zones } from '../world';
+import { loadClientWorld, type LoadedWorld } from '../world-worker/client-world';
+import { rapierModule } from '../physics/rapier-wasm';
+import { SINGLE_PLAYER_SEED } from '../net/single-player-seed';
+import { provideTexturePixels } from './flora/textures';
 import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
 import { gameContent } from '../content';
 import { createSitesView, type SitesView } from './flora/sites-view';
-import { createVegetationView, type VegetationView } from './flora/vegetation-view';
+import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
+import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import type { ClientScene, SceneServices } from './types';
 
-const LANTERN = 'models/lantern';
-/** Assets the in-game scene loads (preloaded at boot so single player works offline). */
-export const GAME_SCENE_ASSETS: readonly string[] = [LANTERN, ...playerRigAssets()];
+export { GAME_SCENE_ASSETS };
+
+/**
+ * Let the browser run a frame and handle input between the load's main-thread steps, so no
+ * step joins the next into one long task (#161).
+ */
+const yieldToMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
@@ -97,50 +101,71 @@ export function createGameScene({
     pointer: 'WORLD',
     async load(params = {}) {
       gameLoadMark('load-start');
+      const launch = params.attach === true ? null : parseGameLaunch(params);
+      // Single player's seed is known before it connects: the world worker starts building the
+      // world now, while the sim worker generates the same world for the authority (#161).
+      const early: { seed: string; world: Promise<LoadedWorld> } | null =
+        launch?.mode === 'SINGLE_PLAYER'
+          ? { seed: SINGLE_PLAYER_SEED, world: loadClientWorld(SINGLE_PLAYER_SEED) }
+          : null;
+      early?.world.catch(() => undefined); // awaited below; a failed connect drops it
       // Connect first: if it fails, nothing else has been allocated yet. A multiplayer game
       // arrives already connected from the lobby (`attach`); single player connects here.
-      if (params.attach === true) {
+      if (!launch) {
         session = activeGame();
         if (!session) throw new TransportError('DISCONNECTED');
       } else {
-        session = await openGame(parseGameLaunch(params), playerProfile(params));
+        session = await openGame(launch, playerProfile(params));
       }
       gameLoadMark('connected');
       session.onChange(syncViews);
       session.onDisconnect((error) => leaveGame(error.playerMessage));
       // Predict the local player with the sim's own movement code (same collision world).
       const { Predictor, initSim } = await import('@fch/sim');
-      await initSim();
+      await initSim({ wasm: rapierModule() });
       gameLoadMark('sim-ready');
-      // The world comes from the seed in WELCOME: the same one the authority collides with.
+      // The world comes from the seed in WELCOME: the same one the authority collides with. The
+      // world worker builds it (and the terrain's buffers and the texture pixels) off the main
+      // thread and transfers it here.
       const seed = session.welcome?.seed;
       if (seed === undefined) throw new TransportError('DISCONNECTED');
-      const worldData = worldForSeed(seed);
+      const {
+        world: worldData,
+        terrain: terrainMesh,
+        textures,
+      } = await (early?.seed === seed ? early.world : loadClientWorld(seed));
+      provideTexturePixels(textures);
       gameLoadMark('worldgen');
       const staticWorld = worldColliders(worldData);
       session.enablePrediction((spawn) => new Predictor({ staticWorld }, spawn));
       if (DEBUG_HANDLES) Object.assign(window, { __FCH_SESSION__: session });
 
       const zoneDefs = zones();
-      const terrain = createTerrainView(worldData, zoneDefs, renderer.three);
+      await yieldToMain();
+      const terrain = createTerrainView(worldData, zoneDefs, renderer.three, terrainMesh);
       world = terrain;
       terrain.root.traverse((o) => {
         o.receiveShadow = true;
         o.castShadow = o.name === 'deadfall';
       });
       scene.add(terrain.root);
+      await yieldToMain();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
-      vegetation = createVegetationView({
-        trees: worldData.trees,
-        cover: worldData.cover,
-        species: content.all(TreeSpeciesType),
-        groundCover: content.all(GroundCoverType),
-        drawDistance: quality.drawDistance,
-        renderer: renderer.three,
-        shadows: quality.shadows,
-      });
+      vegetation = await createVegetationViewInSteps(
+        {
+          trees: worldData.trees,
+          cover: worldData.cover,
+          species: content.all(TreeSpeciesType),
+          groundCover: content.all(GroundCoverType),
+          drawDistance: quality.drawDistance,
+          renderer: renderer.three,
+          shadows: quality.shadows,
+        },
+        yieldToMain,
+      );
       scene.add(vegetation.root);
+      await yieldToMain();
       sites = createSitesView({
         pois: worldData.pois,
         landmarks: worldData.landmarks,
@@ -149,6 +174,7 @@ export function createGameScene({
         material: vegetation.materials.stone,
       });
       scene.add(sites.root);
+      await yieldToMain();
       camera.setCollidables([...terrain.collidables, ...sites.collidables]);
 
       // Fog, moonlight, sky and post, tuned by the zone the player stands in (#27).
@@ -165,6 +191,7 @@ export function createGameScene({
       // no amber, but the moon's shadows still firm up with distance from it.
       atmosphere.setFire({ x: 0, y: terrain.heightAt(0, 0), z: 0 }, atmosphere.look.fire.radius, 0);
       gameLoadMark('scenery');
+      await yieldToMain();
 
       const [lantern, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),

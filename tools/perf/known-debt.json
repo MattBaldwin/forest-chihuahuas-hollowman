@@ -3,29 +3,29 @@
   "entries": [
     {
       "id": "MEDIUM.camp.textureBytes",
-      "measured": 351750144,
-      "cap": 386925158.4,
+      "measured": 334972928,
+      "cap": 368470220.8,
       "issue": "#160",
       "note": "Post composer keeps two full-resolution MSAA half-float targets (input and output) plus depth."
     },
     {
       "id": "MEDIUM.ring1.textureBytes",
-      "measured": 351750144,
-      "cap": 386925158.4,
+      "measured": 334972928,
+      "cap": 368470220.8,
       "issue": "#160",
       "note": "Post composer keeps two full-resolution MSAA half-float targets (input and output) plus depth."
     },
     {
       "id": "MEDIUM.ring2.textureBytes",
-      "measured": 351750144,
-      "cap": 386925158.4,
+      "measured": 334972928,
+      "cap": 368470220.8,
       "issue": "#160",
       "note": "Post composer keeps two full-resolution MSAA half-float targets (input and output) plus depth."
     },
     {
       "id": "MEDIUM.ring3.textureBytes",
-      "measured": 351750144,
-      "cap": 386925158.4,
+      "measured": 334972928,
+      "cap": 368470220.8,
       "issue": "#160",
       "note": "Post composer keeps two full-resolution MSAA half-float targets (input and output) plus depth."
     },

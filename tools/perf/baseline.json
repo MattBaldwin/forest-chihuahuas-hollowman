@@ -1,90 +1,90 @@
 {
   "$comment": "Baseline measured by `pnpm perf:check --write-baseline` (#156): 1920×1080, DPR 1, headless Chromium on SwiftShader; Node sim on the CI runner class.",
   "measurements": {
-    "sim.tickMeanMs": 0.456,
-    "sim.tickP95Ms": 0.766,
+    "sim.tickMeanMs": 0.435,
+    "sim.tickP95Ms": 0.714,
     "net.snapshotBytesPerSecond": 101400,
-    "LOW.camp.drawCalls": 172,
-    "LOW.camp.triangles": 209870,
+    "LOW.camp.drawCalls": 174,
+    "LOW.camp.triangles": 210422,
     "LOW.camp.programs": 16,
-    "LOW.camp.textureBytes": 106571760,
+    "LOW.camp.textureBytes": 89864176,
     "LOW.camp.shadowLights": 0,
     "LOW.ring1.drawCalls": 97,
     "LOW.ring1.triangles": 179261,
     "LOW.ring1.programs": 16,
-    "LOW.ring1.textureBytes": 106571760,
+    "LOW.ring1.textureBytes": 89864176,
     "LOW.ring1.shadowLights": 0,
     "LOW.ring2.drawCalls": 105,
     "LOW.ring2.triangles": 185444,
     "LOW.ring2.programs": 16,
-    "LOW.ring2.textureBytes": 106571760,
+    "LOW.ring2.textureBytes": 89864176,
     "LOW.ring2.shadowLights": 0,
     "LOW.ring3.drawCalls": 82,
     "LOW.ring3.triangles": 143391,
     "LOW.ring3.programs": 16,
-    "LOW.ring3.textureBytes": 106571760,
+    "LOW.ring3.textureBytes": 89864176,
     "LOW.ring3.shadowLights": 0,
-    "MEDIUM.camp.drawCalls": 364,
-    "MEDIUM.camp.triangles": 435085,
+    "MEDIUM.camp.drawCalls": 362,
+    "MEDIUM.camp.triangles": 434179,
     "MEDIUM.camp.programs": 24,
-    "MEDIUM.camp.textureBytes": 351750144,
+    "MEDIUM.camp.textureBytes": 334972928,
     "MEDIUM.camp.shadowLights": 1,
     "MEDIUM.ring1.drawCalls": 175,
     "MEDIUM.ring1.triangles": 361904,
     "MEDIUM.ring1.programs": 24,
-    "MEDIUM.ring1.textureBytes": 351750144,
+    "MEDIUM.ring1.textureBytes": 334972928,
     "MEDIUM.ring1.shadowLights": 1,
     "MEDIUM.ring2.drawCalls": 187,
     "MEDIUM.ring2.triangles": 401647,
     "MEDIUM.ring2.programs": 24,
-    "MEDIUM.ring2.textureBytes": 351750144,
+    "MEDIUM.ring2.textureBytes": 334972928,
     "MEDIUM.ring2.shadowLights": 1,
     "MEDIUM.ring3.drawCalls": 167,
     "MEDIUM.ring3.triangles": 305401,
     "MEDIUM.ring3.programs": 24,
-    "MEDIUM.ring3.textureBytes": 351750144,
+    "MEDIUM.ring3.textureBytes": 334972928,
     "MEDIUM.ring3.shadowLights": 1,
-    "HIGH.camp.drawCalls": 377,
-    "HIGH.camp.triangles": 588126,
+    "HIGH.camp.drawCalls": 370,
+    "HIGH.camp.triangles": 583828,
     "HIGH.camp.programs": 24,
-    "HIGH.camp.textureBytes": 376915968,
+    "HIGH.camp.textureBytes": 360138752,
     "HIGH.camp.shadowLights": 1,
     "HIGH.ring1.drawCalls": 184,
     "HIGH.ring1.triangles": 510944,
     "HIGH.ring1.programs": 24,
-    "HIGH.ring1.textureBytes": 376915968,
+    "HIGH.ring1.textureBytes": 360138752,
     "HIGH.ring1.shadowLights": 1,
     "HIGH.ring2.drawCalls": 187,
     "HIGH.ring2.triangles": 592640,
     "HIGH.ring2.programs": 24,
-    "HIGH.ring2.textureBytes": 376915968,
+    "HIGH.ring2.textureBytes": 360138752,
     "HIGH.ring2.shadowLights": 1,
     "HIGH.ring3.drawCalls": 173,
     "HIGH.ring3.triangles": 383651,
     "HIGH.ring3.programs": 24,
-    "HIGH.ring3.textureBytes": 376915968,
+    "HIGH.ring3.textureBytes": 360138752,
     "HIGH.ring3.shadowLights": 1,
-    "ULTRA.camp.drawCalls": 382,
-    "ULTRA.camp.triangles": 789197,
-    "ULTRA.camp.programs": 22,
-    "ULTRA.camp.textureBytes": 477579264,
+    "ULTRA.camp.drawCalls": 385,
+    "ULTRA.camp.triangles": 794299,
+    "ULTRA.camp.programs": 24,
+    "ULTRA.camp.textureBytes": 460802048,
     "ULTRA.camp.shadowLights": 1,
     "ULTRA.ring1.drawCalls": 190,
     "ULTRA.ring1.triangles": 748267,
-    "ULTRA.ring1.programs": 22,
-    "ULTRA.ring1.textureBytes": 477579264,
+    "ULTRA.ring1.programs": 24,
+    "ULTRA.ring1.textureBytes": 460802048,
     "ULTRA.ring1.shadowLights": 1,
     "ULTRA.ring2.drawCalls": 191,
     "ULTRA.ring2.triangles": 885616,
-    "ULTRA.ring2.programs": 22,
-    "ULTRA.ring2.textureBytes": 477579264,
+    "ULTRA.ring2.programs": 24,
+    "ULTRA.ring2.textureBytes": 460802048,
     "ULTRA.ring2.shadowLights": 1,
     "ULTRA.ring3.drawCalls": 180,
     "ULTRA.ring3.triangles": 535059,
-    "ULTRA.ring3.programs": 22,
-    "ULTRA.ring3.textureBytes": 477579264,
+    "ULTRA.ring3.programs": 24,
+    "ULTRA.ring3.textureBytes": 460802048,
     "ULTRA.ring3.shadowLights": 1,
-    "load.firstPlayableBytes": 6599876
+    "load.firstPlayableBytes": 3976966
   },
   "sim": {
     "players": 10,
@@ -92,39 +92,29 @@
     "warmupTicks": 200,
     "ticks": 1200,
     "tickMs": {
-      "mean": 0.456,
-      "p50": 0.416,
-      "p95": 0.766,
-      "max": 2.039
+      "mean": 0.435,
+      "p50": 0.406,
+      "p95": 0.714,
+      "max": 1.344
     },
     "systems": {
-      "input": 0.004,
-      "player-movement": 0.006,
-      "character-motor": 0.377,
-      "physics-step": 0.07
+      "input": 0.003,
+      "player-movement": 0.005,
+      "character-motor": 0.362,
+      "physics-step": 0.064
     },
-    "worldgenMs": 710,
+    "worldgenMs": 712,
     "snapshotBytes": 5070,
     "snapshotBytesPerSecond": 101400
   },
   "firstPlayable": {
-    "total": 6599876,
-    "raw": 13534450,
+    "total": 3976966,
+    "raw": 8039528,
     "largest": [
       {
-        "url": "/assets/sim.worker-DdlsyrHp.js",
-        "bytes": 1709797,
+        "url": "/assets/rapier_wasm3d_bg-C6GCbKVJ.wasm",
+        "bytes": 1175669,
         "gzipped": true
-      },
-      {
-        "url": "/assets/src-CJxk8fZa.js",
-        "bytes": 1656076,
-        "gzipped": true
-      },
-      {
-        "url": "/assets/core/models/lantern.glb",
-        "bytes": 1068436,
-        "gzipped": false
       },
       {
         "url": "/assets/core/models/player-animations.glb",
@@ -132,9 +122,9 @@
         "gzipped": false
       },
       {
-        "url": "/assets/index-BlC_YeRO.js",
-        "bytes": 446130,
-        "gzipped": true
+        "url": "/assets/core/models/lantern.glb",
+        "bytes": 385036,
+        "gzipped": false
       },
       {
         "url": "/assets/core/models/player-female.glb",
@@ -147,19 +137,29 @@
         "gzipped": false
       },
       {
-        "url": "/decoders/basis/basis_transcoder.wasm",
+        "url": "/assets/index-9kcY1kXu.js",
+        "bytes": 332605,
+        "gzipped": true
+      },
+      {
+        "url": "/assets/basis_transcoder-VXdx5NbI.wasm",
         "bytes": 247535,
         "gzipped": true
       },
       {
-        "url": "/assets/im-fell-english-latin-400-normal-BhowGHCQ.woff2",
-        "bytes": 59880,
-        "gzipped": false
+        "url": "/assets/sim.worker-D5nQlxV6.js",
+        "bytes": 114226,
+        "gzipped": true
       },
       {
-        "url": "/assets/barlow-semi-condensed-latin-600-normal-BkLiAYu4.woff2",
-        "bytes": 22984,
-        "gzipped": false
+        "url": "/assets/game-scene-CFqaRLA3.js",
+        "bytes": 101037,
+        "gzipped": true
+      },
+      {
+        "url": "/assets/world.worker-KBmomgxo.js",
+        "bytes": 88650,
+        "gzipped": true
       }
     ]
   },
@@ -186,30 +186,30 @@
       "dynamicResolution": true
     },
     "cpuMs": {
-      "sim": 0.51,
-      "scene": 5.73,
-      "render": 2.79,
-      "ui": 0.01,
-      "total": 9.04
+      "sim": 0.49,
+      "scene": 5.92,
+      "render": 3,
+      "ui": 0,
+      "total": 9.41
     },
     "drawCalls": {
       "p50": 159,
-      "max": 823
+      "max": 824
     },
     "triangles": {
-      "p50": 303839,
-      "max": 504869
+      "p50": 303690,
+      "max": 504952
     },
     "programs": 25,
-    "textureMB": 282.4,
+    "textureMB": 266.4,
     "heapMB": 9.5,
     "simTickMs": {
-      "mean": 0.58,
+      "mean": 0.64,
       "p95": 0.7
     },
     "netKBps": {
-      "down": 135.46,
-      "up": 2.92
+      "down": 135.48,
+      "up": 3.23
     },
     "standIns": true,
     "verdict": {
