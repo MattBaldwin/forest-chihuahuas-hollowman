@@ -54,9 +54,8 @@ async function drag(page: Page, from: string, to: string): Promise<void> {
   await page.mouse.up();
 }
 
-test('single player: drag, keyboard and right-click all go through the sim; open pauses', async ({
-  page,
-}) => {
+/** Start single player with the test kit and open the inventory (paused). */
+async function openSinglePlayerInventory(page: Page): Promise<void> {
   page.on('pageerror', (error) => {
     throw new Error(`uncaught page error: ${error.message}`);
   });
@@ -73,6 +72,10 @@ test('single player: drag, keyboard and right-click all go through the sim; open
   const screen = page.getByTestId('inventory');
   await expect(screen).toBeVisible();
   await expect(page.getByTestId('inventory-status')).toHaveAttribute('data-mode', 'paused');
+}
+
+test('single player: opening pauses; drag and keyboard equip through the sim', async ({ page }) => {
+  await openSinglePlayerInventory(page);
   // Paused: the authority runs no ticks.
   const pausedAt = (await state(page)).tick;
   await page.waitForTimeout(400);
@@ -98,6 +101,16 @@ test('single player: drag, keyboard and right-click all go through the sim; open
   const tooltip = page.getByTestId('item-tooltip');
   await expect(tooltip).toContainText('Splitting Maul');
   await expect(tooltip.getByTestId('stat-comparison')).toContainText('Damage');
+});
+
+test('single player: right-click, keyboard moves and unequip; closing resumes', async ({
+  page,
+}) => {
+  await openSinglePlayerInventory(page);
+  const screen = page.getByTestId('inventory');
+  const pausedAt = (await state(page)).tick;
+  await drag(page, `inv-${await slotOf(page, 'item.camp-jacket')}`, 'equip-BODY');
+  await expect(page.getByTestId('equip-BODY')).toHaveAttribute('data-item', 'item.camp-jacket');
 
   // Right-click the marshmallows and split the stack.
   const marsh = await slotOf(page, 'item.marshmallow');
