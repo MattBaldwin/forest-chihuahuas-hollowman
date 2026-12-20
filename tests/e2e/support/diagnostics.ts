@@ -18,6 +18,11 @@ interface Watched {
   name: string;
   page: Page;
   log: Entry[];
+  /**
+   * The page's own record (`[diag]` lines: load marks, transitions, long tasks), kept apart from
+   * the console so a noisy page cannot push it out.
+   */
+  diag: Entry[];
   frames: Entry[];
   /** Every frame that is not a SNAPSHOT or INPUT (joins, WELCOME, LOBBY, intents). */
   control: Entry[];
@@ -26,6 +31,7 @@ interface Watched {
 
 const LOG_LIMIT = 120;
 const FRAME_LIMIT = 24;
+const DIAG_LIMIT = 300;
 
 let origin = Date.now();
 const watched: Watched[] = [];
@@ -74,10 +80,22 @@ export function note(text: string): void {
 
 /** Record everything this page does from now on. */
 export async function watchPage(page: Page, name: string): Promise<void> {
-  const w: Watched = { name, page, log: [], frames: [], control: [], frameCounts: new Map() };
+  const w: Watched = {
+    name,
+    page,
+    log: [],
+    diag: [],
+    frames: [],
+    control: [],
+    frameCounts: new Map(),
+  };
   watched.push(w);
   await page.addInitScript(recordInPage);
-  page.on('console', (m) => push(w.log, `console.${m.type()}: ${m.text()}`, LOG_LIMIT));
+  page.on('console', (m) => {
+    const text = m.text();
+    if (text.startsWith('[diag] ')) push(w.diag, text.slice('[diag] '.length), DIAG_LIMIT);
+    else push(w.log, `console.${m.type()}: ${text}`, LOG_LIMIT);
+  });
   page.on('pageerror', (e) => push(w.log, `PAGE ERROR: ${e.stack ?? e.message}`, LOG_LIMIT));
   page.on('crash', () => push(w.log, 'PAGE CRASHED', LOG_LIMIT));
   page.on('requestfailed', (r) =>
@@ -235,11 +253,8 @@ export async function dumpDiagnostics(
     for (const w of watched) {
       out.push(
         `  --- ${w.name}`,
-        format(
-          w.log
-            .filter((e) => /\[diag\]|^console\.error|PAGE|CRASH|Context Lost/.test(e.text))
-            .slice(0, 60),
-        ),
+        format(w.diag),
+        format(w.log.filter((e) => /^console\.error|PAGE|CRASH|Context Lost/.test(e.text))),
       );
     }
     console.log(out.join('\n'));
@@ -269,6 +284,7 @@ export async function dumpDiagnostics(
     out.push('    frame counts: ' + JSON.stringify(Object.fromEntries(w.frameCounts)));
     out.push('    control frames:', format(w.control));
     out.push('    last frames:', format(w.frames));
+    out.push('    page record:', format(w.diag));
     out.push('    log:', format(w.log));
   }
   out.push('===== end #175 diagnostics =====');
