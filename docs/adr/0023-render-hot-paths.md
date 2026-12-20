@@ -1,4 +1,4 @@
-# ADR 0021: Render hot paths (camera collision, frame allocations, shader warm-up, store churn)
+# ADR 0023: Render hot paths (camera collision, frame allocations, shader warm-up, store churn)
 
 - Status: accepted
 - Issue: #157
@@ -49,8 +49,12 @@ found four hot paths that cost frame time or cause hitches no matter how good th
    previous object for any entity whose data has not changed, and caches its record until
    something changes. `changedSlices` drops unchanged slices before `publishGameState`, which skips
    an empty patch. Selectors therefore keep their output identity and do not re-render.
-5. **Quality follow-ups from #152.** Every preset creates the canvas with `antialias: false` (SMAA
-   in the post pipeline does the anti-aliasing; canvas MSAA only cost fill rate there). The unused
+5. **Quality follow-ups from #152.** Every preset creates the canvas with `antialias: false`: the
+   game anti-aliases in its post stack (MSAA on the scene target, SMAA on Low), where canvas MSAA
+   only cost memory. The scenes without the post stack (menu, lobby, builder, ending) draw through
+   `AntialiasedPath`, an `EffectComposer` with the preset's MSAA and then SMAA or a copy to the
+   canvas, with no tone mapping so their look is unchanged. Every scene is therefore
+   anti-aliased on every preset; before, those scenes were aliased on Low and Medium. The unused
    `bloomResolutionScale` setting is removed (it has no effect with mip-map blur). The dynamic
    resolution budget follows the measured display refresh (the lowest sustained median frame time):
    on a display between 45 and 60 Hz the budget is the refresh interval rather than 16.7 ms, so a
@@ -64,7 +68,9 @@ found four hot paths that cost frame time or cause hitches no matter how good th
 - New per-frame code has to follow the "write into a passed-in object" pattern, or the allocation
   tests fail. Code that runs once per event can keep returning new objects.
 - `PhysicsWorld` owns a few raw Rapier objects for queries; `dispose()` frees them.
-- Loading takes about one more second (35 programs in about 950 ms in the software-rendered CI
+- Loading takes under a second more (35 programs in about 800 ms in the software-rendered CI
   browser) in exchange for no compile hitches during play.
-- Menu, lobby and builder scenes on High and Ultra lose canvas MSAA and now match Medium. The game
-  scene was already anti-aliased by SMAA.
+- A new scene must draw through `AntialiasedPath` or `PostPipeline`, never `renderer.render`
+  straight to the canvas; `scene-antialiasing.test.ts` checks every scene that has no post stack.
+- The menu, lobby and builder now pay for a scene render target and one full-screen pass, which
+  is small next to the game scene.

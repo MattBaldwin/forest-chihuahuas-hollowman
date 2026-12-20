@@ -32,8 +32,10 @@ lighting code (#28): half the moon's size.
   own half-float target, so the canvas's `antialias` flag does nothing in game; antialiasing is
   MSAA on that target (`EffectComposer` multisampling) from Medium up, and SMAA on the final image
   on Low. The canvas is created with `antialias: false` on every preset (#157): a multisampled
-  default framebuffer at device pixel ratio 2 is memory spent on nothing in play. (The menu,
-  lobby and builder draw straight to the canvas, so on High and Ultra they now match Medium.)
+  default framebuffer at device pixel ratio 2 is memory spent on nothing in play. The menu,
+  lobby, builder and ending scenes, which have no post stack, draw through `AntialiasedPath`: the
+  same MSAA or SMAA as the game, without tone mapping or grade, so every scene is antialiased on
+  every preset (before #157 they were aliased on Low and Medium).
 - **Dynamic resolution** keeps native resolution inside the budget. `DynamicResolution` smooths
   the frame time and, while it misses the budget by 20%, steps the render scale down by 0.1 (at most
   every 1.5 s) to the preset's floor; after 5 s back on budget it steps up by 0.05. The budget is

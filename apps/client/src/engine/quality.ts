@@ -14,9 +14,10 @@ export interface QualityPreset {
   /** Internal render scale applied on top of the pixel ratio (1 = native). */
   readonly renderScale: number;
   /**
-   * The canvas's own MSAA. Off on every preset: the game renders through the post stack's
-   * render target (`msaaSamples`, `smaa`), so a multisampled default framebuffer would only cost
-   * memory (a 4× buffer at the full device pixel ratio) without smoothing anything in play.
+   * The canvas's own MSAA. Off on every preset: every scene renders into a target of its own
+   * (the game's post stack, or `AntialiasedPath` for the others) anti-aliased by `msaaSamples` /
+   * `smaa`, so a multisampled default framebuffer would only cost memory (a 4× buffer at the full
+   * device pixel ratio) without smoothing anything.
    */
   readonly antialias: false;
   readonly shadows: boolean;
