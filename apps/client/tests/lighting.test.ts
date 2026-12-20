@@ -1,6 +1,6 @@
 import { Bone, Group, type Mesh, type MeshStandardMaterial, Object3D, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { FlashlightHold, solveTwoBone } from '../src/characters/flashlight-hold';
+import { FlashlightHold, HOLD_TUNING, solveTwoBone } from '../src/characters/flashlight-hold';
 import { aimFromYawPitch } from '../src/characters/player-flashlight';
 import { beamGroundHit, cookieProfile } from '../src/engine/lighting/flashlight-beam';
 import { createFlashlightModel, FLASHLIGHT_LENGTH } from '../src/engine/lighting/flashlight-model';
@@ -382,7 +382,9 @@ describe('FlashlightHold', () => {
     const beam = new Vector3();
     for (let i = 0; i < 120; i++) hold.update(aim, 0, true, 1 / 60, lens, beam);
     expect(hold.weight).toBeGreaterThan(0.99);
-    expect(beam.angleTo(aim)).toBeLessThan(0.02);
+    // Exactly along the aim's heading, tipped down by the droop so the beam meets the ground.
+    const drooped = aimFromYawPitch(0, 0.1 - HOLD_TUNING.droop, new Vector3());
+    expect(beam.angleTo(drooped)).toBeLessThan(0.01);
     // The lens is at the front of the flashlight, out in front of the shoulder.
     const handPos = hand.getWorldPosition(new Vector3());
     expect(lens.distanceTo(handPos)).toBeLessThan(0.25);

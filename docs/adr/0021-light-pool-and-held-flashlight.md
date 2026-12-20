@@ -58,7 +58,8 @@ and the beam has no "dancing lights".
    program.
 
 3. **Fakes beyond the cap.** Every flashlight draws a static, additive, volumetric-looking cone
-   (one draw call, no texture or noise). A flashlight with no real light also draws a soft pool
+   (one draw call, no texture or noise), as wide as the light and soft at its rim, along its length
+   and where it meets the ground. A flashlight with no real light also draws a soft pool
    where its beam meets the ground. Torches and the fire keep their emissive flames.
 4. **A static cookie.** `cookieProfile` is a soft hotspot over a smooth falloff that never
    brightens outwards (tested), with no smudges or rings. The dust motes are removed (bible
@@ -69,7 +70,11 @@ and the beam has no "dancing lights".
    top, and the fingers close round the barrel. All of it blends over locomotion by a weight that
    eases in when the light is on and out when it is off. It finds the bones by name on the shared
    skeleton, so it works on both body frames and on any player, and it re-binds on a body-frame
-   change. The flashlight model is parented to `Hand.R`, and the beam starts at its lens.
+   change. The flashlight model is parented to `Hand.R`, and the beam starts at its lens. The arm
+   only gets the barrel close to the aim, so the flashlight turns the last few degrees in the fist
+   and the lens, the cone and the light point the same way. The beam points about 7° below the
+   aim (`HOLD_TUNING.droop`), as a held light does, so it lands in a bright pool a few metres ahead
+   instead of grazing the ground.
    It has to read in the hand. It is a full-size camping flashlight (26 cm, 3 cm head). The fist
    closes near the tail, so the body and head stand clear of it, and the thumb lies along the
    barrel. The grip is a light grey and the bezel is bright, and the material is mostly

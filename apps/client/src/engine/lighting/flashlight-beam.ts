@@ -78,11 +78,11 @@ const CONE_FRAG = /* glsl */ `
     vec3 toEye = normalize(cameraPosition - vWorld);
     // Bright where we look through the most beam (facing the cone's surface), soft at the rim.
     float facing = abs(dot(normalize(vNormalW), toEye));
-    float body = pow(facing, 1.4);
+    float body = pow(facing, 2.6);
     // Fades in over the first few centimetres (no hard tip at the lens) and out along its length.
-    float along = smoothstep(0.0, 0.06, vAlong) * pow(1.0 - vAlong, 1.6);
+    float along = smoothstep(0.0, 0.06, vAlong) * pow(1.0 - vAlong, 2.2);
     // Fades out where it meets the ground, so the cone never shows a cut line.
-    float ground = smoothstep(0.0, 0.7, vWorld.y - uGroundY);
+    float ground = smoothstep(0.0, 1.1, vWorld.y - uGroundY);
     // Distant beams sink into the fog like everything else.
     float fog = exp(-uFogDensity * distance(cameraPosition, vWorld));
     gl_FragColor = vec4(uColor * (uStrength * body * along * ground * fog), 1.0);
@@ -189,7 +189,9 @@ export class FlashlightBeam {
     this.cone.visible = visible;
     this.pool.visible = visible && poolAt !== null;
     if (!visible) return;
-    const r = Math.tan(halfAngle) * 0.8;
+    // The geometry is unit radius at its far end: widen it to the light's angle at that range,
+    // a little inside the light's edge so the soft rim of the cone sits within the penumbra.
+    const r = Math.tan(halfAngle) * this.length * 0.85;
     this.cone.position.copy(origin);
     this.cone.quaternion.setFromUnitVectors(UP, dir);
     this.cone.scale.set(r, 1, r);

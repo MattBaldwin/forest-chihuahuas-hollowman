@@ -44,6 +44,11 @@ export const HOLD_TUNING = {
   curl: [1.25, 1.35, 0.9] as const,
   /** Small: the thumb lies along the barrel instead of wrapping over it. */
   thumbCurl: 0.12,
+  /**
+   * How far below the aim line the beam points (radians, ~7°), as a held light naturally does:
+   * the beam meets the ground a few metres ahead in a bright pool instead of grazing it.
+   */
+  droop: 0.12,
   /** Ease rates (1/s) for the hold weight and the aim. */
   weightRate: 9,
   aimRate: 22,
@@ -215,7 +220,13 @@ export class FlashlightHold {
   ): void {
     const k = 1 - Math.exp(-HOLD_TUNING.weightRate * dt);
     this.weight += ((on ? 1 : 0) - this.weight) * k;
-    this.aim.lerp(aim, 1 - Math.exp(-HOLD_TUNING.aimRate * dt)).normalize();
+    // The aim, tipped down by the droop (same heading), eased so the beam sways, not snaps.
+    const flat = Math.hypot(aim.x, aim.z);
+    const pitch = Math.atan2(aim.y, flat) - HOLD_TUNING.droop;
+    const want = this.v2.set(aim.x, 0, aim.z);
+    if (flat > 1e-6) want.multiplyScalar(Math.cos(pitch) / flat);
+    want.y = Math.sin(pitch);
+    this.aim.lerp(want, 1 - Math.exp(-HOLD_TUNING.aimRate * dt)).normalize();
     const { upper, fore, hand, body } = this;
     if (!upper || !fore || !hand || !body) return;
     body.updateMatrixWorld(true);
@@ -226,12 +237,24 @@ export class FlashlightHold {
     const g = HOLD_TUNING.gripAt * inv;
     this.model.root.position.copy(this.gripPoint).addScaledVector(this.barrel, -g);
 
+    const root = this.model.root;
+    root.quaternion.setFromUnitVectors(Y, this.barrel);
     const w = this.weight;
     if (w > 1e-3) this.pose(upper, fore, hand, facingYaw, w);
     this.grip(hand);
+    if (w > 1e-3) {
+      // The arm only gets the barrel close to the aim; turn the flashlight in the fist the last
+      // few degrees, so the lens, the beam and the light all point exactly along it.
+      root.updateMatrixWorld();
+      const has = this.v1.setFromMatrixColumn(root.matrixWorld, 1).normalize();
+      const to = this.v3.copy(has).lerp(this.aim, w).normalize();
+      root.getWorldQuaternion(this.q2);
+      this.q1.setFromUnitVectors(has, to).multiply(this.q2);
+      this.setWorldRotation(root, this.q1, 1);
+    }
+    root.updateMatrixWorld();
     this.model.lens.getWorldPosition(lens);
-    this.model.root.updateMatrixWorld();
-    beam.setFromMatrixColumn(this.model.root.matrixWorld, 1).normalize();
+    beam.setFromMatrixColumn(root.matrixWorld, 1).normalize();
   }
 
   private pose(upper: Object3D, fore: Object3D, hand: Object3D, yaw: number, w: number): void {
