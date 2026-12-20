@@ -137,6 +137,8 @@ const combatProfile = () => ({
   stats: [] as CharacterStats[],
   moveset: [] as string[],
   attackSpeed: [] as number[],
+  /** Its tier for kill XP (#43); undefined gives no XP (training targets). */
+  xpTier: [] as (number | undefined)[],
 });
 
 /** Buttons and movement for a fighter that is not a player (written by AI, #44). */
@@ -145,6 +147,13 @@ const combatControl = () => ({
   moveX: [] as number[],
   moveY: [] as number[],
   yaw: [] as number[],
+});
+
+/** A player's XP, level and the points of interest they have found (#43). See progression/. */
+const progression = () => ({
+  xp: [] as number[],
+  level: [] as number[],
+  discovered: [] as Set<string>[],
 });
 
 /** An item lying in the world (entity kind `ITEM`), e.g. after a drop. */
@@ -173,6 +182,7 @@ export function createComponents() {
     Hitbox: hitbox(),
     CombatProfile: combatProfile(),
     CombatControl: combatControl(),
+    Progression: progression(),
   };
 }
 

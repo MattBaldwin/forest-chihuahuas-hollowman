@@ -10,6 +10,7 @@ import { inputSystem } from './input';
 import { phaseClockSystem } from './phase-clock';
 import { playerMovementSystem } from './player-movement';
 import type { SystemDef } from './types';
+import { xpAwardsSystem } from './xp-awards';
 
 export const SYSTEMS: readonly SystemDef[] = [
   inputSystem,
@@ -19,6 +20,7 @@ export const SYSTEMS: readonly SystemDef[] = [
   physicsStepSystem,
   combatHitsSystem,
   phaseClockSystem,
+  xpAwardsSystem,
 ];
 
 /**

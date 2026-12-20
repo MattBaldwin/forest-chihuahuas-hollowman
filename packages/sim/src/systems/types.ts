@@ -10,6 +10,7 @@ import type { InventoryConfig } from '../inventory/config';
 import type { MovementConfig } from '../movement';
 import type { PhaseClock } from '../phase/clock';
 import type { PhysicsWorld } from '../physics/physics-world';
+import type { ProgressionActions } from '../progression/actions';
 
 /** Tunable rule numbers, fixed for the lifetime of a sim. */
 export interface SimConfig {
@@ -56,6 +57,8 @@ export interface SimContext {
   readonly weapons: WeaponLookup;
   /** The day/night clock (#29). Only the `phase-clock` system advances it; others read it. */
   readonly clock: PhaseClock;
+  /** Player XP and levels (#43): systems that award XP call it. */
+  readonly progression: ProgressionActions;
 }
 
 export interface SystemDef {
