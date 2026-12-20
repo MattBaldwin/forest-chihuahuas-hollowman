@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { resetGameState } from '../src/state/game-store';
 import { LobbyView } from '../src/ui/screens/LobbyScreen';
 import { joinLink } from '../src/ui/screens/lobby-labels';
-import { createAppStore } from '../src/state/app-store';
+import { DEFAULT_SETTINGS, createAppStore, type Settings } from '../src/state/app-store';
 import { App } from '../src/ui/App';
 import { AppStoreContext } from '../src/ui/app-context';
 
@@ -25,6 +25,25 @@ describe('UI', () => {
     }
     expect(html).toContain('Hollowman');
     expect(html).not.toContain('join-panel');
+  });
+
+  it('shows the no-GPU notice only while the software default is in effect (#178)', () => {
+    const notice = 'data-testid="software-notice"';
+    const software = (settings: Partial<Settings> = {}) =>
+      render(
+        createAppStore({
+          softwareRenderer: true,
+          settings: { ...DEFAULT_SETTINGS, quality: 'LOW', ...settings },
+        }),
+      );
+    const html = software();
+    expect(html).toContain(notice);
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-label="Dismiss notice"');
+    expect(html).toContain('data-testid="software-notice-settings"');
+    expect(render()).not.toContain(notice);
+    expect(software({ softwareNoticeDismissed: true })).not.toContain(notice);
+    expect(software({ qualityChosen: true })).not.toContain(notice);
   });
 
   it('opens the join panel pre-filled from /join/:code', () => {
