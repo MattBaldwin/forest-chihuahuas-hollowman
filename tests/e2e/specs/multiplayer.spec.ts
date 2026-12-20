@@ -1,37 +1,43 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
 import { hostGame, openPlayer, playersInWorld } from '../support/players';
 
-/** Players' browsers opened by the test, closed after it: a page left rendering slows later specs. */
+/** Players' pages and extra browsers, closed after the test: a page left rendering slows later specs. */
 const opened: Page[] = [];
+const browsers: Browser[] = [];
 test.beforeEach(() => resetDiagnostics());
 // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern before testInfo
 test.afterEach(async ({}, testInfo) => {
   // Before closing anything: a failure prints what each browser was doing (#175).
   await dumpDiagnostics(testInfo, { timing: true });
   await Promise.all(opened.splice(0).map((page) => page.context().close()));
+  await Promise.all(browsers.splice(0).map((b) => b.close()));
 });
 
 /**
- * Both players render at the Low preset (#175). This spec checks hosting, joining and starting,
- * not the picture, and CI draws on a software rasterizer (SwiftShader): two clients rendering the
- * default preset at once (MSAA, shadows, bloom) saturate the runner's CPUs and the one GPU
- * process they share. A page's load and first frames then run as main-thread tasks of 10 s or
- * more, and Playwright cannot observe the page between them, so the HUD wait ran out although
- * the game had started. Under the same load, Low passed 9 of 9 runs and the default 5 of 9.
+ * Each player has a browser of their own, as two people would (#175). Pages of one browser share
+ * its GPU process, and on CI that is a software rasterizer (SwiftShader): while one player's game
+ * renders, every synchronous GL call the other makes (each new shader program's link status and
+ * uniform locations) waits behind a whole frame of it. The second page to start then took 7 s
+ * and more for its first frame (0.6 s in a browser of its own) and up to 15 s on CI, as one
+ * main-thread task Playwright cannot look into, so the HUD wait ran out although the game had
+ * started.
  */
-const LOW = '?quality=low';
-
 test('two players: host, join by link, ready up, start and see each other in the world', async ({
   browser,
+  browserName,
+  playwright,
+  launchOptions,
 }) => {
-  const ana = await openPlayer(browser, 'Ana', `/${LOW}`);
+  const ana = await openPlayer(browser, 'Ana');
   opened.push(ana);
   const code = await hostGame(ana);
   note(`Ana hosted ${code}`);
 
   // Bo follows the share link: the join panel opens with the code filled in.
-  const bo = await openPlayer(browser, 'Bo', `/join/${code}${LOW}`);
+  const boBrowser = await playwright[browserName].launch(launchOptions);
+  browsers.push(boBrowser);
+  const bo = await openPlayer(boBrowser, 'Bo', `/join/${code}`);
   opened.push(bo);
   await expect(bo.getByTestId('join-code-input')).toHaveValue(code);
   await bo.getByTestId('join-submit').click();

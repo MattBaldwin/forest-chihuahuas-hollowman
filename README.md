@@ -254,9 +254,9 @@ server on port 2667 and a production build of the client (in `apps/client/dist-e
 
 - **Multiplayer smoke test**: player A hosts and reads the code; player B joins through
   `/join/{code}`; both see two players in the lobby; B readies up, A starts; both see each other
-  in the world. Both players render at the Low preset (`?quality=low`): CI draws on a software
-  rasterizer, and two clients at the default preset starve each other until the test cannot see
-  the game start (#175). A pass prints where its time went.
+  in the world. Each player has a browser of their own: pages of one browser share its GPU
+  process, and on CI's software rasterizer one player's frames held up the other's game start
+  for many seconds (#175). A pass prints where its time went.
 - **Content warning**: first launch through a join link shows the 18+ warning; declining shows
   the exit screen; confirming opens the join flow and survives a reload; Settings shows it again.
 - **Full room**: the host plus 9 headless bot connections fill the game; an 11th join gets
