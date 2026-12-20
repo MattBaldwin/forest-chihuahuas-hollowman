@@ -66,3 +66,37 @@ describe.each(BODY_FRAMES)('%s body', (frame) => {
     },
   );
 });
+
+/**
+ * The flashlight grip curls the fingers after the mixer. three's mixer skips a bone whose clip
+ * value has not changed, so the curl once stacked up frame after frame and the fingers spun
+ * round the barrel: the hand "flickered" (#198). Holding still, the fingertips must move no more
+ * than the hand they hang from.
+ */
+describe('held flashlight', () => {
+  it('keeps the fingers still on a still hand', async () => {
+    const rig = await loadRealRig('MASCULINE');
+    const view = new CharacterView(PLAYER_RIGS.MASCULINE, rig.source, rig.clips);
+    const light = new FlashlightHold(createFlashlightModel(8));
+    light.bind(view.root.children[0]!);
+    const aim = aimFromYawPitch(0, -0.05, new Vector3());
+    const names = ['HandR', 'Index4R', 'Middle4R', 'Ring4R', 'Pinky4R', 'Thumb3R'];
+    const history = names.map(() => [] as Vector3[]);
+    let worst = 0;
+    for (let i = 0; i < 20; i++) {
+      view.update({ mode: 'IDLE', speed: 0, vy: 0 }, 1 / 30);
+      light.update(aim, 0, true, 1 / 30, new Vector3(), new Vector3());
+      if (i < 10) continue;
+      names.forEach((name, n) => {
+        const h = history[n]!;
+        h.push(view.root.getObjectByName(name)!.getWorldPosition(new Vector3()));
+        // Frame-to-frame acceleration: a steady sway is near 0, a spin is centimetres.
+        if (h.length >= 3) {
+          const [a, b, c] = h.slice(-3) as [Vector3, Vector3, Vector3];
+          worst = Math.max(worst, a.clone().add(c).addScaledVector(b, -2).length());
+        }
+      });
+    }
+    expect(worst).toBeLessThan(0.002);
+  });
+});
