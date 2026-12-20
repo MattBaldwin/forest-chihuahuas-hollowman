@@ -18,8 +18,8 @@ server. The repository is public, and the owner approved a public preview URL.
 2. **The base path is a build setting.** `FCH_BASE_PATH` sets Vite's `base` (default `/`). The
    client resolves everything through it: Vite handles bundles, workers, WASM and fonts;
    `resolveAssetUrl` prefixes the root-relative asset manifest URLs (models, textures, audio);
-   the Draco and Basis decoders already use `import.meta.env.BASE_URL`; the router strips and
-   adds the base path. The workflow derives the sub-path from the repository name.
+   the Basis transcoder and the Rapier WASM are hashed Vite assets under the base (ADR 0025; the
+   Draco decoder is no longer shipped); the router strips and adds the base path. The workflow derives the sub-path from the repository name.
 3. **No game server in the preview.** `VITE_MULTIPLAYER=off` makes Host, Join, `/join/{CODE}` and
    seat resumption show "Multiplayer needs the live server" instead of trying to connect.
    Production builds are unchanged (multiplayer on).
@@ -31,7 +31,8 @@ server. The repository is public, and the owner approved a public preview URL.
    for unknown paths, so `/join/{CODE}` boots the app (behind the 18+ gate) rather than a
    GitHub 404. Caddy in production keeps its own SPA fallback and ignores the file.
 6. **No sourcemaps in the preview** (`FCH_SOURCEMAPS=false`); the workflow fails if any `.map`
-   file or `sourceMappingURL` comment reaches the artifact. The production build keeps them.
+   file or `sourceMappingURL` comment reaches the artifact. The production build writes hidden
+   sourcemaps to `dist-sourcemaps/`, outside the deployed `dist` (ADR 0025).
 7. **Deploys** run from `.github/workflows/preview-pages.yml` on push to `main` and manual runs
    on `main` only (`actions/upload-pages-artifact` + `actions/deploy-pages`, with `pages: write`
    and `id-token: write` on the deploy job alone). Pull requests that touch the client run the

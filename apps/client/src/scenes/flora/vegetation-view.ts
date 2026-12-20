@@ -113,13 +113,7 @@ export interface VegetationView {
   dispose(): void;
 }
 
-/**
- * Draws every tree and piece of ground cover in a world with instancing and distance-based
- * detail: full-detail trees near the camera (shadow casters), simpler ones further out, and
- * baked billboards to the draw distance; undergrowth near the camera only. Models come from the
- * species and ground-cover content (`tree-geometry.ts`, `prop-geometry.ts`).
- */
-export function createVegetationView(opts: {
+export interface VegetationOptions {
   trees: TreeSet;
   cover: CoverSet;
   species: readonly TreeSpeciesDef[];
@@ -128,7 +122,44 @@ export function createVegetationView(opts: {
   /** For baking billboards; without one, far trees use the mid detail level. */
   renderer?: WebGLRenderer;
   shadows?: boolean;
-}): VegetationView {
+}
+
+/**
+ * Draws every tree and piece of ground cover in a world with instancing and distance-based
+ * detail: full-detail trees near the camera (shadow casters), simpler ones further out, and
+ * baked billboards to the draw distance; undergrowth near the camera only. Models come from the
+ * species and ground-cover content (`tree-geometry.ts`, `prop-geometry.ts`).
+ */
+export function createVegetationView(opts: VegetationOptions): VegetationView {
+  const steps = vegetationSteps(opts);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/**
+ * The same, built in steps with `pause()` awaited between them (after the models, every few
+ * billboard bakes, before the ground cover), so the game's load never blocks the main thread
+ * for long (#161).
+ */
+export async function createVegetationViewInSteps(
+  opts: VegetationOptions,
+  pause: () => Promise<void>,
+): Promise<VegetationView> {
+  const steps = vegetationSteps(opts);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+    await pause();
+  }
+}
+
+/** Billboards baked between pauses: each bake is a small render (a few ms on a GPU). */
+const BAKES_PER_STEP = 3;
+
+/** Builds the view, yielding where a caller may pause. */
+function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationView> {
   const root = new Group();
   root.name = 'vegetation';
   const disposables: { dispose(): void }[] = [];
@@ -158,13 +189,19 @@ export function createVegetationView(opts: {
   species.forEach((d, k) => {
     triangles[d.id] = [lod0[k]!.index!.count / 3, lod1[k]!.index!.count / 3];
   });
-  const far = species.map((_, k) => {
-    if (!opts.renderer) return { geometry: lod1[k]!, material: material as Material | Material[] };
+  yield;
+  const far: { geometry: BufferGeometry; material: Material | Material[] }[] = [];
+  for (let k = 0; k < species.length; k++) {
+    if (!opts.renderer) {
+      far.push({ geometry: lod1[k]!, material });
+      continue;
+    }
+    if (k > 0 && k % BAKES_PER_STEP === 0) yield;
     const baked = bakeImpostor(opts.renderer, lod0[k]!, materials);
     const mat = impostorMaterial(baked.texture);
     disposables.push(mat, baked.texture);
-    return { geometry: impostorGeometry(baked.halfWidth), material: mat as Material | Material[] };
-  });
+    far.push({ geometry: impostorGeometry(baked.halfWidth), material: mat });
+  }
   disposables.push(...lod0, ...lod1, ...far.map((f) => f.geometry));
   const near = new LodLayer(
     lod0,
@@ -192,6 +229,7 @@ export function createVegetationView(opts: {
   root.add(...near.meshes, ...mid.meshes, ...distant.meshes);
   const treeBuckets = new Buckets(treeCols);
 
+  yield;
   // --- ground cover
   const coverDefs = cover.kinds.map((id) => {
     const def = opts.groundCover.find((d) => d.id === id);

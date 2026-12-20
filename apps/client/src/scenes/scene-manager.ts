@@ -49,7 +49,7 @@ export class SceneManager {
         previous.unload();
         this.current = null;
       }
-      const next = this.factories[id](this.services);
+      const next = await this.factories[id](this.services);
       await next.load(params);
       next.enter?.(params);
       this.current = next;

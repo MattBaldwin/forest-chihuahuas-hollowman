@@ -40,6 +40,8 @@ export class WorkerTransport implements GameTransport {
   private readonly onError = (event: ErrorEvent) => this.fail(String(event.message));
   private nextRequestId = 1;
   private closed = false;
+  /** The worker reported FATAL or an error: it is never handed back for another game (#161). */
+  private broken = false;
   private unfollowTimings: (() => void) | null = null;
   private welcome: ((message: WelcomeMessage) => void) | null = null;
   private failure: ((error: TransportError) => void) | null = null;
@@ -121,7 +123,9 @@ export class WorkerTransport implements GameTransport {
     this.worker.postMessage({ type: 'STOP', gameId: this.gameId });
     this.worker.removeEventListener('message', this.onMessage);
     this.worker.removeEventListener('error', this.onError);
-    this.release(this.worker);
+    // A worker whose sim failed (a failed Rapier load, a crash) would fail every later game too.
+    if (this.broken) this.worker.terminate();
+    else this.release(this.worker);
   }
 
   private profile(on: boolean): void {
@@ -163,6 +167,7 @@ export class WorkerTransport implements GameTransport {
   }
 
   private fail(detail: string): void {
+    this.broken = true;
     const error = new TransportError('INTERNAL', detail);
     if (this.failure) {
       this.failure(error);

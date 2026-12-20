@@ -4,7 +4,7 @@ import { createRng } from '@fch/shared';
 import { useRef } from 'react';
 import { presetAppearance } from '../../characters/presets';
 import { randomAppearance } from '../../characters/randomize';
-import { builderReturn } from '../../scenes/builder-scene';
+import { builderReturn } from '../../scenes/builder-return';
 import { useApp } from '../app-context';
 import styles from './BuilderScreen.module.css';
 import { builderFields, fieldSections, formatRange } from './builder';

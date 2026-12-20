@@ -28,8 +28,8 @@
 		# needed by three.js's Basis/KTX2 texture transcoder: its Emscripten bindings build
 		# functions with `new Function` inside a blob: worker, and textures fail to load without
 		# it (found by a browser run of the game behind this Caddyfile). 'wasm-unsafe-eval' lets
-		# the physics (Rapier) and the decoders compile WebAssembly. Workers are same-origin
-		# modules or blob: (three.js decoders). Game traffic is wss:// to this host.
+		# the physics (Rapier) and the Basis transcoder compile WebAssembly. Workers are
+		# same-origin modules or blob: (the transcoder). Game traffic is wss:// to this host.
 		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' data: blob: wss://{http.request.hostport}; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		-Server
 	}
@@ -48,18 +48,19 @@
 	handle {
 		root * /srv
 
-		# Vite's hashed bundles (top level of /assets) never change, so cache them for good.
-		# Game assets under /assets/<pack>/ and the decoders keep their names across releases,
-		# so they are revalidated like everything else.
+		# Vite's hashed bundles (top level of /assets) never change, so cache them for good:
+		# the scripts, the Rapier physics WASM and the Basis transcoder (#161). Game assets
+		# under /assets/<pack>/ keep their names across releases, so they are revalidated like
+		# everything else.
 		@hashed path_regexp ^/assets/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$
 		header @hashed Cache-Control "public, max-age=31536000, immutable"
 		@unhashed not path_regexp ^/assets/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$
 		header @unhashed Cache-Control "no-cache"
 
 		# Unknown paths get the app shell, so client routes such as /join/{CODE} survive a
-		# reload. A missing asset or decoder stays a real 404 rather than HTML.
+		# reload. A missing asset stays a real 404 rather than HTML.
 		@appRoute {
-			not path /assets/* /decoders/*
+			not path /assets/*
 			not file
 		}
 		rewrite @appRoute /index.html
