@@ -45,8 +45,11 @@ only the game (and look-dev) went black.
 ## Consequences
 
 - The game renders on iOS Safari. Desktop output is unchanged to within half-float precision.
-- WebKit itself is not in CI: Playwright's WebKit download is not reachable from the agents'
-  environment, and Linux WebKit does not use Metal anyway. A follow-up issue tracks a WebKit
-  smoke job.
+- The Pages workflow also runs real WebKit (`pnpm e2e:webkit`) at a phone viewport and checks
+  the game scene is not black. Linux WebKit renders WebGL through its own GL backend, not Metal,
+  so it complements the iOS-rules emulation; the build agents' sandbox cannot download WebKit, so
+  that job runs only on GitHub's runners.
+- A unit test builds the post stack on a stub context with no float extensions at all and walks
+  every texture and render target it creates: each must be renderable and filterable there.
 - `postprocessing` defaults (`LookupTexture`, `frameBufferType`) are not used directly for
   formats any more; they go through `gl-caps.ts`.

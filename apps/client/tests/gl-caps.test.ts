@@ -2,6 +2,7 @@ import { LookupTexture } from 'postprocessing';
 import {
   FloatType,
   HalfFloatType,
+  NearestFilter,
   PerspectiveCamera,
   Scene,
   UnsignedByteType,
@@ -143,6 +144,83 @@ describe('render formats work on every WebGL2 device (#191)', () => {
     expect(msaaSamples(4, caps)).toBe(4);
     expect(msaaSamples(0, caps)).toBe(0);
   });
+});
+
+interface Found {
+  path: string;
+  type: number;
+  target: boolean;
+  /** A depth attachment: DEPTH_COMPONENT32F is core WebGL2, but is never linearly filterable. */
+  depth: boolean;
+  nearest: boolean;
+}
+
+/** Every texture and render target reachable from `root` (passes, effects, their targets). */
+function texturesIn(root: unknown): Found[] {
+  const found: Found[] = [];
+  const seen = new Set<unknown>();
+  const walk = (value: unknown, path: string, depth: number) => {
+    if (!value || typeof value !== 'object' || seen.has(value) || depth > 8) return;
+    seen.add(value);
+    const v = value as {
+      isWebGLRenderTarget?: boolean;
+      isTexture?: boolean;
+      isDepthTexture?: boolean;
+      minFilter?: number;
+      magFilter?: number;
+      type?: number;
+      texture?: { type: number };
+    };
+    if (v.isWebGLRenderTarget && v.texture) {
+      found.push({ path, type: v.texture.type, target: true, depth: false, nearest: false });
+    } else if (v.isTexture && typeof v.type === 'number') {
+      found.push({
+        path,
+        type: v.type,
+        target: false,
+        depth: v.isDepthTexture === true,
+        nearest: v.minFilter === NearestFilter && v.magFilter === NearestFilter,
+      });
+      return;
+    }
+    if (value instanceof Map) {
+      for (const [k, item] of value) walk(item, `${path}.${String(k)}`, depth + 1);
+      return;
+    }
+    for (const [k, item] of Object.entries(value)) {
+      if (k === 'renderer' || k === 'parent' || k === 'children') continue;
+      walk(item, `${path}.${k}`, depth + 1);
+    }
+  };
+  walk(root, 'post', 0);
+  return found;
+}
+
+describe('the night post stack on a context with no float extensions (#191)', () => {
+  // No OES_texture_float_linear and no EXT_color_buffer_float or _half_float: the strictest
+  // WebGL2 context. Everything the stack creates must still be drawable and samplable.
+  it.each(QUALITY_LEVELS)(
+    '%s: every texture is filterable and every target renderable',
+    (level) => {
+      const renderer = fakeRenderer([], 4);
+      const caps = readGlCaps(renderer);
+      const post = new PostPipeline(renderer, new Scene(), new PerspectiveCamera(), {
+        ...QUALITY_PRESETS[level],
+      });
+      post.update(DEFAULT_LOOK, 0);
+      const textures = texturesIn(post);
+      // The scene targets, the LUT, and (where the preset has them) bloom's and SMAA's.
+      expect(textures.length).toBeGreaterThanOrEqual(3);
+      expect(textures.some((t) => /lut/i.test(t.path))).toBe(true);
+      const bad = textures.filter((t) =>
+        t.depth
+          ? !t.nearest
+          : !linearFilterable(t.type, caps) || (t.target && !colorRenderable(t.type, caps)),
+      );
+      expect(bad).toEqual([]);
+      post.dispose();
+    },
+  );
 });
 
 describe('the night post stack on iOS (#191)', () => {
