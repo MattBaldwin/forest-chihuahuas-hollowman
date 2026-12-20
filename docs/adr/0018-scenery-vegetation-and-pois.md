@@ -40,7 +40,11 @@ every trunk, and the world is still never sent over the network.
    route-repeat thresholds.
 5. **Colliders and queries.** `worldColliders` adds a trunk cylinder per tree (the lower half of
    the tree) and each blocker (boulders, site parts, landmarks), so the sim's Rapier world, the
-   client's prediction and the worker all collide with the same trunks. Perches are data:
+   client's prediction and the worker all collide with the same trunks. Rapier's `step()` costs
+   time per collider, even for static ones (about 3 ms a tick for ~23k trunks), so the sim's
+   physics world groups static primitives into one compound collider per 128 m square
+   (`STATIC_CHUNK`). Each part keeps its exact shape and absolute position, so collisions are
+   unchanged, and a tick with the whole forest costs about 0.2 ms. Perches are data:
    `perchesNear(world, x, z, r, tag?)` returns world-space perch points for creatures to use.
    `onTrail`, `trailDistance`, `siteAt` and `poisNear` answer other placement questions.
 6. **Rendering** (client only): procedural placeholder models built from content (conifers are

@@ -23,6 +23,49 @@ describe('sim with trees, rocks and sites', () => {
     }
   });
 
+  it('groups static colliders into chunks, so a forest does not slow every physics step', () => {
+    // Rapier's step() costs time per collider; ~23k separate trunks made each tick ~10× slower.
+    const colliders = sim.physics.world.colliders.len();
+    const primitives = world.trees.x.length + world.blockers.length;
+    expect(colliders).toBeLessThan(primitives / 20);
+  });
+
+  it('collides with a grouped trunk exactly as with a separate one', () => {
+    const t = world.trees;
+    const i = 777;
+    const prims = [
+      {
+        shape: { type: 'CYLINDER' as const, halfHeight: 1, radius: 0.4 },
+        position: { x: t.x[i]!, y: t.y[i]! + 1, z: t.z[i]! },
+      },
+      {
+        shape: { type: 'BOX' as const, halfExtents: { x: 0.5, y: 0.5, z: 0.5 } },
+        position: { x: t.x[i]! + 3, y: t.y[i]! + 0.5, z: t.z[i]! },
+      },
+    ];
+    const grouped = createSim({
+      seed: 'g',
+      mode: 'MULTIPLAYER',
+      staticWorld: { primitives: prims },
+    });
+    const single = createSim({ seed: 's', mode: 'MULTIPLAYER', staticWorld: {} });
+    for (const p of prims) single.physics.addPrimitive(p);
+    single.physics.step();
+    expect(grouped.physics.world.colliders.len()).toBe(1);
+    for (const [dx, dz] of [
+      [0, 0],
+      [0.3, 0.1],
+      [3, 0],
+      [3.4, 0.4],
+    ]) {
+      const x = t.x[i]! + dx!;
+      const z = t.z[i]! + dz!;
+      expect(grouped.physics.groundHeightAt(x, z)).toBe(single.physics.groundHeightAt(x, z));
+    }
+    grouped.dispose();
+    single.dispose();
+  });
+
   it('builds colliders for big rocks and the solid parts of sites', () => {
     expect(world.blockers.length).toBeGreaterThan(0);
     const b = world.blockers[0]!;
