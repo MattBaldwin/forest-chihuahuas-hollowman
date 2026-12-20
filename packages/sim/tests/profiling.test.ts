@@ -54,12 +54,14 @@ describe('sim timing hook', () => {
     expect(ticks.every((t) => t === plain.names.length)).toBe(true);
   });
 
+  // The shipped zones (trees, rocks, POIs, landmarks) put the physics-heavy systems to work.
+  // Generated once, in a hook, so the test's own time limit covers only the ticks (#186).
+  let world: WorldData;
+  beforeAll(() => {
+    world = generateWorld({ seed: 'profiling-world', ...worldContent(loadGameContent()) });
+  });
+
   it('leaves a generated world with several players unchanged over 200 ticks', () => {
-    // The shipped zones (trees, rocks, POIs, landmarks) put the physics-heavy systems to work.
-    const world: WorldData = generateWorld({
-      seed: 'profiling-world',
-      ...worldContent(loadGameContent()),
-    });
     const PLAYERS = 6;
     const TICKS = 220;
     const run = (profiler?: TickProfiler) => {
