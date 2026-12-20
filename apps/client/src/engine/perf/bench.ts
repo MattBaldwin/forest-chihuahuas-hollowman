@@ -65,6 +65,17 @@ function chihuahuaPack(count: number): Object3D[] {
  * the bible's "10 players + 40 chihuahuas" load before those creatures exist in the sim. Off for
  * the CI views, which gate the game as it is. `?standins=1|0` overrides.
  */
+/**
+ * `?benchAt=<seconds>` pins the path at one moment (for same-view captures, #31), or null. The
+ * run then never finishes on its own.
+ */
+export function benchAtFromSearch(search: string): number | null {
+  const v = new URLSearchParams(search).get('benchAt');
+  if (v === null || v.trim() === '') return null;
+  const t = Number(v);
+  return Number.isFinite(t) && t >= 0 ? t : null;
+}
+
 export function standInsFromSearch(search: string, mode: BenchMode): boolean {
   const v = new URLSearchParams(search).get('standins');
   if (v === '1') return true;
@@ -86,6 +97,7 @@ export class Benchmark {
   private dogs: Object3D[] = [];
   private startedAt = -1;
   private elapsed = 0;
+  private readonly pinnedAt = benchAtFromSearch(location.search);
   private readonly samples: FrameSample[] = [];
   private viewIndex = 0;
   private viewFrame = 0;
@@ -164,7 +176,9 @@ export class Benchmark {
       this.status.state = 'running';
     }
     // Wall-clock time, so the path takes 60 s even when frames are slow (CI's software GPU).
-    if (this.status.state === 'running') this.elapsed = (performance.now() - this.startedAt) / 1000;
+    if (this.pinnedAt !== null) this.elapsed = this.pinnedAt;
+    else if (this.status.state === 'running')
+      this.elapsed = (performance.now() - this.startedAt) / 1000;
     this.placeDogs();
     let pose: CameraPose;
     if (this.mode === 'views') {
@@ -200,7 +214,7 @@ export class Benchmark {
         triangles: 0,
         programs: 0,
         textureBytes: 0,
-        memory: { textures: 0, renderbuffers: 0, canvas: 0 },
+        memory: { textures: 0, renderbuffers: 0, canvas: 0, buffers: 0 },
         shadowLights: 0,
         frames: 0,
       });
@@ -214,6 +228,7 @@ export class Benchmark {
           textures: mem.textureBytes,
           renderbuffers: mem.renderbufferBytes,
           canvas: mem.canvasBytes,
+          buffers: mem.bufferBytes,
         };
       }
       v.shadowLights = Math.max(v.shadowLights, sample.shadowLights);
@@ -249,6 +264,7 @@ export class Benchmark {
       ...(this.mode === 'views' ? { views: this.views } : {}),
     });
     result.load = this.loadTasks?.read() ?? null;
+    result.streaming = this.ctx?.streaming?.() ?? null;
     this.loadTasks?.stop();
     this.status.result = result;
     this.status.state = 'done';

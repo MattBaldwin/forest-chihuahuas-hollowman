@@ -86,8 +86,14 @@ export interface GpuMemorySnapshot {
   canvasBytes: number;
   textures: number;
   renderbuffers: number;
-  /** Everything above: the number the texture-memory budget is checked against. */
+  /**
+   * Everything above: the number the texture-memory budget is checked against. Vertex and index
+   * buffers are not in it (they are `bufferBytes`, reported on their own since #31).
+   */
   totalBytes: number;
+  /** Bytes in vertex, index and uniform buffers (`bufferData`), not part of `totalBytes`. */
+  bufferBytes: number;
+  buffers: number;
 }
 
 type AnyGl = WebGL2RenderingContext & Record<string, unknown>;
@@ -114,6 +120,9 @@ export class GpuMemoryTracker {
   /** Bound texture per `bindKey(unit, target)`. */
   private readonly bound = new Map<number, WebGLTexture>();
   private boundRenderbuffer: WebGLRenderbuffer | null = null;
+  private readonly buffers = new Map<WebGLBuffer, number>();
+  /** Bound buffer per bind target (array, element array, uniform, ...). */
+  private readonly boundBuffers = new Map<number, WebGLBuffer>();
   private readonly restore: (() => void)[] = [];
 
   constructor(gl: WebGL2RenderingContext) {
@@ -130,6 +139,8 @@ export class GpuMemoryTracker {
   private readonly onContextLost = (): void => {
     this.textures.clear();
     this.renderbuffers.clear();
+    this.buffers.clear();
+    this.boundBuffers.clear();
     this.bound.clear();
     this.boundRenderbuffer = null;
     this.unit = 0;
@@ -215,6 +226,33 @@ export class GpuMemoryTracker {
       this.renderbuffers.delete(rb);
       if (this.boundRenderbuffer === rb) this.boundRenderbuffer = null;
     });
+    this.replace('bindBuffer', (original) => (target: GLenum, buffer: WebGLBuffer | null) => {
+      original.call(gl, target, buffer);
+      if (buffer) this.boundBuffers.set(target, buffer);
+      else this.boundBuffers.delete(target);
+    });
+    this.replace('deleteBuffer', (original) => (buffer: WebGLBuffer | null) => {
+      original.call(gl, buffer);
+      if (!buffer) return;
+      this.buffers.delete(buffer);
+      for (const [key, bound] of this.boundBuffers)
+        if (bound === buffer) this.boundBuffers.delete(key);
+    });
+    // bufferData(target, size | data, usage, srcOffset?, length?)
+    this.wrap('bufferData', (target, data, _usage, srcOffset, length) => {
+      const buffer = this.boundBuffers.get(n(target));
+      if (!buffer) return;
+      let bytes: number;
+      if (typeof data === 'number') bytes = data;
+      else if (ArrayBuffer.isView(data)) {
+        const view = data as ArrayBufferView & { BYTES_PER_ELEMENT?: number };
+        const per = view.BYTES_PER_ELEMENT ?? 1;
+        const offset = typeof srcOffset === 'number' ? srcOffset : 0;
+        bytes =
+          typeof length === 'number' && length > 0 ? length * per : view.byteLength - offset * per;
+      } else bytes = (data as ArrayBuffer | null)?.byteLength ?? 0;
+      this.buffers.set(buffer, bytes);
+    });
     this.wrap('texStorage2D', (target, levels, format, w, h) => {
       const faces = n(target) === TEXTURE_CUBE_MAP ? 6 : 1;
       const bytes = mipChainBytes(n(w), n(h), 1, n(levels), bytesPerTexel(n(format))) * faces;
@@ -286,7 +324,11 @@ export class GpuMemoryTracker {
     let renderbufferBytes = 0;
     for (const b of this.renderbuffers.values()) renderbufferBytes += b;
     const canvasBytes = this.gl.drawingBufferWidth * this.gl.drawingBufferHeight * 8;
+    let bufferBytes = 0;
+    for (const b of this.buffers.values()) bufferBytes += b;
     return {
+      bufferBytes,
+      buffers: this.buffers.size,
       textureBytes,
       renderbufferBytes,
       canvasBytes,

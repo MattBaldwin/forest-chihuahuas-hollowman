@@ -78,8 +78,13 @@ class Polyline {
     return { x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t) };
   }
 
-  /** Arc length where the line first reaches `radius` from the origin (or its end). */
+  /**
+   * Arc length where the line first reaches `radius` from the origin (or its end). A line that
+   * starts beyond `radius` (trails start at the camp clearing's edge) reaches it at once.
+   */
   distanceAtRadius(radius: number): number {
+    const first = this.points[0]!;
+    if (Math.hypot(first.x, first.z) >= radius) return 0;
     for (let i = 1; i < this.points.length; i++) {
       const a = this.points[i - 1]!;
       const b = this.points[i]!;

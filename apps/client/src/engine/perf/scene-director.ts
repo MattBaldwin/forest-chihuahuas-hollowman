@@ -1,5 +1,6 @@
 import type { Object3D, PerspectiveCamera, Scene } from 'three';
 import type { WorldData } from '@fch/worldgen';
+import type { StreamingStats } from './bench-results';
 
 /** What the game scene hands a director once its world is built. */
 export interface DirectorContext {
@@ -10,6 +11,8 @@ export interface DirectorContext {
   applyLook(root: Object3D): void;
   /** The player characters' roots (positions are current after each frame's update). */
   players(): Iterable<Object3D>;
+  /** What zone streaming has done so far (#31), for the results. */
+  streaming?(): StreamingStats;
 }
 
 /**
