@@ -615,7 +615,7 @@ describe('snapshot codec', () => {
     expect(first.length).toBeGreaterThan(idle.length * 10);
   });
 
-  it('costs a moving fighter one bit for unchanged combat, and sends it when it changes', () => {
+  it('costs at most one bit a message for unchanged combat, and sends it when it changes', () => {
     const fighter = (tick: number, combat?: CombatState): WorldSnapshot => ({
       tick,
       timeMs: tick * TICK_MS,
@@ -648,7 +648,7 @@ describe('snapshot codec', () => {
     const plain = bits(() => undefined);
     const quiet = bits(() => steady);
     const busy = bits((t) => ({ ...steady, health: 80 - t, action: t % 2 ? 'DODGE' : 'NONE' }));
-    // Byte padding hides a bit here and there: a bit a tick is at most 38 bits over 38 ticks.
+    // One live bit a message while no combat changes; byte padding hides a bit here and there.
     expect(quiet - plain).toBeLessThanOrEqual(38 + 8);
     expect(busy).toBeGreaterThan(quiet);
   });

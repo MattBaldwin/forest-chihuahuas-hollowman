@@ -180,7 +180,12 @@ they need none of this. `RESYNC`, `MOTION` and `SnapshotMessage.motion` are addi
 
 ## Wire layout (version 2)
 
-Version 3 (ADR 0031) appends the `COMBAT` shape bit and its three fields; nothing below changed.
+Version 3 (ADR 0031) appends the `COMBAT` shape bit and its three fields, and makes `COMBAT` a
+_gated group_ (`GATED_SHAPES`): after `changed:1` comes one `live` bit per gated group, and the
+group's field orders are written only when it is live (some changed entity sends it). In a live
+group each changed entity leads the group with `moved:1` and sends its fields only when moved.
+A group that rarely changes therefore costs one bit a message, not 4 bits a field plus a bit an
+entity. The rest of the layout below is unchanged.
 
 A bit stream; `V` is a prefix-coded unsigned varint (4/8/12/16/32-bit buckets), `Vs` is a
 zigzag-mapped signed `V`.

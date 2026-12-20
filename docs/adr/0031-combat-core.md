@@ -96,6 +96,11 @@ each other; every player is on `PLAYER_FACTION`.
   the table: `HEALTH` and `HEALTH_MAX` (1/16 point) and `COMBAT_FLAGS` (phase index in bits 0–1,
   action index in bits 2+). All three are discrete (never extrapolated): health moves in steps.
   `snapshotFields()` lists `combat` as `wire`; `wire.test.ts` round-trips every action and phase.
+  `COMBAT` is the codec's first _gated group_: health and action change rarely while fighters
+  move every tick, so a message spends one `live` bit on the group when no fighter's combat
+  changed, and otherwise only the fighters whose combat changed send it (one `moved` bit for the
+  others). Without this, three more fields cost 12 bits of Exp-Golomb orders in every message and
+  pushed the 10-player bench from 31.6 to 32.1 kbps, over the 32 kbps budget; with it, 31.7.
 - Content: the `moveset` type and the optional item `moveset` field.
 - Sim: `SimConfig.combat`, `SimContext.weapons`, `PlayerMotionState.combat`, `stepMover`'s
   optional `mods`, and `Sim.spawnCombatant` / `despawnCombatant` / `setCombatantControl` /

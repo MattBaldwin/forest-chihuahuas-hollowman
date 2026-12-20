@@ -634,6 +634,7 @@ describe('GameSession prediction', () => {
     t.events.emit({ type: 'EVENTS', events: [equipment('item.splitting-maul')] });
     expect(mirrored).toEqual([]); // no predictor yet: kept for when it is made
     t.snapshots.emit(snap(1, { 1: { ...player(0), velocity: { x: 0, y: 0, z: 0 } } }, { ack: 0 }));
+    session.reconcilePending(); // the next frame makes the predictor
     expect(mirrored).toEqual(['item.splitting-maul 0.95']);
     t.events.emit({ type: 'EVENTS', events: [equipment(null, 2), equipment(null)] });
     expect(mirrored).toEqual(['item.splitting-maul 0.95', 'none 1']);
