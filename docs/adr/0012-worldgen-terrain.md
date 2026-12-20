@@ -59,7 +59,7 @@ from it.
 
 ## Consequences
 
-- Generation takes about 0.3 s in Node and in Chromium; a room does it once in `onCreate`, the
+- Generation takes about 0.2 s in Node (measured; similar in Chromium); a room does it once in `onCreate`, the
   client once per game (single player shares one generation between the worker and the scene).
   The heightmap is about 1.6 MB per world.
 - Changing a zone's terrain numbers changes every world; saves (#88) should record
