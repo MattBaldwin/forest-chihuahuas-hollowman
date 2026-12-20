@@ -349,11 +349,20 @@ always loaded.
 first frame, gzipped as served): **6.5 MB** (6,518,370 bytes), against the 20 MB budget. Of that,
 the `core` bundle is 4.1 MB (player bodies, hair and animations, the lantern, campfire textures),
 `zone-1` is empty today (the forest is procedural), and the rest is code, fonts, the physics WASM
-and the KTX2 transcoder. The `audio` bundle (4.3 MB) and the other zones' bundles are not part of it.
+and the KTX2 transcoder. The `audio` bundle (10.3 MB on disk, Opus and AAC; a browser downloads one
+format, on demand) and the other zones' bundles are not part of it.
 
 Sound is realistic and recorded, never synthesized or retro: see
 [`docs/design/audio-direction.md`](docs/design/audio-direction.md). The audio commands need ffmpeg
 with libopus.
+
+**In-game audio (#75).** Spatial (HRTF) sound on players and the camp fire, late-autumn
+ambience that changes with the zone ring and the time of day, and music that follows the game:
+calm, tension out in the dark, combat, and safe at the fire. Sound starts on the first tap, click
+or key press (browsers, and iOS Safari above all, require one). Volumes for master, music,
+effects, ambience, voices and interface are in **Settings → Sound**. Sounds, zone soundscapes,
+music cues and emitters are content (`sound`, `soundscape`, `music-cue`, `sound-emitter`); see
+[ADR 0045](docs/adr/0045-spatial-audio.md).
 
 ## Repository layout
 
