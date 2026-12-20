@@ -4,7 +4,7 @@ import { Predictor } from '../src/prediction';
 import { createSim, type PlayerMotionState } from '../src/sim';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { testStaticWorld } from '../src/test-arena';
-import { recordedSession, runPredictionHarness } from './prediction-harness';
+import { recordedSession, runPredictionHarness, type InputRecording } from './prediction-harness';
 
 const max = (xs: number[]) => xs.reduce((m, x) => Math.max(m, x), 0);
 /**
@@ -60,10 +60,30 @@ describe('Predictor', () => {
 
 describe('prediction convergence (recorded inputs)', () => {
   const recording = recordedSession();
+  /**
+   * Each harness run replays a whole session through the physics (hundreds of ms, several times
+   * that on a loaded CI runner). Tests that compare with a full-precision run share it.
+   */
+  const runs = new Map<string, ReturnType<typeof runPredictionHarness>>();
+  const run = (options: Parameters<typeof runPredictionHarness>[1]) => {
+    const key = JSON.stringify(options);
+    let r = runs.get(key);
+    if (!r) runs.set(key, (r = runPredictionHarness(recording, options)));
+    return r;
+  };
+  const steady = { upTicks: 2, downTicks: 2 };
+  const jittery = {
+    upTicks: 2,
+    downTicks: 1,
+    jitterChance: 0.15,
+    inputLoss: 0.05,
+    settleTicks: 30,
+    seed: 'jitter',
+  };
 
   it('needs no corrections on a steady 150 ms+ link', () => {
     // 2 ticks each way = 200 ms round trip.
-    const r = runPredictionHarness(recording, { upTicks: 2, downTicks: 2 });
+    const r = run(steady);
     expect(r.serverAck).toBe(r.sent);
     expect(max(r.corrections)).toBeLessThan(FLOAT_TOLERANCE_M);
     expect(r.finalError).toBeLessThan(FLOAT_TOLERANCE_M);
@@ -80,19 +100,53 @@ describe('prediction convergence (recorded inputs)', () => {
     expect(r.finalError).toBeLessThan(FLOAT_TOLERANCE_M);
   });
 
+  it('stays grounded and still through quantized server states (10 s standing)', () => {
+    const still: InputRecording = Array.from({ length: 200 }, () => ({
+      moveX: 0,
+      moveY: 0,
+      yaw: 0,
+      pitch: 0,
+      buttons: 0,
+    }));
+    const r = runPredictionHarness(still, { upTicks: 2, downTicks: 2, quantize: true });
+    expect(r.groundedChanges).toBe(0);
+    // Positions arrive rounded to 1/512 m: corrections stay within that, never a visible step.
+    expect(max(r.corrections)).toBeLessThan(0.002);
+    expect(r.finalError).toBeLessThan(0.002);
+  });
+
+  it('converges through quantized server states with movement and jumps', () => {
+    const plain = run(steady);
+    const r = run({ ...steady, quantize: true });
+    expect(r.serverAck).toBe(r.sent);
+    expect(r.groundedChanges).toBe(plain.groundedChanges); // no extra landings or take-offs
+    // Without MOTION/RESYNC, replaying from 2 mm-rounded states drifts at contacts by up to
+    // 0.5 m. With it, corrections stay at the size of the wire's rounding, and a resync is rare
+    // (the predictor's sub-millimetre float differences from the authority, now and then).
+    expect(r.resyncs).toBeLessThanOrEqual(3);
+    expect(max(r.corrections)).toBeLessThan(0.005);
+    expect(r.finalError).toBeLessThan(0.002);
+  });
+
   it('corrects mispredictions from jitter and still converges', () => {
-    const r = runPredictionHarness(recording, {
-      upTicks: 2,
-      downTicks: 1,
-      jitterChance: 0.15,
-      inputLoss: 0.05,
-      settleTicks: 30,
-      seed: 'jitter',
-    });
+    const r = run(jittery);
     expect(r.serverAck).toBe(r.sent);
     // Late inputs make the server repeat a command for a tick, so some corrections happen;
     // each stays small enough to smooth rather than snap.
     expect(max(r.corrections)).toBeLessThan(1);
     expect(r.finalError).toBeLessThan(FLOAT_TOLERANCE_M);
+  });
+
+  it('corrects real mispredictions through quantized server states and converges', () => {
+    const r = run({ ...jittery, quantize: true });
+    const plain = run(jittery);
+    expect(r.serverAck).toBe(r.sent);
+    // A resync after each real misprediction, and no more corrections than at full precision.
+    expect(r.resyncs).toBeGreaterThan(0);
+    expect(r.corrections.filter((c) => c > 0.002).length).toBeLessThanOrEqual(
+      plain.corrections.filter((c) => c > 0.002).length + r.resyncs,
+    );
+    expect(max(r.corrections)).toBeLessThan(1);
+    expect(r.finalError).toBeLessThan(0.002);
   });
 });

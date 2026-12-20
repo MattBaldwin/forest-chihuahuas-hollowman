@@ -51,7 +51,7 @@ describe('game server', () => {
     const res = await fetch(`${base}/health`);
     expect(res.status).toBe(200);
     const body = (await res.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({ status: 'ok', service: '@fch/server', protocolVersion: 1 });
+    expect(body).toMatchObject({ status: 'ok', service: '@fch/server', protocolVersion: 2 });
     expect(typeof body.version).toBe('string');
   });
 

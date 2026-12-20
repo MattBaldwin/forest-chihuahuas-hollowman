@@ -9,11 +9,11 @@
 import * as simModule from '@fch/sim';
 import { worldForSeed } from '../../world';
 import { LocalGameHost } from '../local-host';
-import type { FromWorker, ToWorker } from './messages';
+import { transferables, type FromWorker, type ToWorker } from './messages';
 
 declare const self: DedicatedWorkerGlobalScope;
 
-const post = (message: FromWorker) => self.postMessage(message);
+const post = (message: FromWorker) => self.postMessage(message, transferables(message));
 let host: LocalGameHost | null = null;
 let gameId = -1;
 

@@ -8,6 +8,10 @@ import {
   HOST_GAME_PATH,
   MAX_PLAYERS,
   PROTOCOL_VERSION,
+  RosterView,
+  SnapshotAssembler,
+  SnapshotDecoder,
+  decodeMotion,
   emptyInput,
   isValidGameCode,
   joinGamePath,
@@ -20,6 +24,8 @@ import {
   type SimEvent,
   type LobbyMessage,
   type LobbyState,
+  type MotionMessage,
+  type RosterMessage,
   type SnapshotMessage,
   type WelcomeMessage,
 } from '@fch/protocol';
@@ -29,7 +35,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
 import { createLogger } from '../src/logger';
-import { GameRoom, type RoomCreatedReport } from '../src/rooms/game-room';
+import {
+  GameRoom,
+  MOTION_MIN_INTERVAL_TICKS,
+  type RoomCreatedReport,
+} from '../src/rooms/game-room';
 
 // Every hosted room generates its whole world (terrain, trees, sites) from the seed, which takes
 // a few seconds on a CI runner, and some tests host several rooms.
@@ -68,12 +78,57 @@ async function post(path: string, body: unknown): Promise<{ status: number; json
   return { status: res.status, json: await res.json() };
 }
 
+type Snapshots = SnapshotMessage[] & {
+  stats: { keyframes: number; deltas: number; bytes: number[] };
+  listeners: ((m: SnapshotMessage) => void)[];
+};
+const decoded = new WeakMap<ClientRoom, Snapshots>();
+
+/**
+ * A room's snapshots, decoded from the binary wire format (ADR 0027) the way the client does it,
+ * each acknowledged so the server sends deltas. `connect` starts this before WELCOME, so the
+ * roster and the first keyframe are never missed; later calls return the same list.
+ */
+function snapshotsOf(room: ClientRoom, onSnapshot?: (m: SnapshotMessage) => void): Snapshots {
+  let list = decoded.get(room);
+  if (!list) {
+    const roster = new RosterView();
+    const assembler = new SnapshotAssembler(roster);
+    const decoder = new SnapshotDecoder();
+    const snapshots: Snapshots = Object.assign([] as SnapshotMessage[], {
+      stats: { keyframes: 0, deltas: 0, bytes: [] as number[] },
+      listeners: [] as ((m: SnapshotMessage) => void)[],
+    });
+    room.onMessage('ROSTER', (m: RosterMessage) => roster.apply(m));
+    let motion: MotionMessage | null = null;
+    room.onMessage('MOTION', (bytes: Uint8Array) => (motion = decodeMotion(bytes)));
+    room.onMessage('SNAPSHOT', (bytes: Uint8Array) => {
+      snapshots.stats.bytes.push(bytes.length);
+      const d = decoder.decode(bytes);
+      if (!d) return;
+      if (d.keyframe) snapshots.stats.keyframes++;
+      else snapshots.stats.deltas++;
+      const message = assembler.assemble(d);
+      if (motion?.tick === d.tick) message.motion = motion.motion;
+      motion = null;
+      snapshots.push(message);
+      room.send('ACK', { type: 'ACK', tick: d.tick });
+      for (const listener of snapshots.listeners) listener(message);
+    });
+    decoded.set(room, snapshots);
+    list = snapshots;
+  }
+  if (onSnapshot) list.listeners.push(onSnapshot);
+  return list;
+}
+
 /** Consume a reservation and wait for the WELCOME message. */
 async function connect(
   reservation: unknown,
 ): Promise<{ room: ClientRoom; welcome: WelcomeMessage }> {
   const room = await client.consumeSeatReservation(reservation as never);
   open.push(room);
+  snapshotsOf(room);
   const welcome = await new Promise<WelcomeMessage>((resolve) =>
     room.onMessage('WELCOME', (msg: WelcomeMessage) => resolve(msg)),
   );
@@ -299,6 +354,8 @@ describe('reconnection', () => {
     guest.room.reconnection.minUptime = 0;
     const welcomeAgain = nextWelcome(guest.room);
     const reconnected = new Promise<void>((resolve) => guest.room.onReconnect(() => resolve()));
+    const guestSnapshots = snapshotsOf(guest.room);
+    const keyframesBefore = guestSnapshots.stats.keyframes;
     // A drop, not a leave: the SDK starts reconnecting (so this promise does not settle yet).
     void guest.room.leave(false);
 
@@ -313,6 +370,15 @@ describe('reconnection', () => {
     expect(sim.isPlayerConnected(id)).toBe(true);
     expect(sim.playerEntity(id)).toBe(guest.welcome.entityId);
     expect(sim.snapshot().entities[guest.welcome.entityId]?.transform?.yaw).toBeCloseTo(1.25);
+    // The new connection starts from a keyframe and the full roster.
+    await expect.poll(() => guestSnapshots.stats.keyframes).toBeGreaterThan(keyframesBefore);
+    await expect
+      .poll(() => guestSnapshots.at(-1)?.entities[guest.welcome.entityId]?.player)
+      .toMatchObject({ displayName: 'Guest', connected: true });
+    expect(guestSnapshots.at(-1)?.entities[guest.welcome.entityId]?.transform?.yaw).toBeCloseTo(
+      1.25,
+      2,
+    );
 
     // Input numbering restarts after a reconnect.
     guest.room.send('INPUT', { type: 'INPUT', commands: [emptyInput(1, 0)] });
@@ -373,8 +439,7 @@ describe('reconnection', () => {
     };
     const hostSaw = seen(hostRoom);
     const guestSaw = seen(guest.room);
-    let hostSnapshot: SnapshotMessage | undefined;
-    hostRoom.onMessage('SNAPSHOT', (m: SnapshotMessage) => (hostSnapshot = m));
+    const hostSnapshots = snapshotsOf(hostRoom);
     sim.giveItem(id, 'item.torch', 1);
     const torch = sim.getInventory(id)!.slots[0]!.instanceId;
     guest.room.send('INTENT', {
@@ -388,7 +453,7 @@ describe('reconnection', () => {
       .toMatchObject({ audience: id });
     // The host sees the torch in the guest's hand, but not the guest's equipment or stats.
     await expect
-      .poll(() => hostSnapshot?.entities[guest.welcome.entityId]?.player?.equipment)
+      .poll(() => hostSnapshots.at(-1)?.entities[guest.welcome.entityId]?.player?.equipment)
       .toEqual({ OFF_HAND: 'item.torch' });
     expect(hostSaw.filter(isEquipment)).toEqual([]);
 
@@ -428,7 +493,7 @@ describe('reconnection', () => {
     const token = guest.room.reconnectionToken;
     // The other players see the entity disappear.
     const left = new Promise<SnapshotMessage>((resolve) =>
-      hostRoom.onMessage('SNAPSHOT', (m: SnapshotMessage) => {
+      snapshotsOf(hostRoom, (m) => {
         if (!(guest.welcome.entityId in m.entities)) resolve(m);
       }),
     );
@@ -547,25 +612,79 @@ describe('GameRoom messages', () => {
     return { seq, tick: seq, moveX: 0, moveY: 1, yaw: 0, pitch: 0, buttons: 0 };
   }
 
-  it('sends a full snapshot on join and every tick, with the input ack', async () => {
+  it('sends a keyframe on join, then deltas every tick, with the input ack', async () => {
     const { code, room, welcome } = await host();
-    const snapshots: SnapshotMessage[] = [];
-    room.onMessage('SNAPSHOT', (msg: SnapshotMessage) => snapshots.push(msg));
+    const snapshots = snapshotsOf(room);
     await startGame(code, room);
     await expect.poll(() => snapshots.length).toBeGreaterThan(3);
     const first = snapshots[0] as SnapshotMessage;
     expect(first.baseTick).toBeNull();
-    expect(first.entities[welcome.entityId]?.player?.playerId).toBe(welcome.playerId);
+    // Identity comes from the roster, which arrives before the first snapshot.
+    expect(first.entities[welcome.entityId]?.player).toMatchObject({
+      playerId: welcome.playerId,
+      displayName: 'Host',
+      appearance: DEFAULT_APPEARANCE,
+    });
     const ticks = snapshots.map((s) => s.tick);
     expect(ticks).toEqual([...ticks].sort((a, b) => a - b));
+    // Acknowledged snapshots are the baseline for the next ones: deltas, and small.
+    await expect.poll(() => snapshots.stats.deltas).toBeGreaterThan(3);
+    expect(snapshots.stats.keyframes).toBeGreaterThanOrEqual(1);
+    expect(Math.max(...snapshots.stats.bytes.slice(-3))).toBeLessThan(64);
 
     // Resent batches overlap; the sim applies each seq once, and acks the latest.
     room.send('INPUT', { type: 'INPUT', commands: [forward(1), forward(2)] });
-    room.send('INPUT', { type: 'INPUT', commands: [forward(2), forward(3)] });
+    room.send('INPUT', { type: 'INPUT', commands: [forward(2), forward(3)], ackTick: -5 });
     await expect.poll(() => snapshots.at(-1)?.ack).toBe(3);
     const z = snapshots.at(-1)?.entities[welcome.entityId]?.transform?.z ?? 0;
     const startZ = first.entities[welcome.entityId]?.transform?.z ?? 0;
     expect(z).toBeLessThan(startZ); // yaw 0 faces -Z
+  });
+
+  it("sends the player's exact motion on join and when asked (RESYNC), not otherwise", async () => {
+    const { code, room, welcome } = await host();
+    const snapshots = snapshotsOf(room);
+    await startGame(code, room);
+    room.send('INPUT', { type: 'INPUT', commands: [forward(1), forward(2), forward(3)] });
+    await expect.poll(() => snapshots.at(-1)?.ack).toBe(3);
+    const first = snapshots[0]!;
+    const rounded = first.entities[welcome.entityId]!.transform!;
+    expect(first.motion).toBeDefined();
+    expect(Math.abs(first.motion!.x - rounded.x)).toBeLessThanOrEqual(0.5 / 512);
+    expect(snapshots.slice(1).filter((m) => m.motion)).toEqual([]);
+    // Asked twice in the same tick: one MOTION, matching the sim exactly, no sooner than a
+    // second after the last one (MOTION_MIN_INTERVAL_TICKS).
+    const before = snapshots.length;
+    room.send('RESYNC', { type: 'RESYNC' });
+    room.send('RESYNC', { type: 'RESYNC' });
+    const answers = () => snapshots.slice(before).filter((m) => m.motion);
+    await expect.poll(() => answers().length, { timeout: 5_000 }).toBe(1);
+    const answered = answers()[0]!;
+    expect(answered.tick - first.tick).toBeGreaterThanOrEqual(MOTION_MIN_INTERVAL_TICKS);
+    const game = serverRoom(code).game;
+    expect(game.lastProcessedInput(welcome.playerId)).toBe(3);
+    expect(answered.motion!.z).not.toBe(answered.entities[welcome.entityId]!.transform!.z);
+    // Asked again at once: answered a second after the previous MOTION, not with the next tick.
+    room.send('RESYNC', { type: 'RESYNC' });
+    await expect.poll(() => answers().length, { timeout: 5_000 }).toBe(2);
+    expect(answers()[1]!.tick - answered.tick).toBeGreaterThanOrEqual(MOTION_MIN_INTERVAL_TICKS);
+    expect(answers()[1]!.tick - answered.tick).toBeLessThanOrEqual(MOTION_MIN_INTERVAL_TICKS + 2);
+  });
+
+  it('sends roster changes, not every tick', async () => {
+    const { code, room, welcome } = await host();
+    const rosters: RosterMessage[] = [];
+    room.onMessage('ROSTER', (m: RosterMessage) => rosters.push(m));
+    await startGame(code, room);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(rosters).toEqual([]); // nobody changed
+    const guest = await joinCode(code, 'Late');
+    await connect((guest.json as JoinGameResponse).reservation);
+    await expect
+      .poll(() => rosters.flatMap((r) => r.entries.map((e) => e.displayName)))
+      .toEqual(['Late']);
+    expect(rosters.every((r) => !r.full)).toBe(true);
+    expect(welcome.entityId).toBeGreaterThan(0);
   });
 
   it('ignores malformed input', async () => {
