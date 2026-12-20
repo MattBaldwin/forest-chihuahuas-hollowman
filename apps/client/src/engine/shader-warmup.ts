@@ -1,4 +1,4 @@
-import type { Camera, Object3D, Scene, WebGLRenderer } from 'three';
+import type { Camera, InstancedMesh, Object3D, Scene, WebGLRenderer } from 'three';
 
 export interface ShaderWarmUpOptions {
   /**
@@ -36,6 +36,11 @@ export interface ShaderWarmUpResult {
  * budget's job: lights that switch on and off (flashlights) keep a fixed pool, so the light setup
  * the warm-up sees is the one every later frame uses.
  *
+ * A program does not depend on how many instances are drawn, so during the warm-up every instanced
+ * mesh draws at most one instance (empty layers draw one too, so their shadow variants compile).
+ * Without this the warm-up frame would draw the whole forest unculled, which on a software
+ * renderer takes long enough to trip the browser's GPU watchdog.
+ *
  * Run it behind the loading screen, after the scene is built and its lights are in place.
  */
 export async function warmShaders(
@@ -49,10 +54,16 @@ export async function warmShaders(
   const extras = options.extras ?? [];
   for (const o of extras) scene.add(o);
   const unculled: Object3D[] = [];
+  const instanced: { mesh: InstancedMesh; count: number }[] = [];
   scene.traverse((o) => {
     if (o.frustumCulled) {
       o.frustumCulled = false;
       unculled.push(o);
+    }
+    const mesh = o as InstancedMesh;
+    if (mesh.isInstancedMesh && mesh.instanceMatrix.count > 0) {
+      instanced.push({ mesh, count: mesh.count });
+      mesh.count = 1;
     }
   });
   try {
@@ -60,6 +71,7 @@ export async function warmShaders(
     options.renderFrame?.();
   } finally {
     for (const o of unculled) o.frustumCulled = true;
+    for (const { mesh, count } of instanced) mesh.count = count;
     for (const o of extras) scene.remove(o);
   }
   const programs = programCount(renderer);
