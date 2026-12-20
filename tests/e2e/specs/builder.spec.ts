@@ -2,6 +2,12 @@ import { BODY_FRAMES, HAIR_STYLES } from '@fch/protocol';
 import { expect, test, type Page } from '@playwright/test';
 import { openPlayer } from '../support/players';
 
+/** Players' browsers opened by the test, closed after it: a page left rendering slows later specs. */
+const opened: Page[] = [];
+test.afterEach(async () => {
+  await Promise.all(opened.splice(0).map((page) => page.context().close()));
+});
+
 /** The saved look's body frame and hairstyle (from the app store handle). */
 function savedLook(page: Page): Promise<{ bodyFrame: string; hair: string }> {
   return page.evaluate(() => {
@@ -16,6 +22,7 @@ function savedLook(page: Page): Promise<{ bodyFrame: string; hair: string }> {
 
 test('the builder switches body frame with every hairstyle on both', async ({ browser }) => {
   const page = await openPlayer(browser, 'Builder');
+  opened.push(page);
   await page.getByTestId('menu-character').click();
   await expect(page.getByTestId('builder')).toBeVisible();
 

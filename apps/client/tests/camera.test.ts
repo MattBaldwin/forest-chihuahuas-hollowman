@@ -155,3 +155,25 @@ describe('ThirdPersonCamera', () => {
     expect(cam.camera.aspect).toBe(2);
   });
 });
+
+describe('ThirdPersonCamera orientation', () => {
+  it('matches lookAt along the view direction (yaw, then pitch, no roll)', () => {
+    const cam = new ThirdPersonCamera();
+    const ref = new ThirdPersonCamera().camera;
+    for (const [yaw, pitch] of [
+      [0, 0],
+      [1.2, 0.4],
+      [-2.7, -1.1],
+      [4, 1.3],
+    ] as const) {
+      const p = cam.update(
+        { focus: { x: 1, y: 2, z: 3 }, yaw, pitch, aiming: false, side: 1 },
+        0.016,
+      );
+      const d = lookDirection(yaw, pitch);
+      ref.position.set(p.x, p.y, p.z);
+      ref.lookAt(p.x + d.x, p.y + d.y, p.z + d.z);
+      expect(cam.camera.quaternion.angleTo(ref.quaternion)).toBeLessThan(1e-6);
+    }
+  });
+});

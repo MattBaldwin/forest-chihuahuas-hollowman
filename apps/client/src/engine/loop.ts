@@ -1,3 +1,5 @@
+import { displayRefresh } from './refresh-rate';
+
 export interface FrameInfo {
   /** Seconds since the previous frame, clamped to avoid huge steps after a tab switch. */
   dt: number;
@@ -30,6 +32,7 @@ export class RenderLoop {
       if (!this.running) return;
       const dt = Math.min(MAX_FRAME_DT, Math.max(0, (now - this.last) / 1000));
       this.last = now;
+      displayRefresh.observe(dt);
       this.onFrame({ dt, now });
       this.handle = requestAnimationFrame(frame);
     };

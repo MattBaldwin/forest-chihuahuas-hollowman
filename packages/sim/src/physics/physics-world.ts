@@ -83,6 +83,8 @@ export class PhysicsWorld {
   private readonly controller: KinematicCharacterController;
   private readonly characters = new Map<number, CharacterSlot>();
   readonly character: CharacterConfig;
+  /** Raw (wasm) inputs reused by the static queries below; see `StaticQueryScratch`. */
+  private query: StaticQueryScratch | null = null;
 
   constructor(dt: number, character: CharacterConfig = DEFAULT_CHARACTER) {
     const R = requireRapier();
@@ -268,8 +270,142 @@ export class PhysicsWorld {
     return hit ? fromY - hit.timeOfImpact : null;
   }
 
+  /**
+   * Sweep a sphere through the **static** world (heightfield and scenery; character capsules are
+   * ignored) from (`ox`, `oy`, `oz`) along the unit direction (`dx`, `dy`, `dz`). Returns how far
+   * its centre travels before touching anything (0 when it starts touching), or null when it
+   * travels `maxDist` freely. Presentation queries (the client's camera collision) use this: it
+   * decides nothing in the game, and the broad phase keeps its cost flat as scenery grows.
+   *
+   * Called every frame, so it goes through Rapier's raw (wasm) query API with inputs made once
+   * and reused: the wrapped API builds a wasm-bindgen object for every vector, rotation and shape
+   * of every query (~1.5 KB of garbage per cast). Only a hit allocates its one result handle.
+   */
+  sweepStaticSphere(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxDist: number,
+    radius: number,
+  ): number | null {
+    if (!(maxDist > 0)) return null;
+    const q = this.scratch();
+    if (q.radius !== radius) {
+      q.ball.free();
+      q.ball = new (requireRapier().Ball)(radius).intoRaw();
+      q.radius = radius;
+    }
+    q.origin.x = ox;
+    q.origin.y = oy;
+    q.origin.z = oz;
+    q.dir.x = dx;
+    q.dir.y = dy;
+    q.dir.z = dz;
+    const w = this.world;
+    const hit = w.broadPhase.raw.castShape(
+      w.narrowPhase.raw,
+      w.bodies.raw,
+      w.colliders.raw,
+      q.origin,
+      q.rotation,
+      q.dir,
+      q.ball,
+      0,
+      maxDist,
+      true,
+      q.onlyFixed,
+      undefined,
+      undefined,
+      undefined,
+      undefined as unknown as () => boolean,
+    );
+    if (!hit) return null;
+    hit.getComponents(q.hitBuffer);
+    hit.free();
+    return q.hitBuffer[0]!;
+  }
+
+  /**
+   * Cast a ray through the static world (as `sweepStaticSphere`, for a point). Returns the
+   * distance to the first hit, or null within `maxDist`.
+   */
+  castStaticRay(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxDist: number,
+  ): number | null {
+    if (!(maxDist > 0)) return null;
+    const q = this.scratch();
+    q.origin.x = ox;
+    q.origin.y = oy;
+    q.origin.z = oz;
+    q.dir.x = dx;
+    q.dir.y = dy;
+    q.dir.z = dz;
+    const w = this.world;
+    const hit = w.broadPhase.raw.castRay(
+      w.narrowPhase.raw,
+      w.bodies.raw,
+      w.colliders.raw,
+      q.origin,
+      q.dir,
+      maxDist,
+      true,
+      q.onlyFixed,
+      undefined,
+      undefined,
+      undefined,
+      undefined as unknown as () => boolean,
+    );
+    if (!hit) return null;
+    const toi = hit.timeOfImpact();
+    hit.free();
+    return toi;
+  }
+
+  private scratch(): StaticQueryScratch {
+    if (this.query) return this.query;
+    const R = requireRapier();
+    this.query = {
+      origin: R.VectorOps.intoRaw({ x: 0, y: 0, z: 0 }),
+      dir: R.VectorOps.intoRaw({ x: 0, y: -1, z: 0 }),
+      rotation: R.RotationOps.intoRaw({ x: 0, y: 0, z: 0, w: 1 }),
+      ball: new R.Ball(0.25).intoRaw(),
+      radius: 0.25,
+      hitBuffer: new Float32Array(16),
+      onlyFixed: R.QueryFilterFlags.ONLY_FIXED,
+    };
+    return this.query;
+  }
+
   dispose(): void {
+    if (this.query) {
+      const q = this.query;
+      for (const raw of [q.origin, q.dir, q.rotation, q.ball]) raw.free();
+      this.query = null;
+    }
     this.world.free();
     this.characters.clear();
   }
+}
+
+type RapierModule = ReturnType<typeof requireRapier>;
+
+/** Raw (wasm) query inputs, made once per world and mutated in place for each query. */
+interface StaticQueryScratch {
+  origin: ReturnType<RapierModule['VectorOps']['intoRaw']>;
+  dir: ReturnType<RapierModule['VectorOps']['intoRaw']>;
+  rotation: ReturnType<RapierModule['RotationOps']['intoRaw']>;
+  ball: ReturnType<InstanceType<RapierModule['Ball']>['intoRaw']>;
+  radius: number;
+  /** Receives a shape-cast hit's components: [0] is the time of impact. */
+  hitBuffer: Float32Array;
+  onlyFixed: number;
 }

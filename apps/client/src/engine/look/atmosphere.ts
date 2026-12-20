@@ -7,6 +7,7 @@ import { NightSky } from './night-sky';
 import { PostPipeline } from './post-pipeline';
 import {
   type AirBand,
+  emptyAirSample,
   mixSkyPhase,
   moonShadowStrength,
   resolveLook,
@@ -53,6 +54,9 @@ export class Atmosphere {
   private phaseFrom: SkyPhase = 'NIGHT';
   private phaseTo: SkyPhase = 'NIGHT';
   private phaseT = 1;
+  /** Per-frame scratch (the frame allocates nothing). */
+  private readonly phaseNow = mixSkyPhase(SKY_PHASE_LOOKS.NIGHT, SKY_PHASE_LOOKS.NIGHT, 1);
+  private readonly airNow = emptyAirSample();
 
   constructor(options: AtmosphereOptions) {
     const { renderer, scene, camera, quality } = options;
@@ -110,8 +114,9 @@ export class Atmosphere {
       SKY_PHASE_LOOKS[this.phaseFrom],
       SKY_PHASE_LOOKS[this.phaseTo],
       this.phaseT,
+      this.phaseNow,
     );
-    const air = this.air.at(this.ringRadius(focus.x, focus.z));
+    const air = this.air.at(this.ringRadius(focus.x, focus.z), this.airNow);
     const look = resolveLook(this.base, air, phase, this.look);
 
     this.sky.update(look, dt, cameraPosition);
