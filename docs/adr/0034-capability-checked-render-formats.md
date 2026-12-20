@@ -1,4 +1,4 @@
-# ADR 0033: Render formats are capability-checked; the grade LUT is half float
+# ADR 0034: Render formats are capability-checked; the grade LUT is half float
 
 - Status: accepted
 - Issue: #191
