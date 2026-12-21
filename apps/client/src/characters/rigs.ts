@@ -366,11 +366,19 @@ const PLAYER_APPEARANCE: RigAppearance = {
 
 /**
  * Proportion corrections shared by both bodies (#198, agent's choice): a larger head on a
- * shorter neck, a longer upper arm (the stock one is shorter than the forearm) and smaller hands.
- * The fingertips still hang at mid-thigh. Each body also shortens its own torso.
+ * shorter neck and smaller hands. Each body also shortens its own torso and rebalances its arm.
  */
 const PLAYER_SIZE = { Head: 1.1, 'Hand.L': 0.78, 'Hand.R': 0.78 } as const;
-const PLAYER_LENGTH = { Head: 0.75, 'LowerArm.L': 1.2, 'LowerArm.R': 1.2 } as const;
+const PLAYER_LENGTH = { Head: 0.75 } as const;
+
+/**
+ * An arm rebalanced so the forearm is about 0.87 of the upper arm (#40, for #211), as a real
+ * arm's is. The stock forearm is the longer of the two. `upper` scales the upper arm (the
+ * `LowerArm` bone's offset), `fore` the forearm (the `Hand` bone's). Shoulder to wrist stays the
+ * same length, so combat reach, the flashlight grip and the fingertips at mid-thigh hold.
+ */
+const armLength = (upper: number, fore: number) =>
+  ({ 'LowerArm.L': upper, 'LowerArm.R': upper, 'Hand.L': fore, 'Hand.R': fore }) as const;
 
 const PLAYER_FEET = ['Foot.L', 'Foot.R'] as const;
 
@@ -410,7 +418,10 @@ export const MALE_RIG: CharacterRig = {
   feet: PLAYER_FEET,
   armClearance: PLAYER_ARM_CLEARANCE,
   // The chest segment is the masculine body's longest: shorten it and the neck.
-  proportions: { size: PLAYER_SIZE, length: { ...PLAYER_LENGTH, Chest: 0.82, Neck: 0.85 } },
+  proportions: {
+    size: PLAYER_SIZE,
+    length: { ...PLAYER_LENGTH, ...armLength(1.33, 0.9), Chest: 0.82, Neck: 0.85 },
+  },
 };
 
 /**
@@ -432,7 +443,10 @@ export const FEMALE_RIG: CharacterRig = {
   appearance: PLAYER_APPEARANCE,
   feet: PLAYER_FEET,
   armClearance: PLAYER_ARM_CLEARANCE,
-  proportions: { size: PLAYER_SIZE, length: { ...PLAYER_LENGTH, Chest: 0.9, Neck: 0.85 } },
+  proportions: {
+    size: PLAYER_SIZE,
+    length: { ...PLAYER_LENGTH, ...armLength(1.29, 0.93), Chest: 0.9, Neck: 0.85 },
+  },
 };
 
 /** The player rig for each body frame. */

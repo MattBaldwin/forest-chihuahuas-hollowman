@@ -70,6 +70,9 @@ id?)` does the lookup, so no system names `gore-profile.flesh`.
    play: on foot contact the roll floated up to 0.7 m and the fall sank 0.3 m. The fit costs
    20–70 ms per rig, once, while loading. Pose tests cover every combat clip on both bodies:
    arms ≤ 1.5 cm into the body, soles (or the whole body) within −4/+2 cm of the ground.
+   Both bodies' arms are rebalanced in their `proportions` so the forearm is about 0.87 of the
+   upper arm (the stock forearm was the longer). Shoulder-to-wrist reach is unchanged, so
+   combat reach and the flashlight grip hold, and a test pins the ratio and the reach.
 8. **Retargeting samples play-once clips without wrapping.** The retarget and fit mixers looped,
    so `setTime(duration)` wrapped to frame 0 and every play-once clip's last key was the standing
    rest pose: a clamped death clip snapped the body upright. They now play once and clamp.
