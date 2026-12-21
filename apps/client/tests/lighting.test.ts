@@ -1,5 +1,6 @@
 import {
   Bone,
+  Box3,
   Group,
   type Mesh,
   type MeshStandardMaterial,
@@ -417,9 +418,15 @@ function makeArm(): { body: Group; hand: Bone } {
 }
 
 describe('flashlight model', () => {
-  it('reads in the hand: full size, not a black metal, with a moonlight rim', () => {
+  it('reads in the hand: utility-light size, not a black metal, with a moonlight rim', () => {
     const model = createFlashlightModel();
-    expect(FLASHLIGHT_LENGTH).toBeGreaterThanOrEqual(0.24);
+    // #211 targets: a 15–20 cm tube, about 2.5 cm across, the head flaring to 3.5–4 cm.
+    expect(FLASHLIGHT_LENGTH).toBeGreaterThanOrEqual(0.15);
+    expect(FLASHLIGHT_LENGTH).toBeLessThanOrEqual(0.2);
+    const box = new Box3().setFromObject(model.root.children[0]!);
+    const size = box.getSize(new Vector3());
+    expect(Math.max(size.x, size.z)).toBeGreaterThanOrEqual(0.035);
+    expect(Math.max(size.x, size.z)).toBeLessThanOrEqual(0.043);
     const barrel = model.root.children[0] as Mesh;
     const material = barrel.material as MeshStandardMaterial;
     // No environment map in the scene: a metal would lose its diffuse response and read black.

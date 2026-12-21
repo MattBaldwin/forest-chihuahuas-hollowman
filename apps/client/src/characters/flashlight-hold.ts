@@ -47,35 +47,36 @@ const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'] as const;
 /** Tunables (agent's choice, #211): where the hand sits and how the grip looks. */
 export const HOLD_TUNING = {
   /**
-   * The raised arm (directions, normalised; agent's choice, #211). The upper arm hangs down, a
-   * little forward and out from the body; the forearm comes forward, rising slightly and turned
-   * in across the chest, so the fist is in front of the chest with the elbow relaxed at the side
-   * and the wrist close to straight. `pitch`: how much of the aim's pitch each follows.
+   * The upper arm (directions, normalised; agent's choice, #211): it hangs down, forward and
+   * out from the body, so the elbow is clear of the ribs and the fist in front of the body.
+   * `pitch`: how much of the aim's pitch it follows.
    */
-  upper: { down: 1, forward: 0.85, out: 0.3, pitch: 0.45 },
-  forearm: { up: 0.3, inward: 0.6, pitch: 0.9 },
+  upper: { down: 1, forward: 1.5, out: 0.6, pitch: 0.45 },
   /**
-   * How far the hand is turned up from the aim (radians); the flashlight turns back down in the
-   * fist (see `update`). A fist round a barrel pointing forward otherwise flexes the wrist hard.
+   * The forearm, for a neutral wrist and the thumb on top (#211). A fist holds a barrel
+   * diagonally, so the barrel leaves it at `90° − barrelTilt` from the forearm: to point the
+   * light along the aim with the wrist straight and the thumb up, the forearm lies at that angle
+   * to the aim, leaning `down` (and `inward` across the body, if any), with `slack` radians of
+   * it taken up by the wrist as a slight ulnar deviation, as people carry a light. (Leaning the
+   * forearm inward instead turns the palm up under the barrel.)
    */
-  handLift: 0.45,
+  forearm: { inward: 0, down: 1, slack: 0.3 },
   /**
    * Barrel angle across the palm (radians) from the knuckle line towards the fingers: it lies
-   * diagonally from the heel of the hand to the base of the index finger, so it comes out of the
-   * top of the fist pointing forward with only a slight bend at the wrist.
+   * diagonally from the heel of the hand to the base of the index finger, as in a power grip.
    */
-  barrelTilt: 0.55,
+  barrelTilt: 0.7,
   /**
    * Where the barrel's axis sits in the fist, in hand lengths (wrist to middle knuckle) from the
    * knuckles: into the palm, and back towards the wrist.
    */
   gripDepth: 0.26,
   gripBack: 0.08,
-  /** Where along the barrel the fist closes (metres from the tail): over the knurled grip. */
-  gripAt: 0.1,
+  /** Where along the barrel the fist closes (metres from the tail): the middle of the knurled grip. */
+  gripAt: 0.068,
   /** Radius (metres) the finger and thumb bones wrap at: the barrel plus half a finger. */
-  fingerWrap: 0.027,
-  thumbWrap: 0.0262,
+  fingerWrap: 0.0228,
+  thumbWrap: 0.0215,
   /** Without skin to measure, where a last finger bone's segment centre is (share of its offset). */
   tipLength: 0.85,
   /**
@@ -92,6 +93,7 @@ export const HOLD_TUNING = {
 export { solveTwoBone };
 
 const Y = new Vector3(0, 1, 0);
+const UP = Y;
 const ZERO = new Vector3();
 
 /** The flashlight hold for one character. Re-binds itself when the body (frame) changes. */
@@ -213,9 +215,10 @@ export class FlashlightHold {
       .copy(knuckles)
       .addScaledVector(palm, handLen * HOLD_TUNING.gripDepth)
       .addScaledVector(f, -handLen * HOLD_TUNING.gripBack);
-    const p2 = this.v3.copy(palm).addScaledVector(this.barrel, -palm.dot(this.barrel)).normalize();
-    const third = this.e.crossVectors(this.barrel, p2);
-    this.handBasisInv.makeBasis(this.barrel, p2, third).invert();
+    // The hand's frame for posing: the barrel, and the fingers' direction square to it.
+    const g = this.v3.copy(f).addScaledVector(this.barrel, -f.dot(this.barrel)).normalize();
+    const third = this.e.crossVectors(this.barrel, g);
+    this.handBasisInv.makeBasis(this.barrel, g, third).invert();
 
     this.hand.add(this.model.root);
     this.model.root.quaternion.setFromUnitVectors(Y, this.barrel);
@@ -372,13 +375,14 @@ export class FlashlightHold {
     this.q1.setFromAxisAngle(side, pitch * T.upper.pitch);
     ud.applyQuaternion(this.q1);
     this.e2.copy(this.s).addScaledVector(ud, l1);
-    const fd = this.v3
-      .set(0, T.forearm.up, 0)
-      .addScaledVector(fwd, 1)
-      .addScaledVector(this.right, -T.forearm.inward)
-      .normalize();
-    this.q1.setFromAxisAngle(side, pitch * T.forearm.pitch);
-    fd.applyQuaternion(this.q1);
+    // Square to the aim, the way the forearm leans: down, and a little in across the body.
+    const m = this.target
+      .copy(this.right)
+      .multiplyScalar(-T.forearm.inward)
+      .addScaledVector(UP, -T.forearm.down);
+    m.addScaledVector(A, -m.dot(A)).normalize();
+    const beta = Math.PI / 2 - T.barrelTilt - T.forearm.slack;
+    const fd = this.v3.copy(A).multiplyScalar(Math.cos(beta)).addScaledVector(m, Math.sin(beta));
     this.w2.copy(this.e2).addScaledVector(fd, l2);
 
     this.aimBone(upper, this.e, this.s, this.e2, w);
@@ -388,14 +392,10 @@ export class FlashlightHold {
     this.aimBone(fore, this.w, this.e, this.w2, w);
     fore.updateMatrixWorld(true);
 
-    // The hand: palm towards the body (thumb on top), the barrel along the aim tipped up by
-    // `handLift` (the flashlight turns down to the aim in the fist, which straightens the wrist).
-    this.q1.setFromAxisAngle(side, T.handLift);
-    const lifted = this.target.copy(A).applyQuaternion(this.q1);
-    const inward = this.v1.copy(this.right).negate();
-    const p = inward.addScaledVector(lifted, -inward.dot(lifted)).normalize();
-    const third = this.v3.crossVectors(lifted, p);
-    this.m1.makeBasis(lifted, p, third).multiply(this.handBasisInv);
+    // The hand: the barrel along the aim, turned about it so the fingers run on from the forearm
+    // (the wrist straight but for the slack above).
+    const third = this.v3.crossVectors(A, m);
+    this.m1.makeBasis(A, m, third).multiply(this.handBasisInv);
     this.qHand.setFromRotationMatrix(this.m1);
     this.setWorldRotation(hand, this.qHand, w);
     hand.updateMatrixWorld(true);

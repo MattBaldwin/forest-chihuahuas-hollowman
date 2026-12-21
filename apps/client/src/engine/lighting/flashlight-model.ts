@@ -19,11 +19,17 @@ import {
 } from 'three';
 import { PALETTE } from '../palette';
 
+/** Length the profile below is drawn at (metres, tail cap to the bezel's front edge). */
+const DESIGN_LENGTH = 0.245;
+
 /**
- * Flashlight length (metres), tail cap to the bezel's front edge: a full-size utility flashlight,
- * so it reads in hand from the gameplay camera.
+ * Scale from the drawn profile to the held light (#211 targets): a 2.5 cm tube, a head flaring to
+ * about 4 cm, 19 cm long, the size of a common 2-cell utility light in an adult hand.
  */
-export const FLASHLIGHT_LENGTH = 0.245;
+export const FLASHLIGHT_SCALE = 0.77;
+
+/** Flashlight length (metres), tail cap to the bezel's front edge. */
+export const FLASHLIGHT_LENGTH = DESIGN_LENGTH * FLASHLIGHT_SCALE;
 
 /** Surface zones along the barrel (vertex data): what each part is made of. */
 const Zone = {
@@ -47,8 +53,10 @@ const ZONES: Record<Zone, { color: string; roughness: number; knurl: number }> =
 };
 
 /** Lens radius (inside the bezel's lip) and where its face sits along the barrel. */
-const LENS_RADIUS = 0.0222;
-const LENS_Y = 0.2405;
+const DESIGN_LENS_RADIUS = 0.0222;
+const DESIGN_LENS_Y = 0.2405;
+const LENS_RADIUS = DESIGN_LENS_RADIUS * FLASHLIGHT_SCALE;
+const LENS_Y = DESIGN_LENS_Y * FLASHLIGHT_SCALE;
 
 /**
  * The barrel's profile (radius, height, zone) from the tail to the bezel, after a modern tactical
@@ -117,11 +125,14 @@ function profile(): { points: Vector2[]; zone: Zone[] } {
     // The bezel: a polished ring standing proud of the lens.
     [0.0268, 0.231, Zone.Bezel],
     [0.027, 0.2425, Zone.Bezel],
-    [0.0262, FLASHLIGHT_LENGTH, Zone.Bezel],
-    [LENS_RADIUS + 0.0008, FLASHLIGHT_LENGTH, Zone.Bezel],
-    [LENS_RADIUS, LENS_Y, Zone.Bezel],
+    [0.0262, DESIGN_LENGTH, Zone.Bezel],
+    [DESIGN_LENS_RADIUS + 0.0008, DESIGN_LENGTH, Zone.Bezel],
+    [DESIGN_LENS_RADIUS, DESIGN_LENS_Y, Zone.Bezel],
   );
-  return { points: pts.map(([r, y]) => new Vector2(r, y)), zone: pts.map((p) => p[2]) };
+  return {
+    points: pts.map(([r, y]) => new Vector2(r * FLASHLIGHT_SCALE, y * FLASHLIGHT_SCALE)),
+    zone: pts.map((p) => p[2]),
+  };
 }
 
 /** Rim strength (HDR, linear) and colour: the moonlight tint, so it obeys the two-light rule. */
@@ -129,7 +140,7 @@ const RIM_STRENGTH = 0.35;
 const RIM_COLOR = new Color(PALETTE.moonlight);
 
 /** Diamond knurl: diamonds round the tube, their pitch along it (per metre), and their depth. */
-export const KNURL = { around: 30, along: 300, depth: 0.00045 } as const;
+export const KNURL = { around: 26, along: 390, depth: 0.00035 } as const;
 
 /**
  * The barrel's shading hooks (one shader program, shared by every flashlight):
@@ -297,7 +308,7 @@ export const FLASHLIGHT_SEGMENTS = 32;
 export const FLASHLIGHT_SEGMENTS_LITE = 12;
 
 /** Lens glow: HDR strength when on (past the bloom threshold) and its radius (metres). */
-const LENS_GLOW = { emissive: 4.5, sprite: 1.4, size: 0.055 } as const;
+const LENS_GLOW = { emissive: 4.5, sprite: 1.4, size: 0.045 } as const;
 
 /**
  * A modern utility flashlight (#211), in three draws: the barrel (one smooth lathe, 32 segments,

@@ -1,6 +1,6 @@
 /**
  * Close-up review captures for #211 that the game camera cannot frame: the held flashlight and
- * the grip from three angles (outside, front three-quarter, inside), and the head in profile and
+ * the grip from the side, front, over the shoulder, inside and the owner's rear three-quarter, and the head in profile and
  * three-quarter, at night by the look-dev campfire with the flashlight on. Look-dev renders the
  * same character, hold and flashlight code as the game; the gameplay-distance captures come from
  * the game itself (`closeup-shots.ts`).
@@ -22,10 +22,13 @@ await mkdir(out, { recursive: true });
 
 /** Cameras in the player's frame: [right, up, forward] for the position and the target. */
 const SHOTS: Record<string, { position: number[]; target: number[] }> = {
-  'grip-outside': { position: [0.75, 1.35, 0.15], target: [0.2, 1.2, 0.45] },
-  'grip-front': { position: [0.55, 1.3, 1.15], target: [0.18, 1.22, 0.45] },
-  'grip-inside': { position: [-0.35, 1.45, 0.75], target: [0.2, 1.2, 0.45] },
-  'grip-above': { position: [0.3, 1.85, -0.1], target: [0.2, 1.2, 0.45] },
+  // The hand on the flashlight (#211 targets): side, front, over the shoulder, inside, and the
+  // owner's angle (rear three-quarter).
+  'grip-side': { position: [0.75, 1.05, 0.45], target: [0.18, 0.98, 0.42] },
+  'grip-front': { position: [0.4, 1.05, 1.05], target: [0.18, 0.98, 0.42] },
+  'grip-shoulder': { position: [0.4, 1.6, -0.15], target: [0.18, 0.97, 0.45] },
+  'grip-inside': { position: [-0.25, 1.15, 0.8], target: [0.18, 0.98, 0.42] },
+  'grip-owner': { position: [0.85, 1.4, -0.55], target: [0.18, 0.98, 0.4] },
   'head-profile': { position: [-0.75, 1.62, 0.05], target: [0, 1.6, 0.05] },
   'head-three-quarter': { position: [-0.45, 1.65, 0.62], target: [0, 1.6, 0.02] },
   'head-back': { position: [0.35, 1.75, -0.7], target: [0, 1.6, 0.0] },

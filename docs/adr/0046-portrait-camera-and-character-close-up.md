@@ -40,12 +40,24 @@ Owner feedback on #211: Matt plays only on an iPhone held upright, and the playe
    The zones are vertex colours plus per-vertex roughness and knurl, with a procedural diamond
    knurl bump. The lens has an LED and reflector texture and an emissive glow, plus a small
    additive glow sprite so the beam visibly starts at the lens. It needs no new texture assets.
+   The supervisor's #211 targets set the size: a 2.5 cm tube, a head flaring to about 4 cm,
+   18.9 cm long. The profile is drawn at a larger size and scaled by `FLASHLIGHT_SCALE`.
 
-3. **Grip from the skinned hand's shape** (`characters/flashlight-hold.ts`). The hand frame and
-   the grip point come from each finger segment's skin centroid, measured once at bind. The arm is
-   posed by forward kinematics from the aim. The in-fist aim correction rotates about the grip
-   point. Each finger wraps the barrel on a circle in its hinge plane (law of cosines per
-   segment), and the thumb lies along the top towards the head.
+3. **Grip from the skinned hand's shape, with a neutral wrist** (`characters/flashlight-hold.ts`).
+   - The hand frame and the grip point come from each finger segment's skin centroid, measured
+     once at bind.
+   - A power grip holds the barrel diagonally across the palm (`barrelTilt`), so the barrel
+     leaves the fist at a fixed angle to the hand's line. The forearm is therefore placed at that
+     angle to the aim, leaning down and less a little ulnar deviation. The hand turns about the
+     aim so its line continues the forearm's. This gives a straight wrist (6–8°, measured) with
+     the thumb on top.
+   - Leaning the forearm inward across the chest instead turns the palm up under the barrel. An
+     earlier version lifted the hand and turned the light in the fist, which cocked the wrist by
+     about 55°.
+   - Each finger wraps the barrel on a circle in its hinge plane (law of cosines per segment). The
+     thumb lies along the top towards the head.
+   - `tests/flashlight-grip.test.ts` holds the targets for idle, walk and aim: the wrist, no finger
+     inside the barrel, and the fist over the barrel's middle.
 4. **Character shading** (`characters/surfaces.ts`):
    - Hair keeps only 10% of the GGX lobe; its Kajiya-Kay strand highlights are its specular.
    - Cloth gets a wrapped diffuse (a soft terminator under the fire) and a fabric sheen at grazing
