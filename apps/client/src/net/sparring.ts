@@ -7,8 +7,9 @@ import { DEBUG_HANDLES } from '../debug';
  * can be seen on demand before enemies exist (#44). Nothing here is a game rule: the fighters are
  * ordinary sim combatants with fixed buttons, and the sim decides every outcome.
  *
- * - `DUELIST`: ahead and to the left of the player, throws a light attack every 2.5 s (block it: sparks).
- * - `TARGET`: straight ahead, never fights back, a few punches from down (blood, then a severing
+ * - `DUELIST`: ahead and to the right of the player, throws a light attack every 2.5 s (block it:
+ *   sparks).
+ * - `TARGET`: just ahead, never fights back, a few punches from down (blood, then a severing
  *   killing blow, by its gore profile).
  * - `EXECUTIONER`: stands over the sparring teen (a `TEEN` test player who never moves) and hits
  *   it until it goes down (the teen gore policy: minimal blood, a fade, never gore).
@@ -51,10 +52,13 @@ export function sparSpawns(player: Point & { yaw: number }, teen: Point | null):
     y: player.y,
     z: player.z + fz * forward + rz * right,
   });
-  // The target straight ahead (the player's swing finds it without turning), the duelist
-  // ahead and to the left, inside the block's arc.
-  const target = at(1.05, 0);
-  const duelist = at(1.0, -1.0);
+  // The target ahead and a little left (the player's swing finds it without turning), the
+  // duelist ahead and to the right, inside the block's arc (45° off). They stand 1.5 m apart, so
+  // they read as separate fighters and the target's right (where a swing's spray goes) is open,
+  // and the target is outside the duelist's swing (its arc and reach), which finds only the
+  // player.
+  const target = at(1.05, -0.3);
+  const duelist = at(1.2, 1.2);
   const out: SparSpawn[] = [
     {
       role: 'DUELIST',

@@ -79,6 +79,23 @@ export function dropTexture(size = 64): DataTexture {
   return texture(data, size, false);
 }
 
+/** A very soft round puff (a gaussian falloff, no edge): the mist off a wound. */
+export function mistTexture(size = 32): DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x + 0.5) / size - 0.5;
+      const dy = (y + 0.5) / size - 0.5;
+      const r2 = (dx * dx + dy * dy) * 4;
+      const a = r2 >= 1 ? 0 : Math.exp(-4 * r2) * (1 - r2);
+      const i = (y * size + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = 255;
+      data[i + 3] = Math.round(a * 255);
+    }
+  }
+  return texture(data, size, false);
+}
+
 export interface SplatTextures {
   /** Albedo (near white, darker where the blood is thick) with the splat's shape in alpha. */
   readonly map: Texture;

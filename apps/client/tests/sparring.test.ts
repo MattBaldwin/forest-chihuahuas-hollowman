@@ -15,11 +15,12 @@ describe('sparring ground (#40, ?spar=1)', () => {
     const spawns = sparSpawns(player, teen);
     expect(spawns.map((s) => s.role)).toEqual(['DUELIST', 'TARGET', 'EXECUTIONER']);
     const [duelist, target, executioner] = spawns;
-    // Yaw 0 faces -Z: the target is straight ahead.
-    expect(target!.position.x).toBeCloseTo(2);
+    // Yaw 0 faces -Z: the target is ahead, a little left (within a swing's reach).
+    expect(target!.position.x).toBeLessThan(2);
+    expect(target!.position.x).toBeGreaterThan(1.5);
     expect(target!.position.z).toBeLessThan(-1);
     expect(target!.yaw).toBeCloseTo(yawTowards(target!.position, player));
-    expect(duelist!.position.x).toBeLessThan(player.x);
+    expect(duelist!.position.x).toBeGreaterThan(player.x);
     expect(executioner!.yaw).toBeCloseTo(yawTowards(executioner!.position, teen));
     expect(sparSpawns(player, null)).toHaveLength(2);
   });

@@ -10,7 +10,13 @@ import { openPlayer } from '../support/players';
  */
 
 interface CombatHandle {
-  stats(): { blood: number; sparks: number; decals: number; pieces: number } | null;
+  stats(): {
+    blood: number;
+    sprays: number;
+    sparks: number;
+    decals: number;
+    pieces: number;
+  } | null;
   treating(id: number): string;
   opacity(id: number): number | null;
 }
@@ -92,9 +98,10 @@ test('sparks on a block, blood and a severed part on the target, a fading teen; 
     .toBeGreaterThan(0);
   await page.keyboard.up('KeyQ');
 
-  // Beat the target (straight ahead) down with heavy blows.
+  // Beat the target (just ahead) down with heavy blows.
   const target = (await fighters(page)).find((f) => f.kind === 'ENEMY' && f.healthMax <= 20)!;
   expect(target).toBeDefined();
+  // Sprays shown (droplets live under 0.35 s, so the live count is easy to miss between polls).
   let bled = 0;
   await expect
     .poll(
@@ -103,13 +110,13 @@ test('sparks on a block, blood and a severed part on the target, a fading teen; 
         await page.waitForTimeout(60);
         await page.keyboard.up('KeyR');
         await page.waitForTimeout(300);
-        bled = Math.max(bled, (await stats(page))?.blood ?? 0);
+        bled = Math.max(bled, (await stats(page))?.sprays ?? 0);
         return (await fighters(page)).find((f) => f.id === target.id)?.action;
       },
       { timeout: 30_000, intervals: [700] },
     )
     .toBe('DEFEATED');
-  expect(bled, 'blood drops in the air after a hit').toBeGreaterThan(0);
+  expect(bled, 'blood sprays from a hit').toBeGreaterThan(0);
   await expect.poll(async () => (await stats(page))?.pieces ?? 0).toBeGreaterThan(0);
   const handle = (id: number) =>
     page.evaluate((id) => {

@@ -33,15 +33,23 @@ id?)` does the lookup, so no system names `gore-profile.flesh`.
    `GameSession.onEvents` (additive) and maps events to treatments and pooled effects. Animation
    is driven by the snapshot's `combat.action` (prediction's for the local player). No protocol,
    snapshot or sim change: the net budget is unchanged.
-4. **Pooled and warmed.** Particles (blood, sparks, embers) are instanced, velocity-stretched
+4. **Pooled and warmed.** Particles (blood, mist, sparks, embers) are instanced, velocity-stretched
    quads in fixed pools; decals (splats, pools) are an instanced ring that follows the ground's
    slope. Textures are procedural RGBA8 with mipmaps (no capability-sensitive format, ADR 0034;
    pixels kept, so a restored context re-uploads them, ADR 0029). A severed piece is cut from
    the character's own skinned mesh (baked into bone space), with a wound cap; at most 8 live.
    The shader warm-up compiles a faded (transparent) body of each frame holding a faded
    flashlight (kept, not disposed, until the scene goes, so its programs stay compiled), a
-   severed head, arm and leg, a wound cap and both particle materials, so nothing compiles
+   severed head, arm and leg, a wound cap and every particle material, so nothing compiles
    mid-play (checked by e2e).
+   A wound's spray starts on the struck surface (the hit location's bone, pushed out to the
+   body's flank: the blow's side, swept the way a swing travels). It is a short cone of 4 to 16
+   droplets, on along the blow and tipped up, each living at most 0.35 s, stretched along its
+   motion and falling under gravity, with a soft mist puff where the blow landed. Up to three
+   droplets leave small ground marks where they would land, after their fall time. Airborne
+   blood is the profile's colour greyed 30% (never pink), unlit and outside the exposure: lit,
+   the night's grey sky reflection on a speck that small reads as ash, and exposed for the night
+   it sinks into a black shirt. Ground marks stay lit.
 5. **Body treatments.** `COLLAPSE` plays the death clip and spreads a pool. `FADE` eases the
    body to 22% opacity over 1.1 s after 0.5 s (a downed body stays faintly visible: it can be
    revived). `CUT_AWAY` fades the body and, for the local player, cuts the screen to a dark
@@ -69,10 +77,19 @@ id?)` does the lookup, so no system names `gore-profile.flesh`.
    `?kit=1`) spawns scripted sim combatants round the single player: a duelist, a target and an
    executioner standing over a `TEEN` test player. They are ordinary fighters with fixed buttons;
    the sim decides every outcome. Enemies draw as a hollowed stand-in body until #44/#46. The
-   duelist's blows are light (1 damage), so it tests a block without downing a reviewer. Review
-   captures (`pnpm --filter @fch/client combat:shots`) play the fight in a small window, then hold
-   one instant (`__FCH_HOLD__` stops frame time; the single-player authority is paused) while a
-   3200×1800 frame renders on the CPU rasterizer.
+   duelist's blows are light (1 damage), so it tests a block without downing a reviewer. It
+   stands 1.7 m off the player's right, inside the block's arc and outside reach of the target,
+   so the target's right flank (where a swing's spray goes) is open. Review captures
+   (`pnpm --filter @fch/client combat:shots`) play the fight in a small window out in the
+   forest (`?spawn=resource-node.loose-stones`, away from the camp's fire and post). They hold
+   one instant while a 3200×1800 frame renders on the CPU rasterizer: `__FCH_HOLD__` stops
+   frame time and pauses the single-player authority. A frame there takes about 0.7 s, longer
+   than a spray lives, so the script sets a cue (`__FCH_HOLD_ON__`: a fighter bled, or a stat
+   rose). The game checks it as each batch of events lands and holds the moment the effect
+   starts, then steps effects on by a fixed beat. Each shot is framed at the gameplay camera's
+   distance, height and field of view, orbited to the nearest angle where the subject is in
+   plain sight: no other fighter in the line of sight, and no prop by the lens or between it
+   and the subject.
 
 ## Consequences
 

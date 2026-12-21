@@ -8,7 +8,17 @@ import {
   TICK_MS,
 } from '@fch/protocol';
 import { RingMap, worldColliders } from '@fch/worldgen';
-import { Group, Scene, Vector3 } from 'three';
+import {
+  Box3,
+  Group,
+  type InstancedMesh,
+  type Material,
+  type Mesh,
+  type Object3D,
+  Raycaster,
+  Scene,
+  Vector3,
+} from 'three';
 import type { GLTF } from '../assets/three-loaders';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
@@ -82,6 +92,18 @@ interface CaptureCamera {
  * step joins the next into one long task (#161).
  */
 const yieldToMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/**
+ * A review capture's cue to hold the game (`__FCH_HOLD_ON__`, debug builds only): when a combat
+ * stat rises above `above`, or fighter `bled` has bled more than `above` times.
+ */
+interface HoldCue {
+  stat?: 'blood' | 'sprays' | 'sparks' | 'decals' | 'pieces';
+  bled?: number;
+  above: number;
+  /** Effects advanced this long (s) into the held instant, as one frame of play would. */
+  advance?: number;
+}
 
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
@@ -168,6 +190,29 @@ export function createGameScene({
   // The local flashlight's switch. Presentation only until the sim owns light sources and
   // battery (#32); remote players' flashlights show as on until then.
   let localFlashlightOn = true;
+  // Review captures (debug builds): effect time still to show once the game is held.
+  let holdAdvance = 0;
+  /**
+   * Hold the game (`__FCH_HOLD__`, the single-player authority paused) once the review capture's
+   * cue (`__FCH_HOLD_ON__`) is met: an effect can live a fraction of a second, shorter than a
+   * frame takes on the CPU rasterizer, so only the game itself can catch it.
+   */
+  const checkHoldCue = () => {
+    const w = window as { __FCH_HOLD_ON__?: HoldCue | null; __FCH_HOLD__?: boolean };
+    const cue = w.__FCH_HOLD_ON__;
+    if (!cue || !combat || !session || w.__FCH_HOLD__ === true) return;
+    const value =
+      cue.bled !== undefined
+        ? combat.bledCount(cue.bled as EntityId)
+        : cue.stat !== undefined
+          ? combat.stats[cue.stat]
+          : -Infinity;
+    if (!(value > cue.above)) return;
+    w.__FCH_HOLD__ = true;
+    w.__FCH_HOLD_ON__ = null;
+    holdAdvance = cue.advance ?? 0;
+    session.setPaused(true);
+  };
   // The warm-up's faded stand-ins' flashlights (kept so their programs stay compiled).
   const heldWarm: FlashlightHold[] = [];
   let prevButtons = 0;
@@ -458,7 +503,11 @@ export function createGameScene({
       });
       scene.add(combat.root);
       const presenter = combat;
-      stopCombatEvents = session.onEvents((events) => presenter.handle(events));
+      stopCombatEvents = session.onEvents((events) => {
+        presenter.handle(events);
+        // Checked as the events land: a frame on a software rasterizer outlasts a droplet.
+        if (DEBUG_HANDLES) checkHoldCue();
+      });
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
 
@@ -563,6 +612,7 @@ export function createGameScene({
           // What combat presentation is showing (#40): live effects, and a fighter's treatment.
           __FCH_COMBAT__: {
             stats: () => combat?.stats ?? null,
+            bled: (id: EntityId) => combat?.bledCount(id) ?? 0,
             treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
             opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
@@ -570,6 +620,41 @@ export function createGameScene({
             bodyAt: (id: EntityId) => {
               const hips = views.get(id)?.character?.body.getObjectByName('Hips');
               return hips ? hips.getWorldPosition(new Vector3()).toArray() : null;
+            },
+            // Whether `to` is in plain sight from `from` (review captures pick an unblocked
+            // angle): nothing solid within the line short of the last `margin` metres.
+            clearView: (
+              from: [number, number, number],
+              to: [number, number, number],
+              margin = 0.35,
+            ) => {
+              const a = new Vector3(...from);
+              const ray = new Vector3(...to).sub(a);
+              const length = ray.length();
+              const caster = new Raycaster(a, ray.normalize(), 0.05, Math.max(0, length - margin));
+              const solid = (o: Object3D): boolean => {
+                for (let q: Object3D | null = o; q; q = q.parent) if (!q.visible) return false;
+                const m = (o as Mesh).material as Material | Material[] | undefined;
+                const first = Array.isArray(m) ? m[0] : m;
+                return first !== undefined && !first.transparent && first.colorWrite !== false;
+              };
+              return !caster.intersectObject(scene, true).some((h) => solid(h.object));
+            },
+            // Whether a prop (a post, a fire, a stone: anything solid smaller than the ground)
+            // stands within `radius` of `at`, where it would fill a review capture's foreground.
+            propNear: (at: [number, number, number], radius: number) => {
+              const p = new Vector3(...at);
+              const box = new Box3();
+              const size = new Vector3();
+              let near = false;
+              scene.traverse((o) => {
+                if (near || !(o as Mesh).isMesh || (o as InstancedMesh).isInstancedMesh) return;
+                for (let q: Object3D | null = o; q; q = q.parent) if (!q.visible) return;
+                box.setFromObject(o);
+                if (box.isEmpty() || Math.max(box.getSize(size).x, size.z) > 12) return;
+                if (box.distanceToPoint(p) < radius) near = true;
+              });
+              return near;
             },
           },
           // How much of each far-tree billboard is drawn, read from the GPU (#177).
@@ -636,8 +721,15 @@ export function createGameScene({
         camera.update(cameraInput, dt);
       }
       pings?.update(local);
-      // After the fighters are posed: effects follow their bones.
-      combat?.update(dt, camera.camera);
+      // After the fighters are posed: effects follow their bones. A capture's cue can hold the
+      // game mid-frame (as this frame's events land): from then on no effect time passes.
+      const heldNow =
+        holding || (DEBUG_HANDLES && (window as { __FCH_HOLD__?: boolean }).__FCH_HOLD__ === true);
+      combat?.update(heldNow ? 0 : dt, camera.camera);
+      if (heldNow && holdAdvance > 0) {
+        combat?.update(holdAdvance, camera.camera);
+        holdAdvance = 0;
+      }
       // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
       // compare the brightness of two frames: the fire's flicker and flames pinned to one moment,
       // and other players' flashlights (always on until #32) off.

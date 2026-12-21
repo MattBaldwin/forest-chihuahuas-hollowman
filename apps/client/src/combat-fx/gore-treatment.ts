@@ -88,7 +88,7 @@ export function minBlood(a: BloodLevel, b: BloodLevel): BloodLevel {
 export const REDUCED_GORE_BLOOD: BloodLevel = 'MINIMAL';
 
 /** Droplets per blood level at full severity (agent's choice). MINIMAL is a light spatter. */
-const SPRAY: Readonly<Record<BloodLevel, number>> = { NONE: 0, MINIMAL: 4, LIGHT: 10, FULL: 28 };
+const SPRAY: Readonly<Record<BloodLevel, number>> = { NONE: 0, MINIMAL: 4, LIGHT: 8, FULL: 16 };
 /** Ground splat radius (m) per level; MINIMAL leaves none. */
 const SPLAT: Readonly<Record<BloodLevel, number>> = { NONE: 0, MINIMAL: 0, LIGHT: 0.25, FULL: 0.5 };
 /** Pool radius (m) under a body shown graphically. */

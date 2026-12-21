@@ -32,7 +32,7 @@ import {
 import type { CharacterView } from '../characters/character-view';
 import type { CharacterRig } from '../characters/rigs';
 import { DecalPool } from './decals';
-import { dropTexture, splatTextures, woundNormalTexture } from './fx-textures';
+import { dropTexture, mistTexture, splatTextures, woundNormalTexture } from './fx-textures';
 import {
   type BodyTreatment,
   type GoreEvent,
@@ -91,6 +91,35 @@ const MAX_PIECES = 8;
 const PIECE_LIFE = 40;
 const DROP_SPEED = 3.2;
 const GROUND_DARKEN = 0.32;
+/**
+ * A wound's spray: a short cone (half-angle, rad) glancing off the struck surface, droplets that live
+ * at most `DROP_LIFE` s (a quick, readable impact, not a shower), and a mist puff at the wound.
+ */
+const SPRAY_CONE = 0.42;
+/**
+ * The cone's axis: this much on along the blow, this much swept sideways round the body, this
+ * much up. It leaves from the struck surface's flank (`FLANK` m towards the sweep), so it clears
+ * the body's outline at once instead of crossing it.
+ */
+const GLANCE_ON = 0.8;
+const GLANCE_SIDE = 0.4;
+const GLANCE_UP = 0.35;
+const FLANK = 0.1;
+const DROP_LIFE = 0.35;
+const MIST_LIFE = 0.3;
+/** Droplets in the air: a little greyer than the profile's colour, so they never read pink. */
+const AIR_DESATURATE = 0.3;
+/** At most this many droplets of a spray leave a mark on the ground. */
+const MAX_DROP_DECALS = 3;
+/**
+ * How far in front of the hit bone the body's surface is (m), at scale 1: blood starts on the
+ * skin facing the blow, not inside the body or in the air before it.
+ */
+const SURFACE_DEPTH: Readonly<Record<HitLocation, number>> = {
+  HEAD: 0.09,
+  TORSO: 0.12,
+  LEGS: 0.07,
+};
 
 interface BodyState {
   treatment: BodyTreatment;
@@ -115,12 +144,21 @@ interface Spurt {
 const scratch = new Vector3();
 const scratch2 = new Vector3();
 const dir = new Vector3();
+const coneAxis = new Vector3();
+const coneSide = new Vector3();
+const coneUp = new Vector3();
+const drop = new Vector3();
 
 export class CombatPresenter {
   readonly root = new Group();
   private readonly options: CombatPresenterOptions;
   private readonly random: () => number;
   private readonly blood: ParticlePool;
+  private readonly mist: ParticlePool;
+  /** Blood sprays shown so far (tests and captures: droplets are gone within `DROP_LIFE`). */
+  private sprays = 0;
+  /** Sprays shown per fighter, so a review capture can wait for one fighter's blood. */
+  private readonly bled = new Map<EntityId, number>();
   private readonly sparks: ParticlePool;
   private readonly decals: DecalPool;
   private readonly capGeometry = new SphereGeometry(1, 12, 8);
@@ -143,18 +181,27 @@ export class CombatPresenter {
   constructor(options: CombatPresenterOptions) {
     this.options = options;
     this.random = options.random ?? Math.random;
-    const drop = dropTexture();
-    // Blood: lit, so the flashlight and the fire catch it, and dark where they do not.
-    const bloodMaterial = new MeshStandardMaterial({
-      map: drop,
+    const dropMap = dropTexture();
+    // Blood in the air: unlit and outside the exposure, so a droplet shows the profile's dark red
+    // as it is. Lit, the night's grey sky reflection on a speck that small outweighs its colour
+    // (it reads as ash), and exposed for the night, it sinks into a black shirt.
+    const bloodMaterial = new MeshBasicMaterial({
+      map: dropMap,
       transparent: true,
       depthWrite: false,
-      roughness: 0.25,
-      metalness: 0,
+      toneMapped: false,
+    });
+    // The mist off a wound: the same program (same map flags), thinner.
+    const mistMaterial = new MeshBasicMaterial({
+      map: mistTexture(),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      opacity: 0.5,
     });
     // Sparks and embers: their own light.
     const sparkMaterial = new MeshBasicMaterial({
-      map: drop,
+      map: dropMap,
       transparent: true,
       depthWrite: false,
       blending: AdditiveBlending,
@@ -176,7 +223,7 @@ export class CombatPresenter {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    this.ownMaterials.push(bloodMaterial, sparkMaterial, decalMaterial);
+    this.ownMaterials.push(bloodMaterial, mistMaterial, sparkMaterial, decalMaterial);
     this.decals = new DecalPool(decalMaterial, {
       capacity: 48,
       groundAt: options.groundAt,
@@ -189,6 +236,12 @@ export class CombatPresenter {
       fade: 'SHRINK',
       groundAt: options.groundAt,
     });
+    this.mist = new ParticlePool(mistMaterial, {
+      capacity: 32,
+      gravity: 0.4,
+      drag: 0.02,
+      fade: 'PUFF',
+    });
     this.sparks = new ParticlePool(sparkMaterial, {
       capacity: 160,
       gravity: 6,
@@ -198,7 +251,9 @@ export class CombatPresenter {
       bounce: 0.35,
     });
     this.root.name = 'combat-fx';
-    this.root.add(this.decals.mesh, this.blood.mesh, this.sparks.mesh);
+    this.blood.mesh.name = 'blood';
+    this.mist.mesh.name = 'blood-mist';
+    this.root.add(this.decals.mesh, this.mist.mesh, this.blood.mesh, this.sparks.mesh);
     if (options.overlayParent) {
       const div = document.createElement('div');
       div.dataset.testid = 'cut-away';
@@ -216,13 +271,25 @@ export class CombatPresenter {
   }
 
   /** Live particle and decal counts (tests, the e2e check). */
-  get stats(): { blood: number; sparks: number; decals: number; pieces: number } {
+  get stats(): {
+    blood: number;
+    sprays: number;
+    sparks: number;
+    decals: number;
+    pieces: number;
+  } {
     return {
       blood: this.blood.count,
+      sprays: this.sprays,
       sparks: this.sparks.count,
       decals: this.decals.count,
       pieces: this.pieces.length,
     };
+  }
+
+  /** How many times `id` has bled (tests and review captures). */
+  bledCount(id: EntityId): number {
+    return this.bled.get(id) ?? 0;
   }
 
   /** Present a batch of the authority's events. */
@@ -270,13 +337,8 @@ export class CombatPresenter {
     if (t.sparks > 0) this.burst(this.sparks, at, dir, t.sparks, this.sparkColor, 4.5, 0.012);
     if (t.embers > 0) this.burst(this.sparks, at, dir, t.embers, this.emberColor, 2.2, 0.02);
     if (t.spray > 0) {
-      const color = this.color(target.gore.bloodColor);
-      this.burst(this.blood, at, dir, t.spray, color, DROP_SPEED * (0.6 + 0.6 * severity), 0.022);
-    }
-    if (t.splat > 0) {
-      scratch.copy(at).addScaledVector(dir, 0.45);
-      const yaw = this.random() * Math.PI * 2;
-      this.decals.add(scratch.x, scratch.z, t.splat, this.groundColor(target.gore.bloodColor), yaw);
+      this.spray(at, dir, t.spray, t.splat, target.gore.bloodColor, severity);
+      this.bled.set(e.entityId, (this.bled.get(e.entityId) ?? 0) + 1);
     }
     if (t.sever) this.sever(e.entityId, target, t.sever, attacker);
     if (!event.blocked && t.sever === null && e.health !== undefined && e.health > 0) {
@@ -360,11 +422,10 @@ export class CombatPresenter {
       bone && target.character?.boneWorldPosition(bone, scratch2)
         ? scratch2
         : scratch2.copy(target.root.position).setY(target.root.position.y + 1.2);
-    // A guarded blow meets the forearms, in front of the body.
-    if (attacker) {
-      this.blowDirection(target, attacker, dir);
-      at.addScaledVector(dir, guard ? -0.32 : -0.12);
-    }
+    // On the skin facing the blow; a guarded blow meets the forearms, in front of the body.
+    this.blowDirection(target, attacker, dir);
+    const depth = SURFACE_DEPTH[location] * Math.abs(target.root.scale.x);
+    at.addScaledVector(dir, guard ? -0.32 : -depth);
     return at;
   }
 
@@ -410,6 +471,119 @@ export class CombatPresenter {
         color,
       });
     }
+  }
+
+  /**
+   * A wound's spray: droplets in a short cone off the struck surface's flank (on along the blow,
+   * swept a little round the body the way a swing travels, and tipped up), stretched along their
+   * motion and falling, a soft mist where the blow landed, and a few small marks on the ground
+   * where droplets come down. `splat` is the marks' size (none at MINIMAL blood).
+   */
+  private spray(
+    at: Vector3,
+    direction: Vector3,
+    count: number,
+    splat: number,
+    bloodHex: string,
+    severity: number,
+  ): void {
+    const r = this.random;
+    this.sprays++;
+    const air = this.airColor(bloodHex);
+    this.color(bloodHex);
+    // The swing's sweep: a right-handed blow travels to the attacker's left.
+    coneSide.set(direction.z, 0, -direction.x);
+    const ox = at.x + coneSide.x * FLANK - direction.x * 0.02;
+    const oz = at.z + coneSide.z * FLANK - direction.z * 0.02;
+    coneAxis
+      .set(direction.x * GLANCE_ON, GLANCE_UP, direction.z * GLANCE_ON)
+      .addScaledVector(coneSide, GLANCE_SIDE)
+      .normalize();
+    coneSide.set(-coneAxis.z, 0, coneAxis.x).normalize();
+    coneUp.crossVectors(coneSide, coneAxis);
+    const speed = DROP_SPEED * (0.55 + 0.45 * severity);
+    const g = 9.8;
+    const marks = splat > 0 ? Math.min(MAX_DROP_DECALS, Math.max(1, Math.round(count / 5))) : 0;
+    const every = marks > 0 ? Math.max(1, Math.floor(count / marks)) : 0;
+    let left = marks;
+    for (let i = 0; i < count; i++) {
+      const a = r() * Math.PI * 2;
+      const c = SPRAY_CONE * Math.sqrt(r());
+      drop
+        .copy(coneAxis)
+        .multiplyScalar(Math.cos(c))
+        .addScaledVector(coneSide, Math.cos(a) * Math.sin(c))
+        .addScaledVector(coneUp, Math.sin(a) * Math.sin(c));
+      const s = speed * (0.6 + 0.6 * r());
+      const x = ox + (r() - 0.5) * 0.03;
+      const y = at.y + (r() - 0.5) * 0.03;
+      const z = oz + (r() - 0.5) * 0.03;
+      this.blood.spawn({
+        x,
+        y,
+        z,
+        vx: drop.x * s,
+        vy: drop.y * s,
+        vz: drop.z * s,
+        life: DROP_LIFE * (0.6 + 0.4 * r()),
+        size: 0.026 + 0.016 * r(),
+        stretch: 0.08,
+        color: air,
+      });
+      // Where this droplet would come down (ballistic, drag ignored but for a shortened reach).
+      if (left > 0 && i % every === 0) {
+        const ground = this.options.groundAt(x, z);
+        const h = y - ground;
+        if (Number.isFinite(h) && h > 0) {
+          const vy = drop.y * s;
+          const fall = (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
+          const reach = fall * s * 0.75;
+          this.decals.add(
+            x + drop.x * reach,
+            z + drop.z * reach,
+            splat * (0.16 + 0.12 * r()),
+            this.groundColor(bloodHex),
+            r() * Math.PI * 2,
+            0.08,
+            fall,
+          );
+          left--;
+        }
+      }
+    }
+    // The mist: a soft puff where the blow landed, drifting on with it.
+    const puffs = count >= 8 ? 2 : 1;
+    for (let i = 0; i < puffs; i++) {
+      this.mist.spawn({
+        x: ox + coneAxis.x * 0.03,
+        y: at.y + (r() - 0.5) * 0.04,
+        z: oz + coneAxis.z * 0.03,
+        vx: coneAxis.x * (0.5 + 0.4 * r()),
+        vy: 0.1,
+        vz: coneAxis.z * (0.5 + 0.4 * r()),
+        life: MIST_LIFE * (0.8 + 0.2 * r()),
+        size: 0.14 + 0.08 * severity + 0.04 * r(),
+        stretch: 0,
+        color: air,
+      });
+    }
+  }
+
+  /** Droplets in the air: the profile's colour, a little greyer (never pink). */
+  private airColor(hex: string): Color {
+    const key = `air:${hex}`;
+    let c = this.colors.get(key);
+    if (!c) {
+      c = new Color(hex);
+      const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+      c.setRGB(
+        c.r + (l - c.r) * AIR_DESATURATE,
+        c.g + (l - c.g) * AIR_DESATURATE,
+        c.b + (l - c.b) * AIR_DESATURATE,
+      );
+      this.colors.set(key, c);
+    }
+    return c;
   }
 
   private lastBlood = new Color('#6e0d0d');
@@ -522,6 +696,7 @@ export class CombatPresenter {
   /** Advance every effect; call once a frame, after the fighters are drawn. */
   update(dt: number, camera: Camera): void {
     this.blood.update(dt, camera);
+    this.mist.update(dt, camera);
     this.sparks.update(dt, camera);
     this.decals.update(dt);
     this.updatePieces(dt);
@@ -629,6 +804,7 @@ export class CombatPresenter {
   /** Forget an entity whose view went away. */
   forget(id: EntityId): void {
     this.bodies.delete(id);
+    this.bled.delete(id);
     this.caps.delete(id);
     for (let i = this.spurts.length - 1; i >= 0; i--) {
       if (this.spurts[i]!.id === id) this.spurts.splice(i, 1);
@@ -659,6 +835,8 @@ export class CombatPresenter {
     const objects: Object3D[] = [];
     const p = new Vector3(0, -1000, 0);
     this.blood.spawn({ ...SPAWN_AT(p), color: this.lastBlood });
+    this.mist.spawn({ ...SPAWN_AT(p), color: this.lastBlood });
+    this.mist.mesh.count = 1;
     this.sparks.spawn({ ...SPAWN_AT(p), color: this.sparkColor });
     this.blood.mesh.count = 1;
     this.sparks.mesh.count = 1;
@@ -674,6 +852,7 @@ export class CombatPresenter {
       objects,
       done: () => {
         this.blood.clear();
+        this.mist.clear();
         this.sparks.clear();
       },
     };
@@ -686,6 +865,7 @@ export class CombatPresenter {
     for (const caps of this.caps.values()) for (const c of caps) c.removeFromParent();
     this.caps.clear();
     this.blood.dispose();
+    this.mist.dispose();
     this.sparks.dispose();
     this.decals.dispose();
     this.capGeometry.dispose();

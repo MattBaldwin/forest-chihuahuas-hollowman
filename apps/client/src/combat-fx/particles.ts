@@ -41,10 +41,10 @@ export interface ParticlePoolOptions {
   /** Fraction of velocity kept per second (air drag). */
   drag: number;
   /**
-   * How a particle fades: `SHRINK` (normal blending: it gets smaller, then is gone) or `DIM`
-   * (additive: its colour falls to black).
+   * How a particle fades: `SHRINK` (normal blending: it gets smaller, then is gone), `DIM`
+   * (additive: its colour falls to black) or `PUFF` (a mist: it swells quickly, then thins away).
    */
-  fade: 'SHRINK' | 'DIM';
+  fade: 'SHRINK' | 'DIM' | 'PUFF';
   /** Ground height; a particle that reaches it dies (`onLand` sees where), or bounces. */
   groundAt?: (x: number, z: number) => number;
   bounce?: number;
@@ -211,7 +211,12 @@ export class ParticlePool {
       const sx = uy * nz - uz * ny;
       const sy = uz * nx - ux * nz;
       const sz = ux * ny - uy * nx;
-      const shrink = fade === 'SHRINK' ? 1 - t * t * t : 1;
+      const shrink =
+        fade === 'SHRINK'
+          ? 1 - t * t * t
+          : fade === 'PUFF'
+            ? (0.45 + 1.1 * Math.sqrt(t)) * (1 - t * t)
+            : 1;
       const w = d[o + SIZE]! * shrink;
       const len = w + speed * d[o + STRETCH]! * shrink;
       const e = k * 16;

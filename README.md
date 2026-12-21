@@ -171,8 +171,8 @@ after a while.
 
 ### Combat presentation
 
-Every blow the sim lands is shown from its events: sparks off a block or parry, blood spray and
-ground splats on a hit, a severed part on a creature's killing blow (by its gore profile), a
+Every blow the sim lands is shown from its events: sparks off a block or parry, a short spray of
+dark droplets off the struck side (with a few small marks where they land) on a hit, a severed part on a creature's killing blow (by its gore profile), a
 pool under a graphic death, and a short hit-stop and camera shake scaled by the damage. A
 player's blood, dismemberment and downed treatment follow the gore policy of their age band:
 **teen characters are never shown with graphic gore** (light spatter at most, and a fade when
@@ -183,7 +183,7 @@ everyone) and **Camera shake and hit-stop** (Full, Reduced or Off). The system's
 reduced-motion preference turns shake off and shortens hit-stop.
 
 `?spar=1` (dev and e2e builds) replaces the roaming test bots with a sparring ground: a duelist
-ahead and to the left who attacks every few seconds (block it with **Q**), a target straight
+ahead and to the right who attacks every few seconds (block it with **Q**), a target just
 ahead that never fights back (**R** to hit it), and a teen test player downed by an executioner.
 With the dev server running, `pnpm --filter @fch/client combat:shots` captures it into
 `docs/screenshots/combat/`. See [ADR 0041](docs/adr/0041-combat-presentation-and-gore.md).
