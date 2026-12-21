@@ -147,6 +147,23 @@ describe('refine', () => {
     expect(meanRadius(relaxed)).toBeGreaterThan(meanRadius(refined) * 0.9);
     expect(openEdges(relaxed)).toBe(0);
   });
+
+  it('a masked Taubin pass moves only the vertices its mask allows (#211 hand region)', () => {
+    const refined = refine(icosahedron());
+    const n = refined.positions.length / 3;
+    // Only the upper half may move.
+    const mask = new Float32Array(n).map((_, v) => (refined.positions[v * 3 + 1]! > 0 ? 1 : 0));
+    const relaxed = taubin(refined, 10, 0.5, -0.53, mask);
+    let movedAbove = 0;
+    for (let v = 0; v < n; v++) {
+      const d = Math.hypot(
+        ...[0, 1, 2].map((a) => relaxed.positions[v * 3 + a]! - refined.positions[v * 3 + a]!),
+      );
+      if (mask[v] === 0) expect(d).toBe(0);
+      else if (d > 1e-6) movedAbove++;
+    }
+    expect(movedAbove).toBeGreaterThan(0);
+  });
 });
 
 describe('autoSmooth', () => {
@@ -171,6 +188,29 @@ describe('decimate', () => {
     expect(reduced.indices.length / 3).toBeLessThanOrEqual(before / 2);
     expect(reduced.groups.length).toBe(reduced.indices.length / 3);
     expect(openEdges(reduced)).toBe(0);
+  });
+
+  it('gives a group its own budget, and the others share what is left (#211)', async () => {
+    const dense = refine(icosahedron(), { ...DEFAULT_REFINE, passes: 4, minEdge: 0 });
+    // Group 1 is the upper half (a detail region), group 0 the rest.
+    const groups = new Uint16Array(dense.indices.length / 3).map((_, t) => {
+      let y = 0;
+      for (let k = 0; k < 3; k++) y += dense.positions[dense.indices[t * 3 + k]! * 3 + 1]!;
+      return y > 0 ? 1 : 0;
+    });
+    const inUpper = groups.filter((g) => g === 1).length;
+    const target = Math.round(inUpper * 0.6);
+    const reduced = await decimate(
+      { ...dense, groups },
+      target + 120,
+      0.5,
+      null,
+      new Map([[1, target]]),
+    );
+    const count = (g: number) => reduced.groups.filter((x) => x === g).length;
+    expect(count(1)).toBeLessThanOrEqual(target);
+    expect(count(1)).toBeGreaterThan(target * 0.8);
+    expect(count(0)).toBeLessThanOrEqual(120);
   });
 });
 

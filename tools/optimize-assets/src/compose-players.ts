@@ -12,7 +12,13 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Document, Material, Node } from '@gltf-transform/core';
-import { refineSkinnedNode, skinnedMeshNodes } from './body-refine';
+import {
+  type DetailRegion,
+  HAND_JOINTS,
+  refineSkinnedNode,
+  skinnedMeshNodes,
+  sourceTriangles,
+} from './body-refine';
 import { DEFAULT_SCULPT, sculptHead } from './head-sculpt';
 import {
   addTexturedPiece,
@@ -179,6 +185,28 @@ const STUBBLE_ALPHA = 0.4;
  * base at 650 (doubled by its shell layer), so the heaviest look stays within 14k.
  */
 const BODY_GROWTH = 1.1;
+/**
+ * The hands' own budget (issue #211, agent's choice within ADR 0019's 14k): the close-up camera
+ * sees the flashlight hand from centimetres away, so the hands get about 1,100 triangles each
+ * (from about 750) and a masked smoothing pass that rounds the source's boxy palm and fingers,
+ * with folds painted across the knuckles and finger joints and grooves between the fingers. The body grows by `HAND_EXTRA` over
+ * its 1.1× to pay for part of it; the rest comes from the torso, forearms and the clothing
+ * below, which the close-up never frames.
+ */
+const HANDS: DetailRegion = {
+  joints: HAND_JOINTS,
+  triangles: 2200,
+  relax: 40,
+  crease: 0.3,
+  grooves: 0.8,
+};
+const HAND_EXTRA = 310;
+/**
+ * Shoes and trousers (issue #211): refined to their source count, with the error the gameplay
+ * camera allows (it never frames them closer than about a metre). They pay for `HAND_EXTRA`.
+ */
+const CLOTHING_GROWTH = 1.0;
+const CLOTHING_ERROR = 0.05;
 /**
  * A sculpted scalp-hair style's triangles (agent's choice, ADR 0019): the sculpt is reduced to
  * this, under the 3,200 cap, so the heaviest look stays within 14k.
@@ -453,8 +481,21 @@ export async function composePlayers(log = console.log): Promise<void> {
     // re-sculpted below, once its materials have their shared names.
     for (const node of skinnedMeshNodes(doc)) {
       if (node.getName().endsWith('_Head')) continue;
-      const r = await refineSkinnedNode(doc, node, BODY_GROWTH, DEFAULT_REFINE, 0.025);
-      log(`${body.out} ${r.node}: ${r.before} → ${r.after} triangles`);
+      const name = node.getName();
+      const r = name.endsWith('_Body')
+        ? await refineSkinnedNode(
+            doc,
+            node,
+            BODY_GROWTH + HAND_EXTRA / sourceTriangles(node),
+            DEFAULT_REFINE,
+            0.025,
+            HANDS,
+          )
+        : await refineSkinnedNode(doc, node, CLOTHING_GROWTH, DEFAULT_REFINE, CLOTHING_ERROR);
+      log(
+        `${body.out} ${r.node}: ${r.before} → ${r.after} triangles` +
+          (r.detail !== undefined ? ` (hands ${r.detail})` : ''),
+      );
     }
     renameMaterials(doc, body.materials);
     // The hm08 face fitted onto this body's head, with real eyes and soft brow cards

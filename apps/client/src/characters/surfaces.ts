@@ -47,6 +47,7 @@ import {
   type Object3D,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
+import { HELD_LIGHT_PARS, heldLightUniforms } from '../engine/lighting/held-light';
 
 export type SurfaceKind = 'skin' | 'cloth' | 'hair' | 'hairShell' | 'stubble' | 'brow' | 'eye';
 
@@ -143,6 +144,8 @@ vec3 fchStrandDir = vec3( 0.0, 1.0, 0.0 );
 // How open the eye is where it is shaded (1 in the open eye, less under the lids and in the
 // corners): scales the eye's catchlight.
 float fchLid = 1.0;
+// The strand map where hair is shaded (1 elsewhere): breaks the fill's sheen into strands.
+float fchStrandMask = 1.0;
 uniform sampler2D uFchDetail;
 uniform float uFchNormalScale;
 uniform float uFchRoughness;
@@ -154,6 +157,7 @@ uniform float uFchUnitScale;
 uniform sampler2D uFchMacro;
 uniform float uFchMacroRatio;
 uniform float uFchMacroNormalScale;
+${HELD_LIGHT_PARS}
 #ifdef FCH_HAIR
   uniform vec2 uFchHairShift;
   uniform vec2 uFchHairExponent;
@@ -269,6 +273,7 @@ const FRAGMENT_SAMPLE = /* glsl */ `
 #else
   vec4 fchD = texture2D( uFchDetail, vFchUv );
   float fchStrand = fchD.a;
+  fchStrandMask = fchStrand;
   #if defined( FCH_STUBBLE )
     diffuseColor.a *= smoothstep( 0.15, 0.55, fchStrand );
   #elif defined( FCH_BROW )
@@ -278,8 +283,9 @@ const FRAGMENT_SAMPLE = /* glsl */ `
     diffuseColor.rgb *= mix( 1.0, 0.6 + 0.6 * fchStrand, uFchAlbedoDetail );
   #else
     #ifdef FCH_HAIRLINE
-      // Painted feel (art direction: stylized): broad, soft streaks, not fine strands.
-      diffuseColor.rgb *= mix( 1.0, 0.8 + 0.3 * fchStrand, uFchAlbedoDetail );
+      // Painted feel (art direction: stylized): soft streaks, strong enough that the mass reads
+      // as strands, not a dome, from behind (#211).
+      diffuseColor.rgb *= mix( 1.0, 0.68 + 0.5 * fchStrand, uFchAlbedoDetail );
     #else
       // Gaps between strands sit deeper in the hair: darker.
       diffuseColor.rgb *= mix( 1.0, 0.45 + 0.75 * fchStrand, uFchAlbedoDetail );
@@ -289,6 +295,14 @@ const FRAGMENT_SAMPLE = /* glsl */ `
       // partway across its edge triangles (alpha test, antialiased by alpha-to-coverage). A
       // gradient there showed as translucent steps. vFchLayer is the edge fade (0 inside).
       diffuseColor.a = saturate( 1.2 - vFchLayer * 1.5 );
+      // A strand-broken outline (#211): where the mass turns away from the viewer, the gaps
+      // between strands open (alpha-tested, so antialiased by alpha-to-coverage), and only
+      // the thicker strands reach the silhouette. Seen from behind, the head is no longer a
+      // smooth dark dome.
+      float fchEdge = smoothstep( HAIR_EDGE.x, HAIR_EDGE.y,
+        1.0 - abs( dot( normalize( vNormal ), normalize( vViewPosition ) ) ) );
+      diffuseColor.a = min( diffuseColor.a,
+        0.5 + ( fchStrand - fchEdge * HAIR_EDGE.z + 0.12 ) * 5.0 );
     #endif
   #endif
   #ifdef FCH_SHELL
@@ -425,8 +439,41 @@ const FILL = /* glsl */ `
 {
   float fchFacing = 1.0 - CHAR_FILL_FACING + CHAR_FILL_FACING * saturate( dot( normal, geometryViewDir ) );
   reflectedLight.indirectDiffuse += material.diffuseColor * CHAR_FILL * fchFacing;
+  // A lit flashlight's spill on the hand that holds it (engine/lighting/held-light.ts).
+  reflectedLight.indirectDiffuse += material.diffuseColor *
+    fchHeldSpill( - vViewPosition, normal, geometryViewDir );
+  #ifdef FCH_HAIR
+    // The fill's strand highlight (#211): a soft band across the hair from the viewer's side
+    // and above, so the back of the head shows its strands instead of a flat dark dome. It is
+    // the fill's cool colour, and faint.
+    vec3 fchFL = normalize( geometryViewDir + vec3( 0.0, HAIR_FILL_SHEEN_UP, 0.0 ) );
+    vec3 fchFH = normalize( fchFL + geometryViewDir );
+    vec3 fchFT = normalize( fchStrandDir + normal * HAIR_FILL_SHEEN_SHIFT );
+    float fchFTH = dot( fchFT, fchFH );
+    float fchFS = pow( sqrt( max( 0.0, 1.0 - fchFTH * fchFTH ) ), HAIR_FILL_SHEEN_EXPONENT );
+    reflectedLight.indirectSpecular += HAIR_FILL_SHEEN * fchFS *
+      mix( 0.2, 1.5, smoothstep( 0.25, 0.8, fchStrandMask ) ) *
+      mix( vec3( 1.0 ), material.diffuseColor * 4.0, 0.5 );
+  #endif
 }
 `;
+
+/**
+ * The hair's fill highlight (agent's choice, #211): its colour (linear, the fill's cool tint),
+ * the band's tightness, its shift along the normal, and how far above the viewer it comes from.
+ */
+export const HAIR_FILL_SHEEN = {
+  color: [0.05, 0.056, 0.07],
+  exponent: 26,
+  shift: -0.08,
+  up: 0.55,
+} as const;
+
+/**
+ * The scalp hair's strand-broken outline (agent's choice, #211): the edge factor ramps from x to
+ * y over 1 − |N·V|, and z is how much of the strand map the very edge cuts away.
+ */
+export const HAIR_EDGE = [0.5, 0.92, 0.75] as const;
 
 /**
  * How much of the standard GGX specular lobe hair keeps (agent's choice, #211): the strand
@@ -517,6 +564,13 @@ export function patchShader(
     kind === 'hair' ? 'FCH_HAIRLINE' : '',
     isHairKind(kind) ? 'FCH_HAIR' : '',
     isHairKind(kind) ? `HAIR_GGX_KEEP ${HAIR_GGX_KEEP.toFixed(3)}` : '',
+    isHairKind(kind)
+      ? `HAIR_FILL_SHEEN vec3( ${HAIR_FILL_SHEEN.color.map((c) => c.toFixed(4)).join(', ')} )`
+      : '',
+    isHairKind(kind) ? `HAIR_FILL_SHEEN_EXPONENT ${HAIR_FILL_SHEEN.exponent.toFixed(3)}` : '',
+    isHairKind(kind) ? `HAIR_FILL_SHEEN_SHIFT ${HAIR_FILL_SHEEN.shift.toFixed(3)}` : '',
+    isHairKind(kind) ? `HAIR_FILL_SHEEN_UP ${HAIR_FILL_SHEEN.up.toFixed(3)}` : '',
+    kind === 'hair' ? `HAIR_EDGE vec3( ${HAIR_EDGE.map((c) => c.toFixed(3)).join(', ')} )` : '',
     kind === 'stubble' ? 'FCH_STUBBLE' : '',
     kind === 'brow' ? 'FCH_BROW' : '',
     kind === 'eye' ? 'FCH_EYE' : '',
@@ -633,6 +687,8 @@ export class DetailMaterial extends MeshStandardMaterial {
     shader.uniforms.uFchScalpBounds = this.scalp.bounds;
     shader.uniforms.uFchScalpScale = { value: this.unitScale };
     shader.uniforms.uFchScalpColor = this.scalp.color;
+    shader.uniforms.uFchHeld = heldLightUniforms.uFchHeld;
+    shader.uniforms.uFchHeldCount = heldLightUniforms.uFchHeldCount;
     shader.uniforms.uFchMacro = { value: this.macroMap };
     shader.uniforms.uFchMacroRatio = { value: s.macro ? (s.tile ?? 1) / s.macro.tile : 1 };
     shader.uniforms.uFchMacroNormalScale = { value: s.macro?.normalScale ?? 0 };

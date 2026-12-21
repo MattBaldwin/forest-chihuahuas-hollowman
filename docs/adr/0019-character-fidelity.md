@@ -234,6 +234,24 @@ about 5.1–5.2k. To pay for it:
   KB. The base mesh is a build-time source only (`assets-src/.sources/makehuman/base.obj`);
   nothing new ships to the client.
 
+### Hands (#211)
+
+The close-up camera sees the flashlight hand from centimetres away, where about 750 triangles a
+hand read as faceted paddles. The ceiling stays at 14k; triangles move inside it:
+
+- the body's hands are a detail region (`DetailRegion` in `body-refine.ts`): the vertices skinned
+  to the `Hand`, `Thumb`, `Index`, `Middle`, `Ring` and `Pinky` joints get a masked Taubin pass (40
+  iterations) that rounds the source's boxy palm and fingers, and their own budget of 2,200
+  triangles (about 1,100 a hand). The region's border with the forearm is locked while reducing,
+  so the wrist seam stays watertight;
+- folds across the knuckles and finger joints, and grooves between the fingers, are painted as
+  vertex colour on the skin. Both come from the bind-pose joint positions, not from content IDs;
+- shoes and trousers are refined to their source count (1.0×, error 0.05) instead of 1.1×, and the
+  torso and forearms give up about 375 triangles. They are never framed closer than a metre.
+
+Male body 3,396 (hands 2,200), feet 684, legs 734: the body including the head stays at 10,028 and
+the heaviest look at 13,990. The female body grows by about 180, within its margin.
+
 ### LOW preset
 
 With #28's camp (campfire, flashlights) merged, ten of these characters put the LOW camp view at

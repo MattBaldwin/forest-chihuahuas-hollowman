@@ -16,6 +16,7 @@ import type { LookSettings } from '../look/look-settings';
 import { kelvinToRgb } from '../palette';
 import type { QualityPreset } from '../quality';
 import { createBeamCookie, FlashlightBeam, beamGroundHit } from './flashlight-beam';
+import { updateHeldLights } from './held-light';
 import {
   createFlashlightModel,
   FLASHLIGHT_SEGMENTS,
@@ -405,6 +406,7 @@ export class SceneLighting {
       r.z = f.origin.z;
     }
     this.planner.plan(this.requests, viewer.x, viewer.y, viewer.z);
+    updateHeldLights(this.flashlights, viewer);
 
     for (let i = 0; i < this.spots.length; i++) this.spots[i]!.intensity = 0;
     for (let i = 0; i < this.points.length; i++) this.points[i]!.intensity = 0;

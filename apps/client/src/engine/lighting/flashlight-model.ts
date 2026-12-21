@@ -18,6 +18,7 @@ import {
   Vector2,
 } from 'three';
 import { PALETTE } from '../palette';
+import { HELD_LIGHT_PARS, heldLightUniforms } from './held-light';
 
 /** Length the profile below is drawn at (metres, tail cap to the bezel's front edge). */
 const DESIGN_LENGTH = 0.245;
@@ -139,6 +140,12 @@ function profile(): { points: Vector2[]; zone: Zone[] } {
 const RIM_STRENGTH = 0.35;
 const RIM_COLOR = new Color(PALETTE.moonlight);
 
+/**
+ * The held spill on the barrel (agent's choice, #211): a share on its albedo, and a sheen toward
+ * its edges, where metal catches light. Kept low so the barrel stays dark metal, not grey.
+ */
+const BARREL_SPILL = { albedo: 0.45, sheen: 0.1 } as const;
+
 /** Diamond knurl: diamonds round the tube, their pitch along it (per metre), and their depth. */
 export const KNURL = { around: 26, along: 390, depth: 0.00035 } as const;
 
@@ -166,8 +173,12 @@ function addSurfaceShading(material: MeshStandardMaterial): void {
       // Round the tube (0..1, continuous across the seam) and along it (metres).
       vKnurlUv = vec2(uv.x, position.y);`,
       );
+    shader.uniforms.uFchHeld = heldLightUniforms.uFchHeld;
+    shader.uniforms.uFchHeldCount = heldLightUniforms.uFchHeldCount;
     shader.fragmentShader =
-      `uniform vec3 uRim;\nuniform vec2 uKnurl;\nuniform float uKnurlDepth;\nvarying vec2 vSurf;\nvarying vec2 vKnurlUv;\n${shader.fragmentShader}`
+      `#define BARREL_SPILL_SHEEN ${BARREL_SPILL.sheen.toFixed(3)}\n#define BARREL_SPILL_ALBEDO ${BARREL_SPILL.albedo.toFixed(3)}\nuniform vec3 uRim;\nuniform vec2 uKnurl;\nuniform float uKnurlDepth;\nvarying vec2 vSurf;\nvarying vec2 vKnurlUv;\n${shader.fragmentShader}`
+        // After <common>: the spill uses its helpers (saturate).
+        .replace('#include <common>', `#include <common>\n${HELD_LIGHT_PARS}`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurf.y;')
         .replace(
           '#include <normal_fragment_maps>',
@@ -198,7 +209,12 @@ function addSurfaceShading(material: MeshStandardMaterial): void {
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
           float rimF = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
-          totalEmissiveRadiance += uRim * rimF * (0.35 + 0.65 * vColor.rgb);`,
+          totalEmissiveRadiance += uRim * rimF * (0.35 + 0.65 * vColor.rgb);
+          // The torch's own spill on its barrel (held-light.ts): metal shows it as a soft sheen
+          // as well as on its albedo, so the barrel reads in the hand from behind (#211).
+          float spillEdge = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.0);
+          totalEmissiveRadiance += (diffuseColor.rgb * BARREL_SPILL_ALBEDO + BARREL_SPILL_SHEEN * spillEdge) *
+            fchHeldSpill(-vViewPosition, normal, normalize(vViewPosition));`,
         );
   };
   material.customProgramCacheKey = () => 'flashlight-rim';
