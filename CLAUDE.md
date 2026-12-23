@@ -41,6 +41,13 @@ Take the **lowest-numbered eligible issue**. If another agent's in-progress issu
 - Before merging, update your branch with the latest `main` (merge or rebase) and re-run `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build`.
 - Squash-merge, with a message that references the issue (`Closes #N`).
 - If `main` moved while CI was running, update and re-run again. Never merge a branch that is red or out of date.
+- **Temporary stopgap (owner decision, 2026-12-23), in force only while GitHub Actions is disabled on the owner's account.** The supervisor may merge without GitHub CI under these conditions:
+  - It first verifies the PR head merged into the current `main` in a clean worktree with the same steps CI runs: `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm perf:check` and `pnpm e2e`.
+  - It posts the commit SHAs and the result of each step as a comment on the PR before merging.
+  - Only the supervisor merges this way. Build agents still never merge.
+  - Merges are one at a time, and each re-verifies against the `main` the previous merge produced.
+
+  This clause is removed once Actions is back. From then on every PR needs green GitHub CI again.
 
 ### Avoiding conflicts with other agents
 - **Prefer new files to edits of shared lists.** One file per content definition, ECS system or scare. Registries and indexes should discover files automatically (for example `import.meta.glob` or a generated index) rather than being edited by hand. If a shared list must be edited, add your entry and change nothing else.
