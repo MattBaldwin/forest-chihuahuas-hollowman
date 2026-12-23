@@ -74,12 +74,24 @@ describe('ci.yml budget', () => {
     expect(verify).toContain('node tools/ci/src/ci-scope.mjs');
   });
 
-  it.each(['e2e', 'perf', 'docker'])('gates %s on verify, the full scope and a ready PR', (job) => {
-    const block = jobBlock(ci, job);
-    expect(block).toContain('needs: verify');
-    expect(block).toContain("needs.verify.outputs.full == 'true'");
-    expect(block).toContain(DRAFT_GUARD_CI);
+  /** Every job in ci.yml: the two-space keys under `jobs:`. */
+  const jobs = [...ci.slice(ci.indexOf('\njobs:\n')).matchAll(/\n {2}([A-Za-z_][\w-]*):\n/g)].map(
+    (m) => m[1]!,
+  );
+
+  it('has the jobs this file gates (a new job needs a row in docs/ci.md and a gate)', () => {
+    expect(jobs.sort()).toEqual(['docker', 'e2e', 'perf', 'verify', 'webkit']);
   });
+
+  it.each(jobs.filter((job) => job !== 'verify'))(
+    'gates %s on verify, the full scope and a ready PR',
+    (job) => {
+      const block = jobBlock(ci, job);
+      expect(block).toContain('needs: verify');
+      expect(block).toContain("needs.verify.outputs.full == 'true'");
+      expect(block).toContain(DRAFT_GUARD_CI);
+    },
+  );
 });
 
 describe('preview-pages.yml budget', () => {

@@ -4,7 +4,7 @@ name: CI
 # - `verify` always runs, and is the one job every run reports. It runs lint, typecheck, test and
 #   build as steps of a single job (one checkout and one install instead of four). A pull request
 #   that changes only docs runs just a Prettier check of the changed files instead.
-# - `e2e`, `perf` and `docker` (the heavy jobs) need a green `verify` and the full scope, and skip
+# - `e2e`, `webkit`, `perf` and `docker` (the heavy jobs) need a green `verify` and the full scope, and skip
 #   draft pull requests. Marking a PR ready for review runs them; so does every later push to it.
 # - main always runs the full suite.
 
@@ -109,9 +109,13 @@ jobs:
 
   # #215: the game scene is lit in real WebKit (Safari's engine, which every iPhone browser uses)
   # at the iPhone's own default preset, by DAY and at NIGHT by the camp fire, measured as the
-  # canvas's mean luminance. On every PR: the Pages workflow's WebKit job runs Low only and only
-  # for client changes, and missed the phone going black.
+  # canvas's mean luminance. On every full-scope PR that is ready for review, and on main: the
+  # Pages workflow's WebKit job runs Low only and only for client changes, and missed the phone
+  # going black.
   webkit:
+    needs: verify
+    # The full scope, and not a draft pull request (ADR 0051).
+    if: needs.verify.outputs.full == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:

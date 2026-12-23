@@ -28,7 +28,7 @@ reasoning is in [ADR 0051](adr/0051-ci-budget.md).
 | Workflow        | Job                                  | Draft PR | Ready PR                    | Push to `main` |
 | --------------- | ------------------------------------ | -------- | --------------------------- | -------------- |
 | CI              | `verify`                             | yes      | yes                         | yes            |
-| CI              | `e2e`, `perf`, `docker`              | no       | yes, after a green `verify` | yes            |
+| CI              | `e2e`, `webkit`, `perf`, `docker`    | no       | yes, after a green `verify` | yes            |
 | Deploy          | `smoke`                              | no       | deploy-relevant paths only  | no             |
 | Deploy          | `preflight`, `images` (×2), `deploy` | no       | no                          | yes            |
 | Preview (Pages) | `build`                              | no       | client-relevant paths only  | yes            |
@@ -41,7 +41,7 @@ reasoning is in [ADR 0051](adr/0051-ci-budget.md).
   file at the repository root, `verify` runs only a Prettier check of the changed files, and the
   heavy jobs are skipped. Markdown that code reads (`ASSETS.md`, `docs/design/chihuahuas.md`) is
   not docs-only. The rule lives in `tools/ci/src/ci-scope.mjs`, with tests.
-- **Draft pull requests** skip `e2e`, `perf` and `docker`, the Pages build and the deploy smoke
+- **Draft pull requests** skip `e2e`, `webkit`, `perf` and `docker`, the Pages build and the deploy smoke
   test. Marking the PR ready for review (`ready_for_review`) runs them, and so does every later
   push to the ready PR.
 - **`main`** always runs the full suite, builds and pushes the images, deploys to Lightsail (once
@@ -56,17 +56,19 @@ path filter matches still creates a run, even when all its jobs are skipped.
 | Push                           | Before | After | Change |
 | ------------------------------ | -----: | ----: | -----: |
 | (a) Draft PR, client code only |      8 |     1 |   −88% |
-| (b) Ready PR, client code only |      8 |     5 |   −38% |
+| (b) Ready PR, client code only |      8 |     6 |   −25% |
 | (c) Docs-only PR push          |      7 |     1 |   −86% |
-| (d) Push to `main` (merge)     |     13 |    10 |   −23% |
+| (d) Push to `main` (merge)     |     13 |    11 |   −15% |
 
 - (a) Before: CI's 7 jobs + the Pages build. After: `verify` only.
-- (b) Before: the same 8. After: `verify`, `e2e`, `perf`, `docker` and the Pages build.
+- (b) Before: the same 8. After: `verify`, `e2e`, `webkit`, `perf`, `docker` and the Pages build.
 - (c) Before: CI's 7 jobs. After: `verify`, running only Prettier on the changed files.
-- (d) Before: CI 7, Deploy 4 (`preflight`, `images` ×2, `deploy`), Pages 2. After: CI 4 instead
+- (d) Before: CI 7, Deploy 4 (`preflight`, `images` ×2, `deploy`), Pages 2. After: CI 5 instead
   of 7.
+- `webkit` (#215, the iPhone-preset luminance guard in real WebKit) was added after #224, under
+  the same gate as the other heavy jobs; the "After" counts include it.
 
-A ready PR's `e2e`, `perf` and `docker` now start after `verify` instead of beside it. That adds
+A ready PR's `e2e`, `webkit`, `perf` and `docker` now start after `verify` instead of beside it. That adds
 about 4 minutes to its wall time, and a red `verify` saves their ~25 runner-minutes.
 
 ## Before you push
@@ -76,6 +78,7 @@ Run what CI runs, locally, first:
 ```sh
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
 pnpm e2e       # the end-to-end tests
+pnpm e2e:webkit  # the WebKit guards (needs `playwright install webkit`)
 pnpm perf:check
 ```
 
