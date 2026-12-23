@@ -235,6 +235,8 @@ importers:
 
   tools/audio-library: {}
 
+  tools/ci: {}
+
   tools/demo-video:
     dependencies:
       '@fch/shared':
