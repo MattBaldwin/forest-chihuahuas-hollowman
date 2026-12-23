@@ -7,14 +7,19 @@ import styles from './settings.module.css';
  * form tests work as usual; only the drawing is custom. Touch targets are at least 44 px.
  */
 
-/** A titled group of settings, headed in the HUD's letter-spaced caps. */
+/**
+ * A titled group of settings, headed in the HUD's letter-spaced caps. With `columns`, its rows sit
+ * two to a line on a short landscape screen (a phone held sideways), so a long list fits.
+ */
 export function SettingsSection({
   title,
   testId,
+  columns = false,
   children,
 }: {
   title: string;
   testId?: string;
+  columns?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
@@ -23,7 +28,7 @@ export function SettingsSection({
       <h3 id={id} className={styles.sectionTitle}>
         {title}
       </h3>
-      {children}
+      {columns ? <div className={styles.columns}>{children}</div> : children}
     </section>
   );
 }

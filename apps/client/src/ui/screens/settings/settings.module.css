@@ -233,7 +233,7 @@
 .segment span {
   display: grid;
   place-items: center;
-  min-height: 38px;
+  min-height: 44px;
   padding: 0 var(--space-1);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-sm);
@@ -298,4 +298,23 @@
   border-color: var(--color-ember);
   color: var(--color-flame);
   outline: none;
+}
+
+/* ---- Phone held sideways (the main way to play) ----
+ * A short landscape screen shows only two sliders at a time in one column. Widen the panel past
+ * the menu's 320 px column and set long lists two to a line, so Sound fits in one screen. */
+.columns {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .panel {
+    width: min(600px, calc(100vw - 2 * var(--space-6)));
+  }
+  .columns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-6);
+  }
 }

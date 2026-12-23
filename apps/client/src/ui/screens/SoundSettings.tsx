@@ -12,7 +12,7 @@ const percent = (v: number) => `${Math.round(v * 100)}%`;
 /** One fader per mixer bus, plus master (#75). Changes apply at once and are remembered. */
 export function SoundSettings() {
   return (
-    <SettingsSection title="Sound" testId="settings-sound">
+    <SettingsSection title="Sound" testId="settings-sound" columns>
       {VOLUME_CHANNELS.map((channel) => (
         <VolumeRow key={channel} channel={channel} />
       ))}
