@@ -127,7 +127,6 @@ function player(x: number, extra: Partial<NonNullable<EntityState['player']>> = 
       appearance: ME.appearance,
       equipment: { HEAD: 'item.hood' },
       pitch: -0.3,
-      lookYaw: -2.2,
       grounded: true,
       movement: 'SPRINT',
       connected: true,
@@ -147,9 +146,6 @@ describe('quantization', () => {
     expect(Math.abs(t.yaw - 3.1)).toBeLessThanOrEqual(Math.PI / QUANTA.YAW_STEPS);
     expect(Math.abs(back.velocity!.x - 1.01)).toBeLessThanOrEqual(0.5 / QUANTA.VELOCITY);
     expect(Math.abs(back.player!.pitch + 0.3)).toBeLessThanOrEqual(0.5 / QUANTA.PITCH);
-    expect(Math.abs(back.player!.lookYaw! + 2.2)).toBeLessThanOrEqual(
-      Math.PI / QUANTA.YAW_STEPS + Math.PI / QUANTA.LOOK_STEPS,
-    );
     expect(Math.abs(back.player!.stamina! - 42.37)).toBeLessThanOrEqual(0.5 / QUANTA.STAMINA);
     expect(back.player).toMatchObject({
       playerId: 'p1',
@@ -172,7 +168,6 @@ describe('quantization', () => {
       appearance: DEFAULT_APPEARANCE,
       equipment: { MAIN_HAND: 'item.torch' },
       pitch: 0.25,
-      lookYaw: 1.5,
       grounded: true,
       movement: 'SPRINT',
       connected: true,

@@ -39,11 +39,6 @@ export interface PlayerState {
   playerId: string;
   displayName: string;
   pitch: number;
-  /**
-   * Where the player looks (camera yaw, `Look.yaw`), when it may differ from the body's facing
-   * (`transform.yaw`, #231): remote flashlight beams aim along it. Omitted: the body's facing.
-   */
-  lookYaw?: number;
   grounded: boolean;
   /** Movement mode for animation: see `MOVEMENT_MODES`. */
   movement: MovementMode;

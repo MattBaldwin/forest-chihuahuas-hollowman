@@ -35,8 +35,6 @@ export const SHAPE = {
   ITEM: 1 << 4,
   /** `combat` is set (health and what the combatant is doing; #39, ADR 0031). */
   COMBAT: 1 << 5,
-  /** `player.lookYaw` is set (#231, ADR 0052). */
-  LOOK: 1 << 6,
 } as const;
 
 /**
@@ -52,8 +50,6 @@ export const QUANTA = {
   POSITION: 512,
   /** Yaw: 1/4096 of a turn (about 0.09°). */
   YAW_STEPS: 4096,
-  /** Look yaw, relative to the body: 1/1024 of a turn (0.35°; a beam eases anyway; #231). */
-  LOOK_STEPS: 1024,
   /** Velocity: 1/64 m/s. */
   VELOCITY: 64,
   /** Pitch: 1/1024 rad (about 0.06°). */
@@ -98,14 +94,9 @@ export const F = {
   HEALTH_MAX: 12,
   /** Combat phase index (bits 0–1), combat action index (bits 2+). */
   COMBAT_FLAGS: 13,
-  /**
-   * Look yaw relative to the body's yaw, in `LOOK_STEPS` per turn (#231): 0 while the camera is
-   * behind the player, so it costs almost nothing until they look away from where they go.
-   */
-  LOOK_YAW: 14,
 } as const;
 
-export const FIELD_COUNT = 15;
+export const FIELD_COUNT = 14;
 
 /** The shape bit each field belongs to, in field order (the order fields are written). */
 export const FIELD_SHAPE: readonly number[] = [
@@ -123,7 +114,6 @@ export const FIELD_SHAPE: readonly number[] = [
   SHAPE.COMBAT,
   SHAPE.COMBAT,
   SHAPE.COMBAT,
-  SHAPE.LOOK,
 ];
 
 /**
@@ -145,11 +135,10 @@ export const FIELD_ORDER: readonly number[] = [
   F.HEALTH,
   F.HEALTH_MAX,
   F.COMBAT_FLAGS,
-  F.LOOK_YAW,
 ];
 
 /** Fields that are angles in `YAW_STEPS` per turn: deltas wrap around. */
-export const ANGLE_FIELDS: ReadonlySet<number> = new Set([F.YAW, F.LOOK_YAW]);
+export const ANGLE_FIELDS: ReadonlySet<number> = new Set([F.YAW]);
 
 /** Keep quantized values well inside what the prefix code and its deltas can carry. */
 const LIMIT = 2 ** 29;
@@ -178,15 +167,17 @@ function quant(value: number, scale: number): number {
   return Math.max(-LIMIT, Math.min(LIMIT, q)) || 0; // `|| 0`: never -0
 }
 
-/** An angle in [0, steps): `YAW_STEPS` unless given. */
-function quantAngle(radians: number, steps: number = QUANTA.YAW_STEPS): number {
+/** Yaw in [0, YAW_STEPS). */
+function quantAngle(radians: number): number {
   if (!Number.isFinite(radians)) return 0;
+  const steps = QUANTA.YAW_STEPS;
   const q = Math.round((radians / TURN) * steps) % steps;
   return (q < 0 ? q + steps : q) || 0;
 }
 
 /** Back to radians in (-PI, PI]. */
-function dequantAngle(q: number, steps: number = QUANTA.YAW_STEPS): number {
+function dequantAngle(q: number): number {
+  const steps = QUANTA.YAW_STEPS;
   const signed = q > steps / 2 ? q - steps : q;
   return (signed / steps) * TURN;
 }
@@ -232,7 +223,6 @@ export const snapshotFields = () =>
       equipment: 'roster',
       light: 'roster',
       pitch: 'wire',
-      lookYaw: 'wire',
       grounded: 'wire',
       movement: 'wire',
       connected: 'wire',
@@ -281,13 +271,6 @@ export function toWire(state: EntityState, origin: number): WireEntity {
     if (p.stamina !== undefined) {
       shape |= SHAPE.STAMINA;
       values[F.STAMINA] = quant(p.stamina, QUANTA.STAMINA);
-    }
-    if (p.lookYaw !== undefined) {
-      shape |= SHAPE.LOOK;
-      // Relative to the body's yaw as the wire carries it, so the receiver adds back exactly
-      // what it reads.
-      const body = t ? dequantAngle(values[F.YAW] as number) : 0;
-      values[F.LOOK_YAW] = quantAngle(p.lookYaw - body, QUANTA.LOOK_STEPS);
     }
   }
   let itemId = '';
@@ -351,11 +334,6 @@ export function fromWire(w: WireEntity, identity: PlayerIdentity | undefined): E
     };
     if (w.shape & SHAPE.STAMINA) {
       state.player.stamina = dequant(q[F.STAMINA] as number, QUANTA.STAMINA);
-    }
-    if (w.shape & SHAPE.LOOK) {
-      const body = w.shape & SHAPE.TRANSFORM ? dequantAngle(q[F.YAW] as number) : 0;
-      const look = body + dequantAngle(q[F.LOOK_YAW] as number, QUANTA.LOOK_STEPS);
-      state.player.lookYaw = Math.atan2(Math.sin(look), Math.cos(look));
     }
     if (identity?.equipment) state.player.equipment = identity.equipment;
     if (identity?.light) state.player.light = identity.light;
@@ -461,11 +439,6 @@ export function predictPosition(
   }
 }
 
-/** Steps per turn of an angle field. */
-function angleSteps(i: number): number {
-  return i === F.LOOK_YAW ? QUANTA.LOOK_STEPS : QUANTA.YAW_STEPS;
-}
-
 function clampField(i: number, v: number): number {
   return ANGLE_FIELDS.has(i) ? v : Math.max(-LIMIT, Math.min(LIMIT, v));
 }
@@ -474,7 +447,7 @@ function clampField(i: number, v: number): number {
 export function fieldDelta(i: number, value: number, predicted: number): number {
   const d = value - predicted;
   if (!ANGLE_FIELDS.has(i)) return d;
-  const steps = angleSteps(i);
+  const steps = QUANTA.YAW_STEPS;
   let w = d % steps;
   if (w > steps / 2) w -= steps;
   if (w <= -steps / 2) w += steps;
@@ -485,7 +458,7 @@ export function fieldDelta(i: number, value: number, predicted: number): number 
 export function applyDelta(i: number, predicted: number, delta: number): number {
   const v = predicted + delta;
   if (!ANGLE_FIELDS.has(i)) return v;
-  const steps = angleSteps(i);
+  const steps = QUANTA.YAW_STEPS;
   const w = v % steps;
   return w < 0 ? w + steps : w;
 }

@@ -569,10 +569,7 @@ export function createGameScene({
             aimFromYawPitch(yaw, input.state.look.pitch, aim);
         } else {
           if (DEBUG_HANDLES) h.flashlight.on = !steady;
-          // A remote beam points where that player looks, not where their body faces (#231):
-          // it is what the sim lights, and what the beam tells others about the threat.
-          const p = session.mirror.get(h.id)?.player;
-          aimFromYawPitch(p?.lookYaw ?? yaw, p?.pitch ?? 0, aim);
+          aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
         }
         h.flashlight.update(view.root, aim, yaw, dt);
       }

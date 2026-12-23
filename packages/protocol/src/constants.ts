@@ -1,7 +1,7 @@
 /** Game-wide constants shared by client, server and sim (bible Non-Negotiables #5, #6, #10). */
 
 /** Bump when a message shape changes incompatibly. Clients and server must match. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 3;
 
 export const MIN_PLAYERS = 1;
 export const MAX_PLAYERS = 10;

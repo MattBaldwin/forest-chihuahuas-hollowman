@@ -40,19 +40,30 @@ looks at, and a swing must not land sideways.
 6. **Strikes aim along the body.** `CombatInput.facing` (optional, additive) carries
    `Transform.yaw`, and `attackYaw` takes it over the look yaw. After the wind-up has turned the
    body to the aim, the two agree.
-7. **Contracts keep their meaning.** `Transform.yaw` still means body facing and `Look.yaw`
-   still means camera yaw. Facing is evolved from the previous tick's `Transform.yaw`, which
-   prediction already carries.
-8. **Where a player looks is replicated while their light is on (additive).** Turn-to-move lets
-   the body face away from the camera, and a flashlight beam must show what the sim lights (the
-   sim's light cone follows `Look.yaw`): players read the threat from other players' beams.
-   `PlayerState.lookYaw` (optional) carries `Look.yaw` while the player's light is on; with it
-   off, nobody needs it and it costs nothing. On the wire it is a new shape bit (`SHAPE.LOOK`)
-   with one appended angle field (`F.LOOK_YAW`), per ADR 0027's extension rule. The field is the
-   look relative to the body's wire yaw, at 1/1024 turn (0.35°), so it stays near 0, and cheap,
-   while the camera is behind the player. `PROTOCOL_VERSION` goes from 3 to 4. Remote beams aim
-   along `lookYaw` (falling back to the body's yaw) and `pitch`; the local beam already follows
-   the crosshair. Nothing existing is renamed, removed or rescaled.
+7. **Contracts unchanged.** `Transform.yaw` still means body facing and `Look.yaw` still means
+   camera yaw. Facing is evolved from the previous tick's `Transform.yaw`, which prediction
+   already carries. The snapshot shape and the protocol do not change.
+8. **Remote flashlight beams follow the body's yaw (no new wire field).** The sim's light cone
+   follows `Look.yaw`, and the local beam follows the crosshair. Other clients receive only the
+   body's yaw and `pitch`, so a remote beam points where that player faces, as on `main` before
+   this change. Replicating the look was tried and does not fit the 32 kbps network budget in the
+   night case (`net-budget.test.ts`: every flashlight on, the bots' cameras sweeping, standing
+   still too), so it is left out. That case stays in the test (31.8 kbps without the field) and
+   holds any later attempt to the same bar. Measured, in kbps per client:
+
+   | Look replication                                                            | kbps      |
+   | --------------------------------------------------------------------------- | --------- |
+   | None                                                                        | 31.7–31.8 |
+   | Sent whenever the light is on (relative to the body, 1/1024 turn)           | 37.1      |
+   | Only outside a 5° deadband (the field toggles in and out)                   | 32.6      |
+   | Sampled at 5, 2 or 1 Hz, predicted to hold                                  | 32.6–33.7 |
+   | Best: relative to the body, 0 within 5°, gated, slope-predicted, 1/256 turn | 32.3      |
+
+   Precision does not matter. The cost is per entity: a player standing still while their camera
+   sweeps otherwise costs 1 bit a tick (unchanged), and a changing look makes them a changed entity
+   every tick, with a residual for every field. Toggling the field re-sends the whole entity, and a
+   held value mispredicts until the acknowledged baseline, about 7 ticks old at 150 ms, catches up.
+   #240 tracks replicating the aim within the budget, with ideas for the codec.
 
 9. **No rewind when the authority agrees.** When the acknowledged state matches the prediction
    (within wire rounding, combat included) and the predictor still has its history at that
@@ -108,8 +119,6 @@ phase of a jog or run instead of pinning a foot to the ground.
   mixer time, only while blocking or winding up.
 - #206 (combat presentation) plays a full-body block layer. While it is up, it covers the
   side-step blend. A lower-body mask there would let the feet step.
-- A flashlight held while running across or toward the camera points where the player looks,
-  so the arm reaches sideways or back. That is the honest picture of what the sim lights.
-- Clients on protocol 3 cannot join a protocol 4 server (the usual version check).
-- At night, with every flashlight on, a player who looks away from where they go costs a few
-  more bits a tick. The network budget test (lights off) is unchanged at under 32 kbps.
+- Your own flashlight, held while running across or toward the camera, points where you look, so
+  the arm reaches sideways or back. That is the honest picture of what the sim lights. Other
+  players' beams point where their bodies face until #240.

@@ -111,19 +111,6 @@ describe('light sources', () => {
     expect(none.act({ type: 'TOGGLE_FLASHLIGHT' })).toEqual({ ok: false, reason: 'NO_LIGHT' });
   });
 
-  it('carries where the player looks while the light is on, for their beam (#231)', () => {
-    const { sim, eid, act, step } = setup();
-    // Off: nobody needs it, and it costs nothing on the wire.
-    step(0, 1.2);
-    expect(sim.snapshot().entities[eid]!.player!.lookYaw).toBeUndefined();
-    act({ type: 'TOGGLE_FLASHLIGHT', on: true });
-    step(0, 1.2);
-    const s = sim.snapshot().entities[eid]!;
-    // Standing still, the body keeps its facing while the camera (and the beam) turn.
-    expect(s.player!.lookYaw).toBe(1.2);
-    expect(s.transform!.yaw).toBe(0);
-  });
-
   it('toggles once per press of the FLASHLIGHT button, however long it is held', () => {
     const { sim, eid, step } = setup();
     step(FLASHLIGHT);
