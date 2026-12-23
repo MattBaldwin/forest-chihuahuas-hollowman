@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    // src/ci-scope.mjs runs on the bare runner Node before `pnpm install`, so it is plain
+    // JavaScript; JSDoc types keep it under the same strict checks.
+    "allowJs": true,
+    "checkJs": true
+  },
+  "include": ["src", "tests"]
+}

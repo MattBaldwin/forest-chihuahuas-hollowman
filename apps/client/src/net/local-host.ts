@@ -11,6 +11,7 @@ import {
   sanitizeInputBatch,
   wireFrame,
   type Appearance,
+  type Phase,
   type ClientMessage,
   type IntentResultMessage,
   type ServerMessage,
@@ -59,6 +60,11 @@ export interface LocalGameOptions {
    * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
    */
   sparring?: { teenAppearance?: Appearance };
+  /**
+   * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
+   * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
+   */
+  startPhase?: Phase;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -140,6 +146,7 @@ export class LocalGameHost {
       ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),
     });
     this.sim = sim;
+    if (this.options.startPhase) sim.setStartPhase(this.options.startPhase);
     const { displayName, appearance, botAppearances = [] } = this.options;
     const entityId = sim.addPlayer(LOCAL_PLAYER_ID, {
       displayName,

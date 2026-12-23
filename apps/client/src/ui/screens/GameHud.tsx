@@ -8,6 +8,8 @@ import { CommsHud } from './comms/CommsHud';
 import styles from './GameHud.module.css';
 import { Icon } from './inventory/icons';
 import { InteractPrompt } from './InteractPrompt';
+import { TouchControls } from '../touch/TouchControls';
+import { useInputMode } from '../../input/touch/input-mode';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, setInventoryOpen, toggleInventory } from './inventory/open';
 import { phaseLabel } from './phase-labels';
@@ -26,15 +28,19 @@ export function GameHud() {
   const aiming = useViewState((s) => s.aiming);
   const locked = useViewState((s) => s.pointerLocked);
   const inventoryOpen = useViewState((s) => s.inventoryOpen);
-  // The hints are for a mouse and keyboard; a phone has neither (and no touch controls in v1).
-  const [touch] = useState(touchPrimary);
+  // The hints are for a mouse and keyboard; a finger gets the touch controls instead (#219).
+  const [coarse] = useState(touchPrimary);
+  const touch = useInputMode() === 'TOUCH' || coarse;
   useInventoryKey();
   return (
     <div data-testid="game-hud" style={{ position: 'absolute', inset: 0 }}>
+      {/* First, so the rest of the HUD sits above it (#219). */}
+      <TouchControls />
       <div
         data-testid="reticle"
         className={styles.reticle}
         data-aiming={aiming ? 'true' : 'false'}
+        data-touch={touch ? 'true' : 'false'}
         aria-hidden="true"
       />
       {code && (
@@ -56,14 +62,7 @@ export function GameHud() {
           Click to look around · Right mouse to aim · V to swap shoulder · I for inventory
         </div>
       )}
-      <div
-        style={{
-          position: 'absolute',
-          top: 'var(--space-5)',
-          right: 'var(--space-5)',
-          textAlign: 'right',
-        }}
-      >
+      <div className={styles.topRight} data-touch={touch ? 'true' : 'false'}>
         <div
           data-testid="phase"
           data-phase={phase}

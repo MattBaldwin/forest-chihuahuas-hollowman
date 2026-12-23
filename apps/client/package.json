@@ -24,6 +24,7 @@
     "xp:shots": "tsx scripts/xp-shots.ts",
     "inventory-icons:shots": "tsx scripts/inventory-icon-shots.ts",
     "combat:shots": "tsx scripts/combat-shots.ts",
+    "item-icons:render": "tsx scripts/item-icons/render.ts",
     "flashlight:clip": "tsx scripts/flashlight-clip.ts",
     "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts"
   },
