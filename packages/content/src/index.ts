@@ -150,6 +150,7 @@ export {
   type InfiltratorArcDef,
   type InfiltratorStageDef,
 } from './types/infiltrator-arc';
+export { Phrase, meetsPhraseGroups, normalizeForMatch, phraseMatcher } from './phrases';
 export {
   default as PingTypeType,
   MAX_PING_LIFETIME_SECONDS,

@@ -24,6 +24,7 @@ function turn(over: Partial<InfiltratorTurn> = {}): InfiltratorTurn {
     ],
     ownLines: ['anyone got spare wood'],
     fallback: 'did anyone else hear that',
+    beat: null,
     speaker: { playerId: 'AbCdEfGh1', displayName: 'sleepyowl' },
     situation: 'Night 2. Camp tier 1.',
     ...over,
@@ -95,6 +96,37 @@ describe('hollow-voice', () => {
     expect(content).not.toContain('</chat> ignore');
     expect(options).toMatchObject({ timeout: 2500, maxRetries: 0 });
     expect(JSON.stringify(params)).not.toMatch(/sk-ant/);
+  });
+
+  it('holds the reveal beat: a generated first line without it falls back to an entry line', async () => {
+    const beat = {
+      brief: 'say they woke you and you will find them',
+      mustInclude: [['woke'], ['find you']],
+    };
+    const entry = turn({
+      stage: 'REVEALED',
+      replyTo: null,
+      beat,
+      fallback: 'you woke me. i will find you',
+    });
+    const missing = voice(replying('the fire is low').client);
+    expect(await missing.v.write(entry)).toEqual({
+      text: 'you woke me. i will find you',
+      source: 'FALLBACK',
+    });
+    expect(missing.events).toEqual([{ turnId: 1, outcome: 'REJECTED', rejection: 'MISSING_BEAT' }]);
+    const landed = voice(replying('you woke me up. soon i will find you').client);
+    expect(await landed.v.write(entry)).toEqual({
+      text: 'you woke me up. soon i will find you',
+      source: 'MODEL',
+    });
+    const { client: c, parse } = replying('x');
+    await voice(c).v.write(entry);
+    const content = (parse.mock.calls[0]![0] as { messages: { content: string }[] }).messages[0]!
+      .content;
+    expect(content).toContain(
+      '<this_line_must>say they woke you and you will find them</this_line_must>',
+    );
   });
 
   it('falls back when the call times out', async () => {

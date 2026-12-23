@@ -84,7 +84,11 @@ const bo = await player(phone, 'Bo', PHONE, `/join/${code}`);
 await bo.getByTestId('join-submit').click();
 await ana.getByTestId('lobby-player').nth(1).waitFor();
 await shoot(ana, 'lobby-toggle-desktop');
-await bo.getByTestId('hollowman-notice').scrollIntoViewIfNeeded();
+// The lobby scrolls on a phone in landscape: bring the toggle and its whole notice into view.
+await bo.getByTestId('hollowman-notice').evaluate((n) => n.scrollIntoView({ block: 'center' }));
+const notice = (await bo.getByTestId('hollowman-notice').boundingBox())!;
+if (notice.y < 0 || notice.y + notice.height > PHONE.viewport!.height)
+  throw new Error('the Hollowman notice is not fully in view');
 await shoot(bo, 'lobby-toggle-iphone13');
 
 await bo.getByTestId('lobby-ready').click();

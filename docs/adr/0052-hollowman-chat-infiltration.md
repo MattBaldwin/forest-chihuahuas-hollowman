@@ -32,12 +32,18 @@ decisions: Claude Haiku 5.5 (`claude-haiku-5-5`), on by default.
      lines, the next fallback, who he is in chat); `deliver()` takes the words back and emits an
      ordinary `CHAT_MESSAGE` through `Comms.say` (same sanitizing and message id sequence as a
      player's line). One turn is open at a time, and the arc waits for it.
+   - A stage can require a beat of its first line (`entryBrief`, `entryMustInclude` phrase
+     groups, `entryLines`). The turn carries it, and `deliver()` replaces a first line that
+     misses any group with one of the stage's entry lines, so the beat always lands. The
+     standard arc uses it for the climax: his first line as THE HOLLOWMAN always says they woke
+     him and that he is getting out of the game to find them.
    - Real distress in a player line (content phrases) silences him for the rest of the session
      and drops any open turn. While he is off, no chat is gathered for him at all.
 2. **Content in `@fch/content`.** `infiltrator-persona` (persona and rules for the prompt, reveal
    name, username patterns and word lists, reaction, distress and banned phrases) and
    `infiltrator-arc` (an ordered list of stages: brief, tells, fallback lines, limits, entry
-   conditions, display). Adding a stage, tell or line is a content change. Two arcs ship:
+   conditions, display, an optional entry beat). A content check makes sure an entry beat comes
+   whole, on a stage that speaks on entry, and that every entry line carries it. Adding a stage, tell or line is a content change. Two arcs ship:
    `standard` (the default) and `rehearsal`, the same stages on a minutes-long clock that wakes
    only when a player reacts to him, for end-to-end tests, demos and the sample script.
 3. **Words in `apps/server` (`hollow-voice`).** The only place the game calls a model, through the
@@ -52,7 +58,8 @@ decisions: Claude Haiku 5.5 (`claude-haiku-5-5`), on by default.
      cannot close the block;
    - every line, generated or fallback, is checked: at most 140 code points after sanitizing
      (longer is rejected, not cut), no banned phrase (whole-word, case and accent insensitive),
-     and not a near-repeat of his own lines (character-trigram Jaccard ≥ 0.6);
+     not a near-repeat of his own lines (character-trigram Jaccard ≥ 0.6), and, on a turn with a
+     beat, carrying it (the prompt states the beat in `<this_line_must>`);
    - a timeout, an API error, a refusal, any stop but `end_turn` or a failed check gives the
      turn's fallback line; a fallback that fails the checks, or none left, means silence;
    - cost guard: at most `HOLLOWMAN_MAX_CALLS_PER_ROOM` model calls per room (default 40), then

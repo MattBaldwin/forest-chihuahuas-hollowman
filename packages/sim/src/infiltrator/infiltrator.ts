@@ -17,7 +17,7 @@ import {
 import type { Comms } from '../comms/comms';
 import { defaultContent } from '../content';
 import { DEFAULT_INFILTRATOR, type InfiltratorConfig } from './config';
-import { normalizeForMatch, phraseMatcher } from './phrases';
+import { meetsPhraseGroups, normalizeForMatch, phraseMatcher } from './phrases';
 
 /**
  * The Hollowman in text chat (#230; bible: Generated dialogue). Every rule lives here, pure and
@@ -69,6 +69,12 @@ export interface InfiltratorTurn {
   ownLines: string[];
   /** The line to use if no generated one is good (null: none left; he stays silent). */
   fallback: string | null;
+  /**
+   * A beat this line must land (a stage's first line, when the stage has one): what to say, and
+   * the phrase groups the line must carry (one phrase from each). A line without them is not
+   * said; the turn's fallback, which carries them, is.
+   */
+  beat: { brief: string; mustInclude: string[][] } | null;
   /** Who he is in chat right now. */
   speaker: { playerId: string; displayName: string };
   /** A short game summary for the prompt ("Night 3. Camp tier 1."). */
@@ -136,6 +142,9 @@ export class Infiltrator {
   private candidates: Pending[] = [];
   private tellBag: string[] = [];
   private fallbackBag: string[] = [];
+  private entryBag: string[] = [];
+  /** The open turn is the stage's first line and carries its beat. */
+  private pendingBeat = false;
 
   constructor(
     arc: Pick<InfiltratorArcDef, 'stages'>,
@@ -229,6 +238,7 @@ export class Infiltrator {
 
     const replyTo = this.entryDue ? null : this.pickCandidate();
     this.candidates = [];
+    const beat = this.entryDue ? this.entryBeat(stage) : null;
     const turn: InfiltratorTurn = {
       turnId: this.nextTurnId++,
       stage: stage.key,
@@ -237,18 +247,21 @@ export class Infiltrator {
       replyTo,
       recent: [...this.recent],
       ownLines: [...this.own],
-      fallback: this.fallbackBag[0] ?? null,
+      fallback: (beat ? this.entryBag[0] : this.fallbackBag[0]) ?? null,
+      beat,
       speaker: { playerId: this.playerId, displayName: this.displayName() },
       situation: situation(ctx),
     };
     this.pending = turn.turnId;
+    this.pendingBeat = beat !== null;
     return turn;
   }
 
   /**
    * The words for a turn (null: none; he stays quiet this time). Returns the chat event to send,
    * or null if the turn is no longer wanted (silenced, switched off, or not the open turn).
-   * The gap before his next line starts now either way.
+   * The gap before his next line starts now either way. A first line that misses its stage's
+   * beat is replaced by one of the stage's entry lines, so the beat always lands.
    */
   deliver(
     turnId: number,
@@ -258,12 +271,23 @@ export class Infiltrator {
     comms: Comms,
   ): SimEvent | null {
     if (turnId !== this.pending) return null;
+    const beat = this.pendingBeat ? this.entryBeat(this.stage()) : null;
     this.pending = null;
+    this.pendingBeat = false;
     this.lastLineMs = at.nowMs;
     if (text === null || !this.enabledValue || this.silencedValue) return null;
+    if (beat && !meetsPhraseGroups(text, beat.mustInclude)) {
+      const line = this.entryBag[0];
+      if (line === undefined) return null;
+      text = line;
+      source = 'FALLBACK';
+    }
     const event = comms.say(this.playerId, this.displayName(), text, at, this.style());
     if (!event || event.type !== 'CHAT_MESSAGE') return null;
-    if (source === 'FALLBACK' && this.fallbackBag[0] === text) this.fallbackBag.shift();
+    if (source === 'FALLBACK') {
+      const bag = beat ? this.entryBag : this.fallbackBag;
+      if (bag[0] === text) bag.shift();
+    }
     this.linesInStage++;
     this.totalLines++;
     this.entryDue = false;
@@ -289,12 +313,19 @@ export class Infiltrator {
   private silence(): void {
     this.silencedValue = true;
     this.pending = null;
+    this.pendingBeat = false;
     this.candidates = [];
     this.recent = [];
   }
 
   private stage(): InfiltratorStageDef {
     return this.stages[this.stageIndex]!;
+  }
+
+  /** The stage's entry beat, when it has one (content checks it comes whole). */
+  private entryBeat(stage: InfiltratorStageDef): InfiltratorTurn['beat'] {
+    if (!stage.entryBrief || !stage.entryMustInclude || !stage.entryLines) return null;
+    return { brief: stage.entryBrief, mustInclude: stage.entryMustInclude };
   }
 
   private canSpeak(): boolean {
@@ -361,6 +392,7 @@ export class Infiltrator {
     const bags = this.rng.fork(`stage-${index}`);
     this.tellBag = bags.shuffle(stage.tells);
     this.fallbackBag = bags.shuffle(stage.fallbackLines);
+    this.entryBag = bags.shuffle(stage.entryLines ?? []);
   }
 
   /** Lines that react to him weigh more; among the rest, newer weighs more. */

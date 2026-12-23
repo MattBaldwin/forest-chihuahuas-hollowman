@@ -2,7 +2,13 @@ import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import type { InfiltratorPersonaDef } from '@fch/content';
 import { MAX_CHAT_LENGTH, sanitizePlainText } from '@fch/protocol';
-import { phraseMatcher, similarity, type InfiltratorTurn, type TurnSource } from '@fch/sim';
+import {
+  meetsPhraseGroups,
+  phraseMatcher,
+  similarity,
+  type InfiltratorTurn,
+  type TurnSource,
+} from '@fch/sim';
 import { z } from 'zod';
 import type { HollowmanEffort } from '../config';
 import { systemPrompt, turnPrompt } from './prompt';
@@ -18,7 +24,8 @@ import { systemPrompt, turnPrompt } from './prompt';
  *    refusal or any stop but `end_turn` falls back.
  * 3. Every line, generated or fallback, must pass `checkLine`: plain text of at most
  *    `MAX_CHAT_LENGTH` code points after sanitizing, no banned phrase, and not a near-repeat of
- *    his own lines. A generated line that fails gets the fallback; a fallback that fails: silence.
+ *    his own lines, and when the turn carries a beat (a stage's first line), it lands it. A
+ *    generated line that fails gets the fallback; a fallback that fails: silence.
  */
 
 /** What the voice needs of the SDK client (tests and the e2e server pass a stand-in). */
@@ -64,7 +71,7 @@ export interface VoiceResult {
   source: TurnSource;
 }
 
-export type LineRejection = 'EMPTY' | 'TOO_LONG' | 'BANNED' | 'REPEAT';
+export type LineRejection = 'EMPTY' | 'TOO_LONG' | 'BANNED' | 'REPEAT' | 'MISSING_BEAT';
 
 /** Lines at least this similar (trigram Jaccard) to one of his own are repeats. */
 export const NEAR_DUPLICATE = 0.6;
@@ -93,26 +100,34 @@ export class HollowVoice {
   async write(turn: InfiltratorTurn): Promise<VoiceResult | null> {
     const generated = await this.generate(turn);
     if (generated !== null) {
-      const rejection = this.checkLine(generated, turn.ownLines);
+      const rejection = this.checkLine(generated, turn.ownLines, turn.beat?.mustInclude);
       if (rejection === null) {
         this.emit(turn.turnId, 'MODEL');
         return { text: sanitizeLine(generated), source: 'MODEL' };
       }
       this.emit(turn.turnId, 'REJECTED', { rejection });
     }
-    if (turn.fallback !== null && this.checkLine(turn.fallback, turn.ownLines) === null) {
+    if (
+      turn.fallback !== null &&
+      this.checkLine(turn.fallback, turn.ownLines, turn.beat?.mustInclude) === null
+    ) {
       return { text: sanitizeLine(turn.fallback), source: 'FALLBACK' };
     }
     return null;
   }
 
   /** Null if the line may be said; else why not. */
-  checkLine(text: string, ownLines: readonly string[]): LineRejection | null {
+  checkLine(
+    text: string,
+    ownLines: readonly string[],
+    mustInclude: readonly (readonly string[])[] = [],
+  ): LineRejection | null {
     const clean = sanitizePlainText(text, MAX_CHAT_LENGTH * 4);
     if (clean.length === 0) return 'EMPTY';
     if (Array.from(clean).length > MAX_CHAT_LENGTH) return 'TOO_LONG';
     if (this.banned(clean) !== null) return 'BANNED';
     if (ownLines.some((own) => similarity(own, clean) >= NEAR_DUPLICATE)) return 'REPEAT';
+    if (!meetsPhraseGroups(clean, mustInclude)) return 'MISSING_BEAT';
     return null;
   }
 

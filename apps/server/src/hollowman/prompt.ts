@@ -36,6 +36,7 @@ export function turnPrompt(turn: InfiltratorTurn): string {
     `<situation>${turn.situation}</situation>`,
     `<your_name>${quote(turn.speaker.displayName)}</your_name>`,
   ];
+  if (turn.beat) parts.push(`<this_line_must>${turn.beat.brief}</this_line_must>`);
   if (turn.tell) parts.push(`<tell>Work this in, subtly: ${turn.tell}.</tell>`);
   parts.push(
     '<your_recent_lines>',

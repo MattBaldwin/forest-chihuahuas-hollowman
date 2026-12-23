@@ -190,7 +190,13 @@ export {
   type TurnSource,
 } from './infiltrator/infiltrator';
 export { DEFAULT_INFILTRATOR, type InfiltratorConfig } from './infiltrator/config';
-export { normalizeForMatch, phraseMatcher, similarity, trigrams } from './infiltrator/phrases';
+export {
+  meetsPhraseGroups,
+  normalizeForMatch,
+  phraseMatcher,
+  similarity,
+  trigrams,
+} from './infiltrator/phrases';
 export { TokenBucket } from './comms/token-bucket';
 export {
   NO_LIGHT,

@@ -1,5 +1,6 @@
 import { CHAT_NAME_EFFECTS, CHAT_TEXT_EFFECTS } from '@fch/protocol';
 import { z } from 'zod';
+import { Phrase, meetsPhraseGroups } from '../phrases';
 import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
 
 /** A chat line he may say: short, plain, at most one chat message long. */
@@ -49,6 +50,18 @@ const Stage = z
     unpromptedSeconds: z.number().positive().optional(),
     /** He speaks as soon as the stage begins (after the gap). */
     speaksOnEntry: z.boolean(),
+    /**
+     * A beat the stage's first line must land (needs `speaksOnEntry`): what to say, for the
+     * prompt. The arc's climax uses it, so it is never left to chance.
+     */
+    entryBrief: z.string().min(10).optional(),
+    /**
+     * The first line must carry every group: at least one phrase from each, matched loosely as
+     * whole words. A generated first line without them is not used; one of `entryLines` is.
+     */
+    entryMustInclude: z.array(z.array(Phrase).min(1)).min(1).optional(),
+    /** Fallbacks for the first line, each carrying the whole beat; drawn without replacement. */
+    entryLines: z.array(Line).min(1).optional(),
     enter: StageEntry,
     /**
      * How his messages look in this stage. With both `NONE` and `revealName` off, his messages
@@ -84,7 +97,10 @@ const InfiltratorArcType = defineContentType(
 export default InfiltratorArcType;
 export type InfiltratorArcDef = ContentOf<typeof InfiltratorArcType>;
 
-/** Exactly one default arc; each starts silent, with distinct stage keys. */
+/**
+ * Exactly one default arc; each starts silent, with distinct stage keys. A stage's entry beat
+ * comes whole: spoken on entry, with a brief, and fallbacks that each land it.
+ */
 export function checkInfiltratorArcs(
   defs: readonly { id: string; default?: boolean | undefined; stages: InfiltratorStageDef[] }[],
 ): RuleViolation[] {
@@ -104,7 +120,35 @@ export function checkInfiltratorArcs(
         out.push({ id: d.id, path: ['stages', i, 'key'], message: `Stage ${s.key} twice` });
       }
       seen.add(s.key);
+      out.push(...checkEntryBeat(d.id, i, s));
     });
   }
+  return out;
+}
+
+function checkEntryBeat(id: string, index: number, s: InfiltratorStageDef): RuleViolation[] {
+  const beat = [s.entryBrief, s.entryMustInclude, s.entryLines];
+  if (beat.every((part) => part === undefined)) return [];
+  const at = (field: string) => ['stages', index, field];
+  const out: RuleViolation[] = [];
+  if (!s.speaksOnEntry) {
+    out.push({ id, path: at('speaksOnEntry'), message: 'An entry beat needs speaksOnEntry' });
+  }
+  if (beat.some((part) => part === undefined)) {
+    out.push({
+      id,
+      path: at('entryLines'),
+      message: 'An entry beat needs entryBrief, entryMustInclude and entryLines together',
+    });
+  }
+  s.entryLines?.forEach((line, j) => {
+    if (!meetsPhraseGroups(line, s.entryMustInclude ?? [])) {
+      out.push({
+        id,
+        path: [...at('entryLines'), j],
+        message: `Entry line "${line}" misses part of entryMustInclude`,
+      });
+    }
+  });
   return out;
 }

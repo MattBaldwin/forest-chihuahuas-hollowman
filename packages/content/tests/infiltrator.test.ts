@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadGameContent } from '../src/game-content';
+import { meetsPhraseGroups } from '../src/phrases';
 import InfiltratorArcType, { checkInfiltratorArcs } from '../src/types/infiltrator-arc';
 import InfiltratorPersonaType, { checkUsernameSlots } from '../src/types/infiltrator-persona';
 
@@ -63,6 +64,53 @@ describe('the Hollowman in chat (#230)', () => {
         path: ['usernames', 'patterns', 0],
         message: 'No word list for {foo}',
       },
+    ]);
+  });
+
+  it('ends on the required beat: his first revealed line says they woke him and he is coming', () => {
+    for (const arc of content.all(InfiltratorArcType)) {
+      const last = arc.stages.at(-1)!;
+      expect(last.speaksOnEntry).toBe(true);
+      expect(last.entryMustInclude?.length).toBeGreaterThanOrEqual(2);
+      expect(last.entryLines!.length).toBeGreaterThanOrEqual(3);
+      for (const line of last.entryLines!) {
+        expect(meetsPhraseGroups(line, last.entryMustInclude!)).toBe(true);
+      }
+    }
+    const groups = content
+      .get(InfiltratorArcType, 'infiltrator-arc.standard')!
+      .stages.at(-1)!.entryMustInclude!;
+    expect(meetsPhraseGroups('you woke me. i am getting out of the game to find you', groups)).toBe(
+      true,
+    );
+    expect(meetsPhraseGroups('i am getting out of the game to find you', groups)).toBe(false);
+    expect(meetsPhraseGroups('you woke me. i will find you', groups)).toBe(false);
+  });
+
+  it('rules: an entry beat comes whole, on a stage that speaks on entry, and its lines land it', () => {
+    const base = content.get(InfiltratorArcType, 'infiltrator-arc.standard')!;
+    const last = base.stages.at(-1)!;
+    const withLast = (over: object) => ({
+      ...base,
+      stages: [...base.stages.slice(0, -1), { ...last, ...over }],
+    });
+    expect(checkInfiltratorArcs([withLast({})])).toEqual([]);
+    expect(
+      checkInfiltratorArcs([withLast({ entryLines: [...last.entryLines!, 'i will find you'] })]),
+    ).toEqual([
+      {
+        id: base.id,
+        path: ['stages', 4, 'entryLines', 4],
+        message: 'Entry line "i will find you" misses part of entryMustInclude',
+      },
+    ]);
+    expect(
+      checkInfiltratorArcs([withLast({ speaksOnEntry: false, entryBrief: undefined })]).map(
+        (v) => v.message,
+      ),
+    ).toEqual([
+      'An entry beat needs speaksOnEntry',
+      'An entry beat needs entryBrief, entryMustInclude and entryLines together',
     ]);
   });
 

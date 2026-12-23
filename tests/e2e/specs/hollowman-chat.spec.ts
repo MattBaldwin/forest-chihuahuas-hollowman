@@ -142,6 +142,11 @@ test('he joins as a player, answers what they say, escalates and reveals himself
   expect(revealed.every((l) => l.nameEffect === 'REVEALED' && l.textEffect === 'WHISPER')).toBe(
     true,
   );
+  // His first line as himself always lands the climax: they woke him, he is getting out to find
+  // them (the stand-in's words lack it, so the rules put in one of the arc's entry lines).
+  expect(revealed[0]!.text).toMatch(/\bwok|\bwaking\b/);
+  expect(revealed[0]!.text).toMatch(/\bout\b|leaving the game/);
+  expect(revealed[0]!.text).toMatch(/find you/);
   // Never the same line twice.
   expect(new Set(his.map((l) => l.text)).size).toBe(his.length);
 });

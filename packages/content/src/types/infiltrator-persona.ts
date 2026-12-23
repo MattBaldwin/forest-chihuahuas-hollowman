@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Phrase } from '../phrases';
 import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
 
 /**
@@ -15,13 +16,6 @@ import { defineContentType, type ContentOf, type RuleViolation } from '../regist
  * The client draws a closed set of chat effects (`CHAT_NAME_EFFECTS`, `CHAT_TEXT_EFFECTS` in
  * `@fch/protocol`); a stage picks among them.
  */
-
-/** A phrase the rules match in player chat or his own lines (lower case, matched loosely). */
-const Phrase = z
-  .string()
-  .min(2)
-  .max(60)
-  .refine((s) => s === s.toLowerCase(), { message: 'Phrases are lower case' });
 
 /** A display name pattern: words from `words` slots and digits, e.g. `{adjective}{noun}{nn}`. */
 const UsernamePattern = z.string().regex(/^(?:[A-Za-z_]|\{[a-z]+\})+$/, {

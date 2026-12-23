@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { InfiltratorArcDef, InfiltratorStageDef } from '@fch/content';
+import { InfiltratorArcType, type InfiltratorArcDef, type InfiltratorStageDef } from '@fch/content';
+import { defaultContent } from '../src/content';
 import type { SimEvent } from '@fch/protocol';
 import { createComms } from '../src/comms/comms';
 import {
@@ -9,7 +10,12 @@ import {
   type InfiltratorContext,
   type InfiltratorTurn,
 } from '../src/infiltrator/infiltrator';
-import { normalizeForMatch, phraseMatcher, similarity } from '../src/infiltrator/phrases';
+import {
+  meetsPhraseGroups,
+  normalizeForMatch,
+  phraseMatcher,
+  similarity,
+} from '../src/infiltrator/phrases';
 
 type Chat = Extract<SimEvent, { type: 'CHAT_MESSAGE' }>;
 
@@ -55,9 +61,13 @@ function testArc(): Pick<InfiltratorArcDef, 'stages'> {
 }
 
 /** A room-like harness: a clock, comms, a chat log, and the infiltrator. */
-function harness(arc = testArc(), seed = 'seed-1') {
+function harness(
+  arc = testArc(),
+  seed = 'seed-1',
+  make = (s: string) => new Infiltrator(arc, PERSONA, s),
+) {
   const comms = createComms(undefined, { chatBurst: 1000 });
-  const inf = new Infiltrator(arc, PERSONA, seed);
+  const inf = make(seed);
   inf.setEnabled(true);
   const log: Chat[] = [];
   let nowMs = 0;
@@ -254,6 +264,71 @@ describe('Infiltrator', () => {
       expect(e.style).toEqual({ name: 'REVEALED', text: 'WHISPER' });
       expect(e.playerId).toBe(early[0]!.playerId);
     }
+  });
+
+  it('always lands the reveal beat in his first revealed line, across seeds and voices', () => {
+    for (const arcId of ['infiltrator-arc.rehearsal', 'infiltrator-arc.standard']) {
+      const reveal = defaultContent().get(InfiltratorArcType, arcId)!.stages.at(-1)!;
+      for (let n = 0; n < 20; n++) {
+        // MISS: the model writes lines without the beat; HIT: it writes one with it.
+        for (const voice of ['FALLBACK', 'MISS', 'HIT'] as const) {
+          const h = harness(undefined, `seed-${n}`, (seed) =>
+            createInfiltrator(seed, { arcId, config: {} }),
+          );
+          const day = { day: 9, phase: 'NIGHT' as const, campTier: 1 };
+          const hit = 'you woke me and now i am crawling out to come for you';
+          let turn: InfiltratorTurn | null = null;
+          for (let i = 0; i < 400 && !h.log.some((e) => e.displayName === 'THE HOLLOWMAN'); i++) {
+            h.advance(30_000);
+            h.say('ana', i % 2 ? 'who are you' : `wood ${i}`);
+            // Like the server: the words are written for the turn the rules asked for.
+            const t = h.inf.update(h.ctx(day));
+            if (t) {
+              const words =
+                voice === 'FALLBACK'
+                  ? t.fallback
+                  : voice === 'HIT' && t.stage === reveal.key
+                    ? hit
+                    : `ordinary words number ${i}`;
+              const at = { nowMs: h.ctx().nowMs, tick: h.ctx().tick };
+              const source = voice === 'FALLBACK' ? 'FALLBACK' : 'MODEL';
+              const e = h.inf.deliver(t.turnId, words, source, at, h.comms);
+              if (e) h.log.push(e as Chat);
+            }
+            if (t?.stage === reveal.key) turn ??= t;
+          }
+          expect(turn?.beat?.mustInclude).toEqual(reveal.entryMustInclude);
+          const first = h.log.find((e) => e.displayName === 'THE HOLLOWMAN')!;
+          expect(meetsPhraseGroups(first.text, reveal.entryMustInclude!)).toBe(true);
+          if (voice === 'HIT') expect(first.text).toMatch(/crawling out/);
+          else expect(reveal.entryLines).toContain(first.text);
+        }
+      }
+    }
+  });
+
+  it('carries a beat only on the first line of a stage that has one', () => {
+    const beat = {
+      entryBrief: 'say the whole beat now',
+      entryMustInclude: [['woke'], ['find you']],
+      entryLines: ['you woke me and i will find you'],
+    };
+    const arc = testArc();
+    arc.stages[3] = { ...arc.stages[3]!, ...beat };
+    const h = harness(arc);
+    h.say('ana', 'who are you');
+    const turns: InfiltratorTurn[] = [];
+    for (let i = 0; i < 40; i++) {
+      h.advance(1500);
+      h.say('bo', `hey ${i}`);
+      const t = h.step();
+      if (t) turns.push(t);
+    }
+    const withBeat = turns.filter((t) => t.beat !== null);
+    expect(withBeat).toHaveLength(1);
+    expect(withBeat[0]!.stage).toBe('END');
+    expect(withBeat[0]!.fallback).toBe('you woke me and i will find you');
+    expect(turns.filter((t) => t.stage === 'END').length).toBeGreaterThan(1);
   });
 
   it('goes silent for the rest of the session on real distress, dropping an open turn', () => {

@@ -125,7 +125,7 @@ export default InfiltratorArcType.define({
         'say the fire will not last',
       ],
       fallbackLines: [
-        'you woke me. now i am getting out',
+        'the dark is wider than your map',
         'the forest was only ever a door',
         'keep your fire high. it will not help for long',
         'i am coming through the screen to find you',
@@ -141,6 +141,29 @@ export default InfiltratorArcType.define({
       replyChance: 0.5,
       unpromptedSeconds: 200,
       speaksOnEntry: true,
+      // The climax (owner's ask): his first revealed line always says both that they woke him
+      // and that he is getting out of the game to find them.
+      entryBrief:
+        'This is your first line as yourself. Say both things plainly: they woke you, and you are getting out of the game to find them.',
+      entryMustInclude: [
+        ['woke', 'woken', 'waking', 'wake', 'awake'],
+        [
+          'getting out',
+          'get out',
+          'climbing out',
+          'crawling out',
+          'out of the game',
+          'leaving the game',
+          'through the screen',
+        ],
+        ['find you', 'find all of you', 'coming for you', 'come for you'],
+      ],
+      entryLines: [
+        'you woke me. now i am getting out of the game to find you',
+        'you woke me up. i am climbing out of the game. i am coming to find you',
+        'thank you for waking me. i am leaving the game now, and i will find you',
+        'you woke me, and the game cannot hold me. i am getting out. i will find you',
+      ],
       enter: { minSecondsInPrevious: 300, minLinesInPrevious: 3, minNight: 5, minReactions: 6 },
       display: { name: 'REVEALED', text: 'WHISPER', revealName: true },
     },

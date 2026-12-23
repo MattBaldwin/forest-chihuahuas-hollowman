@@ -1,31 +1,10 @@
+import { normalizeForMatch } from '@fch/content';
+
 /**
- * Loose phrase matching for chat (#230): case, accents, punctuation and spacing are ignored, and a
- * phrase matches only whole words (`fag` never matches `fagus`, `ai` never matches `rain`). The
- * sim uses it on player lines (reactions, distress); the server uses it on his lines (banned
- * phrases).
+ * Chat phrase helpers (#230). Matching itself lives in `@fch/content` (content checks use it on
+ * the lines they ship); re-exported here for the sim's callers. Near-duplicate checks are here.
  */
-
-/** Lower case, accents dropped, apostrophes removed, everything else not a letter or digit a space. */
-export function normalizeForMatch(text: string): string {
-  return text
-    .normalize('NFKD')
-    .replace(/\p{M}+/gu, '')
-    .toLowerCase()
-    .replace(/['’`]/g, '')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim();
-}
-
-/** A matcher for a list of phrases (normalized once). */
-export function phraseMatcher(phrases: readonly string[]): (text: string) => string | null {
-  const normalized = phrases
-    .map((p) => ({ phrase: p, key: ` ${normalizeForMatch(p)} ` }))
-    .filter((p) => p.key.trim().length > 0);
-  return (text) => {
-    const haystack = ` ${normalizeForMatch(text)} `;
-    return normalized.find((p) => haystack.includes(p.key))?.phrase ?? null;
-  };
-}
+export { meetsPhraseGroups, normalizeForMatch, phraseMatcher } from '@fch/content';
 
 /** Character trigrams of the normalized text (for near-duplicate checks). */
 export function trigrams(text: string): Set<string> {
