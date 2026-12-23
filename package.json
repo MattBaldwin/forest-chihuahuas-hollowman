@@ -24,6 +24,7 @@
     "assets:fetch": "pnpm --filter @fch/tools-optimize-assets fetch-sources",
     "assets:compose-players": "pnpm --filter @fch/tools-optimize-assets compose-players",
     "assets:character-textures": "pnpm --filter @fch/tools-optimize-assets character-textures",
+    "assets:item-sources": "pnpm --filter @fch/tools-optimize-assets item-sources",
     "assets:optimize": "pnpm --filter @fch/tools-optimize-assets optimize",
     "assets:check": "pnpm --filter @fch/tools-optimize-assets check",
     "demo:video": "pnpm --filter @fch/tools-demo-video video",

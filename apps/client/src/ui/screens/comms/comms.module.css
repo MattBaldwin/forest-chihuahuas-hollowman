@@ -8,9 +8,10 @@
 
 .hud {
   position: absolute;
-  right: max(var(--space-4), env(safe-area-inset-right));
-  bottom: max(var(--space-4), env(safe-area-inset-bottom));
-  width: min(380px, calc(100vw - 2 * var(--space-4)));
+  /* Touch controls (#219) move the dock clear of their buttons; 0 without them. */
+  right: calc(max(var(--space-4), env(safe-area-inset-right)) + var(--touch-comms-right, 0px));
+  bottom: calc(max(var(--space-4), env(safe-area-inset-bottom)) + var(--touch-comms-bottom, 0px));
+  width: min(380px, calc(100vw - 2 * var(--space-4) - var(--touch-comms-right, 0px)));
   display: flex;
   flex-direction: column;
   align-items: flex-end;

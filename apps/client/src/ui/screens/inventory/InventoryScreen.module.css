@@ -338,7 +338,31 @@
   color: var(--color-ink);
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 60%));
 }
+/*
+ * A rendered icon (ADR 0047) grows with its cell. In a labelled cell, the label keeps its own band
+ * along the bottom and the icon fits the area above it, so no item pixels sit under the glyphs.
+ */
+.itemIcon[data-icon='rendered'] {
+  width: clamp(46px, 86%, 124px);
+  filter: none;
+}
+.itemIconLabelled {
+  position: absolute;
+  top: 3%;
+  left: 50%;
+  width: auto;
+  height: 74%;
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+}
+.itemIconLabelled[data-icon='rendered'] {
+  width: auto;
+}
 .itemName {
+  position: absolute;
+  right: 4px;
+  bottom: 5px;
+  left: 4px;
   max-width: 100%;
   overflow: hidden;
   font-size: 12px;

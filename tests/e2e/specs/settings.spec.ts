@@ -3,8 +3,8 @@ import { acceptContentWarning } from '../support/players';
 
 /**
  * #213: the Settings panel in the HUD style. Real inputs under the drawing: a slider shows its
- * value and is at least 44 px tall, Invert Y is a switch, and the mouse-only settings are shown
- * only when the primary pointer is a mouse.
+ * value and is at least 44 px tall, Invert Y is a switch, mouse sensitivity is shown only when the
+ * primary pointer is a mouse, and the touch-control settings (#219) only on a touch screen.
  */
 test.describe('desktop', () => {
   test('mouse settings are shown and work; sliders show their value', async ({ page }) => {
@@ -14,7 +14,8 @@ test.describe('desktop', () => {
     const panel = page.getByTestId('settings-panel');
     await expect(panel).toBeVisible();
 
-    // Section headers are real headings; the controls are labelled.
+    // Section headers are real headings; the controls are labelled. No touch section with a mouse.
+    await expect(panel.getByTestId('settings-touch')).toHaveCount(0);
     for (const name of ['Graphics', 'Controls', 'Sound', 'More']) {
       await expect(panel.getByRole('heading', { name, exact: true })).toBeVisible();
     }
@@ -57,8 +58,19 @@ test.describe('touch', () => {
     await page.getByTestId('menu-settings').tap();
     const panel = page.getByTestId('settings-panel');
     await expect(panel.getByTestId('settings-sound')).toBeVisible();
-    await expect(panel.getByTestId('settings-controls')).toHaveCount(0);
     await expect(panel.getByRole('slider', { name: 'Mouse sensitivity' })).toHaveCount(0);
+    // Invert Y also drives touch drag-look (#219), so it stays.
+    await expect(panel.getByRole('switch', { name: 'Invert Y' })).toBeVisible();
+
+    // The touch-control settings (#219) use the same controls: shown values, 44 px targets.
+    const touch = panel.getByTestId('settings-touch');
+    await expect(touch.getByRole('heading', { name: 'Touch controls' })).toBeVisible();
+    const stick = touch.getByRole('slider', { name: 'Stick size' });
+    await expect(stick).toHaveAttribute('aria-valuetext', '100%');
+    expect((await stick.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    const leftHanded = touch.getByRole('switch', { name: 'Left-handed (stick on the right)' });
+    await touch.getByText('Left-handed (stick on the right)').tap();
+    await expect(leftHanded).toBeChecked();
 
     // Quality segments are real radios covering at least 44 px of height: a tap picks one.
     const medium = page.getByTestId('settings-quality').getByRole('radio', { name: 'Medium' });

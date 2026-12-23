@@ -1,0 +1,265 @@
+/**
+ * The touch controller (#219, ADR 0050): routes each finger to one role and turns it into the
+ * same input the keyboard and mouse give, through the attached `TouchSink`.
+ *
+ * - A finger that lands on a control button drives that button (see `ButtonBehavior`).
+ * - Otherwise, a finger in the stick zone (when no stick is up) spawns the floating stick.
+ * - Any other finger drags the camera.
+ *
+ * Every finger is independent, so moving, looking and pressing work at the same time. Framework-
+ * free and DOM-free: the overlay passes it pointer coordinates in CSS px, and tests drive it with
+ * simulated pointer events. Fingers live in a fixed pool, so a drag allocates nothing.
+ */
+import type { TouchAction, TouchSink } from './touch-bridge';
+import { VirtualStick } from './virtual-stick';
+
+/** What a control button does with a finger. */
+export type ButtonBehavior =
+  /**
+   * Down with the finger, like a key: jump, dodge, flashlight. Presses of dodge and the
+   * flashlight are latched by `PlayerInput`, so even the quickest tap reaches a command.
+   */
+  | { kind: 'PRESS'; action: TouchAction }
+  /** Held for as long as the finger stays down: block. */
+  | { kind: 'HOLD'; action: TouchAction }
+  /** Each touch flips a held action on or off: crouch (holding a thumb down is tiring). */
+  | { kind: 'TOGGLE'; action: TouchAction }
+  /**
+   * A tap (released before `holdMs`) presses `tap` on release; a finger still down at `holdMs`
+   * presses `hold` then: light attack on a tap, heavy on a hold.
+   */
+  | { kind: 'TAP_HOLD'; tap: TouchAction; hold: TouchAction; holdMs: number }
+  /**
+   * Interact (#34 channel): a touch presses `action` at once, which starts a channel or stops
+   * the running one. A tap leaves the channel running hands-free; a finger held past `holdMs`
+   * makes it hold-to-channel, so lifting it while the channel still runs stops it.
+   */
+  | { kind: 'CHANNEL'; action: TouchAction; holdMs: number };
+
+export interface TouchButtonSpec {
+  behavior: ButtonBehavior;
+  /** A finger that starts on this button also turns the camera as it slides (attack). */
+  look?: boolean;
+}
+
+export type FingerRole = 'NONE' | 'STICK' | 'LOOK' | 'BUTTON';
+
+class Finger {
+  id = -1;
+  role: FingerRole = 'NONE';
+  button: TouchButtonSpec | null = null;
+  buttonId = '';
+  lastX = 0;
+  lastY = 0;
+  downAt = 0;
+  /** A TAP_HOLD or CHANNEL finger passed its hold time. */
+  held = false;
+  timer: ReturnType<typeof setTimeout> | null = null;
+}
+
+/** At most this many fingers are tracked at once (iOS reports up to 5; spare room for Android). */
+const MAX_FINGERS = 10;
+
+export interface TouchControllerOptions {
+  /** The sink to write to (normally `touchSink`, the active `PlayerInput`). */
+  sink: () => TouchSink | null;
+  /** Whether a free finger at (x, y) would start the stick (the stick zone). */
+  inStickZone: (x: number, y: number) => boolean;
+  /**
+   * Keep a new stick's origin inside the play area (away from the screen edges, where iOS
+   * swipes back, and from the safe-area insets). Writes into `out`.
+   */
+  clampStickOrigin?: (x: number, y: number, out: { x: number; y: number }) => void;
+  /** Whether an interaction channel is running (for hold-to-channel). */
+  isChanneling?: () => boolean;
+  /** Called when the stick or a button changes, for the overlay to redraw. */
+  onChange?: () => void;
+  now?: () => number;
+}
+
+export class TouchController {
+  readonly stick = new VirtualStick();
+  private readonly fingers: Finger[] = Array.from({ length: MAX_FINGERS }, () => new Finger());
+  private readonly opts: TouchControllerOptions;
+  private readonly clamped = { x: 0, y: 0 };
+  /** Ids of buttons with a finger on them, for the overlay's pressed look. */
+  readonly pressed = new Set<string>();
+
+  constructor(opts: TouchControllerOptions) {
+    this.opts = opts;
+  }
+
+  /** How many fingers are down. */
+  get activeFingers(): number {
+    let n = 0;
+    for (const f of this.fingers) if (f.id !== -1) n++;
+    return n;
+  }
+
+  roleOf(pointerId: number): FingerRole {
+    return this.find(pointerId)?.role ?? 'NONE';
+  }
+
+  /**
+   * A finger went down at (x, y), on the control button `button` (with id `buttonId`) or on
+   * open screen (null). Returns its role, or 'NONE' when it is ignored (too many fingers).
+   */
+  down(
+    pointerId: number,
+    x: number,
+    y: number,
+    button: TouchButtonSpec | null = null,
+    buttonId = '',
+  ): FingerRole {
+    if (this.find(pointerId)) this.up(pointerId);
+    const f = this.find(-1);
+    if (!f) return 'NONE';
+    f.id = pointerId;
+    f.lastX = x;
+    f.lastY = y;
+    f.downAt = this.now();
+    f.held = false;
+    if (button) {
+      f.role = 'BUTTON';
+      f.button = button;
+      f.buttonId = buttonId;
+      this.pressed.add(buttonId);
+      this.buttonDown(f);
+    } else if (!this.stick.active && this.opts.inStickZone(x, y)) {
+      f.role = 'STICK';
+      const c = this.clamped;
+      c.x = x;
+      c.y = y;
+      this.opts.clampStickOrigin?.(x, y, c);
+      this.stick.start(x, y, c.x, c.y);
+      this.pushMove();
+    } else {
+      f.role = 'LOOK';
+    }
+    this.opts.onChange?.();
+    return f.role;
+  }
+
+  move(pointerId: number, x: number, y: number): void {
+    const f = this.find(pointerId);
+    if (!f) return;
+    const dx = x - f.lastX;
+    const dy = y - f.lastY;
+    f.lastX = x;
+    f.lastY = y;
+    if (f.role === 'STICK') {
+      this.stick.move(x, y);
+      this.pushMove();
+      this.opts.onChange?.();
+    } else if (f.role === 'LOOK' || (f.role === 'BUTTON' && f.button?.look)) {
+      if (dx !== 0 || dy !== 0) this.opts.sink()?.touchLook(dx, dy);
+    }
+  }
+
+  /** A finger lifted. `cancelled` (pointercancel: the system took the touch) skips tap actions. */
+  up(pointerId: number, cancelled = false): void {
+    const f = this.find(pointerId);
+    if (!f) return;
+    if (f.role === 'STICK') {
+      this.stick.end();
+      this.pushMove();
+    } else if (f.role === 'BUTTON') {
+      this.buttonUp(f, cancelled);
+      this.pressed.delete(f.buttonId);
+    }
+    this.release(f);
+    this.opts.onChange?.();
+  }
+
+  /** Lift every finger (the overlay was hidden, the page lost focus, or the game ended). */
+  cancelAll(): void {
+    for (const f of this.fingers) if (f.id !== -1) this.up(f.id, true);
+  }
+
+  dispose(): void {
+    this.cancelAll();
+  }
+
+  private buttonDown(f: Finger): void {
+    const sink = this.opts.sink();
+    const b = f.button!.behavior;
+    switch (b.kind) {
+      case 'PRESS':
+      case 'HOLD':
+        sink?.touchAction(b.action, true);
+        break;
+      case 'TOGGLE':
+        sink?.touchAction(b.action, !(sink.isHeld(b.action) ?? false));
+        break;
+      case 'TAP_HOLD':
+        f.timer = setTimeout(() => {
+          f.timer = null;
+          f.held = true;
+          const s = this.opts.sink();
+          s?.touchAction(b.hold, true);
+          s?.touchAction(b.hold, false);
+        }, b.holdMs);
+        break;
+      case 'CHANNEL':
+        sink?.touchAction(b.action, true);
+        sink?.touchAction(b.action, false);
+        f.timer = setTimeout(() => {
+          f.timer = null;
+          f.held = true;
+        }, b.holdMs);
+        break;
+    }
+  }
+
+  private buttonUp(f: Finger, cancelled: boolean): void {
+    const sink = this.opts.sink();
+    const b = f.button!.behavior;
+    switch (b.kind) {
+      case 'PRESS':
+      case 'HOLD':
+        sink?.touchAction(b.action, false);
+        break;
+      case 'TAP_HOLD':
+        if (!f.held && !cancelled) {
+          sink?.touchAction(b.tap, true);
+          sink?.touchAction(b.tap, false);
+        }
+        break;
+      case 'CHANNEL':
+        // Hold-to-channel: lifting a held finger stops the channel it started.
+        if (f.held && !cancelled && (this.opts.isChanneling?.() ?? false)) {
+          sink?.touchAction(b.action, true);
+          sink?.touchAction(b.action, false);
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  private pushMove(): void {
+    const s = this.stick;
+    this.opts.sink()?.setTouchMove(s.x, s.y, s.sprint);
+  }
+
+  private release(f: Finger): void {
+    if (f.timer !== null) clearTimeout(f.timer);
+    f.timer = null;
+    f.id = -1;
+    f.role = 'NONE';
+    f.button = null;
+    f.buttonId = '';
+    f.held = false;
+  }
+
+  private find(pointerId: number): Finger | undefined {
+    for (const f of this.fingers) if (f.id === pointerId) return f;
+    return undefined;
+  }
+
+  private now(): number {
+    return (
+      this.opts.now?.() ?? (typeof performance === 'undefined' ? Date.now() : performance.now())
+    );
+  }
+}

@@ -58,14 +58,15 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 
 `pnpm dev` starts the Vite dev server at http://localhost:5173. Useful URL parameters:
 
-| Parameter                           | Effect                                                                         |
-| ----------------------------------- | ------------------------------------------------------------------------------ |
-| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)             |
-| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                    |
-| `?bench=1`                          | Run the 60 s hands-free benchmark                                              |
-| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)             |
-| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only) |
-| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`   |
+| Parameter                           | Effect                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------- |
+| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)                     |
+| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                            |
+| `?bench=1`                          | Run the 60 s hands-free benchmark                                                      |
+| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                     |
+| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)         |
+| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`           |
+| `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds) |
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -153,6 +154,13 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | Enter / T         | Chat (multiplayer): Enter sends, Esc closes       |
 | G, then 1–3       | Ping (multiplayer) where the crosshair meets      |
 | Esc               | Release the pointer                               |
+
+On a phone or tablet the game shows **touch controls** instead (#219): a floating stick under
+the left thumb (push past its rim to sprint), drag anywhere else to look, and context buttons
+around the right thumb: attack (tap for light, hold for heavy, with melee aim assist), Use,
+jump, dodge, block, crouch and flashlight. Using a mouse hides them at once. Stick size,
+opacity, look sensitivity and a left-handed mirror are in Settings → Touch controls. The full
+layout is in [`docs/controls.md`](docs/controls.md).
 
 The flashlight runs on batteries: switched on, one battery lasts about 400 seconds, and an empty
 flashlight goes off until you **use** a Flashlight Battery from the pack and switch it on again.
@@ -408,13 +416,18 @@ ports are reused locally (never in CI).
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build`, `e2e` (the end-to-end tests,
-with traces off; failed tests are re-run with traces on and the traces uploaded as the `e2e-traces`
-artifact; the re-run often passes, so the first failure's diagnostics are in the job log, see
-[End-to-end tests](#end-to-end-tests)), `perf` (`pnpm perf:check`: the performance budget gates, results uploaded as the
-`perf-results` artifact; see [`docs/performance.md`](docs/performance.md)) and `docker` (builds the
-server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
-Turborepo (`.turbo/cache`). A pull request merges only when every job is green. The preview
+`.github/workflows/ci.yml` runs `verify` (lint, typecheck, test and build as steps of one job),
+then `e2e` (the end-to-end tests, with traces off; failed tests are re-run with traces on and the
+traces uploaded as the `e2e-traces` artifact; the re-run often passes, so the first failure's
+diagnostics are in the job log, see [End-to-end tests](#end-to-end-tests)), `perf`
+(`pnpm perf:check`: the performance budget gates, results uploaded as the `perf-results`
+artifact; see [`docs/performance.md`](docs/performance.md)) and `docker` (builds the server image
+and checks `/health`). Every push to `main` runs all of them. To keep within the Actions budget
+([`docs/ci.md`](docs/ci.md), ADR 0051), a draft pull request runs only `verify`, a pull request
+that changes only docs runs only a Prettier check, and the heavy jobs run once a PR is ready for
+review. Only the three workflows in `.github/workflows/` may exist, and a test enforces it.
+Dependencies are cached by pnpm and task results by Turborepo (`.turbo/cache`). A pull request
+merges only when it is ready for review and every job is green. The preview
 build has its own workflow (see [Preview build](#preview-build)).
 
 ## Preview build
@@ -425,9 +438,9 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
 - **What works there:** the 18+ content warning, the main menu and single player (the sim runs
   in a Web Worker in the browser), and the look-dev scene at
   [`/lookdev`](https://mattbaldwin.github.io/forest-chihuahuas-hollowman/lookdev) once the warning
-  has been confirmed. The menu and the warning fit a phone screen, but in-game controls are
-  keyboard and mouse (a touch screen shows no mouse and keyboard hints, and draws at a 30 fps
-  target to keep its resolution up, ADR 0038); the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
+  has been confirmed. The menu and the warning fit a phone screen, and the game plays with
+  touch controls (#219; a touch screen draws at a 30 fps target to keep its resolution up,
+  ADR 0038); the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
   is the phone use case. Host, Join
   and `/join/{CODE}` links explain that multiplayer needs the live server.
 - **When it updates:** every push to `main` runs `.github/workflows/preview-pages.yml`. It builds
@@ -439,13 +452,17 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
   `FCH_BASE_PATH` (the sub-path, default `/`), `FCH_SOURCEMAPS=false` (default on) and
   `VITE_MULTIPLAYER=off` (default on), `VITE_LOOKDEV=on` (default off outside dev) and
   `VITE_TEST_KIT=on` (lets `?kit=1` start single player with one of every item, to try the
-  inventory; default off). Every build also writes `404.html`, a copy of
+  inventory, and `?phase=` start it at another phase; default off). Every build also writes `404.html`, a copy of
   `index.html`, so static hosts serve the app for deep links.
 - **Locally:** `pnpm e2e:pages` builds the preview into `apps/client/dist-pages` under
   `/fch-preview/` (or `FCH_BASE_PATH`) and runs the smoke test against `vite preview --base`:
   the menu, single player's first frame with every request under the base path and none failing,
   the multiplayer message, look-dev behind the warning, no sourcemaps, and the content warning and menu by touch at 390×844
   and 390×664. `PAGES_CAPTURE_DIR=<dir>` saves screenshots.
+- **WebKit guard (#215):** `pnpm e2e:webkit` runs the same build in real WebKit at an iPhone
+  viewport, at the game's default preset (Medium, as on a phone), and checks the canvas's mean
+  luminance by DAY and at NIGHT by the camp. CI runs it on every pull request (the `webkit` job).
+  It needs `pnpm exec playwright install webkit`.
 
 ## Deployment
 

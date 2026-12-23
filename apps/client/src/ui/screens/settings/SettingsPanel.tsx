@@ -4,6 +4,7 @@ import { benchUrl } from '../../../engine/perf/bench-url';
 import { touchPrimary } from '../../../engine/touch';
 import { useApp } from '../../app-context';
 import { SoundSettings } from '../SoundSettings';
+import { TouchSettings } from '../../touch/TouchSettings';
 import { SegmentedRow, SettingsSection, SliderRow, SwitchRow } from './controls';
 import styles from './settings.module.css';
 
@@ -12,7 +13,10 @@ const QUALITY_OPTIONS = QUALITY_LEVELS.map((q) => ({
   label: q[0] + q.slice(1).toLowerCase(),
 }));
 
-/** The main menu's settings: graphics, mouse controls (not on touch screens), sound, content. */
+/**
+ * The main menu's settings: graphics, controls (mouse sensitivity only with a mouse), sound, touch
+ * controls (only on a touch screen), and more.
+ */
 export function SettingsPanel({
   focusQuality = false,
   onFocused,
@@ -24,7 +28,7 @@ export function SettingsPanel({
   const settings = useApp((s) => s.settings);
   const update = useApp((s) => s.updateSettings);
   const reviewContentWarning = useApp((s) => s.reviewContentWarning);
-  // Mouse look settings mean nothing on a phone or tablet (the same rule as #198's hint bars).
+  // Mouse sensitivity means nothing on a phone or tablet (the same rule as #198's hint bars).
   const [touch] = useState(touchPrimary);
   const qualityRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -46,8 +50,8 @@ export function SettingsPanel({
           onChange={(q: QualityLevel) => update({ quality: q, qualityChosen: true })}
         />
       </SettingsSection>
-      {!touch && (
-        <SettingsSection title="Controls" testId="settings-controls">
+      <SettingsSection title="Controls" testId="settings-controls">
+        {!touch && (
           <SliderRow
             label="Mouse sensitivity"
             value={settings.mouseSensitivity}
@@ -58,15 +62,17 @@ export function SettingsPanel({
             testId="settings-mouse-sensitivity"
             onChange={(v) => update({ mouseSensitivity: v })}
           />
-          <SwitchRow
-            label="Invert Y"
-            checked={settings.invertY}
-            testId="settings-invert-y"
-            onChange={(invertY) => update({ invertY })}
-          />
-        </SettingsSection>
-      )}
+        )}
+        {/* Shared by mouse look and touch drag-look (#219), so shown on every device. */}
+        <SwitchRow
+          label="Invert Y"
+          checked={settings.invertY}
+          testId="settings-invert-y"
+          onChange={(invertY) => update({ invertY })}
+        />
+      </SettingsSection>
       <SoundSettings />
+      <TouchSettings />
       <SettingsSection title="More">
         <div className={styles.actions}>
           <button

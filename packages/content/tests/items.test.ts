@@ -194,6 +194,15 @@ describe('item icons (#194)', () => {
     const shared = [...byIcon.values()].filter((ids) => ids.length > 1);
     expect(shared).toEqual([]);
   });
+
+  it('gives every shipped item a model of its own (its rendered icon, ADR 0047)', () => {
+    const byAsset = new Map<string, string[]>();
+    for (const def of loadGameContent().all(ItemType)) {
+      expect(def.asset, def.id).toMatch(/^models\/items\/[a-z0-9-]+$/);
+      byAsset.set(def.asset, [...(byAsset.get(def.asset) ?? []), def.id]);
+    }
+    expect([...byAsset.values()].filter((ids) => ids.length > 1)).toEqual([]);
+  });
 });
 
 describe('checkItems', () => {

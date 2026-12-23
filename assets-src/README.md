@@ -13,6 +13,12 @@ files the client loads from `apps/client/public/assets/`. Only the optimized out
   that zone ring needs, is fetched as the camera nears the ring and is released when it is far
   away. Only `zone-1` (the camp's ring) is needed before the first playable moment. Put anything
   that can appear anywhere (players, creatures, items) in `core`.
+- `items` (#194, ADR 0047) holds the item models and the scan surfaces they use. The game loads it
+  lazily; today only the build-time icon render reads it. `pnpm assets:item-sources` writes its
+  sources (`assets-src/items/...`) from the Poly Haven scans listed in `sources.json`: it keeps
+  the named node of each scan, centers and scales it, and resamples every surface map to a 1024²
+  square. Then run `pnpm assets:optimize --only items/`, `pnpm --filter @fch/client
+assets:manifest` and `pnpm --filter @fch/client item-icons:render`.
 - Every file under `apps/client/public/assets/` must be listed in [`ASSETS.md`](../ASSETS.md)
   with its source, author, license and URL. `pnpm assets:check` (run in CI) enforces this.
 - Sources that are only inputs to a build step live under `assets-src/.sources/` (folders
