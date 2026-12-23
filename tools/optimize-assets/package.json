@@ -12,7 +12,8 @@
     "compose-players": "tsx src/compose-players.ts",
     "fetch-sources": "tsx src/fetch-sources.ts",
     "check": "tsx src/check-assets.ts",
-    "character-textures": "tsx src/character-textures.ts"
+    "character-textures": "tsx src/character-textures.ts",
+    "item-sources": "tsx src/item-sources.ts"
   },
   "dependencies": {
     "@gltf-transform/core": "^4.5.1",
