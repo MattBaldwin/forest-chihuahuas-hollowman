@@ -35,6 +35,7 @@ import { generateWorld, sceneryFingerprint, type WorldData } from '@fch/worldgen
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createGameServer, type GameServer } from '../src/app';
 import { loadConfig } from '../src/config';
+import { voiceFactory } from '../src/hollowman/voice-factory';
 import { createLogger } from '../src/logger';
 import { serverWorldVersion, worldgenContent } from '../src/world';
 import { roomWorldOffThread, worldgenPool } from '../src/worldgen/pool';
@@ -636,12 +637,22 @@ describe('lobby', () => {
     expect(await resultOf(guestRoom, refused)).toMatchObject({ ok: false, reason: 'NOT_HOST' });
     const changed = intent(hostRoom, {
       type: 'UPDATE_LOBBY_SETTINGS',
-      settings: { sessionLength: 'SHORT', difficulty: 'HARD', lateJoin: false },
+      settings: {
+        sessionLength: 'SHORT',
+        difficulty: 'HARD',
+        lateJoin: false,
+        hollowmanListens: false,
+      },
     });
     expect(await resultOf(hostRoom, changed)).toMatchObject({ ok: true });
     await expect
       .poll(() => guestView.latest()?.settings)
-      .toEqual({ sessionLength: 'SHORT', difficulty: 'HARD', lateJoin: false });
+      .toEqual({
+        sessionLength: 'SHORT',
+        difficulty: 'HARD',
+        lateJoin: false,
+        hollowmanListens: false,
+      });
 
     // Starting needs one ready player; the guest readying is enough.
     const early = intent(hostRoom, { type: 'START_GAME' });
@@ -973,5 +984,88 @@ describe('chat and pings (#87)', () => {
       .toMatchObject({
         reason: 'PLAYER_LEFT',
       });
+  });
+});
+
+describe('the Hollowman in chat (#230)', () => {
+  const realClock = GameRoom.commsClock;
+  const realVoice = GameRoom.voiceFor;
+  const realArc = GameRoom.infiltratorArcId;
+  let now = 0;
+  beforeAll(() => {
+    GameRoom.commsClock = () => now;
+    // The rehearsal arc (wakes when someone reacts) and the API stand-in: no network.
+    GameRoom.infiltratorArcId = 'infiltrator-arc.rehearsal';
+    GameRoom.voiceFor = voiceFactory({ ...loadConfig({}).hollowman, voice: 'MOCK' });
+  });
+  afterAll(() => {
+    GameRoom.commsClock = realClock;
+    GameRoom.voiceFor = realVoice;
+    GameRoom.infiltratorArcId = realArc;
+  });
+
+  function chatOf(room: ClientRoom) {
+    const seen: Extract<SimEvent, { type: 'CHAT_MESSAGE' }>[] = [];
+    room.onMessage('EVENTS', (m: EventsMessage) => {
+      for (const e of m.events) if (e.type === 'CHAT_MESSAGE') seen.push(e);
+    });
+    return seen;
+  }
+
+  async function game(listens: boolean) {
+    now = 100_000;
+    const { code, room: a } = await host('Ana');
+    const b = await connect(((await joinCode(code, 'Bo')).json as JoinGameResponse).reservation);
+    if (!listens) {
+      const off = intent(a, {
+        type: 'UPDATE_LOBBY_SETTINGS',
+        settings: { hollowmanListens: false },
+      });
+      expect(await resultOf(a, off)).toMatchObject({ ok: true });
+    }
+    // Lobby chat is never gathered for him, even with a reaction in it.
+    expect(await resultOf(a, intent(a, { type: 'CHAT', text: 'who are you?' }))).toMatchObject({
+      ok: true,
+    });
+    await startGame(code, a);
+    return { code, a, b: b.room, heard: chatOf(b.room) };
+  }
+
+  it('joins in game as an ordinary-looking player once someone reacts, and answers', async () => {
+    const { code, a, heard } = await game(true);
+    const room = serverRoom(code);
+    expect(room.hollowman?.state()).toMatchObject({
+      enabled: true,
+      stage: 'DORMANT',
+      reactions: 0,
+    });
+    now += 3000;
+    expect(await resultOf(a, intent(a, { type: 'CHAT', text: 'who are you??' }))).toMatchObject({
+      ok: true,
+    });
+    const players = new Set(room.lobbyState.players.map((p) => p.playerId));
+    await expect
+      .poll(() => heard.filter((e) => !players.has(e.playerId)).length, { timeout: 5000 })
+      .toBeGreaterThan(0);
+    const his = heard.find((e) => !players.has(e.playerId))!;
+    expect(his.playerId).toMatch(/^[A-Za-z0-9_-]{9}$/);
+    expect(his.style).toBeUndefined();
+    const mine = heard.find((e) => e.playerId === players.values().next().value)!;
+    expect(Object.keys(his).sort()).toEqual(Object.keys(mine).sort());
+    expect(room.hollowman?.state().stage).toBe('LURKER');
+  });
+
+  it('never appears with "The Hollowman listens" off', async () => {
+    const { code, a, heard } = await game(false);
+    const room = serverRoom(code);
+    for (let i = 0; i < 4; i++) {
+      now += 3000;
+      await resultOf(a, intent(a, { type: 'CHAT', text: `who are you ${i}` }));
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    const players = new Set(room.lobbyState.players.map((p) => p.playerId));
+    expect(heard.length).toBe(4);
+    expect(heard.every((e) => players.has(e.playerId))).toBe(true);
+    expect(room.hollowman?.state()).toMatchObject({ enabled: false, totalLines: 0 });
   });
 });

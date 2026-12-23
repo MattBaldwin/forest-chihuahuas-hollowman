@@ -16,12 +16,19 @@ export interface LobbySettings {
   difficulty: Difficulty;
   /** Whether new players may join after the game has started (until the end of Night 2). */
   lateJoin: boolean;
+  /**
+   * "The Hollowman listens" (#230): he may join the game's text chat. While on, recent chat
+   * (display names and text) is sent to an AI service to write his replies. On by default
+   * (owner decision); the host can turn it off before the game starts.
+   */
+  hollowmanListens: boolean;
 }
 
 export const DEFAULT_LOBBY_SETTINGS: Readonly<LobbySettings> = {
   sessionLength: 'STANDARD',
   difficulty: 'NORMAL',
   lateJoin: true,
+  hollowmanListens: true,
 };
 
 /** `LOBBY`: gathering and readying up. `IN_GAME`: started; clients switch to the game. */
@@ -63,5 +70,6 @@ export function sanitizeLobbySettingsPatch(raw: unknown): Partial<LobbySettings>
     patch.difficulty = r.difficulty as Difficulty;
   }
   if (typeof r.lateJoin === 'boolean') patch.lateJoin = r.lateJoin;
+  if (typeof r.hollowmanListens === 'boolean') patch.hollowmanListens = r.hollowmanListens;
   return patch;
 }

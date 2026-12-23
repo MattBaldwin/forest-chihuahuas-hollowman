@@ -60,6 +60,14 @@ describe('Lobby', () => {
       sessionLength: 'LONG',
       difficulty: 'NORMAL',
       lateJoin: false,
+      hollowmanListens: true,
+    });
+    // "The Hollowman listens" (#230): on by default; the host can turn it off.
+    expect(lobby.updateSettings('a', { hollowmanListens: false })).toEqual({ ok: true });
+    expect(lobby.settings.hollowmanListens).toBe(false);
+    expect(lobby.updateSettings('b', { hollowmanListens: true })).toEqual({
+      ok: false,
+      reason: 'NOT_HOST',
     });
   });
 

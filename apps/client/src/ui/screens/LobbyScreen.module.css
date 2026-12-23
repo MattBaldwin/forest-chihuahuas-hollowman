@@ -145,6 +145,13 @@
   color: var(--color-ink-soft);
 }
 
+.notice {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  color: var(--color-ink-soft);
+}
+
 .row {
   display: flex;
   align-items: center;

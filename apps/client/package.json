@@ -22,6 +22,7 @@
     "gathering:shots": "tsx scripts/gathering-shots.ts",
     "flora:shots": "tsx scripts/flora-shots.ts",
     "comms:shots": "tsx scripts/comms-shots.ts",
+    "hollowman:shots": "tsx scripts/hollowman-shots.ts",
     "xp:shots": "tsx scripts/xp-shots.ts",
     "inventory-icons:shots": "tsx scripts/inventory-icon-shots.ts",
     "item-icons:render": "tsx scripts/item-icons/render.ts",

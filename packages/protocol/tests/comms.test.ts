@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { CHAT_NAME_EFFECTS, CHAT_TEXT_EFFECTS } from '../src/comms';
+import { DEFAULT_LOBBY_SETTINGS, sanitizeLobbySettingsPatch } from '../src/lobby';
 import {
   MAX_CHAT_LENGTH,
   MAX_COMBINING_MARKS,
@@ -65,5 +67,20 @@ describe('comms events', () => {
   it('are part of the sim event union', () => {
     const e: SimEvent = { type: 'PING_REMOVED', tick: 1, pingId: 3, reason: 'REPLACED' };
     expect(e.type).toBe('PING_REMOVED');
+  });
+});
+
+describe('chat styles and the Hollowman setting (#230)', () => {
+  it('keeps "The Hollowman listens" from a settings patch, on by default', () => {
+    expect(DEFAULT_LOBBY_SETTINGS.hollowmanListens).toBe(true);
+    expect(sanitizeLobbySettingsPatch({ hollowmanListens: false })).toEqual({
+      hollowmanListens: false,
+    });
+    expect(sanitizeLobbySettingsPatch({ hollowmanListens: 'no' })).toEqual({});
+  });
+
+  it('has a closed set of chat effects', () => {
+    expect(CHAT_NAME_EFFECTS).toContain('NONE');
+    expect(CHAT_TEXT_EFFECTS).toContain('NONE');
   });
 });
