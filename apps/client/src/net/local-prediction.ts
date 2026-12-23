@@ -8,6 +8,7 @@ import type {
 } from '@fch/protocol';
 import type { AuthoritativeMotion, PlayerMotionState, Predictor } from '@fch/sim';
 import { lerpAngle } from '../characters/interpolation';
+import { headingOf } from '../characters/locomotion';
 
 /** Corrections larger than this (metres) snap instead of being smoothed away. */
 export const SNAP_DISTANCE = 2;
@@ -50,6 +51,8 @@ export interface LocalRenderState {
   mode: MovementMode;
   speed: number;
   vy: number;
+  /** Travel direction relative to the body (see `headingOf`). */
+  heading: number;
 }
 
 /**
@@ -74,6 +77,7 @@ export class LocalPrediction {
     mode: 'IDLE',
     speed: 0,
     vy: 0,
+    heading: 0,
   };
 
   constructor(predictor: PredictorLike) {
@@ -163,6 +167,7 @@ export class LocalPrediction {
     out.mode = b.grounded ? b.mode : 'AIRBORNE';
     out.speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
     out.vy = b.vy;
+    out.heading = headingOf(b.vx, b.vz, out.transform.yaw);
     return out;
   }
 

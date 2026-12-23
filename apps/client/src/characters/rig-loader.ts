@@ -5,6 +5,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { resolveRigClips } from './character-view';
 import type { LocomotionState } from './locomotion';
 import { hipAtStart, retargetClip } from './retarget';
+import { buildGaitClips } from './gait';
 import { PLAYER_RIGS, type CharacterRig } from './rigs';
 import { loadSimplifier, prepareLowDetail, setLowDetail } from './low-detail';
 import { applySurfaces, prepareDetailMap } from './surfaces';
@@ -54,7 +55,12 @@ export function rigClips(
     const restClip = animationSource.animations.find((a) => a.name === rest);
     if (!restClip) throw new Error(`${rig.animations.asset} has no rest clip "${rest}"`);
     const sourceHipRest = hipAtStart(animationSource.scene, restClip, hip);
-    const names = new Set(Object.values(rig.clips).map((c) => c.clip));
+    const authored = new Set(rig.gaits?.map((g) => g.name));
+    const names = new Set(
+      Object.values(rig.clips)
+        .map((c) => c.clip)
+        .filter((name) => !authored.has(name)),
+    );
     animations = [...names].map((name) => {
       const clip = animationSource.animations.find((a) => a.name === name);
       if (!clip) throw new Error(`${rig.animations!.asset} has no clip "${name}"`);
@@ -65,6 +71,18 @@ export function rigClips(
         sourceHipRest,
       });
     });
+  }
+  if (rig.gaits?.length) {
+    // Authored on this skeleton, from the pose its idle starts in (#231).
+    const neutral = animations.find((a) => a.name === rig.animations?.rest);
+    animations = [
+      ...animations,
+      ...buildGaitClips(model.scene, rig.gaits, {
+        scale: rig.scale,
+        ...(neutral ? { neutral } : {}),
+        riders: rig.animations?.withHip ?? [],
+      }),
+    ];
   }
   const clips = resolveRigClips(rig, model.scene, animations);
   resolved.set(model.scene, clips);

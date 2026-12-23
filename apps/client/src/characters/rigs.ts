@@ -5,6 +5,10 @@ import type { PoseOffset } from './crouch-clip';
 import type { SurfaceSpec } from './surfaces';
 import type { ArmClearanceSpec } from './arm-clearance';
 import type { Proportions } from './proportions';
+import { GAITS, type GaitSpec } from './gait';
+
+/** Locomotion states a rig may leave out: they play its walk instead (#231). */
+export type OptionalLocomotionState = 'strafeLeft' | 'strafeRight' | 'backpedal';
 
 /** Where a locomotion state's animation comes from in a rig's GLB. */
 export interface ClipSource {
@@ -31,7 +35,15 @@ export interface CharacterRig {
   scale: number;
   /** Yaw (radians) that turns the model to face -Z like the sim's yaw 0. */
   facing: number;
-  clips: Readonly<Record<LocomotionState, ClipSource>>;
+  clips: Readonly<
+    Record<Exclude<LocomotionState, OptionalLocomotionState>, ClipSource> &
+      Partial<Record<OptionalLocomotionState, ClipSource>>
+  >;
+  /**
+   * Gait cycles authored at load on this rig's own skeleton (`gait.ts`, #231), by clip name.
+   * Clip sources may name them like clips in the GLB.
+   */
+  gaits?: readonly GaitSpec[];
   /**
    * Where the clips come from when the model has none of its own: another GLB on a skeleton
    * with the same bone names, bound in the same pose. Its clips are retargeted onto this model
@@ -71,8 +83,6 @@ export interface CharacterRig {
  */
 /** Upper-arm abduction for `ARMS_CLEAR` (radians). */
 const ARM_SPREAD = 0.16;
-/** How far the gaits carry the arms forward (radians; negative x is forward for an arm). */
-const GAIT_ARM_FORWARD = -0.22;
 
 const CROUCH: PoseOffset = {
   // The pelvis: the hips and the thighs (on the feminine skeleton the thighs hang from the root,
@@ -134,27 +144,25 @@ function layered(...offsets: PoseOffset[]): PoseOffset {
 }
 
 /**
- * The gaits carry the arms a little forward (negative x swings a hanging arm forward): otherwise
- * the leading thigh swept through the hand on its side at the top of each stride.
+ * Every locomotion state (same bone names on both bodies). Idle, crouching and the jump use the
+ * shared Quaternius clips; walking, jogging, running, side-steps and the backpedal are the gait
+ * cycles authored on each body at load (#231), which carry their own arm clearance.
  */
-const GAIT_ARMS: PoseOffset = layered(ARMS_CLEAR, {
-  bend: {
-    'UpperArm.L': { x: GAIT_ARM_FORWARD, y: 0, z: 0 },
-    'UpperArm.R': { x: GAIT_ARM_FORWARD, y: 0, z: 0 },
-  },
-});
-
-/** Every locomotion state on the shared Quaternius clips (same bone names on both bodies). */
 const PLAYER_CLIPS: CharacterRig['clips'] = {
   idle: { clip: 'Idle', pose: ARMS_CLEAR },
-  walk: { clip: 'Walk', pose: GAIT_ARMS },
-  run: { clip: 'Run', pose: GAIT_ARMS },
-  sprint: { clip: 'Run', rate: 1.25, pose: GAIT_ARMS },
+  walk: { clip: GAITS.walk.name },
+  run: { clip: GAITS.jog.name },
+  sprint: { clip: GAITS.run.name },
+  strafeLeft: { clip: GAITS.strafeLeft.name },
+  strafeRight: { clip: GAITS.strafeRight.name },
+  backpedal: { clip: GAITS.backpedal.name },
   crouchIdle: { clip: 'Idle', pose: layered(CROUCH, ARMS_CLEAR) },
   crouchWalk: { clip: 'Walk', pose: layered(CROUCH, ARMS_CLEAR) },
   jump: { clip: 'Jump', once: true },
   fall: { clip: 'Jump', holdAt: 0.55 },
 };
+
+const PLAYER_GAITS: readonly GaitSpec[] = Object.values(GAITS);
 
 const PLAYER_ANIMATIONS: NonNullable<CharacterRig['animations']> = {
   asset: 'models/player-animations',
@@ -340,6 +348,7 @@ export const MALE_RIG: CharacterRig = {
   scale: 0.998,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
+  gaits: PLAYER_GAITS,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
   feet: PLAYER_FEET,
@@ -360,6 +369,7 @@ export const FEMALE_RIG: CharacterRig = {
   scale: 0.995,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
+  gaits: PLAYER_GAITS,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
   feet: PLAYER_FEET,

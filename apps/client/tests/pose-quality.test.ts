@@ -17,7 +17,8 @@ import { loadRealRig } from './fixtures/real-rig';
 
 const GAITS: Record<string, LocomotionInput> = {
   idle: { mode: 'IDLE', speed: 0, vy: 0 },
-  walk: { mode: 'WALK', speed: 3.6, vy: 0 },
+  walk: { mode: 'WALK', speed: 1.5, vy: 0 },
+  jog: { mode: 'WALK', speed: 3.6, vy: 0 },
   sprint: { mode: 'SPRINT', speed: 6.4, vy: 0 },
   crouchIdle: { mode: 'CROUCH', speed: 0, vy: 0 },
   crouchWalk: { mode: 'CROUCH', speed: 1.7, vy: 0 },
@@ -28,11 +29,12 @@ const SETTLE = 5;
 const FRAMES = 12;
 /** Cloth thickness: closer than this is touching, not clipping. */
 const SKIN = 0.01;
-/** Allowed: a centimetre of contact; at most 4 cm of sole sunk or 2 cm lifted (5 cm in a
- * sprint, whose stride has a moment with both feet off the ground). */
+/** Allowed: a centimetre of contact; at most 4 cm of sole sunk or 2 cm lifted. A jog and a run
+ * have a flight phase with both feet off the ground (#231): the lowest sole may lift 6 cm and
+ * 11 cm there. */
 const MAX_PENETRATION = 0.015;
 const GROUND = { below: -0.04, above: 0.02 };
-const FLIGHT = new Set(['sprint']);
+const FLIGHT: Record<string, number> = { jog: 0.06, sprint: 0.11 };
 
 describe.each(BODY_FRAMES)('%s body', (frame) => {
   it.each(Object.keys(GAITS))(
@@ -61,7 +63,7 @@ describe.each(BODY_FRAMES)('%s body', (frame) => {
           MAX_PENETRATION,
         );
         expect(low, 'lowest sole').toBeGreaterThanOrEqual(GROUND.below);
-        expect(high, 'lowest sole').toBeLessThanOrEqual(FLIGHT.has(gait) ? 0.05 : GROUND.above);
+        expect(high, 'lowest sole').toBeLessThanOrEqual(FLIGHT[gait] ?? GROUND.above);
       }
     },
   );

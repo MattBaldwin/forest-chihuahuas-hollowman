@@ -140,7 +140,7 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | Click             | Lock the pointer for mouse look                   |
 | Mouse             | Look (sensitivity and invert-Y in Settings)       |
 | Right mouse       | Aim (hold)                                        |
-| W A S D           | Move                                              |
+| W A S D           | Move (the body turns to face where it goes)       |
 | Shift / Space / C | Sprint / Jump / Crouch                            |
 | Left mouse        | Light attack                                      |
 | R / Middle mouse  | Heavy attack                                      |
@@ -153,6 +153,10 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | Enter / T         | Chat (multiplayer): Enter sends, Esc closes       |
 | G, then 1–3       | Ping (multiplayer) where the crosshair meets      |
 | Esc               | Release the pointer                               |
+
+Your character turns to run whichever way you push, at full speed, and keeps its facing when
+you stop while the camera orbits freely. While you block or wind up an attack it faces where the
+camera aims and steps sideways or back instead (ADR 0052).
 
 The flashlight runs on batteries: switched on, one battery lasts about 400 seconds, and an empty
 flashlight goes off until you **use** a Flashlight Battery from the pack and switch it on again.

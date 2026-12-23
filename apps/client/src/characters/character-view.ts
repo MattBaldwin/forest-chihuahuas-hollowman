@@ -26,7 +26,7 @@ import {
 } from './locomotion';
 import type { Appearance } from '@fch/protocol';
 import { applyAppearance } from './appearance';
-import type { CharacterRig } from './rigs';
+import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
 import type { Footprint } from '../engine/contact-shadows';
@@ -43,7 +43,7 @@ export function resolveRigClips(
   const byName = new Map(animations.map((a) => [a.name, a]));
   const out = {} as Record<LocomotionState, AnimationClip>;
   for (const state of LOCOMOTION_STATES) {
-    const src = rig.clips[state];
+    const src = clipSource(rig, state);
     const base = byName.get(src.clip);
     if (!base) throw new Error(`Rig ${rig.asset} has no clip "${src.clip}" for ${state}`);
     out[state] = src.pose ? deriveClip(base, `${src.clip}+${state}`, src.pose, source) : base;
@@ -58,6 +58,20 @@ export function resolveRigClips(
   return out;
 }
 
+/** Where a state's clip comes from: a rig without directional steps plays its walk (#231). */
+export function clipSource(rig: CharacterRig, state: LocomotionState): ClipSource {
+  return (rig.clips as Partial<Record<LocomotionState, ClipSource>>)[state] ?? rig.clips.walk;
+}
+
+const OPTIONAL_STATES: readonly OptionalLocomotionState[] = [
+  'strafeLeft',
+  'strafeRight',
+  'backpedal',
+];
+
+/** Share of a cycle two gaits may drift apart before the follower is put back in phase. */
+const PHASE_TOLERANCE = 0.01;
+
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 export class CharacterView {
   readonly root = new Group();
@@ -70,6 +84,10 @@ export class CharacterView {
   private readonly actionList: AnimationAction[] = [];
   /** Per action: the effective weight last given to the mixer (NaN: must be set again). */
   private readonly applied = new Float64Array(STATE_COUNT).fill(Number.NaN);
+  /** Per action: a gait cycle authored on this skeleton, true to flat ground (#231). */
+  private readonly authoredGait: boolean[] = [];
+  /** The rig has its own side-steps and backpedal (otherwise heading is ignored). */
+  private readonly directional: boolean;
   /** Per action: a looping gait clip (not played once, not held on a frame). */
   private readonly looping: boolean[] = [];
   private readonly clipRates = new Float64Array(STATE_COUNT);
@@ -79,6 +97,8 @@ export class CharacterView {
   private readonly tuning: LocomotionTuning;
   private readonly model: Object3D;
   private wasAirborne = false;
+  /** How much longer this body's strides are than the rig's (its appearance scale). */
+  private strideScale = 1;
   /** Keeps the soles on the ground (null for a rig without feet). */
   private readonly contact: GroundContact | null;
   /** Keeps the arms out of the body (null for a rig without the bones). */
@@ -114,10 +134,11 @@ export class CharacterView {
       if ((o as Bone).isBone) this.bones.push(o);
     });
     this.animated = new Float64Array(this.bones.length * 7);
+    this.directional = OPTIONAL_STATES.some((s) => rig.clips[s] !== undefined);
     this.mixer = new AnimationMixer(model);
     this.actions = {} as Record<LocomotionState, AnimationAction>;
     for (const state of LOCOMOTION_STATES) {
-      const src = rig.clips[state];
+      const src = clipSource(rig, state);
       const own = this.mixer.clipAction(clips[state]);
       if (src.once) {
         own.setLoop(LoopOnce, 1);
@@ -134,6 +155,7 @@ export class CharacterView {
       this.actions[state] = own;
       this.actionList.push(own);
       this.looping.push(!src.once && src.holdAt === undefined);
+      this.authoredGait.push(!src.pose && (rig.gaits?.some((g) => g.name === src.clip) ?? false));
       const i = this.actionList.length - 1;
       this.clipRates[i] = src.rate ?? 1;
       this.authoredSpeed[i] = authoredSpeed(state, tuning) ?? 0;
@@ -148,6 +170,8 @@ export class CharacterView {
   setAppearance(appearance: Appearance): void {
     const s = applyAppearance(this.model, appearance, this.rig.appearance);
     this.model.scale.set(this.rig.scale * s.x, this.rig.scale * s.y, this.rig.scale * s.z);
+    // A taller body takes longer strides: its gaits play slower for the same speed (#231).
+    this.strideScale = s.z;
   }
 
   /** Current blended weights (for debugging and tests). */
@@ -161,7 +185,7 @@ export class CharacterView {
     this.wasAirborne = airborne;
     blendWeightsInto(
       this.weights,
-      targetWeightsInto(input, this.tuning, this.target),
+      targetWeightsInto(input, this.tuning, this.target, this.directional),
       this.tuning.blendRate,
       dt,
       this.weights,
@@ -175,6 +199,29 @@ export class CharacterView {
         (lead < 0 || this.weights[i]! > this.weights[lead]!)
       )
         lead = i;
+    }
+    // The gait leading the blend: every other gait plays in phase with it (#231), so blending a
+    // walk into a jog, or a step into a side-step, never crosses the legs. Each gait's clip
+    // starts at the left heel strike.
+    let gait = -1;
+    for (let i = 0; i < STATE_COUNT; i++) {
+      if (
+        this.authoredSpeed[i]! > 0 &&
+        this.looping[i] &&
+        this.weights[i]! > 0 &&
+        (gait < 0 || this.weights[i]! > this.weights[gait]!)
+      )
+        gait = i;
+    }
+    let gaitPhase = 0;
+    let gaitRate = 0;
+    if (gait >= 0) {
+      const g = this.actionList[gait]!;
+      const duration = g.getClip().duration;
+      gaitPhase = duration > 0 ? (g.time % duration) / duration : 0;
+      const authored = this.authoredSpeed[gait]! * this.strideScale;
+      const stride = Math.min(1.5, Math.max(0.5, input.speed / authored));
+      gaitRate = (stride * this.clipRates[gait]!) / duration;
     }
     for (let i = 0; i < STATE_COUNT; i++) {
       // Only touch an action whose value changed: once a blend settles, a character standing or
@@ -203,16 +250,34 @@ export class CharacterView {
         this.applied[i] = weight;
       }
       // `playbackRate`, inlined: the per-frame path makes no call that returns a number.
-      const authored = this.authoredSpeed[i]!;
-      const stride = authored > 0 ? Math.min(1.5, Math.max(0.5, input.speed / authored)) : 1;
-      const rate = stride * this.clipRates[i]!;
+      const authored = this.authoredSpeed[i]! * this.strideScale;
+      let rate: number;
+      if (gait >= 0 && authored > 0 && this.looping[i]) {
+        // In phase with the leading gait, at its cycle rate.
+        const duration = action.getClip().duration;
+        // Equal cycle rates keep them in phase: only a drift (or the first frame) is corrected,
+        // so a steady blend writes no time (the per-frame path stays allocation-free).
+        if (i !== gait) {
+          const target = gaitPhase * duration;
+          const drift = Math.abs(action.time - target);
+          if (drift > PHASE_TOLERANCE * duration && drift < (1 - PHASE_TOLERANCE) * duration) {
+            action.time = target;
+          }
+        }
+        rate = gaitRate * duration;
+      } else {
+        const stride = authored > 0 ? Math.min(1.5, Math.max(0.5, input.speed / authored)) : 1;
+        rate = stride * this.clipRates[i]!;
+      }
       if (action.timeScale !== rate) action.setEffectiveTimeScale(rate);
     }
     if (this.posed) this.restoreAnimatedPose();
     this.mixer.update(dt);
     this.saveAnimatedPose();
     this.clearance?.update();
-    this.contact?.update(this.model, !airborne, this.groundAt, dt);
+    let authored = 0;
+    for (let i = 0; i < STATE_COUNT; i++) if (this.authoredGait[i]) authored += this.weights[i]!;
+    this.contact?.update(this.model, !airborne, this.groundAt, dt, authored);
   }
 
   private saveAnimatedPose(): void {

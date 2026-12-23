@@ -22,6 +22,7 @@
     "gathering:shots": "tsx scripts/gathering-shots.ts",
     "comms:shots": "tsx scripts/comms-shots.ts",
     "xp:shots": "tsx scripts/xp-shots.ts",
+    "gait:shots": "tsx scripts/gait-shots.ts",
     "inventory-icons:shots": "tsx scripts/inventory-icon-shots.ts",
     "flashlight:clip": "tsx scripts/flashlight-clip.ts",
     "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts"
