@@ -52,12 +52,12 @@ async function say(page: Page, text: string): Promise<void> {
   await page.waitForTimeout(2200); // past the chat rate limit, and his reply
 }
 
-/** How many lines Bo's chat shows from someone not in the game, and the newest one's look. */
+/** The look of each line Ana's chat shows from someone not in the game. */
 function hisLines(page: Page) {
   return page.evaluate(() =>
     Array.from(document.querySelectorAll<HTMLElement>('[data-testid="chat-line"]'))
       .filter((li) => !['Ana', 'Bo'].includes(li.children[0]?.textContent ?? ''))
-      .map((li) => li.getAttribute('data-name-effect') ?? 'NONE'),
+      .map((li) => `${li.getAttribute('data-name-effect') ?? 'NONE'}|${li.textContent ?? ''}`),
   );
 }
 
@@ -69,6 +69,10 @@ async function openChat(page: Page, touch: boolean): Promise<void> {
     await page.keyboard.press('Enter');
   }
   await page.getByTestId('chat-input').waitFor();
+  await page.evaluate(() => {
+    for (const log of document.querySelectorAll('[data-testid="chat-log"]'))
+      log.scrollTop = log.scrollHeight;
+  });
 }
 
 const desktop = await chromium.launch({ args });
@@ -100,9 +104,20 @@ const script = [
   'keep the fire going',
 ];
 let i = 0;
+/** Ana keeps talking (he answers players) until Bo's chat shows what the shot needs. */
+// The in-game log only shows recent lines while the chat is closed, so collect what it shows.
+const seen = new Set<string>();
+async function effects(): Promise<string[]> {
+  for (const line of await hisLines(ana)) seen.add(line);
+  return [...seen].map((l) => l.split('|')[0]!);
+}
 async function until(want: (effects: string[]) => boolean): Promise<void> {
-  while (!want(await hisLines(bo)) && i < script.length * 2)
+  const deadline = Date.now() + 300_000;
+  while (!want(await effects())) {
+    if (Date.now() > deadline) throw new Error('the Hollowman never got there');
     await say(ana, script[i++ % script.length]!);
+    await ana.waitForTimeout(3000);
+  }
 }
 
 await until((e) => e.filter((x) => x === 'NONE').length >= 3);
