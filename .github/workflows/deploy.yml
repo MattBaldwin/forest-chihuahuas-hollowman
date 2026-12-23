@@ -6,16 +6,20 @@ name: Deploy
 # the deploy job is skipped with a notice rather than failing (docs/DEPLOY.md step 5).
 #
 # Pull requests that touch the deploy setup run infra/scripts/local-smoke.sh instead: the whole
-# production stack on the runner, nothing pushed. Run workflow on any branch other than main runs
-# only that smoke test, to check it again without a new commit (#171).
+# production stack on the runner, nothing pushed. Actions budget (#224, ADR 0051): only ready
+# pull requests run it; a draft runs it when it is marked ready for review. Run workflow on any
+# branch other than main runs only that smoke test, to check it again without a new commit (#171).
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - infra/**
+      - '**/Dockerfile*'
+      - '**/*.Dockerfile'
       - .github/workflows/deploy.yml
       - .dockerignore
       - package.json
@@ -25,7 +29,7 @@ on:
       - packages/*/package.json
       - apps/client/vite.config.ts
       - apps/client/src/net/**
-      - apps/server/src/**
+      - apps/server/**
 
 permissions:
   contents: read
@@ -41,7 +45,7 @@ env:
 
 jobs:
   smoke:
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
+    if: (github.event_name == 'pull_request' && !github.event.pull_request.draft) || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

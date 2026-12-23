@@ -49,6 +49,15 @@ Take the **lowest-numbered eligible issue**. If another agent's in-progress issu
 
   This clause is removed once Actions is back. From then on every PR needs green GitHub CI again.
 
+#### Actions budget (owner order, #224; additive rules, nothing above is changed)
+GitHub disabled Actions on the owner's account after a burst of workflow runs. Never let that happen again. Details are in `docs/ci.md`.
+- Never add, edit or trigger a temporary workflow. Only `ci.yml`, `deploy.yml` and `preview-pages.yml` may exist, and a test enforces it. A new workflow needs a human-approved discussion issue first.
+- Never use GitHub Actions as compute, and never push throwaway branches to get a CI run. Diagnose locally (bisects, flaky tests, perf, WebKit).
+- Batch commits. Push at most about 3 times an hour per lane, and only when you need CI or a checkpoint. Run `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` locally before every push.
+- Never re-trigger CI by any means: no re-runs, empty commits, or closing and reopening a PR.
+- Open pull requests as drafts. A draft runs only the `verify` job. Mark it ready for review when the work is done: that runs `e2e`, `perf`, `docker`, the Pages build and (for deploy changes) the deploy smoke test. Merge only once those are green too.
+- The supervisor keeps total workflow runs across all lanes under about 25 an hour.
+
 ### Avoiding conflicts with other agents
 - **Prefer new files to edits of shared lists.** One file per content definition, ECS system or scare. Registries and indexes should discover files automatically (for example `import.meta.glob` or a generated index) rather than being edited by hand. If a shared list must be edited, add your entry and change nothing else.
 - **Keep changes to shared contracts additive.** Shared contracts are: the `@fch/protocol` types and constants, content schema primitives, the sim system order, and `snapshot()` shape. Add fields and types freely. Never rename, remove or change the meaning of existing ones in parallel mode without a discussion issue that a human approves first.
