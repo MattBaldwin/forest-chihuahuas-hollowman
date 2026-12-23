@@ -119,6 +119,14 @@ describe('lobby screen', () => {
     expect(guest).toMatch(/data-testid="setting-difficulty" disabled=""/);
   });
 
+  it('has "The Hollowman listens" on by default, for the host, with the AI notice (#230)', () => {
+    const host = lobbyHtml('a');
+    expect(host).toMatch(/data-testid="setting-hollowman-listens" checked=""/);
+    expect(host).not.toMatch(/data-testid="setting-hollowman-listens"[^>]*disabled=""/);
+    expect(host).toContain('chat is sent to an AI service to write his replies');
+    expect(lobbyHtml('b')).toMatch(/data-testid="setting-hollowman-listens"[^>]*disabled=""/);
+  });
+
   it('renders nothing until connected, and builds share links', () => {
     expect(render(createAppStore({ scene: 'LOBBY' }))).toBe('');
     expect(joinLink('ABCDEF', 'https://play.example.com')).toBe(

@@ -40,6 +40,11 @@ export default defineConfig({
         HOST: '0.0.0.0',
         ALLOWED_ORIGINS: CLIENT_URL,
         LOG_LEVEL: 'warn',
+        // The Hollowman in chat (#230): the rehearsal arc (he wakes only when a player asks who
+        // he is, so other specs never see him) and the API stand-in. Never a real model call.
+        HOLLOWMAN_ARC: 'infiltrator-arc.rehearsal',
+        HOLLOWMAN_VOICE: 'mock',
+        ANTHROPIC_API_KEY: '',
       },
       reuseExistingServer: !ci,
       timeout: 120_000,

@@ -76,6 +76,22 @@ export interface PingView {
   remainingMs: number;
 }
 
+/**
+ * How a chat line's author name or text may look out of the ordinary (#230): the Hollowman's
+ * tells late in his chat arc. A closed set the client draws; content (`infiltrator-arc`) picks
+ * among them. Ordinary player messages never carry a style.
+ */
+export const CHAT_NAME_EFFECTS = ['NONE', 'FLICKER', 'REVEALED'] as const;
+export type ChatNameEffect = (typeof CHAT_NAME_EFFECTS)[number];
+export const CHAT_TEXT_EFFECTS = ['NONE', 'GLITCH', 'WHISPER'] as const;
+export type ChatTextEffect = (typeof CHAT_TEXT_EFFECTS)[number];
+
+/** A chat line's look. Absent on every ordinary message. */
+export interface ChatStyle {
+  name: ChatNameEffect;
+  text: ChatTextEffect;
+}
+
 /** Why a ping went away before it expired. */
 export const PING_REMOVAL_REASONS = ['REPLACED', 'PLAYER_LEFT'] as const;
 export type PingRemovalReason = (typeof PING_REMOVAL_REASONS)[number];
@@ -93,6 +109,11 @@ declare module './messages' {
       /** The sender's display name when they sent it, sanitized the same way. */
       displayName: string;
       text: string;
+      /**
+       * Only on the Hollowman's lines once his tells show (#230). Until then his messages carry
+       * exactly the fields a player's do.
+       */
+      style?: ChatStyle;
     };
     /** A ping appeared. Clients drop it themselves after `ping.remainingMs`. */
     PING_PLACED: { ping: PingView };

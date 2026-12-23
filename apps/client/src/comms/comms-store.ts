@@ -6,6 +6,7 @@
  */
 import {
   MAX_CHAT_HISTORY,
+  type ChatStyle,
   type IntentResultMessage,
   type PingView,
   type SimEvent,
@@ -18,6 +19,8 @@ export interface ChatEntry {
   playerId: string;
   displayName: string;
   text: string;
+  /** How the line looks out of the ordinary (the Hollowman's tells, #230); usually absent. */
+  style?: ChatStyle;
   /** Local time it arrived (`performance.now()`), for fading old lines in the HUD. */
   receivedAt: number;
 }
@@ -80,6 +83,7 @@ export function applyCommsEvents(
               playerId: e.playerId,
               displayName: e.displayName,
               text: e.text,
+              ...(e.style ? { style: e.style } : {}),
               receivedAt: now,
             },
           ].slice(-MAX_CHAT_HISTORY);

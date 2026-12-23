@@ -21,6 +21,7 @@
     "phase:shots": "tsx scripts/phase-shots.ts",
     "gathering:shots": "tsx scripts/gathering-shots.ts",
     "comms:shots": "tsx scripts/comms-shots.ts",
+    "hollowman:shots": "tsx scripts/hollowman-shots.ts",
     "xp:shots": "tsx scripts/xp-shots.ts",
     "inventory-icons:shots": "tsx scripts/inventory-icon-shots.ts",
     "flashlight:clip": "tsx scripts/flashlight-clip.ts",

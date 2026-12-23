@@ -13,9 +13,11 @@
     "start": "node --env-file-if-exists=../../.env dist/main.js",
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "hollowman:sample": "tsx scripts/hollowman-sample.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@colyseus/core": "^0.18.30",
     "@colyseus/schema": "^5.0.53",
     "@colyseus/ws-transport": "^0.18.5",

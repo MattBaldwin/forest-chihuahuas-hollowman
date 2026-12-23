@@ -25,10 +25,14 @@ import {
   wireFrame,
 } from '@fch/protocol';
 import {
+  Infiltrator,
   Lobby,
   buildStaticPhysics,
   createComms,
   createSim,
+  defaultContent,
+  infiltratorArc,
+  infiltratorPersona,
   initSim,
   motionBookkeeping,
   type Sim,
@@ -42,6 +46,15 @@ import { roomWorldOffThread } from '../worldgen/pool';
 import { runInSlices } from '../worldgen/slices';
 import { RoomTickMetrics, type RoomTickReport } from './tick-metrics';
 import { routeCommsIntent } from './comms-routing';
+import { loadConfig } from '../config';
+import type { HollowVoice } from '../hollowman/hollow-voice';
+import { voiceFactory, type VoiceFactory } from '../hollowman/voice-factory';
+
+/**
+ * The shared camp's tier for the Hollowman's arc triggers (#230). Camp tiers are not simulated
+ * yet, so every camp is tier 1 and only the night triggers apply (ADR 0052).
+ */
+const CAMP_TIER = 1;
 
 /**
  * Shared across rooms in this process. Codes of live rooms here stay reserved in the allocator;
@@ -131,6 +144,13 @@ export class GameRoom extends Room {
   static createdReporter: ((report: RoomCreatedReport) => void) | null = null;
   /** The wall clock chat and ping limits run on (#87). A static so tests can drive it. */
   static commsClock: () => number = () => performance.now();
+  /**
+   * Writes the Hollowman's chat lines (#230), one voice per room. The server sets it from its
+   * config; until then (tests), fallback lines only, never a network call.
+   */
+  static voiceFor: VoiceFactory = voiceFactory(loadConfig({}).hollowman);
+  /** The `infiltrator-arc` rooms run (null: the content's default). */
+  static infiltratorArcId: string | null = null;
   override maxClients = MAX_PLAYERS;
   /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
   override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
@@ -153,6 +173,10 @@ export class GameRoom extends Room {
   /** Player identity and looks, sent on change instead of in every snapshot (ADR 0027). */
   private readonly roster = new RosterTracker();
   private readonly tickMetrics = new RoomTickMetrics();
+  /** The Hollowman in chat (#230): rules in `@fch/sim`, words from the room's voice. */
+  private infiltrator: Infiltrator | null = null;
+  private voice: HollowVoice | null = null;
+  private disposed = false;
 
   /** Runs before a seat is reserved (on host and on join). */
   static override async onAuth(_token: string, options: unknown): Promise<true> {
@@ -183,6 +207,11 @@ export class GameRoom extends Room {
         staticPhysics,
         profiler: this.tickMetrics.profiler,
       });
+      const content = defaultContent();
+      const arc = infiltratorArc(content, GameRoom.infiltratorArcId ?? undefined);
+      const persona = infiltratorPersona(content, arc);
+      this.infiltrator = new Infiltrator(arc, persona, seed);
+      this.voice = GameRoom.voiceFor(persona);
       this.publishLobby();
       this.setSimulationInterval((deltaMs) => this.update(deltaMs), TICK_MS);
       this.onMessage('INPUT', (client, message: unknown) => this.receiveInput(client, message));
@@ -326,6 +355,7 @@ export class GameRoom extends Room {
     // Late join closes by the day/night position (after Night 2 by default).
     this.lobby.setProgress({ day: sim.phaseClock.day, phase: sim.phase });
     this.publishLobby();
+    this.hollowmanTurn(sim);
     const report = this.tickMetrics.collect(this.roomId, this.clients.length);
     if (report) GameRoom.tickReporter?.(report);
     const snapshot = sim.snapshot();
@@ -406,7 +436,10 @@ export class GameRoom extends Room {
       this.sim?.setPlayerAppearance(client.sessionId, intent.appearance);
     } else if (intent?.type === 'START_GAME') this.startClock();
     client.send(result.type, result);
-    if (comms?.ok) this.broadcastEvents(comms.events);
+    if (comms?.ok) {
+      this.broadcastEvents(comms.events);
+      for (const event of comms.events) this.infiltrator?.observe(event);
+    }
     this.publishLobby();
   }
 
@@ -432,6 +465,37 @@ export class GameRoom extends Room {
     );
   }
 
+  /**
+   * If the Hollowman's rules want a line now, have the voice write it (a model call or a
+   * fallback line, never blocking the tick), then hand it back to the rules, which turn it into
+   * an ordinary chat message (or drop it, if he was silenced or switched off meanwhile).
+   */
+  private hollowmanTurn(sim: Sim): void {
+    const infiltrator = this.infiltrator;
+    const voice = this.voice;
+    if (!infiltrator || !voice) return;
+    const turn = infiltrator.update({
+      ...this.commsTime(),
+      day: sim.phaseClock.day,
+      phase: sim.phase,
+      campTier: CAMP_TIER,
+    });
+    if (!turn) return;
+    void voice.write(turn).then((words) => {
+      if (this.disposed) return;
+      const event = infiltrator.deliver(
+        turn.turnId,
+        words?.text ?? null,
+        words?.source ?? 'FALLBACK',
+        this.commsTime(),
+        this.comms,
+      );
+      if (!event) return;
+      this.broadcastEvents([event]);
+      infiltrator.observe(event);
+    });
+  }
+
   private commsTime() {
     return { nowMs: GameRoom.commsClock(), tick: this.sim?.tick ?? 0 };
   }
@@ -448,6 +512,8 @@ export class GameRoom extends Room {
   private startClock(): void {
     const sim = this.requireSim();
     sim.setSessionLength(this.lobby.settings.sessionLength);
+    // "The Hollowman listens" is fixed with the other settings once the game starts.
+    this.infiltrator?.setEnabled(this.lobby.settings.hollowmanListens);
     this.broadcast('EVENTS', { type: 'EVENTS', events: [sim.phaseSync()] } satisfies EventsMessage);
   }
 
@@ -458,6 +524,7 @@ export class GameRoom extends Room {
   }
 
   override onDispose(): void {
+    this.disposed = true;
     gameCodes.release(this.roomId);
     this.sim?.dispose();
     this.sim = null;
@@ -466,6 +533,11 @@ export class GameRoom extends Room {
   /** The room's lobby (tests). */
   get lobbyState() {
     return this.lobby.state();
+  }
+
+  /** The room's Hollowman rules (tests). */
+  get hollowman(): Infiltrator | null {
+    return this.infiltrator;
   }
 
   /** The room's sim (tests and later adapters). */

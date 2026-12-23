@@ -140,6 +140,17 @@ export {
   type ResourceNodeForm,
 } from './types/resource-node';
 export {
+  default as InfiltratorPersonaType,
+  checkUsernameSlots,
+  type InfiltratorPersonaDef,
+} from './types/infiltrator-persona';
+export {
+  default as InfiltratorArcType,
+  checkInfiltratorArcs,
+  type InfiltratorArcDef,
+  type InfiltratorStageDef,
+} from './types/infiltrator-arc';
+export {
   default as PingTypeType,
   MAX_PING_LIFETIME_SECONDS,
   MAX_PING_RANGE_METERS,
