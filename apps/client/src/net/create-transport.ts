@@ -4,6 +4,7 @@ import {
   normalizeDisplayName,
   sanitizeAppearance,
   type Appearance,
+  type Phase,
 } from '@fch/protocol';
 import { appearancePresets } from '@fch/content';
 import { gameContent } from '../content';
@@ -12,7 +13,7 @@ import { INITIAL_SEARCH } from '../router';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
 import { SINGLE_PLAYER_SEED } from './single-player-seed';
-import { starterKit, wantsStarterKit, wantsTestSpawn } from './starter-kit';
+import { starterKit, wantsStarterKit, wantsTestPhase, wantsTestSpawn } from './starter-kit';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -132,6 +133,7 @@ export async function createTransport(
       botAppearances: appearancePresets(gameContent()).map((p) => p.appearance),
       ...(wantsStarterKit(search) ? { starterKit: starterKit(gameContent()) } : {}),
       ...(wantsTestSpawn(search) ? { spawnNear: wantsTestSpawn(search) as string } : {}),
+      ...(wantsTestPhase(search) ? { startPhase: wantsTestPhase(search) as Phase } : {}),
     };
     // The worker is handed back when the game ends and reused for the next one.
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);

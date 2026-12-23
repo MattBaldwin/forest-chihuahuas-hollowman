@@ -4,7 +4,7 @@ name: CI
 # - `verify` always runs, and is the one job every run reports. It runs lint, typecheck, test and
 #   build as steps of a single job (one checkout and one install instead of four). A pull request
 #   that changes only docs runs just a Prettier check of the changed files instead.
-# - `e2e`, `perf` and `docker` (the heavy jobs) need a green `verify` and the full scope, and skip
+# - `e2e`, `webkit`, `perf` and `docker` (the heavy jobs) need a green `verify` and the full scope, and skip
 #   draft pull requests. Marking a PR ready for review runs them; so does every later push to it.
 # - main always runs the full suite.
 
@@ -105,6 +105,43 @@ jobs:
           name: e2e-traces
           path: tests/e2e/test-results/
           retention-days: 7
+          if-no-files-found: ignore
+
+  # #215: the game scene is lit in real WebKit (Safari's engine, which every iPhone browser uses)
+  # at the iPhone's own default preset, by DAY and at NIGHT by the camp fire, measured as the
+  # canvas's mean luminance. On every full-scope PR that is ready for review, and on main: the
+  # Pages workflow's WebKit job runs Low only and only for client changes, and missed the phone
+  # going black.
+  webkit:
+    needs: verify
+    # The full scope, and not a draft pull request (ADR 0051).
+    if: needs.verify.outputs.full == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # The single-player static build, as the Pages workflow makes it (no game server).
+      FCH_BASE_PATH: /fch-preview/
+      FCH_SOURCEMAPS: 'false'
+      VITE_MULTIPLAYER: 'off'
+      VITE_LOOKDEV: 'on'
+      VITE_TEST_KIT: 'on'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter "@fch/client..." build
+      - run: pnpm exec playwright install --with-deps webkit
+      - name: WebKit luminance guard (DAY and NIGHT at the iPhone's preset)
+        run: pnpm e2e:webkit --trace off
+        env:
+          PAGES_DIST: dist
+      # The MEDIUM DAY and NIGHT frames the guard measured (#215), for review on a phone's terms.
+      - name: Upload the guard's frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-frames
+          path: tests/e2e/test-results-webkit/**/*.png
+          retention-days: 30
           if-no-files-found: ignore
 
   # Performance budgets (#156): render counters per preset, first-playable bytes, sim tick time

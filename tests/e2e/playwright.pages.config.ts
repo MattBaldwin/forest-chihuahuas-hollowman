@@ -48,6 +48,8 @@ export default defineConfig({
       FCH_SOURCEMAPS: 'false',
       VITE_MULTIPLAYER: 'off',
       VITE_LOOKDEV: 'on',
+      // `?kit=1`, `?spawn=` and `?phase=`, as the Pages workflow builds it (the WebKit guard, #215).
+      VITE_TEST_KIT: 'on',
     },
     reuseExistingServer: !ci,
     timeout: 180_000,

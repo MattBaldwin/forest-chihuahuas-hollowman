@@ -17,6 +17,10 @@ export const KEY_EXTENSIONS = [
 const SAMPLE_MS = 500;
 /** The canvas is sampled on a GRID × GRID lattice of single pixels. */
 const GRID = 12;
+/** Dispatch on the overlay element to ask for a capture of the next frame drawn to the canvas. */
+export const CAPTURE_REQUEST = 'fch:gl-capture';
+/** Dispatched back on the overlay element; `detail` is that frame as a PNG data URL. */
+export const CAPTURE_RESULT = 'fch:gl-captured';
 
 /** Mean of RGBA samples (0..255 each), and how many were near black. */
 export function averagePixel(samples: Uint8Array): {
@@ -72,6 +76,7 @@ export class GlDebugOverlay {
   private lastSample = -Infinity;
   private average = '—';
   private frames = 0;
+  private captureNext = false;
   private readonly restore: (() => void)[] = [];
 
   constructor(
@@ -88,6 +93,7 @@ export class GlDebugOverlay {
     this.el.style.cssText =
       'position:fixed;left:8px;bottom:8px;z-index:1001;padding:6px 8px;font:11px/1.4 ui-monospace,Menlo,monospace;color:#e6f0dc;background:rgba(0,0,0,.78);border-radius:4px;pointer-events:none;white-space:pre-wrap;word-break:break-all;max-width:calc(100vw - 16px);max-height:60vh;overflow:hidden';
     parent.append(this.el);
+    this.el.addEventListener(CAPTURE_REQUEST, () => (this.captureNext = true));
     this.hookShaderErrors();
     this.hookConsole();
     this.hookRender();
@@ -131,7 +137,9 @@ export class GlDebugOverlay {
 
   /**
    * Sample after a draw to the canvas, in the same task: the drawing buffer is cleared once the
-   * frame is shown, so a read in a later task would see nothing.
+   * frame is shown, so a read in a later task would see nothing. A requested capture (#215) is
+   * read the same way, so it is the frame the game drew, without `preserveDrawingBuffer` (a
+   * screenshot of the page in headless WebKit can show a cleared buffer instead).
    */
   private hookRender(): void {
     const three = this.renderer;
@@ -140,6 +148,11 @@ export class GlDebugOverlay {
       render(scene, camera);
       if (three.getRenderTarget() !== null) return;
       this.frames++;
+      if (this.captureNext) {
+        this.captureNext = false;
+        const png = three.domElement.toDataURL('image/png');
+        this.el.dispatchEvent(new CustomEvent(CAPTURE_RESULT, { detail: png }));
+      }
       const now = performance.now();
       if (now - this.lastSample < SAMPLE_MS) return;
       this.lastSample = now;

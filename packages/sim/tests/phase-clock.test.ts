@@ -203,6 +203,46 @@ describe('the sim’s day/night phase', () => {
     expect(sim.phaseClock.days).toBe(10);
   });
 
+  it('can start Day 1 at another phase, at the session pace, before the first tick (#215)', () => {
+    const sim = clockSim('SINGLE_PLAYER');
+    const preset = sessionPresetFor(presets(), 'SINGLE_PLAYER', 'STANDARD');
+    sim.setStartPhase('NIGHT');
+    expect(sim.phase).toBe('NIGHT');
+    expect(sim.phaseClock).toMatchObject({
+      phase: 'NIGHT',
+      day: 1,
+      startedAtMs: 0,
+      endsAtMs: preset.phaseSeconds.NIGHT * 1000,
+      days: preset.days,
+    });
+    expect(sim.phaseSync()).toMatchObject({ type: 'PHASE_SYNC', phase: 'NIGHT', day: 1 });
+    // The loop runs on from there: Night 1 ends in Dawn, then Day 2.
+    const changes: Extract<SimEvent, { type: 'PHASE_CHANGED' }>[] = [];
+    const ticks = ((preset.phaseSeconds.NIGHT + preset.phaseSeconds.DAWN) * 1000) / TICK_MS;
+    for (let t = 0; t < ticks; t++) {
+      sim.tickOnce();
+      changes.push(...ofType(sim.events.drain(), 'PHASE_CHANGED'));
+    }
+    expect(changes.map((c) => [c.to, c.day])).toEqual([
+      ['DAWN', 1],
+      ['DAY', 2],
+    ]);
+    expect(() => sim.setStartPhase('DUSK')).toThrow(/already running/);
+    expect(() => clockSim().setStartPhase('NOON' as Phase)).toThrow(RangeError);
+  });
+
+  it('starts at the chosen phase at the session length already picked', () => {
+    const sim = clockSim();
+    sim.setSessionLength('LONG');
+    sim.setStartPhase('DUSK');
+    const long = sessionPresetFor(presets(), 'MULTIPLAYER', 'LONG');
+    expect(sim.phaseClock).toMatchObject({
+      phase: 'DUSK',
+      endsAtMs: long.phaseSeconds.DUSK * 1000,
+      days: long.days,
+    });
+  });
+
   it('gives adapters a PHASE_SYNC without emitting it', () => {
     const sim = clockSim();
     for (let t = 0; t < 10; t++) sim.tickOnce();

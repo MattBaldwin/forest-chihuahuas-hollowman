@@ -58,14 +58,15 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 
 `pnpm dev` starts the Vite dev server at http://localhost:5173. Useful URL parameters:
 
-| Parameter                           | Effect                                                                         |
-| ----------------------------------- | ------------------------------------------------------------------------------ |
-| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)             |
-| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                    |
-| `?bench=1`                          | Run the 60 s hands-free benchmark                                              |
-| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)             |
-| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only) |
-| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`   |
+| Parameter                           | Effect                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------- |
+| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)                     |
+| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                            |
+| `?bench=1`                          | Run the 60 s hands-free benchmark                                                      |
+| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                     |
+| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)         |
+| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`           |
+| `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds) |
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -444,13 +445,17 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
   `FCH_BASE_PATH` (the sub-path, default `/`), `FCH_SOURCEMAPS=false` (default on) and
   `VITE_MULTIPLAYER=off` (default on), `VITE_LOOKDEV=on` (default off outside dev) and
   `VITE_TEST_KIT=on` (lets `?kit=1` start single player with one of every item, to try the
-  inventory; default off). Every build also writes `404.html`, a copy of
+  inventory, and `?phase=` start it at another phase; default off). Every build also writes `404.html`, a copy of
   `index.html`, so static hosts serve the app for deep links.
 - **Locally:** `pnpm e2e:pages` builds the preview into `apps/client/dist-pages` under
   `/fch-preview/` (or `FCH_BASE_PATH`) and runs the smoke test against `vite preview --base`:
   the menu, single player's first frame with every request under the base path and none failing,
   the multiplayer message, look-dev behind the warning, no sourcemaps, and the content warning and menu by touch at 390×844
   and 390×664. `PAGES_CAPTURE_DIR=<dir>` saves screenshots.
+- **WebKit guard (#215):** `pnpm e2e:webkit` runs the same build in real WebKit at an iPhone
+  viewport, at the game's default preset (Medium, as on a phone), and checks the canvas's mean
+  luminance by DAY and at NIGHT by the camp. CI runs it on every pull request (the `webkit` job).
+  It needs `pnpm exec playwright install webkit`.
 
 ## Deployment
 
