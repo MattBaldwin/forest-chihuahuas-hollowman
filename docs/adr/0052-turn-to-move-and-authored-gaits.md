@@ -40,13 +40,21 @@ looks at, and a swing must not land sideways.
 6. **Strikes aim along the body.** `CombatInput.facing` (optional, additive) carries
    `Transform.yaw`, and `attackYaw` takes it over the look yaw. After the wind-up has turned the
    body to the aim, the two agree.
-7. **Contracts unchanged.** `Transform.yaw` still means body facing and `Look.yaw` still means
-   camera yaw. Snapshot and protocol shapes are untouched, and facing is evolved from the
-   previous tick's `Transform.yaw`, which prediction already carries.
+7. **Contracts keep their meaning.** `Transform.yaw` still means body facing and `Look.yaw`
+   still means camera yaw. Facing is evolved from the previous tick's `Transform.yaw`, which
+   prediction already carries.
+8. **Where a player looks is replicated while their light is on (additive).** Turn-to-move lets
+   the body face away from the camera, and a flashlight beam must show what the sim lights (the
+   sim's light cone follows `Look.yaw`): players read the threat from other players' beams.
+   `PlayerState.lookYaw` (optional) carries `Look.yaw` while the player's light is on; with it
+   off, nobody needs it and it costs nothing. On the wire it is a new shape bit (`SHAPE.LOOK`)
+   with one appended angle field (`F.LOOK_YAW`), per ADR 0027's extension rule. The field is the
+   look relative to the body's wire yaw, at 1/1024 turn (0.35°), so it stays near 0, and cheap,
+   while the camera is behind the player. `PROTOCOL_VERSION` goes from 3 to 4. Remote beams aim
+   along `lookYaw` (falling back to the body's yaw) and `pitch`; the local beam already follows
+   the crosshair. Nothing existing is renamed, removed or rescaled.
 
-### Prediction (`packages/sim/src/prediction.ts`)
-
-8. **No rewind when the authority agrees.** When the acknowledged state matches the prediction
+9. **No rewind when the authority agrees.** When the acknowledged state matches the prediction
    (within wire rounding, combat included) and the predictor still has its history at that
    sequence, `reconcile` keeps its state instead of rewinding and replaying. Rapier's query
    structure depends on its history, so replaying the same inputs at a wall contact is not
@@ -56,29 +64,37 @@ looks at, and a swing must not land sideways.
 
 ### Gaits (client, `apps/client/src/characters/gait.ts`)
 
-9. **Walk (1.5 m/s), jog (3.6), run (6.4), side-steps (1.25) and backpedal (1.3) are authored
-   in code at load, on each body's own skeleton.** No motion-capture file is used. For each
-   frame of the cycle, the builder:
-   - places each foot from the stride, with the planted foot fixed to the ground at the gait's
-     speed and the sole rolling heel → flat → ball;
-   - solves the leg with two-bone IK;
-   - drops the hips just enough that no planted leg over-reaches (smoothed);
-   - adds pelvis tilt and turn, a slight forward lean, arms counter-swinging from the shoulder
-     with bent elbows, and loosely curled hands.
+10. **Walk (1.5 m/s), jog (3.6), run (6.4), side-steps (1.25) and backpedal (1.3) are authored
+    in code at load, on each body's own skeleton.** No motion-capture file is used. For each
+    frame of the cycle, the builder:
 
-   The swing foot lands and leaves already moving back at ground speed, so a planted foot does
-   not skid. Each clip is phase-locked: all gaits start at the left heel strike, and the
-   leading gait sets the phase and rate of the others. Blending walk into jog, or a step into
-   a side-step, therefore never crosses the legs. Ground contact keeps the authored flight
-   phase of a jog or run instead of pinning a foot to the ground.
+- places each foot from the stride, with the planted foot fixed to the ground at the gait's
+  speed and the sole rolling heel → flat → ball;
+- solves the leg with two-bone IK;
+- drops the hips just enough that no planted leg over-reaches (smoothed);
+- adds pelvis tilt and turn, a slight forward lean, arms counter-swinging from the shoulder
+  with bent elbows, and loosely curled hands.
 
-10. **Directional blend.** The client derives `heading` (travel direction relative to the body)
+The swing foot lands and leaves moving back with the ground (90 % of ground speed), so a
+planted foot does not skid.
+A jog and a run land the foot near under the hips on a soft knee, not reaching out ahead (an
+over-stride reads as a lope): the heel lands about 20 cm ahead of the hip joint, with the
+knee bent 20–26°. The run's cadence is 192 steps a minute with a 24 % duty factor, and its
+hips rise and fall 6–7 cm. In the last 15 % of a run's stance the hips do not drop to keep
+the peeling toe planted far behind: a sprinter's hips stay level. A test pins these numbers
+for both bodies (`measure()` in `gait.ts`). The stride's length follows from speed and
+cadence: at the sim's 6.4 m/s sprint, a step is about 2 m. Each clip is phase-locked: all gaits start at the left heel strike, and the
+leading gait sets the phase and rate of the others. Blending walk into jog, or a step into
+a side-step, therefore never crosses the legs. Ground contact keeps the authored flight
+phase of a jog or run instead of pinning a foot to the ground.
+
+11. **Directional blend.** The client derives `heading` (travel direction relative to the body)
     from the velocity and body yaw, locally and for remote players. It splits the moving weight
     between forward, backpedal and side-steps by cos² and sin², and blends out of idle by the
     speed of the steps that direction takes. With turn-to-move the heading stays near 0; the
     side-steps play in strafe mode. A rig without directional clips ignores the heading, so a
     chihuahua never pays for three copies of its walk.
-11. **Budgets.** The meshes and the 14k-triangle budget are unchanged. Idle, crouch and jump
+12. **Budgets.** The meshes and the 14k-triangle budget are unchanged. Idle, crouch and jump
     still come from the Quaternius pack (CC0). The authored gaits are this project's own
     (`ASSETS.md`).
 
@@ -92,6 +108,8 @@ looks at, and a swing must not land sideways.
   mixer time, only while blocking or winding up.
 - #206 (combat presentation) plays a full-body block layer. While it is up, it covers the
   side-step blend. A lower-body mask there would let the feet step.
-- Remote players' flashlight aim (body yaw) and the sim's light queries (`Look.yaw`) can now
-  differ while a player runs across the camera. This is left to the flashlight owner (open
-  question on #231).
+- A flashlight held while running across or toward the camera points where the player looks,
+  so the arm reaches sideways or back. That is the honest picture of what the sim lights.
+- Clients on protocol 3 cannot join a protocol 4 server (the usual version check).
+- At night, with every flashlight on, a player who looks away from where they go costs a few
+  more bits a tick. The network budget test (lights off) is unchanged at under 32 kbps.

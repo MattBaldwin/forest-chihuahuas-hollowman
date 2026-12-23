@@ -7,7 +7,13 @@ import { BODY_FRAMES, type BodyFrame } from '@fch/protocol';
 import { Group, Matrix4, Vector3, type Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
-import { cycleSeconds, GAITS, type GaitName } from '../src/characters/gait';
+import {
+  cycleSeconds,
+  GaitBuilder,
+  GAITS,
+  QUATERNIUS_GAIT_BONES,
+  type GaitName,
+} from '../src/characters/gait';
 import { findSoles } from '../src/characters/ground-contact';
 import {
   DEFAULT_LOCOMOTION_TUNING,
@@ -212,5 +218,30 @@ describe('heading', () => {
       w,
     );
     expect(at('strafeLeft') + at('strafeRight') + at('backpedal')).toBe(0);
+  });
+});
+
+describe.each(BODY_FRAMES)('%s stride', (frame) => {
+  // A jog and a run land the foot near under the hips on a bent knee, and keep the hips level
+  // enough not to bound (#231 review: the first run over-strode and read as a lope).
+  it.each(['jog', 'run'] as const)('%s lands under the body, knee bent', async (gait) => {
+    const rig = await loadRealRig(frame);
+    const neutral = Object.values(rig.clips).find((c) => c.name.startsWith('Idle'));
+    const builder = new GaitBuilder(rig.source, QUATERNIUS_GAIT_BONES, {
+      scale: PLAYER_RIGS[frame].scale,
+      ...(neutral ? { neutral } : {}),
+      riders: PLAYER_RIGS[frame].animations?.withHip ?? [],
+    });
+    const m = builder.measure(GAITS[gait]);
+    builder.dispose();
+    // The heel lands at most a quarter metre ahead of the hip joint...
+    expect(m.reach).toBeLessThan(0.25);
+    // ...and the swing reaches little further before it comes back to land.
+    expect(m.swingReach).toBeLessThan(0.42);
+    // Knee bent 15–30° at contact.
+    expect(m.kneeAtContact).toBeGreaterThan((15 * Math.PI) / 180);
+    expect(m.kneeAtContact).toBeLessThan((30 * Math.PI) / 180);
+    // Hips rise and fall under 8 cm.
+    expect(m.hipRange).toBeLessThan(0.08);
   });
 });

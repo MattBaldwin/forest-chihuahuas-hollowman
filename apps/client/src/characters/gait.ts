@@ -75,7 +75,7 @@ export interface GaitSpec {
   readonly armSpread: number;
   /** Arms cross a little towards the midline as they come forward (runs). */
   readonly armCross: number;
-  /** Fingers curled into a loose fist. */
+  /** Fingers loosely curled (radians at the knuckles; the middle joints bend about half). */
   readonly fingerCurl: number;
   /** Feet turned out. */
   readonly toeOut: number;
@@ -124,18 +124,18 @@ export const GAITS = {
     name: 'GaitJog',
     direction: 'FORWARD',
     speed: 3.6,
-    cadence: 164,
+    cadence: 170,
     duty: 0.34,
-    plantCentre: -0.1,
+    plantCentre: -0.17,
     stanceWidth: 0.075,
-    pelvisDrop: 0.055,
+    pelvisDrop: 0.015,
     bob: 0.016,
     sway: 0.01,
     pelvisYaw: 0.13,
     pelvisRoll: 0.06,
     chestYaw: 0.13,
     lean: 0.12,
-    heelStrike: 0.2,
+    heelStrike: 0.1,
     toeOff: 0.62,
     flatAt: 0.15,
     heelOffAt: 0.45,
@@ -147,7 +147,7 @@ export const GAITS = {
     elbowSwing: 0.3,
     armSpread: 0.2,
     armCross: 0.16,
-    fingerCurl: 1.05,
+    fingerCurl: 1.45,
     toeOut: 0.06,
     frames: 32,
   },
@@ -155,22 +155,22 @@ export const GAITS = {
     name: 'GaitRun',
     direction: 'FORWARD',
     speed: 6.4,
-    cadence: 182,
-    duty: 0.27,
-    plantCentre: -0.12,
+    cadence: 192,
+    duty: 0.24,
+    plantCentre: -0.2,
     stanceWidth: 0.065,
-    pelvisDrop: 0.07,
-    bob: 0.02,
+    pelvisDrop: 0.01,
+    bob: 0.025,
     sway: 0.006,
     pelvisYaw: 0.17,
     pelvisRoll: 0.06,
     chestYaw: 0.18,
     lean: 0.2,
-    heelStrike: 0.12,
+    heelStrike: 0.04,
     toeOff: 0.78,
     flatAt: 0.15,
-    heelOffAt: 0.38,
-    swingLift: 0.16,
+    heelOffAt: 0.3,
+    swingLift: 0.08,
     heelKick: 0.85,
     armSwing: 0.75,
     armCarry: -0.12,
@@ -178,9 +178,9 @@ export const GAITS = {
     elbowSwing: 0.35,
     armSpread: 0.2,
     armCross: 0.2,
-    fingerCurl: 1.1,
+    fingerCurl: 1.5,
     toeOut: 0.05,
-    frames: 30,
+    frames: 40,
   },
   strafeLeft: {
     name: 'GaitStrafeLeft',
@@ -335,8 +335,11 @@ const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
 
 /** Ease in and out (smootherstep). */
+/** Share of a run's stance after which the peeling toe may lag its path (see `overreach`). */
+const TOE_PEEL = 0.85;
+
 /** Share of ground speed a foot carries (back, with the ground) as it lands and leaves. */
-const LANDING_MATCH = 1;
+const LANDING_MATCH = 0.9;
 
 /** Smootherstep from 0 to 1 that arrives with slope `v1` (still at rest, with no jerk, at 0). */
 const easeInto = (t: number, v1: number) => {
@@ -496,31 +499,7 @@ export class GaitBuilder {
     const speed = spec.speed / this.scale;
     const stanceTravel = speed * spec.duty * period;
     const frames = [...Array(n + 1).keys()].map((f) => (f % n) / n);
-    // Lower the hips wherever a planted leg would over-reach (a straight knee snaps), frame by
-    // frame, smoothed round the cycle: a walk then dips through double support and vaults over
-    // the planted leg, as walking does.
-    const need = frames
-      .slice(0, n)
-      .map((phase) => this.overreach(spec, phase, travel, stanceTravel));
-    const smooth = Math.max(1, Math.round(n * 0.08));
-    const drops = need.map((_, f) => {
-      let peak = 0;
-      for (let k = -smooth; k <= smooth; k++) {
-        const w = 1 - Math.abs(k) / (smooth + 1);
-        peak = Math.max(peak, need[(f + k + n) % n]! * w);
-      }
-      return peak;
-    });
-    const soft = drops.map((_, f) => {
-      let sum = 0;
-      let weight = 0;
-      for (let k = -smooth; k <= smooth; k++) {
-        const w = smooth + 1 - Math.abs(k);
-        sum += drops[(f + k + n) % n]! * w;
-        weight += w;
-      }
-      return Math.max(sum / weight, need[f]!);
-    });
+    const soft = this.hipDrops(spec, travel, stanceTravel);
     const quats = new Map<Bone, number[]>();
     const positions = new Map<Bone, number[]>();
     const moved: Bone[] = [];
@@ -552,6 +531,95 @@ export class GaitBuilder {
       ...[...positions].map(([b, p]) => new VectorKeyframeTrack(`${b.name}.position`, times, p)),
     ];
     return new AnimationClip(spec.name, period, tracks);
+  }
+
+  /**
+   * How far the hips drop at each of the cycle's frames, so no planted leg over-reaches (a
+   * straight knee snaps), smoothed round the cycle: a walk then dips through double support and
+   * vaults over the planted leg, as walking does.
+   */
+  private hipDrops(spec: GaitSpec, travel: Vector3, stanceTravel: number): number[] {
+    const n = spec.frames;
+    const need = [...Array(n).keys()].map((f) => this.overreach(spec, f / n, travel, stanceTravel));
+    const smooth = Math.max(1, Math.round(n * 0.08));
+    const drops = need.map((_, f) => {
+      let peak = 0;
+      for (let k = -smooth; k <= smooth; k++) {
+        const w = 1 - Math.abs(k) / (smooth + 1);
+        peak = Math.max(peak, need[(f + k + n) % n]! * w);
+      }
+      return peak;
+    });
+    const soft = drops.map((_, f) => {
+      let sum = 0;
+      let weight = 0;
+      for (let k = -smooth; k <= smooth; k++) {
+        const w = smooth + 1 - Math.abs(k);
+        sum += drops[(f + k + n) % n]! * w;
+        weight += w;
+      }
+      return Math.max(sum / weight, need[f]!);
+    });
+    return soft;
+  }
+
+  /**
+   * The shape of a gait as built (for tests and tuning), at the left heel strike: how far ahead
+   * of the hip the foot lands along the travel, and the knee's bend there (radians, 0 straight);
+   * and over the cycle, the hips' rise and fall and the highest the lower ankle gets above its
+   * flat height (the flight's lift).
+   */
+  measure(spec: GaitSpec): {
+    reach: number;
+    swingReach: number;
+    kneeAtContact: number;
+    hipRange: number;
+    lift: number;
+  } {
+    const travel = travelVector(spec.direction);
+    const stanceTravel = (spec.speed / this.scale) * spec.duty * cycleSeconds(spec);
+    const soft = this.hipDrops(spec, travel, stanceTravel);
+    const n = spec.frames;
+    const L = this.legs[0]!;
+    const [thigh, shin, foot] = L.bones;
+    const pt = new Vector3();
+    const ps = new Vector3();
+    const pf = new Vector3();
+    let low = Infinity;
+    let high = -Infinity;
+    let lift = 0;
+    let reach = 0;
+    let swingReach = -Infinity;
+    let kneeAtContact = 0;
+    for (let f = 0; f < n; f++) {
+      this.pose(spec, f / n, travel, stanceTravel, soft[f]!);
+      const y = this.hips.getWorldPosition(pt).y;
+      low = Math.min(low, y);
+      high = Math.max(high, y);
+      const lowest = Math.min(
+        ...this.legs.map((l) => l.bones[2].getWorldPosition(pf).y - l.restAnkle.y),
+      );
+      lift = Math.max(lift, lowest);
+      thigh.getWorldPosition(pt);
+      swingReach = Math.max(swingReach, foot.getWorldPosition(pf).sub(pt).dot(travel));
+      if (f === 0) {
+        thigh.getWorldPosition(pt);
+        shin.getWorldPosition(ps);
+        foot.getWorldPosition(pf);
+        reach = pf.clone().sub(pt).dot(travel);
+        const upper = ps.clone().sub(pt).normalize();
+        const lower = pf.clone().sub(ps).normalize();
+        kneeAtContact = Math.acos(Math.min(1, Math.max(-1, upper.dot(lower))));
+      }
+    }
+    this.reset();
+    return {
+      reach: reach * this.scale,
+      swingReach: swingReach * this.scale,
+      kneeAtContact,
+      hipRange: (high - low) * this.scale,
+      lift: lift * this.scale,
+    };
   }
 
   /** Back to the neutral pose. */
@@ -632,7 +700,7 @@ export class GaitBuilder {
     const along = easeInto(Math.pow(s, shape), match / shape) + match * launch(s);
     out.ankle.lerpVectors(start, end, along);
     // Clearance peaks early in the swing; the fold lifts the heel behind further.
-    const lift = Math.sin(Math.PI * s * (1.6 - 0.6 * s));
+    const lift = Math.sin(Math.PI * s * (1.3 - 0.3 * s));
     const fold = spec.heelKick * Math.sin(Math.PI * Math.min(1, s * 1.6)) * (1 - s);
     out.ankle.y += (spec.swingLift + fold * 0.22) * lift;
     out.ankle.addScaledVector(travel, -fold * 0.1);
@@ -656,11 +724,14 @@ export class GaitBuilder {
     const foot: FootPose = { ankle: new Vector3(), pitch: 0, planted: false };
     this.legs.forEach((L, i) => {
       this.footPose(spec, i, phase, travel, stanceTravel, foot);
-      // A swinging foot may fall short of its path (the knee straightens a moment early).
+      // A swinging foot may fall short of its path (the knee straightens a moment early), and
+      // so may a run's toe in the last moment it peels off far behind: the hips do not drop
+      // for it (a sprinter's hips stay level as the leg extends).
       if (!foot.planted) return;
+      if (spec.duty < 0.5 && wrap01(phase - i * 0.5) / spec.duty > TOE_PEEL) return;
       const hip = L.bones[0].getWorldPosition(new Vector3());
-      // A walk lands on a near-straight knee; a run keeps it soft.
-      const reach = (L.l1 + L.l2) * (spec.duty >= 0.5 ? 0.995 : 0.97);
+      // A walk lands on a near-straight knee; a run keeps it soft (about 20°).
+      const reach = (L.l1 + L.l2) * (spec.duty >= 0.5 ? 0.995 : 0.985);
       const dx = foot.ankle.x - hip.x;
       const dz = foot.ankle.z - hip.z;
       const flat = dx * dx + dz * dz;
@@ -824,18 +895,21 @@ export class GaitBuilder {
     const frame = this.handFrame(side);
     if (!frame) return;
     const chains = this.bones.fingers[side] ?? [];
-    for (const chain of chains) {
+    chains.forEach((chain, finger) => {
       const bones = chain
         .map((n) => this.model.getObjectByName(PropertyBinding.sanitizeNodeName(n)))
         .filter((b): b is Bone => !!b && (b as Bone).isBone);
-      // Every knuckle bends about the same axis, across the hand: towards the palm.
+      // Every knuckle bends about the same axis, across the hand: towards the palm. A relaxed
+      // hand bends most at the knuckles and less at the middle joints (more at the middle
+      // reads as a claw), and the curl cascades from the index to the little finger.
       const axis = new Vector3().crossVectors(frame.along, frame.palm).normalize();
+      const cascade = 0.85 + 0.1 * finger;
       bones.forEach((b, j) => {
         if (j === bones.length - 1) return;
-        rotateWorld(b, axis, amount * (j === 0 ? 0.8 : 0.9));
+        rotateWorld(b, axis, amount * cascade * (j === 0 ? 0.75 : 0.4));
         b.updateMatrixWorld(true);
       });
-    }
+    });
   }
 
   private solveLeg(

@@ -635,6 +635,9 @@ export function createSim(options: SimOptions): Sim {
       if (visible) state.player.equipment = visible;
       const carried = light.state(eid);
       if (carried) state.player.light = carried;
+      // The body turns to move (#231), so where the player looks travels too while their light
+      // is on: other clients aim the beam along it (ADR 0052). Off, nobody needs it.
+      if (carried?.on) state.player.lookYaw = Look.yaw[eid] ?? 0;
     }
     const fight = Combat.state[eid];
     if (fight && Health.current[eid] !== undefined) {
