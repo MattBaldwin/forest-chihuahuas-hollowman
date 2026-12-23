@@ -155,6 +155,13 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | G, then 1–3       | Ping (multiplayer) where the crosshair meets      |
 | Esc               | Release the pointer                               |
 
+On a phone or tablet the game shows **touch controls** instead (#219): a floating stick under
+the left thumb (push past its rim to sprint), drag anywhere else to look, and context buttons
+around the right thumb: attack (tap for light, hold for heavy, with melee aim assist), Use,
+jump, dodge, block, crouch and flashlight. Using a mouse hides them at once. Stick size,
+opacity, look sensitivity and a left-handed mirror are in Settings → Touch controls. The full
+layout is in [`docs/controls.md`](docs/controls.md).
+
 The flashlight runs on batteries: switched on, one battery lasts about 400 seconds, and an empty
 flashlight goes off until you **use** a Flashlight Battery from the pack and switch it on again.
 The sim decides who stands in light (the night XP bonus reads it); your own beam lights what you
@@ -431,9 +438,9 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
 - **What works there:** the 18+ content warning, the main menu and single player (the sim runs
   in a Web Worker in the browser), and the look-dev scene at
   [`/lookdev`](https://mattbaldwin.github.io/forest-chihuahuas-hollowman/lookdev) once the warning
-  has been confirmed. The menu and the warning fit a phone screen, but in-game controls are
-  keyboard and mouse (a touch screen shows no mouse and keyboard hints, and draws at a 30 fps
-  target to keep its resolution up, ADR 0038); the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
+  has been confirmed. The menu and the warning fit a phone screen, and the game plays with
+  touch controls (#219; a touch screen draws at a 30 fps target to keep its resolution up,
+  ADR 0038); the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
   is the phone use case. Host, Join
   and `/join/{CODE}` links explain that multiplayer needs the live server.
 - **When it updates:** every push to `main` runs `.github/workflows/preview-pages.yml`. It builds
