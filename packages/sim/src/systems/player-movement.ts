@@ -1,13 +1,16 @@
 import { query } from 'bitecs';
 import { neutralModifiers } from '../combat/combat';
-import { stepMover } from '../movement';
+import { facingFor, stepMover } from '../movement';
 import { defineSystem } from './types';
 
 /**
- * Turns each player's current input command into look direction, horizontal
+ * Turns each player's current input command into look direction, body facing, horizontal
  * velocity, jumps, stamina and a movement mode, as changed by the player's stats and combat
  * action (`Combat.moves`, from combat-control). Runs before physics; the
  * character motor then moves the capsule by the resulting velocity.
+ *
+ * `Look.yaw` is the camera's yaw, straight from the command. `Transform.yaw` is the body's
+ * facing: it turns towards the direction of travel, or to the aim during combat (ADR 0052).
  */
 export const playerMovementSystem = defineSystem({
   name: 'player-movement',
@@ -28,10 +31,10 @@ export const playerMovementSystem = defineSystem({
       if (cmd) {
         Look.yaw[eid] = cmd.yaw;
         Look.pitch[eid] = cmd.pitch;
-        Transform.yaw[eid] = cmd.yaw;
       }
       const result = stepMover(
         {
+          yaw: Transform.yaw[eid] as number,
           vx: Velocity.x[eid] as number,
           vy: Velocity.y[eid] as number,
           vz: Velocity.z[eid] as number,
@@ -46,7 +49,9 @@ export const playerMovementSystem = defineSystem({
         ctx.dt,
         // Set by combat-control this tick (stats, attacking, blocking, dodging).
         Combat.moves[eid] ?? neutralModifiers(Stamina.max[eid] ?? config.staminaMax),
+        facingFor(Combat.state[eid]),
       );
+      Transform.yaw[eid] = result.yaw;
       Velocity.x[eid] = result.vx;
       Velocity.y[eid] = result.vy;
       Velocity.z[eid] = result.vz;

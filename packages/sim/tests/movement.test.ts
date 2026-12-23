@@ -92,14 +92,12 @@ describe('player movement in the sim', () => {
     expect(again.player!.movement).toBe('SPRINT');
   });
 
-  it('only sprints forward', () => {
+  it('sprints whichever way the stick points', () => {
     const { drive } = setup();
     const s = drive(30, { moveY: -1, buttons: ['SPRINT'] });
-    expect(speedOf(s)).toBeCloseTo(
-      DEFAULT_MOVEMENT.walkSpeed * DEFAULT_MOVEMENT.backpedalFactor,
-      1,
-    );
-    expect(s.player!.stamina).toBe(100);
+    expect(speedOf(s)).toBeCloseTo(DEFAULT_MOVEMENT.sprintSpeed, 1);
+    expect(s.player!.movement).toBe('SPRINT');
+    expect(s.player!.stamina).toBeLessThan(100);
   });
 
   it('crouches slower', () => {
@@ -109,12 +107,14 @@ describe('player movement in the sim', () => {
     expect(s.player!.movement).toBe('CROUCH');
   });
 
-  it('strafes along the right vector', () => {
+  it('moves along the right vector when pushed right, turning to face it', () => {
     const { drive } = setup();
     const start = drive(1, {});
     const s = drive(20, { moveX: 1, yaw: 0 });
     expect(s.transform!.x).toBeGreaterThan(start.transform!.x + 1);
     expect(Math.abs(s.transform!.z - start.transform!.z)).toBeLessThan(0.01);
+    // Facing +X is yaw -PI/2.
+    expect(s.transform!.yaw).toBeCloseTo(-Math.PI / 2, 6);
   });
 
   it('decelerates to idle when input stops', () => {
@@ -144,25 +144,28 @@ describe('player movement in the sim', () => {
     expect(drive(1, { buttons: ['JUMP'] }).player!.grounded).toBe(false);
   });
 
-  it('records look pitch and yaw', () => {
-    const { drive } = setup();
+  it('records look pitch, and keeps the body facing while standing still', () => {
+    const { drive, sim } = setup();
     const s = drive(1, { yaw: 1, pitch: -0.4 });
     expect(s.player!.pitch).toBe(-0.4);
-    expect(s.transform!.yaw).toBe(1);
+    // The camera orbits; the body does not follow it.
+    expect(s.transform!.yaw).toBe(0);
+    expect(drive(10, { yaw: 2.5 }).transform!.yaw).toBe(0);
+    expect(sim.getPlayerMotion('p')!.yaw).toBe(0);
   });
 
   it('applies commands in sequence order regardless of arrival order', () => {
     const { sim, eid } = setup();
-    // Arrive out of order: 3 (jump), 1 (look left), 2 (look right).
-    sim.applyInput('p', cmd(3, { yaw: 3 }));
-    sim.applyInput('p', cmd(1, { yaw: 1 }));
-    sim.applyInput('p', cmd(2, { yaw: 2 }));
-    const yaws: number[] = [];
+    // Arrive out of order: 3, 1, 2 (told apart by their look pitch).
+    sim.applyInput('p', cmd(3, { pitch: 0.3 }));
+    sim.applyInput('p', cmd(1, { pitch: 0.1 }));
+    sim.applyInput('p', cmd(2, { pitch: 0.2 }));
+    const pitches: number[] = [];
     for (let i = 0; i < 3; i++) {
       sim.tickOnce();
-      yaws.push(sim.snapshot().entities[eid]!.transform!.yaw);
+      pitches.push(sim.snapshot().entities[eid]!.player!.pitch);
     }
-    expect(yaws).toEqual([1, 2, 3]);
+    expect(pitches).toEqual([0.1, 0.2, 0.3]);
     expect(sim.lastProcessedInput('p')).toBe(3);
   });
 

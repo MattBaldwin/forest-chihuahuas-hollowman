@@ -3,7 +3,7 @@
  * re-run them on replayed inputs and reach the same result as the server.
  */
 import { hasButton, type InputCommand, type MovementMode } from '@fch/protocol';
-import type { MoveModifiers } from './combat/combat';
+import type { CombatMotion, MoveModifiers } from './combat/combat';
 
 /** Tunable movement numbers. Systems read these; they never hard-code speeds. */
 export interface MovementConfig {
@@ -11,8 +11,21 @@ export interface MovementConfig {
   walkSpeed: number;
   sprintSpeed: number;
   crouchSpeed: number;
-  /** Backwards and sideways movement is scaled by this (sprint only applies going forward). */
+  /**
+   * In strafe mode (ADR 0052), backwards and sideways movement is scaled by this, and sprint only
+   * applies going forward. Turn-to-move never slows any direction.
+   */
   backpedalFactor: number;
+  /** How fast the body turns towards the direction of travel (rad/s; turn-to-move, ADR 0052). */
+  turnRate: number;
+  /** How fast the body turns to the camera's aim in strafe mode (rad/s): block, attack wind-up. */
+  aimTurnRate: number;
+  /**
+   * While the body is still turning towards the direction of travel, speed is scaled by the cosine
+   * of the angle left to turn, never below this: a reversal slows into the pivot rather than
+   * sliding backwards, and a small correction keeps full speed.
+   */
+  turnMinSpeedFactor: number;
   /** How fast horizontal velocity approaches the target (m/s²). */
   groundAcceleration: number;
   groundDeceleration: number;
@@ -34,6 +47,11 @@ export const DEFAULT_MOVEMENT: MovementConfig = {
   sprintSpeed: 6.4,
   crouchSpeed: 1.7,
   backpedalFactor: 0.7,
+  // 720°/s: a quarter turn in 2.5 ticks, a reversal in 5 (agent's choice, ADR 0052).
+  turnRate: (720 * Math.PI) / 180,
+  // 1440°/s: the body squares up to the aim inside the fastest wind-up (150 ms).
+  aimTurnRate: (1440 * Math.PI) / 180,
+  turnMinSpeedFactor: 0.35,
   groundAcceleration: 40,
   groundDeceleration: 50,
   airAcceleration: 8,
@@ -45,7 +63,20 @@ export const DEFAULT_MOVEMENT: MovementConfig = {
   sprintRestartStamina: 20,
 };
 
+/**
+ * How the body faces (ADR 0052). `TURN_TO_MOVE`: it turns towards the direction of travel and
+ * moves at full speed every way. `STRAFE`: it turns to the camera's aim and steps sideways and
+ * backwards at `backpedalFactor` (combat). `HOLD`: it keeps its facing (a dodge, a stagger, a
+ * swing that has left its wind-up).
+ */
+export type FacingMode = 'TURN_TO_MOVE' | 'STRAFE' | 'HOLD';
+
 export interface MoverState {
+  /**
+   * Body facing (`Transform.yaw`). Omitted, the body takes the command's look yaw (the old
+   * always-face-the-camera rule; for callers that track no facing).
+   */
+  yaw?: number;
   vx: number;
   vy: number;
   vz: number;
@@ -60,7 +91,56 @@ export interface MoverState {
 }
 
 export interface MoverResult extends MoverState {
+  /** Body facing after this tick. */
+  yaw: number;
   mode: MovementMode;
+}
+
+/**
+ * The facing rule a combat state asks for (ADR 0052). Blocking, and an attack's wind-up, face
+ * the camera's aim (strafe), so a block covers what the player looks at and a swing turns to the
+ * aim before it lands. Once the strike is active, and through its recovery, the body holds the
+ * facing it struck along. A dodge, a stagger or a defeat holds facing too. Otherwise the body
+ * turns to move.
+ */
+export function facingFor(combat: CombatMotion | undefined): FacingMode {
+  if (!combat) return 'TURN_TO_MOVE';
+  switch (combat.action) {
+    case 'NONE':
+      return 'TURN_TO_MOVE';
+    case 'BLOCK':
+      return 'STRAFE';
+    case 'LIGHT_ATTACK':
+    case 'HEAVY_ATTACK':
+      return combat.attack && combat.elapsed < combat.attack.windup ? 'STRAFE' : 'HOLD';
+    default:
+      return 'HOLD';
+  }
+}
+
+/** The yaw whose forward vector is (x, z) (inverse of `forwardFromYaw`). */
+export function yawFromDirection(x: number, z: number): number {
+  return Math.atan2(-x, -z);
+}
+
+/** Signed shortest turn from `from` to `to`, in (-PI, PI]. */
+export function angleDelta(from: number, to: number): number {
+  let d = (to - from) % (2 * Math.PI);
+  if (d > Math.PI) d -= 2 * Math.PI;
+  else if (d <= -Math.PI) d += 2 * Math.PI;
+  return d;
+}
+
+/** Wrap an angle into (-PI, PI]. */
+export function wrapAngle(a: number): number {
+  return angleDelta(0, a);
+}
+
+/** Turn `from` towards `to` by at most `maxStep` radians, the short way round. */
+export function turnTowards(from: number, to: number, maxStep: number): number {
+  const d = angleDelta(from, to);
+  if (Math.abs(d) <= maxStep) return wrapAngle(to);
+  return wrapAngle(from + Math.sign(d) * maxStep);
 }
 
 /**
@@ -93,6 +173,7 @@ export function stepMover(
   config: MovementConfig,
   dt: number,
   mods?: MoveModifiers,
+  facing: FacingMode = 'TURN_TO_MOVE',
 ): MoverResult {
   const staminaMax = mods?.staminaMax ?? config.staminaMax;
   const speedFactor = mods?.speedFactor ?? 1;
@@ -102,12 +183,31 @@ export function stepMover(
   const yaw = cmd?.yaw ?? 0;
   const moving = moveX !== 0 || moveY !== 0;
   const crouching = hasButton(buttons, 'CROUCH');
+  // Strafe and hold both move relative to the look, slower backwards and sideways.
+  const strafing = facing !== 'TURN_TO_MOVE';
+  // How far the stick is pushed (0..1), and where it points in the world (camera-relative).
+  const push = Math.min(1, Math.hypot(moveX, moveY));
+  const fwd = forwardFromYaw(yaw);
+  const right = rightFromYaw(yaw);
+  const wishX = fwd.x * moveY + right.x * moveX;
+  const wishZ = fwd.z * moveY + right.z * moveX;
+
+  // Facing. Turn-to-move turns towards the push, strafe towards the aim; standing still (or
+  // holding) keeps the last facing, so the camera can orbit freely.
+  const before = state.yaw ?? yaw;
+  let bodyYaw = before;
+  if (facing === 'STRAFE') {
+    bodyYaw = turnTowards(before, yaw, config.aimTurnRate * dt);
+  } else if (facing === 'TURN_TO_MOVE' && moving) {
+    bodyYaw = turnTowards(before, yawFromDirection(wishX, wishZ), config.turnRate * dt);
+  }
 
   // Stamina and sprint.
   let { stamina, sinceDrain, exhausted } = state;
   const wantsSprint =
     hasButton(buttons, 'SPRINT') &&
-    moveY > 0 &&
+    // Turn-to-move sprints whichever way the stick points; strafing only forward.
+    (strafing ? moveY > 0 : moving) &&
     !crouching &&
     state.grounded &&
     (mods?.canSprint ?? true);
@@ -125,20 +225,35 @@ export function stepMover(
     if (exhausted && stamina >= config.sprintRestartStamina) exhausted = false;
   }
 
-  // Target horizontal velocity, relative to the look yaw.
+  // Target horizontal velocity.
   const speed =
     (crouching ? config.crouchSpeed : sprinting ? config.sprintSpeed : config.walkSpeed) *
     speedFactor;
-  const fwd = forwardFromYaw(yaw);
-  const right = rightFromYaw(yaw);
-  const forwardAmount = moveY > 0 ? moveY : moveY * config.backpedalFactor;
-  const strafeAmount = moveX * config.backpedalFactor;
-  let tx = (fwd.x * forwardAmount + right.x * strafeAmount) * speed;
-  let tz = (fwd.z * forwardAmount + right.z * strafeAmount) * speed;
-  const tLen = Math.hypot(tx, tz);
-  if (tLen > speed) {
-    tx = (tx / tLen) * speed;
-    tz = (tz / tLen) * speed;
+  let tx: number;
+  let tz: number;
+  if (strafing) {
+    // Strafe: relative to the look yaw, slower backwards and sideways.
+    const forwardAmount = moveY > 0 ? moveY : moveY * config.backpedalFactor;
+    const strafeAmount = moveX * config.backpedalFactor;
+    tx = (fwd.x * forwardAmount + right.x * strafeAmount) * speed;
+    tz = (fwd.z * forwardAmount + right.z * strafeAmount) * speed;
+    const tLen = Math.hypot(tx, tz);
+    if (tLen > speed) {
+      tx = (tx / tLen) * speed;
+      tz = (tz / tLen) * speed;
+    }
+  } else if (moving) {
+    // Turn-to-move: full speed every way, along the push; eased while the body is still
+    // turning to face it, so a reversal pivots instead of sliding backwards.
+    const len = Math.hypot(wishX, wishZ);
+    const gap = Math.abs(angleDelta(bodyYaw, yawFromDirection(wishX, wishZ)));
+    const ease = Math.max(config.turnMinSpeedFactor, Math.cos(Math.min(gap, Math.PI / 2)));
+    const k = (speed * push * ease) / len;
+    tx = wishX * k;
+    tz = wishZ * k;
+  } else {
+    tx = 0;
+    tz = 0;
   }
 
   const accel = state.grounded
@@ -170,5 +285,16 @@ export function stepMover(
           ? 'WALK'
           : 'IDLE';
 
-  return { vx, vy, vz, grounded, stamina, sinceDrain, exhausted, prevButtons: buttons, mode };
+  return {
+    yaw: bodyYaw,
+    vx,
+    vy,
+    vz,
+    grounded,
+    stamina,
+    sinceDrain,
+    exhausted,
+    prevButtons: buttons,
+    mode,
+  };
 }
