@@ -409,13 +409,18 @@ ports are reused locally (never in CI).
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build`, `e2e` (the end-to-end tests,
-with traces off; failed tests are re-run with traces on and the traces uploaded as the `e2e-traces`
-artifact; the re-run often passes, so the first failure's diagnostics are in the job log, see
-[End-to-end tests](#end-to-end-tests)), `perf` (`pnpm perf:check`: the performance budget gates, results uploaded as the
-`perf-results` artifact; see [`docs/performance.md`](docs/performance.md)) and `docker` (builds the
-server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
-Turborepo (`.turbo/cache`). A pull request merges only when every job is green. The preview
+`.github/workflows/ci.yml` runs `verify` (lint, typecheck, test and build as steps of one job),
+then `e2e` (the end-to-end tests, with traces off; failed tests are re-run with traces on and the
+traces uploaded as the `e2e-traces` artifact; the re-run often passes, so the first failure's
+diagnostics are in the job log, see [End-to-end tests](#end-to-end-tests)), `perf`
+(`pnpm perf:check`: the performance budget gates, results uploaded as the `perf-results`
+artifact; see [`docs/performance.md`](docs/performance.md)) and `docker` (builds the server image
+and checks `/health`). Every push to `main` runs all of them. To keep within the Actions budget
+([`docs/ci.md`](docs/ci.md), ADR 0051), a draft pull request runs only `verify`, a pull request
+that changes only docs runs only a Prettier check, and the heavy jobs run once a PR is ready for
+review. Only the three workflows in `.github/workflows/` may exist, and a test enforces it.
+Dependencies are cached by pnpm and task results by Turborepo (`.turbo/cache`). A pull request
+merges only when it is ready for review and every job is green. The preview
 build has its own workflow (see [Preview build](#preview-build)).
 
 ## Preview build

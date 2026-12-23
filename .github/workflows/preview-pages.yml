@@ -6,7 +6,8 @@ name: Preview (GitHub Pages)
 #
 # Push to main (and Run workflow on main): build, smoke-test the exact files under the sub-path,
 # then deploy them. Pull requests that touch the client only build and smoke-test: nothing is
-# deployed, and they don't depend on Pages being set up.
+# deployed, and they don't depend on Pages being set up. Actions budget (#224, ADR 0051): only
+# ready pull requests build; a draft builds when it is marked ready for review.
 #
 # One-time setting: Settings → Pages → Source: GitHub Actions.
 
@@ -15,6 +16,7 @@ on:
     branches: [main]
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - apps/client/**
       - packages/**
@@ -46,6 +48,8 @@ env:
 
 jobs:
   build:
+    # Main (push or Run workflow) always builds; a pull request only once it is ready for review.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

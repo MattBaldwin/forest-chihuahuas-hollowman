@@ -1,0 +1,13 @@
+{
+  "name": "@fch/tools-ci",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "CI budget guards (#224): the workflow allowlist and the docs-only scope check that ci.yml runs.",
+  "scripts": {
+    "scope": "node src/ci-scope.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run"
+  }
+}

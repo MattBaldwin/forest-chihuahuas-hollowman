@@ -1,9 +1,19 @@
 name: CI
 
+# Actions budget (#224, docs/ci.md, ADR 0051). A run costs what it starts, so:
+# - `verify` always runs, and is the one job every run reports. It runs lint, typecheck, test and
+#   build as steps of a single job (one checkout and one install instead of four). A pull request
+#   that changes only docs runs just a Prettier check of the changed files instead.
+# - `e2e`, `perf` and `docker` (the heavy jobs) need a green `verify` and the full scope, and skip
+#   draft pull requests. Marking a PR ready for review runs them; so does every later push to it.
+# - main always runs the full suite.
+
 on:
   push:
     branches: [main]
   pull_request:
+    # ready_for_review starts the heavy jobs when a draft is marked ready.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -17,45 +27,64 @@ env:
   DO_NOT_TRACK: '1'
 
 jobs:
-  # Each check is its own job so a failure is easy to spot. They share the
-  # setup steps through the composite action in .github/actions/setup.
-  lint:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
     steps:
+      # Depth 2: on a pull request the checkout is the merge commit, so HEAD^1..HEAD is the PR.
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-      - run: pnpm lint
+        with:
+          fetch-depth: 2
 
-  typecheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-      - run: pnpm typecheck
+      - name: Scope (full suite, or docs only)
+        id: scope
+        run: node tools/ci/src/ci-scope.mjs
 
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+        id: setup
+
+      - name: Docs only (Prettier check of the changed files)
+        if: steps.scope.outputs.full != 'true'
+        run: |
+          git diff --name-only -z --diff-filter=d HEAD^1 HEAD |
+            xargs -0 -r pnpm exec prettier --check --ignore-unknown --no-error-on-unmatched-pattern
+
       # Cross-engine tests (e.g. the seeded RNG) run code in a real Chromium.
-      - run: pnpm exec playwright install --with-deps chromium
+      - name: Install Chromium for the tests
+        id: chromium
+        if: steps.scope.outputs.full == 'true'
+        run: pnpm exec playwright install --with-deps chromium
+
+      # Each check below runs even if an earlier one failed (`!cancelled()`), so one push shows
+      # every failure, and each step's name says which check it is.
+      - name: lint
+        if: ${{ !cancelled() && steps.scope.outputs.full == 'true' && steps.setup.outcome == 'success' }}
+        run: pnpm lint
+
+      - name: typecheck
+        if: ${{ !cancelled() && steps.scope.outputs.full == 'true' && steps.setup.outcome == 'success' }}
+        run: pnpm typecheck
+
       # Two packages at a time (#205). Turbo's default runs up to 10 test tasks at once, and each
       # Vitest starts a worker per core: ~15 workers plus Chromium and child processes on this
       # 4-vCPU runner. Tests then ran 3–10× slower than alone and crossed their 5 s / 10 s
       # timeouts at random (scenery, prediction, context-loss). Timeouts are unchanged; each test
       # just gets the CPU it is written for. Costs ~10 s of wall time.
-      - run: pnpm test --concurrency=2
+      - name: test
+        if: ${{ !cancelled() && steps.scope.outputs.full == 'true' && steps.chromium.outcome == 'success' }}
+        run: pnpm test --concurrency=2
 
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-      - run: pnpm build
+      - name: build
+        if: ${{ !cancelled() && steps.scope.outputs.full == 'true' && steps.setup.outcome == 'success' }}
+        run: pnpm build
 
   # Multiplayer smoke test: the real server and client, driven by several browsers.
   e2e:
+    needs: verify
+    # The full scope, and not a draft pull request (ADR 0051).
+    if: needs.verify.outputs.full == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -115,6 +144,9 @@ jobs:
   # and snapshot size. CI renders on SwiftShader (a software GPU), so only counters that do not
   # depend on GPU speed are gated; frame times are never gated here.
   perf:
+    needs: verify
+    # The full scope, and not a draft pull request (ADR 0051).
+    if: needs.verify.outputs.full == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -133,6 +165,9 @@ jobs:
           if-no-files-found: ignore
 
   docker:
+    needs: verify
+    # The full scope, and not a draft pull request (ADR 0051).
+    if: needs.verify.outputs.full == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
