@@ -1,8 +1,9 @@
 import { GroundCoverType, TreeSpeciesType } from '@fch/content';
 import { createCarpet, TerrainQueries } from '@fch/worldgen';
-import type { BufferGeometry, InstancedMesh } from 'three';
+import type { BufferGeometry, InstancedMesh, Material } from 'three';
 import { describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
+import { OccluderFade } from '../src/engine/look/occluder-fade';
 import { createVegetationView, treeWithered } from '../src/scenes/flora/vegetation-view';
 import { buildCanopyShade } from '../src/scenes/forest/canopy-shade';
 import { buildForestTree } from '../src/scenes/forest/tree-models';
@@ -83,11 +84,20 @@ describe('vegetation view culling', () => {
     drawDistance: 180,
     carpet: createCarpet(queries, zones(), cover),
     carpetDistance: 24,
+    heightAt: (x, z) => queries.heightAt(x, z),
   });
   const count = (name: string) =>
     view.root.children
       .filter((m) => m.name === name)
       .reduce((a, m) => a + (m as InstancedMesh).count, 0);
+
+  it("keeps the shade under trees on the figures' contact-shadow program (Low allows 40)", () => {
+    const feet = view.root.children.find((m) => m.name === 'tree-feet') as InstancedMesh;
+    const shade = feet.material as Material;
+    const key = shade.customProgramCacheKey();
+    new OccluderFade().applyTo(view.root);
+    expect(shade.customProgramCacheKey()).toBe(key);
+  });
 
   it('draws only what the camera faces, and refills when it turns', () => {
     const at = { x: 60, z: 10 };

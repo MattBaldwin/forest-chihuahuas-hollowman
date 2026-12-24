@@ -47,7 +47,7 @@ const swayChunk = (leaves: boolean) => /* glsl */ `#include <begin_vertex>
         ? `// No two plants are quite the same green.
     vec3 fchVary = fract( sin( vec3( dot( fchAt, vec2( 12.9, 78.2 ) ), dot( fchAt, vec2( 39.3, 11.1 ) ),
       dot( fchAt, vec2( 73.1, 52.2 ) ) ) ) * 4375.85 ) - 0.5;
-    vColor.rgb *= ( 1.0 + 0.3 * fchVary.x ) * vec3( 0.92 + 0.5 * fchVary.y, 0.9, 1.0 + 0.5 * fchVary.z );
+    vColor.rgb *= ( 1.0 + 0.16 * fchVary.x ) * vec3( 0.95 + 0.24 * fchVary.y, 0.87, 1.0 + 0.4 * fchVary.z );
     transformed += fchSway.y * fchGust * min( position.y * 3.0, 1.0 ) * vec3(
       sin( fchWind * 2.9 + position.y * 31.0 + fchPhase * 5.0 ),
       sin( fchWind * 3.7 + position.x * 37.0 + fchPhase * 3.0 ),
@@ -225,7 +225,7 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
     });
   }
   const leaves = {
-    canopy: leafMaterial('forest-canopy', maps?.canopy ?? null, TREE_SWAY, wind, 1),
+    canopy: leafMaterial('forest-canopy', maps?.canopy ?? null, TREE_SWAY, wind, 1.2),
     needles: leafMaterial('forest-needles', maps?.needles ?? null, TREE_SWAY, wind, 0.55),
     undergrowth: leafMaterial(
       'forest-undergrowth',
@@ -313,6 +313,8 @@ export function createForestFloor(maps: ForestMaps, simple = false): MeshLambert
         fchWeights /= max( fchWeights.x + fchWeights.y + fchWeights.z, 1e-4 );
         // The living floor: moss and small leaves, greener than the autumn scan.
         fchA *= vec3( 0.7, 1.0, 0.5 );
+        // Late summer: this year's fallen leaves are few, last year's have lost their orange.
+        fchB *= vec3( 0.8, 0.94, 0.95 );
         vec3 fchCol = fchA * fchWeights.x + fchB * fchWeights.y + fchC * fchWeights.z;
         // Bare ground keeps the scan's detail under the terrain's own colour.
         float fchDetail = 0.45 + 1.5 * sqrt( dot( fchCol, fchL ) );

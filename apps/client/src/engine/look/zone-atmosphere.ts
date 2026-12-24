@@ -97,6 +97,21 @@ function mixRgbInto(a: Rgb, b: Rgb, t: number, out: Rgb): void {
   out.b = lerp(a.b, b.b, t);
 }
 
+function mixDayInto(a: DaySample, b: DaySample, t: number, out: DaySample): void {
+  // Field by field: writing through computed keys makes V8 box every number, every frame.
+  // On its own for the same reason: inside `mixSampleInto` it is too big for V8 to inline `lerp`.
+  out.hazeDistance = lerp(a.hazeDistance, b.hazeDistance, t);
+  out.fog = lerp(a.fog, b.fog, t);
+  out.sun = lerp(a.sun, b.sun, t);
+  out.sky = lerp(a.sky, b.sky, t);
+  out.cloudCover = lerp(a.cloudCover, b.cloudCover, t);
+  out.shade = lerp(a.shade, b.shade, t);
+  out.saturation = lerp(a.saturation, b.saturation, t);
+  out.shafts = lerp(a.shafts, b.shafts, t);
+  mixRgbInto(a.haze, b.haze, t, out.haze);
+  mixRgbInto(a.sunColor, b.sunColor, t, out.sunColor);
+}
+
 /** Blend `a` towards `b` into `out` (which may be `a`). */
 function mixSampleInto(a: AirSample, b: AirSample, t: number, out: AirSample): AirSample {
   out.fogColor.r = lerp(a.fogColor.r, b.fogColor.r, t);
@@ -107,17 +122,7 @@ function mixSampleInto(a: AirSample, b: AirSample, t: number, out: AirSample): A
   out.fogBrightness = lerp(a.fogBrightness, b.fogBrightness, t);
   out.cloudCover = lerp(a.cloudCover, b.cloudCover, t);
   out.moonlight = lerp(a.moonlight, b.moonlight, t);
-  // Field by field: writing through computed keys makes V8 box every number, every frame.
-  out.day.hazeDistance = lerp(a.day.hazeDistance, b.day.hazeDistance, t);
-  out.day.fog = lerp(a.day.fog, b.day.fog, t);
-  out.day.sun = lerp(a.day.sun, b.day.sun, t);
-  out.day.sky = lerp(a.day.sky, b.day.sky, t);
-  out.day.cloudCover = lerp(a.day.cloudCover, b.day.cloudCover, t);
-  out.day.shade = lerp(a.day.shade, b.day.shade, t);
-  out.day.saturation = lerp(a.day.saturation, b.day.saturation, t);
-  out.day.shafts = lerp(a.day.shafts, b.day.shafts, t);
-  mixRgbInto(a.day.haze, b.day.haze, t, out.day.haze);
-  mixRgbInto(a.day.sunColor, b.day.sunColor, t, out.day.sunColor);
+  mixDayInto(a.day, b.day, t, out.day);
   return out;
 }
 
@@ -307,6 +312,33 @@ export function moonShadowStrength(distanceFromFire: number, fireRadius: number)
   return lerp(0.3, 1, smooth(t));
 }
 
+/** The daytime half of `resolveLook`: haze, sun and canopy shade, and the zone's own colour. */
+function resolveDay(base: LookSettings, day: DaySample, d: number, out: LookSettings): void {
+  out.day.haze.r = day.haze.r;
+  out.day.haze.g = day.haze.g;
+  out.day.haze.b = day.haze.b;
+  out.day.hazeDistance = day.hazeDistance;
+  out.day.sunColor.r = day.sunColor.r;
+  out.day.sunColor.g = day.sunColor.g;
+  out.day.sunColor.b = day.sunColor.b;
+  out.day.sunGlow = base.day.sunGlow * day.sun;
+  out.day.shade = day.shade;
+  out.day.shafts = day.shafts * d;
+  // The night's cold, desaturated grade gives way to the zone's own colour.
+  const g = Math.round(d * GRADE_STEPS) / GRADE_STEPS;
+  const grade = out.post.grade;
+  const from = base.post.grade;
+  grade.saturation = Math.round(lerp(from.saturation, day.saturation, g) * 50) / 50;
+  if (g === 0) grade.saturation = from.saturation;
+  grade.contrast = lerp(from.contrast, DAY_CONTRAST, g);
+  grade.shadowTint.r = from.shadowTint.r * (1 - g);
+  grade.highlightTint.r = lerp(from.highlightTint.r, 1, g);
+  grade.shadowTint.g = from.shadowTint.g * (1 - g);
+  grade.highlightTint.g = lerp(from.highlightTint.g, 1, g);
+  grade.shadowTint.b = from.shadowTint.b * (1 - g);
+  grade.highlightTint.b = lerp(from.highlightTint.b, 1, g);
+}
+
 /**
  * Write the look for this frame into `out`: `base` (the signed-off look-dev values), with fog,
  * cloud and moonlight from the zone air, and sky glow and light from the time of night.
@@ -348,28 +380,6 @@ export function resolveLook(
   out.flashlight.beam = base.flashlight.beam * torch;
   out.sky.moonBrightness = base.sky.moonBrightness * (1 - phase.daylight);
   out.sky.daylight = phase.daylight;
-  out.day.haze.r = day.haze.r;
-  out.day.haze.g = day.haze.g;
-  out.day.haze.b = day.haze.b;
-  out.day.hazeDistance = day.hazeDistance;
-  out.day.sunColor.r = day.sunColor.r;
-  out.day.sunColor.g = day.sunColor.g;
-  out.day.sunColor.b = day.sunColor.b;
-  out.day.sunGlow = base.day.sunGlow * day.sun;
-  out.day.shade = day.shade;
-  out.day.shafts = day.shafts * d;
-  // The night's cold, desaturated grade gives way to the zone's own colour.
-  const g = Math.round(d * GRADE_STEPS) / GRADE_STEPS;
-  const grade = out.post.grade;
-  const from = base.post.grade;
-  grade.saturation = Math.round(lerp(from.saturation, day.saturation, g) * 50) / 50;
-  if (g === 0) grade.saturation = from.saturation;
-  grade.contrast = lerp(from.contrast, DAY_CONTRAST, g);
-  grade.shadowTint.r = from.shadowTint.r * (1 - g);
-  grade.highlightTint.r = lerp(from.highlightTint.r, 1, g);
-  grade.shadowTint.g = from.shadowTint.g * (1 - g);
-  grade.highlightTint.g = lerp(from.highlightTint.g, 1, g);
-  grade.shadowTint.b = from.shadowTint.b * (1 - g);
-  grade.highlightTint.b = lerp(from.highlightTint.b, 1, g);
+  resolveDay(base, day, d, out);
   return out;
 }

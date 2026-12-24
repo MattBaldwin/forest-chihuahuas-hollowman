@@ -432,7 +432,11 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
   const treeBuckets = new Buckets(treeCols);
   // Where a trunk meets the ground: a soft shade, laid along the slope, under every near tree.
   const heightAt = opts.heightAt;
-  const feet = heightAt ? new LodLayer([footPlane()], [contactBlobMaterial()], 'tree-feet') : null;
+  // Shade on the ground is below everything the occluder fade cuts: opting out keeps it on the
+  // figures' contact-shadow program instead of compiling a second one (Low allows 40).
+  const footShade = contactBlobMaterial();
+  footShade.userData.occluderFade = false;
+  const feet = heightAt ? new LodLayer([footPlane()], [footShade], 'tree-feet') : null;
   if (feet) {
     const m = feet.meshes[0]!;
     // The strength, as an instance colour like the characters' own blobs (one shader program).
