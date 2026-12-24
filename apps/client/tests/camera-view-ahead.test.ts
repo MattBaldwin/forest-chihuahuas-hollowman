@@ -26,7 +26,7 @@ beforeAll(async () => {
   await initSim();
 });
 
-const POSES = 500;
+const POSES = 3000;
 const NEAR = 3;
 const GRID = 7;
 
