@@ -33,7 +33,15 @@ export function GameHud() {
   const touch = useInputMode() === 'TOUCH' || coarse;
   useInventoryKey();
   return (
-    <div data-testid="game-hud" style={{ position: 'absolute', inset: 0 }}>
+    <div
+      data-testid="game-hud"
+      // The touch XP bar sits under the game code at the top left (#254).
+      style={{
+        position: 'absolute',
+        inset: 0,
+        ['--hud-code-height' as string]: code ? '76px' : '0px',
+      }}
+    >
       {/* First, so the rest of the HUD sits above it (#219). */}
       <TouchControls />
       <div

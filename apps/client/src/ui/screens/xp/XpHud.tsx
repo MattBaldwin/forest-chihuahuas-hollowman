@@ -1,6 +1,7 @@
 import { levelProgress, type ProgressionState } from '@fch/protocol';
 import { useEffect, useMemo, useState } from 'react';
 import { gameContent } from '../../../content';
+import { useInputMode } from '../../../input/touch/input-mode';
 import { useGameState, type XpGainView } from '../../../state/game-store';
 import { useViewState } from '../../../state/view-store';
 import styles from './XpHud.module.css';
@@ -20,8 +21,11 @@ export function XpHud() {
   const gain = useGameState((s) => s.lastXpGain);
   const inventoryOpen = useViewState((s) => s.inventoryOpen);
   const awake = useAwake(gain?.seq ?? 0);
+  const touch = useInputMode() === 'TOUCH';
   if (!progression) return null;
-  return <XpHudView progression={progression} gain={gain} shown={awake || inventoryOpen} />;
+  return (
+    <XpHudView progression={progression} gain={gain} shown={awake || inventoryOpen} touch={touch} />
+  );
 }
 
 export interface XpHudViewProps {
@@ -30,10 +34,15 @@ export interface XpHudViewProps {
   gain: XpGainView | null;
   /** Whether the bar (and the award note) shows, or has faded out. */
   shown: boolean;
+  /**
+   * The touch controls are up (#254): the bar moves to the top left, so the bottom of the screen
+   * is the stick's and the buttons' alone.
+   */
+  touch?: boolean;
 }
 
 /** The XP HUD from its inputs (the store-free part, for tests and captures). */
-export function XpHudView({ progression, gain, shown }: XpHudViewProps) {
+export function XpHudView({ progression, gain, shown, touch = false }: XpHudViewProps) {
   const fill = levelProgress(progression);
   return (
     <>
@@ -42,6 +51,7 @@ export function XpHudView({ progression, gain, shown }: XpHudViewProps) {
         data-testid="xp-bar"
         data-level={progression.level}
         data-shown={shown ? 'true' : 'false'}
+        data-touch={touch ? 'true' : 'false'}
         aria-label={`Level ${progression.level}, ${xpDetail(progression)}`}
         title={xpDetail(progression)}
         role="group"

@@ -180,6 +180,11 @@ Recorded with this page (#156); #159 cleared the snapshot entry (ADR 0027):
 | ------------------------------ | -------- | ------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | Medium GPU memory (every view) | 319.5 MB | 256 MB | #160  | Two full-resolution 4× MSAA half-float targets with depth (≈ 199 MB): the post composer's output buffer is multisampled like its input |
 
+#268 corrected the meter, which had counted compressed textures at 4 bytes per texel (BC7, ASTC 4×4
+and ETC2 RGBA8 take 1). Main read 16.2 MB too high on every preset. The Medium caps were lowered by
+the same 17,038,884 bytes (351.4 → 335.2 MB), so the headroom stayed the same. The tables here were
+recorded before that.
+
 ## Baseline
 
 Measured on `main` @ 37dee7b (after #168) plus the load and bundle work of #161 by `pnpm perf:check --write-baseline`, stored

@@ -18,9 +18,11 @@ const IOS_WEBGL = new URL('../../../tests/e2e/support/ios-webgl.ts', import.meta
 const { IOS_FLOAT_FILTERING_SCRIPT } = (await import(IOS_WEBGL)) as {
   IOS_FLOAT_FILTERING_SCRIPT: string;
 };
-const out = resolve(process.argv[2] ?? 'owner-view-shots');
-const base = process.argv[3] ?? 'http://localhost:5373';
-const only = process.argv[4];
+// `pnpm … owner-view:shots -- <out>` passes the `--` separator through: skip it.
+const args = process.argv.slice(2).filter((a) => a !== '--');
+const out = resolve(args[0] ?? 'owner-view-shots');
+const base = args[1] ?? 'http://localhost:5373';
+const only = args[2];
 await mkdir(out, { recursive: true });
 
 const IPHONE_UA =
@@ -120,9 +122,10 @@ for (const [device, options] of Object.entries(DEVICES)) {
     const tag = `${device}-${phase.toLowerCase()}`;
     // 1. Spawn, untouched: exactly what the owner sees first.
     await shoot(page, `${tag}-01-spawn`);
-    // 2. Flashlight on (held-item arm, grip and beam).
+    // 2. Flashlight off, then on again: a game starts with it on, and every later shot needs it.
     await tap(page, 'Light');
-    await shoot(page, `${tag}-02-flashlight`);
+    await shoot(page, `${tag}-02-light-off`);
+    await tap(page, 'Light');
     // 3. Running away from the camera, stick fully forward (gait, back view, forest ahead).
     let release = await stick(page, 0, -1);
     await shoot(page, `${tag}-03-running`, 3000);
