@@ -6,12 +6,23 @@ import { acceptContentWarning } from '../support/players';
  * #198: the other figures stand on the ground. A test bot cycling through walk, sprint, idle and
  * crouch once hovered a folded crouch half a metre up. Every grounded figure's lowest sole, as
  * drawn, stays within a few centimetres of the terrain under it.
+ *
+ * #253: a run (and a jog) has a flight phase, both feet off the ground mid-stride by design
+ * (ADR 0053), the lower sole up to 19 cm up. A frame drawn in flight is skipped: the figure's
+ * own gait cycle reports it (`planted` false). Every frame with a foot planted is still held to
+ * the limit, so a runner who never comes down to the ground fails as before. Poses without a
+ * gait cycle (idle, crouch) are planted in every frame. The mode is the one the figure was drawn
+ * with, so a figure still drawn mid-fall does not count as walking.
  */
 
 interface Figure {
   local: boolean;
+  /** The movement mode the figure was drawn with. */
   mode: string | null;
+  /** The lowest sole's height above the ground (metres). */
   clearance: number | null;
+  /** Whether the figure's gait cycle has a foot planted (false in a run's flight). */
+  planted: boolean | null;
 }
 
 test.beforeEach(() => resetDiagnostics());
@@ -43,7 +54,7 @@ test('single player: every grounded figure, crouching too, stands on the ground'
         for (const f of await figures()) {
           if (f.local || f.mode === null || f.clearance === null || Number.isNaN(f.clearance))
             continue;
-          if (f.mode === 'AIRBORNE') continue;
+          if (f.mode === 'AIRBORNE' || f.planted === false) continue;
           worst[f.mode] = Math.max(worst[f.mode] ?? 0, Math.abs(f.clearance));
         }
         return Object.keys(worst).sort();
