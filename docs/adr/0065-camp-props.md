@@ -26,10 +26,16 @@ The static colliders the sim, server, client prediction and camera share all com
 3. **The props:**
    - **Fire ring:** r 0.9 m, 0.5 m tall, so it can't be stepped onto (autostep is 0.35 m).
    - **Lantern post:** r 0.28 m, measured at its foot, and 3.1 m tall. It moves from (1.5, −1.5) to
-     (−2.3, −2.3): one spawn slot was 0.34 m from it, and front right of the first spawn it filled
-     the opening view and caught the flashlight. It is turned so the arm reaches toward the
-     fire. Its light now hangs at the lantern on the arm; before, the light sat in the air beside the
-     post.
+     (3.8, −5). At (1.5, −1.5) one spawn slot was 0.34 m from it, and the first player's
+     flashlight burned a hot spot on its foot. Five other spots were tried with night spawn
+     captures in both orientations (`docs/screenshots/camp-props-280/`). Portrait shows only
+     about ±23° from the view's centre, so the post has to stand well ahead and a little to one
+     side. At (3.8, −5) it is 5.3 m from the first spawn, right of the player and clear of the
+     touch HUD in both orientations. Its arm points right, turned about 20° toward that view
+     (yaw −0.55), so the lantern lights the post's visible side. Its light now hangs at the
+     lantern on the arm; before, the light sat in the air beside the post. The lantern style
+     goes from 4 to 40 cd: at 4–25 cd, seen through the night fog about 10 m away, it lit no
+     pool on the ground. It still uses one pooled point light, with no new light or shader.
    - **Stash crate** (#38, from #295): r 0.5 m (the stash's reach radius), 0.42 m tall, so it is
      walked round, not stepped onto. Its prop has `role: 'STASH'`: the sim's stash stands where
      that prop does, on the terrain under it, and the client draws the crate from the same prop.

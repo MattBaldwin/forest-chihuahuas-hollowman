@@ -58,12 +58,14 @@ export interface PointStyle {
 
 /**
  * Torch and lantern looks (agent's choice): a torch is a smaller, more restless fire; a lantern is
- * steady, warmer-white and short-reaching. Their gameplay radius comes from the sim later (#32);
+ * steady, warmer-white and short-reaching. The lantern is bright for its size (40 cd, nearly twice
+ * the fire): it hangs 2.2 m up and is seen ~10 m off through the night fog, and at 4–25 cd its
+ * pool on the ground never showed at all (#280's captures). Their gameplay radius comes from the sim later (#32);
  * `radius` here is only the default when a source is attached without one.
  */
 export const POINT_STYLES: Readonly<Record<Exclude<PointKind, 'FIRE'>, PointStyle>> = {
   TORCH: { kelvin: 1800, intensity: 9, radius: 8, flicker: 1.4, shadows: true },
-  LANTERN: { kelvin: 2300, intensity: 4, radius: 4, flicker: 0.35, shadows: true },
+  LANTERN: { kelvin: 2300, intensity: 40, radius: 4, flicker: 0.35, shadows: true },
 };
 
 /** How far a point light's cut-off sits beyond its radius (the fire's signed-off 2.2). */
