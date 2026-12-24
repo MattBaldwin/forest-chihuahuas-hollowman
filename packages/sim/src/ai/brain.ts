@@ -1,0 +1,165 @@
+import type { EnemyDef } from '@fch/content';
+import type { Rng } from '@fch/shared';
+import type { AiConfig } from './config';
+import type { PathPoint } from './nav/path';
+
+/** The states an enemy can be in (#44). */
+export const AI_STATES = [
+  'IDLE',
+  'PATROL',
+  'INVESTIGATE',
+  'CHASE',
+  'ATTACK',
+  'FLEE',
+  'STUNNED',
+] as const;
+export type AiStateName = (typeof AI_STATES)[number];
+
+/** How fast it wants to go. */
+export type Pace = 'STOP' | 'WALK' | 'RUN';
+
+/** One enemy's mind: everything the AI keeps about it between ticks. */
+export interface Brain {
+  readonly eid: number;
+  readonly def: EnemyDef;
+  /** Where it spawned: patrols circle it, the leash measures from it. */
+  readonly home: PathPoint;
+  state: AiStateName;
+  /** Tick the current state began. */
+  enteredAt: number;
+  /** Tick a timed state (idle pause, search, stun) ends. */
+  until: number;
+
+  /** The target it is after, or null. */
+  target: number | null;
+  /** Where the target (or a noise worth a look) was last known, and when. */
+  lastKnown: PathPoint | null;
+  lastKnownAt: number;
+  /** Tick the target was last seen (not just heard). */
+  seenAt: number;
+  /** Awareness of each noticed fighter, 0–1. */
+  readonly awareness: Map<number, number>;
+  /** Noises after this one (`NoiseField.latest` when it last listened) are still unheard. */
+  heardUpTo: number;
+
+  /** Where it is going and how fast. */
+  goal: PathPoint | null;
+  pace: Pace;
+  /** Waypoints to the goal (empty: straight there). */
+  path: PathPoint[];
+  /** The goal the path was found for, and when. */
+  pathGoal: PathPoint | null;
+  pathAt: number;
+  /** Waiting for a path search. */
+  pathQueued: boolean;
+  /** The goal cannot be reached (light it avoids, or no way): states choose something else. */
+  blocked: boolean;
+  /** Stuck check: where it was, and when. */
+  stuckAt: PathPoint;
+  stuckSince: number;
+
+  /** Where to face when it is not walking (a target, a noise); null: face the way it walks. */
+  face: PathPoint | null;
+  /** Buttons to hold this tick (attacks: one tick). */
+  buttons: number;
+  /** Earliest tick for its next attack. */
+  attackReadyAt: number;
+  /** Whether it was in an attack last tick (its end starts the cooldown). */
+  attacking: boolean;
+  /** Earliest tick light may stun it again. */
+  stunReadyAt: number;
+  /** Light from sources at it, 0–1 (last perception). */
+  lit: number;
+  /** A player is looking at it (the stalker rule freezes it). */
+  watched: boolean;
+  /** What it flees from: a threat's position, or the light's brightest side. */
+  fleeFrom: PathPoint | null;
+}
+
+/** What a state may read and do (`runtime.ts` builds it each tick). */
+export interface AiView {
+  readonly tick: number;
+  readonly config: AiConfig;
+  readonly rng: Rng;
+  /** Ticks in `seconds`. */
+  ticks(seconds: number): number;
+  /** Where an entity stands (feet), or null if it is gone. */
+  position(eid: number): { x: number; y: number; z: number } | null;
+  /** Whether it may still be chased (#42's downed rules decide, through `isTargetable`). */
+  targetable(eid: number): boolean;
+  /** Its health as a share of its maximum. */
+  healthShare(eid: number): number;
+  /** From `a`'s centre to `b`'s body (its hit capsule), metres; 0 when inside it. */
+  toBody(a: number, b: number): number;
+  /** How close a target's body must be for this enemy to swing at it (its weapon and content). */
+  attackReach(b: Brain): number;
+  /** A random walkable point within `radius` of `around` for this enemy, or null. */
+  walkablePointNear(b: Brain, around: PathPoint, radius: number): PathPoint | null;
+  /** Whether the fighter is free to start an attack (not attacking, staggered or down). */
+  free(eid: number): boolean;
+}
+
+/** A state of the machine: what it does each tick, and what it turns into. */
+export interface AiState {
+  readonly name: AiStateName;
+  /** Called on entering the state. */
+  enter?(b: Brain, v: AiView): void;
+  /** Called every tick in the state (after perception); returns the next state, if any. */
+  tick(b: Brain, v: AiView): AiStateName | undefined;
+}
+
+/**
+ * Point the enemy at a goal. A goal within half a metre of the last one is the same goal (a chase
+ * updates it every tick): it keeps its path and whether it was found blocked. The steering
+ * refreshes the path once the goal has drifted further (`runtime.ts`).
+ */
+export function goTo(b: Brain, goal: PathPoint | null, pace: Pace): void {
+  const same = goal && b.goal && Math.hypot(goal.x - b.goal.x, goal.z - b.goal.z) < 0.5;
+  if (!same) b.blocked = false;
+  b.goal = goal;
+  b.pace = goal ? pace : 'STOP';
+  if (!goal) {
+    b.path = [];
+    b.pathGoal = null;
+  }
+}
+
+/** Whether it stands within the arrive distance of its goal (or has none). */
+export function arrived(b: Brain, v: AiView): boolean {
+  const p = v.position(b.eid);
+  if (!p || !b.goal) return true;
+  return Math.hypot(p.x - b.goal.x, p.z - b.goal.z) <= v.config.arriveDistance;
+}
+
+/** The fighter it is most aware of, with that awareness, ignoring ones it may not chase. */
+export function mostAware(b: Brain, v: AiView): { eid: number; awareness: number } | null {
+  let best: { eid: number; awareness: number } | null = null;
+  for (const [eid, a] of b.awareness) {
+    if (!v.targetable(eid)) continue;
+    if (!best || a > best.awareness || (a === best.awareness && eid < best.eid)) {
+      best = { eid, awareness: a };
+    }
+  }
+  return best;
+}
+
+/**
+ * The calm states' shared check: what has its attention now. A hunter alert to someone gives
+ * chase; anything it is suspicious of, it goes to look at.
+ */
+export function noticed(b: Brain, v: AiView): AiStateName | undefined {
+  const top = mostAware(b, v);
+  if (top && top.awareness >= v.config.alertAwareness && b.def.ai.temperament === 'HUNTER') {
+    b.target = top.eid;
+    return 'CHASE';
+  }
+  if (top && top.awareness >= v.config.suspiciousAwareness) {
+    b.target = top.eid;
+    return 'INVESTIGATE';
+  }
+  if (b.lastKnown && v.tick - b.lastKnownAt <= v.ticks(b.def.perception.memorySeconds)) {
+    // A noise with no maker (a lure) is worth a look too.
+    if (b.target === null) return 'INVESTIGATE';
+  }
+  return undefined;
+}

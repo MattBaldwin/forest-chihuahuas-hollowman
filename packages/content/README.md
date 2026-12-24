@@ -175,8 +175,27 @@ grouped `dialogue` and a `model`.
   gully, ridge and outcrop sizes. The collection rule keeps rings contiguous from the camp,
   difficulty rising, loot never dropping, and every feature type weighted in every ring. Shallow
   water must stay below 0.9 m and deep water above it (`DEEP_WATER_DEPTH` in `@fch/worldgen`).
-- `enemy-table`: weighted `entries` of `enemy` refs. The zone tables start empty; each enemy
-  issue adds its entries.
+- `enemy-table`: weighted `entries` of `enemy` refs, each optionally limited to some `phases`
+  (every phase if absent). The zone tables start empty; each enemy issue adds its entries, and the
+  sim's spawner (#44) picks from the tables of the zone a spawn lands in.
+- `enemy` (#44): one enemy kind, everything the AI framework needs, with no code per enemy:
+  - `name`, `model`, `faction` (`HOLLOW` by default), `healthMax`, `staminaMax`, `stats`, `armor`,
+    `resist` and an optional `moveset` (unarmed if absent), like any fighter;
+  - its `body` capsule (`radius`, `height`), `walkSpeed`/`runSpeed` and an `xpTier` (1–10);
+  - `goreProfile` (fallback profile if absent);
+  - `perception`: sight range and half-angle, a near-sense radius, how far it sees in the dark
+    (`darkSightFactor`), hearing, and how fast awareness rises, decays and is remembered;
+  - `ai`: `temperament` (`HUNTER` chases what it is sure of, `WARY` only goes to look),
+    `patrolRadius` and `leashRadius` round its home, `fleeBelowHealth`, an optional
+    `attackRange` (its weapon's reach if absent), `heavyAttackShare`, `attackCooldownMs`,
+    `movesOnlyWhenUnseen` (a stalker) and `maxWadeDepth`;
+  - `light`: `NONE`, `AVOID` (never steps into source light over `threshold`, and flees it),
+    `STUNNED_BY` (held for `stunMs`, then immune for `cooldownMs`) or `VULNERABLE_ONLY_IN` (takes
+    no damage outside light).
+
+  `loot` names a `loot-table` (its ID is checked for form and type until #37 adds the type);
+  `xpTier` is the hook for kill XP. Rules: `runSpeed` ≥ `walkSpeed` and `leashRadius` >
+  `patrolRadius`.
 
 ## Vegetation, points of interest and landmarks
 

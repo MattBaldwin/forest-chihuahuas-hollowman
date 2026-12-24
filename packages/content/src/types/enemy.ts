@@ -1,0 +1,175 @@
+import { DAMAGE_TYPES } from '@fch/protocol';
+import { z } from 'zod';
+import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
+import { AssetRef, CONTENT_ID_PATTERN, LocalizableText, contentTypeOf } from '../schema/primitives';
+import { ref } from '../schema/refs';
+import { ItemStat } from './item';
+
+/*
+ * Enemies (#44, bible → Minions): a creature's fighting numbers, how it thinks, what it notices and
+ * how it answers light. The sim's AI framework runs every enemy from these fields alone: no system
+ * branches on an enemy's id, so a new creature is a new file here plus its model.
+ *
+ * Distances are metres, times milliseconds or seconds as named, angles degrees.
+ */
+
+/**
+ * How an enemy answers light (bible → Campfire rule, "Light and fire are weapons"). The level is
+ * the light from sources (fires, lanterns, flashlights) at the enemy, 0–1; daylight never counts,
+ * so a creature that avoids light still walks the forest by day.
+ *
+ * - `NONE`: light changes nothing.
+ * - `AVOID`: never steps where the level reaches `threshold`, and backs out of light it is caught
+ *   in. The campfire rule is this response against the fire's light.
+ * - `STUNNED_BY`: light at or over `threshold` stuns it for `stunMs`, then it cannot be stunned
+ *   again for `cooldownMs`.
+ * - `VULNERABLE_ONLY_IN`: blows do no damage unless the level reaches `threshold`.
+ */
+export const LIGHT_RESPONSES = ['NONE', 'AVOID', 'STUNNED_BY', 'VULNERABLE_ONLY_IN'] as const;
+export type LightResponseKind = (typeof LIGHT_RESPONSES)[number];
+
+const Threshold = z.number().min(0).max(1);
+
+export const LightResponse = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('NONE') }),
+  z.object({ kind: z.literal('AVOID'), threshold: Threshold.default(0.25) }),
+  z.object({
+    kind: z.literal('STUNNED_BY'),
+    threshold: Threshold.default(0.5),
+    stunMs: z.number().int().min(50).max(20_000),
+    cooldownMs: z.number().int().min(0).max(60_000).default(4000),
+  }),
+  z.object({ kind: z.literal('VULNERABLE_ONLY_IN'), threshold: Threshold.default(0.25) }),
+]);
+export type LightResponse = z.infer<typeof LightResponse>;
+
+/** What an enemy notices (#44). Agent's choice defaults; each creature tunes its own. */
+export const Perception = z.object({
+  /** How far it sees a fully lit target. */
+  sightRange: z.number().positive().max(200).default(25),
+  /** Half the width of its view, degrees (90: everything in front). */
+  sightHalfAngleDegrees: z.number().min(1).max(180).default(60),
+  /** Within this distance it notices a target in any direction, seen or not (a sense of presence). */
+  nearSenseRadius: z.number().min(0).max(20).default(2),
+  /**
+   * Sight range against a target in darkness, as a share of `sightRange`. The range grows with
+   * the light at the target to the full range at level 1, so a lit flashlight gives a player away.
+   */
+  darkSightFactor: z.number().min(0).max(1).default(0.35),
+  /** Noises heard up to their own radius times this (1: as loud as the noise says). */
+  hearing: z.number().min(0).max(4).default(1),
+  /** Awareness gained per second while a target is plainly seen (0–1 scale). */
+  awarenessRise: z.number().positive().max(20).default(1.5),
+  /** Awareness lost per second with nothing to go on. */
+  awarenessDecay: z.number().positive().max(20).default(0.25),
+  /** How long it keeps going to a target's last known place after losing it, seconds. */
+  memorySeconds: z.number().min(0).max(120).default(8),
+});
+export type Perception = z.infer<typeof Perception>;
+
+/**
+ * How an enemy behaves (#44): the parameters every AI state reads. Agent's choice defaults.
+ *
+ * `movesOnlyWhenUnseen` is the stalker rule (Bark Skins, Snot Meat: bible → Minions): it freezes
+ * while any player looks at it.
+ */
+export const EnemyAi = z.object({
+  /** `HUNTER` chases what it notices; `WARY` only investigates and keeps its distance. */
+  temperament: z.enum(['HUNTER', 'WARY']).default('HUNTER'),
+  /** Wanders this far from where it spawned when nothing has its attention (0: stands guard). */
+  patrolRadius: z.number().min(0).max(100).default(10),
+  /** Gives up a chase and goes home past this distance from home. */
+  leashRadius: z.number().positive().max(300).default(45),
+  /** Flees once its health falls to this share of its maximum (0: never). */
+  fleeBelowHealth: z.number().min(0).max(1).default(0),
+  /**
+   * Attacks when the target's body is this close to its centre. Never further than its weapon
+   * reaches (the REACH stat plus the moveset's hit radius); absent: as far as the weapon reaches.
+   */
+  attackRange: z.number().positive().max(10).optional(),
+  /** Share of attacks that are heavy (the rest are light). */
+  heavyAttackShare: z.number().min(0).max(1).default(0.25),
+  /** Pause between attacks, ms, after one ends. */
+  attackCooldownMs: z.number().int().min(0).max(10_000).default(600),
+  /** Freezes while any player looks at it (the stalker rule). */
+  movesOnlyWhenUnseen: z.boolean().default(false),
+  /** Deepest water it wades into, metres (0: keeps out of water). */
+  maxWadeDepth: z.number().min(0).max(5).default(0.5),
+});
+export type EnemyAi = z.infer<typeof EnemyAi>;
+
+const EnemyType = defineContentType(
+  'enemy',
+  z.object({
+    name: LocalizableText,
+    /** Its model (rigged GLB under assets). */
+    model: AssetRef,
+    /** Fighters on different factions are hostile; players are `PLAYERS`. */
+    faction: z.string().min(1).default('HOLLOW'),
+    healthMax: z.number().positive().max(100_000),
+    /** Stamina pool for blocks and dodges; the movement config's if absent. */
+    staminaMax: z.number().positive().max(1000).optional(),
+    /** Weapon and body numbers (item stat names); anything absent is the unarmed base. */
+    stats: z.partialRecord(ItemStat, z.number().finite()).default({}),
+    /** How it attacks; the configured unarmed moveset if absent. */
+    moveset: ref('moveset').optional(),
+    /** Flat physical damage reduction. */
+    armor: z.number().min(0).max(1000).default(0),
+    /** Share of each damage type ignored (1 = immune, negative = weak). */
+    resist: z.partialRecord(z.enum(DAMAGE_TYPES), z.number().min(-4).max(1)).default({}),
+    /** Its body: the hit capsule, and the collision capsule it walks with. */
+    body: z
+      .object({
+        radius: z.number().min(0.1).max(3).default(0.35),
+        height: z.number().min(0.3).max(8).default(1.8),
+      })
+      .prefault({}),
+    walkSpeed: z.number().positive().max(15).default(1.6),
+    runSpeed: z.number().positive().max(20).default(4.2),
+    /** Tier for kill XP (#43; 1 = easiest). */
+    xpTier: z.number().int().min(1).max(10),
+    /** How violence shows on it (#40); the fallback profile if absent. */
+    goreProfile: ref('gore-profile').optional(),
+    /**
+     * What it drops (#37). The `loot-table` type arrives with #37: until then the ID is checked for
+     * its form and type only, and #37 makes this a full `ref('loot-table')`.
+     */
+    loot: z
+      .string()
+      .refine((id) => CONTENT_ID_PATTERN.test(id) && contentTypeOf(id) === 'loot-table', {
+        message: 'loot must be a "loot-table" content ID',
+      })
+      .optional(),
+    ai: EnemyAi.prefault({}),
+    perception: Perception.prefault({}),
+    light: LightResponse.default({ kind: 'NONE' }),
+  }),
+  { check: checkEnemies },
+);
+export default EnemyType;
+export type EnemyDef = ContentOf<typeof EnemyType>;
+
+type EnemyFields = {
+  id: string;
+  walkSpeed: number;
+  runSpeed: number;
+  ai: { patrolRadius: number; leashRadius: number };
+};
+
+/** A run is no slower than a walk, and the leash reaches past the patrol. */
+export function checkEnemies(defs: readonly EnemyFields[]): RuleViolation[] {
+  const out: RuleViolation[] = [];
+  for (const def of defs) {
+    if (def.runSpeed < def.walkSpeed) {
+      out.push({ id: def.id, path: ['runSpeed'], message: 'runSpeed must be at least walkSpeed' });
+    }
+    if (def.ai.leashRadius <= def.ai.patrolRadius) {
+      out.push({
+        id: def.id,
+        path: ['ai', 'leashRadius'],
+        message: 'leashRadius must be greater than patrolRadius',
+      });
+    }
+  }
+  return out;
+}

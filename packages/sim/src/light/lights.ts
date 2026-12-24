@@ -212,6 +212,11 @@ export interface LightActions {
    */
   levelAt(position: { x: number; y: number; z: number }, exclude?: number): number;
   /**
+   * The light at a point from lit sources only (fires, lanterns, flashlights), without the sky's,
+   * capped at 1 (#44: creatures that answer light answer these, never daylight).
+   */
+  sourceLevelAt(position: { x: number; y: number; z: number }, exclude?: number): number;
+  /**
    * Whether an entity stands in light: the level at its chest reaches `litThreshold`. Its own
    * beam does not count (it lights what it points at), but its own torch or lantern does.
    */
@@ -243,14 +248,18 @@ export function createLightActions(deps: LightDeps): LightActions {
     };
   };
 
-  const levelAt = (p: { x: number; y: number; z: number }, exclude?: number): number => {
-    let level = config.ambient[deps.phase()] ?? 0;
+  const sum = (p: { x: number; y: number; z: number }, from: number, exclude?: number): number => {
+    let level = from;
     for (const eid of query(world, [L])) {
       if (eid === exclude || level >= 1) continue;
       level += lightFrom(c, eid, p.x, p.y, p.z, config.coneSoftness);
     }
     return Math.min(1, level);
   };
+  const levelAt = (p: { x: number; y: number; z: number }, exclude?: number): number =>
+    sum(p, config.ambient[deps.phase()] ?? 0, exclude);
+  const sourceLevelAt = (p: { x: number; y: number; z: number }, exclude?: number): number =>
+    sum(p, 0, exclude);
 
   const toggle = (eid: number, on?: boolean): IntentOutcome => {
     const result = switchLight(c, eid, on, deps.tick());
@@ -294,6 +303,7 @@ export function createLightActions(deps: LightDeps): LightActions {
     },
     toggle,
     levelAt,
+    sourceLevelAt,
     isInLight(eid) {
       const T = c.Transform;
       if (T.x[eid] === undefined) return false;

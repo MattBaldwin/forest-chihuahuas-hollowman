@@ -4,27 +4,28 @@ import type0 from '../types/appearance-preset';
 import type1 from '../types/chihuahua';
 import type2 from '../types/combat-feedback';
 import type3 from '../types/enemy-table';
-import type4 from '../types/gore-policy';
-import type5 from '../types/gore-profile';
-import type6 from '../types/ground-cover';
-import type7 from '../types/infiltrator-arc';
-import type8 from '../types/infiltrator-persona';
-import type9 from '../types/item';
-import type10 from '../types/landmark';
-import type11 from '../types/light';
-import type12 from '../types/moveset';
-import type13 from '../types/music-cue';
-import type14 from '../types/ping-type';
-import type15 from '../types/poi-part';
-import type16 from '../types/poi';
-import type17 from '../types/progression';
-import type18 from '../types/resource-node';
-import type19 from '../types/session-preset';
-import type20 from '../types/sound-emitter';
-import type21 from '../types/sound';
-import type22 from '../types/soundscape';
-import type23 from '../types/tree-species';
-import type24 from '../types/zone';
+import type4 from '../types/enemy';
+import type5 from '../types/gore-policy';
+import type6 from '../types/gore-profile';
+import type7 from '../types/ground-cover';
+import type8 from '../types/infiltrator-arc';
+import type9 from '../types/infiltrator-persona';
+import type10 from '../types/item';
+import type11 from '../types/landmark';
+import type12 from '../types/light';
+import type13 from '../types/moveset';
+import type14 from '../types/music-cue';
+import type15 from '../types/ping-type';
+import type16 from '../types/poi-part';
+import type17 from '../types/poi';
+import type18 from '../types/progression';
+import type19 from '../types/resource-node';
+import type20 from '../types/session-preset';
+import type21 from '../types/sound-emitter';
+import type22 from '../types/sound';
+import type23 from '../types/soundscape';
+import type24 from '../types/tree-species';
+import type25 from '../types/zone';
 import def0 from '../defs/appearance-preset/backpacker';
 import def1 from '../defs/appearance-preset/camp-cook';
 import def2 from '../defs/appearance-preset/camp-counselor';
@@ -261,6 +262,7 @@ export const CONTENT_TYPES: readonly ContentType[] = [
   type22,
   type23,
   type24,
+  type25,
 ];
 
 /** Each definition module default-exports one definition or an array of them. */
