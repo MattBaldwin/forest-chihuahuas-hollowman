@@ -22,7 +22,8 @@
  * Build and serve the end-to-end preview first (it exposes the debug handles):
  *   VITE_DEBUG_HANDLES=true pnpm --filter @fch/client exec vite build --outDir dist-e2e
  *   pnpm --filter @fch/client exec vite preview --outDir dist-e2e --port 5273
- * then `pnpm --filter @fch/client water:shots -- <out dir> [base URL] [device filter] [shot filter]`.
+ * then `pnpm --filter @fch/client water:shots -- <out dir> [base URL] [device filter] [shot filter]`
+ * (a shot filter ending in `$` matches exactly).
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -157,7 +158,13 @@ for (const [device, options] of Object.entries(DEVICES)) {
   for (const phase of ['day', 'night'] as const) {
     for (const shot of ['bank', 'wade', 'wade-run', 'channel-run'] as const) {
       const name = `${device}-${phase}-${shot}`;
-      if (onlyShot && !`${phase}-${shot}`.includes(onlyShot)) continue;
+      // A trailing `$` asks for that shot exactly (`day-wade$` skips `day-wade-run`).
+      const shotName = `${phase}-${shot}`;
+      if (
+        onlyShot &&
+        !(onlyShot.endsWith('$') ? shotName === onlyShot.slice(0, -1) : shotName.includes(onlyShot))
+      )
+        continue;
       // A software-GPU frame can carry a figure past a narrow ford between two frames: try again.
       for (let attempt = 1; attempt <= 3; attempt++) {
         const context = await browser.newContext(options);

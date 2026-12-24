@@ -45,11 +45,19 @@ height, current, deep or shallow, from the worldgen water features and their `Wa
    gradient (the live sky colours from `NightSky.reflectionColours()` above, a dark treeline near
    the horizon, and a reflected canopy that breaks up the pale band where the reflected ray climbs
    into the trees). Because the portrait follow camera looks down steeply, where reflection is
-   weak, the water also carries itself in its own albedo: a body colour from the zone's water
-   colour that darkens towards near-black teal with depth; flow lines (thin streaks along the
-   current, carried downstream); a thin, broken bright waterline where it laps the bank; and
-   darker, stirred water round a wader's legs. A character's contact shadow (drawn on the
-   ground, which in a stream is the bed) fades out with the water depth (`water/water-contact.ts`). Specular is
+   weak, the water also carries itself: a body colour from the zone's water colour that darkens
+   towards near-black teal with depth, a Fresnel floor high enough that the broken reflection of
+   sky and canopy shows from above, and darker, stirred water round a wader's legs. Subtle by
+   design: flow lines are many thin (2-8 cm), short, wavering streaks in hashed lanes, a faint
+   sky-tinted lift only in faster, deeper mid-channel water. Foam is a mask (rings, legs, fast
+   current against the bank) broken into hashed specks and short dashes along the flow, so it
+   never draws a line or a closed loop, and never on the see-through edge. The ripple normal
+   blends the tile with a rotated copy at an unrelated scale (alone, its plane waves interfere
+   into fingerprint-like rings), and the lights and the reflection see a partly calmed normal.
+   Fine detail fades with the pixel's footprint in metres. The sheet fades out as its depth above
+   the terrain (interpolated on the same triangles as the ground) reaches 0, so where it meets a
+   rising bank there is no straight cut. A character's contact shadow (drawn on the ground, which
+   in a stream is the bed) fades out with the water depth (`water/water-contact.ts`). Specular is
    widened where the normals vary faster than a pixel, so the moon's and the flashlight's glints
    never crawl. The direct specular is soft-clipped below a ceiling set by the sky's brightness, so
    by day a glint is a sheen that never clips to white, whatever the weather, and at night the

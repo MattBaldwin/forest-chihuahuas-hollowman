@@ -1,26 +1,25 @@
 {
-  "landscape-day-channel-run": {
+  "portrait-night-wade": {
     "audio": {
       "running": true,
-      "music": "CALM",
-      "zoneWeights": [0, 1, 0, 0, 0],
-      "phaseWeights": [1, 0, 0, 0],
+      "music": "TENSION",
+      "zoneWeights": [1, 0, 0, 0, 0],
+      "phaseWeights": [0, 0, 1, 0],
       "beds": {
-        "sound.autumn-day": 1,
-        "sound.pines-wind": 0.398
+        "sound.autumn-night": 1
       },
       "entityVoices": 60,
       "oneShots": 0,
       "waterVoices": 3,
-      "nearestWater": 6.73,
-      "wading": []
+      "nearestWater": 4.94,
+      "wading": [1]
     },
     "water": {
-      "rings": 17,
-      "splashes": 1,
-      "droplets": 19,
-      "waders": 0,
-      "ripples": 4
+      "rings": 1,
+      "splashes": 0,
+      "droplets": 0,
+      "waders": 1,
+      "ripples": 1
     }
   }
 }
