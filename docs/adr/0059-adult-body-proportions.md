@@ -49,8 +49,8 @@ confirmed against a copy of the source.
    against its bone and garments keep their layering. Joint rotations are unchanged, so clips
    retarget as before. Skin weights are unchanged.
 2. **Widths too.** The waist was about 0.23 m across, against roughly 0.30 m on a real adult. The
-   waist and ribs are wider on both bodies, the hips wider on the female one and slightly narrower
-   on the male one. The female shoulders slope down 1.4 cm to the joint. Seen from behind, both
+   waist and ribs are wider on both bodies. The female hips keep almost their modelled width (up to
+   6% wider), and the male hips are slightly narrower. The female shoulders slope down 1.4 cm to the joint. Seen from behind, both
    torsos taper to the waist, the female one more.
 3. **The head keeps its modelled size** (the 1.1× enlargement at load is gone): chin to crown is
    about 0.13 of height.
