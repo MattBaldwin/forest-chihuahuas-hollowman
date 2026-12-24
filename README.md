@@ -166,7 +166,10 @@ the left thumb (push past its rim to sprint), drag anywhere else to look, and co
 around the right thumb: attack (tap for light, hold for heavy, with melee aim assist), Use,
 jump, dodge, block, crouch and flashlight. Using a mouse hides them at once. Stick size,
 opacity, look sensitivity and a left-handed mirror are in Settings → Touch controls. The full
-layout is in [`docs/controls.md`](docs/controls.md).
+layout is in [`docs/controls.md`](docs/controls.md). On a phone held upright the camera looks
+down at the ground ahead from a raised boom, the horizon at about the upper third and you
+near the centre above the controls; turning the phone eases between that and the landscape view (#254,
+ADR 0054).
 
 The flashlight runs on batteries: switched on, one battery lasts about 400 seconds, and an empty
 flashlight goes off until you **use** a Flashlight Battery from the pack and switch it on again.
@@ -292,8 +295,8 @@ With the dev server running, `pnpm --filter @fch/client phase:shots` captures ev
 Players earn XP for kills (more for tougher enemies, ×1.5 at night outside the firelight), for
 reaching a place for the first time, for recruiting chihuahuas and when the camp is upgraded. Each
 level, up to 20, adds stats automatically: max stamina every level, then damage or armour, and a
-little move speed every fifth level. The HUD shows your level and XP bar bottom left, the XP each
-award gave, and a short card on level-up. The curve and every reward are content
+little move speed every fifth level. The HUD shows your level and XP bar bottom left (top left with the
+touch controls up), the XP each award gave, and a short card on level-up. The curve and every reward are content
 (`packages/content/src/defs/progression/player.ts`, ADR 0039). With the dev server running,
 `pnpm --filter @fch/client xp:shots` captures the HUD into `docs/screenshots/xp/`.
 

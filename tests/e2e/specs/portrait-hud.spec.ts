@@ -1,0 +1,131 @@
+import { expect, test, type Page } from '@playwright/test';
+import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
+import { acceptContentWarning } from '../support/players';
+
+/**
+ * #254: the touch HUD on an iPhone 13 held upright and turned sideways. In the real game, with
+ * every touch button shown, the XP bar awake and a game code up (as in multiplayer), no two HUD
+ * elements overlap: the XP bar, the game code, the phase and the Inventory and Menu buttons, the
+ * stick and every action button. (The player's body against the controls is pinned in
+ * apps/client/tests/portrait-framing.test.ts, through the same camera.)
+ */
+
+test.beforeEach(() => resetDiagnostics());
+// eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern before testInfo
+test.afterEach(async ({}, testInfo) => dumpDiagnostics(testInfo, { timing: true }));
+
+interface GameHandles {
+  __FCH__: { game: { setState(p: object): void } };
+}
+
+interface Box {
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Every HUD element that must stay apart, with its box in CSS px. */
+async function hudBoxes(page: Page): Promise<Box[]> {
+  return page.evaluate(() => {
+    const ids = ['xp-bar', 'game-code', 'phase', 'open-inventory', 'touch-stick'];
+    const out: Box[] = [];
+    const add = (name: string, el: Element | null) => {
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0)
+        out.push({ name, x: r.x, y: r.y, width: r.width, height: r.height });
+    };
+    for (const id of ids) add(id, document.querySelector(`[data-testid="${id}"]`));
+    // The Menu button: the Inventory button's sibling.
+    add(
+      'menu',
+      document.querySelector('[data-testid="open-inventory"]')?.nextElementSibling ?? null,
+    );
+    for (const el of Array.from(document.querySelectorAll('[data-touch-button]')))
+      add(`touch-${el.getAttribute('data-touch-button')}`, el);
+    return out;
+  });
+}
+
+/** The stick and the touch buttons are round: compare them as the circles in their boxes. */
+const round = (b: Box) => b.name.startsWith('touch-');
+
+function overlaps(a: Box, b: Box): boolean {
+  if (round(a) && round(b)) {
+    const d = Math.hypot(
+      a.x + a.width / 2 - b.x - b.width / 2,
+      a.y + a.height / 2 - b.y - b.height / 2,
+    );
+    return d < (a.width + b.width) / 2;
+  }
+  if (round(a) || round(b)) {
+    const [c, r] = round(a) ? [a, b] : [b, a];
+    const cx = c.x + c.width / 2;
+    const cy = c.y + c.height / 2;
+    const dx = Math.max(r.x - cx, 0, cx - r.x - r.width);
+    const dy = Math.max(r.y - cy, 0, cy - r.y - r.height);
+    return Math.hypot(dx, dy) < c.width / 2;
+  }
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+for (const [orientation, viewport] of [
+  ['PORTRAIT', { width: 390, height: 844 }],
+  ['LANDSCAPE', { width: 844, height: 390 }],
+] as const) {
+  test.describe(`iPhone 13 ${orientation.toLowerCase()}`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+
+    test(`touch HUD: nothing overlaps (${viewport.width}×${viewport.height}, #254)`, async ({
+      page,
+    }) => {
+      page.on('pageerror', (error) => {
+        throw new Error(`uncaught page error: ${error.message}`);
+      });
+      await page.goto('/');
+      await acceptContentWarning(page);
+      await page.getByTestId('menu-single-player').tap();
+      await expect(page.getByTestId('game-hud')).toBeVisible();
+      const touch = page.getByTestId('touch-controls');
+      await expect(touch).toBeVisible();
+      await expect(touch).toHaveAttribute('data-orientation', orientation);
+      await expect(page.getByTestId('xp-bar')).toBeAttached();
+      note('in game, touch controls up');
+
+      // The most crowded HUD: a game code (as a multiplayer game shows), the XP bar awake and
+      // every touch button shown, as with a weapon, a threat and something to use all at once.
+      await page.evaluate(() => {
+        (window as unknown as GameHandles).__FCH__.game.setState({ gameCode: 'HKM234' });
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F13' }));
+      });
+      await page.addStyleTag({
+        content: '[data-touch-button] { opacity: 1 !important; transform: none !important; }',
+      });
+      await expect(page.getByTestId('game-code')).toBeVisible();
+      await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-shown', 'true');
+      await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-touch', 'true');
+
+      const boxes = await hudBoxes(page);
+      const names = boxes.map((b) => b.name);
+      for (const want of ['xp-bar', 'game-code', 'phase', 'open-inventory', 'menu', 'touch-stick'])
+        expect(names).toContain(want);
+      expect(names.filter((n) => n.startsWith('touch-') && n !== 'touch-stick')).toHaveLength(7);
+      for (const b of boxes) {
+        expect(b.x, `${b.name} on screen`).toBeGreaterThanOrEqual(0);
+        expect(b.y, `${b.name} on screen`).toBeGreaterThanOrEqual(0);
+        expect(b.x + b.width, `${b.name} on screen`).toBeLessThanOrEqual(viewport.width);
+        expect(b.y + b.height, `${b.name} on screen`).toBeLessThanOrEqual(viewport.height);
+      }
+      const clashes: string[] = [];
+      for (let i = 0; i < boxes.length; i++)
+        for (let j = i + 1; j < boxes.length; j++)
+          if (overlaps(boxes[i]!, boxes[j]!)) clashes.push(`${boxes[i]!.name} × ${boxes[j]!.name}`);
+      expect(clashes).toEqual([]);
+      // The bottom of the screen is the controls': the XP bar sits in the upper part.
+      const xp = boxes.find((b) => b.name === 'xp-bar')!;
+      expect(xp.y + xp.height).toBeLessThan(viewport.height * 0.35);
+    });
+  });
+}
