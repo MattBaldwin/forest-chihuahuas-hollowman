@@ -145,11 +145,25 @@
   color: var(--color-ink-soft);
 }
 
-.notice {
-  margin: calc(-1 * var(--space-2)) 0 0;
+/* A small link to the privacy notice (#244), under the settings. */
+.privacyLink {
+  align-self: flex-start;
+  min-height: 44px;
+  margin: calc(-1 * var(--space-2)) 0 calc(-1 * var(--space-3));
+  padding: 0;
+  background: none;
+  border: none;
+  font-family: var(--font-ui);
   font-size: var(--font-size-xs);
-  line-height: 1.4;
   color: var(--color-ink-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.privacyLink:hover,
+.privacyLink:focus-visible {
+  color: var(--color-flame);
+  outline: none;
 }
 
 .row {
