@@ -17,7 +17,13 @@ import {
   Vector3,
 } from 'three';
 import { FEET_IN_WATER_DEPTH } from './active-terrain';
-import { createWadeTracker, stepWade, type WadeEvent, type WadeTracker } from './wading';
+import {
+  createWadeTracker,
+  isTeleport,
+  stepWade,
+  type WadeEvent,
+  type WadeTracker,
+} from './wading';
 import { WATER_WADERS, type WaterSurface } from './water-surface';
 
 /** The water under a figure, as last looked up. */
@@ -34,6 +40,13 @@ interface WaterUnder {
 const DRY: WaterUnder = { known: false, x: 0, z: 0, depth: 0, surface: 0, flowX: 0, flowZ: 0 };
 /** A figure moves this far before the water under it is looked up again (metres). */
 const REQUERY_METRES = 0.2;
+/**
+ * A figure that moved further than this in one frame (a slow frame on a phone) is followed along
+ * its path in steps of at most this many metres, up to `MAX_SUBSTEPS`, so a ford it crossed
+ * between two frames still rings and splashes.
+ */
+const SUBSTEP_METRES = 0.5;
+const MAX_SUBSTEPS = 24;
 
 /** Droplets in flight at once. */
 export const MAX_DROPLETS = 160;
@@ -113,6 +126,38 @@ export class WadingFx {
   track(id: number, x: number, z: number, movement: MovementMode, dt: number): void {
     let tr = this.trackers.get(id);
     if (!tr) this.trackers.set(id, (tr = { ...createWadeTracker(), water: { ...DRY } }));
+    const x0 = tr.x;
+    const z0 = tr.z;
+    const moved = tr.placed ? Math.hypot(x - x0, z - z0) : 0;
+    const n =
+      moved > SUBSTEP_METRES && !isTeleport(moved)
+        ? Math.min(MAX_SUBSTEPS, Math.ceil(moved / SUBSTEP_METRES))
+        : 1;
+    for (let k = 1; k <= n; k++) {
+      const f = k / n;
+      this.stepAt(tr, x0 + (x - x0) * f, z0 + (z - z0) * f, movement, dt / n);
+    }
+    const w = tr.water;
+    if (
+      w.depth > FEET_IN_WATER_DEPTH &&
+      movement !== 'AIRBORNE' &&
+      this.waderCount < WATER_WADERS
+    ) {
+      const k = this.waderCount++ * 3;
+      this.waders[k] = x;
+      this.waders[k + 1] = z;
+      this.waders[k + 2] = Math.min(1, 0.45 + w.depth);
+    }
+  }
+
+  /** Advance a figure's tracker to one point of its path, starting its rings and splashes. */
+  private stepAt(
+    tr: WadeTracker & { water: WaterUnder },
+    x: number,
+    z: number,
+    movement: MovementMode,
+    dt: number,
+  ): void {
     // The water under the figure, looked up again only once it has moved a little (the query
     // allocates, and the frame should not).
     const w = tr.water;
@@ -125,16 +170,6 @@ export class WadingFx {
       w.surface = at?.surface ?? 0;
       w.flowX = at?.flowX ?? 0;
       w.flowZ = at?.flowZ ?? 0;
-    }
-    if (
-      w.depth > FEET_IN_WATER_DEPTH &&
-      movement !== 'AIRBORNE' &&
-      this.waderCount < WATER_WADERS
-    ) {
-      const k = this.waderCount++ * 3;
-      this.waders[k] = x;
-      this.waders[k + 1] = z;
-      this.waders[k + 2] = Math.min(1, 0.45 + w.depth);
     }
     const events = this.events;
     events.length = 0;

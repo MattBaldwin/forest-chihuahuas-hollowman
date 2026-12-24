@@ -343,7 +343,7 @@ describe('wading steps (#242)', () => {
     expect(events.length).toBe(2);
     expect(events.every((e) => e.kind === 'STILL' && e.strength < 0.6)).toBe(true);
     events.length = 0;
-    stepWade(tr, 40, 0, 'WALK', 0.3, FEET_IN_WATER_DEPTH, 1 / 60, events);
+    stepWade(tr, 60, 0, 'WALK', 0.3, FEET_IN_WATER_DEPTH, 1 / 60, events);
     expect(events).toEqual([]);
   });
 
@@ -377,6 +377,24 @@ describe('wading steps (#242)', () => {
     expect(fx.mesh.count).toBe(0);
     surface.update(1 + RIPPLE_LIFE + 0.1);
     expect(surface.liveRipples()).toBe(0);
+    fx.dispose();
+    surface.dispose();
+  });
+
+  it('follows a runner who crossed the ford between two slow frames', () => {
+    const surface = createWaterSurface();
+    const fx = new WadingFx(surface, queries);
+    const s = stretches0();
+    // Dry ground before the ford is not needed: a figure placed at its edge, then seen 9 m on in
+    // the next (capped, slow) frame, still splashes on the way through.
+    fx.track(1, s.x - 1, s.z, 'SPRINT', 1 / 60);
+    fx.track(1, s.x + 8, s.z, 'SPRINT', 0.25);
+    expect(fx.stats.splashes).toBeGreaterThan(0);
+    expect(fx.stats.rings).toBeGreaterThan(2);
+    // A respawn far away is not a run through anything.
+    const before = fx.stats.rings;
+    fx.track(1, s.x + 300, s.z, 'SPRINT', 0.25);
+    expect(fx.stats.rings).toBe(before);
     fx.dispose();
     surface.dispose();
   });

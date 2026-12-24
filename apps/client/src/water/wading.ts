@@ -29,12 +29,18 @@ export const STRIDE: Readonly<Record<MovementMode, number>> = {
 /** Seconds between the faint rings of someone standing still in water. */
 export const STILL_RING_SECONDS = 1.7;
 /**
- * A jump between frames longer than `TELEPORT` m plus `TELEPORT_SPEED` m/s × the frame is a
- * teleport (respawn, reconcile): no splash. Scaled by the frame so a slow frame on a phone, which
- * can carry a runner across a narrow ford in one step, still counts as wading.
+ * A jump between frames longer than this is a teleport (respawn, a move between zones): no
+ * splash. Generous, because a slow frame on a phone can carry a runner several metres, and the
+ * frame step is capped (`MAX_FRAME_DT`) while the sim runs on in real time, so `dt` alone cannot
+ * say how far a figure could have gone.
  */
-const TELEPORT = 3;
-const TELEPORT_SPEED = 12;
+const TELEPORT_METRES = 20;
+
+/** Whether moving `moved` metres between two frames is a teleport, not a walk or run. */
+export function isTeleport(moved: number): boolean {
+  return moved > TELEPORT_METRES;
+}
+
 /** Feet sit this far either side of the path. */
 const FOOT_OFFSET = 0.13;
 
@@ -71,7 +77,7 @@ export function stepWade(
   const dz = z - tr.z;
   const moved = Math.hypot(dx, dz);
   const airborne = movement === 'AIRBORNE';
-  if (!tr.placed || moved > TELEPORT + TELEPORT_SPEED * Math.max(0, dt)) {
+  if (!tr.placed || isTeleport(moved)) {
     tr.x = x;
     tr.z = z;
     tr.travelled = 0;

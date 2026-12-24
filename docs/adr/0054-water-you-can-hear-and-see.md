@@ -47,15 +47,17 @@ height, current, deep or shallow, from the worldgen water features and their `Wa
    a faint, broken shoreline; specular widened where the normals vary faster than a pixel, so the
    moon's and the flashlight's glints never crawl. No depth texture or render-to-texture pass: on
    a phone the water costs three texture reads and a short loop per water pixel.
-5. **Wading is presentation driven by sim state.** `WadingFx` reads each drawn player's position
-   and movement mode (from the snapshot, or the local prediction) and the water depth there. Foot
-   plants are paced by distance travelled (a stride per mode), not by the animation, so local and
-   remote players get the same rings, and the character and gait code is untouched. Each plant
-   starts an expanding ring that bends the water's own normals (up to 12 at once, drifting with
-   the current); a running step or a landing in water also throws lit, motion-stretched droplets
-   (one instanced draw, nothing drawn when none fly). Up to 4 players standing in water get a soft
-   foam collar where the surface meets their legs. Standing still in water leaves a faint ring
-   now and then.
+5. **Wading is presentation driven by sim state.** `WadingFx` reads each drawn player's position and
+   movement mode (from the snapshot, or the local prediction) and the water depth there. Foot plants
+   are paced by distance travelled (a stride per mode), not by the animation, so local and remote
+   players get the same rings, and the character and gait code is untouched. Each plant starts an
+   expanding ring that bends the water's own normals (up to 12 at once, drifting with the current);
+   a running step or a landing in water also throws lit, motion-stretched droplets (one instanced
+   draw, nothing drawn when none fly). Up to 4 players standing in water get a soft foam collar
+   where the surface meets their legs. A figure seen several metres on after a slow frame is
+   followed along its path in half-metre steps, so a ford crossed between two frames still rings and
+   splashes; only a jump of over 20 m (a respawn) counts as a teleport. Standing still in water
+   leaves a faint ring now and then.
 6. **Test launches** can start at a stream: `?kit=1&spawn=water.bank` or `water.ford`, gated like
    `?spawn=<resource-node>`, for captures and end-to-end checks.
 
