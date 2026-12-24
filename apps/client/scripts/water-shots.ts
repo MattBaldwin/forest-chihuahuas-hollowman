@@ -14,6 +14,10 @@
  * - `<device>-<phase>-channel-run`: sprinting from mid-ford up the stream (stick up and to the left,
  *   along the channel), so the splash is certainly in the ford; the follow camera swings round
  *   behind the runner.
+ * - `<device>-night-moonlit` and `<device>-night-flashlight`: standing in the ford at night, the
+ *   camera turned with a look drag (as a player does) so the stream and the beam's pool are in
+ *   view; the flashlight switched off with the touch button, or left on. The script checks the
+ *   local beam is (or isn't) a real lit spot at the lens before it shoots, and stops if not.
  *
  * The game holds itself on the frame of the ring or splash (`__FCH_HOLD_ON__`): a frame on the
  * software GPU at native resolution can take a second, longer than a stride. `audio.json` records
@@ -132,6 +136,85 @@ async function wadeIn(
   return held;
 }
 
+/** A look drag on the right of the screen, as a player turns the camera (`dx`, `dy` in px). */
+async function look(page: Page, dx: number, dy: number): Promise<void> {
+  const view = page.viewportSize();
+  if (!view) throw new Error('no viewport');
+  const x = view.width * 0.62;
+  const y = view.height * 0.3;
+  const cdp = await page.context().newCDPSession(page);
+  const at = (i: number) => [
+    { x: x + (dx * i) / 10, y: y + (dy * i) / 10, id: 3, radiusX: 8, radiusY: 8, force: 1 },
+  ];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+  for (let i = 1; i <= 10; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(i) });
+    await page.waitForTimeout(30);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+/**
+ * Press the touch HUD's flashlight button, held long enough that a software-GPU frame (up to a
+ * second at native resolution) can't miss it.
+ */
+async function toggleFlashlight(page: Page): Promise<void> {
+  const box = await page.getByTestId('touch-flashlight').boundingBox();
+  if (!box) throw new Error('no flashlight button: the touch HUD is not showing');
+  const cdp = await page.context().newCDPSession(page);
+  const at = [
+    {
+      x: box.x + box.width / 2,
+      y: box.y + box.height / 2,
+      id: 2,
+      radiusX: 8,
+      radiusY: 8,
+      force: 1,
+    },
+  ];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at });
+  await page.waitForTimeout(400);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+interface FlashlightProbe {
+  on: boolean;
+  lens: [number, number, number] | null;
+  spots: { intensity: number; at: [number, number, number] }[];
+}
+
+/**
+ * Stop unless the local beam is as the shot needs it: a real spot light lit at the lens (not only
+ * the fake pool a software rasterizer's light budget draws), or none.
+ */
+async function expectBeam(page: Page, name: string, lit: boolean): Promise<void> {
+  const f = await page.evaluate(
+    () => (window as { __FCH_FLASHLIGHT__?: () => FlashlightProbe }).__FCH_FLASHLIGHT__?.() ?? null,
+  );
+  if (!f) throw new Error('no __FCH_FLASHLIGHT__ handle: build with VITE_DEBUG_HANDLES=true');
+  const lens = f.lens;
+  const real =
+    lens !== null &&
+    f.spots.some((s) => Math.hypot(s.at[0] - lens[0], s.at[1] - lens[1], s.at[2] - lens[2]) < 0.5);
+  if (f.on !== lit || real !== lit)
+    throw new Error(
+      `${name}: the flashlight is ${f.on ? 'on' : 'off'} and ${real ? 'a' : 'no'} real spot ` +
+        `lights from the lens; the shot needs it ${lit ? 'on and lit' : 'off'}`,
+    );
+}
+
+/**
+ * The look drag (px) that turns the default follow camera at the review ford so the stream is in
+ * view and the beam's pool falls across it (portrait: the crosshair is where the view meets the
+ * ground; landscape: 20 m out along the view, so only a slight pitch down).
+ */
+const NIGHT_LOOK: Record<string, [number, number]> = {
+  portrait: [-90, 60],
+  landscape: [-100, 30],
+};
+
 async function enter(page: Page, phase: string, spawn: string): Promise<void> {
   await page.goto(`${base}/?kit=1&spawn=${spawn}&phase=${phase}&quality=medium&dynres=0`);
   await page.getByTestId('age-confirm').click();
@@ -156,7 +239,15 @@ const report: Record<string, unknown> = {};
 for (const [device, options] of Object.entries(DEVICES)) {
   if (only && !device.startsWith(only)) continue;
   for (const phase of ['day', 'night'] as const) {
-    for (const shot of ['bank', 'wade', 'wade-run', 'channel-run'] as const) {
+    for (const shot of [
+      'bank',
+      'wade',
+      'wade-run',
+      'channel-run',
+      'moonlit',
+      'flashlight',
+    ] as const) {
+      if ((shot === 'moonlit' || shot === 'flashlight') && phase !== 'night') continue;
       const name = `${device}-${phase}-${shot}`;
       // A trailing `$` asks for that shot exactly (`day-wade$` skips `day-wade-run`).
       const shotName = `${phase}-${shot}`;
@@ -175,7 +266,18 @@ for (const [device, options] of Object.entries(DEVICES)) {
         const page = await context.newPage();
         page.on('pageerror', (e) => console.error(`${device}: ${e.message}`));
         let held = true;
-        if (shot === 'bank') {
+        if (shot === 'moonlit' || shot === 'flashlight') {
+          await enter(page, phase, 'water.ford');
+          const [dx, dy] = NIGHT_LOOK[device] ?? [0, 0];
+          await look(page, dx, dy);
+          // The flashlight starts on.
+          if (shot === 'moonlit') await toggleFlashlight(page);
+          // Let the beam fade in or out and the camera settle.
+          await page.waitForTimeout(5000);
+          await expectBeam(page, name, shot === 'flashlight');
+          await shoot(page, name, 500);
+          report[name] = await audio(page);
+        } else if (shot === 'bank') {
           await enter(page, phase, 'water.bank');
           await shoot(page, name, 4000);
           report[name] = await audio(page);

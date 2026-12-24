@@ -379,6 +379,23 @@ export function createGameScene({
           // rings alive on the surface.
           __FCH_WATER__: () =>
             wading && world ? { ...wading.stats, ripples: world.water.liveRipples() } : null,
+          // The local flashlight (#242 review captures): whether it is switched on, its lens, and
+          // every pooled spot lit this frame (where it sits and where it points). A capture can
+          // check the local beam is a real light, not only its fake pool.
+          __FCH_FLASHLIGHT__: () => {
+            const local = [...held.values()].find((h) => h.id === session?.welcome?.entityId);
+            return {
+              on: localFlashlightOn,
+              lens: local ? local.flashlight.lensPosition.toArray() : null,
+              spots: (lighting?.spots ?? [])
+                .filter((s) => s.intensity > 0)
+                .map((s) => ({
+                  intensity: s.intensity,
+                  at: s.position.toArray(),
+                  target: s.target.position.toArray(),
+                })),
+            };
+          },
         });
 
       const zoneDefs = zones();

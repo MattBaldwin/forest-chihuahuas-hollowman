@@ -1,5 +1,5 @@
 {
-  "portrait-night-wade": {
+  "forest-270-portrait-night-moonlit": {
     "audio": {
       "running": true,
       "music": "TENSION",
@@ -11,11 +11,80 @@
       "entityVoices": 60,
       "oneShots": 0,
       "waterVoices": 3,
-      "nearestWater": 4.94,
+      "nearestWater": 4.9,
       "wading": [1]
     },
     "water": {
-      "rings": 1,
+      "rings": 7,
+      "splashes": 0,
+      "droplets": 0,
+      "waders": 1,
+      "ripples": 1
+    }
+  },
+  "forest-270-portrait-night-flashlight": {
+    "audio": {
+      "running": true,
+      "music": "TENSION",
+      "zoneWeights": [1, 0, 0, 0, 0],
+      "phaseWeights": [0, 0, 1, 0],
+      "beds": {
+        "sound.autumn-night": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 3,
+      "nearestWater": 4.9,
+      "wading": [1]
+    },
+    "water": {
+      "rings": 6,
+      "splashes": 0,
+      "droplets": 0,
+      "waders": 1,
+      "ripples": 1
+    }
+  },
+  "forest-270-landscape-night-moonlit": {
+    "audio": {
+      "running": true,
+      "music": "TENSION",
+      "zoneWeights": [1, 0, 0, 0, 0],
+      "phaseWeights": [0, 0, 1, 0],
+      "beds": {
+        "sound.autumn-night": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 3,
+      "nearestWater": 2.1,
+      "wading": [1]
+    },
+    "water": {
+      "rings": 7,
+      "splashes": 0,
+      "droplets": 0,
+      "waders": 1,
+      "ripples": 1
+    }
+  },
+  "forest-270-landscape-night-flashlight": {
+    "audio": {
+      "running": true,
+      "music": "TENSION",
+      "zoneWeights": [1, 0, 0, 0, 0],
+      "phaseWeights": [0, 0, 1, 0],
+      "beds": {
+        "sound.autumn-night": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 3,
+      "nearestWater": 2.1,
+      "wading": [1]
+    },
+    "water": {
+      "rings": 6,
       "splashes": 0,
       "droplets": 0,
       "waders": 1,
