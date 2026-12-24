@@ -1,5 +1,6 @@
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
 import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
+import { watchAppearance } from '../support/appearance';
 import { acceptContentWarning } from '../support/players';
 
 /**
@@ -156,8 +157,10 @@ test('touch: gather, move and look at once, and attack (#219)', async ({ page })
   expect(prompt!.y).toBeGreaterThan(pack!.y + pack!.height);
   const before = await gathered(page);
   const u = await centre(page, 'touch-interact');
+  // The ring can come and go while the tap itself is still being delivered (#234).
+  const ringShown = await watchAppearance(page, 'interact-progress');
   await fingers.tap(1, u.x, u.y);
-  await expect(page.getByTestId('interact-progress')).toBeVisible();
+  await ringShown();
   await expect.poll(() => gathered(page)).toBeGreaterThan(before);
   note('gathered by touch');
 
