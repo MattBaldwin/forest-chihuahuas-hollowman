@@ -33,6 +33,8 @@ export class GoreLookup {
         rules: gorePolicyFor(this.content, band),
         bloodColor: flesh.bloodColor,
         woundColor: flesh.woundColor,
+        sprayColor: flesh.sprayColor,
+        entrySplash: flesh.entrySplash,
       };
       this.players.set(band, gore);
     }
@@ -46,6 +48,8 @@ export class GoreLookup {
         rules: profile,
         bloodColor: profile.bloodColor,
         woundColor: profile.woundColor,
+        sprayColor: profile.sprayColor,
+        entrySplash: profile.entrySplash,
       };
     }
     return this.creature;

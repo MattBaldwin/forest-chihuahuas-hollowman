@@ -73,6 +73,19 @@ const GoreProfileType = defineContentType(
     bloodLevel: BloodLevel,
     /** Colour of blood, spatter and pools (dark red for flesh, amber sap for bark). */
     bloodColor: HexColor,
+    /**
+     * Colour of blood in the air (spray and mist) at LIGHT and FULL blood (#251), where it has to
+     * read on a phone: the palette's blood. Ground marks and pools keep `bloodColor`, drying
+     * darker. MINIMAL blood (a teen player's, or `Reduce gore`) keeps `bloodColor` everywhere.
+     * Absent: `bloodColor`.
+     */
+    sprayColor: HexColor.optional(),
+    /**
+     * Share of a wound's droplets (0..1) thrown back out of the entry, toward the attacker's side
+     * and up and out, so some blood leaves on the side the attacker's camera sees (#251). The rest
+     * keep the exit direction. LIGHT and FULL blood only; MINIMAL never splashes back.
+     */
+    entrySplash: z.number().min(0).max(1).default(0),
     /** Colour of what shows at a wound and on severed parts. */
     woundColor: HexColor,
     allowDismemberment: z.boolean(),
