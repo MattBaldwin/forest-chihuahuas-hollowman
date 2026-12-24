@@ -21,6 +21,11 @@ The goal is that owner-found misses per round trend to zero. If a round's misses
 
 ## Lessons (rules learned the hard way; newest first)
 
+- **2026-12-24: Never approve from a contact sheet.** The supervisor passed the forest's campsites from small sheets. The independent reviewer then found white plants, a figure made of tubes and floating props, all plain at native size. Enlarge every prop, every body and every flashlight-lit plant before approving.
+- **2026-12-24: "Fixed" means fixed everywhere it was seen.** The supervisor told the owner the blue patches were gone when the lane had checked one spot. Check the original place, a second place and the other time of day before saying so.
+- **2026-12-24: Check each blocker against the diff.** Lanes report while a review is still in their queue. Send reviews with priority `next`, ask for a one-line "read", and tick off each blocker against the new diff and captures before calling it done.
+- **2026-12-24: Lighting changes are judged on every material.** Greying plants at night left the ground green, and a companion's beam turned trousers white. Check plants, ground, cloth, skin and bark together, lit and unlit.
+- **2026-12-24: Compare options before building.** Three crouch poses on one sheet settled the design in minutes. Ask for a sheet first whenever the look is a judgement call.
 - **2026-12-24: Know which build a check ran against.** A leftover owner-view server held the end-to-end suite's port, Playwright reused it, and the suite tested an older build: 7 false failures, and 25 passes that proved nothing. The owner-view script now has its own port (5373), and the supervisor's verify refuses to run e2e when a port is taken.
 - **2026-12-24: Say only what was checked.** The supervisor told the owner all 9 reviewer findings were confirmed after viewing five frames at reduced size. Confirm each finding at native resolution, or label it as the reviewer's.
 
