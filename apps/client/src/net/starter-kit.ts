@@ -37,7 +37,8 @@ export function wantsStarterKit(
 /**
  * Where a test launch asked to start: `?spawn=<resource-node id>` puts the local player in
  * front of the nearest node of that kind (#34: end-to-end tests and review captures of
- * gathering); `?spawn=deadfall` beside a sloped deadfall log (#247: review captures). Honoured
+ * gathering); `?spawn=deadfall` beside a sloped deadfall log (#247: review captures);
+ * `?spawn=stash` in front of the camp stash (#38). Honoured
  * only where `?kit=1` is; null otherwise.
  */
 export function wantsTestSpawn(
@@ -45,7 +46,7 @@ export function wantsTestSpawn(
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
-  return spawn && /^(resource-node\.[a-z0-9-]+|deadfall)$/.test(spawn) ? spawn : null;
+  return spawn && /^(resource-node\.[a-z0-9-]+|deadfall|stash)$/.test(spawn) ? spawn : null;
 }
 
 /**

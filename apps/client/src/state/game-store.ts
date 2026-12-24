@@ -18,6 +18,7 @@ import type {
   Phase,
   ProgressionState,
   SimEvent,
+  StashPosition,
   XpSource,
 } from '@fch/protocol';
 import { useStore } from 'zustand';
@@ -65,6 +66,19 @@ export interface ClientGameState {
   lastRefusal: IntentResultMessage | null;
   /** Single player only: the authority is paused (the inventory is open). */
   paused: boolean;
+  /**
+   * The shared camp stash (#38) from the authority's public `STASH_CHANGED` events: where it
+   * stands and what it holds. Null until the first sync. Changes go out as intents.
+   */
+  stash: StashView | null;
+}
+
+/** The camp stash as the UI sees it. */
+export interface StashView {
+  id: EntityId;
+  position: StashPosition;
+  radius: number;
+  inventory: InventoryState;
 }
 
 /** One XP award as the HUD shows it; `seq` rises with every award so repeats still animate. */
@@ -137,6 +151,7 @@ export const INITIAL_GAME_STATE: ClientGameState = {
   lastXpGain: null,
   lastRefusal: null,
   paused: false,
+  stash: null,
 };
 
 export const gameStore = createStore<ClientGameState>()(() => INITIAL_GAME_STATE);
@@ -222,6 +237,16 @@ function publishToStore(events: readonly SimEvent[]): void {
       // The day/night clock is public: every PHASE_SYNC / PHASE_CHANGED updates it (#29).
       const clock = phaseClockOf(e);
       if (clock) patch.phaseClock = clock;
+      // The camp stash is shared: everyone hears every change (#38).
+      if (e.type === 'STASH_CHANGED') {
+        patch.stash = {
+          id: e.entityId,
+          position: e.position,
+          radius: e.radius,
+          inventory: e.inventory,
+        };
+        continue;
+      }
       // Inventory and equipment events are private (`audience`): the authority sends a client
       // only its own player's, so they are mine even before WELCOME has been published.
       const mine = e.audience !== undefined || ('entityId' in e && e.entityId === s.localEntityId);

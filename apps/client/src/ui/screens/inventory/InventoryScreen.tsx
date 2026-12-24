@@ -3,6 +3,7 @@ import {
   PLAYER_EQUIPMENT_SLOTS,
   type EquipmentState,
   type Intent,
+  type InventoryState,
   type ItemStackState,
   type PlayerEquipmentSlot,
 } from '@fch/protocol';
@@ -20,6 +21,7 @@ import {
 } from 'react';
 import { gameContent } from '../../../content';
 import { dispatchIntent, useGameState, type ClientGameState } from '../../../state/game-store';
+import { useViewState } from '../../../state/view-store';
 import { Icon, ItemIcon, SLOT_ICON } from './icons';
 import {
   CATEGORY_LABEL,
@@ -27,6 +29,7 @@ import {
   RARITY_LABEL,
   SHORTCUTS,
   SLOT_LABEL,
+  STASH_COLUMNS,
   STAT_FORMAT,
   TIER_LABEL,
   USABLE_BY_LABEL,
@@ -85,17 +88,31 @@ interface MenuState {
   y: number;
 }
 
-function sourceAt(
-  cell: CellId,
-  slots: readonly (ItemStackState | null)[],
-  equipment: EquipmentState | null,
-): ItemSource | null {
+/** What the screen reads items from: the pack, the equipment and (when open) the camp stash. */
+interface Holdings {
+  slots: readonly (ItemStackState | null)[];
+  equipment: EquipmentState | null;
+  stash: readonly (ItemStackState | null)[];
+}
+
+function sourceAt(cell: CellId, { slots, equipment, stash }: Holdings): ItemSource | null {
   if (cell.kind === 'INVENTORY') {
     const stack = slots[cell.index];
     return stack ? { kind: 'INVENTORY', index: cell.index, stack } : null;
   }
+  if (cell.kind === 'STASH') {
+    const stack = stash[cell.index];
+    return stack ? { kind: 'STASH', index: cell.index, stack } : null;
+  }
   const stack = equipment?.[cell.slot];
   return stack ? { kind: 'EQUIPMENT', slot: cell.slot, stack } : null;
+}
+
+/** The cell an item source sits in. */
+function cellOf(source: ItemSource): CellId {
+  return source.kind === 'EQUIPMENT'
+    ? { kind: 'EQUIPMENT', slot: source.slot }
+    : { kind: source.kind, index: source.index };
 }
 
 /** Read the drop target under a point from the `data-drop` attributes of the screen's cells. */
@@ -105,6 +122,7 @@ function dropTargetAt(x: number, y: number): DropTarget | null {
   if (!drop) return null;
   if (drop === 'GROUND') return { kind: 'GROUND' };
   if (drop.startsWith('inv-')) return { kind: 'INVENTORY', index: Number(drop.slice(4)) };
+  if (drop.startsWith('st-')) return { kind: 'STASH', index: Number(drop.slice(3)) };
   const slot = drop.slice(3) as PlayerEquipmentSlot;
   return PLAYER_EQUIPMENT_SLOTS.includes(slot) ? { kind: 'EQUIPMENT', slot } : null;
 }
@@ -127,6 +145,8 @@ export function InventoryScreen() {
   const mode = useGameState((s) => s.mode);
   const paused = useGameState((s) => s.paused);
   const lastRefusal = useGameState((s) => s.lastRefusal);
+  const stash = useGameState((s) => s.stash);
+  const stashOpen = useViewState((s) => s.stashOpen);
   return (
     <InventoryView
       inventory={inventory}
@@ -135,6 +155,7 @@ export function InventoryScreen() {
       mode={mode}
       paused={paused}
       lastRefusal={lastRefusal}
+      stash={stashOpen ? (stash?.inventory ?? null) : null}
     />
   );
 }
@@ -142,7 +163,13 @@ export function InventoryScreen() {
 export type InventoryViewProps = Pick<
   ClientGameState,
   'inventory' | 'equipment' | 'stats' | 'mode' | 'paused' | 'lastRefusal'
->;
+> & {
+  /**
+   * The camp stash's contents while the player has it open (#38): shown beside the pack in place
+   * of the paper doll. Null or absent for the plain inventory.
+   */
+  stash?: InventoryState | null;
+};
 
 /** The screen itself, from the authority's state (testable without the store). */
 export function InventoryView({
@@ -152,9 +179,20 @@ export function InventoryView({
   mode,
   paused,
   lastRefusal,
+  stash = null,
 }: InventoryViewProps) {
   const slots = useMemo(() => inventory?.slots ?? [], [inventory]);
   const capacity = inventory?.capacity ?? 0;
+  const stashOpen = stash !== null;
+  const stashSlots = useMemo(() => stash?.slots ?? [], [stash]);
+  const holdings: Holdings = useMemo(
+    () => ({ slots, equipment, stash: stashSlots }),
+    [slots, equipment, stashSlots],
+  );
+  const actionsFor = useCallback(
+    (source: ItemSource) => quickActions(source, items(), equipment, stashOpen),
+    [equipment, stashOpen],
+  );
 
   const [focus, setFocus] = useState<CellId>({ kind: 'INVENTORY', index: 0 });
   const [keyboard, setKeyboard] = useState(false);
@@ -225,7 +263,7 @@ export function InventoryView({
 
   const openMenuFor = useCallback(
     (cell: CellId, x?: number, y?: number) => {
-      const source = sourceAt(cell, slots, equipment);
+      const source = sourceAt(cell, holdings);
       if (!source) return;
       const rect = cells.current.get(cellKey(cell))?.getBoundingClientRect();
       setMenu({
@@ -235,7 +273,7 @@ export function InventoryView({
         y: y ?? (rect ? rect.bottom : 0),
       });
     },
-    [slots, equipment],
+    [holdings],
   );
 
   // --- Pointer drag -------------------------------------------------------------------------
@@ -273,11 +311,7 @@ export function InventoryView({
         }
       } else if (d.pointerType === 'touch') {
         // A tap: open the item's sheet (no hover on touch screens).
-        setSelected(
-          d.source.kind === 'INVENTORY'
-            ? { kind: 'INVENTORY', index: d.source.index }
-            : { kind: 'EQUIPMENT', slot: d.source.slot },
-        );
+        setSelected(cellOf(d.source));
       }
     };
     const cancel = (e: PointerEvent) => {
@@ -299,7 +333,7 @@ export function InventoryView({
     setKeyboard(false);
     setMenu(null);
     setFocus(cell);
-    const source = sourceAt(cell, slots, equipment);
+    const source = sourceAt(cell, holdings);
     if (!source) {
       if (e.pointerType === 'touch') setSelected(null);
       return;
@@ -331,7 +365,7 @@ export function InventoryView({
     if (dir) {
       e.preventDefault();
       setKeyboard(true);
-      focusCell(moveFocus(focus, dir, capacity));
+      focusCell(moveFocus(focus, dir, capacity, stashOpen ? stashSlots.length : undefined));
       return;
     }
     if (e.key === 'Enter' || e.key === ' ') {
@@ -341,7 +375,7 @@ export function InventoryView({
         place(held, focus);
         setHeld(null);
       } else {
-        setHeld(sourceAt(focus, slots, equipment));
+        setHeld(sourceAt(focus, holdings));
       }
       return;
     }
@@ -357,9 +391,9 @@ export function InventoryView({
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const source = sourceAt(focus, slots, equipment);
+    const source = sourceAt(focus, holdings);
     if (!source) return;
-    const action = actionForKey(quickActions(source, items(), equipment), e.key, e.shiftKey);
+    const action = actionForKey(actionsFor(source), e.key, e.shiftKey);
     if (action) {
       e.preventDefault();
       setKeyboard(true);
@@ -384,20 +418,29 @@ export function InventoryView({
   // An item that disappears (used up, dropped) cannot stay held.
   useEffect(() => {
     if (!held) return;
-    const now = held.kind === 'INVENTORY' ? slots[held.index] : (equipment?.[held.slot] ?? null);
+    const now = sourceAt(cellOf(held), holdings)?.stack;
     if (now?.instanceId !== held.stack.instanceId) setHeld(null);
-  }, [held, slots, equipment]);
+  }, [held, holdings]);
+
+  // Closing the stash view leaves nothing focused or held in it.
+  useEffect(() => {
+    if (stashOpen) return;
+    if (focus.kind === 'STASH') setFocus({ kind: 'INVENTORY', index: 0 });
+    if (held?.kind === 'STASH') setHeld(null);
+    if (selected?.kind === 'STASH') setSelected(null);
+    if (menu?.source.kind === 'STASH') setMenu(null);
+  }, [stashOpen, focus, held, selected, menu]);
 
   // --- Derived view state ---------------------------------------------------------------------
 
   const moving = drag?.active ? drag.source : held;
   const tooltipCell = drag?.active || menu || selected ? null : keyboard ? focus : hover;
-  const tooltipSource = tooltipCell ? sourceAt(tooltipCell, slots, equipment) : null;
+  const tooltipSource = tooltipCell ? sourceAt(tooltipCell, holdings) : null;
   const weight = carriedWeight([...slots, ...Object.values(equipment ?? {})], items());
   const twoHanded = equipment?.MAIN_HAND
     ? items()(equipment.MAIN_HAND.itemId)?.twoHanded === true
     : false;
-  const selectedSource = selected ? sourceAt(selected, slots, equipment) : null;
+  const selectedSource = selected ? sourceAt(selected, holdings) : null;
   useEffect(() => {
     if (selected && !selectedSource) setSelected(null);
   }, [selected, selectedSource]);
@@ -411,12 +454,9 @@ export function InventoryView({
       valid =
         moving.kind === 'INVENTORY'
           ? fitsSlot(items()(moving.stack.itemId), cell.slot)
-          : moving.slot === cell.slot;
+          : moving.kind === 'EQUIPMENT' && moving.slot === cell.slot;
     }
-    const source =
-      moving &&
-      ((moving.kind === 'INVENTORY' && cell.kind === 'INVENTORY' && moving.index === cell.index) ||
-        (moving.kind === 'EQUIPMENT' && cell.kind === 'EQUIPMENT' && moving.slot === cell.slot));
+    const source = moving && sameCell(cellOf(moving), cell);
     return {
       ref: (el: HTMLElement | null) => {
         if (el) cells.current.set(key, el);
@@ -444,8 +484,8 @@ export function InventoryView({
         }
       },
       onDoubleClick: () => {
-        const src = sourceAt(cell, slots, equipment);
-        const first = src && quickActions(src, items(), equipment)[0];
+        const src = sourceAt(cell, holdings);
+        const first = src && actionsFor(src)[0];
         if (first && first.id !== 'DROP_ALL') send(first.intent);
       },
       onContextMenu: (e: React.MouseEvent) => {
@@ -478,7 +518,7 @@ export function InventoryView({
         <header className={styles.header}>
           <div className={styles.titleBlock}>
             <h2 id="inventory-title" className={styles.title}>
-              Inventory
+              {stashOpen ? 'Camp stash' : 'Inventory'}
             </h2>
             <span className={styles.meta}>
               {formatWeight(weight)} carried · {slots.filter(Boolean).length} / {capacity} slots
@@ -519,47 +559,50 @@ export function InventoryView({
 
         <div
           className={styles.board}
+          data-stash={stashOpen ? 'true' : undefined}
           onKeyDown={onBoardKeyDown}
           role="application"
           aria-roledescription="inventory"
-          aria-label="Equipment and pack"
+          aria-label={stashOpen ? 'Pack and camp stash' : 'Equipment and pack'}
         >
-          <div className={styles.dollColumn}>
-            <h3 className={styles.sectionLabel}>Equipped</h3>
-            <div className={styles.doll} data-testid="paper-doll">
-              <Silhouette />
-              {DOLL_COLUMNS.map((column, c) => (
-                <div key={c} className={c === 0 ? styles.dollLeft : styles.dollRight}>
-                  {column.map((slot) => {
-                    const stack = equipment?.[slot] ?? null;
-                    const blocked = slot === 'OFF_HAND' && !stack && twoHanded;
-                    return (
-                      <SlotCell
-                        key={slot}
-                        testId={`equip-${slot}`}
-                        label={SLOT_LABEL[slot]}
-                        stack={stack}
-                        def={stack ? items()(stack.itemId) : undefined}
-                        emptyIcon={SLOT_ICON[slot]}
-                        blocked={blocked}
-                        props={cellProps({ kind: 'EQUIPMENT', slot })}
-                      />
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-            <dl className={styles.stats} data-testid="inventory-stats">
-              {statSummary(stats)
-                .filter((s) => stats?.[s.stat] !== 0 || s.stat === 'ARMOR')
-                .map((s) => (
-                  <div key={s.stat} className={styles.statRow}>
-                    <dt>{s.label}</dt>
-                    <dd>{s.value}</dd>
+          {!stashOpen && (
+            <div className={styles.dollColumn}>
+              <h3 className={styles.sectionLabel}>Equipped</h3>
+              <div className={styles.doll} data-testid="paper-doll">
+                <Silhouette />
+                {DOLL_COLUMNS.map((column, c) => (
+                  <div key={c} className={c === 0 ? styles.dollLeft : styles.dollRight}>
+                    {column.map((slot) => {
+                      const stack = equipment?.[slot] ?? null;
+                      const blocked = slot === 'OFF_HAND' && !stack && twoHanded;
+                      return (
+                        <SlotCell
+                          key={slot}
+                          testId={`equip-${slot}`}
+                          label={SLOT_LABEL[slot]}
+                          stack={stack}
+                          def={stack ? items()(stack.itemId) : undefined}
+                          emptyIcon={SLOT_ICON[slot]}
+                          blocked={blocked}
+                          props={cellProps({ kind: 'EQUIPMENT', slot })}
+                        />
+                      );
+                    })}
                   </div>
                 ))}
-            </dl>
-          </div>
+              </div>
+              <dl className={styles.stats} data-testid="inventory-stats">
+                {statSummary(stats)
+                  .filter((s) => stats?.[s.stat] !== 0 || s.stat === 'ARMOR')
+                  .map((s) => (
+                    <div key={s.stat} className={styles.statRow}>
+                      <dt>{s.label}</dt>
+                      <dd>{s.value}</dd>
+                    </div>
+                  ))}
+              </dl>
+            </div>
+          )}
 
           <div className={styles.packColumn}>
             <h3 className={styles.sectionLabel}>Pack</h3>
@@ -584,17 +627,52 @@ export function InventoryView({
             ) : (
               <p className={styles.empty}>Waiting for your pack…</p>
             )}
-            <div
-              className={styles.ground}
-              data-drop="GROUND"
-              data-testid="drop-ground"
-              data-active={moving?.kind === 'INVENTORY' ? 'true' : undefined}
-              data-over={drag?.active && drag.over?.kind === 'GROUND' ? 'true' : undefined}
-              aria-hidden="true"
-            >
-              Drop here to leave it on the ground
-            </div>
+            {!stashOpen && (
+              <div
+                className={styles.ground}
+                data-drop="GROUND"
+                data-testid="drop-ground"
+                data-active={moving?.kind === 'INVENTORY' ? 'true' : undefined}
+                data-over={drag?.active && drag.over?.kind === 'GROUND' ? 'true' : undefined}
+                aria-hidden="true"
+              >
+                Drop here to leave it on the ground
+              </div>
+            )}
           </div>
+
+          {stash && (
+            <div className={styles.stashColumn} data-testid="stash">
+              <h3 className={styles.sectionLabel}>
+                Camp stash
+                <span className={styles.sectionMeta}>
+                  {' '}
+                  · shared · {stashSlots.filter(Boolean).length} / {stash.capacity}
+                </span>
+              </h3>
+              <div
+                className={`${styles.grid} ${styles.stashGrid}`}
+                data-testid="stash-grid"
+                style={{ ['--grid-columns' as string]: STASH_COLUMNS }}
+              >
+                {stashSlots.map((stack, index) => (
+                  <SlotCell
+                    key={index}
+                    testId={`stash-${index}`}
+                    label={
+                      stack
+                        ? itemName(items()(stack.itemId), stack.itemId)
+                        : `Empty stash slot ${index + 1}`
+                    }
+                    stack={stack}
+                    def={stack ? items()(stack.itemId) : undefined}
+                    showName
+                    props={cellProps({ kind: 'STASH', index })}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <footer className={styles.footer} id="inventory-help">
@@ -605,7 +683,11 @@ export function InventoryView({
               </li>
             ))}
           </ul>
-          <p className={styles.touchHelp}>Tap an item for actions · drag to move or equip</p>
+          <p className={styles.touchHelp}>
+            {stashOpen
+              ? 'Tap an item to store or take it · drag between pack and stash'
+              : 'Tap an item for actions · drag to move or equip'}
+          </p>
         </footer>
       </section>
 
@@ -631,7 +713,7 @@ export function InventoryView({
         <ContextMenu
           x={menu.x}
           y={menu.y}
-          actions={quickActions(menu.source, items(), equipment)}
+          actions={actionsFor(menu.source)}
           onRun={run}
           onClose={() => {
             setMenu(null);
@@ -649,7 +731,7 @@ export function InventoryView({
         >
           <ItemCard source={selectedSource} equipment={equipment} />
           <div className={styles.sheetActions}>
-            {quickActions(selectedSource, items(), equipment).map((a) => (
+            {actionsFor(selectedSource).map((a) => (
               <button
                 key={a.id}
                 type="button"

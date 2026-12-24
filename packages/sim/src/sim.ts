@@ -58,6 +58,8 @@ import type { IntentHandlers, IntentOutcome } from './intents';
 import { createInventoryActions } from './inventory/actions';
 import { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
 import { createInventory } from './inventory/inventory';
+import { DEFAULT_STASH, type StashConfig } from './stash/config';
+import { createCampStash, type CampStash } from './stash/stash';
 import { DEFAULT_LIGHT, type LightConfig } from './light/config';
 import { createLightActions, lightLookup, type LightView } from './light/lights';
 import { PhaseClock, type PhaseClockState } from './phase/clock';
@@ -108,6 +110,8 @@ export interface SimOptions {
     combat?: Partial<CombatConfig>;
     interaction?: Partial<InteractionConfig>;
     light?: Partial<LightConfig>;
+    /** The shared camp stash (#38). */
+    stash?: Partial<StashConfig>;
   };
   /**
    * The lobby's session length, which picks the multiplayer `session-preset` (default
@@ -331,6 +335,16 @@ export interface Sim {
    * to them. Not emitted: adapters send it to that client on join, reconnect or reload.
    */
   inventorySync(playerId: string): SimEvent | undefined;
+  /**
+   * The shared camp stash (#38): its entity id, where it stands, what it holds, and the
+   * all-or-nothing `take` that sim systems (a thief) use. Players change it only by intents.
+   */
+  readonly stash: Pick<CampStash, 'id' | 'position' | 'get' | 'count' | 'take'>;
+  /**
+   * The whole stash as a public `STASH_CHANGED` event with reason `SYNC`. Not emitted: adapters
+   * send it to a client on join, reconnect or reload.
+   */
+  stashSync(): SimEvent;
   /** A copy of the player's equipment, or undefined if not in the sim. */
   getEquipment(playerId: string): EquipmentState | undefined;
   /** A copy of the player's stats after equipment, or undefined if not in the sim. */
@@ -565,9 +579,23 @@ export function createSim(options: SimOptions): Sim {
       seconds: config.interaction.pickupSeconds,
     }),
   );
+  const stash = createCampStash({
+    world,
+    c,
+    events,
+    tick: () => tick,
+    items: itemLookup(content),
+    nextInstanceId: () => nextInstanceId++,
+    inventory,
+    config: { ...DEFAULT_STASH, ...options.config?.stash },
+    reach: config.interaction.reach + config.interaction.reachSlack,
+    groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
+  });
+  interactions.register(stash.provider);
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
   const intentHandlers: IntentHandlers = {
     ...inventory.intents,
+    ...stash.intents,
     ...equipment.intents,
     ...interactions.intents,
     ...light.intents,
@@ -907,6 +935,15 @@ export function createSim(options: SimOptions): Sim {
       const eid = players.get(playerId);
       return eid === undefined ? undefined : inventory.sync(eid);
     },
+
+    stash: {
+      id: stash.id,
+      position: stash.position,
+      get: () => stash.get(),
+      count: (itemId) => stash.count(itemId),
+      take: (itemId, count) => stash.take(itemId, count),
+    },
+    stashSync: () => stash.sync(),
 
     getEquipment(playerId) {
       const eid = players.get(playerId);

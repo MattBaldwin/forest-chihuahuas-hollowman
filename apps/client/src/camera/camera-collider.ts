@@ -30,6 +30,44 @@ export interface CameraCollider {
     dz: number,
     maxDist: number,
   ): number | null;
+  /**
+   * Thin scenery the camera passes through rather than collides with (#277; see `ThinQueries`).
+   * Optional: without it, nothing is thin.
+   */
+  thinEntry?(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    dist: number,
+    margin: number,
+    out: Float64Array,
+  ): boolean;
+}
+
+/**
+ * Thin scenery (tree trunks) that does not block the camera (#277): the occluder fade cuts a window
+ * through it instead. The camera only eases out of one it would otherwise sit inside.
+ */
+export interface ThinQueries {
+  /**
+   * Whether the point `dist` along the ray lies inside a thin part widened by `margin`; if so,
+   * writes to `out[0]` how far along the ray it enters that part (an out-parameter, so nothing is
+   * boxed per frame). See `ThinIndex.thinEntry`.
+   */
+  thinEntry(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    dist: number,
+    margin: number,
+    out: Float64Array,
+  ): boolean;
 }
 
 /** The static-query surface of the sim's `PhysicsWorld` the camera needs. */
@@ -56,20 +94,21 @@ export interface StaticQueries {
 }
 
 /**
- * Camera collision against the local predictor's Rapier world: the same heightfield, logs,
- * trunks and site blockers the authority collides with. Rapier's broad phase (and each chunk's
- * compound tree) visits only the colliders near the cast, so the cost stays flat as the forest
- * grows, where a Three.js raycast tests every mesh (and every instance of an `InstancedMesh`).
+ * Camera collision against a Rapier world: in game, the camera's own world (`CameraWorld`, #277:
+ * the heightfield, logs, boulders and site parts the authority collides with, without the tree
+ * trunks, which it eases out of through `thinEntry` instead). Rapier's broad phase (and each
+ * chunk's compound tree) visits only the colliders near the cast, so the cost stays flat as the
+ * forest grows, where a Three.js raycast tests every mesh (and every instance of an
+ * `InstancedMesh`).
  *
- * The predictor is created when the player first appears in a snapshot and replaced after a
- * reconnection, so the world is attached and detached as predictors come and go; with none
+ * The world is attached while a game scene is up and detached before it is freed; with none
  * attached the camera is unobstructed.
  */
 export class PhysicsCameraCollider implements CameraCollider {
-  private physics: StaticQueries | null = null;
+  private physics: (StaticQueries & Partial<ThinQueries>) | null = null;
 
   /** Query `physics` from now on (null detaches). */
-  attach(physics: StaticQueries | null): void {
+  attach(physics: (StaticQueries & Partial<ThinQueries>) | null): void {
     this.physics = physics;
   }
 
@@ -105,6 +144,20 @@ export class PhysicsCameraCollider implements CameraCollider {
     maxDist: number,
   ): number | null {
     return this.physics?.castStaticRay(ox, oy, oz, dx, dy, dz, maxDist) ?? null;
+  }
+
+  thinEntry(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    dist: number,
+    margin: number,
+    out: Float64Array,
+  ): boolean {
+    return this.physics?.thinEntry?.(ox, oy, oz, dx, dy, dz, dist, margin, out) ?? false;
   }
 }
 
