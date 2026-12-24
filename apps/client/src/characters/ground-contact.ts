@@ -20,6 +20,11 @@ interface Soles {
   readonly feet: readonly string[];
   /** Per foot: heel then toe, in foot-bone space. */
   readonly points: readonly (readonly [Vector3, Vector3])[];
+  /**
+   * Per foot: the toe tip, the vertex furthest along the foot, in foot-bone space. The lowest
+   * front vertex (`points`) can be anywhere on a flat forefoot; the tip is one place (#231).
+   */
+  readonly tips: readonly Vector3[];
 }
 
 const cache = new WeakMap<Object3D, Soles | null>();
@@ -43,6 +48,7 @@ export function findSoles(model: Object3D, feet: readonly string[]): Soles | nul
   for (const mesh of meshes) mesh.skeleton.update();
   const found: string[] = [];
   const points: [Vector3, Vector3][] = [];
+  const tips: Vector3[] = [];
   const v = new Vector3();
   for (const name of feet) {
     const bone = findBone(model, name);
@@ -89,9 +95,11 @@ export function findSoles(model: Object3D, feet: readonly string[]): Soles | nul
       lowest(false).clone().applyMatrix4(toLocal),
       lowest(true).clone().applyMatrix4(toLocal),
     ]);
+    const tip = world[reach.indexOf(Math.max(...reach))]!;
+    tips.push(tip.clone().applyMatrix4(toLocal));
     found.push(bone.name);
   }
-  const soles = found.length ? { feet: found, points } : null;
+  const soles = found.length ? { feet: found, points, tips } : null;
   cache.set(model, soles);
   return soles;
 }

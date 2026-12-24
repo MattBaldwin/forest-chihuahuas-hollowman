@@ -353,11 +353,20 @@ const SWING_EDGE = 0.18;
 /** The same at the landing end: longer, so the foot comes down at the path's own pace. */
 const LANDING_EDGE = 0.3;
 
+/**
+ * Where the ball of the foot (the big-toe joint) lies, as a share of the way from the ankle to
+ * the toe tip: about two thirds, as on a real foot.
+ */
+const BALL_OF_FOOT = 0.66;
+
 /** Share of an authored swing by which the thigh has come through to its landing angle. */
 const THIGH_ARRIVES = 0.8;
 
 /** Share of a run's stance after which the peeling toe may lag its path (see `overreach`). */
 const TOE_PEEL = 0.85;
+
+/** How late a landing foot comes down: an exponent (< 1) on the swing's descent. */
+const LANDING_DROP = 0.6;
 
 /** Share of ground speed a foot carries (back, with the ground) as it lands and leaves. */
 const LANDING_MATCH = 0.9;
@@ -495,9 +504,11 @@ export class GaitBuilder {
       if (points) {
         const h = points[0].clone().applyMatrix4(f.matrixWorld).sub(pf);
         const toe = points[1].clone().applyMatrix4(f.matrixWorld).sub(pf);
+        const tip = soles.tips[i]!.clone().applyMatrix4(f.matrixWorld).sub(pf);
         heel = new Vector3(0, Math.min(h.y, toe.y), h.z);
-        // The ball of the foot: three quarters of the way to the toe tip.
-        ball = new Vector3(0, heel.y, lerp(h.z, toe.z, 0.78));
+        // The ball of the foot, from the toe tip: the lowest front vertex can be anywhere on a
+        // flat forefoot and moves with any change to the shoe's mesh (#231).
+        ball = new Vector3(0, heel.y, tip.z * BALL_OF_FOOT);
       }
       this.legs.push({
         bones: [t, s, f],
@@ -813,7 +824,13 @@ export class GaitBuilder {
     const along = easeInto(Math.pow(s, shape), match / shape) + match * launch(s);
     out.ankle.lerpVectors(start, end, along);
     // Clearance peaks early in the swing; the fold lifts the heel behind further.
-    const lift = Math.sin(Math.PI * s * (1.3 - 0.3 * s));
+    // On the way down the foot stays up a little longer, then drops: it comes the last few
+    // centimetres once it is already moving back with the ground, as a runner's foot retracts
+    // before the strike (#231).
+    const lift = Math.pow(
+      Math.max(0, Math.sin(Math.PI * s * (1.3 - 0.3 * s))),
+      lerp(1, LANDING_DROP, ease((s - 0.4) / 0.3)),
+    );
     const fold = spec.heelKick * Math.sin(Math.PI * Math.min(1, s * 1.6)) * (1 - s);
     out.ankle.y += (spec.swingLift + fold * 0.22) * lift;
     out.ankle.addScaledVector(travel, -fold * 0.1);

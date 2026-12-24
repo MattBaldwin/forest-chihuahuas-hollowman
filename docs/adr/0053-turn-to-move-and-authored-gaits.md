@@ -107,7 +107,13 @@ mid-flight on the run, 65–70° on the jog. Near toe-off and the landing the le
 the ankle path, so it still leaves and lands moving with the ground. The same test pins the
 peak knee and hip flexion and the thighs' split in flight on both bodies. With the leg
 folded and driven, the lower foot is up to 19 cm (run) or 9 cm (jog) off the ground
-mid-flight; the body's own rise is bounded separately, by the hips' range. Each clip is phase-locked: all gaits start at the left heel strike, and the
+mid-flight; the body's own rise is bounded separately, by the hips' range. The foot's
+levers come from the body's own skeleton and shoe mesh, not constants: the ball of the foot
+is two thirds of the way from the ankle to the toe tip, the furthest-forward vertex of the
+shoe (the lowest front vertex, used before, lies anywhere on a flat forefoot and moved when
+the shoes were refined in #223). A landing foot stays up a little longer on the way down and
+drops the last few centimetres once it is moving back with the ground, as a runner's foot
+retracts before the strike. Each clip is phase-locked: all gaits start at the left heel strike, and the
 leading gait sets the phase and rate of the others. Blending walk into jog, or a step into
 a side-step, therefore never crosses the legs. Ground contact keeps the authored flight
 phase of a jog or run instead of pinning a foot to the ground.
