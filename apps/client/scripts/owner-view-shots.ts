@@ -62,14 +62,42 @@ async function holdPhase(page: Page, phase: string): Promise<void> {
   }, phase);
 }
 
-async function move(page: Page, key: string, ms: number): Promise<void> {
-  await page.keyboard.down(key);
-  await page.waitForTimeout(ms);
-  await page.keyboard.up(key);
+/**
+ * Push the on-screen joystick the way a thumb does (real touch events through CDP) and hold it
+ * until the returned `release` is called. `dx`/`dy` are -1..1 of the stick's throw (dy -1 =
+ * forward). Holding until release keeps the motion going through a slow full-resolution capture.
+ */
+async function stick(page: Page, dx: number, dy: number): Promise<() => Promise<void>> {
+  const box = await page.getByTestId('touch-stick').boundingBox();
+  if (!box) throw new Error('no touch stick: the touch HUD is not showing');
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const r = box.width / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const at = (x: number, y: number) => [{ x, y, id: 1, radiusX: 8, radiusY: 8, force: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(cx, cy) });
+  for (let i = 1; i <= 6; i++) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: at(cx + (dx * r * i) / 6, cy + (dy * r * i) / 6),
+    });
+    await page.waitForTimeout(16);
+  }
+  return async () => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  };
 }
 
-async function shoot(page: Page, name: string): Promise<void> {
-  await page.waitForTimeout(2500);
+/** Tap an on-screen button by its label, as a finger would. */
+async function tap(page: Page, label: string): Promise<void> {
+  const box = await page.getByRole('button', { name: label, exact: true }).boundingBox();
+  if (!box) throw new Error(`no touch button "${label}"`);
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+async function shoot(page: Page, name: string, settleMs = 2500): Promise<void> {
+  await page.waitForTimeout(settleMs);
   await page.screenshot({ path: join(out, `${name}.png`), type: 'png', timeout: 300_000 });
   console.log(`wrote ${name}.png`);
 }
@@ -93,33 +121,28 @@ for (const [device, options] of Object.entries(DEVICES)) {
     // 1. Spawn, untouched: exactly what the owner sees first.
     await shoot(page, `${tag}-01-spawn`);
     // 2. Flashlight on (held-item arm, grip and beam).
-    await page.keyboard.press('KeyF');
+    await tap(page, 'Light');
     await shoot(page, `${tag}-02-flashlight`);
-    // 3. Running away from the camera (gait, back view, forest ahead).
-    await page.keyboard.down('ShiftLeft');
-    await move(page, 'KeyW', 2500);
-    await shoot(page, `${tag}-03-running`);
-    await page.keyboard.up('ShiftLeft');
-    await page.waitForTimeout(1500);
+    // 3. Running away from the camera, stick fully forward (gait, back view, forest ahead).
+    let release = await stick(page, 0, -1);
+    await shoot(page, `${tag}-03-running`, 3000);
+    await release();
     // 4. Side profile: turn-to-move swings the body side-on to the camera.
-    await page.keyboard.down('KeyD');
-    await page.waitForTimeout(900);
-    await shoot(page, `${tag}-04-profile`);
-    await page.keyboard.up('KeyD');
+    release = await stick(page, 1, 0);
+    await shoot(page, `${tag}-04-profile`, 700);
+    await release();
     // 5. Front: walk toward the camera (face, proportions, arms).
-    await page.keyboard.down('KeyS');
-    await page.waitForTimeout(1200);
-    await shoot(page, `${tag}-05-front`);
-    await page.keyboard.up('KeyS');
+    release = await stick(page, 0, 0.6);
+    await shoot(page, `${tag}-05-front`, 1200);
+    await release();
     // 6. Standing in the forest, idle (trees, ground, fog, sky share of frame).
-    await move(page, 'KeyW', 6000);
-    await page.waitForTimeout(1500);
-    await shoot(page, `${tag}-06-forest-idle`);
+    release = await stick(page, 0, -1);
+    await page.waitForTimeout(6000);
+    await release();
+    await shoot(page, `${tag}-06-forest-idle`, 1500);
     // 7. Crouched.
-    await page.keyboard.down('KeyC');
-    await page.waitForTimeout(800);
+    await tap(page, 'Crouch');
     await shoot(page, `${tag}-07-crouch`);
-    await page.keyboard.up('KeyC');
     await context.close();
   }
 }
