@@ -146,6 +146,10 @@ for (const [device, options] of Object.entries(DEVICES)) {
     // 7. Crouched.
     await tap(page, 'Crouch');
     await shoot(page, `${tag}-07-crouch`);
+    // 8. Sneaking away from the camera (#262): the crouch as it is mostly seen, in motion.
+    release = await stick(page, 0, -1);
+    await shoot(page, `${tag}-08-sneaking`, 2000);
+    await release();
     await context.close();
   }
 }

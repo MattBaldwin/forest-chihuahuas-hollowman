@@ -270,8 +270,8 @@ export function createGameScene({
   // A soft shadow under every figure's feet, in any light (#198): one pooled draw.
   let shadows: ContactShadows | null = null;
   const footprint: Footprint = { x: 0, z: 0, ground: 0, radius: 0, height: 0 };
-  // The terrain under a point, so drawn feet meet the ground (#198). NaN before the world loads.
-  const groundAt = (x: number, z: number): number => (world ? world.heightAt(x, z) : Number.NaN);
+  // The drawn terrain under a point, so drawn feet meet it (#198). NaN before the world loads.
+  const groundAt = (x: number, z: number): number => (world ? world.surfaceAt(x, z) : Number.NaN);
 
   function syncViews({ added, removed }: MirrorChanges) {
     gathering?.sync({ added, removed });

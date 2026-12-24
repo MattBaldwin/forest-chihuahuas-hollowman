@@ -55,6 +55,11 @@ export interface LocomotionTuning {
   jumpRiseSpeed: number;
   /** How fast weights cross-fade (1/s). */
   blendRate: number;
+  /**
+   * The same while standing up out of a crouch or stopping a sneak: the hips move up to a third
+   * of a metre, or the feet change places, and at `blendRate` the body jumps (#262).
+   */
+  crouchOutRate: number;
 }
 
 /**
@@ -71,6 +76,7 @@ export const DEFAULT_LOCOMOTION_TUNING: LocomotionTuning = {
   backpedalSpeed: 1.3,
   jumpRiseSpeed: 0.5,
   blendRate: 12,
+  crouchOutRate: 8,
 };
 
 export function zeroWeights(): LocomotionWeights {
@@ -109,6 +115,20 @@ const BACKPEDAL = 10;
  * string key into a record).
  */
 export type WeightArray = Float64Array;
+
+/** How fast `current` blends towards `input`'s weights (1/s): slower on the way out of a crouch. */
+export function blendRateFor(
+  input: LocomotionInput,
+  current: WeightArray,
+  t: LocomotionTuning,
+): number {
+  const sneaking = current[CROUCH_WALK]! > 0;
+  const out =
+    input.mode === 'CROUCH'
+      ? sneaking && input.speed <= t.idleSpeed
+      : sneaking || current[CROUCH_IDLE]! > 0;
+  return out ? t.crouchOutRate : t.blendRate;
+}
 
 /** A record view of a weight array (for tests and debugging; allocates). */
 export function weightsRecord(w: WeightArray): LocomotionWeights {

@@ -99,6 +99,14 @@ export interface GaitSpec {
   readonly fingerCurl: number;
   /** Feet turned out. */
   readonly toeOut: number;
+  /** Knees turned out from straight ahead (a crouch opens them; omitted: a touch). */
+  readonly kneesOut?: number;
+  /** Share of the torso's lean the head keeps (0: eyes level). */
+  readonly headLean?: number;
+  /** Forearms turned in across the body (omitted: none). */
+  readonly forearmIn?: number;
+  /** Share of the lean taken by the pelvis (omitted: PELVIS_LEAN). */
+  readonly pelvisLean?: number;
   /** Keyframes per cycle. */
   readonly frames: number;
 }
@@ -300,6 +308,45 @@ export const GAITS = {
     toeOut: 0.08,
     frames: 34,
   },
+  /**
+   * The crouched walk (#262): hips low, the back leaning over the knees, long flat steps on a
+   * narrow track, and the free hand carried in front of the thigh.
+   */
+  sneak: {
+    name: 'GaitSneak',
+    direction: 'FORWARD',
+    speed: 1.7,
+    cadence: 126,
+    duty: 0.64,
+    plantCentre: 0.06,
+    stanceWidth: 0.108,
+    pelvisDrop: 0.35,
+    bob: 0.006,
+    sway: 0.02,
+    pelvisYaw: 0.09,
+    pelvisRoll: 0.05,
+    chestYaw: 0.07,
+    lean: 0.75,
+    pelvisLean: 0.65,
+    headLean: 0.1,
+    heelStrike: 0.06,
+    toeOff: 0.75,
+    flatAt: 0.18,
+    heelOffAt: 0.5,
+    swingLift: 0.1,
+    heelKick: 0.1,
+    kneesOut: 0.22,
+    armSwing: 0.1,
+    armCarry: 0.6,
+    elbow: 1.35,
+    elbowSwing: 0.1,
+    forearmIn: 0.5,
+    armSpread: 0.12,
+    armCross: 0.02,
+    fingerCurl: 0.7,
+    toeOut: 0.14,
+    frames: 40,
+  },
 } as const satisfies Record<string, GaitSpec>;
 
 export type GaitName = keyof typeof GAITS;
@@ -352,6 +399,17 @@ export interface StanceSpec {
   readonly armSpread: number;
   /** Fingers loosely curled, as in a gait. */
   readonly fingerCurl: number;
+  /** Forward lean of the torso (a crouch; omitted: upright). */
+  readonly lean?: number;
+  /** Share of the lean taken by the pelvis (omitted: PELVIS_LEAN). */
+  readonly pelvisLean?: number;
+  /** Knees turned out from straight ahead, the weight-bearing one and the resting one. */
+  readonly kneesOut?: readonly [number, number];
+  /** Upper arms forward of hanging, and the elbows' bend. */
+  readonly armCarry?: number;
+  readonly elbow?: number;
+  /** Forearms turned in across the body. */
+  readonly forearmIn?: number;
   /** Keyframes per loop. */
   readonly frames: number;
 }
@@ -378,6 +436,33 @@ export const RELAXED_STANCE: StanceSpec = {
   fingerCurl: 0.35,
   frames: 64,
 };
+
+/**
+ * Crouched and still (#262): one foot well ahead of the other, the knees bent about 100° and a
+ * little apart, the back leaning over them and the eyes level. From behind, where the player sees
+ * it, the stagger is what reads as a crouch: with the feet level the thighs vanish behind the body.
+ */
+export const CROUCH_STANCE: StanceSpec = {
+  ...RELAXED_STANCE,
+  name: 'StanceCrouch',
+  weightOn: 'RIGHT',
+  knee: 1.75,
+  lean: 0.75,
+  pelvisLean: 0.65,
+  ahead: 0.2,
+  stanceWidth: 0.118,
+  step: 0.42,
+  kneesOut: [0.25, 0.19],
+  toeOut: [0.22, 0.12],
+  armSpread: 0.1,
+  armCarry: 0.5,
+  elbow: 1,
+  forearmIn: 0.45,
+  fingerCurl: 0.6,
+};
+
+/** Share of a torso's lean taken by the pelvis; the spine takes the rest. */
+const PELVIS_LEAN = 0.3;
 
 /** Seconds per cycle (two steps). */
 export function cycleSeconds(spec: GaitSpec): number {
@@ -713,11 +798,18 @@ export class GaitBuilder {
       const ahead = i === on ? 0 : spec.step * k;
       const lateral = sideOf(i) * spec.stanceWidth * k;
       const ankle = new Vector3(lateral, L.restAnkle.y, L.restAnkle.z + ahead);
-      return { ankle, pitch: 0, planted: true, pole: null };
+      const open = spec.kneesOut?.[i === on ? 0 : 1];
+      const pole = open === undefined ? null : kneePole(sideOf(i), open, 0);
+      return { ankle, pitch: 0, planted: true, pole };
     });
 
     const hips = this.hips;
-    setWorldQuaternion(hips, worldTurn(0, roll, 0).multiply(this.neutralWorld.get(hips)!.clone()));
+    const lean = spec.lean ?? 0;
+    const leanHips = lean * (spec.pelvisLean ?? PELVIS_LEAN);
+    setWorldQuaternion(
+      hips,
+      worldTurn(0, roll, leanHips).multiply(this.neutralWorld.get(hips)!.clone()),
+    );
     this.placeHips(this.restHip);
     // Move the hips so the weight-bearing leg's joint stands where its knee bends by `knee`.
     const L = this.legs[on]!;
@@ -736,7 +828,7 @@ export class GaitBuilder {
       const tilt = lerp(roll, -sideOf(on) * spec.counter, t);
       setWorldQuaternion(
         b,
-        worldTurn(0, tilt, -spec.chestBreath * breath * t).multiply(
+        worldTurn(0, tilt, lerp(leanHips, lean, t) - spec.chestBreath * breath * t).multiply(
           this.neutralWorld.get(b)!.clone(),
         ),
       );
@@ -759,7 +851,13 @@ export class GaitBuilder {
       // The arms hang: they keep their own angle to the ground as the shoulders rise and fall.
       setWorldQuaternion(b, this.neutralWorld.get(b)!);
       rotateWorld(b, Z, sideOf(i) * (spec.armSpread + this.armSpread));
+      if (spec.armCarry) rotateWorld(b, X, -spec.armCarry);
       b.updateMatrixWorld(true);
+      if (spec.elbow) {
+        rotateWorld(bone(this.model, lower), X, -spec.elbow);
+        if (spec.forearmIn) rotateWorld(bone(this.model, lower), Y, -sideOf(i) * spec.forearmIn);
+        bone(this.model, lower).updateMatrixWorld(true);
+      }
       this.leadThumb(i, bone(this.model, lower), bone(this.model, hand));
       this.curlFingers(i, spec.fingerCurl);
     });
@@ -849,7 +947,7 @@ export class GaitBuilder {
     let flightSplit = Infinity;
     const splits: number[] = [];
     const footState: FootPose = { ankle: new Vector3(), pitch: 0, planted: false, pole: null };
-    const pelvisLean = spec.lean * 0.3;
+    const pelvisLean = spec.lean * (spec.pelvisLean ?? PELVIS_LEAN);
     // A leg's thigh forward of straight down, and its knee's bend.
     const legAngles = (l: (typeof this.legs)[number]) => {
       const h = l.bones[0].getWorldPosition(new Vector3());
@@ -1169,7 +1267,7 @@ export class GaitBuilder {
     const hipPos = this.restHip
       .clone()
       .add(new Vector3(sway, bob - spec.pelvisDrop - extraDrop, 0));
-    const leanHips = spec.lean * 0.3;
+    const leanHips = spec.lean * (spec.pelvisLean ?? PELVIS_LEAN);
     setWorldQuaternion(
       hips,
       worldTurn(pelvisYaw, pelvisRoll, leanHips).multiply(this.neutralWorld.get(hips)!.clone()),
@@ -1196,7 +1294,9 @@ export class GaitBuilder {
     neck.updateMatrixWorld(true);
     setWorldQuaternion(
       head,
-      worldTurn(0, 0, spec.lean * 0.15 - 0.03).multiply(this.neutralWorld.get(head)!.clone()),
+      worldTurn(0, 0, spec.lean * (spec.headLean ?? 0.15) - 0.03).multiply(
+        this.neutralWorld.get(head)!.clone(),
+      ),
     );
     head.updateMatrixWorld(true);
 
@@ -1205,6 +1305,8 @@ export class GaitBuilder {
     const foot: FootPose = { ankle: new Vector3(), pitch: 0, planted: false, pole: null };
     this.legs.forEach((L, i) => {
       this.footPose(spec, i, phase, travel, stanceTravel, foot);
+      if (spec.kneesOut !== undefined && !foot.pole)
+        foot.pole = kneePole(i === 0 ? 1 : -1, spec.kneesOut, pelvisYaw);
       this.solveLeg(L, foot, i === 0 ? 1 : -1, pelvisYaw, spec.toeOut);
     });
   }
@@ -1238,6 +1340,7 @@ export class GaitBuilder {
         .clone()
         .applyQuaternion(new Quaternion().setFromAxisAngle(lateral, -swing));
       rotateWorld(lower, hinge, -(spec.elbow + spec.elbowSwing * forward));
+      if (spec.forearmIn) rotateWorld(lower, Y, -side * spec.forearmIn);
       lower.updateMatrixWorld(true);
       // Thumb leading: forwards on a hanging arm, up on a bent one (palm towards the body).
       this.leadThumb(i, lower, hand);
@@ -1341,6 +1444,11 @@ export class GaitBuilder {
   }
 }
 
+/** Which way a knee points: forward with the pelvis, turned out by `open`. */
+function kneePole(side: number, open: number, pelvisYaw: number): Vector3 {
+  return new Vector3(side * Math.sin(open), 0, Math.cos(open)).applyAxisAngle(Y, pelvisYaw * 0.7);
+}
+
 /** A foot's turn: out by `yaw` about up, then pitched about its lateral axis (toes up: +). */
 function footRotation(pitch: number, yaw: number): Quaternion {
   const turn = new Quaternion().setFromAxisAngle(Y, yaw);
@@ -1429,12 +1537,12 @@ export function buildGaitClips(
   specs: readonly GaitSpec[],
   options: ConstructorParameters<typeof GaitBuilder>[2] & {
     bones?: GaitBones;
-    stance?: StanceSpec;
+    stances?: readonly StanceSpec[];
   },
 ): AnimationClip[] {
   const builder = new GaitBuilder(model, options.bones ?? QUATERNIUS_GAIT_BONES, options);
   const clips = specs.map((s) => builder.build(s));
-  if (options.stance) clips.push(builder.buildStance(options.stance));
+  for (const s of options.stances ?? []) clips.push(builder.buildStance(s));
   builder.dispose();
   return clips;
 }
