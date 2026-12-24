@@ -3,7 +3,7 @@
  * flashlight raised, the soles stay on the ground and the arms, hands and flashlight stay out of
  * the torso and thighs. The models are skinned on the CPU in Node, a few frames a second.
  */
-import { type Bone, type Object3D, type SkinnedMesh, Vector3 } from 'three';
+import { type Bone, type Object3D, PropertyBinding, type SkinnedMesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { BODY_FRAMES, type CombatAction } from '@fch/protocol';
 import { lowestPoint } from '../src/characters/body-ground';
@@ -18,7 +18,8 @@ import { loadRealRig } from './fixtures/real-rig';
 
 const GAITS: Record<string, LocomotionInput> = {
   idle: { mode: 'IDLE', speed: 0, vy: 0 },
-  walk: { mode: 'WALK', speed: 3.6, vy: 0 },
+  walk: { mode: 'WALK', speed: 1.5, vy: 0 },
+  jog: { mode: 'WALK', speed: 3.6, vy: 0 },
   sprint: { mode: 'SPRINT', speed: 6.4, vy: 0 },
   crouchIdle: { mode: 'CROUCH', speed: 0, vy: 0 },
   crouchWalk: { mode: 'CROUCH', speed: 1.7, vy: 0 },
@@ -29,11 +30,14 @@ const SETTLE = 5;
 const FRAMES = 12;
 /** Cloth thickness: closer than this is touching, not clipping. */
 const SKIN = 0.01;
-/** Allowed: a centimetre of contact; at most 4 cm of sole sunk or 2 cm lifted (5 cm in a
- * sprint, whose stride has a moment with both feet off the ground). */
+/** Allowed: a centimetre of contact; at most 4 cm of sole sunk or 2 cm lifted. A jog and a run
+ * have a flight phase with both feet off the ground (#231). Mid-flight the trailing heel is
+ * folding up behind and the leading foot is coming down from the knee drive, so the lower of
+ * the two is 9 cm (jog) and 19 cm (run) up at most. How high the body itself rises is held
+ * apart, by the hips' range (`gait.test.ts`, under 8 cm). */
 const MAX_PENETRATION = 0.015;
 const GROUND = { below: -0.04, above: 0.02 };
-const FLIGHT = new Set(['sprint']);
+const FLIGHT: Record<string, number> = { jog: 0.09, sprint: 0.19 };
 
 describe.each(BODY_FRAMES)('%s body', (frame) => {
   it.each(Object.keys(GAITS))(
@@ -62,7 +66,7 @@ describe.each(BODY_FRAMES)('%s body', (frame) => {
           MAX_PENETRATION,
         );
         expect(low, 'lowest sole').toBeGreaterThanOrEqual(GROUND.below);
-        expect(high, 'lowest sole').toBeLessThanOrEqual(FLIGHT.has(gait) ? 0.05 : GROUND.above);
+        expect(high, 'lowest sole').toBeLessThanOrEqual(FLIGHT[gait] ?? GROUND.above);
       }
     },
   );
@@ -117,6 +121,9 @@ const COMBAT: Record<string, { action: CombatAction; flinch?: boolean; gait?: Lo
   defeated: { action: 'DEFEATED' },
   flinch: { action: 'NONE', flinch: true },
   flinchWalking: { action: 'NONE', flinch: true, gait: GAITS.walk },
+  // Strafe mode (#231): the guard stays up while the legs side-step under it.
+  blockSideStep: { action: 'BLOCK', gait: { ...GAITS.walk!, heading: Math.PI / 2 } },
+  blockBackpedal: { action: 'BLOCK', gait: { ...GAITS.walk!, heading: Math.PI } },
 };
 const ON_BODY = new Set(['dodge', 'defeated']);
 const LIMB_JOINTS = new Set(
@@ -132,6 +139,42 @@ function visibleSkins(root: Object3D): SkinnedMesh[] {
 }
 
 describe.each(BODY_FRAMES)('%s body in combat', (frame) => {
+  it('keeps the feet stepping under a block, and the guard as it is standing (#231)', async () => {
+    const rig = await loadRealRig(frame);
+    const make = () =>
+      new CharacterView(PLAYER_RIGS[frame], rig.source, rig.clips, undefined, rig.combatClips);
+    const at = (view: CharacterView, name: string) =>
+      view.root
+        .getObjectByName(PropertyBinding.sanitizeNodeName(name))!
+        .getWorldPosition(new Vector3());
+    // Each hand's height below the chest: the guard.
+    const guard = (view: CharacterView) => {
+      view.root.updateMatrixWorld(true);
+      const chest = at(view, 'Chest').y;
+      return ['Hand.L', 'Hand.R'].map((h) => at(view, h).y - chest);
+    };
+    const standing = make();
+    for (let i = 0; i < SETTLE * 3; i++) standing.update({ ...GAITS.idle!, action: 'BLOCK' }, DT);
+    const held = guard(standing);
+
+    const view = make();
+    const sideStep: LocomotionInput = { ...GAITS.walk!, heading: Math.PI / 2, action: 'BLOCK' };
+    for (let i = 0; i < SETTLE; i++) view.update(sideStep, DT);
+    let lo = Infinity;
+    let hi = -Infinity;
+    let drift = 0;
+    for (let i = 0; i < FRAMES; i++) {
+      view.update(sideStep, DT);
+      // Sideways, the left foot swings out and back across a side-step.
+      const x = at(view, 'Foot.L').x;
+      lo = Math.min(lo, x);
+      hi = Math.max(hi, x);
+      guard(view).forEach((d, k) => (drift = Math.max(drift, Math.abs(d - held[k]!))));
+    }
+    expect(hi - lo, 'left foot side-to-side travel (m)').toBeGreaterThan(0.1);
+    expect(drift, 'hands off the standing guard (m)').toBeLessThan(0.05);
+  });
+
   it.each(Object.keys(COMBAT))('%s: grounded, arms clear of the body', async (name) => {
     const rig = await loadRealRig(frame);
     const { action, flinch, gait = GAITS.idle! } = COMBAT[name]!;

@@ -15,6 +15,10 @@ export const LOCOMOTION_STATES = [
   'crouchWalk',
   'jump',
   'fall',
+  // Directional steps (#231): blended in by the direction of travel relative to the facing.
+  'strafeLeft',
+  'strafeRight',
+  'backpedal',
 ] as const;
 export type LocomotionState = (typeof LOCOMOTION_STATES)[number];
 
@@ -26,6 +30,12 @@ export interface LocomotionInput {
   speed: number;
   /** Vertical velocity, m/s (+ up). */
   vy: number;
+  /**
+   * Direction of travel relative to the body's facing (radians; 0 ahead, +PI/2 to its left, as
+   * yaw turns). Omitted: straight ahead. Turning to move keeps it near 0; strafing (block,
+   * attack wind-up) steps sideways or back (#231).
+   */
+  heading?: number;
   /** The combat action (#40), from the snapshot or prediction; `NONE` when omitted. */
   action?: CombatAction;
 }
@@ -38,18 +48,27 @@ export interface LocomotionTuning {
   runSpeed: number;
   sprintSpeed: number;
   crouchSpeed: number;
+  /** Ground speeds of the side-step and backpedal clips. */
+  strafeSpeed: number;
+  backpedalSpeed: number;
   /** Rising faster than this while airborne plays the jump; otherwise fall. */
   jumpRiseSpeed: number;
   /** How fast weights cross-fade (1/s). */
   blendRate: number;
 }
 
+/**
+ * The player gaits (#231, `gait.ts`): a walk for a part-pushed stick, the jog the sim's full push
+ * moves at (its walk speed, 3.6 m/s) on the `run` state, and the run its sprint moves at.
+ */
 export const DEFAULT_LOCOMOTION_TUNING: LocomotionTuning = {
   idleSpeed: 0.15,
-  walkSpeed: 3.6,
-  runSpeed: 5,
+  walkSpeed: 1.5,
+  runSpeed: 3.6,
   sprintSpeed: 6.4,
   crouchSpeed: 1.7,
+  strafeSpeed: 1.25,
+  backpedalSpeed: 1.3,
   jumpRiseSpeed: 0.5,
   blendRate: 12,
 };
@@ -80,6 +99,9 @@ const CROUCH_IDLE = 4;
 const CROUCH_WALK = 5;
 const JUMP = 6;
 const FALL = 7;
+const STRAFE_LEFT = 8;
+const STRAFE_RIGHT = 9;
+const BACKPEDAL = 10;
 
 /**
  * Weights as a typed array indexed like `LOCOMOTION_STATES`: what the per-frame path uses, because
@@ -100,6 +122,8 @@ export function targetWeightsInto(
   input: LocomotionInput,
   t: LocomotionTuning,
   out: WeightArray,
+  /** False for a rig with no side-steps or backpedal: every direction plays its forward gait. */
+  directional = true,
 ): WeightArray {
   out.fill(0);
   const speed = Math.max(0, input.speed);
@@ -131,6 +155,31 @@ export function targetWeightsInto(
   } else {
     out[SPRINT] = 1;
   }
+  const heading = input.heading ?? 0;
+  if (directional && heading !== 0 && speed > t.idleSpeed) {
+    // Share the moving part between ahead, behind and either side by the direction of travel
+    // (cos² + sin² = 1), so a diagonal blends a step with a side-step.
+    const c = Math.cos(heading);
+    const s = Math.sin(heading);
+    const ahead = c > 0 ? c * c : 0;
+    const behind = c < 0 ? c * c : 0;
+    // Side-steps and the backpedal are slower than a walk: blend out of idle by the speed of
+    // the steps that direction takes, so a full-speed side-step has no idle mixed in (its feet
+    // would slide).
+    const full = ahead * t.walkSpeed + s * s * t.strafeSpeed + behind * t.backpedalSpeed;
+    const moving =
+      speed >= full ? 1 : clamp((speed - t.idleSpeed) / Math.max(1e-6, full - t.idleSpeed), 0, 1);
+    if (out[IDLE]! > 0) {
+      out[IDLE] = 1 - moving;
+      out[WALK] = moving;
+    }
+    out[WALK] = out[WALK]! * ahead;
+    out[RUN] = out[RUN]! * ahead;
+    out[SPRINT] = out[SPRINT]! * ahead;
+    out[BACKPEDAL] = moving * behind;
+    out[STRAFE_LEFT] = s > 0 ? moving * s * s : 0;
+    out[STRAFE_RIGHT] = s < 0 ? moving * s * s : 0;
+  }
   return out;
 }
 
@@ -147,7 +196,11 @@ export function authoredSpeed(
         ? t.sprintSpeed
         : state === 'crouchWalk'
           ? t.crouchSpeed
-          : undefined;
+          : state === 'strafeLeft' || state === 'strafeRight'
+            ? t.strafeSpeed
+            : state === 'backpedal'
+              ? t.backpedalSpeed
+              : undefined;
 }
 
 /** Playback rate for a clip so its stride matches the actual speed. */
@@ -199,4 +252,15 @@ export function blendWeightsInto(
   }
   if (sum > 1e-6) for (let i = 0; i < STATE_COUNT; i++) out[i] = out[i]! / sum;
   return out;
+}
+
+/**
+ * The travel direction relative to the body's facing (radians, -π..π; positive is to the body's
+ * left), from a ground velocity and the body's yaw in the sim's convention (forward is
+ * (-sin yaw, -cos yaw)). 0 when barely moving.
+ */
+export function headingOf(vx: number, vz: number, yaw: number): number {
+  if (vx * vx + vz * vz < 1e-4) return 0;
+  const d = Math.atan2(-vx, -vz) - yaw;
+  return Math.atan2(Math.sin(d), Math.cos(d));
 }

@@ -20,6 +20,11 @@ interface Soles {
   readonly feet: readonly string[];
   /** Per foot: heel then toe, in foot-bone space. */
   readonly points: readonly (readonly [Vector3, Vector3])[];
+  /**
+   * Per foot: the toe tip, the vertex furthest along the foot, in foot-bone space. The lowest
+   * front vertex (`points`) can be anywhere on a flat forefoot; the tip is one place (#231).
+   */
+  readonly tips: readonly Vector3[];
 }
 
 const cache = new WeakMap<Object3D, Soles | null>();
@@ -43,6 +48,7 @@ export function findSoles(model: Object3D, feet: readonly string[]): Soles | nul
   for (const mesh of meshes) mesh.skeleton.update();
   const found: string[] = [];
   const points: [Vector3, Vector3][] = [];
+  const tips: Vector3[] = [];
   const v = new Vector3();
   for (const name of feet) {
     const bone = findBone(model, name);
@@ -89,9 +95,11 @@ export function findSoles(model: Object3D, feet: readonly string[]): Soles | nul
       lowest(false).clone().applyMatrix4(toLocal),
       lowest(true).clone().applyMatrix4(toLocal),
     ]);
+    const tip = world[reach.indexOf(Math.max(...reach))]!;
+    tips.push(tip.clone().applyMatrix4(toLocal));
     found.push(bone.name);
   }
-  const soles = found.length ? { feet: found, points } : null;
+  const soles = found.length ? { feet: found, points, tips } : null;
   cache.set(model, soles);
   return soles;
 }
@@ -152,13 +160,18 @@ export class GroundContact {
     return this.gap(model, groundAt) + this.offset;
   }
 
-  /** The lowest sole's height above the ground with the current offset taken out. */
-  private gap(model: Object3D, groundAt: GroundAt): number {
+  /**
+   * The lowest sole's height above the ground with the current offset taken out. With `keep`
+   * (0..1), that share of the pose's own height above the character's base (a run's flight, as
+   * authored on flat ground) is kept rather than settled away (#231).
+   */
+  private gap(model: Object3D, groundAt: GroundAt, keep = 0): number {
     if (!model.parent) return Infinity;
     // The ground at the character's own position, when there is no terrain to sample.
     this.worldOf(model.parent, this.m);
     this.base.setFromMatrixPosition(this.m);
     let gap = Infinity;
+    let own = Infinity;
     for (let f = 0; f < this.feet.length; f++) {
       this.worldOf(this.feet[f]!, this.m);
       const pair = this.points[f]!;
@@ -167,9 +180,11 @@ export class GroundContact {
         const ground = groundAt ? groundAt(p.x, p.z) : this.base.y;
         const h = p.y - this.offset - ground;
         if (h < gap) gap = h;
+        const above = p.y - this.offset - this.base.y;
+        if (above < own) own = above;
       }
     }
-    return gap;
+    return keep > 0 && Number.isFinite(own) ? gap - keep * Math.max(0, own) : gap;
   }
 
   /**
@@ -218,11 +233,13 @@ export class GroundContact {
   /**
    * Settle `model` (whose position this owns) for this frame. `grounded` is false while the
    * character is in the air: the offset then eases back to zero, so a jump keeps the sim's arc.
+   * `keepFlight` (0..1): the share of the pose from clips authored true to flat ground (the gait
+   * cycles, #231), whose feet leave the ground on purpose; only the terrain is settled for it.
    */
-  update(model: Object3D, grounded: boolean, groundAt: GroundAt, dt: number): void {
+  update(model: Object3D, grounded: boolean, groundAt: GroundAt, dt: number, keepFlight = 0): void {
     let target = 0;
     if (grounded) {
-      const gap = this.gap(model, groundAt);
+      const gap = this.gap(model, groundAt, keepFlight);
       // NaN (no ground there yet) or no feet: stay at the sim's height.
       if (Number.isFinite(gap))
         target = Math.min(GROUND_REACH.up, Math.max(-GROUND_REACH.down, -gap));

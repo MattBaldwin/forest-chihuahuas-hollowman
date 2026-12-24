@@ -7,6 +7,7 @@ import { COMBAT_CLIPS, type CombatClip } from './combat-pose';
 import type { LocomotionState } from './locomotion';
 import { groundToBody } from './body-ground';
 import { hipAtStart, retargetClip } from './retarget';
+import { buildGaitClips } from './gait';
 import { PLAYER_RIGS, type CharacterRig } from './rigs';
 import { loadSimplifier, prepareLowDetail, setLowDetail } from './low-detail';
 import { applySurfaces, prepareDetailMap } from './surfaces';
@@ -57,8 +58,11 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
     const restClip = animationSource.animations.find((a) => a.name === rest);
     if (!restClip) throw new Error(`${rig.animations.asset} has no rest clip "${rest}"`);
     const sourceHipRest = hipAtStart(animationSource.scene, restClip, hip);
+    const authored = new Set(rig.gaits?.map((g) => g.name));
     const names = new Set(
-      [...Object.values(rig.clips), ...Object.values(rig.combatClips ?? {})].map((c) => c.clip),
+      [...Object.values(rig.clips), ...Object.values(rig.combatClips ?? {})]
+        .map((c) => c.clip)
+        .filter((name) => !authored.has(name)),
     );
     animations = [...names].map((name) => {
       const clip = animationSource.animations.find((a) => a.name === name);
@@ -74,6 +78,18 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
         sourceHipRest,
       });
     });
+  }
+  if (rig.gaits?.length) {
+    // Authored on this skeleton, from the pose its idle starts in (#231).
+    const neutral = animations.find((a) => a.name === rig.animations?.rest);
+    animations = [
+      ...animations,
+      ...buildGaitClips(model.scene, rig.gaits, {
+        scale: rig.scale,
+        ...(neutral ? { neutral } : {}),
+        riders: rig.animations?.withHip ?? [],
+      }),
+    ];
   }
   const clips = resolveRigClips(rig, model.scene, animations);
   const combatClips = resolveCombatClips(rig, model.scene, animations);

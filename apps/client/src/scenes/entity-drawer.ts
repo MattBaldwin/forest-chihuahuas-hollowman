@@ -1,6 +1,6 @@
 import type { EntityId, EntityState, TransformState } from '@fch/protocol';
 import type { Object3D } from 'three';
-import type { LocomotionInput } from '../characters/locomotion';
+import { headingOf, type LocomotionInput } from '../characters/locomotion';
 import { framePhases } from '../engine/perf/frame-phases';
 import type { LocalRenderState } from '../net/local-prediction';
 
@@ -118,6 +118,7 @@ export class EntityDrawer<V extends DrawnView> {
         motion.mode = state.player?.movement ?? 'IDLE';
         motion.speed = v ? Math.sqrt(v.x * v.x + v.z * v.z) : 0;
         motion.vy = v?.y ?? 0;
+        motion.heading = v ? headingOf(v.x, v.z, t.yaw) : 0;
         motion.action = state.combat?.action ?? 'NONE';
       }
       view.root.position.set(t.x, t.y, t.z);
