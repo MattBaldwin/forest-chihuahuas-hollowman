@@ -187,3 +187,4 @@ export {
 } from './types/progression';
 export * from './audio';
 export { default as LightType, LightFuel, MAX_LIGHT_RADIUS, type LightDef } from './types/light';
+export { default as CampPropType, type CampPropDef } from './types/camp-prop';

@@ -784,10 +784,7 @@ export function createSim(options: SimOptions): Sim {
       for (const comp of PLAYER_COMPONENTS) addComponent(world, eid, comp);
       Kind.value[eid] = 'PLAYER';
       // Spawn around the camp centre in join order, so players do not overlap.
-      const slot = players.size;
-      const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
-      const sx = Math.cos(angle) * 2;
-      const sz = Math.sin(angle) * 2;
+      const { x: sx, z: sz } = spawnSpot(physics, players.size);
       const sy = (physics.groundHeightAt(sx, sz) ?? 0) + 0.05;
       setVec3(Transform, eid, sx, sy, sz);
       physics.addCharacter(eid, { x: sx, y: sy, z: sz });
@@ -1101,4 +1098,31 @@ export function createSim(options: SimOptions): Sim {
     },
   };
   return sim;
+}
+
+/** Rings around the camp centre that spawn spots are taken from, inner first, metres. */
+const SPAWN_RINGS = [2, 3, 4, 5, 6] as const;
+
+/**
+ * The `slot`-th free spawn spot around the camp centre: spots go round each ring in turn
+ * (`MAX_PLAYERS` per ring, inner ring first), and any spot where a standing character would
+ * overlap a fixed collider (the fire, the lantern post: #280) is skipped. Depends only on the
+ * static world and the slot, so every machine spawns the same player in the same place.
+ */
+export function spawnSpot(physics: PhysicsWorld, slot: number): { x: number; z: number } {
+  let free = 0;
+  for (const radius of SPAWN_RINGS) {
+    for (let k = 0; k < MAX_PLAYERS; k++) {
+      const angle = (k / MAX_PLAYERS) * Math.PI * 2;
+      const x = Math.cos(angle) * radius;
+      const z = Math.sin(angle) * radius;
+      // The terrain alone: a spot on top of a prop is not free.
+      const y = physics.terrainHeightAt(x, z) ?? 0;
+      if (physics.staticSolidAt(x, y + 0.05, z)) continue;
+      if (free++ === slot) return { x, z };
+    }
+  }
+  // A camp full of solids: fall back to the old rule rather than refuse the join.
+  const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
+  return { x: Math.cos(angle) * 2, z: Math.sin(angle) * 2 };
 }

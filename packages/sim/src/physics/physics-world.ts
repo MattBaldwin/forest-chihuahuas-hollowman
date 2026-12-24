@@ -58,6 +58,19 @@ export const DEFAULT_CHARACTER: CharacterConfig = {
 
 export const GRAVITY = -20;
 
+/** How fast a character is pushed off a top nobody may stand on (#280), m/s. */
+export const SLIDE_OFF_SPEED = 5;
+/** How far past such a top's edge a character off the ground cannot move inward, metres. */
+export const SLIDE_OFF_KEEP_OUT = 0.4;
+
+/** The top of an upright cylinder nobody may stand on: centre, radius and top height. */
+interface NoStandTop {
+  x: number;
+  z: number;
+  radius: number;
+  top: number;
+}
+
 interface CharacterSlot {
   body: RigidBody;
   collider: Collider;
@@ -82,6 +95,8 @@ export class PhysicsWorld {
   readonly world: World;
   private readonly controller: KinematicCharacterController;
   private readonly characters = new Map<number, CharacterSlot>();
+  /** Not-standable tops, in the order the static world added them (#280). */
+  private readonly noStand: NoStandTop[] = [];
   readonly character: CharacterConfig;
   /** Raw (wasm) inputs reused by the static queries below; see `StaticQueryScratch`. */
   private query: StaticQueryScratch | null = null;
@@ -134,6 +149,16 @@ export class PhysicsWorld {
     const R = requireRapier();
     const chunks = new Map<string, StaticPrimitive[]>();
     for (const p of primitives) {
+      // Compounds cannot tell which part a character rests on, so keep these tops on the side.
+      if (p.standable === false && p.shape.type === 'CYLINDER' && isUpright(p.rotation)) {
+        const { radius, halfHeight } = p.shape;
+        this.noStand.push({
+          x: p.position.x,
+          z: p.position.z,
+          radius,
+          top: p.position.y + halfHeight,
+        });
+      }
       const key = `${Math.floor(p.position.x / STATIC_CHUNK)},${Math.floor(p.position.z / STATIC_CHUNK)}`;
       const list = chunks.get(key);
       if (list) list.push(p);
@@ -250,6 +275,7 @@ export class PhysicsWorld {
   moveCharacter(eid: number, delta: { x: number; y: number; z: number }): CharacterMoveResult {
     const slot = this.characters.get(eid);
     if (!slot) throw new Error(`Entity ${eid} has no character body`);
+    this.slideOff(slot, delta);
     this.controller.computeColliderMovement(slot.collider, delta);
     const move = this.controller.computedMovement();
     const grounded = this.controller.computedGrounded();
@@ -259,6 +285,63 @@ export class PhysicsWorld {
     // collide with this one's previous position (one tick of latency is fine at 20 Hz).
     slot.body.setNextKinematicTranslation(next);
     return { x: next.x, y: next.y - slot.centerOffset, z: next.z, grounded };
+  }
+
+  /**
+   * Push a character resting on a top nobody may stand on (#280) outward, toward its edge, at up
+   * to `SLIDE_OFF_SPEED`; it then falls off. "Resting" means its feet are at the top (down to a
+   * capsule radius below it, when the round bottom sits on the rim) and it is within the top's
+   * radius plus its own. Someone standing on the ground beside it is lower than that.
+   * Deterministic: only positions and the fixed timestep go in.
+   */
+  private slideOff(slot: CharacterSlot, delta: { x: number; y: number; z: number }): void {
+    if (this.noStand.length === 0) return;
+    const pos = slot.body.translation();
+    const feet = pos.y - slot.centerOffset;
+    const r = this.character.radius;
+    for (const t of this.noStand) {
+      if (feet > t.top + 0.2 || feet < t.top - r - 0.05) continue;
+      const dx = pos.x - t.x;
+      const dz = pos.z - t.z;
+      const d = Math.hypot(dx, dz);
+      // Past the rim by a margin: a capsule bottom resting on the rim corner must drop, too.
+      const clear = t.radius + r + 0.1;
+      // Coming down beside the top (falling past it, or about to step back up): no moving in, a
+      // sprint's step further out than the push, or autostep lifts them back on. On the way up
+      // nothing holds them back, so a jump can still carry someone over the fire.
+      const keepOut = d < clear + SLIDE_OFF_KEEP_OUT && delta.y <= 0;
+      if (d >= clear && !keepOut) continue;
+      // Dead centre has no outward direction: go +X, the same on every machine.
+      const ux = d > 1e-6 ? dx / d : 1;
+      const uz = d > 1e-6 ? dz / d : 0;
+      // Walking or sprinting inward cannot hold a character there: drop the inward part first.
+      const inward = d < clear || keepOut ? Math.min(0, delta.x * ux + delta.z * uz) : 0;
+      const push = d < clear ? Math.min(clear - d, SLIDE_OFF_SPEED * this.world.timestep) : 0;
+      delta.x += ux * (push - inward);
+      delta.z += uz * (push - inward);
+      return;
+    }
+  }
+
+  /**
+   * Whether a character standing with its feet at (`x`, `y`, `z`) would overlap any static
+   * collider other than the terrain, with `margin` metres to spare. Spawns use it (#280).
+   */
+  staticSolidAt(x: number, y: number, z: number, margin = 0): boolean {
+    const R = requireRapier();
+    const c = this.character;
+    const shape = new R.Capsule(c.halfHeight, c.radius + margin);
+    const hit = this.world.intersectionWithShape(
+      { x, y: y + c.halfHeight + c.radius + margin, z },
+      { x: 0, y: 0, z: 0, w: 1 },
+      shape,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (col) => col.parent() === null && col.shape.type !== R.ShapeType.HeightField,
+    );
+    return hit !== null;
   }
 
   /** Advance the physics world one fixed step. */
@@ -272,10 +355,27 @@ export class PhysicsWorld {
     return this.castDown(x, z, fromY, maxDist) ?? this.castDown(x + 1e-3, z + 7e-4, fromY, maxDist);
   }
 
-  private castDown(x: number, z: number, fromY: number, maxDist: number): number | null {
+  /** The terrain's height alone at (x, z), ignoring everything standing on it (#280). */
+  terrainHeightAt(x: number, z: number): number | null {
+    const R = requireRapier();
+    const terrain = (c: Collider) =>
+      c.parent() === null && c.shape.type === R.ShapeType.HeightField;
+    return (
+      this.castDown(x, z, 1000, 2000, terrain) ??
+      this.castDown(x + 1e-3, z + 7e-4, 1000, 2000, terrain)
+    );
+  }
+
+  private castDown(
+    x: number,
+    z: number,
+    fromY: number,
+    maxDist: number,
+    // Static geometry only: character capsules are attached to bodies.
+    keep: (c: Collider) => boolean = (c) => c.parent() === null,
+  ): number | null {
     const R = requireRapier();
     const ray = new R.Ray({ x, y: fromY, z }, { x: 0, y: -1, z: 0 });
-    // Static geometry only: character capsules are attached to bodies.
     const hit = this.world.castRay(
       ray,
       maxDist,
@@ -284,7 +384,7 @@ export class PhysicsWorld {
       undefined,
       undefined,
       undefined,
-      (c) => c.parent() === null,
+      keep,
     );
     return hit ? fromY - hit.timeOfImpact : null;
   }
@@ -427,4 +527,9 @@ interface StaticQueryScratch {
   /** Receives a shape-cast hit's components: [0] is the time of impact. */
   hitBuffer: Float32Array;
   onlyFixed: number;
+}
+
+/** Whether a rotation leaves +Y up: absent, or a turn about +Y only. */
+function isUpright(q: StaticPrimitive['rotation']): boolean {
+  return !q || (q.x === 0 && q.z === 0);
 }

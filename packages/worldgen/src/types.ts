@@ -1,4 +1,5 @@
 import type {
+  CampPropDef,
   Difficulty,
   GroundCoverDef,
   LandmarkDef,
@@ -14,7 +15,7 @@ import type {
 } from '@fch/content';
 
 /** Bump when generation changes, so saves and caches can tell worlds apart. */
-export const WORLDGEN_VERSION = 4;
+export const WORLDGEN_VERSION = 5;
 
 /**
  * The zone fields worldgen reads (a `ZoneDef` from `@fch/content` satisfies this). Without
@@ -160,6 +161,11 @@ export interface WorldPrimitive {
     | { type: 'CYLINDER'; halfHeight: number; radius: number };
   position: { x: number; y: number; z: number };
   rotation: { x: number; y: number; z: number; w: number };
+  /**
+   * `false` when nobody may stand on top (a camp fire, #280): the sim slides a character that
+   * lands there off its edge. Absent means standable.
+   */
+  standable?: boolean;
 }
 
 /** A fallen log (deadfall): rendered by the client, collided by the sim. */
@@ -209,6 +215,8 @@ export interface WorldData {
   cover: CoverSet;
   /** Upright cylinder obstacles other than trees: big rocks and the solid parts of sites. */
   blockers: Blocker[];
+  /** The camp's fixed props (fire, lantern post), in ID order (#280; `camp-props.ts`). */
+  campProps: CampProp[];
   /**
    * Gatherable resource nodes (#34). A node's id is its index here, which the sim and every
    * client share (they all build this same world from the seed).
@@ -327,6 +335,13 @@ export interface CoverSet {
   z: Float32Array;
   yaw: Float32Array;
   size: Float32Array;
+}
+
+/** A camp prop placed in the world: its content, standing on the ground at (x, y, z). */
+export interface CampProp extends Pick<CampPropDef, 'id' | 'yaw' | 'collider' | 'visual'> {
+  x: number;
+  y: number;
+  z: number;
 }
 
 /** An upright cylinder obstacle standing on the ground at (x, y, z). */

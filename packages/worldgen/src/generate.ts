@@ -1,3 +1,4 @@
+import { campPropCollider, placeCampProps, type CampPropSpec } from './camp-props';
 import { createRng } from '@fch/shared';
 import { detCos, detSin } from './det-math';
 import { BaseTerrain } from './base-terrain';
@@ -50,6 +51,8 @@ export interface GenerateWorldOptions {
   landmarks?: readonly LandmarkSpec[];
   /** Kinds of gatherable resource node, and where each grows (#34). */
   resourceNodes?: readonly ResourceNodeSpec[];
+  /** The camp's fixed props: the fire, the lantern post (#280). */
+  campProps?: readonly CampPropSpec[];
   /** Skip trees, rocks and undergrowth (tests that only need sites and trails). */
   vegetation?: boolean;
 }
@@ -103,6 +106,7 @@ export function generateWorld(options: GenerateWorldOptions): WorldData {
     cover: emptyCover(),
     blockers: [],
     resourceNodes: [],
+    campProps: placeCampProps(heightmap, options.campProps),
   };
   placeScenery(world, p.zones, options, rng.fork('scenery'));
   return world;
@@ -255,7 +259,7 @@ export function blockerCollider(b: Blocker): WorldPrimitive {
 
 /**
  * Static collision for the sim: the terrain heightfield, a capsule per log, a cylinder per tree
- * trunk, and a cylinder per blocker (big rocks, the solid parts of sites).
+ * trunk, a cylinder per blocker (big rocks, the solid parts of sites), and one per camp prop.
  */
 export function worldColliders(world: WorldData): {
   heightfields: Heightmap[];
@@ -264,5 +268,6 @@ export function worldColliders(world: WorldData): {
   const primitives = world.logs.map(logCollider);
   for (let i = 0; i < world.trees.x.length; i++) primitives.push(treeCollider(world.trees, i));
   for (const b of world.blockers) primitives.push(blockerCollider(b));
+  primitives.push(...world.campProps.map(campPropCollider));
   return { heightfields: [world.heightmap], primitives };
 }

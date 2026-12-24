@@ -29,6 +29,11 @@ export interface StaticPrimitive {
   position: { x: number; y: number; z: number };
   /** Rotation as a unit quaternion. Defaults to identity. */
   rotation?: { x: number; y: number; z: number; w: number };
+  /**
+   * `false` for an upright cylinder nobody may stand on (the camp fire, #280): a character that
+   * comes to rest on its top is slid off the edge. Absent means standable.
+   */
+  standable?: boolean;
 }
 
 export interface StaticWorldData {

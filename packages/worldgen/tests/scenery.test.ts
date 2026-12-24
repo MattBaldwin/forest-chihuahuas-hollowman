@@ -15,6 +15,7 @@ import {
   TRAIL_MARGIN,
   TRUNK_COLLIDER_HEIGHT,
   TerrainQueries,
+  campPropCollider,
   generateWorld,
   poiRoutes,
   poiVariety,
@@ -145,7 +146,12 @@ describe('scenery placement', () => {
   it('gives every tree a trunk collider, and keeps the camp clearing and trails collision-free', () => {
     const w = world('scenery-a');
     const { primitives } = worldColliders(w);
-    expect(primitives.length).toBe(w.logs.length + w.trees.x.length + w.blockers.length);
+    const scenery = w.logs.length + w.trees.x.length + w.blockers.length;
+    // The camp's props (#280) come last, one each, and are the only colliders in the clearing.
+    expect(w.campProps.length).toBeGreaterThan(0);
+    expect(primitives.length).toBe(scenery + w.campProps.length);
+    const camp = new Set(primitives.slice(scenery));
+    expect([...camp]).toEqual(w.campProps.map(campPropCollider));
     const trunk = primitives[w.logs.length]!;
     expect(trunk.shape).toEqual({
       type: 'CYLINDER',
@@ -157,6 +163,7 @@ describe('scenery placement', () => {
     const near = (x: number, z: number, r: number) =>
       primitives.filter((p) => Math.hypot(p.position.x - x, p.position.z - z) < r + 12);
     for (const p of near(0, 0, w.campClearingRadius)) {
+      if (camp.has(p)) continue;
       expect(clearance(p, 0, 0)).toBeGreaterThan(w.campClearingRadius);
     }
     expect(w.trails).toHaveLength(TRAIL_COUNT);

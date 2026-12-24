@@ -1,4 +1,5 @@
 import type { ContentRegistry } from './registry';
+import CampPropType from './types/camp-prop';
 import GroundCoverType from './types/ground-cover';
 import LandmarkType from './types/landmark';
 import PoiType from './types/poi';
@@ -20,6 +21,7 @@ export function worldContent(registry: ContentRegistry) {
     poiParts: registry.all(PoiPartType),
     landmarks: registry.all(LandmarkType),
     resourceNodes: registry.all(ResourceNodeType),
+    campProps: registry.all(CampPropType),
   };
 }
 export type WorldContent = ReturnType<typeof worldContent>;

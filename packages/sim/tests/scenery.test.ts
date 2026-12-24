@@ -79,8 +79,13 @@ describe('sim with trees, rocks and sites', () => {
     expect(sim.physics.groundHeightAt(b.x, b.z)!).toBeCloseTo(b.y + b.height, 3);
   });
 
-  it('keeps the camp clearing open', () => {
-    expect(sim.physics.groundHeightAt(0, 0)!).toBeCloseTo(sim.terrain!.heightAt(0, 0), 1);
+  it('keeps the camp clearing open but for its props', () => {
+    // Open ground between the fire and the clearing's edge.
+    expect(sim.physics.groundHeightAt(8, 6)!).toBeCloseTo(sim.terrain!.heightAt(8, 6), 1);
+    // The fire's collider stands on the camp centre (#280).
+    const fire = world.campProps.find((p) => p.x === 0 && p.z === 0)!;
+    expect(sim.physics.groundHeightAt(0, 0)!).toBeCloseTo(fire.y + fire.collider.height, 3);
+    expect(sim.physics.terrainHeightAt(0, 0)!).toBeCloseTo(sim.terrain!.heightAt(0, 0), 1);
   });
 
   it('answers perch queries for creatures in the canopy', () => {

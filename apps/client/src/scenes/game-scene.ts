@@ -84,8 +84,7 @@ import { createGatheringLayer, type GatheringLayer } from './gathering/gathering
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
-import { CampStashView } from './camp/camp-stash-view';
-import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
+import { GAME_SCENE_ASSETS, campPropModels } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
@@ -165,8 +164,6 @@ export function createGameScene({
   let stopResize = () => {};
   let stopRestore = () => {};
   let rigs: LoadedPlayerRigs | null = null;
-  /** The shared camp stash's crate (#38), placed from the authority's stash events. */
-  let stash: CampStashView | null = null;
   // True from the moment the load asks for the lantern and rigs, so `unload` releases only what
   // this scene acquired (a failed load unloads itself).
   let holdsAssets = false;
@@ -511,39 +508,59 @@ export function createGameScene({
         budget: gpuPath ? undefined : SOFTWARE_LIGHT_BUDGET,
         lite: !gpuPath,
       });
-      const groundY = terrain.heightAt(0, 0);
+      // The camp's fire stands where its camp prop does (#280): the camp centre.
+      const fireProp = worldData.campProps.find((p) => p.visual.type === 'CAMPFIRE');
+      const fireAt = { x: fireProp?.x ?? 0, z: fireProp?.z ?? 0 };
+      const groundY = terrain.heightAt(fireAt.x, fireAt.z);
       const campfireMaps = await acquireCampfireMaps(assets);
       campfireMapsHeld = true;
       // The deadfall shares the campfire's scanned bark (#247), before the shader warm-up.
       terrain.useBark(campfireMaps.bark);
       campfire = new CampfireView('camp-fire', campfireMaps, gpuPath ? 'FULL' : 'LITE');
-      campfire.root.position.set(0, groundY, 0);
+      campfire.root.position.set(fireAt.x, groundY, fireAt.z);
       scene.add(campfire.root);
-      fire = lighting.addFire({ x: 0, y: groundY + 1.0, z: 0 }, atmosphere.look.fire.radius);
-      atmosphere.setFire({ x: 0, y: groundY, z: 0 }, fire.radius, 1);
+      fire = lighting.addFire(
+        { x: fireAt.x, y: groundY + 1.0, z: fireAt.z },
+        atmosphere.look.fire.radius,
+      );
+      atmosphere.setFire({ x: fireAt.x, y: groundY, z: fireAt.z }, fire.radius, 1);
       gameLoadMark('scenery');
       await step();
 
       holdsAssets = true;
-      const [lantern, crate, loadedRigs] = await Promise.all([
-        assets.acquire<GLTF>(LANTERN),
-        assets.acquire<GLTF>(CAMP_STASH),
+      const [models, loadedRigs] = await Promise.all([
+        Promise.all(
+          campPropModels().map(async (ref) => [ref, await assets.acquire<GLTF>(ref)] as const),
+        ),
         loadPlayerRigs(assets, { lowDetail: quality.level === 'LOW' }),
       ]);
       rigs = loadedRigs;
       gameLoadMark('assets');
 
-      lantern.scene.scale.setScalar(0.12);
-      lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
-      occluders.applyTo(lantern.scene);
-      scene.add(lantern.scene);
-      // The lantern's light hangs from the post's arm (offset in the model's own units).
-      lantern.scene.updateMatrixWorld(true);
-      lighting.attach(lantern.scene, 'LANTERN', { offset: { x: 0, y: 2.2 / 0.12, z: 0.6 / 0.12 } });
-      stash = new CampStashView(crate.scene, (x, z) => terrain.heightAt(x, z));
-      occluders.applyTo(crate.scene);
-      scene.add(crate.scene);
-      stash.update(gameStore.getState().stash);
+      // The camp's model props (#280: the lantern post), where worldgen placed them.
+      const modelByRef = new Map(models);
+      const placed = new Set<string>();
+      for (const prop of worldData.campProps) {
+        if (prop.visual.type !== 'MODEL') continue;
+        const gltf = modelByRef.get(prop.visual.model);
+        if (!gltf) continue;
+        // A second prop with the same model gets a copy (shared geometry and materials).
+        const root = placed.has(prop.visual.model) ? gltf.scene.clone() : gltf.scene;
+        placed.add(prop.visual.model);
+        const { scale, lamp } = prop.visual;
+        root.scale.setScalar(scale);
+        root.position.set(prop.x, prop.y, prop.z);
+        root.rotation.y = prop.yaw;
+        occluders.applyTo(root);
+        scene.add(root);
+        if (lamp) {
+          // The lamp's light hangs where content says (offset in the model's own units).
+          root.updateMatrixWorld(true);
+          lighting.attach(root, 'LANTERN', {
+            offset: { x: lamp[0] / scale, y: lamp[1] / scale, z: lamp[2] / scale },
+          });
+        }
+      }
 
       // Before the warm-up, so its one program compiles behind the loading screen.
       shadows = new ContactShadows();
@@ -923,7 +940,6 @@ export function createGameScene({
       }
       // Last, so nothing aimed from the camera (the local beam) shakes with it.
       if (local && !shot) combat?.applyShake(camera.camera);
-      stash?.update(gameStore.getState().stash);
       if (atmosphere) {
         // A phase change from the authority eases the sky, fog, light and ambience across.
         const { phase: authoritative, phaseClock, tick } = gameStore.getState();
@@ -992,14 +1008,11 @@ export function createGameScene({
       if (campfireMapsHeld) releaseCampfireMaps(assets);
       campfireMapsHeld = false;
       if (holdsAssets) {
-        assets.release(LANTERN);
-        assets.release(CAMP_STASH);
+        for (const ref of campPropModels()) assets.release(ref);
         releasePlayerRigs(assets);
         holdsAssets = false;
       }
       rigs = null;
-      if (stash) scene.remove(stash.root);
-      stash = null;
       // Sites and bundles first: the terrain's dispose frees what its chunks still hold.
       scenery?.dispose();
       scenery = null;
