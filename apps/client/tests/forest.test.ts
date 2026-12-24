@@ -154,3 +154,23 @@ describe('canopy shade', () => {
     dead.texture.dispose();
   });
 });
+
+describe('the heart of a leafy crown (#259)', () => {
+  const hardwoods = species.filter((t) => t.leafShape);
+  it.each(hardwoods.map((t) => [t.id, t] as const))('%s shows no wood grain', (_, t) => {
+    const g = buildForestTree(t, 0);
+    const [uv, color, index] = [g.attributes.uv!, g.attributes.color!, g.index!];
+    let green = 0;
+    const solid = g.groups[0]!;
+    for (let i = solid.start; i < solid.start + solid.count; i += 3) {
+      const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+      // Up in the crown, only the heart is a green solid; wood is brown and moss is at the foot.
+      if (g.attributes.position!.getY(a) < t.crown.base) continue;
+      if (![a, b, c].every((v) => color.getY(v) > color.getX(v) * 1.5)) continue;
+      green++;
+      // The bark scan stretched over it looked like a fan of green streaks.
+      expect([uv.getX(b) - uv.getX(a), uv.getY(c) - uv.getY(a)]).toEqual([0, 0]);
+    }
+    expect(green).toBeGreaterThan(20);
+  });
+});

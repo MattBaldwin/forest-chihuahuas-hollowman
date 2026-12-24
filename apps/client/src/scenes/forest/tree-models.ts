@@ -160,8 +160,13 @@ class TreeGrower {
       radii.push(i === 0 || i === n ? 0.002 : radius(y) * open * this.rng.float(0.9, 1.1));
     }
     const tint = foliageTint(this.s.colors.foliage ?? '#2c451f');
-    this.b.tube(path, radii, this.near ? 8 : 5, (t) =>
-      new Color(0.6 * tint.r, 1.2 * tint.g, 0.55 * tint.b).multiplyScalar(0.3 + 0.7 * t),
+    // No bark grain: stretched over the core it read as a fan of green streaks from close by.
+    this.b.tube(
+      path,
+      radii,
+      this.near ? 8 : 5,
+      (t) => new Color(0.6 * tint.r, 1.2 * tint.g, 0.55 * tint.b).multiplyScalar(0.3 + 0.7 * t),
+      false,
     );
   }
 
@@ -348,7 +353,22 @@ function hardwood(g: TreeGrower): void {
   }
   // The closed outer canopy: clusters over the whole crown, so the sky shows only in gaps.
   // Only near trees have a heart: from afar it would show as a dark facet between fewer leaves.
-  if (near) g.core(base + (1 - base) * 0.52, top + (1 - top) * 0.2, (y) => envelope(s, y) * 0.3);
+  if (near) {
+    const [from, to] = [base + (1 - base) * 0.52, top + (1 - top) * 0.2];
+    const wide = (y: number) => envelope(s, y) * 0.3;
+    g.core(from, to, wide);
+    // Shaded leaves clad it, so from inside the crown it is foliage and not a smooth shape.
+    // Most hang on its lower half, which is what a player looking up sees.
+    for (let i = 0; i < 26; i++) {
+      const t = Math.pow((i + 0.5) / 26, 1.5);
+      const y = from + (to - from) * (0.04 + 0.8 * t);
+      const out = v3(Math.cos(i * GOLDEN), -1.1 + t, Math.sin(i * GOLDEN)).normalize();
+      const p = v3(out.x, 0, out.z)
+        .normalize()
+        .multiplyScalar(wide(y) * (0.5 + 0.65 * smooth(t * 2.5)));
+      leaves(p.setY(y), perpendicular(out, rng.float(0, TAU)), 1.15, out);
+    }
+  }
   const shell = near ? 110 : 46;
   for (let i = 0; i < shell; i++) {
     const t = (i + 0.5) / shell;

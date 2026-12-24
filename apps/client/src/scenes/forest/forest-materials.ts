@@ -7,6 +7,7 @@ import {
   ShaderChunk,
   type Texture,
   Vector2,
+  Vector4,
 } from 'three';
 import type { ForestAtlas } from './cards';
 import type { ForestMaps } from './forest-maps';
@@ -67,11 +68,16 @@ const ALPHA_BOOST = /* glsl */ `#include <map_fragment>
     diffuseColor.a *= 1.0 + min( fchMip, 4.0 ) * fchCard.x;
   }`;
 
-/** A cluster card seen nearly edge-on smears into a streak: let the cards behind it show. */
+/**
+ * A cluster card seen nearly edge-on smears into a streak: let the cards behind it show. Broad
+ * leaves (`fchCard.y` over 1) lose the distance boost first: it is strongest on just those cards,
+ * and would undo the fade.
+ */
 const EDGE_FADE = /* glsl */ `
   {
     vec3 fchFace = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
     float fchFacing = abs( dot( fchFace, normalize( vViewPosition ) ) );
+    if ( fchCard.y > 1.0 ) diffuseColor.a = min( diffuseColor.a, 1.0 );
     diffuseColor.a *= smoothstep( 0.24 * fchCard.y - 0.02, 0.56 * fchCard.y + 0.02, fchFacing );
   }`;
 
@@ -95,9 +101,22 @@ export const LAMP_LIMIT = 18;
 export const LAMP_RICHNESS = 1.45;
 
 /**
+ * What the moon and the night sky make of leaves: how much of their colour stays, and how light
+ * they are against the same leaf by day. Plants stand on ground that keeps its colour at night, so
+ * they keep theirs, and are darkened to sit in it (paler and greyer, they looked dead). Crowns
+ * stand against the sky and go grey.
+ */
+export const MOONLIT = {
+  crown: { colour: 0.3, light: 1 },
+  plant: { colour: 0.75, light: 0.7 },
+} as const;
+/** The grey that moonlit leaves fade towards. */
+export const MOON_GREY = [0.85, 1.05, 1] as const;
+
+/**
  * Leaves: light wraps round the crown, and sun behind a leaf glows through it. The moon and the sky
- * at night show leaves nearly grey (`fchMoonlit`, set with the leaf's colour), as eyes see in the
- * dark; a flashlight or the fire shows their own green. Darkening the leaf itself would turn it
+ * at night show leaves muted (`fchMoonlit`, set with the leaf's colour, `MOONLIT`), as eyes see in
+ * the dark; a flashlight or the fire shows their own green. Darkening the leaf itself would turn it
  * white in the beam. The moon is the one directional light, so its direction tells it apart.
  */
 const LEAF_LIGHT = `vec3 fchMoonlit = vec3( 0.0 );
@@ -156,8 +175,10 @@ function leafMaterial(
   if (map) params.map = map;
   const m = new MeshLambertMaterial(params);
   const fchSway = { value: new Vector2(sway.bend, sway.flutter) };
-  // How much distance thickens the cut-outs, and whether cards fade when seen edge-on.
-  const fchCard = { value: new Vector2(sway === PLANT_SWAY ? 0.1 : 0.28, edgeOn) };
+  // How much distance thickens the cut-outs, whether cards fade when seen edge-on, and `MOONLIT`.
+  const plant = sway === PLANT_SWAY;
+  const moon = plant ? MOONLIT.plant : MOONLIT.crown;
+  const fchCard = { value: new Vector4(plant ? 0.1 : 0.28, edgeOn, moon.colour, moon.light) };
   patch(m, `fch-leaf/${map ? 1 : 0}`, (shader) => {
     Object.assign(shader.uniforms, wind, { fchSway, fchCard });
     shader.vertexShader = shader.vertexShader
@@ -166,15 +187,15 @@ function leafMaterial(
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform vec2 fchCard;\nuniform float fchDay;',
+        '#include <common>\nuniform vec4 fchCard;\nuniform float fchDay;',
       )
       // Moonlight takes the colour out of leaves (see LEAF_LIGHT).
       .replace(
         '#include <color_fragment>',
         `diffuseColor.rgb *= clamp( vColor.rgb, 0.0, 1.0 );
         fchMoonlit = mix(
-          dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) ) * vec3( 0.85, 1.05, 1.0 ),
-          diffuseColor.rgb, 0.3 + 0.7 * fchDay );`,
+          dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) ) * vec3( ${MOON_GREY.map((c) => c.toFixed(2)).join(', ')} ),
+          diffuseColor.rgb, mix( fchCard.z, 1.0, fchDay ) ) * mix( fchCard.w, 1.0, fchDay );`,
       )
       .replace('#include <alphatest_fragment>', EDGE_COVERAGE)
       .replace('#include <lights_lambert_pars_fragment>', LEAF_LIGHT)
@@ -256,7 +277,7 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
     });
   }
   const leaves = {
-    canopy: leafMaterial('forest-canopy', maps?.canopy ?? null, TREE_SWAY, wind, 1.2),
+    canopy: leafMaterial('forest-canopy', maps?.canopy ?? null, TREE_SWAY, wind, 1.4),
     needles: leafMaterial('forest-needles', maps?.needles ?? null, TREE_SWAY, wind, 0.55),
     undergrowth: leafMaterial(
       'forest-undergrowth',
@@ -277,6 +298,10 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
     },
   };
 }
+
+/** The moss scan's tint and the floor scans' brightness, shared with the tests. */
+export const MOSS_TINT = [0.7, 1, 0.5] as const;
+export const FLOOR_LIGHT = 0.78;
 
 /**
  * The forest floor (#259): moss, leaf litter and ash scans blended by the terrain's `splat`
@@ -343,13 +368,13 @@ export function createForestFloor(maps: ForestMaps, simple = false): MeshLambert
         fchWeights = max( fchH - fchTop, 0.0 );
         fchWeights /= max( fchWeights.x + fchWeights.y + fchWeights.z, 1e-4 );
         // The living floor: moss and small leaves, greener than the autumn scan.
-        fchA *= vec3( 0.7, 1.0, 0.5 );
+        fchA *= vec3( ${MOSS_TINT.map((c) => c.toFixed(2)).join(', ')} );
         // Late summer: this year's fallen leaves are few, last year's are olive and soil.
         fchB *= vec3( 0.68, 0.9, 0.72 );
         vec3 fchCol = fchA * fchWeights.x + fchB * fchWeights.y + fchC * fchWeights.z;
         // Bare ground keeps the scan's detail under the terrain's own colour.
         float fchDetail = 0.45 + 1.5 * sqrt( dot( fchCol, fchL ) );
-        diffuseColor.rgb = fchCol * 0.78;
+        diffuseColor.rgb = fchCol * ${FLOOR_LIGHT.toFixed(2)};
         `,
       )
       .replace(

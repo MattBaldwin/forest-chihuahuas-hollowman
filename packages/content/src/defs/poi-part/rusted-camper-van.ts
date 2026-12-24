@@ -366,6 +366,20 @@ export default PoiPartType.define({
       bevel: 0.02,
     },
     {
+      shape: 'CYLINDER',
+      size: [0.035, 0.361, 0.035],
+      at: [1.05, 0.34, -0.36],
+      color: '#3a3834',
+      rotation: [3.142, 0, -0.983],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.035, 0.361, 0.035],
+      at: [1.05, 0.34, 0.16],
+      color: '#3a3834',
+      rotation: [3.142, 0, -0.983],
+    },
+    {
       shape: 'BOX',
       size: [0.05, 1.5, 0.86],
       at: [1.09, 1.22, -1.05],

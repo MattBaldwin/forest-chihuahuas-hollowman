@@ -29,6 +29,7 @@ export const PLACEHOLDER_SHAPES = [
   'CLOTH',
   'TARP',
   'ARC',
+  'STUMP',
 ] as const;
 export type PlaceholderShapeType = (typeof PLACEHOLDER_SHAPES)[number];
 
@@ -38,7 +39,9 @@ export type PlaceholderShapeType = (typeof PLACEHOLDER_SHAPES)[number];
  * is Euler XYZ in radians. A `WEDGE` is a triangular prism with its ridge along Z (a tent or a
  * roof). `ROCK` is a lumpy stone; `MOUND` a ragged heap (ash, soil); `CRUMPLE` fabric fallen over
  * something; `CLOTH` hangs in folds from its top edge, facing Z; `TARP` lies flat, held at its
- * corners and sagging; `ARC` is a pole bent into an arch across X, `size[2]` thick.
+ * corners and sagging; `ARC` is a pole bent into an arch across X, `size[2]` thick;
+ * `STUMP` is a cut trunk whose roots run out to the box's sides and into the ground at its foot (the
+ * trunk itself is 0.4 of the box wide).
  */
 export const PlaceholderShape = z.object({
   shape: z.enum(PLACEHOLDER_SHAPES),

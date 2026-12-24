@@ -61,13 +61,15 @@ export class MeshBuilder {
     radii: readonly number[],
     sides: number,
     color: Color | ((t: number) => Color),
+    /** False: one texel all over, so the surface shows no bark grain. */
+    grain = true,
   ): void {
     const n = path.length;
     if (n < 2) return;
     const rings: number[][] = [];
     // Bark tiles around the tube a whole number of times; along it, at the same texel aspect.
     const meanR = radii.reduce((a, r) => a + r, 0) / Math.max(1, radii.length);
-    const uRepeat = Math.max(1, Math.round(2 * Math.PI * meanR * 12));
+    const uRepeat = grain ? Math.max(1, Math.round(2 * Math.PI * meanR * 12)) : 0;
     const vRate = Math.min(MAX_V_REPEAT, uRepeat / Math.max(1e-4, 2 * Math.PI * meanR));
     let along = 0;
     const up = new Vector3(0, 1, 0);

@@ -205,7 +205,56 @@ function arc([w, h, d]: Size, rng: Rng): BufferGeometry {
   return g;
 }
 
-const BUILDERS = { ROCK: rock, MOUND: mound, CRUMPLE: crumple, CLOTH: cloth, TARP: tarp, ARC: arc };
+/** A cut trunk that swells at the foot into tapering roots, all one skin. */
+function stump([w, h, d]: Size, rng: Rng): BufferGeometry {
+  const bump = waves(rng, 6);
+  const roots = Array.from({ length: 5 }, (_, i) => ({
+    th: ((i + rng.float(-0.28, 0.28)) / 5) * Math.PI * 2,
+    reach: rng.float(0.7, 1),
+    narrow: rng.float(11, 17),
+  }));
+  /** How far (0..1) a root runs out in direction `th`. */
+  const root = (th: number) =>
+    roots.reduce((most, r) => {
+      const off = Math.atan2(Math.sin(th - r.th), Math.cos(th - r.th));
+      return Math.max(most, r.reach * Math.exp(-off * off * r.narrow));
+    }, 0.07);
+  const straight = 0.4;
+  return grid(
+    30,
+    9,
+    (u, v) => {
+      const th = -u * Math.PI * 2;
+      const [c, s] = [Math.cos(th), Math.sin(th)];
+      // Down the trunk first, then out along the roots, which sink as they thin.
+      const out = Math.max(0, (v - straight) / (1 - straight));
+      const flare = 0.52 * h;
+      const y =
+        out > 0
+          ? -0.5 * h + flare * Math.pow(1 - out, 1.7)
+          : 0.5 * h - ((h - flare) * Math.max(0, v - 1 / 9)) / (straight - 1 / 9);
+      const trunk = 0.2 * (1 + 0.05 * bump(c * 2, s * 2 + v));
+      // The first row closes the top.
+      const r = v === 0 ? 0 : trunk + (0.5 - trunk) * root(th) * Math.pow(out, 1.25);
+      return {
+        p: new Vector3(c * r * w, y, s * r * d),
+        // Dark in the clefts between roots, and furrowed bark above.
+        tone: 0.78 + 0.16 * bump(c * 4, s * 4) - 0.3 * out * (1 - Math.min(1, root(th) * 1.6)),
+      };
+    },
+    false,
+  );
+}
+
+const BUILDERS = {
+  ROCK: rock,
+  MOUND: mound,
+  CRUMPLE: crumple,
+  CLOTH: cloth,
+  TARP: tarp,
+  ARC: arc,
+  STUMP: stump,
+};
 export type OrganicShape = keyof typeof BUILDERS;
 
 /** One organic primitive, `size` metres, centred on the origin. */
