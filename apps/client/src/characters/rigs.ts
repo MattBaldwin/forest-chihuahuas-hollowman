@@ -309,6 +309,17 @@ const PLAYER_SURFACES: Readonly<Record<string, SurfaceSpec>> = {
     roughnessDetail: 0.9,
     albedoDetail: 0.8,
   },
+  // The soles: the shoes' leather, so they take light as the rest of the body does (#260).
+  ShoeTrim: {
+    kind: 'cloth',
+    detail: 'textures/leather-detail',
+    macro: { ...folds, normalScale: 0.3 },
+    tile: 0.4,
+    normalScale: 0.6,
+    roughness: 0.8,
+    roughnessDetail: 0.5,
+    albedoDetail: 0.5,
+  },
   // Scalp hair (its mass and sculpted locks) is stylized and painted: smooth shading (no strand
   // normals or roughness streaks), its colour broken up by the build's painted clumps, and a
   // broad, soft sheen that wanders slowly over the hair rather than a sharp, ruled band.
