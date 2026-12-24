@@ -177,7 +177,11 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
       // Trails, and the earth round the fire that everyone walks on, broken up at its edge.
       const camp = Math.hypot(x, z);
       const hearth = 0.75 - (camp - world.campClearingRadius * (0.06 + 0.2 * clump)) / 5;
+      // Feet have worn bare patches all over the clearing.
+      const scuffed =
+        camp < world.campClearingRadius ? Math.min(0.85, Math.max(0, (clump - 0.5) / 0.22)) : 0;
       const worn = Math.max(
+        scuffed,
         td < 3.4 ? 1 - Math.max(0, td - 0.9) / 2.5 : 0,
         Math.min(1, Math.max(0, hearth)),
       );

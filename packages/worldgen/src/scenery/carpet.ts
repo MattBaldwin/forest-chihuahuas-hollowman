@@ -9,7 +9,9 @@ import { choose, inSite, type Weighted } from './vegetation';
 export const CARPET_CELL = 12;
 /** Drifts of undergrowth are about this wide, in metres. */
 const DRIFT = 11;
-/** How thick a drift may grow at the edge of the camp clearing (0..1). */
+/** Breadth of the clumps left standing in the camp clearing (metres). */
+const CLUMP = 5;
+/** How thick a clump may grow at the edge of the camp clearing (0..1). */
 const TRODDEN = 0.9;
 /** Plants that can grow taller than this (metres) keep `TALL_CLEAR` metres from a trail. */
 const TALL = 1.8;
@@ -60,6 +62,12 @@ export function createCarpet(
   );
   const drifts = createNoise(`${seed}/carpet/drifts`);
   const clearing = q.world.campClearingRadius;
+  // What survives the feet at camp grows in clumps with bare ground between, never sprinkled.
+  const clumps = createNoise(`${seed}/carpet/clumps`);
+  const patch = (x: number, z: number) => {
+    const k = Math.min(1, Math.max(0, (clumps.fbm(x / CLUMP, z / CLUMP, 2) + 0.02) / 0.16));
+    return k * k;
+  };
   const sites = [...q.world.pois, ...q.world.landmarks];
 
   return {
@@ -92,7 +100,7 @@ export function createCarpet(
         chance *=
           Math.min(1, (trail - 0.9) / 1.8) *
           (trodden
-            ? TRODDEN * (0.25 + 0.75 * t) * (camp / clearing) ** 1.5
+            ? TRODDEN * patch(x, z) * (0.3 + (0.7 * camp) / clearing)
             : Math.min(1, 0.7 + (camp - clearing) / 8));
         if (inSite(sites, x, z, -1.5)) chance *= 0.16;
         if (roll > chance) continue;

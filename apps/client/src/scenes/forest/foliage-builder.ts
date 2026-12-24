@@ -53,6 +53,17 @@ export class FoliageBuilder extends MeshBuilder {
     }
   }
 
+  /** A solid two-sided leaf-shaped scrap (four corners), for shadows. */
+  flake(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color): void {
+    const [i, j, k, l] = [a, b, c, d].map((p) => this.vertex(p, color)) as [
+      number,
+      number,
+      number,
+      number,
+    ];
+    this.solid.push(i, j, k, i, k, l, k, j, i, l, k, i);
+  }
+
   override build(): BufferGeometry {
     const g = super.build();
     const normal = g.getAttribute('normal');

@@ -104,7 +104,7 @@ export const DEFAULT_LOOK: LookSettings = {
   moon: {
     kelvin: COLOR_TEMPERATURES.moonlight,
     intensity: 0.9,
-    skyIntensity: 0.08,
+    skyIntensity: 0.12,
     cloudShade: 0.65,
   },
   sky: {

@@ -13,6 +13,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBuilder, shade } from './mesh-builder';
 import { CARD } from './textures';
@@ -220,7 +221,13 @@ export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
     let g: BufferGeometry;
     switch (s.shape) {
       case 'BOX':
-        g = new BoxGeometry(1, 1, 1);
+        g = s.bevel
+          ? new RoundedBoxGeometry(
+              ...s.size,
+              s.bevel < 0.1 ? 1 : 2,
+              Math.min(s.bevel, Math.min(...s.size) / 2),
+            )
+          : new BoxGeometry(1, 1, 1);
         break;
       case 'CYLINDER':
         g = new CylinderGeometry(0.5, 0.5, 1, 18);
@@ -239,7 +246,8 @@ export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
     const m = new Matrix4().compose(
       new Vector3(...s.at),
       new Quaternion().setFromEuler(new Euler(...(s.rotation ?? [0, 0, 0]))),
-      new Vector3(...s.size),
+      // A rounded box is built to size, so its corners stay round.
+      s.shape === 'BOX' && s.bevel ? new Vector3(1, 1, 1) : new Vector3(...s.size),
     );
     g.applyMatrix4(m);
     const c = new Color(s.color);

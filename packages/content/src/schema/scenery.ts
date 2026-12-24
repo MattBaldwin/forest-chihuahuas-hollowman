@@ -31,6 +31,8 @@ export const PlaceholderShape = z.object({
   size: Vec3,
   at: Vec3,
   rotation: Vec3.optional(),
+  /** Rounds a `BOX`'s edges by this radius, in metres (at most half its smallest side). */
+  bevel: z.number().positive().optional(),
   color: HexColor,
 });
 export type PlaceholderShape = z.infer<typeof PlaceholderShape>;

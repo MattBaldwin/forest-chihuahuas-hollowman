@@ -47,7 +47,7 @@ const swayChunk = (leaves: boolean) => /* glsl */ `#include <begin_vertex>
         ? `// No two plants are quite the same green.
     vec3 fchVary = fract( sin( vec3( dot( fchAt, vec2( 12.9, 78.2 ) ), dot( fchAt, vec2( 39.3, 11.1 ) ),
       dot( fchAt, vec2( 73.1, 52.2 ) ) ) ) * 4375.85 ) - 0.5;
-    vColor.rgb *= ( 1.0 + 0.3 * fchVary.x ) * vec3( 1.0 + 0.32 * fchVary.y, 1.0, 1.0 + 0.3 * fchVary.z );
+    vColor.rgb *= ( 1.0 + 0.3 * fchVary.x ) * vec3( 0.92 + 0.5 * fchVary.y, 0.9, 1.0 + 0.5 * fchVary.z );
     transformed += fchSway.y * fchGust * min( position.y * 3.0, 1.0 ) * vec3(
       sin( fchWind * 2.9 + position.y * 31.0 + fchPhase * 5.0 ),
       sin( fchWind * 3.7 + position.x * 37.0 + fchPhase * 3.0 ),
@@ -72,8 +72,18 @@ const EDGE_FADE = /* glsl */ `
   {
     vec3 fchFace = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
     float fchFacing = abs( dot( fchFace, normalize( vViewPosition ) ) );
-    diffuseColor.a *= smoothstep( 0.14 * fchCard.y - 0.02, 0.48 * fchCard.y + 0.02, fchFacing );
+    diffuseColor.a *= smoothstep( 0.24 * fchCard.y - 0.02, 0.56 * fchCard.y + 0.02, fchFacing );
   }`;
+
+/**
+ * Alpha to coverage with the ramp centred on the cut-out's edge. The built-in one starts at the
+ * edge, so where needles are about a pixel wide even solid ones are only partly covered, and the
+ * outline breaks into steps.
+ */
+const EDGE_COVERAGE = ShaderChunk.alphatest_fragment.replace(
+  'smoothstep( alphaTest, alphaTest + fwidth( diffuseColor.a ), diffuseColor.a )',
+  'clamp( ( diffuseColor.a - alphaTest ) / max( fwidth( diffuseColor.a ), 1e-3 ) + 0.5, 0.0, 1.0 )',
+);
 
 /** Leaves: light wraps round the crown, and sun behind a leaf glows through it. */
 const LEAF_LIGHT = ShaderChunk.lights_lambert_pars_fragment.replace(
@@ -135,6 +145,7 @@ function leafMaterial(
           dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) ) * vec3( 0.85, 1.05, 1.0 ),
           diffuseColor.rgb, 0.3 + 0.7 * fchDay );`,
       )
+      .replace('#include <alphatest_fragment>', EDGE_COVERAGE)
       .replace('#include <lights_lambert_pars_fragment>', LEAF_LIGHT)
       // Cards carry the crown's normal, so both faces are lit the same way.
       .replace(
@@ -244,51 +255,42 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
  *
  * `simple` (the Low preset) is one plain lookup per scan: no second sample, no bumps.
  */
-export function createForestFloor(maps: ForestMaps, simple = false): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({
+export function createForestFloor(maps: ForestMaps, simple = false): MeshLambertMaterial {
+  // Matte ground: Lambert shading looks the same as the physical model here for far less work on
+  // the pixels, and the ground covers more of an upright phone's screen than anything else.
+  const m = new MeshLambertMaterial({
     name: 'forest-floor',
     vertexColors: true,
     map: maps.moss.map,
     normalMap: simple ? null : maps.moss.normalMap,
-    roughness: 0.94,
   });
   const extra = {
     fchLitter: { value: maps.litter.map },
     fchLitterN: { value: maps.litter.normalMap },
     fchAsh: { value: maps.ash.map },
-    fchAshN: { value: maps.ash.normalMap },
   };
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, extra);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute vec4 splat;\nvarying vec4 vSplat;',
+        '#include <common>\nattribute vec4 splat;\ncentroid varying vec4 vSplat;',
       )
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSplat = splat;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>
-        varying vec4 vSplat;
+        centroid varying vec4 vSplat;
         uniform sampler2D fchLitter;
         uniform sampler2D fchLitterN;
         uniform sampler2D fchAsh;
-        uniform sampler2D fchAshN;
         vec3 fchWeights = vec3( 0.0 );
-        const mat2 FCH_TURN = mat2( 0.799, -0.602, 0.602, 0.799 );
+        // Broad drifts of light and dark, which hide the scan's tiling without a second lookup.
         float fchMask( vec2 uv ) {
           float a = sin( uv.x * 0.37 + sin( uv.y * 0.23 ) * 2.1 );
           float b = sin( uv.y * 0.41 - sin( uv.x * 0.19 ) * 1.7 );
-          return smoothstep( -0.45, 0.45, a * 0.6 + b * 0.4 );
-        }
-        // Two samples at different scales and turns hide the tiling. Plain lookups, always taken:
-        // skipping unused layers needs textureGrad, which cost several times as much (#259).
-        vec3 fchFloor( sampler2D tex, vec2 uv, float mask ) {
-          vec3 a = texture2D( tex, uv ).rgb;
-          ${simple ? 'return a;' : ''}
-          vec3 b = texture2D( tex, FCH_TURN * uv * 0.613 + vec2( 0.37, 0.71 ) ).rgb;
-          return mix( a, b, mask );
+          return a * 0.6 + b * 0.4;
         }`,
       )
       .replace(
@@ -298,9 +300,8 @@ export function createForestFloor(maps: ForestMaps, simple = false): MeshStandar
         // triangle: unbounded there, one such pixel blooms into a glowing ball. Keep them in range.
         vec4 fchSplat = clamp( vSplat, 0.0, 1.0 );
         vec3 fchTone = clamp( vColor.rgb, 0.0, 1.0 );
-        float fchM = fchMask( vMapUv );
-        vec3 fchA = fchFloor( map, vMapUv, fchM );
-        // Litter and ash are busy enough not to show their tiling: one lookup each.
+        // One lookup per scan: the ground covers more of the screen than anything else.
+        vec3 fchA = texture2D( map, vMapUv ).rgb * ( 1.0 + 0.22 * fchMask( vMapUv ) );
         vec3 fchB = texture2D( fchLitter, vMapUv ).rgb;
         vec3 fchC = texture2D( fchAsh, vMapUv ).rgb;
         const vec3 fchL = vec3( 0.3, 0.6, 0.1 );
@@ -326,18 +327,19 @@ export function createForestFloor(maps: ForestMaps, simple = false): MeshStandar
           diffuseColor.rgb * mix( vec3( 1.0 ), fchTone / fchLum, 0.45 ),
           fchTone * fchDetail * 1.25,
           fchSplat.w );
-        // Past where the undergrowth is drawn, the living floor takes its colour.
-        float fchFar = smoothstep( 10.0, 46.0, length( vViewPosition ) );
-        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.034, 0.068, 0.014 ) * ( 0.6 + 2.2 * dot( diffuseColor.rgb, fchL ) / 0.12 * 0.3 ),
-          fchFar * min( fchSplat.x * 0.85 + fchSplat.y * 0.72, 0.85 ) * ( 1.0 - fchSplat.w ) );`,
+        // Past where the undergrowth is drawn, the living floor takes its colour, banks included:
+        // pale scan or rock out there reads as a bare line where the plants stop.
+        float fchFar = smoothstep( 12.0, 44.0, length( vViewPosition ) );
+        float fchTint = 0.45 + 6.0 * min( dot( diffuseColor.rgb, fchL ), 0.15 );
+        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.032, 0.062, 0.014 ) * fchTint,
+          0.88 * fchFar * ( 1.0 - fchSplat.z ) * ( 1.0 - 0.45 * fchSplat.w ) );`,
       )
       .replace(
         '#include <normal_fragment_maps>',
         ShaderChunk.normal_fragment_maps.replaceAll(
           'texture2D( normalMap, vNormalMapUv ).xyz',
-          `( fchWeights.x * texture2D( normalMap, vNormalMapUv ).xyz
-            + fchWeights.y * texture2D( fchLitterN, vNormalMapUv ).xyz
-            + fchWeights.z * texture2D( fchAshN, vNormalMapUv ).xyz )`,
+          // The litter's bumps stand for every scan: they are what a low light catches.
+          'texture2D( fchLitterN, vNormalMapUv ).xyz',
         ),
       );
   };

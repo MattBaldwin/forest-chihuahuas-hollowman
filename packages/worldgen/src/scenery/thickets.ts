@@ -11,6 +11,8 @@ export const THICKET_TRAIL_REACH = 8;
 export const CAMP_THICKETS = 4;
 /** How far from the clearing's edge they stand, at most (metres). */
 export const CAMP_THICKET_REACH = 9;
+/** The first stands ahead of a player who has just arrived, who looks towards -Z. */
+const CAMP_VIEW = 0.75 * DET_TAU;
 const TRIES = 60;
 
 /**
@@ -29,11 +31,14 @@ export function placeThickets(ctx: ScatterContext, rng: Rng): Thicket[] {
     const near = ctx.q.world.campClearingRadius + CLEARING_MARGIN;
     let placed = 0;
     if (a < near)
-      for (let k = 0, turn = r.float(0, DET_TAU); k < CAMP_THICKETS; k++)
+      for (let k = 0; k < CAMP_THICKETS; k++)
         for (let i = 0; i < TRIES; i++) {
-          const radius = spec.radius[0];
-          const bearing = turn + ((k + r.float(-0.3, 0.3)) / CAMP_THICKETS) * DET_TAU;
-          const d = near + radius + r.float(0, CAMP_THICKET_REACH);
+          // The first is the largest, and comes right up to the clearing.
+          const first = k === 0;
+          const radius = first ? (spec.radius[0] + spec.radius[1]) / 2 : spec.radius[0];
+          const loose = first ? 0.2 : 0.3;
+          const bearing = CAMP_VIEW + ((k + r.float(-loose, loose)) / CAMP_THICKETS) * DET_TAU;
+          const d = near + radius + r.float(0, first ? 1 : CAMP_THICKET_REACH);
           const x = detCos(bearing) * d;
           const z = detSin(bearing) * d;
           if (ctx.q.ringAt(x, z) !== zone.ring || ctx.q.waterAt(x, z)) continue;

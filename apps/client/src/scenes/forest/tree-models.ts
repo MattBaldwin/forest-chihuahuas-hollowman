@@ -161,7 +161,7 @@ class TreeGrower {
     }
     const tint = foliageTint(this.s.colors.foliage ?? '#2c451f');
     this.b.tube(path, radii, this.near ? 8 : 5, (t) =>
-      new Color(0.5 * tint.r, 1.25 * tint.g, 0.5 * tint.b).multiplyScalar(0.12 + 0.6 * t),
+      new Color(0.6 * tint.r, 1.2 * tint.g, 0.55 * tint.b).multiplyScalar(0.3 + 0.7 * t),
     );
   }
 
@@ -314,24 +314,20 @@ function hardwood(g: TreeGrower): void {
       } else {
         const end = sub[sub.length - 1]!;
         leaves(end, dir, 1, normal(end).normalize());
-        if (k % 2) leaves(along(sub, 0.5).p, dir.clone().add(outward), 0.9);
       }
     }
     const tip = along(main, 0.98);
     if (withered) twigs(tip.p, tip.d, 1.25);
-    else for (let k = 0; k < (near ? 3 : 2); k++) leaves(tip.p, tip.d);
+    else for (let k = 0; k < 2; k++) leaves(tip.p, tip.d);
   }
   if (withered) {
     twigs(path[path.length - 1]!, UP, 1.4);
     return;
   }
   // The closed outer canopy: clusters over the whole crown, so the sky shows only in gaps.
-  g.core(
-    base + (1 - base) * 0.2,
-    top + (1 - top) * 0.4,
-    (y) => envelope(s, y) * (near ? 0.42 : 0.34),
-  );
-  const shell = near ? 118 : 46;
+  // Only near trees have a heart: from afar it would show as a dark facet between fewer leaves.
+  if (near) g.core(base + (1 - base) * 0.34, top + (1 - top) * 0.2, (y) => envelope(s, y) * 0.36);
+  const shell = near ? 110 : 46;
   for (let i = 0; i < shell; i++) {
     const t = (i + 0.5) / shell;
     const th0 = i * GOLDEN;
@@ -341,9 +337,10 @@ function hardwood(g: TreeGrower): void {
     const th = th0 + rng.float(-0.3, 0.3);
     const p = v3(Math.cos(th) * r, y, Math.sin(th) * r);
     const out = normal(p).normalize();
-    // Most clusters face out of the crown, so they are seen flat on and not as streaks; a few
-    // stand out of it and break up the outline.
-    if (i % 6) leaves(p, perpendicular(out, rng.float(0, TAU)), 1.12, out);
+    // Clusters face outwards, but loosely: laid along the crown's surface they would all turn
+    // edge-on together at its sides and smear into streaks. A few stand out of the outline.
+    const face = out.clone().add(jitter(rng, 0.75)).normalize();
+    if (i % 6) leaves(p, perpendicular(face, rng.float(0, TAU)), 1.08, face);
     else leaves(p, out, 1);
   }
 }
@@ -412,7 +409,11 @@ function conifer(g: TreeGrower): void {
       const th = i * GOLDEN + rng.float(-0.3, 0.3);
       spots.push(v3(Math.cos(th) * r, base * 0.92 + (1 - base * 0.92) * t, Math.sin(th) * r));
     }
-    const pineLit = lit(0.95);
+    // Its crown is open: light reaches the inner tufts, so they are not baked near black.
+    const pineLit = (p: Vector3) => {
+      const out = Math.min(1, Math.hypot(p.x, p.z) / width);
+      return tint.clone().multiplyScalar(0.74 + 0.3 * out);
+    };
     for (const p of spots) {
       const reach = Math.hypot(p.x, p.z);
       const from = onTrunk(path, Math.max(base * 0.8, p.y - 0.02 - reach * 0.12));
@@ -455,7 +456,7 @@ function conifer(g: TreeGrower): void {
   }
   const drooping = form === 'DROOPING';
   const cell = withered ? CELL.NEEDLE_TWIGS : drooping ? CELL.HEMLOCK : CELL.SPRUCE;
-  const tiers = near ? Math.round(limbs * 1.35) : Math.round(limbs * 1.5);
+  const tiers = near ? Math.round(limbs * 1.2) : Math.round(limbs * 1.5);
   const droop = drooping ? 0.32 : 0.2;
   for (let i = 0; i < tiers; i++) {
     const t = i / tiers;
@@ -511,6 +512,45 @@ export function buildForestTree(
   if (s.kind === 'CONIFER') conifer(g);
   else hardwood(g);
   return g.b.build();
+}
+
+/**
+ * What a living tree casts its shadow with: the trunk and loose solid flakes through the crown, so
+ * light still falls through the gaps. Solid and few: the leaf cards' own cut-outs cost several
+ * times as much to draw into the shadow map, for a shadow that is blurred anyway.
+ */
+export function buildShadowTree(s: ForestSpecies): BufferGeometry {
+  const g = new TreeGrower(s, 1, false);
+  const { rng, b, r0 } = g;
+  const { base, width, form } = s.crown;
+  const conical = s.kind === 'CONIFER' && form !== 'TUFTED';
+  g.trunk(0.96, r0 * 0.2);
+  const flakes = form === 'TUFTED' ? 34 : 60;
+  for (let i = 0; i < flakes; i++) {
+    const t = (i + 0.5) / flakes;
+    const y = base + (1 - base) * (conical ? 1 - Math.pow(1 - t, 0.62) : 0.06 + 0.88 * t);
+    const reach = conical
+      ? width * Math.pow(1 - (y - base) / (1 - base), 0.8)
+      : form === 'TUFTED'
+        ? width * (1 - t * 0.5)
+        : envelope(s, y);
+    const r = reach * Math.sqrt(rng.float(0.05, 0.95));
+    const th = i * GOLDEN;
+    const at = v3(Math.cos(th) * r, y, Math.sin(th) * r);
+    const d = perpendicular(UP, rng.float(0, TAU))
+      .add(v3(0, rng.float(-0.6, 0.6), 0))
+      .normalize();
+    const l = width * (form === 'TUFTED' ? rng.float(0.1, 0.18) : rng.float(0.16, 0.3));
+    const side = perpendicular(d, rng.float(-0.6, 0.6)).multiplyScalar(l * 0.7);
+    b.flake(
+      at.clone().addScaledVector(d, -l),
+      at.clone().add(side),
+      at.clone().addScaledVector(d, l),
+      at.clone().sub(side),
+      g.bark,
+    );
+  }
+  return b.build();
 }
 
 /** Snag bark colours are written for near-white procedural bark; the scan is darker. */

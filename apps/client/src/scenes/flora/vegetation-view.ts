@@ -27,7 +27,7 @@ import { contactBlobMaterial } from '../../engine/contact-shadows';
 import { bakeImpostor, impostorGeometry, impostorMaterial } from './impostor';
 import { createFloraMaterials, type FloraMaterials } from './materials';
 import { buildCoverGeometry } from './prop-geometry';
-import { atlasOf, buildForestTree } from '../forest/tree-models';
+import { atlasOf, buildForestTree, buildShadowTree } from '../forest/tree-models';
 import {
   buildFarUndergrowth,
   buildUndergrowth,
@@ -52,7 +52,7 @@ const CARPET_FADE = 0.3;
  * The carpet carried on beyond its full reach (agent's choice): from and to what multiple of that
  * reach, how many plants one stands for, and how much larger it is drawn.
  */
-const FAR_CARPET = { from: 0.6, reach: 2.2, stride: 3, grow: 1.6 } as const;
+const FAR_CARPET = { from: 0.6, reach: 2.8, stride: 3, grow: 1.6 } as const;
 /** Carpet cells grown per frame while walking. */
 const CELLS_PER_UPDATE = 2;
 
@@ -60,7 +60,7 @@ const CELLS_PER_UPDATE = 2;
  * Where each tree detail level ends, as a fraction of the draw distance (the rest, to the draw
  * distance, is the billboard). Near trees get full detail and shadows.
  */
-export const TREE_LOD_FRACTIONS = { near: 0.2, mid: 0.5 } as const;
+export const TREE_LOD_FRACTIONS = { near: 0.16, mid: 0.5 } as const;
 /** Undergrowth is only drawn this close (fog hides it beyond); rocks to the draw distance. */
 export const FOLIAGE_DISTANCE = 70;
 
@@ -394,7 +394,7 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
     const mat = impostorMaterial(baked.texture);
     disposables.push(mat);
     impostors.push({ material: mat, model: lod0[k]!, maps });
-    far.push({ geometry: impostorGeometry(baked.halfWidth), material: mat });
+    far.push({ geometry: impostorGeometry(baked.halfWidth, baked.top), material: mat });
   }
   disposables.push(...lod0, ...lod1, ...far.map((f) => f.geometry));
   const near = new LodLayer(lod0, pairs, 'trees-near');
@@ -404,10 +404,18 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
     far.map((f) => f.material),
     'trees-far',
   );
-  // Shadows come from the simpler model, for every tree around the player: trees behind the
+  // Shadows come from a solid stand-in (`buildShadowTree`), for every tree around the player: trees behind the
   // camera shade what is in front of it. These meshes draw nothing in the main pass.
   const shadows = opts.shadows ?? true;
-  const casters = new LodLayer(lod1, pairs, 'trees-shadow');
+  const castModels = variants.map((v, k) => {
+    const d = species[v.species]!;
+    // Bare trees are nearly all wood already.
+    if (v.withered || d.kind === 'SNAG') return lod1[k]!;
+    const g = buildShadowTree(d);
+    disposables.push(g);
+    return g;
+  });
+  const casters = new LodLayer(castModels, pairs, 'trees-shadow');
   const casterCount = new Map<InstancedMesh, number>();
   for (const m of casters.meshes) {
     m.castShadow = true;

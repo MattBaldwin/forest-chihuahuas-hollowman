@@ -33,10 +33,12 @@ export function bakeImpostor(
   renderer: WebGLRenderer,
   geometry: BufferGeometry,
   textures: { bark: { map: Texture | null }; cards: { map: Texture | null } },
-): { texture: Texture; halfWidth: number } {
+): { texture: Texture; halfWidth: number; top: number } {
   geometry.computeBoundingBox();
   const box = geometry.boundingBox!;
   const halfWidth = Math.max(0.05, Math.abs(box.min.x), box.max.x, Math.abs(box.min.z), box.max.z);
+  // Sprays can reach above the trunk's tip: a fixed frame would cut the crown off flat.
+  const top = Math.max(1.02, box.max.y + 0.01);
   // Multisampled, then mipmapped, so distant billboards neither stair-step nor shimmer.
   const target = new WebGLRenderTarget(SIZE.w, SIZE.h, {
     samples: 4,
@@ -57,7 +59,7 @@ export function bakeImpostor(
     }),
   ];
   scene.add(new Mesh(geometry, materials));
-  const camera = new OrthographicCamera(-halfWidth, halfWidth, 1.02, 0, -5, 5);
+  const camera = new OrthographicCamera(-halfWidth, halfWidth, top, 0, -5, 5);
   camera.position.set(0, 0, 2);
   camera.lookAt(0, 0, 0);
   const previous = renderer.getRenderTarget();
@@ -75,19 +77,19 @@ export function bakeImpostor(
   const texture = target.texture;
   target.texture = texture.clone();
   target.dispose();
-  return { texture, halfWidth };
+  return { texture, halfWidth, top };
 }
 
 /**
- * One card, one unit tall and `2 × halfWidth` wide, trunk base at the origin. Its material turns
+ * One card, `top` units tall and `2 × halfWidth` wide, trunk base at the origin. Its material turns
  * it to the camera about the trunk (`impostorMaterial`), so instances are placed without a yaw.
  */
-export function impostorGeometry(halfWidth: number): BufferGeometry {
+export function impostorGeometry(halfWidth: number, top = 1.02): BufferGeometry {
   const w = halfWidth;
   const g = new BufferGeometry();
   g.setAttribute(
     'position',
-    new BufferAttribute(new Float32Array([-w, 0, 0, w, 0, 0, w, 1.02, 0, -w, 1.02, 0]), 3),
+    new BufferAttribute(new Float32Array([-w, 0, 0, w, 0, 0, w, top, 0, -w, top, 0]), 3),
   );
   g.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
   g.setAttribute(

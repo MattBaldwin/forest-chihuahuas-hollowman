@@ -140,7 +140,7 @@ export class HeightFog {
 const HF_PARS_VERTEX = /* glsl */ `#include <fog_pars_vertex>
 #ifdef USE_FOG
   varying vec3 vHfWorld;
-  varying float vHfShade;
+  centroid varying float vHfShade;
   uniform float hfDay;
   uniform float hfShade;
   uniform sampler2D hfShadeMap;
@@ -158,7 +158,10 @@ const HF_VERTEX = /* glsl */ `#include <fog_vertex>
   // Closed canopy shades what is under it, not the crowns themselves.
   vec2 hfMap = textureLod( hfShadeMap, ( vHfWorld.xz - hfShadeRect.xy ) * hfShadeRect.z, 0.0 ).rg;
   float hfAbove = vHfWorld.y - ( hfShadeHeight.x + hfMap.y * hfShadeHeight.y );
-  vHfShade = hfDay * hfShade * smoothstep( 0.35, 0.97, hfMap.x ) * ( 1.0 - smoothstep( 4.0, 14.0, hfAbove ) );
+  // Where the canopy is closed tight the dark climbs the trees, so from afar the stand is a gap.
+  float hfDeep = smoothstep( 0.8, 0.97, hfMap.x );
+  vHfShade = hfDay * hfShade * smoothstep( 0.35, 0.97, hfMap.x )
+    * ( 1.0 - smoothstep( 4.0 + 5.0 * hfDeep, 14.0 + 12.0 * hfDeep, hfAbove ) );
 #endif`;
 
 /* Under closed canopy: far less sky light, and beyond the shadow map's reach, no sun. */
@@ -178,7 +181,7 @@ const HF_LIGHTS_END = /* glsl */ `#include <lights_fragment_end>
 const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>
 #ifdef USE_FOG
   varying vec3 vHfWorld;
-  varying float vHfShade;
+  centroid varying float vHfShade;
   uniform float hfDay;
   uniform vec3 hfHazeColor;
   uniform float hfHazeDistance;
@@ -218,6 +221,6 @@ const HF_FRAGMENT = /* glsl */ `#ifdef USE_FOG
   // dark holes in it.
   float hfSun = pow( max( dot( hfRay / max( hfDist, 1e-3 ), hfSunDir ), 0.0 ), 5.0 );
   float hfHaze = 1.0 - exp( - pow( hfDist / hfHazeDistance, 1.5 ) );
-  hfHaze *= hfDay * ( 1.0 - 0.6 * clamp( vHfShade, 0.0, 1.0 ) );
+  hfHaze *= hfDay * ( 1.0 - 0.92 * clamp( vHfShade * 1.2, 0.0, 1.0 ) );
   gl_FragColor.rgb = mix( gl_FragColor.rgb, hfHazeColor + hfSunColor * hfSun, hfHaze );
 #endif`;

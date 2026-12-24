@@ -183,7 +183,7 @@ const DAY_KEY = 8;
 /** Fog brightness at day, relative to the moonlit fog (pale, but still under the fire). */
 const DAY_FOG = 5;
 /** Sky (hemisphere) light at day, relative to the night's. */
-const DAY_SKY_LIGHT = 34;
+const DAY_SKY_LIGHT = 22.7;
 /** How far daylight pulls the fog towards a neutral grey (0 keeps the ring's hue). */
 const DAY_FOG_GREY = 0.55;
 /** How much of a flashlight sunlight drowns: a torch hardly shows by day. */

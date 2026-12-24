@@ -68,7 +68,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
     shadows: true,
     shadowMapSize: 1024,
     drawDistance: 180,
-    undergrowthDistance: 38,
+    undergrowthDistance: 30,
     moonShadowExtent: 30,
     bloom: true,
     chromaticAberration: true,

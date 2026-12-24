@@ -91,21 +91,25 @@ export function buildUndergrowth(c: UndergrowthSpec): BufferGeometry {
     case 'HERB': {
       const tall = c.leaf === 'SERRATED';
       const cell: ForestCell = tall ? CELL.SERRATED : CELL.HEART;
-      const stems = tall ? 4 : 6;
+      const stems = tall ? 7 : 6;
       for (let i = 0; i < stems; i++) {
         const th = (i / stems) * TAU + rng.float(-0.4, 0.4);
         const root = v(Math.cos(th) * 0.12, -0.02, Math.sin(th) * 0.12);
         const top = tall
-          ? v(Math.cos(th) * 0.24, rng.float(0.75, 1), Math.sin(th) * 0.24)
+          ? v(
+              Math.cos(th) * 0.42 * (i % 3),
+              rng.float(0.5, 1),
+              Math.sin(th) * 0.42 * (i % 3),
+            ).multiply(v(0.55, 1, 0.55))
           : v(Math.cos(th) * 0.55, rng.float(0.22, 0.42), Math.sin(th) * 0.55);
-        for (const turn of tall ? [0, Math.PI / 2] : [0]) {
-          const a = th + Math.PI / 2 + turn;
+        {
+          const a = th + Math.PI / 2 + (tall ? rng.float(-0.9, 0.9) : 0);
           b.leafCard({
             cell,
             base: root,
             tip: top,
             across: v(Math.cos(a), 0, Math.sin(a)),
-            width: tall ? 0.42 : 0.5,
+            width: tall ? rng.float(0.24, 0.36) : 0.5,
             rows: tall ? 2 : 3,
             ...(tall ? {} : { bend: (t: number) => v(0, Math.sin(t * Math.PI) * 0.12, 0) }),
             color: color(tall ? 0.8 : 0.3),
@@ -196,15 +200,19 @@ export function buildFarUndergrowth(c: UndergrowthSpec): BufferGeometry {
     SAPLING: CELL.SAPLING,
   }[c.form as 'FERN'];
   const tall = c.form === 'SAPLING' ? 0.95 : c.form === 'FERN' ? 0.5 : 0.75;
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI + 0.3;
-    const lean = v(Math.cos(a + 1.5) * 0.18, tall, Math.sin(a + 1.5) * 0.18);
+  // Sprays of different heights fanning out from one root: upright crossed cards of one height
+  // read as little green boxes.
+  const spread = c.form === 'SAPLING' ? 0.12 : 0.42;
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * TAU + 0.3;
+    const high = tall * [1, 0.62, 0.84, 0.5][i]!;
+    const lean = v(Math.cos(a + 1.5) * spread, high, Math.sin(a + 1.5) * spread);
     b.leafCard({
       cell,
       base: v(0, -0.03, 0),
       tip: lean,
       across: v(Math.cos(a), 0, Math.sin(a)),
-      width: c.form === 'SAPLING' ? 0.6 : 0.95,
+      width: c.form === 'SAPLING' ? 0.6 : 0.62,
       color: (p) => tint.clone().multiplyScalar(0.45 + 0.55 * Math.min(1, Math.max(0, p.y) / tall)),
       normal: (p) => v(p.x * 0.5, 0.85, p.z * 0.5),
     });

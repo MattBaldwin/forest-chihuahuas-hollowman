@@ -26,6 +26,7 @@ unchanged. The hard limit is a phone: Medium allows 600 draws and 800k triangles
 5. **Shade is a map, not shadows.** A low-resolution texture holds canopy closure and ground
    height. Materials dim sun and sky light by it, more with distance from the eye. It costs one
    vertex texture read and works at every shadow quality. It fades out with daylight.
+   In a thicket it climbs the trees, so from afar the stand reads as a dark gap in the treeline.
 6. **Daytime distance is haze by depth**, tinted toward the sun. Height fog drops to local mist.
 7. **Moonlight filters through.** Night keeps its fog, colour and light, but a full canopy blocks far
    more of the moon than bare trees did. Moon shadows are half strength and leaves lose their green.

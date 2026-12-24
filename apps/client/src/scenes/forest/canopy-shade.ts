@@ -60,7 +60,8 @@ export function buildCanopyShade(
     stamp(t.x[i]!, t.z[i]!, r, (k) => full * Math.min(1, k * 1.8));
   }
   for (const k of world.thickets)
-    stamp(k.x, k.z, k.radius * 1.1, (d) => THICKET_SHADE * Math.min(1, d * 2.6));
+    // Reaching past its edge trees, so the whole stand is a dark gap in the treeline from afar.
+    stamp(k.x, k.z, k.radius * 1.35, (d) => THICKET_SHADE * Math.min(1, d * 5));
 
   let lo = Infinity;
   let hi = -Infinity;

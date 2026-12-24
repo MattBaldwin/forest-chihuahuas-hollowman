@@ -319,17 +319,18 @@ void main() {
   // The layer thins out towards the horizon, which stays the plain fog band.
   col = mix( col, cloudCol, cloud * 0.97 * smoothstep( 0.0, 0.15, up ) );
 
-  if ( uDay > 0.0 ) {
-    // The sun behind the leaves, then the forest beyond the drawn trees: a hazy treeline.
-    float sun = pow( max( md, 0.0 ), 5.0 );
-    col += uSun * uDay * ( 0.12 * sun + 0.7 * pow( max( md, 0.0 ), 400.0 ) );
-    float a = atan( d.z, d.x );
-    float top = 0.085 + 0.03 * noise( vec2( a * 9.0, 1.0 ) ) + 0.022 * noise( vec2( a * 46.0, 7.0 ) )
-      + 0.012 * noise( vec2( a * 170.0, 3.0 ) );
-    float trees = 1.0 - smoothstep( top - 0.006, top + 0.004, d.y );
-    vec3 far = ( uHaze + uSun * sun ) * mix( 0.8, 0.98, smoothstep( top, 0.0, d.y ) );
-    col = mix( col, far, trees * uDay );
-  }
+  // The sun behind the leaves.
+  float sun = pow( max( md, 0.0 ), 5.0 );
+  col += uSun * uDay * ( 0.12 * sun + 0.7 * pow( max( md, 0.0 ), 400.0 ) );
+  // The forest beyond the drawn trees: a treeline in the same fog and haze that the last real
+  // trees and the ground fade into, at every hour. Without it the open sky (blue at nightfall,
+  // glowing at dusk) shows between the trunks as flat bright panels.
+  float a = atan( d.z, d.x );
+  float top = 0.085 + 0.03 * noise( vec2( a * 9.0, 1.0 ) ) + 0.022 * noise( vec2( a * 46.0, 7.0 ) )
+    + 0.012 * noise( vec2( a * 170.0, 3.0 ) );
+  float trees = 1.0 - smoothstep( top - 0.006, top + 0.004, d.y );
+  vec3 far = ( uHaze + uSun * sun ) * mix( 0.8, 0.98, smoothstep( top, 0.0, d.y ) );
+  col = mix( col, mix( uHorizon + twilight * 0.12, far, uDay ), trees );
 
   gl_FragColor = vec4( col, 1.0 );
 }`;
