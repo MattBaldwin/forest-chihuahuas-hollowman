@@ -83,3 +83,26 @@ pnpm perf:check
 ```
 
 `node tools/ci/src/ci-scope.mjs` prints the scope CI would pick for the current merge commit.
+
+## Slow frames in the end-to-end tests (#241)
+
+On CI and in agent containers there is no GPU. WebGL runs on SwiftShader (a CPU rasterizer), and
+headless Chromium composites in software, so after every frame it copies the WebGL canvas back to
+the CPU. That readback waits until SwiftShader has finished drawing the frame. In a profile of the
+sparring fight, the readback (`CommandBufferProxyImpl::WaitForGetOffset` under `GLES2::ReadPixels`,
+called from the compositor's commit) took 91–96% of the main thread. The game's own script took
+about 10 ms a frame, and combat made no synchronous WebGL call. The cost grows with the canvas
+size: a quarter of the pixels gave 2.4× the frame rate. On a loaded machine one frame takes
+seconds. A real browser composites on the GPU and makes no such readback.
+
+Every Playwright step that touches the page (a key press, `evaluate`, a poll) waits for the main
+thread, so each one can cost a whole frame. Write specs that survive that:
+
+- **Pace by the sim, not the clock.** Wait for events, counters, or the session's tick, which only
+  grow. Don't rely on fixed sleeps or a wall-clock budget for game actions.
+- **Don't wait for short-lived states.** An attack can start and end between two frames, so
+  `combat.action === 'HEAVY_ATTACK'` may never be seen. Count `ATTACK_STARTED` instead.
+- **Use fewer round trips.** Prefer one `waitForFunction` (checked every frame, inside the page)
+  to an `expect.poll` that makes several `evaluate` calls per check.
+- **Use a small viewport when the spec reads no pixels** (`combat-presentation.spec.ts` uses
+  640×360).
