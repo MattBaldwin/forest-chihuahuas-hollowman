@@ -27,7 +27,8 @@ view with its toolbars (about 390×664) the controls take an even larger share o
    the width left of the centre line, still clear of the left edge and the stick, and the pool
    shows beside them. Left-handed touch controls mirror the shoulder too (`game-scene.ts`), so the
    player always leans away from the buttons.
-3. **The aim follows the view.** The crosshair is the screen's centre, so the scene sends
+3. **The aim follows the view** (replaced by ADR 0058, #273: the framing now comes from a lens
+   shift, and the aim meets the crosshair's point on the ground ahead). The crosshair is the screen's centre, so the scene sends
    `camera.aimPitch(look pitch)` (look pitch plus tilt, within ±`MAX_PITCH`) as the input's pitch.
    The authority's flashlight cone, other players' view of the beam and the local beam all point
    where the crosshair does. This is client input only: no protocol or sim change, and the

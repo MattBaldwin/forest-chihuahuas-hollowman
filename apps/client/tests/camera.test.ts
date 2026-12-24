@@ -191,7 +191,8 @@ describe('ThirdPersonCamera on a portrait screen (#211)', () => {
     const cam = new ThirdPersonCamera();
     cam.setAspect(390 / 844);
     const p = settle(cam, base);
-    // On a boom raised by the rig's tilt, looking down by as much.
+    // On a boom raised by the rig's tilt; the view itself dips only by `aimTilt` (#273), and a
+    // lens shift puts the optical centre (the crosshair) above the middle of the screen.
     const tilt = -PORTRAIT_CAMERA.viewPitch;
     expect(tilt).toBeGreaterThan(0);
     expect(p.z).toBeCloseTo(PORTRAIT_CAMERA.distance * Math.cos(tilt), 3);
@@ -199,7 +200,13 @@ describe('ThirdPersonCamera on a portrait screen (#211)', () => {
       PORTRAIT_CAMERA.pivotHeight + PORTRAIT_CAMERA.distance * Math.sin(tilt),
       3,
     );
-    expect(cam.camera.rotation.x).toBeCloseTo(-tilt, 6);
+    expect(cam.camera.rotation.x).toBeCloseTo(PORTRAIT_CAMERA.aimTilt, 6);
+    expect(PORTRAIT_CAMERA.aimTilt).toBeGreaterThan(PORTRAIT_CAMERA.viewPitch);
+    expect(cam.crosshairNdcY).toBeCloseTo(
+      Math.tan(PORTRAIT_CAMERA.aimTilt + tilt) /
+        Math.tan(((PORTRAIT_CAMERA.fov / 2) * Math.PI) / 180),
+      6,
+    );
     expect(cam.camera.fov).toBeCloseTo(PORTRAIT_CAMERA.fov, 3);
     // Back to landscape restores the landscape rig.
     cam.setAspect(16 / 9);
@@ -207,6 +214,8 @@ describe('ThirdPersonCamera on a portrait screen (#211)', () => {
     expect(q.z).toBeCloseTo(DEFAULT_CAMERA.distance, 3);
     expect(q.y).toBeCloseTo(DEFAULT_CAMERA.pivotHeight, 3);
     expect(cam.camera.rotation.x).toBe(0);
+    expect(cam.crosshairNdcY).toBe(0);
+    expect(cam.camera.view?.enabled ?? false).toBe(false);
   });
 
   it('frames the ground ahead on an iPhone held upright, the player near the centre and low (#254)', () => {
@@ -218,8 +227,8 @@ describe('ThirdPersonCamera on a portrait screen (#211)', () => {
     const horizon = screen(cam, 0, 0, -5000);
     expect(horizon.top).toBeGreaterThan(0.27);
     expect(horizon.top).toBeLessThan(0.38);
-    // The player: about a quarter of the height, the head below the crosshair (the screen's
-    // centre) and the feet three quarters down, clear of the stick and buttons below.
+    // The player: about a quarter of the height, the head just below the middle (and the
+    // crosshair) and the feet three quarters down, clear of the stick and buttons below.
     const head = screen(cam, 0, 1.8, 0);
     const feet = screen(cam, 0, 0, 0);
     expect(feet.top - head.top).toBeGreaterThan(0.2);
@@ -235,16 +244,22 @@ describe('ThirdPersonCamera on a portrait screen (#211)', () => {
     expect(screen(cam, 0.12, 1.75, 0).left).toBeLessThan(0.5);
     expect(screen(cam, -0.3, 1.4, 0).left).toBeGreaterThan(0.2);
     expect(screen(cam, 0.3, 1.4, 0).left).toBeLessThan(0.7);
-    // The crosshair's line meets the ground in view, between the player and the horizon.
-    const aim = cam.aimPitch(0);
-    expect(aim).toBeCloseTo(PORTRAIT_CAMERA.viewPitch, 6);
+    // The crosshair (#273): at the optical centre, where the view points, just under the
+    // horizon and clear above the head; its line meets the ground far ahead, not at the feet.
     const eye = cam.camera.position;
-    const reach = eye.y / Math.tan(-aim);
-    const pool = screen(cam, eye.x, 0, eye.z - reach);
-    expect(pool.top).toBeCloseTo(0.5, 3);
-    expect(pool.top).toBeGreaterThan(horizon.top);
-    expect(pool.top).toBeLessThan(head.top);
-    expect(reach - eye.z).toBeGreaterThan(5);
+    const forward = cam.camera.getWorldDirection(new Vector3());
+    const ahead = screen(
+      cam,
+      eye.x + forward.x * 50,
+      eye.y + forward.y * 50,
+      eye.z + forward.z * 50,
+    );
+    expect(ahead.top).toBeCloseTo((1 - cam.crosshairNdcY) / 2, 6);
+    expect(ahead.top).toBeGreaterThan(horizon.top);
+    expect(ahead.top - horizon.top).toBeLessThan(0.15);
+    expect(head.top - ahead.top).toBeGreaterThan(0.08);
+    const ground = eye.y / -forward.y;
+    expect(-(eye.z + forward.z * ground)).toBeGreaterThan(15);
   });
 
   it('keeps the landscape framing on a phone turned sideways (#219, #223)', () => {
@@ -252,12 +267,16 @@ describe('ThirdPersonCamera on a portrait screen (#211)', () => {
     cam.setAspect(844 / 390);
     settle(cam, base);
     expect(screen(cam, 0, 0, -5000).top).toBeCloseTo(0.5, 3);
-    expect(cam.aimPitch(0.3)).toBe(0.3);
+    // Looking where the player looks, the crosshair in the middle: no lens shift (#273).
+    expect(cam.crosshairNdcY).toBe(0);
+    expect(cam.camera.view?.enabled ?? false).toBe(false);
     expect(cam.camera.rotation.x).toBe(0);
     const p = cam.camera.position;
     expect(p.x).toBeCloseTo(DEFAULT_CAMERA.shoulder, 6);
     expect(p.y).toBeCloseTo(DEFAULT_CAMERA.pivotHeight, 6);
     expect(p.z).toBeCloseTo(DEFAULT_CAMERA.distance, 6);
+    cam.update({ ...base, pitch: 0.3 }, 1 / 60);
+    expect(cam.camera.rotation.x).toBe(0.3);
   });
 
   it('eases between the rigs as the phone turns, and never past the look limits', () => {
@@ -283,9 +302,11 @@ describe('ThirdPersonCamera on a portrait screen (#211)', () => {
     expect(cam.portraitAmount).toBeGreaterThan(0.99);
     settle(cam, base);
     expect(cam.portraitAmount).toBe(1);
-    // Looking all the way down stays inside the protocol's limit, as the authority clamps it.
-    expect(cam.aimPitch(-MAX_PITCH)).toBe(-MAX_PITCH);
-    expect(cam.aimPitch(MAX_PITCH)).toBeCloseTo(MAX_PITCH + PORTRAIT_CAMERA.viewPitch, 6);
+    // Looking all the way down or up, the view stays inside the protocol's limit.
+    settle(cam, { ...base, pitch: -MAX_PITCH });
+    expect(cam.camera.rotation.x).toBe(-MAX_PITCH);
+    settle(cam, { ...base, pitch: MAX_PITCH });
+    expect(cam.camera.rotation.x).toBeCloseTo(MAX_PITCH + PORTRAIT_CAMERA.aimTilt, 6);
   });
 
   it('keeps the player on screen when a tree behind pulls the camera in', () => {
@@ -322,6 +343,11 @@ describe('ThirdPersonCamera on a portrait screen (#211)', () => {
     expect(p.z).toBeCloseTo(PORTRAIT_CAMERA.aimDistance * Math.cos(PORTRAIT_CAMERA.viewPitch), 2);
     expect(cam.camera.fov).toBeCloseTo(PORTRAIT_CAMERA.aimFov, 2);
     expect(PORTRAIT_CAMERA.aimDistance).toBeGreaterThan(DEFAULT_CAMERA.aimDistance);
+    // The crosshair holds still on screen as the view zooms in to aim (#273).
+    const rest = new ThirdPersonCamera();
+    rest.setAspect(390 / 844);
+    settle(rest, base);
+    expect(cam.crosshairNdcY).toBeCloseTo(rest.crosshairNdcY, 9);
   });
 });
 

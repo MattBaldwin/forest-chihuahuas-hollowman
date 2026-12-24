@@ -44,10 +44,19 @@ export interface CameraConfig {
   /**
    * The boom's resting tilt (radians, negative = down), added to the look pitch: the camera
    * orbits the pivot at `look pitch + viewPitch`, so a negative value raises the camera and
-   * points it down at the ground ahead. The view, the crosshair and the aim sent to the
-   * authority all follow it (`aimPitch`). 0 on the landscape rig.
+   * frames the ground ahead. 0 on the landscape rig.
    */
   viewPitch: number;
+  /**
+   * How far below the look the camera itself points (radians, negative = down; #273). The
+   * framing comes from the boom (`viewPitch`); the view only dips this much, and a lens shift
+   * makes up the rest: the optical centre, where the crosshair is drawn, moves up the screen by
+   * `tan(aimTilt - viewPitch) / tan(fov / 2)` (`crosshairNdcY`), which keeps the pivot at the
+   * middle of the screen and the horizon where a camera tilted by `viewPitch` would put it. So
+   * the crosshair is just below the horizon and its line meets the ground far ahead (about the
+   * flashlight's reach), not at the player's feet. 0 on the landscape rig.
+   */
+  aimTilt: number;
   /**
    * The camera never comes closer than this to the player's body (#254): to the vertical
    * segment from the feet to `bodyTop` above them. When a tree or wall pulls the boom in past
@@ -77,6 +86,7 @@ export const DEFAULT_CAMERA: CameraConfig = {
   closePivotHeight: 1.6,
   closeShoulderScale: 1,
   viewPitch: 0,
+  aimTilt: 0,
   bodyClearance: 0.6,
   bodyTop: 1.8,
 };
@@ -104,8 +114,11 @@ export const PORTRAIT_CAMERA: CameraConfig = {
   pivotHeight: 2,
   distance: 4.8,
   shoulder: 0.3,
-  fov: 72,
+  fov: 74,
   viewPitch: (-14 * Math.PI) / 180,
+  // The crosshair's line from the raised camera meets level ground about 18 m ahead of the
+  // player, the flashlight's radius, where the beam is aimed too (#273; agent's choice).
+  aimTilt: (-8 * Math.PI) / 180,
   aimDistance: 2.9,
   aimShoulder: 0.42,
   aimFov: 56,
@@ -144,6 +157,7 @@ const BLENDED_KEYS = [
   'aimDistance',
   'aimShoulder',
   'aimFov',
+  'aimTilt',
   'closePivotHeight',
   'closeShoulderScale',
   'viewPitch',
@@ -180,6 +194,10 @@ export class ThirdPersonCamera {
   private collider: CameraCollider | null = null;
   private currentDistance: number;
   private aimBlend = 0;
+  /** The optical centre's NDC height (see `crosshairNdcY`). */
+  private lensShift = 0;
+  /** The view's real aspect ratio (width / height), as `setAspect` last gave it. */
+  private aspect = 1;
   private shoulderBlend = 1;
   /** The position `update` returns; reused every frame (copy it to keep it). */
   private readonly result: Vec3 = { x: 0, y: 0, z: 0 };
@@ -216,6 +234,7 @@ export class ThirdPersonCamera {
    * phone turned) eased over the next frames at `PORTRAIT_BLEND_RATE`.
    */
   setAspect(aspect: number): void {
+    this.aspect = aspect;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.portraitTarget = portraitAmount(aspect);
@@ -231,12 +250,13 @@ export class ThirdPersonCamera {
   }
 
   /**
-   * The pitch the camera looks along for a look pitch: the look plus the rig's resting tilt
-   * (`viewPitch`), within the protocol's limits. The crosshair is the screen's centre, so this is
-   * also where the player aims: the scene sends it as the input's pitch.
+   * Where the crosshair is on screen: the optical centre's height in normalized device
+   * coordinates (0 = the middle, 1 = the top), where the camera looks (`viewDirection`) and the
+   * flashlight, the aim and pings point. 0 on the landscape rig; upright, about 0.15 (42% of
+   * the way down, just under the horizon at a third).
    */
-  aimPitch(lookPitch: number): number {
-    return clamp(lookPitch + this.active.viewPitch, -MAX_PITCH, MAX_PITCH);
+  get crosshairNdcY(): number {
+    return this.lensShift;
   }
 
   private blendTo(t: number): void {
@@ -279,12 +299,20 @@ export class ThirdPersonCamera {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
+    // The lens shift (#273): from the resting field of view, so the crosshair holds still on
+    // screen as the view zooms in to aim. A view offset (not a hand-made matrix), so three.js
+    // keeps it through every later `updateProjectionMatrix` and in the inverse used by rays.
+    this.lensShift = Math.tan(c.aimTilt - c.viewPitch) / Math.tan(((c.fov / 2) * Math.PI) / 180);
+    this.applyLensShift();
 
     // Pivot above the feet; right vector and look direction (see camera-rig.ts).
     const px = input.focus.x;
     const py = input.focus.y + c.pivotHeight;
     const pz = input.focus.z;
-    const pitch = this.aimPitch(input.pitch);
+    // The boom orbits the pivot at the look plus `viewPitch`; the camera looks along the look
+    // plus `aimTilt` (the same on the landscape rig, where both are 0).
+    const aim = clamp(input.pitch + c.aimTilt, -MAX_PITCH, MAX_PITCH);
+    const pitch = clamp(input.pitch + c.viewPitch, -MAX_PITCH, MAX_PITCH);
     const sinYaw = Math.sin(input.yaw);
     const cosYaw = Math.cos(input.yaw);
     const cosPitch = Math.cos(pitch);
@@ -373,10 +401,39 @@ export class ThirdPersonCamera {
     }
 
     this.camera.position.set(pos.x, pos.y, pos.z);
-    // Looking along (lx, ly, lz): the same orientation as lookAt(pos + look), without its
-    // matrix → quaternion → Euler round trip each frame.
-    this.camera.rotation.set(pitch, input.yaw, 0);
+    // Looking along the look pitch plus `aimTilt` (#273): Euler angles, without lookAt's matrix →
+    // quaternion → Euler round trip each frame. The boom (lx, ly, lz) is steeper; the lens shift
+    // keeps the pivot at the middle of the screen.
+    this.camera.rotation.set(aim, input.yaw, 0);
     return pos;
+  }
+
+  /**
+   * Keep the projection's view offset at `lensShift` (in units where the screen is 2 high). Also
+   * puts it back after something else cleared it (review captures pose a centred camera).
+   *
+   * `setViewOffset` sets the camera's aspect to `fullWidth / fullHeight`, so the full and view
+   * sizes carry the real aspect ratio (2·aspect wide, 2 high). A square size would squash the
+   * picture sideways on a phone held upright (the supervisor's review of #276). A new aspect
+   * (`setAspect`) re-applies it.
+   */
+  private applyLensShift(): void {
+    const s = this.lensShift;
+    const view = this.camera.view;
+    if (Math.abs(s) < 1e-6) {
+      if (view?.enabled) this.camera.clearViewOffset();
+      return;
+    }
+    const aspect = this.aspect;
+    const width = 2 * aspect;
+    if (
+      view?.enabled &&
+      Math.abs(view.offsetY - s) < 1e-6 &&
+      Math.abs(view.fullWidth - width) < 1e-9 &&
+      this.camera.aspect === aspect
+    )
+      return;
+    this.camera.setViewOffset(width, 2, 0, s, width, 2);
   }
 
   /**

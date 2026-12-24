@@ -126,6 +126,17 @@ for (const [orientation, viewport] of [
       // The bottom of the screen is the controls': the XP bar sits in the upper part.
       const xp = boxes.find((b) => b.name === 'xp-bar')!;
       expect(xp.y + xp.height).toBeLessThan(viewport.height * 0.35);
+      // The reticle sits where the camera looks (#273): in the middle sideways; upright, just
+      // under the horizon, about 42% of the way down, above the player's head.
+      const reticle = await page.getByTestId('reticle').boundingBox();
+      expect(reticle).not.toBeNull();
+      const at = (reticle!.y + reticle!.height / 2) / viewport.height;
+      if (orientation === 'PORTRAIT') {
+        expect(at).toBeGreaterThan(0.38);
+        expect(at).toBeLessThan(0.46);
+      } else {
+        expect(at).toBeCloseTo(0.5, 2);
+      }
     });
   });
 }

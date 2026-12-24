@@ -310,7 +310,7 @@
 .picker {
   position: absolute;
   left: 50%;
-  top: calc(50% + 44px);
+  top: calc(var(--crosshair-y, 50%) + 44px);
   transform: translateX(-50%);
   display: flex;
   gap: var(--space-2);
