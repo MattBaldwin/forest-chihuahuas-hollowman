@@ -83,6 +83,43 @@ walls still block the camera.
   longer holds trunks, and a hit at 0 is now ignored in favour of a short ray from the camera
   itself.
 
+## Clearing the view ahead
+
+With trunks no longer pulling the camera in, the camera can stand behind a conifer. The first
+captures showed the window open around the player and black needles everywhere around the
+crosshair, so the player could not see where they were going (the supervisor's review). The
+occluder fade gained two cuts. Both are uniforms and shader body only: every patched material keeps
+the same source, so no shader program is added (Low stays at 39 of 40).
+
+- **A window along the crosshair.** It runs from the camera along the look direction (`ocFwd`)
+  out to the player's depth, less the uncut margin. Its radius grows from `nearRadius` to
+  `viewRadius` (0.9 m).
+- **Vegetation near the camera.** Leaves, branches and trunks within `nearFade` (2.5 m) of the
+  camera are cut, easing back in over the last `nearSoft` (0.7 m), and never nearer the player
+  than the margin. A per-material uniform (`ocNearOn`) limits it to the vegetation root, so rocks,
+  site parts and the lantern near the camera stay solid. three.js keeps uniform values per material,
+  so this costs no program.
+
+Measured by raycasting the real tree geometry into a square box around the crosshair, 30% of the
+screen's width (`camera-view-ahead.test.ts`; leaf cards count as solid, which overstates coverage
+alike before and after):
+
+- The widest conifer and hardwood in the world placed 1.2 m to 3.8 m behind the player: at most
+  100% and 94% of the box covered before (portrait, #270's merge), at most 6% and 10% after
+  (landscape, the tree 1.2 m from the player, within the margin).
+- 3,000 seeded ring 1 poses on #270's forest, the poses with a tree in front of the camera:
+  portrait 24.8% → 0.0% (15 poses), landscape 15.3% → 6.9% (31 poses). No pose keeps more than
+  half the box covered (2 did before).
+
+## Portrait still boxes one number a frame
+
+The camera's rotation takes the look pitch plus `aimTilt`. Since #273 that is a separate double
+from the boom's pitch, and V8 boxes it on the heap every frame (about 16 B). On the landscape rig
+the two tilts are equal, so the camera reuses the boom's pitch; the frame-allocation harness
+(landscape) dropped from 62.7 KB to 53.1 KB per 600 frames. On the upright rig the tilts differ
+(−8° against −14°), so portrait still pays the 16 B a frame. The supervisor accepted this for
+#277.
+
 ## Consequences
 
 - The camera can stand inside a slim post or trunk for a moment while it eases out. The fade
