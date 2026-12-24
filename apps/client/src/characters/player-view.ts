@@ -4,7 +4,7 @@ import { CharacterView } from './character-view';
 import type { LocomotionInput } from './locomotion';
 import type { LoadedPlayerRigs } from './rig-loader';
 import type { GroundAt } from './ground-contact';
-import { PLAYER_RIGS } from './rigs';
+import { type CharacterRig, PLAYER_RIGS } from './rigs';
 
 /**
  * A player character: the body for their frame (male or female), rebuilt when the frame
@@ -32,7 +32,13 @@ export class PlayerView {
       this.body?.dispose();
       const rig = PLAYER_RIGS[appearance.bodyFrame];
       const loaded = this.rigs[appearance.bodyFrame];
-      this.body = new CharacterView(rig, loaded.source, loaded.clips);
+      this.body = new CharacterView(
+        rig,
+        loaded.source,
+        loaded.clips,
+        undefined,
+        loaded.combatClips,
+      );
       this.body.groundAt = this.ground;
       this.root.add(this.body.root);
       this.frame = appearance.bodyFrame;
@@ -44,6 +50,11 @@ export class PlayerView {
   set groundAt(ground: GroundAt) {
     this.ground = ground;
     if (this.body) this.body.groundAt = ground;
+  }
+
+  /** The rig of the current body (null before the first appearance). */
+  get rig(): CharacterRig | null {
+    return this.frame ? PLAYER_RIGS[this.frame] : null;
   }
 
   /** The current body (null before the first appearance). */

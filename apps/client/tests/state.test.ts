@@ -79,6 +79,8 @@ describe('settings storage', () => {
       displayName: 'Ana',
       appearance: DEFAULT_SETTINGS.appearance,
       appearancePreset: DEFAULT_SETTINGS.appearancePreset,
+      reduceGore: false,
+      impactEffects: 'FULL',
     });
     expect(
       parseSettings('{"quality":"POTATO","mouseSensitivity":"x","invertY":1,"displayName":7}'),

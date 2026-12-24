@@ -26,6 +26,7 @@ import type {
 import { sampleHeightmap, type WorldData } from '@fch/worldgen';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
+import { SPAR_FACTION, SPAR_TEEN_ID, sparButtons, sparSpawns, type SparRole } from './sparring';
 
 export interface LocalGameOptions {
   seed: string;
@@ -54,6 +55,11 @@ export interface LocalGameOptions {
    * kind (#34). Test and preview builds only (`?spawn=`, see `create-transport.ts`).
    */
   spawnNear?: string;
+  /**
+   * The sparring ground (`?spar=1`, dev and test builds only; see `sparring.ts`): scripted
+   * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
+   */
+  sparring?: { teenAppearance?: Appearance };
   /**
    * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
@@ -103,6 +109,8 @@ export class LocalGameHost {
   private entityId: number | undefined;
   /** While paused no tick runs, so nothing in the world moves (#36). Intents are still answered. */
   private paused = false;
+  /** Sparring fighters (`?spar=1`) and how each is scripted. */
+  private readonly sparring: { eid: number; role: SparRole; yaw: number }[] = [];
 
   /** `reportTimings`, when given, receives the sim's tick timings once a second (#156). */
   constructor(
@@ -153,6 +161,7 @@ export class LocalGameHost {
       const look = botAppearances[(b - 1) % Math.max(1, botAppearances.length)];
       sim.addPlayer(`bot-${b}`, { displayName: `bot-${b}`, ...(look ? { appearance: look } : {}) });
     }
+    if (this.options.sparring) this.spawnSparring(sim, entityId);
     this.send({
       type: 'WELCOME',
       protocolVersion: PROTOCOL_VERSION,
@@ -178,6 +187,32 @@ export class LocalGameHost {
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
     if (autoTick) this.timer = setInterval(() => this.update(), TICK_MS / 2);
+  }
+
+  private spawnSparring(sim: Sim, entityId: number): void {
+    const { teenAppearance } = this.options.sparring ?? {};
+    const entities = sim.snapshot().entities;
+    const local = entities[entityId]?.transform;
+    if (!local) return;
+    let teen = null;
+    if (teenAppearance) {
+      const id = sim.addPlayer(SPAR_TEEN_ID, {
+        displayName: 'Sparring teen',
+        appearance: teenAppearance,
+      });
+      teen = sim.snapshot().entities[id]?.transform ?? null;
+    }
+    for (const spawn of sparSpawns(local, teen)) {
+      const eid = sim.spawnCombatant({
+        faction: SPAR_FACTION,
+        position: spawn.position,
+        yaw: spawn.yaw,
+        healthMax: spawn.healthMax,
+        ...(spawn.stats ? { stats: spawn.stats } : {}),
+      });
+      this.sparring.push({ eid, role: spawn.role, yaw: spawn.yaw });
+    }
+    sim.events.drain();
   }
 
   /**
@@ -207,6 +242,9 @@ export class LocalGameHost {
       // Bots get one scripted input per tick, so they move like real players.
       const tick = sim.tick + 1;
       for (let b = 1; b <= this.bots; b++) sim.applyInput(`bot-${b}`, botInput(b, tick, tick));
+      for (const f of this.sparring) {
+        sim.setCombatantControl(f.eid, { buttons: sparButtons(f.role, tick), yaw: f.yaw });
+      }
       sim.tickOnce();
     }
     if (ticks > 0) this.publish();

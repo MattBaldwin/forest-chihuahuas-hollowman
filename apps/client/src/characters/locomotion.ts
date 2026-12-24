@@ -3,7 +3,7 @@
  * a player's replicated movement mode and velocity into target weights and
  * playback rates for the locomotion clips, so animation follows the sim.
  */
-import type { MovementMode } from '@fch/protocol';
+import type { CombatAction, MovementMode } from '@fch/protocol';
 import { clamp, damp } from '@fch/shared';
 
 export const LOCOMOTION_STATES = [
@@ -26,6 +26,8 @@ export interface LocomotionInput {
   speed: number;
   /** Vertical velocity, m/s (+ up). */
   vy: number;
+  /** The combat action (#40), from the snapshot or prediction; `NONE` when omitted. */
+  action?: CombatAction;
 }
 
 /** The speeds the clips were authored for, so playback rate matches ground speed (no foot sliding). */

@@ -5,6 +5,7 @@ import { touchPrimary } from '../../../engine/touch';
 import { useApp } from '../../app-context';
 import { SoundSettings } from '../SoundSettings';
 import { TouchSettings } from '../../touch/TouchSettings';
+import { CombatSettings } from './CombatSettings';
 import { SegmentedRow, SettingsSection, SliderRow, SwitchRow } from './controls';
 import styles from './settings.module.css';
 
@@ -14,8 +15,8 @@ const QUALITY_OPTIONS = QUALITY_LEVELS.map((q) => ({
 }));
 
 /**
- * The main menu's settings: graphics, controls (mouse sensitivity only with a mouse), sound, touch
- * controls (only on a touch screen), and more.
+ * The main menu's settings: graphics, controls (mouse sensitivity only with a mouse), combat
+ * (#40), sound, touch controls (only on a touch screen), and more.
  */
 export function SettingsPanel({
   focusQuality = false,
@@ -71,6 +72,7 @@ export function SettingsPanel({
           onChange={(invertY) => update({ invertY })}
         />
       </SettingsSection>
+      <CombatSettings />
       <SoundSettings />
       <TouchSettings />
       <SettingsSection title="More">
