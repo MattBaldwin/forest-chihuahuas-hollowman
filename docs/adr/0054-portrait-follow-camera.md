@@ -51,7 +51,7 @@ view with its toolbars (about 390×664) the controls take an even larger share o
    like `HeightFog`, patches the vegetation, site and lantern materials with a shared-uniform
    fragment test. It cuts a cone-shaped window along the line from the camera to the player's
    chest, 0.3 m wide at the camera and 0.85 m at the player, with a dithered rim (ordered 4×4
-   dither, no blending). Nothing within 0.6 m of the player along that line is cut, and nothing
+   dither, no blending; #277 replaced it with interleaved gradient noise, see ADR 0060). Nothing within 0.6 m of the player along that line is cut, and nothing
    lower than 0.45 m above their feet, so ground cover, logs and the ground never get holes.
    Shadow and depth materials are untouched, so a faded tree keeps its shadow. There are no new
    passes, lights or draw calls, and a frame's update is two vector copies.
