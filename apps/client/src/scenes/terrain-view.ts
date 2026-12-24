@@ -18,6 +18,7 @@ import {
 } from 'three';
 import { createGroundMaterial } from './flora/materials';
 import { barkMaps } from './flora/textures';
+import { createWaterSurface, type WaterSurface } from '../water/water-surface';
 import { buildTerrainMeshData, type MeshBuffers, type TerrainMeshData } from './terrain-data';
 
 /** One terrain chunk's meshes and the distances from the camp it spans (for streaming, #31). */
@@ -36,6 +37,8 @@ export interface TerrainView {
   /** Meshes the camera must not clip into. */
   collidables: Object3D[];
   queries: TerrainQueries;
+  /** The streams' and bogs' surface material, its clock and its wading rings (#242). */
+  water: WaterSurface;
   heightAt(x: number, z: number): number;
   dispose(): void;
 }
@@ -67,7 +70,7 @@ export function radialSpan(box: ArrayLike<number>): { lo: number; hi: number } {
 /**
  * Draws a generated world: the heightmap as chunked meshes whose colours blend between the
  * zones' palettes (rock on steep ground, dark wet earth by water), water surfaces for streams
- * and bogs, and the deadfall logs. Presentation only: every shape comes from `WorldData`, the
+ * and bogs (#242: rippling along the current, reflecting the sky), and the deadfall logs. Presentation only: every shape comes from `WorldData`, the
  * same data the sim collides with.
  *
  * `mesh` is the terrain's mesh data, built off the main thread by the world worker in the game
@@ -85,14 +88,8 @@ export function createTerrainView(
   const disposables: { dispose(): void }[] = [];
   const queries = new TerrainQueries(world);
   const groundMat = createGroundMaterial(renderer);
-  const waterMat = new MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.12,
-    metalness: 0.2,
-    transparent: true,
-    opacity: 0.86,
-  });
-  disposables.push(groundMat, waterMat);
+  const water = createWaterSurface(renderer);
+  disposables.push(groundMat, water);
   const chunks: TerrainChunkView[] = [];
 
   for (const chunk of mesh.chunks) {
@@ -109,12 +106,14 @@ export function createTerrainView(
     chunks.push(view);
     if (chunk.water) {
       const wgeo = geometry(chunk.water);
-      const water = new Mesh(wgeo, waterMat);
-      water.name = 'water';
-      water.renderOrder = 1;
-      root.add(water);
+      wgeo.setAttribute('waterDepth', new BufferAttribute(chunk.water.depth, 1));
+      wgeo.setAttribute('waterFlow', new BufferAttribute(chunk.water.flow, 2));
+      const surface = new Mesh(wgeo, water.material);
+      surface.name = 'water';
+      surface.renderOrder = 1;
+      root.add(surface);
       disposables.push(wgeo);
-      view.meshes.push(water);
+      view.meshes.push(surface);
     }
   }
 
@@ -151,6 +150,7 @@ export function createTerrainView(
     chunks,
     collidables,
     queries,
+    water,
     heightAt: (x, z) => queries.heightAt(x, z),
     dispose() {
       for (const d of disposables) d.dispose();

@@ -28,13 +28,13 @@
       "url": "/assets/audio/ambience/creek.aac.m4a",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 436623
+      "bytes": 250263
     },
     "ambience/creek": {
       "url": "/assets/audio/ambience/creek.ogg",
       "bundle": "audio",
       "kind": "audio",
-      "bytes": 282849
+      "bytes": 163419
     },
     "ambience/crows-distant.aac": {
       "url": "/assets/audio/ambience/crows-distant.aac.m4a",
@@ -227,6 +227,18 @@
       "bundle": "audio",
       "kind": "audio",
       "bytes": 46928
+    },
+    "foley/footsteps-wade.aac": {
+      "url": "/assets/audio/foley/footsteps-wade.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 67501
+    },
+    "foley/footsteps-wade": {
+      "url": "/assets/audio/foley/footsteps-wade.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 49699
     },
     "foley/footsteps-wood.aac": {
       "url": "/assets/audio/foley/footsteps-wood.aac.m4a",
@@ -605,6 +617,8 @@
       "foley/footsteps-dirt",
       "foley/footsteps-leaves.aac",
       "foley/footsteps-leaves",
+      "foley/footsteps-wade.aac",
+      "foley/footsteps-wade",
       "foley/footsteps-wood.aac",
       "foley/footsteps-wood",
       "music/calm-cello.aac",

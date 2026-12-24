@@ -27,6 +27,7 @@ import { sampleHeightmap, type WorldData } from '@fch/worldgen';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
 import { SPAR_FACTION, SPAR_TEEN_ID, sparButtons, sparSpawns, type SparRole } from './sparring';
+import { isWaterSpawn, waterSpot, type WaterSpawn } from './water-spawn';
 
 export interface LocalGameOptions {
   seed: string;
@@ -152,7 +153,10 @@ export class LocalGameHost {
       displayName,
       ...(appearance ? { appearance } : {}),
     });
-    if (this.options.spawnNear && world) spawnNear(sim, world, this.options.spawnNear);
+    if (this.options.spawnNear && world) {
+      if (isWaterSpawn(this.options.spawnNear)) spawnAtWater(sim, world, this.options.spawnNear);
+      else spawnNear(sim, world, this.options.spawnNear);
+    }
     for (const { itemId, count } of this.options.starterKit ?? []) {
       sim.giveItem(LOCAL_PLAYER_ID, itemId, count);
     }
@@ -352,6 +356,24 @@ const SPAWN_CAMP_CLEARANCE = 45;
 const SPAWN_MAX_RANGE = 130;
 
 /** Put the local player in front of a node of `kind` near the camp, facing it (−Z). */
+/** Stand the local player at a stream (#242: `?spawn=water.bank` / `water.ford`). */
+function spawnAtWater(sim: Sim, world: WorldData, where: WaterSpawn): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  const spot = motion ? waterSpot(world, where) : null;
+  if (!motion || !spot) return;
+  const y = sampleHeightmap(world.heightmap, spot.x, spot.z) + 0.05;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, {
+    ...motion,
+    x: spot.x,
+    y,
+    z: spot.z,
+    yaw: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+  });
+}
+
 function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;

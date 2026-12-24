@@ -24,12 +24,22 @@ export interface MeshBuffers {
   sphere: Float32Array;
 }
 
+/**
+ * A water surface (#242): the mesh plus, per vertex, the water's depth there (metres; zero or
+ * below on the dry corners at the bank, so the surface fades out at its edge) and its current
+ * (x, z in m/s), which the water shader scrolls its ripples along.
+ */
+export interface WaterBuffers extends MeshBuffers {
+  depth: Float32Array;
+  flow: Float32Array;
+}
+
 export interface TerrainChunkData extends MeshBuffers {
   uv: Float32Array;
   /** Bounding box: min x, y, z, max x, y, z. */
   box: Float32Array;
   /** The stream and bog surface over this chunk, if any. */
-  water: MeshBuffers | null;
+  water: WaterBuffers | null;
 }
 
 export interface TerrainMeshData {
@@ -114,6 +124,7 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
   // Per-vertex colour and water surface over the whole grid (shared by neighbouring chunks).
   const colors = new Float32Array(w * w * 3);
   const surface = new Float32Array(w * w).fill(Number.NaN);
+  const flowGrid = new Float32Array(w * w * 2);
   const normals = new Float32Array(w * w * 3);
   const ground = new Color();
   const alt = new Color();
@@ -151,7 +162,11 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
         Math.min(1, Math.max(0, (steep - 0.12) / 0.25)),
       );
       const water = queries.waterAt(x, z);
-      if (water) surface[i] = water.surface;
+      if (water) {
+        surface[i] = water.surface;
+        flowGrid[i * 2] = water.flowX;
+        flowGrid[i * 2 + 1] = water.flowZ;
+      }
       // Ground near water reads dark and wet.
       const damp = water ? 1 : queries.featuresAt(x, z).some((t) => t === 'STREAM' || t === 'BOG');
       if (damp)
@@ -217,39 +232,54 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
       geo.setAttribute('position', new BufferAttribute(pos, 3));
       const chunkBounds = bounds(geo, true);
 
-      let water: MeshBuffers | null = null;
+      let water: WaterBuffers | null = null;
       if (waterIndex.length) {
         // The water surface: wet corners at their surface; dry corners take a wet neighbour's
         // level, so the sheet meets the bank instead of floating over it.
         const wpos = pos.slice();
         const wcol = new Float32Array(n * 3);
+        const wdepth = new Float32Array(n);
+        const wflow = new Float32Array(n * 2);
         for (let r = 0; r <= rows; r++) {
           for (let c = 0; c <= cols; c++) {
             const src = (r0 + r) * w + (c0 + c);
             const dst = r * vw + c;
             let s = surface[src]!;
+            let fx = flowGrid[src * 2]!;
+            let fz = flowGrid[src * 2 + 1]!;
             if (Number.isNaN(s)) {
               let sum = 0;
               let count = 0;
+              fx = 0;
+              fz = 0;
               for (const [dr, dc] of [
                 [-1, 0],
                 [1, 0],
                 [0, -1],
                 [0, 1],
               ] as const) {
-                const v =
-                  surface[
-                    Math.min(hm.rows, Math.max(0, r0 + r + dr)) * w +
-                      Math.min(hm.cols, Math.max(0, c0 + c + dc))
-                  ]!;
+                const k =
+                  Math.min(hm.rows, Math.max(0, r0 + r + dr)) * w +
+                  Math.min(hm.cols, Math.max(0, c0 + c + dc));
+                const v = surface[k]!;
                 if (!Number.isNaN(v)) {
                   sum += v;
+                  fx += flowGrid[k * 2]!;
+                  fz += flowGrid[k * 2 + 1]!;
                   count++;
                 }
               }
               s = count ? sum / count : hm.heights[src]!;
+              if (count) {
+                fx /= count;
+                fz /= count;
+              }
             }
             wpos[dst * 3 + 1] = s;
+            // Below zero on a dry corner whose ground stands above the water: the edge fades out.
+            wdepth[dst] = s - hm.heights[src]!;
+            wflow[dst * 2] = fx;
+            wflow[dst * 2 + 1] = fz;
             const x = pos[dst * 3]!;
             const z = pos[dst * 3 + 2]!;
             blend(rings.ringRadius(x, z), (p) => p.water, wet);
@@ -269,6 +299,8 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
           color: wcol,
           index: windex,
           sphere: bounds(wgeo, false).sphere,
+          depth: wdepth,
+          flow: wflow,
         };
       }
       chunks.push({

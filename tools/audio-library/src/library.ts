@@ -88,6 +88,14 @@ export const SOURCES = {
     '1320e643c4b365ff295910a4678901c0e9ebe0dd5ed4ef43a454e42b7daccfed',
     'Footsteps through dry leaves (Zoom H6, Sennheiser MKE 600)',
   ),
+  wadeShallow: fs(
+    '342932',
+    'ryansitz',
+    '5800259',
+    'Wading in Shallow Water.wav',
+    '45146fdb33646cb5ca73ada1058a9ed059d64a3339f633e78086b859ee6c7fa1',
+    'Wading through shallow water, lifting the feet out and putting them back in (Zoom H4n, directional mic)',
+  ),
   stepsDirt: fs(
     '389454',
     'lzmraul',
@@ -502,6 +510,16 @@ export const SOUNDS: readonly Sound[] = [
     peakDb: -3,
   },
   {
+    name: 'footsteps-wade',
+    category: 'foley',
+    description: 'Wading through shallow water (#242): feet lifted out and set back in. Loop.',
+    layers: [{ source: 'wadeShallow', start: 2, end: 11, filters: ['highpass=f=70'] }],
+    length: 8,
+    loop: { crossfade: 1 },
+    channels: 1,
+    peakDb: -3,
+  },
+  {
     name: 'footsteps-dirt',
     category: 'foley',
     description: 'Walking on packed dirt.',
@@ -826,14 +844,15 @@ export const SOUNDS: readonly Sound[] = [
   {
     name: 'creek',
     category: 'ambience',
-    description: 'Drowned Hollow accent (#75): a cold forest stream, darkened. Loop.',
+    description:
+      'A cold forest stream close by (#242): positional, sounded from the nearest stretches of every watercourse. Loop.',
     layers: [
-      { source: 'beechStream', start: 10, end: 43, filters: ['highpass=f=60', 'lowpass=f=6500'] },
+      { source: 'beechStream', start: 10, end: 43, filters: ['highpass=f=80', 'lowpass=f=8000'] },
     ],
     length: 30,
     loop: { crossfade: 3 },
-    channels: 2,
-    peakDb: -6,
+    channels: 1,
+    peakDb: -4,
     streamed: true,
   },
   {

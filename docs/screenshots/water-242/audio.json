@@ -1,0 +1,140 @@
+{
+  "iphone-landscape-day-bank": {
+    "audio": {
+      "running": true,
+      "music": "CALM",
+      "zoneWeights": [1, 0, 0, 0, 0],
+      "phaseWeights": [1, 0, 0, 0],
+      "beds": {
+        "sound.autumn-day": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 3,
+      "nearestWater": 5.55,
+      "wading": []
+    },
+    "water": {
+      "rings": 0,
+      "splashes": 0,
+      "droplets": 0,
+      "waders": 0,
+      "ripples": 0
+    }
+  },
+  "iphone-landscape-day-wade": {
+    "audio": {
+      "running": true,
+      "music": "CALM",
+      "zoneWeights": [1, 0, 0, 0, 0],
+      "phaseWeights": [1, 0, 0, 0],
+      "beds": {
+        "sound.autumn-day": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 3,
+      "nearestWater": 2.69,
+      "wading": [1]
+    },
+    "water": {
+      "rings": 2,
+      "splashes": 0,
+      "droplets": 0,
+      "waders": 1,
+      "ripples": 2
+    }
+  },
+  "iphone-landscape-day-wade-run": {
+    "audio": {
+      "running": true,
+      "music": "CALM",
+      "zoneWeights": [0, 0, 1, 0, 0],
+      "phaseWeights": [1, 0, 0, 0],
+      "beds": {
+        "sound.autumn-day": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 0,
+      "nearestWater": null,
+      "wading": [1]
+    },
+    "water": {
+      "rings": 5,
+      "splashes": 1,
+      "droplets": 20,
+      "waders": 1,
+      "ripples": 2
+    }
+  },
+  "iphone-landscape-night-bank": {
+    "audio": {
+      "running": true,
+      "music": "TENSION",
+      "zoneWeights": [1, 0, 0, 0, 0],
+      "phaseWeights": [0, 0, 1, 0],
+      "beds": {
+        "sound.autumn-night": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 3,
+      "nearestWater": 5.55,
+      "wading": []
+    },
+    "water": {
+      "rings": 0,
+      "splashes": 0,
+      "droplets": 0,
+      "waders": 0,
+      "ripples": 0
+    }
+  },
+  "iphone-landscape-night-wade": {
+    "audio": {
+      "running": true,
+      "music": "TENSION",
+      "zoneWeights": [1, 0, 0, 0, 0],
+      "phaseWeights": [0, 0, 1, 0],
+      "beds": {
+        "sound.autumn-night": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 3,
+      "nearestWater": 2.69,
+      "wading": [1]
+    },
+    "water": {
+      "rings": 2,
+      "splashes": 0,
+      "droplets": 0,
+      "waders": 1,
+      "ripples": 2
+    }
+  },
+  "iphone-landscape-night-wade-run": {
+    "audio": {
+      "running": true,
+      "music": "TENSION",
+      "zoneWeights": [0, 0, 1, 0, 0],
+      "phaseWeights": [0, 0, 1, 0],
+      "beds": {
+        "sound.autumn-night": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 0,
+      "nearestWater": null,
+      "wading": [1]
+    },
+    "water": {
+      "rings": 5,
+      "splashes": 1,
+      "droplets": 20,
+      "waders": 1,
+      "ripples": 2
+    }
+  }
+}

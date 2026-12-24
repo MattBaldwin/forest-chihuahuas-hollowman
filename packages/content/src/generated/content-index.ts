@@ -201,37 +201,42 @@ import def173 from '../defs/sound/dread-drone';
 import def174 from '../defs/sound/fireside-guitar';
 import def175 from '../defs/sound/flashlight-click';
 import def176 from '../defs/sound/footsteps-leaves';
-import def177 from '../defs/sound/hollowman-breathing';
-import def178 from '../defs/sound/hollowman-growl-distant';
-import def179 from '../defs/sound/night-call';
-import def180 from '../defs/sound/owl-distant';
-import def181 from '../defs/sound/pines-wind';
-import def182 from '../defs/sound/stinger';
-import def183 from '../defs/sound/tension-shimmer';
-import def184 from '../defs/sound/wood-creak';
-import def185 from '../defs/sound-emitter/camp-fire';
-import def186 from '../defs/sound-emitter/footsteps-crouch';
-import def187 from '../defs/sound-emitter/footsteps-sprint';
-import def188 from '../defs/sound-emitter/footsteps-walk';
-import def189 from '../defs/soundscape/bone-orchard';
-import def190 from '../defs/soundscape/campground-edge';
-import def191 from '../defs/soundscape/drowned-hollow';
-import def192 from '../defs/soundscape/hollowheart';
-import def193 from '../defs/soundscape/whispering-pines';
-import def194 from '../defs/tree-species/american-beech';
-import def195 from '../defs/tree-species/charred-snag';
-import def196 from '../defs/tree-species/eastern-hemlock';
-import def197 from '../defs/tree-species/grey-snag';
-import def198 from '../defs/tree-species/paper-birch';
-import def199 from '../defs/tree-species/red-oak';
-import def200 from '../defs/tree-species/red-spruce';
-import def201 from '../defs/tree-species/sugar-maple';
-import def202 from '../defs/tree-species/white-pine';
-import def203 from '../defs/zone/bone-orchard';
-import def204 from '../defs/zone/campground-edge';
-import def205 from '../defs/zone/drowned-hollow';
-import def206 from '../defs/zone/hollowheart';
-import def207 from '../defs/zone/whispering-pines';
+import def177 from '../defs/sound/footsteps-wade';
+import def178 from '../defs/sound/hollowman-breathing';
+import def179 from '../defs/sound/hollowman-growl-distant';
+import def180 from '../defs/sound/night-call';
+import def181 from '../defs/sound/owl-distant';
+import def182 from '../defs/sound/pines-wind';
+import def183 from '../defs/sound/stinger';
+import def184 from '../defs/sound/tension-shimmer';
+import def185 from '../defs/sound/wood-creak';
+import def186 from '../defs/sound-emitter/camp-fire';
+import def187 from '../defs/sound-emitter/footsteps-crouch';
+import def188 from '../defs/sound-emitter/footsteps-sprint';
+import def189 from '../defs/sound-emitter/footsteps-wade-crouch';
+import def190 from '../defs/sound-emitter/footsteps-wade-sprint';
+import def191 from '../defs/sound-emitter/footsteps-wade-walk';
+import def192 from '../defs/sound-emitter/footsteps-walk';
+import def193 from '../defs/sound-emitter/stream';
+import def194 from '../defs/soundscape/bone-orchard';
+import def195 from '../defs/soundscape/campground-edge';
+import def196 from '../defs/soundscape/drowned-hollow';
+import def197 from '../defs/soundscape/hollowheart';
+import def198 from '../defs/soundscape/whispering-pines';
+import def199 from '../defs/tree-species/american-beech';
+import def200 from '../defs/tree-species/charred-snag';
+import def201 from '../defs/tree-species/eastern-hemlock';
+import def202 from '../defs/tree-species/grey-snag';
+import def203 from '../defs/tree-species/paper-birch';
+import def204 from '../defs/tree-species/red-oak';
+import def205 from '../defs/tree-species/red-spruce';
+import def206 from '../defs/tree-species/sugar-maple';
+import def207 from '../defs/tree-species/white-pine';
+import def208 from '../defs/zone/bone-orchard';
+import def209 from '../defs/zone/campground-edge';
+import def210 from '../defs/zone/drowned-hollow';
+import def211 from '../defs/zone/hollowheart';
+import def212 from '../defs/zone/whispering-pines';
 
 export const CONTENT_TYPES: readonly ContentType[] = [
   type0,
@@ -470,4 +475,9 @@ export const CONTENT_DEFS: readonly unknown[] = [
   def205,
   def206,
   def207,
+  def208,
+  def209,
+  def210,
+  def211,
+  def212,
 ].flat();

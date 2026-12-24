@@ -111,6 +111,33 @@ describe('audio content (#75)', () => {
     }
   });
 
+  it('sounds water from the watercourses, and switches footsteps by wet feet (#242)', () => {
+    const emitters = content.all(SoundEmitterType);
+    const water = emitters.filter((e) => e.anchor.type === 'WATER');
+    expect(water.length).toBeGreaterThan(0);
+    for (const e of water) {
+      for (const layer of e.layers) expect(sound(layer.sound).spatial).toBeDefined();
+    }
+    // Every player footstep emitter says which ground it is for, and both grounds are covered.
+    const steps = emitters.filter((e) => e.anchor.type === 'ENTITY' && e.anchor.kind === 'PLAYER');
+    const surfaces = steps.map((e) => (e.anchor.type === 'ENTITY' ? e.anchor.surface : null));
+    expect(new Set(surfaces)).toEqual(new Set(['DRY', 'WATER']));
+    const base = { id: 'sound-emitter.x', layers: [{ sound: 'sound.creek' }] };
+    const parsed = SoundEmitterType.schema.parse({ ...base, anchor: { type: 'WATER' } });
+    expect(parsed.anchor).toEqual({
+      type: 'WATER',
+      features: ['STREAM'],
+      maxVoices: 3,
+      stretchLength: 40,
+      deepGainDb: 0,
+    });
+    const bad = (anchor: object) => SoundEmitterType.schema.safeParse({ ...base, anchor }).success;
+    expect(bad({ type: 'WATER', maxVoices: 0 })).toBe(false);
+    expect(bad({ type: 'WATER', features: ['GULLY'] })).toBe(false);
+    expect(bad({ type: 'ENTITY', kind: 'PLAYER', surface: 'MUD' })).toBe(false);
+    expect(bad({ type: 'ENTITY', kind: 'PLAYER', surface: 'WATER' })).toBe(true);
+  });
+
   it('validates sound definitions', () => {
     const base = { id: 'sound.x', bus: 'SFX', variations: [{ asset: 'foley/x' }] };
     expect(SoundType.schema.safeParse(base).success).toBe(true);

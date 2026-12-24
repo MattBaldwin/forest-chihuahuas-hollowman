@@ -505,13 +505,13 @@ describe('game audio bridge (#75)', () => {
       },
     });
     await run(0.2);
-    // Walk, sprint and crouch emitters on each of the two players.
-    expect(audio.debug().entityVoices).toBe(6);
+    // Walk, sprint and crouch emitters, on dry ground and wading (#242), on each of the two players.
+    expect(audio.debug().entityVoices).toBe(12);
     expect(ctx.decoded).toContain('/assets/audio/foley/footsteps-leaves');
     const steps = ctx.playing().filter((s) => s.playbackRate.value === 1 && s.loopEnd === 8);
     expect(steps).toHaveLength(1);
     store.setState({ entities: { 1: store.getState().entities[1]! } });
-    expect(audio.debug().entityVoices).toBe(3);
+    expect(audio.debug().entityVoices).toBe(6);
   });
 
   it('scatters distant calls round the listener at night', async () => {
