@@ -353,6 +353,7 @@ const SPAWN_MAX_RANGE = 130;
 
 /** Put the local player in front of a node of `kind` near the camp, facing it (−Z). */
 function spawnNear(sim: Sim, world: WorldData, kind: string): void {
+  if (kind === 'deadfall') return spawnBesideLog(sim, world);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
   // The world's own heightmap: far from camp the physics ground may not be loaded yet.
@@ -423,4 +424,53 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   const { x, z } = place(best);
   const y = ground(x, z) + 0.05;
   sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, x, y, z, yaw: 0, vx: 0, vy: 0, vz: 0 });
+}
+
+/**
+ * `?spawn=deadfall` (#247, review captures): stand on the open ground just +Z of the nearest
+ * sloped deadfall log out from the camp that lies roughly east–west, so the log is straight
+ * ahead of the camera, which starts looking down −Z (yaw 0).
+ */
+function spawnBesideLog(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
+  const solids: { x: number; z: number; r: number }[] = world.blockers.map((b) => ({
+    x: b.x,
+    z: b.z,
+    r: b.radius,
+  }));
+  for (let i = 0; i < world.trees.x.length; i++) {
+    solids.push({ x: world.trees.x[i]!, z: world.trees.z[i]!, r: world.trees.radius[i]! });
+  }
+  const clear = (x: number, z: number, gap: number) =>
+    !solids.some((s) => Math.hypot(s.x - x, s.z - z) < s.r + gap) &&
+    !world.logs.some((l) => Math.hypot(l.x - x, l.z - z) < l.length / 2 + 0.8);
+  const logs = world.logs
+    .filter(
+      (l) =>
+        Math.abs(l.pitch) > 0.08 &&
+        Math.abs(Math.cos(l.yaw)) > 0.85 &&
+        Math.hypot(l.x, l.z) > SPAWN_CAMP_CLEARANCE,
+    )
+    .sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  for (const log of logs) {
+    const x = log.x;
+    const z = log.z + log.radius + 2.2;
+    const h = ground(x, z);
+    if (h < -0.15 || Math.abs(h - log.y) > 1.2) continue;
+    // Room for the player and, behind them, the camera (clear of low crowns too).
+    if (![0, 2, 4, 6].every((back) => clear(x, z + back, 2.5))) continue;
+    sim.setPlayerMotion(LOCAL_PLAYER_ID, {
+      ...motion,
+      x,
+      y: h + 0.05,
+      z,
+      yaw: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+    });
+    return;
+  }
 }

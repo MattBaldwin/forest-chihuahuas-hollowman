@@ -4,20 +4,17 @@ import {
   Box3,
   BufferAttribute,
   BufferGeometry,
-  CylinderGeometry,
   Group,
-  InstancedMesh,
-  Matrix4,
   Mesh,
   MeshStandardMaterial,
   type Object3D,
-  Quaternion,
   Sphere,
   Vector3,
   type WebGLRenderer,
 } from 'three';
+import type { PbrMaps } from '../engine/lighting/campfire-maps';
+import { createDeadfallView } from './deadfall/deadfall-view';
 import { createGroundMaterial } from './flora/materials';
-import { barkMaps } from './flora/textures';
 import { buildTerrainMeshData, type MeshBuffers, type TerrainMeshData } from './terrain-data';
 
 /** One terrain chunk's meshes and the distances from the camp it spans (for streaming, #31). */
@@ -37,6 +34,10 @@ export interface TerrainView {
   collidables: Object3D[];
   queries: TerrainQueries;
   heightAt(x: number, z: number): number;
+  /** Keep camera-dependent detail (the deadfall's near and far models) around the eye. */
+  update(eye: { x: number; z: number }): void;
+  /** Give the deadfall the scanned bark set once it has loaded (`acquireCampfireMaps`). */
+  useBark(maps: PbrMaps): void;
   dispose(): void;
 }
 
@@ -118,35 +119,12 @@ export function createTerrainView(
     }
   }
 
-  if (world.logs.length) {
-    const logGeo = new CylinderGeometry(1, 1, 1, 7);
-    const bark = barkMaps();
-    const logMat = new MeshStandardMaterial({
-      color: '#5a4636',
-      map: bark.map,
-      normalMap: bark.normalMap,
-      roughness: 0.95,
-    });
-    disposables.push(logGeo, logMat);
-    const logs = new InstancedMesh(logGeo, logMat, world.logs.length);
-    logs.name = 'deadfall';
-    const m = new Matrix4();
-    const q = new Quaternion();
-    const p = new Vector3();
-    const s = new Vector3();
-    world.logs.forEach((log, i) => {
-      // Same orientation as the sim's capsule (`logCollider`): the cylinder's Y axis along
-      // (cos pitch·cos yaw, sin pitch, cos pitch·sin yaw), a turn of 90° − pitch about
-      // (sin yaw, 0, −cos yaw).
-      const half = (Math.PI / 2 - log.pitch) / 2;
-      const sh = Math.sin(half);
-      q.set(Math.sin(log.yaw) * sh, 0, -Math.cos(log.yaw) * sh, Math.cos(half));
-      m.compose(p.set(log.x, log.y, log.z), q, s.set(log.radius, log.length, log.radius));
-      logs.setMatrixAt(i, m);
-    });
-    logs.computeBoundingSphere();
-    root.add(logs);
-    collidables.push(logs);
+  // Deadfall (#247): instanced log models, detailed near the camera.
+  const deadfall = world.logs.length ? createDeadfallView(world.logs) : null;
+  if (deadfall) {
+    disposables.push(deadfall);
+    root.add(deadfall.root);
+    collidables.push(...deadfall.meshes);
   }
 
   return {
@@ -155,6 +133,12 @@ export function createTerrainView(
     collidables,
     queries,
     heightAt: (x, z) => queries.heightAt(x, z),
+    update(eye) {
+      deadfall?.update(eye);
+    },
+    useBark(maps) {
+      deadfall?.useBark(maps);
+    },
     dispose() {
       for (const d of disposables) d.dispose();
     },

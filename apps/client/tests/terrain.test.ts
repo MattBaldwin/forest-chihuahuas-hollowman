@@ -9,6 +9,7 @@ import {
   createVegetationViewInSteps,
 } from '../src/scenes/flora/vegetation-view';
 import { LocalGameHost } from '../src/net/local-host';
+import { LOG_DRAW_DISTANCE } from '../src/scenes/deadfall/deadfall-view';
 import { createTerrainView } from '../src/scenes/terrain-view';
 import { worldForSeed, zones } from '../src/world';
 
@@ -59,8 +60,18 @@ describe('terrain view', () => {
 
   it('draws water surfaces and the deadfall logs', () => {
     expect(view.root.children.some((c) => c.name === 'water')).toBe(true);
-    const logs = view.root.children.find((c) => c.name === 'deadfall') as InstancedMesh;
-    expect(logs.count).toBe(world.logs.length);
+    const deadfall = view.root.children.find((c) => c.name === 'deadfall')!;
+    const drawnAround = (x: number, z: number) => {
+      view.update({ x, z });
+      return deadfall.children.reduce((n, m) => n + (m as InstancedMesh).count, 0);
+    };
+    // Every log within the draw distance of the eye, and none beyond it.
+    const log = world.logs[0]!;
+    const inRange = world.logs.filter(
+      (l) => Math.hypot(l.x - log.x, l.z - log.z) <= LOG_DRAW_DISTANCE,
+    ).length;
+    expect(drawnAround(log.x, log.z)).toBe(inRange);
+    expect(inRange).toBeGreaterThan(0);
   });
 
   it('keeps the camera out of the ground', () => {

@@ -458,6 +458,8 @@ export function createGameScene({
       const groundY = terrain.heightAt(0, 0);
       const campfireMaps = await acquireCampfireMaps(assets);
       campfireMapsHeld = true;
+      // The deadfall shares the campfire's scanned bark (#247), before the shader warm-up.
+      terrain.useBark(campfireMaps.bark);
       campfire = new CampfireView('camp-fire', campfireMaps, gpuPath ? 'FULL' : 'LITE');
       campfire.root.position.set(0, groundY, 0);
       scene.add(campfire.root);
@@ -783,6 +785,7 @@ export function createGameScene({
         }
         shadows.end();
       }
+      world?.update(eye);
       vegetation?.update(eye);
       scenery?.update(eye);
       gathering?.update(eye, local, input.state.look.yaw);
