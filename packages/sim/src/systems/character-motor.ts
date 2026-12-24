@@ -20,11 +20,15 @@ export const characterMotorSystem = defineSystem({
     for (const eid of query(ctx.world, [CharacterBody, Transform, Velocity])) {
       let vy = (Velocity.y[eid] as number) + GRAVITY * ctx.dt;
       if (vy < -TERMINAL_VELOCITY) vy = -TERMINAL_VELOCITY;
-      const result = ctx.physics.moveCharacter(eid, {
-        x: (Velocity.x[eid] as number) * ctx.dt,
-        y: vy * ctx.dt,
-        z: (Velocity.z[eid] as number) * ctx.dt,
-      });
+      const result = ctx.physics.moveCharacter(
+        eid,
+        {
+          x: (Velocity.x[eid] as number) * ctx.dt,
+          y: vy * ctx.dt,
+          z: (Velocity.z[eid] as number) * ctx.dt,
+        },
+        Boolean(CharacterBody.grounded[eid]),
+      );
       Transform.x[eid] = result.x;
       Transform.y[eid] = result.y;
       Transform.z[eid] = result.z;
