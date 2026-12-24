@@ -13,6 +13,7 @@
  * shader warm-up one of everything (faded bodies and severed pieces included), so no program
  * compiles mid-play.
  */
+import type { CombatFeedbackDef } from '@fch/content';
 import type { EntityId, HitLocation, SimEvent } from '@fch/protocol';
 import {
   AdditiveBlending,
@@ -30,6 +31,7 @@ import {
   Vector3,
 } from 'three';
 import type { CharacterView } from '../characters/character-view';
+import { setGhostRim } from '../characters/ghost-rim';
 import type { CharacterRig } from '../characters/rigs';
 import { DecalPool } from './decals';
 import { dropTexture, mistTexture, splatTextures, woundNormalTexture } from './fx-textures';
@@ -50,6 +52,10 @@ export interface FighterGore {
   readonly rules: GoreRules;
   readonly bloodColor: string;
   readonly woundColor: string;
+  /** Blood in the air at LIGHT and FULL blood (#251); absent: `bloodColor`. */
+  readonly sprayColor?: string;
+  /** Share of droplets thrown back out of the entry at LIGHT and FULL blood (#251). */
+  readonly entrySplash?: number;
 }
 
 /** What the presenter needs of a drawn fighter. */
@@ -65,6 +71,11 @@ export interface PresentedFighter {
 }
 
 export interface CombatPresenterOptions {
+  /**
+   * The scene colour an unlit effect needs to show `hex` on the screen, through the post stack's
+   * exposure, tone mapping and grade (#251). Absent: `hex` as it is. Asked once per colour.
+   */
+  screenColor?(hex: string): Color;
   /** The drawn fighter for an entity, or null when it is not drawn. */
   fighter(id: EntityId): PresentedFighter | null;
   /** The local player's entity. */
@@ -78,7 +89,16 @@ export interface CombatPresenterOptions {
   overlayParent?: HTMLElement | null;
   /** Randomness for spread (presentation only; the sim's RNG is never used here). */
   random?: () => number;
+  /**
+   * How readable feedback is on a small screen (#251, the `combat-feedback` content): sizes in
+   * screen space, the block flash, the downed body's rim and the block's nudge. Absent: effects at
+   * their world size only, no flash, no rim, no nudge floor.
+   */
+  feedback?: CombatFeedback;
 }
+
+/** What the presenter reads of the `combat-feedback` content. */
+export type CombatFeedback = Omit<CombatFeedbackDef, 'id'>;
 
 /** Agent's choice, tuned by eye. */
 const FADE_DELAY = 0.5;
@@ -105,6 +125,25 @@ const GLANCE_ON = 0.8;
 const GLANCE_SIDE = 0.4;
 const GLANCE_UP = 0.35;
 const FLANK = 0.1;
+/**
+ * Adult blood that has to read on a phone (#251, LIGHT and FULL blood only). Mostly small round
+ * drops and a few short streaks, each from its own point near the wound and a moment after the
+ * blow (so the hit flash comes first), at speeds spread about 3x, arcing down. How many, their
+ * floors, streaks and shades are content (`combat-feedback.adultDrops`); without it, two per
+ * droplet at the level's floor.
+ */
+const VIVID_CONE = 0.6;
+const VIVID_DELAY = [0.012, 0.06] as const;
+const VIVID_LIFE = [0.35, 0.6] as const;
+const VIVID_SCATTER = 0.08;
+/**
+ * The entry splash: back out toward the attacker, up, and out to the swing's side, so it clears
+ * the struck body's silhouette from the attacker's camera. A little slower than the exit.
+ */
+const SPLASH_BACK = 0.55;
+const SPLASH_UP = 0.55;
+const SPLASH_SIDE = 0.6;
+const SPLASH_SPEED = 0.85;
 const DROP_LIFE = 0.35;
 const MIST_LIFE = 0.3;
 /** Droplets in the air: a little greyer than the profile's colour, so they never read pink. */
@@ -138,6 +177,8 @@ interface Spurt {
   id: EntityId;
   bone: Bone;
   color: Color;
+  /** The droplets' smallest on-screen size (by the blood level shown). */
+  minPx: number;
   t: number;
 }
 
@@ -148,18 +189,31 @@ const coneAxis = new Vector3();
 const coneSide = new Vector3();
 const coneUp = new Vector3();
 const drop = new Vector3();
+const shade = new Color();
+const splashAxis = new Vector3();
+const splashSide = new Vector3();
+const splashUp = new Vector3();
 
 export class CombatPresenter {
   readonly root = new Group();
   private readonly options: CombatPresenterOptions;
   private readonly random: () => number;
   private readonly blood: ParticlePool;
+  /** Adult blood's hard-edged drops (#251, LIGHT and FULL); MINIMAL blood stays in `blood`. */
+  private readonly drops: ParticlePool;
   private readonly mist: ParticlePool;
+  private readonly vividMist = new Color();
   /** Blood sprays shown so far (tests and captures: droplets are gone within `DROP_LIFE`). */
   private sprays = 0;
   /** Sprays shown per fighter, so a review capture can wait for one fighter's blood. */
   private readonly bled = new Map<EntityId, number>();
   private readonly sparks: ParticlePool;
+  /** The light flash where a blow meets a block or a parry (#251). */
+  private readonly flash: ParticlePool;
+  private readonly flashColor = new Color();
+  private readonly hitFlashColor = new Color();
+  /** The view's height in CSS px, for effects' smallest on-screen size. */
+  private screenHeight = 0;
   private readonly decals: DecalPool;
   private readonly capGeometry = new SphereGeometry(1, 12, 8);
   private readonly capNormal = woundNormalTexture();
@@ -182,11 +236,19 @@ export class CombatPresenter {
     this.options = options;
     this.random = options.random ?? Math.random;
     const dropMap = dropTexture();
-    // Blood in the air: unlit and outside the exposure, so a droplet shows the profile's dark red
-    // as it is. Lit, the night's grey sky reflection on a speck that small outweighs its colour
-    // (it reads as ash), and exposed for the night, it sinks into a black shirt.
+    // Blood in the air: unlit, so a droplet shows its colour whatever the light. Lit, the night's
+    // grey sky reflection on a speck that small outweighs its colour (it reads as ash). The post
+    // stack still tone-maps it (`toneMapped` only affects a material drawn straight to the
+    // screen): adult blood asks `screenColor` for the colour that survives that (#251).
     const bloodMaterial = new MeshBasicMaterial({
       map: dropMap,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    // Adult blood's drops (#251): the same program, a nearly hard-edged dot (a drop, not a petal).
+    const dropsMaterial = new MeshBasicMaterial({
+      map: dropTexture(64, 0.8),
       transparent: true,
       depthWrite: false,
       toneMapped: false,
@@ -207,6 +269,16 @@ export class CombatPresenter {
       blending: AdditiveBlending,
       toneMapped: false,
     });
+    // The block's flash: a soft glow, bright enough for the bloom, over the fighters (it is a
+    // light, not a surface; it lasts a fraction of a second). The sparks' program, another map.
+    const flashMaterial = new MeshBasicMaterial({
+      map: mistTexture(),
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      blending: AdditiveBlending,
+      toneMapped: false,
+    });
     const splat = splatTextures();
     // Wet: a soft sheen and the rim's relief. Glossier, the moon's highlight washes it pale.
     const decalMaterial = new MeshStandardMaterial({
@@ -223,7 +295,14 @@ export class CombatPresenter {
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     });
-    this.ownMaterials.push(bloodMaterial, mistMaterial, sparkMaterial, decalMaterial);
+    this.ownMaterials.push(
+      bloodMaterial,
+      dropsMaterial,
+      mistMaterial,
+      sparkMaterial,
+      flashMaterial,
+      decalMaterial,
+    );
     this.decals = new DecalPool(decalMaterial, {
       capacity: 48,
       groundAt: options.groundAt,
@@ -233,6 +312,13 @@ export class CombatPresenter {
       capacity: 384,
       gravity: 9.8,
       drag: 0.55,
+      fade: 'SHRINK',
+      groundAt: options.groundAt,
+    });
+    this.drops = new ParticlePool(dropsMaterial, {
+      capacity: 256,
+      gravity: 9.8,
+      drag: 0.7,
       fade: 'SHRINK',
       groundAt: options.groundAt,
     });
@@ -250,10 +336,33 @@ export class CombatPresenter {
       groundAt: options.groundAt,
       bounce: 0.35,
     });
+    this.flash = new ParticlePool(flashMaterial, {
+      capacity: 8,
+      gravity: 0,
+      drag: 1,
+      fade: 'FLASH',
+    });
+    this.flash.mesh.renderOrder = 10;
+    const fb = options.feedback;
+    if (fb) {
+      this.flashColor.set(fb.blockFlash.color).multiplyScalar(fb.blockFlash.strength);
+      this.hitFlashColor.set(fb.hitFlash.color).multiplyScalar(fb.hitFlash.strength);
+      setGhostRim(fb.fadeRim);
+    }
     this.root.name = 'combat-fx';
     this.blood.mesh.name = 'blood';
     this.mist.mesh.name = 'blood-mist';
-    this.root.add(this.decals.mesh, this.mist.mesh, this.blood.mesh, this.sparks.mesh);
+    this.drops.mesh.name = 'blood-drops';
+    this.flash.mesh.name = 'block-flash';
+    this.decals.mesh.name = 'blood-decals';
+    this.root.add(
+      this.decals.mesh,
+      this.mist.mesh,
+      this.blood.mesh,
+      this.drops.mesh,
+      this.sparks.mesh,
+      this.flash.mesh,
+    );
     if (options.overlayParent) {
       const div = document.createElement('div');
       div.dataset.testid = 'cut-away';
@@ -275,16 +384,23 @@ export class CombatPresenter {
     blood: number;
     sprays: number;
     sparks: number;
+    flashes: number;
     decals: number;
     pieces: number;
   } {
     return {
-      blood: this.blood.count,
+      blood: this.blood.count + this.drops.count,
       sprays: this.sprays,
       sparks: this.sparks.count,
+      flashes: this.flash.count,
       decals: this.decals.count,
       pieces: this.pieces.length,
     };
+  }
+
+  /** The view's height in CSS px (effects have a smallest size on the screen, #251). */
+  setViewport(height: number): void {
+    this.screenHeight = height > 0 ? height : 0;
   }
 
   /** How many times `id` has bled (tests and review captures). */
@@ -334,10 +450,37 @@ export class CombatPresenter {
     const at = this.hitPoint(target, event.hitLocation, attacker);
     this.blowDirection(target, attacker, dir);
     const severity = hitSeverity(e.amount, target.healthMax);
-    if (t.sparks > 0) this.burst(this.sparks, at, dir, t.sparks, this.sparkColor, 4.5, 0.012);
+    const fb = this.options.feedback;
+    if (t.sparks > 0) {
+      this.burst(this.sparks, at, dir, t.sparks, this.sparkColor, 4.5, 0.012, fb?.sparkMinPx);
+      this.flashAt(at);
+    }
     if (t.embers > 0) this.burst(this.sparks, at, dir, t.embers, this.emberColor, 2.2, 0.02);
+    // A blow that lands flashes small and pale at the wound, whatever the blood (#251).
+    if (!event.blocked && e.amount > 0) this.flashAt(at, fb?.hitFlash, this.hitFlashColor);
     if (t.spray > 0) {
-      this.spray(at, dir, t.spray, t.splat, target.gore.bloodColor, severity);
+      const minPx = t.blood === 'NONE' ? 0 : (fb?.bloodMinPx[t.blood] ?? 0);
+      const mistPx = t.blood === 'NONE' ? 0 : (fb?.mistMinPx[t.blood] ?? 0);
+      // LIGHT and FULL blood read on a phone (#251): the profile's air colour as it should look
+      // on the screen, a share back out of the entry, drops after the flash. MINIMAL blood (a
+      // teen player's, or Reduce gore) keeps its spray exactly as it was.
+      const gore = target.gore;
+      if (t.blood === 'LIGHT' || t.blood === 'FULL') {
+        this.vividSpray(
+          at,
+          dir,
+          t.spray,
+          t.splat,
+          gore.bloodColor,
+          this.screenColor(gore.sprayColor ?? gore.bloodColor),
+          severity,
+          minPx,
+          mistPx,
+          gore.entrySplash ?? 0,
+        );
+      } else {
+        this.spray(at, dir, t.spray, t.splat, gore.bloodColor, severity, minPx, mistPx);
+      }
       this.bled.set(e.entityId, (this.bled.get(e.entityId) ?? 0) + 1);
     }
     if (t.sever) this.sever(e.entityId, target, t.sever, attacker);
@@ -354,8 +497,31 @@ export class CombatPresenter {
         local: e.entityId === local ? 'VICTIM' : e.sourceId === local ? 'ATTACKER' : 'NONE',
       },
       settings,
+      this.options.feedback?.blockNudge,
     );
     this.feel(feel.hitStopMs, feel.shake, target, attacker);
+  }
+
+  /** A brief flash at `at`, sized on the screen: a block's or parry's, or a landed hit's. */
+  private flashAt(
+    at: Vector3,
+    flash = this.options.feedback?.blockFlash,
+    color = this.flashColor,
+  ): void {
+    if (!flash || flash.px <= 0 || flash.strength <= 0) return;
+    this.flash.spawn({
+      x: at.x,
+      y: at.y,
+      z: at.z,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      life: flash.seconds,
+      size: 0,
+      stretch: 0,
+      color,
+      minPx: flash.px,
+    });
   }
 
   private parried(defenderId: EntityId, attackerId: EntityId): void {
@@ -364,7 +530,17 @@ export class CombatPresenter {
     const attacker = this.options.fighter(attackerId);
     const at = this.hitPoint(defender, 'TORSO', attacker, true);
     this.blowDirection(defender, attacker, dir).negate();
-    this.burst(this.sparks, at, dir, 26, this.sparkColor, 5.5, 0.012);
+    this.burst(
+      this.sparks,
+      at,
+      dir,
+      26,
+      this.sparkColor,
+      5.5,
+      0.012,
+      this.options.feedback?.sparkMinPx,
+    );
+    this.flashAt(at);
     const local = this.options.localId();
     const feel = impactFeel(
       {
@@ -376,6 +552,7 @@ export class CombatPresenter {
           defenderId === local ? 'ATTACKER' : attackerId === local ? 'VICTIM' : ('NONE' as const),
       },
       this.options.settings(),
+      this.options.feedback?.blockNudge,
     );
     this.feel(feel.hitStopMs, feel.shake, defender, attacker);
   }
@@ -454,6 +631,7 @@ export class CombatPresenter {
     color: Color,
     speed: number,
     size: number,
+    minPx = 0,
   ): void {
     const r = this.random;
     for (let i = 0; i < count; i++) {
@@ -469,6 +647,7 @@ export class CombatPresenter {
         size: size * (0.6 + r() * 0.9),
         stretch: 0.035,
         color,
+        minPx,
       });
     }
   }
@@ -486,6 +665,8 @@ export class CombatPresenter {
     splat: number,
     bloodHex: string,
     severity: number,
+    minPx: number,
+    mistPx: number,
   ): void {
     const r = this.random;
     this.sprays++;
@@ -502,7 +683,6 @@ export class CombatPresenter {
     coneSide.set(-coneAxis.z, 0, coneAxis.x).normalize();
     coneUp.crossVectors(coneSide, coneAxis);
     const speed = DROP_SPEED * (0.55 + 0.45 * severity);
-    const g = 9.8;
     const marks = splat > 0 ? Math.min(MAX_DROP_DECALS, Math.max(1, Math.round(count / 5))) : 0;
     const every = marks > 0 ? Math.max(1, Math.floor(count / marks)) : 0;
     let left = marks;
@@ -529,44 +709,180 @@ export class CombatPresenter {
         size: 0.026 + 0.016 * r(),
         stretch: 0.08,
         color: air,
+        minPx,
       });
       // Where this droplet would come down (ballistic, drag ignored but for a shortened reach).
       if (left > 0 && i % every === 0) {
-        const ground = this.options.groundAt(x, z);
-        const h = y - ground;
-        if (Number.isFinite(h) && h > 0) {
-          const vy = drop.y * s;
-          const fall = (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
-          const reach = fall * s * 0.75;
-          this.decals.add(
-            x + drop.x * reach,
-            z + drop.z * reach,
-            splat * (0.16 + 0.12 * r()),
-            this.groundColor(bloodHex),
-            r() * Math.PI * 2,
-            0.08,
-            fall,
-          );
-          left--;
-        }
+        left = this.markLanding(x, y, z, drop, s, splat, bloodHex) ? left - 1 : left;
       }
     }
-    // The mist: a soft puff where the blow landed, drifting on with it.
-    const puffs = count >= 8 ? 2 : 1;
+    this.mistPuffs(ox, oz, at.y, count >= 8 ? 2 : 1, 0.14 + 0.08 * severity, air, mistPx);
+  }
+
+  /**
+   * Adult blood (#251, LIGHT and FULL): `count × VIVID_DROPS` hard-edged drops in `air` (already
+   * the scene colour that shows the profile's spray colour on the screen). Most are small and
+   * round, a few are short streaks; each starts from its own point near the wound, a moment
+   * after the blow, at speeds spread about 3x, and arcs down. The first `splash` share leaves
+   * back out of the entry toward the attacker; the rest leave the far flank as the spray always
+   * has. One small, darker mist puff. Ground marks stay `bloodHex`, drying darker.
+   */
+  private vividSpray(
+    at: Vector3,
+    direction: Vector3,
+    count: number,
+    splat: number,
+    bloodHex: string,
+    air: Color,
+    severity: number,
+    minPx: number,
+    mistPx: number,
+    splash: number,
+  ): void {
+    const r = this.random;
+    this.sprays++;
+    this.color(bloodHex);
+    const look = this.options.feedback?.adultDrops;
+    const n = count * (look?.perDroplet ?? 2);
+    coneSide.set(direction.z, 0, -direction.x);
+    const splashed = Math.round(n * splash);
+    splashAxis
+      .set(-direction.x * SPLASH_BACK, SPLASH_UP, -direction.z * SPLASH_BACK)
+      .addScaledVector(coneSide, SPLASH_SIDE)
+      .normalize();
+    splashSide.set(-splashAxis.z, 0, splashAxis.x).normalize();
+    splashUp.crossVectors(splashSide, splashAxis);
+    const ex = at.x - direction.x * 0.03;
+    const ez = at.z - direction.z * 0.03;
+    const ox = at.x + coneSide.x * FLANK - direction.x * 0.02;
+    const oz = at.z + coneSide.z * FLANK - direction.z * 0.02;
+    coneAxis
+      .set(direction.x * GLANCE_ON, GLANCE_UP, direction.z * GLANCE_ON)
+      .addScaledVector(coneSide, GLANCE_SIDE)
+      .normalize();
+    coneSide.set(-coneAxis.z, 0, coneAxis.x).normalize();
+    coneUp.crossVectors(coneSide, coneAxis);
+    const speed = DROP_SPEED * (0.55 + 0.45 * severity);
+    const marks = splat > 0 ? Math.min(MAX_DROP_DECALS, Math.max(1, Math.round(n / 8))) : 0;
+    const every = marks > 0 ? Math.max(1, Math.floor(n / marks)) : 0;
+    let left = marks;
+    for (let i = 0; i < n; i++) {
+      const back = i < splashed;
+      const axis = back ? splashAxis : coneAxis;
+      const side = back ? splashSide : coneSide;
+      const up = back ? splashUp : coneUp;
+      const a = r() * Math.PI * 2;
+      const c = VIVID_CONE * Math.sqrt(r());
+      drop
+        .copy(axis)
+        .multiplyScalar(Math.cos(c))
+        .addScaledVector(side, Math.cos(a) * Math.sin(c))
+        .addScaledVector(up, Math.sin(a) * Math.sin(c));
+      // Speeds about 3x apart: the slow ones hang by the wound, the fast ones fly.
+      const s = speed * (0.45 + 0.9 * r()) * (back ? SPLASH_SPEED : 1);
+      const streak = r() < (look?.streakShare ?? 0.2);
+      const k = r();
+      // A streak keeps the fine floor: at the level's, stretched, it would be a fat oval.
+      const big = look !== undefined && !streak && k > 1 - look.largeShare;
+      // A little darker or lighter each, so overlapping drops don't merge into one patch.
+      const tone = look ? look.shadeMin + (1 - look.shadeMin) * r() : 1;
+      // Its own start: out along its cone (never back into the body), and up or down across it.
+      const out = r() * VIVID_SCATTER * 0.5;
+      const across = (r() - 0.5) * VIVID_SCATTER;
+      const x = (back ? ex : ox) + axis.x * out + up.x * across;
+      const y = at.y + axis.y * out + up.y * across + (r() - 0.5) * VIVID_SCATTER * 0.3;
+      const z = (back ? ez : oz) + axis.z * out + up.z * across;
+      this.drops.spawn({
+        x,
+        y,
+        z,
+        vx: drop.x * s,
+        vy: drop.y * s,
+        vz: drop.z * s,
+        life: VIVID_LIFE[0] + (VIVID_LIFE[1] - VIVID_LIFE[0]) * r(),
+        // Mostly small round drops; a few short streaks (the length grows with the speed).
+        size: streak ? 0.018 + 0.01 * k : 0.008 + 0.016 * k * k,
+        stretch: streak ? 0.03 : 0.006,
+        color: shade.copy(air).multiplyScalar(tone),
+        // Its own floor: fine for most, the level's for the biggest few (not confetti).
+        minPx: !look || big ? minPx : look.smallMinPx + (look.smallMaxPx - look.smallMinPx) * k,
+        aspect: streak ? (look?.streakAspect ?? 1) : 1,
+        delay: VIVID_DELAY[0] + (VIVID_DELAY[1] - VIVID_DELAY[0]) * r(),
+      });
+      if (left > 0 && i % every === 0) {
+        left = this.markLanding(x, y, z, drop, s, splat, bloodHex) ? left - 1 : left;
+      }
+    }
+    this.vividMist.copy(air).multiplyScalar(0.8);
+    this.mistPuffs(ox, oz, at.y, 1, 0.08 + 0.05 * severity, this.vividMist, mistPx);
+  }
+
+  /** A ground mark where a droplet from (x, y, z) at `s` along `dir` comes down; false: none. */
+  private markLanding(
+    x: number,
+    y: number,
+    z: number,
+    dir: Vector3,
+    s: number,
+    splat: number,
+    bloodHex: string,
+  ): boolean {
+    const r = this.random;
+    const ground = this.options.groundAt(x, z);
+    const h = y - ground;
+    if (!(Number.isFinite(h) && h > 0)) return false;
+    const vy = dir.y * s;
+    const g = 9.8;
+    const fall = (vy + Math.sqrt(vy * vy + 2 * g * h)) / g;
+    const reach = fall * s * 0.75;
+    this.decals.add(
+      x + dir.x * reach,
+      z + dir.z * reach,
+      splat * (0.16 + 0.12 * r()),
+      this.groundColor(bloodHex),
+      r() * Math.PI * 2,
+      0.08,
+      fall,
+    );
+    return true;
+  }
+
+  /** The mist: soft puffs where the blow landed, drifting on with it. */
+  private mistPuffs(
+    ox: number,
+    oz: number,
+    y: number,
+    puffs: number,
+    size: number,
+    color: Color,
+    mistPx: number,
+  ): void {
+    const r = this.random;
     for (let i = 0; i < puffs; i++) {
       this.mist.spawn({
         x: ox + coneAxis.x * 0.03,
-        y: at.y + (r() - 0.5) * 0.04,
+        y: y + (r() - 0.5) * 0.04,
         z: oz + coneAxis.z * 0.03,
         vx: coneAxis.x * (0.5 + 0.4 * r()),
         vy: 0.1,
         vz: coneAxis.z * (0.5 + 0.4 * r()),
         life: MIST_LIFE * (0.8 + 0.2 * r()),
-        size: 0.14 + 0.08 * severity + 0.04 * r(),
+        size: size + 0.04 * r(),
         stretch: 0,
-        color: air,
+        color,
+        minPx: mistPx,
       });
     }
+  }
+  /** The scene colour that shows `hex` on the screen (`options.screenColor`), kept per colour. */
+  private screenColor(hex: string): Color {
+    const key = `screen:${hex}`;
+    let c = this.colors.get(key);
+    if (!c) {
+      c = this.options.screenColor?.(hex) ?? new Color(hex);
+      this.colors.set(key, c);
+    }
+    return c;
   }
 
   /** Droplets in the air: the profile's colour, a little greyer (never pink). */
@@ -678,7 +994,15 @@ export class CombatPresenter {
       const list = this.caps.get(id) ?? [];
       list.push(cap);
       this.caps.set(id, list);
-      this.spurts.push({ id, bone: parent, color: this.color(target.gore.bloodColor), t: 0 });
+      const fb = this.options.feedback;
+      const level = target.gore.rules.bloodLevel;
+      this.spurts.push({
+        id,
+        bone: parent,
+        color: this.color(target.gore.bloodColor),
+        minPx: level === 'NONE' ? 0 : (fb?.bloodMinPx[level] ?? 0),
+        t: 0,
+      });
     }
   }
 
@@ -695,9 +1019,11 @@ export class CombatPresenter {
 
   /** Advance every effect; call once a frame, after the fighters are drawn. */
   update(dt: number, camera: Camera): void {
-    this.blood.update(dt, camera);
-    this.mist.update(dt, camera);
-    this.sparks.update(dt, camera);
+    this.blood.update(dt, camera, this.screenHeight);
+    this.mist.update(dt, camera, this.screenHeight);
+    this.drops.update(dt, camera, this.screenHeight);
+    this.sparks.update(dt, camera, this.screenHeight);
+    this.flash.update(dt, camera, this.screenHeight);
     this.decals.update(dt);
     this.updatePieces(dt);
     this.updateSpurts(dt);
@@ -759,7 +1085,7 @@ export class CombatPresenter {
       if (pulse < 0.3) continue;
       s.bone.getWorldPosition(scratch);
       dir.set(this.random() - 0.5, 1.4, this.random() - 0.5).normalize();
-      this.burst(this.blood, scratch, dir, 2, s.color, 2.6 * pulse, 0.016);
+      this.burst(this.blood, scratch, dir, 2, s.color, 2.6 * pulse, 0.016, s.minPx);
     }
   }
 
@@ -837,9 +1163,13 @@ export class CombatPresenter {
     this.blood.spawn({ ...SPAWN_AT(p), color: this.lastBlood });
     this.mist.spawn({ ...SPAWN_AT(p), color: this.lastBlood });
     this.mist.mesh.count = 1;
+    this.drops.spawn({ ...SPAWN_AT(p), color: this.lastBlood });
+    this.drops.mesh.count = 1;
     this.sparks.spawn({ ...SPAWN_AT(p), color: this.sparkColor });
+    this.flash.spawn({ ...SPAWN_AT(p), color: this.flashColor });
     this.blood.mesh.count = 1;
     this.sparks.mesh.count = 1;
+    this.flash.mesh.count = 1;
     objects.push(new Mesh(this.capGeometry, this.capMaterial('#4a0a0c')));
     for (const body of bodies) {
       for (const names of Object.values(rig?.severBones ?? {})) {
@@ -853,7 +1183,9 @@ export class CombatPresenter {
       done: () => {
         this.blood.clear();
         this.mist.clear();
+        this.drops.clear();
         this.sparks.clear();
+        this.flash.clear();
       },
     };
   }
@@ -866,7 +1198,9 @@ export class CombatPresenter {
     this.caps.clear();
     this.blood.dispose();
     this.mist.dispose();
+    this.drops.dispose();
     this.sparks.dispose();
+    this.flash.dispose();
     this.decals.dispose();
     this.capGeometry.dispose();
     this.capNormal.dispose();

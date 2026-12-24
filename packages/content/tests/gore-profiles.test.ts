@@ -23,6 +23,16 @@ describe('gore profiles (#40)', () => {
     });
   });
 
+  it('flesh sprays the palette blood in the air, dries darker, and splashes back a third (#251)', () => {
+    const flesh = content.get(GoreProfileType, 'gore-profile.flesh')!;
+    expect(flesh.sprayColor).toBe('#9b1616');
+    expect(flesh.bloodColor).toBe('#6e0d0d');
+    expect(flesh.entrySplash).toBeCloseTo(0.33);
+    // A profile that says nothing splashes nothing.
+    const splinter = content.get(GoreProfileType, 'gore-profile.splinter')!;
+    expect(splinter.entrySplash).toBe(0);
+  });
+
   it('severs only when dismemberment is allowed, and says how when it is', () => {
     const base = { allowDismemberment: true, sever: [] };
     expect(checkGoreProfiles([{ ...base, id: 'gore-profile.a' }])[0]?.path).toEqual(['sever']);

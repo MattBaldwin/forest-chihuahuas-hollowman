@@ -41,19 +41,42 @@ const HIT_STOP_MAX_MS = 110;
 const PARRY_STOP_MS = 120;
 const SCALE: Readonly<Record<ImpactEffectLevel, number>> = { FULL: 1, REDUCED: 0.4, OFF: 0 };
 
-export function impactFeel(impact: Impact, settings: ImpactSettings): ImpactFeel {
+/**
+ * The least a block is felt by a local player in it (#251, `combat-feedback.blockNudge`): a block
+ * that absorbs nearly all of a blow still reads as a clash, as a hit-pause and a camera nudge.
+ */
+export interface BlockFloor {
+  readonly shake: number;
+  readonly hitStopMs: number;
+}
+
+const NO_FLOOR: BlockFloor = { shake: 0, hitStopMs: 0 };
+
+export function impactFeel(
+  impact: Impact,
+  settings: ImpactSettings,
+  blockFloor: BlockFloor = NO_FLOOR,
+): ImpactFeel {
   const scale = SCALE[settings.impactEffects];
   if (scale === 0) return { hitStopMs: 0, shake: 0 };
   const severity = impact.parried ? 1 : hitSeverity(impact.damage, impact.healthMax);
-  if (severity === 0) return { hitStopMs: 0, shake: 0 };
+  const floored = impact.blocked && !impact.parried && impact.local !== 'NONE';
+  if (severity === 0 && !floored) return { hitStopMs: 0, shake: 0 };
   const blockedFactor = impact.blocked ? 0.5 : 1;
-  const stop = impact.parried
+  let stop = impact.parried
     ? PARRY_STOP_MS
-    : (HIT_STOP_MIN_MS + (HIT_STOP_MAX_MS - HIT_STOP_MIN_MS) * severity) * blockedFactor;
+    : severity === 0
+      ? 0
+      : (HIT_STOP_MIN_MS + (HIT_STOP_MAX_MS - HIT_STOP_MIN_MS) * severity) * blockedFactor;
   // Reduced motion: no shake, and hit-stop no longer than the REDUCED level gives.
   const stopScale = settings.reducedMotion ? Math.min(scale, SCALE.REDUCED) : scale;
   const who = impact.local === 'VICTIM' ? 1 : impact.local === 'ATTACKER' ? 0.45 : 0;
-  const shake = settings.reducedMotion ? 0 : severity * blockedFactor * who * scale;
+  let felt = severity * blockedFactor * who;
+  if (floored) {
+    stop = Math.max(stop, blockFloor.hitStopMs);
+    felt = Math.max(felt, blockFloor.shake);
+  }
+  const shake = settings.reducedMotion ? 0 : felt * scale;
   return { hitStopMs: Math.round(stop * stopScale), shake: Math.min(1, shake) };
 }
 

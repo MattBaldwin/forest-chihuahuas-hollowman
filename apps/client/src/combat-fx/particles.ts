@@ -5,9 +5,14 @@
  *
  * Each particle is a camera-facing quad stretched along its motion (a streak, not a square), so
  * fast droplets and sparks read as motion-blurred at any frame rate.
+ *
+ * A particle can also have a smallest size on the screen (`minPx`, CSS px, #251): at a phone's
+ * size and the follow camera's distance a 3 cm droplet is two pixels, so the quad grows to that
+ * floor wherever its own size would draw smaller.
  */
 import {
   type Camera,
+  type PerspectiveCamera,
   type Color,
   DynamicDrawUsage,
   InstancedBufferAttribute,
@@ -32,6 +37,12 @@ export interface ParticleSpawn {
   stretch: number;
   /** Linear colour. */
   color: Color;
+  /** Its smallest width on the screen (CSS px); 0 or absent: its world size only. */
+  minPx?: number;
+  /** Seconds before it appears and starts moving (0 or absent: at once). */
+  delay?: number;
+  /** Its least length as a multiple of its width (a streak that reads at its floor); 1: none. */
+  aspect?: number;
 }
 
 export interface ParticlePoolOptions {
@@ -42,16 +53,17 @@ export interface ParticlePoolOptions {
   drag: number;
   /**
    * How a particle fades: `SHRINK` (normal blending: it gets smaller, then is gone), `DIM`
-   * (additive: its colour falls to black) or `PUFF` (a mist: it swells quickly, then thins away).
+   * (additive: its colour falls to black), `PUFF` (a mist: it swells quickly, then thins away) or
+   * `FLASH` (additive: a light that swells a little as it dies away quickly).
    */
-  fade: 'SHRINK' | 'DIM' | 'PUFF';
+  fade: 'SHRINK' | 'DIM' | 'PUFF' | 'FLASH';
   /** Ground height; a particle that reaches it dies (`onLand` sees where), or bounces. */
   groundAt?: (x: number, z: number) => number;
   bounce?: number;
   onLand?: (x: number, y: number, z: number) => void;
 }
 
-const FIELDS = 14;
+const FIELDS = 16;
 const PX = 0;
 const PY = 1;
 const PZ = 2;
@@ -66,6 +78,8 @@ const R = 10;
 const G = 11;
 const B = 12;
 const BOUNCED = 13;
+const MIN_PX = 14;
+const ASPECT = 15;
 
 export class ParticlePool {
   readonly mesh: InstancedMesh;
@@ -114,7 +128,7 @@ export class ParticlePool {
     d[o + VX] = p.vx;
     d[o + VY] = p.vy;
     d[o + VZ] = p.vz;
-    d[o + AGE] = 0;
+    d[o + AGE] = -Math.max(0, p.delay ?? 0);
     d[o + LIFE] = Math.max(0.01, p.life);
     d[o + SIZE] = p.size;
     d[o + STRETCH] = p.stretch;
@@ -122,6 +136,8 @@ export class ParticlePool {
     d[o + G] = p.color.g;
     d[o + B] = p.color.b;
     d[o + BOUNCED] = 0;
+    d[o + MIN_PX] = p.minPx ?? 0;
+    d[o + ASPECT] = p.aspect ?? 1;
   }
 
   clear(): void {
@@ -130,7 +146,11 @@ export class ParticlePool {
     this.mesh.count = 0;
   }
 
-  update(dt: number, camera: Camera): void {
+  /**
+   * Advance and draw. `screenHeight` is the view's height in CSS px, for the particles' smallest
+   * on-screen size (0: no floor).
+   */
+  update(dt: number, camera: Camera, screenHeight = 0): void {
     const { gravity, drag, fade, groundAt, onLand } = this.options;
     const bounce = this.options.bounce ?? 0;
     const d = this.data;
@@ -141,6 +161,11 @@ export class ParticlePool {
       d[o + AGE]! += dt;
       if (d[o + AGE]! >= d[o + LIFE]!) {
         this.removeAt(i);
+        continue;
+      }
+      // Not out yet (a delayed spawn): it waits where it was spawned.
+      if (d[o + AGE]! < 0) {
+        i++;
         continue;
       }
       d[o + VY]! -= gravity * dt;
@@ -174,8 +199,18 @@ export class ParticlePool {
     this.camUp.set(0, 1, 0).applyQuaternion(camera.quaternion);
     const m = this.mesh.instanceMatrix.array as Float32Array;
     const c = this.mesh.instanceColor!.array as Float32Array;
+    // World size of one CSS pixel per metre from the camera (a perspective view only).
+    const persp = camera as PerspectiveCamera;
+    const perPx =
+      persp.isPerspectiveCamera && screenHeight > 0
+        ? (2 * Math.tan((persp.fov * Math.PI) / 360)) / (persp.zoom * screenHeight)
+        : 0;
     for (let k = 0; k < this.live; k++) {
       const o = k * FIELDS;
+      if (d[o + AGE]! < 0) {
+        m.fill(0, k * 16, k * 16 + 16);
+        continue;
+      }
       const t = d[o + AGE]! / d[o + LIFE]!;
       const px = d[o + PX]!;
       const py = d[o + PY]!;
@@ -216,9 +251,11 @@ export class ParticlePool {
           ? 1 - t * t * t
           : fade === 'PUFF'
             ? (0.45 + 1.1 * Math.sqrt(t)) * (1 - t * t)
-            : 1;
-      const w = d[o + SIZE]! * shrink;
-      const len = w + speed * d[o + STRETCH]! * shrink;
+            : fade === 'FLASH'
+              ? 0.7 + 0.3 * Math.sqrt(t)
+              : 1;
+      const w = Math.max(d[o + SIZE]!, d[o + MIN_PX]! * perPx * nl) * shrink;
+      const len = Math.max(w * d[o + ASPECT]!, w + speed * d[o + STRETCH]! * shrink);
       const e = k * 16;
       m[e] = sx * w;
       m[e + 1] = sy * w;
@@ -236,7 +273,7 @@ export class ParticlePool {
       m[e + 13] = py;
       m[e + 14] = pz;
       m[e + 15] = 1;
-      const dim = fade === 'DIM' ? (1 - t) * (1 - t) : 1;
+      const dim = fade === 'DIM' || fade === 'FLASH' ? (1 - t) * (1 - t) : 1;
       c[k * 3] = d[o + R]! * dim;
       c[k * 3 + 1] = d[o + G]! * dim;
       c[k * 3 + 2] = d[o + B]! * dim;
