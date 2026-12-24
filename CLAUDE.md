@@ -88,6 +88,7 @@ Project-specific additions to Done:
 - [ ] New content is defined in `packages/content` and passes schema validation
 - [ ] Any new third-party asset is recorded in `ASSETS.md`
 - [ ] Any visible change meets `docs/design/visual-quality-bar.md` (owner decision: modern, never pixelated or "crusty"), with native-resolution captures attached to the PR
+- [ ] Any visible change attaches `pnpm --filter @fch/client owner-view:shots` captures (iPhone portrait and landscape, day and night, real touch HUD) before and after, and the PR body includes `docs/design/review-checklist.md` filled in item by item by the author
 
 ## Branch Strategy
 - Work on feature branches: `issue-{number}-{short-description}`

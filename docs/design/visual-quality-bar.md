@@ -32,3 +32,5 @@ Every PR with a visual change attaches captures that show the bar is met:
 ## Gate
 
 The supervisor reviews every capture against this page before anything is shown to the owner, and sends back anything that fails with the specific items it misses. An issue with a visual change is not done until its captures pass.
+
+The review follows `docs/design/review-checklist.md`, item by item. It runs on the fixed owner-view shot list (`pnpm --filter @fch/client owner-view:shots`), not only the angles the author chose, and an independent second reviewer checks the same frames. The same review runs before every preview build goes to the owner. Every problem the owner finds that review missed goes into `docs/design/owner-feedback-log.md` with a new guard, so each round catches more than the last.
