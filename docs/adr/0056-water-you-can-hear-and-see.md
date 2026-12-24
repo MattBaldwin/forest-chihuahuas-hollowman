@@ -54,7 +54,13 @@ height, current, deep or shallow, from the worldgen water features and their `Wa
    never draws a line or a closed loop, and never on the see-through edge. The ripple normal
    blends the tile with a rotated copy at an unrelated scale (alone, its plane waves interfere
    into fingerprint-like rings), and the lights and the reflection see a partly calmed normal.
-   Fine detail fades with the pixel's footprint in metres. The sheet fades out as its depth above
+   Fine detail fades with the pixel's footprint in metres. At night (judged from the sky's
+   brightness, as the glint ceiling is) the Fresnel floor rises from 0.15 to 0.32, so a soft
+   reflection of the night sky outlines the stream by moonlight, just lighter than the bank; the
+   body keeps less diffuse colour and turns see-through where you look down into it, and the
+   specular lobe widens a little (a flashlight held near the eye mirrors back off almost no
+   ripple), so the beam shows as a broken sheen and the bed below, not a flat disc. Foam specks
+   each take their own angle and length. The sheet fades out as its depth above
    the terrain (interpolated on the same triangles as the ground) reaches 0, so where it meets a
    rising bank there is no straight cut. A character's contact shadow (drawn on the ground, which
    in a stream is the bed) fades out with the water depth (`water/water-contact.ts`). Specular is

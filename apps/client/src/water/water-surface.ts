@@ -100,6 +100,9 @@ varying vec3 vWaterWorld;
 vec3 waterN;
 float waterFoam;
 float waterStreak;
+// 1 by day, 0 at night: from the sky's brightness (the fog colour is a lit-ground match), as the
+// glint ceiling reads it.
+float waterDay;
 // A cheap, stable 1-D hash (no sin(), so it holds at world-scale inputs).
 float waterHash( float n ) {
   n = fract( n * 0.1031 );
@@ -123,6 +126,14 @@ const FRAGMENT_COLOR = /* glsl */ `#include <color_fragment>
   waterEdge = smoothstep( 0.0, 1.4, waterShoreN );
   if ( waterShoreN <= 0.0 ) discard;
 }
+{
+  #ifdef USE_FOG
+    vec3 dayFog = fogColor;
+  #else
+    vec3 dayFog = vec3( 0.2, 0.22, 0.24 );
+  #endif
+  waterDay = smoothstep( 0.05, 0.25, dot( mix( dayFog, uSkyHorizon, uSkySet ), vec3( 0.2126, 0.7152, 0.0722 ) ) );
+}
 float waterDepthC = max( vWaterDepth, 0.0 );
 float waterDeep = smoothstep( 0.02, 0.7, waterDepthC );
 // The water's own body colour, so it reads as water from above too (the portrait camera looks
@@ -137,6 +148,10 @@ diffuseColor.rgb = mix(
 // minus the ground, on the same triangles as the terrain) reaches 0 exactly where the two
 // surfaces cross: fade out to it, so that crossing never shows as a straight cut.
 waterEdge *= smoothstep( 0.0, 0.09, vWaterDepth );
+// At night the body scatters little of a flashlight's beam back (water has almost no diffuse
+// colour of its own; what the beam shows is the bed below and its glints), so it never lights
+// up as a flat pale disc.
+diffuseColor.rgb *= mix( 0.7, 1.0, waterDay );
 diffuseColor.a = opacity * waterEdge * mix( 0.76, 0.97, waterDeep );`;
 
 /* Flow-mapped ripples, wind ripples, wading rings and the shoreline: the shading normal. */
@@ -241,8 +256,13 @@ const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
   vec2 sf = fract( sq ) - 0.5;
   float sh = waterHash( sc.x * 7.13 + sc.y * 157.7 );
   vec2 so = ( vec2( waterHash( sh * 91.3 + 1.7 ), waterHash( sh * 53.1 + 4.2 ) ) - 0.5 ) * 0.45;
-  float sr = mix( 0.12, 0.3, waterHash( sh * 17.9 + 8.1 ) );
-  float speck = 1.0 - smoothstep( sr * 0.5, sr, length( sf - so ) );
+  // Measured in metres, each turned to its own angle and drawn out to its own length, from round
+  // flecks to short dashes, so neighbours never line up as parallel scratches.
+  float sa = ( waterHash( sh * 29.3 + 2.9 ) - 0.5 ) * 2.4;
+  vec2 sm = mat2( cos( sa ), sin( sa ), -sin( sa ), cos( sa ) ) * ( ( sf - so ) * vec2( 0.09, 0.035 ) );
+  sm.x /= mix( 1.0, 2.4, waterHash( sh * 41.7 + 6.3 ) );
+  float sr = mix( 0.005, 0.011, waterHash( sh * 17.9 + 8.1 ) );
+  float speck = 1.0 - smoothstep( sr * 0.5, sr, length( sm ) );
   waterFoam = speck * step( 1.0 - foamMask * 0.6, sh );
   float speckFade = 1.0 - smoothstep( 0.01, 0.025, pix );
   // Too fine to hold far away: a faint, even lightening there instead of crawling specks.
@@ -250,17 +270,15 @@ const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
   waterN = normalize( vec3( -slope.x, 1.0, -slope.y ) );
   // The lights see a partly calmed normal and a slightly rough surface: on the full ripple slope a
   // glossy sun highlight picked out every crest, a marbled, engraved pattern rather than glints.
-  // By day only (the sky's brightness says which): at night the flashlight's and the moon's glints
-  // on the full ripples are what make dark water read, and no sun picks out the crests.
-  #ifdef USE_FOG
-    vec3 dayFog = fogColor;
-  #else
-    vec3 dayFog = vec3( 0.2, 0.22, 0.24 );
-  #endif
-  float dayLight = smoothstep( 0.05, 0.25, dot( mix( dayFog, uSkyHorizon, uSkySet ), vec3( 0.2126, 0.7152, 0.0722 ) ) );
+  // By day only: at night the flashlight's and the moon's glints on the full ripples are what make
+  // dark water read, and no sun picks out the crests.
+  float dayLight = waterDay;
   normal = normalize( ( viewMatrix * vec4( normalize( mix( vec3( 0.0, 1.0, 0.0 ), waterN, mix( 1.0, 0.6, dayLight ) ) ), 0.0 ) ).xyz );
   // Normals that turn faster than a pixel would sparkle and crawl: widen the highlight there.
-  roughnessFactor = max( max( roughnessFactor, 0.24 * dayLight ), min( 0.5, length( fwidth( waterN ) ) * 3.0 ) );
+  // At night a little rougher still: a flashlight held near the eye only mirrors back off a
+  // ripple tilted right at you, so a sharp highlight shows almost nowhere. A broader lobe, still
+  // shaped by the ripples, gives a broken, moving sheen where the beam falls.
+  roughnessFactor = max( max( roughnessFactor, mix( 0.36, 0.24, dayLight ) ), min( 0.5, length( fwidth( waterN ) ) * 3.0 ) );
   waterFoam = clamp( waterFoam, 0.0, 1.0 );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.6, 0.62, 0.6 ), waterFoam * 0.7 );
   diffuseColor.rgb *= 1.0 - 0.45 * waterAnkle;
@@ -295,7 +313,10 @@ const FRAGMENT_REFLECT = /* glsl */ `{
   float cosT = clamp( dot( waterN, waterV ), 0.0, 1.0 );
   // A little more than Schlick's 2% looking straight down: the sky's streaks show even from the
   // follow camera above a player standing in the water.
-  float fresnel = 0.15 + 0.85 * pow( 1.0 - cosT, 5.0 );
+  float waterNight = 1.0 - waterDay;
+  // At night more of what reaches the eye off dark water is the sky's reflection, the only light
+  // there is: a higher floor, so a soft sheen outlines the stream by moonlight.
+  float fresnel = mix( 0.15, 0.32, waterNight ) + mix( 0.85, 0.68, waterNight ) * pow( 1.0 - cosT, 5.0 );
   // The reflected ray: low, it meets the dark treeline and the far bank; higher, the pale band
   // above the trees and then the sky. The ripples swing it between the two, which is what makes
   // water read as water: streaks of sky broken by dark.
@@ -328,6 +349,9 @@ const FRAGMENT_REFLECT = /* glsl */ `{
   waterRefl = mix( waterRefl, horizon * 0.2, canopy * 0.75 );
   float edge = waterEdge;
   outgoingLight = mix( outgoingLight, waterRefl, fresnel * 0.9 * ( 1.0 - waterFoam * 0.6 ) );
+  // Looking down into it near the feet, the bed shows through, most where the reflection is
+  // weakest; by day the body's own colour carries it.
+  diffuseColor.a *= mix( 1.0, 0.55 + 0.45 * fresnel, waterNight );
   // Flow lines: a faint lift towards the reflected sky, tinted by it, not painted white.
   outgoingLight = mix( outgoingLight, waterSky * 0.85 + outgoingLight * 0.3, waterStreak * 0.22 );
   // What the water reflects is opaque: grazing views of even shallow water read as a sheet.
