@@ -5,11 +5,14 @@
  *   assets-src/core/models/player-male.glb
  *   assets-src/core/models/player-female.glb
  *
+ * The bodies are composed with their source proportions into `assets-src/.sources/composed/`, then
+ * given adult ones (`proportion-players.ts`, issue #257).
+ *
  * Then `pnpm assets:optimize` compresses them into the client's public assets. See
  * `player-bodies.ts` for how the bodies and the shared hair are put together.
  */
 import { mkdir, readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Document, Material, Node } from '@gltf-transform/core';
 import {
@@ -32,6 +35,7 @@ import { sculptHair, type SculptStyle, Skull } from './hair-sculpt';
 import { SCULPT_STYLES } from './hair-styles';
 import { type FaceFrame, hm08Face, loadBaseHead, parseObj } from './mh-head';
 import { createIO } from './optimize';
+import { COMPOSED, proportionPlayers } from './proportion-players';
 import { DEFAULT_REFINE } from './smooth-mesh';
 import {
   addHeadMount,
@@ -590,7 +594,7 @@ export async function composePlayers(log = console.log): Promise<void> {
         };
         addTexturedPiece(doc, mount, recipe.name, piece, slots[recipe.slot], shells);
       }
-      const out = join(root, body.out);
+      const out = join(COMPOSED, basename(body.out));
       await mkdir(dirname(out), { recursive: true });
       await io.write(out, doc);
       log(`${body.out}: head box centre ${fmt(box.center)}, size ${fmt(box.size)}`);
@@ -609,6 +613,7 @@ export async function composePlayers(log = console.log): Promise<void> {
     );
   }
   for (const f of finish) await f();
+  await proportionPlayers(log);
 }
 
 const fmt = (v: Vec3) => v.map((x) => x.toFixed(3)).join(' ');
