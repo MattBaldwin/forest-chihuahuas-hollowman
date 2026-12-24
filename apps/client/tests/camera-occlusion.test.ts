@@ -1,8 +1,17 @@
-import { CylinderGeometry, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import {
+  CylinderGeometry,
+  type Material,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Raycaster,
+  ShaderMaterial,
+  Vector3,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import type { CameraCollider } from '../src/camera/camera-collider';
 import { DEFAULT_CAMERA, ThirdPersonCamera } from '../src/camera/third-person-camera';
-import { OCCLUDER_FADE, occlusionCut } from '../src/engine/look/occluder-fade';
+import { OCCLUDER_FADE, OccluderFade, occlusionCut } from '../src/engine/look/occluder-fade';
 
 /**
  * #254, owner-view shots 04 and 05: the camera never enters the player, and scenery between the
@@ -145,5 +154,59 @@ describe('scenery between the camera and the player is cut away (#254, owner-vie
     expect(occlusionCut({ x: 0.2, y: OCCLUDER_FADE.floor * 0.8, z: 2 }, eye, feet)).toBe(0);
     // On the line, halfway: cut.
     expect(occlusionCut({ x: 0.15, y: 2.1, z: 2.3 }, eye, feet)).toBe(1);
+  });
+});
+
+describe('the occluder fade is a hook any material opts into (#254, for #259)', () => {
+  // What three.js hands onBeforeCompile: the shader source with its standard chunks still as
+  // includes, and the uniforms object.
+  const compile = (material: Material, vertex: string, fragment: string) => {
+    const shader = {
+      uniforms: {} as Record<string, unknown>,
+      vertexShader: vertex,
+      fragmentShader: fragment,
+    };
+    material.onBeforeCompile(shader as never, {} as never);
+    return shader;
+  };
+  const VERTEX = 'void main() {\n#include <project_vertex>\n}';
+  const FRAGMENT = 'void main() {\n#include <clipping_planes_fragment>\n}';
+
+  it('patches a built-in material and chains what was there before', () => {
+    const fade = new OccluderFade();
+    const material = new MeshStandardMaterial();
+    let earlier = 0;
+    material.onBeforeCompile = () => void earlier++;
+    fade.patch(material);
+    fade.patch(material); // idempotent
+    const shader = compile(material, VERTEX, FRAGMENT);
+    expect(earlier).toBe(1);
+    expect(shader.uniforms.ocCam).toBe(fade.uniforms.ocCam);
+    expect(shader.fragmentShader).toContain('discard');
+    expect(material.customProgramCacheKey()).toMatch(/\|occ$/);
+    expect(fade.isFaded(material)).toBe(true);
+  });
+
+  it('patches a ShaderMaterial (a leaf card) that keeps the standard chunks', () => {
+    const fade = new OccluderFade();
+    const card = new ShaderMaterial({ vertexShader: VERTEX, fragmentShader: FRAGMENT });
+    fade.applyTo(new Mesh(new CylinderGeometry(), card));
+    compile(card, VERTEX, FRAGMENT);
+    expect(fade.isFaded(card)).toBe(true);
+  });
+
+  it('leaves alone a shader without the chunks, and a material that opts out', () => {
+    const fade = new OccluderFade();
+    const bare = new ShaderMaterial();
+    fade.patch(bare);
+    const untouched = compile(bare, 'void main() {}', 'void main() {}');
+    expect(untouched.uniforms.ocCam).toBeUndefined();
+    expect(fade.isFaded(bare)).toBe(false);
+
+    const solid = new MeshStandardMaterial();
+    solid.userData.occluderFade = false;
+    fade.applyTo(new Mesh(new CylinderGeometry(), solid));
+    expect(compile(solid, VERTEX, FRAGMENT).uniforms.ocCam).toBeUndefined();
+    expect(fade.isFaded(solid)).toBe(false);
   });
 });

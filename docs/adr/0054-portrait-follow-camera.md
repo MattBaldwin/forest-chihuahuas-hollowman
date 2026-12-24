@@ -54,6 +54,11 @@ view with its toolbars (about 390×664) the controls take an even larger share o
    lower than 0.45 m above their feet, so ground cover, logs and the ground never get holes.
    Shadow and depth materials are untouched, so a faded tree keeps its shadow. There are no new
    passes, lights or draw calls, and a frame's update is two vector copies.
+   It is a hook any material opts into: everything under the vegetation, zone-scenery and lantern
+   roots is patched by default, `OccluderFade.patch(material)` adds any other material, and a
+   `ShaderMaterial` (such as a leaf card) qualifies as long as its shaders keep the standard
+   `project_vertex` and `clipping_planes_fragment` chunks. `material.userData.occluderFade =
+false` opts a material out.
 
 ## Consequences
 
