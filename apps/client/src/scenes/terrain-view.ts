@@ -1,5 +1,5 @@
 import type { ZoneDef } from '@fch/content';
-import { TerrainQueries, type WorldData } from '@fch/worldgen';
+import { sampleTerrainMesh, TerrainQueries, type WorldData } from '@fch/worldgen';
 import {
   Box3,
   BufferAttribute,
@@ -34,6 +34,11 @@ export interface TerrainView {
   collidables: Object3D[];
   queries: TerrainQueries;
   heightAt(x: number, z: number): number;
+  /**
+   * The height of the ground as drawn. `heightAt` smooths across each 4 m cell, while the mesh is
+   * flat triangles, so on hills they differ by up to half a metre: feet stand on this one (#262).
+   */
+  surfaceAt(x: number, z: number): number;
   /** Keep camera-dependent detail (the deadfall's near and far models) around the eye. */
   update(eye: { x: number; z: number }): void;
   /** Give the deadfall the scanned bark set once it has loaded (`acquireCampfireMaps`). */
@@ -133,6 +138,7 @@ export function createTerrainView(
     collidables,
     queries,
     heightAt: (x, z) => queries.heightAt(x, z),
+    surfaceAt: (x, z) => sampleTerrainMesh(world.heightmap, x, z),
     update(eye) {
       deadfall?.update(eye);
     },

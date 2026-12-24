@@ -59,13 +59,13 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
     if (!restClip) throw new Error(`${rig.animations.asset} has no rest clip "${rest}"`);
     const sourceHipRest = hipAtStart(animationSource.scene, restClip, hip);
     const authored = new Set(rig.gaits?.map((g) => g.name));
-    if (rig.stance) authored.add(rig.stance.name);
+    for (const s of rig.stances ?? []) authored.add(s.name);
     const names = new Set(
       [...Object.values(rig.clips), ...Object.values(rig.combatClips ?? {})]
         .map((c) => c.clip)
         .filter((name) => !authored.has(name)),
     );
-    // The gaits and the stance are authored from it, played or not.
+    // The gaits and the stances are authored from it, played or not.
     if (rig.gaits?.length) names.add(rest);
     animations = [...names].map((name) => {
       const clip = animationSource.animations.find((a) => a.name === name);
@@ -92,7 +92,7 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
         ...(neutral ? { neutral } : {}),
         riders: rig.animations?.withHip ?? [],
         armSpread: rig.armSpread ?? 0,
-        ...(rig.stance ? { stance: rig.stance } : {}),
+        stances: rig.stances ?? [],
       }),
     ];
   }

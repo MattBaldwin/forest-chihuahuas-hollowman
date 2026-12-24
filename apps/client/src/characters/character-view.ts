@@ -18,6 +18,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { deriveClip } from './crouch-clip';
 import {
   authoredSpeed,
+  blendRateFor,
   blendWeightsInto,
   DEFAULT_LOCOMOTION_TUNING,
   LOCOMOTION_STATES,
@@ -169,6 +170,10 @@ export class CharacterView {
   /** Per action: a looping gait clip (not played once, not held on a frame). */
   private readonly looping: boolean[] = [];
   private readonly clipRates = new Float64Array(STATE_COUNT);
+  /** Per state: where its cycle starts over a pose that is not a gait (`ClipSource.enterAt`). */
+  private readonly enterAt: (number | undefined)[] = [];
+  /** Per state: 1 when it stands with both feet down (`ClipSource.plantFeet`). */
+  private readonly plants = new Float64Array(STATE_COUNT);
   /** Ground speed each clip was authored for (0: plays at its own rate; see `playbackRate`). */
   private readonly authoredSpeed = new Float64Array(STATE_COUNT);
   /** Per state: the stance share of its authored gait cycle (`GaitSpec.duty`; 0: no cycle). */
@@ -265,6 +270,8 @@ export class CharacterView {
       this.authoredGait.push(!src.pose && (rig.gaits?.some((g) => g.name === src.clip) ?? false));
       const i = this.actionList.length - 1;
       this.clipRates[i] = src.rate ?? 1;
+      this.enterAt[i] = src.enterAt;
+      this.plants[i] = src.plantFeet ? 1 : 0;
       this.authoredSpeed[i] = authoredSpeed(state, tuning) ?? 0;
       this.stanceDuty[i] = src.pose ? 0 : (rig.gaits?.find((g) => g.name === src.clip)?.duty ?? 0);
     }
@@ -470,7 +477,7 @@ export class CharacterView {
     blendWeightsInto(
       this.weights,
       targetWeightsInto(input, this.tuning, this.target, this.directional),
-      this.tuning.blendRate,
+      blendRateFor(input, this.weights, this.tuning),
       dt,
       this.weights,
     );
@@ -526,7 +533,8 @@ export class CharacterView {
         action.enabled = true;
         if (this.looping[i] && lead >= 0 && lead !== i) {
           const from = this.actionList[lead]!;
-          action.time = (from.time / from.getClip().duration) * action.getClip().duration;
+          const enter = this.authoredSpeed[lead]! > 0 ? undefined : this.enterAt[i];
+          action.time = (enter ?? from.time / from.getClip().duration) * action.getClip().duration;
         }
       }
       if (this.applied[i] !== weight) {
@@ -568,6 +576,11 @@ export class CharacterView {
       this.bodyContact[this.combatIndex] === true &&
       this.combatWeight > 0.5;
     this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt, authored);
+    if (!airborne) {
+      let planted = 0;
+      for (let i = 0; i < STATE_COUNT; i++) planted += this.plants[i]! * this.weights[i]!;
+      this.contact?.plantFeet(this.groundAt, planted * layer);
+    }
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
   }
 
@@ -627,7 +640,7 @@ export class CharacterView {
    * a run have a flight phase (ADR 0053): both feet off the ground mid-stride on purpose, the
    * lower sole up to 19 cm up, so a frame drawn then says nothing about whether the figure
    * stands on the ground. False only in such a frame, or while gaits blend; a pose without an
-   * authored cycle (idle, crouch) is always planted. For tests and the debug probe.
+   * authored cycle (idle, a still crouch) is always planted. For tests and the debug probe.
    */
   get planted(): boolean {
     return this.footPlanted;
