@@ -1,7 +1,7 @@
-import { createRng } from '@fch/shared';
+import { createRng, type Rng } from '@fch/shared';
 import { BufferAttribute, type BufferGeometry, Color, Vector3 } from 'three';
-import { MeshBuilder } from '../flora/mesh-builder';
-import { endGrain, fbm, type Ring, snapped, tube, valueNoise } from '../gathering/node-geometry';
+import { MeshBuilder, shade } from '../flora/mesh-builder';
+import { endGrain, fbm, type Ring, tube, valueNoise } from '../gathering/node-geometry';
 
 /**
  * Deadfall log models (#247): round, tapered, gently bent hardwood trunks with broken limb stubs,
@@ -37,8 +37,12 @@ const DETAIL: Record<LogDetail, DetailSpec> = {
   FAR: { sides: 9, step: 1.2, limbs: false },
 };
 
-/** Weathered heartwood, from the fallen-hardwood node's palette. */
-const WOOD = new Color('#cfa775');
+/** A sawn face gone grey-brown in the weather (#247 review: darker than fresh heartwood). */
+const WOOD = new Color('#8f7a5e');
+/** A break that has stood out in the weather: grey-brown, darker than fresh heartwood. */
+const WEATHERED = new Color('#8d7b64');
+/** The torn fibres deep in a break, a little less weathered. */
+const TORN = new Color('#9c8666');
 /** Bark is coloured by its texture; vertex colours only add a little mottling. */
 const BARK = new Color('#ffffff');
 
@@ -77,8 +81,9 @@ export function buildLogModel(aspect: number, shape: number, detail: LogDetail):
     woodRanges.push([from, b.vertexCount]);
   };
 
-  // The snapped end's splinters reach about one radius past its last ring: keep them inside
-  // the collider's capsule (length L) by ending the bark short of it.
+  // The broken end's longest splinter reaches under 1.7 radii past its last ring (see
+  // `splintered`): end the bark short of the collider's length L, so the splinters stay
+  // within a radius of its capsule.
   const y0 = -L / 2;
   const y1 = L / 2 - R * 0.55;
   const taper = rng.float(0.74, 0.86);
@@ -112,7 +117,7 @@ export function buildLogModel(aspect: number, shape: number, detail: LogDetail):
   });
   tubes.push(body);
   wood(() => endGrain(b, body[0]!, WOOD, rng, true));
-  wood(() => snapped(b, body[body.length - 1]!, WOOD, rng));
+  wood(() => splintered(b, body[body.length - 1]!, rng, 2, 4));
 
   if (spec.limbs) {
     // Broken limbs: two or three stubs on the upper half (never into the ground), each snapped.
@@ -135,7 +140,7 @@ export function buildLogModel(aspect: number, shape: number, detail: LogDetail):
         density: 1.6,
       });
       tubes.push(limb);
-      wood(() => snapped(b, limb[limb.length - 1]!, WOOD, rng));
+      wood(() => splintered(b, limb[limb.length - 1]!, rng, 0, 1));
     }
   }
 
@@ -164,4 +169,100 @@ export function buildLogModel(aspect: number, shape: number, detail: LogDetail):
   g.clearGroups();
   g.name = `deadfall-log-${aspect}-${shape}-${detail.toLowerCase()}`;
   return g;
+}
+
+/**
+ * A weathered break across `ring` (#247 review): not a crown of even teeth but a greenstick
+ * break, torn off on a slant so one side stands longer, with a ragged rim, pitted torn fibres
+ * stepping down to the core, and only `min`..`max` thin splinters, each a separate sliver of
+ * its own length and lean. Grey-brown and dark, as wood is after a season outside.
+ */
+function splintered(b: MeshBuilder, ring: Ring, rng: Rng, min: number, max: number): void {
+  const sides = ring.ids.length - 1;
+  const r = ring.radius;
+  const lean = rng.float(0, Math.PI * 2);
+  const slant = rng.float(0.15, 0.45);
+  // How far the break stands out at rim angle `a`: higher on the side it tore from.
+  const tear = (a: number) => (Math.cos(a - lean) * 0.5 + 0.5) * slant * r;
+  // Fibres tear out in clumps a few teeth wide, not tooth by tooth: smooth noise round the rim.
+  const seed = rng.int(0, 1_000_000);
+  const clump = (a: number, k: number) => valueNoise(Math.cos(a) * 2.2, Math.sin(a) * 2.2, k, seed);
+  const p = new Vector3();
+  const teeth: number[] = [];
+  const inner: number[] = [];
+  for (let s = 0; s < sides; s++) {
+    const a = (s / sides) * Math.PI * 2;
+    const rim = b.positionOf(ring.ids[s]!);
+    p.copy(ring.centre)
+      .lerp(rim, rng.float(0.88, 0.97))
+      .addScaledVector(ring.fwd, tear(a) + (clump(a, 1) ** 2 * 0.4 + rng.float(0, 0.04)) * r);
+    teeth.push(b.vertex(p, shade(WEATHERED, rng.float(-0.9, 0.3)), s / sides, 0.5));
+    p.copy(ring.centre)
+      .lerp(rim, rng.float(0.42, 0.62))
+      .addScaledVector(
+        ring.fwd,
+        tear(a) * 0.6 + ((clump(a, 2) - 0.35) * 0.3 + rng.float(-0.03, 0.03)) * r,
+      );
+    inner.push(b.vertex(p, shade(TORN, rng.float(-1.1, 0.2)), s / sides, 0.5));
+  }
+  const core = ring.centre.clone().addScaledVector(ring.fwd, slant * r * 0.45 + r * 0.04);
+  const mid = b.vertex(core, shade(TORN, -0.8), 0.5, 0.5);
+  for (let s = 0; s < sides; s++) {
+    const s1 = (s + 1) % sides;
+    b.quad(ring.ids[s]!, teeth[s]!, teeth[s1]!, ring.ids[s + 1]!);
+    b.quad(teeth[s]!, inner[s]!, inner[s1]!, teeth[s1]!);
+    b.tri(inner[s]!, mid, inner[s1]!);
+  }
+  // The splinters: thin slivers standing out of the break near the rim, uneven in length and
+  // lean, never evenly spaced.
+  const count = rng.int(min, max);
+  for (let k = 0; k < count; k++) {
+    const a = rng.float(0, Math.PI * 2);
+    const radial = ring.side
+      .clone()
+      .multiplyScalar(Math.cos(a))
+      .addScaledVector(ring.up, Math.sin(a));
+    const tangent = new Vector3().crossVectors(ring.fwd, radial).normalize();
+    const base = ring.centre
+      .clone()
+      .addScaledVector(radial, r * rng.float(0.62, 0.86))
+      .addScaledVector(ring.fwd, tear(a));
+    const width = r * rng.float(0.14, 0.26);
+    const thick = r * rng.float(0.05, 0.09);
+    const dir = ring.fwd
+      .clone()
+      .addScaledVector(tangent, rng.float(-0.35, 0.35))
+      .addScaledVector(radial, rng.float(-0.1, 0.3))
+      .normalize();
+    const tip = base.clone().addScaledVector(dir, r * rng.float(0.35, 1.0));
+    const colour = () => shade(WEATHERED, rng.float(-0.8, 0.4));
+    const c0 = base.clone().addScaledVector(tangent, -width / 2);
+    const c1 = base.clone().addScaledVector(tangent, width / 2);
+    const c2 = base.clone().addScaledVector(radial, -thick);
+    // A torn, blunt tip a third of the blade's width, not a needle point.
+    const t0 = tip.clone().addScaledVector(tangent, -width * rng.float(0.1, 0.2));
+    const t1 = tip.clone().addScaledVector(tangent, width * rng.float(0.1, 0.2));
+    t1.addScaledVector(dir, r * rng.float(-0.12, 0.12));
+    const ids = [c0, c1, c2, t0, t1].map((v) => b.vertex(v, colour(), 0.5, 0.5));
+    const centre = new Vector3().add(c0).add(c1).add(c2).add(t0).add(t1).multiplyScalar(0.2);
+    for (const [i, j, l] of [
+      [0, 1, 4],
+      [0, 4, 3],
+      [1, 2, 4],
+      [2, 0, 3],
+      [2, 3, 4],
+    ] as const) {
+      outward(b, ids[i]!, ids[j]!, ids[l]!, centre);
+    }
+  }
+}
+
+/** A triangle wound to face away from `inside`. */
+function outward(b: MeshBuilder, i: number, j: number, k: number, inside: Vector3): void {
+  const pi = b.positionOf(i);
+  const n = new Vector3()
+    .subVectors(b.positionOf(j), pi)
+    .cross(new Vector3().subVectors(b.positionOf(k), pi));
+  if (n.dot(pi.clone().sub(inside)) >= 0) b.tri(i, j, k);
+  else b.tri(i, k, j);
 }

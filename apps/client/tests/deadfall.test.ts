@@ -1,6 +1,13 @@
 import * as simModule from '@fch/sim';
 import { logCollider, type Log } from '@fch/worldgen';
-import { type BufferAttribute, type InstancedMesh, Quaternion, Vector3 } from 'three';
+import {
+  type BufferAttribute,
+  FrontSide,
+  type InstancedMesh,
+  type Material,
+  Quaternion,
+  Vector3,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   LOG_DRAW_DISTANCE,
@@ -154,5 +161,19 @@ describe('?spawn=deadfall (#247 review captures)', () => {
     const fz = -Math.cos(m.yaw);
     expect(fx * (log.x - m.x) + fz * (log.z - m.z)).toBeGreaterThan(log.radius + 2.1);
     host.stop();
+  });
+});
+
+describe('deadfall shadows (#247 review)', () => {
+  // three draws a caster's back faces into the shadow map by default: for a round log that is
+  // its underside, and the key light's normal bias then lifts the ground's lookup inside the
+  // log, leaving a lit strip between the log and its shadow (the log looks like it floats).
+  it('cast from their front faces, so the shadow meets the contact line', () => {
+    const view = createDeadfallView(worldForSeed('test-scene').logs.slice(0, 40));
+    for (const mesh of view.meshes) {
+      expect(mesh.castShadow).toBe(true);
+      expect((mesh.material as Material).shadowSide).toBe(FrontSide);
+    }
+    view.dispose();
   });
 });

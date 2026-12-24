@@ -1,8 +1,8 @@
-import { Color, MeshStandardMaterial } from 'three';
+import { Color, FrontSide, MeshStandardMaterial } from 'three';
 import type { PbrMaps } from '../../engine/lighting/campfire-maps';
 import { barkMaps } from '../flora/textures';
 
-/** Late-autumn moss: dull olive, from the fallen-hardwood node's palette. */
+/** Moss: dull olive, from the fallen-hardwood node's palette (late summer, #258). */
 const MOSS = new Color('#4f5c30');
 /** Lichen flecks: pale grey-green. */
 const LICHEN = new Color('#8f9a86');
@@ -32,6 +32,13 @@ export function createLogMaterial(): LogMaterial {
     map: fallback.map,
     normalMap: fallback.normalMap,
     vertexColors: true,
+    // Cast from the light-facing side. By default three draws a caster's back faces into the
+    // shadow map, which for a round log is its underside; the key light's normal bias then lifts
+    // the ground's shadow lookup inside the log, in front of that surface, and a lit strip
+    // opened between the log and its shadow, so the log looked like it floated. From the
+    // front faces, everything under the log is shadowed; the same normal bias keeps the lit top
+    // free of acne.
+    shadowSide: FrontSide,
   });
   const uniforms = {
     uMoss: { value: MOSS.clone() },
