@@ -64,7 +64,20 @@ export interface LookSettings {
    * The flashlight. `beam` scales the static volumetric-looking cone (0 hides it). There are no
    * dust motes: owner feedback on #132 asks for a clean beam with nothing moving inside it.
    */
-  flashlight: { intensity: number; angleDeg: number; range: number; beam: number };
+  flashlight: {
+    intensity: number;
+    angleDeg: number;
+    range: number;
+    beam: number;
+    /**
+     * The viewer's own beam on a phone held upright (#273), blended in by how far the camera rig
+     * is towards portrait. Aimed only about 4° down at the crosshair's point some 18 m ahead, the
+     * beam grazes the ground. A gentler fall-off (`decay`, 1.6 otherwise) lights a figure at
+     * 10–12 m better. Less source intensity keeps the near pool as bright as it was, and a
+     * slightly wider cone spills light back towards the feet. Landscape keeps the values above.
+     */
+    upright: { intensity: number; angleDeg: number; decay: number };
+  };
   post: {
     bloomIntensity: number;
     bloomThreshold: number;
@@ -104,7 +117,13 @@ export const DEFAULT_LOOK: LookSettings = {
     daylight: 0,
   },
   fire: { kelvin: COLOR_TEMPERATURES.fire, intensity: 22, radius: 9, flicker: 1, emberGlow: 6 },
-  flashlight: { intensity: 2000, angleDeg: 16, range: 30, beam: 1 },
+  flashlight: {
+    intensity: 2000,
+    angleDeg: 16,
+    range: 30,
+    beam: 1,
+    upright: { intensity: 1100, angleDeg: 19, decay: 1.2 },
+  },
   post: {
     bloomIntensity: 0.9,
     bloomThreshold: 0.85,

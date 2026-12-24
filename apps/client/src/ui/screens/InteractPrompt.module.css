@@ -209,12 +209,14 @@
 }
 
 /*
- * A phone held upright (#254, #273): the crosshair is on the horizon a third of the way down and
- * the player's head just below the middle, so the prompt fits closer under the crosshair, in the
- * gap above the head, rather than across the player's chest.
+ * A phone held upright (#254, #273): the crosshair sits just under the horizon (about 9% of the
+ * height above it), and below the horizon is the path ahead, where the beam lands and threats
+ * appear, then the player. The prompt goes in the band of sky just above the horizon instead,
+ * its bottom edge 12px clear of it, so it grows upwards and never covers the path or the body.
  */
 @media (orientation: portrait) and (pointer: coarse) {
   .anchor {
-    top: calc(var(--crosshair-y, 50%) + 28px);
+    top: auto;
+    bottom: calc(100% - var(--crosshair-y, 50%) + 9.5% + 12px);
   }
 }

@@ -863,6 +863,7 @@ export function createGameScene({
       if (lighting && atmosphere && fire && campfire) {
         fire.radius = atmosphere.look.fire.radius;
         const lightTime = steady ? 0 : time;
+        lighting.upright = camera.portraitAmount;
         lighting.update(atmosphere.look, lightTime, camera.camera.position);
         campfire.update(lightTime, fire.level, renderer.three.getPixelRatio());
         atmosphere.setFire(fire.position, fire.radius, fire.level);

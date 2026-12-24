@@ -74,7 +74,7 @@ learns one layout:
   - The stick spawns in the lower half of the left side. Its idle ring sits low, below your feet.
   - The other buttons sit in two staggered columns above the attack button in the bottom-right corner, in the outer 40% of the width, clear of your character (left-handed too). The stick only starts in the left 42% of the screen, so its base never covers a button.
   - The level and XP bar moves to the top left (under the game code in multiplayer), so the bottom of the screen is the controls' alone. It does the same in landscape.
-  - The Use prompt shows just under the crosshair, above your head, rather than across your character.
+  - The Use prompt shows in the sky just above the horizon, clear of the path ahead and your character.
   - The chat and ping dock sits above the columns.
 - **Safe areas.**
   - Everything stays inside the safe area: the notch or Dynamic Island on either side in landscape, the status bar in portrait, and the home indicator.

@@ -99,3 +99,60 @@ describe('the flashlight reaches ahead upright, and meets the crosshair (#273)',
     expect(groundReach(upright.origin, PORTRAIT_CAMERA.viewPitch)).toBeLessThan(6);
   });
 });
+
+describe('the lens shift keeps the picture in proportion (#276 review)', () => {
+  /** Pixel lengths of a 1 m wide and a 1 m tall segment, facing the camera 8 m out on its axis. */
+  function squareOnScreen(cam: ThirdPersonCamera, width: number, height: number) {
+    cam.camera.updateMatrixWorld();
+    const eye = cam.camera.position;
+    const forward = cam.camera.getWorldDirection(new Vector3());
+    const up = new Vector3(0, 1, 0).applyQuaternion(cam.camera.quaternion);
+    const right = new Vector3(1, 0, 0).applyQuaternion(cam.camera.quaternion);
+    const centre = eye.clone().addScaledVector(forward, 8);
+    const px = (p: Vector3) => {
+      const n = p.clone().project(cam.camera);
+      return new Vector2(((n.x + 1) / 2) * width, ((1 - n.y) / 2) * height);
+    };
+    const across = px(centre.clone().addScaledVector(right, 0.5)).distanceTo(
+      px(centre.clone().addScaledVector(right, -0.5)),
+    );
+    const tall = px(centre.clone().addScaledVector(up, 0.5)).distanceTo(
+      px(centre.clone().addScaledVector(up, -0.5)),
+    );
+    return { across, tall };
+  }
+
+  const input = { focus: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, aiming: false, side: 1 as const };
+  for (const [width, height] of [
+    [390, 844],
+    [390, 664],
+    [844, 390],
+  ] as const) {
+    it(`${width}×${height}: 1 m across and 1 m up are the same length on screen`, () => {
+      const cam = new ThirdPersonCamera();
+      cam.setAspect(width / height);
+      for (let i = 0; i < 300; i++) cam.update(input, 1 / 60);
+      if (width < height) expect(Math.abs(cam.crosshairNdcY)).toBeGreaterThan(0.05);
+      expect(cam.camera.aspect).toBeCloseTo(width / height, 9);
+      const { across, tall } = squareOnScreen(cam, width, height);
+      expect(across).toBeGreaterThan(10);
+      expect(across / tall).toBeCloseTo(1, 4);
+    });
+  }
+
+  it('keeps the real aspect ratio after turning the phone both ways', () => {
+    const cam = new ThirdPersonCamera();
+    const turns = [390 / 844, 844 / 390, 390 / 844, 390 / 664, 844 / 390] as const;
+    for (const aspect of turns) {
+      cam.setAspect(aspect);
+      for (let i = 0; i < 300; i++) {
+        cam.update(input, 1 / 60);
+        // Every frame, mid-turn included, the projection matches the screen.
+        expect(cam.camera.aspect).toBeCloseTo(aspect, 9);
+      }
+      const w = aspect * 1000;
+      const { across, tall } = squareOnScreen(cam, w, 1000);
+      expect(across / tall).toBeCloseTo(1, 4);
+    }
+  });
+});

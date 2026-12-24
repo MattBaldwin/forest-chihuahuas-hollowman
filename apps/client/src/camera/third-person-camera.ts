@@ -196,6 +196,8 @@ export class ThirdPersonCamera {
   private aimBlend = 0;
   /** The optical centre's NDC height (see `crosshairNdcY`). */
   private lensShift = 0;
+  /** The view's real aspect ratio (width / height), as `setAspect` last gave it. */
+  private aspect = 1;
   private shoulderBlend = 1;
   /** The position `update` returns; reused every frame (copy it to keep it). */
   private readonly result: Vec3 = { x: 0, y: 0, z: 0 };
@@ -232,6 +234,7 @@ export class ThirdPersonCamera {
    * phone turned) eased over the next frames at `PORTRAIT_BLEND_RATE`.
    */
   setAspect(aspect: number): void {
+    this.aspect = aspect;
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
     this.portraitTarget = portraitAmount(aspect);
@@ -408,6 +411,11 @@ export class ThirdPersonCamera {
   /**
    * Keep the projection's view offset at `lensShift` (in units where the screen is 2 high). Also
    * puts it back after something else cleared it (review captures pose a centred camera).
+   *
+   * `setViewOffset` sets the camera's aspect to `fullWidth / fullHeight`, so the full and view
+   * sizes carry the real aspect ratio (2·aspect wide, 2 high). A square size would squash the
+   * picture sideways on a phone held upright (the supervisor's review of #276). A new aspect
+   * (`setAspect`) re-applies it.
    */
   private applyLensShift(): void {
     const s = this.lensShift;
@@ -416,8 +424,16 @@ export class ThirdPersonCamera {
       if (view?.enabled) this.camera.clearViewOffset();
       return;
     }
-    if (view?.enabled && Math.abs(view.offsetY - s) < 1e-6) return;
-    this.camera.setViewOffset(2, 2, 0, s, 2, 2);
+    const aspect = this.aspect;
+    const width = 2 * aspect;
+    if (
+      view?.enabled &&
+      Math.abs(view.offsetY - s) < 1e-6 &&
+      Math.abs(view.fullWidth - width) < 1e-9 &&
+      this.camera.aspect === aspect
+    )
+      return;
+    this.camera.setViewOffset(width, 2, 0, s, width, 2);
   }
 
   /**

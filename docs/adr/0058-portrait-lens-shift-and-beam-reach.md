@@ -23,12 +23,18 @@ separates them), and while #254's framing and the landscape view stay as they ar
    through every `updateProjectionMatrix` and in the inverse used by rays) moves the optical centre
    up the screen by `tan(aimTilt − viewPitch) / tan(fov / 2)` in normalized device coordinates.
    That keeps the pivot at the middle of the screen and the horizon where the tilted camera put
-   it. Unlike a tilt, a shift keeps verticals vertical and stretches the bottom of the frame a
+   it. `setViewOffset` also sets the camera's `aspect` to `fullWidth / fullHeight`, so the full
+   size is given with the real aspect ratio (2·aspect by 2) and re-applied whenever the aspect
+   changes. The first checkpoint passed 2 by 2, which squashed the upright picture to less than
+   half its width (the supervisor's review of #276). A test now checks that 1 m across and 1 m up
+   are the same length on screen at 390×844, 390×664 and 844×390, and after turning the phone. Unlike a tilt, a shift keeps verticals vertical and stretches the bottom of the frame a
    little, so the portrait field of view is 74° (was 72°). At rest: the horizon is at 33% from the
    top, the player from 53% to 76% of the height, as before, and the crosshair at about 42%.
 2. **The crosshair sits at the optical centre**, a little below the horizon. The camera publishes
-   its height (`crosshairNdcY`, `camera/crosshair.ts`). The HUD draws the reticle, the Use prompt
-   and the ping picker from the `--crosshair-y` custom property, and pings aim at it by default.
+   its height (`crosshairNdcY`, `camera/crosshair.ts`). The HUD draws the reticle and the ping
+   picker from the `--crosshair-y` custom property, and pings aim at it by default. Upright, the
+   Use prompt goes in the band of sky just above the horizon (`--crosshair-y` less 9.5% of the
+   height), not on the path ahead, where the beam lands and threats appear, nor on the player.
    Rays cast through it with `Raycaster.setFromCamera`, `Vector3.project` and frustum culling all
    use the projection matrix, so they follow the shift without changes. Touch aim assist works in
    world yaw only. The one centred-camera assumption left was the review captures' posed camera,
@@ -43,7 +49,14 @@ separates them), and while #254's framing and the landscape view stay as they ar
    the authority's beam still runs along the player's yaw and passes the point by the camera's
    shoulder offset (0.3 m upright), as it always has sideways (0.6 m). Steering the sent yaw
    would also turn the player.
-4. **Landscape is unchanged.** `aimTilt` and `viewPitch` are 0, there is no shift, the point is
+4. **The upright beam reaches further.** Aimed only about 4° down, the beam grazes the ground: the
+   bright pool is the near edge of the cone, 3–6 m out, while a figure at 10–12 m reads faintly
+   through the night fog. The viewer's own spot light blends, by `portraitAmount`, to
+   `LookSettings.flashlight.upright`: decay 1.2 (1.6 otherwise), 1100 cd (2000) and a 19° half
+   cone (16°). That is about 40% more light on a figure at 10 m with the near pool about as bright,
+   and a little spill nearer the feet. Other players' beams, and every beam in landscape, keep the
+   look's values.
+5. **Landscape is unchanged.** `aimTilt` and `viewPitch` are 0, there is no shift, the point is
    20 m along the view as before, and the sent pitch is the look pitch exactly. Between the two
    orientations everything is blended by `portraitAmount`, the eased share of the portrait rig.
 
