@@ -48,6 +48,15 @@ export interface CameraConfig {
    * authority all follow it (`aimPitch`). 0 on the landscape rig.
    */
   viewPitch: number;
+  /**
+   * The camera never comes closer than this to the player's body (#254): to the vertical
+   * segment from the feet to `bodyTop` above them. When a tree or wall pulls the boom in past
+   * it, the camera holds at this distance (inside the obstacle if it must; `OccluderFade` cuts a
+   * window through what is then between the camera and the player). Owner-view shot 04: side-on
+   * against a tree, the old rig put the camera in the player's head.
+   */
+  bodyClearance: number;
+  bodyTop: number;
 }
 
 export const DEFAULT_CAMERA: CameraConfig = {
@@ -68,6 +77,8 @@ export const DEFAULT_CAMERA: CameraConfig = {
   closePivotHeight: 1.6,
   closeShoulderScale: 1,
   viewPitch: 0,
+  bodyClearance: 0.6,
+  bodyTop: 1.8,
 };
 
 /**
@@ -331,6 +342,26 @@ export class ThirdPersonCamera {
     pos.x = px + (sx - px) * shoulderK - lx * this.currentDistance;
     pos.y = Math.min(py, pivotY) - ly * this.currentDistance;
     pos.z = pz + (sz - pz) * shoulderK - lz * this.currentDistance;
+
+    // Never inside the player (#254): out of the capsule round the body's axis, away from its
+    // nearest point, or straight back along the view if the camera is on the axis.
+    const axisY = input.focus.y + clamp(pos.y - input.focus.y, 0, c.bodyTop);
+    const ox = pos.x - input.focus.x;
+    const oy = pos.y - axisY;
+    const oz = pos.z - input.focus.z;
+    const off = Math.sqrt(ox * ox + oy * oy + oz * oz); // not Math.hypot: it allocates (frame-allocations test)
+    if (off < c.bodyClearance) {
+      if (off > 1e-4) {
+        const k = c.bodyClearance / off;
+        pos.x = input.focus.x + ox * k;
+        pos.y = axisY + oy * k;
+        pos.z = input.focus.z + oz * k;
+      } else {
+        const flat = Math.max(Math.sqrt(lx * lx + lz * lz), 1e-6);
+        pos.x = input.focus.x - (lx / flat) * c.bodyClearance;
+        pos.z = input.focus.z - (lz / flat) * c.bodyClearance;
+      }
+    }
 
     // Keep clear of the ground under the camera. Cast down from pivot height so
     // canopies above the player never count as "ground".

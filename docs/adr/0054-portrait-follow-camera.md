@@ -41,6 +41,20 @@ view with its toolbars (about 390×664) the controls take an even larger share o
    (below the game code, if any). In portrait on a coarse pointer the Use prompt sits above the
    crosshair.
 
+6. **The camera never enters the player** (scope added by the supervisor from owner-view shot
+   04). `CameraConfig.bodyClearance` (0.6 m) keeps the camera that far from the segment from the
+   player's feet to `bodyTop` (1.8 m), on both rigs. When a tree or wall pulls the boom in further,
+   the camera holds at the clearance, pushed out from the body's nearest point (straight back
+   along the view if it is on the axis), even if that puts it inside the obstacle.
+7. **Scenery never hides the player** (owner-view shot 05). `engine/look/occluder-fade.ts`, built
+   like `HeightFog`, patches the vegetation, site and lantern materials with a shared-uniform
+   fragment test. It cuts a cone-shaped window along the line from the camera to the player's
+   chest, 0.3 m wide at the camera and 0.85 m at the player, with a dithered rim (ordered 4×4
+   dither, no blending). Nothing within 0.6 m of the player along that line is cut, and nothing
+   lower than 0.45 m above their feet, so ground cover, logs and the ground never get holes.
+   Shadow and depth materials are untouched, so a faded tree keeps its shadow. There are no new
+   passes, lights or draw calls, and a frame's update is two vector copies.
+
 ## Consequences
 
 - `tests/portrait-framing.test.ts` projects the player's body through the real camera at
@@ -55,3 +69,8 @@ view with its toolbars (about 390×664) the controls take an even larger share o
   0046), and the view keeps its tilt, so the aim does not jump as the boom moves.
 - `pnpm --filter @fch/client portrait:shots` captures the default follow camera with the touch
   HUD at iPhone 13 portrait and landscape, day and night, at camp and in the forest.
+- `tests/camera-occlusion.test.ts` sweeps look, shoulder, aim and pull-in on both rigs and asserts
+  that the camera stays outside the body (without the clamp it came within 3 cm of the axis). It
+  places a 1.6 m-wide trunk on the line to the player in portrait and landscape and asserts that
+  every ray to the body that hits it hits the fully cut part. It also checks that nothing beside,
+  behind or below the player is cut.

@@ -22,6 +22,7 @@ import {
 import type { GLTF } from '../assets/three-loaders';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
+import { OccluderFade } from '../engine/look/occluder-fade';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
@@ -172,6 +173,8 @@ export function createGameScene({
     await gpu?.live();
   };
   let atmosphere: Atmosphere | null = null;
+  // Scenery between the camera and the local player is cut away so they always show (#254).
+  const occluders = new OccluderFade();
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
   let lighting: SceneLighting | null = null;
   let campfire: CampfireView | null = null;
@@ -395,6 +398,7 @@ export function createGameScene({
         await restoring;
         rebakeIfLost();
       }
+      occluders.applyTo(vegetation.root);
       scene.add(vegetation.root);
       await step();
       // Terrain chunks, sites and zone bundles stream with the camera's distance from the camp
@@ -412,7 +416,10 @@ export function createGameScene({
           material: vegetation.materials.stone,
         },
         parent: scene,
-        prepare: (root) => atmosphere?.applyTo(root),
+        prepare: (root) => {
+          atmosphere?.applyTo(root);
+          occluders.applyTo(root);
+        },
       });
       gathering = createGatheringLayer({
         nodes: worldData.resourceNodes,
@@ -482,6 +489,7 @@ export function createGameScene({
 
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
+      occluders.applyTo(lantern.scene);
       scene.add(lantern.scene);
       // The lantern's light hangs from the post's arm (offset in the model's own units).
       lantern.scene.updateMatrixWorld(true);
@@ -788,6 +796,8 @@ export function createGameScene({
         focus = { x: shot.at[0], z: shot.at[2] };
       }
       const eye = camera.camera.position;
+      if (local) occluders.update(eye, local);
+      else occluders.disable();
       if (shadows) {
         shadows.begin(eye);
         for (let i = 0; i < drawn.length; i++) {

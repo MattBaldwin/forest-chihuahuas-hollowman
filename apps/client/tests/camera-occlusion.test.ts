@@ -1,0 +1,149 @@
+import { CylinderGeometry, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import type { CameraCollider } from '../src/camera/camera-collider';
+import { DEFAULT_CAMERA, ThirdPersonCamera } from '../src/camera/third-person-camera';
+import { OCCLUDER_FADE, occlusionCut } from '../src/engine/look/occluder-fade';
+
+/**
+ * #254, owner-view shots 04 and 05: the camera never enters the player, and scenery between the
+ * camera and the player never hides them.
+ */
+
+/** Distance from `p` to the player's body axis (feet at the origin, up to `top`). */
+function fromBody(p: { x: number; y: number; z: number }, top: number): number {
+  const y = Math.min(top, Math.max(0, p.y));
+  return Math.hypot(p.x, p.y - y, p.z);
+}
+
+/** Everything collides `at` metres along any sweep: a tree or wall hard against the player. */
+const blockedAt = (at: number): CameraCollider => ({
+  sweepSphere: () => at,
+  castRay: () => null,
+});
+
+describe('the camera never enters the player (#254, owner-view 04)', () => {
+  const aspects = [390 / 844, 844 / 390, 16 / 9];
+  it('holds the camera outside the body for any look, shoulder, aim and pull-in', () => {
+    let closest = Infinity;
+    for (const aspect of aspects)
+      for (const at of [0, 0.05, 0.2, 0.5, 1, null])
+        for (const yaw of [0, 1.1, 2.5, -2])
+          for (const pitch of [-1.4, -0.6, 0, 0.7, 1.4])
+            for (const side of [1, -1] as const)
+              for (const aiming of [false, true]) {
+                const cam = new ThirdPersonCamera();
+                cam.setAspect(aspect);
+                if (at !== null) cam.setCollider(blockedAt(at));
+                const input = { focus: { x: 0, y: 0, z: 0 }, yaw, pitch, aiming, side };
+                for (let i = 0; i < 90; i++) {
+                  const p = cam.update(input, 1 / 60);
+                  closest = Math.min(closest, fromBody(p, cam.rig.bodyTop));
+                }
+              }
+    expect(closest).toBeGreaterThanOrEqual(DEFAULT_CAMERA.bodyClearance - 1e-6);
+  });
+
+  it('turned side-on against a tree, the head is in front of the camera, not around it', () => {
+    // Shot 04: the stick pushed sideways turns the body side-on; a trunk right behind the
+    // shoulder point pulls the boom in as far as it goes.
+    const cam = new ThirdPersonCamera();
+    cam.setAspect(390 / 844);
+    cam.setCollider(blockedAt(0));
+    const input = {
+      focus: { x: 0, y: 0, z: 0 },
+      yaw: Math.PI / 2,
+      pitch: 0,
+      aiming: false,
+      side: 1 as const,
+    };
+    let p = cam.update(input, 1 / 60);
+    for (let i = 0; i < 120; i++) p = cam.update(input, 1 / 60);
+    expect(fromBody(p, cam.rig.bodyTop)).toBeGreaterThanOrEqual(cam.rig.bodyClearance - 1e-6);
+    // The head is ahead of the near plane and on screen.
+    cam.camera.updateMatrixWorld();
+    const head = new Vector3(0, 1.65, 0).applyMatrix4(cam.camera.matrixWorldInverse);
+    expect(-head.z).toBeGreaterThan(0.3);
+    const ndc = new Vector3(0, 1.65, 0).project(cam.camera);
+    expect(Math.abs(ndc.x)).toBeLessThan(1);
+    expect(Math.abs(ndc.y)).toBeLessThan(1);
+  });
+});
+
+describe('scenery between the camera and the player is cut away (#254, owner-view 05)', () => {
+  /** A conifer trunk and crown 1.5 m in front of the camera, square on the line to the player. */
+  function scriptedOcclusion(aspect: number) {
+    const cam = new ThirdPersonCamera();
+    cam.setAspect(aspect);
+    // Walking toward the camera: the view looks back at the player's front.
+    const input = {
+      focus: { x: 0, y: 0, z: 0 },
+      yaw: 0,
+      pitch: 0,
+      aiming: false,
+      side: 1 as const,
+    };
+    let p = cam.update(input, 1 / 60);
+    for (let i = 0; i < 300; i++) p = cam.update(input, 1 / 60);
+    const eye = new Vector3(p.x, p.y, p.z);
+    const chest = new Vector3(0, 1, 0);
+    const toward = chest.clone().sub(eye).normalize();
+    const at = eye.clone().addScaledVector(toward, 1.5);
+    // A crown 1.6 m across, from the ground to well above the camera: it hides the whole player.
+    const tree = new Mesh(new CylinderGeometry(0.8, 0.8, 8, 24), new MeshBasicMaterial());
+    tree.position.set(at.x, 4, at.z);
+    tree.updateMatrixWorld();
+    cam.camera.updateMatrixWorld();
+    return { cam, eye, tree };
+  }
+
+  for (const [name, aspect] of [
+    ['portrait', 390 / 844],
+    ['landscape', 844 / 390],
+  ] as const) {
+    it(`${name}: without the cut the tree hides the player; with it the body shows`, () => {
+      const { eye, tree } = scriptedOcclusion(aspect);
+      const ray = new Raycaster();
+      const feet = { x: 0, y: 0, z: 0 };
+      let blocked = 0;
+      let seen = 0;
+      let total = 0;
+      // Points over the body: head, shoulders, chest, hips, knees (the feet may stay behind
+      // ground cover, which is never cut).
+      for (const y of [1.7, 1.5, 1.3, 1.1, 0.9, 0.7, 0.5])
+        for (const x of [-0.2, 0, 0.2]) {
+          total++;
+          const target = new Vector3(x, y, 0);
+          const dir = target.clone().sub(eye);
+          const dist = dir.length();
+          ray.set(eye, dir.normalize());
+          ray.far = dist;
+          const hits = ray.intersectObject(tree);
+          if (hits.length === 0) {
+            seen++;
+            continue;
+          }
+          blocked++;
+          // Every surface of the tree on the way is cut (fully, not dithered) where it covers
+          // the body.
+          if (hits.every((h) => occlusionCut(h.point, eye, feet) >= 0.999)) seen++;
+        }
+      expect(blocked).toBe(total);
+      expect(seen / total).toBeGreaterThanOrEqual(0.95);
+    });
+  }
+
+  it('never cuts what is beside or behind the player, or near the ground', () => {
+    const eye = { x: 0.3, y: 3.2, z: 4.6 };
+    const feet = { x: 0, y: 0, z: 0 };
+    // Behind the player, on the camera's line.
+    expect(occlusionCut({ x: 0, y: 0.8, z: -1 }, eye, feet)).toBe(0);
+    // Within the margin in front of them.
+    expect(occlusionCut({ x: 0, y: 1.1, z: OCCLUDER_FADE.margin * 0.5 }, eye, feet)).toBe(0);
+    // Off to the side.
+    expect(occlusionCut({ x: 2.5, y: 2, z: 2 }, eye, feet)).toBe(0);
+    // Ground cover under the line.
+    expect(occlusionCut({ x: 0.2, y: OCCLUDER_FADE.floor * 0.8, z: 2 }, eye, feet)).toBe(0);
+    // On the line, halfway: cut.
+    expect(occlusionCut({ x: 0.15, y: 2.1, z: 2.3 }, eye, feet)).toBe(1);
+  });
+});
