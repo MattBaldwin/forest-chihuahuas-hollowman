@@ -1,0 +1,53 @@
+# Visual review checklist
+
+The supervisor fills this in, **item by item**, for every visual PR and before every preview the owner sees. Paste it into the review comment with ✅ / ❌ / n/a and the frame name that shows each item. "Looks fine overall" isn't a review. An unchecked item is a fail.
+
+**Inputs:**
+
+- `owner-view:shots` from the PR's preview build, plus the same shots from `main` for before/after;
+- the change's own captures;
+- an **independent second review**: a fresh reviewer agent gets only the owner-view frames and this checklist, never the author's description, and is asked "what would a picky player notice?";
+- any item either reviewer fails is a fail.
+
+The list grows with `owner-feedback-log.md`.
+
+## Framing and HUD (portrait and landscape)
+
+- [ ] Horizon at or above the upper third; sky under ~40% of the frame at the default boom.
+- [ ] The player is fully in frame, feet clear of the controls, roughly centred.
+- [ ] No HUD element overlaps another or covers the player's body; safe areas respected.
+- [ ] The real touch HUD shows (not the desktop hints).
+
+## Character
+
+- [ ] Proportions match the reference silhouette overlay: leg length about 52% of height, upper arm longer than forearm, believable shoulder width.
+- [ ] Held items: shoulder–elbow–wrist form a natural bend; no kinked or twisted wrists; the hand closes on the item.
+- [ ] Face reads (eyes, brow, nose, mouth); hair has a silhouette and strand breakup, not bands.
+- [ ] Garments read as cloth, separate from the skin; shoes read as shoes.
+- [ ] No clipping in idle, walk, run, crouch or with the flashlight, front, side and back.
+
+## Motion
+
+- [ ] The body turns to face its travel direction; no sliding.
+- [ ] Feet plant without skating; the run reads as a human run.
+
+## Environment (daylight is the hard case)
+
+- [ ] Trees have volume and taper; no flat cut-out cards or wire-thin branches, from level and from below.
+- [ ] The ground has material and variation (litter, texture, contrast), not a flat plane.
+- [ ] Props rest on the ground: no floating, nothing sunk past believable.
+- [ ] Water looks like water and reacts (ripples, splashes) where the player walks.
+- [ ] Day has contrast and the late-autumn palette; night isn't crushed to black.
+
+## Rendering
+
+- [ ] Clean edges, no shimmer or aliasing on thin geometry; native resolution; sharp textures (quality-bar rules 1–6).
+
+## Audio
+
+- [ ] Every sound has a visible source where one is expected, and comes from that place.
+- [ ] Nothing loops conspicuously; the mix doesn't mask footsteps or threats.
+
+## UI art
+
+- [ ] Icons and UI read as this game's style, not stock or system icons.
