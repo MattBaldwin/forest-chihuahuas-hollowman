@@ -71,13 +71,13 @@ for (const [name, query] of Object.entries(SHOTS)) {
   console.log(`wrote ${name}.jpg`, JSON.stringify(counts[name]));
   await page.close();
 }
-// The game: single player (the local player plus 9 scripted players, each with a flashlight), at
-// the camp. `dynres=0` pins native resolution; `stats=1` shows the F3 overlay, read for the counts.
+// The game: single player with the full test crowd (`bots=9`, #261: none unless asked; the local
+// player plus 9 scripted players, each with a flashlight), at the camp. `dynres=0` pins native resolution; `stats=1` shows the F3 overlay, read for the counts.
 for (const quality of ['low', 'medium', 'high', 'ultra']) {
   const name = `game-camp-${quality}`;
   if (only && !only.includes(name)) continue;
   const page = await browser.newPage(VIEW);
-  await page.goto(`${base}/?quality=${quality}&dynres=0&stats=1`);
+  await page.goto(`${base}/?quality=${quality}&dynres=0&stats=1&bots=9`);
   await page.getByTestId('age-confirm').click(); // the 18+ content warning (#93)
   await page.getByTestId('display-name').fill('Ana');
   await page.getByTestId('menu-single-player').click();
