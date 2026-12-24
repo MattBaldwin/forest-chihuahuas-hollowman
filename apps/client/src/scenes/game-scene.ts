@@ -344,12 +344,16 @@ export function createGameScene({
       if (DEBUG_HANDLES)
         Object.assign(window, {
           __FCH_SESSION__: session,
-          // Every drawn player's movement mode and how far its lowest sole is off the ground (#198).
+          // Every drawn player's movement mode, how far its lowest sole is off the ground (#198),
+          // and whether its gait has a foot planted (#253: false in a run's flight), all as drawn
+          // last frame. The mode is the drawn one: a snapshot that arrived since then is not on
+          // screen yet (a figure still drawn mid-fall must not count as walking).
           __FCH_FIGURES__: () =>
             [...held].map(([view, h]) => ({
               local: h.id === session?.welcome?.entityId,
-              mode: session?.mirror.get(h.id)?.player?.movement ?? null,
+              mode: view.character?.mode ?? null,
               clearance: view.character?.groundClearance() ?? null,
+              planted: view.character?.planted ?? null,
             })),
           // The contact-shadow pool: blobs drawn last frame (#198).
           __FCH_CONTACT_SHADOWS__: () => shadows,
