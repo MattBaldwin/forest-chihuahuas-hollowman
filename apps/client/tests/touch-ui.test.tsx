@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { TOUCH_BUTTONS } from '../src/input/touch/touch-layout';
-import { TouchControls, TouchOverlay } from '../src/ui/touch/TouchControls';
+import { TOUCH_BUTTONS, TOUCH_LAYOUTS } from '../src/input/touch/touch-layout';
+import { stickReach, TouchControls, TouchOverlay } from '../src/ui/touch/TouchControls';
 import { TouchSettings, TouchSettingsPanel } from '../src/ui/touch/TouchSettings';
 
 describe('touch UI (#219)', () => {
@@ -31,5 +31,15 @@ describe('touch UI (#219)', () => {
     ]) {
       expect(html).toContain(`data-testid="${id}"`);
     }
+  });
+});
+
+describe('the chat keeps clear of the idle stick (#296)', () => {
+  it('reaches past the idle ring, scaled with the stick, only when the stick is on the left', () => {
+    const l = TOUCH_LAYOUTS.LANDSCAPE;
+    const ring = (scale: number) => l.stickHome.left + l.stickRadius * scale;
+    expect(stickReach(l, true, 1)).toBeGreaterThan(ring(1));
+    expect(stickReach(l, true, 1.4)).toBeGreaterThan(ring(1.4));
+    expect(stickReach(l, false, 1)).toBe(0);
   });
 });

@@ -66,18 +66,40 @@ function TouchCommsOffset() {
       window.removeEventListener('orientationchange', update);
     };
   }, []);
+  const stickScale = useTouchSettings((s) => s.stickScale);
+  const leftHanded = useTouchSettings((s) => s.leftHanded);
   useLayoutEffect(() => {
     const hud = probe.current?.parentElement;
     if (!hud) return;
-    const { comms } = TOUCH_LAYOUTS[orientation];
+    const layout = TOUCH_LAYOUTS[orientation];
+    const { comms } = layout;
     hud.style.setProperty('--touch-comms-bottom', `${comms.bottom}px`);
     hud.style.setProperty('--touch-comms-right', `${comms.right}px`);
+    hud.style.setProperty(
+      '--touch-stick-reach',
+      `${stickReach(layout, orientation === 'LANDSCAPE' && !leftHanded, stickScale)}px`,
+    );
     return () => {
       hud.style.removeProperty('--touch-comms-bottom');
       hud.style.removeProperty('--touch-comms-right');
+      hud.style.removeProperty('--touch-stick-reach');
     };
-  }, [orientation]);
+  }, [orientation, stickScale, leftHanded]);
   return <span ref={probe} hidden />;
+}
+
+/** Kept clear right of the idle stick's ring, px. */
+const STICK_CLEAR = 12;
+
+/**
+ * How far in from the safe area's left edge the idle stick's ring reaches, with a margin (#296):
+ * the chat's idle lines stop short of it, so they never hide the stick. 0 when the dock cannot
+ * reach the stick: upright (the dock sits above the arc) or left-handed (the stick is on the
+ * right, the dock already clear of that side's controls).
+ */
+export function stickReach(layout: OrientationLayout, stickOnLeft: boolean, scale: number): number {
+  if (!stickOnLeft) return 0;
+  return Math.ceil(layout.stickHome.left + layout.stickRadius * scale + STICK_CLEAR);
 }
 
 /**

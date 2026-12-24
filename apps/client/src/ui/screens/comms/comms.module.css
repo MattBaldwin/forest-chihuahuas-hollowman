@@ -21,6 +21,13 @@
   align-items: flex-end;
   gap: var(--space-2);
   z-index: 2;
+  /* Only what can be used takes a touch (#296): the dock's box and the idle lines let it through
+     to the stick and the camera below. */
+  pointer-events: none;
+}
+
+.hud > * {
+  pointer-events: auto;
 }
 
 .hudLog,
@@ -39,10 +46,20 @@
 }
 
 /* Idle: a few recent lines straight over the world, each on a soft backing for contrast. */
+.hud > .hudLog,
 .hudLog {
   pointer-events: none;
+}
+
+.hudLog {
   max-height: 34vh;
   overflow: hidden;
+  /* On a short phone held sideways the dock reaches the idle stick (#296): the lines stop
+     short of it (`--touch-stick-reach`, 0 when the stick is elsewhere). */
+  max-width: calc(
+    100vw - max(var(--space-4), env(safe-area-inset-right)) - var(--touch-comms-right, 0px) -
+      env(safe-area-inset-left) - var(--touch-stick-reach, 0px)
+  );
 }
 
 .hudLog .line {
