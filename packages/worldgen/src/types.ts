@@ -15,7 +15,7 @@ import type {
 } from '@fch/content';
 
 /** Bump when generation changes, so saves and caches can tell worlds apart. */
-export const WORLDGEN_VERSION = 5;
+export const WORLDGEN_VERSION = 6;
 
 /**
  * The zone fields worldgen reads (a `ZoneDef` from `@fch/content` satisfies this). Without
