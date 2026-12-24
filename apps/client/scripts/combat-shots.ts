@@ -435,6 +435,11 @@ async function run(tag: string, quality: string, options: BrowserContextOptions,
     await swing(page);
     // About six 60 fps frames after the blow: the spray just leaving the wound.
     held = await holdOn(page, { bled: target.id, above: before, advance: 0.1 }, 2500);
+    // A hold that landed after the droplets died (a slow frame) shows no blood: swing again.
+    if (held && (await stats(page)).blood === 0) {
+      await hold(page, false);
+      held = false;
+    }
   }
   if (held) await shoot(page, tag, '1-blood-on-hit', full, small);
   // The enemy's gore profile: keep swinging until it is down, then frame the body.
@@ -475,7 +480,19 @@ async function run(tag: string, quality: string, options: BrowserContextOptions,
     if ((await seen(page)).find(isTeen)?.c?.action === 'DEFEATED') break;
     await page.waitForTimeout(500);
   }
-  await page.waitForTimeout(2500);
+  // Until the fade reaches its floor, in game time: a frame steps at most 0.25 s
+  // (MAX_FRAME_DT) and takes longer than that on the CPU rasterizer, so a wall-clock wait
+  // caught the body barely faded.
+  const teen = (await seen(page)).find(isTeen);
+  if (!teen) throw new Error('no teen');
+  await page.waitForFunction(
+    (id) =>
+      ((
+        window as unknown as { __FCH_COMBAT__: { opacity(id: number): number | null } }
+      ).__FCH_COMBAT__.opacity(id) ?? 1) <= 0.23,
+    teen.id,
+    { polling: 250, timeout: 120_000 },
+  );
   await frame(page, isTeen, Math.PI / 3, 0.2, { onBody: true });
   await page.waitForTimeout(400);
   await shoot(page, tag, '4-teen-downed-fade', full, small);
