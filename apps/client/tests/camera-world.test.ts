@@ -6,7 +6,7 @@ import {
   type StaticPrimitive,
   type StaticWorldData,
 } from '@fch/sim';
-import { worldColliders } from '@fch/worldgen';
+import { campPropCollider, worldColliders } from '@fch/worldgen';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PhysicsCameraCollider } from '../src/camera/camera-collider';
 import { CameraWorld, isThinPrimitive, splitThin, THIN_RADIUS } from '../src/camera/camera-world';
@@ -234,6 +234,23 @@ describe('the camera world (#277)', () => {
     expect(fixed()).toBe(full.world.colliders.len());
     full.dispose();
     predictor.dispose();
+  });
+
+  it('gets the camp props (#280): the lantern post is thin, the fire ring solid', () => {
+    const world = worldForSeed('client-terrain');
+    const { solid, thin } = splitThin(worldColliders(world));
+    const camp = world.campProps.map((p) => [p.id as string, campPropCollider(p)] as const);
+    expect(camp.map(([id]) => id)).toEqual(
+      expect.arrayContaining(['camp-prop.fire', 'camp-prop.lantern-post']),
+    );
+    for (const [id, collider] of camp) {
+      // Thin by the same rule as a trunk: what the camera may pass through (ADR 0060).
+      const into = isThinPrimitive(collider) ? thin : (solid.primitives ?? []);
+      expect(into, id).toContainEqual(collider);
+    }
+    const byId = new Map(camp);
+    expect(isThinPrimitive(byId.get('camp-prop.lantern-post')!)).toBe(true);
+    expect(isThinPrimitive(byId.get('camp-prop.fire')!)).toBe(false);
   });
 
   it('frees its Rapier world: repeated joins do not grow memory', () => {
