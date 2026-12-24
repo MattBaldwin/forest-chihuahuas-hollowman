@@ -346,13 +346,13 @@
       "url": "/assets/core/models/player-female.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 426904
+      "bytes": 427256
     },
     "models/player-male": {
       "url": "/assets/core/models/player-male.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 439308
+      "bytes": 436780
     },
     "textures/cloth-folds-detail": {
       "url": "/assets/core/textures/cloth-folds-detail.ktx2",
