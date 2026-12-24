@@ -16,6 +16,7 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshBuilder, shade } from './mesh-builder';
+import { buildOrganicShape } from './prop-shapes';
 import { CARD } from './textures';
 
 type Cover = Pick<GroundCoverDef, 'id' | 'form' | 'color' | 'colorAlt'>;
@@ -209,53 +210,76 @@ function wedge(): BufferGeometry {
   box.getCenter(centre);
   g.translate(-centre.x, -centre.y, -centre.z);
   g.scale(1 / size.x, 1 / size.y, 1 / size.z);
-  return g;
+  const flat = g.toNonIndexed();
+  flat.computeVertexNormals();
+  return flat;
 }
+
+/**
+ * Segments round a shape `across` metres wide: a tent peg needs far fewer than a wheel, and every
+ * copy of a prop in a ring is drawn at once (#259).
+ */
+const roundness = (across: number, least: number, most: number) =>
+  Math.round(least + (most - least) * Math.min(1, across / 0.4));
 
 /**
  * A placeholder model from its content primitives (boxes, cylinders, cones, spheres, wedges),
  * merged into one vertex-coloured, UV-mapped geometry (drawn with the stone material).
  */
 export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
-  const parts = shapes.map((s) => {
+  const parts = shapes.map((s, i) => {
     let g: BufferGeometry;
+    // Built to size already, so their corners, folds and thickness are not stretched.
+    let toSize = false;
     switch (s.shape) {
       case 'BOX':
-        g = s.bevel
-          ? new RoundedBoxGeometry(
-              ...s.size,
-              s.bevel < 0.1 ? 1 : 2,
-              Math.min(s.bevel, Math.min(...s.size) / 2),
-            )
-          : new BoxGeometry(1, 1, 1);
+        // Corners rounder than this show; finer ones are slats and book covers, seen as sharp.
+        toSize = s.bevel !== undefined && s.bevel >= 0.012;
+        g =
+          toSize && s.bevel
+            ? new RoundedBoxGeometry(
+                ...s.size,
+                s.bevel < 0.1 ? 1 : 2,
+                Math.min(s.bevel, Math.min(...s.size) / 2),
+              )
+            : new BoxGeometry(1, 1, 1);
         break;
       case 'CYLINDER':
-        g = new CylinderGeometry(0.5, 0.5, 1, 18);
+        g = new CylinderGeometry(0.5, 0.5, 1, roundness(Math.max(s.size[0], s.size[2]), 5, 18));
         break;
       case 'CONE':
         g = new ConeGeometry(0.5, 1, 10);
         break;
       case 'SPHERE':
-        g = new SphereGeometry(0.5, 16, 11);
+        g = new SphereGeometry(
+          0.5,
+          roundness(Math.max(...s.size), 6, 16),
+          roundness(Math.max(...s.size), 4, 11),
+        );
         break;
       case 'WEDGE':
         g = wedge();
         break;
+      default:
+        toSize = true;
+        g = buildOrganicShape(s.shape, s.size, `${i}/${s.at.join()}`);
     }
     g = g.index ? g.toNonIndexed() : g;
     const m = new Matrix4().compose(
       new Vector3(...s.at),
       new Quaternion().setFromEuler(new Euler(...(s.rotation ?? [0, 0, 0]))),
-      // A rounded box is built to size, so its corners stay round.
-      s.shape === 'BOX' && s.bevel ? new Vector3(1, 1, 1) : new Vector3(...s.size),
+      toSize ? new Vector3(1, 1, 1) : new Vector3(...s.size),
     );
     g.applyMatrix4(m);
     const c = new Color(s.color);
     const n = g.attributes.position!.count;
+    const tone = g.attributes.color?.array;
     g.setAttribute(
       'color',
       new Float32BufferAttribute(
-        new Float32Array(n * 3).map((_, i) => [c.r, c.g, c.b][i % 3] as number),
+        new Float32Array(n * 3).map(
+          (_, i) => ([c.r, c.g, c.b][i % 3] as number) * (tone ? tone[i]! : 1),
+        ),
         3,
       ),
     );
@@ -263,7 +287,6 @@ export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
   });
   const merged = mergeGeometries(parts, false);
   for (const p of parts) p.dispose();
-  merged.computeVertexNormals();
   merged.computeBoundingSphere();
   return merged;
 }

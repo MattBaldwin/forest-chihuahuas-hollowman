@@ -17,14 +17,28 @@ export const Vec3 = z.tuple([z.number(), z.number(), z.number()]);
 export type Vec3 = z.infer<typeof Vec3>;
 
 /** Primitive shapes a placeholder model is built from. */
-export const PLACEHOLDER_SHAPES = ['BOX', 'CYLINDER', 'CONE', 'SPHERE', 'WEDGE'] as const;
+export const PLACEHOLDER_SHAPES = [
+  'BOX',
+  'CYLINDER',
+  'CONE',
+  'SPHERE',
+  'WEDGE',
+  'ROCK',
+  'MOUND',
+  'CRUMPLE',
+  'CLOTH',
+  'TARP',
+  'ARC',
+] as const;
 export type PlaceholderShapeType = (typeof PLACEHOLDER_SHAPES)[number];
 
 /**
  * One primitive of a placeholder model, in the model's own space (+Y up, +Z forward, origin on
  * the ground). `size` is the bounding box (width, height, depth); `at` is its centre; `rotation`
  * is Euler XYZ in radians. A `WEDGE` is a triangular prism with its ridge along Z (a tent or a
- * roof).
+ * roof). `ROCK` is a lumpy stone; `MOUND` a ragged heap (ash, soil); `CRUMPLE` fabric fallen over
+ * something; `CLOTH` hangs in folds from its top edge, facing Z; `TARP` lies flat, held at its
+ * corners and sagging; `ARC` is a pole bent into an arch across X, `size[2]` thick.
  */
 export const PlaceholderShape = z.object({
   shape: z.enum(PLACEHOLDER_SHAPES),
@@ -43,6 +57,21 @@ export type PlaceholderShape = z.infer<typeof PlaceholderShape>;
  */
 export const Placeholder = z.array(PlaceholderShape).min(1);
 export type Placeholder = z.infer<typeof Placeholder>;
+
+/** How a posed body rests: slumped sitting on the ground, or on its back. */
+export const FIGURE_POSES = ['SITTING', 'LYING'] as const;
+
+/**
+ * A person's body in a model, drained and still: the game's own player body, posed once and drawn
+ * as part of the model. `at` is where it rests (its lowest point) and `yaw` turns it; at yaw 0 it
+ * faces +Z (a lying body's head points to +Z).
+ */
+export const Figure = z.object({
+  pose: z.enum(FIGURE_POSES),
+  at: Vec3.default([0, 0, 0]),
+  yaw: z.number().default(0),
+});
+export type Figure = z.infer<typeof Figure>;
 
 /** A static obstacle: an upright cylinder at the thing's position. */
 export const Blocker = z.object({ radius: z.number().positive(), height: z.number().positive() });

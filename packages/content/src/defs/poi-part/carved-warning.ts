@@ -16,10 +16,32 @@ export default PoiPartType.define({
   placeholder: [
     {
       shape: 'CYLINDER',
-      size: [0.4, 3.0, 0.4],
-      at: [0, 0.2, 0],
-      color: '#2a2119',
-      rotation: [1.5708, 0.3, 0],
+      size: [0.42, 2.8, 0.42],
+      at: [0, 0.17, 0],
+      color: '#4a3b2d',
+      rotation: [1.571, 0, 0.3],
     },
+    {
+      shape: 'CYLINDER',
+      size: [0.37, 0.02, 0.37],
+      at: [-0.413, 0.17, -1.345],
+      color: '#8a7355',
+      rotation: [1.571, 0, 0.3],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.37, 0.02, 0.37],
+      at: [0.413, 0.17, 1.345],
+      color: '#8a7355',
+      rotation: [1.571, 0, 0.3],
+    },
+    {
+      shape: 'CYLINDER',
+      size: [0.07, 0.572, 0.07],
+      at: [0.26, 0.525, 0.425],
+      color: '#4a3b2d',
+      rotation: [0.322, 0, -0.593],
+    },
+    { shape: 'MOUND', size: [1.1, 0.12, 2.6], at: [0, 0.02, 0], color: '#5b4a30' },
   ],
 });

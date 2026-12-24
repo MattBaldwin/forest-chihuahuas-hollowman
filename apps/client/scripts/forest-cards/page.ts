@@ -281,8 +281,14 @@ export async function bakeInPage({
     }
     for (let layer = 0; layer < 4; layer++) {
       const lit = layer / 3;
-      if (layer === 2)
-        for (const [a, b] of stems) twig(g, a, b, 5, hsl(28, 18, 17), between(-8, 8));
+      // Under most of the leaves, and only from where the leaves begin: the bare fan at the base of
+      // every cluster made each one look like a broom head up close.
+      if (layer === 1)
+        for (const [i, [a, b]] of stems.entries()) {
+          const t = i % 5 === 0 ? 0.42 : 0;
+          const from: Pt = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+          twig(g, from, b, 3.4, hsl(62, 22, 13), between(-8, 8));
+        }
       for (let i = 0; i < count / 4; i++) {
         const at = ends[Math.floor(rnd() * ends.length)]!;
         const spread = 46 - layer * 5;

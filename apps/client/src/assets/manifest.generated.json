@@ -382,7 +382,7 @@
       "url": "/assets/core/textures/forest-canopy.ktx2",
       "bundle": "core",
       "kind": "ktx2",
-      "bytes": 234844
+      "bytes": 229689
     },
     "textures/forest-floor-ash": {
       "url": "/assets/core/textures/forest-floor-ash.ktx2",

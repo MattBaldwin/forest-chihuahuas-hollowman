@@ -146,6 +146,7 @@ export class NightSky {
         uMoonColor: { value: linear(PALETTE.moonlight, 1) },
         uCloudDark: { value: SKY_COLOURS.night.cloudDark.clone() },
         uCloudLit: { value: SKY_COLOURS.night.cloudLit.clone() },
+        uFar: { value: new Color() },
         uDay: { value: 0 },
         uHaze: { value: new Color() },
         uSun: { value: new Color() },
@@ -165,6 +166,11 @@ export class NightSky {
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
+  }
+
+  /** What far-off trees fade into this frame (`HeightFog.farColor`): the painted treeline's colour. */
+  get farColor(): Color {
+    return this.material.uniforms.uFar!.value as Color;
   }
 
   /** Advance the clouds and keep the dome centred on the camera. */
@@ -242,6 +248,7 @@ uniform vec3 uMoonColor;
 uniform vec3 uCloudDark;
 uniform vec3 uCloudLit;
 uniform vec3 uTwilight;
+uniform vec3 uFar;
 uniform float uDay;
 uniform vec3 uHaze;
 uniform vec3 uSun;
@@ -330,7 +337,7 @@ void main() {
     + 0.012 * noise( vec2( a * 170.0, 3.0 ) );
   float trees = 1.0 - smoothstep( top - 0.006, top + 0.004, d.y );
   vec3 far = ( uHaze + uSun * sun ) * mix( 0.8, 0.98, smoothstep( top, 0.0, d.y ) );
-  col = mix( col, mix( uHorizon + twilight * 0.12, far, uDay ), trees );
+  col = mix( col, mix( uFar + twilight * 0.12, far, uDay ), trees );
 
   gl_FragColor = vec4( col, 1.0 );
 }`;

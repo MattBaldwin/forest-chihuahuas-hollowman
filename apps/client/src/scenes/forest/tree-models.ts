@@ -156,7 +156,7 @@ class TreeGrower {
       const y = from + ((to - from) * i) / n;
       path.push(v3(0, y, 0).add(jitter(this.rng, 0.008)));
       // Narrow at the bottom, so from below it hides behind the lowest leaves.
-      const open = smooth(i / n / 0.5);
+      const open = smooth(i / n / 0.65);
       radii.push(i === 0 || i === n ? 0.002 : radius(y) * open * this.rng.float(0.9, 1.1));
     }
     const tint = foliageTint(this.s.colors.foliage ?? '#2c451f');
@@ -192,7 +192,15 @@ class TreeGrower {
   }
 
   /** A limb from `from`, passing through `to` and running on a little, curving up as it goes. */
-  limb(from: Vector3, to: Vector3, r: number, sides: number, n: number, tip = 0.14): Vector3[] {
+  limb(
+    from: Vector3,
+    to: Vector3,
+    r: number,
+    sides: number,
+    n: number,
+    tip = 0.14,
+    bark: Color | ((t: number) => Color) = this.bark,
+  ): Vector3[] {
     const { rng } = this;
     const run = to.clone().sub(from);
     const len = run.length();
@@ -209,7 +217,7 @@ class TreeGrower {
       path.push(p);
       radii.push(r * (tip + (1 - tip) * Math.pow(1 - t, 0.9)));
     }
-    this.b.tube(path, radii, sides, this.bark);
+    this.b.tube(path, radii, sides, bark);
     return path;
   }
 }
@@ -276,12 +284,13 @@ function hardwood(g: TreeGrower): void {
     }
   };
 
+  const shaded = g.bark.clone().multiplyScalar(0.28);
   const ends = s.perches.map((p) => v3(p.at[0], p.at[1], p.at[2]));
   const extra = near ? limbs + 3 : Math.max(2, limbs - 2);
   const turn = rng.float(0, TAU);
   for (let i = 0; i < extra; i++) {
     const y = base + (1 - base) * (0.16 + (0.74 * (i + 0.5)) / extra);
-    const r = envelope(s, y) * rng.float(0.62, 0.86);
+    const r = envelope(s, y) * (withered ? rng.float(0.62, 0.86) : rng.float(0.5, 0.7));
     const th = turn + i * GOLDEN;
     ends.push(v3(Math.cos(th) * r, y, Math.sin(th) * r));
   }
@@ -291,7 +300,11 @@ function hardwood(g: TreeGrower): void {
     const y0 = Math.max(base * 0.85, Math.min(top - 0.04, end.y - 0.04 - reach * drop));
     const from = onTrunk(path, y0);
     const thick = r0 * (0.24 + 0.3 * (1 - y0)) * (0.7 + reach / Math.max(0.05, width) / 3);
-    const main = g.limb(from, end, thick, near ? 6 : 3, near ? 6 : 3);
+    // In leaf, wood darkens as it runs into the crown: lit bare branches read as brooms.
+    const wood = withered
+      ? g.bark
+      : (t: number) => g.bark.clone().multiplyScalar(1 - 0.72 * smooth(t * 2));
+    const main = g.limb(from, end, thick, near ? 6 : 3, near ? 6 : 3, 0.14, wood);
     const count = near ? (withered ? 6 : 5) : withered ? 3 : 0;
     for (let k = 0; k < count; k++) {
       const { p, d } = along(main, 0.35 + (0.6 * (k + rng.next())) / count);
@@ -304,15 +317,24 @@ function hardwood(g: TreeGrower): void {
         .addScaledVector(outward, 0.25)
         .add(v3(0, 0.35, 0))
         .normalize();
-      const len = (0.07 + reach * 0.32) * rng.float(0.75, 1.25);
+      const len = (withered ? 0.07 + reach * 0.32 : 0.045 + reach * 0.2) * rng.float(0.75, 1.25);
       const sub = near
-        ? g.limb(p, p.clone().addScaledVector(dir, len), thick * 0.34, 4, 3, 0.2)
+        ? g.limb(
+            p,
+            p.clone().addScaledVector(dir, len),
+            thick * 0.34,
+            4,
+            3,
+            0.2,
+            withered ? g.bark : shaded,
+          )
         : [p, p.clone().addScaledVector(dir, len)];
       if (withered) {
         twigs(along(sub, 0.55).p, dir, 0.85);
         twigs(sub[sub.length - 1]!, dir);
       } else {
-        const end = sub[sub.length - 1]!;
+        // The cluster sits over its twig, not beyond it, so no bare fan of twigs shows.
+        const end = along(sub, 0.6).p;
         leaves(end, dir, 1, normal(end).normalize());
       }
     }
@@ -326,7 +348,7 @@ function hardwood(g: TreeGrower): void {
   }
   // The closed outer canopy: clusters over the whole crown, so the sky shows only in gaps.
   // Only near trees have a heart: from afar it would show as a dark facet between fewer leaves.
-  if (near) g.core(base + (1 - base) * 0.34, top + (1 - top) * 0.2, (y) => envelope(s, y) * 0.36);
+  if (near) g.core(base + (1 - base) * 0.52, top + (1 - top) * 0.2, (y) => envelope(s, y) * 0.3);
   const shell = near ? 110 : 46;
   for (let i = 0; i < shell; i++) {
     const t = (i + 0.5) / shell;

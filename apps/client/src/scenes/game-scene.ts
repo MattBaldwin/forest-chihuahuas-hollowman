@@ -28,6 +28,7 @@ import { FlashlightHold } from '../characters/flashlight-hold';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
+import { bakeFigure } from '../characters/still-figure';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
@@ -577,6 +578,7 @@ export function createGameScene({
         loadPlayerRigs(assets, { lowDetail: quality.level === 'LOW' }),
       ]);
       rigs = loadedRigs;
+      scenery.addFigures((figure) => bakeFigure(loadedRigs, HOLLOWED_STAND_IN, figure));
       gameLoadMark('assets');
 
       lantern.scene.scale.setScalar(0.12);

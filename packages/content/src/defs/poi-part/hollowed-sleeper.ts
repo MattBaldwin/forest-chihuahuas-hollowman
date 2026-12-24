@@ -8,26 +8,11 @@ export default PoiPartType.define({
   slot: 'OCCUPANT',
   distance: [0.25, 0.55],
   placeholder: [
-    {
-      shape: 'CYLINDER',
-      size: [0.6, 1.9, 0.6],
-      at: [0, 0.3, 0],
-      color: '#46658a',
-      rotation: [1.5708, 0, 0],
-    },
-    {
-      shape: 'SPHERE',
-      size: [0.25, 0.26, 0.25],
-      at: [0, 0.32, 1.05],
-      color: '#a89a88',
-    },
-    {
-      shape: 'SPHERE',
-      size: [0.36, 0.14, 0.36],
-      at: [0, 0.58, 0.25],
-      color: '#050505',
-    },
+    { shape: 'CRUMPLE', size: [1.05, 0.62, 1.75], at: [0, 0.2, -0.38], color: '#465a46' },
+    { shape: 'CRUMPLE', size: [0.86, 0.16, 1.0], at: [0, 0.06, 0.5], color: '#3a4a3b' },
+    { shape: 'CRUMPLE', size: [0.4, 0.16, 0.34], at: [-0.02, 0.07, 0.92], color: '#6e6a5a' },
   ],
+  figure: { pose: 'LYING', at: [0, 0.06, 0] },
   hooks: [
     {
       tag: 'sleeper-sits-up',

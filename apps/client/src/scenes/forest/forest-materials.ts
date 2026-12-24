@@ -85,14 +85,45 @@ const EDGE_COVERAGE = ShaderChunk.alphatest_fragment.replace(
   'clamp( ( diffuseColor.a - alphaTest ) / max( fwidth( diffuseColor.a ), 1e-3 ) + 0.5, 0.0, 1.0 )',
 );
 
-/** Leaves: light wraps round the crown, and sun behind a leaf glows through it. */
-const LEAF_LIGHT = ShaderChunk.lights_lambert_pars_fragment.replace(
-  'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
-  /* glsl */ `float dotNL = saturate( ( dot( geometryNormal, directLight.direction ) + 0.35 ) / 1.35 );
+/**
+ * The strongest light a lamp throws on leaves. The beam falls off with distance from thousands of
+ * units at arm's length to about ninety at 8 m; a fern beside the player burnt out to white. Leaves
+ * near a lamp approach this instead, all channels alike, so they keep their hue.
+ */
+export const LAMP_LIMIT = 18;
+/** Extra saturation of lamp-lit leaves at night, against the night grade's muting. */
+export const LAMP_RICHNESS = 1.45;
+
+/**
+ * Leaves: light wraps round the crown, and sun behind a leaf glows through it. The moon and the sky
+ * at night show leaves nearly grey (`fchMoonlit`, set with the leaf's colour), as eyes see in the
+ * dark; a flashlight or the fire shows their own green. Darkening the leaf itself would turn it
+ * white in the beam. The moon is the one directional light, so its direction tells it apart.
+ */
+const LEAF_LIGHT = `vec3 fchMoonlit = vec3( 0.0 );
+${ShaderChunk.lights_lambert_pars_fragment
+  .replace(
+    'reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );',
+    'reflectedLight.indirectDiffuse += irradiance * BRDF_Lambert( fchMoonlit );',
+  )
+  .replaceAll(
+    'directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );',
+    'directDiffuse += irradiance * BRDF_Lambert( fchLeaf );',
+  )
+  .replace(
+    'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
+    /* glsl */ `vec3 fchLeaf = material.diffuseColor / ( 1.0 + max( directLight.color.r,
+		max( directLight.color.g, directLight.color.b ) ) / ${LAMP_LIMIT.toFixed(1)} );
+	fchLeaf = max( mix( vec3( dot( fchLeaf, vec3( 0.3, 0.6, 0.1 ) ) ), fchLeaf,
+		mix( ${LAMP_RICHNESS.toFixed(2)}, 1.0, fchDay ) ), 0.0 );
+	#if NUM_DIR_LIGHTS > 0
+		if ( directLight.direction == directionalLights[ 0 ].direction ) fchLeaf = fchMoonlit;
+	#endif
+	float dotNL = saturate( ( dot( geometryNormal, directLight.direction ) + 0.35 ) / 1.35 );
 	float fchThrough = pow( saturate( dot( - geometryViewDir, directLight.direction ) ), 4.0 );
-	reflectedLight.directDiffuse += directLight.color * BRDF_Lambert( material.diffuseColor )
+	reflectedLight.directDiffuse += directLight.color * BRDF_Lambert( fchLeaf )
 		* mix( vec3( 0.8 ), vec3( 0.95, 1.2, 0.4 ), fchDay ) * ( 0.16 + 1.1 * fchThrough );`,
-);
+  )}`;
 
 function patch(
   material: Material,
@@ -137,11 +168,11 @@ function leafMaterial(
         '#include <common>',
         '#include <common>\nuniform vec2 fchCard;\nuniform float fchDay;',
       )
-      // Moonlight takes the colour out of leaves.
+      // Moonlight takes the colour out of leaves (see LEAF_LIGHT).
       .replace(
         '#include <color_fragment>',
         `diffuseColor.rgb *= clamp( vColor.rgb, 0.0, 1.0 );
-        diffuseColor.rgb = mix(
+        fchMoonlit = mix(
           dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) ) * vec3( 0.85, 1.05, 1.0 ),
           diffuseColor.rgb, 0.3 + 0.7 * fchDay );`,
       )
@@ -313,8 +344,8 @@ export function createForestFloor(maps: ForestMaps, simple = false): MeshLambert
         fchWeights /= max( fchWeights.x + fchWeights.y + fchWeights.z, 1e-4 );
         // The living floor: moss and small leaves, greener than the autumn scan.
         fchA *= vec3( 0.7, 1.0, 0.5 );
-        // Late summer: this year's fallen leaves are few, last year's have lost their orange.
-        fchB *= vec3( 0.8, 0.94, 0.95 );
+        // Late summer: this year's fallen leaves are few, last year's are olive and soil.
+        fchB *= vec3( 0.68, 0.9, 0.72 );
         vec3 fchCol = fchA * fchWeights.x + fchB * fchWeights.y + fchC * fchWeights.z;
         // Bare ground keeps the scan's detail under the terrain's own colour.
         float fchDetail = 0.45 + 1.5 * sqrt( dot( fchCol, fchL ) );

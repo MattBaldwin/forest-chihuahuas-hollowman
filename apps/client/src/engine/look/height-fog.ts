@@ -4,6 +4,7 @@ import {
   DataTexture,
   FogExp2,
   type Material,
+  MathUtils,
   type Object3D,
   type Scene,
   RGFormat,
@@ -96,6 +97,24 @@ export class HeightFog {
     u.hfShade.value = day.shade;
     const { r, g, b } = kelvinToRgb(look.fire.kelvin);
     u.hfFireColor.value.setRGB(r, g, b).multiplyScalar(f.brightness * 1.6);
+  }
+
+  /**
+   * The colour that far-off things fade into for a viewer at `camera`: the fog, with the share of
+   * the fire's amber the shader gives fog seen from near the fire. The painted treeline uses it, so
+   * no gap between the last real trees shows a different colour (#259).
+   */
+  farColor(camera: Vector3, out: Color): Color {
+    const u = this.uniforms;
+    const near =
+      1 -
+      MathUtils.smoothstep(
+        Math.hypot(camera.x - u.hfFirePos.value.x, camera.z - u.hfFirePos.value.z),
+        u.hfFireRadius.value * 0.35,
+        u.hfFireRadius.value,
+      );
+    const amber = Math.min(1, CAMERA_AMBER * near * u.hfFireTint.value);
+    return out.copy(this.fog.color).lerp(u.hfFireColor.value, amber);
   }
 
   /** Darken daylight under closed canopy by this map (null = open sky everywhere). */
@@ -198,6 +217,9 @@ const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>
   }
 #endif`;
 
+/** How much of the fire's amber in the fog depends on where the camera stands, not the fogged point. */
+const CAMERA_AMBER = 0.2;
+
 /* Analytic exponential height fog along the view ray, then an amber tint
    weighted towards the far end of the ray inside the fire radius. */
 const HF_FRAGMENT = /* glsl */ `#ifdef USE_FOG
@@ -214,7 +236,7 @@ const HF_FRAGMENT = /* glsl */ `#ifdef USE_FOG
   #endif
   // Mostly where the fogged point is, a little where the camera stands: fog around the fire
   // glows amber while the treeline beyond stays cold even when you look from the camp.
-  float hfAmber = ( 0.8 * hfFireWeight( vHfWorld ) + 0.2 * hfFireWeight( cameraPosition ) ) * hfFireTint;
+  float hfAmber = ( ${(1 - CAMERA_AMBER).toFixed(2)} * hfFireWeight( vHfWorld ) + ${CAMERA_AMBER.toFixed(2)} * hfFireWeight( cameraPosition ) ) * hfFireTint;
   vec3 hfColor = mix( fogColor, hfFireColor, clamp( hfAmber, 0.0, 1.0 ) );
   gl_FragColor.rgb = mix( gl_FragColor.rgb, hfColor, clamp( fogFactor, 0.0, 1.0 ) );
   // Day: clear air. Distance pales by depth, warmer towards the sun, and the dark places stay

@@ -22,10 +22,21 @@ export default PoiPartType.define({
   distance: [0.6, 1.0],
   placeholder: [
     {
-      shape: 'CYLINDER',
-      size: [0.25, 0.18, 0.25],
-      at: [0, 0.09, 0],
-      color: '#55504a',
+      shape: 'BOX',
+      size: [0.14, 0.045, 0.1],
+      at: [0, 0.035, 0],
+      color: '#7d6a45',
+      rotation: [0.1, 0.4, 0],
+      bevel: 0.012,
     },
+    {
+      shape: 'BOX',
+      size: [0.145, 0.014, 0.104],
+      at: [-0.03, 0.075, -0.05],
+      color: '#8d7a52',
+      rotation: [-0.7, 0.4, 0],
+      bevel: 0.006,
+    },
+    { shape: 'MOUND', size: [0.5, 0.05, 0.45], at: [0, 0.01, 0], color: '#5b4a30' },
   ],
 });

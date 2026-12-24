@@ -9,16 +9,19 @@ export default PoiPartType.define({
   text: 'KEEP THE FIRE LIT. The light holds them back. Do not let it go out. DO NOT LET IT GO OUT.',
   placeholder: [
     {
-      shape: 'BOX',
-      size: [0.12, 1.4, 0.12],
-      at: [0, 0.7, 0],
-      color: '#5f4d3b',
+      shape: 'CYLINDER',
+      size: [0.13, 1.52, 0.13],
+      at: [0.005, 0.66, 0.0],
+      color: '#5b4a39',
+      rotation: [0.0, 0, 0.02],
     },
     {
-      shape: 'BOX',
-      size: [0.22, 0.3, 0.01],
-      at: [0, 1.15, 0.07],
-      color: '#8a826e',
+      shape: 'CLOTH',
+      size: [0.21, 0.29, 0.03],
+      at: [0, 1.12, 0.08],
+      color: '#b0a68c',
+      rotation: [0, 0, 0.06],
     },
+    { shape: 'SPHERE', size: [0.018, 0.018, 0.012], at: [0, 1.25, 0.1], color: '#2a2a26' },
   ],
 });
