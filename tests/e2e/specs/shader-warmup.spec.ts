@@ -1,3 +1,4 @@
+import { MAX_PLAYERS } from '@fch/protocol';
 import { expect, test, type Page } from '@playwright/test';
 import { dumpDiagnostics, resetDiagnostics } from '../support/diagnostics';
 import { openPlayer } from '../support/players';
@@ -25,11 +26,12 @@ const programs = (page: Page) =>
  * #157: the game compiles its shaders behind the loading screen, so play never stalls on a
  * compile. After loading, the shader program count must not grow during the first 10 s of play:
  * walking and sprinting (the forest's LOD layers and impostors swap in), aiming (camera zoom) and
- * turning.
+ * turning. With the full crowd of scripted players (`?bots=`, #261: none unless asked), so their
+ * figures and flashlight beams are covered too.
  */
 test('no shader compiles during the first 10 s of play', async ({ browser }) => {
   test.setTimeout(120_000);
-  const page = await openPlayer(browser, 'Warm');
+  const page = await openPlayer(browser, 'Warm', `/?bots=${MAX_PLAYERS - 1}`);
   opened.push(page);
   // CI renders on SwiftShader, where the game skips the warm-up; this test checks the warm-up.
   await page.evaluate(() => Object.assign(window, { __FCH_FORCE_WARMUP__: true }));

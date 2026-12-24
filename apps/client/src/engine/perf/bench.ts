@@ -19,7 +19,9 @@ import { watchLoadTasks } from './load-tasks';
 import type { FrameSample, PerfMonitor } from './perf-monitor';
 import { sceneDirector, type DirectorContext, type SceneDirector } from './scene-director';
 
-export type BenchMode = 'path' | 'views';
+import { benchModeFromSearch, type BenchMode } from './bench-url';
+
+export { benchModeFromSearch, type BenchMode };
 
 /** Chihuahuas per player (bible: up to 4 per party; 10 players → 40). */
 export const CHIHUAHUAS_PER_PLAYER = 4;
@@ -34,14 +36,6 @@ export interface BenchState {
   mode: BenchMode;
   result: BenchResult | null;
   error?: string;
-}
-
-/** `?bench=` value → mode, or null when not benchmarking. */
-export function benchModeFromSearch(search: string): BenchMode | null {
-  const v = new URLSearchParams(search).get('bench');
-  if (v === '1' || v === 'path' || v === 'true') return 'path';
-  if (v === 'views') return 'views';
-  return null;
 }
 
 /** A chihuahua stand-in merged to a few draw calls, like a skinned model would be. */

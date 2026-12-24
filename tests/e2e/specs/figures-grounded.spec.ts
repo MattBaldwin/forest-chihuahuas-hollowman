@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { MAX_PLAYERS } from '@fch/protocol';
 import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
 import { acceptContentWarning } from '../support/players';
 
@@ -13,6 +14,8 @@ import { acceptContentWarning } from '../support/players';
  * the limit, so a runner who never comes down to the ground fails as before. Poses without a
  * gait cycle (idle, crouch) are planted in every frame. The mode is the one the figure was drawn
  * with, so a figure still drawn mid-fall does not count as walking.
+ *
+ * #261: single player has no bots unless asked, so this asks for the full crowd (`?bots=`).
  */
 
 interface Figure {
@@ -35,7 +38,7 @@ test('single player: every grounded figure, crouching too, stands on the ground'
   page.on('pageerror', (error) => {
     throw new Error(`uncaught page error: ${error.message}`);
   });
-  await page.goto('/');
+  await page.goto(`/?bots=${MAX_PLAYERS - 1}`);
   await acceptContentWarning(page);
   await page.getByTestId('menu-single-player').click();
   await expect(page.getByTestId('game-hud')).toBeVisible();
