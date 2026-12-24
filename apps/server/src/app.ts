@@ -8,6 +8,7 @@ import { gameEndpoints } from './games-api';
 import { healthInfo, serverVersion } from './health';
 import type { Logger } from './logger';
 import { corsHeadersFor, isOriginAllowed } from './origins';
+import { voiceFactory } from './hollowman/voice-factory';
 import { GameRoom } from './rooms/game-room';
 import { worldgenPool } from './worldgen/pool';
 
@@ -57,6 +58,14 @@ export function createGameServer(config: ServerConfig, logger: Logger): GameServ
       ? simLog.warn(report, 'room tick over budget')
       : simLog.info(report, 'room tick time');
   GameRoom.createdReporter = (report) => simLog.info(report, 'room created');
+  // The Hollowman's chat lines (#230): which voice, and why a line fell back (never chat text).
+  const hollowLog = logger.child({ component: 'hollowman' });
+  const { voice, model, effort, maxCallsPerRoom, arc } = config.hollowman;
+  hollowLog.info({ voice, model, effort, maxCallsPerRoom, arc }, 'hollowman voice');
+  GameRoom.voiceFor = voiceFactory(config.hollowman, (event) =>
+    hollowLog.debug(event, 'hollowman line'),
+  );
+  GameRoom.infiltratorArcId = config.hollowman.arc;
   // Colyseus defaults to `Access-Control-Allow-Origin: *`; only echo allowed origins instead.
   delete (matchMaker.controller.DEFAULT_CORS_HEADERS as Record<string, string>)[
     'Access-Control-Allow-Origin'

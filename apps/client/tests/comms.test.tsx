@@ -283,6 +283,24 @@ describe('comms UI', () => {
     expect(input).toContain('enterKeyHint="send"');
   });
 
+  it('draws the Hollowman tells only on lines the server styled (#230)', () => {
+    applyCommsEvents(
+      [
+        chat(1, 'anyone got wood', 'x1'),
+        { ...chat(2, 'you woke me', 'x1'), style: { name: 'FLICKER', text: 'GLITCH' } } as SimEvent,
+      ],
+      0,
+    );
+    const messages = commsStore.getState().messages;
+    expect(messages[0]).not.toHaveProperty('style');
+    expect(messages[1]?.style).toEqual({ name: 'FLICKER', text: 'GLITCH' });
+    const html = renderToStaticMarkup(<ChatLog messages={messages} me="p2" className="log" />);
+    expect(html.match(/data-name-effect="FLICKER"/g)).toHaveLength(1);
+    expect(html.match(/data-text-effect="GLITCH"/g)).toHaveLength(1);
+    // A plain line has no effect attributes at all: it looks exactly like a player's.
+    expect(html.split('<li')[1]).not.toContain('effect');
+  });
+
   it('shows chat and pings in multiplayer only', () => {
     expect(commsVisible('MULTIPLAYER')).toBe(true);
     expect(commsVisible('SINGLE_PLAYER')).toBe(false);

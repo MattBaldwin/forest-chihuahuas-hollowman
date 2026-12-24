@@ -328,6 +328,22 @@ even at night and in fog, for 20–30 s. The server enforces every limit: a few 
 a row, then one every 2 s (chat) or 1.5 s (pings); at most 3 live pings per player, the oldest
 replaced; pings only within 120 m. Ping types are content (`packages/content/src/defs/ping-type`).
 
+**The Hollowman in chat** (multiplayer only; ADR 0052). Partway through a game, someone with an
+ordinary player name starts chatting. At first he sounds like one more player, reacting to what
+you say; over the nights he gets stranger, until his name flickers, his text frays, and he tells
+you that you woke him and that he is getting out of the game to find you. He is not in the player
+list. The host's lobby setting **The Hollowman listens** (on by default) turns him on or off for
+the game; while it is on, recent in-game chat (display names and text, nothing else) is sent to an
+AI service, the Claude API, to write his replies, and the lobby says so. He goes silent for the
+rest of the game if a player shows real distress ("I'm actually scared, stop"). The server needs
+`ANTHROPIC_API_KEY` in its environment for generated replies (`.env.example` lists the
+`HOLLOWMAN_*` settings, including the model, `claude-haiku-5-5` by default, and a per-room cap on
+model calls). Without a key the game works the same and he speaks his scripted fallback lines.
+His stages, tells, names and lines are content (`packages/content/src/defs/infiltrator-*`).
+`pnpm --filter @fch/server hollowman:sample` prints a scripted session's transcript using the
+fallback lines and a stand-in for the API; `-- --live` calls the real API and grades the
+transcripts, which costs money, so run it only with the owner's approval.
+
 **Dropped connections.** If your connection drops, the game shows _Reconnecting…_ and retries on
 its own (backoff up to every 5 s). The server keeps your character, idle, for 3 minutes
 (`RECONNECT_WINDOW_MS`); other players see it stand still. Reloading the tab also takes your seat

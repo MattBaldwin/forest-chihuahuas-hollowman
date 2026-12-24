@@ -12,7 +12,36 @@ export interface ServerConfig {
   logLevel: LogLevel;
   /** How long to wait for rooms to close on SIGTERM before exiting anyway. */
   shutdownTimeoutMs: number;
+  /** The Hollowman's generated chat lines (#230). */
+  hollowman: HollowmanConfig;
 }
+
+/** How the Hollowman's chat lines are written (#230; ADR 0052). */
+export interface HollowmanConfig {
+  /**
+   * `MODEL`: the Claude API writes them (needs `apiKey`), with fallback lines when it fails.
+   * `FALLBACK`: content fallback lines only (the default with no key). `MOCK`: a scripted
+   * stand-in for the API, for end-to-end tests (never a real call).
+   */
+  voice: 'MODEL' | 'FALLBACK' | 'MOCK';
+  /** `ANTHROPIC_API_KEY`, from the environment only. Never logged. */
+  apiKey: string | null;
+  /** The model ID (owner decision: Claude Haiku 5.5). One value to change it. */
+  model: string;
+  effort: HollowmanEffort;
+  /** A model call that takes longer is abandoned for a fallback line. */
+  timeoutMs: number;
+  /** Cost guard: model calls per room, at most; after that, fallback lines. */
+  maxCallsPerRoom: number;
+  /** An `infiltrator-arc` content id, or null for the content's default arc. */
+  arc: string | null;
+}
+
+export const HOLLOWMAN_EFFORTS = ['low', 'medium', 'high'] as const;
+export type HollowmanEffort = (typeof HOLLOWMAN_EFFORTS)[number];
+
+/** The model the owner chose for his lines (#230): cheap and quick enough to read as typing. */
+export const DEFAULT_HOLLOWMAN_MODEL = 'claude-haiku-5-5';
 
 const DEFAULT_ORIGINS = 'http://localhost:5173,http://localhost:4173';
 
@@ -22,7 +51,48 @@ const EnvSchema = z.object({
   ALLOWED_ORIGINS: z.string().default(DEFAULT_ORIGINS),
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(0).default(10_000),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  HOLLOWMAN_VOICE: z.enum(['auto', 'model', 'fallback', 'mock']).default('auto'),
+  HOLLOWMAN_MODEL: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9.-]*$/)
+    .default(DEFAULT_HOLLOWMAN_MODEL),
+  HOLLOWMAN_EFFORT: z.enum(HOLLOWMAN_EFFORTS).default('low'),
+  HOLLOWMAN_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(4000),
+  HOLLOWMAN_MAX_CALLS_PER_ROOM: z.coerce.number().int().min(0).max(1000).default(40),
+  HOLLOWMAN_ARC: z
+    .string()
+    .regex(/^infiltrator-arc\.[a-z0-9-]+$/)
+    .optional(),
 });
+
+/**
+ * `auto` (the default): the model when a key is set, fallback lines when not. `model` without a
+ * key is a configuration error rather than a silent downgrade.
+ */
+function hollowmanConfig(e: z.infer<typeof EnvSchema>): HollowmanConfig {
+  const apiKey = e.ANTHROPIC_API_KEY ?? null;
+  if (e.HOLLOWMAN_VOICE === 'model' && !apiKey) {
+    throw new ConfigError(
+      'Invalid server configuration: HOLLOWMAN_VOICE=model needs ANTHROPIC_API_KEY',
+    );
+  }
+  const voice =
+    e.HOLLOWMAN_VOICE === 'mock'
+      ? 'MOCK'
+      : e.HOLLOWMAN_VOICE === 'fallback' || !apiKey
+        ? 'FALLBACK'
+        : 'MODEL';
+  return {
+    voice,
+    apiKey: voice === 'MODEL' ? apiKey : null,
+    model: e.HOLLOWMAN_MODEL,
+    effort: e.HOLLOWMAN_EFFORT,
+    timeoutMs: e.HOLLOWMAN_TIMEOUT_MS,
+    maxCallsPerRoom: e.HOLLOWMAN_MAX_CALLS_PER_ROOM,
+    arc: e.HOLLOWMAN_ARC ?? null,
+  };
+}
 
 export class ConfigError extends Error {
   override readonly name = 'ConfigError';
@@ -49,5 +119,6 @@ export function loadConfig(
       .filter(Boolean),
     logLevel: e.LOG_LEVEL,
     shutdownTimeoutMs: e.SHUTDOWN_TIMEOUT_MS,
+    hollowman: hollowmanConfig(e),
   };
 }

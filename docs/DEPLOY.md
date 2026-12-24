@@ -270,6 +270,13 @@ docker compose up -d server
 
 `NODE_ENV`, `PORT`, `HOST`, `GIT_SHA` and `ALLOWED_ORIGINS` are fixed by the compose file, so they can't be wrong.
 
+**The Hollowman's generated chat lines (#230, an owner step).** To let the Claude API write his
+replies, add `ANTHROPIC_API_KEY=<key>` to `/opt/hollowman/.env` on the server (type it there; never
+paste it into a chat, an issue, a PR or a commit), then `docker compose up -d server`. The server
+log's `hollowman voice` line then says `"voice":"MODEL"`. Without the key he uses his scripted
+fallback lines. The `HOLLOWMAN_*` settings (model, call cap per game) are optional; see
+`infra/compose/.env.prod.example`.
+
 ## 9. Watching CPU burst credits
 
 Lightsail instances have **burstable** CPUs: each plan can run at a baseline level indefinitely and bank credits while below it, then spend them to go above it. When the credits run out, the CPU is held to the baseline, and the game server's 20 Hz tick can start to stutter (rubber-banding, late snapshots) during busy games.

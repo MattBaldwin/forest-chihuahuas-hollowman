@@ -104,7 +104,10 @@ export class MeshBuilder {
       const r1 = rings[i + 1] as number[];
       for (let s = 0; s < sides; s++) {
         const s1 = s + 1;
-        this.quad(r0[s] as number, r0[s1] as number, r1[s1] as number, r1[s] as number);
+        // Counter-clockwise seen from outside, so faces (and the smooth normals computed from
+        // them) point away from the axis (#212: they pointed inwards, so the camera saw the
+        // far wall's inside, lit as if facing it: trunks read as flat dark slabs).
+        this.quad(r0[s] as number, r1[s] as number, r1[s1] as number, r0[s1] as number);
       }
     }
     const last = rings[n - 1] as number[];
@@ -117,7 +120,7 @@ export class MeshBuilder {
         uRepeat / 2,
         (along + lastR) * vRate,
       );
-      for (let s = 0; s < sides; s++) this.tri(last[s] as number, last[s + 1] as number, tip);
+      for (let s = 0; s < sides; s++) this.tri(last[s] as number, tip, last[s + 1] as number);
     }
   }
 
