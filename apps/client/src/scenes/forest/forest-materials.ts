@@ -150,7 +150,7 @@ ${ShaderChunk.lights_lambert_pars_fragment
  * that half of every fallen leaf went black beside a cream one, and the litter read as noise.
  * The moon and sun (the one directional light) are left alone.
  */
-export const SURFACE_LAMP = { ground: 30, bark: 12, wrap: 0.45 } as const;
+export const SURFACE_LAMP = { ground: 30, bark: 12, props: 8, wrap: 0.45 } as const;
 
 const surfaceLight = (limit: number) =>
   ShaderChunk.lights_lambert_pars_fragment
@@ -168,6 +168,30 @@ const surfaceLight = (limit: number) =>
 	#endif`,
     )
     .replace('dotNL * directLight.color', 'dotNL * fchLevel * directLight.color');
+
+/**
+ * The same ceiling for campsite props, which are shaded as standard materials: a mirror or a cooler
+ * lid at arm's length burnt out to white and hazed the whole picture.
+ */
+const PROP_LIGHT = (() => {
+  const chunk = ShaderChunk.lights_physical_pars_fragment;
+  const at = chunk.indexOf('void RE_Direct_Physical( const in IncidentLight directLight,');
+  if (at < 0) throw new Error('site-weathered: direct light hook not found');
+  const body = chunk.indexOf('{', at) + 1;
+  return (
+    chunk.slice(0, at) +
+    chunk.slice(at, body).replace('IncidentLight directLight', 'IncidentLight fchLight') +
+    /* glsl */ `
+	IncidentLight directLight = fchLight;
+	float fchLevel = 1.0 / ( 1.0 + max( fchLight.color.r,
+		max( fchLight.color.g, fchLight.color.b ) ) / ${SURFACE_LAMP.props.toFixed(1)} );
+	#if NUM_DIR_LIGHTS > 0
+		if ( fchLight.direction == directionalLights[ 0 ].direction ) fchLevel = 1.0;
+	#endif
+	directLight.color *= fchLevel;` +
+    chunk.slice(body)
+  );
+})();
 
 function patch(
   material: Material,
@@ -294,12 +318,14 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
   if (maps) {
     weathered.map = maps.ash.map;
     patch(weathered, 'fch-weathered', (shader) => {
-      // Only the scan's light and dark: it streaks and stains the prop's own colour.
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        `float fchGrime = dot( texture2D( map, vMapUv ).rgb, vec3( 0.3, 0.6, 0.1 ) );
+      // Of the scan, only its light and dark: it streaks and stains the prop's own colour.
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <lights_physical_pars_fragment>', PROP_LIGHT)
+        .replace(
+          '#include <map_fragment>',
+          `float fchGrime = dot( texture2D( map, vMapUv ).rgb, vec3( 0.3, 0.6, 0.1 ) );
         diffuseColor.rgb *= 0.68 + 0.5 * smoothstep( 0.02, 0.42, fchGrime );`,
-      );
+        );
     });
   }
   const leaves = {

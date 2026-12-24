@@ -88,6 +88,35 @@ describe('bark and ground under a lamp (#259)', () => {
   });
 });
 
+describe('campsite props under a lamp (#259)', () => {
+  it('level off near a lamp once their texture has loaded, and never for the moon or sun', () => {
+    const texture = new Texture();
+    const pair = { map: texture, normalMap: texture };
+    const { weathered } = createForestMaterials({
+      canopy: texture,
+      needles: texture,
+      undergrowth: texture,
+      bark: pair,
+      moss: pair,
+      litter: pair,
+      ash: pair,
+    } as unknown as ForestMaps);
+    const shader = { ...ShaderLib.standard, uniforms: {} };
+    weathered.onBeforeCompile(shader as never, null as never);
+    const glsl = shader.fragmentShader;
+    expect(glsl).toContain('fchGrime');
+    expect(glsl).toContain(`/ ${SURFACE_LAMP.props.toFixed(1)} );`);
+    expect(glsl).toContain('directLight.color *= fchLevel;');
+    expect(glsl).toContain(
+      'if ( fchLight.direction == directionalLights[ 0 ].direction ) fchLevel = 1.0;',
+    );
+    // The levelled light is what three's own shading then uses.
+    expect(glsl.indexOf('directLight.color *= fchLevel;')).toBeLessThan(
+      glsl.indexOf('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );'),
+    );
+  });
+});
+
 describe('the painted treeline (#259)', () => {
   it('takes the fire’s amber as real fogged trees do when the viewer stands by the fire', () => {
     const fog = new HeightFog(new Scene());
