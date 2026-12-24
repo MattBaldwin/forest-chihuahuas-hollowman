@@ -70,12 +70,32 @@ function variety(log: Log) {
   };
 }
 
+/**
+ * How a log is drawn: its model variant (aspect × shape, as `buildLogModel(aspect, shape)`),
+ * its world matrix, and its per-instance moss amount and bark tint.
+ */
+export function logInstance(log: Log): {
+  variant: number;
+  matrix: Matrix4;
+  moss: number;
+  tint: number;
+} {
+  const v = variety(log);
+  const aspect = aspectIndex(log.length, log.radius);
+  return {
+    variant: aspect * LOG_SHAPES + v.shape,
+    matrix: logMatrix(log, aspect, v.flip, v.roll),
+    moss: v.moss,
+    tint: v.tint,
+  };
+}
+
 const Y = new Vector3(0, 1, 0);
 const X = new Vector3(1, 0, 0);
 
 /**
  * The world matrix of a log's model: the model's +Y axis along the log's pitched axis (the same
- * rotation as its capsule collider), a small roll about it, optionally end for end (a half turn
+ * rotation as its capsule collider), its underside (+X) turned to face down, a small roll, optionally end for end (a half turn
  * about the model's down axis, which keeps the underside down), scaled to the log's radius and
  * length.
  */
@@ -83,7 +103,10 @@ export function logMatrix(log: Log, aspect: number, flip: boolean, roll: number)
   const half = (Math.PI / 2 - log.pitch) / 2;
   const sh = Math.sin(half);
   const q = new Quaternion(Math.sin(log.yaw) * sh, 0, -Math.cos(log.yaw) * sh, Math.cos(half));
-  q.multiply(new Quaternion().setFromAxisAngle(Y, roll));
+  // That turn takes the model's (cos yaw, 0, sin yaw) to the downward normal of the axis, so a
+  // turn of −yaw about the model's axis first brings its underside (+X) there, whatever the
+  // heading (#247 review: without it a log heading west lay with its underside up).
+  q.multiply(new Quaternion().setFromAxisAngle(Y, roll - log.yaw));
   if (flip) q.multiply(new Quaternion().setFromAxisAngle(X, Math.PI));
   const k = log.radius / LOG_MODEL_RADIUS;
   return new Matrix4().compose(
@@ -105,18 +128,7 @@ export function createDeadfallView(logs: readonly Log[]): DeadfallView {
   const variants = LOG_ASPECTS.length * LOG_SHAPES;
   const geometries: BufferGeometry[] = [];
   const meshes: InstancedMesh[] = [];
-  const placed: Placed[] = logs.map((log) => {
-    const v = variety(log);
-    const aspect = aspectIndex(log.length, log.radius);
-    return {
-      x: log.x,
-      z: log.z,
-      variant: aspect * LOG_SHAPES + v.shape,
-      matrix: logMatrix(log, aspect, v.flip, v.roll),
-      moss: v.moss,
-      tint: v.tint,
-    };
-  });
+  const placed: Placed[] = logs.map((log) => ({ x: log.x, z: log.z, ...logInstance(log) }));
   const perVariant = new Array<number>(variants).fill(0);
   for (const p of placed) perVariant[p.variant]!++;
   const attrs: InstancedBufferAttribute[] = [];

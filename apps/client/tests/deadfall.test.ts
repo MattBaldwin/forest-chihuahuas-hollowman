@@ -1,5 +1,5 @@
 import * as simModule from '@fch/sim';
-import { logCollider, type Log } from '@fch/worldgen';
+import { logCollider, sampleTerrainMesh, type Log } from '@fch/worldgen';
 import {
   type BufferAttribute,
   FrontSide,
@@ -13,6 +13,7 @@ import {
   LOG_DRAW_DISTANCE,
   LOG_NEAR_DISTANCE,
   createDeadfallView,
+  logInstance,
   logMatrix,
 } from '../src/scenes/deadfall/deadfall-view';
 import {
@@ -175,5 +176,55 @@ describe('deadfall shadows (#247 review)', () => {
       expect((mesh.material as Material).shadowSide).toBe(FrontSide);
     }
     view.dispose();
+  });
+});
+
+describe('deadfall underside rests on the ground (#247 review)', () => {
+  it("turns the model's underside (+X) to face down, whatever the log's heading", () => {
+    for (let i = 0; i < 16; i++) {
+      const yaw = (i / 16) * Math.PI * 2;
+      const log: Log = { x: 0, y: 0, z: 0, yaw, pitch: 0.08, length: 3, radius: 0.3, featureId: 0 };
+      for (const flip of [false, true]) {
+        const m = logMatrix(log, 0, flip, 0);
+        const o = new Vector3().applyMatrix4(m);
+        const down = new Vector3(LOG_MODEL_RADIUS, 0, 0).applyMatrix4(m).sub(o).normalize();
+        // Straight down, give or take the log's pitch.
+        expect(down.y).toBeLessThan(-0.99);
+      }
+    }
+  });
+
+  it('leaves no daylight under any drawn log: every stretch of its underside meets the ground', () => {
+    // Measured, not assumed: the drawn model of every log in a world, against the drawn ground.
+    // In each 0.45 m stretch along the log (end caps aside) its lowest point must be within 1 cm
+    // of the ground or below it. Before the fix a third of the logs cleared it by up to 14 cm.
+    const world = worldForSeed('test-scene');
+    const models = [];
+    for (let a = 0; a < LOG_ASPECTS.length; a++) {
+      for (let s = 0; s < LOG_SHAPES; s++) models.push(buildLogModel(a, s, 'NEAR'));
+    }
+    const v = new Vector3();
+    let worst = -Infinity;
+    for (const log of world.logs) {
+      const inst = logInstance(log);
+      const pos = models[inst.variant]!.getAttribute('position') as BufferAttribute;
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        lo = Math.min(lo, pos.getY(i));
+        hi = Math.max(hi, pos.getY(i));
+      }
+      const slices = Math.max(3, Math.floor((hi - lo) / 0.45));
+      const low = new Array<number>(slices).fill(Infinity);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const b = Math.min(slices - 1, Math.floor(((v.y - lo) / (hi - lo)) * slices));
+        v.applyMatrix4(inst.matrix);
+        low[b] = Math.min(low[b]!, v.y - sampleTerrainMesh(world.heightmap, v.x, v.z));
+      }
+      for (let b = 1; b < slices - 1; b++) worst = Math.max(worst, low[b]!);
+    }
+    expect(world.logs.length).toBeGreaterThan(500);
+    expect(worst).toBeLessThan(0.01);
   });
 });
