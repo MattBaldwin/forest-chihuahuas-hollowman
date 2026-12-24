@@ -99,10 +99,12 @@ export class WadingFx {
     const geo = new IcosahedronGeometry(1, 1);
     const mat = new MeshStandardMaterial({
       color: '#e4ecee',
+      // A little of the sky's light, so drops never read as dark grit at night.
+      emissive: '#1d2326',
       roughness: 0.12,
       metalness: 0,
       transparent: true,
-      opacity: 0.7,
+      opacity: 0.6,
     });
     mat.name = 'water-droplet';
     this.mesh = new InstancedMesh(geo, mat, MAX_DROPLETS);
@@ -206,7 +208,7 @@ export class WadingFx {
       this.vz[k] = Math.sin(a) * out;
       this.vy[k] = (1.3 + this.rand() * 1.9) * Math.sqrt(strength);
       // Mostly small drops, a few big ones.
-      this.size[k] = 0.008 + this.rand() ** 3 * 0.024;
+      this.size[k] = 0.006 + this.rand() ** 3 * 0.016;
       this.floor[k] = y;
       this.fresh[k] = 1;
     }
@@ -252,7 +254,7 @@ export class WadingFx {
       this.q.setFromUnitVectors(this.up, speed > 0 ? this.dir : this.up);
       const r = this.size[i]!;
       // Stretched along the motion, as the eye blurs a fast drop.
-      this.s.set(r, r * (1 + Math.min(3, speed * 0.9)), r);
+      this.s.set(r, r * (1 + Math.min(2, speed * 0.6)), r);
       this.m.compose(this.p.set(this.px[i]!, this.py[i]!, this.pz[i]!), this.q, this.s);
       this.mesh.setMatrixAt(i, this.m);
     }

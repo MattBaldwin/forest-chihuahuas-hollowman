@@ -93,10 +93,11 @@ float waterFoam;`;
 const FRAGMENT_COLOR = /* glsl */ `#include <color_fragment>
 float waterDepthC = max( vWaterDepth, 0.0 );
 float waterDeep = smoothstep( 0.05, 1.1, waterDepthC );
-// Shallow water shows the bed through it (the ground drawn below), tinted a peaty brown-green;
-// deep water is dark and dense.
-diffuseColor.rgb = mix( diffuseColor.rgb * 1.3 + vec3( 0.018, 0.016, 0.008 ), diffuseColor.rgb * 0.5, waterDeep );
-diffuseColor.a = opacity * smoothstep( 0.0, 0.1, vWaterDepth ) * mix( 0.66, 0.96, waterDeep );`;
+// Shallow water shows the bed through it (the ground drawn below), darkened as a wet bed is and
+// tinted a peaty brown-green; deep water is dark and dense. Water always reads darker than the
+// dry bank, with the sky's streaks on top: that contrast, not brightness, is what says water.
+diffuseColor.rgb = mix( diffuseColor.rgb * 0.62 + vec3( 0.012, 0.012, 0.006 ), diffuseColor.rgb * 0.32, waterDeep );
+diffuseColor.a = opacity * smoothstep( 0.0, 0.1, vWaterDepth ) * mix( 0.8, 0.97, waterDeep );`;
 
 /* Flow-mapped ripples, wind ripples, wading rings and the shoreline: the shading normal. */
 const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
@@ -114,8 +115,8 @@ const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
   vec4 flowTex = mix( a0, a1, swap );
   vec4 wind = texture2D( uWaterNormal, wp / 0.85 + t * vec2( 0.023, -0.017 ) );
   float speed = clamp( length( vWaterFlow ), 0.0, 1.2 );
-  vec2 slope = ( flowTex.xy * 2.0 - 1.0 ) * ( 0.16 + 0.22 * speed )
-    + ( wind.xy * 2.0 - 1.0 ) * 0.07;
+  vec2 slope = ( flowTex.xy * 2.0 - 1.0 ) * ( 0.22 + 0.28 * speed )
+    + ( wind.xy * 2.0 - 1.0 ) * 0.1;
   waterFoam = 0.0;
   for ( int i = 0; i < WATER_RIPPLES; i++ ) {
     vec4 r = uRipples[ i ];
@@ -153,7 +154,7 @@ const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
   // Normals that turn faster than a pixel would sparkle and crawl: widen the highlight there.
   roughnessFactor = max( roughnessFactor, min( 0.5, length( fwidth( waterN ) ) * 3.0 ) );
   waterFoam = clamp( waterFoam, 0.0, 1.0 );
-  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.46, 0.46, 0.42 ), waterFoam * 0.6 );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.67, 0.63 ), waterFoam * 0.75 );
   diffuseColor.a = max( diffuseColor.a, waterFoam * 0.7 );
 }`;
 
@@ -161,7 +162,9 @@ const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
 const FRAGMENT_REFLECT = /* glsl */ `{
   vec3 waterV = normalize( cameraPosition - vWaterWorld );
   float cosT = clamp( dot( waterN, waterV ), 0.0, 1.0 );
-  float fresnel = 0.02 + 0.98 * pow( 1.0 - cosT, 5.0 );
+  // A little more than Schlick's 2% looking straight down: the sky's streaks show even from the
+  // follow camera above a player standing in the water.
+  float fresnel = 0.07 + 0.93 * pow( 1.0 - cosT, 5.0 );
   // The reflected ray: low, it meets the dark treeline and the far bank; higher, the pale band
   // above the trees and then the sky. The ripples swing it between the two, which is what makes
   // water read as water: streaks of sky broken by dark.
@@ -174,7 +177,7 @@ const FRAGMENT_REFLECT = /* glsl */ `{
   vec3 horizon = mix( waterFog, uSkyHorizon, uSkySet );
   vec3 high = mix( waterFog * 1.1, mix( uSkyZenith, uSkyCloud, 0.5 ), uSkySet );
   vec3 waterSky = mix( horizon * 1.15, high, smoothstep( 0.25, 0.75, waterR.y ) );
-  vec3 waterRefl = mix( horizon * 0.32, waterSky, smoothstep( 0.03, 0.2, waterR.y ) );
+  vec3 waterRefl = mix( horizon * 0.22, waterSky, smoothstep( 0.06, 0.32, waterR.y ) );
   float edge = smoothstep( 0.0, 0.1, vWaterDepth );
   outgoingLight = mix( outgoingLight, waterRefl, fresnel * 0.9 * ( 1.0 - waterFoam * 0.6 ) );
   // What the water reflects is opaque: grazing views of even shallow water read as a sheet.

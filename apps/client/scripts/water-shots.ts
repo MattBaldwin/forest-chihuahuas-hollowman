@@ -1,23 +1,24 @@
 /**
  * Review captures for #242 (owner: "the sound of water is everywhere but I don't know that there
- * is water … no splashing, rippling when walking through"). Every image is the real game in single
- * player, started at a shallow ford near the camp by the test launch `?kit=1&spawn=water.bank`
- * (`net/water-spawn.ts`), on Medium at native resolution, by day and by night (`?phase=night`):
+ * is water … no splashing, rippling when walking through"), taken the way the owner plays (#256
+ * owner-view rules): an iPhone with the real touch HUD, held upright and sideways, by day and by
+ * night, from the default follow camera (no posed camera), moving with the on-screen stick. The
+ * real game in single player, on Medium at native resolution, started at a shallow ford near the
+ * camp by the test launches `?kit=1&spawn=water.bank|water.ford` (`net/water-spawn.ts`):
  *
- * - `<device>-<phase>-bank`: standing on the bank, the stream across the view.
+ * - `<device>-<phase>-bank`: standing at the water's edge, the stream ahead.
  * - `<device>-<phase>-wade`: walking from mid-ford (`spawn=water.ford`), held at a foot plant.
- * - `<device>-<phase>-wade-run`: sprinting from mid-ford (`spawn=water.ford`), held as a splash flies.
+ * - `<device>-<phase>-wade-run`: sprinting from mid-ford (stick pushed past the rim), held as a
+ *   splash flies.
  *
- * `audio.json` records what the audio bridge was doing at each shot (water voices, the nearest
- * water, who is wading).
- *
- * Devices: `iphone-landscape` (iPhone 13, 844×390 CSS px at device scale 3, touch, iOS float
- * filtering emulated) and `desktop` (1600×900 @2). Full frames, never cropped.
+ * The game holds itself on the frame of the ring or splash (`__FCH_HOLD_ON__`): a frame on the
+ * software GPU at native resolution can take a second, longer than a stride. `audio.json` records
+ * what the audio bridge and the water were doing at each shot.
  *
  * Build and serve the end-to-end preview first (it exposes the debug handles):
  *   VITE_DEBUG_HANDLES=true pnpm --filter @fch/client exec vite build --outDir dist-e2e
  *   pnpm --filter @fch/client exec vite preview --outDir dist-e2e --port 5273
- * then `pnpm --filter @fch/client water:shots -- <out dir> [base URL] [device filter]`.
+ * then `pnpm --filter @fch/client water:shots -- <out dir> [base URL] [device filter] [shot filter]`.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -30,47 +31,51 @@ const { IOS_FLOAT_FILTERING_SCRIPT } = (await import(IOS_WEBGL)) as {
 const out = resolve(process.argv[2] ?? 'water-shots');
 const base = process.argv[3] ?? 'http://localhost:5273';
 const only = process.argv[4];
+/** Only shots whose `<phase>-<shot>` name contains this (e.g. `day-wade`), for quick looks. */
+const onlyShot = process.argv[5];
 await mkdir(out, { recursive: true });
 
 const IPHONE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
-
-const DEVICES: Record<string, BrowserContextOptions & { ios?: boolean }> = {
-  'iphone-landscape': {
-    viewport: { width: 844, height: 390 },
-    deviceScaleFactor: 3,
-    isMobile: true,
-    hasTouch: true,
-    userAgent: IPHONE_UA,
-    ios: true,
-  },
-  desktop: { viewport: { width: 1600, height: 900 }, deviceScaleFactor: 2 },
+const PHONE: BrowserContextOptions = {
+  deviceScaleFactor: 3,
+  isMobile: true,
+  hasTouch: true,
+  userAgent: IPHONE_UA,
+};
+const DEVICES: Record<string, BrowserContextOptions> = {
+  portrait: { ...PHONE, viewport: { width: 390, height: 844 } },
+  landscape: { ...PHONE, viewport: { width: 844, height: 390 } },
 };
 
 const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 
-/** Turn the view by `dx`/`dy` mouse counts, as a locked pointer would (capture only). */
-async function look(page: Page, dx: number, dy: number): Promise<void> {
-  await page.evaluate(
-    ([x, y]) => {
-      const canvas = document.querySelector('canvas');
-      Object.defineProperty(document, 'pointerLockElement', {
-        configurable: true,
-        get: () => canvas,
-      });
-      document.dispatchEvent(new Event('pointerlockchange'));
-      const steps = 10;
-      for (let i = 0; i < steps; i++) {
-        const e = new MouseEvent('mousemove', { bubbles: true });
-        Object.defineProperty(e, 'movementX', { value: x! / steps });
-        Object.defineProperty(e, 'movementY', { value: y! / steps });
-        document.dispatchEvent(e);
-      }
-    },
-    [dx, dy],
-  );
+/**
+ * Put a thumb on the on-screen stick (real touch events through CDP) and push it `forward` CSS px
+ * up the screen; held until the returned `release`. The stick's radius is 56 px: about 34 px
+ * walks, and a push past 1.3 radii sprints (`input/touch/virtual-stick.ts`).
+ */
+async function stick(page: Page, forward: number): Promise<() => Promise<void>> {
+  const box = await page.getByTestId('touch-stick').boundingBox();
+  if (!box) throw new Error('no touch stick: the touch HUD is not showing');
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const at = (y: number) => [{ x: cx, y, id: 1, radiusX: 8, radiusY: 8, force: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(cy) });
+  for (let i = 1; i <= 6; i++) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: at(cy - (forward * i) / 6),
+    });
+    await page.waitForTimeout(16);
+  }
+  return async () => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+  };
 }
 
 /** Hold the game still (debug handle): no time passes for input, animation or effects. */
@@ -99,7 +104,7 @@ async function audio(page: Page): Promise<unknown> {
  */
 async function wadeIn(
   page: Page,
-  keys: string[],
+  forward: number,
   water: 'rings' | 'splashes',
   above: number,
 ): Promise<boolean> {
@@ -110,14 +115,14 @@ async function wadeIn(
       }),
     [water, above] as const,
   );
-  for (const k of keys) await page.keyboard.down(k);
+  const release = await stick(page, forward);
   let held = false;
   for (let i = 0; i < 240 && !held; i++) {
     await page.waitForTimeout(250);
     held = await page.evaluate(() => (window as { __FCH_HOLD__?: boolean }).__FCH_HOLD__ === true);
   }
   await hold(page, true);
-  for (const k of keys) await page.keyboard.up(k);
+  await release();
   return held;
 }
 
@@ -127,9 +132,8 @@ async function enter(page: Page, phase: string, spawn: string): Promise<void> {
   await page.getByTestId('display-name').fill('Ana');
   await page.getByTestId('menu-single-player').click();
   await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
-  // Let the sky, the fog and the post stack settle; tilt the view down over the water.
+  // Let the sky, the fog and the post stack settle. The camera stays the default follow camera.
   await page.waitForTimeout(8000);
-  await look(page, 0, 70);
 }
 
 /**
@@ -145,17 +149,17 @@ async function settledAudio(page: Page): Promise<unknown> {
 const report: Record<string, unknown> = {};
 for (const [device, options] of Object.entries(DEVICES)) {
   if (only && !device.startsWith(only)) continue;
-  const { ios, ...contextOptions } = options;
   for (const phase of ['day', 'night'] as const) {
     for (const shot of ['bank', 'wade', 'wade-run'] as const) {
       const name = `${device}-${phase}-${shot}`;
+      if (onlyShot && !`${phase}-${shot}`.includes(onlyShot)) continue;
       // A software-GPU frame can carry a figure past a narrow ford between two frames: try again.
       for (let attempt = 1; attempt <= 3; attempt++) {
-        const context = await browser.newContext(contextOptions);
+        const context = await browser.newContext(options);
         await context.addInitScript(
           'window.__name = (f) => f; window.__FCH_FORCE_WARMUP__ = true;',
         );
-        if (ios) await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
+        await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
         const page = await context.newPage();
         page.on('pageerror', (e) => console.error(`${device}: ${e.message}`));
         let held = true;
@@ -168,8 +172,8 @@ for (const [device, options] of Object.entries(DEVICES)) {
           await enter(page, phase, 'water.ford');
           held =
             shot === 'wade'
-              ? await wadeIn(page, ['KeyW'], 'rings', 0)
-              : await wadeIn(page, ['ShiftLeft', 'KeyW'], 'splashes', 0);
+              ? await wadeIn(page, 34, 'rings', 0)
+              : await wadeIn(page, 85, 'splashes', 0);
           if (held) {
             await shoot(page, name, 1500);
             report[name] = await settledAudio(page);
