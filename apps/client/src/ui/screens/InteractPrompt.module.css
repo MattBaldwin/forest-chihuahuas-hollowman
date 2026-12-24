@@ -207,3 +207,14 @@
     animation: none;
   }
 }
+
+/*
+ * A phone held upright (#254): the camera centres the player just below the screen's centre, so
+ * the prompt goes above the crosshair instead of across the player's chest.
+ */
+@media (orientation: portrait) and (pointer: coarse) {
+  .anchor {
+    top: auto;
+    bottom: calc(50% + 28px);
+  }
+}

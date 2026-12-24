@@ -52,6 +52,8 @@ import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director
 import { isSoftwareRenderer, programCount, warmShaders } from '../engine/shader-warmup';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
+import { inputModeStore } from '../input/touch/input-mode';
+import { touchSettingsStore } from '../input/touch/touch-settings';
 import { activeGame, closeGame, openGame } from '../net/active-game';
 import { parseGameLaunch, playerProfile } from '../net/create-transport';
 import type { GameSession } from '../net/game-session';
@@ -703,6 +705,9 @@ export function createGameScene({
       const ticks = Math.min(clock.advance(dt), 5);
       for (let i = 0; i < ticks; i++) {
         const cmd = input.sample(session.mirror.tick + 1);
+        // The aim is the crosshair's: the look pitch plus the camera's resting tilt (#254; 0 on
+        // a landscape screen), so the authority's beam and others' view of it match this view.
+        cmd.pitch = camera.aimPitch(cmd.pitch);
         const pressed = cmd.buttons & ~prevButtons;
         if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
@@ -721,7 +726,11 @@ export function createGameScene({
         cameraInput.yaw = look.yaw;
         cameraInput.pitch = look.pitch;
         cameraInput.aiming = aiming;
-        cameraInput.side = shoulder;
+        // Left-handed touch controls mirror the camera's shoulder too (#254): the player stands a
+        // little to the side away from the buttons, whichever side those are on.
+        const mirrored =
+          inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
+        cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
         camera.update(cameraInput, dt);
       }
       pings?.update(local);
@@ -755,7 +764,7 @@ export function createGameScene({
           aimPoint.multiplyScalar(20).add(camera.camera.position);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
-            aimFromYawPitch(yaw, input.state.look.pitch, aim);
+            aimFromYawPitch(yaw, camera.aimPitch(input.state.look.pitch), aim);
         } else {
           if (DEBUG_HANDLES) h.flashlight.on = !steady;
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);

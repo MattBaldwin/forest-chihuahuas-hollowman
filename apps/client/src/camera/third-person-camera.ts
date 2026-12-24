@@ -1,4 +1,5 @@
 import { type Object3D, PerspectiveCamera } from 'three';
+import { MAX_PITCH } from '@fch/protocol';
 import { clamp, damp } from '@fch/shared';
 import { setActiveCamera } from './active-camera';
 import { type CameraCollider, MeshCameraCollider } from './camera-collider';
@@ -40,6 +41,13 @@ export interface CameraConfig {
    */
   closePivotHeight: number;
   closeShoulderScale: number;
+  /**
+   * The boom's resting tilt (radians, negative = down), added to the look pitch: the camera
+   * orbits the pivot at `look pitch + viewPitch`, so a negative value raises the camera and
+   * points it down at the ground ahead. The view, the crosshair and the aim sent to the
+   * authority all follow it (`aimPitch`). 0 on the landscape rig.
+   */
+  viewPitch: number;
 }
 
 export const DEFAULT_CAMERA: CameraConfig = {
@@ -59,22 +67,34 @@ export const DEFAULT_CAMERA: CameraConfig = {
   groundClearance: 0.2,
   closePivotHeight: 1.6,
   closeShoulderScale: 1,
+  viewPitch: 0,
 };
 
 /**
- * The rig on a portrait screen (#211, agent's choice). A phone held upright is about 9:19.5, so
- * the landscape rig's vertical field of view leaves a horizontal one of about 33°: the character
- * filled half the width, and the path ahead and the beam's pool were off screen. Upright, the
- * camera sits further back and higher, looking over the head (the pivot is above it), with a
- * small shoulder offset: the character stands in the lower part of the frame, about a quarter of
- * its height, a little left of centre, and the beam's target is visible beside and above them.
+ * The rig on a portrait screen (#211, reframed in #254; agent's choice). A phone held upright is
+ * about 9:19.5, so the landscape rig's vertical field of view leaves a horizontal one of about
+ * 33°: the character filled half the width, and the path ahead and the beam's pool were off
+ * screen. Upright, the camera sits further back on a boom raised 14° above the pivot and looks
+ * down by as much (`viewPitch`). Owner feedback on #254: a level view put the horizon at the
+ * middle of a tall screen, so half of it was overcast sky, with the player low and to the left
+ * and their feet under the stick. Now, at rest:
+ * - the horizon sits at about the upper third (32% from the top), so the ground ahead, where
+ *   threats come from, fills most of the screen;
+ * - the player is about 23% of the height, from just below the centre (the crosshair stays
+ *   clear above the head) to three quarters down, clear of the stick and the buttons;
+ * - the player is near the centre, about 9% of the width to the side away from the buttons
+ *   (0.3 m of shoulder offset; the scene mirrors it for left-handed touch controls): enough that
+ *   the crosshair and the flashlight's pool show beside the head and body. A centred player hid
+ *   the pool behind the body, where it read as a halo.
+ * The landscape rig (desktop, a phone turned sideways) is unchanged.
  */
 export const PORTRAIT_CAMERA: CameraConfig = {
   ...DEFAULT_CAMERA,
-  pivotHeight: 2.15,
-  distance: 4.7,
-  shoulder: 0.45,
-  fov: 70,
+  pivotHeight: 2,
+  distance: 4.8,
+  shoulder: 0.3,
+  fov: 72,
+  viewPitch: (-14 * Math.PI) / 180,
   aimDistance: 2.9,
   aimShoulder: 0.42,
   aimFov: 56,
@@ -90,6 +110,13 @@ export const PORTRAIT_CAMERA: CameraConfig = {
  * (any phone upright) the portrait one.
  */
 export const PORTRAIT_BLEND = { from: 1, to: 0.6 } as const;
+
+/**
+ * How fast the rig follows a change of orientation (1/s, exponential): turning the phone eases
+ * between the rigs over about half a second rather than cutting (#254). The first aspect ratio a
+ * camera is given applies at once.
+ */
+export const PORTRAIT_BLEND_RATE = 6;
 
 /** How far the rig is towards portrait (0 = landscape, 1 = portrait) for an aspect ratio. */
 export function portraitAmount(aspect: number): number {
@@ -108,6 +135,7 @@ const BLENDED_KEYS = [
   'aimFov',
   'closePivotHeight',
   'closeShoulderScale',
+  'viewPitch',
 ] as const satisfies readonly (keyof CameraConfig)[];
 
 export interface CameraInput {
@@ -134,7 +162,10 @@ export class ThirdPersonCamera {
   readonly portrait: CameraConfig;
   /** The rig in use: `config` blended towards `portrait` by the aspect ratio (`setAspect`). */
   private readonly active: CameraConfig;
+  /** How far the rig is towards portrait now, and where the aspect ratio says it should be. */
   private portraitT = 0;
+  private portraitTarget = 0;
+  private aspectKnown = false;
   private collider: CameraCollider | null = null;
   private currentDistance: number;
   private aimBlend = 0;
@@ -169,20 +200,39 @@ export class ThirdPersonCamera {
     this.collider = objects.length ? new MeshCameraCollider(objects) : null;
   }
 
-  /** Set the view's aspect ratio, and with it how far the rig is towards portrait. */
+  /**
+   * Set the view's aspect ratio, and with it the rig: the first time at once, afterwards (the
+   * phone turned) eased over the next frames at `PORTRAIT_BLEND_RATE`.
+   */
   setAspect(aspect: number): void {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
-    const t = portraitAmount(aspect);
+    this.portraitTarget = portraitAmount(aspect);
+    if (!this.aspectKnown) {
+      this.aspectKnown = true;
+      this.blendTo(this.portraitTarget);
+    }
+  }
+
+  /** 0 on a landscape view, 1 on a portrait one (see `PORTRAIT_BLEND`), eased as it turns. */
+  get portraitAmount(): number {
+    return this.portraitT;
+  }
+
+  /**
+   * The pitch the camera looks along for a look pitch: the look plus the rig's resting tilt
+   * (`viewPitch`), within the protocol's limits. The crosshair is the screen's centre, so this is
+   * also where the player aims: the scene sends it as the input's pitch.
+   */
+  aimPitch(lookPitch: number): number {
+    return clamp(lookPitch + this.active.viewPitch, -MAX_PITCH, MAX_PITCH);
+  }
+
+  private blendTo(t: number): void {
     this.portraitT = t;
     for (const key of BLENDED_KEYS) {
       this.active[key] = this.config[key] + (this.portrait[key] - this.config[key]) * t;
     }
-  }
-
-  /** 0 on a landscape view, 1 on a portrait one (see `PORTRAIT_BLEND`). */
-  get portraitAmount(): number {
-    return this.portraitT;
   }
 
   /** The rig in use for the current aspect ratio. */
@@ -196,6 +246,10 @@ export class ThirdPersonCamera {
    */
   update(input: CameraInput, dt: number): Readonly<Vec3> {
     setActiveCamera(this.camera);
+    if (this.portraitT !== this.portraitTarget) {
+      const t = damp(this.portraitT, this.portraitTarget, PORTRAIT_BLEND_RATE, dt);
+      this.blendTo(Math.abs(t - this.portraitTarget) < 1e-4 ? this.portraitTarget : t);
+    }
     const c = this.active;
     const collider = this.collider;
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);
@@ -219,13 +273,14 @@ export class ThirdPersonCamera {
     const px = input.focus.x;
     const py = input.focus.y + c.pivotHeight;
     const pz = input.focus.z;
+    const pitch = this.aimPitch(input.pitch);
     const sinYaw = Math.sin(input.yaw);
     const cosYaw = Math.cos(input.yaw);
-    const cosPitch = Math.cos(input.pitch);
+    const cosPitch = Math.cos(pitch);
     const rx = cosYaw;
     const rz = -sinYaw;
     const lx = -sinYaw * cosPitch;
-    const ly = Math.sin(input.pitch);
+    const ly = Math.sin(pitch);
     const lz = -cosYaw * cosPitch;
 
     // Sweep from the pivot (inside the character, always clear) out to the shoulder first, then
@@ -289,7 +344,7 @@ export class ThirdPersonCamera {
     this.camera.position.set(pos.x, pos.y, pos.z);
     // Looking along (lx, ly, lz): the same orientation as lookAt(pos + look), without its
     // matrix → quaternion → Euler round trip each frame.
-    this.camera.rotation.set(input.pitch, input.yaw, 0);
+    this.camera.rotation.set(pitch, input.yaw, 0);
     return pos;
   }
 

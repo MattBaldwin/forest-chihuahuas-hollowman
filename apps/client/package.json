@@ -31,7 +31,8 @@
     "flashlight:clip": "tsx scripts/flashlight-clip.ts",
     "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts",
     "closeup:shots": "tsx scripts/closeup-shots.ts",
-    "closeup:lookdev": "tsx scripts/closeup-lookdev.ts"
+    "closeup:lookdev": "tsx scripts/closeup-lookdev.ts",
+    "portrait:shots": "tsx scripts/portrait-shots.ts"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.10",
