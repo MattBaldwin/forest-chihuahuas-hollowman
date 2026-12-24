@@ -13,6 +13,7 @@ import {
   SRGBColorSpace,
 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
 import { rigAssets, rigTextures } from '../src/characters/rig-loader';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import {
@@ -25,6 +26,9 @@ import {
   prepareDetailMap,
   HAIR_GGX_KEEP,
   CLOTH_LIGHT,
+  CHARACTER_LIGHT,
+  characterLight,
+  DIRECT_LIGHT_PARAMETER,
   CHARACTER_FILL,
   SHADER_HOOKS,
   type SurfaceKind,
@@ -110,6 +114,40 @@ describe('detail material shaders', () => {
     const skin = standard();
     patchShader(skin, 'skin', ShaderChunk.lights_physical_pars_fragment, true);
     expect(skin.fragmentShader).not.toContain('#define FCH_CLOTH');
+  });
+
+  it('levels off a light too strong for the exposure, before shading with it (#260)', () => {
+    expect(ShaderChunk.lights_physical_pars_fragment).toContain(DIRECT_LIGHT_PARAMETER);
+    for (const kind of ['skin', 'cloth', 'hair'] as SurfaceKind[]) {
+      const shader = standard();
+      patchShader(shader, kind, ShaderChunk.lights_physical_pars_fragment, true);
+      const f = shader.fragmentShader;
+      const start = f.indexOf('void RE_Direct_Physical( const in IncidentLight fchLight,');
+      const levelled = f.indexOf('directLight = fchLevelled( fchLight )');
+      expect(start, kind).toBeGreaterThan(-1);
+      expect(levelled, kind).toBeGreaterThan(start);
+      expect(f.indexOf('irradiance = dotNL * directLight.color'), kind).toBeGreaterThan(levelled);
+    }
+    // Moonlight and firelight are untouched; the curve only ever rises, up to the ceiling.
+    expect(characterLight(1)).toBe(1);
+    expect(characterLight(CHARACTER_LIGHT.knee)).toBe(CHARACTER_LIGHT.knee);
+    let last = 0;
+    for (let x = 0.1; x < 5000; x *= 1.3) {
+      expect(characterLight(x)).toBeGreaterThanOrEqual(last);
+      last = characterLight(x);
+    }
+    expect(last).toBeLessThanOrEqual(CHARACTER_LIGHT.max);
+  });
+
+  it("keeps cloth in a flashlight at arm's length out of the bloom (#260)", () => {
+    // A companion's flashlight: 2000 cd, decay 1.6, one metre away, square on.
+    const light = characterLight(2000);
+    const lit = (albedo: number) => (albedo * light) / Math.PI;
+    // Dark denim (#4a5260) stays dark, and even pale cloth stays under the bloom threshold.
+    expect(lit(0.085)).toBeLessThan(0.15);
+    expect(lit(0.8)).toBeLessThan(DEFAULT_LOOK.post.bloomThreshold);
+    // The sheen at the very edge of a garment does not outshine pale cloth either.
+    expect(CLOTH_LIGHT.sheen * light).toBeLessThan(lit(0.8));
   });
 
   it.each<SurfaceKind>(['skin', 'cloth', 'hair', 'hairShell', 'stubble', 'brow'])(
