@@ -228,6 +228,18 @@ show as a short message.
 | Esc                         | Cancel a move or menu, then close                                                                       |
 | Tap (touch screens)         | Item sheet with its details and action buttons                                                          |
 
+### Camp stash
+
+A wooden crate stands beside the campfire: the **camp stash**, one for everyone in the game (30
+slots), and the same in single player. Look at it and press **E** (or tap **Use** or the prompt
+on a phone) to open it. The inventory screen then shows your pack and the stash side by side
+(stacked on a phone held upright). Drag stacks between them, or tap an item and choose **Store**
+or **Take**. **T** stores or takes the focused stack, and **Shift+T** moves one. Everyone sees
+every change at once. The server applies each one whole or not at all, so two players can never
+take the same stack. A full stash, a full pack or being out of reach shows as a short message.
+Walking away closes the stash view. The test launch `?kit=1&spawn=stash` starts beside it.
+See [ADR 0063](docs/adr/0063-shared-camp-stash.md).
+
 ## Running the game server
 
 `pnpm --filter @fch/server dev` starts the Colyseus server with reload on change, on port 2567 by
@@ -385,6 +397,7 @@ by asset refs such as `models/lantern`. See [`assets-src/README.md`](assets-src/
 | `pnpm assets:fetch`                         | Downloads third-party sources listed in `assets-src/sources.json`       |
 | `pnpm assets:compose-players`               | Builds the male and female player bodies (shared hair) from the sources |
 | `pnpm assets:proportion-players`            | Rebuilds the composed bodies to adult proportions (part of the above)   |
+| `pnpm assets:prop-sources`                  | Builds camp props (the stash's crate) from their Poly Haven scans       |
 | `pnpm assets:optimize`                      | Meshopt + KTX2 compression from `assets-src/` into the client's assets  |
 | `pnpm assets:check`                         | Fails if a shipped asset is missing from [`ASSETS.md`](ASSETS.md) (CI)  |
 | `pnpm --filter @fch/client assets:manifest` | Regenerates the asset manifest after adding files                       |

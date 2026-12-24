@@ -27,6 +27,9 @@ export { EventBus } from './events';
 export { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
 export type { IntentHandlers, IntentOutcome } from './intents';
 export { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
+export { DEFAULT_STASH, type StashConfig } from './stash/config';
+export { createCampStash, type CampStash } from './stash/stash';
+export { transferStack, type TransferResult } from './inventory/transfer';
 export { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
 export { DEFAULT_COMBAT, STAT_LIMITS, type CombatConfig } from './combat/config';
 export {

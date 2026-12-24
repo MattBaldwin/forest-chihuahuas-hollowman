@@ -1,12 +1,13 @@
 import { ResourceNodeType, type ContentRegistry } from '@fch/content';
-import type { EntityId } from '@fch/protocol';
+import { INTERACTION_REACH, type EntityId } from '@fch/protocol';
 import type { ResourceNodeSite } from '@fch/worldgen';
 import type { Group } from 'three';
 import { DEBUG_HANDLES } from '../../debug';
-import { gameStore } from '../../state/game-store';
+import { gameStore, type StashView } from '../../state/game-store';
 import { interactionStore, setPromptTarget } from '../../state/interaction-store';
+import { viewStore } from '../../state/view-store';
 import type { FloraMaterials } from '../flora/materials';
-import { InteractionTargets } from './interaction-targets';
+import { InteractionTargets, type LookState } from './interaction-targets';
 import { createResourceNodeView, type ResourceNodeView } from './resource-node-view';
 import {
   createWorldItemsView,
@@ -44,6 +45,17 @@ export interface GatheringLayer {
   dispose(): void;
 }
 
+/** Past this gap from the stash's edge its view closes: the authority's reach plus its slack. */
+const STASH_CLOSE_GAP = INTERACTION_REACH + 0.6;
+
+/** The stash's place for the picker, reusing `prev` while it has not moved. */
+function stashLook(stash: StashView | null, prev: LookState['stash']): LookState['stash'] {
+  if (!stash) return null;
+  const { x, z } = stash.position;
+  if (prev && prev.id === stash.id && prev.x === x && prev.z === z) return prev;
+  return { id: stash.id, x, z, radius: stash.radius };
+}
+
 export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLayer {
   const defs = opts.content.all(ResourceNodeType);
   // Review captures (#34) record a gather's channel here and show it again held halfway.
@@ -70,6 +82,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     mainHand: undefined as string | undefined,
     items: [] as Iterable<EntityId>,
     item: (id: EntityId) => opts.session.mirror.get(id),
+    stash: null as LookState['stash'],
   };
   return {
     nodes,
@@ -89,7 +102,13 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
       look.depleted = depleted;
       look.mainHand = gameStore.getState().equipment?.MAIN_HAND?.itemId;
       look.items = items.ids();
+      look.stash = stashLook(gameStore.getState().stash, look.stash);
       setPromptTarget(targets.pick(look));
+      // Walking away from the camp stash closes it (the authority would refuse anyway, #38).
+      if (look.stash && viewStore.getState().stashOpen) {
+        const gap = Math.hypot(player.x - look.stash.x, player.z - look.stash.z) - look.stash.radius;
+        if (gap > STASH_CLOSE_GAP) viewStore.setState({ stashOpen: false });
+      }
     },
     dispose() {
       setPromptTarget(null);

@@ -23,15 +23,17 @@ import {
   type PlayerEquipmentSlot,
 } from '@fch/protocol';
 
-/** Where a dragged or keyboard-held item came from. */
+/** Where a dragged or keyboard-held item came from. `STASH` is the shared camp stash (#38). */
 export type ItemSource =
   | { kind: 'INVENTORY'; index: number; stack: ItemStackState }
-  | { kind: 'EQUIPMENT'; slot: PlayerEquipmentSlot; stack: ItemStackState };
+  | { kind: 'EQUIPMENT'; slot: PlayerEquipmentSlot; stack: ItemStackState }
+  | { kind: 'STASH'; index: number; stack: ItemStackState };
 
 /** Where it is put down. `GROUND` drops it into the world. */
 export type DropTarget =
   | { kind: 'INVENTORY'; index: number }
   | { kind: 'EQUIPMENT'; slot: PlayerEquipmentSlot }
+  | { kind: 'STASH'; index: number }
   | { kind: 'GROUND' };
 
 /** Looks up an item definition by content id. */
@@ -201,6 +203,25 @@ export function intentForDrop(
   items: ItemLookup,
 ): DropResult {
   const def = items(source.stack.itemId);
+  const { instanceId, count } = source.stack;
+  if (source.kind === 'STASH') {
+    if (target.kind === 'STASH') {
+      if (target.index === source.index) return null;
+      return { intent: { type: 'STASH_MOVE', itemInstanceId: instanceId, toSlot: target.index } };
+    }
+    if (target.kind === 'INVENTORY') {
+      return {
+        intent: { type: 'STASH_WITHDRAW', itemInstanceId: instanceId, count, toSlot: target.index },
+      };
+    }
+    return { hint: 'Take it out of the stash first' };
+  }
+  if (target.kind === 'STASH') {
+    if (source.kind === 'EQUIPMENT') return { hint: 'Take it off first' };
+    return {
+      intent: { type: 'STASH_DEPOSIT', itemInstanceId: instanceId, count, toSlot: target.index },
+    };
+  }
   if (source.kind === 'INVENTORY') {
     if (target.kind === 'INVENTORY') {
       if (target.index === source.index) return null;
@@ -246,27 +267,77 @@ export function intentForDrop(
 
 /** A quick action (right-click menu, detail sheet buttons, keyboard shortcut). */
 export interface QuickAction {
-  id: 'EQUIP' | 'UNEQUIP' | 'USE' | 'SPLIT' | 'DROP_ONE' | 'DROP_ALL';
+  id:
+    | 'EQUIP'
+    | 'UNEQUIP'
+    | 'USE'
+    | 'SPLIT'
+    | 'DROP_ONE'
+    | 'DROP_ALL'
+    | 'STORE_ALL'
+    | 'STORE_ONE'
+    | 'TAKE_ALL'
+    | 'TAKE_ONE';
   label: string;
   /** The documented shortcut key, shown next to the label. */
   key: string;
   intent: Intent;
 }
 
-/** What can be done with an item, in menu order. */
+/**
+ * What can be done with an item, in menu order. With the camp stash open (`stashOpen`), pack
+ * items can be stored first; stash items can only be taken.
+ */
 export function quickActions(
   source: ItemSource,
   items: ItemLookup,
   equipment: EquipmentState | null,
+  stashOpen = false,
 ): QuickAction[] {
   const { stack } = source;
   const def = items(stack.itemId);
+  const id = stack.instanceId;
+  if (source.kind === 'STASH') {
+    const take: QuickAction[] = [
+      {
+        id: 'TAKE_ALL',
+        label: stack.count > 1 ? `Take all ${stack.count}` : 'Take',
+        key: 'T',
+        intent: { type: 'STASH_WITHDRAW', itemInstanceId: id, count: stack.count },
+      },
+    ];
+    if (stack.count > 1) {
+      take.push({
+        id: 'TAKE_ONE',
+        label: 'Take one',
+        key: '⇧T',
+        intent: { type: 'STASH_WITHDRAW', itemInstanceId: id, count: 1 },
+      });
+    }
+    return take;
+  }
   if (source.kind === 'EQUIPMENT') {
     return [
       { id: 'UNEQUIP', label: 'Unequip', key: 'E', intent: { type: 'UNEQUIP', slot: source.slot } },
     ];
   }
   const out: QuickAction[] = [];
+  if (stashOpen) {
+    out.push({
+      id: 'STORE_ALL',
+      label: stack.count > 1 ? `Store all ${stack.count}` : 'Store',
+      key: 'T',
+      intent: { type: 'STASH_DEPOSIT', itemInstanceId: id, count: stack.count },
+    });
+    if (stack.count > 1) {
+      out.push({
+        id: 'STORE_ONE',
+        label: 'Store one',
+        key: '⇧T',
+        intent: { type: 'STASH_DEPOSIT', itemInstanceId: id, count: 1 },
+      });
+    }
+  }
   const slot = equipTarget(def, equipment);
   if (slot) {
     out.push({
@@ -327,11 +398,19 @@ export function actionForKey(
         ? 'USE'
         : k === 's'
           ? 'SPLIT'
-          : k === 'x' || k === 'delete'
-            ? shift
-              ? 'DROP_ONE'
-              : 'DROP_ALL'
-            : undefined;
+          : k === 't'
+            ? actions.some((a) => a.id.startsWith('TAKE'))
+              ? shift
+                ? 'TAKE_ONE'
+                : 'TAKE_ALL'
+              : shift
+                ? 'STORE_ONE'
+                : 'STORE_ALL'
+            : k === 'x' || k === 'delete'
+              ? shift
+                ? 'DROP_ONE'
+                : 'DROP_ALL'
+              : undefined;
   return id && actions.find((a) => a.id === id);
 }
 
@@ -458,11 +537,15 @@ export function carriedWeight(
 
 // --- Keyboard focus ---------------------------------------------------------------------------
 
-/** A focusable cell: an equipment slot or an inventory slot. */
+/** A focusable cell: an equipment slot, an inventory slot or a camp stash slot. */
 export type CellId =
-  { kind: 'EQUIPMENT'; slot: PlayerEquipmentSlot } | { kind: 'INVENTORY'; index: number };
+  | { kind: 'EQUIPMENT'; slot: PlayerEquipmentSlot }
+  | { kind: 'INVENTORY'; index: number }
+  | { kind: 'STASH'; index: number };
 
 export const GRID_COLUMNS = 5;
+/** The camp stash's grid is a column wider than the pack's (#38). */
+export const STASH_COLUMNS = 6;
 
 /** The paper doll's slots in its two columns, top to bottom (left column first). */
 export const DOLL_COLUMNS: readonly (readonly PlayerEquipmentSlot[])[] = [
@@ -471,7 +554,7 @@ export const DOLL_COLUMNS: readonly (readonly PlayerEquipmentSlot[])[] = [
 ];
 
 /** Cell position on one combined board: doll in columns 0–1, inventory from column 2. */
-function position(cell: CellId): { col: number; row: number } {
+function position(cell: Exclude<CellId, { kind: 'STASH' }>): { col: number; row: number } {
   if (cell.kind === 'EQUIPMENT') {
     const col = DOLL_COLUMNS.findIndex((c) => c.includes(cell.slot));
     return { col, row: DOLL_COLUMNS[col]!.indexOf(cell.slot) };
@@ -494,10 +577,56 @@ function cellAt(col: number, row: number, capacity: number): CellId | null {
 export type Direction = 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 
 /**
+ * With the camp stash open the board is the pack grid, then the stash grid to its right (the
+ * paper doll is not shown). Steps across the seam keep the row, clamped to the other grid.
+ */
+function moveFocusStash(
+  cell: CellId,
+  dir: Direction,
+  capacity: number,
+  stashCapacity: number,
+): CellId {
+  const grids = [
+    { kind: 'INVENTORY' as const, cols: GRID_COLUMNS, size: capacity },
+    { kind: 'STASH' as const, cols: STASH_COLUMNS, size: stashCapacity },
+  ];
+  const g = cell.kind === 'STASH' ? 1 : 0;
+  const { kind, cols, size } = grids[g]!;
+  const index = cell.kind === 'EQUIPMENT' ? 0 : Math.min(cell.index, Math.max(0, size - 1));
+  const col = index % cols;
+  const row = Math.floor(index / cols);
+  /** Column `c` of row `r` (clamped to the last row) in the other grid. */
+  const across = (grid: number, c: number): CellId | null => {
+    const other = grids[grid]!;
+    if (other.size === 0) return null;
+    const rows = Math.ceil(other.size / other.cols);
+    const i = Math.min(Math.min(row, rows - 1) * other.cols + c, other.size - 1);
+    return { kind: other.kind, index: i };
+  };
+  let next: CellId | null;
+  if (dir === 'UP') next = row > 0 ? { kind, index: index - cols } : null;
+  else if (dir === 'DOWN') next = index + cols < size ? { kind, index: index + cols } : null;
+  else if (dir === 'LEFT') {
+    next = col > 0 ? { kind, index: index - 1 } : g === 1 ? across(0, GRID_COLUMNS - 1) : null;
+  } else {
+    next =
+      col < cols - 1 && index + 1 < size ? { kind, index: index + 1 } : g === 0 ? across(1, 0) : null;
+  }
+  return next ?? cell;
+}
+
+/**
  * The cell an arrow key moves focus to: one step on the combined board (doll, then grid), with
  * rows clamped when the other side is shorter. Returns the same cell at an edge.
  */
-export function moveFocus(cell: CellId, dir: Direction, capacity: number): CellId {
+export function moveFocus(
+  cell: CellId,
+  dir: Direction,
+  capacity: number,
+  stashCapacity?: number,
+): CellId {
+  if (stashCapacity !== undefined) return moveFocusStash(cell, dir, capacity, stashCapacity);
+  if (cell.kind === 'STASH') return { kind: 'INVENTORY', index: 0 };
   const { col, row } = position(cell);
   const dc = dir === 'LEFT' ? -1 : dir === 'RIGHT' ? 1 : 0;
   const dr = dir === 'UP' ? -1 : dir === 'DOWN' ? 1 : 0;
@@ -518,7 +647,8 @@ export function sameCell(a: CellId | null, b: CellId | null): boolean {
 }
 
 export function cellKey(cell: CellId): string {
-  return cell.kind === 'EQUIPMENT' ? `eq-${cell.slot}` : `inv-${cell.index}`;
+  if (cell.kind === 'EQUIPMENT') return `eq-${cell.slot}`;
+  return cell.kind === 'STASH' ? `st-${cell.index}` : `inv-${cell.index}`;
 }
 
 /** Player-facing text for a refused intent (`INTENT_RESULT.reason`). */
@@ -532,6 +662,8 @@ export const REFUSAL_TEXT: Readonly<Record<string, string>> = {
   NO_SUCH_ITEM: 'That item is gone',
   SLOT_EMPTY: 'Nothing to take off',
   NOT_IN_GAME: 'Not in the game',
+  STASH_FULL: 'The stash is full',
+  OUT_OF_REACH: 'Too far from the stash',
 };
 
 export function refusalText(reason: string | undefined): string {
@@ -547,6 +679,7 @@ export const SHORTCUTS: readonly { keys: string; action: string }[] = [
   { keys: 'U', action: 'Use' },
   { keys: 'S', action: 'Split stack' },
   { keys: 'X', action: 'Drop (⇧X drops one)' },
+  { keys: 'T', action: 'Store in / take from the stash (⇧T: one)' },
   { keys: 'Shift+F10', action: 'Actions menu' },
   { keys: 'Esc', action: 'Cancel / close' },
 ];
