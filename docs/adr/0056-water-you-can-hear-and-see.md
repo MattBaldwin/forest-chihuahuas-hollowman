@@ -44,7 +44,12 @@ height, current, deep or shallow, from the worldgen water features and their `Wa
    per-vertex current (and a slow wind ripple on still water); Schlick fresnel towards a reflection
    gradient (the live sky colours from `NightSky.reflectionColours()` above, a dark treeline near
    the horizon, and a reflected canopy that breaks up the pale band where the reflected ray climbs
-   into the trees); per-vertex depth (from worldgen) for the tint and the opacity. Specular is
+   into the trees). Because the portrait follow camera looks down steeply, where reflection is
+   weak, the water also carries itself in its own albedo: a body colour from the zone's water
+   colour that darkens towards near-black teal with depth; flow lines (thin streaks along the
+   current, carried downstream); a thin, broken bright waterline where it laps the bank; and
+   darker, stirred water round a wader's legs. A character's contact shadow (drawn on the
+   ground, which in a stream is the bed) fades out with the water depth (`water/water-contact.ts`). Specular is
    widened where the normals vary faster than a pixel, so the moon's and the flashlight's glints
    never crawl. The direct specular is soft-clipped below a ceiling set by the sky's brightness, so
    by day a glint is a sheen that never clips to white, whatever the weather, and at night the

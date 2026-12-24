@@ -183,7 +183,11 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
       const edge = Number.isNaN(lvl)
         ? -WET_MARGIN
         : Math.min(shoreline.dist[i]!, (lvl - hm.heights[i]!) * DEPTH_TO_SHORE);
-      const damp = water ? 0.55 : edge >= 0 ? 0.42 : 0.42 * Math.max(0, 1 + edge / WET_MARGIN) ** 2;
+      const damp = water
+        ? 0.55
+        : edge >= 0
+          ? 0.55
+          : 0.55 * Math.max(0, 1 + edge / WET_MARGIN) ** 1.5;
       if (damp > 0)
         ground.lerp(
           blend(rr, (p) => p.water, wet),

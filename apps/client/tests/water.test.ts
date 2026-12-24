@@ -18,6 +18,7 @@ import { INITIAL_GAME_STATE, type ClientGameState } from '../src/state/game-stor
 import { FEET_IN_WATER_DEPTH } from '../src/water/active-terrain';
 import { SHORE_NOISE, SHORE_REACH, shoreField } from '../src/water/shore-field';
 import { StretchSlots } from '../src/water/stretch-slots';
+import { SHADOW_SINK, sinkInWater } from '../src/water/water-contact';
 import { WadingFx } from '../src/water/wading-fx';
 import { createWadeTracker, STRIDE, stepWade, type WadeEvent } from '../src/water/wading';
 import { WATER_NORMAL_SIZE, waterNormalPixels } from '../src/water/water-normals';
@@ -549,6 +550,24 @@ describe('water surface (#242)', () => {
 
 beforeAll(() => {
   expect(world.features.some((f) => f.type === 'STREAM')).toBe(true);
+});
+
+describe('contact shadows in water (#242)', () => {
+  it('fades a character’s ground shadow with the water depth, and leaves dry ground alone', () => {
+    const q = new TerrainQueries(world);
+    const stream = world.features.find((f) => f.type === 'STREAM')!;
+    const wet = stream.points
+      .map((p) => ({ p, w: q.waterAt(p.x, p.z) }))
+      .find((c) => c.w && c.w.depth > 0.1)!;
+    expect(wet).toBeDefined();
+    const inWater = sinkInWater({ x: wet.p.x, z: wet.p.z, ground: 0, radius: 0.3, height: 0 }, q);
+    expect(inWater.height).toBeCloseTo(wet.w!.depth * SHADOW_SINK, 5);
+    const dry = { x: 0, z: 0, ground: 0, radius: 0.3, height: 0.05 };
+    expect(q.waterAt(0, 0)).toBeNull();
+    expect(sinkInWater(dry, q).height).toBe(0.05);
+    expect(sinkInWater({ ...dry, height: Infinity }, q).height).toBe(Infinity);
+    expect(sinkInWater({ ...dry }, null).height).toBe(0.05);
+  });
 });
 
 describe('water test spawn (#242)', () => {

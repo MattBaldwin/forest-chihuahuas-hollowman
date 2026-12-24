@@ -35,6 +35,7 @@ import { glDebugFlags } from '../engine/debug/gl-debug-flags';
 import { type ContextGuard, contextGuard, guardedContext } from '../engine/context-loss';
 import { TOUCH_TARGET_FPS, touchPrimary } from '../engine/touch';
 import { ContactShadows, type Footprint } from '../engine/contact-shadows';
+import { sinkInWater } from '../water/water-contact';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
@@ -77,7 +78,7 @@ import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
-import { setActiveTerrain } from '../water/active-terrain';
+import { activeTerrain, setActiveTerrain } from '../water/active-terrain';
 import { WadingFx } from '../water/wading-fx';
 import type { ClientScene, SceneServices } from './types';
 
@@ -837,7 +838,8 @@ export function createGameScene({
         shadows.begin(eye);
         for (let i = 0; i < drawn.length; i++) {
           const body = drawn[i]!.character;
-          if (body) shadows.add(body.footprint(footprint));
+          // In water the blob fades with depth (#242): the ground under it is the stream bed.
+          if (body) shadows.add(sinkInWater(body.footprint(footprint), activeTerrain()));
         }
         shadows.end();
       }
