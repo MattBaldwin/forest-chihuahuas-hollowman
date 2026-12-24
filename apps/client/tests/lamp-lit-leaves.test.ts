@@ -1,11 +1,14 @@
-import { Color, type Material, Scene, ShaderLib, Vector3 } from 'three';
+import { Color, type Material, Scene, ShaderLib, Texture, Vector3 } from 'three';
+import type { ForestMaps } from '../src/scenes/forest/forest-maps';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
 import { HeightFog } from '../src/engine/look/height-fog';
 import {
+  createForestFloor,
   createForestMaterials,
   LAMP_LIMIT,
   LAMP_RICHNESS,
+  SURFACE_LAMP,
 } from '../src/scenes/forest/forest-materials';
 
 /** The fragment shader a material compiles, includes of this patch expanded. */
@@ -48,6 +51,40 @@ describe('leaves under a lamp (#259)', () => {
     expect(Math.abs(hsl.h - want.h) * 360).toBeLessThan(15);
     // Within a stop of the same leaf at 8 m, however close.
     expect(peak).toBeLessThan(LAMP_LIMIT * day.g * 2);
+  });
+});
+
+describe('bark and ground under a lamp (#259)', () => {
+  const texture = new Texture();
+  const pair = { map: texture, normalMap: texture };
+  const maps = { canopy: texture, needles: texture, undergrowth: texture } as object;
+  const floor = createForestFloor({
+    ...maps,
+    bark: pair,
+    moss: pair,
+    litter: pair,
+    ash: pair,
+  } as unknown as ForestMaps);
+  const { bark } = createForestMaterials(null);
+
+  it.each([
+    ['ground', floor, SURFACE_LAMP.ground],
+    ['bark', bark, SURFACE_LAMP.bark],
+  ] as const)('%s levels off near a lamp, and never for the moon or sun', (_, m, limit) => {
+    const glsl = fragmentOf(m);
+    expect(glsl).toContain(`/ ${limit.toFixed(1)} );`);
+    expect(glsl).toContain('dotNL * fchLevel * directLight.color');
+    expect(glsl).toMatch(
+      /directLight\.direction == directionalLights\[ 0 \]\.direction \) \{\s+dotNL = saturate\( fchDot \);\s+fchLevel = 1\.0;/,
+    );
+    // From 1.2 m to 4 m the beam weakens four times; what the surface shows, much less.
+    const { intensity, decay } = DEFAULT_LOOK.flashlight.upright;
+    const shown = (d: number) => {
+      const e = intensity / Math.pow(d, decay);
+      return e / (1 + e / limit);
+    };
+    expect(shown(1.2)).toBeLessThan(limit);
+    expect(shown(1.2) / shown(4)).toBeLessThan(1.3);
   });
 });
 

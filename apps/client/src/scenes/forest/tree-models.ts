@@ -359,14 +359,14 @@ function hardwood(g: TreeGrower): void {
     g.core(from, to, wide);
     // Shaded leaves clad it, so from inside the crown it is foliage and not a smooth shape.
     // Most hang on its lower half, which is what a player looking up sees.
-    for (let i = 0; i < 26; i++) {
-      const t = Math.pow((i + 0.5) / 26, 1.5);
+    for (let i = 0; i < 14; i++) {
+      const t = Math.pow((i + 0.5) / 14, 1.5);
       const y = from + (to - from) * (0.04 + 0.8 * t);
       const out = v3(Math.cos(i * GOLDEN), -1.1 + t, Math.sin(i * GOLDEN)).normalize();
       const p = v3(out.x, 0, out.z)
         .normalize()
         .multiplyScalar(wide(y) * (0.5 + 0.65 * smooth(t * 2.5)));
-      leaves(p.setY(y), perpendicular(out, rng.float(0, TAU)), 1.15, out);
+      leaves(p.setY(y), perpendicular(out, rng.float(0, TAU)), 1.5, out);
     }
   }
   const shell = near ? 110 : 46;

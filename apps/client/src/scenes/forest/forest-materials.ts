@@ -144,6 +144,31 @@ ${ShaderChunk.lights_lambert_pars_fragment
 		* mix( vec3( 0.8 ), vec3( 0.95, 1.2, 0.4 ), fchDay ) * ( 0.16 + 1.1 * fchThrough );`,
   )}`;
 
+/**
+ * Bark and ground under a lamp: its light levels off as on leaves (a trunk at arm's length burnt
+ * out to white), and wraps a little round the bumps. A flashlight skims the ground, so without
+ * that half of every fallen leaf went black beside a cream one, and the litter read as noise.
+ * The moon and sun (the one directional light) are left alone.
+ */
+export const SURFACE_LAMP = { ground: 30, bark: 12, wrap: 0.45 } as const;
+
+const surfaceLight = (limit: number) =>
+  ShaderChunk.lights_lambert_pars_fragment
+    .replace(
+      'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
+      /* glsl */ `float fchDot = dot( geometryNormal, directLight.direction );
+	float dotNL = saturate( ( fchDot + ${SURFACE_LAMP.wrap.toFixed(2)} ) / ${(1 + SURFACE_LAMP.wrap).toFixed(2)} );
+	float fchLevel = 1.0 / ( 1.0 + max( directLight.color.r,
+		max( directLight.color.g, directLight.color.b ) ) / ${limit.toFixed(1)} );
+	#if NUM_DIR_LIGHTS > 0
+		if ( directLight.direction == directionalLights[ 0 ].direction ) {
+			dotNL = saturate( fchDot );
+			fchLevel = 1.0;
+		}
+	#endif`,
+    )
+    .replace('dotNL * directLight.color', 'dotNL * fchLevel * directLight.color');
+
 function patch(
   material: Material,
   key: string,
@@ -243,6 +268,7 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
         .replace('#include <begin_vertex>', swayChunk(false));
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float fchPlain;')
+        .replace('#include <lights_lambert_pars_fragment>', surfaceLight(SURFACE_LAMP.bark))
         .replace(
           '#include <map_fragment>',
           `vec4 fchTint = diffuseColor;
@@ -334,6 +360,7 @@ export function createForestFloor(maps: ForestMaps, simple = false): MeshLambert
       )
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSplat = splat;');
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <lights_lambert_pars_fragment>', surfaceLight(SURFACE_LAMP.ground))
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>

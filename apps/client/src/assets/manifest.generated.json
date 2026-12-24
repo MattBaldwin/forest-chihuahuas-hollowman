@@ -394,13 +394,13 @@
       "url": "/assets/core/textures/forest-floor-litter.ktx2",
       "bundle": "core",
       "kind": "ktx2",
-      "bytes": 231386
+      "bytes": 231367
     },
     "textures/forest-floor-moss": {
       "url": "/assets/core/textures/forest-floor-moss.ktx2",
       "bundle": "core",
       "kind": "ktx2",
-      "bytes": 215176
+      "bytes": 213469
     },
     "textures/forest-needles": {
       "url": "/assets/core/textures/forest-needles.ktx2",

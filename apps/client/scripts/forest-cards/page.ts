@@ -498,11 +498,46 @@ export async function bakeInPage({
     return { color: color.toDataURL('image/png'), alpha: al.toDataURL('image/png') };
   };
 
+  /**
+   * Even out a tiling scan's broad light and dark patches, keeping its detail: they repeat with
+   * every tile, and seen at a low angle they lined up as bands across the ground.
+   */
+  const evenOut = (g: CanvasRenderingContext2D) => {
+    const image = g.getImageData(0, 0, SIZE, SIZE);
+    const px = image.data;
+    const CELLS = 16;
+    const step = SIZE / CELLS;
+    const cells = Array.from({ length: CELLS * CELLS }, () => [0, 0, 0]);
+    for (let y = 0; y < SIZE; y++)
+      for (let x = 0; x < SIZE; x++) {
+        const cell = cells[Math.floor(y / step) * CELLS + Math.floor(x / step)]!;
+        for (let k = 0; k < 3; k++) cell[k]! += px[(y * SIZE + x) * 4 + k]! / (step * step);
+      }
+    const mean = [0, 1, 2].map((k) => cells.reduce((s, c) => s + c[k]!, 0) / cells.length);
+    const wrap = (i: number) => (i + CELLS) % CELLS;
+    for (let y = 0; y < SIZE; y++)
+      for (let x = 0; x < SIZE; x++) {
+        const [u, v] = [(x + 0.5) / step - 0.5, (y + 0.5) / step - 0.5];
+        const [i, j] = [Math.floor(u), Math.floor(v)];
+        const [fu, fv] = [u - i, v - j];
+        for (let k = 0; k < 3; k++) {
+          const at = (a: number, b: number) => cells[wrap(b) * CELLS + wrap(a)]![k]!;
+          const local =
+            (at(i, j) * (1 - fu) + at(i + 1, j) * fu) * (1 - fv) +
+            (at(i, j + 1) * (1 - fu) + at(i + 1, j + 1) * fu) * fv;
+          const o = (y * SIZE + x) * 4 + k;
+          px[o] = Math.min(255, (px[o]! * mean[k]!) / Math.max(1, local));
+        }
+      }
+    g.putImageData(image, 0, 0);
+  };
+
   /** A tiling scan regraded to the art direction's floor and bark colours. No alpha. */
-  const surface = async (scan: string, filter: string) => {
+  const surface = async (scan: string, filter: string, floor = false) => {
     const [c, g] = canvas(SIZE, SIZE);
     g.filter = filter;
     g.drawImage(await load(surfaces[scan]!), 0, 0, SIZE, SIZE);
+    if (floor) evenOut(g);
     return { color: c.toDataURL('image/png'), alpha: null };
   };
 
@@ -537,8 +572,12 @@ export async function bakeInPage({
       [tall(7), (g) => cluster('maple', { h: 88, s: 44, l: 32 }, 78, 170)(g), 512, 512],
     ]),
     // Moss and small leaves: greener and deeper than the scan, whose litter is autumn orange.
-    'forest-floor-moss': await surface('moss', 'hue-rotate(22deg) saturate(0.8) brightness(0.62)'),
-    'forest-floor-litter': await surface('litter', 'saturate(1.05) brightness(1.15)'),
+    'forest-floor-moss': await surface(
+      'moss',
+      'hue-rotate(22deg) saturate(0.8) brightness(0.62)',
+      true,
+    ),
+    'forest-floor-litter': await surface('litter', 'saturate(1.05) brightness(1.15)', true),
     'forest-floor-ash': await surface('ash', 'saturate(0.45) brightness(1.15)'),
     'forest-bark': await surface('bark', 'saturate(0.9) brightness(0.95)'),
   };
