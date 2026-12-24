@@ -90,6 +90,12 @@ export class OccluderFade {
     ocFloor: { value: OCCLUDER_FADE.floor },
   };
   private readonly patched = new WeakSet<Material>();
+  private readonly faded = new WeakSet<Material>();
+
+  /** Whether `material` has been compiled with the cut (false until its first compile). */
+  isFaded(material: Material): boolean {
+    return this.faded.has(material);
+  }
 
   /** Aim the window from the camera at the player standing at `feet`. Allocates nothing. */
   update(camera: Vector3, feet: { x: number; y: number; z: number }): void {
@@ -103,7 +109,10 @@ export class OccluderFade {
     this.uniforms.ocOn.value = 0;
   }
 
-  /** Patch every material under `root` (idempotent). */
+  /**
+   * Patch every material under `root` (idempotent). The game scene calls this for the vegetation,
+   * every zone's scenery and the lantern, so a material added to those roots opts in by default.
+   */
   applyTo(root: Object3D): void {
     root.traverse((o) => {
       const m = (o as { material?: Material | Material[] }).material;
@@ -112,17 +121,29 @@ export class OccluderFade {
     });
   }
 
+  /**
+   * The hook any material opts into (#254, for #259's leaf cards and any later scenery). Works
+   * on every built-in three.js material, and on a `ShaderMaterial` whose shaders keep the
+   * standard `#include <project_vertex>` and `#include <clipping_planes_fragment>` chunks (the
+   * cut is injected after them). A shader without them is left untouched: `isFaded` says false.
+   * It chains any existing `onBeforeCompile` and `customProgramCacheKey`, so it composes with
+   * `HeightFog` and other patches in either order. Opt a material out (something that must never
+   * be seen through, or a material that is not scenery under a patched root) with
+   * `material.userData.occluderFade = false` before it is first drawn.
+   */
   patch(material: Material): void {
-    if (this.patched.has(material)) return;
+    if (this.patched.has(material) || material.userData.occluderFade === false) return;
     this.patched.add(material);
     const previous = material.onBeforeCompile.bind(material);
     material.onBeforeCompile = (shader, renderer) => {
       previous(shader, renderer);
       if (
+        material.userData.occluderFade === false ||
         !shader.vertexShader.includes('#include <project_vertex>') ||
         !shader.fragmentShader.includes('#include <clipping_planes_fragment>')
       )
         return;
+      this.faded.add(material);
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
         .replace('void main() {', `varying vec3 vOcWorld;\nvoid main() {`)
