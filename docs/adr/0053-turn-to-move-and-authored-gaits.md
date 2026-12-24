@@ -1,4 +1,4 @@
-# ADR 0052: Turn to move, strafe in combat, and gaits authored on the body's own skeleton
+# ADR 0053: Turn to move, strafe in combat, and gaits authored on the body's own skeleton
 
 - Status: accepted
 - Date: 2026-12-23
@@ -117,8 +117,12 @@ phase of a jog or run instead of pinning a foot to the ground.
   new asset.
 - A player in strafe mode can blend up to three gait clips at once. That costs a little more
   mixer time, only while blocking or winding up.
-- #206 (combat presentation) plays a full-body block layer. While it is up, it covers the
-  side-step blend. A lower-body mask there would let the feet step.
+- #206's block (#40) is a guard pose over the upper body only (`ClipSource.upperBody`): its
+  clip drops the rig's `lowerBody` tracks (hips and legs), locomotion keeps its full weight, and
+  the block's weight is scaled to w / (1 − w) so the mixer's per-bone average gives the torso
+  and arms the guard's share. The feet side-step and backpedal under a held guard instead of
+  standing still and sliding; the guard is the same as standing (`pose-quality.test.ts`).
+  Attacks, the dodge and the hit reactions stay full-body.
 - Your own flashlight, held while running across or toward the camera, points where you look, so
   the arm reaches sideways or back. That is the honest picture of what the sim lights. Other
   players' beams point where their bodies face until #240.

@@ -218,7 +218,8 @@ const FLAME_FRAG = /* glsl */ `
   varying float vSeed;
   ${NOISE_GLSL}
   void main() {
-    vec2 uv = vUv;
+    // Clamped (#215): MSAA shades edge pixels with vUv extrapolated outside the card.
+    vec2 uv = clamp(vUv, 0.0, 1.0);
     float t = uTime + vSeed * 7.3;
     // Domain-warped noise rising through the card: tongues that lick, bend and tear at the top.
     vec2 q = vec2(uv.x * 2.4 + vSeed, uv.y * 2.2 - t * 1.6);
@@ -249,7 +250,8 @@ const SMOKE_FRAG = /* glsl */ `
   varying float vDist;
   ${NOISE_GLSL}
   void main() {
-    vec2 uv = vUv;
+    // Clamped (#215): MSAA shades edge pixels with vUv extrapolated outside the card.
+    vec2 uv = clamp(vUv, 0.0, 1.0);
     float t = uTime * 0.35 + vSeed;
     float n = fbm(vec2(uv.x * 2.0 + vSeed, uv.y * 1.6 - t));
     float x = (uv.x - 0.5) * 2.0 + (n - 0.5) * 0.8;
@@ -325,7 +327,7 @@ function logMaterial(
       // vColor.r is how charred the bark is (0 bark, 1 burnt black at the fire's end).
       .replace(
         '#include <color_fragment>',
-        `float charF = vColor.r;
+        `float charF = saturate(vColor.r);
         float crack = pow(1.0 - smoothstep(0.0, 0.1, dot(diffuseColor.rgb, vec3(0.333))), 4.0);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.018, 0.016, 0.015), smoothstep(0.0, 0.7, charF));`,
       )

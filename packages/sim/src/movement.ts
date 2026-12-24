@@ -12,11 +12,11 @@ export interface MovementConfig {
   sprintSpeed: number;
   crouchSpeed: number;
   /**
-   * In strafe mode (ADR 0052), backwards and sideways movement is scaled by this, and sprint only
+   * In strafe mode (ADR 0053), backwards and sideways movement is scaled by this, and sprint only
    * applies going forward. Turn-to-move never slows any direction.
    */
   backpedalFactor: number;
-  /** How fast the body turns towards the direction of travel (rad/s; turn-to-move, ADR 0052). */
+  /** How fast the body turns towards the direction of travel (rad/s; turn-to-move, ADR 0053). */
   turnRate: number;
   /** How fast the body turns to the camera's aim in strafe mode (rad/s): block, attack wind-up. */
   aimTurnRate: number;
@@ -47,7 +47,7 @@ export const DEFAULT_MOVEMENT: MovementConfig = {
   sprintSpeed: 6.4,
   crouchSpeed: 1.7,
   backpedalFactor: 0.7,
-  // 720°/s: a quarter turn in 2.5 ticks, a reversal in 5 (agent's choice, ADR 0052).
+  // 720°/s: a quarter turn in 2.5 ticks, a reversal in 5 (agent's choice, ADR 0053).
   turnRate: (720 * Math.PI) / 180,
   // 1440°/s: the body squares up to the aim inside the fastest wind-up (150 ms).
   aimTurnRate: (1440 * Math.PI) / 180,
@@ -64,7 +64,7 @@ export const DEFAULT_MOVEMENT: MovementConfig = {
 };
 
 /**
- * How the body faces (ADR 0052). `TURN_TO_MOVE`: it turns towards the direction of travel and
+ * How the body faces (ADR 0053). `TURN_TO_MOVE`: it turns towards the direction of travel and
  * moves at full speed every way. `STRAFE`: it turns to the camera's aim and steps sideways and
  * backwards at `backpedalFactor` (combat). `HOLD`: it keeps its facing (a dodge, a stagger, a
  * swing that has left its wind-up).
@@ -97,7 +97,7 @@ export interface MoverResult extends MoverState {
 }
 
 /**
- * The facing rule a combat state asks for (ADR 0052). Blocking, and an attack's wind-up, face
+ * The facing rule a combat state asks for (ADR 0053). Blocking, and an attack's wind-up, face
  * the camera's aim (strafe), so a block covers what the player looks at and a swing turns to the
  * aim before it lands. Once the strike is active, and through its recovery, the body holds the
  * facing it struck along. A dodge, a stagger or a defeat holds facing too. Otherwise the body

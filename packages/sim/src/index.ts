@@ -175,6 +175,28 @@ export {
   type PingTypeRule,
 } from './comms/comms';
 export { DEFAULT_COMMS, type CommsConfig } from './comms/config';
+export {
+  Infiltrator,
+  createInfiltrator,
+  generateUsername,
+  infiltratorArc,
+  infiltratorPersona,
+  nightsBegun,
+  type ChatLine,
+  type InfiltratorContext,
+  type InfiltratorPersonaRules,
+  type InfiltratorState,
+  type InfiltratorTurn,
+  type TurnSource,
+} from './infiltrator/infiltrator';
+export { DEFAULT_INFILTRATOR, type InfiltratorConfig } from './infiltrator/config';
+export {
+  meetsPhraseGroups,
+  normalizeForMatch,
+  phraseMatcher,
+  similarity,
+  trigrams,
+} from './infiltrator/phrases';
 export { TokenBucket } from './comms/token-bucket';
 export {
   NO_LIGHT,

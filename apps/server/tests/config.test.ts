@@ -14,6 +14,15 @@ describe('loadConfig', () => {
       allowedOrigins: ['http://localhost:5173', 'http://localhost:4173'],
       logLevel: 'info',
       shutdownTimeoutMs: 10_000,
+      hollowman: {
+        voice: 'FALLBACK',
+        apiKey: null,
+        model: 'claude-haiku-5-5',
+        effort: 'low',
+        timeoutMs: 4000,
+        maxCallsPerRoom: 40,
+        arc: null,
+      },
     });
   });
   it('reads every variable', () => {
@@ -23,6 +32,12 @@ describe('loadConfig', () => {
       ALLOWED_ORIGINS: 'https://play.example.com/, https://beta.example.com',
       LOG_LEVEL: 'debug',
       SHUTDOWN_TIMEOUT_MS: '2500',
+      ANTHROPIC_API_KEY: 'test-key-not-real',
+      HOLLOWMAN_MODEL: 'claude-opus-5-6',
+      HOLLOWMAN_EFFORT: 'medium',
+      HOLLOWMAN_TIMEOUT_MS: '3000',
+      HOLLOWMAN_MAX_CALLS_PER_ROOM: '10',
+      HOLLOWMAN_ARC: 'infiltrator-arc.rehearsal',
     });
     expect(c).toEqual({
       port: 8080,
@@ -30,7 +45,25 @@ describe('loadConfig', () => {
       allowedOrigins: ['https://play.example.com', 'https://beta.example.com'],
       logLevel: 'debug',
       shutdownTimeoutMs: 2500,
+      hollowman: {
+        voice: 'MODEL',
+        apiKey: 'test-key-not-real',
+        model: 'claude-opus-5-6',
+        effort: 'medium',
+        timeoutMs: 3000,
+        maxCallsPerRoom: 10,
+        arc: 'infiltrator-arc.rehearsal',
+      },
     });
+  });
+  it('chooses the Hollowman voice from the key and HOLLOWMAN_VOICE', () => {
+    expect(loadConfig({ HOLLOWMAN_VOICE: 'mock' }).hollowman).toMatchObject({ voice: 'MOCK' });
+    expect(
+      loadConfig({ ANTHROPIC_API_KEY: 'k', HOLLOWMAN_VOICE: 'fallback' }).hollowman,
+    ).toMatchObject({ voice: 'FALLBACK', apiKey: null });
+    expect(() => loadConfig({ HOLLOWMAN_VOICE: 'model' })).toThrow(/ANTHROPIC_API_KEY/);
+    expect(() => loadConfig({ HOLLOWMAN_ARC: 'other.thing' })).toThrow(/HOLLOWMAN_ARC/);
+    expect(() => loadConfig({ HOLLOWMAN_MAX_CALLS_PER_ROOM: '-1' })).toThrow(ConfigError);
   });
   it('rejects invalid values with a readable error', () => {
     expect(() => loadConfig({ PORT: 'eighty' })).toThrow(ConfigError);

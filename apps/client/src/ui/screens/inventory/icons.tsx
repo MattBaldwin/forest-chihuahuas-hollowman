@@ -1,14 +1,17 @@
 import type { ItemDef } from '@fch/content';
 import type { PlayerEquipmentSlot } from '@fch/protocol';
+import { itemIconStyle } from '../../../items/icons/atlas';
 
 /*
  * Line icons: vector, so they stay crisp at any pixel ratio (visual quality bar). Every icon is
  * stroked the same way (1.5 units on a 24×24 grid, round caps and joins), so items and slots
  * share one line weight.
  *
- * Items draw the icon in their own content definition (`icon.paths`, #194): this file never
- * chooses an item's icon by id or category. The glyphs here are for the UI itself: empty
- * equipment slots and the HUD's pack button.
+ * Items show a rendered 3D icon (#194, ADR 0047): their content `asset` names a model, and the
+ * build-time atlas holds its studio render. The line icon in the item's own content definition
+ * (`icon.paths`) is the fallback for an item the atlas lacks. This file never chooses an item's
+ * icon by id or category. The glyphs here are for the UI itself: empty equipment slots and the
+ * HUD's pack button.
  */
 
 export type IconName =
@@ -109,18 +112,40 @@ export function Icon({
 }
 
 /**
- * An item's own icon, from its content definition. An id that content does not know (a stale
- * save, a newer server) shows the pack glyph rather than nothing.
+ * An item's own icon: its rendered model from the atlas, else the line icon in its content
+ * definition. An id that content does not know (a stale save, a newer server) shows the pack
+ * glyph rather than nothing.
  */
 export function ItemIcon({
   def,
   size = 24,
   className,
+  fluid = false,
 }: {
   def: ItemDef | undefined;
   size?: number;
   className?: string;
+  /** A rendered icon takes its width from `className` (sized to its cell), not from `size`. */
+  fluid?: boolean;
 }) {
+  const rendered = def ? itemIconStyle(def.asset) : null;
+  if (rendered) {
+    return (
+      <span
+        className={className}
+        data-icon="rendered"
+        aria-hidden="true"
+        style={{
+          ...rendered,
+          display: 'block',
+          flex: 'none',
+          width: fluid ? undefined : size,
+          aspectRatio: '1',
+          backgroundRepeat: 'no-repeat',
+        }}
+      />
+    );
+  }
   return <LineIcon paths={def?.icon.paths ?? PATHS.pack} size={size} className={className} />;
 }
 

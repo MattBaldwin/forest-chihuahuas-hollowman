@@ -189,6 +189,21 @@ function SettingsPanel({ lobby, editable }: { lobby: LobbyState; editable: boole
           onChange={(e) => update({ lateJoin: e.target.checked })}
         />
       </label>
+      <label className={styles.row}>
+        <span className={styles.label}>The Hollowman listens</span>
+        <input
+          type="checkbox"
+          data-testid="setting-hollowman-listens"
+          checked={settings.hollowmanListens}
+          disabled={!editable}
+          onChange={(e) => update({ hollowmanListens: e.target.checked })}
+        />
+      </label>
+      <p className={styles.notice} data-testid="hollowman-notice">
+        {settings.hollowmanListens
+          ? 'On: chat is sent to an AI service to write his replies.'
+          : 'Off: he stays out of chat, and nothing is sent.'}
+      </p>
     </section>
   );
 }

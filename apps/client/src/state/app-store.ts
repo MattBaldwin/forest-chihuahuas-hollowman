@@ -1,6 +1,7 @@
 import type { Appearance } from '@fch/protocol';
 import { createStore } from 'zustand/vanilla';
 import { presetAppearance } from '../characters/presets';
+import type { ImpactEffectLevel } from '../combat-fx/impact-feel';
 import type { QualityLevel } from '../engine/quality';
 import type { PointerOwner, SceneId } from '../scenes/types';
 
@@ -23,6 +24,13 @@ export interface Settings {
   appearance: Appearance;
   /** The `appearance-preset` the look was last set from; null once a field is edited by hand. */
   appearancePreset: string | null;
+  /**
+   * Comfort option (bible → Fear, default off): minimal blood, no dismemberment and a fade for
+   * every entity (#40, art direction → Gore rules).
+   */
+  reduceGore: boolean;
+  /** Camera shake and hit-stop in combat (#40): full, reduced or off. */
+  impactEffects: ImpactEffectLevel;
 }
 
 export const DEFAULT_APPEARANCE_PRESET = 'appearance-preset.camp-counselor';
@@ -78,6 +86,8 @@ export const DEFAULT_SETTINGS: Settings = {
   displayName: '',
   appearance: presetAppearance(DEFAULT_APPEARANCE_PRESET),
   appearancePreset: DEFAULT_APPEARANCE_PRESET,
+  reduceGore: false,
+  impactEffects: 'FULL',
 };
 
 export type AppStore = ReturnType<typeof createAppStore>;

@@ -1,5 +1,5 @@
 /**
- * Turn-to-move facing and strafe mode (#231, ADR 0052): the body turns towards the direction the
+ * Turn-to-move facing and strafe mode (#231, ADR 0053): the body turns towards the direction the
  * stick points, moves at full speed every way, and faces the camera's aim only while blocking or
  * winding up an attack.
  */

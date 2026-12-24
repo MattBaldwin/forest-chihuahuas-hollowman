@@ -1,5 +1,5 @@
 /**
- * Authored gait cycles (#231, ADR 0052): walk, jog, run, side-steps and a backpedal, built at
+ * Authored gait cycles (#231, ADR 0053): walk, jog, run, side-steps and a backpedal, built at
  * load on each rig's own skeleton. Every cycle is keyframed from a handful of gait numbers
  * (cadence, stance, foot roll, pelvis and arm motion), and the legs are solved with two-bone IK
  * so a planted foot moves backwards at exactly the clip's authored speed: played at that speed,

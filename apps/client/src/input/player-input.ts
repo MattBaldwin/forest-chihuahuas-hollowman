@@ -1,5 +1,10 @@
 import { INPUT_BUTTON, type InputCommand } from '@fch/protocol';
+import { wrapAngle } from '@fch/shared';
 import { applyMouseDelta, AIM_SENSITIVITY_SCALE, type LookAngles, type LookSettings } from './look';
+import { touchMeleeAssist } from './touch/assist-source';
+import { attachTouchSink, type TouchAction, type TouchSink } from './touch/touch-bridge';
+import { applyTouchLook, reticleFriction, TOUCH_LOOK_RADIANS_PER_PT } from './touch/touch-look';
+import { touchSettingsStore } from './touch/touch-settings';
 
 /** Key bindings (agent's choice; rebinding arrives with the settings screen). */
 export const KEY_BINDINGS = {
@@ -60,6 +65,23 @@ const ACTION_BY_CODE = new Map<string, Action>(
   ),
 );
 
+/**
+ * How much of the gap to a melee aim-assist target the camera itself turns on a touch attack
+ * (#219). The swing always faces the target; the camera follows part of the way so the lock is
+ * felt without the view snapping.
+ */
+export const ASSIST_CAMERA_FOLLOW = 0.35;
+
+export interface PlayerInputOptions {
+  /**
+   * The yaw a touch melee attack should take (aim assist), or NaN for none. Defaults to the
+   * nearest hostile in reach from the game state (`touchMeleeAssist`).
+   */
+  meleeAssist?: (lookYaw: number) => number;
+  /** Touch look sensitivity multiplier (defaults to the touch settings store). */
+  touchLookSensitivity?: () => number;
+}
+
 export interface PlayerInputState {
   look: LookAngles;
   aiming: boolean;
@@ -72,8 +94,17 @@ export interface PlayerInputState {
  * Mouse look runs only while the pointer is locked to `target` (click to lock).
  * Client-only: the sim receives the result through input commands.
  */
-export class PlayerInput {
+export class PlayerInput implements TouchSink {
   private readonly held = new Set<Action>();
+  /** The touch stick's analogue axes and rim sprint (#219); zero when no stick is up. */
+  private touchX = 0;
+  private touchY = 0;
+  private touchSprint = false;
+  /** The aim-assist yaw for a touch attack waiting to be sampled (NaN: none). */
+  private assistYaw = Number.NaN;
+  private readonly detachTouch: () => void;
+  private readonly meleeAssist: (lookYaw: number) => number;
+  private readonly touchLookSensitivity: () => number;
   /** Latched presses not yet sent (see `LATCHED`). */
   private readonly pressed = new Set<Action>();
   private readonly listeners: [EventTarget, string, EventListener][] = [];
@@ -92,8 +123,14 @@ export class PlayerInput {
     target: HTMLElement,
     getSettings: () => LookSettings,
     onChange: (state: Readonly<PlayerInputState>) => void = () => {},
+    options: PlayerInputOptions = {},
   ) {
     this.target = target;
+    this.meleeAssist = options.meleeAssist ?? touchMeleeAssist;
+    this.touchLookSensitivity =
+      options.touchLookSensitivity ?? (() => touchSettingsStore.getState().lookSensitivity);
+    // Touch controls (#219) write here while this input is the game's.
+    this.detachTouch = attachTouchSink(this);
     this.getSettings = getSettings;
     this.onChange = onChange;
     const doc = target.ownerDocument;
@@ -154,6 +191,38 @@ export class PlayerInput {
     this.setHeld(action, down);
   }
 
+  /** Touch stick (#219): analogue axes, x strafe right and y forward, −1..1. */
+  setTouchMove(x: number, y: number, sprint: boolean): void {
+    this.touchX = x;
+    this.touchY = y;
+    this.touchSprint = sprint;
+  }
+
+  /** Touch drag-to-look (#219): a drag in CSS px turns the same look angles the mouse does. */
+  touchLook(dx: number, dy: number): void {
+    const k =
+      TOUCH_LOOK_RADIANS_PER_PT *
+      this.touchLookSensitivity() *
+      (this.state.aiming ? AIM_SENSITIVITY_SCALE : 1) *
+      reticleFriction();
+    applyTouchLook(this.state.look, dx, dy, k, this.getSettings().invertY);
+  }
+
+  /**
+   * A touch control went down or up (#219). Unlike keys, it needs no pointer lock (a phone has
+   * none). A touch melee attack picks its aim-assist target at once.
+   */
+  touchAction(action: TouchAction, down: boolean): void {
+    if (down && (action === 'attackLight' || action === 'attackHeavy') && !this.held.has(action)) {
+      this.assistYaw = this.meleeAssist(this.state.look.yaw);
+    }
+    this.setHeld(action, down);
+  }
+
+  isHeld(action: TouchAction): boolean {
+    return this.held.has(action);
+  }
+
   private setHeld(action: Action, down: boolean): void {
     if (down && !this.held.has(action) && LATCHED.has(action)) this.pressed.add(action);
     if (down) this.held.add(action);
@@ -163,39 +232,63 @@ export class PlayerInput {
   private releaseAll(): void {
     this.held.clear();
     this.pressed.clear();
+    this.touchX = this.touchY = 0;
+    this.touchSprint = false;
+    this.assistYaw = Number.NaN;
     if (this.state.aiming) {
       this.state.aiming = false;
       this.onChange(this.state);
     }
   }
 
-  /** Movement axes from held keys: x strafe right, y forward. */
+  /** Movement axes: x strafe right, y forward. Held keys win over the touch stick. */
   get move(): { x: number; y: number } {
-    const axis = (pos: Action, neg: Action) =>
-      (this.held.has(pos) ? 1 : 0) - (this.held.has(neg) ? 1 : 0);
-    return { x: axis('right', 'left'), y: axis('forward', 'back') };
+    return {
+      x: this.moveAxis('right', 'left', this.touchX),
+      y: this.moveAxis('forward', 'back', this.touchY),
+    };
+  }
+
+  private moveAxis(pos: Action, neg: Action, touch: number): number {
+    const keys = (this.held.has(pos) ? 1 : 0) - (this.held.has(neg) ? 1 : 0);
+    return keys !== 0 ? keys : touch;
   }
 
   /** Build the next input command for `tick`. */
   sample(tick: number): InputCommand {
-    const { x, y } = this.move;
+    const x = this.moveAxis('right', 'left', this.touchX);
+    const y = this.moveAxis('forward', 'back', this.touchY);
     let buttons = 0;
     for (const action of this.held) buttons |= ACTION_BUTTONS[action] ?? 0;
     for (const action of this.pressed) buttons |= ACTION_BUTTONS[action] ?? 0;
     this.pressed.clear();
     if (this.state.aiming) buttons |= INPUT_BUTTON.AIM;
+    if (this.touchSprint) buttons |= INPUT_BUTTON.SPRINT;
+    let yaw = this.state.look.yaw;
+    if (
+      buttons & (INPUT_BUTTON.ATTACK_LIGHT | INPUT_BUTTON.ATTACK_HEAVY) &&
+      Number.isFinite(this.assistYaw)
+    ) {
+      // Touch melee aim assist (#219): the swing faces the target (the sim locks an attack's
+      // yaw when it starts); the camera turns part of the way.
+      yaw = this.assistYaw;
+      const look = this.state.look;
+      look.yaw = wrapAngle(look.yaw + wrapAngle(yaw - look.yaw) * ASSIST_CAMERA_FOLLOW);
+    }
+    this.assistYaw = Number.NaN;
     return {
       seq: ++this.seq,
       tick,
       moveX: x,
       moveY: y,
-      yaw: this.state.look.yaw,
+      yaw,
       pitch: this.state.look.pitch,
       buttons,
     };
   }
 
   dispose(): void {
+    this.detachTouch();
     for (const [t, type, fn] of this.listeners) t.removeEventListener(type, fn);
     this.listeners.length = 0;
     const doc = this.target.ownerDocument;

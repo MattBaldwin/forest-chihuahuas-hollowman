@@ -80,7 +80,10 @@ const CONE_FRAG = /* glsl */ `
     float facing = abs(dot(normalize(vNormalW), toEye));
     float body = pow(facing, 2.0);
     // Fades in over the first few centimetres (no hard tip at the lens) and out along its length.
-    float along = smoothstep(0.0, 0.06, vAlong) * pow(1.0 - vAlong, 1.6);
+    // Clamped here too (#215): with MSAA, a pixel whose centre lies just off the far rim is still
+    // shaded, with vAlong extrapolated past 1, and pow() of a negative base is NaN.
+    float a = clamp(vAlong, 0.0, 1.0);
+    float along = smoothstep(0.0, 0.06, a) * pow(1.0 - a, 1.6);
     // Fades out where it meets the ground, so the cone never shows a cut line.
     float ground = smoothstep(0.0, 1.1, vWorld.y - uGroundY);
     // Distant beams sink into the fog like everything else.
@@ -95,7 +98,7 @@ const POOL_FRAG = /* glsl */ `
   varying vec2 vUv;
   void main() {
     float r = length(vUv - 0.5) * 2.0;
-    float hot = exp(-pow(r / 0.45, 2.0));
+    float hot = exp(-(r / 0.45) * (r / 0.45));
     float edge = 1.0 - smoothstep(0.6, 1.0, r);
     gl_FragColor = vec4(uColor * uStrength * (0.35 * edge + 0.65 * hot), 1.0);
   }

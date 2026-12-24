@@ -58,14 +58,16 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 
 `pnpm dev` starts the Vite dev server at http://localhost:5173. Useful URL parameters:
 
-| Parameter                           | Effect                                                                         |
-| ----------------------------------- | ------------------------------------------------------------------------------ |
-| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)             |
-| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                    |
-| `?bench=1`                          | Run the 60 s hands-free benchmark                                              |
-| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)             |
-| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only) |
-| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`   |
+| Parameter                           | Effect                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------- |
+| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)                     |
+| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                            |
+| `?bench=1`                          | Run the 60 s hands-free benchmark                                                      |
+| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                     |
+| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)         |
+| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`           |
+| `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds) |
+| `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)           |
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -156,7 +158,14 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 
 Your character turns to run whichever way you push, at full speed, and keeps its facing when
 you stop while the camera orbits freely. While you block or wind up an attack it faces where the
-camera aims and steps sideways or back instead (ADR 0052).
+camera aims and steps sideways or back instead (ADR 0053).
+
+On a phone or tablet the game shows **touch controls** instead (#219): a floating stick under
+the left thumb (push past its rim to sprint), drag anywhere else to look, and context buttons
+around the right thumb: attack (tap for light, hold for heavy, with melee aim assist), Use,
+jump, dodge, block, crouch and flashlight. Using a mouse hides them at once. Stick size,
+opacity, look sensitivity and a left-handed mirror are in Settings → Touch controls. The full
+layout is in [`docs/controls.md`](docs/controls.md).
 
 The flashlight runs on batteries: switched on, one battery lasts about 400 seconds, and an empty
 flashlight goes off until you **use** a Flashlight Battery from the pack and switch it on again.
@@ -171,6 +180,25 @@ prompt on a phone) and hold still while the ring fills. Moving, jumping or being
 Some need a tool in hand (a log needs an axe or maul); others go faster with one. What doesn't
 fit in the pack drops at your feet, where **E** picks it up again. A used-up node grows back
 after a while.
+
+### Combat presentation
+
+Every blow the sim lands is shown from its events: sparks off a block or parry, a short spray of
+dark droplets off the struck side (with a few small marks where they land) on a hit, a severed part on a creature's killing blow (by its gore profile), a
+pool under a graphic death, and a short hit-stop and camera shake scaled by the damage. A
+player's blood, dismemberment and downed treatment follow the gore policy of their age band:
+**teen characters are never shown with graphic gore** (light spatter at most, and a fade when
+downed). Enemies are drawn as a hollowed stand-in until they have their own models.
+
+Two settings on the main menu: **Reduce gore** (minimal blood, no dismemberment and a fade, for
+everyone) and **Camera shake and hit-stop** (Full, Reduced or Off). The system's
+reduced-motion preference turns shake off and shortens hit-stop.
+
+`?spar=1` (dev and e2e builds) replaces the roaming test bots with a sparring ground: a duelist
+ahead and to the right who attacks every few seconds (block it with **Q**), a target just
+ahead that never fights back (**R** to hit it), and a teen test player downed by an executioner.
+With the dev server running, `pnpm --filter @fch/client combat:shots` captures it into
+`docs/screenshots/combat/`. See [ADR 0041](docs/adr/0041-combat-presentation-and-gore.md).
 
 ### Inventory and equipment
 
@@ -304,6 +332,22 @@ even at night and in fog, for 20–30 s. The server enforces every limit: a few 
 a row, then one every 2 s (chat) or 1.5 s (pings); at most 3 live pings per player, the oldest
 replaced; pings only within 120 m. Ping types are content (`packages/content/src/defs/ping-type`).
 
+**The Hollowman in chat** (multiplayer only; ADR 0052). Partway through a game, someone with an
+ordinary player name starts chatting. At first he sounds like one more player, reacting to what
+you say; over the nights he gets stranger, until his name flickers, his text frays, and he tells
+you that you woke him and that he is getting out of the game to find you. He is not in the player
+list. The host's lobby setting **The Hollowman listens** (on by default) turns him on or off for
+the game; while it is on, recent in-game chat (display names and text, nothing else) is sent to an
+AI service, the Claude API, to write his replies, and the lobby says so. He goes silent for the
+rest of the game if a player shows real distress ("I'm actually scared, stop"). The server needs
+`ANTHROPIC_API_KEY` in its environment for generated replies (`.env.example` lists the
+`HOLLOWMAN_*` settings, including the model, `claude-haiku-5-5` by default, and a per-room cap on
+model calls). Without a key the game works the same and he speaks his scripted fallback lines.
+His stages, tells, names and lines are content (`packages/content/src/defs/infiltrator-*`).
+`pnpm --filter @fch/server hollowman:sample` prints a scripted session's transcript using the
+fallback lines and a stand-in for the API; `-- --live` calls the real API and grades the
+transcripts, which costs money, so run it only with the owner's approval.
+
 **Dropped connections.** If your connection drops, the game shows _Reconnecting…_ and retries on
 its own (backoff up to every 5 s). The server keeps your character, idle, for 3 minutes
 (`RECONNECT_WINDOW_MS`); other players see it stand still. Reloading the tab also takes your seat
@@ -412,13 +456,18 @@ ports are reused locally (never in CI).
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `lint`, `typecheck`, `test`, `build`, `e2e` (the end-to-end tests,
-with traces off; failed tests are re-run with traces on and the traces uploaded as the `e2e-traces`
-artifact; the re-run often passes, so the first failure's diagnostics are in the job log, see
-[End-to-end tests](#end-to-end-tests)), `perf` (`pnpm perf:check`: the performance budget gates, results uploaded as the
-`perf-results` artifact; see [`docs/performance.md`](docs/performance.md)) and `docker` (builds the
-server image and checks `/health`) as separate jobs on every push to `main` and every pull request. Dependencies are cached by pnpm and task results by
-Turborepo (`.turbo/cache`). A pull request merges only when every job is green. The preview
+`.github/workflows/ci.yml` runs `verify` (lint, typecheck, test and build as steps of one job),
+then `e2e` (the end-to-end tests, with traces off; failed tests are re-run with traces on and the
+traces uploaded as the `e2e-traces` artifact; the re-run often passes, so the first failure's
+diagnostics are in the job log, see [End-to-end tests](#end-to-end-tests)), `perf`
+(`pnpm perf:check`: the performance budget gates, results uploaded as the `perf-results`
+artifact; see [`docs/performance.md`](docs/performance.md)) and `docker` (builds the server image
+and checks `/health`). Every push to `main` runs all of them. To keep within the Actions budget
+([`docs/ci.md`](docs/ci.md), ADR 0051), a draft pull request runs only `verify`, a pull request
+that changes only docs runs only a Prettier check, and the heavy jobs run once a PR is ready for
+review. Only the three workflows in `.github/workflows/` may exist, and a test enforces it.
+Dependencies are cached by pnpm and task results by Turborepo (`.turbo/cache`). A pull request
+merges only when it is ready for review and every job is green. The preview
 build has its own workflow (see [Preview build](#preview-build)).
 
 ## Preview build
@@ -429,9 +478,9 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
 - **What works there:** the 18+ content warning, the main menu and single player (the sim runs
   in a Web Worker in the browser), and the look-dev scene at
   [`/lookdev`](https://mattbaldwin.github.io/forest-chihuahuas-hollowman/lookdev) once the warning
-  has been confirmed. The menu and the warning fit a phone screen, but in-game controls are
-  keyboard and mouse (a touch screen shows no mouse and keyboard hints, and draws at a 30 fps
-  target to keep its resolution up, ADR 0038); the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
+  has been confirmed. The menu and the warning fit a phone screen, and the game plays with
+  touch controls (#219; a touch screen draws at a 30 fps target to keep its resolution up,
+  ADR 0038); the benchmark (`?bench=1`, see [`docs/performance.md`](docs/performance.md))
   is the phone use case. Host, Join
   and `/join/{CODE}` links explain that multiplayer needs the live server.
 - **When it updates:** every push to `main` runs `.github/workflows/preview-pages.yml`. It builds
@@ -443,13 +492,17 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
   `FCH_BASE_PATH` (the sub-path, default `/`), `FCH_SOURCEMAPS=false` (default on) and
   `VITE_MULTIPLAYER=off` (default on), `VITE_LOOKDEV=on` (default off outside dev) and
   `VITE_TEST_KIT=on` (lets `?kit=1` start single player with one of every item, to try the
-  inventory; default off). Every build also writes `404.html`, a copy of
+  inventory, and `?phase=` start it at another phase; default off). Every build also writes `404.html`, a copy of
   `index.html`, so static hosts serve the app for deep links.
 - **Locally:** `pnpm e2e:pages` builds the preview into `apps/client/dist-pages` under
   `/fch-preview/` (or `FCH_BASE_PATH`) and runs the smoke test against `vite preview --base`:
   the menu, single player's first frame with every request under the base path and none failing,
   the multiplayer message, look-dev behind the warning, no sourcemaps, and the content warning and menu by touch at 390×844
   and 390×664. `PAGES_CAPTURE_DIR=<dir>` saves screenshots.
+- **WebKit guard (#215):** `pnpm e2e:webkit` runs the same build in real WebKit at an iPhone
+  viewport, at the game's default preset (Medium, as on a phone), and checks the canvas's mean
+  luminance by DAY and at NIGHT by the camp. CI runs it on every pull request (the `webkit` job).
+  It needs `pnpm exec playwright install webkit`.
 
 ## Deployment
 

@@ -3,9 +3,10 @@
  * flashlight raised, the soles stay on the ground and the arms, hands and flashlight stay out of
  * the torso and thighs. The models are skinned on the CPU in Node, a few frames a second.
  */
-import { Vector3 } from 'three';
+import { type Bone, type Object3D, PropertyBinding, type SkinnedMesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { BODY_FRAMES } from '@fch/protocol';
+import { BODY_FRAMES, type CombatAction } from '@fch/protocol';
+import { lowestPoint } from '../src/characters/body-ground';
 import { CharacterView } from '../src/characters/character-view';
 import { FlashlightHold } from '../src/characters/flashlight-hold';
 import type { LocomotionInput } from '../src/characters/locomotion';
@@ -100,5 +101,121 @@ describe('held flashlight', () => {
       });
     }
     expect(worst).toBeLessThan(0.002);
+  });
+});
+
+/**
+ * Combat on the real bodies (#40): every combat clip, hit reactions included, keeps the arms out
+ * of the body and the character on the ground. Clips that stay on their feet are held by foot
+ * contact like the gaits; a roll or a death fall leaves the feet, so there the lowest point of
+ * the whole body must rest on the ground (`body-ground.ts`): no floating mid-roll, no sinking.
+ */
+const COMBAT: Record<string, { action: CombatAction; flinch?: boolean; gait?: LocomotionInput }> = {
+  lightAttack: { action: 'LIGHT_ATTACK' },
+  heavyAttack: { action: 'HEAVY_ATTACK' },
+  block: { action: 'BLOCK' },
+  dodge: { action: 'DODGE' },
+  stagger: { action: 'STAGGER' },
+  defeated: { action: 'DEFEATED' },
+  flinch: { action: 'NONE', flinch: true },
+  flinchWalking: { action: 'NONE', flinch: true, gait: GAITS.walk },
+  // Strafe mode (#231): the guard stays up while the legs side-step under it.
+  blockSideStep: { action: 'BLOCK', gait: { ...GAITS.walk!, heading: Math.PI / 2 } },
+  blockBackpedal: { action: 'BLOCK', gait: { ...GAITS.walk!, heading: Math.PI } },
+};
+const ON_BODY = new Set(['dodge', 'defeated']);
+const LIMB_JOINTS = new Set(
+  ['LowerLeg', 'Foot', 'LowerArm', 'Hand'].flatMap((b) => [`${b}.L`, `${b}.R`]).concat('Head'),
+);
+
+function visibleSkins(root: Object3D): SkinnedMesh[] {
+  const out: SkinnedMesh[] = [];
+  root.traverseVisible((o) => {
+    if ((o as SkinnedMesh).isSkinnedMesh) out.push(o as SkinnedMesh);
+  });
+  return out;
+}
+
+describe.each(BODY_FRAMES)('%s body in combat', (frame) => {
+  it('keeps the feet stepping under a block, and the guard as it is standing (#231)', async () => {
+    const rig = await loadRealRig(frame);
+    const make = () =>
+      new CharacterView(PLAYER_RIGS[frame], rig.source, rig.clips, undefined, rig.combatClips);
+    const at = (view: CharacterView, name: string) =>
+      view.root
+        .getObjectByName(PropertyBinding.sanitizeNodeName(name))!
+        .getWorldPosition(new Vector3());
+    // Each hand's height below the chest: the guard.
+    const guard = (view: CharacterView) => {
+      view.root.updateMatrixWorld(true);
+      const chest = at(view, 'Chest').y;
+      return ['Hand.L', 'Hand.R'].map((h) => at(view, h).y - chest);
+    };
+    const standing = make();
+    for (let i = 0; i < SETTLE * 3; i++) standing.update({ ...GAITS.idle!, action: 'BLOCK' }, DT);
+    const held = guard(standing);
+
+    const view = make();
+    const sideStep: LocomotionInput = { ...GAITS.walk!, heading: Math.PI / 2, action: 'BLOCK' };
+    for (let i = 0; i < SETTLE; i++) view.update(sideStep, DT);
+    let lo = Infinity;
+    let hi = -Infinity;
+    let drift = 0;
+    for (let i = 0; i < FRAMES; i++) {
+      view.update(sideStep, DT);
+      // Sideways, the left foot swings out and back across a side-step.
+      const x = at(view, 'Foot.L').x;
+      lo = Math.min(lo, x);
+      hi = Math.max(hi, x);
+      guard(view).forEach((d, k) => (drift = Math.max(drift, Math.abs(d - held[k]!))));
+    }
+    expect(hi - lo, 'left foot side-to-side travel (m)').toBeGreaterThan(0.1);
+    expect(drift, 'hands off the standing guard (m)').toBeLessThan(0.05);
+  });
+
+  it.each(Object.keys(COMBAT))('%s: grounded, arms clear of the body', async (name) => {
+    const rig = await loadRealRig(frame);
+    const { action, flinch, gait = GAITS.idle! } = COMBAT[name]!;
+    const view = new CharacterView(
+      PLAYER_RIGS[frame],
+      rig.source,
+      rig.clips,
+      undefined,
+      rig.combatClips,
+    );
+    for (let i = 0; i < SETTLE; i++) view.update(gait, DT);
+    if (flinch) view.flinch();
+    const skins = visibleSkins(view.root);
+    // Each limb joint's distance from its parent, standing: no clip may pull a limb off the body.
+    const bones: Bone[] = [];
+    view.root.traverse((o) => {
+      if ((o as Bone).isBone && LIMB_JOINTS.has(o.name)) bones.push(o as Bone);
+    });
+    const at = (b: Object3D) => b.getWorldPosition(new Vector3());
+    const length = (b: Bone) => at(b).distanceTo(at(b.parent!));
+    view.root.updateMatrixWorld(true);
+    const standing = bones.map(length);
+    let stretch = 0;
+    let deepest = 0;
+    let low = Infinity;
+    let high = -Infinity;
+    // 2.6 s: the longest clip (the death fall) plays through and holds its last pose.
+    for (let i = 0; i < 26; i++) {
+      view.update({ ...gait, action }, DT);
+      deepest = Math.max(deepest, armPenetration(view.root, SKIN));
+      view.root.updateMatrixWorld(true);
+      bones.forEach((b, j) => (stretch = Math.max(stretch, Math.abs(length(b) - standing[j]!))));
+      const gap = ON_BODY.has(name) ? lowestPoint(view.root, skins) : view.groundClearance();
+      low = Math.min(low, gap);
+      high = Math.max(high, gap);
+    }
+    expect(deepest, 'deepest clip').toBeLessThanOrEqual(MAX_PENETRATION);
+    expect(stretch, 'a bone pulled off its parent (m)').toBeLessThanOrEqual(0.01);
+    expect(low, ON_BODY.has(name) ? 'lowest point' : 'lowest sole').toBeGreaterThanOrEqual(
+      GROUND.below,
+    );
+    expect(high, ON_BODY.has(name) ? 'lowest point' : 'lowest sole').toBeLessThanOrEqual(
+      gait === GAITS.idle ? GROUND.above : 0.05,
+    );
   });
 });

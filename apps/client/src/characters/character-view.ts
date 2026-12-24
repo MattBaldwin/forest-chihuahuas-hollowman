@@ -1,3 +1,4 @@
+import type { Vector3 } from 'three';
 import {
   type AnimationAction,
   AnimationMixer,
@@ -6,7 +7,12 @@ import {
   Group,
   LoopOnce,
   LoopRepeat,
+  type Material,
+  Mesh,
+  MeshBasicMaterial,
   type Object3D,
+  PropertyBinding,
+  SkinnedMesh,
 } from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { deriveClip } from './crouch-clip';
@@ -25,11 +31,31 @@ import {
   weightsRecord,
 } from './locomotion';
 import type { Appearance } from '@fch/protocol';
+import {
+  blendCombatWeight,
+  COMBAT_CLIPS,
+  type CombatClip,
+  combatClipFor,
+  fitRate,
+  flinchWeight,
+  FLINCH_SECONDS,
+} from './combat-pose';
 import { applyAppearance } from './appearance';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
 import type { Footprint } from '../engine/contact-shadows';
+
+/**
+ * Depth only, drawn just before a faded character's own surfaces (#40): only its nearest surface
+ * then blends, so overlapping layers (shoes over socks, a shirt over skin) do not stack into a
+ * solid patch, and a ghost does not show its own insides. It draws with the see-through pass,
+ * after everything solid, so it hides nothing that should show through the body. One shared
+ * material, one program.
+ */
+const DEPTH_ONLY = new MeshBasicMaterial({ colorWrite: false, transparent: true });
+/** Before the character's surfaces (0) and after ground decals (-2) in the see-through pass. */
+export const DEPTH_TWIN_ORDER = -1;
 
 /**
  * Clips for a rig, resolved once per loaded GLB and shared by every character
@@ -72,6 +98,51 @@ const OPTIONAL_STATES: readonly OptionalLocomotionState[] = [
 /** Share of a cycle two gaits may drift apart before the follower is put back in phase. */
 const PHASE_TOLERANCE = 0.01;
 
+/** A rig's combat clips (#40), resolved like its locomotion clips; undefined if it has none. */
+export function resolveCombatClips(
+  rig: CharacterRig,
+  source: Object3D,
+  animations: readonly AnimationClip[],
+): Record<CombatClip, AnimationClip> | undefined {
+  if (!rig.combatClips) return undefined;
+  const byName = new Map(animations.map((a) => [a.name, a]));
+  const out = {} as Record<CombatClip, AnimationClip>;
+  const seen = new Set<AnimationClip>();
+  for (const clip of COMBAT_CLIPS) {
+    const src = rig.combatClips[clip];
+    const base = byName.get(src.clip);
+    if (!base) throw new Error(`Rig ${rig.asset} has no clip "${src.clip}" for ${clip}`);
+    let resolved = src.pose ? deriveClip(base, `${src.clip}+${clip}`, src.pose, source) : base;
+    // Each combat clip gets its own action, and never shares a locomotion clip's.
+    if (seen.has(resolved) || !src.pose) resolved = resolved.clone();
+    if (src.upperBody) resolved = withoutBones(resolved, rig.lowerBody ?? []);
+    seen.add(resolved);
+    out[clip] = resolved;
+  }
+  return out;
+}
+
+/**
+ * `clip` without the tracks of `bones`, so a layer over locomotion leaves them to it (#231). A
+ * track's name is the bone's name as loaded (sanitized: `Foot.L` is `FootL`), then a dot and the
+ * property.
+ */
+export function withoutBones(clip: AnimationClip, bones: readonly string[]): AnimationClip {
+  const drop = new Set(bones.map((b) => PropertyBinding.sanitizeNodeName(b)));
+  clip.tracks = clip.tracks.filter((t) => !drop.has(t.name.slice(0, t.name.lastIndexOf('.'))));
+  return clip;
+}
+
+/**
+ * Most an upper-body combat clip's weight is scaled up to. The mixer averages the weights on a
+ * bone, so with locomotion at full weight, a weight of w / (1 − w) gives the clip a share of w;
+ * this caps it at a 98% share.
+ */
+const UPPER_BODY_WEIGHT_MAX = 49;
+
+/** Scale a severed bone collapses to (not 0: a singular matrix breaks skinning normals). */
+const SEVERED_SCALE = 1e-4;
+
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 export class CharacterView {
   readonly root = new Group();
@@ -99,6 +170,28 @@ export class CharacterView {
   private wasAirborne = false;
   /** How much longer this body's strides are than the rig's (its appearance scale). */
   private strideScale = 1;
+  /** Combat layer (#40), indexed like `COMBAT_CLIPS`; empty for a rig without combat clips. */
+  private readonly combatActions: AnimationAction[] = [];
+  /** Per combat clip: it leaves the feet, so the body, not the soles, meets the ground. */
+  private readonly bodyContact: boolean[] = [];
+  /** The combat clip playing or fading out (index), or -1. */
+  private combatIndex = -1;
+  /** Per combat clip: over the upper body only, so locomotion keeps the legs (#231). */
+  private readonly upperBodyClip: boolean[] = [];
+  /** Per combat clip: an attack, whose length `ATTACK_STARTED` gives. */
+  private readonly attackClip: boolean[] = [];
+  /** An attack length that arrived before its attack started (ms; 0 for none). */
+  private pendingLengthMs = 0;
+  /** The clip the current action asked for (index), or -1. */
+  private wantedIndex = -1;
+  private combatWeight = 0;
+  private readonly flinchIndex = COMBAT_CLIPS.indexOf('flinch');
+  private flinchTime = Number.POSITIVE_INFINITY;
+  /** Seconds of hit-stop left: the pose holds still. */
+  private frozen = 0;
+  /** Bones severed (#40): held collapsed after every mixer update. */
+  private readonly severed: Bone[] = [];
+  private opacityNow = 1;
   /** Keeps the soles on the ground (null for a rig without feet). */
   private readonly contact: GroundContact | null;
   /** Keeps the arms out of the body (null for a rig without the bones). */
@@ -122,6 +215,7 @@ export class CharacterView {
     source: Object3D,
     clips: Record<LocomotionState, AnimationClip>,
     tuning: LocomotionTuning = DEFAULT_LOCOMOTION_TUNING,
+    combatClips?: Record<CombatClip, AnimationClip>,
   ) {
     this.rig = rig;
     this.tuning = tuning;
@@ -164,6 +258,165 @@ export class CharacterView {
     this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
     this.weights[LOCOMOTION_STATES.indexOf('idle')] = 1;
     this.actions.idle.setEffectiveWeight(1);
+    if (combatClips) {
+      for (const clip of COMBAT_CLIPS) {
+        const action = this.mixer.clipAction(combatClips[clip]);
+        if (rig.combatClips?.[clip].once) {
+          action.setLoop(LoopOnce, 1);
+          action.clampWhenFinished = true;
+        } else {
+          action.setLoop(LoopRepeat, Infinity);
+        }
+        action.enabled = false;
+        action.setEffectiveWeight(0);
+        action.play();
+        this.combatActions.push(action);
+        const source = rig.combatClips?.[clip].clip ?? '';
+        this.bodyContact.push(rig.animations?.bodyContact?.includes(source) ?? false);
+        this.attackClip.push(clip === 'attackLight' || clip === 'attackHeavy');
+        this.upperBodyClip.push(rig.combatClips?.[clip].upperBody === true);
+      }
+    }
+  }
+
+  /**
+   * The current attack lasts `ms` (wind-up, active and recovery, from `ATTACK_STARTED`): fit its
+   * clip to that length. The event can arrive before the snapshot (or prediction) starts the
+   * attack, so a length with no attack playing is kept for the next one.
+   */
+  setActionLength(ms: number): void {
+    const i = this.wantedIndex;
+    if (i < 0 || !this.attackClip[i]) {
+      this.pendingLengthMs = ms;
+      return;
+    }
+    const action = this.combatActions[i]!;
+    action.setEffectiveTimeScale(fitRate(action.getClip().duration, ms));
+  }
+
+  /** A blow landed without a stagger: a short flinch over whatever is playing. */
+  flinch(): void {
+    if (this.flinchIndex < 0 || !this.combatActions.length) return;
+    this.flinchTime = 0;
+    const action = this.combatActions[this.flinchIndex]!;
+    action.reset();
+    action.enabled = true;
+  }
+
+  /** Hold the pose still for `ms` (hit-stop). */
+  hitStop(ms: number): void {
+    this.frozen = Math.max(this.frozen, ms / 1000);
+  }
+
+  /**
+   * Collapse a bone and everything skinned below it (a severed part, #40). Returns the bone's
+   * world position (into `out`), or null when the rig has no such bone.
+   */
+  sever(boneName: string, out: Vector3): Vector3 | null {
+    const name = PropertyBinding.sanitizeNodeName(boneName);
+    const bone = this.model.getObjectByName(name) ?? this.model.getObjectByName(boneName);
+    if (!bone || !(bone as Bone).isBone) return null;
+    if (!this.severed.includes(bone as Bone)) this.severed.push(bone as Bone);
+    this.model.updateMatrixWorld(true);
+    return bone.getWorldPosition(out);
+  }
+
+  /** Restore every severed bone (the fighter got up again: a revive or a respawn). */
+  unsever(): void {
+    for (const bone of this.severed) bone.scale.setScalar(1);
+    this.severed.length = 0;
+  }
+
+  /** The skinned model (combat presentation cuts severed pieces from it). */
+  get body(): Object3D {
+    return this.model;
+  }
+
+  /** Whether a bone has been severed. */
+  isSevered(boneName: string): boolean {
+    const name = PropertyBinding.sanitizeNodeName(boneName);
+    return this.severed.some((b) => b.name === name || b.name === boneName);
+  }
+
+  /** A bone's world position now (for wounds and where blood comes from), or null. */
+  boneWorldPosition(boneName: string, out: Vector3): Vector3 | null {
+    const name = PropertyBinding.sanitizeNodeName(boneName);
+    const bone = this.model.getObjectByName(name) ?? this.model.getObjectByName(boneName);
+    return bone ? bone.getWorldPosition(out) : null;
+  }
+
+  /**
+   * Fade the whole character (a non-graphic downed or death treatment, #40). Below 1 its
+   * materials draw transparent; the game's shader warm-up compiles that variant up front.
+   */
+  setOpacity(opacity: number): void {
+    const o = Math.max(0, Math.min(1, opacity));
+    if (o === this.opacityNow) return;
+    const crossed = o < 1 !== this.opacityNow < 1;
+    this.opacityNow = o;
+    this.model.visible = o > 0.001;
+    if (crossed) this.showDepthTwins(o < 1);
+    this.model.traverse((node) => {
+      if (!(node instanceof Mesh) || node.userData.fchDepthTwin === true) return;
+      const list = node.material as Material | Material[];
+      for (const m of Array.isArray(list) ? list : [list]) {
+        // The material's own look, kept the first time it fades (hair cards can be see-through).
+        if (m.userData.fchOpacity === undefined) {
+          m.userData.fchOpacity = m.opacity;
+          m.userData.fchTransparent = m.transparent;
+          m.userData.fchAlphaTest = m.alphaTest;
+        }
+        if (crossed) {
+          m.transparent = o < 1 || m.userData.fchTransparent === true;
+          m.needsUpdate = true;
+        }
+        // Cut-out cards (hair shells) stack several layers deep, so they fade faster, and their
+        // cut moves with the fade so the strands keep their shape (the cut stays non-zero, so the
+        // program does not change).
+        const cut = (m.userData.fchAlphaTest as number | undefined) ?? 0;
+        if (cut > 0) m.alphaTest = cut * Math.max(o * o, 0.01);
+        m.opacity = (cut > 0 ? o * o : o) * ((m.userData.fchOpacity as number | undefined) ?? 1);
+      }
+    });
+  }
+
+  get opacity(): number {
+    return this.opacityNow;
+  }
+
+  /** Depth-only twins of the opaque skinned parts, made the first time the character fades. */
+  private depthTwins: SkinnedMesh[] | null = null;
+
+  private showDepthTwins(on: boolean): void {
+    if (!this.depthTwins) {
+      if (!on) return;
+      const sources: SkinnedMesh[] = [];
+      this.model.traverse((node) => {
+        const mesh = node as SkinnedMesh;
+        if (!mesh.isSkinnedMesh || !mesh.visible || node.userData.fchDepthTwin === true) return;
+        const list = mesh.material as Material | Material[];
+        // See-through layers (brows, stubble) never hide what is under them.
+        if ((Array.isArray(list) ? list : [list]).some((m) => m.transparent)) return;
+        sources.push(mesh);
+      });
+      this.depthTwins = sources.map((mesh) => {
+        const twin = new SkinnedMesh(mesh.geometry, DEPTH_ONLY);
+        twin.userData.fchDepthTwin = true;
+        twin.name = `${mesh.name}_depth`;
+        twin.bindMode = mesh.bindMode;
+        twin.bind(mesh.skeleton, mesh.bindMatrix);
+        twin.position.copy(mesh.position);
+        twin.quaternion.copy(mesh.quaternion);
+        twin.scale.copy(mesh.scale);
+        twin.frustumCulled = mesh.frustumCulled;
+        twin.castShadow = false;
+        twin.receiveShadow = false;
+        twin.renderOrder = DEPTH_TWIN_ORDER;
+        mesh.parent?.add(twin);
+        return twin;
+      });
+    }
+    for (const twin of this.depthTwins) twin.visible = on;
   }
 
   /** Show a player's appearance (colours, face, modular parts, height and build). */
@@ -174,12 +427,28 @@ export class CharacterView {
     this.strideScale = s.z;
   }
 
+  /** The combat clip playing and its weight (for debugging and tests). */
+  get combatLayer(): { clip: CombatClip | null; weight: number; time: number } {
+    const i = this.combatIndex;
+    return {
+      clip: i >= 0 ? COMBAT_CLIPS[i]! : null,
+      weight: this.combatWeight,
+      time: i >= 0 ? this.combatActions[i]!.time : 0,
+    };
+  }
+
   /** Current blended weights (for debugging and tests). */
   get currentWeights(): Readonly<LocomotionWeights> {
     return weightsRecord(this.weights);
   }
 
   update(input: LocomotionInput, dt: number): void {
+    // Hit-stop: the pose holds; weights and clips resume where they were.
+    if (this.frozen > 0) {
+      this.frozen -= dt;
+      dt = 0;
+    }
+    const layer = this.updateCombatLayer(input, dt);
     const airborne = input.mode === 'AIRBORNE';
     if (airborne && !this.wasAirborne) this.actions.jump.reset().play();
     this.wasAirborne = airborne;
@@ -227,7 +496,7 @@ export class CharacterView {
       // Only touch an action whose value changed: once a blend settles, a character standing or
       // moving steadily makes no calls into the mixer's setters at all.
       const action = this.actionList[i]!;
-      const weight = this.weights[i]!;
+      const weight = this.weights[i]! * layer;
       // An action at zero weight is switched off, so the mixer does no per-frame work for it
       // (three.js advances the time and weight of every enabled action, which allocates). It
       // comes back in step with the gait it blends into.
@@ -277,7 +546,13 @@ export class CharacterView {
     this.clearance?.update();
     let authored = 0;
     for (let i = 0; i < STATE_COUNT; i++) if (this.authoredGait[i]) authored += this.weights[i]!;
-    this.contact?.update(this.model, !airborne, this.groundAt, dt, authored);
+    // A roll or a fall is fitted to the ground already (`body-ground.ts`): the soles stand aside.
+    const onBody =
+      this.combatIndex >= 0 &&
+      this.bodyContact[this.combatIndex] === true &&
+      this.combatWeight > 0.5;
+    this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt, authored);
+    for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
   }
 
   private saveAnimatedPose(): void {
@@ -324,6 +599,65 @@ export class CharacterView {
    */
   groundClearance(): number {
     return this.contact ? this.contact.clearance(this.model, this.groundAt) : Number.NaN;
+  }
+
+  /**
+   * Drive the combat layer from this frame's action; returns the share of the pose left to
+   * locomotion (1 when no combat clip plays).
+   */
+  private updateCombatLayer(input: LocomotionInput, dt: number): number {
+    if (this.combatActions.length === 0) return 1;
+    const clip = combatClipFor(input.action ?? 'NONE');
+    const wanted = clip === null ? -1 : COMBAT_CLIPS.indexOf(clip);
+    if (wanted !== this.wantedIndex) {
+      this.wantedIndex = wanted;
+      if (wanted >= 0) {
+        if (this.combatIndex >= 0 && this.combatIndex !== wanted) {
+          const old = this.combatActions[this.combatIndex]!;
+          old.setEffectiveWeight(0);
+          old.enabled = false;
+        }
+        const action = this.combatActions[wanted]!;
+        action.reset();
+        action.setEffectiveTimeScale(1);
+        if (this.attackClip[wanted] && this.pendingLengthMs > 0) {
+          action.setEffectiveTimeScale(fitRate(action.getClip().duration, this.pendingLengthMs));
+        }
+        this.pendingLengthMs = 0;
+        action.enabled = true;
+        this.combatIndex = wanted;
+      }
+    }
+    this.combatWeight = blendCombatWeight(this.combatWeight, wanted >= 0, dt);
+    // An upper-body clip (a block) leaves locomotion at full weight, so the legs keep stepping;
+    // its own weight is scaled so the mixer's average gives it `combatWeight` of the torso.
+    const upper = this.combatIndex >= 0 && this.upperBodyClip[this.combatIndex] === true;
+    if (this.combatIndex >= 0) {
+      const action = this.combatActions[this.combatIndex]!;
+      const w = this.combatWeight;
+      const weight = upper ? Math.min(UPPER_BODY_WEIGHT_MAX, w / Math.max(1e-6, 1 - w)) : w;
+      if (w === 0 && wanted < 0) {
+        action.setEffectiveWeight(0);
+        action.enabled = false;
+        this.combatIndex = -1;
+      } else if (action.getEffectiveWeight() !== weight) {
+        action.setEffectiveWeight(weight);
+      }
+    }
+    // A flinch shows only over locomotion, not over another combat clip.
+    let flinch = 0;
+    if (this.flinchTime < FLINCH_SECONDS) {
+      this.flinchTime += dt;
+      flinch = this.combatIndex < 0 ? flinchWeight(this.flinchTime) : 0;
+      const action = this.combatActions[this.flinchIndex]!;
+      if (this.flinchTime >= FLINCH_SECONDS) {
+        action.setEffectiveWeight(0);
+        action.enabled = false;
+      } else {
+        action.setEffectiveWeight(flinch);
+      }
+    }
+    return Math.max(0, 1 - (upper ? 0 : this.combatWeight) - flinch);
   }
 
   dispose(): void {

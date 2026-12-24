@@ -10,7 +10,7 @@ import { defineSystem } from './types';
  * character motor then moves the capsule by the resulting velocity.
  *
  * `Look.yaw` is the camera's yaw, straight from the command. `Transform.yaw` is the body's
- * facing: it turns towards the direction of travel, or to the aim during combat (ADR 0052).
+ * facing: it turns towards the direction of travel, or to the aim during combat (ADR 0053).
  */
 export const playerMovementSystem = defineSystem({
   name: 'player-movement',

@@ -151,6 +151,8 @@ export function ChatLog({
             className={styles.line}
             data-self={m.playerId === me}
             data-fading={fading}
+            data-name-effect={m.style?.name}
+            data-text-effect={m.style?.text}
             data-testid="chat-line"
           >
             <span className={styles.author}>{m.displayName}</span>

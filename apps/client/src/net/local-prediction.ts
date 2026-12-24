@@ -1,5 +1,6 @@
 import type {
   CharacterStatsState,
+  CombatAction,
   EntityState,
   EquipmentState,
   InputCommand,
@@ -53,6 +54,8 @@ export interface LocalRenderState {
   vy: number;
   /** Travel direction relative to the body (see `headingOf`). */
   heading: number;
+  /** The predicted combat action (#40), for the combat animation layer. */
+  action: CombatAction;
 }
 
 /**
@@ -78,6 +81,7 @@ export class LocalPrediction {
     speed: 0,
     vy: 0,
     heading: 0,
+    action: 'NONE',
   };
 
   constructor(predictor: PredictorLike) {
@@ -168,6 +172,7 @@ export class LocalPrediction {
     out.speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
     out.vy = b.vy;
     out.heading = headingOf(b.vx, b.vz, out.transform.yaw);
+    out.action = b.combat?.action ?? 'NONE';
     return out;
   }
 

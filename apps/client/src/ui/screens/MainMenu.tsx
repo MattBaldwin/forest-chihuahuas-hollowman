@@ -4,14 +4,12 @@ import {
   isValidGameCode,
   normalizeGameCode,
 } from '@fch/protocol';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { QUALITY_LEVELS, type QualityLevel } from '../../engine/quality';
-import { benchUrl } from '../../engine/perf/bench-url';
+import { useState, type FormEvent } from 'react';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { presetOptions, profileParams } from './profile';
-import { SoundSettings } from './SoundSettings';
+import { SettingsPanel } from './settings/SettingsPanel';
 
 type Panel = 'NONE' | 'JOIN' | 'SETTINGS';
 
@@ -198,79 +196,5 @@ function JoinPanel() {
         Join
       </button>
     </form>
-  );
-}
-
-function SettingsPanel({
-  focusQuality = false,
-  onFocused,
-}: {
-  /** Move focus to the quality picker (opened from the software-renderer notice, #178). */
-  focusQuality?: boolean;
-  onFocused?: () => void;
-}) {
-  const settings = useApp((s) => s.settings);
-  const update = useApp((s) => s.updateSettings);
-  const reviewContentWarning = useApp((s) => s.reviewContentWarning);
-  const qualityRef = useRef<HTMLSelectElement>(null);
-  useEffect(() => {
-    if (!focusQuality) return;
-    qualityRef.current?.focus();
-    onFocused?.();
-  }, [focusQuality, onFocused]);
-  return (
-    <div className={styles.panel} data-testid="settings-panel">
-      <label className={styles.row}>
-        <span className={styles.label}>Graphics quality</span>
-        <select
-          ref={qualityRef}
-          data-testid="settings-quality"
-          value={settings.quality}
-          // A preset picked here is the player's: it wins over the software-renderer default.
-          onChange={(e) => update({ quality: e.target.value as QualityLevel, qualityChosen: true })}
-        >
-          {QUALITY_LEVELS.map((q) => (
-            <option key={q} value={q}>
-              {q[0]}
-              {q.slice(1).toLowerCase()}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className={styles.row}>
-        <span className={styles.label}>Mouse sensitivity</span>
-        <input
-          type="range"
-          min={0.5}
-          max={6}
-          step={0.1}
-          value={settings.mouseSensitivity}
-          onChange={(e) => update({ mouseSensitivity: Number(e.target.value) })}
-        />
-      </label>
-      <label className={styles.row}>
-        <span className={styles.label}>Invert Y</span>
-        <input
-          type="checkbox"
-          checked={settings.invertY}
-          onChange={(e) => update({ invertY: e.target.checked })}
-        />
-      </label>
-      <SoundSettings />
-      <button
-        className="btn"
-        data-testid="settings-content-warning"
-        onClick={() => reviewContentWarning(true)}
-      >
-        Content warning (18+)
-      </button>
-      <button
-        className="btn"
-        data-testid="settings-run-benchmark"
-        onClick={() => location.assign(benchUrl(settings.quality))}
-      >
-        Run benchmark
-      </button>
-    </div>
   );
 }

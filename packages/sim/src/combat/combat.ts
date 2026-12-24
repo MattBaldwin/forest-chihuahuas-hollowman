@@ -172,7 +172,7 @@ export interface CombatInput {
   yaw: number;
   /**
    * The body's facing (`Transform.yaw`), when it differs from the look: a strike sweeps around
-   * it, so it never lands sideways (ADR 0052). Defaults to `yaw`.
+   * it, so it never lands sideways (ADR 0053). Defaults to `yaw`.
    */
   facing?: number;
   grounded: boolean;

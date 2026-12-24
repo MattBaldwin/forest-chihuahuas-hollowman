@@ -42,15 +42,15 @@ export class PhaseClock {
 
   constructor(pace: PhasePace, nowMs = 0) {
     this.pace = pace;
-    this.value = PhaseClock.start(pace, nowMs);
+    this.value = PhaseClock.start(pace, nowMs, 'DAY');
   }
 
-  private static start(pace: PhasePace, nowMs: number): PhaseClockState {
+  private static start(pace: PhasePace, nowMs: number, phase: Phase): PhaseClockState {
     return {
-      phase: 'DAY',
+      phase,
       day: 1,
       startedAtMs: nowMs,
-      endsAtMs: nowMs + phaseMs(pace, 'DAY'),
+      endsAtMs: nowMs + phaseMs(pace, phase),
       days: pace.days,
     };
   }
@@ -59,10 +59,18 @@ export class PhaseClock {
     return this.value;
   }
 
-  /** Start over at Day 1, `DAY`, under a new pace (the game's session length was chosen). */
-  reset(pace: PhasePace, nowMs = 0): void {
+  /**
+   * Start over on Day 1 under a new pace (the game's session length was chosen). The day starts
+   * at `DAY` unless `phase` says otherwise (a test launch that starts at night, #215).
+   */
+  reset(pace: PhasePace, nowMs = 0, phase: Phase = 'DAY'): void {
     this.pace = pace;
-    this.value = PhaseClock.start(pace, nowMs);
+    this.value = PhaseClock.start(pace, nowMs, phase);
+  }
+
+  /** The pace the clock runs at. */
+  get currentPace(): PhasePace {
+    return this.pace;
   }
 
   /** Advance to sim time `nowMs`. Returns one `PHASE_CHANGED` per phase that began, in order. */

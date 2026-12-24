@@ -33,8 +33,7 @@ export function loadRealRig(frame: BodyFrame): Promise<LoadedRig> {
       animations ??= parse('player-animations');
       const rig = PLAYER_RIGS[frame];
       const model = await parse(rig.asset.replace('models/', ''));
-      const clips = rigClips(rig, model, await animations);
-      return { source: model.scene, clips };
+      return { source: model.scene, ...rigClips(rig, model, await animations) };
     })();
     cache.set(frame, p);
   }

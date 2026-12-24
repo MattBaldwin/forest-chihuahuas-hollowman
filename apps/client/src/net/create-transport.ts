@@ -4,6 +4,7 @@ import {
   normalizeDisplayName,
   sanitizeAppearance,
   type Appearance,
+  type Phase,
 } from '@fch/protocol';
 import { appearancePresets } from '@fch/content';
 import { gameContent } from '../content';
@@ -12,7 +13,8 @@ import { INITIAL_SEARCH } from '../router';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
 import { SINGLE_PLAYER_SEED } from './single-player-seed';
-import { starterKit, wantsStarterKit, wantsTestSpawn } from './starter-kit';
+import { starterKit, wantsStarterKit, wantsTestPhase, wantsTestSpawn } from './starter-kit';
+import { wantsSparring } from './sparring';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -124,14 +126,21 @@ export async function createTransport(
       import('./sim-worker-pool'),
     ]);
     const seed = SINGLE_PLAYER_SEED;
+    // The sparring ground (`?spar=1`) replaces the roaming bots with scripted fighters and a
+    // sparring teen, wearing the first `TEEN` preset (#40).
+    const spar = wantsSparring(search);
+    const presets = appearancePresets(gameContent());
+    const teen = presets.find((p) => p.appearance.ageBand === 'TEEN')?.appearance;
     const options = {
       seed,
       ...player,
-      bots: MAX_PLAYERS - 1,
+      bots: spar ? 0 : MAX_PLAYERS - 1,
+      ...(spar ? { sparring: teen ? { teenAppearance: teen } : {} } : {}),
       // Bots wear the presets, so the test scene shows the range of looks.
-      botAppearances: appearancePresets(gameContent()).map((p) => p.appearance),
+      botAppearances: presets.map((p) => p.appearance),
       ...(wantsStarterKit(search) ? { starterKit: starterKit(gameContent()) } : {}),
       ...(wantsTestSpawn(search) ? { spawnNear: wantsTestSpawn(search) as string } : {}),
+      ...(wantsTestPhase(search) ? { startPhase: wantsTestPhase(search) as Phase } : {}),
     };
     // The worker is handed back when the game ends and reused for the next one.
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);

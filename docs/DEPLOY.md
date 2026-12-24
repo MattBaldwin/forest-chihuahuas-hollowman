@@ -270,6 +270,13 @@ docker compose up -d server
 
 `NODE_ENV`, `PORT`, `HOST`, `GIT_SHA` and `ALLOWED_ORIGINS` are fixed by the compose file, so they can't be wrong.
 
+**The Hollowman's generated chat lines (#230, an owner step).** To let the Claude API write his
+replies, add `ANTHROPIC_API_KEY=<key>` to `/opt/hollowman/.env` on the server (type it there; never
+paste it into a chat, an issue, a PR or a commit), then `docker compose up -d server`. The server
+log's `hollowman voice` line then says `"voice":"MODEL"`. Without the key he uses his scripted
+fallback lines. The `HOLLOWMAN_*` settings (model, call cap per game) are optional; see
+`infra/compose/.env.prod.example`.
+
 ## 9. Watching CPU burst credits
 
 Lightsail instances have **burstable** CPUs: each plan can run at a baseline level indefinitely and bank credits while below it, then spend them to go above it. When the credits run out, the CPU is held to the baseline, and the game server's 20 Hz tick can start to stutter (rubber-banding, late snapshots) during busy games.
@@ -323,7 +330,7 @@ infra/scripts/local-smoke.sh
 
 It builds both images, pushes them to a throwaway local registry, and runs the real `deploy.sh` against a temporary stack on your machine, using `localhost` with a certificate from Caddy's own internal CA (the TLS-less local mode: no Let's Encrypt). It then checks: `/health` and its version through Caddy; the client, its cache and security headers; HTTP → HTTPS; that the server port isn't reachable from outside; CORS and WebSocket origin checks; two players hosting and joining one game over `wss`; that a release failing its health check rolls back; that a deploy stops at once, naming the process, when something outside Docker keeps 443 held; that a switch waits when port 443 is still held as Caddy starts (it holds the port from another process for 15 s on purpose, so the log shows `port 443 was still in use` once); that only the current and previous images are kept; and a manual rollback with the registry offline. Unlike the server, it publishes Caddy on `127.0.0.1` only (a `compose.override.yaml` in the temporary stack folder), and holds `127.0.0.2:443` for the whole run, as some CI runners do (ADR 0026). It needs `ss` (iproute2) as well as Docker and curl. Everything is removed afterwards (`KEEP=1` leaves it running to poke at).
 
-With `SMOKE_BROWSER=1` (after `pnpm install` and `pnpm exec playwright install chromium`), two Chromium players also host, join and start a game under the site's real headers, and any page error, CSP violation or failed request fails the run. It waits until each browser has drawn its first game frame (the `fch:game:first-frame` User Timing mark), then prints how long each load phase took and the long main-thread tasks since the start, so a slow run shows where its time went. Pull requests that touch the deploy files run the script this way in GitHub Actions.
+With `SMOKE_BROWSER=1` (after `pnpm install` and `pnpm exec playwright install chromium`), two Chromium players also host, join and start a game under the site's real headers, and any page error, CSP violation or failed request fails the run. It waits until each browser has drawn its first game frame (the `fch:game:first-frame` User Timing mark), then prints how long each load phase took and the long main-thread tasks since the start, so a slow run shows where its time went. Ready (non-draft) pull requests that touch the deploy files run the script this way in GitHub Actions (drafts run it once marked ready, ADR 0051).
 
 To click around the production build by hand instead:
 

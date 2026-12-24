@@ -49,7 +49,7 @@ export const combatControlSystem = defineSystem({
           moveX: cmd?.moveX ?? 0,
           moveY: cmd?.moveY ?? 0,
           yaw: cmd?.yaw ?? (ctx.c.Transform.yaw[eid] as number),
-          // The body turns to the aim during the wind-up (player-movement, ADR 0052).
+          // The body turns to the aim during the wind-up (player-movement, ADR 0053).
           facing: ctx.c.Transform.yaw[eid] as number,
           grounded: CharacterBody.grounded[eid] ?? true,
         };
