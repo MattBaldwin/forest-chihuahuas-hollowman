@@ -48,6 +48,7 @@ const CASES: Record<GaitName, { input: LocomotionInput; travel: number }> = {
     input: { mode: 'WALK', speed: GAITS.backpedal.speed, vy: 0, heading: Math.PI },
     travel: Math.PI,
   },
+  sneak: { input: { mode: 'CROUCH', speed: GAITS.sneak.speed, vy: 0 }, travel: 0 },
 };
 
 interface Sole {

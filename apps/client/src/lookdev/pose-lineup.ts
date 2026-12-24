@@ -34,6 +34,7 @@ const GAIT_POSES: Record<GaitName, LocomotionInput> = {
   strafeLeft: { mode: 'WALK', speed: GAITS.strafeLeft.speed, vy: 0, heading: Math.PI / 2 },
   strafeRight: { mode: 'WALK', speed: GAITS.strafeRight.speed, vy: 0, heading: -Math.PI / 2 },
   backpedal: { mode: 'WALK', speed: GAITS.backpedal.speed, vy: 0, heading: Math.PI },
+  sneak: { mode: 'CROUCH', speed: GAITS.sneak.speed, vy: 0 },
 };
 
 function gaitFromSearch(search: string): { gait: GaitName; frames: number } {
