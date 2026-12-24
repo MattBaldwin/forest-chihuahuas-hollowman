@@ -64,3 +64,16 @@ describe('baked figures', async () => {
     expect(turned.boundingBox!.getCenter(new Vector3()).x).toBeCloseTo(3, 1);
   });
 });
+
+it('fades a shape from its colour to its top colour along its own height, however it is turned', () => {
+  const box = { shape: 'BOX', size: [1, 2, 0.1], color: '#000000', colorTop: '#ffffff' } as const;
+  const g = buildPlaceholderGeometry([
+    { ...box, size: [1, 2, 0.1], at: [0, 5, 0], rotation: [0, 0, Math.PI] },
+  ]);
+  const at = g.attributes.position!;
+  const color = g.attributes.color!;
+  for (let i = 0; i < at.count; i++) {
+    // Upside down, so its top is the low end.
+    expect(color.getX(i)).toBeCloseTo(at.getY(i) < 5 ? 1 : 0, 5);
+  }
+});

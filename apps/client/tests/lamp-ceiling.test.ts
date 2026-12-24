@@ -15,6 +15,7 @@ import {
 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { DetailMaterial } from '../src/characters/surfaces';
+import { createBeamCookie } from '../src/engine/lighting/flashlight-beam';
 import { HeightFog } from '../src/engine/look/height-fog';
 import {
   DEFAULT_LAMP_CEILING,
@@ -99,6 +100,28 @@ describe('the lamp ceiling (#259)', () => {
     expect(at('getSpotLightInfo(')).toBe(true);
     expect(at('getPointLightInfo(')).toBe(true);
     expect(at('getDirectionalLightInfo(')).toBe(false);
+  });
+
+  it('lets no light past the edge of the beam’s pattern', () => {
+    // Three skips the pattern outside its square, which drew bright lines beside the beam.
+    expect(levelLamps()).not.toContain('inSpotLightMap ?');
+    expect(levelLamps()).toContain('directLight.color = directLight.color * spotColor.rgb;');
+    // So the pattern must be black all along its border.
+    const { data, width, height } = createBeamCookie().image as {
+      data: Uint8Array;
+      width: number;
+      height: number;
+    };
+    for (let i = 0; i < width; i++) {
+      for (const [x, y] of [
+        [i, 0],
+        [i, height - 1],
+        [0, i],
+        [width - 1, i],
+      ] as const) {
+        expect(data[(y * width + x) * 4]).toBe(0);
+      }
+    }
   });
 
   it('comes after the beam’s pattern and its shadow, which would dim levelled light', () => {

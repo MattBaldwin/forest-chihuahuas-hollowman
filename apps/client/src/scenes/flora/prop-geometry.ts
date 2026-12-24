@@ -265,24 +265,28 @@ export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
         g = buildOrganicShape(s.shape, s.size, `${i}/${s.at.join()}`);
     }
     g = g.index ? g.toNonIndexed() : g;
+    const c = new Color(s.color);
+    const n = g.attributes.position!.count;
+    const colors = new Float32Array(n * 3);
+    const top = s.colorTop ? new Color(s.colorTop) : c;
+    // Taken before the shape is turned: "top" is its own.
+    const y = g.attributes.position!;
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox!;
+    const here = new Color();
+    for (let v = 0; v < n; v++) {
+      const up = max.y > min.y ? (y.getY(v) - min.y) / (max.y - min.y) : 0;
+      here.lerpColors(c, top, up).toArray(colors, v * 3);
+    }
     const m = new Matrix4().compose(
       new Vector3(...s.at),
       new Quaternion().setFromEuler(new Euler(...(s.rotation ?? [0, 0, 0]))),
       toSize ? new Vector3(1, 1, 1) : new Vector3(...s.size),
     );
     g.applyMatrix4(m);
-    const c = new Color(s.color);
-    const n = g.attributes.position!.count;
     const tone = g.attributes.color?.array;
-    g.setAttribute(
-      'color',
-      new Float32BufferAttribute(
-        new Float32Array(n * 3).map(
-          (_, i) => ([c.r, c.g, c.b][i % 3] as number) * (tone ? tone[i]! : 1),
-        ),
-        3,
-      ),
-    );
+    if (tone) for (let i = 0; i < colors.length; i++) colors[i]! *= tone[i]!;
+    g.setAttribute('color', new Float32BufferAttribute(colors, 3));
     return g;
   });
   const merged = mergeGeometries(parts, false);

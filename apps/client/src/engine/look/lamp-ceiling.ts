@@ -73,12 +73,22 @@ export const LAMP_PARS_FRAGMENT = /* glsl */ `
 #endif`;
 
 /**
+ * Three leaves a spot light's pattern out where its lookup falls outside the pattern's square. The
+ * lookup is pushed off the surface by the shadow's normal bias, so on a surface facing the lamp that
+ * happened just inside the cone's edge, where the pattern is black: thin bright lines beside the
+ * beam. The flashlight's pattern is black all along its border, so applying it always is right.
+ */
+const PATTERN_ONLY_INSIDE =
+  'inSpotLightMap ? directLight.color * spotColor.rgb : directLight.color';
+
+/**
  * Level every point and spot light in three's `lights_fragment_begin` chunk: last thing before the
  * surface is shaded, once the flashlight's beam pattern and its shadow are in. Any earlier and the
  * pattern would dim light that had already been levelled.
  */
 export function levelLamps(chunk: string = ShaderChunk.lights_fragment_begin): string {
-  let out = chunk;
+  if (!chunk.includes(PATTERN_ONLY_INSIDE)) throw new Error('lamp ceiling: beam pattern not found');
+  let out = chunk.replace(PATTERN_ONLY_INSIDE, 'directLight.color * spotColor.rgb');
   for (const info of ['getPointLightInfo( pointLight,', 'getSpotLightInfo( spotLight,']) {
     const from = out.indexOf(info);
     const at = from < 0 ? -1 : out.indexOf('RE_Direct( directLight,', from);

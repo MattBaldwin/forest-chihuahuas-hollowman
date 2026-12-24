@@ -20,9 +20,47 @@ export default PoiPartType.define({
       shape: 'BOX',
       size: [0.33, 0.49, 0.012],
       at: [0, 0.305, 0.014],
-      color: '#a9b2b4',
+      // Dark, cool glass: the ground in its foot, the sky in its top.
+      color: '#101616',
+      colorTop: '#4d6672',
       rotation: [-0.35, 0, 0.05],
       bevel: 0.004,
+    },
+    // Shards between the cracks, each a slightly different tone.
+    {
+      shape: 'WEDGE',
+      size: [0.1, 0.12, 0.0016],
+      at: [0.021, 0.424, -0.023],
+      color: '#5d7783',
+      rotation: [-0.35, 0, -2.618],
+    },
+    {
+      shape: 'WEDGE',
+      size: [0.1, 0.17, 0.0016],
+      at: [-0.021, 0.333, 0.0103],
+      color: '#182022',
+      rotation: [-0.35, 0, -1.012],
+    },
+    {
+      shape: 'WEDGE',
+      size: [0.11, 0.2, 0.0016],
+      at: [0.02, 0.286, 0.0274],
+      color: '#27332f',
+      rotation: [-0.35, 0, -0.314],
+    },
+    {
+      shape: 'WEDGE',
+      size: [0.095, 0.095, 0.0016],
+      at: [0.097, 0.364, -0.001],
+      color: '#1d282b',
+      rotation: [-0.35, 0, 1.309],
+    },
+    {
+      shape: 'WEDGE',
+      size: [0.085, 0.1, 0.0016],
+      at: [0.088, 0.407, -0.0166],
+      color: '#364a55',
+      rotation: [-0.35, 0, 2.304],
     },
     {
       shape: 'CYLINDER',

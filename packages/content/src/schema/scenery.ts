@@ -51,6 +51,8 @@ export const PlaceholderShape = z.object({
   /** Rounds a `BOX`'s edges by this radius, in metres (at most half its smallest side). */
   bevel: z.number().positive().optional(),
   color: HexColor,
+  /** Fades to this colour at the shape's own top (its +Y end): a mirror's sky, a stained foot. */
+  colorTop: HexColor.optional(),
 });
 export type PlaceholderShape = z.infer<typeof PlaceholderShape>;
 

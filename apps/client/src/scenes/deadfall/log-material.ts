@@ -104,7 +104,11 @@ export function createLogMaterial(moss: Texture | null = null): LogMaterial {
         '#include <color_fragment>',
         `// Which way this point of the log faces, in the world: up is where moss grows.
         vec3 logN = inverseTransformDirection(normalize(vNormal), viewMatrix);
-        float logBroad = logNoise(vLogPos * 2.7);
+        // Bent and layered, off the world's axes: a cell of plain noise ends in a straight line, and
+        // on a log lying along an axis that cut the moss off square.
+        vec3 logAt = vec3(0.8 * vLogPos.x + 0.6 * vLogPos.z, vLogPos.y, 0.8 * vLogPos.z - 0.6 * vLogPos.x);
+        logAt += 0.3 * vec3(logNoise(logAt.yzx * 5.3), logNoise(logAt.zxy * 5.3 + 9.1), logNoise(logAt * 5.3 + 4.7));
+        float logBroad = 0.68 * logNoise(logAt * 2.7) + 0.32 * logNoise(logAt * 7.9 + 2.3);
         float logFine = logNoise(vLogPos * 13.0 + 3.7);
         float logUp = logN.y + (logBroad - 0.5) * 1.1;
         // More moss lowers the line it grows down to; patchy at its edge.
