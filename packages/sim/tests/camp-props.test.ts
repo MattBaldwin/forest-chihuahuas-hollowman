@@ -235,8 +235,8 @@ describe('prediction across the slide-off (#280)', () => {
         });
         expect(maxOf(now.corrections)).toBeLessThan(1e-3);
         expect(now.finalError).toBeLessThan(1e-3);
-        // A 200 ms round trip: a landing against a low collider can need one correction there
-        // (rule or not: a reconcile replay at the contact, known on main); the rule adds none.
+        // A 200 ms round trip: on main the first step from standing can stall or sink and need
+        // one correction (rule or not; #294 fixes it, ADR 0063); the rule adds none.
         const link = { upTicks: 2, downTicks: 2, start: at };
         const on = runPredictionHarness(inputs, { ...link, staticWorld: world });
         const off = runPredictionHarness(inputs, { ...link, staticWorld: ruleOff });
