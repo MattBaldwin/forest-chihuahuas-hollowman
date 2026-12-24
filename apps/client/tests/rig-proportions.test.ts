@@ -3,10 +3,9 @@
  * within tolerance of adult anthropometric ratios. Lengths are fractions of the standing height,
  * sole to crown without hair, in the bind pose at the rig's scale.
  */
-import { type SkinnedMesh, Vector3 } from 'three';
+import { type Object3D, PropertyBinding, type SkinnedMesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { BODY_FRAMES, type BodyFrame } from '@fch/protocol';
-import { findBone } from '../src/characters/proportions';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import { loadRealRig } from './fixtures/real-rig';
 
@@ -25,14 +24,17 @@ const RATIOS: Record<BodyFrame, Record<string, readonly [number, number]>> = {
   FEMININE: {
     hipHeight: [0.515, 0.01],
     kneeHeight: [0.285, 0.01],
-    shoulderHeight: [0.81, 0.015],
-    torso: [0.294, 0.015],
+    shoulderHeight: [0.802, 0.01],
+    torso: [0.286, 0.01],
     upperArm: [0.171, 0.01],
     forearm: [0.147, 0.01],
-    shoulderWidth: [0.183, 0.01],
+    shoulderWidth: [0.175, 0.01],
     headHeight: [0.13, 0.01],
   },
 };
+
+const findBone = (root: Object3D, name: string) =>
+  root.getObjectByName(PropertyBinding.sanitizeNodeName(name));
 
 async function measure(frame: BodyFrame): Promise<Record<string, number>> {
   const { source } = await loadRealRig(frame);

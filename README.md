@@ -379,6 +379,7 @@ by asset refs such as `models/lantern`. See [`assets-src/README.md`](assets-src/
 | ------------------------------------------- | ----------------------------------------------------------------------- |
 | `pnpm assets:fetch`                         | Downloads third-party sources listed in `assets-src/sources.json`       |
 | `pnpm assets:compose-players`               | Builds the male and female player bodies (shared hair) from the sources |
+| `pnpm assets:proportion-players`            | Rebuilds the composed bodies to adult proportions (part of the above)   |
 | `pnpm assets:optimize`                      | Meshopt + KTX2 compression from `assets-src/` into the client's assets  |
 | `pnpm assets:check`                         | Fails if a shipped asset is missing from [`ASSETS.md`](ASSETS.md) (CI)  |
 | `pnpm --filter @fch/client assets:manifest` | Regenerates the asset manifest after adding files                       |

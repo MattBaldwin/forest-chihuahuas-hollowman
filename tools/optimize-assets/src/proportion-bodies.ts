@@ -41,6 +41,8 @@ export interface BodyShape {
   yoke: Landmark;
   /** Heights (before) between which widths return to the head's own: the neck, under the jaw. */
   head: Landmark;
+  /** How far the shoulders (and the arms with them) slope down from the neck (metres). */
+  slope: number;
 }
 
 const smooth = (a: number, b: number, x: number): number => {
@@ -114,9 +116,11 @@ export function bodyWarp(s: BodyShape): (p: Vec3) => Vec3 {
     const g = girth(side);
     const x2 = mix(mix(side * width(y), across(side), yoke), side, head);
     const y2 = mix(height(y), armTo + (y - s.armHeight) * g, out);
+    const drop =
+      s.slope * smooth(s.arm[0]![0], shoulder[0], side) * Math.max(out, yoke) * (1 - head);
     const dz = z - s.depthAxis;
     const z2 = s.depthAxis + dz * mix(depth(y), g, out);
-    return [Math.sign(x) * x2, y2, z2];
+    return [Math.sign(x) * x2, y2 - drop, z2];
   };
 }
 

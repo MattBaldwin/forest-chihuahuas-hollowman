@@ -32,8 +32,8 @@ export const BODY_SHAPES: Readonly<Record<'player-male' | 'player-female', BodyS
     width: [
       [0.1, 0.85],
       [0.964, 0.93],
-      [1.1, 1.18],
-      [1.25, 1.15],
+      [1.1, 1.12],
+      [1.25, 1.14],
     ],
     depth: [
       [0.964, 1],
@@ -42,6 +42,7 @@ export const BODY_SHAPES: Readonly<Record<'player-male' | 'player-female', BodyS
     depthAxis: 0.045,
     yoke: [1.2, 1.42],
     head: [1.53, 1.58],
+    slope: 0,
   },
   'player-female': {
     scale: 0.995,
@@ -57,21 +58,24 @@ export const BODY_SHAPES: Readonly<Record<'player-male' | 'player-female', BodyS
     ],
     arm: [
       [0.05, 0.05],
-      [0.117, 0.163],
-      [0.333, 0.467],
-      [0.594, 0.729],
+      [0.117, 0.156],
+      [0.333, 0.46],
+      [0.594, 0.722],
     ],
     hand: 0.8,
     armGirth: [
-      [0.2, 1],
+      [0.12, 0.92],
+      [0.24, 0.96],
       [0.54, 1],
     ],
     armHeight: 1.443,
     width: [
       [0.1, 0.95],
-      [1.0, 1.09],
-      [1.2, 1.16],
-      [1.3, 1.16],
+      [0.75, 0.95],
+      [0.9, 1.0],
+      [1.0, 1.06],
+      [1.2, 1.14],
+      [1.3, 1.14],
     ],
     depth: [
       [1.041, 1],
@@ -80,5 +84,6 @@ export const BODY_SHAPES: Readonly<Record<'player-male' | 'player-female', BodyS
     depthAxis: 0.045,
     yoke: [1.27, 1.43],
     head: [1.53, 1.58],
+    slope: 0.014,
   },
 };
