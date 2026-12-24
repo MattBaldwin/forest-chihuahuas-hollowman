@@ -97,6 +97,13 @@ const OPTIONAL_STATES: readonly OptionalLocomotionState[] = [
 
 /** Share of a cycle two gaits may drift apart before the follower is put back in phase. */
 const PHASE_TOLERANCE = 0.01;
+/**
+ * A gait frame counts as planted (`CharacterView.planted`) only with its leading cycle at this
+ * weight or more, and while a foot is within this share of its stance: through heel strike and
+ * the flat foot, before the heel lifts and the toe peels away (#253).
+ */
+const PLANTED_WEIGHT = 0.9;
+const PLANTED_STANCE = 0.75;
 
 /** A rig's combat clips (#40), resolved like its locomotion clips; undefined if it has none. */
 export function resolveCombatClips(
@@ -164,10 +171,16 @@ export class CharacterView {
   private readonly clipRates = new Float64Array(STATE_COUNT);
   /** Ground speed each clip was authored for (0: plays at its own rate; see `playbackRate`). */
   private readonly authoredSpeed = new Float64Array(STATE_COUNT);
+  /** Per state: the stance share of its authored gait cycle (`GaitSpec.duty`; 0: no cycle). */
+  private readonly stanceDuty = new Float64Array(STATE_COUNT);
   private readonly rig: CharacterRig;
   private readonly tuning: LocomotionTuning;
   private readonly model: Object3D;
   private wasAirborne = false;
+  /** The movement mode this view was last drawn with (null before the first frame). */
+  private drawnMode: LocomotionInput['mode'] | null = null;
+  /** Whether the pose drawn last frame has a foot planted by its gait cycle (`planted`). */
+  private footPlanted = true;
   /** How much longer this body's strides are than the rig's (its appearance scale). */
   private strideScale = 1;
   /** Combat layer (#40), indexed like `COMBAT_CLIPS`; empty for a rig without combat clips. */
@@ -253,6 +266,7 @@ export class CharacterView {
       const i = this.actionList.length - 1;
       this.clipRates[i] = src.rate ?? 1;
       this.authoredSpeed[i] = authoredSpeed(state, tuning) ?? 0;
+      this.stanceDuty[i] = src.pose ? 0 : (rig.gaits?.find((g) => g.name === src.clip)?.duty ?? 0);
     }
     this.contact = rig.feet ? GroundContact.create(source, model, rig.feet) : null;
     this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
@@ -450,6 +464,7 @@ export class CharacterView {
     }
     const layer = this.updateCombatLayer(input, dt);
     const airborne = input.mode === 'AIRBORNE';
+    this.drawnMode = input.mode;
     if (airborne && !this.wasAirborne) this.actions.jump.reset().play();
     this.wasAirborne = airborne;
     blendWeightsInto(
@@ -542,6 +557,7 @@ export class CharacterView {
     }
     if (this.posed) this.restoreAnimatedPose();
     this.mixer.update(dt);
+    this.footPlanted = this.plantedNow(gait);
     this.saveAnimatedPose();
     this.clearance?.update();
     let authored = 0;
@@ -599,6 +615,42 @@ export class CharacterView {
    */
   groundClearance(): number {
     return this.contact ? this.contact.clearance(this.model, this.groundAt) : Number.NaN;
+  }
+
+  /** The movement mode this view was last drawn with (for tests and the debug probe). */
+  get mode(): LocomotionInput['mode'] | null {
+    return this.drawnMode;
+  }
+
+  /**
+   * Whether the pose drawn last frame has a foot planted by its own gait cycle (#253). A jog and
+   * a run have a flight phase (ADR 0053): both feet off the ground mid-stride on purpose, the
+   * lower sole up to 19 cm up, so a frame drawn then says nothing about whether the figure
+   * stands on the ground. False only in such a frame, or while gaits blend; a pose without an
+   * authored cycle (idle, crouch) is always planted. For tests and the debug probe.
+   */
+  get planted(): boolean {
+    return this.footPlanted;
+  }
+
+  /** `planted` for the pose the mixer has just posed, led by the gait at index `gait`. */
+  private plantedNow(gait: number): boolean {
+    if (gait < 0) return true;
+    const duty = this.stanceDuty[gait]!;
+    if (duty === 0) return true;
+    // Mid-blend, a cycle with a longer flight still pulls the feet up.
+    if (this.weights[gait]! < PLANTED_WEIGHT) return false;
+    const action = this.actionList[gait]!;
+    const duration = action.getClip().duration;
+    if (!(duration > 0)) return true;
+    // Each cycle starts at the left heel strike; the right foot's stance starts half a cycle on.
+    // A foot counts from its strike until most of its stance is done: the heel lifts and the toe
+    // peels away after that.
+    const phase = (((action.time % duration) + duration) % duration) / duration;
+    const left = phase;
+    const right = phase >= 0.5 ? phase - 0.5 : phase + 0.5;
+    const planted = duty * PLANTED_STANCE;
+    return left < planted || right < planted;
   }
 
   /**
