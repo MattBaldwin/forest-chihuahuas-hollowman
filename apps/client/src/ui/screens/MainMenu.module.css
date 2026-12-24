@@ -1,18 +1,34 @@
+/*
+ * The menu is centred in the screen and the tagline sits at the bottom left (#228). Both are in
+ * the flow: equal rows above the menu and below it centre it, and the tagline sits at the end of
+ * the lower row, so on a short screen (or with a panel open) it follows the menu instead of
+ * covering a control, and the menu scrolls. Padding keeps everything inside the safe area when the
+ * page runs under the notch (`viewport-fit=cover`, set once the game's touch controls are up).
+ */
 .root {
+  --menu-side: clamp(var(--space-5), 8vw, var(--space-8));
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  /* `safe`: on a short (phone) screen an open panel scrolls instead of clipping off the top. */
-  justify-content: safe center;
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
   overflow-y: auto;
-  padding: var(--space-5) clamp(var(--space-5), 8vw, var(--space-8)) var(--space-8);
+  padding: max(var(--space-5), env(safe-area-inset-top))
+    max(var(--menu-side), env(safe-area-inset-right))
+    max(var(--space-8), calc(env(safe-area-inset-bottom) + var(--space-7)))
+    max(var(--menu-side), env(safe-area-inset-left));
   background: linear-gradient(
     90deg,
     rgb(9 12 16 / 85%) 0%,
     rgb(9 12 16 / 30%) 45%,
     transparent 70%
   );
+}
+.content {
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 .header {
   margin-bottom: var(--space-6);
@@ -63,19 +79,15 @@
   color: var(--color-danger-text);
 }
 .warning {
-  position: absolute;
-  bottom: var(--space-6);
-  left: clamp(var(--space-5), 8vw, var(--space-8));
-  margin: 0;
+  grid-row: 3;
+  align-self: end;
+  justify-self: start;
+  /* Into the bottom padding: as far from the screen's edge as the menu's side margin allows. */
+  margin: var(--space-5) 0 calc(var(--space-6) - var(--space-8));
   font-family: var(--font-chihuahua);
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--color-flame);
-}
-/* With a panel open the menu can outgrow the screen: the tagline follows it instead of overlapping. */
-.warningInFlow {
-  position: static;
-  margin-top: var(--space-5);
 }
 .notice {
   display: flex;
@@ -164,4 +176,67 @@
 .subtle {
   color: var(--color-ink-soft);
   font-weight: 400;
+}
+
+/*
+ * A phone held sideways (#228): too short for one column, so two. The title, any notice and the
+ * tagline on the left; the controls on the right, Host and Join side by side and the name field's
+ * label kept for screen readers only, so the column fits without scrolling (it scrolls with a
+ * panel open).
+ */
+@media (orientation: landscape) and (max-height: 520px) {
+  .root {
+    grid-template-columns: minmax(0, 1fr) min(320px, 48%);
+    grid-template-rows: 1fr repeat(4, auto) 1fr;
+    column-gap: clamp(var(--space-5), 5vw, var(--space-7));
+    padding-top: max(var(--space-4), env(safe-area-inset-top));
+    padding-bottom: max(var(--space-4), env(safe-area-inset-bottom));
+  }
+  .content {
+    display: contents;
+  }
+  .header {
+    grid-column: 1;
+    grid-row: 2;
+    margin-bottom: var(--space-3);
+  }
+  .notice {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .softwareNotice {
+    grid-column: 1;
+    grid-row: 4;
+  }
+  .warning {
+    grid-column: 1;
+    grid-row: 5;
+    align-self: start;
+    margin: 0;
+  }
+  .nav {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    align-self: safe center;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
+  .nav > * {
+    grid-column: 1 / -1;
+  }
+  .nav > .pair {
+    grid-column: auto;
+  }
+  .name {
+    margin-bottom: 0;
+  }
+  .nameLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
