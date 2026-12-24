@@ -1,6 +1,7 @@
 import { ItemType, type ContentRegistry } from '@fch/content';
 import { PHASES, type Phase } from '@fch/protocol';
 import { DEBUG_HANDLES } from '../debug';
+import { isWaterSpawn } from './water-spawn';
 
 /** One stack in a starter kit. */
 export interface KitStack {
@@ -37,14 +38,14 @@ export function wantsStarterKit(
 /**
  * Where a test launch asked to start: `?spawn=<resource-node id>` puts the local player in
  * front of the nearest node of that kind (#34: end-to-end tests and review captures of
- * gathering). Honoured only where `?kit=1` is; null otherwise.
+ * gathering); `?spawn=water.bank` or `water.ford` at a stream (#242, `water-spawn.ts`). Honoured only where `?kit=1` is; null otherwise.
  */
 export function wantsTestSpawn(
   search: string,
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
-  return spawn && /^resource-node\.[a-z0-9-]+$/.test(spawn) ? spawn : null;
+  return spawn && (/^resource-node\.[a-z0-9-]+$/.test(spawn) || isWaterSpawn(spawn)) ? spawn : null;
 }
 
 /**

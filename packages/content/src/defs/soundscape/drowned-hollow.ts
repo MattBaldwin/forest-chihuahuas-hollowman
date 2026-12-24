@@ -1,21 +1,22 @@
 import SoundscapeType from '../../types/soundscape';
 
-/** A cold stream running under the late-autumn bed. Agent's choice (#75). */
+/**
+ * The late-autumn bed alone: the creek that used to run under it everywhere now sounds only from
+ * the water itself (`sound-emitter.stream`, #242). Agent's choice (#75).
+ */
 export default SoundscapeType.define({
   id: 'soundscape.drowned-hollow',
   zone: 'zone.drowned-hollow',
   phases: {
-    DAY: [{ sound: 'sound.autumn-day' }, { sound: 'sound.creek', gainDb: -6 }],
+    DAY: [{ sound: 'sound.autumn-day' }],
     DUSK: [
       { sound: 'sound.autumn-day', gainDb: -5 },
       { sound: 'sound.autumn-night', gainDb: -4 },
-      { sound: 'sound.creek', gainDb: -6 },
     ],
-    NIGHT: [{ sound: 'sound.autumn-night' }, { sound: 'sound.creek', gainDb: -5 }],
+    NIGHT: [{ sound: 'sound.autumn-night' }],
     DAWN: [
       { sound: 'sound.autumn-night', gainDb: -4 },
       { sound: 'sound.autumn-day', gainDb: -6 },
-      { sound: 'sound.creek', gainDb: -6 },
     ],
   },
   scatter: [

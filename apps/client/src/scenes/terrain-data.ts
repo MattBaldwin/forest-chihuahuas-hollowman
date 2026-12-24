@@ -1,6 +1,7 @@
 import type { ZoneDef } from '@fch/content';
 import { RingMap, TerrainQueries, createNoise, type WorldData } from '@fch/worldgen';
 import { BufferAttribute, BufferGeometry, Color } from 'three';
+import { DEPTH_TO_SHORE, SHORE_NOISE, shoreField } from '../water/shore-field';
 
 /**
  * The terrain's mesh data, built from `WorldData` with no renderer: the world worker builds it off
@@ -24,12 +25,28 @@ export interface MeshBuffers {
   sphere: Float32Array;
 }
 
+/**
+ * A water surface (#242): the mesh plus, per vertex, the water's depth there (metres; zero or
+ * below on the dry corners at the bank, so the surface fades out at its edge) and its current
+ * (x, z in m/s), which the water shader scrolls its ripples along.
+ */
+export interface WaterBuffers extends MeshBuffers {
+  depth: Float32Array;
+  flow: Float32Array;
+  /**
+   * Signed distance to the water's edge, metres (+ in the water): the nearer of the footprint's
+   * edge (`shoreField`) and where the bank rises out of the water. The shader cuts the sheet
+   * along it, so the water meets the bank on an irregular line, not on grid cells.
+   */
+  shore: Float32Array;
+}
+
 export interface TerrainChunkData extends MeshBuffers {
   uv: Float32Array;
   /** Bounding box: min x, y, z, max x, y, z. */
   box: Float32Array;
   /** The stream and bog surface over this chunk, if any. */
-  water: MeshBuffers | null;
+  water: WaterBuffers | null;
 }
 
 export interface TerrainMeshData {
@@ -48,6 +65,8 @@ interface Palette {
 
 /** Worn earth on trails. */
 const TRAIL_COLOR = new Color('#231b14');
+/** Metres of darker, wet ground on the bank outside a stream or bog. */
+const WET_MARGIN = 3;
 
 function palettes(world: WorldData, zones: readonly ZoneDef[]): Palette[] {
   return world.zones.map((layout) => {
@@ -93,6 +112,7 @@ function bounds(
  */
 export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]): TerrainMeshData {
   const queries = new TerrainQueries(world);
+  const shoreline = shoreField(world);
   const rings = new RingMap(world.seed, world.zones);
   const pal = palettes(world, zones);
   const patches = createNoise(`${world.seed}/render/patches`);
@@ -114,6 +134,7 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
   // Per-vertex colour and water surface over the whole grid (shared by neighbouring chunks).
   const colors = new Float32Array(w * w * 3);
   const surface = new Float32Array(w * w).fill(Number.NaN);
+  const flowGrid = new Float32Array(w * w * 2);
   const normals = new Float32Array(w * w * 3);
   const ground = new Color();
   const alt = new Color();
@@ -151,13 +172,22 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
         Math.min(1, Math.max(0, (steep - 0.12) / 0.25)),
       );
       const water = queries.waterAt(x, z);
-      if (water) surface[i] = water.surface;
-      // Ground near water reads dark and wet.
-      const damp = water ? 1 : queries.featuresAt(x, z).some((t) => t === 'STREAM' || t === 'BOG');
-      if (damp)
+      if (water) {
+        surface[i] = water.surface;
+        flowGrid[i * 2] = water.flowX;
+        flowGrid[i * 2 + 1] = water.flowZ;
+      }
+      // Ground near water reads dark and wet: in it, on the bank within the footprint, and in a
+      // margin a few metres out that fades to dry.
+      const lvl = shoreline.level[i]!;
+      const edge = Number.isNaN(lvl)
+        ? -WET_MARGIN
+        : Math.min(shoreline.dist[i]!, (lvl - hm.heights[i]!) * DEPTH_TO_SHORE);
+      const damp = water ? 0.55 : edge >= 0 ? 0.42 : 0.42 * Math.max(0, 1 + edge / WET_MARGIN) ** 2;
+      if (damp > 0)
         ground.lerp(
           blend(rr, (p) => p.water, wet),
-          water ? 0.55 : 0.3,
+          damp,
         );
       // Trails: worn, darker earth through the leaves.
       const td = queries.trailDistance(x, z);
@@ -204,7 +234,16 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
             const rr = Math.floor(v / vw);
             return surface[(r0 + rr) * w + c0 + (v - rr * vw)]!;
           });
-          if (corners.some((s) => !Number.isNaN(s))) waterIndex.push(a, d, b, b, d, e);
+          // Any cell the water's edge (with the shader's noise) can reach into.
+          const near = [a, b, d, e].some((v) => {
+            const rr = Math.floor(v / vw);
+            const k = (r0 + rr) * w + c0 + (v - rr * vw);
+            const lvl = shoreline.level[k]!;
+            if (Number.isNaN(lvl)) return false;
+            const shore = Math.min(shoreline.dist[k]!, (lvl - hm.heights[k]!) * DEPTH_TO_SHORE);
+            return shore > -SHORE_NOISE;
+          });
+          if (near || corners.some((s) => !Number.isNaN(s))) waterIndex.push(a, d, b, b, d, e);
         }
       }
       // World-space UVs, so the forest-floor texture tiles seamlessly across chunks.
@@ -217,39 +256,58 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
       geo.setAttribute('position', new BufferAttribute(pos, 3));
       const chunkBounds = bounds(geo, true);
 
-      let water: MeshBuffers | null = null;
+      let water: WaterBuffers | null = null;
       if (waterIndex.length) {
         // The water surface: wet corners at their surface; dry corners take a wet neighbour's
         // level, so the sheet meets the bank instead of floating over it.
         const wpos = pos.slice();
         const wcol = new Float32Array(n * 3);
+        const wdepth = new Float32Array(n);
+        const wflow = new Float32Array(n * 2);
+        const wshore = new Float32Array(n);
         for (let r = 0; r <= rows; r++) {
           for (let c = 0; c <= cols; c++) {
             const src = (r0 + r) * w + (c0 + c);
             const dst = r * vw + c;
             let s = surface[src]!;
+            let fx = flowGrid[src * 2]!;
+            let fz = flowGrid[src * 2 + 1]!;
             if (Number.isNaN(s)) {
               let sum = 0;
               let count = 0;
+              fx = 0;
+              fz = 0;
               for (const [dr, dc] of [
                 [-1, 0],
                 [1, 0],
                 [0, -1],
                 [0, 1],
               ] as const) {
-                const v =
-                  surface[
-                    Math.min(hm.rows, Math.max(0, r0 + r + dr)) * w +
-                      Math.min(hm.cols, Math.max(0, c0 + c + dc))
-                  ]!;
+                const k =
+                  Math.min(hm.rows, Math.max(0, r0 + r + dr)) * w +
+                  Math.min(hm.cols, Math.max(0, c0 + c + dc));
+                const v = surface[k]!;
                 if (!Number.isNaN(v)) {
                   sum += v;
+                  fx += flowGrid[k * 2]!;
+                  fz += flowGrid[k * 2 + 1]!;
                   count++;
                 }
               }
-              s = count ? sum / count : hm.heights[src]!;
+              // Prefer the level of the water whose edge this corner is near; else a neighbour's.
+              const near = shoreline.level[src]!;
+              s = !Number.isNaN(near) ? near : count ? sum / count : hm.heights[src]!;
+              if (count) {
+                fx /= count;
+                fz /= count;
+              }
             }
             wpos[dst * 3 + 1] = s;
+            // Below zero on a dry corner whose ground stands above the water: the edge fades out.
+            wdepth[dst] = s - hm.heights[src]!;
+            wshore[dst] = Math.min(shoreline.dist[src]!, wdepth[dst]! * DEPTH_TO_SHORE);
+            wflow[dst * 2] = fx;
+            wflow[dst * 2 + 1] = fz;
             const x = pos[dst * 3]!;
             const z = pos[dst * 3 + 2]!;
             blend(rings.ringRadius(x, z), (p) => p.water, wet);
@@ -269,6 +327,9 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
           color: wcol,
           index: windex,
           sphere: bounds(wgeo, false).sphere,
+          depth: wdepth,
+          flow: wflow,
+          shore: wshore,
         };
       }
       chunks.push({

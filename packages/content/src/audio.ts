@@ -26,5 +26,9 @@ export {
   default as SoundEmitterType,
   EmitterAnchor,
   EmitterLayer,
+  EMITTER_SURFACES,
+  WATER_FEATURES,
+  type EmitterSurface,
   type SoundEmitterDef,
+  type WaterFeature,
 } from './types/sound-emitter';

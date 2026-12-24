@@ -268,6 +268,7 @@ function fakeTerrain(): TerrainView {
     chunks: [chunk(0, 150), chunk(150, 300), chunk(900, 1200)],
     collidables: [],
     queries: null as never,
+    water: null as never,
     heightAt: () => 0,
     dispose: () => {},
   };

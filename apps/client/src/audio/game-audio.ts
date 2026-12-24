@@ -17,6 +17,7 @@ import {
   type ZoneDef,
 } from '@fch/content';
 import { PHASES, type EntityId, type EntityState, type SimEvent } from '@fch/protocol';
+import type { TerrainQueries } from '@fch/worldgen';
 import type { Camera } from 'three';
 import type { StoreApi } from 'zustand/vanilla';
 import type { ClientGameState } from '../state/game-store';
@@ -30,6 +31,15 @@ import {
   zoneWeights,
   type Occlusion,
 } from './mix';
+import { FEET_IN_WATER_DEPTH } from '../water/active-terrain';
+import { StretchSlots } from '../water/stretch-slots';
+import {
+  nearestOnStretch,
+  nearestStretches,
+  waterStretches,
+  type StretchPoint,
+  type WaterStretch,
+} from '../water/water-stretches';
 import { isLocalCombat, MusicDirector, musicStateFor } from './music';
 import { LoopVoice, playOneShot } from './voices';
 
@@ -42,6 +52,11 @@ export interface GameAudioOptions {
   store: StoreApi<ClientGameState>;
   /** Radius of the camp fire's light, metres. */
   fireRadius: number;
+  /**
+   * The terrain being shown (#242): where the water is, for water emitters and for footsteps
+   * that change in water. Null (or omitted): no water sounds, every entity on dry ground.
+   */
+  terrain?: () => TerrainQueries | null;
   random?: () => number;
 }
 
@@ -84,6 +99,26 @@ interface EntityVoice {
   layers: EmitterLayerVoice[];
 }
 
+/** A water emitter (#242): voices on the nearest stretches of the world's water. */
+interface WaterEmitter {
+  emitter: SoundEmitterDef;
+  /** Per slot, the emitter's layers. */
+  voices: EmitterLayerVoice[][];
+  slots: StretchSlots;
+  deepGain: number;
+  stretchLength: number;
+  /** Beyond this the emitter is silent (metres). */
+  reach: number;
+  stretches: WaterStretch[];
+  nearest: Int32Array;
+  nearestD2: Float64Array;
+  /** Seconds until the nearest set is looked up again. */
+  timer: number;
+}
+
+/** How often water emitters look for the nearest stretches (seconds). */
+const WATER_LOOKUP_SECONDS = 0.25;
+
 /** What the bridge is doing, for tests and the e2e checks. */
 export interface GameAudioDebug {
   running: boolean;
@@ -93,6 +128,11 @@ export interface GameAudioDebug {
   beds: Record<string, number>;
   entityVoices: number;
   oneShots: number;
+  /** Water voices sounding now (#242), and the nearest one's distance (metres, or null). */
+  waterVoices: number;
+  nearestWater: number | null;
+  /** Entities whose feet are in water (#242). */
+  wading: number[];
 }
 
 const EPS = 1e-4;
@@ -123,6 +163,15 @@ export class GameAudio {
   private readonly fireHeight: number;
   private readonly entityEmitters: SoundEmitterDef[];
   private readonly entityVoices: EntityVoice[] = [];
+  private readonly waterEmitters: WaterEmitter[] = [];
+  private readonly terrain: () => TerrainQueries | null;
+  private waterWorld: TerrainQueries | null = null;
+  /** Entities whose feet are in water, refreshed at the tick rate. */
+  private readonly wet = new Set<EntityId>();
+  /** Entity kinds some emitter cares about wet feet for (only those are looked up). */
+  private readonly surfaceKinds = new Set<string>();
+  private nearestWater = Infinity;
+  private readonly waterPoint: StretchPoint = { x: 0, y: 0, z: 0, d2: 0 };
   private readonly sounds: Map<string, SoundDef>;
 
   private clock = 0;
@@ -138,6 +187,7 @@ export class GameAudio {
     this.store = options.store;
     this.camera = options.camera;
     this.fireRadius = options.fireRadius;
+    this.terrain = options.terrain ?? (() => null);
     this.random = options.random ?? Math.random;
     const content = options.content;
     this.sounds = new Map(content.all(SoundType).map((s) => [s.id as string, s]));
@@ -201,6 +251,34 @@ export class GameAudio {
     this.fireHeight = fire?.height ?? 0;
     for (const layer of fire?.layers ?? []) this.fireLayers.push(this.layerVoice(layer));
     this.entityEmitters = emitters.filter((e) => e.anchor.type === 'ENTITY');
+    for (const e of this.entityEmitters)
+      if (e.anchor.type === 'ENTITY' && e.anchor.surface) this.surfaceKinds.add(e.anchor.kind);
+    for (const emitter of emitters) {
+      const anchor = emitter.anchor;
+      if (anchor.type !== 'WATER') continue;
+      const slots = new StretchSlots(anchor.maxVoices);
+      const voices = Array.from({ length: anchor.maxVoices }, () =>
+        emitter.layers.map((l) => this.layerVoice(l)),
+      );
+      const reach = Math.max(
+        ...emitter.layers.map((l) => {
+          const fade = l.fadeDistance ? l.fadeDistance[1] + l.fadeWidth : Infinity;
+          return Math.min(fade, this.sound(l.sound).spatial?.maxDistance ?? Infinity);
+        }),
+      );
+      this.waterEmitters.push({
+        emitter,
+        voices,
+        slots,
+        deepGain: dbToGain(anchor.deepGainDb),
+        stretchLength: anchor.stretchLength,
+        reach: Number.isFinite(reach) ? reach : 60,
+        stretches: [],
+        nearest: new Int32Array(anchor.maxVoices),
+        nearestD2: new Float64Array(anchor.maxVoices),
+        timer: 0,
+      });
+    }
 
     this.unsubscribe = this.store.subscribe((s, prev) => {
       if (s.entities !== prev.entities) this.syncEntities(s);
@@ -242,10 +320,20 @@ export class GameAudio {
     }
     const local = state.localEntityId === null ? undefined : entities[state.localEntityId];
     const lt = local?.transform;
+    const terrain = this.terrain();
     let nearest = Infinity;
+    this.wet.clear();
     for (const key in entities) {
       const entity = entities[key as unknown as EntityId]!;
       const id = Number(key);
+      const at = entity.transform;
+      if (
+        terrain &&
+        at &&
+        this.surfaceKinds.has(entity.kind) &&
+        terrain.waterDepthAt(at.x, at.z) > FEET_IN_WATER_DEPTH
+      )
+        this.wet.add(id);
       if (entity.kind === 'ENEMY' && lt && entity.transform) {
         const d = Math.hypot(entity.transform.x - lt.x, entity.transform.z - lt.z);
         if (d < nearest) nearest = d;
@@ -387,7 +475,9 @@ export class GameAudio {
       const active =
         !!t &&
         anchor.type === 'ENTITY' &&
-        (!anchor.movement || (!!entity.player && anchor.movement.includes(entity.player.movement)));
+        (!anchor.movement ||
+          (!!entity.player && anchor.movement.includes(entity.player.movement))) &&
+        (!anchor.surface || (anchor.surface === 'WATER') === this.wet.has(ev.entityId));
       if (!t || !active) {
         for (let j = 0; j < ev.layers.length; j++) {
           ev.layers[j]!.voice.target = 0;
@@ -399,6 +489,66 @@ export class GameAudio {
       const d = Math.hypot(t.x - lx, y - ly, t.z - lz);
       this.steer(ev.layers, d, t.x, y, t.z, lx, lz, dt);
     }
+
+    this.updateWater(lx, ly, lz, dt);
+  }
+
+  /**
+   * Water emitters (#242): the nearest stretches of water, each voice at the point of its stretch
+   * nearest the listener, so the sound follows you along the bank and fades out away from it.
+   */
+  private updateWater(lx: number, ly: number, lz: number, dt: number): void {
+    if (this.waterEmitters.length === 0) return;
+    const terrain = this.terrain();
+    if (terrain !== this.waterWorld) {
+      this.waterWorld = terrain;
+      for (const w of this.waterEmitters) {
+        const anchor = w.emitter.anchor;
+        w.stretches =
+          terrain && anchor.type === 'WATER'
+            ? waterStretches(terrain.world, anchor.features, w.stretchLength)
+            : [];
+        w.timer = 0;
+      }
+    }
+    let nearestWater = Infinity;
+    for (let e = 0; e < this.waterEmitters.length; e++) {
+      const w = this.waterEmitters[e]!;
+      w.timer -= dt;
+      if (w.timer <= 0) {
+        w.timer = WATER_LOOKUP_SECONDS;
+        const n = nearestStretches(
+          w.stretches,
+          lx,
+          lz,
+          w.reach,
+          w.slots.size,
+          w.nearest,
+          w.nearestD2,
+        );
+        w.slots.want(w.nearest, n);
+      }
+      w.slots.step(dt);
+      for (let i = 0; i < w.slots.size; i++) {
+        const layers = w.voices[i]!;
+        const s = w.slots.stretch[i]!;
+        const stretch = s === -1 ? undefined : w.stretches[s];
+        if (!stretch) {
+          for (let j = 0; j < layers.length; j++) {
+            layers[j]!.voice.target = 0;
+            layers[j]!.voice.update(dt);
+          }
+          continue;
+        }
+        const p = nearestOnStretch(stretch, lx, lz, this.waterPoint);
+        const y = p.y + w.emitter.height;
+        const d = Math.hypot(Math.sqrt(p.d2), y - ly);
+        if (d < nearestWater) nearestWater = d;
+        const scale = w.slots.level[i]! * (stretch.deep ? w.deepGain : 1);
+        this.steer(layers, d, p.x, y, p.z, lx, lz, dt, scale);
+      }
+    }
+    this.nearestWater = nearestWater;
   }
 
   /** Steer an emitter's layers at a position `d` metres from the listener. */
@@ -411,12 +561,13 @@ export class GameAudio {
     lx: number,
     lz: number,
     dt: number,
+    scale = 1,
   ): void {
     occlusion(d, clearingCrossing(lx, lz, x, z, this.fireRadius * 1.5), this.occ);
     for (let i = 0; i < layers.length; i++) {
       const l = layers[i]!;
       const max = l.voice.def.spatial?.maxDistance ?? Infinity;
-      l.voice.target = d > max ? 0 : l.gain * distanceFade(d, l.range, l.width);
+      l.voice.target = d > max ? 0 : scale * l.gain * distanceFade(d, l.range, l.width);
       l.voice.setPosition(x, y, z);
       l.voice.setOcclusion(this.occ.cutoff, this.occ.gain);
       l.voice.update(dt);
@@ -436,6 +587,11 @@ export class GameAudio {
       beds,
       entityVoices: this.entityVoices.length,
       oneShots: this.oneShots,
+      waterVoices: this.waterEmitters.reduce((n, w) => n + w.slots.active, 0),
+      nearestWater: Number.isFinite(this.nearestWater)
+        ? Number(this.nearestWater.toFixed(2))
+        : null,
+      wading: [...this.wet],
     };
   }
 
@@ -446,5 +602,8 @@ export class GameAudio {
     for (const l of this.fireLayers) l.voice.dispose();
     for (const ev of this.entityVoices) for (const l of ev.layers) l.voice.dispose();
     this.entityVoices.length = 0;
+    for (const w of this.waterEmitters)
+      for (const v of w.voices) for (const l of v) l.voice.dispose();
+    this.waterEmitters.length = 0;
   }
 }

@@ -66,6 +66,7 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                     |
 | `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)         |
 | `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`           |
+| `?kit=1&spawn=water.bank`           | …and starts on the bank of a shallow ford near the camp (`water.ford`: in it)          |
 | `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds) |
 | `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)           |
 

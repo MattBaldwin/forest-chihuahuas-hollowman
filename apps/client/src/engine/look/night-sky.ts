@@ -149,6 +149,19 @@ export class NightSky {
     this.mesh.receiveShadow = false;
   }
 
+  /**
+   * The sky's colours as drawn now (linear; live objects, updated in place every frame), for
+   * reflections such as the water's (#242).
+   */
+  reflectionColours(): { zenith: Color; horizon: Color; cloud: Color } {
+    const u = this.material.uniforms;
+    return {
+      zenith: u.uZenith!.value as Color,
+      horizon: u.uHorizon!.value as Color,
+      cloud: u.uCloudLit!.value as Color,
+    };
+  }
+
   /** Advance the clouds and keep the dome centred on the camera. */
   update(look: LookSettings, dt: number, cameraPosition: Vector3): void {
     const s = look.sky;

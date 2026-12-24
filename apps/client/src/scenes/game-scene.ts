@@ -77,6 +77,8 @@ import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
+import { setActiveTerrain } from '../water/active-terrain';
+import { WadingFx } from '../water/wading-fx';
 import type { ClientScene, SceneServices } from './types';
 
 export { GAME_SCENE_ASSETS };
@@ -103,6 +105,8 @@ const yieldToMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 interface HoldCue {
   stat?: 'blood' | 'sprays' | 'sparks' | 'decals' | 'pieces';
   bled?: number;
+  /** A wading effect count (#242) instead of a combat one. */
+  water?: 'rings' | 'splashes' | 'droplets';
   above: number;
   /** Effects advanced this long (s) into the held instant, as one frame of play would. */
   advance?: number;
@@ -140,6 +144,8 @@ export function createGameScene({
   let scenery: ZoneScenery | null = null;
   // Resource nodes, items on the ground and the interaction prompt (#34).
   let gathering: GatheringLayer | null = null;
+  // Rings and splashes around players in water (#242).
+  let wading: WadingFx | null = null;
   /** Ping markers and aiming (#87). */
   let pings: ScenePings | null = null;
   let session: GameSession | null = null;
@@ -202,21 +208,26 @@ export function createGameScene({
    * cue (`__FCH_HOLD_ON__`) is met: an effect can live a fraction of a second, shorter than a
    * frame takes on the CPU rasterizer, so only the game itself can catch it.
    */
-  const checkHoldCue = () => {
+  const checkHoldCue = (): boolean => {
     const w = window as { __FCH_HOLD_ON__?: HoldCue | null; __FCH_HOLD__?: boolean };
     const cue = w.__FCH_HOLD_ON__;
-    if (!cue || !combat || !session || w.__FCH_HOLD__ === true) return;
+    if (!cue || !session || w.__FCH_HOLD__ === true) return false;
     const value =
-      cue.bled !== undefined
-        ? combat.bledCount(cue.bled as EntityId)
-        : cue.stat !== undefined
-          ? combat.stats[cue.stat]
-          : -Infinity;
-    if (!(value > cue.above)) return;
+      cue.water !== undefined
+        ? (wading?.stats[cue.water] ?? -Infinity)
+        : !combat
+          ? -Infinity
+          : cue.bled !== undefined
+            ? combat.bledCount(cue.bled as EntityId)
+            : cue.stat !== undefined
+              ? combat.stats[cue.stat]
+              : -Infinity;
+    if (!(value > cue.above)) return false;
     w.__FCH_HOLD__ = true;
     w.__FCH_HOLD_ON__ = null;
     holdAdvance = cue.advance ?? 0;
     session.setPaused(true);
+    return true;
   };
   // The warm-up's faded stand-ins' flashlights (kept so their programs stay compiled).
   const heldWarm: FlashlightHold[] = [];
@@ -251,6 +262,7 @@ export function createGameScene({
       held.delete(view);
       fighters.delete(id);
       combat?.forget(id);
+      wading?.forget(id);
       view.dispose();
     }
     // Views wait for the rig; load() syncs every entity once it is ready.
@@ -362,6 +374,10 @@ export function createGameScene({
             })),
           // The contact-shadow pool: blobs drawn last frame (#198).
           __FCH_CONTACT_SHADOWS__: () => shadows,
+          // The water's wading effects (#242): rings and splashes started, droplets in the air,
+          // rings alive on the surface.
+          __FCH_WATER__: () =>
+            wading && world ? { ...wading.stats, ripples: world.water.liveRipples() } : null,
         });
 
       const zoneDefs = zones();
@@ -373,6 +389,9 @@ export function createGameScene({
         o.castShadow = o.name === 'deadfall';
       });
       scene.add(terrain.root);
+      setActiveTerrain(terrain.queries);
+      wading = new WadingFx(terrain.water, terrain.queries);
+      scene.add(wading.mesh);
       pings = new ScenePings({
         host: renderer.domElement.parentElement ?? document.body,
         camera: camera.camera,
@@ -446,6 +465,8 @@ export function createGameScene({
       });
       // The sky shows the authoritative day/night phase (#29): as it is now, without easing.
       atmosphere.setPhase(gameStore.getState().phase, true);
+      // The water reflects that sky (#242).
+      terrain.water.setSky(atmosphere.sky.reflectionColours());
       // The camp's fire sits at the centre of the rings. Its light radius is the look's tier 1
       // value until the sim models fuel and light (#32), which will drive `radius`/`strength`.
       const fx = new Group();
@@ -778,7 +799,21 @@ export function createGameScene({
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
         }
         h.flashlight.update(view.root, aim, yaw, dt);
+        // Rings and splashes for every player in water (#242), from the drawn position and the
+        // movement mode in sim state.
+        const movement = session.mirror.get(h.id)?.player?.movement;
+        if (wading && movement)
+          wading.track(h.id, view.root.position.x, view.root.position.z, movement, dt);
       }
+      wading?.update(dt);
+      // A capture held on a splash or a ring sees it a moment on: droplets in flight, the ring
+      // grown (the water's clock moves on with them).
+      if (DEBUG_HANDLES && wading && checkHoldCue() && holdAdvance > 0) {
+        wading.update(holdAdvance);
+        time += holdAdvance;
+        holdAdvance = 0;
+      }
+      world?.water.update(time);
       const directed = director?.frame(dt, camera.camera);
       if (directed) focus = directed;
       // End-to-end builds can frame a shot for review captures (#40): the camera placed and
@@ -877,6 +912,9 @@ export function createGameScene({
       campfire = null;
       shadows?.dispose();
       shadows = null;
+      wading?.dispose();
+      wading = null;
+      setActiveTerrain(null);
       lighting?.dispose();
       lighting = null;
       fire = null;

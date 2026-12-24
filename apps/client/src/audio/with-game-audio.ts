@@ -9,6 +9,7 @@ import { gameContent } from '../content';
 import { DEBUG_HANDLES } from '../debug';
 import type { ClientScene } from '../scenes/types';
 import { gameStore } from '../state/game-store';
+import { activeTerrain } from '../water/active-terrain';
 import { zones } from '../world';
 import { audioEngine } from './audio-system';
 import { GameAudio } from './game-audio';
@@ -26,6 +27,7 @@ export function withGameAudio(scene: ClientScene): ClientScene {
         camera: activeCamera,
         store: gameStore,
         fireRadius: DEFAULT_LOOK.fire.radius,
+        terrain: activeTerrain,
       });
     } catch (error) {
       console.error('Audio could not start', error);

@@ -31,6 +31,7 @@
     "flashlight:clip": "tsx scripts/flashlight-clip.ts",
     "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts",
     "closeup:shots": "tsx scripts/closeup-shots.ts",
+    "water:shots": "tsx scripts/water-shots.ts",
     "closeup:lookdev": "tsx scripts/closeup-lookdev.ts",
     "portrait:shots": "tsx scripts/portrait-shots.ts",
     "owner-view:shots": "tsx scripts/owner-view-shots.ts"
