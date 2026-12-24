@@ -14,7 +14,7 @@ import type {
 } from '@fch/content';
 
 /** Bump when generation changes, so saves and caches can tell worlds apart. */
-export const WORLDGEN_VERSION = 3;
+export const WORLDGEN_VERSION = 4;
 
 /**
  * The zone fields worldgen reads (a `ZoneDef` from `@fch/content` satisfies this). Without
@@ -164,10 +164,19 @@ export interface WorldPrimitive {
 
 /** A fallen log (deadfall): rendered by the client, collided by the sim. */
 export interface Log {
+  /** Centre of the log's axis. */
   x: number;
   y: number;
   z: number;
+  /** Heading of the axis on the ground: it runs along (cos yaw, ·, sin yaw). */
   yaw: number;
+  /**
+   * Tilt of the axis above the horizontal, in radians (#243): the end at +(cos yaw, sin yaw)
+   * is the higher one when positive. The axis runs along
+   * (cos pitch·cos yaw, sin pitch, cos pitch·sin yaw).
+   */
+  pitch: number;
+  /** Length along the (tilted) axis. */
   length: number;
   radius: number;
   featureId: number;

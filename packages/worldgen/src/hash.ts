@@ -47,6 +47,7 @@ export function worldFingerprint(world: WorldData): string {
     num(l.y);
     num(l.z);
     num(l.yaw);
+    num(l.pitch);
     num(l.length);
     num(l.radius);
   }

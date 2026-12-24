@@ -102,3 +102,30 @@ export function sampleHeightmap(hm: Heightmap, x: number, z: number): number {
   const b = h01 + (h11 - h01) * tx;
   return a + (b - a) * tz;
 }
+
+/**
+ * The ground height as the drawn terrain mesh has it: each cell split into the triangles
+ * (r,c)–(r+1,c)–(r,c+1) and (r,c+1)–(r+1,c)–(r+1,c+1), as the client's terrain mesh builds
+ * them. Differs from the bilinear `sampleHeightmap` by up to a quarter of a cell's twist; use it
+ * where something must visibly meet the drawn ground (deadfall logs).
+ */
+export function sampleTerrainMesh(hm: Heightmap, x: number, z: number): number {
+  const fx = (x - hm.centerX) / hm.cellSize + hm.cols / 2;
+  const fz = (z - hm.centerZ) / hm.cellSize + hm.rows / 2;
+  const cx = fx < 0 ? 0 : fx > hm.cols ? hm.cols : fx;
+  const cz = fz < 0 ? 0 : fz > hm.rows ? hm.rows : fz;
+  let c0 = Math.floor(cx);
+  let r0 = Math.floor(cz);
+  if (c0 >= hm.cols) c0 = hm.cols - 1;
+  if (r0 >= hm.rows) r0 = hm.rows - 1;
+  const tx = cx - c0;
+  const tz = cz - r0;
+  const w = hm.cols + 1;
+  const h = hm.heights;
+  const h00 = h[r0 * w + c0] as number;
+  const h10 = h[r0 * w + c0 + 1] as number;
+  const h01 = h[(r0 + 1) * w + c0] as number;
+  const h11 = h[(r0 + 1) * w + c0 + 1] as number;
+  if (tx + tz <= 1) return h00 + (h10 - h00) * tx + (h01 - h00) * tz;
+  return h11 + (h01 - h11) * (1 - tx) + (h10 - h11) * (1 - tz);
+}

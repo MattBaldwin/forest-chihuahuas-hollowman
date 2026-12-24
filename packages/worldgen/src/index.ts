@@ -1,7 +1,7 @@
 /** @fch/worldgen — Seeded procedural world generation. */
 export const PACKAGE_NAME = '@fch/worldgen';
 export * from './types';
-export { DET_PI, DET_TAU, detCos, detSin } from './det-math';
+export { DET_PI, DET_TAU, detAtan, detCos, detSin } from './det-math';
 export { createNoise, type Noise2D } from './noise';
 export { BOUNDARY_WOBBLE, CAMP_CLEARING_RADIUS, RIM_HEIGHT, RIM_WIDTH, RingMap } from './layout';
 export {
@@ -14,8 +14,8 @@ export {
   waterSections,
 } from './features';
 export { FeatureIndex, type FeatureHit } from './feature-index';
-export { sampleHeightmap } from './heightmap';
-export { logCollider } from './logs';
+export { sampleHeightmap, sampleTerrainMesh } from './heightmap';
+export { LOG_MAX_GAP, LOG_SINK, logCollider } from './logs';
 export {
   TerrainQueries,
   featureBit,

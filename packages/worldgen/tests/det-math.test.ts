@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DET_TAU, detCos, detSin } from '../src/det-math';
+import { DET_TAU, detAtan, detCos, detSin } from '../src/det-math';
 import { createNoise } from '../src/noise';
 
 describe('deterministic trig', () => {
@@ -9,6 +9,17 @@ describe('deterministic trig', () => {
       expect(Math.abs(detSin(x) - Math.sin(x))).toBeLessThan(1e-12);
       expect(Math.abs(detCos(x) - Math.cos(x))).toBeLessThan(1e-12);
     }
+  });
+
+  it('matches Math.atan closely, including large arguments', () => {
+    for (let i = -2000; i <= 2000; i++) {
+      const x = i * 0.0031;
+      expect(Math.abs(detAtan(x) - Math.atan(x))).toBeLessThan(1e-14);
+    }
+    for (const x of [-1e9, -1e3, -40, 40, 1e3, 1e9]) {
+      expect(Math.abs(detAtan(x) - Math.atan(x))).toBeLessThan(1e-14);
+    }
+    expect(detAtan(0)).toBe(0);
   });
 });
 
