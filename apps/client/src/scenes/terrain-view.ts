@@ -134,7 +134,9 @@ export function createTerrainView(
   }
 
   // Deadfall (#247): instanced log models, detailed near the camera.
-  const deadfall = world.logs.length ? createDeadfallView(world.logs) : null;
+  const deadfall = world.logs.length
+    ? createDeadfallView(world.logs, floor?.moss.map ?? null)
+    : null;
   if (deadfall) {
     disposables.push(deadfall);
     root.add(deadfall.root);

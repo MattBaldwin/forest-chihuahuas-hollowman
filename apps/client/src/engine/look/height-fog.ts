@@ -42,6 +42,15 @@ function openSky(): DataTexture {
 }
 
 /**
+ * How much more night sky light the forest gets away from the camp fire: close to the viewer, and
+ * far off (#259 review: on a phone, the player's legs and the ground they walked on were lost in
+ * the trees' shadows). Only the sky's light is raised: the moon, lamps and the fog are unchanged,
+ * and it fades with distance, so it stays black between the far trunks. The owner-view captures
+ * measure it (`scripts/owner-view-shots.ts`).
+ */
+export const NIGHT_FILL = { near: 6, far: 1 } as const;
+
+/**
  * Exponential height fog that turns amber inside the fire's light radius.
  * It patches the built-in fog chunks of every material under a root (via
  * onBeforeCompile) and drives them from one set of shared uniforms, so a
@@ -68,6 +77,7 @@ export class HeightFog {
     hfShadeMap: { value: openSky() as Texture },
     hfShadeRect: { value: new Vector4(0, 0, 0, 0) },
     hfShadeHeight: { value: new Vector2(0, 1) },
+    hfNightFill: { value: new Vector2(NIGHT_FILL.near, NIGHT_FILL.far) },
   };
   private readonly noShade = this.uniforms.hfShadeMap.value;
   private readonly patched = new WeakSet<Material>();
@@ -167,9 +177,8 @@ export class HeightFog {
 const HF_PARS_VERTEX = /* glsl */ `#include <fog_pars_vertex>
 #ifdef USE_FOG
   varying vec3 vHfWorld;
+  // How closed the canopy above is (0..1).
   centroid varying float vHfShade;
-  uniform float hfDay;
-  uniform float hfShade;
   uniform sampler2D hfShadeMap;
   uniform vec4 hfShadeRect;
   uniform vec2 hfShadeHeight;
@@ -187,7 +196,7 @@ const HF_VERTEX = /* glsl */ `#include <fog_vertex>
   float hfAbove = vHfWorld.y - ( hfShadeHeight.x + hfMap.y * hfShadeHeight.y );
   // Where the canopy is closed tight the dark climbs the trees, so from afar the stand is a gap.
   float hfDeep = smoothstep( 0.8, 0.97, hfMap.x );
-  vHfShade = hfDay * hfShade * smoothstep( 0.35, 0.97, hfMap.x )
+  vHfShade = smoothstep( 0.35, 0.97, hfMap.x )
     * ( 1.0 - smoothstep( 4.0 + 5.0 * hfDeep, 14.0 + 12.0 * hfDeep, hfAbove ) );
 #endif`;
 
@@ -196,13 +205,18 @@ const HF_LIGHTS = /* glsl */ levelLamps().replace(
   'getDirectionalLightInfo( directionalLight, directLight );',
   `getDirectionalLightInfo( directionalLight, directLight );
 		#ifdef USE_FOG
-			directLight.color *= 1.0 - clamp( vHfShade, 0.0, 1.0 ) * mix( 0.55, 1.0, smoothstep( 14.0, 28.0, distance( vHfWorld, cameraPosition ) ) );
+			directLight.color *= 1.0 - hfDay * hfShade * clamp( vHfShade, 0.0, 1.0 ) * mix( 0.55, 1.0, smoothstep( 14.0, 28.0, distance( vHfWorld, cameraPosition ) ) );
 		#endif`,
 );
 const HF_LIGHTS_END = /* glsl */ `#include <lights_fragment_end>
 #if defined( USE_FOG ) && defined( RE_IndirectDiffuse )
   // The eye makes out what is close by; a few steps further in there is nothing to see.
-  reflectedLight.indirectDiffuse *= max( 0.0, 1.0 - clamp( vHfShade, 0.0, 1.0 ) * mix( 0.45, 1.12, smoothstep( 3.0, 24.0, distance( vHfWorld, cameraPosition ) ) ) );
+  float hfEye = distance( vHfWorld, cameraPosition );
+  float hfClosed = clamp( vHfShade, 0.0, 1.0 );
+  reflectedLight.indirectDiffuse *= max( 0.0, 1.0 - hfDay * hfShade * hfClosed * mix( 0.45, 1.12, smoothstep( 3.0, 24.0, hfEye ) ) );
+  // At night, eyes used to the dark make out the ground and the figure close by (NIGHT_FILL).
+  reflectedLight.indirectDiffuse *= 1.0 + ( 1.0 - hfDay ) * ( 1.0 - hfFireWeight( vHfWorld ) )
+    * mix( hfNightFill.x, hfNightFill.y, smoothstep( 5.0, 22.0, hfEye ) );
 #endif`;
 
 const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>${LAMP_PARS_FRAGMENT}
@@ -210,6 +224,8 @@ const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>${LAMP_PARS_FRA
   varying vec3 vHfWorld;
   centroid varying float vHfShade;
   uniform float hfDay;
+  uniform float hfShade;
+  uniform vec2 hfNightFill;
   uniform vec3 hfHazeColor;
   uniform float hfHazeDistance;
   uniform vec3 hfSunDir;
@@ -251,6 +267,6 @@ const HF_FRAGMENT = /* glsl */ `#ifdef USE_FOG
   // dark holes in it.
   float hfSun = pow( max( dot( hfRay / max( hfDist, 1e-3 ), hfSunDir ), 0.0 ), 5.0 );
   float hfHaze = 1.0 - exp( - pow( hfDist / hfHazeDistance, 1.5 ) );
-  hfHaze *= hfDay * ( 1.0 - 0.92 * clamp( vHfShade * 1.2, 0.0, 1.0 ) );
+  hfHaze *= hfDay * ( 1.0 - 0.92 * clamp( hfDay * hfShade * vHfShade * 1.2, 0.0, 1.0 ) );
   gl_FragColor.rgb = mix( gl_FragColor.rgb, hfHazeColor + hfSunColor * hfSun, hfHaze );
 #endif`;
