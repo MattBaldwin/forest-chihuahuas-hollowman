@@ -10,7 +10,11 @@
   position: absolute;
   /* Touch controls (#219) move the dock clear of their buttons; 0 without them. */
   right: calc(max(var(--space-4), env(safe-area-inset-right)) + var(--touch-comms-right, 0px));
-  bottom: calc(max(var(--space-4), env(safe-area-inset-bottom)) + var(--touch-comms-bottom, 0px));
+  /* Lifted above an on-screen keyboard that doesn't resize the layout (iOS, #238). */
+  bottom: calc(
+    max(var(--space-4), env(safe-area-inset-bottom)) + var(--touch-comms-bottom, 0px) +
+      var(--keyboard-inset, 0px)
+  );
   width: min(380px, calc(100vw - 2 * var(--space-4) - var(--touch-comms-right, 0px)));
   display: flex;
   flex-direction: column;
@@ -58,7 +62,8 @@
 .hudLogOpen {
   width: 100%;
   box-sizing: border-box;
-  max-height: min(34vh, 240px);
+  /* Never taller than the visible area leaves above the input (the keyboard is up, #238). */
+  max-height: min(34vh, 240px, max(48px, calc(var(--visible-height, 100vh) - 120px)));
   overflow-y: auto;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
@@ -71,6 +76,23 @@
 
 .line {
   color: var(--color-ink);
+}
+
+/* Scrolled up and a line arrived below (#238): one tap back to the newest. */
+.newMessages {
+  align-self: center;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  color: var(--color-night);
+  background: var(--color-flame);
+  border: none;
+  border-radius: 999px;
+  box-shadow: var(--shadow-panel);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
 }
 
 .author {

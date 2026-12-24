@@ -14,6 +14,7 @@ import {
 } from '@fch/protocol';
 import { Predictor, type AuthoritativeMotion } from '../src/prediction';
 import { createSim } from '../src/sim';
+import type { StaticWorldData } from '../src/physics/static-world';
 import { testStaticWorld } from '../src/test-arena';
 
 /** One recorded input per tick (seq = index + 1). */
@@ -62,6 +63,10 @@ export interface LinkOptions {
    */
   quantize?: boolean;
   seed?: string;
+  /** The world both sides collide with (default: the test arena). */
+  staticWorld?: StaticWorldData;
+  /** Where the player starts, on the ground (default: the server's spawn). */
+  start?: { x: number; z: number; yaw: number };
 }
 
 export interface HarnessResult {
@@ -97,9 +102,20 @@ function authoritative(e: EntityState): AuthoritativeMotion {
 
 export function runPredictionHarness(recording: InputRecording, link: LinkOptions): HarnessResult {
   const rng = createRng(link.seed ?? 'link');
-  const staticWorld = testStaticWorld();
+  const staticWorld = link.staticWorld ?? testStaticWorld();
   const server = createSim({ seed: 'server', mode: 'MULTIPLAYER', staticWorld });
   const entity = server.addPlayer('p1', { displayName: 'P1' });
+  if (link.start) {
+    const m = server.getPlayerMotion('p1')!;
+    const { x, z, yaw } = link.start;
+    server.setPlayerMotion('p1', {
+      ...m,
+      x,
+      y: (server.physics.groundHeightAt(x, z) ?? 0) + 0.05,
+      z,
+      yaw,
+    });
+  }
   // Let the spawn settle onto the ground, as the server does before a client acts.
   for (let i = 0; i < 5; i++) server.tickOnce();
   const spawn = server.snapshot().entities[entity]!;
