@@ -15,12 +15,24 @@
   --color-ink: #e4e8ea;
   --color-ink-soft: #9aa6ae;
   /*
-   * Secondary HUD text drawn straight on the world (#296), a step lighter than ink-soft, so it
-   * keeps 4.5:1 over its scrim (`.hud-legible`) on a white sky.
+   * HUD text drawn straight on the world (#296, `.hud-legible`). A tight dark outline does the
+   * work: hard for 1 px, traced in 16 directions so its corners stay round, then a soft halo. The
+   * letters keep 4.5:1 against the pixels right around them even on a white sky, with no box or
+   * blob behind them. `--hud-top-shade` is the light gradient along the top edge.
    */
-  --color-ink-over-world: #c4ced4;
-  /* The scrim behind it: dark enough under the text, soft at its edges (no box). */
-  --hud-scrim: rgb(6 9 12 / 78%);
+  --hud-text-outline:
+    1px 0 rgb(0 0 0 / 90%), -1px 0 rgb(0 0 0 / 90%), 0 1px rgb(0 0 0 / 90%),
+    0 -1px rgb(0 0 0 / 90%), 1px 1px rgb(0 0 0 / 90%), -1px -1px rgb(0 0 0 / 90%),
+    1px -1px rgb(0 0 0 / 90%), -1px 1px rgb(0 0 0 / 90%), 1px 0.5px rgb(0 0 0 / 90%),
+    -1px 0.5px rgb(0 0 0 / 90%), 1px -0.5px rgb(0 0 0 / 90%), -1px -0.5px rgb(0 0 0 / 90%),
+    0.5px 1px rgb(0 0 0 / 90%), -0.5px 1px rgb(0 0 0 / 90%), 0.5px -1px rgb(0 0 0 / 90%),
+    -0.5px -1px rgb(0 0 0 / 90%), 0 0 2px #000, 0 0 3px rgb(0 0 0 / 60%);
+  --hud-top-shade: linear-gradient(
+    to bottom,
+    rgb(6 9 12 / 38%),
+    rgb(6 9 12 / 24%) 45%,
+    rgb(6 9 12 / 0%)
+  );
   --color-pine: #121a20;
   --color-far-pine: #1b2633;
   --color-fog: #8a99a6;

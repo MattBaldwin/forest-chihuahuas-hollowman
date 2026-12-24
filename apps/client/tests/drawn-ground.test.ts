@@ -4,8 +4,6 @@ import { expect, it } from 'vitest';
 import { worldForSeed, zones } from '../src/world';
 import { createTerrainView } from '../src/scenes/terrain-view';
 
-// Builds a whole world's terrain (about 4 s alone), so it needs more than vitest's default 5 s
-// when the workspace's suites run side by side; the other whole-world tests set theirs too.
 it('surfaceAt is the height of the drawn terrain mesh, on hills too', () => {
   const terrain = createTerrainView(worldForSeed('client-terrain'), zones());
   terrain.root.updateMatrixWorld(true);
@@ -28,4 +26,4 @@ it('surfaceAt is the height of the drawn terrain mesh, on hills too', () => {
   // The smoothed height is off by more than a shoe's sole somewhere: why feet don't use it.
   expect(smoothed).toBeGreaterThan(0.05);
   terrain.dispose();
-}, 60_000);
+});

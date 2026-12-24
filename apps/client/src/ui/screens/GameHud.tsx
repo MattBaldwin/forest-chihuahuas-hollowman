@@ -42,6 +42,8 @@ export function GameHud() {
         ['--hud-code-height' as string]: code ? '76px' : '0px',
       }}
     >
+      {/* Under everything: the light shade behind the top corners' text (#296). */}
+      <div className={styles.topShade} data-testid="hud-top-shade" aria-hidden="true" />
       {/* First, so the rest of the HUD sits above it (#219). */}
       <TouchControls />
       <div

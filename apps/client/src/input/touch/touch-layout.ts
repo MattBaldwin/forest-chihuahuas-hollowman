@@ -166,19 +166,20 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     stickInset: 64,
     stickRadius: 60,
     // The right thumb pivots from the bottom-right corner, so Attack (the largest) sits there,
-    // its edge about 28 pt inside the right safe inset and 24 pt above the home indicator.
+    // its edge about 28 pt inside the right safe inset and 33 pt above the home indicator: high
+    // enough that Use, lowest on the ring, clears the safe area's bottom by 12 pt (#296).
     // Every other action is on one tight ring 125 pt from Attack's centre, about 25 degrees
     // apart. Reading from straight up to lower left: flashlight and crouch (always, at the
     // top of the sweep), then jump and dodge where the thumb reaches most easily, then block
     // (near a threat) and Use (near something to use).
     buttons: [
-      { id: 'attack', anchor: true, right: 70, bottom: 66, size: 84 },
-      { id: 'flashlight', angle: 72, radius: 125, size: 50 },
-      { id: 'crouch', angle: 97, radius: 125, size: 50 },
-      { id: 'jump', angle: 122, radius: 125, size: 50 },
-      { id: 'dodge', angle: 147, radius: 125, size: 50 },
-      { id: 'block', angle: 172, radius: 125, size: 50 },
-      { id: 'interact', angle: 198, radius: 125, size: 54 },
+      { id: 'attack', anchor: true, right: 70, bottom: 75, size: 84 },
+      { id: 'flashlight', angle: 70, radius: 125, size: 50 },
+      { id: 'crouch', angle: 95, radius: 125, size: 50 },
+      { id: 'jump', angle: 120, radius: 125, size: 50 },
+      { id: 'dodge', angle: 145, radius: 125, size: 50 },
+      { id: 'block', angle: 170, radius: 125, size: 50 },
+      { id: 'interact', angle: 196, radius: 125, size: 54 },
     ],
     comms: { bottom: 0, right: 276 },
   },

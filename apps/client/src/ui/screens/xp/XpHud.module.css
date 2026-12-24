@@ -19,7 +19,6 @@
 }
 
 .row {
-  position: relative;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -36,7 +35,7 @@
 
 .amount {
   font-size: var(--font-size-xs);
-  color: var(--color-ink-over-world);
+  color: var(--color-ink);
   font-variant-numeric: tabular-nums;
 }
 

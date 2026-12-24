@@ -66,7 +66,7 @@
 
 .codeLabel {
   font-size: var(--font-size-xs);
-  color: var(--color-ink-over-world);
+  color: var(--color-ink);
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
@@ -96,19 +96,29 @@
 .phaseTime {
   margin-top: 2px;
   font-size: var(--font-size-sm);
-  color: var(--color-ink-over-world);
+  color: var(--color-ink);
   font-variant-numeric: tabular-nums;
 }
 
-/* The phase and its countdown hug the corner: the scrim behind them is no wider than the text. */
+/*
+ * A light shade along the whole top edge (#296), under the corner text: no shape of its own,
+ * it fades out within about 90 px of the safe area's top. The text's outline does most of the work.
+ */
+.topShade {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top) + 92px);
+  background: var(--hud-top-shade);
+  pointer-events: none;
+}
+
 .clock {
-  position: relative;
   display: inline-block;
 }
 
 .buttons {
-  /* Positioned, so the buttons paint above the clock's scrim (#296), which reaches down to them. */
-  position: relative;
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);

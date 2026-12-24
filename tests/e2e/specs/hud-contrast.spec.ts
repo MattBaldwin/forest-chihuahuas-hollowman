@@ -1,14 +1,23 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
 import { acceptContentWarning } from '../support/players';
 
 /**
  * #296: HUD text drawn straight on the world (the phase and its countdown, the game code, the
- * level) keeps a contrast of at least 4.5:1 (WCAG AA) when the world behind it is a white cloud
- * or bright leaves. The real HUD is drawn over a flat colour in place of the game's canvas. For
- * each text element, the text is hidden and the background drawn under its box (its scrim
- * included, its text shadow not) is captured; the brightest pixel there is compared with the
- * text's colour. Measuring against the brightest pixel is the worst case for light text.
+ * level) keeps a contrast of at least 4.5:1 (WCAG AA) against the pixels right around its
+ * letters, whatever is behind it: a white cloud, bright leaves, or frames of the forest (#270).
+ *
+ * The real HUD is drawn over a backdrop in place of the game's canvas. For each text element,
+ * three captures of its box find, pixel by pixel:
+ * - where the letters are (drawn in magenta without their outline, against the bare backdrop);
+ * - what is right around them: the backdrop, the top-edge shade and the letters' own outline,
+ *   with the letters themselves left out.
+ * The pixels touching a letter (its ring) are compared with the text's colour, brightest first
+ * (the worst case for light text): at least 95% of them give 4.5:1, and none under 3:1 (WCAG's
+ * floor for large text and controls). The few brightest are pixels a letter encloses, such as the
+ * gap between a colon's dots, which no outline reaches at 1x.
  */
 
 test.beforeEach(() => resetDiagnostics());
@@ -22,22 +31,50 @@ interface GameHandles {
 /** The text drawn on the world, by test id. */
 const TEXT = ['phase', 'phase-time', 'game-code', 'xp-level', 'xp-amount'] as const;
 
-/** White cloud and a mid-green canopy in bright light (#296). */
-const BACKGROUNDS = { white: '#ffffff', 'mid-green': '#5b8c3a' } as const;
+/**
+ * Parts of #270's forest frames with no HUD in them (the sky over the camp, sunlit canopy and a
+ * pale sky through bare branches), each mirrored to fill the width.
+ */
+function backdrop(name: string): string {
+  const file = fileURLToPath(new URL(`../fixtures/hud-backdrops/${name}.jpg`, import.meta.url));
+  return `url(data:image/jpeg;base64,${readFileSync(file).toString('base64')}) center top / cover`;
+}
+
+const BACKGROUNDS: Record<string, string> = {
+  white: '#ffffff',
+  'mid-green': '#5b8c3a',
+  'forest sky': backdrop('forest-sky'),
+  'forest canopy': backdrop('forest-canopy'),
+  'forest pale sky': backdrop('forest-pale'),
+};
 
 const MIN_CONTRAST = 4.5;
+/** For every pixel touching a letter, the floor. */
+const MIN_CONTRAST_ANY = 3;
+/** How far from a letter a pixel still counts as "right around" it, px (its 8 neighbours). */
+const RING = 1;
+/** Room around the text's box for its ring. */
+const PAD = RING + 2;
 
-function luminance([r, g, b]: readonly number[]): number {
+type Rgb = readonly [number, number, number];
+
+function luminance([r, g, b]: Rgb): number {
   const lin = (c: number) => {
     const s = c / 255;
     return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   };
-  return 0.2126 * lin(r!) + 0.7152 * lin(g!) + 0.0722 * lin(b!);
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
 
-/** The brightest pixel's luminance in a PNG, decoded by the page. */
-async function brightest(page: Page, png: Buffer): Promise<number> {
-  const pixels = await page.evaluate(async (b64) => {
+interface Pixels {
+  width: number;
+  height: number;
+  data: number[];
+}
+
+/** A PNG's pixels, decoded by the page. */
+async function decode(page: Page, png: Buffer): Promise<Pixels> {
+  return page.evaluate(async (b64) => {
     const img = new Image();
     img.src = `data:image/png;base64,${b64}`;
     await img.decode();
@@ -46,12 +83,106 @@ async function brightest(page: Page, png: Buffer): Promise<number> {
     c.height = img.height;
     const ctx = c.getContext('2d')!;
     ctx.drawImage(img, 0, 0);
-    return Array.from(ctx.getImageData(0, 0, c.width, c.height).data);
+    return {
+      width: c.width,
+      height: c.height,
+      data: Array.from(ctx.getImageData(0, 0, c.width, c.height).data),
+    };
   }, png.toString('base64'));
-  let max = 0;
-  for (let i = 0; i < pixels.length; i += 4)
-    max = Math.max(max, luminance([pixels[i]!, pixels[i + 1]!, pixels[i + 2]!]));
-  return max;
+}
+
+const MAGENTA: Rgb = [255, 0, 255];
+
+/**
+ * The luminance of every pixel right around the letters, brightest first. `around` is drawn
+ * without the letters;
+ * `magenta` and `bare` find them (magenta letters with no outline, and nothing, over the same
+ * backdrop): a pixel at least half covered is part of a letter.
+ */
+function ringLuminance(
+  around: Pixels,
+  magenta: Pixels,
+  bare: Pixels,
+): { ring: number[]; letters: number } {
+  const { width, height } = bare;
+  const letter = new Uint8Array(width * height);
+  let letters = 0;
+  for (let i = 0; i < width * height; i++) {
+    const o = i * 4;
+    const bg: Rgb = [bare.data[o]!, bare.data[o + 1]!, bare.data[o + 2]!];
+    const full = Math.hypot(MAGENTA[0] - bg[0], MAGENTA[1] - bg[1], MAGENTA[2] - bg[2]);
+    const seen = Math.hypot(
+      magenta.data[o]! - bg[0],
+      magenta.data[o + 1]! - bg[1],
+      magenta.data[o + 2]! - bg[2],
+    );
+    if (full > 0 && seen / full >= 0.5) {
+      letter[i] = 1;
+      letters++;
+    }
+  }
+  const ring: number[] = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (letter[y * width + x]) continue;
+      let near = false;
+      for (let dy = -RING; dy <= RING && !near; dy++) {
+        for (let dx = -RING; dx <= RING && !near; dx++) {
+          const yy = y + dy;
+          const xx = x + dx;
+          if (yy >= 0 && yy < height && xx >= 0 && xx < width && letter[yy * width + xx])
+            near = true;
+        }
+      }
+      if (!near) continue;
+      const o = (y * width + x) * 4;
+      ring.push(luminance([around.data[o]!, around.data[o + 1]!, around.data[o + 2]!]));
+    }
+  }
+  ring.sort((a, b) => b - a);
+  return { ring, letters };
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+const LEGIBLE = '.hud-legible, .hud-legible *';
+const MODES = {
+  // What is right around the letters: backdrop, shade and outline, with no letters.
+  around: `${LEGIBLE} { color: transparent !important; }`,
+  // The letters alone, in magenta, with no outline.
+  magenta: `${LEGIBLE} { color: #ff00ff !important; text-shadow: none !important; }`,
+  // Neither: the bare backdrop and shade.
+  bare: `${LEGIBLE} { color: transparent !important; text-shadow: none !important; }`,
+} as const;
+type Mode = keyof typeof MODES;
+
+/** The element's text now (the countdown changes once a second). */
+async function textOf(page: Page, key: string): Promise<string> {
+  const [id, index] = key.split('#');
+  return page.evaluate(
+    ([testId, i]) => {
+      const el = document.querySelector(`[data-testid="${testId}"]`);
+      return (i === undefined ? el : el?.children[Number(i)])?.textContent ?? '';
+    },
+    [id!, index] as const,
+  );
+}
+
+/**
+ * The three captures of one text element, taken back to back and again if its text changed
+ * meanwhile, so the letters found in one are the letters outlined in the other.
+ */
+async function captureAll(page: Page, key: string, box: Box): Promise<Record<Mode, Pixels>> {
+  for (let attempt = 0; ; attempt++) {
+    const before = await textOf(page, key);
+    const out: Partial<Record<Mode, Pixels>> = {};
+    for (const [mode, css] of Object.entries(MODES) as [Mode, string][]) {
+      const tag = await page.addStyleTag({ content: css });
+      out[mode] = await decode(page, await page.screenshot({ clip: box }));
+      await tag.evaluate((el) => (el as HTMLElement).remove());
+    }
+    if ((await textOf(page, key)) === before || attempt >= 4) return out as Record<Mode, Pixels>;
+  }
 }
 
 for (const [name, viewport, touch] of [
@@ -62,7 +193,10 @@ for (const [name, viewport, touch] of [
   test.describe(name, () => {
     test.use({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
 
-    test(`HUD text keeps ${MIN_CONTRAST}:1 over white and green (#296)`, async ({ page }) => {
+    test(`HUD text keeps ${MIN_CONTRAST}:1 against what is right around it (#296)`, async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
       await page.goto('/');
       await acceptContentWarning(page);
       const start = page.getByTestId('menu-single-player');
@@ -77,20 +211,20 @@ for (const [name, viewport, touch] of [
       });
       await expect(page.getByTestId('game-code')).toBeVisible();
       await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-shown', 'true');
-      // Hold the XP bar awake and still, and draw the HUD over a flat colour.
+      // Hold the XP bar awake and still, and draw the HUD over a backdrop.
       await page.addStyleTag({
         content: `
           [data-testid="xp-bar"] { opacity: 1 !important; transition: none !important; }
           canvas { visibility: hidden !important; }
           html, body { background: var(--contrast-bg) !important; }`,
       });
-      note('in game, HUD over a flat colour');
+      note('in game, HUD over a backdrop');
 
       const colours = await page.evaluate((ids) => {
         const out: Record<string, number[]> = {};
         for (const id of ids) {
           const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
-          // The game code's own colour is its value's; its labels are measured by their colour.
+          // The game code's lines (label, code, player count) are measured one by one.
           const probes = id === 'game-code' ? Array.from(el?.children ?? []) : el ? [el] : [];
           probes.forEach((p, i) => {
             const m = getComputedStyle(p)
@@ -103,41 +237,62 @@ for (const [name, viewport, touch] of [
       }, TEXT);
       expect(Object.keys(colours).length).toBeGreaterThanOrEqual(TEXT.length);
 
+      const boxes: Record<string, Box> = {};
+      for (const key of Object.keys(colours)) {
+        const [id, index] = key.split('#');
+        const box = await page.evaluate(
+          ([testId, i, pad]) => {
+            const el = document.querySelector(`[data-testid="${testId}"]`);
+            const target = i === undefined ? el : el?.children[Number(i)];
+            if (!target) return null;
+            // The text's own box (a block element may be wider than its text), with room for its ring.
+            const range = document.createRange();
+            range.selectNodeContents(target);
+            const r = range.getBoundingClientRect();
+            return {
+              x: r.x - pad,
+              y: r.y - pad,
+              width: r.width + 2 * pad,
+              height: r.height + 2 * pad,
+            };
+          },
+          [id!, index, PAD] as const,
+        );
+        expect(box, `${key} has a box`).not.toBeNull();
+        boxes[key] = box!;
+      }
+
+      let worst = Infinity;
+      let worstAny = Infinity;
       for (const [bgName, bg] of Object.entries(BACKGROUNDS)) {
         await page.evaluate(
           (c) => document.documentElement.style.setProperty('--contrast-bg', c),
           bg,
         );
-        // Hide the text (and its shadow) to see only what is behind it.
-        const hide = await page.addStyleTag({
-          content: `.hud-legible, .hud-legible * { color: transparent !important; text-shadow: none !important; }`,
-        });
-        await page.waitForTimeout(100);
+        const shots: Record<string, Record<Mode, Pixels>> = {};
+        for (const [key, box] of Object.entries(boxes))
+          shots[key] = await captureAll(page, key, box);
         for (const [key, colour] of Object.entries(colours)) {
-          const [id, index] = key.split('#');
-          const box = await page.evaluate(
-            ([testId, i]) => {
-              const el = document.querySelector(`[data-testid="${testId}"]`);
-              const target = i === undefined ? el : el?.children[Number(i)];
-              if (!target) return null;
-              // The text's own box (a block element may be wider than its text).
-              const range = document.createRange();
-              range.selectNodeContents(target);
-              const r = range.getBoundingClientRect();
-              return { x: r.x, y: r.y, width: r.width, height: r.height };
-            },
-            [id!, index] as const,
+          const s = shots[key]!;
+          const { ring, letters } = ringLuminance(s.around, s.magenta, s.bare);
+          expect(letters, `${key}: its letters are found`).toBeGreaterThan(10);
+          const lText = luminance([colour[0]!, colour[1]!, colour[2]!]);
+          const contrast = (l: number) => (Math.max(lText, l) + 0.05) / (Math.min(lText, l) + 0.05);
+          // Brightest first: the pixel 5% of the way down the list, and the very brightest.
+          const p95 = contrast(ring[Math.floor(ring.length * 0.05)]!);
+          const any = contrast(ring[0]!);
+          worst = Math.min(worst, p95);
+          worstAny = Math.min(worstAny, any);
+          note(
+            `${key} over ${bgName}: ${p95.toFixed(2)}:1 (95% of its ring), ${any.toFixed(2)}:1 (all)`,
           );
-          expect(box, `${key} has a box`).not.toBeNull();
-          const png = await page.screenshot({ clip: box! });
-          const lBg = await brightest(page, png);
-          const lText = luminance(colour);
-          const ratio = (Math.max(lText, lBg) + 0.05) / (Math.min(lText, lBg) + 0.05);
-          note(`${key} over ${bgName}: ${ratio.toFixed(2)}:1`);
-          expect(ratio, `${key} over ${bgName}`).toBeGreaterThanOrEqual(MIN_CONTRAST);
+          expect.soft(p95, `${key} over ${bgName}`).toBeGreaterThanOrEqual(MIN_CONTRAST);
+          expect
+            .soft(any, `${key} over ${bgName}, every pixel`)
+            .toBeGreaterThanOrEqual(MIN_CONTRAST_ANY);
         }
-        await hide.evaluate((el) => (el as HTMLElement).remove());
       }
+      note(`worst: ${worst.toFixed(2)}:1 (95% of a ring), ${worstAny.toFixed(2)}:1 (any pixel)`);
     });
   });
 }

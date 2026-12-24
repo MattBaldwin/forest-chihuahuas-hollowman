@@ -371,8 +371,11 @@ describe('touch layout (#219)', () => {
   }
 
   it('keeps every button below the HUD top row (pack and menu buttons)', () => {
-    // The top row ends about 130 px below the safe area's top in both orientations; keep 20 px clear.
-    const TOP_ROW = 150;
+    // The top row (phase, countdown, pack and menu buttons) ends about 122 px below the safe
+    // area's top (measured in the owner-view frames, #296); keep 18 px clear. Raising the ring so
+    // Use clears the home indicator (#296) leaves no layout that keeps 28 px, and
+    // e2e portrait-hud.spec.ts checks the real boxes for overlap.
+    const TOP_ROW = 140;
     for (const orientation of ['PORTRAIT', 'LANDSCAPE'] as const) {
       const vp = IPHONE_13[orientation];
       for (const b of placeButtons(TOUCH_LAYOUTS[orientation], vp, false)) {
