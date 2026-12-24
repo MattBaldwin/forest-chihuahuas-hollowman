@@ -19,6 +19,10 @@ files the client loads from `apps/client/public/assets/`. Only the optimized out
   the named node of each scan, centers and scales it, and resamples every surface map to a 1024²
   square. Then run `pnpm assets:optimize --only items/`, `pnpm --filter @fch/client
 assets:manifest` and `pnpm --filter @fch/client item-icons:render`.
+- Camp props (#38: the stash's crate) are whole Poly Haven scans: `pnpm assets:prop-sources`
+  scales each to its real size, stands it on the origin and writes
+  `assets-src/<bundle>/models/<name>.glb`. Then run `pnpm assets:optimize --only <name>` and
+  `pnpm --filter @fch/client assets:manifest`.
 - Every file under `apps/client/public/assets/` must be listed in [`ASSETS.md`](../ASSETS.md)
   with its source, author, license and URL. `pnpm assets:check` (run in CI) enforces this.
 - Sources that are only inputs to a build step live under `assets-src/.sources/` (folders

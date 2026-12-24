@@ -52,7 +52,8 @@ export interface LocalGameOptions {
   starterKit?: readonly { itemId: string; count: number }[];
   /**
    * Start the local player just in front of (and facing) the nearest resource node of this
-   * kind (#34). Test and preview builds only (`?spawn=`, see `create-transport.ts`).
+   * kind (#34), or of the camp stash with `stash` (#38). Test and preview builds only
+   * (`?spawn=`, see `create-transport.ts`).
    */
   spawnNear?: string;
   /**
@@ -180,6 +181,7 @@ export class LocalGameHost {
     const sync = [
       sim.phaseSync(),
       sim.inventorySync(LOCAL_PLAYER_ID),
+      sim.stashSync(),
       sim.equipmentSync(LOCAL_PLAYER_ID),
       sim.resourceNodeSync(),
       sim.progressionSync(LOCAL_PLAYER_ID),
@@ -354,6 +356,7 @@ const SPAWN_MAX_RANGE = 130;
 /** Put the local player in front of a node of `kind` near the camp, facing it (−Z). */
 function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
+  if (kind === 'stash') return spawnAtStash(sim);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
   // The world's own heightmap: far from camp the physics ground may not be loaded yet.
@@ -473,4 +476,33 @@ function spawnBesideLog(sim: Sim, world: WorldData): void {
     });
     return;
   }
+}
+
+/** How far from the camp stash's centre a test spawn stands (m): its edge in reach (1.6 m). */
+const STASH_SPAWN_DISTANCE = 1.8;
+/**
+ * How far to the right of straight ahead the stash is (radians), inside the facing cone: wider
+ * than for nodes, so a phone held sideways shows the crate beside the prompt, not under it.
+ */
+const STASH_SPAWN_ANGLE = 0.8;
+
+/**
+ * Put the local player on the camp stash's far side from the fire, looking down −Z with the
+ * crate ahead and to the right (as `spawnNear` does for nodes, a little wider), so it is in reach, in the facing
+ * cone and in view beside the player rather than behind them, with the fire beyond (#38).
+ */
+function spawnAtStash(sim: Sim): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const { x, y, z } = sim.stash.position;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, {
+    ...motion,
+    x: x - STASH_SPAWN_DISTANCE * Math.sin(STASH_SPAWN_ANGLE),
+    y: y + 0.05,
+    z: z + STASH_SPAWN_DISTANCE * Math.cos(STASH_SPAWN_ANGLE),
+    yaw: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+  });
 }

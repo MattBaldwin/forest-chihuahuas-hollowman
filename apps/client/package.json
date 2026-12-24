@@ -34,7 +34,8 @@
     "closeup:shots": "tsx scripts/closeup-shots.ts",
     "closeup:lookdev": "tsx scripts/closeup-lookdev.ts",
     "portrait:shots": "tsx scripts/portrait-shots.ts",
-    "owner-view:shots": "tsx scripts/owner-view-shots.ts"
+    "owner-view:shots": "tsx scripts/owner-view-shots.ts",
+    "stash:shots": "tsx scripts/stash-shots.ts"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.10",
