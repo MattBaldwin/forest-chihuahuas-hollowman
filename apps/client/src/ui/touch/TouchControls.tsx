@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useComms } from '../../comms/comms-store';
 import { installTouchGuards } from '../../input/touch/browser-guards';
-import { useInputMode, watchInputMode } from '../../input/touch/input-mode';
+import { useInputMode, watchInputMode, type InputMode } from '../../input/touch/input-mode';
 import { touchSink } from '../../input/touch/touch-bridge';
 import { TouchController, type TouchButtonSpec } from '../../input/touch/touch-controller';
 import {
@@ -31,7 +32,62 @@ import { TouchGlyph } from './touch-icons';
 export function TouchControls() {
   useEffect(() => watchInputMode(), []);
   const mode = useInputMode();
-  return mode === 'TOUCH' ? <TouchOverlay /> : null;
+  const chatOpen = useComms((s) => s.chatOpen);
+  if (mode !== 'TOUCH') return null;
+  return (
+    <>
+      <TouchCommsOffset />
+      {touchControlsShown(mode, chatOpen) && <TouchOverlay />}
+    </>
+  );
+}
+
+/**
+ * Moves the chat and ping dock clear of the touch buttons (`--touch-comms-bottom` and
+ * `--touch-comms-right` on the HUD, which the HUD's other parts read). It stays while the chat is
+ * open and the buttons are hidden (#238), so the chat opens where it was instead of hopping to the
+ * corner.
+ */
+function TouchCommsOffset() {
+  const probe = useRef<HTMLSpanElement>(null);
+  const [orientation, setOrientation] = useState(() =>
+    orientationOf(measure(null, null).width, measure(null, null).height),
+  );
+  useEffect(() => {
+    const update = () => {
+      const vp = measure(probe.current?.parentElement ?? null, null);
+      setOrientation(orientationOf(vp.width, vp.height));
+    };
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const hud = probe.current?.parentElement;
+    if (!hud) return;
+    const { comms } = TOUCH_LAYOUTS[orientation];
+    hud.style.setProperty('--touch-comms-bottom', `${comms.bottom}px`);
+    hud.style.setProperty('--touch-comms-right', `${comms.right}px`);
+    return () => {
+      hud.style.removeProperty('--touch-comms-bottom');
+      hud.style.removeProperty('--touch-comms-right');
+    };
+  }, [orientation]);
+  return <span ref={probe} hidden />;
+}
+
+/**
+ * Whether the stick and buttons show (#238): on a touch screen, except while the chat input is
+ * open. Typing needs the keyboard, which covers them, and they would be drawn over the HUD in the
+ * space left above it. Hiding unmounts the overlay, whose controller lifts every finger
+ * (`dispose`), so a stick or button held when chat opens is released, not stuck.
+ */
+export function touchControlsShown(mode: InputMode, chatOpen: boolean): boolean {
+  return mode === 'TOUCH' && !chatOpen;
 }
 
 const SPECS: ReadonlyMap<string, TouchButtonSpec> = new Map(
@@ -145,18 +201,6 @@ export function TouchOverlay() {
   }, []);
 
   useLayoutEffect(() => drawStick());
-
-  // Move the chat and ping dock clear of the buttons (the HUD's other parts read these).
-  useLayoutEffect(() => {
-    const hud = rootRef.current?.parentElement;
-    if (!hud) return;
-    hud.style.setProperty('--touch-comms-bottom', `${layout.comms.bottom}px`);
-    hud.style.setProperty('--touch-comms-right', `${layout.comms.right}px`);
-    return () => {
-      hud.style.removeProperty('--touch-comms-bottom');
-      hud.style.removeProperty('--touch-comms-right');
-    };
-  }, [layout]);
 
   useEffect(() => {
     const root = rootRef.current;
