@@ -26,7 +26,8 @@ import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { OccluderFade } from '../engine/look/occluder-fade';
-import { lampCeilingGaps } from '../engine/look/lamp-ceiling';
+import { isCharacter, lampCeilingGaps } from '../engine/look/lamp-ceiling';
+import { nearBlackObjects } from '../engine/look/shade-walk';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
@@ -577,6 +578,7 @@ export function createGameScene({
       campfireMapsHeld = true;
       // The deadfall shares the campfire's scanned bark (#247), before the shader warm-up.
       terrain.useBark(campfireMaps.bark);
+      vegetation.materials.useRock(campfireMaps.rock);
       campfire = new CampfireView('camp-fire', campfireMaps, gpuPath ? 'FULL' : 'LITE');
       campfire.root.position.set(0, groundY, 0);
       scene.add(campfire.root);
@@ -740,6 +742,11 @@ export function createGameScene({
         Object.assign(window, {
           // Lit materials a flashlight could burn out (#259): none.
           __FCH_LAMPS__: { gaps: () => lampCeilingGaps(scene) },
+          // Things drawn near black by day (#259): none. Characters are #281's.
+          __FCH_SHADE__: {
+            dark: (reach?: number, below?: number) =>
+              nearBlackObjects(renderer.three, scene, camera.camera, isCharacter, reach, below),
+          },
           __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
           // What combat presentation is showing (#40): live effects, and a fighter's treatment.
           __FCH_COMBAT__: {

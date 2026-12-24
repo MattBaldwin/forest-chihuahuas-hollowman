@@ -200,6 +200,13 @@ const HF_VERTEX = /* glsl */ `#include <fog_vertex>
     * ( 1.0 - smoothstep( 4.0 + 5.0 * hfDeep, 14.0 + 12.0 * hfDeep, hfAbove ) );
 #endif`;
 
+/**
+ * The least light by day on anything in the world, as light from the sky above (#259 review: shaded
+ * sides of boulders and log ends were solid black). It only lifts what is darker than this. Deep in
+ * closed thickets it eases off with distance: the dark places are meant to be dark.
+ */
+export const DAY_FLOOR = { light: 0.1, thicket: 0.15 } as const;
+
 /* Under closed canopy: far less sky light, and beyond the shadow map's reach, no sun. */
 const HF_LIGHTS = /* glsl */ levelLamps().replace(
   'getDirectionalLightInfo( directionalLight, directLight );',
@@ -217,6 +224,10 @@ const HF_LIGHTS_END = /* glsl */ `#include <lights_fragment_end>
   // At night, eyes used to the dark make out the ground and the figure close by (NIGHT_FILL).
   reflectedLight.indirectDiffuse *= 1.0 + ( 1.0 - hfDay ) * ( 1.0 - hfFireWeight( vHfWorld ) )
     * mix( hfNightFill.x, hfNightFill.y, smoothstep( 5.0, 22.0, hfEye ) );
+  float hfUp = inverseTransformDirection( normal, viewMatrix ).y * 0.5 + 0.5;
+  float hfThicket = smoothstep( 0.75, 1.0, hfClosed ) * smoothstep( 5.0, 20.0, hfEye );
+  reflectedLight.indirectDiffuse = max( reflectedLight.indirectDiffuse, diffuseColor.rgb * hfDay
+    * ( 0.45 + 0.55 * hfUp ) * mix( ${DAY_FLOOR.light.toFixed(3)}, ${(DAY_FLOOR.light * DAY_FLOOR.thicket).toFixed(3)}, hfThicket ) );
 #endif`;
 
 const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>${LAMP_PARS_FRAGMENT}

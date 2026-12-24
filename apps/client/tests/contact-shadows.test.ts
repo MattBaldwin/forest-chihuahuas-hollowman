@@ -1,10 +1,11 @@
 /** Contact shadows (#198): one pooled blob per character, sized from its feet, fading as it rises. */
-import { Vector3 } from 'three';
+import { OneFactor, OneMinusSrcAlphaFactor, ShaderLib, Vector3, ZeroFactor } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import {
   CONTACT_SHADOW,
+  contactBlobMaterial,
   ContactShadows,
   contactShadowStrength,
   type Footprint,
@@ -83,5 +84,27 @@ describe('character footprint', () => {
     view.root.position.y = 0.6;
     for (let i = 0; i < 3; i++) view.update({ mode: 'AIRBORNE', speed: 0, vy: 2 }, 1 / 30);
     expect(view.footprint(foot()).height).toBeGreaterThan(0.4);
+  });
+});
+
+describe('the blob in fog (#259)', () => {
+  it('darkens the ground, not the fog in front of it', () => {
+    const m = contactBlobMaterial();
+    // The fog must reach it, or the shade under a far tree is a black dash in the mist.
+    expect(m.fog).toBe(true);
+    // dst × (1 − k) + k × fog: three premultiplies the fogged black by k after the fog.
+    expect(m.premultipliedAlpha).toBe(true);
+    expect([m.blendSrc, m.blendDst]).toEqual([OneFactor, OneMinusSrcAlphaFactor]);
+    const { fragmentShader } = ShaderLib.basic;
+    expect(fragmentShader.indexOf('<fog_fragment>')).toBeLessThan(
+      fragmentShader.indexOf('<premultiplied_alpha_fragment>'),
+    );
+    const shader = { fragmentShader, vertexShader: '', uniforms: {} };
+    m.onBeforeCompile(shader as never, null as never);
+    expect(shader.fragmentShader).toContain('diffuseColor = vec4( vec3( 0.0 ), diffuseColor.r );');
+    // The scene target's alpha is its coverage: left alone.
+    expect([m.blendSrcAlpha, m.blendDstAlpha]).toEqual([ZeroFactor, OneFactor]);
+    m.map?.dispose();
+    m.dispose();
   });
 });

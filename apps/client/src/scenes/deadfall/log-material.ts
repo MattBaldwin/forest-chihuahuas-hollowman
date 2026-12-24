@@ -138,7 +138,8 @@ export function createLogMaterial(moss: Texture | null = null): LogMaterial {
         // Lichen lets the bark's grain through.
         barkColor = mix(barkColor, uLichen * (0.35 + 2.2 * barkGrain), lichenMask * 0.6);
         // Bare wood: the vertex colour alone (the bark texture does not reach end grain).
-        vec3 woodColor = vColor.rgb * (0.8 + 0.35 * logFine);
+        // The darkest growth rings are lifted: from a few steps off they ran together into black.
+        vec3 woodColor = mix(vColor.rgb, vec3(0.2, 0.15, 0.1), 0.35) * (0.8 + 0.35 * logFine);
         diffuseColor.rgb = mix(barkColor, woodColor, vWood) * (1.0 - 0.5 * dampMask);`,
       )
       .replace(
@@ -156,7 +157,11 @@ export function createLogMaterial(moss: Texture | null = null): LogMaterial {
         #ifdef USE_FOG
         {
           float logSky = inverseTransformDirection(normal, viewMatrix).y * 0.5 + 0.5;
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * hfDay * clamp(vHfShade, 0.0, 1.0)
+          // A cut end stands upright and is often turned from the light altogether: pale bare wood
+          // is the last thing to go black, so it gets as much as the log's top, in any shade.
+          logSky = mix(logSky, max(logSky, 0.85), vWood);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * hfDay
+            * max(clamp(vHfShade, 0.0, 1.0), 0.6 * vWood) * (1.0 + 0.8 * vWood)
             * vec3(0.2, 0.23, 0.2) * (0.12 + 0.88 * logSky * logSky);
         }
         #endif`,

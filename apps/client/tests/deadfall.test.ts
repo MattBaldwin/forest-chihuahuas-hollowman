@@ -255,6 +255,11 @@ describe('the look of a fallen log (#259)', () => {
     const glsl = compile(null).fragmentShader;
     const at = glsl.indexOf('float logSky');
     expect(at).toBeGreaterThan(glsl.indexOf('#include <lights_fragment_end>'));
-    expect(glsl.slice(at, at + 400)).toMatch(/hfDay \* clamp\(vHfShade/);
+    const floor = glsl.slice(at, glsl.indexOf('#endif', at));
+    expect(floor).toContain('indirectDiffuse += diffuseColor.rgb * hfDay');
+    expect(floor).toContain('clamp(vHfShade, 0.0, 1.0)');
+    // A cut end faces sideways and may be turned from all light: it gets as much as the top.
+    expect(floor).toMatch(/logSky = mix\(logSky, max\(logSky, 0\.85\), vWood\)/);
+    expect(floor).toMatch(/0\.6 \* vWood/);
   });
 });

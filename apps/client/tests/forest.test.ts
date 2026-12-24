@@ -1,6 +1,6 @@
 import { GroundCoverType, TreeSpeciesType } from '@fch/content';
 import { createCarpet, TerrainQueries } from '@fch/worldgen';
-import type { BufferGeometry, InstancedMesh, Material } from 'three';
+import { type BufferGeometry, Color, type InstancedMesh, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
 import { OccluderFade } from '../src/engine/look/occluder-fade';
@@ -173,4 +173,11 @@ describe('the heart of a leafy crown (#259)', () => {
     }
     expect(green).toBeGreaterThan(20);
   });
+});
+
+it('mushrooms are never paler than their own colours, which burnt out in the beam (#259)', () => {
+  const def = cover.find((c) => c.form === 'MUSHROOM')!;
+  const color = buildUndergrowth(def).attributes.color!;
+  const palest = new Color(def.colorAlt);
+  for (let i = 0; i < color.count; i++) expect(color.getX(i)).toBeLessThanOrEqual(palest.r);
 });

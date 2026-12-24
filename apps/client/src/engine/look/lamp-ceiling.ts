@@ -20,6 +20,11 @@ export interface LampCeiling {
 /** For any material that does not set its own. */
 export const DEFAULT_LAMP_CEILING: LampCeiling = { knee: 3, max: 8 };
 
+/** Whether a material belongs to a character (or an enemy drawn with the same materials). */
+export function isCharacter(m: Material): boolean {
+  return (m as { isDetailMaterial?: boolean }).isDetailMaterial === true;
+}
+
 /** Lit materials the ceiling leaves out, and why. Anything else without one is a fault. */
 export const LAMP_CEILING_EXEMPT: readonly {
   readonly what: string;
@@ -29,7 +34,7 @@ export const LAMP_CEILING_EXEMPT: readonly {
   {
     what: 'characters, and the enemies drawn with their materials',
     why: 'they level lamps themselves (CHARACTER_LIGHT in characters/surfaces.ts, #281); enemies are #285',
-    match: (m) => (m as { isDetailMaterial?: boolean }).isDetailMaterial === true,
+    match: isCharacter,
   },
 ];
 

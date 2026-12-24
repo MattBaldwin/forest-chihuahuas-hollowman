@@ -5,6 +5,7 @@ import {
   ShaderChunk,
   type WebGLRenderer,
 } from 'three';
+import type { PbrMaps } from '../../engine/lighting/campfire-maps';
 import { barkMaps, cardAtlas, groundMaps, stoneMaps } from './textures';
 
 /**
@@ -21,6 +22,8 @@ export interface FloraMaterials {
   woody: Material[];
   /** The pair for a rock or leaf-pile model. */
   rocky: Material[];
+  /** Give the stones the scanned rock once it has loaded (the campfire's, #259). */
+  useRock(maps: PbrMaps): void;
   dispose(): void;
 }
 
@@ -61,6 +64,11 @@ export function createFloraMaterials(renderer?: WebGLRenderer): FloraMaterials {
     cards,
     woody: [barkMat, cards],
     rocky: [stone, cards],
+    useRock(maps) {
+      // Colour and relief only: a roughness map would need a shader program of its own.
+      stone.map = maps.map;
+      stone.normalMap = maps.normalMap;
+    },
     dispose() {
       for (const m of [barkMat, stone, cards]) m.dispose();
       for (const t of [bark.map, bark.normalMap, stoneTex.map, stoneTex.normalMap, atlas])

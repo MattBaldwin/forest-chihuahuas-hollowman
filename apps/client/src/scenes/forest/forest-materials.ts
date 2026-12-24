@@ -148,7 +148,7 @@ ${ShaderChunk.lights_lambert_pars_fragment
  * fallen leaf went black beside a cream one, and the litter read as noise. The moon and sun (the
  * one directional light) do not wrap.
  */
-export const SURFACE_LAMP = { ground: 30, bark: 12, wrap: 0.45 } as const;
+export const SURFACE_LAMP = { ground: 30, bark: 12, stem: 7, wrap: 0.45 } as const;
 
 const SURFACE_LIGHT = ShaderChunk.lights_lambert_pars_fragment.replace(
   'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
@@ -243,10 +243,10 @@ export interface ForestMaterials {
 export function createForestMaterials(maps: ForestMaps | null): ForestMaterials {
   const wind: ForestWind = { fchWind: { value: 0 }, fchDay: { value: 1 } };
   // Bark and stems are one program: `fchPlain` turns the bark scan off for smooth stems and caps.
-  const solid = (name: string, sway: Sway, plain: number) => {
+  const solid = (name: string, sway: Sway, plain: number, max: number) => {
     const m = setLampCeiling(new MeshLambertMaterial({ name, vertexColors: true }), {
       knee: 0,
-      max: SURFACE_LAMP.bark,
+      max,
     });
     if (maps) {
       m.map = maps.bark.map;
@@ -277,8 +277,8 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
     });
     return m;
   };
-  const bark = solid('forest-bark', TREE_SWAY, 0);
-  const stem = solid('forest-stem', PLANT_SWAY, 1);
+  const bark = solid('forest-bark', TREE_SWAY, 0, SURFACE_LAMP.bark);
+  const stem = solid('forest-stem', PLANT_SWAY, 1, SURFACE_LAMP.stem);
   const weathered = new MeshStandardMaterial({
     name: 'site-weathered',
     vertexColors: true,

@@ -149,8 +149,10 @@ export function buildUndergrowth(c: UndergrowthSpec): BufferGeometry {
       break;
     }
     case 'MUSHROOM': {
-      const cap = new Color(c.color).multiplyScalar(1.7);
-      const stem = new Color(c.colorAlt ?? c.color).multiplyScalar(1.5);
+      // Never paler than the content's own colours: brighter stems burnt out in the flashlight.
+      const cap = new Color(c.color).multiplyScalar(1.25);
+      const pale = new Color(c.colorAlt ?? c.color);
+      const stem = (t: number) => pale.clone().multiplyScalar(0.3 + 0.35 * t);
       for (let i = 0; i < 6; i++) {
         const th = rng.float(0, TAU);
         const d = i === 0 ? 0 : rng.float(0.16, 0.4);

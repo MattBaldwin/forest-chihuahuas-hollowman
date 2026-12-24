@@ -10,8 +10,10 @@
  * the caster rises off the ground, so a jump reads as a jump. It needs no shadow maps and runs on
  * every preset, the software Low one included.
  *
- * The material darkens what is already drawn (`dst × (1 − src)`), so the blob tints the ground
- * under it by its own lighting, fog included, instead of painting a grey disc over it.
+ * The material darkens what is already drawn (`dst × (1 − k)`), so the blob tints the ground under
+ * it by its own lighting instead of painting a grey disc over it. Only the ground is in shadow, not
+ * the air in front of it, so it adds back `k ×` the fog there: without that, the shade under far
+ * trees at night showed as black dashes in the fog (#259).
  */
 import {
   CustomBlending,
@@ -24,7 +26,7 @@ import {
   Matrix4,
   MeshBasicMaterial,
   OneFactor,
-  OneMinusSrcColorFactor,
+  OneMinusSrcAlphaFactor,
   PlaneGeometry,
   Quaternion,
   RGBAFormat,
@@ -92,27 +94,39 @@ function blobTexture(): DataTexture {
   return tex;
 }
 
-/** The soft dark blob's material: `dst × (1 − src)`, so it darkens whatever ground is under it. */
+/**
+ * The soft dark blob's material: black, as strong as the texture times the instance's colour. The
+ * fog turns the black into the fog's light in front of it, then three premultiplies by the strength
+ * k: `dst × (1 − k) + k × fog`, exactly the ground darkened behind the same fog.
+ */
 export function contactBlobMaterial(map: DataTexture = blobTexture()): MeshBasicMaterial {
   const material = new MeshBasicMaterial({
     map,
     transparent: true,
     depthWrite: false,
-    // dst × (1 − src): the texture (times each blob's strength) is how much it darkens.
     blending: CustomBlending,
-    blendSrc: ZeroFactor,
-    blendDst: OneMinusSrcColorFactor,
+    premultipliedAlpha: true,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
     // Alpha untouched: the scene target's alpha is its coverage, and zeroing it let the
     // background show through as a pale square.
     blendSrcAlpha: ZeroFactor,
     blendDstAlpha: OneFactor,
-    fog: false,
+    fog: true,
     toneMapped: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
   material.name = 'contact-shadow';
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      diffuseColor = vec4( vec3( 0.0 ), diffuseColor.r );`,
+    );
+  };
+  material.customProgramCacheKey = () => 'contact-shadow';
   return material;
 }
 

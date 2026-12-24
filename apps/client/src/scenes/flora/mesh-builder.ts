@@ -166,9 +166,11 @@ export class MeshBuilder {
   blob(
     centre: Vector3,
     size: Vector3,
-    color: Color,
-    jitter: (i: number) => number,
+    color: Color | ((v: Vector3) => Color),
+    jitter: (i: number, v: Vector3) => number,
     detail = 1,
+    /** Lay the texture round it like a globe's map (rocks) instead of straight through it. */
+    wrap = false,
   ): void {
     const verts: Vector3[] = [
       new Vector3(1, 0, 0),
@@ -215,14 +217,18 @@ export class MeshBuilder {
       });
     }
     const ids = verts.map((v, i) => {
-      const k = jitter(i);
+      const k = jitter(i, v);
       const q = new Vector3(
         centre.x + v.x * size.x * k,
         centre.y + v.y * size.y * k,
         centre.z + v.z * size.z * k,
       );
       // A blended planar projection: no seam, stretch hidden by the noisy stone maps.
-      return this.vertex(q, color, (q.x + q.z * 0.6) * 1.6, (q.y + q.z * 0.6) * 1.6);
+      const c = color instanceof Color ? color : color(v);
+      // Folded at the back, so it has no seam; sideways it narrows to a point at the top only.
+      if (wrap)
+        return this.vertex(q, c, Math.abs(Math.atan2(v.z, v.x)) * 0.55, Math.asin(v.y) * 0.55);
+      return this.vertex(q, c, (q.x + q.z * 0.6) * 1.6, (q.y + q.z * 0.6) * 1.6);
     });
     for (const [a, b, c] of faces) this.tri(ids[a] as number, ids[b] as number, ids[c] as number);
   }

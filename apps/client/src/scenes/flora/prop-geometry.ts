@@ -15,6 +15,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { valueNoise } from '../gathering/node-geometry';
 import { MeshBuilder, shade } from './mesh-builder';
 import { buildOrganicShape } from './prop-shapes';
 import { CARD } from './textures';
@@ -39,32 +40,27 @@ export function buildCoverGeometry(c: Cover): BufferGeometry {
         base,
         () => rng.float(0.85, 1.12),
         2,
+        true,
       );
       break;
-    case 'BOULDER':
-      // Two halves of a split rock, mossy on top.
-      b.blob(
-        new Vector3(-0.14, 0.26, 0),
-        new Vector3(0.34, 0.42, 0.46),
-        base,
-        () => rng.float(0.86, 1.1),
-        2,
-      );
-      b.blob(
-        new Vector3(0.2, 0.2, 0.04),
-        new Vector3(0.3, 0.36, 0.4),
-        shade(base, -0.5),
-        () => rng.float(0.86, 1.1),
-        2,
-      );
-      b.blob(
-        new Vector3(-0.1, 0.55, 0),
-        new Vector3(0.28, 0.08, 0.3),
-        alt,
-        () => rng.float(0.85, 1.08),
-        1,
-      );
+    case 'BOULDER': {
+      // Two halves of a split rock: worn round, with broad dents and a rough skin.
+      const worn = (seed: number) => (_: number, v: Vector3) =>
+        0.84 +
+        0.26 * valueNoise(v.x * 1.7, v.y * 1.7, v.z * 1.7, seed) +
+        0.08 * valueNoise(v.x * 5, v.y * 5, v.z * 5, seed + 1);
+      // Moss lies on what faces up, thicker in the dents, with a ragged edge.
+      const mossy = (stone: Color, seed: number) => (v: Vector3) => {
+        const ragged = valueNoise(v.x * 3.1, v.y * 3.1, v.z * 3.1, seed) - 0.5;
+        const t = Math.min(1, Math.max(0, (v.y + ragged * 0.9 - 0.45) / 0.25));
+        return stone.clone().lerp(alt, t);
+      };
+      const [left, right] = [new Vector3(-0.14, 0.26, 0), new Vector3(0.2, 0.2, 0.04)];
+      b.blob(left, new Vector3(0.34, 0.42, 0.46), mossy(base, 41), worn(11), 3, true);
+      const half = shade(base, -0.5);
+      b.blob(right, new Vector3(0.3, 0.36, 0.4), mossy(half, 43), worn(23), 3, true);
       break;
+    }
     case 'FERN': {
       // Frost-killed bracken: fronds rising, then collapsing outwards.
       const fronds = 9;
