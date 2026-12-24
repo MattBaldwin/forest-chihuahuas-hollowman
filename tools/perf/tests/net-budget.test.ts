@@ -38,4 +38,12 @@ describe('network diet (#159)', () => {
     expect(r.kbps).toBeLessThanOrEqual(32);
     expect(r.bytesPerSecond).toBeLessThanOrEqual(GLOBAL_BUDGETS.networkDownBytesPerSecond);
   }, 120_000);
+
+  it('stays within 32 kbps at night, every flashlight on and every camera orbiting (#231)', async () => {
+    // Lit players send where they look (for their beams), and the bots turn their cameras
+    // all the time, standing still too: the worst case for that field.
+    const r = await runNetBench({ world, rttMs: 150, lightsOn: true });
+    expect(r.kbps).toBeLessThanOrEqual(32);
+    expect(r.snapshotBytes.max).toBeLessThanOrEqual(1536);
+  }, 120_000);
 });

@@ -133,10 +133,13 @@ export function createTerrainView(
     const q = new Quaternion();
     const p = new Vector3();
     const s = new Vector3();
-    const s2 = Math.SQRT1_2;
     world.logs.forEach((log, i) => {
-      // Same orientation as the sim's capsule: the cylinder's Y axis along (cos yaw, 0, sin yaw).
-      q.set(Math.sin(log.yaw) * s2, 0, -Math.cos(log.yaw) * s2, s2);
+      // Same orientation as the sim's capsule (`logCollider`): the cylinder's Y axis along
+      // (cos pitch·cos yaw, sin pitch, cos pitch·sin yaw), a turn of 90° − pitch about
+      // (sin yaw, 0, −cos yaw).
+      const half = (Math.PI / 2 - log.pitch) / 2;
+      const sh = Math.sin(half);
+      q.set(Math.sin(log.yaw) * sh, 0, -Math.cos(log.yaw) * sh, Math.cos(half));
       m.compose(p.set(log.x, log.y, log.z), q, s.set(log.radius, log.length, log.radius));
       logs.setMatrixAt(i, m);
     });

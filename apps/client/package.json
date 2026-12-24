@@ -24,6 +24,7 @@
     "comms:shots": "tsx scripts/comms-shots.ts",
     "hollowman:shots": "tsx scripts/hollowman-shots.ts",
     "xp:shots": "tsx scripts/xp-shots.ts",
+    "gait:shots": "tsx scripts/gait-shots.ts",
     "inventory-icons:shots": "tsx scripts/inventory-icon-shots.ts",
     "combat:shots": "tsx scripts/combat-shots.ts",
     "item-icons:render": "tsx scripts/item-icons/render.ts",

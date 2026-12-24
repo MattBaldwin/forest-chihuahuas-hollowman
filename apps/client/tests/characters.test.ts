@@ -8,7 +8,7 @@ import {
   VectorKeyframeTrack,
 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { CharacterView, resolveRigClips } from '../src/characters/character-view';
+import { CharacterView, clipSource, resolveRigClips } from '../src/characters/character-view';
 import { deriveClip } from '../src/characters/crouch-clip';
 import { InterpolationBuffer, lerpAngle, lerpTransform } from '../src/characters/interpolation';
 import {
@@ -216,7 +216,10 @@ describe('CharacterView', () => {
   });
 
   it('the placeholder rig maps every locomotion state', () => {
-    for (const s of LOCOMOTION_STATES) expect(PLACEHOLDER_RIG.clips[s].clip).toBeTruthy();
+    for (const s of LOCOMOTION_STATES) expect(clipSource(PLACEHOLDER_RIG, s).clip).toBeTruthy();
+    // The directional steps are its own, not the walk's fallback (#231).
+    for (const s of ['strafeLeft', 'strafeRight', 'backpedal'] as const)
+      expect(PLACEHOLDER_RIG.clips[s]).toBeDefined();
   });
 });
 

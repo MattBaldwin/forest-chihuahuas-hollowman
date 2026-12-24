@@ -430,14 +430,17 @@ describe('reconnection', () => {
     expect(welcome).toMatchObject({ playerId: id, entityId: guest.welcome.entityId });
     expect(sim.isPlayerConnected(id)).toBe(true);
     expect(sim.playerEntity(id)).toBe(guest.welcome.entityId);
-    expect(sim.snapshot().entities[guest.welcome.entityId]?.transform?.yaw).toBeCloseTo(1.25);
+    // Walked right of a camera at yaw 1.25: the body turned to face that way (ADR 0053).
+    expect(sim.snapshot().entities[guest.welcome.entityId]?.transform?.yaw).toBeCloseTo(
+      1.25 - Math.PI / 2,
+    );
     // The new connection starts from a keyframe and the full roster.
     await expect.poll(() => guestSnapshots.stats.keyframes).toBeGreaterThan(keyframesBefore);
     await expect
       .poll(() => guestSnapshots.at(-1)?.entities[guest.welcome.entityId]?.player)
       .toMatchObject({ displayName: 'Guest', connected: true });
     expect(guestSnapshots.at(-1)?.entities[guest.welcome.entityId]?.transform?.yaw).toBeCloseTo(
-      1.25,
+      1.25 - Math.PI / 2,
       2,
     );
 

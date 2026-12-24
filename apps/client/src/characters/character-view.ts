@@ -41,7 +41,7 @@ import {
   FLINCH_SECONDS,
 } from './combat-pose';
 import { applyAppearance } from './appearance';
-import type { CharacterRig } from './rigs';
+import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
 import type { Footprint } from '../engine/contact-shadows';
@@ -69,7 +69,7 @@ export function resolveRigClips(
   const byName = new Map(animations.map((a) => [a.name, a]));
   const out = {} as Record<LocomotionState, AnimationClip>;
   for (const state of LOCOMOTION_STATES) {
-    const src = rig.clips[state];
+    const src = clipSource(rig, state);
     const base = byName.get(src.clip);
     if (!base) throw new Error(`Rig ${rig.asset} has no clip "${src.clip}" for ${state}`);
     out[state] = src.pose ? deriveClip(base, `${src.clip}+${state}`, src.pose, source) : base;
@@ -83,6 +83,20 @@ export function resolveRigClips(
   }
   return out;
 }
+
+/** Where a state's clip comes from: a rig without directional steps plays its walk (#231). */
+export function clipSource(rig: CharacterRig, state: LocomotionState): ClipSource {
+  return (rig.clips as Partial<Record<LocomotionState, ClipSource>>)[state] ?? rig.clips.walk;
+}
+
+const OPTIONAL_STATES: readonly OptionalLocomotionState[] = [
+  'strafeLeft',
+  'strafeRight',
+  'backpedal',
+];
+
+/** Share of a cycle two gaits may drift apart before the follower is put back in phase. */
+const PHASE_TOLERANCE = 0.01;
 
 /** A rig's combat clips (#40), resolved like its locomotion clips; undefined if it has none. */
 export function resolveCombatClips(
@@ -101,11 +115,30 @@ export function resolveCombatClips(
     let resolved = src.pose ? deriveClip(base, `${src.clip}+${clip}`, src.pose, source) : base;
     // Each combat clip gets its own action, and never shares a locomotion clip's.
     if (seen.has(resolved) || !src.pose) resolved = resolved.clone();
+    if (src.upperBody) resolved = withoutBones(resolved, rig.lowerBody ?? []);
     seen.add(resolved);
     out[clip] = resolved;
   }
   return out;
 }
+
+/**
+ * `clip` without the tracks of `bones`, so a layer over locomotion leaves them to it (#231). A
+ * track's name is the bone's name as loaded (sanitized: `Foot.L` is `FootL`), then a dot and the
+ * property.
+ */
+export function withoutBones(clip: AnimationClip, bones: readonly string[]): AnimationClip {
+  const drop = new Set(bones.map((b) => PropertyBinding.sanitizeNodeName(b)));
+  clip.tracks = clip.tracks.filter((t) => !drop.has(t.name.slice(0, t.name.lastIndexOf('.'))));
+  return clip;
+}
+
+/**
+ * Most an upper-body combat clip's weight is scaled up to. The mixer averages the weights on a
+ * bone, so with locomotion at full weight, a weight of w / (1 − w) gives the clip a share of w;
+ * this caps it at a 98% share.
+ */
+const UPPER_BODY_WEIGHT_MAX = 49;
 
 /** Scale a severed bone collapses to (not 0: a singular matrix breaks skinning normals). */
 const SEVERED_SCALE = 1e-4;
@@ -122,6 +155,10 @@ export class CharacterView {
   private readonly actionList: AnimationAction[] = [];
   /** Per action: the effective weight last given to the mixer (NaN: must be set again). */
   private readonly applied = new Float64Array(STATE_COUNT).fill(Number.NaN);
+  /** Per action: a gait cycle authored on this skeleton, true to flat ground (#231). */
+  private readonly authoredGait: boolean[] = [];
+  /** The rig has its own side-steps and backpedal (otherwise heading is ignored). */
+  private readonly directional: boolean;
   /** Per action: a looping gait clip (not played once, not held on a frame). */
   private readonly looping: boolean[] = [];
   private readonly clipRates = new Float64Array(STATE_COUNT);
@@ -131,12 +168,16 @@ export class CharacterView {
   private readonly tuning: LocomotionTuning;
   private readonly model: Object3D;
   private wasAirborne = false;
+  /** How much longer this body's strides are than the rig's (its appearance scale). */
+  private strideScale = 1;
   /** Combat layer (#40), indexed like `COMBAT_CLIPS`; empty for a rig without combat clips. */
   private readonly combatActions: AnimationAction[] = [];
   /** Per combat clip: it leaves the feet, so the body, not the soles, meets the ground. */
   private readonly bodyContact: boolean[] = [];
   /** The combat clip playing or fading out (index), or -1. */
   private combatIndex = -1;
+  /** Per combat clip: over the upper body only, so locomotion keeps the legs (#231). */
+  private readonly upperBodyClip: boolean[] = [];
   /** Per combat clip: an attack, whose length `ATTACK_STARTED` gives. */
   private readonly attackClip: boolean[] = [];
   /** An attack length that arrived before its attack started (ms; 0 for none). */
@@ -187,10 +228,11 @@ export class CharacterView {
       if ((o as Bone).isBone) this.bones.push(o);
     });
     this.animated = new Float64Array(this.bones.length * 7);
+    this.directional = OPTIONAL_STATES.some((s) => rig.clips[s] !== undefined);
     this.mixer = new AnimationMixer(model);
     this.actions = {} as Record<LocomotionState, AnimationAction>;
     for (const state of LOCOMOTION_STATES) {
-      const src = rig.clips[state];
+      const src = clipSource(rig, state);
       const own = this.mixer.clipAction(clips[state]);
       if (src.once) {
         own.setLoop(LoopOnce, 1);
@@ -207,6 +249,7 @@ export class CharacterView {
       this.actions[state] = own;
       this.actionList.push(own);
       this.looping.push(!src.once && src.holdAt === undefined);
+      this.authoredGait.push(!src.pose && (rig.gaits?.some((g) => g.name === src.clip) ?? false));
       const i = this.actionList.length - 1;
       this.clipRates[i] = src.rate ?? 1;
       this.authoredSpeed[i] = authoredSpeed(state, tuning) ?? 0;
@@ -231,6 +274,7 @@ export class CharacterView {
         const source = rig.combatClips?.[clip].clip ?? '';
         this.bodyContact.push(rig.animations?.bodyContact?.includes(source) ?? false);
         this.attackClip.push(clip === 'attackLight' || clip === 'attackHeavy');
+        this.upperBodyClip.push(rig.combatClips?.[clip].upperBody === true);
       }
     }
   }
@@ -379,6 +423,8 @@ export class CharacterView {
   setAppearance(appearance: Appearance): void {
     const s = applyAppearance(this.model, appearance, this.rig.appearance);
     this.model.scale.set(this.rig.scale * s.x, this.rig.scale * s.y, this.rig.scale * s.z);
+    // A taller body takes longer strides: its gaits play slower for the same speed (#231).
+    this.strideScale = s.z;
   }
 
   /** The combat clip playing and its weight (for debugging and tests). */
@@ -408,7 +454,7 @@ export class CharacterView {
     this.wasAirborne = airborne;
     blendWeightsInto(
       this.weights,
-      targetWeightsInto(input, this.tuning, this.target),
+      targetWeightsInto(input, this.tuning, this.target, this.directional),
       this.tuning.blendRate,
       dt,
       this.weights,
@@ -422,6 +468,29 @@ export class CharacterView {
         (lead < 0 || this.weights[i]! > this.weights[lead]!)
       )
         lead = i;
+    }
+    // The gait leading the blend: every other gait plays in phase with it (#231), so blending a
+    // walk into a jog, or a step into a side-step, never crosses the legs. Each gait's clip
+    // starts at the left heel strike.
+    let gait = -1;
+    for (let i = 0; i < STATE_COUNT; i++) {
+      if (
+        this.authoredSpeed[i]! > 0 &&
+        this.looping[i] &&
+        this.weights[i]! > 0 &&
+        (gait < 0 || this.weights[i]! > this.weights[gait]!)
+      )
+        gait = i;
+    }
+    let gaitPhase = 0;
+    let gaitRate = 0;
+    if (gait >= 0) {
+      const g = this.actionList[gait]!;
+      const duration = g.getClip().duration;
+      gaitPhase = duration > 0 ? (g.time % duration) / duration : 0;
+      const authored = this.authoredSpeed[gait]! * this.strideScale;
+      const stride = Math.min(1.5, Math.max(0.5, input.speed / authored));
+      gaitRate = (stride * this.clipRates[gait]!) / duration;
     }
     for (let i = 0; i < STATE_COUNT; i++) {
       // Only touch an action whose value changed: once a blend settles, a character standing or
@@ -450,21 +519,39 @@ export class CharacterView {
         this.applied[i] = weight;
       }
       // `playbackRate`, inlined: the per-frame path makes no call that returns a number.
-      const authored = this.authoredSpeed[i]!;
-      const stride = authored > 0 ? Math.min(1.5, Math.max(0.5, input.speed / authored)) : 1;
-      const rate = stride * this.clipRates[i]!;
+      const authored = this.authoredSpeed[i]! * this.strideScale;
+      let rate: number;
+      if (gait >= 0 && authored > 0 && this.looping[i]) {
+        // In phase with the leading gait, at its cycle rate.
+        const duration = action.getClip().duration;
+        // Equal cycle rates keep them in phase: only a drift (or the first frame) is corrected,
+        // so a steady blend writes no time (the per-frame path stays allocation-free).
+        if (i !== gait) {
+          const target = gaitPhase * duration;
+          const drift = Math.abs(action.time - target);
+          if (drift > PHASE_TOLERANCE * duration && drift < (1 - PHASE_TOLERANCE) * duration) {
+            action.time = target;
+          }
+        }
+        rate = gaitRate * duration;
+      } else {
+        const stride = authored > 0 ? Math.min(1.5, Math.max(0.5, input.speed / authored)) : 1;
+        rate = stride * this.clipRates[i]!;
+      }
       if (action.timeScale !== rate) action.setEffectiveTimeScale(rate);
     }
     if (this.posed) this.restoreAnimatedPose();
     this.mixer.update(dt);
     this.saveAnimatedPose();
     this.clearance?.update();
+    let authored = 0;
+    for (let i = 0; i < STATE_COUNT; i++) if (this.authoredGait[i]) authored += this.weights[i]!;
     // A roll or a fall is fitted to the ground already (`body-ground.ts`): the soles stand aside.
     const onBody =
       this.combatIndex >= 0 &&
       this.bodyContact[this.combatIndex] === true &&
       this.combatWeight > 0.5;
-    this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt);
+    this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt, authored);
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
   }
 
@@ -542,14 +629,19 @@ export class CharacterView {
       }
     }
     this.combatWeight = blendCombatWeight(this.combatWeight, wanted >= 0, dt);
+    // An upper-body clip (a block) leaves locomotion at full weight, so the legs keep stepping;
+    // its own weight is scaled so the mixer's average gives it `combatWeight` of the torso.
+    const upper = this.combatIndex >= 0 && this.upperBodyClip[this.combatIndex] === true;
     if (this.combatIndex >= 0) {
       const action = this.combatActions[this.combatIndex]!;
-      if (this.combatWeight === 0 && wanted < 0) {
+      const w = this.combatWeight;
+      const weight = upper ? Math.min(UPPER_BODY_WEIGHT_MAX, w / Math.max(1e-6, 1 - w)) : w;
+      if (w === 0 && wanted < 0) {
         action.setEffectiveWeight(0);
         action.enabled = false;
         this.combatIndex = -1;
-      } else if (action.getEffectiveWeight() !== this.combatWeight) {
-        action.setEffectiveWeight(this.combatWeight);
+      } else if (action.getEffectiveWeight() !== weight) {
+        action.setEffectiveWeight(weight);
       }
     }
     // A flinch shows only over locomotion, not over another combat clip.
@@ -565,7 +657,7 @@ export class CharacterView {
         action.setEffectiveWeight(flinch);
       }
     }
-    return Math.max(0, 1 - this.combatWeight - flinch);
+    return Math.max(0, 1 - (upper ? 0 : this.combatWeight) - flinch);
   }
 
   dispose(): void {
