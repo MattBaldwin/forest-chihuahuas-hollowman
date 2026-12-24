@@ -439,6 +439,7 @@ export function createGameScene({
           withered,
           carpet: createCarpet(queries, zoneDefs, content.all(GroundCoverType)),
           carpetDistance: quality.undergrowthDistance,
+          heightAt: (x, z) => queries.heightAt(x, z),
         },
         step,
       );

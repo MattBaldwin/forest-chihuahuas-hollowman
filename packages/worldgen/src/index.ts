@@ -59,4 +59,4 @@ export {
   type NodeGround,
   type NodeScatterContext,
 } from './scenery/resource-nodes';
-export { THICKET_GAP, THICKET_TRAIL_REACH } from './scenery/thickets';
+export { CAMP_THICKET_REACH, THICKET_GAP, THICKET_TRAIL_REACH } from './scenery/thickets';

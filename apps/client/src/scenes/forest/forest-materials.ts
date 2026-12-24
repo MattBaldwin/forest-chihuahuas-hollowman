@@ -44,7 +44,11 @@ const swayChunk = (leaves: boolean) => /* glsl */ `#include <begin_vertex>
     transformed.z += fchBend * sin( fchWind * 0.83 + fchPhase * 1.7 );
     ${
       leaves
-        ? `transformed += fchSway.y * fchGust * min( position.y * 3.0, 1.0 ) * vec3(
+        ? `// No two plants are quite the same green.
+    vec3 fchVary = fract( sin( vec3( dot( fchAt, vec2( 12.9, 78.2 ) ), dot( fchAt, vec2( 39.3, 11.1 ) ),
+      dot( fchAt, vec2( 73.1, 52.2 ) ) ) ) * 4375.85 ) - 0.5;
+    vColor.rgb *= ( 1.0 + 0.3 * fchVary.x ) * vec3( 1.0 + 0.32 * fchVary.y, 1.0, 1.0 + 0.3 * fchVary.z );
+    transformed += fchSway.y * fchGust * min( position.y * 3.0, 1.0 ) * vec3(
       sin( fchWind * 2.9 + position.y * 31.0 + fchPhase * 5.0 ),
       sin( fchWind * 3.7 + position.x * 37.0 + fchPhase * 3.0 ),
       sin( fchWind * 3.1 + position.z * 29.0 + fchPhase * 7.0 ) );`
@@ -68,7 +72,7 @@ const EDGE_FADE = /* glsl */ `
   {
     vec3 fchFace = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
     float fchFacing = abs( dot( fchFace, normalize( vViewPosition ) ) );
-    diffuseColor.a *= mix( 1.0, smoothstep( 0.12, 0.38, fchFacing ), fchCard.y );
+    diffuseColor.a *= smoothstep( 0.14 * fchCard.y - 0.02, 0.48 * fchCard.y + 0.02, fchFacing );
   }`;
 
 /** Leaves: light wraps round the crown, and sun behind a leaf glows through it. */
@@ -98,7 +102,8 @@ function leafMaterial(
   map: Texture | null,
   sway: Sway,
   wind: ForestWind,
-  edgeOn = false,
+  /** How soon a card seen edge-on fades out (0 never, 1 early). */
+  edgeOn = 0,
 ) {
   const params: MeshLambertMaterialParameters = {
     name,
@@ -111,7 +116,7 @@ function leafMaterial(
   const m = new MeshLambertMaterial(params);
   const fchSway = { value: new Vector2(sway.bend, sway.flutter) };
   // How much distance thickens the cut-outs, and whether cards fade when seen edge-on.
-  const fchCard = { value: new Vector2(sway === PLANT_SWAY ? 0.1 : 0.28, edgeOn ? 1 : 0) };
+  const fchCard = { value: new Vector2(sway === PLANT_SWAY ? 0.1 : 0.28, edgeOn) };
   patch(m, `fch-leaf/${map ? 1 : 0}`, (shader) => {
     Object.assign(shader.uniforms, wind, { fchSway, fchCard });
     shader.vertexShader = shader.vertexShader
@@ -125,7 +130,7 @@ function leafMaterial(
       // Moonlight takes the colour out of leaves.
       .replace(
         '#include <color_fragment>',
-        `#include <color_fragment>
+        `diffuseColor.rgb *= clamp( vColor.rgb, 0.0, 1.0 );
         diffuseColor.rgb = mix(
           dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) ) * vec3( 0.85, 1.05, 1.0 ),
           diffuseColor.rgb, 0.3 + 0.7 * fchDay );`,
@@ -209,9 +214,15 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
     });
   }
   const leaves = {
-    canopy: leafMaterial('forest-canopy', maps?.canopy ?? null, TREE_SWAY, wind, true),
-    needles: leafMaterial('forest-needles', maps?.needles ?? null, TREE_SWAY, wind),
-    undergrowth: leafMaterial('forest-undergrowth', maps?.undergrowth ?? null, PLANT_SWAY, wind),
+    canopy: leafMaterial('forest-canopy', maps?.canopy ?? null, TREE_SWAY, wind, 1),
+    needles: leafMaterial('forest-needles', maps?.needles ?? null, TREE_SWAY, wind, 0.55),
+    undergrowth: leafMaterial(
+      'forest-undergrowth',
+      maps?.undergrowth ?? null,
+      PLANT_SWAY,
+      wind,
+      0.4,
+    ),
   };
   return {
     wind,
@@ -283,14 +294,19 @@ export function createForestFloor(maps: ForestMaps, simple = false): MeshStandar
       .replace(
         '#include <map_fragment>',
         /* glsl */ `
+        // At the edge of a ridge seen edge-on, multisampling reads varyings from outside the
+        // triangle: unbounded there, one such pixel blooms into a glowing ball. Keep them in range.
+        vec4 fchSplat = clamp( vSplat, 0.0, 1.0 );
+        vec3 fchTone = clamp( vColor.rgb, 0.0, 1.0 );
         float fchM = fchMask( vMapUv );
         vec3 fchA = fchFloor( map, vMapUv, fchM );
-        vec3 fchB = fchFloor( fchLitter, vMapUv, fchM );
-        vec3 fchC = fchFloor( fchAsh, vMapUv, fchM );
+        // Litter and ash are busy enough not to show their tiling: one lookup each.
+        vec3 fchB = texture2D( fchLitter, vMapUv ).rgb;
+        vec3 fchC = texture2D( fchAsh, vMapUv ).rgb;
         const vec3 fchL = vec3( 0.3, 0.6, 0.1 );
         // Height blend: the lighter (higher) parts of each scan win at its edges.
-        vec3 fchH = vSplat.xyz * 1.4 + sqrt( vec3( dot( fchA, fchL ), dot( fchB, fchL ), dot( fchC, fchL ) ) ) * 0.9;
-        fchH *= step( 0.004, vSplat.xyz );
+        vec3 fchH = fchSplat.xyz * 1.4 + sqrt( vec3( dot( fchA, fchL ), dot( fchB, fchL ), dot( fchC, fchL ) ) ) * 0.9;
+        fchH *= step( 0.004, fchSplat.xyz );
         float fchTop = max( fchH.x, max( fchH.y, fchH.z ) ) - 0.28;
         fchWeights = max( fchH - fchTop, 0.0 );
         fchWeights /= max( fchWeights.x + fchWeights.y + fchWeights.z, 1e-4 );
@@ -299,21 +315,21 @@ export function createForestFloor(maps: ForestMaps, simple = false): MeshStandar
         vec3 fchCol = fchA * fchWeights.x + fchB * fchWeights.y + fchC * fchWeights.z;
         // Bare ground keeps the scan's detail under the terrain's own colour.
         float fchDetail = 0.45 + 1.5 * sqrt( dot( fchCol, fchL ) );
-        diffuseColor.rgb = fchCol;
+        diffuseColor.rgb = fchCol * 0.78;
         `,
       )
       .replace(
         '#include <color_fragment>',
         /* glsl */ `
-        float fchLum = max( dot( vColor.rgb, fchL ), 0.01 );
+        float fchLum = max( dot( fchTone, fchL ), 0.01 );
         diffuseColor.rgb = mix(
-          diffuseColor.rgb * mix( vec3( 1.0 ), vColor.rgb / fchLum, 0.45 ),
-          vColor.rgb * fchDetail * 1.25,
-          vSplat.w );
+          diffuseColor.rgb * mix( vec3( 1.0 ), fchTone / fchLum, 0.45 ),
+          fchTone * fchDetail * 1.25,
+          fchSplat.w );
         // Past where the undergrowth is drawn, the living floor takes its colour.
-        float fchFar = smoothstep( 14.0, 40.0, length( vViewPosition ) );
-        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.05, 0.085, 0.022 ),
-          fchFar * ( vSplat.x * 0.55 + vSplat.y * 0.4 ) * ( 1.0 - vSplat.w ) );`,
+        float fchFar = smoothstep( 10.0, 46.0, length( vViewPosition ) );
+        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.034, 0.068, 0.014 ) * ( 0.6 + 2.2 * dot( diffuseColor.rgb, fchL ) / 0.12 * 0.3 ),
+          fchFar * min( fchSplat.x * 0.85 + fchSplat.y * 0.72, 0.85 ) * ( 1.0 - fchSplat.w ) );`,
       )
       .replace(
         '#include <normal_fragment_maps>',

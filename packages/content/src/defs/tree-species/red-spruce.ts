@@ -9,7 +9,7 @@ export default TreeSpeciesType.define({
   trunkRadius: 0.26,
   crown: {
     form: 'SPIRE',
-    base: 0.12,
+    base: 0.18,
     width: 0.17,
     limbs: 11,
   },

@@ -7,24 +7,33 @@ import {
   type TreeSet,
 } from '@fch/worldgen';
 import {
-  type BufferGeometry,
+  BufferGeometry,
+  Color,
   DynamicDrawUsage,
   Group,
   InstancedBufferAttribute,
   InstancedMesh,
   type Material,
+  type MeshBasicMaterial,
   type MeshLambertMaterial,
   Matrix4,
+  PlaneGeometry,
   Quaternion,
   type Texture,
   Vector3,
   type WebGLRenderer,
 } from 'three';
+import { contactBlobMaterial } from '../../engine/contact-shadows';
 import { bakeImpostor, impostorGeometry, impostorMaterial } from './impostor';
 import { createFloraMaterials, type FloraMaterials } from './materials';
 import { buildCoverGeometry } from './prop-geometry';
 import { atlasOf, buildForestTree } from '../forest/tree-models';
-import { buildUndergrowth, isUndergrowth } from '../forest/undergrowth-models';
+import {
+  buildFarUndergrowth,
+  buildUndergrowth,
+  isUndergrowth,
+  showsFar,
+} from '../forest/undergrowth-models';
 import { createForestMaterials } from '../forest/forest-materials';
 import type { ForestMaps } from '../forest/forest-maps';
 
@@ -39,6 +48,11 @@ const WEDGE_PAD = 0.2;
 const WEDGE_MARGIN = 7;
 /** Carpet plants shrink away over the last part of their reach instead of popping. */
 const CARPET_FADE = 0.3;
+/**
+ * The carpet carried on beyond its full reach (agent's choice): from and to what multiple of that
+ * reach, how many plants one stands for, and how much larger it is drawn.
+ */
+const FAR_CARPET = { from: 0.6, reach: 2.2, stride: 3, grow: 1.6 } as const;
 /** Carpet cells grown per frame while walking. */
 const CELLS_PER_UPDATE = 2;
 
@@ -144,6 +158,38 @@ function put(mesh: InstancedMesh, x: number, y: number, z: number, yaw: number, 
   mesh.setMatrixAt(mesh.count++, m4);
 }
 
+/** At most this many trunks get a ground shade (the nearest). */
+const FEET = 64;
+const footPlane = () => new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const slope = new Vector3();
+const shadeColor = new Color();
+
+function layFeet(
+  mesh: InstancedMesh,
+  nearest: readonly { i: number; d2: number }[],
+  t: TreeSet,
+  heightAt: (x: number, z: number) => number,
+) {
+  const n = Math.min(FEET, nearest.length, mesh.instanceMatrix.count);
+  for (let k = 0; k < n; k++) {
+    const { i } = nearest[k]!;
+    const x = t.x[i]!;
+    const z = t.z[i]!;
+    const r = t.radius[i]!;
+    slope.set(
+      heightAt(x - r, z) - heightAt(x + r, z),
+      2 * r,
+      heightAt(x, z - r) - heightAt(x, z + r),
+    );
+    q.setFromUnitVectors(Y, slope.normalize());
+    m4.compose(p.set(x, heightAt(x, z) + 0.03, z), q, s.setScalar(r * 9));
+    mesh.setMatrixAt(k, m4);
+    mesh.setColorAt(k, shadeColor.setScalar(0.62));
+  }
+  mesh.count = n;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+}
+
 /** What the camera sees, from above: its position, the way it faces and half its field of view. */
 export interface ViewWedge {
   x: number;
@@ -208,6 +254,8 @@ export interface VegetationOptions {
   shadowExtent?: number;
   /** The forest's foliage atlases and bark (without them, plain colours: tests). */
   maps?: ForestMaps;
+  /** The ground's height, for the shade at the foot of each trunk (none without it). */
+  heightAt?: (x: number, z: number) => number;
   /** Whether a tree (by index) stands withered: the zones' vitality (`treeWithered`). */
   withered?: (tree: number) => boolean;
   /** The undergrowth carpet, and how far from the camera it is drawn. */
@@ -374,6 +422,19 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
   });
   if (shadows) root.add(...casters.meshes);
   const treeBuckets = new Buckets(treeCols);
+  // Where a trunk meets the ground: a soft shade, laid along the slope, under every near tree.
+  const heightAt = opts.heightAt;
+  const feet = heightAt ? new LodLayer([footPlane()], [contactBlobMaterial()], 'tree-feet') : null;
+  if (feet) {
+    const m = feet.meshes[0]!;
+    // The strength, as an instance colour like the characters' own blobs (one shader program).
+    m.setColorAt(0, new Color());
+    m.renderOrder = -1;
+    root.add(m);
+    disposables.push(m.geometry, m.material as Material, {
+      dispose: () => (m.material as MeshBasicMaterial).map?.dispose(),
+    });
+  }
 
   yield;
   // --- ground cover
@@ -428,13 +489,26 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
         'carpet',
       )
     : null;
-  if (carpetLayer) {
-    for (const m of carpetLayer.meshes) m.receiveShadow = true;
-    root.add(...carpetLayer.meshes);
+  const farKinds = (carpet?.kinds ?? []).map((id) => opts.groundCover.find((d) => d.id === id)!);
+  const farCarpet = carpet
+    ? new LodLayer(
+        farKinds.map((d) => {
+          const g = showsFar(d.form) ? buildFarUndergrowth(d) : new BufferGeometry();
+          disposables.push(g);
+          return g;
+        }),
+        farKinds.map(() => forest.leaves.undergrowth),
+        'carpet-far',
+      )
+    : null;
+  const farReach = carpetReach * FAR_CARPET.reach;
+  if (carpetLayer && farCarpet) {
+    for (const m of [...carpetLayer.meshes, ...farCarpet.meshes]) m.receiveShadow = true;
+    root.add(...carpetLayer.meshes, ...farCarpet.meshes);
   }
   /** Grow missing cells, nearest first; returns whether any are still missing. */
   const growCells = (x: number, z: number, budget: number): boolean => {
-    const r = Math.ceil(carpetReach / CARPET_CELL);
+    const r = Math.ceil(farReach / CARPET_CELL);
     const cx = Math.floor(x / CARPET_CELL);
     const cz = Math.floor(z / CARPET_CELL);
     for (let ring = 0; ring <= r; ring++)
@@ -457,10 +531,20 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
 
   let last: { x: number; z: number; yaw: number; half: number } | null = null;
   let growing = true;
+  const nearest: { i: number; d2: number }[] = [];
   const nearD = drawDistance * TREE_LOD_FRACTIONS.near;
   const midD = drawDistance * TREE_LOD_FRACTIONS.mid;
   const shadowD = (opts.shadowExtent ?? 30) + 6;
-  const layers = [near, mid, distant, coverLayer, casters, ...(carpetLayer ? [carpetLayer] : [])];
+  const layers = [
+    near,
+    mid,
+    distant,
+    coverLayer,
+    casters,
+    ...(carpetLayer ? [carpetLayer] : []),
+    ...(farCarpet ? [farCarpet] : []),
+    ...(feet ? [feet] : []),
+  ];
   const update = (cam: ViewWedge, force = false) => {
     const yaw = Math.atan2(cam.dirX ?? 0, cam.dirZ ?? 0);
     const half = cam.half ?? Math.PI;
@@ -476,6 +560,7 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
     last = { x: cam.x, z: cam.z, yaw, half };
     const seenAt = wedgeTest(cam);
     for (const layer of layers) layer.begin();
+    nearest.length = 0;
     treeBuckets.forEachNear(cam.x, cam.z, drawDistance, (i, d2) => {
       const k = treeCols.kind[i]!;
       const x = treeCols.x[i]!;
@@ -485,10 +570,22 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
       if (shadows && d2 < shadowD * shadowD)
         put(casters.meshes[k]!, x, y, z, treeCols.yaw[i]!, size);
       if (!seenAt(x - cam.x, z - cam.z)) return;
-      if (d2 < nearD * nearD) put(near.meshes[k]!, x, y, z, treeCols.yaw[i]!, size);
+      if (d2 < nearD * nearD) nearest.push({ i, d2 });
       else if (d2 < midD * midD) put(mid.meshes[k]!, x, y, z, treeCols.yaw[i]!, size);
       else put(distant.meshes[k]!, x, y, z, 0, size);
     });
+    // Front to back, so near crowns hide far ones before they are shaded.
+    nearest.sort((a, b) => a.d2 - b.d2);
+    for (const { i } of nearest)
+      put(
+        near.meshes[treeCols.kind[i]!]!,
+        treeCols.x[i]!,
+        treeCols.y[i]!,
+        treeCols.z[i]!,
+        treeCols.yaw[i]!,
+        treeCols.scale[i]!,
+      );
+    if (feet && heightAt) layFeet(feet.meshes[0]!, nearest, trees, heightAt);
     for (const m of casters.meshes) casterCount.set(m, m.count);
     coverBuckets.forEachNear(cam.x, cam.z, drawDistance, (i, d2) => {
       const k = coverCols.kind[i]!;
@@ -498,8 +595,37 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
       if (d2 <= reach * reach && seenAt(x - cam.x, z - cam.z))
         put(coverLayer.meshes[k]!, x, coverCols.y[i]!, z, coverCols.yaw[i]!, coverCols.scale[i]!);
     });
-    if (carpetLayer)
-      for (const c of cells.values())
+    if (carpetLayer && farCarpet)
+      for (const [key, c] of cells) {
+        const at = key.split('/');
+        const mx = (Number(at[0]) + 0.5) * CARPET_CELL - cam.x;
+        const mz = (Number(at[1]) + 0.5) * CARPET_CELL - cam.z;
+        const away = Math.hypot(mx, mz);
+        const slack = CARPET_CELL * 0.75;
+        // One plant in a few stands for its patch out here, larger to cover the same ground.
+        if (away + slack > carpetReach * FAR_CARPET.from && away - slack < farReach)
+          for (let i = 0; i < c.x.length; i += FAR_CARPET.stride) {
+            const kind = c.kind[i]!;
+            const dx = c.x[i]! - cam.x;
+            const dz = c.z[i]! - cam.z;
+            const d = Math.hypot(dx, dz) / carpetReach;
+            const grow = Math.min(
+              1,
+              (d - FAR_CARPET.from) / 0.2,
+              (FAR_CARPET.reach - d) / (FAR_CARPET.reach * 0.3),
+            );
+            if (grow <= 0.05 || !showsFar(farKinds[kind]!.form) || !seenAt(dx, dz)) continue;
+            const big = farKinds[kind]!.form === 'SAPLING' ? 1 : FAR_CARPET.grow;
+            put(
+              farCarpet.meshes[kind]!,
+              c.x[i]!,
+              c.y[i]!,
+              c.z[i]!,
+              c.yaw[i]!,
+              c.size[i]! * big * grow,
+            );
+          }
+        if (away - slack > carpetReach) continue;
         for (let i = 0; i < c.x.length; i++) {
           const dx = c.x[i]! - cam.x;
           const dz = c.z[i]! - cam.z;
@@ -508,6 +634,7 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
           const size = c.size[i]! * Math.min(1, edge);
           put(carpetLayer.meshes[c.kind[i]!]!, c.x[i]!, c.y[i]!, c.z[i]!, c.yaw[i]!, size);
         }
+      }
     for (const layer of layers) layer.end();
   };
 

@@ -5,6 +5,7 @@ import {
   createCarpet,
   generateWorld,
   TerrainQueries,
+  CAMP_THICKET_REACH,
   THICKET_GAP,
   THICKET_TRAIL_REACH,
   worldFingerprint,
@@ -18,6 +19,9 @@ const cover = registry.all(GroundCoverType);
 const SEEDS = ['test-scene', 'undergrowth-a', 'undergrowth-b'];
 const worlds = SEEDS.map((seed) => generateWorld({ seed, ...content }));
 
+const byCamp = (w: (typeof worlds)[number], t: { x: number; z: number; radius: number }) =>
+  Math.hypot(t.x, t.z) - t.radius <= w.campClearingRadius + CAMP_THICKET_REACH + 5;
+
 describe('thickets', () => {
   it('gives every ring that asks for them at least one, beside a trail', () => {
     for (const w of worlds) {
@@ -30,12 +34,19 @@ describe('thickets', () => {
           expect(t.radius).toBeGreaterThanOrEqual(lo);
           expect(t.radius).toBeLessThanOrEqual(hi);
           const trail = q.trailDistance(t.x, t.z);
-          expect(trail).toBeLessThanOrEqual(t.radius + THICKET_TRAIL_REACH + 0.5);
+          // Beside a trail, or at the edge of the camp clearing.
+          if (!byCamp(w, t))
+            expect(trail).toBeLessThanOrEqual(t.radius + THICKET_TRAIL_REACH + 0.5);
           // Never centred on the trail: there is always a way past.
           expect(trail).toBeGreaterThan(t.radius * 0.5);
         }
       }
     }
+  });
+
+  it('stands dark places round the camp, so the dread shows from the fire', () => {
+    for (const w of worlds)
+      expect(w.thickets.filter((t) => byCamp(w, t)).length, w.seed).toBeGreaterThanOrEqual(3);
   });
 
   it('keeps them apart, off the camp, and thick with trees', () => {
@@ -86,7 +97,7 @@ describe('carpet', () => {
           const z = c.z[i]!;
           expect(Math.floor(x / CARPET_CELL)).toBe(cx);
           expect(Math.floor(z / CARPET_CELL)).toBe(cz);
-          expect(Math.hypot(x, z)).toBeGreaterThanOrEqual(w.campClearingRadius * 0.4);
+          expect(Math.hypot(x, z)).toBeGreaterThanOrEqual(w.campClearingRadius * 0.2);
           expect(q.trailDistance(x, z)).toBeGreaterThanOrEqual(1.1);
           expect(q.waterAt(x, z)).toBeNull();
         }

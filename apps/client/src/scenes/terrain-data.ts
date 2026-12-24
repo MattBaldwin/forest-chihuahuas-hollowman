@@ -174,7 +174,14 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
       const v = blend(rr, (p) => p.vitality, vital).r;
       const dead = Math.min(1, Math.max(0, (0.5 - v) / 0.4));
       const clump = 0.5 + 0.5 * clumps.fbm(x / 7, z / 7, 3) + 0.25 * patches.fbm(x / 24, z / 24, 2);
-      const worn = td < 3.4 ? 1 - Math.max(0, td - 0.9) / 2.5 : 0;
+      // Trails, and the earth round the fire that everyone walks on, broken up at its edge.
+      const camp = Math.hypot(x, z);
+      const hearth = 0.75 - (camp - world.campClearingRadius * (0.06 + 0.2 * clump)) / 5;
+      const worn = Math.max(
+        td < 3.4 ? 1 - Math.max(0, td - 0.9) / 2.5 : 0,
+        Math.min(1, Math.max(0, hearth)),
+      );
+      if (camp < world.campClearingRadius) ground.lerp(TRAIL_COLOR, 0.6 * worn);
       const moss = (1 - dead) * Math.min(1, Math.max(0, (clump - 0.66 + v * 0.5) / 0.3));
       const mossy = moss * (1 - worn);
       splats[i * 4] = Math.round(255 * mossy);

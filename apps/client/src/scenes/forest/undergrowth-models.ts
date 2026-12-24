@@ -64,8 +64,8 @@ export function buildUndergrowth(c: UndergrowthSpec): BufferGeometry {
     }
     case 'GRASS': {
       // Blades splay out from the root, so a tussock opens like a fan instead of a cone.
-      for (let i = 0; i < 8; i++) {
-        const th = (i / 8) * TAU + rng.float(-0.3, 0.3);
+      for (let i = 0; i < 9; i++) {
+        const th = (i / 9) * TAU + rng.float(-0.3, 0.3);
         const out = v(Math.cos(th), 0, Math.sin(th));
         const off = out
           .clone()
@@ -74,14 +74,14 @@ export function buildUndergrowth(c: UndergrowthSpec): BufferGeometry {
         const lean = out
           .clone()
           .multiplyScalar(i % 2 ? rng.float(0.3, 0.6) : rng.float(0, 0.15))
-          .add(v(0, rng.float(0.8, 1.25), 0));
+          .add(v(0, rng.float(0.6, 1.45), 0));
         const a = th + Math.PI / 2 + rng.float(-0.6, 0.6);
         b.leafCard({
           cell: c.alive ? CELL.GRASS : CELL.GRASS_DEAD,
           base: off,
           tip: off.clone().add(lean),
           across: v(Math.cos(a), 0, Math.sin(a)),
-          width: rng.float(0.5, 0.75),
+          width: rng.float(0.26, 0.42),
           color: color(0.45),
           normal,
         });
@@ -128,13 +128,14 @@ export function buildUndergrowth(c: UndergrowthSpec): BufferGeometry {
         const th = i * 2.4 + rng.float(-0.3, 0.3);
         const len = 0.36 * (1.15 - t * 0.6);
         const from = v(0, t * 0.92, 0);
-        const dir = v(Math.cos(th), 0.42, Math.sin(th)).normalize();
+        const dir = v(Math.cos(th), rng.float(0.1, 0.7), Math.sin(th)).normalize();
         b.leafCard({
           cell: CELL.SAPLING,
           base: from,
           tip: from.clone().addScaledVector(dir, len),
-          across: v(-Math.sin(th), rng.float(-0.5, 0.5), Math.cos(th)).normalize(),
-          width: len * 0.9,
+          // Leaves hang at all angles; laid level they read as stacked plates.
+          across: v(-Math.sin(th), rng.float(-1.3, 1.3), Math.cos(th)).normalize(),
+          width: len * 0.8,
           rows: 3,
           bend: (k) => v(0, -k * k * len * 0.25, 0),
           color: color(0.55),
@@ -171,6 +172,42 @@ export function buildUndergrowth(c: UndergrowthSpec): BufferGeometry {
     }
     default:
       throw new Error(`${c.id}: ${c.form} is not an undergrowth form`);
+  }
+  return b.build();
+}
+
+/** Whether a plant is tall or broad enough to be worth drawing past the full carpet's reach. */
+export function showsFar(form: GroundCoverDef['form']): boolean {
+  return form !== 'MUSHROOM' && FORMS.has(form);
+}
+
+/**
+ * The same plants for the middle distance: a few crossed cards each, standing for a small patch.
+ * They carry the undergrowth on past the full carpet, which would cost far too much out there.
+ */
+export function buildFarUndergrowth(c: UndergrowthSpec): BufferGeometry {
+  const b = new FoliageBuilder();
+  const tint = c.alive ? foliageTint(c.color) : new Color(1, 0.96, 0.9);
+  const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
+  const cell: ForestCell = {
+    FERN: c.alive ? CELL.FERN : CELL.FERN_DEAD,
+    GRASS: c.alive ? CELL.GRASS : CELL.GRASS_DEAD,
+    HERB: c.leaf === 'SERRATED' ? CELL.SERRATED : CELL.HEART,
+    SAPLING: CELL.SAPLING,
+  }[c.form as 'FERN'];
+  const tall = c.form === 'SAPLING' ? 0.95 : c.form === 'FERN' ? 0.5 : 0.75;
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI + 0.3;
+    const lean = v(Math.cos(a + 1.5) * 0.18, tall, Math.sin(a + 1.5) * 0.18);
+    b.leafCard({
+      cell,
+      base: v(0, -0.03, 0),
+      tip: lean,
+      across: v(Math.cos(a), 0, Math.sin(a)),
+      width: c.form === 'SAPLING' ? 0.6 : 0.95,
+      color: (p) => tint.clone().multiplyScalar(0.45 + 0.55 * Math.min(1, Math.max(0, p.y) / tall)),
+      normal: (p) => v(p.x * 0.5, 0.85, p.z * 0.5),
+    });
   }
   return b.build();
 }

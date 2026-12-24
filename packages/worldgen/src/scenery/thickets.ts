@@ -7,6 +7,10 @@ import { CLEARING_MARGIN, inSite, type ScatterContext } from './vegetation';
 export const THICKET_GAP = 35;
 /** A thicket's edge comes at least this close to a trail, so walkers pass it (metres). */
 export const THICKET_TRAIL_REACH = 8;
+/** Dark places at the edge of the camp clearing, spread round it: one is in sight from anywhere. */
+export const CAMP_THICKETS = 4;
+/** How far from the clearing's edge they stand, at most (metres). */
+export const CAMP_THICKET_REACH = 9;
 const TRIES = 60;
 
 /**
@@ -24,6 +28,22 @@ export function placeThickets(ctx: ScatterContext, rng: Rng): Thicket[] {
     const want = Math.max(1, Math.round((spec.perKm2 * area) / 1e6));
     const near = ctx.q.world.campClearingRadius + CLEARING_MARGIN;
     let placed = 0;
+    if (a < near)
+      for (let k = 0, turn = r.float(0, DET_TAU); k < CAMP_THICKETS; k++)
+        for (let i = 0; i < TRIES; i++) {
+          const radius = spec.radius[0];
+          const bearing = turn + ((k + r.float(-0.3, 0.3)) / CAMP_THICKETS) * DET_TAU;
+          const d = near + radius + r.float(0, CAMP_THICKET_REACH);
+          const x = detCos(bearing) * d;
+          const z = detSin(bearing) * d;
+          if (ctx.q.ringAt(x, z) !== zone.ring || ctx.q.waterAt(x, z)) continue;
+          if (ctx.trails.distance(x, z) < radius * 0.6 || inSite(ctx.sites, x, z, radius * 0.7))
+            continue;
+          if (out.some((t) => len2(t.x - x, t.z - z) < t.radius + radius + THICKET_GAP)) continue;
+          out.push({ ring: zone.ring, x, z, radius });
+          placed++;
+          break;
+        }
     for (let i = 0; i < want * TRIES && placed < want; i++) {
       const radius = r.float(spec.radius[0], spec.radius[1]);
       const bearing = r.float(0, DET_TAU);

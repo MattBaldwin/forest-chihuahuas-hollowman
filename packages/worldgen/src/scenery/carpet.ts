@@ -9,6 +9,11 @@ import { choose, inSite, type Weighted } from './vegetation';
 export const CARPET_CELL = 12;
 /** Drifts of undergrowth are about this wide, in metres. */
 const DRIFT = 11;
+/** How thick a drift may grow at the edge of the camp clearing (0..1). */
+const TRODDEN = 0.9;
+/** Plants that can grow taller than this (metres) keep `TALL_CLEAR` metres from a trail. */
+const TALL = 1.8;
+const TALL_CLEAR = 3.5;
 const WET = featureBit('STREAM') | featureBit('BOG');
 
 /** The plants of one cell, as columns; `kind` indexes `Carpet.kinds`. */
@@ -78,15 +83,17 @@ export function createCarpet(
         const t = Math.min(1, Math.max(0, (drift - 0.36) / 0.22));
         let chance = 1 - spec.patchiness * (1 - t);
         const camp = len2(x, z);
-        // The camp's own ground is trodden: only a low fringe grows in at its edge.
+        // The camp's own ground is trodden bare round the fire; tufts grow in towards the trees.
         const trodden = camp < clearing;
-        if (trodden && camp < clearing * 0.4) continue;
+        if (trodden && camp < clearing * 0.2) continue;
         // Trodden ground: trails stay bare, their edges and the camp's fill in.
         const trail = q.trailDistance(x, z);
         if (trail < 1.1) continue;
         chance *=
           Math.min(1, (trail - 0.9) / 1.8) *
-          (trodden ? 0.35 * (camp / clearing) : Math.min(1, 0.35 + (camp - clearing) / 6));
+          (trodden
+            ? TRODDEN * (0.25 + 0.75 * t) * (camp / clearing) ** 1.5
+            : Math.min(1, 0.7 + (camp - clearing) / 8));
         if (inSite(sites, x, z, -1.5)) chance *= 0.16;
         if (roll > chance) continue;
         const mask = q.coverageMask(x, z);
@@ -95,12 +102,16 @@ export function createCarpet(
         if (q.slopeAt(x, z) > 1.1) continue;
         const o = choose(plants, x * 3, z * 3, wet, false, rng);
         if (!o) continue;
+        // Nothing tall beside a path, where it would stand between the walker and the camera.
+        if (o.def.size[1] > TALL && (trail < TALL_CLEAR || trodden)) continue;
         out.kind.push(o.index);
         out.x.push(x);
         out.y.push(q.heightAt(x, z));
         out.z.push(z);
         out.yaw.push(rng.float(0, DET_TAU));
-        out.size.push(rng.float(o.def.size[0], o.def.size[1]) * (trodden ? 0.55 : 1));
+        out.size.push(
+          rng.float(o.def.size[0], o.def.size[1]) * (trodden ? 0.45 + 0.4 * (camp / clearing) : 1),
+        );
       }
       return out;
     },

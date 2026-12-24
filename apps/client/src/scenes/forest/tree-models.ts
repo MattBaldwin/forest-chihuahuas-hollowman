@@ -130,7 +130,7 @@ class TreeGrower {
       const t = Math.pow(i / n, 1.5);
       const off = Math.sin(t * Math.PI * 1.6) * k * (this.near ? 1 : 0.95);
       path.push(v3(Math.cos(lean) * off, t * top - (i === 0 ? 0.012 : 0), Math.sin(lean) * off));
-      const flare = 0.75 * Math.exp(-t * top * 38);
+      const flare = 0.95 * Math.exp(-t * top * 30);
       radii.push((r0 + (topRadius - r0) * Math.pow(t, 0.85)) * (1 + flare));
     }
     // Moss and shade gather at the foot.
@@ -139,7 +139,56 @@ class TreeGrower {
         ? this.bark
         : new Color(0.55, 0.66, 0.4).multiply(this.bark).lerp(this.bark, smooth(t * 5)),
     );
+    this.roots();
     return path;
+  }
+
+  /**
+   * The dark, solid heart of a living crown: `radius(y)` wide between `from` and `to`. It reads as
+   * the depth of the crown between the leaves, and it hides every card on the far side, which
+   * would otherwise all be shaded: leaf layers are what a phone's GPU pays most for (#259).
+   */
+  core(from: number, to: number, radius: (y: number) => number): void {
+    const n = this.near ? 6 : 4;
+    const path: Vector3[] = [];
+    const radii: number[] = [];
+    for (let i = 0; i <= n; i++) {
+      const y = from + ((to - from) * i) / n;
+      path.push(v3(0, y, 0).add(jitter(this.rng, 0.008)));
+      // Narrow at the bottom, so from below it hides behind the lowest leaves.
+      const open = smooth(i / n / 0.5);
+      radii.push(i === 0 || i === n ? 0.002 : radius(y) * open * this.rng.float(0.9, 1.1));
+    }
+    const tint = foliageTint(this.s.colors.foliage ?? '#2c451f');
+    this.b.tube(path, radii, this.near ? 8 : 5, (t) =>
+      new Color(0.5 * tint.r, 1.25 * tint.g, 0.5 * tint.b).multiplyScalar(0.12 + 0.6 * t),
+    );
+  }
+
+  /** Surface roots running out from the foot, so a trunk grips the ground instead of ending at it. */
+  roots(): void {
+    if (!this.near) return;
+    const turn = this.rng.float(0, TAU);
+    for (let i = 0; i < 5; i++) {
+      const th = turn + (i / 5) * TAU + this.rng.float(-0.35, 0.35);
+      const d = v3(Math.cos(th), 0, Math.sin(th));
+      const reach = this.r0 * this.rng.float(3, 5);
+      const at = (k: number, y: number) =>
+        d
+          .clone()
+          .multiplyScalar(k)
+          .add(v3(0, y, 0));
+      this.b.tube(
+        [
+          at(this.r0 * 0.7, this.r0 * 1.5),
+          at(reach * 0.5, this.r0 * 0.28),
+          at(reach, -this.r0 * 0.35),
+        ],
+        [this.r0 * 0.5, this.r0 * 0.3, this.r0 * 0.1],
+        5,
+        this.withered ? this.bark : new Color(0.6, 0.68, 0.45).multiply(this.bark),
+      );
+    }
   }
 
   /** A limb from `from`, passing through `to` and running on a little, curving up as it goes. */
@@ -190,15 +239,21 @@ function hardwood(g: TreeGrower): void {
     return new Color(tint.r * k * (1 + warm), tint.g * k, tint.b * k * (1 - warm));
   };
   const size = near ? 0.105 + width * 0.09 : 0.2 + width * 0.13;
-  const leaves = (at: Vector3, dir: Vector3, k = 1) => {
-    const d = dir.clone().add(jitter(rng, 0.45)).normalize();
+  /** A leaf cluster along `dir`; `face` turns its flat side that way (within a loose tilt). */
+  const leaves = (at: Vector3, dir: Vector3, k = 1, face?: Vector3) => {
+    const d = dir
+      .clone()
+      .add(jitter(rng, face ? 0.2 : 0.45))
+      .normalize();
     const l = size * k * rng.float(0.82, 1.18);
     const from = at.clone().addScaledVector(d, -l * 0.3);
     b.leafCard({
       cell,
       base: from,
       tip: from.clone().addScaledVector(d, l),
-      across: perpendicular(d, rng.float(0, Math.PI)),
+      across: face
+        ? new Vector3().crossVectors(face, d).add(jitter(rng, 0.38)).normalize()
+        : perpendicular(d, rng.float(0, Math.PI)),
       width: l * 1.05,
       color: lit(rng.float(0.82, 1.2), rng.float(-0.06, 0.14)),
       normal,
@@ -257,9 +312,9 @@ function hardwood(g: TreeGrower): void {
         twigs(along(sub, 0.55).p, dir, 0.85);
         twigs(sub[sub.length - 1]!, dir);
       } else {
-        leaves(along(sub, 0.5).p, dir, 0.9);
-        leaves(sub[sub.length - 1]!, dir);
-        leaves(sub[sub.length - 1]!, dir.clone().add(outward));
+        const end = sub[sub.length - 1]!;
+        leaves(end, dir, 1, normal(end).normalize());
+        if (k % 2) leaves(along(sub, 0.5).p, dir.clone().add(outward), 0.9);
       }
     }
     const tip = along(main, 0.98);
@@ -271,7 +326,12 @@ function hardwood(g: TreeGrower): void {
     return;
   }
   // The closed outer canopy: clusters over the whole crown, so the sky shows only in gaps.
-  const shell = near ? 150 : 46;
+  g.core(
+    base + (1 - base) * 0.2,
+    top + (1 - top) * 0.4,
+    (y) => envelope(s, y) * (near ? 0.42 : 0.34),
+  );
+  const shell = near ? 118 : 46;
   for (let i = 0; i < shell; i++) {
     const t = (i + 0.5) / shell;
     const th0 = i * GOLDEN;
@@ -280,11 +340,11 @@ function hardwood(g: TreeGrower): void {
     const r = envelope(s, y) * lobes * rng.float(0.66, 0.98);
     const th = th0 + rng.float(-0.3, 0.3);
     const p = v3(Math.cos(th) * r, y, Math.sin(th) * r);
-    const dir = normal(p)
-      .normalize()
-      .add(v3(0, 0.1, 0));
-    // Lie across the crown's surface as often as stand out of it.
-    leaves(p, rng.next() < 0.55 ? perpendicular(dir.normalize(), rng.float(0, TAU)) : dir, 1.08);
+    const out = normal(p).normalize();
+    // Most clusters face out of the crown, so they are seen flat on and not as streaks; a few
+    // stand out of it and break up the outline.
+    if (i % 6) leaves(p, perpendicular(out, rng.float(0, TAU)), 1.12, out);
+    else leaves(p, out, 1);
   }
 }
 
@@ -319,7 +379,7 @@ function bough(
       across,
       width,
       half,
-      rows: g.near ? 4 : 3,
+      rows: 3,
       bend,
       color,
       normal,
@@ -352,28 +412,31 @@ function conifer(g: TreeGrower): void {
       const th = i * GOLDEN + rng.float(-0.3, 0.3);
       spots.push(v3(Math.cos(th) * r, base * 0.92 + (1 - base * 0.92) * t, Math.sin(th) * r));
     }
-    const pineLit = lit(1.15);
+    const pineLit = lit(0.95);
     for (const p of spots) {
       const reach = Math.hypot(p.x, p.z);
       const from = onTrunk(path, Math.max(base * 0.8, p.y - 0.02 - reach * 0.12));
       const limb = g.limb(from, p, r0 * 0.24, near ? 4 : 3, near ? 4 : 2, 0.2);
-      const clumps = near ? 4 : 2;
+      const clumps = near ? 5 : 3;
       for (let c = 0; c < clumps; c++) {
-        const { p: at, d } = along(limb, 0.42 + (0.57 * (c + 1)) / clumps);
+        const { p: at, d } = along(limb, 0.3 + (0.69 * (c + 1)) / clumps);
+        // Flat sprays layered along the limb (seen from below, as a pine mostly is), and one card
+        // in four on edge to give the layer depth from the side.
         const cards = near ? 4 : 2;
+        const roll = rng.float(0, Math.PI);
         for (let k = 0; k < cards; k++) {
           const dir = d
             .clone()
-            .multiplyScalar(0.55)
-            .add(perpendicular(d, (k / cards) * TAU + c).multiplyScalar(0.7))
-            .add(v3(0, 0.42, 0))
+            .multiplyScalar(0.8)
+            .add(perpendicular(d, roll + k * GOLDEN).multiplyScalar(k % 2 ? 0.55 : 0.7))
+            .setY(rng.float(-0.05, 0.35))
             .normalize();
-          const l = width * (near ? 0.42 : 0.7) * rng.float(0.85, 1.15);
+          const l = width * (near ? 0.34 : 0.55) * rng.float(0.8, 1.15);
           b.leafCard({
             cell: withered ? CELL.NEEDLE_TWIGS : CELL.PINE,
-            base: at.clone().addScaledVector(dir, -l * 0.25),
-            tip: at.clone().addScaledVector(dir, l * 0.75),
-            across: perpendicular(dir, rng.float(0, Math.PI)),
+            base: at.clone().addScaledVector(dir, -l * 0.45),
+            tip: at.clone().addScaledVector(dir, l * 0.6),
+            across: perpendicular(dir, k % 4 === 1 ? Math.PI / 2 : rng.float(-0.35, 0.35)),
             width: l,
             color: withered ? bare : pineLit,
             normal,
@@ -392,14 +455,14 @@ function conifer(g: TreeGrower): void {
   }
   const drooping = form === 'DROOPING';
   const cell = withered ? CELL.NEEDLE_TWIGS : drooping ? CELL.HEMLOCK : CELL.SPRUCE;
-  const tiers = near ? Math.round(limbs * 1.75) : Math.round(limbs * 1.2);
+  const tiers = near ? Math.round(limbs * 1.35) : Math.round(limbs * 1.5);
   const droop = drooping ? 0.32 : 0.2;
   for (let i = 0; i < tiers; i++) {
     const t = i / tiers;
     // Whorls crowd together towards the top.
     const y = base + (1 - base) * (1 - Math.pow(1 - t, 1.25));
     const r = width * Math.pow(1 - t, drooping ? 0.72 : 0.86) + 0.02;
-    const count = Math.max(near ? 4 : 3, Math.round((near ? 8 : 5) * (0.45 + (0.55 * r) / width)));
+    const count = Math.max(near ? 4 : 3, Math.round((near ? 6 : 5) * (0.45 + (0.55 * r) / width)));
     for (let k = 0; k < count; k++) {
       if (withered && rng.next() < 0.2) continue;
       const th = i * GOLDEN + (k / count) * TAU + rng.float(-0.22, 0.22);
@@ -407,8 +470,20 @@ function conifer(g: TreeGrower): void {
       const from = onTrunk(path, y + rng.float(-0.4, 0.4) * ((1 - base) / tiers));
       const rise = (0.28 - 0.42 * (1 - t)) * reach;
       const tip = from.clone().add(v3(Math.cos(th) * reach, rise, Math.sin(th) * reach));
-      const wide = reach * (near ? 0.82 : 1.15) + 0.015;
+      const wide = reach * (near ? 0.82 : 1.15) + (near ? 0.015 : 0.03);
       bough(g, cell, from, tip, wide, droop, withered ? bare : lit(rng.float(0.85, 1.2)), normal);
+      // From afar the flat boughs are seen edge-on and vanish: every other one also hangs a spray,
+      // shaded, that fills the crown's outline from the side.
+      if (!near && !withered && k % 2 === 0)
+        b.leafCard({
+          cell,
+          base: from,
+          tip: tip.clone().add(v3(0, -0.25 * reach, 0)),
+          across: v3(0, 1, 0),
+          width: reach * 0.9 + 0.03,
+          color: lit(0.7),
+          normal,
+        });
     }
   }
   // The leader.

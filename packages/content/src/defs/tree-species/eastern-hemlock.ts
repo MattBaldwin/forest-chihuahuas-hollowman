@@ -9,7 +9,7 @@ export default TreeSpeciesType.define({
   trunkRadius: 0.35,
   crown: {
     form: 'DROOPING',
-    base: 0.15,
+    base: 0.24,
     width: 0.26,
     limbs: 9,
   },

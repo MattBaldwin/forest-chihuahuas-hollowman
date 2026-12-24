@@ -166,13 +166,13 @@ const HF_LIGHTS = /* glsl */ ShaderChunk.lights_fragment_begin.replace(
   'getDirectionalLightInfo( directionalLight, directLight );',
   `getDirectionalLightInfo( directionalLight, directLight );
 		#ifdef USE_FOG
-			directLight.color *= 1.0 - vHfShade * mix( 0.55, 1.0, smoothstep( 14.0, 28.0, distance( vHfWorld, cameraPosition ) ) );
+			directLight.color *= 1.0 - clamp( vHfShade, 0.0, 1.0 ) * mix( 0.55, 1.0, smoothstep( 14.0, 28.0, distance( vHfWorld, cameraPosition ) ) );
 		#endif`,
 );
 const HF_LIGHTS_END = /* glsl */ `#include <lights_fragment_end>
 #if defined( USE_FOG ) && defined( RE_IndirectDiffuse )
   // The eye makes out what is close by; a few steps further in there is nothing to see.
-  reflectedLight.indirectDiffuse *= 1.0 - vHfShade * mix( 0.45, 1.12, smoothstep( 3.0, 24.0, distance( vHfWorld, cameraPosition ) ) );
+  reflectedLight.indirectDiffuse *= max( 0.0, 1.0 - clamp( vHfShade, 0.0, 1.0 ) * mix( 0.45, 1.12, smoothstep( 3.0, 24.0, distance( vHfWorld, cameraPosition ) ) ) );
 #endif`;
 
 const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>
@@ -218,6 +218,6 @@ const HF_FRAGMENT = /* glsl */ `#ifdef USE_FOG
   // dark holes in it.
   float hfSun = pow( max( dot( hfRay / max( hfDist, 1e-3 ), hfSunDir ), 0.0 ), 5.0 );
   float hfHaze = 1.0 - exp( - pow( hfDist / hfHazeDistance, 1.5 ) );
-  hfHaze *= hfDay * ( 1.0 - 0.6 * vHfShade );
+  hfHaze *= hfDay * ( 1.0 - 0.6 * clamp( vHfShade, 0.0, 1.0 ) );
   gl_FragColor.rgb = mix( gl_FragColor.rgb, hfHazeColor + hfSunColor * hfSun, hfHaze );
 #endif`;

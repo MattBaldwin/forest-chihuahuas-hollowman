@@ -92,6 +92,30 @@ function blobTexture(): DataTexture {
   return tex;
 }
 
+/** The soft dark blob's material: `dst × (1 − src)`, so it darkens whatever ground is under it. */
+export function contactBlobMaterial(map: DataTexture = blobTexture()): MeshBasicMaterial {
+  const material = new MeshBasicMaterial({
+    map,
+    transparent: true,
+    depthWrite: false,
+    // dst × (1 − src): the texture (times each blob's strength) is how much it darkens.
+    blending: CustomBlending,
+    blendSrc: ZeroFactor,
+    blendDst: OneMinusSrcColorFactor,
+    // Alpha untouched: the scene target's alpha is its coverage, and zeroing it let the
+    // background show through as a pale square.
+    blendSrcAlpha: ZeroFactor,
+    blendDstAlpha: OneFactor,
+    fog: false,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  material.name = 'contact-shadow';
+  return material;
+}
+
 const FLAT = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
 
 /** The pool of every character's contact shadow. */
@@ -110,25 +134,7 @@ export class ContactShadows {
   constructor(capacity = 32) {
     this.capacity = capacity;
     this.texture = blobTexture();
-    this.material = new MeshBasicMaterial({
-      map: this.texture,
-      transparent: true,
-      depthWrite: false,
-      // dst × (1 − src): the texture (times each blob's strength) is how much it darkens.
-      blending: CustomBlending,
-      blendSrc: ZeroFactor,
-      blendDst: OneMinusSrcColorFactor,
-      // Alpha untouched: the scene target's alpha is its coverage, and zeroing it let the
-      // background show through as a pale square.
-      blendSrcAlpha: ZeroFactor,
-      blendDstAlpha: OneFactor,
-      fog: false,
-      toneMapped: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    this.material.name = 'contact-shadow';
+    this.material = contactBlobMaterial(this.texture);
     const geometry = new PlaneGeometry(1, 1);
     this.mesh = new InstancedMesh(geometry, this.material, capacity);
     this.mesh.name = 'contact-shadows';
