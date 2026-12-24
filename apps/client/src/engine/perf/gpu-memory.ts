@@ -52,7 +52,81 @@ const BYTES_PER_TEXEL: Readonly<Record<number, number>> = {
   0x8d48: 1, // STENCIL_INDEX8
 };
 
-/** Bytes per texel for an internal format (4 when unknown: the common case). */
+/** A block-compressed format: each block of `w` x `h` texels takes `bytes`. */
+interface TexelBlock {
+  w: number;
+  h: number;
+  bytes: number;
+}
+
+const block = (bytes: number, w = 4, h = 4): TexelBlock => ({ w, h, bytes });
+
+// ASTC blocks are always 16 bytes; the footprints are in enum order from 0x93b0 (linear) and
+// 0x93d0 (sRGB).
+const ASTC_FOOTPRINTS = [
+  [4, 4],
+  [5, 4],
+  [5, 5],
+  [6, 5],
+  [6, 6],
+  [8, 5],
+  [8, 6],
+  [8, 8],
+  [10, 5],
+  [10, 6],
+  [10, 8],
+  [10, 10],
+  [12, 10],
+  [12, 12],
+] as const;
+
+// The compressed formats KTX2 textures are transcoded to, one family per kind of GPU. Three.js
+// allocates them with `texStorage*`, which names a format but no byte count.
+const COMPRESSED_BLOCKS: ReadonlyMap<number, TexelBlock> = new Map<number, TexelBlock>([
+  // S3TC (BC1-BC3), linear and sRGB
+  [0x83f0, block(8)],
+  [0x83f1, block(8)],
+  [0x83f2, block(16)],
+  [0x83f3, block(16)],
+  [0x8c4c, block(8)],
+  [0x8c4d, block(8)],
+  [0x8c4e, block(16)],
+  [0x8c4f, block(16)],
+  // RGTC (BC4, BC5)
+  [0x8dbb, block(8)],
+  [0x8dbc, block(8)],
+  [0x8dbd, block(16)],
+  [0x8dbe, block(16)],
+  // BPTC (BC7, BC6H)
+  [0x8e8c, block(16)],
+  [0x8e8d, block(16)],
+  [0x8e8e, block(16)],
+  [0x8e8f, block(16)],
+  // EAC (R11, RG11) and ETC2 (RGB8, RGB8 with 1-bit alpha, RGBA8), linear and sRGB
+  [0x9270, block(8)],
+  [0x9271, block(8)],
+  [0x9272, block(16)],
+  [0x9273, block(16)],
+  [0x9274, block(8)],
+  [0x9275, block(8)],
+  [0x9276, block(8)],
+  [0x9277, block(8)],
+  [0x9278, block(16)],
+  [0x9279, block(16)],
+  // ETC1
+  [0x8d64, block(8)],
+  // PVRTC (4 and 2 bits per texel, RGB and RGBA)
+  [0x8c00, block(8)],
+  [0x8c01, block(8, 8, 4)],
+  [0x8c02, block(8)],
+  [0x8c03, block(8, 8, 4)],
+  ...ASTC_FOOTPRINTS.flatMap(([w, h], i): [number, TexelBlock][] => [
+    [0x93b0 + i, block(16, w, h)],
+    [0x93d0 + i, block(16, w, h)],
+  ]),
+]);
+
+/** Bytes per texel for an uncompressed internal format (4 when unknown: the common case). */
 export function bytesPerTexel(internalFormat: number): number {
   return BYTES_PER_TEXEL[internalFormat] ?? 4;
 }
@@ -68,6 +142,28 @@ export function mipChainBytes(
   let total = 0;
   for (let i = 0; i < levels; i++) {
     total += Math.max(1, width >> i) * Math.max(1, height >> i) * Math.max(1, depth >> i) * bpp;
+  }
+  return total;
+}
+
+/**
+ * Bytes `texStorage*` allocates for `levels` levels of any internal format. A compressed level is
+ * whole blocks, so its smallest levels still take one block each.
+ */
+export function storageBytes(
+  internalFormat: number,
+  width: number,
+  height: number,
+  depth: number,
+  levels: number,
+): number {
+  const b = COMPRESSED_BLOCKS.get(internalFormat);
+  if (!b) return mipChainBytes(width, height, depth, levels, bytesPerTexel(internalFormat));
+  let total = 0;
+  for (let i = 0; i < levels; i++) {
+    const across = Math.ceil(Math.max(1, width >> i) / b.w);
+    const down = Math.ceil(Math.max(1, height >> i) / b.h);
+    total += across * down * Math.max(1, depth >> i) * b.bytes;
   }
   return total;
 }
@@ -255,16 +351,15 @@ export class GpuMemoryTracker {
     });
     this.wrap('texStorage2D', (target, levels, format, w, h) => {
       const faces = n(target) === TEXTURE_CUBE_MAP ? 6 : 1;
-      const bytes = mipChainBytes(n(w), n(h), 1, n(levels), bytesPerTexel(n(format))) * faces;
+      const bytes = storageBytes(n(format), n(w), n(h), 1, n(levels)) * faces;
       this.setLevel(n(target), 'storage', bytes);
     });
     this.wrap('texStorage3D', (target, levels, format, w, h, d) => {
       // 2D arrays keep their depth at every level; 3D textures halve it.
       const is3d = n(target) === 0x806f;
-      const bpp = bytesPerTexel(n(format));
       const bytes = is3d
-        ? mipChainBytes(n(w), n(h), n(d), n(levels), bpp)
-        : mipChainBytes(n(w), n(h), 1, n(levels), bpp) * n(d);
+        ? storageBytes(n(format), n(w), n(h), n(d), n(levels))
+        : storageBytes(n(format), n(w), n(h), 1, n(levels)) * n(d);
       this.setLevel(n(target), 'storage', bytes);
     });
     this.wrap('texImage2D', (...args) => {

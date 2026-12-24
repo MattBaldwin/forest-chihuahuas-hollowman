@@ -120,9 +120,10 @@ for (const [device, options] of Object.entries(DEVICES)) {
     const tag = `${device}-${phase.toLowerCase()}`;
     // 1. Spawn, untouched: exactly what the owner sees first.
     await shoot(page, `${tag}-01-spawn`);
-    // 2. Flashlight on (held-item arm, grip and beam).
+    // 2. Flashlight off, then on again: a game starts with it on, and every later shot needs it.
     await tap(page, 'Light');
-    await shoot(page, `${tag}-02-flashlight`);
+    await shoot(page, `${tag}-02-light-off`);
+    await tap(page, 'Light');
     // 3. Running away from the camera, stick fully forward (gait, back view, forest ahead).
     let release = await stick(page, 0, -1);
     await shoot(page, `${tag}-03-running`, 3000);
