@@ -1,4 +1,4 @@
-# ADR 0054: A living forest, with dread from canopy shade instead of fog
+# ADR 0055: A living forest, with dread from canopy shade instead of fog
 
 - Status: proposed (accepted when the owner signs off the look in #259)
 - Date: 2026-12-24
