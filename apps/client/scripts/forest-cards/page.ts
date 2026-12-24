@@ -123,19 +123,56 @@ export async function bakeInPage({
   const outlines: Record<string, Pt[]> = {
     // Sugar maple: five pointed lobes.
     maple: [
-      [0, 0], [0.12, -0.06], [0.3, -0.02], [0.27, -0.14], [0.5, -0.24], [0.42, -0.32], [0.56, -0.5],
-      [0.4, -0.5], [0.36, -0.58], [0.2, -0.46], [0.22, -0.66], [0.28, -0.76], [0.14, -0.78], [0, -1],
+      [0, 0],
+      [0.12, -0.06],
+      [0.3, -0.02],
+      [0.27, -0.14],
+      [0.5, -0.24],
+      [0.42, -0.32],
+      [0.56, -0.5],
+      [0.4, -0.5],
+      [0.36, -0.58],
+      [0.2, -0.46],
+      [0.22, -0.66],
+      [0.28, -0.76],
+      [0.14, -0.78],
+      [0, -1],
     ],
     // Red oak: bristle-tipped lobes with deep sinuses.
     oak: [
-      [0, 0], [0.06, -0.12], [0.22, -0.16], [0.12, -0.26], [0.12, -0.32], [0.36, -0.38], [0.32, -0.46],
-      [0.14, -0.48], [0.14, -0.55], [0.36, -0.66], [0.28, -0.72], [0.12, -0.7], [0.12, -0.78],
-      [0.2, -0.88], [0.08, -0.88], [0, -1],
+      [0, 0],
+      [0.06, -0.12],
+      [0.22, -0.16],
+      [0.12, -0.26],
+      [0.12, -0.32],
+      [0.36, -0.38],
+      [0.32, -0.46],
+      [0.14, -0.48],
+      [0.14, -0.55],
+      [0.36, -0.66],
+      [0.28, -0.72],
+      [0.12, -0.7],
+      [0.12, -0.78],
+      [0.2, -0.88],
+      [0.08, -0.88],
+      [0, -1],
     ],
     // Beech and birch: a toothed oval.
     ovate: [
-      [0, 0], [0.12, -0.08], [0.22, -0.2], [0.24, -0.22], [0.29, -0.34], [0.31, -0.35], [0.31, -0.48],
-      [0.33, -0.5], [0.28, -0.62], [0.29, -0.65], [0.2, -0.78], [0.2, -0.81], [0.09, -0.92], [0, -1],
+      [0, 0],
+      [0.12, -0.08],
+      [0.22, -0.2],
+      [0.24, -0.22],
+      [0.29, -0.34],
+      [0.31, -0.35],
+      [0.31, -0.48],
+      [0.33, -0.5],
+      [0.28, -0.62],
+      [0.29, -0.65],
+      [0.2, -0.78],
+      [0.2, -0.81],
+      [0.09, -0.92],
+      [0, -1],
     ],
   };
   const hsl = (h: number, s: number, l: number) => `hsl(${h} ${s}% ${l}%)`;
@@ -146,7 +183,16 @@ export async function bakeInPage({
     l: number;
   }
   /** One leaf: outline, a gradient across the midrib, veins. `lit` 0 (deep inside) to 1 (outside). */
-  const leaf = (g: Ctx, kind: string, x: number, y: number, len: number, angle: number, c: Greens, lit: number) => {
+  const leaf = (
+    g: Ctx,
+    kind: string,
+    x: number,
+    y: number,
+    len: number,
+    angle: number,
+    c: Greens,
+    lit: number,
+  ) => {
     const pts = outlines[kind]!;
     const tone = c.l * (0.42 + 0.62 * lit) * between(0.78, 1.2);
     const hue = c.h + between(-12, 14);
@@ -260,23 +306,33 @@ export async function bakeInPage({
   const PINE: Rect = [30, 34, 226, 456];
 
   /** A conifer bough: a stem up the cell with overlapping needle twigs along both sides. */
-  const bough = (o: { pairs: number; reach: number; angle: number; tone: number; hue: number }) => (g: Ctx) => {
-    const f = (l: number) => `hue-rotate(${o.hue}deg) brightness(${(o.tone * l).toFixed(2)})`;
-    twig(g, [256, 508], [256, 60], 9, hsl(26, 22, 18));
-    for (const layer of [0, 1]) {
-      for (let i = 0; i < o.pairs; i++) {
-        const t = i / (o.pairs - 1);
-        const y = 480 - t * 380;
-        const len = o.reach * (1 - t * 0.55) * between(0.88, 1.1);
-        for (const s of [-1, 1]) {
-          const img = part('fir', FIR[Math.floor(rnd() * FIR.length)]!);
-          const a = s * (o.angle + between(-0.13, 0.13)) * (1 - t * 0.35);
-          put(g, img, 256, y + layer * 14, len * (layer ? 0.86 : 1), a, between(0.75, 1), f(layer ? 1.18 : 0.72));
+  const bough =
+    (o: { pairs: number; reach: number; angle: number; tone: number; hue: number }) => (g: Ctx) => {
+      const f = (l: number) => `hue-rotate(${o.hue}deg) brightness(${(o.tone * l).toFixed(2)})`;
+      twig(g, [256, 508], [256, 60], 9, hsl(26, 22, 18));
+      for (const layer of [0, 1]) {
+        for (let i = 0; i < o.pairs; i++) {
+          const t = i / (o.pairs - 1);
+          const y = 480 - t * 380;
+          const len = o.reach * (1 - t * 0.55) * between(0.88, 1.1);
+          for (const s of [-1, 1]) {
+            const img = part('fir', FIR[Math.floor(rnd() * FIR.length)]!);
+            const a = s * (o.angle + between(-0.13, 0.13)) * (1 - t * 0.35);
+            put(
+              g,
+              img,
+              256,
+              y + layer * 14,
+              len * (layer ? 0.86 : 1),
+              a,
+              between(0.75, 1),
+              f(layer ? 1.18 : 0.72),
+            );
+          }
         }
       }
-    }
-    put(g, part('fir', FIR[0]!), 256, 170, 158, 0, 1, f(1.2));
-  };
+      put(g, part('fir', FIR[0]!), 256, 170, 158, 0, 1, f(1.2));
+    };
 
   /** White pine: long soft needles in tufts, bunched at the end of the shoot. */
   const pineTuft = (g: Ctx) => {
@@ -289,7 +345,16 @@ export async function bakeInPage({
     ] as const)
       for (let i = 0; i < n; i++) {
         const a = ((i + 0.5) / n - 0.5) * 3.1 + between(-0.15, 0.15);
-        put(g, img, 256 + between(-10, 10), y + between(-22, 22), between(185, 240), a, between(0.8, 1.15), `brightness(${l}) hue-rotate(14deg) saturate(1.15)`);
+        put(
+          g,
+          img,
+          256 + between(-10, 10),
+          y + between(-22, 22),
+          between(185, 240),
+          a,
+          between(0.8, 1.15),
+          `brightness(${l}) hue-rotate(14deg) saturate(1.15)`,
+        );
       }
   };
 
@@ -315,7 +380,14 @@ export async function bakeInPage({
         py = ny;
         if (depth > 0 && i > 0) {
           const side = i % 2 ? 1 : -1;
-          grow(px, py, dir + side * between(0.45, 0.85), len * between(0.42, 0.6), w * 0.6, depth - 1);
+          grow(
+            px,
+            py,
+            dir + side * between(0.45, 0.85),
+            len * between(0.42, 0.6),
+            w * 0.6,
+            depth - 1,
+          );
         }
       }
       if (depth > 0) grow(px, py, dir + between(-0.3, 0.3), len * 0.5, w * 0.55, depth - 1);
@@ -324,14 +396,16 @@ export async function bakeInPage({
   };
 
   // --- undergrowth: 256 × 512 cells
-  const frond = (r: Rect, filter = 'none') => (g: Ctx) => {
-    const img = part('fern', r);
-    g.save();
-    g.filter = filter;
-    // Fill the cell's width: the scan's fronds are narrow.
-    g.drawImage(img, 8, 6, 240, 502);
-    g.restore();
-  };
+  const frond =
+    (r: Rect, filter = 'none') =>
+    (g: Ctx) => {
+      const img = part('fern', r);
+      g.save();
+      g.filter = filter;
+      // Fill the cell's width: the scan's fronds are narrow.
+      g.drawImage(img, 8, 6, 240, 502);
+      g.restore();
+    };
   const GRASS: Rect[] = [
     [200, 765, 520, 910],
     [250, 898, 515, 1022],
@@ -359,12 +433,28 @@ export async function bakeInPage({
       const y = 455 - t * 370;
       const len = 128 * (1 - t * 0.45);
       for (const s of [-1, 1])
-        put(g, part(scan, leaves[(i + (s > 0 ? 1 : 0)) % leaves.length]!), 128, y, len, s * (1.25 - t * 0.55) + between(-0.12, 0.12), between(0.72, 1), `${tone} brightness(${(0.7 + t * 0.45).toFixed(2)})`);
+        put(
+          g,
+          part(scan, leaves[(i + (s > 0 ? 1 : 0)) % leaves.length]!),
+          128,
+          y,
+          len,
+          s * (1.25 - t * 0.55) + between(-0.12, 0.12),
+          between(0.72, 1),
+          `${tone} brightness(${(0.7 + t * 0.45).toFixed(2)})`,
+        );
     }
     put(g, part(scan, leaves[0]!), 128, 92, 82, 0, 0.9, `${tone} brightness(1.2)`);
   };
-  const NETTLE: Rect[] = [[376, 636, 600, 932], [505, 385, 660, 575]];
-  const CORDATE: Rect[] = [[28, 320, 320, 625], [325, 125, 525, 360], [485, 610, 775, 905]];
+  const NETTLE: Rect[] = [
+    [376, 636, 600, 932],
+    [505, 385, 660, 575],
+  ];
+  const CORDATE: Rect[] = [
+    [28, 320, 320, 625],
+    [325, 125, 525, 360],
+    [485, 610, 775, 905],
+  ];
 
   const atlas = (cells: [Rect, (g: Ctx) => void, number, number][]) => {
     const [c, g] = canvas(SIZE, SIZE);
@@ -431,7 +521,12 @@ export async function bakeInPage({
       [tall(2), grass('saturate(1.1)'), 256, 512],
       [tall(3), grass('sepia(0.75) saturate(0.6) brightness(1.25)'), 256, 512],
       [tall(4), herb('nettle', NETTLE, 'saturate(1.1)'), 256, 512],
-      [tall(5), herb('cordate', CORDATE, 'saturate(0.85) hue-rotate(12deg) brightness(0.8)'), 256, 512],
+      [
+        tall(5),
+        herb('cordate', CORDATE, 'saturate(0.85) hue-rotate(12deg) brightness(0.8)'),
+        256,
+        512,
+      ],
       [tall(6), frond([85, 105, 240, 985], 'sepia(0.85) saturate(0.7) brightness(0.95)'), 256, 512],
       [tall(7), (g) => cluster('maple', { h: 88, s: 44, l: 32 }, 78, 170)(g), 512, 512],
     ]),

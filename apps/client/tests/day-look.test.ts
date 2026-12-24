@@ -50,7 +50,10 @@ describe('the day look (#29)', () => {
     // Sunlight, and a sky fill that lifts the shadows.
     expect(day.moon.intensity).toBeGreaterThan(night.moon.intensity);
     expect(day.moon.skyIntensity).toBeGreaterThan(night.moon.skyIntensity);
+    // Sunlight drowns a flashlight.
+    expect(day.flashlight.intensity).toBeLessThan(night.flashlight.intensity * 0.15);
     // The night stays exactly as signed off.
+    expect(night.flashlight).toEqual(DEFAULT_LOOK.flashlight);
     expect(night.fog.density).toBe(camp().fogDensity);
     expect(night.post.grade).toEqual(DEFAULT_LOOK.post.grade);
     expect(night.moon.kelvin).toBe(DEFAULT_LOOK.moon.kelvin);

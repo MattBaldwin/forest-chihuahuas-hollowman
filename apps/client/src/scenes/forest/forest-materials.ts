@@ -6,6 +6,7 @@ import {
   MeshStandardMaterial,
   ShaderChunk,
   type Texture,
+  Vector2,
 } from 'three';
 import type { ForestAtlas } from './cards';
 import type { ForestMaps } from './forest-maps';
@@ -24,9 +25,11 @@ interface Sway {
 const TREE_SWAY = { bend: 0.0045, flutter: 0.0016 };
 const PLANT_SWAY = { bend: 0.05, flutter: 0.012 };
 
-/** Bends a model with height, so bark and leaves move together; leaves flutter on top. */
-function swayChunk({ bend, flutter }: Sway, leaves: boolean): string {
-  return /* glsl */ `#include <begin_vertex>
+/**
+ * Bends a model with height, so bark and leaves move together; leaves flutter on top. The amounts
+ * are uniforms, so trees and plants share one program (each program costs a phone a compile).
+ */
+const swayChunk = (leaves: boolean) => /* glsl */ `#include <begin_vertex>
   {
     #ifdef USE_INSTANCING
       vec2 fchAt = instanceMatrix[3].xz;
@@ -35,34 +38,36 @@ function swayChunk({ bend, flutter }: Sway, leaves: boolean): string {
     #endif
     float fchPhase = fchAt.x * 0.13 + fchAt.y * 0.17;
     float fchGust = 0.65 + 0.35 * sin( fchWind * 0.31 + fchPhase * 0.4 );
-    float fchBend = position.y * position.y * ${bend.toFixed(5)} * fchGust;
+    float fchBend = position.y * position.y * fchSway.x * fchGust;
     transformed.x += fchBend * sin( fchWind * 1.1 + fchPhase );
     transformed.z += fchBend * sin( fchWind * 0.83 + fchPhase * 1.7 );
     ${
       leaves
-        ? `transformed += ${flutter.toFixed(5)} * fchGust * min( position.y * 3.0, 1.0 ) * vec3(
+        ? `transformed += fchSway.y * fchGust * min( position.y * 3.0, 1.0 ) * vec3(
       sin( fchWind * 2.9 + position.y * 31.0 + fchPhase * 5.0 ),
       sin( fchWind * 3.7 + position.x * 37.0 + fchPhase * 3.0 ),
       sin( fchWind * 3.1 + position.z * 29.0 + fchPhase * 7.0 ) );`
         : ''
     }
   }`;
-}
+
+const SWAY_PARS = '#include <common>\nuniform float fchWind;\nuniform vec2 fchSway;';
 
 /** Mipmaps thin out cut-out leaves; push their alpha back up with distance so crowns stay full. */
-const alphaBoost = (gain: number) => /* glsl */ `#include <map_fragment>
+const ALPHA_BOOST = /* glsl */ `#include <map_fragment>
   {
     vec2 fchDx = dFdx( vMapUv ) * 1024.0;
     vec2 fchDy = dFdy( vMapUv ) * 1024.0;
     float fchMip = max( 0.0, 0.5 * log2( max( dot( fchDx, fchDx ), dot( fchDy, fchDy ) ) + 1e-6 ) );
-    diffuseColor.a *= 1.0 + min( fchMip, 4.0 ) * ${gain.toFixed(2)};
+    diffuseColor.a *= 1.0 + min( fchMip, 4.0 ) * fchCard.x;
   }`;
 
 /** A cluster card seen nearly edge-on smears into a streak: let the cards behind it show. */
 const EDGE_FADE = /* glsl */ `
   {
     vec3 fchFace = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
-    diffuseColor.a *= smoothstep( 0.12, 0.38, abs( dot( fchFace, normalize( vViewPosition ) ) ) );
+    float fchFacing = abs( dot( fchFace, normalize( vViewPosition ) ) );
+    diffuseColor.a *= mix( 1.0, smoothstep( 0.12, 0.38, fchFacing ), fchCard.y );
   }`;
 
 /** Leaves: light wraps round the crown, and sun behind a leaf glows through it. */
@@ -103,12 +108,16 @@ function leafMaterial(
   };
   if (map) params.map = map;
   const m = new MeshLambertMaterial(params);
-  patch(m, `fch-leaf/${sway.bend}/${map ? 1 : 0}/${edgeOn}`, (shader) => {
-    shader.uniforms.fchWind = wind.fchWind;
+  const fchSway = { value: new Vector2(sway.bend, sway.flutter) };
+  // How much distance thickens the cut-outs, and whether cards fade when seen edge-on.
+  const fchCard = { value: new Vector2(sway === PLANT_SWAY ? 0.1 : 0.28, edgeOn ? 1 : 0) };
+  patch(m, `fch-leaf/${map ? 1 : 0}`, (shader) => {
+    Object.assign(shader.uniforms, wind, { fchSway, fchCard });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float fchWind;')
-      .replace('#include <begin_vertex>', swayChunk(sway, true));
+      .replace('#include <common>', SWAY_PARS)
+      .replace('#include <begin_vertex>', swayChunk(true));
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 fchCard;')
       .replace('#include <lights_lambert_pars_fragment>', LEAF_LIGHT)
       // Cards carry the crown's normal, so both faces are lit the same way.
       .replace(
@@ -118,7 +127,7 @@ function leafMaterial(
     if (map)
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <map_fragment>',
-        edgeOn ? alphaBoost(0.28) + EDGE_FADE : alphaBoost(sway === PLANT_SWAY ? 0.1 : 0.28),
+        ALPHA_BOOST + EDGE_FADE,
       );
   });
   return m;
@@ -138,22 +147,39 @@ export interface ForestMaterials {
 /** Materials for the living forest. Without maps (tests) surfaces are plain vertex colours. */
 export function createForestMaterials(maps: ForestMaps | null): ForestMaterials {
   const wind: ForestWind = { fchWind: { value: 0 } };
-  const bark = new MeshLambertMaterial({ name: 'forest-bark', vertexColors: true });
-  if (maps) {
-    bark.map = maps.bark.map;
-    bark.normalMap = maps.bark.normalMap;
-  }
-  const stem = new MeshLambertMaterial({ name: 'forest-stem', vertexColors: true });
-  for (const [m, sway] of [
-    [bark, TREE_SWAY],
-    [stem, PLANT_SWAY],
-  ] as const)
-    patch(m, `fch-sway/${sway.bend}`, (shader) => {
-      shader.uniforms.fchWind = wind.fchWind;
+  // Bark and stems are one program: `fchPlain` turns the bark scan off for smooth stems and caps.
+  const solid = (name: string, sway: Sway, plain: number) => {
+    const m = new MeshLambertMaterial({ name, vertexColors: true });
+    if (maps) {
+      m.map = maps.bark.map;
+      m.normalMap = maps.bark.normalMap;
+    }
+    const fchSway = { value: new Vector2(sway.bend, sway.flutter) };
+    const fchPlain = { value: plain };
+    patch(m, 'fch-solid', (shader) => {
+      Object.assign(shader.uniforms, wind, { fchSway, fchPlain });
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float fchWind;')
-        .replace('#include <begin_vertex>', swayChunk(sway, false));
+        .replace('#include <common>', SWAY_PARS)
+        .replace('#include <begin_vertex>', swayChunk(false));
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float fchPlain;')
+        .replace(
+          '#include <map_fragment>',
+          `vec4 fchTint = diffuseColor;
+          #include <map_fragment>
+          diffuseColor = mix( diffuseColor, fchTint, fchPlain );`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `vec3 fchSmooth = normal;
+          #include <normal_fragment_maps>
+          normal = normalize( mix( normal, fchSmooth, fchPlain ) );`,
+        );
     });
+    return m;
+  };
+  const bark = solid('forest-bark', TREE_SWAY, 0);
+  const stem = solid('forest-stem', PLANT_SWAY, 1);
   const weathered = new MeshStandardMaterial({
     name: 'site-weathered',
     vertexColors: true,

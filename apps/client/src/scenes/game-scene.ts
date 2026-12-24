@@ -494,8 +494,10 @@ export function createGameScene({
       await step();
       canopyShade = buildCanopyShade(worldData, queries, treeSpecies, withered);
       atmosphere.fog.setCanopyShade(canopyShade);
-      shafts = new SunShafts(canopyShade, (x, z) => terrain.heightAt(x, z));
-      scene.add(shafts.mesh);
+      if (quality.shadows) {
+        shafts = new SunShafts(canopyShade, (x, z) => terrain.heightAt(x, z));
+        scene.add(shafts.mesh);
+      }
       // The sky shows the authoritative day/night phase (#29): as it is now, without easing.
       atmosphere.setPhase(gameStore.getState().phase, true);
       // The camp's fire sits at the centre of the rings. Its light radius is the look's tier 1

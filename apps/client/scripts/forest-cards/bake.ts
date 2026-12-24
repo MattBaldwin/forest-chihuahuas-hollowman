@@ -27,7 +27,10 @@ const out = resolve(process.argv[2] ?? join(ROOT, 'assets-src/core/textures'));
 const { PNG } = createRequire(join(ROOT, 'tools/optimize-assets/package.json'))('pngjs') as {
   PNG: {
     new (o: { width: number; height: number }): { data: Buffer };
-    sync: { read(b: Buffer): { data: Buffer; width: number; height: number }; write(p: unknown): Buffer };
+    sync: {
+      read(b: Buffer): { data: Buffer; width: number; height: number };
+      write(p: unknown): Buffer;
+    };
   };
 };
 

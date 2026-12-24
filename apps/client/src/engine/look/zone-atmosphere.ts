@@ -186,6 +186,8 @@ const DAY_FOG = 5;
 const DAY_SKY_LIGHT = 34;
 /** How far daylight pulls the fog towards a neutral grey (0 keeps the ring's hue). */
 const DAY_FOG_GREY = 0.55;
+/** How much of a flashlight sunlight drowns: a torch hardly shows by day. */
+const DAY_FLASHLIGHT_DROP = 0.92;
 /** How much of the fire's amber in the fog daylight washes out. */
 const DAY_FIRE_TINT_DROP = 0.75;
 /** How much a cloud crossing the sun dims it (the moon's is 0.65). */
@@ -341,6 +343,9 @@ export function resolveLook(
   out.moon.kelvin = base.moon.kelvin;
   out.moon.skyIntensity = base.moon.skyIntensity * phase.skyLight * lerp(1, day.sky, d);
   out.moon.cloudShade = lerp(base.moon.cloudShade, DAY_CLOUD_SHADE, phase.daylight);
+  const torch = 1 - phase.daylight * DAY_FLASHLIGHT_DROP;
+  out.flashlight.intensity = base.flashlight.intensity * torch;
+  out.flashlight.beam = base.flashlight.beam * torch;
   out.sky.moonBrightness = base.sky.moonBrightness * (1 - phase.daylight);
   out.sky.daylight = phase.daylight;
   out.day.haze.r = day.haze.r;

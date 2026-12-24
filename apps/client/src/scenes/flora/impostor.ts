@@ -16,8 +16,11 @@ import {
   type WebGLRenderer,
 } from 'three';
 
-/** Pixels of the baked billboard (width × height). */
-const SIZE = { w: 256, h: 512 };
+/**
+ * Pixels of the baked billboard (width × height). Where billboards take over (half the draw
+ * distance) a tall tree covers about 240 pixels of a phone held upright at pixel ratio 2.
+ */
+const SIZE = { w: 128, h: 256 };
 /** Albedo is baked this much brighter, so dark leaves keep their tones in 8 bits. */
 const BAKE_GAIN = 2.5;
 
