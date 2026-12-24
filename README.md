@@ -207,6 +207,13 @@ ahead and to the right who attacks every few seconds (block it with **Q**), a ta
 ahead that never fights back (**R** to hit it), and a teen test player downed by an executioner.
 With the dev server running, `pnpm --filter @fch/client combat:shots` captures it into
 `docs/screenshots/combat/`. See [ADR 0041](docs/adr/0041-combat-presentation-and-gore.md).
+`SHOTS=touch` captures it as a phone player sees it: iPhone 13 landscape with the touch controls,
+from the follow camera.
+
+On a small screen, feedback is sized in screen space so it still reads on a phone. A block throws
+sparks and a short flash of light, blood droplets keep a minimum size for their blood level, and
+a faded (downed) body keeps a cold rim around its silhouette. The tuning is content
+(`combat-feedback`). See [ADR 0055](docs/adr/0055-combat-feedback-in-screen-space.md).
 
 ### Inventory and equipment
 

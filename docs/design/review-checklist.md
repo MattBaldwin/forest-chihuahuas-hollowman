@@ -15,6 +15,7 @@ The list grows with `owner-feedback-log.md`.
 
 - [ ] Horizon at or above the upper third; sky under ~40% of the frame at the default boom.
 - [ ] The player is fully in frame, feet clear of the controls, roughly centred.
+- [ ] Trees and branches near the camera don't cover the crosshair or the way ahead.
 - [ ] No HUD element overlaps another or covers the player's body; safe areas respected.
 - [ ] The real touch HUD shows (not the desktop hints).
 
@@ -38,8 +39,12 @@ The list grows with `owner-feedback-log.md`.
 - [ ] Trees have volume and taper; no flat cut-out cards or wire-thin branches, from level and from below.
 - [ ] The ground has material and variation (litter, texture, contrast), not a flat plane.
 - [ ] Props rest on the ground: no floating, nothing sunk past believable.
+- [ ] Every campsite prop, enlarged by day: recognisable at a glance, whole (no missing legs or lids), no flat slabs, not pure black.
+- [ ] Plants in the flashlight stay green at 1.5, 4 and 8 m. Unlit plants match the ground around them at dusk and night.
+- [ ] Ground litter and near trunks keep their detail in the beam: no black-and-white speckle, no burnt-out bark.
+- [ ] Looking up, or with the camera in a crown, leaf cards don't smear into streaks or fans.
 - [ ] Water looks like water and reacts (ripples, splashes) where the player walks.
-- [ ] Day has contrast and the late-autumn palette; night isn't crushed to black.
+- [ ] Day has contrast and the lush late-summer palette (Bone Orchard: ash-grey decay); night isn't crushed to black.
 
 ## Rendering
 

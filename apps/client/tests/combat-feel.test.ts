@@ -54,6 +54,31 @@ describe('impactFeel (#40)', () => {
     expect(impactFeel(hit(0, { parried: true }), FULL).hitStopMs).toBeGreaterThan(100);
   });
 
+  it('gives a local player a block nudge however little gets through (#251)', () => {
+    const floor = { shake: 0.35, hitStopMs: 60 };
+    const chip = hit(0, { blocked: true });
+    // Without a floor a blow that is wholly absorbed is not felt; with one it is.
+    expect(impactFeel(chip, FULL)).toEqual({ hitStopMs: 0, shake: 0 });
+    expect(impactFeel(chip, FULL, floor)).toEqual({ hitStopMs: 60, shake: 0.35 });
+    expect(impactFeel(hit(1, { blocked: true, local: 'ATTACKER' }), FULL, floor).shake).toBe(0.35);
+    // Only for a player in the fight, never on an unblocked hit, and a big blow still outweighs it.
+    expect(impactFeel(hit(0, { blocked: true, local: 'NONE' }), FULL, floor)).toEqual({
+      hitStopMs: 0,
+      shake: 0,
+    });
+    expect(impactFeel(hit(0), FULL, floor)).toEqual({ hitStopMs: 0, shake: 0 });
+    expect(impactFeel(hit(100, { blocked: true }), FULL, floor).shake).toBeGreaterThan(0.35);
+    // The setting and reduced motion still scale it or take it away.
+    expect(impactFeel(chip, { impactEffects: 'OFF', reducedMotion: false }, floor)).toEqual({
+      hitStopMs: 0,
+      shake: 0,
+    });
+    const reduced = impactFeel(chip, { impactEffects: 'REDUCED', reducedMotion: false }, floor);
+    expect(reduced.hitStopMs).toBe(24);
+    expect(reduced.shake).toBeCloseTo(0.14);
+    expect(impactFeel(chip, { impactEffects: 'FULL', reducedMotion: true }, floor).shake).toBe(0);
+  });
+
   it('can be reduced or turned off, and honours reduced motion', () => {
     const levels = IMPACT_EFFECT_LEVELS.map((impactEffects) =>
       impactFeel(hit(20), { impactEffects, reducedMotion: false }),

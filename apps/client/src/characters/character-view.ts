@@ -42,6 +42,7 @@ import {
   FLINCH_SECONDS,
 } from './combat-pose';
 import { applyAppearance } from './appearance';
+import { setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
@@ -389,6 +390,8 @@ export class CharacterView {
         }
         if (crossed) {
           m.transparent = o < 1 || m.userData.fchTransparent === true;
+          // The ghost's rim keeps the faded silhouette readable (#251).
+          setGhost(m, o < 1);
           m.needsUpdate = true;
         }
         // Cut-out cards (hair shells) stack several layers deep, so they fade faster, and their
