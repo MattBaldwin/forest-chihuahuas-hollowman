@@ -30,7 +30,7 @@ const LITTER = ['#8c4f24', '#a8692c', '#6e4a2c', '#b98a3e', '#7a3a20', '#9a7a4a'
 // Smooth noise in model space, for bark plates, moss, lichen, rust and paint (seeded; no
 // Math.random, so every build of a model is the same).
 
-function hash3(x: number, y: number, z: number, seed: number): number {
+export function hash3(x: number, y: number, z: number, seed: number): number {
   let h =
     Math.imul(x | 0, 374761393) ^
     Math.imul(y | 0, 668265263) ^
@@ -40,7 +40,7 @@ function hash3(x: number, y: number, z: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
-function valueNoise(x: number, y: number, z: number, seed: number): number {
+export function valueNoise(x: number, y: number, z: number, seed: number): number {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
   const zi = Math.floor(z);
@@ -58,7 +58,7 @@ function valueNoise(x: number, y: number, z: number, seed: number): number {
 }
 
 /** Two octaves of value noise at `freq` cycles per model unit, in 0..1. */
-function fbm(p: Vector3, freq: number, seed: number): number {
+export function fbm(p: Vector3, freq: number, seed: number): number {
   return (
     valueNoise(p.x * freq, p.y * freq, p.z * freq, seed) * 0.65 +
     valueNoise(p.x * freq * 2.3 + 7.1, p.y * freq * 2.3, p.z * freq * 2.3, seed + 1) * 0.35
@@ -73,7 +73,7 @@ const smooth = (a: number, b: number, x: number) => {
 // ---------------------------------------------------------------------------------------------
 // Building blocks.
 
-type Paint = (p: Vector3, n: Vector3, t: number) => Color;
+export type Paint = (p: Vector3, n: Vector3, t: number) => Color;
 
 interface TubeOptions {
   sides: number;
@@ -87,7 +87,7 @@ interface TubeOptions {
   density?: number;
 }
 
-interface Ring {
+export interface Ring {
   centre: Vector3;
   fwd: Vector3;
   side: Vector3;
@@ -101,7 +101,12 @@ interface Ring {
  * along a pipe. Frames are parallel-transported, so a bent limb doesn't twist. Returns the rings,
  * for sawn or snapped ends.
  */
-function tube(b: MeshBuilder, path: readonly Vector3[], radii: readonly number[], o: TubeOptions) {
+export function tube(
+  b: MeshBuilder,
+  path: readonly Vector3[],
+  radii: readonly number[],
+  o: TubeOptions,
+) {
   const n = path.length;
   const rings: Ring[] = [];
   const meanR = radii.reduce((a, r) => a + r, 0) / radii.length;
@@ -175,7 +180,7 @@ function tube(b: MeshBuilder, path: readonly Vector3[], radii: readonly number[]
  * A sawn end: growth rings (light earlywood, darker latewood) round an off-centre pith, with
  * the bark's edge as a dark rim. Faces along the ring's `fwd` (or against it with `flip`).
  */
-function endGrain(b: MeshBuilder, ring: Ring, wood: Color, rng: Rng, flip: boolean): void {
+export function endGrain(b: MeshBuilder, ring: Ring, wood: Color, rng: Rng, flip: boolean): void {
   const sides = ring.ids.length - 1;
   const dir = flip ? -1 : 1;
   const pith = ring.centre
@@ -222,7 +227,7 @@ function endGrain(b: MeshBuilder, ring: Ring, wood: Color, rng: Rng, flip: boole
 }
 
 /** A snapped end: splintered teeth of pale heartwood round a ragged hollow. */
-function snapped(b: MeshBuilder, ring: Ring, wood: Color, rng: Rng): void {
+export function snapped(b: MeshBuilder, ring: Ring, wood: Color, rng: Rng): void {
   const sides = ring.ids.length - 1;
   const teeth: number[] = [];
   const p = new Vector3();
