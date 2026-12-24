@@ -476,6 +476,9 @@ export function createGameScene({
         session,
         shadows: quality.shadows,
       });
+      // Gatherables fade like the plants they stand among, which also keeps them on the same
+      // shader programs (the fade is part of a program's key).
+      for (const root of gathering.roots) occluders.applyTo(root);
       scene.add(...gathering.roots);
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
