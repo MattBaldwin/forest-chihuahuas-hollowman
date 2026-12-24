@@ -1,6 +1,12 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
-import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
-import { hostGame, launchPlayerBrowser, openPlayer } from '../support/players';
+import { expect, test, type Browser, type CDPSession, type Page } from '@playwright/test';
+import { joinBots } from '../support/bots';
+import { dumpDiagnostics, note, resetDiagnostics, watchPage } from '../support/diagnostics';
+import {
+  acceptContentWarning,
+  hostGame,
+  launchPlayerBrowser,
+  openPlayer,
+} from '../support/players';
 
 const opened: Page[] = [];
 const browsers: Browser[] = [];
@@ -23,24 +29,6 @@ function shownPings(page: Page): Promise<{ type: string; text: string }[]> {
   );
 }
 
-/** The open chat log's scroll: whether it overflows, and whether its newest line is in view. */
-function logScroll(page: Page): Promise<{ overflows: boolean; atNewest: boolean; top: number }> {
-  return page.getByTestId('chat-log').evaluate((el) => ({
-    overflows: el.scrollHeight > el.clientHeight + 8,
-    atNewest: el.scrollHeight - el.clientHeight - el.scrollTop <= 8,
-    top: el.scrollTop,
-  }));
-}
-
-/** Send a chat line from in game: Enter opens the input, Enter sends and closes it. */
-async function sayInGame(page: Page, text: string): Promise<void> {
-  await page.keyboard.press('Enter');
-  // Filled at once: typing a long line key by key on two software-rendered games is slow.
-  await page.getByTestId('chat-input').fill(text);
-  await page.getByTestId('chat-input').press('Enter');
-  await expect(page.getByTestId('chat-input')).toHaveCount(0);
-}
-
 /**
  * Chat and pings (#87) between two players, each in a browser of their own (ADR 0028): chat in
  * the lobby and in game, and a ping one places showing for the other with its distance.
@@ -51,9 +39,6 @@ test('two players chat in the lobby and in game, and see each other’s pings', 
   playwright,
   launchOptions,
 }) => {
-  // Two games rendering in software, then the chat log's scroll (#238) on top of chat and pings:
-  // about 50 s on the 4-core machine, so a budget of its own rather than the default 60 s.
-  test.setTimeout(120_000);
   const ana = await openPlayer(browser, 'Ana');
   opened.push(ana);
   const code = await hostGame(ana);
@@ -105,35 +90,181 @@ test('two players chat in the lobby and in game, and see each other’s pings', 
   }
   await expect.poll(async () => (await shownPings(bo)).length).toBeGreaterThan(0);
   expect((await shownPings(bo)).length).toBeLessThanOrEqual(3);
+});
 
-  // #238: opening the log always shows the newest line, here on an iPhone held sideways. Ana
-  // sends long lines (within her burst) so Bo's log overflows; it opens at the newest.
-  await bo.setViewportSize({ width: 844, height: 390 });
-  const long = (n: number) =>
-    `line ${n}: the fire is low and the trees lean close, bring wood before dark and stay together`;
-  for (const n of [1, 2, 3]) await sayInGame(ana, long(n));
-  await expect(bo.getByTestId('chat-line').last()).toContainText('line 3:');
-  await bo.keyboard.press('Enter');
-  await expect(bo.getByTestId('chat-input')).toBeFocused();
-  expect(await logScroll(bo)).toMatchObject({ overflows: true, atNewest: true });
-  // The phone keyboard comes up and the view shrinks: the newest line stays in view.
-  await bo.setViewportSize({ width: 844, height: 250 });
-  await expect.poll(async () => (await logScroll(bo)).atNewest).toBe(true);
-  note('chat log opens at the newest line');
+/**
+ * A controllable `window.visualViewport`, installed before the game loads. iOS (Safari, and
+ * Chrome, which uses WebKit) doesn't shrink the layout viewport for the on-screen keyboard, only
+ * the visual viewport; Chromium here can't show a keyboard, so the test sets what iOS would report.
+ */
+const VISUAL_VIEWPORT_MOCK = `
+  (() => {
+    let height = null;
+    let offsetTop = 0;
+    const vv = new EventTarget();
+    Object.defineProperties(vv, {
+      height: { get: () => height ?? window.innerHeight },
+      width: { get: () => window.innerWidth },
+      offsetTop: { get: () => offsetTop },
+      offsetLeft: { get: () => 0 },
+      pageTop: { get: () => offsetTop },
+      pageLeft: { get: () => 0 },
+      scale: { get: () => 1 },
+    });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => vv });
+    window.__setVisualViewport = (h, top) => {
+      height = h;
+      offsetTop = top;
+      vv.dispatchEvent(new Event('resize'));
+    };
+  })();
+`;
 
-  // Bo scrolls up to read; a new line does not yank them down; a "new messages" button appears
-  // and takes them to it.
-  await bo.getByTestId('chat-log').evaluate((el) => {
-    el.scrollTop = 0;
+/** The open chat log's scroll: whether it overflows, and whether its newest line is in view. */
+function logScroll(page: Page): Promise<{ overflows: boolean; atNewest: boolean; top: number }> {
+  return page.getByTestId('chat-log').evaluate((el) => ({
+    overflows: el.scrollHeight > el.clientHeight + 8,
+    atNewest: el.scrollHeight - el.clientHeight - el.scrollTop <= 8,
+    top: el.scrollTop,
+  }));
+}
+
+/** The local player's position. */
+const position = (page: Page) =>
+  page.evaluate(() => {
+    interface Handles {
+      __FCH__: {
+        game: {
+          getState(): {
+            localEntityId: number | null;
+            entities: Record<number, { transform?: { x: number; z: number } }>;
+          };
+        };
+      };
+    }
+    const s = (window as unknown as Handles).__FCH__.game.getState();
+    const t = s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform;
+    return { x: t?.x ?? 0, z: t?.z ?? 0 };
   });
-  await expect(bo.getByTestId('chat-new-messages')).toHaveCount(0);
-  await sayInGame(ana, long(4));
-  await expect(bo.getByTestId('chat-line').last()).toContainText('line 4:');
-  await expect(bo.getByTestId('chat-new-messages')).toBeVisible();
-  expect((await logScroll(bo)).top).toBe(0);
-  await bo.getByTestId('chat-new-messages').click();
-  await expect(bo.getByTestId('chat-new-messages')).toHaveCount(0);
-  expect((await logScroll(bo)).atNewest).toBe(true);
-  // The input kept focus (on a phone, the keyboard stays up).
-  await expect(bo.getByTestId('chat-input')).toBeFocused();
+
+/** How far the player moves over `ms`. */
+async function travel(page: Page, ms: number): Promise<number> {
+  const a = await position(page);
+  await page.waitForTimeout(ms);
+  const b = await position(page);
+  return Math.hypot(b.x - a.x, b.z - a.z);
+}
+
+/** Real touch points through the DevTools protocol, every finger down in each event. */
+function touchScreen(cdp: CDPSession) {
+  const down = new Map<number, { id: number; x: number; y: number }>();
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd') =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...down.values()] });
+  return {
+    start: (id: number, x: number, y: number) => (down.set(id, { id, x, y }), send('touchStart')),
+    move: async (id: number, x: number, y: number) => {
+      down.set(id, { id, x, y });
+      await send('touchMove');
+    },
+    end: (id: number) => (down.delete(id), send('touchEnd')),
+  };
+}
+
+/**
+ * #238: the chat log on an iPhone held sideways. One player in the browser (a touch screen) and a
+ * headless player who only chats, so the test stays well inside the default time.
+ */
+test('chat on a phone: opens at the newest line, above the keyboard, controls hidden', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 844, height: 390 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 1,
+  });
+  await context.addInitScript(VISUAL_VIEWPORT_MOCK);
+  const page = await context.newPage();
+  opened.push(page);
+  await watchPage(page, 'Ana');
+  await page.goto('/');
+  await acceptContentWarning(page);
+  await page.getByTestId('display-name').fill('Ana');
+  const code = await hostGame(page);
+  const bots = await joinBots(code, 1);
+  const bo = bots.rooms[0]!;
+  let requestId = 1;
+  const intent = (body: Record<string, unknown>) =>
+    bo.send('INTENT', { type: 'INTENT', requestId: requestId++, intent: body });
+  try {
+    await expect(page.getByTestId('lobby-player')).toHaveCount(2);
+    intent({ type: 'SET_READY', ready: true });
+    await page.getByTestId('lobby-start').click();
+    await expect(page.getByTestId('game-hud')).toBeVisible();
+    await expect(page.getByTestId('touch-controls')).toBeVisible();
+    note('in game on a phone');
+
+    // Bo sends long lines (within the chat burst) so the open log overflows.
+    const long = (n: number) =>
+      `line ${n}: the fire is low and the trees lean close, bring wood before dark, stay together on the path and watch the ferns by the well`;
+    for (const n of [1, 2, 3]) intent({ type: 'CHAT', text: long(n) });
+    await expect(page.getByTestId('chat-line').last()).toContainText('line 3:');
+
+    // Ana walks with the stick, and the chat opens while her thumb is still on it (by the
+    // keyboard here: Chromium makes no click from a second finger's tap while one is held). The
+    // stick and buttons hide, and she stops: the held stick is let go, not stuck.
+    const fingers = touchScreen(await context.newCDPSession(page));
+    await fingers.start(1, 110, 290);
+    await fingers.move(1, 110, 260);
+    await fingers.move(1, 110, 230);
+    await expect.poll(() => travel(page, 300)).toBeGreaterThan(0.2);
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('chat-input')).toBeVisible();
+    await expect(page.getByTestId('touch-controls')).toHaveCount(0);
+    await expect.poll(() => travel(page, 300)).toBeLessThan(0.02);
+    await fingers.end(1);
+    note('chat open, controls hidden, player stopped');
+
+    // The log opens at its newest line.
+    expect(await logScroll(page)).toMatchObject({ overflows: true, atNewest: true });
+
+    // The keyboard comes up the iOS way: only the visual viewport shrinks (to the top 170 px).
+    // The input sits above it, and the log still shows its newest line.
+    await page.evaluate(() =>
+      (
+        window as unknown as { __setVisualViewport(h: number, t: number): void }
+      ).__setVisualViewport(170, 0),
+    );
+    await expect
+      .poll(async () => {
+        const box = await page.getByTestId('chat-input').boundingBox();
+        return box ? box.y + box.height : Infinity;
+      })
+      .toBeLessThanOrEqual(170);
+    await expect.poll(async () => (await logScroll(page)).atNewest).toBe(true);
+    note('input above the keyboard');
+
+    // Ana scrolls up to read; a new line doesn't yank her down, a "new messages" button appears
+    // and takes her to it, keeping the input focused (the keyboard stays up).
+    await page.getByTestId('chat-log').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await expect(page.getByTestId('chat-new-messages')).toHaveCount(0);
+    intent({ type: 'CHAT', text: long(4) });
+    await expect(page.getByTestId('chat-line').last()).toContainText('line 4:');
+    await expect(page.getByTestId('chat-new-messages')).toBeVisible();
+    expect((await logScroll(page)).top).toBe(0);
+    await page.getByTestId('chat-input').focus();
+    await page.getByTestId('chat-new-messages').tap();
+    await expect(page.getByTestId('chat-new-messages')).toHaveCount(0);
+    expect((await logScroll(page)).atNewest).toBe(true);
+    await expect(page.getByTestId('chat-input')).toBeFocused();
+
+    // Closing the chat brings the controls back.
+    await page.getByTestId('chat-input').press('Escape');
+    await expect(page.getByTestId('chat-input')).toHaveCount(0);
+    await expect(page.getByTestId('touch-controls')).toBeVisible();
+  } finally {
+    await bots.leave();
+  }
 });

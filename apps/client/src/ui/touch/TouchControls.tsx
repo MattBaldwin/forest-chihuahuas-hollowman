@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useComms } from '../../comms/comms-store';
 import { installTouchGuards } from '../../input/touch/browser-guards';
-import { useInputMode, watchInputMode } from '../../input/touch/input-mode';
+import { useInputMode, watchInputMode, type InputMode } from '../../input/touch/input-mode';
 import { touchSink } from '../../input/touch/touch-bridge';
 import { TouchController, type TouchButtonSpec } from '../../input/touch/touch-controller';
 import {
@@ -31,7 +32,18 @@ import { TouchGlyph } from './touch-icons';
 export function TouchControls() {
   useEffect(() => watchInputMode(), []);
   const mode = useInputMode();
-  return mode === 'TOUCH' ? <TouchOverlay /> : null;
+  const chatOpen = useComms((s) => s.chatOpen);
+  return touchControlsShown(mode, chatOpen) ? <TouchOverlay /> : null;
+}
+
+/**
+ * Whether the stick and buttons show (#238): on a touch screen, except while the chat input is
+ * open. Typing needs the keyboard, which covers them, and they would be drawn over the HUD in the
+ * space left above it. Hiding unmounts the overlay, whose controller lifts every finger
+ * (`dispose`), so a stick or button held when chat opens is released, not stuck.
+ */
+export function touchControlsShown(mode: InputMode, chatOpen: boolean): boolean {
+  return mode === 'TOUCH' && !chatOpen;
 }
 
 const SPECS: ReadonlyMap<string, TouchButtonSpec> = new Map(

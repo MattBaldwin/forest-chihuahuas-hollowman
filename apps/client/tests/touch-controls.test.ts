@@ -23,6 +23,7 @@ import {
 } from '../src/input/touch/touch-layout';
 import { parseTouchSettings, DEFAULT_TOUCH_SETTINGS } from '../src/input/touch/touch-settings';
 import { VirtualStick } from '../src/input/touch/virtual-stick';
+import { touchControlsShown } from '../src/ui/touch/TouchControls';
 
 class FakeDoc extends EventTarget {
   pointerLockElement: unknown = null;
@@ -244,6 +245,27 @@ describe('TouchController: multi-touch pointer simulation (#219)', () => {
     expect(cmd.buttons).toBe(0);
     expect(c.activeFingers).toBe(0);
     expect(c.pressed.size).toBe(0);
+  });
+
+  it('hides while chat is open, letting go of a held stick and button (#238)', () => {
+    expect(touchControlsShown('TOUCH', false)).toBe(true);
+    expect(touchControlsShown('TOUCH', true)).toBe(false);
+    expect(touchControlsShown('MOUSE', false)).toBe(false);
+    // Hiding unmounts the overlay, which disposes its controller: a thumb on the stick and a
+    // finger on Block when the chat opens are let go, not left pushing and blocking.
+    const { c } = controller();
+    c.down(1, 100, 700);
+    c.move(1, 100, 640);
+    c.down(2, 0, 0, spec('block'), 'block');
+    const held = input.sample(1);
+    expect(held.moveY).toBeGreaterThan(0.5);
+    expect(held.buttons & INPUT_BUTTON.BLOCK).toBeTruthy();
+    c.dispose();
+    const after = input.sample(2);
+    expect(after.moveX).toBe(0);
+    expect(after.moveY).toBe(0);
+    expect(after.buttons).toBe(0);
+    expect(c.activeFingers).toBe(0);
   });
 
   it('keys still win over the stick, and the mouse path is unchanged', () => {

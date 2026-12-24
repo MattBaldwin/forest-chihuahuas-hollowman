@@ -21,6 +21,7 @@ import {
   NewMessages,
   atBottom,
   commsVisible,
+  keyboardInset,
   onNewLine,
 } from '../src/ui/screens/comms/ChatPanel';
 import { CommsHud } from '../src/ui/screens/comms/CommsHud';
@@ -329,6 +330,18 @@ describe('comms UI', () => {
     const jump = renderToStaticMarkup(<NewMessages onClick={() => undefined} />);
     expect(jump).toMatch(/^<button type="button"[^>]*data-testid="chat-new-messages"/);
     expect(jump).toContain('New messages');
+  });
+
+  it('lifts the chat above a keyboard that only shrinks the visual viewport (iOS, #238)', () => {
+    // iPhone 13 sideways: the layout stays 390 px tall; the keyboard leaves the top 170 visible.
+    expect(keyboardInset(390, { offsetTop: 0, height: 170 })).toBe(220);
+    // iOS also pans the visible area down to the focused input: the lift shrinks by that much.
+    expect(keyboardInset(390, { offsetTop: 60, height: 170 })).toBe(160);
+    // No keyboard, or a browser that resizes the layout for it (Android, desktop): no lift.
+    expect(keyboardInset(390, { offsetTop: 0, height: 390 })).toBe(0);
+    expect(keyboardInset(250, { offsetTop: 0, height: 250 })).toBe(0);
+    // Never negative (a zoomed-in view can see past the container's bottom).
+    expect(keyboardInset(390, { offsetTop: 300, height: 200 })).toBe(0);
   });
 
   it('shows chat and pings in multiplayer only', () => {

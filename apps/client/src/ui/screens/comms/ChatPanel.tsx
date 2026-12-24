@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -80,11 +81,19 @@ export function HudChat({ dock }: { dock?: ReactNode }) {
   const me = useGameState((s) => s.localPlayerId);
   const now = useNow(open ? null : 1000);
   useChatKey();
+  const panel = useRef<HTMLDivElement>(null);
+  const keyboard = useKeyboardRoom(panel, open);
   const shown = open
     ? messages
     : messages.slice(-HUD_LINES).filter((m) => now - m.receivedAt < HUD_LINE_MS);
+  const room: CSSProperties | undefined = keyboard
+    ? ({
+        ['--keyboard-inset' as string]: `${keyboard.inset}px`,
+        ['--visible-height' as string]: `${keyboard.height}px`,
+      } as CSSProperties)
+    : undefined;
   return (
-    <div className={styles.hud} data-open={open} data-testid="chat-panel">
+    <div ref={panel} className={styles.hud} style={room} data-open={open} data-testid="chat-panel">
       {shown.length > 0 && (
         <ChatLog
           // A fresh log each time it opens or closes: opening always starts at the newest line.
@@ -327,6 +336,53 @@ function useChatKey(): void {
       setChatOpen(false);
     };
   }, []);
+}
+
+/** The part of the screen a player can see, in layout-viewport pixels (`window.visualViewport`). */
+export interface VisibleArea {
+  offsetTop: number;
+  height: number;
+}
+
+/**
+ * How far to lift a panel anchored to the bottom of its container so it sits above the on-screen
+ * keyboard (#238). iOS (Safari, and Chrome, which uses WebKit) doesn't shrink the layout viewport
+ * for the keyboard, only the visual viewport: without this the chat input can be behind the
+ * keyboard. Where the layout does shrink (Android, desktop), the visible area reaches the
+ * container's bottom and the lift is 0.
+ */
+export function keyboardInset(containerBottom: number, visible: VisibleArea): number {
+  return Math.max(0, Math.round(containerBottom - (visible.offsetTop + visible.height)));
+}
+
+/** While `active`, follow `window.visualViewport`: the lift for `el`'s panel and the visible height. */
+function useKeyboardRoom(
+  el: RefObject<HTMLElement | null>,
+  active: boolean,
+): { inset: number; height: number } | null {
+  const [room, setRoom] = useState<{ inset: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+    if (!active || !vv) {
+      setRoom(null);
+      return;
+    }
+    const update = () => {
+      const container = el.current?.offsetParent ?? document.documentElement;
+      const bottom = container.getBoundingClientRect().bottom;
+      const inset = keyboardInset(bottom, vv);
+      const height = Math.round(vv.height);
+      setRoom((r) => (r && r.inset === inset && r.height === height ? r : { inset, height }));
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, [el, active]);
+  return room;
 }
 
 /** `performance.now()`, refreshed every `everyMs` (null: not ticking). */
