@@ -13,7 +13,8 @@ export interface StashConfig {
 
 export const DEFAULT_STASH: StashConfig = {
   slots: 30,
-  // Beside the fire, clear of the 2 m spawn ring and of the lantern at (1.5, −1.5).
+  // In a generated world the stash stands where its camp prop does (`camp-prop.stash`, #280),
+  // which a test holds equal to these: they are for worlds without camp props (test arenas).
   x: -2.6,
   z: 2.4,
   radius: 0.5,

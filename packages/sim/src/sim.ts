@@ -587,9 +587,10 @@ export function createSim(options: SimOptions): Sim {
     items: itemLookup(content),
     nextInstanceId: () => nextInstanceId++,
     inventory,
-    config: { ...DEFAULT_STASH, ...options.config?.stash },
+    config: { ...DEFAULT_STASH, ...stashProp(options.world), ...options.config?.stash },
     reach: config.interaction.reach + config.interaction.reachSlack,
-    groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
+    // The terrain under it: the crate's own collider would put the stash on top of itself.
+    groundAt: (x, z) => physics.terrainHeightAt(x, z) ?? physics.groundHeightAt(x, z) ?? 0,
   });
   interactions.register(stash.provider);
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
@@ -1102,6 +1103,16 @@ export function createSim(options: SimOptions): Sim {
 
 /** Rings around the camp centre that spawn spots are taken from, inner first, metres. */
 const SPAWN_RINGS = [2, 3, 4, 5, 6] as const;
+
+/**
+ * The stash's place from the world's camp prop with the `STASH` role (#280), if the world has
+ * one: worldgen, the sim and the client all read the same prop. Worlds without (test arenas)
+ * keep `DEFAULT_STASH`, which a test holds equal to the content.
+ */
+function stashProp(world: WorldData | undefined): Partial<StashConfig> {
+  const prop = world?.campProps.find((p) => p.role === 'STASH');
+  return prop ? { x: prop.x, z: prop.z, radius: prop.collider.radius } : {};
+}
 
 /**
  * The `slot`-th free spawn spot around the camp centre: spots go round each ring in turn

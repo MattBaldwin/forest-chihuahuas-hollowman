@@ -3,7 +3,7 @@ import { sampleHeightmap } from './heightmap';
 import type { CampProp, Heightmap, WorldPrimitive } from './types';
 
 /**
- * The camp's fixed props (#280): the fire, the lantern post, and later the tent and built
+ * The camp's fixed props (#280): the fire, the lantern post, the stash's crate, and later the tent and built
  * structures (#53, #55). Each stands on the ground at the camp centre (the world origin) plus its
  * offset, and has an upright cylinder collider in `worldColliders`, so the sim, the server,
  * prediction and the camera all see it.
@@ -12,7 +12,7 @@ import type { CampProp, Heightmap, WorldPrimitive } from './types';
 /** The fields worldgen reads (a `CampPropDef` satisfies this). */
 export type CampPropSpec = Pick<
   CampPropDef,
-  'id' | 'offset' | 'yaw' | 'minCampTier' | 'collider' | 'visual'
+  'id' | 'offset' | 'yaw' | 'minCampTier' | 'collider' | 'visual' | 'role'
 >;
 
 /** The camp tier a new world starts at. Higher tiers are built in play (#53). */
@@ -37,6 +37,7 @@ export function placeCampProps(
         yaw: s.yaw,
         collider: s.collider,
         visual: s.visual,
+        ...(s.role && { role: s.role }),
       };
     });
 }

@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { runPredictionHarness, type InputRecording } from './prediction-harness';
 import { createSim } from '../src/sim';
+import { DEFAULT_STASH } from '../src/stash/config';
 
 /**
  * The camp's props collide (#280): nobody walks through the fire or the lantern post, nobody
@@ -32,7 +33,8 @@ const props: CampProp[] = registry.all(CampPropType).map((d) => ({
   visual: d.visual,
 }));
 const fire = props.find((p) => p.collider.standable === false)!;
-const post = props.find((p) => p.id === 'camp-prop.lantern-post')!;
+/** Every prop but the fire. */
+const others = props.filter((p) => p !== fire);
 const CAPSULE_RADIUS = 0.35;
 
 function cmd(
@@ -109,11 +111,17 @@ describe('camp props collide (#280)', () => {
     for (let k = 0; k < 16; k++) {
       const angle = (k / 16) * Math.PI * 2;
       const start = { x: fire.x + Math.cos(angle) * 4, z: fire.z + Math.sin(angle) * 4 };
-      // Skip the side the lantern post stands on: it blocks the walk before the fire does.
+      // Skip a side another prop (the lantern post, the stash) stands on: it blocks the walk first.
       const { drive } = camp(start, yawToFire(start.x, start.z));
       const end = drive(60, { moveY: 1 });
       const d = fromFire(end);
-      if (Math.hypot(end.x - post.x, end.z - post.z) < 1) continue;
+      // A walk that starts inside another prop, or ends against one, isn't about the fire.
+      const near = (q: { x: number; z: number }) =>
+        others.some(
+          (p) => Math.hypot(q.x - p.x, q.z - p.z) < p.collider.radius + CAPSULE_RADIUS + 0.3,
+        );
+      const blocked = near(start) || near(end);
+      if (blocked) continue;
       expect(d).toBeGreaterThanOrEqual(fire.collider.radius + CAPSULE_RADIUS - 0.02);
       // Reach is measured from the target's edge (#280's fire, any later use of it).
       expect(d - fire.collider.radius).toBeLessThan(INTERACTION_REACH);
@@ -246,5 +254,29 @@ describe('prediction across the slide-off (#280)', () => {
         expect(on.finalError).toBeLessThan(1e-3);
       }
     }
+  });
+});
+
+describe('the camp stash is a camp prop (#280)', () => {
+  it('stands where its prop does, on the terrain, in the sim and for arenas alike', () => {
+    const world = generateWorld({
+      seed: 'camp-props-stash',
+      ...worldContent(registry),
+      vegetation: false,
+    });
+    const prop = world.campProps.find((p) => p.role === 'STASH')!;
+    expect(prop).toBeDefined();
+    expect(world.campProps.filter((p) => p.role === 'STASH')).toHaveLength(1);
+    const sim = createSim({ seed: 'stash', mode: 'MULTIPLAYER', world });
+    const { x, y, z } = sim.stash.position;
+    expect({ x, z }).toEqual({ x: prop.x, z: prop.z });
+    // On the ground under the crate, not on its lid.
+    expect(y).toBeCloseTo(prop.y, 1);
+    // Worlds without camp props (test arenas) use DEFAULT_STASH: the same place and size.
+    expect({ x: DEFAULT_STASH.x, z: DEFAULT_STASH.z, radius: DEFAULT_STASH.radius }).toEqual({
+      x: prop.x,
+      z: prop.z,
+      radius: prop.collider.radius,
+    });
   });
 });

@@ -30,6 +30,12 @@ The static colliders the sim, server, client prediction and camera share all com
      the opening view and caught the flashlight. It is turned so the arm reaches toward the
      fire. Its light now hangs at the lantern on the arm; before, the light sat in the air beside the
      post.
+   - **Stash crate** (#38, from #295): r 0.5 m (the stash's reach radius), 0.42 m tall, so it is
+     walked round, not stepped onto. Its prop has `role: 'STASH'`: the sim's stash stands where
+     that prop does, on the terrain under it, and the client draws the crate from the same prop.
+     The sim finds it by role, never by id. `DEFAULT_STASH` keeps the same numbers for worlds
+     without camp props (test arenas), and a test holds the two equal. The client's
+     `CampStashView`, which placed the crate from the stash's sync event, is gone.
 4. **No standing in the fire.** A player can jump about 1.06 m, so a 0.5 m ring can be jumped onto.
    A primitive can say `standable: false`. A character resting on such a top slides off outward at
    up to 5 m/s, and can't push back in. While coming down within 0.4 m of its edge, it can't move

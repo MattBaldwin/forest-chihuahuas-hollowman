@@ -45,6 +45,11 @@ const CampPropType = defineContentType(
       standable: z.boolean().default(true),
     }),
     visual: CampPropVisual,
+    /**
+     * What the sim makes of it, if anything: `STASH` is the shared camp stash (#38), which stands
+     * where this prop does and is reached from its collider's edge. At most one prop per role.
+     */
+    role: z.enum(['STASH']).optional(),
   }),
 );
 export default CampPropType;

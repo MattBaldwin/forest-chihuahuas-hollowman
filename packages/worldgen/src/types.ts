@@ -338,7 +338,7 @@ export interface CoverSet {
 }
 
 /** A camp prop placed in the world: its content, standing on the ground at (x, y, z). */
-export interface CampProp extends Pick<CampPropDef, 'id' | 'yaw' | 'collider' | 'visual'> {
+export interface CampProp extends Pick<CampPropDef, 'id' | 'yaw' | 'collider' | 'visual' | 'role'> {
   x: number;
   y: number;
   z: number;
