@@ -25,6 +25,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { OccluderFade } from '../engine/look/occluder-fade';
+import { lampCeilingGaps } from '../engine/look/lamp-ceiling';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
@@ -723,6 +724,8 @@ export function createGameScene({
       }
       if (DEBUG_HANDLES) {
         Object.assign(window, {
+          // Lit materials a flashlight could burn out (#259): none.
+          __FCH_LAMPS__: { gaps: () => lampCeilingGaps(scene) },
           __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
           // What combat presentation is showing (#40): live effects, and a fighter's treatment.
           __FCH_COMBAT__: {

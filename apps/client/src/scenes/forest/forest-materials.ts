@@ -9,6 +9,7 @@ import {
   Vector2,
   Vector4,
 } from 'three';
+import { setLampCeiling } from '../../engine/look/lamp-ceiling';
 import type { ForestAtlas } from './cards';
 import type { ForestMaps } from './forest-maps';
 
@@ -92,9 +93,7 @@ const EDGE_COVERAGE = ShaderChunk.alphatest_fragment.replace(
 );
 
 /**
- * The strongest light a lamp throws on leaves. The beam falls off with distance from thousands of
- * units at arm's length to about ninety at 8 m; a fern beside the player burnt out to white. Leaves
- * near a lamp approach this instead, all channels alike, so they keep their hue.
+ * The strongest light a lamp throws on leaves (`engine/look/lamp-ceiling.ts`).
  */
 export const LAMP_LIMIT = 18;
 /** Extra saturation of lamp-lit leaves at night, against the night grade's muting. */
@@ -131,8 +130,7 @@ ${ShaderChunk.lights_lambert_pars_fragment
   )
   .replace(
     'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
-    /* glsl */ `vec3 fchLeaf = material.diffuseColor / ( 1.0 + max( directLight.color.r,
-		max( directLight.color.g, directLight.color.b ) ) / ${LAMP_LIMIT.toFixed(1)} );
+    /* glsl */ `vec3 fchLeaf = material.diffuseColor;
 	fchLeaf = max( mix( vec3( dot( fchLeaf, vec3( 0.3, 0.6, 0.1 ) ) ), fchLeaf,
 		mix( ${LAMP_RICHNESS.toFixed(2)}, 1.0, fchDay ) ), 0.0 );
 	#if NUM_DIR_LIGHTS > 0
@@ -145,53 +143,21 @@ ${ShaderChunk.lights_lambert_pars_fragment
   )}`;
 
 /**
- * Bark and ground under a lamp: its light levels off as on leaves (a trunk at arm's length burnt
- * out to white), and wraps a little round the bumps. A flashlight skims the ground, so without
- * that half of every fallen leaf went black beside a cream one, and the litter read as noise.
- * The moon and sun (the one directional light) are left alone.
+ * Bark and ground under a lamp: how bright it may get (`engine/look/lamp-ceiling.ts`), and how far
+ * its light wraps round the bumps. A flashlight skims the ground, so without the wrap half of every
+ * fallen leaf went black beside a cream one, and the litter read as noise. The moon and sun (the
+ * one directional light) do not wrap.
  */
-export const SURFACE_LAMP = { ground: 30, bark: 12, props: 8, wrap: 0.45 } as const;
+export const SURFACE_LAMP = { ground: 30, bark: 12, wrap: 0.45 } as const;
 
-const surfaceLight = (limit: number) =>
-  ShaderChunk.lights_lambert_pars_fragment
-    .replace(
-      'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
-      /* glsl */ `float fchDot = dot( geometryNormal, directLight.direction );
+const SURFACE_LIGHT = ShaderChunk.lights_lambert_pars_fragment.replace(
+  'float dotNL = saturate( dot( geometryNormal, directLight.direction ) );',
+  /* glsl */ `float fchDot = dot( geometryNormal, directLight.direction );
 	float dotNL = saturate( ( fchDot + ${SURFACE_LAMP.wrap.toFixed(2)} ) / ${(1 + SURFACE_LAMP.wrap).toFixed(2)} );
-	float fchLevel = 1.0 / ( 1.0 + max( directLight.color.r,
-		max( directLight.color.g, directLight.color.b ) ) / ${limit.toFixed(1)} );
 	#if NUM_DIR_LIGHTS > 0
-		if ( directLight.direction == directionalLights[ 0 ].direction ) {
-			dotNL = saturate( fchDot );
-			fchLevel = 1.0;
-		}
+		if ( directLight.direction == directionalLights[ 0 ].direction ) dotNL = saturate( fchDot );
 	#endif`,
-    )
-    .replace('dotNL * directLight.color', 'dotNL * fchLevel * directLight.color');
-
-/**
- * The same ceiling for campsite props, which are shaded as standard materials: a mirror or a cooler
- * lid at arm's length burnt out to white and hazed the whole picture.
- */
-const PROP_LIGHT = (() => {
-  const chunk = ShaderChunk.lights_physical_pars_fragment;
-  const at = chunk.indexOf('void RE_Direct_Physical( const in IncidentLight directLight,');
-  if (at < 0) throw new Error('site-weathered: direct light hook not found');
-  const body = chunk.indexOf('{', at) + 1;
-  return (
-    chunk.slice(0, at) +
-    chunk.slice(at, body).replace('IncidentLight directLight', 'IncidentLight fchLight') +
-    /* glsl */ `
-	IncidentLight directLight = fchLight;
-	float fchLevel = 1.0 / ( 1.0 + max( fchLight.color.r,
-		max( fchLight.color.g, fchLight.color.b ) ) / ${SURFACE_LAMP.props.toFixed(1)} );
-	#if NUM_DIR_LIGHTS > 0
-		if ( fchLight.direction == directionalLights[ 0 ].direction ) fchLevel = 1.0;
-	#endif
-	directLight.color *= fchLevel;` +
-    chunk.slice(body)
-  );
-})();
+);
 
 function patch(
   material: Material,
@@ -222,7 +188,7 @@ function leafMaterial(
     side: DoubleSide,
   };
   if (map) params.map = map;
-  const m = new MeshLambertMaterial(params);
+  const m = setLampCeiling(new MeshLambertMaterial(params), { knee: 0, max: LAMP_LIMIT });
   const fchSway = { value: new Vector2(sway.bend, sway.flutter) };
   // How much distance thickens the cut-outs, whether cards fade when seen edge-on, and `MOONLIT`.
   const plant = sway === PLANT_SWAY;
@@ -278,7 +244,10 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
   const wind: ForestWind = { fchWind: { value: 0 }, fchDay: { value: 1 } };
   // Bark and stems are one program: `fchPlain` turns the bark scan off for smooth stems and caps.
   const solid = (name: string, sway: Sway, plain: number) => {
-    const m = new MeshLambertMaterial({ name, vertexColors: true });
+    const m = setLampCeiling(new MeshLambertMaterial({ name, vertexColors: true }), {
+      knee: 0,
+      max: SURFACE_LAMP.bark,
+    });
     if (maps) {
       m.map = maps.bark.map;
       m.normalMap = maps.bark.normalMap;
@@ -292,7 +261,7 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
         .replace('#include <begin_vertex>', swayChunk(false));
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float fchPlain;')
-        .replace('#include <lights_lambert_pars_fragment>', surfaceLight(SURFACE_LAMP.bark))
+        .replace('#include <lights_lambert_pars_fragment>', SURFACE_LIGHT)
         .replace(
           '#include <map_fragment>',
           `vec4 fchTint = diffuseColor;
@@ -319,13 +288,11 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
     weathered.map = maps.ash.map;
     patch(weathered, 'fch-weathered', (shader) => {
       // Of the scan, only its light and dark: it streaks and stains the prop's own colour.
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <lights_physical_pars_fragment>', PROP_LIGHT)
-        .replace(
-          '#include <map_fragment>',
-          `float fchGrime = dot( texture2D( map, vMapUv ).rgb, vec3( 0.3, 0.6, 0.1 ) );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `float fchGrime = dot( texture2D( map, vMapUv ).rgb, vec3( 0.3, 0.6, 0.1 ) );
         diffuseColor.rgb *= 0.68 + 0.5 * smoothstep( 0.02, 0.42, fchGrime );`,
-        );
+      );
     });
   }
   const leaves = {
@@ -372,6 +339,7 @@ export function createForestFloor(maps: ForestMaps, simple = false): MeshLambert
     map: maps.moss.map,
     normalMap: simple ? null : maps.moss.normalMap,
   });
+  setLampCeiling(m, { knee: 0, max: SURFACE_LAMP.ground });
   const extra = {
     fchLitter: { value: maps.litter.map },
     fchLitterN: { value: maps.litter.normalMap },
@@ -386,7 +354,7 @@ export function createForestFloor(maps: ForestMaps, simple = false): MeshLambert
       )
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSplat = splat;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <lights_lambert_pars_fragment>', surfaceLight(SURFACE_LAMP.ground))
+      .replace('#include <lights_lambert_pars_fragment>', SURFACE_LIGHT)
       .replace(
         '#include <common>',
         /* glsl */ `#include <common>

@@ -8,7 +8,6 @@ import {
   type Object3D,
   type Scene,
   RGFormat,
-  ShaderChunk,
   SRGBColorSpace,
   Vector2,
   Vector3,
@@ -16,6 +15,12 @@ import {
 } from 'three';
 import { glDebugFlags } from '../debug/gl-debug-flags';
 import { kelvinToRgb, PALETTE } from '../palette';
+import {
+  applyLampCeiling,
+  expectLampCeiling,
+  LAMP_PARS_FRAGMENT,
+  levelLamps,
+} from './lamp-ceiling';
 import type { LookSettings } from './look-settings';
 import { MOON_DIRECTION } from './night-sky';
 
@@ -41,7 +46,8 @@ function openSky(): DataTexture {
  * It patches the built-in fog chunks of every material under a root (via
  * onBeforeCompile) and drives them from one set of shared uniforms, so a
  * single update retunes the whole scene. `scene.fog` stays a FogExp2 so
- * three.js keeps managing `fogColor` and `fogDensity`.
+ * three.js keeps managing `fogColor` and `fogDensity`. The same patch levels off lamps
+ * (`lamp-ceiling.ts`).
  */
 export class HeightFog {
   readonly fog: FogExp2;
@@ -137,6 +143,7 @@ export class HeightFog {
   patch(material: Material): void {
     if (this.patched.has(material) || !(material as { fog?: boolean }).fog) return;
     this.patched.add(material);
+    expectLampCeiling(material);
     const previous = material.onBeforeCompile.bind(material);
     material.onBeforeCompile = (shader, renderer) => {
       previous(shader, renderer);
@@ -149,6 +156,7 @@ export class HeightFog {
         .replace('#include <fog_fragment>', HF_FRAGMENT)
         .replace('#include <lights_fragment_begin>', HF_LIGHTS)
         .replace('#include <lights_fragment_end>', HF_LIGHTS_END);
+      applyLampCeiling(material, shader);
     };
     const previousKey = material.customProgramCacheKey.bind(material);
     material.customProgramCacheKey = () => `${previousKey()}|hfog`;
@@ -184,7 +192,7 @@ const HF_VERTEX = /* glsl */ `#include <fog_vertex>
 #endif`;
 
 /* Under closed canopy: far less sky light, and beyond the shadow map's reach, no sun. */
-const HF_LIGHTS = /* glsl */ ShaderChunk.lights_fragment_begin.replace(
+const HF_LIGHTS = /* glsl */ levelLamps().replace(
   'getDirectionalLightInfo( directionalLight, directLight );',
   `getDirectionalLightInfo( directionalLight, directLight );
 		#ifdef USE_FOG
@@ -197,7 +205,7 @@ const HF_LIGHTS_END = /* glsl */ `#include <lights_fragment_end>
   reflectedLight.indirectDiffuse *= max( 0.0, 1.0 - clamp( vHfShade, 0.0, 1.0 ) * mix( 0.45, 1.12, smoothstep( 3.0, 24.0, distance( vHfWorld, cameraPosition ) ) ) );
 #endif`;
 
-const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>
+const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>${LAMP_PARS_FRAGMENT}
 #ifdef USE_FOG
   varying vec3 vHfWorld;
   centroid varying float vHfShade;
