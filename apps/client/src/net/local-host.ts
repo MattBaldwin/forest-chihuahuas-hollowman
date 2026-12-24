@@ -40,7 +40,7 @@ export interface LocalGameOptions {
   world?: WorldData | (() => WorldData);
   /** Collision geometry without a generated world (tests). */
   staticWorld?: StaticWorldData;
-  /** Scripted test bots (the test scene uses MAX_PLAYERS − 1). */
+  /** Scripted test bots: none in play; the benchmark and `?bots=N` ask for them (#261). */
   bots?: number;
   /** Looks for the bots, used in turn. */
   botAppearances?: readonly Appearance[];
