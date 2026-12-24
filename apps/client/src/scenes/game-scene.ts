@@ -3,6 +3,7 @@ import {
   DEFAULT_APPEARANCE,
   type EntityId,
   INPUT_BUTTON,
+  MAX_PITCH,
   type Phase,
   SERVER_TICK_HZ,
   TICK_MS,
@@ -66,7 +67,13 @@ import { loadClientWorld, loadTexturePixels, type LoadedWorld } from '../world-w
 import { rapierModule } from '../physics/rapier-wasm';
 import { SINGLE_PLAYER_SEED } from '../net/single-player-seed';
 import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './flora/textures';
-import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
+import {
+  GroundCoverType,
+  LandmarkType,
+  LightType,
+  PoiPartType,
+  TreeSpeciesType,
+} from '@fch/content';
 import { gameContent } from '../content';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
@@ -76,8 +83,12 @@ import { EntityDrawer } from './entity-drawer';
 import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
+import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
+
+/** A player light's height when the roster has not said which light they carry yet, metres. */
+const FALLBACK_LIGHT_HEIGHT = 1.3;
 
 export { GAME_SCENE_ASSETS };
 
@@ -224,6 +235,26 @@ export function createGameScene({
   let time = 0;
   const aim = new Vector3();
   const aimPoint = new Vector3();
+  // The point the crosshair is on (#273), where the local beam and the aim sent to the authority
+  // are pointed; and how far the sent pitch is from the look pitch to reach it (0 on a landscape
+  // screen, where the aim is the look as before).
+  const crosshairDir = new Vector3();
+  const crosshairAt = new Vector3();
+  let aimPitchOffset = 0;
+  // The height the authority casts the local player's light from (the light's content
+  // definition, by the id the roster gives), cached by id.
+  let lightHeightFor: { sourceId: string; height: number } | null = null;
+  const localLightHeight = (): number => {
+    const id = session?.welcome?.entityId;
+    const sourceId =
+      id === undefined ? undefined : session?.mirror.get(id)?.player?.light?.sourceId;
+    if (!sourceId) return FALLBACK_LIGHT_HEIGHT;
+    if (lightHeightFor?.sourceId !== sourceId) {
+      const height = gameContent().get(LightType, sourceId)?.height ?? FALLBACK_LIGHT_HEIGHT;
+      lightHeightFor = { sourceId, height };
+    }
+    return lightHeightFor.height;
+  };
   // The benchmark's camera and extra load (#156); null in normal play.
   let director: SceneDirector | null = null;
   // Native resolution, dropping only while frames miss the budget. `?dynres=0` pins it at native,
@@ -713,9 +744,10 @@ export function createGameScene({
       const ticks = Math.min(clock.advance(dt), 5);
       for (let i = 0; i < ticks; i++) {
         const cmd = input.sample(session.mirror.tick + 1);
-        // The aim is the crosshair's: the look pitch plus the camera's resting tilt (#254; 0 on
-        // a landscape screen), so the authority's beam and others' view of it match this view.
-        cmd.pitch = camera.aimPitch(cmd.pitch);
+        // Upright, aim at the crosshair's point rather than along the look (#273).
+        if (aimPitchOffset !== 0) {
+          cmd.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, cmd.pitch + aimPitchOffset));
+        }
         const pressed = cmd.buttons & ~prevButtons;
         if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
@@ -740,7 +772,23 @@ export function createGameScene({
           inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
         cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
         camera.update(cameraInput, dt);
+        // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
+        // line meets the ground far ahead (#273). The local beam and the aim sent to the authority
+        // point at that same spot (the input sampled next frame takes this frame's offset).
+        setCrosshairNdcY(camera.crosshairNdcY);
+        camera.camera.getWorldDirection(crosshairDir);
+        crosshairPoint(
+          camera.camera.position,
+          crosshairDir,
+          local.y,
+          camera.portraitAmount,
+          crosshairAt,
+        );
+        aimPitchOffset =
+          camera.portraitAmount *
+          (pitchTo(local.x, local.y + localLightHeight(), local.z, crosshairAt) - look.pitch);
       }
+      if (!local) aimPitchOffset = 0;
       pings?.update(local);
       // After the fighters are posed: effects follow their bones. A capture's cue can hold the
       // game mid-frame (as this frame's events land): from then on no effect time passes.
@@ -766,13 +814,13 @@ export function createGameScene({
         if (!h) continue;
         const yaw = view.root.rotation.y;
         if (h.id === session.welcome?.entityId) {
-          // The local beam points at what the crosshair is on (20 m out along the view).
+          // The local beam points at what the crosshair is on (#273: 20 m out along the view on
+          // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlightOn;
-          camera.camera.getWorldDirection(aimPoint);
-          aimPoint.multiplyScalar(20).add(camera.camera.position);
+          aimPoint.copy(crosshairAt);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
-            aimFromYawPitch(yaw, camera.aimPitch(input.state.look.pitch), aim);
+            aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);
         } else {
           if (DEBUG_HANDLES) h.flashlight.on = !steady;
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
@@ -789,6 +837,8 @@ export function createGameScene({
       if (shot) {
         camera.camera.position.set(shot.from[0], shot.from[1], shot.from[2]);
         camera.camera.lookAt(shot.at[0], shot.at[1], shot.at[2]);
+        // A posed shot is centred on its target: no lens shift (the rig puts it back next frame).
+        if (camera.camera.view?.enabled) camera.camera.clearViewOffset();
         if (shot.fov && camera.camera.fov !== shot.fov) {
           camera.camera.fov = shot.fov;
           camera.camera.updateProjectionMatrix();
@@ -859,6 +909,7 @@ export function createGameScene({
       director?.unload();
       director = null;
       pings?.dispose();
+      setCrosshairNdcY(0);
       pings = null;
       stopCombatEvents();
       stopCombatEvents = () => {};

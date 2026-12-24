@@ -165,10 +165,10 @@ the left thumb (push past its rim to sprint), drag anywhere else to look, and co
 around the right thumb: attack (tap for light, hold for heavy, with melee aim assist), Use,
 jump, dodge, block, crouch and flashlight. Using a mouse hides them at once. Stick size,
 opacity, look sensitivity and a left-handed mirror are in Settings → Touch controls. The full
-layout is in [`docs/controls.md`](docs/controls.md). On a phone held upright the camera looks
-down at the ground ahead from a raised boom, the horizon at about the upper third and you
-near the centre above the controls; turning the phone eases between that and the landscape view (#254,
-ADR 0054).
+layout is in [`docs/controls.md`](docs/controls.md). On a phone held upright the camera frames
+the ground ahead from a raised boom, the horizon at about the upper third and you near the centre
+above the controls, while the crosshair and your flashlight still reach about 18 m ahead; turning
+the phone eases between that and the landscape view (#254, #273, ADR 0054 and 0058).
 
 The flashlight runs on batteries: switched on, one battery lasts about 400 seconds, and an empty
 flashlight goes off until you **use** a Flashlight Battery from the pack and switch it on again.

@@ -69,11 +69,12 @@ learns one layout:
   - Everything stays below the pack and menu buttons. With touch controls up, those two become compact glass buttons, 44 pt tall.
   - The chat and ping dock (multiplayer) sits to the left of the arc.
 - **Portrait.**
-  - The camera looks down at the ground ahead from a raised boom (#254, ADR 0054). The horizon sits at about the upper third, and you stand near the centre, a little to the side away from the buttons (so your flashlight's pool shows beside you), from just below the crosshair to about three quarters down the screen, above the stick. Left-handed controls mirror this too.
+  - The camera frames the ground ahead from a raised boom (#254, ADR 0054). The horizon sits at about the upper third, and you stand near the centre, a little to the side away from the buttons, from just below the middle to about three quarters down the screen, above the stick. Left-handed controls mirror this too.
+  - The crosshair sits just under the horizon, about 42% of the way down, above your head (#273, ADR 0058). Its line meets the ground about 18 m ahead, and your flashlight and the aim point there, so the beam lights the path ahead rather than your feet.
   - The stick spawns in the lower half of the left side. Its idle ring sits low, below your feet.
   - The other buttons sit in two staggered columns above the attack button in the bottom-right corner, in the outer 40% of the width, clear of your character (left-handed too). The stick only starts in the left 42% of the screen, so its base never covers a button.
   - The level and XP bar moves to the top left (under the game code in multiplayer), so the bottom of the screen is the controls' alone. It does the same in landscape.
-  - The Use prompt shows above the crosshair rather than across your character.
+  - The Use prompt shows just under the crosshair, above your head, rather than across your character.
   - The chat and ping dock sits above the columns.
 - **Safe areas.**
   - Everything stays inside the safe area: the notch or Dynamic Island on either side in landscape, the status bar in portrait, and the home indicator.
