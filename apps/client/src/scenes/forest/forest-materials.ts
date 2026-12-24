@@ -11,9 +11,10 @@ import {
 import type { ForestAtlas } from './cards';
 import type { ForestMaps } from './forest-maps';
 
-/** Shared by every swaying material: seconds of wind. */
+/** Shared by every swaying material: seconds of wind, and how much of it is day (0..1). */
 export interface ForestWind {
   readonly fchWind: { value: number };
+  readonly fchDay: { value: number };
 }
 
 /** How far a model bends in the wind (its own units, at height 1) and how much leaves flutter. */
@@ -76,7 +77,7 @@ const LEAF_LIGHT = ShaderChunk.lights_lambert_pars_fragment.replace(
   /* glsl */ `float dotNL = saturate( ( dot( geometryNormal, directLight.direction ) + 0.35 ) / 1.35 );
 	float fchThrough = pow( saturate( dot( - geometryViewDir, directLight.direction ) ), 4.0 );
 	reflectedLight.directDiffuse += directLight.color * BRDF_Lambert( material.diffuseColor )
-		* vec3( 0.95, 1.2, 0.4 ) * ( 0.16 + 1.1 * fchThrough );`,
+		* mix( vec3( 0.8 ), vec3( 0.95, 1.2, 0.4 ), fchDay ) * ( 0.16 + 1.1 * fchThrough );`,
 );
 
 function patch(
@@ -117,7 +118,18 @@ function leafMaterial(
       .replace('#include <common>', SWAY_PARS)
       .replace('#include <begin_vertex>', swayChunk(true));
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec2 fchCard;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform vec2 fchCard;\nuniform float fchDay;',
+      )
+      // Moonlight takes the colour out of leaves.
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        diffuseColor.rgb = mix(
+          dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) ) * vec3( 0.85, 1.05, 1.0 ),
+          diffuseColor.rgb, 0.3 + 0.7 * fchDay );`,
+      )
       .replace('#include <lights_lambert_pars_fragment>', LEAF_LIGHT)
       // Cards carry the crown's normal, so both faces are lit the same way.
       .replace(
@@ -146,7 +158,7 @@ export interface ForestMaterials {
 
 /** Materials for the living forest. Without maps (tests) surfaces are plain vertex colours. */
 export function createForestMaterials(maps: ForestMaps | null): ForestMaterials {
-  const wind: ForestWind = { fchWind: { value: 0 } };
+  const wind: ForestWind = { fchWind: { value: 0 }, fchDay: { value: 1 } };
   // Bark and stems are one program: `fchPlain` turns the bark scan off for smooth stems and caps.
   const solid = (name: string, sway: Sway, plain: number) => {
     const m = new MeshLambertMaterial({ name, vertexColors: true });

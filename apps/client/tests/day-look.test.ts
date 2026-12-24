@@ -111,8 +111,11 @@ describe('the day look (#29)', () => {
     moon.update(lookAt('NIGHT'));
     const nightSky = moon.sky.color.clone();
     const nightKey = moon.key.color.clone();
+    // A closed summer canopy still lets some moonlight down; the sun's shadows are full.
+    expect(moon.key.shadow.intensity).toBe(0.5);
     moon.update(lookAt('DAY'));
     expect(moon.sky.color.equals(nightSky)).toBe(false);
+    expect(moon.key.shadow.intensity).toBe(1);
     // Daylight is warmer than moonlight: less blue relative to red.
     expect(moon.key.color.b / moon.key.color.r).toBeLessThan(nightKey.b / nightKey.r);
     expect(moon.sky.intensity).toBeCloseTo(lookAt('DAY').moon.skyIntensity);

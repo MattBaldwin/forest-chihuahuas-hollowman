@@ -11,6 +11,8 @@ function kelvinColor(kelvin: number, target = new Color()): Color {
 const SKY_NIGHT = new Color(PALETTE.moonlight);
 /** Open sky seen through leaves. */
 const SKY_DAY = new Color('#c3d3cc');
+/** How dark the moon's shadows are (the sun's are full strength). */
+const MOON_SHADOW = 0.5;
 const SUN = new Color();
 const GROUND_NIGHT = new Color(PALETTE.night);
 /** Sunlight bounced off moss and leaves. */
@@ -58,6 +60,8 @@ export class Moonlight {
       d,
     );
     this.key.intensity = look.moon.intensity * (1 - look.moon.cloudShade * moonCover);
+    // A full canopy lets a little moonlight filter through, or the forest floor is lost at night.
+    this.key.shadow.intensity = MOON_SHADOW + (1 - MOON_SHADOW) * d;
     // By day the sky term is blue sky over a green floor, not moonlight over black.
     this.sky.color.copy(SKY_NIGHT).lerp(SKY_DAY, d);
     this.sky.groundColor.copy(GROUND_NIGHT).lerp(GROUND_DAY, d);

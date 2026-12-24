@@ -102,12 +102,12 @@ export class SunShafts {
   /** Is a closed stand next to this spot? Dark places keep their dark: no beam stands before them. */
   private besideDark(x: number, z: number): boolean {
     let closed = 0;
-    for (const d of [9, 16])
+    for (const d of [8, 14, 22])
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3;
         if (this.shade.at(x + Math.cos(a) * d, z + Math.sin(a) * d) > 0.9) closed++;
       }
-    return closed >= 5;
+    return closed >= 4;
   }
 
   dispose(): void {
@@ -150,5 +150,5 @@ void main() {
   float edge = 1.0 - vUv.x * vUv.x;
   float streaks = 0.72 + 0.28 * sin( vUv.x * 9.0 + vRoll * 40.0 ) * sin( vUv.x * 4.0 + vRoll * 17.0 );
   float along = smoothstep( 0.0, 0.22, vUv.y ) * ( 1.0 - smoothstep( 0.55, 1.0, vUv.y ) );
-  gl_FragColor = vec4( uColor * ( edge * edge * streaks * along * vAmount * 0.16 ), 1.0 );
+  gl_FragColor = vec4( uColor * vec3( 1.0, 0.94, 0.74 ) * ( edge * edge * streaks * along * vAmount * 0.16 ), 1.0 );
 }`;

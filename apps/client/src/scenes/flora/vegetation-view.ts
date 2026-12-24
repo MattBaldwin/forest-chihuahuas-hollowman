@@ -181,7 +181,7 @@ export interface VegetationView {
   /** Refill the instance lists around the camera (cheap when it has barely moved). */
   update(camera: ViewWedge, force?: boolean): void;
   /** Advance the wind (seconds since the last frame). */
-  sway(dt: number): void;
+  sway(dt: number, day?: number): void;
   /** Triangles per tree model by species and level, for the budget check. */
   readonly triangles: Record<string, [number, number]>;
   /** The far trees' baked billboards (one per species; none without a renderer). */
@@ -513,7 +513,8 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
     weathered: forest.weathered,
     materials,
     update,
-    sway(dt) {
+    sway(dt, day = 1) {
+      forest.wind.fchDay.value = day;
       forest.wind.fchWind.value += dt;
     },
     triangles,

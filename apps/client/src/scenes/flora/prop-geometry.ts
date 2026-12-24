@@ -223,13 +223,13 @@ export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
         g = new BoxGeometry(1, 1, 1);
         break;
       case 'CYLINDER':
-        g = new CylinderGeometry(0.5, 0.5, 1, 10);
+        g = new CylinderGeometry(0.5, 0.5, 1, 18);
         break;
       case 'CONE':
         g = new ConeGeometry(0.5, 1, 10);
         break;
       case 'SPHERE':
-        g = new SphereGeometry(0.5, 10, 7);
+        g = new SphereGeometry(0.5, 16, 11);
         break;
       case 'WEDGE':
         g = wedge();

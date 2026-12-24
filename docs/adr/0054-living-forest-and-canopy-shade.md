@@ -27,7 +27,9 @@ unchanged. The hard limit is a phone: Medium allows 600 draws and 800k triangles
    height. Materials dim sun and sky light by it, more with distance from the eye. It costs one
    vertex texture read and works at every shadow quality. It fades out with daylight.
 6. **Daytime distance is haze by depth**, tinted toward the sun. Height fog drops to local mist.
-7. **Cull by view wedge.** Only instances the camera faces are submitted. Shadow casters are
+7. **Moonlight filters through.** Night keeps its fog, colour and light, but a full canopy blocks far
+   more of the moon than bare trees did. Moon shadows are half strength and leaves lose their green.
+8. **Cull by view wedge.** Only instances the camera faces are submitted. Shadow casters are
    separate meshes gathered all round the player, so a tree behind the camera still casts.
 
 ## Consequences

@@ -863,7 +863,7 @@ export function createGameScene({
         shadows.end();
       }
       world?.update(eye);
-      vegetation?.sway(dt);
+      vegetation?.sway(dt, atmosphere?.look.sky.daylight);
       vegetation?.update(viewWedge());
       scenery?.update(eye);
       gathering?.update(eye, local, input.state.look.yaw);
