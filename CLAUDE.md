@@ -88,6 +88,7 @@ Project-specific additions to Done:
 - [ ] New content is defined in `packages/content` and passes schema validation
 - [ ] Any new third-party asset is recorded in `ASSETS.md`
 - [ ] Any visible change meets `docs/design/visual-quality-bar.md` (owner decision: modern, never pixelated or "crusty"), with native-resolution captures attached to the PR
+- [ ] Any visible change attaches `pnpm --filter @fch/client owner-view:shots` captures (iPhone portrait and landscape, day and night, real touch HUD) before and after, and the PR body includes `docs/design/review-checklist.md` filled in item by item by the author
 
 ## Branch Strategy
 - Work on feature branches: `issue-{number}-{short-description}`
@@ -117,3 +118,5 @@ Project-specific:
 - `docs/adding-content.md`: how to add content without touching systems (written in a later issue)
 - `docs/design/art-direction.html`: the visual reference (palette, lighting, typography, HUD, creature briefs, camp tiers, zones, gore rules, asset budgets). Follow it for anything visual. It becomes final when a human signs off on #108
 - `docs/design/visual-quality-bar.md`: the rendering quality every visible change must meet before the owner sees it
+- `docs/design/review-checklist.md` and `docs/design/owner-feedback-log.md`: the item-by-item visual review, and every owner-found miss with the guard added for it
+- `docs/process/supervisor-playbook.md`: the supervisor's self-improving review loop (read at the start of every supervisor session); `docs/process/lane-brief.md`: the brief every lane starts from
