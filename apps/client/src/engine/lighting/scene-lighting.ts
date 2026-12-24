@@ -70,6 +70,8 @@ export const POINT_STYLES: Readonly<Record<Exclude<PointKind, 'FIRE'>, PointStyl
 const REACH = 2.2;
 const FLASHLIGHT_KELVIN = 5200;
 const PENUMBRA = 0.5;
+/** How the flashlight's spot falls off with distance (`LookSettings.flashlight.upright`). */
+const BEAM_DECAY = 1.6;
 /** Brightness of the volumetric-looking cone (kept well under the bloom threshold). */
 const BEAM_STRENGTH = 0.034;
 
@@ -236,7 +238,7 @@ export class SceneLighting {
       // Every spot keeps the cookie, so the number of spot maps (part of the shader) is fixed.
       s.map = this.cookie;
       s.penumbra = PENUMBRA;
-      s.decay = 1.6;
+      s.decay = BEAM_DECAY;
       s.intensity = 0;
       s.castShadow = quality.shadows && i < this.budget.spotShadowed;
       if (s.castShadow) {
@@ -395,6 +397,12 @@ export class SceneLighting {
   }
 
   /** Retune every light for this frame; `viewer` is the camera (or player) position. */
+  /**
+   * How far the viewer's camera is towards the upright rig (0 landscape, 1 portrait; #273). The
+   * local beam blends towards `look.flashlight.upright` by it.
+   */
+  upright = 0;
+
   update(look: LookSettings, time: number, viewer: Vector3): void {
     for (let i = 0; i < this.sources.length; i++) this.prepareSource(this.sources[i]!, look, time);
     for (let i = 0; i < this.flashlights.length; i++) {
@@ -424,8 +432,10 @@ export class SceneLighting {
         s.target.position.copy(f.origin).addScaledVector(f.direction, 10);
         s.target.updateMatrixWorld();
         s.color.copy(this.beamColor);
-        s.intensity = fl.intensity;
-        s.angle = halfAngle;
+        const u = f.local ? this.upright : 0;
+        s.intensity = fl.intensity + (fl.upright.intensity - fl.intensity) * u;
+        s.angle = halfAngle + ((fl.upright.angleDeg - fl.angleDeg) * u * Math.PI) / 180;
+        s.decay = BEAM_DECAY + (fl.upright.decay - BEAM_DECAY) * u;
         s.distance = fl.range;
       }
       let pool: Vector3 | null = null;
