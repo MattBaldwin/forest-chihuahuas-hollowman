@@ -244,4 +244,32 @@ describe.each(BODY_FRAMES)('%s stride', (frame) => {
     // Hips rise and fall under 8 cm.
     expect(m.hipRange).toBeLessThan(0.08);
   });
+
+  // The swing leg runs (#231 review): the heel folds up behind (knee flexion), the knee drives
+  // forward and up (hip flexion, against the pelvis), and in flight the thighs scissor, one
+  // ahead and one behind. A run folds and drives more than a jog.
+  const SWING = {
+    jog: { knee: [70, 85], hip: [35, 50], midSplit: 50 },
+    run: { knee: [95, 115], hip: [50, 66], midSplit: 50 },
+  } as const;
+  it.each(['jog', 'run'] as const)('%s swings like a runner', async (gait) => {
+    const rig = await loadRealRig(frame);
+    const neutral = Object.values(rig.clips).find((c) => c.name.startsWith('Idle'));
+    const builder = new GaitBuilder(rig.source, QUATERNIUS_GAIT_BONES, {
+      scale: PLAYER_RIGS[frame].scale,
+      ...(neutral ? { neutral } : {}),
+      riders: PLAYER_RIGS[frame].animations?.withHip ?? [],
+    });
+    const m = builder.measure(GAITS[gait]);
+    builder.dispose();
+    const deg = (r: number) => (r * 180) / Math.PI;
+    const want = SWING[gait];
+    expect(deg(m.swingKnee), 'peak knee flexion in the swing (°)').toBeGreaterThan(want.knee[0]);
+    expect(deg(m.swingKnee), 'peak knee flexion in the swing (°)').toBeLessThan(want.knee[1]);
+    expect(deg(m.hipFlexion), 'peak hip flexion (°)').toBeGreaterThan(want.hip[0]);
+    expect(deg(m.hipFlexion), 'peak hip flexion (°)').toBeLessThan(want.hip[1]);
+    // Scissored at mid-flight, and never crossing through parallel before the landing.
+    expect(deg(m.midFlightSplit), 'thighs apart at mid-flight (°)').toBeGreaterThan(want.midSplit);
+    expect(deg(m.flightSplit), 'thighs apart through the flight (°)').toBeGreaterThan(15);
+  });
 });

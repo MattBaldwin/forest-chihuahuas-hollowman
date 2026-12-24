@@ -65,6 +65,14 @@ export interface GaitSpec {
   readonly swingLift: number;
   /** 0..1: how far the heel folds up behind early in the swing (a run's tight recovery). */
   readonly heelKick: number;
+  /**
+   * A run's swing leg, authored in joint space (forward gaits; omitted: the ankle follows its
+   * path): the knee's peak bend early in the swing (the heel comes up behind, towards the
+   * buttock) and the thigh's peak lift ahead of the pelvis later in it (the knee drives forward),
+   * radians. Both ease in from toe-off and out to the landing the path already makes.
+   */
+  readonly swingKnee?: number;
+  readonly swingHip?: number;
   /** Shoulder swing (each way) and its centre (positive: forward). */
   readonly armSwing: number;
   readonly armCarry: number;
@@ -141,6 +149,8 @@ export const GAITS = {
     heelOffAt: 0.45,
     swingLift: 0.12,
     heelKick: 0.5,
+    swingKnee: 1.32,
+    swingHip: 0.62,
     armSwing: 0.48,
     armCarry: -0.1,
     elbow: 1.55,
@@ -172,6 +182,8 @@ export const GAITS = {
     heelOffAt: 0.3,
     swingLift: 0.08,
     heelKick: 0.85,
+    swingKnee: 1.85,
+    swingHip: 0.95,
     armSwing: 0.75,
     armCarry: -0.12,
     elbow: 1.55,
@@ -335,6 +347,15 @@ const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
 
 /** Ease in and out (smootherstep). */
+/** Share of an authored swing, at each end, over which it hands over to the ankle path. */
+const SWING_EDGE = 0.18;
+
+/** The same at the landing end: longer, so the foot comes down at the path's own pace. */
+const LANDING_EDGE = 0.3;
+
+/** Share of an authored swing by which the thigh has come through to its landing angle. */
+const THIGH_ARRIVES = 0.8;
+
 /** Share of a run's stance after which the peeling toe may lag its path (see `overreach`). */
 const TOE_PEEL = 0.85;
 
@@ -360,6 +381,23 @@ const ease = (t: number) => {
   return s * s * s * (s * (s * 6 - 15) + 10);
 };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/**
+ * A smooth bump on [0, 1]: 0 with zero slope at both ends, 1 at `peak` (s^a (1 − s)^b, with a
+ * and b at least 2 and a / (a + b) = peak).
+ */
+/** The middle value of the first run of numbers (a flight's frames) in `values`. */
+const midFlight = (values: readonly number[]) => {
+  const end = values.findIndex((v) => Number.isNaN(v));
+  const run = end < 0 ? values : values.slice(0, end);
+  return run.length > 0 ? run[Math.floor(run.length / 2)]! : 0;
+};
+const bump = (s: number, peak: number) => {
+  if (s <= 0 || s >= 1) return 0;
+  const a = Math.max(2, (2 * peak) / (1 - peak));
+  const b = (a * (1 - peak)) / peak;
+  const top = Math.pow(peak, a) * Math.pow(1 - peak, b);
+  return (Math.pow(s, a) * Math.pow(1 - s, b)) / top;
+};
 const wrap01 = (x: number) => x - Math.floor(x);
 
 interface Neutral {
@@ -373,6 +411,8 @@ interface FootPose {
   /** Toes up (+) or down (-), radians. */
   pitch: number;
   planted: boolean;
+  /** Where the knee points, for the leg's IK (an authored swing); null: forward. */
+  pole: Vector3 | null;
 }
 
 /**
@@ -567,7 +607,10 @@ export class GaitBuilder {
    * The shape of a gait as built (for tests and tuning), at the left heel strike: how far ahead
    * of the hip the foot lands along the travel, and the knee's bend there (radians, 0 straight);
    * and over the cycle, the hips' rise and fall and the highest the lower ankle gets above its
-   * flat height (the flight's lift).
+   * flat height (the flight's lift). For the swing (radians): the knee's peak bend (heel
+   * recovery), the thigh's peak lift ahead of the pelvis (hip flexion: knee drive), and, while
+   * both feet are off the ground, the angle between the thighs (0: legs parallel): its smallest
+   * (at touchdown, where a runner's knees come together) and at mid-flight (the scissor).
    */
   measure(spec: GaitSpec): {
     reach: number;
@@ -575,6 +618,10 @@ export class GaitBuilder {
     kneeAtContact: number;
     hipRange: number;
     lift: number;
+    swingKnee: number;
+    hipFlexion: number;
+    flightSplit: number;
+    midFlightSplit: number;
   } {
     const travel = travelVector(spec.direction);
     const stanceTravel = (spec.speed / this.scale) * spec.duty * cycleSeconds(spec);
@@ -591,8 +638,42 @@ export class GaitBuilder {
     let reach = 0;
     let swingReach = -Infinity;
     let kneeAtContact = 0;
+    let swingKnee = 0;
+    let hipFlexion = -Infinity;
+    let flightSplit = Infinity;
+    const splits: number[] = [];
+    const footState: FootPose = { ankle: new Vector3(), pitch: 0, planted: false, pole: null };
+    const pelvisLean = spec.lean * 0.3;
+    // A leg's thigh forward of straight down, and its knee's bend.
+    const legAngles = (l: (typeof this.legs)[number]) => {
+      const h = l.bones[0].getWorldPosition(new Vector3());
+      const k = l.bones[1].getWorldPosition(new Vector3());
+      const a = l.bones[2].getWorldPosition(new Vector3());
+      const up = k.clone().sub(h);
+      const thighAngle = Math.atan2(up.dot(travel), -up.y);
+      const u = up.normalize();
+      const v = a.sub(k).normalize();
+      return { thigh: thighAngle, knee: Math.acos(Math.min(1, Math.max(-1, u.dot(v)))) };
+    };
     for (let f = 0; f < n; f++) {
       this.pose(spec, f / n, travel, stanceTravel, soft[f]!);
+      const planted = this.legs.map((_, i) => {
+        this.footPose(spec, i, f / n, travel, stanceTravel, footState);
+        return footState.planted;
+      });
+      const both = this.legs.map(legAngles);
+      both.forEach((a, i) => {
+        if (planted[i]) return;
+        swingKnee = Math.max(swingKnee, a.knee);
+        hipFlexion = Math.max(hipFlexion, a.thigh + pelvisLean);
+      });
+      if (!planted[0] && !planted[1]) {
+        const split = Math.abs(both[0]!.thigh - both[1]!.thigh);
+        flightSplit = Math.min(flightSplit, split);
+        splits.push(split);
+      } else if (splits.length > 0 && splits.length < n) {
+        splits.push(NaN); // the end of a flight
+      }
       const y = this.hips.getWorldPosition(pt).y;
       low = Math.min(low, y);
       high = Math.max(high, y);
@@ -619,6 +700,10 @@ export class GaitBuilder {
       kneeAtContact,
       hipRange: (high - low) * this.scale,
       lift: lift * this.scale,
+      swingKnee,
+      hipFlexion,
+      flightSplit,
+      midFlightSplit: midFlight(splits),
     };
   }
 
@@ -673,10 +758,38 @@ export class GaitBuilder {
         out.pitch = pitch;
       }
       out.planted = true;
+      out.pole = null;
       return out;
     }
     // Swing: from where the toe left to where the heel lands.
     const s = (local - spec.duty) / (1 - spec.duty);
+    this.pathSwing(spec, leg, s, travel, stanceTravel, out);
+    if (spec.swingKnee !== undefined && spec.direction === 'FORWARD') {
+      this.recoverySwing(spec, leg, s, travel, stanceTravel, out);
+    }
+    return out;
+  }
+
+  /** The swing's ankle path, from where the toe left to where the heel lands (0 ≤ s ≤ 1). */
+  private pathSwing(
+    spec: GaitSpec,
+    leg: number,
+    s: number,
+    travel: Vector3,
+    stanceTravel: number,
+    out: FootPose,
+  ): void {
+    const L = this.legs[leg]!;
+    const side = leg === 0 ? 1 : -1;
+    const lateral = new Vector3(side * spec.stanceWidth, 0, 0);
+    const restY = L.restAnkle.y;
+    const flatAt = (u: number) =>
+      new Vector3()
+        .copy(travel)
+        .multiplyScalar(spec.plantCentre + (0.5 - u) * stanceTravel)
+        .add(lateral)
+        .setY(restY);
+    const toeOutYaw = side * spec.toeOut;
     const start = this.pivoted(
       flatAt(1),
       -spec.toeOff < 0 ? L.ball : L.heel,
@@ -707,7 +820,83 @@ export class GaitBuilder {
     // Toes down as the foot leaves, level mid-swing, up for the strike.
     out.pitch = lerp(-spec.toeOff, spec.heelStrike, ease((s - 0.15) / 0.75));
     out.planted = false;
-    return out;
+    out.pole = null;
+  }
+
+  /**
+   * A runner's swing leg (#231): the path's ankle, re-made from the thigh and knee angles that
+   * reach it, each with a bump added that is zero (and flat) at toe-off and at the landing, so
+   * both ends, and the feet's speed there, stay the path's. The knee's bump peaks early: the heel
+   * folds up behind. The thigh's peaks later: the knee drives forward and up, then the shin
+   * unfolds to land on the path's soft knee. Needs the pelvis placed (the hip joint's position).
+   */
+  private recoverySwing(
+    spec: GaitSpec,
+    leg: number,
+    s: number,
+    travel: Vector3,
+    stanceTravel: number,
+    out: FootPose,
+  ): void {
+    const L = this.legs[leg]!;
+    const hip = L.bones[0].getWorldPosition(new Vector3());
+    const angles = (ankle: Vector3) => {
+      const d = ankle.clone().sub(hip);
+      const ahead = d.dot(travel);
+      const down = -d.y;
+      const r = Math.min(L.l1 + L.l2 - 1e-6, Math.hypot(ahead, down));
+      const cosKnee = (L.l1 * L.l1 + L.l2 * L.l2 - r * r) / (2 * L.l1 * L.l2);
+      const knee = Math.PI - Math.acos(Math.min(1, Math.max(-1, cosKnee)));
+      const cosHip = (L.l1 * L.l1 + r * r - L.l2 * L.l2) / (2 * L.l1 * r);
+      // Thigh forward of straight down; the knee bends forward of the hip-to-ankle line.
+      const thigh = Math.atan2(ahead, down) + Math.acos(Math.min(1, Math.max(-1, cosHip)));
+      return { knee, thigh };
+    };
+    // Near toe-off and the landing the leg follows the path (so it leaves and lands as the
+    // path does); between, it eases from the one's angles to the other's, and the bumps top
+    // that up to the spec where they peak.
+    const at = (t: number) => {
+      const p: FootPose = { ankle: new Vector3(), pitch: 0, planted: false, pole: null };
+      this.pathSwing(spec, leg, t, travel, stanceTravel, p);
+      return angles(p.ankle);
+    };
+    const a0 = at(0);
+    const a1 = at(1);
+    // The thigh starts forward as soon as the toe leaves (hip flexion leads the swing); the knee
+    // eases from one end to the other.
+    const base = (k: 'knee' | 'thigh', t: number) =>
+      lerp(a0[k], a1[k], ease(k === 'thigh' ? t / THIGH_ARRIVES : t));
+    const KNEE_PEAK = 0.38;
+    const KNEE_HOLD = 0.55;
+    const HIP_PEAK = 0.62;
+    const kneeAdd = Math.max(
+      0,
+      (spec.swingKnee ?? 0) - Math.max(base('knee', KNEE_PEAK), base('knee', KNEE_HOLD)),
+    );
+    const hipAdd = Math.max(0, (spec.swingHip ?? 0) - base('thigh', HIP_PEAK));
+    const own = angles(out.ankle);
+    const w = ease(s / SWING_EDGE) * ease((1 - s) / LANDING_EDGE);
+    // The knee folds by KNEE_PEAK and stays folded while the thigh drives (to KNEE_HOLD), then
+    // the shin unfolds to land.
+    const fold = s < KNEE_PEAK ? ease(s / KNEE_PEAK) : 1 - ease((s - KNEE_HOLD) / (1 - KNEE_HOLD));
+    const knee = Math.max(0.02, lerp(own.knee, base('knee', s) + kneeAdd * fold, w));
+    const thigh = lerp(own.thigh, base('thigh', s) + hipAdd * bump(s, HIP_PEAK), w);
+    // Forward kinematics in the plane of the travel, keeping the path's sideways line.
+    const shin = thigh - knee;
+    const ahead = L.l1 * Math.sin(thigh) + L.l2 * Math.sin(shin);
+    const down = L.l1 * Math.cos(thigh) + L.l2 * Math.cos(shin);
+    const side = out.ankle.clone().sub(hip);
+    side.addScaledVector(travel, -side.dot(travel)).setY(0);
+    out.ankle
+      .copy(hip)
+      .add(side)
+      .addScaledVector(travel, ahead)
+      .setY(hip.y - down);
+    // The knee lies along the thigh: the IK must bend it there, not flip it behind.
+    out.pole = travel.clone().multiplyScalar(Math.sin(thigh)).setY(-Math.cos(thigh));
+    // The foot hangs from the folded shin, toes down, as the heel comes up early in the swing;
+    // by the landing it is back to the path's (toes up for the heel to strike).
+    out.pitch -= Math.max(0, knee - own.knee) * 0.35 * (1 - ease((s - 0.3) / 0.35));
   }
 
   /** The ankle that puts a sole point (`offset` from the ankle, flat) on the ground there. */
@@ -721,7 +910,7 @@ export class GaitBuilder {
   private overreach(spec: GaitSpec, phase: number, travel: Vector3, stanceTravel: number): number {
     this.pose(spec, phase, travel, stanceTravel, 0, false);
     let drop = 0;
-    const foot: FootPose = { ankle: new Vector3(), pitch: 0, planted: false };
+    const foot: FootPose = { ankle: new Vector3(), pitch: 0, planted: false, pole: null };
     this.legs.forEach((L, i) => {
       this.footPose(spec, i, phase, travel, stanceTravel, foot);
       // A swinging foot may fall short of its path (the knee straightens a moment early), and
@@ -806,7 +995,7 @@ export class GaitBuilder {
 
     this.poseArms(spec, phase, chestYaw);
     if (!legs) return;
-    const foot: FootPose = { ankle: new Vector3(), pitch: 0, planted: false };
+    const foot: FootPose = { ankle: new Vector3(), pitch: 0, planted: false, pole: null };
     this.legs.forEach((L, i) => {
       this.footPose(spec, i, phase, travel, stanceTravel, foot);
       this.solveLeg(L, foot, i === 0 ? 1 : -1, pelvisYaw, spec.toeOut);
@@ -924,7 +1113,9 @@ export class GaitBuilder {
     const knee = shin.getWorldPosition(new Vector3());
     const ankle = ankleBone.getWorldPosition(new Vector3());
     // Knees point forward (with the pelvis), a touch out.
-    const pole = new Vector3(side * 0.12, 0, 1).applyAxisAngle(Y, pelvisYaw * 0.7).normalize();
+    const pole =
+      foot.pole?.clone().normalize() ??
+      new Vector3(side * 0.12, 0, 1).applyAxisAngle(Y, pelvisYaw * 0.7).normalize();
     const kneeTo = new Vector3();
     const ankleTo = new Vector3();
     solveTwoBone(hip, L.l1, L.l2, foot.ankle, pole, kneeTo, ankleTo);

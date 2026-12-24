@@ -31,11 +31,13 @@ const FRAMES = 12;
 /** Cloth thickness: closer than this is touching, not clipping. */
 const SKIN = 0.01;
 /** Allowed: a centimetre of contact; at most 4 cm of sole sunk or 2 cm lifted. A jog and a run
- * have a flight phase with both feet off the ground (#231): the lowest sole may lift 6 cm and
- * 11 cm there. */
+ * have a flight phase with both feet off the ground (#231). Mid-flight the trailing heel is
+ * folding up behind and the leading foot is coming down from the knee drive, so the lower of
+ * the two is 9 cm (jog) and 19 cm (run) up at most. How high the body itself rises is held
+ * apart, by the hips' range (`gait.test.ts`, under 8 cm). */
 const MAX_PENETRATION = 0.015;
 const GROUND = { below: -0.04, above: 0.02 };
-const FLIGHT: Record<string, number> = { jog: 0.06, sprint: 0.11 };
+const FLIGHT: Record<string, number> = { jog: 0.09, sprint: 0.19 };
 
 describe.each(BODY_FRAMES)('%s body', (frame) => {
   it.each(Object.keys(GAITS))(

@@ -94,7 +94,20 @@ knee bent 20–26°. The run's cadence is 192 steps a minute with a 24 % duty fa
 hips rise and fall 6–7 cm. In the last 15 % of a run's stance the hips do not drop to keep
 the peeling toe planted far behind: a sprinter's hips stay level. A test pins these numbers
 for both bodies (`measure()` in `gait.ts`). The stride's length follows from speed and
-cadence: at the sim's 6.4 m/s sprint, a step is about 2 m. Each clip is phase-locked: all gaits start at the left heel strike, and the
+cadence: at the sim's 6.4 m/s sprint, a step is about 2 m.
+
+A jog's and a run's swing leg is authored in joint space, not as an ankle path: an ankle
+kept low drags a nearly straight leg through and reads as gliding. From toe-off the thigh
+comes forward at once while the knee folds, so the heel comes up behind (heel recovery:
+peak knee flexion about 109° running, 79° jogging). The folded knee then drives forward and
+up (peak hip flexion about 60° running, 41° jogging) before the shin unfolds to land on the
+soft knee above. At the other foot's landing the swing leg makes the runner's figure-4:
+thigh near vertical, shin folded back. In flight the thighs scissor, about 60° apart at
+mid-flight on the run, 65–70° on the jog. Near toe-off and the landing the leg hands over to
+the ankle path, so it still leaves and lands moving with the ground. The same test pins the
+peak knee and hip flexion and the thighs' split in flight on both bodies. With the leg
+folded and driven, the lower foot is up to 19 cm (run) or 9 cm (jog) off the ground
+mid-flight; the body's own rise is bounded separately, by the hips' range. Each clip is phase-locked: all gaits start at the left heel strike, and the
 leading gait sets the phase and rate of the others. Blending walk into jog, or a step into
 a side-step, therefore never crosses the legs. Ground contact keeps the authored flight
 phase of a jog or run instead of pinning a foot to the ground.
