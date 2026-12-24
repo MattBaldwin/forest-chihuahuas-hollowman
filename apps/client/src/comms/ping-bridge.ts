@@ -5,13 +5,15 @@
  */
 import { PingTypeType, type PingTypeDef } from '@fch/content';
 import { gameContent } from '../content';
+import { crosshairNdcY } from '../camera/crosshair';
 import { dispatchIntent } from '../state/game-store';
 import { commsStore, trackCommsRequest } from './comms-store';
 import type { Vec3 } from './ping-aim';
 
 export interface PingAimer {
   /**
-   * The ground point under screen position (`ndcX`, `ndcY` in −1…1, centre 0,0 = the crosshair),
+   * The ground point under screen position (`ndcX`, `ndcY` in −1…1; the crosshair is at 0, `crosshairNdcY()`, which is above the
+   * middle on an upright screen, #273),
    * within `range` metres of the local player, or null when the scene cannot aim (not loaded).
    */
   aim(ndcX: number, ndcY: number, range: number): Vec3 | null;
@@ -40,7 +42,7 @@ export function pingTypeById(id: string): PingTypeDef | undefined {
  * Place a ping of `pingType` at the ground under a screen point (the crosshair by default).
  * Returns whether a request went out; the authority's answer arrives as events or a refusal.
  */
-export function placePing(pingType: string, ndcX = 0, ndcY = 0): boolean {
+export function placePing(pingType: string, ndcX = 0, ndcY = crosshairNdcY()): boolean {
   const type = pingTypeById(pingType);
   const point = type ? aimer?.aim(ndcX, ndcY, type.maxRangeMeters) : null;
   if (!type || !point) {

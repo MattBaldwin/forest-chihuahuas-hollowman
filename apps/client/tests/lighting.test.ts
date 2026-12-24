@@ -199,6 +199,44 @@ describe('SceneLighting', () => {
     }
   });
 
+  it('reaches further with the local beam on an upright phone only (#273)', () => {
+    const fl = DEFAULT_LOOK.flashlight;
+    const lighting = new SceneLighting(new Scene(), { quality: QUALITY_PRESETS.HIGH });
+    const local = lighting.addFlashlight(true);
+    const remote = lighting.addFlashlight(false);
+    local.aim(new Vector3(0, 1, 2), new Vector3(0, 0, -1));
+    remote.aim(new Vector3(1, 1, 2), new Vector3(0, 0, -1));
+    const spotAt = (x: number) =>
+      lighting.spots.find((s) => s.intensity > 0 && s.position.x === x)!;
+    const deg = (r: number) => (r * 180) / Math.PI;
+    const viewer = new Vector3(0, 2, 4);
+    // Landscape: the look's beam, as before, for every flashlight.
+    lighting.update(DEFAULT_LOOK, 0, viewer);
+    for (const x of [0, 1]) {
+      expect(spotAt(x).intensity).toBe(fl.intensity);
+      expect(deg(spotAt(x).angle)).toBeCloseTo(fl.angleDeg, 6);
+      expect(spotAt(x).decay).toBe(1.6);
+    }
+    // Upright: the viewer's own beam falls off more gently (a figure 10-12 m out shows), with
+    // less source intensity and a slightly wider cone; other players' beams are unchanged.
+    lighting.upright = 1;
+    lighting.update(DEFAULT_LOOK, 0, viewer);
+    expect(spotAt(0).intensity).toBe(fl.upright.intensity);
+    expect(deg(spotAt(0).angle)).toBeCloseTo(fl.upright.angleDeg, 6);
+    expect(spotAt(0).decay).toBe(fl.upright.decay);
+    expect(spotAt(1).intensity).toBe(fl.intensity);
+    expect(spotAt(1).decay).toBe(1.6);
+    // At 10 m the upright beam is brighter; at 4 m it is no brighter than in landscape.
+    const at = (d: number, i: number, decay: number) => i / d ** decay;
+    expect(at(10, fl.upright.intensity, fl.upright.decay)).toBeGreaterThan(
+      1.3 * at(10, fl.intensity, 1.6),
+    );
+    expect(at(4, fl.upright.intensity, fl.upright.decay)).toBeLessThan(
+      1.15 * at(4, fl.intensity, 1.6),
+    );
+    lighting.dispose();
+  });
+
   it('draws point-light shadows only from opted-in casters, never the whole forest', () => {
     const lighting = new SceneLighting(new Scene(), { quality: QUALITY_PRESETS.ULTRA });
     const shadowed = lighting.points.filter((p) => p.castShadow);

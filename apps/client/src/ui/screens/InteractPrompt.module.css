@@ -1,10 +1,10 @@
 /*
- * Interaction prompt (#34): below the screen centre, out of the reticle's way. Night-panel
+ * Interaction prompt (#34): below the crosshair, out of the reticle's way. Night-panel
  * glass with a thin moonlit rim, like the rest of the HUD; warm flame accents for progress.
  */
 .anchor {
   position: absolute;
-  top: calc(50% + 72px);
+  top: calc(var(--crosshair-y, 50%) + 72px);
   left: 50%;
   display: flex;
   flex-direction: column;
@@ -209,12 +209,14 @@
 }
 
 /*
- * A phone held upright (#254): the camera centres the player just below the screen's centre, so
- * the prompt goes above the crosshair instead of across the player's chest.
+ * A phone held upright (#254, #273): the crosshair sits just under the horizon (about 9% of the
+ * height above it), and below the horizon is the path ahead, where the beam lands and threats
+ * appear, then the player. The prompt goes in the band of sky just above the horizon instead,
+ * its bottom edge 12px clear of it, so it grows upwards and never covers the path or the body.
  */
 @media (orientation: portrait) and (pointer: coarse) {
   .anchor {
     top: auto;
-    bottom: calc(50% + 28px);
+    bottom: calc(100% - var(--crosshair-y, 50%) + 9.5% + 12px);
   }
 }
