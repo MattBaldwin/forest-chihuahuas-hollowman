@@ -32,6 +32,7 @@ const props: CampProp[] = registry.all(CampPropType).map((d) => ({
   visual: d.visual,
 }));
 const fire = props.find((p) => p.collider.standable === false)!;
+const post = props.find((p) => p.id === 'camp-prop.lantern-post')!;
 const CAPSULE_RADIUS = 0.35;
 
 function cmd(
@@ -112,7 +113,7 @@ describe('camp props collide (#280)', () => {
       const { drive } = camp(start, yawToFire(start.x, start.z));
       const end = drive(60, { moveY: 1 });
       const d = fromFire(end);
-      if (Math.hypot(end.x - 2.3, end.z + 2.3) < 1) continue;
+      if (Math.hypot(end.x - post.x, end.z - post.z) < 1) continue;
       expect(d).toBeGreaterThanOrEqual(fire.collider.radius + CAPSULE_RADIUS - 0.02);
       // Reach is measured from the target's edge (#280's fire, any later use of it).
       expect(d - fire.collider.radius).toBeLessThan(INTERACTION_REACH);

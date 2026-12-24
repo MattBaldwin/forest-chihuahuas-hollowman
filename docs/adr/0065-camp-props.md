@@ -26,7 +26,8 @@ The static colliders the sim, server, client prediction and camera share all com
 3. **The props:**
    - **Fire ring:** r 0.9 m, 0.5 m tall, so it can't be stepped onto (autostep is 0.35 m).
    - **Lantern post:** r 0.28 m, measured at its foot, and 3.1 m tall. It moves from (1.5, −1.5) to
-     (2.3, −2.3): one spawn slot was 0.34 m from it. It is turned so the arm reaches toward the
+     (−2.3, −2.3): one spawn slot was 0.34 m from it, and front right of the first spawn it filled
+     the opening view and caught the flashlight. It is turned so the arm reaches toward the
      fire. Its light now hangs at the lantern on the arm; before, the light sat in the air beside the
      post.
 4. **No standing in the fire.** A player can jump about 1.06 m, so a 0.5 m ring can be jumped onto.
