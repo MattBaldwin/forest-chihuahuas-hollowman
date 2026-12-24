@@ -1,8 +1,17 @@
 import { type Object3D, PerspectiveCamera } from 'three';
-import { damp } from '@fch/shared';
+import { clamp, damp } from '@fch/shared';
 import { setActiveCamera } from './active-camera';
 import { type CameraCollider, MeshCameraCollider } from './camera-collider';
 import { smoothDistance, type Vec3 } from './camera-rig';
+
+/**
+ * Review builds only (`DEBUG_HANDLES` in `debug.ts`): read here without importing that module, so
+ * the camera also loads under plain Node (the per-frame allocation fixture), where
+ * `import.meta.env` is undefined.
+ */
+const REVIEW_HANDLES = Boolean(
+  import.meta.env?.DEV || import.meta.env?.VITE_DEBUG_HANDLES === 'true',
+);
 
 /** Camera tunables (agent-chosen starting values). */
 export interface CameraConfig {
@@ -24,6 +33,13 @@ export interface CameraConfig {
   shoulderRate: number;
   /** Minimum clearance above the ground under the camera. */
   groundClearance: number;
+  /**
+   * Framing as the boom is pulled in (by a wall or tree behind the player): at `minDistance` the
+   * pivot is at `closePivotHeight` and the shoulder offset is scaled by `closeShoulderScale`,
+   * easing back to the full rig as the boom extends. At 1 and `pivotHeight` nothing changes.
+   */
+  closePivotHeight: number;
+  closeShoulderScale: number;
 }
 
 export const DEFAULT_CAMERA: CameraConfig = {
@@ -41,7 +57,58 @@ export const DEFAULT_CAMERA: CameraConfig = {
   aimRate: 12,
   shoulderRate: 10,
   groundClearance: 0.2,
+  closePivotHeight: 1.6,
+  closeShoulderScale: 1,
 };
+
+/**
+ * The rig on a portrait screen (#211, agent's choice). A phone held upright is about 9:19.5, so
+ * the landscape rig's vertical field of view leaves a horizontal one of about 33°: the character
+ * filled half the width, and the path ahead and the beam's pool were off screen. Upright, the
+ * camera sits further back and higher, looking over the head (the pivot is above it), with a
+ * small shoulder offset: the character stands in the lower part of the frame, about a quarter of
+ * its height, a little left of centre, and the beam's target is visible beside and above them.
+ */
+export const PORTRAIT_CAMERA: CameraConfig = {
+  ...DEFAULT_CAMERA,
+  pivotHeight: 2.15,
+  distance: 4.7,
+  shoulder: 0.45,
+  fov: 70,
+  aimDistance: 2.9,
+  aimShoulder: 0.42,
+  aimFov: 56,
+  // Pulled in, a phone's narrow view would push the character off the left edge and look over
+  // their head (#211): come down to shoulder height and close to the centre line instead.
+  closePivotHeight: 1.45,
+  closeShoulderScale: 0.3,
+};
+
+/**
+ * Aspect ratios between which the rig blends from landscape to portrait (agent's choice): square
+ * and wider use the landscape rig unchanged (desktop, a phone turned sideways), 0.6 and narrower
+ * (any phone upright) the portrait one.
+ */
+export const PORTRAIT_BLEND = { from: 1, to: 0.6 } as const;
+
+/** How far the rig is towards portrait (0 = landscape, 1 = portrait) for an aspect ratio. */
+export function portraitAmount(aspect: number): number {
+  if (!Number.isFinite(aspect) || aspect <= 0) return 0;
+  const t = clamp((PORTRAIT_BLEND.from - aspect) / (PORTRAIT_BLEND.from - PORTRAIT_BLEND.to), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+const BLENDED_KEYS = [
+  'pivotHeight',
+  'distance',
+  'shoulder',
+  'fov',
+  'aimDistance',
+  'aimShoulder',
+  'aimFov',
+  'closePivotHeight',
+  'closeShoulderScale',
+] as const satisfies readonly (keyof CameraConfig)[];
 
 export interface CameraInput {
   /** Character feet position (interpolated). */
@@ -61,7 +128,13 @@ export interface CameraInput {
  */
 export class ThirdPersonCamera {
   readonly camera: PerspectiveCamera;
+  /** The landscape rig (desktop, a phone turned sideways). */
   readonly config: CameraConfig;
+  /** The portrait rig (a phone held upright). */
+  readonly portrait: CameraConfig;
+  /** The rig in use: `config` blended towards `portrait` by the aspect ratio (`setAspect`). */
+  private readonly active: CameraConfig;
+  private portraitT = 0;
   private collider: CameraCollider | null = null;
   private currentDistance: number;
   private aimBlend = 0;
@@ -69,8 +142,14 @@ export class ThirdPersonCamera {
   /** The position `update` returns; reused every frame (copy it to keep it). */
   private readonly result: Vec3 = { x: 0, y: 0, z: 0 };
 
-  constructor(config: CameraConfig = DEFAULT_CAMERA, far = 300) {
+  constructor(
+    config: CameraConfig = DEFAULT_CAMERA,
+    far = 300,
+    portrait: CameraConfig = PORTRAIT_CAMERA,
+  ) {
     this.config = config;
+    this.portrait = portrait;
+    this.active = { ...config };
     this.camera = new PerspectiveCamera(config.fov, 1, 0.05, far);
     // Yaw, then pitch, no roll: what lookAt along the view direction gives, set directly.
     this.camera.rotation.order = 'YXZ';
@@ -90,9 +169,25 @@ export class ThirdPersonCamera {
     this.collider = objects.length ? new MeshCameraCollider(objects) : null;
   }
 
+  /** Set the view's aspect ratio, and with it how far the rig is towards portrait. */
   setAspect(aspect: number): void {
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
+    const t = portraitAmount(aspect);
+    this.portraitT = t;
+    for (const key of BLENDED_KEYS) {
+      this.active[key] = this.config[key] + (this.portrait[key] - this.config[key]) * t;
+    }
+  }
+
+  /** 0 on a landscape view, 1 on a portrait one (see `PORTRAIT_BLEND`). */
+  get portraitAmount(): number {
+    return this.portraitT;
+  }
+
+  /** The rig in use for the current aspect ratio. */
+  get rig(): Readonly<CameraConfig> {
+    return this.active;
   }
 
   /**
@@ -101,11 +196,18 @@ export class ThirdPersonCamera {
    */
   update(input: CameraInput, dt: number): Readonly<Vec3> {
     setActiveCamera(this.camera);
-    const c = this.config;
+    const c = this.active;
     const collider = this.collider;
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);
     this.shoulderBlend = damp(this.shoulderBlend, input.side, c.shoulderRate, dt);
-    const distance = c.distance + (c.aimDistance - c.distance) * this.aimBlend;
+    const restDistance = c.distance + (c.aimDistance - c.distance) * this.aimBlend;
+    let distance = restDistance;
+    // Review captures (#211) hold the boom short, as a wall behind the player would, to judge the
+    // character at the closest gameplay distance. End-to-end and dev builds only.
+    if (REVIEW_HANDLES) {
+      const cap = (globalThis as { __FCH_CAMERA_BOOM__?: number }).__FCH_CAMERA_BOOM__;
+      if (typeof cap === 'number' && cap >= 0) distance = Math.min(distance, cap);
+    }
     const shoulderMag = c.shoulder + (c.aimShoulder - c.shoulder) * this.aimBlend;
     const fov = c.fov + (c.aimFov - c.fov) * this.aimBlend;
     if (Math.abs(this.camera.fov - fov) > 0.01) {
@@ -159,10 +261,21 @@ export class ThirdPersonCamera {
       allowed,
       smoothDistance(this.currentDistance, allowed, dt, c.pullInRate, c.pushOutRate),
     );
+    // How far the boom is extended (1 = full rig, 0 = at minDistance): pulled in, the pivot comes
+    // down and the shoulder offset closes (see `closePivotHeight`), both towards the character,
+    // inside the space the sweeps above found clear.
+    const reach = clamp(
+      (this.currentDistance - c.minDistance) / Math.max(1e-6, restDistance - c.minDistance),
+      0,
+      1,
+    );
+    const pivotY =
+      input.focus.y + c.closePivotHeight + (c.pivotHeight - c.closePivotHeight) * reach;
+    const shoulderK = c.closeShoulderScale + (1 - c.closeShoulderScale) * reach;
     const pos = this.result;
-    pos.x = sx - lx * this.currentDistance;
-    pos.y = py - ly * this.currentDistance;
-    pos.z = sz - lz * this.currentDistance;
+    pos.x = px + (sx - px) * shoulderK - lx * this.currentDistance;
+    pos.y = Math.min(py, pivotY) - ly * this.currentDistance;
+    pos.z = pz + (sz - pz) * shoulderK - lz * this.currentDistance;
 
     // Keep clear of the ground under the camera. Cast down from pivot height so
     // canopies above the player never count as "ground".

@@ -28,7 +28,9 @@
     "combat:shots": "tsx scripts/combat-shots.ts",
     "item-icons:render": "tsx scripts/item-icons/render.ts",
     "flashlight:clip": "tsx scripts/flashlight-clip.ts",
-    "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts"
+    "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts",
+    "closeup:shots": "tsx scripts/closeup-shots.ts",
+    "closeup:lookdev": "tsx scripts/closeup-lookdev.ts"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.10",

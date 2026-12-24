@@ -14,7 +14,8 @@ Every change that adds or alters anything visible (models, materials, lighting, 
 4. **Smooth organic forms.** No visible faceting on heads, bodies, limbs, trunks or creature silhouettes at their normal viewing distance. Hair, foliage, twigs and fur use alpha-tested or alpha-to-coverage cards (or an equivalent), never solid blocks.
 5. **Sharp textures.** Mipmapped textures with anisotropic filtering, and enough texel density that close-ups don't blur or pixelate. Textures are compressed (e.g. KTX2/Basis) to stay within the asset and load budgets.
 6. **Clean lighting and post.** Soft shadow filtering with no acne, peter-panning or crawling. No colour banding (keep half-float targets). Film grain is subtle and resolution-aware: it must not read as noise or pixelation at 100%.
-7. **Within budget.** All of the above holds while meeting bible Non-Negotiables 9–11 (60 fps at 1080p on Medium on M1 / Iris Xe class, 30 fps on Low under heavy load, under 20 MB before first playable). Low may give up 1–6 where it must, but must still use at least FXAA/SMAA.
+7. **Characters hold up at the closest gameplay distance on a phone.** Every change that faces a character (bodies, heads, faces, hair, clothing, held items, poses, character lighting, the camera rig) is reviewed **in the real game** at the closest camera distance gameplay reaches (the boom pulled in by a tree or wall behind the player), on a phone held **upright (portrait)**, at night. Owner feedback on #211: Matt plays only on iPhone in portrait, and a close-up that passed in a look-dev scene looked shoddy there. The bar there is "professional and polished, not AAA". Faces read (eyes, brow, nose, lips), hands hold what they hold, garments separate from the skin and from each other, and nothing reads as flat black or plastic.
+8. **Within budget.** All of the above holds while meeting bible Non-Negotiables 9–11 (60 fps at 1080p on Medium on M1 / Iris Xe class, 30 fps on Low under heavy load, under 20 MB before first playable). Low may give up 1–6 where it must, but must still use at least FXAA/SMAA.
 
 ## Review material
 
@@ -24,6 +25,7 @@ Every PR with a visual change attaches captures that show the bar is met:
 - **Never crop a small region and scale it up.** Use a closer camera instead.
 - Clips at 1080p or above.
 - For changes to rendering quality, a before/after pair of the same view at 100% crop.
+- For character-facing changes (rule 7): captures from the preview build in iPhone 13/15 portrait emulation (390×844 at 3×, with `tests/e2e/support/ios-webgl.ts`), at night, by the campfire and in the forest, at the normal and the closest camera distance, plus an iPhone landscape and a desktop capture. `pnpm --filter @fch/client closeup:shots` takes them from a review build; `closeup:lookdev` takes 3-angle close-ups of the hands and head.
 
 ## Gate
 
