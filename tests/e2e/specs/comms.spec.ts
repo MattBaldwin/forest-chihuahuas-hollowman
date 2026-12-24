@@ -218,9 +218,13 @@ test('chat on a phone: opens at the newest line, above the keyboard, controls hi
     await fingers.move(1, 110, 260);
     await fingers.move(1, 110, 230);
     await expect.poll(() => travel(page, 300)).toBeGreaterThan(0.2);
+    const closed = await page.getByTestId('chat-panel').boundingBox();
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('chat-input')).toBeVisible();
     await expect(page.getByTestId('touch-controls')).toHaveCount(0);
+    // It opens where it was, not hopping to the corner without the buttons' offset.
+    const open = await page.getByTestId('chat-panel').boundingBox();
+    expect(Math.abs(open!.x + open!.width - (closed!.x + closed!.width))).toBeLessThan(2);
     await expect.poll(() => travel(page, 300)).toBeLessThan(0.02);
     await fingers.end(1);
     note('chat open, controls hidden, player stopped');

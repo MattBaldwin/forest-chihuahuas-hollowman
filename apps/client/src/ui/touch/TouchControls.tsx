@@ -33,7 +33,51 @@ export function TouchControls() {
   useEffect(() => watchInputMode(), []);
   const mode = useInputMode();
   const chatOpen = useComms((s) => s.chatOpen);
-  return touchControlsShown(mode, chatOpen) ? <TouchOverlay /> : null;
+  if (mode !== 'TOUCH') return null;
+  return (
+    <>
+      <TouchCommsOffset />
+      {touchControlsShown(mode, chatOpen) && <TouchOverlay />}
+    </>
+  );
+}
+
+/**
+ * Moves the chat and ping dock clear of the touch buttons (`--touch-comms-bottom` and
+ * `--touch-comms-right` on the HUD, which the HUD's other parts read). It stays while the chat is
+ * open and the buttons are hidden (#238), so the chat opens where it was instead of hopping to the
+ * corner.
+ */
+function TouchCommsOffset() {
+  const probe = useRef<HTMLSpanElement>(null);
+  const [orientation, setOrientation] = useState(() =>
+    orientationOf(measure(null, null).width, measure(null, null).height),
+  );
+  useEffect(() => {
+    const update = () => {
+      const vp = measure(probe.current?.parentElement ?? null, null);
+      setOrientation(orientationOf(vp.width, vp.height));
+    };
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const hud = probe.current?.parentElement;
+    if (!hud) return;
+    const { comms } = TOUCH_LAYOUTS[orientation];
+    hud.style.setProperty('--touch-comms-bottom', `${comms.bottom}px`);
+    hud.style.setProperty('--touch-comms-right', `${comms.right}px`);
+    return () => {
+      hud.style.removeProperty('--touch-comms-bottom');
+      hud.style.removeProperty('--touch-comms-right');
+    };
+  }, [orientation]);
+  return <span ref={probe} hidden />;
 }
 
 /**
@@ -157,18 +201,6 @@ export function TouchOverlay() {
   }, []);
 
   useLayoutEffect(() => drawStick());
-
-  // Move the chat and ping dock clear of the buttons (the HUD's other parts read these).
-  useLayoutEffect(() => {
-    const hud = rootRef.current?.parentElement;
-    if (!hud) return;
-    hud.style.setProperty('--touch-comms-bottom', `${layout.comms.bottom}px`);
-    hud.style.setProperty('--touch-comms-right', `${layout.comms.right}px`);
-    return () => {
-      hud.style.removeProperty('--touch-comms-bottom');
-      hud.style.removeProperty('--touch-comms-right');
-    };
-  }, [layout]);
 
   useEffect(() => {
     const root = rootRef.current;

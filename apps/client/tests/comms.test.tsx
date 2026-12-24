@@ -333,15 +333,17 @@ describe('comms UI', () => {
   });
 
   it('lifts the chat above a keyboard that only shrinks the visual viewport (iOS, #238)', () => {
-    // iPhone 13 sideways: the layout stays 390 px tall; the keyboard leaves the top 170 visible.
-    expect(keyboardInset(390, { offsetTop: 0, height: 170 })).toBe(220);
+    // iPhone 13 sideways: the layout stays 390 px tall and the panel rests 16 px above its bottom;
+    // the keyboard leaves the top 170 visible. Lifted so it ends 16 px above the keyboard.
+    expect(keyboardInset(374, { offsetTop: 0, height: 170 })).toBe(220);
     // iOS also pans the visible area down to the focused input: the lift shrinks by that much.
-    expect(keyboardInset(390, { offsetTop: 60, height: 170 })).toBe(160);
+    expect(keyboardInset(374, { offsetTop: 60, height: 170 })).toBe(160);
     // No keyboard, or a browser that resizes the layout for it (Android, desktop): no lift.
-    expect(keyboardInset(390, { offsetTop: 0, height: 390 })).toBe(0);
-    expect(keyboardInset(250, { offsetTop: 0, height: 250 })).toBe(0);
-    // Never negative (a zoomed-in view can see past the container's bottom).
-    expect(keyboardInset(390, { offsetTop: 300, height: 200 })).toBe(0);
+    expect(keyboardInset(374, { offsetTop: 0, height: 390 })).toBe(0);
+    // A panel the touch layout docks higher (portrait, above the buttons) is already clear.
+    expect(keyboardInset(472, { offsetTop: 0, height: 508 })).toBe(0);
+    // Never negative.
+    expect(keyboardInset(374, { offsetTop: 300, height: 200 })).toBe(0);
   });
 
   it('shows chat and pings in multiplayer only', () => {

@@ -344,15 +344,18 @@ export interface VisibleArea {
   height: number;
 }
 
+/** Space kept between the lifted chat and the top of the keyboard, px. */
+const KEYBOARD_GAP = 16;
+
 /**
- * How far to lift a panel anchored to the bottom of its container so it sits above the on-screen
- * keyboard (#238). iOS (Safari, and Chrome, which uses WebKit) doesn't shrink the layout viewport
- * for the keyboard, only the visual viewport: without this the chat input can be behind the
- * keyboard. Where the layout does shrink (Android, desktop), the visible area reaches the
- * container's bottom and the lift is 0.
+ * How far to lift the chat panel, whose bottom rests at `restBottom` (layout-viewport px, before
+ * any lift), so it sits above the on-screen keyboard (#238). iOS (Safari, and Chrome, which uses
+ * WebKit) doesn't shrink the layout viewport for the keyboard, only the visual viewport: without
+ * this the chat input can be behind the keyboard. A panel already clear of it (the touch layout
+ * docks it higher in portrait), or a browser that shrinks the layout (Android, desktop), gets 0.
  */
-export function keyboardInset(containerBottom: number, visible: VisibleArea): number {
-  return Math.max(0, Math.round(containerBottom - (visible.offsetTop + visible.height)));
+export function keyboardInset(restBottom: number, visible: VisibleArea): number {
+  return Math.max(0, Math.round(restBottom + KEYBOARD_GAP - (visible.offsetTop + visible.height)));
 }
 
 /** While `active`, follow `window.visualViewport`: the lift for `el`'s panel and the visible height. */
@@ -361,6 +364,9 @@ function useKeyboardRoom(
   active: boolean,
 ): { inset: number; height: number } | null {
   const [room, setRoom] = useState<{ inset: number; height: number } | null>(null);
+  // The lift applied now: the panel's resting bottom is where it is drawn plus this.
+  const applied = useRef(0);
+  applied.current = room?.inset ?? 0;
   useLayoutEffect(() => {
     const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
     if (!active || !vv) {
@@ -368,9 +374,10 @@ function useKeyboardRoom(
       return;
     }
     const update = () => {
-      const container = el.current?.offsetParent ?? document.documentElement;
-      const bottom = container.getBoundingClientRect().bottom;
-      const inset = keyboardInset(bottom, vv);
+      const panel = el.current;
+      if (!panel) return;
+      const rest = panel.getBoundingClientRect().bottom + applied.current;
+      const inset = keyboardInset(rest, vv);
       const height = Math.round(vv.height);
       setRoom((r) => (r && r.inset === inset && r.height === height ? r : { inset, height }));
     };
