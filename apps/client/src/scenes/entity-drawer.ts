@@ -30,7 +30,7 @@ export class EntityDrawer<V extends DrawnView> {
   private readonly index = new Map<EntityId, number>();
   /** Scratch for a remote entity's interpolated transform and motion. */
   private readonly remote: TransformState = { x: 0, y: 0, z: 0, yaw: 0 };
-  private readonly motion: LocomotionInput = { mode: 'IDLE', speed: 0, vy: 0 };
+  private readonly motion: LocomotionInput = { mode: 'IDLE', speed: 0, vy: 0, action: 'NONE' };
   /** The local player's transform this frame (valid until the next `draw`). */
   private readonly local: TransformState = { x: 0, y: 0, z: 0, yaw: 0 };
 
@@ -118,6 +118,7 @@ export class EntityDrawer<V extends DrawnView> {
         motion.mode = state.player?.movement ?? 'IDLE';
         motion.speed = v ? Math.sqrt(v.x * v.x + v.z * v.z) : 0;
         motion.vy = v?.y ?? 0;
+        motion.action = state.combat?.action ?? 'NONE';
       }
       view.root.position.set(t.x, t.y, t.z);
       view.root.rotation.y = t.yaw;

@@ -41,6 +41,22 @@ Take the **lowest-numbered eligible issue**. If another agent's in-progress issu
 - Before merging, update your branch with the latest `main` (merge or rebase) and re-run `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build`.
 - Squash-merge, with a message that references the issue (`Closes #N`).
 - If `main` moved while CI was running, update and re-run again. Never merge a branch that is red or out of date.
+- **Temporary stopgap (owner decision, 2026-12-23), in force only while GitHub Actions is disabled on the owner's account.** The supervisor may merge without GitHub CI under these conditions:
+  - It first verifies the PR head merged into the current `main` in a clean worktree with the same steps CI runs: `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm perf:check` and `pnpm e2e`.
+  - It posts the commit SHAs and the result of each step as a comment on the PR before merging.
+  - Only the supervisor merges this way. Build agents still never merge.
+  - Merges are one at a time, and each re-verifies against the `main` the previous merge produced.
+
+  This clause is removed once Actions is back. From then on every PR needs green GitHub CI again.
+
+#### Actions budget (owner order, #224; additive rules, nothing above is changed)
+GitHub disabled Actions on the owner's account after a burst of workflow runs. Never let that happen again. Details are in `docs/ci.md`.
+- Never add, edit or trigger a temporary workflow. Only `ci.yml`, `deploy.yml` and `preview-pages.yml` may exist, and a test enforces it. A new workflow needs a human-approved discussion issue first.
+- Never use GitHub Actions as compute, and never push throwaway branches to get a CI run. Diagnose locally (bisects, flaky tests, perf, WebKit).
+- Batch commits. Push at most about 3 times an hour per lane, and only when you need CI or a checkpoint. Run `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` locally before every push.
+- Never re-trigger CI by any means: no re-runs, empty commits, or closing and reopening a PR.
+- Open pull requests as drafts. A draft runs only the `verify` job. Mark it ready for review when the work is done: that runs `e2e`, `perf`, `docker`, the Pages build and (for deploy changes) the deploy smoke test. Merge only once those are green too.
+- The supervisor keeps total workflow runs across all lanes under about 25 an hour.
 
 ### Avoiding conflicts with other agents
 - **Prefer new files to edits of shared lists.** One file per content definition, ECS system or scare. Registries and indexes should discover files automatically (for example `import.meta.glob` or a generated index) rather than being edited by hand. If a shared list must be edited, add your entry and change nothing else.

@@ -19,6 +19,16 @@ export {
   type DeathTreatment,
   type GorePolicyDef,
 } from './types/gore-policy';
+export {
+  default as GoreProfileType,
+  SEVERABLE_PARTS,
+  SeverRule,
+  checkGoreFallback,
+  checkGoreProfiles,
+  goreProfileFor,
+  type GoreProfileDef,
+  type SeverablePart,
+} from './types/gore-profile';
 export * from './appearance-fields';
 export {
   default as ItemType,
@@ -139,6 +149,18 @@ export {
   type ResourceNodeDef,
   type ResourceNodeForm,
 } from './types/resource-node';
+export {
+  default as InfiltratorPersonaType,
+  checkUsernameSlots,
+  type InfiltratorPersonaDef,
+} from './types/infiltrator-persona';
+export {
+  default as InfiltratorArcType,
+  checkInfiltratorArcs,
+  type InfiltratorArcDef,
+  type InfiltratorStageDef,
+} from './types/infiltrator-arc';
+export { Phrase, meetsPhraseGroups, normalizeForMatch, phraseMatcher } from './phrases';
 export {
   default as PingTypeType,
   MAX_PING_LIFETIME_SECONDS,

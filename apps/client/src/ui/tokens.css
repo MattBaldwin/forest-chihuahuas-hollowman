@@ -19,6 +19,8 @@
   --color-fog: #8a99a6;
   --color-moon: #c9d8e6;
   --color-ember: #ff7a2f;
+  /* The dark end of the fire gradient (HUD bars, slider fills). */
+  --color-ember-deep: #7a2f10;
   --color-flame: #ffc45c;
   --color-blood: #9b1616;
   --color-danger-text: #e98b8b;

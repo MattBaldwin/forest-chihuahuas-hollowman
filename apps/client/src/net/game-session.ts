@@ -52,6 +52,7 @@ export class GameSession {
   private resyncAskedAt: number | null = null;
   private readonly unsubscribe: (() => void)[] = [];
   private changeListeners = new Set<(changes: MirrorChanges) => void>();
+  private eventListeners = new Set<(events: readonly SimEvent[]) => void>();
   private welcomeMessage: WelcomeMessage | null = null;
   private createPredictor: ((spawn: AuthoritativeMotion) => PredictorLike) | null = null;
   /** The local player's prediction, once enabled and the player has been seen in a snapshot. */
@@ -89,6 +90,7 @@ export class GameSession {
         this.receiveEvents(m.events);
         publishEvents(m.events);
         applyCommsEvents(m.events);
+        for (const listener of this.eventListeners) listener(m.events);
       }),
       this.transport.onConnectionChange((c) => this.connectionChanged(c)),
       this.transport.onLobby((m) => publishGameState({ lobby: m.lobby })),
@@ -118,6 +120,12 @@ export class GameSession {
   onChange(listener: (changes: MirrorChanges) => void): () => void {
     this.changeListeners.add(listener);
     return () => this.changeListeners.delete(listener);
+  }
+
+  /** The authority's events as they arrive (combat presentation, #40). */
+  onEvents(listener: (events: readonly SimEvent[]) => void): () => void {
+    this.eventListeners.add(listener);
+    return () => this.eventListeners.delete(listener);
   }
 
   onDisconnect(listener: (error: TransportError) => void): () => void {

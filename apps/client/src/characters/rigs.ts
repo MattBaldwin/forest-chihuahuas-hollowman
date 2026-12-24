@@ -1,5 +1,7 @@
-import type { BodyFrame } from '@fch/protocol';
+import type { BodyFrame, HitLocation } from '@fch/protocol';
+import type { SeverablePart } from '@fch/content';
 import type { RigAppearance } from './appearance';
+import type { CombatClip } from './combat-pose';
 import type { LocomotionState } from './locomotion';
 import type { PoseOffset } from './crouch-clip';
 import type { SurfaceSpec } from './surfaces';
@@ -32,6 +34,16 @@ export interface CharacterRig {
   /** Yaw (radians) that turns the model to face -Z like the sim's yaw 0. */
   facing: number;
   clips: Readonly<Record<LocomotionState, ClipSource>>;
+  /** Combat clips (#40), layered over locomotion while a combat action plays. */
+  combatClips?: Readonly<Record<CombatClip, ClipSource>>;
+  /**
+   * Bones that root each severable part (#40), as authored. A severed part's bone collapses to
+   * nothing (its skinned limb with it) and a severed piece flies off; a part with two sides lists
+   * both, and the hit picks one.
+   */
+  severBones?: Readonly<Record<SeverablePart, readonly string[]>>;
+  /** The bone a hit at each location lands on: where blood and sparks come from (#40). */
+  hitBones?: Readonly<Record<HitLocation, string>>;
   /**
    * Where the clips come from when the model has none of its own: another GLB on a skeleton
    * with the same bone names, bound in the same pose. Its clips are retargeted onto this model
@@ -51,6 +63,13 @@ export interface CharacterRig {
     rest: string;
     /** Clips played in place (the sim moves the character), e.g. a jump with its own lift. */
     inPlace?: readonly string[];
+    /** Clips kept in place horizontally only: a roll keeps its dip, a death its fall (#40). */
+    groundedInPlace?: readonly string[];
+    /**
+     * Clips that leave the feet (a roll, a death fall): fitted at load so the lowest point of the
+     * body stays on the ground, and played without foot contact (`body-ground.ts`, #40).
+     */
+    bodyContact?: readonly string[];
   };
   /** How this rig shows a player's appearance. */
   appearance: RigAppearance;
@@ -156,6 +175,47 @@ const PLAYER_CLIPS: CharacterRig['clips'] = {
   fall: { clip: 'Jump', holdAt: 0.55 },
 };
 
+/**
+ * Guard up: both forearms raised in front of the face, the upper arms forward and a little out
+ * like `ARMS_CLEAR`, so the forearms stay clear of the chest (layered on Idle, #40). Agent's
+ * choice, tuned with the pose check in `tests/pose-quality.test.ts`.
+ */
+const BLOCK: PoseOffset = {
+  bend: {
+    'UpperArm.L': { x: -1.3, y: 0, z: ARM_SPREAD },
+    'UpperArm.R': { x: -1.3, y: 0, z: -ARM_SPREAD },
+    'LowerArm.L': { x: -1.4, y: 0, z: 0 },
+    'LowerArm.R': { x: -1.4, y: 0, z: 0 },
+    Abdomen: { x: 0.12, y: 0, z: 0 },
+  },
+};
+
+/**
+ * Combat on the same Quaternius pack (#40): fists for light attacks, the sword slash's big swing
+ * for heavy ones, its roll, hit reaction and death. Played over locomotion; see `combat-pose.ts`.
+ */
+const PLAYER_COMBAT_CLIPS: NonNullable<CharacterRig['combatClips']> = {
+  attackLight: { clip: 'Punch', once: true },
+  attackHeavy: { clip: 'SwordSlash', once: true },
+  block: { clip: 'Idle', pose: BLOCK },
+  dodge: { clip: 'Roll', once: true },
+  stagger: { clip: 'RecieveHit', once: true },
+  defeated: { clip: 'Death', once: true, pose: ARMS_CLEAR },
+  flinch: { clip: 'RecieveHit', once: true },
+};
+
+const PLAYER_SEVER_BONES: NonNullable<CharacterRig['severBones']> = {
+  HEAD: ['Head'],
+  ARM: ['UpperArm.L', 'UpperArm.R'],
+  LEG: ['LowerLeg.L', 'LowerLeg.R'],
+};
+
+const PLAYER_HIT_BONES: NonNullable<CharacterRig['hitBones']> = {
+  HEAD: 'Head',
+  TORSO: 'Chest',
+  LEGS: 'UpperLeg.R',
+};
+
 const PLAYER_ANIMATIONS: NonNullable<CharacterRig['animations']> = {
   asset: 'models/player-animations',
   hip: 'Hips',
@@ -163,6 +223,8 @@ const PLAYER_ANIMATIONS: NonNullable<CharacterRig['animations']> = {
   withHip: ['UpperLeg.L', 'UpperLeg.R'],
   rest: 'Idle',
   inPlace: ['Jump'],
+  groundedInPlace: ['Punch', 'SwordSlash', 'Roll', 'RecieveHit', 'Death'],
+  bodyContact: ['Roll', 'Death'],
 };
 
 const skin: SurfaceSpec = {
@@ -304,11 +366,19 @@ const PLAYER_APPEARANCE: RigAppearance = {
 
 /**
  * Proportion corrections shared by both bodies (#198, agent's choice): a larger head on a
- * shorter neck, a longer upper arm (the stock one is shorter than the forearm) and smaller hands.
- * The fingertips still hang at mid-thigh. Each body also shortens its own torso.
+ * shorter neck and smaller hands. Each body also shortens its own torso and rebalances its arm.
  */
 const PLAYER_SIZE = { Head: 1.1, 'Hand.L': 0.78, 'Hand.R': 0.78 } as const;
-const PLAYER_LENGTH = { Head: 0.75, 'LowerArm.L': 1.2, 'LowerArm.R': 1.2 } as const;
+const PLAYER_LENGTH = { Head: 0.75 } as const;
+
+/**
+ * An arm rebalanced so the forearm is about 0.87 of the upper arm (#40, for #211), as a real
+ * arm's is. The stock forearm is the longer of the two. `upper` scales the upper arm (the
+ * `LowerArm` bone's offset), `fore` the forearm (the `Hand` bone's). Shoulder to wrist stays the
+ * same length, so combat reach, the flashlight grip and the fingertips at mid-thigh hold.
+ */
+const armLength = (upper: number, fore: number) =>
+  ({ 'LowerArm.L': upper, 'LowerArm.R': upper, 'Hand.L': fore, 'Hand.R': fore }) as const;
 
 const PLAYER_FEET = ['Foot.L', 'Foot.R'] as const;
 
@@ -340,12 +410,18 @@ export const MALE_RIG: CharacterRig = {
   scale: 0.998,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
+  combatClips: PLAYER_COMBAT_CLIPS,
+  severBones: PLAYER_SEVER_BONES,
+  hitBones: PLAYER_HIT_BONES,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
   feet: PLAYER_FEET,
   armClearance: PLAYER_ARM_CLEARANCE,
   // The chest segment is the masculine body's longest: shorten it and the neck.
-  proportions: { size: PLAYER_SIZE, length: { ...PLAYER_LENGTH, Chest: 0.82, Neck: 0.85 } },
+  proportions: {
+    size: PLAYER_SIZE,
+    length: { ...PLAYER_LENGTH, ...armLength(1.33, 0.9), Chest: 0.82, Neck: 0.85 },
+  },
 };
 
 /**
@@ -360,11 +436,17 @@ export const FEMALE_RIG: CharacterRig = {
   scale: 0.995,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
+  combatClips: PLAYER_COMBAT_CLIPS,
+  severBones: PLAYER_SEVER_BONES,
+  hitBones: PLAYER_HIT_BONES,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
   feet: PLAYER_FEET,
   armClearance: PLAYER_ARM_CLEARANCE,
-  proportions: { size: PLAYER_SIZE, length: { ...PLAYER_LENGTH, Chest: 0.9, Neck: 0.85 } },
+  proportions: {
+    size: PLAYER_SIZE,
+    length: { ...PLAYER_LENGTH, ...armLength(1.29, 0.93), Chest: 0.9, Neck: 0.85 },
+  },
 };
 
 /** The player rig for each body frame. */

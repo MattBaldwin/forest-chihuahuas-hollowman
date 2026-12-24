@@ -2,6 +2,7 @@ import {
   MAX_DISPLAY_NAME_LENGTH,
   sanitizeChatText,
   sanitizePlainText,
+  type ChatStyle,
   type EntityId,
   type PingRemovalReason,
   type PingView,
@@ -112,6 +113,32 @@ export class Comms {
       text: clean,
     };
     return { ok: true, events: [event] };
+  }
+
+  /**
+   * A line the authority itself puts in chat as a speaker that is not a player (#230: the
+   * Hollowman). No rate limits or duplicate check (its own rules limit it), but the same
+   * sanitizing and the same message id sequence, so the event is shaped exactly like a player's.
+   * `style` is added only when given. Null when nothing is left to say after sanitizing.
+   */
+  say(
+    playerId: string,
+    displayName: string,
+    text: string,
+    at: CommsTime,
+    style?: ChatStyle,
+  ): SimEvent | null {
+    const clean = sanitizeChatText(text);
+    if (clean.length === 0) return null;
+    return {
+      type: 'CHAT_MESSAGE',
+      tick: at.tick,
+      messageId: this.nextMessageId++,
+      playerId,
+      displayName: sanitizePlainText(displayName, MAX_DISPLAY_NAME_LENGTH) || 'Camper',
+      text: clean,
+      ...(style ? { style } : {}),
+    };
   }
 
   /**

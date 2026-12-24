@@ -68,6 +68,9 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
   };
   const bark = lifted(opts.materials.bark, 'node-bark', NODE_LIFT);
   const stone = lifted(opts.materials.stone, 'node-stone', NODE_LIFT);
+  // Damp from the litter: a soft sheen where the flashlight falls, so a heap reads at night
+  // (#212). Still rough enough that nothing glints like a pickup or glows.
+  stone.roughness = 0.66;
   // Rust and paint: a little metal under the grime, but still rough (no mirror shine at night).
   const metal = lifted(opts.materials.stone, 'node-metal', NODE_LIFT);
   metal.roughness = 0.7;

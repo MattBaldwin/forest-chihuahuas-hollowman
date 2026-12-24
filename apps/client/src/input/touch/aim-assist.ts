@@ -1,0 +1,86 @@
+/**
+ * Melee aim assist on touch (#219): a thumb on a glass screen cannot line a swing up the way a
+ * mouse can, so a touch attack turns toward the nearest hostile within reach and inside a cone
+ * around the view. This only chooses the yaw the attack command carries (an input the client owns
+ * anyway); the sim still decides whether anything is hit (bible Non-Negotiable #3).
+ */
+import type { EntityId, EntityState } from '@fch/protocol';
+import { wrapAngle } from '@fch/shared';
+
+export interface AssistTuning {
+  /** Extra metres past the weapon's reach that still count (the target may step in). */
+  reachMargin: number;
+  /** Half-angle of the cone around the view yaw, radians. */
+  halfCone: number;
+  /** Reach used when the authority has not sent a `REACH` stat yet, metres. */
+  defaultReach: number;
+}
+
+/** Agent's choice (#219): 0.75 m past reach, ±50° around the view. */
+export const DEFAULT_ASSIST: AssistTuning = {
+  reachMargin: 0.75,
+  halfCone: (50 * Math.PI) / 180,
+  defaultReach: 1.6,
+};
+
+/** The yaw that faces from (fromX, fromZ) toward (toX, toZ) (the sim's forward is −sin, −cos). */
+export function yawToward(fromX: number, fromZ: number, toX: number, toZ: number): number {
+  return Math.atan2(-(toX - fromX), -(toZ - fromZ));
+}
+
+/**
+ * The yaw a melee swing should take: toward the best target in reach and inside the cone, or
+ * `NaN` when there is none. Targets are scored by distance plus how far off-centre they are, so
+ * the one under the view wins over a slightly nearer one at the cone's edge.
+ */
+export function meleeAssistYaw(
+  originX: number,
+  originZ: number,
+  lookYaw: number,
+  entities: Readonly<Record<EntityId, EntityState>>,
+  selfId: EntityId | null,
+  reach: number,
+  tuning: AssistTuning = DEFAULT_ASSIST,
+): number {
+  const maxDist = reach + tuning.reachMargin;
+  let best = Number.NaN;
+  let bestScore = Infinity;
+  for (const id in entities) {
+    if (Number(id) === selfId) continue;
+    const e = entities[id]!;
+    if (!isHostile(e) || !e.transform) continue;
+    const dx = e.transform.x - originX;
+    const dz = e.transform.z - originZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist > maxDist || dist < 1e-3) continue;
+    const yaw = yawToward(originX, originZ, e.transform.x, e.transform.z);
+    const off = Math.abs(wrapAngle(yaw - lookYaw));
+    if (off > tuning.halfCone) continue;
+    const score = dist / maxDist + off / tuning.halfCone;
+    if (score < bestScore) {
+      bestScore = score;
+      best = yaw;
+    }
+  }
+  return best;
+}
+
+/** Something a player may swing at: a living enemy (co-op only, so never a player or chihuahua). */
+export function isHostile(e: EntityState): boolean {
+  return e.kind === 'ENEMY' && (!e.combat || e.combat.action !== 'DEFEATED');
+}
+
+/** Whether any hostile is within `range` metres of (x, z): the touch HUD's "in a fight" context. */
+export function hostileWithin(
+  x: number,
+  z: number,
+  range: number,
+  entities: Readonly<Record<EntityId, EntityState>>,
+): boolean {
+  for (const id in entities) {
+    const e = entities[id]!;
+    if (!isHostile(e) || !e.transform) continue;
+    if (Math.hypot(e.transform.x - x, e.transform.z - z) <= range) return true;
+  }
+  return false;
+}

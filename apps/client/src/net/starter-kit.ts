@@ -1,4 +1,5 @@
 import { ItemType, type ContentRegistry } from '@fch/content';
+import { PHASES, type Phase } from '@fch/protocol';
 import { DEBUG_HANDLES } from '../debug';
 
 /** One stack in a starter kit. */
@@ -44,4 +45,18 @@ export function wantsTestSpawn(
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
   return spawn && /^resource-node\.[a-z0-9-]+$/.test(spawn) ? spawn : null;
+}
+
+/**
+ * The phase a test launch asked Day 1 to start at: `?phase=night` (any of `day`, `dusk`,
+ * `night`, `dawn`, any case), for the end-to-end luminance guard and review captures that need
+ * the night without waiting 7 minutes for it (#215). Honoured only where `?kit` is; null
+ * otherwise, and for anything that is not a phase.
+ */
+export function wantsTestPhase(
+  search: string,
+  allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
+): Phase | null {
+  const phase = allowed ? new URLSearchParams(search).get('phase')?.toUpperCase() : undefined;
+  return PHASES.find((p) => p === phase) ?? null;
 }
