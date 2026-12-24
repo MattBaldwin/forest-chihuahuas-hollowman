@@ -29,6 +29,12 @@ export {
   type GoreProfileDef,
   type SeverablePart,
 } from './types/gore-profile';
+export {
+  default as CombatFeedbackType,
+  checkCombatFeedback,
+  combatFeedbackFor,
+  type CombatFeedbackDef,
+} from './types/combat-feedback';
 export * from './appearance-fields';
 export {
   default as ItemType,

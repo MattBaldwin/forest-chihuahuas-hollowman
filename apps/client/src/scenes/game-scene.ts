@@ -14,6 +14,7 @@ import {
   Group,
   type InstancedMesh,
   type Material,
+  Matrix4,
   type Mesh,
   type Object3D,
   Raycaster,
@@ -24,6 +25,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { OccluderFade } from '../engine/look/occluder-fade';
+import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
@@ -69,6 +71,7 @@ import { rapierModule } from '../physics/rapier-wasm';
 import { SINGLE_PLAYER_SEED } from '../net/single-player-seed';
 import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './flora/textures';
 import {
+  combatFeedbackFor,
   GroundCoverType,
   LandmarkType,
   LightType,
@@ -299,8 +302,8 @@ export function createGameScene({
   // A soft shadow under every figure's feet, in any light (#198): one pooled draw.
   let shadows: ContactShadows | null = null;
   const footprint: Footprint = { x: 0, z: 0, ground: 0, radius: 0, height: 0 };
-  // The terrain under a point, so drawn feet meet the ground (#198). NaN before the world loads.
-  const groundAt = (x: number, z: number): number => (world ? world.heightAt(x, z) : Number.NaN);
+  // The drawn terrain under a point, so drawn feet meet it (#198). NaN before the world loads.
+  const groundAt = (x: number, z: number): number => (world ? world.surfaceAt(x, z) : Number.NaN);
 
   function syncViews({ added, removed }: MirrorChanges) {
     gathering?.sync({ added, removed });
@@ -595,6 +598,8 @@ export function createGameScene({
       gores = new GoreLookup(gameContent());
       const look0 = atmosphere;
       combat = new CombatPresenter({
+        // Unlit effects that must show a palette colour, through the post stack (#251).
+        screenColor: (hex) => sceneColorForScreen(hex, look0.look.post),
         fighter: (id) => fighters.get(id) ?? null,
         localId: () => session?.welcome?.entityId,
         groundAt,
@@ -608,6 +613,7 @@ export function createGameScene({
         },
         applyLook: (root) => look0.applyTo(root),
         overlayParent: renderer.domElement.parentElement,
+        feedback: combatFeedbackFor(gameContent()),
       });
       scene.add(combat.root);
       const presenter = combat;
@@ -624,6 +630,7 @@ export function createGameScene({
       // first frame does not reallocate the targets (#161).
       stopResize = renderer.onResize((w, h) => {
         camera.setAspect(w / h);
+        combat?.setViewport(h);
         atmosphere?.setSize(w, h);
       });
 
@@ -724,6 +731,35 @@ export function createGameScene({
             treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
             opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
+            // Where a fighter's hips are on the screen (CSS px), for reviewing touch captures.
+            onScreen: (id: EntityId) => {
+              const hips = views.get(id)?.character?.body.getObjectByName('Hips');
+              if (!hips) return null;
+              const p = hips.getWorldPosition(new Vector3()).project(camera.camera);
+              const { width, height } = renderer.size;
+              return p.z > 1 ? null : [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+            },
+            // Where a combat particle pool's live particles are on the screen (CSS px), for
+            // reviewing whether an effect is in frame (#251): null for one behind the camera.
+            particles: (name: string) => {
+              const mesh = combat?.root.getObjectByName(name) as InstancedMesh | undefined;
+              if (!mesh?.isInstancedMesh) return [];
+              const m = new Matrix4();
+              const p = new Vector3();
+              const { width, height } = renderer.size;
+              return Array.from({ length: mesh.count }, (_, i) => {
+                mesh.getMatrixAt(i, m);
+                p.setFromMatrixPosition(m).applyMatrix4(mesh.matrixWorld).project(camera.camera);
+                return p.z > 1 ? null : [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+              });
+            },
+            // While held, move the effects on by `seconds` (a frame strip of one blow, #251).
+            step: (seconds: number) => {
+              holdAdvance += seconds;
+            },
+            // Where the follow camera looks (#251: touch captures turn it with a look drag).
+            look: () =>
+              input ? { yaw: input.state.look.yaw, pitch: input.state.look.pitch } : null,
             // Where a fighter's body is drawn (its hips), for review captures of a fallen body.
             bodyAt: (id: EntityId) => {
               const hips = views.get(id)?.character?.body.getObjectByName('Hips');

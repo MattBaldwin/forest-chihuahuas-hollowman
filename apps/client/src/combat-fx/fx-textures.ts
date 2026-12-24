@@ -62,15 +62,18 @@ function valueNoise(
   };
 }
 
-/** A soft round dot, white with a smooth alpha falloff: droplets, sparks and embers. */
-export function dropTexture(size = 64): DataTexture {
+/**
+ * A round dot, white with an alpha falloff from radius `edge` (0..1) out to the rim: soft by
+ * default (droplets, sparks and embers), nearly hard near 1 (a drop of adult blood, #251).
+ */
+export function dropTexture(size = 64, edge = 0.35): DataTexture {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const dx = (x + 0.5) / size - 0.5;
       const dy = (y + 0.5) / size - 0.5;
       const r = Math.sqrt(dx * dx + dy * dy) * 2;
-      const a = 1 - smooth(0.35, 1, r);
+      const a = 1 - smooth(edge, 1, r);
       const i = (y * size + x) * 4;
       data[i] = data[i + 1] = data[i + 2] = 255;
       data[i + 3] = Math.round(a * 255);

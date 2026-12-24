@@ -1,5 +1,13 @@
 import type { Footprint } from '../engine/contact-shadows';
-import { Matrix4, type Object3D, PropertyBinding, type SkinnedMesh, Vector3 } from 'three';
+import {
+  Matrix4,
+  type Object3D,
+  PropertyBinding,
+  Quaternion,
+  type SkinnedMesh,
+  Vector3,
+} from 'three';
+import { aimBone, setWorldRotation, solveTwoBone } from './ik';
 
 /**
  * Ground contact for a skinned character (#198): each frame, after the mixer has posed it, the
@@ -118,6 +126,18 @@ export function findSoles(model: Object3D, feet: readonly string[]): Soles | nul
 export const GROUND_REACH = { down: 0.5, up: 0.25 };
 /** How fast the body settles onto a new contact height (1/s). */
 export const GROUND_RATE = 30;
+/**
+ * How fast it settles while a sole is below the ground (1/s, #262). Faster than it settles down:
+ * mid-blend the lower sole can drop faster than the body follows, and a sunk foot shows more than
+ * a short float.
+ */
+export const GROUND_RISE_RATE = 60;
+
+/** Furthest a foot reaches down for the ground on its own (metres, `plantFeet`). */
+const FOOT_REACH = 0.2;
+/** A foot closer to the ground than this stands on it; a shin shorter than this is severed. */
+const FOOT_DOWN = 0.001;
+const SHIN_MIN = 0.05;
 
 /** Ground under a point, in world metres; `null` means flat at the character's own height. */
 export type GroundAt = ((x: number, z: number) => number) | null;
@@ -129,11 +149,20 @@ const FOOTPRINT_MIN_RADIUS = 0.22;
 export class GroundContact {
   /** The model's current vertical offset (metres). */
   offset = 0;
+  /** The lowest sole's height as last posed, the offset taken out, flight included. */
+  private lowest = Infinity;
   private readonly feet: Object3D[];
   private readonly points: readonly (readonly [Vector3, Vector3])[];
   private readonly m = new Matrix4();
   private readonly p = new Vector3();
   private readonly base = new Vector3();
+  private readonly hip = new Vector3();
+  private readonly knee = new Vector3();
+  private readonly ankle = new Vector3();
+  private readonly pole = new Vector3();
+  private readonly kneeTo = new Vector3();
+  private readonly ankleTo = new Vector3();
+  private readonly footTurn = new Quaternion();
 
   private constructor(feet: Object3D[], points: readonly (readonly [Vector3, Vector3])[]) {
     this.feet = feet;
@@ -194,6 +223,7 @@ export class GroundContact {
         if (above < own) own = above;
       }
     }
+    this.lowest = gap;
     return keep > 0 && Number.isFinite(own) ? gap - keep * Math.max(0, own) : gap;
   }
 
@@ -248,14 +278,58 @@ export class GroundContact {
    */
   update(model: Object3D, grounded: boolean, groundAt: GroundAt, dt: number, keepFlight = 0): void {
     let target = 0;
+    let sunk = false;
     if (grounded) {
       const gap = this.gap(model, groundAt, keepFlight);
+      sunk = this.lowest + this.offset < 0;
       // NaN (no ground there yet) or no feet: stay at the sim's height.
       if (Number.isFinite(gap))
         target = Math.min(GROUND_REACH.up, Math.max(-GROUND_REACH.down, -gap));
     }
-    const k = dt > 0 ? 1 - Math.exp(-GROUND_RATE * dt) : 1;
+    const k = dt > 0 ? 1 - Math.exp(-(sunk ? GROUND_RISE_RATE : GROUND_RATE) * dt) : 1;
     this.offset += (target - this.offset) * k;
     model.position.y = this.offset;
+  }
+
+  /**
+   * Reach each foot that hangs above the ground down to it, bending its own leg (#262). `update`
+   * rests the body on one foot; with the other well ahead or behind, on a slope, that one hangs.
+   * For a pose that stands with both feet down; `weight` is how much of it is showing.
+   */
+  plantFeet(groundAt: GroundAt, weight: number): void {
+    if (!groundAt || weight <= 0) return;
+    const { hip, knee, ankle, pole, kneeTo, ankleTo } = this;
+    for (let f = 0; f < this.feet.length; f++) {
+      const foot = this.feet[f]!;
+      const shin = foot.parent;
+      const thigh = shin?.parent;
+      if (!shin || !thigh) continue;
+      this.worldOf(foot, this.m);
+      let height = Infinity;
+      for (let k = 0; k < 2; k++) {
+        const p = this.p.copy(this.points[f]![k]!).applyMatrix4(this.m);
+        height = Math.min(height, p.y - groundAt(p.x, p.z));
+      }
+      // NaN: no ground there yet.
+      if (!(height > FOOT_DOWN)) continue;
+      thigh.getWorldPosition(hip);
+      shin.getWorldPosition(knee);
+      foot.getWorldPosition(ankle);
+      const l1 = hip.distanceTo(knee);
+      const l2 = knee.distanceTo(ankle);
+      if (l2 < SHIN_MIN) continue;
+      foot.getWorldQuaternion(this.footTurn);
+      // The knee keeps pointing where it does.
+      pole.copy(knee).addScaledVector(hip, -0.5).addScaledVector(ankle, -0.5);
+      this.p.copy(ankle);
+      this.p.y -= Math.min(height, FOOT_REACH) * weight;
+      solveTwoBone(hip, l1, l2, this.p, pole, kneeTo, ankleTo);
+      aimBone(thigh, hip, knee, kneeTo);
+      shin.getWorldPosition(knee);
+      foot.getWorldPosition(ankle);
+      aimBone(shin, knee, ankle, ankleTo);
+      setWorldRotation(foot, this.footTurn);
+      foot.updateMatrixWorld(true);
+    }
   }
 }

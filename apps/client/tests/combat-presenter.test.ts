@@ -3,17 +3,20 @@
  * pooled effects out. The gore decisions themselves are table-tested in `gore-treatment.test.ts`;
  * this checks that the presenter shows exactly what they decide, and nothing for a teen.
  */
-import { GoreProfileType, gorePolicyFor, loadGameContent } from '@fch/content';
-import type { AgeBand, EntityId, SimEvent } from '@fch/protocol';
-import { type InstancedMesh, PerspectiveCamera, Vector3 } from 'three';
+import { combatFeedbackFor, GoreProfileType, gorePolicyFor, loadGameContent } from '@fch/content';
+import type { AgeBand, EntityId, EntityState, SimEvent } from '@fch/protocol';
+import { Color, type InstancedMesh, type Material, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import { PLAYER_RIGS } from '../src/characters/rigs';
+import { ghostRimUniforms } from '../src/characters/ghost-rim';
 import {
+  type CombatFeedback,
   CombatPresenter,
   type FighterGore,
   type PresentedFighter,
 } from '../src/combat-fx/combat-presenter';
+import { GoreLookup } from '../src/combat-fx/fighters';
 import type { GoreSettings } from '../src/combat-fx/gore-treatment';
 import type { ImpactSettings } from '../src/combat-fx/impact-feel';
 import { loadRealRig } from './fixtures/real-rig';
@@ -29,7 +32,12 @@ const playerGore = (band: AgeBand): FighterGore => ({
 const ATTACKER = 1 as EntityId;
 const TARGET = 2 as EntityId;
 
-async function setup(gore: FighterGore, settings: Partial<GoreSettings & ImpactSettings> = {}) {
+async function setup(
+  gore: FighterGore,
+  settings: Partial<GoreSettings & ImpactSettings> = {},
+  feedback?: CombatFeedback,
+  random: () => number = () => 0.5,
+) {
   const rig = await loadRealRig('MASCULINE');
   const make = () =>
     new CharacterView(PLAYER_RIGS.MASCULINE, rig.source, rig.clips, undefined, rig.combatClips);
@@ -52,13 +60,14 @@ async function setup(gore: FighterGore, settings: Partial<GoreSettings & ImpactS
       reducedMotion: false,
       ...settings,
     }),
-    random: () => 0.5,
+    random,
+    feedback,
   });
   const camera = new PerspectiveCamera();
   const run = (seconds: number) => {
     for (let t = 0; t < seconds; t += 0.05) presenter.update(0.05, camera);
   };
-  return { presenter, target, run };
+  return { presenter, target, run, camera };
 }
 
 const hit = (amount: number, health: number, extra: Partial<SimEvent> = {}): SimEvent =>
@@ -109,31 +118,40 @@ describe('CombatPresenter', () => {
     expect(target.character!.opacity).toBe(1);
   });
 
-  it('sprays from the struck surface, on along the blow, and is gone within 0.35 s', async () => {
-    const { presenter, target, run } = await setup(fleshGore);
+  it('sprays adult blood from the struck surface, as drops after the flash, gone within 0.6 s', async () => {
+    // A seeded spread of random draws (the default 0.5 would make every drop alike).
+    let seed = 7;
+    const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+    const { presenter, target, run } = await setup(fleshGore, {}, undefined, random);
     const chest = target.character!.boneWorldPosition('Chest', new Vector3())!;
     presenter.handle([hit(30, 70)]);
     expect(presenter.stats.sprays).toBe(1);
-    const drops = presenter.root.getObjectByName('blood') as InstancedMesh;
+    const drops = presenter.root.getObjectByName('blood-drops') as InstancedMesh;
     const mist = presenter.root.getObjectByName('blood-mist') as InstancedMesh;
-    run(0.05);
-    expect(drops.count).toBeGreaterThan(0);
-    expect(drops.count).toBeLessThanOrEqual(16);
-    expect(mist.count).toBeGreaterThan(0);
+    // The flash first: no drop is drawn yet (each waits a moment, drawn at zero size).
+    presenter.update(0.005, new PerspectiveCamera());
     const m = drops.instanceMatrix.array;
-    for (let k = 0; k < drops.count; k++) {
+    const drawn = () =>
+      Array.from({ length: drops.count }, (_, k) => k).filter((k) => m[k * 16 + 15] !== 0);
+    expect(drops.count).toBeGreaterThan(16);
+    expect(drawn()).toEqual([]);
+    run(0.1);
+    expect(drawn().length).toBe(drops.count);
+    expect(drops.count).toBeLessThanOrEqual(32);
+    expect(mist.count).toBeGreaterThan(0);
+    for (const k of drawn()) {
       const x = m[k * 16 + 12]!;
       const y = m[k * 16 + 13]!;
-      // The attacker stands at -x: the spray starts on the chest's front and glances off round
-      // the body, a short way, at chest height (not hanging in the air away from it).
-      expect(x).toBeGreaterThan(chest.x - 0.14);
-      expect(x).toBeLessThan(chest.x + 0.3);
-      expect(Math.abs(y - chest.y)).toBeLessThan(0.25);
-      expect(Math.abs(m[k * 16 + 14]! - chest.z)).toBeLessThan(0.25);
-      // Off the body, not inside it (the chest's surface is about 0.12 m out from the bone).
-      expect(Math.hypot(x - chest.x, m[k * 16 + 14]! - chest.z)).toBeGreaterThan(0.12);
+      const z = m[k * 16 + 14]!;
+      // Near the chest, at about its height, a short way out (not hanging far off in the air)...
+      expect(Math.hypot(x - chest.x, y - chest.y, z - chest.z)).toBeLessThan(0.5);
+      // ...and off the body, not inside it.
+      expect(Math.hypot(x - chest.x, z - chest.z)).toBeGreaterThan(0.08);
     }
-    run(0.35);
+    // Sizes vary: mostly small drops, a few bigger streaks (widths in the instance matrices).
+    const widths = drawn().map((k) => Math.hypot(m[k * 16]!, m[k * 16 + 1]!, m[k * 16 + 2]!));
+    expect(Math.max(...widths) / Math.min(...widths)).toBeGreaterThan(1.8);
+    run(0.6);
     expect(presenter.stats.blood).toBe(0);
     expect(mist.count).toBe(0);
   });
@@ -173,5 +191,237 @@ describe('CombatPresenter', () => {
     expect(
       target.character!.isSevered('UpperArm.L') || target.character!.isSevered('UpperArm.R'),
     ).toBe(false);
+  });
+
+  describe('phone readability (#251)', () => {
+    const feedback = combatFeedbackFor(content);
+    /** The widest drawn quad of a pool (its instance matrix's side axis). */
+    const widest = (presenter: CombatPresenter, name: string) => {
+      const mesh = presenter.root.getObjectByName(name) as InstancedMesh;
+      const m = mesh.instanceMatrix.array;
+      let w = 0;
+      for (let i = 0; i < mesh.count; i++) {
+        w = Math.max(w, Math.hypot(m[i * 16]!, m[i * 16 + 1]!, m[i * 16 + 2]!));
+      }
+      return w;
+    };
+
+    it('flashes where a blow meets a block, even one that absorbs it all, sized on the screen', async () => {
+      const { presenter, camera } = await setup(fleshGore, {}, feedback);
+      presenter.setViewport(390);
+      camera.position.set(0, 1.6, 4);
+      camera.updateMatrixWorld();
+      presenter.handle([hit(0, 100, { blocked: true })]);
+      expect(presenter.stats.sparks).toBeGreaterThan(0);
+      expect(presenter.stats.flashes).toBe(1);
+      presenter.update(0.001, camera);
+      // About `px` of a 390 px tall view at ~4 m (the fade swells it a little from 70%).
+      const perPx = (2 * Math.tan((camera.fov * Math.PI) / 360)) / 390;
+      const flash = widest(presenter, 'block-flash');
+      expect(flash).toBeGreaterThan(feedback.blockFlash.px * perPx * 3.5 * 0.65);
+      expect(flash).toBeLessThan(feedback.blockFlash.px * perPx * 4.5);
+      // It is a flash: gone within its time.
+      presenter.update(feedback.blockFlash.seconds + 0.01, camera);
+      expect(presenter.stats.flashes).toBe(0);
+    });
+
+    it('without feedback, no flash and no floor (the presenter stays generic)', async () => {
+      const { presenter } = await setup(fleshGore);
+      presenter.handle([hit(5, 95, { blocked: true })]);
+      expect(presenter.stats.flashes).toBe(0);
+    });
+
+    it('keeps droplets readable far from the camera, by blood level, and a teen spatter stays small', async () => {
+      const far = async (gore: FighterGore) => {
+        // A spread of draws, so the adult spray has its few drops at the level's floor.
+        let seed = 5;
+        const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+        const { presenter, camera } = await setup(gore, {}, feedback, random);
+        presenter.setViewport(390);
+        camera.position.set(0, 1.2, 12);
+        camera.updateMatrixWorld();
+        presenter.handle([hit(30, 70)]);
+        presenter.update(0.1, camera);
+        const w = Math.max(widest(presenter, 'blood'), widest(presenter, 'blood-drops'));
+        return { w, count: presenter.stats.blood, camera };
+      };
+      const adult = await far(fleshGore);
+      const teen = await far(playerGore('TEEN'));
+      const perPx = (2 * Math.tan((adult.camera.fov * Math.PI) / 360)) / 390;
+      // 12 m out, a 3-4 cm droplet would be about a pixel; the floor holds it at its level's size.
+      expect(adult.w).toBeGreaterThanOrEqual(feedback.bloodMinPx.FULL * perPx * 11 * 0.9);
+      expect(teen.w).toBeLessThan(adult.w);
+      // The floor sizes what the policy allows; it never adds droplets.
+      expect(teen.count).toBeLessThanOrEqual(4);
+      expect(teen.count).toBeLessThan(adult.count);
+    });
+
+    it('gives a faded body a rim, only while faded, in its own program variant', async () => {
+      const { presenter, target, run } = await setup(playerGore('TEEN'), {}, feedback);
+      const material = () => {
+        let m: { customProgramCacheKey(): string; userData: Record<string, unknown> } | null = null;
+        target.character!.body.traverse((o) => {
+          const mat = (o as { material?: { isMeshStandardMaterial?: boolean } }).material;
+          if (!m && mat?.isMeshStandardMaterial) m = mat as never;
+        });
+        return m!;
+      };
+      // Its own materials, as a player's appearance gives it (the test rig's clones share theirs).
+      target.character!.body.traverse((o) => {
+        const mesh = o as { material?: Material | Material[] };
+        if (mesh.material && !Array.isArray(mesh.material)) mesh.material = mesh.material.clone();
+      });
+      const standing = material().customProgramCacheKey();
+      expect(ghostRimUniforms.uFchGhost.value.x).toBeCloseTo(feedback.fadeRim.strength);
+      presenter.handle([hit(100, 0), defeated]);
+      (target as { defeated: boolean }).defeated = true;
+      run(3);
+      const faded = material().customProgramCacheKey();
+      expect(faded).not.toBe(standing);
+      expect(faded.endsWith('|ghost')).toBe(true);
+      presenter.revive(TARGET);
+      // Standing again: exactly the program it had (nothing new compiles mid-play).
+      expect(material().customProgramCacheKey()).toBe(standing);
+    });
+
+    /** Every blood instance drawn (droplets, mist, ground marks): matrices and colours. */
+    const bloodDrawn = (presenter: CombatPresenter) =>
+      ['blood', 'blood-mist', 'blood-decals'].map((name) => {
+        const mesh = presenter.root.getObjectByName(name) as InstancedMesh;
+        return {
+          name,
+          count: mesh.count,
+          matrices: Array.from(mesh.instanceMatrix.array),
+          colors: Array.from(mesh.instanceColor!.array),
+        };
+      });
+    const goreOf = (band: AgeBand) =>
+      new GoreLookup(content).forEntity({
+        kind: 'PLAYER',
+        player: { appearance: { ageBand: band } },
+      } as unknown as EntityState);
+    /** The gore a fighter had before #251's air colour and entry splash. */
+    const asOnMain = (g: FighterGore): FighterGore => ({
+      rules: g.rules,
+      bloodColor: g.bloodColor,
+      woundColor: g.woundColor,
+    });
+    const bleed = async (gore: FighterGore, settings: Partial<GoreSettings> = {}) => {
+      const { presenter, camera } = await setup(gore, settings, feedback);
+      presenter.setViewport(390);
+      camera.position.set(0, 1.6, 4);
+      camera.updateMatrixWorld();
+      presenter.handle([hit(30, 70)]);
+      for (let i = 0; i < 6; i++) presenter.update(0.04, camera);
+      return { presenter, camera, stats: presenter.stats, drawn: bloodDrawn(presenter) };
+    };
+
+    it('REQUIRED: a TEEN bleeds exactly as on main: same droplets, colour and ground marks', async () => {
+      const teen = goreOf('TEEN');
+      // Real content gives the teen the adult profile's air colour and splash...
+      expect(teen.sprayColor).toBeDefined();
+      expect(teen.entrySplash).toBeGreaterThan(0);
+      const now = await bleed(teen);
+      const main = await bleed(asOnMain(teen));
+      // ...and none of it reaches a teen's MINIMAL blood.
+      expect(now.stats.blood).toBeGreaterThan(0);
+      // None of it in adult blood's pool.
+      expect((now.presenter.root.getObjectByName('blood-drops') as InstancedMesh).count).toBe(0);
+      expect(now.stats.blood).toBe(main.stats.blood);
+      expect(now.stats.decals).toBe(main.stats.decals);
+      expect(now.drawn).toEqual(main.drawn);
+    });
+
+    it('Reduce gore keeps an adult at MINIMAL blood exactly as on main too', async () => {
+      const adult = goreOf('ADULT');
+      const now = await bleed(adult, { reduceGore: true });
+      const main = await bleed(asOnMain(adult), { reduceGore: true });
+      expect(now.drawn).toEqual(main.drawn);
+    });
+
+    it("an adult's spray is the profile's air colour, and a share leaves back out of the entry", async () => {
+      const adult = goreOf('ADULT');
+      expect(adult.rules.bloodLevel === 'LIGHT' || adult.rules.bloodLevel === 'FULL').toBe(true);
+      const { presenter, camera } = await setup(adult, {}, feedback);
+      presenter.handle([hit(30, 70)]);
+      const mesh = presenter.root.getObjectByName('blood-drops') as InstancedMesh;
+      const xs = () =>
+        Array.from({ length: mesh.count }, (_, i) => mesh.instanceMatrix.array[i * 16 + 12]!);
+      presenter.update(0.08, camera);
+      const a = xs();
+      presenter.update(0.02, camera);
+      const b = xs();
+      // The attacker stands at -x: droplets moving that way are the entry splash.
+      const back = a.filter((x, i) => b[i]! < x).length;
+      expect(back).toBe(Math.round(mesh.count * adult.entrySplash!));
+      expect(back).toBeLessThan(mesh.count / 2);
+      // Redder in the air (the palette's blood) than a teen's spatter, which keeps the dark red.
+      const teenRed = (await bleed(goreOf('TEEN'))).drawn[0]!.colors[0]!;
+      expect(mesh.instanceColor!.array[0]!).toBeGreaterThan(teenRed * 1.2);
+      // Not greyed: with no screen hook, the profile's spray colour (each drop a shade of it).
+      const want = new Color(adult.sprayColor!);
+      const c = mesh.instanceColor!.array;
+      expect(c[1]! / c[0]!).toBeCloseTo(want.g / want.r, 5);
+      expect(c[0]!).toBeLessThanOrEqual(want.r + 1e-6);
+      expect(c[0]!).toBeGreaterThanOrEqual(want.r * feedback.adultDrops.shadeMin - 1e-6);
+    });
+
+    it('throws a FULL spray of mixed drops at phone size, not confetti: widths span 2.5x', async () => {
+      let seed = 11;
+      const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+      const { presenter, camera } = await setup(fleshGore, {}, feedback, random);
+      presenter.setViewport(390);
+      // The follow camera's distance, about 3.5 m from the target.
+      camera.position.set(-3.2, 1.6, 1.2);
+      camera.lookAt(0, 1.3, 0);
+      camera.updateMatrixWorld();
+      presenter.handle([hit(30, 70)]);
+      presenter.update(0.07, camera);
+      const mesh = presenter.root.getObjectByName('blood-drops') as InstancedMesh;
+      const m = mesh.instanceMatrix.array;
+      const widths: number[] = [];
+      const lengths: number[] = [];
+      for (let k = 0; k < mesh.count; k++) {
+        if (m[k * 16 + 15] === 0) continue;
+        widths.push(Math.hypot(m[k * 16]!, m[k * 16 + 1]!, m[k * 16 + 2]!));
+        lengths.push(Math.hypot(m[k * 16 + 4]!, m[k * 16 + 5]!, m[k * 16 + 6]!));
+      }
+      expect(widths.length).toBeGreaterThan(30);
+      expect(Math.max(...widths) / Math.min(...widths)).toBeGreaterThanOrEqual(2.5);
+      // Streaks read as streaks at their floor: some drops are much longer than wide.
+      const aspects = widths.map((w, i) => lengths[i]! / w);
+      expect(aspects.filter((a) => a >= 2.5).length).toBeGreaterThan(0);
+      // A streak is never wider than the fine floor unless its own world size is (no fat ovals).
+      const dist = camera.position.distanceTo(new Vector3(0, 1.3, 0));
+      const perPx = (2 * Math.tan((camera.fov * Math.PI) / 360)) / 390;
+      const fine = feedback.adultDrops.smallMaxPx * perPx * dist * 1.25;
+      const maxStreakWorld = 0.028;
+      aspects.forEach((a, i) => {
+        if (a >= 2.5) expect(widths[i]!).toBeLessThanOrEqual(Math.max(fine, maxStreakWorld));
+      });
+      // Shades vary, so overlapping drops don't merge into one patch.
+      const reds = Array.from({ length: mesh.count }, (_, k) => mesh.instanceColor!.array[k * 3]!);
+      expect(Math.min(...reds) / Math.max(...reds)).toBeLessThan(0.8);
+    });
+
+    it('flashes small and pale where a blow lands, for every age band, and not on a miss', async () => {
+      for (const band of ['TEEN', 'ADULT'] as const) {
+        const { presenter, camera } = await setup(goreOf(band), {}, feedback);
+        presenter.setViewport(390);
+        camera.position.set(0, 1.6, 4);
+        camera.updateMatrixWorld();
+        presenter.handle([hit(20, 80)]);
+        expect(presenter.stats.flashes).toBe(1);
+        presenter.update(0.001, camera);
+        const perPx = (2 * Math.tan((camera.fov * Math.PI) / 360)) / 390;
+        const flash = widest(presenter, 'block-flash');
+        expect(flash).toBeLessThan(feedback.blockFlash.px * perPx * 3.5 * 0.65);
+        expect(flash).toBeGreaterThan(feedback.hitFlash.px * perPx * 3.5 * 0.5);
+        presenter.update(feedback.hitFlash.seconds + 0.01, camera);
+        expect(presenter.stats.flashes).toBe(0);
+        presenter.handle([hit(0, 80)]);
+        expect(presenter.stats.flashes).toBe(0);
+      }
+    });
   });
 });

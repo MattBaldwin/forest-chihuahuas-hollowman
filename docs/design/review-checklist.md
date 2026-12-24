@@ -31,6 +31,7 @@ The list grows with `owner-feedback-log.md`.
 
 - [ ] The body turns to face its travel direction; no sliding.
 - [ ] Feet plant without skating; the run reads as a human run.
+- [ ] The crouch and the sneak read as sneaking from behind at phone size: one foot ahead, back over the knees, feet travelling forward.
 
 ## Environment (daylight is the hard case)
 

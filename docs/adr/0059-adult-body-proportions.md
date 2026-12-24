@@ -85,4 +85,4 @@ confirmed against a copy of the source.
 - Hit reactions and attacks still use the stock clips, which start with the knees bent 38 to 55°.
   They read as a fighting crouch and are left alone.
 - The crouched walk still uses the stock Walk clip and bobs 16 to 18 cm, as it did before. That
-  belongs to #262.
+  belongs to #262 (done: ADR 0062).
