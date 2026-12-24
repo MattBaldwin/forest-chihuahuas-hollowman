@@ -1,0 +1,146 @@
+import { PerspectiveCamera } from 'three';
+import { describe, expect, it } from 'vitest';
+import {
+  PROMPT_HEIGHT,
+  defaultBottom,
+  overlapWithTarget,
+  placePrompt,
+  projectBounds,
+  promptBand,
+  type PromptLayout,
+  type ScreenRect,
+} from '../src/camera/prompt-place';
+
+/** The three phone layouts the issue names (#296), with the crosshair where each draws it. */
+const LANDSCAPE: PromptLayout = {
+  width: 844,
+  height: 390,
+  crosshairY: 195,
+  portrait: false,
+  touch: true,
+};
+const SMALL_LANDSCAPE: PromptLayout = {
+  width: 667,
+  height: 375,
+  crosshairY: 187.5,
+  portrait: false,
+  touch: true,
+};
+const PORTRAIT: PromptLayout = {
+  width: 390,
+  height: 844,
+  crosshairY: 363,
+  portrait: true,
+  touch: true,
+};
+const DESKTOP: PromptLayout = {
+  width: 1600,
+  height: 900,
+  crosshairY: 450,
+  portrait: false,
+  touch: false,
+};
+
+/** A target centred horizontally a little right, drawn between `top` and `bottom`. */
+function target(l: PromptLayout, top: number, bottom: number, dx = 40, w = 90): ScreenRect {
+  const cx = l.width / 2 + dx;
+  return { left: cx - w / 2, right: cx + w / 2, top, bottom };
+}
+
+function expectClear(l: PromptLayout, t: ScreenRect) {
+  const spot = placePrompt(t, l);
+  expect(spot).not.toBeNull();
+  const bottom = spot!.bottom;
+  const top = bottom - PROMPT_HEIGHT;
+  // Off the target…
+  expect(overlapWithTarget(bottom, l, t)).toBe(0);
+  // …off the crosshair…
+  expect(bottom <= l.crosshairY - 20 || top >= l.crosshairY + 20).toBe(true);
+  // …and inside the band between the HUD's corners and the touch controls.
+  const band = promptBand(l);
+  expect(top).toBeGreaterThanOrEqual(band.top);
+  expect(bottom).toBeLessThanOrEqual(band.bottom);
+  return spot!;
+}
+
+describe('placePrompt (#296)', () => {
+  it('keeps the default spot when the target is clear of it', () => {
+    // Desktop: a node well below the prompt's usual place.
+    const t = target(DESKTOP, 700, 780);
+    const spot = expectClear(DESKTOP, t);
+    expect(spot.kind).toBe('DEFAULT');
+    expect(spot.bottom).toBe(Math.round(defaultBottom(DESKTOP)));
+  });
+
+  it('moves off a target a step ahead on a phone held sideways (the stash in #38)', () => {
+    // The crate a step ahead at 844x390 is drawn just under the crosshair, where the prompt sat.
+    for (const l of [LANDSCAPE, SMALL_LANDSCAPE]) {
+      const t = target(l, l.crosshairY + 40, l.crosshairY + 110);
+      const spot = expectClear(l, t);
+      expect(spot.kind).not.toBe('DEFAULT');
+    }
+  });
+
+  it('clears a node, an item and a crate at typical distances, in all three layouts', () => {
+    for (const l of [LANDSCAPE, SMALL_LANDSCAPE, PORTRAIT]) {
+      // A small item close by, a mid-size crate, a tall pile, and something under the crosshair.
+      const below = l.crosshairY + (l.portrait ? 150 : 40);
+      for (const [top, bottom, w] of [
+        [below + 30, below + 60, 50],
+        [below, below + 80, 120],
+        [below - 80, below + 70, 160],
+        [l.crosshairY - 30, l.crosshairY + 30, 80],
+      ] as const) {
+        expectClear(l, target(l, top, bottom, 30, w));
+      }
+    }
+  });
+
+  it('upright, stays above the horizon band when the target is below it', () => {
+    const t = target(PORTRAIT, 420, 520);
+    const spot = expectClear(PORTRAIT, t);
+    expect(spot.kind).toBe('DEFAULT');
+    expect(spot.bottom).toBeLessThan(PORTRAIT.crosshairY);
+  });
+
+  it('keeps the spot it had while that is still clear, so the prompt does not hop', () => {
+    const l = LANDSCAPE;
+    const first = placePrompt(target(l, 235, 305), l)!;
+    expect(first.kind).not.toBe('DEFAULT');
+    // The camera sways and the target moves a little up: the default would fit again, but the
+    // prompt stays where it went as long as that spot is clear.
+    const next = placePrompt(target(l, 300, 330), l, first.kind);
+    expect(next?.kind).toBe(first.kind);
+  });
+
+  it('leaves the stylesheet in charge with no target, or one off screen', () => {
+    expect(placePrompt(null, LANDSCAPE)).toBeNull();
+    expect(placePrompt({ left: 900, right: 990, top: 100, bottom: 200 }, LANDSCAPE)).toBeNull();
+  });
+
+  it('covers as little as it can when the target fills the view', () => {
+    const l = LANDSCAPE;
+    const t = { left: 0, right: l.width, top: 0, bottom: l.height };
+    const spot = placePrompt(t, l);
+    expect(spot).not.toBeNull();
+    const band = promptBand(l);
+    expect(spot!.bottom).toBeLessThanOrEqual(band.bottom);
+  });
+});
+
+describe('projectBounds (#296)', () => {
+  it('draws a crate a step ahead under the middle of a level view, and nothing behind', () => {
+    const camera = new PerspectiveCamera(60, 844 / 390, 0.1, 100);
+    camera.position.set(0, 1.6, 0);
+    camera.lookAt(0, 1.6, -10);
+    camera.updateMatrixWorld();
+    const out: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+    const crate = { x: 0, y: 0, z: -2, radius: 0.5, height: 0.6 };
+    const rect = projectBounds(crate, camera, 844, 390, out)!;
+    expect(rect).not.toBeNull();
+    expect(rect.top).toBeGreaterThan(195);
+    expect(rect.left).toBeLessThan(422);
+    expect(rect.right).toBeGreaterThan(422);
+    expect(projectBounds({ ...crate, z: 2 }, camera, 844, 390, out)).toBeNull();
+  });
+});

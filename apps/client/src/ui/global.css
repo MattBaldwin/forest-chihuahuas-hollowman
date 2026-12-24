@@ -86,3 +86,29 @@ button {
   outline: none;
   border-color: var(--color-ember);
 }
+
+/*
+ * HUD text drawn straight on the world (#296): the day and countdown, the game code, the level.
+ * Over a white cloud or bright leaves a thin text shadow is not enough, so a soft dark scrim sits
+ * behind the text: a rounded patch well beyond the text, blurred wide so it has no edge. It
+ * is nearly solid under the glyphs (4.5:1 for the HUD's text colours over white, measured by
+ * `hud-contrast.spec.ts`) and fades out around them; at night it vanishes into the dark.
+ */
+.hud-legible {
+  position: relative;
+  isolation: isolate;
+  text-shadow:
+    0 0 2px rgb(0 0 0 / 70%),
+    0 1px 3px rgb(0 0 0 / 60%);
+}
+.hud-legible::before {
+  content: '';
+  position: absolute;
+  inset: -40px -48px;
+  z-index: -1;
+  /* Rounded, but not an oval: the text's corners stay inside the solid part. */
+  border-radius: 40px;
+  background: var(--hud-scrim);
+  filter: blur(22px);
+  pointer-events: none;
+}

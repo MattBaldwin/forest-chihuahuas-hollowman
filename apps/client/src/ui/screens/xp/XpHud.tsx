@@ -56,7 +56,7 @@ export function XpHudView({ progression, gain, shown, touch = false }: XpHudView
         title={xpDetail(progression)}
         role="group"
       >
-        <div className={styles.row}>
+        <div className={`hud-legible ${styles.row}`} data-testid="xp-row">
           <span className={styles.level} data-testid="xp-level">
             Level {progression.level}
           </span>

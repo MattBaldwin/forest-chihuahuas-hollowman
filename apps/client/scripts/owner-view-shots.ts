@@ -9,6 +9,7 @@
  *   VITE_DEBUG_HANDLES=true pnpm --filter @fch/client exec vite build --outDir dist-e2e
  *   pnpm --filter @fch/client exec vite preview --outDir dist-e2e --port 5373
  * then `pnpm --filter @fch/client owner-view:shots -- <out dir> [base URL] [device filter]`.
+ * `SHOTS=01,09` takes only those shots (by number), for a quick before/after of one change.
  */
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -23,6 +24,9 @@ const args = process.argv.slice(2).filter((a) => a !== '--');
 const out = resolve(args[0] ?? 'owner-view-shots');
 const base = args[1] ?? 'http://localhost:5373';
 const only = args[2];
+const shots = process.env.SHOTS?.split(',').map((s) => s.trim().padStart(2, '0'));
+/** Whether shot `n` (two digits) is wanted. */
+const wanted = (n: string) => !shots || shots.includes(n);
 await mkdir(out, { recursive: true });
 
 const IPHONE_UA =
@@ -99,6 +103,7 @@ async function tap(page: Page, label: string): Promise<void> {
 }
 
 async function shoot(page: Page, name: string, settleMs = 2500): Promise<void> {
+  if (!wanted(/-(\d\d)-/.exec(name)?.[1] ?? '')) return;
   await page.waitForTimeout(settleMs);
   await page.screenshot({ path: join(out, `${name}.png`), type: 'png', timeout: 300_000 });
   console.log(`wrote ${name}.png`);
@@ -112,44 +117,59 @@ for (const [device, options] of Object.entries(DEVICES)) {
     await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
     const page = await context.newPage();
     page.on('pageerror', (e) => console.error(`${device}-${phase}: ${e.message}`));
-    await page.goto(`${base}/?quality=medium&dynres=0`);
-    await page.getByTestId('age-confirm').click();
-    await page.getByTestId('display-name').fill('Ana');
-    await page.getByTestId('menu-single-player').click();
-    await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
-    await holdPhase(page, phase);
-    await page.waitForTimeout(12_000);
     const tag = `${device}-${phase.toLowerCase()}`;
-    // 1. Spawn, untouched: exactly what the owner sees first.
-    await shoot(page, `${tag}-01-spawn`);
-    // 2. Flashlight off, then on again: a game starts with it on, and every later shot needs it.
-    await tap(page, 'Light');
-    await shoot(page, `${tag}-02-light-off`);
-    await tap(page, 'Light');
-    // 3. Running away from the camera, stick fully forward (gait, back view, forest ahead).
-    let release = await stick(page, 0, -1);
-    await shoot(page, `${tag}-03-running`, 3000);
-    await release();
-    // 4. Side profile: turn-to-move swings the body side-on to the camera.
-    release = await stick(page, 1, 0);
-    await shoot(page, `${tag}-04-profile`, 700);
-    await release();
-    // 5. Front: walk toward the camera (face, proportions, arms).
-    release = await stick(page, 0, 0.6);
-    await shoot(page, `${tag}-05-front`, 1200);
-    await release();
-    // 6. Standing in the forest, idle (trees, ground, fog, sky share of frame).
-    release = await stick(page, 0, -1);
-    await page.waitForTimeout(6000);
-    await release();
-    await shoot(page, `${tag}-06-forest-idle`, 1500);
-    // 7. Crouched.
-    await tap(page, 'Crouch');
-    await shoot(page, `${tag}-07-crouch`);
-    // 8. Sneaking away from the camera (#262): the crouch as it is mostly seen, in motion.
-    release = await stick(page, 0, -1);
-    await shoot(page, `${tag}-08-sneaking`, 2000);
-    await release();
+    const start = async (query: string) => {
+      await page.goto(`${base}/?quality=medium&dynres=0${query}`);
+      // The age gate shows once per context; a second start goes straight to the menu.
+      const gate = page.getByTestId('age-confirm');
+      await gate.or(page.getByTestId('display-name')).first().waitFor({ timeout: 120_000 });
+      if (await gate.isVisible()) await gate.click();
+      await page.getByTestId('display-name').fill('Ana');
+      await page.getByTestId('menu-single-player').click();
+      await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
+      await holdPhase(page, phase);
+      await page.waitForTimeout(12_000);
+    };
+    if (['01', '02', '03', '04', '05', '06', '07', '08'].some(wanted)) {
+      await start('');
+      // 1. Spawn, untouched: exactly what the owner sees first.
+      await shoot(page, `${tag}-01-spawn`);
+      // 2. Flashlight off, then on again: a game starts with it on, and every later shot needs it.
+      await tap(page, 'Light');
+      await shoot(page, `${tag}-02-light-off`);
+      await tap(page, 'Light');
+      // 3. Running away from the camera, stick fully forward (gait, back view, forest ahead).
+      let release = await stick(page, 0, -1);
+      await shoot(page, `${tag}-03-running`, 3000);
+      await release();
+      // 4. Side profile: turn-to-move swings the body side-on to the camera.
+      release = await stick(page, 1, 0);
+      await shoot(page, `${tag}-04-profile`, 700);
+      await release();
+      // 5. Front: walk toward the camera (face, proportions, arms).
+      release = await stick(page, 0, 0.6);
+      await shoot(page, `${tag}-05-front`, 1200);
+      await release();
+      // 6. Standing in the forest, idle (trees, ground, fog, sky share of frame).
+      release = await stick(page, 0, -1);
+      await page.waitForTimeout(6000);
+      await release();
+      await shoot(page, `${tag}-06-forest-idle`, 1500);
+      // 7. Crouched.
+      await tap(page, 'Crouch');
+      await shoot(page, `${tag}-07-crouch`);
+      // 8. Sneaking away from the camera (#262): the crouch as it is mostly seen, in motion.
+      release = await stick(page, 0, -1);
+      await shoot(page, `${tag}-08-sneaking`, 2000);
+      await release();
+    }
+    // 9. In front of something to use, the prompt up (#296: the prompt covered what it named).
+    // The test launch stands the player before a deadfall pile at the default camera pitch.
+    if (wanted('09')) {
+      await start('&kit=1&spawn=resource-node.deadfall-pile');
+      await page.getByTestId('interact-prompt').waitFor({ timeout: 120_000 });
+      await shoot(page, `${tag}-09-prompt`);
+    }
     await context.close();
   }
 }

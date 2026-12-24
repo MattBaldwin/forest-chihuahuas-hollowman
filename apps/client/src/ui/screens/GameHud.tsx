@@ -52,7 +52,7 @@ export function GameHud() {
         aria-hidden="true"
       />
       {code && (
-        <div className={styles.code} data-testid="game-code">
+        <div className={`hud-legible ${styles.code}`} data-testid="game-code">
           <span className={styles.codeLabel}>Game code</span>
           <span className={styles.codeValue}>{code}</span>
           <span className={styles.codeLabel} data-testid="player-count">
@@ -71,18 +71,20 @@ export function GameHud() {
         </div>
       )}
       <div className={styles.topRight} data-touch={touch ? 'true' : 'false'}>
-        <div
-          data-testid="phase"
-          data-phase={phase}
-          style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
-        >
-          {label.title}
-        </div>
-        {label.detail && (
-          <div data-testid="phase-time" className={styles.phaseTime}>
-            {label.detail}
+        <div className={`hud-legible ${styles.clock}`} data-testid="phase-clock">
+          <div
+            data-testid="phase"
+            data-phase={phase}
+            style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
+          >
+            {label.title}
           </div>
-        )}
+          {label.detail && (
+            <div data-testid="phase-time" className={styles.phaseTime}>
+              {label.detail}
+            </div>
+          )}
+        </div>
         <div className={styles.buttons}>
           <button
             type="button"

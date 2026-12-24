@@ -6,7 +6,7 @@ import { DEBUG_HANDLES } from '../../debug';
 import { gameStore } from '../../state/game-store';
 import { interactionStore, setPromptTarget } from '../../state/interaction-store';
 import type { FloraMaterials } from '../flora/materials';
-import { InteractionTargets } from './interaction-targets';
+import { InteractionTargets, type TargetBounds } from './interaction-targets';
 import { createResourceNodeView, type ResourceNodeView } from './resource-node-view';
 import {
   createWorldItemsView,
@@ -35,6 +35,8 @@ export interface GatheringLayer {
   readonly roots: readonly Group[];
   /** Entities appeared or went away (world items). */
   sync(changes: { added: Iterable<EntityId>; removed: Iterable<EntityId> }): void;
+  /** Where the target the prompt names stands (null: none), as of the last `update`. */
+  targetBounds(): Readonly<TargetBounds> | null;
   /** Per frame: refresh what is drawn near the camera, and the prompt for the local player. */
   update(
     camera: { x: number; z: number },
@@ -76,6 +78,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     items,
     roots: [nodes.root, items.root],
     sync: (changes) => items.sync(changes),
+    targetBounds: () => (interactionStore.getState().prompt ? targets.bounds() : null),
     update(camera, player, yaw) {
       const { depleted } = interactionStore.getState();
       nodes.update(camera, depleted);

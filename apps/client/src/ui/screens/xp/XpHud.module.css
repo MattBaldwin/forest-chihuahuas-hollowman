@@ -35,7 +35,7 @@
 
 .amount {
   font-size: var(--font-size-xs);
-  color: var(--color-ink-soft);
+  color: var(--color-ink-over-world);
   font-variant-numeric: tabular-nums;
 }
 

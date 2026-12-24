@@ -17,6 +17,22 @@ const REACH = INTERACTION_REACH - 0.15;
 const HALF_ANGLE = INTERACTION_FACING_HALF_ANGLE - (10 * Math.PI) / 180;
 /** How big an item on the ground is, for reach (as the sim's). */
 const ITEM_RADIUS = 0.25;
+/** How tall an item lying on the ground is drawn, about (m). */
+const ITEM_HEIGHT = 0.3;
+/** How tall a resource node is drawn for its size, about (logs and stones are low, piles taller). */
+const NODE_HEIGHT_FOR_SIZE = 0.7;
+
+/**
+ * Where the picked target stands, for keeping the prompt off it (#296): a cylinder on the ground
+ * at (x, y, z) of `radius`, `height` tall.
+ */
+export interface TargetBounds {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  height: number;
+}
 
 /**
  * How well a player at (px, pz) looking along `yaw` is aimed at a target at (x, z) of `radius`:
@@ -72,6 +88,8 @@ export class InteractionTargets {
   private readonly defs: Map<string, ResourceNodeDef>;
   private readonly content: ContentRegistry;
   private readonly prompts = new Map<string, PromptTarget>();
+  private readonly picked: TargetBounds = { x: 0, y: 0, z: 0, radius: 0, height: 0 };
+  private hasPicked = false;
 
   constructor(opts: InteractionTargetsOptions) {
     this.nodes = opts.nodes;
@@ -102,9 +120,33 @@ export class InteractionTargets {
         item = id;
       }
     }
-    if (item !== null) return this.itemPrompt(item, look.item(item));
-    if (node >= 0) return this.nodePrompt(node, look.mainHand);
+    this.hasPicked = false;
+    if (item !== null) {
+      const t = look.item(item)?.transform;
+      if (t) this.setPicked(t.x, t.y, t.z, ITEM_RADIUS, ITEM_HEIGHT);
+      return this.itemPrompt(item, look.item(item));
+    }
+    if (node >= 0) {
+      const n = this.nodes[node];
+      if (n)
+        this.setPicked(n.x, n.y, n.z, n.size / 2, Math.max(0.3, n.size * NODE_HEIGHT_FOR_SIZE));
+      return this.nodePrompt(node, look.mainHand);
+    }
     return null;
+  }
+
+  /** Where the target the last `pick` chose stands (null when it chose none). Reused object. */
+  bounds(): Readonly<TargetBounds> | null {
+    return this.hasPicked ? this.picked : null;
+  }
+
+  private setPicked(x: number, y: number, z: number, radius: number, height: number): void {
+    this.picked.x = x;
+    this.picked.y = y;
+    this.picked.z = z;
+    this.picked.radius = radius;
+    this.picked.height = height;
+    this.hasPicked = true;
   }
 
   private nodePrompt(id: number, mainHand: string | undefined): PromptTarget | null {

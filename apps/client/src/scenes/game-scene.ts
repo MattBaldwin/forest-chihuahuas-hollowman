@@ -87,6 +87,13 @@ import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
+import {
+  placePrompt,
+  projectBounds,
+  setPromptBottom,
+  type ScreenRect,
+  type SpotKind,
+} from '../camera/prompt-place';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
@@ -154,6 +161,36 @@ export function createGameScene({
   let scenery: ZoneScenery | null = null;
   // Resource nodes, items on the ground and the interaction prompt (#34).
   let gathering: GatheringLayer | null = null;
+  // The interact prompt is kept off the target it names (#296).
+  let promptSpot: SpotKind | null = null;
+  const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  const coarse =
+    typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : { matches: false };
+  const placeInteractPrompt = (): void => {
+    const bounds = gathering?.targetBounds() ?? null;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);
+    const spot = placePrompt(
+      rect,
+      {
+        width,
+        height,
+        crosshairY: ((1 - camera.crosshairNdcY) / 2) * height,
+        portrait: height > width && coarse.matches,
+        touch: inputModeStore.getState().mode === 'TOUCH',
+      },
+      promptSpot,
+    );
+    promptSpot = spot?.kind ?? null;
+    setPromptBottom(spot?.bottom ?? null);
+    if (DEBUG_HANDLES) promptTargetOnScreen = rect ? { ...rect } : null;
+  };
+  // End-to-end tests check the prompt against where its target is drawn (#296).
+  let promptTargetOnScreen: ScreenRect | null = null;
+  if (DEBUG_HANDLES && typeof window !== 'undefined')
+    Object.assign(window, { __FCH_PROMPT_TARGET__: () => promptTargetOnScreen });
+
   /** Ping markers and aiming (#87). */
   let pings: ScenePings | null = null;
   let session: GameSession | null = null;
@@ -898,6 +935,7 @@ export function createGameScene({
       vegetation?.update(eye);
       scenery?.update(eye);
       gathering?.update(eye, local, input.state.look.yaw);
+      placeInteractPrompt();
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         fire.radius = atmosphere.look.fire.radius;
@@ -950,6 +988,8 @@ export function createGameScene({
       director = null;
       pings?.dispose();
       setCrosshairNdcY(0);
+      setPromptBottom(null);
+      promptSpot = null;
       pings = null;
       stopCombatEvents();
       stopCombatEvents = () => {};

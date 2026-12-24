@@ -1,0 +1,91 @@
+import { expect, test, type Page } from '@playwright/test';
+import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
+import { acceptContentWarning } from '../support/players';
+
+/**
+ * #296: the interact prompt never covers what it names, on a phone held sideways (844×390 and
+ * 667×375) and upright (390×844). The test spawn stands the player in front of a resource node
+ * at the default camera pitch; then a stack dropped at the player's feet becomes the target. The
+ * game reports where it draws the target (`__FCH_PROMPT_TARGET__`, its projected bounds); the
+ * prompt's box must clear that and the crosshair, and stay on screen above the touch controls.
+ */
+
+test.beforeEach(() => resetDiagnostics());
+// eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern before testInfo
+test.afterEach(async ({}, testInfo) => dumpDiagnostics(testInfo, { timing: true }));
+
+interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+type PromptWindow = { __FCH_PROMPT_TARGET__: () => Rect | null };
+
+/** The prompt's box against the target's drawn bounds (with a few px of tolerance). */
+async function expectPromptClear(page: Page, what: string): Promise<void> {
+  const prompt = page.getByTestId('interact-prompt');
+  await expect(prompt).toBeVisible();
+  // Let the placement settle a frame or two after the target changes.
+  await page.waitForTimeout(300);
+  const target = await page.evaluate(() =>
+    (window as unknown as PromptWindow).__FCH_PROMPT_TARGET__(),
+  );
+  const box = await prompt.boundingBox();
+  const reticle = await page.getByTestId('reticle').boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(box, 'the prompt has a box').not.toBeNull();
+  note(`${what}: target ${JSON.stringify(target)}, prompt ${JSON.stringify(box)}`);
+  expect(target, `${what} is drawn on screen`).not.toBeNull();
+  const t = target!;
+  const p = { left: box!.x, top: box!.y, right: box!.x + box!.width, bottom: box!.y + box!.height };
+  const apart = (a: Rect, b: Rect, slack: number) =>
+    a.right <= b.left + slack ||
+    b.right <= a.left + slack ||
+    a.bottom <= b.top + slack ||
+    b.bottom <= a.top + slack;
+  expect(apart(p, t, 2), `the prompt clears ${what}`).toBe(true);
+  // Clear of the crosshair's centre.
+  const cy = reticle!.y + reticle!.height / 2;
+  expect(p.bottom <= cy - 8 || p.top >= cy + 8, 'the prompt clears the crosshair').toBe(true);
+  // On screen.
+  expect(p.top).toBeGreaterThanOrEqual(0);
+  expect(p.bottom).toBeLessThanOrEqual(viewport.height);
+}
+
+for (const viewport of [
+  { width: 844, height: 390 },
+  { width: 667, height: 375 },
+  { width: 390, height: 844 },
+]) {
+  test.describe(`phone ${viewport.width}×${viewport.height}`, () => {
+    test.use({ viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+
+    test('the prompt clears a node and a dropped item (#296)', async ({ page }) => {
+      page.on('pageerror', (error) => {
+        throw new Error(`uncaught page error: ${error.message}`);
+      });
+      await page.goto('/?kit=1&spawn=resource-node.deadfall-pile');
+      await acceptContentWarning(page);
+      await page.getByTestId('menu-single-player').tap();
+      await expect(page.getByTestId('game-hud')).toBeVisible();
+      await expect(page.getByTestId('interact-prompt')).toContainText('Deadfall', {
+        timeout: 60_000,
+      });
+      note('beside a deadfall pile');
+      await expectPromptClear(page, 'the node');
+
+      // Drop a stack at the player's feet: it becomes what the prompt names.
+      await page.getByTestId('open-inventory').tap();
+      await expect(page.getByTestId('inventory')).toBeVisible();
+      await page.getByTestId('inv-0').focus();
+      await page.keyboard.press('x');
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('inventory')).toHaveCount(0);
+      await expect(page.getByTestId('interact-prompt')).toContainText('Pick up');
+      note('an item dropped at the feet');
+      await expectPromptClear(page, 'the dropped item');
+    });
+  });
+}

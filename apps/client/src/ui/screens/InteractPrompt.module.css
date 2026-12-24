@@ -220,3 +220,14 @@
     bottom: calc(100% - var(--crosshair-y, 50%) + 9.5% + 12px);
   }
 }
+
+/*
+ * Kept off its target (#296). While a target is on screen the game scene works out a spot where
+ * the prompt covers neither it nor the crosshair, nor the HUD's corners, and publishes the
+ * prompt's bottom edge as `--prompt-bottom` (see `camera/prompt-place.ts`). The anchor hangs from
+ * that edge, so a notice above the prompt grows upwards. Without it the rules above apply.
+ */
+:global(:root[data-prompt-placed]) .anchor {
+  top: auto;
+  bottom: calc(100% - var(--prompt-bottom));
+}

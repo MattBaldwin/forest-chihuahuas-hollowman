@@ -14,6 +14,13 @@
   --color-line-strong: #3a434b;
   --color-ink: #e4e8ea;
   --color-ink-soft: #9aa6ae;
+  /*
+   * Secondary HUD text drawn straight on the world (#296), a step lighter than ink-soft, so it
+   * keeps 4.5:1 over its scrim (`.hud-legible`) on a white sky.
+   */
+  --color-ink-over-world: #c4ced4;
+  /* The scrim behind it: dark enough under the text, soft at its edges (no box). */
+  --hud-scrim: rgb(6 9 12 / 78%);
   --color-pine: #121a20;
   --color-far-pine: #1b2633;
   --color-fog: #8a99a6;
