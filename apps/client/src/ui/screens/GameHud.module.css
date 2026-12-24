@@ -102,6 +102,7 @@
 
 /* The phase and its countdown hug the corner: the scrim behind them is no wider than the text. */
 .clock {
+  position: relative;
   display: inline-block;
 }
 

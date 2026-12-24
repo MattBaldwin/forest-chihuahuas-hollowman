@@ -94,8 +94,8 @@ button {
  * is nearly solid under the glyphs (4.5:1 for the HUD's text colours over white, measured by
  * `hud-contrast.spec.ts`) and fades out around them; at night it vanishes into the dark.
  */
+/* The element must be positioned (relative or absolute) in its own stylesheet, for the scrim. */
 .hud-legible {
-  position: relative;
   isolation: isolate;
   text-shadow:
     0 0 2px rgb(0 0 0 / 70%),
