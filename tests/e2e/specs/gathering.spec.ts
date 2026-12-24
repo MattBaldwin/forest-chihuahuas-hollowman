@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
+import { watchAppearance } from '../support/appearance';
 import { acceptContentWarning } from '../support/players';
 
 /**
@@ -62,8 +63,10 @@ test('single player: gather a deadfall pile with the key', async ({ page }) => {
   const before = (await countOf(page, 'item.stick')) + (await countOf(page, 'item.wood'));
 
   await lockPointer(page);
+  // The ring can come and go while the press itself is still being delivered (#234).
+  const ringShown = await watchAppearance(page, 'interact-progress');
   await page.keyboard.press('KeyE');
-  await expect(page.getByTestId('interact-progress')).toBeVisible();
+  await ringShown();
   note('channelling');
   await expect
     .poll(async () => (await countOf(page, 'item.stick')) + (await countOf(page, 'item.wood')))
@@ -101,7 +104,8 @@ test('single player: a log needs a chopping tool; equipped, it chops', async ({ 
 
   await expect(prompt).toHaveAttribute('data-blocked', 'false');
   const before = await countOf(page, 'item.wood');
+  const ringShown = await watchAppearance(page, 'interact-progress');
   await prompt.click();
-  await expect(page.getByTestId('interact-progress')).toBeVisible();
+  await ringShown();
   await expect.poll(() => countOf(page, 'item.wood')).toBeGreaterThan(before);
 });
