@@ -21,6 +21,9 @@ The goal is that owner-found misses per round trend to zero. If a round's misses
 
 ## Lessons (rules learned the hard way; newest first)
 
+- **2026-12-24: Know which build a check ran against.** A leftover owner-view server held the end-to-end suite's port, Playwright reused it, and the suite tested an older build: 7 false failures, and 25 passes that proved nothing. The owner-view script now has its own port (5373), and the supervisor's verify refuses to run e2e when a port is taken.
+- **2026-12-24: Say only what was checked.** The supervisor told the owner all 9 reviewer findings were confirmed after viewing five frames at reduced size. Confirm each finding at native resolution, or label it as the reviewer's.
+
 - **2026-12-24: Test the guardrail itself.** The first owner-view run drove the keyboard, which touch emulation ignores, so every frame showed the player standing still. Look at the output of any new check before trusting it.
 - **2026-12-24: The independent reviewer earns its cost.** In one run it found 9 problems the supervisor hadn't flagged. Its findings are confirmed by looking at the frames, then filed the same day.
 

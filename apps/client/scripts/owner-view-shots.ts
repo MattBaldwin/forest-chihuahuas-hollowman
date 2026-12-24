@@ -7,7 +7,7 @@
  *
  * Build and serve the end-to-end preview first (it exposes the debug handles):
  *   VITE_DEBUG_HANDLES=true pnpm --filter @fch/client exec vite build --outDir dist-e2e
- *   pnpm --filter @fch/client exec vite preview --outDir dist-e2e --port 5273
+ *   pnpm --filter @fch/client exec vite preview --outDir dist-e2e --port 5373
  * then `pnpm --filter @fch/client owner-view:shots -- <out dir> [base URL] [device filter]`.
  */
 import { mkdir } from 'node:fs/promises';
@@ -19,7 +19,7 @@ const { IOS_FLOAT_FILTERING_SCRIPT } = (await import(IOS_WEBGL)) as {
   IOS_FLOAT_FILTERING_SCRIPT: string;
 };
 const out = resolve(process.argv[2] ?? 'owner-view-shots');
-const base = process.argv[3] ?? 'http://localhost:5273';
+const base = process.argv[3] ?? 'http://localhost:5373';
 const only = process.argv[4];
 await mkdir(out, { recursive: true });
 
