@@ -42,8 +42,8 @@ Root causes, measured on the real GLBs in Node (`tests/fixtures/real-rig.ts`) an
    layer may then write any bone (grip, hold IK, arm clearance) without stacking on last frame's
    result. The cost is one copy of about 60 bones each way, with no allocation.
 2. **Feet stay on the ground by construction:**
-   - The crouch is derived with two-bone IK that keeps each foot where the standing clip plants
-     it (`crouch-clip.ts`, `plant`). It lowers the thighs with the hips on either skeleton.
+   - The crouch (replaced by ADR 0062) is derived with two-bone IK that keeps each foot where the
+     standing clip plants it (`crouch-clip.ts`, `plant`). It lowers the thighs with the hips on either skeleton.
    - Retargeting gives a bone that hangs outside the hip (`withHip`) the hip's motion.
    - At runtime, `GroundContact` eases the pelvis so the lowest sole meets the terrain under it.
      This applies to local and remote figures alike.

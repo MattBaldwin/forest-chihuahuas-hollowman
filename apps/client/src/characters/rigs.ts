@@ -6,7 +6,7 @@ import type { LocomotionState } from './locomotion';
 import type { PoseOffset } from './crouch-clip';
 import type { SurfaceSpec } from './surfaces';
 import type { ArmClearanceSpec } from './arm-clearance';
-import { GAITS, type GaitSpec, RELAXED_STANCE, type StanceSpec } from './gait';
+import { CROUCH_STANCE, GAITS, type GaitSpec, RELAXED_STANCE, type StanceSpec } from './gait';
 
 /** Locomotion states a rig may leave out: they play its walk instead (#231). */
 export type OptionalLocomotionState = 'strafeLeft' | 'strafeRight' | 'backpedal';
@@ -21,6 +21,13 @@ export interface ClipSource {
   once?: boolean;
   /** Hold this normalized time (0..1) instead of playing. */
   holdAt?: number;
+  /**
+   * Where in its cycle (0..1) a gait starts when it fades in over a pose that is not a gait: the
+   * point whose feet stand like that pose's. Left out, it picks up that pose's own phase.
+   */
+  enterAt?: number;
+  /** Stands with both feet down: on a slope each reaches the ground on its own (#262). */
+  plantFeet?: boolean;
   /** Extra playback-rate multiplier (e.g. reusing run for sprint). */
   rate?: number;
   /**
@@ -50,8 +57,8 @@ export interface CharacterRig {
    * Clip sources may name them like clips in the GLB.
    */
   gaits?: readonly GaitSpec[];
-  /** The standing loop authored the same way (#257). Needs `gaits`. */
-  stance?: StanceSpec;
+  /** The standing and crouching loops authored the same way (#257, #262). Need `gaits`. */
+  stances?: readonly StanceSpec[];
   /** Upper arms further out than the gaits' and the stance's own (radians), for wide hips. */
   armSpread?: number;
   /** Combat clips (#40), layered over locomotion while a combat action plays. */
@@ -101,45 +108,8 @@ export interface CharacterRig {
   armClearance?: ArmClearanceSpec;
 }
 
-/**
- * Crouching, layered on the standing clips (#198): the hips drop and the torso leans in, and the
- * legs are re-solved with IK so the feet stay planted where the standing clip puts them. The
- * old crouch lowered only the hips and bent the legs by fixed angles; on the feminine skeleton
- * the thighs hang from the root, so the torso folded down while the bent legs lifted the feet a
- * third of a metre off the ground.
- */
 /** Upper-arm abduction for `ARMS_CLEAR` (radians). */
 const ARM_SPREAD = 0.16;
-
-const CROUCH_WALK: PoseOffset = {
-  // The pelvis: the hips and the thighs (on the feminine skeleton the thighs hang from the root,
-  // not the hips, so they must be lowered with them; on the masculine one they follow anyway).
-  lower: { Hips: 0.36, 'UpperLeg.L': 0.36, 'UpperLeg.R': 0.36 },
-  bend: {
-    // The chest leans over the knees (positive x is forward on this skeleton), so the weight
-    // sits over the planted feet.
-    Abdomen: { x: 0.42, y: 0, z: 0 },
-    // The head comes back up, so the eyes stay on the path ahead.
-    Neck: { x: -0.3, y: 0, z: 0 },
-    // The arms carried forward over the knees (negative x swings an arm forward), out of the
-    // way of the raised thighs.
-    'UpperArm.L': { x: -0.5, y: 0, z: 0 },
-    'UpperArm.R': { x: -0.5, y: 0, z: 0 },
-  },
-  // A sneaking step: a smaller arm swing than the walk it comes from.
-  swing: { 'UpperArm.L': 0.45, 'UpperArm.R': 0.45, 'LowerArm.L': 0.6, 'LowerArm.R': 0.6 },
-  plant: [
-    ['UpperLeg.L', 'LowerLeg.L', 'Foot.L'],
-    ['UpperLeg.R', 'LowerLeg.R', 'Foot.R'],
-  ],
-  stride: 0.6,
-};
-
-/** Crouching still: from the relaxed stance, which stands 2.5 cm taller than the walk it stills. */
-const CROUCH: PoseOffset = {
-  ...CROUCH_WALK,
-  lower: { Hips: 0.385, 'UpperLeg.L': 0.385, 'UpperLeg.R': 0.385 },
-};
 
 /**
  * The arms carried a little away from the body in every clip (#198). The clips were authored for
@@ -154,32 +124,10 @@ const ARMS_CLEAR: PoseOffset = {
   },
 };
 
-/** Layer pose offsets: their `bend`s and `rotate`s add up per bone; the first one's other fields win. */
-function layered(...offsets: PoseOffset[]): PoseOffset {
-  type Euler3 = { x: number; y: number; z: number };
-  const sum = (
-    a: Readonly<Record<string, Euler3>> = {},
-    b: Readonly<Record<string, Euler3>> = {},
-  ): Record<string, Euler3> => {
-    const out: Record<string, Euler3> = { ...a };
-    for (const [bone, e] of Object.entries(b)) {
-      const p = out[bone];
-      out[bone] = p ? { x: p.x + e.x, y: p.y + e.y, z: p.z + e.z } : e;
-    }
-    return out;
-  };
-  return offsets.reduce((a, b) => ({
-    ...b,
-    ...a,
-    bend: sum(a.bend, b.bend),
-    rotate: sum(a.rotate, b.rotate),
-  }));
-}
-
 /**
- * Every locomotion state (same bone names on both bodies). Idle, crouching and the jump use the
- * shared Quaternius clips; walking, jogging, running, side-steps and the backpedal are the gait
- * cycles authored on each body at load (#231), which carry their own arm clearance.
+ * Every locomotion state (same bone names on both bodies). The jump uses the shared Quaternius
+ * clip; standing, crouching and every gait are authored on each body at load (#231, #257, #262),
+ * and carry their own arm clearance.
  */
 const PLAYER_CLIPS: CharacterRig['clips'] = {
   idle: { clip: RELAXED_STANCE.name },
@@ -189,8 +137,8 @@ const PLAYER_CLIPS: CharacterRig['clips'] = {
   strafeLeft: { clip: GAITS.strafeLeft.name },
   strafeRight: { clip: GAITS.strafeRight.name },
   backpedal: { clip: GAITS.backpedal.name },
-  crouchIdle: { clip: RELAXED_STANCE.name, pose: layered(CROUCH, ARMS_CLEAR) },
-  crouchWalk: { clip: 'Walk', pose: layered(CROUCH_WALK, ARMS_CLEAR) },
+  crouchIdle: { clip: CROUCH_STANCE.name, plantFeet: true },
+  crouchWalk: { clip: GAITS.sneak.name, enterAt: 0 },
   jump: { clip: 'Jump', once: true },
   fall: { clip: 'Jump', holdAt: 0.55 },
 };
@@ -440,7 +388,7 @@ export const MALE_RIG: CharacterRig = {
   facing: Math.PI,
   clips: PLAYER_CLIPS,
   gaits: PLAYER_GAITS,
-  stance: RELAXED_STANCE,
+  stances: [RELAXED_STANCE, CROUCH_STANCE],
   combatClips: PLAYER_COMBAT_CLIPS,
   severBones: PLAYER_SEVER_BONES,
   hitBones: PLAYER_HIT_BONES,
@@ -463,7 +411,7 @@ export const FEMALE_RIG: CharacterRig = {
   facing: Math.PI,
   clips: PLAYER_CLIPS,
   gaits: PLAYER_GAITS,
-  stance: RELAXED_STANCE,
+  stances: [RELAXED_STANCE, CROUCH_STANCE],
   armSpread: 0.09,
   combatClips: PLAYER_COMBAT_CLIPS,
   severBones: PLAYER_SEVER_BONES,

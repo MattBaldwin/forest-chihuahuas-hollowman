@@ -24,6 +24,7 @@ const GAIT_INPUTS: Record<string, LocomotionInput> = {
   run: { mode: 'SPRINT', speed: GAITS.run.speed, vy: 0 },
   jog: { mode: 'WALK', speed: GAITS.jog.speed, vy: 0 },
   walk: { mode: 'WALK', speed: GAITS.walk.speed, vy: 0 },
+  sneak: { mode: 'CROUCH', speed: GAITS.sneak.speed, vy: 0 },
 };
 
 interface Frame {
@@ -106,7 +107,6 @@ describe.each(BODY_FRAMES)('%s planted frames', (frame) => {
     for (const input of [
       { mode: 'IDLE', speed: 0, vy: 0 },
       { mode: 'CROUCH', speed: 0, vy: 0 },
-      { mode: 'CROUCH', speed: 1.2, vy: 0 },
     ] satisfies LocomotionInput[]) {
       const frames = drive(view, input, 30, 1);
       expect(frames.every((f) => f.planted && f.mode === input.mode)).toBe(true);
