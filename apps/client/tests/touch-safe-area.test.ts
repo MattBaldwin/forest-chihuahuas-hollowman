@@ -7,12 +7,18 @@ import {
 } from '../src/input/touch/touch-layout';
 
 /**
- * #296: no touch control sits on the iPhone's home indicator. Every button, and the idle stick's
- * ring, clears the bottom of the safe area by 12 pt or more, in both orientations and with the
+ * #296: no touch control sits on the iPhone's home indicator, and no two buttons crowd. Every
+ * button, and the idle stick's ring, clears the bottom of the safe area by 12 pt or more, and
+ * landscape buttons stay 8 pt apart, in both orientations and with the
  * left-handed mirror, with the iPhone's own insets (21 pt sideways, 34 pt upright) and with none
  * (a phone without a home indicator).
  */
 const CLEARANCE = 12;
+/**
+ * Between any two buttons' touch targets in landscape, the primary layout (the circles drawn: a
+ * touch lands on the element). Portrait keeps touch-controls.test.ts's 4 pt.
+ */
+const MIN_GAP = 8;
 
 const VIEWPORTS: Record<'PORTRAIT' | 'LANDSCAPE', readonly Viewport[]> = {
   PORTRAIT: [
@@ -25,7 +31,7 @@ const VIEWPORTS: Record<'PORTRAIT' | 'LANDSCAPE', readonly Viewport[]> = {
   ],
 };
 
-describe('touch controls clear the home indicator (#296)', () => {
+describe('touch controls clear the home indicator and each other (#296)', () => {
   for (const orientation of ['PORTRAIT', 'LANDSCAPE'] as const) {
     const layout = TOUCH_LAYOUTS[orientation];
     for (const vp of VIEWPORTS[orientation]) {
@@ -34,6 +40,15 @@ describe('touch controls clear the home indicator (#296)', () => {
           const floor = vp.height - vp.safe.bottom - CLEARANCE;
           for (const b of placeButtons(layout, vp, mirror)) {
             expect(b.y + b.size / 2, b.def.id).toBeLessThanOrEqual(floor);
+          }
+          const placed = placeButtons(layout, vp, mirror);
+          for (let i = 0; orientation === 'LANDSCAPE' && i < placed.length; i++) {
+            for (let j = i + 1; j < placed.length; j++) {
+              const a = placed[i]!;
+              const b = placed[j]!;
+              const gap = Math.hypot(a.x - b.x, a.y - b.y) - (a.size + b.size) / 2;
+              expect(gap, `${a.def.id} / ${b.def.id}`).toBeGreaterThanOrEqual(MIN_GAP);
+            }
           }
           const home = stickHome(layout, vp, mirror);
           expect(home.y + layout.stickRadius, 'stick').toBeLessThanOrEqual(floor);

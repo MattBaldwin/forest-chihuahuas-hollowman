@@ -130,8 +130,8 @@ export interface OrientationLayout {
 }
 
 /**
- * Agent's choice (#219), per orientation. Every target is at least 48 px (the 44 pt minimum
- * plus margin) in portrait and 50 px in landscape. Landscape is primary.
+ * Agent's choice (#219), per orientation. Every target is at least 46 px (the 44 pt minimum
+ * plus margin): 48 px in portrait, 46 px in landscape (#296). Landscape is primary.
  */
 export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
   PORTRAIT: {
@@ -166,20 +166,23 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     stickInset: 64,
     stickRadius: 60,
     // The right thumb pivots from the bottom-right corner, so Attack (the largest) sits there,
-    // its edge about 28 pt inside the right safe inset and 33 pt above the home indicator: high
-    // enough that Use, lowest on the ring, clears the safe area's bottom by 12 pt (#296).
+    // its edge about 28 pt inside the right safe inset and 26 pt above the home indicator.
+    // #296: Use, lowest on the ring, clears the safe area's bottom by 12 pt, and neighbouring
+    // buttons are 8 pt apart (a touch lands on the circle drawn, so their targets are too). On
+    // one ring that fits only with 46 pt buttons (Use 50): 50 pt ones would either crowd to 4 pt
+    // or push the top of the ring into the HUD's top row.
     // Every other action is on one tight ring 125 pt from Attack's centre, about 25 degrees
     // apart. Reading from straight up to lower left: flashlight and crouch (always, at the
     // top of the sweep), then jump and dodge where the thumb reaches most easily, then block
     // (near a threat) and Use (near something to use).
     buttons: [
-      { id: 'attack', anchor: true, right: 70, bottom: 75, size: 84 },
-      { id: 'flashlight', angle: 70, radius: 125, size: 50 },
-      { id: 'crouch', angle: 95, radius: 125, size: 50 },
-      { id: 'jump', angle: 120, radius: 125, size: 50 },
-      { id: 'dodge', angle: 145, radius: 125, size: 50 },
-      { id: 'block', angle: 170, radius: 125, size: 50 },
-      { id: 'interact', angle: 196, radius: 125, size: 54 },
+      { id: 'attack', anchor: true, right: 70, bottom: 68, size: 84 },
+      { id: 'flashlight', angle: 68, radius: 125, size: 46 },
+      { id: 'crouch', angle: 93, radius: 125, size: 46 },
+      { id: 'jump', angle: 118, radius: 125, size: 46 },
+      { id: 'dodge', angle: 143, radius: 125, size: 46 },
+      { id: 'block', angle: 168, radius: 125, size: 46 },
+      { id: 'interact', angle: 194, radius: 125, size: 50 },
     ],
     comms: { bottom: 0, right: 276 },
   },
