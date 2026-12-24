@@ -96,7 +96,7 @@ appearance field (age band, build, height, skin tone, face, hair, facial hair, c
 colours) on a turning 3D preview, or **Randomize**. Every option works on either body.
 The look is saved in the browser (`localStorage`) and sent when you start single player or join
 a game. In a lobby, **Change character** opens the builder without leaving the game (allowed
-until the host starts). In single player the test bots wear the presets.
+until the host starts).
 
 Games are played on a world generated from the room's seed (`@fch/worldgen`): five zone rings
 around the camp clearing (Campground Edge, Whispering Pines, Drowned Hollow, The Bone Orchard,
@@ -197,7 +197,12 @@ Two settings on the main menu: **Reduce gore** (minimal blood, no dismemberment 
 everyone) and **Camera shake and hit-stop** (Full, Reduced or Off). The system's
 reduced-motion preference turns shake off and shortens hit-stop.
 
-`?spar=1` (dev and e2e builds) replaces the roaming test bots with a sparring ground: a duelist
+Single player is you alone. Scripted test bots (other players that roam the forest, wearing the
+appearance presets in turn) come only when asked: `?bots=N` (up to 9, in dev, e2e and Pages
+preview builds), and always in the benchmark (`?bench=1`: you and 9 bots, in every build, so
+its numbers stay comparable). See #261.
+
+`?spar=1` (dev and e2e builds) starts a sparring ground instead, with no roaming bots: a duelist
 ahead and to the right who attacks every few seconds (block it with **Q**), a target just
 ahead that never fights back (**R** to hit it), and a teen test player downed by an executioner.
 With the dev server running, `pnpm --filter @fch/client combat:shots` captures it into

@@ -1,5 +1,4 @@
 import {
-  MAX_PLAYERS,
   TICK_MS,
   normalizeDisplayName,
   sanitizeAppearance,
@@ -14,6 +13,7 @@ import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
 import { SINGLE_PLAYER_SEED } from './single-player-seed';
 import { starterKit, wantsStarterKit, wantsTestPhase, wantsTestSpawn } from './starter-kit';
+import { soloBots } from './solo-bots';
 import { wantsSparring } from './sparring';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
@@ -118,25 +118,25 @@ export async function createTransport(
     });
     delay = INTERPOLATION_DELAY_MS;
   } else {
-    // Single player: the sim in a Web Worker. Still the test scene for now: the local player
-    // plus scripted bots, in the world the worker generates from the seed (#161: the page never
-    // generates or posts it).
+    // Single player: the sim in a Web Worker, in the world the worker generates from the seed
+    // (#161: the page never generates or posts it). The local player alone: scripted test bots
+    // only for the benchmark or on request (`?bots=N`, test builds; #261, see `solo-bots.ts`).
     const [{ WorkerTransport }, { releaseSimWorker, takeSimWorker }] = await Promise.all([
       import('./worker-transport'),
       import('./sim-worker-pool'),
     ]);
     const seed = SINGLE_PLAYER_SEED;
-    // The sparring ground (`?spar=1`) replaces the roaming bots with scripted fighters and a
-    // sparring teen, wearing the first `TEEN` preset (#40).
+    // The sparring ground (`?spar=1`) has scripted fighters and a sparring teen, wearing the
+    // first `TEEN` preset (#40), and no roaming bots.
     const spar = wantsSparring(search);
     const presets = appearancePresets(gameContent());
     const teen = presets.find((p) => p.appearance.ageBand === 'TEEN')?.appearance;
     const options = {
       seed,
       ...player,
-      bots: spar ? 0 : MAX_PLAYERS - 1,
+      bots: spar ? 0 : soloBots(search),
       ...(spar ? { sparring: teen ? { teenAppearance: teen } : {} } : {}),
-      // Bots wear the presets, so the test scene shows the range of looks.
+      // Bots wear the presets, so a test crowd shows the range of looks.
       botAppearances: presets.map((p) => p.appearance),
       ...(wantsStarterKit(search) ? { starterKit: starterKit(gameContent()) } : {}),
       ...(wantsTestSpawn(search) ? { spawnNear: wantsTestSpawn(search) as string } : {}),
