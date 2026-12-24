@@ -420,9 +420,56 @@ const SKIN_DIFFUSE_TO = /* glsl */ `
 
 /**
  * Cloth shading (agent's choice, #211): how far direct light wraps past the terminator, and the
- * strength, edge exponent and garment-hue share of the grazing fabric sheen.
+ * strength, edge exponent and garment-hue share of the grazing fabric sheen. The strength is a
+ * reflectance over π, like the diffuse term's: without the π (0.45, #260) the sheen of dark
+ * trousers was many times brighter than the cloth, and drew a pale outline down the legs.
  */
-export const CLOTH_LIGHT = { wrap: 0.35, sheen: 0.45, power: 3, hue: 0.75 } as const;
+export const CLOTH_LIGHT = { wrap: 0.35, sheen: 0.45 / Math.PI, power: 3, hue: 0.75 } as const;
+
+/**
+ * A soft ceiling on each light that reaches a character (agent's choice, #260), in the units of
+ * three's `directLight.color`. Another player's flashlight (2000 cd) lights a body a few metres
+ * away hundreds of times more strongly than the night's exposure can show, so dark trousers came
+ * out white, with a bloom halo. An eye or a camera would adapt; here the light itself levels off:
+ * unchanged up to `knee` (the moon, and the fire from a few steps away), then easing towards
+ * `max`, where even pale cloth stays under the bloom threshold and colours keep their hue.
+ */
+export const CHARACTER_LIGHT = { knee: 1.6, max: 3.2 } as const;
+
+/** What `CHARACTER_LIGHT` makes of a light of strength `x`: the shader's curve, for tests. */
+export function characterLight(x: number): number {
+  const { knee, max } = CHARACTER_LIGHT;
+  return x <= knee ? x : knee + (max - knee) * (1 - Math.exp(-(x - knee) / (max - knee)));
+}
+
+/** three's direct-light function: its light is levelled off before anything is shaded by it. */
+export const DIRECT_LIGHT_PARAMETER =
+  'void RE_Direct_Physical( const in IncidentLight directLight,';
+const LIGHT_CEILING = /* glsl */ `
+IncidentLight fchLevelled( const in IncidentLight light ) {
+  IncidentLight l = light;
+  float m = max( l.color.r, max( l.color.g, l.color.b ) );
+  if ( m > CHAR_LIGHT_KNEE ) {
+    float span = CHAR_LIGHT_MAX - CHAR_LIGHT_KNEE;
+    l.color *= ( CHAR_LIGHT_KNEE + span * ( 1.0 - exp( ( CHAR_LIGHT_KNEE - m ) / span ) ) ) / m;
+  }
+  return l;
+}
+`;
+
+/** Level off every direct light in three's physical lights chunk (see `CHARACTER_LIGHT`). */
+function levelLights(chunk: string): string {
+  const at = chunk.indexOf(DIRECT_LIGHT_PARAMETER);
+  if (at < 0) throw new Error('DetailMaterial: direct light hook not found');
+  const body = chunk.indexOf('{', at) + 1;
+  return (
+    chunk.slice(0, at) +
+    LIGHT_CEILING +
+    chunk.slice(at, body).replace('IncidentLight directLight', 'IncidentLight fchLight') +
+    '\n\tIncidentLight directLight = fchLevelled( fchLight );' +
+    chunk.slice(body)
+  );
+}
 
 /**
  * The character fill (agent's choice, #211): a faint, cool light from the viewer's side on
@@ -555,6 +602,8 @@ export function patchShader(
     kind === 'skin' ? 'FCH_SKIN' : '',
     `CHAR_FILL vec3( ${CHARACTER_FILL.color.map((c) => c.toFixed(4)).join(', ')} )`,
     `CHAR_FILL_FACING ${CHARACTER_FILL.facing.toFixed(3)}`,
+    `CHAR_LIGHT_KNEE ${CHARACTER_LIGHT.knee.toFixed(3)}`,
+    `CHAR_LIGHT_MAX ${CHARACTER_LIGHT.max.toFixed(3)}`,
     kind === 'cloth' ? 'FCH_CLOTH' : '',
     kind === 'cloth' ? `CLOTH_WRAP ${CLOTH_LIGHT.wrap.toFixed(3)}` : '',
     kind === 'cloth' ? `CLOTH_SHEEN ${CLOTH_LIGHT.sheen.toFixed(3)}` : '',
@@ -605,7 +654,7 @@ export function patchShader(
     }
     f = f.replace(
       '#include <lights_physical_pars_fragment>',
-      lightsChunk.replace(SKIN_DIFFUSE_FROM, SKIN_DIFFUSE_TO),
+      levelLights(lightsChunk.replace(SKIN_DIFFUSE_FROM, SKIN_DIFFUSE_TO)),
     );
   }
   shader.vertexShader = v;
