@@ -27,6 +27,9 @@ interface Soles {
   readonly tips: readonly Vector3[];
 }
 
+/** Vertices this close above the lowest of a sole are part of its flat (metres). */
+const FLAT_SOLE = 0.006;
+
 const cache = new WeakMap<Object3D, Soles | null>();
 
 function findBone(root: Object3D, name: string): Object3D | undefined {
@@ -90,11 +93,18 @@ export function findSoles(model: Object3D, feet: readonly string[]): Soles | nul
       });
       return out ?? world[0]!;
     };
+    // The heel: the rearmost vertex of the sole, not just the lowest behind the middle. On a
+    // flat sole that one can lie under the arch, and a heel strike then sinks the real heel.
+    const heel = () => {
+      const floor = lowest(false).y + FLAT_SOLE;
+      let out = lowest(false);
+      world.forEach((p) => {
+        if (p.y <= floor && p.dot(along) < out.dot(along)) out = p;
+      });
+      return out;
+    };
     const toLocal = new Matrix4().copy(bone.matrixWorld).invert();
-    points.push([
-      lowest(false).clone().applyMatrix4(toLocal),
-      lowest(true).clone().applyMatrix4(toLocal),
-    ]);
+    points.push([heel().clone().applyMatrix4(toLocal), lowest(true).clone().applyMatrix4(toLocal)]);
     const tip = world[reach.indexOf(Math.max(...reach))]!;
     tips.push(tip.clone().applyMatrix4(toLocal));
     found.push(bone.name);

@@ -6,8 +6,7 @@ import type { LocomotionState } from './locomotion';
 import type { PoseOffset } from './crouch-clip';
 import type { SurfaceSpec } from './surfaces';
 import type { ArmClearanceSpec } from './arm-clearance';
-import type { Proportions } from './proportions';
-import { GAITS, type GaitSpec } from './gait';
+import { GAITS, type GaitSpec, RELAXED_STANCE, type StanceSpec } from './gait';
 
 /** Locomotion states a rig may leave out: they play its walk instead (#231). */
 export type OptionalLocomotionState = 'strafeLeft' | 'strafeRight' | 'backpedal';
@@ -51,6 +50,10 @@ export interface CharacterRig {
    * Clip sources may name them like clips in the GLB.
    */
   gaits?: readonly GaitSpec[];
+  /** The standing loop authored the same way (#257). Needs `gaits`. */
+  stance?: StanceSpec;
+  /** Upper arms further out than the gaits' and the stance's own (radians), for wide hips. */
+  armSpread?: number;
   /** Combat clips (#40), layered over locomotion while a combat action plays. */
   combatClips?: Readonly<Record<CombatClip, ClipSource>>;
   /** Bones an `upperBody` combat clip leaves to locomotion: the hips and legs (#231). */
@@ -96,8 +99,6 @@ export interface CharacterRig {
   feet?: readonly string[];
   /** The body parts the arms are kept out of (`arm-clearance.ts`). */
   armClearance?: ArmClearanceSpec;
-  /** Corrections to the skeleton's proportions (`proportions.ts`), applied once at load. */
-  proportions?: Proportions;
 }
 
 /**
@@ -110,7 +111,7 @@ export interface CharacterRig {
 /** Upper-arm abduction for `ARMS_CLEAR` (radians). */
 const ARM_SPREAD = 0.16;
 
-const CROUCH: PoseOffset = {
+const CROUCH_WALK: PoseOffset = {
   // The pelvis: the hips and the thighs (on the feminine skeleton the thighs hang from the root,
   // not the hips, so they must be lowered with them; on the masculine one they follow anyway).
   lower: { Hips: 0.36, 'UpperLeg.L': 0.36, 'UpperLeg.R': 0.36 },
@@ -132,6 +133,12 @@ const CROUCH: PoseOffset = {
     ['UpperLeg.R', 'LowerLeg.R', 'Foot.R'],
   ],
   stride: 0.6,
+};
+
+/** Crouching still: from the relaxed stance, which stands 2.5 cm taller than the walk it stills. */
+const CROUCH: PoseOffset = {
+  ...CROUCH_WALK,
+  lower: { Hips: 0.385, 'UpperLeg.L': 0.385, 'UpperLeg.R': 0.385 },
 };
 
 /**
@@ -175,15 +182,15 @@ function layered(...offsets: PoseOffset[]): PoseOffset {
  * cycles authored on each body at load (#231), which carry their own arm clearance.
  */
 const PLAYER_CLIPS: CharacterRig['clips'] = {
-  idle: { clip: 'Idle', pose: ARMS_CLEAR },
+  idle: { clip: RELAXED_STANCE.name },
   walk: { clip: GAITS.walk.name },
   run: { clip: GAITS.jog.name },
   sprint: { clip: GAITS.run.name },
   strafeLeft: { clip: GAITS.strafeLeft.name },
   strafeRight: { clip: GAITS.strafeRight.name },
   backpedal: { clip: GAITS.backpedal.name },
-  crouchIdle: { clip: 'Idle', pose: layered(CROUCH, ARMS_CLEAR) },
-  crouchWalk: { clip: 'Walk', pose: layered(CROUCH, ARMS_CLEAR) },
+  crouchIdle: { clip: RELAXED_STANCE.name, pose: layered(CROUCH, ARMS_CLEAR) },
+  crouchWalk: { clip: 'Walk', pose: layered(CROUCH_WALK, ARMS_CLEAR) },
   jump: { clip: 'Jump', once: true },
   fall: { clip: 'Jump', holdAt: 0.55 },
 };
@@ -212,7 +219,7 @@ const BLOCK: PoseOffset = {
 const PLAYER_COMBAT_CLIPS: NonNullable<CharacterRig['combatClips']> = {
   attackLight: { clip: 'Punch', once: true },
   attackHeavy: { clip: 'SwordSlash', once: true },
-  block: { clip: 'Idle', pose: BLOCK, upperBody: true },
+  block: { clip: RELAXED_STANCE.name, pose: BLOCK, upperBody: true },
   dodge: { clip: 'Roll', once: true },
   stagger: { clip: 'RecieveHit', once: true },
   defeated: { clip: 'Death', once: true, pose: ARMS_CLEAR },
@@ -379,22 +386,6 @@ const PLAYER_APPEARANCE: RigAppearance = {
   },
 };
 
-/**
- * Proportion corrections shared by both bodies (#198, agent's choice): a larger head on a
- * shorter neck and smaller hands. Each body also shortens its own torso and rebalances its arm.
- */
-const PLAYER_SIZE = { Head: 1.1, 'Hand.L': 0.78, 'Hand.R': 0.78 } as const;
-const PLAYER_LENGTH = { Head: 0.75 } as const;
-
-/**
- * An arm rebalanced so the forearm is about 0.87 of the upper arm (#40, for #211), as a real
- * arm's is. The stock forearm is the longer of the two. `upper` scales the upper arm (the
- * `LowerArm` bone's offset), `fore` the forearm (the `Hand` bone's). Shoulder to wrist stays the
- * same length, so combat reach, the flashlight grip and the fingertips at mid-thigh hold.
- */
-const armLength = (upper: number, fore: number) =>
-  ({ 'LowerArm.L': upper, 'LowerArm.R': upper, 'Hand.L': fore, 'Hand.R': fore }) as const;
-
 const PLAYER_FEET = ['Foot.L', 'Foot.R'] as const;
 
 /** The hips and legs: under a block, locomotion keeps them, so the feet step (#231). */
@@ -432,12 +423,13 @@ const PLAYER_ARM_CLEARANCE: ArmClearanceSpec = {
  */
 export const MALE_RIG: CharacterRig = {
   asset: 'models/player-male',
-  // 1.83 units to the crown, plus a hair allowance (1.86) → 1.8 m; ×1.031 for the shorter
-  // torso and neck of `proportions`.
+  // The asset build proportions the body at this scale (`body-shapes.ts`, #257): 1.77 m from sole
+  // to crown, 1.8 m with hair.
   scale: 0.998,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
   gaits: PLAYER_GAITS,
+  stance: RELAXED_STANCE,
   combatClips: PLAYER_COMBAT_CLIPS,
   severBones: PLAYER_SEVER_BONES,
   hitBones: PLAYER_HIT_BONES,
@@ -446,11 +438,6 @@ export const MALE_RIG: CharacterRig = {
   feet: PLAYER_FEET,
   lowerBody: PLAYER_LOWER_BODY,
   armClearance: PLAYER_ARM_CLEARANCE,
-  // The chest segment is the masculine body's longest: shorten it and the neck.
-  proportions: {
-    size: PLAYER_SIZE,
-    length: { ...PLAYER_LENGTH, ...armLength(1.33, 0.9), Chest: 0.82, Neck: 0.85 },
-  },
 };
 
 /**
@@ -460,12 +447,13 @@ export const MALE_RIG: CharacterRig = {
  */
 export const FEMALE_RIG: CharacterRig = {
   asset: 'models/player-female',
-  // 1.81 units to the crown, plus the same hair allowance (1.84) → 1.8 m; ×1.017 for
-  // `proportions`.
+  // As the male body's: 1.78 m from sole to crown.
   scale: 0.995,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
   gaits: PLAYER_GAITS,
+  stance: RELAXED_STANCE,
+  armSpread: 0.09,
   combatClips: PLAYER_COMBAT_CLIPS,
   severBones: PLAYER_SEVER_BONES,
   hitBones: PLAYER_HIT_BONES,
@@ -474,10 +462,6 @@ export const FEMALE_RIG: CharacterRig = {
   feet: PLAYER_FEET,
   lowerBody: PLAYER_LOWER_BODY,
   armClearance: PLAYER_ARM_CLEARANCE,
-  proportions: {
-    size: PLAYER_SIZE,
-    length: { ...PLAYER_LENGTH, ...armLength(1.29, 0.93), Chest: 0.9, Neck: 0.85 },
-  },
 };
 
 /** The player rig for each body frame. */
