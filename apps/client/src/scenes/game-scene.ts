@@ -21,6 +21,7 @@ import {
   Vector3,
 } from 'three';
 import type { GLTF } from '../assets/three-loaders';
+import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { OccluderFade } from '../engine/look/occluder-fade';
@@ -146,6 +147,8 @@ export function createGameScene({
     side: 1,
   };
   let world: TerrainView | null = null;
+  /** The follow camera's own collision world (#277): no tree trunks. Built while loading. */
+  let cameraWorld: CameraWorld | null = null;
   let vegetation: VegetationView | null = null;
   // Each nearby ring's bundle, terrain chunks and sites, streamed by distance (#31).
   let scenery: ZoneScenery | null = null;
@@ -341,7 +344,7 @@ export function createGameScene({
       session.onChange(syncViews);
       session.onDisconnect((error) => leaveGame(error.playerMessage));
       // Predict the local player with the sim's own movement code (same collision world).
-      const { Predictor, initSim } = await import('@fch/sim');
+      const { Predictor, PhysicsWorld, initSim } = await import('@fch/sim');
       await initSim({ wasm: rapierModule() });
       gameLoadMark('sim-ready');
       // The world comes from the seed in WELCOME: the same one the authority collides with. The
@@ -357,10 +360,12 @@ export function createGameScene({
       provideTexturePixels(textures);
       gameLoadMark('worldgen');
       const staticWorld = worldColliders(worldData);
+      // The camera collides with its own world, built here behind the loading screen: the same
+      // static data without the tree trunks, which it passes through (#277, ADR 0060).
+      cameraWorld = new CameraWorld(PhysicsWorld, staticWorld);
+      cameraCollider.attach(cameraWorld);
       session.enablePrediction((spawn) => {
         const predictor = new Predictor({ staticWorld }, spawn);
-        const physics = predictor.physics;
-        cameraCollider.attach(physics);
         return {
           predict: (cmd) => predictor.predict(cmd),
           reconcile: (server, ack, pending, exact) =>
@@ -371,10 +376,7 @@ export function createGameScene({
           get synced() {
             return predictor.synced;
           },
-          dispose: () => {
-            cameraCollider.detach(physics);
-            predictor.dispose();
-          },
+          dispose: () => predictor.dispose(),
         };
       });
       if (DEBUG_HANDLES)
@@ -951,6 +953,9 @@ export function createGameScene({
       scenery = null;
       world?.dispose();
       world = null;
+      if (cameraWorld) cameraCollider.detach(cameraWorld);
+      cameraWorld?.dispose();
+      cameraWorld = null;
       gathering?.dispose();
       gathering = null;
       resetInteractionState();

@@ -68,6 +68,15 @@ export interface CameraConfig {
   bodyTop: number;
 }
 
+/**
+ * Thin scenery (#277): the boom passes through tree trunks (the occluder fade cuts a window
+ * through them) and is not pulled in by them. Only when the camera itself would sit inside a trunk
+ * widened by `THIN_MARGIN` (bark filling the near plane) does it move to just in front of it, eased
+ * at `THIN_EASE_RATE` (1/s) both ways, so walking past a row of trunks never makes it jump.
+ */
+export const THIN_MARGIN = 0.5;
+export const THIN_EASE_RATE = 6;
+
 export const DEFAULT_CAMERA: CameraConfig = {
   pivotHeight: 1.6,
   distance: 3.4,
@@ -193,6 +202,13 @@ export class ThirdPersonCamera {
   private aspectKnown = false;
   private collider: CameraCollider | null = null;
   private currentDistance: number;
+  /**
+   * [0]: `thinEntry`'s out-parameter. [1]: the eased limit thin scenery puts on the boom (#277;
+   * the rig's distance when none). [2]: the boom's length this frame (the solid-scenery distance,
+   * capped by [1]). In a typed array: a number field written every frame can box a double on the
+   * heap (frame-allocations).
+   */
+  private readonly thin = new Float64Array(3);
   private aimBlend = 0;
   /** The optical centre's NDC height (see `crosshairNdcY`). */
   private lensShift = 0;
@@ -214,6 +230,8 @@ export class ThirdPersonCamera {
     // Yaw, then pitch, no roll: what lookAt along the view direction gives, set directly.
     this.camera.rotation.order = 'YXZ';
     this.currentDistance = config.distance;
+    this.thin[1] = config.distance;
+    this.thin[2] = config.distance;
   }
 
   /** Collide with this (null: nothing). */
@@ -355,11 +373,31 @@ export class ThirdPersonCamera {
       allowed,
       smoothDistance(this.currentDistance, allowed, dt, c.pullInRate, c.pushOutRate),
     );
+    // Thin scenery (#277): no pull-in, only an eased step out of a trunk the camera would sit in.
+    // Asked at the solid distance, so the answer holds while the camera stands in front of it.
+    let thinTarget = restDistance;
+    if (collider?.thinEntry && this.currentDistance > 1e-6) {
+      const thin = this.thin;
+      if (collider.thinEntry(sx, py, sz, -lx, -ly, -lz, this.currentDistance, THIN_MARGIN, thin))
+        thinTarget = Math.max(c.minDistance, thin[0]!);
+    }
+    // Eased only while it holds the boom shorter than the solid distance; otherwise it does not
+    // show, and follows at once (the rig growing as the phone turns, or the first frame).
+    const thinCap = this.thin[1]!;
+    const binding = thinTarget < this.currentDistance || thinCap < this.currentDistance;
+    // Written out rather than `smoothDistance`: one more non-inlined call returning a double
+    // would box it on the heap every frame (frame-allocations test).
+    const cap = binding
+      ? thinCap + (thinTarget - thinCap) * (1 - Math.exp(-THIN_EASE_RATE * dt))
+      : thinTarget;
+    this.thin[1] = cap;
+    const boom = Math.min(this.currentDistance, cap);
+    this.thin[2] = boom;
     // How far the boom is extended (1 = full rig, 0 = at minDistance): pulled in, the pivot comes
     // down and the shoulder offset closes (see `closePivotHeight`), both towards the character,
     // inside the space the sweeps above found clear.
     const reach = clamp(
-      (this.currentDistance - c.minDistance) / Math.max(1e-6, restDistance - c.minDistance),
+      (boom - c.minDistance) / Math.max(1e-6, restDistance - c.minDistance),
       0,
       1,
     );
@@ -367,9 +405,9 @@ export class ThirdPersonCamera {
       input.focus.y + c.closePivotHeight + (c.pivotHeight - c.closePivotHeight) * reach;
     const shoulderK = c.closeShoulderScale + (1 - c.closeShoulderScale) * reach;
     const pos = this.result;
-    pos.x = px + (sx - px) * shoulderK - lx * this.currentDistance;
-    pos.y = Math.min(py, pivotY) - ly * this.currentDistance;
-    pos.z = pz + (sz - pz) * shoulderK - lz * this.currentDistance;
+    pos.x = px + (sx - px) * shoulderK - lx * boom;
+    pos.y = Math.min(py, pivotY) - ly * boom;
+    pos.z = pz + (sz - pz) * shoulderK - lz * boom;
 
     // Never inside the player (#254): out of the capsule round the body's axis, away from its
     // nearest point, or straight back along the view if the camera is on the axis.
@@ -441,7 +479,7 @@ export class ThirdPersonCamera {
    * fully blocked: the camera holds there rather than entering the character's head.
    */
   get boomLength(): number {
-    return this.currentDistance;
+    return this.thin[2]!;
   }
 
   get aimAmount(): number {
