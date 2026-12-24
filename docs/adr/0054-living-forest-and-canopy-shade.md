@@ -35,6 +35,9 @@ unchanged. The hard limit is a phone: Medium allows 600 draws and 800k triangles
 ## Consequences
 
 - Turning the camera refills instance lists, which costs CPU on fast turns.
+- The ground is the most expensive surface per pixel. It uses plain texture lookups (explicit
+  gradients cost several times as much), draws after everything standing on it, and on Low takes one
+  lookup per scan with no bumps.
 - Alpha-tested leaves cost fill rate. Draws and triangles are measured in CI; frame time on a real
   phone is not, and must be checked on the owner's device before rings 2, 3 and 5 are built out.
 - Shade is per vertex, so its edge on large, coarse meshes is soft.

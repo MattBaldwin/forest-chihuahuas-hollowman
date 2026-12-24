@@ -76,6 +76,7 @@ export function radialSpan(box: ArrayLike<number>): { lo: number; hi: number } {
  * `mesh` is the terrain's mesh data, built off the main thread by the world worker in the game
  * (#161); without it, it is built here (tests, tools). `floor` is the scanned forest
  * floor (#259); without it the ground wears the procedural leaf litter.
+ * `simpleFloor` draws those scans the cheap way (the Low preset).
  */
 export function createTerrainView(
   world: WorldData,
@@ -83,13 +84,14 @@ export function createTerrainView(
   renderer?: WebGLRenderer,
   mesh: TerrainMeshData = buildTerrainMeshData(world, zones),
   floor?: ForestMaps,
+  simpleFloor = false,
 ): TerrainView {
   const root = new Group();
   root.name = 'terrain';
   const collidables: Object3D[] = [];
   const disposables: { dispose(): void }[] = [];
   const queries = new TerrainQueries(world);
-  const groundMat = floor ? createForestFloor(floor) : createGroundMaterial(renderer);
+  const groundMat = floor ? createForestFloor(floor, simpleFloor) : createGroundMaterial(renderer);
   const waterMat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.12,
@@ -108,6 +110,8 @@ export function createTerrainView(
     geo.boundingBox = new Box3(new Vector3(b[0], b[1], b[2]), new Vector3(b[3], b[4], b[5]));
     const ground = new Mesh(geo, groundMat);
     ground.name = 'terrain-chunk';
+    // The ground costs the most per pixel, so it goes last, under everything standing on it.
+    ground.renderOrder = 1;
     root.add(ground);
     collidables.push(ground);
     disposables.push(geo);

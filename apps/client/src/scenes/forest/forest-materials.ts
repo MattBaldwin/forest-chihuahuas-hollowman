@@ -230,13 +230,15 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
  * weights (x moss, y litter, z ash, w bare: rock, trail or wet earth in the vertex colour). The
  * blend follows the scans' own light and dark, so moss breaks up into clumps between the leaves
  * instead of cross-fading.
+ *
+ * `simple` (the Low preset) is one plain lookup per scan: no second sample, no bumps.
  */
-export function createForestFloor(maps: ForestMaps): MeshStandardMaterial {
+export function createForestFloor(maps: ForestMaps, simple = false): MeshStandardMaterial {
   const m = new MeshStandardMaterial({
     name: 'forest-floor',
     vertexColors: true,
     map: maps.moss.map,
-    normalMap: maps.moss.normalMap,
+    normalMap: simple ? null : maps.moss.normalMap,
     roughness: 0.94,
   });
   const extra = {
@@ -269,25 +271,22 @@ export function createForestFloor(maps: ForestMaps): MeshStandardMaterial {
           float b = sin( uv.y * 0.41 - sin( uv.x * 0.19 ) * 1.7 );
           return smoothstep( -0.45, 0.45, a * 0.6 + b * 0.4 );
         }
-        // Two samples at different scales and turns hide the tiling.
-        vec3 fchFloor( sampler2D tex, vec2 uv, float mask, vec2 dx, vec2 dy ) {
-          vec3 a = textureGrad( tex, uv, dx, dy ).rgb;
-          vec3 b = textureGrad( tex, FCH_TURN * uv * 0.613 + vec2( 0.37, 0.71 ), dx * 0.613, dy * 0.613 ).rgb;
+        // Two samples at different scales and turns hide the tiling. Plain lookups, always taken:
+        // skipping unused layers needs textureGrad, which cost several times as much (#259).
+        vec3 fchFloor( sampler2D tex, vec2 uv, float mask ) {
+          vec3 a = texture2D( tex, uv ).rgb;
+          ${simple ? 'return a;' : ''}
+          vec3 b = texture2D( tex, FCH_TURN * uv * 0.613 + vec2( 0.37, 0.71 ) ).rgb;
           return mix( a, b, mask );
         }`,
       )
       .replace(
         '#include <map_fragment>',
         /* glsl */ `
-        vec2 fchDx = dFdx( vMapUv );
-        vec2 fchDy = dFdy( vMapUv );
         float fchM = fchMask( vMapUv );
-        vec3 fchA = vec3( 0.0 );
-        vec3 fchB = vec3( 0.0 );
-        vec3 fchC = vec3( 0.0 );
-        if ( vSplat.x > 0.004 ) fchA = fchFloor( map, vMapUv, fchM, fchDx, fchDy );
-        if ( vSplat.y > 0.004 ) fchB = fchFloor( fchLitter, vMapUv, fchM, fchDx, fchDy );
-        if ( vSplat.z > 0.004 ) fchC = fchFloor( fchAsh, vMapUv, fchM, fchDx, fchDy );
+        vec3 fchA = fchFloor( map, vMapUv, fchM );
+        vec3 fchB = fchFloor( fchLitter, vMapUv, fchM );
+        vec3 fchC = fchFloor( fchAsh, vMapUv, fchM );
         const vec3 fchL = vec3( 0.3, 0.6, 0.1 );
         // Height blend: the lighter (higher) parts of each scan win at its edges.
         vec3 fchH = vSplat.xyz * 1.4 + sqrt( vec3( dot( fchA, fchL ), dot( fchB, fchL ), dot( fchC, fchL ) ) ) * 0.9;
@@ -326,6 +325,6 @@ export function createForestFloor(maps: ForestMaps): MeshStandardMaterial {
         ),
       );
   };
-  m.customProgramCacheKey = () => 'fch-forest-floor';
+  m.customProgramCacheKey = () => `fch-forest-floor/${simple}`;
   return m;
 }

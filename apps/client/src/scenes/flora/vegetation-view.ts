@@ -368,6 +368,10 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
   }
   for (const m of [...near.meshes, ...mid.meshes]) m.receiveShadow = true;
   root.add(...near.meshes, ...mid.meshes, ...distant.meshes);
+  // Nearest first: what a crown hides is then rejected by depth instead of shaded.
+  [near, mid, distant].forEach((layer, i) => {
+    for (const m of layer.meshes) m.renderOrder = i - 3;
+  });
   if (shadows) root.add(...casters.meshes);
   const treeBuckets = new Buckets(treeCols);
 

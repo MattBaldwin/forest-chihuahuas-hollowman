@@ -402,6 +402,7 @@ export function createGameScene({
         renderer.three,
         terrainMesh,
         forestMaps,
+        !quality.shadows,
       );
       world = terrain;
       terrain.root.traverse((o) => {
