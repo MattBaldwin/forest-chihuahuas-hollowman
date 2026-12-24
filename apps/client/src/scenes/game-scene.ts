@@ -22,6 +22,7 @@ import {
 import type { GLTF } from '../assets/three-loaders';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
+import { OccluderFade } from '../engine/look/occluder-fade';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
@@ -52,6 +53,8 @@ import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director
 import { isSoftwareRenderer, programCount, warmShaders } from '../engine/shader-warmup';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
+import { inputModeStore } from '../input/touch/input-mode';
+import { touchSettingsStore } from '../input/touch/touch-settings';
 import { activeGame, closeGame, openGame } from '../net/active-game';
 import { parseGameLaunch, playerProfile } from '../net/create-transport';
 import type { GameSession } from '../net/game-session';
@@ -170,6 +173,8 @@ export function createGameScene({
     await gpu?.live();
   };
   let atmosphere: Atmosphere | null = null;
+  // Scenery between the camera and the local player is cut away so they always show (#254).
+  const occluders = new OccluderFade();
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
   let lighting: SceneLighting | null = null;
   let campfire: CampfireView | null = null;
@@ -393,6 +398,7 @@ export function createGameScene({
         await restoring;
         rebakeIfLost();
       }
+      occluders.applyTo(vegetation.root);
       scene.add(vegetation.root);
       await step();
       // Terrain chunks, sites and zone bundles stream with the camera's distance from the camp
@@ -410,7 +416,10 @@ export function createGameScene({
           material: vegetation.materials.stone,
         },
         parent: scene,
-        prepare: (root) => atmosphere?.applyTo(root),
+        prepare: (root) => {
+          atmosphere?.applyTo(root);
+          occluders.applyTo(root);
+        },
       });
       gathering = createGatheringLayer({
         nodes: worldData.resourceNodes,
@@ -480,6 +489,7 @@ export function createGameScene({
 
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
+      occluders.applyTo(lantern.scene);
       scene.add(lantern.scene);
       // The lantern's light hangs from the post's arm (offset in the model's own units).
       lantern.scene.updateMatrixWorld(true);
@@ -703,6 +713,9 @@ export function createGameScene({
       const ticks = Math.min(clock.advance(dt), 5);
       for (let i = 0; i < ticks; i++) {
         const cmd = input.sample(session.mirror.tick + 1);
+        // The aim is the crosshair's: the look pitch plus the camera's resting tilt (#254; 0 on
+        // a landscape screen), so the authority's beam and others' view of it match this view.
+        cmd.pitch = camera.aimPitch(cmd.pitch);
         const pressed = cmd.buttons & ~prevButtons;
         if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
@@ -721,7 +734,11 @@ export function createGameScene({
         cameraInput.yaw = look.yaw;
         cameraInput.pitch = look.pitch;
         cameraInput.aiming = aiming;
-        cameraInput.side = shoulder;
+        // Left-handed touch controls mirror the camera's shoulder too (#254): the player stands a
+        // little to the side away from the buttons, whichever side those are on.
+        const mirrored =
+          inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
+        cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
         camera.update(cameraInput, dt);
       }
       pings?.update(local);
@@ -755,7 +772,7 @@ export function createGameScene({
           aimPoint.multiplyScalar(20).add(camera.camera.position);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
-            aimFromYawPitch(yaw, input.state.look.pitch, aim);
+            aimFromYawPitch(yaw, camera.aimPitch(input.state.look.pitch), aim);
         } else {
           if (DEBUG_HANDLES) h.flashlight.on = !steady;
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
@@ -779,6 +796,8 @@ export function createGameScene({
         focus = { x: shot.at[0], z: shot.at[2] };
       }
       const eye = camera.camera.position;
+      if (local) occluders.update(eye, local);
+      else occluders.disable();
       if (shadows) {
         shadows.begin(eye);
         for (let i = 0; i < drawn.length; i++) {
