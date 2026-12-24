@@ -15,7 +15,8 @@ import { Vector3 } from 'three';
  * The window is a cone along the segment from the camera to the player's chest: narrow at the
  * camera (`nearRadius`) and as wide as the body at the player (`farRadius`). Fragments inside it
  * are discarded; across its rim (the outer `rim` fraction of the radius) they are dithered out
- * with an ordered 4×4 pattern, so the edge is soft without blending. Nothing within `margin`
+ * against interleaved gradient noise, so the edge melts away without blending and without the dot
+ * grid an ordered pattern shows. Nothing within `margin`
  * metres of the player along the segment is cut (what stands beside or behind them stays), nor more
  * than `marginFraction` of the segment (#277: with the camera close in, a fixed 0.6 m left a trunk
  * slab uncut across the face and chest), and
@@ -53,13 +54,13 @@ export interface OccluderFadeParams {
 export const OCCLUDER_FADE: OccluderFadeParams = {
   nearRadius: 0.3,
   farRadius: 0.85,
-  rim: 0.3,
+  rim: 0.45,
   margin: 0.6,
   marginFraction: 0.25,
   floor: 0.45,
   viewRadius: 0.9,
   nearFade: 2.5,
-  nearSoft: 0.7,
+  nearSoft: 0.9,
 };
 
 /** What `occlusionCut` needs to know about the view beyond the camera's position. */
@@ -258,16 +259,11 @@ uniform float ocViewRadius;
 uniform float ocNearFade;
 uniform float ocNearSoft;
 uniform float ocNearOn;
-float ocBayer4( vec2 p ) {
-  vec2 q = mod( floor( p ), 4.0 );
-  float i = q.x + q.y * 4.0;
-  // The 4x4 ordered-dither matrix, row by row, as thresholds in (0, 1).
-  float m = i < 8.0
-    ? ( i < 4.0 ? ( i < 2.0 ? ( i < 1.0 ? 0.0 : 8.0 ) : ( i < 3.0 ? 2.0 : 10.0 ) )
-                : ( i < 6.0 ? ( i < 5.0 ? 12.0 : 4.0 ) : ( i < 7.0 ? 14.0 : 6.0 ) ) )
-    : ( i < 12.0 ? ( i < 10.0 ? ( i < 9.0 ? 3.0 : 11.0 ) : ( i < 11.0 ? 1.0 : 9.0 ) )
-                 : ( i < 14.0 ? ( i < 13.0 ? 15.0 : 7.0 ) : ( i < 15.0 ? 13.0 : 5.0 ) ) );
-  return ( m + 0.5 ) / 16.0;
+// Interleaved gradient noise (Jimenez 2014) on the integer pixel: a threshold in [0, 1) with no
+// repeating grid (an ordered 4x4 matrix read as a dot pattern at native size, #277) and no time
+// term, so the edge holds still while the camera does.
+float ocNoise( vec2 p ) {
+  return fract( 52.9829189 * fract( dot( floor( p ), vec2( 0.06711056, 0.00583715 ) ) ) );
 }`;
 
 const OC_FRAGMENT = /* glsl */ `#include <clipping_planes_fragment>
@@ -296,5 +292,5 @@ const OC_FRAGMENT = /* glsl */ `#include <clipping_planes_fragment>
     // Vegetation close to the camera (#277).
     float ocNR = min( ocNearFade, ocReach );
     ocCut = max( ocCut, ocNearOn * ( 1.0 - smoothstep( ocNR - ocNearSoft, ocNR, length( ocRel ) ) ) );
-    if ( ocCut > ocBayer4( gl_FragCoord.xy ) ) discard;
+    if ( ocCut > ocNoise( gl_FragCoord.xy ) ) discard;
   }`;

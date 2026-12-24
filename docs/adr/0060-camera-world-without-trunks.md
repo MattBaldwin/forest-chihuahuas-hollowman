@@ -95,7 +95,7 @@ the same source, so no shader program is added (Low stays at 39 of 40).
   out to the player's depth, less the uncut margin. Its radius grows from `nearRadius` to
   `viewRadius` (0.9 m).
 - **Vegetation near the camera.** Leaves, branches and trunks within `nearFade` (2.5 m) of the
-  camera are cut, easing back in over the last `nearSoft` (0.7 m), and never nearer the player
+  camera are cut, easing back in over the last `nearSoft` (0.9 m), and never nearer the player
   than the margin. A per-material uniform (`ocNearOn`) limits it to the vegetation root, so rocks,
   site parts and the lantern near the camera stay solid. three.js keeps uniform values per material,
   so this costs no program.
@@ -110,6 +110,15 @@ alike before and after):
 - 3,000 seeded ring 1 poses on #270's forest, the poses with a tree in front of the camera:
   portrait 24.8% → 0.0% (15 poses), landscape 15.3% → 6.9% (31 poses). No pose keeps more than
   half the box covered (2 did before).
+
+### The rim's dither
+
+The cut's soft rim was dithered against an ordered 4×4 matrix. At native resolution its edge read
+as a regular dot grid, close to the owner's oldest complaint ("pixelated"). The threshold is now
+interleaved gradient noise (Jimenez 2014) on the integer pixel: still a single `discard`, no
+blending and no new uniform. It has no repeating grid and no time term, so a still camera sees a
+still edge. The rim was widened from 0.3 to 0.45 of the radius, and the near fade's soft edge from
+0.7 m to 0.9 m, so a trunk thins away instead of showing a punched hole.
 
 ## Portrait still boxes one number a frame
 
