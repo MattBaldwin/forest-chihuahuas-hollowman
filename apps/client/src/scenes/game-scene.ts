@@ -189,6 +189,8 @@ export function createGameScene({
   let atmosphere: Atmosphere | null = null;
   // Scenery between the camera and the local player is cut away so they always show (#254).
   const occluders = new OccluderFade();
+  /** The camera's look direction for the fade's crosshair window, reused every frame. */
+  const lookScratch = new Vector3();
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
   let lighting: SceneLighting | null = null;
   let campfire: CampfireView | null = null;
@@ -431,7 +433,9 @@ export function createGameScene({
         await restoring;
         rebakeIfLost();
       }
-      occluders.applyTo(vegetation.root);
+      // Vegetation is also cut close to the camera, so a conifer behind the player does not
+      // black out the view ahead (#277).
+      occluders.applyTo(vegetation.root, { near: true });
       scene.add(vegetation.root);
       await step();
       // Terrain chunks, sites and zone bundles stream with the camera's distance from the camp
@@ -850,7 +854,7 @@ export function createGameScene({
         focus = { x: shot.at[0], z: shot.at[2] };
       }
       const eye = camera.camera.position;
-      if (local) occluders.update(eye, local);
+      if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();
       if (shadows) {
         shadows.begin(eye);
