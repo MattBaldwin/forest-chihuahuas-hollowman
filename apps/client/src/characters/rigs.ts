@@ -329,6 +329,8 @@ const PLAYER_APPEARANCE: RigAppearance = {
     // The boots are brown leather whatever the outfit: in a pale accent they read as bare feet (#262).
     ShoeLaces: 'accent',
   },
+  // Trodden laces: at full strength a pale accent glowed in a flashlight (#262).
+  shades: { ShoeLaces: 0.25 },
   surfaces: PLAYER_SURFACES,
   faces: [],
   parts: {

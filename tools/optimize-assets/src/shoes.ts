@@ -43,13 +43,14 @@ export const SHOE_SHAPES: Readonly<Record<'player-male' | 'player-female', ShoeS
 /** Tunables shared by both shoes (metres, above the ground unless said otherwise). */
 export const SHOE = {
   /** Sole thickness at the heel and at the ball, and how far the toe tip lifts. */
-  heelSole: 0.04,
-  ballSole: 0.027,
+  heelSole: 0.032,
+  ballSole: 0.025,
   toeSpring: 0.013,
   /** How far the sole is cut away under the arch, in front of the heel block. */
-  arch: 0.016,
-  /** How far the sole stands out past the upper. */
-  welt: 0.004,
+  arch: 0.015,
+  /** How far the sole stands out past the outline of the foot, and the upper stays inside it. */
+  ledge: 0.004,
+  welt: 0.003,
   /** The opening: its height at the back, the sides and the front. */
   collarBack: 0.117,
   collarSide: 0.11,
@@ -65,15 +66,18 @@ export const SHOE = {
   hemGap: 0.015,
   /** The cuff's last ring above the hem, clear of the collar's top. */
   cuff: 0.05,
+  /** How far the tongue lies above the upper, and the laces above the tongue. */
+  tongue: 0.0015,
+  cord: 0.0015,
   laces: 3,
 } as const;
 
 /** The outline of the sole: [along the foot 0..1, across in half widths, outwards positive]. */
 const LAST: readonly (readonly [number, number])[] = [
   [0, 0],
-  [0.03, 0.46],
-  [0.17, 0.72],
-  [0.26, 0.72],
+  [0.03, 0.56],
+  [0.17, 0.78],
+  [0.26, 0.74],
   [0.55, 0.94],
   [0.72, 1.02],
   [0.84, 0.86],
@@ -85,9 +89,9 @@ const LAST: readonly (readonly [number, number])[] = [
   [0.84, -0.89],
   [0.7, -0.98],
   [0.48, -0.78],
-  [0.26, -0.68],
-  [0.17, -0.68],
-  [0.03, -0.46],
+  [0.26, -0.72],
+  [0.17, -0.78],
+  [0.03, -0.56],
 ];
 const N = LAST.length;
 /** The points of `LAST` where the sole is cut away under the arch. */
@@ -197,9 +201,9 @@ export function buildShoe(shape: ShoeShape): {
   const ring = (f: (k: number) => Vec3): Vec3[] => LAST.map((_, k) => f(k));
 
   const foot = ring((k) =>
-    at(k, -0.004, shape.ground + spring(LAST[k]![0]) + (ARCH.includes(k) ? SHOE.arch : 0)),
+    at(k, 0, shape.ground + spring(LAST[k]![0]) + (ARCH.includes(k) ? SHOE.arch : 0)),
   );
-  const edge = ring((k) => at(k, 0, soleTop(LAST[k]![0])));
+  const edge = ring((k) => at(k, SHOE.ledge, soleTop(LAST[k]![0])));
   const collarAt = (k: number): Vec3 => {
     const a = (k / N) * Math.PI * 2;
     const front = (1 - Math.cos(a)) / 2;
@@ -292,7 +296,7 @@ export function buildShoe(shape: ShoeShape): {
   };
 }
 
-/** The tongue, and rounded cords across it, lying on the upper. */
+/** The tongue, and cords lying flat across it, following the curve of the upper. */
 function laces(shape: ShoeShape, upper: Surface): { tongue: Surface; cords: Surface[] } {
   const heightAt = (x: number, z: number): number => {
     let best = -Infinity;
@@ -320,11 +324,12 @@ function laces(shape: ShoeShape, upper: Surface): { tongue: Surface; cords: Surf
   const strips = [-0.02, 0.016, 0.052].map((dz) =>
     [0.012, 0, -0.012].map((dx) => {
       const [x, z] = [middle(first + dz) + dx, first + dz];
-      return tongue.add([x, heightAt(x, z) + (dx ? -0.0005 : 0.004), z]);
+      return tongue.add([x, heightAt(x, z) + (dx ? -0.0005 : SHOE.tongue), z]);
     }),
   );
   tongue.band(strips[1]!, strips[0]!, false);
   tongue.band(strips[2]!, strips[1]!, false);
+  const lift = (dx: number) => Math.max(0, SHOE.tongue * (1 - Math.abs(dx) / 0.012));
   const cords = Array.from({ length: SHOE.laces }, (_, i) => {
     const cord = new Surface();
     const z = first + i * 0.017;
@@ -335,7 +340,11 @@ function laces(shape: ShoeShape, upper: Surface): { tongue: Surface; cords: Surf
     const rows = [0.006, 0, -0.006].map((dz, r) =>
       [1, 0.5, 0, -0.5, -1].map((s) => {
         const [px, pz] = [x + s * half, z + dz * (1 - 0.4 * s * s) + s * slant];
-        return cord.add([px, heightAt(px, pz) + (r === 1 ? 0.0085 - 0.0055 * s * s : -0.0005), pz]);
+        return cord.add([
+          px,
+          heightAt(px, pz) + (r === 1 ? lift(px - x) + SHOE.cord * (1 - s ** 4) : -0.0005),
+          pz,
+        ]);
       }),
     );
     // Rows run from the toe to the heel, columns outwards to inwards: both bands face up.

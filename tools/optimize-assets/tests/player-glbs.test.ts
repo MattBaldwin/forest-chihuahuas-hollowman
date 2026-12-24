@@ -197,6 +197,26 @@ describe('shipped player bodies', () => {
       expect(left.some((p) => along(p) > 0.85 && above(p) > 0.05)).toBe(true);
       expect(laces.points.length).toBeGreaterThan(20);
       expect(laces.points.every((p) => above(p) > 0.06 && along(p) < 0.7)).toBe(true);
+      // They lie flat: none stands more than 4 mm clear of the boot under it.
+      const leftLaces = laces.points.filter((p) => p[0] > 0);
+      const leatherAt = (x: number, z: number): number => {
+        let top = -Infinity;
+        for (let t = 0; t < upper.indices.length; t += 3) {
+          const [a, b, c] = [0, 1, 2].map((k) => upper.points[upper.indices[t + k]!]!) as Vec3[];
+          const [bx, bz, cx, cz] = [b![0] - a![0], b![2] - a![2], c![0] - a![0], c![2] - a![2]];
+          const d = bx * cz - cx * bz;
+          const u = ((x - a![0]) * cz - cx * (z - a![2])) / d;
+          const v = (bx * (z - a![2]) - (x - a![0]) * bz) / d;
+          if (u < 0 || v < 0 || u + v > 1) continue;
+          top = Math.max(top, a![1] + u * (b![1] - a![1]) + v * (c![1] - a![1]));
+        }
+        return top;
+      };
+      const proud = leftLaces.map((p) => p[1] - leatherAt(p[0], p[2]));
+      expect(Math.max(...proud)).toBeLessThan(0.004);
+      // A low, broad heel.
+      const heelTop = Math.max(...sole.filter((p) => along(p) < 0.02).map(above));
+      expect(width(0, 0.2) / heelTop).toBeGreaterThan(1.8);
       // Leather darker than denim (#4a5260), rubber darker than the leather.
       const [leather, rubber] = [upper, trim].map((g) => {
         const [r, green, b] = g.prim.getMaterial()!.getBaseColorFactor();

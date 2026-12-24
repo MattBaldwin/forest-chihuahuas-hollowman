@@ -1,4 +1,4 @@
-# ADR 0064: Modelled boots, and hems that follow them
+# ADR 0066: Modelled boots, and hems that follow them
 
 - Status: accepted
 - Date: 2026-12-24
@@ -27,7 +27,8 @@ stiff shoe swings out from under the trousers when the foot points.
 3. **The collar and the hem share one weighting** (`footShare`). The sole and the top of the foot
    follow the foot; the collar and hem share its motion with the shin. They bend together, so the
    overlap holds in any pose.
-4. **The leather is a fixed dark brown and the accent colours the laces.** This also fixes outfits
+4. **The leather is a fixed dark brown and the accent colours the laces**, at a quarter of its
+   strength: at full strength they glowed in a flashlight. This also fixes outfits
    players have already saved, which a change to the presets would not. The boot is darker than all but
    the darkest skin tones; there the black rubber and the laces set it apart.
 5. **Ground contact uses both ends of the flat sole** (`findSoles`). It took the lowest vertex in the
