@@ -1,4 +1,4 @@
-# ADR 0054: Water sounds from where it is, reads as water, and reacts to waders
+# ADR 0056: Water sounds from where it is, reads as water, and reacts to waders
 
 - Status: accepted
 - Date: 2026-12-24
@@ -43,11 +43,24 @@ height, current, deep or shallow, from the worldgen water features and their `Wa
    a client-made tileable ripple normal map, scrolled downstream by two-phase flow mapping from a
    per-vertex current (and a slow wind ripple on still water); Schlick fresnel towards a reflection
    gradient (the live sky colours from `NightSky.reflectionColours()` above, a dark treeline near
-   the horizon); per-vertex depth (from worldgen) for the tint, the opacity and a soft edge at the bank;
-   a faint, broken shoreline; specular widened where the normals vary faster than a pixel, so the
-   moon's and the flashlight's glints never crawl. No depth texture or render-to-texture pass: on
-   a phone the water costs three texture reads and a short loop per water pixel.
-5. **Wading is presentation driven by sim state.** `WadingFx` reads each drawn player's position and
+   the horizon, and a reflected canopy that breaks up the pale band where the reflected ray climbs
+   into the trees); per-vertex depth (from worldgen) for the tint and the opacity. Specular is
+   widened where the normals vary faster than a pixel, so the moon's and the flashlight's glints
+   never crawl. The direct specular is soft-clipped below a ceiling set by the sky's brightness, so
+   by day a glint is a sheen that never clips to white, whatever the weather, and at night the
+   dark sky leaves glints free to sparkle. No depth texture or render-to-texture pass: on a phone
+   the water costs a handful of texture reads and a short loop per water pixel.
+5. **The water meets the bank on the water's own edge, not the terrain grid.** The grid is 4 m
+   and a stream is a few metres wide between straight-segment edges, so a sheet that stops on grid
+   cells reads as a slab with square ends. `water/shore-field.ts` samples, at each grid vertex near
+   water, the signed distance to the nearest stream or bog footprint (mirroring the feature
+   index's geometry: round caps at open ends, discs for single-point bogs), limited by where the
+   bank rises out of the water (depth × 4). A signed distance to a straight edge interpolates
+   exactly across a triangle, so the shader cuts the sheet along the real edge, moves it up to
+   ±1.2 m with world-space noise so the line is irregular, fades it in over about a metre, and
+   draws nothing past it. Every cell the edge can reach gets water, and the same field darkens a
+   wet margin on the bank up to 3 m out.
+6. **Wading is presentation driven by sim state.** `WadingFx` reads each drawn player's position and
    movement mode (from the snapshot, or the local prediction) and the water depth there. Foot plants
    are paced by distance travelled (a stride per mode), not by the animation, so local and remote
    players get the same rings, and the character and gait code is untouched. Each plant starts an
@@ -58,7 +71,7 @@ height, current, deep or shallow, from the worldgen water features and their `Wa
    followed along its path in half-metre steps, so a ford crossed between two frames still rings and
    splashes; only a jump of over 20 m (a respawn) counts as a teleport. Standing still in water
    leaves a faint ring now and then.
-6. **Test launches** can start at a stream: `?kit=1&spawn=water.bank` or `water.ford`, gated like
+7. **Test launches** can start at a stream: `?kit=1&spawn=water.bank` or `water.ford`, gated like
    `?spawn=<resource-node>`, for captures and end-to-end checks.
 
 ## Consequences

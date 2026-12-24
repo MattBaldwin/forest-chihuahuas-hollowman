@@ -29,7 +29,14 @@ import {
   Vector4,
   type WebGLRenderer,
 } from 'three';
+import { SHORE_NOISE } from './shore-field';
 import { waterNormalPixels, WATER_NORMAL_SIZE } from './water-normals';
+
+/**
+ * The daylight glint ceiling (linear, before tone mapping) at a black sky reference; the sky's
+ * luminance adds half of itself on top.
+ */
+const GLINT_DAY_CEILING = 0.3;
 
 /** Wading rings alive at once (oldest replaced first). */
 export const WATER_RIPPLES = 12;
@@ -62,12 +69,15 @@ export interface WaterSurface {
 const VERTEX_PARS = /* glsl */ `#include <common>
 attribute float waterDepth;
 attribute vec2 waterFlow;
+attribute float waterShore;
+varying float vWaterShore;
 varying float vWaterDepth;
 varying vec2 vWaterFlow;
 varying vec3 vWaterWorld;`;
 
 const VERTEX_MAIN = /* glsl */ `#include <fog_vertex>
 vWaterDepth = waterDepth;
+vWaterShore = waterShore;
 vWaterFlow = waterFlow;
 vWaterWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`;
 
@@ -84,20 +94,34 @@ uniform vec3 uSkyHorizon;
 uniform vec3 uSkyCloud;
 uniform float uSkySet;
 varying float vWaterDepth;
+varying float vWaterShore;
 varying vec2 vWaterFlow;
 varying vec3 vWaterWorld;
 vec3 waterN;
-float waterFoam;`;
+float waterFoam;
+float waterShoreN;
+float waterEdge;`;
 
 /* Depth tint and the soft edge, on the albedo (before lighting). */
 const FRAGMENT_COLOR = /* glsl */ `#include <color_fragment>
+// The water's edge: the interpolated distance to the shore, moved up to ±${SHORE_NOISE.toFixed(2)} m by two
+// octaves of world-space noise, so the water meets the bank on an irregular line rather than
+// along the terrain grid. Nothing is drawn past it.
+{
+  vec2 sp = vWaterWorld.xz;
+  float sn = texture2D( uWaterNormal, sp / 6.1 ).a * 0.55 + texture2D( uWaterNormal, sp / 1.7 + 0.31 ).a * 0.45;
+  waterShoreN = vWaterShore + ( sn * 2.0 - 1.0 ) * ${SHORE_NOISE.toFixed(2)};
+  // A wide, soft edge: the bank runs on under thin water rather than stopping at a line.
+  waterEdge = smoothstep( 0.0, 1.4, waterShoreN );
+  if ( waterShoreN <= 0.0 ) discard;
+}
 float waterDepthC = max( vWaterDepth, 0.0 );
 float waterDeep = smoothstep( 0.05, 1.1, waterDepthC );
 // Shallow water shows the bed through it (the ground drawn below), darkened as a wet bed is and
 // tinted a peaty brown-green; deep water is dark and dense. Water always reads darker than the
 // dry bank, with the sky's streaks on top: that contrast, not brightness, is what says water.
 diffuseColor.rgb = mix( diffuseColor.rgb * 0.62 + vec3( 0.012, 0.012, 0.006 ), diffuseColor.rgb * 0.32, waterDeep );
-diffuseColor.a = opacity * smoothstep( 0.0, 0.1, vWaterDepth ) * mix( 0.8, 0.97, waterDeep );`;
+diffuseColor.a = opacity * waterEdge * mix( 0.62, 0.95, waterDeep );`;
 
 /* Flow-mapped ripples, wind ripples, wading rings and the shoreline: the shading normal. */
 const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
@@ -147,7 +171,7 @@ const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
     waterFoam += exp( -x * x ) * wd.z * ( 0.45 + 0.55 * smoothstep( 0.3, 0.7, wind.a ) );
   }
   // The shoreline: a thin, broken line of scum where the water laps the bank.
-  float shore = smoothstep( -0.01, 0.02, vWaterDepth ) * ( 1.0 - smoothstep( 0.03, 0.11, vWaterDepth ) );
+  float shore = smoothstep( 0.0, 0.08, waterShoreN ) * ( 1.0 - smoothstep( 0.12, 0.4, waterShoreN ) );
   waterFoam += shore * ( 0.25 + 0.75 * smoothstep( 0.35, 0.75, wind.a ) ) * 0.75;
   waterN = normalize( vec3( -slope.x, 1.0, -slope.y ) );
   normal = normalize( ( viewMatrix * vec4( waterN, 0.0 ) ).xyz );
@@ -155,7 +179,26 @@ const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
   roughnessFactor = max( roughnessFactor, min( 0.5, length( fwidth( waterN ) ) * 3.0 ) );
   waterFoam = clamp( waterFoam, 0.0, 1.0 );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.66, 0.67, 0.63 ), waterFoam * 0.75 );
-  diffuseColor.a = max( diffuseColor.a, waterFoam * 0.7 );
+  diffuseColor.a = max( diffuseColor.a, waterFoam * 0.7 * waterEdge );
+}`;
+
+/*
+ * Glints, after the lights: the sun's or moon's highlight on the ripples, soft-clipped below a
+ * ceiling set by how bright the sky is. In daylight a glint stays a bright sheen and never clips
+ * to white (the sky's own brightness is the reference, whatever the weather); at night the dark
+ * sky leaves the ceiling high, so moon and flashlight glints still sparkle on black water.
+ */
+const FRAGMENT_GLINT = /* glsl */ `#include <lights_fragment_end>
+{
+  #ifdef USE_FOG
+    vec3 glintFog = fogColor;
+  #else
+    vec3 glintFog = vec3( 0.2, 0.22, 0.24 );
+  #endif
+  float skyL = dot( mix( glintFog, uSkyHorizon, uSkySet ), vec3( 0.2126, 0.7152, 0.0722 ) );
+  float ceilingS = mix( 3.0, ${GLINT_DAY_CEILING.toFixed(2)} + skyL * 0.5, smoothstep( 0.05, 0.25, skyL ) );
+  float peak = max( max( reflectedLight.directSpecular.r, reflectedLight.directSpecular.g ), reflectedLight.directSpecular.b );
+  reflectedLight.directSpecular *= 1.0 / ( 1.0 + peak / ceilingS );
 }`;
 
 /* Fresnel reflection of the sky/fog, after lighting. */
@@ -164,7 +207,7 @@ const FRAGMENT_REFLECT = /* glsl */ `{
   float cosT = clamp( dot( waterN, waterV ), 0.0, 1.0 );
   // A little more than Schlick's 2% looking straight down: the sky's streaks show even from the
   // follow camera above a player standing in the water.
-  float fresnel = 0.07 + 0.93 * pow( 1.0 - cosT, 5.0 );
+  float fresnel = 0.1 + 0.9 * pow( 1.0 - cosT, 5.0 );
   // The reflected ray: low, it meets the dark treeline and the far bank; higher, the pale band
   // above the trees and then the sky. The ripples swing it between the two, which is what makes
   // water read as water: streaks of sky broken by dark.
@@ -176,9 +219,21 @@ const FRAGMENT_REFLECT = /* glsl */ `{
   #endif
   vec3 horizon = mix( waterFog, uSkyHorizon, uSkySet );
   vec3 high = mix( waterFog * 1.1, mix( uSkyZenith, uSkyCloud, 0.5 ), uSkySet );
-  vec3 waterSky = mix( horizon * 1.15, high, smoothstep( 0.25, 0.75, waterR.y ) );
+  // The sky is several times brighter than the ground it lights (the fog colour is a lit-ground
+  // match), so even a few per cent of it reflected reads as a sheen on the water.
+  // A gradient across the whole band (brighter low, dimmer overhead), so every ripple swings the
+  // reflection between light and shade, not only those that reach the treeline.
+  vec3 waterSky = mix( horizon * 1.15, high, smoothstep( 0.25, 0.75, waterR.y ) )
+    * ( 1.7 * mix( 1.3, 0.75, smoothstep( 0.2, 0.95, waterR.y ) ) );
   vec3 waterRefl = mix( horizon * 0.22, waterSky, smoothstep( 0.06, 0.32, waterR.y ) );
-  float edge = smoothstep( 0.0, 0.1, vWaterDepth );
+  // The forest overhead, reflected: where the reflected ray climbs into the canopy, broken dark
+  // patches of leaves and boughs against the pale sky. Sampled where that ray meets a canopy
+  // ~9 m up, so the pattern slides with parallax as the camera moves, like a real reflection.
+  vec2 canopyAt = vWaterWorld.xz + waterR.xz / max( waterR.y, 0.15 ) * 9.0;
+  float canopy = smoothstep( 0.5, 0.7, texture2D( uWaterNormal, canopyAt / 4.5 + 0.17 ).a )
+    * smoothstep( 0.12, 0.35, waterR.y ) * ( 1.0 - smoothstep( 0.8, 0.98, waterR.y ) );
+  waterRefl = mix( waterRefl, horizon * 0.25, canopy * 0.6 );
+  float edge = waterEdge;
   outgoingLight = mix( outgoingLight, waterRefl, fresnel * 0.9 * ( 1.0 - waterFoam * 0.6 ) );
   // What the water reflects is opaque: grazing views of even shallow water read as a sheet.
   diffuseColor.a = max( diffuseColor.a, fresnel * 0.95 * edge );
@@ -236,6 +291,7 @@ export function createWaterSurface(renderer?: WebGLRenderer): WaterSurface {
       .replace('#include <common>', FRAGMENT_PARS)
       .replace('#include <color_fragment>', FRAGMENT_COLOR)
       .replace('#include <normal_fragment_maps>', FRAGMENT_NORMAL)
+      .replace('#include <lights_fragment_end>', FRAGMENT_GLINT)
       .replace('#include <opaque_fragment>', FRAGMENT_REFLECT);
   };
   material.customProgramCacheKey = () => 'water-242';

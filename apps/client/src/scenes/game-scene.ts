@@ -806,9 +806,11 @@ export function createGameScene({
           wading.track(h.id, view.root.position.x, view.root.position.z, movement, dt);
       }
       wading?.update(dt);
-      // A capture held on a splash sees its droplets a moment into their flight.
+      // A capture held on a splash or a ring sees it a moment on: droplets in flight, the ring
+      // grown (the water's clock moves on with them).
       if (DEBUG_HANDLES && wading && checkHoldCue() && holdAdvance > 0) {
         wading.update(holdAdvance);
+        time += holdAdvance;
         holdAdvance = 0;
       }
       world?.water.update(time);

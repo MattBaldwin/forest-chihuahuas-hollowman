@@ -108,6 +108,7 @@ export function createTerrainView(
       const wgeo = geometry(chunk.water);
       wgeo.setAttribute('waterDepth', new BufferAttribute(chunk.water.depth, 1));
       wgeo.setAttribute('waterFlow', new BufferAttribute(chunk.water.flow, 2));
+      wgeo.setAttribute('waterShore', new BufferAttribute(chunk.water.shore, 1));
       const surface = new Mesh(wgeo, water.material);
       surface.name = 'water';
       surface.renderOrder = 1;

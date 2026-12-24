@@ -8,8 +8,12 @@
  *
  * - `<device>-<phase>-bank`: standing at the water's edge, the stream ahead.
  * - `<device>-<phase>-wade`: walking from mid-ford (`spawn=water.ford`), held at a foot plant.
- * - `<device>-<phase>-wade-run`: sprinting from mid-ford (stick pushed past the rim), held as a
- *   splash flies.
+ * - `<device>-<phase>-wade-run`: sprinting from mid-ford across the stream (stick pushed past the
+ *   rim), held as a splash flies. On the software GPU a frame takes about a second, so a sprinter
+ *   (≈6 m/s) crossing a 4 m ford can be drawn past it, the splash behind.
+ * - `<device>-<phase>-channel-run`: sprinting from mid-ford up the stream (stick up and to the left,
+ *   along the channel), so the splash is certainly in the ford; the follow camera swings round
+ *   behind the runner.
  *
  * The game holds itself on the frame of the ring or splash (`__FCH_HOLD_ON__`): a frame on the
  * software GPU at native resolution can take a second, longer than a stride. `audio.json` records
@@ -57,18 +61,18 @@ const browser = await chromium.launch({
  * up the screen; held until the returned `release`. The stick's radius is 56 px: about 34 px
  * walks, and a push past 1.3 radii sprints (`input/touch/virtual-stick.ts`).
  */
-async function stick(page: Page, forward: number): Promise<() => Promise<void>> {
+async function stick(page: Page, forward: number, side = 0): Promise<() => Promise<void>> {
   const box = await page.getByTestId('touch-stick').boundingBox();
   if (!box) throw new Error('no touch stick: the touch HUD is not showing');
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
   const cdp = await page.context().newCDPSession(page);
-  const at = (y: number) => [{ x: cx, y, id: 1, radiusX: 8, radiusY: 8, force: 1 }];
+  const at = (y: number, x = cx) => [{ x, y, id: 1, radiusX: 8, radiusY: 8, force: 1 }];
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(cy) });
   for (let i = 1; i <= 6; i++) {
     await cdp.send('Input.dispatchTouchEvent', {
       type: 'touchMove',
-      touchPoints: at(cy - (forward * i) / 6),
+      touchPoints: at(cy - (forward * i) / 6, cx + (side * i) / 6),
     });
     await page.waitForTimeout(16);
   }
@@ -107,15 +111,16 @@ async function wadeIn(
   forward: number,
   water: 'rings' | 'splashes',
   above: number,
+  side = 0,
 ): Promise<boolean> {
   await page.evaluate(
     ([w, a]) =>
       Object.assign(window, {
-        __FCH_HOLD_ON__: { water: w, above: a, advance: w === 'splashes' ? 0.12 : 0 },
+        __FCH_HOLD_ON__: { water: w, above: a, advance: w === 'splashes' ? 0.12 : 0.35 },
       }),
     [water, above] as const,
   );
-  const release = await stick(page, forward);
+  const release = await stick(page, forward, side);
   let held = false;
   for (let i = 0; i < 240 && !held; i++) {
     await page.waitForTimeout(250);
@@ -150,7 +155,7 @@ const report: Record<string, unknown> = {};
 for (const [device, options] of Object.entries(DEVICES)) {
   if (only && !device.startsWith(only)) continue;
   for (const phase of ['day', 'night'] as const) {
-    for (const shot of ['bank', 'wade', 'wade-run'] as const) {
+    for (const shot of ['bank', 'wade', 'wade-run', 'channel-run'] as const) {
       const name = `${device}-${phase}-${shot}`;
       if (onlyShot && !`${phase}-${shot}`.includes(onlyShot)) continue;
       // A software-GPU frame can carry a figure past a narrow ford between two frames: try again.
@@ -170,10 +175,14 @@ for (const [device, options] of Object.entries(DEVICES)) {
         } else {
           // From mid-ford: walk, held at the first foot plant; or sprint, held as a splash flies.
           await enter(page, phase, 'water.ford');
+          // The channel run: 85 px at 55° left of up (forward 0.57 of the push, enough to
+          // sprint), which at the review ford runs up the channel.
           held =
             shot === 'wade'
               ? await wadeIn(page, 34, 'rings', 0)
-              : await wadeIn(page, 85, 'splashes', 0);
+              : shot === 'wade-run'
+                ? await wadeIn(page, 85, 'splashes', 0)
+                : await wadeIn(page, 85 * Math.cos(0.96), 'splashes', 0, -85 * Math.sin(0.96));
           if (held) {
             await shoot(page, name, 1500);
             report[name] = await settledAudio(page);

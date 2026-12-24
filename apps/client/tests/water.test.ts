@@ -16,6 +16,7 @@ import { buildTerrainMeshData } from '../src/scenes/terrain-data';
 import { createTerrainView } from '../src/scenes/terrain-view';
 import { INITIAL_GAME_STATE, type ClientGameState } from '../src/state/game-store';
 import { FEET_IN_WATER_DEPTH } from '../src/water/active-terrain';
+import { SHORE_NOISE, SHORE_REACH, shoreField } from '../src/water/shore-field';
 import { StretchSlots } from '../src/water/stretch-slots';
 import { WadingFx } from '../src/water/wading-fx';
 import { createWadeTracker, STRIDE, stepWade, type WadeEvent } from '../src/water/wading';
@@ -446,6 +447,7 @@ describe('water surface (#242)', () => {
       const n = w.position.length / 3;
       expect(w.depth).toHaveLength(n);
       expect(w.flow).toHaveLength(n * 2);
+      expect(w.shore).toHaveLength(n);
       for (let i = 0; i < n; i++) {
         if (w.depth[i]! > 0.05) wet++;
         else bank++;
@@ -457,11 +459,73 @@ describe('water surface (#242)', () => {
     expect(flowing).toBeGreaterThan(0);
   });
 
+  it('knows where the water’s edge runs between grid vertices, as the feature index does', () => {
+    const q = new TerrainQueries(world);
+    const hm = world.heightmap;
+    const w = hm.cols + 1;
+    const half = hm.cols / 2;
+    const { dist, level } = shoreField(world);
+    const inWater = (x: number, z: number) =>
+      q.featuresAt(x, z).some((t) => t === 'STREAM' || t === 'BOG');
+    const at = (i: number) => ({
+      x: ((i % w) - half) * hm.cellSize,
+      z: (Math.floor(i / w) - half) * hm.cellSize,
+    });
+    let inside = 0;
+    let crossings = 0;
+    let onEdge = 0;
+    for (let i = 0; i < dist.length; i++) {
+      const d = dist[i]!;
+      if (d <= -SHORE_REACH) {
+        expect(Number.isNaN(level[i]!)).toBe(true);
+        continue;
+      }
+      const p = at(i);
+      // The sign agrees with the index's own footprint test, away from the line itself.
+      if (Math.abs(d) > 0.05) expect(inWater(p.x, p.z)).toBe(d > 0);
+      if (d > 0) inside++;
+      // Along each grid edge that crosses the shore, the interpolated zero is on the real edge.
+      const j = i + 1;
+      if (i % w === hm.cols || dist[j]! <= -SHORE_REACH || d > 0 === dist[j]! > 0) continue;
+      const t = d / (d - dist[j]!);
+      const x = p.x + t * hm.cellSize;
+      crossings++;
+      if (inWater(x - 0.3, p.z) !== inWater(x + 0.3, p.z)) onEdge++;
+    }
+    expect(inside).toBeGreaterThan(0);
+    expect(crossings).toBeGreaterThan(20);
+    // Straight footprints interpolate exactly; only round caps and bends are approximate.
+    expect(onEdge / crossings).toBeGreaterThan(0.9);
+  });
+
+  it('draws water up to the shore line, and no cell the edge can’t reach', () => {
+    const mesh = buildTerrainMeshData(world, zones());
+    let inside = 0;
+    for (const c of mesh.chunks) {
+      const wb = c.water;
+      if (!wb) continue;
+      const drawn = new Set(wb.index);
+      // Each cell is two triangles, six indices: one corner at least is within the noise band.
+      for (let k = 0; k < wb.index.length; k += 6) {
+        const quad = Array.from(wb.index.subarray(k, k + 6));
+        expect(Math.max(...quad.map((v) => wb.shore[v]!))).toBeGreaterThan(-SHORE_NOISE);
+      }
+      // Every vertex inside the water's edge belongs to a drawn cell.
+      for (let v = 0; v < wb.shore.length; v++) {
+        if (wb.shore[v]! <= 0) continue;
+        inside++;
+        expect(drawn.has(v)).toBe(true);
+      }
+    }
+    expect(inside).toBeGreaterThan(0);
+  });
+
   it('extends the standard material’s shader at every anchor it relies on', () => {
     const view = createTerrainView(world, zones());
     const surface = view.root.children.find((c) => c.name === 'water') as Mesh;
     expect(surface.geometry.getAttribute('waterDepth')).toBeDefined();
     expect(surface.geometry.getAttribute('waterFlow')).toBeDefined();
+    expect(surface.geometry.getAttribute('waterShore')).toBeDefined();
     const shader = {
       uniforms: {},
       vertexShader: ShaderLib.standard.vertexShader,
@@ -472,6 +536,10 @@ describe('water surface (#242)', () => {
     for (const part of ['uWaterNormal', 'waterDepth', 'waterFoam', 'fresnel', 'uRipples'])
       expect(shader.fragmentShader).toContain(part);
     expect(shader.fragmentShader).toContain('#include <opaque_fragment>');
+    // The shoreline cut and the daylight glint ceiling are in place.
+    expect(shader.vertexShader).toContain('vWaterShore = waterShore');
+    for (const part of ['waterShoreN', 'discard', 'ceilingS', '#include <lights_fragment_end>'])
+      expect(shader.fragmentShader).toContain(part);
     expect(Object.keys(shader.uniforms)).toEqual(
       expect.arrayContaining(['uWaterNormal', 'uWaterTime', 'uRipples', 'uRippleDrift']),
     );
