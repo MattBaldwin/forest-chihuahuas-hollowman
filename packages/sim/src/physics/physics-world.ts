@@ -270,15 +270,37 @@ export class PhysicsWorld {
   /**
    * Move a character by a desired translation, resolving collisions, slopes,
    * steps and ground snapping. Returns the new feet position and grounded flag.
-   * The body is moved to that position at the next `step()`.
+   * The body is moved to that position at the next `step()`. `wasGrounded` (the
+   * character's grounded flag from its last move) picks a level move first
+   * (ADR 0064).
    */
-  moveCharacter(eid: number, delta: { x: number; y: number; z: number }): CharacterMoveResult {
+  moveCharacter(
+    eid: number,
+    delta: { x: number; y: number; z: number },
+    wasGrounded = false,
+  ): CharacterMoveResult {
     const slot = this.characters.get(eid);
     if (!slot) throw new Error(`Entity ${eid} has no character body`);
     this.slideOff(slot, delta);
-    this.controller.computeColliderMovement(slot.collider, delta);
-    const move = this.controller.computedMovement();
-    const grounded = this.controller.computedGrounded();
+    let move = { x: 0, y: 0, z: 0 };
+    let grounded = false;
+    if (wasGrounded && delta.y < 0) {
+      // A grounded character first moves level, and snap-to-ground keeps its feet down. Resting
+      // on the controller's skin, a sweep that also presses down (gravity) is unreliable: at
+      // random sub-millimetre rest heights Rapier stops it dead, or misses the ground and sinks
+      // the feet a gravity step into it. Either way the client's prediction, a tick off in that
+      // rest height, took the other path (#294, ADR 0064).
+      this.controller.computeColliderMovement(slot.collider, { x: delta.x, y: 0, z: delta.z });
+      move = this.controller.computedMovement();
+      grounded = this.controller.computedGrounded();
+    }
+    if (!grounded) {
+      // In the air, or the level move left the ground (off an edge, or down a slope steeper than
+      // the snap reaches): the full move, gravity included, as always.
+      this.controller.computeColliderMovement(slot.collider, delta);
+      move = this.controller.computedMovement();
+      grounded = this.controller.computedGrounded();
+    }
     const pos = slot.body.translation();
     const next = { x: pos.x + move.x, y: pos.y + move.y, z: pos.z + move.z };
     // Takes effect at the next step(); characters moved later in the same tick

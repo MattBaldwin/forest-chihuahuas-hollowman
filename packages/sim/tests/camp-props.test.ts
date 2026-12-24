@@ -244,12 +244,13 @@ describe('prediction across the slide-off (#280)', () => {
         });
         expect(maxOf(now.corrections)).toBeLessThan(1e-3);
         expect(now.finalError).toBeLessThan(1e-3);
-        // A 200 ms round trip: on main the first step from standing can stall or sink and need
-        // one correction (rule or not; #294 fixes it, ADR 0063); the rule adds none.
+        // A 200 ms round trip: no correction either (the first step from standing is reliable
+        // since #294, ADR 0064), and none more than the same world without the rule.
         const link = { upTicks: 2, downTicks: 2, start: at };
         const on = runPredictionHarness(inputs, { ...link, staticWorld: world });
         const off = runPredictionHarness(inputs, { ...link, staticWorld: ruleOff });
         expect(on.serverAck).toBe(on.sent);
+        expect(maxOf(on.corrections)).toBeLessThan(0.01);
         expect(maxOf(on.corrections)).toBeLessThanOrEqual(maxOf(off.corrections) + 1e-6);
         expect(on.finalError).toBeLessThan(1e-3);
       }
