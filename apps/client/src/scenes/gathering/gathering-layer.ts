@@ -106,7 +106,8 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
       setPromptTarget(targets.pick(look));
       // Walking away from the camp stash closes it (the authority would refuse anyway, #38).
       if (look.stash && viewStore.getState().stashOpen) {
-        const gap = Math.hypot(player.x - look.stash.x, player.z - look.stash.z) - look.stash.radius;
+        const gap =
+          Math.hypot(player.x - look.stash.x, player.z - look.stash.z) - look.stash.radius;
         if (gap > STASH_CLOSE_GAP) viewStore.setState({ stashOpen: false });
       }
     },

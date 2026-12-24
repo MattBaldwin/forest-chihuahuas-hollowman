@@ -610,7 +610,11 @@ function moveFocusStash(
     next = col > 0 ? { kind, index: index - 1 } : g === 1 ? across(0, GRID_COLUMNS - 1) : null;
   } else {
     next =
-      col < cols - 1 && index + 1 < size ? { kind, index: index + 1 } : g === 0 ? across(1, 0) : null;
+      col < cols - 1 && index + 1 < size
+        ? { kind, index: index + 1 }
+        : g === 0
+          ? across(1, 0)
+          : null;
   }
   return next ?? cell;
 }

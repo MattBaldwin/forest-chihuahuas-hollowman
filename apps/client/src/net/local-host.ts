@@ -478,12 +478,17 @@ function spawnBesideLog(sim: Sim, world: WorldData): void {
   }
 }
 
-/** How far from the camp stash's centre a test spawn stands (m). */
-const STASH_SPAWN_DISTANCE = 1.5;
+/** How far from the camp stash's centre a test spawn stands (m): its edge in reach (1.6 m). */
+const STASH_SPAWN_DISTANCE = 1.8;
+/**
+ * How far to the right of straight ahead the stash is (radians), inside the facing cone: wider
+ * than for nodes, so a phone held sideways shows the crate beside the prompt, not under it.
+ */
+const STASH_SPAWN_ANGLE = 0.8;
 
 /**
  * Put the local player on the camp stash's far side from the fire, looking down −Z with the
- * crate ahead and to the right (as `spawnNear` does for nodes), so it is in reach, in the facing
+ * crate ahead and to the right (as `spawnNear` does for nodes, a little wider), so it is in reach, in the facing
  * cone and in view beside the player rather than behind them, with the fire beyond (#38).
  */
 function spawnAtStash(sim: Sim): void {
@@ -492,9 +497,9 @@ function spawnAtStash(sim: Sim): void {
   const { x, y, z } = sim.stash.position;
   sim.setPlayerMotion(LOCAL_PLAYER_ID, {
     ...motion,
-    x: x - STASH_SPAWN_DISTANCE * Math.sin(SPAWN_ANGLE),
+    x: x - STASH_SPAWN_DISTANCE * Math.sin(STASH_SPAWN_ANGLE),
     y: y + 0.05,
-    z: z + STASH_SPAWN_DISTANCE * Math.cos(SPAWN_ANGLE),
+    z: z + STASH_SPAWN_DISTANCE * Math.cos(STASH_SPAWN_ANGLE),
     yaw: 0,
     vx: 0,
     vy: 0,

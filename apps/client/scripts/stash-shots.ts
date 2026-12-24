@@ -76,6 +76,25 @@ async function holdPhase(page: Page, phase: string): Promise<void> {
   }, phase);
 }
 
+/** A one-finger drag down on the right half of the screen (the touch look area). */
+async function lookDown(page: Page, px: number): Promise<void> {
+  const { width, height } = page.viewportSize()!;
+  const cdp = await page.context().newCDPSession(page);
+  const x = width * 0.75;
+  const y = height * 0.35;
+  const at = (dy: number) => [{ x, y: y + dy, id: 7, radiusX: 8, radiusY: 8, force: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+  for (let i = 1; i <= 8; i++) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: at((px * i) / 8),
+    });
+    await page.waitForTimeout(30);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
 async function shoot(page: Page, name: string, settleMs = 2500): Promise<void> {
   await page.waitForTimeout(settleMs);
   await page.screenshot({
@@ -112,6 +131,9 @@ for (const [device, { touch, ...options }] of Object.entries(DEVICES)) {
   await page.getByTestId('display-name').fill('Ana');
   await page.getByTestId('menu-single-player').click();
   await page.getByTestId('interact-prompt').waitFor({ timeout: 240_000 });
+  // On a phone, tilt the view down a little with a finger on the right half (as a player looks
+  // at what they are about to open), so the crate sits above the prompt rather than under it.
+  if (touch) await lookDown(page, 70);
   for (const phase of ['DAY', 'NIGHT']) {
     await holdPhase(page, phase);
     await shoot(page, `${device}-world-${phase.toLowerCase()}`, 10_000);
