@@ -141,7 +141,9 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     // between three quarters and just over half the height, so the idle stick sits low (its
     // ring clear of the feet even in Safari's shorter view with its toolbars) and both columns
     // keep to the outer 40% of the width, clear of the body with or without the left-handed
-    // mirror. Pinned by tests/portrait-framing.test.ts.
+    // mirror. Pinned by tests/portrait-framing.test.ts. #296: the two columns stack evenly, 33 pt
+    // a step, so every button is 8 pt or more from its neighbours (touch-safe-area.test.ts),
+    // with the stack no taller and no further from the corner than before.
     stickMaxX: 0.42,
     stickMinY: 0.4,
     stickHome: { left: 84, bottom: 80 },
@@ -149,12 +151,12 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     stickRadius: 56,
     buttons: [
       { id: 'attack', anchor: true, right: 62, bottom: 84, size: 84 },
-      { id: 'dodge', angle: 124, radius: 96, size: 52 },
-      { id: 'jump', angle: 87, radius: 100, size: 52 },
-      { id: 'interact', angle: 111, radius: 152, size: 60 },
-      { id: 'crouch', angle: 88, radius: 164, size: 52 },
-      { id: 'block', angle: 105, radius: 212, size: 52 },
-      { id: 'flashlight', angle: 88, radius: 228, size: 52 },
+      { id: 'dodge', angle: 134.5, radius: 78, size: 52 },
+      { id: 'jump', angle: 87.4, radius: 89, size: 52 },
+      { id: 'interact', angle: 114.3, radius: 134, size: 60 },
+      { id: 'crouch', angle: 88.5, radius: 155, size: 52 },
+      { id: 'block', angle: 106.3, radius: 196, size: 52 },
+      { id: 'flashlight', angle: 89, radius: 221, size: 52 },
     ],
     comms: { bottom: 356, right: 0 },
   },

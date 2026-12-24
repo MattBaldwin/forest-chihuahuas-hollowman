@@ -9,21 +9,20 @@ import {
 /**
  * #296: no touch control sits on the iPhone's home indicator, and no two buttons crowd. Every
  * button, and the idle stick's ring, clears the bottom of the safe area by 12 pt or more, and
- * landscape buttons stay 8 pt apart, in both orientations and with the
+ * buttons stay 8 pt apart, in both orientations and with the
  * left-handed mirror, with the iPhone's own insets (21 pt sideways, 34 pt upright) and with none
  * (a phone without a home indicator).
  */
 const CLEARANCE = 12;
-/**
- * Between any two buttons' touch targets in landscape, the primary layout (the circles drawn: a
- * touch lands on the element). Portrait keeps touch-controls.test.ts's 4 pt.
- */
+/** Between any two buttons' touch targets (the circles drawn: a touch lands on the element). */
 const MIN_GAP = 8;
 
 const VIEWPORTS: Record<'PORTRAIT' | 'LANDSCAPE', readonly Viewport[]> = {
   PORTRAIT: [
     { width: 390, height: 844, safe: { top: 47, right: 0, bottom: 34, left: 0 } },
     { width: 375, height: 667, safe: { top: 20, right: 0, bottom: 0, left: 0 } },
+    // Safari's shorter view with its toolbars showing.
+    { width: 390, height: 664, safe: { top: 0, right: 0, bottom: 0, left: 0 } },
   ],
   LANDSCAPE: [
     { width: 844, height: 390, safe: { top: 0, right: 47, bottom: 21, left: 47 } },
@@ -42,7 +41,7 @@ describe('touch controls clear the home indicator and each other (#296)', () => 
             expect(b.y + b.size / 2, b.def.id).toBeLessThanOrEqual(floor);
           }
           const placed = placeButtons(layout, vp, mirror);
-          for (let i = 0; orientation === 'LANDSCAPE' && i < placed.length; i++) {
+          for (let i = 0; i < placed.length; i++) {
             for (let j = i + 1; j < placed.length; j++) {
               const a = placed[i]!;
               const b = placed[j]!;

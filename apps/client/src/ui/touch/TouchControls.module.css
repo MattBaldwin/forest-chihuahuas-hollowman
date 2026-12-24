@@ -76,6 +76,9 @@
 
 .button {
   position: absolute;
+  /* The circle drawn, border included, is the size the layout places (#296): the gaps between
+     touch targets that touch-safe-area.test.ts checks are the gaps on screen. */
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;

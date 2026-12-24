@@ -7,7 +7,8 @@ import { acceptContentWarning } from '../support/players';
  * 667×375) and upright (390×844). The test spawn stands the player in front of a resource node
  * or the camp stash at the default camera pitch; then a stack dropped at the player's feet becomes
  * the target. The game reports where it draws the target (`__FCH_PROMPT_TARGET__`, its projected
- * bounds); the prompt's box must clear that and the crosshair, and stay on screen.
+ * bounds); the prompt's box must clear that, the crosshair and every touch button, and stay on
+ * screen.
  */
 
 test.beforeEach(() => resetDiagnostics());
@@ -49,6 +50,21 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
   // Clear of the crosshair's centre.
   const cy = reticle!.y + reticle!.height / 2;
   expect(p.bottom <= cy - 8 || p.top >= cy + 8, 'the prompt clears the crosshair').toBe(true);
+  // Clear of every touch button, Use included (it shows with the prompt).
+  const buttons = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('[data-touch-button][data-visible="true"]'), (el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        id: (el as HTMLElement).dataset.touchButton,
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+      };
+    }),
+  );
+  expect(buttons.length, 'touch buttons are on screen').toBeGreaterThan(0);
+  for (const b of buttons) expect(apart(p, b, 1), `the prompt clears ${b.id}`).toBe(true);
   // On screen.
   expect(p.top).toBeGreaterThanOrEqual(0);
   expect(p.bottom).toBeLessThanOrEqual(viewport.height);

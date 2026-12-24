@@ -10,6 +10,12 @@ import {
   type PromptLayout,
   type ScreenRect,
 } from '../src/camera/prompt-place';
+import {
+  orientationOf,
+  placeButtons,
+  TOUCH_LAYOUTS,
+  type Viewport,
+} from '../src/input/touch/touch-layout';
 
 /** The three phone layouts the issue names (#296), with the crosshair where each draws it. */
 const LANDSCAPE: PromptLayout = {
@@ -142,5 +148,53 @@ describe('projectBounds (#296)', () => {
     expect(rect.left).toBeLessThan(422);
     expect(rect.right).toBeGreaterThan(422);
     expect(projectBounds({ ...crate, z: 2 }, camera, 844, 390, out)).toBeNull();
+  });
+});
+
+describe('the prompt and the touch buttons (#296)', () => {
+  it('never covers a touch button, upright or sideways, wherever the target is', () => {
+    const cases: [PromptLayout, Viewport][] = [
+      [PORTRAIT, { width: 390, height: 844, safe: { top: 47, right: 0, bottom: 34, left: 0 } }],
+      [
+        { ...PORTRAIT, width: 375, height: 667, crosshairY: 287 },
+        { width: 375, height: 667, safe: { top: 20, right: 0, bottom: 0, left: 0 } },
+      ],
+      [LANDSCAPE, { width: 844, height: 390, safe: { top: 0, right: 47, bottom: 21, left: 47 } }],
+      [
+        SMALL_LANDSCAPE,
+        { width: 667, height: 375, safe: { top: 0, right: 0, bottom: 0, left: 0 } },
+      ],
+    ];
+    for (const [base, vp] of cases) {
+      for (const mirror of [false, true]) {
+        const layout = TOUCH_LAYOUTS[orientationOf(vp.width, vp.height)];
+        const keepClear: ScreenRect[] = placeButtons(layout, vp, mirror).map((b) => ({
+          left: b.x - b.size / 2,
+          top: b.y - b.size / 2,
+          right: b.x + b.size / 2,
+          bottom: b.y + b.size / 2,
+        }));
+        const l: PromptLayout = { ...base, keepClear };
+        const half = Math.min(300, l.width - 32) / 2;
+        // A target of a node's size anywhere on screen, in steps.
+        for (let y = 0; y < l.height; y += 20) {
+          for (let x = 0; x < l.width; x += 40) {
+            const spot = placePrompt({ left: x, top: y, right: x + 80, bottom: y + 60 }, l, null);
+            if (!spot) continue;
+            const p = {
+              left: l.width / 2 - half,
+              right: l.width / 2 + half,
+              top: spot.bottom - PROMPT_HEIGHT,
+              bottom: spot.bottom,
+            };
+            for (const c of keepClear) {
+              const apart =
+                p.right <= c.left || c.right <= p.left || p.bottom <= c.top || c.bottom <= p.top;
+              expect(apart, `${vp.width}×${vp.height} target at ${x},${y}`).toBe(true);
+            }
+          }
+        }
+      }
+    }
   });
 });

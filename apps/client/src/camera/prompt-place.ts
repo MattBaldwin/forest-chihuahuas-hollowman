@@ -28,6 +28,11 @@ export interface PromptLayout {
   portrait: boolean;
   /** Touch controls are on screen. */
   touch: boolean;
+  /**
+   * The touch buttons' boxes, shown or not (#296): the band stops above any under the prompt's
+   * width, so the prompt never covers a button, Use included (it shows with the prompt).
+   */
+  keepClear?: readonly ScreenRect[];
 }
 
 /** Where the prompt went: which rule, and its bottom edge (CSS px from the top). */
@@ -44,6 +49,8 @@ export const PROMPT_HEIGHT = 56;
 export const PROMPT_WIDTH = 300;
 /** Kept clear around the target's drawn bounds, px. */
 const TARGET_GAP = 10;
+/** Kept clear above a touch button, px. */
+const CONTROL_GAP = 8;
 /** Kept clear above and below the crosshair's centre, px. */
 const AIM_CLEAR = 20;
 
@@ -54,9 +61,24 @@ const AIM_CLEAR = 20;
  * XP bar bottom left), so it stays within a thumb's reach of the Use button.
  */
 export function promptBand(l: PromptLayout): { top: number; bottom: number } {
-  if (l.portrait && l.touch) return { top: 136, bottom: Math.round(l.height * 0.68) };
-  if (l.touch) return { top: 40, bottom: l.height - 60 };
-  return { top: 64, bottom: l.height - 96 };
+  const band =
+    l.portrait && l.touch
+      ? { top: 136, bottom: Math.round(l.height * 0.68) }
+      : l.touch
+        ? { top: 40, bottom: l.height - 60 }
+        : { top: 64, bottom: l.height - 96 };
+  const { left, right } = promptSpan(l);
+  for (const c of l.keepClear ?? []) {
+    if (c.right <= left || c.left >= right) continue;
+    band.bottom = Math.min(band.bottom, Math.floor(c.top - CONTROL_GAP));
+  }
+  return band;
+}
+
+/** The prompt's left and right edges (it is centred), px. */
+function promptSpan(l: PromptLayout): { left: number; right: number } {
+  const half = Math.min(PROMPT_WIDTH, l.width - 32) / 2;
+  return { left: l.width / 2 - half, right: l.width / 2 + half };
 }
 
 /** The spot the stylesheet would use on its own, as a bottom edge. */
@@ -85,9 +107,7 @@ function spotBottom(kind: SpotKind, l: PromptLayout, t: ScreenRect): number {
 
 /** How much of the prompt's box at `bottom` overlaps the target (px², 0 when clear). */
 export function overlapWithTarget(bottom: number, l: PromptLayout, t: ScreenRect): number {
-  const half = Math.min(PROMPT_WIDTH, l.width - 32) / 2;
-  const left = l.width / 2 - half;
-  const right = l.width / 2 + half;
+  const { left, right } = promptSpan(l);
   const top = bottom - PROMPT_HEIGHT;
   const w = Math.min(right, t.right + TARGET_GAP) - Math.max(left, t.left - TARGET_GAP);
   const h = Math.min(bottom, t.bottom + TARGET_GAP) - Math.max(top, t.top - TARGET_GAP);

@@ -183,12 +183,33 @@ export function createGameScene({
         crosshairY: ((1 - camera.crosshairNdcY) / 2) * height,
         portrait: height > width && coarse.matches,
         touch: inputModeStore.getState().mode === 'TOUCH',
+        keepClear: touchButtonBoxes(),
       },
       promptSpot,
     );
     promptSpot = spot?.kind ?? null;
     setPromptBottom(spot?.bottom ?? null);
     if (DEBUG_HANDLES) promptTargetOnScreen = rect ? { ...rect } : null;
+  };
+  /**
+   * The touch buttons' boxes, for the prompt to keep clear of (#296). They move only with the
+   * viewport and the touch settings, so they are read at most once a second (and on a resize),
+   * not every frame.
+   */
+  let buttonBoxes: ScreenRect[] = [];
+  let buttonBoxesAt = -Infinity;
+  let buttonBoxesSize = '';
+  const touchButtonBoxes = (): readonly ScreenRect[] => {
+    const now = performance.now();
+    const size = `${window.innerWidth}x${window.innerHeight}`;
+    if (now - buttonBoxesAt < 1000 && size === buttonBoxesSize) return buttonBoxes;
+    buttonBoxesAt = now;
+    buttonBoxesSize = size;
+    buttonBoxes = Array.from(document.querySelectorAll('[data-touch-button]'), (el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    });
+    return buttonBoxes;
   };
   // End-to-end tests check the prompt against where its target is drawn (#296).
   let promptTargetOnScreen: ScreenRect | null = null;
