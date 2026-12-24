@@ -399,28 +399,65 @@ export async function decimate(
   maxError = 0.004,
   /** Vertices that must stay (1), with every triangle around them: detail kept at full density. */
   lock: Uint8Array | null = null,
+  /**
+   * Triangles for given groups, instead of their share of `targetTriangles` (a detail region,
+   * such as the hands, with its own budget). Groups not listed share what is left.
+   */
+  groupTargets: ReadonlyMap<number, number> | null = null,
+  /** One more scalar per vertex for the simplifier to keep (a painted crease), and its weight. */
+  extra: { data: Float32Array; weight: number } | null = null,
 ): Promise<RefineMesh> {
   const total = mesh.indices.length / 3;
-  if (total <= targetTriangles) return mesh;
+  if (total <= targetTriangles && !groupTargets) return mesh;
   await MeshoptSimplifier.ready;
   const normals = vertexNormals(mesh);
-  const ratio = targetTriangles / total;
+  let attributes = normals;
+  let stride = 3;
+  let attributeWeights = [0.6, 0.6, 0.6];
+  if (extra) {
+    stride = 4;
+    attributes = new Float32Array((normals.length / 3) * 4);
+    for (let v = 0; v < normals.length / 3; v++) {
+      attributes.set(normals.subarray(v * 3, v * 3 + 3), v * 4);
+      attributes[v * 4 + 3] = extra.data[v]!;
+    }
+    attributeWeights = [0.6, 0.6, 0.6, extra.weight];
+  }
+  const ids = [...new Set(mesh.groups)];
+  const counts = new Map<number, number>();
+  for (const g of mesh.groups) counts.set(g, (counts.get(g) ?? 0) + 1);
+  let fixed = 0;
+  let free = 0;
+  for (const g of ids) {
+    const n = groupTargets?.get(g);
+    if (n === undefined) free += counts.get(g)!;
+    else fixed += Math.min(n, counts.get(g)!);
+  }
+  const ratio = Math.min(1, Math.max(0, targetTriangles - fixed) / Math.max(1, free));
   const indices: number[] = [];
   const groups: number[] = [];
-  const ids = [...new Set(mesh.groups)];
   for (const g of ids) {
     const sub: number[] = [];
     for (let t = 0; t < mesh.groups.length; t++) {
       if (mesh.groups[t] === g) sub.push(...mesh.indices.subarray(t * 3, t * 3 + 3));
     }
-    const target = Math.max(3, Math.floor((sub.length / 3) * ratio) * 3);
+    const own = groupTargets?.get(g);
+    const target =
+      own !== undefined
+        ? Math.max(3, Math.min(own, sub.length / 3) * 3)
+        : Math.max(3, Math.floor((sub.length / 3) * ratio) * 3);
+    if (target >= sub.length) {
+      for (const i of sub) indices.push(i);
+      for (let t = 0; t < sub.length / 3; t++) groups.push(g);
+      continue;
+    }
     const [out] = MeshoptSimplifier.simplifyWithAttributes(
       Uint32Array.from(sub),
       mesh.positions,
       3,
-      normals,
-      3,
-      [0.6, 0.6, 0.6],
+      attributes,
+      stride,
+      attributeWeights,
       lock,
       target,
       maxError,
@@ -437,7 +474,14 @@ export async function decimate(
  * Vertices on an open edge or on a border between groups stay put, so seams (neck, lips, eye
  * sockets) and anything fitted to them keep their place.
  */
-export function taubin(mesh: RefineMesh, iterations: number, lambda = 0.5, mu = -0.53): RefineMesh {
+export function taubin(
+  mesh: RefineMesh,
+  iterations: number,
+  lambda = 0.5,
+  mu = -0.53,
+  /** How far each vertex may move per step (0–1, default 1 everywhere): a masked smooth. */
+  mask: Float32Array | null = null,
+): RefineMesh {
   const n = mesh.positions.length / 3;
   const neighbours = Array.from({ length: n }, () => new Set<number>());
   const edgeUse = new Map<number, number>();
@@ -467,12 +511,13 @@ export function taubin(mesh: RefineMesh, iterations: number, lambda = 0.5, mu = 
     const next = pos.slice();
     for (let v = 0; v < n; v++) {
       const ns = neighbours[v]!;
-      if (locked[v] || ns.size === 0) continue;
+      const m = mask ? mask[v]! : 1;
+      if (locked[v] || ns.size === 0 || m <= 0) continue;
       for (let a = 0; a < 3; a++) {
         let avg = 0;
         for (const u of ns) avg += pos[u * 3 + a]!;
         avg /= ns.size;
-        next[v * 3 + a] = pos[v * 3 + a]! + factor * (avg - pos[v * 3 + a]!);
+        next[v * 3 + a] = pos[v * 3 + a]! + m * factor * (avg - pos[v * 3 + a]!);
       }
     }
     pos = next;

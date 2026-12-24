@@ -25,6 +25,17 @@ export const NEUTRAL_GRADE: GradeParams = {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
+/**
+ * Contrast around mid-grey as an S-curve that keeps black and white where they are (#211): a
+ * power curve on each half, mirrored about 0.5. A straight line through mid-grey with slope
+ * `contrast` > 1 clips the darkest tones to 0, which crushes a night scene's shadows on a phone
+ * to flat black. Here the slope at mid-grey is still `contrast`, but no tone is ever clipped.
+ */
+export function contrastCurve(v: number, contrast: number): number {
+  if (contrast === 1) return v;
+  return v < 0.5 ? 0.5 * Math.pow(v / 0.5, contrast) : 1 - 0.5 * Math.pow((1 - v) / 0.5, contrast);
+}
+
 export function gradeColor(
   r: number,
   g: number,
@@ -38,7 +49,7 @@ export function gradeColor(
   const out = [r, g, b].map((c, i) => {
     const key = (['r', 'g', 'b'] as const)[i]!;
     let v = luma + (c - luma) * p.saturation;
-    v = clamp01((v - 0.5) * p.contrast + 0.5);
+    v = contrastCurve(clamp01(v), p.contrast);
     v += p.shadowTint[key] * shadow;
     v *= 1 + (p.highlightTint[key] - 1) * highlight;
     return clamp01(v);

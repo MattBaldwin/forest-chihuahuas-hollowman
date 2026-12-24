@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bakeLut, gradeColor, NEUTRAL_GRADE } from '../src/engine/look/grade';
+import { bakeLut, contrastCurve, gradeColor, NEUTRAL_GRADE } from '../src/engine/look/grade';
 import { createFlicker } from '../src/engine/look/flicker';
 import { cloneLook, DEFAULT_LOOK, mergeLook } from '../src/engine/look/look-settings';
 import { COLOR_TEMPERATURES, kelvinToRgb, PALETTE } from '../src/engine/palette';
@@ -58,6 +58,22 @@ describe('grade', () => {
     expect(hr).toBeGreaterThan(hb);
     const [mr, mg, mb] = gradeColor(0.5, 0.5, 0.5, g);
     expect(Math.max(mr, mg, mb) - Math.min(mr, mg, mb)).toBeLessThan(0.02);
+  });
+  it('adds contrast without crushing the darkest tones to black (#211)', () => {
+    const g = { ...NEUTRAL_GRADE, contrast: DEFAULT_LOOK.post.grade.contrast };
+    // Every dark input stays above black and keeps its order: shadow detail survives.
+    let last = 0;
+    for (const v of [0.004, 0.01, 0.02, 0.035, 0.06]) {
+      const [out] = gradeColor(v, v, v, g);
+      expect(out).toBeGreaterThan(last);
+      last = out;
+    }
+    expect(contrastCurve(0, 1.3)).toBe(0);
+    expect(contrastCurve(1, 1.3)).toBe(1);
+    expect(contrastCurve(0.5, 1.3)).toBe(0.5);
+    // Still more contrast than none around mid-grey.
+    expect(contrastCurve(0.3, 1.3)).toBeLessThan(0.3);
+    expect(contrastCurve(0.7, 1.3)).toBeGreaterThan(0.7);
   });
   it('bakes a LUT of the right size', () => {
     const lut = bakeLut(4, NEUTRAL_GRADE);

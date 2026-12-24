@@ -23,6 +23,9 @@ import {
   meshUnitScale,
   patchShader,
   prepareDetailMap,
+  HAIR_GGX_KEEP,
+  CLOTH_LIGHT,
+  CHARACTER_FILL,
   SHADER_HOOKS,
   type SurfaceKind,
   type SurfaceSpec,
@@ -54,11 +57,59 @@ describe('detail material shaders', () => {
       SHADER_HOOKS.fragmentSample,
       SHADER_HOOKS.fragmentRoughness,
       SHADER_HOOKS.fragmentNormal,
+      SHADER_HOOKS.fill,
     ]) {
       expect(fragmentShader).toContain(hook);
     }
     expect(fragmentShader).toContain('#include <lights_physical_pars_fragment>');
     expect(ShaderChunk.lights_physical_pars_fragment).toContain(SHADER_HOOKS.skinDiffuse);
+    // Hair takes three's GGX lobe back out after it is added (#211): it must come first.
+    const chunk = ShaderChunk.lights_physical_pars_fragment;
+    expect(chunk.indexOf(SHADER_HOOKS.ggxSpecular)).toBeGreaterThan(-1);
+    expect(chunk.indexOf(SHADER_HOOKS.ggxSpecular)).toBeLessThan(
+      chunk.indexOf(SHADER_HOOKS.skinDiffuse),
+    );
+  });
+
+  it('keeps only a trace of the plastic GGX hotspot on hair (#211)', () => {
+    const shader = standard();
+    patchShader(shader, 'hair', ShaderChunk.lights_physical_pars_fragment, true);
+    expect(shader.fragmentShader).toContain('#define HAIR_GGX_KEEP');
+    expect(shader.fragmentShader).toContain('( 1.0 - HAIR_GGX_KEEP )');
+    expect(HAIR_GGX_KEEP).toBeLessThanOrEqual(0.2);
+    const skin = standard();
+    patchShader(skin, 'skin', ShaderChunk.lights_physical_pars_fragment, true);
+    expect(skin.fragmentShader).not.toContain('#define HAIR_GGX_KEEP');
+  });
+
+  it('lifts every character surface just out of black with a faint fill (#211)', () => {
+    for (const kind of ['skin', 'cloth', 'hair', 'eye'] as SurfaceKind[]) {
+      const shader = standard();
+      patchShader(shader, kind, ShaderChunk.lights_physical_pars_fragment, true);
+      const f = shader.fragmentShader;
+      expect(f).toContain('#define CHAR_FILL vec3(');
+      // Added to the indirect light before ambient occlusion, so creases stay dark.
+      expect(f.indexOf('CHAR_FILL * fchFacing')).toBeLessThan(f.indexOf(SHADER_HOOKS.fill));
+    }
+    // Faint and cool: a fill, not a second key light.
+    const [r, g, b] = CHARACTER_FILL.color;
+    expect(Math.max(r, g, b)).toBeLessThan(0.08);
+    expect(b).toBeGreaterThan(r);
+  });
+
+  it('wraps cloth lighting and adds a fabric sheen in the garment hue (#211)', () => {
+    const cloth = standard();
+    patchShader(cloth, 'cloth', ShaderChunk.lights_physical_pars_fragment, true);
+    expect(cloth.fragmentShader).toContain('#define FCH_CLOTH');
+    expect(cloth.fragmentShader).toContain('#define CLOTH_SHEEN ');
+    // The wrapped diffuse replaces three's plain N·L for cloth.
+    expect(cloth.fragmentShader).toContain('defined( FCH_CLOTH )');
+    expect(CLOTH_LIGHT.wrap).toBeGreaterThan(0);
+    expect(CLOTH_LIGHT.wrap).toBeLessThan(1);
+    expect(CLOTH_LIGHT.hue).toBeGreaterThan(0.5);
+    const skin = standard();
+    patchShader(skin, 'skin', ShaderChunk.lights_physical_pars_fragment, true);
+    expect(skin.fragmentShader).not.toContain('#define FCH_CLOTH');
   });
 
   it.each<SurfaceKind>(['skin', 'cloth', 'hair', 'hairShell', 'stubble', 'brow'])(
@@ -76,10 +127,11 @@ describe('detail material shaders', () => {
       expect(shader.fragmentShader.includes('#define FCH_HAIRLINE')).toBe(kind === 'hair');
       const hair = isHairKind(kind);
       expect(shader.fragmentShader.includes('#define FCH_HAIR\n')).toBe(hair);
-      // Skin and hair expand the lights chunk: skin swaps in its wrapped, red-shifted diffuse,
-      // hair adds its strand highlights (each under its own define).
+      // Skin, cloth and hair expand the lights chunk: skin swaps in its wrapped, red-shifted
+      // diffuse, cloth its wrapped diffuse and fabric sheen (#211), hair adds its strand
+      // highlights (each under its own define).
       expect(shader.fragmentShader.includes('#define FCH_SKIN')).toBe(kind === 'skin');
-      const lit = kind === 'skin' || hair;
+      const lit = kind === 'skin' || kind === 'cloth' || hair;
       expect(shader.fragmentShader.includes('#include <lights_physical_pars_fragment>')).toBe(!lit);
       expect(shader.fragmentShader.includes('uFchWrap )')).toBe(lit);
       expect(
