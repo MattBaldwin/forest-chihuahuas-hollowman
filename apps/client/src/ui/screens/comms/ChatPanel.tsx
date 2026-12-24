@@ -1,8 +1,10 @@
 import { MAX_CHAT_LENGTH, type GameMode } from '@fch/protocol';
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -79,13 +81,23 @@ export function HudChat({ dock }: { dock?: ReactNode }) {
   const me = useGameState((s) => s.localPlayerId);
   const now = useNow(open ? null : 1000);
   useChatKey();
+  const panel = useRef<HTMLDivElement>(null);
+  const keyboard = useKeyboardRoom(panel, open);
   const shown = open
     ? messages
     : messages.slice(-HUD_LINES).filter((m) => now - m.receivedAt < HUD_LINE_MS);
+  const room: CSSProperties | undefined = keyboard
+    ? ({
+        ['--keyboard-inset' as string]: `${keyboard.inset}px`,
+        ['--visible-height' as string]: `${keyboard.height}px`,
+      } as CSSProperties)
+    : undefined;
   return (
-    <div className={styles.hud} data-open={open} data-testid="chat-panel">
+    <div ref={panel} className={styles.hud} style={room} data-open={open} data-testid="chat-panel">
       {shown.length > 0 && (
         <ChatLog
+          // A fresh log each time it opens or closes: opening always starts at the newest line.
+          key={open ? 'open' : 'idle'}
           messages={shown}
           me={me}
           className={open ? styles.hudLogOpen : styles.hudLog}
@@ -115,6 +127,22 @@ export function HudChat({ dock }: { dock?: ReactNode }) {
   );
 }
 
+/** How close to the bottom (px) still counts as reading the newest line. */
+const BOTTOM_SLACK = 8;
+
+/** Whether a scrolled log shows its newest line (within `BOTTOM_SLACK`). */
+export function atBottom(el: { scrollTop: number; scrollHeight: number; clientHeight: number }) {
+  return el.scrollHeight - el.clientHeight - el.scrollTop <= BOTTOM_SLACK;
+}
+
+/**
+ * What a new line does to the log (#238): a reader at the newest line follows it down; one who
+ * scrolled up to read history stays put and is told there is something new.
+ */
+export function onNewLine(following: boolean): { scroll: boolean; unseen: boolean } {
+  return following ? { scroll: true, unseen: false } : { scroll: false, unseen: true };
+}
+
 export function ChatLog({
   messages,
   me,
@@ -128,39 +156,87 @@ export function ChatLog({
   fadeFrom?: number | undefined;
 }) {
   const list = useRef<HTMLOListElement>(null);
+  // Whether the reader is at the newest line; a log starts there.
+  const following = useRef(true);
+  const [unseen, setUnseen] = useState(false);
   const last = messages.at(-1)?.messageId;
-  // Keep the newest line in view (the log's own scroll only, never the page's).
+  const toBottom = () => {
+    const el = list.current;
+    // The log's own scroll only, never the page's.
+    if (el) el.scrollTop = el.scrollHeight;
+    following.current = true;
+    setUnseen(false);
+  };
+  // Before paint, so the log never shows a frame scrolled above the newest line.
+  useLayoutEffect(() => {
+    const step = onNewLine(following.current);
+    if (step.scroll) toBottom();
+    else if (step.unseen) setUnseen(true);
+  }, [last]);
+  // The log's height changes under it (the phone keyboard opening, the window resizing): keep a
+  // reader who was at the newest line there.
   useEffect(() => {
     const el = list.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [last]);
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => {
+      if (following.current) el.scrollTop = el.scrollHeight;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const onScroll = () => {
+    const el = list.current;
+    if (!el) return;
+    following.current = atBottom(el);
+    if (following.current) setUnseen(false);
+  };
   return (
-    <ol
-      ref={list}
-      className={className}
-      aria-live="polite"
-      aria-label="Chat messages"
-      data-testid="chat-log"
+    <>
+      <ol
+        ref={list}
+        className={className}
+        onScroll={onScroll}
+        aria-live="polite"
+        aria-label="Chat messages"
+        data-testid="chat-log"
+      >
+        {messages.map((m) => {
+          const age = fadeFrom === undefined ? 0 : fadeFrom - m.receivedAt;
+          const fading = age > HUD_LINE_MS - 3000;
+          return (
+            <li
+              key={m.messageId}
+              className={styles.line}
+              data-self={m.playerId === me}
+              data-fading={fading}
+              data-name-effect={m.style?.name}
+              data-text-effect={m.style?.text}
+              data-testid="chat-line"
+            >
+              <span className={styles.author}>{m.displayName}</span>
+              <span className={styles.text}>{m.text}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {unseen && <NewMessages onClick={toBottom} />}
+    </>
+  );
+}
+
+/** Shown while a reader is scrolled up and a line has arrived below: jumps to the newest. */
+export function NewMessages({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={`ui-interactive ${styles.newMessages}`}
+      onClick={onClick}
+      // Keep focus (and the phone keyboard) in the chat input.
+      onMouseDown={(e) => e.preventDefault()}
+      data-testid="chat-new-messages"
     >
-      {messages.map((m) => {
-        const age = fadeFrom === undefined ? 0 : fadeFrom - m.receivedAt;
-        const fading = age > HUD_LINE_MS - 3000;
-        return (
-          <li
-            key={m.messageId}
-            className={styles.line}
-            data-self={m.playerId === me}
-            data-fading={fading}
-            data-name-effect={m.style?.name}
-            data-text-effect={m.style?.text}
-            data-testid="chat-line"
-          >
-            <span className={styles.author}>{m.displayName}</span>
-            <span className={styles.text}>{m.text}</span>
-          </li>
-        );
-      })}
-    </ol>
+      New messages ↓
+    </button>
   );
 }
 
@@ -260,6 +336,60 @@ function useChatKey(): void {
       setChatOpen(false);
     };
   }, []);
+}
+
+/** The part of the screen a player can see, in layout-viewport pixels (`window.visualViewport`). */
+export interface VisibleArea {
+  offsetTop: number;
+  height: number;
+}
+
+/** Space kept between the lifted chat and the top of the keyboard, px. */
+const KEYBOARD_GAP = 16;
+
+/**
+ * How far to lift the chat panel, whose bottom rests at `restBottom` (layout-viewport px, before
+ * any lift), so it sits above the on-screen keyboard (#238). iOS (Safari, and Chrome, which uses
+ * WebKit) doesn't shrink the layout viewport for the keyboard, only the visual viewport: without
+ * this the chat input can be behind the keyboard. A panel already clear of it (the touch layout
+ * docks it higher in portrait), or a browser that shrinks the layout (Android, desktop), gets 0.
+ */
+export function keyboardInset(restBottom: number, visible: VisibleArea): number {
+  return Math.max(0, Math.round(restBottom + KEYBOARD_GAP - (visible.offsetTop + visible.height)));
+}
+
+/** While `active`, follow `window.visualViewport`: the lift for `el`'s panel and the visible height. */
+function useKeyboardRoom(
+  el: RefObject<HTMLElement | null>,
+  active: boolean,
+): { inset: number; height: number } | null {
+  const [room, setRoom] = useState<{ inset: number; height: number } | null>(null);
+  // The lift applied now: the panel's resting bottom is where it is drawn plus this.
+  const applied = useRef(0);
+  applied.current = room?.inset ?? 0;
+  useLayoutEffect(() => {
+    const vv = typeof window === 'undefined' ? undefined : window.visualViewport;
+    if (!active || !vv) {
+      setRoom(null);
+      return;
+    }
+    const update = () => {
+      const panel = el.current;
+      if (!panel) return;
+      const rest = panel.getBoundingClientRect().bottom + applied.current;
+      const inset = keyboardInset(rest, vv);
+      const height = Math.round(vv.height);
+      setRoom((r) => (r && r.inset === inset && r.height === height ? r : { inset, height }));
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+    };
+  }, [el, active]);
+  return room;
 }
 
 /** `performance.now()`, refreshed every `everyMs` (null: not ticking). */

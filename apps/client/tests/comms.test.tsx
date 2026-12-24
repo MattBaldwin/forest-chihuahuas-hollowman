@@ -14,7 +14,16 @@ import { RANGE_MARGIN, rayToGround, withinRange } from '../src/comms/ping-aim';
 import { pingTypes, placePing, setPingAimer } from '../src/comms/ping-bridge';
 import { PingMarkerLayer, WARM_POOL } from '../src/comms/ping-markers';
 import { bindIntentSink, resetGameState } from '../src/state/game-store';
-import { ChatInput, ChatLog, LobbyChat, commsVisible } from '../src/ui/screens/comms/ChatPanel';
+import {
+  ChatInput,
+  ChatLog,
+  LobbyChat,
+  NewMessages,
+  atBottom,
+  commsVisible,
+  keyboardInset,
+  onNewLine,
+} from '../src/ui/screens/comms/ChatPanel';
 import { CommsHud } from '../src/ui/screens/comms/CommsHud';
 import { commsNoticeText } from '../src/ui/screens/comms/CommsNotice';
 
@@ -299,6 +308,42 @@ describe('comms UI', () => {
     expect(html.match(/data-text-effect="GLITCH"/g)).toHaveLength(1);
     // A plain line has no effect attributes at all: it looks exactly like a player's.
     expect(html.split('<li')[1]).not.toContain('effect');
+  });
+
+  it('keeps the newest line in view, without yanking a reader who scrolled up (#238)', () => {
+    // A log 200 px tall holding 600 px of lines: at the bottom, a few pixels off, or reading back.
+    expect(atBottom({ scrollTop: 400, scrollHeight: 600, clientHeight: 200 })).toBe(true);
+    expect(atBottom({ scrollTop: 395, scrollHeight: 600, clientHeight: 200 })).toBe(true);
+    expect(atBottom({ scrollTop: 120, scrollHeight: 600, clientHeight: 200 })).toBe(false);
+    // A log that does not scroll yet always shows its newest line.
+    expect(atBottom({ scrollTop: 0, scrollHeight: 150, clientHeight: 200 })).toBe(true);
+    // A new line follows a reader at the bottom; one reading history stays put and is told.
+    expect(onNewLine(true)).toEqual({ scroll: true, unseen: false });
+    expect(onNewLine(false)).toEqual({ scroll: false, unseen: true });
+    // A log starts at its newest line with nothing unseen; the jump button is a real button.
+    const messages = [chat(1, 'hi', 'p1')].map((e) => ({
+      ...(e as Extract<SimEvent, { type: 'CHAT_MESSAGE' }>),
+      receivedAt: 0,
+    }));
+    const html = renderToStaticMarkup(<ChatLog messages={messages} me="p2" className="log" />);
+    expect(html).not.toContain('chat-new-messages');
+    const jump = renderToStaticMarkup(<NewMessages onClick={() => undefined} />);
+    expect(jump).toMatch(/^<button type="button"[^>]*data-testid="chat-new-messages"/);
+    expect(jump).toContain('New messages');
+  });
+
+  it('lifts the chat above a keyboard that only shrinks the visual viewport (iOS, #238)', () => {
+    // iPhone 13 sideways: the layout stays 390 px tall and the panel rests 16 px above its bottom;
+    // the keyboard leaves the top 170 visible. Lifted so it ends 16 px above the keyboard.
+    expect(keyboardInset(374, { offsetTop: 0, height: 170 })).toBe(220);
+    // iOS also pans the visible area down to the focused input: the lift shrinks by that much.
+    expect(keyboardInset(374, { offsetTop: 60, height: 170 })).toBe(160);
+    // No keyboard, or a browser that resizes the layout for it (Android, desktop): no lift.
+    expect(keyboardInset(374, { offsetTop: 0, height: 390 })).toBe(0);
+    // A panel the touch layout docks higher (portrait, above the buttons) is already clear.
+    expect(keyboardInset(472, { offsetTop: 0, height: 508 })).toBe(0);
+    // Never negative.
+    expect(keyboardInset(374, { offsetTop: 300, height: 200 })).toBe(0);
   });
 
   it('shows chat and pings in multiplayer only', () => {

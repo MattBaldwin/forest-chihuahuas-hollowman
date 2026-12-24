@@ -1,6 +1,5 @@
 import {
   FLAT_GROUND,
-  initSim,
   PhysicsWorld,
   Predictor,
   type StaticPrimitive,
@@ -12,14 +11,16 @@ import { PhysicsCameraCollider } from '../src/camera/camera-collider';
 import { CameraWorld, isThinPrimitive, splitThin, THIN_RADIUS } from '../src/camera/camera-world';
 import { DEFAULT_CAMERA, ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { worldForSeed } from '../src/world';
+import { initSimWithRapierMemory } from './fixtures/rapier-memory';
 
 /**
  * #277: the follow camera collides with a world of its own, without the tree trunks, so a trunk
  * behind the player no longer pulls it into their head. It eases in front of a trunk it would
  * otherwise sit inside, and blocks on everything else the authority collides with.
  */
+let rapierMemory: WebAssembly.Memory;
 beforeAll(async () => {
-  await initSim();
+  rapierMemory = await initSimWithRapierMemory();
 });
 
 const base = { focus: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, aiming: false, side: 1 as const };
@@ -247,16 +248,17 @@ describe('the camera world (#277)', () => {
       expect(w.castStaticRay(0, 100, 0, 0, -1, 0, 200)).toBeNull();
     };
     for (let i = 0; i < 3; i++) cycle();
-    const before = process.memoryUsage();
+    // Rapier's own memory (#301), not the process's: it never shrinks, but a freed world's room
+    // is reused, so after the warm-up ten more joins don't grow it at all. Without `dispose`
+    // every cycle keeps its ~2.8 MB (+28 MB for ten).
+    const before = rapierMemory.buffer.byteLength;
     for (let i = 0; i < 10; i++) cycle();
-    const after = process.memoryUsage();
-    // Rapier's wasm memory never shrinks, but freed memory is reused: ten more joins stay flat.
-    const grown = after.arrayBuffers - before.arrayBuffers;
+    const grown = rapierMemory.buffer.byteLength - before;
     console.info(
-      `[camera-world] 10 build/dispose cycles: wasm/array buffers +${(grown / 1e6).toFixed(2)} MB`,
+      `[camera-world] 10 build/dispose cycles: Rapier memory +${(grown / 1e6).toFixed(2)} MB`,
     );
-    // A leak is about 1 MB a cycle (9.6 MB for ten with `dispose` skipped); the rest is noise.
-    expect(grown).toBeLessThan(4e6);
+    // Under one leaked world (one 64 KiB page of allocator slack allowed).
+    expect(grown).toBeLessThan(1e6);
   });
 
   it('builds in a few ms and queries within the camera budget', () => {
