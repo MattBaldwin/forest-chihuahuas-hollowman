@@ -118,3 +118,5 @@ Project-specific:
 - `docs/adding-content.md`: how to add content without touching systems (written in a later issue)
 - `docs/design/art-direction.html`: the visual reference (palette, lighting, typography, HUD, creature briefs, camp tiers, zones, gore rules, asset budgets). Follow it for anything visual. It becomes final when a human signs off on #108
 - `docs/design/visual-quality-bar.md`: the rendering quality every visible change must meet before the owner sees it
+- `docs/design/review-checklist.md` and `docs/design/owner-feedback-log.md`: the item-by-item visual review, and every owner-found miss with the guard added for it
+- `docs/process/supervisor-playbook.md`: the supervisor's self-improving review loop (read at the start of every supervisor session); `docs/process/lane-brief.md`: the brief every lane starts from
