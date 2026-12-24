@@ -23,6 +23,24 @@ function shownPings(page: Page): Promise<{ type: string; text: string }[]> {
   );
 }
 
+/** The open chat log's scroll: whether it overflows, and whether its newest line is in view. */
+function logScroll(page: Page): Promise<{ overflows: boolean; atNewest: boolean; top: number }> {
+  return page.getByTestId('chat-log').evaluate((el) => ({
+    overflows: el.scrollHeight > el.clientHeight + 8,
+    atNewest: el.scrollHeight - el.clientHeight - el.scrollTop <= 8,
+    top: el.scrollTop,
+  }));
+}
+
+/** Send a chat line from in game: Enter opens the input, Enter sends and closes it. */
+async function sayInGame(page: Page, text: string): Promise<void> {
+  await page.keyboard.press('Enter');
+  // Filled at once: typing a long line key by key on two software-rendered games is slow.
+  await page.getByTestId('chat-input').fill(text);
+  await page.getByTestId('chat-input').press('Enter');
+  await expect(page.getByTestId('chat-input')).toHaveCount(0);
+}
+
 /**
  * Chat and pings (#87) between two players, each in a browser of their own (ADR 0028): chat in
  * the lobby and in game, and a ping one places showing for the other with its distance.
@@ -33,6 +51,9 @@ test('two players chat in the lobby and in game, and see each other’s pings', 
   playwright,
   launchOptions,
 }) => {
+  // Two games rendering in software, then the chat log's scroll (#238) on top of chat and pings:
+  // about 50 s on the 4-core machine, so a budget of its own rather than the default 60 s.
+  test.setTimeout(120_000);
   const ana = await openPlayer(browser, 'Ana');
   opened.push(ana);
   const code = await hostGame(ana);
@@ -84,4 +105,35 @@ test('two players chat in the lobby and in game, and see each other’s pings', 
   }
   await expect.poll(async () => (await shownPings(bo)).length).toBeGreaterThan(0);
   expect((await shownPings(bo)).length).toBeLessThanOrEqual(3);
+
+  // #238: opening the log always shows the newest line, here on an iPhone held sideways. Ana
+  // sends long lines (within her burst) so Bo's log overflows; it opens at the newest.
+  await bo.setViewportSize({ width: 844, height: 390 });
+  const long = (n: number) =>
+    `line ${n}: the fire is low and the trees lean close, bring wood before dark and stay together`;
+  for (const n of [1, 2, 3]) await sayInGame(ana, long(n));
+  await expect(bo.getByTestId('chat-line').last()).toContainText('line 3:');
+  await bo.keyboard.press('Enter');
+  await expect(bo.getByTestId('chat-input')).toBeFocused();
+  expect(await logScroll(bo)).toMatchObject({ overflows: true, atNewest: true });
+  // The phone keyboard comes up and the view shrinks: the newest line stays in view.
+  await bo.setViewportSize({ width: 844, height: 250 });
+  await expect.poll(async () => (await logScroll(bo)).atNewest).toBe(true);
+  note('chat log opens at the newest line');
+
+  // Bo scrolls up to read; a new line does not yank them down; a "new messages" button appears
+  // and takes them to it.
+  await bo.getByTestId('chat-log').evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(bo.getByTestId('chat-new-messages')).toHaveCount(0);
+  await sayInGame(ana, long(4));
+  await expect(bo.getByTestId('chat-line').last()).toContainText('line 4:');
+  await expect(bo.getByTestId('chat-new-messages')).toBeVisible();
+  expect((await logScroll(bo)).top).toBe(0);
+  await bo.getByTestId('chat-new-messages').click();
+  await expect(bo.getByTestId('chat-new-messages')).toHaveCount(0);
+  expect((await logScroll(bo)).atNewest).toBe(true);
+  // The input kept focus (on a phone, the keyboard stays up).
+  await expect(bo.getByTestId('chat-input')).toBeFocused();
 });

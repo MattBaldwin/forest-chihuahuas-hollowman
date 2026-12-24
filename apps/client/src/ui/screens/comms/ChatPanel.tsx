@@ -1,6 +1,7 @@
 import { MAX_CHAT_LENGTH, type GameMode } from '@fch/protocol';
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -86,6 +87,8 @@ export function HudChat({ dock }: { dock?: ReactNode }) {
     <div className={styles.hud} data-open={open} data-testid="chat-panel">
       {shown.length > 0 && (
         <ChatLog
+          // A fresh log each time it opens or closes: opening always starts at the newest line.
+          key={open ? 'open' : 'idle'}
           messages={shown}
           me={me}
           className={open ? styles.hudLogOpen : styles.hudLog}
@@ -115,6 +118,22 @@ export function HudChat({ dock }: { dock?: ReactNode }) {
   );
 }
 
+/** How close to the bottom (px) still counts as reading the newest line. */
+const BOTTOM_SLACK = 8;
+
+/** Whether a scrolled log shows its newest line (within `BOTTOM_SLACK`). */
+export function atBottom(el: { scrollTop: number; scrollHeight: number; clientHeight: number }) {
+  return el.scrollHeight - el.clientHeight - el.scrollTop <= BOTTOM_SLACK;
+}
+
+/**
+ * What a new line does to the log (#238): a reader at the newest line follows it down; one who
+ * scrolled up to read history stays put and is told there is something new.
+ */
+export function onNewLine(following: boolean): { scroll: boolean; unseen: boolean } {
+  return following ? { scroll: true, unseen: false } : { scroll: false, unseen: true };
+}
+
 export function ChatLog({
   messages,
   me,
@@ -128,39 +147,87 @@ export function ChatLog({
   fadeFrom?: number | undefined;
 }) {
   const list = useRef<HTMLOListElement>(null);
+  // Whether the reader is at the newest line; a log starts there.
+  const following = useRef(true);
+  const [unseen, setUnseen] = useState(false);
   const last = messages.at(-1)?.messageId;
-  // Keep the newest line in view (the log's own scroll only, never the page's).
+  const toBottom = () => {
+    const el = list.current;
+    // The log's own scroll only, never the page's.
+    if (el) el.scrollTop = el.scrollHeight;
+    following.current = true;
+    setUnseen(false);
+  };
+  // Before paint, so the log never shows a frame scrolled above the newest line.
+  useLayoutEffect(() => {
+    const step = onNewLine(following.current);
+    if (step.scroll) toBottom();
+    else if (step.unseen) setUnseen(true);
+  }, [last]);
+  // The log's height changes under it (the phone keyboard opening, the window resizing): keep a
+  // reader who was at the newest line there.
   useEffect(() => {
     const el = list.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [last]);
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => {
+      if (following.current) el.scrollTop = el.scrollHeight;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const onScroll = () => {
+    const el = list.current;
+    if (!el) return;
+    following.current = atBottom(el);
+    if (following.current) setUnseen(false);
+  };
   return (
-    <ol
-      ref={list}
-      className={className}
-      aria-live="polite"
-      aria-label="Chat messages"
-      data-testid="chat-log"
+    <>
+      <ol
+        ref={list}
+        className={className}
+        onScroll={onScroll}
+        aria-live="polite"
+        aria-label="Chat messages"
+        data-testid="chat-log"
+      >
+        {messages.map((m) => {
+          const age = fadeFrom === undefined ? 0 : fadeFrom - m.receivedAt;
+          const fading = age > HUD_LINE_MS - 3000;
+          return (
+            <li
+              key={m.messageId}
+              className={styles.line}
+              data-self={m.playerId === me}
+              data-fading={fading}
+              data-name-effect={m.style?.name}
+              data-text-effect={m.style?.text}
+              data-testid="chat-line"
+            >
+              <span className={styles.author}>{m.displayName}</span>
+              <span className={styles.text}>{m.text}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {unseen && <NewMessages onClick={toBottom} />}
+    </>
+  );
+}
+
+/** Shown while a reader is scrolled up and a line has arrived below: jumps to the newest. */
+export function NewMessages({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={`ui-interactive ${styles.newMessages}`}
+      onClick={onClick}
+      // Keep focus (and the phone keyboard) in the chat input.
+      onMouseDown={(e) => e.preventDefault()}
+      data-testid="chat-new-messages"
     >
-      {messages.map((m) => {
-        const age = fadeFrom === undefined ? 0 : fadeFrom - m.receivedAt;
-        const fading = age > HUD_LINE_MS - 3000;
-        return (
-          <li
-            key={m.messageId}
-            className={styles.line}
-            data-self={m.playerId === me}
-            data-fading={fading}
-            data-name-effect={m.style?.name}
-            data-text-effect={m.style?.text}
-            data-testid="chat-line"
-          >
-            <span className={styles.author}>{m.displayName}</span>
-            <span className={styles.text}>{m.text}</span>
-          </li>
-        );
-      })}
-    </ol>
+      New messages ↓
+    </button>
   );
 }
 

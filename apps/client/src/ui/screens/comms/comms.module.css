@@ -73,6 +73,23 @@
   color: var(--color-ink);
 }
 
+/* Scrolled up and a line arrived below (#238): one tap back to the newest. */
+.newMessages {
+  align-self: center;
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  color: var(--color-night);
+  background: var(--color-flame);
+  border: none;
+  border-radius: 999px;
+  box-shadow: var(--shadow-panel);
+  font-family: var(--font-ui);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
 .author {
   margin-right: 6px;
   font-weight: 700;
