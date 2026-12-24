@@ -521,6 +521,87 @@ describe('water surface (#242)', () => {
     expect(inside).toBeGreaterThan(0);
   });
 
+  it('shows no water on the sheet’s outline or where it dips under the bank (no straight cuts)', async () => {
+    // The shader's alpha, bounded from above: the shore noise at its most generous, the soft
+    // edge, and the fade to the terrain as the depth above it reaches 0. Both ramps rise with
+    // their (linearly interpolated) inputs, so checking each boundary edge at its ends and middle
+    // bounds what is drawn along it.
+    const smooth = (a: number, b: number, x: number) => {
+      const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+      return t * t * (3 - 2 * t);
+    };
+    const alphaAt = (shore: number, depth: number) =>
+      shore + SHORE_NOISE <= 0 ? 0 : smooth(0, 1.4, shore + SHORE_NOISE) * smooth(0, 0.09, depth);
+    const { SINGLE_PLAYER_SEED } = await import('../src/net/single-player-seed');
+    let edges = 0;
+    let under = 0;
+    let worst = 0;
+    for (const w of [world, worldForSeed(SINGLE_PLAYER_SEED)]) {
+      const mesh = buildTerrainMeshData(w, zones());
+      for (const c of mesh.chunks) {
+        const wb = c.water;
+        if (!wb) continue;
+        // Edges used by one triangle only are the sheet's outline, except along the chunk's own
+        // border, where the next chunk's sheet carries on.
+        const xs = Array.from({ length: wb.position.length / 3 }, (_, v) => wb.position[v * 3]!);
+        const zs = Array.from(
+          { length: wb.position.length / 3 },
+          (_, v) => wb.position[v * 3 + 2]!,
+        );
+        const [x0, x1, z0, z1] = [
+          Math.min(...xs),
+          Math.max(...xs),
+          Math.min(...zs),
+          Math.max(...zs),
+        ];
+        const count = new Map<string, number>();
+        for (let k = 0; k < wb.index.length; k += 3) {
+          const pairs: [number, number][] = [
+            [wb.index[k]!, wb.index[k + 1]!],
+            [wb.index[k + 1]!, wb.index[k + 2]!],
+            [wb.index[k + 2]!, wb.index[k]!],
+          ];
+          for (const [a, b] of pairs) {
+            const key = a < b ? `${a},${b}` : `${b},${a}`;
+            count.set(key, (count.get(key) ?? 0) + 1);
+          }
+        }
+        // Inside every triangle: where the sheet sits at or under the ground (the interpolated
+        // depth, exact on the terrain's own triangles, at or below 0) nothing shows, so a sheet
+        // dipping under a rising bank never draws a straight line where the two cross.
+        for (let k = 0; k < wb.index.length; k += 3) {
+          const [p, q, r] = [wb.index[k]!, wb.index[k + 1]!, wb.index[k + 2]!];
+          for (let i = 0; i <= 6; i++) {
+            for (let j = 0; i + j <= 6; j++) {
+              const [u, v] = [i / 6, j / 6];
+              const lerp = (f: Float32Array) => f[p]! * (1 - u - v) + f[q]! * u + f[r]! * v;
+              const depth = lerp(wb.depth);
+              if (depth > 0) continue;
+              under++;
+              worst = Math.max(worst, alphaAt(lerp(wb.shore), depth));
+            }
+          }
+        }
+        for (const [key, n] of count) {
+          if (n !== 1) continue;
+          const [a, b] = key.split(',').map(Number) as [number, number];
+          const onBorder = (v: number) =>
+            xs[v] === x0 || xs[v] === x1 || zs[v] === z0 || zs[v] === z1;
+          if (onBorder(a) && onBorder(b)) continue;
+          edges++;
+          for (const t of [0, 0.5, 1]) {
+            const shore = wb.shore[a]! * (1 - t) + wb.shore[b]! * t;
+            const depth = wb.depth[a]! * (1 - t) + wb.depth[b]! * t;
+            worst = Math.max(worst, alphaAt(shore, depth));
+          }
+        }
+      }
+    }
+    expect(edges).toBeGreaterThan(100);
+    expect(under).toBeGreaterThan(100);
+    expect(worst).toBeLessThanOrEqual(0.1);
+  }, 30_000);
+
   it('extends the standard material’s shader at every anchor it relies on', () => {
     const view = createTerrainView(world, zones());
     const surface = view.root.children.find((c) => c.name === 'water') as Mesh;
@@ -539,7 +620,14 @@ describe('water surface (#242)', () => {
     expect(shader.fragmentShader).toContain('#include <opaque_fragment>');
     // The shoreline cut and the daylight glint ceiling are in place.
     expect(shader.vertexShader).toContain('vWaterShore = waterShore');
-    for (const part of ['waterShoreN', 'discard', 'ceilingS', '#include <lights_fragment_end>'])
+    for (const part of [
+      'waterShoreN',
+      'discard',
+      'ceilingS',
+      'smoothstep( 0.0, 1.4, waterShoreN )',
+      'smoothstep( 0.0, 0.09, vWaterDepth )',
+      '#include <lights_fragment_end>',
+    ])
       expect(shader.fragmentShader).toContain(part);
     expect(Object.keys(shader.uniforms)).toEqual(
       expect.arrayContaining(['uWaterNormal', 'uWaterTime', 'uRipples', 'uRippleDrift']),
