@@ -1,15 +1,40 @@
+import type {
+  Texture} from 'three';
 import {
   Color,
+  DataTexture,
   FogExp2,
   type Material,
   type Object3D,
   type Scene,
+  RGFormat,
+  ShaderChunk,
   SRGBColorSpace,
+  Vector2,
   Vector3,
+  Vector4,
 } from 'three';
 import { glDebugFlags } from '../debug/gl-debug-flags';
 import { kelvinToRgb, PALETTE } from '../palette';
 import type { LookSettings } from './look-settings';
+import { MOON_DIRECTION } from './night-sky';
+
+/** Where the forest's canopy closes over the ground (see `scenes/forest/canopy-shade.ts`). */
+export interface CanopyShadeMap {
+  /** R = shade (0..1), G = ground height. */
+  texture: Texture;
+  /** World x and z of the texture's corner, and 1 / its side in metres. */
+  rect: readonly [number, number, number];
+  /** Ground height at G = 0 and the metres G spans. */
+  heights: readonly [number, number];
+}
+
+function openSky(): DataTexture {
+  const t = new DataTexture(new Uint8Array([0, 0]), 1, 1, RGFormat);
+  t.unpackAlignment = 1;
+  t.needsUpdate = true;
+  return t;
+}
 
 /**
  * Exponential height fog that turns amber inside the fire's light radius.
@@ -27,7 +52,18 @@ export class HeightFog {
     hfFireRadius: { value: 8 },
     hfFireTint: { value: 0.6 },
     hfFireColor: { value: new Color() },
+    /** Daylight 0..1: haze and canopy shade fade in with it, so night is untouched. */
+    hfDay: { value: 0 },
+    hfHazeColor: { value: new Color() },
+    hfHazeDistance: { value: 200 },
+    hfSunDir: { value: MOON_DIRECTION.clone() },
+    hfSunColor: { value: new Color() },
+    hfShade: { value: 0 },
+    hfShadeMap: { value: openSky() as Texture },
+    hfShadeRect: { value: new Vector4(0, 0, 0, 0) },
+    hfShadeHeight: { value: new Vector2(0, 1) },
   };
+  private readonly noShade = this.uniforms.hfShadeMap.value;
   private readonly patched = new WeakSet<Material>();
 
   constructor(scene: Scene) {
@@ -49,8 +85,26 @@ export class HeightFog {
     u.hfFirePos.value.copy(firePosition);
     u.hfFireRadius.value = fireRadius;
     u.hfFireTint.value = f.fireTint * fireStrength;
+    const day = look.day;
+    u.hfDay.value = glDebugFlags().nofog ? 0 : look.sky.daylight;
+    u.hfHazeColor.value
+      .setRGB(day.haze.r, day.haze.g, day.haze.b, SRGBColorSpace)
+      .multiplyScalar(day.hazeBrightness);
+    u.hfHazeDistance.value = day.hazeDistance;
+    u.hfSunColor.value
+      .setRGB(day.sunColor.r, day.sunColor.g, day.sunColor.b, SRGBColorSpace)
+      .multiplyScalar(day.sunGlow);
+    u.hfShade.value = day.shade;
     const { r, g, b } = kelvinToRgb(look.fire.kelvin);
     u.hfFireColor.value.setRGB(r, g, b).multiplyScalar(f.brightness * 1.6);
+  }
+
+  /** Darken daylight under closed canopy by this map (null = open sky everywhere). */
+  setCanopyShade(map: CanopyShadeMap | null): void {
+    const u = this.uniforms;
+    u.hfShadeMap.value = map?.texture ?? this.noShade;
+    if (map) u.hfShadeRect.value.set(map.rect[0], map.rect[1], map.rect[2], 0);
+    if (map) u.hfShadeHeight.value.set(map.heights[0], map.heights[1]);
   }
 
   /** Patch every material under `root` (idempotent). */
@@ -70,20 +124,30 @@ export class HeightFog {
       previous(shader, renderer);
       Object.assign(shader.uniforms, this.uniforms);
       shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <fog_pars_vertex>',
-          '#include <fog_pars_vertex>\n#ifdef USE_FOG\nvarying vec3 vHfWorld;\n#endif',
-        )
+        .replace('#include <fog_pars_vertex>', HF_PARS_VERTEX)
         .replace('#include <fog_vertex>', HF_VERTEX);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <fog_pars_fragment>', HF_PARS_FRAGMENT)
-        .replace('#include <fog_fragment>', HF_FRAGMENT);
+        .replace('#include <fog_fragment>', HF_FRAGMENT)
+        .replace('#include <lights_fragment_begin>', HF_LIGHTS)
+        .replace('#include <lights_fragment_end>', HF_LIGHTS_END);
     };
     const previousKey = material.customProgramCacheKey.bind(material);
     material.customProgramCacheKey = () => `${previousKey()}|hfog`;
     material.needsUpdate = true;
   }
 }
+
+const HF_PARS_VERTEX = /* glsl */ `#include <fog_pars_vertex>
+#ifdef USE_FOG
+  varying vec3 vHfWorld;
+  varying float vHfShade;
+  uniform float hfDay;
+  uniform float hfShade;
+  uniform sampler2D hfShadeMap;
+  uniform vec4 hfShadeRect;
+  uniform vec2 hfShadeHeight;
+#endif`;
 
 const HF_VERTEX = /* glsl */ `#include <fog_vertex>
 #ifdef USE_FOG
@@ -92,11 +156,35 @@ const HF_VERTEX = /* glsl */ `#include <fog_vertex>
     hfWorld = instanceMatrix * hfWorld;
   #endif
   vHfWorld = ( modelMatrix * hfWorld ).xyz;
+  // Closed canopy shades what is under it, not the crowns themselves.
+  vec2 hfMap = textureLod( hfShadeMap, ( vHfWorld.xz - hfShadeRect.xy ) * hfShadeRect.z, 0.0 ).rg;
+  float hfAbove = vHfWorld.y - ( hfShadeHeight.x + hfMap.y * hfShadeHeight.y );
+  vHfShade = hfDay * hfShade * smoothstep( 0.35, 0.97, hfMap.x ) * ( 1.0 - smoothstep( 4.0, 14.0, hfAbove ) );
+#endif`;
+
+/* Under closed canopy: far less sky light, and beyond the shadow map's reach, no sun. */
+const HF_LIGHTS = /* glsl */ ShaderChunk.lights_fragment_begin.replace(
+  'getDirectionalLightInfo( directionalLight, directLight );',
+  `getDirectionalLightInfo( directionalLight, directLight );
+		#ifdef USE_FOG
+			directLight.color *= 1.0 - vHfShade * mix( 0.55, 1.0, smoothstep( 14.0, 28.0, distance( vHfWorld, cameraPosition ) ) );
+		#endif`,
+);
+const HF_LIGHTS_END = /* glsl */ `#include <lights_fragment_end>
+#if defined( USE_FOG ) && defined( RE_IndirectDiffuse )
+  // The eye makes out what is close by; a few steps further in there is nothing to see.
+  reflectedLight.indirectDiffuse *= 1.0 - vHfShade * mix( 0.45, 1.12, smoothstep( 3.0, 24.0, distance( vHfWorld, cameraPosition ) ) );
 #endif`;
 
 const HF_PARS_FRAGMENT = /* glsl */ `#include <fog_pars_fragment>
 #ifdef USE_FOG
   varying vec3 vHfWorld;
+  varying float vHfShade;
+  uniform float hfDay;
+  uniform vec3 hfHazeColor;
+  uniform float hfHazeDistance;
+  uniform vec3 hfSunDir;
+  uniform vec3 hfSunColor;
   uniform float hfFalloff;
   uniform float hfBaseHeight;
   uniform vec3 hfFirePos;
@@ -127,4 +215,10 @@ const HF_FRAGMENT = /* glsl */ `#ifdef USE_FOG
   float hfAmber = ( 0.8 * hfFireWeight( vHfWorld ) + 0.2 * hfFireWeight( cameraPosition ) ) * hfFireTint;
   vec3 hfColor = mix( fogColor, hfFireColor, clamp( hfAmber, 0.0, 1.0 ) );
   gl_FragColor.rgb = mix( gl_FragColor.rgb, hfColor, clamp( fogFactor, 0.0, 1.0 ) );
+  // Day: clear air. Distance pales by depth, warmer towards the sun, and the dark places stay
+  // dark holes in it.
+  float hfSun = pow( max( dot( hfRay / max( hfDist, 1e-3 ), hfSunDir ), 0.0 ), 5.0 );
+  float hfHaze = 1.0 - exp( - pow( hfDist / hfHazeDistance, 1.5 ) );
+  hfHaze *= hfDay * ( 1.0 - 0.6 * vHfShade );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, hfHazeColor + hfSunColor * hfSun, hfHaze );
 #endif`;

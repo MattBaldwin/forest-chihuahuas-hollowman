@@ -20,7 +20,7 @@ export default PoiPartType.define({
       shape: 'BOX',
       size: [0.45, 0.6, 0.3],
       at: [0, 0.3, 0],
-      color: '#3f4a3a',
+      color: '#5c6b3c',
       rotation: [0.3, 0, 0.2],
     },
   ],

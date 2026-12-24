@@ -15,7 +15,7 @@ export default TreeSpeciesType.define({
   },
   colors: {
     bark: '#2a231d',
-    foliage: '#17211d',
+    foliage: '#2f4a1e',
   },
   leafRetention: 0,
   wetland: 0.8,

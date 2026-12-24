@@ -6,7 +6,7 @@ import {
   LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
+  MeshLambertMaterial,
   type Material,
   NoBlending,
   OrthographicCamera,
@@ -17,7 +17,9 @@ import {
 } from 'three';
 
 /** Pixels of the baked billboard (width × height). */
-const SIZE = { w: 128, h: 256 };
+const SIZE = { w: 256, h: 512 };
+/** Albedo is baked this much brighter, so dark leaves keep their tones in 8 bits. */
+const BAKE_GAIN = 2.5;
 
 /**
  * Bake a far-distance billboard of a one-unit-tall tree model: its side-on silhouette, unlit
@@ -39,13 +41,15 @@ export function bakeImpostor(
     minFilter: LinearMipmapLinearFilter,
   });
   const scene = new Scene();
+  const gain = new Color(BAKE_GAIN, BAKE_GAIN, BAKE_GAIN);
   // Unlit, with the same bark and alpha-tested card textures as the 3D model.
   const materials: Material[] = [
-    new MeshBasicMaterial({ vertexColors: true, map: textures.bark.map }),
+    new MeshBasicMaterial({ vertexColors: true, map: textures.bark.map, color: gain }),
     new MeshBasicMaterial({
       vertexColors: true,
       map: textures.cards.map,
-      alphaTest: 0.5,
+      color: gain,
+      alphaTest: 0.42,
       side: DoubleSide,
     }),
   ];
@@ -71,59 +75,61 @@ export function bakeImpostor(
   return { texture, halfWidth };
 }
 
-/** Two crossed cards, one unit tall and `2 × halfWidth` wide, trunk base at the origin. */
+/**
+ * One card, one unit tall and `2 × halfWidth` wide, trunk base at the origin. Its material turns
+ * it to the camera about the trunk (`impostorMaterial`), so instances are placed without a yaw.
+ */
 export function impostorGeometry(halfWidth: number): BufferGeometry {
   const w = halfWidth;
-  const pos = [
-    // card along X
-    -w,
-    0,
-    0,
-    w,
-    0,
-    0,
-    w,
-    1.02,
-    0,
-    -w,
-    1.02,
-    0,
-    // card along Z
-    0,
-    0,
-    -w,
-    0,
-    0,
-    w,
-    0,
-    1.02,
-    w,
-    0,
-    1.02,
-    -w,
-  ];
-  const uv = [0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1];
   const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-  // Normals face up-ish so moonlight lights both cards the same way.
+  g.setAttribute(
+    'position',
+    new BufferAttribute(new Float32Array([-w, 0, 0, w, 0, 0, w, 1.02, 0, -w, 1.02, 0]), 3),
+  );
+  g.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 1, 1, 0, 1]), 2));
   g.setAttribute(
     'normal',
-    new BufferAttribute(new Float32Array(Array.from({ length: 8 }, () => [0, 1, 0]).flat()), 3),
+    new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), 3),
   );
-  g.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  g.setIndex([0, 1, 2, 0, 2, 3]);
   g.computeBoundingSphere();
   return g;
 }
 
-export function impostorMaterial(texture: Texture): MeshStandardMaterial {
-  return new MeshStandardMaterial({
+/** The far trees' material: camera-facing, and lit as a rounded crown rather than a flat card. */
+export function impostorMaterial(texture: Texture): MeshLambertMaterial {
+  const material = new MeshLambertMaterial({
+    name: 'forest-far',
+    color: new Color(1 / BAKE_GAIN, 1 / BAKE_GAIN, 1 / BAKE_GAIN),
     map: texture,
-    alphaTest: 0.45,
+    alphaTest: 0.4,
     alphaToCoverage: true,
     side: DoubleSide,
-    roughness: 1,
   });
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <beginnormal_vertex>',
+        `vec2 fchTo = vec2( 0.0, 1.0 );
+        #ifdef USE_INSTANCING
+          fchTo = normalize( cameraPosition.xz - instanceMatrix[3].xz + vec2( 1e-4 ) );
+        #endif
+        vec3 fchRight = vec3( fchTo.y, 0.0, - fchTo.x );
+        vec3 objectNormal = normalize(
+          fchRight * ( uv.x - 0.5 ) * 2.2 + vec3( fchTo.x, 0.0, fchTo.y ) * 0.6
+          + vec3( 0.0, 0.25 + uv.y * 0.5, 0.0 ) );`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        'vec3 transformed = fchRight * position.x + vec3( 0.0, position.y, 0.0 );',
+      );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_begin>',
+      '#include <normal_fragment_begin>\n  normal = normalize( vNormal );',
+    );
+  };
+  material.customProgramCacheKey = () => 'fch-impostor';
+  return material;
 }
 
 /**

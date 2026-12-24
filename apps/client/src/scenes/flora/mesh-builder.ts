@@ -13,11 +13,11 @@ const MAX_V_REPEAT = 40;
  * maps) and 1 = alpha-tested cards (UVs inside a card-atlas cell). See `materials.ts`.
  */
 export class MeshBuilder {
-  private readonly pos: number[] = [];
-  private readonly col: number[] = [];
-  private readonly uvs: number[] = [];
-  private readonly solid: number[] = [];
-  private readonly cards: number[] = [];
+  protected readonly pos: number[] = [];
+  protected readonly col: number[] = [];
+  protected readonly uvs: number[] = [];
+  protected readonly solid: number[] = [];
+  protected readonly cards: number[] = [];
 
   get vertexCount(): number {
     return this.pos.length / 3;

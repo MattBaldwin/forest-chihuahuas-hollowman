@@ -15,6 +15,8 @@ import {
 import type { PbrMaps } from '../engine/lighting/campfire-maps';
 import { createDeadfallView } from './deadfall/deadfall-view';
 import { createGroundMaterial } from './flora/materials';
+import { createForestFloor } from './forest/forest-materials';
+import type { ForestMaps } from './forest/forest-maps';
 import { buildTerrainMeshData, type MeshBuffers, type TerrainMeshData } from './terrain-data';
 
 /** One terrain chunk's meshes and the distances from the camp it spans (for streaming, #31). */
@@ -72,20 +74,22 @@ export function radialSpan(box: ArrayLike<number>): { lo: number; hi: number } {
  * same data the sim collides with.
  *
  * `mesh` is the terrain's mesh data, built off the main thread by the world worker in the game
- * (#161); without it, it is built here (tests, tools).
+ * (#161); without it, it is built here (tests, tools). `floor` is the scanned forest
+ * floor (#259); without it the ground wears the procedural leaf litter.
  */
 export function createTerrainView(
   world: WorldData,
   zones: readonly ZoneDef[],
   renderer?: WebGLRenderer,
   mesh: TerrainMeshData = buildTerrainMeshData(world, zones),
+  floor?: ForestMaps,
 ): TerrainView {
   const root = new Group();
   root.name = 'terrain';
   const collidables: Object3D[] = [];
   const disposables: { dispose(): void }[] = [];
   const queries = new TerrainQueries(world);
-  const groundMat = createGroundMaterial(renderer);
+  const groundMat = floor ? createForestFloor(floor) : createGroundMaterial(renderer);
   const waterMat = new MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.12,
@@ -99,6 +103,7 @@ export function createTerrainView(
   for (const chunk of mesh.chunks) {
     const geo = geometry(chunk);
     geo.setAttribute('uv', new BufferAttribute(chunk.uv, 2));
+    if (floor) geo.setAttribute('splat', new BufferAttribute(chunk.splat, 4, true));
     const b = chunk.box;
     geo.boundingBox = new Box3(new Vector3(b[0], b[1], b[2]), new Vector3(b[3], b[4], b[5]));
     const ground = new Mesh(geo, groundMat);

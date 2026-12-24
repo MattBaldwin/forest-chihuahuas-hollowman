@@ -7,7 +7,7 @@ import {
   SERVER_TICK_HZ,
   TICK_MS,
 } from '@fch/protocol';
-import { RingMap, worldColliders } from '@fch/worldgen';
+import { createCarpet, RingMap, worldColliders } from '@fch/worldgen';
 import {
   Box3,
   Group,
@@ -71,7 +71,15 @@ import { gameContent } from '../content';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
-import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
+import {
+  createVegetationViewInSteps,
+  treeWithered,
+  type VegetationView,
+  type ViewWedge,
+} from './flora/vegetation-view';
+import { SunShafts } from './forest/sun-shafts';
+import { buildCanopyShade, type CanopyShade } from './forest/canopy-shade';
+import { acquireForestMaps, type ForestMaps, releaseForestMaps } from './forest/forest-maps';
 import { EntityDrawer } from './entity-drawer';
 import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
@@ -136,6 +144,26 @@ export function createGameScene({
   };
   let world: TerrainView | null = null;
   let vegetation: VegetationView | null = null;
+  let canopyShade: CanopyShade | null = null;
+  let shafts: SunShafts | null = null;
+  let forestMapsHeld = false;
+  // What the camera sees from above, for culling the forest's instances. Reused every frame.
+  const wedge: Required<ViewWedge> = { x: 0, z: 0, dirX: 0, dirZ: 1, half: Math.PI };
+  const facing = new Vector3();
+  const viewWedge = (): ViewWedge => {
+    const cam = camera.camera;
+    cam.getWorldDirection(facing);
+    wedge.x = cam.position.x;
+    wedge.z = cam.position.z;
+    wedge.dirX = facing.x;
+    wedge.dirZ = facing.z;
+    const v = (cam.fov * Math.PI) / 360;
+    // Tilted views reach further round at their top and bottom corners.
+    const down = Math.abs(Math.asin(Math.min(1, Math.max(-1, facing.y)))) + v;
+    wedge.half =
+      down > 1.2 ? Math.PI : Math.atan((Math.tan(v) * cam.aspect) / Math.max(0.2, Math.cos(down)));
+    return wedge;
+  };
   // Each nearby ring's bundle, terrain chunks and sites, streamed by distance (#31).
   let scenery: ZoneScenery | null = null;
   // Resource nodes, items on the ground and the interaction prompt (#34).
@@ -365,8 +393,16 @@ export function createGameScene({
         });
 
       const zoneDefs = zones();
+      forestMapsHeld = true;
+      const forestMaps: ForestMaps = await acquireForestMaps(assets);
       await step();
-      const terrain = createTerrainView(worldData, zoneDefs, renderer.three, terrainMesh);
+      const terrain = createTerrainView(
+        worldData,
+        zoneDefs,
+        renderer.three,
+        terrainMesh,
+        forestMaps,
+      );
       world = terrain;
       terrain.root.traverse((o) => {
         o.receiveShadow = true;
@@ -381,16 +417,27 @@ export function createGameScene({
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
+      const queries = terrain.queries;
+      const vitality = new Map(zoneDefs.map((z) => [z.ring, z.vegetation?.vitality ?? 0.7]));
+      const treeSpecies = content.all(TreeSpeciesType);
+      const { x: treeX, z: treeZ } = worldData.trees;
+      const withered = (i: number) =>
+        treeWithered(vitality.get(queries.ringAt(treeX[i]!, treeZ[i]!)) ?? 0, treeX[i]!, treeZ[i]!);
       impostorsLost = false; // a restore before the bakes start does not touch them
       vegetation = await createVegetationViewInSteps(
         {
           trees: worldData.trees,
           cover: worldData.cover,
-          species: content.all(TreeSpeciesType),
+          species: treeSpecies,
           groundCover: content.all(GroundCoverType),
           drawDistance: quality.drawDistance,
           renderer: renderer.three,
           shadows: quality.shadows,
+          shadowExtent: quality.moonShadowExtent,
+          maps: forestMaps,
+          withered,
+          carpet: createCarpet(queries, zoneDefs, content.all(GroundCoverType)),
+          carpetDistance: quality.undergrowthDistance,
         },
         step,
       );
@@ -413,7 +460,7 @@ export function createGameScene({
           landmarks: worldData.landmarks,
           parts: content.all(PoiPartType),
           landmarkDefs: content.all(LandmarkType),
-          material: vegetation.materials.stone,
+          material: vegetation.weathered,
         },
         parent: scene,
         prepare: (root) => {
@@ -444,6 +491,11 @@ export function createGameScene({
         zones: zoneDefs,
         ringRadius: (x, z) => rings.ringRadius(x, z),
       });
+      await step();
+      canopyShade = buildCanopyShade(worldData, queries, treeSpecies, withered);
+      atmosphere.fog.setCanopyShade(canopyShade);
+      shafts = new SunShafts(canopyShade, (x, z) => terrain.heightAt(x, z));
+      scene.add(shafts.mesh);
       // The sky shows the authoritative day/night phase (#29): as it is now, without easing.
       atmosphere.setPhase(gameStore.getState().phase, true);
       // The camp's fire sits at the centre of the rings. Its light radius is the look's tier 1
@@ -544,7 +596,7 @@ export function createGameScene({
         cameraInput.focus = start;
         camera.update(cameraInput, 0);
       }
-      vegetation.update(camera.camera.position);
+      vegetation.update(viewWedge(), true);
       // Only the ring the camera starts in (with `core`, above) must be loaded before the first
       // frame; the other rings in view are built now and their bundles download after it.
       await scenery.ready(camera.camera.position);
@@ -809,7 +861,8 @@ export function createGameScene({
         shadows.end();
       }
       world?.update(eye);
-      vegetation?.update(eye);
+      vegetation?.sway(dt);
+      vegetation?.update(viewWedge());
       scenery?.update(eye);
       gathering?.update(eye, local, input.state.look.yaw);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
@@ -835,6 +888,7 @@ export function createGameScene({
           atmosphere.catchUp((tick * TICK_MS - phaseClock.startedAtMs) / 1000);
         }
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
+        shafts?.update(atmosphere.look, camera.camera.position);
         // `?debug=gl&nopost` skips the post stack to bisect a broken frame (#191).
         if (glDebugFlags().nopost) renderer.render(scene, camera.camera);
         else atmosphere.render(dt);
@@ -904,6 +958,12 @@ export function createGameScene({
       resetInteractionState();
       vegetation?.dispose();
       vegetation = null;
+      shafts?.dispose();
+      shafts = null;
+      canopyShade?.texture.dispose();
+      canopyShade = null;
+      if (forestMapsHeld) releaseForestMaps(assets);
+      forestMapsHeld = false;
       atmosphere?.dispose();
       atmosphere = null;
       renderer.setDynamicScale(1);

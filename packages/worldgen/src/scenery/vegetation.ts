@@ -8,6 +8,7 @@ import type {
   CoverSet,
   GroundCoverSpec,
   TreeSet,
+  Thicket,
   TreeSpeciesSpec,
   ZoneSpec,
 } from '../types';
@@ -27,7 +28,7 @@ const WADER = 2;
 
 const WET = featureBit('STREAM') | featureBit('BOG');
 
-interface Footprint {
+export interface Footprint {
   x: number;
   z: number;
   radius: number;
@@ -43,10 +44,12 @@ export interface ScatterContext {
   sites: readonly Footprint[];
   /** How far beyond the playable radius to keep scattering (the rim's treeline). */
   extent: number;
+  /** Dark places, filled with their own close-grown trees instead of the zone's mix. */
+  thickets?: readonly Thicket[];
 }
 
 /** Whether `(x, z)` is inside a site's footprint (plus `pad`). */
-function inSite(sites: readonly Footprint[], x: number, z: number, pad: number): boolean {
+export function inSite(sites: readonly Footprint[], x: number, z: number, pad: number): boolean {
   for (const s of sites) {
     const dx = x - s.x;
     const dz = z - s.z;
@@ -77,7 +80,7 @@ function spacingField(
   };
 }
 
-interface Weighted<T> {
+export interface Weighted<T> {
   def: T;
   index: number;
   weight: number;
@@ -85,7 +88,7 @@ interface Weighted<T> {
 }
 
 /** Pick by zone weight × stand noise × liking for wet ground. */
-function choose<T extends { wetland: number }>(
+export function choose<T extends { wetland: number }>(
   options: readonly Weighted<T>[],
   x: number,
   z: number,
@@ -137,8 +140,8 @@ export function scatterTrees(
 ): TreeSet {
   const { q, zones } = ctx;
   const index = new Map(species.map((s, i) => [s.id, i]));
-  const mixes = zones.map((zone) =>
-    (zone.vegetation?.trees ?? [])
+  const weigh = (list: readonly { species: string; weight: number }[]) =>
+    list
       .filter((t) => index.has(t.species) && t.weight > 0)
       .map((t) => {
         const i = index.get(t.species) as number;
@@ -148,8 +151,8 @@ export function scatterTrees(
           weight: t.weight,
           stand: createNoise(`${ctx.seed}/stands/${t.species}`),
         };
-      }),
-  );
+      });
+  const mixes = zones.map((zone) => weigh(zone.vegetation?.trees ?? []));
   const field = spacingField(ctx, 'trees', (z) =>
     mixes[z.ring - 1]?.length ? (z.vegetation?.treeDensity ?? 0) : 0,
   );
@@ -165,25 +168,23 @@ export function scatterTrees(
     r: [] as number[],
   };
   const clearing = q.world.campClearingRadius + CLEARING_MARGIN;
-  for (let i = 0; i < pts.x.length; i++) {
-    const x = pts.x[i] as number;
-    const z = pts.z[i] as number;
-    if (len2(x, z) < clearing) continue;
+  const plant = (x: number, z: number, pick: Rng, own?: Weighted<TreeSpeciesSpec>[]) => {
+    if (len2(x, z) < clearing) return;
     const water = q.waterAt(x, z);
-    if (water?.deep) continue;
-    if (inSite(ctx.sites, x, z, 1)) continue;
+    if (water?.deep) return;
+    if (inSite(ctx.sites, x, z, 1)) return;
     const wet = water !== null || (q.coverageMask(x, z) & WET) !== 0;
-    const mix = mixes[q.ringAt(x, z) - 1];
-    if (!mix?.length) continue;
+    const mix = own ?? mixes[q.ringAt(x, z) - 1];
+    if (!mix?.length) return;
     const o = choose(mix, x, z, wet, water !== null, pick);
-    if (!o) continue;
+    if (!o) return;
     const t = pick.next();
     const height = o.def.height[0] + (o.def.height[1] - o.def.height[0]) * t;
     const mid = (o.def.height[0] + o.def.height[1]) / 2;
     const radius = (o.def.trunkRadius * height) / mid;
     const yaw = pick.float(0, DET_TAU);
-    if (ctx.trails.distance(x, z) < ctx.trailHalfWidth + TRAIL_MARGIN + radius) continue;
-    if (len2(x, z) < clearing + radius) continue;
+    if (ctx.trails.distance(x, z) < ctx.trailHalfWidth + TRAIL_MARGIN + radius) return;
+    if (len2(x, z) < clearing + radius) return;
     out.s.push(o.index);
     out.x.push(x);
     out.y.push(footHeight(q, x, z, radius));
@@ -191,7 +192,24 @@ export function scatterTrees(
     out.yaw.push(yaw);
     out.h.push(height);
     out.r.push(radius);
+  };
+  const thickets = ctx.thickets ?? [];
+  for (let i = 0; i < pts.x.length; i++) {
+    const x = pts.x[i] as number;
+    const z = pts.z[i] as number;
+    if (!inSite(thickets, x, z, 1)) plant(x, z, pick);
   }
+  thickets.forEach((t, i) => {
+    const spec = zones.find((z) => z.ring === t.ring)?.vegetation?.thickets;
+    if (!spec) return;
+    const r = rng.fork(`thicket-${i}`);
+    const gap = spec.spacing;
+    const inner = poissonDisc(r.fork('points'), t.radius, gap, gap, () => gap);
+    const mix = weigh(spec.trees);
+    const kind = r.fork('species');
+    for (let k = 0; k < inner.x.length; k++)
+      plant(t.x + (inner.x[k] as number), t.z + (inner.z[k] as number), kind, mix);
+  });
   return {
     species: species.map((s) => s.id),
     kinds: species.map((s) => s.kind),

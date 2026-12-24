@@ -56,8 +56,23 @@ export interface LookSettings {
     twilightColor: Rgb;
     /** Compass direction of the glow, radians from +X towards +Z (dusk west, dawn east). */
     twilightAzimuth: number;
-    /** Overcast daylight in the sky (0 = night .. 1 = day; set by the day/night phase, #29). */
+    /** Daylight in the sky (0 = night .. 1 = day; set by the day/night phase, #29). */
     daylight: number;
+  };
+  /** Clear daytime air and the forest's own light and shade (all of it fades out with `daylight`). */
+  day: {
+    /** What distance fades into, sRGB 0..1, and how bright it is. */
+    haze: Rgb;
+    hazeBrightness: number;
+    /** Metres of air at which about two thirds of a thing's colour is lost. */
+    hazeDistance: number;
+    sunColor: Rgb;
+    /** Sunlight scattered into the haze when looking towards the sun. */
+    sunGlow: number;
+    /** How dark closed canopy makes the ground under it (0..1). */
+    shade: number;
+    /** Strength of the sun shafts. */
+    shafts: number;
   };
   fire: { kelvin: number; intensity: number; radius: number; flicker: number; emberGlow: number };
   /**
@@ -102,6 +117,15 @@ export const DEFAULT_LOOK: LookSettings = {
     twilightColor: hexToRgb(PALETTE.ember),
     twilightAzimuth: Math.PI,
     daylight: 0,
+  },
+  day: {
+    haze: hexToRgb('#8fa88c'),
+    hazeBrightness: 0.75,
+    hazeDistance: 230,
+    sunColor: hexToRgb('#ffe3ae'),
+    sunGlow: 0.35,
+    shade: 0.9,
+    shafts: 0,
   },
   fire: { kelvin: COLOR_TEMPERATURES.fire, intensity: 22, radius: 9, flicker: 1, emberGlow: 6 },
   flashlight: { intensity: 2000, angleDeg: 16, range: 30, beam: 1 },

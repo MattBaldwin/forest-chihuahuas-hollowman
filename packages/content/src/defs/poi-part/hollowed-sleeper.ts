@@ -12,14 +12,14 @@ export default PoiPartType.define({
       shape: 'CYLINDER',
       size: [0.6, 1.9, 0.6],
       at: [0, 0.3, 0],
-      color: '#2c3a4a',
+      color: '#46658a',
       rotation: [1.5708, 0, 0],
     },
     {
       shape: 'SPHERE',
       size: [0.25, 0.26, 0.25],
       at: [0, 0.32, 1.05],
-      color: '#8a7a6a',
+      color: '#a89a88',
     },
     {
       shape: 'SPHERE',

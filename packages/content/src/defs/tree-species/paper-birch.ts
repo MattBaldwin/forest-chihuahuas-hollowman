@@ -15,8 +15,10 @@ export default TreeSpeciesType.define({
   },
   colors: {
     bark: '#9c9a92',
+    foliage: '#4a7029',
     leaves: '#5c4a2e',
   },
+  leafShape: 'OVATE',
   leafRetention: 0.05,
   wetland: 1.2,
   perches: [

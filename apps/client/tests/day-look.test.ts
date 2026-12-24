@@ -7,7 +7,6 @@ import { Moonlight } from '../src/engine/look/lights';
 import { cloneLook, DEFAULT_LOOK } from '../src/engine/look/look-settings';
 import { NightSky } from '../src/engine/look/night-sky';
 import {
-  DAYLIGHT_KELVIN,
   mixSkyPhase,
   phaseAmbience,
   resolveLook,
@@ -33,26 +32,49 @@ describe('the day look (#29)', () => {
     expect([...SKY_PHASES]).toEqual([...PHASES]);
   });
 
-  it('is overcast daylight: brighter than night, but still foggy, grey and moonless', () => {
+  it('is clear sunlit daylight: no fog wall, distance fades into haze, and no moon (#259)', () => {
     const day = lookAt('DAY');
     const night = lookAt('NIGHT');
     expect(day.sky.daylight).toBe(1);
     expect(night.sky.daylight).toBe(0);
-    // Pale fog, just as thick: the forest still vanishes at a distance.
-    expect(day.fog.brightness).toBeGreaterThan(night.fog.brightness * 3);
-    expect(day.fog.density).toBe(night.fog.density);
+    // Fog is a local effect by day: under a tenth of the night's. The haze lets the eye travel.
+    expect(day.fog.density).toBeLessThan(night.fog.density / 10);
+    expect(day.day.hazeDistance).toBeGreaterThan(150);
+    expect(day.day.shafts).toBeGreaterThan(0);
+    expect(night.day.shafts).toBe(0);
+    // Dread sits in the shade: closed canopy takes most of the light.
+    expect(day.day.shade).toBeGreaterThanOrEqual(0.6);
     expect(day.sky.stars).toBe(0);
     expect(day.sky.moonBrightness).toBe(0);
     expect(day.sky.twilight).toBe(0);
-    // A soft key from behind the clouds, near-neutral, and a sky fill that lifts the shadows.
+    // Sunlight, and a sky fill that lifts the shadows.
     expect(day.moon.intensity).toBeGreaterThan(night.moon.intensity);
-    expect(day.moon.kelvin).toBe(DAYLIGHT_KELVIN);
     expect(day.moon.skyIntensity).toBeGreaterThan(night.moon.skyIntensity);
     // The night stays exactly as signed off.
+    expect(night.fog.density).toBe(camp().fogDensity);
+    expect(night.post.grade).toEqual(DEFAULT_LOOK.post.grade);
     expect(night.moon.kelvin).toBe(DEFAULT_LOOK.moon.kelvin);
     expect(night.moon.skyIntensity).toBe(DEFAULT_LOOK.moon.skyIntensity);
     expect(night.moon.cloudShade).toBe(DEFAULT_LOOK.moon.cloudShade);
     expect(night.sky.moonBrightness).toBe(DEFAULT_LOOK.sky.moonBrightness);
+  });
+
+  it('drains the colour and the sun from the outer rings (bible → Forest composition)', () => {
+    const zones = gameContent()
+      .all(ZoneType)
+      .sort((a, b) => a.ring - b.ring);
+    const at = (r: number) =>
+      resolveLook(
+        DEFAULT_LOOK,
+        new ZoneAir(zones).at(r),
+        SKY_PHASE_LOOKS.DAY,
+        cloneLook(DEFAULT_LOOK),
+      );
+    const lush = at(100);
+    const dead = at(835);
+    expect(dead.post.grade.saturation).toBeLessThan(lush.post.grade.saturation * 0.6);
+    expect(dead.moon.intensity).toBeLessThan(lush.moon.intensity);
+    expect(dead.sky.cloudCover).toBeGreaterThan(lush.sky.cloudCover);
   });
 
   it('eases from day into dusk, picking up dusk’s glow on the way', () => {
@@ -64,7 +86,7 @@ describe('the day look (#29)', () => {
     expect(back).toEqual(SKY_PHASE_LOOKS.DAY);
   });
 
-  it('lifts the sky to an overcast deck that stays under the bloom threshold', () => {
+  it('lifts the sky to daylight that stays under the bloom threshold', () => {
     const sky = new NightSky(100);
     const uniforms = (sky.mesh.material as ShaderMaterial).uniforms;
     const zenith = () => (uniforms.uZenith!.value as Color).clone();
@@ -81,7 +103,7 @@ describe('the day look (#29)', () => {
     expect(uniforms.uStars!.value).toBe(0);
   });
 
-  it('turns the key light to daylight and the sky term to grey over leaf litter', () => {
+  it('turns the key light to sunlight and the sky term to blue over green', () => {
     const moon = new Moonlight(256, false);
     moon.update(lookAt('NIGHT'));
     const nightSky = moon.sky.color.clone();

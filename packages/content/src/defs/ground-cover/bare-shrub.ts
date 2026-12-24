@@ -7,6 +7,6 @@ export default GroundCoverType.define({
   class: 'FOLIAGE',
   form: 'SHRUB',
   size: [0.8, 1.8],
-  color: '#2a221c',
+  color: '#5a5148',
   wetland: 1,
 });

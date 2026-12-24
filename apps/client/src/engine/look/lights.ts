@@ -9,10 +9,12 @@ function kelvinColor(kelvin: number, target = new Color()): Color {
 }
 
 const SKY_NIGHT = new Color(PALETTE.moonlight);
-const SKY_DAY = new Color(PALETTE.fog);
+/** Open sky seen through leaves. */
+const SKY_DAY = new Color('#c3d3cc');
+const SUN = new Color();
 const GROUND_NIGHT = new Color(PALETTE.night);
-/** Wet leaf litter: a dark, desaturated brown. */
-const GROUND_DAY = new Color('#3a332b');
+/** Sunlight bounced off moss and leaves. */
+const GROUND_DAY = new Color('#5c5a34');
 
 /**
  * Cold moonlight: a directional key at ~8000 K from the moon's direction plus a faint
@@ -49,10 +51,14 @@ export class Moonlight {
 
   /** `moonCover` (0..1) is how much cloud is over the moon right now. */
   update(look: LookSettings, moonCover = 0): void {
-    kelvinColor(look.moon.kelvin, this.key.color);
-    this.key.intensity = look.moon.intensity * (1 - look.moon.cloudShade * moonCover);
-    // By day the sky term is the overcast deck over damp leaf litter, not moonlight over black.
     const d = Math.min(Math.max(look.sky.daylight, 0), 1);
+    const { sunColor } = look.day;
+    kelvinColor(look.moon.kelvin, this.key.color).lerp(
+      SUN.setRGB(sunColor.r, sunColor.g, sunColor.b, SRGBColorSpace),
+      d,
+    );
+    this.key.intensity = look.moon.intensity * (1 - look.moon.cloudShade * moonCover);
+    // By day the sky term is blue sky over a green floor, not moonlight over black.
     this.sky.color.copy(SKY_NIGHT).lerp(SKY_DAY, d);
     this.sky.groundColor.copy(GROUND_NIGHT).lerp(GROUND_DAY, d);
     this.sky.intensity = look.moon.skyIntensity;

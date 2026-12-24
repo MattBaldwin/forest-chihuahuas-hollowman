@@ -1,5 +1,6 @@
 import { playerRigAssets } from '../characters/rig-loader';
 import { CAMPFIRE_TEXTURE_ASSETS } from '../engine/lighting/campfire-maps';
+import { FOREST_TEXTURE_ASSETS } from './forest/forest-maps';
 
 export const LANTERN = 'models/lantern';
 
@@ -11,5 +12,6 @@ export const LANTERN = 'models/lantern';
 export const GAME_SCENE_ASSETS: readonly string[] = [
   LANTERN,
   ...CAMPFIRE_TEXTURE_ASSETS,
+  ...FOREST_TEXTURE_ASSETS,
   ...playerRigAssets(),
 ];

@@ -11,13 +11,13 @@ export default PoiPartType.define({
       shape: 'SPHERE',
       size: [0.22, 0.26, 0.18],
       at: [0, 0.13, 0],
-      color: '#6e6152',
+      color: '#86705a',
     },
     {
       shape: 'SPHERE',
       size: [0.16, 0.16, 0.15],
       at: [0, 0.33, 0],
-      color: '#6e6152',
+      color: '#86705a',
     },
   ],
   hooks: [
