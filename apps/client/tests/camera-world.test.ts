@@ -171,6 +171,37 @@ describe('the camera world (#277)', () => {
     );
   });
 
+  it('does not take a solid it is under, or a trunk, for ground (no jump over the head)', () => {
+    // Looking up, the camera sits low behind the player (y 0.25, z 2.47); the ground ray starts
+    // above it at pivot height. Something over the camera there, clear of the boom:
+    const low = { ...base, pitch: 0.5 };
+    const settle = (data: StaticWorldData) => {
+      const t = cameraOn(data);
+      let y = 0;
+      for (let i = 0; i < 200; i++) y = t.cam.update(low, 1 / 60).y;
+      t.dispose();
+      return y;
+    };
+    const open = settle(FLAT_GROUND);
+    expect(open).toBeLessThan(0.5);
+    // A rock overhanging the camera (the ray starts inside it).
+    const overhang = {
+      ...FLAT_GROUND,
+      primitives: [
+        {
+          shape: { type: 'BOX' as const, halfExtents: { x: 0.3, y: 0.3, z: 0.3 } },
+          position: { x: 0.6, y: 1.8, z: 2.6 },
+        },
+      ],
+    };
+    expect(settle(overhang)).toBeCloseTo(open, 3);
+    // A trunk through that spot: the camera world never sees it, so the ray does not lift the
+    // camera; the camera only eases in front of the trunk (looking up, a shorter boom is a little
+    // higher). Before #277 a camera pushed into a trunk's collider started the ray inside it.
+    const trunked = { ...FLAT_GROUND, primitives: [trunk(0.6, 2.47, 0.3)] };
+    expect(settle(trunked)).toBeLessThan(1);
+  });
+
   it('holds everything the predictor collides with but the trunks (tripwire for runtime colliders)', () => {
     const world = worldForSeed('client-terrain');
     const data = worldColliders(world);
@@ -224,7 +255,8 @@ describe('the camera world (#277)', () => {
     console.info(
       `[camera-world] 10 build/dispose cycles: wasm/array buffers +${(grown / 1e6).toFixed(2)} MB`,
     );
-    expect(grown).toBeLessThan(2e6);
+    // A leak is about 1 MB a cycle (9.6 MB for ten with `dispose` skipped); the rest is noise.
+    expect(grown).toBeLessThan(4e6);
   });
 
   it('builds in a few ms and queries within the camera budget', () => {

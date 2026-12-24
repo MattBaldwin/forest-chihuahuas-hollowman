@@ -16,7 +16,9 @@ import { Vector3 } from 'three';
  * camera (`nearRadius`) and as wide as the body at the player (`farRadius`). Fragments inside it
  * are discarded; across its rim (the outer `rim` fraction of the radius) they are dithered out
  * with an ordered 4×4 pattern, so the edge is soft without blending. Nothing within `margin`
- * metres of the player along the segment is cut (what stands beside or behind them stays), and
+ * metres of the player along the segment is cut (what stands beside or behind them stays), nor more
+ * than `marginFraction` of the segment (#277: with the camera close in, a fixed 0.6 m left a trunk
+ * slab uncut across the face and chest), and
  * nothing lower than `floor` metres above the player's feet (ground cover, logs and the ground
  * never get holes). `occlusionCut` is the same test in TypeScript, for tests.
  */
@@ -28,6 +30,8 @@ export interface OccluderFadeParams {
   rim: number;
   /** Metres before the player (along the camera's line) where cutting stops. */
   margin: number;
+  /** At most this fraction of the camera-to-chest segment is left uncut (a close camera). */
+  marginFraction: number;
   /** Metres above the player's feet below which nothing is cut. */
   floor: number;
 }
@@ -38,6 +42,7 @@ export const OCCLUDER_FADE: OccluderFadeParams = {
   farRadius: 0.85,
   rim: 0.3,
   margin: 0.6,
+  marginFraction: 0.25,
   floor: 0.45,
 };
 
@@ -66,7 +71,7 @@ export function occlusionCut(
     1,
     Math.max(0, ((p.x - cam.x) * abx + (p.y - cam.y) * aby + (p.z - cam.z) * abz) / len2),
   );
-  if (t > 1 - params.margin / Math.sqrt(len2)) return 0;
+  if (t > 1 - Math.min(params.margin / Math.sqrt(len2), params.marginFraction)) return 0;
   const d = Math.hypot(p.x - (cam.x + abx * t), p.y - (cam.y + aby * t), p.z - (cam.z + abz * t));
   const r = params.nearRadius + (params.farRadius - params.nearRadius) * t;
   return 1 - smooth(r * (1 - params.rim), r, d);
@@ -87,6 +92,7 @@ export class OccluderFade {
     ocFarRadius: { value: OCCLUDER_FADE.farRadius },
     ocRim: { value: OCCLUDER_FADE.rim },
     ocMargin: { value: OCCLUDER_FADE.margin },
+    ocMarginFraction: { value: OCCLUDER_FADE.marginFraction },
     ocFloor: { value: OCCLUDER_FADE.floor },
   };
   private readonly patched = new WeakSet<Material>();
@@ -176,6 +182,7 @@ uniform float ocNearRadius;
 uniform float ocFarRadius;
 uniform float ocRim;
 uniform float ocMargin;
+uniform float ocMarginFraction;
 uniform float ocFloor;
 float ocBayer4( vec2 p ) {
   vec2 q = mod( floor( p ), 4.0 );
@@ -195,7 +202,7 @@ const OC_FRAGMENT = /* glsl */ `#include <clipping_planes_fragment>
     vec3 ocAB = ocTarget - ocCam;
     float ocLen2 = max( dot( ocAB, ocAB ), 1e-4 );
     float ocT = clamp( dot( vOcWorld - ocCam, ocAB ) / ocLen2, 0.0, 1.0 );
-    if ( ocT <= 1.0 - ocMargin * inversesqrt( ocLen2 ) ) {
+    if ( ocT <= 1.0 - min( ocMargin * inversesqrt( ocLen2 ), ocMarginFraction ) ) {
       float ocD = length( vOcWorld - ( ocCam + ocAB * ocT ) );
       float ocR = mix( ocNearRadius, ocFarRadius, ocT );
       float ocCut = 1.0 - smoothstep( ocR * ( 1.0 - ocRim ), ocR, ocD );

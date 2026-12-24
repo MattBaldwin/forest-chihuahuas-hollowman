@@ -329,8 +329,12 @@ export class ThirdPersonCamera {
     const pz = input.focus.z;
     // The boom orbits the pivot at the look plus `viewPitch`; the camera looks along the look
     // plus `aimTilt` (the same on the landscape rig, where both are 0).
-    const aim = clamp(input.pitch + c.aimTilt, -MAX_PITCH, MAX_PITCH);
     const pitch = clamp(input.pitch + c.viewPitch, -MAX_PITCH, MAX_PITCH);
+    // The same number when the two tilts match (the landscape rig): reused rather than computed
+    // again, because a second double handed to the camera's rotation was boxed on the heap every
+    // frame (about 16 B a frame since #273; measured in #277). The upright rig still pays it.
+    const aim =
+      c.aimTilt === c.viewPitch ? pitch : clamp(input.pitch + c.aimTilt, -MAX_PITCH, MAX_PITCH);
     const sinYaw = Math.sin(input.yaw);
     const cosYaw = Math.cos(input.yaw);
     const cosPitch = Math.cos(pitch);
@@ -435,7 +439,15 @@ export class ThirdPersonCamera {
       const topY = Math.max(pos.y, py);
       const reach = topY - pos.y + c.groundClearance;
       const down = collider.castRay(pos.x, topY, pos.z, 0, -1, 0, reach);
-      if (down !== null) pos.y = Math.max(pos.y, topY - down + c.groundClearance);
+      if (down !== null && down > 1e-4) {
+        pos.y = Math.max(pos.y, topY - down + c.groundClearance);
+      } else if (down !== null) {
+        // The ray starts inside a solid (a rock or a log leaning over the camera): that is not
+        // ground, and taking it as ground lifted the camera to pivot height over the player's
+        // head (#277). Look down from the camera itself instead.
+        const near = collider.castRay(pos.x, pos.y, pos.z, 0, -1, 0, c.groundClearance);
+        if (near !== null && near > 1e-4) pos.y = Math.max(pos.y, pos.y - near + c.groundClearance);
+      }
     }
 
     this.camera.position.set(pos.x, pos.y, pos.z);

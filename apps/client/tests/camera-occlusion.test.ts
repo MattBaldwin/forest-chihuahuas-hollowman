@@ -11,7 +11,12 @@ import {
 import { describe, expect, it } from 'vitest';
 import type { CameraCollider } from '../src/camera/camera-collider';
 import { DEFAULT_CAMERA, ThirdPersonCamera } from '../src/camera/third-person-camera';
-import { OCCLUDER_FADE, OccluderFade, occlusionCut } from '../src/engine/look/occluder-fade';
+import {
+  OCCLUDER_FADE,
+  OCCLUDER_TARGET_HEIGHT,
+  OccluderFade,
+  occlusionCut,
+} from '../src/engine/look/occluder-fade';
 
 /**
  * #254, owner-view shots 04 and 05: the camera never enters the player, and scenery between the
@@ -154,6 +159,48 @@ describe('scenery between the camera and the player is cut away (#254, owner-vie
     expect(occlusionCut({ x: 0.2, y: OCCLUDER_FADE.floor * 0.8, z: 2 }, eye, feet)).toBe(0);
     // On the line, halfway: cut.
     expect(occlusionCut({ x: 0.15, y: 2.1, z: 2.3 }, eye, feet)).toBe(1);
+  });
+});
+
+describe('the occluder fade with the camera close in (#277)', () => {
+  // The #257 lane's pose: the boom held short, a trunk between the camera and the player. A fixed
+  // 0.6 m uncut margin left a straight-edged slab of bark over the face and chest.
+  for (const boom of [0.6, 0.9, 1.2, 1.5]) {
+    it(`cuts a trunk between them over the face and chest at a ${boom} m boom`, () => {
+      const feet = { x: 0, y: 0, z: 0 };
+      const chest = new Vector3(0, OCCLUDER_TARGET_HEIGHT, 0);
+      // Behind and a little above the chest, as the rig puts it.
+      const eye = chest.clone().add(new Vector3(0.15, 0.35, 1).normalize().multiplyScalar(boom));
+      // Its near side 55% of the way to the chest (a slim trunk or post when the boom is short),
+      // where the old fixed margin left it uncut at every one of these lengths.
+      const r = Math.min(0.29, 0.15 * boom);
+      const trunk = new Mesh(new CylinderGeometry(r, r, 8, 24), new MeshBasicMaterial());
+      const mid = eye.clone().lerp(chest, 0.55 + r / boom);
+      trunk.position.set(mid.x, 4, mid.z);
+      trunk.updateMatrixWorld();
+      const ray = new Raycaster();
+      let blocked = 0;
+      let seen = 0;
+      for (const y of [1.0, 1.15, 1.3, 1.45])
+        for (const x of [-0.08, 0, 0.08]) {
+          const target = new Vector3(x, y, 0);
+          const dir = target.clone().sub(eye);
+          ray.set(eye, dir.clone().normalize());
+          ray.far = dir.length();
+          const hits = ray.intersectObject(trunk);
+          if (hits.length === 0) continue;
+          blocked++;
+          if (hits.every((h) => occlusionCut(h.point, eye, feet) >= 0.999)) seen++;
+        }
+      expect(blocked).toBeGreaterThan(0);
+      expect(seen).toBe(blocked);
+    });
+  }
+
+  it('keeps the 0.6 m margin at the default boom', () => {
+    const feet = { x: 0, y: 0, z: 0 };
+    const eye = { x: 0.3, y: 3.2, z: 4.6 };
+    expect(occlusionCut({ x: 0, y: 1.1, z: OCCLUDER_FADE.margin * 0.9 }, eye, feet)).toBe(0);
   });
 });
 

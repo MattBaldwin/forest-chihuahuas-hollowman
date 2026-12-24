@@ -70,6 +70,19 @@ walls still block the camera.
   collides with trunks, as on `main`), and in 0.05% on #270's forest through a local merge
   (2.27% with trunks). The test asserts under 0.3%.
 
+## Two related fixes (found by the #257 lane)
+
+- **The see-through window at a short boom.** The fade left the last 0.6 m before the player
+  uncut, whatever the boom length. With the camera 0.6 m to 1.2 m from the chest, that kept a
+  straight-edged slab of a trunk over the face and chest. The uncut part is now at most a quarter
+  of the camera-to-chest segment (`marginFraction`), so the default boom keeps its 0.6 m. A test
+  at 0.6 m, 0.9 m, 1.2 m and 1.5 m fails with the old rule at the first three.
+- **The ground ray from inside a solid.** The camera keeps clear of the ground with a ray cast
+  down from pivot height. When that ray started inside a collider, Rapier reported a hit at 0 and
+  the camera jumped to pivot height over the player's head (1.8 m in the test). The camera world no
+  longer holds trunks, and a hit at 0 is now ignored in favour of a short ray from the camera
+  itself.
+
 ## Consequences
 
 - The camera can stand inside a slim post or trunk for a moment while it eases out. The fade
