@@ -35,120 +35,118 @@ export function MainMenu() {
 
   return (
     <div className={styles.root} data-testid="main-menu">
-      <header className={styles.header}>
-        <p className={styles.kicker}>Forest Chihuahuas</p>
-        <h1 className={styles.title}>Hollowman</h1>
-      </header>
-      {notice && (
-        <div className={styles.notice} role="alert" data-testid="menu-notice">
-          <span>{notice}</span>
-          <button className="btn" onClick={() => setNotice(null)} aria-label="Dismiss">
-            OK
-          </button>
-        </div>
-      )}
-      {showSoftwareNotice && (
-        <div className={styles.softwareNotice} role="status" data-testid="software-notice">
-          <p className={styles.softwareText}>
-            No GPU acceleration on this device, so graphics start on Low.{' '}
+      <div className={styles.content}>
+        <header className={styles.header}>
+          <p className={styles.kicker}>Forest Chihuahuas</p>
+          <h1 className={styles.title}>Hollowman</h1>
+        </header>
+        {notice && (
+          <div className={styles.notice} role="alert" data-testid="menu-notice">
+            <span>{notice}</span>
+            <button className="btn" onClick={() => setNotice(null)} aria-label="Dismiss">
+              OK
+            </button>
+          </div>
+        )}
+        {showSoftwareNotice && (
+          <div className={styles.softwareNotice} role="status" data-testid="software-notice">
+            <p className={styles.softwareText}>
+              No GPU acceleration on this device, so graphics start on Low.{' '}
+              <button
+                type="button"
+                className={styles.inlineLink}
+                data-testid="software-notice-settings"
+                onClick={() => {
+                  setPanel('SETTINGS');
+                  setFocusQuality(true);
+                }}
+              >
+                Graphics settings
+              </button>
+            </p>
             <button
               type="button"
-              className={styles.inlineLink}
-              data-testid="software-notice-settings"
-              onClick={() => {
-                setPanel('SETTINGS');
-                setFocusQuality(true);
-              }}
+              className={styles.dismiss}
+              data-testid="software-notice-dismiss"
+              aria-label="Close the GPU notice"
+              onClick={() => updateSettings({ softwareNoticeDismissed: true })}
             >
-              Graphics settings
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                <path
+                  d="M4 4l8 8M12 4l-8 8"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
             </button>
-          </p>
-          <button
-            type="button"
-            className={styles.dismiss}
-            data-testid="software-notice-dismiss"
-            aria-label="Close the GPU notice"
-            onClick={() => updateSettings({ softwareNoticeDismissed: true })}
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-              <path
-                d="M4 4l8 8M12 4l-8 8"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-        </div>
-      )}
-      <nav className={styles.nav} aria-label="Main menu">
-        <label className={styles.name}>
-          <span className={styles.label}>Your name</span>
-          <input
-            className="input"
-            data-testid="display-name"
-            value={settings.displayName}
-            maxLength={MAX_DISPLAY_NAME_LENGTH}
-            placeholder="Survivor"
-            autoComplete="nickname"
-            spellCheck={false}
-            onChange={(e) => updateSettings({ displayName: e.target.value })}
-          />
-        </label>
-        <button
-          className="btn"
-          data-testid="menu-character"
-          onClick={() => goTo('BUILDER', { returnTo: 'MENU' })}
-        >
-          Character
-          {lookName && <span className={styles.subtle}> · {lookName}</span>}
-        </button>
-        <button
-          className="btn"
-          data-testid="menu-single-player"
-          onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER', ...profileParams(settings) })}
-        >
-          Single Player
-        </button>
-        <button
-          className="btn"
-          data-testid="menu-host"
-          onClick={() =>
-            online ? goTo('LOBBY', profileParams(settings)) : setNotice(MULTIPLAYER_UNAVAILABLE)
-          }
-        >
-          Host Game
-        </button>
-        <button
-          className="btn"
-          data-testid="menu-join"
-          aria-expanded={panel === 'JOIN'}
-          onClick={() =>
-            online
-              ? setPanel(panel === 'JOIN' ? 'NONE' : 'JOIN')
-              : setNotice(MULTIPLAYER_UNAVAILABLE)
-          }
-        >
-          Join Game
-        </button>
-        {panel === 'JOIN' && <JoinPanel />}
-        <button
-          className="btn"
-          data-testid="menu-settings"
-          aria-expanded={panel === 'SETTINGS'}
-          onClick={() => setPanel(panel === 'SETTINGS' ? 'NONE' : 'SETTINGS')}
-        >
-          Settings
-        </button>
-        {panel === 'SETTINGS' && (
-          <SettingsPanel focusQuality={focusQuality} onFocused={() => setFocusQuality(false)} />
+          </div>
         )}
-      </nav>
-      <p
-        className={panel === 'NONE' ? styles.warning : `${styles.warning} ${styles.warningInFlow}`}
-      >
-        STAY IN THE LIGHT.
-      </p>
+        <nav className={styles.nav} aria-label="Main menu">
+          <label className={styles.name}>
+            <span className={`${styles.label} ${styles.nameLabel}`}>Your name</span>
+            <input
+              className="input"
+              data-testid="display-name"
+              value={settings.displayName}
+              maxLength={MAX_DISPLAY_NAME_LENGTH}
+              placeholder="Survivor"
+              autoComplete="nickname"
+              spellCheck={false}
+              onChange={(e) => updateSettings({ displayName: e.target.value })}
+            />
+          </label>
+          <button
+            className="btn"
+            data-testid="menu-character"
+            onClick={() => goTo('BUILDER', { returnTo: 'MENU' })}
+          >
+            Character
+            {lookName && <span className={styles.subtle}> · {lookName}</span>}
+          </button>
+          <button
+            className="btn"
+            data-testid="menu-single-player"
+            onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER', ...profileParams(settings) })}
+          >
+            Single Player
+          </button>
+          <button
+            className={`btn ${styles.pair}`}
+            data-testid="menu-host"
+            onClick={() =>
+              online ? goTo('LOBBY', profileParams(settings)) : setNotice(MULTIPLAYER_UNAVAILABLE)
+            }
+          >
+            Host Game
+          </button>
+          <button
+            className={`btn ${styles.pair}`}
+            data-testid="menu-join"
+            aria-expanded={panel === 'JOIN'}
+            onClick={() =>
+              online
+                ? setPanel(panel === 'JOIN' ? 'NONE' : 'JOIN')
+                : setNotice(MULTIPLAYER_UNAVAILABLE)
+            }
+          >
+            Join Game
+          </button>
+          {panel === 'JOIN' && <JoinPanel />}
+          <button
+            className="btn"
+            data-testid="menu-settings"
+            aria-expanded={panel === 'SETTINGS'}
+            onClick={() => setPanel(panel === 'SETTINGS' ? 'NONE' : 'SETTINGS')}
+          >
+            Settings
+          </button>
+          {panel === 'SETTINGS' && (
+            <SettingsPanel focusQuality={focusQuality} onFocused={() => setFocusQuality(false)} />
+          )}
+        </nav>
+      </div>
+      <p className={styles.warning}>STAY IN THE LIGHT.</p>
     </div>
   );
 }
