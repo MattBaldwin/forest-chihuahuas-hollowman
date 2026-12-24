@@ -2,8 +2,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Document } from '@gltf-transform/core';
 import { PIECES } from '../src/compose-players';
+import { BODY_SHAPES } from '../src/body-shapes';
+import { garment, lowest, radiusAt, sliceAt } from '../src/garment-fit';
 import { createIO } from '../src/optimize';
-import { HEAD_MOUNT } from '../src/player-bodies';
+import { HEAD_MOUNT, invertAffine } from '../src/player-bodies';
 
 const models = fileURLToPath(
   new URL('../../../apps/client/public/assets/core/models/', import.meta.url),
@@ -112,6 +114,34 @@ describe('shipped player bodies', () => {
       // Scalp hair within its own budget (issue #151 review).
       expect(hair).toBeLessThanOrEqual(3_200);
       expect(body + hair + facial + scalp).toBeLessThanOrEqual(14_000);
+    });
+  }
+
+  for (const [name, shape] of Object.entries(BODY_SHAPES)) {
+    it(`${name}.glb: the trousers end inside the shirt, all the way round (#260)`, async () => {
+      const doc = await (await createIO()).read(`${models}${name}.glb`);
+      const [top, bottom] = [
+        garment(doc, 'Top', invertAffine),
+        garment(doc, 'Bottom', invertAffine),
+      ];
+      const hem = lowest(top);
+      const shirt = sliceAt(top, hem + 0.02);
+      const waist = sliceAt(bottom, hem + 0.01);
+      expect(Math.max(...bottom.points.map((p) => p[1]))).toBeGreaterThan(hem + 0.015);
+      for (let a = 0; a < 360; a += 10) {
+        const [x, z] = [Math.cos((a * Math.PI) / 180), Math.sin((a * Math.PI) / 180)];
+        const inner = radiusAt(waist, shape.depthAxis, x, z);
+        const outer = radiusAt(shirt, shape.depthAxis, x, z);
+        expect(outer - inner, `${a} degrees`).toBeGreaterThan(0.004);
+      }
+    });
+
+    it(`${name}.glb: no stray triangle on the trousers is shaded facing the sky (#260)`, async () => {
+      const doc = await (await createIO()).read(`${models}${name}.glb`);
+      const g = garment(doc, 'Bottom', invertAffine);
+      const crown = Math.max(...g.points.map((p) => p[1]));
+      const ledges = g.points.filter((p, i) => p[1] < crown * 0.7 && g.up[i]! > 0.8);
+      expect(ledges).toEqual([]);
     });
   }
 });

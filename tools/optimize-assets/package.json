@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "compose-players": "tsx src/compose-players.ts",
+    "proportion-players": "tsx src/proportion-players.ts",
     "fetch-sources": "tsx src/fetch-sources.ts",
     "check": "tsx src/check-assets.ts",
     "character-textures": "tsx src/character-textures.ts",

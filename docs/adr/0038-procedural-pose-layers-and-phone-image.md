@@ -51,7 +51,7 @@ Root causes, measured on the real GLBs in Node (`tests/fixtures/real-rig.ts`) an
    read once as a star-shaped profile round its axis bone. Each frame, an upper arm swings out
    sideways until its forearm, hand and thumb are clear of every profile. The clips also carry
    the arms slightly out (`ARMS_CLEAR`) and forward in the gaits.
-4. **Proportions are rig data** (`proportions.ts`, `CharacterRig.proportions`), applied once to
+4. **Proportions are rig data** (superseded by ADR 0059: `proportions.ts`, `CharacterRig.proportions`), applied once to
    the loaded skeleton before retargeting:
    - a larger head, a shorter neck and torso, a longer upper arm and smaller hands;
    - height kept by the rig scale.

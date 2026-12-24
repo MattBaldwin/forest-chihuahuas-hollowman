@@ -24,6 +24,7 @@ The list grows with `owner-feedback-log.md`.
 - [ ] Held items: shoulder–elbow–wrist form a natural bend; no kinked or twisted wrists; the hand closes on the item.
 - [ ] Face reads (eyes, brow, nose, mouth); hair has a silhouette and strand breakup, not bands.
 - [ ] Garments read as cloth, separate from the skin; shoes read as shoes.
+- [ ] A companion's flashlight at 1–8 m doesn't turn clothes white; no pale lines at the waist, hems, knees or leg edges.
 - [ ] No clipping in idle, walk, run, crouch or with the flashlight, front, side and back.
 
 ## Motion

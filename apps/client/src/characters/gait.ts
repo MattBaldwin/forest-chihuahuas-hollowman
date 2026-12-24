@@ -27,7 +27,19 @@ import { aimBone, solveTwoBone } from './ik';
 /** Which way a cycle travels, relative to the body's facing. */
 export type GaitDirection = 'FORWARD' | 'BACKWARD' | 'LEFT' | 'RIGHT';
 
-/** The numbers one gait cycle is built from (angles in radians, lengths in metres). */
+/**
+ * The leg length (hip joint to ankle, metres) the gaits' lengths are written for. Each body
+ * scales them by its own measured leg (`fitToLeg`), so a stride keeps its shape on any skeleton.
+ */
+export const REFERENCE_LEG = 0.9;
+
+/** Knee bend a body stands with, on average, when the gaits measure their hip height (radians). */
+const STANDING_KNEE = 0.14;
+
+/**
+ * The numbers one gait cycle is built from (angles in radians, lengths in metres on a leg of
+ * `REFERENCE_LEG`).
+ */
 export interface GaitSpec {
   /** Clip name. */
   readonly name: string;
@@ -101,9 +113,9 @@ export const GAITS = {
     name: 'GaitWalk',
     direction: 'FORWARD',
     speed: 1.5,
-    cadence: 112,
-    duty: 0.62,
-    plantCentre: -0.1,
+    cadence: 118,
+    duty: 0.59,
+    plantCentre: -0.08,
     stanceWidth: 0.1,
     pelvisDrop: 0.0,
     bob: 0.012,
@@ -113,16 +125,16 @@ export const GAITS = {
     chestYaw: 0.07,
     lean: 0.05,
     heelStrike: 0.3,
-    toeOff: 0.42,
+    toeOff: 0.74,
     flatAt: 0.18,
-    heelOffAt: 0.55,
+    heelOffAt: 0.5,
     swingLift: 0.09,
     heelKick: 0.1,
     armSwing: 0.3,
     armCarry: -0.02,
     elbow: 0.2,
     elbowSwing: 0.25,
-    armSpread: 0.17,
+    armSpread: 0.02,
     armCross: 0.02,
     fingerCurl: 0.25,
     toeOut: 0.09,
@@ -136,7 +148,7 @@ export const GAITS = {
     duty: 0.34,
     plantCentre: -0.17,
     stanceWidth: 0.075,
-    pelvisDrop: 0.015,
+    pelvisDrop: 0.03,
     bob: 0.016,
     sway: 0.01,
     pelvisYaw: 0.13,
@@ -155,7 +167,7 @@ export const GAITS = {
     armCarry: -0.1,
     elbow: 1.55,
     elbowSwing: 0.3,
-    armSpread: 0.2,
+    armSpread: 0.07,
     armCross: 0.16,
     fingerCurl: 1.45,
     toeOut: 0.06,
@@ -169,8 +181,8 @@ export const GAITS = {
     duty: 0.24,
     plantCentre: -0.2,
     stanceWidth: 0.065,
-    pelvisDrop: 0.01,
-    bob: 0.025,
+    pelvisDrop: 0.05,
+    bob: 0.012,
     sway: 0.006,
     pelvisYaw: 0.17,
     pelvisRoll: 0.06,
@@ -188,7 +200,7 @@ export const GAITS = {
     armCarry: -0.12,
     elbow: 1.55,
     elbowSwing: 0.35,
-    armSpread: 0.2,
+    armSpread: 0.08,
     armCross: 0.2,
     fingerCurl: 1.5,
     toeOut: 0.05,
@@ -219,7 +231,7 @@ export const GAITS = {
     armCarry: 0.1,
     elbow: 0.5,
     elbowSwing: 0.05,
-    armSpread: 0.2,
+    armSpread: 0.13,
     armCross: 0,
     fingerCurl: 0.5,
     toeOut: 0.12,
@@ -250,7 +262,7 @@ export const GAITS = {
     armCarry: 0.1,
     elbow: 0.5,
     elbowSwing: 0.05,
-    armSpread: 0.2,
+    armSpread: 0.13,
     armCross: 0,
     fingerCurl: 0.5,
     toeOut: 0.12,
@@ -282,7 +294,7 @@ export const GAITS = {
     armCarry: 0.12,
     elbow: 0.55,
     elbowSwing: 0.12,
-    armSpread: 0.19,
+    armSpread: 0.12,
     armCross: 0,
     fingerCurl: 0.5,
     toeOut: 0.08,
@@ -291,6 +303,81 @@ export const GAITS = {
 } as const satisfies Record<string, GaitSpec>;
 
 export type GaitName = keyof typeof GAITS;
+
+/** `spec` with its lengths scaled from `REFERENCE_LEG` to a leg `leg` metres long. */
+export function fitToLeg(spec: GaitSpec, leg: number): GaitSpec {
+  const k = leg / REFERENCE_LEG;
+  return {
+    ...spec,
+    plantCentre: spec.plantCentre * k,
+    pelvisDrop: spec.pelvisDrop * k,
+    bob: spec.bob * k,
+    swingLift: spec.swingLift * k,
+  };
+}
+
+/**
+ * Standing at ease (#257): the weight on one leg, the other a little ahead with its knee softer,
+ * breathing slowly. Angles in radians, lengths in metres on a leg of `REFERENCE_LEG`.
+ */
+export interface StanceSpec {
+  /** Clip name. */
+  readonly name: string;
+  /** Loop length (seconds), and the whole breaths taken in it. The weight sways once per loop. */
+  readonly seconds: number;
+  readonly breaths: number;
+  /** The leg that carries the weight. */
+  readonly weightOn: 'LEFT' | 'RIGHT';
+  /** The weight-bearing knee's bend; the other leg's follows from where its foot stands. */
+  readonly knee: number;
+  /** Hips over the weight-bearing foot, and how far they sway about that. */
+  readonly shift: number;
+  readonly sway: number;
+  /** The hip joints ahead of the ankles. */
+  readonly ahead: number;
+  /** Pelvis: up on the weight-bearing side. The chest tilts back the other way by `counter`. */
+  readonly pelvisRoll: number;
+  readonly counter: number;
+  /** Feet from the midline; the resting foot stands `step` ahead of the other. */
+  readonly stanceWidth: number;
+  readonly step: number;
+  /** Feet turned out: the weight-bearing one, the resting one. */
+  readonly toeOut: readonly [number, number];
+  /** Breath: how far the chest tips back and the shoulders rise, at its fullest. */
+  readonly chestBreath: number;
+  readonly shoulderBreath: number;
+  /** Shoulders let down from the clip's own set. */
+  readonly shoulderDrop: number;
+  /** Upper arms out from the body, on top of the neutral pose's. */
+  readonly armSpread: number;
+  /** Fingers loosely curled, as in a gait. */
+  readonly fingerCurl: number;
+  /** Keyframes per loop. */
+  readonly frames: number;
+}
+
+/** The player's stance (agent's choice). A relaxed adult breathes about 15 times a minute. */
+export const RELAXED_STANCE: StanceSpec = {
+  name: 'StanceRelaxed',
+  seconds: 8,
+  breaths: 2,
+  weightOn: 'LEFT',
+  knee: 0.1,
+  shift: 0.018,
+  sway: 0.006,
+  ahead: 0.025,
+  pelvisRoll: 0.009,
+  counter: 0.02,
+  stanceWidth: 0.1,
+  step: 0.06,
+  toeOut: [0.1, 0.2],
+  chestBreath: 0.014,
+  shoulderBreath: 0.025,
+  shoulderDrop: 0.03,
+  armSpread: -0.045,
+  fingerCurl: 0.35,
+  frames: 64,
+};
 
 /** Seconds per cycle (two steps). */
 export function cycleSeconds(spec: GaitSpec): number {
@@ -304,6 +391,8 @@ export interface GaitBones {
   readonly spine: readonly string[];
   readonly neck: string;
   readonly head: string;
+  /** Collarbones, left then right: they rise and fall with the breath of a standing body. */
+  readonly shoulders?: readonly [string, string];
   /** Per side, left then right: thigh, shin, foot. */
   readonly legs: readonly [readonly [string, string, string], readonly [string, string, string]];
   /** Per side, left then right: upper arm, forearm, hand. */
@@ -323,6 +412,7 @@ export const QUATERNIUS_GAIT_BONES: GaitBones = {
   spine: ['Abdomen', 'Torso', 'Chest'],
   neck: 'Neck',
   head: 'Head',
+  shoulders: ['Shoulder.L', 'Shoulder.R'],
   legs: [
     ['UpperLeg.L', 'LowerLeg.L', 'Foot.L'],
     ['UpperLeg.R', 'LowerLeg.R', 'Foot.R'],
@@ -433,6 +523,7 @@ export class GaitBuilder {
   private readonly bones: GaitBones;
   /** Uniform scale the model is drawn at (model units → metres). */
   private readonly scale: number;
+  private readonly armSpread: number;
   /** Bones that ride on the hips' motion without hanging from them (feminine thighs). */
   private readonly riders: Bone[];
   private readonly all: Bone[] = [];
@@ -457,11 +548,18 @@ export class GaitBuilder {
   constructor(
     model: Object3D,
     bones: GaitBones,
-    options: { scale: number; neutral?: AnimationClip; riders?: readonly string[] },
+    options: {
+      scale: number;
+      neutral?: AnimationClip;
+      riders?: readonly string[];
+      /** Added to every spec's `armSpread`: a body with wide hips carries its arms further out. */
+      armSpread?: number;
+    },
   ) {
     this.model = model;
     this.bones = bones;
     this.scale = options.scale;
+    this.armSpread = options.armSpread ?? 0;
     model.traverse((o) => {
       if ((o as Bone).isBone) this.all.push(o as Bone);
     });
@@ -519,6 +617,7 @@ export class GaitBuilder {
         restAnkle: pf.clone(),
       });
     });
+    const thighs = this.legs.map((l) => l.bones[0].getWorldPosition(new Vector3()).y);
     // The neutral pose (an idle clip) can stand a little off the ground: drop the whole body so
     // the lowest flat sole touches y = 0, or every planted foot would hover by that much.
     const lift = Math.min(...this.legs.map((l) => l.restAnkle.y + l.heel.y));
@@ -526,6 +625,13 @@ export class GaitBuilder {
       this.restHip.y -= lift;
       for (const l of this.legs) l.restAnkle.y -= lift;
     }
+    // Stand up: the gaits measure the hips' height from a body standing on its own legs, not
+    // from however far the neutral clip happens to squat (#257: it bent the knees 34 to 46°, so
+    // every gait was played in a crouch).
+    const raise = this.legs.map(
+      (l, i) => l.restAnkle.y + reachAt(l.l1, l.l2, STANDING_KNEE) - (thighs[i]! - (lift || 0)),
+    );
+    this.restHip.y += Math.min(...raise);
     stop();
     this.reset();
   }
@@ -540,48 +646,136 @@ export class GaitBuilder {
     this.model.updateMatrixWorld(true);
   }
 
-  /** Build one cycle as a looping clip. */
-  build(spec: GaitSpec): AnimationClip {
+  /** This body's leg, hip joint to ankle (metres). */
+  get legLength(): number {
+    const [a, b] = this.legs as [(typeof this.legs)[number], (typeof this.legs)[number]];
+    return ((a.l1 + a.l2 + b.l1 + b.l2) / 2) * this.scale;
+  }
+
+  /** Build one cycle as a looping clip, its lengths fitted to this body's legs. */
+  build(gait: GaitSpec): AnimationClip {
+    const spec = fitToLeg(gait, this.legLength);
     const n = spec.frames;
-    const period = cycleSeconds(spec);
     // Planted feet travel backwards (against the direction of travel) at the authored speed,
     // in model units.
     const travel = travelVector(spec.direction);
-    const speed = spec.speed / this.scale;
-    const stanceTravel = speed * spec.duty * period;
-    const frames = [...Array(n + 1).keys()].map((f) => (f % n) / n);
+    const stanceTravel = (spec.speed / this.scale) * spec.duty * cycleSeconds(spec);
     const soft = this.hipDrops(spec, travel, stanceTravel);
-    const quats = new Map<Bone, number[]>();
-    const positions = new Map<Bone, number[]>();
-    const moved: Bone[] = [];
+    return this.record(spec.name, cycleSeconds(spec), n, (phase, f) =>
+      this.pose(spec, phase, travel, stanceTravel, soft[f]!),
+    );
+  }
+
+  /** Key a looping clip of `n` frames from a function that poses the model at each one. */
+  private record(
+    name: string,
+    period: number,
+    n: number,
+    poseAt: (phase: number, frame: number) => void,
+  ): AnimationClip {
+    const quats = new Map<Bone, number[]>(this.all.map((b) => [b, []]));
+    const positions = new Map<Bone, number[]>([this.hips, ...this.riders].map((b) => [b, []]));
     const times: number[] = [];
     for (let f = 0; f <= n; f++) {
-      const phase = frames[f]!;
-      this.pose(spec, phase, travel, stanceTravel, soft[f % n]!);
+      // The last key is the first again.
+      poseAt((f % n) / n, f % n);
       times.push((f / n) * period);
-      for (const b of this.all) {
-        let q = quats.get(b);
-        if (!q) {
-          q = [];
-          quats.set(b, q);
-          moved.push(b);
-        }
-        q.push(b.quaternion.x, b.quaternion.y, b.quaternion.z, b.quaternion.w);
-      }
-      for (const b of [this.hips, ...this.riders]) {
-        let p = positions.get(b);
-        if (!p) positions.set(b, (p = []));
-        p.push(b.position.x, b.position.y, b.position.z);
-      }
+      for (const [b, q] of quats) q.push(...b.quaternion.toArray());
+      for (const [b, p] of positions) p.push(...b.position.toArray());
     }
     this.reset();
     const tracks = [
-      ...moved.map(
-        (b) => new QuaternionKeyframeTrack(`${b.name}.quaternion`, times, quats.get(b)!),
-      ),
+      ...[...quats].map(([b, q]) => new QuaternionKeyframeTrack(`${b.name}.quaternion`, times, q)),
       ...[...positions].map(([b, p]) => new VectorKeyframeTrack(`${b.name}.position`, times, p)),
     ];
-    return new AnimationClip(spec.name, period, tracks);
+    return new AnimationClip(name, period, tracks);
+  }
+
+  /** Build the standing loop (see `StanceSpec`). Its feet do not move at all. */
+  buildStance(spec: StanceSpec): AnimationClip {
+    return this.record(spec.name, spec.seconds, spec.frames, (phase) =>
+      this.poseStance(spec, phase),
+    );
+  }
+
+  private poseStance(spec: StanceSpec, phase: number): void {
+    this.reset();
+    const tau = 2 * Math.PI;
+    const k = this.legLength / REFERENCE_LEG;
+    // The weight-bearing leg, and which way is its side (+X: the character's left).
+    const on = spec.weightOn === 'LEFT' ? 0 : 1;
+    const sideOf = (leg: number) => (leg === 0 ? 1 : -1);
+    const breath = 0.5 - 0.5 * Math.cos(tau * spec.breaths * phase);
+    const shift = sideOf(on) * (spec.shift + spec.sway * Math.sin(tau * phase)) * k;
+    const roll = sideOf(on) * spec.pelvisRoll;
+
+    const feet = this.legs.map((L, i): FootPose => {
+      const ahead = i === on ? 0 : spec.step * k;
+      const lateral = sideOf(i) * spec.stanceWidth * k;
+      const ankle = new Vector3(lateral, L.restAnkle.y, L.restAnkle.z + ahead);
+      return { ankle, pitch: 0, planted: true, pole: null };
+    });
+
+    const hips = this.hips;
+    setWorldQuaternion(hips, worldTurn(0, roll, 0).multiply(this.neutralWorld.get(hips)!.clone()));
+    this.placeHips(this.restHip);
+    // Move the hips so the weight-bearing leg's joint stands where its knee bends by `knee`.
+    const L = this.legs[on]!;
+    const joint = L.bones[0].getWorldPosition(new Vector3());
+    const ankle = feet[on]!.ankle;
+    const dz = ankle.z + spec.ahead * k - joint.z;
+    const dx = ankle.x - (joint.x + shift);
+    const reach = reachAt(L.l1, L.l2, spec.knee);
+    const up = Math.sqrt(reach * reach - dx * dx - (spec.ahead * k) ** 2);
+    this.placeHips(this.restHip.clone().add(new Vector3(shift, ankle.y + up - joint.y, dz)));
+
+    // The spine: the tilt handed from the pelvis to the chest, and the breath opening it.
+    const spine = this.bones.spine.map((n) => bone(this.model, n));
+    spine.forEach((b, i) => {
+      const t = (i + 1) / spine.length;
+      const tilt = lerp(roll, -sideOf(on) * spec.counter, t);
+      setWorldQuaternion(
+        b,
+        worldTurn(0, tilt, -spec.chestBreath * breath * t).multiply(
+          this.neutralWorld.get(b)!.clone(),
+        ),
+      );
+      b.updateMatrixWorld(true);
+    });
+    // The head stays level.
+    for (const name of [this.bones.neck, this.bones.head]) {
+      const b = bone(this.model, name);
+      setWorldQuaternion(b, this.neutralWorld.get(b)!);
+      b.updateMatrixWorld(true);
+    }
+    const lift = spec.shoulderBreath * breath - spec.shoulderDrop;
+    this.bones.shoulders?.forEach((name, i) => {
+      const b = bone(this.model, name);
+      rotateWorld(b, Z, sideOf(i) * lift);
+      b.updateMatrixWorld(true);
+    });
+    this.bones.arms.forEach(([upper, lower, hand], i) => {
+      const b = bone(this.model, upper);
+      // The arms hang: they keep their own angle to the ground as the shoulders rise and fall.
+      setWorldQuaternion(b, this.neutralWorld.get(b)!);
+      rotateWorld(b, Z, sideOf(i) * (spec.armSpread + this.armSpread));
+      b.updateMatrixWorld(true);
+      this.leadThumb(i, bone(this.model, lower), bone(this.model, hand));
+      this.curlFingers(i, spec.fingerCurl);
+    });
+    this.legs.forEach((leg, i) => {
+      this.solveLeg(leg, feet[i]!, sideOf(i), 0, spec.toeOut[i === on ? 0 : 1]);
+    });
+  }
+
+  /** Put the hips at `at` (model space), and the thighs that ride on them. */
+  private placeHips(at: Vector3): void {
+    setWorldPosition(this.hips, at);
+    this.hips.updateMatrixWorld(true);
+    for (const r of this.riders) {
+      setWorldPosition(r, this.riderInHips.get(r)!.clone().applyMatrix4(this.hips.matrixWorld));
+      r.updateMatrixWorld(true);
+    }
   }
 
   /**
@@ -623,7 +817,7 @@ export class GaitBuilder {
    * both feet are off the ground, the angle between the thighs (0: legs parallel): its smallest
    * (at touchdown, where a runner's knees come together) and at mid-flight (the scissor).
    */
-  measure(spec: GaitSpec): {
+  measure(gait: GaitSpec): {
     reach: number;
     swingReach: number;
     kneeAtContact: number;
@@ -634,6 +828,7 @@ export class GaitBuilder {
     flightSplit: number;
     midFlightSplit: number;
   } {
+    const spec = fitToLeg(gait, this.legLength);
     const travel = travelVector(spec.direction);
     const stanceTravel = (spec.speed / this.scale) * spec.duty * cycleSeconds(spec);
     const soft = this.hipDrops(spec, travel, stanceTravel);
@@ -974,17 +1169,12 @@ export class GaitBuilder {
     const hipPos = this.restHip
       .clone()
       .add(new Vector3(sway, bob - spec.pelvisDrop - extraDrop, 0));
-    setWorldPosition(hips, hipPos);
     const leanHips = spec.lean * 0.3;
     setWorldQuaternion(
       hips,
       worldTurn(pelvisYaw, pelvisRoll, leanHips).multiply(this.neutralWorld.get(hips)!.clone()),
     );
-    hips.updateMatrixWorld(true);
-    for (const r of this.riders) {
-      setWorldPosition(r, this.riderInHips.get(r)!.clone().applyMatrix4(hips.matrixWorld));
-      r.updateMatrixWorld(true);
-    }
+    this.placeHips(hipPos);
 
     // Spine: lean spread up the back, the turn handed from the pelvis to the chest.
     const spine = this.bones.spine.map((n) => bone(this.model, n));
@@ -1035,7 +1225,11 @@ export class GaitBuilder {
       const hand = bone(this.model, handName);
       // Out from the body, then swung about the chest's lateral axis (negative: forward), and
       // across the body a little as it comes forward.
-      rotateWorld(upper, Z.clone().applyQuaternion(chestTurn), side * spec.armSpread);
+      rotateWorld(
+        upper,
+        Z.clone().applyQuaternion(chestTurn),
+        side * (spec.armSpread + this.armSpread),
+      );
       rotateWorld(upper, lateral, -swing);
       rotateWorld(upper, Y, -side * spec.armCross * forward);
       upper.updateMatrixWorld(true);
@@ -1154,6 +1348,11 @@ function footRotation(pitch: number, yaw: number): Quaternion {
   return new Quaternion().setFromAxisAngle(lateral, -pitch).multiply(turn);
 }
 
+/** Hip to ankle distance of a leg whose knee is bent by `knee` (radians, 0 straight). */
+function reachAt(l1: number, l2: number, knee: number): number {
+  return Math.sqrt(l1 * l1 + l2 * l2 + 2 * l1 * l2 * Math.cos(knee));
+}
+
 /** Model-space turn: yaw about up, roll about forward, lean (forward: +) about lateral. */
 function worldTurn(yaw: number, roll: number, lean: number): Quaternion {
   const q = new Quaternion().setFromAxisAngle(Y, yaw);
@@ -1228,10 +1427,14 @@ function poseAtStart(model: Object3D, clip: AnimationClip): () => void {
 export function buildGaitClips(
   model: Object3D,
   specs: readonly GaitSpec[],
-  options: ConstructorParameters<typeof GaitBuilder>[2] & { bones?: GaitBones },
+  options: ConstructorParameters<typeof GaitBuilder>[2] & {
+    bones?: GaitBones;
+    stance?: StanceSpec;
+  },
 ): AnimationClip[] {
   const builder = new GaitBuilder(model, options.bones ?? QUATERNIUS_GAIT_BONES, options);
   const clips = specs.map((s) => builder.build(s));
+  if (options.stance) clips.push(builder.buildStance(options.stance));
   builder.dispose();
   return clips;
 }

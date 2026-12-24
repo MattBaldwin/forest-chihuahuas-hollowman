@@ -226,7 +226,7 @@ describe.each(BODY_FRAMES)('%s stride', (frame) => {
   // enough not to bound (#231 review: the first run over-strode and read as a lope).
   it.each(['jog', 'run'] as const)('%s lands under the body, knee bent', async (gait) => {
     const rig = await loadRealRig(frame);
-    const neutral = Object.values(rig.clips).find((c) => c.name.startsWith('Idle'));
+    const { neutral } = rig;
     const builder = new GaitBuilder(rig.source, QUATERNIUS_GAIT_BONES, {
       scale: PLAYER_RIGS[frame].scale,
       ...(neutral ? { neutral } : {}),
@@ -254,7 +254,7 @@ describe.each(BODY_FRAMES)('%s stride', (frame) => {
   } as const;
   it.each(['jog', 'run'] as const)('%s swings like a runner', async (gait) => {
     const rig = await loadRealRig(frame);
-    const neutral = Object.values(rig.clips).find((c) => c.name.startsWith('Idle'));
+    const { neutral } = rig;
     const builder = new GaitBuilder(rig.source, QUATERNIUS_GAIT_BONES, {
       scale: PLAYER_RIGS[frame].scale,
       ...(neutral ? { neutral } : {}),
