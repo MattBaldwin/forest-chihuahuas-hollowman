@@ -2,6 +2,7 @@ import { MAX_PLAYERS } from '@fch/protocol';
 import { expect, test, type Page } from '@playwright/test';
 import { dumpDiagnostics, resetDiagnostics } from '../support/diagnostics';
 import { openPlayer } from '../support/players';
+import { lockPointer } from '../support/pointer-lock';
 
 /** Players' browsers opened by the test, closed after it: a page left rendering slows later specs. */
 const opened: Page[] = [];
@@ -53,7 +54,7 @@ test('no shader compiles during the first 10 s of play', async ({ browser }) => 
   expect(start).toBe(warm.programs);
 
   const canvas = page.locator('canvas').first();
-  await canvas.click();
+  await lockPointer(page, { x: 0.5, y: 0.5 });
   const box = (await canvas.boundingBox())!;
   const deadline = Date.now() + 10_000;
   await page.keyboard.down('KeyW');
