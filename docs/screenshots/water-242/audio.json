@@ -11,7 +11,7 @@
       "entityVoices": 60,
       "oneShots": 0,
       "waterVoices": 3,
-      "nearestWater": 6.75,
+      "nearestWater": 7.16,
       "wading": []
     },
     "water": {
@@ -34,7 +34,7 @@
       "entityVoices": 60,
       "oneShots": 0,
       "waterVoices": 3,
-      "nearestWater": 4.41,
+      "nearestWater": 4.93,
       "wading": [1]
     },
     "water": {
@@ -56,12 +56,35 @@
       },
       "entityVoices": 60,
       "oneShots": 0,
+      "waterVoices": 2,
+      "nearestWater": 40.49,
+      "wading": []
+    },
+    "water": {
+      "rings": 28,
+      "splashes": 5,
+      "droplets": 100,
+      "waders": 0,
+      "ripples": 12
+    }
+  },
+  "portrait-day-channel-run": {
+    "audio": {
+      "running": true,
+      "music": "CALM",
+      "zoneWeights": [0, 0, 1, 0, 0],
+      "phaseWeights": [1, 0, 0, 0],
+      "beds": {
+        "sound.autumn-day": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
       "waterVoices": 3,
-      "nearestWater": 31.71,
+      "nearestWater": 2.82,
       "wading": [1]
     },
     "water": {
-      "rings": 22,
+      "rings": 53,
       "splashes": 6,
       "droplets": 120,
       "waders": 1,
@@ -80,7 +103,7 @@
       "entityVoices": 60,
       "oneShots": 0,
       "waterVoices": 3,
-      "nearestWater": 6.75,
+      "nearestWater": 7.16,
       "wading": []
     },
     "water": {
@@ -103,7 +126,7 @@
       "entityVoices": 60,
       "oneShots": 0,
       "waterVoices": 3,
-      "nearestWater": 4.41,
+      "nearestWater": 4.93,
       "wading": [1]
     },
     "water": {
@@ -125,16 +148,40 @@
       },
       "entityVoices": 60,
       "oneShots": 0,
-      "waterVoices": 3,
-      "nearestWater": 32.06,
-      "wading": [1]
+      "waterVoices": 2,
+      "nearestWater": 38.82,
+      "wading": []
     },
     "water": {
-      "rings": 23,
-      "splashes": 6,
-      "droplets": 120,
-      "waders": 1,
+      "rings": 27,
+      "splashes": 4,
+      "droplets": 80,
+      "waders": 0,
       "ripples": 12
+    }
+  },
+  "portrait-night-channel-run": {
+    "audio": {
+      "running": true,
+      "music": "TENSION",
+      "zoneWeights": [0, 1, 0, 0, 0],
+      "phaseWeights": [0, 0, 1, 0],
+      "beds": {
+        "sound.autumn-night": 1,
+        "sound.pines-wind": 0.708
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 3,
+      "nearestWater": 3.69,
+      "wading": []
+    },
+    "water": {
+      "rings": 15,
+      "splashes": 2,
+      "droplets": 40,
+      "waders": 0,
+      "ripples": 4
     }
   },
   "landscape-day-bank": {
@@ -194,8 +241,8 @@
       },
       "entityVoices": 60,
       "oneShots": 0,
-      "waterVoices": 2,
-      "nearestWater": 39.21,
+      "waterVoices": 1,
+      "nearestWater": 40.67,
       "wading": []
     },
     "water": {
@@ -203,6 +250,29 @@
       "splashes": 5,
       "droplets": 100,
       "waders": 0,
+      "ripples": 12
+    }
+  },
+  "landscape-day-channel-run": {
+    "audio": {
+      "running": true,
+      "music": "CALM",
+      "zoneWeights": [0, 0, 1, 0, 0],
+      "phaseWeights": [1, 0, 0, 0],
+      "beds": {
+        "sound.autumn-day": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 0,
+      "nearestWater": null,
+      "wading": [1]
+    },
+    "water": {
+      "rings": 33,
+      "splashes": 5,
+      "droplets": 100,
+      "waders": 1,
       "ripples": 12
     }
   },
@@ -263,12 +333,35 @@
       },
       "entityVoices": 60,
       "oneShots": 0,
-      "waterVoices": 3,
-      "nearestWater": 36.82,
+      "waterVoices": 1,
+      "nearestWater": 40.81,
+      "wading": []
+    },
+    "water": {
+      "rings": 28,
+      "splashes": 5,
+      "droplets": 99,
+      "waders": 0,
+      "ripples": 12
+    }
+  },
+  "landscape-night-channel-run": {
+    "audio": {
+      "running": true,
+      "music": "TENSION",
+      "zoneWeights": [0, 0, 1, 0, 0],
+      "phaseWeights": [0, 0, 1, 0],
+      "beds": {
+        "sound.autumn-night": 1
+      },
+      "entityVoices": 60,
+      "oneShots": 0,
+      "waterVoices": 0,
+      "nearestWater": null,
       "wading": [1]
     },
     "water": {
-      "rings": 29,
+      "rings": 46,
       "splashes": 8,
       "droplets": 160,
       "waders": 1,
