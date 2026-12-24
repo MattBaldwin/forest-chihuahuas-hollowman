@@ -1,5 +1,6 @@
 import { CampPropType, loadGameContent, worldContent } from '@fch/content';
 import {
+  INPUT_BUTTON,
   INTERACTION_REACH,
   MAX_PLAYERS,
   buttonsOf,
@@ -10,6 +11,7 @@ import {
 import { campPropCollider, generateWorld, type CampProp } from '@fch/worldgen';
 import { describe, expect, it } from 'vitest';
 import { FLAT_GROUND } from '../src/physics/static-world';
+import { runPredictionHarness, type InputRecording } from './prediction-harness';
 import { createSim } from '../src/sim';
 
 /**
@@ -164,6 +166,83 @@ describe('camp props collide (#280)', () => {
         const end = feet();
         expect(fromFire(end)).toBeGreaterThanOrEqual(fire.collider.radius + CAPSULE_RADIUS - 0.02);
         expect(end.y).toBeLessThan(0.1);
+      }
+    }
+  });
+});
+
+describe('prediction across the slide-off (#280)', () => {
+  const world = { ...FLAT_GROUND, primitives: props.map(campPropCollider) };
+
+  /**
+   * Run at the fire on the authority alone, steering as the jump test does (`stop`: walk, jump
+   * from 1.7 m, let go; `push`: sprint, jump from 2 m, keep steering at it), and record the
+   * inputs. Returns them, and whether the jump carried the player over the fire's top.
+   */
+  function recordJump(start: { x: number; z: number }, mode: 'stop' | 'push') {
+    const { sim, feet } = camp(start, yawToFire(start.x, start.z));
+    const inputs: InputRecording = [];
+    let jumped = false;
+    let overFire = false;
+    for (let t = 0; t < 90; t++) {
+      const m = feet();
+      const jump = !jumped && fromFire(m) < (mode === 'stop' ? 1.7 : 2.0);
+      if (jump) jumped = true;
+      const steer = mode === 'push' || !jumped || jump;
+      const input = {
+        moveX: 0,
+        moveY: steer && t < 70 ? 1 : 0,
+        yaw: yawToFire(m.x, m.z),
+        pitch: 0,
+        buttons: (mode === 'push' ? INPUT_BUTTON.SPRINT : 0) | (jump ? INPUT_BUTTON.JUMP : 0),
+      };
+      inputs.push(input);
+      sim.applyInput('p', { ...input, seq: t + 1, tick: t + 1 });
+      sim.tickOnce();
+      const n = feet();
+      if (
+        fromFire(n) < fire.collider.radius + CAPSULE_RADIUS &&
+        n.y > fire.y + fire.collider.height
+      )
+        overFire = true;
+    }
+    return { inputs, overFire };
+  }
+
+  // The same world with the rule off: the fire as an ordinary (standable) cylinder.
+  const ruleOff = {
+    ...FLAT_GROUND,
+    primitives: props.map(campPropCollider).map(({ standable: _, ...p }) => p),
+  };
+  const maxOf = (v: number[]) => Math.max(0, ...v);
+
+  it('predicts the slide off the fire exactly, and adds no corrections on a delayed link', () => {
+    for (const mode of ['stop', 'push'] as const) {
+      for (let k = 0; k < 8; k++) {
+        const angle = (k / 8) * Math.PI * 2 + 0.3;
+        const start = { x: fire.x + Math.cos(angle) * 3.6, z: fire.z + Math.sin(angle) * 3.6 };
+        const { inputs, overFire } = recordJump(start, mode);
+        // The jump does carry them over the fire, where the slide-off acts (else this would
+        // test nothing).
+        expect(overFire).toBe(true);
+        const at = { ...start, yaw: yawToFire(start.x, start.z) };
+        // No delay: the predictor runs the same rule from the same data, tick for tick.
+        const now = runPredictionHarness(inputs, {
+          upTicks: 0,
+          downTicks: 0,
+          staticWorld: world,
+          start: at,
+        });
+        expect(maxOf(now.corrections)).toBeLessThan(1e-3);
+        expect(now.finalError).toBeLessThan(1e-3);
+        // A 200 ms round trip: a landing against a low collider can need one correction there
+        // (rule or not: a reconcile replay at the contact, known on main); the rule adds none.
+        const link = { upTicks: 2, downTicks: 2, start: at };
+        const on = runPredictionHarness(inputs, { ...link, staticWorld: world });
+        const off = runPredictionHarness(inputs, { ...link, staticWorld: ruleOff });
+        expect(on.serverAck).toBe(on.sent);
+        expect(maxOf(on.corrections)).toBeLessThanOrEqual(maxOf(off.corrections) + 1e-6);
+        expect(on.finalError).toBeLessThan(1e-3);
       }
     }
   });
