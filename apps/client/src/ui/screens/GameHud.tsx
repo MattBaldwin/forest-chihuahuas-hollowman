@@ -2,7 +2,7 @@ import { MAX_PLAYERS } from '@fch/protocol';
 import { useEffect, useState } from 'react';
 import { touchPrimary } from '../../engine/touch';
 import { useApp } from '../app-context';
-import { selectPlayerCount, useGameState } from '../../state/game-store';
+import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
 import { useViewState } from '../../state/view-store';
 import { CommsHud } from './comms/CommsHud';
 import styles from './GameHud.module.css';
@@ -11,7 +11,7 @@ import { InteractPrompt } from './InteractPrompt';
 import { TouchControls } from '../touch/TouchControls';
 import { useInputMode } from '../../input/touch/input-mode';
 import { InventoryScreen } from './inventory/InventoryScreen';
-import { isTyping, setInventoryOpen, toggleInventory } from './inventory/open';
+import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
 import { phaseLabel } from './phase-labels';
 import { XpHud } from './xp/XpHud';
 
@@ -115,7 +115,7 @@ export function GameHud() {
   );
 }
 
-/** `I` opens and closes the inventory anywhere in the game (except while typing). */
+/** `I` opens and closes the inventory anywhere in the game (except while typing); so does the stash. */
 function useInventoryKey(): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -125,8 +125,11 @@ function useInventoryKey(): void {
       toggleInventory();
     };
     window.addEventListener('keydown', onKey);
+    // The camp stash opens the same screen when the authority says this player opened it (#38).
+    const stopStash = onGameEvents(receiveStashEvents);
     return () => {
       window.removeEventListener('keydown', onKey);
+      stopStash();
       setInventoryOpen(false);
     };
   }, []);

@@ -84,7 +84,8 @@ import { createGatheringLayer, type GatheringLayer } from './gathering/gathering
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
-import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
+import { CampStashView } from './camp/camp-stash-view';
+import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
@@ -164,6 +165,8 @@ export function createGameScene({
   let stopResize = () => {};
   let stopRestore = () => {};
   let rigs: LoadedPlayerRigs | null = null;
+  /** The shared camp stash's crate (#38), placed from the authority's stash events. */
+  let stash: CampStashView | null = null;
   // True from the moment the load asks for the lantern and rigs, so `unload` releases only what
   // this scene acquired (a failed load unloads itself).
   let holdsAssets = false;
@@ -522,8 +525,9 @@ export function createGameScene({
       await step();
 
       holdsAssets = true;
-      const [lantern, loadedRigs] = await Promise.all([
+      const [lantern, crate, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
+        assets.acquire<GLTF>(CAMP_STASH),
         loadPlayerRigs(assets, { lowDetail: quality.level === 'LOW' }),
       ]);
       rigs = loadedRigs;
@@ -536,6 +540,10 @@ export function createGameScene({
       // The lantern's light hangs from the post's arm (offset in the model's own units).
       lantern.scene.updateMatrixWorld(true);
       lighting.attach(lantern.scene, 'LANTERN', { offset: { x: 0, y: 2.2 / 0.12, z: 0.6 / 0.12 } });
+      stash = new CampStashView(crate.scene, (x, z) => terrain.heightAt(x, z));
+      occluders.applyTo(crate.scene);
+      scene.add(crate.scene);
+      stash.update(gameStore.getState().stash);
 
       // Before the warm-up, so its one program compiles behind the loading screen.
       shadows = new ContactShadows();
@@ -915,6 +923,7 @@ export function createGameScene({
       }
       // Last, so nothing aimed from the camera (the local beam) shakes with it.
       if (local && !shot) combat?.applyShake(camera.camera);
+      stash?.update(gameStore.getState().stash);
       if (atmosphere) {
         // A phase change from the authority eases the sky, fog, light and ambience across.
         const { phase: authoritative, phaseClock, tick } = gameStore.getState();
@@ -984,10 +993,13 @@ export function createGameScene({
       campfireMapsHeld = false;
       if (holdsAssets) {
         assets.release(LANTERN);
+        assets.release(CAMP_STASH);
         releasePlayerRigs(assets);
         holdsAssets = false;
       }
       rigs = null;
+      if (stash) scene.remove(stash.root);
+      stash = null;
       // Sites and bundles first: the terrain's dispose frees what its chunks still hold.
       scenery?.dispose();
       scenery = null;

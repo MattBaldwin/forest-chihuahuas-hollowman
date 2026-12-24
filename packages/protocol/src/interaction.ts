@@ -15,9 +15,10 @@ import type { EntityId } from './snapshot';
 /**
  * What an interaction targets. `RESOURCE_NODE` ids are indexes into the generated world's
  * `resourceNodes` (every client builds the same world from the seed, so ids agree);
- * `WORLD_ITEM` ids are entity ids of items lying in the world.
+ * `WORLD_ITEM` ids are entity ids of items lying in the world. `STASH` ids are the camp stash's
+ * entity id (#38).
  */
-export const INTERACTION_TARGET_KINDS = ['RESOURCE_NODE', 'WORLD_ITEM'] as const;
+export const INTERACTION_TARGET_KINDS = ['RESOURCE_NODE', 'WORLD_ITEM', 'STASH'] as const;
 export type InteractionTargetKind = (typeof INTERACTION_TARGET_KINDS)[number];
 
 export interface InteractionTarget {
