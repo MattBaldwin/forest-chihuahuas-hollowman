@@ -188,9 +188,12 @@ const FRAGMENT_NORMAL = /* glsl */ `#include <normal_fragment_maps>
     waterAnkle = max( waterAnkle, smoothstep( 0.34, 0.1, dist ) * wd.z );
   }
   // The shoreline: a thin, broken line of scum where the water laps the bank.
-  // The waterline: a thin, broken bright edge where the water laps the bank.
-  float shore = smoothstep( 0.0, 0.04, waterShoreN ) * ( 1.0 - smoothstep( 0.08, 0.22, waterShoreN ) );
-  waterFoam += shore * smoothstep( 0.4, 0.7, wind.a ) * 0.7;
+  // The waterline: a thin, broken bright edge where the water laps the bank. Faint and narrow
+  // in calm water; where the current runs against the bank it widens, breaks up less and
+  // brightens (flow meeting the bank churns it).
+  float press = smoothstep( 0.12, 0.7, speed );
+  float shore = smoothstep( 0.0, 0.04, waterShoreN ) * ( 1.0 - smoothstep( 0.06 + 0.05 * press, 0.16 + 0.14 * press, waterShoreN ) );
+  waterFoam += shore * smoothstep( mix( 0.5, 0.38, press ), mix( 0.75, 0.65, press ), wind.a ) * mix( 0.3, 0.8, press );
   waterN = normalize( vec3( -slope.x, 1.0, -slope.y ) );
   normal = normalize( ( viewMatrix * vec4( waterN, 0.0 ) ).xyz );
   // Normals that turn faster than a pixel would sparkle and crawl: widen the highlight there.
