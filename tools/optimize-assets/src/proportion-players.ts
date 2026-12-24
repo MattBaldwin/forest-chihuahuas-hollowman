@@ -12,7 +12,7 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BODY_SHAPES } from './body-shapes';
-import { garment, type Garment, settleLedges, tuckWaist } from './garment-fit';
+import { followShirt, garment, type Garment, settleLedges, tuckWaist } from './garment-fit';
 import { createIO } from './optimize';
 import { invertAffine } from './player-bodies';
 import { proportionBody } from './proportion-bodies';
@@ -31,6 +31,7 @@ export async function proportionPlayers(log = console.log): Promise<void> {
       Garment,
     ];
     const tucked = tuckWaist(bottom, top, shape.depthAxis);
+    followShirt(bottom, top);
     const ledges = settleLedges(bottom) + settleLedges(top);
     const out = join(root, `core/models/${name}.glb`);
     await mkdir(dirname(out), { recursive: true });

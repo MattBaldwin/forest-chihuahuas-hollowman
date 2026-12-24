@@ -1,9 +1,10 @@
 /**
- * Two repairs to the composed bodies' garments, in the bind pose (issue #260):
+ * Repairs to the composed bodies' garments, in the bind pose (issue #260):
  *
  * - `tuckWaist`: the trousers are closed by a lid at the waist. Where it is wider than the shirt's
  *   hem it stuck out as a ledge facing the sky, and the moon drew a white line round the waist.
  *   The trouser top is brought inside the hem, all the way round.
+ * - `followShirt`: what is under the shirt moves with it, so it stays under in every pose.
  * - `settleLedges`: simplifying the mesh left single small triangles that share no vertex with
  *   their surroundings and are shaded flat (one behind each knee, facing straight up: a white dash
  *   at night). They take the normals of the surface around them.
@@ -45,6 +46,8 @@ const point = (m: M4, [x, y, z]: Vec3): Vec3 => [
 /** A garment's vertices in metres in the bind pose (y up), and the way back into its mesh. */
 export interface Garment {
   prim: Primitive;
+  /** The skin's joints, by name: what the primitive's JOINTS_0 count into. */
+  joints: string[];
   points: Vec3[];
   /** How far each vertex's normal faces up: 1 = the sky, -1 = the ground. */
   up: number[];
@@ -76,7 +79,11 @@ export function garment(
       return (row[0] * n[0]! + row[1] * n[1]! + row[2] * n[2]!) / Math.hypot(...row);
     });
     const indices = [...prim.getIndices()!.getArray()!];
-    return { prim, points, up, indices, toMesh: (p) => point(back, p) };
+    const joints = node
+      .getSkin()!
+      .listJoints()
+      .map((j) => j.getName());
+    return { prim, joints, points, up, indices, toMesh: (p) => point(back, p) };
   }
   throw new Error(`No skinned ${material} garment`);
 }
@@ -148,6 +155,77 @@ export function tuckWaist(bottom: Garment, top: Garment, axisZ: number): number 
     const q: Vec3 = [x * k, p[1] + lift * w, z * k + axisZ];
     bottom.points[i] = q;
     pos.setElement(i, bottom.toMesh(q));
+    moved++;
+  });
+  return moved;
+}
+
+/** The nearest point on a garment, as [vertex, share] of the triangle it lies on. */
+function nearestOn(g: Garment, p: Vec3): [vertex: number, share: number][] {
+  const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  let best: [number, number][] = [];
+  let near = Infinity;
+  const offer = (ids: number[], shares: number[]) => {
+    const q: [number, number, number] = [0, 0, 0];
+    ids.forEach((v, k) => g.points[v]!.forEach((c, a) => (q[a]! += c * shares[k]!)));
+    const d = Math.hypot(...sub(p, q));
+    if (d < near) [near, best] = [d, ids.map((v, k) => [v, shares[k]!])];
+  };
+  for (let t = 0; t < g.indices.length; t += 3) {
+    const ids = g.indices.slice(t, t + 3);
+    const [a, b, c] = ids.map((v) => g.points[v]!) as [Vec3, Vec3, Vec3];
+    const [u, w, r] = [sub(b, a), sub(c, a), sub(p, a)];
+    const [uu, uw, ww, ru, rw] = [dot(u, u), dot(u, w), dot(w, w), dot(r, u), dot(r, w)];
+    const det = uu * ww - uw * uw;
+    const [y, z] = [(ww * ru - uw * rw) / det, (uu * rw - uw * ru) / det];
+    if (y >= 0 && z >= 0 && y + z <= 1) offer(ids, [1 - y - z, y, z]);
+    else {
+      for (let k = 0; k < 3; k++) {
+        const [i, j] = [ids[k]!, ids[(k + 1) % 3]!];
+        const e = sub(g.points[j]!, g.points[i]!);
+        const f = Math.min(1, Math.max(0, dot(sub(p, g.points[i]!), e) / (dot(e, e) || 1)));
+        offer([i, j], [1 - f, f]);
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * Make the trousers above the hem move with the shirt that covers them, by giving each vertex the
+ * skin weights of the nearest point on the shirt: otherwise they poke through it when the hips bend.
+ */
+export function followShirt(bottom: Garment, top: Garment): number {
+  const from = ['JOINTS_0', 'WEIGHTS_0'].map((a) => top.prim.getAttribute(a)!);
+  const to = ['JOINTS_0', 'WEIGHTS_0'].map((a) => bottom.prim.getAttribute(a)!);
+  const joint = top.joints.map((name) => {
+    const i = bottom.joints.indexOf(name);
+    if (i < 0) throw new Error(`The trousers' skin has no joint ${name}`);
+    return i;
+  });
+  const hem = lowest(top) - WAIST_TUCK.below;
+  let moved = 0;
+  bottom.points.forEach((p, i) => {
+    if (p[1] < hem) return;
+    const sum = new Map<number, number>();
+    for (const [v, share] of nearestOn(top, p)) {
+      const js = from[0]!.getElement(v, [] as number[]);
+      const ws = from[1]!.getElement(v, [] as number[]);
+      js.forEach((j, k) => sum.set(joint[j]!, (sum.get(joint[j]!) ?? 0) + ws[k]! * share));
+    }
+    // A vertex holds four joints: keep the strongest.
+    const kept = [...sum].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const total = kept.reduce((t, [, w]) => t + w, 0);
+    while (kept.length < 4) kept.push([0, 0]);
+    to[0]!.setElement(
+      i,
+      kept.map(([j]) => j),
+    );
+    to[1]!.setElement(
+      i,
+      kept.map(([, w]) => w / total),
+    );
     moved++;
   });
   return moved;

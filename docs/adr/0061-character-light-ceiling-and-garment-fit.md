@@ -27,14 +27,15 @@ Four artifacts showed on players, each traced by switching its suspect off:
 3. **Soles use the cloth surface** (`ShoeTrim`), so no part of a player's clothing keeps the plain material.
    It is the shoes' own shader program, not a new one.
 4. **The asset build fits the garments** after re-proportioning (`garment-fit.ts`): the trouser top
-   goes inside the shirt, and leftover single triangles take the normals of their surroundings.
+   goes inside the shirt and takes the shirt's skin weights, so it stays under it in motion, and leftover single triangles take the normals of their surroundings.
 
 ## Consequences
 
 - No new shader program, texture or per-frame work: the ceiling is a few instructions per light.
 - Characters no longer get brighter as a flashlight comes closer than some metres. The ground, props
   and held items still do: they use other materials.
-- In a crouch the pelvis tilts the back of the waist towards the sky, and a thin lit line can still
-  show under the shirt. That belongs to the crouch pose (#262).
+- Only rigs with `DetailMaterial` surfaces get the ceiling. Today that is the players; an enemy rig
+  gets it by declaring `surfaces`.
 - `pnpm assets:proportion-players` repeats the garment fit from the composed sources.
-- New bodies or garments get the same checks from `player-glbs.test.ts`.
+- New bodies or garments get the same checks from `player-glbs.test.ts` (bind pose) and the
+  client's `garment-fit.test.ts` (in motion).

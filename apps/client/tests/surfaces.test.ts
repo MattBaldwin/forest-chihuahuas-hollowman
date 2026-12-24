@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   BoxGeometry,
+  Color,
   DataTexture,
   DoubleSide,
   Group,
@@ -139,15 +140,28 @@ describe('detail material shaders', () => {
     expect(last).toBeLessThanOrEqual(CHARACTER_LIGHT.max);
   });
 
-  it("keeps cloth in a flashlight at arm's length out of the bloom (#260)", () => {
-    // A companion's flashlight: 2000 cd, decay 1.6, one metre away, square on.
-    const light = characterLight(2000);
-    const lit = (albedo: number) => (albedo * light) / Math.PI;
-    // Dark denim (#4a5260) stays dark, and even pale cloth stays under the bloom threshold.
-    expect(lit(0.085)).toBeLessThan(0.15);
-    expect(lit(0.8)).toBeLessThan(DEFAULT_LOOK.post.bloomThreshold);
-    // The sheen at the very edge of a garment does not outshine pale cloth either.
-    expect(CLOTH_LIGHT.sheen * light).toBeLessThan(lit(0.8));
+  it.each([0.6, 2, 8])('shows a body %s m from a flashlight lit, not white (#260)', (metres) => {
+    // A companion's flashlight: 2000 cd, decay 1.6, square on.
+    const raw = 2000 / metres ** 1.6;
+    const lit = (hex: string, light = characterLight(raw)) => {
+      const c = new Color(hex);
+      return ((0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * light) / Math.PI;
+    };
+    const { bloomThreshold } = DEFAULT_LOOK.post;
+    const DENIM = '#4a5260';
+    const SHIRT = '#8a4b3c';
+    const PALE_SKIN = '#f1d3c0';
+    const WHITE = '#e8e8e8';
+    // Without the ceiling even dark denim is past the bloom threshold: the artifact.
+    expect(lit(DENIM, raw)).toBeGreaterThan(bloomThreshold);
+    expect(lit(DENIM)).toBeLessThan(0.15);
+    expect(lit(PALE_SKIN)).toBeLessThan(bloomThreshold);
+    // Dark cloth stays darker than light cloth, by its real ratio.
+    expect(lit(DENIM)).toBeLessThan(lit(WHITE) / 5);
+    // Still clearly lit, as far as 8 m: that is how players spot each other.
+    expect(lit(SHIRT)).toBeGreaterThan(lit(SHIRT, 1) * 2.5);
+    // The sheen at the very edge of a garment does not outshine white cloth.
+    expect(CLOTH_LIGHT.sheen * characterLight(raw)).toBeLessThan(lit(WHITE));
   });
 
   it.each<SurfaceKind>(['skin', 'cloth', 'hair', 'hairShell', 'stubble', 'brow'])(
