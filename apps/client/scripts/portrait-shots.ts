@@ -97,10 +97,30 @@ async function turn(page: Page, dx: number): Promise<void> {
   }, dx);
 }
 
-async function walk(page: Page, key: string, ms: number): Promise<void> {
-  await page.keyboard.down(key);
+/**
+ * Walk forward for `ms` with the on-screen joystick, held the way a thumb holds it (real touch
+ * events through CDP). Keys did nothing here: the game reads movement keys only under a pointer
+ * lock, which a headless touch device never takes, so the "forest" shots stayed at camp (#277).
+ */
+async function walk(page: Page, ms: number): Promise<void> {
+  const box = await page.getByTestId('touch-stick').boundingBox();
+  if (!box) throw new Error('no touch stick: the touch HUD is not showing');
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const r = box.width / 2;
+  const cdp = await page.context().newCDPSession(page);
+  const at = (x: number, y: number) => [{ x, y, id: 1, radiusX: 8, radiusY: 8, force: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(cx, cy) });
+  for (let i = 1; i <= 6; i++) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: at(cx, cy - (r * i) / 6),
+    });
+    await page.waitForTimeout(16);
+  }
   await page.waitForTimeout(ms);
-  await page.keyboard.up(key);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
 }
 
 async function shoot(page: Page, name: string): Promise<void> {
@@ -141,7 +161,7 @@ for (const [device, options] of Object.entries(DEVICES)) {
     await turn(page, -1800);
   }
   // Out into the forest, away from the fire, then the same two phases.
-  await walk(page, 'KeyW', 12_000);
+  await walk(page, 12_000);
   for (const phase of [...PHASES].reverse()) {
     await holdPhase(page, phase);
     await page.waitForTimeout(10_000);
