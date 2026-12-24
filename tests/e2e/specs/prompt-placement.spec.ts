@@ -5,9 +5,9 @@ import { acceptContentWarning } from '../support/players';
 /**
  * #296: the interact prompt never covers what it names, on a phone held sideways (844×390 and
  * 667×375) and upright (390×844). The test spawn stands the player in front of a resource node
- * at the default camera pitch; then a stack dropped at the player's feet becomes the target. The
- * game reports where it draws the target (`__FCH_PROMPT_TARGET__`, its projected bounds); the
- * prompt's box must clear that and the crosshair, and stay on screen above the touch controls.
+ * or the camp stash at the default camera pitch; then a stack dropped at the player's feet becomes
+ * the target. The game reports where it draws the target (`__FCH_PROMPT_TARGET__`, its projected
+ * bounds); the prompt's box must clear that and the crosshair, and stay on screen.
  */
 
 test.beforeEach(() => resetDiagnostics());
@@ -86,6 +86,21 @@ for (const viewport of [
       await expect(page.getByTestId('interact-prompt')).toContainText('Pick up');
       note('an item dropped at the feet');
       await expectPromptClear(page, 'the dropped item');
+    });
+
+    test('the prompt clears the camp stash (#296, #38)', async ({ page }) => {
+      page.on('pageerror', (error) => {
+        throw new Error(`uncaught page error: ${error.message}`);
+      });
+      await page.goto('/?kit=1&spawn=stash');
+      await acceptContentWarning(page);
+      await page.getByTestId('menu-single-player').tap();
+      await expect(page.getByTestId('game-hud')).toBeVisible();
+      await expect(page.getByTestId('interact-prompt')).toContainText('Camp stash', {
+        timeout: 60_000,
+      });
+      note('beside the camp stash');
+      await expectPromptClear(page, 'the camp stash');
     });
   });
 }

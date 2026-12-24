@@ -494,6 +494,44 @@ describe('reconnection', () => {
       .toMatchObject({ audience: id, inventory: sim.getInventory(id) });
   });
 
+  it('shares one camp stash: a deposit reaches everyone, and a reload gets it whole (#38)', async () => {
+    const { room: hostRoom, guest, sim, id } = await gameWithGuest();
+    const seen = (room: ClientRoom) => {
+      const events: SimEvent[] = [];
+      room.onMessage('EVENTS', (m: EventsMessage) => events.push(...m.events));
+      return events;
+    };
+    const hostSaw = seen(hostRoom);
+    const guestSaw = seen(guest.room);
+    // Stand the guest next to the stash, then deposit by intent like the client does.
+    const at = sim.stash.position;
+    sim.setPlayerMotion(id, { ...sim.getPlayerMotion(id)!, x: at.x + 1, z: at.z });
+    sim.giveItem(id, 'item.wood', 5);
+    const wood = sim.getInventory(id)!.slots[0]!.instanceId;
+    guest.room.send('INTENT', {
+      type: 'INTENT',
+      requestId: 9,
+      intent: { type: 'STASH_DEPOSIT', itemInstanceId: wood, count: 3 },
+    });
+    const isStash = (e: SimEvent) => e.type === 'STASH_CHANGED' && e.reason === 'DEPOSITED';
+    await expect.poll(() => hostSaw.find(isStash)).toMatchObject({ entityId: sim.stash.id });
+    await expect.poll(() => guestSaw.find(isStash)).toBeDefined();
+    expect(sim.stash.count('item.wood')).toBe(3);
+    expect(sim.getInventory(id)!.slots[0]!.count).toBe(2);
+
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    const room = await new Client(base).reconnect(token);
+    open.push(room);
+    const reloadSaw = seen(room);
+    await nextWelcome(room);
+    await expect
+      .poll(() => reloadSaw.find((e) => e.type === 'STASH_CHANGED' && e.reason === 'SYNC'))
+      .toMatchObject({ inventory: sim.stash.get() });
+  });
+
   it('keeps equipment private, shows visible gear to all, and resyncs it on reload', async () => {
     const { room: hostRoom, guest, sim, id } = await gameWithGuest();
     const seen = (room: ClientRoom) => {

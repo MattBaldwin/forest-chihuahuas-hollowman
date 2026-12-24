@@ -19,6 +19,8 @@ const HALF_ANGLE = INTERACTION_FACING_HALF_ANGLE - (10 * Math.PI) / 180;
 const ITEM_RADIUS = 0.25;
 /** How tall an item lying on the ground is drawn, about (m). */
 const ITEM_HEIGHT = 0.3;
+/** How tall the camp stash's crate is drawn, about (m). */
+const STASH_HEIGHT = 0.6;
 /** How tall a resource node is drawn for its size, about (logs and stones are low, piles taller). */
 const NODE_HEIGHT_FOR_SIZE = 0.7;
 
@@ -75,10 +77,15 @@ export interface LookState {
   /** Items lying in the world, by entity id. */
   items: Iterable<EntityId>;
   item: (id: EntityId) => EntityState | undefined;
+  /** The camp stash (#38), once the authority has said where it is. */
+  stash?: { id: EntityId; x: number; y?: number; z: number; radius: number } | null;
 }
 
+/** The camp stash's prompt (#38). Its id comes from the authority. */
+const STASH_PROMPT = { verb: 'Open', name: 'Camp stash' } as const;
+
 /**
- * Decides what the local player is looking at (#34): the resource node or item in reach whose
+ * Decides what the local player is looking at (#34): the resource node, item or camp stash in reach whose
  * direction is closest to their look. Only decides what the prompt offers; the authority checks
  * reach and facing again when asked. Prompt objects are cached, so a frame allocates nothing
  * while the target stays the same.
@@ -121,6 +128,11 @@ export class InteractionTargets {
       }
     }
     this.hasPicked = false;
+    const stash = look.stash;
+    if (stash && targetScore(look.x, look.z, look.yaw, stash.x, stash.z, stash.radius) < best) {
+      this.setPicked(stash.x, stash.y ?? 0, stash.z, stash.radius, STASH_HEIGHT);
+      return this.stashPrompt(stash.id);
+    }
     if (item !== null) {
       const t = look.item(item)?.transform;
       if (t) this.setPicked(t.x, t.y, t.z, ITEM_RADIUS, ITEM_HEIGHT);
@@ -168,6 +180,16 @@ export class InteractionTargets {
         name: resolveText(def.name),
         ...(missingTool ? { missingTool } : {}),
       };
+      this.prompts.set(key, prompt);
+    }
+    return prompt;
+  }
+
+  private stashPrompt(id: EntityId): PromptTarget {
+    const key = `s${id}`;
+    let prompt = this.prompts.get(key);
+    if (!prompt) {
+      prompt = { target: { kind: 'STASH', id }, ...STASH_PROMPT };
       this.prompts.set(key, prompt);
     }
     return prompt;
