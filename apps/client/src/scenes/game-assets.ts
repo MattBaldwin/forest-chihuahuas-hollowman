@@ -2,6 +2,8 @@ import { playerRigAssets } from '../characters/rig-loader';
 import { CAMPFIRE_TEXTURE_ASSETS } from '../engine/lighting/campfire-maps';
 
 export const LANTERN = 'models/lantern';
+/** The shared camp stash's crate (#38). */
+export const CAMP_STASH = 'models/camp-stash';
 
 /**
  * Assets the in-game scene loads (preloaded at boot so single player works offline). In a module
@@ -10,6 +12,7 @@ export const LANTERN = 'models/lantern';
  */
 export const GAME_SCENE_ASSETS: readonly string[] = [
   LANTERN,
+  CAMP_STASH,
   ...CAMPFIRE_TEXTURE_ASSETS,
   ...playerRigAssets(),
 ];

@@ -10,12 +10,15 @@ export interface ViewState {
   aiming: boolean;
   /** The inventory screen is open (#36). */
   inventoryOpen: boolean;
+  /** The inventory screen shows the camp stash beside the pack (#38). Only while it is open. */
+  stashOpen: boolean;
 }
 
 export const INITIAL_VIEW_STATE: ViewState = {
   pointerLocked: false,
   aiming: false,
   inventoryOpen: false,
+  stashOpen: false,
 };
 
 export const viewStore = createStore<ViewState>()(() => INITIAL_VIEW_STATE);

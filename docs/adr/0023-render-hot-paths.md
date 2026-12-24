@@ -3,6 +3,7 @@
 - Status: accepted
 - Issue: #157
 - Related: ADR 0006 (single player in a worker), ADR 0016 (atmosphere and quality presets)
+- Amended by: ADR 0060 (the camera now queries its own world, without tree trunks)
 
 ## Context
 

@@ -164,7 +164,8 @@
 }
 
 .dollColumn,
-.packColumn {
+.packColumn,
+.stashColumn {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -228,6 +229,27 @@
   display: grid;
   grid-template-columns: repeat(5, 92px);
   gap: var(--space-2);
+}
+
+/* --- Camp stash (#38): the pack and the shared stash side by side, no paper doll ------------- */
+
+.board[data-stash] {
+  grid-template-columns: auto auto;
+  gap: var(--space-6);
+}
+.board[data-stash] .grid {
+  grid-template-columns: repeat(var(--grid-columns, 5), 76px);
+}
+.sectionMeta {
+  letter-spacing: 0.08em;
+  text-transform: none;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+  opacity: 0.8;
+}
+.stashColumn {
+  padding-left: var(--space-6);
+  border-left: 1px solid var(--color-line);
 }
 
 .empty {
@@ -780,6 +802,76 @@
   }
   .header .meta {
     font-size: var(--font-size-xs);
+  }
+}
+
+/* The stash view on screens too narrow for two fixed grids: both grids share the width. */
+@media (max-width: 1080px) {
+  .board[data-stash] {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: var(--space-4);
+  }
+  .board[data-stash] .grid {
+    grid-template-columns: repeat(var(--grid-columns, 5), minmax(0, 1fr));
+  }
+  .panel:has(.board[data-stash]) {
+    width: 100%;
+  }
+  .stashColumn {
+    padding-left: var(--space-4);
+  }
+}
+
+/* A phone held upright: the stash goes under the pack. */
+@media (max-width: 760px) {
+  .board[data-stash] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stashColumn {
+    padding: var(--space-3) 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--color-line);
+  }
+}
+
+/* A phone held sideways: short cells so both grids fit the height, names left to the sheet. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .board[data-stash] .cell {
+    aspect-ratio: auto;
+    height: 46px;
+    padding: 4px;
+  }
+  .board[data-stash] .itemName {
+    display: none;
+  }
+  .board[data-stash] .itemIconLabelled {
+    top: 13%;
+  }
+  .board[data-stash] .grid {
+    gap: 5px;
+  }
+  .board[data-stash] .sectionLabel {
+    margin-bottom: var(--space-2);
+  }
+  /* The panel gives its height to the grids: a one-line header, no footer. */
+  .backdrop:has(.board[data-stash]) {
+    padding: max(var(--space-2), env(safe-area-inset-top))
+      max(var(--space-2), env(safe-area-inset-right))
+      max(var(--space-2), env(safe-area-inset-bottom))
+      max(var(--space-2), env(safe-area-inset-left));
+  }
+  .panel:has(.board[data-stash]) {
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+  }
+  .panel:has(.board[data-stash]) .header {
+    padding-bottom: var(--space-2);
+  }
+  .panel:has(.board[data-stash]) .title {
+    font-size: var(--font-size-lg);
+  }
+  .panel:has(.board[data-stash]) .footer {
+    display: none;
   }
 }
 
