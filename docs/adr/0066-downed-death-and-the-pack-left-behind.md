@@ -38,6 +38,7 @@ interaction runtime refuses actors in it.
 
   The sim reads the one definition. A sim option can replace it (the sparring ground holds the
   downed still for review).
+
 - **Revive is an interaction provider** (`DOWNED_PLAYER`) on the #34 channel runtime, so reach,
   facing, channelling and interruption come for free. The revived player keeps their inventory
   and equipment untouched.
