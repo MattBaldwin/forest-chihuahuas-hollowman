@@ -345,6 +345,8 @@ export interface ConiferSpec {
   tiers: number;
   bark: readonly [string, string];
   colors: LeafColors;
+  /** How much it has lost to age (0 none): stretches of dead branches. */
+  gaps?: number;
 }
 
 interface Bough {
@@ -358,6 +360,8 @@ interface Bough {
   t: number;
   /** A number of its own, for everything else about it. */
   own: number;
+  /** Dead: the branch alone. */
+  bare: boolean;
 }
 
 /**
@@ -372,7 +376,6 @@ function spray(
   wide: number,
   color: Color,
   wind: number,
-  bare = false,
 ): void {
   const [u0, v0] = LEAF_CELL.bough;
   const flip = Math.sin(at.x * 91 + at.y * 57 + at.z * 73) < 0 ? -1 : 1;
@@ -388,13 +391,13 @@ function spray(
       at,
       axis,
       color,
-      bare ? SOLID.u : u0 + 0.004 + f * 0.488,
-      bare ? SOLID.v : v0 + 0.25 + j * flip * 0.2,
+      u0 + 0.004 + f * 0.488,
+      v0 + 0.25 + j * flip * 0.2,
       wind * (0.4 + 0.6 * f),
     );
     b.card[v * 2] = f * len;
     // Past 50 marks a card of this sort: no other is anywhere near that wide.
-    b.card[v * 2 + 1] = 100 + j * wide * (bare ? 1 - 0.6 * f : 1);
+    b.card[v * 2 + 1] = 100 + j * wide;
     return v;
   }) as [number, number, number, number];
   b.quad(...id);
@@ -425,22 +428,26 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       color: foot
         .clone()
         .lerp(body, Math.min(1, Math.max(0, y) / 2))
-        .lerp(within, 0.85 * Math.min(1, Math.max(0, (y - s.clear) / 2.5))),
+        .lerp(within, 0.6 * Math.min(1, Math.max(0, (y - s.clear) / 5))),
     })),
     [12, 7, 4][detail]!,
     (a, k) => {
       const root = Math.max(0, Math.cos(a * 5 + phase));
       return 1 + Math.exp(-Math.max(0, heights[k]!) * 3) * (0.25 + 0.9 * root * root);
     },
-    2,
+    // Twice round, whole, at the bark's scale (0.62): no seam.
+    2 / 0.62,
   );
 
   const boughs: Bough[] = [];
   // Fuller on one side, and lopped here and there: no two outlines alike from any side.
   const heavy = rng.float(0, 6.28);
   const gap = rng.float(0, 6.28);
+  const thin = s.gaps ?? 0;
   for (let k = 0; k < s.tiers; k++) {
     const t0 = k / (s.tiers - 1);
+    // An old tree has lost whole stretches, more of them low down.
+    const lost = thin * (1.15 - 0.6 * t0) * (0.5 + 0.5 * Math.sin(k * 1.9 + phase));
     const n = Math.round(6.4 - 1.8 * t0);
     for (let i = 0; i < n; i++) {
       const t = Math.min(1, Math.max(0, t0 + rng.float(-0.55, 0.55) / s.tiers));
@@ -458,12 +465,13 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
         droop: 0.52 - 0.3 * t + rng.float(-0.1, 0.14),
         t,
         own: rng.next(),
+        bare: rng.next() < lost,
       });
     }
   }
   const tint = ramp(s.colors);
   const color = new Color();
-  const dead = foot.clone().lerp(body, 0.3).multiplyScalar(0.6);
+  const dead = foot.clone().lerp(body, 0.35).multiplyScalar(0.8);
   const out = V();
   const side = V();
   const axis = V();
@@ -480,6 +488,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     const hue = (f: number, more = 0) =>
       tint(0.1 + 0.42 * f + 0.22 * q.t + 0.16 * (q.own - 0.5) + more, color);
     if (detail === 2) {
+      if (q.bare) return;
       // One spray to a bough, and low down every fifth left to its neighbours.
       if (i % 5 === 4 && q.t < 0.5) return;
       axis.copy(out).setY(slope(0.45)).normalize();
@@ -487,9 +496,19 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       return;
     }
     if (detail === 0) {
-      axis.copy(out).setY(slope(0.35)).normalize();
-      spray(leaves, point(0, at), axis, q.len * 0.66, 0.012 + q.len * 0.0045, dead, 0.1, true);
+      // The branch itself starts inside the trunk, tapers and droops with its bough.
+      const thick = 0.012 + q.len * 0.011;
+      tube(
+        wood,
+        [0, 0.22, 0.46, 0.72].map((f, k) => ({
+          at: point(f, V()),
+          radius: thick * [1.25, 0.95, 0.65, 0.2][k]!,
+          color: dead,
+        })),
+        3,
+      );
     }
+    if (q.bare) return;
     // Sprays either side and one at the tip, longest in the middle of the bough.
     const pairs = detail === 0 ? (q.len > 1.5 ? 4 : q.len > 0.8 ? 3 : 2) : q.len > 1.2 ? 2 : 1;
     for (let k = 0; k < pairs; k++)
@@ -528,6 +547,29 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       0.8,
     );
   });
+  // Short growth against the trunk, crossing in front of it: no bare pole from any side.
+  const inner = [46, 34, 24][detail]!;
+  for (let k = 0; k < inner; k++) {
+    const t = 0.08 + (0.88 * (k + 0.5)) / inner;
+    const turn = phase + k * 2.4;
+    const own = Math.sin(k * 7.3 + phase);
+    out.set(Math.cos(turn), 0, Math.sin(turn));
+    side.set(-out.z, 0, out.x);
+    const y = s.clear + (s.height - s.clear) * t;
+    const long = (0.4 + 0.34 * s.spread * (1 - t)) * (1 + 0.25 * own) * [1, 1.2, 1.5][detail]!;
+    axis
+      .copy(out)
+      .multiplyScalar(0.6)
+      .addScaledVector(side, k % 2 ? 0.8 : -0.8)
+      .setY(-0.3 + 0.35 * own)
+      .normalize();
+    at.copy(out)
+      .multiplyScalar(radius(y) * 1.05)
+      .addScaledVector(axis, -long * 0.45)
+      .addScaledVector(out, long * 0.2)
+      .setY(y);
+    spray(leaves, at, axis, long, long * 0.36, tint(0.08 + 0.3 * t + 0.08 * own, color), 0.2);
+  }
   // The leader.
   spray(
     leaves,
@@ -563,7 +605,9 @@ function skirts(boughs: readonly Bough[], s: ConiferSpec): BufferGeometry {
       const a = (i / sides) * 6.283 + k;
       const near = own.reduce((x, q) => (Math.cos(q.a - a) > Math.cos(x.a - a) ? q : x));
       const r = near.len * (i % 2 ? 0.95 : 0.7);
-      return b.vertex(V(Math.cos(a) * r, y, Math.sin(a) * r), up, white, SOLID.u, SOLID.v);
+      // Ragged: a level rim would draw a level line across the trunk.
+      const hem = y + ((s.height - s.clear) / rows) * (0.3 + 0.55 * Math.sin(i * 2.6 + k * 1.7));
+      return b.vertex(V(Math.cos(a) * r, hem, Math.sin(a) * r), up, white, SOLID.u, SOLID.v);
     });
     ring.forEach((o, i) => b.index.push(top, o, ring[(i + 1) % sides]!));
   }

@@ -42,7 +42,7 @@ export interface SurfaceOptions {
   /** Physically based highlights at this roughness (people, metal); otherwise plain diffuse. */
   roughness?: number;
   twoSided?: boolean;
-  /** Folds away whole when the camera is right against it, so a trunk never hides the player. */
+  /** Melts away whole when the camera is right against it, so a trunk never hides the player. */
   opens?: boolean;
   color?: ColorRepresentation;
 }
@@ -123,7 +123,9 @@ ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind ? 'attribute float aWind; uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; attribute vec2 aCard;' : ''}
-${o.leaves ? CLEAR : ''}`;
+${o.leaves ? CLEAR : ''}
+${o.opens ? 'varying float vLtKeep;' : ''}
+${o.opens || o.leaves ? KEEP : ''}`;
   const main = /* glsl */ `
 ${o.lay === 'bind' ? 'vLtBind = position; vLtBindN = normal;' : ''}
 ${o.lay === 'uv' ? 'vLtUv = uv;' : ''}
@@ -150,8 +152,8 @@ ${o.leaves ? 'vLtTall = position.y * length( ltModel[ 1 ].xyz );' : ''}
 ${
   // Whole, since a trunk cut open shows its shell. What sits up on a trunk (a hollow) goes first.
   o.opens
-    ? /* glsl */ `vec3 foot = ltModel[ 3 ].xyz - cameraPosition;
-transformed *= step( 2.9 + 0.7 * step( - 1.5, foot.y ), length( foot.xz ) );`
+    ? /* glsl */ `vLtKeep = ltKeep( ltModel[ 3 ].xyz );
+transformed *= step( 1e-3, vLtKeep );`
     : ''
 }
 ${
@@ -168,7 +170,8 @@ if ( aCard.y > 50.0 ) {
   // Seen end-on it would shrink to nothing: it leans a little towards the picture.
   vec3 lean = normalize( along - to * dot( along, to ) * 0.5 );
   vec3 across = normalize( cross( lean, to ) + vec3( 0.0, 1e-4, 0.0 ) );
-  float keep = smoothstep( 1.7, 3.3, distance( vLtWorld + along * 0.4 * size, cameraPosition ) );
+  float keep = smoothstep( 1.7, 3.3, distance( vLtWorld + along * 0.4 * size, cameraPosition ) )
+    * ltKeep( ltModel[ 3 ].xyz );
   float wide = aCard.y - 100.0;
   vec3 spread = ( lean * aCard.x + across * wide ) * size * keep;
   vLtWorld += spread;
@@ -204,6 +207,25 @@ float ltClear( vec3 p ) {
   float high = smoothstep( 1.75, 2.1, vLtTall ) * smoothstep( - 2.3, - 1.7, p.y - cameraPosition.y );
   return mix( 1.0, smoothstep( 2.6, 4.9, distance( p, cameraPosition ) ), high );
 }`;
+/** How much of a tree standing at `foot` to keep, by how near the camera is to its trunk. */
+const KEEP = /* glsl */ `
+float ltKeep( vec3 foot ) {
+  vec3 to = foot - cameraPosition;
+  // A hollow sits up on its trunk, and goes a little sooner.
+  float sooner = 0.5 * step( - 1.5, to.y );
+  return smoothstep( 2.1 + sooner, 3.7 + sooner, length( to.xz ) );
+}`;
+/**
+ * Multisampled, a melting trunk covers fewer and fewer of each pixel's samples: truly see-through,
+ * with no pattern. Without samples (Low) it takes the game's own rule, the noise of `OccluderFade`.
+ */
+const MELT = /* glsl */ `float ltMelt = min( vLtKeep, smoothstep( 0.9, 1.9, distance( vLtWorld, cameraPosition ) ) );
+#ifdef ALPHA_TO_COVERAGE
+  if ( ltMelt < 0.02 ) discard;
+  diffuseColor.a = ltMelt;
+#else
+  if ( ltMelt < 0.999 && ltMelt <= fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
+#endif`;
 /** Clusters fold away in the vertex shader; the solid hearts behind them (`SOLID`) are cut clean. */
 const OPEN_VIEW = /* glsl */ `if ( vLtCrown < 0.5 && distance( vLtLeaf, vec2( 0.25, 0.75 ) ) < 1e-3 && ltClear( vLtWorld ) < 0.98 ) discard;`;
 
@@ -261,7 +283,9 @@ const NIGHT_LEAVES = /* glsl */ `
 /** The same for trunks, and a pale edge that sets them apart from the dark behind. */
 const NIGHT_WOOD = /* glsl */ `
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
-  outgoingLight += ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) + ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) ) * ( 1.0 - ltDay );`;
+  outgoingLight += ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) + ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) ) * ( 1.0 - ltDay );
+  // By day the sunlit ground throws a warm light back up on what stands in the shade.
+  outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
 
 function surface(o: SurfaceOptions, tint?: string): string {
   const n = (v: number | undefined, d: number) => (v ?? d).toFixed(4);
@@ -286,6 +310,7 @@ function surface(o: SurfaceOptions, tint?: string): string {
         })();
   return /* glsl */ `
   ${o.leaves ? OPEN_VIEW : ''}
+${o.opens ? MELT : ''}
   float ltDk = ltDarkness( vLtWorld );
   vec3 ltN = normalize( vLtNormal );
   ${
@@ -314,7 +339,7 @@ const FINISH = /* glsl */ `
   float ltL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
   float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
   outgoingLight = mix( outgoingLight, ltL * vec3( 0.62, 1.0, 1.42 ), 0.62 * ( 1.0 - ltDay ) * ltCool );
-  outgoingLight = mix( outgoingLight, outgoingLight * 0.32 + ltDark, ltDk );
+  outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.32, 0.62, ltDay ) + ltDark, ltDk );
   // Lanterns someone keeps lit: the nearest few, without shadows. Their glass is the light itself.
   if ( ltDay < 0.95 ) for ( int i = 0; i < ${LAMPS}; i ++ ) {
     vec3 to = ltLamps[ i ].xyz - vLtWorld;
@@ -378,6 +403,7 @@ ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
+${o.opens ? 'varying float vLtKeep;' : ''}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;
 ${AIR_PARS}${extra?.pars ?? ''}`,
       )

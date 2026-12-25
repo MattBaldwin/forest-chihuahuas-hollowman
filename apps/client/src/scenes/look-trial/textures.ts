@@ -103,33 +103,38 @@ function bough(g: Ctx, ox: number, oy: number, s: number) {
   const rng = createRng('look-trial/bough');
   const cy = oy + s / 2;
   const stem = (t: number) => cy + s * 0.035 * Math.sin(t * 3.4);
-  /** A clump of needles about (x, y), fanned round `a`. */
-  const clump = (x: number, y: number, a: number, len: number, tone: number) => {
-    for (let k = 0; k < 7; k++) {
-      const turn = a + (k - 3) * 0.23 + rng.float(-0.08, 0.08);
-      const l = len * (1 - 0.09 * Math.abs(k - 3)) * rng.float(0.8, 1.12);
-      const w = s * 0.0078;
-      g.fillStyle = grey(tone + rng.float(-0.05, 0.09));
-      g.beginPath();
-      g.moveTo(x - Math.sin(turn) * w, y + Math.cos(turn) * w);
-      g.lineTo(x + Math.cos(turn) * l, y + Math.sin(turn) * l);
-      g.lineTo(x + Math.sin(turn) * w, y - Math.cos(turn) * w);
-      g.fill();
-    }
+  /** One needle: widest near its foot, and drawn out to a point. */
+  const needle = (x: number, y: number, a: number, len: number, tone: number) => {
+    const w = s * 0.0033;
+    const [ux, uy] = [Math.cos(a), Math.sin(a)];
+    g.fillStyle = grey(tone + rng.float(-0.06, 0.1));
+    g.beginPath();
+    g.moveTo(x - uy * w * 0.6, y + ux * w * 0.6);
+    g.lineTo(x + ux * len * 0.4 - uy * w, y + uy * len * 0.4 + ux * w);
+    g.lineTo(x + ux * len, y + uy * len);
+    g.lineTo(x + ux * len * 0.4 + uy * w, y + uy * len * 0.4 - ux * w);
+    g.lineTo(x + uy * w * 0.6, y - ux * w * 0.6);
+    g.fill();
   };
+  /** Needles set close along both sides of a twig, sweeping forward, more so towards its end. */
   const twig = (x: number, y: number, a: number, len: number, tone: number) => {
-    const n = Math.max(2, Math.round(len / (s * 0.036)));
+    const n = Math.max(5, Math.round(len / (s * 0.0095)));
     const bend = rng.float(-0.25, 0.25);
     for (let i = 0; i <= n; i++) {
       const t = i / n;
       const dir = a + bend * t;
-      clump(
-        x + Math.cos(dir) * len * t,
-        y + Math.sin(dir) * len * t,
-        dir,
-        s * (0.056 - 0.016 * t),
-        tone + 0.2 * t,
-      );
+      const px = x + Math.cos(dir) * len * t;
+      const py = y + Math.sin(dir) * len * t;
+      const long = s * (0.037 - 0.009 * t);
+      for (const j of [-1, 1])
+        needle(
+          px,
+          py,
+          dir + j * (0.78 - 0.5 * t) + rng.float(-0.09, 0.09),
+          long * rng.float(0.8, 1.12),
+          tone + 0.2 * t,
+        );
+      if (i % 3 === 0 || i === n) needle(px, py, dir, long * 1.1, tone + 0.1 + 0.2 * t);
     }
   };
   for (const [tone, reach] of [
@@ -405,6 +410,24 @@ export function barkDetail(): Texture {
 }
 
 /** Birch: smooth, pale, with dark sideways scars. */
+/** A conifer's bark: long plates split by crooked cracks, each its own shade. Nothing larger. */
+export function plateDetail(): Texture {
+  const plate = (u: number, v: number): [number, number] => {
+    const wu = u + (value(u, v, 7, 5, 31) - 0.5) * 0.07;
+    const wv = v + (value(u, v, 6, 7, 37) - 0.5) * 0.06;
+    const [near, next, id] = cell(wu, wv, 11, 4, 41);
+    return [step(0, 0.2, next - near), id];
+  };
+  const h: Field = (u, v) => {
+    const [solid] = plate(u, v);
+    return solid * (0.72 + 0.28 * value(u, v, 34, 9, 43));
+  };
+  return detail(512, 2.2, h, (u, v) => {
+    const [solid, id] = plate(u, v);
+    return 0.36 + solid * (0.1 + 0.12 * id + 0.14 * value(u, v, 34, 9, 43));
+  });
+}
+
 export function birchDetail(): Texture {
   const scar = (u: number, v: number) => {
     let m = 0;
