@@ -17,6 +17,8 @@ export function TestStarts() {
   const scenarios = [...gameContent().all(StartScenarioType)].sort((a, b) => a.order - b.order);
   // Creature spawning (#46): off in the shipped game until the creatures have their models.
   const [creatures, setCreatures] = useState(false);
+  // Wild chihuahua encounters (#64): off in the shipped game until chihuahuas have their models.
+  const [chihuahuas, setChihuahuas] = useState(false);
   return (
     <div className={styles.panel} data-testid="test-starts-panel">
       <p className={styles.help}>Start a test game further along. Not saved.</p>
@@ -25,6 +27,12 @@ export function TestStarts() {
         checked={creatures}
         onChange={setCreatures}
         testId="test-start-creatures"
+      />
+      <SwitchRow
+        label="Chihuahuas (stand-in bodies)"
+        checked={chihuahuas}
+        onChange={setChihuahuas}
+        testId="test-start-chihuahuas"
       />
       {scenarios.map((s) => (
         <button
@@ -37,6 +45,7 @@ export function TestStarts() {
               mode: 'SINGLE_PLAYER',
               scenario: s.id,
               ...(creatures ? { creatures: true } : {}),
+              ...(chihuahuas ? { chihuahuas: true } : {}),
               ...profileParams(settings),
             })
           }
