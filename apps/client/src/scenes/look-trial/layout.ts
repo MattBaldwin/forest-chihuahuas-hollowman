@@ -42,6 +42,7 @@ export const DARK_PLACES: readonly (readonly [number, number, number, number])[]
   [20, -7, 10, 1],
   [-14, 20, 10, 0.9],
   [17, 18, 10, 0.9],
+  [-10, -15.5, 6.5, 1],
 ];
 
 function catmull(points: readonly (readonly [number, number])[], step: number): Spot[] {

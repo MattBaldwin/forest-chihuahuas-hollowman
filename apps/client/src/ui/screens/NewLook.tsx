@@ -1,5 +1,6 @@
 import { chooseLookTrial } from '../../scenes/look-trial/flag';
 import { useApp } from '../app-context';
+import styles from './MainMenu.module.css';
 import { profileParams } from './profile';
 
 /**
@@ -12,7 +13,7 @@ export function NewLook() {
   return (
     <button
       type="button"
-      className="btn"
+      className={`btn ${styles.trial}`}
       data-testid="menu-new-look"
       onClick={() => {
         chooseLookTrial(true);

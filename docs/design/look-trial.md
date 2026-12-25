@@ -2,7 +2,7 @@
 
 A stylized look for one real scene, behind `?look=trial` or **New look (trial)** in the main menu, in dev, end-to-end and `VITE_TEST_KIT=on` review builds (`&stats=1` adds the frame-rate overlay: one line on a phone, tap for the rest). Ordinary builds contain none of it. This is the working recipe: what the picture is made of, how to run it, what was dropped, and what is left.
 
-**Status:** a blind review scored the speed-test frame (b36cccb) 7. The owner has said the pictures they have seen, that one included, do not pass. The frames now in `docs/screenshots/look-trial-315/` answer that review and wait for a fresh one.
+**Status:** a fresh blind review of 31 frames at 49815bf failed: median 6, lowest 5. It asked for light on the threat at night, smaller and less repetitive leaves, a subject in every place, and more dread by day. The frames now in `docs/screenshots/look-trial-315/` answer that and wait for the next review. People and creatures are reworked under #326.
 
 ## The picture
 
@@ -29,6 +29,8 @@ All in `apps/client/src/scenes/look-trial/`.
 | Sky                   | Gradient, clouds from blended round puffs on flat feet, stars, moon                                                                                                                                                                                                                                                                                                 | `sky.ts`                        |
 | Textures              | Painted at load on canvases or from noise; nothing is downloaded                                                                                                                                                                                                                                                                                                    | `textures.ts`                   |
 | Light on people       | Sky light on the upper edges plus a camera-side fill (warm by day, cool at night), because the player's back faces the camera and the sun is ahead                                                                                                                                                                                                                  | `EDGE` in `material.ts`         |
+| Light at night        | The flashlight falls off so steeply that near grass burned out before a figure showed. `LtDirect` compresses anything above a level, by kind of surface. The beam aims 7 m ahead of the player and 0.4 m up (`aimBeam`), or upright it hits the ground at the threat's feet                                                                                         | `material.ts`, `look-trial.ts`  |
+| Leaves near you       | A conifer's boughs draw in to the trunk on the camera's side, whole, and vanish once in. Cutting them by height left floating green strips                                                                                                                                                                                                                          | `material.ts`                   |
 | Firelight             | 2550 K, intensity 14 at night and 4 by day. Moon shadows are at 62%, or they show as rust-red stains by the fire                                                                                                                                                                                                                                                    | `tune` in `look-trial.ts`       |
 
 ## What makes it uneasy
@@ -41,6 +43,15 @@ A reviewer liked the speed test but asked whether it was a horror game. The dayl
 - **One guardian** by the log at the fire, watching the way ahead. Its eyes glow only at night.
 
 `scripts/look-trial/build-figures.ts` sculpts them with the player's tools (`figures.ts` draws them): Hollowed 5.8 k and 5.9 k triangles (112 and 115 KB), guardian 4.6 k (87 KB). None has a skeleton. They are placed by hand and are not part of the simulation.
+
+## What people left
+
+`traces.ts`, placed by rule, seeded, with no hand placement except the chopping block and boot at the camp. One material for all of it.
+
+- **Eight traces**: lantern post, washing (one shirt with its chest worn through), stick effigy with an empty ring for a chest, cabin corner, tarp shelter, torn pack, a lone chair facing a tree, a scratched-out sign. `leaveTraces` keeps them 7.6 m apart, off the trail, clear of trees, and picks the kind whose nearest twin is farthest away. Dark places get only the effigy, chair and lantern. Undergrowth keeps clear of them.
+- **Things hung from boughs**: twig figures over the trail, and stick figures or red rags in the woods, more of them the further you stray. Nothing hangs within 2.6 m of the camera. This is what gives dense conifers a subject: nothing larger fits between them.
+- **A watcher** at the edge of every dark place: a tall black shape with two pale eyes, not drawn within 13 m.
+- **Lanterns** light the three nearest at night from the surface shader (`ltLamps`), with no shadows and no extra lights in the pool.
 
 ## Walking in it
 
@@ -86,7 +97,7 @@ npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
 - Run at most two captures at once on four cores.
 - **Stop the preview server before `perf:check` or `e2e`.** Its lock stops both from starting.
 - The software renderer uses one point light and no real flashlight beam unless `&stats=1` or `WARM=1`. Check both ways: the beam burned the pale trail white, and only the full pool showed it.
-- `TOUCH` walks and looks with real touches. `UNTIL_Z=-14` draws nothing until the player is that far up the trail, because at a few frames a second they overshoot (the steering too: check the forest's edge with `UNTIL_Z=-999`). `CAMS` takes free cameras; `TOP=1` lists the dearest draws.
+- `TOUCH` walks and looks with real touches. `UNTIL_Z=-14` draws nothing until the player is that far up the trail, then holds the game still, because at a few frames a second they overshoot (the steering too: check the forest's edge with `UNTIL_Z=-999`). `CAMS` takes free cameras; `TOP=1` lists the dearest draws.
 - `OVERDRAW=1` with `"look=trial&debug=gl&nopost"` draws how often each pixel is painted (5/255 a layer).
 - `perf:check` measures the game without the flag. It says nothing about the trial.
 
@@ -94,15 +105,15 @@ npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
 
 Medium, at the start of the game, with the full light pool a phone uses (`&stats=1`):
 
-|                             | Stage 1                      | Now       | Budget |
-| --------------------------- | ---------------------------- | --------- | ------ |
-| Triangles, portrait         | 6.18 M (one shadow light)    | 618 k     | 800 k  |
-| Triangles, landscape        | 6.18 M (one shadow light)    | 777 k     | 800 k  |
-| Draws, portrait / landscape | 115 / 118 (one shadow light) | 189 / 195 | 600    |
-| Shader programs             | not measured                 | 40        | 60     |
-| GPU memory                  | not measured                 | 86 MB     | 256 MB |
+|                             | Stage 1                      | Now                       | Budget |
+| --------------------------- | ---------------------------- | ------------------------- | ------ |
+| Triangles, portrait         | 6.18 M (one shadow light)    | 617 k                     | 800 k  |
+| Triangles, landscape        | 6.18 M (one shadow light)    | 790 k                     | 800 k  |
+| Draws, portrait / landscape | 115 / 118 (one shadow light) | 211 / 222                 | 600    |
+| Shader programs             | not measured                 | 40 (before the traces)    | 60     |
+| GPU memory                  | not measured                 | 86 MB (before the traces) | 256 MB |
 
-Programs and memory come from the overlay in one portrait day frame shortly before the last fixes. Low drew 297 k triangles in 82 draws, without shadows (portrait day). Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.**
+Programs and memory come from the overlay in one portrait day frame shortly before the last fixes. Low drew 416 k triangles in 98 draws, without shadows (landscape day). Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.**
 
 How it got there, all in `scatter.ts` and `plants.ts`:
 
@@ -131,7 +142,8 @@ Done since stage 1: the triangle budget, the grown-up player, the dot grid, the 
 1. **Frame rate on a real phone.**
 2. **Motion:** models switching with distance and leaf clusters turning as the camera moves, at a real frame rate.
 3. **Real collision** in the simulation, in place of `steer.ts`. The Hollowed and the guardian need skeletons and clips.
-4. Grass still ends in a hard edge at the trail. Shadows on Low.
+4. Some places off the trail still have no subject, and a trunk whose boughs have drawn in can look cut off where they start again. The creature's shadow in the beam is short.
+5. Grass still ends in a hard edge at the trail. Shadows on Low.
 
 It must work for a generated forest, so no fixing the look by placing things by hand. The 16 framing trees in `forest()` are hand-placed today.
 

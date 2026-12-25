@@ -54,6 +54,8 @@ function card(
   const cos = Math.cos(roll) * size * 0.5;
   const sin = Math.sin(roll) * size * 0.5;
   const [u0, v0] = LEAF_CELL[cell];
+  // Half of them mirrored: with any roll and size, one picture never lines up with itself.
+  const flip = Math.sin(roll * 57.3) < 0 ? -1 : 1;
   const id = (
     [
       [-1, -1],
@@ -66,7 +68,7 @@ function card(
       at,
       normal,
       color,
-      u0 + 0.004 + (i + 1) * 0.246,
+      u0 + 0.004 + (i * flip + 1) * 0.246,
       v0 + 0.004 + (j + 1) * 0.246,
       wind,
     );
@@ -153,7 +155,7 @@ function crown(
         b,
         at,
         rng.float(0, 6.28),
-        o.size * rng.float(0.82, 1.2) * [1.12, 1.4, 2.2][detail]!,
+        o.size * (0.62 + 0.72 * rng.next() ** 1.4) * [1.12, 1.4, 2.2][detail]!,
         n,
         color,
         o.cell,
@@ -228,18 +230,27 @@ export function broadleaf(
   };
   const fork = s.clear + (s.height - s.clear) * 0.3;
   const stops: TubeStop[] = [];
+  // Wood takes the crown's shade as it goes in: lit bark among dark leaves looks cut off.
+  const within = c(s.colors.dark).multiplyScalar(0.55);
+  const inCrown = (y: number) =>
+    0.94 * Math.min(1, Math.max(0, (y - s.clear * 0.72) / (s.clear * 0.34)));
   const heights = [-0.4, 0, 0.12, 0.28, 0.5, 0.85, 1.4, 2.2, 3.2];
   for (let y = 4.4; y < fork; y += 1.3) heights.push(y);
   heights.push(fork);
-  for (const y of heights.filter((h) => h <= fork)) {
+  // On up through the crown to a point: a trunk that stops at the fork shows as a snapped pipe.
+  const tip = s.height * 0.9;
+  heights.push(fork + (tip - fork) * 0.5, tip);
+  for (const y of heights) {
     const t = Math.max(0, y) / s.height;
+    const thin = y > fork ? 1 - (0.97 * (y - fork)) / (tip - fork) : 1;
     stops.push({
       at: centre(y),
-      radius: s.girth * (1.12 - 0.72 * t),
+      radius: s.girth * (1.12 - 0.72 * t) * thin,
       color: foot
         .clone()
         .lerp(body, Math.min(1, Math.max(0, y) / 1.6))
-        .lerp(top, Math.min(1, t * 1.3)),
+        .lerp(top, Math.min(1, t * 1.3))
+        .lerp(within, inCrown(y)),
     });
   }
   const swell = (y: number) => Math.exp(-Math.max(0, y) * 2.3) * flare;
@@ -297,7 +308,7 @@ export function broadleaf(
         .addScaledVector(mid, 2 * t * (1 - t))
         .addScaledVector(to, t * t),
       radius: r0 * (1 - 0.75 * t),
-      color: top,
+      color: top.clone().lerp(within, Math.max(0.6, inCrown(from.y + (to.y - from.y) * t))),
       wind: 0.2 * t,
     }));
     tube(wood, detail < 2 ? limb : [limb[0]!, limb[3]!], [7, 4, 3][detail]!, undefined, 1);
@@ -444,12 +455,12 @@ export function hollow(seed: string, bark: readonly [lip: string, foot: string])
   const wobble = Array.from({ length: sides }, () => rng.float(0.9, 1.1));
   // Each ring: how wide, how far out of the trunk, how dark. The last two are the empty inside.
   const rings = [
-    [1.5, -0.12, 0.8],
-    [1.24, 0.035, 1.05],
-    [1.05, 0.06, 0.9],
-    [0.94, 0.03, 0.16],
-    [0.84, -0.01, 0],
-    [0.02, -0.02, 0],
+    [1.62, -0.14, 0.8],
+    [1.3, 0.06, 1.05],
+    [1.06, 0.12, 0.9],
+    [0.94, 0.1, 0.12],
+    [0.84, 0.065, 0],
+    [0.02, 0.06, 0],
   ] as const;
   rings.forEach(([w, out, tone], k) => {
     for (let i = 0; i <= sides; i++) {
@@ -509,7 +520,7 @@ export function shrub(
       size: size * 0.62,
       density: 34 / (size * size),
       wind: 0.5,
-      core: 0.7,
+      core: 0.46,
     },
     detail,
   );

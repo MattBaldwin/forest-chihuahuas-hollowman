@@ -5,7 +5,8 @@ import { readBody } from '../src/scenes/look-trial/body';
 import { chooseLookTrial, lookTrial } from '../src/scenes/look-trial/flag';
 import { type Post, steer } from '../src/scenes/look-trial/steer';
 import { cells, type Crop, Scatter } from '../src/scenes/look-trial/scatter';
-import { groundHeight, trailDistance } from '../src/scenes/look-trial/layout';
+import { groundHeight, TRAIL_LINE, trailDistance } from '../src/scenes/look-trial/layout';
+import { leaveTraces, TRACES } from '../src/scenes/look-trial/traces';
 
 describe('look trial (#315)', () => {
   it('is on only with ?look=trial, and only in builds that allow it', () => {
@@ -154,5 +155,21 @@ describe('look trial: the menu choice and the walk', () => {
       expect(at.z).toBeGreaterThan(-80);
       expect(at.z).toBeLessThan(28);
     }
+  });
+
+  it('leaves traces of people by rule: off the trail, clear of the trees, apart and all kinds', () => {
+    const trees = [
+      { x: 8, z: -10, r: 3 },
+      { x: -9, z: -30, r: 3 },
+    ];
+    const left = leaveTraces(trees, TRAIL_LINE);
+    expect(left).toEqual(leaveTraces(trees, TRAIL_LINE));
+    expect(new Set(left.map((o) => o.kind)).size).toBe(Object.keys(TRACES).length);
+    left.forEach((a, i) => {
+      expect(trailDistance(a.x, a.z)).toBeGreaterThan(2.3);
+      for (const t of trees) expect(Math.hypot(t.x - a.x, t.z - a.z)).toBeGreaterThan(0.85);
+      for (const b of left.slice(i + 1))
+        expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(7.5);
+    });
   });
 });

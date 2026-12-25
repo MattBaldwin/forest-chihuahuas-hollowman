@@ -69,6 +69,9 @@ export const SCRIPT: Readonly<Record<'day' | 'night', Script>> = {
   },
 };
 
+/** How many lanterns light their surroundings at once. */
+export const LAMPS = 3;
+
 /** Shared by every material in the trial: one update retunes the scene. */
 export const T = {
   ltTime: { value: 0 },
@@ -82,7 +85,8 @@ export const T = {
   ltDark: { value: new Color() },
   ltMist: { value: new Color() },
   ltPlaces: { value: DARK_PLACES.map((p) => new Vector4(...p)) },
-  ltFire: { value: new Vector3() },
+  /** The lanterns nearest the camera: where, and how bright (0 by day). */
+  ltLamps: { value: Array.from({ length: LAMPS }, () => new Vector4(0, -99, 0, 0)) },
   ltZenith: { value: new Color() },
   ltHorizon: { value: new Color() },
   ltCloudLit: { value: new Color() },

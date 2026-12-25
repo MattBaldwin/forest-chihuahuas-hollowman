@@ -977,6 +977,7 @@ export function createGameScene({
           // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlightOn;
           aimPoint.copy(crosshairAt);
+          if (trial && local) trial.aimBeam(camera.camera.position, local, aimPoint);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
             aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);
