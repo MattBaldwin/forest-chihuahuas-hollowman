@@ -18,6 +18,7 @@ import {
   wantsStarterKit,
   wantsTestPhase,
   wantsTestSpawn,
+  wantsCreatures,
   wantsTestStart,
 } from './starter-kit';
 import { soloBots } from './solo-bots';
@@ -27,7 +28,7 @@ import type { GameTransport } from './transport';
 
 /** What the GAME scene was asked to start (scene params). */
 export type GameLaunch =
-  | { mode: 'SINGLE_PLAYER'; scenario?: string }
+  | { mode: 'SINGLE_PLAYER'; scenario?: string; creatures?: true }
   | { mode: 'MULTIPLAYER'; host: true }
   | { mode: 'MULTIPLAYER'; host: false; code: string }
   | { mode: 'MULTIPLAYER'; resume: ResumeTicket };
@@ -46,7 +47,13 @@ export function parseGameLaunch(
   if (params.mode !== 'MULTIPLAYER') {
     // A test start (#306): test-kit builds only, and single player only.
     const scenario = wantsTestStart(params, search, testKit);
-    return scenario ? { mode: 'SINGLE_PLAYER', scenario } : { mode: 'SINGLE_PLAYER' };
+    // Creatures on (#46): test-kit builds only, like a test start.
+    const creatures = wantsCreatures(params, search, testKit);
+    return {
+      mode: 'SINGLE_PLAYER',
+      ...(scenario ? { scenario } : {}),
+      ...(creatures ? { creatures: true as const } : {}),
+    };
   }
   if (isResumeTicket(params.resume)) return { mode: 'MULTIPLAYER', resume: params.resume };
   if (typeof params.code === 'string')
@@ -159,6 +166,7 @@ export async function createTransport(
       ...(wantsTestSpawn(search) ? { spawnNear: wantsTestSpawn(search) as string } : {}),
       ...(wantsTestPhase(search) ? { startPhase: wantsTestPhase(search) as Phase } : {}),
       ...(launch.scenario ? { scenario: launch.scenario } : {}),
+      ...(launch.creatures ? { enemySpawns: true } : {}),
     };
     // The worker is handed back when the game ends and reused for the next one.
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);

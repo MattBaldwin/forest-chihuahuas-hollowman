@@ -92,6 +92,11 @@ export interface LocalGameOptions {
    * scenario starts a new game. `startPhase` still overrides the scenario's phase.
    */
   scenario?: string;
+  /**
+   * Turn creature spawning on for this game (#46: Test starts → Creatures, `?creatures=on`;
+   * test-kit builds only). Absent: the session preset decides, and every shipped preset has it off.
+   */
+  enemySpawns?: boolean;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -176,6 +181,7 @@ export class LocalGameHost {
     const sim = simModule.createSim({
       ...(this.profiler ? { profiler: this.profiler } : {}),
       ...(start ? { start } : {}),
+      ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),

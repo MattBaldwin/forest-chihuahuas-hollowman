@@ -58,22 +58,25 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 
 `pnpm dev` starts the Vite dev server at http://localhost:5173. Useful URL parameters:
 
-| Parameter                           | Effect                                                                                 |
-| ----------------------------------- | -------------------------------------------------------------------------------------- |
-| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)                     |
-| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                            |
-| `?bench=1`                          | Run the 60 s hands-free benchmark                                                      |
-| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                     |
-| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)         |
-| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`           |
-| `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds) |
-| `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)           |
-| `?start=midway`                     | Single player from a test start (`scratch`, `midway`, `endgame`; dev, e2e, preview)    |
+| Parameter                           | Effect                                                                                      |
+| ----------------------------------- | ------------------------------------------------------------------------------------------- |
+| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)                          |
+| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                                 |
+| `?bench=1`                          | Run the 60 s hands-free benchmark                                                           |
+| `?creatures=on`                     | Single player with creature spawning on (#46; off in every shipped game; dev, e2e, preview) |
+| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                          |
+| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)              |
+| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`                |
+| `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds)      |
+| `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)                |
+| `?start=midway`                     | Single player from a test start (`scratch`, `midway`, `endgame`; dev, e2e, preview)         |
 
 The same builds have **Single Player → Test starts** on the menu: a game from scratch, midway or
 at the endgame, built by the sim from a described state (#306; see
 [docs/process/start-scenarios.md](docs/process/start-scenarios.md)). A production build leaves it
-out, and the game server ignores any start a client sends.
+out, and the game server ignores any start a client sends. Its **Creatures** switch turns creature
+spawning on for that game (#46): it is off in the shipped game until the creatures have their
+models.
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader

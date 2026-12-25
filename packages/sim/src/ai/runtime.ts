@@ -8,7 +8,7 @@ import type { LightLineCheck } from '../light/lights';
 import type { PhysicsWorld } from '../physics/physics-world';
 import type { StaticPrimitive } from '../physics/static-world';
 import type { SimWorld } from '../systems/types';
-import { goTo, type AiStateName, type AiView, type Brain } from './brain';
+import { goTo, withinLeash, type AiStateName, type AiView, type Brain } from './brain';
 import type { AiConfig } from './config';
 import { NavGrid, type GroundQueries } from './nav/grid';
 import { FootprintIndex } from './nav/obstacles';
@@ -219,9 +219,51 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   }
 
   function enter(b: Brain, state: AiStateName): void {
+    const from = b.state;
     b.state = state;
     b.enteredAt = tickNow;
     AI_STATE_TABLE[state].enter?.(b, view);
+    if (state === 'IDLE' || state === 'PATROL') b.called = false;
+    if (state === 'CHASE' && from !== 'CHASE' && from !== 'ATTACK') callPack(b);
+  }
+
+  /**
+   * A creature that just gave chase calls the others of its faction within its `alertRadius`
+   * (#46): each one still calm, up and able to go after the target learns where it is, as sure
+   * as if it had seen it, and gives chase on its own turn. Those it called do not call further.
+   */
+  function callPack(b: Brain): void {
+    const radius = b.def.ai.alertRadius;
+    const target = b.target;
+    if (radius <= 0 || target === null || b.called) return;
+    const me = at(b.eid);
+    const there = at(target);
+    if (!me || !there) return;
+    const alerted: number[] = [];
+    for (const o of brains.values()) {
+      if (o === b || Combat.faction[o.eid] !== Combat.faction[b.eid]) continue;
+      if (o.state === 'CHASE' || o.state === 'ATTACK' || o.state === 'STUNNED') continue;
+      if (o.state === 'FLEE' || Combat.state[o.eid]?.action === 'DEFEATED') continue;
+      const p = at(o.eid);
+      if (!p || Math.hypot(p.x - me.x, p.z - me.z) > radius) continue;
+      if (!hostile(c, o.eid, target) || !withinLeash(o, there)) continue;
+      o.awareness.set(target, Math.max(o.awareness.get(target) ?? 0, config.alertAwareness));
+      o.lastKnown = { x: there.x, z: there.z };
+      o.lastKnownAt = tickNow;
+      o.seenAt = tickNow;
+      o.returning = false;
+      o.called = true;
+      alerted.push(o.eid);
+    }
+    if (alerted.length > 0) {
+      deps.events.emit({
+        type: 'ENEMY_ALERTED',
+        tick: tickNow,
+        entityId: b.eid,
+        targetId: target,
+        alerted,
+      });
+    }
   }
 
   /** Hostile, targetable fighters, gathered once a tick for every enemy's perception. */
@@ -672,6 +714,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         stuckSince: tickNow,
         face: null,
         returning: false,
+        called: false,
         buttons: 0,
         attackReadyAt: tickNow,
         attacking: false,

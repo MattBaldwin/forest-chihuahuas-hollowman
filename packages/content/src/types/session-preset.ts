@@ -64,6 +64,24 @@ export function checkSessionPresets(defs: readonly SessionPresetFields[]): RuleV
 }
 
 /**
+ * Where and when the zone spawner (#44) may put creatures around the players (#46). Agent's-choice
+ * numbers for the balance pass.
+ */
+export const EnemySpawns = z.object({
+  /**
+   * Off by default, and in every shipped preset, until the creatures have their models (#46;
+   * supervisor decision, 2026-12-25): on, stand-in bodies would hunt players in the real game.
+   * Test builds turn it on for one game (Test starts → Creatures, or `?creatures=on`).
+   */
+  enabled: z.boolean().default(false),
+  /** Except at NIGHT, nothing spawns this close to the camp, metres: Day 1 stays learnable. */
+  campClearRadius: z.number().min(0).max(1000).default(80),
+  /** Nothing spawns for this long after a new game starts (on Day 1), seconds. */
+  graceSeconds: z.number().min(0).max(3600).default(120),
+});
+export type EnemySpawns = z.infer<typeof EnemySpawns>;
+
+/**
  * The pace of a game: how long each phase of the `DAY → DUSK → NIGHT → DAWN` loop lasts and how
  * many days the session plans for (bible → Game structure). The sim's phase clock reads it; the
  * numbers are tunable for the balance pass without touching code.
@@ -84,6 +102,8 @@ const SessionPresetType = defineContentType(
      * turn them on (`SimOptions.containersOn`).
      */
     containers: z.boolean().default(false),
+    /** Creature spawning around the players (#46). */
+    enemySpawns: EnemySpawns.prefault({}),
   }),
   { check: checkSessionPresets },
 );

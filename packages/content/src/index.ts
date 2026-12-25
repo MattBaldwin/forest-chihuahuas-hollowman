@@ -171,6 +171,7 @@ export * from './schema/icon';
 export { worldContent, type WorldContent } from './world-content';
 export {
   default as SessionPresetType,
+  EnemySpawns,
   MAX_PHASE_SECONDS,
   PhaseDurations,
   checkSessionPresets,
