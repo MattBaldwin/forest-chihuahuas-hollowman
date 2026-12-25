@@ -72,3 +72,11 @@ const MovesetType = defineContentType(
 );
 export default MovesetType;
 export type MovesetDef = ContentOf<typeof MovesetType>;
+
+/**
+ * The move a moveset makes: its heavy, or swing `step` of its light chain (0: `light`). A step
+ * past the end of the chain is the first swing, so a weapon swapped mid-chain starts it over.
+ */
+export function movesetMove(def: MovesetDef, kind: 'LIGHT' | 'HEAVY', step = 0): AttackMove {
+  return kind === 'HEAVY' ? def.heavy : (def.chain[step - 1] ?? def.light);
+}

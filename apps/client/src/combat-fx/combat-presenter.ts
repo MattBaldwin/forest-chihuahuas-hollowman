@@ -101,6 +101,8 @@ export interface CombatPresenterOptions {
    * their world size only, no flash, no rim, no nudge floor.
    */
   feedback?: CombatFeedback;
+  /** The swing to draw for `ATTACK_STARTED`'s `move` and `step` (#310), when content names one. */
+  swingFor?: (move: string | undefined, step: number) => string | undefined;
 }
 
 /** What the presenter reads of the `combat-feedback` content. */
@@ -444,11 +446,12 @@ export class CombatPresenter {
     if (!character) return;
     const local = e.entityId === this.options.localId();
     if (local) character.confirmSwing();
+    const motion = this.options.swingFor?.(e.move, e.step ?? 0);
     const drawn =
-      e.motion !== undefined &&
+      motion !== undefined &&
       (local ||
         character.startSwing({
-          motion: e.motion,
+          motion,
           windup: e.windupMs / 1000,
           active: e.activeMs / 1000,
           recovery: e.recoveryMs / 1000,

@@ -6,10 +6,10 @@
 import {
   ItemType,
   MovesetType,
-  type AttackMove,
   type ContentRegistry,
   type ItemStat,
   type MovesetDef,
+  movesetMove,
 } from '@fch/content';
 import type { AttackKind } from '@fch/protocol';
 import type { CharacterStats } from '../equipment/stats';
@@ -53,15 +53,16 @@ export function resolveAttack(
   stats: Readonly<CharacterStats>,
   step = 0,
 ): ResolvedAttack {
-  const { light, heavy, chain } = weapon.moveset;
+  const { chain } = weapon.moveset;
   // A weapon swapped mid-chain may have fewer swings: start it over.
   const at = kind === 'LIGHT' && step <= chain.length ? step : 0;
-  const move: AttackMove = kind === 'HEAVY' ? heavy : at === 0 ? light : chain[at - 1]!;
+  const move = movesetMove(weapon.moveset, kind, at);
   const s = effectiveStats(stats);
   const ratio = s.ATTACK_SPEED / Math.max(STAT_LIMITS.ATTACK_SPEED.min, weapon.attackSpeed);
   const speed = clamp(ratio, ATTACK_SPEED_FACTOR_LIMITS.min, ATTACK_SPEED_FACTOR_LIMITS.max);
   return {
     kind,
+    move: `${weapon.moveset.id}:${kind}`,
     windup: msToTicks(move.windupMs / speed),
     active: Math.max(1, msToTicks(move.activeMs / speed)),
     recovery: msToTicks(move.recoveryMs / speed),

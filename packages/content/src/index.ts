@@ -64,7 +64,13 @@ export {
   type UsableBy,
   type UseEffect,
 } from './types/item';
-export { default as MovesetType, AttackMove, DamageType, type MovesetDef } from './types/moveset';
+export {
+  default as MovesetType,
+  AttackMove,
+  DamageType,
+  movesetMove,
+  type MovesetDef,
+} from './types/moveset';
 export {
   default as ChihuahuaType,
   CHIHUAHUA_ROLES,
@@ -103,6 +109,15 @@ export {
   type ZoneVegetation,
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
+export {
+  default as EnemyType,
+  EnemyAi,
+  LIGHT_RESPONSES,
+  LightResponse,
+  Perception,
+  type EnemyDef,
+  type LightResponseKind,
+} from './types/enemy';
 export {
   default as TreeSpeciesType,
   CROWN_FORMS,

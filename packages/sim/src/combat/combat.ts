@@ -25,6 +25,8 @@ export function msToTicks(ms: number): number {
 /** An attack as it will play out: the moveset's numbers resolved against the wielder's stats. */
 export interface ResolvedAttack {
   readonly kind: AttackKind;
+  /** Which move it is, for animation: `<moveset id>:<kind>` (e.g. `moveset.unarmed:LIGHT`). */
+  readonly move: string;
   /** Phase lengths in ticks (`active` is at least 1). */
   readonly windup: number;
   readonly active: number;

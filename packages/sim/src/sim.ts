@@ -27,10 +27,14 @@ import {
   type WorldSnapshot,
 } from '@fch/protocol';
 import {
+  EnemyTableType,
+  EnemyType,
   ItemType,
   ProgressionType,
   SessionPresetType,
+  ZoneType,
   sessionPresetFor,
+  type ZoneDef,
   type ContentRegistry,
   type Rarity,
 } from '@fch/content';
@@ -43,6 +47,10 @@ import {
   type ZoneLayout,
 } from '@fch/worldgen';
 import { addComponent, addEntity, createWorld, hasComponent, query, removeEntity } from 'bitecs';
+import { DEFAULT_AI, type AiConfig } from './ai/config';
+import { createAiRuntime, type AiCounters, type AiStateView } from './ai/runtime';
+import { createSpawner } from './ai/spawner';
+import { isTargetable } from './ai/targets';
 import {
   combatPhase,
   idleCombat,
@@ -125,6 +133,8 @@ export interface SimOptions {
     light?: Partial<LightConfig>;
     /** The shared camp stash (#38). */
     stash?: Partial<StashConfig>;
+    /** Enemy AI budgets and shared numbers (#44). */
+    ai?: Partial<Omit<AiConfig, 'population'>> & { population?: Partial<AiConfig['population']> };
   };
   /**
    * The lobby's session length, which picks the multiplayer `session-preset` (default
@@ -436,6 +446,17 @@ export interface Sim {
    * for the HUD). Not emitted: adapters send it on join, reconnect or reload.
    */
   lightSync(playerId: string): SimEvent | undefined;
+  /**
+   * Spawn an enemy of `enemy` content id standing at (x, z) (on the ground unless `y` is given),
+   * with its AI (#44). Returns its entity id. Throws for an unknown id.
+   */
+  spawnEnemy(enemyId: string, at: { x: number; y?: number; z: number }, yaw?: number): EntityId;
+  /** A noise enemies can hear, made by `source` or by nothing (a lure, #41). */
+  emitNoise(at: { x: number; y: number; z: number }, radius: number, source?: EntityId): void;
+  /** An AI enemy's state of mind (tests, tools), or undefined. */
+  getAi(entityId: EntityId): AiStateView | undefined;
+  /** The AI's work in the last tick, and how much nav grid it has built (cost reports). */
+  aiCost(): AiCounters & { enemies: number; navChunks: number };
   /** Free the physics world. The sim must not be used afterwards. */
   dispose(): void;
 }
@@ -525,11 +546,10 @@ export function createSim(options: SimOptions): Sim {
     config.equipment.statRules.ATTACK_SPEED.base,
   );
   const terrain = prebuilt?.terrain ?? (options.world ? new TerrainQueries(options.world) : null);
-  if (!prebuilt) {
-    physics.addStaticWorld(
-      options.world ? worldColliders(options.world) : (options.staticWorld ?? FLAT_GROUND),
-    );
-  }
+  const staticData = options.world
+    ? worldColliders(options.world)
+    : (options.staticWorld ?? FLAT_GROUND);
+  if (!prebuilt) physics.addStaticWorld(staticData);
   physics.step(); // build the query pipeline so spawn raycasts see static geometry
   const systems = sortSystems(options.systems ?? SYSTEMS);
   const runners = systems.map((s) =>
@@ -550,6 +570,30 @@ export function createSim(options: SimOptions): Sim {
     lights,
     config: lightConfig,
     ticksPerSecond: SERVER_TICK_HZ,
+  });
+  const aiOptions = options.config?.ai;
+  const ai = createAiRuntime({
+    world,
+    c,
+    physics,
+    events,
+    light,
+    ground: terrain,
+    primitives: staticData.primitives ?? [],
+    rng: rootRng.fork('ai'),
+    config: {
+      ...DEFAULT_AI,
+      ...aiOptions,
+      population: { ...DEFAULT_AI.population, ...aiOptions?.population },
+    },
+    dt: DT,
+    phase: () => clock.state.phase,
+    strikeReach: (eid) =>
+      (CombatProfile.stats[eid]?.REACH ?? 0) +
+      weapons.forMoveset(
+        CombatProfile.moveset[eid] as string,
+        CombatProfile.attackSpeed[eid] as number,
+      ).moveset.hitRadius,
   });
   const inventory = createInventoryActions({
     world,
@@ -690,6 +734,7 @@ export function createSim(options: SimOptions): Sim {
       clock,
       interactions,
       progression,
+      ai,
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
@@ -1111,6 +1156,9 @@ export function createSim(options: SimOptions): Sim {
 
     despawnCombatant(eid) {
       if (!hasComponent(world, eid, CombatProfile)) return; // players leave by removePlayer
+      ai.forget(eid);
+      if (physics.hasCharacter(eid)) physics.removeCharacter(eid);
+      for (const field of Object.values(CharacterBody) as unknown[][]) field[eid] = undefined;
       for (const store of [
         Kind,
         Transform,
@@ -1202,9 +1250,99 @@ export function createSim(options: SimOptions): Sim {
       return eid === undefined ? undefined : interactions.channelOf(eid);
     },
 
+    // Enemies the zone spawner made (#44): it despawns only its own.
+    spawnEnemy(enemyId, at, yaw = 0) {
+      const def = content.get(EnemyType, enemyId);
+      if (!def) throw new Error(`spawnEnemy: no enemy "${enemyId}"`);
+      const y = at.y ?? physics.groundHeightAt(at.x, at.z) ?? 0;
+      const feet = { x: at.x, y, z: at.z };
+      const { radius, height } = def.body;
+      const eid = sim.spawnCombatant({
+        faction: def.faction,
+        position: feet,
+        yaw,
+        healthMax: def.healthMax,
+        staminaMax: def.staminaMax,
+        stats: def.stats as Partial<CharacterStats>,
+        moveset: def.moveset,
+        armor: def.armor,
+        resist: def.resist,
+        hitbox: { radius, height },
+        xpTier: def.xpTier,
+      });
+      // A body the character controller moves: every static collider stops it.
+      addComponent(world, eid, CharacterBody);
+      CharacterBody.grounded[eid] = false;
+      physics.addCharacter(
+        eid,
+        feet,
+        { radius, halfHeight: Math.max(0.05, height / 2 - radius) },
+        { enemy: true },
+      );
+      ai.adopt(eid, def, { x: at.x, z: at.z });
+      return eid;
+    },
+
+    emitNoise(at, radius, source) {
+      ai.emitNoise(at.x, at.y, at.z, radius, source ?? null);
+    },
+
+    getAi: (eid) => ai.view(eid),
+
+    aiCost: () => ({
+      ...ai.counters,
+      enemies: ai.enemies().length,
+      navChunks: ai.grid.builtChunks,
+    }),
+
     dispose() {
       physics.dispose();
     },
   };
+  const spawnedByZone = new Set<number>();
+  const zones = new Map<string, ZoneDef>(content.all(ZoneType).map((z) => [z.id, z]));
+  ai.useSpawner(
+    createSpawner({
+      rng: rootRng.fork('ai-spawner'),
+      config: { ...DEFAULT_AI.population, ...options.config?.ai?.population },
+      phase: () => clock.state.phase,
+      players: () => {
+        const out: { x: number; z: number }[] = [];
+        for (const eid of players.values()) {
+          if (Player.connected[eid] !== true || !isTargetable(c, eid)) continue;
+          out.push({ x: Transform.x[eid] as number, z: Transform.z[eid] as number });
+        }
+        return out;
+      },
+      spawned: () =>
+        [...spawnedByZone]
+          .filter((eid) => ai.has(eid))
+          .map((eid) => ({
+            eid,
+            x: Transform.x[eid] as number,
+            z: Transform.z[eid] as number,
+            up: Combat.state[eid]?.action !== 'DEFEATED',
+          })),
+      zoneAt: (x, z) => (terrain ? terrain.zoneAt(x, z).id : null),
+      tablesFor: (zoneId) =>
+        (zones.get(zoneId)?.enemyTables ?? [])
+          .map((id) => content.get(EnemyTableType, id))
+          .filter((t) => t !== undefined),
+      enemy: (enemyId) => content.get(EnemyType, enemyId),
+      walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
+      watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
+      sourceLight: (x, z) =>
+        light.sourceLevelAt({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
+      spawn: (enemyId, x, z, yaw) => {
+        const eid = sim.spawnEnemy(enemyId, { x, z }, yaw);
+        spawnedByZone.add(eid);
+        return eid;
+      },
+      despawn: (eid) => {
+        spawnedByZone.delete(eid);
+        sim.despawnCombatant(eid);
+      },
+    }),
+  );
   return sim;
 }

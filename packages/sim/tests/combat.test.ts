@@ -43,6 +43,7 @@ const baseStats = (): CharacterStats => {
 /** A test attack: 2 ticks wind-up, 2 active, 3 recovery. */
 const ATTACK: ResolvedAttack = {
   kind: 'LIGHT',
+  move: 'moveset.test:LIGHT',
   windup: 2,
   active: 2,
   recovery: 3,

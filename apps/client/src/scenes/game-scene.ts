@@ -33,6 +33,7 @@ import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlig
 import { PlayerView } from '../characters/player-view';
 import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
+import { swingFor } from '../combat-fx/swing-for';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
@@ -574,6 +575,7 @@ export function createGameScene({
         applyLook: (root) => look0.applyTo(root),
         overlayParent: renderer.domElement.parentElement,
         feedback: combatFeedbackFor(gameContent()),
+        swingFor: (move, step) => swingFor(gameContent(), move, step),
       });
       scene.add(combat.root);
       const presenter = combat;
