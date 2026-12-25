@@ -1,0 +1,116 @@
+/**
+ * One picture of the look trial (#315) from a local build, and what the frame cost to draw:
+ *   VITE_DEBUG_HANDLES=true npx vite build --outDir dist-e2e && npx vite preview --outDir dist-e2e --port 5373
+ *   npx tsx scripts/look-trial/shot.ts out.png portrait|landscape DAY|NIGHT [query] [pixel ratio]
+ *
+ * CAMS='{"name":{"from":[x,y,z],"at":[x,y,z]}}' adds pictures from placed cameras (no HUD);
+ * NOMAIN=1 skips the main one; WARM=1 uses the full light pool (real flashlight), much slower.
+ * Stop the preview afterwards: its lock makes `perf:check` and `e2e` fail to start.
+ */
+import { chromium } from 'playwright';
+
+interface Cost {
+  draws: number;
+  triangles: number;
+  shadowTriangles: number;
+}
+interface Handles {
+  __FCH__: {
+    game: {
+      getState(): { phase: string };
+      setState(s: { phase: string; phaseClock: null }): void;
+      subscribe(f: () => void): void;
+    };
+  };
+  __FCH_PHASE__?: string;
+  __FCH_CAPTURE_CAMERA__?: unknown;
+  __FCH_HOLD__?: boolean;
+  __cost?: Cost;
+}
+
+const support = new URL('../../../../tests/e2e/support/ios-webgl.ts', import.meta.url).href;
+const { IOS_FLOAT_FILTERING_SCRIPT } = (await import(support)) as {
+  IOS_FLOAT_FILTERING_SCRIPT: string;
+};
+const [out, device = 'portrait', phase = 'DAY', query = 'look=trial', ratio = '1.2'] =
+  process.argv.slice(2);
+if (!out) throw new Error('Usage: shot.ts <out.png> [device] [phase] [query] [pixel ratio]');
+
+/** Counts what the page draws. A square viewport is a shadow map: no canvas here is square. */
+const COUNT = `(() => {
+  const P = WebGL2RenderingContext.prototype;
+  let now = { draws: 0, triangles: 0, shadowTriangles: 0 };
+  let shadow = false;
+  const viewport = P.viewport;
+  P.viewport = function (x, y, w, h) { shadow = w === h; return viewport.call(this, x, y, w, h); };
+  for (const name of ['drawElements', 'drawElementsInstanced', 'drawArrays', 'drawArraysInstanced']) {
+    const draw = P[name];
+    const indexed = name.startsWith('drawElements');
+    P[name] = function (...a) {
+      if (a[0] === 4) {
+        const copies = name.endsWith('Instanced') ? a[indexed ? 4 : 3] : 1;
+        const n = (a[indexed ? 1 : 2] / 3) * copies;
+        now.draws++;
+        now.triangles += n;
+        if (shadow) now.shadowTriangles += n;
+      }
+      return draw.apply(this, a);
+    };
+  }
+  const frame = () => {
+    if (now.draws) window.__cost = now;
+    now = { draws: 0, triangles: 0, shadowTriangles: 0 };
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+})()`;
+
+const browser = await chromium.launch({
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
+const context = await browser.newContext({
+  deviceScaleFactor: Number(ratio),
+  isMobile: true,
+  hasTouch: true,
+  viewport: device === 'portrait' ? { width: 390, height: 844 } : { width: 844, height: 390 },
+});
+await context.addInitScript(
+  `window.__name = (f) => f; window.__FCH_FORCE_WARMUP__ = ${process.env.WARM ? 'true' : 'false'};`,
+);
+await context.addInitScript(COUNT);
+await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
+const page = await context.newPage();
+page.on('pageerror', (e) => console.log('page error:', e.message));
+await page.goto(`http://localhost:5373/?quality=medium&dynres=0&${query}`);
+await page.getByTestId('age-confirm').click();
+await page.getByTestId('display-name').fill('Ana');
+await page.getByTestId('menu-single-player').click();
+await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
+await page.evaluate((wanted) => {
+  const w = window as unknown as Handles;
+  const { game } = w.__FCH__;
+  w.__FCH_PHASE__ = wanted;
+  const hold = () => {
+    if (game.getState().phase !== wanted) game.setState({ phase: wanted, phaseClock: null });
+  };
+  game.subscribe(hold);
+  hold();
+}, phase);
+await page.waitForTimeout(4500);
+console.log(out, JSON.stringify(await page.evaluate(() => (window as unknown as Handles).__cost)));
+if (!process.env.NOMAIN) await page.screenshot({ path: out, timeout: 300_000 });
+for (const [name, camera] of Object.entries(
+  JSON.parse(process.env.CAMS ?? '{}') as Record<string, unknown>,
+)) {
+  await page.evaluate((c) => {
+    const w = window as unknown as Handles;
+    w.__FCH_CAPTURE_CAMERA__ = c;
+    w.__FCH_HOLD__ = true;
+  }, camera);
+  await page.addStyleTag({
+    content: '[data-testid=game-hud],[class*=touch],[class*=Touch]{visibility:hidden!important}',
+  });
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: out.replace('.png', `-${name}.png`), timeout: 300_000 });
+}
+await browser.close();
