@@ -22,6 +22,7 @@ function world() {
     staticWorld: FLAT_GROUND,
     // A short bleed-out (still longer than a revive), so the respawn case does not wait 40 s.
     deathRules: { ...RULES, bleedOutSeconds: BLEED_OUT },
+    downedRulesOn: true,
   });
   const ids = ['a', 'b', 'c'];
   const eid: Record<string, number> = {};

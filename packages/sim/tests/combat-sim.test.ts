@@ -20,8 +20,8 @@ const ofType = <K extends SimEvent['type']>(events: SimEvent[], type: K) =>
   events.filter((e): e is Extract<SimEvent, { type: K }> => e.type === type);
 
 /** One player at the camp, settled on flat ground, facing -Z. */
-function arena(staticWorld: StaticWorldData = FLAT_GROUND) {
-  const sim = createSim({ seed: 'combat', mode: 'MULTIPLAYER', staticWorld });
+function arena(staticWorld: StaticWorldData = FLAT_GROUND, downedRulesOn = false) {
+  const sim = createSim({ seed: 'combat', mode: 'MULTIPLAYER', staticWorld, downedRulesOn });
   const eid = sim.addPlayer('p', { displayName: 'P' });
   let seq = 0;
   const step = (buttons = 0, extra: Partial<InputCommand> = {}) => {
@@ -474,10 +474,13 @@ describe('client-side prediction of combat', () => {
   });
 
   /** The player and a predictor in lockstep: each input goes to both. */
-  function predicted(o: Partial<CombatantOptions> = {}) {
-    const a = arena();
+  function predicted(o: Partial<CombatantOptions> = {}, downedRules = false) {
+    const a = arena(FLAT_GROUND, downedRules);
     const foe = a.enemy(1.2, o);
-    const predictor = new Predictor({ staticWorld: FLAT_GROUND }, a.sim.getPlayerMotion('p')!);
+    const predictor = new Predictor(
+      { staticWorld: FLAT_GROUND, downedRules },
+      a.sim.getPlayerMotion('p')!,
+    );
     let seq = a.sim.lastProcessedInput('p');
     const step = (buttons = 0, moveY = 0) => {
       const cmd: InputCommand = {
@@ -540,10 +543,37 @@ describe('client-side prediction of combat', () => {
     predictor.dispose();
   });
 
-  it('adopts a defeat and exhaustion from the authority, and stays in sync', () => {
+  it('without the downed rules, a defeated player cannot move, and the prediction agrees', () => {
+    // Every shipped preset has the downed rules off (#42): as before them, defeat is final.
     const { sim, foe, predictor, step, seq, fromSnapshot, exactMotion } = predicted({
       stats: { DAMAGE: 10_000 },
     });
+    sim.setCombatantControl(foe, { buttons: ATTACK_LIGHT, yaw: Math.PI });
+    step();
+    sim.setCombatantControl(foe, { buttons: 0, yaw: Math.PI });
+    for (let t = 0; t < 6; t++) step();
+    expect(sim.getPlayerMotion('p')!.combat.action).toBe('DEFEATED');
+    predictor.reconcile(fromSnapshot(), seq(), []);
+    predictor.reconcile(exactMotion(), seq(), [], true);
+    const from = sim.getPlayerMotion('p')!;
+    for (let t = 0; t < 20; t++) {
+      step(0, 1);
+      const actual = sim.getPlayerMotion('p')!;
+      expect(predictor.state.x).toBe(actual.x);
+      expect(predictor.state.z).toBe(actual.z);
+      predictor.reconcile(fromSnapshot(), seq(), []);
+      expect(predictor.synced).toBe(true);
+    }
+    const to = sim.getPlayerMotion('p')!;
+    expect(Math.hypot(to.x - from.x, to.z - from.z)).toBeLessThan(0.01);
+    predictor.dispose();
+  });
+
+  it('adopts a defeat and exhaustion from the authority, and stays in sync', () => {
+    const { sim, foe, predictor, step, seq, fromSnapshot, exactMotion } = predicted(
+      { stats: { DAMAGE: 10_000 } },
+      true,
+    );
     sim.setCombatantControl(foe, { buttons: ATTACK_LIGHT, yaw: Math.PI });
     step();
     sim.setCombatantControl(foe, { buttons: 0, yaw: Math.PI });

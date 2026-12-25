@@ -74,6 +74,12 @@ export interface WelcomeMessage {
    */
   worldgenVersion?: number;
   worldContentHash?: string;
+  /**
+   * Whether this game has the downed rules (#42; off in every shipped preset until their screens
+   * pass review). Prediction needs it: a downed player crawls, a defeated one without the rules
+   * cannot move. Absent means off.
+   */
+  downedRules?: boolean;
 }
 
 /**

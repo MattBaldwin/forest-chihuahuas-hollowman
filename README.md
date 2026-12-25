@@ -284,7 +284,8 @@ See [ADR 0063](docs/adr/0063-shared-camp-stash.md).
 default. It reads `.env` at the repo root if present. Copy `.env.example` and see it for every
 variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT_MS` and
 `LOOT_CONTAINERS` (`on` places lootable containers in this server's games; off by default until
-their art passes review, #37).
+their art passes review, #37) and `DOWNED_RULES` (`on` turns on downed, revive, bleed-out and the
+death pack in this server's games; off by default until their screens pass review, #42).
 
 - `GET /health` returns `200` with `{ status, service, version, protocolVersion, uptimeSeconds }`.
 - Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.

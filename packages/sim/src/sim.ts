@@ -180,6 +180,13 @@ export interface SimOptions {
    * builds turn them on. Off: no container is placed or offered, and none can be searched.
    */
   containersOn?: boolean;
+  /**
+   * Whether this game has the downed rules (#42): downed, crawl, revive, bleed-out, the death
+   * pack and the team wipe. Defaults to the session preset it starts with
+   * (`session-preset.downedRules`, off in every preset for now); test-kit, dev and test builds
+   * turn them on. Off: a player at 0 health is defeated, cannot move and is struck no more.
+   */
+  downedRulesOn?: boolean;
   /** Validated game content. Defaults to every definition in `@fch/content`. */
   content?: ContentRegistry;
   /**
@@ -339,6 +346,8 @@ export interface Sim {
   readonly lootSeed: Seed;
   /** Whether this game has lootable containers (`SimOptions.containersOn`, #37). */
   readonly containersOn: boolean;
+  /** Whether this game has the downed rules (`SimOptions.downedRulesOn`, #42). */
+  readonly downedRulesOn: boolean;
   readonly mode: GameMode;
   /** Number of fixed ticks simulated so far. */
   readonly tick: number;
@@ -617,6 +626,12 @@ export function createSim(options: SimOptions): Sim {
   ];
   const world: SimWorld = createWorld({ c });
   const events = new EventBus();
+  const content = options.content ?? defaultContent();
+  const presets = content.all(SessionPresetType);
+  // Fixed when the game is made, like containers: every multiplayer preset agrees on it.
+  const downedRulesOn =
+    options.downedRulesOn ??
+    sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').downedRules;
   const movement = { ...DEFAULT_MOVEMENT, ...options.config?.movement };
   const config: SimConfig = {
     movement,
@@ -629,11 +644,14 @@ export function createSim(options: SimOptions): Sim {
       },
       ...options.config?.equipment,
     },
-    combat: { ...DEFAULT_COMBAT, ...options.config?.combat },
+    combat: {
+      ...DEFAULT_COMBAT,
+      ...options.config?.combat,
+      // Without the downed rules a defeated player cannot move, as before #42.
+      ...(downedRulesOn ? {} : { downedMoveFactor: 0 }),
+    },
     interaction: { ...DEFAULT_INTERACTION, ...options.config?.interaction },
   };
-  const content = options.content ?? defaultContent();
-  const presets = content.all(SessionPresetType);
   // The preset in force (the lobby can change it before the first tick).
   let preset = sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD');
   const clock = new PhaseClock(preset);
@@ -801,37 +819,41 @@ export function createSim(options: SimOptions): Sim {
   };
   const deathRules = options.deathRules ?? content.all(DeathRulesType)[0];
   if (!deathRules) throw new Error('createSim: the content has no death-rules');
-  const downed = createDownedRules({
-    world,
-    c,
-    events,
-    tick: () => tick,
-    nowMs: () => tick * TICK_MS,
-    alone: options.mode === 'SINGLE_PLAYER',
-    rules: deathRules,
-    clock,
-    inventory,
-    equipment,
-    packSeconds: config.interaction.pickupSeconds,
-    startOut,
-    players: () => players.values(),
-    respawnPoint: (eid) => {
-      // The camp ring players first spawn on, at their place in join order.
-      const slot = Math.max(0, [...players.values()].indexOf(eid));
-      const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
-      const x = Math.cos(angle) * 2;
-      const z = Math.sin(angle) * 2;
-      return { x, y: (physics.groundHeightAt(x, z) ?? 0) + 0.05, z };
-    },
-    place: (eid, feet) => {
-      setVec3(Transform, eid, feet.x, feet.y, feet.z);
-      physics.setCharacterPosition(eid, feet);
-    },
-    groundAt: (x, z) => physics.groundHeightAt(x, z),
-    ...(terrain ? { waterDepthAt: (x: number, z: number) => terrain.waterDepthAt(x, z) } : {}),
-  });
-  interactions.register(downed.reviveProvider);
-  interactions.register(downed.packProvider);
+  const downed = downedRulesOn
+    ? createDownedRules({
+        world,
+        c,
+        events,
+        tick: () => tick,
+        nowMs: () => tick * TICK_MS,
+        alone: options.mode === 'SINGLE_PLAYER',
+        rules: deathRules,
+        clock,
+        inventory,
+        equipment,
+        packSeconds: config.interaction.pickupSeconds,
+        startOut,
+        players: () => players.values(),
+        respawnPoint: (eid) => {
+          // The camp ring players first spawn on, at their place in join order.
+          const slot = Math.max(0, [...players.values()].indexOf(eid));
+          const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
+          const x = Math.cos(angle) * 2;
+          const z = Math.sin(angle) * 2;
+          return { x, y: (physics.groundHeightAt(x, z) ?? 0) + 0.05, z };
+        },
+        place: (eid, feet) => {
+          setVec3(Transform, eid, feet.x, feet.y, feet.z);
+          physics.setCharacterPosition(eid, feet);
+        },
+        groundAt: (x, z) => physics.groundHeightAt(x, z),
+        ...(terrain ? { waterDepthAt: (x: number, z: number) => terrain.waterDepthAt(x, z) } : {}),
+      })
+    : undefined;
+  if (downed) {
+    interactions.register(downed.reviveProvider);
+    interactions.register(downed.packProvider);
+  }
   const lootSeed = options.lootSeed ?? options.seed;
   // Its own root: loot depends on the game's loot seed, never on the world or other systems.
   const lootRng = createRng(lootSeed).fork('loot');
@@ -932,7 +954,7 @@ export function createSim(options: SimOptions): Sim {
       clock,
       interactions,
       progression,
-      downed,
+      ...(downed ? { downed } : {}),
       ai,
       observation,
     };
@@ -985,7 +1007,7 @@ export function createSim(options: SimOptions): Sim {
       if (visible) state.player.equipment = visible;
       const carried = light.state(eid);
       if (carried) state.player.light = carried;
-      const down = downed.stateOf(eid);
+      const down = downed?.stateOf(eid);
       if (down) state.player.downed = down;
     }
     const fight = Combat.state[eid];
@@ -1033,6 +1055,7 @@ export function createSim(options: SimOptions): Sim {
     seed: options.seed,
     lootSeed,
     containersOn,
+    downedRulesOn,
     mode: options.mode,
     events,
     physics,
@@ -1154,7 +1177,7 @@ export function createSim(options: SimOptions): Sim {
       if (eid === undefined) return;
       players.delete(playerId);
       inputQueues.delete(eid);
-      downed.forget(eid);
+      downed?.forget(eid);
       interactions.forget(eid);
       physics.removeCharacter(eid);
       for (const store of PLAYER_COMPONENTS) {
@@ -1276,8 +1299,8 @@ export function createSim(options: SimOptions): Sim {
       take: (itemId, count) => stash.take(itemId, count),
     },
     stashSync: () => stash.sync(),
-    packSync: () => downed.sync(tick),
-    getPacks: () => downed.packs(),
+    packSync: () => downed?.sync(tick) ?? [],
+    getPacks: () => downed?.packs() ?? [],
 
     getEquipment(playerId) {
       const eid = players.get(playerId);

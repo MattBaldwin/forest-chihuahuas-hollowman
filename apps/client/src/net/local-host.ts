@@ -80,6 +80,8 @@ export interface LocalGameOptions {
    * Test-kit, dev and test builds turn them on (`TEST_KIT`, see `create-transport.ts`).
    */
   containersOn?: boolean;
+  /** The downed rules (#42), off in every session preset until their screens pass review. */
+  downedRulesOn?: boolean;
   /**
    * Start the local player just in front of (and facing) the nearest resource node of this
    * kind (#34), or of the camp stash with `stash` (#38). Test and preview builds only
@@ -208,6 +210,7 @@ export class LocalGameHost {
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),
+      ...(this.options.downedRulesOn ? { downedRulesOn: true } : {}),
       mode: 'SINGLE_PLAYER',
       ...(this.options.sparring?.deathRules
         ? { deathRules: this.options.sparring.deathRules }
@@ -241,6 +244,7 @@ export class LocalGameHost {
       code: null,
       seed: this.options.seed,
       tick: sim.tick,
+      ...(sim.downedRulesOn ? { downedRules: true } : {}),
     });
     this.stream = new SnapshotStream({ viewer: entityId, interest: NO_INTEREST });
     this.entityId = entityId;

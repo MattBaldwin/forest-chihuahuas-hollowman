@@ -41,6 +41,8 @@ export default defineConfig({
         ALLOWED_ORIGINS: CLIENT_URL,
         // Lootable containers are off in every preset until their art passes review (#37).
         LOOT_CONTAINERS: 'on',
+        // The downed rules too (#42), until their screens pass review.
+        DOWNED_RULES: 'on',
         LOG_LEVEL: 'warn',
         // The Hollowman in chat (#230): the rehearsal arc (he wakes only when a player asks who
         // he is, so other specs never see him) and the API stand-in. Never a real model call.

@@ -1,4 +1,9 @@
-import { DeathRulesType, loadGameContent, type DeathRulesDef } from '@fch/content';
+import {
+  DeathRulesType,
+  loadGameContent,
+  SessionPresetType,
+  type DeathRulesDef,
+} from '@fch/content';
 import { INPUT_BUTTON, SERVER_TICK_HZ, type InputCommand, type SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_COMBAT } from '../src/combat/config';
@@ -47,6 +52,7 @@ function party(
     mode: o.mode ?? 'MULTIPLAYER',
     staticWorld: FLAT_GROUND,
     deathRules: { ...RULES, ...o.deathRules },
+    downedRulesOn: true,
   });
   const eid: Record<string, number> = {};
   for (const id of ids) eid[id] = sim.addPlayer(id, { displayName: id.toUpperCase() });
@@ -118,6 +124,84 @@ function party(
 }
 
 const downedOf = (p: Party, id: string) => p.sim.snapshot().entities[p.eid[id]!]?.player?.downed;
+
+describe('the downed rules switch (#42)', () => {
+  it('is off in every shipped session preset, and a game without it says so', () => {
+    for (const preset of loadGameContent().all(SessionPresetType)) {
+      expect(preset.downedRules, preset.id).toBe(false);
+    }
+    const sim = createSim({ seed: 'downed', mode: 'MULTIPLAYER', staticWorld: FLAT_GROUND });
+    expect(sim.downedRulesOn).toBe(false);
+  });
+
+  it('off: a player at 0 health is defeated as before #42, nothing more', () => {
+    const sim = createSim({ seed: 'downed', mode: 'MULTIPLAYER', staticWorld: FLAT_GROUND });
+    const a = sim.addPlayer('a', { displayName: 'A' });
+    sim.addPlayer('b', { displayName: 'B' });
+    let seq = 0;
+    const events: SimEvent[] = [];
+    const step = (moveY = 0) => {
+      seq++;
+      for (const id of ['a', 'b']) {
+        sim.applyInput(id, {
+          seq,
+          tick: sim.tick + 1,
+          moveX: 0,
+          moveY: id === 'a' ? moveY : 0,
+          yaw: 0,
+          pitch: 0,
+          buttons: 0,
+        });
+      }
+      sim.tickOnce();
+      events.push(...sim.events.drain());
+    };
+    for (let i = 0; i < 10; i++) step();
+    const at = sim.getPlayerMotion('a')!;
+    const brute = sim.spawnCombatant({
+      faction: 'HOLLOW',
+      position: { x: at.x, y: 0, z: at.z - 1.2 },
+      yaw: Math.PI,
+      healthMax: 1000,
+      stats: { DAMAGE: 1000 },
+    });
+    sim.setCombatantControl(brute, { buttons: INPUT_BUTTON.ATTACK_HEAVY, yaw: Math.PI });
+    step();
+    sim.setCombatantControl(brute, { buttons: 0, yaw: Math.PI });
+    for (let i = 0; i < 40 && sim.getPlayerMotion('a')!.combat.action !== 'DEFEATED'; i++) step();
+    expect(sim.getPlayerMotion('a')!.combat.action).toBe('DEFEATED');
+
+    // Defeated, they cannot move.
+    const from = sim.getPlayerMotion('a')!;
+    for (let i = 0; i < SERVER_TICK_HZ; i++) step(1);
+    const to = sim.getPlayerMotion('a')!;
+    expect(Math.hypot(to.x - from.x, to.z - from.z)).toBeLessThan(0.01);
+
+    // No bleed-out, revive, respawn, pack or wipe, however long it lasts; no screen state.
+    sim.setCombatantControl(brute, { buttons: INPUT_BUTTON.ATTACK_HEAVY, yaw: Math.PI });
+    for (let i = 0; i < ticks(RULES.bleedOutSeconds) + SERVER_TICK_HZ; i++) step();
+    expect(sim.getPlayerMotion('a')!.combat.action).toBe('DEFEATED');
+    const downedEvents = [
+      'PLAYER_DOWNED',
+      'PLAYER_REVIVED',
+      'PLAYER_RESPAWNED',
+      'TEAM_WIPED',
+      'PACK_CHANGED',
+    ];
+    expect(events.filter((e) => downedEvents.includes(e.type))).toEqual([]);
+    expect(sim.snapshot().entities[a]?.player?.downed).toBeUndefined();
+    expect(sim.getPacks()).toEqual([]);
+    expect(sim.packSync()).toEqual([]);
+    // Nobody can offer a revive.
+    const b = sim.getPlayerMotion('b')!;
+    sim.setPlayerMotion('a', { ...sim.getPlayerMotion('a')!, x: b.x, z: b.z + 1.2 });
+    const outcome = sim.handleIntent('b', {
+      type: 'BEGIN_INTERACTION',
+      target: { kind: 'DOWNED_PLAYER', id: a },
+    });
+    expect(outcome.ok).toBe(false);
+  });
+});
 
 describe('downed (#42)', () => {
   it('goes down at 0 health, with a bleed-out everyone sees, and can only crawl', () => {
