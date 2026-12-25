@@ -152,5 +152,34 @@ for (const [orientation, viewport] of [
         expect(at).toBeCloseTo(0.5, 2);
       }
     });
+
+    test('the menu holds the game code, and leaving asks first (#296 round 4)', async ({
+      page,
+    }) => {
+      page.on('pageerror', (error) => {
+        throw new Error(`uncaught page error: ${error.message}`);
+      });
+      await page.goto('/');
+      await acceptContentWarning(page);
+      await page.getByTestId('menu-single-player').tap();
+      await expect(page.getByTestId('game-hud')).toBeVisible();
+      await page.evaluate(() =>
+        (window as unknown as GameHandles).__FCH__.game.setState({ gameCode: 'HKM234' }),
+      );
+      await page.getByTestId('menu').tap();
+      await expect(page.getByTestId('game-menu')).toBeVisible();
+      await expect(page.getByTestId('menu-code')).toContainText('HKM234');
+      // One tap from a fight: Leave game asks, and Stay goes back.
+      await page.getByTestId('leave-game').tap();
+      await expect(page.getByTestId('leave-confirm-text')).toHaveText('Leave this game?');
+      await page.getByTestId('leave-stay').tap();
+      await expect(page.getByTestId('leave-game')).toBeVisible();
+      await expect(page.getByTestId('game-hud')).toBeVisible();
+      // Leave, then Leave again, goes to the main menu.
+      await page.getByTestId('leave-game').tap();
+      await page.getByTestId('leave-confirm').tap();
+      await expect(page.getByTestId('game-hud')).toHaveCount(0);
+      await expect(page.getByTestId('menu-single-player')).toBeVisible();
+    });
   });
 }

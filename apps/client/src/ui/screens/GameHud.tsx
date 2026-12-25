@@ -58,6 +58,11 @@ export function GameHud() {
   }, [code, touch]);
   const codeShown = !!code && (!touch || codeFresh);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Leaving asks once more (#296 round 4): the menu is one tap from a fight.
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (!menuOpen) setLeaving(false);
+  }, [menuOpen]);
   useEffect(() => {
     if (!menuOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -175,17 +180,44 @@ export function GameHud() {
                 </span>
               </div>
             )}
-            <button type="button" className="btn" onClick={() => setMenuOpen(false)}>
-              Back to game
-            </button>
-            <button
-              type="button"
-              className="btn"
-              data-testid="leave-game"
-              onClick={() => goTo('MENU')}
-            >
-              Leave game
-            </button>
+            {leaving ? (
+              <div className={styles.menuConfirm} role="group" aria-label="Leave this game?">
+                <p className={styles.menuConfirmText} data-testid="leave-confirm-text">
+                  Leave this game?
+                </p>
+                <button
+                  type="button"
+                  className="btn"
+                  autoFocus
+                  data-testid="leave-stay"
+                  onClick={() => setLeaving(false)}
+                >
+                  Stay
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${styles.menuLeave}`}
+                  data-testid="leave-confirm"
+                  onClick={() => goTo('MENU')}
+                >
+                  Leave
+                </button>
+              </div>
+            ) : (
+              <>
+                <button type="button" className="btn" onClick={() => setMenuOpen(false)}>
+                  Back to game
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  data-testid="leave-game"
+                  onClick={() => setLeaving(true)}
+                >
+                  Leave game
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>

@@ -139,3 +139,18 @@ describe('one panel everywhere', () => {
     );
   });
 });
+
+describe('aim dot targets (#296 round 4)', () => {
+  it('marks a foe with a diamond in ember, a use with the round amber dot: shape, not only colour', () => {
+    const css = src('ui/screens/GameHud.module.css');
+    const foe = css.slice(css.indexOf(".reticle[data-target='foe'] {"));
+    const foeRule = foe.slice(0, foe.indexOf('}'));
+    expect(foeRule).toMatch(/rotate\(45deg\)/);
+    expect(foeRule).toMatch(/border-radius: 2px/);
+    expect(foeRule).toMatch(/--color-ember/);
+    const use = css.slice(css.indexOf(".reticle[data-touch='true'][data-target='use'] {"));
+    const useRule = use.slice(0, use.indexOf('}'));
+    expect(useRule).not.toMatch(/rotate/);
+    expect(useRule).not.toMatch(/border-radius/);
+  });
+});

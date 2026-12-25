@@ -78,18 +78,24 @@
   border-color: rgb(255 196 92);
 }
 
+/*
+ * A foe in reach (#296 round 4): a diamond in ember, so it differs from the round amber "use"
+ * mark in shape as well as colour (a square turned on its corner, filled unarmed, open armed).
+ */
 .reticle[data-target='foe'] {
-  border-color: var(--color-flame);
+  border-radius: 2px;
+  border-color: var(--color-ember);
   opacity: 1;
-  transform: scale(1.3);
+  transform: rotate(45deg) scale(1.3);
 }
 
 .reticle[data-armed='false'][data-target='foe'] {
-  background: var(--color-flame);
+  background: var(--color-ember);
 }
 
 .reticle[data-target='foe']::after {
-  color: var(--color-flame);
+  color: var(--color-ember);
+  border-radius: 0;
 }
 
 .hint {
@@ -235,6 +241,25 @@
   margin-top: var(--space-2);
   margin-left: auto;
   text-align: left;
+}
+
+/* Leave asks once more (#296 round 4): Stay first and focused, Leave marked as the way out. */
+.menuConfirm {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.menuConfirmText {
+  margin: 0;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+.menuLeave {
+  border-color: var(--color-blood);
+  color: var(--color-danger-text);
 }
 
 .menuCode {
