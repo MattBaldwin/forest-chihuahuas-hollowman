@@ -301,6 +301,12 @@
   color: rgb(255 214 140);
 }
 
+/* #296 round 6 review: ready, the icon is at full strength even on a quieter (secondary) button:
+   GATHER in the armed column read dimmer than its amber disc. */
+.button[data-ready='true'] > svg {
+  opacity: 1;
+}
+
 /* Not available (#296 round 5 review: one look for it): the disc stays, its glyph and caption
    dim and cold, never amber, even where the button is the big one under the thumb. */
 .button[data-quiet='true'] {

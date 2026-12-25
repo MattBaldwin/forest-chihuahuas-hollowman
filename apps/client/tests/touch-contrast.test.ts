@@ -93,3 +93,16 @@ describe('touch labels over a white sky (#296 round 3)', () => {
     expect(contrast([ink[0], ink[1], ink[2]], disc)).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe('a ready button is at full strength (#296 round 6)', () => {
+  it('its icon is not dimmed, even on a quieter secondary button', () => {
+    const css = readFileSync(
+      fileURLToPath(new URL('../src/ui/touch/TouchControls.module.css', import.meta.url)),
+      'utf8',
+    );
+    const ready = css.indexOf(".button[data-ready='true'] > svg");
+    const secondary = css.indexOf(".button[data-secondary='true'] > svg");
+    expect(ready).toBeGreaterThan(secondary); // later, same specificity: it wins
+    expect(css.slice(ready, css.indexOf('}', ready))).toMatch(/opacity:\s*1;/);
+  });
+});
