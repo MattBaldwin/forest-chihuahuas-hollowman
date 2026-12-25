@@ -240,3 +240,21 @@
     white-space: nowrap;
   }
 }
+
+/* Test starts (#306, test-kit builds only): a scenario's name over its one-line description. Each
+   line is its own block: the global `.btn` (display: block) wins over a flex layout here. */
+.scenario {
+  padding-block: var(--space-2);
+}
+.scenarioName {
+  display: block;
+  font-weight: 600;
+}
+.scenarioLine {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  color: var(--color-ink-soft);
+  line-height: 1.35;
+}

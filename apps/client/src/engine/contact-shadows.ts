@@ -39,6 +39,9 @@ export interface Footprint {
   z: number;
   /** The ground's height there. */
   ground: number;
+  /** The ground's rise per metre along x and z there (level when omitted): the blob lies on it. */
+  slopeX?: number;
+  slopeZ?: number;
   /** Half the footprint's width (metres), before the blob's soft edge. */
   radius: number;
   /** How far the caster's lowest point is above the ground (metres; ≤ 0 standing on it). */
@@ -55,12 +58,26 @@ export const CONTACT_SHADOW = {
   fadeHeight: 1.2,
   /** How much wider it grows per metre of height (a higher caster's shadow is softer). */
   growPerMetre: 0.5,
-  /** Lift off the terrain (metres), above its own surface detail. */
-  lift: 0.015,
+  /** Lift off the terrain as drawn (metres). */
+  lift: 0.004,
+  /**
+   * How much nearer the camera the blob counts as, for the depth test only (metres). The blob is
+   * flat and the terrain creases, so ground rising beside the feet cut it with a hard edge (#262).
+   * Characters are drawn after it, so it can't darken a shoe.
+   */
+  pull: 0.35,
   /** Camera distance (metres) over which far blobs fade out, where the fog hides feet anyway. */
   fadeFrom: 30,
   fadeTo: 45,
 };
+
+/**
+ * The solid things' drawing order: the props (0), the ground under them, which costs the most per
+ * pixel, the blobs on it, and the characters, whose feet then cover the blobs (#262).
+ */
+export const GROUND_ORDER = 1;
+export const CONTACT_SHADOW_ORDER = 2;
+export const CHARACTER_ORDER = 3;
 
 const SIZE = 64;
 
@@ -92,6 +109,7 @@ function blobTexture(): DataTexture {
   return tex;
 }
 
+const UP = new Vector3(0, 1, 0);
 const FLAT = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
 
 /** The pool of every character's contact shadow. */
@@ -105,6 +123,8 @@ export class ContactShadows {
   private readonly m = new Matrix4();
   private readonly p = new Vector3();
   private readonly s = new Vector3();
+  private readonly up = new Vector3();
+  private readonly turn = new Quaternion();
   private readonly color: InstancedBufferAttribute;
 
   constructor(capacity = 32) {
@@ -112,7 +132,9 @@ export class ContactShadows {
     this.texture = blobTexture();
     this.material = new MeshBasicMaterial({
       map: this.texture,
-      transparent: true,
+      // Drawn with the solid things, before the characters, who then cover it. The see-through
+      // pass comes too late for that: the shoes are there already.
+      transparent: false,
       depthWrite: false,
       // dst × (1 − src): the texture (times each blob's strength) is how much it darkens.
       blending: CustomBlending,
@@ -124,11 +146,18 @@ export class ContactShadows {
       blendDstAlpha: OneFactor,
       fog: false,
       toneMapped: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
     });
     this.material.name = 'contact-shadow';
+    this.material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        float away = length( mvPosition.xyz );
+        float near = 1.0 - min( ${CONTACT_SHADOW.pull.toFixed(2)} / max( away, 0.001 ), 0.5 );
+        vec4 pulled = projectionMatrix * vec4( mvPosition.xyz * near, 1.0 );
+        gl_Position.z = pulled.z / pulled.w * gl_Position.w;`,
+      );
+    };
     const geometry = new PlaneGeometry(1, 1);
     this.mesh = new InstancedMesh(geometry, this.material, capacity);
     this.mesh.name = 'contact-shadows';
@@ -141,7 +170,7 @@ export class ContactShadows {
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
     // Drawn after the opaque ground it darkens, before other transparent effects.
-    this.mesh.renderOrder = -1;
+    this.mesh.renderOrder = CONTACT_SHADOW_ORDER;
     this.mesh.count = 0;
   }
 
@@ -163,7 +192,10 @@ export class ContactShadows {
     const i = this.count++;
     this.p.set(f.x, f.ground + T.lift, f.z);
     this.s.set(size, size, 1);
-    this.m.compose(this.p, FLAT, this.s);
+    // `||`: no slope is known at the edge of the loaded ground (NaN).
+    this.up.set(-(f.slopeX || 0), 1, -(f.slopeZ || 0)).normalize();
+    this.turn.setFromUnitVectors(UP, this.up).multiply(FLAT);
+    this.m.compose(this.p, this.turn, this.s);
     this.mesh.setMatrixAt(i, this.m);
     this.color.setXYZ(i, k, k, k);
   }

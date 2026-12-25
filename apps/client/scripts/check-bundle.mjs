@@ -9,6 +9,8 @@
 //   zstd decoder for KTX2 is about 40 KB).
 // - No Draco decoder (no model uses Draco; `pnpm assets:check` rejects one that does).
 // - No sourcemaps in the deployed files (they go to `<outDir>-sourcemaps/`).
+// - No test kit (#306): the menu's Test starts is left out unless the build has the test kit
+//   (`VITE_TEST_KIT=on`, the Pages preview; `VITE_DEBUG_HANDLES=true`, the end-to-end build).
 /* global console */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -49,6 +51,16 @@ for (const file of files.filter((f) => /\.m?js$/.test(f))) {
       problems.push(
         `${file}: inlines ${Math.round(match[0].length / 1024)} KB of base64 WebAssembly (max ${MAX_INLINE_WASM / 1024} KB)`,
       );
+  }
+}
+// Markers only the Test starts menu and panel carry (`MainMenu.tsx`, `TestStarts.tsx`).
+const TEST_KIT_MARKERS = ['menu-test-starts', 'test-starts-panel'];
+const testKit = process.env.VITE_TEST_KIT === 'on' || process.env.VITE_DEBUG_HANDLES === 'true';
+if (!testKit) {
+  for (const file of files.filter((f) => /\.m?js$/.test(f))) {
+    const code = readFileSync(join(outDir, file), 'utf8');
+    for (const marker of TEST_KIT_MARKERS.filter((m) => code.includes(m)))
+      problems.push(`${file}: contains the test kit's "${marker}" in a build without the test kit`);
   }
 }
 for (const file of files) {
