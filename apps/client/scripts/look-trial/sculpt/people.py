@@ -26,7 +26,7 @@ def eye_fit(p, g, side):
     return c, float(np.linalg.norm(q - c, axis=1).mean())
 
 
-def eyeball(name, c, r, gaze=(0, 0, 1), iris="#7a4a22", white="#e9e0d2", iris_size=0.5, rim="#b98a78", shine=True):
+def eyeball(name, c, r, gaze=(0, 0, 1), iris="#7a4a22", white="#e9e0d2", iris_size=0.5, rim="#b98a78", shine=True, pupil=0.48):
     """A ball with its iris painted on, turned to `gaze`."""
     bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=72, radius=r)
     o = bpy.context.object
@@ -42,7 +42,7 @@ def eyeball(name, c, r, gaze=(0, 0, 1), iris="#7a4a22", white="#e9e0d2", iris_si
     up = n[:, 1]
     c2 = blend(np.tile(ir, (len(p), 1)), ir * 2.1, smooth(0.1, -0.25, up) * smooth(0.18, 0.3, a))
     c2 = blend(c2, ir * 0.12, smooth(iris_size - 0.09, iris_size, a))
-    c2 = blend(c2, rgb("#070504"), smooth(iris_size * 0.52, iris_size * 0.44, a))
+    c2 = blend(c2, rgb("#070504"), smooth(iris_size * (pupil + 0.04), iris_size * (pupil - 0.04), a))
     col = blend(col, c2, smooth(iris_size + 0.03, iris_size, a))
     # The lid's shade on the ball.
     col = blend(col, col * 0.5, smooth(0.25, 0.65, up))

@@ -62,7 +62,7 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
       'hand.r': [-0.12 * wave(t, 0.3), 0, 0],
     }),
   },
-  // A trot: diagonal pairs, a level back, the head almost still.
+  // A trot: diagonal pairs. The back sinks as they land and springs as they push; what is loose lags.
   guardian: {
     length: 0.31,
     duty: 0.46,
@@ -74,13 +74,17 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
       { joints: ['thigh.l', 'shin.l', 'foot.l'], lands: 0.5, lift: 0.028, trail: 0.55, bends: 1 },
       { joints: ['thigh.r', 'shin.r', 'foot.r'], lands: 0, lift: 0.028, trail: 0.55, bends: 1 },
     ],
-    shift: (t) => [0, 0.0045 * wave(2 * t, 0.42)],
+    shift: (t) => [0, 0.0095 * wave(2 * t, 0.62)],
     turns: (t) => ({
-      body: [0.012 * wave(2 * t, 0.2), 0.02 * wave(t), 0.025 * wave(t, 0.25)],
-      rump: [0, -0.05 * wave(t), 0.03 * wave(t, 0.25)],
-      neck: [0.03 * wave(2 * t, 0.3), -0.02 * wave(t), 0],
-      head: [-0.035 * wave(2 * t, 0.34), 0, -0.02 * wave(t, 0.25)],
-      tail: [0.05 * wave(2 * t, 0.5), 0.12 * wave(t, 0.2), 0.05 * wave(t, 0.3)],
+      body: [0.045 * wave(2 * t, 0.5), 0.045 * wave(t), 0.045 * wave(t, 0.25)],
+      rump: [-0.1 * wave(2 * t, 0.55), -0.1 * wave(t, 0.04), 0.05 * wave(t, 0.29)],
+      neck: [0.05 * wave(2 * t, 0.75), -0.03 * wave(t), -0.02 * wave(t, 0.25)],
+      head: [-0.1 * wave(2 * t, 0.62), -0.02 * wave(t), -0.03 * wave(t, 0.25)],
+      'ear.l': [-0.1 + 0.17 * wave(2 * t, 0.86), 0, 0.05 * wave(2 * t, 0.9)],
+      'ear.r': [-0.1 + 0.17 * wave(2 * t, 0.86), 0, -0.05 * wave(2 * t, 0.9)],
+      tail: [0.1 * wave(2 * t, 0.8), 0.05 * wave(t, 0.3), 0.13 * wave(t, 0.3)],
+      plume: [0.12 * wave(2 * t, 0.96), 0.04 * wave(t, 0.4), 0.13 * wave(t, 0.4)],
+      tip: [0.16 * wave(2 * t, 0.12), 0.04 * wave(t, 0.5), 0.12 * wave(t, 0.5)],
     }),
   },
 };
@@ -223,6 +227,17 @@ export class Stride {
       }
       out.needsUpdate = true;
     }
+  }
+
+  /** Each foot: where it is over the ground now, and how high it is carried. */
+  feet(): Vector3[] {
+    const { joints, rest } = this;
+    return this.gait.legs.map(({ joints: [, , foot] }) => {
+      const i = this.at(foot);
+      const p = new Vector3().setFromMatrixPosition(joints[i]!.matrixWorld);
+      p.y = Math.max(0, p.y - rest[i]!.y);
+      return p;
+    });
   }
 
   /** Where its eye glows now. */

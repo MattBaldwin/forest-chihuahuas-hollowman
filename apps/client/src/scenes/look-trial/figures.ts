@@ -8,6 +8,7 @@ import {
   MeshBasicMaterial,
   Object3D,
   PlaneGeometry,
+  Quaternion,
   SphereGeometry,
   Vector3,
 } from 'three';
@@ -60,25 +61,34 @@ export async function loadFigures(): Promise<Figures> {
 const EYES = {
   standing: { r: 0.0052, cold: true },
   sitting: { r: 0.0052, cold: true, flip: true },
-  guardian: { r: 0.0064, cold: false },
+  guardian: { r: 0.0026, cold: false },
 } as const;
 
-/** Where a figure touches the ground, in its own space: one point per patch of `SPOT` metres. */
-const SPOT = 0.055;
-function touching(shape: BufferGeometry): Vector3[] {
+/** The shade under each foot: how far apart its patches are, and one foot's width, length and lead. */
+const SOLES = {
+  standing: { patch: 0.055, wide: 0.2, long: 0.38, ahead: 0.06 },
+  sitting: { patch: 0.055, wide: 0.2, long: 0.38, ahead: 0.06 },
+  guardian: { patch: 0.022, wide: 0.062, long: 0.075, ahead: 0.008 },
+} as const;
+
+/** Where a figure touches the ground, in its own space: one point per `patch` metres. */
+function touching(shape: BufferGeometry, patch: number): Vector3[] {
   const position = shape.getAttribute('position');
   const spots: Vector3[] = [];
   const v = new Vector3();
   for (let i = 0; i < position.count; i++) {
     v.fromBufferAttribute(position, i);
-    if (v.y > 0.02 || spots.some((s) => Math.hypot(s.x - v.x, s.z - v.z) < SPOT)) continue;
+    if (v.y > 0.02 || spots.some((s) => Math.hypot(s.x - v.x, s.z - v.z) < patch)) continue;
     spots.push(v.clone().setY(0));
   }
   return spots;
 }
-const MAX_SPOTS = 64;
+const MAX_SPOTS = 96;
 const spot = new Object3D();
 const slope = new Vector3();
+const now = new Vector3();
+const turn = new Quaternion();
+const UP = Object3D.DEFAULT_UP;
 
 interface Placed {
   group: Group;
@@ -139,12 +149,12 @@ export class FigureSet {
     g.scale.set('flip' in EYES[kind] ? -size : size, size, size);
     this.root.add(g);
     g.updateMatrixWorld(true);
-    const spots = touching(shape).map((p) => p.applyMatrix4(g.matrixWorld));
+    const spots = touching(shape, SOLES[kind].patch).map((p) => p.applyMatrix4(g.matrixWorld));
     const middle = spots.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(spots.length);
     const reach = Math.max(...spots.map((p) => p.distanceTo(middle)));
     const first = this.shade.count;
-    this.darken(middle, reach + 0.08, 0.42);
-    for (const p of spots) this.darken(p, SPOT * 1.5, 0.45);
+    this.darken(middle, reach * 1.25 + 0.03, 0.34);
+    for (const p of spots) this.darken(p, SOLES[kind].patch * 1.15, 0.5);
     this.placed[kind] = { group: g, body, spots: [first, this.shade.count], reach };
   }
 
@@ -161,29 +171,48 @@ export class FigureSet {
     group.position.set(x, groundHeight(x, z), z);
     group.rotation.y = yaw;
     group.updateMatrixWorld(true);
-    // One soft patch goes along under the body; those under each standing foot are put away.
+    // One soft patch goes along under the body, and a dark one under each foot, less as it lifts.
+    const feet = this.strides[kind].feet();
+    const { wide, long, ahead } = SOLES[kind];
     for (let i = spots[0]; i < spots[1]; i++) {
-      spot.position.set(x, groundHeight(x, z) + 0.015, z);
-      const e = reach / 2;
-      slope.set(
-        groundHeight(x - e, z) - groundHeight(x + e, z),
-        2 * e,
-        groundHeight(x, z - e) - groundHeight(x, z + e),
-      );
-      spot.quaternion.setFromUnitVectors(Object3D.DEFAULT_UP, slope.normalize());
-      spot.scale.setScalar(i === spots[0] ? (reach + 0.08) * 2 : 0);
-      spot.updateMatrix();
-      this.shade.setMatrixAt(i, spot.matrix);
+      const foot = feet[i - spots[0] - 1];
+      if (i === spots[0]) this.lay(i, x, z, yaw, reach * 2.2 + 0.06, reach * 2.6 + 0.06, 0.34);
+      else if (foot) {
+        const near = Math.max(0, 1 - foot.y / (wide * 0.8));
+        now.set(foot.x, 0, foot.z + ahead).applyMatrix4(group.matrixWorld);
+        this.lay(i, now.x, now.z, yaw, wide * (2 - near), long * (2 - near), 0.72 * near);
+      } else this.lay(i, x, z, yaw, 0, 0, 0);
     }
+    this.shade.instanceColor!.needsUpdate = true;
     this.shade.instanceMatrix.needsUpdate = true;
   }
 
   private darken(at: Vector3, radius: number, strength: number): void {
-    const i = this.shade.count;
-    if (i >= MAX_SPOTS) return;
-    this.shade.count++;
-    spot.position.set(at.x, groundHeight(at.x, at.z) + 0.012, at.z);
-    spot.scale.setScalar(radius * 2);
+    if (this.shade.count >= MAX_SPOTS) return;
+    this.lay(this.shade.count++, at.x, at.z, 0, radius * 2, radius * 2, strength);
+  }
+
+  /** Lays a patch of shade along the ground, as steep as it is there. */
+  private lay(
+    i: number,
+    x: number,
+    z: number,
+    yaw: number,
+    wide: number,
+    long: number,
+    strength: number,
+  ): void {
+    const e = Math.max(wide, long, 0.05) / 2;
+    slope.set(
+      groundHeight(x - e, z) - groundHeight(x + e, z),
+      2 * e,
+      groundHeight(x, z - e) - groundHeight(x, z + e),
+    );
+    spot.position.set(x, groundHeight(x, z) + 0.01 + 0.04 * e, z);
+    spot.quaternion
+      .setFromUnitVectors(UP, slope.normalize())
+      .multiply(turn.setFromAxisAngle(UP, yaw));
+    spot.scale.set(wide, 1, long);
     spot.updateMatrix();
     this.shade.setMatrixAt(i, spot.matrix);
     this.shade.setColorAt(i, new Color().setScalar(strength));

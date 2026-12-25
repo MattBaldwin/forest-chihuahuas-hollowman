@@ -5,7 +5,7 @@ in the sculpted pose, and which of them every point follows. Run it after their 
 import json
 import sys
 
-from guardian import TAIL, proportions
+from guardian import SICKLE, proportions
 from hollowed import *
 from scipy.spatial import cKDTree
 
@@ -74,7 +74,11 @@ def guardian(path):
         "rump": ("body", (0, 0.180, -0.05), (0, 0.180, -0.10), 0.043),
         "neck": ("body", (0, 0.200, 0.080), (0, 0.255, 0.112), 0.036),
         "head": ("neck", (0, 0.262, 0.112), (0, 0.292, 0.150), 0.046),
-        "tail": ("rump", TAIL[0], TAIL[3], 0.018),
+        "tail": ("rump", SICKLE[0], SICKLE[5], 0.018),
+        "plume": ("tail", SICKLE[5], SICKLE[10], 0.020),
+        "tip": ("plume", SICKLE[10], SICKLE[14], 0.018),
+        "ear.l": ("head", (0.034, 0.318, 0.119), (0.072, 0.400, 0.108), 0.02),
+        "ear.r": ("head", (-0.034, 0.318, 0.119), (-0.072, 0.400, 0.108), 0.02),
     }
     for s, k, fz, hz in (("l", 1, 0.004, 0.0), ("r", -1, 0.026, -0.022)):
         at = lambda x, y, z: (k * x, y, z)
@@ -95,7 +99,12 @@ def guardian(path):
         if n[:3] in ("arm", "thi"):
             far[:, j] += np.maximum(0, q[:, 1] - 0.165) * 3
     W = np.exp(-(far - far.min(1)[:, None]) / 0.0065)
-    W[(q[:, 1] > 0.272) & (q[:, 2] > 0.05)] = np.eye(len(names))[names.index("head")]
+    one = np.eye(len(names))
+    head = (q[:, 1] > 0.272) & (q[:, 2] > 0.05)
+    up = smooth(0.312, 0.350, q[:, 1])[:, None] * (np.abs(q[:, 0]) > 0.024)[:, None]  # an ear bends from its root
+    ear = np.where(q[:, :1] > 0, one[names.index("ear.l")], one[names.index("ear.r")])
+    W[:, [names.index("ear.l"), names.index("ear.r")]] = 0
+    W[head] = ((1 - up) * one[names.index("head")] + up * ear)[head]
     coat = part["coat"]
     for kind in ("stone", "fur"):  # the cord goes with the fur under it
         W[part[kind]] = W[coat][cKDTree(q[coat]).query(q[part[kind]])[1]]

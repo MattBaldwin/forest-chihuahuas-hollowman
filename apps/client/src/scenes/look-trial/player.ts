@@ -30,17 +30,17 @@ import { loadPaint, type Paint, paintedMaterial } from './painted';
 /** Standing at ease: weight on one leg, the other knee loose, shoulders tired, an elbow bent. */
 const AT_EASE: StanceSpec = {
   ...RELAXED_STANCE,
-  knee: 0.24,
-  shift: 0.04,
+  knee: 0.2,
+  shift: 0.055,
   ahead: 0.07,
-  pelvisRoll: 0.05,
-  counter: 0.065,
-  stanceWidth: 0.125,
+  pelvisRoll: 0.085,
+  counter: 0.11,
+  stanceWidth: 0.115,
   step: 0.12,
-  toeOut: [0.14, 0.42],
-  shoulderDrop: 0.07,
-  armSpread: 0.07,
-  elbow: 0.42,
+  toeOut: [0.1, 0.24],
+  shoulderDrop: 0.09,
+  armSpread: -0.02,
+  elbow: 0.52,
   fingerCurl: 0.85,
 };
 
@@ -50,37 +50,52 @@ const AT_EASE: StanceSpec = {
  * Only the crouch changes its step: short, low and even, instead of one lunge after another.
  */
 const BEARING = {
-  walk: { chestYaw: 0.17, sway: 0.024, armSwing: 0.42, elbow: 0.26, elbowSwing: 0.32 },
+  walk: {
+    pelvisYaw: 0.12,
+    chestYaw: 0.23,
+    sway: 0.026,
+    bob: 0.017,
+    heelStrike: 0.42,
+    flatAt: 0.26,
+    armSwing: 0.44,
+    elbow: 0.32,
+    elbowSwing: 0.32,
+  },
   jog: {
     chestYaw: 0.24,
     lean: 0.2,
-    armSwing: 0.62,
-    armCarry: -0.06,
-    elbow: 1.3,
-    elbowSwing: 0.3,
+    armSwing: 0.55,
+    armCarry: -0.12,
+    elbow: 1.4,
+    elbowSwing: 0.16,
     armCross: 0.05,
     fingerCurl: 1.2,
   },
   run: {
     chestYaw: 0.3,
     lean: 0.32,
-    armSwing: 0.74,
-    armCarry: 0.04,
-    elbow: 1.35,
-    elbowSwing: 0.3,
+    armSwing: 0.68,
+    armCarry: -0.08,
+    elbow: 1.45,
+    elbowSwing: 0.16,
     armCross: 0.06,
     fingerCurl: 1.2,
   },
   sneak: {
     cadence: 172,
-    pelvisDrop: 0.27,
-    bob: 0.003,
-    lean: 0.62,
-    plantCentre: 0.02,
-    toeOff: 0.5,
+    pelvisDrop: 0.26,
+    bob: 0.006,
+    lean: 0.86,
+    pelvisLean: 0.5,
+    plantCentre: -0.05,
+    kneesOut: 0.08,
+    toeOff: 0.6,
     swingLift: 0.065,
-    chestYaw: 0.1,
-    armSwing: 0.16,
+    chestYaw: 0.14,
+    armSwing: 0.2,
+    armCarry: 0.42,
+    elbow: 0.75,
+    forearmIn: 0.15,
   },
 } satisfies Partial<Record<GaitName, Partial<GaitSpec>>>;
 
@@ -91,12 +106,24 @@ const GRIP = {
   gripAt: 0.048,
   barrelTilt: 0.4,
   forearm: { ...HOLD_TUNING.forearm, slack: 0.45 },
+  // The hold keeps the arm still. Here it gives with the arm swing of the clip it covers, damped.
+  upper: {
+    ...HOLD_TUNING.upper,
+    out: 0.22,
+    get forward(): number {
+      return 0.36 + PUMP * (holder?.swing() ?? 0);
+    },
+  },
 };
+/** How much of the clip's swing the flashlight arm keeps. */
+const PUMP = 0.6;
+/** Whose arm that is: the trial's one player (the last to be dressed). */
+let holder: FistSkeleton | null = null;
 
 /**
  * The right hand closed on that barrel: a pose made for this hand and this prop, not solved. Each
  * finger's three bones, as turns (x, y, z, w) from the open hand of the rest pose. A weapon with
- * another handle needs a table of its own.
+ * another handle needs a table of its own. The free hand is the same, mirrored and half as closed.
  */
 const FIST: Record<string, readonly (readonly [number, number, number, number])[]> = {
   Thumb: [
@@ -126,32 +153,53 @@ const FIST: Record<string, readonly (readonly [number, number, number, number])[
   ],
 };
 
-/** The player's skeleton as the sculpt wears it: the game moves the hand, `FIST` closes it. */
+const LOOSE = 0.55;
+
+/** The player's skeleton as the sculpt wears it: the game moves the hands, `FIST` closes them. */
 class FistSkeleton extends Skeleton {
   private readonly fist: { hand: number; bone: number; closed: Matrix4 }[] = [];
 
   constructor(bones: Bone[], inverses: Matrix4[]) {
     super(bones, inverses);
-    const find = (name: string) => bones.findIndex((b) => b.name.replace('.', '') === name);
     const rest = (i: number) =>
       new Vector3().setFromMatrixPosition(new Matrix4().copy(inverses[i]!).invert());
-    const hand = find('HandR');
-    for (const [finger, turns] of Object.entries(FIST)) {
-      const chain = turns.map((_, k) => find(`${finger}${k + 2}R`));
-      if (hand < 0 || chain.includes(-1)) throw new Error(`The player has no ${finger}`);
-      const at = rest(chain[0]!);
-      turns.forEach((turn, k) => {
-        const joint = rest(chain[k]!);
-        const closed = new Matrix4().makeRotationFromQuaternion(new Quaternion(...turn));
-        closed.setPosition(at.clone().sub(joint.clone().applyMatrix4(closed)));
-        this.fist.push({ hand, bone: chain[k]!, closed });
-        if (chain[k + 1] !== undefined) at.copy(rest(chain[k + 1]!)).applyMatrix4(closed);
-      });
+    for (const side of ['R', 'L']) {
+      const hand = this.find(`Hand${side}`);
+      for (const [finger, turns] of Object.entries(FIST)) {
+        const chain = turns.map((_, k) => this.find(`${finger}${k + 2}${side}`));
+        if (hand < 0 || chain.includes(-1)) throw new Error(`The player has no ${finger}`);
+        const at = rest(chain[0]!);
+        turns.forEach(([x, y, z, w], k) => {
+          const turn = new Quaternion(x, y, z, w);
+          if (side === 'L') turn.set(x, -y, -z, w).slerp(new Quaternion(), 1 - LOOSE);
+          const joint = rest(chain[k]!);
+          const closed = new Matrix4().makeRotationFromQuaternion(turn);
+          closed.setPosition(at.clone().sub(joint.clone().applyMatrix4(closed)));
+          this.fist.push({ hand, bone: chain[k]!, closed });
+          if (chain[k + 1] !== undefined) at.copy(rest(chain[k + 1]!)).applyMatrix4(closed);
+        });
+      }
     }
   }
 
+  private find(name: string): number {
+    return this.bones.findIndex((b) => b.name.replace('.', '') === name);
+  }
+
+  /** How far forward of hanging the right upper arm is in the clip (a tangent), before the hold. */
+  swing(): number {
+    const at = (name: string, out: Vector3) =>
+      out.setFromMatrixPosition(this.bones[this.find(name)]!.matrixWorld);
+    const shoulder = at('UpperArmR', arm.from);
+    const forward = at('UpperArmL', arm.across).sub(shoulder).setY(0).normalize();
+    forward.set(-forward.z, 0, forward.x);
+    const down = at('LowerArmR', arm.to).sub(shoulder);
+    return Math.max(-0.7, Math.min(0.7, down.dot(forward) / Math.max(0.05, -down.y)));
+  }
+
   override clone(): this {
-    return new FistSkeleton(this.bones, this.boneInverses) as this;
+    // Cloned for a character; the copy is then given that character's own bones.
+    return (holder = new FistSkeleton(this.bones, this.boneInverses)) as this;
   }
 
   override update(): void {
@@ -165,6 +213,7 @@ class FistSkeleton extends Skeleton {
   }
 }
 const moved = new Matrix4();
+const arm = { from: new Vector3(), to: new Vector3(), across: new Vector3() };
 
 /** Draws the right one of the sculpt's models. A class, because each character is a clone. */
 export class BodyMesh extends SkinnedMesh {
@@ -276,6 +325,7 @@ export class TrialPlayer {
 
   dispose(): void {
     Object.assign(HOLD_TUNING, this.grip);
+    holder = null;
     this.body.geometry.dispose();
     this.paint.color.dispose();
     this.paint.relief.dispose();

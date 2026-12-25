@@ -13,8 +13,42 @@ EYE_AT, EYE_R = np.array([0.0238, 0.2915, 0.1640]), 0.0118
 V = lambda *a: np.array(a, float)
 MOUTH = (0.1625, 0.2648)  # its corner
 
-TAIL = [(0, 0.200, -0.128), (0.006, 0.232, -0.158), (0.018, 0.262, -0.166), (0.034, 0.286, -0.152), (0.046, 0.294, -0.128)]
-PLUME = (0.0125, 0.0165, 0.0185, 0.0150, 0.0065)  # a sickle of long hair
+TAIL = [(0, 0.200, -0.122), (0.001, 0.236, -0.158), (0.007, 0.280, -0.168), (0.017, 0.316, -0.146), (0.026, 0.328, -0.108)]
+
+
+def curve(way, n):
+    """`n` points on a smooth line through `way`."""
+    from scipy.interpolate import CubicSpline
+
+    return CubicSpline(np.arange(len(way)), np.array(way))(np.linspace(0, len(way) - 1, n))
+
+
+SICKLE = curve(TAIL, 15)
+THICK = np.interp(np.linspace(0, 1, 15), (0, 0.18, 0.5, 0.8, 1), (0.0125, 0.0112, 0.0120, 0.0085, 0.0016))
+
+
+WAY = np.gradient(SICKLE, axis=0)
+WAY /= np.linalg.norm(WAY, axis=1)[:, None]
+OUTER = np.cross(WAY, V(1, 0, 0))
+OUTER *= np.sign((OUTER * (SICKLE - V(0, 0.262, -0.105))).sum(1))[:, None]
+# Long hair hangs from its outer side: one soft plume, broken into locks only along the edge
+PLUME = SICKLE + OUTER * np.interp(np.linspace(0, 1, 15), (0, 0.12, 0.45, 0.8, 1), (0, 0.004, 0.017, 0.013, 0.003))[:, None]
+FULL = np.interp(np.linspace(0, 1, 15), (0, 0.12, 0.45, 0.8, 1), (0.0080, 0.0085, 0.0100, 0.0070, 0.0014))
+LOCKS = [(PLUME[i], PLUME[i] + (0.90 * WAY[i] + 0.42 * OUTER[i]) * 0.036 * k, 0.0088 * k) for i, k in ((3, 0.7), (5, 0.95), (7, 1.0), (9, 0.95), (11, 0.8), (13, 0.7))]
+
+
+# Hair is modelled only where it breaks the outline: (root, tip, thickness), for the left side
+TUFTS = [
+    (V(0.000, 0.182, 0.122), V(0.000, 0.142, 0.134), 0.0145),
+    (V(0.018, 0.188, 0.118), V(0.019, 0.150, 0.127), 0.0130),
+    (V(0.031, 0.192, 0.106), V(0.039, 0.160, 0.115), 0.0110),
+    (V(0.032, 0.232, 0.104), V(0.053, 0.196, 0.104), 0.0130),  # the ruff, at the sides of the neck
+    (V(0.034, 0.246, 0.092), V(0.052, 0.216, 0.074), 0.0125),
+    (V(0.037, 0.272, 0.118), V(0.049, 0.250, 0.098), 0.0088),  # cheek
+    (V(0.036, 0.260, 0.116), V(0.041, 0.235, 0.104), 0.0085),
+    (V(0.036, 0.150, -0.116), V(0.037, 0.122, -0.136), 0.0105),  # breeches
+    (V(0.038, 0.130, -0.108), V(0.040, 0.102, -0.124), 0.0085),
+]
 
 
 def mouth_line(z):
@@ -54,9 +88,9 @@ def shape(p, side):
     d = ball(V(0, 0.168, 0.046), V(0.050, 0.058, 0.072))(p)
     for f, k in (
         (ball(V(0, 0.166, 0.098), V(0.037, 0.044, 0.032)), 0.03),
-        (ball(V(0, 0.170, -0.035), V(0.037, 0.040, 0.062)), 0.03),
+        (ball(V(0, 0.176, -0.038), V(0.035, 0.036, 0.062)), 0.03),
         (ball(V(0, 0.180, -0.096), V(0.040, 0.042, 0.044)), 0.03),
-        (limb((0, 0.196, 0.080), (0, 0.262, 0.122), 0.040, 0.031), 0.03),
+        (limb((0, 0.190, 0.084), (0, 0.262, 0.120), 0.043, 0.035), 0.03),
         (limb((0, 0.214, 0.045), (0, 0.206, -0.09), 0.014, 0.014), 0.03),
     ):
         d = smin(d, f(p), k)
@@ -66,11 +100,11 @@ def shape(p, side):
     d = smin(d, fore(m), 0.018)
     low = limb((0.041, 0.112, 0.048 + fz * 0.4), (0.040, 0.044, 0.056 + fz), 0.0145, 0.0095)(m)
     low = smin(low, limb((0.040, 0.044, 0.056 + fz), (0.041, 0.014, 0.064 + fz), 0.0098, 0.0092)(m), 0.008)
-    d = smin(d, low, 0.014)
+    d = smin(d, low, 0.024)
     d = smin(d, ball(V(0.036, 0.150, -0.092), V(0.022, 0.044, 0.036))(m), 0.018)
     hind = limb((0.041, 0.122, -0.078), (0.043, 0.062, -0.128 + hz), 0.0185, 0.0095)(m)
     hind = smin(hind, limb((0.043, 0.062, -0.128 + hz), (0.044, 0.014, -0.112 + hz), 0.0095, 0.0085)(m), 0.007)
-    d = smin(d, hind, 0.016)
+    d = smin(d, hind, 0.024)
     for x0, z0 in ((0.041, 0.070 + fz), (0.044, -0.103 + hz)):  # paws: a pad and four toes with nails
         paw = ball(V(x0, 0.0098, z0), V(0.0125, 0.0098, 0.0150))(m)
         for i, (tx, tz) in enumerate(((-0.0088, 0.0095), (-0.0032, 0.0135), (0.0032, 0.0135), (0.0088, 0.0095))):
@@ -83,26 +117,23 @@ def shape(p, side):
     h = smin(h, ball(V(0.0255, 0.2755, 0.140), V(0.0205, 0.0195, 0.0240))(m), 0.014)
     h = smin(h, limb((0, 0.2790, 0.156), (0, 0.2738, 0.2030), 0.0178, 0.0078)(p), 0.009)
     h = smin(h, ball(V(0.0062, 0.2690, 0.1960), V(0.0066, 0.0066, 0.0130))(m), 0.005)  # the lip over the fang
+    h = smin(h, ball(V(0, 0.2676, 0.2020), V(0.0072, 0.0060, 0.0062))(p), 0.005)  # the lips meet under the nose
     # the brow shades the eyes without a scowl
     h = smin(h, limb((0.0100, 0.3040, 0.1690), (0.0350, 0.3100, 0.1540), 0.0058, 0.0032)(m), 0.012)
-    # the mouth: a clean wedge from the corner to the lip, a little open in front, over a narrow jaw
+    # the mouth: the lip lies over a narrow jaw
     y, z = p[..., 1], p[..., 2]
-    run = np.clip((z - MOUTH[0]) / (0.205 - MOUTH[0]), 0, 1)
     upper = mouth_line(z)
-    gape = 0.0006 + 0.0040 * run**1.2
-    jaw = limb((0, 0.2600, 0.150), (0, 0.2560, 0.1955), 0.0118, 0.0056)(p)
+    jaw = limb((0, 0.2600, 0.150), (0, 0.2586, 0.1950), 0.0118, 0.0060)(p)
     h = np.maximum(h, np.where(z > MOUTH[0], upper - y, -1))  # nothing of the snout below its lip
-    h = np.minimum(h, np.maximum(jaw, np.where(z > MOUTH[0], y - upper + gape, -1)))
-    h = np.minimum(h, np.maximum(limb((0, 0.2650, 0.150), (0, 0.2640, 0.186), 0.0105, 0.0050)(p), z - 0.190))  # dark behind the teeth
-    # fangs: long ones above, outside the lip below; short ones below, in front
-    h = np.minimum(h, limb((0.0066, 0.2690, 0.1985), (0.0076, 0.2570, 0.2005), 0.0023, 0.0005)(m))
-    h = np.minimum(h, limb((0.0040, 0.2570, 0.1950), (0.0046, 0.2655, 0.1985), 0.0017, 0.0004)(m))
+    h = np.minimum(h, np.maximum(jaw, np.where(z > MOUTH[0], y - upper + 0.0003, -1)))
+    # the mouth is shut; only the tips of two old fangs show from under the lip
+    h = np.minimum(h, limb((0.0068, 0.2690, 0.1955), (0.0074, 0.2588, 0.1975), 0.0019, 0.0005)(m))
     e = EYE_AT
     r = np.linalg.norm(m - e, axis=-1)
     h = smin(h, r - EYE_R - 0.0024, 0.003)
     dx = m[..., 0] - e[0]
     dy = m[..., 1] - e[1] + 0.0004 - 0.10 * dx
-    lids = (np.hypot(dx / 0.0112, dy / np.where(dy > 0, 0.0084, 0.0090)) - 1) * 0.0085  # round, a little flat on top
+    lids = (np.hypot(dx / 0.0112, dy / np.where(dy > 0, 0.0058 + 0.20 * np.clip(dx, -0.007, 0.004), 0.0084)) - 1) * 0.0080  # a heavy upper lid
     open_ = np.maximum(lids, e[2] - 0.002 - m[..., 2])
     h = np.maximum(h, -np.maximum(open_, r - EYE_R - 0.012))
     h = np.maximum(h, -(r - EYE_R - 0.0001))
@@ -132,14 +163,20 @@ def shape(p, side):
     d = smin(d, ear, 0.009 * (1 - smooth(0.05, 0.35, t)) + 0.0008)
     d = smin(d, limb(a - 0.012 * ax - 0.006 * face, a + 0.020 * ax - 0.013 * face, 0.019, 0.011)(m), 0.010)
     # tail, carried high and over
-    way = TAIL
-    for i in range(4):
-        d = smin(d, limb(way[i], way[i + 1], PLUME[i], PLUME[i + 1])(p), 0.012 if i == 0 else 0.008)
+    t = np.full(d.shape, 1.0)
+    for i in range(len(SICKLE) - 1):
+        t = np.minimum(t, limb(SICKLE[i], SICKLE[i + 1], THICK[i], THICK[i + 1])(p))
+        t = smin(t, limb(PLUME[i], PLUME[i + 1], FULL[i], FULL[i + 1])(p), 0.008)
+    for a, b, w in LOCKS:
+        t = smin(t, limb(a, b, w, 0.0012)(p), 0.007)
+    d = smin(d, t, 0.012)
+    for a, b, w in TUFTS:
+        d = smin(d, limb(a, b, w, 0.0010)(m), 0.009)
     return d
 
 
 def sculpt(h=0.0011):
-    lo, hi = V(-0.115, -0.006, -0.19), V(0.115, 0.42, 0.236)
+    lo, hi = V(-0.115, -0.006, -0.23), V(0.115, 0.42, 0.236)
     n = np.ceil((hi - lo) / h).astype(int)
     axes = [lo[i] + h * np.arange(n[i]) for i in range(3)]
     B = 14  # only blocks the surface can pass through are worked out point by point
@@ -176,156 +213,87 @@ FUR = (
 )
 
 
-def fawn(q, n):
-    """The coat's colour without its hairs."""
+def ragged(q, size, seed):
+    """-1 to 1 in tongues of hair: what breaks up the edge between two colours."""
+    return 2 * fbm(q / np.array(size), seed, 3) - 1
+
+
+def coat(q, n):
+    """Its colours, in a few large areas: a dark saddle, red sides, a pale front. No hairs yet."""
     x, y, z = q.T
     ax = np.abs(x)
-    wob = 0.010 * (fbm(q * 60, 3) - 0.5)
-    c = np.tile(rgb("#b06a30"), (len(q), 1))
-    c = blend(c, rgb("#87491f"), 0.6 * smooth(0.1, 0.8, n[:, 1]) * (z < 0.09))
-    ridge = smooth(0.020, 0.008, ax + wob) * smooth(0.2, 0.7, n[:, 1]) * (z < 0.115)
-    c = blend(c, rgb("#38231a"), 0.85 * ridge)
-    c = blend(c, rgb("#e6cb9c"), 0.95 * smooth(0.03, -0.35, n[:, 1] - 0.9 * smooth(0.06, 0.11, z) * (y < 0.235) * 1 + 2 * wob) * (y > 0.085) * (y < 0.25))
-    c = blend(c, rgb("#e6cb9c"), 0.9 * smooth(0.070, 0.045, y + wob))  # stockings
-    head = smooth(0.245, 0.262, y - 0.25 * (z - 0.13)) * (z > 0.07) * (y > 0.24)
-    face = blend(np.tile(rgb("#b8702f"), (len(q), 1)), rgb("#8a4a20"), 0.6 * smooth(0.318, 0.335, y))
-    mask = np.maximum(gauss(np.hypot((ax - 0.0215) / 1.3, y - 0.2885), 0.0145), 0.8 * smooth(0.012, 0.004, ax) * smooth(0.288, 0.30, y) * smooth(0.135, 0.15, z)) * (z > 0.11)
-    face = blend(face, rgb("#4a2a18"), 0.62 * mask)
-    face = blend(face, rgb("#e2c391"), 0.9 * gauss(np.hypot(ax - 0.0165, (y - 0.3085) * 1.2), 0.0058) * (z > 0.12))  # brow spots
-    grey = smooth(0.168, 0.186, z + wob) * (y < 0.285)
-    grey = np.maximum(grey, 0.9 * smooth(0.270, 0.260, y + wob) * (z > 0.145))
-    face = blend(face, rgb("#c9c0ae"), 0.92 * grey)
+    body, legs = ragged(q, (0.012, 0.012, 0.030), 51), ragged(q, (0.007, 0.030, 0.007), 52)
+    c = np.tile(rgb("#93491f"), (len(q), 1))
+    c = blend(c, rgb("#5c2b15"), smooth(0.14, 0.06, y + 0.012 * legs) * (z < 0.12))
+    front = smooth(0.076, 0.100, z + 0.022 * legs - 0.35 * np.maximum(ax - 0.022, 0)) * (y > 0.12)
+    belly = smooth(-0.35, -0.75, n[:, 1] + 0.3 * body) * (y > 0.10) * (y < 0.2)
+    c = blend(c, rgb("#e4cda3"), 0.95 * np.maximum(front, belly))
+    saddle = smooth(0.176, 0.196, y + 0.016 * body - 0.35 * np.maximum(z - 0.02, 0)) * smooth(0.112, 0.085, z)
+    c = blend(c, rgb("#2c1c15"), 0.92 * saddle)
+    c = blend(c, rgb("#e0c79c"), 0.9 * smooth(0.034, 0.014, y + 0.012 * legs))  # toes, not stockings
+    head = smooth(0.246, 0.266, y - 0.25 * (z - 0.13) + 0.012 * legs) * (z > 0.07) * (y > 0.23)
+    face = blend(np.tile(rgb("#a9581f"), (len(q), 1)), rgb("#66311a"), 0.8 * smooth(0.312, 0.332, y + 0.008 * body))
+    mask = np.maximum(gauss(np.hypot((ax - 0.0215) / 1.3, y - 0.2895), 0.0150), 0.8 * smooth(0.012, 0.004, ax) * smooth(0.288, 0.30, y) * smooth(0.135, 0.15, z)) * (z > 0.11)
+    face = blend(face, rgb("#43230f"), 0.55 * mask)
+    face = blend(face, rgb("#e2c391"), 0.45 * gauss(np.hypot((ax - 0.0165) / 1.4, (y - 0.3100) * 1.3 + 0.002 * body), 0.0052) * (z > 0.12))  # brow spots
+    # the pale of the throat runs up over the jaw and the lower cheek and thins out into the red
+    pale = smooth(0.276, 0.256, y + 0.021 * legs + 0.25 * np.maximum(ax - 0.022, 0) - 0.12 * np.maximum(z - 0.165, 0))
+    face = blend(face, rgb("#dcc7a4"), 0.9 * pale)
+    face = blend(face, rgb("#c9c0ae"), 0.85 * smooth(0.172, 0.192, z + 0.008 * body) * (y < 0.285))
     c = blend(c, face, head)
     ear = smooth(0.312, 0.350, y) * smooth(0.024, 0.034, ax) * (z > 0.05)
-    c = blend(c, rgb("#5d3219"), 0.75 * ear)
+    c = blend(c, rgb("#4a2614"), 0.85 * ear)
     inside = smooth(0.309, 0.324, y) * smooth(0.030, 0.036, ax) * (z > 0.05) * smooth(0.15, 0.5, n[:, 2])
-    c = blend(c, rgb("#c98468"), 0.85 * inside)
+    c = blend(c, rgb("#c07a60"), 0.85 * inside)
     c = blend(c, rgb("#5a2a22"), 0.75 * inside * np.maximum(gauss(ax - 0.045 - 0.35 * (y - 0.33), 0.009), smooth(0.350, 0.318, y)))
-    c = blend(c, rgb("#dba283"), 0.5 * inside * smooth(0.055, 0.066, ax - 0.2 * (y - 0.36)))
-    tail = smooth(-0.128, -0.145, z) * (y > 0.21)
-    return blend(c, rgb("#7c451f"), 0.6 * tail)
+    # the tail: dark along the inside, pale feathers under it
+    at = np.maximum(smooth(-0.120, -0.140, z) * (y > 0.19 - 0.6 * (z + 0.13)), (z < -0.09) * smooth(0.24, 0.25, y))
+    under = smooth(-0.002, 0.010, cKDTree(SICKLE).query(q)[0] - 0.0120 + 0.004 * body) * (np.hypot(y - 0.262, z + 0.105) > 0.062)
+    return blend(c, blend(np.tile(rgb("#3a2117"), (len(q), 1)), rgb("#c99a63"), 0.85 * under), at)
 
 
-def paint_coat(o, locks):
+def paint_coat(o):
     q, n = points(o), normals(o)
     x, y, z = q.T
     ax = np.abs(x)
     skin = np.maximum(gauss(np.linalg.norm(np.stack([ax, y, z], 1) - EYE_AT, axis=1) - EYE_R, 0.0022), smooth(0.203, 0.2055, z) * (y > 0.250))
     paw = smooth(0.018, 0.008, y)
     ear_in = smooth(0.309, 0.324, y) * smooth(0.030, 0.036, ax) * smooth(0.15, 0.5, n[:, 2])
-    legs = smooth(0.12, 0.09, y)
-    # hairs lie back along the body, down the legs, up the ears
-    s = 1 - legs
-    along = np.stack([q[:, 0] * 330, q[:, 1] * (330 * s + 70 * legs), q[:, 2] * (80 * s + 330 * legs)], 1)
+    # hairs lie back along the body, down the legs and the chest
+    tail = (z < -0.115) & (y > 0.19)
+    down = np.maximum(smooth(0.13, 0.10, y), smooth(0.055, 0.090, z) * (y < 0.27))
+    down = np.where(tail, 0.6, down)
     head = (y > 0.25) * (z > 0.08)
-    along[head > 0] = (q * V(330, 130, 130))[head > 0]
-    hair = 0.6 * noise(along, 41) + 0.4 * noise(along * 2.1, 42)
-    clump = fbm(along * 0.33, 43, 3)
-    cover = np.clip(1 - 1.2 * skin - 0.75 * paw - 0.85 * ear_in - 0.4 * head, 0, 1)
-    cover = np.where(locks[0], 0, cover)
-    q2 = q + n * (cover * (0.0026 * (clump - 0.5) + 0.0011 * (hair - 0.5)))[:, None]
-    set_points(o, q2)
+    along = np.stack([x * 210, y * (210 * (1 - down) + 42 * down), z * (42 * (1 - down) + 210 * down)], 1)
+    along[head > 0] = (q * V(210, 90, 80))[head > 0]
+    hair, clump = 0.65 * noise(along, 41) + 0.35 * noise(along * 2, 42), fbm(along * 0.36, 43, 3)
+    cover = np.clip(1 - 1.2 * skin - 0.75 * paw - 0.85 * ear_in - 0.45 * head, 0, 1)
+    set_points(o, q + n * (cover * (0.0022 * (clump - 0.5) + 0.0008 * (hair - 0.5)))[:, None])
     cav, wide = cavity(o, 4), cavity(o, 20)
-    broad = relax(n, edges(o), 40)  # colour by where the body faces, not by the side of a lock
+    broad = relax(n, edges(o), 40)  # colour by where the body faces, not by the side of a tuft
     broad /= np.linalg.norm(broad, axis=1)[:, None] + 1e-9
-    c = fawn(q, broad)
-    c = blend(c, c * 0.45, np.clip(cover * (0.75 * smooth(0.5, 0.25, hair) + 0.6 * smooth(0.48, 0.3, clump)), 0, 0.85))
-    c = blend(c, np.clip(c * 1.6 + 0.02, 0, 1), cover * 0.55 * smooth(0.55, 0.8, hair))
-    c = blend(c, c * 0.3, np.clip(cav * 700 + wide * 90, 0, 0.7))
-    on, T, U, who, tone, lines = locks
-    base = np.stack([rgb("#a9622b"), rgb("#4a2d20"), rgb("#d9bd90")])[tone.astype(int)]
-    base = blend(base, fawn(q, broad), 0.95 - 0.15 * smooth(0.1, 0.8, T))  # it grows out of the coat's own colour
-    lock = blend(base * 0.8, base * 1.08, smooth(0.0, 0.75, T))
-    lock = blend(lock, base * 0.45, 0.7 * smooth(0.46, 0.28, lines))
-    lock = blend(lock, np.clip(base * 1.45, 0, 1), 0.5 * smooth(0.55, 0.75, lines) * smooth(0.2, 0.7, T))
-    lock = blend(lock, base * 0.55, 0.30 * smooth(0.70, 1.0, np.abs(U)))
-    lock = lock * (0.72 + 0.56 * hair)[:, None]  # single hairs run across them all
-    lock = lock * (0.88 + 0.24 * noise(who[:, None] * np.array([[3.1, 1.7, 0.9]]), 73))[:, None]
-    # over the shoulders the coat lies flat: painted, not modelled, so that it never reads as leaves
-    flat = smooth(0.075, 0.045, z) * smooth(0.02, 0.035, ax) * (tone == 0) * (z > -0.1)
-    c = blend(c, blend(lock, c * 0.3, np.clip(cav * 500 + wide * 40, 0, 0.6)), on * (1 - 0.92 * flat))
+    c = coat(q, broad)
+    # painted fur: a few broad strokes with an edge, dark ones under light ones
+    c = blend(c, c * 0.62, cover * 0.8 * smooth(0.46, 0.40, clump))
+    c = blend(c, np.clip(c * 1.28 + 0.008, 0, 1), cover * 0.7 * smooth(0.56, 0.62, clump))
+    c = blend(c, c * 0.72, cover * 0.45 * smooth(0.36, 0.28, hair))
+    c = blend(c, c * 0.35, np.clip(cav * 500 + wide * 70, 0, 0.6))
     # bare parts: nose, lids, lips, nails
     c = blend(c, rgb("#120d0c"), smooth(0.2060, 0.2075, z) * (y > 0.2700))
     m = q * V(1, 1, 1)
     m[:, 0] = ax
     r = np.linalg.norm(m - EYE_AT, axis=1) - EYE_R
-    c = blend(c, rgb("#0e0908"), smooth(0.0032, 0.0014, r) * (z > EYE_AT[2] - 0.002))
-    lip, run = mouth_line(z), np.clip((z - MOUTH[0]) / (0.205 - MOUTH[0]), 0, 1)
-    gape = 0.0006 + 0.0040 * run**1.2
-    front = smooth(0.156, 0.163, z) * (y > 0.245)
-    c = blend(c, rgb("#1a0f0d"), 0.95 * front * np.maximum(gauss(y - lip, 0.0012), gauss(y - lip + gape, 0.0010)))
-    c = blend(c, rgb("#3a1512"), front * (y < lip - 0.0002) * (y > lip - gape + 0.0002))
-    near_ = lambda a, b, ra, rb: limb(a, b, ra, rb)(m)
-    tooth = np.minimum(near_((0.0066, 0.2690, 0.1985), (0.0076, 0.2570, 0.2005), 0.0023, 0.0005), near_((0.0040, 0.2570, 0.1950), (0.0046, 0.2655, 0.1985), 0.0017, 0.0004))
-    upper_ = (y < lip + 0.0004) | (ax < 0.0056) & (y > lip - gape - 0.0004)
-    c = blend(c, rgb("#efe4c6"), smooth(0.0007, 0.0003, tooth) * upper_ * (z > 0.19))
+    c = blend(c, rgb("#0e0908"), smooth(0.0020, 0.0008, r) * (z > EYE_AT[2] - 0.002))
+    lip, front = mouth_line(z), smooth(0.156, 0.163, z) * (y > 0.245)
+    c = blend(c, rgb("#1a0f0d"), 0.95 * front * gauss(y - lip, 0.0011))
+    tooth = limb((0.0068, 0.2690, 0.1955), (0.0074, 0.2588, 0.1975), 0.0019, 0.0005)(m)
+    c = blend(c, rgb("#e8dcbc"), smooth(0.0007, 0.0003, tooth) * (y < lip + 0.0002) * (z > 0.19))
     nail = (y < 0.0072) * (((z > 0.0905) & (z < 0.13) & (x > 0)) | ((z > 0.1125) & (x < 0)) | ((z > -0.0835) & (z < -0.05) & (x > 0)) | ((z > -0.1055) & (z < -0.08) & (x < 0)))
     c = blend(c, rgb("#1d1512"), 0.9 * nail)
     # a scar across the brow, old and pale
     s = np.abs((x - 0.030) + 0.55 * (y - 0.305)) + 0.0015 * (noise(q * 300, 8) - 0.5)
-    c = blend(c, rgb("#d9a58c"), 0.85 * smooth(0.0019, 0.0008, s) * (np.abs(y - 0.306) < 0.020) * (z > 0.12) * (r > 0.0042))
+    c = blend(c, rgb("#d9a58c"), 0.85 * smooth(0.0019, 0.0008, s) * (np.abs(y - 0.314) < 0.012) * (z > 0.12) * (r > 0.0042))
     paint(o, c)
-
-
-def ruff(o, rng):
-    """Sculpts the long coat into the body: big soft locks, each lying over the one below it.
-
-    Returns, for each point, (is there a lock, how far along it, how far across it, which, its tone)."""
-    sc, q = Scalp(o), points(o)
-    near = cKDTree(q)
-    path_only = lambda path, up, width, thick: np.array(path)
-    locks = []
-
-    def lock(at, flow, L, w, h, tone):
-        flow = np.array(flow, float)
-        L, w = L * rng.uniform(0.85, 1.2), w * rng.uniform(0.85, 1.2)
-        locks.append((comb(sc, at, lambda q, n, t: flow, L, lambda t: 0, 1, 1, steps=8, gap=0.0, curl=rng.normal(0, 0.16), shape=path_only, cling=1.0), w, h, tone))
-
-    # from the bottom row up, so that each row covers the roots of the last
-    for y in (0.150, 0.166, 0.182):
-        for a in np.linspace(-1, 1, 5):
-            lock(V((a + rng.normal(0, 0.1)) * 0.030, y, 0.13), (a * 0.25, -1, 0.0), 0.036, 0.0120, 0.0040, 2)
-    for row, (y, z, num, L) in enumerate(((0.192, 0.080, 15, 0.040), (0.210, 0.092, 15, 0.040), (0.228, 0.102, 14, 0.036), (0.245, 0.110, 13, 0.030))):
-        for i in range(num):
-            a = 2 * np.pi * (i + 0.5 * (row % 2) + rng.uniform(-0.15, 0.15)) / num
-            f = np.cos(a)
-            lock(V(0, y, z) + V(np.sin(a), -0.45 * f, f) * 0.045, (np.sin(a) * 0.3, -1.0 if f > -0.3 else -0.5, 0.2 * f - 0.6 * (f < 0)), L, 0.0125, 0.0040 if row == 0 or f > 0.3 else 0.0010, 2 if f > 0.3 else 0 if f > -0.7 else 1)
-    for s_ in (1, -1):  # cheeks
-        for i, (y, z) in enumerate(((0.268, 0.118), (0.281, 0.112), (0.270, 0.132), (0.284, 0.126))):
-            lock(V(s_ * 0.045, y, z), (s_ * 0.3, -0.7, -0.8), 0.022, 0.0068, 0.0030, 0)
-    way = np.array(TAIL)
-    for i in range(20):  # the tail, from the tip back to the root
-        t = 3.7 * (1 - i / 19)
-        j = min(int(t), 3)
-        c, d = way[j] + (way[j + 1] - way[j]) * (t - j), way[j + 1] - way[j]
-        d /= np.linalg.norm(d)
-        a = i * 2.4
-        out = V(np.sin(a), 0, 0) + np.cross(d, V(1, 0, 0)) * np.cos(a)
-        lock(c + out * 0.02, d + V(0, -0.1, 0), 0.040, 0.0100, 0.0046, 2 if i < 5 else 0)
-    n = normals(o)
-    on, T, U, who, tone, rise = (np.zeros(len(q)) for _ in range(6))
-    for k, (path, w, h, kind) in enumerate(locks):
-        fine = np.stack([np.interp(np.linspace(0, 8, 33), range(9), path[:, i]) for i in range(3)], 1)
-        ids = np.unique(np.concatenate(near.query_ball_point(fine, w * 1.3)))
-        d, seg = cKDTree(fine).query(q[ids])
-        t = seg / 32
-        tan = np.gradient(fine, axis=0)[seg]
-        tan /= np.linalg.norm(tan, axis=1)[:, None]
-        across = np.cross(tan, n[ids])
-        u = ((q[ids] - fine[seg]) * across).sum(1)
-        t = t + np.where(seg == 32, ((q[ids] - fine[-1]) * tan).sum(1) / (np.linalg.norm(np.diff(fine, axis=0), axis=1).sum()), 0)
-        wide = w * np.minimum(1, 0.6 + 1.6 * t) * np.sqrt(np.clip(1.02 - t, 0, 1)) * (1 + 0.25 * (1 - t)) + 1e-5
-        v = u / wide
-        up = h * (0.15 + 0.85 * smooth(0.0, 0.7, t)) * np.sqrt(np.clip(1 - v**2, 0, 1))
-        win = (np.abs(v) < 1) & (t < 1.02) & (t >= 0) & (up > 0.0002) & ((t > 0.22) | (on[ids] == 0))
-        g = ids[win]
-        on[g], T[g], U[g], who[g], tone[g], rise[g] = 1, t[win], v[win], k, kind, up[win]
-    # combed: a few deep partings along each lock
-    lines = noise(np.stack([U * 2.6, T * 1.3, who * 3.7], 1), 71)
-    rise += on * (0.0016 * (lines - 0.5) + 0.0005 * (noise(np.stack([U * 7, T * 2, who * 3.7], 1), 72) - 0.5))
-    set_points(o, q + n * rise[:, None])
-    set_points(o, relax(points(o), edges(o), 1))
-    return on > 0, T, U, who, tone, lines
 
 
 def proportions(q):
@@ -341,17 +309,17 @@ def proportions(q):
 if __name__ == "__main__":
     folder = sys.argv[1]
     reset()
-    rng = np.random.default_rng(11)
     o = sculpt(float(os.environ.get("GRAIN", 0.0011)))  # 0.0018 is quick
     print("dense", len(o.data.polygons))
-    locks = ruff(o, rng)
     T, tone = [], []
     # a cord with a river stone: a gift, not a collar
     sc = Scalp(o)
     a = np.linspace(0, 2 * np.pi, 41)
-    ring = [V(0, 0.224 - 0.016 * np.cos(k), 0.100 + 0.004 * np.cos(k)) + V(np.sin(k), -0.4 * np.cos(k), np.cos(k)) * 0.06 for k in a]
+    ring = [V(0, 0.224 - 0.016 * np.cos(k), 0.100 + 0.004 * np.cos(k)) + V(np.sin(k), -0.4 * np.cos(k), np.cos(k) * (1 if np.cos(k) > 0 else 0.55)) * 0.06 for k in a]
     ring = [sc.on(v)[0] + sc.on(v)[1] * 0.0008 for v in ring]
-    ring = [(ring[k - 1 if k else -2] + 2 * v + ring[(k + 1) % 40]) / 4 for k, v in enumerate(ring)]
+    for _ in range(3):  # smoothed, then laid back on the fur
+        ring = [(ring[k - 1 if k else -2] + 2 * v + ring[(k + 1) % 40]) / 4 for k, v in enumerate(ring)]
+        ring = [sc.on(v)[0] + sc.on(v)[1] * 0.0010 for v in ring]
     T.append(rope(ring, 0.0026, 5))
     tone.append(4)
     hair = strip_object("fur-low", T, lambda i: tone[i], len(FUR))
@@ -365,14 +333,14 @@ if __name__ == "__main__":
     c = blend(c, rgb("#ffc163"), smooth(0.2, 0.6, np.cos(r * 13 - th)) * (q[:, 2] > 0) * (r < 0.75))
     paint(stone, c)
     stone.data.shade_smooth()
-    paint_coat(o, locks)
+    paint_coat(o)
     balls, glints = [], []
     for s in (1, -1):
         at = EYE_AT * V(s, 1, 1)
         gaze = V(s * 0.16, -0.02, 1)
-        b = eyeball("eye", at, EYE_R, gaze=gaze, iris="#b9701c", white="#2a1a12", iris_size=0.92, rim="#1a100c")
+        b = eyeball("eye", at, EYE_R, gaze=gaze, iris="#b9701c", white="#2a1a12", iris_size=0.92, rim="#1a100c", pupil=0.66)
         balls.append(b)
-        glints.append((at + gaze / np.linalg.norm(gaze) * EYE_R * 0.62).tolist())
+        glints.append((at + (gaze + V(-0.20, 0.22, 0)) / np.linalg.norm(gaze + V(-0.20, 0.22, 0)) * EYE_R * 0.93).tolist())
     import bake
 
     for x in (o, stone, hair):
