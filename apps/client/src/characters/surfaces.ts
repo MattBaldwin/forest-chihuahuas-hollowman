@@ -66,6 +66,11 @@ export interface SurfaceSpec {
   /** How strongly the map's albedo detail modulates the tinted colour (0..1). */
   albedoDetail: number;
   /**
+   * How far the reflection follows the surface's own colour (0 when omitted). A plain surface
+   * reflects 4% of any light, which is more than a near-black one scatters: it turns grey (#262).
+   */
+  metalness?: number;
+  /**
    * A second, larger detail layer (triplanar kinds): cloth folds over the weave, so garments read
    * as cloth from further away than the weave resolves.
    */
@@ -697,7 +702,7 @@ export class DetailMaterial extends MeshStandardMaterial {
   private applySurface(): void {
     const s = this.surface;
     this.roughness = s.roughness;
-    this.metalness = 0;
+    this.metalness = s.metalness ?? 0;
     if (s.kind === 'hairShell') {
       this.alphaTest = 0.5;
       this.alphaToCoverage = true;

@@ -1,11 +1,23 @@
 /** Contact shadows (#198): one pooled blob per character, sized from its feet, fading as it rises. */
-import { OneFactor, OneMinusSrcAlphaFactor, ShaderLib, Vector3, ZeroFactor } from 'three';
+import {
+  type Material,
+  Matrix4,
+  type Mesh,
+  type MeshBasicMaterial,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  ShaderLib,
+  Vector3,
+  ZeroFactor,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import {
   CONTACT_SHADOW,
   contactBlobMaterial,
+  CONTACT_SHADOW_ORDER,
+  GROUND_ORDER,
   ContactShadows,
   contactShadowStrength,
   type Footprint,
@@ -57,6 +69,59 @@ describe('ContactShadows pool', () => {
     expect(b!.width).toBeGreaterThan(a!.width);
     expect(b!.dark).toBeLessThan(a!.dark);
     pool.dispose();
+  });
+
+  it('lies on a slope, close enough to the ground to stay under a shoe sole (#262)', () => {
+    const pool = new ContactShadows(1);
+    pool.begin(new Vector3());
+    pool.add(foot({ ground: 1, slopeX: 0.3, slopeZ: -0.2 }));
+    pool.end();
+    const m = new Matrix4();
+    pool.mesh.getMatrixAt(0, m);
+    for (const [x, y] of [
+      [0.5, 0.5],
+      [-0.5, 0.5],
+      [0.5, -0.5],
+      [-0.5, -0.5],
+    ] as const) {
+      const p = new Vector3(x, y, 0).applyMatrix4(m);
+      const above = p.y - (1 + 0.3 * p.x - 0.2 * p.z);
+      expect(above).toBeGreaterThan(0);
+      expect(above).toBeLessThan(0.008);
+    }
+    pool.dispose();
+  });
+
+  it('is drawn after the ground and before the characters, so shoes cover it (#262)', () => {
+    const pool = new ContactShadows(1);
+    const material = pool.mesh.material as MeshBasicMaterial;
+    // three.js draws solid things in render order, before anything transparent.
+    expect(material.transparent).toBe(false);
+    expect(material.depthWrite).toBe(false);
+    expect(pool.mesh.renderOrder).toBe(CONTACT_SHADOW_ORDER);
+    expect(GROUND_ORDER).toBeLessThan(CONTACT_SHADOW_ORDER);
+    pool.dispose();
+  });
+
+  it('leaves a character in the see-through order while it fades (#262)', async () => {
+    const rig = await loadRealRig('FEMININE');
+    const view = new CharacterView(PLAYER_RIGS.FEMININE, rig.source, rig.clips);
+    const orders = (transparent: boolean) => {
+      const seen = new Set<number>();
+      view.root.traverse((o) => {
+        const m = o as Mesh;
+        if (!m.isMesh || m.userData.fchDepthTwin === true) return;
+        if ((m.material as Material).transparent === transparent) seen.add(m.renderOrder);
+      });
+      return [...seen];
+    };
+    expect(orders(false).length).toBe(1);
+    expect(orders(false)[0]).toBeGreaterThan(CONTACT_SHADOW_ORDER);
+    view.setOpacity(0.5);
+    expect(orders(true)).toEqual([0]);
+    view.setOpacity(1);
+    expect(orders(false)[0]).toBeGreaterThan(CONTACT_SHADOW_ORDER);
+    view.dispose();
   });
 
   it('never draws more than its capacity', () => {
