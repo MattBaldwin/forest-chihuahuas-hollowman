@@ -1,6 +1,7 @@
 import { createRng, type Rng } from '@fch/shared';
 import { type BufferGeometry, Color, IcosahedronGeometry, Vector3 } from 'three';
 import { Builder, tube, type TubeStop } from './builder';
+import type { Perch } from './hang';
 import { LEAF_CELL, type LeafCell } from './textures';
 
 /**
@@ -22,6 +23,8 @@ export interface TreeModel {
   leaves: BufferGeometry;
   /** What its crown's shadow is cast from. */
   shade: () => BufferGeometry;
+  /** Where something could be tied: out on its branches, or up inside its masses. */
+  perches: Perch[];
 }
 /** 0 up close, 1 in the middle distance, 2 far off: the same plant from fewer, larger pieces. */
 export type Detail = 0 | 1 | 2;
@@ -119,8 +122,9 @@ function crown(
       at.set(dir.x, dir.y * p.flat, dir.z)
         .multiplyScalar(p.r * k * lump)
         .add(p.at);
-      tint(0.1 + 0.3 * (dir.y * 0.5 + 0.5), color).multiplyScalar(0.95);
-      b.vertex(at, dir, color, SOLID.u, SOLID.v, o.wind * 0.5);
+      tint(0.2 + 0.34 * (dir.y * 0.5 + 0.5), color);
+      // Marked for the shader, which paints leaves on it.
+      b.card[b.vertex(at, dir, color, SOLID.u, SOLID.v, o.wind * 0.5) * 2 + 1] = -50;
     }
     if (detail < 2 || !small) for (let i = 0; i < pos.count; i++) b.index.push(base + i);
     // Even the smallest mass keeps enough leaves to hide its heart.
@@ -210,10 +214,7 @@ export interface BroadleafSpec {
 }
 
 /** A trunk on flared roots, dividing into limbs that each carry a mass of leaves. */
-export function broadleaf(
-  s: BroadleafSpec,
-  detail: Detail = 0,
-): TreeModel & { shade: () => BufferGeometry } {
+export function broadleaf(s: BroadleafSpec, detail: Detail = 0): TreeModel {
   const rng = createRng(s.seed);
   const wood = new Builder();
   const leaves = new Builder();
@@ -236,7 +237,7 @@ export function broadleaf(
   const within = c(s.colors.dark).multiplyScalar(0.55);
   const inCrown = (y: number) =>
     0.94 * Math.min(1, Math.max(0, (y - s.clear * 0.72) / (s.clear * 0.34)));
-  const heights = [-0.4, 0, 0.12, 0.28, 0.5, 0.85, 1.4, 2.2, 3.2];
+  const heights = [-1, 0, 0.12, 0.28, 0.5, 0.85, 1.4, 2.2, 3.2];
   for (let y = 4.4; y < fork; y += 1.3) heights.push(y);
   heights.push(fork);
   // On up through the crown to a point: a trunk that stops at the fork shows as a snapped pipe.
@@ -259,7 +260,7 @@ export function broadleaf(
   tube(
     wood,
     stops,
-    [20, 12, 6][detail]!,
+    [28, 12, 6][detail]!,
     (a, k) => {
       const y = heights[k]!;
       const root = Math.max(0, Math.cos(a * roots + phase + Math.sin(a * 2 + phase) * 0.7));
@@ -323,7 +324,7 @@ export function broadleaf(
     {
       cell: s.cell ?? 'broad',
       size: s.cardSize ?? 1.25,
-      density: s.cell === 'small' ? 24 : 15,
+      density: s.cell === 'small' ? 24 : 21,
       wind: 1,
       core: s.cell === 'small' ? 0.58 : 0.7,
     },
@@ -333,6 +334,7 @@ export function broadleaf(
     wood: wood.geometry(),
     leaves: leaves.geometry(),
     shade: () => masses(puffs, 0.94),
+    perches: main.map((p) => ({ x: p.at.x, y: p.at.y, z: p.at.z })),
   };
 }
 
@@ -508,7 +510,19 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
         3,
       );
     }
-    if (q.bare) return;
+    if (q.bare) {
+      // Dying, not bare: a last spray or two towards the tip.
+      for (const f of [0.42, 0.66]) {
+        axis
+          .copy(out)
+          .addScaledVector(side, f < 0.5 ? 0.6 : -0.3)
+          .setY(slope(f) - 0.2)
+          .normalize();
+        const long = 0.3 + q.len * 0.2;
+        spray(leaves, point(f, at), axis, long, long * 0.3, hue(0.3), 0.6);
+      }
+      return;
+    }
     // Sprays either side and one at the tip, longest in the middle of the bough.
     const pairs = detail === 0 ? (q.len > 1.5 ? 4 : q.len > 0.8 ? 3 : 2) : q.len > 1.2 ? 2 : 1;
     for (let k = 0; k < pairs; k++)
@@ -580,7 +594,20 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     tint(0.7, color),
     0.6,
   );
-  return { wood: wood.geometry(), leaves: leaves.geometry(), shade: () => skirts(boughs, s) };
+  // Two thirds of the way out along each whole bough, where its branch ends among the sprays.
+  const perches = boughs
+    .filter((q) => !q.bare && q.len > 1.4)
+    .map((q) => {
+      const out = radius(q.y) * 0.6 + q.len * 0.66;
+      const y = q.y + q.len * (q.rise * 0.66 - q.droop * 0.66 ** 2);
+      return { x: Math.cos(q.a) * out, y, z: Math.sin(q.a) * out };
+    });
+  return {
+    wood: wood.geometry(),
+    leaves: leaves.geometry(),
+    shade: () => skirts(boughs, s),
+    perches,
+  };
 }
 
 /** What a conifer's shadow is cast from: a few ragged skirts as wide as its boughs. */
@@ -688,8 +715,8 @@ export function shrub(
     colors,
     {
       cell,
-      size: size * 0.62,
-      density: 34 / (size * size),
+      size: size * 0.5,
+      density: 48 / (size * size),
       wind: 0.5,
       core: 0.46,
     },
@@ -871,7 +898,7 @@ export function spike(
   );
   for (let i = 0; i < b.uv.length; i += 2) [b.uv[i], b.uv[i + 1]] = [SOLID.u, SOLID.v];
   const tone = c(bell);
-  const pale = tone.clone().lerp(c('#ffffff'), 0.35);
+  const pale = tone.clone().lerp(c('#ffffff'), 0.22);
   for (let i = 0; i < 20; i++) {
     const t = 0.42 + 0.56 * (i / 20);
     const a = i * 2.39996;
@@ -882,8 +909,9 @@ export function spike(
     if (detail && i % 2) continue;
     const stops = (detail ? [0, 1.5] : [0, 0.5, 1]).map((k) => ({
       at: from.clone().addScaledVector(out, r * 1.5 * k),
-      radius: r * (0.18 + 0.36 * k),
-      color,
+      radius: r * (0.18 + 0.36 * k ** 1.6),
+      // Dark where it hangs from, light at the lip.
+      color: color.clone().multiplyScalar(0.55 + 0.45 * Math.min(1, k)),
       wind: 0.5,
     }));
     const first = b.count;

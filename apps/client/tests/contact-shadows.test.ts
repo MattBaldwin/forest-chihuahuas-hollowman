@@ -1,5 +1,5 @@
 /** Contact shadows (#198): one pooled blob per character, sized from its feet, fading as it rises. */
-import { OneFactor, OneMinusSrcAlphaFactor, ShaderLib, Vector3, ZeroFactor } from 'three';
+import { Matrix4, OneFactor, OneMinusSrcAlphaFactor, ShaderLib, Vector3, ZeroFactor } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import { PLAYER_RIGS } from '../src/characters/rigs';
@@ -38,6 +38,28 @@ describe('contact shadow strength', () => {
 });
 
 describe('ContactShadows pool', () => {
+  it('lies on sloping ground when told the slope, and level otherwise', () => {
+    const slope = (x: number, z: number) => 0.3 * x - 0.2 * z;
+    const m = new Matrix4();
+    const off = (slopeOf: ContactShadows['slopeOf']) => {
+      const pool = new ContactShadows(1);
+      pool.slopeOf = slopeOf;
+      pool.begin(new Vector3());
+      pool.add(foot({ x: 1, z: 2, ground: slope(1, 2) }));
+      pool.end();
+      pool.mesh.getMatrixAt(0, m);
+      return [-0.5, 0.5].flatMap((x) =>
+        [-0.5, 0.5].map((y) => {
+          const v = new Vector3(x, y, 0).applyMatrix4(m);
+          return v.y - slope(v.x, v.z);
+        }),
+      );
+    };
+    // Every corner sits just above the slope; a level blob goes through it.
+    for (const h of off(slope)) expect(h).toBeCloseTo(CONTACT_SHADOW.lift, 5);
+    expect(Math.min(...off(null))).toBeLessThan(0);
+  });
+
   it('draws one instance per caster in one mesh, and skips bad or vanished ones', () => {
     const pool = new ContactShadows(3);
     pool.begin(new Vector3());
