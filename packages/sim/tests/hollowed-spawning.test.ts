@@ -39,7 +39,11 @@ describe('Hollowed spawning, switched on (#46)', () => {
       mode: 'SINGLE_PLAYER',
       world,
       content: c,
-      start: { phase: o.phase, ...(o.day ? { day: o.day } : {}), players: { p: { place: o.place ?? { type: 'CAMP' } } } },
+      start: {
+        phase: o.phase,
+        ...(o.day ? { day: o.day } : {}),
+        players: { p: { place: o.place ?? { type: 'CAMP' } } },
+      },
       ...(o.enemySpawns !== undefined ? { enemySpawns: o.enemySpawns } : {}),
     });
     sim.addPlayer('p', { displayName: 'P' });

@@ -845,12 +845,7 @@ export function createSim(options: SimOptions): Sim {
     setSessionLength(sessionLength) {
       if (tick > 0) throw new Error('setSessionLength: the game is already running');
       preset = sessionPresetFor(presets, options.mode, sessionLength);
-      clock.reset(
-        preset,
-        tick * TICK_MS,
-        startPhase,
-        startDay,
-      );
+      clock.reset(preset, tick * TICK_MS, startPhase, startDay);
     },
 
     setStartPhase(phase) {
