@@ -179,7 +179,7 @@ for (const [orientation, viewport] of [
         });
         h.game.setState({ mode: 'MULTIPLAYER', gameCode: 'HKM234' });
       });
-      await expect(page.getByTestId('chat-line').first()).toBeVisible();
+      await expect(page.getByTestId('chat-line').last()).toBeVisible(); // the newest (two rows at most, #296 round 6)
       await page.getByTestId('menu').tap();
       await expect(page.getByTestId('game-menu')).toBeVisible();
       await expect(page.getByTestId('menu-code')).toContainText('HKM234');

@@ -210,3 +210,48 @@ describe("the tag measures the model's drawn outline (#296 round 3)", () => {
     expect(shape.points.length % 3).toBe(0);
   });
 });
+
+describe("the tail points at the item's ring (#296 round 6 review)", () => {
+  // A pickup low on the left, with the spot above it taken (by a touch button): the tag goes
+  // beside it. Its ring is drawn on the ground at the item's foot.
+  const target = { left: 380, top: 330, right: 420, bottom: 372 };
+  const ring = { x: 400, y: 368 };
+  const crowded: TagLayout = {
+    ...side,
+    keepClear: [{ left: 300, top: 220, right: 520, bottom: 320 }],
+    ring,
+  };
+
+  it('beside the item, the tag aims at the ring and sits level with it if it can', () => {
+    const s = placeTag(target, crowded, SIZE)!;
+    expect(['BESIDE_RIGHT', 'BESIDE_LEFT']).toContain(s.kind);
+    expect([s.aimX, s.aimY]).toEqual([ring.x, ring.y]);
+    // The ring's height is inside the tag's, or as near as the object's foot allows.
+    expect(s.top + s.height / 2).toBeCloseTo(
+      Math.min(target.bottom - SIZE.height / 2, ring.y - SIZE.height / 2) + SIZE.height / 2,
+      5,
+    );
+  });
+
+  it("the tail's tip leans toward the ring, never further than the short tail", () => {
+    // A tag left of the item, level with it but past where the tail's root can sit (the box's
+    // corner keeps the root 12 px up): the tip leans down toward the ring.
+    const s = {
+      kind: 'BESIDE_LEFT' as const,
+      left: 260,
+      top: 330,
+      width: 110,
+      height: 28,
+      aimX: ring.x,
+      aimY: 352,
+      pointer: 'TAIL' as const,
+    };
+    const pts = [...tagPath(s).matchAll(/L(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [+m[1]!, +m[2]!]);
+    const tip = pts.reduce((a, b) => (b[0]! > a[0]! ? b : a)); // the right-most point
+    expect(tip[0]).toBeGreaterThan(370);
+    expect(tip[0]! - 370).toBeLessThanOrEqual(TAIL_MAX);
+    const root = 330 + 28 - 6 - 6; // the lowest the root can sit
+    expect(tip[1]).toBe(352);
+    expect(tip[1]! - root).toBeGreaterThan(0);
+  });
+});
