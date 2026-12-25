@@ -199,7 +199,7 @@ describe('the downed rules switch (#42)', () => {
       type: 'BEGIN_INTERACTION',
       target: { kind: 'DOWNED_PLAYER', id: a },
     });
-    expect(outcome.ok).toBe(false);
+    expect(outcome).toMatchObject({ ok: false });
   });
 });
 

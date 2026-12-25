@@ -226,7 +226,7 @@ describe('LocalGameHost', () => {
     let now = 0;
     const rules = sparDownRules(gameContent().all(DeathRulesType)[0]!);
     const host = new LocalGameHost(
-      { ...options, bots: 0, sparring: { downYou: true, deathRules: rules } },
+      { ...options, bots: 0, downedRulesOn: true, sparring: { downYou: true, deathRules: rules } },
       (m) => sent.push(m),
       () => now,
     );
