@@ -99,6 +99,12 @@ export const EnemyAi = z.object({
    * animates a body that tracks, then swings, never one that snaps to face (#310).
    */
   attackTurnRateDegrees: z.number().min(0).max(1440).default(120),
+  /**
+   * When it first notices a target and gives chase, it calls the others of its faction within
+   * this distance, and they come for the same target at once (#46: packs). 0: it hunts alone.
+   * Called ones do not call further, so one cry rouses one pack, not the forest.
+   */
+  alertRadius: z.number().min(0).max(60).default(0),
   /** Freezes while any player looks at it (the stalker rule). */
   movesOnlyWhenUnseen: z.boolean().default(false),
   /** Deepest water it wades into, metres (0: keeps out of water). */

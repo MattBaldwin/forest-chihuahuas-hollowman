@@ -69,6 +69,11 @@ export interface Brain {
    * home, so the player it left cannot lead it off its leash again on the way.
    */
   returning: boolean;
+  /**
+   * Called to a chase by another of its kind (#46): it comes, but does not call others in turn
+   * until it has calmed down (idle or patrolling) again.
+   */
+  called: boolean;
   /** Buttons to hold this tick (attacks: one tick). */
   buttons: number;
   /** Earliest tick for its next attack. */
