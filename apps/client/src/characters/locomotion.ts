@@ -5,6 +5,7 @@
  */
 import type { CombatAction, MovementMode } from '@fch/protocol';
 import { clamp, damp } from '@fch/shared';
+import type { SwingDrive } from './swing-layer';
 
 export const LOCOMOTION_STATES = [
   'idle',
@@ -38,6 +39,11 @@ export interface LocomotionInput {
   heading?: number;
   /** The combat action (#40), from the snapshot or prediction; `NONE` when omitted. */
   action?: CombatAction;
+  /**
+   * The local player's authored attack this frame, by prediction (#310); null for none. Omitted
+   * for others: theirs are announced by `ATTACK_STARTED` (`CharacterView.startSwing`).
+   */
+  swing?: SwingDrive | null;
 }
 
 /** The speeds the clips were authored for, so playback rate matches ground speed (no foot sliding). */

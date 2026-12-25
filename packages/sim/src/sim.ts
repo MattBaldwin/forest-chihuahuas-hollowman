@@ -43,9 +43,16 @@ import {
   type ZoneLayout,
 } from '@fch/worldgen';
 import { addComponent, addEntity, createWorld, hasComponent, query, removeEntity } from 'bitecs';
-import { combatPhase, idleCombat, neutralModifiers, type CombatMotion } from './combat/combat';
+import {
+  combatPhase,
+  idleCombat,
+  neutralModifiers,
+  stepCombat,
+  type CombatMotion,
+  type ResolvedAttack,
+} from './combat/combat';
 import { DEFAULT_COMBAT, type CombatConfig } from './combat/config';
-import { createWeaponLookup } from './combat/weapons';
+import { createWeaponLookup, resolveAttack } from './combat/weapons';
 import { createComponents, setVec3 } from './components';
 import { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
 import { createEquipmentActions } from './equipment/actions';
@@ -77,6 +84,7 @@ import type { SimProfiler } from './profiling';
 import { startSpot } from './start/start-spot';
 import type { GameStartState, PlayerStartState } from './start/start-state';
 import { SYSTEMS } from './systems';
+import { fighterStats } from './systems/combat-control';
 import {
   sortSystems,
   type SimConfig,
@@ -311,6 +319,11 @@ export interface Sim {
   lastProcessedInput(playerId: string): number;
   /** The player's full motion state, or undefined if not in the sim. */
   getPlayerMotion(playerId: string): PlayerMotionState | undefined;
+  /**
+   * The attack the player would start this tick with `buttons` down, or null (#310). Changes
+   * nothing: the client draws the first moments of a swing from it before the tick that starts it.
+   */
+  previewAttack(playerId: string, buttons: number): ResolvedAttack | null;
   /** Overwrite the player's motion state (teleports the capsule, drops queued inputs). */
   setPlayerMotion(playerId: string, state: PlayerMotionState): void;
   snapshot(): WorldSnapshot;
@@ -955,6 +968,28 @@ export function createSim(options: SimOptions): Sim {
         current: PlayerInput.current[eid],
         combat: copyCombat(Combat.state[eid] as CombatMotion),
       };
+    },
+
+    previewAttack(playerId, buttons) {
+      const eid = players.get(playerId);
+      const state = eid === undefined ? undefined : Combat.state[eid];
+      if (eid === undefined || !state) return null;
+      const combat = copyCombat(state);
+      const stats = fighterStats({ c }, eid);
+      const weapon = weapons.forItem(Equipment.state[eid]?.MAIN_HAND?.itemId);
+      const yaw = Transform.yaw[eid] as number;
+      const { started } = stepCombat(
+        combat,
+        { buttons, moveX: 0, moveY: 0, yaw, grounded: CharacterBody.grounded[eid] ?? true },
+        {
+          current: Stamina.current[eid] as number,
+          exhausted: Stamina.exhausted[eid] as boolean,
+          sinceDrain: Stamina.sinceDrain[eid] as number,
+        },
+        (kind, step) => resolveAttack(kind, weapon, stats, step),
+        config.combat,
+      );
+      return started === null ? null : combat.attack;
     },
 
     setPlayerMotion(playerId, m) {

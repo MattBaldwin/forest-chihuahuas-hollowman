@@ -14,6 +14,9 @@ import { defineContentType, type ContentOf } from '../registry';
 
 export const DamageType = z.enum(DAMAGE_TYPES);
 
+/** The way a strike sweeps, from the attacker's own point of view. */
+export const SWEEPS = ['LEFT_TO_RIGHT', 'RIGHT_TO_LEFT'] as const;
+
 /** One attack (light or heavy). */
 export const AttackMove = z.object({
   /** Wind-up before the strike can land. */
@@ -30,6 +33,24 @@ export const AttackMove = z.object({
   arcDegrees: z.number().min(0).max(270),
   /** A target hit without blocking cannot act for this long (0: no stagger). */
   hitStaggerMs: z.number().int().min(0).max(3000).default(0),
+  /**
+   * Which way the strike crosses the attacker's front (#310). The client draws the weapon on this
+   * same path, so what is seen is what hits.
+   */
+  sweep: z.enum(SWEEPS).default('LEFT_TO_RIGHT'),
+  /** The swing a client plays (`SWINGS` in the client), by name. Absent: its default for the kind. */
+  motion: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]*$/)
+    .optional(),
+  /**
+   * When this move's recovery may be cut short, in ms after the strike ends (#310): by the next
+   * attack (also: a tap any time during the swing is kept until then), by a dodge, by a block.
+   * Absent: the next attack and a block wait for the whole recovery; a dodge may cut in at once.
+   */
+  chainAfterMs: z.number().int().min(0).max(3000).optional(),
+  dodgeAfterMs: z.number().int().min(0).max(3000).optional(),
+  blockAfterMs: z.number().int().min(0).max(3000).optional(),
 });
 export type AttackMove = z.infer<typeof AttackMove>;
 
@@ -42,6 +63,11 @@ const MovesetType = defineContentType(
     hitRadius: z.number().positive().max(1),
     light: AttackMove,
     heavy: AttackMove,
+    /**
+     * The light attacks that follow `light` when the player keeps attacking (#310): `light`, then
+     * these in order, then round again. Empty: `light` every time.
+     */
+    chain: z.array(AttackMove).max(7).default([]),
   }),
 );
 export default MovesetType;

@@ -43,7 +43,13 @@ import {
   hitSeverity,
   resolveGoreTreatment,
 } from './gore-treatment';
-import { impactFeel, type ImpactSettings, SHAKE_SECONDS, shakeOffset } from './impact-feel';
+import {
+  impactFeel,
+  type ImpactSettings,
+  nudgeAt,
+  SHAKE_SECONDS,
+  shakeOffset,
+} from './impact-feel';
 import { ParticlePool } from './particles';
 import { buildSeveredPiece, findBone } from './severed-parts';
 
@@ -228,6 +234,8 @@ export class CombatPresenter {
   private readonly emberColor = new Color('#ff7a2f');
   private shakeT = SHAKE_SECONDS;
   private shakeStrength = 0;
+  /** The way the last felt blow travelled. */
+  private readonly nudge = new Vector3();
   private readonly shake = { yaw: 0, pitch: 0, roll: 0 };
   private overlay: HTMLDivElement | null = null;
   private overlayT = -1;
@@ -419,9 +427,7 @@ export class CombatPresenter {
           this.parried(e.entityId, e.sourceId);
           break;
         case 'ATTACK_STARTED':
-          this.options
-            .fighter(e.entityId)
-            ?.character?.setActionLength(e.windupMs + e.activeMs + e.recoveryMs);
+          this.attackStarted(e);
           break;
         case 'ENTITY_DEFEATED':
           this.down(e.entityId, { kind: 'DOWNED' });
@@ -430,6 +436,27 @@ export class CombatPresenter {
           break;
       }
     }
+  }
+
+  /** The local player's swings are drawn from prediction; everyone else's start here. */
+  private attackStarted(e: Extract<SimEvent, { type: 'ATTACK_STARTED' }>): void {
+    const character = this.options.fighter(e.entityId)?.character;
+    if (!character) return;
+    const local = e.entityId === this.options.localId();
+    if (local) character.confirmSwing();
+    const drawn =
+      e.motion !== undefined &&
+      (local ||
+        character.startSwing({
+          motion: e.motion,
+          windup: e.windupMs / 1000,
+          active: e.activeMs / 1000,
+          recovery: e.recoveryMs / 1000,
+          elapsed: 0,
+          id: e.tick,
+          early: false,
+        }));
+    if (!drawn) character.setActionLength(e.windupMs + e.activeMs + e.recoveryMs);
   }
 
   private damaged(e: Extract<SimEvent, { type: 'ENTITY_DAMAGED' }>): void {
@@ -487,6 +514,9 @@ export class CombatPresenter {
     if (!event.blocked && t.sever === null && e.health !== undefined && e.health > 0) {
       target.character?.flinch();
     }
+    // The body gives way along the blow; a guard only rocks (#310).
+    if (e.amount > 0 || event.blocked)
+      target.character?.struck(dir.x, dir.z, event.blocked ? 0.25 : 0.45 + 0.55 * severity);
     const local = this.options.localId();
     const feel = impactFeel(
       {
@@ -570,6 +600,7 @@ export class CombatPresenter {
     if (shake > 0 && (this.shakeT >= SHAKE_SECONDS || shake >= this.shakeStrength)) {
       this.shakeT = 0;
       this.shakeStrength = shake;
+      this.nudge.copy(dir);
     }
   }
 
@@ -1141,6 +1172,7 @@ export class CombatPresenter {
   applyShake(camera: Camera): void {
     if (this.shakeT >= SHAKE_SECONDS) return;
     shakeOffset(this.shakeT, this.shakeStrength, this.shake);
+    camera.position.addScaledVector(this.nudge, nudgeAt(this.shakeT, this.shakeStrength));
     camera.rotateY(this.shake.yaw);
     camera.rotateX(this.shake.pitch);
     camera.rotateZ(this.shake.roll);

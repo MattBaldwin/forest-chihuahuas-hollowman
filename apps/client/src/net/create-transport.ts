@@ -21,7 +21,7 @@ import {
   wantsTestStart,
 } from './starter-kit';
 import { soloBots } from './solo-bots';
-import { wantsSparring } from './sparring';
+import { sparTargetHealth, wantsSparring } from './sparring';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -144,13 +144,21 @@ export async function createTransport(
     // The sparring ground (`?spar=1`) has scripted fighters and a sparring teen, wearing the
     // first `TEEN` preset (#40), and no roaming bots.
     const spar = wantsSparring(search);
+    const targetHealth = sparTargetHealth(search);
     const presets = appearancePresets(gameContent());
     const teen = presets.find((p) => p.appearance.ageBand === 'TEEN')?.appearance;
     const options = {
       seed,
       ...player,
       bots: spar ? 0 : soloBots(search),
-      ...(spar ? { sparring: teen ? { teenAppearance: teen } : {} } : {}),
+      ...(spar
+        ? {
+            sparring: {
+              ...(teen ? { teenAppearance: teen } : {}),
+              ...(targetHealth === undefined ? {} : { targetHealth }),
+            },
+          }
+        : {}),
       // Bots wear the presets, so a test crowd shows the range of looks.
       botAppearances: presets.map((p) => p.appearance),
       ...(wantsStarterKit(search) ? { starterKit: starterKit(gameContent()) } : {}),

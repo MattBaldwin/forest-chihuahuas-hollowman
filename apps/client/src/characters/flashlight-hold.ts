@@ -1,5 +1,5 @@
 /**
- * The held flashlight (#28, owner feedback on #132 and #211): a flashlight in the right hand and
+ * The held flashlight (#28, owner feedback on #132 and #211): a flashlight in a hand (the right, unless it holds a weapon) and
  * an arm that raises and aims it, layered over whatever locomotion clip is playing.
  *
  * It works on any rig with the shared skeleton's bone names (both body frames from #136), and on
@@ -31,16 +31,20 @@ import {
 import type { FlashlightModel } from '../engine/lighting/flashlight-model';
 import { solveTwoBone } from './ik';
 
+/** Which hand holds it: the right, unless that holds a weapon (#310). */
+export type HoldSide = 'L' | 'R';
+
 /** Bone names on the shared player skeleton (Quaternius naming, both bodies). */
-export const HOLD_BONES = {
-  upperArm: 'UpperArm.R',
-  forearm: 'LowerArm.R',
-  hand: 'Hand.R',
-  index: 'Index2.R',
-  middle: 'Middle2.R',
-  pinky: 'Pinky2.R',
-  thumb: 'Thumb2.R',
-} as const;
+export const holdBones = (side: HoldSide) => ({
+  upperArm: `UpperArm.${side}`,
+  forearm: `LowerArm.${side}`,
+  hand: `Hand.${side}`,
+  index: `Index2.${side}`,
+  middle: `Middle2.${side}`,
+  pinky: `Pinky2.${side}`,
+  thumb: `Thumb2.${side}`,
+});
+export const HOLD_BONES = holdBones('R');
 
 const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'] as const;
 
@@ -88,6 +92,9 @@ export const HOLD_TUNING = {
   /** Ease rates (1/s) for the hold weight and the aim. */
   weightRate: 9,
   aimRate: 22,
+  /** How far the arm lets go for the other arm's swing, and how fast (1/s). */
+  loose: 0.6,
+  looseRate: 14,
 };
 
 /** Re-exported: the solver lives in `ik.ts`, shared with the crouch's planted feet. */
@@ -102,6 +109,8 @@ export class FlashlightHold {
   readonly model: FlashlightModel;
   /** 0 = arm swinging free, 1 = fully raised and aiming. */
   weight = 0;
+  private loose = 0;
+  private side: HoldSide = 'R';
   private body: Object3D | null = null;
   private upper: Object3D | null = null;
   private fore: Object3D | null = null;
@@ -159,30 +168,34 @@ export class FlashlightHold {
    * Find the hold bones under `body` (a character's model) and put the flashlight in its hand.
    * Call again whenever the body is replaced; it is a no-op for the same body.
    */
-  bind(body: Object3D): void {
-    if (body === this.body) return;
+  bind(body: Object3D, side: HoldSide = this.side): void {
+    if (body === this.body && side === this.side) return;
+    // The other arm starts from hanging and comes up.
+    if (side !== this.side) this.weight = 0;
     this.body = body;
+    this.side = side;
+    const names = holdBones(side);
     // GLTFLoader sanitises node names ('Hand.R' → 'HandR'), so look for either spelling.
     const find = (name: string) =>
       body.getObjectByName(name) ??
       body.getObjectByName(PropertyBinding.sanitizeNodeName(name)) ??
       null;
-    this.upper = find(HOLD_BONES.upperArm);
-    this.fore = find(HOLD_BONES.forearm);
-    this.hand = find(HOLD_BONES.hand);
-    const index = find(HOLD_BONES.index);
-    const middle = find(HOLD_BONES.middle);
-    const pinky = find(HOLD_BONES.pinky);
-    const thumb = find(HOLD_BONES.thumb);
+    this.upper = find(names.upperArm);
+    this.fore = find(names.forearm);
+    this.hand = find(names.hand);
+    const index = find(names.index);
+    const middle = find(names.middle);
+    const pinky = find(names.pinky);
+    const thumb = find(names.thumb);
     if (!this.upper || !this.fore || !this.hand || !index || !middle || !pinky || !thumb) {
       this.hand = null;
       this.model.root.removeFromParent();
       return;
     }
     this.fingers = FINGERS.map((f) =>
-      [2, 3, 4].map((j) => find(`${f}${j}.R`)).filter((b): b is Object3D => b !== null),
+      [2, 3, 4].map((j) => find(`${f}${j}.${side}`)).filter((b): b is Object3D => b !== null),
     ).filter((chain) => chain.length > 0);
-    this.thumb = [2, 3, 4].map((j) => find(`Thumb${j}.R`)).filter((b): b is Object3D => !!b);
+    this.thumb = [2, 3, 4].map((j) => find(`Thumb${j}.${side}`)).filter((b): b is Object3D => !!b);
 
     // Where each finger segment's skin actually is. The stock hands are not centred on their
     // bones (a finger's skin can sit centimetres off its joint), so the grip is laid out from the
@@ -296,7 +309,8 @@ export class FlashlightHold {
   /**
    * Pose the arm for this frame. Call after the character's animation update. `aim` is the unit
    * direction the beam should point; `facingYaw` the character's yaw; `on` raises the arm.
-   * Writes the lens position and beam direction to `lens` and `beam`.
+   * `loose` (0..1) lets the arm go with the body while the other one swings (#310); the light
+   * still points along the aim. Writes the lens position and beam direction to `lens` and `beam`.
    */
   update(
     aim: Vector3,
@@ -305,6 +319,7 @@ export class FlashlightHold {
     dt: number,
     lens: Vector3,
     beam: Vector3,
+    loose = 0,
   ): void {
     const k = 1 - Math.exp(-HOLD_TUNING.weightRate * dt);
     this.weight += ((on ? 1 : 0) - this.weight) * k;
@@ -327,7 +342,8 @@ export class FlashlightHold {
 
     const root = this.model.root;
     root.quaternion.setFromUnitVectors(Y, this.barrel);
-    const w = this.weight;
+    this.loose += (loose - this.loose) * (1 - Math.exp(-HOLD_TUNING.looseRate * dt));
+    const w = this.weight * (1 - HOLD_TUNING.loose * this.loose);
     if (w > 1e-3) {
       this.pose(upper, fore, hand, facingYaw, w);
       // The arm only gets the barrel close to the aim; turn the flashlight in the fist the last
@@ -345,9 +361,10 @@ export class FlashlightHold {
       this.setWorldRotation(root, this.q1, 1);
     }
     root.updateMatrixWorld();
-    this.grip(hand);
+    this.grip();
     this.model.lens.getWorldPosition(lens);
     beam.setFromMatrixColumn(root.matrixWorld, 1).normalize();
+    if (this.loose > 1e-3) beam.lerp(this.aim, Math.min(1, this.loose * 2)).normalize();
   }
 
   private pose(upper: Object3D, fore: Object3D, hand: Object3D, yaw: number, w: number): void {
@@ -355,6 +372,7 @@ export class FlashlightHold {
     const A = this.aim;
     // Body-relative side (the elbow goes out from the body), aim-relative forward and pitch.
     this.right.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    if (this.side === 'L') this.right.negate();
     const flat = Math.hypot(A.x, A.z) || 1;
     const fwd = this.fwdW.set(A.x / flat, 0, A.z / flat);
     const side = this.inward.set(-fwd.z, 0, fwd.x); // the aim's right
@@ -409,9 +427,10 @@ export class FlashlightHold {
    * the bones lie against the barrel from the knuckle to the fingertip. The thumb lies along the
    * barrel, on its own side (the top), reaching towards the head.
    */
-  private grip(hand: Object3D): void {
+  grip(root: Object3D = this.model.root): void {
     const T = HOLD_TUNING;
-    const root = this.model.root;
+    const hand = this.hand;
+    if (!hand) return;
     root.getWorldPosition(this.axisA);
     this.axisD.setFromMatrixColumn(root.matrixWorld, 1).normalize();
     hand.getWorldQuaternion(this.q2);
@@ -422,6 +441,11 @@ export class FlashlightHold {
     const radius = T.fingerWrap * (0.5 + 0.5 / cos);
     for (let i = 0; i < this.fingers.length; i++) this.wrapFinger(this.fingers[i]!, radius);
     this.layThumb(this.thumb, T.thumbWrap);
+  }
+
+  /** Every finger and thumb joint. */
+  get digits(): readonly Object3D[] {
+    return [...this.fingers.flat(), ...this.thumb];
   }
 
   private wrapFinger(chain: Object3D[], radius: number): void {

@@ -38,6 +38,7 @@ export class PlayerView {
         loaded.clips,
         undefined,
         loaded.combatClips,
+        loaded.swings,
       );
       this.body.groundAt = this.ground;
       this.root.add(this.body.root);

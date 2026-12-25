@@ -115,6 +115,8 @@ function announceStarts(ctx: SimContext, fighters: readonly number[]): void {
         windupMs: c.attack.windup * TICK_MS,
         activeMs: c.attack.active * TICK_MS,
         recoveryMs: c.attack.recovery * TICK_MS,
+        ...(c.attack.step ? { step: c.attack.step } : {}),
+        ...(c.attack.motion === undefined ? {} : { motion: c.attack.motion }),
       });
     }
   }

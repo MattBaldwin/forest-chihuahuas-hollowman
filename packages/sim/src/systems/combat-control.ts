@@ -6,7 +6,7 @@ import type { CharacterStats } from '../equipment/stats';
 import { defineSystem, type SimContext } from './types';
 
 /** The fighter's stats as combat uses them: aggregated from equipment, or its profile. */
-export function fighterStats(ctx: SimContext, eid: number): CharacterStats {
+export function fighterStats(ctx: Pick<SimContext, 'c'>, eid: number): CharacterStats {
   const { Equipment, CombatProfile } = ctx.c;
   const stats = Equipment.stats[eid] ?? (CombatProfile.stats[eid] as CharacterStats);
   return effectiveStats(stats);
@@ -69,7 +69,13 @@ export const combatControlSystem = defineSystem({
             ctx.c.CombatProfile.attackSpeed[eid] as number,
           );
       const before = combat.action;
-      stepCombat(combat, input, stamina, (kind) => resolveAttack(kind, weapon, stats), config);
+      stepCombat(
+        combat,
+        input,
+        stamina,
+        (kind, step) => resolveAttack(kind, weapon, stats, step),
+        config,
+      );
       if (combat.action !== before || combat.elapsed === 0) Combat.struck[eid] = [];
       const mods = moveModifiers(combat, config, staminaMax, stats.MOVE_SPEED);
       Combat.moves[eid] = mods;

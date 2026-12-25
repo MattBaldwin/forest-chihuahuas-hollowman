@@ -1,4 +1,4 @@
-import { emptyInput } from '@fch/protocol';
+import { emptyInput, INPUT_BUTTON } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { Predictor } from '../src/prediction';
 import { createSim, type PlayerMotionState } from '../src/sim';
@@ -148,5 +148,26 @@ describe('prediction convergence (recorded inputs)', () => {
     );
     expect(max(r.corrections)).toBeLessThan(1);
     expect(r.finalError).toBeLessThan(0.002);
+  });
+});
+
+describe('previewAttack (#310)', () => {
+  it('names the attack a press would start, and changes nothing', () => {
+    const sim = createSim({ seed: 's', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
+    sim.addPlayer('p', { displayName: 'P' });
+    for (let i = 0; i < 5; i++) sim.tickOnce();
+    const before = sim.getPlayerMotion('p') as PlayerMotionState;
+    const preview = sim.previewAttack('p', INPUT_BUTTON.ATTACK_LIGHT);
+    expect(preview).not.toBeNull();
+    expect(sim.previewAttack('p', 0)).toBeNull();
+    expect(sim.previewAttack('nobody', INPUT_BUTTON.ATTACK_LIGHT)).toBeNull();
+    expect(sim.getPlayerMotion('p')).toEqual(before);
+    // The press then starts exactly that attack.
+    sim.applyInput('p', { ...emptyInput(1, 1), buttons: INPUT_BUTTON.ATTACK_LIGHT });
+    sim.tickOnce();
+    expect((sim.getPlayerMotion('p') as PlayerMotionState).combat.attack).toEqual(preview);
+    // While it runs, a press cannot start another at once.
+    expect(sim.previewAttack('p', INPUT_BUTTON.ATTACK_LIGHT)).toBeNull();
+    sim.dispose();
   });
 });

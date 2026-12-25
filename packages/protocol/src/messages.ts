@@ -242,6 +242,10 @@ export interface SimEventPayloads {
     windupMs: number;
     activeMs: number;
     recoveryMs: number;
+    /** Which swing of the light chain this is, from 0 (#310); absent for 0. */
+    step?: number;
+    /** The swing to draw, from the moveset (`AttackMove.motion`), when it names one (#310). */
+    motion?: string;
   };
   /** `entityId` parried `sourceId`'s attack: no damage, and the attacker is staggered. */
   ATTACK_PARRIED: { entityId: EntityId; sourceId: EntityId };

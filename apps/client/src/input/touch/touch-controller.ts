@@ -192,10 +192,12 @@ export class TouchController {
         sink?.touchAction(b.action, !(sink.isHeld(b.action) ?? false));
         break;
       case 'TAP_HOLD':
+        sink?.touchReady?.(b.tap, true);
         f.timer = setTimeout(() => {
           f.timer = null;
           f.held = true;
           const s = this.opts.sink();
+          s?.touchReady?.(b.tap, false);
           s?.touchAction(b.hold, true);
           s?.touchAction(b.hold, false);
         }, b.holdMs);
@@ -220,6 +222,7 @@ export class TouchController {
         sink?.touchAction(b.action, false);
         break;
       case 'TAP_HOLD':
+        sink?.touchReady?.(b.tap, false);
         if (!f.held && !cancelled) {
           sink?.touchAction(b.tap, true);
           sink?.touchAction(b.tap, false);

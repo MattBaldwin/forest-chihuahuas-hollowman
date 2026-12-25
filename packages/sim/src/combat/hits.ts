@@ -123,8 +123,8 @@ export function sweepStrike(
   let best: { dist2: number; s: number; tip: Vec3 } | null = null;
   for (let k = 0; k <= steps; k++) {
     const f = f0 + ((f1 - f0) * k) / steps;
-    // Sweep from the attacker's left (+yaw) to its right.
-    const yaw = attackYaw + attack.arc / 2 - attack.arc * f;
+    // Sweep from the attacker's left (+yaw) to its right, or back.
+    const yaw = attackYaw + (attack.sweep ?? 1) * (attack.arc / 2 - attack.arc * f);
     const fwd = forwardFromYaw(yaw);
     const tip = {
       x: origin.x + fwd.x * attack.reach,

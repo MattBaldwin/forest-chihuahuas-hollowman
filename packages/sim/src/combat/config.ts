@@ -45,6 +45,8 @@ export interface CombatConfig {
 
   /** A press made while busy is remembered this long and acted on when free (ms). */
   readonly inputBufferMs: number;
+  /** After a light swing ends, the chain goes on if the next one starts within this long (ms). */
+  readonly chainGraceMs: number;
 
   /** Armour can never reduce a physical hit below this fraction of it. */
   readonly minArmorFraction: number;
@@ -79,6 +81,7 @@ export const DEFAULT_COMBAT: CombatConfig = {
   dodgeCancelsRecovery: true,
 
   inputBufferMs: 250,
+  chainGraceMs: 300,
 
   minArmorFraction: 0.25,
   strikeHeightFraction: 0.7,

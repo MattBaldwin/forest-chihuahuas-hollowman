@@ -7,7 +7,7 @@ import {
   type MotionCombat,
   type PlayerMotion,
 } from '@fch/protocol';
-import { defeat, idleCombat, type CombatMotion } from './combat/combat';
+import { defeat, idleCombat, type CombatMotion, type ResolvedAttack } from './combat/combat';
 import type { MovementConfig } from './movement';
 import type { PhysicsWorld } from './physics/physics-world';
 import type { StaticWorldData } from './physics/static-world';
@@ -187,6 +187,11 @@ export class Predictor {
       this.history.delete(oldest);
     }
     return state;
+  }
+
+  /** The attack `buttons` would start on the next tick, or null (see `Sim.previewAttack`). */
+  previewAttack(buttons: number): ResolvedAttack | null {
+    return this.sim.previewAttack(Predictor.ID, buttons);
   }
 
   /**

@@ -33,7 +33,6 @@ import {
 } from './locomotion';
 import type { Appearance } from '@fch/protocol';
 import {
-  blendCombatWeight,
   COMBAT_CLIPS,
   type CombatClip,
   combatClipFor,
@@ -41,6 +40,10 @@ import {
   flinchWeight,
   FLINCH_SECONDS,
 } from './combat-pose';
+import { Inertializer } from './inertia';
+import { HitJolt } from './hit-jolt';
+import type { SwingClip } from './swing';
+import { JOIN, type SwingDrive, SwingLayer } from './swing-layer';
 import { applyAppearance } from './appearance';
 import { setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
@@ -152,6 +155,14 @@ const UPPER_BODY_WEIGHT_MAX = 49;
 /** Scale a severed bone collapses to (not 0: a singular matrix breaks skinning normals). */
 const SEVERED_SCALE = 1e-4;
 
+/** No second hit-stop within this long of the first one's start (s). */
+const PAUSE_AGAIN = 0.16;
+/** How fast a struck body gives way during a hit pause (of its normal speed). */
+const PAUSED_JOLT = 0.4;
+
+/** What gives way to a blow, from the waist up (`HitJolt`). */
+const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
+
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 export class CharacterView {
   readonly root = new Group();
@@ -204,10 +215,17 @@ export class CharacterView {
   /** The clip the current action asked for (index), or -1. */
   private wantedIndex = -1;
   private combatWeight = 0;
+  /** Authored swings (#310); null for a rig without them. */
+  private readonly swings: SwingLayer | null = null;
+  /** Joins any two animations without a jump (#310). */
+  private readonly joins: Inertializer;
+  private readonly jolt: HitJolt | null;
   private readonly flinchIndex = COMBAT_CLIPS.indexOf('flinch');
   private flinchTime = Number.POSITIVE_INFINITY;
   /** Seconds of hit-stop left: the pose holds still. */
   private frozen = 0;
+  /** Seconds since the last hit-stop began. */
+  private sincePause = Number.POSITIVE_INFINITY;
   /** Bones severed (#40): held collapsed after every mixer update. */
   private readonly severed: Bone[] = [];
   private opacityNow = 1;
@@ -235,6 +253,7 @@ export class CharacterView {
     clips: Record<LocomotionState, AnimationClip>,
     tuning: LocomotionTuning = DEFAULT_LOCOMOTION_TUNING,
     combatClips?: Record<CombatClip, AnimationClip>,
+    swings?: Readonly<Record<string, SwingClip>>,
   ) {
     this.rig = rig;
     this.tuning = tuning;
@@ -246,6 +265,15 @@ export class CharacterView {
     model.traverse((o) => {
       if ((o as Bone).isBone) this.bones.push(o);
     });
+    this.joins = new Inertializer(this.bones);
+    const named = (name: string) =>
+      this.bones.find((b) => b.name === name || b.name === PropertyBinding.sanitizeNodeName(name));
+    if (swings) {
+      const lower = (rig.lowerBody ?? []).map((n) => PropertyBinding.sanitizeNodeName(n));
+      this.swings = new SwingLayer(named, swings, lower, { hips: 'Hips', waist: 'Abdomen' });
+    }
+    const spine = JOLT_BONES.map(named).filter((b): b is Object3D => b !== undefined);
+    this.jolt = spine.length === JOLT_BONES.length ? new HitJolt(spine) : null;
     this.drawAfterGround(true);
     this.animated = new Float64Array(this.bones.length * 7);
     this.directional = OPTIONAL_STATES.some((s) => rig.clips[s] !== undefined);
@@ -326,9 +354,42 @@ export class CharacterView {
     action.enabled = true;
   }
 
+  /**
+   * This fighter's attack began on the authority (`ATTACK_STARTED`). True when it has a swing of
+   * its own to draw; a local player's is driven by prediction instead (`LocomotionInput.swing`).
+   */
+  startSwing(drive: SwingDrive): boolean {
+    if (!this.swings?.has(drive.motion)) return false;
+    this.swings.announce(drive);
+    return true;
+  }
+
+  /** The authority confirmed the local player's swing (`SwingLayer.confirm`). */
+  confirmSwing(): void {
+    this.swings?.confirm();
+  }
+
+  /** The swing playing (tests, the debug probe). */
+  get swing(): SwingLayer['state'] {
+    return this.swings?.state ?? null;
+  }
+
+  /** An authored swing is playing (its settle included). */
+  get swinging(): boolean {
+    return this.swings?.playing ?? false;
+  }
+
+  /** A blow landed, travelling along world (x, z), `strength` 0..1: the body gives way. */
+  struck(x: number, z: number, strength: number, swing = 0): void {
+    this.jolt?.hit(x, z, strength, swing);
+  }
+
   /** Hold the pose still for `ms` (hit-stop). */
   hitStop(ms: number): void {
+    // One swing through two bodies is one pause, not one after the other (#310).
+    if (this.sincePause < PAUSE_AGAIN) return;
     this.frozen = Math.max(this.frozen, ms / 1000);
+    this.sincePause = 0;
   }
 
   /**
@@ -486,11 +547,13 @@ export class CharacterView {
 
   update(input: LocomotionInput, dt: number): void {
     // Hit-stop: the pose holds; weights and clips resume where they were.
+    const real = dt;
+    this.sincePause += dt;
     if (this.frozen > 0) {
       this.frozen -= dt;
       dt = 0;
     }
-    const layer = this.updateCombatLayer(input, dt);
+    const layer = this.updateCombatLayer(input, dt, real);
     const airborne = input.mode === 'AIRBORNE';
     this.drawnMode = input.mode;
     if (airborne && !this.wasAirborne) this.actions.jump.reset().play();
@@ -588,9 +651,16 @@ export class CharacterView {
     this.mixer.update(dt);
     this.footPlanted = this.plantedNow(gait);
     this.saveAnimatedPose();
+    this.swings?.apply();
+    this.joins.update(dt);
+    // A struck body starts to give in the hit pause itself: only the rest of it holds still.
+    this.jolt?.update(dt > 0 ? dt : real * PAUSED_JOLT);
     this.clearance?.update();
     let authored = 0;
     for (let i = 0; i < STATE_COUNT; i++) if (this.authoredGait[i]) authored += this.weights[i]!;
+    // A swing's legs are authored on flat ground too, heels and steps included.
+    const swingLegs = this.swings?.legWeight ?? 0;
+    authored += (1 - authored) * swingLegs;
     // A roll or a fall is fitted to the ground already (`body-ground.ts`): the soles stand aside.
     const onBody =
       this.combatIndex >= 0 &&
@@ -600,7 +670,7 @@ export class CharacterView {
     if (!airborne) {
       let planted = 0;
       for (let i = 0; i < STATE_COUNT; i++) planted += this.plants[i]! * this.weights[i]!;
-      this.contact?.plantFeet(this.groundAt, planted * layer);
+      this.contact?.plantFeet(this.groundAt, planted * layer * (1 - swingLegs));
     }
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
   }
@@ -691,11 +761,20 @@ export class CharacterView {
    * Drive the combat layer from this frame's action; returns the share of the pose left to
    * locomotion (1 when no combat clip plays).
    */
-  private updateCombatLayer(input: LocomotionInput, dt: number): number {
+  private updateCombatLayer(input: LocomotionInput, dt: number, real: number): number {
+    const action = input.action ?? 'NONE';
+    const attacking = action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK';
+    if (this.swings) {
+      const other = (action !== 'NONE' && !attacking) || input.mode === 'AIRBORNE';
+      const join = this.swings.update(input.swing, attacking, other, input.speed, dt, real);
+      if (join > 0) this.joins.request(join);
+    }
     if (this.combatActions.length === 0) return 1;
-    const clip = combatClipFor(input.action ?? 'NONE');
+    // An attack with a swing of its own does not play the rig's stock clip.
+    const clip = attacking && this.swings?.playing ? null : combatClipFor(action);
     const wanted = clip === null ? -1 : COMBAT_CLIPS.indexOf(clip);
-    if (wanted !== this.wantedIndex) {
+    const changed = wanted !== this.wantedIndex;
+    if (changed) {
       this.wantedIndex = wanted;
       if (wanted >= 0) {
         if (this.combatIndex >= 0 && this.combatIndex !== wanted) {
@@ -714,7 +793,12 @@ export class CharacterView {
         this.combatIndex = wanted;
       }
     }
-    this.combatWeight = blendCombatWeight(this.combatWeight, wanted >= 0, dt);
+    // On or off at once: `joins` carries the body from one to the other.
+    const on = wanted >= 0 ? 1 : 0;
+    if (changed || on !== this.combatWeight) {
+      if (!this.swings?.playing) this.joins.request(on ? JOIN.action : JOIN.locomotion);
+      this.combatWeight = on;
+    }
     // An upper-body clip (a block) leaves locomotion at full weight, so the legs keep stepping;
     // its own weight is scaled so the mixer's average gives it `combatWeight` of the torso.
     const upper = this.combatIndex >= 0 && this.upperBodyClip[this.combatIndex] === true;

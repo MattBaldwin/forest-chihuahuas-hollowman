@@ -1,0 +1,201 @@
+/**
+ * Joins one animation to the next without a jump (#310): "inertialization". A cross-fade plays two
+ * animations at once and averages them, so a fast move turns soft and a cut shows. Here only the
+ * new animation plays. At the switch, how far each bone is from where the new animation wants it,
+ * and how fast it was turning, is written down; that difference then dies away over a fraction of
+ * a second. The body leaves the old move at the angle and speed it had, and arrives in the new
+ * one, whatever either of them was.
+ *
+ * It works on bone transforms after everything that poses the body, so any switch can use it:
+ * into a swing, out of it, into a stagger. Nothing is allocated per frame.
+ */
+import { type Object3D, Quaternion } from 'three';
+
+/** Rotation vector xyz, its speed xyz, then the same for position. */
+const STRIDE = 12;
+/** The most a switch carries of a bone's speed (rad, as if it ran on for the whole join). */
+const MAX_CARRY = 5;
+
+const q = new Quaternion();
+const p = new Quaternion();
+const v: [number, number, number] = [0, 0, 0];
+
+/** The rotation vector (axis times angle, the short way) of `q`, into `out`. */
+function toVector(q: Quaternion, out: [number, number, number]): void {
+  const s = q.w < 0 ? -1 : 1;
+  const n = Math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z);
+  const k = n < 1e-7 ? 2 : (2 * Math.atan2(n, q.w * s)) / n;
+  out[0] = q.x * s * k;
+  out[1] = q.y * s * k;
+  out[2] = q.z * s * k;
+}
+
+function fromVector(x: number, y: number, z: number, out: Quaternion): Quaternion {
+  const angle = Math.sqrt(x * x + y * y + z * z);
+  const k = angle < 1e-7 ? 0.5 : Math.sin(angle / 2) / angle;
+  return out.set(x * k, y * k, z * k, Math.cos(angle / 2));
+}
+
+export class Inertializer {
+  private readonly bones: readonly Object3D[];
+  /** The difference still to die away, as it was at the switch. */
+  private readonly from: Float64Array;
+  /** Last shown pose, and its speeds (quaternion xyzw, position xyz; then rotation and position). */
+  private readonly shown: Float64Array;
+  private readonly speed: Float64Array;
+  /** The target of the frame of the switch, until the next frame tells how fast it moves. */
+  private readonly target: Float64Array;
+  private seconds = 0;
+  private t = Number.POSITIVE_INFINITY;
+  private requested = 0;
+  private settling = false;
+  private known = false;
+
+  constructor(bones: readonly Object3D[]) {
+    this.bones = bones;
+    this.from = new Float64Array(bones.length * STRIDE);
+    this.shown = new Float64Array(bones.length * 7);
+    this.speed = new Float64Array(bones.length * 6);
+    this.target = new Float64Array(bones.length * 7);
+  }
+
+  /** The animation is about to change: take `seconds` to join the new one. */
+  request(seconds: number): void {
+    this.requested = Math.max(this.requested, seconds);
+  }
+
+  /** Forget the pose shown (a teleport, a body just built): the next frame is taken as it is. */
+  reset(): void {
+    this.known = false;
+    this.requested = 0;
+    this.t = Number.POSITIVE_INFINITY;
+  }
+
+  get active(): boolean {
+    return this.t < this.seconds;
+  }
+
+  /** The bones hold the new animation's pose; leave them where the body should be drawn. */
+  update(dt: number): void {
+    if (!(dt > 0)) {
+      // Time stands still (a hit pause): so does the body, whatever was asked for meanwhile.
+      if (this.known) this.write();
+      return;
+    }
+    if (this.known && this.requested > 0) this.begin(dt);
+    else if (this.settling) this.learnTargetSpeed(dt);
+    this.requested = 0;
+    if (this.t < this.seconds) {
+      this.t += dt;
+      this.apply();
+    }
+    this.record(dt);
+  }
+
+  private begin(dt: number): void {
+    const { bones, from, shown, speed, target } = this;
+    this.seconds = this.requested;
+    // The difference is measured where the old motion would be this frame.
+    this.t = -dt;
+    for (let i = 0; i < bones.length; i++) {
+      const b = bones[i]!;
+      const s = i * 7;
+      const w = i * 6;
+      const f = i * STRIDE;
+      b.quaternion.toArray(target as unknown as number[], s);
+      b.position.toArray(target as unknown as number[], s + 4);
+      fromVector(speed[w]! * dt, speed[w + 1]! * dt, speed[w + 2]! * dt, q);
+      q.multiply(p.fromArray(shown as unknown as number[], s));
+      q.multiply(p.copy(b.quaternion).conjugate());
+      toVector(q, v);
+      from[f] = v[0];
+      from[f + 1] = v[1];
+      from[f + 2] = v[2];
+      from[f + 3] = speed[w]!;
+      from[f + 4] = speed[w + 1]!;
+      from[f + 5] = speed[w + 2]!;
+      from[f + 6] = shown[s + 4]! + speed[w + 3]! * dt - b.position.x;
+      from[f + 7] = shown[s + 5]! + speed[w + 4]! * dt - b.position.y;
+      from[f + 8] = shown[s + 6]! + speed[w + 5]! * dt - b.position.z;
+      from[f + 9] = speed[w + 3]!;
+      from[f + 10] = speed[w + 4]!;
+      from[f + 11] = speed[w + 5]!;
+    }
+    this.settling = true;
+  }
+
+  /** One frame on, the new animation's own speed shows: only the rest of the old speed is carried. */
+  private learnTargetSpeed(dt: number): void {
+    const { bones, from, target } = this;
+    this.settling = false;
+    for (let i = 0; i < bones.length; i++) {
+      const b = bones[i]!;
+      const s = i * 7;
+      const f = i * STRIDE;
+      q.copy(b.quaternion).multiply(p.fromArray(target as unknown as number[], s).conjugate());
+      toVector(q, v);
+      for (let k = 0; k < 3; k++) from[f + 3 + k]! -= v[k]! / dt;
+      from[f + 9]! -= (b.position.x - target[s + 4]!) / dt;
+      from[f + 10]! -= (b.position.y - target[s + 5]!) / dt;
+      from[f + 11]! -= (b.position.z - target[s + 6]!) / dt;
+      const carry = Math.hypot(from[f + 3]!, from[f + 4]!, from[f + 5]!) * this.seconds;
+      if (carry > MAX_CARRY) for (let k = 3; k < 6; k++) from[f + k]! *= MAX_CARRY / carry;
+    }
+  }
+
+  private apply(): void {
+    const { bones, from } = this;
+    // Two quintics: 1 to 0 from rest, and 0 to 0 leaving at speed 1; both end at rest.
+    const u = Math.min(1, Math.max(0, this.t / this.seconds));
+    const u3 = u * u * u;
+    const a = 1 - u3 * (10 - 15 * u + 6 * u * u);
+    const c = this.seconds * (u - u3 * (6 - 8 * u + 3 * u * u));
+    for (let i = 0; i < bones.length; i++) {
+      const b = bones[i]!;
+      const f = i * STRIDE;
+      fromVector(
+        from[f]! * a + from[f + 3]! * c,
+        from[f + 1]! * a + from[f + 4]! * c,
+        from[f + 2]! * a + from[f + 5]! * c,
+        q,
+      );
+      b.quaternion.premultiply(q);
+      b.position.x += from[f + 6]! * a + from[f + 9]! * c;
+      b.position.y += from[f + 7]! * a + from[f + 10]! * c;
+      b.position.z += from[f + 8]! * a + from[f + 11]! * c;
+    }
+  }
+
+  private record(dt: number): void {
+    const { bones, shown, speed } = this;
+    for (let i = 0; i < bones.length; i++) {
+      const b = bones[i]!;
+      const s = i * 7;
+      const w = i * 6;
+      if (this.known) {
+        q.copy(b.quaternion).multiply(p.fromArray(shown as unknown as number[], s).conjugate());
+        toVector(q, v);
+        speed[w] = v[0] / dt;
+        speed[w + 1] = v[1] / dt;
+        speed[w + 2] = v[2] / dt;
+        speed[w + 3] = (b.position.x - shown[s + 4]!) / dt;
+        speed[w + 4] = (b.position.y - shown[s + 5]!) / dt;
+        speed[w + 5] = (b.position.z - shown[s + 6]!) / dt;
+      } else {
+        speed.fill(0, w, w + 6);
+      }
+      b.quaternion.toArray(shown as unknown as number[], s);
+      b.position.toArray(shown as unknown as number[], s + 4);
+    }
+    this.known = true;
+  }
+
+  private write(): void {
+    const { bones, shown } = this;
+    for (let i = 0; i < bones.length; i++) {
+      const b = bones[i]!;
+      b.quaternion.fromArray(shown as unknown as number[], i * 7);
+      b.position.fromArray(shown as unknown as number[], i * 7 + 4);
+    }
+  }
+}

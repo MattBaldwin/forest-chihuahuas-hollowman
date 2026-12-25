@@ -107,6 +107,11 @@ export class PlayerInput implements TouchSink {
   private readonly touchLookSensitivity: () => number;
   /** Latched presses not yet sent (see `LATCHED`). */
   private readonly pressed = new Set<Action>();
+  /** Buttons of the last command, and the latched ones let go since it was sampled. */
+  private lastButtons = 0;
+  private released = 0;
+  /** The button a resting finger is about to press (`touchReady`). */
+  private ready = 0;
   /**
    * Key codes physically down, locked or not (#299): a key already held when the pointer lock
    * arrives (block or a direction, held while clicking into the game) takes effect at once rather
@@ -231,6 +236,11 @@ export class PlayerInput implements TouchSink {
     this.setHeld(action, down);
   }
 
+  /** A finger rests on a tap-or-hold control (see `TouchSink.touchReady`): drawing only. */
+  touchReady(action: TouchAction, ready: boolean): void {
+    this.ready = ready ? (ACTION_BUTTONS[action] ?? 0) : 0;
+  }
+
   isHeld(action: TouchAction): boolean {
     return this.held.has(action);
   }
@@ -238,7 +248,11 @@ export class PlayerInput implements TouchSink {
   private setHeld(action: Action, down: boolean): void {
     if (down && !this.held.has(action) && LATCHED.has(action)) this.pressed.add(action);
     if (down) this.held.add(action);
-    else this.held.delete(action);
+    else {
+      if (this.held.has(action) && LATCHED.has(action))
+        this.released |= ACTION_BUTTONS[action] ?? 0;
+      this.held.delete(action);
+    }
   }
 
   /**
@@ -257,6 +271,8 @@ export class PlayerInput implements TouchSink {
   private releaseAll(): void {
     this.held.clear();
     this.pressed.clear();
+    this.released = 0;
+    this.ready = 0;
     this.touchX = this.touchY = 0;
     this.touchSprint = false;
     this.assistYaw = Number.NaN;
@@ -279,14 +295,37 @@ export class PlayerInput implements TouchSink {
     return keys !== 0 ? keys : touch;
   }
 
+  /**
+   * The latched buttons pressed since the last command that the next one will carry, and the one a
+   * resting finger is about to press (0: none), so a tap shows from the first touch (#310).
+   */
+  get pending(): number {
+    let buttons = 0;
+    const again = this.lastButtons & this.released;
+    for (const action of this.pressed) buttons |= ACTION_BUTTONS[action] ?? 0;
+    return (buttons & ~again) | this.ready;
+  }
+
   /** Build the next input command for `tick`. */
   sample(tick: number): InputCommand {
     const x = this.moveAxis('right', 'left', this.touchX);
     const y = this.moveAxis('forward', 'back', this.touchY);
     let buttons = 0;
     for (const action of this.held) buttons |= ACTION_BUTTONS[action] ?? 0;
-    for (const action of this.pressed) buttons |= ACTION_BUTTONS[action] ?? 0;
-    this.pressed.clear();
+    // Let go and pressed again since the last command: the sim starts an attack on a press it can
+    // see, so this command shows the button up and the next one shows it down. Without this a quick
+    // second tap (or any, after a slow frame) looked like one long hold and did nothing (#320).
+    const again = this.lastButtons & this.released;
+    this.released = 0;
+    for (const action of this.pressed) {
+      const button = ACTION_BUTTONS[action] ?? 0;
+      if (button & again) buttons &= ~button;
+      else {
+        buttons |= button;
+        this.pressed.delete(action);
+      }
+    }
+    this.lastButtons = buttons;
     if (this.state.aiming) buttons |= INPUT_BUTTON.AIM;
     if (this.touchSprint) buttons |= INPUT_BUTTON.SPRINT;
     let yaw = this.state.look.yaw;
@@ -300,7 +339,8 @@ export class PlayerInput implements TouchSink {
       const look = this.state.look;
       look.yaw = wrapAngle(look.yaw + wrapAngle(yaw - look.yaw) * ASSIST_CAMERA_FOLLOW);
     }
-    this.assistYaw = Number.NaN;
+    // A press put off to the next command keeps its target.
+    if (this.pressed.size === 0) this.assistYaw = Number.NaN;
     return {
       seq: ++this.seq,
       tick,

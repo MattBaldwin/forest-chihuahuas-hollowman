@@ -203,7 +203,9 @@ describe('TouchController: multi-touch pointer simulation (#219)', () => {
     channel.on = true;
     vi.advanceTimersByTime(500);
     c.up(8); // held: lifting stops the channel (a second interact press cancels it)
-    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+    // The button shows up first, so the second press is a press and not one long hold (#320).
+    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBe(0);
+    expect(input.sample(5).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
   });
 
   it('crouch toggles, block holds, flashlight and dodge press once', () => {
@@ -506,5 +508,30 @@ describe('touch settings and input mode (#219)', () => {
     expect(modeForPointer('mouse', 'pointermove', 0, 0)).toBeNull();
     expect(modeForPointer('mouse', 'pointermove', 3, 0)).toBe('MOUSE');
     expect(modeForPointer('mouse', 'pointerdown')).toBe('MOUSE');
+  });
+});
+
+describe('a finger on the attack button (#310)', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const LIGHT = INPUT_BUTTON.ATTACK_LIGHT;
+
+  it('is ready to swing from the first touch, and presses only when it lifts', () => {
+    const { c } = controller();
+    c.down(5, 320, 600, spec('attack'), 'attack');
+    expect(input.pending & LIGHT).toBeTruthy();
+    expect(input.sample(1).buttons & LIGHT).toBe(0);
+    c.up(5);
+    expect(input.sample(2).buttons & LIGHT).toBeTruthy();
+    expect(input.pending & LIGHT).toBe(0);
+  });
+
+  it('stops being a light once held into a heavy', () => {
+    const { c } = controller();
+    c.down(5, 320, 600, spec('attack'), 'attack');
+    vi.advanceTimersByTime(400);
+    expect(input.pending & LIGHT).toBe(0);
+    expect(input.sample(1).buttons & INPUT_BUTTON.ATTACK_HEAVY).toBeTruthy();
+    c.up(5);
   });
 });

@@ -41,6 +41,20 @@ export interface ResolvedAttack {
   readonly staminaCost: number;
   /** Ticks a target hit without blocking cannot act. */
   readonly hitStagger: number;
+  /** Which way it crosses the attacker's front: 1 from its left to its right (default), -1 back. */
+  readonly sweep?: 1 | -1;
+  /** Which swing of the light chain this is, from 0 (default), and how many there are. */
+  readonly step?: number;
+  readonly steps?: number;
+  /** The swing to draw (`AttackMove.motion`). */
+  readonly motion?: string;
+  /**
+   * Ticks into the recovery from which the next attack, a dodge or a block may cut it short
+   * (#310). Absent: the attack and the block wait for all of it, the dodge for none.
+   */
+  readonly chainAfter?: number;
+  readonly dodgeAfter?: number;
+  readonly blockAfter?: number;
 }
 
 /** A press waiting for the combatant to be free. */
@@ -75,6 +89,9 @@ export interface CombatMotion {
   parryable: boolean;
   /** Ticks since the block button was last released (counts up to the re-arm time). */
   sinceBlockRelease: number;
+  /** The light swing that comes next, and the ticks left to throw it before the chain resets. */
+  chainNext: number;
+  chainLeft: number;
 }
 
 export function idleCombat(): CombatMotion {
@@ -91,6 +108,8 @@ export function idleCombat(): CombatMotion {
     prevButtons: 0,
     parryable: false,
     sinceBlockRelease: PARRY_ARMED,
+    chainNext: 0,
+    chainLeft: 0,
   };
 }
 
@@ -134,6 +153,8 @@ export function stagger(c: CombatMotion, ticks: number): void {
   c.attack = null;
   c.buffered = null;
   c.bufferLeft = 0;
+  c.chainNext = 0;
+  c.chainLeft = 0;
 }
 
 /** How this tick's action changes movement. Neutral for a free combatant. */
@@ -202,18 +223,43 @@ export function canAfford(stamina: StaminaState, cost: number): boolean {
   return !stamina.exhausted && stamina.current >= cost;
 }
 
+/** The button behind a buffered press. */
+const PRESS_BUTTON: Readonly<Record<BufferedAction, number>> = {
+  LIGHT: INPUT_BUTTON.ATTACK_LIGHT,
+  HEAVY: INPUT_BUTTON.ATTACK_HEAVY,
+  DODGE: INPUT_BUTTON.DODGE,
+};
+
+/** Whether the attack in progress is `after` ticks or more past its last active tick. */
+function pastStrike(c: CombatMotion, after: number | undefined): boolean {
+  const a = c.attack;
+  return a !== null && after !== undefined && c.elapsed >= a.windup + a.active + after;
+}
+
+/**
+ * Whether the buffered press keeps instead of running out this tick (#310, #320): an attack whose
+ * button is still held (it goes as soon as it can: stamina back, stagger over), or any press made
+ * during a swing that names the moment the next one may cut in.
+ */
+function keepsPress(c: CombatMotion, buttons: number): boolean {
+  if (c.buffered === null) return false;
+  if (c.buffered !== 'DODGE' && (buttons & PRESS_BUTTON[c.buffered]) !== 0) return true;
+  return isAttack(c.action) && c.attack?.chainAfter !== undefined;
+}
+
 const isAttack = (a: CombatAction) => a === 'LIGHT_ATTACK' || a === 'HEAVY_ATTACK';
 
 /**
  * Advance one combatant by one tick: finish actions whose time is up, take new presses (buffered
  * while busy), and start what the combatant can afford. Mutates `combat` and `stamina`.
- * `resolve` turns an attack kind into the wielder's current attack (weapon and stats).
+ * `resolve` turns an attack kind, and for a light one its place in the chain, into the wielder's
+ * current attack (weapon and stats).
  */
 export function stepCombat(
   combat: CombatMotion,
   input: CombatInput,
   stamina: StaminaState,
-  resolve: (kind: AttackKind) => ResolvedAttack,
+  resolve: (kind: AttackKind, step: number) => ResolvedAttack,
   config: CombatConfig,
 ): CombatStepResult {
   const c = combat;
@@ -229,14 +275,21 @@ export function stepCombat(
   if (isAttack(c.action)) {
     const a = c.attack as ResolvedAttack;
     if (c.elapsed >= a.windup + a.active + a.recovery) endAction(c);
+    // A held block comes up out of the end of a swing.
+    else if (hasButton(input.buttons, 'BLOCK') && pastStrike(c, a.blockAfter)) endAction(c);
   } else if (c.action === 'DODGE' || c.action === 'STAGGER') {
     if (c.elapsed >= c.duration) endAction(c);
   } else if (c.action === 'BLOCK' && !hasButton(input.buttons, 'BLOCK')) {
     endAction(c);
   }
 
+  // The chain waits a moment for its next swing, then starts over.
+  if (!isAttack(c.action) && c.chainLeft > 0 && --c.chainLeft === 0) c.chainNext = 0;
+
   // 2. Presses: the newest wins (dodge over heavy over light), remembered for a moment.
-  if (c.buffered !== null && --c.bufferLeft <= 0) c.buffered = null;
+  if (c.buffered !== null && !keepsPress(c, input.buttons) && --c.bufferLeft <= 0) {
+    c.buffered = null;
+  }
   const press: BufferedAction | null =
     pressed & INPUT_BUTTON.DODGE
       ? 'DODGE'
@@ -245,9 +298,10 @@ export function stepCombat(
         : pressed & INPUT_BUTTON.ATTACK_LIGHT
           ? 'LIGHT'
           : null;
-  if (press !== null && c.action !== 'STAGGER') {
+  // A tap while reeling is lost; a button still held when the stagger ends counts (#320).
+  if (press !== null && (c.action !== 'STAGGER' || press !== 'DODGE')) {
     c.buffered = press;
-    c.bufferLeft = Math.max(1, msToTicks(config.inputBufferMs));
+    c.bufferLeft = c.action === 'STAGGER' ? 1 : Math.max(1, msToTicks(config.inputBufferMs));
   }
 
   // 3. Act on the buffered press when free. Attacks and dodges may come out of a block; a dodge
@@ -257,10 +311,11 @@ export function stepCombat(
   if (want !== null) {
     const free = c.action === 'NONE' || c.action === 'BLOCK';
     const cancel =
-      want === 'DODGE' &&
-      config.dodgeCancelsRecovery &&
-      isAttack(c.action) &&
-      combatPhase(c) === 'RECOVERY';
+      want === 'DODGE'
+        ? config.dodgeCancelsRecovery &&
+          isAttack(c.action) &&
+          pastStrike(c, c.attack?.dodgeAfter ?? 0)
+        : isAttack(c.action) && pastStrike(c, c.attack?.chainAfter);
     if (free || cancel) {
       if (want === 'DODGE') {
         if (input.grounded && canAfford(stamina, config.dodgeStaminaCost)) {
@@ -269,13 +324,16 @@ export function stepCombat(
           started = 'DODGE';
         }
       } else {
-        const attack = resolve(want);
+        const attack = resolve(want, want === 'LIGHT' ? c.chainNext : 0);
         if (canAfford(stamina, attack.staminaCost)) {
           spend(stamina, attack.staminaCost);
           c.action = want === 'LIGHT' ? 'LIGHT_ATTACK' : 'HEAVY_ATTACK';
           c.elapsed = 0;
           c.attack = attack;
           c.attackYaw = input.facing ?? input.yaw;
+          c.chainNext = want === 'LIGHT' ? ((attack.step ?? 0) + 1) % (attack.steps ?? 1) : 0;
+          // One more: the tick the swing ends on counts too.
+          c.chainLeft = msToTicks(config.chainGraceMs) + 1;
           started = want;
         }
       }
@@ -330,6 +388,8 @@ function startDodge(c: CombatMotion, input: CombatInput, config: CombatConfig): 
   c.elapsed = 0;
   c.attack = null;
   c.duration = Math.max(1, msToTicks(config.dodgeMs));
+  c.chainNext = 0;
+  c.chainLeft = 0;
   c.dirX = dx;
   c.dirZ = dz;
 }
@@ -375,4 +435,6 @@ export function defeat(c: CombatMotion): void {
   c.duration = 0;
   c.buffered = null;
   c.bufferLeft = 0;
+  c.chainNext = 0;
+  c.chainLeft = 0;
 }

@@ -28,6 +28,7 @@ import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-came
 import { OccluderFade } from '../engine/look/occluder-fade';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
+import { HeldItem, HeldModels } from '../characters/held-item';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
 import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
@@ -212,8 +213,18 @@ export function createGameScene({
     typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   const held = new Map<
     PlayerView,
-    { readonly id: EntityId; readonly flashlight: PlayerFlashlight }
+    { readonly id: EntityId; readonly flashlight: PlayerFlashlight; readonly hand: HeldItem }
   >();
+  // What players hold in the main hand (#310), and the models for it.
+  let heldModels: HeldModels | null = null;
+  const handsWarm: HeldItem[] = [];
+  /** Show what an entity has equipped; the flashlight goes in whichever hand is left. */
+  const showHeld = (view: PlayerView) => {
+    const h = held.get(view);
+    if (!h) return;
+    h.hand.show(view.character?.body, session?.mirror.get(h.id)?.player?.equipment?.MAIN_HAND);
+    h.flashlight.side = h.hand.shown ? 'L' : 'R';
+  };
   // The local flashlight's switch. Presentation only until the sim owns light sources and
   // battery (#32); remote players' flashlights show as on until then.
   let localFlashlightOn = true;
@@ -290,6 +301,7 @@ export function createGameScene({
       const view = views.remove(id);
       if (!view) continue;
       held.get(view)?.flashlight.dispose();
+      held.get(view)?.hand.dispose();
       held.delete(view);
       fighters.delete(id);
       combat?.forget(id);
@@ -314,10 +326,15 @@ export function createGameScene({
       });
       // Every player holds a flashlight; only the local one casts shadows. It goes in the hand
       // before the fog is applied, so the model shares the fogged program the warm-up compiled.
-      if (lighting && isPlayer) {
+      if (lighting && heldModels && isPlayer) {
         const flashlight = new PlayerFlashlight(lighting, id === session?.welcome?.entityId);
+        const hand = new HeldItem(heldModels, (o) => {
+          castPointShadows(o);
+          atmosphere?.applyTo(o);
+        });
+        held.set(view, { id, flashlight, hand });
+        showHeld(view);
         flashlight.attach(view.root);
-        held.set(view, { id, flashlight });
       }
       castPointShadows(view.root);
       atmosphere?.applyTo(view.root);
@@ -372,21 +389,9 @@ export function createGameScene({
       // static data without the tree trunks, which it passes through (#277, ADR 0060).
       cameraWorld = new CameraWorld(PhysicsWorld, staticWorld);
       cameraCollider.attach(cameraWorld);
-      session.enablePrediction((spawn) => {
-        const predictor = new Predictor({ staticWorld }, spawn);
-        return {
-          predict: (cmd) => predictor.predict(cmd),
-          reconcile: (server, ack, pending, exact) =>
-            predictor.reconcile(server, ack, pending, exact),
-          get state() {
-            return predictor.state;
-          },
-          get synced() {
-            return predictor.synced;
-          },
-          dispose: () => predictor.dispose(),
-        };
-      });
+      // The predictor itself, not a hand-written stand-in for it: one that left out
+      // `setEquipment` had every armed swing predicted with bare-hand timings (#310).
+      session.enablePrediction((spawn) => new Predictor({ staticWorld }, spawn));
       if (DEBUG_HANDLES)
         Object.assign(window, {
           __FCH_SESSION__: session,
@@ -525,12 +530,14 @@ export function createGameScene({
       await step();
 
       holdsAssets = true;
-      const [lantern, crate, loadedRigs] = await Promise.all([
+      const [lantern, crate, loadedRigs, loadedHeld] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
         assets.acquire<GLTF>(CAMP_STASH),
         loadPlayerRigs(assets, { lowDetail: quality.level === 'LOW' }),
+        HeldModels.load(assets, gameContent()),
       ]);
       rigs = loadedRigs;
+      heldModels = loadedHeld;
       gameLoadMark('assets');
 
       lantern.scene.scale.setScalar(0.12);
@@ -628,6 +635,12 @@ export function createGameScene({
           if (body) hold.bind(body);
           heldWarm.push(hold);
         }
+        // Everything a hand can hold, solid and faded.
+        for (const itemId of heldModels?.items() ?? []) {
+          const hand = new HeldItem(loadedHeld);
+          hand.show(view.character?.body, itemId);
+          handsWarm.push(hand);
+        }
         look.applyTo(view.root);
         if (faded) view.character?.setOpacity(0.5);
         return view;
@@ -684,6 +697,8 @@ export function createGameScene({
             treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
             opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
+            // The authored swing playing: its motion, drawn phase and the sim's phase (#310).
+            swing: (id: EntityId) => views.get(id)?.character?.swing ?? null,
             // Where a fighter's hips are on the screen (CSS px), for reviewing touch captures.
             onScreen: (id: EntityId) => {
               const hips = views.get(id)?.character?.body.getObjectByName('Hips');
@@ -809,6 +824,8 @@ export function createGameScene({
       framePhases.end('sim');
       time += dt;
 
+      // A tap not yet sampled into a command already moves the body (#310).
+      session.prediction?.press(input.pending);
       // The local player is drawn from prediction (immediate); everyone else is interpolated.
       const local = views.draw(session, clock.alpha, dt);
       let focus: { x: number; z: number } | null = local;
@@ -864,6 +881,8 @@ export function createGameScene({
         const view = drawn[i]!;
         const h = held.get(view);
         if (!h) continue;
+        showHeld(view);
+        h.hand.update();
         const yaw = view.root.rotation.y;
         if (h.id === session.welcome?.entityId) {
           // The local beam points at what the crosshair is on (#273: 20 m out along the view on
@@ -877,7 +896,9 @@ export function createGameScene({
           if (DEBUG_HANDLES) h.flashlight.on = !steady;
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
         }
-        h.flashlight.update(view.root, aim, yaw, dt);
+        // The light arm goes with the body while the other one swings.
+        const loose = h.hand.shown && view.character?.swinging ? 1 : 0;
+        h.flashlight.update(view.root, aim, yaw, dt, loose);
       }
       const directed = director?.frame(dt, camera.camera);
       if (directed) focus = directed;
@@ -975,7 +996,14 @@ export function createGameScene({
       closeGame();
       session = null;
       views.clear((view) => view.dispose());
-      for (const h of held.values()) h.flashlight.dispose();
+      for (const h of held.values()) {
+        h.flashlight.dispose();
+        h.hand.dispose();
+      }
+      for (const h of handsWarm) h.dispose();
+      handsWarm.length = 0;
+      heldModels?.dispose();
+      heldModels = null;
       for (const h of heldWarm) h.dispose();
       heldWarm.length = 0;
       held.clear();

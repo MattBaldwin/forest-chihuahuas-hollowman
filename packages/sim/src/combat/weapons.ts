@@ -45,13 +45,18 @@ export interface Weapon {
 /**
  * The attack a wielder makes with `weapon`: timings scaled by how much faster or slower the
  * wielder's ATTACK_SPEED is than the weapon's own, damage and reach from the wielder's stats.
+ * `step` picks the swing of a light chain (0: the first).
  */
 export function resolveAttack(
   kind: AttackKind,
   weapon: Weapon,
   stats: Readonly<CharacterStats>,
+  step = 0,
 ): ResolvedAttack {
-  const move: AttackMove = kind === 'LIGHT' ? weapon.moveset.light : weapon.moveset.heavy;
+  const { light, heavy, chain } = weapon.moveset;
+  // A weapon swapped mid-chain may have fewer swings: start it over.
+  const at = kind === 'LIGHT' && step <= chain.length ? step : 0;
+  const move: AttackMove = kind === 'HEAVY' ? heavy : at === 0 ? light : chain[at - 1]!;
   const s = effectiveStats(stats);
   const ratio = s.ATTACK_SPEED / Math.max(STAT_LIMITS.ATTACK_SPEED.min, weapon.attackSpeed);
   const speed = clamp(ratio, ATTACK_SPEED_FACTOR_LIMITS.min, ATTACK_SPEED_FACTOR_LIMITS.max);
@@ -67,6 +72,19 @@ export function resolveAttack(
     arc: (move.arcDegrees * Math.PI) / 180,
     staminaCost: move.staminaCost,
     hitStagger: msToTicks(move.hitStaggerMs),
+    sweep: move.sweep === 'RIGHT_TO_LEFT' ? -1 : 1,
+    step: at,
+    steps: kind === 'LIGHT' ? chain.length + 1 : 1,
+    ...(move.motion === undefined ? {} : { motion: move.motion }),
+    ...(move.chainAfterMs === undefined
+      ? {}
+      : { chainAfter: msToTicks(move.chainAfterMs / speed) }),
+    ...(move.dodgeAfterMs === undefined
+      ? {}
+      : { dodgeAfter: msToTicks(move.dodgeAfterMs / speed) }),
+    ...(move.blockAfterMs === undefined
+      ? {}
+      : { blockAfter: msToTicks(move.blockAfterMs / speed) }),
   };
 }
 

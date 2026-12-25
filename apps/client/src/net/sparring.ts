@@ -41,7 +41,12 @@ export function yawTowards(a: Point, b: Point): number {
 }
 
 /** Where the sparring fighters stand, given the local player and the sparring teen. */
-export function sparSpawns(player: Point & { yaw: number }, teen: Point | null): SparSpawn[] {
+export function sparSpawns(
+  player: Point & { yaw: number },
+  teen: Point | null,
+  targetHealth = 12,
+  targetAhead = 1.05,
+): SparSpawn[] {
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
   // The player's right hand side.
@@ -57,7 +62,7 @@ export function sparSpawns(player: Point & { yaw: number }, teen: Point | null):
   // they read as separate fighters and the target's right (where a swing's spray goes) is open,
   // and the target is outside the duelist's swing (its arc and reach), which finds only the
   // player.
-  const target = at(1.05, -0.3);
+  const target = at(targetAhead, -0.3);
   const duelist = at(1.2, 1.2);
   const out: SparSpawn[] = [
     {
@@ -68,7 +73,7 @@ export function sparSpawns(player: Point & { yaw: number }, teen: Point | null):
       // Light blows (a scratch each), so a reviewer who never blocks is not downed by it.
       stats: { DAMAGE: 1, REACH: 1.5 },
     },
-    { role: 'TARGET', position: target, yaw: yawTowards(target, player), healthMax: 12 },
+    { role: 'TARGET', position: target, yaw: yawTowards(target, player), healthMax: targetHealth },
   ];
   if (teen) {
     const spot = { x: teen.x + 1.05, y: teen.y, z: teen.z };
@@ -110,3 +115,16 @@ export function sparButtons(role: SparRole, tick: number): number {
 export function wantsSparring(search: string, allowed = DEBUG_HANDLES): boolean {
   return allowed && new URLSearchParams(search).get('spar') === '1';
 }
+
+/**
+ * `?sparhp=60`: the target's health, for recordings of a whole chain (#310); undefined when not
+ * asked for. Such a target also stands at a weapon's length, not a fist's. Only where `?spar=1`
+ * is honoured.
+ */
+export function sparTargetHealth(search: string): number | undefined {
+  const hp = Number(new URLSearchParams(search).get('sparhp') ?? Number.NaN);
+  return hp >= 1 && hp <= 1000 ? hp : undefined;
+}
+
+/** How far ahead a target with `?sparhp` stands (m). */
+export const SPAR_WEAPON_LENGTH = 1.35;

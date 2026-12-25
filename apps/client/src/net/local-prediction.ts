@@ -1,3 +1,4 @@
+import { TICK_MS } from '@fch/protocol';
 import type {
   CharacterStatsState,
   CombatAction,
@@ -7,9 +8,10 @@ import type {
   MovementMode,
   TransformState,
 } from '@fch/protocol';
-import type { AuthoritativeMotion, PlayerMotionState, Predictor } from '@fch/sim';
+import type { AuthoritativeMotion, PlayerMotionState, Predictor, ResolvedAttack } from '@fch/sim';
 import { lerpAngle } from '../characters/interpolation';
 import { headingOf } from '../characters/locomotion';
+import type { SwingDrive } from '../characters/swing-layer';
 
 /** Corrections larger than this (metres) snap instead of being smoothed away. */
 export const SNAP_DISTANCE = 2;
@@ -20,7 +22,7 @@ export const SMOOTHING_SECONDS = 0.1;
 export type PredictorLike = Pick<Predictor, 'predict' | 'reconcile' | 'dispose' | 'state'> & {
   /** False once a snapshot disagreed beyond wire rounding: ask for the exact motion. */
   readonly synced?: boolean;
-} & Partial<Pick<Predictor, 'setEquipment'>>;
+} & Partial<Pick<Predictor, 'setEquipment' | 'previewAttack'>>;
 
 interface Vec3 {
   x: number;
@@ -56,7 +58,11 @@ export interface LocalRenderState {
   heading: number;
   /** The predicted combat action (#40), for the combat animation layer. */
   action: CombatAction;
+  /** The predicted attack, when it has a swing of its own to draw (#310). */
+  swing: SwingDrive | null;
 }
+
+const TICK_S = TICK_MS / 1000;
 
 /**
  * The local player's predicted motion, for rendering. Each input is applied immediately by the
@@ -82,7 +88,19 @@ export class LocalPrediction {
     vy: 0,
     heading: 0,
     action: 'NONE',
+    swing: null,
   };
+  private readonly drive: SwingDrive = {
+    motion: '',
+    windup: 0,
+    active: 0,
+    recovery: 0,
+    elapsed: 0,
+    id: 0,
+    early: false,
+  };
+  /** Buttons pressed since the last command was sampled (`press`). */
+  private pressing = 0;
 
   constructor(predictor: PredictorLike) {
     this.predictor = predictor;
@@ -98,8 +116,18 @@ export class LocalPrediction {
     this.predictor.setEquipment?.(equipment, stats);
   }
 
+  /**
+   * The buttons down now, the last command's or not: a tap that will start an attack on the next
+   * tick shows at once (#310), up to a tick before it. Only drawing: the attack itself starts
+   * with its command, in prediction and on the authority alike.
+   */
+  press(buttons: number): void {
+    this.pressing = buttons;
+  }
+
   /** A new input: predict one tick now. */
   predict(cmd: InputCommand): void {
+    this.pressing = 0;
     this.previous = this.current;
     this.current = this.predictor.predict(cmd);
   }
@@ -173,7 +201,36 @@ export class LocalPrediction {
     out.vy = b.vy;
     out.heading = headingOf(b.vx, b.vz, out.transform.yaw);
     out.action = b.combat?.action ?? 'NONE';
+    out.swing = this.swingNow(b, t);
     return out;
+  }
+
+  private swingNow(b: PlayerMotionState, alpha: number): SwingDrive | null {
+    const early = this.pressing ? this.predictor.previewAttack?.(this.pressing) : null;
+    if (early?.motion !== undefined) return this.fill(early, early.motion, 0, b.lastSeq + 1, true);
+    const attack = b.combat?.attack;
+    if (!attack || attack.motion === undefined) return null;
+    const { elapsed } = b.combat;
+    const seconds = (elapsed + alpha) * TICK_S;
+    return this.fill(attack, attack.motion, seconds, b.lastSeq - elapsed, false);
+  }
+
+  private fill(
+    a: ResolvedAttack,
+    motion: string,
+    elapsed: number,
+    id: number,
+    early: boolean,
+  ): SwingDrive {
+    const d = this.drive;
+    d.motion = motion;
+    d.windup = a.windup * TICK_S;
+    d.active = a.active * TICK_S;
+    d.recovery = a.recovery * TICK_S;
+    d.elapsed = elapsed;
+    d.id = id;
+    d.early = early;
+    return d;
   }
 
   /** Current visual correction still being smoothed away (metres). */
