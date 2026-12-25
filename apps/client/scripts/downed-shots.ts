@@ -29,6 +29,8 @@ const base = args[1] ?? 'http://localhost:5373';
 const only = args[2];
 /** `pack`: only the walk back to the pack (close-up and 8 m, #42 review). */
 const packOnly = args[3] === 'pack';
+/** `mate`: only what a teammate sees of someone down. */
+const mateOnly = args[3] === 'mate';
 await mkdir(out, { recursive: true });
 
 const IPHONE_UA =
@@ -206,11 +208,16 @@ async function walkToPack(page: Page, offset: Spot, stop: number): Promise<void>
   }
 }
 
-async function walkOnce(page: Page, offset: Spot, stop: number): Promise<void> {
+async function walkOnce(
+  page: Page,
+  offset: Spot,
+  stop: number,
+  anchor: Spot | null = null,
+): Promise<void> {
   const box = await page.getByTestId('touch-stick').boundingBox();
   if (!box) throw new Error('no touch stick: the touch HUD is not showing');
   const reached = await page.evaluate(
-    async ({ offset, stop, box }) => {
+    async ({ offset, stop, box, anchor }) => {
       type S = { x: number; z: number };
       const w = window as unknown as {
         __FCH__: {
@@ -248,7 +255,7 @@ async function walkOnce(page: Page, offset: Spot, stop: number): Promise<void> {
         const s = w.__FCH__.game.getState();
         // The authority's position (the snapshot): under load the prediction runs ahead of it.
         const me = s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform;
-        const pack = Object.values(s.packs)[0];
+        const pack = anchor ?? Object.values(s.packs)[0];
         if (!me || !pack) break;
         const dx = pack.x + offset.x - me.x;
         const dz = pack.z + offset.z - me.z;
@@ -267,7 +274,7 @@ async function walkOnce(page: Page, offset: Spot, stop: number): Promise<void> {
       fire('pointerup', cx, cy);
       return ok;
     },
-    { offset, stop, box },
+    { offset, stop, box, anchor },
   );
   if (!reached) throw new Error('did not reach the pack');
 }
@@ -300,7 +307,7 @@ for (const [device, options] of Object.entries(DEVICES)) {
   if (only && !device.startsWith(only)) continue;
   for (const phase of PHASES) {
     const tag = `${device}-${phase.toLowerCase()}`;
-    {
+    if (!mateOnly) {
       const { context, page } = await open(options, 'spar=down&kit=1', phase);
       await page.waitForTimeout(8000);
       // Run out of camp; the executioner comes, and its blows land.
@@ -319,9 +326,9 @@ for (const [device, options] of Object.entries(DEVICES)) {
       await page.getByTestId('woke-at-camp').waitFor({ timeout: 30_000 });
       if (!packOnly) await shoot(page, `${tag}-03-woke-at-camp`, 300);
       // Back to the pack: from about 8 m, then close beside it (it must read as a pack).
-      await walkToPack(page, { x: 0, z: 8 }, 1.5);
+      await walkToPack(page, { x: 2.6, z: 7.6 }, 1.2);
       await shoot(page, `${tag}-05-pack-8m`, 2500);
-      await walkToPack(page, { x: 0.9, z: 1.6 }, 0.6);
+      await walkToPack(page, { x: 0.8, z: 2.6 }, 0.6);
       await shoot(page, `${tag}-06-pack-close`, 2500);
       await context.close();
     }
@@ -329,6 +336,24 @@ for (const [device, options] of Object.entries(DEVICES)) {
     {
       const { context, page } = await open(options, 'spar=1', phase);
       await waitDowned(page, 'other', true);
+      // Step 8 m to the side, so the teammate's marker shows at full strength (it fades near).
+      const start = await page.evaluate(() => {
+        const s = (
+          window as unknown as {
+            __FCH__: {
+              game: {
+                getState(): {
+                  localEntityId: number;
+                  entities: Record<number, { transform: { x: number; z: number } }>;
+                };
+              };
+            };
+          }
+        ).__FCH__.game.getState();
+        const t = s.entities[s.localEntityId]!.transform;
+        return { x: t.x, z: t.z };
+      });
+      await walkOnce(page, { x: 8, z: 1 }, 0.8, start);
       await holdDowned(page, { others: { seconds: 27 } });
       await shoot(page, `${tag}-04-teammate-down`, 2500);
       await context.close();

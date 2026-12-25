@@ -51,9 +51,10 @@ function sackGeometry() {
 /**
  * A player's pack left where they bled out (#42): a canvas backpack about two thirds of a metre
  * tall, standing up and slumped a little, with its flap, front pocket, shoulder straps and a
- * bedroll strapped across the top. Standing, it shows above most undergrowth; the weathered rust
- * canvas and mustard bedroll stand out from green plants and dark ground without glowing, so it
- * reads as someone's gear rather than loot.
+ * bedroll strapped across the top. A walking stick strapped upright to its side carries a
+ * burnt-orange bandana at about 1.15 m: it shows above ferns from a distance and catches a
+ * flashlight at night. The weathered rust canvas and mustard bedroll stand out from green plants
+ * and dark ground without glowing, so it reads as someone's gear rather than loot.
  */
 function packGeometry() {
   const b = new MeshBuilder();
@@ -108,6 +109,44 @@ function packGeometry() {
       leather,
     );
   }
+  // The walking stick, strapped to the side, and the bandana knotted at its top.
+  const wood = new Color('#6b4a2e');
+  const bandana = new Color('#c45a24');
+  b.tube(
+    [
+      new Vector3(0.21, 0.02, -0.04),
+      new Vector3(0.225, 0.6, -0.06),
+      new Vector3(0.24, 1.16, -0.08),
+    ],
+    [0.016, 0.015, 0.013],
+    5,
+    wood,
+  );
+  for (const y of [0.18, 0.4]) {
+    b.tube(
+      [
+        new Vector3(0.17, y, -0.08),
+        new Vector3(0.235, y + 0.005, -0.06),
+        new Vector3(0.2, y, 0.02),
+      ],
+      [0.012, 0.012, 0.012],
+      3,
+      leather,
+    );
+  }
+  b.blob(new Vector3(0.245, 1.08, -0.08), new Vector3(0.035, 0.035, 0.03), bandana, jitter, 1);
+  b.tube(
+    [new Vector3(0.25, 1.07, -0.08), new Vector3(0.31, 1.0, -0.06), new Vector3(0.35, 0.92, -0.07)],
+    [0.03, 0.026, 0.012],
+    4,
+    shade(bandana, -0.08),
+  );
+  b.tube(
+    [new Vector3(0.24, 1.07, -0.09), new Vector3(0.2, 0.99, -0.11), new Vector3(0.19, 0.9, -0.1)],
+    [0.026, 0.022, 0.01],
+    4,
+    shade(bandana, 0.06),
+  );
   return b.build();
 }
 
