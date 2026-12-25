@@ -161,6 +161,11 @@ export interface SimOptions {
    * validation keeps the shipped scenarios from doing that.
    */
   start?: GameStartState;
+  /**
+   * Turn creature spawning on or off for this game, whatever the session preset says (#46: test
+   * builds turn it on, Test starts → Creatures). Absent: the preset's `enemySpawns.enabled`.
+   */
+  enemySpawns?: boolean;
 }
 
 /**
@@ -514,9 +519,9 @@ export function createSim(options: SimOptions): Sim {
   };
   const content = options.content ?? defaultContent();
   const presets = content.all(SessionPresetType);
-  const clock = new PhaseClock(
-    sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD'),
-  );
+  // The preset in force (the lobby can change it before the first tick).
+  let preset = sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD');
+  const clock = new PhaseClock(preset);
   // Where the clock starts (a test start or a save: #306). Every reset before the first tick keeps it.
   const startDay = options.start?.day ?? 1;
   let startPhase: Phase = options.start?.phase ?? 'DAY';
@@ -839,12 +844,8 @@ export function createSim(options: SimOptions): Sim {
 
     setSessionLength(sessionLength) {
       if (tick > 0) throw new Error('setSessionLength: the game is already running');
-      clock.reset(
-        sessionPresetFor(presets, options.mode, sessionLength),
-        tick * TICK_MS,
-        startPhase,
-        startDay,
-      );
+      preset = sessionPresetFor(presets, options.mode, sessionLength);
+      clock.reset(preset, tick * TICK_MS, startPhase, startDay);
     },
 
     setStartPhase(phase) {
@@ -1307,6 +1308,16 @@ export function createSim(options: SimOptions): Sim {
         spawnedByZone.delete(eid);
         sim.despawnCombatant(eid);
       },
+      // The preset's switch (or the game's override), and a quiet start to a new game (#46): a
+      // game started later on (a test start, a save) is already under way.
+      enabled: () =>
+        (options.enemySpawns ?? preset.enemySpawns.enabled) &&
+        (startDay > 1 || (tick * TICK_MS) / 1000 >= preset.enemySpawns.graceSeconds),
+      // Outside NIGHT, the camp's surroundings stay clear (#46).
+      blockedAt: (x, z) =>
+        clock.state.phase !== 'NIGHT' &&
+        (terrain ? terrain.distanceFromCamp(x, z) : Math.hypot(x, z)) <
+          preset.enemySpawns.campClearRadius,
     }),
   );
   return sim;

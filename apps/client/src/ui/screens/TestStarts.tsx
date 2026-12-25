@@ -1,8 +1,10 @@
 import { StartScenarioType, resolveText } from '@fch/content';
+import { useState } from 'react';
 import { gameContent } from '../../content';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { profileParams } from './profile';
+import { SwitchRow } from './settings/controls';
 
 /**
  * The Test starts panel (#306): one button per `start-scenario` in content, in menu order, each
@@ -13,9 +15,17 @@ export function TestStarts() {
   const goTo = useApp((s) => s.goTo);
   const settings = useApp((s) => s.settings);
   const scenarios = [...gameContent().all(StartScenarioType)].sort((a, b) => a.order - b.order);
+  // Creature spawning (#46): off in the shipped game until the creatures have their models.
+  const [creatures, setCreatures] = useState(false);
   return (
     <div className={styles.panel} data-testid="test-starts-panel">
       <p className={styles.help}>Start a test game further along. Not saved.</p>
+      <SwitchRow
+        label="Creatures (stand-in bodies)"
+        checked={creatures}
+        onChange={setCreatures}
+        testId="test-start-creatures"
+      />
       {scenarios.map((s) => (
         <button
           key={s.id}
@@ -23,7 +33,12 @@ export function TestStarts() {
           className={`btn ${styles.scenario}`}
           data-testid={`test-start-${s.id.replace('start-scenario.', '')}`}
           onClick={() =>
-            goTo('GAME', { mode: 'SINGLE_PLAYER', scenario: s.id, ...profileParams(settings) })
+            goTo('GAME', {
+              mode: 'SINGLE_PLAYER',
+              scenario: s.id,
+              ...(creatures ? { creatures: true } : {}),
+              ...profileParams(settings),
+            })
           }
         >
           <span className={styles.scenarioName}>{resolveText(s.name)}</span>
