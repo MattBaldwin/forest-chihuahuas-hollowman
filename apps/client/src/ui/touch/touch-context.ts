@@ -3,15 +3,28 @@
  * the authority's equipment and snapshot. Display only; nothing here decides an outcome.
  */
 import { ItemType } from '@fch/content';
+import type { EntityId, EntityState, SimEvent } from '@fch/protocol';
 import type { ClientGameState } from '../../state/game-store';
-import { useGameState } from '../../state/game-store';
+import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
 import { gameContent } from '../../content';
-import { hostileWithin } from '../../input/touch/aim-assist';
+import { hostileWithin, isHostile } from '../../input/touch/aim-assist';
 import type { TouchContext } from '../../input/touch/touch-layout';
 
 /** A hostile within this many metres puts the touch HUD in a fight (block and dodge show). */
 export const THREAT_RANGE = 12;
+/**
+ * #296 round 3: BLOCK also shows while a foe is coming for the player from further off. The
+ * snapshot carries no enemy awareness, so the HUD reads it from what it has: a hostile within
+ * this many metres closing on the player (`CLOSING_*`), or one whose pack call named the player
+ * (`ENEMY_ALERTED`) in the last `CALLED_MS`.
+ */
+export const AWARE_RANGE = 25;
+/** Closing: its ground speed is at least this, m/s (a walk is about 1.5)… */
+export const CLOSING_SPEED = 1.5;
+/** …and points at the player within this cosine (about 45 degrees). */
+export const CLOSING_COS = 0.7;
+export const CALLED_MS = 8000;
 
 /** Whether the local player holds a weapon in the main hand. */
 export function selectArmed(s: ClientGameState): boolean {
@@ -20,17 +33,74 @@ export function selectArmed(s: ClientGameState): boolean {
   return gameContent().get(ItemType, main.itemId)?.category === 'WEAPON';
 }
 
-/** Whether a hostile is within `THREAT_RANGE` of the local player. */
-export function selectThreat(s: ClientGameState): boolean {
+/** Whether `e` is a hostile within `AWARE_RANGE` of (x, z) running at it. */
+export function closingOn(e: EntityState, x: number, z: number): boolean {
+  if (!isHostile(e) || !e.transform || !e.velocity) return false;
+  const dx = x - e.transform.x;
+  const dz = z - e.transform.z;
+  const d = Math.hypot(dx, dz);
+  if (d > AWARE_RANGE || d < 1e-3) return false;
+  const speed = Math.hypot(e.velocity.x, e.velocity.z);
+  if (speed < CLOSING_SPEED) return false;
+  return (e.velocity.x * dx + e.velocity.z * dz) / (speed * d) >= CLOSING_COS;
+}
+
+/** When each hostile last called its pack on the local player (`performance.now()`). */
+const calledOnMe = new Map<EntityId, number>();
+let localForCalls: EntityId | null = null;
+
+const clock = () => (typeof performance === 'undefined' ? Date.now() : performance.now());
+
+/** Remember pack calls that name the local player (an `onGameEvents` listener). */
+export function receiveThreatEvents(
+  events: readonly SimEvent[],
+  localEntityId: EntityId | null,
+  at = clock(),
+): void {
+  if (localEntityId !== localForCalls) {
+    calledOnMe.clear();
+    localForCalls = localEntityId;
+  }
+  for (const ev of events) {
+    if (ev.type !== 'ENEMY_ALERTED' || ev.targetId !== localEntityId) continue;
+    for (const id of [ev.entityId, ...ev.alerted]) calledOnMe.set(id, at);
+  }
+}
+
+/** Forget every pack call (tests, leaving a game). */
+export function resetThreatMemory(): void {
+  calledOnMe.clear();
+  localForCalls = null;
+}
+
+/**
+ * Whether a foe is near or coming for the local player: within `THREAT_RANGE`, closing from
+ * within `AWARE_RANGE`, or having called its pack on the player within `CALLED_MS` (and still
+ * within `AWARE_RANGE`).
+ */
+export function selectThreat(s: ClientGameState, at = clock()): boolean {
   if (s.localEntityId === null) return false;
   const me = s.entities[s.localEntityId]?.transform;
-  return !!me && hostileWithin(me.x, me.z, THREAT_RANGE, s.entities);
+  if (!me) return false;
+  if (hostileWithin(me.x, me.z, THREAT_RANGE, s.entities)) return true;
+  for (const id in s.entities) {
+    const e = s.entities[id]!;
+    if (closingOn(e, me.x, me.z)) return true;
+    const called = calledOnMe.get(Number(id));
+    if (called === undefined || at - called > CALLED_MS) continue;
+    if (isHostile(e) && e.transform) {
+      if (Math.hypot(e.transform.x - me.x, e.transform.z - me.z) <= AWARE_RANGE) return true;
+    }
+  }
+  return false;
 }
+
+onGameEvents((events) => receiveThreatEvents(events, gameStore.getState().localEntityId));
 
 export function useTouchContext(): TouchContext {
   const prompt = useInteractionState((s) => s.prompt !== null);
   const channel = useInteractionState((s) => s.channel !== null);
   const armed = useGameState(selectArmed);
-  const threat = useGameState(selectThreat);
+  const threat = useGameState((s) => selectThreat(s));
   return { interact: prompt || channel, armed, threat };
 }

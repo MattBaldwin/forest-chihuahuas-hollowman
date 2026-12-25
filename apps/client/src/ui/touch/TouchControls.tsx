@@ -7,13 +7,18 @@ import { TouchController, type TouchButtonSpec } from '../../input/touch/touch-c
 import {
   buttonVisible,
   clampStick,
+  interactQuiet,
   inStickZone,
   orientationOf,
   placeButtons,
+  SlotSwap,
+  STICK_DRAG_SLOP,
+  STICK_SIDE_COMMIT_MS,
   stickHome,
-  TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
+  useIcon,
   type OrientationLayout,
+  type PlacedButton,
   type TouchButtonId,
   type Viewport,
 } from '../../input/touch/touch-layout';
@@ -112,9 +117,24 @@ export function touchControlsShown(mode: InputMode, chatOpen: boolean): boolean 
   return mode === 'TOUCH' && !chatOpen;
 }
 
-const SPECS: ReadonlyMap<string, TouchButtonSpec> = new Map(
-  TOUCH_BUTTONS.map((d) => [d.id, { behavior: d.behavior, look: d.look }]),
-);
+/** What each placed button does with a finger (a stick-side one yields a drag to the stick). */
+export function buttonSpecs(placed: readonly PlacedButton[]): Map<string, TouchButtonSpec> {
+  return new Map(
+    placed.map(({ def, stickSide }) => [
+      def.id,
+      {
+        behavior: def.behavior,
+        look: def.look,
+        ...(stickSide
+          ? { stickSide: { slop: STICK_DRAG_SLOP, commitMs: STICK_SIDE_COMMIT_MS } }
+          : {}),
+      },
+    ]),
+  );
+}
+
+const now = () => (typeof performance === 'undefined' ? Date.now() : performance.now());
+const SHARED_SLOTS = ['attack', 'interact'] as const;
 
 const NO_SAFE = { top: 0, right: 0, bottom: 0, left: 0 };
 
@@ -147,11 +167,25 @@ export function TouchOverlay() {
   const settings = useTouchSettings((s) => s);
   const ctx = useTouchContext();
   const channeling = useInteractionState((s) => s.channel !== null);
+  const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
+  const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
   const layout = TOUCH_LAYOUTS[orientation];
   const mirror = settings.leftHanded;
-  const placed = useMemo(() => placeButtons(layout, vp, mirror), [layout, vp, mirror]);
+  // Use and Attack share the corner (#296 round 3): see `SlotSwap`.
+  const swap = useRef<SlotSwap | null>(null);
+  swap.current ??= new SlotSwap(ctx.armed);
+  const [swapped, setSwapped] = useState(swap.current.swapped);
+  const armedRef = useRef(ctx.armed);
+  armedRef.current = ctx.armed;
+  const stickScale = settings.stickScale;
+  const placed = useMemo(
+    () => placeButtons(layout, vp, mirror, { swapped, stickScale }),
+    [layout, vp, mirror, swapped, stickScale],
+  );
+  const specs = useRef(buttonSpecs(placed));
+  specs.current = buttonSpecs(placed);
   const home = stickHome(layout, vp, mirror);
 
   // The controller reads the newest layout through this ref (it is created once).
@@ -181,7 +215,10 @@ export function TouchOverlay() {
           clampStick(l.layout, l.vp, x, y, out);
         },
         isChanneling: () => interactionStore.getState().channel !== null,
-        onChange: () => drawStick(),
+        onChange: () => {
+          drawStick();
+          syncSwap();
+        },
       }),
     [],
   );
@@ -189,6 +226,14 @@ export function TouchOverlay() {
     ...controller.stick.tuning,
     radius: layout.stickRadius * settings.stickScale,
   };
+
+  /** Follow whether a weapon is in hand, once no finger holds either shared slot. */
+  function syncSwap() {
+    const s = swap.current!;
+    const held = SHARED_SLOTS.some((id) => controller.pressed.has(id));
+    if (s.update(armedRef.current, held, now())) setSwapped(s.swapped);
+  }
+  useEffect(() => syncSwap(), [ctx.armed]);
 
   function drawStick() {
     const base = baseRef.current;
@@ -237,7 +282,10 @@ export function TouchOverlay() {
         '[data-touch-button]',
       ) as HTMLElement | null;
       const id = el?.dataset.touchButton ?? '';
-      const spec = (el && el.dataset.visible === 'true' && SPECS.get(id)) || null;
+      // Just after Use and Attack swapped, a press on either is ignored (no swing for a GATHER).
+      if (el && !swap.current!.accepts(id, now())) return;
+      const takes = el && (el.dataset.visible === 'true' || el.dataset.pressHidden === 'true');
+      const spec = (takes && specs.current.get(id)) || null;
       const p = local(e);
       const role = controller.down(e.pointerId, p.x, p.y, spec, spec ? id : '');
       if (role !== 'NONE') {
@@ -296,9 +344,14 @@ export function TouchOverlay() {
         aria-hidden="true"
       />
       <div ref={knobRef} className={styles.stickKnob} aria-hidden="true" />
-      {placed.map(({ def, x, y, size }) => {
+      {placed.map(({ def, x, y, size, corner }) => {
         const visible = buttonVisible(def, ctx);
-        const label = def.id === 'interact' && channeling ? 'Stop' : def.label;
+        const use = def.id === 'interact';
+        // Use carries what it will do (#296 round 3): amber with the verb and its glyph when
+        // something is in reach, its quiet state when nothing is.
+        const ready = use && (channeling || promptVerb !== null);
+        const label = use && channeling ? 'Stop' : use && promptVerb ? promptVerb : def.label;
+        const icon = use && promptVerb ? useIcon(promptKind) : def.icon;
         return (
           <div
             key={def.id}
@@ -313,7 +366,10 @@ export function TouchOverlay() {
             data-touch-button={def.id satisfies TouchButtonId}
             data-testid={`touch-${def.id}`}
             data-visible={visible ? 'true' : 'false'}
-            data-primary={def.primary ? 'true' : 'false'}
+            data-press-hidden={def.pressWhenHidden ? 'true' : 'false'}
+            data-primary={corner ? 'true' : 'false'}
+            data-ready={ready ? 'true' : 'false'}
+            data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             style={{
               width: size,
               height: size,
@@ -323,7 +379,7 @@ export function TouchOverlay() {
               top: y - size / 2,
             }}
           >
-            <TouchGlyph name={def.icon} size={Math.round(size * 0.42)} />
+            <TouchGlyph name={icon} size={Math.round(size * (corner ? 0.4 : 0.34))} />
             <span className={styles.caption}>{label}</span>
           </div>
         );

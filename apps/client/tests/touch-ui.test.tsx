@@ -16,8 +16,11 @@ describe('touch UI (#219)', () => {
     expect(html).toContain('data-testid="touch-controls"');
     expect(html).toContain('data-testid="touch-stick"');
     for (const b of TOUCH_BUTTONS) expect(html).toContain(`data-testid="touch-${b.id}"`);
-    // Out of a game: nothing to use, no weapon, no hostile.
-    expect(html).toMatch(/data-testid="touch-interact"[^>]*data-visible="false"/);
+    // Out of a game: nothing to use, no weapon, no hostile. Use keeps its place, quiet, and
+    // has the corner (unarmed); Attack is hidden in Use's slot.
+    expect(html).toMatch(/data-testid="touch-interact"[^>]*data-visible="true"[^>]*data-primary="true"[^>]*data-quiet="true"/);
+    expect(html).toMatch(/data-testid="touch-attack"[^>]*data-visible="false"/);
+    expect(html).toMatch(/data-testid="touch-block"[^>]*data-visible="false"[^>]*data-press-hidden="true"/);
     expect(html).toMatch(/data-testid="touch-flashlight"[^>]*data-visible="true"/);
   });
 
