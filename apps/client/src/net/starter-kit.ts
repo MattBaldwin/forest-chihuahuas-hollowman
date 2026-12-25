@@ -39,7 +39,8 @@ export function wantsStarterKit(
  * front of the nearest node of that kind (#34: end-to-end tests and review captures of
  * gathering); `?spawn=deadfall` beside a sloped deadfall log (#247: review captures);
  * `?spawn=stash` in front of the camp stash (#38); `?spawn=container.supply-crate` before the
- * nearest container of that kind (#37). Honoured
+ * nearest container of that kind (#37); `?spawn=chihuahua.standard` with a wild chihuahua of that
+ * type a few steps ahead, facing the player (#64: review captures of the stand-in). Honoured
  * only where `?kit=1` is; null otherwise.
  */
 export function wantsTestSpawn(
@@ -47,7 +48,7 @@ export function wantsTestSpawn(
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
-  return spawn && /^((resource-node|container)\.[a-z0-9-]+|deadfall|stash)$/.test(spawn)
+  return spawn && /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash)$/.test(spawn)
     ? spawn
     : null;
 }
@@ -64,6 +65,19 @@ export function wantsTestPhase(
 ): Phase | null {
   const phase = allowed ? new URLSearchParams(search).get('phase')?.toUpperCase() : undefined;
   return PHASES.find((p) => p === phase) ?? null;
+}
+
+/**
+ * The loot seed a test launch pinned: `?loot=<seed>` (letters, digits and dashes), so an
+ * end-to-end test rolls the same finds every run (#341). Single player otherwise rolls a fresh
+ * seed per game. Honoured only where `?kit` is; null otherwise.
+ */
+export function wantsTestLootSeed(
+  search: string,
+  allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
+): string | null {
+  const seed = allowed ? new URLSearchParams(search).get('loot') : null;
+  return seed && /^[A-Za-z0-9-]{1,64}$/.test(seed) ? seed : null;
 }
 
 /** Whether this build has the test kit: dev and test builds, and `VITE_TEST_KIT=on` builds. */
@@ -104,4 +118,18 @@ export function wantsCreatures(
 ): boolean {
   if (!allowed) return false;
   return params.creatures === true || new URLSearchParams(search).get('creatures') === 'on';
+}
+
+/**
+ * Whether a launch turns wild chihuahua encounters on (#64): the `chihuahuas` scene param, set by
+ * Test starts → Chihuahuas, else `?chihuahuas=on`. Test-kit builds only, like creatures:
+ * the shipped presets keep encounters off until chihuahuas have their models and screens.
+ */
+export function wantsChihuahuas(
+  params: Readonly<Record<string, unknown>>,
+  search: string,
+  allowed = TEST_KIT,
+): boolean {
+  if (!allowed) return false;
+  return params.chihuahuas === true || new URLSearchParams(search).get('chihuahuas') === 'on';
 }

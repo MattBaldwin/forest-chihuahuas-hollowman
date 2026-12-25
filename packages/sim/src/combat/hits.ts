@@ -101,6 +101,26 @@ export interface StrikeContact {
 }
 
 /**
+ * The height a strike at `target` is swung at (#330). It starts at the attacker's shoulder. While a
+ * swing there can touch the target's body at all (the vertical gap is within the strike's and the
+ * body's radii), it stays there: every strike that could land before lands exactly as before.
+ * Otherwise it goes to the nearest part of the body, as far as the attacker can take it: down to
+ * its own feet (it stoops or bends), up to its shoulder plus its reach (an arm raised). So a tall
+ * attacker reaches a player or a dog, a player reaches a dog, and a small attacker cannot strike
+ * above its reach.
+ */
+export function strikeHeight(
+  attacker: { feetY: number; shoulderY: number; reach: number; hitRadius: number },
+  target: Hitbox,
+): number {
+  const r = Math.min(target.radius, target.height / 2);
+  const shoulder = attacker.shoulderY;
+  const nearest = Math.min(target.y + target.height - r, Math.max(target.y + r, shoulder));
+  if (Math.abs(nearest - shoulder) <= attacker.hitRadius + r) return shoulder;
+  return Math.min(shoulder + attacker.reach, Math.max(attacker.feetY, nearest));
+}
+
+/**
  * Test one active tick of an attack against one target. `activeIndex` is which active tick this is
  * (0-based). Returns where it touched, or null. `origin` is the attacker's shoulder.
  */

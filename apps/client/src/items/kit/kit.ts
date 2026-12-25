@@ -1,4 +1,5 @@
 import type { BufferGeometry } from 'three';
+import { loadSimplifier, type Simplify } from '../../characters/low-detail';
 import {
   BufferAttribute,
   Mesh,
@@ -19,7 +20,11 @@ import type { ItemModel, ItemModelKit, SurfaceOptions } from '../model';
  * not list in `uses`, so the list the icon atlas hashes (`scripts/item-icons/inputs.ts`) is
  * always complete.
  */
-export function createItemModelKit(assets: AssetManager, model: ItemModel): ItemModelKit {
+export function createItemModelKit(
+  assets: AssetManager,
+  model: ItemModel,
+  detail = 1,
+): ItemModelKit {
   const allowed = new Set(model.uses);
   const acquire = <T>(ref: string): Promise<T> => {
     if (!allowed.has(ref))
@@ -37,12 +42,17 @@ export function createItemModelKit(assets: AssetManager, model: ItemModel): Item
     return t;
   };
   return {
+    detail,
+    segments: (n, min = 3) => Math.max(min, Math.round(n * detail)),
+    edge: (length) => length / Math.max(0.05, detail),
     async scan(ref, options = {}) {
       const gltf = await acquire<GLTF>(ref);
       const root = gltf.scene.clone(true);
       root.traverse((node) => {
         if (!(node instanceof Mesh)) return;
         node.geometry = toFloat32(node.geometry);
+        // For `reduceScans`, once the model has reshaped it.
+        node.geometry.userData.scan = true;
         const own = (m: Material) => {
           const c = m.clone();
           if (c instanceof MeshStandardMaterial) {
@@ -86,6 +96,39 @@ export function createItemModelKit(assets: AssetManager, model: ItemModel): Item
       });
     },
   };
+}
+
+/** How far (relative to the mesh's size) the simplifier may move the surface. */
+const SCAN_ERROR = 0.02;
+
+/**
+ * Every scanned mesh under a built model (`ItemModelKit.scan`) cut to about `detail²` of its
+ * triangles with meshoptimizer (#341): a scan has thousands of triangles for the icon studio,
+ * and on the ground needs a few hundred. Run after the model has reshaped its scans (a relax
+ * over a reduced mesh pulls spikes out of it). The vertices stay; only the index shrinks.
+ */
+export async function reduceScans(root: Object3D, detail: number): Promise<void> {
+  if (detail >= 1) return;
+  const scans = meshes(root).filter((m) => m.geometry.userData.scan === true && m.geometry.index);
+  if (scans.length === 0) return;
+  const simplify = await loadSimplifier();
+  for (const mesh of scans) reduce(mesh.geometry as BufferGeometry, detail * detail, simplify);
+}
+
+function reduce(geometry: BufferGeometry, share: number, simplify: Simplify): void {
+  const index = geometry.index;
+  if (!index) return;
+  const indices = Uint32Array.from(index.array as ArrayLike<number>);
+  const target = Math.max(3, Math.floor((indices.length / 3) * share) * 3);
+  const position = geometry.getAttribute('position');
+  const positions = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    positions[i * 3] = position.getX(i);
+    positions[i * 3 + 1] = position.getY(i);
+    positions[i * 3 + 2] = position.getZ(i);
+  }
+  const [low] = simplify(indices, positions, 3, target, SCAN_ERROR, ['LockBorder']);
+  geometry.setIndex(new BufferAttribute(low, 1));
 }
 
 /**

@@ -45,7 +45,16 @@ export interface LootDeps {
   readonly owner: (eid: number) => string | undefined;
   /** What `eid` is channelling now, if anything (one searcher per container). */
   readonly channelTarget: (eid: number) => InteractionTarget | undefined;
+  /**
+   * The farthest a world item's centre can lie from a player (horizontally) and still be picked
+   * up. A searched container always leaves its first find this close to whoever searched it
+   * (#341), so a search never ends with nothing in reach. Without it, finds land where they fall.
+   */
+  readonly pickupReach?: number;
 }
+
+/** How far inside `pickupReach` the guaranteed find lands, so a small step back still reaches. */
+export const REACH_MARGIN = 0.85;
 
 /** A container's state, for tests, tools and adapters. */
 export interface ContainerView {
@@ -130,6 +139,7 @@ export function createLoot(deps: LootDeps): Loot {
     items: LootDrop[],
     rng: Rng,
     toward?: number,
+    searcher?: { x: number; z: number },
   ): void {
     const start = rng.next() * Math.PI * 2;
     items.forEach((drop, i) => {
@@ -150,8 +160,17 @@ export function createLoot(deps: LootDeps): Loot {
         a = toward + (sign * (side + t * spread) * Math.PI) / 180;
         d = distance.min + rng.next() * (distance.max - distance.min);
       }
-      const x = p.x + Math.sin(a) * d;
-      const z = p.z + Math.cos(a) * d;
+      let x = p.x + Math.sin(a) * d;
+      let z = p.z + Math.cos(a) * d;
+      if (i === 0 && searcher && deps.pickupReach !== undefined) {
+        // The first find lands within reach: pulled toward the searcher if it fell too far.
+        const max = deps.pickupReach * REACH_MARGIN;
+        const far = Math.hypot(x - searcher.x, z - searcher.z);
+        if (far > max) {
+          x = searcher.x + ((x - searcher.x) * max) / far;
+          z = searcher.z + ((z - searcher.z) * max) / far;
+        }
+      }
       const yaw = rng.next() * Math.PI * 2;
       const eid = inventory.spawnAt({ x, y: deps.groundAt(x, z), z, yaw }, itemId, count, until);
       if (until !== undefined) rotting.set(eid, until);
@@ -213,12 +232,10 @@ export function createLoot(deps: LootDeps): Loot {
       const items = counts(drops);
       searched[id] = 1;
       searchers.delete(id);
-      // Toward whoever searched, so the finds land in their view.
-      const toward = Math.atan2(
-        (c.Transform.x[eid] ?? s.x) - s.x,
-        (c.Transform.z[eid] ?? s.z) - s.z,
-      );
-      spill(s, drops, rng, toward);
+      // Toward whoever searched, so the finds land in their view, the first within their reach.
+      const who = { x: c.Transform.x[eid] ?? s.x, z: c.Transform.z[eid] ?? s.z };
+      const toward = Math.atan2(who.x - s.x, who.z - s.z);
+      spill(s, drops, rng, toward, who);
       const owner = deps.owner(eid);
       events.emit({
         type: 'CONTAINER_SEARCHED',

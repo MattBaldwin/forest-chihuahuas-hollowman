@@ -19,7 +19,8 @@ import {
   type Texture,
 } from 'three';
 import type { AssetManager } from '../../assets/asset-manager';
-import { createItemModelKit } from '../../items/kit/kit';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createItemModelKit, reduceScans } from '../../items/kit/kit';
 import type { ItemModel } from '../../items/model';
 import { ITEM_MODELS } from '../../items/registry';
 
@@ -44,6 +45,13 @@ import { ITEM_MODELS } from '../../items/registry';
  */
 export const GLINT = 0.12;
 
+/**
+ * How finely an item on the ground is built (`ItemModelKit.detail`; the icon studio builds at 1).
+ * A find is a few centimetres across on a phone screen: at full detail some models cost over
+ * 100k triangles and seconds of a phone's main thread at the moment they are found (#341).
+ */
+export const GROUND_DETAIL = 0.3;
+
 /** The smallest a dropped item is drawn across, metres. */
 export const MIN_SIZE = 0.26;
 /** The most a dropped item is enlarged. */
@@ -66,6 +74,12 @@ function pixel(rgba: readonly [number, number, number, number], srgb: boolean): 
   if (srgb) t.colorSpace = SRGBColorSpace;
   t.needsUpdate = true;
   return t;
+}
+
+/** The next animation frame (a resolved promise where there are no frames, as in tests). */
+function animationFrame(): Promise<void> {
+  if (typeof requestAnimationFrame !== 'function') return Promise.resolve();
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
 /** How much to scale a model `size` across so it reads on the ground. */
@@ -170,6 +184,11 @@ export function groundModel(
   const textures: Texture[] = [];
   const geometries: BufferGeometry[] = [];
   const materials: Material[] = [];
+  /** Parts with the same material, merged: one draw call each (a cloth's threads are 18 parts). */
+  const groups = new Map<
+    string,
+    { std: Partial<MeshStandardMaterial>; name: string; parts: BufferGeometry[] }
+  >();
   built.traverse((node) => {
     if (!(node instanceof Mesh) || !node.visible) return;
     const source = (Array.isArray(node.material) ? node.material[0] : node.material) as Material;
@@ -181,8 +200,23 @@ export function groundModel(
       source.side === DoubleSide,
     );
     geometry.applyMatrix4(node.matrixWorld);
+    const key = [
+      std.map?.uuid ?? '-',
+      std.normalMap?.uuid ?? '-',
+      std.normalScale ? `${std.normalScale.x},${std.normalScale.y}` : '-',
+      std.roughness ?? '-',
+      std.metalness ?? '-',
+      std.emissive ? `${std.emissive.getHexString()}*${std.emissiveIntensity ?? 1}` : '-',
+    ].join('|');
+    const group = groups.get(key);
+    if (group) group.parts.push(geometry);
+    else groups.set(key, { std, name: source.name || node.name, parts: [geometry] });
+  });
+  for (const { std, name, parts } of groups.values()) {
+    const geometry = parts.length === 1 ? (parts[0] as BufferGeometry) : mergeGeometries(parts);
+    if (parts.length > 1) for (const part of parts) part.dispose();
     const material = new MeshStandardMaterial({
-      name: `world-item:${source.name || node.name}`,
+      name: `world-item:${name}`,
       vertexColors: true,
       map: std.map ?? blank.map,
       normalMap: std.normalMap ?? blank.normalMap,
@@ -191,14 +225,14 @@ export function groundModel(
       metalness: std.metalness ?? 0,
       emissive: glint(geometry, std.emissive, std.emissiveIntensity ?? 1),
     });
-    for (const t of [std.map, std.normalMap]) if (t) textures.push(t);
+    for (const t of [std.map, std.normalMap]) if (t && !textures.includes(t)) textures.push(t);
     const mesh = new Mesh(geometry, material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     template.add(mesh);
     geometries.push(geometry);
     materials.push(material);
-  });
+  }
   let box = new Box3().setFromObject(template);
   const flat = layFlat(box.getSize(new Vector3()));
   if (flat) {
@@ -227,6 +261,7 @@ export function createWorldItemModels(
   content: ContentRegistry,
   ready: (itemId: string) => void,
   models: ReadonlyMap<string, ItemModel> = ITEM_MODELS,
+  nextFrame: () => Promise<void> = animationFrame,
 ): WorldItemModels {
   const blank = {
     map: pixel([255, 255, 255, 255], true),
@@ -237,8 +272,22 @@ export function createWorldItemModels(
   const owned: { textures: Texture[]; geometries: BufferGeometry[]; materials: Material[] }[] = [];
   let disposed = false;
 
-  const load = async (itemId: string, model: ItemModel): Promise<void> => {
-    const built = await model.build(createItemModelKit(assets, model));
+  /**
+   * One model built at a time, a frame apart, and its ground copy made the frame after: a
+   * backpack spilling four new items costs four short stalls, not one long one (#341).
+   */
+  let queue: Promise<void> = Promise.resolve();
+  const load = (itemId: string, model: ItemModel): Promise<void> => {
+    const run = queue.then(() => build(itemId, model));
+    queue = run.catch(() => undefined);
+    return run;
+  };
+  const build = async (itemId: string, model: ItemModel): Promise<void> => {
+    await nextFrame();
+    if (disposed) return;
+    const built = await model.build(createItemModelKit(assets, model, GROUND_DETAIL));
+    await reduceScans(built, GROUND_DETAIL);
+    await nextFrame();
     if (disposed) return;
     const ground = groundModel(built, blank);
     owned.push(ground);

@@ -183,6 +183,7 @@ export * from './schema/icon';
 export { worldContent, type WorldContent } from './world-content';
 export {
   default as SessionPresetType,
+  ChihuahuaEncounters,
   EnemySpawns,
   MAX_PHASE_SECONDS,
   PhaseDurations,

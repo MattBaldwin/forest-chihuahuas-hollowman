@@ -52,7 +52,7 @@ export {
   type MoveModifiers,
   type ResolvedAttack,
 } from './combat/combat';
-export { mitigate, resolveHit, sweepStrike, type HitOutcome } from './combat/hits';
+export { mitigate, resolveHit, strikeHeight, sweepStrike, type HitOutcome } from './combat/hits';
 export {
   createWeaponLookup,
   effectiveStats,
@@ -256,3 +256,15 @@ export {
   type LightActions,
   type LightView,
 } from './light/lights';
+export {
+  createEncounters,
+  meetableBy,
+  pickChihuahua,
+  spawnRuleFor,
+  wildBody,
+  type EncounterDeps,
+  type EncounterPlayer,
+  type EncounterWorld,
+  type Encounters,
+  type PickOptions,
+} from './chihuahua/encounters';
