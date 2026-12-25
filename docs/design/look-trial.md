@@ -44,7 +44,7 @@ A reviewer liked the speed test but asked whether it was a horror game. The dayl
 
 ## Walking in it
 
-- `steer.ts` bends the player's own input round trunks, tent, chairs and the standing figure, and back from the forest's edge. The simulation still decides where the player is, and knows nothing of these trees: this is a stand-in for real collision, for the trial only.
+- `steer.ts` bends the player's own input round trunks, tent, chairs and the standing figure, and back from the forest's edge, which ends in front of the tower. The simulation still decides where the player is, and knows nothing of these trees: this is a stand-in for real collision, for the trial only.
 - `ltClear` in `material.ts` folds leaves right in front of the camera, and a trunk the camera is up against disappears whole (`opens`), so nothing hides the player. `ltClear` only touches what stands more than about a metre above the plant's foot; an earlier rule by camera height removed the grass from close-ups.
 - The ambience of the campground's edge suits the scene. The game's only footstep recording is leaf litter, so bare dirt sounds leafy.
 
@@ -86,7 +86,7 @@ npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
 - Run at most two captures at once on four cores.
 - **Stop the preview server before `perf:check` or `e2e`.** Its lock stops both from starting.
 - The software renderer uses one point light and no real flashlight beam unless `&stats=1` or `WARM=1`. Check both ways: the beam burned the pale trail white, and only the full pool showed it.
-- `TOUCH` walks and looks with real touches. `UNTIL_Z=-14` draws nothing until the player is that far up the trail, because at a few frames a second they overshoot. `CAMS` takes free cameras; `TOP=1` lists the dearest draws.
+- `TOUCH` walks and looks with real touches. `UNTIL_Z=-14` draws nothing until the player is that far up the trail, because at a few frames a second they overshoot (the steering too: check the forest's edge with `UNTIL_Z=-999`). `CAMS` takes free cameras; `TOP=1` lists the dearest draws.
 - `OVERDRAW=1` with `"look=trial&debug=gl&nopost"` draws how often each pixel is painted (5/255 a layer).
 - `perf:check` measures the game without the flag. It says nothing about the trial.
 

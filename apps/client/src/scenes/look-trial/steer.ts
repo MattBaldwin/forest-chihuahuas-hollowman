@@ -5,8 +5,8 @@ export interface Post {
   r: number;
 }
 
-/** Where the trial's forest is deep enough to walk in: an oval round the trail. */
-const WOOD = { x: 0, z: -26, rx: 34, rz: 52 };
+/** Where the forest is deep enough to walk in: an oval round the trail, ending before the tower. */
+const WOOD = { x: 0, z: -22, rx: 34, rz: 48 };
 /** The player's own width, and how early they start to turn. */
 const BODY = 0.38;
 

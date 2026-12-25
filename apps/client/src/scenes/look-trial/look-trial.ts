@@ -424,6 +424,8 @@ export class LookTrial {
       const r = i < 3 ? 0.55 : i < 5 ? 0.2 : 0.42;
       for (const t of k.at) this.posts.push({ x: t.x, z: t.z, r: r * t.size });
     });
+    // The whole foot of the tower: among its beams the camera sees nothing else.
+    this.posts.push({ ...TOWER, r: 7.5 });
     this.trunks = all;
   }
 

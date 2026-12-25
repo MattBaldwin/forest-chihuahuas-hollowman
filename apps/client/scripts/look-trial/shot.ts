@@ -165,9 +165,15 @@ for (const [x0, y0, x1, y1, ms] of JSON.parse(process.env.TOUCH ?? '[]') as numb
     await touch('touchMove', [[x0! + ((x1! - x0!) * i) / 8, y0! + ((y1! - y0!) * i) / 8]]);
   const until = Date.now() + ms!;
   while (Date.now() < until) {
-    if (process.env.UNTIL_Z && (await playerZ()) < Number(process.env.UNTIL_Z)) break;
+    if (process.env.UNTIL_Z && (await playerZ()) < Number(process.env.UNTIL_Z)) {
+      await blind(false);
+      // Still moving: the picture comes before the finger lifts.
+      if (process.env.FRAMES)
+        await page.screenshot({ path: out.replace('.png', '-f0.png'), timeout: 300_000 });
+      break;
+    }
     await page.waitForTimeout(process.env.UNTIL_Z ? 60 : 400);
-    if (process.env.FRAMES)
+    if (process.env.FRAMES && !process.env.UNTIL_Z)
       await page.screenshot({ path: out.replace('.png', `-f${frame++}.png`), timeout: 300_000 });
   }
   await touch('touchEnd', []);
