@@ -205,15 +205,20 @@
 }
 
 /* The low-health rim: the edges only, dim, so an enemy in the middle is never hidden. */
+/*
+ * Low health's rim: the outer edge only, and faint. It is drawn under the touch controls (their
+ * discs keep their contrast), and at its darkest (the far corners) it takes at most 24% off a
+ * foe standing there, so nothing at the edge is hidden.
+ */
 .lowEdge {
   position: absolute;
   inset: 0;
   pointer-events: none;
   background: radial-gradient(
     ellipse at 50% 50%,
-    transparent 58%,
-    rgb(122 18 18 / 18%) 78%,
-    rgb(122 18 18 / 38%) 100%
+    transparent 66%,
+    rgb(122 18 18 / 12%) 84%,
+    rgb(122 18 18 / 24%) 100%
   );
   animation: edge-breathe 2.6s ease-in-out infinite alternate;
 }

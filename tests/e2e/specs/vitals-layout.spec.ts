@@ -1,0 +1,150 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
+import { acceptContentWarning } from '../support/players';
+
+/**
+ * #337: the vitals card's transient pieces, the "−N" a hit took and "Too tired", must never
+ * land on the chat feed, the XP bar, the game code, the clock or a button, with the real iPhone
+ * insets, upright and sideways. The most crowded top-left there is: a multiplayer game with two
+ * long chat lines, the code just shown, an XP gain, a fresh hit and an exhausted player.
+ */
+
+interface Insets {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+const opened: Page[] = [];
+test.beforeEach(() => resetDiagnostics());
+// eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern before testInfo
+test.afterEach(async ({}, testInfo) => {
+  await dumpDiagnostics(testInfo, { timing: true });
+  await Promise.all(opened.splice(0).map((page) => page.context().close()));
+});
+
+async function open(browser: Browser, width: number, height: number, insets: Insets) {
+  const context = await browser.newContext({
+    viewport: { width, height },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  opened.push(page);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets });
+  await page.goto('/?spar=1');
+  await page.evaluate(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (meta) meta.content = `${meta.content}, viewport-fit=cover`;
+  });
+  await acceptContentWarning(page);
+  await page.getByTestId('menu-single-player').tap();
+  await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('vitals')).toBeAttached({ timeout: 60_000 });
+  return page;
+}
+
+/** Crowds the top left: a multiplayer game, its code, two long chat lines, an XP gain, a hit, tired. */
+async function crowd(page: Page) {
+  await page.evaluate(() => {
+    interface Store {
+      getState(): Record<string, unknown>;
+      setState(p: object): void;
+    }
+    const h = (window as unknown as { __FCH__: { game: Store; comms: Store } }).__FCH__;
+    const now = performance.now();
+    const long =
+      'Over here by the old stump, there is a whole pile of sticks and something shiny under it';
+    h.comms.setState({
+      messages: [
+        { messageId: 1, playerId: 'b', displayName: 'Bramble', text: long, receivedAt: now },
+        { messageId: 2, playerId: 'c', displayName: 'Cedarwood', text: long, receivedAt: now },
+      ],
+    });
+    h.game.setState({
+      mode: 'MULTIPLAYER',
+      gameCode: 'HKM234',
+      exhausted: true,
+      lastXpGain: { seq: 9, source: 'KILL', gained: 25, multiplier: 1, levelsGained: 0, level: 2 },
+      lastHit: { seq: 99, amount: 23, health: null, blocked: false, at: now, source: null },
+    });
+  });
+}
+
+const BOXES = [
+  'chat-line',
+  'xp-bar',
+  'xp-gain',
+  'game-code',
+  'phase-clock',
+  'open-inventory',
+  'menu',
+  'open-chat',
+  'open-ping',
+  'touch-stick',
+];
+/** Every touch button (`touch-attack`, `touch-jump`, …), not the full-screen controls layer. */
+const TOUCH_BUTTONS = '[data-testid^="touch-"]:not([data-testid="touch-controls"])';
+
+for (const [orientation, width, height, insets] of [
+  ['upright', 390, 844, { top: 47, bottom: 34, left: 0, right: 0 }],
+  ['sideways', 844, 390, { top: 0, bottom: 21, left: 47, right: 47 }],
+] as const) {
+  test(`"−N" and "Too tired" clear the chat, XP, code, clock and buttons ${orientation} (#337)`, async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000);
+    const page = await open(browser, width, height, insets);
+    await crowd(page);
+    await expect(page.getByTestId('health-lost')).toBeVisible();
+    await expect(page.getByTestId('too-tired')).toBeVisible();
+    await expect(page.getByTestId('chat-line').first()).toBeVisible();
+    const found = await page.evaluate(
+      ([ids, TOUCH]) => {
+        const box = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height };
+        };
+        const visible = (el: Element) => {
+          const s = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          return (
+            s.visibility !== 'hidden' && Number(s.opacity) > 0.05 && r.width > 0 && r.height > 0
+          );
+        };
+        const mine = ['health-lost', 'too-tired'].map((id) => ({
+          id,
+          ...box(document.querySelector(`[data-testid="${id}"]`)!),
+        }));
+        const others = ids.flatMap((id) =>
+          Array.from(document.querySelectorAll(`[data-testid="${id}"]`))
+            .filter(visible)
+            .map((el, i) => ({ id: `${id}#${i}`, ...box(el) })),
+        );
+        const buttons = Array.from(document.querySelectorAll(TOUCH))
+          .filter(visible)
+          .map((el) => ({ id: el.getAttribute('data-testid')!, ...box(el) }));
+        return { mine, others: [...others, ...buttons] };
+      },
+      [BOXES, TOUCH_BUTTONS] as const,
+    );
+    note(JSON.stringify(found));
+    const hit = (
+      a: { x: number; y: number; w: number; h: number },
+      b: { x: number; y: number; w: number; h: number },
+    ) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const clashes: string[] = [];
+    for (const m of found.mine) {
+      // Inside the safe area, with the HUD's gap.
+      expect(m.x, `${m.id} left`).toBeGreaterThanOrEqual(insets.left);
+      expect(m.y, `${m.id} top`).toBeGreaterThanOrEqual(insets.top);
+      expect(m.x + m.w, `${m.id} right`).toBeLessThanOrEqual(width - insets.right);
+      for (const o of found.others) if (hit(m, o)) clashes.push(`${m.id} × ${o.id}`);
+    }
+    expect(clashes).toEqual([]);
+    // The chat feed really was there to collide with.
+    expect(found.others.some((o) => o.id.startsWith('chat-line'))).toBe(true);
+  });
+}

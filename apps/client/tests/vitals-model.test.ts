@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { gameStore, publishEvents, resetGameState, type HitView } from '../src/state/game-store';
 import {
@@ -192,5 +194,26 @@ describe('the store keeps the newest hit and tiredness (#337)', () => {
       { type: 'EXHAUSTION_CHANGED', tick: 9, entityId: 1, exhausted: false, audience: 'me' },
     ]);
     expect(gameStore.getState().exhausted).toBe(false);
+  });
+});
+
+describe('low-health rim (#337 review)', () => {
+  const read = (path: string) =>
+    readFileSync(fileURLToPath(new URL(`../src/${path}`, import.meta.url)), 'utf8');
+
+  it('darkens the very edge by at most 24%, and leaves the middle two thirds clear', () => {
+    const css = read('ui/screens/vitals/VitalsHud.module.css');
+    const rule = css.slice(css.indexOf('.lowEdge {'), css.indexOf('}', css.indexOf('.lowEdge {')));
+    const alphas = [...rule.matchAll(/\/ (\d+)%\)/g)].map((m) => Number(m[1]));
+    expect(alphas.length).toBeGreaterThan(0);
+    expect(Math.max(...alphas)).toBeLessThanOrEqual(24);
+    const clear = /transparent (\d+)%/.exec(rule);
+    expect(Number(clear?.[1])).toBeGreaterThanOrEqual(66);
+  });
+
+  it('is drawn under the touch controls, so the buttons keep their contrast', () => {
+    const hud = read('ui/screens/GameHud.tsx');
+    expect(hud.indexOf('<LowHealthEdge')).toBeGreaterThan(-1);
+    expect(hud.indexOf('<LowHealthEdge')).toBeLessThan(hud.indexOf('<TouchControls'));
   });
 });
