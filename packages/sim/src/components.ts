@@ -71,6 +71,9 @@ const look = () => ({
 const observable = () => ({
   range: [] as number[],
   height: [] as number[],
+  /** Half its width, and its head above its centre, metres (#48: lines of sight to them). */
+  radius: [] as number[],
+  top: [] as number[],
   observedBy: [] as Set<number>[],
 });
 

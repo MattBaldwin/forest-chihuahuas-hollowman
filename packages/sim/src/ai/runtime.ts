@@ -289,7 +289,6 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return out.sort((a, b) => a.eid - b.eid);
   }
 
-  /** Players' eyes and facing (the stalker rule), gathered once a tick. */
   /** Sprinting players make noise every tick they sprint. */
   function sprintNoises(tick: number): void {
     for (const eid of query(world, [c.Player, c.Mover, Transform])) {
@@ -716,6 +715,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         deps.observation.watch(eid, {
           range: config.playerViewRange,
           height: def.body.height * CHEST_HEIGHT,
+          radius: def.body.radius,
+          top: def.body.height * (1 - CHEST_HEIGHT),
         });
       }
       enter(b, 'IDLE');

@@ -459,11 +459,14 @@ export interface Sim {
    * `observedBy` lists the players observing it. `range` caps how far it is seen (metres; the
    * observation range if absent), `height` is its centre above its origin (metres).
    */
-  observe(entityId: EntityId, o: { range?: number; height: number }): void;
+  observe(
+    entityId: EntityId,
+    o: { range?: number; height: number; radius?: number; top?: number },
+  ): void;
   /** The players (ids, sorted) observing an entity as of this tick; empty if none or untracked. */
   observedBy(entityId: EntityId): string[];
-  /** Observation cost this tick: viewer–entity pairs tested after the grid cull (#45). */
-  observationCost(): { pairs: number };
+  /** Observation cost this tick: viewer–entity pairs after the grid cull, and rays cast (#45, #48). */
+  observationCost(): { pairs: number; rays: number };
   /** The AI's work in the last tick, and how much nav grid it has built (cost reports). */
   aiCost(): AiCounters & { enemies: number; navChunks: number };
   /** Free the physics world. The sim must not be used afterwards. */
@@ -1294,7 +1297,7 @@ export function createSim(options: SimOptions): Sim {
         .map((p) => c.Player.playerId[p])
         .filter((id): id is string => id !== undefined)
         .sort(),
-    observationCost: () => ({ pairs: observation.counters.pairs }),
+    observationCost: () => ({ ...observation.counters }),
 
     aiCost: () => ({
       ...ai.counters,
