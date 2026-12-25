@@ -4,6 +4,7 @@ import {
   RARITIES,
   ZoneType,
   type ContentRegistry,
+  type LootEntry,
   type LootTableDef,
   type Rarity,
 } from '@fch/content';
@@ -27,10 +28,18 @@ export interface LootContext {
   mark: number;
 }
 
+/** An item a roll gave: `guaranteed` when a table's `guaranteed` line gave it (those never rot). */
+export interface LootDrop extends ItemCount {
+  guaranteed?: true;
+}
+
 /** Rolls loot tables against the game content. */
 export interface LootRoller {
-  /** One roll of `tableId` (its guaranteed drops and weighted picks), same items merged. */
-  roll(tableId: string, ctx: LootContext, rng: Rng): ItemCount[];
+  /**
+   * One roll of `tableId` (its guaranteed drops and weighted picks). The same item is merged,
+   * guaranteed and picked units apart.
+   */
+  roll(tableId: string, ctx: LootContext, rng: Rng): LootDrop[];
   /** The weight factor `rarity` gets in `ctx` (1 at the ring's own tier). */
   rarityFactor(rarity: Rarity, ctx: LootContext): number;
 }
@@ -68,29 +77,45 @@ export function createLootRoller(
   }
 
   function rollInto(
-    out: Map<string, number>,
+    out: Map<string, LootDrop>,
     def: LootTableDef,
     ctx: LootContext,
     rng: Rng,
     depth: number,
   ): void {
-    const add = (item: string, n: number) => {
-      if (n > 0) out.set(item, (out.get(item) ?? 0) + n);
+    const add = (itemId: string, n: number, guaranteed: boolean) => {
+      if (n <= 0) return;
+      const key = guaranteed ? `${itemId}|g` : itemId;
+      const had = out.get(key);
+      if (had) had.count += n;
+      else out.set(key, guaranteed ? { itemId, count: n, guaranteed: true } : { itemId, count: n });
     };
-    for (const g of def.guaranteed) add(g.item, rng.int(g.count[0], g.count[1]));
+    for (const g of def.guaranteed) add(g.item, rng.int(g.count[0], g.count[1]), true);
     const open = def.entries.flatMap((e) => {
       if (ctx.ring < e.minRing) return [];
-      const weight = e.item ? e.weight * factor(rarityOf(e.item), ctx) : e.weight;
+      const weight = e.kind === 'ITEM' ? e.weight * factor(rarityOf(e.item), ctx) : e.weight;
       return weight > 0 ? [{ value: e, weight }] : [];
     });
     if (open.length === 0) return;
     const rolls = rng.int(def.rolls[0], def.rolls[1]);
     for (let i = 0; i < rolls; i++) {
-      const e = rng.weighted(open);
-      if (e.item) add(e.item, rng.int(e.count[0], e.count[1]));
-      else if (e.table && depth < MAX_DEPTH) {
-        const nested = content.get(LootTableType, e.table);
-        if (nested) rollInto(out, nested, ctx, rng, depth + 1);
+      const e: LootEntry = rng.weighted(open);
+      switch (e.kind) {
+        case 'ITEM':
+          add(e.item, rng.int(e.count[0], e.count[1]), false);
+          break;
+        case 'TABLE': {
+          const nested = depth < MAX_DEPTH ? content.get(LootTableType, e.table) : undefined;
+          if (nested) rollInto(out, nested, ctx, rng, depth + 1);
+          break;
+        }
+        case 'NOTHING':
+          break;
+        default: {
+          // A new kind of entry (content's LootEntry union) must be handled above.
+          const unhandled: never = e;
+          throw new Error(`Unhandled loot entry ${JSON.stringify(unhandled)}`);
+        }
       }
     }
   }
@@ -99,9 +124,9 @@ export function createLootRoller(
     roll(tableId, ctx, rng) {
       const def = content.get(LootTableType, tableId);
       if (!def) return [];
-      const out = new Map<string, number>();
+      const out = new Map<string, LootDrop>();
       rollInto(out, def, ctx, rng, 0);
-      return [...out].map(([itemId, count]) => ({ itemId, count }));
+      return [...out.values()];
     },
     rarityFactor: (rarity, ctx) => factor(RARITIES.indexOf(rarity), ctx),
   };

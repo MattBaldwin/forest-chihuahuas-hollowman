@@ -108,6 +108,10 @@ export {
   checkLootTables,
   GuaranteedDrop,
   LootEntry,
+  ItemEntry,
+  TableEntry,
+  NothingEntry,
+  type LootEntryKind,
   type LootTableDef,
 } from './types/loot-table';
 export {

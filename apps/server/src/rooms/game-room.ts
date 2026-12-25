@@ -202,6 +202,8 @@ export class GameRoom extends Room {
       const staticPhysics = await runInSlices(buildStaticPhysics(world));
       this.sim = createSim({
         seed,
+        // Each game's own loot (#37); the room keeps it as `sim.lootSeed`.
+        lootSeed: newRoomSeed(),
         mode: 'MULTIPLAYER',
         world,
         staticPhysics,

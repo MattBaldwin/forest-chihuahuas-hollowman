@@ -14,34 +14,46 @@ export const GuaranteedDrop = z.object({
 });
 export type GuaranteedDrop = z.infer<typeof GuaranteedDrop>;
 
-/**
- * One weighted line of a loot table. Exactly one of:
- * - `item`: that many of an item. The sim scales its weight by the item's rarity for where and
- *   when it is rolled (rarer deeper in, and at night outside firelight).
- * - `table`: roll another loot table once (its guaranteed drops and its own picks).
- * - `nothing`: an empty pick, so a table can come up short.
- * `minRing` keeps a line out of rings nearer the camp.
- */
-export const LootEntry = z
-  .object({
-    item: ref('item').optional(),
-    table: ref('loot-table').optional(),
-    nothing: z.literal(true).optional(),
-    count: CountRange.default([1, 1]),
-    weight: z.number().positive(),
-    minRing: z.number().int().min(1).default(1),
-  })
-  .refine((e) => [e.item, e.table, e.nothing].filter((v) => v !== undefined).length === 1, {
-    message: 'A loot entry is exactly one of `item`, `table` or `nothing`',
-  });
-export type LootEntry = z.infer<typeof LootEntry>;
+/** What every line of a loot table has: its weight among the picks, and the nearest ring it can
+ * come up in (it stays out of rings nearer the camp). */
+const EntryBase = {
+  weight: z.number().positive(),
+  minRing: z.number().int().min(1).default(1),
+};
 
-type LootTableFields = { id: string; entries: readonly { table?: string | undefined }[] };
+/** That many of an item. The sim scales its weight by the item's rarity for where and when it is
+ * rolled (rarer deeper in, and at night outside firelight). */
+export const ItemEntry = z.object({
+  kind: z.literal('ITEM'),
+  item: ref('item'),
+  count: CountRange.default([1, 1]),
+  ...EntryBase,
+});
+/** Roll another loot table once: its guaranteed drops and its own picks. */
+export const TableEntry = z.object({
+  kind: z.literal('TABLE'),
+  table: ref('loot-table'),
+  ...EntryBase,
+});
+/** An empty pick, so a table can come up short. */
+export const NothingEntry = z.object({ kind: z.literal('NOTHING'), ...EntryBase });
+
+/**
+ * One weighted line of a loot table, told apart by `kind`. New kinds (a recipe note for crafting,
+ * #307) are added here as another member; the sim's roller switches on `kind` exhaustively, so the
+ * type checker points at the one place that has to learn the new kind.
+ */
+export const LootEntry = z.discriminatedUnion('kind', [ItemEntry, TableEntry, NothingEntry]);
+export type LootEntry = z.infer<typeof LootEntry>;
+/** The kinds of loot entry there are. */
+export type LootEntryKind = LootEntry['kind'];
+
+type LootTableFields = { id: string; entries: readonly LootEntry[] };
 
 /** Nested tables must not loop back on themselves (a table can never be rolled forever). */
 export function checkLootTables(defs: readonly LootTableFields[]): RuleViolation[] {
   const children = new Map(
-    defs.map((d) => [d.id, d.entries.flatMap((e) => (e.table ? [e.table] : []))]),
+    defs.map((d) => [d.id, d.entries.flatMap((e) => (e.kind === 'TABLE' ? [e.table] : []))]),
   );
   const out: RuleViolation[] = [];
   for (const def of defs) {

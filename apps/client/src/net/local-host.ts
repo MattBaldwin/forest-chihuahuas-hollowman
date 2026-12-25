@@ -32,8 +32,19 @@ import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
 import { SPAR_FACTION, SPAR_TEEN_ID, sparButtons, sparSpawns, type SparRole } from './sparring';
 
+/** A fresh loot seed for a new game: 64 bits of entropy as hex (like the server's room seeds). */
+export function newLootSeed(): string {
+  const words = crypto.getRandomValues(new Uint32Array(2));
+  return [...words].map((w) => w.toString(16).padStart(8, '0')).join('');
+}
+
 export interface LocalGameOptions {
   seed: string;
+  /**
+   * This game's loot seed (#37). The single-player world is fixed, so a new one per game keeps
+   * each playthrough's loot different. Made fresh when left out; tests pin it.
+   */
+  lootSeed?: string;
   displayName: string;
   appearance?: Appearance;
   /**
@@ -161,6 +172,7 @@ export class LocalGameHost {
       ...(this.profiler ? { profiler: this.profiler } : {}),
       ...(start ? { start } : {}),
       seed: this.options.seed,
+      lootSeed: this.options.lootSeed ?? newLootSeed(),
       mode: 'SINGLE_PLAYER',
       ...(world ? { world } : {}),
       ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),

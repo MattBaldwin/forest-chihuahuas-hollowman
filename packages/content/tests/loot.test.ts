@@ -31,28 +31,47 @@ describe('loot-table content', () => {
     expect(checkLootTables(tables)).toEqual([]);
     for (const t of tables)
       expect(
-        t.entries.some((e) => !e.nothing),
+        t.entries.some((e) => e.kind !== 'NOTHING'),
         t.id,
       ).toBe(true);
   });
 
-  it('takes exactly one of item, table or nothing per entry', () => {
-    const both = { id: 'loot-table.t', entries: [{ item: 'item.wood', nothing: true, weight: 1 }] };
-    expect(issuesFor([both]).join('\n')).toMatch(/exactly one/);
-    const none = { id: 'loot-table.t', entries: [{ weight: 1 }] };
-    expect(issuesFor([none]).join('\n')).toMatch(/exactly one/);
-    const ok = { id: 'loot-table.t', entries: [{ item: 'item.wood', count: [1, 3], weight: 2 }] };
+  it('tells entries apart by kind, each with its own fields', () => {
+    const ok = {
+      id: 'loot-table.t',
+      entries: [
+        { kind: 'ITEM', item: 'item.wood', count: [1, 3], weight: 2 },
+        { kind: 'NOTHING', weight: 1 },
+      ],
+    };
     expect(issuesFor([ok])).toEqual([]);
+    // No kind, an unknown kind, or an item entry without its item: all refused.
+    for (const entry of [
+      { item: 'item.wood', weight: 1 },
+      { kind: 'RECIPE', weight: 1 },
+      { kind: 'ITEM', weight: 1 },
+    ]) {
+      expect(
+        issuesFor([{ id: 'loot-table.t', entries: [entry] }]),
+        JSON.stringify(entry),
+      ).not.toEqual([]);
+    }
   });
 
   it('refuses nested tables that loop', () => {
-    const a = { id: 'loot-table.a', entries: [{ table: 'loot-table.b', weight: 1 }] };
-    const b = { id: 'loot-table.b', entries: [{ table: 'loot-table.a', weight: 1 }] };
+    const a = {
+      id: 'loot-table.a',
+      entries: [{ kind: 'TABLE', table: 'loot-table.b', weight: 1 }],
+    };
+    const b = {
+      id: 'loot-table.b',
+      entries: [{ kind: 'TABLE', table: 'loot-table.a', weight: 1 }],
+    };
     expect(issuesFor([a, b]).join('\n')).toMatch(/loop back/);
   });
 
   it('refuses entries for items that do not exist', () => {
-    const bad = { id: 'loot-table.t', entries: [{ item: 'item.nope', weight: 1 }] };
+    const bad = { id: 'loot-table.t', entries: [{ kind: 'ITEM', item: 'item.nope', weight: 1 }] };
     expect(issuesFor([bad]).join('\n')).toMatch(/Dangling/);
   });
 });

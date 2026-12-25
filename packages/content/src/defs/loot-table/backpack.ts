@@ -6,8 +6,8 @@ export default LootTableType.define({
   guaranteed: [{ item: 'item.cloth', count: [1, 2] }],
   rolls: [1, 2],
   entries: [
-    { table: 'loot-table.camp-supplies', weight: 4 },
-    { table: 'loot-table.gear', weight: 3 },
-    { nothing: true, weight: 2 },
+    { kind: 'TABLE', table: 'loot-table.camp-supplies', weight: 4 },
+    { kind: 'TABLE', table: 'loot-table.gear', weight: 3 },
+    { kind: 'NOTHING', weight: 2 },
   ],
 });

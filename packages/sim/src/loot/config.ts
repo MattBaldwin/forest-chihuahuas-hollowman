@@ -1,3 +1,5 @@
+import type { Rarity } from '@fch/content';
+
 /**
  * Loot tuning (#37). Rules live in `roll.ts` and `loot.ts`; these are the numbers. Agent's
  * choice, recorded on the issue.
@@ -17,8 +19,14 @@ export interface LootConfig {
   nightDark: number;
   /** Extra weight factor per point of Mark for rarities above NORMAL; 0 until Mark exists (#51). */
   perMark: number;
-  /** Seconds loot lies on the ground before it rots away. Player drops never despawn. */
+  /**
+   * Seconds loot lies on the ground before it rots away. Only common loot rots: items of
+   * `keepFrom` or rarer, and anything a table's `guaranteed` line gave, stay. Rotting is per drop
+   * and opt-in, so player drops and the death pack (#42) never rot.
+   */
   despawnSeconds: number;
+  /** The rarest loot that still rots is one step below this. */
+  keepFrom: Rarity;
   /** How far from a container or a body the finds land, metres. */
   scatter: { min: number; max: number };
 }
@@ -29,5 +37,6 @@ export const DEFAULT_LOOT: LootConfig = {
   nightDark: 1.5,
   perMark: 0,
   despawnSeconds: 300,
+  keepFrom: 'RARE',
   scatter: { min: 0.55, max: 0.95 },
 };

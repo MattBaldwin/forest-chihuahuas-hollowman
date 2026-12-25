@@ -24,6 +24,12 @@ interface GameHandles {
   };
 }
 
+/** Shader programs compiled so far (the Low preset's budget is 40). */
+const programs = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { __FCH_SHADERS__: { programs(): number } }).__FCH_SHADERS__.programs(),
+  );
+
 /** Units in the pack, as the authority last reported. */
 const packUnits = (page: Page) =>
   page.evaluate(() => {
@@ -37,11 +43,16 @@ test('single player: search a backpack, then pick up what spilled out', async ({
   });
   await page.goto('/?kit=1&spawn=container.backpack');
   await acceptContentWarning(page);
+  // Warm the shaders as a phone does (software rendering skips it), to check below that items
+  // landing later compile nothing.
+  await page.evaluate(() => Object.assign(window, { __FCH_FORCE_WARMUP__: true }));
   await page.getByTestId('menu-single-player').click();
   await expect(page.getByTestId('game-hud')).toBeVisible();
   const prompt = page.getByTestId('interact-prompt');
   await expect(prompt).toContainText('Search Backpack');
   note('before the backpack');
+  const loaded = await programs(page);
+  note(`programs after loading: ${loaded}`);
 
   await lockPointer(page);
   await page.keyboard.press('KeyE');
@@ -49,6 +60,9 @@ test('single player: search a backpack, then pick up what spilled out', async ({
   // player's world and loot are seeded, so this pack always gives one there).
   await expect(prompt).toContainText('Pick up', { timeout: 30_000 });
   note('searched');
+  // The finds are drawn as their own item models, loaded now; they compile no shader program.
+  await page.waitForTimeout(5000);
+  expect(await programs(page)).toBe(loaded);
   const before = await packUnits(page);
   await page.keyboard.press('KeyE');
   await expect.poll(() => packUnits(page), { timeout: 30_000 }).toBeGreaterThan(before);

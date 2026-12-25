@@ -1,15 +1,33 @@
-import { ContainerType, ZoneType, type ContainerDef, type ContentRegistry } from '@fch/content';
-import { SERVER_TICK_HZ, type ItemCount, type Phase, type SimEvent } from '@fch/protocol';
+import {
+  ContainerType,
+  ItemType,
+  RARITIES,
+  ZoneType,
+  type ContainerDef,
+  type ContentRegistry,
+} from '@fch/content';
+import {
+  SERVER_TICK_HZ,
+  type InteractionTarget,
+  type ItemCount,
+  type Phase,
+  type SimEvent,
+} from '@fch/protocol';
 import type { Rng } from '@fch/shared';
 import type { Components } from '../components';
 import type { EventBus } from '../events';
 import type { BeginResult, InteractionProvider, TargetPlace } from '../interaction/interaction';
 import type { InventoryActions } from '../inventory/actions';
 import type { LootConfig } from './config';
-import { createLootRoller, type LootContext, type LootRoller } from './roll';
+import { createLootRoller, type LootContext, type LootDrop, type LootRoller } from './roll';
 import type { ContainerSite } from './sites';
 
 export { containerSites, type ContainerSite } from './sites';
+
+/** Half the arc a container's finds spread over, toward its searcher, radians (75°). */
+const SPILL_ARC = (75 * Math.PI) / 180;
+/** Random turn of each find within the arc, radians. */
+const SPILL_JITTER = (20 * Math.PI) / 180;
 
 export interface LootDeps {
   readonly c: Components;
@@ -30,6 +48,8 @@ export interface LootDeps {
   readonly groundAt: (x: number, z: number) => number;
   /** The player id that owns `eid` (search events are private to them). */
   readonly owner: (eid: number) => string | undefined;
+  /** What `eid` is channelling now, if anything (one searcher per container). */
+  readonly channelTarget: (eid: number) => InteractionTarget | undefined;
 }
 
 /** A container's state, for tests, tools and adapters. */
@@ -71,6 +91,19 @@ export function createLoot(deps: LootDeps): Loot {
   /** Fighters defeated this tick that may drop loot (handled in `update`, not in the handler). */
   const fallen: number[] = [];
   const despawnTicks = Math.max(1, Math.round(config.despawnSeconds * SERVER_TICK_HZ));
+  const keepFrom = RARITIES.indexOf(config.keepFrom);
+  /** Who is searching each container now (another searcher is refused while they are). */
+  const searchers = new Map<number, number>();
+  /** Whether a drop rots away: common loot only (see `LootConfig.keepFrom`). */
+  const rots = (d: LootDrop): boolean =>
+    !d.guaranteed &&
+    RARITIES.indexOf(deps.content.get(ItemType, d.itemId)?.rarity ?? 'NORMAL') < keepFrom;
+  /** The drops as the events carry them: one count per item. */
+  const counts = (drops: readonly LootDrop[]): ItemCount[] => {
+    const out = new Map<string, number>();
+    for (const d of drops) out.set(d.itemId, (out.get(d.itemId) ?? 0) + d.count);
+    return [...out].map(([itemId, count]) => ({ itemId, count }));
+  };
   let dropCount = 0;
 
   events.on('ENTITY_DEFEATED', (e) => {
@@ -92,18 +125,33 @@ export function createLoot(deps: LootDeps): Loot {
     };
   }
 
-  /** Lay `items` on the ground in a ring around `p`, each stack rotting away later. */
-  function spill(p: { x: number; y: number; z: number }, items: ItemCount[], rng: Rng): void {
-    const until = deps.tick() + despawnTicks;
+  /**
+   * Lay `items` on the ground around `p`; common ones rot away later. With `toward` (an angle, as
+   * `atan2(dx, dz)`), they spread over an arc on that side (a searcher sees them land between
+   * them and the container, not behind it); without, all the way round (a body).
+   */
+  function spill(
+    p: { x: number; y: number; z: number },
+    items: LootDrop[],
+    rng: Rng,
+    toward?: number,
+  ): void {
     const start = rng.next() * Math.PI * 2;
-    items.forEach(({ itemId, count }, i) => {
-      const a = start + (i * Math.PI * 2) / Math.max(3, items.length);
+    items.forEach((drop, i) => {
+      const { itemId, count } = drop;
+      const until = rots(drop) ? deps.tick() + despawnTicks : undefined;
+      const a =
+        toward === undefined
+          ? start + (i * Math.PI * 2) / Math.max(3, items.length)
+          : toward +
+            SPILL_ARC * (((i + 0.5) / items.length) * 2 - 1) +
+            (rng.next() - 0.5) * SPILL_JITTER;
       const d = config.scatter.min + rng.next() * (config.scatter.max - config.scatter.min);
       const x = p.x + Math.sin(a) * d;
       const z = p.z + Math.cos(a) * d;
       const yaw = rng.next() * Math.PI * 2;
       const eid = inventory.spawnAt({ x, y: deps.groundAt(x, z), z, yaw }, itemId, count, until);
-      rotting.set(eid, until);
+      if (until !== undefined) rotting.set(eid, until);
     });
   }
 
@@ -111,7 +159,7 @@ export function createLoot(deps: LootDeps): Loot {
     const stream = rng ?? deps.rng.fork(`drop:${deps.tick()}:${dropCount++}`);
     const items = roller.roll(tableId, contextAt(p), stream);
     spill(p, items, stream);
-    return items;
+    return counts(items);
   }
 
   const provider: InteractionProvider = {
@@ -123,10 +171,16 @@ export function createLoot(deps: LootDeps): Loot {
       return { x: s.x, y: s.y, z: s.z, radius: 0.35 };
     },
 
-    begin(_eid, id): BeginResult {
+    begin(eid, id): BeginResult {
       const def = defs[id];
       if (!def) return { ok: false, reason: 'NO_TARGET' };
       if (searched[id]) return { ok: false, reason: 'DEPLETED' };
+      const other = searchers.get(id);
+      if (other !== undefined && other !== eid) {
+        const on = deps.channelTarget(other);
+        if (on?.kind === 'CONTAINER' && on.id === id) return { ok: false, reason: 'IN_USE' };
+      }
+      searchers.set(id, eid);
       return { ok: true, seconds: def.searchSeconds };
     },
 
@@ -140,15 +194,26 @@ export function createLoot(deps: LootDeps): Loot {
       // Seeded by its place, so a world's containers hold the same whoever opens them, and when.
       const rng = deps.rng.fork(`container:${s.poi}:${s.part}`);
       const ctx = contextAt(s);
-      const merged = new Map<string, number>();
+      // Rolled only now, on the authority: no client learns what is inside before the search.
+      const merged = new Map<string, LootDrop>();
       for (let r = 0; r < s.rolls; r++) {
-        for (const { itemId, count } of roller.roll(def.table, ctx, rng)) {
-          merged.set(itemId, (merged.get(itemId) ?? 0) + count);
+        for (const d of roller.roll(def.table, ctx, rng)) {
+          const key = d.guaranteed ? `${d.itemId}|g` : d.itemId;
+          const had = merged.get(key);
+          if (had) had.count += d.count;
+          else merged.set(key, { ...d });
         }
       }
-      const items = [...merged].map(([itemId, count]) => ({ itemId, count }));
+      const drops = [...merged.values()];
+      const items = counts(drops);
       searched[id] = 1;
-      spill(s, items, rng);
+      searchers.delete(id);
+      // Toward whoever searched, so the finds land in their view.
+      const toward = Math.atan2(
+        (c.Transform.x[eid] ?? s.x) - s.x,
+        (c.Transform.z[eid] ?? s.z) - s.z,
+      );
+      spill(s, drops, rng, toward);
       const owner = deps.owner(eid);
       events.emit({
         type: 'CONTAINER_SEARCHED',

@@ -475,6 +475,7 @@ export function createGameScene({
         containers,
         content,
         materials: vegetation.materials,
+        assets,
         session,
         shadows: quality.shadows,
       });
@@ -661,7 +662,12 @@ export function createGameScene({
             // so the warm-up is raced against the context not coming back (#177).
             const guard = gpu;
             const warming = warmShaders(renderer.three, scene, camera.camera, {
-              extras: [...standIns.map((v) => v.root), ...(fxWarm?.objects ?? [])],
+              extras: [
+                ...standIns.map((v) => v.root),
+                ...(fxWarm?.objects ?? []),
+                // Items that land later (drops, finds): their program now, not mid-play (#37).
+                ...(gathering ? [gathering.items.warmUpObject()] : []),
+              ],
               // Not after the load gave up: the scene is unloaded by then.
               renderFrame: () => {
                 if (!guard?.failed) look.render(0);

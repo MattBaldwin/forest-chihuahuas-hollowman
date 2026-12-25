@@ -91,6 +91,13 @@ import {
 
 export interface SimOptions {
   seed: Seed;
+  /**
+   * This game's loot seed (#37): what containers and drops hold. The world seed fixes the world;
+   * this one makes each new game's loot differ even in the same world (single player's world is
+   * fixed). The host creates one per game and keeps it with the game (`sim.lootSeed`, for saves).
+   * Defaults to `seed` (tests, tools).
+   */
+  lootSeed?: Seed;
   mode: GameMode;
   /** Override the system list (tests). Defaults to every registered system. */
   systems?: readonly SystemDef[];
@@ -282,6 +289,8 @@ export interface CombatantControl {
 
 export interface Sim {
   readonly seed: Seed;
+  /** This game's loot seed (`SimOptions.lootSeed`, else `seed`). A save keeps it. */
+  readonly lootSeed: Seed;
   readonly mode: GameMode;
   /** Number of fixed ticks simulated so far. */
   readonly tick: number;
@@ -638,7 +647,9 @@ export function createSim(options: SimOptions): Sim {
     groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
   });
   interactions.register(stash.provider);
-  const lootRng = rootRng.fork('loot');
+  const lootSeed = options.lootSeed ?? options.seed;
+  // Its own root: loot depends on the game's loot seed, never on the world or other systems.
+  const lootRng = createRng(lootSeed).fork('loot');
   const loot = createLoot({
     c,
     events,
@@ -654,6 +665,7 @@ export function createSim(options: SimOptions): Sim {
     ringAt: (x, z) => terrain?.ringAt(x, z) ?? 1,
     groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
     owner: (eid) => c.Player.playerId[eid],
+    channelTarget: (eid) => interactions.channelOf(eid)?.target,
   });
   interactions.register(loot.provider);
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
@@ -816,6 +828,7 @@ export function createSim(options: SimOptions): Sim {
 
   const sim: Sim = {
     seed: options.seed,
+    lootSeed,
     mode: options.mode,
     events,
     physics,

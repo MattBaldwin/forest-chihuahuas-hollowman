@@ -22,19 +22,35 @@ function testContent(): ContentRegistry {
       LootTableType.define({
         id: 'loot-table.test-box',
         guaranteed: [{ item: 'item.wood', count: [3, 3] }],
-        entries: [{ table: 'loot-table.test-inner', weight: 1 }],
+        entries: [{ kind: 'TABLE', table: 'loot-table.test-inner', weight: 1 }],
       }),
       LootTableType.define({
         id: 'loot-table.test-inner',
         entries: [
-          { item: 'item.stone', count: [2, 2], weight: 1 },
-          { item: 'item.bone', weight: 1000, minRing: 3 },
+          { kind: 'ITEM', item: 'item.stone', count: [2, 2], weight: 1 },
+          { kind: 'ITEM', item: 'item.bone', weight: 1000, minRing: 3 },
         ],
       }),
       LootTableType.define({
         id: 'loot-table.test-nothing',
         rolls: [5, 5],
-        entries: [{ nothing: true, weight: 1 }],
+        entries: [{ kind: 'NOTHING', weight: 1 }],
+      }),
+      ItemType.define({
+        id: 'item.test-relic',
+        name: 'Test relic',
+        description: 'Rare, for tests.',
+        rarity: 'RARE',
+        category: 'RESOURCE',
+        stackSize: 1,
+        weight: 0.1,
+        usableBy: 'PLAYER',
+        asset: 'models/items/bone',
+        icon: { paths: ['M0 0L1 1Z'] },
+      }),
+      LootTableType.define({
+        id: 'loot-table.test-relic',
+        entries: [{ kind: 'ITEM', item: 'item.test-relic', weight: 1 }],
       }),
       ContainerType.define({
         id: 'container.test-box',
@@ -66,7 +82,7 @@ describe('rolling loot tables', () => {
   it('gives guaranteed drops, rolls nested tables, and keeps lines out below their ring', () => {
     const near = roller.roll('loot-table.test-box', ctx({ ring: 1 }), createRng('a'));
     expect(near).toEqual([
-      { itemId: 'item.wood', count: 3 },
+      { itemId: 'item.wood', count: 3, guaranteed: true },
       { itemId: 'item.stone', count: 2 },
     ]);
     const far = roller.roll('loot-table.test-box', ctx({ ring: 3 }), createRng('a'));
@@ -230,10 +246,14 @@ describe('containers in the world', () => {
       ['item.wood', 3],
       ['item.stone', 2],
     ]);
+    const me = sim.getPlayerMotion('p1')!;
     for (const i of spilled) {
       const d = Math.hypot(i.x - 2, i.z + 1.5);
       expect(d).toBeGreaterThanOrEqual(DEFAULT_LOOT.scatter.min - 1e-6);
       expect(d).toBeLessThanOrEqual(DEFAULT_LOOT.scatter.max + 1e-6);
+      // On the searcher's side of the container, where they can see them land.
+      const toMe = { x: me.x - 2, z: me.z + 1.5 };
+      expect((i.x - 2) * toMe.x + (i.z + 1.5) * toMe.z).toBeGreaterThan(0);
     }
     expect(sim.getContainer(0)).toEqual({
       container: 'container.test-box',
@@ -263,7 +283,7 @@ describe('containers in the world', () => {
     expect(strip(b.items())).toEqual(strip(a.items()));
   });
 
-  it('lets loot rot away if nobody picks it up', () => {
+  it('lets common loot rot away if nobody picks it up, but never a guaranteed drop', () => {
     const { act, ticks, items } = setup('rot', 2);
     act({ type: 'BEGIN_INTERACTION', target: { kind: 'CONTAINER', id: 0 } });
     ticks(10);
@@ -271,7 +291,109 @@ describe('containers in the world', () => {
     ticks(39);
     expect(items()).toHaveLength(2);
     ticks(2);
+    // The stone (a weighted pick) rotted; the wood came from the table's `guaranteed` line.
+    expect(items().map((i) => i.itemId)).toEqual(['item.wood']);
+    ticks(400);
+    expect(items().map((i) => i.itemId)).toEqual(['item.wood']);
+  });
+
+  it('never rots rare loot', () => {
+    const { sim, ticks, items } = setup('rare', 1);
+    sim.dropLoot('loot-table.test-relic', { x: 5, y: 0, z: 5 });
+    sim.dropLoot('loot-table.test-nothing', { x: 5, y: 0, z: 5 });
+    ticks(200);
+    expect(items().map((i) => i.itemId)).toEqual(['item.test-relic']);
+  });
+
+  it('tells no client what is inside before the search ends', () => {
+    const { sim, act, ticks, items } = setup();
+    act({ type: 'BEGIN_INTERACTION', target: { kind: 'CONTAINER', id: 0 } });
+    ticks(9); // one tick short of done
+    const before = JSON.stringify([sim.events.drain(), sim.snapshot(), sim.containerSync()]);
+    expect(before).not.toMatch(/item\.(wood|stone)/);
     expect(items()).toEqual([]);
+    ticks(1);
+    expect(ofType(sim.events.drain(), 'CONTAINER_SEARCHED')).toHaveLength(1);
+  });
+
+  /** Two players side by side before the box (multiplayer). */
+  function pair() {
+    const sim = createSim({
+      seed: 'pair',
+      mode: 'MULTIPLAYER',
+      content: CONTENT,
+      containers: [box(0)],
+    });
+    const a = sim.addPlayer('a', { displayName: 'A' });
+    const b = sim.addPlayer('b', { displayName: 'B' });
+    const at = sim.getPlayerMotion('a')!;
+    sim.setPlayerMotion('b', { ...at, x: at.x + 0.3 });
+    sim.events.drain();
+    const begin = (who: string) =>
+      sim.handleIntent(who, { type: 'BEGIN_INTERACTION', target: { kind: 'CONTAINER', id: 0 } });
+    return { sim, a, b, begin };
+  }
+
+  it('lets one player search it at a time: the second is told someone is on it', () => {
+    const { sim, a, begin } = pair();
+    expect(begin('a')).toEqual({ ok: true });
+    expect(begin('b')).toEqual({ ok: false, reason: 'IN_USE' });
+    for (let i = 0; i < 10; i++) sim.tickOnce();
+    const searched = ofType(sim.events.drain(), 'CONTAINER_SEARCHED');
+    expect(searched.map((e) => e.entityId)).toEqual([a]);
+    expect(begin('b')).toEqual({ ok: false, reason: 'DEPLETED' });
+  });
+
+  it('frees the container for the next player when the first one stops', () => {
+    const { sim, b, begin } = pair();
+    expect(begin('a')).toEqual({ ok: true });
+    sim.handleIntent('a', { type: 'CANCEL_INTERACTION' });
+    expect(begin('b')).toEqual({ ok: true });
+    for (let i = 0; i < 10; i++) sim.tickOnce();
+    expect(ofType(sim.events.drain(), 'CONTAINER_SEARCHED').map((e) => e.entityId)).toEqual([b]);
+  });
+
+  it('stops the search when the player walks away, and keeps the loot inside', () => {
+    const { sim, act, ticks, items } = setup();
+    act({ type: 'BEGIN_INTERACTION', target: { kind: 'CONTAINER', id: 0 } });
+    ticks(3);
+    sim.applyInput('p1', {
+      seq: 1,
+      tick: sim.tick + 1,
+      moveX: 1,
+      moveY: 0,
+      yaw: 0,
+      pitch: 0,
+      buttons: 0,
+    });
+    ticks(10);
+    const ended = ofType(sim.events.drain(), 'INTERACTION_ENDED');
+    expect(ended).toEqual([expect.objectContaining({ outcome: 'INTERRUPTED', reason: 'MOVED' })]);
+    expect(items()).toEqual([]);
+    expect(sim.getContainer(0)?.searched).toBe(false);
+  });
+
+  it('stops the search when the player is hit', () => {
+    const { sim, eid, act, ticks, items } = setup();
+    const at = sim.getPlayerMotion('p1')!;
+    const foe = sim.spawnCombatant({
+      faction: 'HOLLOW',
+      position: { x: at.x, y: at.y, z: at.z + 1.2 },
+      yaw: 0,
+      healthMax: 50,
+    });
+    act({ type: 'BEGIN_INTERACTION', target: { kind: 'CONTAINER', id: 0 } });
+    sim.setCombatantControl(foe, { buttons: INPUT_BUTTON.ATTACK_LIGHT, yaw: 0 });
+    ticks(1);
+    sim.setCombatantControl(foe, { buttons: 0, yaw: 0 });
+    ticks(12);
+    const events = sim.events.drain();
+    expect(ofType(events, 'ENTITY_DAMAGED')).toEqual([expect.objectContaining({ entityId: eid })]);
+    expect(ofType(events, 'INTERACTION_ENDED')).toEqual([
+      expect.objectContaining({ outcome: 'INTERRUPTED', reason: 'DAMAGED' }),
+    ]);
+    expect(items()).toEqual([]);
+    expect(sim.getContainer(0)?.searched).toBe(false);
   });
 
   it('never rots what a player dropped', () => {
@@ -342,6 +464,29 @@ describe('enemy drops', () => {
     const events = sim.events.drain();
     expect(ofType(events, 'ENTITY_DEFEATED')).toHaveLength(1);
     expect(ofType(events, 'LOOT_DROPPED')).toEqual([]);
+  });
+
+  it('gives each new game its own loot in the same world: the loot seed, not the world seed', () => {
+    const rolls = (lootSeed?: string) => {
+      const sim = createSim({
+        seed: 'one-world',
+        mode: 'SINGLE_PLAYER',
+        content: CONTENT,
+        ...(lootSeed === undefined ? {} : { lootSeed }),
+      });
+      const c = sim.lootContextAt({ x: 0, y: 0, z: 0 });
+      return {
+        lootSeed: sim.lootSeed,
+        items: Array.from({ length: 12 }, (_, i) =>
+          sim.rollLoot('loot-table.supply-crate', c, `crate-${i}`),
+        ),
+      };
+    };
+    const a = rolls('game-a');
+    expect(a.lootSeed).toBe('game-a'); // kept with the game, for saves
+    expect(rolls('game-a').items).toEqual(a.items); // same game: same loot
+    expect(rolls('game-b').items).not.toEqual(a.items); // new game: different loot
+    expect(rolls().lootSeed).toBe('one-world'); // without one, the world seed
   });
 
   it('rolls any table on demand, reproducibly, for other features (crafting, rewards)', () => {

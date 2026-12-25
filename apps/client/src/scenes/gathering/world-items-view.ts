@@ -1,8 +1,11 @@
+import type { ContentRegistry } from '@fch/content';
 import type { EntityId, EntityState } from '@fch/protocol';
 import { createRng } from '@fch/shared';
-import { Color, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { Color, Group, Mesh, MeshStandardMaterial, Vector3, type Object3D } from 'three';
+import type { AssetManager } from '../../assets/asset-manager';
 import type { FloraMaterials } from '../flora/materials';
 import { MeshBuilder, shade } from '../flora/mesh-builder';
+import { createWorldItemModels, type WorldItemModels } from './world-item-models';
 
 /** What the view reads: the session's mirror of authoritative entities. */
 export interface WorldItemSource {
@@ -11,9 +14,11 @@ export interface WorldItemSource {
 
 export interface WorldItemsView {
   readonly root: Group;
+  /** A sack to show the shader warm-up, so the first item that lands compiles nothing. */
+  warmUpObject(): Object3D;
   /** Entity ids drawn (items lying in the world). */
   ids(): Iterable<EntityId>;
-  /** Add and remove sacks for `ITEM` entities that appeared or went away. */
+  /** Add and remove the drawings of `ITEM` entities that appeared or went away. */
   sync(changes: { added: Iterable<EntityId>; removed: Iterable<EntityId> }): void;
   dispose(): void;
 }
@@ -46,13 +51,21 @@ function sackGeometry() {
   return b.build();
 }
 
+/** Where items' own models come from (#37). Without it, every item is a sack. */
+export interface WorldItemModelSource {
+  assets: AssetManager;
+  content: ContentRegistry;
+}
+
 /**
- * Items lying in the world (#34: gathering overflow, drops), drawn as tied sacks where the
- * authority put them, so players can find them and pick them up again.
+ * Items lying in the world (#34: gathering overflow, drops), drawn where the authority put them
+ * so players can find them and pick them up again: as the item's own model (#37), or as a tied
+ * sack while that loads or for an item without one.
  */
 export function createWorldItemsView(
   source: WorldItemSource,
   materials: FloraMaterials,
+  modelSource?: WorldItemModelSource,
 ): WorldItemsView {
   const root = new Group();
   root.name = 'world-items';
@@ -64,39 +77,65 @@ export function createWorldItemsView(
     normalMap: materials.bark.normalMap,
     roughness: 0.95,
   });
-  const material = [clothMat, materials.cards];
-  const sacks = new Map<EntityId, Mesh>();
+  // The sack has no leaf cards: one material, so its empty card group compiles no program of its
+  // own (a non-instanced variant of the flora cards nothing else uses).
+  const material = clothMat;
+  /** What is drawn for each item entity, and whether it is still the stand-in sack. */
+  const drawn = new Map<EntityId, { object: Object3D; itemId: string; sack: boolean }>();
+  const models: WorldItemModels | null = modelSource
+    ? createWorldItemModels(modelSource.assets, modelSource.content, (itemId) => {
+        // Its model loaded: swap the sacks standing in for it.
+        for (const [id, d] of [...drawn]) if (d.sack && d.itemId === itemId) redraw(id);
+      })
+    : null;
 
+  const draw = (id: EntityId, e: EntityState): void => {
+    if (!e.transform || !e.item) return;
+    const model = models?.get(e.item.itemId) ?? null;
+    let object: Object3D;
+    if (model) {
+      object = model.template.clone(true);
+    } else {
+      const mesh = new Mesh(geometry, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      object = mesh;
+    }
+    object.name = `world-item:${id}`;
+    object.position.set(e.transform.x, e.transform.y, e.transform.z);
+    object.rotation.y = e.transform.yaw;
+    drawn.set(id, { object, itemId: e.item.itemId, sack: model === null });
+    root.add(object);
+  };
   const add = (id: EntityId) => {
     const e = source.mirror.get(id);
-    if (e?.kind !== 'ITEM' || !e.transform || sacks.has(id)) return;
-    const mesh = new Mesh(geometry, material);
-    mesh.name = `world-item:${id}`;
-    mesh.position.set(e.transform.x, e.transform.y, e.transform.z);
-    mesh.rotation.y = e.transform.yaw;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    sacks.set(id, mesh);
-    root.add(mesh);
+    if (e?.kind !== 'ITEM' || drawn.has(id)) return;
+    draw(id, e);
   };
   const remove = (id: EntityId) => {
-    const mesh = sacks.get(id);
-    if (!mesh) return;
-    root.remove(mesh);
-    sacks.delete(id);
+    const d = drawn.get(id);
+    if (!d) return;
+    root.remove(d.object);
+    drawn.delete(id);
   };
+  function redraw(id: EntityId): void {
+    remove(id);
+    add(id);
+  }
   for (const id of source.mirror.ids()) add(id);
 
   return {
     root,
-    ids: () => sacks.keys(),
+    ids: () => drawn.keys(),
+    warmUpObject: () => new Mesh(geometry, material),
     sync({ added, removed }) {
       for (const id of removed) remove(id);
       for (const id of added) add(id);
     },
     dispose() {
-      sacks.clear();
+      drawn.clear();
       root.clear();
+      models?.dispose();
       geometry.dispose();
       clothMat.dispose();
     },

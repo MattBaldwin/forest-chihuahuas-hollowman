@@ -181,8 +181,10 @@ grouped `dialogue` and a `model`.
 ## Loot tables
 
 - `loot-table` (#37): `rolls` weighted picks from `entries` plus every `guaranteed` drop. An entry
-  is exactly one of an `item` (with a `count`), a nested `table` (rolled once), or `nothing`, and
-  has a `weight` and an optional `minRing`. Nested tables must not loop.
+  has a `kind`: `ITEM` (an `item` with a `count`), `TABLE` (a nested table, rolled once) or
+  `NOTHING`, and a `weight` and an optional `minRing`. Nested tables must not loop.
+- Common loot left on the ground rots after five minutes. Rare-or-better items and `guaranteed`
+  drops stay.
 - Tables never mention zones. The sim scales each item entry's weight by its item's `rarity`
   against the ring's `lootTier`. Rarer items weigh more further out, and more again at night
   outside firelight (ADR 0067). To make loot deeper in the forest rarer, give the items the right

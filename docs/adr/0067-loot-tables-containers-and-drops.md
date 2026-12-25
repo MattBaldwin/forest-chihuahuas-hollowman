@@ -16,9 +16,12 @@ container or an item by id.
 ## Decision
 
 - **Two content types.**
-  - `loot-table`: `rolls`, `guaranteed` drops, and weighted `entries`. Each entry is exactly one
-    of an `item` (with a `count`), a nested `table`, or `nothing`, with an optional `minRing`.
-    Nested tables may not loop; a collection rule checks this.
+  - `loot-table`: `rolls`, `guaranteed` drops, and weighted `entries`. An entry is a union told
+    apart by `kind`: `ITEM` (with an `item` and a `count`), `TABLE` (a nested table) or
+    `NOTHING`, each with a `weight` and an optional `minRing`. A new kind (a recipe note for
+    crafting, #307) is one more member; the roller switches on `kind` exhaustively, so the type
+    checker points at the one place that must learn it. Nested tables may not loop; a collection
+    rule checks this.
   - `container`: a `form` (`CRATE`, `BACKPACK`, `COOLER`), a `table`, and the `poi-part`s it
     occupies. Worldgen already places those parts and rolls their `lootRolls`, so neither
     worldgen nor `poi-part` changes.
@@ -34,19 +37,32 @@ container or an item by id.
   modifiers change the context, not the tables. `sim.lootContextAt(position)` builds it from
   the world: the ring at the spot, the phase, and the light level against `litThreshold`.
   Daylight counts as light.
+- **Each game has its own loot seed.** Loot never forks from the world seed: the sim takes a
+  `lootSeed` (`SimOptions.lootSeed`, kept as `sim.lootSeed` for saves) and forks every loot
+  stream from it. The server and the single-player host make a fresh one per game, so a new game
+  in the same fixed world holds different loot, and the same game holds the same loot. Without
+  one (tests, tools) it is the world seed.
 - **Containers are derived, not spawned.** `containerSites(world.pois, content)` lists every
   part a container claims, in a stable order. Its index is the container's id on the wire, as
   for resource nodes. The sim's server and every client derive the same list.
   - Searching is a `CONTAINER` interaction channel. The table is rolled once per part's loot
-    roll, with a stream forked from `container:<poi>:<part>`. A container therefore holds the
-    same loot in the same world, whoever opens it and whenever.
+    roll, with a stream forked from `container:<poi>:<part>` of the loot seed. A container
+    therefore holds the same loot in a game, whoever opens it and whenever.
+  - **Contents stay on the authority until the search ends.** The table is rolled at the moment
+    the search completes; before that, clients know only which containers exist (from the world)
+    and which are searched.
+  - **One searcher at a time.** While a player is channelling a container, another who tries is
+    refused with `IN_USE` (a new, appended refusal). The search stops like any channel: when the
+    player is hurt, moves or leaves reach; the container is then free again.
   - The finds spill out around the container as world items. `CONTAINERS_CHANGED` is public, with
     a `full` sync on join. `CONTAINER_SEARCHED` is private to the searcher.
   - `containerSites` lives in `@fch/sim/loot-sites`, so the client's renderer imports it without
     loading the simulation.
-- **Loot left on the ground rots away.** World items gained an optional `despawnTick`. Loot from
-  containers and bodies rots after `despawnSeconds` (300). Player drops and gathering overflow
-  never rot.
+- **Only common loot rots.** World items gained an optional `despawnTick`; rotting is per drop
+  and opt-in. Loot from containers and bodies rots after `despawnSeconds` (300) unless it is of
+  `keepFrom` rarity (`RARE`) or rarer, or came from a table's `guaranteed` line. Player drops,
+  gathering overflow and the death pack (#42) never get a timer. Rolls report which units were
+  guaranteed (`LootDrop.guaranteed`) so the spill can tell.
 - **Enemy drops are a hook, not an enemy feature.** `spawnCombatant({ lootTable })` stores the
   table on the fighter. On `ENTITY_DEFEATED` its table is rolled where it fell, the items spill,
   and a public `LOOT_DROPPED` event is emitted.
@@ -63,3 +79,13 @@ container or an item by id.
   not grow with the world's container count.
 - The client draws containers procedurally with the scenery's own materials. Moulded and woven
   surfaces sample one measured, neutral patch of the stone maps, so they add no shader program.
+- Items on the ground are drawn as their own models (#194), loaded from the `items` bundle the
+  first time each item lies in view; the sack stands in until then. Every part is re-made as the
+  same kind of `MeshStandardMaterial` as the sack's (colour and normal maps, vertex colours,
+  scalar roughness), so all items share one program. Small items are enlarged to at least
+  26 cm across (at most 4×) so they read on the forest floor from a phone.
+  A flat thing modelled upright for its icon (a cloth scrap) is laid down; double-sided parts get
+  their back faces as geometry (double-sided would be another program). Each part glows faintly
+  with its own mean colour (12%), so a find still reads at night outside the flashlight's beam.
+- A container's finds spread over a 150° arc on its searcher's side, so they land in view between
+  the player and the container; a body's drops still fall all the way round.

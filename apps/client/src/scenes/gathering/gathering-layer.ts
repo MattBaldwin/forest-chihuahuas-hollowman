@@ -1,4 +1,5 @@
 import { ContainerType, ResourceNodeType, type ContentRegistry } from '@fch/content';
+import type { AssetManager } from '../../assets/asset-manager';
 import { INTERACTION_REACH, type EntityId } from '@fch/protocol';
 import type { ContainerSite } from '@fch/sim/loot-sites';
 import type { ResourceNodeSite } from '@fch/worldgen';
@@ -23,6 +24,8 @@ export interface GatheringLayerOptions {
   containers?: readonly ContainerSite[];
   content: ContentRegistry;
   materials: FloraMaterials;
+  /** Loads items' own models for what lies on the ground (#37). Without it, sacks. */
+  assets?: AssetManager;
   session: WorldItemSource;
   drawDistance?: number;
   shadows?: boolean;
@@ -73,7 +76,11 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     ...(opts.drawDistance === undefined ? {} : { drawDistance: opts.drawDistance }),
     ...(opts.shadows === undefined ? {} : { shadows: opts.shadows }),
   });
-  const items = createWorldItemsView(opts.session, opts.materials);
+  const items = createWorldItemsView(
+    opts.session,
+    opts.materials,
+    opts.assets ? { assets: opts.assets, content: opts.content } : undefined,
+  );
   const containerSites = opts.containers ?? [];
   const containerDefs = opts.content.all(ContainerType);
   const containers = createContainerView({

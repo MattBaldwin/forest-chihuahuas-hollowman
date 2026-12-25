@@ -83,6 +83,8 @@ export const INTERACTION_REFUSALS = [
   'NOT_IN_GAME',
   /** Nothing of it fits in the inventory (picking up an item). */
   'INVENTORY_FULL',
+  /** Someone else is already on it (a container being searched, #37). */
+  'IN_USE',
 ] as const;
 export type InteractionRefusal = (typeof INTERACTION_REFUSALS)[number];
 

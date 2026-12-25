@@ -5,9 +5,9 @@ export default LootTableType.define({
   id: 'loot-table.supply-crate',
   rolls: [1, 2],
   entries: [
-    { table: 'loot-table.camp-supplies', weight: 4 },
-    { table: 'loot-table.salvage', weight: 4 },
-    { table: 'loot-table.gear', weight: 2 },
-    { nothing: true, weight: 1 },
+    { kind: 'TABLE', table: 'loot-table.camp-supplies', weight: 4 },
+    { kind: 'TABLE', table: 'loot-table.salvage', weight: 4 },
+    { kind: 'TABLE', table: 'loot-table.gear', weight: 2 },
+    { kind: 'NOTHING', weight: 1 },
   ],
 });

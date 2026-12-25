@@ -134,6 +134,8 @@ export function refusalText(reason: string, prompt?: PromptTarget | null): strin
       return 'Not while fighting';
     case 'INVENTORY_FULL':
       return 'Your pack is full';
+    case 'IN_USE':
+      return 'Someone is already searching it';
     case 'MOVED':
       return 'Stopped: you moved';
     case 'DAMAGED':
