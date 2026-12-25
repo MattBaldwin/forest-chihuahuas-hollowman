@@ -9,7 +9,8 @@
  * Build and serve the end-to-end preview first (as for `owner-view:shots`), then
  *   pnpm --filter @fch/client combat:clip -- <out dir> [base URL]
  * Env: DEVICE=portrait|landscape, SECONDS, FPS (30), TAPS="0.4,0.75,1.1" (s), MOVE=1 (hold the
- * stick forward from 0.2 s), SIDE=1 (camera at the side), SCALE (device scale), PHASE, HP, START.
+ * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side), AHEAD (how far off the target stands, m),
+ * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START.
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
 import { execFileSync } from 'node:child_process';
@@ -129,9 +130,11 @@ const query = new URLSearchParams({
   spar: '1',
   kit: '1',
   sparhp: env.HP ?? '60',
+  ...(env.AHEAD ? { sparat: env.AHEAD } : {}),
   quality: env.QUALITY ?? 'medium',
   dynres: env.DYNRES ?? '0',
   phase: env.PHASE ?? 'day',
+  ...(env.STATS ? { stats: '1' } : {}),
 });
 await page.goto(`${base}/?${query}`);
 await page.getByTestId('age-confirm').click();
@@ -175,11 +178,19 @@ await page.evaluate(() =>
 const touches = new Map<number, { x: number; y: number }>();
 async function touch(cdp: CDPSession, id: number, at: { x: number; y: number } | null) {
   const type = at ? (touches.has(id) ? 'touchMove' : 'touchStart') : 'touchEnd';
+  // A `touchEnd` names the finger that lifts; the others stay down.
+  const lifted = at ? null : touches.get(id);
   if (at) touches.set(id, at);
   else touches.delete(id);
   await cdp.send('Input.dispatchTouchEvent', {
     type,
-    touchPoints: [...touches].map(([id, p]) => ({ ...p, id, radiusX: 8, radiusY: 8, force: 1 })),
+    touchPoints: (lifted ? [[id, lifted] as const] : [...touches]).map(([id, p]) => ({
+      ...p,
+      id,
+      radiusX: 8,
+      radiusY: 8,
+      force: 1,
+    })),
   });
 }
 async function centre(page: Page, label: string) {
@@ -209,6 +220,7 @@ for (let i = -settle; i < total; i++) {
     await touch(cdp, 1, stick);
     await touch(cdp, 1, { x: stick.x, y: stick.y - stickBox.height * 0.5 });
   }
+  if (env.MOVE && env.STOP && i === Math.round(Number(env.STOP) * FPS)) await touch(cdp, 1, null);
   if (env.SIDE && i === -settle) {
     await page.evaluate(() => {
       const w = window as unknown as {
@@ -221,16 +233,16 @@ for (let i = -settle; i < total; i++) {
       };
       const p = w.__FCH_SESSION__.mirror.get(w.__FCH_SESSION__.welcome.entityId).transform;
       const f = [-Math.sin(p.yaw), -Math.cos(p.yaw)];
-      const at = [p.x + f[0]! * 0.6, p.y + 1, p.z + f[1]! * 0.6];
+      const at = [p.x + f[0]! * 0.95, p.y + 0.95, p.z + f[1]! * 0.95];
       // The controls still take the touches, but do not cover the feet.
       for (const el of document.querySelectorAll<HTMLElement>('[data-testid="game-hud"], button'))
         el.style.opacity = '0';
       Object.assign(window, {
         __FCH_CAPTURE_CAMERA__: {
           from: [
-            at[0]! - f[1]! * -2.6 + f[0]! * -0.4,
-            at[1]! + 0.35,
-            at[2]! + f[0]! * -2.6 + f[1]! * -0.4,
+            at[0]! - f[1]! * 3.1 + f[0]! * 0.1,
+            at[1]! + 0.1,
+            at[2]! + f[0]! * 3.1 + f[1]! * 0.1,
           ],
           at,
           fov: 68,
@@ -255,6 +267,7 @@ for (let i = -settle; i < total; i++) {
       return {
         swing: w.__FCH_COMBAT__.swing(w.__FCH_SESSION__.welcome.entityId),
         stats: w.__FCH_COMBAT__.stats(),
+        programs: /(\d+) programs/.exec(document.body.innerText)?.[1],
       };
     }),
   );

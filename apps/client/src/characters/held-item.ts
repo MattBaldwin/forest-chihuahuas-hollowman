@@ -5,6 +5,7 @@
  */
 import { ItemType, type ContentRegistry } from '@fch/content';
 import {
+  Box3,
   Group,
   type Material,
   Mesh,
@@ -22,6 +23,7 @@ import { gripFrame } from './grip';
 interface Holdable {
   readonly object: Object3D;
   readonly hold: ItemHold;
+  readonly length: number;
 }
 
 /** The models of every item a hand can hold, loaded with the game and shared. */
@@ -52,7 +54,8 @@ export class HeldModels {
           out.refs.push(...model.uses);
           built.set(item.asset, (object = model.build(createItemModelKit(assets, model))));
         }
-        out.byItem.set(item.id, { object: await object, hold });
+        const made = await object;
+        out.byItem.set(item.id, { object: made, hold, length: lengthPast(made, hold) });
       }),
     );
     return out;
@@ -75,6 +78,18 @@ export class HeldModels {
 
 const UP = new Vector3(0, 1, 0);
 
+/** How far a held model reaches past the middle of the grip (m). */
+function lengthPast(object: Object3D, hold: ItemHold): number {
+  const box = new Box3().setFromObject(object);
+  const along = new Vector3(...hold.along).normalize();
+  const end = new Vector3(
+    along.x > 0 ? box.max.x : box.min.x,
+    along.y > 0 ? box.max.y : box.min.y,
+    along.z > 0 ? box.max.z : box.min.z,
+  );
+  return end.sub(new Vector3(...hold.at)).dot(along);
+}
+
 /** One character's main hand. */
 export class HeldItem {
   private readonly models: HeldModels;
@@ -89,6 +104,11 @@ export class HeldItem {
   constructor(models: HeldModels, prepare: (o: Object3D) => void = () => {}) {
     this.models = models;
     this.prepare = prepare;
+  }
+
+  /** How far what is held reaches past the fist (m); 0 for an empty hand. */
+  get length(): number {
+    return this.group ? (this.models.get(this.itemId)?.length ?? 0) : 0;
   }
 
   /** Whether a model shows in the hand. */

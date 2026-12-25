@@ -66,7 +66,17 @@ export interface CameraConfig {
    */
   bodyClearance: number;
   bodyTop: number;
+  /**
+   * Trading blows (#310): the camera slides this much further over the shoulder and rises by
+   * `fightPitch` (radians), so the one struck shows past the player. A sideways lens shift keeps
+   * the player where they were on the screen, and the look (and so the aim) does not turn.
+   */
+  fightShoulder: number;
+  fightPitch: number;
 }
+
+/** How fast the fighting view comes and goes (1/s): unnoticed, not a cut. */
+const FIGHT_RATE = 5;
 
 /**
  * Thin scenery (#277): the boom passes through tree trunks (the occluder fade cuts a window
@@ -98,6 +108,8 @@ export const DEFAULT_CAMERA: CameraConfig = {
   aimTilt: 0,
   bodyClearance: 0.6,
   bodyTop: 1.8,
+  fightShoulder: 0.55,
+  fightPitch: (-7 * Math.PI) / 180,
 };
 
 /**
@@ -128,6 +140,8 @@ export const PORTRAIT_CAMERA: CameraConfig = {
   // The crosshair's line from the raised camera meets level ground about 18 m ahead of the
   // player, the flashlight's radius, where the beam is aimed too (#273; agent's choice).
   aimTilt: (-8 * Math.PI) / 180,
+  fightShoulder: 0.75,
+  fightPitch: (-9 * Math.PI) / 180,
   aimDistance: 2.9,
   aimShoulder: 0.42,
   aimFov: 56,
@@ -170,6 +184,8 @@ const BLENDED_KEYS = [
   'closePivotHeight',
   'closeShoulderScale',
   'viewPitch',
+  'fightShoulder',
+  'fightPitch',
 ] as const satisfies readonly (keyof CameraConfig)[];
 
 export interface CameraInput {
@@ -180,6 +196,8 @@ export interface CameraInput {
   aiming: boolean;
   /** +1 right shoulder, -1 left shoulder. */
   side: 1 | -1;
+  /** Someone is within reach of the player's blows, or theirs. */
+  fighting?: boolean;
 }
 
 /**
@@ -210,6 +228,9 @@ export class ThirdPersonCamera {
    */
   private readonly thin = new Float64Array(3);
   private aimBlend = 0;
+  private fightBlend = 0;
+  /** The optical centre's NDC offset to the side (see `fightShoulder`). */
+  private lensSide = 0;
   /** The optical centre's NDC height (see `crosshairNdcY`). */
   private lensShift = 0;
   /** The view's real aspect ratio (width / height), as `setAspect` last gave it. */
@@ -303,6 +324,9 @@ export class ThirdPersonCamera {
     const collider = this.collider;
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);
     this.shoulderBlend = damp(this.shoulderBlend, input.side, c.shoulderRate, dt);
+    this.fightBlend = damp(this.fightBlend, input.fighting ? 1 : 0, FIGHT_RATE, dt);
+    if (this.fightBlend < 1e-3) this.fightBlend = 0;
+    const fight = this.fightBlend * (1 - this.aimBlend);
     const restDistance = c.distance + (c.aimDistance - c.distance) * this.aimBlend;
     let distance = restDistance;
     // Review captures (#211) hold the boom short, as a wall behind the player would, to judge the
@@ -311,7 +335,8 @@ export class ThirdPersonCamera {
       const cap = (globalThis as { __FCH_CAMERA_BOOM__?: number }).__FCH_CAMERA_BOOM__;
       if (typeof cap === 'number' && cap >= 0) distance = Math.min(distance, cap);
     }
-    const shoulderMag = c.shoulder + (c.aimShoulder - c.shoulder) * this.aimBlend;
+    const shoulderMag =
+      c.shoulder + (c.aimShoulder - c.shoulder) * this.aimBlend + c.fightShoulder * fight;
     const fov = c.fov + (c.aimFov - c.fov) * this.aimBlend;
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;
@@ -320,7 +345,10 @@ export class ThirdPersonCamera {
     // The lens shift (#273): from the resting field of view, so the crosshair holds still on
     // screen as the view zooms in to aim. A view offset (not a hand-made matrix), so three.js
     // keeps it through every later `updateProjectionMatrix` and in the inverse used by rays.
-    this.lensShift = Math.tan(c.aimTilt - c.viewPitch) / Math.tan(((c.fov / 2) * Math.PI) / 180);
+    const half = Math.tan(((c.fov / 2) * Math.PI) / 180);
+    this.lensSide =
+      (c.fightShoulder * fight * this.shoulderBlend) / (restDistance * half * this.aspect);
+    this.lensShift = Math.tan(c.aimTilt - c.viewPitch - c.fightPitch * fight) / half;
     this.applyLensShift();
 
     // Pivot above the feet; right vector and look direction (see camera-rig.ts).
@@ -329,12 +357,13 @@ export class ThirdPersonCamera {
     const pz = input.focus.z;
     // The boom orbits the pivot at the look plus `viewPitch`; the camera looks along the look
     // plus `aimTilt` (the same on the landscape rig, where both are 0).
-    const pitch = clamp(input.pitch + c.viewPitch, -MAX_PITCH, MAX_PITCH);
+    const viewPitch = c.viewPitch + c.fightPitch * fight;
+    const pitch = clamp(input.pitch + viewPitch, -MAX_PITCH, MAX_PITCH);
     // The same number when the two tilts match (the landscape rig): reused rather than computed
     // again, because a second double handed to the camera's rotation was boxed on the heap every
     // frame (about 16 B a frame since #273; measured in #277). The upright rig still pays it.
     const aim =
-      c.aimTilt === c.viewPitch ? pitch : clamp(input.pitch + c.aimTilt, -MAX_PITCH, MAX_PITCH);
+      c.aimTilt === viewPitch ? pitch : clamp(input.pitch + c.aimTilt, -MAX_PITCH, MAX_PITCH);
     const sinYaw = Math.sin(input.yaw);
     const cosYaw = Math.cos(input.yaw);
     const cosPitch = Math.cos(pitch);
@@ -469,8 +498,9 @@ export class ThirdPersonCamera {
    */
   private applyLensShift(): void {
     const s = this.lensShift;
+    const side = -this.lensSide * this.aspect;
     const view = this.camera.view;
-    if (Math.abs(s) < 1e-6) {
+    if (Math.abs(s) < 1e-6 && Math.abs(side) < 1e-6) {
       if (view?.enabled) this.camera.clearViewOffset();
       return;
     }
@@ -479,11 +509,12 @@ export class ThirdPersonCamera {
     if (
       view?.enabled &&
       Math.abs(view.offsetY - s) < 1e-6 &&
+      Math.abs(view.offsetX - side) < 1e-6 &&
       Math.abs(view.fullWidth - width) < 1e-9 &&
       this.camera.aspect === aspect
     )
       return;
-    this.camera.setViewOffset(width, 2, 0, s, width, 2);
+    this.camera.setViewOffset(width, 2, side, s, width, 2);
   }
 
   /**

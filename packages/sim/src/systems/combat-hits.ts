@@ -1,5 +1,5 @@
 import { TICK_MS, type DamageImmunity } from '@fch/protocol';
-import { query } from 'bitecs';
+import { hasComponent, query } from 'bitecs';
 import {
   combatPhase,
   defeat,
@@ -187,6 +187,7 @@ function strike(ctx: SimContext, hit: Contact, stood: CombatMotion): HitOutcome[
     Stamina.sinceDrain[target] = 0;
     if (left === 0) Stamina.exhausted[target] = true;
   }
+  pushBack(ctx, hit, outcome.blocked);
   const health = Math.max(0, (Health.current[target] as number) - outcome.amount);
   Health.current[target] = health;
   events.emit({
@@ -217,6 +218,29 @@ function strike(ctx: SimContext, hit: Contact, stood: CombatMotion): HitOutcome[
     });
   }
   return outcome.kind;
+}
+
+/** The share of a blow's push that gets through a block. */
+const BLOCKED_PUSH = 0.35;
+/** How far inside the attacker's reach a chain keeps its target (m). */
+const CHAIN_MARGIN = 0.08;
+
+/** The target gives ground, straight away from the attacker (`knockback` system). */
+function pushBack(ctx: SimContext, { attacker, target, attack }: Contact, blocked: boolean): void {
+  if (!attack.knockback || hasComponent(ctx.world, target, ctx.c.Player)) return;
+  const { Transform, Combat } = ctx.c;
+  const x = (Transform.x[target] as number) - (Transform.x[attacker] as number);
+  const z = (Transform.z[target] as number) - (Transform.z[attacker] as number);
+  const d = Math.hypot(x, z);
+  if (d < 1e-6) return;
+  let far = attack.knockback * (blocked ? BLOCKED_PUSH : 1);
+  // A blow inside a chain never knocks its target out of the reach of the next one.
+  if ((attack.step ?? 0) + 1 < (attack.steps ?? 1)) {
+    const reach = attack.reach + attack.hitRadius + (ctx.c.Hitbox.radius[target] as number);
+    far = Math.min(far, Math.max(0, reach - CHAIN_MARGIN - d));
+  }
+  const k = far / d;
+  Combat.push[target] = { x: x * k, z: z * k, ticks: 0 };
 }
 
 const NO_RESIST = { PHYSICAL: 0, FIRE: 0, LIGHT: 0 } as const;

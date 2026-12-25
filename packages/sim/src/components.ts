@@ -119,6 +119,8 @@ const combat = () => ({
   faction: [] as string[],
   /** Targets the current attack has already resolved against (each is struck once a swing). */
   struck: [] as number[][],
+  /** A blow's push still being carried out: metres along x and z, and ticks spent (#310). */
+  push: [] as ({ x: number; z: number; ticks: number } | null)[],
   /** Written by the combat-control system before movement; movement reads it. */
   moves: [] as MoveModifiers[],
 });

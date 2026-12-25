@@ -79,6 +79,54 @@ describe('the swing clock (#310)', () => {
     view.dispose();
   });
 
+  it.each([0.03, 0.05, 0.075, 0.1])(
+    'reaches the target when an authority %f s behind says it hit, in a strike that can be seen',
+    async (late) => {
+      const { view } = await fighter();
+      view.setWeaponLength(0.61);
+      view.swingAim = () => ({ distance: 1.3, bearing: 0, after: 0 });
+      const strike = {
+        active: 2,
+        arc: Math.PI / 2,
+        sweep: -1,
+        reach: 1.4,
+        hitRadius: 0.2,
+      } as const;
+      const fps = 30;
+      const show = (elapsed: number, early: boolean) =>
+        view.update(
+          {
+            ...{ mode: 'IDLE', speed: 0, vy: 0, action: early ? 'NONE' : 'LIGHT_ATTACK' },
+            swing: { ...FOREHAND, elapsed, id: 7, early, strike },
+          },
+          1 / fps,
+        );
+      for (let i = 0; i < 2; i++) show(0, true);
+      let told = false;
+      let striking = 0;
+      let last = 0;
+      for (let f = 0; f < 20; f++) {
+        const elapsed = f / fps;
+        if (!told && elapsed >= late) {
+          told = true;
+          view.confirmSwing();
+        }
+        show(elapsed, false);
+        const { phase } = view.swing!;
+        expect(phase).toBeGreaterThanOrEqual(last);
+        last = phase;
+        if (phase > 0.47) striking++;
+        if (view.striking) continue;
+        // There, and within a frame of the word (which itself comes on a frame).
+        expect(Math.abs(elapsed - (0.2 + late))).toBeLessThan(1.6 / fps);
+        expect(striking, 'frames of the strike').toBeGreaterThanOrEqual(3);
+        view.dispose();
+        return;
+      }
+      throw new Error('never arrived');
+    },
+  );
+
   it('gives way to a heavy when the finger stays down, and drops a press that goes nowhere', async () => {
     const early = { ...FOREHAND, elapsed: 0, id: 7, early: true };
     const a = await fighter();

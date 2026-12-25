@@ -534,4 +534,45 @@ describe('a finger on the attack button (#310)', () => {
     expect(input.sample(1).buttons & INPUT_BUTTON.ATTACK_HEAVY).toBeTruthy();
     c.up(5);
   });
+
+  it('still swings when the finger drifts off the button, with the other thumb on the stick', () => {
+    const { c } = controller();
+    c.down(1, 100, 700);
+    c.move(1, 100, 640);
+    c.down(5, 320, 600, spec('attack'), 'attack');
+    c.move(5, 290, 560);
+    c.move(5, 230, 520);
+    expect(input.pending & LIGHT).toBeTruthy();
+    c.up(5);
+    const cmd = input.sample(1);
+    expect(cmd.buttons & LIGHT).toBeTruthy();
+    expect(cmd.moveY).toBeGreaterThan(0.8);
+  });
+
+  it('gives every tap of two fingers drumming on it a press of its own', () => {
+    const { c } = controller();
+    let seq = 1;
+    let presses = 0;
+    let was = false;
+    const sample = () => {
+      const on = (input.sample(seq++).buttons & LIGHT) !== 0;
+      if (on && !was) presses++;
+      was = on;
+    };
+    // The second finger lands before the first lifts, each time; a sample every 50 ms.
+    let finger = 5;
+    c.down(finger, 320, 600, spec('attack'), 'attack');
+    for (let i = 0; i < 3; i++) {
+      sample();
+      c.down(finger + 1, 330, 610, spec('attack'), 'attack');
+      c.up(finger++);
+      sample();
+      sample();
+    }
+    c.up(finger);
+    sample();
+    sample();
+    expect(presses).toBe(4);
+    expect(input.pending & LIGHT).toBe(0);
+  });
 });

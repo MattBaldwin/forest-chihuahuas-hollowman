@@ -12,8 +12,9 @@ const DAMPING = 0.5;
 const SHARE = [0.2, 0.22, 0.2, 0.2, 0.34];
 const LAG = [0, 0.012, 0.024, 0.045, 0.06];
 /** The bend at full strength (rad), and how long until it is gone (s). */
-const BEND = 0.5;
+const BEND = 0.95;
 const SECONDS = 0.7;
+const FIRST = 0.022;
 
 const axis = new Vector3();
 const turn = new Quaternion();
@@ -34,7 +35,8 @@ export class HitJolt {
     const n = Math.hypot(x, z) || 1;
     // Up × direction: the top goes the way the blow goes.
     this.bend.set(z / n, swing * 0.5, -x / n).multiplyScalar(BEND * strength);
-    this.t = 0;
+    // Already giving way on the frame the blow lands.
+    this.t = FIRST;
   }
 
   get active(): boolean {

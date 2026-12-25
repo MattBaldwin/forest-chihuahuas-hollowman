@@ -28,14 +28,7 @@ import type {
 import { sampleHeightmap, type WorldData } from '@fch/worldgen';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
-import {
-  SPAR_FACTION,
-  SPAR_TEEN_ID,
-  SPAR_WEAPON_LENGTH,
-  sparButtons,
-  sparSpawns,
-  type SparRole,
-} from './sparring';
+import { SPAR_FACTION, SPAR_TEEN_ID, sparButtons, sparSpawns, type SparRole } from './sparring';
 
 export interface LocalGameOptions {
   seed: string;
@@ -69,7 +62,7 @@ export interface LocalGameOptions {
    * The sparring ground (`?spar=1`, dev and test builds only; see `sparring.ts`): scripted
    * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
    */
-  sparring?: { teenAppearance?: Appearance; targetHealth?: number };
+  sparring?: { teenAppearance?: Appearance; targetHealth?: number; targetAhead?: number };
   /**
    * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
@@ -216,7 +209,7 @@ export class LocalGameHost {
   }
 
   private spawnSparring(sim: Sim, entityId: number): void {
-    const { teenAppearance, targetHealth } = this.options.sparring ?? {};
+    const { teenAppearance, targetHealth, targetAhead } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
     const local = entities[entityId]?.transform;
     if (!local) return;
@@ -232,7 +225,7 @@ export class LocalGameHost {
       local,
       teen,
       targetHealth,
-      targetHealth === undefined ? undefined : SPAR_WEAPON_LENGTH,
+      targetAhead,
       targetHealth !== undefined,
     )) {
       const eid = sim.spawnCombatant({

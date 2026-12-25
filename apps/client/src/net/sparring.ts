@@ -130,3 +130,9 @@ export function sparTargetHealth(search: string): number | undefined {
 
 /** How far ahead a target with `?sparhp` stands (m). */
 export const SPAR_WEAPON_LENGTH = 1.35;
+
+/** `?sparat=1.9`: where that target stands instead (m ahead), to record a blow at any distance. */
+export function sparDistance(search: string): number {
+  const at = Number(new URLSearchParams(search).get('sparat') ?? Number.NaN);
+  return DEBUG_HANDLES && at > 0 && at < 20 ? at : SPAR_WEAPON_LENGTH;
+}

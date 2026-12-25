@@ -33,6 +33,8 @@ import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlig
 import { PlayerView } from '../characters/player-view';
 import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
+import { playCue } from '../audio/cues';
+import { aimStrike } from '../combat-fx/swing-aim';
 import { swingFor } from '../combat-fx/swing-for';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
@@ -93,6 +95,10 @@ import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
+
+/** Someone this near a swinging player (m) is being fought; the view lingers this long (s). */
+const MELEE_RANGE = 3;
+const MELEE_LINGER = 1.6;
 
 /** A player light's height when the roster has not said which light they carry yet, metres. */
 const FALLBACK_LIGHT_HEIGHT = 1.3;
@@ -224,6 +230,7 @@ export function createGameScene({
     const h = held.get(view);
     if (!h) return;
     h.hand.show(view.character?.body, session?.mirror.get(h.id)?.player?.equipment?.MAIN_HAND);
+    view.character?.setWeaponLength(h.hand.length);
     h.flashlight.side = h.hand.shown ? 'L' : 'R';
   };
   // The local flashlight's switch. Presentation only until the sim owns light sources and
@@ -296,6 +303,32 @@ export function createGameScene({
   // The drawn terrain under a point, so drawn feet meet it (#198). NaN before the world loads.
   const groundAt = (x: number, z: number): number => (world ? world.surfaceAt(x, z) : Number.NaN);
 
+  let meleeFor = 0;
+  /** The player is trading blows: swinging, with someone in reach, and for a moment after. */
+  function inMelee(at: { x: number; z: number }, dt: number): boolean {
+    const me = session?.welcome?.entityId;
+    meleeFor = Math.max(0, meleeFor - dt);
+    const mine = me === undefined ? null : fighters.get(me);
+    if (mine?.character?.swinging)
+      for (const f of fighters.values()) {
+        if (f.id === me || f.defeated || session?.mirror.get(f.id)?.kind === 'PLAYER') continue;
+        const p = f.root.position;
+        if ((p.x - at.x) ** 2 + (p.z - at.z) ** 2 < MELEE_RANGE ** 2) meleeFor = MELEE_LINGER;
+      }
+    return meleeFor > 0;
+  }
+
+  /** Where everyone `id` could hit is drawn (one list, reused: this runs every frame of a swing). */
+  const foes: Vector3[] = [];
+  function foesOf(id: EntityId): readonly Vector3[] {
+    foes.length = 0;
+    const kind = session?.mirror.get(id)?.kind;
+    for (const f of fighters.values())
+      if (f.id !== id && !f.defeated && session?.mirror.get(f.id)?.kind !== kind)
+        foes.push(f.root.position);
+    return foes;
+  }
+
   function syncViews({ added, removed }: MirrorChanges) {
     gathering?.sync({ added, removed });
     for (const id of removed) {
@@ -318,6 +351,8 @@ export function createGameScene({
       if (!isPlayer && !entity.combat) continue;
       const view = new PlayerView(rigs);
       view.groundAt = groundAt;
+      view.swingAim = (strike) =>
+        aimStrike(strike, view.root.position, view.root.rotation.y, foesOf(id));
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
       );
@@ -562,6 +597,8 @@ export function createGameScene({
         // Unlit effects that must show a palette colour, through the post stack (#251).
         screenColor: (hex) => sceneColorForScreen(hex, look0.look.post),
         fighter: (id) => fighters.get(id) ?? null,
+        fighterIds: () => fighters.keys(),
+        sound: (id, at, gain) => playCue(id, at.x, at.y, at.z, gain),
         localId: () => session?.welcome?.entityId,
         groundAt,
         settings: () => {
@@ -842,6 +879,7 @@ export function createGameScene({
         const mirrored =
           inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
         cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
+        cameraInput.fighting = inMelee(local, dt);
         camera.update(cameraInput, dt);
         // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
         // line meets the ground far ahead (#273). The local beam and the aim sent to the authority

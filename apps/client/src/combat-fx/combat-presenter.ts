@@ -52,6 +52,7 @@ import {
 } from './impact-feel';
 import { ParticlePool } from './particles';
 import { buildSeveredPiece, findBone } from './severed-parts';
+import { sampleTrail, SwingTrail, trailMaterial } from './swing-trail';
 
 /** A fighter's gore rules and colours (from its policy or profile). */
 export interface FighterGore {
@@ -84,6 +85,10 @@ export interface CombatPresenterOptions {
   screenColor?(hex: string): Color;
   /** The drawn fighter for an entity, or null when it is not drawn. */
   fighter(id: EntityId): PresentedFighter | null;
+  /** Play a sound (content id) at a place in the world, now. */
+  sound?: (id: string, at: Vector3, gain: number) => void;
+  /** Everyone drawn as a fighter (for their weapons' smears). */
+  fighterIds?: () => Iterable<EntityId>;
   /** The local player's entity. */
   localId(): EntityId | undefined;
   /** Terrain height (NaN before the world loads). */
@@ -202,7 +207,36 @@ const splashAxis = new Vector3();
 const splashSide = new Vector3();
 const splashUp = new Vector3();
 
+/** Who struck, for the events a landing blow brings; null for any other event. */
+function blowFrom(e: SimEvent): EntityId | null {
+  switch (e.type) {
+    case 'ENTITY_DAMAGED':
+    case 'ATTACK_PARRIED':
+    case 'ATTACK_EVADED':
+    case 'ENTITY_DEFEATED':
+      return e.sourceId;
+    default:
+      return null;
+  }
+}
+
+/** The longest a landed blow waits for the drawn weapon (s). */
+const MAX_WAIT = 0.2;
+/** A weapon this near the target's middle (m, level) is on its body. */
+const TOUCHING = 0.35;
+/** The part of a swing that leaves a smear, in its phases. */
+const TRAIL_FROM = 0.45;
+const TRAIL_TO = 2.1;
+const weaponPoint = new Vector3();
+const travel = new Vector3();
+const push = new Vector3();
+
 export class CombatPresenter {
+  /** Blows landed by the authority whose drawn weapon is still on its way (#310). */
+  private readonly waiting: { event: SimEvent; age: number }[] = [];
+  private readonly trails = new Map<EntityId, SwingTrail>();
+  private readonly trailMaterial: MeshBasicMaterial;
+  private readonly trailColor = new Color('#cfd6d8');
   readonly root = new Group();
   private readonly options: CombatPresenterOptions;
   private readonly random: () => number;
@@ -289,6 +323,8 @@ export class CombatPresenter {
       blending: AdditiveBlending,
       toneMapped: false,
     });
+    this.trailMaterial = trailMaterial(mistTexture());
+    this.ownMaterials.push(this.trailMaterial);
     const splat = splatTextures();
     // Wet: a soft sheen and the rim's relief. Glossier, the moon's highlight washes it pale.
     const decalMaterial = new MeshStandardMaterial({
@@ -420,23 +456,53 @@ export class CombatPresenter {
 
   /** Present a batch of the authority's events. */
   handle(events: readonly SimEvent[]): void {
-    for (const e of events) {
-      switch (e.type) {
-        case 'ENTITY_DAMAGED':
-          this.damaged(e);
-          break;
-        case 'ATTACK_PARRIED':
-          this.parried(e.entityId, e.sourceId);
-          break;
-        case 'ATTACK_STARTED':
-          this.attackStarted(e);
-          break;
-        case 'ENTITY_DEFEATED':
-          this.down(e.entityId, { kind: 'DOWNED' });
-          break;
-        default:
-          break;
-      }
+    for (const e of events) if (!this.waits(e)) this.present(e);
+  }
+
+  /**
+   * A blow whose drawn weapon has not reached the target yet waits for it (#310), so everything it
+   * shows lands with the weapon. What follows from the same attacker keeps its place behind it.
+   */
+  private waits(e: SimEvent): boolean {
+    const from = blowFrom(e);
+    if (from === null) return false;
+    const queued = this.waiting.some((w) => blowFrom(w.event) === from);
+    if (!queued && !this.options.fighter(from)?.character?.striking) return false;
+    this.waiting.push({ event: e, age: 0 });
+    return true;
+  }
+
+  private showWaiting(dt: number): void {
+    const { waiting } = this;
+    let kept = 0;
+    for (let i = 0; i < waiting.length; i++) {
+      const w = waiting[i]!;
+      w.age += dt;
+      const from = blowFrom(w.event)!;
+      if (w.age < MAX_WAIT && this.options.fighter(from)?.character?.striking) waiting[kept++] = w;
+      else this.present(w.event);
+    }
+    waiting.length = kept;
+  }
+
+  private present(e: SimEvent): void {
+    const from = blowFrom(e);
+    if (from !== null) this.options.fighter(from)?.character?.landSwing();
+    switch (e.type) {
+      case 'ENTITY_DAMAGED':
+        this.damaged(e);
+        break;
+      case 'ATTACK_PARRIED':
+        this.parried(e.entityId, e.sourceId);
+        break;
+      case 'ATTACK_STARTED':
+        this.attackStarted(e);
+        break;
+      case 'ENTITY_DEFEATED':
+        this.down(e.entityId, { kind: 'DOWNED' });
+        break;
+      default:
+        break;
     }
   }
 
@@ -486,6 +552,8 @@ export class CombatPresenter {
       this.flashAt(at);
     }
     if (t.embers > 0) this.burst(this.sparks, at, dir, t.embers, this.emberColor, 2.2, 0.02);
+    if (fb?.sounds && !event.blocked && e.amount > 0)
+      this.options.sound?.(fb.sounds.blow, at, 0.65 + 0.35 * severity);
     // A blow that lands flashes small and pale at the wound, whatever the blood (#251).
     if (!event.blocked && e.amount > 0) this.flashAt(at, fb?.hitFlash, this.hitFlashColor);
     if (t.spray > 0) {
@@ -519,7 +587,7 @@ export class CombatPresenter {
     }
     // The body gives way along the blow; a guard only rocks (#310).
     if (e.amount > 0 || event.blocked)
-      target.character?.struck(dir.x, dir.z, event.blocked ? 0.25 : 0.45 + 0.55 * severity);
+      this.giveWay(target, e.sourceId, event.blocked ? 0.25 : 0.6 + 0.4 * severity);
     const local = this.options.localId();
     const feel = impactFeel(
       {
@@ -533,6 +601,28 @@ export class CombatPresenter {
       this.options.feedback?.blockNudge,
     );
     this.feel(feel.hitStopMs, feel.shake, target, attacker);
+  }
+
+  /**
+   * The struck body goes the way the weapon was going (a swing from the right knocks it left, one
+   * from above folds it), and away from the attacker.
+   */
+  private giveWay(target: PresentedFighter, from: EntityId | null, strength: number): void {
+    const trail = from === null ? undefined : this.trails.get(from);
+    push.copy(dir);
+    let twist = 0;
+    if (trail?.travel(travel)) {
+      const flat = Math.hypot(travel.x, travel.z);
+      if (-travel.y > flat) push.negate();
+      else if (flat > 0.05) {
+        push.multiplyScalar(0.55);
+        push.x += travel.x / flat;
+        push.z += travel.z / flat;
+        // Which side of the line between them it crossed from: it turns the shoulders too.
+        twist = Math.sign(dir.z * travel.x - dir.x * travel.z);
+      }
+    }
+    target.character?.struck(push.x, push.z, strength, twist);
   }
 
   /** A brief flash at `at`, sized on the screen: a block's or parry's, or a landed hit's. */
@@ -633,6 +723,20 @@ export class CombatPresenter {
       bone && target.character?.boneWorldPosition(bone, scratch2)
         ? scratch2
         : scratch2.copy(target.root.position).setY(target.root.position.y + 1.2);
+    // Where the drawn weapon touches the body, when it is a swing that put it there (#310).
+    const from = attacker?.character;
+    if (!guard && from?.swinging) {
+      let least = TOUCHING;
+      const { x, z } = target.root.position;
+      for (let along = 0.2; along <= 1; along += 0.1) {
+        if (!from.weaponAt(along, weaponPoint)) break;
+        const d = Math.hypot(weaponPoint.x - x, weaponPoint.z - z);
+        if (d >= least) continue;
+        least = d;
+        at.copy(weaponPoint);
+      }
+      if (least < TOUCHING) return at;
+    }
     // On the skin facing the blow; a guarded blow meets the forearms, in front of the body.
     this.blowDirection(target, attacker, dir);
     const depth = SURFACE_DEPTH[location] * Math.abs(target.root.scale.x);
@@ -1053,6 +1157,8 @@ export class CombatPresenter {
 
   /** Advance every effect; call once a frame, after the fighters are drawn. */
   update(dt: number, camera: Camera): void {
+    this.showWaiting(dt);
+    this.updateTrails(dt);
     this.blood.update(dt, camera, this.screenHeight);
     this.mist.update(dt, camera, this.screenHeight);
     this.drops.update(dt, camera, this.screenHeight);
@@ -1072,6 +1178,34 @@ export class CombatPresenter {
       }
       const s = o.toFixed(3);
       if (this.overlay.style.opacity !== s) this.overlay.style.opacity = s;
+    }
+  }
+
+  /** Follow every armed fighter's strike with its smear. */
+  private updateTrails(dt: number): void {
+    const ids = this.options.fighterIds?.();
+    if (!ids) return;
+    for (const id of ids) {
+      const character = this.options.fighter(id)?.character;
+      const phase = character?.swing?.phase ?? 0;
+      let trail = this.trails.get(id);
+      const cutting = phase > TRAIL_FROM && phase < TRAIL_TO;
+      if (!trail) {
+        if (!cutting) continue;
+        trail = new SwingTrail(this.trailMaterial, this.trailColor);
+        this.trails.set(id, trail);
+        this.root.add(trail.mesh);
+        this.options.applyLook?.(trail.mesh);
+      }
+      if (!cutting && !trail.active) continue;
+      if (cutting && character) {
+        // The air is heard as the strike sets off, once a swing.
+        const { sounds } = this.options.feedback ?? {};
+        if (!trail.active && phase < 0.9 && sounds && character.weaponAt(1, weaponPoint))
+          this.options.sound?.(sounds.swing, weaponPoint, 1);
+        sampleTrail(trail, character, dt);
+      }
+      trail.update(dt);
     }
   }
 
@@ -1165,6 +1299,8 @@ export class CombatPresenter {
   forget(id: EntityId): void {
     this.bodies.delete(id);
     this.bled.delete(id);
+    this.trails.get(id)?.dispose();
+    this.trails.delete(id);
     this.caps.delete(id);
     for (let i = this.spurts.length - 1; i >= 0; i--) {
       if (this.spurts[i]!.id === id) this.spurts.splice(i, 1);
@@ -1227,6 +1363,8 @@ export class CombatPresenter {
 
   dispose(): void {
     this.root.removeFromParent();
+    for (const t of this.trails.values()) t.dispose();
+    this.trails.clear();
     for (const p of this.pieces) p.group.removeFromParent();
     this.pieces.length = 0;
     for (const caps of this.caps.values()) for (const c of caps) c.removeFromParent();

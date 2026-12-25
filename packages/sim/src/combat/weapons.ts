@@ -73,6 +73,7 @@ export function resolveAttack(
     arc: (move.arcDegrees * Math.PI) / 180,
     staminaCost: move.staminaCost,
     hitStagger: msToTicks(move.hitStaggerMs),
+    ...(move.knockback ? { knockback: move.knockback } : {}),
     sweep: move.sweep === 'RIGHT_TO_LEFT' ? -1 : 1,
     step: at,
     steps: kind === 'LIGHT' ? chain.length + 1 : 1,

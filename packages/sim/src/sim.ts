@@ -818,6 +818,7 @@ export function createSim(options: SimOptions): Sim {
     Combat.state[eid] = idleCombat();
     Combat.faction[eid] = faction;
     Combat.struck[eid] = [];
+    Combat.push[eid] = null;
     Combat.moves[eid] = neutralModifiers(config.movement.staminaMax);
     Hitbox.radius[eid] = box.radius;
     Hitbox.height[eid] = box.height;
@@ -1055,6 +1056,7 @@ export function createSim(options: SimOptions): Sim {
       PlayerInput.current[eid] = m.current;
       Combat.state[eid] = copyCombat(m.combat);
       Combat.struck[eid] = [];
+      Combat.push[eid] = null;
       inputQueues.delete(eid);
       physics.setCharacterPosition(eid, { x: m.x, y: m.y, z: m.z });
     },

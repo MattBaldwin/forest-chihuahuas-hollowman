@@ -4,13 +4,20 @@
  * The sim owns when an attack winds up, strikes and recovers; this only draws it. The drawn time
  * follows the sim's: a swing shown a moment early (from the tap, before the tick that starts it)
  * runs a little slow until the strike, where the two meet exactly; one held by a hit pause runs a
- * little fast until it has caught up. The upper body always plays the swing. The legs play it
+ * little fast until it has caught up. A swing with a target in reach is played as the blend of its
+ * close and lunging versions that touches at that distance, on the tick the sim lands it, and
+ * waits there, weapon on the body, until the authority's hit arrives. The upper body always plays the swing. The legs play it
  * while standing, and keep walking while moving, with the waist turned so the weapon still
  * travels the path the sim sweeps.
  */
 import { damp } from '@fch/shared';
 import { type Object3D, Quaternion, Vector3 } from 'three';
+import type { ResolvedAttack } from '@fch/sim';
+import { reachFor, touchDistance } from './contact';
 import { phaseSeconds, type SwingClip } from './swing';
+
+/** What of an attack decides where it lands (`sweepStrike`). */
+export type Strike = Pick<ResolvedAttack, 'active' | 'arc' | 'sweep' | 'reach' | 'hitRadius'>;
 
 /** An attack to draw: its phases (s), and how far in it is, by the sim. */
 export interface SwingDrive {
@@ -23,7 +30,21 @@ export interface SwingDrive {
   id: number;
   /** Drawn from the tap; the sim has not started it yet. */
   early: boolean;
+  /** The strike as the sim sweeps it, to know what it will hit. Absent: it is aimed at nothing. */
+  strike?: Strike;
 }
+
+/** What a swing is aimed at (reused by its owner every frame). */
+export interface SwingTarget {
+  /** From the attacker's middle to the target's (m, at the body's own scale), and how far to its left (rad). */
+  distance: number;
+  bearing: number;
+  /** When the sim lands it (s after the wind-up ends), or below 0: it is out of the strike. */
+  after: number;
+}
+
+/** Finds what a strike is about to hit (null: nothing). */
+export type SwingAim = (strike: Strike) => SwingTarget | null;
 
 /** Slower than this the legs belong to the swing, faster than `MOVING` to the walk (m/s). */
 const STANDING = 0.25;
@@ -31,29 +52,63 @@ const MOVING = 0.8;
 const LEGS_RATE = 14;
 /** How fast the drawn time may run while it meets the sim's. */
 const CATCH_UP = 1.6;
-const WAIT = 0.4;
+/**
+ * Where the weapon is fully drawn back (a share of the wind-up); the strike is the rest, always at
+ * full speed. Time to spare before the hit is spent coiling up to here, never hanging still.
+ */
+const LOADED = 0.45;
 /** A remote swing plays on this long (s) with no sign of it in the snapshots yet. */
 const UNSEEN_GRACE = 0.15;
 /**
  * An early swing draws back this far into its wind-up and waits there for the sim (a finger still
  * resting on the button); one whose press goes nowhere is dropped after `EARLY_GRACE` s.
  */
-const EARLY_REACH = 0.55;
+const EARLY_REACH = 0.3;
 const EARLY_GRACE = 0.06;
 /** The most a local swing is held back to meet the authority's hits (s). */
 const MAX_LAG = 0.12;
+/** The weapon waits on the target this long (s) for the authority's word, then swings through. */
+const HOLD = 0.12;
+/** The blend of a swing at nothing: a comfortable step. */
+const FREE_REACH = 0.45;
+const REACH_RATE = 30;
+/** The most the body turns to a target that is not straight ahead (rad), and how fast. */
+const TURN = 0.6;
+const TURN_RATE = 22;
+/** A stick's length past the fist (m), until something is held. */
+const WEAPON = 0.6;
 /** How long joins take (s): into a swing, out of one, and into the walk or idle. */
 export const JOIN = { swing: 0.12, action: 0.12, locomotion: 0.24 } as const;
 
 const q = new Quaternion();
+const lunge = new Quaternion();
 const hipsNow = new Quaternion();
 const hipsSwing = new Quaternion();
 const next = new Quaternion();
 const v = new Vector3();
 
-/** Bone `i` between its pose in this row and the next (`n` bones to a row). */
-function sample(quats: Float32Array, i: number, n: number, u: number, out: Quaternion): Quaternion {
-  return out.fromArray(quats, i * 4).slerp(next.fromArray(quats, (i + n) * 4), u);
+/** Bone `i` between its pose in this row and the next (`n` bones to a row), `w` into the lunge. */
+function sample(
+  clip: SwingClip,
+  i: number,
+  n: number,
+  u: number,
+  w: number,
+  out: Quaternion,
+): Quaternion {
+  const { quats, far } = clip;
+  out.fromArray(quats, i * 4).slerp(next.fromArray(quats, (i + n) * 4), u);
+  if (w < 1e-3) return out;
+  lunge.fromArray(far.quats, i * 4).slerp(next.fromArray(far.quats, (i + n) * 4), u);
+  return out.slerp(lunge, w);
+}
+
+/** A number between this row and the next, `w` into the lunge. */
+function place(clip: SwingClip, a: number, b: number, u: number, w: number): number {
+  const p = clip.positions;
+  const f = clip.far.positions;
+  const near = p[a]! + (p[b]! - p[a]!) * u;
+  return near + (f[a]! + (f[b]! - f[a]!) * u - near) * w;
 }
 
 interface BoundClip {
@@ -64,10 +119,14 @@ interface BoundClip {
   readonly hips: number;
   readonly waist: number;
   readonly moved: readonly Object3D[];
+  /** The distance each step of the blend touches at, for the weapon held. */
+  touches: readonly number[];
 }
 
 export class SwingLayer {
   private readonly clips = new Map<string, BoundClip>();
+  /** The upright, in the frame the hips are posed in. */
+  private readonly up = new Vector3(0, 1, 0);
   private clip: BoundClip | null = null;
   private id = Number.NaN;
   private early = false;
@@ -82,12 +141,28 @@ export class SwingLayer {
    * wind-up stretches by it, so the weapon meets the target on the frame the hit lands.
    */
   private lag = 0;
+  /** The word came since the last frame: this frame's clock says how late it was. */
+  private confirmed = false;
   /** The swing is over and the body is settling. */
   private settling = false;
   private legs = 1;
   /** A remote attack announced by its event, not yet taken up. */
   private announced: SwingDrive | null = null;
   private unseen = 0;
+  /** What it is aimed at; null: nothing in reach. */
+  private target: SwingTarget | null = null;
+  private strike: Strike | undefined;
+  /** Asked every frame while the strike can still be shaped. */
+  aim: SwingAim | null = null;
+  private weapon = WEAPON;
+  /** How far it is into the lunge (0..1), and how far the body is turned to the target (rad). */
+  private reach = FREE_REACH;
+  private turn = 0;
+  /** The blow landed (or was waited for long enough): the weapon may go on. */
+  private landed = false;
+  /** The hit comes this long after the wind-up (s); settled once the strike begins. */
+  private after = 0;
+  private held = 0;
 
   constructor(
     find: (name: string) => Object3D | undefined,
@@ -95,6 +170,11 @@ export class SwingLayer {
     lowerBody: readonly string[],
     names: { hips: string; waist: string },
   ) {
+    const frame = find(names.hips)?.parent;
+    if (frame) {
+      frame.updateWorldMatrix(true, false);
+      this.up.applyQuaternion(frame.getWorldQuaternion(q).conjugate());
+    }
     for (const clip of Object.values(clips)) {
       const bones = clip.bones.map((n) => find(n));
       const moved = clip.moved.map((n) => find(n));
@@ -106,6 +186,7 @@ export class SwingLayer {
         hips: clip.bones.indexOf(names.hips),
         waist: clip.bones.indexOf(names.waist),
         moved: moved as Object3D[],
+        touches: clip.contacts.map((c) => touchDistance(c, WEAPON)),
       });
     }
   }
@@ -116,6 +197,33 @@ export class SwingLayer {
 
   get playing(): boolean {
     return this.clip !== null;
+  }
+
+  /**
+   * The weapon has yet to reach a target the sim is about to hit: whatever that hit shows belongs
+   * on the frame it does (`land`).
+   */
+  get striking(): boolean {
+    return (
+      this.clip !== null &&
+      !this.settling &&
+      this.target !== null &&
+      !this.landed &&
+      this.time < this.contact - 1e-4
+    );
+  }
+
+  /** The authority's hit is being shown now: the weapon need not wait for it any longer. */
+  land(): void {
+    this.landed = true;
+  }
+
+  /** The weapon in hand reaches `length` m past the fist. */
+  setWeapon(length: number): void {
+    if (length === this.weapon) return;
+    this.weapon = length;
+    for (const c of this.clips.values())
+      c.touches = c.clip.contacts.map((w) => touchDistance(w, length));
   }
 
   /** The share of the legs that play the swing (0 while nothing plays). */
@@ -135,8 +243,7 @@ export class SwingLayer {
 
   /** The authority's word that the local swing playing began: tells how far behind it is. */
   confirm(): void {
-    if (this.clip && !this.early && !this.settling && this.sim < this.windup + this.active)
-      this.lag = Math.min(MAX_LAG, this.sim);
+    this.confirmed = true;
   }
 
   /** A remote fighter's attack began (`ATTACK_STARTED`). */
@@ -191,10 +298,22 @@ export class SwingLayer {
       }
     }
     if (!this.clip) return 0;
+    if (this.confirmed && !this.early) {
+      this.confirmed = false;
+      // Half a frame on top: the hit's word is then there when the weapon is, and both show in the
+      // same frame, rather than the weapon being there one frame before.
+      if (!this.settling && this.sim < this.windup)
+        this.lag = Math.min(MAX_LAG, this.sim + real / 2);
+    }
 
+    if (join > 0 || this.time < this.contact - 1e-4) {
+      const t = this.strike && this.aim ? this.aim(this.strike) : null;
+      this.target = t && t.after >= 0 ? t : null;
+    }
+    this.follow(join > 0, dt);
     const wantLegs = 1 - Math.min(1, Math.max(0, (speed - STANDING) / (MOVING - STANDING)));
     this.legs = join > 0 ? wantLegs : damp(this.legs, wantLegs, LEGS_RATE, dt);
-    if (join === 0) this.advance(dt);
+    if (join === 0) this.advance(dt, real);
     const over = this.settling || this.time >= this.length;
     // Something else to do, or somewhere to go: leave the swing for it.
     if (over && (otherAction || speed > STANDING)) {
@@ -223,11 +342,35 @@ export class SwingLayer {
     this.windup = d.windup;
     this.active = d.active;
     this.recovery = d.recovery;
+    this.strike = d.strike;
     this.sim = d.elapsed;
     // From its first moment, not from where the sim already is: the start is what sells it.
     this.time = Math.min(Math.max(d.elapsed, 0.017), 0.034);
     this.settling = false;
     this.unseen = 0;
+    this.landed = false;
+    this.held = 0;
+  }
+
+  /** Reach and turn for the target, while the strike can still be shaped. */
+  private follow(now: boolean, dt: number): void {
+    const t = this.target;
+    const open = !this.settling && this.time < this.contact - 1e-4;
+    if (now || this.time < this.windup * LOADED) this.after = t ? t.after : 0;
+    if (open || now) {
+      const reach = t ? reachFor(this.clip!.touches, t.distance) : FREE_REACH;
+      this.reach = now ? reach : damp(this.reach, reach, REACH_RATE, dt);
+    }
+    const turn =
+      t && !this.settling && this.time < this.windup + this.active
+        ? Math.max(-TURN, Math.min(TURN, t.bearing))
+        : 0;
+    if (open || turn === 0) this.turn = damp(this.turn, turn, turn === 0 ? 8 : TURN_RATE, dt);
+  }
+
+  /** When the drawn weapon is on the target (s): the tick the sim lands it. */
+  private get contact(): number {
+    return this.windup + this.after;
   }
 
   private get length(): number {
@@ -239,7 +382,7 @@ export class SwingLayer {
     return phaseSeconds(spec, 4) - phaseSeconds(spec, 3);
   }
 
-  private advance(dt: number): void {
+  private advance(dt: number, real: number): void {
     if (dt <= 0) return;
     if (this.settling && this.time < this.length) {
       // Cut off by the sim (rare): run out what is left at speed.
@@ -248,22 +391,44 @@ export class SwingLayer {
     }
     const meant = this.sim - this.lag;
     const gap = meant - this.time;
+    const { contact } = this;
     let rate = 1;
     if (this.early) {
       // Ease into the drawn-back pose, never past it.
       rate = Math.min(1, Math.max(0, (this.windup * EARLY_REACH - this.time) / 0.04));
-    } else if (gap > 1e-3) rate = Math.min(CATCH_UP, 1 + gap / Math.max(dt, 0.05));
-    else if (gap < -1e-3 && this.time < this.windup) {
-      // Ahead of the sim: meet it where the strike begins.
-      rate = Math.max(WAIT, (this.windup - this.time) / Math.max(1e-3, this.windup - meant));
+    } else if (gap > 1e-3) {
+      // After a hit it drags through what it struck, and only then makes the time up.
+      rate =
+        this.target && this.landed && this.time < this.windup + this.active
+          ? 1
+          : Math.min(CATCH_UP, 1 + gap / Math.max(dt, 0.05));
+    } else if (gap < -1e-3 && this.time < contact) {
+      // Ahead of the sim: meet it where the weapon does.
+      const left = contact - meant;
+      const loaded = this.windup * LOADED;
+      const strike = contact - loaded;
+      rate =
+        this.time < loaded
+          ? Math.min(1, (loaded - this.time) / Math.max(dt, left - strike))
+          : Math.min(1, (contact - this.time) / Math.max(1e-3, left));
     } else if (gap < -1e-3) rate = this.time >= this.length ? 1 : 0.85;
+    const before = this.time;
     this.time += dt * rate;
+    // Early, it arrives with the sim and not a hair before.
+    if (gap < 0 && before < contact && meant < contact) this.time = Math.min(this.time, contact);
+    // On the target: stay there until the blow is felt (or it turns out that it was not).
+    if (this.target && !this.landed && before <= contact && this.time > contact) {
+      this.held += real;
+      if (this.held <= HOLD) this.time = contact;
+      else this.landed = true;
+    }
   }
 
   private phase(t: number): number {
-    const { windup: w, active: a, recovery: r } = this;
-    if (t < w) return t / w;
-    if (t < w + a) return 1 + (t - w) / a;
+    const { windup: w, active: a, recovery: r, contact: c } = this;
+    // The swing's contact pose falls on the tick that hits.
+    if (t < c) return t / c;
+    if (t < w + a) return 1 + (t - c) / (w + a - c);
     if (t < w + a + r) return 2 + (t - w - a) / r;
     return Math.min(4, 3 + (t - this.length) / this.settleLength);
   }
@@ -279,12 +444,13 @@ export class SwingLayer {
     const n = bones.length;
     const legs = this.legs;
     const row = f * n;
-    sample(clip.quats, row + bound.hips, n, u, hipsSwing);
+    const w = this.reach;
+    sample(clip, row + bound.hips, n, u, w, hipsSwing);
     for (let i = 0; i < n; i++) {
       const bone = bones[i]!;
-      if (!lower[i]) sample(clip.quats, row + i, n, u, bone.quaternion);
+      if (!lower[i]) sample(clip, row + i, n, u, w, bone.quaternion);
       else if (legs > 1e-3) {
-        sample(clip.quats, row + i, n, u, q);
+        sample(clip, row + i, n, u, w, q);
         if (legs > 0.999) bone.quaternion.copy(q);
         else bone.quaternion.slerp(q, legs);
       }
@@ -295,16 +461,22 @@ export class SwingLayer {
       const abdomen = bones[bound.waist]!.quaternion;
       abdomen.premultiply(hipsSwing).premultiply(hipsNow);
     }
+    if (Math.abs(this.turn) > 1e-3) {
+      // From the waist up towards the target: about the upright, written in the hips' own frame.
+      q.setFromAxisAngle(this.up, this.turn);
+      hipsNow.copy(bones[bound.hips]!.quaternion);
+      const abdomen = bones[bound.waist]!.quaternion;
+      abdomen.premultiply(hipsNow).premultiply(q).premultiply(hipsNow.conjugate());
+    }
     const m = moved.length;
     if (legs > 1e-3) {
       for (let i = 0; i < m; i++) {
         const a = (f * m + i) * 3;
         const b = a + m * 3;
-        const p = clip.positions;
         v.set(
-          p[a]! + (p[b]! - p[a]!) * u,
-          p[a + 1]! + (p[b + 1]! - p[a + 1]!) * u,
-          p[a + 2]! + (p[b + 2]! - p[a + 2]!) * u,
+          place(clip, a, b, u, w),
+          place(clip, a + 1, b + 1, u, w),
+          place(clip, a + 2, b + 2, u, w),
         );
         moved[i]!.position.lerp(v, legs);
       }

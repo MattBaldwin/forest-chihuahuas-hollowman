@@ -4,6 +4,7 @@ import { CharacterView } from './character-view';
 import type { LocomotionInput } from './locomotion';
 import type { LoadedPlayerRigs } from './rig-loader';
 import type { GroundAt } from './ground-contact';
+import type { SwingAim } from './swing-layer';
 import { type CharacterRig, PLAYER_RIGS } from './rigs';
 
 /**
@@ -15,6 +16,7 @@ export class PlayerView {
   private body: CharacterView | null = null;
   private frame: BodyFrame | null = null;
   private ground: GroundAt = null;
+  private aim: SwingAim | null = null;
 
   private readonly rigs: LoadedPlayerRigs;
 
@@ -41,6 +43,7 @@ export class PlayerView {
         loaded.swings,
       );
       this.body.groundAt = this.ground;
+      this.body.swingAim = this.aim;
       this.root.add(this.body.root);
       this.frame = appearance.bodyFrame;
     }
@@ -51,6 +54,12 @@ export class PlayerView {
   set groundAt(ground: GroundAt) {
     this.ground = ground;
     if (this.body) this.body.groundAt = ground;
+  }
+
+  /** Finds what this fighter's strikes are about to hit (`CharacterView.swingAim`). */
+  set swingAim(aim: SwingAim | null) {
+    this.aim = aim;
+    if (this.body) this.body.swingAim = aim;
   }
 
   /** The rig of the current body (null before the first appearance). */

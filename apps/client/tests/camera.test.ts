@@ -137,6 +137,27 @@ describe('ThirdPersonCamera', () => {
     expect(cam.aimAmount).toBeCloseTo(1, 3);
   });
 
+  it('moves the player aside in a fight so the one struck shows past them, both ways up (#310)', () => {
+    for (const aspect of [844 / 390, 390 / 844]) {
+      const cam = new ThirdPersonCamera();
+      cam.setAspect(aspect);
+      // On screen (NDC): the player's chest, and a target's 1.4 m ahead of it.
+      const gap = () => {
+        cam.camera.updateMatrixWorld();
+        const chest = 1.3;
+        const player = new Vector3(0, chest, 0).project(cam.camera);
+        const foe = new Vector3(0, chest, -1.4).project(cam.camera);
+        return { apart: Math.hypot((foe.x - player.x) * aspect, foe.y - player.y), foe };
+      };
+      const walking = (settle(cam, base), gap());
+      const fighting = (settle(cam, { ...base, fighting: true }), gap());
+      expect(fighting.apart).toBeGreaterThan(walking.apart * 1.3);
+      expect(Math.abs(fighting.foe.x)).toBeLessThan(0.5);
+      const after = (settle(cam, base), gap());
+      expect(after.apart).toBeCloseTo(walking.apart, 3);
+    }
+  });
+
   it('swaps shoulders smoothly', () => {
     const cam = new ThirdPersonCamera();
     settle(cam, base);

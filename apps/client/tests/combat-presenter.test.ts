@@ -29,6 +29,7 @@ const playerGore = (band: AgeBand): FighterGore => ({
   rules: gorePolicyFor(content, band),
 });
 
+const feedback = combatFeedbackFor(content);
 const ATTACKER = 1 as EntityId;
 const TARGET = 2 as EntityId;
 
@@ -50,7 +51,9 @@ async function setup(
   const target = fighter(make(), 0, gore);
   for (const c of [attacker.character!, target.character!])
     c.update({ mode: 'IDLE', speed: 0, vy: 0 }, 0.1);
+  const sounds: string[] = [];
   const presenter = new CombatPresenter({
+    sound: (id) => sounds.push(id),
     fighter: (id) => (id === ATTACKER ? attacker : id === TARGET ? target : null),
     localId: () => ATTACKER,
     groundAt: () => 0,
@@ -67,7 +70,7 @@ async function setup(
   const run = (seconds: number) => {
     for (let t = 0; t < seconds; t += 0.05) presenter.update(0.05, camera);
   };
-  return { presenter, target, run, camera };
+  return { presenter, attacker, target, run, camera, sounds };
 }
 
 const hit = (amount: number, health: number, extra: Partial<SimEvent> = {}): SimEvent =>
@@ -91,6 +94,34 @@ const defeated: SimEvent = {
 };
 
 describe('CombatPresenter', () => {
+  it('shows and sounds a blow on the frame its drawn weapon arrives, not before (#310)', async () => {
+    const { presenter, attacker, camera, sounds } = await setup(fleshGore, {}, feedback);
+    let striking = true;
+    Object.defineProperty(attacker.character!, 'striking', { get: () => striking });
+    presenter.handle([hit(20, 80)]);
+    presenter.update(1 / 60, camera);
+    presenter.update(1 / 60, camera);
+    expect(presenter.stats.flashes).toBe(0);
+    expect(presenter.stats.blood).toBe(0);
+    expect(sounds).toEqual([]);
+    striking = false;
+    presenter.update(1 / 60, camera);
+    expect(presenter.stats.flashes).toBe(1);
+    expect(presenter.stats.blood).toBeGreaterThan(0);
+    expect(sounds).toEqual([feedback.sounds!.blow]);
+  });
+
+  it('never holds a blow back for long, and thuds only when one lands', async () => {
+    const { presenter, attacker, run, sounds } = await setup(fleshGore, {}, feedback);
+    Object.defineProperty(attacker.character!, 'striking', { get: () => true });
+    presenter.handle([hit(20, 80)]);
+    run(0.25);
+    expect(sounds).toHaveLength(1);
+    presenter.handle([hit(4, 76, { blocked: true })]);
+    run(0.25);
+    expect(sounds).toHaveLength(1);
+  });
+
   it('sparks off a block, and no blood', async () => {
     const { presenter } = await setup(fleshGore);
     presenter.handle([hit(5, 95, { blocked: true })]);
@@ -194,7 +225,6 @@ describe('CombatPresenter', () => {
   });
 
   describe('phone readability (#251)', () => {
-    const feedback = combatFeedbackFor(content);
     /** The widest drawn quad of a pool (its instance matrix's side axis). */
     const widest = (presenter: CombatPresenter, name: string) => {
       const mesh = presenter.root.getObjectByName(name) as InstancedMesh;

@@ -1,4 +1,4 @@
-import type { Vector3 } from 'three';
+import { Vector3 } from 'three';
 import {
   type AnimationAction,
   AnimationMixer,
@@ -43,7 +43,8 @@ import {
 import { Inertializer } from './inertia';
 import { HitJolt } from './hit-jolt';
 import type { SwingClip } from './swing';
-import { JOIN, type SwingDrive, SwingLayer } from './swing-layer';
+import { type GripFrame, gripFrame } from './grip';
+import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } from './swing-layer';
 import { applyAppearance } from './appearance';
 import { setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
@@ -163,6 +164,8 @@ const PAUSED_JOLT = 0.4;
 /** What gives way to a blow, from the waist up (`HitJolt`). */
 const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
 
+const weaponAxis = new Vector3();
+
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 export class CharacterView {
   readonly root = new Group();
@@ -217,6 +220,10 @@ export class CharacterView {
   private combatWeight = 0;
   /** Authored swings (#310); null for a rig without them. */
   private readonly swings: SwingLayer | null = null;
+  private weaponLength = 0;
+  private readonly weaponGrip: GripFrame | null;
+  private readonly weaponHand: Object3D | undefined;
+  private readonly aimed: SwingTarget = { distance: 0, bearing: 0, after: 0 };
   /** Joins any two animations without a jump (#310). */
   private readonly joins: Inertializer;
   private readonly jolt: HitJolt | null;
@@ -259,6 +266,8 @@ export class CharacterView {
     this.tuning = tuning;
     const model = cloneSkinned(source);
     this.model = model;
+    this.weaponGrip = gripFrame(model);
+    this.weaponHand = model.getObjectByName(PropertyBinding.sanitizeNodeName('Hand.R'));
     model.scale.setScalar(rig.scale);
     model.rotation.y = rig.facing;
     this.root.add(model);
@@ -367,6 +376,50 @@ export class CharacterView {
   /** The authority confirmed the local player's swing (`SwingLayer.confirm`). */
   confirmSwing(): void {
     this.swings?.confirm();
+  }
+
+  /** Finds what this fighter's strikes are about to hit: swings are drawn to touch it. */
+  set swingAim(aim: SwingAim | null) {
+    if (!this.swings) return;
+    this.swings.aim =
+      aim &&
+      ((strike) => {
+        const target = aim(strike);
+        if (!target) return null;
+        // In the body's own size: a taller one reaches further.
+        this.aimed.distance = (target.distance * this.rig.scale) / this.model.scale.z;
+        this.aimed.bearing = target.bearing;
+        this.aimed.after = target.after;
+        return this.aimed;
+      });
+  }
+
+  /** The held weapon reaches this far past the fist (m); 0: nothing is held. */
+  setWeaponLength(metres: number): void {
+    if (metres === this.weaponLength) return;
+    this.weaponLength = metres;
+    if (metres > 0) this.swings?.setWeapon(metres);
+  }
+
+  /** The held weapon, `along` from the fist (0) to its tip (1), in the world; false without one. */
+  weaponAt(along: number, out: Vector3): boolean {
+    const { weaponGrip: grip, weaponHand: hand } = this;
+    if (!grip || !hand || this.weaponLength <= 0) return false;
+    hand.updateWorldMatrix(true, false);
+    out.copy(grip.point).applyMatrix4(hand.matrixWorld);
+    weaponAxis.copy(grip.axis).transformDirection(hand.matrixWorld);
+    out.addScaledVector(weaponAxis, along * this.weaponLength);
+    return true;
+  }
+
+  /** Its weapon is on the way to a hit the sim lands: what the hit shows waits for `landSwing`. */
+  get striking(): boolean {
+    return this.swings?.striking ?? false;
+  }
+
+  /** The hit its weapon was on the way to is being shown. */
+  landSwing(): void {
+    this.swings?.land();
   }
 
   /** The swing playing (tests, the debug probe). */

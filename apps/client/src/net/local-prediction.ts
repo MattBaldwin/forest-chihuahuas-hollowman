@@ -230,6 +230,7 @@ export class LocalPrediction {
     d.elapsed = elapsed;
     d.id = id;
     d.early = early;
+    d.strike = a;
     return d;
   }
 

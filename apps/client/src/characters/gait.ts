@@ -624,6 +624,8 @@ export class GaitBuilder {
     l2: number;
     heel: Vector3;
     ball: Vector3;
+    /** The toe tip, where it is with the foot flat. */
+    toeTip: Vector3;
     restAnkle: Vector3;
   }[] = [];
   protected readonly restHip = new Vector3();
@@ -683,6 +685,7 @@ export class GaitBuilder {
       // (a rig with no foot skin), a foot 25 cm long with the ankle over its back fifth.
       let heel = new Vector3(0, -pf.y, -0.05);
       let ball = new Vector3(0, -pf.y, 0.14);
+      let toeTip = ball.clone();
       const points = soles?.points[i];
       if (points) {
         const h = points[0].clone().applyMatrix4(f.matrixWorld).sub(pf);
@@ -692,6 +695,7 @@ export class GaitBuilder {
         // The ball of the foot, from the toe tip: the lowest front vertex can be anywhere on a
         // flat forefoot and moves with any change to the shoe's mesh (#231).
         ball = new Vector3(0, heel.y, tip.z * BALL_OF_FOOT);
+        toeTip = tip.clone().setX(0);
       }
       this.legs.push({
         bones: [t, s, f],
@@ -699,6 +703,7 @@ export class GaitBuilder {
         l2: ps.distanceTo(pf),
         heel,
         ball,
+        toeTip,
         restAnkle: pf.clone(),
       });
     });
@@ -1450,7 +1455,7 @@ export function kneePole(side: number, open: number, pelvisYaw: number): Vector3
 }
 
 /** A foot's turn: out by `yaw` about up, then pitched about its lateral axis (toes up: +). */
-function footRotation(pitch: number, yaw: number): Quaternion {
+export function footRotation(pitch: number, yaw: number): Quaternion {
   const turn = new Quaternion().setFromAxisAngle(Y, yaw);
   const lateral = X.clone().applyQuaternion(turn);
   return new Quaternion().setFromAxisAngle(lateral, -pitch).multiply(turn);

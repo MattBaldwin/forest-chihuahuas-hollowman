@@ -2,7 +2,6 @@ import { BODY_FRAMES, type BodyFrame, TICK_MS } from '@fch/protocol';
 import { type Object3D, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
-import { gripFrame } from '../src/characters/grip';
 import type { LocomotionInput } from '../src/characters/locomotion';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import { SWINGS } from '../src/characters/swing';
@@ -36,7 +35,7 @@ interface Move {
 const CHAIN: Move[] = [
   { motion: 'forehand', at: 0.3, windup: 0.2, active: 0.1, recovery: 0.3 },
   { motion: 'backhand', at: 0.7, windup: 0.15, active: 0.1, recovery: 0.3 },
-  { motion: 'overhead', at: 1.05, windup: 0.25, active: 0.1, recovery: 0.45 },
+  { motion: 'overhead', at: 1.05, windup: 0.25, active: 0.1, recovery: 0.35 },
 ];
 
 async function body(frame: BodyFrame): Promise<CharacterView> {
@@ -133,33 +132,34 @@ describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
     }
   });
 
-  it('carries the weapon across the front as the sim sweeps it', async () => {
+  it('carries the weapon through the front, the way the sim sweeps it', async () => {
     const view = await body(frame);
-    const grip = gripFrame(view.body)!;
-    const hand = find(view, 'HandR');
+    view.setWeaponLength(0.61);
     const tip = new Vector3();
-    const base = new Vector3();
-    const q = new Quaternion();
-    const seen: Record<string, number[]> = {};
+    const seen: Record<string, { bearing: number; y: number }[]> = {};
     play(view, 60, 2, (t) => {
       const drive = driveAt(CHAIN, t);
       if (!drive) return;
       const u = (drive.elapsed - drive.windup) / drive.active;
       if (u < 0 || u > 1) return;
-      hand.localToWorld(base.copy(grip.point));
-      tip.copy(grip.axis).applyQuaternion(hand.getWorldQuaternion(q)).multiplyScalar(0.6).add(base);
-      // Coming straight down, it is at the target's head or lower a frame into the strike.
-      if (drive.motion === 'overhead' && u > 0.16) expect(tip.y).toBeLessThan(1.8);
+      view.weaponAt(1, tip);
       // The view faces -Z: bearing to its right is positive.
-      const bearing = Math.atan2(tip.x, -tip.z) * RAD;
-      // The forehand sweeps from the right (+45) to the left, the backhand the other way.
-      const sim =
-        drive.motion === 'overhead' ? 0 : (drive.motion === 'forehand' ? 1 : -1) * (45 - 90 * u);
-      (seen[drive.motion] ??= []).push(bearing - sim);
+      (seen[drive.motion] ??= []).push({ bearing: Math.atan2(tip.x, -tip.z) * RAD, y: tip.y });
     });
-    // One 60 fps frame of a 90° sweep in 100 ms is 15°.
-    for (const [motion, off] of Object.entries(seen))
-      for (const d of off) expect(Math.abs(d), motion).toBeLessThan(20);
+    // In front on the tick that hits (swing-contact.test.ts: on the target), then on through: the
+    // forehand to the left, the backhand to the right, the overhead down.
+    for (const [motion, way] of [
+      ['forehand', -1],
+      ['backhand', 1],
+    ] as const) {
+      const at = seen[motion]!.map((s) => s.bearing * way);
+      expect(Math.abs(at[0]!), `${motion} at the hit`).toBeLessThan(30);
+      at.slice(1).forEach((b, i) => expect(b, `${motion} ${i}`).toBeGreaterThan(at[i]! - 1));
+      expect(at.at(-1)! - at[0]!, `${motion} sweep`).toBeGreaterThan(40);
+    }
+    const down = seen.overhead!;
+    expect(down[0]!.y).toBeLessThan(1.9);
+    expect(down.at(-1)!.y).toBeLessThan(0.8);
     view.dispose();
   });
 
@@ -212,8 +212,8 @@ describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
     expect(hand.getWorldPosition(to).distanceTo(from)).toBeGreaterThan(0.004);
     // A finger that stays down holds the weapon drawn back, short of the strike.
     for (let i = 0; i < 40; i++) view.update({ ...idle, swing: early }, 1 / 60);
-    expect(view.swing!.phase).toBeGreaterThan(0.5);
-    expect(view.swing!.phase).toBeLessThan(0.6);
+    expect(view.swing!.phase).toBeGreaterThan(0.25);
+    expect(view.swing!.phase).toBeLessThan(0.35);
     view.dispose();
   });
 });

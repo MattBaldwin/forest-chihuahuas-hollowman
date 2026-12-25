@@ -33,6 +33,8 @@ export const AttackMove = z.object({
   arcDegrees: z.number().min(0).max(270),
   /** A target hit without blocking cannot act for this long (0: no stagger). */
   hitStaggerMs: z.number().int().min(0).max(3000).default(0),
+  /** A target hit gives this much ground, metres (0: none). A block takes most of it. */
+  knockback: z.number().min(0).max(5).default(0),
   /**
    * Which way the strike crosses the attacker's front (#310). The client draws the weapon on this
    * same path, so what is seen is what hits.

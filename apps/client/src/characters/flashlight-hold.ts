@@ -93,7 +93,7 @@ export const HOLD_TUNING = {
   weightRate: 9,
   aimRate: 22,
   /** How far the arm lets go for the other arm's swing, and how fast (1/s). */
-  loose: 0.6,
+  loose: 0.85,
   looseRate: 14,
 };
 

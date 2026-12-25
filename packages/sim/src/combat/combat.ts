@@ -43,6 +43,8 @@ export interface ResolvedAttack {
   readonly staminaCost: number;
   /** Ticks a target hit without blocking cannot act. */
   readonly hitStagger: number;
+  /** How far a target hit gives ground, metres (default 0). */
+  readonly knockback?: number;
   /** Which way it crosses the attacker's front: 1 from its left to its right (default), -1 back. */
   readonly sweep?: 1 | -1;
   /** Which swing of the light chain this is, from 0 (default), and how many there are. */
