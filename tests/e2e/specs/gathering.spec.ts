@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
 import { watchAppearance } from '../support/appearance';
 import { acceptContentWarning } from '../support/players';
+import { lockPointer } from '../support/pointer-lock';
 
 /**
  * #34: resource nodes and the generic interaction channel, end to end in single player. The
@@ -30,20 +31,6 @@ const countOf = (page: Page, itemId: string) =>
     const s = (window as unknown as GameHandles).__FCH__.game.getState();
     return (s.inventory?.slots ?? []).reduce((n, x) => n + (x?.itemId === id ? x.count : 0), 0);
   }, itemId);
-
-/**
- * The game takes keys once the pointer is locked to its canvas: click the canvas away from the
- * prompt, then wait for the game itself to say so (its "click to look around" hint goes).
- * `document.pointerLockElement` changes before the game's `pointerlockchange` handler runs, so a
- * key pressed on that alone can arrive while the game still thinks it is unlocked.
- */
-async function lockPointer(page: Page): Promise<void> {
-  const box = await page.locator('canvas').first().boundingBox();
-  if (!box) throw new Error('no game canvas');
-  await page.mouse.click(box.x + box.width * 0.25, box.y + box.height * 0.25);
-  await expect(page.getByTestId('lock-hint')).toHaveCount(0);
-  note('pointer locked');
-}
 
 async function startBeside(page: Page, node: string): Promise<void> {
   page.on('pageerror', (error) => {
