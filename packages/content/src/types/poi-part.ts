@@ -43,7 +43,7 @@ const PoiPartType = defineContentType(
     hooks: z.array(Hook).default([]),
     /** A journal page or lore scrap the player can read. */
     text: LocalizableText.optional(),
-    /** Loot rolls here; items come from the zone's loot tier (loot tables arrive later). */
+    /** Loot rolls here: a `container` on this part rolls its `loot-table` this many times (#37). */
     lootRolls: Range.optional(),
   }),
 );

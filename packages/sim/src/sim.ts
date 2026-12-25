@@ -14,6 +14,7 @@ import {
   type EntityKind,
   type EntityId,
   type EntityState,
+  type ItemCount,
   type EquipmentState,
   type CharacterStatsState,
   type Intent,
@@ -72,6 +73,9 @@ import { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
 import { createInventory } from './inventory/inventory';
 import { DEFAULT_STASH, type StashConfig } from './stash/config';
 import { createCampStash, type CampStash } from './stash/stash';
+import { DEFAULT_LOOT, type LootConfig } from './loot/config';
+import { containerSites, createLoot, type ContainerSite, type ContainerView } from './loot/loot';
+import type { LootContext } from './loot/roll';
 import { DEFAULT_LIGHT, type LightConfig } from './light/config';
 import { createLightActions, lightLookup, type LightView } from './light/lights';
 import { PhaseClock, type PhaseClockState } from './phase/clock';
@@ -102,6 +106,13 @@ import {
 
 export interface SimOptions {
   seed: Seed;
+  /**
+   * This game's loot seed (#37): what containers and drops hold. The world seed fixes the world;
+   * this one makes each new game's loot differ even in the same world (single player's world is
+   * fixed). The host creates one per game and keeps it with the game (`sim.lootSeed`, for saves).
+   * Defaults to `seed` (tests, tools).
+   */
+  lootSeed?: Seed;
   mode: GameMode;
   /** Override the system list (tests). Defaults to every registered system. */
   systems?: readonly SystemDef[];
@@ -132,6 +143,8 @@ export interface SimOptions {
     light?: Partial<LightConfig>;
     /** The shared camp stash (#38). */
     stash?: Partial<StashConfig>;
+    /** Loot rarity weights, drop scatter and rotting time (#37). */
+    loot?: Partial<LootConfig>;
     /** Enemy AI budgets and shared numbers (#44). */
     ai?: Partial<Omit<AiConfig, 'population'>> & { population?: Partial<AiConfig['population']> };
     /** Who is looking at what (#45). */
@@ -148,6 +161,17 @@ export interface SimOptions {
    * tests pass a few by hand instead of generating a world.
    */
   resourceNodes?: readonly ResourceNodeSite[];
+  /**
+   * Lootable containers (#37). Defaults to those in `world.pois` (none without a world) when
+   * containers are on (`containersOn`); tests pass a few by hand, which turns them on.
+   */
+  containers?: readonly ContainerSite[];
+  /**
+   * Whether this game has lootable containers (#37). Defaults to the session preset it starts
+   * with (`session-preset.containers`, off in every preset for now); test-kit, dev and test
+   * builds turn them on. Off: no container is placed or offered, and none can be searched.
+   */
+  containersOn?: boolean;
   /** Validated game content. Defaults to every definition in `@fch/content`. */
   content?: ContentRegistry;
   /**
@@ -269,6 +293,8 @@ export interface CombatantOptions {
   hitbox?: { radius: number; height: number };
   /** Tier for kill XP (#43; 1 = easiest). Omit for fighters that give no XP (training targets). */
   xpTier?: number;
+  /** The `loot-table` rolled where it falls (#37); omit for fighters that drop nothing. */
+  lootTable?: string;
 }
 
 /** What a fighter is doing, for tests, tools and adapters. */
@@ -293,6 +319,10 @@ export interface CombatantControl {
 
 export interface Sim {
   readonly seed: Seed;
+  /** This game's loot seed (`SimOptions.lootSeed`, else `seed`). A save keeps it. */
+  readonly lootSeed: Seed;
+  /** Whether this game has lootable containers (`SimOptions.containersOn`, #37). */
+  readonly containersOn: boolean;
   readonly mode: GameMode;
   /** Number of fixed ticks simulated so far. */
   readonly tick: number;
@@ -413,6 +443,22 @@ export interface Sim {
   resourceNodeSync(): SimEvent;
   /** A resource node's state by id, or undefined (tests, tools). */
   getResourceNode(nodeId: number): ResourceNodeView | undefined;
+  /**
+   * Every searched container as a full `CONTAINERS_CHANGED` event (#37). Public state, not
+   * emitted: adapters send it to a client on join, reconnect or reload.
+   */
+  containerSync(): SimEvent;
+  /** A container's state by id, or undefined (tests, tools). */
+  getContainer(containerId: number): ContainerView | undefined;
+  /** The loot context at a point now: ring, zone, phase, firelight, Mark (#37). */
+  lootContextAt(position: { x: number; y: number; z: number }): LootContext;
+  /**
+   * One roll of a `loot-table` in `context` with a stream of its own (crafting, rewards, tests).
+   * Gives nothing to anyone: the caller decides where the items go.
+   */
+  rollLoot(tableId: string, context: LootContext, seedLabel: string): ItemCount[];
+  /** Roll `tableId` at a point and spill the finds there as world items that rot away (#37). */
+  dropLoot(tableId: string, position: { x: number; y: number; z: number }): ItemCount[];
   /** The player's interaction channel in progress, or undefined (tests, tools). */
   getInteraction(playerId: string): Channel | undefined;
   /** A player's XP and level (#43), or undefined if not in the sim. */
@@ -705,6 +751,37 @@ export function createSim(options: SimOptions): Sim {
     groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
   });
   interactions.register(stash.provider);
+  const lootSeed = options.lootSeed ?? options.seed;
+  // Its own root: loot depends on the game's loot seed, never on the world or other systems.
+  const lootRng = createRng(lootSeed).fork('loot');
+  // Fixed when the game is made: every multiplayer preset agrees on it (a content rule), so the
+  // lobby's session length never changes it.
+  const containersOn =
+    options.containersOn ??
+    (options.containers !== undefined ||
+      sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').containers);
+  const loot = createLoot({
+    c,
+    events,
+    tick: () => tick,
+    content,
+    config: { ...DEFAULT_LOOT, ...options.config?.loot },
+    sites: containersOn
+      ? (options.containers ?? containerSites(options.world?.pois ?? [], content))
+      : [],
+    rng: lootRng,
+    inventory,
+    phase: () => clock.state.phase,
+    lightAt: (p) => light.levelAt(p),
+    litThreshold: lightConfig.litThreshold,
+    ringAt: (x, z) => terrain?.ringAt(x, z) ?? 1,
+    groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
+    owner: (eid) => c.Player.playerId[eid],
+    channelTarget: (eid) => interactions.channelOf(eid)?.target,
+  });
+  // Off (#37), it has no sites, so it offers and finds no container; it stays registered because
+  // its update also rots drops and drops fighters' loot.
+  interactions.register(loot.provider);
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
   const intentHandlers: IntentHandlers = {
     ...inventory.intents,
@@ -840,6 +917,8 @@ export function createSim(options: SimOptions): Sim {
         itemId: WorldItem.itemId[eid] as string,
         count: WorldItem.count[eid] as number,
       };
+      const rotsAt = WorldItem.despawnTick[eid];
+      if (rotsAt !== undefined) state.item.rotsAtTick = rotsAt;
     }
     return state;
   }
@@ -867,6 +946,8 @@ export function createSim(options: SimOptions): Sim {
 
   const sim: Sim = {
     seed: options.seed,
+    lootSeed,
+    containersOn,
     mode: options.mode,
     events,
     physics,
@@ -1154,6 +1235,7 @@ export function createSim(options: SimOptions): Sim {
       CombatProfile.moveset[eid] = o.moveset ?? config.combat.unarmedMoveset;
       CombatProfile.attackSpeed[eid] = stats.ATTACK_SPEED;
       CombatProfile.xpTier[eid] = o.xpTier;
+      CombatProfile.lootTable[eid] = o.lootTable;
       CombatControl.buttons[eid] = 0;
       CombatControl.moveX[eid] = 0;
       CombatControl.moveY[eid] = 0;
@@ -1260,6 +1342,12 @@ export function createSim(options: SimOptions): Sim {
 
     resourceNodeSync: () => resourceNodes.sync(),
     getResourceNode: (nodeId) => resourceNodes.view(nodeId),
+    containerSync: () => loot.sync(),
+    getContainer: (id) => loot.view(id),
+    lootContextAt: (p) => loot.contextAt(p),
+    rollLoot: (tableId, context, seedLabel) =>
+      loot.roller.roll(tableId, context, lootRng.fork(`roll:${seedLabel}`)),
+    dropLoot: (tableId, p) => loot.drop(tableId, p),
     getInteraction(playerId) {
       const eid = players.get(playerId);
       return eid === undefined ? undefined : interactions.channelOf(eid);

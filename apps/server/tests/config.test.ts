@@ -14,6 +14,7 @@ describe('loadConfig', () => {
       allowedOrigins: ['http://localhost:5173', 'http://localhost:4173'],
       logLevel: 'info',
       shutdownTimeoutMs: 10_000,
+      lootContainers: false,
       hollowman: {
         voice: 'FALLBACK',
         apiKey: null,
@@ -32,6 +33,7 @@ describe('loadConfig', () => {
       ALLOWED_ORIGINS: 'https://play.example.com/, https://beta.example.com',
       LOG_LEVEL: 'debug',
       SHUTDOWN_TIMEOUT_MS: '2500',
+      LOOT_CONTAINERS: 'on',
       ANTHROPIC_API_KEY: 'test-key-not-real',
       HOLLOWMAN_MODEL: 'claude-opus-5-6',
       HOLLOWMAN_EFFORT: 'medium',
@@ -45,6 +47,7 @@ describe('loadConfig', () => {
       allowedOrigins: ['https://play.example.com', 'https://beta.example.com'],
       logLevel: 'debug',
       shutdownTimeoutMs: 2500,
+      lootContainers: true,
       hollowman: {
         voice: 'MODEL',
         apiKey: 'test-key-not-real',

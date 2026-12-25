@@ -211,6 +211,20 @@ grouped `dialogue` and a `model`.
   `xpTier` is the hook for kill XP. Rules: `runSpeed` ≥ `walkSpeed` and `leashRadius` >
   `patrolRadius`.
 
+## Loot tables
+
+- `loot-table` (#37): `rolls` weighted picks from `entries` plus every `guaranteed` drop. An entry
+  has a `kind`: `ITEM` (an `item` with a `count`), `TABLE` (a nested table, rolled once) or
+  `NOTHING`, and a `weight` and an optional `minRing`. Nested tables must not loop.
+- Common loot left on the ground rots after five minutes. Rare-or-better items and `guaranteed`
+  drops stay.
+- Tables never mention zones. The sim scales each item entry's weight by its item's `rarity`
+  against the ring's `lootTier`. Rarer items weigh more further out, and more again at night
+  outside firelight (ADR 0070). To make loot deeper in the forest rarer, give the items the right
+  `rarity`; there is no need for a table per ring.
+- Enemies roll a table where they fall when spawned with `lootTable`. Crafting and rewards use
+  `sim.rollLoot`.
+
 ## Vegetation, points of interest and landmarks
 
 - `zone.vegetation`: tree, rock and foliage densities (per hectare), weighted `trees` (species
@@ -228,5 +242,11 @@ grouped `dialogue` and a `model`.
   `SCARE`). `uniqueVariants` stops a world repeating the same assembly (hollowed campsites).
 - `poi-part`: one modular part in one or more `groups`, for one slot, with optional ring limits,
   a placeholder (primitive shapes) or `model`, a `blocker`, `hooks`, lore `text` and loot rolls.
+- `container` (#37): something lootable at a point of interest (`CRATE`, `BACKPACK`, `COOLER`):
+  the `poi-part`s it stands on (a part holds at most one container), its `loot-table`, its
+  prompt `verb` and `searchSeconds`. It is searched once per world, rolling its table once per
+  loot roll of its part.
+  Containers are **off** in every `session-preset` (`containers: false`) until their art passes
+  review: a normal game places none. Test-kit, dev and test builds turn them on.
 - `landmark`: a one-off set-piece in a radial `band` of its zone's ring, with a placeholder or
   `setPiece` model. `worldContent(registry)` gathers everything `@fch/worldgen` needs.

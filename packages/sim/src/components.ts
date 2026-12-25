@@ -159,6 +159,8 @@ const combatProfile = () => ({
   attackSpeed: [] as number[],
   /** Its tier for kill XP (#43); undefined gives no XP (training targets). */
   xpTier: [] as (number | undefined)[],
+  /** The `loot-table` it drops when defeated (#37), if any. */
+  lootTable: [] as (string | undefined)[],
 });
 
 /** Buttons and movement for a fighter that is not a player (written by AI, #44). */
@@ -180,6 +182,8 @@ const progression = () => ({
 const worldItem = () => ({
   itemId: [] as string[],
   count: [] as number[],
+  /** The tick it rots away on (loot, #37); undefined for items that stay (player drops). */
+  despawnTick: [] as (number | undefined)[],
 });
 
 /**
