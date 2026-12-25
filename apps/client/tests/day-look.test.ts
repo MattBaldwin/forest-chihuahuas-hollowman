@@ -52,6 +52,10 @@ describe('the day look (#29)', () => {
     expect(day.moon.skyIntensity).toBeGreaterThan(night.moon.skyIntensity);
     // Sunlight drowns a flashlight.
     expect(day.flashlight.intensity).toBeLessThan(night.flashlight.intensity * 0.15);
+    // On a phone held upright too: its own beam was left at full, a bright disc by the player (#259).
+    expect(day.flashlight.upright.intensity).toBeLessThan(
+      night.flashlight.upright.intensity * 0.15,
+    );
     // The night stays exactly as signed off.
     expect(night.flashlight).toEqual(DEFAULT_LOOK.flashlight);
     expect(night.fog.density).toBe(camp().fogDensity);

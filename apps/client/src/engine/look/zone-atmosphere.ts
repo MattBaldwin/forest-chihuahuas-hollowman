@@ -377,6 +377,7 @@ export function resolveLook(
   out.moon.cloudShade = lerp(base.moon.cloudShade, DAY_CLOUD_SHADE, phase.daylight);
   const torch = 1 - phase.daylight * DAY_FLASHLIGHT_DROP;
   out.flashlight.intensity = base.flashlight.intensity * torch;
+  out.flashlight.upright.intensity = base.flashlight.upright.intensity * torch;
   out.flashlight.beam = base.flashlight.beam * torch;
   out.sky.moonBrightness = base.sky.moonBrightness * (1 - phase.daylight);
   out.sky.daylight = phase.daylight;
