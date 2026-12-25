@@ -326,6 +326,7 @@ export class GameRoom extends Room {
       sim.containerSync(),
       this.comms.sync(this.commsTime()),
       sim.progressionSync(client.sessionId),
+      sim.recipesSync(client.sessionId),
     ].filter((e) => e !== undefined);
     if (sync.length > 0) {
       client.send('EVENTS', { type: 'EVENTS', events: sync } satisfies EventsMessage);

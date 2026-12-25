@@ -23,6 +23,11 @@ export const INTERACTION_TARGET_KINDS = [
   'WORLD_ITEM',
   'STASH',
   'CONTAINER',
+  /**
+   * A craft in progress (#307): `id` is the craft job the sim made for it, standing where it is
+   * made (the crafter, or the campfire for a campfire recipe).
+   */
+  'CRAFT',
 ] as const;
 export type InteractionTargetKind = (typeof INTERACTION_TARGET_KINDS)[number];
 
@@ -85,6 +90,14 @@ export const INTERACTION_REFUSALS = [
   'INVENTORY_FULL',
   /** Someone else is already on it (a container being searched, #37). */
   'IN_USE',
+  /** Crafting (#307): no such recipe, or the player hasn't learned it. */
+  'UNKNOWN_RECIPE',
+  /** Crafting: the pack (and the camp stash, at the campfire) lacks an input. */
+  'MISSING_MATERIALS',
+  /** Crafting: the recipe is made at a station (the campfire) the player isn't at. */
+  'NEEDS_STATION',
+  /** Crafting is off in this game (its session preset). */
+  'CRAFTING_OFF',
 ] as const;
 export type InteractionRefusal = (typeof INTERACTION_REFUSALS)[number];
 
