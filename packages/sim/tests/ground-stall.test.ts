@@ -80,31 +80,33 @@ describe('prediction at a low solid (#294)', () => {
     return inputs;
   }
 
-  it('needs no correction above 1 cm at 1, 2 and 4 ticks of delay, from 8 directions', () => {
-    let worst = 0;
-    for (const delay of [1, 2, 4]) {
-      for (const mode of ['stop', 'push'] as const) {
-        for (let k = 0; k < 8; k++) {
-          const angle = (k / 8) * Math.PI * 2 + 0.3;
-          const start = { x: Math.cos(angle) * 3.6, z: Math.sin(angle) * 3.6 };
-          const inputs = record(start, mode);
-          for (const quantize of [false, true]) {
-            const r = runPredictionHarness(inputs, {
-              upTicks: delay,
-              downTicks: delay,
-              quantize,
-              staticWorld: rock,
-              start: { ...start, yaw: yawTo(start.x, start.z) },
-            });
-            expect(r.serverAck).toBe(r.sent);
-            expect(r.finalError).toBeLessThan(0.002);
-            worst = Math.max(worst, ...r.corrections);
-          }
+  // One test for each delay and way of running: 6 tests of 16 runs, 96 in all.
+  const cases = [1, 2, 4].flatMap((delay) =>
+    (['stop', 'push'] as const).map((mode) => ({ delay, mode })),
+  );
+  it.each(cases)(
+    'needs no correction above 1 cm at $delay ticks of delay ($mode), from 8 directions',
+    ({ delay, mode }) => {
+      let worst = 0;
+      for (let k = 0; k < 8; k++) {
+        const angle = (k / 8) * Math.PI * 2 + 0.3;
+        const start = { x: Math.cos(angle) * 3.6, z: Math.sin(angle) * 3.6 };
+        const inputs = record(start, mode);
+        for (const quantize of [false, true]) {
+          const r = runPredictionHarness(inputs, {
+            upTicks: delay,
+            downTicks: delay,
+            quantize,
+            staticWorld: rock,
+            start: { ...start, yaw: yawTo(start.x, start.z) },
+          });
+          expect(r.serverAck).toBe(r.sent);
+          expect(r.finalError).toBeLessThan(0.002);
+          worst = Math.max(worst, ...r.corrections);
         }
       }
-    }
-    // Up to 0.45 m before the fix.
-    expect(worst).toBeLessThan(0.01);
-    // 1.2 s alone; beside every other package's tests it has passed 5 s, the default limit.
-  }, 20_000);
+      // Up to 0.45 m before the fix.
+      expect(worst).toBeLessThan(0.01);
+    },
+  );
 });
