@@ -201,24 +201,16 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     stickHome: { left: 84, bottom: 80 },
     stickInset: 64,
     stickRadius: 56,
+    // #296 round 6 review: one list, armed or not. Jump and the light have one place each in
+    // every state (a trained thumb never finds Block where Jump was); unarmed, Use takes the
+    // corner and Attack (shown only near a threat) its slot, and nothing else moves.
+    // Round 5's fight cluster: Attack with Dodge and Block on one tight arc round the thumb
+    // (Dodge up-left, as near the stick's zone as a stick started anywhere in it allows; Block
+    // above Attack, where an attacker at contact distance with the closer combat camera (#310)
+    // does not stand). Jump, the Use/Attack slot and the light stand in one column up the
+    // screen's edge, clear of the ring on a target in front of the player. Crouch by the stick.
+    // Every gap 8 pt or more.
     buttons: [
-      { id: 'attack', anchor: true, right: 62, bottom: 84, size: 84 },
-      { id: 'dodge', angle: 134.5, radius: 78, size: 52 },
-      { id: 'jump', angle: 87.4, radius: 89, size: 52 },
-      { id: 'interact', angle: 114.3, radius: 134, size: 60 },
-      // By the stick, armed or not (#296 round 5 review: Crouch keeps one place).
-      { id: 'crouch', stick: true, size: 52 },
-      { id: 'block', angle: 106.3, radius: 196, size: 52 },
-      { id: 'flashlight', angle: 89, radius: 221, size: 52 },
-    ],
-    // #296 round 5 review, armed: the fight cluster is Attack with Dodge and Block on one tight
-    // arc round the thumb (Dodge up-left, as near the stick's zone as a stick started anywhere in
-    // it allows; Block above Attack: an attacker at contact distance with the closer combat
-    // camera (#310) stands just right of the middle, half to two thirds of the way down, where
-    // the old outer Block sat). Jump, Use and the light stand in one column
-    // up the screen's edge, clear of the ring on a target in front of the player (up-left, Use
-    // sat on it): Jump, then Use (only with something to use), the light smaller and highest. Crouch keeps its place by the stick, armed or not. Every gap 8 pt or more.
-    armed: [
       { id: 'attack', anchor: true, right: 62, bottom: 84, size: 84 },
       { id: 'dodge', angle: 152, radius: 80, size: 56 },
       { id: 'block', angle: 80, radius: 80, size: 54 },
@@ -236,27 +228,11 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     stickHome: { left: 110, bottom: 104 },
     stickInset: 64,
     stickRadius: 60,
-    // The right thumb pivots from the bottom-right corner, so the big corner slot sits there:
-    // Attack when a weapon is in hand, Use when not (`SlotSwap`). #296 round 3 (thumb arc):
-    // its centre is 93 pt from the safe area's bottom outer corner (main had 96, upright 104), and
-    // every ring button is nearer that corner than on main. On a 110 pt ring with 8 pt gaps, only
-    // five buttons fit between the HUD's top row and the bottom edge (solver in the PR), so
-    // CROUCH moved to the movement thumb's side, where it is wanted as something comes round a
-    // tree. Going round from the top: the other shared slot (Use, or Attack when unarmed), dodge,
-    // jump at the thumb's easiest reach, block (shown near a foe) and the light, low on the
-    // left, reachable in a hurry in the dark.
+    // #296 round 6 review: one list, armed or not, so Jump and the light keep one place each in
+    // every state. Round 4's arc round the corner slot (Attack armed, Use unarmed: `SlotSwap`):
+    // Dodge to its left, the other shared slot above-left, Jump above, at the thumb's easiest
+    // reach; Block and the light quieter outside the arc; Crouch by the stick.
     buttons: [
-      { id: 'attack', anchor: true, right: 66, bottom: 66, size: 84 },
-      { id: 'interact', angle: 78, radius: 110, size: 50 },
-      { id: 'dodge', angle: 107.6, radius: 110, size: 46 },
-      { id: 'jump', angle: 136.1, radius: 110, size: 46 },
-      { id: 'block', angle: 164.7, radius: 110, size: 46 },
-      { id: 'flashlight', angle: 193.2, radius: 110, size: 46 },
-      { id: 'crouch', stick: true, size: 52 },
-    ],
-    // #296 round 4, armed: the same arc as upright (DODGE, GATHER, JUMP round ATTACK), block and
-    // the light quieter outside it, CROUCH still by the stick.
-    armed: [
       { id: 'attack', anchor: true, right: 66, bottom: 66, size: 84 },
       { id: 'dodge', angle: 180, radius: 80, size: 58 },
       { id: 'interact', angle: 112, radius: 90, size: 50 },
@@ -519,4 +495,34 @@ export function buttonVisible(def: TouchButtonDef, ctx: TouchContext): boolean {
     case 'THREAT':
       return ctx.threat;
   }
+}
+
+/** Space between the name beside Use and Use, px. */
+export const USE_NAME_GAP = 8;
+/** Space kept between the name beside Use and the stick's ring (its drawn edge is wider), px. */
+export const USE_NAME_RING_GAP = 12;
+/** The widest the name beside Use may be, px (wider stays two short lines, not one long). */
+export const USE_NAME_MAX = 168;
+
+/**
+ * How wide the name beside Use may be (#296 round 6: a long name was cut short, and its count with
+ * it, and nearly touched the stick's ring). Upright it sits beside Use, towards the stick, so it
+ * gets the room between the two, less a gap at each end; it wraps onto a second line rather than
+ * be cut. Sideways it sits above Use, where only `USE_NAME_MAX` applies.
+ */
+export function nameBesideUseWidth(
+  layout: OrientationLayout,
+  vp: Viewport,
+  mirror: boolean,
+  use: Pick<PlacedButton, 'x' | 'size'>,
+  stickScale: number,
+  orientation: 'PORTRAIT' | 'LANDSCAPE',
+): number {
+  if (orientation === 'LANDSCAPE') return USE_NAME_MAX;
+  const home = stickHome(layout, vp, mirror);
+  const ring = layout.stickRadius * stickScale;
+  const room = mirror
+    ? home.x - ring - USE_NAME_RING_GAP - (use.x + use.size / 2 + USE_NAME_GAP)
+    : use.x - use.size / 2 - USE_NAME_GAP - (home.x + ring + USE_NAME_RING_GAP);
+  return Math.floor(Math.min(USE_NAME_MAX, room));
 }

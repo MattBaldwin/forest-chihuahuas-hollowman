@@ -91,9 +91,12 @@ describe('thumb arc (#296 round 3)', () => {
     const bare = placeButtons(TOUCH_LAYOUTS.PORTRAIT, UP, false, { swapped: true });
     expect(find(bare, 'interact').corner).toBe(true);
     expect(find(bare, 'interact').x).toBe(find(armed, 'attack').x);
-    // Unarmed is layout A as approved: Attack where A puts Use.
-    const a = TOUCH_LAYOUTS.PORTRAIT.buttons.find((b) => b.id === 'interact');
-    expect(a && 'angle' in a ? a.angle : null).toBe(114.3);
+    // #296 round 6: unarmed, Attack takes Use's armed place, and nothing else moves.
+    expect([find(bare, 'attack').x, find(bare, 'attack').y]).toEqual([
+      find(armed, 'interact').x,
+      find(armed, 'interact').y,
+    ]);
+    expect(TOUCH_LAYOUTS.PORTRAIT.armed).toBeUndefined();
     // #296 round 5 review: CROUCH keeps one place, by the stick, armed or not (it was in the
     // cluster unarmed).
     expect(find(bare, 'crouch').stickSide).toBe(true);
@@ -200,14 +203,19 @@ describe('armed arc (#296 round 4)', () => {
     });
   }
 
-  it('unarmed stays layout A: nothing is quieter, and Use has the corner', () => {
+  it('unarmed, Use has the corner and every other button keeps its look (#296 round 6)', () => {
     for (const [vp, layout] of [
       [UP, TOUCH_LAYOUTS.PORTRAIT],
       [SIDE, TOUCH_LAYOUTS.LANDSCAPE],
     ] as const) {
       const bare = placeButtons(layout, vp, false, { swapped: true });
+      const armed = placeButtons(layout, vp, false, { swapped: false });
       expect(find(bare, 'interact').corner).toBe(true);
-      expect(bare.every((b) => !b.secondary)).toBe(true);
+      expect(find(bare, 'interact').secondary).toBe(false);
+      for (const b of bare) {
+        if (b.def.id === 'interact' || b.def.id === 'attack') continue;
+        expect(b.secondary, b.def.id).toBe(find(armed, b.def.id).secondary);
+      }
     }
   });
 
@@ -217,7 +225,8 @@ describe('armed arc (#296 round 4)', () => {
       [SIDE, TOUCH_LAYOUTS.LANDSCAPE],
     ] as const) {
       const moved = movedOnSwap(layout, vp, false);
-      expect(moved).toEqual(expect.arrayContaining(['attack', 'interact', 'dodge', 'jump']));
+      // #296 round 6: only the shared pair moves (Jump and the rest keep one place).
+      expect([...moved].sort()).toEqual(['attack', 'interact']);
       const s = new SlotSwap(true);
       expect(s.update(false, false, 1000)).toBe(true);
       for (const id of moved) expect(s.accepts(id, 1100, moved), id).toBe(false);

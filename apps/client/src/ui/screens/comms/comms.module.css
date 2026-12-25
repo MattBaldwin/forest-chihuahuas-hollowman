@@ -601,7 +601,10 @@
   }
 
   .hud[data-feed='top'][data-open='false'] .hudLog {
-    max-height: calc(var(--touch-left-top, 100vh) - 8px - var(--feed-top));
+    max-height: min(
+      var(--feed-two-rows),
+      calc(var(--touch-left-top, 100vh) - 8px - var(--feed-top))
+    );
     overflow: hidden;
   }
 }
@@ -625,6 +628,41 @@
   .hud[data-feed='top'] .hudLog .line {
     animation: none;
   }
+}
+
+/*
+ * #296 round 6 review: the idle touch feed is one softer backing shared by its lines, at most two
+ * rows tall (a line that does not fit is left out whole, `ChatLog`), and a line that wraps is
+ * balanced so its last word is never alone on the second row. It fades with its last line.
+ */
+.hud[data-feed='top'][data-open='false'] .hudLog {
+  --feed-row: 1.3em;
+  --feed-pad-y: 4px;
+  --feed-two-rows: calc(2 * var(--feed-row) + 2 * var(--feed-pad-y));
+
+  box-sizing: border-box;
+  max-height: var(--feed-two-rows);
+  padding: var(--feed-pad-y) var(--hud-panel-pad-x);
+  line-height: var(--feed-row);
+  background: rgb(9 12 16 / 36%);
+  border-radius: var(--hud-panel-radius);
+  transition: opacity 2s ease;
+}
+
+.hud[data-feed='top'][data-open='false'] .hudLog[data-fading='true'] {
+  opacity: 0;
+}
+
+.hud[data-feed='top'][data-open='false'] .hudLog .line {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 75%);
+  text-wrap: balance;
+  /* Its time out is the 2 s fade at the end of `TOUCH_LINE_MS` (`data-fading`), not the HUD's
+     12 s animation, which held it at full strength until it vanished. */
+  animation: none;
 }
 
 .dockRound {

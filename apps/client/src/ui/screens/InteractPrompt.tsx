@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { sameTarget } from '@fch/protocol';
 import { tagPath, type TagSpot } from '../../camera/tag-place';
 import { useInputMode } from '../../input/touch/input-mode';
 import {
@@ -15,11 +16,80 @@ import {
   type Notice,
   type PromptTarget,
 } from '../../state/interaction-store';
-import { setTagSize, useTagSpot } from '../../state/tag-store';
+import { setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
 import styles from './InteractPrompt.module.css';
 
 /** How long a notice stays up, ms (matches the CSS fade). */
 const NOTICE_MS = 2600;
+/**
+ * #296 round 6 review ("the tag jumps to the button and vanishes in one frame"): when the name
+ * moves from the tag to Use, the tag slides toward Use over this long, ms, fading as the name
+ * fades in there…
+ */
+export const TAG_SLIDE_MS = 150;
+/** …and when the prompt ends, the tag, the name on Use and the ring fade out together, ms. */
+export const TAG_FADE_MS = 120;
+
+/** What the prompt showed last frame. */
+export interface PromptFrame {
+  prompt: PromptTarget | null;
+  spot: TagSpot | null;
+  channel: boolean;
+  nameOnUse: boolean;
+}
+
+/** A copy of the last tag, drawn while it leaves (display only: no test ids, no taps). */
+export interface TagGhost {
+  prompt: PromptTarget;
+  spot: TagSpot | null;
+  mode: 'SLIDE' | 'FADE';
+}
+
+/** Whether the tag just left, and how: toward Use (`SLIDE`) or with the prompt (`FADE`). */
+export function tagGhost(prev: PromptFrame, next: PromptFrame): TagGhost | null {
+  if (!prev.prompt || prev.channel || next.channel) return null;
+  const same = !!next.prompt && sameTarget(next.prompt.target, prev.prompt.target);
+  if (same && prev.spot && !next.spot && next.nameOnUse) {
+    return { prompt: prev.prompt, spot: prev.spot, mode: 'SLIDE' };
+  }
+  if (!next.prompt) return { prompt: prev.prompt, spot: prev.spot, mode: 'FADE' };
+  return null;
+}
+
+/** The leaving tag, kept for its animation, then dropped. */
+function useTagGhost(frame: PromptFrame): { ghost: TagGhost; id: number } | null {
+  const prev = useRef<PromptFrame>(frame);
+  const [shown, setShown] = useState<{ ghost: TagGhost; id: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = prev.current;
+    prev.current = frame;
+    const g = tagGhost(was, frame);
+    if (!g) {
+      // The same object back (or a new one): no copy over the live tag.
+      if (frame.prompt) setShown(null);
+      return;
+    }
+    const id = performance.now();
+    setShown({ ghost: g, id });
+    const t = setTimeout(
+      () => setShown((s) => (s?.id === id ? null : s)),
+      g.mode === 'SLIDE' ? TAG_SLIDE_MS : TAG_FADE_MS,
+    );
+    return () => clearTimeout(t);
+  }, [frame.prompt, frame.spot, frame.channel, frame.nameOnUse]);
+  return shown;
+}
+
+/** How far the tag's middle is from Use's, px (0, 0 without the button). */
+function towardUse(spot: TagSpot): { dx: number; dy: number } {
+  const use = document.querySelector('[data-testid="touch-interact"]');
+  if (!use) return { dx: 0, dy: 0 };
+  const r = use.getBoundingClientRect();
+  return {
+    dx: r.left + r.width / 2 - (spot.left + spot.width / 2),
+    dy: r.top + r.height / 2 - (spot.top + spot.height / 2),
+  };
+}
 
 /**
  * The interaction prompt (#34), since #296 round 3 a small name tag tied to the object: on a
@@ -34,15 +104,49 @@ export function InteractPrompt() {
   const notice = useInteractionState((s) => s.notice);
   const noticeShown = useFreshNotice(notice?.id ?? null);
   const spot = useTagSpot();
+  const nameOnUse = useNameOnUse();
   const touch = useInputMode() === 'TOUCH';
+  const leaving = useTagGhost({ prompt, spot, channel: channel !== null, nameOnUse });
+  const ghost = leaving?.ghost;
+  const move = ghost?.mode === 'SLIDE' && ghost.spot ? towardUse(ghost.spot) : { dx: 0, dy: 0 };
   return (
-    <InteractPromptView
-      prompt={prompt}
-      channel={channel}
-      notice={notice && noticeShown ? notice : null}
-      spot={spot}
-      touch={touch}
-    />
+    <>
+      <InteractPromptView
+        prompt={prompt}
+        channel={channel}
+        notice={notice && noticeShown ? notice : null}
+        spot={spot}
+        touch={touch}
+      />
+      {ghost && (
+        <div
+          key={leaving.id}
+          className={styles.ghost}
+          data-mode={ghost.mode}
+          aria-hidden="true"
+          style={
+            {
+              '--ghost-dx': `${move.dx}px`,
+              '--ghost-dy': `${move.dy}px`,
+              '--ghost-ms': `${ghost.mode === 'SLIDE' ? TAG_SLIDE_MS : TAG_FADE_MS}ms`,
+              // It shrinks about its own middle, not the screen's.
+              transformOrigin: ghost.spot
+                ? `${ghost.spot.left + ghost.spot.width / 2}px ${ghost.spot.top + ghost.spot.height / 2}px`
+                : undefined,
+            } as CSSProperties
+          }
+        >
+          <InteractPromptView
+            prompt={ghost.prompt}
+            channel={null}
+            notice={null}
+            spot={ghost.spot}
+            touch={touch}
+            ghost
+          />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -55,6 +159,8 @@ export interface InteractPromptViewProps {
   spot?: TagSpot | null;
   /** On a touch screen (Use carries the verb; no key). */
   touch?: boolean;
+  /** A leaving copy (`TagGhost`): not measured, no test ids, not tappable. */
+  ghost?: boolean;
 }
 
 /** The prompt as a pure view of its state (tests render it directly). */
@@ -64,6 +170,7 @@ export function InteractPromptView({
   notice,
   spot = null,
   touch = false,
+  ghost = false,
 }: InteractPromptViewProps) {
   const tag = channel ? (
     <ChannelTag channel={channel} />
@@ -74,10 +181,11 @@ export function InteractPromptView({
         className={`ui-interactive ${styles.prompt}`}
         data-blocked={prompt.missingTool ? 'true' : 'false'}
         data-touch={touch ? 'true' : 'false'}
-        onClick={() => pressInteract()}
+        onClick={ghost ? undefined : () => pressInteract()}
         aria-keyshortcuts="E"
         aria-label={`${prompt.verb} ${prompt.name}`}
-        data-testid="interact-prompt"
+        data-testid={ghost ? undefined : 'interact-prompt'}
+        tabIndex={ghost ? -1 : undefined}
       >
         {!touch && <kbd className={styles.key}>E</kbd>}
         <span className={styles.label}>
@@ -103,7 +211,11 @@ export function InteractPromptView({
   if (spot && tag) {
     return (
       <>
-        <svg className={styles.shape} aria-hidden="true" data-testid="interact-tag-shape">
+        <svg
+          className={styles.shape}
+          aria-hidden="true"
+          data-testid={ghost ? undefined : 'interact-tag-shape'}
+        >
           <path
             d={tagPath(spot)}
             data-pointer={spot.pointer}
@@ -111,7 +223,7 @@ export function InteractPromptView({
             data-blocked={prompt?.missingTool ? 'true' : 'false'}
           />
         </svg>
-        <MeasuredTag style={{ left: spot.left, top: spot.top }} kind={spot.kind}>
+        <MeasuredTag style={{ left: spot.left, top: spot.top }} kind={spot.kind} measure={!ghost}>
           {noticeEl}
           {tag}
         </MeasuredTag>
@@ -124,8 +236,12 @@ export function InteractPromptView({
   return (
     <div className={styles.anchor}>
       {noticeEl}
-      {!touch && tag && <MeasuredTag kind="DEFAULT">{tag}</MeasuredTag>}
-      {touch && prompt && !channel && (
+      {!touch && tag && (
+        <MeasuredTag kind="DEFAULT" measure={!ghost}>
+          {tag}
+        </MeasuredTag>
+      )}
+      {touch && prompt && !channel && !ghost && (
         <div className={styles.unseen} aria-hidden="true">
           <MeasuredTag kind="UNSEEN">
             <button type="button" className={styles.prompt} data-touch="true" tabIndex={-1}>
@@ -143,13 +259,16 @@ function MeasuredTag({
   children,
   style,
   kind,
+  measure = true,
 }: {
   children: ReactNode;
   style?: CSSProperties;
   kind: string;
+  measure?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    if (!measure) return;
     const tag = ref.current?.querySelector('button');
     if (tag) setTagSize(tag.offsetWidth, tag.offsetHeight);
   });

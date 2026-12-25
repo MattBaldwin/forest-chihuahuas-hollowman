@@ -16,6 +16,7 @@ import {
   STICK_DRAG_SLOP,
   STICK_SIDE_COMMIT_MS,
   stickHome,
+  nameBesideUseWidth,
   TOUCH_LAYOUTS,
   useIcon,
   type OrientationLayout,
@@ -26,6 +27,7 @@ import {
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
 import { useNameOnUse } from '../../state/tag-store';
+import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { useTouchContext } from './touch-context';
 import { TouchGlyph } from './touch-icons';
@@ -173,6 +175,9 @@ export function TouchOverlay() {
   const promptName = useInteractionState((s) => s.prompt?.name ?? null);
   // No tag close to the object (#296 round 4): its name goes with Use instead.
   const nameOnUse = useNameOnUse();
+  // #296 round 6: when the prompt ends, the name stays a moment, fading with the tag and ring.
+  const useNameNow = promptName && nameOnUse && !channeling ? promptName : null;
+  const leavingName = useLeavingName(useNameNow, promptName === null);
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
   const layout = TOUCH_LAYOUTS[orientation];
@@ -411,9 +416,24 @@ export function TouchOverlay() {
               size={Math.round(size * (corner ? 0.4 : secondary ? 0.28 : 0.3))}
             />
             <span className={styles.caption}>{label}</span>
-            {use && promptName && nameOnUse && !channeling && (
-              <span className={styles.useName} data-testid="touch-use-name">
-                {promptName}
+            {use && (useNameNow ?? leavingName) && (
+              <span
+                key={useNameNow ? 'name' : 'leaving'}
+                className={styles.useName}
+                data-leaving={useNameNow ? undefined : 'true'}
+                data-testid={useNameNow ? 'touch-use-name' : undefined}
+                style={{
+                  maxWidth: nameBesideUseWidth(
+                    layout,
+                    vp,
+                    mirror,
+                    { x, size },
+                    stickScale,
+                    orientation,
+                  ),
+                }}
+              >
+                {useNameNow ?? leavingName}
               </span>
             )}
           </div>
@@ -421,4 +441,26 @@ export function TouchOverlay() {
       })}
     </div>
   );
+}
+
+/**
+ * The name beside Use as it leaves (#296 round 6 review: it vanished in one frame): when the
+ * prompt ends, the last name for `TAG_FADE_MS`, then null. Not when it moves back onto a tag.
+ */
+function useLeavingName(name: string | null, promptGone: boolean): string | null {
+  const last = useRef<string | null>(name);
+  const [leaving, setLeaving] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = name;
+    if (name) {
+      setLeaving(null);
+      return;
+    }
+    if (!was || !promptGone) return;
+    setLeaving(was);
+    const t = setTimeout(() => setLeaving((l) => (l === was ? null : l)), TAG_FADE_MS);
+    return () => clearTimeout(t);
+  }, [name, promptGone]);
+  return leaving;
 }

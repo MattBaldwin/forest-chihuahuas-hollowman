@@ -1,13 +1,13 @@
 import { MAX_PLAYERS } from '@fch/protocol';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { touchPrimary } from '../../engine/touch';
-import { useApp } from '../app-context';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
 import { useViewState } from '../../state/view-store';
 import { commsVisible } from './comms/ChatPanel';
 import { CommsHud } from './comms/CommsHud';
 import styles from './GameHud.module.css';
 import { Icon } from './inventory/icons';
+import { GameMenu } from './GameMenu';
 import { InteractPrompt } from './InteractPrompt';
 import { TouchControls } from '../touch/TouchControls';
 import { selectArmed, selectFoeInAim } from '../touch/touch-context';
@@ -21,7 +21,6 @@ import { XpHud } from './xp/XpHud';
 
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
 export function GameHud() {
-  const goTo = useApp((s) => s.goTo);
   const phase = useGameState((s) => s.phase);
   const clock = useGameState((s) => s.phaseClock);
   const tick = useGameState((s) => s.tick);
@@ -50,19 +49,7 @@ export function GameHud() {
   const vitals = useVitals();
   const vitalsShown = vitals?.shown ?? false;
   const [menuOpen, setMenuOpen] = useState(false);
-  // Leaving asks once more (#296 round 4): the menu is one tap from a fight.
-  const [leaving, setLeaving] = useState(false);
-  useEffect(() => {
-    if (!menuOpen) setLeaving(false);
-  }, [menuOpen]);
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape') setMenuOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [menuOpen]);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
   return (
     <div
       data-testid="game-hud"
@@ -163,78 +150,13 @@ export function GameHud() {
           </button>
         </div>
       </div>
-      {/* The menu (#296 round 5 review): an opaque panel over the dimmed game, with the chat,
-          the action buttons and the stick out of the way while it is open. */}
       {menuOpen && (
-        <div
-          className={`ui-interactive ${styles.menuScrim}`}
-          data-testid="menu-scrim"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setMenuOpen(false);
-          }}
-        >
-          <div
-            className={styles.menuSheet}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Game menu"
-            data-testid="game-menu"
-          >
-            {code && (
-              <div className={styles.menuCode} data-testid="menu-code">
-                <span className={styles.codeLabel}>Game code</span>
-                <span className={styles.codeValue}>{code}</span>
-                <span className={styles.codeLabel} data-testid="menu-player-count">
-                  {players} / {MAX_PLAYERS} players
-                </span>
-              </div>
-            )}
-            {leaving ? (
-              <div className={styles.menuConfirm} role="group" aria-label="Leave this game?">
-                <p className={styles.menuConfirmText} data-testid="leave-confirm-text">
-                  Leave this game?
-                </p>
-                <button
-                  type="button"
-                  className={`btn ${styles.menuPrimary}`}
-                  autoFocus
-                  data-testid="leave-stay"
-                  onClick={() => setLeaving(false)}
-                >
-                  Stay
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${styles.menuLeave}`}
-                  data-testid="leave-confirm"
-                  onClick={() => goTo('MENU')}
-                >
-                  Leave
-                </button>
-              </div>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className={`btn ${styles.menuPrimary}`}
-                  autoFocus
-                  data-testid="menu-back"
-                  onClick={() => setMenuOpen(false)}
-                >
-                  Back to game
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${styles.menuQuiet}`}
-                  data-testid="leave-game"
-                  onClick={() => setLeaving(true)}
-                >
-                  Leave game
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+        <GameMenu
+          code={code}
+          players={players}
+          multiplayer={mode === 'MULTIPLAYER'}
+          onClose={closeMenu}
+        />
       )}
       {!inventoryOpen && !menuOpen && <InteractPrompt />}
       {!menuOpen && <CommsHud dockSlot={touch ? commsSlot : null} />}

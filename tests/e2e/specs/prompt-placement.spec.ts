@@ -147,9 +147,10 @@ for (const viewport of [
       await acceptContentWarning(page);
       await page.getByTestId('menu-single-player').tap();
       await expect(page.getByTestId('game-hud')).toBeVisible();
-      await expect(page.getByTestId('interact-prompt')).toContainText('Camp stash', {
-        timeout: 60_000,
-      });
+      // On its tag, or on Use when no spot close to it is clear (#296 round 4).
+      await expect(
+        page.getByTestId('interact-prompt').or(page.getByTestId('touch-use-name')).first(),
+      ).toContainText('Camp stash', { timeout: 60_000 });
       note('beside the camp stash');
       await expectPromptClear(page, 'the camp stash');
     });

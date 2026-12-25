@@ -1,0 +1,233 @@
+/* The open menu (#296 rounds 5 and 6): the game dimmed behind an opaque panel, centred in the
+   safe area, above every other layer of the HUD. A tap on the dimmed game closes it. */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: max(var(--space-5), env(safe-area-inset-top))
+    max(var(--space-5), env(safe-area-inset-right)) max(var(--space-5), env(safe-area-inset-bottom))
+    max(var(--space-5), env(safe-area-inset-left));
+  background: rgb(5 7 10 / 62%);
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  width: min(300px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--space-5);
+  background: var(--color-panel);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 55%);
+  text-align: center;
+}
+
+/* The settings take the main menu's panel, so the sheet widens for them. */
+.sheet[data-view='SETTINGS'] {
+  width: min(420px, 100%);
+  text-align: left;
+}
+
+/* The game's name in its own lettering, as on the main menu, smaller. */
+.title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: var(--space-1);
+}
+
+.kicker {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.name {
+  font-family: var(--font-lore);
+  font-weight: 400;
+  font-size: 34px;
+  line-height: 1;
+  color: var(--color-ink);
+  text-shadow: 0 0 18px rgb(255 122 47 / 25%);
+}
+
+/* Short landscape phones: the sheet keeps every choice in view. With a code, two columns: the
+   title across the top, the code and Share on the left, the choices on the right. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .sheet[data-code='true']:not([data-view='SETTINGS']) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: var(--space-5);
+    align-items: center;
+    width: min(560px, 100%);
+  }
+
+  .sheet[data-code='true']:not([data-view='SETTINGS']) > .title {
+    grid-column: 1 / -1;
+  }
+
+  .sheet[data-code='true']:not([data-view='SETTINGS']) > .code {
+    grid-column: 1;
+    grid-row: 2 / span 3;
+    padding-bottom: 0;
+    border-bottom: 0;
+    padding-right: var(--space-5);
+    border-right: 1px solid var(--hud-panel-border);
+  }
+
+  .sheet[data-code='true']:not([data-view='SETTINGS']) > :global(.btn),
+  .sheet[data-code='true']:not([data-view='SETTINGS']) > .confirm {
+    grid-column: 2;
+  }
+
+  .sheet[data-code='true']:not([data-view='SETTINGS']) > .confirm {
+    grid-row: 2 / span 3;
+  }
+}
+
+@media (max-height: 480px) {
+  .title {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: center;
+    gap: var(--space-2);
+    margin-bottom: 0;
+  }
+
+  .name {
+    font-size: 26px;
+  }
+}
+
+/* Every choice: the same height, its label centred. */
+.sheet :global(.btn) {
+  min-height: 48px;
+  text-align: center;
+}
+
+/* The way back: the one filled, amber choice. */
+.sheet .primary {
+  color: var(--color-night);
+  background: var(--color-flame);
+  border-color: var(--color-flame);
+}
+
+.sheet .primary:hover,
+.sheet .primary:focus-visible {
+  color: var(--color-night);
+  background: #ffd27f;
+  border-color: #ffd27f;
+}
+
+/* Settings and leaving: quieter, no fill. */
+.sheet .quiet {
+  color: var(--color-ink);
+  background: transparent;
+  border-color: var(--hud-panel-border);
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.confirmText {
+  margin: 0 0 var(--space-1);
+  font-weight: 600;
+  font-size: var(--font-size-md);
+  color: var(--color-ink);
+}
+
+.sheet .leave {
+  background: transparent;
+  border-color: var(--color-blood);
+  color: var(--color-danger-text);
+}
+
+/* The game code: large, to read out across a room, with its share button. */
+.code {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--hud-panel-border);
+}
+
+.codeLabel {
+  font-size: var(--font-size-xs);
+  color: var(--color-ink);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.codeValue {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.18em;
+  /* The letter spacing trails the last letter: pull it back so the code sits centred. */
+  margin-right: -0.18em;
+  color: var(--color-ink);
+}
+
+.sheet .share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  margin-top: var(--space-1);
+  padding: 0 var(--space-4);
+  color: var(--color-flame);
+  background: transparent;
+  border-color: rgb(255 196 92 / 55%);
+}
+
+/* The settings scroll inside the sheet; the title and Done stay in view. */
+.sheet[data-view='SETTINGS'] {
+  overflow: hidden;
+}
+
+.settings {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The panel fills the sheet (on the main menu it sets its own width). */
+.sheet .settings > * {
+  width: auto;
+  box-sizing: border-box;
+}
+
+.sheet[data-view='SETTINGS'] > :global(.btn) {
+  flex: none;
+}
+
+/* Sideways the panel lays its sections out in two columns: room for them. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .sheet[data-view='SETTINGS'] {
+    width: min(660px, 100%);
+    padding-top: var(--space-4);
+  }
+
+  /* Every row of height goes to the settings; Done says where it leads. */
+  .sheet[data-view='SETTINGS'] > .title {
+    display: none;
+  }
+}
