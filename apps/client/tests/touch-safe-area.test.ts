@@ -7,8 +7,9 @@ import {
 } from '../src/input/touch/touch-layout';
 
 /**
- * #296: no touch control sits on the iPhone's home indicator, and no two buttons crowd. Every
- * button, and the idle stick's ring, clears the bottom of the safe area by 12 pt or more, and
+ * #296: no touch control sits on the iPhone's home indicator or touches a screen edge, and no two
+ * buttons crowd. Every button clears every edge of the safe area by 12 pt or more (the idle
+ * stick's ring, its bottom), and
  * buttons stay 8 pt apart, in both orientations and with the
  * left-handed mirror, with the iPhone's own insets (21 pt sideways, 34 pt upright) and with none
  * (a phone without a home indicator).
@@ -39,6 +40,16 @@ describe('touch controls clear the home indicator and each other (#296)', () => 
           const floor = vp.height - vp.safe.bottom - CLEARANCE;
           for (const b of placeButtons(layout, vp, mirror)) {
             expect(b.y + b.size / 2, b.def.id).toBeLessThanOrEqual(floor);
+            // Sideways, the top of the sweep ran into the right edge (#296 review).
+            expect(b.x - b.size / 2, `${b.def.id} left`).toBeGreaterThanOrEqual(
+              vp.safe.left + CLEARANCE,
+            );
+            expect(b.x + b.size / 2, `${b.def.id} right`).toBeLessThanOrEqual(
+              vp.width - vp.safe.right - CLEARANCE,
+            );
+            expect(b.y - b.size / 2, `${b.def.id} top`).toBeGreaterThanOrEqual(
+              vp.safe.top + CLEARANCE,
+            );
           }
           const placed = placeButtons(layout, vp, mirror);
           for (let i = 0; i < placed.length; i++) {

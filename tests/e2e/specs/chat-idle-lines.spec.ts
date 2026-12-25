@@ -5,8 +5,10 @@ import { acceptContentWarning, hostGame } from '../support/players';
 
 /**
  * #296: the chat's idle lines on a short phone held sideways (667×375). They used to run across
- * the idle stick and hide it. Now they stop short of it, and neither they nor the chat dock's
- * empty box take a touch: a thumb landing on a line starts the stick.
+ * the idle stick and hide it; then, at the bottom centre, they covered the player and the aim dot
+ * and the oldest bubble was cut in half (#296 review). Now they sit at the top centre over the
+ * sky: the two newest, whole, clear of the aim dot, the stick, the game code and the clock. Neither
+ * they nor the chat dock's empty box take a touch.
  */
 
 const opened: Page[] = [];
@@ -57,7 +59,7 @@ function finger(cdp: CDPSession) {
   };
 }
 
-test('idle chat lines on a short sideways phone stay off the stick and take no touch (#296)', async ({
+test('idle chat lines on a short sideways phone sit over the sky, whole, and take no touch (#296)', async ({
   browser,
 }) => {
   const context = await browser.newContext({
@@ -95,43 +97,76 @@ test('idle chat lines on a short sideways phone stay off the stick and take no t
     await expect(page.getByTestId('chat-line').last()).toContainText('line 4:');
     await expect(page.getByTestId('chat-input')).toHaveCount(0);
 
-    const stick = (await page.getByTestId('touch-stick').boundingBox())!;
-    const lines = await page.getByTestId('chat-line').evaluateAll((els) =>
-      els.map((el) => {
+    type Rect = { x: number; y: number; width: number; height: number };
+    const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+    const apart = (a: Rect, b: Rect) =>
+      a.x >= b.x + b.width ||
+      a.x + a.width <= b.x ||
+      a.y >= b.y + b.height ||
+      a.y + a.height <= b.y;
+    const stick = await box('touch-stick');
+    const code = await box('game-code');
+    const clock = await box('phase-clock');
+    const { lines, crosshairY } = await page.evaluate(() => {
+      const rect = (el: Element) => {
         const r = el.getBoundingClientRect();
         return { x: r.x, y: r.y, width: r.width, height: r.height };
-      }),
+      };
+      const shown = Array.from(document.querySelectorAll('[data-testid="chat-line"]')).filter(
+        (el) => getComputedStyle(el).display !== 'none',
+      );
+      const y = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--crosshair-y'),
+      );
+      return {
+        lines: shown.map((el) => ({ ...rect(el), log: rect(el.parentElement!) })),
+        crosshairY: Number.isFinite(y) ? (y / 100) * innerHeight : innerHeight / 2,
+      };
+    });
+    note(
+      `stick ${JSON.stringify(stick)}, crosshair y ${crosshairY}, lines ${JSON.stringify(lines)}`,
     );
-    note(`stick ${JSON.stringify(stick)}, lines ${JSON.stringify(lines)}`);
-    expect(lines.length).toBeGreaterThan(0);
+    // The two newest, and nothing older.
+    expect(lines).toHaveLength(2);
+    await expect(page.getByTestId('chat-line').last()).toBeVisible();
     for (const l of lines) {
-      // Clear of the idle stick's ring.
-      const apart =
-        l.x >= stick.x + stick.width ||
-        l.x + l.width <= stick.x ||
-        l.y >= stick.y + stick.height ||
-        l.y + l.height <= stick.y;
-      expect(apart, `line ${JSON.stringify(l)} clear of the stick`).toBe(true);
+      const where = JSON.stringify(l);
+      // Whole: inside the screen and inside its log (nothing cuts a bubble).
+      expect(l.y, `line ${where} on screen`).toBeGreaterThanOrEqual(0);
+      expect(l.y, where).toBeGreaterThanOrEqual(l.log.y - 0.5);
+      expect(l.y + l.height, where).toBeLessThanOrEqual(l.log.y + l.log.height + 0.5);
+      // Above the aim dot and the player (the lower half of the screen), with room to spare.
+      expect(l.y + l.height, `line ${where} above the aim dot`).toBeLessThanOrEqual(
+        crosshairY - 40,
+      );
+      for (const [name, r] of [
+        ['stick', stick],
+        ['game code', code],
+        ['clock', clock],
+      ] as const) {
+        expect(apart(l, r), `line ${where} clear of the ${name}`).toBe(true);
+      }
       // Nothing of the chat is what a touch there lands on.
       const hit = await page.evaluate(
         ([x, y]) => !!document.elementFromPoint(x, y)?.closest('[data-testid="chat-panel"]'),
         [l.x + l.width / 2, l.y + l.height / 2] as const,
       );
-      expect(hit, `a touch on line ${JSON.stringify(l)} reaches the game`).toBe(false);
+      expect(hit, `a touch on line ${where} reaches the game`).toBe(false);
     }
 
-    // A thumb landing on the lowest line in the stick's zone (left 45%) starts the stick.
-    const inZone = lines.filter((l) => l.x + 8 < 667 * 0.45).at(-1);
-    expect(inZone, 'a line reaches into the stick zone').toBeDefined();
-    const x = inZone!.x + 8;
-    const y = inZone!.y + inZone!.height / 2;
+    // The dock's empty box takes no touch either: a thumb landing in it, in the stick's zone (left
+    // 45%), starts the stick.
+    const panel = await box('chat-panel');
+    const x = Math.max(panel.x + 8, stick.x + stick.width + 8);
+    expect(x, 'the dock reaches into the stick zone').toBeLessThan(667 * 0.45);
+    const y = panel.y + panel.height / 2;
     const f = finger(await context.newCDPSession(page));
     await f.start(x, y);
     await f.move(x, y - 25);
     await f.move(x, y - 50);
     await expect.poll(() => travel(page, 300)).toBeGreaterThan(0.2);
     await f.end();
-    note('a thumb on a chat line moved the player');
+    note('a thumb on the chat dock moved the player');
   } finally {
     await bots.leave();
   }

@@ -168,7 +168,8 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     stickInset: 64,
     stickRadius: 60,
     // The right thumb pivots from the bottom-right corner, so Attack (the largest) sits there,
-    // its edge about 28 pt inside the right safe inset and 26 pt above the home indicator.
+    // its edge about 40 pt inside the right safe inset and 26 pt above the home indicator: far
+    // enough in that the top of the ring (the flashlight) keeps 12 pt off the edge (#296 review).
     // #296: Use, lowest on the ring, clears the safe area's bottom by 12 pt, and neighbouring
     // buttons are 8 pt apart (a touch lands on the circle drawn, so their targets are too). On
     // one ring that fits only with 46 pt buttons (Use 50): 50 pt ones would either crowd to 4 pt
@@ -178,7 +179,7 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     // top of the sweep), then jump and dodge where the thumb reaches most easily, then block
     // (near a threat) and Use (near something to use).
     buttons: [
-      { id: 'attack', anchor: true, right: 70, bottom: 68, size: 84 },
+      { id: 'attack', anchor: true, right: 82, bottom: 68, size: 84 },
       { id: 'flashlight', angle: 68, radius: 125, size: 46 },
       { id: 'crouch', angle: 93, radius: 125, size: 46 },
       { id: 'jump', angle: 118, radius: 125, size: 46 },
@@ -186,7 +187,7 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
       { id: 'block', angle: 168, radius: 125, size: 46 },
       { id: 'interact', angle: 194, radius: 125, size: 50 },
     ],
-    comms: { bottom: 0, right: 276 },
+    comms: { bottom: 0, right: 288 },
   },
 };
 

@@ -15,18 +15,15 @@
   --color-ink: #e4e8ea;
   --color-ink-soft: #9aa6ae;
   /*
-   * HUD text drawn straight on the world (#296, `.hud-legible`). A tight dark outline does the
-   * work: hard for 1 px, traced in 16 directions so its corners stay round, then a soft halo. The
-   * letters keep 4.5:1 against the pixels right around them even on a white sky, with no box or
-   * blob behind them. `--hud-top-shade` is the light gradient along the top edge.
+   * HUD text drawn straight on the world (#296, `.hud-legible`). A soft, feathered dark backing
+   * behind the block (`--hud-backing`, its edge blurred out by `--hud-backing-feather`) and a
+   * light shadow under the letters keep 4.5:1 against what is right around them even on a white
+   * sky. Not an outline: a hard outline clogged small letters and made them look like stickers
+   * (#296 review). `--hud-top-shade` is the light gradient along the top edge.
    */
-  --hud-text-outline:
-    1px 0 rgb(0 0 0 / 90%), -1px 0 rgb(0 0 0 / 90%), 0 1px rgb(0 0 0 / 90%),
-    0 -1px rgb(0 0 0 / 90%), 1px 1px rgb(0 0 0 / 90%), -1px -1px rgb(0 0 0 / 90%),
-    1px -1px rgb(0 0 0 / 90%), -1px 1px rgb(0 0 0 / 90%), 1px 0.5px rgb(0 0 0 / 90%),
-    -1px 0.5px rgb(0 0 0 / 90%), 1px -0.5px rgb(0 0 0 / 90%), -1px -0.5px rgb(0 0 0 / 90%),
-    0.5px 1px rgb(0 0 0 / 90%), -0.5px 1px rgb(0 0 0 / 90%), 0.5px -1px rgb(0 0 0 / 90%),
-    -0.5px -1px rgb(0 0 0 / 90%), 0 0 2px #000, 0 0 3px rgb(0 0 0 / 60%);
+  --hud-backing: rgb(8 11 14 / 60%);
+  --hud-backing-feather: 0 0 12px 7px rgb(8 11 14 / 60%);
+  --hud-text-shadow: 0 1px 2px rgb(0 0 0 / 70%), 0 0 5px rgb(0 0 0 / 45%);
   --hud-top-shade: linear-gradient(
     to bottom,
     rgb(6 9 12 / 38%),

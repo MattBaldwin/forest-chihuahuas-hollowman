@@ -89,10 +89,13 @@ button {
 
 /*
  * HUD text drawn straight on the world (#296): the day and countdown, the game code, the level.
- * Over a white cloud or bright leaves a soft text shadow is not enough, so the letters carry a
- * tight dark outline (`--hud-text-outline`): 4.5:1 against the pixels right around them over
- * white and the forest's sky and leaves, measured by `hud-contrast.spec.ts`. No box behind them.
+ * It sits on a soft backing whose edge fades into the world (no hard box), with a light shadow
+ * under the letters: 4.5:1 against the pixels right around them over white and the forest's sky
+ * and leaves, measured by `hud-contrast.spec.ts`.
  */
 .hud-legible {
-  text-shadow: var(--hud-text-outline);
+  text-shadow: var(--hud-text-shadow);
+  background: var(--hud-backing);
+  box-shadow: var(--hud-backing-feather);
+  border-radius: 12px;
 }

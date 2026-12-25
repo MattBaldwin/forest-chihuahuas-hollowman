@@ -482,3 +482,35 @@
     width: min(320px, calc(100vw - 2 * var(--space-4)));
   }
 }
+
+/*
+ * A phone held sideways (#296 review): at the bottom the idle lines covered the player and the aim
+ * dot, and the oldest bubble was cut in half by the height limit. There they go to the top centre,
+ * between the game code and the clock, over the sky: the two newest lines, two rows each, whole
+ * bubbles only. Opening the chat still shows the full log above the input.
+ */
+@media (orientation: landscape) and (max-height: 430px) {
+  .hudLog {
+    position: fixed;
+    top: max(var(--space-3), env(safe-area-inset-top));
+    left: 50%;
+    translate: -50% 0;
+    width: max-content;
+    max-width: min(44vw, 360px);
+    max-height: none;
+    align-items: center;
+  }
+
+  .hudLog .line {
+    align-self: center;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    text-align: center;
+  }
+
+  .hudLog .line:not(:nth-last-child(-n + 2)) {
+    display: none;
+  }
+}
