@@ -101,18 +101,23 @@ export function findSoles(model: Object3D, feet: readonly string[]): Soles | nul
       });
       return out ?? world[0]!;
     };
-    // The heel: the rearmost vertex of the sole, not just the lowest behind the middle. On a
-    // flat sole that one can lie under the arch, and a heel strike then sinks the real heel.
-    const heel = () => {
-      const floor = lowest(false).y + FLAT_SOLE;
-      let out = lowest(false);
+    // The ends of the flat sole, not just its lowest vertices: on a flat sole those can lie under
+    // the arch (compression noise decides which), and a heel strike or a push-off then sinks or
+    // lifts the real heel or ball.
+    const end = (front: boolean) => {
+      let out = lowest(front);
+      const floor = out.y + FLAT_SOLE;
+      const sign = front ? 1 : -1;
       world.forEach((p) => {
-        if (p.y <= floor && p.dot(along) < out.dot(along)) out = p;
+        if (p.y <= floor && sign * (p.dot(along) - out.dot(along)) > 0) out = p;
       });
       return out;
     };
     const toLocal = new Matrix4().copy(bone.matrixWorld).invert();
-    points.push([heel().clone().applyMatrix4(toLocal), lowest(true).clone().applyMatrix4(toLocal)]);
+    points.push([
+      end(false).clone().applyMatrix4(toLocal),
+      end(true).clone().applyMatrix4(toLocal),
+    ]);
     const tip = world[reach.indexOf(Math.max(...reach))]!;
     tips.push(tip.clone().applyMatrix4(toLocal));
     found.push(bone.name);
@@ -265,6 +270,13 @@ export class GroundContact {
       }
     }
     out.radius = Math.max(FOOTPRINT_MIN_RADIUS, r);
+    const reach = out.radius;
+    out.slopeX = groundAt
+      ? (groundAt(out.x + reach, out.z) - groundAt(out.x - reach, out.z)) / (2 * reach)
+      : 0;
+    out.slopeZ = groundAt
+      ? (groundAt(out.x, out.z + reach) - groundAt(out.x, out.z - reach)) / (2 * reach)
+      : 0;
     out.ground = groundAt ? groundAt(out.x, out.z) : this.base.y;
     out.height = low;
     return out;

@@ -257,7 +257,7 @@ function publishToStore(events: readonly SimEvent[]): void {
         patch.stats = e.stats;
       } else if (e.type === 'XP_CHANGED') {
         patch.progression = e.progression;
-        if (e.source !== 'SYNC') {
+        if (e.source !== 'SYNC' && e.source !== 'START') {
           const seq = (patch.lastXpGain ?? s.lastXpGain)?.seq ?? 0;
           patch.lastXpGain = {
             seq: seq + 1,
