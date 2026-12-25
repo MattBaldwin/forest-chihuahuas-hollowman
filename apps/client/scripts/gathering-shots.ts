@@ -50,7 +50,10 @@ const PRESETS: { quality: 'high' | 'medium'; phases: Phase[]; close: boolean }[]
 /** Frames to let the post stack's temporal parts and the shadow map settle after a change. */
 const SETTLE_MS = 6000;
 
+// Chromium's own headless mode: it locks the pointer, and the default headless shell then
+// invents mouse moves that slow every frame more and more (#357).
 const browser = await chromium.launch({
+  channel: 'chromium',
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 // `SCALE=1` (with `OUT=<dir>`) is a quick preview; review captures use 2.
