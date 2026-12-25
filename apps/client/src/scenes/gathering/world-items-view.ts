@@ -58,9 +58,9 @@ function sackGeometry() {
 function packGeometry() {
   const b = new MeshBuilder();
   const rng = createRng('death-pack');
-  const canvas = new Color('#8a4b2c');
+  const canvas = new Color('#74391d');
   const leather = new Color('#4a2f1e');
-  const bedroll = new Color('#a2823f');
+  const bedroll = new Color('#9a7430');
   const jitter = () => rng.float(0.94, 1.05);
   // The body, standing, a little fuller at the bottom where the load sits.
   b.blob(new Vector3(0, 0.25, 0), new Vector3(0.2, 0.25, 0.13), canvas, jitter, 2);

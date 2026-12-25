@@ -61,6 +61,15 @@ function typeLook(pingType: string): MarkerLook | null {
   return type ? { icon: type.icon, name: resolveText(type.name), color: type.color } : null;
 }
 
+/**
+ * A status marker (#42: a pack, a downed teammate) fades as you reach what it marks, so the thing
+ * itself shows: full from 6 m, down to 30% at 2 m and closer. Placed pings keep full strength.
+ */
+export function nearFade(pingType: string, metres: number): number {
+  if (!pingType.startsWith('status.') || metres < 0) return 1;
+  return Math.min(1, Math.max(0.3, 0.3 + (0.7 * (metres - 2)) / 4));
+}
+
 const ground = new Vector3();
 const top = new Vector3();
 
@@ -182,7 +191,7 @@ export class PingMarkerLayer {
     const scale = metres < 0 ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));
     const left = now - ping.expiresAt + FADE_MS;
     const fade = left > 0 ? Math.max(0, 1 - left / FADE_MS) : 1;
-    m.root.style.opacity = fade.toFixed(3);
+    m.root.style.opacity = (fade * nearFade(ping.pingType, metres)).toFixed(3);
     m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
     if (onScreen) {
       // The stem joins the badge to the ground point below it.

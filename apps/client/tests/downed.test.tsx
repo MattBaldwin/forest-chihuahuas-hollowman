@@ -2,6 +2,7 @@ import type { EntityState, PackState, SimEvent } from '@fch/protocol';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
+import { nearFade } from '../src/comms/ping-markers';
 import { secondsLeft, statusMarkers } from '../src/scenes/downed/status-markers';
 import { InteractionTargets } from '../src/scenes/gathering/interaction-targets';
 import { gameStore, publishEvents, resetGameState } from '../src/state/game-store';
@@ -106,6 +107,11 @@ describe('markers and prompts (#42)', () => {
     expect(markers[0]!.look?.who).toBe('Mate');
     // The pack: a backpack glyph, and no line under "Your pack, 24 m".
     expect(markers[1]!.look).toMatchObject({ icon: 'PACK', who: '' });
+    // Reaching it, the marker fades so the pack itself shows; placed pings never fade.
+    expect(nearFade('status.pack', 10)).toBe(1);
+    expect(nearFade('status.pack', 4)).toBeCloseTo(0.65);
+    expect(nearFade('status.pack', 1)).toBeCloseTo(0.3);
+    expect(nearFade('ping.danger', 1)).toBe(1);
     publishEvents([
       packEvent(
         pack({ packId: 41, ownerId: 'other', ownerName: 'Other', shared: true }),

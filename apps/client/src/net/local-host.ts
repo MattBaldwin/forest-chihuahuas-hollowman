@@ -258,6 +258,14 @@ export class LocalGameHost {
     this.executionerDone = sim.events
       .peek()
       .some((e) => e.type === 'PLAYER_DOWNED' && e.playerId === LOCAL_PLAYER_ID);
+    if (!this.executionerDone) return;
+    // Its work done, it leaves: the walk back to the pack meets nobody.
+    for (let i = this.sparring.length - 1; i >= 0; i--) {
+      const f = this.sparring[i]!;
+      if (f.role !== 'EXECUTIONER') continue;
+      sim.despawnCombatant(f.eid);
+      this.sparring.splice(i, 1);
+    }
   }
 
   /**
