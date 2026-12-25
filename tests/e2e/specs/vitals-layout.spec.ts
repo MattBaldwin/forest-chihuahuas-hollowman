@@ -211,6 +211,21 @@ for (const [orientation, width, height, insets] of [
     expect(found.staminaMark, 'stamina has a mark').not.toBeNull();
     expect(found.staminaBar!.x).toBeCloseTo(found.bar.x, 0);
     expect(found.staminaBar!.w).toBeCloseTo(found.bar.w, 0);
+    // #296 round 6 review: "Too tired" on its own tab under the track (never over the bar), and
+    // "−N" with one outline (a ring inside its fill, no border).
+    const tired = found.mine.find((m) => m.id === 'too-tired')!;
+    expect(tired.y, '"Too tired" under the card').toBeGreaterThanOrEqual(
+      found.card.y + found.card.h - 2, // the tab overlaps the card by 1 px, joining it
+    );
+    expect(tired.x, '"Too tired" lined up under the track').toBeLessThanOrEqual(
+      found.staminaBar!.x,
+    );
+    const pill = await page.getByTestId('health-lost').evaluate((el) => {
+      const c = getComputedStyle(el);
+      return { border: parseFloat(c.borderTopWidth), ring: c.boxShadow };
+    });
+    expect(pill.border, '"−N" has no border').toBe(0);
+    expect(pill.ring, '"−N" has one ring').toMatch(/inset/);
     // The chat feed really was there to collide with.
     expect(found.others.some((o) => o.id.startsWith('chat-line'))).toBe(true);
   });

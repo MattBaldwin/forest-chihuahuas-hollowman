@@ -191,12 +191,14 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
           >
             <div className={styles.staminaFill} style={{ width: pct(view.stamina.fraction) }} />
           </div>
-          {view.stamina.tired && (
-            <span className={styles.tired} data-testid="too-tired" role="status">
-              Too tired
-            </span>
-          )}
         </div>
+      )}
+      {/* #296 round 6 review: its own line under the track, plain text on the card (no box over
+          the bar, which left a stub of it showing). The card's slot keeps room for it. */}
+      {view.stamina?.tired && (
+        <span className={styles.tired} data-testid="too-tired" role="status">
+          Too tired
+        </span>
       )}
     </section>
   );
