@@ -79,4 +79,6 @@ export type InventoryRefusal = (typeof INVENTORY_REFUSALS)[number];
 export interface WorldItemState {
   itemId: string;
   count: number;
+  /** The tick it rots away on (common loot, #37); absent when it never does. */
+  rotsAtTick?: number;
 }

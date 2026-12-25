@@ -61,7 +61,22 @@ export interface InventoryActions {
    * one event of `reason`. Returns what it held.
    */
   empty(eid: number, reason: InventoryChangeReason): ItemCount[];
+  /**
+   * Put `count` of `itemId` on the ground at `at` (loot, #37), rotting away on `despawnTick` if
+   * given. Returns the world item's entity id.
+   */
+  spawnAt(at: WorldSpot, itemId: string, count: number, despawnTick?: number): number;
+  /** Remove a world item (it rotted away). No-op for anything else. */
+  despawn(worldItem: number): void;
   readonly intents: IntentHandlers;
+}
+
+/** A place on the ground, metres, facing `yaw`. */
+export interface WorldSpot {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
 }
 
 /** What a grant put in the inventory and what it had to drop. */
@@ -109,18 +124,33 @@ export function createInventoryActions(deps: InventoryDeps): InventoryActions {
   const inventoryOf = (eid: number): InventoryState | undefined => Inventory.state[eid];
 
   function spawnWorldItem(at: number, itemId: string, count: number): number {
+    const { Transform } = c;
+    return spawnItemAt(
+      {
+        x: Transform.x[at] ?? 0,
+        y: Transform.y[at] ?? 0,
+        z: Transform.z[at] ?? 0,
+        yaw: Transform.yaw[at] ?? 0,
+      },
+      itemId,
+      count,
+    );
+  }
+
+  function spawnItemAt(at: WorldSpot, itemId: string, count: number, despawnTick?: number) {
     const { Kind, Transform, WorldItem } = c;
     const eid = addEntity(deps.world);
     addComponent(deps.world, eid, Kind);
     addComponent(deps.world, eid, Transform);
     addComponent(deps.world, eid, WorldItem);
     Kind.value[eid] = 'ITEM';
-    Transform.x[eid] = Transform.x[at] ?? 0;
-    Transform.y[eid] = Transform.y[at] ?? 0;
-    Transform.z[eid] = Transform.z[at] ?? 0;
-    Transform.yaw[eid] = Transform.yaw[at] ?? 0;
+    Transform.x[eid] = at.x;
+    Transform.y[eid] = at.y;
+    Transform.z[eid] = at.z;
+    Transform.yaw[eid] = at.yaw;
     WorldItem.itemId[eid] = itemId;
     WorldItem.count[eid] = count;
+    WorldItem.despawnTick[eid] = despawnTick;
     return eid;
   }
 
@@ -278,6 +308,10 @@ export function createInventoryActions(deps: InventoryDeps): InventoryActions {
       });
       if (out.length > 0) changed(eid, reason);
       return out;
+    },
+    spawnAt: spawnItemAt,
+    despawn(eid) {
+      if (hasComponent(deps.world, eid, c.WorldItem)) despawnWorldItem(eid);
     },
     intents,
   };

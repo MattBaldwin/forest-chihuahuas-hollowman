@@ -265,6 +265,12 @@ export interface SimEventPayloads {
      */
     turnRate?: number;
   };
+  /**
+   * `entityId`, a creature that just noticed `targetId`, called the others of its kind around it
+   * (`alerted`), who now come for the same target (#46: the Hollowed hunt in packs). For the
+   * client's cry and the pack's turn; the sim has already set them running.
+   */
+  ENEMY_ALERTED: { entityId: EntityId; targetId: EntityId; alerted: EntityId[] };
   /** `entityId` parried `sourceId`'s attack: no damage, and the attacker is staggered. */
   ATTACK_PARRIED: { entityId: EntityId; sourceId: EntityId };
   /** `entityId` dodged through `sourceId`'s attack (invulnerability frames). */

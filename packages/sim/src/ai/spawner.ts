@@ -25,6 +25,13 @@ export interface SpawnerDeps {
   sourceLight(x: number, z: number): number;
   spawn(enemyId: string, x: number, z: number, yaw: number): number;
   despawn(eid: number): void;
+  /**
+   * Whether it may spawn at all now (#46: the session preset's switch and the grace period at
+   * the start of a game). Always, if absent.
+   */
+  enabled?(): boolean;
+  /** Whether a point is closed to spawns now (#46: near camp outside NIGHT). Never, if absent. */
+  blockedAt?(x: number, z: number): boolean;
 }
 
 /** One weighted pick from a zone's tables for the phase, or null when none applies. */
@@ -60,7 +67,7 @@ export function createSpawner(deps: SpawnerDeps): (tick: number) => void {
         deps.despawn(e.eid);
       }
     }
-    if (players.length === 0) return;
+    if (players.length === 0 || deps.enabled?.() === false) return;
     const up = spawned.filter(
       (e) => e.up && players.some((p) => Math.hypot(p.x - e.x, p.z - e.z) <= config.despawn),
     ).length;
@@ -74,6 +81,7 @@ export function createSpawner(deps: SpawnerDeps): (tick: number) => void {
       const x = near.x + Math.cos(angle) * r;
       const z = near.z + Math.sin(angle) * r;
       if (players.some((p) => Math.hypot(p.x - x, p.z - z) < config.spawnMin)) continue;
+      if (deps.blockedAt?.(x, z)) continue;
       const zone = deps.zoneAt(x, z);
       if (zone === null) return;
       const enemyId = pickEnemy(deps.tablesFor(zone), deps.phase(), rng);

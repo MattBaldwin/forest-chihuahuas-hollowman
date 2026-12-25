@@ -81,13 +81,47 @@ describe('enemies (#44)', () => {
     expect(issuesFor([enemy({ loot: 'Not An Id' })]).join()).toMatch(/loot-table/);
   });
 
-  it('loads with the game content: one plain test enemy, in no table (#46–#50 add the rest)', () => {
+  it('loads with the game content: the plain test enemy, the Hollowed (#46), Bark Skins (#48)', () => {
     const content = loadGameContent();
     const enemies = content.all(EnemyType);
-    expect(enemies.map((e) => e.id)).toEqual(['enemy.practice-hollowed']);
-    const [practice] = enemies;
-    expect(practice!.light.kind).toBe('NONE');
+    expect(enemies.map((e) => e.id).sort()).toEqual([
+      'enemy.bark-skin',
+      'enemy.hollowed',
+      'enemy.practice-hollowed',
+    ]);
+    const practice = content.require(EnemyType, 'enemy.practice-hollowed');
+    expect(practice.light.kind).toBe('NONE');
+    expect(practice.ai.alertRadius).toBe(0); // hunts alone: the default
     // It commits to a swing: it turns slower while winding up than when walking.
-    expect(practice!.ai.attackTurnRateDegrees).toBeLessThan(practice!.ai.turnRateDegrees);
+    expect(practice.ai.attackTurnRateDegrees).toBeLessThan(practice.ai.turnRateDegrees);
+  });
+
+  it('makes Bark Skins pass for trees, stalk unseen, wait in reach, and burn (#48)', () => {
+    const content = loadGameContent();
+    const b = content.require(EnemyType, 'enemy.bark-skin');
+    expect(b.disguise).toEqual({ as: 'TREE', droppedBy: ['REVEALED'] });
+    expect(b.ai.movesOnlyWhenUnseen).toBe(true);
+    expect(b.ai.strikesWhileHeld).toBe(true);
+    expect(b.ai.heldBy).toEqual(['REVEALED']);
+    expect(b.resist.FIRE).toBeLessThan(0); // takes bonus fire damage
+    expect(b.ai.patrolRadius).toBe(0); // stands still, like a tree
+    // Defaults: nothing else holds still or strikes while held.
+    const h = content.require(EnemyType, 'enemy.hollowed');
+    expect([h.disguise, h.ai.strikesWhileHeld, h.ai.heldBy]).toEqual([undefined, false, []]);
+  });
+
+  it('makes the Hollowed shamble, then sprint, in packs, stopped by a flashlight (#46)', () => {
+    // Its speeds against a player's are checked in the sim (tests/hollowed.test.ts).
+    const h = loadGameContent().require(EnemyType, 'enemy.hollowed');
+    expect(h.runSpeed).toBeGreaterThan(h.walkSpeed * 4); // the sprint is the scare
+    expect(h.ai.temperament).toBe('HUNTER');
+    expect(h.ai.alertRadius).toBeGreaterThan(0);
+    expect(h.light).toMatchObject({ kind: 'STUNNED_BY' });
+    if (h.light.kind === 'STUNNED_BY') expect(h.light.stunMs).toBeLessThanOrEqual(2000); // briefly
+    expect(h.goreProfile).toBe('gore-profile.flesh');
+    expect(loadGameContent().require(GoreProfileType, h.goreProfile!).allowDismemberment).toBe(
+      true,
+    );
+    expect(h.xpTier).toBe(1);
   });
 });

@@ -1,22 +1,49 @@
-import type { EntityId, EntityState } from '@fch/protocol';
+import type { ContentRegistry } from '@fch/content';
+import { SERVER_TICK_HZ, type EntityId, type EntityState } from '@fch/protocol';
 import { createRng } from '@fch/shared';
-import { Color, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three';
+import { Color, Group, Mesh, MeshStandardMaterial, Vector3, type Object3D } from 'three';
+import type { AssetManager } from '../../assets/asset-manager';
 import type { FloraMaterials } from '../flora/materials';
 import { MeshBuilder, shade } from '../flora/mesh-builder';
+import { createWorldItemModels, type WorldItemModels } from './world-item-models';
 
 /** What the view reads: the session's mirror of authoritative entities. */
 export interface WorldItemSource {
-  readonly mirror: { get(id: EntityId): EntityState | undefined; ids(): Iterable<EntityId> };
+  readonly mirror: {
+    get(id: EntityId): EntityState | undefined;
+    ids(): Iterable<EntityId>;
+    /** The latest authoritative tick seen (for items about to rot away). */
+    readonly tick?: number;
+  };
+}
+
+/** For the last this many seconds before it rots away, a drop blinks (#37). */
+export const ROT_WARNING_SECONDS = 20;
+
+/**
+ * Whether a drop with `left` seconds before it rots is drawn at clock time `now` (seconds): always
+ * until the last {@link ROT_WARNING_SECONDS}, then blinking, slowly at first and quickly at the
+ * end (a 1.2 s beat down to 0.3 s), shown for 70% of each beat.
+ */
+export function rotBlinkVisible(left: number, now: number): boolean {
+  if (left > ROT_WARNING_SECONDS) return true;
+  const t = Math.max(0, left) / ROT_WARNING_SECONDS; // 1 at the start of the warning, 0 at the end
+  const beat = 0.3 + 0.9 * t;
+  return (now % beat) / beat < 0.7;
 }
 
 export interface WorldItemsView {
   readonly root: Group;
+  /** A sack to show the shader warm-up, so the first item that lands compiles nothing. */
+  warmUpObject(): Object3D;
   /** Entity ids drawn (items lying in the world). */
   ids(): Iterable<EntityId>;
   /** Packs drawn (`PACK` entities, what players left where they bled out, #42). */
   packIds(): Iterable<EntityId>;
-  /** Add and remove sacks for `ITEM` and packs for `PACK` entities that appeared or went away. */
+  /** Add and remove the drawings of `ITEM` entities, and packs for `PACK` entities, that appeared or went away. */
   sync(changes: { added: Iterable<EntityId>; removed: Iterable<EntityId> }): void;
+  /** Blink drops about to rot away; `now` is a clock in seconds. */
+  update(now: number): void;
   dispose(): void;
 }
 
@@ -46,6 +73,12 @@ function sackGeometry() {
     shade(cloth, 0.2),
   );
   return b.build();
+}
+
+/** Where items' own models come from (#37). Without it, every item is a sack. */
+export interface WorldItemModelSource {
+  assets: AssetManager;
+  content: ContentRegistry;
 }
 
 /**
@@ -151,13 +184,15 @@ function packGeometry() {
 }
 
 /**
- * Items lying in the world (#34: gathering overflow, drops), drawn as tied sacks where the
- * authority put them, so players can find them and pick them up again; and the packs players
- * leave where they bled out (#42).
+ * Items lying in the world (#34: gathering overflow, drops), drawn where the authority put them
+ * so players can find them and pick them up again: as the item's own model (#37), or as a tied
+ * sack while that loads or for an item without one; and the packs players leave where they bled
+ * out (#42).
  */
 export function createWorldItemsView(
   source: WorldItemSource,
   materials: FloraMaterials,
+  modelSource?: WorldItemModelSource,
 ): WorldItemsView {
   const root = new Group();
   root.name = 'world-items';
@@ -170,10 +205,45 @@ export function createWorldItemsView(
     normalMap: materials.bark.normalMap,
     roughness: 0.95,
   });
-  const material = [clothMat, materials.cards];
-  const sacks = new Map<EntityId, Mesh>();
+  // The sack has no leaf cards: one material, so its empty card group compiles no program of its
+  // own (a non-instanced variant of the flora cards nothing else uses).
+  const material = clothMat;
+  /** What is drawn for each item entity, and whether it is still the stand-in sack. */
+  const drawn = new Map<
+    EntityId,
+    { object: Object3D; itemId: string; sack: boolean; rotsAtTick?: number }
+  >();
+  const models: WorldItemModels | null = modelSource
+    ? createWorldItemModels(modelSource.assets, modelSource.content, (itemId) => {
+        // Its model loaded: swap the sacks standing in for it.
+        for (const [id, d] of [...drawn]) if (d.sack && d.itemId === itemId) redraw(id);
+      })
+    : null;
   const packs = new Map<EntityId, Mesh>();
 
+  const draw = (id: EntityId, e: EntityState): void => {
+    if (!e.transform || !e.item) return;
+    const model = models?.get(e.item.itemId) ?? null;
+    let object: Object3D;
+    if (model) {
+      object = model.template.clone(true);
+    } else {
+      const mesh = new Mesh(geometry, material);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      object = mesh;
+    }
+    object.name = `world-item:${id}`;
+    object.position.set(e.transform.x, e.transform.y, e.transform.z);
+    object.rotation.y = e.transform.yaw;
+    drawn.set(id, {
+      object,
+      itemId: e.item.itemId,
+      sack: model === null,
+      ...(e.item.rotsAtTick === undefined ? {} : { rotsAtTick: e.item.rotsAtTick }),
+    });
+    root.add(object);
+  };
   const add = (id: EntityId) => {
     const e = source.mirror.get(id);
     if (e?.kind === 'PACK' && e.transform && !packs.has(id)) {
@@ -188,37 +258,49 @@ export function createWorldItemsView(
       root.add(mesh);
       return;
     }
-    if (e?.kind !== 'ITEM' || !e.transform || sacks.has(id)) return;
-    const mesh = new Mesh(geometry, material);
-    mesh.name = `world-item:${id}`;
-    mesh.position.set(e.transform.x, e.transform.y, e.transform.z);
-    mesh.rotation.y = e.transform.yaw;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    sacks.set(id, mesh);
-    root.add(mesh);
+    if (e?.kind !== 'ITEM' || drawn.has(id)) return;
+    draw(id, e);
   };
   const remove = (id: EntityId) => {
-    const mesh = sacks.get(id) ?? packs.get(id);
-    if (!mesh) return;
-    root.remove(mesh);
-    sacks.delete(id);
-    packs.delete(id);
+    const pack = packs.get(id);
+    if (pack) {
+      root.remove(pack);
+      packs.delete(id);
+      return;
+    }
+    const d = drawn.get(id);
+    if (!d) return;
+    root.remove(d.object);
+    drawn.delete(id);
   };
+  function redraw(id: EntityId): void {
+    remove(id);
+    add(id);
+  }
   for (const id of source.mirror.ids()) add(id);
 
   return {
     root,
-    ids: () => sacks.keys(),
+    ids: () => drawn.keys(),
     packIds: () => packs.keys(),
+    warmUpObject: () => new Mesh(geometry, material),
     sync({ added, removed }) {
       for (const id of removed) remove(id);
       for (const id of added) add(id);
     },
+    update(now) {
+      const tick = source.mirror.tick;
+      if (tick === undefined || tick < 0) return;
+      for (const d of drawn.values()) {
+        if (d.rotsAtTick === undefined) continue;
+        d.object.visible = rotBlinkVisible((d.rotsAtTick - tick) / SERVER_TICK_HZ, now);
+      }
+    },
     dispose() {
-      sacks.clear();
+      drawn.clear();
       packs.clear();
       root.clear();
+      models?.dispose();
       geometry.dispose();
       packShape.dispose();
       clothMat.dispose();

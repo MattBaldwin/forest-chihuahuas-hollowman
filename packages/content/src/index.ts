@@ -110,6 +110,24 @@ export {
   type DeathRulesDef,
 } from './types/death-rules';
 export {
+  default as LootTableType,
+  checkLootTables,
+  GuaranteedDrop,
+  LootEntry,
+  ItemEntry,
+  TableEntry,
+  NothingEntry,
+  type LootEntryKind,
+  type LootTableDef,
+} from './types/loot-table';
+export {
+  default as ContainerType,
+  checkContainers,
+  CONTAINER_FORMS,
+  ContainerForm,
+  type ContainerDef,
+} from './types/container';
+export {
   default as EnemyType,
   EnemyAi,
   LIGHT_RESPONSES,
@@ -159,6 +177,7 @@ export * from './schema/icon';
 export { worldContent, type WorldContent } from './world-content';
 export {
   default as SessionPresetType,
+  EnemySpawns,
   MAX_PHASE_SECONDS,
   PhaseDurations,
   checkSessionPresets,

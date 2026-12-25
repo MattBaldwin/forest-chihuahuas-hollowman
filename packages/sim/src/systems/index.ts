@@ -12,6 +12,7 @@ import { inputSystem } from './input';
 import { lightSystem } from './light';
 import { phaseClockSystem } from './phase-clock';
 import { interactionSystem } from './interaction';
+import { observationSystem } from './observation';
 import { playerMovementSystem } from './player-movement';
 import type { SystemDef } from './types';
 import { xpAwardsSystem } from './xp-awards';
@@ -30,6 +31,7 @@ export const SYSTEMS: readonly SystemDef[] = [
   downedSystem,
   enemyAiSystem,
   enemyMovementSystem,
+  observationSystem,
 ];
 
 /**

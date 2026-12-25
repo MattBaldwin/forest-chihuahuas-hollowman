@@ -17,6 +17,7 @@ import type {
   InputCommand,
   InventoryState,
   MovementMode,
+  StatusEffect,
 } from '@fch/protocol';
 import type { CombatMotion, MoveModifiers } from './combat/combat';
 import type { CharacterStats } from './equipment/stats';
@@ -61,6 +62,25 @@ const playerInput = () => ({
 const look = () => ({
   yaw: [] as number[],
   pitch: [] as number[],
+});
+
+/**
+ * Something players may be watching (#45): the observation system fills `observedBy` each tick
+ * with the players (entity ids) who observe it. `range` caps how far it is seen, metres;
+ * `height` is where its centre is above its origin, metres.
+ */
+const observable = () => ({
+  range: [] as number[],
+  height: [] as number[],
+  /** Half its width, and its head above its centre, metres (#48: lines of sight to them). */
+  radius: [] as number[],
+  top: [] as number[],
+  observedBy: [] as Set<number>[],
+});
+
+/** Timed status effects (#48), by name: the tick each one ends on. See status/status.ts. */
+const statuses = () => ({
+  until: [] as (Map<StatusEffect, number> | undefined)[],
 });
 
 /** Movement bookkeeping for player-controlled movers. */
@@ -139,6 +159,8 @@ const combatProfile = () => ({
   attackSpeed: [] as number[],
   /** Its tier for kill XP (#43); undefined gives no XP (training targets). */
   xpTier: [] as (number | undefined)[],
+  /** The `loot-table` it drops when defeated (#37), if any. */
+  lootTable: [] as (string | undefined)[],
 });
 
 /** Buttons and movement for a fighter that is not a player (written by AI, #44). */
@@ -160,6 +182,8 @@ const progression = () => ({
 const worldItem = () => ({
   itemId: [] as string[],
   count: [] as number[],
+  /** The tick it rots away on (loot, #37); undefined for items that stay (player drops). */
+  despawnTick: [] as (number | undefined)[],
 });
 
 /**
@@ -211,6 +235,8 @@ export function createComponents() {
     CombatControl: combatControl(),
     Progression: progression(),
     LightSource: lightSource(),
+    Observable: observable(),
+    Statuses: statuses(),
   };
 }
 

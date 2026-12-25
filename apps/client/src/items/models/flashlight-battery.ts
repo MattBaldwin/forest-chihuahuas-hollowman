@@ -85,12 +85,12 @@ function wrapperData() {
 export default defineItemModel({
   asset: 'models/items/flashlight-battery',
   uses: [],
-  async build() {
+  async build(kit) {
     const cell = sweep({
       path: line(new Vector3(0, -LENGTH / 2, 0), new Vector3(0, LENGTH / 2, 0)),
       radius: (t) => roundedProfile(t, LENGTH, RADIUS, 0.0016),
-      lengthSegments: 200,
-      radialSegments: 96,
+      lengthSegments: kit.segments(200, 6),
+      radialSegments: kit.segments(96, 12),
       uRepeat: 1,
       vScale: LENGTH,
     });

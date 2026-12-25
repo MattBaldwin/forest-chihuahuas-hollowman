@@ -180,7 +180,7 @@ describe('quantization', () => {
       transform: { x: 1.5, y: 2, z: -3, yaw: 0.5 } satisfies Required<TransformState>,
       velocity: { x: 1, y: -2, z: 0.5 } satisfies Required<VelocityState>,
       player,
-      item: { itemId: 'item.torch', count: 3 } satisfies Required<WorldItemState>,
+      item: { itemId: 'item.torch', count: 3, rotsAtTick: 6000 } satisfies Required<WorldItemState>,
       combat: {
         health: 37.5,
         healthMax: 100,
@@ -249,6 +249,15 @@ describe('quantization', () => {
     const item: EntityState = { kind: 'ITEM', item: { itemId: 'item.torch', count: 3 } };
     expect(fromWire(toWire(item, 1), undefined)).toEqual(item);
     expect(fromWire(toWire(item, 1), undefined)).not.toHaveProperty('combat');
+    // An item that never rots carries no rot tick; one that does, its exact tick (#37).
+    expect(fromWire(toWire(item, 1), undefined).item).not.toHaveProperty('rotsAtTick');
+    for (const rotsAtTick of [0, 1, 123_456]) {
+      const rotting: EntityState = {
+        kind: 'ITEM',
+        item: { itemId: 'item.torch', count: 3, rotsAtTick },
+      };
+      expect(fromWire(toWire(rotting, 1), undefined)).toEqual(rotting);
+    }
   });
 
   it('carries every combat action and phase, and health to 1/16 of a point', () => {

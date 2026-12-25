@@ -38,7 +38,8 @@ export function wantsStarterKit(
  * Where a test launch asked to start: `?spawn=<resource-node id>` puts the local player in
  * front of the nearest node of that kind (#34: end-to-end tests and review captures of
  * gathering); `?spawn=deadfall` beside a sloped deadfall log (#247: review captures);
- * `?spawn=stash` in front of the camp stash (#38). Honoured
+ * `?spawn=stash` in front of the camp stash (#38); `?spawn=container.supply-crate` before the
+ * nearest container of that kind (#37). Honoured
  * only where `?kit=1` is; null otherwise.
  */
 export function wantsTestSpawn(
@@ -46,7 +47,9 @@ export function wantsTestSpawn(
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
-  return spawn && /^(resource-node\.[a-z0-9-]+|deadfall|stash)$/.test(spawn) ? spawn : null;
+  return spawn && /^((resource-node|container)\.[a-z0-9-]+|deadfall|stash)$/.test(spawn)
+    ? spawn
+    : null;
 }
 
 /**
@@ -61,6 +64,19 @@ export function wantsTestPhase(
 ): Phase | null {
   const phase = allowed ? new URLSearchParams(search).get('phase')?.toUpperCase() : undefined;
   return PHASES.find((p) => p === phase) ?? null;
+}
+
+/**
+ * The loot seed a test launch pinned: `?loot=<seed>` (letters, digits and dashes), so an
+ * end-to-end test rolls the same finds every run (#341). Single player otherwise rolls a fresh
+ * seed per game. Honoured only where `?kit` is; null otherwise.
+ */
+export function wantsTestLootSeed(
+  search: string,
+  allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
+): string | null {
+  const seed = allowed ? new URLSearchParams(search).get('loot') : null;
+  return seed && /^[A-Za-z0-9-]{1,64}$/.test(seed) ? seed : null;
 }
 
 /** Whether this build has the test kit: dev and test builds, and `VITE_TEST_KIT=on` builds. */
@@ -86,4 +102,19 @@ export function wantsTestStart(
 ): string | null {
   if (!allowed) return null;
   return scenarioId(params.scenario) ?? scenarioId(new URLSearchParams(search).get('start'));
+}
+
+/**
+ * Whether a launch turns creature spawning on (#46): the `creatures` scene param, set by Test
+ * starts → Creatures (it works without a query string, as an iOS artifact preview needs), else
+ * `?creatures=on`. Test-kit builds only: the shipped presets keep spawning off until the
+ * creatures have their models, and a production build never turns it on.
+ */
+export function wantsCreatures(
+  params: Readonly<Record<string, unknown>>,
+  search: string,
+  allowed = TEST_KIT,
+): boolean {
+  if (!allowed) return false;
+  return params.creatures === true || new URLSearchParams(search).get('creatures') === 'on';
 }
