@@ -1,6 +1,7 @@
 import type { Rng } from '@fch/shared';
 import type { GameMode, InputCommand } from '@fch/protocol';
 import type { World } from 'bitecs';
+import type { Body } from '../combat/bodies';
 import type { CombatConfig } from '../combat/config';
 import type { WeaponLookup } from '../combat/weapons';
 import type { Components } from '../components';
@@ -68,6 +69,11 @@ export interface SimContext {
   readonly progression: ProgressionActions;
   /** Enemy AI (#44); absent in prediction. */
   readonly ai?: AiRuntime;
+  /**
+   * Prediction only (#331): the bodies near the player as of the tick being predicted. The
+   * authority has the entities themselves.
+   */
+  readonly othersAround?: () => readonly Body[];
   /** Who is looking at what (#45); absent in prediction. */
   readonly observation?: Observation;
 }

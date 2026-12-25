@@ -20,6 +20,7 @@ import {
   resetGameState,
 } from '../state/game-store';
 import { applyCommsEvents, applyCommsResult, resetComms } from '../comms/comms-store';
+import { BodiesNear } from './bodies-near';
 import { EntityMirror, type MirrorChanges } from './entity-mirror';
 import { InputSender } from './input-sender';
 import { LocalPrediction, motionFromEntity, type PredictorLike } from './local-prediction';
@@ -57,6 +58,7 @@ export class GameSession {
   private createPredictor: ((spawn: AuthoritativeMotion) => PredictorLike) | null = null;
   /** The local player's prediction, once enabled and the player has been seen in a snapshot. */
   prediction: LocalPrediction | null = null;
+  private readonly bodies = new BodiesNear();
   /** The connection dropped and is being restored; inputs are held back meanwhile. */
   private reconnectingNow = false;
   /**
@@ -261,6 +263,7 @@ export class GameSession {
     }
     if (!this.prediction) return;
     this.reconcileCount++;
+    this.prediction.setOthers(this.bodies.read(this.mirror.all(), motion), ack);
     this.prediction.reconcile(motion, ack, this.inputs.pending, exact);
     if (!this.prediction.synced) this.askForResync();
   }

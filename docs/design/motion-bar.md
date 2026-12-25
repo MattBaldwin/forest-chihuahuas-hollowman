@@ -15,7 +15,7 @@ This is the standard for everything that moves: players, enemies (#46) and chihu
 
 1. **It answers at once.** A tap moves the body clearly within 2 frames. The player's own motion never waits for the server.
 2. **It never stops dead.** No held pose between two moves of a chain, and no return to idle in the middle. The only stillness is the pause of a hit.
-3. **It never pops.** A switch keeps the speed the body had and lets the difference die away. Two clips are not averaged: that softens both.
+3. **It never pops.** A switch keeps the speed the body had and lets the difference die away. Two clips are not averaged: that softens both. Outside a strike, nothing turns more than 46 degrees in a 60 Hz frame.
 4. **Feet that carry weight stay put.** Under 2 cm of travel a frame, standing, walking, attacking and being hit. To get somewhere else, a foot lifts and steps.
 5. **Legs belong to one motion at a time.** Moving, they walk and the upper body attacks. Half a walk and half a lunge always slides.
 6. **The whole body does the work.** A blow starts in the feet and hips and reaches the hand last. Start from recorded motion where a licence allows it: tuned poses scored 5.5.
@@ -29,7 +29,7 @@ This is the standard for everything that moves: players, enemies (#46) and chihu
 ## Whose decision it is
 
 - **The sim decides, the drawing follows.** Damage, reach, timings, knockback and steps are rules in `packages/sim` with numbers in `packages/content`. The client bends the drawing to meet them and never changes a result.
-- **Motion the player predicts must be predictable.** It can only depend on the player's own command, their own state and the ground.
+- **Motion the player predicts must be predictable.** It can only depend on the player's own command, their own state, the ground, and the bodies near them, which the client is told about and moves on itself. Corrections from the last stay under 8 cm at 200 ms of latency.
 - **Key motion to the skeleton, not to a mesh**, so new bodies, outfits and ages get it without extra work. New weapons get theirs from their class.
 
 ## What holds it
@@ -37,6 +37,7 @@ This is the standard for everything that moves: players, enemies (#46) and chihu
 | Rule | Test                                                              |
 | ---- | ----------------------------------------------------------------- |
 | 1, 3 | `apps/client/tests/combat-motion.test.ts`                         |
+| 2, 3 | `apps/client/tests/swing-turns.test.ts`                           |
 | 4, 5 | `apps/client/tests/swing-feet.test.ts`, `walk-feet.test.ts`       |
 | 7    | `apps/client/tests/swing-contact.test.ts`                         |
 | 8    | `apps/client/tests/combat-presenter.test.ts`                      |

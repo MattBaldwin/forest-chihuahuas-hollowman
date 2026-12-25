@@ -90,8 +90,10 @@ export class Inertializer {
   /** The bones hold the new animation's pose; leave them where the body should be drawn. */
   update(dt: number): void {
     if (!(dt > 0)) {
-      // Time stands still (a hit pause): so does the body, whatever was asked for meanwhile.
+      // Time stands still (a hit pause): so does the body, whatever was asked for meanwhile. It
+      // sets off again from rest.
       if (this.known) this.write();
+      this.speed.fill(0);
       return;
     }
     if (this.known && this.requested > 0) this.begin(dt);

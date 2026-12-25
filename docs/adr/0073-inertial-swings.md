@@ -134,7 +134,47 @@ Planted feet slid 3 to 7 cm a frame at a walk, everywhere in the game. There wer
 - **A teammate in the way goes dim, not bright.** They shared the glowing rim of a downed player, which
   exists to be noticed.
 
+## Amendment (2026-12-25): bodies take room (#331)
+
+A second blind review failed the set on the walk and the run: the attacker went through the target.
+
+- **Fighters push each other softly** (`combat/bodies.ts`, `systems/soft-bodies.ts`, before the physics
+  step). Nobody is a wall: a mover is slowed the deeper it presses, the one pressed gives way by the two
+  content weights (`body.weight`, 1 is a player), and a floor on that share means nobody can be pinned.
+  It reads positions from the start of the tick, so entity order does not matter. The defeated, the
+  downed and anyone in a dodge take no room. Players stay passable to each
+  other.
+- **The predictor is told who stands near** (`Predictor.setOthers`). It moves each of them on by its last
+  velocity for up to 6 ticks. This is the one thing a player's own movement depends on that is not
+  theirs, so it can be wrong: corrections stay under 5 cm at 100 ms of latency and 8 cm at 200 ms,
+  and are none at 0 (`prediction.test.ts`).
+- **An attack's own travel ends at striking distance,** and the attacker's pace eases down over the
+  wind-up and up again over the recovery, instead of changing in one tick. Legs can follow that.
+- **The mark of a hit sits on the body that is hit,** just under the skin where the weapon is nearest.
+
+## Amendment (2026-12-25): one blow flows into the next
+
+- **A chained swing goes on from the last one's contact** in the recording (`SwingClip.follows`), and is
+  entered where the body already is. Before, it began at its own start, and the join had 150 degrees to
+  make up in a frame. The overhead crosses from the backhand's follow-through to the raise, each bone
+  turning the way its parent turns, so the wrist is not wrung.
+- **Out of a hit pause the body sets off from rest** and gathers speed over a few frames.
+- **On the move the pause belongs to the upper body.** The sim keeps carrying the attacker, and frozen
+  legs were dragged along the ground. A walk and a run also blend more slowly into each other.
+- **A walking body gets ahead of itself for a blow** (`SwingLayer.lead`). The distance table assumes
+  the swing's lunge, and on the move the legs are the walk's, so blows were drawn up to 0.7 m short.
+  The drawn body now runs up to 0.6 m ahead of the sim's in time for the blow and falls back after
+  it, and the gait steps that much faster. At the very end of the reach up to 0.26 m is still missing.
+- **Timings:** wind-ups are 150, 150 and 250 ms (were 200, 150 and 200): a quick start, a quick second,
+  and a long third. The opener steps in 0.8 m at most (was 1.1) and the other two 0.4 (was 0), so a
+  chain that started a little far still lands with the stick. The finisher pushes 0.9 m (was 1.1).
+
 ## Consequences
+
+- `tests/swing-turns.test.ts` holds the largest turn of the weapon, hand and hips in one 60 Hz frame,
+  for every weapon: 46 degrees outside the strike, 72 in it, 36 for the hips.
+- `packages/sim/tests/soft-bodies.test.ts` holds the push: nobody passes through a standing body, and
+  nobody is trapped, over many seeds.
 
 - `tests/swing-contact.test.ts` holds the gap between weapon and target at the hit to 5 cm, for each
   swing, on both bodies, near, middling and at the edge of reach.

@@ -61,6 +61,8 @@ export interface LocomotionTuning {
   jumpRiseSpeed: number;
   /** How fast weights cross-fade (1/s). */
   blendRate: number;
+  /** The same between a walk, a run and a sprint. */
+  paceRate: number;
   /**
    * The same while standing up out of a crouch or stopping a sneak: the hips move up to a third
    * of a metre, or the feet change places, and at `blendRate` the body jumps (#262).
@@ -82,6 +84,7 @@ export const DEFAULT_LOCOMOTION_TUNING: LocomotionTuning = {
   backpedalSpeed: 1.3,
   jumpRiseSpeed: 0.5,
   blendRate: 12,
+  paceRate: 3,
   crouchOutRate: 8,
 };
 
@@ -136,7 +139,16 @@ export function blendRateFor(
     input.mode === 'CROUCH'
       ? sneaking && input.speed <= t.idleSpeed
       : sneaking || current[CROUCH_IDLE]! > 0;
-  return out ? t.crouchOutRate : t.blendRate;
+  if (out) return t.crouchOutRate;
+  // On its way at another pace: the feet of two gaits are up to 20 cm apart, and a quick blend
+  // drags the one that stands (#310).
+  const paces = current[WALK]! + current[RUN]! + current[SPRINT]!;
+  return input.mode !== 'CROUCH' &&
+    paces > 0.98 &&
+    input.speed > WALKS_FROM &&
+    Math.abs(input.heading ?? 0) < 0.5
+    ? t.paceRate
+    : t.blendRate;
 }
 
 /** A record view of a weight array (for tests and debugging; allocates). */

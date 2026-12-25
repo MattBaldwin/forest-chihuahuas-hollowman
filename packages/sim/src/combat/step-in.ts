@@ -36,6 +36,16 @@ export function stepInSpeed(
   return Math.min(cmd.step, a.stepIn / a.windup) / dt;
 }
 
+/** The furthest off (between centres) an attack touches a target `radius` wide. */
+function furthest(a: ResolvedAttack, radius: number): number {
+  return a.reach + a.hitRadius + radius;
+}
+
+/** Where an attacker wants its target (m, between centres): solidly in reach, not on top of it. */
+export function strikingDistance(a: ResolvedAttack, radius: number): number {
+  return Math.max(furthest(a, radius) - INSIDE, radius + DEFAULT_CHARACTER.radius + CLEAR);
+}
+
 /**
  * How far an attack should step this tick to strike a target `distance` away (between centres),
  * `radius` wide; 0 when it is near enough, or too far for the step to reach. The way there is
@@ -49,11 +59,10 @@ export function stepInWanted(
   radius: number = DEFAULT_CHARACTER.radius,
 ): number {
   if (!a.stepIn || elapsed >= a.windup) return 0;
-  const edge = a.reach + a.hitRadius + radius;
+  const edge = furthest(a, radius);
   const left = (a.stepIn * (a.windup - elapsed)) / a.windup;
   if (distance - left > edge - SURE) return 0;
-  const stop = Math.max(edge - INSIDE, radius + DEFAULT_CHARACTER.radius + CLEAR);
-  const gap = distance - stop;
+  const gap = distance - strikingDistance(a, radius);
   return gap > NEAR ? gap / (a.windup - elapsed) : 0;
 }
 

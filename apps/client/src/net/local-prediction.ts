@@ -8,7 +8,13 @@ import type {
   MovementMode,
   TransformState,
 } from '@fch/protocol';
-import type { AuthoritativeMotion, PlayerMotionState, Predictor, ResolvedAttack } from '@fch/sim';
+import type {
+  AuthoritativeMotion,
+  Body,
+  PlayerMotionState,
+  Predictor,
+  ResolvedAttack,
+} from '@fch/sim';
 import { lerpAngle } from '../characters/interpolation';
 import { headingOf } from '../characters/locomotion';
 import type { SwingDrive } from '../characters/swing-layer';
@@ -22,7 +28,7 @@ export const SMOOTHING_SECONDS = 0.1;
 export type PredictorLike = Pick<Predictor, 'predict' | 'reconcile' | 'dispose' | 'state'> & {
   /** False once a snapshot disagreed beyond wire rounding: ask for the exact motion. */
   readonly synced?: boolean;
-} & Partial<Pick<Predictor, 'setEquipment' | 'previewAttack' | 'awaitsStamina'>>;
+} & Partial<Pick<Predictor, 'setEquipment' | 'previewAttack' | 'setOthers' | 'awaitsStamina'>>;
 
 interface Vec3 {
   x: number;
@@ -117,6 +123,11 @@ export class LocalPrediction {
    */
   setEquipment(equipment: EquipmentState, stats: CharacterStatsState): void {
     this.predictor.setEquipment?.(equipment, stats);
+  }
+
+  /** Who the player can bump into, by the newest snapshot (`Predictor.setOthers`, #331). */
+  setOthers(bodies: readonly Body[], ack: number): void {
+    this.predictor.setOthers?.(bodies, ack);
   }
 
   /**

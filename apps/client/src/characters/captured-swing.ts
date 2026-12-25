@@ -22,7 +22,14 @@ import { bone, GaitBuilder, poseAtStart, QUATERNIUS_GAIT_BONES, setWorldQuaterni
 import { gripFrame } from './grip';
 import { findSoles } from './ground-contact';
 import { aimBone, solveTwoBone } from './ik';
-import { phaseSeconds, secondsPhase, smoothKeys, type SwingClip, type SwingSpec } from './swing';
+import {
+  FOLLOWED,
+  phaseSeconds,
+  secondsPhase,
+  smoothKeys,
+  type SwingClip,
+  type SwingSpec,
+} from './swing';
 
 type ClipName = keyof typeof motion.clips;
 
@@ -57,6 +64,15 @@ export interface CapturedSpec {
   /** Phase → recorded frame. `contact` is phase 1. */
   times: readonly (readonly [phase: number, clip: ClipName, frame: number])[];
   contact: readonly [clip: ClipName, frame: number];
+  /**
+   * A swing that follows another in a chain goes on from that one's contact: `times` begins there,
+   * or this does, turning into `times` over `into` (phases). It is taken up at whatever moment of
+   * the recording the one before has got to.
+   */
+  carry?: {
+    times: readonly (readonly [phase: number, clip: ClipName, frame: number])[];
+    into: readonly [from: number, to: number];
+  };
   /** How far away the close version's target stands, and the lunge's (m). */
   at: readonly [near: number, far: number];
   ground: readonly GroundKey[];
@@ -69,7 +85,7 @@ export interface CapturedSpec {
   steps: { readonly l: readonly Step[]; readonly r: readonly Step[] };
   /** Up close: how much of its reach the arm keeps at contact. Only the elbow bends for it. */
   bend: number;
-  /** It has left the pose it sets off from after this much of its wind-up (phase). */
+  /** It has left the pose it sets off from after no less than the wind-up from here (phase). */
   leaves: number;
   /** How much straighter the back is up close (degrees). */
   upright: number;
@@ -97,12 +113,13 @@ const back = (l: number, r: number): GroundKey[] => [
 
 export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
   forehand: {
-    seconds: [0.2, 0.1, 0.3],
+    seconds: [0.15, 0.1, 0.3],
     times: [
       // The coil keeps winding while the swing waits for the sim; only then does it strike.
       [0, COMBO, 1],
       [0.45, COMBO, 5],
-      [2, COMBO, 11],
+      [1.5, COMBO, 8.4],
+      [2, COMBO, 10],
       [2.33, COMBO, 13],
       [3, 'Sword_Regular_A_Rec', 14],
       [4, 'Sword_Regular_A_Rec', 27],
@@ -143,10 +160,16 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
   backhand: {
     seconds: [0.15, 0.1, 0.3],
     times: [
-      [0, COMBO, 13],
-      [0.4, COMBO, 16.15],
-      [2, COMBO, 25],
-      [2.33, COMBO, 28.8],
+      // On from the forehand's contact: its follow-through is this one's drawing back.
+      [0, COMBO, 7.2],
+      [0.16, COMBO, 8],
+      [0.3, COMBO, 9],
+      [0.45, COMBO, 14.5],
+      [0.62, COMBO, 18.6],
+      [0.8, COMBO, 20],
+      [1.5, COMBO, 22.4],
+      [2, COMBO, 23.8],
+      [2.33, COMBO, 27],
       [2.5, 'Sword_Regular_B_Rec', 8],
       [3, 'Sword_Regular_B_Rec', 17],
       [4, 'Sword_Regular_B_Rec', 30],
@@ -157,13 +180,13 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       [0, 0.02, 0],
     ],
     bend: 0.65,
-    leaves: 0.4,
+    leaves: 0.2,
     upright: 8,
     at: [0.7, 1.95],
     steps: {
       l: [
         // The back foot comes up behind the blow; left where it was, it would pull the hips down.
-        [0.1, 0.92],
+        [0.4, 0.95],
         [2.45, 3],
         [3.5, 3.95],
       ],
@@ -182,36 +205,46 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
         away: 1,
         straight: 0,
       },
-      { t: 0.1, l: -0.18, lGo: 0 },
-      { t: 0.88, l: -0.18, lGo: 1 },
+      { t: 0.4, l: -0.18, lGo: 0 },
+      { t: 0.92, l: -0.18, lGo: 1 },
       { t: 1, hipGo: 1, straight: 27, deep: 0.45 },
       { t: 2.33, deep: 0.55, straight: 22, l: -0.18, r: 0.32 },
       ...back(-0.1, 0.32),
     ],
   },
   overhead: {
-    seconds: [0.2, 0.1, 0.35],
+    seconds: [0.25, 0.1, 0.35],
     times: [
-      // Straight out of the backhand: the arm is already up and back. The recorded leap is cut.
-      [0, COMBO, 44],
-      [0.45, COMBO, 45.3],
+      // The recorded leap is cut: the arm goes up out of the backhand's follow-through.
+      [0, COMBO, 45.3],
+      [0.5, COMBO, 45.7],
       [2, COMBO, 50],
       [2.57, COMBO, 56],
       [3, COMBO, 65],
       [4, COMBO, 80],
     ],
     contact: [COMBO, 47.2],
+    carry: {
+      times: [
+        [0, COMBO, 21.25],
+        [0.16, COMBO, 22],
+        [0.32, COMBO, 22.9],
+        [0.45, COMBO, 24.5],
+        [0.65, COMBO, 26],
+      ],
+      into: [0.02, 0.65],
+    },
     fist: [
       [0.18, 0.45, 0],
       [0.18, 0.45, 0],
     ],
     bend: 0.65,
-    leaves: 0.88,
+    leaves: 0.2,
     upright: 10,
     at: [0.7, 1.95],
     steps: {
       l: [
-        [0.02, 0.98],
+        [0.35, 0.98],
         [2.55, 3],
       ],
       r: [
@@ -236,7 +269,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       // The shoulders and hips go on winding up while the arm waits at the top.
       { t: 0.5, coil: 15 },
       { t: 1, coil: 0 },
-      { t: 0.02, l: -0.18, lGo: 0 },
+      { t: 0.35, l: -0.18, lGo: 0 },
       { t: 0.94, l: 0.15, lGo: 1 },
       { t: 1, hipGo: 1, hip: -0.3, straight: 5, deep: 0.55 },
       // The back and knees give with the blow and are up again a tenth of a second after it: from
@@ -265,8 +298,10 @@ const BLEND_STEPS = 33;
 const LEG_REACH = 0.97;
 /** The highest a stepping foot is lifted (m): a fast, low step. */
 const MAX_LIFT = 0.065;
-/** The next swing of a chain sets off from this phase of the one before it. */
-const CHAINS_AT = 2.33;
+/** The next swing of a chain goes on from this phase of the one before it: its contact. */
+const CHAINS_AT = 1;
+/** However late it follows, a chained swing keeps no less than the wind-up from here (phase). */
+const LATEST_ENTRY = 0.3;
 /** A stick's length past the fist (m), for finding the contact. */
 const WEAPON = 0.6;
 
@@ -336,6 +371,50 @@ function moment(name: ClipName, frame: number): Moment {
   };
 }
 
+const tail = ([, clip, frame]: readonly [number, ClipName, number]) => [clip, frame] as const;
+
+/** What each arm bone hangs from: they turn the same way round, or the wrist is wrung. */
+const HANGS_FROM: Record<string, string> = {
+  UpperArm: 'Chest',
+  LowerArm: 'UpperArm',
+  Hand: 'LowerArm',
+};
+
+/** The turn from one moment to another, for each bone: the short way, or the way its parent goes. */
+function way(a: Moment, b: Moment): Quaternion[] {
+  const out: Quaternion[] = [];
+  const of = (name: string): Quaternion => {
+    const i = motion.bones.indexOf(name);
+    if (out[i]) return out[i];
+    const by = b.turns[i]!.clone().multiply(a.turns[i]!.clone().conjugate());
+    const [part, side] = name.split('.') as [string, string?];
+    const parent = HANGS_FROM[part];
+    const like = parent ? of(parent === 'Chest' ? parent : `${parent}.${side}`) : null;
+    if ((like ? by.dot(like) : by.w) < 0) by.set(-by.x, -by.y, -by.z, -by.w);
+    return (out[i] = by);
+  };
+  motion.bones.forEach(of);
+  return out;
+}
+
+/**
+ * Between two moments, `w` of the way to the second, each bone turning the way `ways` does. (Both
+ * moments move: a wrist that has to turn half round would flip whenever the other way got shorter.)
+ */
+function between(a: Moment, b: Moment, w: number, ways: readonly Quaternion[]): Moment {
+  return {
+    turns: a.turns.map((q, i) => {
+      const by = b.turns[i]!.clone().multiply(q.clone().conjugate());
+      const sign = by.dot(ways[i]!) < 0 ? -1 : 1;
+      const axis = new Vector3(by.x, by.y, by.z).multiplyScalar(sign);
+      const angle = 2 * Math.atan2(axis.length(), by.w * sign);
+      return new Quaternion().setFromAxisAngle(axis.normalize(), angle * w).multiply(q);
+    }),
+    hip: a.hip.clone().lerp(b.hip, w),
+    feet: [a.feet[0].clone().lerp(b.feet[0], w), a.feet[1].clone().lerp(b.feet[1], w)],
+  };
+}
+
 /** Bones turned to point as the recording's do; the others keep their own rest shape. */
 const FEET = QUATERNIUS_GAIT_BONES.legs.map((l) => l[2]);
 const LEGS = /^(Hips|UpperLeg|LowerLeg|Foot)/;
@@ -353,6 +432,7 @@ interface Held {
 
 /** How a swing leaves the body for the next: per version (near, far). */
 interface Stood {
+  readonly name: string;
   readonly own: readonly [number, number];
   readonly held: readonly [Held, Held];
 }
@@ -364,6 +444,8 @@ type SwingOptions = ConstructorParameters<typeof GaitBuilder>[2] & {
 
 class CapturedBuilder extends GaitBuilder {
   private readonly rest = new Map<string, Quaternion>();
+  /** The recorded moment each phase of the swing built last shows (null: of another recording). */
+  private shown: ((phase: number) => number | null) | null = null;
   /** How the body stands: what a chain's first swing sets off from. */
   private readonly idle: Held;
 
@@ -607,12 +689,31 @@ class CapturedBuilder extends GaitBuilder {
     return { x: p.x, y: p.y, z: p.z, dx: d.x, dy: d.y, dz: d.z };
   }
 
+  /** Where `spec` takes up the swing built before it, at each phase of that one (`FOLLOWED`). */
+  private taken(spec: CapturedSpec): number[] {
+    const keys = spec.carry?.times ?? spec.times;
+    const swing: SwingSpec = { seconds: spec.seconds };
+    const mine = keys.filter((k) => k[1] === spec.contact[0]);
+    const clock = moving(
+      mine.map((k) => phaseSeconds(swing, k[0])),
+      mine.map((k) => k[2]),
+    );
+    let entry = 0;
+    return Array.from({ length: 81 }, (_, i) => {
+      const frame = this.shown!(MathUtils.lerp(...FOLLOWED, i / 80));
+      if (frame !== null)
+        while (entry < LATEST_ENTRY && clock(phaseSeconds(swing, entry)) < frame) entry += 0.005;
+      return entry;
+    });
+  }
+
   buildSwing(name: string, spec: CapturedSpec, before: Stood | null) {
     const swing: SwingSpec = { seconds: spec.seconds };
     const seconds = phaseSeconds(swing, 4);
     const frames = Math.ceil(seconds * FRAMES_PER_SECOND) + 1;
     const movers = [this.hips, ...this.riders];
     const ground = groundCurves(spec.ground);
+    let frameAt: ((phase: number) => number | null) | null = null;
     const bake = (
       start: Held,
       from: number,
@@ -651,13 +752,35 @@ class CapturedBuilder extends GaitBuilder {
                 v[0]! + ((v.at(-1)! - v[0]!) * (s - t[0]!)) / Math.max(1e-6, t.at(-1)! - t[0]!),
         );
       }
+      const carried = spec.carry && {
+        at: moving(
+          spec.carry.times.map((k) => phaseSeconds(swing, k[0])),
+          spec.carry.times.map((k) => k[2]),
+        ),
+        ways: way(moment(...tail(spec.carry.times.at(-1)!)), moment(...tail(spec.times[0]!))),
+      };
+      const showing = (phase: number): ClipName => {
+        let clip = all[0]![1];
+        for (const k of all) if (k[1] !== clip && phase > all[all.indexOf(k) - 1]![0]) clip = k[1];
+        return clip;
+      };
+      frameAt = (phase) =>
+        showing(phase) === spec.contact[0]
+          ? clocks.get(spec.contact[0])!(phaseSeconds(swing, phase))
+          : null;
       const quats = new Float32Array(frames * this.all.length * 4);
       const positions = new Float32Array(frames * movers.length * 3);
       const pose = (phase: number, soles: (Vector3 | null)[] = []) => {
-        let clip = all[0]![1];
-        for (const k of all) if (k[1] !== clip && phase > all[all.indexOf(k) - 1]![0]) clip = k[1];
+        const clip = showing(phase);
         const when = clocks.get(clip)!(phaseSeconds(swing, phase));
-        this.poseMoment(moment(clip, when), at(phase), from, own, fist(phase), soles, bent(phase));
+        let m = moment(clip, when);
+        const { carry } = spec;
+        if (carry && phase < carry.into[1]) {
+          const w = MathUtils.smoothstep(phase, ...carry.into);
+          const old = moment(carry.times[0]![1], carried!.at(phaseSeconds(swing, phase)));
+          m = between(old, m, w, carried!.ways);
+        }
+        this.poseMoment(m, at(phase), from, own, fist(phase), soles, bent(phase));
       };
       const landed = (phase: number, i: number) => {
         pose(phase);
@@ -719,6 +842,8 @@ class CapturedBuilder extends GaitBuilder {
       0,
       1,
     );
+    const follows = before && this.shown ? { motion: before.name, at: this.taken(spec) } : null;
+    this.shown = frameAt;
     const at = (phaseSeconds(swing, 1) / seconds) * (frames - 1);
     const n = this.all.length;
     const f = Math.floor(at);
@@ -757,8 +882,12 @@ class CapturedBuilder extends GaitBuilder {
       far: { quats: far.quats, positions: far.positions },
       contacts,
       bends,
+      ...(follows ? { follows } : {}),
     };
-    return { clip, stood: { own: [near.own, far.own], held: [near.held, far.held] } as Stood };
+    return {
+      clip,
+      stood: { name, own: [near.own, far.own], held: [near.held, far.held] } as Stood,
+    };
   }
 }
 

@@ -416,6 +416,18 @@ function startDodge(c: CombatMotion, input: CombatInput, config: CombatConfig): 
   c.dirZ = dz;
 }
 
+/**
+ * Whoever attacks on the run slows down over the wind-up, is at `factor` while the blow is out, and
+ * picks its pace up again over the recovery: legs can follow that, not a jump in speed (#310).
+ */
+function easedInto(factor: number, c: CombatMotion): number {
+  const windup = c.attack?.windup ?? 0;
+  if (c.elapsed < windup) return 1 + ((factor - 1) * (c.elapsed + 1)) / (windup + 1);
+  const recovery = c.attack?.recovery ?? 0;
+  const back = c.elapsed - windup - (c.attack?.active ?? 0) + 1;
+  return back <= 0 ? factor : factor + ((1 - factor) * back) / (recovery + 1);
+}
+
 /** How the combatant's current action changes this tick's movement. */
 export function moveModifiers(
   c: CombatMotion,
@@ -429,7 +441,7 @@ export function moveModifiers(
       return mods;
     case 'LIGHT_ATTACK':
     case 'HEAVY_ATTACK':
-      mods.speedFactor *= config.attackMoveFactor;
+      mods.speedFactor *= easedInto(config.attackMoveFactor, c);
       break;
     case 'BLOCK':
       mods.speedFactor *= config.blockMoveFactor;

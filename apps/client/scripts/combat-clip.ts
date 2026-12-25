@@ -10,7 +10,7 @@
  *   pnpm --filter @fch/client combat:clip -- <out dir> [base URL]
  * Env: DEVICE=portrait|landscape, SECONDS, FPS (30), TAPS="0.4,0.75,1.1" (s), MOVE=1|run (hold the
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
- * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), AHEAD (how far off the target stands, m),
+ * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second), AHEAD (how far off the target stands, m),
  * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START.
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
@@ -226,6 +226,15 @@ for (let i = -settle; i < total; i++) {
     await touch(cdp, 1, {
       x: stick.x,
       y: stick.y - stickBox.height * (env.MOVE === 'run' ? 0.75 : 0.5),
+    });
+  }
+  // The stick pushed all the way in a direction (LEAN, degrees clockwise from ahead) from then on.
+  if (env.LEAN && i === Math.round(Number(env.LEANAT ?? 0.2) * FPS)) {
+    const a = (Number(env.LEAN) * Math.PI) / 180;
+    if (!env.MOVE) await touch(cdp, 1, stick);
+    await touch(cdp, 1, {
+      x: stick.x + Math.sin(a) * stickBox.height * 0.5,
+      y: stick.y - Math.cos(a) * stickBox.height * 0.5,
     });
   }
   if (env.MOVE && env.STOP && i === Math.round(Number(env.STOP) * FPS)) await touch(cdp, 1, null);

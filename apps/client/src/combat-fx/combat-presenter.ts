@@ -225,6 +225,8 @@ function blowFrom(e: SimEvent): EntityId | null {
 const MAX_WAIT = 0.2;
 /** A weapon this near the target's middle (m, level) is on its body. */
 const TOUCHING = 0.35;
+/** How deep in a body the mark of a blow sits (m from its middle): just under the skin. */
+const SKIN = 0.16;
 /** The part of a swing that leaves a smear, in its phases. */
 const TRAIL_FROM = 0.45;
 const TRAIL_TO = 2.1;
@@ -746,7 +748,16 @@ export class CombatPresenter {
         least = d;
         at.copy(weaponPoint);
       }
-      if (least < TOUCHING) return at;
+      if (least < TOUCHING) {
+        // On the body that is hit, never out by the one hitting: the fist's end of the weapon is
+        // the nearest part when the two stand close.
+        const skin = SKIN * Math.abs(target.root.scale.x);
+        if (least > skin) {
+          at.x = x + ((at.x - x) * skin) / least;
+          at.z = z + ((at.z - z) * skin) / least;
+        }
+        return at;
+      }
     }
     // On the skin facing the blow; a guarded blow meets the forearms, in front of the body.
     this.blowDirection(target, attacker, dir);

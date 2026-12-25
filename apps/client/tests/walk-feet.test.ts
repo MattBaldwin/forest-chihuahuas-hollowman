@@ -27,6 +27,9 @@ async function slide(
   speed: number,
   attacking = false,
   shape: Partial<Appearance> = {},
+  slowing = 0,
+  /** How far off the target is it swings at (m); null: nobody. */
+  target: number | null = null,
 ) {
   const rig = await loadRealRig(frame);
   const view = new CharacterView(
@@ -38,6 +41,9 @@ async function slide(
     rig.swings,
   );
   view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: frame, ...shape });
+  view.setWeaponLength(0.61);
+  view.swingAim = () => (target === null ? null : { distance: target, bearing: 0, after: 0 });
+  const strike = { active: 2, arc: 1.57, sweep: -1, reach: 1.4, hitRadius: 0.2 } as const;
   const soles = findSoles(rig.source, NAMES)!;
   const feet = NAMES.map((n) => view.body.getObjectByName(n)!) as Object3D[];
   // Heel and toe of each foot: whichever is lowest is what it stands on.
@@ -45,18 +51,42 @@ async function slide(
   const now = last.map(() => new Vector3());
   const slides: number[] = [];
   const PERIOD = 1.3;
+  let z = 0;
   for (let f = 0; f < 5 * FPS; f++) {
     const t = f / FPS;
     let swing: SwingDrive | null = null;
+    let pace = speed;
     if (attacking) {
       const n = Math.floor(t / PERIOD);
       const elapsed = t - n * PERIOD;
-      const move = { motion: 'forehand', windup: 0.2, active: 0.1, recovery: 0.3 };
-      if (elapsed < 0.6) swing = { ...move, elapsed, id: n, early: false };
+      const move = { motion: 'forehand', windup: 0.15, active: 0.1, recovery: 0.3 };
+      if (elapsed < 0.55 - 1e-6) {
+        swing = { ...move, strike, elapsed, id: n, early: false };
+        // The hit pause holds the blow, not the legs: the sim carries the body on.
+        if (elapsed >= 0.15 && elapsed < 0.15 + 1 / FPS) {
+          view.expectHit();
+          view.landSwing();
+          view.hitStop(100);
+        }
+        // Slowing from a run into the blow, a sim tick at a time, and off again after it.
+        if (slowing) {
+          const tick = Math.floor(elapsed / 0.05 + 1e-6);
+          // The sim's own easing: down over 3 ticks, held for 2, back up over 6.
+          const share = tick < 3 ? (tick + 1) / 4 : tick < 5 ? 1 : 1 - (tick - 4) / 7;
+          pace = speed + (slowing - speed) * share;
+        }
+      }
     }
-    view.root.position.set(0, 0, -speed * t); // it faces -Z
+    z -= pace / FPS;
+    view.root.position.set(0, 0, z); // it faces -Z
     view.update(
-      { mode: 'WALK', speed, vy: 0, action: swing ? 'LIGHT_ATTACK' : 'NONE', swing },
+      {
+        mode: pace > 4 ? 'SPRINT' : 'WALK',
+        speed: pace,
+        vy: 0,
+        action: swing ? 'LIGHT_ATTACK' : 'NONE',
+        swing,
+      },
       1 / FPS,
     );
     view.root.updateMatrixWorld(true);
@@ -92,6 +122,25 @@ describe.each(BODY_FRAMES)('feet at a walk, %s body (#310)', (frame) => {
       }
     },
   );
+
+  it('running and walking into a blow, slowed by it', async () => {
+    for (const v of [3.6, 6.4]) {
+      const s = await slide(frame, v, true, {}, 1.44);
+      // A walk and a run stand differently: for a frame the change shows (6.3 before).
+      expect(s.worst, `from ${v} m/s`).toBeLessThan(4);
+      expect(s.p90, `from ${v} m/s`).toBeLessThan(2);
+    }
+  });
+
+  it('getting ahead of itself to reach a target', async () => {
+    for (const v of [1.44, 3.6])
+      for (const target of [1.1, 1.6, 1.9]) {
+        const s = await slide(frame, v, true, {}, 1.44, target);
+        const name = `${v} m/s, target at ${target} m`;
+        expect.soft(s.worst, name).toBeLessThan(4);
+        expect.soft(s.p90, name).toBeLessThan(2);
+      }
+  });
 
   it('the shortest and the tallest, attacking on the move', async () => {
     for (const height of [MIN_HEIGHT_M, MAX_HEIGHT_M])

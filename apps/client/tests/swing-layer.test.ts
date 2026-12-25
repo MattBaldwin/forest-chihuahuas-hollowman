@@ -45,7 +45,7 @@ describe('Inertializer (#310)', () => {
 });
 
 describe('the swing clock (#310)', () => {
-  const FOREHAND = { motion: 'forehand', windup: 0.2, active: 0.1, recovery: 0.3 };
+  const FOREHAND = { motion: 'forehand', windup: 0.15, active: 0.1, recovery: 0.3 };
   async function fighter() {
     const rig = await loadRealRig('FEMININE');
     const view = new CharacterView(
@@ -73,8 +73,8 @@ describe('the swing clock (#310)', () => {
       expect(view.swing!.phase).toBeGreaterThanOrEqual(last);
       last = view.swing!.phase;
       // Never into the strike a frame before the sim's own.
-      if (elapsed < 0.2 - 1 / 60) expect(last).toBeLessThanOrEqual(1);
-      if (elapsed >= 0.2 + 1 / 60) expect(last).toBeGreaterThan(1);
+      if (elapsed < 0.15 - 1 / 60) expect(last).toBeLessThanOrEqual(1);
+      if (elapsed >= 0.15 + 1 / 60) expect(last).toBeGreaterThan(1);
     }
     view.dispose();
   });
@@ -112,7 +112,7 @@ describe('the swing clock (#310)', () => {
           view.confirmSwing();
         }
         // The word that it hits is as late as the one that it began.
-        const hit = elapsed >= 0.2 + late;
+        const hit = elapsed >= 0.15 + late;
         if (hit) view.expectHit();
         show(elapsed, false);
         const { phase } = view.swing!;
@@ -124,7 +124,7 @@ describe('the swing clock (#310)', () => {
         if (phase > 0.47) striking++;
         if (view.striking) continue;
         // There, and within a frame of the word (which itself comes on a frame).
-        expect(Math.abs(elapsed - (0.2 + late))).toBeLessThan(1.6 / fps);
+        expect(Math.abs(elapsed - (0.15 + late))).toBeLessThan(1.6 / fps);
         expect(striking, 'frames of the strike').toBeGreaterThanOrEqual(3);
         view.dispose();
         return;

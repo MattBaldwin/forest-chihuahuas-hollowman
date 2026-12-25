@@ -61,6 +61,7 @@ import {
   type CombatMotion,
   type ResolvedAttack,
 } from './combat/combat';
+import type { Body } from './combat/bodies';
 import { DEFAULT_COMBAT, type CombatConfig } from './combat/config';
 import { createWeaponLookup, resolveAttack } from './combat/weapons';
 import { createComponents, setVec3 } from './components';
@@ -124,6 +125,8 @@ export interface SimOptions {
   mode: GameMode;
   /** Override the system list (tests). Defaults to every registered system. */
   systems?: readonly SystemDef[];
+  /** Prediction only (#331): the living bodies near the player, which it has no entities for. */
+  othersAround?: () => readonly Body[];
   /**
    * The generated world (`generateWorld()` from `@fch/worldgen`). Its terrain heightfield and
    * deadfall logs become the static colliders, and `sim.terrain` answers zone, water, flow and
@@ -299,6 +302,8 @@ export interface CombatantOptions {
   resist?: Partial<Record<DamageType, number>>;
   /** The hit capsule; a player-sized one if omitted. */
   hitbox?: { radius: number; height: number };
+  /** How hard it is to shove aside (#331); 1, a grown person, if omitted. */
+  weight?: number;
   /** Tier for kill XP (#43; 1 = easiest). Omit for fighters that give no XP (training targets). */
   xpTier?: number;
   /** The `loot-table` rolled where it falls (#37); omit for fighters that drop nothing. */
@@ -865,6 +870,7 @@ export function createSim(options: SimOptions): Sim {
       progression,
       ai,
       observation,
+      ...(options.othersAround ? { othersAround: options.othersAround } : {}),
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
@@ -1275,6 +1281,7 @@ export function createSim(options: SimOptions): Sim {
       CombatProfile.stats[eid] = stats;
       CombatProfile.moveset[eid] = o.moveset ?? config.combat.unarmedMoveset;
       CombatProfile.attackSpeed[eid] = stats.ATTACK_SPEED;
+      CombatProfile.weight[eid] = o.weight ?? 1;
       CombatProfile.xpTier[eid] = o.xpTier;
       CombatProfile.lootTable[eid] = o.lootTable;
       CombatControl.buttons[eid] = 0;
@@ -1412,17 +1419,16 @@ export function createSim(options: SimOptions): Sim {
         armor: def.armor,
         resist: def.resist,
         hitbox: { radius, height },
+        weight: def.body.weight,
         xpTier: def.xpTier,
       });
       // A body the character controller moves: every static collider stops it.
       addComponent(world, eid, CharacterBody);
       CharacterBody.grounded[eid] = false;
-      physics.addCharacter(
-        eid,
-        feet,
-        { radius, halfHeight: Math.max(0.05, height / 2 - radius) },
-        { enemy: true },
-      );
+      physics.addCharacter(eid, feet, {
+        radius,
+        halfHeight: Math.max(0.05, height / 2 - radius),
+      });
       ai.adopt(eid, def, { x: at.x, z: at.z });
       return eid;
     },

@@ -343,11 +343,28 @@ describe('block, parry and dodge windows', () => {
   it('slows attackers and blockers, and a stagger stops the fighter and drops its plans', () => {
     const { combat, step } = fighter();
     step(INPUT_BUTTON.ATTACK_LIGHT);
-    expect(moveModifiers(combat, config, 100, 1)).toMatchObject({
-      speedFactor: config.attackMoveFactor,
-      canSprint: false,
-      canJump: false,
-    });
+    // Slower and slower over the wind-up, at its slowest as the blow goes out (#310).
+    let last = 1;
+    while (combat.elapsed < combat.attack!.windup) {
+      const mods = moveModifiers(combat, config, 100, 1);
+      expect(mods).toMatchObject({ canSprint: false, canJump: false });
+      expect(mods.speedFactor).toBeLessThan(last);
+      last = mods.speedFactor;
+      step();
+    }
+    expect(last).toBeGreaterThan(config.attackMoveFactor);
+    expect(moveModifiers(combat, config, 100, 1).speedFactor).toBe(config.attackMoveFactor);
+    // And picks its pace up again over the recovery, never in one jump (#310).
+    const { windup, active, recovery } = combat.attack!;
+    while (combat.elapsed < windup + active) step();
+    last = config.attackMoveFactor;
+    for (let i = 0; i < recovery; i++) {
+      const { speedFactor } = moveModifiers(combat, config, 100, 1);
+      expect(speedFactor).toBeGreaterThan(last);
+      expect(speedFactor - last).toBeLessThan(0.2);
+      last = speedFactor;
+      step();
+    }
     step(INPUT_BUTTON.ATTACK_HEAVY);
     stagger(combat, 3);
     expect(combat).toMatchObject({ action: 'STAGGER', buffered: null, attack: null });

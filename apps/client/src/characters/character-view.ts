@@ -663,6 +663,10 @@ export class CharacterView {
       dt = 0;
     }
     const layer = this.updateCombatLayer(input, dt, real);
+    const surge = this.swings?.lead(dt) ?? 0;
+    // On the move, the pause is the upper body's: the sim keeps carrying the body, and legs that
+    // stopped would be dragged along (#310).
+    if (this.swings?.playing && this.swings.legWeight < 0.02 && this.combatIndex < 0) dt = real;
     const airborne = input.mode === 'AIRBORNE';
     this.drawnMode = input.mode;
     if (airborne && !this.wasAirborne) this.actions.jump.reset().play();
@@ -718,7 +722,10 @@ export class CharacterView {
       }
       const cycle = Math.sqrt(ahead * ahead + aside * aside) * this.strideScale;
       const own = this.clipRates[gait]! / duration;
-      gaitRate = Math.min(1.6 * own, Math.max(0.5 * own, input.speed / Math.max(1e-6, cycle)));
+      const perMetre = 1 / Math.max(1e-6, cycle);
+      gaitRate = Math.min(1.6 * own, Math.max(0.5 * own, input.speed * perMetre));
+      // Quicker still while the body gets ahead of itself for a blow.
+      gaitRate = Math.max(0, Math.min(2.4 * own, gaitRate + surge * perMetre));
     }
     for (let i = 0; i < STATE_COUNT; i++) {
       // Only touch an action whose value changed: once a blend settles, a character standing or
@@ -773,6 +780,7 @@ export class CharacterView {
     this.mixer.update(dt);
     this.footPlanted = this.plantedNow(gait);
     this.saveAnimatedPose();
+    this.swings?.carry();
     this.swings?.apply();
     this.joins.update(dt);
     // A struck body starts to give in the hit pause itself: only the rest of it holds still.

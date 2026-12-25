@@ -22,7 +22,7 @@ import {
   reachFor,
   touchDistance,
 } from './contact';
-import { phaseSeconds, type SwingClip } from './swing';
+import { enterAt, phaseSeconds, type SwingClip } from './swing';
 
 /** What of an attack decides where it lands (`sweepStrike`). */
 export type Strike = Pick<ResolvedAttack, 'active' | 'arc' | 'sweep' | 'reach' | 'hitRadius'>;
@@ -91,6 +91,9 @@ const EARLY_RATE = 0.4;
  * enough to arrive within the frame the word does, far enough that it is not seen touching yet.
  */
 const SHORT = 0.014;
+/** The speed it comes off the target at (a share), and how long until it is at full speed (s). */
+const RELEASE = 0.1;
+const RELEASE_SECONDS = 0.07;
 /** The weapon waits for the target this long (s) for the authority's word, then swings through. */
 const HOLD = 0.12;
 /** This share of a frame short of the target counts as there. */
@@ -101,6 +104,13 @@ const REACH_RATE = 30;
 /** The most the body turns to a target that is not straight ahead (rad), and how fast. */
 const TURN = 0.6;
 const TURN_RATE = 22;
+/** A walking body gets this far ahead of itself for a blow (m), this fast at most (m/s) ... */
+const LEAD_MOST = 0.6;
+const LEAD_FASTEST = 2.4;
+/** ... a little further than the swing itself, which stands lower than a walk does (m) ... */
+const LEAD_OVER = 0.06;
+/** ... and falls back this fast. */
+const LEAD_BACK = 0.8;
 /** A stick's length past the fist (m), until something is held. */
 const WEAPON = 0.6;
 /** How long joins take (s): into a swing, out of one, and into the walk or idle. */
@@ -157,6 +167,15 @@ export class SwingLayer {
   private readonly up = new Vector3(0, 1, 0);
   /** The body's left (it is drawn facing -Z), in the same frame: what it bends about. */
   private readonly side = new Vector3(-1, 0, 0);
+  /** Straight ahead, in that frame, and how long a unit of it is in the world (m). */
+  private readonly front = new Vector3(0, 0, -1);
+  private scale = 1;
+  private readonly hips: Object3D | null;
+  /** The hips, and whatever a swing moves that does not hang from them. */
+  private carried: readonly Object3D[] = [];
+  /** How far the walking body has got ahead of itself for a blow, and where a walk has the hips (m). */
+  private ahead = 0;
+  private walkAhead = 0;
   private readonly frame: Object3D | null;
   private readonly arm: Object3D | null;
   private clip: BoundClip | null = null;
@@ -164,6 +183,8 @@ export class SwingLayer {
   /** The attack the body has already left: the sim's may outlast it by a frame, and it is over. */
   private left = Number.NaN;
   private early = false;
+  /** Someone else's: it follows their snapshots, and nothing confirms it. */
+  private remote = false;
   private windup = 0;
   private active = 0;
   private recovery = 0;
@@ -203,6 +224,10 @@ export class SwingLayer {
   /** The hit comes this long after the wind-up (s); settled once the strike begins. */
   private after = 0;
   private held = 0;
+  /** The phase it was taken up at, out of the swing before it. */
+  private entry = 0;
+  /** Body time since the weapon came off the target (s). */
+  private since = Infinity;
 
   constructor(
     find: (name: string) => Object3D | undefined,
@@ -210,18 +235,22 @@ export class SwingLayer {
     lowerBody: readonly string[],
     names: { hips: string; waist: string; arm: string },
   ) {
-    const frame = find(names.hips)?.parent;
+    this.hips = find(names.hips) ?? null;
+    const frame = this.hips?.parent;
     this.frame = frame ?? null;
     this.arm = find(names.arm) ?? null;
     if (frame) {
       frame.updateWorldMatrix(true, false);
       this.up.applyQuaternion(frame.getWorldQuaternion(q).conjugate());
       this.side.applyQuaternion(q);
+      this.front.applyQuaternion(q);
+      this.scale = v.setFromMatrixScale(frame.matrixWorld).y;
     }
     for (const clip of Object.values(clips)) {
       const bones = clip.bones.map((n) => find(n));
       const moved = clip.moved.map((n) => find(n));
       if (bones.includes(undefined) || moved.includes(undefined)) continue;
+      this.carried = (moved as Object3D[]).filter((b) => b.parent === frame);
       this.clips.set(clip.name, {
         clip,
         bones: bones as Object3D[],
@@ -264,6 +293,7 @@ export class SwingLayer {
 
   /** The authority's hit is being shown now: the weapon need not wait for it any longer. */
   land(): void {
+    if (!this.landed) this.since = 0;
     this.landed = true;
   }
 
@@ -314,6 +344,7 @@ export class SwingLayer {
     real: number,
   ): number {
     let join = 0;
+    this.remote = drive === undefined;
     if (drive === undefined) {
       if (this.announced) {
         this.begin(this.announced);
@@ -389,7 +420,14 @@ export class SwingLayer {
   }
 
   private begin(d: SwingDrive): void {
-    this.clip = this.clips.get(d.motion) ?? null;
+    const next = this.clips.get(d.motion) ?? null;
+    const follows = next?.clip.follows;
+    // Out of the swing before it, from the very moment that one has got to.
+    this.entry =
+      follows && this.clip && !this.settling && this.motionIs(follows.motion)
+        ? enterAt(follows, this.phase(this.time))
+        : 0;
+    this.clip = next;
     this.id = d.id;
     this.early = d.early;
     this.windup = d.windup;
@@ -398,7 +436,11 @@ export class SwingLayer {
     this.strike = d.strike;
     this.sim = d.elapsed;
     // From its first moment, not from where the sim already is: the start is what sells it.
-    this.time = Math.min(Math.max(d.elapsed, 0.017), 0.034);
+    this.time = Math.min(Math.max(d.elapsed, 0.017), 0.034) + this.entry * d.windup;
+    // Still coming off the last target: it goes on gathering speed.
+    if (this.entry > 0) {
+      this.time = this.entry * d.windup;
+    } else this.since = Infinity;
     this.settling = false;
     this.unseen = 0;
     this.landed = false;
@@ -485,27 +527,33 @@ export class SwingLayer {
     if (this.early) {
       // Ease into the drawn-back pose, never past it.
       const pace = this.time < this.windup * EARLY_START ? 1 : EARLY_RATE;
-      rate = Math.min(pace, Math.max(0, (this.windup * EARLY_REACH - this.time) / 0.04));
+      const reach = Math.max(EARLY_REACH, this.entry + EARLY_START);
+      rate = Math.min(pace, Math.max(0, (this.windup * reach - this.time) / 0.04));
+    } else if (this.time < contact) {
+      // Meet the sim where the weapon does: one steady pace to the coil, then the strike. (Behind,
+      // both run a little fast.)
+      const left = contact - meant;
+      const expecting = !this.measured && !this.remote && this.sim < FIRST_LAG;
+      const loaded = this.windup * LOADED;
+      const strike = contact - loaded;
+      const wait = left - strike + (expecting ? FIRST_LAG : 0);
+      rate =
+        this.time < loaded
+          ? Math.min(CATCH_UP, (loaded - this.time + dt * 0.5) / Math.max(dt, wait + dt * 0.5))
+          : Math.min(CATCH_UP, (contact - this.time) / Math.max(1e-3, left));
     } else if (gap > 1e-3) {
       // After a hit it drags through what it struck, and only then makes the time up.
       rate =
         this.target && this.landed && this.time < this.windup + this.active
           ? 1
           : Math.min(CATCH_UP, 1 + gap / Math.max(dt, 0.05));
-    } else if (gap < -1e-3 && this.time < contact) {
-      // Ahead of the sim: meet it where the weapon does.
-      const left = contact - meant;
-      const loaded = this.windup * LOADED;
-      const strike = contact - loaded;
-      rate =
-        this.time < loaded
-          ? Math.min(
-              1,
-              (loaded - this.time) / Math.max(dt, left - strike + (this.measured ? 0 : FIRST_LAG)),
-            )
-          : Math.min(1, (contact - this.time) / Math.max(1e-3, left));
     } else if (gap < -1e-3) rate = this.time >= this.length ? 1 : 0.85;
     const before = this.time;
+    // Off the target it gathers speed again: a hold that ends at full speed reads as a cut.
+    if (this.since < RELEASE_SECONDS && (this.entry > 0 || before >= contact - 1e-4)) {
+      this.since += dt;
+      rate *= Math.min(1, RELEASE + (1 - RELEASE) * (this.since / RELEASE_SECONDS));
+    }
     this.time += dt * rate;
     // Early, it arrives with the sim and not a hair before.
     if (gap < 0 && before < contact && meant < contact) this.time = Math.min(this.time, contact);
@@ -536,6 +584,58 @@ export class SwingLayer {
     if (t < w + a) return 1 + (t - c) / (w + a - c);
     if (t < w + a + r) return 2 + (t - w - a) / r;
     return Math.min(4, 3 + (t - this.length) / this.settleLength);
+  }
+
+  /**
+   * Walking legs under a swing still have to bring the body to where the blow lands from, or the
+   * weapon stops short of what it hits. Rather than the swing's own path, which no walk can follow,
+   * the body gets ahead by what the blow needs, in time for it, and falls back afterwards. Returns
+   * how much faster the legs step for it (m/s). Call once a frame, after `update`.
+   */
+  lead(dt: number): number {
+    if (dt <= 0) return 0;
+    let want = 0;
+    let rate = LEAD_BACK;
+    if (this.clip && this.legs < 0.5 && !this.settling) {
+      const left = this.contact - this.time;
+      if (this.time < this.windup + this.active) {
+        want = this.target ? this.contactAhead() - this.walkAhead + LEAD_OVER : this.ahead;
+        want = Math.max(-LEAD_MOST, Math.min(LEAD_MOST, want));
+        rate = Math.min(LEAD_FASTEST, Math.abs(want - this.ahead) / Math.max(dt, left));
+      }
+    }
+    const was = this.ahead;
+    const step = rate * dt;
+    this.ahead += Math.max(-step, Math.min(step, want - was));
+    return (this.ahead - was) / dt;
+  }
+
+  /** How far ahead the swing has the hips as it lands (m). */
+  private contactAhead(): number {
+    const { clip, moved } = this.clip!;
+    const at = (phaseSeconds(clip.spec, 1) / clip.seconds) * (clip.frames - 1);
+    const f = Math.min(clip.frames - 2, Math.floor(at));
+    const u = Math.min(1, at - f);
+    const a = f * moved.length * 3;
+    const b = a + moved.length * 3;
+    const w = this.reach;
+    v.set(
+      place(clip, a, b, u, w),
+      place(clip, a + 1, b + 1, u, w),
+      place(clip, a + 2, b + 2, u, w),
+    );
+    return v.dot(this.front) * this.scale;
+  }
+
+  /** Put the hips where `lead` has got to; for every frame, a swing playing or not. */
+  carry(): void {
+    if (!this.hips) return;
+    this.walkAhead = this.hips.position.dot(this.front) * this.scale;
+    const share = this.clip ? 1 - this.legs : 1;
+    if (this.ahead === 0) return;
+    // The thighs hang from the same frame as the hips on this skeleton, not from the hips.
+    for (let i = 0; i < this.carried.length; i++)
+      this.carried[i]!.position.addScaledVector(this.front, (this.ahead * share) / this.scale);
   }
 
   /** Write the swing's pose over the one the bones hold. */

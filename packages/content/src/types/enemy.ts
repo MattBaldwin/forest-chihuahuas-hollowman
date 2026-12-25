@@ -144,6 +144,8 @@ const EnemyType = defineContentType(
       .object({
         radius: z.number().min(0.1).max(3).default(0.35),
         height: z.number().min(0.3).max(8).default(1.8),
+        /** How hard it is to shove aside (#331; 1: a grown person, more gives way less). */
+        weight: z.number().min(0.1).max(50).default(1),
       })
       .prefault({}),
     walkSpeed: z.number().positive().max(15).default(1.6),

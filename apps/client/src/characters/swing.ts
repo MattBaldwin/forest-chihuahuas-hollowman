@@ -71,6 +71,17 @@ export function smoothKeys(times: readonly number[], values: readonly number[]) 
   };
 }
 
+/** `SwingClip.follows.at` runs over these phases of the swing before, in even steps. */
+export const FOLLOWED = [1, 3] as const;
+
+/** The phase a chained swing starts at when the one before it has got to `phase` (0: from its start). */
+export function enterAt(follows: NonNullable<SwingClip['follows']>, phase: number): number {
+  const { at } = follows;
+  const u = (phase - FOLLOWED[0]) / (FOLLOWED[1] - FOLLOWED[0]);
+  if (u < 0) return 0;
+  return at[Math.min(at.length - 1, Math.round(u * (at.length - 1)))]!;
+}
+
 /** A swing baked to poses on one skeleton, evenly spaced in its authored time. */
 export interface SwingClip {
   readonly name: string;
@@ -88,6 +99,8 @@ export interface SwingClip {
   readonly far: { readonly quats: Float32Array; readonly positions: Float32Array };
   /** The weapon at contact, from the close version to the lunge in even steps of the blend. */
   readonly contacts: readonly WeaponPose[];
+  /** The swing it goes on from in a chain, and where it is taken up (`enterAt`). */
+  readonly follows?: { readonly motion: string; readonly at: readonly number[] };
   /** The waist and the weapon's shoulder at the same moments. */
   readonly bends: readonly BendPoints[];
 }

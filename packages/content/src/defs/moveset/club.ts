@@ -7,7 +7,7 @@ export default MovesetType.define({
   hitRadius: 0.2,
   // Forehand, backhand, and an overhead that ends the chain (#310).
   light: {
-    windupMs: 200,
+    windupMs: 150,
     activeMs: 100,
     recoveryMs: 300,
     damageMultiplier: 1,
@@ -15,7 +15,7 @@ export default MovesetType.define({
     arcDegrees: 90,
     knockback: 0.12,
     // The finisher's push leaves the target out of reach: the next chain's opener closes in again.
-    stepIn: 1.1,
+    stepIn: 0.8,
     sweep: 'RIGHT_TO_LEFT',
     motion: 'forehand',
     chainAfterMs: 100,
@@ -30,20 +30,23 @@ export default MovesetType.define({
       staminaCost: 10,
       arcDegrees: 90,
       knockback: 0.12,
+      // Only when the target is at the edge of its reach: a blow lands with the stick, not the tip.
+      stepIn: 0.4,
       sweep: 'LEFT_TO_RIGHT',
       motion: 'backhand',
       chainAfterMs: 100,
       blockAfterMs: 100,
     },
     {
-      windupMs: 200,
+      windupMs: 250,
       activeMs: 100,
       recoveryMs: 350,
       damageMultiplier: 1.6,
       staminaCost: 14,
       arcDegrees: 20,
       hitStaggerMs: 250,
-      knockback: 1.1,
+      knockback: 0.9,
+      stepIn: 0.4,
       sweep: 'RIGHT_TO_LEFT',
       motion: 'overhead',
       chainAfterMs: 250,

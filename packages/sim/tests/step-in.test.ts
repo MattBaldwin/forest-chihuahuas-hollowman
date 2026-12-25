@@ -113,7 +113,7 @@ describe('the opener steps in', () => {
   });
 
   it('closes on a target out of reach, stops short of its body, and is still when it strikes', () => {
-    for (const from of [2.0, 2.4, 2.8]) {
+    for (const from of [2.0, 2.3, 2.5]) {
       const f = fight();
       const foe = f.target(from);
       let hits = f.step(foe, ATTACK_LIGHT);
@@ -125,7 +125,7 @@ describe('the opener steps in', () => {
       expect(hits, `from ${from} m`).toBe(1);
       expect(f.at().z).toBe(struckAt);
       expect(from + f.at().z).toBeGreaterThan(1.3);
-      expect(f.start.z - f.at().z).toBeLessThanOrEqual(1.11);
+      expect(f.start.z - f.at().z).toBeLessThanOrEqual(0.81);
     }
   });
 
@@ -143,8 +143,8 @@ describe('the opener steps in', () => {
     const f = fight();
     f.step(null, ATTACK_LIGHT, { step: 0.5 });
     for (let i = 0; i < 20; i++) f.step(null, 0, { step: 0.5 });
-    expect(f.start.z - f.at().z).toBeGreaterThan(1);
-    expect(f.start.z - f.at().z).toBeLessThanOrEqual(1.11);
+    expect(f.start.z - f.at().z).toBeGreaterThan(0.75);
+    expect(f.start.z - f.at().z).toBeLessThanOrEqual(0.81);
     expect(f.off()).toBe(0);
   });
 

@@ -116,6 +116,7 @@ world gets (`worldColliders()`), so #280's camp props become obstacles without f
   - The grid is 2-D. A bridge or overhang would need layers. There are none in the world today.
   - Steering is not full local avoidance (RVO). Crowds jostle a little.
 - **Visual difference:** enemies can overlap a player slightly in a scrum, since players pass
-  through them. It reads as melee contact. Revisit if the owner dislikes it.
+  through them. It reads as melee contact. Revisit if the owner dislikes it. (Amended by ADR 0073:
+  bodies now push each other softly.)
 - **Future:** if levels gain floors, or crowds need better flow, swap in a navmesh behind
   `findPath` and the runtime's `requestPath`. The states never see paths.

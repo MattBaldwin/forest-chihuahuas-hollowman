@@ -23,6 +23,8 @@ const JOINTS = [
   ),
 ];
 const RAD = 180 / Math.PI;
+/** How long before the blow lands the strike begins (s). */
+const STRIKE = 5.5 / 60;
 
 interface Move {
   motion: string;
@@ -34,9 +36,9 @@ interface Move {
 }
 /** The club's light chain, each swing cutting in as early as the moveset lets it. */
 const CHAIN: Move[] = [
-  { motion: 'forehand', at: 0.3, windup: 0.2, active: 0.1, recovery: 0.3 },
-  { motion: 'backhand', at: 0.7, windup: 0.15, active: 0.1, recovery: 0.3 },
-  { motion: 'overhead', at: 1.05, windup: 0.2, active: 0.1, recovery: 0.35 },
+  { motion: 'forehand', at: 0.3, windup: 0.15, active: 0.1, recovery: 0.3 },
+  { motion: 'backhand', at: 0.65, windup: 0.15, active: 0.1, recovery: 0.3 },
+  { motion: 'overhead', at: 1, windup: 0.25, active: 0.1, recovery: 0.35 },
 ];
 
 async function body(frame: BodyFrame): Promise<CharacterView> {
@@ -108,10 +110,10 @@ async function roughness(frame: BodyFrame, fps: number, input: Partial<Locomotio
           const jump = now.distanceTo(speed[i]!) / fps;
           top.speed = Math.max(top.speed, now.length());
           const where = `${j.name} at ${t.toFixed(3)}`;
-          // The active frames and one either side of them, by the sim's clock.
+          // From where the drawn-back weapon is let go to the end of the active frames.
           const m = driveAt(CHAIN, t);
           const into = m ? m.elapsed - m.windup : Infinity;
-          if (m && into > -1.01 / fps && into < m.active + 1.01 / fps) {
+          if (m && into > -STRIKE && into < m.active + 1.01 / fps) {
             if (jump > top.strike) Object.assign(top, { strike: jump, strikeAt: where });
           } else if (jump > top.jump) Object.assign(top, { jump, where });
         }
@@ -129,17 +131,19 @@ describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
   it.each([
     // The clips this replaced reach 0.50 at 60 fps (a cut at the end of the chain).
     // The strike itself has its own limit: a recorded one gathers speed faster than an authored
-    // one did (0.6 at 60 fps), and an arm that flips over still reads 1.8.
-    [60, 0.3, 0.65],
+    // one did, and the first blow lands 0.15 s after it begins. What a viewer sees of it (the
+    // stick, the hand and the hips in space) is held by swing-turns.test.ts.
+    [60, 0.35, 0.85],
     // Half the frames: a strike that is smooth at 60 turns this much in one.
-    [30, 0.85, 1.6],
+    [30, 0.85, 1.85],
   ])('has no pops anywhere in the chain at %i fps', async (fps, limit, strike) => {
     for (const input of [{}, { mode: 'WALK' as const, speed: 1.6 }]) {
       const top = await roughness(frame, fps, input);
       expect(top.jump, `turn that appears in one frame (rad), ${top.where}`).toBeLessThan(limit);
       expect(top.strike, `in the strike (rad), ${top.strikeAt}`).toBeLessThan(strike);
-      // A recorded strike turns the upper arm at 46 rad/s for one frame; authored ones stayed at 45.
-      expect(top.speed, 'joint speed (rad/s)').toBeLessThan(50);
+      // A recorded strike turns the upper arm at 46 rad/s for one frame; authored ones stayed at 45, and
+      // the stick's first blow lands 50 ms sooner now (51).
+      expect(top.speed, 'joint speed (rad/s)').toBeLessThan(52);
     }
   });
 

@@ -159,6 +159,8 @@ const combatProfile = () => ({
   stats: [] as CharacterStats[],
   moveset: [] as string[],
   attackSpeed: [] as number[],
+  /** How hard it is to shove aside (#331; 1: a grown person). */
+  weight: [] as number[],
   /** Its tier for kill XP (#43); undefined gives no XP (training targets). */
   xpTier: [] as (number | undefined)[],
   /** The `loot-table` it drops when defeated (#37), if any. */

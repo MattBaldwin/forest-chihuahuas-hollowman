@@ -50,17 +50,25 @@ function gap(view: CharacterView, ahead: number): number {
 }
 
 describe.each(BODY_FRAMES)('a blow lands where it is drawn, on the %s body (#310)', (frame) => {
-  for (const ahead of DISTANCES)
-    for (const fps of [60, 30])
-      it(`the whole chain at ${ahead} m, ${fps} fps`, async () => {
+  // On the move the legs are the walk's, which gets the body there less exactly than a lunge does.
+  for (const [speed, most] of [
+    [0, 0.05],
+    [1.44, 0.13],
+  ] as const)
+    for (const [ahead, fps] of DISTANCES.flatMap((d) => [[d, 60] as const, [d, 30] as const]))
+      it(`the whole chain at ${ahead} m, ${speed} m/s, ${fps} fps`, async () => {
         const view = await body(frame);
         view.swingAim = (strike) =>
           aimStrike(strike, view.root.position, 0, [new Vector3(0, 0, -ahead)]);
         let t = 0;
-        const idle = { mode: 'IDLE', speed: 0, vy: 0 } as const;
+        const idle = { mode: speed ? 'WALK' : 'IDLE', speed, vy: 0 } as const;
         const frameOf = (swing: SwingDrive | null) => {
           view.update({ ...idle, action: swing ? 'LIGHT_ATTACK' : 'NONE', swing }, 1 / fps);
           view.root.updateMatrixWorld(true);
+          // The body stays in one piece, whatever carries it into the blow.
+          const thigh = view.body.getObjectByName('UpperLegL')!.getWorldPosition(tip);
+          const waist = view.body.getObjectByName('Hips')!.getWorldPosition(base);
+          expect(thigh.distanceTo(waist), `thigh to hips at ${t.toFixed(2)} s`).toBeLessThan(0.3);
           t += 1 / fps;
         };
         while (t < 0.3) frameOf(null);
@@ -90,7 +98,10 @@ describe.each(BODY_FRAMES)('a blow lands where it is drawn, on the %s body (#310
               const off = gap(view, ahead);
               const where = `${attack.motion} at ${ahead} m, ${((elapsed - windup) * 1000).toFixed(0)} ms after the tick`;
               expect(elapsed - windup, where).toBeLessThan(2 / fps + 1e-6);
-              expect(Math.abs(off), `gap (m), ${where}`).toBeLessThan(0.05);
+              expect(Math.abs(off), `gap (m), ${where}`).toBeLessThan(
+                // The end of its reach, a walk doesn't quite cover.
+                speed && ahead > 1.7 ? (ahead > 1.9 ? 0.26 : 0.17) : most,
+              );
               // The attacker is on their own side of the target, not standing in it.
               view.body.getObjectByName('Hips')!.getWorldPosition(hips);
               expect(-hips.z, `hips ahead (m), ${where}`).toBeLessThan(ahead - 0.3);
