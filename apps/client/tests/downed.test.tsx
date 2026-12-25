@@ -6,6 +6,7 @@ import { secondsLeft, statusMarkers } from '../src/scenes/downed/status-markers'
 import { InteractionTargets } from '../src/scenes/gathering/interaction-targets';
 import { gameStore, publishEvents, resetGameState } from '../src/state/game-store';
 import { refusalText } from '../src/state/interaction-store';
+import { selectDowned } from '../src/ui/touch/touch-context';
 import { DownedCard } from '../src/ui/screens/downed/DownedOverlay';
 import { downedText, respawnText } from '../src/ui/screens/downed/downed-text';
 
@@ -97,6 +98,8 @@ describe('markers and prompts (#42)', () => {
       packEvent(pack(), 'DROPPED'),
       packEvent(pack({ packId: 41, ownerId: 'other', ownerName: 'Other' }), 'DROPPED', 41),
     ]);
+    // Down, the touch HUD drops the fight buttons (it reads this).
+    expect(selectDowned(gameStore.getState())).toBe(true);
     const markers = statusMarkers();
     // Not the local player (they have the screen), and not someone else's unshared pack.
     expect(markers.map((m) => m.look?.name)).toEqual(['Down · 15 s', 'Your pack']);

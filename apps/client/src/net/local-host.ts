@@ -226,7 +226,8 @@ export class LocalGameHost {
       });
       teen = sim.snapshot().entities[id]?.transform ?? null;
     }
-    for (const spawn of sparSpawns(local, teen)) this.spawnSparFighter(sim, spawn);
+    // `?spar=down` has only the executioner, which comes later: nothing stands in the way.
+    if (!downYou) for (const spawn of sparSpawns(local, teen)) this.spawnSparFighter(sim, spawn);
     sim.events.drain();
   }
 
@@ -246,7 +247,9 @@ export class LocalGameHost {
     if (this.downYouFrom) {
       const at = sim.getPlayerMotion(LOCAL_PLAYER_ID);
       if (!at) return;
-      if (Math.hypot(at.x - this.downYouFrom.x, at.z - this.downYouFrom.z) < DOWN_YOU_AFTER) return;
+      const away = Math.hypot(at.x - this.downYouFrom.x, at.z - this.downYouFrom.z);
+      // Away, and stopped: the executioner then stands right beside them.
+      if (away < DOWN_YOU_AFTER || Math.hypot(at.vx, at.vz) > 0.2) return;
       this.downYouFrom = null;
       this.spawnSparFighter(sim, executionerOver(at));
       return;

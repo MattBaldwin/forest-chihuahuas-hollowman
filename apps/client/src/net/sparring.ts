@@ -117,10 +117,11 @@ export function wantsSparring(search: string, allowed = DEBUG_HANDLES): boolean 
 }
 
 /**
- * `?spar=down` (#42): no teen; instead, once the local player has walked `DOWN_YOU_AFTER` metres
- * from where they started, the executioner appears beside them and downs them, once. They bleed
- * out under the real rules (`sparDownRules`), wake at camp, and their pack lies where they fell,
- * away from camp: the downed screen, waking at camp and the pack can all be reviewed.
+ * `?spar=down` (#42): no teen, duelist or target. Instead, once the local player has walked
+ * `DOWN_YOU_AFTER` metres from where they started and stopped, the executioner appears beside
+ * them and downs them, once. They bleed out under the real rules (`sparDownRules`) and wake at
+ * camp, and their pack lies where they fell, away from camp: the downed screen, waking at camp
+ * and the pack can all be reviewed.
  */
 export function sparDownsYou(search: string, allowed = DEBUG_HANDLES): boolean {
   return allowed && new URLSearchParams(search).get('spar') === 'down';

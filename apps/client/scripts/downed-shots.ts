@@ -2,7 +2,7 @@
  * Downed, revive and death captures (#42), as the owner plays: an iPhone with the real touch HUD,
  * upright and sideways, by day and by night, from the default follow camera.
  *
- * - `?spar=down&kit=1`: the player runs a few metres from camp, where the sparring executioner
+ * - `?spar=down&kit=1`: the player runs a few metres from camp and stops; the sparring executioner
  *   appears and downs them once, under the real rules (the alone bleed-out is held to the team's
  *   40 s so a slow capture can frame it), then stands down. Shot 1 is the real downed screen. Shot 2 is the same collapse with the screen's
  *   multiplayer wording: the local player's `downed` is held in the UI store as a teammate's
@@ -183,7 +183,7 @@ for (const [device, options] of Object.entries(DEVICES)) {
       await page.waitForTimeout(8000);
       // Run out of camp; the executioner comes, and its blows land.
       const release = await stick(page, 0, -1);
-      await page.waitForTimeout(3000);
+      await page.waitForTimeout(1500);
       await release();
       await waitDowned(page, 'local', true);
       // Hold the downed screen's number still for the frame.
@@ -194,7 +194,8 @@ for (const [device, options] of Object.entries(DEVICES)) {
       await holdDowned(page, null);
       // Bleeding out wakes them at camp; the pack stays where they fell, with its marker.
       await waitDowned(page, 'local', false);
-      await shoot(page, `${tag}-03-woke-at-camp`, 2500);
+      await page.getByTestId('woke-at-camp').waitFor({ timeout: 30_000 });
+      await shoot(page, `${tag}-03-woke-at-camp`, 300);
       await context.close();
     }
     {
