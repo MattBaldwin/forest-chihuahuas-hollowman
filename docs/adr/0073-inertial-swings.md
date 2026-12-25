@@ -45,6 +45,32 @@ was held in the hand, and at the end of a chain a joint turned 0.5 radians in on
 9. **What a hand holds is keyed by the item's asset** (`items/holds`), apart from the item models, whose
    sources are hashed into the item icons.
 
+## Amendment (2026-12-25): the swings come from recorded motion
+
+A blind review scored the authored keys 5.5 of 10 and judged that tuning them would not reach 8: "the
+body is still posed rather than swinging". Point 2 changes; the rest stands.
+
+- **The base is full-body motion** from Quaternius's Universal Animation Library 2 (CC0), taken out by
+  `scripts/capture-motion.ts` as each bone's turn in space, the hips' path and the ankles'
+  (`characters/captured-motion.json`). `characters/captured-swing.ts` fits it to a body by the way
+  bones point, so our skeleton and proportions do not change, and bakes the same `SwingClip` as before.
+- **The game's timing is a map from phase to recorded frame.** The recorded leap before the finisher
+  is cut: the backhand ends with the arm up and back, which is where the chop begins.
+- **The recording travels metres and the sim's body does not.** Each foot steps only in the phases a
+  swing names. A step is one function: the sole rises, travels while it is up, and lands; between
+  steps it is pinned to the ground, sideways and in height. Where a leg is too short the hips sink.
+- **A swing begins in the pose the body holds:** the game's stance for the first, the pose the one
+  before chains out of for the next. Otherwise the join has a difference to spread, and drags planted
+  feet along with it. Leaving a stand, the legs join twice as fast as the arms.
+- **Where the stance stands is solved, not tuned:** the distance the weapon touches at moves one for
+  one with the body. Up close the body takes about half a step back and the arm bends along its own
+  line. Pulling the fist back instead carries it past the shoulder and flips the arm over (2.4 rad in
+  a frame); meeting the target later in the arc does not work either, as the first blow rises over it.
+- **The finisher's timing** is 200 ms of wind-up (was 250) and chains after 250 ms (was 200). The whole
+  chain still takes 1.3 s for the same damage, so damage per second is unchanged. Chaining sooner out
+  of the backhand was tried and dropped: the finisher could begin before the backhand's hit was
+  confirmed, and the hit then showed on the wrong swing.
+
 ## Consequences
 
 - `tests/swing-contact.test.ts` holds the gap between weapon and target at the hit to 5 cm, for each
@@ -55,3 +81,5 @@ was held in the hand, and at the end of a chain a joint turned 0.5 radians in on
 - `scripts/combat-clip.ts` records the real game in fixed game time, so a slow machine still gives a
   true recording.
 - An attack without a `motion` keeps its stock clip, joined by inertia as well.
+- `tests/swing-feet.test.ts` holds a planted sole to under 2 cm of travel in a 30 fps frame, standing, and every
+  blend of every swing to touching its target with a foot on the ground.

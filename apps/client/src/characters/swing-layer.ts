@@ -67,6 +67,14 @@ const EARLY_REACH = 0.3;
 const EARLY_GRACE = 0.06;
 /** The most a local swing is held back to meet the authority's hits (s). */
 const MAX_LAG = 0.12;
+/**
+ * Until a swing has measured the lag, the drawing back is paced as if it were this long (s), so it
+ * does not rush there and hang. Only the pace: the strike still meets the tick.
+ */
+const FIRST_LAG = 0.09;
+/** An early swing moves off at full speed this far into its wind-up, then at this rate. */
+const EARLY_START = 0.12;
+const EARLY_RATE = 0.4;
 /** The weapon waits on the target this long (s) for the authority's word, then swings through. */
 const HOLD = 0.12;
 /** The blend of a swing at nothing: a comfortable step. */
@@ -141,6 +149,8 @@ export class SwingLayer {
    * wind-up stretches by it, so the weapon meets the target on the frame the hit lands.
    */
   private lag = 0;
+  /** `lag` has been measured on this body. */
+  private measured = false;
   /** The word came since the last frame: this frame's clock says how late it was. */
   private confirmed = false;
   /** The swing is over and the body is settling. */
@@ -304,6 +314,7 @@ export class SwingLayer {
       // same frame, rather than the weapon being there one frame before.
       if (!this.settling && this.sim < this.windup)
         this.lag = Math.min(MAX_LAG, this.sim + real / 2);
+      this.measured = true;
     }
 
     if (join > 0 || this.time < this.contact - 1e-4) {
@@ -395,7 +406,8 @@ export class SwingLayer {
     let rate = 1;
     if (this.early) {
       // Ease into the drawn-back pose, never past it.
-      rate = Math.min(1, Math.max(0, (this.windup * EARLY_REACH - this.time) / 0.04));
+      const pace = this.time < this.windup * EARLY_START ? 1 : EARLY_RATE;
+      rate = Math.min(pace, Math.max(0, (this.windup * EARLY_REACH - this.time) / 0.04));
     } else if (gap > 1e-3) {
       // After a hit it drags through what it struck, and only then makes the time up.
       rate =
@@ -409,7 +421,10 @@ export class SwingLayer {
       const strike = contact - loaded;
       rate =
         this.time < loaded
-          ? Math.min(1, (loaded - this.time) / Math.max(dt, left - strike))
+          ? Math.min(
+              1,
+              (loaded - this.time) / Math.max(dt, left - strike + (this.measured ? 0 : FIRST_LAG)),
+            )
           : Math.min(1, (contact - this.time) / Math.max(1e-3, left));
     } else if (gap < -1e-3) rate = this.time >= this.length ? 1 : 0.85;
     const before = this.time;

@@ -1,0 +1,744 @@
+/**
+ * Swings from recorded full-body motion (#310), fitted to a body and to the game. A recording
+ * gives how a body moves: every bone's turn in space, and where the hips and feet go. The rest is
+ * ours: when each part plays (`times`, in the sim's phases), where the feet stand (`ground`: the
+ * recording travels metres, the sim's body stays where the sim has it), and the moment of contact,
+ * found by swinging the weapon at a target until it touches.
+ *
+ * Bones are matched by the direction they point in, not by their own axes, so our skeleton is
+ * unchanged and its proportions stay its own.
+ */
+import {
+  type AnimationClip,
+  type Bone,
+  MathUtils,
+  type Object3D,
+  Quaternion,
+  Vector3,
+} from 'three';
+import motion from './captured-motion.json';
+import { touchDistance, type WeaponPose } from './contact';
+import { bone, GaitBuilder, poseAtStart, QUATERNIUS_GAIT_BONES, setWorldQuaternion } from './gait';
+import { gripFrame } from './grip';
+import { findSoles } from './ground-contact';
+import { aimBone, solveTwoBone } from './ik';
+import { phaseSeconds, secondsPhase, smoothKeys, type SwingClip, type SwingSpec } from './swing';
+
+type ClipName = keyof typeof motion.clips;
+
+interface GroundKey {
+  t: number;
+  /** Feet ahead of the stance's own place (m), and how far each is lifted beyond the recording. */
+  l?: number;
+  r?: number;
+  /** How much of the recorded stance's length is kept (0..1), and of its depth. */
+  stance?: number;
+  deep?: number;
+  hip?: number;
+  /** The back straightened against the recording (degrees). */
+  straight?: number;
+  /**
+   * Where the stance stands: 0 where the swing before left it, 1 where this one's weapon meets
+   * the target. Each foot goes while it is off the ground, the hips when they like.
+   */
+  lGo?: number;
+  rGo?: number;
+  hipGo?: number;
+  /** 1: in the stance; 0: back where the sim has the body. */
+  away?: number;
+}
+
+export interface CapturedSpec {
+  seconds: SwingSpec['seconds'];
+  /** Phase → recorded frame. `contact` is phase 1. */
+  times: readonly (readonly [phase: number, clip: ClipName, frame: number])[];
+  contact: readonly [clip: ClipName, frame: number];
+  /** How far away the close version's target stands, and the lunge's (m). */
+  at: readonly [near: number, far: number];
+  ground: readonly GroundKey[];
+  /**
+   * Where the fist is moved to at contact against the recording (m: left, up, ahead), up close
+   * and in the lunge: a bent arm for a target close by. It comes and goes round the contact.
+   */
+  fist: readonly [near: Offset, far: Offset];
+  /** When each foot is off the ground (phases). Between its steps a sole does not move at all. */
+  steps: { readonly l: readonly Step[]; readonly r: readonly Step[] };
+  /** Up close: how much of its reach the arm keeps at contact. Only the elbow bends for it. */
+  bend: number;
+  /** It has left the pose it sets off from after this much of its wind-up (phase). */
+  leaves: number;
+  /** How much straighter the back is up close (degrees). */
+  upright: number;
+}
+
+type Step = readonly [up: number, down: number];
+type Offset = readonly [left: number, up: number, ahead: number];
+
+/** How much of the contact's correction shows at a phase. */
+function contactShare(phase: number): number {
+  const u = phase < 1 ? (phase - 0.2) / 0.8 : (2.1 - phase) / 1.1;
+  const v = Math.min(1, Math.max(0, u));
+  return v * v * (3 - 2 * v);
+}
+
+const COMBO = 'Sword_Regular_Combo';
+const HOME = { l: 0, r: 0.055 };
+
+/** Feet and hips home again, one short step each (`steps`). */
+const back = (l: number, r: number): GroundKey[] => [
+  { t: 2.9, l, r, away: 1, hip: 0, deep: 1 },
+  { t: 3.5, ...HOME, away: 0 },
+  { t: 3.95, straight: 0, deep: 0, hip: 0 },
+];
+
+export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
+  forehand: {
+    seconds: [0.2, 0.1, 0.3],
+    times: [
+      // The coil keeps winding while the swing waits for the sim; only then does it strike.
+      [0, COMBO, 1],
+      [0.45, COMBO, 5],
+      [2, COMBO, 11],
+      [2.33, COMBO, 13],
+      [3, 'Sword_Regular_A_Rec', 14],
+      [4, 'Sword_Regular_A_Rec', 27],
+    ],
+    contact: [COMBO, 7.2],
+    fist: [
+      [0, 0, 0],
+      [0.12, 0.2, 0],
+    ],
+    bend: 0.4,
+    leaves: 0.7,
+    upright: 12,
+    at: [0.7, 1.95],
+    steps: {
+      l: [
+        [0, 0.7],
+        [2.2, 2.95],
+        [3.5, 3.95],
+      ],
+      r: [
+        [0.55, 0.96],
+        [3, 3.5],
+      ],
+    },
+    ground: [
+      { t: 0, ...HOME, stance: 0.6, deep: 0.5, lGo: 0, rGo: 0, hipGo: 0, away: 1, straight: 0 },
+      // One foot, then the other: the back one makes room, the front one steps in with the strike.
+      { t: 0.08, l: HOME.l, lGo: 0 },
+      { t: 0.66, l: -0.18, lGo: 1 },
+      { t: 0.55, r: HOME.r, rGo: 0 },
+      { t: 0.88, r: 0.32, rGo: 1 },
+      { t: 0.7, deep: 0.7 },
+      { t: 1, hipGo: 1 },
+      { t: 2.33, l: -0.18, r: 0.32, deep: 0.7 },
+      ...back(-0.1, 0.32),
+    ],
+  },
+  backhand: {
+    seconds: [0.15, 0.1, 0.3],
+    times: [
+      [0, COMBO, 13],
+      [2, COMBO, 25],
+      [2.33, COMBO, 28.8],
+      [2.5, 'Sword_Regular_B_Rec', 8],
+      [3, 'Sword_Regular_B_Rec', 17],
+      [4, 'Sword_Regular_B_Rec', 30],
+    ],
+    contact: [COMBO, 21.25],
+    fist: [
+      [0, 0, 0],
+      [0, 0.02, 0],
+    ],
+    bend: 0.65,
+    leaves: 0.4,
+    upright: 8,
+    at: [0.7, 1.95],
+    steps: {
+      l: [
+        [2.45, 3],
+        [3.5, 3.95],
+      ],
+      r: [[3, 3.5]],
+    },
+    ground: [
+      {
+        t: 0,
+        l: -0.18,
+        r: 0.32,
+        stance: 0.6,
+        deep: 0.7,
+        lGo: 0,
+        rGo: 0,
+        hipGo: 0,
+        away: 1,
+        straight: 0,
+      },
+      { t: 1, hipGo: 1, straight: 16, deep: 0.45 },
+      { t: 2.33, deep: 0.55, straight: 8, l: -0.18, r: 0.32 },
+      ...back(-0.1, 0.32),
+    ],
+  },
+  overhead: {
+    seconds: [0.2, 0.1, 0.35],
+    times: [
+      // Straight out of the backhand: the arm is already up and back. The recorded leap is cut.
+      [0, COMBO, 44],
+      [0.45, COMBO, 45.3],
+      [2, COMBO, 50],
+      [2.57, COMBO, 56],
+      [3, COMBO, 65],
+      [4, COMBO, 80],
+    ],
+    contact: [COMBO, 46.8],
+    fist: [
+      [0.18, 0.4, 0],
+      [0.18, 0.4, 0],
+    ],
+    bend: 0.65,
+    leaves: 0.8,
+    upright: 10,
+    at: [0.7, 1.95],
+    steps: {
+      l: [
+        [0.02, 0.98],
+        [3, 3.5],
+      ],
+      r: [
+        [2.45, 3],
+        [3.5, 3.95],
+      ],
+    },
+    ground: [
+      {
+        t: 0,
+        l: -0.18,
+        r: 0.32,
+        stance: 0.6,
+        deep: 1,
+        lGo: 0,
+        rGo: 0,
+        hipGo: 0,
+        away: 1,
+        hip: 0,
+      },
+      { t: 0, straight: 8 },
+      { t: 0.02, l: -0.18, lGo: 0 },
+      { t: 0.94, l: 0.15, lGo: 1 },
+      { t: 1, hipGo: 1, hip: -0.3, straight: 4, deep: 0.55 },
+      { t: 2.4, l: 0.15, r: 0.32, deep: 0.7, hip: -0.24 },
+      ...back(0.15, 0.32),
+    ],
+  },
+};
+
+const CHANNELS = [
+  ...(['l', 'r', 'stance', 'deep', 'hip', 'straight'] as const),
+  ...(['lGo', 'rGo', 'hipGo', 'away'] as const),
+] as const;
+type Ground = Record<(typeof CHANNELS)[number], number>;
+/** Twice the recording's own rate. */
+const FRAMES_PER_SECOND = 60;
+const BLEND_STEPS = 33;
+/** The most of its length a leg stretches to. */
+const LEG_REACH = 0.97;
+/** The highest a stepping foot is lifted (m): a fast, low step. */
+const MAX_LIFT = 0.065;
+/** The next swing of a chain sets off from this phase of the one before it. */
+const CHAINS_AT = 2.33;
+/** A stick's length past the fist (m), for finding the contact. */
+const WEAPON = 0.6;
+
+function groundCurves(keys: readonly GroundKey[]): (t: number) => Ground {
+  const curves = CHANNELS.map((c) => {
+    const set = keys.filter((k) => k[c] !== undefined).sort((a, b) => a.t - b.t);
+    if (set.length === 0) return [c, () => 0] as const;
+    if (set.length === 1) return [c, () => set[0]![c]!] as const;
+    return [
+      c,
+      smoothKeys(
+        set.map((k) => k.t),
+        set.map((k) => k[c]!),
+      ),
+    ] as const;
+  });
+  return (t) => Object.fromEntries(curves.map(([c, f]) => [c, f(t)])) as Ground;
+}
+
+/** One moment of a recording. */
+interface Moment {
+  turns: Quaternion[];
+  hip: Vector3;
+  feet: [Vector3, Vector3];
+}
+
+function moment(name: ClipName, frame: number): Moment {
+  const c = motion.clips[name];
+  const n = motion.bones.length;
+  const at = Math.min(c.frames - 1.001, Math.max(0, frame));
+  const f = Math.floor(at);
+  const u = at - f;
+  const q = (row: number, i: number) => new Quaternion().fromArray(c.quats, (row * n + i) * 4);
+  const p = (from: number[], i: number, step: number) =>
+    new Vector3()
+      .fromArray(from, i)
+      .lerp(new Vector3().fromArray(from, i + step), u)
+      .multiplyScalar(1e-4);
+  return {
+    turns: motion.bones.map((_, i) =>
+      q(f, i)
+        .normalize()
+        .slerp(q(f + 1, i).normalize(), u),
+    ),
+    hip: p(c.hip, f * 3, 3),
+    feet: [p(c.feet, f * 6, 6), p(c.feet, f * 6 + 3, 6)],
+  };
+}
+
+/** Bones turned to point as the recording's do; the others keep their own rest shape. */
+const FEET = QUATERNIUS_GAIT_BONES.legs.map((l) => l[2]);
+const LEGS = /^(Hips|UpperLeg|LowerLeg|Foot)/;
+const SPINE: Record<string, number> = { Abdomen: 0.4, Torso: 0.7 };
+const SIDE = new Vector3(1, 0, 0);
+const AIMED = /^(UpperArm|LowerArm|Hand|UpperLeg|LowerLeg)/;
+
+/** A pose to set off from: each bone's own turn and place, and where the soles stand. */
+interface Held {
+  readonly quats: readonly Quaternion[];
+  readonly places: readonly Vector3[];
+  readonly soles: readonly Vector3[];
+}
+
+/** How a swing leaves the body for the next: per version (near, far). */
+interface Stood {
+  readonly own: readonly [number, number];
+  readonly held: readonly [Held, Held];
+}
+
+type SwingOptions = ConstructorParameters<typeof GaitBuilder>[2] & {
+  /** How the body stands in the game (its first frame): what a first swing sets off from. */
+  idle?: AnimationClip | undefined;
+};
+
+class CapturedBuilder extends GaitBuilder {
+  private readonly rest = new Map<string, Quaternion>();
+  /** How the body stands: what a chain's first swing sets off from. */
+  private readonly idle: Held;
+
+  constructor(
+    model: Object3D,
+    restWorld: ReadonlyMap<string, { q: Quaternion; dir: Vector3 | null }>,
+    options: SwingOptions,
+  ) {
+    super(model, QUATERNIUS_GAIT_BONES, options);
+    motion.bones.forEach((name, i) => {
+      const { q, dir } = restWorld.get(name)!;
+      const out = q.clone();
+      if (dir && AIMED.test(name))
+        out.premultiply(
+          new Quaternion().setFromUnitVectors(
+            dir,
+            new Vector3().fromArray(motion.rest.dirs[i]!).normalize(),
+          ),
+        );
+      this.rest.set(name, out);
+    });
+    this.reset();
+    const stop = options.idle ? poseAtStart(model, options.idle) : () => {};
+    model.updateMatrixWorld(true);
+    this.idle = this.hold(this.soles.map((p) => p.setY(0)));
+    stop();
+    this.reset();
+  }
+
+  private hold(soles: readonly Vector3[]): Held {
+    return {
+      quats: this.all.map((b) => b.quaternion.clone()),
+      places: this.all.map((b) => b.position.clone()),
+      soles,
+    };
+  }
+
+  /**
+   * Take the pose the model holds back towards `start`: all of it at `share` 0, none at 1. The
+   * feet are put back on `soles`, so nothing that stands is dragged.
+   */
+  private setOff(start: Held, share: number, soles: readonly Vector3[]): void {
+    this.all.forEach((b, i) => {
+      b.quaternion.slerpQuaternions(start.quats[i]!, b.quaternion.clone(), share);
+      b.position.lerpVectors(start.places[i]!, b.position.clone(), share);
+    });
+    this.model.updateMatrixWorld(true);
+    this.standOn(
+      this.legs.map(({ bones: [, , foot] }, i) => {
+        const world = foot.getWorldQuaternion(new Quaternion());
+        const ankle = soles[i]!.clone().sub(this.sole(i as 0 | 1, world));
+        return ankle.setY(soles[i]!.y - this.under(i as 0 | 1, world));
+      }),
+    );
+  }
+
+  /**
+   * Bend the legs so the ankles are at `ankles`, the feet turned as they are. Where a leg is too
+   * short the hips sink, as a body's do: a leg stretched to its end snaps straight.
+   */
+  private standOn(ankles: readonly Vector3[]): void {
+    const at = (b: Bone) => b.getWorldPosition(new Vector3());
+    let sink = 0;
+    this.legs.forEach(({ bones: [thigh], l1, l2 }, i) => {
+      const hip = at(thigh);
+      const ankle = ankles[i]!;
+      const flat = Math.hypot(hip.x - ankle.x, hip.z - ankle.z);
+      const up = Math.sqrt(Math.max(0, (LEG_REACH * (l1 + l2)) ** 2 - flat * flat));
+      sink = Math.max(sink, hip.y - ankle.y - up);
+    });
+    const turned = this.legs.map(({ bones }) => bones[2].getWorldQuaternion(new Quaternion()));
+    if (sink > 0) this.placeHips(at(this.hips).setY(at(this.hips).y - sink));
+    this.legs.forEach(({ bones: [thigh, shin, foot], l1, l2 }, i) => {
+      const [hip, knee, old] = [at(thigh), at(shin), at(foot)];
+      // The knee keeps the way it bends in the recording, and always bends forwards.
+      const pole = knee.clone().sub(hip).add(knee.clone().sub(old)).normalize();
+      pole.z += 0.5;
+      const kneeTo = new Vector3();
+      const ankleTo = new Vector3();
+      solveTwoBone(hip, l1, l2, ankles[i]!, pole, kneeTo, ankleTo);
+      aimBone(thigh, hip, knee, kneeTo);
+      aimBone(shin, at(shin), at(foot), ankleTo);
+      setWorldQuaternion(foot, turned[i]!);
+      foot.updateMatrixWorld(true);
+    });
+  }
+
+  private poseMoment(
+    m: Moment,
+    g: Ground,
+    was: number,
+    own: number,
+    fist: Vector3 | null,
+    soles: readonly (Vector3 | null)[] = [],
+    bend = 1,
+  ): void {
+    this.reset();
+    this.curlFingers(1, 2.1);
+    this.curlFingers(0, 1.2);
+    motion.bones.forEach((name, i) => {
+      const b = bone(this.model, name);
+      const world = m.turns[i]!.clone().multiply(this.rest.get(name)!);
+      // Every bone above the waist tips back together about the body's side to side.
+      if (g.straight && !LEGS.test(name))
+        world.premultiply(
+          new Quaternion().setFromAxisAngle(
+            SIDE,
+            (-g.straight * (SPINE[name] ?? 1) * Math.PI) / 180,
+          ),
+        );
+      setWorldQuaternion(b, world);
+      b.updateMatrixWorld(true);
+    });
+    const k = this.legLength / motion.rest.leg;
+    const [L, R] = m.feet;
+    const mean = (L.z + R.z) / 2;
+    const s = g.stance;
+    const stood = (go: number) => (was + (own - was) * go) * g.away;
+    const low = motion.rest.hip[1]! - m.hip.y;
+    const place = new Vector3(
+      m.hip.x * k,
+      -low * g.deep * k,
+      stood(g.hipGo) + (g.l + g.r) / 2 + g.hip + (m.hip.z - mean) * s * k,
+    );
+    this.placeHips(this.restHip.clone().add(place.multiplyScalar(1 / this.scale)));
+    this.standOn(
+      this.legs.map((leg, i) => {
+        const world = leg.bones[2].getWorldQuaternion(new Quaternion());
+        const from = m.feet[i]!;
+        const ankle = new Vector3(
+          (from.x * k) / this.scale,
+          leg.restAnkle.y + ((from.y - motion.rest.ankle[1]!) * k) / this.scale,
+          leg.restAnkle.z + (i === 0 ? g.l + stood(g.lGo) : g.r + stood(g.rGo)) / this.scale,
+        );
+        const sole = soles[i];
+        if (!sole) return ankle;
+        const now = this.sole(i as 0 | 1, world).add(ankle);
+        // The lowest of its ends on the ground, or as high as the step lifts it.
+        return ankle.set(
+          ankle.x + sole.x - now.x,
+          sole.y - this.under(i as 0 | 1, world),
+          ankle.z + sole.z - now.z,
+        );
+      }),
+    );
+    if (fist && (fist.lengthSq() > 1e-8 || bend < 1)) this.moveFist(fist, bend);
+  }
+
+  /** How far the lowest end of a sole turned as `world` is above the ankle (below 0: under it). */
+  private under(i: 0 | 1, world: Quaternion): number {
+    const foot = this.legs[i]!.bones[2];
+    const size = foot.getWorldScale(new Vector3());
+    return Math.min(
+      ...findSoles(this.model, FEET)!.points[i]!.map(
+        (p) => p.clone().multiply(size).applyQuaternion(world).y,
+      ),
+    );
+  }
+
+  /** From the ankle to the toe end of a sole turned as `world` (model units, unscaled). */
+  private sole(i: 0 | 1, world: Quaternion): Vector3 {
+    const foot = this.legs[i]!.bones[2];
+    const toe = findSoles(this.model, FEET)!.points[i]![1].clone();
+    return toe.multiply(foot.getWorldScale(new Vector3())).applyQuaternion(world);
+  }
+
+  /** Where the soles are in the pose the model holds. */
+  private get soles(): Vector3[] {
+    return this.legs.map(({ bones: [, , foot] }, i) =>
+      this.sole(i as 0 | 1, foot.getWorldQuaternion(new Quaternion())).add(
+        foot.getWorldPosition(new Vector3()),
+      ),
+    );
+  }
+
+  /**
+   * Draw the weapon fist in to `bend` of its distance from the shoulder, then move it by `by` (m);
+   * the way it is turned is kept. Drawn in along the arm's own line, the arm cannot flip over.
+   */
+  private moveFist(by: Vector3, bend: number): void {
+    const [upper, lower, hand] = QUATERNIUS_GAIT_BONES.arms[1]!.map((n) => bone(this.model, n)) as [
+      Bone,
+      Bone,
+      Bone,
+    ];
+    const at = (b: Bone) => b.getWorldPosition(new Vector3());
+    const turned = hand.getWorldQuaternion(new Quaternion());
+    const [shoulder, elbow, wrist] = [at(upper), at(lower), at(hand)];
+    const pole = elbow
+      .clone()
+      .sub(shoulder)
+      .add(elbow.clone().sub(wrist))
+      .normalize()
+      .add(new Vector3(-0.3, -0.45, -0.1));
+    const elbowTo = new Vector3();
+    const wristTo = new Vector3();
+    solveTwoBone(
+      shoulder,
+      shoulder.distanceTo(elbow),
+      elbow.distanceTo(wrist),
+      shoulder
+        .clone()
+        .lerp(wrist, bend)
+        .addScaledVector(by, 1 / this.scale),
+      pole,
+      elbowTo,
+      wristTo,
+    );
+    aimBone(upper, shoulder, elbow, elbowTo);
+    aimBone(lower, at(lower), at(hand), wristTo);
+    setWorldQuaternion(hand, turned);
+    hand.updateMatrixWorld(true);
+  }
+
+  private weapon(): WeaponPose {
+    const grip = gripFrame(this.model)!;
+    const hand = bone(this.model, 'Hand.R');
+    const p = hand.localToWorld(grip.point.clone()).multiplyScalar(this.scale);
+    const d = grip.axis.clone().applyQuaternion(hand.getWorldQuaternion(new Quaternion()));
+    return { x: p.x, y: p.y, z: p.z, dx: d.x, dy: d.y, dz: d.z };
+  }
+
+  buildSwing(name: string, spec: CapturedSpec, before: Stood | null) {
+    const swing: SwingSpec = { seconds: spec.seconds };
+    const seconds = phaseSeconds(swing, 4);
+    const frames = Math.ceil(seconds * FRAMES_PER_SECOND) + 1;
+    const movers = [this.hips, ...this.riders];
+    const ground = groundCurves(spec.ground);
+    const bake = (
+      start: Held,
+      from: number,
+      ahead: number,
+      offset: Offset,
+      upright: number,
+      bend: number,
+    ) => {
+      const at = (phase: number): Ground => {
+        const g = ground(phase);
+        return { ...g, straight: g.straight + upright * g.away * Math.min(1, phase / 0.6) };
+      };
+      const fist = (phase: number) => new Vector3(...offset).multiplyScalar(contactShare(phase));
+      const bent = (phase: number) => 1 - (1 - bend) * contactShare(phase);
+      this.poseMoment(moment(...spec.contact), at(1), 0, 0, fist(1), [], bent(1));
+      const own = ahead - touchDistance(this.weapon(), WEAPON);
+      const contact = spec.contact[1];
+      // Each stretch of one recording has its own smooth clock.
+      const all = [...spec.times, [1, spec.contact[0], contact] as const].sort(
+        (a, b) => a[0] - b[0],
+      );
+      const clocks = new Map<ClipName, (s: number) => number>();
+      for (const clip of new Set(all.map((k) => k[1]))) {
+        const mine = all.filter((k) => k[1] === clip);
+        const first = mine[0]!;
+        // Begins where the stretch before it ends.
+        const before = all[all.indexOf(first) - 1];
+        const keysOf = before && first[2] > 0 ? [[before[0], clip, 0] as const, ...mine] : mine;
+        const t = keysOf.map((k) => phaseSeconds(swing, k[0]));
+        const v = keysOf.map((k) => k[2]);
+        clocks.set(
+          clip,
+          t.length > 2
+            ? moving(t, v)
+            : (s) =>
+                v[0]! + ((v.at(-1)! - v[0]!) * (s - t[0]!)) / Math.max(1e-6, t.at(-1)! - t[0]!),
+        );
+      }
+      const quats = new Float32Array(frames * this.all.length * 4);
+      const positions = new Float32Array(frames * movers.length * 3);
+      const pose = (phase: number, soles: (Vector3 | null)[] = []) => {
+        let clip = all[0]![1];
+        for (const k of all) if (k[1] !== clip && phase > all[all.indexOf(k) - 1]![0]) clip = k[1];
+        const when = clocks.get(clip)!(phaseSeconds(swing, phase));
+        this.poseMoment(moment(clip, when), at(phase), from, own, fist(phase), soles, bent(phase));
+      };
+      const landed = (phase: number, i: number) => {
+        pose(phase);
+        return this.soles[i]!.setY(0);
+      };
+      // Where each foot stands: where the swing before left it, then where each step lands.
+      const feet = ([spec.steps.l, spec.steps.r] as const).map((steps, i) => {
+        return { steps, stands: [start.soles[i]!, ...steps.map(([, down]) => landed(down, i))] };
+      });
+      /** Where a sole is, and in `y` how far it is lifted. */
+      const soleAt = (phase: number, i: number): Vector3 => {
+        const { steps, stands } = feet[i]!;
+        const n = steps.findIndex(([, down]) => phase < down);
+        if (n < 0) return stands.at(-1)!;
+        const [up, down] = steps[n]!;
+        const from = stands[n]!;
+        if (phase <= up) return from;
+        const u = (phase - up) / (down - up);
+        const to = stands[n + 1]!;
+        const lift = Math.min(MAX_LIFT, 0.04 + 0.12 * from.distanceTo(to) * this.scale);
+        return from
+          .clone()
+          .lerp(to, MathUtils.smoothstep(u, 0.12, 0.88))
+          .setY(
+            (lift / this.scale) *
+              MathUtils.smoothstep(u, 0, 0.35) *
+              (1 - MathUtils.smoothstep(u, 0.65, 1)),
+          );
+      };
+      const settle = (phase: number) => {
+        const soles = [soleAt(phase, 0), soleAt(phase, 1)];
+        pose(phase, soles);
+        const u = phase / spec.leaves;
+        if (u < 1) this.setOff(start, u * u * (3 - 2 * u), soles);
+        return soles;
+      };
+      for (let f = 0; f < frames; f++) {
+        const s = (f / (frames - 1)) * seconds;
+        const phase = secondsPhase(swing, s);
+        settle(phase);
+        this.all.forEach((b, i) => b.quaternion.toArray(quats, (f * this.all.length + i) * 4));
+        movers.forEach((b, i) => b.position.toArray(positions, (f * movers.length + i) * 3));
+      }
+      return { quats, positions, own, held: this.hold(settle(CHAINS_AT)) };
+    };
+    const near = bake(
+      before?.held[0] ?? this.idle,
+      before?.own[0] ?? 0,
+      spec.at[0],
+      spec.fist[0],
+      spec.upright,
+      spec.bend,
+    );
+    const far = bake(
+      before?.held[1] ?? this.idle,
+      before?.own[1] ?? 0,
+      spec.at[1],
+      spec.fist[1],
+      0,
+      1,
+    );
+    const at = (phaseSeconds(swing, 1) / seconds) * (frames - 1);
+    const n = this.all.length;
+    const f = Math.floor(at);
+    const u = at - f;
+    const turned = (from: Float32Array, i: number) =>
+      new Quaternion()
+        .fromArray(from, (f * n + i) * 4)
+        .slerp(new Quaternion().fromArray(from, ((f + 1) * n + i) * 4), u);
+    const placed = (from: Float32Array, i: number) =>
+      new Vector3()
+        .fromArray(from, (f * movers.length + i) * 3)
+        .lerp(new Vector3().fromArray(from, ((f + 1) * movers.length + i) * 3), u);
+    const contacts = Array.from({ length: BLEND_STEPS }, (_, step) => {
+      const w = step / (BLEND_STEPS - 1);
+      this.all.forEach((b, i) =>
+        b.quaternion.copy(turned(near.quats, i)).slerp(turned(far.quats, i), w),
+      );
+      movers.forEach((b, i) =>
+        b.position.copy(placed(near.positions, i)).lerp(placed(far.positions, i), w),
+      );
+      this.model.updateMatrixWorld(true);
+      return this.weapon();
+    });
+    this.reset();
+    const clip: SwingClip = {
+      name,
+      spec: swing,
+      seconds,
+      frames,
+      bones: this.all.map((b) => b.name),
+      quats: near.quats,
+      positions: near.positions,
+      moved: movers.map((b) => b.name),
+      far: { quats: far.quats, positions: far.positions },
+      contacts,
+    };
+    return { clip, stood: { own: [near.own, far.own], held: [near.held, far.held] } as Stood };
+  }
+}
+
+/** A smooth clock through (seconds, frame) keys that keeps moving at both ends. */
+function moving(t: number[], v: number[]): (s: number) => number {
+  const first = (v[1]! - v[0]!) / (t[1]! - t[0]!);
+  const last = (v.at(-1)! - v.at(-2)!) / (t.at(-1)! - t.at(-2)!);
+  const f = smoothKeys(
+    [t[0]! - 0.1, ...t, t.at(-1)! + 0.1],
+    [v[0]! - 0.1 * first, ...v, v.at(-1)! + 0.1 * last],
+  );
+  return f;
+}
+
+export function buildCapturedSwings(
+  model: Object3D,
+  options: SwingOptions,
+): Readonly<Record<string, SwingClip>> {
+  model.updateMatrixWorld(true);
+  const child: Record<string, string> = {
+    UpperArm: 'LowerArm',
+    LowerArm: 'Hand',
+    Hand: 'Middle2',
+    UpperLeg: 'LowerLeg',
+    LowerLeg: 'Foot',
+  };
+  const rest = new Map(
+    motion.bones.map((name) => {
+      const b = bone(model, name);
+      const [part, side] = name.split('.') as [string, string?];
+      const next = side && child[part] ? bone(model, `${child[part]}.${side}`) : null;
+      const dir = next
+        ? next.getWorldPosition(new Vector3()).sub(b.getWorldPosition(new Vector3())).normalize()
+        : null;
+      return [name, { q: b.getWorldQuaternion(new Quaternion()), dir }] as const;
+    }),
+  );
+  const builder = new CapturedBuilder(model, rest, options);
+  const out: Record<string, SwingClip> = {};
+  let stood: Stood | null = null;
+  for (const [name, spec] of Object.entries(CAPTURED)) {
+    const built: { clip: SwingClip; stood: Stood } = builder.buildSwing(name, spec, stood);
+    out[name] = built.clip;
+    stood = built.stood;
+  }
+  builder.dispose();
+  return out;
+}

@@ -51,16 +51,27 @@ export class Inertializer {
   private settling = false;
   private known = false;
 
-  constructor(bones: readonly Object3D[]) {
+  /** The bones that may be asked to join faster than the rest (see `request`). */
+  private readonly quick: readonly boolean[];
+  private haste = 1;
+  private requestedHaste = 1;
+
+  constructor(bones: readonly Object3D[], quick: (bone: Object3D) => boolean = () => false) {
     this.bones = bones;
+    this.quick = bones.map(quick);
     this.from = new Float64Array(bones.length * STRIDE);
     this.shown = new Float64Array(bones.length * 7);
     this.speed = new Float64Array(bones.length * 6);
     this.target = new Float64Array(bones.length * 7);
   }
 
-  /** The animation is about to change: take `seconds` to join the new one. */
-  request(seconds: number): void {
+  /**
+   * The animation is about to change: take `seconds` to join the new one. `haste`: how many times
+   * faster the `quick` bones do. Legs setting off from a stand need it, or the foot has travelled
+   * before the join lets it lift.
+   */
+  request(seconds: number, haste = 1): void {
+    this.requestedHaste = haste;
     this.requested = Math.max(this.requested, seconds);
   }
 
@@ -95,6 +106,7 @@ export class Inertializer {
   private begin(dt: number): void {
     const { bones, from, shown, speed, target } = this;
     this.seconds = this.requested;
+    this.haste = this.requestedHaste;
     // The difference is measured where the old motion would be this frame.
     this.t = -dt;
     for (let i = 0; i < bones.length; i++) {
@@ -126,7 +138,7 @@ export class Inertializer {
 
   /** One frame on, the new animation's own speed shows: only the rest of the old speed is carried. */
   private learnTargetSpeed(dt: number): void {
-    const { bones, from, target } = this;
+    const { bones, from, target, quick } = this;
     this.settling = false;
     for (let i = 0; i < bones.length; i++) {
       const b = bones[i]!;
@@ -138,19 +150,23 @@ export class Inertializer {
       from[f + 9]! -= (b.position.x - target[s + 4]!) / dt;
       from[f + 10]! -= (b.position.y - target[s + 5]!) / dt;
       from[f + 11]! -= (b.position.z - target[s + 6]!) / dt;
-      const carry = Math.hypot(from[f + 3]!, from[f + 4]!, from[f + 5]!) * this.seconds;
+      const carry =
+        Math.hypot(from[f + 3]!, from[f + 4]!, from[f + 5]!) *
+        (quick[i] ? this.seconds / this.haste : this.seconds);
       if (carry > MAX_CARRY) for (let k = 3; k < 6; k++) from[f + k]! *= MAX_CARRY / carry;
     }
   }
 
   private apply(): void {
-    const { bones, from } = this;
-    // Two quintics: 1 to 0 from rest, and 0 to 0 leaving at speed 1; both end at rest.
-    const u = Math.min(1, Math.max(0, this.t / this.seconds));
-    const u3 = u * u * u;
-    const a = 1 - u3 * (10 - 15 * u + 6 * u * u);
-    const c = this.seconds * (u - u3 * (6 - 8 * u + 3 * u * u));
+    const { bones, from, quick } = this;
     for (let i = 0; i < bones.length; i++) {
+      // Two quintics: 1 to 0 from rest, and 0 to 0 leaving at speed 1; both end at rest.
+      const seconds = quick[i] ? this.seconds / this.haste : this.seconds;
+      const u = Math.min(1, Math.max(0, this.t / seconds));
+      if (u >= 1) continue;
+      const u3 = u * u * u;
+      const a = 1 - u3 * (10 - 15 * u + 6 * u * u);
+      const c = seconds * (u - u3 * (6 - 8 * u + 3 * u * u));
       const b = bones[i]!;
       const f = i * STRIDE;
       fromVector(

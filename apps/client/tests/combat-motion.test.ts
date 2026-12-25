@@ -3,8 +3,9 @@ import { type Object3D, Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import type { LocomotionInput } from '../src/characters/locomotion';
+import { findSoles } from '../src/characters/ground-contact';
 import { PLAYER_RIGS } from '../src/characters/rigs';
-import { SWINGS } from '../src/characters/swing';
+import { CAPTURED } from '../src/characters/captured-swing';
 import type { SwingDrive } from '../src/characters/swing-layer';
 import { loadRealRig } from './fixtures/real-rig';
 
@@ -35,7 +36,7 @@ interface Move {
 const CHAIN: Move[] = [
   { motion: 'forehand', at: 0.3, windup: 0.2, active: 0.1, recovery: 0.3 },
   { motion: 'backhand', at: 0.7, windup: 0.15, active: 0.1, recovery: 0.3 },
-  { motion: 'overhead', at: 1.05, windup: 0.25, active: 0.1, recovery: 0.35 },
+  { motion: 'overhead', at: 1.05, windup: 0.2, active: 0.1, recovery: 0.35 },
 ];
 
 async function body(frame: BodyFrame): Promise<CharacterView> {
@@ -88,7 +89,7 @@ async function roughness(frame: BodyFrame, fps: number, input: Partial<Locomotio
   const now = new Vector3();
   const q = new Quaternion();
   let frames = 0;
-  const top = { speed: 0, jump: 0, where: '' };
+  const top = { speed: 0, jump: 0, where: '', strike: 0, strikeAt: '' };
   play(
     view,
     fps,
@@ -106,7 +107,11 @@ async function roughness(frame: BodyFrame, fps: number, input: Partial<Locomotio
         if (frames > 4) {
           const jump = now.distanceTo(speed[i]!) / fps;
           top.speed = Math.max(top.speed, now.length());
-          if (jump > top.jump) Object.assign(top, { jump, where: `${j.name} at ${t.toFixed(3)}` });
+          const where = `${j.name} at ${t.toFixed(3)}`;
+          const phase = view.swing?.phase ?? 0;
+          if (phase > 0.7 && phase < 2.1) {
+            if (jump > top.strike) Object.assign(top, { strike: jump, strikeAt: where });
+          } else if (jump > top.jump) Object.assign(top, { jump, where });
         }
         speed[i]!.copy(now);
       });
@@ -121,14 +126,18 @@ async function roughness(frame: BodyFrame, fps: number, input: Partial<Locomotio
 describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
   it.each([
     // The clips this replaced reach 0.50 at 60 fps (a cut at the end of the chain).
-    [60, 0.3],
+    // The strike itself has its own limit: a recorded one gathers speed faster than an authored
+    // one did (0.6 at 60 fps), and an arm that flips over still reads 1.8.
+    [60, 0.3, 0.65],
     // Half the frames: a strike that is smooth at 60 turns this much in one.
-    [30, 0.85],
-  ])('has no pops anywhere in the chain at %i fps', async (fps, limit) => {
+    [30, 0.85, 1.6],
+  ])('has no pops anywhere in the chain at %i fps', async (fps, limit, strike) => {
     for (const input of [{}, { mode: 'WALK' as const, speed: 1.6 }]) {
       const top = await roughness(frame, fps, input);
       expect(top.jump, `turn that appears in one frame (rad), ${top.where}`).toBeLessThan(limit);
-      expect(top.speed, 'joint speed (rad/s)').toBeLessThan(45);
+      expect(top.strike, `in the strike (rad), ${top.strikeAt}`).toBeLessThan(strike);
+      // A recorded strike turns the upper arm at 46 rad/s for one frame; authored ones stayed at 45.
+      expect(top.speed, 'joint speed (rad/s)').toBeLessThan(50);
     }
   });
 
@@ -137,12 +146,15 @@ describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
     view.setWeaponLength(0.61);
     const tip = new Vector3();
     const seen: Record<string, { bearing: number; y: number }[]> = {};
+    /** Where the weapon pointed one frame before each swing's hit. */
+    const before: Record<string, number> = {};
     play(view, 60, 2, (t) => {
       const drive = driveAt(CHAIN, t);
       if (!drive) return;
       const u = (drive.elapsed - drive.windup) / drive.active;
-      if (u < 0 || u > 1) return;
       view.weaponAt(1, tip);
+      if (u < -1e-6) before[drive.motion] = Math.atan2(tip.x, -tip.z) * RAD;
+      if (u < -1e-6 || u > 1) return;
       // The view faces -Z: bearing to its right is positive.
       (seen[drive.motion] ??= []).push({ bearing: Math.atan2(tip.x, -tip.z) * RAD, y: tip.y });
     });
@@ -153,7 +165,12 @@ describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
       ['backhand', 1],
     ] as const) {
       const at = seen[motion]!.map((s) => s.bearing * way);
-      expect(Math.abs(at[0]!), `${motion} at the hit`).toBeLessThan(30);
+      // Within a frame of the hit (a strike covers 40 degrees in one): it is there now, or it has
+      // crossed the front since the frame before.
+      const last = before[motion]! * way;
+      expect(last, `${motion} before the hit`).toBeLessThan(30);
+      expect(Math.min(Math.abs(at[0]!), Math.abs(last)), `${motion} at the hit`).toBeLessThan(30);
+      expect(at[0]!, `${motion} has arrived`).toBeGreaterThan(-30);
       at.slice(1).forEach((b, i) => expect(b, `${motion} ${i}`).toBeGreaterThan(at[i]! - 1));
       expect(at.at(-1)! - at[0]!, `${motion} sweep`).toBeGreaterThan(40);
     }
@@ -165,7 +182,10 @@ describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
 
   it('keeps a standing foot where it stands', async () => {
     const view = await body(frame);
-    const feet = ['FootL', 'FootR'].map((n) => find(view, n));
+    const names = ['FootL', 'FootR'];
+    const feet = names.map((n) => find(view, n));
+    // The toe end of the sole: what a foot stands on and turns about, flat or with its heel up.
+    const soles = findSoles((await loadRealRig(frame)).source, names)!;
     const last = feet.map(() => new Vector3());
     const p = new Vector3();
     const rest = [0, 0];
@@ -175,8 +195,8 @@ describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
     play(view, 60, 2.9, (t) => {
       const swing = view.swing;
       feet.forEach((f, i) => {
-        f.getWorldPosition(p);
-        // The ankle rides up while a foot steps or rolls onto its toes: only a flat one stands.
+        f.localToWorld(p.copy(soles.points[i]![1]));
+        // Off the ground it is stepping.
         if (n === 0) rest[i] = p.y;
         const slid = Math.hypot(p.x - last[i]!.x, p.z - last[i]!.z);
         if (
@@ -218,7 +238,7 @@ describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
   });
 });
 
-it('every swing a moveset names is authored', () => {
-  for (const m of CHAIN) expect(SWINGS[m.motion]).toBeDefined();
+it('every swing a moveset names has its motion', () => {
+  for (const m of CHAIN) expect(CAPTURED[m.motion]).toBeDefined();
   expect(TICK_MS).toBe(50);
 });

@@ -8,7 +8,8 @@ import type { LocomotionState } from './locomotion';
 import { groundToBody } from './body-ground';
 import { hipAtStart, retargetClip } from './retarget';
 import { buildGaitClips } from './gait';
-import { buildSwings, type SwingClip } from './swing';
+import { buildCapturedSwings } from './captured-swing';
+import type { SwingClip } from './swing';
 import { PLAYER_RIGS, type CharacterRig } from './rigs';
 import { loadSimplifier, prepareLowDetail, setLowDetail } from './low-detail';
 import { applySurfaces, prepareDetailMap } from './surfaces';
@@ -99,11 +100,12 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
         stances: rig.stances ?? [],
       }),
     ];
-    swings = buildSwings(model.scene, {
+    swings = buildCapturedSwings(model.scene, {
       scale: rig.scale,
       ...(neutral ? { neutral } : {}),
       riders: rig.animations?.withHip ?? [],
       armSpread: rig.armSpread ?? 0,
+      idle: animations.find((a) => a.name === rig.stances?.[0]?.name),
     });
   }
   const clips = resolveRigClips(rig, model.scene, animations);

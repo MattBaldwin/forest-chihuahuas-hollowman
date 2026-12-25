@@ -1523,7 +1523,7 @@ function rotateWorld(b: Object3D, axis: Vector3, angle: number): void {
  * Pose `model` at the first frame of `clip`, held. Returns the cleanup (stopping the action puts
  * the bones back, so read the pose first).
  */
-function poseAtStart(model: Object3D, clip: AnimationClip): () => void {
+export function poseAtStart(model: Object3D, clip: AnimationClip): () => void {
   const mixer = new AnimationMixer(model);
   const action = mixer.clipAction(clip);
   action.setLoop(LoopOnce, 1);

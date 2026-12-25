@@ -34,7 +34,7 @@ export default MovesetType.define({
       blockAfterMs: 100,
     },
     {
-      windupMs: 250,
+      windupMs: 200,
       activeMs: 100,
       recoveryMs: 350,
       damageMultiplier: 1.6,
@@ -44,7 +44,7 @@ export default MovesetType.define({
       knockback: 0.35,
       sweep: 'RIGHT_TO_LEFT',
       motion: 'overhead',
-      chainAfterMs: 200,
+      chainAfterMs: 250,
       dodgeAfterMs: 50,
       blockAfterMs: 150,
     },

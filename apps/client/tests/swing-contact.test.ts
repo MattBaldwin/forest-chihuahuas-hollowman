@@ -36,6 +36,7 @@ async function body(frame: (typeof BODY_FRAMES)[number]) {
 
 const base = new Vector3();
 const tip = new Vector3();
+const hips = new Vector3();
 /** The gap between the drawn weapon and a body `ahead` of the view (which faces -Z). */
 function gap(view: CharacterView, ahead: number): number {
   view.weaponAt(0, base);
@@ -88,6 +89,9 @@ describe.each(BODY_FRAMES)('a blow lands where it is drawn, on the %s body (#310
               const where = `${attack.motion} at ${ahead} m, ${((elapsed - windup) * 1000).toFixed(0)} ms after the tick`;
               expect(elapsed - windup, where).toBeLessThan(2 / fps + 1e-6);
               expect(Math.abs(off), `gap (m), ${where}`).toBeLessThan(0.05);
+              // The attacker is on their own side of the target, not standing in it.
+              view.body.getObjectByName('Hips')!.getWorldPosition(hips);
+              expect(-hips.z, `hips ahead (m), ${where}`).toBeLessThan(ahead - 0.3);
               view.landSwing();
             }
             elapsed += 1 / fps;

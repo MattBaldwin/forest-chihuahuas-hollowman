@@ -274,7 +274,7 @@ export class CharacterView {
     model.traverse((o) => {
       if ((o as Bone).isBone) this.bones.push(o);
     });
-    this.joins = new Inertializer(this.bones);
+    this.joins = new Inertializer(this.bones, (b) => /^(Hips|UpperLeg|LowerLeg|Foot)/.test(b.name));
     const named = (name: string) =>
       this.bones.find((b) => b.name === name || b.name === PropertyBinding.sanitizeNodeName(name));
     if (swings) {
@@ -819,8 +819,9 @@ export class CharacterView {
     const attacking = action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK';
     if (this.swings) {
       const other = (action !== 'NONE' && !attacking) || input.mode === 'AIRBORNE';
+      const standing = !this.swings.playing;
       const join = this.swings.update(input.swing, attacking, other, input.speed, dt, real);
-      if (join > 0) this.joins.request(join);
+      if (join > 0) this.joins.request(join, standing ? 2 : 1);
     }
     if (this.combatActions.length === 0) return 1;
     // An attack with a swing of its own does not play the rig's stock clip.
