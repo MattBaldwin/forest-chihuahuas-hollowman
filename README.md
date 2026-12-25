@@ -78,7 +78,7 @@ at the endgame, built by the sim from a described state (#306; see
 [docs/process/start-scenarios.md](docs/process/start-scenarios.md)). A production build leaves it
 out, and the game server ignores any start a client sends. Its **Creatures** switch turns creature
 spawning on for that game (#46): it is off in the shipped game until the creatures have their
-models. Its **Chihuahua encounters** switch does the same for wild chihuahuas (#64): the first one
+models. Its **Chihuahuas** switch does the same for wild chihuahuas (#64): the first one
 turns up near camp at once, drawn as the look-dev stand-in.
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it

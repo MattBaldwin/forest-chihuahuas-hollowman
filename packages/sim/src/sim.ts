@@ -205,7 +205,7 @@ export interface SimOptions {
   enemySpawns?: boolean;
   /**
    * Turn wild chihuahua encounters on or off for this game, whatever the session preset says (#64:
-   * test builds turn them on, Test starts → Chihuahua encounters). Absent: the preset's
+   * test builds turn them on, Test starts → Chihuahuas). Absent: the preset's
    * `chihuahuaEncounters.enabled`.
    */
   chihuahuaEncounters?: boolean;

@@ -98,7 +98,7 @@ export interface LocalGameOptions {
    */
   enemySpawns?: boolean;
   /**
-   * Turn wild chihuahua encounters on for this game (#64: Test starts → Chihuahua encounters,
+   * Turn wild chihuahua encounters on for this game (#64: Test starts → Chihuahuas,
    * `?chihuahuas=on`; test-kit builds only). Absent: the session preset decides (off in all).
    */
   chihuahuaEncounters?: boolean;

@@ -4,7 +4,7 @@ import { acceptContentWarning } from '../support/players';
 
 /**
  * #64: wild chihuahua encounters are off in the shipped game until chihuahuas have their models
- * and screens. Test starts → Chihuahua encounters turns them on for one game, from the menu alone
+ * and screens. Test starts → Chihuahuas turns them on for one game, from the menu alone
  * (an iOS artifact preview can't pass a query string): the first one turns up near camp, drawn as
  * the look-dev stand-in.
  */
@@ -30,9 +30,7 @@ const chihuahuas = (page: Page) =>
       ).length,
   );
 
-test('Test starts → Chihuahua encounters brings a wild chihuahua into the game', async ({
-  page,
-}) => {
+test('Test starts → Chihuahuas brings a wild chihuahua into the game', async ({ page }) => {
   page.on('pageerror', (error) => {
     throw new Error(`uncaught page error: ${error.message}`);
   });

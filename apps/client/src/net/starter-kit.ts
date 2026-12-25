@@ -109,7 +109,7 @@ export function wantsCreatures(
 
 /**
  * Whether a launch turns wild chihuahua encounters on (#64): the `chihuahuas` scene param, set by
- * Test starts → Chihuahua encounters, else `?chihuahuas=on`. Test-kit builds only, like creatures:
+ * Test starts → Chihuahuas, else `?chihuahuas=on`. Test-kit builds only, like creatures:
  * the shipped presets keep encounters off until chihuahuas have their models and screens.
  */
 export function wantsChihuahuas(

@@ -35,8 +35,8 @@ numbers). Nothing in it names a chihuahua type.
   at any phase. If the player never comes within 10 m of it, the guarantee stays owed. A test
   start or a save is already under way, so its first comes at once. Tested over 200 seeds.
 - **Off until it is ready.** `chihuahuaEncounters.enabled` is false in every shipped preset (like
-  `enemySpawns`, ADR 0070). Test-kit builds turn it on for one game: Test starts → Chihuahua
-  encounters, or `?chihuahuas=on`.
+  `enemySpawns`, ADR 0070). Test-kit builds turn it on for one game: Test starts → Chihuahuas,
+  or `?chihuahuas=on`.
 
 **Behaviour reuses the enemy AI.** A wild chihuahua is an enemy body the AI drives. The preset
 names its body (`enemy.wild-chihuahua`), and the type's `baseStats` replace its health, bite,

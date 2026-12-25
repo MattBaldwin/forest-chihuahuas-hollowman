@@ -11,8 +11,8 @@ import { TestStarts } from '../src/ui/screens/TestStarts';
 
 /**
  * #64: wild chihuahua encounters are off in every shipped preset until chihuahuas have their
- * models and screens. Test-kit builds turn them on for one game, from Test starts → Chihuahua
- * encounters (no query string needed) or `?chihuahuas=on`, exactly like the creatures switch.
+ * models and screens. Test-kit builds turn them on for one game, from Test starts → Chihuahuas
+ * (no query string needed) or `?chihuahuas=on`, exactly like the creatures switch.
  */
 describe('the chihuahua encounters switch (#64)', () => {
   it('is read from the menu or ?chihuahuas=on, only with the test kit', () => {

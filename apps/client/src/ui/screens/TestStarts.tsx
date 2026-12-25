@@ -29,7 +29,7 @@ export function TestStarts() {
         testId="test-start-creatures"
       />
       <SwitchRow
-        label="Chihuahua encounters (stand-in bodies)"
+        label="Chihuahuas (stand-in bodies)"
         checked={chihuahuas}
         onChange={setChihuahuas}
         testId="test-start-chihuahuas"

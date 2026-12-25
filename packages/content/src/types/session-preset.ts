@@ -96,7 +96,7 @@ export const ChihuahuaEncounters = z.object({
   /**
    * Off by default, and in every shipped preset, until chihuahuas have their models and screens
    * (supervisor decision, 2026-12-25). Test builds turn it on for one game (Test starts →
-   * Chihuahua encounters, or `?chihuahuas=on`).
+   * Chihuahuas, or `?chihuahuas=on`).
    */
   enabled: z.boolean().default(false),
   first: z
