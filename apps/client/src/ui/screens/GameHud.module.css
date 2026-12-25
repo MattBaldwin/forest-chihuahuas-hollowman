@@ -195,6 +195,11 @@
  */
 .topRight[data-touch='true'] .clock {
   box-sizing: border-box;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  /* A phase with no countdown ("Night") sits in the middle, not over an empty strip. */
+  justify-content: center;
   height: var(--hud-clock-block);
   white-space: nowrap;
 }
