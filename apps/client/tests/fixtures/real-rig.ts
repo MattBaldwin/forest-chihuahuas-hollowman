@@ -14,7 +14,8 @@ import type { LoadedRig } from '../../src/characters/rig-loader';
 
 const MODELS = fileURLToPath(new URL('../../public/assets/core/models/', import.meta.url));
 
-async function parse(name: string): Promise<GLTF> {
+/** A shipped model, parsed as the client does. */
+export async function parse(name: string): Promise<GLTF> {
   const buf = readFileSync(`${MODELS}${name}.glb`);
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   await MeshoptDecoder.ready;

@@ -12,6 +12,8 @@ import ChihuahuaType, {
   MIN_TYPES_PER_RARITY,
   MIN_TYPES_PER_ROLE,
   checkChihuahuas,
+  CHIHUAHUA_BODY,
+  chihuahuaBody,
   danglingPendingRefs,
   isChihuahuaVoice,
   type ChihuahuaDef,
@@ -281,8 +283,8 @@ describe('chihuahua schema', () => {
 });
 
 describe('checkChihuahuas', () => {
-  const row = (id: string, rarity: string, role: string, equipmentSlots = 1) =>
-    ({ id, rarity, role, equipmentSlots }) as Parameters<typeof checkChihuahuas>[0][number];
+  const row = (id: string, rarity: string, role: string, equipmentSlots = 1, size = 1) =>
+    ({ id, rarity, role, equipmentSlots, size }) as Parameters<typeof checkChihuahuas>[0][number];
 
   it('requires every rarity and role to be covered', () => {
     const messages = checkChihuahuas([row('chihuahua.a', 'NORMAL', 'GUARDIAN')]).map(
@@ -299,6 +301,14 @@ describe('checkChihuahuas', () => {
     for (const [, [min, max]] of Object.entries(EQUIPMENT_SLOTS_BY_RARITY)) {
       expect(min).toBeLessThanOrEqual(max);
     }
+  });
+
+  it('keeps every type at real-life size: 20–25 cm at the shoulder', () => {
+    const sized = (size: number) =>
+      checkChihuahuas([row('chihuahua.a', 'NORMAL', 'GUARDIAN', 1, size)]).filter((x) => x.id);
+    expect(sized(1)).toEqual([]);
+    expect(sized(1.4)).toEqual([expect.objectContaining({ path: ['size'] })]);
+    expect(chihuahuaBody(1.4).shoulder).toBeCloseTo(CHIHUAHUA_BODY.shoulder * 1.4);
   });
 
   it('passes the shipped roster', () => {
