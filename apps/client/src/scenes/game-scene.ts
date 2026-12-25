@@ -666,12 +666,13 @@ export function createGameScene({
         campfire.root.position.y = drawn.heightAt(0, 0);
         campfire.root.traverse((o) => {
           const m = (o as Mesh).material as Material | undefined;
-          if (m?.name === 'campfire-stone') o.visible = false; // the trial lays its own ring
+          if (m?.name === 'campfire-stone') o.layers.disableAll(); // the trial lays its own ring
         });
         crate.scene.position.y = drawn.heightAt(crate.scene.position.x, crate.scene.position.z);
         atmosphere.tune = trial.tune;
         atmosphere.post.toneMapping = ToneMappingMode.ACES_FILMIC;
-        atmosphere.sky.mesh.visible = false;
+        // On no layer, not only hidden: the warm-up then leaves its program out.
+        atmosphere.sky.mesh.layers.disableAll();
         for (const o of [terrain.root, vegetation.root, lantern.scene, ...gathering.roots])
           o.removeFromParent();
         shafts?.mesh.removeFromParent();
@@ -713,7 +714,10 @@ export function createGameScene({
       const warmUp = forced || !isSoftwareRenderer(renderer.three);
       // Each body frame twice: as drawn, and faded (a downed body's fade draws it see-through:
       // another program, #40).
-      const standIns = (warmUp ? [...BODY_FRAMES, ...BODY_FRAMES] : []).map((bodyFrame, i) => {
+      // The look trial alone (#315): in single player no other body exists to join, fall or be cut
+      // (#261), so it skips the stand-ins. Left in, they are a third of its programs.
+      const others = warmUp && !(trial && launch?.mode === 'SINGLE_PLAYER');
+      const standIns = (others ? [...BODY_FRAMES, ...BODY_FRAMES] : []).map((bodyFrame, i) => {
         const view = new PlayerView(loadedRigs);
         view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
         view.root.traverse((o) => {
@@ -734,7 +738,7 @@ export function createGameScene({
       });
       // Severed pieces (cut from the stand-ins: their materials without skinning), a wound cap
       // and the pools' particles.
-      const fxWarm = warmUp
+      const fxWarm = others
         ? combat.warmUpExtras(
             standIns
               .slice(0, BODY_FRAMES.length)

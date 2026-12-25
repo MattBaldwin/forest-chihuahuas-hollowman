@@ -1,4 +1,12 @@
-import type { Camera, Material, Mesh, Scene, WebGLRenderer } from 'three';
+import type {
+  Camera,
+  DataTexture,
+  Material,
+  Mesh,
+  MeshBasicMaterial,
+  Scene,
+  WebGLRenderer,
+} from 'three';
 import {
   type Bone,
   Color,
@@ -238,11 +246,18 @@ export class BodyMesh extends SkinnedMesh {
  */
 class Soles extends InstancedMesh {
   private feet: Object3D[] = [];
-  private readonly dark: Material;
+  /** Every pair's material, for whoever clears up. */
+  private readonly made: Material[];
 
-  constructor(dark: Material) {
+  constructor(made: Material[], map?: DataTexture) {
+    const dark = contactBlobMaterial(map);
+    dark.userData.occluderFade = false;
+    made.push(dark);
     super(new PlaneGeometry().rotateX(-Math.PI / 2), dark, 2);
-    this.dark = dark;
+    this.made = made;
+    // Each character is given copies of its materials, but a copy loses its shader and would be a
+    // program of its own. So this one stays, and shares the contact shadows' program.
+    Object.defineProperty(this, 'material', { get: () => dark, set: () => {} });
     for (const i of [0, 1]) {
       this.setMatrixAt(i, sole.makeScale(0, 0, 0));
       this.setColorAt(i, shade.setScalar(0));
@@ -251,7 +266,7 @@ class Soles extends InstancedMesh {
     this.renderOrder = -1;
   }
   override clone(): this {
-    return new Soles(this.dark) as this;
+    return new Soles(this.made, (this.material as MeshBasicMaterial).map as DataTexture) as this;
   }
   override raycast(): void {}
   /** The bones are posed and placed by now: this comes after them among the model's children. */
@@ -261,7 +276,6 @@ class Soles extends InstancedMesh {
       this.feet = ['Foot.L', 'Foot.R'].flatMap(
         (name) => this.parent?.getObjectByName(PropertyBinding.sanitizeNodeName(name)) ?? [],
       );
-    this.material = this.dark; // each character is given copies of its materials, without their shader
     this.matrixWorld.identity();
     this.feet.forEach((foot, i) => {
       ankle.setFromMatrixPosition(foot.matrixWorld);
@@ -359,10 +373,7 @@ export class TrialPlayer {
     const mesh = new BodyMesh(this.body.geometry, material);
     mesh.name = 'TrialPlayer';
     mesh.frustumCulled = false;
-    const dark = contactBlobMaterial();
-    dark.userData.occluderFade = false;
-    this.materials.push(dark);
-    source.add(mesh, new Soles(dark));
+    source.add(mesh, new Soles(this.materials));
     mesh.bind(new FistSkeleton(bones, inverses), new Matrix4());
     const rig = PLAYER_RIGS.FEMININE;
     const bearing = Object.entries(BEARING) as [keyof typeof BEARING, Partial<GaitSpec>][];

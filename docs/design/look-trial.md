@@ -158,10 +158,10 @@ Medium, at the start of the game, with the full light pool a phone uses (`&stats
 | Triangles, portrait         | 6.18 M (one shadow light)    | 508 k                   | 800 k       |
 | Triangles, landscape        | 6.18 M (one shadow light)    | 672 k                   | 800 k       |
 | Draws, portrait / landscape | 115 / 118 (one shadow light) | 229 / 241               | 600         |
-| Shader programs             | not measured                 | 47 (Low 33)             | 60 (Low 40) |
+| Shader programs             | not measured                 | 51 (Low 38)             | 60 (Low 40) |
 | GPU memory                  | not measured                 | 160 MB, before the beam | 256 MB      |
 
-Programs are counted without the loading-screen warm-up, as `docs/performance.md` does; the ordinary game has 42 (Low 33). A phone runs the warm-up, which also compiles other players' bodies: then the ordinary game has 75 (Low 66) and the trial 88 (Low 75), both over the limits. Memory is read from the overlay (Low 59 MB). Low draws 188 k triangles in 94 draws at the start (landscape day, no shadows; portrait 133 k in 83). Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.** To time the melting there, open a review build with `?look=trial&stats=1`, then again with `&fade=off`, standing in the same place among trees.
+Programs are counted after the loading-screen warm-up a phone runs, in single player. They were 85 (Low 73): `compileAsync` compiles everything in the scene graph, drawn or not, so the old body under the player, the old sky and the old fire ring were all built. The warm-up now leaves out a mesh on no layer (`layers.disableAll()`), and in the trial's single player it skips the stand-ins for players who join, fall or are cut, because nobody else exists there. Co-op keeps them, so it is still over. The ordinary game is unchanged at 75 (Low 66), over its limits. Memory is read from the overlay (Low 59 MB). Low draws 188 k triangles in 94 draws at the start (landscape day, no shadows; portrait 133 k in 83). Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.** To time the melting there, open a review build with `?look=trial&stats=1`, then again with `&fade=off`, standing in the same place among trees.
 
 The figures' share, from their files (not measured in game):
 
@@ -178,21 +178,20 @@ Their textures take about 14 MB with mipmaps, calculated at one byte a texel for
 
 The guardian is 1.4 times a real chihuahua, 32 cm at the shoulder. That is said once, as `GUARDIAN_SIZE` in `figures.ts`; the scene passes no size of its own.
 
-Shader programs by owner, after the warm-up (portrait, day; read from the renderer, each program matched to the objects that use it):
+Shader programs by owner, after the warm-up (single player, portrait, day; `look-trial-programs.md` names each one, counted before these figures came in):
 
-| Owner                                                            | Medium: game | Medium: trial | Low: game | Low: trial |
-| ---------------------------------------------------------------- | ------------ | ------------- | --------- | ---------- |
-| Old player bodies (hair, skin, eyes, clothes), for later joiners | 31           | 31            | 31        | 31         |
-| Flashlight prop                                                  | 5            | 5             | 5         | 5          |
-| Rest of the ordinary game                                        | 27           | 15            | 26        | 15         |
-| Trial's forest and camp                                          | 0            | 17            | 0         | 16         |
-| Trial's figures: painted skin                                    | 0            | 2             | 0         | 2          |
-| Trial's figures: foot shadows                                    | 0            | 2             | 0         | 2          |
-| Shadow maps                                                      | 7            | 11            | 0         | 0          |
-| Post                                                             | 5            | 5             | 4         | 4          |
-| **Total**                                                        | **75**       | **88**        | **66**    | **75**     |
+| Owner                                         | Medium: game | Medium: trial | Low: game | Low: trial |
+| --------------------------------------------- | ------------ | ------------- | --------- | ---------- |
+| Old player bodies (hair, skin, eyes, clothes) | 31           | 0             | 31        | 0          |
+| Flashlight prop                               | 5            | 3             | 5         | 3          |
+| Rest of the ordinary game                     | 27           | 12            | 26        | 12         |
+| Trial's forest and camp                       | 0            | 17            | 0         | 16         |
+| Trial's figures                               | 0            | 3             | 0         | 3          |
+| Shadow maps                                   | 7            | 11            | 0         | 0          |
+| Post                                          | 5            | 5             | 4         | 4          |
+| **Total**                                     | **75**       | **51**        | **66**    | **38**     |
 
-None of the 31 for the old bodies draws anything in the trial: they are compiled in case somebody joins.
+The figures' three: the player (a skeleton), one surface for both Hollowed and the guardian, and their foot shadows. The player's foot shadows use the game's own program.
 
 How it got there, all in `scatter.ts` and `plants.ts`:
 
@@ -221,6 +220,9 @@ Models change at once as you walk towards them. That pop has not been looked at 
 - Multiplying the look's fire intensity each frame: it compounds to zero. Set it outright.
 
 ## What is left
+
+- **A hard vertical seam in the clouds straight behind the camp**, where the sky's angle wraps round. Seen by turning the camera; no picture of the set looks that way.
+- Open tents have a flat black doorway.
 
 Done since stage 1: the triangle budget, the grown-up player, the dot grid, the leaf edges, and a first pass at unease by day.
 

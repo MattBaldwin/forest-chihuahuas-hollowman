@@ -82,6 +82,35 @@ describe('warmShaders (#157)', () => {
   });
 });
 
+describe('warmShaders and what is never drawn (#315)', () => {
+  it('leaves out a mesh on no layer, keeps a hidden one, and puts every material back', async () => {
+    const scene = new Scene();
+    const texture = new DataTexture(new Uint8Array(4), 1, 1);
+    const old = new MeshStandardMaterial({ map: texture });
+    const shown = new MeshBasicMaterial();
+    const never = new Mesh(new BoxGeometry(), old);
+    never.layers.disableAll();
+    const later = new Mesh(new BoxGeometry(), shown);
+    later.visible = false;
+    scene.add(never, later);
+    const compiled: unknown[] = [];
+    const run = (fail: boolean) =>
+      warmShaders(
+        fakeRenderer(() => {
+          compiled.push(never.material, later.material);
+          if (fail) throw new Error('context lost');
+        }),
+        scene,
+        new PerspectiveCamera(),
+      );
+    expect((await run(false)).textures).toBe(0);
+    expect(compiled).toEqual([[], shown]);
+    expect(never.material).toBe(old);
+    await expect(run(true)).rejects.toThrow('context lost');
+    expect(never.material).toBe(old);
+  });
+});
+
 describe('warmShaders texture uploads (#161)', () => {
   it('uploads each texture in its own step, between the compile and the frame', async () => {
     const scene = new Scene();

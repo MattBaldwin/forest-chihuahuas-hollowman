@@ -33,10 +33,13 @@ import { LIGHT_BUDGETS, type LightBudget, LightPlanner, type LightRequest } from
  */
 export const POINT_SHADOW_LAYER = 4;
 
-/** Let an object's shadow-casting meshes cast fire, torch and lantern shadows. */
+/**
+ * Let an object's shadow-casting meshes cast fire, torch and lantern shadows. A mesh on no layer is
+ * one that is never drawn, and stays so.
+ */
 export function castPointShadows(root: Object3D): void {
   root.traverse((o) => {
-    if (o.castShadow) o.layers.enable(POINT_SHADOW_LAYER);
+    if (o.castShadow && o.layers.mask !== 0) o.layers.enable(POINT_SHADOW_LAYER);
   });
 }
 
