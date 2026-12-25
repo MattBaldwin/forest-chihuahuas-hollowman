@@ -39,7 +39,11 @@ describe('touch chat feed', () => {
   it('sits at the top left under the code and the XP bar, single lines on the panel', () => {
     const css = src('ui/screens/comms/comms.module.css');
     const feed = css.slice(css.indexOf(".hud[data-feed='top'][data-open='false']"));
-    expect(feed).toMatch(/top: calc\([^;]*--hud-code-height[^;]*--hud-xp-height/);
+    expect(feed).toMatch(/top: calc\([^;]*--hud-left-top[^;]*--hud-xp-height/);
+    // Under the code, and upright under the top-right row too.
+    expect(src('ui/screens/GameHud.module.css')).toMatch(
+      /--hud-left-top: max\(var\(--hud-code-height, 0px\), var\(--hud-row-clear\)\)/,
+    );
     expect(feed).toMatch(/left: max\(var\(--space-5\), env\(safe-area-inset-left\)\)/);
     const one = feed.slice(feed.indexOf(".hud[data-feed='top'] .hudLog .line"));
     expect(one).toContain('white-space: nowrap');
