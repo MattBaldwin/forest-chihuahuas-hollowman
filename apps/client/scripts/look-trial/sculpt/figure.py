@@ -1,4 +1,6 @@
 """Posing, clothing and baking a figure (#326)."""
+import time
+
 from people import *
 
 SIDES = ("l", "r")
@@ -129,7 +131,7 @@ def drape(cloth, body, frames=40, pins=None, thickness=0.004, stiff=8.0, mass=0.
                 vg.add([i], float(v), "REPLACE")
     m = cloth.modifiers.new("cloth", "CLOTH")
     s = m.settings
-    s.quality = 7
+    s.quality = 6
     s.mass = mass
     s.tension_stiffness = s.compression_stiffness = 15
     s.shear_stiffness = 6
@@ -146,7 +148,10 @@ def drape(cloth, body, frames=40, pins=None, thickness=0.004, stiff=8.0, mass=0.
     k.self_distance_min = 0.003
     m.point_cache.frame_start, m.point_cache.frame_end = 1, frames
     for f in range(1, frames + 1):
+        t0 = time.time()
         sc.frame_set(f)
+        if time.time() - t0 > 6:
+            print(cloth.name, "slow frame", f, round(time.time() - t0), flush=True)
     dg = bpy.context.evaluated_depsgraph_get()
     ev = cloth.evaluated_get(dg)
     me = ev.to_mesh()

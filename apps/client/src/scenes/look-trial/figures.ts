@@ -8,47 +8,51 @@ import {
   SphereGeometry,
 } from 'three';
 import { readBody } from './body';
+import guardianColor from './guardian-color.webp?url';
+import guardianRelief from './guardian-normal.webp?url';
 import guardian from './guardian.bin?url';
+import sittingColor from './hollowed-sitting-color.webp?url';
+import sittingRelief from './hollowed-sitting-normal.webp?url';
 import sitting from './hollowed-sitting.bin?url';
+import standingColor from './hollowed-standing-color.webp?url';
+import standingRelief from './hollowed-standing-normal.webp?url';
 import standing from './hollowed-standing.bin?url';
-import { trialMaterial } from './material';
+import { loadPaint, type Paint, paintedMaterial } from './painted';
 
-/** Still studies of the trial's creatures (#315): one pose each, no rig. */
+interface Figure {
+  shape: BufferGeometry;
+  paint: Paint;
+}
+
+/** Still studies of the trial's creatures (#315, #326): one pose each, no rig. */
 export interface Figures {
-  standing: BufferGeometry;
-  sitting: BufferGeometry;
-  guardian: BufferGeometry;
+  standing: Figure;
+  sitting: Figure;
+  guardian: Figure;
 }
 
 export async function loadFigures(): Promise<Figures> {
-  const load = async (url: string) => {
-    const response = await fetch(url);
+  const load = async (url: string, color: string, relief: string): Promise<Figure> => {
+    const [response, paint] = await Promise.all([fetch(url), loadPaint(color, relief)]);
     if (!response.ok) throw new Error(`Figure: ${response.status}`);
-    return readBody(await response.arrayBuffer()).geometry;
+    return { shape: readBody(await response.arrayBuffer()).geometry, paint };
   };
-  const [a, b, c] = await Promise.all([load(standing), load(sitting), load(guardian)]);
+  const [a, b, c] = await Promise.all([
+    load(standing, standingColor, standingRelief),
+    load(sitting, sittingColor, sittingRelief),
+    load(guardian, guardianColor, guardianRelief),
+  ]);
   return { standing: a, sitting: b, guardian: c };
 }
 
-/** Eyes: where, how big, and whose light (cold for the forest's, warm for the guardians'). */
+/**
+ * The light in their eyes: how big, and whose (cold for the forest's, warm for the guardians').
+ * The seated one is flipped left to right, so the face it turns round is towards the trail.
+ */
 const EYES = {
-  standing: {
-    at: [
-      [0.095, 1.589, 0.21],
-      [0.031, 1.617, 0.21],
-    ],
-    r: 0.0062,
-    cold: true,
-  },
-  sitting: { at: [], r: 0, cold: true },
-  guardian: {
-    at: [
-      [0.029, 0.324, 0.169],
-      [-0.029, 0.324, 0.169],
-    ],
-    r: 0.0112,
-    cold: false,
-  },
+  standing: { r: 0.0075, cold: true },
+  sitting: { r: 0.0075, cold: true, flip: true },
+  guardian: { r: 0.0064, cold: false },
 } as const;
 
 export class FigureSet {
@@ -56,36 +60,41 @@ export class FigureSet {
   readonly materials: Material[];
   private readonly cold = new MeshBasicMaterial({ fog: false });
   private readonly warm = new MeshBasicMaterial({ fog: false });
-  private readonly skin = trialMaterial({ rim: 0.8, roughness: 0.9 });
+  private readonly skins: Record<keyof Figures, Material>;
   private readonly figures: Figures;
   /** The guardian's eyes only burn at night: by day they are brown, with a pupil. */
   private readonly night: Mesh[] = [];
 
   constructor(figures: Figures) {
     this.figures = figures;
-    this.materials = [this.skin, this.cold, this.warm];
+    this.skins = {
+      standing: paintedMaterial(figures.standing.paint),
+      sitting: paintedMaterial(figures.sitting.paint),
+      guardian: paintedMaterial(figures.guardian.paint),
+    };
+    this.materials = [...Object.values(this.skins), this.cold, this.warm];
   }
 
   place(kind: keyof Figures, x: number, y: number, z: number, yaw: number, size = 1): void {
     const g = new Group();
-    const shape = this.figures[kind];
+    const { shape } = this.figures[kind];
     const full = shape.userData.full as number;
-    const body = new Mesh(shape, this.skin);
+    const body = new Mesh(shape, this.skins[kind]);
     // The shadow comes from the coarse copy that follows in the index.
     body.onBeforeShadow = () => shape.setDrawRange(full, Infinity);
     body.onAfterShadow = () => shape.setDrawRange(0, full);
     body.castShadow = body.receiveShadow = true;
     g.add(body);
-    const { at, r, cold } = EYES[kind];
-    for (const p of at) {
+    const { r, cold } = EYES[kind];
+    for (const p of shape.userData.eyes as number[][]) {
       const eye = new Mesh(new SphereGeometry(r, 10, 8), cold ? this.cold : this.warm);
-      eye.position.set(p[0], p[1], p[2]);
+      eye.position.set(p[0]!, p[1]!, p[2]!);
       if (!cold) this.night.push(eye);
       g.add(eye);
     }
     g.position.set(x, y, z);
     g.rotation.y = yaw;
-    g.scale.setScalar(size);
+    g.scale.set('flip' in EYES[kind] ? -size : size, size, size);
     this.root.add(g);
   }
 

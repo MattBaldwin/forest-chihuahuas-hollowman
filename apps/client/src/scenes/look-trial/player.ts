@@ -5,41 +5,10 @@ import { buildGaitClips, RELAXED_STANCE, type StanceSpec } from '../../character
 import type { LoadedPlayerRigs } from '../../characters/rig-loader';
 import { PLAYER_RIGS } from '../../characters/rigs';
 import { type Body, readBody } from './body';
+import color from './body-color.webp?url';
+import relief from './body-normal.webp?url';
 import url from './body.bin?url';
-import { type Extra, trialMaterial } from './material';
-import { clothDetail } from './textures';
-
-/** Woven cloth by kind (0 none, 1 plaid flannel, 2 canvas), laid on in the bind pose. */
-const CLOTH: Extra = {
-  key: 'cloth',
-  vertexPars: '\nattribute float kind; varying float vKind;\n',
-  vertexMain: 'vKind = kind;\n',
-  pars: /* glsl */ `
-varying float vKind;
-float ltBand( float v, float at, float w ) {
-  float d = abs( fract( v + 0.5 - at ) - 0.5 );
-  float f = fwidth( v );
-  return ( 1.0 - smoothstep( w - f, w + f, d ) ) * ( 1.0 - smoothstep( 0.18, 0.4, f ) );
-}`,
-  tint: /* glsl */ `
-  vec3 ltC = vLtBind;
-  if ( vKind > 0.5 && vKind < 1.5 ) {
-    // The checks run with the cloth: round and along the body, round and along each sleeve.
-    vec3 q = ltC / 0.082;
-    float sleeve = smoothstep( 0.185, 0.2, abs( ltC.x ) );
-    float along = q.x;
-    float round = mix( q.y, atan( ltC.y - 1.426, ltC.z - 0.058 ) * 0.7, sleeve );
-    vec3 w = abs( normalize( vLtBindN ) );
-    float side = ( 1.0 - sleeve ) * smoothstep( 0.62, 0.8, w.x );
-    along = mix( along, q.z, step( 0.5, side ) );
-    float a = ltBand( along, 0.0, 0.21 ); float b = ltBand( round, 0.0, 0.21 );
-    vec3 dark = vec3( 0.115, 0.03, 0.035 );
-    diffuseColor.rgb = mix( diffuseColor.rgb, dark * dot( diffuseColor.rgb, vec3( 1.7 ) ) * 2.4, 0.46 * ( a + b ) );
-    float line = max( ltBand( along, 0.5, 0.035 ), ltBand( round, 0.5, 0.035 ) );
-    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.86, 0.6, 0.3 ) * ( 0.25 + 1.1 * diffuseColor.r ), 0.55 * line );
-  }
-  float ltWeave = step( 0.5, vKind );`,
-};
+import { loadPaint, type Paint, paintedMaterial } from './painted';
 
 /** Standing at ease: weight on one leg, the other knee loose, shoulders tired, an elbow bent. */
 const AT_EASE: StanceSpec = {
@@ -74,32 +43,22 @@ export class BodyMesh extends SkinnedMesh {
  */
 export class TrialPlayer {
   private readonly materials: Material[] = [];
-  private readonly cloth = clothDetail();
   private readonly body: Body;
+  private readonly paint: Paint;
 
-  private constructor(body: Body) {
+  private constructor(body: Body, paint: Paint) {
     this.body = body;
+    this.paint = paint;
   }
 
   static async load(): Promise<TrialPlayer> {
-    const response = await fetch(url);
+    const [response, paint] = await Promise.all([fetch(url), loadPaint(color, relief)]);
     if (!response.ok) throw new Error(`Player body: ${response.status}`);
-    return new TrialPlayer(readBody(await response.arrayBuffer()));
+    return new TrialPlayer(readBody(await response.arrayBuffer()), paint);
   }
 
   dress(rigs: LoadedPlayerRigs): LoadedPlayerRigs {
-    const material = trialMaterial(
-      {
-        detail: this.cloth,
-        lay: 'bind',
-        scale: 9,
-        tone: 0.35,
-        bump: 0.35,
-        rim: 1,
-        roughness: 0.92,
-      },
-      CLOTH,
-    );
+    const material = paintedMaterial(this.paint, { rim: 1, roughness: 0.92 });
     material.name = 'trial-player';
     this.materials.push(material);
     const source = clone(rigs.FEMININE.source);
@@ -134,7 +93,8 @@ export class TrialPlayer {
 
   dispose(): void {
     this.body.geometry.dispose();
-    this.cloth.dispose();
+    this.paint.color.dispose();
+    this.paint.relief.dispose();
     for (const m of this.materials) m.dispose();
   }
 }

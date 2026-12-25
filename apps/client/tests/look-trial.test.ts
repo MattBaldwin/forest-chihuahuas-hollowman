@@ -45,6 +45,19 @@ describe('look trial (#315)', () => {
     for (let i = 0; i < index.count; i++) expect(index.getX(i)).toBeLessThan(position.count);
   });
 
+  it.each(['hollowed-standing', 'hollowed-sitting', 'guardian'])('reads a whole %s', (name) => {
+    const file = readFileSync(new URL(`../src/scenes/look-trial/${name}.bin`, import.meta.url));
+    const { geometry } = readBody(new Uint8Array(file).buffer);
+    const [position, normal] = [geometry.getAttribute('position'), geometry.getAttribute('normal')];
+    let shortest = 1;
+    for (let i = 0; i < normal.count; i++)
+      shortest = Math.min(shortest, Math.hypot(normal.getX(i), normal.getY(i), normal.getZ(i)));
+    expect(shortest).toBeGreaterThan(0.9);
+    const index = geometry.getIndex()!;
+    for (let i = 0; i < index.count; i++) expect(index.getX(i)).toBeLessThan(position.count);
+    expect((geometry.userData.eyes as number[][]).length).toBeGreaterThan(0);
+  });
+
   it('keeps the camp near the ground the simulation walks, and the trail walkable', () => {
     for (let a = 0; a < 6.28; a += 0.4)
       expect(Math.abs(groundHeight(Math.cos(a) * 4, Math.sin(a) * 4))).toBeLessThan(0.4);

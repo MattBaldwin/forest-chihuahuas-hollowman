@@ -40,7 +40,7 @@ A reviewer liked the speed test but asked whether it was a horror game. The dayl
 - **Someone in the tower window**, and trunks that have opened towards the trail.
 - **One guardian** by the log at the fire, watching the way ahead. Its eyes glow only at night.
 
-`scripts/look-trial/build-figures.ts` sculpts them with the player's tools (`figures.ts` draws them): Hollowed 5.8 k and 5.9 k triangles (112 and 115 KB), guardian 4.6 k (87 KB). None has a skeleton. They are placed by hand and are not part of the simulation.
+They are made like the player (see below) and drawn by `figures.ts`. None has a skeleton. They are placed by hand and are not part of the simulation.
 
 ## Walking in it
 
@@ -48,35 +48,42 @@ A reviewer liked the speed test but asked whether it was a horror game. The dayl
 - `ltClear` in `material.ts` folds leaves right in front of the camera, and a trunk the camera is up against disappears whole (`opens`), so nothing hides the player. `ltClear` only touches what stands more than about a metre above the plant's foot; an earlier rule by camera height removed the grass from close-ups.
 - The ambience of the campground's edge suits the scene. The game's only footstep recording is leaf litter, so bare dirt sounds leafy.
 
-## The player
+## The people and the dog
 
-`scripts/look-trial/build-body.ts` sculpts the figure from distance functions (`sdf.ts`), simplifies it, bakes shading into vertex colours, and copies skin weights from `player-female.glb`. It writes `body.bin`, and the same input gives the same file. `player.ts` binds it to the game's own skeleton; the old body stays in the model undrawn, because foot contact and arm clearance read it.
+They are sculpted by code in `scripts/look-trial/sculpt/`, with Blender as a Python module (#326). Each is made twice: a dense sculpt nobody ships, and a light mesh that wears the dense one's detail as two textures (colour with soft shading in it, and relief).
 
-- Head shapes are drawn at life size, then scaled by `HEAD_SCALE` (0.955). At 1.13 the player read as a child of 10 to 13.
-- Every cut edge of the shirt gets a rolled bead. A bare thin shell comes out torn.
-- Meshes can be coarse, since normals come from the distance field; only the outline shows it. A 5,000-triangle copy follows in the index for shadow maps (`BodyMesh`).
-- A shell must follow its own folds (`shirtOuter`), or folds tear holes in it.
-- A flat spot in a distance field gives a zero normal, which shades as NaN and blooms into white specks. `sdf.ts` guards it and a test checks it.
-- Plaid is drawn in the shader in the bind pose; the `kind` attribute picks the cloth.
+| Script                                    | What it does                                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `kit.py`, `figure.py`, `people.py`        | Shared tools; posing and cloth; faces, eyes and hair                                         |
+| `strips.py`                               | Hair, fur, roots and laces: ribbons that share one painted band at the bottom of the texture |
+| `bake.py`                                 | Cuts the light mesh, bakes the dense one onto it, renders the turnarounds                    |
+| `hollowed.py`, `player.py`, `guardian.py` | The models                                                                                   |
 
-Triangles by part (30.0 k in all, one draw, 560 KB):
+The people start from MakeHuman's CC0 base mesh; the dog is a distance field. Clothes are cut from the body's own surface and dropped on it by Blender's cloth simulation. `pack.ts` writes the `.bin` that `body.ts` reads, with a coarse copy in the index for shadow maps (`BodyMesh`). `painted.ts` is their material: one shader for all four, and two textures each.
 
-| Kind      | Parts                                                                             | Triangles |
-| --------- | --------------------------------------------------------------------------------- | --------- |
-| Hairstyle | hair                                                                              | 5.3 k     |
-| Garments  | flannel, collar, cuffs 7.2 k; tee 1.4 k; trousers, belt 2.6 k; boots, socks 3.8 k | 15.0 k    |
-| Gear      | pack, straps, bedroll                                                             | 3.5 k     |
-| Body      | head, brows, hands, eyes                                                          | 6.2 k     |
+What went wrong, so it doesn't again:
 
-To support customization, each part has to be written as its own mesh with tintable colours. Today they are merged with baked colours, only the feminine body is replaced, and appearance choices do nothing.
+- **Drape and bake the player with the arms held clear of the body** (`EASE`). Against the body they crush the shirt between them, and the bake's rays take sleeve for shirt.
+- **The whole face follows the head bone.** Lips that share weight with the neck crumple when the head nods.
+- **What hangs on the pack is one stiff piece** on the chest bone, or it bends with the hips.
+- **Cut the texture on a smoothed copy of the mesh.** Otherwise every wrinkle becomes its own scrap, and scraps bleed into each other at a distance.
+- **Blender draws both sides of a face and the game draws one.** Check ribbons in the game, not only in the turnarounds.
+
+`player.ts` binds the sculpt to the game's own skeleton: bones, rest pose and clips are untouched, except for its own standing idle (`AT_EASE`). The old body stays in the model undrawn, because foot contact and arm clearance read it. Only the feminine body is replaced, and appearance choices do nothing; to support them, each garment needs its own mesh and texture.
 
 ## Running it
 
 From `apps/client`:
 
 ```sh
-npx tsx scripts/look-trial/build-body.ts      # after changing the player; about 15 s
-npx tsx scripts/look-trial/build-figures.ts   # the Hollowed and the guardian
+pnpm -w assets:fetch                             # the base mesh, once
+python3 -m venv ~/bl && ~/bl/bin/pip install bpy==5.3.1 scipy pillow scikit-image
+cd scripts/look-trial/sculpt                     # each takes minutes; REUSE=1 keeps finished cloth
+~/bl/bin/python player.py /tmp/sculpt
+~/bl/bin/python hollowed.py /tmp/sculpt standing # and sitting
+~/bl/bin/python guardian.py /tmp/sculpt          # GRAIN=0.0018 for a quick draft
+cd ../../..
+npx tsx scripts/look-trial/build-figures.ts /tmp/sculpt
 VITE_DEBUG_HANDLES=true npx vite build --outDir dist-e2e
 npx vite preview --outDir dist-e2e --port 5373
 npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2

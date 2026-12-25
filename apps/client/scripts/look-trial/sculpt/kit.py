@@ -1,5 +1,5 @@
 """Shared tools for the look trial's sculpts (#326), run with Blender as a Python module:
-  python3 -m venv .venv && .venv/bin/pip install bpy==5.3.1 scipy pillow
+  python3 -m venv .venv && .venv/bin/pip install bpy==5.3.1 scipy pillow scikit-image
 
 Everything stays in the game's axes (metres, +Y up, characters face +Z); Blender is only told where
 up is. The human base is MakeHuman's hm08 mesh (CC0, `pnpm assets:fetch`).

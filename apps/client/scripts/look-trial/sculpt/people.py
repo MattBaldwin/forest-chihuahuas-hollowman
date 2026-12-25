@@ -26,7 +26,7 @@ def eye_fit(p, g, side):
     return c, float(np.linalg.norm(q - c, axis=1).mean())
 
 
-def eyeball(name, c, r, gaze=(0, 0, 1), iris="#7a4a22", white="#e9e0d2", iris_size=0.5):
+def eyeball(name, c, r, gaze=(0, 0, 1), iris="#7a4a22", white="#e9e0d2", iris_size=0.5, rim="#b98a78", shine=True):
     """A ball with its iris painted on, turned to `gaze`."""
     bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=72, radius=r)
     o = bpy.context.object
@@ -37,7 +37,7 @@ def eyeball(name, c, r, gaze=(0, 0, 1), iris="#7a4a22", white="#e9e0d2", iris_si
     n = p / np.linalg.norm(p, axis=1)[:, None]
     a = np.arccos(np.clip(n @ f, -1, 1))
     col = np.tile(rgb(white), (len(p), 1))
-    col = blend(col, rgb("#b98a78"), 0.5 * smooth(0.75, 1.3, a))
+    col = blend(col, rgb(rim), 0.5 * smooth(0.75, 1.3, a))
     ir = rgb(iris)
     up = n[:, 1]
     c2 = blend(np.tile(ir, (len(p), 1)), ir * 2.1, smooth(0.1, -0.25, up) * smooth(0.18, 0.3, a))
@@ -45,7 +45,11 @@ def eyeball(name, c, r, gaze=(0, 0, 1), iris="#7a4a22", white="#e9e0d2", iris_si
     c2 = blend(c2, rgb("#070504"), smooth(iris_size * 0.52, iris_size * 0.44, a))
     col = blend(col, c2, smooth(iris_size + 0.03, iris_size, a))
     # The lid's shade on the ball.
-    col = blend(col, col * 0.35, smooth(0.15, 0.6, up))
+    col = blend(col, col * 0.5, smooth(0.25, 0.65, up))
+    if shine:  # the sky, caught in the wet of the eye
+        g = f + np.array([-0.22, 0.24, 0])
+        g /= np.linalg.norm(g)
+        col = blend(col, rgb("#f4f1e6"), smooth(0.115, 0.075, np.arccos(np.clip(n @ g, -1, 1))))
     set_points(o, p + c)
     paint(o, col)
     o.data.shade_smooth()
@@ -95,7 +99,7 @@ def ribbon(path, up, width, thick, belly=0.35):
     return np.array(pts), q, np.array(uv)
 
 
-def comb(scalp, root, flow, length, lift, width, thick, steps=9, gap=0.002, droop=0.0, curl=0.0, tip=0.12):
+def comb(scalp, root, flow, length, lift, width, thick, steps=9, gap=0.002, droop=0.0, curl=0.0, tip=0.12, shape=ribbon, cling=0.0):
     """Grows one lock from `root` along `flow(point, normal, t)`, riding `lift(t)` off the scalp."""
     q, n = scalp.on(np.asarray(root, float))
     q = q + n * gap
@@ -113,11 +117,14 @@ def comb(scalp, root, flow, length, lift, width, thick, steps=9, gap=0.002, droo
         d /= np.linalg.norm(d)
         q = q + d * ds
         q = scalp.outside(q, gap + lift(t))
+        if cling:  # short hair follows the head round
+            near, m = scalp.on(q)
+            q = q - m * max(0, (q - near) @ m - gap - lift(t)) * cling
         path.append(q)
         ups.append(nn)
     t = np.linspace(0, 1, steps + 1)
     taper = np.minimum(1, 0.55 + 2.2 * t) * (1 - smooth(0.45, 1.0, t) * (1 - tip))
-    return ribbon(path, ups, width * taper, thick * taper)
+    return shape(path, ups, width * taper, thick * taper)
 
 
 def hair_object(name, locks, colour):
