@@ -26,12 +26,12 @@ describe('wild chihuahua encounters in a generated world (#64)', () => {
     world = generateWorld({ seed: 'chihuahua-encounters', ...worldContent(CONTENT) });
   });
 
-  function game(chihuahuaEncounters?: boolean) {
+  function game(chihuahuaEncounters?: boolean, content = CONTENT) {
     const sim = createSim({
       seed: 'chihuahua-encounters',
       mode: 'SINGLE_PLAYER',
       world,
-      content: CONTENT,
+      content,
       ...(chihuahuaEncounters !== undefined ? { chihuahuaEncounters } : {}),
     });
     sim.addPlayer('p', { displayName: 'P' });
@@ -68,6 +68,34 @@ describe('wild chihuahua encounters in a generated world (#64)', () => {
     const zone = sim.zoneAt(dog)!.id;
     expect(RING.get(zone)).toBeLessThanOrEqual(PRESET.first.maxRing);
     expect(def.spawn.some((r) => r.zone === zone)).toBe(true);
+  });
+
+  it('waits for its owner while they are down: one mid-recruitment never vanishes', () => {
+    // Bites that put a player down at once.
+    const content = loadGameContent();
+    for (const t of content.all(ChihuahuaType)) (t.baseStats as { damage: number }).damage = 1e4;
+    const { sim, wild } = game(true, content);
+    let dog: number | undefined;
+    for (let t = 0; t < 20 * (PRESET.first.withinSeconds + 1) && dog === undefined; t++) {
+      sim.tickOnce();
+      dog = wild()[0];
+    }
+    expect(dog).toBeDefined();
+    // Stand beside it and stay after it growls: it bites, and the player goes down.
+    const me = sim.playerEntity('p')!;
+    const at = sim.snapshot().entities[dog!]!.transform!;
+    const m = sim.getPlayerMotion('p')!;
+    sim.setPlayerMotion('p', { ...m, x: at.x, y: at.y + 0.05, z: at.z + 1, vx: 0, vy: 0, vz: 0 });
+    sim.warnCreature(dog!, me);
+    let down = false;
+    for (let t = 0; t < 20 * 10 && !down; t++) {
+      sim.tickOnce();
+      down = sim.snapshot().entities[me]!.combat?.action === 'DEFEATED';
+    }
+    expect(down).toBe(true);
+    // A minute later it is still there.
+    for (let t = 0; t < 20 * 60; t++) sim.tickOnce();
+    expect(wild()).toContain(dog);
   });
 
   it('switched off (every shipped preset), never', () => {

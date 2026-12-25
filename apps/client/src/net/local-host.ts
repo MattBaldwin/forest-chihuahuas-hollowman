@@ -606,11 +606,6 @@ const STASH_SPAWN_DISTANCE = 1.8;
 const STASH_SPAWN_ANGLE = 0.8;
 
 /**
- * Put the local player on the camp stash's far side from the fire, looking down −Z with the
- * crate ahead and to the right (as `spawnNear` does for nodes, a little wider), so it is in reach, in the facing
- * cone and in view beside the player rather than behind them, with the fire beyond (#38).
- */
-/**
  * Where `?spawn=chihuahua.<type>` places a wild chihuahua (#64): this far from the player,
  * metres, and this far round to the right of straight ahead, radians, so the player's own body
  * does not hide it from the follow camera.
@@ -636,6 +631,11 @@ function spawnWildAhead(sim: Sim, chihuahuaId: string): void {
   }
 }
 
+/**
+ * Put the local player on the camp stash's far side from the fire, looking down −Z with the
+ * crate ahead and to the right (as `spawnNear` does for nodes, a little wider), so it is in reach, in the facing
+ * cone and in view beside the player rather than behind them, with the fire beyond (#38).
+ */
 function spawnAtStash(sim: Sim): void {
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;

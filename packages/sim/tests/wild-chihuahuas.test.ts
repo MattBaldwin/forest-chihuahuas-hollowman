@@ -217,3 +217,34 @@ describe('wild chihuahuas (#64)', () => {
     expect(f.health(f.dog)).toBe(CONTENT.require(ChihuahuaType, TYPE).baseStats.health);
   });
 });
+
+describe('what a wild chihuahua leaves behind (#64)', () => {
+  it('a Hollowed given a gone chihuahua’s entity id can still be beaten: no health floor carries over', () => {
+    // A frail Hollowed, so one blow of the fists settles it.
+    const content = tuned((c) => {
+      const h = c.require(EnemyType, 'enemy.practice-hollowed') as {
+        healthMax: number;
+        armor?: number;
+      };
+      h.healthMax = 0.5;
+    });
+    const f = field({ x: 0, z: -1.2 }, content);
+    const reused = f.dog;
+    f.sim.despawnCombatant(reused);
+    f.run(1);
+    // Ids are recycled: spawn until one lands on the chihuahua's old id.
+    let foe = -1;
+    for (let i = 0; i < 64 && foe !== reused; i++) {
+      foe = f.sim.spawnEnemy('enemy.practice-hollowed', { x: 0, z: -1.2 }, 0);
+      if (foe !== reused) f.sim.despawnCombatant(foe);
+    }
+    expect(foe).toBe(reused);
+    expect(f.sim.wildChihuahua(foe)).toBeUndefined();
+    let defeated = false;
+    for (let s = 0; s < 6 && !defeated; s++) {
+      const events = [...f.run(1, INPUT_BUTTON.ATTACK_LIGHT), ...f.run(TICKS_PER_SECOND)];
+      defeated = events.some((e) => e.type === 'ENTITY_DEFEATED' && e.entityId === foe);
+    }
+    expect(defeated).toBe(true);
+  });
+});

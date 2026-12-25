@@ -98,7 +98,9 @@ export type EnemySpawns = z.infer<typeof EnemySpawns>;
  * 15-minute game from scratch). In a new game it turns up within `first.withinSeconds`, in a zone of
  * ring `first.maxRing` or nearer, of `first.rarity`, and only a type with an ask the player can meet
  * there: a trial (any one works solo), or an offering made only of `first.offerableItems` (things a
- * new player can gather that near camp). After that, each player meets one now and then.
+ * new player can gather that near camp). The guarantee holds until that player recruits one or
+ * makes one yield: if the first leaves without either, another such comes after `first.retrySeconds`
+ * rather than the full cooldown. After that, each player meets one now and then.
  */
 export const ChihuahuaEncounters = z.object({
   /**
@@ -115,6 +117,10 @@ export const ChihuahuaEncounters = z.object({
       maxRing: z.number().int().min(1).max(5).default(2),
       rarity: z.enum(RARITIES).default('NORMAL'),
       offerableItems: z.array(ref('item')).prefault(['item.wood', 'item.fiber', 'item.stone']),
+      /** While the guarantee holds, the wait after one leaves, seconds (uniform in the range). */
+      retrySeconds: z
+        .object({ min: z.number().min(0).max(3600), max: z.number().min(0).max(3600) })
+        .default({ min: 60, max: 90 }),
     })
     .prefault({}),
   /** After one leaves a player, the next is this long coming, seconds (uniform in the range). */

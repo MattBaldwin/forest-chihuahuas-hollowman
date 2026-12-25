@@ -1676,13 +1676,15 @@ export function createSim(options: SimOptions): Sim {
     players: () => {
       const out: EncounterPlayer[] = [];
       for (const [id, eid] of players) {
-        if (Player.connected[eid] !== true || !isTargetable(c, eid)) continue;
+        if (Player.connected[eid] !== true) continue;
         out.push({
           id,
           eid,
           x: Transform.x[eid] as number,
           z: Transform.z[eid] as number,
           sprinting: c.Mover.mode[eid] === 'SPRINT',
+          // Down or dead: its encounter waits for it, but it startles nothing.
+          down: !isTargetable(c, eid),
         });
       }
       return out;
