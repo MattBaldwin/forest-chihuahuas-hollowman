@@ -70,12 +70,46 @@ function expectClear(l: PromptLayout, t: ScreenRect) {
 }
 
 describe('placePrompt (#296)', () => {
-  it('keeps the default spot when the target is clear of it', () => {
-    // Desktop: a node well below the prompt's usual place.
+  it('sits just above the target, following it', () => {
+    // Desktop: a node well below the crosshair.
     const t = target(DESKTOP, 700, 780);
     const spot = expectClear(DESKTOP, t);
-    expect(spot.kind).toBe('DEFAULT');
-    expect(spot.bottom).toBe(Math.round(defaultBottom(DESKTOP)));
+    expect(spot.kind).toBe('ABOVE_TARGET');
+    expect(spot.bottom).toBe(690);
+    expect(expectClear(DESKTOP, target(DESKTOP, 720, 800)).bottom).toBe(710);
+  });
+
+  it('anchors above the target, never over it, at 667×375, 844×390 and upright (#296 review)', () => {
+    // The review: sideways, "Search Backpack" sat on the backpack. Wherever a target of a node's
+    // or a container's size is drawn, the prompt is wholly above it whenever the band leaves
+    // room for it there (the prompt's height and the gap, clear of the crosshair).
+    for (const l of [SMALL_LANDSCAPE, LANDSCAPE, PORTRAIT, DESKTOP]) {
+      const band = promptBand(l);
+      for (const [w, h] of [
+        [50, 30],
+        [120, 80],
+        [220, 140],
+      ] as const) {
+        for (let top = 0; top + h <= l.height; top += 5) {
+          for (const dx of [-l.width / 3, -40, 0, 40, l.width / 3]) {
+            const t = target(l, top, top + h, dx, w);
+            const roomAbove =
+              // right above it, under the crosshair or above it
+              (top - 10 - PROMPT_HEIGHT >= band.top &&
+                top - 10 <= band.bottom &&
+                (top - 10 <= l.crosshairY - 20 || top - 10 - PROMPT_HEIGHT >= l.crosshairY + 20)) ||
+              // just above the crosshair, which is above it
+              (l.crosshairY - 24 <= top - 10 && l.crosshairY - 24 - PROMPT_HEIGHT >= band.top);
+            if (!roomAbove) continue;
+            const spot = expectClear(l, t);
+            expect(
+              spot.bottom,
+              `${l.width}×${l.height}, target ${top}–${top + h}`,
+            ).toBeLessThanOrEqual(top - 10);
+          }
+        }
+      }
+    }
   });
 
   it('moves off a target a step ahead on a phone held sideways (the stash in #38)', () => {
@@ -84,6 +118,7 @@ describe('placePrompt (#296)', () => {
       const t = target(l, l.crosshairY + 40, l.crosshairY + 110);
       const spot = expectClear(l, t);
       expect(spot.kind).not.toBe('DEFAULT');
+      expect(spot.bottom).toBeLessThanOrEqual(t.top);
     }
   });
 
@@ -102,21 +137,27 @@ describe('placePrompt (#296)', () => {
     }
   });
 
-  it('upright, stays above the horizon band when the target is below it', () => {
-    const t = target(PORTRAIT, 420, 520);
+  it('upright, keeps to the sky above the horizon when right above the target is the crosshair', () => {
+    const t = target(PORTRAIT, 380, 520);
     const spot = expectClear(PORTRAIT, t);
     expect(spot.kind).toBe('DEFAULT');
+    expect(spot.bottom).toBe(Math.round(defaultBottom(PORTRAIT)));
     expect(spot.bottom).toBeLessThan(PORTRAIT.crosshairY);
   });
 
   it('keeps the spot it had while that is still clear, so the prompt does not hop', () => {
     const l = LANDSCAPE;
-    const first = placePrompt(target(l, 235, 305), l)!;
-    expect(first.kind).not.toBe('DEFAULT');
-    // The camera sways and the target moves a little up: the default would fit again, but the
-    // prompt stays where it went as long as that spot is clear.
-    const next = placePrompt(target(l, 300, 330), l, first.kind);
-    expect(next?.kind).toBe(first.kind);
+    // A target just under the crosshair: right above it is the crosshair, so above the crosshair.
+    const first = placePrompt(target(l, l.crosshairY + 5, l.crosshairY + 75), l)!;
+    expect(first.kind).toBe('ABOVE_AIM');
+    // The camera sways and the target drops a little: right above it would fit now, but the
+    // prompt stays where it went as long as that spot is clear and still above it.
+    const next = placePrompt(target(l, l.crosshairY + 100, l.crosshairY + 160), l, first.kind);
+    expect(next?.kind).toBe('ABOVE_AIM');
+    // A spot that stopped being above the target is left for one that is.
+    // A spot below the target, still clear, is left for one above it once there is room.
+    const t = target(DESKTOP, 200, 260);
+    expect(placePrompt(t, DESKTOP, 'BELOW_TARGET')).toEqual({ kind: 'ABOVE_TARGET', bottom: 190 });
   });
 
   it('leaves the stylesheet in charge with no target, or one off screen', () => {

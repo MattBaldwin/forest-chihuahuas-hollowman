@@ -3,10 +3,12 @@
  *
  * The prompt used to sit at a fixed distance from the crosshair. On a short landscape phone that
  * is exactly where anything a step ahead is drawn, so "Open Camp stash" covered the stash. Now the
- * game scene projects the target's bounds to the screen each frame. This module picks the first
- * spot that is clear of the target, the crosshair and the HUD's corners, and hands it to CSS as
- * `--prompt-bottom` (the prompt's bottom edge, in px from the top), as `--crosshair-y` does.
- * Without a target on screen the stylesheet's own default applies.
+ * game scene projects the target's bounds to the screen each frame, and the prompt is anchored
+ * just above them, never over them (the owner's review: "Search Backpack" covered the backpack).
+ * Only when the target reaches too high for that (it then fills the top of the view) does this
+ * module pick another spot clear of the target, the crosshair and the HUD's corners. The spot goes
+ * to CSS as `--prompt-bottom` (the prompt's bottom edge, in px from the top), as `--crosshair-y`
+ * does. Without a target on screen the stylesheet's own default applies.
  */
 import { Vector3, type Camera } from 'three';
 
@@ -123,11 +125,15 @@ function clearOfAim(bottom: number, l: PromptLayout): boolean {
   return bottom <= l.crosshairY - AIM_CLEAR || bottom - PROMPT_HEIGHT >= l.crosshairY + AIM_CLEAR;
 }
 
+/** Spots that can put the prompt above the target, best first. */
+const ABOVE_FIRST: readonly SpotKind[] = ['ABOVE_TARGET', 'DEFAULT', 'ABOVE_AIM'];
+
 /**
- * The order spots are tried in. Sideways the thumbs are low, so below comes first; upright the
- * path ahead is below the crosshair, so above comes first.
+ * The order spots are tried in when the prompt can't sit above the target (it reaches the top of
+ * the band). Sideways the thumbs are low, so below comes first; upright the path ahead is below
+ * the crosshair, so above does.
  */
-function order(l: PromptLayout): readonly SpotKind[] {
+function fallbacks(l: PromptLayout): readonly SpotKind[] {
   return l.portrait && l.touch
     ? ['DEFAULT', 'ABOVE_TARGET', 'ABOVE_AIM', 'BELOW_TARGET', 'BELOW_AIM']
     : ['DEFAULT', 'BELOW_TARGET', 'ABOVE_TARGET', 'BELOW_AIM', 'ABOVE_AIM'];
@@ -135,8 +141,11 @@ function order(l: PromptLayout): readonly SpotKind[] {
 
 /**
  * The spot for a target drawn at `target`, or null to keep the stylesheet's default (no target,
- * or one entirely off screen). `previous` is kept while it is still clear, so the prompt does not
- * hop between spots as the camera sways.
+ * or one entirely off screen). Above the target whenever there is room: right above it, else the
+ * usual spot or just above the crosshair if those are above it (a target straddling the crosshair
+ * leaves no room right above it). Only a target reaching the top of the band gets another clear
+ * spot. `previous` is kept while it is still clear (and above, if anything is), so the prompt does
+ * not hop between spots as the camera sways.
  */
 export function placePrompt(
   target: ScreenRect | null,
@@ -157,18 +166,22 @@ export function placePrompt(
       ? bottom
       : null;
   };
-  if (previous) {
-    const bottom = fits(previous);
-    if (bottom !== null) return { kind: previous, bottom };
+  const above = (kind: SpotKind): number | null => {
+    const bottom = fits(kind);
+    return bottom !== null && bottom <= target.top - TARGET_GAP ? bottom : null;
+  };
+  for (const kind of previous ? [previous, ...ABOVE_FIRST] : ABOVE_FIRST) {
+    const bottom = above(kind);
+    if (bottom !== null) return { kind, bottom };
   }
-  for (const kind of order(l)) {
+  for (const kind of previous ? [previous, ...fallbacks(l)] : fallbacks(l)) {
     const bottom = fits(kind);
     if (bottom !== null) return { kind, bottom };
   }
   // Nothing fully clear (a target filling the screen): the in-band spot that covers the least.
   let best: PromptSpot | null = null;
   let least = Infinity;
-  for (const kind of order(l)) {
+  for (const kind of fallbacks(l)) {
     const bottom = spotBottom(kind, l, target);
     if (!inBand(bottom, l) || !clearOfAim(bottom, l)) continue;
     const covered = overlapWithTarget(bottom, l, target);

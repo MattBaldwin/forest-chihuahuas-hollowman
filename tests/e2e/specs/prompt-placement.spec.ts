@@ -7,8 +7,8 @@ import { acceptContentWarning } from '../support/players';
  * 667×375) and upright (390×844). The test spawn stands the player in front of a resource node
  * or the camp stash at the default camera pitch; then a stack dropped at the player's feet becomes
  * the target. The game reports where it draws the target (`__FCH_PROMPT_TARGET__`, its projected
- * bounds); the prompt's box must clear that, the crosshair and every touch button, and stay on
- * screen.
+ * bounds); the prompt's box must sit above that, clear of the crosshair and every touch button,
+ * and stay on screen.
  */
 
 test.beforeEach(() => resetDiagnostics());
@@ -47,6 +47,8 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
     a.bottom <= b.top + slack ||
     b.bottom <= a.top + slack;
   expect(apart(p, t, 2), `the prompt clears ${what}`).toBe(true);
+  // Anchored above it, never over or under it (the review: "Search Backpack" covered the pack).
+  expect(p.bottom, `the prompt sits above ${what}`).toBeLessThanOrEqual(t.top + 2);
   // Clear of the crosshair's centre.
   const cy = reticle!.y + reticle!.height / 2;
   expect(p.bottom <= cy - 8 || p.top >= cy + 8, 'the prompt clears the crosshair').toBe(true);
