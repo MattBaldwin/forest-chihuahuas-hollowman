@@ -59,6 +59,17 @@ function content(): ContentRegistry {
       perception: { sightHalfAngleDegrees: 180 },
       ...base,
     },
+    // On the players' side (#66 companions): the same framework, another faction.
+    { id: 'enemy.test-ally', name: 'Ally', healthMax: 200, faction: 'PLAYERS', ...base },
+    {
+      id: 'enemy.test-ally-stalker',
+      name: 'Ally stalker',
+      healthMax: 200,
+      faction: 'PLAYERS',
+      ai: { movesOnlyWhenUnseen: true },
+      perception: { sightHalfAngleDegrees: 180 },
+      ...base,
+    },
     {
       id: 'enemy.test-guard',
       name: 'Guard',
@@ -470,6 +481,36 @@ describe('enemy AI in the sim (#44)', () => {
     const ai = sim.getAi(eid)!;
     expect(ai.target).toBeNull();
     expect(['CHASE', 'ATTACK']).not.toContain(ai.state);
+  });
+
+  it('works for creatures on the players\u2019 side: hunts the Hollow, never a player (#66)', () => {
+    const { sim, player, run, me } = arena();
+    const p = me();
+    const ally = sim.spawnEnemy('enemy.test-ally', { x: p.x + 2, z: p.z }, 0);
+    const foe = sim.spawnEnemy('enemy.test-hunter', { x: p.x + 2, z: p.z - 14 }, Math.PI);
+    sim.events.drain();
+    let allyHits = 0;
+    for (let i = 0; i < 400 && allyHits === 0; i++) {
+      run(1);
+      expect(sim.getAi(ally)!.target).not.toBe(player);
+      const blows = damaged(sim.events.drain()).filter((e) => e.sourceId === ally);
+      expect(blows.every((e) => e.entityId === foe)).toBe(true);
+      allyHits += blows.length;
+    }
+    expect(allyHits).toBeGreaterThan(0);
+    expect(sim.getAi(ally)!.target).toBe(foe);
+  });
+
+  it('a friendly stalker is not held still by its own side looking at it', () => {
+    const { sim, run, me, pos } = arena();
+    const p = me();
+    // The player faces -Z, straight at it; a Hollow beyond it to go after.
+    const ally = sim.spawnEnemy('enemy.test-ally-stalker', { x: p.x, z: p.z - 6 }, 0);
+    sim.spawnEnemy('enemy.test-hunter', { x: p.x, z: p.z - 18 }, Math.PI);
+    const start = pos(ally);
+    run(40);
+    expect(sim.getAi(ally)!.watched).toBe(false);
+    expect(dist(pos(ally), start)).toBeGreaterThan(1);
   });
 
   it('is deterministic: the same seed and inputs give the same enemies', () => {

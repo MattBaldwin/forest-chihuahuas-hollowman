@@ -245,11 +245,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   }
 
   /** Players' eyes and facing (the stalker rule), gathered once a tick. */
-  function gatherWatchers(): { x: number; y: number; z: number; yaw: number }[] {
-    const out: { x: number; y: number; z: number; yaw: number }[] = [];
+  function gatherWatchers(): { eid: number; x: number; y: number; z: number; yaw: number }[] {
+    const out: { eid: number; x: number; y: number; z: number; yaw: number }[] = [];
     for (const eid of query(world, [c.Player, Transform, c.Look])) {
       if (c.Player.connected[eid] !== true || !isTargetable(c, eid)) continue;
       out.push({
+        eid,
         x: Transform.x[eid] as number,
         y: (Transform.y[eid] as number) + config.playerEyeHeight,
         z: Transform.z[eid] as number,
@@ -358,9 +359,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         perceive(b, { ...p, yaw: Transform.yaw[b.eid] as number }, senses);
         if (b.def.ai.movesOnlyWhenUnseen) {
           watchers ??= gatherWatchers();
+          // Only its foes' eyes hold a stalker still: a friendly one ignores its own side's gaze.
           b.watched = watchedBy(
             { x: p.x, y: p.y + b.def.body.height * CHEST_HEIGHT, z: p.z },
-            watchers,
+            watchers.filter((w) => hostile(c, b.eid, w.eid)),
             config.playerViewRange,
             (config.playerViewHalfAngleDegrees * Math.PI) / 180,
             clear,

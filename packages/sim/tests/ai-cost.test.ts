@@ -9,7 +9,7 @@ import { createSim } from '../src/sim';
  * What enemy AI costs a tick (#44), in work rather than wall time (which a shared CI runner makes
  * noisy): perception is staggered over ticks, rays are bounded by what each enemy could see, and
  * path searches stay inside their budget. Measured locally, 40 enemies chasing 10 players in a
- * generated world cost the AI systems about 0.3 ms a tick and the whole tick about 2.6 ms (ADR).
+ * generated world cost the AI systems about 0.3 ms a tick and the whole tick about 2.6 ms (ADR 0068).
  */
 
 const content = loadGameContent().register([

@@ -1,4 +1,4 @@
-# ADR 0065: Enemy AI moves by a lazy grid, A* and steering, with no navmesh library
+# ADR 0068: Enemy AI moves by a lazy grid, A* and steering, with no navmesh library
 
 - Status: accepted
 - Date: 2026-12-24
@@ -89,6 +89,14 @@ world gets (`worldColliders()`), so #280's camp props become obstacles without f
   to 19° each side; that wider rim is soft and dim, and the sim does not count it.
 - **Why a blow did nothing.** A hit on a `VULNERABLE_ONLY_IN` creature outside its light carries
   `immune: 'UNLIT'` on `ENTITY_DAMAGED` (additive), so the client can show the player why.
+- **Not only enemies.** Nothing in the framework assumes a creature is hostile to players. Who it
+  fights is its content `faction`: on `PLAYERS` (companions, #66) it hunts Hollow fighters and never
+  a player, and the stalker rule counts only its foes' eyes. Navigation, steering, perception and
+  light responses are the same for every faction. The names (`enemy` content type, `spawnEnemy`,
+  the `ENEMY` collision group) are historical; the group also keeps friendly creatures out of
+  player prediction. Two things are left for #66: a home that follows its player (the leash
+  measures from `home`), and spawning by something other than the zone spawner, which only manages
+  what it spawned itself.
 - **Being downed is a query.** Whether a target counts is `isTargetable()` in `ai/targets.ts`. #42
   can change it without touching states or perception.
 
