@@ -29,6 +29,12 @@ export {
   type GoreProfileDef,
   type SeverablePart,
 } from './types/gore-profile';
+export {
+  default as CombatFeedbackType,
+  checkCombatFeedback,
+  combatFeedbackFor,
+  type CombatFeedbackDef,
+} from './types/combat-feedback';
 export * from './appearance-fields';
 export {
   default as ItemType,
@@ -98,6 +104,33 @@ export {
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
 export {
+  default as LootTableType,
+  checkLootTables,
+  GuaranteedDrop,
+  LootEntry,
+  ItemEntry,
+  TableEntry,
+  NothingEntry,
+  type LootEntryKind,
+  type LootTableDef,
+} from './types/loot-table';
+export {
+  default as ContainerType,
+  checkContainers,
+  CONTAINER_FORMS,
+  ContainerForm,
+  type ContainerDef,
+} from './types/container';
+export {
+  default as EnemyType,
+  EnemyAi,
+  LIGHT_RESPONSES,
+  LightResponse,
+  Perception,
+  type EnemyDef,
+  type LightResponseKind,
+} from './types/enemy';
+export {
   default as TreeSpeciesType,
   CROWN_FORMS,
   MAX_HARDWOOD_LEAF_RETENTION,
@@ -125,12 +158,21 @@ export {
 } from './types/poi-part';
 export { default as PoiType, type PoiDef } from './types/poi';
 export { default as LandmarkType, type LandmarkDef } from './types/landmark';
+export {
+  default as StartScenarioType,
+  StartPlace,
+  StartStack,
+  checkStartScenarios,
+  type StartScenarioDef,
+} from './types/start-scenario';
 export * from './schema/scenery';
 export * from './schema/placement';
 export * from './schema/icon';
 export { worldContent, type WorldContent } from './world-content';
 export {
   default as SessionPresetType,
+  ChihuahuaEncounters,
+  EnemySpawns,
   MAX_PHASE_SECONDS,
   PhaseDurations,
   checkSessionPresets,

@@ -135,21 +135,25 @@ export interface OrientationLayout {
  */
 export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
   PORTRAIT: {
-    // Playable, not tuned (landscape is primary). The stick zone stops at 42% of the width,
-    // and the buttons stack in two staggered columns above Attack, so a stick started
-    // anywhere in its zone keeps clear of every button.
+    // The stick zone stops at 42% of the width, and the buttons stack in two staggered columns
+    // above Attack, so a stick started anywhere in its zone keeps clear of every button.
+    // Owner feedback on #254 (the owner plays upright): the portrait camera centres the player
+    // between three quarters and just over half the height, so the idle stick sits low (its
+    // ring clear of the feet even in Safari's shorter view with its toolbars) and both columns
+    // keep to the outer 40% of the width, clear of the body with or without the left-handed
+    // mirror. Pinned by tests/portrait-framing.test.ts.
     stickMaxX: 0.42,
     stickMinY: 0.4,
-    stickHome: { left: 84, bottom: 100 },
+    stickHome: { left: 84, bottom: 80 },
     stickInset: 64,
     stickRadius: 56,
     buttons: [
-      { id: 'attack', anchor: true, right: 70, bottom: 90, size: 84 },
-      { id: 'dodge', angle: 127, radius: 96, size: 52 },
+      { id: 'attack', anchor: true, right: 62, bottom: 84, size: 84 },
+      { id: 'dodge', angle: 124, radius: 96, size: 52 },
       { id: 'jump', angle: 87, radius: 100, size: 52 },
-      { id: 'interact', angle: 113, radius: 152, size: 60 },
+      { id: 'interact', angle: 111, radius: 152, size: 60 },
       { id: 'crouch', angle: 88, radius: 164, size: 52 },
-      { id: 'block', angle: 106, radius: 212, size: 52 },
+      { id: 'block', angle: 105, radius: 212, size: 52 },
       { id: 'flashlight', angle: 88, radius: 228, size: 52 },
     ],
     comms: { bottom: 356, right: 0 },

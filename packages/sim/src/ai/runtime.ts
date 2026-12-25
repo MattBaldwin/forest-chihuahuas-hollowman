@@ -1,0 +1,848 @@
+import type { EnemyDef } from '@fch/content';
+import { DAMAGE_TYPES, type DamageImmunity, type DamageType, type Phase } from '@fch/protocol';
+import type { Rng } from '@fch/shared';
+import { query } from 'bitecs';
+import type { Components } from '../components';
+import type { EventBus } from '../events';
+import type { LightLineCheck } from '../light/lights';
+import type { PhysicsWorld } from '../physics/physics-world';
+import type { StaticPrimitive } from '../physics/static-world';
+import type { SimWorld } from '../systems/types';
+import { goTo, provoked, withinLeash, type AiStateName, type AiView, type Brain } from './brain';
+import type { AiConfig } from './config';
+import { NavGrid, type GroundQueries } from './nav/grid';
+import { FootprintIndex } from './nav/obstacles';
+import { findPath, type PathPoint } from './nav/path';
+import { NoiseField } from './noise';
+import type { Observation } from '../observation/observation';
+import type { MoveModifiers } from '../combat/combat';
+import type { Statuses } from '../status/status';
+import { CHEST_HEIGHT, perceive, type Candidate, type Senses } from './perception';
+import { AI_STATE_TABLE } from './states';
+import { hostile, isTargetable } from './targets';
+
+/** Light queries the AI needs (#32). */
+export interface AiLight {
+  levelAt(p: { x: number; y: number; z: number }, exclude?: number, clear?: LightLineCheck): number;
+  sourceLevelAt(
+    p: { x: number; y: number; z: number },
+    exclude?: number,
+    clear?: LightLineCheck,
+  ): number;
+}
+
+export interface AiDeps {
+  readonly world: SimWorld;
+  readonly c: Components;
+  /** Who is looking at what (#45): holds a stalker still, keeps spawns out of view. */
+  readonly observation: Observation;
+  /** Status effects: an enemy's `ai.heldBy` pin it, its `disguise.droppedBy` unmask it (#48). */
+  readonly statuses: Statuses;
+  readonly physics: PhysicsWorld;
+  readonly events: EventBus;
+  readonly light: AiLight;
+  /** Water, slope and bounds (worldgen), or null without a generated world (tests). */
+  readonly ground: GroundQueries | null;
+  /** The static colliders' primitives: trunks, logs, blockers, camp props (#280). */
+  readonly primitives: readonly StaticPrimitive[];
+  readonly rng: Rng;
+  readonly config: AiConfig;
+  /** Fixed timestep, seconds. */
+  readonly dt: number;
+  readonly phase: () => Phase;
+  /** How far a fighter's swing reaches from its centre: its REACH plus its moveset's hit radius. */
+  readonly strikeReach: (eid: number) => number;
+}
+
+/** An enemy's mind as tests and tools see it. */
+export interface AiStateView {
+  enemyId: string;
+  state: AiStateName;
+  target: number | null;
+  awareness: Record<number, number>;
+  lastKnown: PathPoint | null;
+  goal: PathPoint | null;
+  path: readonly PathPoint[];
+  lit: number;
+  /** Held still: a foe observes it (the stalker rule), or a status in its `ai.heldBy` pins it. */
+  watched: boolean;
+  /** Passes for its `disguise` right now (#48): not attacking and not unmasked by a status. */
+  disguised: boolean;
+}
+
+/** Things to count per tick (the cost report and its test). */
+export interface AiCounters {
+  perceptions: number;
+  rays: number;
+  pathSearches: number;
+  pathNodes: number;
+}
+
+export interface AiRuntime {
+  /** Start thinking for an enemy the sim has just spawned. */
+  adopt(eid: number, def: EnemyDef, home: PathPoint): void;
+  /**
+   * A `GUARDED` enemy now fights `by` (#64: it ignored a warning, or a hit; a hit also provokes by
+   * itself). Others, and foes of its own side, are left alone.
+   */
+  provoke(eid: number, by: number): void;
+  /** Whether a `GUARDED` enemy is fighting whoever provoked it now. */
+  provoked(eid: number): boolean;
+  /** Stop thinking for it (despawned). */
+  forget(eid: number): void;
+  /** Whether `eid` is an AI enemy. */
+  has(eid: number): boolean;
+  /** Why blows on an AI enemy do nothing now, if they do (`UNLIT`: hurt only in light). */
+  immunity(eid: number): DamageImmunity | undefined;
+  /** How fast an AI enemy may turn during an attack's wind-up, radians per second (#310). */
+  attackTurnRate(eid: number): number | undefined;
+  /** Every AI enemy, in id order. */
+  enemies(): number[];
+  /** A noise enemies can hear (#44): lures (#41) and anything else that makes one. */
+  emitNoise(x: number, y: number, z: number, radius: number, source: number | null): void;
+  /**
+   * Run `spawner` at the start of every `think` (the zone and phase spawner, #44; chihuahua
+   * encounters, #64). Each one given runs, in the order given.
+   */
+  useSpawner(spawner: (tick: number) => void): void;
+  /** Whether a player looks at the point (the stalker rule's test; the spawner uses it too). */
+  watched(at: { x: number; y: number; z: number }): boolean;
+  /** Before combat: perceive, answer light, decide, and press buttons (`enemy-ai` system). */
+  think(tick: number): void;
+  /** After combat control: steer the bodies (`enemy-movement` system). */
+  move(tick: number): void;
+  view(eid: number): AiStateView | undefined;
+  readonly grid: NavGrid;
+  /** Counters for the last tick. */
+  readonly counters: AiCounters;
+}
+
+const ATTACKS = new Set(['LIGHT_ATTACK', 'HEAVY_ATTACK']);
+
+const DEG = Math.PI / 180;
+/** A goal that moved this far since a failed search is a new goal: no backoff, metres. */
+const RETRY_MOVED = 2;
+
+/**
+ * How fast an enemy's body may turn now, radians per second (#310): its own rate; slower while
+ * an attack winds up (it tracks the target); not at all from the strike to the attack's end, or
+ * while staggered or down (it commits, so the client never sees it snap round mid-swing).
+ */
+export function turnRate(
+  b: { def: { ai: { turnRateDegrees: number; attackTurnRateDegrees: number } } },
+  combat: { action: string; elapsed: number; attack?: { windup: number } | null } | undefined,
+): number {
+  if (!combat || combat.action === 'NONE' || combat.action === 'BLOCK') {
+    return b.def.ai.turnRateDegrees * DEG;
+  }
+  if (ATTACKS.has(combat.action) && combat.attack && combat.elapsed < combat.attack.windup) {
+    return b.def.ai.attackTurnRateDegrees * DEG;
+  }
+  if (combat.action === 'DODGE') return b.def.ai.turnRateDegrees * DEG;
+  return 0;
+}
+
+/**
+ * The velocity its own combat action drives it at (a dodge; a step inside a swing), or null. A held
+ * enemy (watched, or pinned by a status) gets none: nothing it does moves it, not even its own
+ * attack (#48: a Bark Skin strikes from where it stands).
+ */
+export function combatMotion(
+  held: boolean,
+  mods: Pick<MoveModifiers, 'overrideVx' | 'overrideVz'> | undefined,
+): { x: number; z: number } | null {
+  if (held || !mods || mods.overrideVx === null || mods.overrideVz === null) return null;
+  return { x: mods.overrideVx, z: mods.overrideVz };
+}
+
+export function createAiRuntime(deps: AiDeps): AiRuntime {
+  const { world, c, physics, config, rng } = deps;
+  const { Transform, Velocity, Hitbox, Combat, Health, CombatControl, DamageResistance } = c;
+  const brains = new Map<number, Brain>();
+  const noises = new NoiseField(config.noiseTicks);
+  const grid = new NavGrid({
+    obstacles: new FootprintIndex(deps.primitives),
+    ground: deps.ground,
+    cell: config.navCell,
+    chunkCells: config.navChunkCells,
+    clearance: config.navClearance,
+    maxSlope: config.navMaxSlope,
+  });
+  const pathQueue: number[] = [];
+  const counters: AiCounters = { perceptions: 0, rays: 0, pathSearches: 0, pathNodes: 0 };
+  const ticksIn = (seconds: number) => Math.round(seconds / deps.dt);
+  let tickNow = 0;
+  const spawners: ((tick: number) => void)[] = [];
+
+  // Combat is loud: a swing carries, a landed blow carries further.
+  const at = (eid: number) =>
+    Transform.x[eid] === undefined
+      ? null
+      : {
+          x: Transform.x[eid] as number,
+          y: Transform.y[eid] as number,
+          z: Transform.z[eid] as number,
+        };
+  deps.events.on('ATTACK_STARTED', (e) => {
+    const p = at(e.entityId);
+    if (p) noises.emit({ ...p, radius: config.noise.attack, source: e.entityId, tick: e.tick });
+  });
+  deps.events.on('ENTITY_DAMAGED', (e) => {
+    const p = at(e.entityId);
+    if (p) noises.emit({ ...p, radius: config.noise.hit, source: e.sourceId, tick: e.tick });
+    // A blow provokes a `GUARDED` one at once (#64): no warning for a hit.
+    const b = brains.get(e.entityId);
+    if (b && e.sourceId !== null && b.def.ai.temperament === 'GUARDED') {
+      provoke(b, e.sourceId, e.tick);
+    }
+  });
+
+  /** A `GUARDED` one now fights `by` for its `provokedSeconds` (#64). */
+  function provoke(b: Brain, by: number, tick: number): void {
+    if (by === b.eid || !hostile(c, b.eid, by)) return;
+    const fresh = b.provokedBy !== by || tick >= b.provokedUntil;
+    b.provokedBy = by;
+    b.provokedUntil = tick + ticksIn(b.def.ai.provokedSeconds);
+    if (fresh) deps.events.emit({ type: 'CREATURE_PROVOKED', tick, entityId: b.eid, targetId: by });
+  }
+
+  const clear: Senses['clear'] = (ax, ay, az, bx, by, bz) => {
+    counters.rays++;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const d = Math.hypot(dx, dy, dz);
+    if (d < 1e-6) return true;
+    return physics.castStaticRay(ax, ay, az, dx / d, dy / d, dz / d, d) === null;
+  };
+
+  // Every light an enemy answers or sees by is blocked by what stands in its way (#44): a trunk
+  // between a flashlight and a wraith leaves the wraith in the dark.
+  const light: AiLight = {
+    levelAt: (p, exclude) => deps.light.levelAt(p, exclude, clear),
+    sourceLevelAt: (p, exclude) => deps.light.sourceLevelAt(p, exclude, clear),
+  };
+
+  const view: AiView = {
+    get tick() {
+      return tickNow;
+    },
+    config,
+    rng,
+    ticks: ticksIn,
+    position: at,
+    targetable: (eid) => isTargetable(c, eid),
+    healthShare: (eid) => (Health.current[eid] ?? 0) / Math.max(1e-6, Health.max[eid] ?? 1),
+    toBody(a, b) {
+      const pa = at(a);
+      const pb = at(b);
+      if (!pa || !pb) return Number.POSITIVE_INFINITY;
+      return Math.max(0, Math.hypot(pa.x - pb.x, pa.z - pb.z) - (Hitbox.radius[b] ?? 0));
+    },
+    attackReach(b) {
+      // A little inside the weapon's reach, so a step back by the target does not miss.
+      const weapon = deps.strikeReach(b.eid) * 0.85;
+      return Math.min(weapon, b.def.ai.attackRange ?? weapon);
+    },
+    walkablePointNear(b, around, radius) {
+      const avoid = b.def.light.kind === 'AVOID' ? b.def.light.threshold : null;
+      for (let i = 0; i < 8; i++) {
+        const angle = rng.next() * 2 * Math.PI;
+        const r = radius * Math.sqrt(rng.next());
+        const x = around.x + Math.cos(angle) * r;
+        const z = around.z + Math.sin(angle) * r;
+        if (!grid.walkableAt(x, z, b.def.ai.maxWadeDepth)) continue;
+        if (avoid !== null && light.sourceLevelAt({ x, y: groundY(x, z) + 1, z }) >= avoid)
+          continue;
+        return { x, z };
+      }
+      return null;
+    },
+    free: (eid) => Combat.state[eid]?.action === 'NONE',
+  };
+
+  function groundY(x: number, z: number): number {
+    return physics.groundHeightAt(x, z) ?? 0;
+  }
+
+  function enter(b: Brain, state: AiStateName): void {
+    const from = b.state;
+    b.state = state;
+    b.enteredAt = tickNow;
+    AI_STATE_TABLE[state].enter?.(b, view);
+    if (state === 'IDLE' || state === 'PATROL') b.called = false;
+    if (state === 'CHASE' && from !== 'CHASE' && from !== 'ATTACK') callPack(b);
+  }
+
+  /**
+   * A creature that just gave chase calls the others of its faction within its `alertRadius`
+   * (#46): each one still calm, up and able to go after the target learns where it is, as sure
+   * as if it had seen it, and gives chase on its own turn. Those it called do not call further.
+   */
+  function callPack(b: Brain): void {
+    const radius = b.def.ai.alertRadius;
+    const target = b.target;
+    if (radius <= 0 || target === null || b.called) return;
+    const me = at(b.eid);
+    const there = at(target);
+    if (!me || !there) return;
+    const alerted: number[] = [];
+    for (const o of brains.values()) {
+      if (o === b || Combat.faction[o.eid] !== Combat.faction[b.eid]) continue;
+      if (o.state === 'CHASE' || o.state === 'ATTACK' || o.state === 'STUNNED') continue;
+      if (o.state === 'FLEE' || Combat.state[o.eid]?.action === 'DEFEATED') continue;
+      const p = at(o.eid);
+      if (!p || Math.hypot(p.x - me.x, p.z - me.z) > radius) continue;
+      if (!hostile(c, o.eid, target) || !withinLeash(o, there)) continue;
+      o.awareness.set(target, Math.max(o.awareness.get(target) ?? 0, config.alertAwareness));
+      o.lastKnown = { x: there.x, z: there.z };
+      o.lastKnownAt = tickNow;
+      o.seenAt = tickNow;
+      o.returning = false;
+      o.called = true;
+      alerted.push(o.eid);
+    }
+    if (alerted.length > 0) {
+      deps.events.emit({
+        type: 'ENEMY_ALERTED',
+        tick: tickNow,
+        entityId: b.eid,
+        targetId: target,
+        alerted,
+      });
+    }
+  }
+
+  /** Hostile, targetable fighters, gathered once a tick for every enemy's perception. */
+  function candidatesFor(b: Brain, all: readonly Candidate[]): Candidate[] {
+    return all.filter(
+      (t) =>
+        t.eid !== b.eid &&
+        hostile(c, b.eid, t.eid) &&
+        brains.get(t.eid)?.def.ai.ignoredByEnemies !== true,
+    );
+  }
+
+  function gatherFighters(): Candidate[] {
+    const out: Candidate[] = [];
+    for (const eid of query(world, [Combat, Health, Transform, Hitbox])) {
+      if (!isTargetable(c, eid)) continue;
+      out.push({
+        eid,
+        x: Transform.x[eid] as number,
+        y: Transform.y[eid] as number,
+        z: Transform.z[eid] as number,
+        height: Hitbox.height[eid] as number,
+      });
+    }
+    return out.sort((a, b) => a.eid - b.eid);
+  }
+
+  /** Sprinting players make noise every tick they sprint. */
+  function sprintNoises(tick: number): void {
+    for (const eid of query(world, [c.Player, c.Mover, Transform])) {
+      if (c.Mover.mode[eid] !== 'SPRINT' || c.Player.connected[eid] !== true) continue;
+      const p = at(eid) as { x: number; y: number; z: number };
+      noises.emit({ ...p, radius: config.noise.sprint, source: eid, tick });
+    }
+  }
+
+  /** The side light comes from: the brightest of eight points around it. */
+  function brightestSide(b: Brain, p: { x: number; y: number; z: number }): PathPoint {
+    let best = { x: p.x, z: p.z };
+    let bestLevel = -1;
+    const y = p.y + b.def.body.height * CHEST_HEIGHT;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * 2 * Math.PI;
+      const x = p.x + Math.cos(a) * 2;
+      const z = p.z + Math.sin(a) * 2;
+      const level = light.sourceLevelAt({ x, y, z }, b.eid);
+      if (level > bestLevel) {
+        bestLevel = level;
+        best = { x, z };
+      }
+    }
+    return best;
+  }
+
+  /** Light first: it overrides what the enemy was doing. */
+  function answerLight(b: Brain, p: { x: number; y: number; z: number }): AiStateName | undefined {
+    const response = b.def.light;
+    if (response.kind === 'NONE') return undefined;
+    b.lit = light.sourceLevelAt(
+      { x: p.x, y: p.y + b.def.body.height * CHEST_HEIGHT, z: p.z },
+      b.eid,
+    );
+    switch (response.kind) {
+      case 'STUNNED_BY':
+        if (b.lit >= response.threshold && tickNow >= b.stunReadyAt && b.state !== 'STUNNED') {
+          b.until = tickNow + ticksIn(response.stunMs / 1000);
+          b.stunReadyAt = b.until + ticksIn(response.cooldownMs / 1000);
+          return 'STUNNED';
+        }
+        return undefined;
+      case 'AVOID':
+        if (b.lit >= response.threshold && b.state !== 'FLEE') {
+          b.fleeFrom = brightestSide(b, p);
+          return 'FLEE';
+        }
+        return undefined;
+      case 'VULNERABLE_ONLY_IN': {
+        // Blows land, but do nothing, outside the light: the combat core reads resistances.
+        const lit = b.lit >= response.threshold;
+        const resist = DamageResistance.resist[b.eid] as Record<DamageType, number>;
+        for (const type of DAMAGE_TYPES) resist[type] = lit ? (b.def.resist[type] ?? 0) : 1;
+        return undefined;
+      }
+    }
+  }
+
+  function think(tick: number): void {
+    tickNow = tick;
+    counters.perceptions = 0;
+    counters.rays = 0;
+    counters.pathSearches = 0;
+    counters.pathNodes = 0;
+    noises.expire(tick);
+    for (const spawner of spawners) spawner(tick);
+    if (brains.size === 0) return;
+    sprintNoises(tick);
+    const fighters = gatherFighters();
+    const every = Math.max(1, config.perceptionEveryTicks);
+    const senses = {
+      tick,
+      interval: every * deps.dt,
+      candidates: [] as Candidate[],
+      noises,
+      noiseAwareness: config.noiseAwareness,
+      levelAt: (x: number, y: number, z: number) => light.levelAt({ x, y, z }),
+      clear,
+      sameSide: (a: number, b: number) =>
+        Combat.faction[a] !== undefined && Combat.faction[a] === Combat.faction[b],
+    };
+
+    for (const b of brains.values()) {
+      const p = at(b.eid);
+      if (!p) continue;
+      CombatControl.buttons[b.eid] = 0;
+      if (Combat.state[b.eid]?.action === 'DEFEATED') {
+        goTo(b, null, 'STOP');
+        b.face = null;
+        continue;
+      }
+      if ((tick + b.eid) % every === 0) {
+        counters.perceptions++;
+        senses.candidates = candidatesFor(b, fighters);
+        perceive(b, { ...p, yaw: Transform.yaw[b.eid] as number }, senses);
+      }
+      // Held still, decided afresh every tick. A stalker is held while the observation system saw
+      // a foe observe it this tick (#45): its own side's gaze does not count. Any enemy is held
+      // while a status in its `heldBy` is on it (#48: revealed).
+      b.watched = false;
+      if (b.def.ai.movesOnlyWhenUnseen) {
+        for (const w of deps.observation.observedBy(b.eid)) {
+          if (hostile(c, b.eid, w)) {
+            b.watched = true;
+            break;
+          }
+        }
+      }
+      if (!b.watched && b.def.ai.heldBy.length > 0) {
+        b.watched = deps.statuses.any(b.eid, b.def.ai.heldBy);
+      }
+      let next = answerLight(b, p);
+      // A `GUARDED` one fights only while provoked (#64): when that ends, it goes home.
+      if (
+        !next &&
+        b.def.ai.temperament === 'GUARDED' &&
+        (b.state === 'CHASE' || b.state === 'ATTACK') &&
+        !provoked(b, view)
+      ) {
+        b.target = null;
+        b.provokedBy = null;
+        b.returning = true;
+        next = 'PATROL';
+      }
+      if (
+        !next &&
+        b.def.ai.fleeBelowHealth > 0 &&
+        b.state !== 'FLEE' &&
+        b.state !== 'STUNNED' &&
+        view.healthShare(b.eid) <= b.def.ai.fleeBelowHealth
+      ) {
+        const threat = b.target !== null ? at(b.target) : null;
+        b.fleeFrom = threat ? { x: threat.x, z: threat.z } : (b.lastKnown ?? { x: p.x, z: p.z });
+        next = 'FLEE';
+      }
+      if (next) enter(b, next);
+      // A held enemy still perceives, but neither moves nor acts. One that strikes while held
+      // (#48) keeps thinking, so it picks its target and attacks whoever walks within reach; its
+      // movement stays held (the steering below never moves a held body).
+      if (b.watched && !b.def.ai.strikesWhileHeld) continue;
+      const after = AI_STATE_TABLE[b.state].tick(b, view);
+      if (after && after !== b.state) enter(b, after);
+      CombatControl.buttons[b.eid] = b.buttons;
+      b.buttons = 0;
+      CombatControl.yaw[b.eid] = aimYaw(b, p);
+    }
+
+    // Path searches, oldest request first, within the budget.
+    while (counters.pathSearches < config.maxPathSearchesPerTick && pathQueue.length > 0) {
+      const eid = pathQueue.shift() as number;
+      const b = brains.get(eid);
+      const p = at(eid);
+      if (!b || !p || !b.goal) {
+        if (b) b.pathQueued = false;
+        continue;
+      }
+      b.pathQueued = false;
+      counters.pathSearches++;
+      const found = findPath(grid, p, b.goal, b.def.ai.maxWadeDepth, config.maxPathNodes);
+      counters.pathNodes += found?.expanded ?? 0;
+      b.pathGoal = { ...b.goal };
+      b.pathAt = tick;
+      if (found?.complete) {
+        b.pathFails = 0;
+        b.failedGoal = null;
+      } else {
+        // Back off: 0.5 s, 1 s, 2 s, ... up to the cap, while the goal stays where it was.
+        b.pathFails++;
+        b.failedGoal = { ...b.goal };
+        const wait = Math.min(
+          config.pathRetryMaxSeconds,
+          config.pathRetrySeconds * 2 ** (b.pathFails - 1),
+        );
+        b.pathRetryAt = tick + ticksIn(wait);
+      }
+      if (!found || (!found.complete && found.points.length === 0)) {
+        b.path = [];
+        b.blocked = true;
+      } else {
+        b.path = found.points;
+        if (!found.complete) b.blocked = found.points.length === 0;
+      }
+    }
+  }
+
+  /** Where it aims a swing: at what it faces, else straight ahead. */
+  function aimYaw(b: Brain, p: { x: number; z: number }): number {
+    if (!b.face) return Transform.yaw[b.eid] as number;
+    return Math.atan2(-(b.face.x - p.x), -(b.face.z - p.z));
+  }
+
+  function requestPath(b: Brain): void {
+    if (b.pathQueued) return;
+    // Backing off from a goal it could not reach, unless the goal has since moved.
+    if (
+      tickNow < b.pathRetryAt &&
+      b.failedGoal &&
+      b.goal &&
+      Math.hypot(b.goal.x - b.failedGoal.x, b.goal.z - b.failedGoal.z) <= RETRY_MOVED
+    ) {
+      return;
+    }
+    b.pathQueued = true;
+    pathQueue.push(b.eid);
+  }
+
+  /** Where each standing enemy is, bucketed by 4 m cells, for separation. */
+  const crowd = new Map<number, number[]>();
+  const CROWD_CELL = 4;
+  const crowdKey = (x: number, z: number) =>
+    Math.floor(x / CROWD_CELL) * 73856093 + Math.floor(z / CROWD_CELL) * 19349663;
+
+  /** The push away from enemies closer than the gap, as a velocity. */
+  function separation(eid: number, p: { x: number; z: number }): { x: number; z: number } {
+    let px = 0;
+    let pz = 0;
+    const r = Hitbox.radius[eid] ?? 0;
+    const cx = Math.floor(p.x / CROWD_CELL);
+    const cz = Math.floor(p.z / CROWD_CELL);
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const cell = crowd.get((cx + i) * 73856093 + (cz + j) * 19349663);
+        if (!cell) continue;
+        for (const other of cell) {
+          if (other === eid) continue;
+          const dx = p.x - (Transform.x[other] as number);
+          const dz = p.z - (Transform.z[other] as number);
+          const want = r + (Hitbox.radius[other] ?? 0) + config.separationGap;
+          const d2 = dx * dx + dz * dz;
+          if (d2 >= want * want) continue;
+          const d = Math.sqrt(d2);
+          // Exactly on top of each other: part by entity id, the same on every run.
+          const ux = d > 1e-4 ? dx / d : eid < other ? 1 : -1;
+          const uz = d > 1e-4 ? dz / d : 0;
+          const share = (want - d) / want;
+          px += ux * share;
+          pz += uz * share;
+        }
+      }
+    }
+    const m = Math.hypot(px, pz);
+    const k = m > 1 ? config.separationSpeed / m : config.separationSpeed;
+    return { x: px * k, z: pz * k };
+  }
+
+  function move(tick: number): void {
+    crowd.clear();
+    for (const b of brains.values()) {
+      if (Combat.state[b.eid]?.action === 'DEFEATED') continue;
+      const x = Transform.x[b.eid];
+      const z = Transform.z[b.eid];
+      if (x === undefined || z === undefined) continue;
+      const key = crowdKey(x, z);
+      const cell = crowd.get(key);
+      if (cell) cell.push(b.eid);
+      else crowd.set(key, [b.eid]);
+    }
+    for (const b of brains.values()) {
+      const eid = b.eid;
+      const p = at(eid);
+      if (!p) continue;
+      const combat = Combat.state[eid];
+      const mods = Combat.moves[eid];
+      // Attacks: their end starts the pause before the next one.
+      const attacking = combat !== undefined && ATTACKS.has(combat.action);
+      if (b.attacking && !attacking) {
+        b.attackReadyAt = tick + ticksIn(b.def.ai.attackCooldownMs / 1000);
+      }
+      b.attacking = attacking;
+
+      let vx = 0;
+      let vz = 0;
+      let heading: number | null = null;
+      const still =
+        !b.goal ||
+        b.pace === 'STOP' ||
+        b.watched ||
+        b.state === 'STUNNED' ||
+        combat?.action === 'DEFEATED';
+      if (!still && b.goal) {
+        const maxWade = b.def.ai.maxWadeDepth;
+        // A path is stale once the goal has drifted from the one it was found for.
+        if (
+          b.pathGoal &&
+          Math.hypot(b.goal.x - b.pathGoal.x, b.goal.z - b.pathGoal.z) > 2 &&
+          tick - b.pathAt >= ticksIn(config.repathSeconds)
+        ) {
+          b.path = [];
+          b.pathGoal = null;
+        }
+        while (
+          b.path.length > 0 &&
+          Math.hypot((b.path[0] as PathPoint).x - p.x, (b.path[0] as PathPoint).z - p.z) <=
+            config.arriveDistance
+        ) {
+          b.path.shift();
+        }
+        const wp: PathPoint = b.path[0] ?? b.goal;
+        if (b.path.length === 0 && !b.pathGoal && !grid.lineClear(p.x, p.z, wp.x, wp.z, maxWade)) {
+          requestPath(b);
+        }
+        const dx = wp.x - p.x;
+        const dz = wp.z - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 1e-3) {
+          const speed =
+            (b.pace === 'RUN' ? b.def.runSpeed : b.def.walkSpeed) * (mods?.speedFactor ?? 1);
+          let ux = dx / d;
+          let uz = dz / d;
+          // Light it avoids stops it at the edge (the campfire rule): it never steps in.
+          if (b.def.light.kind === 'AVOID') {
+            const ahead = { x: p.x + ux, y: p.y + b.def.body.height * CHEST_HEIGHT, z: p.z + uz };
+            if (light.sourceLevelAt(ahead, eid) >= b.def.light.threshold) {
+              ux = 0;
+              uz = 0;
+              b.blocked = true;
+            }
+          }
+          vx = ux * speed;
+          vz = uz * speed;
+          if (ux !== 0 || uz !== 0) heading = Math.atan2(-ux, -uz);
+          // Stuck: barely moved for a while although trying. Path again (round what holds it).
+          if (Math.hypot(p.x - b.stuckAt.x, p.z - b.stuckAt.z) >= config.stuckDistance) {
+            b.stuckAt = { x: p.x, z: p.z };
+            b.stuckSince = tick;
+          } else if (speed > 0 && tick - b.stuckSince >= ticksIn(config.stuckSeconds)) {
+            b.stuckSince = tick;
+            b.path = [];
+            b.pathGoal = null;
+            requestPath(b);
+          }
+        }
+      } else {
+        b.stuckAt = { x: p.x, z: p.z };
+        b.stuckSince = tick;
+      }
+      // Make room for each other, unless held (stunned, watched, staggered, down).
+      const held =
+        b.watched ||
+        b.state === 'STUNNED' ||
+        combat?.action === 'DEFEATED' ||
+        (mods?.speedFactor ?? 1) === 0;
+      if (!held) {
+        const push = separation(eid, p);
+        if (push.x !== 0 || push.z !== 0) {
+          const nx = vx + push.x;
+          const nz = vz + push.z;
+          // Never shoved into light it avoids.
+          const n = Math.hypot(nx, nz);
+          const into =
+            b.def.light.kind === 'AVOID' &&
+            n > 1e-3 &&
+            light.sourceLevelAt(
+              {
+                x: p.x + nx / n,
+                y: p.y + b.def.body.height * CHEST_HEIGHT,
+                z: p.z + nz / n,
+              },
+              eid,
+            ) >= b.def.light.threshold;
+          if (!into) {
+            vx = nx;
+            vz = nz;
+          }
+        }
+      }
+      const own = combatMotion(b.watched, mods);
+      if (own) {
+        vx = own.x;
+        vz = own.z;
+      }
+      Velocity.x[eid] = vx;
+      Velocity.z[eid] = vz;
+
+      // Turn: to what it faces, else the way it walks.
+      const want = b.face ? aimYaw(b, p) : heading;
+      const rate = turnRate(b, combat);
+      if (want !== null && rate > 0) {
+        const yaw = Transform.yaw[eid] as number;
+        let delta = want - yaw;
+        delta = Math.atan2(Math.sin(delta), Math.cos(delta));
+        const step = rate * deps.dt;
+        Transform.yaw[eid] = yaw + Math.max(-step, Math.min(step, delta));
+      }
+      // Movement in its own frame (the combat core aims a dodge with it).
+      const yaw = Transform.yaw[eid] as number;
+      const speed = Math.hypot(vx, vz);
+      if (speed > 1e-6) {
+        const fx = -Math.sin(yaw);
+        const fz = -Math.cos(yaw);
+        CombatControl.moveY[eid] = (vx * fx + vz * fz) / speed;
+        CombatControl.moveX[eid] = (vx * -fz + vz * fx) / speed;
+      } else {
+        CombatControl.moveX[eid] = 0;
+        CombatControl.moveY[eid] = 0;
+      }
+    }
+  }
+
+  return {
+    provoked(eid) {
+      const b = brains.get(eid);
+      return b !== undefined && provoked(b, view);
+    },
+    provoke(eid, by) {
+      const b = brains.get(eid);
+      if (b && b.def.ai.temperament === 'GUARDED') provoke(b, by, tickNow);
+    },
+    adopt(eid, def, home) {
+      const p = at(eid) ?? { x: home.x, y: 0, z: home.z };
+      const b: Brain = {
+        eid,
+        def,
+        home: { ...home },
+        state: 'IDLE',
+        enteredAt: tickNow,
+        until: tickNow,
+        target: null,
+        lastKnown: null,
+        lastKnownAt: -1,
+        seenAt: Number.NEGATIVE_INFINITY,
+        awareness: new Map(),
+        heardUpTo: noises.latest,
+        goal: null,
+        pace: 'STOP',
+        path: [],
+        pathGoal: null,
+        pathAt: -1,
+        pathQueued: false,
+        pathFails: 0,
+        failedGoal: null,
+        pathRetryAt: -1,
+        blocked: false,
+        stuckAt: { x: p.x, z: p.z },
+        stuckSince: tickNow,
+        face: null,
+        returning: false,
+        called: false,
+        buttons: 0,
+        attackReadyAt: tickNow,
+        attacking: false,
+        stunReadyAt: tickNow,
+        lit: 0,
+        watched: false,
+        fleeFrom: null,
+        provokedBy: null,
+        provokedUntil: -1,
+      };
+      brains.set(eid, b);
+      // A stalker needs to know who looks at it (#45).
+      if (def.ai.movesOnlyWhenUnseen) {
+        deps.observation.watch(eid, {
+          range: config.playerViewRange,
+          height: def.body.height * CHEST_HEIGHT,
+          radius: def.body.radius,
+          top: def.body.height * (1 - CHEST_HEIGHT),
+        });
+      }
+      enter(b, 'IDLE');
+    },
+    forget(eid) {
+      brains.delete(eid);
+      deps.observation.forget(eid);
+    },
+    has: (eid) => brains.has(eid),
+    immunity(eid) {
+      const b = brains.get(eid);
+      if (!b || b.def.light.kind !== 'VULNERABLE_ONLY_IN') return undefined;
+      return b.lit >= b.def.light.threshold ? undefined : 'UNLIT';
+    },
+    attackTurnRate(eid) {
+      const b = brains.get(eid);
+      return b ? (b.def.ai.attackTurnRateDegrees * Math.PI) / 180 : undefined;
+    },
+    enemies: () => [...brains.keys()].sort((a, b) => a - b),
+    emitNoise(x, y, z, radius, source) {
+      noises.emit({ x, y, z, radius, source, tick: tickNow });
+    },
+    useSpawner(fn) {
+      spawners.push(fn);
+    },
+    watched: (p) => deps.observation.pointObserved(p, config.playerViewRange),
+    think,
+    move,
+    view(eid) {
+      const b = brains.get(eid);
+      if (!b) return undefined;
+      return {
+        enemyId: b.def.id,
+        state: b.state,
+        target: b.target,
+        awareness: Object.fromEntries(b.awareness),
+        lastKnown: b.lastKnown,
+        goal: b.goal,
+        path: [...b.path],
+        lit: b.lit,
+        watched: b.watched,
+        disguised:
+          b.def.disguise !== undefined &&
+          !b.attacking &&
+          !deps.statuses.any(b.eid, b.def.disguise.droppedBy),
+      };
+    },
+    grid,
+    counters,
+  };
+}

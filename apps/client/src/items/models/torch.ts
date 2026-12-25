@@ -1,7 +1,7 @@
 import { AdditiveBlending, Color, Group, Mesh, PointLight, ShaderMaterial, Vector3 } from 'three';
 import { paint, sweep } from '../kit/geometry';
 import { fbm3, noise3 } from '../kit/noise';
-import { defineItemModel, surfaceRefs } from '../model';
+import { defineItemModel, surfaceRefs, type ItemModelKit } from '../model';
 
 /**
  * A lit torch: a bark-covered handle (Poly Haven "Bark Brown 02") with pitch-soaked cloth wound
@@ -52,7 +52,7 @@ function flameMaterial(core: number, edge: number, strength: number): ShaderMate
   });
 }
 
-function flame(height: number, radius: number, lean: number, seed: number) {
+function flame(kit: ItemModelKit, height: number, radius: number, lean: number, seed: number) {
   return sweep({
     path: (t) =>
       new Vector3(
@@ -64,8 +64,8 @@ function flame(height: number, radius: number, lean: number, seed: number) {
       const body = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.55)), 1.3);
       return radius * body * (1 + 0.12 * noise3(a * 1.5, t * 4, seed, 2));
     },
-    lengthSegments: 48,
-    radialSegments: 32,
+    lengthSegments: kit.segments(48, 6),
+    radialSegments: kit.segments(32, 8),
     vScale: height,
   });
 }
@@ -84,8 +84,8 @@ export default defineItemModel({
           (0.0145 + 0.002 * (1 - t)) * Math.sqrt(end) * (1 + 0.05 * noise3(a * 2, t * 20, 0, 3))
         );
       },
-      lengthSegments: 120,
-      radialSegments: 32,
+      lengthSegments: kit.segments(120, 10),
+      radialSegments: kit.segments(32, 8),
       uRepeat: 1,
       vScale: 0.2,
     });
@@ -109,8 +109,8 @@ export default defineItemModel({
           (0.016 + 0.012 * bulge + 0.0028 * wrap + 0.001 * fbm3(a * 3, t * 30, 0, 3, 9)) * close
         );
       },
-      lengthSegments: 160,
-      radialSegments: 64,
+      lengthSegments: kit.segments(160, 12),
+      radialSegments: kit.segments(64, 10),
       uRepeat: 2,
       vScale: 0.06,
     });
@@ -123,8 +123,14 @@ export default defineItemModel({
     root.add(new Mesh(head, cloth));
 
     const base = HEAD * 0.92;
-    const outer = new Mesh(flame(0.16, 0.034, 0.012, 1), flameMaterial(0xffb347, 0xff6a24, 2.2));
-    const inner = new Mesh(flame(0.09, 0.02, 0.006, 2), flameMaterial(0xfff0c0, 0xffc45c, 3.2));
+    const outer = new Mesh(
+      flame(kit, 0.16, 0.034, 0.012, 1),
+      flameMaterial(0xffb347, 0xff6a24, 2.2),
+    );
+    const inner = new Mesh(
+      flame(kit, 0.09, 0.02, 0.006, 2),
+      flameMaterial(0xfff0c0, 0xffc45c, 3.2),
+    );
     for (const m of [outer, inner]) {
       m.position.y = base;
       m.castShadow = false;

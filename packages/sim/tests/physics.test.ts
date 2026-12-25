@@ -194,8 +194,11 @@ describe('sim physics integration', () => {
     expect(sim.systemNames).toEqual([
       'phase-clock',
       'input',
+      'observation', // #45: who looks at what, before the AI reads it
+      'enemy-ai', // #44: before combat control, which acts on its buttons
       'combat-control',
       'player-movement',
+      'enemy-movement', // #44: after combat control's movement modifiers
       'character-motor',
       'physics-step',
       'combat-hits',

@@ -197,6 +197,24 @@
   }
 }
 
+/*
+ * With the touch controls up (#254): top left, under the game code when there is one
+ * (`--hud-code-height`, set by the HUD), and narrow enough to stay clear of the phase and the
+ * Inventory and Menu buttons at the top right. At the bottom left the bar ran under the stick
+ * and, in portrait, behind the player's legs. The award note drops below the bar instead.
+ */
+.xp[data-touch='true'] {
+  top: calc(max(var(--space-5), env(safe-area-inset-top)) + var(--hud-code-height, 0px));
+  bottom: auto;
+  left: max(var(--space-5), env(safe-area-inset-left));
+  width: min(200px, calc(100vw - 230px));
+}
+
+.xp[data-touch='true'] .gain {
+  top: calc(100% + var(--space-2));
+  bottom: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fill {
     transition: none;

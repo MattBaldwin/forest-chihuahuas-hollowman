@@ -22,7 +22,12 @@ import {
   benchModeFromSearch,
   standInsFromSearch,
 } from '../src/engine/perf/bench';
-import { GpuMemoryTracker, bytesPerTexel, mipChainBytes } from '../src/engine/perf/gpu-memory';
+import {
+  GpuMemoryTracker,
+  bytesPerTexel,
+  mipChainBytes,
+  storageBytes,
+} from '../src/engine/perf/gpu-memory';
 import { NetMeter, SAMPLE_EVERY, netMeter } from '../src/engine/perf/net-meter';
 import { PerfMonitor } from '../src/engine/perf/perf-monitor';
 import { simTimings } from '../src/engine/perf/sim-timings';
@@ -309,6 +314,35 @@ describe('GPU memory tracker', () => {
     expect(mipChainBytes(4, 4, 1, 3, 4)).toBe((16 + 4 + 1) * 4);
     expect(bytesPerTexel(0x881a)).toBe(8); // RGBA16F
     expect(bytesPerTexel(0x12345)).toBe(4);
+  });
+
+  it('sizes compressed formats by their blocks', () => {
+    // 256 x 256, one level: BC7, ASTC 4x4 and ETC2 RGBA8 take 1 byte a texel; BC1 and ETC2 RGB8 half.
+    for (const format of [0x8e8c, 0x8e8d, 0x93b0, 0x93d0, 0x9278, 0x9279, 0x83f3])
+      expect(storageBytes(format, 256, 256, 1, 1)).toBe(65536);
+    for (const format of [0x83f0, 0x8c4c, 0x9274, 0x9275])
+      expect(storageBytes(format, 256, 256, 1, 1)).toBe(32768);
+    // ASTC 8x8 and 12x12 (the last footprint): 16 bytes a block, and part blocks round up.
+    expect(storageBytes(0x93b7, 256, 256, 1, 1)).toBe(32 * 32 * 16);
+    expect(storageBytes(0x93dd, 256, 256, 1, 1)).toBe(22 * 22 * 16);
+    // Full BC7 chain of an 8 x 8 texture: 4 blocks, then one block each for 4, 2 and 1 texels.
+    expect(storageBytes(0x8e8c, 8, 8, 1, 4)).toBe((4 + 1 + 1 + 1) * 16);
+    // Uncompressed formats are sized by the texel, as before.
+    expect(storageBytes(0x8058, 8, 8, 1, 2)).toBe(80 * 4);
+  });
+
+  it('counts a compressed texture allocated with texStorage at its real size', () => {
+    const gl = fakeGl();
+    const tracker = new GpuMemoryTracker(gl as unknown as WebGL2RenderingContext);
+    const g = gl as unknown as WebGL2RenderingContext;
+    g.activeTexture(0x84c0);
+    g.bindTexture(0x0de1, {} as WebGLTexture);
+    g.texStorage2D(0x0de1, 1, 0x8e8c, 1024, 1024);
+    expect(tracker.snapshot().textureBytes).toBe(1024 * 1024);
+    g.bindTexture(0x8c1a, {} as WebGLTexture);
+    g.texStorage3D(0x8c1a, 1, 0x8e8c, 256, 256, 3); // a 2D array keeps its three layers
+    expect(tracker.snapshot().textureBytes).toBe(1024 * 1024 + 3 * 65536);
+    tracker.dispose();
   });
 
   it('counts textures, cube maps and render buffers, and forgets deleted ones', () => {

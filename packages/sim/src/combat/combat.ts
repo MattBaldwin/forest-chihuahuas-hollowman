@@ -25,6 +25,8 @@ export function msToTicks(ms: number): number {
 /** An attack as it will play out: the moveset's numbers resolved against the wielder's stats. */
 export interface ResolvedAttack {
   readonly kind: AttackKind;
+  /** Which move it is, for animation: `<moveset id>:<kind>` (e.g. `moveset.unarmed:LIGHT`). */
+  readonly move: string;
   /** Phase lengths in ticks (`active` is at least 1). */
   readonly windup: number;
   readonly active: number;
@@ -61,7 +63,7 @@ export interface CombatMotion {
   /** Dodge direction (unit, world space). */
   dirX: number;
   dirZ: number;
-  /** Facing the strike sweeps around: follows the look during wind-up, fixed once it lands. */
+  /** Facing the strike sweeps around: follows the body during wind-up, fixed once it lands. */
   attackYaw: number;
   buffered: BufferedAction | null;
   /** Ticks the buffered press stays valid. */
@@ -168,7 +170,13 @@ export interface CombatInput {
   /** Movement axes relative to `yaw` (a dodge goes this way). */
   moveX: number;
   moveY: number;
+  /** The look (aim) yaw. */
   yaw: number;
+  /**
+   * The body's facing (`Transform.yaw`), when it differs from the look: a strike sweeps around
+   * it, so it never lands sideways (ADR 0053). Defaults to `yaw`.
+   */
+  facing?: number;
   grounded: boolean;
 }
 
@@ -269,7 +277,7 @@ export function stepCombat(
           c.action = want === 'LIGHT' ? 'LIGHT_ATTACK' : 'HEAVY_ATTACK';
           c.elapsed = 0;
           c.attack = attack;
-          c.attackYaw = input.yaw;
+          c.attackYaw = input.facing ?? input.yaw;
           started = want;
         }
       }
@@ -294,9 +302,9 @@ export function stepCombat(
       (pressed & INPUT_BUTTON.BLOCK) !== 0 && c.sinceBlockRelease >= msToTicks(config.parryRearmMs);
   }
 
-  // The strike follows the look until its first active tick, then stays put.
+  // The strike follows the body (turning to the aim) until its first active tick, then stays put.
   if (isAttack(c.action) && c.elapsed <= (c.attack as ResolvedAttack).windup) {
-    c.attackYaw = input.yaw;
+    c.attackYaw = input.facing ?? input.yaw;
   }
   return { started };
 }

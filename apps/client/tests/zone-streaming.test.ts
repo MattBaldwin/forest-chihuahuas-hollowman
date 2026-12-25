@@ -269,6 +269,9 @@ function fakeTerrain(): TerrainView {
     collidables: [],
     queries: null as never,
     heightAt: () => 0,
+    surfaceAt: () => 0,
+    update: () => {},
+    useBark: () => {},
     dispose: () => {},
   };
 }

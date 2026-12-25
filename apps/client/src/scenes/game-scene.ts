@@ -3,6 +3,7 @@ import {
   DEFAULT_APPEARANCE,
   type EntityId,
   INPUT_BUTTON,
+  MAX_PITCH,
   type Phase,
   SERVER_TICK_HZ,
   TICK_MS,
@@ -13,6 +14,7 @@ import {
   Group,
   type InstancedMesh,
   type Material,
+  Matrix4,
   type Mesh,
   type Object3D,
   Raycaster,
@@ -20,11 +22,15 @@ import {
   Vector3,
 } from 'three';
 import type { GLTF } from '../assets/three-loaders';
+import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
+import { OccluderFade } from '../engine/look/occluder-fade';
+import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
+import { WildChihuahuaView } from '../characters/wild-chihuahua-view';
 import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
@@ -52,6 +58,8 @@ import { sceneDirector, type SceneDirector } from '../engine/perf/scene-director
 import { isSoftwareRenderer, programCount, warmShaders } from '../engine/shader-warmup';
 import { TickClock } from '../engine/tick-clock';
 import { PlayerInput } from '../input/player-input';
+import { inputModeStore } from '../input/touch/input-mode';
+import { touchSettingsStore } from '../input/touch/touch-settings';
 import { activeGame, closeGame, openGame } from '../net/active-game';
 import { parseGameLaunch, playerProfile } from '../net/create-transport';
 import type { GameSession } from '../net/game-session';
@@ -63,18 +71,32 @@ import { loadClientWorld, loadTexturePixels, type LoadedWorld } from '../world-w
 import { rapierModule } from '../physics/rapier-wasm';
 import { SINGLE_PLAYER_SEED } from '../net/single-player-seed';
 import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './flora/textures';
-import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
+import {
+  combatFeedbackFor,
+  ContainerType,
+  GroundCoverType,
+  LandmarkType,
+  LightType,
+  PoiPartType,
+  TreeSpeciesType,
+} from '@fch/content';
 import { gameContent } from '../content';
+import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
-import { GAME_SCENE_ASSETS, LANTERN } from './game-assets';
+import { CampStashView } from './camp/camp-stash-view';
+import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
+import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
+
+/** A player light's height when the roster has not said which light they carry yet, metres. */
+const FALLBACK_LIGHT_HEIGHT = 1.3;
 
 export { GAME_SCENE_ASSETS };
 
@@ -121,6 +143,8 @@ export function createGameScene({
   const scene = new Scene();
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
   const views = new EntityDrawer<PlayerView>();
+  // Wild chihuahuas (#64), drawn as the look-dev stand-in until they have models.
+  const wilds = new EntityDrawer<WildChihuahuaView>();
   // Camera collision queries the local predictor's Rapier world (the authority's colliders).
   const cameraCollider = new PhysicsCameraCollider();
   camera.setCollider(cameraCollider);
@@ -132,6 +156,8 @@ export function createGameScene({
     side: 1,
   };
   let world: TerrainView | null = null;
+  /** The follow camera's own collision world (#277): no tree trunks. Built while loading. */
+  let cameraWorld: CameraWorld | null = null;
   let vegetation: VegetationView | null = null;
   // Each nearby ring's bundle, terrain chunks and sites, streamed by distance (#31).
   let scenery: ZoneScenery | null = null;
@@ -144,6 +170,8 @@ export function createGameScene({
   let stopResize = () => {};
   let stopRestore = () => {};
   let rigs: LoadedPlayerRigs | null = null;
+  /** The shared camp stash's crate (#38), placed from the authority's stash events. */
+  let stash: CampStashView | null = null;
   // True from the moment the load asks for the lantern and rigs, so `unload` releases only what
   // this scene acquired (a failed load unloads itself).
   let holdsAssets = false;
@@ -170,6 +198,10 @@ export function createGameScene({
     await gpu?.live();
   };
   let atmosphere: Atmosphere | null = null;
+  // Scenery between the camera and the local player is cut away so they always show (#254).
+  const occluders = new OccluderFade();
+  /** The camera's look direction for the fade's crosshair window, reused every frame. */
+  const lookScratch = new Vector3();
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
   let lighting: SceneLighting | null = null;
   let campfire: CampfireView | null = null;
@@ -219,6 +251,26 @@ export function createGameScene({
   let time = 0;
   const aim = new Vector3();
   const aimPoint = new Vector3();
+  // The point the crosshair is on (#273), where the local beam and the aim sent to the authority
+  // are pointed; and how far the sent pitch is from the look pitch to reach it (0 on a landscape
+  // screen, where the aim is the look as before).
+  const crosshairDir = new Vector3();
+  const crosshairAt = new Vector3();
+  let aimPitchOffset = 0;
+  // The height the authority casts the local player's light from (the light's content
+  // definition, by the id the roster gives), cached by id.
+  let lightHeightFor: { sourceId: string; height: number } | null = null;
+  const localLightHeight = (): number => {
+    const id = session?.welcome?.entityId;
+    const sourceId =
+      id === undefined ? undefined : session?.mirror.get(id)?.player?.light?.sourceId;
+    if (!sourceId) return FALLBACK_LIGHT_HEIGHT;
+    if (lightHeightFor?.sourceId !== sourceId) {
+      const height = gameContent().get(LightType, sourceId)?.height ?? FALLBACK_LIGHT_HEIGHT;
+      lightHeightFor = { sourceId, height };
+    }
+    return lightHeightFor.height;
+  };
   // The benchmark's camera and extra load (#156); null in normal play.
   let director: SceneDirector | null = null;
   // Native resolution, dropping only while frames miss the budget. `?dynres=0` pins it at native,
@@ -234,11 +286,12 @@ export function createGameScene({
   // A soft shadow under every figure's feet, in any light (#198): one pooled draw.
   let shadows: ContactShadows | null = null;
   const footprint: Footprint = { x: 0, z: 0, ground: 0, radius: 0, height: 0 };
-  // The terrain under a point, so drawn feet meet the ground (#198). NaN before the world loads.
-  const groundAt = (x: number, z: number): number => (world ? world.heightAt(x, z) : Number.NaN);
+  // The drawn terrain under a point, so drawn feet meet it (#198). NaN before the world loads.
+  const groundAt = (x: number, z: number): number => (world ? world.surfaceAt(x, z) : Number.NaN);
 
   function syncViews({ added, removed }: MirrorChanges) {
     gathering?.sync({ added, removed });
+    for (const id of removed) wilds.remove(id)?.dispose();
     for (const id of removed) {
       const view = views.remove(id);
       if (!view) continue;
@@ -252,7 +305,15 @@ export function createGameScene({
     if (!rigs) return;
     for (const id of added) {
       const entity = session?.mirror.get(id);
-      if (!entity || views.has(id)) continue;
+      if (!entity || views.has(id) || wilds.has(id)) continue;
+      if (entity.kind === 'CHIHUAHUA') {
+        const wild = new WildChihuahuaView();
+        castPointShadows(wild.root);
+        atmosphere?.applyTo(wild.root);
+        scene.add(wild.root);
+        wilds.add(id, wild);
+        continue;
+      }
       // Players, and any other fighter (drawn as a stand-in until creatures have models, #44).
       const isPlayer = entity.kind === 'PLAYER';
       if (!isPlayer && !entity.combat) continue;
@@ -305,7 +366,7 @@ export function createGameScene({
       session.onChange(syncViews);
       session.onDisconnect((error) => leaveGame(error.playerMessage));
       // Predict the local player with the sim's own movement code (same collision world).
-      const { Predictor, initSim } = await import('@fch/sim');
+      const { Predictor, PhysicsWorld, initSim } = await import('@fch/sim');
       await initSim({ wasm: rapierModule() });
       gameLoadMark('sim-ready');
       // The world comes from the seed in WELCOME: the same one the authority collides with. The
@@ -321,10 +382,12 @@ export function createGameScene({
       provideTexturePixels(textures);
       gameLoadMark('worldgen');
       const staticWorld = worldColliders(worldData);
+      // The camera collides with its own world, built here behind the loading screen: the same
+      // static data without the tree trunks, which it passes through (#277, ADR 0060).
+      cameraWorld = new CameraWorld(PhysicsWorld, staticWorld);
+      cameraCollider.attach(cameraWorld);
       session.enablePrediction((spawn) => {
         const predictor = new Predictor({ staticWorld }, spawn);
-        const physics = predictor.physics;
-        cameraCollider.attach(physics);
         return {
           predict: (cmd) => predictor.predict(cmd),
           reconcile: (server, ack, pending, exact) =>
@@ -335,21 +398,22 @@ export function createGameScene({
           get synced() {
             return predictor.synced;
           },
-          dispose: () => {
-            cameraCollider.detach(physics);
-            predictor.dispose();
-          },
+          dispose: () => predictor.dispose(),
         };
       });
       if (DEBUG_HANDLES)
         Object.assign(window, {
           __FCH_SESSION__: session,
-          // Every drawn player's movement mode and how far its lowest sole is off the ground (#198).
+          // Every drawn player's movement mode, how far its lowest sole is off the ground (#198),
+          // and whether its gait has a foot planted (#253: false in a run's flight), all as drawn
+          // last frame. The mode is the drawn one: a snapshot that arrived since then is not on
+          // screen yet (a figure still drawn mid-fall must not count as walking).
           __FCH_FIGURES__: () =>
             [...held].map(([view, h]) => ({
               local: h.id === session?.welcome?.entityId,
-              mode: session?.mirror.get(h.id)?.player?.movement ?? null,
+              mode: view.character?.mode ?? null,
               clearance: view.character?.groundClearance() ?? null,
+              planted: view.character?.planted ?? null,
             })),
           // The contact-shadow pool: blobs drawn last frame (#198).
           __FCH_CONTACT_SHADOWS__: () => shadows,
@@ -389,10 +453,17 @@ export function createGameScene({
         await restoring;
         rebakeIfLost();
       }
+      // Vegetation is also cut close to the camera, so a conifer behind the player does not
+      // black out the view ahead (#277).
+      occluders.applyTo(vegetation.root, { near: true });
       scene.add(vegetation.root);
       await step();
       // Terrain chunks, sites and zone bundles stream with the camera's distance from the camp
       // (#31); nothing is shown until the camera is placed below.
+      // Parts that are lootable containers are drawn (open or closed) by the gathering layer (#37).
+      const containers = containerSites(worldData.pois, content);
+      const containerParts = new Set(content.all(ContainerType).flatMap((d) => d.parts));
+      const scenicParts = content.all(PoiPartType).filter((p) => !containerParts.has(p.id));
       scenery = createZoneScenery({
         zones: zoneDefs,
         viewDistance: quality.drawDistance,
@@ -401,17 +472,22 @@ export function createGameScene({
         sites: {
           pois: worldData.pois,
           landmarks: worldData.landmarks,
-          parts: content.all(PoiPartType),
+          parts: scenicParts,
           landmarkDefs: content.all(LandmarkType),
           material: vegetation.materials.stone,
         },
         parent: scene,
-        prepare: (root) => atmosphere?.applyTo(root),
+        prepare: (root) => {
+          atmosphere?.applyTo(root);
+          occluders.applyTo(root);
+        },
       });
       gathering = createGatheringLayer({
         nodes: worldData.resourceNodes,
+        containers,
         content,
         materials: vegetation.materials,
+        assets,
         session,
         shadows: quality.shadows,
       });
@@ -458,6 +534,8 @@ export function createGameScene({
       const groundY = terrain.heightAt(0, 0);
       const campfireMaps = await acquireCampfireMaps(assets);
       campfireMapsHeld = true;
+      // The deadfall shares the campfire's scanned bark (#247), before the shader warm-up.
+      terrain.useBark(campfireMaps.bark);
       campfire = new CampfireView('camp-fire', campfireMaps, gpuPath ? 'FULL' : 'LITE');
       campfire.root.position.set(0, groundY, 0);
       scene.add(campfire.root);
@@ -467,8 +545,9 @@ export function createGameScene({
       await step();
 
       holdsAssets = true;
-      const [lantern, loadedRigs] = await Promise.all([
+      const [lantern, crate, loadedRigs] = await Promise.all([
         assets.acquire<GLTF>(LANTERN),
+        assets.acquire<GLTF>(CAMP_STASH),
         loadPlayerRigs(assets, { lowDetail: quality.level === 'LOW' }),
       ]);
       rigs = loadedRigs;
@@ -476,10 +555,15 @@ export function createGameScene({
 
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
+      occluders.applyTo(lantern.scene);
       scene.add(lantern.scene);
       // The lantern's light hangs from the post's arm (offset in the model's own units).
       lantern.scene.updateMatrixWorld(true);
       lighting.attach(lantern.scene, 'LANTERN', { offset: { x: 0, y: 2.2 / 0.12, z: 0.6 / 0.12 } });
+      stash = new CampStashView(crate.scene, (x, z) => terrain.heightAt(x, z));
+      occluders.applyTo(crate.scene);
+      scene.add(crate.scene);
+      stash.update(gameStore.getState().stash);
 
       // Before the warm-up, so its one program compiles behind the loading screen.
       shadows = new ContactShadows();
@@ -487,6 +571,8 @@ export function createGameScene({
       gores = new GoreLookup(gameContent());
       const look0 = atmosphere;
       combat = new CombatPresenter({
+        // Unlit effects that must show a palette colour, through the post stack (#251).
+        screenColor: (hex) => sceneColorForScreen(hex, look0.look.post),
         fighter: (id) => fighters.get(id) ?? null,
         localId: () => session?.welcome?.entityId,
         groundAt,
@@ -500,6 +586,7 @@ export function createGameScene({
         },
         applyLook: (root) => look0.applyTo(root),
         overlayParent: renderer.domElement.parentElement,
+        feedback: combatFeedbackFor(gameContent()),
       });
       scene.add(combat.root);
       const presenter = combat;
@@ -516,6 +603,7 @@ export function createGameScene({
       // first frame does not reallocate the targets (#161).
       stopResize = renderer.onResize((w, h) => {
         camera.setAspect(w / h);
+        combat?.setViewport(h);
         atmosphere?.setSize(w, h);
       });
 
@@ -586,7 +674,12 @@ export function createGameScene({
             // so the warm-up is raced against the context not coming back (#177).
             const guard = gpu;
             const warming = warmShaders(renderer.three, scene, camera.camera, {
-              extras: [...standIns.map((v) => v.root), ...(fxWarm?.objects ?? [])],
+              extras: [
+                ...standIns.map((v) => v.root),
+                ...(fxWarm?.objects ?? []),
+                // Items that land later (drops, finds): their program now, not mid-play (#37).
+                ...(gathering ? [gathering.items.warmUpObject()] : []),
+              ],
               // Not after the load gave up: the scene is unloaded by then.
               renderFrame: () => {
                 if (!guard?.failed) look.render(0);
@@ -616,6 +709,35 @@ export function createGameScene({
             treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
             opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
+            // Where a fighter's hips are on the screen (CSS px), for reviewing touch captures.
+            onScreen: (id: EntityId) => {
+              const hips = views.get(id)?.character?.body.getObjectByName('Hips');
+              if (!hips) return null;
+              const p = hips.getWorldPosition(new Vector3()).project(camera.camera);
+              const { width, height } = renderer.size;
+              return p.z > 1 ? null : [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+            },
+            // Where a combat particle pool's live particles are on the screen (CSS px), for
+            // reviewing whether an effect is in frame (#251): null for one behind the camera.
+            particles: (name: string) => {
+              const mesh = combat?.root.getObjectByName(name) as InstancedMesh | undefined;
+              if (!mesh?.isInstancedMesh) return [];
+              const m = new Matrix4();
+              const p = new Vector3();
+              const { width, height } = renderer.size;
+              return Array.from({ length: mesh.count }, (_, i) => {
+                mesh.getMatrixAt(i, m);
+                p.setFromMatrixPosition(m).applyMatrix4(mesh.matrixWorld).project(camera.camera);
+                return p.z > 1 ? null : [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+              });
+            },
+            // While held, move the effects on by `seconds` (a frame strip of one blow, #251).
+            step: (seconds: number) => {
+              holdAdvance += seconds;
+            },
+            // Where the follow camera looks (#251: touch captures turn it with a look drag).
+            look: () =>
+              input ? { yaw: input.state.look.yaw, pitch: input.state.look.pitch } : null,
             // Where a fighter's body is drawn (its hips), for review captures of a fallen body.
             bodyAt: (id: EntityId) => {
               const hips = views.get(id)?.character?.body.getObjectByName('Hips');
@@ -699,6 +821,10 @@ export function createGameScene({
       const ticks = Math.min(clock.advance(dt), 5);
       for (let i = 0; i < ticks; i++) {
         const cmd = input.sample(session.mirror.tick + 1);
+        // Upright, aim at the crosshair's point rather than along the look (#273).
+        if (aimPitchOffset !== 0) {
+          cmd.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, cmd.pitch + aimPitchOffset));
+        }
         const pressed = cmd.buttons & ~prevButtons;
         if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
@@ -710,6 +836,7 @@ export function createGameScene({
 
       // The local player is drawn from prediction (immediate); everyone else is interpolated.
       const local = views.draw(session, clock.alpha, dt);
+      wilds.draw(session, clock.alpha, dt);
       let focus: { x: number; z: number } | null = local;
       if (local) {
         const { look, aiming, shoulder } = input.state;
@@ -717,9 +844,29 @@ export function createGameScene({
         cameraInput.yaw = look.yaw;
         cameraInput.pitch = look.pitch;
         cameraInput.aiming = aiming;
-        cameraInput.side = shoulder;
+        // Left-handed touch controls mirror the camera's shoulder too (#254): the player stands a
+        // little to the side away from the buttons, whichever side those are on.
+        const mirrored =
+          inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
+        cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
         camera.update(cameraInput, dt);
+        // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
+        // line meets the ground far ahead (#273). The local beam and the aim sent to the authority
+        // point at that same spot (the input sampled next frame takes this frame's offset).
+        setCrosshairNdcY(camera.crosshairNdcY);
+        camera.camera.getWorldDirection(crosshairDir);
+        crosshairPoint(
+          camera.camera.position,
+          crosshairDir,
+          local.y,
+          camera.portraitAmount,
+          crosshairAt,
+        );
+        aimPitchOffset =
+          camera.portraitAmount *
+          (pitchTo(local.x, local.y + localLightHeight(), local.z, crosshairAt) - look.pitch);
       }
+      if (!local) aimPitchOffset = 0;
       pings?.update(local);
       // After the fighters are posed: effects follow their bones. A capture's cue can hold the
       // game mid-frame (as this frame's events land): from then on no effect time passes.
@@ -745,13 +892,13 @@ export function createGameScene({
         if (!h) continue;
         const yaw = view.root.rotation.y;
         if (h.id === session.welcome?.entityId) {
-          // The local beam points at what the crosshair is on (20 m out along the view).
+          // The local beam points at what the crosshair is on (#273: 20 m out along the view on
+          // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlightOn;
-          camera.camera.getWorldDirection(aimPoint);
-          aimPoint.multiplyScalar(20).add(camera.camera.position);
+          aimPoint.copy(crosshairAt);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
-            aimFromYawPitch(yaw, input.state.look.pitch, aim);
+            aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);
         } else {
           if (DEBUG_HANDLES) h.flashlight.on = !steady;
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
@@ -768,6 +915,8 @@ export function createGameScene({
       if (shot) {
         camera.camera.position.set(shot.from[0], shot.from[1], shot.from[2]);
         camera.camera.lookAt(shot.at[0], shot.at[1], shot.at[2]);
+        // A posed shot is centred on its target: no lens shift (the rig puts it back next frame).
+        if (camera.camera.view?.enabled) camera.camera.clearViewOffset();
         if (shot.fov && camera.camera.fov !== shot.fov) {
           camera.camera.fov = shot.fov;
           camera.camera.updateProjectionMatrix();
@@ -775,14 +924,19 @@ export function createGameScene({
         focus = { x: shot.at[0], z: shot.at[2] };
       }
       const eye = camera.camera.position;
+      if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
+      else occluders.disable();
       if (shadows) {
         shadows.begin(eye);
         for (let i = 0; i < drawn.length; i++) {
           const body = drawn[i]!.character;
           if (body) shadows.add(body.footprint(footprint));
         }
+        const dogs = wilds.values();
+        for (let i = 0; i < dogs.length; i++) shadows.add(dogs[i]!.footprint(footprint, groundAt));
         shadows.end();
       }
+      world?.update(eye);
       vegetation?.update(eye);
       scenery?.update(eye);
       gathering?.update(eye, local, input.state.look.yaw);
@@ -790,12 +944,14 @@ export function createGameScene({
       if (lighting && atmosphere && fire && campfire) {
         fire.radius = atmosphere.look.fire.radius;
         const lightTime = steady ? 0 : time;
+        lighting.upright = camera.portraitAmount;
         lighting.update(atmosphere.look, lightTime, camera.camera.position);
         campfire.update(lightTime, fire.level, renderer.three.getPixelRatio());
         atmosphere.setFire(fire.position, fire.radius, fire.level);
       }
       // Last, so nothing aimed from the camera (the local beam) shakes with it.
       if (local && !shot) combat?.applyShake(camera.camera);
+      stash?.update(gameStore.getState().stash);
       if (atmosphere) {
         // A phase change from the authority eases the sky, fog, light and ambience across.
         const { phase: authoritative, phaseClock, tick } = gameStore.getState();
@@ -836,6 +992,7 @@ export function createGameScene({
       director?.unload();
       director = null;
       pings?.dispose();
+      setCrosshairNdcY(0);
       pings = null;
       stopCombatEvents();
       stopCombatEvents = () => {};
@@ -846,6 +1003,7 @@ export function createGameScene({
       closeGame();
       session = null;
       views.clear((view) => view.dispose());
+      wilds.clear((view) => view.dispose());
       for (const h of held.values()) h.flashlight.dispose();
       for (const h of heldWarm) h.dispose();
       heldWarm.length = 0;
@@ -864,15 +1022,21 @@ export function createGameScene({
       campfireMapsHeld = false;
       if (holdsAssets) {
         assets.release(LANTERN);
+        assets.release(CAMP_STASH);
         releasePlayerRigs(assets);
         holdsAssets = false;
       }
       rigs = null;
+      if (stash) scene.remove(stash.root);
+      stash = null;
       // Sites and bundles first: the terrain's dispose frees what its chunks still hold.
       scenery?.dispose();
       scenery = null;
       world?.dispose();
       world = null;
+      if (cameraWorld) cameraCollider.detach(cameraWorld);
+      cameraWorld?.dispose();
+      cameraWorld = null;
       gathering?.dispose();
       gathering = null;
       resetInteractionState();

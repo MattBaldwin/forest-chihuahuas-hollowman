@@ -178,6 +178,12 @@ describe('resolveGoreTreatment', () => {
   it('a blocked blow throws sparks and no blood; fire and light burn instead of bleeding', () => {
     forEveryCase((_rules, _reduce, e, t) => {
       if (e.kind !== 'HIT') return;
+      // A block reads even when it absorbs the whole blow (#251).
+      if (e.blocked) {
+        expect(t.sparks).toBeGreaterThan(0);
+        expect(t).toMatchObject({ spray: 0, embers: 0, sever: null, body: 'NONE' });
+        return;
+      }
       if (e.damage <= 0) {
         expect(t).toMatchObject({ spray: 0, sparks: 0, embers: 0, sever: null, body: 'NONE' });
         return;

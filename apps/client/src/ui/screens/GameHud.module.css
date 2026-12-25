@@ -1,7 +1,10 @@
-/* Aim reticle: a small dot, shown only while aiming (hold right mouse). */
+/*
+ * Aim reticle: a small dot, shown only while aiming (hold right mouse). It sits at the camera's
+ * optical centre, which an upright screen shifts a third of the way down (#273).
+ */
 .reticle {
   position: absolute;
-  top: 50%;
+  top: var(--crosshair-y, 50%);
   left: 50%;
   width: 6px;
   height: 6px;
@@ -20,7 +23,7 @@
 }
 
 /*
- * Touch (#219): no aim mode to raise it, but pings and the flashlight aim at the screen centre,
+ * Touch (#219): no aim mode to raise it, but pings and the flashlight aim at the crosshair,
  * so a dimmer dot stays up.
  */
 .reticle[data-touch='true'] {

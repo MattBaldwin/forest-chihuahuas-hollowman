@@ -7,10 +7,10 @@ import { COMBAT_CLIPS, type CombatClip } from './combat-pose';
 import type { LocomotionState } from './locomotion';
 import { groundToBody } from './body-ground';
 import { hipAtStart, retargetClip } from './retarget';
+import { buildGaitClips } from './gait';
 import { PLAYER_RIGS, type CharacterRig } from './rigs';
 import { loadSimplifier, prepareLowDetail, setLowDetail } from './low-detail';
 import { applySurfaces, prepareDetailMap } from './surfaces';
-import { applyProportions } from './proportions';
 
 export interface LoadedRig {
   /** The model to clone per character. */
@@ -18,6 +18,8 @@ export interface LoadedRig {
   clips: Record<LocomotionState, AnimationClip>;
   /** Combat clips (#40), when the rig has them. */
   combatClips?: Record<CombatClip, AnimationClip>;
+  /** The clip whose first frame the authored gaits start from (their neutral pose). */
+  neutral?: AnimationClip;
 }
 
 /** The detail maps a rig's surfaces use (each once). */
@@ -39,7 +41,7 @@ export function rigAssets(rig: CharacterRig): string[] {
 const surfaced = new WeakSet<Object3D>();
 
 /** A rig's resolved clips: locomotion, and combat when the rig has it. */
-export type RigClips = Pick<LoadedRig, 'clips' | 'combatClips'>;
+export type RigClips = Pick<LoadedRig, 'clips' | 'combatClips' | 'neutral'>;
 
 /** Clips per loaded model: retargeting runs once, however many scenes load the rig. */
 const resolved = new WeakMap<Object3D, RigClips>();
@@ -48,18 +50,23 @@ const resolved = new WeakMap<Object3D, RigClips>();
 export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF): RigClips {
   const cached = resolved.get(model.scene);
   if (cached) return cached;
-  // Before anything reads the skeleton: retargeting, derived clips, clones.
-  applyProportions(model.scene, rig.proportions);
   let animations = model.animations;
+  let neutral: AnimationClip | undefined;
   if (rig.animations) {
     if (!animationSource) throw new Error(`Rig ${rig.asset} needs ${rig.animations.asset}`);
     const { hip, inPlace = [], groundedInPlace = [], rest, withHip = [] } = rig.animations;
     const restClip = animationSource.animations.find((a) => a.name === rest);
     if (!restClip) throw new Error(`${rig.animations.asset} has no rest clip "${rest}"`);
     const sourceHipRest = hipAtStart(animationSource.scene, restClip, hip);
+    const authored = new Set(rig.gaits?.map((g) => g.name));
+    for (const s of rig.stances ?? []) authored.add(s.name);
     const names = new Set(
-      [...Object.values(rig.clips), ...Object.values(rig.combatClips ?? {})].map((c) => c.clip),
+      [...Object.values(rig.clips), ...Object.values(rig.combatClips ?? {})]
+        .map((c) => c.clip)
+        .filter((name) => !authored.has(name)),
     );
+    // The gaits and the stances are authored from it, played or not.
+    if (rig.gaits?.length) names.add(rest);
     animations = [...names].map((name) => {
       const clip = animationSource.animations.find((a) => a.name === name);
       if (!clip) throw new Error(`${rig.animations!.asset} has no clip "${name}"`);
@@ -75,6 +82,20 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
       });
     });
   }
+  if (rig.gaits?.length) {
+    // Authored on this skeleton, from the pose its idle starts in (#231).
+    neutral = animations.find((a) => a.name === rig.animations?.rest);
+    animations = [
+      ...animations,
+      ...buildGaitClips(model.scene, rig.gaits, {
+        scale: rig.scale,
+        ...(neutral ? { neutral } : {}),
+        riders: rig.animations?.withHip ?? [],
+        armSpread: rig.armSpread ?? 0,
+        stances: rig.stances ?? [],
+      }),
+    ];
+  }
   const clips = resolveRigClips(rig, model.scene, animations);
   const combatClips = resolveCombatClips(rig, model.scene, animations);
   // Clips that leave the feet are fitted to the ground as they play, pose offsets included.
@@ -85,7 +106,11 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
         combatClips[clip] = groundToBody(model.scene, combatClips[clip]);
     }
   }
-  const out: RigClips = combatClips ? { clips, combatClips } : { clips };
+  const out: RigClips = {
+    clips,
+    ...(combatClips ? { combatClips } : {}),
+    ...(neutral ? { neutral } : {}),
+  };
   resolved.set(model.scene, out);
   return out;
 }

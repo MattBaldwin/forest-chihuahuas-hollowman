@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   BoxGeometry,
+  Color,
   DataTexture,
   DoubleSide,
   Group,
@@ -13,6 +14,7 @@ import {
   SRGBColorSpace,
 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_LOOK } from '../src/engine/look/look-settings';
 import { rigAssets, rigTextures } from '../src/characters/rig-loader';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import {
@@ -25,6 +27,9 @@ import {
   prepareDetailMap,
   HAIR_GGX_KEEP,
   CLOTH_LIGHT,
+  CHARACTER_LIGHT,
+  characterLight,
+  DIRECT_LIGHT_PARAMETER,
   CHARACTER_FILL,
   SHADER_HOOKS,
   type SurfaceKind,
@@ -107,9 +112,65 @@ describe('detail material shaders', () => {
     expect(CLOTH_LIGHT.wrap).toBeGreaterThan(0);
     expect(CLOTH_LIGHT.wrap).toBeLessThan(1);
     expect(CLOTH_LIGHT.hue).toBeGreaterThan(0.5);
+    // Dark cloth: capped by its own reflection, or its edges and folds turn white (#262).
+    expect(cloth.fragmentShader).toContain('min( CLOTH_SHEEN, fchTone * RECIPROCAL_PI )');
+    expect(cloth.fragmentShader).toContain('fchEdge * fchSheen *');
     const skin = standard();
     patchShader(skin, 'skin', ShaderChunk.lights_physical_pars_fragment, true);
     expect(skin.fragmentShader).not.toContain('#define FCH_CLOTH');
+  });
+
+  it('lets a near-black surface reflect less than a plain one (#262)', () => {
+    const { ShoeTrim, Shoes } = PLAYER_RIGS.MASCULINE.appearance.surfaces!;
+    expect(new DetailMaterial(ShoeTrim!).metalness).toBeGreaterThan(0.5);
+    expect(new DetailMaterial(Shoes!).metalness).toBe(0);
+  });
+
+  it('levels off a light too strong for the exposure, before shading with it (#260)', () => {
+    expect(ShaderChunk.lights_physical_pars_fragment).toContain(DIRECT_LIGHT_PARAMETER);
+    for (const kind of ['skin', 'cloth', 'hair'] as SurfaceKind[]) {
+      const shader = standard();
+      patchShader(shader, kind, ShaderChunk.lights_physical_pars_fragment, true);
+      const f = shader.fragmentShader;
+      const start = f.indexOf('void RE_Direct_Physical( const in IncidentLight fchLight,');
+      const levelled = f.indexOf('directLight = fchLevelled( fchLight )');
+      expect(start, kind).toBeGreaterThan(-1);
+      expect(levelled, kind).toBeGreaterThan(start);
+      expect(f.indexOf('irradiance = dotNL * directLight.color'), kind).toBeGreaterThan(levelled);
+    }
+    // Moonlight and firelight are untouched; the curve only ever rises, up to the ceiling.
+    expect(characterLight(1)).toBe(1);
+    expect(characterLight(CHARACTER_LIGHT.knee)).toBe(CHARACTER_LIGHT.knee);
+    let last = 0;
+    for (let x = 0.1; x < 5000; x *= 1.3) {
+      expect(characterLight(x)).toBeGreaterThanOrEqual(last);
+      last = characterLight(x);
+    }
+    expect(last).toBeLessThanOrEqual(CHARACTER_LIGHT.max);
+  });
+
+  it.each([0.6, 2, 8])('shows a body %s m from a flashlight lit, not white (#260)', (metres) => {
+    // A companion's flashlight: 2000 cd, decay 1.6, square on.
+    const raw = 2000 / metres ** 1.6;
+    const lit = (hex: string, light = characterLight(raw)) => {
+      const c = new Color(hex);
+      return ((0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * light) / Math.PI;
+    };
+    const { bloomThreshold } = DEFAULT_LOOK.post;
+    const DENIM = '#4a5260';
+    const SHIRT = '#8a4b3c';
+    const PALE_SKIN = '#f1d3c0';
+    const WHITE = '#e8e8e8';
+    // Without the ceiling even dark denim is past the bloom threshold: the artifact.
+    expect(lit(DENIM, raw)).toBeGreaterThan(bloomThreshold);
+    expect(lit(DENIM)).toBeLessThan(0.15);
+    expect(lit(PALE_SKIN)).toBeLessThan(bloomThreshold);
+    // Dark cloth stays darker than light cloth, by its real ratio.
+    expect(lit(DENIM)).toBeLessThan(lit(WHITE) / 5);
+    // Still clearly lit, as far as 8 m: that is how players spot each other.
+    expect(lit(SHIRT)).toBeGreaterThan(lit(SHIRT, 1) * 2.5);
+    // The sheen at the very edge of a garment does not outshine white cloth.
+    expect(CLOTH_LIGHT.sheen * characterLight(raw)).toBeLessThan(lit(WHITE));
   });
 
   it.each<SurfaceKind>(['skin', 'cloth', 'hair', 'hairShell', 'stubble', 'brow'])(

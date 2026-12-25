@@ -147,11 +147,12 @@ export function resolveGoreTreatment(
     return { ...NONE, blood, pool: POOL[blood], body: bodyFor(t) };
   }
 
-  if (event.damage <= 0) return NONE;
   const severity = hitSeverity(event.damage, event.healthMax);
+  // A block always reads, even one that absorbs the whole blow (#251).
   if (event.blocked) {
     return { ...NONE, sparks: Math.max(MIN_SPARKS, Math.round(MAX_SPARKS * severity)) };
   }
+  if (event.damage <= 0) return NONE;
   if (event.damageType !== 'PHYSICAL') {
     return { ...NONE, embers: Math.max(3, Math.round(MAX_EMBERS * severity)) };
   }

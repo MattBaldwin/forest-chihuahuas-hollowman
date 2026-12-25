@@ -1,5 +1,6 @@
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
 import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
+import { watchAppearance } from '../support/appearance';
 import { acceptContentWarning } from '../support/players';
 
 /**
@@ -145,10 +146,21 @@ test('touch: gather, move and look at once, and attack (#219)', async ({ page })
   // Gather: the Use button shows beside the deadfall pile; a tap starts the channel.
   const use = page.getByTestId('touch-interact');
   await expect(use).toHaveAttribute('data-visible', 'true');
+  // Upright, its prompt sits in the sky above the horizon (#273): above the reticle, clear of the
+  // path ahead and the player, and below the pack and menu buttons.
+  const prompt = await page.getByTestId('interact-prompt').boundingBox();
+  const reticle = await page.getByTestId('reticle').boundingBox();
+  const pack = await page.getByTestId('open-inventory').boundingBox();
+  expect(prompt && reticle && pack).toBeTruthy();
+  expect(prompt!.y + prompt!.height).toBeLessThan(reticle!.y - 20);
+  // The Menu button shares the pack button's row.
+  expect(prompt!.y).toBeGreaterThan(pack!.y + pack!.height);
   const before = await gathered(page);
   const u = await centre(page, 'touch-interact');
+  // The ring can come and go while the tap itself is still being delivered (#234).
+  const ringShown = await watchAppearance(page, 'interact-progress');
   await fingers.tap(1, u.x, u.y);
-  await expect(page.getByTestId('interact-progress')).toBeVisible();
+  await ringShown();
   await expect.poll(() => gathered(page)).toBeGreaterThan(before);
   note('gathered by touch');
 

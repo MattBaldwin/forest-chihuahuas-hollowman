@@ -89,8 +89,8 @@ test('the forest keeps its textures and far trees after the WebGL context is los
   await page.getByTestId('menu-single-player').click();
   await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 60_000 });
   // Hold the lights still (#28): the campfire that lights the floor in view, whose flicker alone
-  // swings it by a third, pinned to one moment (the same after the restore), and the camp's
-  // scripted players' flashlights off, whose beams sweep the strip as they walk. Switch the local
+  // swings it by a third, pinned to one moment (the same after the restore), and any scripted
+  // players' flashlights off (none since #261 unless asked), whose beams would sweep the strip. Switch the local
   // flashlight off too (F), and let its hold pose ease out.
   await page.evaluate(() => Object.assign(window, { __FCH_STEADY_LIGHTS__: true }));
   await page.keyboard.press('KeyF');

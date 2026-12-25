@@ -4,9 +4,9 @@
  * The server (Node) and every browser must build the same terrain from the same seed. IEEE 754
  * guarantees that `+ - * /`, `Math.sqrt`, `Math.floor`, `Math.abs`, `Math.min/max` and
  * `Math.imul` give identical results everywhere, but `Math.sin`, `Math.cos`, `Math.exp`,
- * `Math.pow`, `Math.atan2` and `Math.hypot` are "implementation-approximated" by the
+ * `Math.pow`, `Math.atan`, `Math.atan2` and `Math.hypot` are "implementation-approximated" by the
  * ECMAScript spec and can differ in the last bit between engines. Worldgen uses only the exact
- * operations, plus the polynomial sine and cosine below.
+ * operations, plus the polynomial sine, cosine and arctangent below.
  */
 
 export const DET_PI = 3.141592653589793;
@@ -99,4 +99,23 @@ export function mix(a: number, b: number, t: number): number {
 /** Euclidean length with `Math.sqrt` (exact), never `Math.hypot` (approximated). */
 export function len2(x: number, z: number): number {
   return Math.sqrt(x * x + z * z);
+}
+
+/** atan(x) for |x| ≤ 0.2 as an odd polynomial (Taylor to x^25; error < 1e-19 there). */
+function atanKernel(x: number): number {
+  const x2 = x * x;
+  let s = 0;
+  for (let n = 12; n >= 0; n--) s = (n % 2 === 0 ? 1 : -1) / (2 * n + 1) + x2 * s;
+  return x * s;
+}
+
+/**
+ * Deterministic arctangent (same bits on every engine), in (−π/2, π/2). Three half-angle steps,
+ * atan(x) = 2·atan(x / (1 + √(1 + x²))), bring any argument under tan(π/16) ≈ 0.199 using only
+ * exact operations; a polynomial does the rest. For |x| < 1e150.
+ */
+export function detAtan(x: number): number {
+  let h = x;
+  for (let i = 0; i < 3; i++) h = h / (1 + Math.sqrt(1 + h * h));
+  return 8 * atanKernel(h);
 }

@@ -324,6 +324,12 @@
       "kind": "audio",
       "bytes": 33954
     },
+    "models/camp-stash": {
+      "url": "/assets/core/models/camp-stash.glb",
+      "bundle": "core",
+      "kind": "gltf",
+      "bytes": 507412
+    },
     "models/lantern": {
       "url": "/assets/core/models/lantern.glb",
       "bundle": "core",
@@ -340,13 +346,13 @@
       "url": "/assets/core/models/player-female.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 424732
+      "bytes": 427128
     },
     "models/player-male": {
       "url": "/assets/core/models/player-male.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 437108
+      "bytes": 436668
     },
     "textures/cloth-folds-detail": {
       "url": "/assets/core/textures/cloth-folds-detail.ktx2",
@@ -623,6 +629,7 @@
       "stinger/stinger-slam"
     ],
     "core": [
+      "models/camp-stash",
       "models/lantern",
       "models/player-animations",
       "models/player-female",

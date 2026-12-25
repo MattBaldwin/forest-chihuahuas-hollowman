@@ -6,67 +6,67 @@
   "icons": {
     "models/items/bone": {
       "index": 0,
-      "hash": "d5491024d34b4321"
+      "hash": "2c547c1445484d2d"
     },
     "models/items/camp-jacket": {
       "index": 1,
-      "hash": "a3dd066c871fabea"
+      "hash": "2ed8b52eae5ad5c9"
     },
     "models/items/cloth": {
       "index": 2,
-      "hash": "4d40d405a16926db"
+      "hash": "4a7cc151d337b58c"
     },
     "models/items/fiber": {
       "index": 3,
-      "hash": "7f9da30963236a38"
+      "hash": "ad4b3597f425c3b3"
     },
     "models/items/flashlight-battery": {
       "index": 4,
-      "hash": "b42e712ead368df1"
+      "hash": "68a3b49709dd08cf"
     },
     "models/items/hiking-boots": {
       "index": 5,
-      "hash": "06bea164d719baed"
+      "hash": "c738b03646312560"
     },
     "models/items/lucky-acorn": {
       "index": 6,
-      "hash": "a35779543728e78c"
+      "hash": "494dc8546c6d6dcc"
     },
     "models/items/marshmallow": {
       "index": 7,
-      "hash": "fe770720d5a0b7b9"
+      "hash": "c7ca272fab2c22b0"
     },
     "models/items/rock": {
       "index": 8,
-      "hash": "8e0fc473f40af453"
+      "hash": "75382be4fec33ff4"
     },
     "models/items/scrap-metal": {
       "index": 9,
-      "hash": "329aa10731abd861"
+      "hash": "06640763559e394e"
     },
     "models/items/splitting-maul": {
       "index": 10,
-      "hash": "77228ebd4eb9f9b3"
+      "hash": "f49b99d43a8f7391"
     },
     "models/items/stick": {
       "index": 11,
-      "hash": "96a3052a096861d3"
+      "hash": "6fa794737039ba16"
     },
     "models/items/stone": {
       "index": 12,
-      "hash": "82b442a8eab5eca4"
+      "hash": "f7c4b15c584e7edb"
     },
     "models/items/torch": {
       "index": 13,
-      "hash": "95f4ac371a927c0f"
+      "hash": "e52b14b40924a8ae"
     },
     "models/items/wood": {
       "index": 14,
-      "hash": "caf12884cd000b95"
+      "hash": "11b8657941e15bcf"
     },
     "models/items/work-gloves": {
       "index": 15,
-      "hash": "39582a75f693422e"
+      "hash": "b11d45e490c1d0f6"
     }
   }
 }

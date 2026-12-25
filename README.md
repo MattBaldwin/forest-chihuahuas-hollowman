@@ -58,16 +58,29 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 
 `pnpm dev` starts the Vite dev server at http://localhost:5173. Useful URL parameters:
 
-| Parameter                           | Effect                                                                                 |
-| ----------------------------------- | -------------------------------------------------------------------------------------- |
-| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)                     |
-| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                            |
-| `?bench=1`                          | Run the 60 s hands-free benchmark                                                      |
-| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                     |
-| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)         |
-| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`           |
-| `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds) |
-| `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)           |
+| Parameter                           | Effect                                                                                        |
+| ----------------------------------- | --------------------------------------------------------------------------------------------- |
+| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)                            |
+| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                                   |
+| `?bench=1`                          | Run the 60 s hands-free benchmark                                                             |
+| `?creatures=on`                     | Single player with creature spawning on (#46; off in every shipped game; dev, e2e, preview)   |
+| `?chihuahuas=on`                    | Single player with wild chihuahua encounters on (#64; off in every shipped game; same builds) |
+| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                            |
+| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)                |
+| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`                  |
+| `?spawn=chihuahua.<name>`           | Single player with a wild chihuahua of that type a few steps ahead, e.g. `chihuahua.standard` |
+| `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds)        |
+| `?kit=1&loot=<seed>`                | …with that loot seed, so containers hold the same finds every run (#341; same builds)         |
+| `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)                  |
+| `?start=midway`                     | Single player from a test start (`scratch`, `midway`, `endgame`; dev, e2e, preview)           |
+
+The same builds have **Single Player → Test starts** on the menu: a game from scratch, midway or
+at the endgame, built by the sim from a described state (#306; see
+[docs/process/start-scenarios.md](docs/process/start-scenarios.md)). A production build leaves it
+out, and the game server ignores any start a client sends. Its **Creatures** switch turns creature
+spawning on for that game (#46): it is off in the shipped game until the creatures have their
+models. Its **Chihuahuas** switch does the same for wild chihuahuas (#64): the first one
+turns up near camp at once, drawn as the look-dev stand-in.
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -96,7 +109,7 @@ appearance field (age band, build, height, skin tone, face, hair, facial hair, c
 colours) on a turning 3D preview, or **Randomize**. Every option works on either body.
 The look is saved in the browser (`localStorage`) and sent when you start single player or join
 a game. In a lobby, **Change character** opens the builder without leaving the game (allowed
-until the host starts). In single player the test bots wear the presets.
+until the host starts).
 
 Games are played on a world generated from the room's seed (`@fch/worldgen`): five zone rings
 around the camp clearing (Campground Edge, Whispering Pines, Drowned Hollow, The Bone Orchard,
@@ -142,7 +155,7 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | Click             | Lock the pointer for mouse look                   |
 | Mouse             | Look (sensitivity and invert-Y in Settings)       |
 | Right mouse       | Aim (hold)                                        |
-| W A S D           | Move                                              |
+| W A S D           | Move (the body turns to face where it goes)       |
 | Shift / Space / C | Sprint / Jump / Crouch                            |
 | Left mouse        | Light attack                                      |
 | R / Middle mouse  | Heavy attack                                      |
@@ -156,12 +169,19 @@ ffmpeg, which must be installed. See `tools/demo-video/README.md`.
 | G, then 1–3       | Ping (multiplayer) where the crosshair meets      |
 | Esc               | Release the pointer                               |
 
+Your character turns to run whichever way you push, at full speed, and keeps its facing when
+you stop while the camera orbits freely. While you block or wind up an attack it faces where the
+camera aims and steps sideways or back instead (ADR 0053).
+
 On a phone or tablet the game shows **touch controls** instead (#219): a floating stick under
 the left thumb (push past its rim to sprint), drag anywhere else to look, and context buttons
 around the right thumb: attack (tap for light, hold for heavy, with melee aim assist), Use,
 jump, dodge, block, crouch and flashlight. Using a mouse hides them at once. Stick size,
 opacity, look sensitivity and a left-handed mirror are in Settings → Touch controls. The full
-layout is in [`docs/controls.md`](docs/controls.md).
+layout is in [`docs/controls.md`](docs/controls.md). On a phone held upright the camera frames
+the ground ahead from a raised boom, the horizon at about the upper third and you near the centre
+above the controls, while the crosshair and your flashlight still reach about 18 m ahead; turning
+the phone eases between that and the landscape view (#254, #273, ADR 0054 and 0058).
 
 The flashlight runs on batteries: switched on, one battery lasts about 400 seconds, and an empty
 flashlight goes off until you **use** a Flashlight Battery from the pack and switch it on again.
@@ -190,11 +210,23 @@ Two settings on the main menu: **Reduce gore** (minimal blood, no dismemberment 
 everyone) and **Camera shake and hit-stop** (Full, Reduced or Off). The system's
 reduced-motion preference turns shake off and shortens hit-stop.
 
-`?spar=1` (dev and e2e builds) replaces the roaming test bots with a sparring ground: a duelist
+Single player is you alone. Scripted test bots (other players that roam the forest, wearing the
+appearance presets in turn) come only when asked: `?bots=N` (up to 9, in dev, e2e and Pages
+preview builds), and always in the benchmark (`?bench=1`: you and 9 bots, in every build, so
+its numbers stay comparable). See #261.
+
+`?spar=1` (dev and e2e builds) starts a sparring ground instead, with no roaming bots: a duelist
 ahead and to the right who attacks every few seconds (block it with **Q**), a target just
 ahead that never fights back (**R** to hit it), and a teen test player downed by an executioner.
 With the dev server running, `pnpm --filter @fch/client combat:shots` captures it into
 `docs/screenshots/combat/`. See [ADR 0041](docs/adr/0041-combat-presentation-and-gore.md).
+`SHOTS=touch` captures it as a phone player sees it: iPhone 13 landscape with the touch controls,
+from the follow camera.
+
+On a small screen, feedback is sized in screen space so it still reads on a phone. A block throws
+sparks and a short flash of light, blood droplets keep a minimum size for their blood level, and
+a faded (downed) body keeps a cold rim around its silhouette. The tuning is content
+(`combat-feedback`). See [ADR 0055](docs/adr/0055-combat-feedback-in-screen-space.md).
 
 ### Inventory and equipment
 
@@ -216,11 +248,25 @@ show as a short message.
 | Esc                         | Cancel a move or menu, then close                                                                       |
 | Tap (touch screens)         | Item sheet with its details and action buttons                                                          |
 
+### Camp stash
+
+A wooden crate stands beside the campfire: the **camp stash**, one for everyone in the game (30
+slots), and the same in single player. Look at it and press **E** (or tap **Use** or the prompt
+on a phone) to open it. The inventory screen then shows your pack and the stash side by side
+(stacked on a phone held upright). Drag stacks between them, or tap an item and choose **Store**
+or **Take**. **T** stores or takes the focused stack, and **Shift+T** moves one. Everyone sees
+every change at once. The server applies each one whole or not at all, so two players can never
+take the same stack. A full stash, a full pack or being out of reach shows as a short message.
+Walking away closes the stash view. The test launch `?kit=1&spawn=stash` starts beside it.
+See [ADR 0063](docs/adr/0063-shared-camp-stash.md).
+
 ## Running the game server
 
 `pnpm --filter @fch/server dev` starts the Colyseus server with reload on change, on port 2567 by
 default. It reads `.env` at the repo root if present. Copy `.env.example` and see it for every
-variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL` and `SHUTDOWN_TIMEOUT_MS`.
+variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT_MS` and
+`LOOT_CONTAINERS` (`on` places lootable containers in this server's games; off by default until
+their art passes review, #37).
 
 - `GET /health` returns `200` with `{ status, service, version, protocolVersion, uptimeSeconds }`.
 - Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.
@@ -287,8 +333,8 @@ With the dev server running, `pnpm --filter @fch/client phase:shots` captures ev
 Players earn XP for kills (more for tougher enemies, ×1.5 at night outside the firelight), for
 reaching a place for the first time, for recruiting chihuahuas and when the camp is upgraded. Each
 level, up to 20, adds stats automatically: max stamina every level, then damage or armour, and a
-little move speed every fifth level. The HUD shows your level and XP bar bottom left, the XP each
-award gave, and a short card on level-up. The curve and every reward are content
+little move speed every fifth level. The HUD shows your level and XP bar bottom left (top left with the
+touch controls up), the XP each award gave, and a short card on level-up. The curve and every reward are content
 (`packages/content/src/defs/progression/player.ts`, ADR 0039). With the dev server running,
 `pnpm --filter @fch/client xp:shots` captures the HUD into `docs/screenshots/xp/`.
 
@@ -372,6 +418,8 @@ by asset refs such as `models/lantern`. See [`assets-src/README.md`](assets-src/
 | ------------------------------------------- | ----------------------------------------------------------------------- |
 | `pnpm assets:fetch`                         | Downloads third-party sources listed in `assets-src/sources.json`       |
 | `pnpm assets:compose-players`               | Builds the male and female player bodies (shared hair) from the sources |
+| `pnpm assets:proportion-players`            | Rebuilds the composed bodies to adult proportions (part of the above)   |
+| `pnpm assets:prop-sources`                  | Builds camp props (the stash's crate) from their Poly Haven scans       |
 | `pnpm assets:optimize`                      | Meshopt + KTX2 compression from `assets-src/` into the client's assets  |
 | `pnpm assets:check`                         | Fails if a shipped asset is missing from [`ASSETS.md`](ASSETS.md) (CI)  |
 | `pnpm --filter @fch/client assets:manifest` | Regenerates the asset manifest after adding files                       |
@@ -488,7 +536,7 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
   `FCH_BASE_PATH` (the sub-path, default `/`), `FCH_SOURCEMAPS=false` (default on) and
   `VITE_MULTIPLAYER=off` (default on), `VITE_LOOKDEV=on` (default off outside dev) and
   `VITE_TEST_KIT=on` (lets `?kit=1` start single player with one of every item, to try the
-  inventory, and `?phase=` start it at another phase; default off). Every build also writes `404.html`, a copy of
+  inventory, `?phase=` start it at another phase, and the menu's Test starts; default off). Every build also writes `404.html`, a copy of
   `index.html`, so static hosts serve the app for deep links.
 - **Locally:** `pnpm e2e:pages` builds the preview into `apps/client/dist-pages` under
   `/fch-preview/` (or `FCH_BASE_PATH`) and runs the smoke test against `vite preview --base`:

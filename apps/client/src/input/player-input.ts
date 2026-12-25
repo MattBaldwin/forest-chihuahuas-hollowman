@@ -107,6 +107,12 @@ export class PlayerInput implements TouchSink {
   private readonly touchLookSensitivity: () => number;
   /** Latched presses not yet sent (see `LATCHED`). */
   private readonly pressed = new Set<Action>();
+  /**
+   * Key codes physically down, locked or not (#299): a key already held when the pointer lock
+   * arrives (block or a direction, held while clicking into the game) takes effect at once rather
+   * than waiting for the OS's key repeat, which can be off.
+   */
+  private readonly keysDown = new Set<string>();
   private readonly listeners: [EventTarget, string, EventListener][] = [];
   private seq = 0;
   readonly state: PlayerInputState = {
@@ -140,6 +146,7 @@ export class PlayerInput implements TouchSink {
     this.listen(doc, 'pointerlockchange', () => {
       this.state.locked = doc.pointerLockElement === target;
       if (!this.state.locked) this.releaseAll();
+      else this.holdKeysAlreadyDown();
       this.onChange(this.state);
     });
     this.listen(doc, 'mousemove', (e) => {
@@ -152,7 +159,10 @@ export class PlayerInput implements TouchSink {
     this.listen(target, 'contextmenu', (e) => e.preventDefault());
     this.listen(doc, 'keydown', (e) => this.handleKey((e as KeyboardEvent).code, true, e));
     this.listen(doc, 'keyup', (e) => this.handleKey((e as KeyboardEvent).code, false, e));
-    this.listen(doc.defaultView ?? doc, 'blur', () => this.releaseAll());
+    this.listen(doc.defaultView ?? doc, 'blur', () => {
+      this.keysDown.clear();
+      this.releaseAll();
+    });
   }
 
   private listen(t: EventTarget, type: string, fn: EventListener): void {
@@ -179,6 +189,8 @@ export class PlayerInput implements TouchSink {
   }
 
   handleKey(code: string, down: boolean, event?: Event): void {
+    if (down) this.keysDown.add(code);
+    else this.keysDown.delete(code);
     const action = ACTION_BY_CODE.get(code);
     if (!action || !this.state.locked) return;
     event?.preventDefault();
@@ -227,6 +239,19 @@ export class PlayerInput implements TouchSink {
     if (down && !this.held.has(action) && LATCHED.has(action)) this.pressed.add(action);
     if (down) this.held.add(action);
     else this.held.delete(action);
+  }
+
+  /**
+   * The lock just arrived: hold the actions of keys already down. Only held actions (movement,
+   * sprint, crouch, block, jump): a press made before the lock (attack, interact, the flashlight,
+   * the shoulder swap) was not meant for the game and does not fire late.
+   */
+  private holdKeysAlreadyDown(): void {
+    for (const code of this.keysDown) {
+      const action = ACTION_BY_CODE.get(code);
+      if (!action || LATCHED.has(action) || action === 'shoulderSwap') continue;
+      this.held.add(action);
+    }
   }
 
   private releaseAll(): void {

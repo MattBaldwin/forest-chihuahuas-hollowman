@@ -7,7 +7,7 @@
  * room should add 4 per player (bible: max 4 per party) so the gate covers them.
  */
 import { MAX_PLAYERS, SERVER_TICK_HZ } from '@fch/protocol';
-import { loadGameContent, worldContent } from '@fch/content';
+import { SessionPresetType, loadGameContent, sessionPresetFor, worldContent } from '@fch/content';
 import { TickProfiler, createSim, initSim } from '@fch/sim';
 import { generateWorld } from '@fch/worldgen';
 import { botInput } from '../../../apps/client/src/scenes/test-bots';
@@ -17,6 +17,8 @@ export interface SimBenchResult {
   players: number;
   /** Chihuahua entities in the room (0 until the sim has them). */
   chihuahuas: number;
+  /** Creatures in the room when measuring ended (#46: 0 unless spawning is switched on). */
+  enemies: number;
   warmupTicks: number;
   ticks: number;
   tickMs: { mean: number; p50: number; p95: number; max: number };
@@ -27,16 +29,41 @@ export interface SimBenchResult {
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 export async function runSimBench(
-  opts: { warmup?: number; ticks?: number } = {},
+  opts: {
+    warmup?: number;
+    ticks?: number;
+    /**
+     * Switch creature spawning on (#46), as test builds do, and start at night, when they come
+     * nearest the camp. Warm-up then runs past the preset's quiet start, so they are out.
+     */
+    creatures?: boolean;
+    /**
+     * Switch wild chihuahua encounters on (#64), as test builds do: in a game started under way,
+     * every player meets one at once.
+     */
+    chihuahuas?: boolean;
+  } = {},
 ): Promise<SimBenchResult> {
-  const warmupTicks = opts.warmup ?? 200;
+  const content = loadGameContent();
+  const grace = sessionPresetFor(content.all(SessionPresetType), 'MULTIPLAYER', 'STANDARD')
+    .enemySpawns.graceSeconds;
+  const warmupTicks =
+    opts.warmup ?? (opts.creatures ? Math.ceil((grace + 20) * SERVER_TICK_HZ) : 200);
   const ticks = opts.ticks ?? SERVER_TICK_HZ * 60;
   await initSim();
   const t0 = performance.now();
-  const world = generateWorld({ seed: SINGLE_PLAYER_SEED, ...worldContent(loadGameContent()) });
+  const world = generateWorld({ seed: SINGLE_PLAYER_SEED, ...worldContent(content) });
   const worldgenMs = performance.now() - t0;
   const profiler = new TickProfiler(() => performance.now(), ticks);
-  const sim = createSim({ seed: SINGLE_PLAYER_SEED, mode: 'MULTIPLAYER', world, profiler });
+  const sim = createSim({
+    seed: SINGLE_PLAYER_SEED,
+    mode: 'MULTIPLAYER',
+    world,
+    content,
+    profiler,
+    ...(opts.creatures ? { enemySpawns: true, start: { phase: 'NIGHT' as const } } : {}),
+    ...(opts.chihuahuas ? { chihuahuaEncounters: true } : {}),
+  });
   const players = MAX_PLAYERS;
   for (let p = 0; p < players; p++) sim.addPlayer(`p${p}`, { displayName: `P${p}` });
   const run = (n: number) => {
@@ -52,10 +79,16 @@ export async function runSimBench(
   // Measure each tick (raw values too, for the percentiles).
   run(ticks);
   const s = profiler.summary();
+  // The AI drives wild chihuahuas too: count them apart.
+  const chihuahuas = Object.keys(sim.snapshot().entities).filter(
+    (eid) => sim.wildChihuahua(Number(eid)) !== undefined,
+  ).length;
+  const enemies = sim.aiCost().enemies - chihuahuas;
   sim.dispose();
   return {
     players,
-    chihuahuas: 0,
+    chihuahuas,
+    enemies,
     warmupTicks,
     ticks: s.ticks,
     tickMs: { mean: r3(s.mean), p50: r3(s.p50), p95: r3(s.p95), max: r3(s.max) },

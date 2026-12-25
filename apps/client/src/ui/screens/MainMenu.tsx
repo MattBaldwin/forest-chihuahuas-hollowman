@@ -6,12 +6,14 @@ import {
 } from '@fch/protocol';
 import { useState, type FormEvent } from 'react';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
+import { TEST_KIT } from '../../net/starter-kit';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { presetOptions, profileParams } from './profile';
 import { SettingsPanel } from './settings/SettingsPanel';
+import { TestStartsMenu } from './TestStarts';
 
-type Panel = 'NONE' | 'JOIN' | 'SETTINGS';
+type Panel = 'NONE' | 'JOIN' | 'SETTINGS' | 'TEST_STARTS';
 
 export function MainMenu() {
   const goTo = useApp((s) => s.goTo);
@@ -35,120 +37,133 @@ export function MainMenu() {
 
   return (
     <div className={styles.root} data-testid="main-menu">
-      <header className={styles.header}>
-        <p className={styles.kicker}>Forest Chihuahuas</p>
-        <h1 className={styles.title}>Hollowman</h1>
-      </header>
-      {notice && (
-        <div className={styles.notice} role="alert" data-testid="menu-notice">
-          <span>{notice}</span>
-          <button className="btn" onClick={() => setNotice(null)} aria-label="Dismiss">
-            OK
-          </button>
-        </div>
-      )}
-      {showSoftwareNotice && (
-        <div className={styles.softwareNotice} role="status" data-testid="software-notice">
-          <p className={styles.softwareText}>
-            No GPU acceleration on this device, so graphics start on Low.{' '}
+      <div className={styles.content}>
+        <header className={styles.header}>
+          <p className={styles.kicker}>Forest Chihuahuas</p>
+          <h1 className={styles.title}>Hollowman</h1>
+        </header>
+        {notice && (
+          <div className={styles.notice} role="alert" data-testid="menu-notice">
+            <span>{notice}</span>
+            <button className="btn" onClick={() => setNotice(null)} aria-label="Dismiss">
+              OK
+            </button>
+          </div>
+        )}
+        {showSoftwareNotice && (
+          <div className={styles.softwareNotice} role="status" data-testid="software-notice">
+            <p className={styles.softwareText}>
+              No GPU acceleration on this device, so graphics start on Low.{' '}
+              <button
+                type="button"
+                className={styles.inlineLink}
+                data-testid="software-notice-settings"
+                onClick={() => {
+                  setPanel('SETTINGS');
+                  setFocusQuality(true);
+                }}
+              >
+                Graphics settings
+              </button>
+            </p>
             <button
               type="button"
-              className={styles.inlineLink}
-              data-testid="software-notice-settings"
-              onClick={() => {
-                setPanel('SETTINGS');
-                setFocusQuality(true);
-              }}
+              className={styles.dismiss}
+              data-testid="software-notice-dismiss"
+              aria-label="Close the GPU notice"
+              onClick={() => updateSettings({ softwareNoticeDismissed: true })}
             >
-              Graphics settings
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                <path
+                  d="M4 4l8 8M12 4l-8 8"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
             </button>
-          </p>
-          <button
-            type="button"
-            className={styles.dismiss}
-            data-testid="software-notice-dismiss"
-            aria-label="Close the GPU notice"
-            onClick={() => updateSettings({ softwareNoticeDismissed: true })}
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-              <path
-                d="M4 4l8 8M12 4l-8 8"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-        </div>
-      )}
-      <nav className={styles.nav} aria-label="Main menu">
-        <label className={styles.name}>
-          <span className={styles.label}>Your name</span>
-          <input
-            className="input"
-            data-testid="display-name"
-            value={settings.displayName}
-            maxLength={MAX_DISPLAY_NAME_LENGTH}
-            placeholder="Survivor"
-            autoComplete="nickname"
-            spellCheck={false}
-            onChange={(e) => updateSettings({ displayName: e.target.value })}
-          />
-        </label>
-        <button
-          className="btn"
-          data-testid="menu-character"
-          onClick={() => goTo('BUILDER', { returnTo: 'MENU' })}
-        >
-          Character
-          {lookName && <span className={styles.subtle}> · {lookName}</span>}
-        </button>
-        <button
-          className="btn"
-          data-testid="menu-single-player"
-          onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER', ...profileParams(settings) })}
-        >
-          Single Player
-        </button>
-        <button
-          className="btn"
-          data-testid="menu-host"
-          onClick={() =>
-            online ? goTo('LOBBY', profileParams(settings)) : setNotice(MULTIPLAYER_UNAVAILABLE)
-          }
-        >
-          Host Game
-        </button>
-        <button
-          className="btn"
-          data-testid="menu-join"
-          aria-expanded={panel === 'JOIN'}
-          onClick={() =>
-            online
-              ? setPanel(panel === 'JOIN' ? 'NONE' : 'JOIN')
-              : setNotice(MULTIPLAYER_UNAVAILABLE)
-          }
-        >
-          Join Game
-        </button>
-        {panel === 'JOIN' && <JoinPanel />}
-        <button
-          className="btn"
-          data-testid="menu-settings"
-          aria-expanded={panel === 'SETTINGS'}
-          onClick={() => setPanel(panel === 'SETTINGS' ? 'NONE' : 'SETTINGS')}
-        >
-          Settings
-        </button>
-        {panel === 'SETTINGS' && (
-          <SettingsPanel focusQuality={focusQuality} onFocused={() => setFocusQuality(false)} />
+          </div>
         )}
-      </nav>
-      <p
-        className={panel === 'NONE' ? styles.warning : `${styles.warning} ${styles.warningInFlow}`}
-      >
-        STAY IN THE LIGHT.
-      </p>
+        <nav className={styles.nav} aria-label="Main menu">
+          <label className={styles.name}>
+            <span className={`${styles.label} ${styles.nameLabel}`}>Your name</span>
+            <input
+              className="input"
+              data-testid="display-name"
+              value={settings.displayName}
+              maxLength={MAX_DISPLAY_NAME_LENGTH}
+              placeholder="Survivor"
+              autoComplete="nickname"
+              spellCheck={false}
+              onChange={(e) => updateSettings({ displayName: e.target.value })}
+            />
+          </label>
+          <button
+            className="btn"
+            data-testid="menu-character"
+            onClick={() => goTo('BUILDER', { returnTo: 'MENU' })}
+          >
+            Character
+            {lookName && <span className={styles.subtle}> · {lookName}</span>}
+          </button>
+          <button
+            // Beside Test starts where they share a row (short landscape), so the menu still fits.
+            className={TEST_KIT ? `btn ${styles.pair}` : 'btn'}
+            data-testid="menu-single-player"
+            onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER', ...profileParams(settings) })}
+          >
+            Single Player
+          </button>
+          {
+            // Test-kit builds only (#306). Spelled out here, not read from `TEST_KIT`: Vite turns
+            // it into a literal `false` in a production build, so the minifier drops this branch
+            // and the panel with it (`scripts/check-bundle.mjs` checks).
+            (import.meta.env.DEV ||
+              import.meta.env.VITE_TEST_KIT === 'on' ||
+              import.meta.env.VITE_DEBUG_HANDLES === 'true') && (
+              <TestStartsMenu
+                className={styles.pair}
+                open={panel === 'TEST_STARTS'}
+                onToggle={() => setPanel(panel === 'TEST_STARTS' ? 'NONE' : 'TEST_STARTS')}
+              />
+            )
+          }
+          <button
+            className={`btn ${styles.pair}`}
+            data-testid="menu-host"
+            onClick={() =>
+              online ? goTo('LOBBY', profileParams(settings)) : setNotice(MULTIPLAYER_UNAVAILABLE)
+            }
+          >
+            Host Game
+          </button>
+          <button
+            className={`btn ${styles.pair}`}
+            data-testid="menu-join"
+            aria-expanded={panel === 'JOIN'}
+            onClick={() =>
+              online
+                ? setPanel(panel === 'JOIN' ? 'NONE' : 'JOIN')
+                : setNotice(MULTIPLAYER_UNAVAILABLE)
+            }
+          >
+            Join Game
+          </button>
+          {panel === 'JOIN' && <JoinPanel />}
+          <button
+            className="btn"
+            data-testid="menu-settings"
+            aria-expanded={panel === 'SETTINGS'}
+            onClick={() => setPanel(panel === 'SETTINGS' ? 'NONE' : 'SETTINGS')}
+          >
+            Settings
+          </button>
+          {panel === 'SETTINGS' && (
+            <SettingsPanel focusQuality={focusQuality} onFocused={() => setFocusQuality(false)} />
+          )}
+        </nav>
+      </div>
+      <p className={styles.warning}>STAY IN THE LIGHT.</p>
     </div>
   );
 }

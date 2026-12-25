@@ -50,6 +50,13 @@ export interface InteractionState {
   channel: ActiveChannel | null;
   /** Ids of resource nodes that are spent (drawn as gone; never prompted). */
   depleted: ReadonlySet<number>;
+  /** Ids of containers that have been searched (drawn open; never prompted, #37). */
+  searched: ReadonlySet<number>;
+  /**
+   * How many containers this game has (ids 0 to n − 1), as the authority's full sync says: 0 when
+   * they are off (#37), and until the sync arrives. Only those are drawn and offered.
+   */
+  containerCount: number;
   notice: Notice | null;
 }
 
@@ -57,6 +64,8 @@ export const INITIAL_INTERACTION_STATE: InteractionState = {
   prompt: null,
   channel: null,
   depleted: new Set(),
+  searched: new Set(),
+  containerCount: 0,
   notice: null,
 };
 
@@ -131,6 +140,8 @@ export function refusalText(reason: string, prompt?: PromptTarget | null): strin
       return 'Not while fighting';
     case 'INVENTORY_FULL':
       return 'Your pack is full';
+    case 'IN_USE':
+      return 'Someone is already searching it';
     case 'MOVED':
       return 'Stopped: you moved';
     case 'DAMAGED':
@@ -153,10 +164,17 @@ export function gainText(items: readonly ItemCount[], dropped: readonly ItemCoun
   return got.length ? got.join(' · ') : 'Found nothing';
 }
 
+/** "2 Marshmallow, Hiking Boots". */
+export function foundText(items: readonly ItemCount[]): string {
+  return items
+    .map((i) => (i.count > 1 ? `${i.count} ${itemName(i.itemId)}` : itemName(i.itemId)))
+    .join(', ');
+}
+
 /** Apply the authority's events (exported for tests; installed on the game store below). */
 export function receiveInteractionEvents(events: readonly SimEvent[]): void {
   const me = gameStore.getState().localEntityId;
-  let { depleted, channel } = interactionStore.getState();
+  let { depleted, searched, channel, containerCount } = interactionStore.getState();
   let changed = false;
   for (const e of events) {
     if (e.type === 'RESOURCE_NODES_CHANGED') {
@@ -164,6 +182,14 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
       for (const id of e.depleted) next.add(id);
       for (const id of e.respawned) next.delete(id);
       depleted = next;
+      changed = true;
+      continue;
+    }
+    if (e.type === 'CONTAINERS_CHANGED') {
+      const next = new Set(e.full ? [] : searched);
+      for (const id of e.searched) next.add(id);
+      searched = next;
+      if (e.full) containerCount = e.count ?? 0;
       changed = true;
       continue;
     }
@@ -182,11 +208,14 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
       if (e.outcome === 'INTERRUPTED' && e.reason) notify(refusalText(e.reason), 'REFUSED');
     } else if (e.type === 'RESOURCES_GATHERED') {
       notify(gainText(e.items, e.dropped), 'GAIN');
+    } else if (e.type === 'CONTAINER_SEARCHED') {
+      // The finds lie beside the container; say what is there to pick up.
+      notify(e.items.length ? `Found ${foundText(e.items)}` : 'Empty', 'GAIN');
     } else if (e.type === 'ITEM_PICKED_UP') {
       notify(gainText([{ itemId: e.itemId, count: e.count }], []), 'GAIN');
     }
   }
-  if (changed) interactionStore.setState({ depleted, channel });
+  if (changed) interactionStore.setState({ depleted, searched, channel, containerCount });
 }
 
 /** "Gather" → "Gathering", "Strip" → "Stripping", "Pick up" → "Picking up". */

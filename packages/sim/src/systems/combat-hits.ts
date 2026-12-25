@@ -1,4 +1,4 @@
-import { TICK_MS } from '@fch/protocol';
+import { TICK_MS, type DamageImmunity } from '@fch/protocol';
 import { query } from 'bitecs';
 import {
   combatPhase,
@@ -7,7 +7,13 @@ import {
   type CombatMotion,
   type ResolvedAttack,
 } from '../combat/combat';
-import { resolveHit, sweepStrike, type Defender, type HitOutcome } from '../combat/hits';
+import {
+  resolveHit,
+  strikeHeight,
+  sweepStrike,
+  type Defender,
+  type HitOutcome,
+} from '../combat/hits';
 import { defineSystem, type SimContext } from './types';
 
 /**
@@ -38,11 +44,10 @@ export const combatHitsSystem = defineSystem({
       const c = Combat.state[attacker];
       if (!c || combatPhase(c) !== 'ACTIVE') continue;
       const attack = c.attack as ResolvedAttack;
-      const origin = {
+      const feetY = Transform.y[attacker] as number;
+      const shoulder = {
         x: Transform.x[attacker] as number,
-        y:
-          (Transform.y[attacker] as number) +
-          (Hitbox.height[attacker] as number) * ctx.config.combat.strikeHeightFraction,
+        y: feetY + (Hitbox.height[attacker] as number) * ctx.config.combat.strikeHeightFraction,
         z: Transform.z[attacker] as number,
       };
       const struck = (Combat.struck[attacker] ??= []);
@@ -57,6 +62,14 @@ export const combatHitsSystem = defineSystem({
           z: Transform.z[target] as number,
           radius: Hitbox.radius[target] as number,
           height: Hitbox.height[target] as number,
+        };
+        // Swung at this target's height, as far as the attacker's body and reach allow (#330).
+        const origin = {
+          ...shoulder,
+          y: strikeHeight(
+            { feetY, shoulderY: shoulder.y, reach: attack.reach, hitRadius: attack.hitRadius },
+            body,
+          ),
         };
         const contact = sweepStrike(
           origin,
@@ -115,10 +128,17 @@ function announceStarts(ctx: SimContext, fighters: readonly number[]): void {
         windupMs: c.attack.windup * TICK_MS,
         activeMs: c.attack.active * TICK_MS,
         recoveryMs: c.attack.recovery * TICK_MS,
+        move: c.attack.move,
+        yaw: ctx.c.Transform.yaw[eid] as number,
+        ...withTurnRate(ctx.ai?.attackTurnRate(eid)),
       });
     }
   }
 }
+
+const immunity = (immune: DamageImmunity | undefined) => (immune ? { immune } : {});
+
+const withTurnRate = (turnRate: number | undefined) => (turnRate === undefined ? {} : { turnRate });
 
 /** Whether static geometry stands between the strike's origin and `point`. */
 function blockedByWorld(
@@ -179,7 +199,10 @@ function strike(ctx: SimContext, hit: Contact, stood: CombatMotion): HitOutcome[
     Stamina.sinceDrain[target] = 0;
     if (left === 0) Stamina.exhausted[target] = true;
   }
-  const health = Math.max(0, (Health.current[target] as number) - outcome.amount);
+  const health = Math.max(
+    Health.floor[target] ?? 0,
+    (Health.current[target] as number) - outcome.amount,
+  );
   Health.current[target] = health;
   events.emit({
     type: 'ENTITY_DAMAGED',
@@ -191,6 +214,7 @@ function strike(ctx: SimContext, hit: Contact, stood: CombatMotion): HitOutcome[
     hitLocation: location,
     blocked: outcome.blocked,
     health,
+    ...immunity(ctx.ai?.immunity(target)),
   });
   if (health === 0) {
     defeat(tc);

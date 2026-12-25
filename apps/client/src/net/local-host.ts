@@ -18,18 +18,33 @@ import {
 } from '@fch/protocol';
 import type {
   createSim as CreateSim,
+  defaultContent as DefaultContent,
+  startStateForScenario as StartStateForScenario,
   Sim,
   StaticWorldData,
   TickProfiler as TickProfilerClass,
   TickTimingSummary,
 } from '@fch/sim';
+import { containerSites } from '@fch/sim/loot-sites';
 import { sampleHeightmap, type WorldData } from '@fch/worldgen';
+import { gameContent } from '../content';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
 import { SPAR_FACTION, SPAR_TEEN_ID, sparButtons, sparSpawns, type SparRole } from './sparring';
 
+/** A fresh loot seed for a new game: 64 bits of entropy as hex (like the server's room seeds). */
+export function newLootSeed(): string {
+  const words = crypto.getRandomValues(new Uint32Array(2));
+  return [...words].map((w) => w.toString(16).padStart(8, '0')).join('');
+}
+
 export interface LocalGameOptions {
   seed: string;
+  /**
+   * This game's loot seed (#37). The single-player world is fixed, so a new one per game keeps
+   * each playthrough's loot different. Made fresh when left out; tests pin it.
+   */
+  lootSeed?: string;
   displayName: string;
   appearance?: Appearance;
   /**
@@ -40,7 +55,7 @@ export interface LocalGameOptions {
   world?: WorldData | (() => WorldData);
   /** Collision geometry without a generated world (tests). */
   staticWorld?: StaticWorldData;
-  /** Scripted test bots (the test scene uses MAX_PLAYERS − 1). */
+  /** Scripted test bots: none in play; the benchmark and `?bots=N` ask for them (#261). */
   bots?: number;
   /** Looks for the bots, used in turn. */
   botAppearances?: readonly Appearance[];
@@ -51,8 +66,14 @@ export interface LocalGameOptions {
    */
   starterKit?: readonly { itemId: string; count: number }[];
   /**
+   * Lootable containers (#37), off in every session preset until their art passes review.
+   * Test-kit, dev and test builds turn them on (`TEST_KIT`, see `create-transport.ts`).
+   */
+  containersOn?: boolean;
+  /**
    * Start the local player just in front of (and facing) the nearest resource node of this
-   * kind (#34). Test and preview builds only (`?spawn=`, see `create-transport.ts`).
+   * kind (#34), or of the camp stash with `stash` (#38). Test and preview builds only
+   * (`?spawn=`, see `create-transport.ts`).
    */
   spawnNear?: string;
   /**
@@ -65,6 +86,22 @@ export interface LocalGameOptions {
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
    */
   startPhase?: Phase;
+  /**
+   * Start from this `start-scenario` (#306: Test starts, test-kit builds only): the sim builds
+   * the game from the scenario's described state through its normal rules. An id that names no
+   * scenario starts a new game. `startPhase` still overrides the scenario's phase.
+   */
+  scenario?: string;
+  /**
+   * Turn creature spawning on for this game (#46: Test starts → Creatures, `?creatures=on`;
+   * test-kit builds only). Absent: the session preset decides, and every shipped preset has it off.
+   */
+  enemySpawns?: boolean;
+  /**
+   * Turn wild chihuahua encounters on for this game (#64: Test starts → Chihuahuas,
+   * `?chihuahuas=on`; test-kit builds only). Absent: the session preset decides (off in all).
+   */
+  chihuahuaEncounters?: boolean;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -73,6 +110,9 @@ export interface SimModule {
   createSim: typeof CreateSim;
   /** Present to time ticks (#156); hosts given a `reportTimings` callback use it. */
   TickProfiler?: typeof TickProfilerClass;
+  /** Present to start from a scenario (#306: `scenario`); with the content the sim runs. */
+  startStateForScenario?: typeof StartStateForScenario;
+  defaultContent?: typeof DefaultContent;
 }
 
 /** Ticks per timing report: one a second. */
@@ -138,9 +178,19 @@ export class LocalGameHost {
     }
     const world =
       typeof this.options.world === 'function' ? this.options.world() : this.options.world;
+    const scenario = this.options.scenario;
+    const start =
+      scenario && simModule.startStateForScenario && simModule.defaultContent
+        ? simModule.startStateForScenario(simModule.defaultContent(), scenario, LOCAL_PLAYER_ID)
+        : null;
     const sim = simModule.createSim({
       ...(this.profiler ? { profiler: this.profiler } : {}),
+      ...(start ? { start } : {}),
+      ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
+      ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
       seed: this.options.seed,
+      lootSeed: this.options.lootSeed ?? newLootSeed(),
+      ...(this.options.containersOn ? { containersOn: true } : {}),
       mode: 'SINGLE_PLAYER',
       ...(world ? { world } : {}),
       ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),
@@ -180,8 +230,10 @@ export class LocalGameHost {
     const sync = [
       sim.phaseSync(),
       sim.inventorySync(LOCAL_PLAYER_ID),
+      sim.stashSync(),
       sim.equipmentSync(LOCAL_PLAYER_ID),
       sim.resourceNodeSync(),
+      sim.containerSync(),
       sim.progressionSync(LOCAL_PLAYER_ID),
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
@@ -351,8 +403,14 @@ const SPAWN_CAMP_CLEARANCE = 45;
 /** …but no further than this from the camp, where the light and the ground are kinder (m). */
 const SPAWN_MAX_RANGE = 130;
 
-/** Put the local player in front of a node of `kind` near the camp, facing it (−Z). */
+/**
+ * Put the local player in front of a node of `kind` near the camp, facing it (−Z). A `container.`
+ * kind stands them before a container of that kind (#37) instead.
+ */
 function spawnNear(sim: Sim, world: WorldData, kind: string): void {
+  if (kind === 'deadfall') return spawnBesideLog(sim, world);
+  if (kind === 'stash') return spawnAtStash(sim);
+  if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
   // The world's own heightmap: far from camp the physics ground may not be loaded yet.
@@ -363,7 +421,9 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     z: b.z,
     r: b.radius,
   }));
-  for (const site of [...world.pois, ...world.landmarks]) {
+  const container = kind.startsWith('container.');
+  // A container stands inside its point of interest, so the site's own circle is no obstacle.
+  for (const site of container ? world.landmarks : [...world.pois, ...world.landmarks]) {
     solids.push({ x: site.x, z: site.z, r: site.radius });
   }
   // Fallen logs along their length: the camera's collider pulls it in front of one.
@@ -386,9 +446,12 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     const size = world.cover.size[i]!;
     if (size > 1) solids.push({ x: world.cover.x[i]!, z: world.cover.z[i]!, r: size / 2 });
   }
-  const nodes = world.resourceNodes
-    .filter((n) => n.node === kind)
-    .sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  const targets: { x: number; y: number; z: number; size: number }[] = container
+    ? containerSites(world.pois, gameContent())
+        .filter((c) => c.container === kind)
+        .map((c) => ({ x: c.x, y: c.y, z: c.z, size: 0.7 }))
+    : world.resourceNodes.filter((n) => n.node === kind);
+  const nodes = targets.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
   // The player looks down −Z at yaw 0, as the camera starts. Stand on the node's +Z side, a little
   // to its left, so the node is ahead and to the right (inside the facing cone) and the camera
   // over the shoulder sees it beside the player rather than behind them.
@@ -423,4 +486,108 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   const { x, z } = place(best);
   const y = ground(x, z) + 0.05;
   sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, x, y, z, yaw: 0, vx: 0, vy: 0, vz: 0 });
+}
+
+/**
+ * `?spawn=deadfall` (#247, review captures): stand on the open ground just +Z of the nearest
+ * sloped deadfall log out from the camp that lies roughly east–west, so the log is straight
+ * ahead of the camera, which starts looking down −Z (yaw 0).
+ */
+function spawnBesideLog(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
+  const solids: { x: number; z: number; r: number }[] = world.blockers.map((b) => ({
+    x: b.x,
+    z: b.z,
+    r: b.radius,
+  }));
+  for (let i = 0; i < world.trees.x.length; i++) {
+    solids.push({ x: world.trees.x[i]!, z: world.trees.z[i]!, r: world.trees.radius[i]! });
+  }
+  const clear = (x: number, z: number, gap: number) =>
+    !solids.some((s) => Math.hypot(s.x - x, s.z - z) < s.r + gap) &&
+    !world.logs.some((l) => Math.hypot(l.x - x, l.z - z) < l.length / 2 + 0.8);
+  const logs = world.logs
+    .filter(
+      (l) =>
+        Math.abs(l.pitch) > 0.08 &&
+        Math.abs(Math.cos(l.yaw)) > 0.85 &&
+        Math.hypot(l.x, l.z) > SPAWN_CAMP_CLEARANCE,
+    )
+    .sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  for (const log of logs) {
+    const x = log.x;
+    const z = log.z + log.radius + 2.2;
+    const h = ground(x, z);
+    if (h < -0.15 || Math.abs(h - log.y) > 1.2) continue;
+    // Room for the player and, behind them, the camera (clear of low crowns too).
+    if (![0, 2, 4, 6].every((back) => clear(x, z + back, 2.5))) continue;
+    sim.setPlayerMotion(LOCAL_PLAYER_ID, {
+      ...motion,
+      x,
+      y: h + 0.05,
+      z,
+      yaw: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+    });
+    return;
+  }
+}
+
+/** How far from the camp stash's centre a test spawn stands (m): its edge in reach (1.6 m). */
+const STASH_SPAWN_DISTANCE = 1.8;
+/**
+ * How far to the right of straight ahead the stash is (radians), inside the facing cone: wider
+ * than for nodes, so a phone held sideways shows the crate beside the prompt, not under it.
+ */
+const STASH_SPAWN_ANGLE = 0.8;
+
+/**
+ * Put the local player on the camp stash's far side from the fire, looking down −Z with the
+ * crate ahead and to the right (as `spawnNear` does for nodes, a little wider), so it is in reach, in the facing
+ * cone and in view beside the player rather than behind them, with the fire beyond (#38).
+ */
+/**
+ * Where `?spawn=chihuahua.<type>` places a wild chihuahua (#64): this far from the player,
+ * metres, and this far round to the right of straight ahead, radians, so the player's own body
+ * does not hide it from the follow camera.
+ */
+const WILD_AHEAD_DISTANCE = 3;
+const WILD_AHEAD_ANGLE = 0.55;
+
+/**
+ * `?spawn=chihuahua.<type>`: a wild chihuahua a few steps ahead of the local player, facing them,
+ * so the default camera frames both (#64: review captures). An unknown type places nothing.
+ */
+function spawnWildAhead(sim: Sim, chihuahuaId: string): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  // Yaw 0 faces -Z; turning right is a smaller yaw.
+  const yaw = motion.yaw - WILD_AHEAD_ANGLE;
+  const x = motion.x - Math.sin(yaw) * WILD_AHEAD_DISTANCE;
+  const z = motion.z - Math.cos(yaw) * WILD_AHEAD_DISTANCE;
+  try {
+    sim.spawnWildChihuahua(chihuahuaId, { x, z }, yaw + Math.PI);
+  } catch {
+    // Not a chihuahua type: nothing to place.
+  }
+}
+
+function spawnAtStash(sim: Sim): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const { x, y, z } = sim.stash.position;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, {
+    ...motion,
+    x: x - STASH_SPAWN_DISTANCE * Math.sin(STASH_SPAWN_ANGLE),
+    y: y + 0.05,
+    z: z + STASH_SPAWN_DISTANCE * Math.cos(STASH_SPAWN_ANGLE),
+    yaw: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+  });
 }

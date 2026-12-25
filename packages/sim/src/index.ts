@@ -27,6 +27,18 @@ export { EventBus } from './events';
 export { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
 export type { IntentHandlers, IntentOutcome } from './intents';
 export { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
+export { DEFAULT_STASH, type StashConfig } from './stash/config';
+export { createCampStash, type CampStash } from './stash/stash';
+export {
+  scenarioStartState,
+  startStateForScenario,
+  type GameStartState,
+  type PlayerStartState,
+  type StartItems,
+  type StartPlaceSpec,
+} from './start/start-state';
+export { startSpot, type StartSpot, type StaticGround } from './start/start-spot';
+export { transferStack, type TransferResult } from './inventory/transfer';
 export { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
 export { DEFAULT_COMBAT, STAT_LIMITS, type CombatConfig } from './combat/config';
 export {
@@ -40,7 +52,7 @@ export {
   type MoveModifiers,
   type ResolvedAttack,
 } from './combat/combat';
-export { mitigate, resolveHit, sweepStrike, type HitOutcome } from './combat/hits';
+export { mitigate, resolveHit, strikeHeight, sweepStrike, type HitOutcome } from './combat/hits';
 export {
   createWeaponLookup,
   effectiveStats,
@@ -112,6 +124,14 @@ export {
   type SystemStage,
 } from './systems/types';
 export { MOVEMENT_SYSTEMS, SYSTEMS } from './systems';
+export {
+  DEFAULT_OBSERVATION,
+  createObservation,
+  observes,
+  type Observation,
+  type ObservationConfig,
+  type Viewer,
+} from './observation/observation';
 export { TickProfiler, quantile, type SimProfiler, type TickTimingSummary } from './profiling';
 export { MAX_INPUT_BACKLOG } from './systems/input';
 export {
@@ -164,6 +184,15 @@ export {
   type ResourceNodes,
 } from './gathering/resource-nodes';
 export { createWorldItemPickup } from './gathering/world-items';
+export { DEFAULT_LOOT, type LootConfig } from './loot/config';
+export { createLootRoller, type LootContext, type LootDrop, type LootRoller } from './loot/roll';
+export {
+  containerSites,
+  createLoot,
+  type ContainerSite,
+  type ContainerView,
+  type Loot,
+} from './loot/loot';
 export {
   Comms,
   createComms,
@@ -227,3 +256,15 @@ export {
   type LightActions,
   type LightView,
 } from './light/lights';
+export {
+  createEncounters,
+  meetableBy,
+  pickChihuahua,
+  spawnRuleFor,
+  wildBody,
+  type EncounterDeps,
+  type EncounterPlayer,
+  type EncounterWorld,
+  type Encounters,
+  type PickOptions,
+} from './chihuahua/encounters';

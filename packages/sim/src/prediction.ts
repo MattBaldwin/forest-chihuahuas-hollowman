@@ -151,6 +151,8 @@ export class Predictor {
     this.historySize = options.historySize ?? 64;
     this.sim.addPlayer(Predictor.ID, { displayName: Predictor.ID });
     this.sim.setPlayerMotion(Predictor.ID, this.compose(spawn, undefined, 0));
+    // The spawn is the state after input 0: a first snapshot that agrees needs no rewind.
+    this.history.set(0, this.state);
   }
 
   /**
@@ -208,7 +210,13 @@ export class Predictor {
     if (exact) {
       this.inSync = true;
     } else if (known && combatAgrees && agreesWithinWireRounding(known, server)) {
-      start = known; // keeps `inSync` as it was: exact only if the chain was
+      // The prediction at `ack` was right, so the predicted state after it already follows from
+      // the same inputs: keep it. Rewinding and replaying would only re-run the character motor,
+      // which is chaotic at contacts (sliding along a wall: a replay from the same state drifts by
+      // millimetres, then centimetres). Keeps `inSync` as it was: exact only if the chain was.
+      const latest = pending.length ? (pending[pending.length - 1] as InputCommand).seq : ack;
+      if (this.history.has(latest)) return this.state;
+      start = known;
     } else {
       this.inSync = false;
     }

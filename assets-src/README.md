@@ -19,6 +19,10 @@ files the client loads from `apps/client/public/assets/`. Only the optimized out
   the named node of each scan, centers and scales it, and resamples every surface map to a 1024²
   square. Then run `pnpm assets:optimize --only items/`, `pnpm --filter @fch/client
 assets:manifest` and `pnpm --filter @fch/client item-icons:render`.
+- Camp props (#38: the stash's crate) are whole Poly Haven scans: `pnpm assets:prop-sources`
+  scales each to its real size, stands it on the origin and writes
+  `assets-src/<bundle>/models/<name>.glb`. Then run `pnpm assets:optimize --only <name>` and
+  `pnpm --filter @fch/client assets:manifest`.
 - Every file under `apps/client/public/assets/` must be listed in [`ASSETS.md`](../ASSETS.md)
   with its source, author, license and URL. `pnpm assets:check` (run in CI) enforces this.
 - Sources that are only inputs to a build step live under `assets-src/.sources/` (folders
@@ -27,6 +31,8 @@ assets:manifest` and `pnpm --filter @fch/client item-icons:render`.
   there: hair and facial hair are shared by both bodies (see `docs/adr/0013-body-frames.md`).
   It also smooths the meshes, re-sculpts the heads (with eyeballs and brow cards) and builds the
   strand hair (see `docs/adr/0019-character-fidelity.md`).
+  Its last step warps each body to adult proportions; `pnpm assets:proportion-players` runs that
+  step alone after a change to `body-shapes.ts` (see `docs/adr/0059-adult-body-proportions.md`).
   `pnpm assets:character-textures` packs the Poly Haven cloth scans under `.sources/polyhaven/`
   and generates the procedural skin, hair and fold maps into `core/textures/*-detail.png`, and
   the eye colour map `core/textures/eye.png`. Run both before `pnpm assets:optimize`, which

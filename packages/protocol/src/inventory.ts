@@ -37,6 +37,10 @@ export const INVENTORY_CHANGE_REASONS = [
   'UNEQUIPPED',
   /** Not a change: the full inventory, sent to its owner on join, reconnect or reload. */
   'SYNC',
+  /** Items went from the inventory into the camp stash (#38). */
+  'DEPOSITED',
+  /** Items came from the camp stash into the inventory (#38). */
+  'WITHDRAWN',
 ] as const;
 export type InventoryChangeReason = (typeof INVENTORY_CHANGE_REASONS)[number];
 
@@ -62,6 +66,10 @@ export const INVENTORY_REFUSALS = [
   'UNKNOWN_ITEM',
   /** The player is not in the game (or disconnected). */
   'NOT_IN_GAME',
+  /** The player is too far from the camp stash to use it (#38). */
+  'OUT_OF_REACH',
+  /** No room in the camp stash for that (#38). */
+  'STASH_FULL',
 ] as const;
 export type InventoryRefusal = (typeof INVENTORY_REFUSALS)[number];
 
@@ -69,4 +77,6 @@ export type InventoryRefusal = (typeof INVENTORY_REFUSALS)[number];
 export interface WorldItemState {
   itemId: string;
   count: number;
+  /** The tick it rots away on (common loot, #37); absent when it never does. */
+  rotsAtTick?: number;
 }

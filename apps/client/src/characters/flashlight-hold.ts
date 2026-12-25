@@ -47,11 +47,12 @@ const FINGERS = ['Index', 'Middle', 'Ring', 'Pinky'] as const;
 /** Tunables (agent's choice, #211): where the hand sits and how the grip looks. */
 export const HOLD_TUNING = {
   /**
-   * The upper arm (directions, normalised; agent's choice, #211): it hangs down, forward and
-   * out from the body, so the elbow is clear of the ribs and the fist in front of the body.
+   * The upper arm (directions, normalised; agent's choice, #257): it hangs from the shoulder,
+   * about 25° forward and a little out, so the elbow bends beside the ribs and the fist is in
+   * front of the hip, as people carry a light. (Reaching further forward locks the arm out.)
    * `pitch`: how much of the aim's pitch it follows.
    */
-  upper: { down: 1, forward: 1.5, out: 0.6, pitch: 0.45 },
+  upper: { down: 1, forward: 0.45, out: 0.3, pitch: 0.45 },
   /**
    * The forearm, for a neutral wrist and the thumb on top (#211). A fist holds a barrel
    * diagonally, so the barrel leaves it at `90° − barrelTilt` from the forearm: to point the

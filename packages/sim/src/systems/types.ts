@@ -12,6 +12,8 @@ import type { InventoryConfig } from '../inventory/config';
 import type { MovementConfig } from '../movement';
 import type { PhaseClock } from '../phase/clock';
 import type { PhysicsWorld } from '../physics/physics-world';
+import type { AiRuntime } from '../ai/runtime';
+import type { Observation } from '../observation/observation';
 import type { ProgressionActions } from '../progression/actions';
 
 /** Tunable rule numbers, fixed for the lifetime of a sim. */
@@ -64,6 +66,10 @@ export interface SimContext {
   readonly interactions?: InteractionRuntime;
   /** Player XP and levels (#43): systems that award XP call it. */
   readonly progression: ProgressionActions;
+  /** Enemy AI (#44); absent in prediction. */
+  readonly ai?: AiRuntime;
+  /** Who is looking at what (#45); absent in prediction. */
+  readonly observation?: Observation;
 }
 
 export interface SystemDef {

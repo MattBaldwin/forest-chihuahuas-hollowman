@@ -159,6 +159,33 @@ describe('PlayerInput', () => {
     expect(input.move.y).toBe(0); // ignored while unlocked
   });
 
+  it('holds keys already down when the lock arrives, but fires no early press (#299)', () => {
+    const { doc, target, input } = setup();
+    // Block, forward and interact go down before the click that locks the pointer.
+    for (const code of ['KeyQ', 'KeyW', 'KeyE', 'KeyV']) doc.dispatchEvent(key('keydown', code));
+    expect(input.sample(1).buttons).toBe(0);
+    target.dispatchEvent(new Event('click'));
+    const cmd = input.sample(2);
+    expect(cmd.buttons & INPUT_BUTTON.BLOCK).toBeTruthy();
+    expect(cmd.moveY).toBe(1);
+    // A press meant for the menu, not the game, does not fire late; nor does the shoulder swap.
+    expect(cmd.buttons & INPUT_BUTTON.INTERACT).toBe(0);
+    expect(input.state.shoulder).toBe(1);
+    // Let go: released as usual.
+    doc.dispatchEvent(key('keyup', 'KeyQ'));
+    expect(input.sample(3).buttons & INPUT_BUTTON.BLOCK).toBe(0);
+    // A key released before the lock is not held; nor is anything after the window lost focus.
+    doc.pointerLockElement = null;
+    doc.dispatchEvent(new Event('pointerlockchange'));
+    doc.dispatchEvent(key('keyup', 'KeyW'));
+    doc.dispatchEvent(key('keydown', 'KeyC'));
+    doc.defaultView.dispatchEvent(new Event('blur'));
+    target.dispatchEvent(new Event('click'));
+    const after = input.sample(4);
+    expect(after.moveY).toBe(0);
+    expect(after.buttons & INPUT_BUTTON.CROUCH).toBe(0);
+  });
+
   it('suppresses the context menu and cleans up on dispose', () => {
     const { doc, target, input } = setup();
     const e = new Event('contextmenu', { cancelable: true });

@@ -66,6 +66,11 @@ export interface SurfaceSpec {
   /** How strongly the map's albedo detail modulates the tinted colour (0..1). */
   albedoDetail: number;
   /**
+   * How far the reflection follows the surface's own colour (0 when omitted). A plain surface
+   * reflects 4% of any light, which is more than a near-black one scatters: it turns grey (#262).
+   */
+  metalness?: number;
+  /**
    * A second, larger detail layer (triplanar kinds): cloth folds over the weave, so garments read
    * as cloth from further away than the weave resolves.
    */
@@ -369,9 +374,12 @@ const SKIN_DIFFUSE_TO = /* glsl */ `
     float fchReach = saturate( ( fchNL + CLOTH_WRAP ) / ( 1.0 + CLOTH_WRAP ) );
     reflectedLight.directDiffuse += fchReach * directLight.color * diffuseBRDF * ( 1.0 - F );
     float fchEdge = pow( 1.0 - saturate( dot( geometryNormal, geometryViewDir ) ), CLOTH_SHEEN_POWER );
-    vec3 fchHue = material.diffuseColor / max( max( material.diffuseColor.r, material.diffuseColor.g ),
+    float fchTone = max( max( material.diffuseColor.r, material.diffuseColor.g ),
       max( material.diffuseColor.b, 1e-3 ) );
-    reflectedLight.directSpecular += directLight.color * fchReach * fchEdge * CLOTH_SHEEN *
+    vec3 fchHue = material.diffuseColor / fchTone;
+    // Never more than the cloth itself reflects (#262).
+    float fchSheen = min( CLOTH_SHEEN, fchTone * RECIPROCAL_PI );
+    reflectedLight.directSpecular += directLight.color * fchReach * fchEdge * fchSheen *
       mix( vec3( 1.0 ), fchHue, CLOTH_SHEEN_HUE );
   }
 #else
@@ -420,9 +428,58 @@ const SKIN_DIFFUSE_TO = /* glsl */ `
 
 /**
  * Cloth shading (agent's choice, #211): how far direct light wraps past the terminator, and the
- * strength, edge exponent and garment-hue share of the grazing fabric sheen.
+ * strength, edge exponent and garment-hue share of the grazing fabric sheen. The strength is a
+ * reflectance over π, like the diffuse term's: without the π (0.45, #260) the sheen of dark
+ * trousers was many times brighter than the cloth, and drew a pale outline down the legs. It is the
+ * most a pale garment gets: a darker one gets no more than its own diffuse reflection (#262), or a
+ * raised thigh in the crouch turned grey-white and the legs still had bright edges at night.
  */
-export const CLOTH_LIGHT = { wrap: 0.35, sheen: 0.45, power: 3, hue: 0.75 } as const;
+export const CLOTH_LIGHT = { wrap: 0.35, sheen: 0.45 / Math.PI, power: 3, hue: 0.75 } as const;
+
+/**
+ * A soft ceiling on each light that reaches a character (agent's choice, #260), in the units of
+ * three's `directLight.color`. Another player's flashlight (2000 cd) lights a body a few metres
+ * away hundreds of times more strongly than the night's exposure can show, so dark trousers came
+ * out white, with a bloom halo. An eye or a camera would adapt; here the light itself levels off:
+ * unchanged up to `knee` (the moon, and the fire from a few steps away), then easing towards
+ * `max`, where even pale cloth stays under the bloom threshold and colours keep their hue.
+ */
+export const CHARACTER_LIGHT = { knee: 1.6, max: 3.2 } as const;
+
+/** What `CHARACTER_LIGHT` makes of a light of strength `x`: the shader's curve, for tests. */
+export function characterLight(x: number): number {
+  const { knee, max } = CHARACTER_LIGHT;
+  return x <= knee ? x : knee + (max - knee) * (1 - Math.exp(-(x - knee) / (max - knee)));
+}
+
+/** three's direct-light function: its light is levelled off before anything is shaded by it. */
+export const DIRECT_LIGHT_PARAMETER =
+  'void RE_Direct_Physical( const in IncidentLight directLight,';
+const LIGHT_CEILING = /* glsl */ `
+IncidentLight fchLevelled( const in IncidentLight light ) {
+  IncidentLight l = light;
+  float m = max( l.color.r, max( l.color.g, l.color.b ) );
+  if ( m > CHAR_LIGHT_KNEE ) {
+    float span = CHAR_LIGHT_MAX - CHAR_LIGHT_KNEE;
+    l.color *= ( CHAR_LIGHT_KNEE + span * ( 1.0 - exp( ( CHAR_LIGHT_KNEE - m ) / span ) ) ) / m;
+  }
+  return l;
+}
+`;
+
+/** Level off every direct light in three's physical lights chunk (see `CHARACTER_LIGHT`). */
+function levelLights(chunk: string): string {
+  const at = chunk.indexOf(DIRECT_LIGHT_PARAMETER);
+  if (at < 0) throw new Error('DetailMaterial: direct light hook not found');
+  const body = chunk.indexOf('{', at) + 1;
+  return (
+    chunk.slice(0, at) +
+    LIGHT_CEILING +
+    chunk.slice(at, body).replace('IncidentLight directLight', 'IncidentLight fchLight') +
+    '\n\tIncidentLight directLight = fchLevelled( fchLight );' +
+    chunk.slice(body)
+  );
+}
 
 /**
  * The character fill (agent's choice, #211): a faint, cool light from the viewer's side on
@@ -555,6 +612,8 @@ export function patchShader(
     kind === 'skin' ? 'FCH_SKIN' : '',
     `CHAR_FILL vec3( ${CHARACTER_FILL.color.map((c) => c.toFixed(4)).join(', ')} )`,
     `CHAR_FILL_FACING ${CHARACTER_FILL.facing.toFixed(3)}`,
+    `CHAR_LIGHT_KNEE ${CHARACTER_LIGHT.knee.toFixed(3)}`,
+    `CHAR_LIGHT_MAX ${CHARACTER_LIGHT.max.toFixed(3)}`,
     kind === 'cloth' ? 'FCH_CLOTH' : '',
     kind === 'cloth' ? `CLOTH_WRAP ${CLOTH_LIGHT.wrap.toFixed(3)}` : '',
     kind === 'cloth' ? `CLOTH_SHEEN ${CLOTH_LIGHT.sheen.toFixed(3)}` : '',
@@ -605,7 +664,7 @@ export function patchShader(
     }
     f = f.replace(
       '#include <lights_physical_pars_fragment>',
-      lightsChunk.replace(SKIN_DIFFUSE_FROM, SKIN_DIFFUSE_TO),
+      levelLights(lightsChunk.replace(SKIN_DIFFUSE_FROM, SKIN_DIFFUSE_TO)),
     );
   }
   shader.vertexShader = v;
@@ -643,7 +702,7 @@ export class DetailMaterial extends MeshStandardMaterial {
   private applySurface(): void {
     const s = this.surface;
     this.roughness = s.roughness;
-    this.metalness = 0;
+    this.metalness = s.metalness ?? 0;
     if (s.kind === 'hairShell') {
       this.alphaTest = 0.5;
       this.alphaToCoverage = true;

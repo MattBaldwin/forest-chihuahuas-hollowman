@@ -6,10 +6,12 @@
 import { characterMotorSystem, physicsStepSystem } from './character-motor';
 import { combatControlSystem } from './combat-control';
 import { combatHitsSystem } from './combat-hits';
+import { enemyAiSystem, enemyMovementSystem } from './enemy-ai';
 import { inputSystem } from './input';
 import { lightSystem } from './light';
 import { phaseClockSystem } from './phase-clock';
 import { interactionSystem } from './interaction';
+import { observationSystem } from './observation';
 import { playerMovementSystem } from './player-movement';
 import type { SystemDef } from './types';
 import { xpAwardsSystem } from './xp-awards';
@@ -25,6 +27,9 @@ export const SYSTEMS: readonly SystemDef[] = [
   interactionSystem,
   xpAwardsSystem,
   lightSystem,
+  enemyAiSystem,
+  enemyMovementSystem,
+  observationSystem,
 ];
 
 /**

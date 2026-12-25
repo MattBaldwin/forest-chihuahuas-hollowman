@@ -86,10 +86,10 @@ export default defineItemModel({
       bevelEnabled: true,
       bevelThickness: bevel,
       bevelSize: bevel,
-      bevelSegments: 4,
-      curveSegments: 8,
+      bevelSegments: kit.segments(4, 1),
+      curveSegments: kit.segments(8, 2),
     });
-    const head = new TessellateModifier(0.0025, 14).modify(extruded);
+    const head = new TessellateModifier(kit.edge(0.0025), 14).modify(extruded);
     deform(head, (p) => {
       // Extruded (z, y, w) → world (x = across, y, z = toward the edge).
       const z = p.x;
@@ -99,8 +99,8 @@ export default defineItemModel({
         .multiplyScalar(HEAD_SCALE)
         .setY(HEAD_Y + p.y * HEAD_SCALE);
     });
-    // Forging: hammer marks on the cheeks.
-    displace(head, (p) => 0.0003 * fbm3(p.x * 90, p.y * 90, p.z * 90, 3, 41));
+    // Forging: hammer marks on the cheeks (a third of a millimetre: only in the studio).
+    if (kit.detail >= 1) displace(head, (p) => 0.0003 * fbm3(p.x * 90, p.y * 90, p.z * 90, 3, 41));
     smoothNormals(head);
     // Black forge scale on the body, bright steel where the edge is ground and the poll is struck.
     paint(head, (p) => {
@@ -135,8 +135,8 @@ export default defineItemModel({
         const close = d < capT ? Math.sqrt(1 - Math.pow(1 - d / capT, 2)) : 1;
         return oval * knob * neck * close * (1 + 0.01 * noise3(a * 2, t * 30, 0, 43));
       },
-      lengthSegments: 140,
-      radialSegments: 32,
+      lengthSegments: kit.segments(140, 70), // enough to keep the knob
+      radialSegments: kit.segments(32, 8),
       uRepeat: 1,
       vScale: 0.5,
     });

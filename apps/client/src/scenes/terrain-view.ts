@@ -1,23 +1,21 @@
+import { GROUND_ORDER } from '../engine/contact-shadows';
 import type { ZoneDef } from '@fch/content';
-import { TerrainQueries, type WorldData } from '@fch/worldgen';
+import { sampleTerrainMesh, TerrainQueries, type WorldData } from '@fch/worldgen';
 import {
   Box3,
   BufferAttribute,
   BufferGeometry,
-  CylinderGeometry,
   Group,
-  InstancedMesh,
-  Matrix4,
   Mesh,
   MeshStandardMaterial,
   type Object3D,
-  Quaternion,
   Sphere,
   Vector3,
   type WebGLRenderer,
 } from 'three';
+import type { PbrMaps } from '../engine/lighting/campfire-maps';
+import { createDeadfallView } from './deadfall/deadfall-view';
 import { createGroundMaterial } from './flora/materials';
-import { barkMaps } from './flora/textures';
 import { buildTerrainMeshData, type MeshBuffers, type TerrainMeshData } from './terrain-data';
 
 /** One terrain chunk's meshes and the distances from the camp it spans (for streaming, #31). */
@@ -37,6 +35,15 @@ export interface TerrainView {
   collidables: Object3D[];
   queries: TerrainQueries;
   heightAt(x: number, z: number): number;
+  /**
+   * The height of the ground as drawn. `heightAt` smooths across each 4 m cell, while the mesh is
+   * flat triangles, so on hills they differ by up to half a metre: feet stand on this one (#262).
+   */
+  surfaceAt(x: number, z: number): number;
+  /** Keep camera-dependent detail (the deadfall's near and far models) around the eye. */
+  update(eye: { x: number; z: number }): void;
+  /** Give the deadfall the scanned bark set once it has loaded (`acquireCampfireMaps`). */
+  useBark(maps: PbrMaps): void;
   dispose(): void;
 }
 
@@ -102,6 +109,7 @@ export function createTerrainView(
     geo.boundingBox = new Box3(new Vector3(b[0], b[1], b[2]), new Vector3(b[3], b[4], b[5]));
     const ground = new Mesh(geo, groundMat);
     ground.name = 'terrain-chunk';
+    ground.renderOrder = GROUND_ORDER;
     root.add(ground);
     collidables.push(ground);
     disposables.push(geo);
@@ -118,32 +126,12 @@ export function createTerrainView(
     }
   }
 
-  if (world.logs.length) {
-    const logGeo = new CylinderGeometry(1, 1, 1, 7);
-    const bark = barkMaps();
-    const logMat = new MeshStandardMaterial({
-      color: '#5a4636',
-      map: bark.map,
-      normalMap: bark.normalMap,
-      roughness: 0.95,
-    });
-    disposables.push(logGeo, logMat);
-    const logs = new InstancedMesh(logGeo, logMat, world.logs.length);
-    logs.name = 'deadfall';
-    const m = new Matrix4();
-    const q = new Quaternion();
-    const p = new Vector3();
-    const s = new Vector3();
-    const s2 = Math.SQRT1_2;
-    world.logs.forEach((log, i) => {
-      // Same orientation as the sim's capsule: the cylinder's Y axis along (cos yaw, 0, sin yaw).
-      q.set(Math.sin(log.yaw) * s2, 0, -Math.cos(log.yaw) * s2, s2);
-      m.compose(p.set(log.x, log.y, log.z), q, s.set(log.radius, log.length, log.radius));
-      logs.setMatrixAt(i, m);
-    });
-    logs.computeBoundingSphere();
-    root.add(logs);
-    collidables.push(logs);
+  // Deadfall (#247): instanced log models, detailed near the camera.
+  const deadfall = world.logs.length ? createDeadfallView(world.logs) : null;
+  if (deadfall) {
+    disposables.push(deadfall);
+    root.add(deadfall.root);
+    collidables.push(...deadfall.meshes);
   }
 
   return {
@@ -152,6 +140,13 @@ export function createTerrainView(
     collidables,
     queries,
     heightAt: (x, z) => queries.heightAt(x, z),
+    surfaceAt: (x, z) => sampleTerrainMesh(world.heightmap, x, z),
+    update(eye) {
+      deadfall?.update(eye);
+    },
+    useBark(maps) {
+      deadfall?.useBark(maps);
+    },
     dispose() {
       for (const d of disposables) d.dispose();
     },

@@ -71,6 +71,11 @@ export interface NetBenchOptions {
    */
   resyncsPerSecond?: number;
   interest?: InterestPolicy;
+  /**
+   * Every player's flashlight on (night, the game's core state; #231): their look then travels
+   * too, and the bots orbit their cameras all the time, standing still as well as moving.
+   */
+  lightsOn?: boolean;
   /** Reuse a generated world (tests run several benches). */
   world?: WorldData;
 }
@@ -277,6 +282,12 @@ export async function runNetBench(opts: NetBenchOptions = {}): Promise<NetBenchR
   const players = MAX_PLAYERS;
   const ids: number[] = [];
   for (let p = 0; p < players; p++) ids.push(sim.addPlayer(`p${p}`, { displayName: `P${p}` }));
+  if (opts.lightsOn) {
+    for (let p = 0; p < players; p++) {
+      const ok = sim.handleIntent(`p${p}`, { type: 'TOGGLE_FLASHLIGHT', on: true });
+      if (!ok?.ok) throw new Error(`p${p}: flashlight refused`);
+    }
+  }
   const step = () => {
     const tick = sim.tick + 1;
     for (let p = 0; p < players; p++) sim.applyInput(`p${p}`, botInput(p + 1, tick, tick));

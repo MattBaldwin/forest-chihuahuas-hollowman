@@ -22,8 +22,9 @@ import { defineItemModel, surfaceRefs } from '../model';
 
 const W = 0.24;
 const H = 0.17;
-const COLS = 220;
-const ROWS = 150;
+/** The sheet's grid at full detail. */
+const FULL_COLS = 220;
+const FULL_ROWS = 150;
 /** Corrugation pitch and depth. */
 const PITCH = 0.034;
 const DEPTH = 0.0075;
@@ -52,7 +53,10 @@ function creaseDistance(x: number, y: number): number {
   return x * nx + y * ny - 0.025;
 }
 
-function sheet(): { geometry: BufferGeometry; edge: number[]; rust: number[] } {
+function sheet(
+  COLS: number,
+  ROWS: number,
+): { geometry: BufferGeometry; edge: number[]; rust: number[] } {
   const positions: number[] = [];
   const uvs: number[] = [];
   const keep: number[] = [];
@@ -151,7 +155,12 @@ export default defineItemModel({
       side: DoubleSide,
     });
     const root = new Group();
-    root.add(new Mesh(sheet().geometry, [rust, steel]));
+    root.add(
+      new Mesh(sheet(kit.segments(FULL_COLS, 24), kit.segments(FULL_ROWS, 16)).geometry, [
+        rust,
+        steel,
+      ]),
+    );
     // Two nails still through the flat part, bent where the sheet was torn off the roof.
     const n1 = nail(rust, 1, 1);
     n1.position.set(-0.07, -0.045, 0.004);

@@ -6,7 +6,10 @@ import type { LocomotionState } from './locomotion';
 import type { PoseOffset } from './crouch-clip';
 import type { SurfaceSpec } from './surfaces';
 import type { ArmClearanceSpec } from './arm-clearance';
-import type { Proportions } from './proportions';
+import { CROUCH_STANCE, GAITS, type GaitSpec, RELAXED_STANCE, type StanceSpec } from './gait';
+
+/** Locomotion states a rig may leave out: they play its walk instead (#231). */
+export type OptionalLocomotionState = 'strafeLeft' | 'strafeRight' | 'backpedal';
 
 /** Where a locomotion state's animation comes from in a rig's GLB. */
 export interface ClipSource {
@@ -18,8 +21,20 @@ export interface ClipSource {
   once?: boolean;
   /** Hold this normalized time (0..1) instead of playing. */
   holdAt?: number;
+  /**
+   * Where in its cycle (0..1) a gait starts when it fades in over a pose that is not a gait: the
+   * point whose feet stand like that pose's. Left out, it picks up that pose's own phase.
+   */
+  enterAt?: number;
+  /** Stands with both feet down: on a slope each reaches the ground on its own (#262). */
+  plantFeet?: boolean;
   /** Extra playback-rate multiplier (e.g. reusing run for sprint). */
   rate?: number;
+  /**
+   * A combat clip that leaves the rig's `lowerBody` to locomotion (#231): the feet keep stepping
+   * under it (a block held while side-stepping) instead of standing still and sliding.
+   */
+  upperBody?: boolean;
 }
 
 /**
@@ -33,9 +48,23 @@ export interface CharacterRig {
   scale: number;
   /** Yaw (radians) that turns the model to face -Z like the sim's yaw 0. */
   facing: number;
-  clips: Readonly<Record<LocomotionState, ClipSource>>;
+  clips: Readonly<
+    Record<Exclude<LocomotionState, OptionalLocomotionState>, ClipSource> &
+      Partial<Record<OptionalLocomotionState, ClipSource>>
+  >;
+  /**
+   * Gait cycles authored at load on this rig's own skeleton (`gait.ts`, #231), by clip name.
+   * Clip sources may name them like clips in the GLB.
+   */
+  gaits?: readonly GaitSpec[];
+  /** The standing and crouching loops authored the same way (#257, #262). Need `gaits`. */
+  stances?: readonly StanceSpec[];
+  /** Upper arms further out than the gaits' and the stance's own (radians), for wide hips. */
+  armSpread?: number;
   /** Combat clips (#40), layered over locomotion while a combat action plays. */
   combatClips?: Readonly<Record<CombatClip, ClipSource>>;
+  /** Bones an `upperBody` combat clip leaves to locomotion: the hips and legs (#231). */
+  lowerBody?: readonly string[];
   /**
    * Bones that root each severable part (#40), as authored. A severed part's bone collapses to
    * nothing (its skinned limb with it) and a severed piece flies off; a part with two sides lists
@@ -77,45 +106,10 @@ export interface CharacterRig {
   feet?: readonly string[];
   /** The body parts the arms are kept out of (`arm-clearance.ts`). */
   armClearance?: ArmClearanceSpec;
-  /** Corrections to the skeleton's proportions (`proportions.ts`), applied once at load. */
-  proportions?: Proportions;
 }
 
-/**
- * Crouching, layered on the standing clips (#198): the hips drop and the torso leans in, and the
- * legs are re-solved with IK so the feet stay planted where the standing clip puts them. The
- * old crouch lowered only the hips and bent the legs by fixed angles; on the feminine skeleton
- * the thighs hang from the root, so the torso folded down while the bent legs lifted the feet a
- * third of a metre off the ground.
- */
 /** Upper-arm abduction for `ARMS_CLEAR` (radians). */
 const ARM_SPREAD = 0.16;
-/** How far the gaits carry the arms forward (radians; negative x is forward for an arm). */
-const GAIT_ARM_FORWARD = -0.22;
-
-const CROUCH: PoseOffset = {
-  // The pelvis: the hips and the thighs (on the feminine skeleton the thighs hang from the root,
-  // not the hips, so they must be lowered with them; on the masculine one they follow anyway).
-  lower: { Hips: 0.36, 'UpperLeg.L': 0.36, 'UpperLeg.R': 0.36 },
-  bend: {
-    // The chest leans over the knees (positive x is forward on this skeleton), so the weight
-    // sits over the planted feet.
-    Abdomen: { x: 0.42, y: 0, z: 0 },
-    // The head comes back up, so the eyes stay on the path ahead.
-    Neck: { x: -0.3, y: 0, z: 0 },
-    // The arms carried forward over the knees (negative x swings an arm forward), out of the
-    // way of the raised thighs.
-    'UpperArm.L': { x: -0.5, y: 0, z: 0 },
-    'UpperArm.R': { x: -0.5, y: 0, z: 0 },
-  },
-  // A sneaking step: a smaller arm swing than the walk it comes from.
-  swing: { 'UpperArm.L': 0.45, 'UpperArm.R': 0.45, 'LowerArm.L': 0.6, 'LowerArm.R': 0.6 },
-  plant: [
-    ['UpperLeg.L', 'LowerLeg.L', 'Foot.L'],
-    ['UpperLeg.R', 'LowerLeg.R', 'Foot.R'],
-  ],
-  stride: 0.6,
-};
 
 /**
  * The arms carried a little away from the body in every clip (#198). The clips were authored for
@@ -130,50 +124,26 @@ const ARMS_CLEAR: PoseOffset = {
   },
 };
 
-/** Layer pose offsets: their `bend`s and `rotate`s add up per bone; the first one's other fields win. */
-function layered(...offsets: PoseOffset[]): PoseOffset {
-  type Euler3 = { x: number; y: number; z: number };
-  const sum = (
-    a: Readonly<Record<string, Euler3>> = {},
-    b: Readonly<Record<string, Euler3>> = {},
-  ): Record<string, Euler3> => {
-    const out: Record<string, Euler3> = { ...a };
-    for (const [bone, e] of Object.entries(b)) {
-      const p = out[bone];
-      out[bone] = p ? { x: p.x + e.x, y: p.y + e.y, z: p.z + e.z } : e;
-    }
-    return out;
-  };
-  return offsets.reduce((a, b) => ({
-    ...b,
-    ...a,
-    bend: sum(a.bend, b.bend),
-    rotate: sum(a.rotate, b.rotate),
-  }));
-}
-
 /**
- * The gaits carry the arms a little forward (negative x swings a hanging arm forward): otherwise
- * the leading thigh swept through the hand on its side at the top of each stride.
+ * Every locomotion state (same bone names on both bodies). The jump uses the shared Quaternius
+ * clip; standing, crouching and every gait are authored on each body at load (#231, #257, #262),
+ * and carry their own arm clearance.
  */
-const GAIT_ARMS: PoseOffset = layered(ARMS_CLEAR, {
-  bend: {
-    'UpperArm.L': { x: GAIT_ARM_FORWARD, y: 0, z: 0 },
-    'UpperArm.R': { x: GAIT_ARM_FORWARD, y: 0, z: 0 },
-  },
-});
-
-/** Every locomotion state on the shared Quaternius clips (same bone names on both bodies). */
 const PLAYER_CLIPS: CharacterRig['clips'] = {
-  idle: { clip: 'Idle', pose: ARMS_CLEAR },
-  walk: { clip: 'Walk', pose: GAIT_ARMS },
-  run: { clip: 'Run', pose: GAIT_ARMS },
-  sprint: { clip: 'Run', rate: 1.25, pose: GAIT_ARMS },
-  crouchIdle: { clip: 'Idle', pose: layered(CROUCH, ARMS_CLEAR) },
-  crouchWalk: { clip: 'Walk', pose: layered(CROUCH, ARMS_CLEAR) },
+  idle: { clip: RELAXED_STANCE.name },
+  walk: { clip: GAITS.walk.name },
+  run: { clip: GAITS.jog.name },
+  sprint: { clip: GAITS.run.name },
+  strafeLeft: { clip: GAITS.strafeLeft.name },
+  strafeRight: { clip: GAITS.strafeRight.name },
+  backpedal: { clip: GAITS.backpedal.name },
+  crouchIdle: { clip: CROUCH_STANCE.name, plantFeet: true },
+  crouchWalk: { clip: GAITS.sneak.name, enterAt: 0 },
   jump: { clip: 'Jump', once: true },
   fall: { clip: 'Jump', holdAt: 0.55 },
 };
+
+const PLAYER_GAITS: readonly GaitSpec[] = Object.values(GAITS);
 
 /**
  * Guard up: both forearms raised in front of the face, the upper arms forward and a little out
@@ -197,7 +167,7 @@ const BLOCK: PoseOffset = {
 const PLAYER_COMBAT_CLIPS: NonNullable<CharacterRig['combatClips']> = {
   attackLight: { clip: 'Punch', once: true },
   attackHeavy: { clip: 'SwordSlash', once: true },
-  block: { clip: 'Idle', pose: BLOCK },
+  block: { clip: RELAXED_STANCE.name, pose: BLOCK, upperBody: true },
   dodge: { clip: 'Roll', once: true },
   stagger: { clip: 'RecieveHit', once: true },
   defeated: { clip: 'Death', once: true, pose: ARMS_CLEAR },
@@ -240,6 +210,17 @@ const skin: SurfaceSpec = {
 };
 /** Garment-scale folds over every fabric. */
 const folds = { detail: 'textures/cloth-folds-detail', tile: 0.45, normalScale: 0.75 };
+/** The boots' laces and rubber (#262). Fully rough: by the fire, any shine showed more than the colour. */
+const rough: SurfaceSpec = {
+  kind: 'cloth',
+  detail: 'textures/leather-detail',
+  macro: { ...folds, normalScale: 0.3 },
+  tile: 0.4,
+  normalScale: 0.6,
+  roughness: 1,
+  roughnessDetail: 0.5,
+  albedoDetail: 0.5,
+};
 const hair: SurfaceSpec = {
   kind: 'hair',
   detail: 'textures/hair-detail',
@@ -287,6 +268,9 @@ const PLAYER_SURFACES: Readonly<Record<string, SurfaceSpec>> = {
     roughnessDetail: 0.9,
     albedoDetail: 0.8,
   },
+  // Shaded like the shoes' leather, so they take light as the rest of the body does (#260).
+  ShoeTrim: { ...rough, metalness: 0.8 },
+  ShoeLaces: rough,
   // Scalp hair (its mass and sculpted locks) is stylized and painted: smooth shading (no strand
   // normals or roughness streaks), its colour broken up by the build's painted clumps, and a
   // broad, soft sheen that wanders slowly over the hair rather than a sharp, ruled band.
@@ -342,8 +326,11 @@ const PLAYER_APPEARANCE: RigAppearance = {
     FacialHairShell: 'facialHair',
     Top: 'primary',
     Bottom: 'secondary',
-    Shoes: 'accent',
+    // The boots are brown leather whatever the outfit: in a pale accent they read as bare feet (#262).
+    ShoeLaces: 'accent',
   },
+  // Trodden laces: at full strength a pale accent glowed in a flashlight (#262).
+  shades: { ShoeLaces: 0.25 },
   surfaces: PLAYER_SURFACES,
   faces: [],
   parts: {
@@ -364,23 +351,19 @@ const PLAYER_APPEARANCE: RigAppearance = {
   },
 };
 
-/**
- * Proportion corrections shared by both bodies (#198, agent's choice): a larger head on a
- * shorter neck and smaller hands. Each body also shortens its own torso and rebalances its arm.
- */
-const PLAYER_SIZE = { Head: 1.1, 'Hand.L': 0.78, 'Hand.R': 0.78 } as const;
-const PLAYER_LENGTH = { Head: 0.75 } as const;
-
-/**
- * An arm rebalanced so the forearm is about 0.87 of the upper arm (#40, for #211), as a real
- * arm's is. The stock forearm is the longer of the two. `upper` scales the upper arm (the
- * `LowerArm` bone's offset), `fore` the forearm (the `Hand` bone's). Shoulder to wrist stays the
- * same length, so combat reach, the flashlight grip and the fingertips at mid-thigh hold.
- */
-const armLength = (upper: number, fore: number) =>
-  ({ 'LowerArm.L': upper, 'LowerArm.R': upper, 'Hand.L': fore, 'Hand.R': fore }) as const;
-
 const PLAYER_FEET = ['Foot.L', 'Foot.R'] as const;
+
+/** The hips and legs: under a block, locomotion keeps them, so the feet step (#231). */
+const PLAYER_LOWER_BODY = [
+  'Root',
+  'Hips',
+  'UpperLeg.L',
+  'LowerLeg.L',
+  'Foot.L',
+  'UpperLeg.R',
+  'LowerLeg.R',
+  'Foot.R',
+] as const;
 
 /** The torso (hips to chest) and each thigh, which the forearms and hands stay out of. */
 const PLAYER_ARM_CLEARANCE: ArmClearanceSpec = {
@@ -405,23 +388,21 @@ const PLAYER_ARM_CLEARANCE: ArmClearanceSpec = {
  */
 export const MALE_RIG: CharacterRig = {
   asset: 'models/player-male',
-  // 1.83 units to the crown, plus a hair allowance (1.86) → 1.8 m; ×1.031 for the shorter
-  // torso and neck of `proportions`.
+  // The asset build proportions the body at this scale (`body-shapes.ts`, #257): 1.77 m from sole
+  // to crown, 1.8 m with hair.
   scale: 0.998,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
+  gaits: PLAYER_GAITS,
+  stances: [RELAXED_STANCE, CROUCH_STANCE],
   combatClips: PLAYER_COMBAT_CLIPS,
   severBones: PLAYER_SEVER_BONES,
   hitBones: PLAYER_HIT_BONES,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
   feet: PLAYER_FEET,
+  lowerBody: PLAYER_LOWER_BODY,
   armClearance: PLAYER_ARM_CLEARANCE,
-  // The chest segment is the masculine body's longest: shorten it and the neck.
-  proportions: {
-    size: PLAYER_SIZE,
-    length: { ...PLAYER_LENGTH, ...armLength(1.33, 0.9), Chest: 0.82, Neck: 0.85 },
-  },
 };
 
 /**
@@ -431,22 +412,21 @@ export const MALE_RIG: CharacterRig = {
  */
 export const FEMALE_RIG: CharacterRig = {
   asset: 'models/player-female',
-  // 1.81 units to the crown, plus the same hair allowance (1.84) → 1.8 m; ×1.017 for
-  // `proportions`.
+  // As the male body's: 1.78 m from sole to crown.
   scale: 0.995,
   facing: Math.PI,
   clips: PLAYER_CLIPS,
+  gaits: PLAYER_GAITS,
+  stances: [RELAXED_STANCE, CROUCH_STANCE],
+  armSpread: 0.09,
   combatClips: PLAYER_COMBAT_CLIPS,
   severBones: PLAYER_SEVER_BONES,
   hitBones: PLAYER_HIT_BONES,
   animations: PLAYER_ANIMATIONS,
   appearance: PLAYER_APPEARANCE,
   feet: PLAYER_FEET,
+  lowerBody: PLAYER_LOWER_BODY,
   armClearance: PLAYER_ARM_CLEARANCE,
-  proportions: {
-    size: PLAYER_SIZE,
-    length: { ...PLAYER_LENGTH, ...armLength(1.29, 0.93), Chest: 0.9, Neck: 0.85 },
-  },
 };
 
 /** The player rig for each body frame. */

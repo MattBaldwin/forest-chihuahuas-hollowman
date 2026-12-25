@@ -43,7 +43,7 @@ describe('generateWorld', () => {
   });
 
   it('matches the golden fingerprint (bump WORLDGEN_VERSION if generation changes)', () => {
-    expect(worldFingerprint(world('golden'))).toMatchInlineSnapshot(`"1b1fdc9c"`);
+    expect(worldFingerprint(world('golden'))).toMatchInlineSnapshot(`"14bd60a5"`);
   });
 
   it('lays out the five rings from the zone content', () => {

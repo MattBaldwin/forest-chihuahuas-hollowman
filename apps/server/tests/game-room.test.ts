@@ -42,6 +42,7 @@ import { roomWorldOffThread, worldgenPool } from '../src/worldgen/pool';
 import {
   GameRoom,
   MOTION_MIN_INTERVAL_TICKS,
+  validateJoinOptions,
   type RoomCreatedReport,
 } from '../src/rooms/game-room';
 
@@ -295,6 +296,27 @@ describe('GameRoom', () => {
     expect(sim.hasPlayer(hostWelcome.playerId)).toBe(true);
   });
 
+  it('ignores a test start a client sends: every multiplayer game starts new (#306)', async () => {
+    const scenario = {
+      scenario: 'start-scenario.endgame',
+      start: {
+        day: 28,
+        players: { any: { xp: 9999, inventory: [{ itemId: 'item.wood', count: 5 }] } },
+      },
+    };
+    expect(validateJoinOptions({ ...OPTIONS, ...scenario })).toEqual(validateJoinOptions(OPTIONS));
+    const { status, json } = await post(HOST_GAME_PATH, { ...OPTIONS, ...scenario });
+    expect(status).toBe(200);
+    const { code, reservation } = json as JoinGameResponse;
+    const { room, welcome } = await connect(reservation);
+    await startGame(code, room);
+    const sim = serverRoom(code).game;
+    expect(sim.phaseClock.day).toBe(1);
+    expect(sim.getProgression(welcome.playerId)).toMatchObject({ level: 1, xp: 0 });
+    expect(sim.getInventory(welcome.playerId)?.slots.every((s) => s === null)).toBe(true);
+    expect(sim.stash.get().slots.every((s) => s === null)).toBe(true);
+  });
+
   it('steps the sim at the server tick rate once the game has started', async () => {
     const { code, room } = await host();
     const sim = serverRoom(code).game;
@@ -430,14 +452,17 @@ describe('reconnection', () => {
     expect(welcome).toMatchObject({ playerId: id, entityId: guest.welcome.entityId });
     expect(sim.isPlayerConnected(id)).toBe(true);
     expect(sim.playerEntity(id)).toBe(guest.welcome.entityId);
-    expect(sim.snapshot().entities[guest.welcome.entityId]?.transform?.yaw).toBeCloseTo(1.25);
+    // Walked right of a camera at yaw 1.25: the body turned to face that way (ADR 0053).
+    expect(sim.snapshot().entities[guest.welcome.entityId]?.transform?.yaw).toBeCloseTo(
+      1.25 - Math.PI / 2,
+    );
     // The new connection starts from a keyframe and the full roster.
     await expect.poll(() => guestSnapshots.stats.keyframes).toBeGreaterThan(keyframesBefore);
     await expect
       .poll(() => guestSnapshots.at(-1)?.entities[guest.welcome.entityId]?.player)
       .toMatchObject({ displayName: 'Guest', connected: true });
     expect(guestSnapshots.at(-1)?.entities[guest.welcome.entityId]?.transform?.yaw).toBeCloseTo(
-      1.25,
+      1.25 - Math.PI / 2,
       2,
     );
 
@@ -489,6 +514,44 @@ describe('reconnection', () => {
     await expect
       .poll(() => reloadSaw.find((e) => isInventory(e) && e.reason === 'SYNC'))
       .toMatchObject({ audience: id, inventory: sim.getInventory(id) });
+  });
+
+  it('shares one camp stash: a deposit reaches everyone, and a reload gets it whole (#38)', async () => {
+    const { room: hostRoom, guest, sim, id } = await gameWithGuest();
+    const seen = (room: ClientRoom) => {
+      const events: SimEvent[] = [];
+      room.onMessage('EVENTS', (m: EventsMessage) => events.push(...m.events));
+      return events;
+    };
+    const hostSaw = seen(hostRoom);
+    const guestSaw = seen(guest.room);
+    // Stand the guest next to the stash, then deposit by intent like the client does.
+    const at = sim.stash.position;
+    sim.setPlayerMotion(id, { ...sim.getPlayerMotion(id)!, x: at.x + 1, z: at.z });
+    sim.giveItem(id, 'item.wood', 5);
+    const wood = sim.getInventory(id)!.slots[0]!.instanceId;
+    guest.room.send('INTENT', {
+      type: 'INTENT',
+      requestId: 9,
+      intent: { type: 'STASH_DEPOSIT', itemInstanceId: wood, count: 3 },
+    });
+    const isStash = (e: SimEvent) => e.type === 'STASH_CHANGED' && e.reason === 'DEPOSITED';
+    await expect.poll(() => hostSaw.find(isStash)).toMatchObject({ entityId: sim.stash.id });
+    await expect.poll(() => guestSaw.find(isStash)).toBeDefined();
+    expect(sim.stash.count('item.wood')).toBe(3);
+    expect(sim.getInventory(id)!.slots[0]!.count).toBe(2);
+
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    const room = await new Client(base).reconnect(token);
+    open.push(room);
+    const reloadSaw = seen(room);
+    await nextWelcome(room);
+    await expect
+      .poll(() => reloadSaw.find((e) => e.type === 'STASH_CHANGED' && e.reason === 'SYNC'))
+      .toMatchObject({ inventory: sim.stash.get() });
   });
 
   it('keeps equipment private, shows visible gear to all, and resyncs it on reload', async () => {
