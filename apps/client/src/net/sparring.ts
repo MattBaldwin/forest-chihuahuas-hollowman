@@ -137,7 +137,7 @@ export function sparDeathRules(rules: DeathRulesDef): DeathRulesDef {
 }
 
 /** Metres from the start the local player walks before `?spar=down`'s executioner appears. */
-export const DOWN_YOU_AFTER = 4;
+export const DOWN_YOU_AFTER = 3;
 
 /**
  * The death rules for `?spar=down`: the real ones, except that the alone bleed-out is as long as

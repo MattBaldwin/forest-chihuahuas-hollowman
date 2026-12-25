@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { DownedState } from '@fch/protocol';
-import { onGameEvents, useGameState } from '../../../state/game-store';
+import { gameStore, onGameEvents, useGameState } from '../../../state/game-store';
 import { secondsLeft } from '../../../scenes/downed/status-markers';
 import { downedText, respawnText, type DownedText } from './downed-text';
 import styles from './DownedOverlay.module.css';
 
-/** How long the card after waking at camp stays up, ms. */
-const WOKE_MS = 7000;
+/**
+ * The card after waking at camp stays up until the player walks this far from where they woke
+ * (they have read it and are on their way), or for `WOKE_MS` at most.
+ */
+const WOKE_WALK_M = 2;
+const WOKE_MS = 20_000;
 
 /**
  * The downed screen (#42). While the local player is down: the stakes and the seconds they have
@@ -24,14 +28,14 @@ export function DownedOverlay() {
     return players.length > 0 && players.every((e) => e.player?.downed);
   });
   const localEntityId = useGameState((s) => s.localEntityId);
-  const [woke, setWoke] = useState<DownedText | null>(null);
+  const [woke, setWoke] = useState<(DownedText & { x: number; z: number }) | null>(null);
 
   useEffect(
     () =>
       onGameEvents((events) => {
         for (const e of events) {
           if (e.type === 'PLAYER_RESPAWNED' && e.entityId === localEntityId) {
-            setWoke(respawnText(e.reason, e.packId !== null));
+            setWoke({ ...respawnText(e.reason, e.packId !== null), x: e.x, z: e.z });
           }
         }
       }),
@@ -40,7 +44,15 @@ export function DownedOverlay() {
   useEffect(() => {
     if (!woke) return;
     const timer = setTimeout(() => setWoke(null), WOKE_MS);
-    return () => clearTimeout(timer);
+    // From where they woke (the event's), not the store's: its snapshot may still be the old one.
+    const stop = gameStore.subscribe((s) => {
+      const at = s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform;
+      if (at && Math.hypot(at.x - woke.x, at.z - woke.z) > WOKE_WALK_M) setWoke(null);
+    });
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
   }, [woke]);
   useEffect(() => {
     if (down) setWoke(null);

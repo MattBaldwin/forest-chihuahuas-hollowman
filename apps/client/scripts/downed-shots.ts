@@ -183,7 +183,7 @@ for (const [device, options] of Object.entries(DEVICES)) {
       await page.waitForTimeout(8000);
       // Run out of camp; the executioner comes, and its blows land.
       const release = await stick(page, 0, -1);
-      await page.waitForTimeout(1500);
+      await page.waitForTimeout(1000);
       await release();
       await waitDowned(page, 'local', true);
       // Hold the downed screen's number still for the frame.
