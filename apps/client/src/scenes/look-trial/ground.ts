@@ -62,15 +62,15 @@ const SURFACE = /* glsl */ `
   float rim = dk * smoothstep( 0.05, 0.07, df ) * ( 1.0 - smoothstep( 0.075, 0.12, df ) );
   float scuff = dk * ( 1.0 - smoothstep( 0.1, 0.24, dv ) );
   diffuseColor.rgb *= ( 1.0 - 0.5 * furrow ) * ( 1.0 - 0.16 * scuff ) * ( 1.0 + 0.2 * rim );
-  // Rain that has not dried: a flat dark skin that holds the sky, in a wider ring of damp earth.
+  // Moss in cushions between the tufts, plain and soft where the turf is all blades.
+  float cushion = w2 * smoothstep( 0.5, 0.58, texture2D( ltDetail, gq * 0.19 ).g + 0.25 * ( turf.g - 0.5 ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.13, 0.2, 0.035 ) * ( 0.7 + 0.6 * turf.g ) * vSplat.w, 0.8 * cushion );
+  // Earth that has not dried since the last rain.
   float wet = w0 * ( vWet + ( earth.g - 0.4 ) * 0.35 );
-  float pool = smoothstep( 0.62, 0.72, wet );
   diffuseColor.rgb *= 1.0 - 0.4 * smoothstep( 0.3, 0.6, wet );
-  float graze = 1.0 - abs( normalize( cameraPosition - vLtWorld ).y );
-  diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.05, 0.05, 0.04 ), vec3( 0.2, 0.25, 0.23 ), graze * graze ), 0.8 * pool );
-  vec2 slope = ( earth.ba - 0.5 ) * 1.1 * w0 + ( leaves.ba - 0.5 ) * 1.3 * w1 + ( turf.ba - 0.5 ) * 0.9 * w2;
+  vec2 slope = ( earth.ba - 0.5 ) * 1.1 * w0 + ( leaves.ba - 0.5 ) * 1.3 * w1 + ( turf.ba - 0.5 ) * ( 0.9 - 0.6 * cushion ) * w2;
   float ltFar = 1.0 - smoothstep( 14.0, 40.0, distance( vLtWorld, cameraPosition ) );
-  vec3 ltN = normalize( normalize( vLtNormal ) + vec3( slope.x, 0.0, slope.y ) * ltFar * ( 1.0 - pool ) );
+  vec3 ltN = normalize( normalize( vLtNormal ) + vec3( slope.x, 0.0, slope.y ) * ltFar );
   vec3 normal = normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz );
   vec3 nonPerturbedNormal = normal;`;
 
@@ -171,7 +171,14 @@ export function groundMesh(): BufferGeometry {
   return g;
 }
 
-export function createGround(): { mesh: Mesh; textures: Texture[] } {
+export interface Ground {
+  mesh: Mesh;
+  textures: Texture[];
+  /** Darkens the earth where something stands on it: `gap` is metres to the nearest thing. */
+  press(gap: (x: number, z: number) => number): void;
+}
+
+export function createGround(): Ground {
   const g = groundMesh();
   const textures = [dirtDetail(), litterDetail(), turfDetail()];
   const u = (hex: string) => ({ value: new Color(hex) });
@@ -197,5 +204,11 @@ export function createGround(): { mesh: Mesh; textures: Texture[] } {
   const mesh = new Mesh(g, trialMaterial({ detail: textures[0]! }, extra));
   mesh.name = 'look-trial-ground';
   mesh.receiveShadow = true;
-  return { mesh, textures };
+  const press = (gap: (x: number, z: number) => number) => {
+    const splat = g.getAttribute('aSplat');
+    const at = g.getAttribute('position');
+    for (let i = 0; i < splat.count; i++)
+      splat.setW(i, splat.getW(i) * (1 - 0.42 * smooth(0.5, -0.1, gap(at.getX(i), at.getZ(i)))));
+  };
+  return { mesh, textures, press };
 }

@@ -5,6 +5,8 @@ import { Builder, plank, tube } from './builder';
 /** The built things in the trial (#315): the lookout tower and the hollowed campsite. */
 const c = (hex: string) => new Color(hex);
 const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
+/** One plain spot of any detail texture. */
+const INSIDE_UV = 0.5;
 
 export interface SetPiece {
   /** Timber and metal: the wood material. */
@@ -238,7 +240,7 @@ export function tower(H = 15): SetPiece {
 }
 
 /** An A-frame tent left open: sagging ridge, tight guy lines, a mouth with nothing in it. */
-export function tent(): SetPiece {
+export function tent(liner = '#8f3524'): SetPiece {
   const cloth = new Builder();
   const wood = new Builder();
   const black = new Builder();
@@ -331,14 +333,61 @@ export function tent(): SetPiece {
       c('#c9b58c'),
     );
   }
-  for (const z of [L - 0.08, -L + 0.02]) {
-    const n = V(0, 0, Math.sign(z));
-    const white = c('#ffffff');
-    const id = [V(-W * 0.97, 0.02, z), V(W * 0.97, 0.02, z), V(0, H - 0.05, z)].map((p) =>
-      black.vertex(p, n, white, 0, 0),
+  // Inside, the canvas and the ground sheet show for an arm's length, then nothing does.
+  const far = L - 1.35;
+  const dim = c(liner);
+  for (const part of [-1, 0, 1]) {
+    const base = wood.count;
+    for (let i = 0; i <= 5; i++)
+      for (let j = 0; j <= 4; j++) {
+        const [t, v] = [i / 5, j / 4];
+        const z = L - 0.05 - (L - 0.05 - far) * t;
+        const at = part
+          ? sheet(part, (1 - z / L) / 2, v, -0.03)
+          : V((2 * v - 1) * W * 0.93, 0.035, z);
+        color
+          .copy(part ? dim : c('#4d5145'))
+          .multiplyScalar((part ? 0.62 : 0.7) * (1 - t) ** 1.7 * (part ? 0.6 + 0.4 * v : 1));
+        wood.vertex(at, V(-part, part ? 0.2 : 1, 0).normalize(), color, INSIDE_UV, INSIDE_UV);
+      }
+    for (let i = 0; i < 5; i++)
+      for (let j = 0; j < 4; j++) {
+        const o = base + i * 5 + j;
+        if (part > 0) wood.quad(o, o + 1, o + 6, o + 5);
+        else wood.quad(o, o + 5, o + 6, o + 1);
+      }
+  }
+  // A sleeping bag, still laid out, its head to the door.
+  for (let k = 0; k < 2; k++)
+    tube(
+      wood,
+      [
+        [-0.12, 0.02],
+        [-0.16, 0.13],
+        [-0.4, 0.17],
+        [-0.85, 0.16],
+        [-1.3, 0.14],
+      ].map(([z, radius], i) => ({
+        at: V(k ? 0.5 : -0.42, 0.06, L + z!),
+        radius: radius! * (k ? 0.9 : 1.1),
+        color: c(k ? '#6f7f94' : '#c79a52').multiplyScalar([0.85, 0.8, 0.6, 0.28, 0][i]!),
+      })),
+      10,
+      (a) => 1 + 0.35 * Math.abs(Math.cos(a)),
     );
-    if (z > 0) black.index.push(id[0]!, id[1]!, id[2]!);
-    else black.index.push(id[0]!, id[2]!, id[1]!);
+  // Closed off along the canvas itself, which sags: a flat board would come through it.
+  for (const z of [far, -L + 0.02]) {
+    const n = V(0, 0, Math.sign(z));
+    const u = (1 - z / L) / 2;
+    const down = Array.from({ length: 9 }, (_, i) => i / 8);
+    const outline = [
+      ...down.map((v) => sheet(-1, u, 1 - v, -0.035)),
+      ...down.slice(1).map((v) => sheet(1, u, v, -0.035)),
+    ].map((p) => black.vertex(p, n, c('#ffffff'), 0, 0));
+    const middle = black.vertex(V(0, 0.02, z), n, c('#ffffff'), 0, 0);
+    for (let i = 0; i < outline.length - 1; i++)
+      if (z > 0) black.index.push(middle, outline[i + 1]!, outline[i]!);
+      else black.index.push(middle, outline[i]!, outline[i + 1]!);
   }
   const pole = c('#a5835a');
   const rope = c('#c9b58c');

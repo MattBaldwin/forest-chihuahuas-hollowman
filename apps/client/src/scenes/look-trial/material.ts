@@ -37,6 +37,8 @@ export interface SurfaceOptions {
   /** Moss on what faces up. */
   moss?: ColorRepresentation;
   mossAmount?: number;
+  /** Moss ends at a ragged line, as it does on stone; on bark it thins out. */
+  mossEdge?: boolean;
   /** An edge of light round the silhouette (people). */
   rim?: number;
   /** Sways in the wind by its `aWind` attribute. */
@@ -88,7 +90,9 @@ vec3 ltThroughAir( vec3 color, vec3 world, float dark ) {
   float toward = pow( max( dot( ray / max( d, 1e-3 ), ltSunDir ), 0.0 ), 5.0 );
   haze += ltGlow * ltAir.z * toward;
   color = mix( color, haze, f * ( 1.0 - 0.8 * dark ) );
-  float low = exp( - max( world.y + 0.3, 0.0 ) * 1.15 ) * smoothstep( 9.0, 34.0, d );
+  // Mist lies along the ground, thin and uneven, and only at night does it amount to anything.
+  float bed = 0.55 + 0.45 * sin( world.x * 0.33 + ltTime * 0.05 + 1.7 * sin( world.z * 0.21 ) );
+  float low = mix( exp( - max( world.y - 0.5, 0.0 ) * 1.0 ) * bed, exp( - max( world.y + 0.3, 0.0 ) * 1.15 ), ltDay ) * smoothstep( 9.0, 34.0, d );
   return mix( color, ltMist, low * ltAir.w * ( 1.0 - 0.6 * dark ) );
 }
 `;
@@ -135,7 +139,8 @@ ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind ? 'attribute float aWind;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; attribute vec2 aCard;' : ''}
 ${o.leaves ? CLEAR : ''}
-${o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}
+${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}
+${o.melts ? 'attribute vec3 aHold;' : ''}
 ${o.opens || o.leaves ? KEEP : ''}`;
   const main = /* glsl */ `
 ${o.lay === 'bind' ? 'vLtBind = position; vLtBindN = normal;' : ''}
@@ -165,7 +170,9 @@ ${
   o.opens
     ? /* glsl */ `vLtKeep = ltKeep( ltModel[ 3 ].xyz );
 transformed *= step( 1e-3, vLtKeep );`
-    : ''
+    : o.melts
+      ? HOLD
+      : ''
 }
 ${
   o.leaves
@@ -203,6 +210,14 @@ if ( aCard.y > 50.0 ) {
   vLtWorld += spread;
   vLtNormal = normalize( vLtNormal + spread * 0.35 );
   transformed += ( spread * mat3( ltModel ) ) / ( size * size );
+} else {
+  // A fern, a flower or a tuft folds down whole when the camera is almost in it.
+  vec3 eye = cameraPosition - ltModel[ 3 ].xyz;
+  float size = length( ltModel[ 0 ].xyz );
+  eye.y -= clamp( eye.y, 0.0, 0.9 * size );
+  float near = smoothstep( 0.8, 1.5, length( eye ) );
+  transformed *= near;
+  vLtWorld = mix( ltModel[ 3 ].xyz, vLtWorld, near );
 }`
     : ''
 }
@@ -240,15 +255,35 @@ float ltKeep( vec3 foot ) {
  * Multisampled, a melting trunk covers fewer and fewer of each pixel's samples: truly see-through,
  * with no pattern. Without samples (Low) it takes the game's own rule, the noise of `OccluderFade`.
  */
+const PANE = /* glsl */ `
+#ifdef ALPHA_TO_COVERAGE
+  if ( vLtUv.x > 150.0 ) ltMelt *= 0.3;
+#else
+  if ( vLtUv.x > 150.0 ) discard; // no half measures on Low: glass so clear it isn't there
+#endif`;
 const LURK = `mix( 1.0, 0.8 * vLtCome * smoothstep( 0.15, 0.75, abs( dot( normalize( vLtNormal ), normalize( cameraPosition - vLtWorld ) ) ) ), ltDay )`;
-const melt = (tree: boolean, lurks = false) => /* glsl */ `float ltMelt = ${
+/**
+ * What people left goes whole, never cut open: `aHold` is half its width, its height and half its
+ * depth, and it fades as the camera comes up to that box: from an arm's length for a post or a
+ * lantern, only on touching it for a tent. Without `aHold` it melts by the metre (`melt`).
+ */
+const HOLD = /* glsl */ `vLtKeep = - 1.0;
+if ( aHold.y > 0.0 ) {
+  float size = length( ltModel[ 0 ].xyz );
+  vec3 eye = ( ( cameraPosition - ltModel[ 3 ].xyz ) * mat3( ltModel ) ) / ( size * size );
+  vec3 out3 = max( vec3( abs( eye.x ) - aHold.x, eye.y - aHold.y, abs( eye.z ) - aHold.z ), 0.0 );
+  float near = mix( 1.0, 0.25, smoothstep( 0.9, 2.2, aHold.x + aHold.z ) );
+  vLtKeep = smoothstep( near, near + 0.3, length( out3 ) * size );
+}`;
+const melt = (tree: boolean, lurks = false, panes = false) => /* glsl */ `float ltMelt = ${
   lurks
     ? LURK
     : tree
       ? `min( vLtKeep, smoothstep( 1.7, 1.9, distance( vLtWorld, cameraPosition ) ) )`
       : // Four samples a pixel make a slow fade over a broad sheet into rings: a clean edge instead.
-        'smoothstep( 1.41, 1.45, distance( vLtWorld, cameraPosition ) )'
+        'vLtKeep < 0.0 ? smoothstep( 1.41, 1.45, distance( vLtWorld, cameraPosition ) ) : vLtKeep'
 };
+${panes ? PANE : ''}
 #ifdef ALPHA_TO_COVERAGE
   if ( ltMelt < 0.02 ) discard;
   diffuseColor.a = ltMelt;
@@ -311,10 +346,13 @@ const EDGE = /* glsl */ `
 /** Light finds its way under the leaves: a floor of it keeps their undersides green, off black. */
 const NIGHT_LEAVES = /* glsl */ `
   outgoingLight += diffuseColor.rgb * mix( vec3( 0.1, 0.17, 0.23 ), vec3( 0.2, 0.26, 0.12 ), ltDay ) * ( 0.65 - 0.35 * ltN.y );`;
-/** The same for trunks, and a pale edge that sets them apart from the dark behind. */
-const NIGHT_WOOD = /* glsl */ `
+/**
+ * The same for trunks, and a pale moonlit edge that sets them apart from the dark behind. What
+ * people left takes more of it (`edge`) than bark does: it has to stand out from the trees.
+ */
+const nightWood = (edge: number) => /* glsl */ `
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
-  outgoingLight += ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) + ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
+  outgoingLight += ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) + ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
 
@@ -338,6 +376,8 @@ const HEART = ((): string => {
 
 /** The uv that marks a vertex as cloth. */
 export const CLOTH_UV = 100.5;
+/** The uv that marks a vertex as clear glass. */
+export const PANE_UV = 200.5;
 const CLOTH_PARS = /* glsl */ `
 float ltH3( vec3 p ) { p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) ); p += dot( p, p.yxz + 33.33 ); return fract( ( p.x + p.y ) * p.z ); }
 float ltN3( vec3 p ) {
@@ -393,7 +433,7 @@ function surface(o: SurfaceOptions, tint?: string): string {
         })();
   return /* glsl */ `
   ${o.leaves ? OPEN_VIEW : ''}
-${o.opens || o.melts || o.lurks ? melt(!!o.opens, o.lurks) : ''}
+${o.opens || o.melts || o.lurks ? melt(!!o.opens, o.lurks, o.cloth === 'marked') : ''}
   float ltDk = ltDarkness( vLtWorld );
   vec3 ltN = normalize( vLtNormal );
   // An edge light is a sliver of the surface's width: on anything narrow it breaks into bright
@@ -406,14 +446,20 @@ ${o.opens || o.melts || o.lurks ? melt(!!o.opens, o.lurks) : ''}
   }
   ${o.leaves ? HEART : ''}
   ${tint ?? ''}
-  ${o.cloth ? `${o.cloth === true ? '' : 'if ( vLtUv.x > 50.0 ) '}{ ${CLOTH} }${o.cloth === true ? '' : ' else'}` : ''}
+  ${o.cloth ? `${o.cloth === true ? '' : 'if ( vLtUv.x > 50.0 && vLtUv.x < 150.0 ) '}{ ${CLOTH} }${o.cloth === true ? '' : ' else'}` : ''}
   ${
     o.detail
       ? `{ ${sample}
   diffuseColor.rgb *= mix( 1.0, ltD.r * 2.0, ${n(o.tone, 1)}${tint ? ' * ltWeave' : ''} );
   ${
     o.moss
-      ? `float ltM = smoothstep( 0.55, 0.95, ltN.y + ( ltD.g - 0.5 ) * 0.6 ) * ${n(o.mossAmount, 1)};
+      ? `float ltM = ${o.mossEdge ? 'smoothstep( 0.74, 0.8, normalize( vLtNormal ).y + ( ltD.g - 0.5 ) * 0.7 )' : 'smoothstep( 0.55, 0.95, ltN.y + ( ltD.g - 0.5 ) * 0.6 )'} * ${n(o.mossAmount, 1)};
+  ${
+    // Damp and soil round a stone's foot, and a thin dark line where the moss ends.
+    o.mossEdge
+      ? `diffuseColor.rgb *= mix( 0.42, 1.0, smoothstep( 0.16, 0.5, vLtBind.y + 0.3 * ( ltD.g - 0.5 ) ) ) * ( 1.0 - 0.4 * smoothstep( 0.6, 0.74, normalize( vLtNormal ).y + ( ltD.g - 0.5 ) * 0.7 ) );`
+      : ''
+  }
   diffuseColor.rgb = mix( diffuseColor.rgb, ltMoss * ( 0.55 + 0.9 * ltD.g ), ltM );`
       : ''
   } }`
@@ -427,7 +473,8 @@ const FINISH = /* glsl */ `
   // By moonlight the eye loses colour before it loses shape; firelight keeps its warmth.
   float ltL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
   float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
-  outgoingLight = mix( outgoingLight, ltL * vec3( 0.62, 1.0, 1.42 ), 0.62 * ( 1.0 - ltDay ) * ltCool );
+  // Shadows go to ink blue, and what the moon strikes to silver.
+  outgoingLight = mix( outgoingLight, ltL * mix( vec3( 0.42, 0.86, 1.62 ), vec3( 0.86, 1.02, 1.16 ), smoothstep( 0.03, 0.22, ltL ) ), 0.66 * ( 1.0 - ltDay ) * ltCool );
   outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.48, 0.62, ltDay ) + ltDark, ltDk );
   // Lanterns someone keeps lit: the nearest few, without shadows. Their glass is the light itself.
   if ( ltDay < 0.95 ) for ( int i = 0; i < ${LAMPS}; i ++ ) {
@@ -493,7 +540,7 @@ ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
-${o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}
+${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;
 ${AIR_PARS}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
       )
@@ -510,7 +557,7 @@ ${AIR_PARS}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
               ? NIGHT_LEAVES
               : extra
                 ? ''
-                : NIGHT_WOOD) + FINISH,
+                : nightWood(o.melts || o.mossEdge ? 4 : 1.8)) + FINISH,
       );
   };
   const key = JSON.stringify([
@@ -524,6 +571,7 @@ ${AIR_PARS}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
     o.bump,
     !!o.moss,
     o.mossAmount,
+    !!o.mossEdge,
     o.rim,
     o.wind,
     o.twoSided,

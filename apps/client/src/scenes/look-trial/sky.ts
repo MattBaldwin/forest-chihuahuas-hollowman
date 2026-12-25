@@ -52,14 +52,8 @@ vec2 ltPuffs( vec2 q, float row ) {
   }
   return vec2( max( edge, - q.y - 0.02 * n2( q * 40.0 ) ), lit / sum );
 }
-void main() {
-  vec3 d = normalize( vDir );
-  float up = max( d.y, 0.0 );
-  vec3 c = mix( ltHorizon, ltZenith, 1.0 - exp( - up * 3.4 ) );
-  float toward = max( dot( d, ltSunDir ), 0.0 );
-  c += ltGlow * ltAir.z * ( 0.55 * pow( toward, 6.0 ) + 0.9 * pow( toward, 60.0 ) );
-  // Built-up summer clouds in banks: round heads over flat feet, lit from the light's side.
-  float az = atan( d.x, - d.z );
+/* Built-up summer clouds in banks: round heads over flat feet, lit from the light's side. */
+vec4 ltClouds( vec3 c, vec3 d, float az, float toward ) {
   float cover = 0.0;
   for ( int k = 0; k < 2; k ++ ) {
     float row = float( k );
@@ -74,16 +68,9 @@ void main() {
     c = mix( c, tone, body * mix( 0.8, 0.96, ltDay ) );
     cover = max( cover, body );
   }
-  float night = 1.0 - ltDay;
-  if ( night > 0.01 ) {
-    vec2 s = d.xz / ( 1.0 + d.y ) * 150.0;
-    vec2 id = floor( s );
-    float star = step( 0.975, h2( id ) ) * smoothstep( 0.24, 0.0, length( fract( s ) - 0.5 ) );
-    c += vec3( 0.75, 0.88, 1.0 ) * star * ( 1.0 - cover ) * night * 0.9 * smoothstep( 0.05, 0.4, up );
-    float disc = smoothstep( 0.99875, 0.99905, toward );
-    float face = 0.8 + 0.3 * n2( d.xy * 90.0 );
-    c = mix( c, vec3( 0.93, 0.97, 0.88 ) * 1.15 * face, disc * night );
-  }
+  return vec4( c, cover );
+}
+vec3 ltTrees( vec3 c, vec3 d, float az ) {
   // The forest goes on past the last tree: two far lines of tops, the nearer one darker.
   float el = asin( clamp( d.y, - 1.0, 1.0 ) );
   for ( int k = 0; k < 2; k ++ ) {
@@ -105,6 +92,35 @@ void main() {
     vec3 wood = mix( vec3( 0.006, 0.022, 0.03 ), vec3( 0.045, 0.12, 0.085 ), ltDay );
     c = mix( c, mix( c, wood, mix( 0.5, 0.78, row ) ), smoothstep( 0.0025, - 0.0025, el - line ) );
   }
+  return c;
+}
+void main() {
+  vec3 d = normalize( vDir );
+  float up = max( d.y, 0.0 );
+  vec3 c = mix( ltHorizon, ltZenith, 1.0 - exp( - up * 3.4 ) );
+  float toward = max( dot( d, ltSunDir ), 0.0 );
+  c += ltGlow * ltAir.z * ( 0.55 * pow( toward, 6.0 ) + 0.9 * pow( toward, 60.0 ) );
+  float az = atan( d.x, - d.z );
+  // Behind the camp the angle wraps round: there the two ends are drawn over each other.
+  float wrap = 0.5 * smoothstep( 2.7, 3.14159, abs( az ) );
+  float other = az - sign( az ) * 6.283185;
+  vec4 cloud = ltClouds( c, d, az, toward );
+  if ( wrap > 0.0 ) cloud = mix( cloud, ltClouds( c, d, other, toward ), wrap );
+  c = cloud.rgb;
+  float cover = cloud.a;
+  float night = 1.0 - ltDay;
+  if ( night > 0.01 ) {
+    vec2 s = d.xz / ( 1.0 + d.y ) * 150.0;
+    vec2 id = floor( s );
+    float star = step( 0.975, h2( id ) ) * smoothstep( 0.24, 0.0, length( fract( s ) - 0.5 ) );
+    c += vec3( 0.75, 0.88, 1.0 ) * star * ( 1.0 - cover ) * night * 0.9 * smoothstep( 0.05, 0.4, up );
+    float disc = smoothstep( 0.99875, 0.99905, toward );
+    float face = 0.8 + 0.3 * n2( d.xy * 90.0 );
+    c = mix( c, vec3( 0.93, 0.97, 0.88 ) * 1.15 * face, disc * night );
+  }
+  vec3 wood = ltTrees( c, d, az );
+  if ( wrap > 0.0 ) wood = mix( wood, ltTrees( c, d, other ), wrap );
+  c = wood;
   gl_FragColor = vec4( c, 1.0 );
 }`,
   });
