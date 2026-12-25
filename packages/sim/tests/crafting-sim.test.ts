@@ -5,7 +5,7 @@ import {
   loadGameContent,
   worldContent,
 } from '@fch/content';
-import type { InputCommand, Intent, SimEvent } from '@fch/protocol';
+import { INPUT_BUTTON, type InputCommand, type Intent, type SimEvent } from '@fch/protocol';
 import { generateWorld } from '@fch/worldgen';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MOVEMENT } from '../src/movement';
@@ -25,12 +25,18 @@ const HZ = 20;
 type StartItems = { itemId: string; count: number }[];
 
 function setup(
-  opts: { on?: boolean; slots?: number; fire?: typeof FIRE; stash?: StartItems } = {},
+  opts: {
+    on?: boolean;
+    slots?: number;
+    fire?: typeof FIRE;
+    stash?: StartItems;
+    content?: ReturnType<typeof loadGameContent>;
+  } = {},
 ) {
   const sim = createSim({
     seed: 'crafting',
     mode: 'MULTIPLAYER',
-    content,
+    content: opts.content ?? content,
     craftingOn: opts.on ?? true,
     ...(opts.stash ? { start: { stash: opts.stash } } : {}),
     config: {
@@ -72,6 +78,40 @@ const ofType = <K extends SimEvent['type']>(events: readonly SimEvent[], type: K
   events.filter((e): e is Extract<SimEvent, { type: K }> => e.type === type);
 
 const recipe = (id: string) => content.get(RecipeType, id as never)!;
+
+/**
+ * The game's content plus test-only recipes (fixtures): a NOTE unlock, and the requirements no
+ * camp can meet yet (a structure, a chihuahua in the party). Every rule they exercise is generic.
+ */
+function withFixtures() {
+  return loadGameContent()
+    .register([
+      RecipeType.define({
+        id: 'recipe.zz-test-note',
+        inputs: [{ item: 'item.stick', count: 1 }],
+        outputs: [{ item: 'item.fiber', count: 1 }],
+        seconds: 1,
+        unlock: { kind: 'NOTE', note: 'item.bone' },
+      }),
+      RecipeType.define({
+        id: 'recipe.zz-test-structure',
+        inputs: [{ item: 'item.stick', count: 1 }],
+        outputs: [{ item: 'item.fiber', count: 1 }],
+        seconds: 1,
+        unlock: { kind: 'START' },
+        requiresStructure: 'structure.workbench',
+      }),
+      RecipeType.define({
+        id: 'recipe.zz-test-chihuahua',
+        inputs: [{ item: 'item.stick', count: 1 }],
+        outputs: [{ item: 'item.fiber', count: 1 }],
+        seconds: 1,
+        unlock: { kind: 'START' },
+        requiresChihuahua: { role: 'KEEPER' },
+      }),
+    ])
+    .assertValid();
+}
 const ticksFor = (id: string) => Math.ceil(recipe(id).seconds * HZ) + 1;
 
 describe('the crafting switch', () => {
@@ -255,6 +295,64 @@ describe('crafting (#307)', () => {
     expect(held()).toEqual({ 'item.stick': 1, 'item.fiber': 2 });
   });
 
+  it('is interrupted by damage, and then uses nothing', () => {
+    const { sim, craft, ticks, held } = setup();
+    sim.giveItem('p1', 'item.stick', 1);
+    sim.giveItem('p1', 'item.fiber', 2);
+    const at = sim.getPlayerMotion('p1')!;
+    const foe = sim.spawnCombatant({
+      faction: 'HOLLOW',
+      position: { x: at.x, y: at.y, z: at.z + 1.2 },
+      yaw: 0,
+      healthMax: 50,
+    });
+    sim.events.drain();
+    expect(craft('recipe.torch')).toEqual({ ok: true });
+    sim.setCombatantControl(foe, { buttons: INPUT_BUTTON.ATTACK_LIGHT, yaw: 0 });
+    ticks(1);
+    sim.setCombatantControl(foe, { buttons: 0, yaw: 0 });
+    ticks(ticksFor('recipe.torch'));
+    const events = sim.events.drain();
+    expect(ofType(events, 'ENTITY_DAMAGED').length).toBeGreaterThan(0);
+    expect(ofType(events, 'INTERACTION_ENDED')[0]).toMatchObject({
+      outcome: 'INTERRUPTED',
+      reason: 'DAMAGED',
+    });
+    expect(ofType(events, 'CRAFTED')).toEqual([]);
+    expect(held()).toEqual({ 'item.stick': 1, 'item.fiber': 2 });
+  });
+
+  it('two players at the fire drawing on the same stash: one craft, nothing lost or doubled', () => {
+    // Each needs two fiber and holds one; the stash has one more: enough for only one of them.
+    const { sim, act, ticks, held } = setup({ stash: [{ itemId: 'item.fiber', count: 1 }] });
+    sim.addPlayer('p2', { displayName: 'P2' });
+    // Beside p1, at the fire too.
+    const here = sim.getPlayerMotion('p1')!;
+    sim.setPlayerMotion('p2', { ...here, x: here.x + 0.3 });
+    for (const who of ['p1', 'p2']) {
+      sim.giveItem(who, 'item.cloth', 2);
+      sim.giveItem(who, 'item.fiber', 1);
+    }
+    ticks(10);
+    sim.events.drain();
+    const craft = (who: string) =>
+      act({ type: 'CRAFT', recipeId: 'recipe.work-gloves', count: 1 }, who);
+    // Both start in the same tick, and both may: each sees the stash's fiber.
+    expect(craft('p1')).toEqual({ ok: true });
+    expect(craft('p2')).toEqual({ ok: true });
+    ticks(ticksFor('recipe.work-gloves') + 2);
+    const events = sim.events.drain();
+    // Exactly one finishes; the other ends for want of materials and keeps everything.
+    expect(ofType(events, 'CRAFTED')).toHaveLength(1);
+    expect(ofType(events, 'INTERACTION_ENDED')).toContainEqual(
+      expect.objectContaining({ outcome: 'INTERRUPTED', reason: 'MISSING_MATERIALS' }),
+    );
+    const all = { ...held('p1') };
+    for (const [k, v] of Object.entries(held('p2'))) all[k] = (all[k] ?? 0) + v;
+    expect(all).toEqual({ 'item.work-gloves': 1, 'item.cloth': 2, 'item.fiber': 1 });
+    expect(sim.stash.count('item.fiber')).toBe(0);
+  });
+
   it('is interrupted when a shared input leaves the stash mid-channel', () => {
     const { sim, craft, ticks, held } = setup({ stash: [{ itemId: 'item.fiber', count: 1 }] });
     sim.giveItem('p1', 'item.cloth', 2);
@@ -337,6 +435,30 @@ function groundCount(
   }
   return n;
 }
+
+describe('recipe rules from data (fixtures)', () => {
+  it('learns a NOTE recipe the moment the note is held, and only then', () => {
+    const { sim, craft, ticks, held } = setup({ content: withFixtures() });
+    sim.giveItem('p1', 'item.stick', 1);
+    expect(craft('recipe.zz-test-note')).toEqual({ ok: false, reason: 'UNKNOWN_RECIPE' });
+    sim.events.drain();
+    sim.giveItem('p1', 'item.bone', 1);
+    ticks(10);
+    const known = ofType(sim.events.drain(), 'RECIPES_KNOWN');
+    expect(known.flatMap((e) => e.recipeIds)).toContain('recipe.zz-test-note');
+    expect(craft('recipe.zz-test-note')).toEqual({ ok: true });
+    ticks(Math.ceil(1 * HZ) + 1);
+    expect(held()).toMatchObject({ 'item.fiber': 1, 'item.bone': 1 });
+  });
+
+  it('refuses a recipe whose structure or chihuahua the camp cannot meet yet', () => {
+    const { sim, craft } = setup({ content: withFixtures() });
+    sim.giveItem('p1', 'item.stick', 2);
+    expect(craft('recipe.zz-test-structure')).toEqual({ ok: false, reason: 'NEEDS_STATION' });
+    expect(craft('recipe.zz-test-chihuahua')).toEqual({ ok: false, reason: 'NEEDS_STATION' });
+    expect(sim.getInventory('p1')!.slots.find((s) => s?.itemId === 'item.stick')?.count).toBe(2);
+  });
+});
 
 describe('the first minutes', () => {
   /** How far a player walks in a minute. */
