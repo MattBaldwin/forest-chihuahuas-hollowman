@@ -98,6 +98,8 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     nodeDefs: defs,
     containers: containerSites,
     containerDefs,
+    nodeShape: (id) => nodes.shapeOf(id),
+    containerShape: (form) => containers.shapeOf(form),
   });
   const look = {
     x: 0,

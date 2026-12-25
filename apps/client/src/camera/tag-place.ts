@@ -1,0 +1,276 @@
+/**
+ * Where the interact name tag goes (#296 review round 3). The tag names the object, so it is tied
+ * to it: 12 to 20 pt above its drawn outline, with a small tail pointing down at it. When that
+ * spot is taken (the crosshair, the player, the path ahead upright, a touch button, the top of
+ * the HUD) the tag moves the least it can: sideways at the same height, then beside the object,
+ * then below it, and a thin pointer leads from the tag to the object.
+ *
+ * #273 moved the upright prompt into the sky because below the horizon lies the path ahead, where
+ * the beam lands and threats appear, then the player. The tag keeps that: upright on a touch
+ * screen it never covers the lane from the player up to the crosshair.
+ *
+ * Pure: the game scene projects the target (`projectBounds`) and publishes the spot each frame.
+ */
+import { promptBand, type PromptLayout, type ScreenRect } from './prompt-place';
+
+export interface TagLayout extends PromptLayout {
+  /** The local player as drawn, CSS px (kept clear; upright, the lane above it too). */
+  player?: ScreenRect | null;
+  /** The crosshair's x, CSS px from the left. Default the middle. */
+  crosshairX?: number;
+}
+
+export type TagKind = 'ABOVE' | 'SHIFTED' | 'BESIDE_RIGHT' | 'BESIDE_LEFT' | 'BELOW';
+
+export interface TagSpot {
+  kind: TagKind;
+  /** The tag's box, CSS px. */
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** Where the pointer ends: on the object's outline. */
+  aimX: number;
+  aimY: number;
+  /** A short tail under the tag (right above the object), or a thin leader to it. */
+  pointer: 'TAIL' | 'LEADER';
+}
+
+/** The gap kept between the tag and the object's drawn top, px: 12 to 20, 14 if it fits. */
+export const TAG_GAPS = [14, 12, 16, 18, 20] as const;
+/** Kept clear around the crosshair's centre, px. */
+export const AIM_CLEAR = 22;
+/** Kept clear of a touch button, px. */
+const CONTROL_GAP = 8;
+/** Kept clear of the player and the object, px. */
+const BODY_GAP = 4;
+/** Upright: the lane ahead reaches this far either side of the player's drawn width, px. */
+export const LANE_MARGIN = 24;
+/** Kept inside the screen's sides, px. */
+const EDGE = 8;
+/** Beside or below the object, the gap to it, px. */
+const SIDE_GAP = 12;
+/** Furthest the tag slides sideways before it tries beside the object, px. */
+const MAX_SHIFT = 240;
+const SHIFT_STEP = 4;
+
+type Box = { left: number; top: number; right: number; bottom: number };
+
+const overlaps = (a: Box, b: Box): boolean =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+const area = (a: Box, b: Box): number => {
+  const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return w > 0 && h > 0 ? w * h : 0;
+};
+
+const grow = (r: Box, by: number): Box => ({
+  left: r.left - by,
+  top: r.top - by,
+  right: r.right + by,
+  bottom: r.bottom + by,
+});
+
+/** Everything the tag keeps clear of, as boxes. */
+export function tagObstacles(target: ScreenRect, l: TagLayout): Box[] {
+  const cx = l.crosshairX ?? l.width / 2;
+  const out: Box[] = [
+    {
+      left: cx - AIM_CLEAR,
+      top: l.crosshairY - AIM_CLEAR,
+      right: cx + AIM_CLEAR,
+      bottom: l.crosshairY + AIM_CLEAR,
+    },
+    grow(target, BODY_GAP),
+  ];
+  for (const c of l.keepClear ?? []) out.push(grow(c, CONTROL_GAP));
+  const p = l.player;
+  if (p) {
+    out.push(grow(p, BODY_GAP));
+    // Upright: the path ahead, from the player's head up to the crosshair (#273).
+    if (l.portrait && l.touch && p.top > l.crosshairY) {
+      out.push({
+        left: p.left - LANE_MARGIN,
+        top: l.crosshairY,
+        right: p.right + LANE_MARGIN,
+        bottom: p.top,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * The tag's spot for a target drawn at `target`, `size` big, or null when the target is off
+ * screen (or no target). `previous` is kept while it is still clear, so the tag does not hop.
+ */
+export function placeTag(
+  target: ScreenRect | null,
+  l: TagLayout,
+  size: { width: number; height: number },
+  previous: TagKind | null = null,
+): TagSpot | null {
+  if (
+    !target ||
+    target.right < 0 ||
+    target.left > l.width ||
+    target.bottom < 0 ||
+    target.top > l.height
+  )
+    return null;
+  const { width: w, height: h } = size;
+  const band = promptBand({ ...l, keepClear: [] });
+  const top = band.top;
+  const bottom = l.height - EDGE;
+  const obstacles = tagObstacles(target, l);
+  const tcx = (target.left + target.right) / 2;
+  const clampX = (left: number) => Math.min(l.width - EDGE - w, Math.max(EDGE, left));
+  const box = (left: number, t: number): Box => ({ left, top: t, right: left + w, bottom: t + h });
+  const clear = (b: Box): boolean =>
+    b.top >= top &&
+    b.bottom <= bottom &&
+    b.left >= EDGE - 0.5 &&
+    b.right <= l.width - EDGE + 0.5 &&
+    !obstacles.some((o) => overlaps(b, o));
+
+  const spot = (kind: TagKind, b: Box): TagSpot => {
+    let aimX = tcx;
+    let aimY = target.top;
+    if (kind === 'BESIDE_RIGHT' || kind === 'BESIDE_LEFT') {
+      aimX = kind === 'BESIDE_RIGHT' ? target.right : target.left;
+      aimY = Math.min(target.bottom, Math.max(target.top, (b.top + b.bottom) / 2));
+    } else if (kind === 'BELOW') {
+      aimY = target.bottom;
+    }
+    // Right above the object with its middle under the tag: a short tail. Otherwise a leader.
+    const tail =
+      (kind === 'ABOVE' || kind === 'SHIFTED') && tcx >= b.left + 12 && tcx <= b.right - 12;
+    return {
+      kind,
+      left: b.left,
+      top: b.top,
+      width: w,
+      height: h,
+      aimX,
+      aimY,
+      pointer: tail ? 'TAIL' : 'LEADER',
+    };
+  };
+
+  const tryKind = (kind: TagKind): TagSpot | null => {
+    switch (kind) {
+      case 'ABOVE': {
+        const left = clampX(tcx - w / 2);
+        for (const gap of TAG_GAPS) {
+          const b = box(left, target.top - gap - h);
+          if (clear(b)) return spot('ABOVE', b);
+        }
+        return null;
+      }
+      case 'SHIFTED': {
+        const t = target.top - TAG_GAPS[0] - h;
+        const cx = l.crosshairX ?? l.width / 2;
+        // Smallest slide first; at a tie, away from the crosshair.
+        const away = tcx >= cx ? 1 : -1;
+        for (let d = SHIFT_STEP; d <= MAX_SHIFT; d += SHIFT_STEP) {
+          for (const dir of [away, -away]) {
+            const left = tcx - w / 2 + dir * d;
+            if (left !== clampX(left)) continue;
+            const b = box(left, t);
+            if (clear(b)) return spot('SHIFTED', b);
+          }
+        }
+        return null;
+      }
+      case 'BESIDE_RIGHT':
+      case 'BESIDE_LEFT': {
+        const left = kind === 'BESIDE_RIGHT' ? target.right + SIDE_GAP : target.left - SIDE_GAP - w;
+        if (left !== clampX(left)) return null;
+        for (const t of [target.top, (target.top + target.bottom - h) / 2]) {
+          const b = box(left, t);
+          if (clear(b)) return spot(kind, b);
+        }
+        return null;
+      }
+      case 'BELOW': {
+        const b = box(clampX(tcx - w / 2), target.bottom + SIDE_GAP);
+        return clear(b) ? spot('BELOW', b) : null;
+      }
+    }
+  };
+
+  const order: TagKind[] = ['ABOVE', 'SHIFTED', 'BESIDE_RIGHT', 'BESIDE_LEFT', 'BELOW'];
+  if (previous) {
+    const kept = tryKind(previous);
+    // Hold a fallback only while the spot right above is still taken.
+    if (kept && (previous === 'ABOVE' || !tryKind('ABOVE'))) return kept;
+  }
+  for (const kind of order) {
+    const s = tryKind(kind);
+    if (s) return s;
+  }
+  // Nothing fully clear (a target filling the view): right above it, the least covered.
+  let best: TagSpot | null = null;
+  let least = Infinity;
+  for (const t of [target.top - TAG_GAPS[0] - h, target.bottom + SIDE_GAP, top]) {
+    const b = box(clampX(tcx - w / 2), Math.min(bottom - h, Math.max(top, t)));
+    const covered = obstacles.reduce((sum, o) => sum + area(b, o), 0);
+    if (covered < least) {
+      least = covered;
+      best = spot(t === target.top - TAG_GAPS[0] - h ? 'ABOVE' : 'BELOW', b);
+    }
+  }
+  return best;
+}
+
+/**
+ * The tag and its pointer as one closed outline (an SVG path in CSS px): a rounded box with a
+ * spike from one side, short for a tail or long and thin for a leader (#296 round 3: one shape,
+ * never a separate mark drawn over the box).
+ */
+export function tagPath(s: TagSpot, radius = 6): string {
+  const { left: x0, top: y0 } = s;
+  const x1 = x0 + s.width;
+  const y1 = y0 + s.height;
+  const r = Math.min(radius, s.height / 2);
+  const tail = s.pointer === 'TAIL';
+  // Which side the spike leaves from, and where along it.
+  const half = tail ? 6 : 3;
+  let side: 'TOP' | 'RIGHT' | 'BOTTOM' | 'LEFT';
+  if (s.aimY >= y1) side = 'BOTTOM';
+  else if (s.aimY <= y0) side = 'TOP';
+  else side = s.aimX >= x1 ? 'RIGHT' : 'LEFT';
+  const along = (lo: number, hi: number, v: number) =>
+    Math.min(hi - r - half, Math.max(lo + r + half, v));
+  let tipX = s.aimX;
+  let tipY = s.aimY;
+  if (tail) {
+    // A short tail stops short of the object, at most 6 px long.
+    tipY = Math.min(s.aimY - 2, y1 + 6);
+  }
+  const f = (n: number) => Math.round(n * 10) / 10;
+  const d: string[] = [`M${f(x0 + r)} ${f(y0)}`];
+  if (side === 'TOP') {
+    const p = along(x0, x1, s.aimX);
+    d.push(`L${f(p - half)} ${f(y0)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(p + half)} ${f(y0)}`);
+  }
+  d.push(`L${f(x1 - r)} ${f(y0)}`, `Q${f(x1)} ${f(y0)} ${f(x1)} ${f(y0 + r)}`);
+  if (side === 'RIGHT') {
+    const p = along(y0, y1, s.aimY);
+    d.push(`L${f(x1)} ${f(p - half)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(x1)} ${f(p + half)}`);
+  }
+  d.push(`L${f(x1)} ${f(y1 - r)}`, `Q${f(x1)} ${f(y1)} ${f(x1 - r)} ${f(y1)}`);
+  if (side === 'BOTTOM') {
+    const p = along(x0, x1, s.aimX);
+    if (tail) tipX = p;
+    d.push(`L${f(p + half)} ${f(y1)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(p - half)} ${f(y1)}`);
+  }
+  d.push(`L${f(x0 + r)} ${f(y1)}`, `Q${f(x0)} ${f(y1)} ${f(x0)} ${f(y1 - r)}`);
+  if (side === 'LEFT') {
+    const p = along(y0, y1, s.aimY);
+    d.push(`L${f(x0)} ${f(p + half)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(x0)} ${f(p - half)}`);
+  }
+  d.push(`L${f(x0)} ${f(y0 + r)}`, `Q${f(x0)} ${f(y0)} ${f(x0 + r)} ${f(y0)}`, 'Z');
+  return d.join(' ');
+}

@@ -49,7 +49,14 @@ const find = (placed: PlacedButton[], id: string) => placed.find((b) => b.def.id
 
 describe('thumb arc (#296 round 3)', () => {
   // Measured on main before #296 (sideways, same metric).
-  const MAIN = { attack: 96.2, interact: 190.9, jump: 219.4, dodge: 220.3, block: 211.0, flashlight: 187.5 };
+  const MAIN = {
+    attack: 96.2,
+    interact: 190.9,
+    jump: 219.4,
+    dodge: 220.3,
+    block: 211.0,
+    flashlight: 187.5,
+  };
 
   it('sideways: the corner slot is within 100 pt, and every ring button is nearer than on main', () => {
     for (const mirror of [false, true]) {
@@ -118,8 +125,9 @@ describe('CROUCH by the stick, sideways (#296 round 3)', () => {
     const crouch = find(placeButtons(layout, SIDE, false), 'crouch');
     expect(inStickZone(layout, SIDE, false, crouch.x, crouch.y)).toBe(true);
     expect(buttonSpecs(placeButtons(layout, SIDE, false)).get('crouch')?.stickSide).toBeDefined();
-    expect(buttonSpecs(placeButtons(TOUCH_LAYOUTS.PORTRAIT, UP, false)).get('crouch')?.stickSide)
-      .toBeUndefined();
+    expect(
+      buttonSpecs(placeButtons(TOUCH_LAYOUTS.PORTRAIT, UP, false)).get('crouch')?.stickSide,
+    ).toBeUndefined();
   });
 });
 

@@ -91,13 +91,10 @@ import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
-import {
-  placePrompt,
-  projectBounds,
-  setPromptBottom,
-  type ScreenRect,
-  type SpotKind,
-} from '../camera/prompt-place';
+import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
+import { placeTag, type TagKind } from '../camera/tag-place';
+import { setTagSpot, tagSize } from '../state/tag-store';
+import { createTargetMarker, type TargetMarker } from './gathering/target-marker';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
@@ -167,17 +164,28 @@ export function createGameScene({
   let scenery: ZoneScenery | null = null;
   // Resource nodes, items on the ground and the interaction prompt (#34).
   let gathering: GatheringLayer | null = null;
-  // The interact prompt is kept off the target it names (#296).
-  let promptSpot: SpotKind | null = null;
+  // The interact tag sits on the target it names, from its drawn outline (#296 round 3).
+  let tagKind: TagKind | null = null;
+  /** The mark on the object the tag names, round its base (#296 round 3). */
+  let marker: TargetMarker | null = null;
   const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  const playerRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  const playerBounds = { x: 0, y: 0, z: 0, radius: 0.35, height: 1.75 };
   const coarse =
     typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : { matches: false };
-  const placeInteractPrompt = (): void => {
+  const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
     const bounds = gathering?.targetBounds() ?? null;
     const width = window.innerWidth;
     const height = window.innerHeight;
     const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);
-    const spot = placePrompt(
+    let player: ScreenRect | null = null;
+    if (local) {
+      playerBounds.x = local.x;
+      playerBounds.y = local.y;
+      playerBounds.z = local.z;
+      player = projectBounds(playerBounds, camera.camera, width, height, playerRect);
+    }
+    const spot = placeTag(
       rect,
       {
         width,
@@ -186,11 +194,14 @@ export function createGameScene({
         portrait: height > width && coarse.matches,
         touch: inputModeStore.getState().mode === 'TOUCH',
         keepClear: touchButtonBoxes(),
+        player,
       },
-      promptSpot,
+      tagSize(),
+      tagKind,
     );
-    promptSpot = spot?.kind ?? null;
-    setPromptBottom(spot?.bottom ?? null);
+    tagKind = spot?.kind ?? null;
+    setTagSpot(spot);
+    marker?.update(spot && bounds ? bounds : null);
     if (DEBUG_HANDLES) promptTargetOnScreen = rect ? { ...rect } : null;
   };
   /**
@@ -538,6 +549,8 @@ export function createGameScene({
         shadows: quality.shadows,
       });
       scene.add(...gathering.roots);
+      marker = createTargetMarker(groundAt);
+      scene.add(marker.mesh);
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
       releaseTexturePixels();
@@ -983,7 +996,7 @@ export function createGameScene({
       vegetation?.update(eye);
       scenery?.update(eye);
       gathering?.update(eye, local, input.state.look.yaw);
-      placeInteractPrompt();
+      placeInteractPrompt(local);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         fire.radius = atmosphere.look.fire.radius;
@@ -1038,7 +1051,8 @@ export function createGameScene({
       pings?.dispose();
       setCrosshairNdcY(0);
       setPromptBottom(null);
-      promptSpot = null;
+      setTagSpot(null);
+      tagKind = null;
       pings = null;
       stopCombatEvents();
       stopCombatEvents = () => {};
@@ -1083,6 +1097,11 @@ export function createGameScene({
       cameraWorld?.dispose();
       cameraWorld = null;
       gathering?.dispose();
+      if (marker) {
+        marker.mesh.removeFromParent();
+        marker.dispose();
+        marker = null;
+      }
       gathering = null;
       resetInteractionState();
       vegetation?.dispose();

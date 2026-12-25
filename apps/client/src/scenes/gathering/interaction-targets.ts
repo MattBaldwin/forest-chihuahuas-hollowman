@@ -15,6 +15,7 @@ import {
 import type { ContainerSite } from '@fch/sim/loot-sites';
 import type { ResourceNodeSite } from '@fch/worldgen';
 import type { PromptTarget } from '../../state/interaction-store';
+import type { DrawnShape } from './drawn-shape';
 
 /**
  * The prompt shows a little inside what the authority accepts, so a target that shows a prompt
@@ -41,7 +42,21 @@ export interface TargetBounds {
   z: number;
   radius: number;
   height: number;
+  /**
+   * Its model's drawn outline (#296 round 3), turned by `yaw` and scaled by `scale`: the tag sits
+   * above what is drawn. Without one, the cylinder.
+   */
+  shape?: DrawnShape | undefined;
+  yaw?: number;
+  scale?: number;
 }
+
+/**
+ * A new target must look this much better (radians off the look, as `targetScore`) to take the
+ * prompt from the one it names now (#296 round 3): with things close together only one is marked,
+ * and the choice does not flicker as the camera sways.
+ */
+export const SWITCH_MARGIN = 0.12;
 
 /** How big a container is, for reach (as the sim's, #37). */
 const CONTAINER_RADIUS = 0.35;
@@ -81,7 +96,12 @@ export interface InteractionTargetsOptions {
   /** Lootable containers (#37) and their content. */
   containers?: readonly ContainerSite[];
   containerDefs?: readonly ContainerDef[];
+  /** Drawn outlines, for the tag (#296 round 3): a node kind's, and a container form's. */
+  nodeShape?: (nodeId: string) => DrawnShape | undefined;
+  containerShape?: (form: string) => DrawnShape | undefined;
 }
+
+type PickKind = 'NODE' | 'CONTAINER' | 'ITEM' | 'STASH';
 
 /** Everything the picker reads each frame. */
 export interface LookState {
@@ -121,6 +141,10 @@ export class InteractionTargets {
   private hasPicked = false;
   private readonly containers: readonly ContainerSite[];
   private readonly containerDefs: Map<string, ContainerDef>;
+  private readonly nodeShape: (nodeId: string) => DrawnShape | undefined;
+  private readonly containerShape: (form: string) => DrawnShape | undefined;
+  /** What the last `pick` chose, for hysteresis (`SWITCH_MARGIN`). */
+  private current: { kind: PickKind; id: number } | null = null;
 
   constructor(opts: InteractionTargetsOptions) {
     this.nodes = opts.nodes;
@@ -128,65 +152,95 @@ export class InteractionTargets {
     this.defs = new Map(opts.nodeDefs.map((d) => [d.id as string, d]));
     this.containers = opts.containers ?? [];
     this.containerDefs = new Map((opts.containerDefs ?? []).map((d) => [d.id as string, d]));
+    this.nodeShape = opts.nodeShape ?? (() => undefined);
+    this.containerShape = opts.containerShape ?? (() => undefined);
   }
 
   pick(look: LookState): PromptTarget | null {
     let best = Infinity;
-    let node = -1;
+    let kind: PickKind | null = null;
+    let pickedId = -1;
+    // The current target's score this frame (Infinity once it is out of reach or gone).
+    let held = Infinity;
+    const cur = this.current;
+    const consider = (k: PickKind, id: number, score: number) => {
+      if (cur && cur.kind === k && cur.id === id) held = score;
+      if (score < best) {
+        best = score;
+        kind = k;
+        pickedId = id;
+      }
+    };
     for (const n of this.nodes) {
       // Cheap reject before the trig.
       if (Math.abs(n.x - look.x) > 4 || Math.abs(n.z - look.z) > 4) continue;
       if (look.depleted.has(n.id)) continue;
-      const score = targetScore(look.x, look.z, look.yaw, n.x, n.z, n.size / 2);
-      if (score < best) {
-        best = score;
-        node = n.id;
-      }
+      consider('NODE', n.id, targetScore(look.x, look.z, look.yaw, n.x, n.z, n.size / 2));
     }
-    let container = -1;
     for (const k of this.containers) {
       if (Math.abs(k.x - look.x) > 4 || Math.abs(k.z - look.z) > 4) continue;
       if (k.id >= (look.containerCount ?? 0) || look.searched?.has(k.id)) continue;
-      const score = targetScore(look.x, look.z, look.yaw, k.x, k.z, CONTAINER_RADIUS);
-      if (score < best) {
-        best = score;
-        container = k.id;
-        node = -1;
-      }
+      consider(
+        'CONTAINER',
+        k.id,
+        targetScore(look.x, look.z, look.yaw, k.x, k.z, CONTAINER_RADIUS),
+      );
     }
-    let item: EntityId | null = null;
     for (const id of look.items) {
       const t = look.item(id)?.transform;
       if (!t) continue;
-      const score = targetScore(look.x, look.z, look.yaw, t.x, t.z, ITEM_RADIUS);
-      if (score < best) {
-        best = score;
-        item = id;
-      }
+      consider('ITEM', id, targetScore(look.x, look.z, look.yaw, t.x, t.z, ITEM_RADIUS));
+    }
+    const stash = look.stash;
+    if (stash) {
+      consider(
+        'STASH',
+        stash.id,
+        targetScore(look.x, look.z, look.yaw, stash.x, stash.z, stash.radius),
+      );
+    }
+    // Keep what is named now unless something else is clearly better aimed at.
+    if (cur && Number.isFinite(held) && held - SWITCH_MARGIN <= best) {
+      kind = cur.kind;
+      pickedId = cur.id;
     }
     this.hasPicked = false;
-    const stash = look.stash;
-    if (stash && targetScore(look.x, look.z, look.yaw, stash.x, stash.z, stash.radius) < best) {
-      this.setPicked(stash.x, stash.y ?? 0, stash.z, stash.radius, STASH_HEIGHT);
-      return this.stashPrompt(stash.id);
+    const prompt = kind === null ? null : this.promptFor(kind, pickedId, look);
+    this.current = prompt && kind !== null ? { kind, id: pickedId } : null;
+    return prompt;
+  }
+
+  private promptFor(kind: PickKind, id: number, look: LookState): PromptTarget | null {
+    switch (kind) {
+      case 'STASH': {
+        const stash = look.stash!;
+        this.setPicked(stash.x, stash.y ?? 0, stash.z, stash.radius, STASH_HEIGHT);
+        return this.stashPrompt(stash.id);
+      }
+      case 'ITEM': {
+        const t = look.item(id)?.transform;
+        if (t) this.setPicked(t.x, t.y, t.z, ITEM_RADIUS, ITEM_HEIGHT);
+        return this.itemPrompt(id, look.item(id));
+      }
+      case 'CONTAINER': {
+        const k = this.containers[id];
+        if (k) {
+          const form = this.containerDefs.get(k.container)?.form;
+          const shape = form ? this.containerShape(form) : undefined;
+          this.setPicked(k.x, k.y, k.z, CONTAINER_RADIUS, CONTAINER_HEIGHT, shape, k.yaw, 1);
+        }
+        return this.containerPrompt(id);
+      }
+      case 'NODE': {
+        const n = this.nodes[id];
+        if (n) {
+          const shape = this.nodeShape(n.node);
+          const height = Math.max(0.3, n.size * NODE_HEIGHT_FOR_SIZE);
+          this.setPicked(n.x, n.y, n.z, n.size / 2, height, shape, n.yaw, n.size);
+        }
+        return this.nodePrompt(id, look.mainHand);
+      }
     }
-    if (item !== null) {
-      const t = look.item(item)?.transform;
-      if (t) this.setPicked(t.x, t.y, t.z, ITEM_RADIUS, ITEM_HEIGHT);
-      return this.itemPrompt(item, look.item(item));
-    }
-    if (container >= 0) {
-      const k = this.containers[container];
-      if (k) this.setPicked(k.x, k.y, k.z, CONTAINER_RADIUS, CONTAINER_HEIGHT);
-      return this.containerPrompt(container);
-    }
-    if (node >= 0) {
-      const n = this.nodes[node];
-      if (n)
-        this.setPicked(n.x, n.y, n.z, n.size / 2, Math.max(0.3, n.size * NODE_HEIGHT_FOR_SIZE));
-      return this.nodePrompt(node, look.mainHand);
-    }
-    return null;
   }
 
   /** Where the target the last `pick` chose stands (null when it chose none). Reused object. */
@@ -194,12 +248,25 @@ export class InteractionTargets {
     return this.hasPicked ? this.picked : null;
   }
 
-  private setPicked(x: number, y: number, z: number, radius: number, height: number): void {
+  private setPicked(
+    x: number,
+    y: number,
+    z: number,
+    radius: number,
+    height: number,
+    shape?: DrawnShape,
+    yaw = 0,
+    scale = 1,
+  ): void {
     this.picked.x = x;
     this.picked.y = y;
     this.picked.z = z;
-    this.picked.radius = radius;
-    this.picked.height = height;
+    // A drawn outline gives the body's own size (the marker ring and the tag follow it).
+    this.picked.radius = shape ? shape.radius * scale : radius;
+    this.picked.height = shape ? shape.height * scale : height;
+    this.picked.shape = shape;
+    this.picked.yaw = yaw;
+    this.picked.scale = scale;
     this.hasPicked = true;
   }
 

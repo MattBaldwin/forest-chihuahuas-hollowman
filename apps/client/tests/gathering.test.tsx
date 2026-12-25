@@ -4,7 +4,11 @@ import type { ResourceNodeSite } from '@fch/worldgen';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
-import { InteractionTargets, targetScore } from '../src/scenes/gathering/interaction-targets';
+import {
+  InteractionTargets,
+  SWITCH_MARGIN,
+  targetScore,
+} from '../src/scenes/gathering/interaction-targets';
 import { buildNodeGeometry, nodeSurface } from '../src/scenes/gathering/node-geometry';
 import { Vector3 } from 'three';
 import {
@@ -99,6 +103,34 @@ describe('what the player is looking at', () => {
       targets.pick(look({ depleted: new Set([0]), mainHand: 'item.splitting-maul' })),
     ).not.toHaveProperty('missingTool');
     expect(targets.pick(look({ yaw: Math.PI / 2 + 0.9 }))).toBeNull();
+  });
+
+  it('marks one of several close targets and does not flicker between them (#296 round 3)', () => {
+    // Two piles side by side, 0.6 m apart, 2 m ahead.
+    const targets = new InteractionTargets({
+      nodes: [node(0, 'deadfall-pile', -0.3, -2), node(1, 'deadfall-pile', 0.3, -2)],
+      content,
+      nodeDefs: defs,
+    });
+    // The look sweeps slowly across the gap and back: the choice changes once each way, only
+    // when the other pile is clearly nearer the look (SWITCH_MARGIN), never back and forth.
+    const ids: number[] = [];
+    const sweep = [
+      ...Array.from({ length: 41 }, (_, i) => 0.2 - i * 0.01),
+      ...Array.from({ length: 41 }, (_, i) => -0.2 + i * 0.01),
+    ];
+    for (const yaw of sweep) {
+      const p = targets.pick(look({ yaw }));
+      ids.push(p ? p.target.id : -1);
+    }
+    const changes = ids.filter((id, i) => i > 0 && id !== ids[i - 1]).length;
+    expect(changes).toBe(2);
+    // Swaying a little either way about the middle keeps what is marked.
+    const at = targets.pick(look({ yaw: 0 }))!.target.id;
+    for (const yaw of [0.03, -0.03, 0.05, -0.05, 0.02]) {
+      expect(targets.pick(look({ yaw }))!.target.id).toBe(at);
+    }
+    expect(SWITCH_MARGIN).toBeGreaterThan(0);
   });
 
   it('offers an item on the ground over a node behind it', () => {
@@ -256,8 +288,38 @@ describe('the prompt', () => {
     expect(html).toContain('Chop');
     expect(html).toContain('Fallen Hardwood');
     expect(html).toContain('>E</kbd>');
-    expect(html).toContain('Tap');
     expect(html).toContain('Needs a tool');
+  });
+
+  it('on a touch screen is a name tag on its object: Use carries the verb (#296 round 3)', () => {
+    const prompt = {
+      target: { kind: 'RESOURCE_NODE', id: 0 },
+      verb: 'Gather',
+      name: 'Deadfall Pile',
+    } as const;
+    const spot = {
+      kind: 'ABOVE',
+      left: 100,
+      top: 200,
+      width: 110,
+      height: 28,
+      aimX: 155,
+      aimY: 242,
+      pointer: 'TAIL',
+    } as const;
+    const html = renderToStaticMarkup(
+      <InteractPromptView {...none} prompt={prompt} spot={spot} touch />,
+    );
+    expect(html).toContain('Deadfall Pile');
+    expect(html).not.toMatch(/>Gather/); // shown on Use; the accessible name keeps it
+    expect(html).not.toContain('<kbd');
+    expect(html).toContain('left:100px;top:200px');
+    // The box and its pointer are one path.
+    expect(html.match(/<path /g)).toHaveLength(1);
+    expect(html).toContain('data-pointer="TAIL"');
+    // No target drawn on screen: on touch, Use alone says it.
+    const off = renderToStaticMarkup(<InteractPromptView {...none} prompt={prompt} touch />);
+    expect(off).not.toContain('<button');
   });
 
   it('shows the channel’s progress with a way to stop, and the latest notice', () => {
@@ -276,7 +338,7 @@ describe('the prompt', () => {
     expect(html).toContain('data-testid="interact-progress"');
     expect(html).toContain('Gathering Deadfall Pile');
     expect(html).toContain('animation-duration:2500ms');
-    expect(html).toContain('to stop');
+    expect(html).toContain('. Stop');
     expect(html).toContain('+2 Wood');
   });
 

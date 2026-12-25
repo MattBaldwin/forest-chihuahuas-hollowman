@@ -11,6 +11,7 @@ import {
   Vector3,
 } from 'three';
 import type { FloraMaterials } from '../flora/materials';
+import { drawnShape, type DrawnShape } from './drawn-shape';
 import {
   buildContainerGeometry,
   containerSurface,
@@ -40,6 +41,8 @@ export interface ContainerView {
   update(camera: { x: number; z: number }, searched: ReadonlySet<number>, count: number): void;
   /** Containers drawn after the last update (tests, the stats overlay). */
   readonly drawn: number;
+  /** The drawn outline of a closed container of `form` (#296 round 3: the tag). */
+  shapeOf(form: string): DrawnShape | undefined;
   dispose(): void;
 }
 
@@ -79,6 +82,7 @@ export function createContainerView(opts: ContainerViewOptions): ContainerView {
     (f): f is ContainerForm => f !== undefined,
   );
   const geometries: BufferGeometry[] = [];
+  const shapes = new Map<string, DrawnShape>();
   /** Meshes by `${form}:${searched}`. */
   const meshes = new Map<string, InstancedMesh>();
   for (const form of forms) {
@@ -86,6 +90,7 @@ export function createContainerView(opts: ContainerViewOptions): ContainerView {
     for (const searched of [false, true]) {
       const geometry = buildContainerGeometry(form, searched);
       geometries.push(geometry);
+      if (!searched) shapes.set(form, drawnShape(geometry));
       const material = materials[containerSurface(form)];
       const mesh = new InstancedMesh(geometry, [material, material], count);
       mesh.name = `container:${form}${searched ? ':searched' : ''}`;
@@ -109,6 +114,7 @@ export function createContainerView(opts: ContainerViewOptions): ContainerView {
     get drawn() {
       return drawn;
     },
+    shapeOf: (form) => shapes.get(form),
     update(camera, searched, count) {
       if (
         searched === lastSearched &&

@@ -208,13 +208,17 @@ export interface StandingBounds {
   z: number;
   radius: number;
   height: number;
+  /** Its model's drawn outline points, turned by `yaw` and scaled by `scale` (#296 round 3). */
+  shape?: { readonly points: Float32Array } | undefined;
+  yaw?: number;
+  scale?: number;
 }
 
 const corner = new Vector3();
 
 /**
  * The screen rectangle (CSS px) around a target drawn by `camera` in a `width` × `height`
- * viewport: its bounding box's eight corners, projected. Null when any corner is behind the
+ * viewport: its drawn outline's points projected, or without one its bounding box's corners. Null when any corner is behind the
  * camera (the box then has no sensible rectangle; the target is beside or behind the player).
  * Writes `out` and returns it.
  */
@@ -229,12 +233,24 @@ export function projectBounds(
   out.top = Infinity;
   out.right = -Infinity;
   out.bottom = -Infinity;
-  for (let i = 0; i < 8; i++) {
-    corner.set(
-      b.x + (i & 1 ? b.radius : -b.radius),
-      b.y + (i & 2 ? b.height : 0),
-      b.z + (i & 4 ? b.radius : -b.radius),
-    );
+  const pts = b.shape?.points;
+  const n = pts ? pts.length / 3 : 8;
+  const s = b.scale ?? 1;
+  const cos = Math.cos(b.yaw ?? 0);
+  const sin = Math.sin(b.yaw ?? 0);
+  for (let i = 0; i < n; i++) {
+    if (pts) {
+      // The drawn outline (three.js turns +x towards -z for a positive yaw about +y).
+      const px = pts[i * 3]! * s;
+      const pz = pts[i * 3 + 2]! * s;
+      corner.set(b.x + px * cos + pz * sin, b.y + pts[i * 3 + 1]! * s, b.z - px * sin + pz * cos);
+    } else {
+      corner.set(
+        b.x + (i & 1 ? b.radius : -b.radius),
+        b.y + (i & 2 ? b.height : 0),
+        b.z + (i & 4 ? b.radius : -b.radius),
+      );
+    }
     corner.project(camera);
     if (corner.z > 1 || corner.z < -1) return null;
     const x = ((corner.x + 1) / 2) * width;
