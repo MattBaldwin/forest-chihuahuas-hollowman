@@ -36,7 +36,32 @@ async function captionRoom(page: Page) {
           [c.left, c.bottom - 2],
           [c.right, c.bottom - 2],
         ];
+        // #336: the glyph, 3 pt clear above the caption's letters, the pair centred in the disc.
+        // The letters' ink, from the font's own metrics: the line box has room above the caps.
+        // The glyph's own ink, not its box: the path's extent in the box's 23-unit view.
+        const svg = el.querySelector('svg')!;
+        const box = svg.getBoundingClientRect();
+        const ink = svg.querySelector('path')!.getBBox();
+        const view = svg.viewBox.baseVal;
+        const k = box.height / view.height;
+        const g = {
+          top: box.top + (ink.y - view.y) * k,
+          bottom: box.top + (ink.y + ink.height - view.y) * k,
+        };
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        const m = ctx.measureText(cap.textContent.toUpperCase());
+        const lineHeight = parseFloat(style.lineHeight) || c.height;
+        const baseline =
+          c.top +
+          (lineHeight - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 +
+          m.fontBoundingBoxAscent;
+        const inkTop = baseline - m.actualBoundingBoxAscent;
         return {
+          glyph: svg.dataset.glyphName ?? null,
+          gap: inkTop - g.bottom,
+          above: g.top - b.top,
+          below: b.bottom - baseline,
           id: el.dataset.touchButton!,
           label: cap.textContent,
           size: style.fontSize,
@@ -79,7 +104,18 @@ for (const [name, viewport] of [
           expect(r.family, `${r.id} in Barlow Condensed`).toMatch(/Barlow Condensed/);
           expect(r.room, `${r.label} inside its disc`).toBeGreaterThanOrEqual(2);
           expect(r.height, `${r.label} on one line`).toBeLessThan(20);
+          // #336: one carved style, never touching its caption, the pair centred.
+          expect(r.glyph, `${r.id} is a carved glyph`).toBeTruthy();
+          expect(r.gap, `${r.label}: 3 pt between glyph and letters`).toBeGreaterThanOrEqual(3);
+          expect(Math.abs(r.above - r.below), `${r.label} centred in its disc`).toBeLessThanOrEqual(
+            3,
+          );
         }
+        // The top row's pack is carved too (chat and map: chat-idle-lines, a multiplayer game).
+        await expect(page.locator('[data-testid="open-inventory"] svg')).toHaveAttribute(
+          'data-glyph-name',
+          'pack',
+        );
       };
       await check('unarmed');
       // Armed: every button the stick adds (Attack, Dodge) and Use moved to the ring.

@@ -1,0 +1,530 @@
+/*
+ * The game's own glyphs (#336): one carved style for every touch button and top-row button, from
+ * this one file. Woodcut or carved camp-sign marks: heavy filled shapes, no thin strokes, edges
+ * cut in slightly uneven facets, and one or two knife cuts inside, always on the side the light
+ * comes from (the upper left). Things rather than figures: a boot, a club, a shield, a hand.
+ *
+ * Every glyph is one path on a 24-unit grid, filled with `currentColor` (non-zero rule). Shapes
+ * are wound one way and the knife cuts the other, so a cut is a hole without a mask or an id.
+ * The facets come from a fixed hash, never a random number: the same glyph every time.
+ */
+
+type Pt = readonly [number, number];
+type Poly = readonly Pt[];
+
+export type CarvedName =
+  | 'attack'
+  | 'interact'
+  | 'jump'
+  | 'dodge'
+  | 'block'
+  | 'crouch'
+  | 'flashlight'
+  | 'gather'
+  | 'search'
+  | 'pickUp'
+  | 'chat'
+  | 'map'
+  | 'pack';
+
+interface Carving {
+  /** The solid shapes. */
+  readonly body: readonly Poly[];
+  /** Knife cuts and holes, inside a single shape each. */
+  readonly cuts: readonly Poly[];
+}
+
+// ---------- shape helpers (all on the 24-unit grid) ----------
+
+const P = (...n: number[]): Poly => {
+  const out: Pt[] = [];
+  for (let i = 0; i + 1 < n.length; i += 2) out.push([n[i]!, n[i + 1]!]);
+  return out;
+};
+
+const rad = (deg: number) => (deg * Math.PI) / 180;
+
+/** Points along an ellipse, angles in degrees (0 is +x, 90 is down), both ends included. */
+function ell(cx: number, cy: number, rx: number, ry: number, a0 = 0, a1 = 360, steps = 16): Pt[] {
+  const out: Pt[] = [];
+  const full = Math.abs(a1 - a0) >= 360;
+  const n = full ? steps : steps + 1;
+  for (let i = 0; i < n; i++) {
+    const a = rad(a0 + ((a1 - a0) * i) / steps);
+    out.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]);
+  }
+  return out;
+}
+
+/** A band round a line, `w0` wide at its start and `w1` at its end (a twig, a handle). */
+function taper(line: readonly Pt[], w0: number, w1: number): Poly {
+  const lengths = [0];
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1]!;
+    const [bx, by] = line[i]!;
+    lengths.push(lengths[i - 1]! + Math.hypot(bx - ax, by - ay));
+  }
+  const total = lengths[lengths.length - 1]!;
+  const left: Pt[] = [];
+  const right: Pt[] = [];
+  line.forEach(([x, y], i) => {
+    const [px, py] = line[Math.max(0, i - 1)]!;
+    const [nx, ny] = line[Math.min(line.length - 1, i + 1)]!;
+    const dx = nx - px;
+    const dy = ny - py;
+    const d = Math.hypot(dx, dy) || 1;
+    const w = (w0 + ((w1 - w0) * lengths[i]!) / total) / 2;
+    left.push([x - (dy / d) * w, y + (dx / d) * w]);
+    right.push([x + (dy / d) * w, y - (dx / d) * w]);
+  });
+  return [...left, ...right.reverse()];
+}
+
+/** A pointed sliver from one point to another, `w` wide in the middle (a knife cut, a leaf). */
+function slit(x1: number, y1: number, x2: number, y2: number, w: number): Poly {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const d = Math.hypot(dx, dy) || 1;
+  const nx = -dy / d;
+  const ny = dx / d;
+  const at = (t: number, s: number): Pt => [x1 + dx * t + nx * s, y1 + dy * t + ny * s];
+  const h = w / 2;
+  return [
+    [x1, y1],
+    at(0.25, h * 0.75),
+    at(0.5, h),
+    at(0.75, h * 0.75),
+    [x2, y2],
+    at(0.75, -h * 0.75),
+    at(0.5, -h),
+    at(0.25, -h * 0.75),
+  ];
+}
+
+interface Placement {
+  s?: number;
+  sx?: number;
+  sy?: number;
+  r?: number;
+  cx?: number;
+  cy?: number;
+  tx?: number;
+  ty?: number;
+}
+
+/** Scale, rotate (degrees) about a centre, then move. */
+function xf(poly: Poly, o: Placement = {}): Poly {
+  const { s = 1, r = 0, cx = 12, cy = 12, tx = 0, ty = 0 } = o;
+  const sx = o.sx ?? s;
+  const sy = o.sy ?? s;
+  const c = Math.cos(rad(r));
+  const n = Math.sin(rad(r));
+  return poly.map(([x, y]) => {
+    const ax = (x - cx) * sx;
+    const ay = (y - cy) * sy;
+    return [cx + ax * c - ay * n + tx, cy + ax * n + ay * c + ty] as Pt;
+  });
+}
+
+const xfAll = (polys: readonly Poly[], o: Placement) => polys.map((p) => xf(p, o));
+
+// ---------- the parts more than one glyph shares ----------
+
+/** A work boot, side on, toe to the right: about 14.4 by 12.6, its corner at the origin. */
+const BOOT: Poly = [
+  [0.9, 0.9],
+  [4.2, 0.2],
+  [7.4, 0.4],
+  [7.6, 1.8],
+  [7.9, 5.4],
+  [9.8, 6.6],
+  [11.8, 7.3],
+  ...ell(12, 10.1, 2.4, 2.6, -70, 90, 5),
+  [7.4, 12.7],
+  [6.6, 11.8],
+  [5.2, 11.8],
+  [4.6, 12.7],
+  [0.6, 12.7],
+  [0.4, 9.2],
+  [1.1, 5.2],
+];
+/** The boot's cuts: the instep's lit edge, a lace, and the welt over the sole. */
+const BOOT_CUTS = [
+  slit(8.4, 7.4, 12.2, 8.6, 0.9),
+  slit(1.6, 10.2, 13.4, 10.6, 0.8),
+  slit(2, 2.2, 6.4, 1.9, 0.7),
+];
+
+/** A hand, fingers up: palm, four fingers and the thumb out to the left. */
+function hand(): Poly[] {
+  // A finger from its knuckle, leaning `lean` degrees out (the hand spread open).
+  const finger = (x: number, top: number, w: number, lean: number): Poly =>
+    xf([[x - w / 2, 13], ...ell(x, top + w / 2, w / 2, w / 2, 180, 360, 6), [x + w / 2, 13]], {
+      r: lean,
+      cx: x,
+      cy: 13,
+    });
+  // prettier-ignore
+  return [
+    P(6.8, 11.4, 17.4, 11.4, 17.8, 15.6, 16.6, 19.4, 13.4, 21.8, 9.4, 21.8, 7, 19.6, 6.2, 15.6),
+    finger(8.2, 5.6, 2.4, -16),
+    finger(11, 3.2, 2.4, -5),
+    finger(13.8, 3.8, 2.4, 6),
+    finger(16.4, 6.6, 2.2, 18),
+    taper([[7.6, 17.6], [4.4, 14.6], [1.6, 12.2]], 3.2, 2.5),
+  ];
+}
+
+// ---------- the glyphs ----------
+
+function build(): Record<CarvedName, Carving> {
+  // Jump: a boot leaving the ground, toe up, clear of a hewn slab.
+  const jumpOpts = { r: -22, s: 0.92, cx: 7.2, cy: 6.4, tx: 12.8 - 7.2, ty: 6.6 - 6.4 };
+  const jump: Carving = {
+    body: [xf(BOOT, jumpOpts), P(1.6, 19.8, 12, 19.4, 22.4, 20, 22.2, 22.8, 12, 22.4, 1.8, 22.8)],
+    cuts: [...xfAll(BOOT_CUTS, jumpOpts), slit(3.6, 20.9, 9.6, 20.6, 0.7)],
+  };
+
+  // Crouch: a boot pressed low under a bough.
+  const crouchOpts = { sx: 1.08, sy: 0.74, cx: 0, cy: 0, tx: 4.4, ty: 13 };
+  const crouch: Carving = {
+    body: [
+      taper(
+        [
+          [0.8, 4.4],
+          [8, 5],
+          [15, 5.2],
+          [23.2, 6.6],
+        ],
+        3.8,
+        2.4,
+      ),
+      taper(
+        [
+          [8.6, 4.4],
+          [10.8, 0.9],
+        ],
+        1.9,
+        1.1,
+      ),
+      slit(16.2, 6.4, 18.6, 11.2, 2.8),
+      xf(BOOT, crouchOpts),
+    ],
+    cuts: [slit(2.6, 3.9, 12, 4.4, 0.8), ...xfAll(BOOT_CUTS, crouchOpts)],
+  };
+
+  // Dodge: a boot swept aside, its trail behind it.
+  const dodgeOpts = { s: 0.98, cx: 0, cy: 0, tx: 8.6, ty: 4.8 };
+  const streak = (y: number, x0: number, x1: number, w: number) =>
+    taper(
+      [
+        [x0, y + 0.6],
+        [(x0 + x1) / 2, y + 0.1],
+        [x1, y],
+      ],
+      0.3,
+      w,
+    );
+  const dodge: Carving = {
+    body: [
+      xf(BOOT, dodgeOpts),
+      streak(7.2, 3.2, 8.4, 2.3),
+      streak(11.4, 0.8, 8.2, 2.6),
+      streak(15.4, 3, 8.3, 2.3),
+    ],
+    cuts: xfAll(BOOT_CUTS, dodgeOpts),
+  };
+
+  // Light: a flashlight and its beam.
+  const lightOpts = { r: -24, s: 0.86, tx: -0.9, ty: 2.6 };
+  const flashlight: Carving = {
+    body: xfAll(
+      [
+        [...ell(2.4, 12, 1.6, 2.2, 90, 270, 4), [9.4, 9.8], [9.4, 14.2]],
+        P(9.2, 9.8, 12.6, 8, 12.6, 16, 9.2, 14.2),
+        P(12.4, 7.4, 14.2, 7.4, 14.2, 16.6, 12.4, 16.6),
+        P(15.6, 8.8, 24.4, 4.4, 24.4, 19.6, 15.6, 15.2),
+      ],
+      lightOpts,
+    ),
+    cuts: xfAll(
+      [
+        slit(3, 10.9, 8.6, 10.9, 0.8),
+        slit(17.2, 10.4, 23.6, 7.6, 1),
+        slit(17.2, 13.6, 23.6, 16.4, 1),
+      ],
+      lightOpts,
+    ),
+  };
+
+  // Gather: a hand closed round a twig in leaf.
+  const gather: Carving = {
+    body: [
+      taper(
+        [
+          [8.4, 22.8],
+          [11.4, 14],
+          [14.4, 7.4],
+          [16.6, 1.4],
+        ],
+        2.8,
+        1.4,
+      ),
+      slit(14.4, 7.8, 21.8, 4.4, 3.8),
+      slit(13.8, 9.4, 7.4, 6.4, 3.4),
+      P(
+        5.6,
+        14.6,
+        8.2,
+        13.2,
+        12,
+        13,
+        14.6,
+        13.8,
+        15.2,
+        15.8,
+        14.8,
+        17.8,
+        15.2,
+        19.6,
+        14,
+        21.6,
+        10.2,
+        22.4,
+        6.8,
+        21.6,
+        5.2,
+        19.4,
+      ),
+      taper(
+        [
+          [6, 15.4],
+          [8.8, 13],
+          [13, 13.4],
+        ],
+        2.8,
+        2.2,
+      ),
+    ],
+    cuts: [
+      slit(10.8, 16.2, 14.2, 16.4, 0.8),
+      slit(10.8, 18.6, 14.2, 18.8, 0.8),
+      slit(15.8, 7, 20.2, 5, 0.8),
+      slit(12.4, 8.8, 9, 7.2, 0.7),
+    ],
+  };
+
+  // Use: an open hand, reaching.
+  const interact: Carving = {
+    body: xfAll(hand(), { r: 24, tx: 1.8, ty: 0.4 }),
+    cuts: xfAll([slit(9, 15.4, 15, 14.4, 0.9)], { r: 24, tx: 1.8, ty: 0.4 }),
+  };
+
+  // Pick up: an open hand coming down over a bundle.
+  const pickOpts = { r: 180, s: 0.74, cx: 12, cy: 12, tx: 0.4, ty: -3.6 };
+  const pickUp: Carving = {
+    body: [
+      ...xfAll(hand(), pickOpts),
+      // A pouch tied at the neck.
+      [
+        ...ell(12, 19.2, 5.6, 3.6, -30, 210, 10),
+        [10.6, 16.6],
+        [9.4, 15.4],
+        [12, 15.9],
+        [14.6, 15.4],
+        [13.4, 16.6],
+      ],
+    ],
+    cuts: [slit(7.8, 19, 11, 17.6, 0.9), slit(10.4, 16.9, 13.6, 16.9, 0.6)],
+  };
+
+  // Attack: a club studded with nails.
+  const attackOpts = { r: -45, s: 0.94, ty: -1.6 };
+  const nail = (bx: number, by: number, tx: number, ty: number): Poly => [
+    [bx - 0.8, by],
+    [tx, ty],
+    [bx + 0.8, by],
+  ];
+  const attack: Carving = {
+    body: xfAll(
+      [
+        taper(
+          [
+            [1.6, 12],
+            [11, 12],
+          ],
+          2.8,
+          3.4,
+        ),
+        ell(1.8, 12, 1.5, 2.2, 0, 360, 10),
+        P(10, 10.1, 16, 8.4, 21.4, 7.6, 23.6, 9.4, 23.6, 14.6, 21.4, 16.4, 16, 15.6, 10, 13.9),
+        nail(14.6, 8.9, 14.3, 6),
+        nail(19.4, 8.1, 19.3, 5.2),
+        nail(16.8, 15.6, 16.6, 18.4),
+        nail(21.4, 16.3, 21.6, 19),
+      ],
+      attackOpts,
+    ),
+    cuts: xfAll([slit(11.6, 11, 21.8, 9.6, 0.9), slit(3.6, 12, 8, 12, 0.7)], attackOpts),
+  };
+
+  const BLOCK_AT = { r: -14, s: 0.96, tx: 1.6, ty: 0.2 };
+  // Block: a shield hewn from planks, raised at a slant.
+  // prettier-ignore
+  const block: Carving = {
+    body: [xf(P(4.4, 2.6, 8.4, 1.6, 12, 1.2, 15.6, 1.6, 19.6, 2.6, 19.4, 8.6, 18.2, 13.4, 15.6, 17.8, 12, 23.2, 8.4, 17.8, 5.8, 13.4, 4.6, 8.6), BLOCK_AT)],
+    cuts: xfAll([slit(9.6, 2.8, 9.7, 17.6, 0.8), slit(14.4, 2.8, 14.3, 17.6, 0.8), slit(6.2, 4.4, 6.6, 11.6, 0.9)], BLOCK_AT),
+  };
+
+  // Search: a heavy lens with a glint.
+  const search: Carving = {
+    body: [
+      ell(10, 10, 7.6, 7.6, 0, 360, 18),
+      taper(
+        [
+          [14.6, 14.6],
+          [21.8, 21.8],
+        ],
+        3.8,
+        4,
+      ),
+      slit(6.2, 9.8, 8.6, 6.4, 1.6),
+    ],
+    cuts: [ell(10, 10, 4.6, 4.6, 0, 360, 14), slit(16.6, 17.4, 20.6, 21.4, 0.8)],
+  };
+
+  // Chat: a speech bubble with three cut dots.
+  const chat: Carving = {
+    body: [ell(12, 10.2, 10.6, 6.8, 0, 360, 20), P(4.8, 14.6, 9.6, 16.4, 3, 22.2)],
+    cuts: [
+      ell(7.3, 10.2, 1.6, 1.6, 0, 360, 8),
+      ell(12, 10.2, 1.6, 1.6, 0, 360, 8),
+      ell(16.7, 10.2, 1.6, 1.6, 0, 360, 8),
+      slit(5.4, 6.6, 8.8, 4.4, 0.8),
+    ],
+  };
+
+  // Map (the Ping button): a folded map with a pin cut through it.
+  const map: Carving = {
+    body: [
+      P(1.2, 6.6, 7.4, 4.1, 7.4, 19.6, 1.2, 22.1),
+      P(9.2, 4.1, 14.8, 6.6, 14.8, 22.1, 9.2, 19.6),
+      P(16.6, 6.6, 22.8, 4.1, 22.8, 19.6, 16.6, 22.1),
+    ],
+    cuts: [[...ell(12, 11.6, 1.9, 1.9, 150, 390, 8), [12, 16]], slit(2.8, 8.4, 2.9, 19.6, 0.8)],
+  };
+
+  // Pack: a backpack, its flap and a pocket, straps out at its sides.
+  // prettier-ignore
+  const pack: Carving = {
+    body: [
+      P(7, 8, 8.2, 5.6, 9.8, 4.6, 14.2, 4.6, 15.8, 5.6, 17, 8, 17.4, 20.8, 16.2, 22.4, 7.8, 22.4, 6.6, 20.8),
+      taper(ell(12, 4.8, 2.6, 2.9, 190, 350, 6), 1.8, 1.8),
+      P(2.2, 12.6, 7.2, 11.8, 7.2, 19.8, 2.2, 19),
+      P(21.8, 12.6, 16.8, 11.8, 16.8, 19.8, 21.8, 19),
+    ],
+    cuts: [
+      P(8.4, 10, 12, 11.1, 15.6, 10, 15.4, 10.8, 12, 12.3, 8.6, 10.8),
+      slit(9.4, 16.2, 14.6, 16.2, 0.9),
+      slit(8.2, 13, 8.4, 19.6, 0.8),
+      slit(3.3, 13.4, 3.4, 18.4, 0.6),
+    ],
+  };
+
+  return {
+    attack,
+    interact,
+    jump,
+    dodge,
+    block,
+    crouch,
+    flashlight,
+    gather,
+    search,
+    pickUp,
+    chat,
+    map,
+    pack,
+  };
+}
+
+// ---------- carving: uneven cut edges, one winding for shapes and the other for cuts ----------
+
+/** A fixed hash in [-1, 1]: the same facets every time. */
+function hash(a: number, b: number, c: number): number {
+  const s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453;
+  return (s - Math.floor(s)) * 2 - 1;
+}
+
+const area = (p: Poly) => {
+  let a = 0;
+  for (let i = 0; i < p.length; i++) {
+    const [x1, y1] = p[i]!;
+    const [x2, y2] = p[(i + 1) % p.length]!;
+    a += x1 * y2 - x2 * y1;
+  }
+  return a / 2;
+};
+
+/** How far a cut edge wanders from the drawn line, in grid units. */
+const CHISEL = 0.3;
+
+/** Breaks each long edge into facets that wander a little off the line, as a knife leaves it. */
+function carve(poly: Poly, seed: number): Pt[] {
+  const out: Pt[] = [];
+  poly.forEach(([x1, y1], i) => {
+    const [x2, y2] = poly[(i + 1) % poly.length]!;
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    out.push([x1, y1]);
+    const n = Math.floor(len / 1.7);
+    for (let k = 1; k <= n; k++) {
+      const t = k / (n + 1);
+      const off = hash(seed, i, k) * CHISEL;
+      out.push([
+        x1 + (x2 - x1) * t - ((y2 - y1) / len) * off,
+        y1 + (y2 - y1) * t + ((x2 - x1) / len) * off,
+      ]);
+    }
+  });
+  return out;
+}
+
+const fmt = (n: number) => String(Math.round(n * 100) / 100);
+
+function toPath(poly: readonly Pt[], positive: boolean): string {
+  const pts = area(poly) > 0 === positive ? poly : [...poly].reverse();
+  return `M${pts.map(([x, y]) => `${fmt(x)} ${fmt(y)}`).join('L')}Z`;
+}
+
+const NAMES: readonly CarvedName[] = [
+  'attack',
+  'interact',
+  'jump',
+  'dodge',
+  'block',
+  'crouch',
+  'flashlight',
+  'gather',
+  'search',
+  'pickUp',
+  'chat',
+  'map',
+  'pack',
+];
+
+function compile(): Record<CarvedName, string> {
+  const defs = build();
+  const out = {} as Record<CarvedName, string>;
+  NAMES.forEach((name, g) => {
+    const { body, cuts } = defs[name];
+    out[name] =
+      body.map((p, i) => toPath(carve(p, g * 31 + i), true)).join('') +
+      cuts.map((p) => toPath(p, false)).join('');
+  });
+  return out;
+}
+
+/** Every carved glyph as one SVG path on the 24-unit grid (fill `currentColor`, non-zero). */
+export const CARVED: Readonly<Record<CarvedName, string>> = compile();
+
+export const CARVED_NAMES = NAMES;

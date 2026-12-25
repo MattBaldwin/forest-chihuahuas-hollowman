@@ -7,7 +7,7 @@ import { useViewState } from '../../state/view-store';
 import { commsVisible } from './comms/ChatPanel';
 import { CommsHud } from './comms/CommsHud';
 import styles from './GameHud.module.css';
-import { Icon } from './inventory/icons';
+import { CarvedIcon } from '../icons/CarvedIcon';
 import { InteractPrompt } from './InteractPrompt';
 import { TouchControls } from '../touch/TouchControls';
 import { selectArmed, selectFoeInAim } from '../touch/touch-context';
@@ -146,7 +146,7 @@ export function GameHud() {
             aria-expanded={inventoryOpen}
             data-testid="open-inventory"
           >
-            <Icon name="pack" size={20} />
+            <CarvedIcon name="pack" size={20} />
             <span className={styles.packLabel}>Inventory</span>
             <kbd className={styles.key}>I</kbd>
           </button>

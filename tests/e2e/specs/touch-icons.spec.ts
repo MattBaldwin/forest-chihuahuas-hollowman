@@ -2,14 +2,28 @@ import { expect, test } from '@playwright/test';
 import { note } from '../support/diagnostics';
 
 /**
- * #336: the seven hand-drawn glyphs (Jump, Crouch, Dodge, Light, Gather, Chat, Map) are heavy
- * enough to read at their least size and are told apart by silhouette alone. Each is drawn at
+ * #336: every carved glyph (the touch buttons, Use's three faces, and the top row's chat, map and
+ * pack) is heavy enough to read at its least size and is told apart by silhouette alone. Each is drawn at
  * 20 px, blurred slightly and in grey, as a phone at arm's length shows it, and compared with
  * every other: no two may share half their ink (overlap over union).
  */
-const NAMES = ['jump', 'crouch', 'dodge', 'light', 'gather', 'chat', 'map'];
+const NAMES = [
+  'attack',
+  'interact',
+  'jump',
+  'dodge',
+  'block',
+  'crouch',
+  'flashlight',
+  'gather',
+  'search',
+  'pickUp',
+  'chat',
+  'map',
+  'pack',
+];
 
-test('the seven glyphs are solid at 20 px and differ by silhouette (#336)', async ({ page }) => {
+test('every carved glyph is solid at 20 px and differs by silhouette (#336)', async ({ page }) => {
   await page.goto('/');
   await page.waitForFunction(() => '__FCH_GLYPHS__' in window);
   await page.evaluate(async () => {
