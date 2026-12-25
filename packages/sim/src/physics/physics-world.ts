@@ -78,6 +78,16 @@ export interface CharacterMoveResult {
  * Positions passed in and out are **feet** positions (bottom of the capsule),
  * matching the sim's Transform.
  */
+/*
+ * Rapier interaction groups: memberships in the high 16 bits, the groups it meets in the low 16.
+ * A query meets a collider when each one's memberships are in the other's filter. Colliders are in
+ * every group by default; enemy capsules (#44) are in the ENEMY group alone, and character moves
+ * filter that group out, so before enemies existed every move met exactly what it meets now.
+ */
+const ENEMY_GROUP = 0x0002;
+const ENEMY_COLLIDER_GROUPS = (ENEMY_GROUP << 16) | 0xffff;
+const CHARACTER_MOVE_GROUPS = ((0xffff << 16) | (0xffff & ~ENEMY_GROUP)) >>> 0;
+
 export class PhysicsWorld {
   readonly world: World;
   private readonly controller: KinematicCharacterController;
@@ -201,10 +211,19 @@ export class PhysicsWorld {
     return this.world.createCollider(desc);
   }
 
-  addCharacter(eid: number, feet: { x: number; y: number; z: number }): void {
+  /**
+   * Give an entity a character capsule standing at `feet`. `shape` sizes it (an enemy's body,
+   * #44); players use the controller's configured capsule.
+   */
+  addCharacter(
+    eid: number,
+    feet: { x: number; y: number; z: number },
+    shape: { radius: number; halfHeight: number } = this.character,
+    options: { enemy?: boolean } = {},
+  ): void {
     if (this.characters.has(eid)) throw new Error(`Entity ${eid} already has a character body`);
     const R = requireRapier();
-    const centerOffset = this.character.halfHeight + this.character.radius;
+    const centerOffset = shape.halfHeight + shape.radius;
     const body = this.world.createRigidBody(
       R.RigidBodyDesc.kinematicPositionBased().setTranslation(
         feet.x,
@@ -212,10 +231,11 @@ export class PhysicsWorld {
         feet.z,
       ),
     );
-    const collider = this.world.createCollider(
-      R.ColliderDesc.capsule(this.character.halfHeight, this.character.radius),
-      body,
-    );
+    const desc = R.ColliderDesc.capsule(shape.halfHeight, shape.radius);
+    // An enemy's capsule (#44) is only its shape for the controller: no character move collides
+    // with it (players' moves are predicted without enemies; enemies keep apart by steering).
+    if (options.enemy) desc.setCollisionGroups(ENEMY_COLLIDER_GROUPS);
+    const collider = this.world.createCollider(desc, body);
     this.characters.set(eid, { body, collider, centerOffset });
   }
 
@@ -264,14 +284,24 @@ export class PhysicsWorld {
       // random sub-millimetre rest heights Rapier stops it dead, or misses the ground and sinks
       // the feet a gravity step into it. Either way the client's prediction, a tick off in that
       // rest height, took the other path (#294, ADR 0064).
-      this.controller.computeColliderMovement(slot.collider, { x: delta.x, y: 0, z: delta.z });
+      this.controller.computeColliderMovement(
+        slot.collider,
+        { x: delta.x, y: 0, z: delta.z },
+        undefined,
+        CHARACTER_MOVE_GROUPS,
+      );
       move = this.controller.computedMovement();
       grounded = this.controller.computedGrounded();
     }
     if (!grounded) {
       // In the air, or the level move left the ground (off an edge, or down a slope steeper than
       // the snap reaches): the full move, gravity included, as always.
-      this.controller.computeColliderMovement(slot.collider, delta);
+      this.controller.computeColliderMovement(
+        slot.collider,
+        delta,
+        undefined,
+        CHARACTER_MOVE_GROUPS,
+      );
       move = this.controller.computedMovement();
       grounded = this.controller.computedGrounded();
     }

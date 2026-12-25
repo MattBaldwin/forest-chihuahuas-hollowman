@@ -104,6 +104,15 @@ export {
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
 export {
+  default as EnemyType,
+  EnemyAi,
+  LIGHT_RESPONSES,
+  LightResponse,
+  Perception,
+  type EnemyDef,
+  type LightResponseKind,
+} from './types/enemy';
+export {
   default as TreeSpeciesType,
   CROWN_FORMS,
   MAX_HARDWOOD_LEAF_RETENTION,
@@ -144,6 +153,7 @@ export * from './schema/icon';
 export { worldContent, type WorldContent } from './world-content';
 export {
   default as SessionPresetType,
+  EnemySpawns,
   MAX_PHASE_SECONDS,
   PhaseDurations,
   checkSessionPresets,
