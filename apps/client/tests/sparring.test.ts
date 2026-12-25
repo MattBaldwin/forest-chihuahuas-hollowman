@@ -23,6 +23,8 @@ describe('sparring ground (#40, ?spar=1)', () => {
     expect(duelist!.position.x).toBeGreaterThan(player.x);
     expect(executioner!.yaw).toBeCloseTo(yawTowards(executioner!.position, teen));
     expect(sparSpawns(player, null)).toHaveLength(2);
+    // `?sparhp`: the target alone, for recordings.
+    expect(sparSpawns(player, teen, 60, 1.35, true).map((s) => s.role)).toEqual(['TARGET']);
   });
 
   it('yaw 0 faces -Z, as the sim has it', () => {

@@ -233,6 +233,7 @@ export class LocalGameHost {
       teen,
       targetHealth,
       targetHealth === undefined ? undefined : SPAR_WEAPON_LENGTH,
+      targetHealth !== undefined,
     )) {
       const eid = sim.spawnCombatant({
         faction: SPAR_FACTION,

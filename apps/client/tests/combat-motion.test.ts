@@ -148,6 +148,8 @@ describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
       if (u < 0 || u > 1) return;
       hand.localToWorld(base.copy(grip.point));
       tip.copy(grip.axis).applyQuaternion(hand.getWorldQuaternion(q)).multiplyScalar(0.6).add(base);
+      // Coming straight down, it is at the target's head or lower a frame into the strike.
+      if (drive.motion === 'overhead' && u > 0.16) expect(tip.y).toBeLessThan(1.8);
       // The view faces -Z: bearing to its right is positive.
       const bearing = Math.atan2(tip.x, -tip.z) * RAD;
       // The forehand sweeps from the right (+45) to the left, the backhand the other way.

@@ -46,6 +46,7 @@ export function sparSpawns(
   teen: Point | null,
   targetHealth = 12,
   targetAhead = 1.05,
+  alone = false,
 ): SparSpawn[] {
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
@@ -62,7 +63,7 @@ export function sparSpawns(
   // they read as separate fighters and the target's right (where a swing's spray goes) is open,
   // and the target is outside the duelist's swing (its arc and reach), which finds only the
   // player.
-  const target = at(targetAhead, -0.3);
+  const target = at(targetAhead, alone ? 0 : -0.3);
   const duelist = at(1.2, 1.2);
   const out: SparSpawn[] = [
     {
@@ -75,6 +76,7 @@ export function sparSpawns(
     },
     { role: 'TARGET', position: target, yaw: yawTowards(target, player), healthMax: targetHealth },
   ];
+  if (alone) return out.filter((o) => o.role === 'TARGET');
   if (teen) {
     const spot = { x: teen.x + 1.05, y: teen.y, z: teen.z };
     out.push({
@@ -118,7 +120,7 @@ export function wantsSparring(search: string, allowed = DEBUG_HANDLES): boolean 
 
 /**
  * `?sparhp=60`: the target's health, for recordings of a whole chain (#310); undefined when not
- * asked for. Such a target also stands at a weapon's length, not a fist's. Only where `?spar=1`
+ * asked for. Such a target also stands alone, straight ahead at a weapon's length, not a fist's. Only where `?spar=1`
  * is honoured.
  */
 export function sparTargetHealth(search: string): number | undefined {
