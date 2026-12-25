@@ -14,6 +14,7 @@ V = lambda *a: np.array(a, float)
 MOUTH = (0.1625, 0.2648)  # its corner
 
 TAIL = [(0, 0.200, -0.128), (0.006, 0.232, -0.158), (0.018, 0.262, -0.166), (0.034, 0.286, -0.152), (0.046, 0.294, -0.128)]
+PLUME = (0.0125, 0.0165, 0.0185, 0.0150, 0.0065)  # a sickle of long hair
 
 
 def mouth_line(z):
@@ -100,9 +101,9 @@ def shape(p, side):
     r = np.linalg.norm(m - e, axis=-1)
     h = smin(h, r - EYE_R - 0.0024, 0.003)
     dx = m[..., 0] - e[0]
-    top = e[1] + 0.0056 + 0.13 * dx - 18 * np.maximum(dx, 0) ** 2 - 26 * np.minimum(dx, 0) ** 2
-    bot = e[1] - 0.0082 + 20 * dx**2 + 0.12 * dx
-    open_ = np.maximum(np.maximum(m[..., 1] - top, bot - m[..., 1]), np.maximum(e[2] - 0.002 - m[..., 2], np.abs(dx + 0.0008) - 0.0112))
+    dy = m[..., 1] - e[1] + 0.0004 - 0.10 * dx
+    lids = (np.hypot(dx / 0.0112, dy / np.where(dy > 0, 0.0084, 0.0090)) - 1) * 0.0085  # round, a little flat on top
+    open_ = np.maximum(lids, e[2] - 0.002 - m[..., 2])
     h = np.maximum(h, -np.maximum(open_, r - EYE_R - 0.012))
     h = np.maximum(h, -(r - EYE_R - 0.0001))
     # nose: small, wet, set on the end of the snout
@@ -133,7 +134,7 @@ def shape(p, side):
     # tail, carried high and over
     way = TAIL
     for i in range(4):
-        d = smin(d, limb(way[i], way[i + 1], 0.0115 - 0.0018 * i, 0.0115 - 0.0018 * (i + 1))(p), 0.010 if i == 0 else 0.004)
+        d = smin(d, limb(way[i], way[i + 1], PLUME[i], PLUME[i + 1])(p), 0.012 if i == 0 else 0.008)
     return d
 
 
@@ -165,7 +166,7 @@ def sculpt(h=0.0011):
     return o
 
 
-COAT = 5400  # triangles
+COAT = 6600  # triangles
 FUR = (
     strands("#7a3f1c", "#a05b28", "#bd783a", 31, root=0.6, sheen=0.5, coarse=0.7, edge=0.85),  # red fawn
     strands("#34211a", "#4c2f20", "#644430", 32, root=0.6, sheen=0.35, coarse=0.7, edge=0.85),  # sable hackles
@@ -231,14 +232,15 @@ def paint_coat(o, locks):
     c = blend(c, c * 0.3, np.clip(cav * 700 + wide * 90, 0, 0.7))
     on, T, U, who, tone, lines = locks
     base = np.stack([rgb("#a9622b"), rgb("#4a2d20"), rgb("#d9bd90")])[tone.astype(int)]
-    lock = blend(base * 0.62, base * 1.12, smooth(0.0, 0.75, T))
+    base = blend(base, fawn(q, n), 0.8 - 0.35 * smooth(0.1, 0.8, T))  # it grows out of the coat's own colour
+    lock = blend(base * 0.8, base * 1.08, smooth(0.0, 0.75, T))
     lock = blend(lock, base * 0.45, 0.7 * smooth(0.46, 0.28, lines))
     lock = blend(lock, np.clip(base * 1.45, 0, 1), 0.5 * smooth(0.55, 0.75, lines) * smooth(0.2, 0.7, T))
-    lock = blend(lock, base * 0.35, 0.75 * smooth(0.80, 1.0, np.abs(U)))
+    lock = blend(lock, base * 0.45, 0.55 * smooth(0.75, 1.0, np.abs(U)))
     lock = lock * (0.88 + 0.24 * noise(who[:, None] * np.array([[3.1, 1.7, 0.9]]), 73))[:, None]
     c = blend(c, blend(lock, c * 0.3, np.clip(cav * 500 + wide * 40, 0, 0.6)), on * 1.0)
     # bare parts: nose, lids, lips, nails
-    c = blend(c, rgb("#120d0c"), smooth(0.2045, 0.2060, z) * (y > 0.2700))
+    c = blend(c, rgb("#120d0c"), smooth(0.2060, 0.2075, z) * (y > 0.2700))
     m = q * V(1, 1, 1)
     m[:, 0] = ax
     r = np.linalg.norm(m - EYE_AT, axis=1) - EYE_R
@@ -277,17 +279,24 @@ def ruff(o, rng):
     # from the bottom row up, so that each row covers the roots of the last
     for y in (0.150, 0.166, 0.182):
         for a in np.linspace(-1, 1, 5):
-            lock(V((a + rng.normal(0, 0.1)) * 0.030, y, 0.13), (a * 0.25, -1, 0.0), 0.036, 0.0108, 0.0056, 2)
+            lock(V((a + rng.normal(0, 0.1)) * 0.030, y, 0.13), (a * 0.25, -1, 0.0), 0.036, 0.0120, 0.0040, 2)
     for row, (y, z, num, L) in enumerate(((0.192, 0.080, 15, 0.040), (0.210, 0.092, 15, 0.040), (0.228, 0.102, 14, 0.036), (0.245, 0.110, 13, 0.030))):
         for i in range(num):
             a = 2 * np.pi * (i + 0.5 * (row % 2) + rng.uniform(-0.15, 0.15)) / num
             f = np.cos(a)
-            lock(V(0, y, z) + V(np.sin(a), -0.45 * f, f) * 0.045, (np.sin(a) * 0.3, -1.0 if f > -0.3 else -0.5, 0.2 * f - 0.6 * (f < 0)), L, 0.0110, 0.0054, 2 if f > 0.3 else 0 if f > -0.7 else 1)
-    for s_ in (1, -1):  # cheeks and breeches
+            lock(V(0, y, z) + V(np.sin(a), -0.45 * f, f) * 0.045, (np.sin(a) * 0.3, -1.0 if f > -0.3 else -0.5, 0.2 * f - 0.6 * (f < 0)), L, 0.0125, 0.0040, 2 if f > 0.3 else 0 if f > -0.7 else 1)
+    for s_ in (1, -1):  # cheeks
         for i, (y, z) in enumerate(((0.268, 0.118), (0.281, 0.112), (0.270, 0.132), (0.284, 0.126))):
             lock(V(s_ * 0.045, y, z), (s_ * 0.3, -0.7, -0.8), 0.022, 0.0068, 0.0030, 0)
-        for i in range(7):
-            lock(V(s_ * (0.030 + 0.012 * (i % 2)), 0.115 + 0.011 * i, -0.14), (0, -1, -0.15), 0.030, 0.0085, 0.0034, 2 if i % 3 else 0)
+    way = np.array(TAIL)
+    for i in range(20):  # the tail, from the tip back to the root
+        t = 3.7 * (1 - i / 19)
+        j = min(int(t), 3)
+        c, d = way[j] + (way[j + 1] - way[j]) * (t - j), way[j + 1] - way[j]
+        d /= np.linalg.norm(d)
+        a = i * 2.4
+        out = V(np.sin(a), 0, 0) + np.cross(d, V(1, 0, 0)) * np.cos(a)
+        lock(c + out * 0.02, d + V(0, -0.1, 0), 0.040, 0.0100, 0.0046, 2 if i < 5 else 0)
     n = normals(o)
     on, T, U, who, tone, rise = (np.zeros(len(q)) for _ in range(6))
     for k, (path, w, h, kind) in enumerate(locks):
@@ -314,43 +323,14 @@ def ruff(o, rng):
     return on > 0, T, U, who, tone, lines
 
 
-def tufts(o, rng):
-    """Loose locks, only where the coat should break the outline: ruff, hackles, breeches, tail."""
-    sc = Scalp(o)
-    T, tone = [], []
-
-    def grow(at, flow, L, lift, w, k, steps=3, th=0.0018, droop=0.0):
-        flow = np.array(flow, float)
-        T.append(comb(sc, at, lambda q, n, t: flow + n * lift * (1.2 - t), L * rng.uniform(0.8, 1.25), lambda t: L * lift * 0.55 * np.sin(np.pi * 0.5 * min(1, t * 1.3)), w * rng.uniform(0.8, 1.2), th, steps=steps, gap=-0.0014, droop=droop, curl=rng.normal(0, 0.15), tip=0.08, shape=lite))
-        tone.append(k)
-
-    for y, z, num, L in ((0.192, 0.080, 11, 0.042),):
-        for i in range(num):
-            a = np.radians(50 + 260 * (i + rng.uniform(-0.2, 0.2)) / (num - 1))
-            f = np.cos(a)
-            grow(V(0, y, z) + V(np.sin(a), -0.45 * f, f) * 0.05, (np.sin(a) * 0.35, -1.0 if f > -0.3 else -0.5, -0.6), L, 0.16, 0.0088, 0 if f > -0.75 else 1)
-    for s in (1, -1):
-        for i in range(5):  # cheeks
-            grow(V(s * 0.045, 0.262 + 0.007 * i, 0.108 + 0.004 * (i % 3)), (s * 0.5, -0.6, -0.8), 0.024, 0.34, 0.0062, 0)
-        for i in range(5):  # feathering behind the forelegs
-            grow(V(s * 0.041, 0.128 - 0.013 * i, 0.030), (s * 0.05, -1, -0.6), 0.022 - 0.001 * i, 0.3, 0.0056, 2 if i > 1 else 0)
-        for i in range(5):  # breeches
-            grow(V(s * (0.028 + 0.010 * (i % 2)), 0.178 - 0.012 * i, -0.145), (s * 0.08, -1, -0.45), 0.034 - 0.001 * i, 0.22, 0.0080, 0)
-        for i in range(5):  # belly
-            grow(V(s * 0.018, 0.128, 0.045 - 0.022 * i), (s * 0.05, -1, -0.6), 0.022, 0.28, 0.0075, 2)
-    for i in range(5):  # hackles, up, only where the ruff ends: further back they catch the sun as pale flecks
-        t = 0.10 + 0.30 * i / 4
-        grow(V(0.004 * (-1) ** i, 0.262 - 0.05 * min(1, 4 * t), 0.092 - 0.185 * t), (0.10 * (-1) ** i, 0.55 - 0.3 * t, -1), 0.034 - 0.010 * t, 0.45 - 0.2 * t, 0.0085, 1)
-    way = np.array(TAIL)
-    for i in range(38):  # the tail: a sickle, not a brush
-        t = i / 37 * 3.98
-        j = int(t)
-        c, d = way[j] + (way[j + 1] - way[j]) * (t - j), way[j + 1] - way[j]
-        d /= np.linalg.norm(d)
-        a = i * 2.4
-        out = V(np.sin(a), 0, 0) + np.cross(d, V(1, 0, 0)) * np.cos(a)
-        grow(c + out * 0.012, d * 1.0 + out * 0.10 + V(0, -0.15, 0), 0.040, 0.16, 0.0088, 0 if i < 30 else 2, droop=0.1)
-    return T, tone
+def proportions(q):
+    """Set last, so the painting above can keep its measures: a shorter back, a shorter and deeper muzzle."""
+    q = q.copy()
+    x, y, z = q.T
+    snout = smooth(0.024, 0.015, np.abs(x)) * (y > 0.245) * (z > 0.15)
+    q[:, 1] = y + snout * smooth(0.168, 0.186, z) * 0.17 * (y - 0.270)
+    q[:, 2] = np.where(z < 0.03, 0.03 + 0.86 * (z - 0.03), z - snout * 0.30 * np.maximum(z - 0.172, 0))
+    return q
 
 
 if __name__ == "__main__":
@@ -360,13 +340,14 @@ if __name__ == "__main__":
     o = sculpt(float(os.environ.get("GRAIN", 0.0011)))  # 0.0018 is quick
     print("dense", len(o.data.polygons))
     locks = ruff(o, rng)
-    T, tone = tufts(o, rng)
+    T, tone = [], []
     # a cord with a river stone: a gift, not a collar
     sc = Scalp(o)
-    a = np.linspace(0, 2 * np.pi, 25)
+    a = np.linspace(0, 2 * np.pi, 41)
     ring = [V(0, 0.224 - 0.016 * np.cos(k), 0.100 + 0.004 * np.cos(k)) + V(np.sin(k), -0.4 * np.cos(k), np.cos(k)) * 0.06 for k in a]
-    ring = [sc.on(v)[0] + sc.on(v)[1] * 0.0050 for v in ring]
-    T.append(rope(ring, 0.0022, 4))
+    ring = [sc.on(v)[0] + sc.on(v)[1] * 0.0008 for v in ring]
+    ring = [(ring[k - 1 if k else -2] + 2 * v + ring[(k + 1) % 40]) / 4 for k, v in enumerate(ring)]
+    T.append(rope(ring, 0.0026, 5))
     tone.append(4)
     hair = strip_object("fur-low", T, lambda i: tone[i], len(FUR))
     front = ring[0]
@@ -388,6 +369,9 @@ if __name__ == "__main__":
         balls.append(b)
         glints.append((at + gaze / np.linalg.norm(gaze) * EYE_R * 0.62).tolist())
     import bake
+
+    for x in (o, stone, hair):
+        set_points(x, proportions(points(x)))
 
     q = points(o)  # the head gets the most triangles, then the paws
     fine = smooth(0.225, 0.255, q[:, 1] + 0.55 * (q[:, 2] - 0.10)) * (q[:, 2] > 0.02) + 0.6 * smooth(0.03, 0.02, q[:, 1])

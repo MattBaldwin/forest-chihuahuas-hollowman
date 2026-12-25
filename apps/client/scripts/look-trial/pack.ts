@@ -53,6 +53,8 @@ export function writeBody(
   triangles: { far: number; shadow: number },
   /** Vertices that cast nothing worth drawing: hair lies on a head that already does. */
   thin: (vertex: number) => boolean,
+  /** Vertices the distant copy leaves out. */
+  near: (vertex: number) => boolean,
   eyes: readonly number[][],
 ): void {
   const count = out.position.length / 3;
@@ -77,7 +79,7 @@ export function writeBody(
     0.05,
   ) as [Uint32Array];
   const [far] = MeshoptSimplifier.simplifyWithAttributes(
-    Uint32Array.from(out.index),
+    Uint32Array.from(out.index.filter((_, k) => !near(out.index[k - (k % 3)]!))),
     Float32Array.from(out.position),
     3,
     Float32Array.from(out.uv),

@@ -1,5 +1,14 @@
 import type { Camera, Material, Mesh, Scene, WebGLRenderer } from 'three';
-import { type Bone, Matrix4, type Object3D, PropertyBinding, Skeleton, SkinnedMesh } from 'three';
+import {
+  type Bone,
+  Matrix4,
+  type Object3D,
+  PropertyBinding,
+  Quaternion,
+  Skeleton,
+  SkinnedMesh,
+  Vector3,
+} from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { HOLD_TUNING } from '../../characters/flashlight-hold';
 import { buildGaitClips, RELAXED_STANCE, type StanceSpec } from '../../characters/gait';
@@ -28,11 +37,87 @@ const AT_EASE: StanceSpec = {
   fingerCurl: 0.85,
 };
 
+/** How the game's hold (`HOLD_TUNING`) carries the flashlight: deep in this hand, square across the palm. */
+const GRIP = {
+  gripBack: 0.36,
+  gripDepth: 0.26,
+  gripAt: 0.048,
+  barrelTilt: 0.4,
+  forearm: { ...HOLD_TUNING.forearm, slack: 0.45 },
+};
+
 /**
- * Where a barrel sits in this hand (`HOLD_TUNING`): deep in the palm, at the knuckles. The game's
- * numbers fit a hand whose skin lies off its bones; this one's is centred on them.
+ * The right hand closed on that barrel: a pose made for this hand and this prop, not solved. Each
+ * finger's three bones, as turns (x, y, z, w) from the open hand of the rest pose. A weapon with
+ * another handle needs a table of its own.
  */
-const GRIP = { gripBack: 0.36, gripDepth: 0.22, fingerWrap: 0.0205, thumbWrap: 0.021 };
+const FIST: Record<string, readonly (readonly [number, number, number, number])[]> = {
+  Thumb: [
+    [0.288, -0.233, 0.128, 0.92],
+    [0.291, -0.296, 0.014, 0.91],
+    [0.277, -0.399, -0.225, 0.845],
+  ],
+  Index: [
+    [-0.127, 0.029, 0.491, 0.861],
+    [-0.226, -0.006, 0.87, 0.439],
+    [-0.249, -0.025, 0.959, 0.135],
+  ],
+  Middle: [
+    [-0.171, -0.025, 0.525, 0.834],
+    [-0.291, -0.034, 0.895, 0.336],
+    [-0.309, -0.033, 0.95, -0.017],
+  ],
+  Ring: [
+    [-0.159, -0.004, 0.536, 0.829],
+    [-0.27, -0.025, 0.908, 0.319],
+    [-0.284, -0.033, 0.957, -0.04],
+  ],
+  Pinky: [
+    [-0.135, 0.027, 0.52, 0.843],
+    [-0.234, -0.012, 0.902, 0.364],
+    [-0.251, -0.032, 0.967, 0.023],
+  ],
+};
+
+/** The player's skeleton as the sculpt wears it: the game moves the hand, `FIST` closes it. */
+class FistSkeleton extends Skeleton {
+  private readonly fist: { hand: number; bone: number; closed: Matrix4 }[] = [];
+
+  constructor(bones: Bone[], inverses: Matrix4[]) {
+    super(bones, inverses);
+    const find = (name: string) => bones.findIndex((b) => b.name.replace('.', '') === name);
+    const rest = (i: number) =>
+      new Vector3().setFromMatrixPosition(new Matrix4().copy(inverses[i]!).invert());
+    const hand = find('HandR');
+    for (const [finger, turns] of Object.entries(FIST)) {
+      const chain = turns.map((_, k) => find(`${finger}${k + 2}R`));
+      if (hand < 0 || chain.includes(-1)) throw new Error(`The player has no ${finger}`);
+      const at = rest(chain[0]!);
+      turns.forEach((turn, k) => {
+        const joint = rest(chain[k]!);
+        const closed = new Matrix4().makeRotationFromQuaternion(new Quaternion(...turn));
+        closed.setPosition(at.clone().sub(joint.clone().applyMatrix4(closed)));
+        this.fist.push({ hand, bone: chain[k]!, closed });
+        if (chain[k + 1] !== undefined) at.copy(rest(chain[k + 1]!)).applyMatrix4(closed);
+      });
+    }
+  }
+
+  override clone(): this {
+    return new FistSkeleton(this.bones, this.boneInverses) as this;
+  }
+
+  override update(): void {
+    super.update();
+    const matrices = this.boneMatrices as Float32Array;
+    for (const { hand, bone, closed } of this.fist)
+      moved
+        .fromArray(matrices, hand * 16)
+        .multiply(closed)
+        .toArray(matrices, bone * 16);
+  }
+}
+const moved = new Matrix4();
 
 /** Draws the right one of the sculpt's models. A class, because each character is a clone. */
 export class BodyMesh extends SkinnedMesh {
@@ -114,7 +199,7 @@ export class TrialPlayer {
     mesh.name = 'TrialPlayer';
     mesh.frustumCulled = false;
     source.add(mesh);
-    mesh.bind(new Skeleton(bones, inverses), new Matrix4());
+    mesh.bind(new FistSkeleton(bones, inverses), new Matrix4());
     const rig = PLAYER_RIGS.FEMININE;
     const [idle] = buildGaitClips(rigs.FEMININE.source, [], {
       scale: rig.scale,

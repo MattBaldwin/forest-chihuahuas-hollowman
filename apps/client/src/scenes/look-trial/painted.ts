@@ -40,18 +40,37 @@ export async function loadPaint(color: string, relief: string): Promise<Paint> {
   return { color: a, relief: b };
 }
 
+/**
+ * A figure across the clearing is some forty pixels wide. There an edge light, a highlight or the
+ * relief is narrower than a pixel and breaks into bright dashes, so all three fade out by 10 m,
+ * where the picture's own light and dark have to carry the shape. `ltNear` is 1 up close.
+ */
+const CALM: readonly (readonly [string, string])[] = [
+  ['* edge * smoothstep( -0.35, 0.5, nl )', '* edge * ltNear * smoothstep( -0.35, 0.5, nl )'],
+  [
+    'float ltApart = 1.0 + 2.6 * ( 1.0 - ltDay ) * smoothstep( 4.0, 15.0, length( vViewPosition ) );',
+    `float ltApart = ltNear;
+  outgoingLight -= ( 1.0 - ltNear ) * totalSpecular;
+  // In place of the edge, a flat fill keeps someone far off from sinking into the trees at night.
+  outgoingLight += diffuseColor.rgb * vec3( 0.12, 0.18, 0.25 ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );`,
+  ],
+  ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
+];
+
 /** The trial's surface, painted: every sculpt shares one shader and brings its own textures. */
 export function paintedMaterial(paint: Paint, options: SurfaceOptions = {}): Material {
   const extra: Extra = {
     key: 'painted',
     vertexPars: '\nvarying vec2 vPaint;\n',
     vertexMain: 'vPaint = uv;\n',
-    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief; float ltNear = 1.0;\n',
     // The relief is tangent space. The frame comes from the texture's own direction on screen.
     tint: /* glsl */ `
-  diffuseColor.rgb = texture2D( ltPaint, vPaint, - 0.5 ).rgb;
+  ltNear = 1.0 - smoothstep( 4.0, 10.0, length( vViewPosition ) );
+  diffuseColor.rgb = texture2D( ltPaint, vPaint, 0.8 - 1.3 * ltNear ).rgb;
   {
     vec3 relief = texture2D( ltRelief, vPaint, - 0.5 ).xyz * 2.0 - 1.0;
+    relief.xy *= ltNear;
     vec3 px = dFdx( vLtWorld ); vec3 py = dFdy( vLtWorld );
     vec2 ux = dFdx( vPaint ); vec2 uy = dFdy( vPaint );
     vec3 a = cross( py, ltN ); vec3 b = cross( ltN, px );
@@ -64,5 +83,14 @@ export function paintedMaterial(paint: Paint, options: SurfaceOptions = {}): Mat
   };
   const m = trialMaterial({ rim: 0.8, roughness: 0.9, ...options }, extra);
   m.vertexColors = false;
+  const compile = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    compile.call(m, shader, renderer);
+    for (const [from, to] of CALM) {
+      if (!shader.fragmentShader.includes(from))
+        throw new Error('The shared surface changed its edge light');
+      shader.fragmentShader = shader.fragmentShader.replace(from, to);
+    }
+  };
   return m;
 }

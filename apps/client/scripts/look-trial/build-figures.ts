@@ -25,12 +25,15 @@ interface Baked {
 const [folder, ...only] = process.argv.slice(2);
 if (!folder) throw new Error('Which folder did the sculpts go to?');
 setMaxTextureSize(2048);
-/** Triangles in the copies for a distance and for shadows. */
-const COPIES = {
-  'hollowed-standing': { far: 2900, shadow: 1200 },
-  'hollowed-sitting': { far: 2900, shadow: 1200 },
-  guardian: { far: 3800, shadow: 700 },
-  player: { far: 11500, shadow: 3500 },
+/**
+ * Triangles in the copies for a distance and for shadows, and the parts a distance leaves out:
+ * thinner than a pixel there, they only glitter. The paint under them already says hair.
+ */
+const COPIES: Record<string, { far: number; shadow: number; drop: RegExp }> = {
+  'hollowed-standing': { far: 2900, shadow: 1200, drop: /^(hair|laces)/ },
+  'hollowed-sitting': { far: 2900, shadow: 1200, drop: /^(hair|laces)/ },
+  guardian: { far: 3800, shadow: 700, drop: /^laces/ },
+  player: { far: 11500, shadow: 3500, drop: /^laces/ },
 };
 for (const [name, triangles] of Object.entries(COPIES)) {
   const file = join(folder, `${name}.json`);
@@ -42,16 +45,15 @@ for (const [name, triangles] of Object.entries(COPIES)) {
     joints: baked.skin ?? [],
     weights: baked.weights ?? [],
   };
-  const thin: boolean[] = [];
-  for (const [part, vertices] of baked.pieces)
-    thin.push(...Array<boolean>(vertices).fill(/^(hair|roots|laces)/.test(part)));
+  const parts = baked.pieces.flatMap(([part, vertices]) => Array<string>(vertices).fill(part));
   const eyes = (baked.eye ?? []) as number[] | number[][];
   writeBody(
     raw,
     baked.joints ?? [],
     out,
     triangles,
-    (i) => thin[i]!,
+    (i) => /^(hair|roots|laces)/.test(parts[i]!),
+    (i) => triangles.drop.test(parts[i]!),
     typeof eyes[0] === 'number' ? [eyes as number[]] : (eyes as number[][]),
   );
   for (const kind of ['color', 'normal'])
