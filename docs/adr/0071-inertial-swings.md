@@ -15,6 +15,7 @@ was held in the hand, and at the end of a chain a joint turned 0.5 radians in on
 
 1. **A chain is data.** A moveset lists its lights (`chain`), each with its own sweep, timings, cancel
    windows and a `motion` name. The sim runs the chain, buffers presses and decides hits.
+   `ATTACK_STARTED` says which `move` and `step` began; a client finds the swing in content.
 2. **A swing is authored as keys in phase time** (`characters/swing.ts`): 0–1 wind-up, 1–2 strike, 2–3
    recovery, 3–4 settle. The keys say where the fist, the weapon, the hips and the feet are, not how
    bones turn, and are solved onto each body's skeleton when it loads. New timings stretch the swing;
