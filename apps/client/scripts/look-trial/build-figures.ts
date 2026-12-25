@@ -1,10 +1,11 @@
 /**
  * Packs the painted sculpts (#326) for the game: `npx tsx scripts/look-trial/build-figures.ts <folder> [name…]`,
  * where `<folder>` is where the scripts in `sculpt/` left their `<name>.json`. The textures they
- * baked are copied beside the packed models.
+ * baked go beside the packed models as KTX2, which stays compressed on the graphics card.
  */
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { optimizeTexture, setMaxTextureSize } from '../../../../tools/optimize-assets/src/optimize';
 import { type Raw, writeBody } from './pack';
 
 interface Baked {
@@ -23,13 +24,15 @@ interface Baked {
 
 const [folder, ...only] = process.argv.slice(2);
 if (!folder) throw new Error('Which folder did the sculpts go to?');
-const shadows = {
-  'hollowed-standing': 1200,
-  'hollowed-sitting': 1200,
-  guardian: 700,
-  player: 3500,
+setMaxTextureSize(2048);
+/** Triangles in the copies for a distance and for shadows. */
+const COPIES = {
+  'hollowed-standing': { far: 2900, shadow: 1200 },
+  'hollowed-sitting': { far: 2900, shadow: 1200 },
+  guardian: { far: 3800, shadow: 700 },
+  player: { far: 11500, shadow: 3500 },
 };
-for (const [name, triangles] of Object.entries(shadows)) {
+for (const [name, triangles] of Object.entries(COPIES)) {
   const file = join(folder, `${name}.json`);
   if ((only.length && !only.includes(name)) || !existsSync(file)) continue;
   const baked = JSON.parse(readFileSync(file, 'utf8')) as Baked;
@@ -47,13 +50,14 @@ for (const [name, triangles] of Object.entries(shadows)) {
     raw,
     baked.joints ?? [],
     out,
-    triangles * 3,
+    triangles,
     (i) => thin[i]!,
     typeof eyes[0] === 'number' ? [eyes as number[]] : (eyes as number[][]),
   );
   for (const kind of ['color', 'normal'])
-    copyFileSync(
-      join(folder, `${name}-${kind}.webp`),
-      new URL(`../../src/scenes/look-trial/${out}-${kind}.webp`, import.meta.url),
+    writeFileSync(
+      new URL(`../../src/scenes/look-trial/${out}-${kind}.ktx2`, import.meta.url),
+      // Both as the fine kind of block (the name says so): the coarse kind smears painted edges.
+      await optimizeTexture(readFileSync(join(folder, `${name}-${kind}.png`)), 'paint-normal.png'),
     );
 }

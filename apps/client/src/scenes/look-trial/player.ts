@@ -1,12 +1,13 @@
-import type { Material, Mesh } from 'three';
+import type { Camera, Material, Mesh, Scene, WebGLRenderer } from 'three';
 import { type Bone, Matrix4, type Object3D, PropertyBinding, Skeleton, SkinnedMesh } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { HOLD_TUNING } from '../../characters/flashlight-hold';
 import { buildGaitClips, RELAXED_STANCE, type StanceSpec } from '../../characters/gait';
 import type { LoadedPlayerRigs } from '../../characters/rig-loader';
 import { PLAYER_RIGS } from '../../characters/rigs';
-import { type Body, readBody } from './body';
-import color from './body-color.webp?url';
-import relief from './body-normal.webp?url';
+import { type Body, readBody, showDetail } from './body';
+import color from './body-color.ktx2?url';
+import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
 
@@ -24,16 +25,49 @@ const AT_EASE: StanceSpec = {
   shoulderDrop: 0.07,
   armSpread: 0.07,
   elbow: 0.42,
+  fingerCurl: 0.85,
 };
 
-/** Casts its shadow from the coarse copy. A class, because each character is a clone. */
+/**
+ * Where a barrel sits in this hand (`HOLD_TUNING`): deep in the palm, at the knuckles. The game's
+ * numbers fit a hand whose skin lies off its bones; this one's is centred on them.
+ */
+const GRIP = { gripBack: 0.36, gripDepth: 0.22, fingerWrap: 0.0205, thumbWrap: 0.021 };
+
+/** Draws the right one of the sculpt's models. A class, because each character is a clone. */
 export class BodyMesh extends SkinnedMesh {
+  override onBeforeRender(_renderer: WebGLRenderer, _scene: Scene, camera: Camera): void {
+    showDetail(this, this.geometry, camera);
+  }
   override onBeforeShadow(): void {
-    this.geometry.setDrawRange(this.geometry.userData.full as number, Infinity);
+    showDetail(this, this.geometry, null);
   }
-  override onAfterShadow(): void {
-    this.geometry.setDrawRange(0, this.geometry.userData.full as number);
-  }
+}
+
+/**
+ * Gives a hidden body's finger skin to the hand and its shoes to the shins. The flashlight's grip is
+ * laid out from the middle of every skin on each finger bone, and the character stands on the lowest
+ * skin of each foot, so what isn't drawn would open the hand and lift the boots off the ground.
+ */
+function dropEnds(mesh: SkinnedMesh): void {
+  const { bones } = mesh.skeleton;
+  const to = bones.map((bone) => {
+    if (/^(Foot|Toe|Ball)/i.test(bone.name))
+      return bones.findIndex(
+        (b) => /^LowerLeg|^Shin|^Calf/i.test(b.name) && b.name.at(-1) === bone.name.at(-1),
+      );
+    if (!/^(Thumb|Index|Middle|Ring|Pinky)/.test(bone.name)) return -1;
+    return bones.findIndex((b) => /^Hand/.test(b.name) && b.name.at(-1) === bone.name.at(-1));
+  });
+  const geometry = mesh.geometry.clone();
+  const joints = geometry.getAttribute('skinIndex').clone();
+  for (let i = 0; i < joints.count; i++)
+    for (let k = 0; k < 4; k++) {
+      const bone = to[joints.getComponent(i, k)] ?? -1;
+      if (bone >= 0) joints.setComponent(i, k, bone);
+    }
+  geometry.setAttribute('skinIndex', joints);
+  mesh.geometry = geometry;
 }
 
 /**
@@ -45,6 +79,7 @@ export class TrialPlayer {
   private readonly materials: Material[] = [];
   private readonly body: Body;
   private readonly paint: Paint;
+  private readonly grip = { ...HOLD_TUNING };
 
   private constructor(body: Body, paint: Paint) {
     this.body = body;
@@ -58,12 +93,14 @@ export class TrialPlayer {
   }
 
   dress(rigs: LoadedPlayerRigs): LoadedPlayerRigs {
+    Object.assign(HOLD_TUNING, GRIP);
     const material = paintedMaterial(this.paint, { rim: 1, roughness: 0.92 });
     material.name = 'trial-player';
     this.materials.push(material);
     const source = clone(rigs.FEMININE.source);
     source.traverse((o) => {
       if ((o as Mesh).isMesh) o.layers.disableAll();
+      if ((o as SkinnedMesh).isSkinnedMesh) dropEnds(o as SkinnedMesh);
     });
     source.updateMatrixWorld(true);
     const root = new Matrix4().copy(source.matrixWorld).invert();
@@ -92,6 +129,7 @@ export class TrialPlayer {
   }
 
   dispose(): void {
+    Object.assign(HOLD_TUNING, this.grip);
     this.body.geometry.dispose();
     this.paint.color.dispose();
     this.paint.relief.dispose();

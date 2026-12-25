@@ -66,11 +66,12 @@ They are sculpted by code in `scripts/look-trial/sculpt/`, with Blender as a Pyt
 | Script                                    | What it does                                                                                 |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------- |
 | `kit.py`, `figure.py`, `people.py`        | Shared tools; posing and cloth; faces, eyes and hair                                         |
+| `hands.py`                                | Hands: finger length, knuckles, tendons, nails, creases                                      |
 | `strips.py`                               | Hair, fur, roots and laces: ribbons that share one painted band at the bottom of the texture |
 | `bake.py`                                 | Cuts the light mesh, bakes the dense one onto it, renders the turnarounds                    |
 | `hollowed.py`, `player.py`, `guardian.py` | The models                                                                                   |
 
-The people start from MakeHuman's CC0 base mesh; the dog is a distance field. Clothes are cut from the body's own surface and dropped on it by Blender's cloth simulation. `pack.ts` writes the `.bin` that `body.ts` reads, with a coarse copy in the index for shadow maps (`BodyMesh`). `painted.ts` is their material: one shader for all four, and two textures each.
+The people start from MakeHuman's CC0 base mesh; the dog is a distance field. Clothes are cut from the body's own surface and dropped on it by Blender's cloth simulation. `pack.ts` writes the `.bin` that `body.ts` reads, with two lighter copies in the index: one drawn from beyond 7 m and one for shadow maps (`showDetail`). `painted.ts` is their material: one shader for all four, and two textures each. The textures are KTX2, so they stay compressed on the graphics card. Eyes only glow at night.
 
 What went wrong, so it doesn't again:
 
@@ -78,6 +79,10 @@ What went wrong, so it doesn't again:
 - **The whole face follows the head bone.** Lips that share weight with the neck crumple when the head nods.
 - **What hangs on the pack is one stiff piece** on the chest bone, or it bends with the hips.
 - **Cut the texture on a smoothed copy of the mesh.** Otherwise every wrinkle becomes its own scrap, and scraps bleed into each other at a distance.
+- **What the game measures, it measures on every skin, drawn or not.** The hidden old body's shoes held the new boots above the ground, and its fingers opened the flashlight grip. `dropEnds` moves both out of the way; `GRIP` sets the barrel for these hands.
+- **Drop faces that lie behind the eyes and lips before baking.** Unwrapped, they land on top of the cheek as dark marks.
+- **No strand thinner than a pixel at game distance**, and no loose fur along a back the sun skims: both show as crawling specks.
+- **Paint folds and dirt in steps with an edge.** Smooth noise reads as blur beside the forest's cut-out shapes.
 - **Blender draws both sides of a face and the game draws one.** Check ribbons in the game, not only in the turnarounds.
 
 `player.ts` binds the sculpt to the game's own skeleton: bones, rest pose and clips are untouched, except for its own standing idle (`AT_EASE`). The old body stays in the model undrawn, because foot contact and arm clearance read it. Only the feminine body is replaced, and appearance choices do nothing; to support them, each garment needs its own mesh and texture.

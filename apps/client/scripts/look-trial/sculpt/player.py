@@ -7,6 +7,7 @@ then taken back to the game's rest pose for skinning. The joints are the game's;
 import json
 
 from hollowed import *
+from hands import detail_hands, shape_hands
 
 G = {  # the game's rest pose (left side), from player-female.glb
     "arm": (0.1566, 1.4264, 0.0598), "fore": (0.4620, 1.4272, 0.0558), "hand": (0.7237, 1.4293, 0.0864),
@@ -95,6 +96,8 @@ def fit(bones):
 EASE = {}
 for _s, _k in (("l", 1), ("r", -1)):
     EASE[f"clav.{_s}"] = dict(turn=turn(z=-5 * _k))
+    EASE[f"thigh.{_s}"] = dict(turn=turn(z=6 * _k))  # legs too: thighs that touch are baked onto each other
+    EASE[f"foot.{_s}"] = dict(turn=turn(z=-6 * _k))
     EASE[f"arm.{_s}"] = dict(aim=(0.62 * _k, -1, -0.02))
     EASE[f"fore.{_s}"] = dict(aim=(0.55 * _k, -1, 0.36))
     for _f in (2, 3, 4, 5):
@@ -118,13 +121,15 @@ def grown(p, eye):
     p = brush(p, (0.053, 1.523, 0.1), (0.024, 0.016, 0.035), move=(0.0035, 0.001, 0.0035))
     p = brush(p, (0, MOUTH_Y, 0.145), (0.036, 0.019, 0.03), move=(0, 0, -0.0022), scale=(1.1, 0.8, 1))
     p = brush(p, (0.036, 1.553, 0.14), (0.026, 0.012, 0.02), move=(0.001, -0.0022, 0.002))
+    p = brush(p, (0.031, 1.5545, 0.138), (0.021, 0.0075, 0.02), move=(0, -0.0046, 0.0012))  # heavy lids
+    p = brush(p, (0.016, 1.563, 0.145), (0.016, 0.012, 0.02), move=(-0.0015, -0.0035, 0.0035))  # a brow that means it
     return p
 
 
 def hairline(x, y, z):
     ax = np.abs(x)
     a = np.degrees(np.arctan2(ax, z - 0.02))
-    h = np.interp(a, [0, 25, 42, 55, 66, 75, 88, 100, 115, 140, 180], [1.598, 1.598, 1.605, 1.592, 1.560, 1.520, 1.532, 1.566, 1.532, 1.492, 1.482])
+    h = np.interp(a, [0, 25, 40, 47, 53, 58, 63, 66, 82, 95, 115, 140, 180], [1.598, 1.598, 1.603, 1.590, 1.558, 1.516, 1.524, 1.568, 1.568, 1.534, 1.515, 1.492, 1.482])
     ear = (np.abs(z - 0.012) < 0.045) & (ax > 0.0735) & (y < 1.578)
     return np.where(ear, -0.02, y - h)
 
@@ -187,11 +192,11 @@ class Player(Hollowed):
         self.names = list(self.bones)
         self.w = weigh(self.p0, self.g["body"], self.bones)
         # The whole face follows the head: a mouth shared with the neck crumples when it nods.
-        k = smooth(1.44, 1.50, self.p0[:, 1] + 0.35 * np.maximum(0, self.p0[:, 2] - 0.03))[:, None] * (np.abs(self.p0[:, :1]) < 0.13)
+        k = smooth(1.405, 1.455, self.p0[:, 1] + 0.35 * np.maximum(0, self.p0[:, 2] - 0.03))[:, None] * (np.abs(self.p0[:, :1]) < 0.13)
         self.w = self.w * (1 - k) + np.eye(len(self.names))[self.names.index("head")] * k
         eye, _ = eye_fit(self.p0, self.g, "l")
         self.used = np.unique(np.concatenate([np.array(f) for f in self.g["body"]]))
-        self.p = grown(self.p0, eye)
+        self.p = shape_hands(grown(self.p0, eye), self.w, self.names, self.bones, finger=0.9, knob=0.10, palm=0.95)
         self.near = cKDTree(self.p[self.used])
         self.eyes = [eye_fit(self.p, self.g, s) for s in "lr"]
         self.parts = []
@@ -227,14 +232,20 @@ class Player(Hollowed):
     # --- skin --------------------------------------------------------------------------------------
     def body(self):
         p, p0, g = self.p, self.p0, self.g
-        lower = [i for i, n in enumerate(self.names) if n[:4] in ("fore", "hand") or n[0] == "f" and n[1].isdigit()]
-        arm = self.w[:, lower].sum(1)
-        t, _ = self.arm_at(p0)
-        faces = [f for f in g["body"] if p0[f].mean(0)[1] > 1.33 and abs(p0[f].mean(0)[0]) < 0.115 or t[f].min() > 1.12 and arm[f].mean() > 0.5]
+        faces = []
+        for f in g["body"]:
+            c, at = p[f].mean(0), p0[f].mean(0)
+            # not what lies behind the eyes and the lips: unwrapped, it lands on top of the cheek
+            socket = any(np.linalg.norm(c - e) < er * 1.4 and c[2] < e[2] for e, er in self.eyes)
+            mouth = abs(at[0]) < 0.034 and 1.4575 < at[1] < MOUTH_Y + 0.03 and 0.03 < at[2] < 0.122
+            throat = abs(at[0]) < 0.02 and 1.43 < at[1] < 1.4575 and 0.055 < at[2] < 0.073  # the end of the same pocket
+            if at[1] > 1.29 and abs(at[0]) < 0.115 and not socket and not mouth and not throat:
+                faces.append(f)
         o = make("skin", p, faces)
         used = np.unique(np.concatenate([np.asarray(f) for f in faces]))
         paint(o, p0[used], "orig")
         subdivide(o, 2)
+        self.carve(o, 260, 0.38)
         q, n, og = points(o), normals(o), painted(o, "orig")
         cav = cavity(o, 8)
         x, y, z = q.T
@@ -265,10 +276,6 @@ class Player(Hollowed):
         st = smooth(1.497, 1.482, y - 0.25 * np.maximum(0, ax - 0.03)) * smooth(1.385, 1.43, y) * smooth(0.0, 0.035, z)
         st = np.maximum(st, 0.7 * smooth(1.500, 1.490, y) * smooth(0.030, 0.018, ax) * smooth(1.480, 1.486, y) * (z > 0.12)) * (1 - lip)
         c = blend(c, rgb("#5a3524"), 0.26 * relax(st, edges(o), 6) * (0.72 + 0.55 * noise(q * 900, 3)))
-        # knuckles, fingertips and a week of dirt
-        hand = ax > 0.40
-        c = blend(c, FL, 0.35 * hand * np.clip(-cav * 500, 0, 1))
-        c = blend(c, rgb("#5a3a28"), 0.28 * hand * smooth(0.5, 0.8, fbm(q * 60, 61)))
         H = hairline(x, y, z) + 0.006 * (noise(q * 160, 5) - 0.5) + 0.004 * (noise(q * 500, 6) - 0.5)
         c = blend(c, rgb("#5c2f1a"), 0.93 * smooth(-0.004, 0.007, H) * (y > 1.4))
         paint(o, c)
@@ -277,7 +284,41 @@ class Player(Hollowed):
             b = eyeball("eye", e, er * 0.99, gaze=(0.02 if i == 0 else -0.02, -0.01, 1), white="#d9ccba", iris="#8a5526")
             paint(b, points(b), "orig")
             self.parts.append([b, None, f"eye{i}"])
+        # the dark behind the lips, or the parting shows the trees behind the head
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=1)
+        b = bpy.context.object
+        b.name = "mouth"
+        set_points(b, points(b) * np.array([0.027, 0.008, 0.008]) + np.array([0, MOUTH_Y, 0.128]))
+        paint(b, np.tile(rgb("#2a100c"), (len(points(b)), 1)))
+        paint(b, points(b), "orig")
+        self.parts.append([b, None, "mouth"])
         self.hair(o, H, n)
+
+    HANDS = 2600
+
+    def hands(self):
+        """Forearms and hands: warm knuckles and fingertips, pale nails, a week of dirt in the creases."""
+        named = lambda *k: self.w[:, [i for i, n in enumerate(self.names) if n[:4] in k or "hand" in k and n[0] == "f" and n[1].isdigit()]].sum(1)
+        t, _ = self.arm_at(self.p0)
+        arm, hand = named("fore", "hand"), named("hand")
+        faces = [f for f in self.g["body"] if hand[f].mean() > 0.4 or t[f].min() > 1.12 and arm[f].mean() > 0.5]
+        o = make("hands", self.p, faces)
+        paint(o, self.p0[np.unique(np.concatenate([np.asarray(f) for f in faces]))], "orig")
+        subdivide(o, 2)
+        on = detail_hands(o, self.bones, 0.0008, 0.0005, 0.0006)
+        q, og, cav = points(o), painted(o, "orig"), cavity(o, 8)
+        FL = rgb("#c25c43")
+        c = np.tile(rgb("#c98c66"), (len(q), 1))
+        c = blend(c, rgb("#dca57c"), 0.35 * smooth(0.4, 0.75, fbm(q * 40, 62)))
+        c = blend(c, rgb("#8c4a38"), np.clip(cav * 480, 0, 0.7))
+        c = blend(c, rgb("#e2ae86"), 0.45 * on["cord"])
+        c = blend(c, FL, np.clip(0.5 * on["knuckle"] + 0.38 * on["finger"] * smooth(2.3, 2.9, on["run"]), 0, 0.6))
+        c = blend(c, rgb("#8a5240"), 0.38 * np.maximum(on["crease"], on["wrinkle"]))
+        c = blend(c, rgb("#e6b99c"), 0.8 * on["nail"])
+        c = blend(c, rgb("#7a4a38"), 0.7 * on["rim"])
+        c = blend(c, rgb("#6b4630"), 0.22 * smooth(0.5, 0.8, fbm(q * 60, 61)) * (0.4 + on["finger"]))
+        paint(o, c)
+        self.parts.append([o, None, "hands"])
 
     def hair(self, o, H, hn):
         rng, sc, hq = self.rng, Scalp(o), points(o)
@@ -294,7 +335,7 @@ class Player(Hollowed):
 
         for s in (1, -1):
             for t0, t1, dy, w in ((0, 0.8, 0.0, 0.0043), (0.22, 1.0, 0.0008, 0.0031), (0.0, 0.45, -0.0012, 0.0030)):
-                pp = [hit(s * (0.0125 + 0.0405 * t), 1.5562 + 0.0075 * np.sin(np.pi * min(1, t * 0.8 + 0.05)) - 0.0045 * t * t + dy + (0.0012 if s > 0 else 0)) + np.array([0, 0, 0.0008]) for t in np.linspace(t0, t1, 6)]
+                pp = [hit(s * (0.0125 + 0.0405 * t), 1.5535 + 0.0085 * np.sin(np.pi * min(1, t * 0.72)) - 0.0050 * t * t + dy + (0.0012 if s > 0 else 0)) + np.array([0, 0, 0.0008]) for t in np.linspace(t0, t1, 6)]
                 k = np.linspace(0, 1, 6)
                 prof = np.minimum(1, 0.5 + 2.5 * k) * (1 - 0.8 * k**2)
                 locks.append(lite(pp, np.tile([0, 0, 1.0], (6, 1)), w * prof, 0.0016 * prof))
@@ -320,14 +361,14 @@ class Player(Hollowed):
             return np.array(r) if r is not None else np.zeros(3)
 
         # back and sides: rows from the nape up, each covering the last one's roots
-        for th0, num, L, w, lo in ((2.0, 17, 0.030, 0.0080, 100), (1.72, 21, 0.044, 0.0086, 72), (1.4, 21, 0.064, 0.0092, 70), (1.05, 20, 0.084, 0.0100, 68), (0.7, 17, 0.104, 0.0105, 70), (0.32, 13, 0.11, 0.0110, 85)):
+        for th0, num, L, w, lo in ((2.0, 17, 0.030, 0.0080, 100), (1.72, 21, 0.044, 0.0086, 82), (1.4, 23, 0.064, 0.0092, 53), (1.05, 21, 0.084, 0.0100, 53), (0.7, 18, 0.104, 0.0105, 60), (0.32, 13, 0.11, 0.0110, 85)):
             for i in range(num):
                 phi = np.radians(lo + (360 - 2 * lo) * (i + rng.uniform(-0.2, 0.2)) / (num - 1))
                 r0 = root(phi, th0 + rng.normal(0, 0.05))
                 if hairline(*r0) < 0.006:
                     continue
                 deg = abs(np.degrees((phi + np.pi) % (2 * np.pi) - np.pi))
-                L_ = min(L, max(0.022, (r0[1] - 1.556) * 1.12)) if deg < 118 else min(L, (r0[1] - 1.482) * 1.1 + 0.004)
+                L_ = min(L, max(0.022, (r0[1] - (1.562 if deg > 61 else 1.528)) * 1.12)) if deg < 88 else min(L, (r0[1] - 1.482) * 1.1 + 0.004)
                 a, k = rng.uniform(0.0005, 0.0030), np.clip(rng.normal(0.0002, 0.0012), 0, 0.0025)
                 add(r0, down, L_ * rng.uniform(0.86, 1.12), lambda t: a * np.sin(np.pi * t) + k * t**3, w * rng.uniform(0.85, 1.2), 0.0036, steps=5, curl=rng.normal(0, 0.12))
         for dy, num, L, amp in ((0.0045, 23, 0.098, 0.0100), (0.015, 21, 0.098, 0.0080), (0.027, 19, 0.094, 0.0060), (0.040, 16, 0.09, 0.0045), (0.054, 13, 0.085, 0.004)):
@@ -335,12 +376,22 @@ class Player(Hollowed):
                 ph = np.radians(np.interp(i, [0, num - 1], [-60, 60]) + rng.normal(0, 1.6))
                 d = np.array([np.sin(ph), 0, np.cos(ph)])
                 a0 = np.degrees(abs(ph))
-                hy = np.interp(a0, [0, 25, 42, 55, 66], [1.598, 1.598, 1.605, 1.592, 1.56]) + dy
+                hy = np.interp(a0, [0, 25, 40, 47, 60], [1.598, 1.598, 1.603, 1.590, 1.572]) + dy + (rng.normal(0, 0.0035) if dy < 0.01 else 0)
                 h = cs.t.ray_cast(Vector(np.array([0, hy, 0.0]) + d * 0.4), Vector(-d))[0]
                 if h is None:
                     continue
                 a, k = amp * rng.uniform(0.6, 1.25) * (0.5 + 0.5 * np.cos(ph)) + 0.0012, max(0, rng.normal(0.001, 0.003))
                 add(h, swept, L * rng.uniform(0.85, 1.12) * (0.8 if a0 > 45 else 1), lambda t: a * np.sin(np.pi * min(1, 0.1 + t * 0.9)) ** 0.8 + k * t**3, 0.0098 * rng.uniform(0.8, 1.25), 0.0036, steps=6, curl=rng.normal(0, 0.12), tip=0.08)
+        for s in (1, -1):  # temples and sideburns: short, thin, and out of line
+            for i in range(26):
+                ph, hy = np.radians(rng.uniform(49, 63)), rng.uniform(1.524, 1.585)
+                d = np.array([s * np.sin(ph), 0, np.cos(ph)])
+                h = sc.t.ray_cast(Vector(np.array([0, hy, 0.0]) + d * 0.4), Vector(-d))[0]
+                if h is None or h[2] < 0.046 or hairline(*np.array(h)) < -0.002:
+                    continue
+                back = -0.55 if hy > 1.55 else -0.18
+                locks.append(comb(sc, h, lambda q, n, t: np.array([0, -1.0, back - 0.3 * t]), rng.uniform(0.017, 0.028), lambda t: 0.0006 + 0.001 * t, 0.0056 * rng.uniform(0.7, 1.2), 0.0016, steps=3, gap=0.0002, shape=lite, tip=0.05, cling=0.6))
+                tone.append(int(rng.integers(0, 3)))
         for zz, num in ((-0.03, 8), (-0.008, 10), (0.014, 11), (0.036, 11), (0.056, 11), (0.074, 10)):
             for i in range(num):
                 xx = np.interp(i, [0, num - 1], [-0.056, 0.058]) + rng.normal(0, 0.002)
@@ -368,8 +419,8 @@ class Player(Hollowed):
 
         def tee(q):
             x, y, z = q.T
-            neck = y > 1.385 - 0.30 * np.maximum(0, z + 0.01)
-            return ~neck & (y > 0.885) & (sleeve(q) == 0) & (np.abs(x) < 0.125) & (z > -0.01 - 0.5 * smooth(1.33, 1.36, y))
+            neck = (y > 1.40) | (z > 0) & (np.hypot(x / 0.066, (y - 1.40) / 0.088) < 1)
+            return ~neck & (y > 0.932) & (sleeve(q) == 0) & (np.abs(x) < 0.125) & (z > -0.01 - 0.5 * smooth(1.33, 1.36, y))
 
         def shirt(q):
             x, y, z = q.T
@@ -381,7 +432,7 @@ class Player(Hollowed):
 
         def trousers(q):
             x, y, z = q.T
-            return (y < 0.965) & (y > 0.212 + 0.012 * ns(q, 20, 9)) & (np.abs(x) < 0.31)
+            return (y < 0.965) & (y > 0.158 + 0.010 * ns(q, 20, 9)) & (np.abs(x) < 0.31)
 
         garments = {
             "tee": (tee, 0.008, (), 0.010, 1.0, -0.03, 0.004),
@@ -394,7 +445,7 @@ class Player(Hollowed):
             o = self.cut(name, keep, lambda q: off + (0.007 * gauss(np.hypot(np.abs(q[:, 0]) - 0.175, q[:, 1] - 1.35), 0.06) if name == "shirt" else 0 * q[:, 0]), vox, extra)
             rest = points(o)
             F = [tuple(f.vertices) for f in o.data.polygons]
-            rest = smooth_rim(rest, F, np.ones(len(rest), bool), 5)
+            rest = smooth_rim(rest, F, np.ones(len(rest), bool), 24)
             w = relax(self.weights(rest), edges(o), 6)
             set_points(o, self.dress(rest, w))
             y = rest[:, 1]
@@ -410,17 +461,28 @@ class Player(Hollowed):
         done = lambda n: os.environ.get("REUSE") and os.path.exists(os.path.join(folder, f"player-{n}.npz"))
         jobs = [subprocess.Popen([sys.executable, os.path.abspath(__file__), folder, n], stdout=subprocess.DEVNULL) for n in garments if not done(n)]
         assert all(j.wait() == 0 for j in jobs), "a garment failed"
+        self.still("boots", lambda q: q[:, 1] < 0.195 + 0.01 * (q[:, 2] < -0.02), lambda q: 0.0085 + 0.003 * smooth(0.10, 0.04, q[:, 1]) + 0.006 * smooth(0.024, 0.018, q[:, 1]) + 0.004 * smooth(0.165, 0.18, q[:, 1]), 0.0055)
+        shaft = Scalp(self.parts[-1][0])
+        self.laces()
         for name in garments:
             d = np.load(os.path.join(folder, f"player-{name}.npz"))
             o = make(name, d["q"], [[i for i in f if i >= 0] for f in d["F"].tolist()])
+            if name == "trousers":
+                q, low = points(o), d["rest"][:, 1]
+                for _ in range(3):  # over the boots, all the way round
+                    for i in np.flatnonzero(low < 0.235):
+                        q[i] = shaft.outside(q[i], 0.0085)
+                    k = smooth(0.26, 0.22, low)[:, None]
+                    q = q * (1 - k) + relax(q, edges(o), 2) * k
+                x, y, z = d["rest"].T
+                k = (gauss(x, 0.05) * gauss(y - 0.83, 0.055) * smooth(0.0, 0.05, z))[:, None]
+                set_points(o, q * (1 - k) + relax(q, edges(o), 60) * k)
             paint(o, d["rest"], "orig")
             self.finish(o, name)
             self.parts.append([o, "done", name])
             if name == "shirt":  # one clean layer, for what lies on it
                 self.shell = make("shell", d["q"], [[i for i in f if i >= 0] for f in d["F"].tolist()])
         self.still("cuffs", lambda q: (sleeve(q) > 1.17) & (sleeve(q) < 1.40), lambda q: 0.021 + 0.004 * ns(q, 45, 5), 0.006)
-        self.still("boots", lambda q: q[:, 1] < 0.195 + 0.01 * (q[:, 2] < -0.02), lambda q: 0.0085 + 0.003 * smooth(0.10, 0.04, q[:, 1]) + 0.006 * smooth(0.024, 0.018, q[:, 1]) + 0.004 * smooth(0.165, 0.18, q[:, 1]), 0.0055)
-        self.laces()
         self.collar("shirt", self.dress, "collar")
         self.pack()
         bpy.data.objects.remove(body)
@@ -437,7 +499,7 @@ class Player(Hollowed):
         F = [tuple(f.vertices) for f in o.data.polygons]
         F = [f for f in F if good[list(f)].all()]
         bpy.data.objects.remove(o)
-        q = smooth_rim(q, F, np.ones(len(q), bool), 8)
+        q = smooth_rim(q, F, np.ones(len(q), bool), 40 if name == "cuffs" else 8)
         o = make(name, q, F)
         q = points(o)
         paint(o, q, "orig")
@@ -618,7 +680,7 @@ class Player(Hollowed):
             q = q + n * (0.0010 * (fbm(og * np.array([55, 90, 55]), 40, 3) - 0.5) * 2)[:, None]
             q = q + n * (0.0016 * gauss(d - 0.002, 0.003))[:, None]  # a turned hem
         if kind == "trousers":  # where the cloth breaks: behind the knee, at the groin, over the boot
-            break_ = gauss(oy - 0.47, 0.075) + 0.9 * smooth(0.34, 0.20, oy) + 0.8 * gauss(oy - 0.84, 0.05)
+            break_ = gauss(oy - 0.47, 0.075) + 0.9 * smooth(0.34, 0.20, oy) + 0.7 * gauss(oy - 0.84, 0.05) * smooth(0.05, 0.09, np.abs(ox))
             fold = fbm(np.stack([ox * 15, oy * 46 + np.abs(ox) * 24 * np.sign(oz + 0.02), oz * 15], 1), 44, 2)
             q = q + n * (0.012 * break_ * (np.abs(fold - 0.5) * -2 + 0.35))[:, None]
             q = q + n * (0.0035 * smooth(0.0215, 0.0195, np.abs(oy - 0.938)))[:, None]
@@ -679,6 +741,8 @@ class Player(Hollowed):
             yield np.where((z > 0.03) & body, np.maximum(np.abs(ax - 0.103) - 0.033, np.abs(y - 1.205) - 0.040), 1)
         elif kind == "trousers":
             yield np.where(y < 0.86, z - 0.012, 1)
+            yield np.where((z > 0) & (y > 0.845), x + 0.004, 1)
+            yield np.where((z > 0) & (y > 0.86) & (x > 0), x - 0.028, 1)
             yield np.where((z > 0.0) & (y > 0.80), ax - 0.135 - 0.25 * (0.93 - y), 1)
             yield np.where((ax > 0.17) & (y > 0.45), np.maximum(np.abs(z - 0.01) - 0.052, np.abs(y - 0.615) - 0.065), 1)
             yield np.where((ax > 0.17) & (np.abs(z - 0.01) < 0.052), y - 0.655, 1)
@@ -689,7 +753,7 @@ class Player(Hollowed):
             yield y - 0.172
 
 
-TRIS = dict(skin=6300, eye0=150, eye1=150, cap=300, tee=500, shirt=3600, cuffs=550, collar=700, trousers=2200, boots=1900, bag=1800, roll=500, straps=800)
+TRIS = dict(hands=2600, skin=4000, eye0=150, eye1=150, mouth=60, cap=300, tee=500, shirt=3400, cuffs=850, collar=700, trousers=2200, boots=1900, bag=1800, roll=500, straps=800)
 JOINT = {"hips": "Hips", "belly": "Abdomen", "neck": "Neck", "head": "Head", "clav": "Shoulder", "arm": "UpperArm", "fore": "LowerArm", "hand": "Hand", "thigh": "UpperLeg", "shin": "LowerLeg", "foot": "Foot"}
 
 
@@ -732,6 +796,7 @@ if __name__ == "__main__":
         H.clothes(folder, rest[0])
         sys.exit()
     H.body()
+    H.hands()
     H.clothes(folder)
     for o, w, _ in H.parts:
         if w is None:
@@ -744,9 +809,9 @@ if __name__ == "__main__":
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(folder, "player.blend"))
     lows = [l for _, l in pairs]
     face = lambda c: 1.9 if c[1] > 1.5 and c[2] > 0.06 else 1.0 if c[1] > 1.4 else 1.15
-    scales = {"skin-low": face, "eye0-low": 1.8, "eye1-low": 1.8, "cap-low": 0.25, "roll-low": 0.8, "bag-low": 0.9}
+    scales = {"skin-low": face, "hands-low": 1.5, "eye0-low": 1.8, "eye1-low": 1.8, "mouth-low": 0.4, "cap-low": 0.25, "roll-low": 0.8, "bag-low": 0.9}
     flannel = lambda og, c: plaid(og, c, H.arm_at)
-    data = bake.bake(pairs, folder, "player", 2048, scales=scales, strips=strips, rows=ROWS_P, relief=1024, texels={**{k + "-low": flannel for k in ("shirt", "cuffs", "collar")}, "skin-low": lips}, keep="orig", clear=("eye0-low", "eye1-low"))
+    data = bake.bake(pairs, folder, "player", 2048, scales=scales, strips=strips, rows=ROWS_P, reach={None: 0.012, "skin-low": 0.009, "hands-low": 0.005, "cuffs-low": 0.0035, "shirt-low": 0.009}, relief=1024, texels={**{k + "-low": flannel for k in ("shirt", "cuffs", "collar")}, "skin-low": lips}, keep="orig", clear=("eye0-low", "eye1-low"))
     with open(os.path.join(folder, "player.json"), "w") as f:
         json.dump(bind(H, data), f)
     lows += strips

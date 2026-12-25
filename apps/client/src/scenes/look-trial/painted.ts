@@ -1,4 +1,5 @@
-import { type Material, SRGBColorSpace, type Texture, TextureLoader } from 'three';
+import { type Material, SRGBColorSpace, type Texture, type WebGLRenderer } from 'three';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { type Extra, type SurfaceOptions, trialMaterial } from './material';
 
 /** The two textures a sculpt was baked to: its colour, and the relief of the dense original (#326). */
@@ -7,9 +8,33 @@ export interface Paint {
   relief: Texture;
 }
 
+let shared: KTX2Loader | null = null;
+let loading = 0;
+
+/** The figures load before anything hands them a renderer, so a throwaway context says what it can read. */
+function textures(): KTX2Loader {
+  if (shared) return shared;
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const get = (name: string): unknown => gl?.getExtension(name) ?? null;
+  const probe = { extensions: { has: (name: string) => get(name) !== null, get } };
+  shared = new KTX2Loader().detectSupport(probe as unknown as WebGLRenderer);
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return shared;
+}
+
 export async function loadPaint(color: string, relief: string): Promise<Paint> {
-  const loader = new TextureLoader();
-  const [a, b] = await Promise.all([loader.loadAsync(color), loader.loadAsync(relief)]);
+  const loader = textures();
+  loading++;
+  let a: Texture, b: Texture;
+  try {
+    [a, b] = await Promise.all([loader.loadAsync(color), loader.loadAsync(relief)]);
+  } finally {
+    // Its workers go with the last picture; the game keeps a loader of its own.
+    if (--loading === 0) {
+      loader.dispose();
+      shared = null;
+    }
+  }
   a.colorSpace = SRGBColorSpace;
   for (const t of [a, b]) t.anisotropy = 4;
   return { color: a, relief: b };

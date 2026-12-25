@@ -1,7 +1,8 @@
 """Bakes a dense painted sculpt onto a light model (#326): one colour and one normal texture.
 
 `bake(parts, folder, name, size)` takes [(high, low)], where `low` may be the same object. It writes
-`<name>.json` (geometry, for `build-figures.ts` to pack), `<name>-color.webp` and `<name>-normal.webp`."""
+`<name>.json` (geometry) and `<name>-color.png` and `<name>-normal.png`, for `build-figures.ts` to pack,
+and webp copies the right way up to look at."""
 import json
 
 from PIL import Image
@@ -11,15 +12,22 @@ from kit import *
 from strips import BAND, band
 
 
-def lighten(o, triangles, name):
-    """A coarse copy of a dense part."""
+def lighten(o, triangles, name, spare=None):
+    """A coarse copy of a dense part. `spare` (0..1 per point) says where triangles can go first."""
     me = o.data.copy()
     low = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(low)
     if me.color_attributes.get("paint"):
         me.color_attributes.remove(me.color_attributes["paint"])
     n = sum(len(f.vertices) - 2 for f in me.polygons)
-    apply(low, "DECIMATE", ratio=min(1, triangles / n), use_collapse_triangulate=True)
+    how = {}
+    if spare is not None:
+        g = low.vertex_groups.new(name="spare")
+        for v in np.unique(np.round(spare, 1)):
+            g.add(np.flatnonzero(np.round(spare, 1) == v).tolist(), float(v), "REPLACE")
+        how = dict(vertex_group="spare", vertex_group_factor=1.0)
+    apply(low, "DECIMATE", ratio=min(1, triangles / n), use_collapse_triangulate=True, **how)
+    low.vertex_groups.clear()
     low.data.shade_smooth()
     return low
 
@@ -75,7 +83,8 @@ def spread(img, mask):
 
 
 def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra=None, strips=(), rows=(), relief=None, texels=None, keep=None, near=0.14, clear=()):
-    """`strips` already have their texture coordinates in the band that `rows` paint."""
+    """`reach` is how far the light model may lie from the dense one: a number, or one per part.
+    `strips` already have their texture coordinates in the band that `rows` paint."""
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
     lows = [l for _, l in parts]
@@ -128,8 +137,10 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
     redo = []
     everything = list(bpy.context.scene.objects)
     b = sc.render.bake
-    b.margin, b.use_clear, b.max_ray_distance = 0, False, reach * 2.5
+    b.margin, b.use_clear = 0, False
     highs = {h.name for h, _ in parts}
+
+    far = lambda l: reach.get(l.name, reach[None]) if isinstance(reach, dict) else reach
 
     def run(kind, key, h, l, samples):
         sc.cycles.samples = samples
@@ -140,7 +151,8 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
         bpy.context.view_layer.objects.active = l
         act[l.name](key)
         b.use_selected_to_active = not same
-        b.cage_extrusion = 0 if same else reach
+        b.cage_extrusion = 0 if same else far(l)
+        b.max_ray_distance = far(l) * 2.5
         bpy.ops.object.bake(type=kind)
 
     # colour and normal: only the pair is in the scene
@@ -187,11 +199,12 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
         a, b = band(rows, size)
         c[: len(a)], n[: len(a)] = a, b
     srgb = np.where(c <= 0.0031308, c * 12.92, 1.055 * np.clip(c, 0, 1) ** (1 / 2.4) - 0.055)
-    for img, k, q in ((srgb, "color", 88), (n, "normal", 90)):
-        out = Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)[::-1])
+    for img, k in ((srgb, "color"), (n, "normal")):
+        out = Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8))
         if k == "normal" and relief:
             out = out.resize((relief, relief), Image.BOX)
-        out.save(os.path.join(folder, f"{name}-{k}.webp"), quality=q, method=6)
+        out.save(os.path.join(folder, f"{name}-{k}.png"))  # bottom row first, as the graphics card wants it
+        out.transpose(Image.FLIP_TOP_BOTTOM).save(os.path.join(folder, f"{name}-{k}.webp"), quality=95)
     print(f"{name}: textures cover {mask.mean():.0%}")
     return save(list(lows) + list(strips), folder, name, extra, keep)
 
