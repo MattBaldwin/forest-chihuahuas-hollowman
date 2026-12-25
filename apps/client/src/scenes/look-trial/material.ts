@@ -10,7 +10,9 @@ import {
   ShaderChunk,
   type Texture,
 } from 'three';
+import { plainNear } from './flag';
 import { DARK_PLACES } from './layout';
+import { LEAF_CELL } from './textures';
 import { LAMPS, T } from './uniforms';
 
 /**
@@ -44,6 +46,10 @@ export interface SurfaceOptions {
   twoSided?: boolean;
   /** Melts away whole when the camera is right against it, so a trunk never hides the player. */
   opens?: boolean;
+  /** Melts where the camera comes right up to it (what people left behind). */
+  melts?: boolean;
+  /** By day barely there: a soft-edged shade that comes and goes. Whole and black at night. */
+  lurks?: boolean;
   color?: ColorRepresentation;
 }
 
@@ -112,7 +118,7 @@ export const SMOOTH_SHADOWS = ((): string => {
 /** Crowns shade themselves softly: hard shade among leaves reads as black blots. */
 const CROWN_SHADOWS = SMOOTH_SHADOWS.replace(
   'return mix( 1.0, shadow, shadowIntensity );',
-  'return mix( 1.0, shadow, shadowIntensity * ( 1.0 - 0.45 * vLtCrown ) );',
+  'return mix( 1.0, shadow, shadowIntensity * ( 1.0 - 0.45 * abs( vLtCrown ) ) );',
 );
 
 function vertex(o: SurfaceOptions): [string, string] {
@@ -121,10 +127,10 @@ varying vec3 vLtWorld;
 varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
-${o.wind ? 'attribute float aWind; uniform float ltTime;' : ''}
+${o.wind ? 'attribute float aWind;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
 ${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; attribute vec2 aCard;' : ''}
 ${o.leaves ? CLEAR : ''}
-${o.opens ? 'varying float vLtKeep;' : ''}
+${o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}
 ${o.opens || o.leaves ? KEEP : ''}`;
   const main = /* glsl */ `
 ${o.lay === 'bind' ? 'vLtBind = position; vLtBindN = normal;' : ''}
@@ -177,10 +183,13 @@ if ( aCard.y > 50.0 ) {
   vLtWorld += spread;
   vLtNormal = normalize( vec3( along.x * 0.62, 0.72, along.z * 0.62 ) + across * sign( wide ) * 0.3 );
   transformed += ( spread * mat3( ltModel ) ) / ( size * size );
+} else if ( aCard.y < - 40.0 ) {
+  vLtCrown = - 1.0; // the heart of a mass of leaves
 } else if ( dot( aCard, aCard ) > 0.0 ) {
   // Leaf clusters turn to the camera; those round the back of their mass fold away to nothing.
   vLtCrown = 1.0;
-  float clear = ltClear( vLtWorld );
+  // Right at the eye none may fill the picture, however low its plant.
+  float clear = ltClear( vLtWorld ) * smoothstep( 1.1, 2.7, distance( vLtWorld, cameraPosition ) );
   float size = length( ltModel[ 0 ].xyz );
   vec3 to = normalize( cameraPosition - vLtWorld );
   vec3 right = normalize( cross( vec3( 0.0, 1.0, 0.001 ), to ) );
@@ -190,6 +199,12 @@ if ( aCard.y > 50.0 ) {
   vLtNormal = normalize( vLtNormal + spread * 0.35 );
   transformed += ( spread * mat3( ltModel ) ) / ( size * size );
 }`
+    : ''
+}
+${
+  // Each in its own time: there for some twenty seconds in every minute.
+  o.lurks
+    ? 'vLtCome = smoothstep( 0.2, 0.8, sin( ltTime * 0.11 + ltModel[ 3 ].x * 1.7 + ltModel[ 3 ].z * 2.3 ) );'
     : ''
 }
 #include <project_vertex>`;
@@ -219,7 +234,14 @@ float ltKeep( vec3 foot ) {
  * Multisampled, a melting trunk covers fewer and fewer of each pixel's samples: truly see-through,
  * with no pattern. Without samples (Low) it takes the game's own rule, the noise of `OccluderFade`.
  */
-const MELT = /* glsl */ `float ltMelt = min( vLtKeep, smoothstep( 0.9, 1.9, distance( vLtWorld, cameraPosition ) ) );
+const LURK = `mix( 1.0, 0.8 * vLtCome * smoothstep( 0.15, 0.75, abs( dot( normalize( vLtNormal ), normalize( cameraPosition - vLtWorld ) ) ) ), ltDay )`;
+const melt = (tree: boolean, lurks = false) => /* glsl */ `float ltMelt = ${
+  lurks
+    ? LURK
+    : tree
+      ? `min( vLtKeep, smoothstep( 1.6, 3.2, distance( vLtWorld, cameraPosition ) ) )`
+      : 'smoothstep( 1.3, 2.4, distance( vLtWorld, cameraPosition ) )'
+};
 #ifdef ALPHA_TO_COVERAGE
   if ( ltMelt < 0.02 ) discard;
   diffuseColor.a = ltMelt;
@@ -230,8 +252,9 @@ const MELT = /* glsl */ `float ltMelt = min( vLtKeep, smoothstep( 0.9, 1.9, dist
 const OPEN_VIEW = /* glsl */ `if ( vLtCrown < 0.5 && distance( vLtLeaf, vec2( 0.25, 0.75 ) ) < 1e-3 && ltClear( vLtWorld ) < 0.98 ) discard;`;
 
 function fragmentPars(o: SurfaceOptions, struct: string, direct: string): string {
-  const [knee, cap] = o.rim ? ['2.2', '2.6'] : o.leaves ? ['4.0', '3.5'] : ['3.0', '3.0'];
+  const [knee, cap] = o.rim ? ['1.0', '0.8'] : o.leaves ? ['4.0', '3.5'] : ['3.0', '3.0'];
   return /* glsl */ `
+float ltBroad = 1.0; // 0 where a surface is too thin on the screen for a lit edge
 #undef RE_Direct
 #define RE_Direct LtDirect
 void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, const in vec3 v, const in vec3 cc, const in ${struct} material, inout ReflectedLight reflected ) {
@@ -259,8 +282,8 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
       ? /* glsl */ `
   float wrapped = max( 0.0, ( nl + 0.35 ) / 1.35 ) - max( 0.0, nl );
   float edge = pow( 1.0 - max( dot( n, v ), 0.0 ), 3.2 );
-  reflected.directDiffuse += light.color * RECIPROCAL_PI * ( material.diffuseColor * vec3( 1.1, 0.86, 0.74 ) * wrapped * 0.5
-    + ( material.diffuseColor * 0.75 + 0.12 ) * ${o.rim.toFixed(3)} * edge * smoothstep( -0.35, 0.5, nl ) );`
+  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * ( material.diffuseColor * vec3( 1.1, 0.86, 0.74 ) * wrapped * 0.5
+    + ( material.diffuseColor * 0.75 + 0.12 ) * ${o.rim.toFixed(3)} * ltBroad * edge * smoothstep( -0.35, 0.5, nl ) );`
       : ''
   }
 }`;
@@ -274,18 +297,37 @@ const EDGE = /* glsl */ `
   float ltE = pow( 1.0 - max( dot( normalize( ( viewMatrix * vec4( normalize( vLtNormal ), 0.0 ) ).xyz ), normalize( vViewPosition ) ), 0.0 ), 3.0 );
   // At night the edge is lit harder with distance, or someone far off sinks into the trees.
   float ltApart = 1.0 + 2.6 * ( 1.0 - ltDay ) * smoothstep( 4.0, 15.0, length( vViewPosition ) );
-  outgoingLight += mix( vec3( 0.14, 0.3, 0.46 ) * ltApart, vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE * smoothstep( - 0.5, 0.7, ltN.y - 0.25 * ltN.z ) * ( 0.35 + diffuseColor.rgb );
+  ltE *= ltBroad;
+  outgoingLight += mix( vec3( 0.14, 0.3, 0.46 ) * ltApart, vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE * ( 1.0 - 0.85 * smoothstep( 0.12, 0.5, max( outgoingLight.r, outgoingLight.g ) ) * ( 1.0 - ltDay ) ) * smoothstep( - 0.5, 0.7, ltN.y - 0.25 * ltN.z ) * ( 0.35 + diffuseColor.rgb );
   outgoingLight += diffuseColor.rgb * mix( vec3( 0.11, 0.15, 0.2 ), vec3( 0.21, 0.17, 0.115 ) * ( 0.3 + 0.7 * ( 1.0 - ltE ) ), ltDay );`;
 
-/** Moonlight finds its way under the leaves: a floor of light keeps their undersides off black. */
+/** Light finds its way under the leaves: a floor of it keeps their undersides green, off black. */
 const NIGHT_LEAVES = /* glsl */ `
-  outgoingLight += diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * ( 1.0 - ltDay ) * ( 0.65 - 0.35 * ltN.y );`;
+  outgoingLight += diffuseColor.rgb * mix( vec3( 0.1, 0.17, 0.23 ), vec3( 0.2, 0.26, 0.12 ), ltDay ) * ( 0.65 - 0.35 * ltN.y );`;
 /** The same for trunks, and a pale edge that sets them apart from the dark behind. */
 const NIGHT_WOOD = /* glsl */ `
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
-  outgoingLight += ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) + ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) ) * ( 1.0 - ltDay );
+  outgoingLight += ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) + ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) ) * ( 1.0 - ltDay );
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
+
+/**
+ * The solid heart of a crown shows between the leaves in front. Leaves are painted on it from the
+ * same atlas, or it reads as a blurred ball.
+ */
+const HEART = ((): string => {
+  const [u, v] = LEAF_CELL.small;
+  const leaf = (p: string) =>
+    `textureLod( map, vec2( ${(u + 0.01).toFixed(3)}, ${(v + 0.01).toFixed(3)} ) + 0.48 * fract( ${p} * 1.3 ), 1.0 )`;
+  return /* glsl */ `if ( vLtCrown < - 0.5 ) {
+    vec3 w = pow( abs( ltN ), vec3( 5.0 ) ); w /= w.x + w.y + w.z;
+    vec4 a = ${leaf('vLtWorld.zy')} * w.x + ${leaf('vLtWorld.xz')} * w.y + ${leaf('vLtWorld.xy')} * w.z;
+    vec4 b = ${leaf('( vLtWorld.yx + 0.5 )')} * ( w.z + w.x ) + ${leaf('( vLtWorld.zx + 0.5 )')} * w.y;
+    // Close to the eye it goes before the leaves in front of it do, leaf by leaf.
+    if ( ${plainNear() ? 'false && ' : ''}smoothstep( 2.4, 4.9, distance( vLtWorld, cameraPosition ) ) < 0.75 - 0.5 * max( a.a, b.a ) ) discard;
+    diffuseColor.rgb *= 0.5 + 0.9 * max( a.r * smoothstep( 0.3, 0.6, a.a ), 0.75 * b.r * smoothstep( 0.3, 0.6, b.a ) );
+  }`;
+})();
 
 function surface(o: SurfaceOptions, tint?: string): string {
   const n = (v: number | undefined, d: number) => (v ?? d).toFixed(4);
@@ -310,13 +352,18 @@ function surface(o: SurfaceOptions, tint?: string): string {
         })();
   return /* glsl */ `
   ${o.leaves ? OPEN_VIEW : ''}
-${o.opens ? MELT : ''}
+${o.opens || o.melts || o.lurks ? melt(!!o.opens, o.lurks) : ''}
   float ltDk = ltDarkness( vLtWorld );
   vec3 ltN = normalize( vLtNormal );
+  // An edge light is a sliver of the surface's width: on anything narrow it breaks into bright
+  // steps. How fast the normal turns gives the radius in pixels, whatever the size or distance:
+  // whole from 28 pixels up, none under 9.
+  ltBroad = 1.0 - smoothstep( 0.036, 0.11, length( fwidth( ltN ) ) * abs( dot( ltN, normalize( cameraPosition - vLtWorld ) ) ) );
   ${
     // Leaf cards carry their mass's normal, whichever side of the card is showing.
     o.twoSided && !o.leaves && !o.through ? 'if ( ! gl_FrontFacing ) ltN = - ltN;' : ''
   }
+  ${o.leaves ? HEART : ''}
   ${tint ?? ''}
   ${
     o.detail
@@ -345,7 +392,7 @@ const FINISH = /* glsl */ `
     vec3 to = ltLamps[ i ].xyz - vLtWorld;
     float d2 = dot( to, to );
     float lit = 0.35 + 0.65 * max( dot( ltN, to ) * inversesqrt( d2 + 1e-4 ), 0.0 );
-    outgoingLight += diffuseColor.rgb * vec3( 1.0, 0.5, 0.17 ) * ltLamps[ i ].w * lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 25.0, 90.0, d2 ) );
+    outgoingLight += diffuseColor.rgb * vec3( 1.0, 0.5, 0.17 ) * ltLamps[ i ].w * lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );
   }
   outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk );
 #include <opaque_fragment>`;
@@ -364,9 +411,10 @@ export interface Extra {
 }
 
 export function trialMaterial(
-  o: SurfaceOptions,
+  options: SurfaceOptions,
   extra?: Extra,
 ): MeshLambertMaterial | MeshStandardMaterial {
+  const o = plainNear() ? { ...options, opens: false, melts: false } : options;
   const shared = {
     color: new Color(o.color ?? '#ffffff'),
     vertexColors: true,
@@ -403,7 +451,7 @@ ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
-${o.opens ? 'varying float vLtKeep;' : ''}
+${o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;
 ${AIR_PARS}${extra?.pars ?? ''}`,
       )
@@ -412,7 +460,15 @@ ${AIR_PARS}${extra?.pars ?? ''}`,
       .replace('#include <normal_fragment_maps>', '')
       .replace(
         '#include <opaque_fragment>',
-        (o.rim ? EDGE : o.leaves ? NIGHT_LEAVES : extra ? '' : NIGHT_WOOD) + FINISH,
+        (o.lurks
+          ? 'outgoingLight = mix( outgoingLight, vec3( 0.008, 0.026, 0.02 ), ltDay );'
+          : o.rim
+            ? EDGE
+            : o.leaves
+              ? NIGHT_LEAVES
+              : extra
+                ? ''
+                : NIGHT_WOOD) + FINISH,
       );
   };
   const key = JSON.stringify([
@@ -430,6 +486,8 @@ ${AIR_PARS}${extra?.pars ?? ''}`,
     o.wind,
     o.twoSided,
     o.opens,
+    o.melts,
+    o.lurks,
     extra?.key,
   ]);
   // Characters clone their materials to tint them; the trial's keep their own colours.

@@ -2,8 +2,10 @@ import { createRng, type Rng } from '@fch/shared';
 import { type BufferGeometry, Color, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Builder, plank, tube, type TubeStop } from './builder';
-import { CAMP, CAMPSITE, CHAIRS, clearing, darkness, trailDistance } from './layout';
-import { chair } from './set';
+import { CAMP, CAMPSITE, CHAIRS, clearing, DARK_PLACES, darkness, trailDistance } from './layout';
+import type { Tree } from './grove';
+import { FIXED, fillViews, type Lure } from './lures';
+import { chair, tent } from './set';
 
 /**
  * What people left in the forest (#315), scattered by rule: wherever you stand there is something
@@ -26,6 +28,8 @@ export interface Trace {
   solid: number;
   /** Where its lantern hangs, if it has one. */
   lamp?: readonly [number, number, number];
+  /** What glows at night: a lantern's glass, a window. */
+  glass?: BufferGeometry;
 }
 
 const rod = (b: Builder, points: readonly Vector3[], r: number, k: Color, sides = 6, thin = 0.7) =>
@@ -39,7 +43,10 @@ const rod = (b: Builder, points: readonly Vector3[], r: number, k: Color, sides 
     sides,
   );
 
-/** A cloth from a grid: `at(u, v)` places it, `shade` tints it; holes are cells left out. */
+/**
+ * A cloth from a grid: `at(u, v)` places it, `shade` tints it; holes are cells left out. Given
+ * `edge`, the grid round a hole is pulled onto its true outline, so a tear is ragged, not blocky.
+ */
 function cloth(
   b: Builder,
   cols: number,
@@ -47,16 +54,22 @@ function cloth(
   at: (u: number, v: number) => Vector3,
   shade: (u: number, v: number) => Color,
   hole: (u: number, v: number) => boolean = () => false,
+  edge?: (u: number, v: number) => readonly [number, number],
 ): void {
   const from = b.count;
+  const out = (i: number, j: number) => hole((i + 0.5) / cols, (j + 0.5) / rows);
+  const rim = (i: number, j: number) => {
+    const n = [out(i, j), out(i - 1, j), out(i, j - 1), out(i - 1, j - 1)].filter(Boolean).length;
+    return n > 0 && n < 4;
+  };
   for (let j = 0; j <= rows; j++)
     for (let i = 0; i <= cols; i++) {
-      const [u, v] = [i / cols, j / rows];
+      const [u, v] = edge && rim(i, j) ? edge(i / cols, j / rows) : [i / cols, j / rows];
       b.vertex(at(u, v), V(0, 0, 1), shade(u, v), 0.5, 0.5); // one spot of the grain: none
     }
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
-      if (hole((i + 0.5) / cols, (j + 0.5) / rows)) continue;
+      if (out(i, j)) continue;
       const o = from + j * (cols + 1) + i;
       b.quad(o, o + cols + 1, o + cols + 2, o + 1);
     }
@@ -90,6 +103,22 @@ function lantern(b: Builder, at: Vector3): readonly [number, number, number] {
 }
 
 /** A leaning post with a lantern on its arm. Nobody has lived here for weeks; it is lit at night. */
+/** The flame's glass on its own, so it shows from as far as the post does. */
+function flame([x, y, z]: readonly [number, number, number]): BufferGeometry {
+  const b = new Builder();
+  const k = c('#ffffff');
+  tube(
+    b,
+    [-0.075, 0, 0.075].map((h, i) => ({
+      at: V(x, y + h, z),
+      radius: i === 1 ? 0.09 : 0.074,
+      color: k,
+    })),
+    8,
+  );
+  return b.geometry();
+}
+
 function lanternPost(): Trace {
   const b = new Builder();
   rod(b, [V(0, -0.3, 0), V(0.05, 1.2, 0), V(0.14, 2.5, 0.02)], 0.065, WOOD, 8);
@@ -98,7 +127,7 @@ function lanternPost(): Trace {
   for (const y of [2.2, 2.25, 2.3])
     rod(b, [V(0.05, y, 0.075), V(0.2, y + 0.02, 0.07)], 0.012, ROPE, 4, 1);
   const lamp = lantern(b, V(0.68, 2.38, 0.03));
-  return { shape: b.geometry(), clear: 1.5, solid: 0.2, lamp };
+  return { shape: b.geometry(), clear: 1.5, solid: 0.2, lamp, glass: flame(lamp) };
 }
 
 /** Washing still on the line. From far off they are people; one has a hole worn through its chest. */
@@ -121,10 +150,16 @@ function washing(): Trace {
       V(x + px * Math.cos(turn), y - py, pz + px * Math.sin(turn));
     const fade = (v: number, u: number) =>
       k.clone().multiplyScalar(1.02 - 0.3 * v + 0.1 * Math.sin(u * 17));
+    // Where the chest was: torn open from the inside, the edge in rags.
+    const [cu, cv] = [0.5, 0.37];
+    const reach = (a: number) =>
+      0.17 + 0.03 * Math.sin(a * 5 + 1) + 0.028 * Math.sin(a * 11) + 0.02 * Math.sin(a * 19 + 2);
+    const from = (u: number, v: number) =>
+      [Math.hypot((u - cu) * 0.8, v - cv), Math.atan2(v - cv, (u - cu) * 0.8)] as const;
     cloth(
       b,
-      10,
-      12,
+      torn ? 26 : 10,
+      torn ? 30 : 12,
       (u, v) =>
         put(
           (u - 0.5) * (0.5 + 0.08 * v),
@@ -132,10 +167,19 @@ function washing(): Trace {
           0.05 * Math.sin(u * 8 + v * 3) * v,
         ),
       (u, v) => {
-        const d = Math.hypot((u - 0.5) * 1.2, v - 0.36);
-        return torn && d < 0.26 ? BLACK.clone().lerp(k, 0.12) : fade(v, u);
+        const [d, a] = from(u, v);
+        // A stain that has soaked outwards, unevenly.
+        const old = torn ? Math.max(0, 1 - (d - reach(a)) / (0.07 + 0.03 * Math.sin(a * 4))) : 0;
+        return fade(v, u).lerp(c('#5a3a2a'), 0.75 * Math.min(1, old));
       },
-      (u, v) => torn && Math.hypot((u - 0.5) * 1.2, v - 0.36) < 0.17 + 0.03 * Math.sin(u * 40),
+      (u, v) => {
+        const [d, a] = from(u, v);
+        return torn && d < reach(a);
+      },
+      (u, v) => {
+        const [, a] = from(u, v);
+        return [cu + (Math.cos(a) * reach(a)) / 0.8, cv + Math.sin(a) * reach(a)];
+      },
     );
     for (const s of [-1, 1])
       cloth(
@@ -383,7 +427,7 @@ function loneChair(): Trace {
   rod(b, [V(0.02, 1.7, 1.04), V(0.5, 2.0, 1), V(0.8, 2.05, 1.05)], 0.04, c('#54433a'), 6);
   const lamp = lantern(b, V(0.66, 2.02, 1.02));
   const shape = mergeGeometries([wood, seat!, b.geometry()])!;
-  return { shape, clear: 1.9, solid: 0.7, lamp };
+  return { shape, clear: 1.9, solid: 0.7, lamp, glass: flame(lamp) };
 }
 
 /** A trail sign. The arrow has been turned to the trees, and the name scratched out. */
@@ -411,7 +455,138 @@ function sign(): Trace {
   return { shape: b.geometry(), clear: 1.5, solid: 0.2 };
 }
 
-export const TRACES = { lanternPost, washing, effigy, cabin, shelter, pack, loneChair, sign };
+/** A small tent, long pitched: `dye` runs from its deepest to its lightest. */
+const pitched =
+  (deep: string, lit: string): (() => Trace) =>
+  () => {
+    const { wood, cloth: sheet, black } = tent();
+    const [a, z] = [c(deep), c(lit)];
+    const dye = sheet!.getAttribute('color');
+    const at = sheet!.getAttribute('position');
+    const k = new Color();
+    for (let i = 0; i < dye.count; i++) {
+      // Keeps the folds, seams and fading of the cloth under the new colour.
+      const tone = Math.min(1, dye.getX(i) / 0.68);
+      k.copy(a)
+        .lerp(z, tone ** 2.2)
+        .multiplyScalar(0.35 + 0.65 * tone);
+      // Damp along the ground and sun along the ridge, in uneven patches.
+      const [px, py, pz] = [at.getX(i), at.getY(i), at.getZ(i)];
+      const patch = Math.sin(pz * 2.3 + px * 3.1) * Math.sin(pz * 5.2 - py * 3.7);
+      k.multiplyScalar(0.72 + 0.2 * Math.min(1, py) + 0.12 * patch);
+      dye.setXYZ(i, k.r, k.g, k.b);
+    }
+    const grain = sheet!.getAttribute('uv');
+    for (let i = 0; i < grain.count; i++) grain.setXY(i, 0.5, 0.5);
+    const inside = black!.getAttribute('color');
+    for (let i = 0; i < inside.count; i++) inside.setXYZ(i, 0, 0, 0);
+    const shape = mergeGeometries([wood!, sheet!, black!])!;
+    return { shape, clear: 2.6, solid: 1.5 };
+  };
+const greenTent = pitched('#243a30', '#7c8c58');
+const blueTent = pitched('#1f3d58', '#6f9fb4');
+const paleTent = pitched('#6b5a3c', '#d9c890');
+
+/** A whole cabin under a pitched roof, and one window lit, though nobody is ever home. */
+function lodge(): Trace {
+  const b = new Builder();
+  const rng = createRng('look-trial/lodge');
+  const tone = (k: Color) => k.clone().multiplyScalar(rng.float(0.82, 1.12));
+  const [W, D, wall, ridge] = [4, 3, 2.1, 3.7];
+  const course = 0.235;
+  for (let i = 0; i < 9; i++) {
+    const y = 0.1 + i * course;
+    const gaps: [number, number][] = [];
+    if (i < 8) gaps.push([0.55, 1.4]);
+    if (i > 3 && i < 7) gaps.push([2.35, 3.25]);
+    let from = -0.18;
+    for (const [a, z] of [...gaps, [W + 0.18, 0] as [number, number]]) {
+      rod(b, [V(from, y, 0), V(a, y, 0)], 0.125, tone(WOOD), 7, 1);
+      from = z;
+    }
+    rod(b, [V(-0.18, y, -D), V(W + 0.18, y, -D)], 0.125, tone(WOOD), 6, 1);
+    for (const x of [0, W])
+      rod(b, [V(x, y + course / 2, 0.2), V(x, y + course / 2, -D - 0.2)], 0.125, tone(WOOD), 7, 1);
+  }
+  // Gables, board by board.
+  for (const x of [0, W])
+    for (let i = 0; i < 6; i++) {
+      const y = wall + 0.1 + ((ridge - wall) * i) / 6;
+      const half = (D / 2) * (1 - (i + 0.5) / 6.4);
+      plank(
+        b,
+        V(x, y + 0.12, -D / 2 - half),
+        V(x, y + 0.12, -D / 2 + half),
+        0.05,
+        0.28,
+        tone(PALE),
+      );
+    }
+  // Rows of long shingles, a few slipped, and the ridge gone soft in the middle.
+  for (const s of [-1, 1])
+    for (let j = 0; j < 5; j++)
+      for (let i = 0; i < 6; i++) {
+        const t = j / 5;
+        const x = -0.35 + ((W + 0.7) * (i + 0.5)) / 6;
+        const sag = 0.16 * Math.sin((Math.PI * (x + 0.3)) / (W + 0.6));
+        const slip = rng.next() < 0.1 ? rng.float(0.05, 0.16) : 0;
+        const at = (q: number) =>
+          V(
+            x + (q > t ? rng.float(-0.03, 0.03) : 0),
+            ridge + 0.14 - sag * (1 - q) - (ridge - wall + 0.36) * q + 0.035 * (1 - (q - t) * 5),
+            -D / 2 + s * ((D / 2 + 0.42) * q),
+          );
+        const k = c('#5c4a40').lerp(c('#5f7040'), rng.next() < 0.3 ? 0.7 : 0.1);
+        plank(b, at(t + slip), at(t + 0.24 + slip), 0.76, 0.05, tone(k), V(0, 1, 0.01));
+      }
+  for (const x of [0.55, 1.4])
+    plank(b, V(x, -0.05, 0.03), V(x, 2, 0.03), 0.12, 0.3, tone(PALE), V(1, 0, 0));
+  const pane = (x0: number, x1: number, y0: number, y1: number, z: number, into: Builder) => {
+    const id = [V(x0, y0, z), V(x1, y0, z), V(x1, y1, z), V(x0, y1, z)].map((p) =>
+      into.vertex(p, V(0, 0, 1), into === b ? BLACK : c('#ffffff'), 0, 0),
+    );
+    into.quad(id[0]!, id[1]!, id[2]!, id[3]!);
+  };
+  pane(0.55, 1.4, 0, 2, -0.08, b);
+  const lit = new Builder();
+  pane(2.35, 3.25, 0.98, 1.64, -0.04, lit);
+  for (const y of [0.95, 1.66])
+    plank(b, V(2.25, y, 0.08), V(3.35, y, 0.08), 0.16, 0.08, tone(PALE));
+  for (const x of [2.32, 2.8, 3.28])
+    plank(
+      b,
+      V(x, 0.95, 0.05),
+      V(x, 1.66, 0.05),
+      x === 2.8 ? 0.05 : 0.1,
+      0.06,
+      tone(PALE),
+      V(0, 0, 1),
+    );
+  // About its own middle.
+  const [dx, dz] = [-W / 2, D / 2 - 0.3];
+  return {
+    shape: b.geometry().translate(dx, 0, dz),
+    clear: 3.6,
+    solid: 2.3,
+    lamp: [2.8 + dx, 1.3, 0.35 + dz],
+    glass: lit.geometry().translate(dx, 0, dz),
+  };
+}
+
+export const TRACES = {
+  lanternPost,
+  washing,
+  effigy,
+  cabin,
+  shelter,
+  pack,
+  loneChair,
+  sign,
+  greenTent,
+  blueTent,
+  paleTent,
+  lodge,
+};
 export type TraceKind = keyof typeof TRACES;
 
 export interface Left {
@@ -425,63 +600,134 @@ export interface Left {
  * Where they go: anywhere off the trail and clear of the trees, at least `GAP` apart, facing the
  * nearest stretch of trail. Neighbours differ, and the dark places get only what stands and waits.
  */
-const GAP = 7.6;
+const GAP = 9;
+/**
+ * What draws the eye: how far off it reads, the room it needs, and how far apart two of a sort
+ * should be (m). Lamps do most of the work, so that roofs and tents stay a find.
+ */
+const LURES = {
+  lanternPost: [24, 0.9, 13],
+  greenTent: [34, 2.2, 45],
+  blueTent: [34, 2.2, 55],
+  paleTent: [34, 2.2, 50],
+  lodge: [38, 3.4, 45],
+  cabin: [34, 2.6, 36],
+  shelter: [26, 1.9, 28],
+  washing: [28, 2, 30],
+  loneChair: [18, 1.3, 26],
+} as const satisfies Partial<Record<TraceKind, readonly [number, number, number]>>;
+/** What is found up close, and the room it needs. The figure of sticks keeps to the dark places. */
+const FOUND: Partial<Record<TraceKind, number>> = { pack: 0.9, sign: 0.9 };
+const DARK: Partial<Record<TraceKind, number>> = { effigy: 1.2, loneChair: 1.3 };
+
+/** Everything in this forest there is to walk towards. */
+export const lures = (left: readonly Left[]): Lure[] => [
+  ...FIXED,
+  ...left.flatMap(({ kind, x, z }) =>
+    kind in LURES ? [{ x, z, reach: LURES[kind as keyof typeof LURES][0] }] : [],
+  ),
+];
+
+/**
+ * One at the near edge of every dark place, turned to the trail and half behind the nearest trunk;
+ * gone within `GONE` m of you.
+ */
+export const GONE = 13;
+export function watchers(
+  line: readonly { x: number; z: number }[],
+  trees: readonly Tree[],
+): Omit<Left, 'kind'>[] {
+  return DARK_PLACES.map(([x, z, r], i) => {
+    let near = line[0]!;
+    for (const p of line)
+      if (Math.hypot(p.x - x, p.z - z) < Math.hypot(near.x - x, near.z - z)) near = p;
+    const [dx, dz] = [near.x - x, near.z - z];
+    const d = Math.hypot(dx, dz);
+    const edge = { x: x + (dx / d) * r * 0.5, z: z + (dz / d) * r * 0.5 };
+    const off = (t: Tree) => Math.hypot(t.x - edge.x, t.z - edge.z);
+    const tree = trees.filter((t) => t.kind !== 7).reduce((a, t) => (off(t) < off(a) ? t : a));
+    // Behind it as seen from the way, and out to one side by about a shoulder.
+    const [wx, wz] = [near.x - tree.x, near.z - tree.z];
+    const w = Math.hypot(wx, wz);
+    const side = i % 2 ? 0.5 : -0.5;
+    return {
+      x: tree.x - (wx / w) * 0.6 + (wz / w) * side,
+      z: tree.z - (wz / w) * 0.6 - (wx / w) * side,
+      yaw: Math.atan2(wx, wz),
+    };
+  });
+}
+
+/** What is wrong here, and how far off it shows: open black doors, figures, a chair on its own. */
+const WRONG: Partial<Record<TraceKind, number>> = {
+  cabin: 28,
+  lodge: 28,
+  effigy: 20,
+  loneChair: 17,
+};
+export const wrong = (
+  left: readonly Left[],
+  waiting: readonly { x: number; z: number }[],
+): Lure[] => [
+  { ...CAMPSITE, reach: 34 },
+  { ...CHAIRS, reach: 26 },
+  ...waiting.map(({ x, z }) => ({ x, z, reach: 32, from: GONE })),
+  ...left.flatMap(({ kind, x, z }) => (WRONG[kind] ? [{ x, z, reach: WRONG[kind] }] : [])),
+];
+
+/**
+ * First the lures, until nearly every view has one (`fillViews`), then what is found up close.
+ * Of what fits a place, the kind most overdue: the farthest from its nearest twin for its sort.
+ */
 export function leaveTraces(
-  trees: readonly { x: number; z: number; r: number }[],
+  trees: readonly Tree[],
   line: readonly { x: number; z: number }[],
   rng: Rng = createRng('look-trial/traces'),
 ): Left[] {
   const out: Left[] = [];
-  const last: Partial<Record<TraceKind, { x: number; z: number }[]>> = {};
-  const dark: TraceKind[] = ['effigy', 'loneChair', 'lanternPost'];
-  const common: TraceKind[] = [
-    'lanternPost',
-    'pack',
-    'effigy',
-    'washing',
-    'shelter',
-    'sign',
-    'loneChair',
-    'cabin',
-  ];
-  const needs: Record<TraceKind, number> = {
-    lanternPost: 0.9,
-    pack: 0.9,
-    sign: 0.9,
-    effigy: 1.2,
-    loneChair: 1.3,
-    washing: 2,
-    shelter: 1.9,
-    cabin: 2.6,
-  };
-  for (let i = 0; i < 9000; i++) {
-    const [x, z] = [rng.float(-30, 30), rng.float(-72, 27)];
+  const add = (
+    x: number,
+    z: number,
+    gap: number,
+    room: Partial<Record<TraceKind, number>>,
+  ): TraceKind | null => {
     const d = trailDistance(x, z);
-    if (d < 2.4 || out.some((o) => Math.hypot(o.x - x, o.z - z) < GAP)) continue;
+    if (d < 2.4 || out.some((o) => Math.hypot(o.x - x, o.z - z) < gap)) return null;
     if (
       clearing(x, z, { ...CAMP, r: CAMP.r - 0.5 }, 1) > 0 ||
       clearing(x, z, { ...CAMPSITE, r: CAMPSITE.r + 1.5 }, 1) > 0 ||
       clearing(x, z, { ...CHAIRS, r: 4 }, 1) > 0
     )
-      continue;
-    const room = Math.min(...trees.map((t) => Math.hypot(t.x - x, t.z - z)), d - 0.9);
-    const pool = darkness(x, z) > 0.4 ? dark : common;
-    // Of those that fit, the kind whose nearest twin is farthest away.
+      return null;
+    const free = Math.min(...trees.map((t) => Math.hypot(t.x - x, t.z - z)), d - 0.9);
     let kind: TraceKind | null = null;
     let best = -1;
-    for (const k of pool) {
-      if (needs[k] > room) continue;
-      const twin = Math.min(99, ...(last[k] ?? []).map((o) => Math.hypot(o.x - x, o.z - z)));
-      const want = twin + rng.float(0, 6);
+    for (const [k, needs] of Object.entries(room) as [TraceKind, number][]) {
+      if (needs > free) continue;
+      const twins = out.filter((o) => o.kind === k).map((o) => Math.hypot(o.x - x, o.z - z));
+      const apart = k in LURES ? LURES[k as keyof typeof LURES][2] : 17;
+      const want = (Math.min(99, ...twins) + rng.float(0, 6)) / apart;
       if (want > best) [kind, best] = [k, want];
     }
-    if (!kind) continue;
+    // A find is no find with its twin in sight.
+    if (!kind || (!(kind in LURES) && best < 1)) return null;
     let near = line[0]!;
     for (const p of line)
       if (Math.hypot(p.x - x, p.z - z) < Math.hypot(near.x - x, near.z - z)) near = p;
-    const yaw = Math.atan2(near.x - x, near.z - z) + rng.float(-0.45, 0.45);
+    // Everything faces the way, but a chair is turned to the trees.
+    const away = kind === 'loneChair' ? Math.PI : 0;
+    const yaw = Math.atan2(near.x - x, near.z - z) + rng.float(-0.45, 0.45) + away;
     out.push({ kind, x, z, yaw });
-    (last[kind] ??= []).push({ x, z });
+    return kind;
+  };
+  const room = Object.fromEntries(Object.entries(LURES).map(([k, [, needs]]) => [k, needs]));
+  fillViews(lures(out), trees, (x, z) => {
+    const kind = add(x, z, GAP, room);
+    return kind && LURES[kind as keyof typeof LURES][0];
+  });
+  for (let i = 0; i < 700; i++) {
+    const [x, z] = [rng.float(-30, 30), rng.float(-72, 27)];
+    add(x, z, 5.5, darkness(x, z) > 0.4 ? DARK : FOUND);
   }
   return out;
 }

@@ -393,15 +393,25 @@ function tiled(t: Texture): void {
 }
 
 /** Bark in long, chunky plates with deep cracks between them. */
+/**
+ * Furrows that run all the way up: `n` of them round the tile, wandering, each opening and closing
+ * as it climbs, so neighbours seem to part and join. Lines from the zero of a noise close into
+ * loops, which read as contours on a map.
+ */
+const furrows = (u: number, v: number, n: number, wander: number, seed: number): number => {
+  const w =
+    u + (value(u, v, 5, 3, seed) - 0.5) * wander + (value(u, v, 19, 9, seed + 1) - 0.5) * 0.03;
+  const x = w * n;
+  const near = Math.abs(x - Math.round(x));
+  const id = ((Math.round(x) % n) + n) % n;
+  const open = 0.1 + 0.3 * step(0.25, 0.7, value(id / n, v, n, 5, seed + 2));
+  return 1 - step(open * 0.35, open, near);
+};
+
 export function barkDetail(): Texture {
   const h: Field = (u, v) => {
-    // Ridges run up the trunk, waver, and fork where two furrows meet.
-    const wu = u + (value(u, v, 5, 4, 3) - 0.5) * 0.11 + (value(u, v, 11, 9, 13) - 0.5) * 0.035;
-    const a = 1 - Math.abs(2 * value(wu, v, 13, 2, 5) - 1);
-    const b = 1 - Math.abs(2 * value(wu + 0.5, v, 21, 3, 9) - 1);
-    const furrow = Math.max(step(0.72, 0.98, a), 0.75 * step(0.8, 1, b));
-    const flake = value(u, v, 30, 7, 7);
-    return (1 - furrow) * (0.7 + 0.3 * flake);
+    const furrow = Math.max(furrows(u, v, 11, 0.12, 3), 0.55 * furrows(u + 0.03, v, 19, 0.16, 13));
+    return (1 - furrow) * (0.66 + 0.34 * value(u, v, 34, 9, 7));
   };
   return detail(512, 2.6, h, (u, v) => {
     const t = h(u, v);
@@ -410,22 +420,20 @@ export function barkDetail(): Texture {
 }
 
 /** Birch: smooth, pale, with dark sideways scars. */
-/** A conifer's bark: long plates split by crooked cracks, each its own shade. Nothing larger. */
+/** A conifer's bark: fine furrows that run up it, waver, part and join, with a few cross cracks. */
 export function plateDetail(): Texture {
-  const plate = (u: number, v: number): [number, number] => {
-    const wu = u + (value(u, v, 7, 5, 31) - 0.5) * 0.07;
-    const wv = v + (value(u, v, 6, 7, 37) - 0.5) * 0.06;
-    const [near, next, id] = cell(wu, wv, 11, 4, 41);
-    return [step(0, 0.2, next - near), id];
-  };
   const h: Field = (u, v) => {
-    const [solid] = plate(u, v);
-    return solid * (0.72 + 0.28 * value(u, v, 34, 9, 43));
+    const across =
+      (1 - step(0, 0.14, Math.abs(2 * value(u, v, 9, 13, 47) - 1))) *
+      step(0.6, 0.75, value(u, v, 8, 6, 49));
+    const furrow = Math.max(
+      0.9 * furrows(u, v, 17, 0.1, 41),
+      0.55 * furrows(u + 0.02, v, 29, 0.13, 53),
+      0.45 * across,
+    );
+    return (1 - furrow) * (0.7 + 0.3 * value(u, v, 48, 9, 45));
   };
-  return detail(512, 2.2, h, (u, v) => {
-    const [solid, id] = plate(u, v);
-    return 0.36 + solid * (0.1 + 0.12 * id + 0.14 * value(u, v, 34, 9, 43));
-  });
+  return detail(512, 2, h, (u, v) => 0.33 + 0.26 * h(u, v) + 0.12 * (value(u, v, 9, 5, 51) - 0.5));
 }
 
 export function birchDetail(): Texture {
@@ -445,15 +453,19 @@ export function birchDetail(): Texture {
     512,
     1.1,
     (u, v) => 0.8 - 0.4 * scar(u, v) + 0.1 * value(u, v, 6, 24, 3),
-    (u, v) => 0.66 - 0.5 * scar(u, v) + 0.16 * (value(u, v, 5, 14, 8) - 0.5),
+    (u, v) => 0.58 - 0.4 * scar(u, v) + 0.2 * (value(u, v, 5, 14, 8) - 0.5),
   );
 }
 
 /** Fractured stone: broad facets, a few cracks. */
 export function rockDetail(): Texture {
+  // Weathered, not tiled: broad stains, grain, and a few hairline cracks that come and go.
   const h: Field = (u, v) => {
-    const [a, b, id] = cell(u + 0.05 * value(u, v, 5, 5, 2), v, 5, 5, 71);
-    return 0.35 + 0.35 * id + 0.2 * step(0, 0.12, b - a) + 0.16 * value(u, v, 26, 26, 9);
+    const crack =
+      (1 - step(0, 0.07, Math.abs(2 * value(u + 0.06 * value(u, v, 9, 9, 4), v, 3, 4, 71) - 1))) *
+      step(0.5, 0.75, value(u, v, 4, 3, 73));
+    const grain = 0.5 * value(u, v, 13, 13, 2) + 0.3 * value(u, v, 29, 29, 9);
+    return (0.3 + 0.5 * value(u, v, 4, 4, 5) + 0.4 * grain) * (1 - 0.5 * crack);
   };
   return detail(
     256,

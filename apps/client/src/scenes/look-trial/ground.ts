@@ -67,9 +67,41 @@ const SURFACE = /* glsl */ `
   vec3 normal = normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz );
   vec3 nonPerturbedNormal = normal;`;
 
-export function createGround(): { mesh: Mesh; textures: Texture[] } {
-  const xs = lines(-95, 95, -13, 15, 0.56);
-  const zs = lines(-130, 60, -50, 16, 0.7);
+const xs = lines(-95, 95, -13, 15, 0.56);
+const zs = lines(-130, 60, -50, 16, 0.7);
+
+/** The cell of `at` that holds `v`. */
+const cellOf = (at: readonly number[], v: number): number => {
+  let [lo, hi] = [0, at.length - 2];
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (at[mid]! <= v) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+};
+
+/**
+ * The ground as it is drawn: on its triangles, not the smooth `groundHeight` they stand for.
+ * Between their corners the two differ by centimetres, enough to bury a sole or cut a shadow.
+ */
+export function drawnHeight(x: number, z: number): number {
+  const [i, j] = [cellOf(xs, x), cellOf(zs, z)];
+  const [x0, x1, z0, z1] = [xs[i]!, xs[i + 1]!, zs[j]!, zs[j + 1]!];
+  const u = Math.min(1, Math.max(0, (x - x0) / (x1 - x0)));
+  const v = Math.min(1, Math.max(0, (z - z0) / (z1 - z0)));
+  const [b, c] = [groundHeight(x1, z0), groundHeight(x0, z1)];
+  // Each cell is two triangles, split from (x1, z0) to (x0, z1).
+  if (u + v <= 1) {
+    const a = groundHeight(x0, z0);
+    return a + (b - a) * u + (c - a) * v;
+  }
+  const d = groundHeight(x1, z1);
+  return d + (c - d) * (1 - u) + (b - d) * (1 - v);
+}
+
+/** The ground's mesh, with what its paint needs at each corner. */
+export function groundMesh(): BufferGeometry {
   const n = xs.length * zs.length;
   const pos = new Float32Array(n * 3);
   const splat = new Float32Array(n * 4);
@@ -116,6 +148,11 @@ export function createGround(): { mesh: Mesh; textures: Texture[] } {
   g.setAttribute('color', new BufferAttribute(color, 3));
   g.setIndex(index);
   g.computeVertexNormals();
+  return g;
+}
+
+export function createGround(): { mesh: Mesh; textures: Texture[] } {
+  const g = groundMesh();
   const textures = [dirtDetail(), litterDetail(), turfDetail()];
   const u = (hex: string) => ({ value: new Color(hex) });
   const extra: Extra = {

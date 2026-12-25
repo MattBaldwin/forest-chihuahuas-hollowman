@@ -1,0 +1,80 @@
+import { createRng } from '@fch/shared';
+import { CAMP, CAMPSITE, clearing, darkness, rough, TOWER, trailDistance } from './layout';
+
+/** A tree by its kind: 0–2 broad, 3–4 birch, then conifers: 5 full, 6 old, 7 young. */
+export interface Tree {
+  kind: number;
+  x: number;
+  z: number;
+  yaw: number;
+  size: number;
+  tint: number;
+  /** Room it takes (m). */
+  r: number;
+}
+
+/** Where every tree of the look trial (#315) stands: the same each time. */
+export function grove(): Tree[] {
+  const rng = createRng('look-trial/forest');
+  const all: Tree[] = [];
+  // One broadleaf in fifteen has turned; the rest differ a little, some cooler, some warmer.
+  const turned = (may: boolean) =>
+    may && rng.next() < 1 / 15 ? rng.float(0.8, 1.05) : rng.float(-0.3, 0.16);
+  const plant = (kind: number, x: number, z: number, size = 1, yaw = rng.float(0, 6.28)) => {
+    const tint = turned(kind < 5);
+    all.push({
+      kind,
+      x,
+      z,
+      yaw,
+      size,
+      tint,
+      r: kind > 6 ? 1.7 : kind > 4 ? 2.6 : kind > 2 ? 2 : 3.4,
+    });
+  };
+  // The trees that make the picture, by hand: a gateway, pale trunks for rhythm, dark flanks.
+  plant(1, -5.4, -9.5, 1.05, 0.4);
+  plant(3, -3.5, -15.6, 1, 2);
+  plant(4, -4.7, -17.2, 0.95, 4);
+  plant(0, 8.6, -9.4, 1, 1.1);
+  plant(3, 9.9, -13.4, 0.92, 5);
+  plant(2, 12.6, -15.5, 1.05, 2.2);
+  plant(4, 5.6, -25.6, 1, 1);
+  plant(5, -8.2, -19, 1, 0);
+  plant(6, 11, -24.4, 1, 0);
+  plant(0, -3.4, -27.5, 1.02, 3);
+  plant(5, -6.4, -33, 1.1, 1);
+  plant(1, 10.2, -33, 1.1, 1);
+  plant(6, -4.6, -43, 0.95, 2);
+  plant(5, 9.5, -42.5, 1.05, 2);
+  plant(2, -10.5, -3.2, 1, 5);
+  plant(5, 13.4, -3.5, 1, 5);
+  let tries = 0;
+  while (all.length < 460 && tries++ < 14000) {
+    const x = rng.float(-62, 62);
+    const z = rng.float(-112, 64);
+    const dark = darkness(x, z);
+    const far = Math.hypot(x, z + 10) > 45;
+    const kind =
+      dark > 0.25 || rough(x, z, 24) > 0.12
+        ? rng.int(5, 7)
+        : rng.next() < 0.3
+          ? rng.int(3, 4)
+          : rng.int(0, 2);
+    const r = kind > 6 ? 1.7 : kind > 4 ? 2.6 : kind > 2 ? 2 : 3.6;
+    if (trailDistance(x, z) < 3.4 + r * 0.55) continue;
+    if (
+      clearing(x, z, { ...CAMP, r: CAMP.r + 3 }, 1) > 0 ||
+      clearing(x, z, { ...CAMPSITE, r: 5.6 }, 1) > 0
+    )
+      continue;
+    if (Math.hypot(x - TOWER.x, z - TOWER.z) < 9) continue;
+    // The way the eye goes, from behind the player to the tower, stays open.
+    const open = Math.abs(x - (2.2 + (TOWER.x - 2.2) * (-z / 78)));
+    if (z < -12 && z > TOWER.z + 4 && open < 3.6 + r * 0.7) continue;
+    const gap = dark > 0.25 ? 0.62 : far ? 0.8 : 1.12;
+    if (all.some((t) => Math.hypot(t.x - x, t.z - z) < (t.r + r) * gap)) continue;
+    plant(kind, x, z, rng.float(0.82, 1.18));
+  }
+  return all;
+}

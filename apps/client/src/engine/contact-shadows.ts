@@ -130,6 +130,7 @@ export function contactBlobMaterial(map: DataTexture = blobTexture()): MeshBasic
   return material;
 }
 
+const UP = new Vector3(0, 1, 0);
 const FLAT = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
 
 /** The pool of every character's contact shadow. */
@@ -139,6 +140,10 @@ export class ContactShadows {
   private readonly texture: DataTexture;
   private readonly capacity: number;
   private count = 0;
+  /** The ground's height, where it slopes enough to cut a level blob: each blob then lies on it. */
+  slopeOf: ((x: number, z: number) => number) | null = null;
+  private readonly q = new Quaternion();
+  private readonly n = new Vector3();
   private readonly eye = new Vector3();
   private readonly m = new Matrix4();
   private readonly p = new Vector3();
@@ -183,9 +188,30 @@ export class ContactShadows {
     const i = this.count++;
     this.p.set(f.x, f.ground + T.lift, f.z);
     this.s.set(size, size, 1);
-    this.m.compose(this.p, FLAT, this.s);
+    this.m.compose(this.p, this.slopeOf ? this.lie(f, size / 2) : FLAT, this.s);
     this.mesh.setMatrixAt(i, this.m);
     this.color.setXYZ(i, k, k, k);
+  }
+
+  /**
+   * Turned to the slope across the footprint (`e`: the blob's radius), and raised until no part of
+   * the ground under it stands through. Moves `this.p`.
+   */
+  private lie(f: Footprint, e: number): Quaternion {
+    const h = this.slopeOf!;
+    this.n
+      .set(h(f.x - e, f.z) - h(f.x + e, f.z), 2 * e, h(f.x, f.z - e) - h(f.x, f.z + e))
+      .normalize();
+    const { x, y, z } = this.n;
+    let over = 0;
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 4;
+      const r = i < 8 ? e : e / 2;
+      const [dx, dz] = [Math.cos(a) * r, Math.sin(a) * r];
+      over = Math.max(over, h(f.x + dx, f.z + dz) - (f.ground - (x * dx + z * dz) / y));
+    }
+    this.p.y += over;
+    return this.q.setFromUnitVectors(UP, this.n).multiply(FLAT);
   }
 
   /** Finish the frame: upload this frame's blobs. */

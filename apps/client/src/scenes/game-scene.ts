@@ -657,6 +657,8 @@ export function createGameScene({
         const { LookTrial } = await import('./look-trial/look-trial');
         const { ToneMappingMode } = await import('postprocessing');
         trial = new LookTrial(quality, await LookTrial.loadPlayer(), await LookTrial.loadFigures());
+        // Its ground is sculpted: a level shadow would be cut by the banks.
+        shadows.slopeOf = trial.heightAt.bind(trial);
         scene.add(trial.root);
         const drawn = trial;
         rigs = trial.player.dress(loadedRigs);
@@ -981,6 +983,7 @@ export function createGameScene({
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
             aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);
+          trial?.shine(h.flashlight.lensPosition, aim, aimPoint, localFlashlightOn);
         } else {
           if (DEBUG_HANDLES) h.flashlight.on = !steady;
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);

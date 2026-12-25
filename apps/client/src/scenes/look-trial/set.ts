@@ -414,7 +414,7 @@ export function log(length: number, radius: number, seed: string): BufferGeometr
         const q = f === 0.3 ? null : last + i;
         const o = first + i;
         const tri = (x: number, y: number, z: number) =>
-          k ? b.index.push(x, z, y) : b.index.push(x, y, z);
+          k ? b.index.push(x, y, z) : b.index.push(x, z, y);
         if (q === null) tri(middle, o, o + 1);
         else {
           tri(q, o, o + 1);

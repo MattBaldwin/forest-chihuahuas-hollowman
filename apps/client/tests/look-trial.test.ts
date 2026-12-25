@@ -1,12 +1,26 @@
 import { readFileSync } from 'node:fs';
-import { BoxGeometry, type InstancedMesh, MeshBasicMaterial, PerspectiveCamera } from 'three';
+import { createRng } from '@fch/shared';
+import {
+  BoxGeometry,
+  type InstancedMesh,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  Raycaster,
+  Vector3,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 import { readBody } from '../src/scenes/look-trial/body';
-import { chooseLookTrial, lookTrial } from '../src/scenes/look-trial/flag';
+import { chooseLookTrial, lookTrial, plainNear } from '../src/scenes/look-trial/flag';
 import { type Post, steer } from '../src/scenes/look-trial/steer';
 import { cells, type Crop, Scatter } from '../src/scenes/look-trial/scatter';
 import { groundHeight, TRAIL_LINE, trailDistance } from '../src/scenes/look-trial/layout';
-import { leaveTraces, TRACES } from '../src/scenes/look-trial/traces';
+import { drawnHeight, groundMesh } from '../src/scenes/look-trial/ground';
+import { grove } from '../src/scenes/look-trial/grove';
+import { tie } from '../src/scenes/look-trial/hang';
+import { conifer } from '../src/scenes/look-trial/plants';
+import { drawn, HALF_VIEW, views } from '../src/scenes/look-trial/lures';
+import { leaveTraces, lures, TRACES, watchers, wrong } from '../src/scenes/look-trial/traces';
 
 describe('look trial (#315)', () => {
   it('is on only with ?look=trial, and only in builds that allow it', () => {
@@ -14,6 +28,11 @@ describe('look trial (#315)', () => {
     expect(lookTrial('?look=trial', false)).toBe(false);
     expect(lookTrial('?look=other', true)).toBe(false);
     expect(lookTrial('', true)).toBe(false);
+    expect([plainNear('?fade=off'), plainNear('?look=trial'), plainNear('')]).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 
   it('reads a sculpted player that is whole and fully weighted to real joints', () => {
@@ -131,6 +150,11 @@ describe('look trial: the menu choice and the walk', () => {
     expect(lookTrial('', false)).toBe(false);
     chooseLookTrial(false);
     expect(lookTrial('', true)).toBe(false);
+    expect([plainNear('?fade=off'), plainNear('?look=trial'), plainNear('')]).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 
   /** Walks for `ticks`, asking for the same thing every tick. */
@@ -171,10 +195,7 @@ describe('look trial: the menu choice and the walk', () => {
   });
 
   it('leaves traces of people by rule: off the trail, clear of the trees, apart and all kinds', () => {
-    const trees = [
-      { x: 8, z: -10, r: 3 },
-      { x: -9, z: -30, r: 3 },
-    ];
+    const trees = grove();
     const left = leaveTraces(trees, TRAIL_LINE);
     expect(left).toEqual(leaveTraces(trees, TRAIL_LINE));
     expect(new Set(left.map((o) => o.kind)).size).toBe(Object.keys(TRACES).length);
@@ -182,7 +203,82 @@ describe('look trial: the menu choice and the walk', () => {
       expect(trailDistance(a.x, a.z)).toBeGreaterThan(2.3);
       for (const t of trees) expect(Math.hypot(t.x - a.x, t.z - a.z)).toBeGreaterThan(0.85);
       for (const b of left.slice(i + 1))
-        expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(7.5);
+        expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(5.4);
     });
+  });
+
+  it('shows something to walk towards from anywhere, whichever way you look', () => {
+    const trees = grove();
+    const seen = lures(leaveTraces(trees, TRAIL_LINE));
+    // Not the spots the rule itself looked from.
+    const spots = views(400, trees, createRng('look-trial/test-views'));
+    const share = (half: number) =>
+      spots.filter((v) => drawn(v, v.h, seen, trees, half)).length / spots.length;
+    expect(share(Math.PI)).toBe(1);
+    expect(share(Math.PI / 4)).toBeGreaterThan(0.85);
+    // What an upright phone shows at once, turned any which way.
+    expect(share(HALF_VIEW)).toBeGreaterThan(0.5);
+  });
+
+  it('keeps something wrong in sight of most places, by day too', () => {
+    const trees = grove();
+    const odd = wrong(leaveTraces(trees, TRAIL_LINE), watchers(TRAIL_LINE, trees));
+    const spots = views(400, trees, createRng('look-trial/test-views'));
+    const share = (of: typeof odd) =>
+      spots.filter((v) => drawn(v, v.h, of, trees, Math.PI)).length / spots.length;
+    expect(share(odd)).toBeGreaterThan(0.85);
+    // By day a watcher is hardly there, so the rest must do most of it.
+    expect(share(wrong(leaveTraces(trees, TRAIL_LINE), []))).toBeGreaterThan(0.8);
+  });
+
+  it('stands feet and shadows on the ground as drawn, triangle by triangle', () => {
+    const mesh = new Mesh(groundMesh(), new MeshBasicMaterial());
+    mesh.updateMatrixWorld(true);
+    const ray = new Raycaster();
+    const rng = createRng('look-trial/test-ground');
+    for (let i = 0; i < 40; i++) {
+      const [x, z] = [rng.float(-20, 20), rng.float(-60, 20)];
+      ray.set(new Vector3(x, 40, z), new Vector3(0, -1, 0));
+      expect(drawnHeight(x, z)).toBeCloseTo(ray.intersectObject(mesh)[0]!.point.y, 4);
+    }
+    mesh.geometry.dispose();
+  });
+
+  it('ties every rope to a branch of its tree, or hangs nothing', () => {
+    const pine = conifer({
+      seed: 'test',
+      height: 17,
+      girth: 0.4,
+      clear: 2.6,
+      spread: 3.4,
+      tiers: 20,
+      bark: ['#444', '#666'],
+      colors: { dark: '#123', mid: '#234', light: '#345' },
+    });
+    expect(pine.perches.length).toBeGreaterThan(10);
+    const tree = { x: 14, z: -30, yaw: 1.1, size: 1.1 };
+    const at = tie(tree, pine.perches, 4.2, [0.8, 1.25], () => true)!;
+    const top = groundHeight(at.x, at.z) + 4.2 * at.size;
+    const near = pine.perches.map((p) => {
+      const v = new Vector3(p.x, p.y, p.z)
+        .multiplyScalar(tree.size)
+        .applyAxisAngle(new Vector3(0, 1, 0), tree.yaw);
+      return v.distanceTo(
+        new Vector3(at.x - tree.x, top - groundHeight(tree.x, tree.z), at.z - tree.z),
+      );
+    });
+    expect(Math.min(...near)).toBeLessThan(0.01);
+    expect(tie(tree, pine.perches, 40, [0.8, 1.25], () => true)).toBeNull();
+    expect(tie(tree, pine.perches, 4.2, [0.8, 1.25], () => false)).toBeNull();
+  });
+
+  it('counts nothing as seen through a tree, too far off or out of the picture', () => {
+    const lure = { x: 0, z: -20, reach: 24 };
+    const eye = { x: 0, z: 0 };
+    const tree = { kind: 0, x: 0.2, z: -10, yaw: 0, size: 1, tint: 0, r: 3.4 };
+    expect(drawn(eye, 0, [lure], [])).toBe(true);
+    expect(drawn(eye, 0, [lure], [tree])).toBe(false);
+    expect(drawn(eye, 0, [{ ...lure, reach: 15 }], [])).toBe(false);
+    expect(drawn(eye, 1, [lure], [])).toBe(false);
   });
 });

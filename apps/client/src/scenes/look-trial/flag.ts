@@ -11,6 +11,13 @@ export function chooseLookTrial(on: boolean): void {
   chosen = on;
 }
 
+/**
+ * `&fade=off`: what the camera comes up to no longer melts away. For timing the fade on a phone,
+ * with `&stats=1`: load the page with and without it.
+ */
+export const plainNear = (search = globalThis.location?.search ?? ''): boolean =>
+  new URLSearchParams(search).get('fade') === 'off';
+
 export function lookTrial(
   search: string,
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
