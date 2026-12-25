@@ -8,18 +8,22 @@ export interface Body {
 }
 
 /** Beyond this many metres the lighter model is drawn: smaller than its triangles, detail only flickers. */
-const FAR = 7;
+let far = 7;
+/** Low quality has fewer triangles to spend and passes a shorter distance. */
+export function setDetailDistance(metres: number): void {
+  far = metres;
+}
 const eye = new Vector3();
 const at = new Vector3();
 
 /** Sets which of a sculpt's three models is drawn: by how far `mesh` is from `camera`, or the shadow's. */
 export function showDetail(mesh: Object3D, geometry: BufferGeometry, camera: Camera | null): void {
-  const { full, far } = geometry.userData as { full: number; far: number };
-  if (!camera) geometry.setDrawRange(full + far, Infinity);
+  const { full, far: light } = geometry.userData as { full: number; far: number };
+  if (!camera) geometry.setDrawRange(full + light, Infinity);
   else {
     eye.setFromMatrixPosition(camera.matrixWorld);
     at.setFromMatrixPosition(mesh.matrixWorld);
-    if (eye.distanceTo(at) > FAR) geometry.setDrawRange(full, far);
+    if (eye.distanceTo(at) > far) geometry.setDrawRange(full, light);
     else geometry.setDrawRange(0, full);
   }
 }
@@ -34,6 +38,7 @@ export function readBody(buffer: ArrayBuffer): Body {
     far: number;
     joints: string[];
     eyes: number[][];
+    rest: number[][];
   };
   const n = head.vertices;
   let offset = 4 + length;
@@ -62,6 +67,8 @@ export function readBody(buffer: ArrayBuffer): Body {
   geometry.userData.full = head.full;
   geometry.userData.far = head.far;
   geometry.userData.eyes = head.eyes;
+  geometry.userData.rest = head.rest;
+  geometry.userData.joints = head.joints;
   geometry.setDrawRange(0, head.full);
   geometry.computeBoundingSphere();
   return { geometry, joints: head.joints };

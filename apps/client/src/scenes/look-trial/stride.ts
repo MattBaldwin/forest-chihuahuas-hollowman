@@ -1,0 +1,243 @@
+import {
+  BufferAttribute,
+  type BufferGeometry,
+  Matrix4,
+  type Mesh,
+  Object3D,
+  Quaternion,
+  Vector3,
+} from 'three';
+import { aimBone, solveTwoBone } from '../../characters/ik';
+
+interface Leg {
+  /** Joints from the hip (or shoulder) down; the last carries the foot. */
+  joints: readonly [string, string, string];
+  /** When it lands, as a fraction of the stride. */
+  lands: number;
+  /** How high it is carried, and how far the foot trails as it is (radians). */
+  lift: number;
+  trail: number;
+  /** Which way its middle joint points: forward (1) or back (-1). */
+  bends: 1 | -1;
+}
+interface Gait {
+  /** Ground covered by a stride, as the model is modelled, and the share of it each foot stands. */
+  length: number;
+  duty: number;
+  legs: readonly Leg[];
+  /** The trunk, and what rides on it: joint, then turns about x, y and z (radians). */
+  trunk: string;
+  drop: number;
+  turns: (phase: number) => Record<string, readonly [number, number, number]>;
+  /** Side to side, up and down (metres). */
+  shift: (phase: number) => readonly [number, number];
+}
+
+const TAU = Math.PI * 2;
+const wave = (phase: number, at = 0) => Math.cos(TAU * (phase - at));
+
+const GAITS: Record<'standing' | 'guardian', Gait> = {
+  // A walk that has forgotten how: one leg steps, the bare one drags after it, the arms just hang.
+  standing: {
+    length: 0.92,
+    duty: 0.64,
+    trunk: 'hips',
+    drop: 0.025,
+    legs: [
+      { joints: ['thigh.l', 'shin.l', 'foot.l'], lands: 0, lift: 0.075, trail: 0.5, bends: 1 },
+      { joints: ['thigh.r', 'shin.r', 'foot.r'], lands: 0.54, lift: 0.02, trail: 0.42, bends: 1 },
+    ],
+    shift: (t) => [0.032 * wave(t, 0.3), 0.014 * wave(2 * t, 0.62)],
+    turns: (t) => ({
+      hips: [0.02 * wave(2 * t, 0.1), -0.1 * wave(t), 0.045 * wave(t, 0.3)],
+      belly: [0.02 * wave(2 * t, 0.2), 0.08 * wave(t, 0.03), -0.05 * wave(t, 0.33)],
+      chest: [0.03 * wave(2 * t, 0.25), 0.12 * wave(t, 0.06), -0.05 * wave(t, 0.36)],
+      neck: [0.03 * wave(2 * t, 0.35), -0.05 * wave(t, 0.12), 0.04 * wave(t, 0.45)],
+      head: [0.05 * wave(2 * t, 0.4), -0.05 * wave(t, 0.15), 0.07 * wave(t, 0.48)],
+      'arm.l': [0.2 * wave(t, 0.06), 0, 0.03 * wave(t, 0.3)],
+      'arm.r': [-0.13 * wave(t, 0.1), 0, 0.03 * wave(t, 0.3)],
+      'fore.l': [-0.05 + 0.13 * wave(t, 0.16), 0, 0],
+      'fore.r': [-0.09 * wave(t, 0.2), 0, 0],
+      'hand.l': [0.14 * wave(t, 0.26), 0, 0],
+      'hand.r': [-0.12 * wave(t, 0.3), 0, 0],
+    }),
+  },
+  // A trot: diagonal pairs, a level back, the head almost still.
+  guardian: {
+    length: 0.31,
+    duty: 0.46,
+    trunk: 'body',
+    drop: 0.004,
+    legs: [
+      { joints: ['arm.l', 'fore.l', 'paw.l'], lands: 0, lift: 0.034, trail: 1.25, bends: -1 },
+      { joints: ['arm.r', 'fore.r', 'paw.r'], lands: 0.5, lift: 0.034, trail: 1.25, bends: -1 },
+      { joints: ['thigh.l', 'shin.l', 'foot.l'], lands: 0.5, lift: 0.028, trail: 0.55, bends: 1 },
+      { joints: ['thigh.r', 'shin.r', 'foot.r'], lands: 0, lift: 0.028, trail: 0.55, bends: 1 },
+    ],
+    shift: (t) => [0, 0.0045 * wave(2 * t, 0.42)],
+    turns: (t) => ({
+      body: [0.012 * wave(2 * t, 0.2), 0.02 * wave(t), 0.025 * wave(t, 0.25)],
+      rump: [0, -0.05 * wave(t), 0.03 * wave(t, 0.25)],
+      neck: [0.03 * wave(2 * t, 0.3), -0.02 * wave(t), 0],
+      head: [-0.035 * wave(2 * t, 0.34), 0, -0.02 * wave(t, 0.25)],
+      tail: [0.05 * wave(2 * t, 0.5), 0.12 * wave(t, 0.2), 0.05 * wave(t, 0.3)],
+    }),
+  },
+};
+
+const smooth = (t: number) => t * t * (3 - 2 * t);
+
+/**
+ * Moves a figure that has joints (#326) through its gait. The skin is worked out here and not on the
+ * graphics card: it only runs while a figure walks, and one that stands still keeps its plain model
+ * and shares the plain material's shader.
+ */
+export class Stride {
+  private readonly gait: Gait;
+  private readonly root = new Object3D();
+  private readonly joints: Object3D[];
+  private readonly rest: Vector3[];
+  private readonly names: string[];
+  private readonly matrices: Matrix4[];
+  private readonly from: BufferGeometry;
+  private readonly to: BufferGeometry;
+
+  constructor(kind: 'standing' | 'guardian', body: Mesh, shape: BufferGeometry) {
+    const { joints, rest } = shape.userData as { joints: string[]; rest: number[][] };
+    if (!rest.length) throw new Error(`The ${kind} figure has no joints`);
+    this.gait = GAITS[kind];
+    this.names = joints;
+    this.rest = rest.map(([, x, y, z]) => new Vector3(x, y, z));
+    this.joints = joints.map(() => new Object3D());
+    rest.forEach(([parent], i) => {
+      const up = parent! < 0 ? this.root : this.joints[parent!]!;
+      up.add(this.joints[i]!);
+    });
+    this.matrices = joints.map(() => new Matrix4());
+    this.from = shape;
+    this.to = shape.clone();
+    this.to.userData = shape.userData;
+    for (const name of ['position', 'normal'])
+      this.to.setAttribute(
+        name,
+        new BufferAttribute(new Float32Array(shape.getAttribute(name).count * 3), 3),
+      );
+    body.geometry = this.to;
+  }
+
+  private at(name: string): number {
+    const i = this.names.indexOf(name);
+    if (i < 0) throw new Error(`No joint ${name}`);
+    return i;
+  }
+
+  /** `strides`: how many it has taken; the fraction says where in the next one it is. */
+  pose(strides: number): void {
+    const { gait, joints, rest } = this;
+    const t = strides - Math.floor(strides);
+    joints.forEach((joint, i) => {
+      joint.rotation.set(0, 0, 0);
+      joint.position.copy(rest[i]!);
+      const up = joints.indexOf(joint.parent!);
+      if (up >= 0) joint.position.sub(rest[up]!);
+    });
+    const [side, rise] = gait.shift(t);
+    const trunk = joints[this.at(gait.trunk)]!;
+    trunk.position.x += side;
+    trunk.position.y += rise - gait.drop;
+    for (const [name, turn] of Object.entries(gait.turns(t)))
+      joints[this.at(name)]!.rotation.set(...turn);
+    this.root.updateMatrixWorld(true);
+    for (const leg of gait.legs) this.step(leg, t);
+    joints.forEach((joint, i) => {
+      const { x, y, z } = rest[i]!;
+      this.matrices[i]!.makeTranslation(-x, -y, -z).premultiply(joint.matrixWorld);
+    });
+    this.skin();
+  }
+
+  private step(leg: Leg, t: number): void {
+    const { gait, joints, rest } = this;
+    const [hip, knee, foot] = leg.joints.map((n) => this.at(n)) as [number, number, number];
+    // Both sides of a pair stand differently at rest: their feet travel about the middle of the two.
+    const pair = leg.joints[2].replace(/.$/, (s) => (s === 'l' ? 'r' : 'l'));
+    const ankle = rest[foot]!;
+    const middle = (ankle.z + rest[this.at(pair)]!.z) / 2;
+    const reach = gait.length * gait.duty;
+    const own = (t - leg.lands + 1) % 1;
+    let along: number;
+    let lift: number;
+    let trail: number;
+    if (own < gait.duty) {
+      const k = own / gait.duty;
+      along = reach * (0.5 - k);
+      trail = leg.trail * 0.6 * smooth(Math.max(0, (k - 0.7) / 0.3)); // the heel comes up first
+      lift = 0.35 * leg.lift * smooth(Math.max(0, (k - 0.7) / 0.3));
+    } else {
+      const k = (own - gait.duty) / (1 - gait.duty);
+      along = reach * (smooth(k) - 0.5);
+      lift = leg.lift * (0.35 * (1 - smooth(k)) + Math.sin(Math.PI * k));
+      trail = leg.trail * (0.6 * (1 - smooth(k)) + 0.75 * Math.sin(Math.PI * k) * (1 - k));
+    }
+    target.set(ankle.x, ankle.y + lift, middle + along);
+    from.setFromMatrixPosition(joints[hip]!.matrixWorld);
+    solveTwoBone(
+      from,
+      rest[hip]!.distanceTo(rest[knee]!),
+      rest[knee]!.distanceTo(ankle),
+      target,
+      pole.set(0, 0, leg.bends),
+      bend,
+      end,
+    );
+    aimBone(joints[hip]!, from, now.setFromMatrixPosition(joints[knee]!.matrixWorld), bend);
+    bend.setFromMatrixPosition(joints[knee]!.matrixWorld);
+    aimBone(joints[knee]!, bend, now.setFromMatrixPosition(joints[foot]!.matrixWorld), end);
+    // The foot keeps its own angle to the ground, plus the roll.
+    joints[knee]!.getWorldQuaternion(joints[foot]!.quaternion).invert();
+    joints[foot]!.quaternion.multiply(roll.setFromAxisAngle(X, trail));
+    joints[foot]!.updateMatrixWorld(true);
+  }
+
+  private skin(): void {
+    const { from: rest, to } = this;
+    const index = rest.getAttribute('skinIndex');
+    const weight = rest.getAttribute('skinWeight');
+    for (const name of ['position', 'normal'] as const) {
+      const source = rest.getAttribute(name);
+      const out = to.getAttribute(name) as BufferAttribute;
+      for (let i = 0; i < source.count; i++) {
+        at.fromBufferAttribute(source, i);
+        sum.set(0, 0, 0);
+        for (let k = 0; k < 4; k++) {
+          const w = weight.getComponent(i, k);
+          if (!w) continue;
+          now.copy(at);
+          const m = this.matrices[index.getComponent(i, k)]!;
+          if (name === 'position') now.applyMatrix4(m);
+          else now.transformDirection(m);
+          sum.addScaledVector(now, w);
+        }
+        if (name === 'normal') sum.normalize();
+        out.setXYZ(i, sum.x, sum.y, sum.z);
+      }
+      out.needsUpdate = true;
+    }
+  }
+
+  /** Where its eye glows now. */
+  eye(i: number): Vector3 {
+    const eyes = this.from.userData.eyes as number[][];
+    return at.fromArray(eyes[i]!).applyMatrix4(this.matrices[this.at('head')]!);
+  }
+}
+const X = new Vector3(1, 0, 0);
+const target = new Vector3();
+const from = new Vector3();
+const pole = new Vector3();
+const bend = new Vector3();
+const end = new Vector3();
+const now = new Vector3();
+const at = new Vector3();
+const sum = new Vector3();
+const roll = new Quaternion();

@@ -57,16 +57,19 @@ const CALM: readonly (readonly [string, string])[] = [
   ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
 ];
 
-/** The trial's surface, painted: every sculpt shares one shader and brings its own textures. */
-export function paintedMaterial(paint: Paint, options: SurfaceOptions = {}): Material {
+/**
+ * The trial's surface, painted: every sculpt shares one shader and brings its own textures. `fine`:
+ * how much smaller its forms are than a person's, so its detail and edge light fade that much nearer.
+ */
+export function paintedMaterial(paint: Paint, options: SurfaceOptions = {}, fine = 1): Material {
   const extra: Extra = {
     key: 'painted',
     vertexPars: '\nvarying vec2 vPaint;\n',
     vertexMain: 'vPaint = uv;\n',
-    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief; float ltNear = 1.0;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief; uniform float ltFine; float ltNear = 1.0;\n',
     // The relief is tangent space. The frame comes from the texture's own direction on screen.
     tint: /* glsl */ `
-  ltNear = 1.0 - smoothstep( 4.0, 10.0, length( vViewPosition ) );
+  ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
   diffuseColor.rgb = texture2D( ltPaint, vPaint, 0.8 - 1.3 * ltNear ).rgb;
   {
     vec3 relief = texture2D( ltRelief, vPaint, - 0.5 ).xyz * 2.0 - 1.0;
@@ -79,7 +82,11 @@ export function paintedMaterial(paint: Paint, options: SurfaceOptions = {}): Mat
     k *= gl_FrontFacing ? 1.0 : - 1.0;
     ltN = normalize( t * k * relief.x + s * k * relief.y + ltN * max( relief.z, 0.05 ) );
   }`,
-    uniforms: { ltPaint: { value: paint.color }, ltRelief: { value: paint.relief } },
+    uniforms: {
+      ltPaint: { value: paint.color },
+      ltRelief: { value: paint.relief },
+      ltFine: { value: fine },
+    },
   };
   const m = trialMaterial({ rim: 0.8, roughness: 0.9, ...options }, extra);
   m.vertexColors = false;

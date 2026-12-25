@@ -18,6 +18,8 @@ interface Baked {
   joints?: string[];
   skin?: number[];
   weights?: number[];
+  /** From `rig.py`: the parent of each joint and where it sits. */
+  rest?: number[][];
   /** Name, vertices and triangles of each part, in the order of the vertices. */
   pieces: [string, number, number][];
 }
@@ -30,8 +32,8 @@ setMaxTextureSize(2048);
  * thinner than a pixel there, they only glitter. The paint under them already says hair.
  */
 const COPIES: Record<string, { far: number; shadow: number; drop: RegExp }> = {
-  'hollowed-standing': { far: 2900, shadow: 1200, drop: /^(hair|laces)/ },
-  'hollowed-sitting': { far: 2900, shadow: 1200, drop: /^(hair|laces)/ },
+  'hollowed-standing': { far: 2900, shadow: 1200, drop: /^(hair|laces|sinew)/ },
+  'hollowed-sitting': { far: 2900, shadow: 1200, drop: /^(hair|laces|sinew)/ },
   guardian: { far: 3800, shadow: 700, drop: /^laces/ },
   player: { far: 11500, shadow: 3500, drop: /^laces/ },
 };
@@ -55,6 +57,7 @@ for (const [name, triangles] of Object.entries(COPIES)) {
     (i) => /^(hair|roots|laces)/.test(parts[i]!),
     (i) => triangles.drop.test(parts[i]!),
     typeof eyes[0] === 'number' ? [eyes as number[]] : (eyes as number[][]),
+    baked.rest,
   );
   for (const kind of ['color', 'normal'])
     writeFileSync(

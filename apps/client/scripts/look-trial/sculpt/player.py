@@ -253,10 +253,12 @@ class Player(Hollowed):
         FL = rgb("#c25c43")
         c = np.tile(rgb("#c98c66"), (len(q), 1))
         c = blend(c, rgb("#dca57c"), 0.5 * smooth(0.0, 0.8, n[:, 1]) * smooth(1.40, 1.5, y))
-        c = blend(c, FL, 0.42 * gauss(np.hypot(ax - 0.05, (y - 1.515) * 1.3), 0.022) * smooth(0.05, 0.1, z))
+        c = blend(c, FL, 0.60 * gauss(np.hypot(ax - 0.05, (y - 1.513) * 1.3), 0.024) * smooth(0.05, 0.1, z))
         c = blend(c, FL, 0.5 * gauss(np.hypot(x, y - 1.51), 0.016) * smooth(0.14, 0.16, z))
         c = blend(c, FL, 0.6 * smooth(0.071, 0.082, ax) * gauss(y - 1.53, 0.05) * (z < 0.06) * (y > 1.4))
-        c = blend(c, rgb("#8c4a38"), np.clip(cav * 420, 0, 0.75))
+        c = blend(c, rgb("#a4694c"), 0.45 * gauss(np.hypot((ax - 0.062) * 0.8, y - 1.482 - 0.5 * (ax - 0.062)), 0.013) * (z > 0.02) * (y > 1.4))  # under the cheekbone
+        smooth_jaw = 1 - 0.85 * gauss(np.hypot(y - 1.503, (z - 0.055) * 0.7), 0.022) * (ax > 0.05)  # a fold of the base, not of the face
+        c = blend(c, rgb("#8c4a38"), np.clip(cav * 420, 0, 0.75) * smooth_jaw)
         c = blend(c, rgb("#e8b990"), np.clip(-cav * 230, 0, 0.35))
         ox, oy, oz = og.T
         u = np.abs(ox) / 0.026
@@ -275,13 +277,18 @@ class Player(Hollowed):
         c = blend(c, rgb("#3a1f13"), 0.6 * smooth(0.071, 0.0735, ax) * gauss(z - 0.052, 0.0075) * smooth(1.497, 1.52, y) * smooth(1.56, 1.55, y))
         st = smooth(1.497, 1.482, y - 0.25 * np.maximum(0, ax - 0.03)) * smooth(1.385, 1.43, y) * smooth(0.0, 0.035, z)
         st = np.maximum(st, 0.7 * smooth(1.500, 1.490, y) * smooth(0.030, 0.018, ax) * smooth(1.480, 1.486, y) * (z > 0.12)) * (1 - lip)
-        c = blend(c, rgb("#5a3524"), 0.26 * relax(st, edges(o), 6) * (0.72 + 0.55 * noise(q * 900, 3)))
+        c = blend(c, rgb("#5d4034"), 0.42 * relax(st, edges(o), 6) * (0.72 + 0.55 * noise(q * 900, 3)))
+        # brows, painted: soft at the edge, thinning out towards the temple
+        t = (ax - 0.0115) / 0.0425
+        arch = 1.5537 + 0.0085 * np.sin(np.pi * np.clip(t * 0.72, 0, 1)) - 0.0050 * t**2 + 0.0010 * (x > 0)
+        brow = smooth(1.0, 0.35, np.abs(y - arch) / (0.0050 * (1 - 0.6 * np.clip(t, 0, 1) ** 2))) * smooth(-0.04, 0.12, t) * smooth(1.04, 0.80, t) * (z > 0.05)
+        c = blend(c, rgb("#5f3420"), 0.80 * brow * (0.7 + 0.5 * noise(np.stack([x * 260, (y - 0.5 * ax) * 900, z * 0], 1), 9)))
         H = hairline(x, y, z) + 0.006 * (noise(q * 160, 5) - 0.5) + 0.004 * (noise(q * 500, 6) - 0.5)
         c = blend(c, rgb("#5c2f1a"), 0.93 * smooth(-0.004, 0.007, H) * (y > 1.4))
         paint(o, c)
         self.parts.append([o, None, "skin"])
         for i, (e, er) in enumerate(self.eyes):
-            b = eyeball("eye", e, er * 0.99, gaze=(0.02 if i == 0 else -0.02, -0.01, 1), white="#d9ccba", iris="#8a5526")
+            b = eyeball("eye", e, er * 0.99, gaze=(0.02 if i == 0 else -0.02, -0.01, 1), white="#bfae9c", iris="#8a5526")
             paint(b, points(b), "orig")
             self.parts.append([b, None, f"eye{i}"])
         # the dark behind the lips, or the parting shows the trees behind the head
@@ -329,17 +336,6 @@ class Player(Hollowed):
         apply(cap, "DECIMATE", ratio=0.1)
         cs = Scalp(cap)
         locks, tone = [], []
-
-        def hit(x, y):
-            return np.array(sc.t.ray_cast(Vector((x, y, 0.3)), Vector((0, 0, -1)))[0])
-
-        for s in (1, -1):
-            for t0, t1, dy, w in ((0, 0.8, 0.0, 0.0043), (0.22, 1.0, 0.0008, 0.0031), (0.0, 0.45, -0.0012, 0.0030)):
-                pp = [hit(s * (0.0125 + 0.0405 * t), 1.5535 + 0.0085 * np.sin(np.pi * min(1, t * 0.72)) - 0.0050 * t * t + dy + (0.0012 if s > 0 else 0)) + np.array([0, 0, 0.0008]) for t in np.linspace(t0, t1, 6)]
-                k = np.linspace(0, 1, 6)
-                prof = np.minimum(1, 0.5 + 2.5 * k) * (1 - 0.8 * k**2)
-                locks.append(lite(pp, np.tile([0, 0, 1.0], (6, 1)), w * prof, 0.0016 * prof))
-                tone.append(2)
 
         def add(r0, fl, L, lift, w, th, **kw):
             locks.append(comb(cs, r0, fl, L, lift, w, th, gap=-0.0012, shape=lite, cling=0.8, **kw))
@@ -512,11 +508,11 @@ class Player(Hollowed):
         T = []
         for side in (1, -1):
             at = lambda x, y, z: self.dress(np.array([[x * side, y, z]]))[0]
-            for i in range(6):
-                t = i / 5
+            for i in range(5):  # only as far up as the trousers leave the boot bare
+                t = 0.14 * i
                 for s in (1, -1):
                     a, e = at(0.220 - s * 0.021, 0.080 + 0.070 * t, 0.10 - 0.045 * t), at(0.220 + s * 0.021, 0.092 + 0.070 * t, 0.095 - 0.045 * t)
-                    T.append(rope([boots.outside(a + (e - a) * u + np.array([0, 0.004, 0.014]) * u * (1 - u) * 4, 0.002) for u in np.linspace(0, 1, 5)], 0.0027, 3))
+                    T.append(rope([boots.outside(a + (e - a) * u + np.array([0, 0.004, 0.014]) * u * (1 - u) * 4, 0.0004) for u in np.linspace(0, 1, 5)], 0.0027, 3))
         l = strip_object("laces-low", T, lambda i: 4, len(ROWS_P))
         q = points(l)  # they move with the shin and foot
         rest = np.where(q[:, :1] > 0, [[0.22, 0.12, 0.07]], [[-0.22, 0.12, 0.07]])
@@ -753,7 +749,7 @@ class Player(Hollowed):
             yield y - 0.172
 
 
-TRIS = dict(hands=2600, skin=4000, eye0=150, eye1=150, mouth=60, cap=300, tee=500, shirt=3400, cuffs=850, collar=700, trousers=2200, boots=1900, bag=1800, roll=500, straps=800)
+TRIS = dict(hands=2600, skin=3500, eye0=150, eye1=150, mouth=60, cap=300, tee=500, shirt=2900, cuffs=750, collar=600, trousers=1950, boots=1500, bag=1500, roll=450, straps=700)
 JOINT = {"hips": "Hips", "belly": "Abdomen", "neck": "Neck", "head": "Head", "clav": "Shoulder", "arm": "UpperArm", "fore": "LowerArm", "hand": "Hand", "thigh": "UpperLeg", "shin": "LowerLeg", "foot": "Foot"}
 
 

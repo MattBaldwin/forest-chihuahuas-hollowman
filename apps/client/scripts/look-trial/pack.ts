@@ -56,6 +56,8 @@ export function writeBody(
   /** Vertices the distant copy leaves out. */
   near: (vertex: number) => boolean,
   eyes: readonly number[][],
+  /** Joints that move without the game's skeleton: the parent of each (-1: none) and where it sits. */
+  rest: readonly number[][] = [],
 ): void {
   const count = out.position.length / 3;
   if (count > 65535) throw new Error('too many vertices for 16-bit indices');
@@ -99,6 +101,7 @@ export function writeBody(
     far: far.length,
     joints: names,
     eyes,
+    rest,
   });
   const head = new TextEncoder().encode(json.padEnd(Math.ceil(json.length / 4) * 4, ' '));
   const buf = new ArrayBuffer(4 + head.length + count * 24 + index.length * 2 + 8);

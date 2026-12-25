@@ -226,19 +226,24 @@ def paint_coat(o, locks):
     q2 = q + n * (cover * (0.0026 * (clump - 0.5) + 0.0011 * (hair - 0.5)))[:, None]
     set_points(o, q2)
     cav, wide = cavity(o, 4), cavity(o, 20)
-    c = fawn(q, n)
+    broad = relax(n, edges(o), 40)  # colour by where the body faces, not by the side of a lock
+    broad /= np.linalg.norm(broad, axis=1)[:, None] + 1e-9
+    c = fawn(q, broad)
     c = blend(c, c * 0.45, np.clip(cover * (0.75 * smooth(0.5, 0.25, hair) + 0.6 * smooth(0.48, 0.3, clump)), 0, 0.85))
     c = blend(c, np.clip(c * 1.6 + 0.02, 0, 1), cover * 0.55 * smooth(0.55, 0.8, hair))
     c = blend(c, c * 0.3, np.clip(cav * 700 + wide * 90, 0, 0.7))
     on, T, U, who, tone, lines = locks
     base = np.stack([rgb("#a9622b"), rgb("#4a2d20"), rgb("#d9bd90")])[tone.astype(int)]
-    base = blend(base, fawn(q, n), 0.8 - 0.35 * smooth(0.1, 0.8, T))  # it grows out of the coat's own colour
+    base = blend(base, fawn(q, broad), 0.95 - 0.15 * smooth(0.1, 0.8, T))  # it grows out of the coat's own colour
     lock = blend(base * 0.8, base * 1.08, smooth(0.0, 0.75, T))
     lock = blend(lock, base * 0.45, 0.7 * smooth(0.46, 0.28, lines))
     lock = blend(lock, np.clip(base * 1.45, 0, 1), 0.5 * smooth(0.55, 0.75, lines) * smooth(0.2, 0.7, T))
-    lock = blend(lock, base * 0.45, 0.55 * smooth(0.75, 1.0, np.abs(U)))
+    lock = blend(lock, base * 0.55, 0.30 * smooth(0.70, 1.0, np.abs(U)))
+    lock = lock * (0.72 + 0.56 * hair)[:, None]  # single hairs run across them all
     lock = lock * (0.88 + 0.24 * noise(who[:, None] * np.array([[3.1, 1.7, 0.9]]), 73))[:, None]
-    c = blend(c, blend(lock, c * 0.3, np.clip(cav * 500 + wide * 40, 0, 0.6)), on * 1.0)
+    # over the shoulders the coat lies flat: painted, not modelled, so that it never reads as leaves
+    flat = smooth(0.075, 0.045, z) * smooth(0.02, 0.035, ax) * (tone == 0) * (z > -0.1)
+    c = blend(c, blend(lock, c * 0.3, np.clip(cav * 500 + wide * 40, 0, 0.6)), on * (1 - 0.92 * flat))
     # bare parts: nose, lids, lips, nails
     c = blend(c, rgb("#120d0c"), smooth(0.2060, 0.2075, z) * (y > 0.2700))
     m = q * V(1, 1, 1)
@@ -284,7 +289,7 @@ def ruff(o, rng):
         for i in range(num):
             a = 2 * np.pi * (i + 0.5 * (row % 2) + rng.uniform(-0.15, 0.15)) / num
             f = np.cos(a)
-            lock(V(0, y, z) + V(np.sin(a), -0.45 * f, f) * 0.045, (np.sin(a) * 0.3, -1.0 if f > -0.3 else -0.5, 0.2 * f - 0.6 * (f < 0)), L, 0.0125, 0.0040, 2 if f > 0.3 else 0 if f > -0.7 else 1)
+            lock(V(0, y, z) + V(np.sin(a), -0.45 * f, f) * 0.045, (np.sin(a) * 0.3, -1.0 if f > -0.3 else -0.5, 0.2 * f - 0.6 * (f < 0)), L, 0.0125, 0.0040 if row == 0 or f > 0.3 else 0.0010, 2 if f > 0.3 else 0 if f > -0.7 else 1)
     for s_ in (1, -1):  # cheeks
         for i, (y, z) in enumerate(((0.268, 0.118), (0.281, 0.112), (0.270, 0.132), (0.284, 0.126))):
             lock(V(s_ * 0.045, y, z), (s_ * 0.3, -0.7, -0.8), 0.022, 0.0068, 0.0030, 0)

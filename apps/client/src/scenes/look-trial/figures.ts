@@ -11,6 +11,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
+import { DEBUG_HANDLES } from '../../debug';
 import { contactBlobMaterial } from '../../engine/contact-shadows';
 import { readBody, showDetail } from './body';
 import guardianColor from './guardian-color.ktx2?url';
@@ -24,13 +25,14 @@ import standingRelief from './hollowed-standing-normal.ktx2?url';
 import standing from './hollowed-standing.bin?url';
 import { groundHeight } from './layout';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
+import { Stride } from './stride';
 
 interface Figure {
   shape: BufferGeometry;
   paint: Paint;
 }
 
-/** Still studies of the trial's creatures (#315, #326): one pose each, no rig. */
+/** The trial's creatures (#315, #326): one pose each. Two of them have joints and can walk. */
 export interface Figures {
   standing: Figure;
   sitting: Figure;
@@ -75,6 +77,16 @@ function touching(shape: BufferGeometry): Vector3[] {
   return spots;
 }
 const MAX_SPOTS = 64;
+const spot = new Object3D();
+const slope = new Vector3();
+
+interface Placed {
+  group: Group;
+  body: Mesh;
+  /** Its patches of shade: from, up to; and how wide the big one is. */
+  spots: [number, number];
+  reach: number;
+}
 
 export class FigureSet {
   readonly root = new Group();
@@ -85,6 +97,8 @@ export class FigureSet {
   private readonly figures: Figures;
   /** Eyes only burn at night: by day the painted ones show. */
   private readonly night: Mesh[] = [];
+  private readonly placed: Partial<Record<keyof Figures, Placed>> = {};
+  private readonly strides: Partial<Record<keyof Figures, Stride>> = {};
   /** The dark under their feet, on the characters' own contact-shadow program. */
   private readonly shade: InstancedMesh;
 
@@ -93,7 +107,7 @@ export class FigureSet {
     this.skins = {
       standing: paintedMaterial(figures.standing.paint),
       sitting: paintedMaterial(figures.sitting.paint),
-      guardian: paintedMaterial(figures.guardian.paint),
+      guardian: paintedMaterial(figures.guardian.paint, {}, 2.4),
     };
     const blob = contactBlobMaterial();
     blob.userData.occluderFade = false;
@@ -109,8 +123,8 @@ export class FigureSet {
     const g = new Group();
     const { shape } = this.figures[kind];
     const body = new Mesh(shape, this.skins[kind]);
-    body.onBeforeRender = (_renderer, _scene, camera) => showDetail(body, shape, camera);
-    body.onBeforeShadow = () => showDetail(body, shape, null);
+    body.onBeforeRender = (_renderer, _scene, camera) => showDetail(body, body.geometry, camera);
+    body.onBeforeShadow = () => showDetail(body, body.geometry, null);
     body.castShadow = body.receiveShadow = true;
     g.add(body);
     const { r, cold } = EYES[kind];
@@ -128,15 +142,46 @@ export class FigureSet {
     const spots = touching(shape).map((p) => p.applyMatrix4(g.matrixWorld));
     const middle = spots.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(spots.length);
     const reach = Math.max(...spots.map((p) => p.distanceTo(middle)));
+    const first = this.shade.count;
     this.darken(middle, reach + 0.08, 0.42);
     for (const p of spots) this.darken(p, SPOT * 1.5, 0.45);
+    this.placed[kind] = { group: g, body, spots: [first, this.shade.count], reach };
+  }
+
+  /**
+   * Walks a figure: where it is, which way it faces, and how many strides it has taken. For looking
+   * at the models in motion (the review's recordings); nothing in the trial calls it while playing.
+   */
+  walk(kind: 'standing' | 'guardian', x: number, z: number, yaw: number, strides: number): void {
+    const { group, body, spots, reach } = this.placed[kind]!;
+    this.strides[kind] ??= new Stride(kind, body, this.figures[kind].shape);
+    this.strides[kind].pose(strides);
+    for (const [i, eye] of group.children.filter((c) => c !== body).entries())
+      eye.position.copy(this.strides[kind].eye(i));
+    group.position.set(x, groundHeight(x, z), z);
+    group.rotation.y = yaw;
+    group.updateMatrixWorld(true);
+    // One soft patch goes along under the body; those under each standing foot are put away.
+    for (let i = spots[0]; i < spots[1]; i++) {
+      spot.position.set(x, groundHeight(x, z) + 0.015, z);
+      const e = reach / 2;
+      slope.set(
+        groundHeight(x - e, z) - groundHeight(x + e, z),
+        2 * e,
+        groundHeight(x, z - e) - groundHeight(x, z + e),
+      );
+      spot.quaternion.setFromUnitVectors(Object3D.DEFAULT_UP, slope.normalize());
+      spot.scale.setScalar(i === spots[0] ? (reach + 0.08) * 2 : 0);
+      spot.updateMatrix();
+      this.shade.setMatrixAt(i, spot.matrix);
+    }
+    this.shade.instanceMatrix.needsUpdate = true;
   }
 
   private darken(at: Vector3, radius: number, strength: number): void {
     const i = this.shade.count;
     if (i >= MAX_SPOTS) return;
     this.shade.count++;
-    const spot = new Object3D();
     spot.position.set(at.x, groundHeight(at.x, at.z) + 0.012, at.z);
     spot.scale.setScalar(radius * 2);
     spot.updateMatrix();
@@ -145,6 +190,13 @@ export class FigureSet {
   }
 
   light(daylight: number): void {
+    // A recording's cue (debug builds only): [x, z, yaw, strides] for each walker.
+    if (DEBUG_HANDLES) {
+      const cue = (window as { __FCH_WALKERS__?: Record<string, [number, number, number, number]> })
+        .__FCH_WALKERS__;
+      if (cue?.standing) this.walk('standing', ...cue.standing);
+      if (cue?.guardian) this.walk('guardian', ...cue.guardian);
+    }
     for (const eye of this.night) eye.visible = daylight < 0.4;
     this.cold.color.copy(COLD).multiplyScalar(3.3 * (1 - daylight));
     this.warm.color.copy(WARM).multiplyScalar(2 * (1 - daylight));

@@ -11,7 +11,14 @@ import {
 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { HOLD_TUNING } from '../../characters/flashlight-hold';
-import { buildGaitClips, RELAXED_STANCE, type StanceSpec } from '../../characters/gait';
+import {
+  buildGaitClips,
+  type GaitName,
+  GAITS,
+  type GaitSpec,
+  RELAXED_STANCE,
+  type StanceSpec,
+} from '../../characters/gait';
 import type { LoadedPlayerRigs } from '../../characters/rig-loader';
 import { PLAYER_RIGS } from '../../characters/rigs';
 import { type Body, readBody, showDetail } from './body';
@@ -37,6 +44,46 @@ const AT_EASE: StanceSpec = {
   fingerCurl: 0.85,
 };
 
+/**
+ * How the trial's body moves above the hips, over the game's own gaits: the chest turns against the
+ * pelvis and the free arm swings from the shoulder. Speed, cadence and foot planting stay the game's.
+ * Only the crouch changes its step: short, low and even, instead of one lunge after another.
+ */
+const BEARING = {
+  walk: { chestYaw: 0.17, sway: 0.024, armSwing: 0.42, elbow: 0.26, elbowSwing: 0.32 },
+  jog: {
+    chestYaw: 0.24,
+    lean: 0.2,
+    armSwing: 0.62,
+    armCarry: -0.06,
+    elbow: 1.3,
+    elbowSwing: 0.3,
+    armCross: 0.05,
+    fingerCurl: 1.2,
+  },
+  run: {
+    chestYaw: 0.3,
+    lean: 0.32,
+    armSwing: 0.74,
+    armCarry: 0.04,
+    elbow: 1.35,
+    elbowSwing: 0.3,
+    armCross: 0.06,
+    fingerCurl: 1.2,
+  },
+  sneak: {
+    cadence: 172,
+    pelvisDrop: 0.27,
+    bob: 0.003,
+    lean: 0.62,
+    plantCentre: 0.02,
+    toeOff: 0.5,
+    swingLift: 0.065,
+    chestYaw: 0.1,
+    armSwing: 0.16,
+  },
+} satisfies Partial<Record<GaitName, Partial<GaitSpec>>>;
+
 /** How the game's hold (`HOLD_TUNING`) carries the flashlight: deep in this hand, square across the palm. */
 const GRIP = {
   gripBack: 0.36,
@@ -53,24 +100,24 @@ const GRIP = {
  */
 const FIST: Record<string, readonly (readonly [number, number, number, number])[]> = {
   Thumb: [
-    [0.288, -0.233, 0.128, 0.92],
-    [0.291, -0.296, 0.014, 0.91],
-    [0.277, -0.399, -0.225, 0.845],
+    [0.32, -0.27, 0.134, 0.898],
+    [0.367, -0.362, 0.066, 0.854],
+    [0.43, -0.549, -0.202, 0.688],
   ],
   Index: [
-    [-0.127, 0.029, 0.491, 0.861],
-    [-0.226, -0.006, 0.87, 0.439],
-    [-0.249, -0.025, 0.959, 0.135],
+    [-0.153, -0.133, 0.499, 0.843],
+    [-0.269, -0.099, 0.876, 0.387],
+    [-0.292, -0.065, 0.952, 0.07],
   ],
   Middle: [
     [-0.171, -0.025, 0.525, 0.834],
     [-0.291, -0.034, 0.895, 0.336],
-    [-0.309, -0.033, 0.95, -0.017],
+    [0.309, 0.033, -0.95, 0.017],
   ],
   Ring: [
     [-0.159, -0.004, 0.536, 0.829],
     [-0.27, -0.025, 0.908, 0.319],
-    [-0.284, -0.033, 0.957, -0.04],
+    [0.284, 0.033, -0.957, 0.04],
   ],
   Pinky: [
     [-0.135, 0.027, 0.52, 0.843],
@@ -201,14 +248,28 @@ export class TrialPlayer {
     source.add(mesh);
     mesh.bind(new FistSkeleton(bones, inverses), new Matrix4());
     const rig = PLAYER_RIGS.FEMININE;
-    const [idle] = buildGaitClips(rigs.FEMININE.source, [], {
+    const bearing = Object.entries(BEARING) as [keyof typeof BEARING, Partial<GaitSpec>][];
+    const gaits = bearing.map(([name, own]): GaitSpec => ({ ...GAITS[name], ...own }));
+    const built = buildGaitClips(rigs.FEMININE.source, gaits, {
       scale: rig.scale,
       ...(rigs.FEMININE.neutral ? { neutral: rigs.FEMININE.neutral } : {}),
       riders: rig.animations?.withHip ?? [],
       armSpread: rig.armSpread ?? 0,
       stances: [AT_EASE],
     });
-    const clips = idle ? { ...rigs.FEMININE.clips, idle } : rigs.FEMININE.clips;
+    const made = (name: string) => {
+      const clip = built.find((c) => c.name === name);
+      if (!clip) throw new Error(`No clip ${name}`);
+      return clip;
+    };
+    const clips = {
+      ...rigs.FEMININE.clips,
+      idle: made(AT_EASE.name),
+      walk: made(GAITS.walk.name),
+      run: made(GAITS.jog.name),
+      sprint: made(GAITS.run.name),
+      crouchWalk: made(GAITS.sneak.name),
+    };
     const dressed = { ...rigs.FEMININE, source: source as Object3D, clips };
     return { ...rigs, FEMININE: dressed };
   }
