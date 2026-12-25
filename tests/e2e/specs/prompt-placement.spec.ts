@@ -88,6 +88,16 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
   );
   expect(buttons.length, 'touch buttons are on screen').toBeGreaterThan(0);
   for (const b of buttons) expect(apart(p, b, 1), `the prompt clears ${b.id}`).toBe(true);
+  // And the stick's ring (round 4 review: a tag for something at the feet sat across it).
+  const stick = await page.getByTestId('touch-stick').boundingBox();
+  expect(stick, 'the stick is on screen').not.toBeNull();
+  const ring = {
+    left: stick!.x,
+    top: stick!.y,
+    right: stick!.x + stick!.width,
+    bottom: stick!.y + stick!.height,
+  };
+  expect(apart(p, ring, 1), 'the prompt clears the stick').toBe(true);
   // On screen.
   expect(p.top).toBeGreaterThanOrEqual(0);
   expect(p.bottom).toBeLessThanOrEqual(viewport.height);

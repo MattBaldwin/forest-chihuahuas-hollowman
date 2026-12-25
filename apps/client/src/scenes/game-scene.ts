@@ -208,7 +208,7 @@ export function createGameScene({
     }
   };
   /**
-   * The touch buttons' boxes, for the prompt to keep clear of (#296). They move only with the
+   * The touch buttons' and the stick's boxes, for the prompt to keep clear of (#296). They move only with the
    * viewport, the touch settings and the weapon in hand, so they are read at most once a second
    * (and on a resize or a swap), not every frame.
    */
@@ -227,10 +227,11 @@ export function createGameScene({
     if (now - buttonBoxesAt < 1000 && size === buttonBoxesSize) return buttonBoxes;
     buttonBoxesAt = now;
     buttonBoxesSize = size;
-    // The buttons on screen, and any hidden one whose spot still takes a press (block).
+    // The buttons on screen, any hidden one whose spot still takes a press (block), and the
+    // stick's drawn ring (round 4 review: a tag for something at the feet sat across it).
     buttonBoxes = Array.from(
       document.querySelectorAll<HTMLElement>(
-        '[data-touch-button][data-visible="true"], [data-touch-button][data-press-hidden="true"]',
+        '[data-touch-button][data-visible="true"], [data-touch-button][data-press-hidden="true"], [data-testid="touch-stick"]',
       ),
       (el) => {
         const r = el.getBoundingClientRect();
