@@ -20,6 +20,8 @@ export interface LeafColors {
 export interface TreeModel {
   wood: BufferGeometry;
   leaves: BufferGeometry;
+  /** What its crown's shadow is cast from. */
+  shade: () => BufferGeometry;
 }
 /** 0 up close, 1 in the middle distance, 2 far off: the same plant from fewer, larger pieces. */
 export type Detail = 0 | 1 | 2;
@@ -345,102 +347,227 @@ export interface ConiferSpec {
   colors: LeafColors;
 }
 
-/** Tiers of drooping boughs, each a folded card, on a straight dark trunk. */
+interface Bough {
+  /** Where it leaves the trunk, which way it goes, how far, and how it hangs. */
+  y: number;
+  a: number;
+  len: number;
+  rise: number;
+  droop: number;
+  /** Height in the crown (0 foot, 1 top). */
+  t: number;
+  /** A number of its own, for everything else about it. */
+  own: number;
+}
+
+/**
+ * A card that turns about its own length to face the camera (`AXIAL` in the shader): from `at`
+ * along `axis`. A card is small, so what turns is a spray and never a whole bough.
+ */
+function spray(
+  b: Builder,
+  at: Vector3,
+  axis: Vector3,
+  len: number,
+  wide: number,
+  color: Color,
+  wind: number,
+  bare = false,
+): void {
+  const [u0, v0] = LEAF_CELL.bough;
+  const flip = Math.sin(at.x * 91 + at.y * 57 + at.z * 73) < 0 ? -1 : 1;
+  const id = (
+    [
+      [0, -1],
+      [1, -1],
+      [1, 1],
+      [0, 1],
+    ] as const
+  ).map(([f, j]) => {
+    const v = b.vertex(
+      at,
+      axis,
+      color,
+      bare ? SOLID.u : u0 + 0.004 + f * 0.488,
+      bare ? SOLID.v : v0 + 0.25 + j * flip * 0.2,
+      wind * (0.4 + 0.6 * f),
+    );
+    b.card[v * 2] = f * len;
+    // Past 50 marks a card of this sort: no other is anywhere near that wide.
+    b.card[v * 2 + 1] = 100 + j * wide * (bare ? 1 - 0.6 * f : 1);
+    return v;
+  }) as [number, number, number, number];
+  b.quad(...id);
+}
+
+/**
+ * A conifer: a bare foot, then boughs at uneven heights and lengths, each a branch out of the trunk
+ * carrying small sprays. Every distance model is made from the same boughs, so the outline holds.
+ */
 export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
   const rng = createRng(s.seed);
   const wood = new Builder();
   const leaves = new Builder();
   const [foot, body] = s.bark.map(c) as [Color, Color];
   const phase = rng.float(0, 6.28);
-  const heights = [-0.4, 0, 0.15, 0.4, 0.8, 1.6, 3, s.height * 0.5, s.height * 0.97];
+  const radius = (y: number) => Math.max(0.02, s.girth * (1 - 0.97 * (Math.max(0, y) / s.height)));
+  const within = c(s.colors.dark).multiplyScalar(0.6);
+  const heights =
+    detail < 2
+      ? [-0.4, 0, 0.15, 0.4, 0.8, 1.6, 3, s.height * 0.5, s.height * 0.97]
+      : [-0.4, 0.3, s.clear + 2, s.height * 0.95];
   tube(
     wood,
     heights.map((y) => ({
       at: V(0, y, 0),
-      radius: Math.max(0.03, s.girth * (1.1 - 1.05 * (Math.max(0, y) / s.height))),
-      color: foot.clone().lerp(body, Math.min(1, Math.max(0, y) / 2)),
+      radius: radius(y),
+      // In the crown the trunk goes as dark as what is round it.
+      color: foot
+        .clone()
+        .lerp(body, Math.min(1, Math.max(0, y) / 2))
+        .lerp(within, 0.85 * Math.min(1, Math.max(0, (y - s.clear) / 2.5))),
     })),
-    [14, 9, 5][detail]!,
+    [12, 7, 4][detail]!,
     (a, k) => {
-      const y = Math.max(0, heights[k]!);
       const root = Math.max(0, Math.cos(a * 5 + phase));
-      return 1 + Math.exp(-y * 3) * (0.25 + 0.9 * root * root);
+      return 1 + Math.exp(-Math.max(0, heights[k]!) * 3) * (0.25 + 0.9 * root * root);
     },
     2,
   );
+
+  const boughs: Bough[] = [];
+  // Fuller on one side, and lopped here and there: no two outlines alike from any side.
+  const heavy = rng.float(0, 6.28);
+  const gap = rng.float(0, 6.28);
+  for (let k = 0; k < s.tiers; k++) {
+    const t0 = k / (s.tiers - 1);
+    const n = Math.round(6.4 - 1.8 * t0);
+    for (let i = 0; i < n; i++) {
+      const t = Math.min(1, Math.max(0, t0 + rng.float(-0.55, 0.55) / s.tiers));
+      const a = phase + k * 1.31 + (i / n) * 6.283 + rng.float(-0.3, 0.3);
+      let len = s.spread * (1 - t) ** 0.78 * rng.float(0.68, 1.12) + 0.28;
+      len *= 1 + 0.16 * Math.cos(a - heavy);
+      if (Math.cos(a - gap) > 0.8 && Math.sin(t * 17 + gap) > 0.45) len *= 0.5;
+      // The lowest are short of light: shorter, thinner and hanging.
+      len *= Math.min(1, 0.62 + t * 4);
+      boughs.push({
+        y: s.clear + (s.height - s.clear) * t ** 0.94 * 0.97,
+        a,
+        len,
+        rise: 0.05 + 0.5 * t + rng.float(-0.08, 0.08),
+        droop: 0.52 - 0.3 * t + rng.float(-0.1, 0.14),
+        t,
+        own: rng.next(),
+      });
+    }
+  }
   const tint = ramp(s.colors);
   const color = new Color();
-  const [u0, v0] = LEAF_CELL.bough;
-  for (let k = 0; k < s.tiers; k++) {
-    const t = k / (s.tiers - 1);
-    const y = s.clear + (s.height - s.clear) * (t ** 0.92 * 0.985);
-    const reach = s.spread * (1 - t) ** 0.82 * rng.float(0.86, 1.1) + 0.3;
-    const n = detail < 2 ? Math.max(5, Math.round(11 - 5 * t)) : 5;
-    for (let i = 0; i < n; i++) {
-      const a = phase + k * 1.31 + (i / n) * 6.283 + rng.float(-0.16, 0.16);
-      const len = reach * rng.float(0.86, 1.14);
-      const out = V(Math.cos(a), 0, Math.sin(a));
-      const side = V(-Math.sin(a), 0, Math.cos(a));
-      const wide = Math.min(len * 0.36, 1.05) * rng.float(0.9, 1.1) * (detail < 2 ? 1 : 1.5);
-      const droop = 0.2 + 0.42 * (1 - t) + rng.float(-0.06, 0.06);
-      const base = leaves.count;
-      const steps = [4, 3, 2][detail]!;
-      for (let q = 0; q < steps; q++) {
-        const f = q / (steps - 1);
-        const mid = V(0, y + len * (0.16 * f - droop * f * f), 0).addScaledVector(out, len * f);
-        for (const j of [-1, 0, 1]) {
-          const p = mid.clone().addScaledVector(side, j * wide);
-          p.y -= Math.abs(j) * wide * 0.42;
-          const normal = out
-            .clone()
-            .multiplyScalar(0.62)
-            .addScaledVector(side, j * 0.5);
-          normal.y = 0.72;
-          normal.normalize();
-          tint(0.05 + 0.62 * f + 0.2 * t + (j ? 0 : 0.12) + rng.float(-0.05, 0.05), color);
-          leaves.vertex(
-            p,
-            normal,
-            color,
-            u0 + 0.004 + 0.492 * f,
-            v0 + 0.25 + j * 0.244,
-            0.25 + 0.75 * f,
-          );
-        }
+  const dead = foot.clone().lerp(body, 0.3).multiplyScalar(0.6);
+  const out = V();
+  const side = V();
+  const axis = V();
+  const at = V();
+  boughs.forEach((q, i) => {
+    out.set(Math.cos(q.a), 0, Math.sin(q.a));
+    side.set(-out.z, 0, out.x);
+    const point = (f: number, into: Vector3) =>
+      into
+        .copy(out)
+        .multiplyScalar(radius(q.y) * 0.6 + q.len * f)
+        .setY(q.y + q.len * (q.rise * f - q.droop * f * f));
+    const slope = (f: number) => q.rise - 2 * q.droop * f;
+    const hue = (f: number, more = 0) =>
+      tint(0.1 + 0.42 * f + 0.22 * q.t + 0.16 * (q.own - 0.5) + more, color);
+    if (detail === 2) {
+      // One spray to a bough, and low down every fifth left to its neighbours.
+      if (i % 5 === 4 && q.t < 0.5) return;
+      axis.copy(out).setY(slope(0.45)).normalize();
+      spray(leaves, point(0, at), axis, q.len * 1.12, q.len * 0.26 + 0.12, hue(0.6), 0.4);
+      return;
+    }
+    if (detail === 0) {
+      axis.copy(out).setY(slope(0.35)).normalize();
+      spray(leaves, point(0, at), axis, q.len * 0.66, 0.012 + q.len * 0.0045, dead, 0.1, true);
+    }
+    // Sprays either side and one at the tip, longest in the middle of the bough.
+    const pairs = detail === 0 ? (q.len > 1.5 ? 4 : q.len > 0.8 ? 3 : 2) : q.len > 1.2 ? 2 : 1;
+    for (let k = 0; k < pairs; k++)
+      for (const j of [-1, 1]) {
+        const own = Math.sin(q.own * 97 + k * 31 + j * 13);
+        const f = (k + 0.55 + 0.16 * j + 0.12 * own) / (pairs + 0.55);
+        // Some are missing low down, where the branch shows.
+        if (q.t < 0.12 && own > 0.45) continue;
+        const turn = j * (0.78 + 0.2 * own) * (1 - 0.3 * f);
+        axis
+          .copy(out)
+          .multiplyScalar(Math.cos(turn))
+          .addScaledVector(side, Math.sin(turn))
+          .setY(slope(f) - 0.16 + 0.12 * own)
+          .normalize();
+        const long = (0.3 + q.len * (detail ? 0.34 : 0.25)) * (1.15 - 0.45 * f) * (1 + 0.16 * own);
+        spray(
+          leaves,
+          point(f * 0.9, at),
+          axis,
+          long,
+          long * 0.34,
+          hue(f, 0.05 * own),
+          0.4 + 0.4 * f,
+        );
       }
-      for (let q = 0; q < steps - 1; q++)
-        for (const j of [0, 1]) {
-          const o = base + q * 3 + j;
-          leaves.quad(o, o + 1, o + 4, o + 3);
-        }
-    }
+    axis.copy(out).setY(slope(0.8)).normalize();
+    const from = detail ? 0.28 : 0.56;
+    spray(
+      leaves,
+      point(from, at),
+      axis,
+      q.len * (1.04 - from) + 0.12,
+      (q.len * (1.04 - from) + 0.12) * 0.3,
+      hue(0.95),
+      0.8,
+    );
+  });
+  // The leader.
+  spray(
+    leaves,
+    at.set(0, s.height * 0.93, 0),
+    axis.set(0.05, 1, 0).normalize(),
+    s.height * 0.1,
+    0.3,
+    tint(0.7, color),
+    0.6,
+  );
+  return { wood: wood.geometry(), leaves: leaves.geometry(), shade: () => skirts(boughs, s) };
+}
+
+/** What a conifer's shadow is cast from: a few ragged skirts as wide as its boughs. */
+function skirts(boughs: readonly Bough[], s: ConiferSpec): BufferGeometry {
+  const b = new Builder();
+  const up = V(0, 1, 0);
+  const white = c('#fff');
+  const rows = 5;
+  const sides = 9;
+  for (let k = 0; k < rows; k++) {
+    const [lo, hi] = [k / rows, (k + 1) / rows];
+    const own = boughs.filter((q) => q.t >= lo && q.t <= hi);
+    const y = s.clear + (s.height - s.clear) * lo * 0.97;
+    const top = b.vertex(
+      V(0, y + ((s.height - s.clear) / rows) * 1.5, 0),
+      up,
+      white,
+      SOLID.u,
+      SOLID.v,
+    );
+    const ring = Array.from({ length: sides }, (_, i) => {
+      const a = (i / sides) * 6.283 + k;
+      const near = own.reduce((x, q) => (Math.cos(q.a - a) > Math.cos(x.a - a) ? q : x));
+      const r = near.len * (i % 2 ? 0.95 : 0.7);
+      return b.vertex(V(Math.cos(a) * r, y, Math.sin(a) * r), up, white, SOLID.u, SOLID.v);
+    });
+    ring.forEach((o, i) => b.index.push(top, o, ring[(i + 1) % sides]!));
   }
-  // A dark core so the sky never shows through the middle.
-  const cone = leaves.count;
-  const rings = 6;
-  for (let q = 0; q <= rings; q++) {
-    const t = q / rings;
-    const y = s.clear + 0.3 + (s.height - s.clear) * t * 0.95;
-    for (let i = 0; i <= 8; i++) {
-      const a = (i / 8) * 6.283;
-      const r = (s.spread * (1 - t) ** 0.85 * 0.24 + 0.02) * (q === 0 ? 0.3 : 1);
-      tint(0.16, color);
-      leaves.vertex(
-        V(Math.cos(a) * r, y, Math.sin(a) * r),
-        V(Math.cos(a), 0.4, Math.sin(a)).normalize(),
-        color,
-        SOLID.u,
-        SOLID.v,
-        0,
-      );
-    }
-  }
-  for (let q = 0; q < rings; q++)
-    for (let i = 0; i < 8; i++) {
-      const o = cone + q * 9 + i;
-      leaves.quad(o, o + 1, o + 10, o + 9);
-    }
-  return { wood: wood.geometry(), leaves: leaves.geometry() };
+  return b.geometry();
 }
 
 /**

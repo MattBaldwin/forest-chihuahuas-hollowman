@@ -366,7 +366,7 @@ export class LookTrial {
           detail,
         ),
     );
-    type Grow = (detail: Detail) => TreeModel & { shade?: () => BufferGeometry };
+    type Grow = (detail: Detail) => TreeModel;
     const kinds: { model: Grow; wood: Material; at: Placed[] }[] = [
       ...oaks.map((model) => ({ model, wood, at: [] as Placed[] })),
       ...birches.map((model) => ({ model, wood: pale, at: [] as Placed[] })),
@@ -428,7 +428,7 @@ export class LookTrial {
         models.map((m, i) => ({ geometry: m[part], until: [13, 20, 400][i]! }));
       // A tree is its own cell: each changes model by itself.
       const o = { cell: 1, reach: 20 };
-      const shade = models[0]!.shade?.() ?? models[2]!.leaves;
+      const shade = models[0]!.shade();
       this.scatter(k.wood, levels('wood'), k.at, {
         ...o,
         casters: [{ geometry: models[1]!.wood, material: k.wood }],
