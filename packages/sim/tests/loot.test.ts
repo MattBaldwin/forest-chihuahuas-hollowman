@@ -6,7 +6,7 @@ import {
   loadGameContent,
   type ContentRegistry,
 } from '@fch/content';
-import { INPUT_BUTTON, type Intent, type SimEvent } from '@fch/protocol';
+import { INPUT_BUTTON, INTERACTION_REACH, type Intent, type SimEvent } from '@fch/protocol';
 import { createRng } from '@fch/shared';
 import type { PoiSite } from '@fch/worldgen';
 import { describe, expect, it } from 'vitest';
@@ -186,25 +186,25 @@ describe('containers in the world', () => {
   });
 
   /** A container 1.5 m in front of the first player (who spawns at (2, y, 0) facing −Z). */
-  const box = (id = 0): ContainerSite => ({
+  const box = (id = 0, z = -1.5): ContainerSite => ({
     id,
     container: 'container.test-box',
     poi: 7,
     part: id,
     x: 2,
     y: 0,
-    z: -1.5,
+    z,
     yaw: 0,
     ring: 1,
     rolls: 1,
   });
 
-  function setup(seed = 'loot', despawnSeconds = 2) {
+  function setup(seed = 'loot', despawnSeconds = 2, at = -1.5) {
     const sim = createSim({
       seed,
       mode: 'SINGLE_PLAYER',
       content: CONTENT,
-      containers: [box(0)],
+      containers: [box(0, at)],
       config: { loot: { despawnSeconds } },
     });
     const eid = sim.addPlayer('p1', { displayName: 'P1' });
@@ -277,6 +277,33 @@ describe('containers in the world', () => {
       searched: [0],
       full: true,
     });
+  });
+
+  it('always leaves a find within reach of whoever searched it, even from the edge of reach (#341)', () => {
+    // The container's edge (radius 0.35) at the very edge of reach: its finds, 0.55 to 0.7 m
+    // beside it, would land beyond a pickup's reach (1.6 m from an item's 0.25 m edge).
+    const edge = -(INTERACTION_REACH + 0.35 - 0.01);
+    for (const seed of ['a', 'b', 'c', 'd', 'e', 'f']) {
+      const { sim, act, ticks, items } = setup(seed, 30, edge);
+      expect(act({ type: 'BEGIN_INTERACTION', target: { kind: 'CONTAINER', id: 0 } })).toEqual({
+        ok: true,
+      });
+      ticks(10);
+      const me = sim.getPlayerMotion('p1')!;
+      const spilled = items();
+      expect(spilled.length).toBeGreaterThan(0);
+      const near = spilled.filter((i) => Math.hypot(i.x - me.x, i.z - me.z) <= INTERACTION_REACH);
+      expect(near.length, seed).toBeGreaterThan(0);
+      // And it can be picked up from where they stand.
+      expect(
+        act({ type: 'BEGIN_INTERACTION', target: { kind: 'WORLD_ITEM', id: near[0]!.id } }),
+      ).toEqual({ ok: true });
+      // The others still land beside the container, as before.
+      for (const i of spilled.slice(1)) {
+        const d = Math.hypot(i.x - 2, i.z - edge);
+        expect(d).toBeGreaterThanOrEqual(DEFAULT_LOOT.containerSpill.distance.min - 1e-6);
+      }
+    }
   });
 
   it('holds the same loot in the same world, whenever it is opened', () => {

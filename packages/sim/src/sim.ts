@@ -64,7 +64,7 @@ import { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
 import type { CharacterStats } from './equipment/stats';
 import { EventBus } from './events';
 import { createResourceNodes, type ResourceNodeView } from './gathering/resource-nodes';
-import { createWorldItemPickup } from './gathering/world-items';
+import { WORLD_ITEM_RADIUS, createWorldItemPickup } from './gathering/world-items';
 import { DEFAULT_INTERACTION, type InteractionConfig } from './interaction/config';
 import { createInteractions, type Channel } from './interaction/interaction';
 import type { IntentHandlers, IntentOutcome } from './intents';
@@ -778,6 +778,7 @@ export function createSim(options: SimOptions): Sim {
     groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
     owner: (eid) => c.Player.playerId[eid],
     channelTarget: (eid) => interactions.channelOf(eid)?.target,
+    pickupReach: config.interaction.reach + WORLD_ITEM_RADIUS,
   });
   // Off (#37), it has no sites, so it offers and finds no container; it stays registered because
   // its update also rots drops and drops fighters' loot.
