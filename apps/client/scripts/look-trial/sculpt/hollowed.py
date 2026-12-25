@@ -400,7 +400,7 @@ class Hollowed:
             hole = (z > 0.02) & ((r < 0.92) | up) & (y < 1.40)
             neck = y > 1.392 - 0.30 * np.maximum(0, z - 0.02)
             under = (z < 0.012) | (np.abs(x) > 0.135)  # the jacket has it covered
-            return ~hole & ~neck & ~under & (y > 0.86 + rag(q, 3)) & (along(q) == 0)
+            return ~hole & ~neck & ~under & (y > 0.965 + 0.3 * rag(q, 3)) & (along(q) == 0)
 
         tail = 0.735 if tag == "standing" else 0.905  # sat on, it rides up
 
@@ -571,7 +571,7 @@ class Hollowed:
         if kind in ("shirt", "jacket"):  # the damp that came out of the hole
             r = np.hypot((ox - HOLE[0]) / 0.13, (oy - HOLE[1] + 0.05) / 0.21) + 0.35 * (fbm(og * 25, 54) - 0.5)
             c = blend(c, rgb("#4a3527"), (0.7 if kind == "shirt" else 0.5) * smooth(0.98, 0.90, r) * (oz > 0))
-        if kind == "shirt":  # soaked down to the hem: a clean one shows as white flecks over the belt
+        if kind == "shirt":  # soaked down to the hem
             c = blend(c, rgb("#3f2f24"), 0.9 * smooth(1.02, 0.96, oy))
         if kind == "boot":
             c = blend(c, rgb("#120d0a"), smooth(0.026, 0.022, oy))
@@ -689,8 +689,8 @@ SITTING = {
     "clav.l": dict(turn=turn(z=-12)),
     "clav.r": dict(turn=turn(z=17)),
     "arm.l": dict(aim=(0.75, -1, 0.0), stretch=1.08),
-    "fore.l": dict(aim=(0.12, -1, 0.10), stretch=1.25, twist=20),
-    "hand.l": dict(aim=(0.0, -1, 0.05), size=1.1, stretch=1.05),
+    "fore.l": dict(aim=(-0.04, 0.05, 1), stretch=1.25, twist=60),  # along the arm of the chair
+    "hand.l": dict(aim=(0.0, -0.45, 1), size=1.1, stretch=1.05),
     "arm.r": dict(aim=(-0.42, -1, 0.10), stretch=1.08),
     "fore.r": dict(aim=(0.22, -0.32, 1), stretch=1.25, twist=-60),
     "hand.r": dict(aim=(0.12, -0.30, 1), size=1.1, stretch=1.05),
