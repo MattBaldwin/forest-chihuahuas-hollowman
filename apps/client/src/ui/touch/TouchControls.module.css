@@ -140,6 +140,13 @@
   box-shadow: 0 1px 6px rgb(0 0 0 / 35%);
 }
 
+/* #336: a glyph's box is at least 20 pt, the drawing ~18 pt inside it: the box's empty top and
+   bottom unit tuck into the caption's line, so the caption keeps its room in the disc. */
+.button > svg {
+  flex: none;
+  margin: -1px 0;
+}
+
 .button[data-secondary='true'] > svg {
   opacity: 0.75;
 }

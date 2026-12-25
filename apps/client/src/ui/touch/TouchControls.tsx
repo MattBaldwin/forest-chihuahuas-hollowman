@@ -28,7 +28,7 @@ import { interactionStore, useInteractionState } from '../../state/interaction-s
 import { useNameOnUse } from '../../state/tag-store';
 import styles from './TouchControls.module.css';
 import { useTouchContext } from './touch-context';
-import { TouchGlyph } from './touch-icons';
+import { GLYPH_MIN, TouchGlyph } from './touch-icons';
 
 /**
  * Touch controls (#219, ADR 0050): the floating stick, drag-to-look and the context buttons.
@@ -408,7 +408,7 @@ export function TouchOverlay() {
           >
             <TouchGlyph
               name={icon}
-              size={Math.round(size * (corner ? 0.4 : secondary ? 0.28 : 0.3))}
+              size={Math.max(GLYPH_MIN, Math.round(size * (corner ? 0.4 : secondary ? 0.28 : 0.3)))}
             />
             <span className={styles.caption}>{label}</span>
             {use && promptName && nameOnUse && !channeling && (

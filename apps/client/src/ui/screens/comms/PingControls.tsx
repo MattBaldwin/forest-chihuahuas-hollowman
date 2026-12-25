@@ -4,7 +4,7 @@ import { commsStore, setPicker, useComms } from '../../../comms/comms-store';
 import { pingTypes, placePing } from '../../../comms/ping-bridge';
 import { viewStore } from '../../../state/view-store';
 import { isTyping } from '../inventory/open';
-import { PingGlyph } from './comms-icons';
+import { MapIcon, PingGlyph } from './comms-icons';
 import styles from './comms.module.css';
 import { CommsNotice } from './CommsNotice';
 
@@ -26,7 +26,7 @@ export function PingButton() {
       aria-expanded={picker.mode !== 'CLOSED'}
       data-testid="open-ping"
     >
-      <PingGlyph icon="WAYPOINT" size={20} />
+      <MapIcon />
       <span className={styles.buttonLabel}>Ping</span>
       <kbd className={styles.key}>G</kbd>
     </button>

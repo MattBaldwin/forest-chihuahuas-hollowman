@@ -180,6 +180,11 @@ async function boot(): Promise<void> {
     const { gameStore } = await import('./state/game-store');
     const { commsStore } = await import('./comms/comms-store');
     Object.assign(window, { __FCH__: { app: store, game: gameStore, comms: commsStore } });
+    // The #336 glyphs drawn into a given element, for the check that compares their silhouettes.
+    Object.assign(window, {
+      __FCH_GLYPHS__: async (el: HTMLElement) =>
+        (await import('./ui/touch/glyph-sheet')).mountGlyphSheet(el),
+    });
   }
   if (bench) {
     // Starts the moment the gate is passed: at once if this browser confirmed 18+ before.
