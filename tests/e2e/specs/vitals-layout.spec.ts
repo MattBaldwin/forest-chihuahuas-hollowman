@@ -34,7 +34,8 @@ async function open(browser: Browser, width: number, height: number, insets: Ins
   opened.push(page);
   const cdp = await context.newCDPSession(page);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets });
-  await page.goto('/?spar=1');
+  // A plain game: on the sparring ground the duelist's own blows would replace the staged hit.
+  await page.goto('/');
   await page.evaluate(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
     if (meta) meta.content = `${meta.content}, viewport-fit=cover`;
@@ -68,7 +69,6 @@ async function crowd(page: Page) {
       gameCode: 'HKM234',
       exhausted: true,
       lastXpGain: { seq: 9, source: 'KILL', gained: 25, multiplier: 1, levelsGained: 0, level: 2 },
-      lastHit: { seq: 99, amount: 23, health: null, blocked: false, at: now, source: null },
     });
   });
 }
@@ -98,11 +98,25 @@ for (const [orientation, width, height, insets] of [
     test.setTimeout(150_000);
     const page = await open(browser, width, height, insets);
     await crowd(page);
-    await expect(page.getByTestId('health-lost')).toBeVisible();
     await expect(page.getByTestId('too-tired')).toBeVisible();
     await expect(page.getByTestId('chat-line').first()).toBeVisible();
+    // The "−N" lives 1.6 s: a fresh hit is staged now, and everything is measured the moment it
+    // is drawn (a loaded software renderer can take seconds a frame).
     const found = await page.evaluate(
-      ([ids, TOUCH]) => {
+      async ([ids, TOUCH]) => {
+        const game = (window as unknown as { __FCH__: { game: { setState(p: object): void } } })
+          .__FCH__.game;
+        await new Promise<void>((resolve) => {
+          const ready = () => document.querySelector('[data-testid="health-lost"]') !== null;
+          const seen = new MutationObserver(() => {
+            if (!ready()) return;
+            seen.disconnect();
+            resolve();
+          });
+          seen.observe(document.body, { childList: true, subtree: true });
+          const hit = { amount: 23, health: null, blocked: false, source: null };
+          game.setState({ lastHit: { ...hit, seq: 100, at: performance.now() } });
+        });
         const box = (el: Element) => {
           const r = el.getBoundingClientRect();
           return { x: r.x, y: r.y, w: r.width, h: r.height };
