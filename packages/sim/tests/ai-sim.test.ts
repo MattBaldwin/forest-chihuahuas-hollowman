@@ -377,22 +377,29 @@ describe('enemy AI in the sim (#44)', () => {
   });
 
   it('answers the flashlight only where its drawn beam reaches, and never through a trunk', () => {
-    // Three moths 8 m ahead, facing the player: one behind a trunk, one in the open inside the
-    // beam, one 18° off its axis (outside the 32° beam the client draws, inside a 40° one).
+    // Four moths 8 m ahead, facing the player: one behind a trunk, one in the open inside the
+    // beam, one 16.5° off its axis (past the sideways beam's 16°, inside the 38° beam an upright
+    // phone draws: the sim errs toward the player), and one 23° off it, outside every drawn beam.
     const probe = arena({ night: true });
     const p = probe.me();
     const { sim, run } = arena({ night: true, primitives: [trunk(p.x, p.z - 4)] });
     const hidden = sim.spawnEnemy('enemy.test-moth', { x: p.x, z: p.z - 8 }, Math.PI);
     const open = sim.spawnEnemy('enemy.test-moth', { x: p.x + 1.5, z: p.z - 8 }, Math.PI);
+    const edge = sim.spawnEnemy(
+      'enemy.test-moth',
+      { x: p.x - 8 * Math.tan((16.5 * Math.PI) / 180), z: p.z - 8 },
+      Math.PI,
+    );
     const wide = sim.spawnEnemy(
       'enemy.test-moth',
-      { x: p.x - 8 * Math.tan((18 * Math.PI) / 180), z: p.z - 8 },
+      { x: p.x - 8 * Math.tan((23 * Math.PI) / 180), z: p.z - 8 },
       Math.PI,
     );
     run(1);
     expect(sim.handleIntent('p', { type: 'TOGGLE_FLASHLIGHT', on: true })).toEqual({ ok: true });
     run(2);
     expect(sim.getAi(open)!.state).toBe('STUNNED');
+    expect(sim.getAi(edge)!.state).toBe('STUNNED');
     expect(sim.getAi(hidden)!.state).not.toBe('STUNNED');
     expect(sim.getAi(wide)!.state).not.toBe('STUNNED');
   });
