@@ -11,6 +11,11 @@ import {
  * round its base. It follows the slope (each vertex sits on the ground), and it is depth-tested
  * like the world, so the object hides the part of the ring behind it and it reads as lying round
  * the object, not as a hoop dropped in front of it. One unlit material, no new lighting variant.
+ *
+ * A rim on the object itself was tried too (its solid parts drawn again 7% larger, back faces
+ * only): on thin parts (sticks, reeds, bones) the hull covers the whole part, so it repaints the
+ * object amber instead of outlining it, and a true outline needs a screen-space pass or a new
+ * shader variant, which LOW (38 of 40 programs) can't take. Comparison in the PR.
  */
 export interface TargetMarker {
   readonly mesh: Mesh;
@@ -61,7 +66,7 @@ export function createTargetMarker(
     color,
     vertexColors: true,
     transparent: true,
-    opacity: 0.75,
+    opacity: 0.7,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,

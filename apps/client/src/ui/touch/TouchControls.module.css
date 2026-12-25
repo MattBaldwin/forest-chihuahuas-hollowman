@@ -8,7 +8,7 @@
  */
 .root {
   /* The disc's least opacity, whatever the player's setting (see `.button::before`). */
-  --touch-disc-floor: 0.85;
+  --touch-disc-floor: 0.92;
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -85,7 +85,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  gap: 0;
   border-radius: 50%;
   color: var(--color-moon);
   /* Its own layer, so the disc below sits behind the icon and caption but above the world. */
@@ -108,7 +108,7 @@
   z-index: -1;
   box-sizing: border-box;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 35%, rgb(27 38 51 / 90%), rgb(9 12 16 / 92%));
+  background: radial-gradient(circle at 50% 35%, rgb(27 38 51 / 94%), rgb(9 12 16 / 94%));
   border: 1.5px solid rgb(201 216 230 / 32%);
   box-shadow:
     0 2px 10px rgb(0 0 0 / 45%),
@@ -174,7 +174,7 @@
   font-family: var(--font-chihuahua);
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
   white-space: nowrap;
   text-transform: uppercase;
   line-height: 1;
@@ -207,5 +207,5 @@
 }
 
 .button[data-quiet='true'] > * {
-  opacity: 0.6;
+  opacity: 0.72;
 }

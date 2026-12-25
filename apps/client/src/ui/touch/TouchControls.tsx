@@ -379,7 +379,7 @@ export function TouchOverlay() {
               top: y - size / 2,
             }}
           >
-            <TouchGlyph name={icon} size={Math.round(size * (corner ? 0.4 : 0.34))} />
+            <TouchGlyph name={icon} size={Math.round(size * (corner ? 0.4 : 0.3))} />
             <span className={styles.caption}>{label}</span>
           </div>
         );
