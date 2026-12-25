@@ -95,58 +95,64 @@ function spray(g: Ctx, ox: number, oy: number, s: number, seed: string, len: num
   }
 }
 
-/** A conifer bough along +x: a stem with thick needle sprays either side. */
+/**
+ * One spray of a conifer along +x: a bent stem, side twigs of uneven length with gaps between them,
+ * and needles in clumps on each. Small and ragged, since a tree carries hundreds.
+ */
 function bough(g: Ctx, ox: number, oy: number, s: number) {
   const rng = createRng('look-trial/bough');
   const cy = oy + s / 2;
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < 15; i++) {
-      const t = i / 14;
-      const x = ox + s * (0.03 + 0.78 * t);
-      const len = s * (0.36 * (1 - t) ** 0.75 + 0.1);
-      for (const side of [-1, 1]) {
-        const a = side * (1.02 - 0.42 * t) + rng.float(-0.07, 0.07);
-        const v = (pass ? 0.72 : 0.42) + rng.float(-0.06, 0.08);
-        // Each spray is a tapering tuft with a toothed edge.
-        g.save();
-        g.translate(x, cy);
-        g.rotate(a);
-        const l = len * (pass ? 0.8 : 1);
-        g.fillStyle = grey(v);
-        g.beginPath();
-        g.moveTo(0, 0);
-        const teeth = 6;
-        for (let k = 0; k <= teeth; k++) {
-          const u = k / teeth;
-          const w = l * 0.17 * Math.sin(Math.PI * (0.18 + 0.8 * u)) + 2;
-          g.lineTo(l * (u * 0.86 + 0.1), -w);
-          g.lineTo(l * (u * 0.86 + 0.06), -w * 0.55);
-        }
-        g.lineTo(l, 0);
-        for (let k = teeth; k >= 0; k--) {
-          const u = k / teeth;
-          const w = l * 0.17 * Math.sin(Math.PI * (0.18 + 0.8 * u)) + 2;
-          g.lineTo(l * (u * 0.86 + 0.06), w * 0.55);
-          g.lineTo(l * (u * 0.86 + 0.1), w);
-        }
-        g.closePath();
-        g.fill();
-        g.strokeStyle = grey(v * 1.22);
-        g.lineWidth = 2;
-        g.beginPath();
-        g.moveTo(0, 0);
-        g.lineTo(l * 0.85, 0);
-        g.stroke();
-        g.restore();
-      }
+  const stem = (t: number) => cy + s * 0.035 * Math.sin(t * 3.4);
+  /** One needle: widest near its foot, and drawn out to a point. */
+  const needle = (x: number, y: number, a: number, len: number, tone: number) => {
+    const w = s * 0.0033;
+    const [ux, uy] = [Math.cos(a), Math.sin(a)];
+    g.fillStyle = grey(tone + rng.float(-0.06, 0.1));
+    g.beginPath();
+    g.moveTo(x - uy * w * 0.6, y + ux * w * 0.6);
+    g.lineTo(x + ux * len * 0.4 - uy * w, y + uy * len * 0.4 + ux * w);
+    g.lineTo(x + ux * len, y + uy * len);
+    g.lineTo(x + ux * len * 0.4 + uy * w, y + uy * len * 0.4 - ux * w);
+    g.lineTo(x + uy * w * 0.6, y - ux * w * 0.6);
+    g.fill();
+  };
+  /** Needles set close along both sides of a twig, sweeping forward, more so towards its end. */
+  const twig = (x: number, y: number, a: number, len: number, tone: number) => {
+    const n = Math.max(5, Math.round(len / (s * 0.0095)));
+    const bend = rng.float(-0.25, 0.25);
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const dir = a + bend * t;
+      const px = x + Math.cos(dir) * len * t;
+      const py = y + Math.sin(dir) * len * t;
+      const long = s * (0.037 - 0.009 * t);
+      for (const j of [-1, 1])
+        needle(
+          px,
+          py,
+          dir + j * (0.78 - 0.5 * t) + rng.float(-0.09, 0.09),
+          long * rng.float(0.8, 1.12),
+          tone + 0.2 * t,
+        );
+      if (i % 3 === 0 || i === n) needle(px, py, dir, long * 1.1, tone + 0.1 + 0.2 * t);
     }
-  }
-  leaf(g, ox + s * 0.78, cy, 0, s * 0.18, s * 0.035, 0.85);
+  };
+  for (const [tone, reach] of [
+    [0.4, 1],
+    [0.58, 0.84],
+  ] as const)
+    for (let i = 0; i < 11; i++)
+      for (const side of [-1, 1]) {
+        const t = (i + (side > 0 ? 0.45 : 0) + rng.float(-0.2, 0.2)) / 11;
+        const len = s * (0.3 * (1 - t) ** 0.7 + 0.05) * reach * rng.float(0.62, 1.08);
+        const x = ox + s * (0.05 + 0.74 * Math.max(0, t));
+        twig(x, stem(t), side * rng.float(0.5, 0.82), len, tone + rng.float(-0.06, 0.06));
+      }
+  twig(ox + s * 0.1, stem(0.1), 0.04, s * 0.76, 0.62);
   g.strokeStyle = grey(0.3);
   g.lineWidth = s * 0.012;
   g.beginPath();
-  g.moveTo(ox + s * 0.01, cy);
-  g.lineTo(ox + s * 0.85, cy);
+  for (let i = 0; i <= 10; i++) g.lineTo(ox + s * (0.005 + 0.07 * i), stem(i / 10));
   g.stroke();
 }
 
@@ -404,6 +410,24 @@ export function barkDetail(): Texture {
 }
 
 /** Birch: smooth, pale, with dark sideways scars. */
+/** A conifer's bark: long plates split by crooked cracks, each its own shade. Nothing larger. */
+export function plateDetail(): Texture {
+  const plate = (u: number, v: number): [number, number] => {
+    const wu = u + (value(u, v, 7, 5, 31) - 0.5) * 0.07;
+    const wv = v + (value(u, v, 6, 7, 37) - 0.5) * 0.06;
+    const [near, next, id] = cell(wu, wv, 11, 4, 41);
+    return [step(0, 0.2, next - near), id];
+  };
+  const h: Field = (u, v) => {
+    const [solid] = plate(u, v);
+    return solid * (0.72 + 0.28 * value(u, v, 34, 9, 43));
+  };
+  return detail(512, 2.2, h, (u, v) => {
+    const [solid, id] = plate(u, v);
+    return 0.36 + solid * (0.1 + 0.12 * id + 0.14 * value(u, v, 34, 9, 43));
+  });
+}
+
 export function birchDetail(): Texture {
   const scar = (u: number, v: number) => {
     let m = 0;

@@ -124,6 +124,11 @@ if (process.env.OVERDRAW) await context.addInitScript(OVERDRAW);
 await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
 const page = await context.newPage();
 page.on('pageerror', (e) => console.log('page error:', e.message));
+// A shader that fails to build draws nothing at all: easy to miss in a picture.
+page.on('console', (m) => {
+  if (/shader error|not compiled|not linked/i.test(m.text()))
+    console.log('SHADER ERROR:', m.text().slice(0, 600));
+});
 await page.goto(
   `http://localhost:${process.env.PORT ?? 5373}/?quality=${process.env.QUALITY ?? 'medium'}&dynres=0&${query}`,
 );

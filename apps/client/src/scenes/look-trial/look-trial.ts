@@ -57,7 +57,14 @@ import { type Caster, type Level, Scatter } from './scatter';
 import { type Post, steer } from './steer';
 import { chair, log, type SetPiece, tent, tower } from './set';
 import { createSky } from './sky';
-import { barkDetail, birchDetail, clothDetail, leafAtlas, rockDetail } from './textures';
+import {
+  barkDetail,
+  birchDetail,
+  clothDetail,
+  leafAtlas,
+  rockDetail,
+  plateDetail,
+} from './textures';
 import {
   boot,
   campLeavings,
@@ -72,12 +79,15 @@ import {
 } from './traces';
 import { SCRIPT, setScript, T } from './uniforms';
 
-/** Late-summer leaf colours: warm where the sun lands, blue-green where it doesn't. */
-const OAK: LeafColors = { dark: '#143a3a', mid: '#4c6a3e', light: '#b39a4c' };
-const LIME: LeafColors = { dark: '#2b4f38', mid: '#8b8a3c', light: '#dcb04c' };
-const PINE: LeafColors = { dark: '#0d3534', mid: '#2c5f49', light: '#7f9455' };
-const FERN: LeafColors = { dark: '#1c4a33', mid: '#5b7f3a', light: '#adae52' };
-const BUSH: LeafColors = { dark: '#143f32', mid: '#48713a', light: '#a09f4a' };
+/**
+ * Lush late summer: rich greens, warm where the sun lands and blue-green where it doesn't. A plant
+ * that has turned is the exception (`turned`).
+ */
+const OAK: LeafColors = { dark: '#17443a', mid: '#41733f', light: '#9aac52' };
+const LIME: LeafColors = { dark: '#25583c', mid: '#578546', light: '#a6b85c' };
+const PINE: LeafColors = { dark: '#123f3a', mid: '#2f6a4e', light: '#86a05a' };
+const FERN: LeafColors = { dark: '#1f5236', mid: '#55883e', light: '#a4b854' };
+const BUSH: LeafColors = { dark: '#184a36', mid: '#3f7a3e', light: '#94ac4c' };
 const HOSTA: LeafColors = { dark: '#15443a', mid: '#3c7450', light: '#93b46a' };
 
 interface Placed {
@@ -138,6 +148,19 @@ export class LookTrial {
       mossAmount: 0.55,
       opens: true,
     });
+    const plates = plateDetail();
+    this.textures.push(plates);
+    const pine = trialMaterial({
+      detail: plates,
+      lay: 'uv',
+      scale: 0.62,
+      tone: 0.75,
+      bump: 1.5,
+      moss: '#6f9434',
+      mossAmount: 0.55,
+      opens: true,
+    });
+    this.materials.push(pine);
     const pale = trialMaterial({
       detail: birch,
       lay: 'uv',
@@ -181,7 +204,8 @@ export class LookTrial {
       color: '#c3a795',
     });
     this.materials.push(hearth);
-    this.forest(leaves, wood, pale);
+    for (const m of [wood, pale, pine]) m.alphaToCoverage = quality.msaaSamples > 0;
+    this.forest(leaves, wood, pale, pine);
     // Everything people left is one material: timber, cloth and rope by their colours alone.
     const props = trialMaterial({
       detail: bark,
@@ -309,7 +333,7 @@ export class LookTrial {
     this.plants.add({ material, levels, casters, castWithin, from, matrices, colors, cell, reach });
   }
 
-  private forest(leaves: Material, wood: Material, pale: Material): void {
+  private forest(leaves: Material, wood: Material, pale: Material, pine: Material): void {
     const oakBark = ['#4b3a34', '#8a6a52', '#a98a68'] as const;
     const birchBark = ['#8b7f70', '#efe4cf', '#e6dcc4'] as const;
     const oaks = [0, 1, 2].map(
@@ -350,33 +374,31 @@ export class LookTrial {
           detail,
         ),
     );
-    const pines = [0, 1].map(
-      (i) => (detail: Detail) =>
-        conifer(
-          {
-            seed: `pine${i}`,
-            height: 15 + i * 3.5,
-            girth: 0.36,
-            clear: 1.7 + i * 0.8,
-            spread: 3.3,
-            tiers: 23 + i * 3,
-            bark: ['#33292a', '#6d5145'],
-            colors: PINE,
-          },
-          detail,
-        ),
+    // Full, old and gappy, young: a row of them is never one tree repeated.
+    const pines = (
+      [
+        { height: 15.5, girth: 0.36, clear: 1.7, spread: 3.3, tiers: 24 },
+        { height: 20, girth: 0.46, clear: 3.2, spread: 3.1, tiers: 25, gaps: 0.62 },
+        { height: 8, girth: 0.17, clear: 0.45, spread: 2.05, tiers: 17 },
+      ] as const
+    ).map(
+      (shape, i) => (detail: Detail) =>
+        conifer({ seed: `pine${i}`, ...shape, bark: ['#4c3d38', '#86654f'], colors: PINE }, detail),
     );
-    type Grow = (detail: Detail) => TreeModel & { shade?: () => BufferGeometry };
+    type Grow = (detail: Detail) => TreeModel;
     const kinds: { model: Grow; wood: Material; at: Placed[] }[] = [
       ...oaks.map((model) => ({ model, wood, at: [] as Placed[] })),
       ...birches.map((model) => ({ model, wood: pale, at: [] as Placed[] })),
-      ...pines.map((model) => ({ model, wood, at: [] as Placed[] })),
+      ...pines.map((model) => ({ model, wood: pine, at: [] as Placed[] })),
     ];
     const rng = createRng('look-trial/forest');
     const all: { x: number; z: number; r: number }[] = [];
+    // One broadleaf in fifteen has turned; the rest differ a little, some cooler, some warmer.
+    const turned = (may: boolean) =>
+      may && rng.next() < 1 / 15 ? rng.float(0.8, 1.05) : rng.float(-0.3, 0.16);
     const plant = (kind: number, x: number, z: number, size = 1, yaw = rng.float(0, 6.28)) => {
-      kinds[kind]!.at.push({ x, z, yaw, size, tint: rng.float(-0.16, 0.2) });
-      all.push({ x, z, r: kind > 4 ? 2.6 : kind > 2 ? 2 : 3.4 });
+      kinds[kind]!.at.push({ x, z, yaw, size, tint: turned(kind < 5) });
+      all.push({ x, z, r: kind > 6 ? 1.7 : kind > 4 ? 2.6 : kind > 2 ? 2 : 3.4 });
     };
     // The trees that make the picture, by hand: a gateway, pale trunks for rhythm, dark flanks.
     plant(1, -5.4, -9.5, 1.05, 0.4);
@@ -403,11 +425,11 @@ export class LookTrial {
       const far = Math.hypot(x, z + 10) > 45;
       const kind =
         dark > 0.25 || rough(x, z, 24) > 0.12
-          ? rng.int(5, 6)
+          ? rng.int(5, 7)
           : rng.next() < 0.3
             ? rng.int(3, 4)
             : rng.int(0, 2);
-      const r = kind > 4 ? 2.6 : kind > 2 ? 2 : 3.6;
+      const r = kind > 6 ? 1.7 : kind > 4 ? 2.6 : kind > 2 ? 2 : 3.6;
       if (trailDistance(x, z) < 3.4 + r * 0.55) continue;
       if (
         clearing(x, z, { ...CAMP, r: CAMP.r + 3 }, 1) > 0 ||
@@ -428,7 +450,7 @@ export class LookTrial {
         models.map((m, i) => ({ geometry: m[part], until: [13, 20, 400][i]! }));
       // A tree is its own cell: each changes model by itself.
       const o = { cell: 1, reach: 20 };
-      const shade = models[0]!.shade?.() ?? models[2]!.leaves;
+      const shade = models[0]!.shade();
       this.scatter(k.wood, levels('wood'), k.at, {
         ...o,
         casters: [{ geometry: models[1]!.wood, material: k.wood }],
@@ -463,7 +485,7 @@ export class LookTrial {
       sink: -1.75,
     });
     kinds.forEach((k, i) => {
-      const r = i < 3 ? 0.55 : i < 5 ? 0.2 : 0.42;
+      const r = i < 3 ? 0.55 : i < 5 || i > 6 ? 0.2 : 0.42;
       for (const t of k.at) this.posts.push({ x: t.x, z: t.z, r: r * t.size });
     });
     // The whole foot of the tower: among its beams the camera sees nothing else.
@@ -525,7 +547,8 @@ export class LookTrial {
     const tied: Placed[][] = [[], [], []];
     const rng = createRng('look-trial/tied');
     for (const t of this.trunks) {
-      if (trailDistance(t.x, t.z) > 26) continue;
+      // Young trees are too short to hang anything from.
+      if (t.r < 2 || trailDistance(t.x, t.z) > 26) continue;
       const boughs = t.r === 2.6;
       const turn = rng.float(0, 6.283);
       for (let side = 0; side < (boughs ? 3 : 1); side++) {
@@ -621,7 +644,7 @@ export class LookTrial {
           z,
           yaw: rng.float(0, 6.28),
           size: rng.float(size[0], size[1]),
-          tint: rng.float(-0.12, 0.3),
+          tint: rng.float(-0.25, 0.14),
         };
         out.push(p);
         const key = `${cell(x)},${cell(z)}`;
@@ -697,7 +720,7 @@ export class LookTrial {
           radius: 0.17,
           segments,
           root: '#294a30',
-          tip: i === 1 ? '#c9b65a' : '#9aa348',
+          tip: i === 1 ? '#b4bd5a' : '#8fab48',
         }),
         until,
       })),
@@ -716,7 +739,7 @@ export class LookTrial {
         radius: 0.26,
         segments,
         root: '#294a30',
-        tip: '#a0a44c',
+        tip: '#94aa4c',
       });
     this.scatter(
       leaves,
@@ -776,6 +799,8 @@ export class LookTrial {
       );
       return (1 - open) * smooth(3.1, 4.4, d) * drift(x, z, 6, 220) * 0.7 * beside(x, z, 1.3);
     });
+    // One shrub in fifteen has turned.
+    for (const p of bushes) if (rng.next() < 1 / 15) p.tint = rng.float(0.8, 1.05);
     split(bushes, 2).forEach((at, i) => {
       const bush = (d: Detail) =>
         shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
@@ -845,7 +870,7 @@ export class LookTrial {
       sink: 0.1,
       casters: [{ geometry: stone('hearth', 6, 0.86, '#a29b98', 0.82, 2), material: hearth }],
     });
-    // Pebbles kicked to the trail's edges, and the first leaves down, thickest beside the way.
+    // Pebbles kicked to the trail's edges, and a few leaves down, thickest beside the way.
     const grit = grow(
       5200,
       near,
@@ -861,8 +886,8 @@ export class LookTrial {
       grit,
       { sink: 0.15 },
     );
-    const AUTUMN = ['#c9802f', '#d9a63c', '#a9542a', '#8f6a33', '#c8b04a'];
-    const down = grow(6200, [-12, 14, -30, 16], 0.34, [0.85, 1.25], (x, z, d) => {
+    const FALLEN = ['#8f9a42', '#a8a04a', '#7b6a3a', '#6f7f3c', '#b98a3c'];
+    const down = grow(1100, [-12, 14, -30, 16], 0.34, [0.85, 1.25], (x, z, d) => {
       const trunk = Math.exp(-((nearTrunk(x, z) / 3.4) ** 2));
       const fire = smooth(1.2, 2.6, Math.hypot(x, z));
       return (
@@ -874,7 +899,7 @@ export class LookTrial {
     split(down, 2).forEach((at, i) =>
       this.scatter(
         leaves,
-        this.levels((d) => fallen(`fallen${i}`, 7 + i * 4, 0.36, AUTUMN, d), [7, 26]),
+        this.levels((d) => fallen(`fallen${i}`, 7 + i * 4, 0.36, FALLEN, d), [7, 26]),
         at,
         { tilt: 1 },
       ),
@@ -943,7 +968,7 @@ export class LookTrial {
     f.intensity = BEAM.intensity * (0.55 - 0.5 * d);
     f.upright.intensity = BEAM.upright * (0.55 - 0.5 * d);
     const g = look.post.grade;
-    g.saturation = 1 - 0.09 * d;
+    g.saturation = 1 - 0.14 * d;
     g.contrast = 1.05 + 0.03 * d;
     g.shadowTint = { r: -0.004 * d, g: 0.004, b: 0.012 };
     g.highlightTint = { r: 1.02, g: 1, b: 0.97 };

@@ -20,7 +20,7 @@ All in `apps/client/src/scenes/look-trial/`.
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
 | Surface shader        | Patches on three's Lambert and Standard materials, so shadows, the light pool and the flashlight still work. Adds leaf translucency, detail texture, moss, haze by distance, dark places, and colour loss by moonlight                                                                                                                                              | `material.ts`                   |
 | Broadleaf trees       | 9–11 rounded masses, two smaller ones on each to break the outline, a solid dark core, then leaf clusters that take the mass's normal. **The vertex shader turns every cluster to the camera** (`aCard`), so none is seen edge-on, and folds away those behind the mass. Crowns take only 55% of the shadow cast on them, or leaves shade each other in black blots | `plants.ts`                     |
-| Conifers              | 23–26 tiers of narrow folded boughs and a thin core. A wide core showed as a black hexagon                                                                                                                                                                                                                                                                          | `plants.ts`                     |
+| Conifers              | Three shapes (full, old with gaps, young). A list of boughs at uneven heights and lengths; each is a tapering branch out of the trunk with small sprays, two triangles each, that turn about their own length to face the camera. All three distance models use the same boughs, so the outline holds. Short growth crosses the trunk, so it is never a bare pole   | `plants.ts`                     |
 | Dappled shade         | The crowns' shadow material cuts noise gaps that line up along the light through the whole crown, so sun and moon land in pools. **This did more for the picture than any other single step**                                                                                                                                                                       | `dappledDepth` in `material.ts` |
 | Shadow edges          | three turns its shadow samples by per-pixel noise, which showed as a grid of dots on ground and cloth. `SMOOTH_SHADOWS` replaces it with a fixed 5 × 5 tent from nine samples (three used five)                                                                                                                                                                     | `material.ts`                   |
 | What is wrong here    | Broad trunks near the trail have a chest-high hollow turned to whoever comes from the camp; four pale chairs in a perfect row face the dark; the tower window is empty by day and lit at night. The hollows are placed by rule, so a generated forest can use the same rule                                                                                         | `hollow` in `plants.ts`         |
@@ -30,7 +30,7 @@ All in `apps/client/src/scenes/look-trial/`.
 | Textures              | Painted at load on canvases or from noise; nothing is downloaded                                                                                                                                                                                                                                                                                                    | `textures.ts`                   |
 | Light on people       | Sky light on the upper edges plus a camera-side fill (warm by day, cool at night), because the player's back faces the camera and the sun is ahead                                                                                                                                                                                                                  | `EDGE` in `material.ts`         |
 | Light at night        | The flashlight falls off so steeply that near grass burned out before a figure showed. `LtDirect` compresses anything above a level, by kind of surface. The beam aims 7 m ahead of the player and 0.4 m up (`aimBeam`), or upright it hits the ground at the threat's feet                                                                                         | `material.ts`, `look-trial.ts`  |
-| Leaves near you       | A conifer's boughs draw in to the trunk on the camera's side, whole, and vanish once in. Cutting them by height left floating green strips                                                                                                                                                                                                                          | `material.ts`                   |
+| Leaves near you       | A conifer's sprays fold away one by one from 3.3 m to 1.7 m. A whole tree melts when the camera is 3.7 m to 2.1 m from its trunk: by multisample coverage, so there is no dot pattern; Low has no samples and uses the noise of `OccluderFade`                                                                                                                      | `material.ts`                   |
 | Firelight             | 2550 K, intensity 14 at night and 4 by day. Moon shadows are at 62%, or they show as rust-red stains by the fire                                                                                                                                                                                                                                                    | `tune` in `look-trial.ts`       |
 
 ## What makes it uneasy
@@ -49,6 +49,8 @@ They are made like the player (see below) and drawn by `figures.ts`. None has a 
 `traces.ts`, placed by rule, seeded, with no hand placement except the chopping block and boot at the camp. One material for all of it.
 
 - **Eight traces**: lantern post, washing (one shirt with its chest worn through), stick effigy with an empty ring for a chest, cabin corner, tarp shelter, torn pack, a lone chair facing a tree, a scratched-out sign. `leaveTraces` keeps them 7.6 m apart, off the trail, clear of trees, and picks the kind whose nearest twin is farthest away. Dark places get only the effigy, chair and lantern. Undergrowth keeps clear of them.
+- **Season**: lush late summer (owner's choice, `bible.md`): varied greens, moss and grass underfoot. One broadleaf or shrub in fifteen has turned yellow, and a few leaves are down.
+- **Shade by day** is a cool, readable green with light thrown up from the ground. Black is kept for hollows and doorways.
 - **Things hung from boughs**: twig figures over the trail, and stick figures or red rags in the woods, more of them the further you stray. Nothing hangs within 2.6 m of the camera. This is what gives dense conifers a subject: nothing larger fits between them.
 - **A watcher** at the edge of every dark place: a tall black shape with two pale eyes, not drawn within 13 m.
 - **Lanterns** light the three nearest at night from the surface shader (`ltLamps`), with no shadows and no extra lights in the pool.
@@ -119,13 +121,13 @@ Medium, at the start of the game, with the full light pool a phone uses (`&stats
 
 |                                       | Stage 1                      | Now       | Budget |
 | ------------------------------------- | ---------------------------- | --------- | ------ |
-| Triangles, portrait                   | 6.18 M (one shadow light)    | 601 k     | 800 k  |
-| Triangles, landscape                  | 6.18 M (one shadow light)    | 777 k     | 800 k  |
-| Draws, portrait / landscape           | 115 / 118 (one shadow light) | 211 / 222 | 600    |
-| Shader programs, portrait / landscape | not measured                 | 44 / 46   | 60     |
-| GPU memory                            | not measured                 | 155 MB    | 256 MB |
+| Triangles, portrait                   | 6.18 M (one shadow light)    | 485 k     | 800 k  |
+| Triangles, landscape                  | 6.18 M (one shadow light)    | 629 k     | 800 k  |
+| Draws, portrait / landscape           | 115 / 118 (one shadow light) | 227 / 233 | 600    |
+| Shader programs, portrait / landscape | not measured                 | 45 / 47   | 60     |
+| GPU memory                            | not measured                 | 156 MB    | 256 MB |
 
-On Low, without shadows: 285 k triangles in portrait and **409 k in landscape, over the 300 k budget**; 89 and 98 draws; 33 and 35 programs (cap 40); 53 MB of 128 MB. All of these are read from the overlay by day, in software Chromium at a pixel ratio of 1.5.
+On Low, without shadows: 229 k triangles in portrait and **323 k in landscape, over the 300 k budget**; 93 and 101 draws; 33 and 35 programs (cap 40); 55 MB of 128 MB. All of these are read from the overlay by day, in software Chromium at a pixel ratio of 1.5.
 
 The figures' share, from their files (not measured in game):
 
@@ -145,7 +147,7 @@ How it got there, all in `scatter.ts` and `plants.ts`:
 - Plants are kept in small cells. Each frame the camera moves, only cells in view are drawn, with one of up to three models by distance. Each tree is its own cell.
 - The solid balls inside the crowns were two thirds of every tree, hidden behind leaves. They are now 20 or 80 triangles instead of 180. Far crowns use fewer, larger leaf cards.
 - Pebbles 2–6 cm wide had 1,280 triangles each. They have at most 180 now.
-- Shadows come from stand-ins: a crown's masses without cards, the far model of a conifer, coarse trunks, and simple ferns only near the camera. The stand-ins have no instances except while a shadow map is drawn. The gap pattern in `dappledDepth` still makes the pools of light.
+- Shadows come from stand-ins: a crown's masses without cards, five ragged skirts for a conifer (a level hem drew a level line across the trunk), coarse trunks, and simple ferns only near the camera. The stand-ins have no instances except while a shadow map is drawn. The gap pattern in `dappledDepth` still makes the pools of light.
 - The flashlight draws a shadow map of its own, so it only gets casters within 14 m. A capture without `&stats=1` or `WARM=1` misses this cost.
 
 Models change at once as you walk towards them. That pop has not been looked at in motion.
@@ -167,7 +169,7 @@ Done since stage 1: the triangle budget, the grown-up player, the dot grid, the 
 1. **Frame rate on a real phone.**
 2. **Motion:** models switching with distance and leaf clusters turning as the camera moves, at a real frame rate.
 3. **Real collision** in the simulation, in place of `steer.ts`. The Hollowed and the guardian need skeletons and clips.
-4. Some places off the trail still have no subject, and a trunk whose boughs have drawn in can look cut off where they start again. The creature's shadow in the beam is short.
+4. The camera can end up inside a chair or other left-behind thing. Some places off the trail still have no subject. The creature's shadow in the beam is short.
 5. Grass still ends in a hard edge at the trail. Shadows on Low.
 
 It must work for a generated forest, so no fixing the look by placing things by hand. The 16 framing trees in `forest()` are hand-placed today.

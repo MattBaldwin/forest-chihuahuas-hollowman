@@ -85,7 +85,7 @@ export function createGround(): { mesh: Mesh; textures: Texture[] } {
       drag[k] = dragOffset(x, z);
       const patch = rough(x, z, 5.5);
       const litter =
-        0.32 +
+        0.08 +
         0.42 * rough(x + 40, z, 3.4) +
         0.4 * smooth(2.4, 6, d) * smooth(-0.2, 0.7, patch) -
         camp * 0.25;
@@ -130,11 +130,11 @@ export function createGround(): { mesh: Mesh; textures: Texture[] } {
       ltTurf: { value: textures[2]! },
       ltEarthA: u('#e9bd80'),
       ltEarthB: u('#a0744a'),
-      ltLeafA: u('#c98a45'),
-      ltLeafB: u('#5b3a22'),
-      ltGreenA: u('#69743c'),
-      ltGreenB: u('#2b4a2b'),
-      ltGreenC: u('#837d42'),
+      ltLeafA: u('#8c8148'),
+      ltLeafB: u('#46452a'),
+      ltGreenA: u('#6c8a3e'),
+      ltGreenB: u('#2c5230'),
+      ltGreenC: u('#7d9048'),
     },
   };
   const mesh = new Mesh(g, trialMaterial({ detail: textures[0]! }, extra));
