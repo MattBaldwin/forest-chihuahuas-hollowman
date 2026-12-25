@@ -1,0 +1,722 @@
+import { createRng, type Rng } from '@fch/shared';
+import { type BufferGeometry, Color, IcosahedronGeometry, Vector3 } from 'three';
+import { Builder, frame, tube, type TubeStop } from './builder';
+import { LEAF_CELL, type LeafCell } from './textures';
+
+/**
+ * The trial's plants (#315), grown in code. A crown is a handful of rounded masses; leaf cards
+ * cover each mass and take their normals from it, so a tree shades as big soft shapes and only its
+ * edge is leafy.
+ */
+const c = (hex: string) => new Color(hex);
+const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
+
+export interface LeafColors {
+  /** Shaded inside and underside, body, and sunlit top. */
+  dark: string;
+  mid: string;
+  light: string;
+}
+export interface TreeModel {
+  wood: BufferGeometry;
+  leaves: BufferGeometry;
+}
+
+function ramp(k: LeafColors): (t: number, out: Color) => Color {
+  const [a, b, d] = [c(k.dark), c(k.mid), c(k.light)];
+  return (t, out) =>
+    t < 0.5 ? out.copy(a).lerp(b, Math.max(0, t) * 2) : out.copy(b).lerp(d, Math.min(1, t) * 2 - 1);
+}
+
+/** A spot inside a leaf of the atlas, for solid shapes that share the leaves' material. */
+const SOLID = { u: 0.25, v: 0.75 } as const;
+
+interface Puff {
+  at: Vector3;
+  r: number;
+  /** Vertical squash. */
+  flat: number;
+}
+
+function card(
+  b: Builder,
+  at: Vector3,
+  face: Vector3,
+  roll: number,
+  size: number,
+  normal: Vector3,
+  color: Color,
+  cell: LeafCell,
+  wind: number,
+): void {
+  const [x, y] = frame(face, V(), V());
+  const cos = Math.cos(roll) * size * 0.5;
+  const sin = Math.sin(roll) * size * 0.5;
+  const [u0, v0] = LEAF_CELL[cell];
+  const id = (
+    [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ] as const
+  ).map(([i, j]) => {
+    const p = at
+      .clone()
+      .addScaledVector(x, i * cos - j * sin)
+      .addScaledVector(y, i * sin + j * cos)
+      // Slightly cupped towards the mass, so a card seen edge-on still has some depth.
+      .addScaledVector(face, -size * 0.12);
+    return b.vertex(
+      p,
+      normal,
+      color,
+      u0 + 0.004 + (i + 1) * 0.246,
+      v0 + 0.004 + (j + 1) * 0.246,
+      wind,
+    );
+  });
+  const mid = b.vertex(
+    at.clone().addScaledVector(face, size * 0.1),
+    normal,
+    color,
+    u0 + 0.25,
+    v0 + 0.25,
+    wind,
+  );
+  for (let i = 0; i < 4; i++) b.index.push(id[i]!, id[(i + 1) % 4]!, mid);
+}
+
+function crown(
+  b: Builder,
+  rng: Rng,
+  puffs: readonly Puff[],
+  colors: LeafColors,
+  o: { cell: LeafCell; size: number; density: number; wind: number; core?: number },
+): void {
+  const tint = ramp(colors);
+  let lo = Infinity;
+  let hi = -Infinity;
+  const mid = V();
+  for (const p of puffs) {
+    lo = Math.min(lo, p.at.y - p.r * p.flat);
+    hi = Math.max(hi, p.at.y + p.r * p.flat);
+    mid.addScaledVector(p.at, 1 / puffs.length);
+  }
+  const color = new Color();
+  const dir = V();
+  const at = V();
+  const n = V();
+  const face = V();
+  const ball = new IcosahedronGeometry(1, 2);
+  for (const p of puffs) {
+    // The dark heart of each mass: nothing shows through but the leaves in front of it.
+    const pos = ball.attributes.position!;
+    const base = b.count;
+    const k = o.core ?? 0.74;
+    for (let i = 0; i < pos.count; i++) {
+      dir.fromBufferAttribute(pos, i);
+      const lump = 1 + 0.12 * Math.sin(dir.x * 5 + p.at.x) * Math.sin(dir.y * 6 + p.at.y);
+      at.set(dir.x, dir.y * p.flat, dir.z)
+        .multiplyScalar(p.r * k * lump)
+        .add(p.at);
+      tint(0.1 + 0.3 * (dir.y * 0.5 + 0.5), color).multiplyScalar(0.85);
+      b.vertex(at, dir, color, SOLID.u, SOLID.v, o.wind * 0.5);
+    }
+    for (let i = 0; i < pos.count; i++) b.index.push(base + i);
+    const count = Math.round(p.r * p.r * o.density);
+    for (let i = 0; i < count; i++) {
+      const y = 1 - (2 * (i + 0.5)) / count;
+      const a = i * 2.39996 + p.at.x;
+      const s = Math.sqrt(1 - y * y);
+      dir.set(Math.cos(a) * s, y, Math.sin(a) * s);
+      const out = rng.float(0.82, 1.08);
+      at.set(dir.x, dir.y * p.flat, dir.z)
+        .multiplyScalar(p.r * out)
+        .add(p.at);
+      // Skip what sits well inside a neighbour; shade what is close to one.
+      let near = 9;
+      for (const q of puffs)
+        if (q !== p)
+          near = Math.min(
+            near,
+            Math.hypot(at.x - q.at.x, (at.y - q.at.y) / q.flat, at.z - q.at.z) / q.r,
+          );
+      if (near < 0.72) continue;
+      const nook = Math.min(1, Math.max(0, (near - 0.72) / 0.5));
+      const h = (at.y - lo) / (hi - lo);
+      const t = 0.06 + 0.42 * h + 0.36 * (dir.y * 0.5 + 0.5) + rng.float(-0.09, 0.09);
+      tint(t * (0.45 + 0.55 * nook), color);
+      n.copy(dir).multiplyScalar(0.85).addScaledVector(face.subVectors(at, mid).normalize(), 0.45);
+      n.y += 0.18;
+      n.normalize();
+      face
+        .copy(dir)
+        .add(V(rng.float(-0.55, 0.55), rng.float(-0.45, 0.45), rng.float(-0.55, 0.55)))
+        .normalize();
+      card(
+        b,
+        at,
+        face,
+        rng.float(0, 6.28),
+        o.size * rng.float(0.82, 1.2),
+        n,
+        color,
+        o.cell,
+        o.wind,
+      );
+    }
+  }
+  ball.dispose();
+}
+
+export interface BroadleafSpec {
+  seed: string;
+  height: number;
+  /** Trunk radius at the breast, and how high the lowest masses hang. */
+  girth: number;
+  clear: number;
+  /** Crown half-width. */
+  spread: number;
+  puffs: number;
+  lean?: number;
+  bark: readonly [foot: string, body: string, top: string];
+  colors: LeafColors;
+  cell?: LeafCell;
+  cardSize?: number;
+  flare?: number;
+}
+
+/** A trunk on flared roots, dividing into limbs that each carry a mass of leaves. */
+export function broadleaf(s: BroadleafSpec): TreeModel {
+  const rng = createRng(s.seed);
+  const wood = new Builder();
+  const leaves = new Builder();
+  const [foot, body, top] = s.bark.map(c) as [Color, Color, Color];
+  const bend = V(rng.float(-0.5, 0.5) + (s.lean ?? 0), 0, rng.float(-0.4, 0.4));
+  const flare = s.flare ?? 1;
+  const roots = 5 + rng.int(0, 1);
+  const phase = rng.float(0, 6.28);
+  const centre = (y: number) => {
+    const t = y / s.height;
+    return V(
+      bend.x * t * t * s.height * 0.22 + Math.sin(t * 5 + phase) * s.girth * 0.5 * t,
+      y,
+      bend.z * t * t * s.height * 0.22,
+    );
+  };
+  const fork = s.clear + (s.height - s.clear) * 0.3;
+  const stops: TubeStop[] = [];
+  const heights = [-0.4, 0, 0.12, 0.28, 0.5, 0.85, 1.4, 2.2, 3.2];
+  for (let y = 4.4; y < fork; y += 1.3) heights.push(y);
+  heights.push(fork);
+  for (const y of heights.filter((h) => h <= fork)) {
+    const t = Math.max(0, y) / s.height;
+    stops.push({
+      at: centre(y),
+      radius: s.girth * (1.12 - 0.72 * t),
+      color: foot
+        .clone()
+        .lerp(body, Math.min(1, Math.max(0, y) / 1.6))
+        .lerp(top, Math.min(1, t * 1.3)),
+    });
+  }
+  const swell = (y: number) => Math.exp(-Math.max(0, y) * 2.3) * flare;
+  tube(
+    wood,
+    stops,
+    20,
+    (a, k) => {
+      const y = heights[k]!;
+      const root = Math.max(0, Math.cos(a * roots + phase + Math.sin(a * 2 + phase) * 0.7));
+      return 1 + swell(y) * (0.32 + 1.25 * root * root) + 0.045 * Math.sin(a * 7 + phase + y * 0.8);
+    },
+    3,
+  );
+  // The masses: one crowning the tree, the rest spiralling round it, larger low down.
+  const puffs: Puff[] = [];
+  const crownHeight = s.height - s.clear;
+  for (let i = 0; i < s.puffs; i++) {
+    const t = i / (s.puffs - 1);
+    const a = i * 2.39996 + phase;
+    const out = s.spread * Math.sin(Math.PI * (0.16 + 0.8 * t)) * rng.float(0.56, 0.86);
+    const y = s.clear + crownHeight * (0.16 + 0.7 * t) + rng.float(-0.4, 0.4);
+    const p = centre(y);
+    p.x += Math.cos(a) * out;
+    p.z += Math.sin(a) * out;
+    puffs.push({
+      at: p,
+      r: s.spread * rng.float(0.36, 0.56) * (1.12 - 0.32 * t),
+      flat: rng.float(0.66, 0.84),
+    });
+  }
+  // Small masses riding on the big ones break up their round outlines.
+  for (const p of puffs.slice()) {
+    for (let i = 0; i < 2; i++) {
+      const a = rng.float(0, 6.28);
+      const up = rng.float(-0.15, 0.75);
+      const k = Math.sqrt(1 - up * up);
+      const at = p.at
+        .clone()
+        .add(V(Math.cos(a) * k * p.r * 0.95, up * p.r * p.flat, Math.sin(a) * k * p.r * 0.95));
+      puffs.push({ at, r: p.r * rng.float(0.34, 0.52), flat: 0.85 });
+    }
+  }
+  const main = puffs.slice(0, s.puffs);
+  for (const p of main) {
+    const from = centre(Math.min(fork, Math.max(s.clear * 0.75, p.at.y - p.r * 1.25)));
+    const to = p.at.clone();
+    const mid = from.clone().lerp(to, 0.5);
+    mid.y -= from.distanceTo(to) * 0.1;
+    const r0 = s.girth * 0.42;
+    const limb = [0, 0.33, 0.66, 1].map((t) => ({
+      at: from
+        .clone()
+        .multiplyScalar((1 - t) ** 2)
+        .addScaledVector(mid, 2 * t * (1 - t))
+        .addScaledVector(to, t * t),
+      radius: r0 * (1 - 0.75 * t),
+      color: top,
+      wind: 0.2 * t,
+    }));
+    tube(wood, limb, 7, undefined, 1);
+  }
+  crown(leaves, rng, puffs, s.colors, {
+    cell: s.cell ?? 'broad',
+    size: s.cardSize ?? 1.25,
+    density: s.cell === 'small' ? 24 : 15,
+    wind: 1,
+    core: s.cell === 'small' ? 0.58 : 0.7,
+  });
+  return { wood: wood.geometry(), leaves: leaves.geometry() };
+}
+
+export interface ConiferSpec {
+  seed: string;
+  height: number;
+  girth: number;
+  clear: number;
+  spread: number;
+  tiers: number;
+  bark: readonly [string, string];
+  colors: LeafColors;
+}
+
+/** Tiers of drooping boughs, each a folded card, on a straight dark trunk. */
+export function conifer(s: ConiferSpec): TreeModel {
+  const rng = createRng(s.seed);
+  const wood = new Builder();
+  const leaves = new Builder();
+  const [foot, body] = s.bark.map(c) as [Color, Color];
+  const phase = rng.float(0, 6.28);
+  const heights = [-0.4, 0, 0.15, 0.4, 0.8, 1.6, 3, s.height * 0.5, s.height * 0.97];
+  tube(
+    wood,
+    heights.map((y) => ({
+      at: V(0, y, 0),
+      radius: Math.max(0.03, s.girth * (1.1 - 1.05 * (Math.max(0, y) / s.height))),
+      color: foot.clone().lerp(body, Math.min(1, Math.max(0, y) / 2)),
+    })),
+    14,
+    (a, k) => {
+      const y = Math.max(0, heights[k]!);
+      const root = Math.max(0, Math.cos(a * 5 + phase));
+      return 1 + Math.exp(-y * 3) * (0.25 + 0.9 * root * root);
+    },
+    2,
+  );
+  const tint = ramp(s.colors);
+  const color = new Color();
+  const [u0, v0] = LEAF_CELL.bough;
+  for (let k = 0; k < s.tiers; k++) {
+    const t = k / (s.tiers - 1);
+    const y = s.clear + (s.height - s.clear) * (t ** 0.92 * 0.985);
+    const reach = s.spread * (1 - t) ** 0.82 * rng.float(0.86, 1.1) + 0.3;
+    const n = Math.max(5, Math.round(11 - 5 * t));
+    for (let i = 0; i < n; i++) {
+      const a = phase + k * 1.31 + (i / n) * 6.283 + rng.float(-0.16, 0.16);
+      const len = reach * rng.float(0.86, 1.14);
+      const out = V(Math.cos(a), 0, Math.sin(a));
+      const side = V(-Math.sin(a), 0, Math.cos(a));
+      const wide = Math.min(len * 0.36, 1.05) * rng.float(0.9, 1.1);
+      const droop = 0.2 + 0.42 * (1 - t) + rng.float(-0.06, 0.06);
+      const base = leaves.count;
+      const steps = 4;
+      for (let q = 0; q < steps; q++) {
+        const f = q / (steps - 1);
+        const mid = V(0, y + len * (0.16 * f - droop * f * f), 0).addScaledVector(out, len * f);
+        for (const j of [-1, 0, 1]) {
+          const p = mid.clone().addScaledVector(side, j * wide);
+          p.y -= Math.abs(j) * wide * 0.42;
+          const normal = out
+            .clone()
+            .multiplyScalar(0.62)
+            .addScaledVector(side, j * 0.5);
+          normal.y = 0.72;
+          normal.normalize();
+          tint(0.05 + 0.62 * f + 0.2 * t + (j ? 0 : 0.12) + rng.float(-0.05, 0.05), color);
+          leaves.vertex(
+            p,
+            normal,
+            color,
+            u0 + 0.004 + 0.492 * f,
+            v0 + 0.25 + j * 0.244,
+            0.25 + 0.75 * f,
+          );
+        }
+      }
+      for (let q = 0; q < steps - 1; q++)
+        for (const j of [0, 1]) {
+          const o = base + q * 3 + j;
+          leaves.quad(o, o + 1, o + 4, o + 3);
+        }
+    }
+  }
+  // A dark core so the sky never shows through the middle.
+  const cone = leaves.count;
+  const rings = 6;
+  for (let q = 0; q <= rings; q++) {
+    const t = q / rings;
+    const y = s.clear + 0.3 + (s.height - s.clear) * t * 0.95;
+    for (let i = 0; i <= 8; i++) {
+      const a = (i / 8) * 6.283;
+      const r = (s.spread * (1 - t) ** 0.85 * 0.24 + 0.02) * (q === 0 ? 0.3 : 1);
+      tint(0.16, color);
+      leaves.vertex(
+        V(Math.cos(a) * r, y, Math.sin(a) * r),
+        V(Math.cos(a), 0.4, Math.sin(a)).normalize(),
+        color,
+        SOLID.u,
+        SOLID.v,
+        0,
+      );
+    }
+  }
+  for (let q = 0; q < rings; q++)
+    for (let i = 0; i < 8; i++) {
+      const o = cone + q * 9 + i;
+      leaves.quad(o, o + 1, o + 10, o + 9);
+    }
+  return { wood: wood.geometry(), leaves: leaves.geometry() };
+}
+
+/** A shrub: low rounded masses to the ground. */
+export function shrub(
+  seed: string,
+  size: number,
+  colors: LeafColors,
+  cell: LeafCell,
+): BufferGeometry {
+  const rng = createRng(seed);
+  const b = new Builder();
+  const puffs: Puff[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = i * 2.2 + rng.float(-0.3, 0.3);
+    const r = size * rng.float(0.42, 0.6);
+    puffs.push({
+      at: V(
+        Math.cos(a) * size * 0.45 * (i ? 1 : 0),
+        r * rng.float(0.55, 0.95) + (i ? 0 : size * 0.25),
+        Math.sin(a) * size * 0.45 * (i ? 1 : 0),
+      ),
+      r,
+      flat: 0.86,
+    });
+  }
+  crown(b, rng, puffs, colors, {
+    cell,
+    size: size * 0.62,
+    density: 34 / (size * size),
+    wind: 0.5,
+    core: 0.7,
+  });
+  return b.geometry();
+}
+
+/** A fern: fronds arching out of one crown, the young ones upright in the middle. */
+export function fern(seed: string, reach: number, colors: LeafColors): BufferGeometry {
+  const rng = createRng(seed);
+  const b = new Builder();
+  const tint = ramp(colors);
+  const color = new Color();
+  const [u0, v0] = LEAF_CELL.frond;
+  const count = 11;
+  for (let i = 0; i < count; i++) {
+    const a = i * 2.39996 + rng.float(-0.2, 0.2);
+    const rise = i < 4 ? rng.float(1.7, 2.1) : rng.float(1.05, 1.5);
+    const len = reach * rng.float(0.8, 1.12) * (i < 4 ? 0.8 : 1);
+    const out = V(Math.cos(a), 0, Math.sin(a));
+    const side = V(-Math.sin(a), 0, Math.cos(a));
+    const base = b.count;
+    const steps = 5;
+    for (let k = 0; k < steps; k++) {
+      const t = k / (steps - 1);
+      const mid = V(0, len * (rise * t - 0.82 * rise * t * t), 0).addScaledVector(
+        out,
+        len * t * (0.95 - 0.22 * rise * (1 - t)),
+      );
+      for (const j of [-1, 0, 1]) {
+        const p = mid.clone().addScaledVector(side, j * len * 0.27);
+        p.y -= Math.abs(j) * len * 0.07;
+        const n = V(0, 1, 0)
+          .addScaledVector(out, 0.45)
+          .addScaledVector(side, j * 0.35)
+          .normalize();
+        tint(0.1 + 0.8 * t + rng.float(-0.06, 0.06), color);
+        b.vertex(p, n, color, u0 + 0.004 + 0.492 * t, v0 + 0.25 + j * 0.244, 0.6 * t);
+      }
+    }
+    for (let k = 0; k < steps - 1; k++)
+      for (const j of [0, 1]) {
+        const o = base + k * 3 + j;
+        b.quad(o, o + 1, o + 4, o + 3);
+      }
+  }
+  return b.geometry();
+}
+
+/** Curved, tapering blades from one tuft. */
+export function grass(
+  seed: string,
+  o: {
+    blades: number;
+    height: number;
+    width: number;
+    radius: number;
+    segments: number;
+    root: string;
+    tip: string;
+  },
+): BufferGeometry {
+  const rng = createRng(seed);
+  const b = new Builder();
+  const root = c(o.root);
+  const tip = c(o.tip);
+  const color = new Color();
+  for (let i = 0; i < o.blades; i++) {
+    const a = rng.float(0, 6.283);
+    const r = Math.sqrt(rng.float(0, 1)) * o.radius;
+    const from = V(Math.cos(a) * r, -0.03, Math.sin(a) * r);
+    const lean = a + rng.float(-0.9, 0.9);
+    const out = V(Math.cos(lean), 0, Math.sin(lean));
+    const face = rng.float(0, 6.283);
+    const side = V(Math.cos(face), 0, Math.sin(face));
+    const h = o.height * rng.float(0.6, 1.15) * (1 - 0.35 * (r / o.radius));
+    const bow = rng.float(0.18, 0.75) * h;
+    const shade = rng.float(0.86, 1.14);
+    const base = b.count;
+    for (let k = 0; k <= o.segments; k++) {
+      const t = k / o.segments;
+      const w = o.width * (1 - t ** 1.6) * (0.7 + 0.6 * Math.min(1, t * 3));
+      const p = from.clone().addScaledVector(out, bow * t * t);
+      p.y += h * (t - 0.18 * t * t);
+      const n = V(0, 1, 0).addScaledVector(out, 0.35).normalize();
+      color
+        .copy(root)
+        .lerp(tip, t ** 1.2)
+        .multiplyScalar(shade);
+      if (k === o.segments) b.vertex(p, n, color, SOLID.u, SOLID.v, 0.55 * t);
+      else
+        for (const j of [-1, 1])
+          b.vertex(
+            p.clone().addScaledVector(side, (j * w) / 2),
+            n,
+            color,
+            SOLID.u,
+            SOLID.v,
+            0.55 * t,
+          );
+    }
+    for (let k = 0; k < o.segments - 1; k++) {
+      const q = base + k * 2;
+      b.quad(q, q + 1, q + 3, q + 2);
+    }
+    const q = base + (o.segments - 1) * 2;
+    b.index.push(q, q + 1, q + 2);
+  }
+  return b.geometry();
+}
+
+/** A low rosette of broad, folded leaves with a pale rib. */
+export function rosette(seed: string, size: number, colors: LeafColors): BufferGeometry {
+  const rng = createRng(seed);
+  const b = new Builder();
+  const tint = ramp(colors);
+  const color = new Color();
+  for (let i = 0; i < 12; i++) {
+    const a = i * 2.39996;
+    const young = 1 - i / 12;
+    const len = size * (0.65 + 0.5 * (i / 12)) * rng.float(0.88, 1.12);
+    const out = V(Math.cos(a), 0, Math.sin(a));
+    const side = V(-Math.sin(a), 0, Math.cos(a));
+    const rise = 0.35 + 0.65 * young;
+    const base = b.count;
+    for (let k = 0; k <= 5; k++) {
+      const t = k / 5;
+      const mid = V(0, 0.03 + len * (rise * t - (0.35 + 0.5 * rise) * t * t), 0).addScaledVector(
+        out,
+        len * t,
+      );
+      const w = len * 0.3 * Math.sin(Math.PI * Math.min(1, 0.1 + 0.9 * t)) ** 0.75;
+      for (const j of [-1, 0, 1]) {
+        const p = mid.clone().addScaledVector(side, j * w);
+        p.y += Math.abs(j) * w * 0.32;
+        const n = V(0, 1, 0)
+          .addScaledVector(side, -j * 0.55)
+          .addScaledVector(out, 0.3)
+          .normalize();
+        tint(0.12 + 0.5 * t + (j ? 0 : 0.28) + rng.float(-0.03, 0.03), color);
+        b.vertex(p, n, color, SOLID.u, SOLID.v, 0.25 * t);
+      }
+    }
+    for (let k = 0; k < 5; k++)
+      for (const j of [0, 1]) {
+        const o = base + k * 3 + j;
+        b.quad(o, o + 1, o + 4, o + 3);
+      }
+  }
+  return b.geometry();
+}
+
+/** A tall flower spike (late-summer foxglove): bells on one stem over a few leaves. */
+export function spike(
+  seed: string,
+  height: number,
+  bell: string,
+  leaf: LeafColors,
+): BufferGeometry {
+  const rng = createRng(seed);
+  const b = new Builder();
+  const green = c(leaf.mid);
+  tube(
+    b,
+    [0, 0.35, 0.7, 1].map((t) => ({
+      at: V(0.06 * t * t, height * t, 0),
+      radius: 0.011 * (1.2 - t),
+      color: green,
+      wind: 0.6 * t,
+    })),
+    5,
+  );
+  for (let i = 0; i < b.uv.length; i += 2) [b.uv[i], b.uv[i + 1]] = [SOLID.u, SOLID.v];
+  const tone = c(bell);
+  const pale = tone.clone().lerp(c('#ffffff'), 0.35);
+  for (let i = 0; i < 20; i++) {
+    const t = 0.42 + 0.56 * (i / 20);
+    const a = i * 2.39996;
+    const r = 0.075 * (1.25 - t) + 0.018;
+    const from = V(0.06 * t * t, height * t, 0);
+    const out = V(Math.cos(a), -0.55, Math.sin(a)).normalize();
+    const color = tone.clone().lerp(pale, rng.float(0, 0.6));
+    const stops = [0, 0.5, 1].map((k) => ({
+      at: from.clone().addScaledVector(out, r * 1.5 * k),
+      radius: r * (0.18 + 0.36 * k),
+      color,
+      wind: 0.5,
+    }));
+    const first = b.count;
+    tube(b, stops, 6);
+    for (let k = first; k < b.count; k++) [b.uv[k * 2], b.uv[k * 2 + 1]] = [SOLID.u, SOLID.v];
+  }
+  return b.geometry();
+}
+
+/** A stone: a ball cut by planes, the cuts softened, sitting on a flat base. */
+export function stone(
+  seed: string,
+  cuts: number,
+  squash: number,
+  tint: string,
+  least = 0.52,
+): BufferGeometry {
+  const rng = createRng(seed);
+  const b = new Builder();
+  const ball = new IcosahedronGeometry(1, 7);
+  const planes = Array.from({ length: cuts }, () => ({
+    n: V(rng.float(-1, 1), rng.float(-0.5, 1), rng.float(-1, 1)).normalize(),
+    d: rng.float(least, 0.9),
+  }));
+  const pos = ball.attributes.position!;
+  const seen = new Map<string, number>();
+  const p = V();
+  const base = c(tint);
+  const color = new Color();
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i).normalize();
+    const key = `${p.x.toFixed(4)},${p.y.toFixed(4)},${p.z.toFixed(4)}`;
+    let id = seen.get(key);
+    if (id === undefined) {
+      for (const q of planes) {
+        const over = p.dot(q.n) - q.d;
+        // Rounded where a cut meets the ball.
+        if (over > -0.05) p.addScaledVector(q.n, -Math.max(0, over + 0.012 * Math.exp(-over * 30)));
+      }
+      p.y *= squash;
+      color.copy(base).multiplyScalar(0.55 + 0.6 * Math.min(1, Math.max(0, p.y / squash + 0.55)));
+      id = b.vertex(p, V(0, 1, 0), color, p.x, p.z);
+      seen.set(key, id);
+    }
+    b.index.push(id);
+  }
+  b.smoothNormals();
+  ball.dispose();
+  return b.geometry();
+}
+
+/** A few fallen leaves, curled and lying about: one patch to scatter. */
+export function fallen(
+  seed: string,
+  count: number,
+  radius: number,
+  colors: readonly string[],
+): BufferGeometry {
+  const rng = createRng(seed);
+  const b = new Builder();
+  const tones = colors.map(c);
+  for (let i = 0; i < count; i++) {
+    const a = rng.float(0, 6.283);
+    const r = Math.sqrt(rng.float(0, 1)) * radius;
+    const at = V(Math.cos(a) * r, 0.012, Math.sin(a) * r);
+    const yaw = rng.float(0, 6.283);
+    const along = V(Math.cos(yaw), rng.float(-0.12, 0.3), Math.sin(yaw)).normalize();
+    const side = V(-Math.sin(yaw), rng.float(-0.25, 0.25), Math.cos(yaw)).normalize();
+    const len = rng.float(0.075, 0.13);
+    const wide = len * rng.float(0.26, 0.36);
+    const color = tones[rng.int(0, tones.length - 1)]!.clone().multiplyScalar(
+      rng.float(0.75, 1.15),
+    );
+    const n = V(0, 1, 0).addScaledVector(along, -0.2).normalize();
+    const curl = rng.float(0.2, 0.9);
+    const spot = (t: number, w: number) => {
+      const p = at
+        .clone()
+        .addScaledVector(along, len * (t - 0.5))
+        .addScaledVector(side, w * wide);
+      p.y += 0.12 * curl * (t - 0.5) ** 2 + 0.012 * Math.abs(w);
+      return p;
+    };
+    const steps = [0, 0.12, 0.3, 0.5, 0.7, 0.87, 1];
+    const rows = steps.map((t) => {
+      const w = Math.sin(Math.PI * t ** 0.8) ** 0.8;
+      return [-1, 0, 1].map((k) =>
+        b.vertex(
+          spot(t, k * w),
+          n
+            .clone()
+            .addScaledVector(side, -k * 0.35)
+            .normalize(),
+          k ? color : color.clone().multiplyScalar(0.8),
+          SOLID.u,
+          SOLID.v,
+          0,
+        ),
+      );
+    });
+    for (let k = 1; k < rows.length; k++)
+      for (const q of [0, 1]) {
+        const [u, v] = [rows[k - 1]!, rows[k]!];
+        b.index.push(u[q]!, u[q + 1]!, v[q + 1]!, u[q]!, v[q + 1]!, v[q]!);
+      }
+  }
+  return b.geometry();
+}

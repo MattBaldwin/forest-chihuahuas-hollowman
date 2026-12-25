@@ -100,6 +100,8 @@ import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
+import { lookTrial } from './look-trial/flag';
+import type { LookTrial } from './look-trial/look-trial';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
@@ -165,6 +167,8 @@ export function createGameScene({
   /** The follow camera's own collision world (#277): no tree trunks. Built while loading. */
   let cameraWorld: CameraWorld | null = null;
   let vegetation: VegetationView | null = null;
+  /** The stylized look trial (#315, `?look=trial` in review builds): replaces the world as drawn. */
+  let trial: LookTrial | null = null;
   let canopyShade: CanopyShade | null = null;
   let shafts: SunShafts | null = null;
   let forestMapsHeld = false;
@@ -313,7 +317,8 @@ export function createGameScene({
   let shadows: ContactShadows | null = null;
   const footprint: Footprint = { x: 0, z: 0, ground: 0, radius: 0, height: 0 };
   // The drawn terrain under a point, so drawn feet meet it (#198). NaN before the world loads.
-  const groundAt = (x: number, z: number): number => (world ? world.surfaceAt(x, z) : Number.NaN);
+  const groundAt = (x: number, z: number): number =>
+    trial ? trial.heightAt(x, z) : world ? world.surfaceAt(x, z) : Number.NaN;
 
   function syncViews({ added, removed }: MirrorChanges) {
     gathering?.sync({ added, removed });
@@ -640,6 +645,33 @@ export function createGameScene({
         if (DEBUG_HANDLES) checkHoldCue();
       });
       atmosphere.applyTo(scene);
+      // Spelled out so an ordinary build drops the branch, and with it the trial's code and files.
+      if (
+        (import.meta.env.DEV ||
+          import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
+          import.meta.env.VITE_TEST_KIT === 'on') &&
+        lookTrial(location.search)
+      ) {
+        const { LookTrial } = await import('./look-trial/look-trial');
+        const { ToneMappingMode } = await import('postprocessing');
+        trial = new LookTrial(quality.drawDistance, await LookTrial.loadPlayer());
+        scene.add(trial.root);
+        const drawn = trial;
+        rigs = trial.player.dress(loadedRigs);
+        views.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
+        campfire.root.position.y = drawn.heightAt(0, 0);
+        campfire.root.traverse((o) => {
+          const m = (o as Mesh).material as Material | undefined;
+          if (m?.name === 'campfire-stone') o.visible = false; // the trial lays its own ring
+        });
+        crate.scene.position.y = drawn.heightAt(crate.scene.position.x, crate.scene.position.z);
+        atmosphere.tune = trial.tune;
+        atmosphere.post.toneMapping = ToneMappingMode.ACES_FILMIC;
+        atmosphere.sky.mesh.visible = false;
+        for (const o of [terrain.root, vegetation.root, lantern.scene, ...gathering.roots])
+          o.removeFromParent();
+        shafts?.mesh.removeFromParent();
+      }
       syncViews({ added: [...session.mirror.ids()], removed: [] });
 
       // Size the camera and the post targets before the warm-up (`onResize` applies the current
@@ -663,7 +695,7 @@ export function createGameScene({
       vegetation.update(viewWedge(), true);
       // Only the ring the camera starts in (with `core`, above) must be loaded before the first
       // frame; the other rings in view are built now and their bundles download after it.
-      await scenery.ready(camera.camera.position);
+      if (!trial) await scenery.ready(camera.camera.position);
       atmosphere.update(0, start ?? ORIGIN, camera.camera.position);
       await step();
 
@@ -981,8 +1013,8 @@ export function createGameScene({
       }
       world?.update(eye);
       vegetation?.sway(dt, atmosphere?.look.sky.daylight);
-      vegetation?.update(viewWedge());
-      scenery?.update(eye);
+      if (!trial) vegetation?.update(viewWedge());
+      if (!trial) scenery?.update(eye);
       gathering?.update(eye, local, input.state.look.yaw);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
@@ -1009,6 +1041,7 @@ export function createGameScene({
           atmosphere.catchUp((tick * TICK_MS - phaseClock.startedAtMs) / 1000);
         }
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
+        trial?.light(atmosphere.moon.key, atmosphere.moon.sky, atmosphere.look.sky.daylight, dt);
         shafts?.update(atmosphere.look, camera.camera.position);
         // `?debug=gl&nopost` skips the post stack to bisect a broken frame (#191).
         if (glDebugFlags().nopost) renderer.render(scene, camera.camera);
@@ -1088,6 +1121,9 @@ export function createGameScene({
       vegetation = null;
       shafts?.dispose();
       shafts = null;
+      trial?.dispose();
+      trial = null;
+      views.lift = null;
       canopyShade?.texture.dispose();
       canopyShade = null;
       if (forestMapsHeld) releaseForestMaps(assets);

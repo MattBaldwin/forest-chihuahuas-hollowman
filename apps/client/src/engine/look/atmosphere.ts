@@ -52,6 +52,8 @@ export class Atmosphere {
    * audio system (#75) crossfades its phase beds in step with the light. Read-only for callers.
    */
   readonly ambience: PhaseAmbience = { DAY: 0, DUSK: 0, NIGHT: 1, DAWN: 0 };
+  /** Last word on the look each frame, for a scene that brings its own (the look trial, #315). */
+  tune: ((look: LookSettings) => void) | null = null;
   private readonly base: LookSettings;
   private readonly air: ZoneAir;
   private readonly ringRadius: (x: number, z: number) => number;
@@ -141,6 +143,7 @@ export class Atmosphere {
     phaseAmbience(this.phaseFrom, this.phaseTo, this.phaseT, this.ambience);
     const air = this.air.at(this.ringRadius(focus.x, focus.z), this.airNow);
     const look = resolveLook(this.base, air, phase, this.look);
+    this.tune?.(look);
 
     this.sky.update(look, dt, cameraPosition);
     this.moon.update(look, this.sky.moonCover);

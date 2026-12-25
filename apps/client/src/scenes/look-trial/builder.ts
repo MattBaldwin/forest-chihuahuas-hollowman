@@ -1,0 +1,192 @@
+import type { Color } from 'three';
+import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
+
+/** Collects vertices for one mesh of the trial: position, normal, colour, uv and wind weight. */
+export class Builder {
+  readonly position: number[] = [];
+  readonly normal: number[] = [];
+  readonly color: number[] = [];
+  readonly uv: number[] = [];
+  readonly wind: number[] = [];
+  readonly index: number[] = [];
+
+  get count(): number {
+    return this.position.length / 3;
+  }
+
+  vertex(p: Vector3, n: Vector3, c: Color, u: number, v: number, wind = 0): number {
+    this.position.push(p.x, p.y, p.z);
+    this.normal.push(n.x, n.y, n.z);
+    this.color.push(c.r, c.g, c.b);
+    this.uv.push(u, v);
+    this.wind.push(wind);
+    return this.count - 1;
+  }
+
+  quad(a: number, b: number, c: number, d: number): void {
+    this.index.push(a, b, c, a, c, d);
+  }
+
+  /** Smooth normals from the faces, for shapes that have no formula for theirs. */
+  smoothNormals(from = 0): void {
+    const g = this.geometry();
+    g.computeVertexNormals();
+    const n = g.attributes.normal!.array;
+    for (let i = from * 3; i < n.length; i++) this.normal[i] = n[i]!;
+    g.dispose();
+  }
+
+  geometry(): BufferGeometry {
+    const g = new BufferGeometry();
+    const f = (a: number[], size: number) => new BufferAttribute(Float32Array.from(a), size);
+    g.setAttribute('position', f(this.position, 3));
+    g.setAttribute('normal', f(this.normal, 3));
+    g.setAttribute('color', f(this.color, 3));
+    g.setAttribute('uv', f(this.uv, 2));
+    g.setAttribute('aWind', f(this.wind, 1));
+    g.setIndex(this.index);
+    return g;
+  }
+}
+
+const X = new Vector3();
+const Y = new Vector3();
+const Z = new Vector3();
+
+/** Two unit vectors square to `dir`. */
+export function frame(dir: Vector3, x = X, y = Y): [Vector3, Vector3] {
+  Z.set(0, 1, 0);
+  if (Math.abs(dir.y) > 0.95) Z.set(1, 0, 0);
+  x.crossVectors(Z, dir).normalize();
+  y.crossVectors(dir, x).normalize();
+  return [x, y];
+}
+
+export interface TubeStop {
+  at: Vector3;
+  radius: number;
+  color: Color;
+  wind?: number;
+}
+
+/**
+ * A limb: rings along `stops`, each ring's radius shaped by `lobes(angle, k)` (roots at a foot,
+ * ridges in the bark). `v` runs in metres, `u` once or more round.
+ */
+export function tube(
+  b: Builder,
+  stops: readonly TubeStop[],
+  sides: number,
+  lobes: (angle: number, k: number) => number = () => 1,
+  uRepeat = 1,
+): void {
+  const first = b.count;
+  const dir = new Vector3();
+  const x = new Vector3();
+  const y = new Vector3();
+  const ref = new Vector3();
+  const p = new Vector3();
+  const n = new Vector3();
+  let v = 0;
+  stops.forEach((s, k) => {
+    const prev = stops[Math.max(0, k - 1)]!.at;
+    const next = stops[Math.min(stops.length - 1, k + 1)]!.at;
+    dir.subVectors(next, prev).normalize();
+    if (k === 0) ref.copy(frame(dir)[0]);
+    // Carried along the limb, so the bark never twists.
+    x.copy(ref).addScaledVector(dir, -ref.dot(dir)).normalize();
+    ref.copy(x);
+    y.crossVectors(dir, x);
+    if (k > 0) v += s.at.distanceTo(prev);
+    for (let i = 0; i <= sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      n.copy(x).multiplyScalar(Math.cos(a)).addScaledVector(y, Math.sin(a));
+      p.copy(s.at).addScaledVector(n, s.radius * lobes(a, k));
+      b.vertex(p, n, s.color, (i / sides) * uRepeat, v, s.wind ?? 0);
+    }
+  });
+  const w = sides + 1;
+  for (let k = 0; k < stops.length - 1; k++)
+    for (let i = 0; i < sides; i++) {
+      const o = first + k * w + i;
+      b.quad(o, o + 1, o + w + 1, o + w);
+    }
+  // Normals follow the shaped surface; the seam's two columns are made one.
+  b.smoothNormals(first);
+  for (let k = 0; k < stops.length; k++) {
+    const i = (first + k * w) * 3;
+    const j = i + sides * 3;
+    n.set(
+      b.normal[i]! + b.normal[j]!,
+      b.normal[i + 1]! + b.normal[j + 1]!,
+      b.normal[i + 2]! + b.normal[j + 2]!,
+    ).normalize();
+    for (const q of [i, j]) [b.normal[q], b.normal[q + 1], b.normal[q + 2]] = [n.x, n.y, n.z];
+  }
+}
+
+/** A sawn or hewn length from `a` to `z`: `w` by `h`, chamfered, each face with its own normal. */
+export function plank(
+  b: Builder,
+  a: Vector3,
+  z: Vector3,
+  w: number,
+  h: number,
+  color: Color,
+  up = new Vector3(0, 1, 0),
+  taper = 1,
+  bevel = 0.18,
+): void {
+  const dir = new Vector3().subVectors(z, a).normalize();
+  const side = new Vector3().crossVectors(up, dir);
+  if (side.lengthSq() < 1e-4) side.crossVectors(new Vector3(1, 0, 0), dir);
+  side.normalize();
+  const top = new Vector3().crossVectors(dir, side).normalize();
+  const c = Math.min(w, h) * bevel;
+  const ring: [number, number][] = [
+    [w / 2 - c, h / 2],
+    [-w / 2 + c, h / 2],
+    [-w / 2, h / 2 - c],
+    [-w / 2, -h / 2 + c],
+    [-w / 2 + c, -h / 2],
+    [w / 2 - c, -h / 2],
+    [w / 2, -h / 2 + c],
+    [w / 2, h / 2 - c],
+  ];
+  const at = (o: Vector3, [x, y]: [number, number], k: number) =>
+    o
+      .clone()
+      .addScaledVector(side, x * k)
+      .addScaledVector(top, y * k);
+  const len = a.distanceTo(z);
+  const shade = color.clone();
+  for (let i = 0; i < 8; i++) {
+    const p = ring[i]!;
+    const q = ring[(i + 1) % 8]!;
+    const n = new Vector3()
+      .addScaledVector(side, q[1] - p[1])
+      .addScaledVector(top, p[0] - q[0])
+      .normalize()
+      .negate();
+    // Edges catch a little more light: worn corners, drawn on.
+    shade.copy(color).multiplyScalar(i % 2 ? 1.28 : 1);
+    const v = [
+      b.vertex(at(a, p, 1), n, shade, p[0], 0),
+      b.vertex(at(a, q, 1), n, shade, q[0], 0),
+      b.vertex(at(z, q, taper), n, shade, q[0], len),
+      b.vertex(at(z, p, taper), n, shade, p[0], len),
+    ] as const;
+    b.quad(v[0], v[3], v[2], v[1]);
+  }
+  for (const [o, k, n] of [
+    [a, 1, dir.clone().negate()],
+    [z, taper, dir],
+  ] as const) {
+    const ids = ring.map((r) =>
+      b.vertex(at(o, r, k), n, shade.copy(color).multiplyScalar(1.15), r[0], r[1]),
+    );
+    for (let i = 1; i < 7; i++)
+      if (n === dir) b.index.push(ids[0]!, ids[i]!, ids[i + 1]!);
+      else b.index.push(ids[0]!, ids[i + 1]!, ids[i]!);
+  }
+}

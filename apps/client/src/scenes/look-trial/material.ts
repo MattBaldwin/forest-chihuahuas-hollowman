@@ -1,0 +1,330 @@
+import {
+  Color,
+  type ColorRepresentation,
+  DoubleSide,
+  FrontSide,
+  MeshDepthMaterial,
+  MeshLambertMaterial,
+  MeshStandardMaterial,
+  RGBADepthPacking,
+  type Texture,
+} from 'three';
+import { T } from './uniforms';
+
+/**
+ * The trial's one surface shader (#315), as patches on three's own lit materials so shadows, the
+ * light pool and the flashlight all work. A plant, trunk, stone, plank or person differs only in
+ * the options here; the light, the air and the dark places are the same code for all of them, which
+ * is what makes the scene read as one picture.
+ */
+export interface SurfaceOptions {
+  /** Alpha-tested leaf card texture (`leafAtlas`): tone in RGB, shape in A. */
+  leaves?: Texture;
+  /** Light coming through from behind (leaves, grass): 0 none. */
+  through?: number;
+  /** Tiling detail (R tone, G height, BA slope), and how it is laid on. */
+  detail?: Texture;
+  lay?: 'uv' | 'world' | 'bind';
+  /** Repeats per metre (`world`, `bind`) or per uv unit. */
+  scale?: number;
+  /** How strongly the tone and the slope show. */
+  tone?: number;
+  bump?: number;
+  /** Moss on what faces up. */
+  moss?: ColorRepresentation;
+  mossAmount?: number;
+  /** An edge of light round the silhouette (people). */
+  rim?: number;
+  /** Sways in the wind by its `aWind` attribute. */
+  wind?: boolean;
+  /** Physically based highlights at this roughness (people, metal); otherwise plain diffuse. */
+  roughness?: number;
+  twoSided?: boolean;
+  color?: ColorRepresentation;
+}
+
+export const AIR_PARS = /* glsl */ `
+uniform float ltTime;
+uniform float ltDay;
+uniform vec3 ltSunDir;
+uniform vec3 ltHazeNear;
+uniform vec3 ltHazeFar;
+uniform vec4 ltAir;
+uniform vec3 ltGlow;
+uniform vec3 ltDark;
+uniform vec3 ltMist;
+uniform vec4 ltPlaces[ 4 ];
+float ltDarkness( vec3 p ) {
+  float k = 0.0;
+  for ( int i = 0; i < 4; i ++ ) {
+    vec4 c = ltPlaces[ i ];
+    k = max( k, c.w * ( 1.0 - smoothstep( c.z * 0.5, c.z * 1.08, distance( p.xz, c.xy ) ) ) );
+  }
+  return k * ( 1.0 - smoothstep( 5.0, 12.0, p.y ) );
+}
+/* Clear up close; further off, things cool and pale in steps, and warm towards the light. */
+vec3 ltThroughAir( vec3 color, vec3 world, float dark ) {
+  vec3 ray = world - cameraPosition;
+  float d = length( ray );
+  float away = max( d - 9.0, 0.0 ) / ltAir.x;
+  float f = ltAir.y * ( 1.0 - exp( - away * ( 0.75 + away ) ) );
+  vec3 haze = mix( ltHazeNear, ltHazeFar, smoothstep( 0.1, 0.85, f ) );
+  float toward = pow( max( dot( ray / max( d, 1e-3 ), ltSunDir ), 0.0 ), 5.0 );
+  haze += ltGlow * ltAir.z * toward;
+  color = mix( color, haze, f * ( 1.0 - 0.8 * dark ) );
+  float low = exp( - max( world.y + 0.3, 0.0 ) * 1.15 ) * smoothstep( 9.0, 34.0, d );
+  return mix( color, ltMist, low * ltAir.w * ( 1.0 - 0.6 * dark ) );
+}
+`;
+
+function vertex(o: SurfaceOptions): [string, string] {
+  const pars = /* glsl */ `#include <common>
+varying vec3 vLtWorld;
+varying vec3 vLtNormal;
+${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
+${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
+${o.wind ? 'attribute float aWind; uniform float ltTime;' : ''}
+${o.leaves ? 'varying vec2 vLtLeaf;' : ''}`;
+  const main = /* glsl */ `
+${o.lay === 'bind' ? 'vLtBind = position; vLtBindN = normal;' : ''}
+${o.lay === 'uv' ? 'vLtUv = uv;' : ''}
+${o.leaves ? 'vLtLeaf = uv;' : ''}
+#ifdef USE_INSTANCING
+  mat4 ltModel = modelMatrix * instanceMatrix;
+#else
+  mat4 ltModel = modelMatrix;
+#endif
+${
+  o.wind
+    ? /* glsl */ `{
+  vec3 at = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
+  float gust = sin( ltTime * 0.7 + at.x * 0.11 + at.z * 0.09 ) * 0.5 + 0.5;
+  float sway = sin( ltTime * 1.9 + at.x * 0.8 + at.z * 0.6 + at.y * 0.35 );
+  float flutter = sin( ltTime * 5.3 + at.x * 3.1 + at.y * 2.3 + at.z * 2.7 );
+  transformed.xz += aWind * ( vec2( 0.07, 0.05 ) * sway * ( 0.35 + 0.65 * gust ) + 0.018 * flutter );
+}`
+    : ''
+}
+vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
+vLtNormal = normalize( mat3( ltModel ) * objectNormal );
+#include <project_vertex>`;
+  return [pars, main];
+}
+
+function fragmentPars(o: SurfaceOptions, struct: string, direct: string): string {
+  return /* glsl */ `
+#undef RE_Direct
+#define RE_Direct LtDirect
+void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, const in vec3 v, const in vec3 cc, const in ${struct} material, inout ReflectedLight reflected ) {
+  ${direct}( light, gp, n, v, cc, material, reflected );
+  float nl = dot( n, light.direction );
+  ${
+    o.through
+      ? /* glsl */ `
+  // Leaves scatter light round their edge, and glow when it comes from behind them.
+  float wrapped = max( 0.0, ( nl + 0.55 ) / 1.55 ) - max( 0.0, nl );
+  float behind = pow( max( dot( - v, light.direction ), 0.0 ), 3.0 );
+  vec3 leaf = material.diffuseColor * vec3( 1.12, 1.12, 0.62 );
+  reflected.directDiffuse += light.color * RECIPROCAL_PI * ( material.diffuseColor * wrapped * 0.55
+    + leaf * ${o.through.toFixed(3)} * mix( 0.4, 1.0, ltDay ) * ( 0.34 + 1.5 * behind ) * smoothstep( 0.75, -0.35, nl ) );`
+      : ''
+  }
+  ${
+    o.rim
+      ? /* glsl */ `
+  float wrapped = max( 0.0, ( nl + 0.35 ) / 1.35 ) - max( 0.0, nl );
+  float edge = pow( 1.0 - max( dot( n, v ), 0.0 ), 3.2 );
+  reflected.directDiffuse += light.color * RECIPROCAL_PI * ( material.diffuseColor * vec3( 1.1, 0.86, 0.74 ) * wrapped * 0.5
+    + ( material.diffuseColor * 0.75 + 0.12 ) * ${o.rim.toFixed(3)} * edge * smoothstep( -0.35, 0.5, nl ) );`
+      : ''
+  }
+}`;
+}
+
+/**
+ * People also catch the sky round their upper edges, and a soft fill from the camera's side: the
+ * back is what the player sees, and the sun is ahead.
+ */
+const EDGE = /* glsl */ `
+  float ltE = pow( 1.0 - max( dot( normalize( ( viewMatrix * vec4( normalize( vLtNormal ), 0.0 ) ).xyz ), normalize( vViewPosition ) ), 0.0 ), 3.0 );
+  outgoingLight += mix( vec3( 0.1, 0.24, 0.42 ), vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE * smoothstep( - 0.5, 0.7, ltN.y - 0.25 * ltN.z ) * ( 0.35 + diffuseColor.rgb );
+  outgoingLight += diffuseColor.rgb * mix( vec3( 0.11, 0.15, 0.2 ), vec3( 0.21, 0.17, 0.115 ) * ( 0.3 + 0.7 * ( 1.0 - ltE ) ), ltDay );`;
+
+function surface(o: SurfaceOptions, tint?: string): string {
+  const n = (v: number | undefined, d: number) => (v ?? d).toFixed(4);
+  const sample =
+    o.lay === 'uv'
+      ? `vec4 ltD = texture2D( ltDetail, vLtUv * ${n(o.scale, 1)} );
+  vec3 ltP = dFdx( vLtWorld ); vec3 ltQ = dFdy( vLtWorld );
+  vec2 ltA = dFdx( vLtUv ); vec2 ltB = dFdy( vLtUv );
+  vec3 ltT = ( ltP * ltB.y - ltQ * ltA.y ); vec3 ltS = ( ltQ * ltA.x - ltP * ltB.x );
+  float ltK = inversesqrt( max( max( dot( ltT, ltT ), dot( ltS, ltS ) ), 1e-12 ) );
+  float ltF = sign( ltA.x * ltB.y - ltA.y * ltB.x );
+  ltN = normalize( ltN + ( ltT * ltF * ltK * ( ltD.b - 0.5 ) + ltS * ltF * ltK * ( ltD.a - 0.5 ) ) * ${n(o.bump, 1)} );`
+      : (() => {
+          const p = o.lay === 'bind' ? 'vLtBind' : 'vLtWorld';
+          const q = o.lay === 'bind' ? 'vLtBindN' : 'vLtNormal';
+          return `vec3 ltW = pow( abs( normalize( ${q} ) ), vec3( 4.0 ) ); ltW /= ( ltW.x + ltW.y + ltW.z );
+  vec3 ltU = ${p} * ${n(o.scale, 1)};
+  vec4 ltX = texture2D( ltDetail, ltU.zy ); vec4 ltY = texture2D( ltDetail, ltU.xz ); vec4 ltZ = texture2D( ltDetail, ltU.xy );
+  vec4 ltD = ltX * ltW.x + ltY * ltW.y + ltZ * ltW.z;
+  vec3 ltG = vec3( 0.0, ltX.a - 0.5, ltX.b - 0.5 ) * ltW.x + vec3( ltY.b - 0.5, 0.0, ltY.a - 0.5 ) * ltW.y + vec3( ltZ.b - 0.5, ltZ.a - 0.5, 0.0 ) * ltW.z;
+  ltN = normalize( ltN + ltG * ${n(o.bump, 1)}${tint ? ' * ltWeave' : ''} );`;
+        })();
+  return /* glsl */ `
+  float ltDk = ltDarkness( vLtWorld );
+  vec3 ltN = normalize( vLtNormal );
+  ${
+    // Leaf cards carry their mass's normal, whichever side of the card is showing.
+    o.twoSided && !o.leaves && !o.through ? 'if ( ! gl_FrontFacing ) ltN = - ltN;' : ''
+  }
+  ${tint ?? ''}
+  ${
+    o.detail
+      ? `{ ${sample}
+  diffuseColor.rgb *= mix( 1.0, ltD.r * 2.0, ${n(o.tone, 1)}${tint ? ' * ltWeave' : ''} );
+  ${
+    o.moss
+      ? `float ltM = smoothstep( 0.55, 0.95, ltN.y + ( ltD.g - 0.5 ) * 0.6 ) * ${n(o.mossAmount, 1)};
+  diffuseColor.rgb = mix( diffuseColor.rgb, ltMoss * ( 0.55 + 0.9 * ltD.g ), ltM );`
+      : ''
+  } }`
+      : ''
+  }
+  vec3 normal = normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz );
+  vec3 nonPerturbedNormal = normal;`;
+}
+
+const FINISH = /* glsl */ `
+  // By moonlight the eye loses colour before it loses shape; firelight keeps its warmth.
+  float ltL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
+  float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
+  outgoingLight = mix( outgoingLight, ltL * vec3( 0.62, 1.0, 1.42 ), 0.62 * ( 1.0 - ltDay ) * ltCool );
+  outgoingLight = mix( outgoingLight, outgoingLight * 0.1 + ltDark, ltDk );
+  outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk );
+#include <opaque_fragment>`;
+
+/** Extra patches one surface needs (the ground's painted blend). */
+export interface Extra {
+  key: string;
+  vertexPars?: string;
+  vertexMain?: string;
+  pars?: string;
+  /** Repaints the colour before the detail goes on; may set `ltWeave`, how much detail shows. */
+  tint?: string;
+  /** Replaces the plain detail sampling. */
+  surface?: string;
+  uniforms?: Record<string, { value: unknown }>;
+}
+
+export function trialMaterial(
+  o: SurfaceOptions,
+  extra?: Extra,
+): MeshLambertMaterial | MeshStandardMaterial {
+  const shared = {
+    color: new Color(o.color ?? '#ffffff'),
+    vertexColors: true,
+    fog: false,
+    side: o.twoSided || o.leaves ? DoubleSide : FrontSide,
+    ...(o.leaves ? { map: o.leaves, alphaTest: 0.5, alphaToCoverage: true } : {}),
+  };
+  const pbr = o.roughness !== undefined;
+  const m = pbr
+    ? new MeshStandardMaterial({ ...shared, roughness: o.roughness!, metalness: 0 })
+    : new MeshLambertMaterial(shared);
+  const [struct, direct] = pbr
+    ? ['PhysicalMaterial', 'RE_Direct_Physical']
+    : ['LambertMaterial', 'RE_Direct_Lambert'];
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, T, extra?.uniforms ?? {}, {
+      ltDetail: { value: o.detail ?? null },
+      ltMoss: { value: new Color(o.moss ?? '#000') },
+    });
+    const [vp, vm] = vertex(o);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', vp + (extra?.vertexPars ?? ''))
+      .replace('#include <project_vertex>', (extra?.vertexMain ?? '') + vm);
+    const parsAt = pbr
+      ? '#include <lights_physical_pars_fragment>'
+      : '#include <lights_lambert_pars_fragment>';
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vLtWorld; varying vec3 vLtNormal;
+${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
+${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
+uniform sampler2D ltDetail; uniform vec3 ltMoss;
+${AIR_PARS}${extra?.pars ?? ''}`,
+      )
+      .replace(parsAt, `${parsAt}\n${fragmentPars(o, struct!, direct!)}`)
+      .replace('#include <normal_fragment_begin>', extra?.surface ?? surface(o, extra?.tint))
+      .replace('#include <normal_fragment_maps>', '')
+      .replace('#include <opaque_fragment>', (o.rim ? EDGE : '') + FINISH);
+  };
+  const key = JSON.stringify([
+    pbr,
+    !!o.leaves,
+    o.through,
+    !!o.detail,
+    o.lay,
+    o.scale,
+    o.tone,
+    o.bump,
+    !!o.moss,
+    o.mossAmount,
+    o.rim,
+    o.wind,
+    o.twoSided,
+    extra?.key,
+  ]);
+  // Characters clone their materials to tint them; the trial's keep their own colours.
+  m.clone = (() => m) as typeof m.clone;
+  m.customProgramCacheKey = () => `look-trial|${key}`;
+  return m;
+}
+
+/**
+ * The shadow of leaves: the crown's cards, with gaps that line up through the whole crown along the
+ * light, so sun and moon reach the ground in pools instead of one flat shade.
+ */
+export function dappledDepth(leaves: Texture): MeshDepthMaterial {
+  const m = new MeshDepthMaterial({
+    depthPacking: RGBADepthPacking,
+    map: leaves,
+    alphaTest: 0.5,
+    side: DoubleSide,
+  });
+  m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGap; uniform vec3 ltSunDir;')
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+  vec4 ltAt = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+  ltAt = instanceMatrix * ltAt;
+#endif
+  ltAt = modelMatrix * ltAt;
+  vGap = ltAt.xz - ltSunDir.xz / ltSunDir.y * ltAt.y;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec2 vGap;
+float gapHash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
+float gapNoise( vec2 p ) { vec2 i = floor( p ); vec2 f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( gapHash( i ), gapHash( i + vec2( 1, 0 ) ), f.x ), mix( gapHash( i + vec2( 0, 1 ) ), gapHash( i + vec2( 1, 1 ) ), f.x ), f.y ); }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `float gap = 0.62 * gapNoise( vGap * 0.55 + 7.0 ) + 0.26 * gapNoise( vGap * 1.7 ) + 0.12 * gapNoise( vGap * 5.0 );
+  if ( gap > 0.5 ) discard;
+  #include <map_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => 'look-trial|dappled';
+  return m;
+}

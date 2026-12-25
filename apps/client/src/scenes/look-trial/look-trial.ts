@@ -1,0 +1,607 @@
+import { createRng, type Rng } from '@fch/shared';
+import {
+  type BufferGeometry,
+  Color,
+  type DirectionalLight,
+  Group,
+  type HemisphereLight,
+  InstancedMesh,
+  type Material,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  Quaternion,
+  SRGBColorSpace,
+  type Texture,
+  Vector3,
+} from 'three';
+import type { LookSettings } from '../../engine/look/look-settings';
+import { createGround } from './ground';
+import {
+  CAMP,
+  CAMPSITE,
+  clearing,
+  darkness,
+  groundHeight,
+  rough,
+  smooth,
+  TOWER,
+  trailDistance,
+  worn,
+} from './layout';
+import { dappledDepth, trialMaterial } from './material';
+import { TrialPlayer } from './player';
+import {
+  broadleaf,
+  conifer,
+  fallen,
+  fern,
+  grass,
+  type LeafColors,
+  rosette,
+  shrub,
+  spike,
+  stone,
+  type TreeModel,
+} from './plants';
+import { chair, log, type SetPiece, tent, tower } from './set';
+import { createSky } from './sky';
+import { barkDetail, birchDetail, clothDetail, leafAtlas, rockDetail } from './textures';
+import { SCRIPT, setScript, T } from './uniforms';
+
+/** Late-summer leaf colours: warm where the sun lands, blue-green where it doesn't. */
+const OAK: LeafColors = { dark: '#14453a', mid: '#437f36', light: '#a8b648' };
+const LIME: LeafColors = { dark: '#235036', mid: '#7d9a38', light: '#dcc658' };
+const PINE: LeafColors = { dark: '#0f3a34', mid: '#2f6b45', light: '#8aa650' };
+const FERN: LeafColors = { dark: '#1d5230', mid: '#5f9a35', light: '#b9cf4c' };
+const BUSH: LeafColors = { dark: '#15452f', mid: '#4c8a36', light: '#a5c244' };
+const HOSTA: LeafColors = { dark: '#164a38', mid: '#3f8a4a', light: '#a6cf6a' };
+
+interface Placed {
+  x: number;
+  z: number;
+  yaw: number;
+  size: number;
+  tint?: number;
+}
+
+/**
+ * The look trial's scene (#315): replaces the terrain, forest, sites and sky of the real game when
+ * `?look=trial` is on. Presentation only: the authority still walks its own (nearly flat) ground,
+ * and `lift` says how much higher the sculpted ground is where a figure stands.
+ */
+export class LookTrial {
+  readonly root = new Group();
+  readonly player: TrialPlayer;
+  private readonly textures: Texture[] = [];
+  private readonly materials: Material[] = [];
+  private readonly glass: MeshBasicMaterial;
+  private readonly gaps: Material;
+
+  /** The sculpted player's shapes, to hand to the constructor. */
+  static readonly loadPlayer = (): Promise<TrialPlayer> => TrialPlayer.load();
+
+  constructor(drawDistance: number, player: TrialPlayer) {
+    this.player = player;
+    this.root.name = 'look-trial';
+    setScript(1);
+    const ground = createGround();
+    this.textures.push(...ground.textures);
+    this.root.add(ground.mesh, createSky(drawDistance * 0.9));
+    const atlas = leafAtlas();
+    const [bark, birch, rock, cloth] = [barkDetail(), birchDetail(), rockDetail(), clothDetail()];
+    this.textures.push(atlas, bark, birch, rock, cloth);
+    const tone = new Color(1.5, 1.5, 1.5);
+    const leaves = trialMaterial({ leaves: atlas, through: 0.7, wind: true, color: tone });
+    const wood = trialMaterial({
+      detail: bark,
+      lay: 'uv',
+      scale: 0.62,
+      tone: 0.75,
+      bump: 1.5,
+      moss: '#6f9434',
+      mossAmount: 0.55,
+    });
+    const pale = trialMaterial({
+      detail: birch,
+      lay: 'uv',
+      scale: 0.62,
+      tone: 1,
+      bump: 0.8,
+      moss: '#7c9a3a',
+      mossAmount: 0.3,
+    });
+    const stones = trialMaterial({
+      detail: rock,
+      lay: 'bind',
+      scale: 0.55,
+      tone: 0.85,
+      bump: 1.1,
+      moss: '#75883a',
+      mossAmount: 0.8,
+    });
+    const timber = trialMaterial({ detail: bark, lay: 'uv', scale: 0.8, tone: 0.45, bump: 0.7 });
+    const canvas = trialMaterial({
+      detail: cloth,
+      lay: 'uv',
+      scale: 2,
+      tone: 0.8,
+      bump: 0.5,
+      through: 0.35,
+      twoSided: true,
+    });
+    const black = trialMaterial({ color: '#000' });
+    this.glass = new MeshBasicMaterial({ color: '#000', fog: false });
+    this.gaps = dappledDepth(atlas);
+    this.materials.push(this.gaps, leaves, wood, pale, stones, timber, canvas, black, this.glass);
+
+    const hearth = trialMaterial({
+      detail: rock,
+      lay: 'bind',
+      scale: 0.55,
+      tone: 0.85,
+      bump: 1.1,
+      color: '#c3a795',
+    });
+    this.materials.push(hearth);
+    this.forest(leaves, wood, pale);
+    this.undergrowth(leaves, stones, hearth);
+    const put = (s: SetPiece, x: number, z: number, yaw: number, size = 1, sink = 0) => {
+      const g = new Group();
+      const add = (geo: BufferGeometry | undefined, m: Material, shadow = true) => {
+        if (!geo) return;
+        const mesh = new Mesh(geo, m);
+        mesh.castShadow = shadow;
+        mesh.receiveShadow = shadow;
+        g.add(mesh);
+      };
+      add(s.wood, timber);
+      add(s.cloth, canvas);
+      add(s.black, black, false);
+      add(s.glass, this.glass, false);
+      g.position.set(x, groundHeight(x, z) - sink, z);
+      g.rotation.y = yaw;
+      g.scale.setScalar(size);
+      this.root.add(g);
+    };
+    put(tower(), TOWER.x, TOWER.z, 0.12);
+    // The hollowed campsite: everything neat, every chair turned to face the dark.
+    put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12);
+    const toDark = Math.atan2(16.5 - 6, -28 + 15.5);
+    for (let i = 0; i < 4; i++) {
+      const x = 4.9 + i * 0.86;
+      const z = -15.9 + i * 0.42;
+      put(chair(i === 1 ? '#c9a63f' : '#3d6f78'), x, z, toDark + (i - 1.5) * 0.02, 1.08);
+    }
+    const seat = trialMaterial({ detail: bark, lay: 'uv', scale: 0.7, tone: 0.9, bump: 1.2 });
+    this.materials.push(seat);
+    for (const [x, z, yaw, len, r] of [
+      [-2.5, 0.3, 1.45, 1.9, 0.21],
+      [-0.7, -2.5, 0.35, 2.1, 0.23],
+    ] as const) {
+      const mesh = new Mesh(log(len, r, `log${x}`), seat);
+      mesh.position.set(x, groundHeight(x, z) - 0.03, z);
+      mesh.rotation.y = yaw;
+      mesh.castShadow = mesh.receiveShadow = true;
+      this.root.add(mesh);
+    }
+  }
+
+  private scatter(
+    geo: BufferGeometry,
+    material: Material,
+    at: readonly Placed[],
+    o: { sink?: number; shadow?: boolean; tilt?: number; depth?: Material } = {},
+  ): void {
+    if (!at.length) return;
+    const mesh = new InstancedMesh(geo, material, at.length);
+    const m = new Matrix4();
+    const q = new Quaternion();
+    const t = new Quaternion();
+    const up = new Vector3(0, 1, 0);
+    const slope = new Vector3();
+    const tint = new Color();
+    at.forEach((p, i) => {
+      const y = groundHeight(p.x, p.z);
+      q.setFromAxisAngle(up, p.yaw);
+      if (o.tilt) {
+        const e = 0.4;
+        slope
+          .set(
+            groundHeight(p.x - e, p.z) - groundHeight(p.x + e, p.z),
+            2 * e,
+            groundHeight(p.x, p.z - e) - groundHeight(p.x, p.z + e),
+          )
+          .normalize()
+          .lerp(up, 1 - o.tilt)
+          .normalize();
+        q.premultiply(t.setFromUnitVectors(up, slope));
+      }
+      m.compose(
+        new Vector3(p.x, y - (o.sink ?? 0) * p.size, p.z),
+        q,
+        new Vector3(p.size, p.size, p.size),
+      );
+      mesh.setMatrixAt(i, m);
+      const k = p.tint ?? 0;
+      mesh.setColorAt(i, tint.setRGB(1 + k * 0.7, 1 + k * 0.25, 1 - k * 0.35));
+    });
+    mesh.castShadow = o.shadow ?? false;
+    if (o.depth) mesh.customDepthMaterial = o.depth;
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    this.root.add(mesh);
+  }
+
+  private forest(leaves: Material, wood: Material, pale: Material): void {
+    const oakBark = ['#4b3a34', '#8a6a52', '#a98a68'] as const;
+    const birchBark = ['#8b7f70', '#efe4cf', '#e6dcc4'] as const;
+    const oaks = [0, 1, 2].map((i) =>
+      broadleaf({
+        seed: `oak${i}`,
+        height: 11.5 + i * 1.4,
+        girth: 0.42 + i * 0.05,
+        clear: 4.2 + i * 0.4,
+        spread: 4.4,
+        puffs: 11,
+        bark: oakBark,
+        colors: OAK,
+        cardSize: 1.45,
+        flare: 1.1,
+      }),
+    );
+    const birches = [0, 1].map((i) =>
+      broadleaf({
+        seed: `birch${i}`,
+        height: 10 + i * 1.5,
+        girth: 0.17,
+        clear: 4.4,
+        spread: 2.5,
+        puffs: 9,
+        lean: i ? -0.7 : 0.6,
+        bark: birchBark,
+        colors: LIME,
+        cell: 'small',
+        cardSize: 1.15,
+        flare: 0.45,
+      }),
+    );
+    const pines = [0, 1].map((i) =>
+      conifer({
+        seed: `pine${i}`,
+        height: 15 + i * 3.5,
+        girth: 0.36,
+        clear: 1.7 + i * 0.8,
+        spread: 3.3,
+        tiers: 23 + i * 3,
+        bark: ['#33292a', '#6d5145'],
+        colors: PINE,
+      }),
+    );
+    const kinds: { model: TreeModel; wood: Material; at: Placed[] }[] = [
+      ...oaks.map((model) => ({ model, wood, at: [] as Placed[] })),
+      ...birches.map((model) => ({ model, wood: pale, at: [] as Placed[] })),
+      ...pines.map((model) => ({ model, wood, at: [] as Placed[] })),
+    ];
+    const rng = createRng('look-trial/forest');
+    const all: { x: number; z: number; r: number }[] = [];
+    const plant = (kind: number, x: number, z: number, size = 1, yaw = rng.float(0, 6.28)) => {
+      kinds[kind]!.at.push({ x, z, yaw, size, tint: rng.float(-0.16, 0.2) });
+      all.push({ x, z, r: kind > 4 ? 2.6 : kind > 2 ? 2 : 3.4 });
+    };
+    // The trees that make the picture, by hand: a gateway, pale trunks for rhythm, dark flanks.
+    plant(1, -5.4, -9.5, 1.05, 0.4);
+    plant(3, -3.5, -15.6, 1, 2);
+    plant(4, -4.7, -17.2, 0.95, 4);
+    plant(0, 8.6, -9.4, 1, 1.1);
+    plant(3, 9.9, -13.4, 0.92, 5);
+    plant(2, 12.6, -15.5, 1.05, 2.2);
+    plant(4, 5.6, -25.6, 1, 1);
+    plant(5, -8.2, -19, 1, 0);
+    plant(6, 11, -24.4, 1, 0);
+    plant(0, -3.4, -27.5, 1.02, 3);
+    plant(5, -6.4, -33, 1.1, 1);
+    plant(1, 10.2, -33, 1.1, 1);
+    plant(6, -4.6, -43, 0.95, 2);
+    plant(5, 9.5, -42.5, 1.05, 2);
+    plant(2, -10.5, -3.2, 1, 5);
+    plant(5, 13.4, -3.5, 1, 5);
+    let tries = 0;
+    while (all.length < 300 && tries++ < 9000) {
+      const x = rng.float(-62, 62);
+      const z = rng.float(-112, 34);
+      const dark = darkness(x, z);
+      const far = Math.hypot(x, z + 10) > 45;
+      const kind =
+        dark > 0.25 || rough(x, z, 24) > 0.12
+          ? rng.int(5, 6)
+          : rng.next() < 0.3
+            ? rng.int(3, 4)
+            : rng.int(0, 2);
+      const r = kind > 4 ? 2.6 : kind > 2 ? 2 : 3.6;
+      if (trailDistance(x, z) < 3.4 + r * 0.55) continue;
+      if (
+        clearing(x, z, { ...CAMP, r: CAMP.r + 3 }, 1) > 0 ||
+        clearing(x, z, { ...CAMPSITE, r: 5.6 }, 1) > 0
+      )
+        continue;
+      if (Math.hypot(x - TOWER.x, z - TOWER.z) < 9) continue;
+      // The way the eye goes, from behind the player to the tower, stays open.
+      const open = Math.abs(x - (2.2 + (TOWER.x - 2.2) * (-z / 78)));
+      if (z < -12 && z > TOWER.z + 4 && open < 3.6 + r * 0.7) continue;
+      const gap = dark > 0.25 ? 0.62 : far ? 0.8 : 1.12;
+      if (all.some((t) => Math.hypot(t.x - x, t.z - z) < (t.r + r) * gap)) continue;
+      plant(kind, x, z, rng.float(0.82, 1.18));
+    }
+    for (const k of kinds) {
+      this.scatter(k.model.wood, k.wood, k.at, { shadow: true });
+      this.scatter(k.model.leaves, leaves, k.at, { shadow: true, depth: this.gaps });
+    }
+    this.trunks = all;
+  }
+
+  private trunks: { x: number; z: number; r: number }[] = [];
+
+  private undergrowth(leaves: Material, stones: Material, hearth: Material): void {
+    const rng = createRng('look-trial/undergrowth');
+    const nearTrunk = (x: number, z: number) => {
+      let d = 99;
+      for (const t of this.trunks) d = Math.min(d, Math.hypot(t.x - x, t.z - z));
+      return d;
+    };
+    /** Keep a spot with chance `want(x, z)`, and only `gap` from its own kind. */
+    const grow = (
+      count: number,
+      area: readonly [x0: number, x1: number, z0: number, z1: number],
+      gap: number,
+      size: readonly [number, number],
+      want: (x: number, z: number, d: number, r: Rng) => number,
+    ): Placed[] => {
+      const out: Placed[] = [];
+      const grid = new Map<string, Placed[]>();
+      const cell = (v: number) => Math.floor(v / Math.max(gap, 0.2));
+      for (let i = 0; i < count; i++) {
+        const x = rng.float(area[0], area[1]);
+        const z = rng.float(area[2], area[3]);
+        const d = trailDistance(x, z);
+        if (rng.next() >= Math.min(1, Math.max(0, want(x, z, d, rng)))) continue;
+        let clash = false;
+        for (let a = -1; a <= 1 && !clash; a++)
+          for (let b = -1; b <= 1 && !clash; b++)
+            for (const p of grid.get(`${cell(x) + a},${cell(z) + b}`) ?? [])
+              if (Math.hypot(p.x - x, p.z - z) < gap) clash = true;
+        if (clash) continue;
+        const p = {
+          x,
+          z,
+          yaw: rng.float(0, 6.28),
+          size: rng.float(size[0], size[1]),
+          tint: rng.float(-0.12, 0.3),
+        };
+        out.push(p);
+        const key = `${cell(x)},${cell(z)}`;
+        grid.set(key, [...(grid.get(key) ?? []), p]);
+      }
+      return out;
+    };
+    const drift = (x: number, z: number, s: number, o: number) =>
+      smooth(0.05, 0.38, rough(x + o, z - o, s));
+    const off = (x: number, z: number, d: number) => 1 - smooth(0.12, 0.5, worn(x, z, d));
+    const split = (list: Placed[], n: number): Placed[][] => {
+      const out: Placed[][] = Array.from({ length: n }, () => []);
+      for (const p of list) out[rng.int(0, n - 1)]!.push(p);
+      return out;
+    };
+    const near: [number, number, number, number] = [-15, 17, -30, 17];
+    const wide: [number, number, number, number] = [-34, 34, -72, 34];
+
+    // Grass: thick on the banks and in drifts, thinning to nothing at the trail's lip.
+    const turf = grow(26000, near, 0.13, [0.7, 1.25], (x, z, d) => {
+      const lip = Math.exp(-(((d - 1.75) / 0.7) ** 2));
+      const camp = clearing(x, z, CAMP, 4);
+      return (
+        off(x, z, d) *
+        (0.34 + 0.7 * drift(x, z, 3.1, 0) + 0.7 * lip) *
+        (1 - 0.2 * camp) *
+        (1 - 0.8 * darkness(x, z))
+      );
+    });
+    const tufts = [0, 1, 2].map((i) =>
+      grass(`turf${i}`, {
+        blades: 15,
+        height: 0.34 + i * 0.09,
+        width: 0.026,
+        radius: 0.17,
+        segments: 3,
+        root: '#2c5226',
+        tip: i === 1 ? '#c3cb57' : '#93b843',
+      }),
+    );
+    split(turf, 3).forEach((at, i) => this.scatter(tufts[i]!, leaves, at, { tilt: 0.6 }));
+    const farTurf = grow(11500, wide, 0.3, [1, 1.7], (x, z, d) =>
+      x > near[0] && x < near[1] && z > near[2] && z < near[3]
+        ? 0
+        : off(x, z, d) * (0.1 + 0.8 * drift(x, z, 4, 0)) * (1 - darkness(x, z)),
+    );
+    this.scatter(
+      grass('far', {
+        blades: 9,
+        height: 0.42,
+        width: 0.05,
+        radius: 0.26,
+        segments: 2,
+        root: '#2c5226',
+        tip: '#9dbb48',
+      }),
+      leaves,
+      farTurf,
+      { tilt: 0.6 },
+    );
+
+    // Ferns in banks of their own, under the trees and along the trail's shoulders.
+    const ferns = grow(6500, wide, 0.5, [0.6, 1.25], (x, z, d) => {
+      const shoulder = Math.exp(-(((d - 3) / 1.3) ** 2));
+      const trunk = Math.exp(-((nearTrunk(x, z) / 1.7) ** 2));
+      const open = Math.max(
+        clearing(x, z, { ...CAMP, r: CAMP.r + 0.5 }, 3),
+        clearing(x, z, CAMPSITE, 2),
+      );
+      return (
+        off(x, z, d) *
+        (1 - open) *
+        smooth(1.7, 2.5, d) *
+        (drift(x, z, 4.6, 60) * (0.35 + 0.6 * shoulder) + 0.6 * trunk)
+      );
+    });
+    split(ferns, 2).forEach((at, i) =>
+      this.scatter(fern(`fern${i}`, 0.95, FERN), leaves, at, { tilt: 0.5, shadow: true }),
+    );
+
+    const hostas = grow(3600, near, 0.42, [0.55, 1.15], (x, z, d) => {
+      const open = clearing(x, z, { ...CAMP, r: CAMP.r - 1.5 }, 2);
+      return off(x, z, d) * (1 - open) * smooth(1.5, 2.1, d) * drift(x, z, 2.7, 140) * 0.55;
+    });
+    this.scatter(rosette('hosta', 0.52, HOSTA), leaves, hostas, { tilt: 0.7, shadow: true });
+
+    const bushes = grow(1900, wide, 1.7, [0.75, 1.5], (x, z, d) => {
+      const open = Math.max(
+        clearing(x, z, { ...CAMP, r: CAMP.r + 1.6 }, 2),
+        clearing(x, z, { ...CAMPSITE, r: 5.4 }, 2),
+      );
+      return (1 - open) * smooth(3.1, 4.4, d) * drift(x, z, 6, 220) * 0.7;
+    });
+    split(bushes, 2).forEach((at, i) =>
+      this.scatter(shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad'), leaves, at, {
+        shadow: true,
+      }),
+    );
+
+    const flowers = grow(2600, near, 0.24, [0.75, 1.25], (x, z, d) => {
+      const open = clearing(x, z, { ...CAMP, r: CAMP.r - 0.5 }, 2);
+      return (
+        off(x, z, d) *
+        (1 - open) *
+        smooth(1.6, 2.1, d) *
+        smooth(0.3, 0.55, rough(x - 90, z + 33, 3.6)) *
+        0.5
+      );
+    });
+    split(flowers, 2).forEach((at, i) =>
+      this.scatter(spike(`spike${i}`, i ? 0.8 : 1.05, i ? '#e9d9ef' : '#b56bb8', FERN), leaves, at),
+    );
+
+    // Stones bedded in the banks, small ones along the trail, a few big ones by hand.
+    const shapes = [0, 1, 2].map((i) => stone(`stone${i}`, 13, 0.86, '#a29b98'));
+    const rocks: Placed[] = [
+      { x: -1.7, z: -7.4, yaw: 0.4, size: 0.62 },
+      { x: -2.5, z: -8.1, yaw: 2.4, size: 0.36 },
+      { x: 3.7, z: -12.4, yaw: 1.4, size: 0.8 },
+      { x: 4.5, z: -11.6, yaw: 3.4, size: 0.4 },
+      { x: -2.1, z: -20.5, yaw: 1, size: 1 },
+      { x: 6.9, z: -28, yaw: 2, size: 0.7 },
+      { x: 1.6, z: -33.4, yaw: 5, size: 1.1 },
+      { x: 7.4, z: -36, yaw: 5, size: 1.2 },
+      ...grow(
+        700,
+        wide,
+        1.2,
+        [0.14, 0.5],
+        (x, z, d) =>
+          (1 - clearing(x, z, CAMP, 3)) *
+          smooth(1.3, 1.9, d) *
+          (0.06 + 0.35 * Math.exp(-(((d - 1.9) / 0.6) ** 2))),
+      ),
+    ];
+    const ring: Placed[] = [];
+    for (let i = 0; i < 11; i++) {
+      const a = (i / 11) * 6.283 + rng.float(-0.1, 0.1);
+      ring.push({
+        x: Math.cos(a) * 0.78,
+        z: Math.sin(a) * 0.78,
+        yaw: rng.float(0, 6),
+        size: rng.float(0.2, 0.28),
+      });
+    }
+    const cobble = stone('hearth', 9, 0.92, '#a29b98', 0.72);
+    this.scatter(cobble, hearth, ring, { sink: 0.1, shadow: true });
+    // Pebbles kicked to the trail's edges, and the first leaves down, thickest beside the way.
+    const grit = grow(
+      5200,
+      near,
+      0.09,
+      [0.018, 0.062],
+      (x, z, d) =>
+        worn(x, z, d) *
+        (0.05 + 0.6 * smooth(0.55, 1.4, d) + 0.5 * smooth(0.2, 0.6, rough(x, z, 1.3))),
+    );
+    this.scatter(stone('grit', 7, 0.7, '#b3a08c', 0.7), hearth, grit, { sink: 0.15 });
+    const AUTUMN = ['#c9802f', '#d9a63c', '#a9542a', '#8f6a33', '#c8b04a'];
+    const down = grow(6200, [-12, 14, -30, 16], 0.34, [0.85, 1.25], (x, z, d) => {
+      const trunk = Math.exp(-((nearTrunk(x, z) / 3.4) ** 2));
+      const fire = smooth(1.2, 2.6, Math.hypot(x, z));
+      return (
+        fire *
+        (0.05 + 0.4 * smooth(0.1, 0.55, rough(x + 7, z, 2.1)) + 0.5 * trunk) *
+        (0.35 + 0.65 * smooth(0.3, 1.5, d))
+      );
+    });
+    split(down, 2).forEach((at, i) =>
+      this.scatter(fallen(`fallen${i}`, 7 + i * 4, 0.36, AUTUMN), leaves, at, { tilt: 1 }),
+    );
+    split(rocks, 3).forEach((at, i) =>
+      this.scatter(shapes[i]!, stones, at, { sink: 0.22, shadow: true }),
+    );
+  }
+
+  heightAt(x: number, z: number): number {
+    return groundHeight(x, z);
+  }
+
+  /** Grade and exposure for this frame's daylight, over the game's own look (`Atmosphere.tune`). */
+  tune = (look: LookSettings): void => {
+    const d = look.sky.daylight;
+    look.post.exposure = 1;
+    look.post.vignette = 0.32 - 0.12 * d;
+    look.post.grain = 0.035;
+    look.post.bloomIntensity = 0.55;
+    look.post.bloomThreshold = 0.95;
+    look.moon.cloudShade = 0;
+    look.day.shafts = 0;
+    // By day the camp fire is a flame, not a lamp.
+    look.fire.intensity = 17 - 13 * d;
+    look.fire.kelvin = 2350;
+    const g = look.post.grade;
+    g.saturation = 1 + 0.07 * d;
+    g.contrast = 1.05;
+    g.shadowTint = { r: -0.004 * d, g: 0.004, b: 0.012 };
+    g.highlightTint = { r: 1.02, g: 1, b: 0.97 };
+  };
+
+  /** The sun or moon, and the light of the sky and the ground. After the atmosphere's own update. */
+  light(key: DirectionalLight, sky: HemisphereLight, daylight: number, dt: number): void {
+    setScript(daylight);
+    T.ltTime.value += dt;
+    const mix = (a: string, b: string, out: Color) =>
+      out.setStyle(b, SRGBColorSpace).lerp(scratch.setStyle(a, SRGBColorSpace), daylight);
+    const { day, night } = SCRIPT;
+    const n = (a: number, b: number) => b + (a - b) * daylight;
+    mix(day.sun, night.sun, key.color);
+    key.intensity = n(day.sunPower, night.sunPower);
+    key.shadow.intensity = 1;
+    mix(day.sky, night.sky, sky.color);
+    mix(day.bounce, night.bounce, sky.groundColor);
+    sky.intensity = n(day.skyPower, night.skyPower);
+    // One window at the top of the tower is lit, at night only.
+    this.glass.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
+    if (daylight > 0.99) this.glass.color.set('#6fa0ab');
+  }
+
+  dispose(): void {
+    this.root.traverse((o) => (o as Mesh).geometry?.dispose());
+    for (const t of this.textures) t.dispose();
+    for (const m of this.materials) m.dispose();
+    this.player.dispose();
+    this.root.removeFromParent();
+  }
+}
+const scratch = new Color();

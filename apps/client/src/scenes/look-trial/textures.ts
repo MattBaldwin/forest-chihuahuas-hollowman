@@ -1,0 +1,538 @@
+import { createRng } from '@fch/shared';
+import {
+  DataTexture,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  NoColorSpace,
+  RepeatWrapping,
+  RGBAFormat,
+  type Texture,
+} from 'three';
+
+/** The trial's textures, all painted here in code (#315): no files to download. */
+
+const TAU = Math.PI * 2;
+type Ctx = CanvasRenderingContext2D;
+
+function canvas(size: number): Ctx {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  return c.getContext('2d', { willReadFrequently: true })!;
+}
+
+const grey = (v: number) => {
+  const g = Math.round(Math.min(1, Math.max(0, v)) * 255);
+  return `rgb(${g},${g},${g})`;
+};
+
+/** One leaf from its stalk at (x, y) along `a`: pointed, a lit half, a shaded half and a rib. */
+function leaf(g: Ctx, x: number, y: number, a: number, len: number, wide: number, tone: number) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(a);
+  const half = (side: number, v: number) => {
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.bezierCurveTo(len * 0.18, side * wide, len * 0.62, side * wide * 0.95, len, 0);
+    g.closePath();
+    g.fillStyle = g.strokeStyle = grey(v);
+    g.fill();
+    g.lineWidth = 1;
+    g.stroke();
+  };
+  half(-1, tone * 1.08);
+  half(1, tone * 0.86);
+  g.strokeStyle = grey(tone * 1.25);
+  g.lineWidth = Math.max(1.5, len * 0.022);
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(len * 0.86, 0);
+  g.stroke();
+  g.restore();
+}
+
+/** Leaves fanning out of a cell's centre, the back ones dark, the front ones light. */
+function cluster(
+  g: Ctx,
+  ox: number,
+  oy: number,
+  s: number,
+  seed: string,
+  count: number,
+  len: number,
+) {
+  const rng = createRng(seed);
+  for (let i = 0; i < count; i++) {
+    const t = i / (count - 1);
+    const r = (1 - t) * s * 0.3 + rng.float(0, s * 0.05);
+    const a = i * 2.39996 + rng.float(-0.25, 0.25);
+    const l = s * len * rng.float(0.82, 1.12);
+    const reach = Math.min(r, s * 0.47 - l);
+    leaf(
+      g,
+      ox + s / 2 + Math.cos(a) * reach,
+      oy + s / 2 + Math.sin(a) * reach,
+      a + rng.float(-0.45, 0.45),
+      l,
+      l * rng.float(0.27, 0.34),
+      0.42 + 0.42 * t + rng.float(-0.05, 0.05),
+    );
+  }
+}
+
+/** A conifer bough along +x: a stem with thick needle sprays either side. */
+function bough(g: Ctx, ox: number, oy: number, s: number) {
+  const rng = createRng('look-trial/bough');
+  const cy = oy + s / 2;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < 15; i++) {
+      const t = i / 14;
+      const x = ox + s * (0.03 + 0.78 * t);
+      const len = s * (0.36 * (1 - t) ** 0.75 + 0.1);
+      for (const side of [-1, 1]) {
+        const a = side * (1.02 - 0.42 * t) + rng.float(-0.07, 0.07);
+        const v = (pass ? 0.72 : 0.42) + rng.float(-0.06, 0.08);
+        // Each spray is a tapering tuft with a toothed edge.
+        g.save();
+        g.translate(x, cy);
+        g.rotate(a);
+        const l = len * (pass ? 0.8 : 1);
+        g.fillStyle = grey(v);
+        g.beginPath();
+        g.moveTo(0, 0);
+        const teeth = 6;
+        for (let k = 0; k <= teeth; k++) {
+          const u = k / teeth;
+          const w = l * 0.17 * Math.sin(Math.PI * (0.18 + 0.8 * u)) + 2;
+          g.lineTo(l * (u * 0.86 + 0.1), -w);
+          g.lineTo(l * (u * 0.86 + 0.06), -w * 0.55);
+        }
+        g.lineTo(l, 0);
+        for (let k = teeth; k >= 0; k--) {
+          const u = k / teeth;
+          const w = l * 0.17 * Math.sin(Math.PI * (0.18 + 0.8 * u)) + 2;
+          g.lineTo(l * (u * 0.86 + 0.06), w * 0.55);
+          g.lineTo(l * (u * 0.86 + 0.1), w);
+        }
+        g.closePath();
+        g.fill();
+        g.strokeStyle = grey(v * 1.22);
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.lineTo(l * 0.85, 0);
+        g.stroke();
+        g.restore();
+      }
+    }
+  }
+  leaf(g, ox + s * 0.78, cy, 0, s * 0.18, s * 0.035, 0.85);
+  g.strokeStyle = grey(0.3);
+  g.lineWidth = s * 0.012;
+  g.beginPath();
+  g.moveTo(ox + s * 0.01, cy);
+  g.lineTo(ox + s * 0.85, cy);
+  g.stroke();
+}
+
+/** A fern frond along +x: overlapping leaflets, longest a third of the way up. */
+function frond(g: Ctx, ox: number, oy: number, s: number) {
+  const cy = oy + s / 2;
+  const n = 19;
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1);
+    const x = ox + s * (0.05 + 0.88 * t);
+    const len =
+      s * 0.4 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.35 * t) + s * 0.02;
+    for (const side of [-1, 1])
+      leaf(
+        g,
+        x,
+        cy,
+        side * (1.28 - 0.5 * t),
+        len,
+        s * 0.022 + len * 0.07,
+        0.62 + 0.2 * t + (side < 0 ? 0.1 : 0),
+      );
+  }
+  g.strokeStyle = grey(0.95);
+  g.lineWidth = s * 0.012;
+  g.beginPath();
+  g.moveTo(ox, cy);
+  g.lineTo(ox + s * 0.95, cy);
+  g.stroke();
+}
+
+/** Where each picture sits in the leaf atlas: u, v of its corner; each is half the atlas. */
+export const LEAF_CELL = {
+  broad: [0, 0.5],
+  small: [0.5, 0.5],
+  bough: [0, 0],
+  frond: [0.5, 0],
+} as const;
+export type LeafCell = keyof typeof LEAF_CELL;
+
+/**
+ * The leaf atlas. RGB is a tone the material multiplies the plant's own colour by; A is the shape.
+ * The mip levels are built here so a shrinking card keeps the share of it that is leaf (alpha
+ * tested foliage otherwise thins to twigs with distance), and transparent texels take their
+ * neighbours' tone, so edges have no dark fringe.
+ */
+export function leafAtlas(size = 1024): Texture {
+  const g = canvas(size);
+  const s = size / 2;
+  cluster(g, 0, 0, s, 'look-trial/broad', 30, 0.27);
+  // A solid spot at the first cluster's heart, for shapes that need no cut-out (`SOLID` in plants).
+  g.fillStyle = grey(0.667);
+  g.beginPath();
+  g.arc(s / 2, s / 2, 7, 0, TAU);
+  g.fill();
+  cluster(g, s, 0, s, 'look-trial/small', 58, 0.17);
+  bough(g, 0, s, s);
+  frond(g, s, s, s);
+  const base = g.getImageData(0, 0, size, size).data;
+  let level = { size, data: new Uint8Array(base.buffer.slice(0)) };
+  bleed(level.data, size);
+  const cells = size / 2;
+  const want = coverage(level.data, size, cells, 1);
+  const mipmaps = [{ data: level.data, width: size, height: size }];
+  while (level.size > 1) {
+    const half = level.size / 2;
+    const next = new Uint8Array(half * half * 4);
+    for (let y = 0; y < half; y++)
+      for (let x = 0; x < half; x++)
+        for (let c = 0; c < 4; c++) {
+          const at = (dx: number, dy: number) =>
+            level.data[((y * 2 + dy) * level.size + x * 2 + dx) * 4 + c]!;
+          next[(y * half + x) * 4 + c] = (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1) + 2) >> 2;
+        }
+    if (half >= 8) {
+      const cell = half / 2;
+      want.forEach((share, i) => {
+        let lo = 0.5;
+        let hi = 4;
+        for (let k = 0; k < 9; k++) {
+          const mid = (lo + hi) / 2;
+          if (coverage(next, half, cell, mid)[i]! < share) lo = mid;
+          else hi = mid;
+        }
+        const x0 = (i % 2) * cell;
+        const y0 = (i >> 1) * cell;
+        for (let y = y0; y < y0 + cell; y++)
+          for (let x = x0; x < x0 + cell; x++) {
+            const k = (y * half + x) * 4 + 3;
+            next[k] = Math.min(255, next[k]! * hi);
+          }
+      });
+    }
+    level = { size: half, data: next };
+    mipmaps.push({ data: next, width: half, height: half });
+  }
+  // Rows run top-down on a canvas and bottom-up in GL: flip every level once here.
+  for (const m of mipmaps) m.data = flip(m.data, m.width);
+  const t = new DataTexture(mipmaps[0]!.data, size, size, RGBAFormat);
+  t.mipmaps = mipmaps as unknown as typeof t.mipmaps;
+  t.generateMipmaps = false;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.magFilter = LinearFilter;
+  t.colorSpace = NoColorSpace;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
+function flip(d: Uint8Array, w: number): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(d.length);
+  for (let y = 0; y < w; y++) out.set(d.subarray(y * w * 4, (y + 1) * w * 4), (w - 1 - y) * w * 4);
+  return out;
+}
+
+function coverage(d: Uint8Array, size: number, cell: number, scale: number): number[] {
+  const out = [0, 0, 0, 0];
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++)
+      if (d[(y * size + x) * 4 + 3]! * scale > 127)
+        out[(x >= cell ? 1 : 0) + (y >= cell ? 2 : 0)]!++;
+  return out.map((n) => n / (cell * cell));
+}
+
+function bleed(d: Uint8Array, w: number): void {
+  // Two sweeps carry the last solid tone across the gaps: cheap, and only ever seen when filtered.
+  for (let y = 0; y < w; y++) {
+    let v = 150;
+    for (const dir of [1, -1])
+      for (let i = 0; i < w; i++) {
+        const k = (y * w + (dir > 0 ? i : w - 1 - i)) * 4;
+        if (d[k + 3]! > 200) v = d[k]!;
+        else if (d[k + 3]! < 200) d[k] = d[k + 1] = d[k + 2] = v;
+      }
+  }
+}
+
+// --- Tiling surface detail: R tone, G height, BA the slope (a normal's x and y). -----------------
+
+type Field = (u: number, v: number) => number;
+
+function hash2(x: number, y: number, s: number): number {
+  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s, 2147483647 - 58);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const wrap = (i: number, n: number) => ((i % n) + n) % n;
+
+/** Tiling value noise with `nx` by `ny` cells. */
+function value(u: number, v: number, nx: number, ny: number, s: number): number {
+  const x = u * nx;
+  const y = v * ny;
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const fx = x - xi;
+  const fy = y - yi;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const at = (i: number, j: number) => hash2(wrap(xi + i, nx), wrap(yi + j, ny), s);
+  return (
+    (at(0, 0) * (1 - sx) + at(1, 0) * sx) * (1 - sy) + (at(0, 1) * (1 - sx) + at(1, 1) * sx) * sy
+  );
+}
+
+/** Tiling cells: distance to the nearest point, to the second, and the nearest one's own number. */
+function cell(u: number, v: number, nx: number, ny: number, s: number): [number, number, number] {
+  const x = u * nx;
+  const y = v * ny;
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  let d1 = 9;
+  let d2 = 9;
+  let id = 0;
+  for (let j = -1; j <= 1; j++)
+    for (let i = -1; i <= 1; i++) {
+      const cx = wrap(xi + i, nx);
+      const cy = wrap(yi + j, ny);
+      const d = Math.hypot(
+        xi + i + 0.15 + 0.7 * hash2(cx, cy, s) - x,
+        yi + j + 0.15 + 0.7 * hash2(cx, cy, s + 1) - y,
+      );
+      if (d < d1) {
+        d2 = d1;
+        d1 = d;
+        id = hash2(cx, cy, s + 2);
+      } else if (d < d2) d2 = d;
+    }
+  return [d1, d2, id];
+}
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const step = (a: number, b: number, v: number) => {
+  const t = clamp01((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+
+function detail(size: number, slope: number, height: Field, tone: Field): Texture {
+  const h = new Float32Array(size * size);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) h[y * size + x] = height((x + 0.5) / size, (y + 0.5) / size);
+  const d = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const at = (i: number, j: number) => h[wrap(y + j, size) * size + wrap(x + i, size)]!;
+      const k = (y * size + x) * 4;
+      d[k] = clamp01(tone((x + 0.5) / size, (y + 0.5) / size)) * 255;
+      d[k + 1] = clamp01(at(0, 0)) * 255;
+      d[k + 2] = clamp01(0.5 + (at(-1, 0) - at(1, 0)) * slope) * 255;
+      d[k + 3] = clamp01(0.5 + (at(0, -1) - at(0, 1)) * slope) * 255;
+    }
+  const t = new DataTexture(d, size, size, RGBAFormat);
+  tiled(t);
+  t.needsUpdate = true;
+  return t;
+}
+
+function tiled(t: Texture): void {
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.generateMipmaps = true;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.magFilter = LinearFilter;
+  t.colorSpace = NoColorSpace;
+  t.anisotropy = 8;
+}
+
+/** Bark in long, chunky plates with deep cracks between them. */
+export function barkDetail(): Texture {
+  const h: Field = (u, v) => {
+    // Ridges run up the trunk, waver, and fork where two furrows meet.
+    const wu = u + (value(u, v, 5, 4, 3) - 0.5) * 0.11 + (value(u, v, 11, 9, 13) - 0.5) * 0.035;
+    const a = 1 - Math.abs(2 * value(wu, v, 13, 2, 5) - 1);
+    const b = 1 - Math.abs(2 * value(wu + 0.5, v, 21, 3, 9) - 1);
+    const furrow = Math.max(step(0.72, 0.98, a), 0.75 * step(0.8, 1, b));
+    const flake = value(u, v, 30, 7, 7);
+    return (1 - furrow) * (0.7 + 0.3 * flake);
+  };
+  return detail(512, 2.6, h, (u, v) => {
+    const t = h(u, v);
+    return 0.2 + 0.62 * t + 0.16 * (value(u, v, 5, 3, 21) - 0.5);
+  });
+}
+
+/** Birch: smooth, pale, with dark sideways scars. */
+export function birchDetail(): Texture {
+  const scar = (u: number, v: number) => {
+    let m = 0;
+    for (const [nx, ny, s, w] of [
+      [3, 26, 5, 0.16],
+      [6, 48, 9, 0.12],
+    ] as const) {
+      const [d] = cell(u, v, nx, ny, s);
+      const on = hash2(Math.floor(v * ny), 7, s) > 0.45 ? 1 : 0;
+      m = Math.max(m, on * (1 - step(w, w * 2.1, d)));
+    }
+    return m;
+  };
+  return detail(
+    512,
+    1.1,
+    (u, v) => 0.8 - 0.4 * scar(u, v) + 0.1 * value(u, v, 6, 24, 3),
+    (u, v) => 0.66 - 0.5 * scar(u, v) + 0.16 * (value(u, v, 5, 14, 8) - 0.5),
+  );
+}
+
+/** Fractured stone: broad facets, a few cracks. */
+export function rockDetail(): Texture {
+  const h: Field = (u, v) => {
+    const [a, b, id] = cell(u + 0.05 * value(u, v, 5, 5, 2), v, 5, 5, 71);
+    return 0.35 + 0.35 * id + 0.2 * step(0, 0.12, b - a) + 0.16 * value(u, v, 26, 26, 9);
+  };
+  return detail(
+    256,
+    1.4,
+    h,
+    (u, v) => 0.18 + 0.62 * h(u, v) + 0.12 * (value(u, v, 40, 40, 6) - 0.5),
+  );
+}
+
+/** Stamp shapes on a wrapping canvas, then read tone and height from it. */
+function stamped(size: number, slope: number, paint: (g: Ctx, size: number) => void): Texture {
+  const g = canvas(size);
+  paint(g, size);
+  const src = g.getImageData(0, 0, size, size).data;
+  const read = (u: number, v: number) =>
+    src[(Math.min(size - 1, (v * size) | 0) * size + Math.min(size - 1, (u * size) | 0)) * 4]! /
+    255;
+  return detail(size, slope, read, read);
+}
+const wrapped = (
+  size: number,
+  x: number,
+  y: number,
+  reach: number,
+  draw: (x: number, y: number) => void,
+) => {
+  for (const dx of [-size, 0, size])
+    for (const dy of [-size, 0, size])
+      if (x + dx > -reach && x + dx < size + reach && y + dy > -reach && y + dy < size + reach)
+        draw(x + dx, y + dy);
+};
+
+/** Fallen leaves lying over each other. */
+export function litterDetail(): Texture {
+  return stamped(512, 1.2, (g, size) => {
+    const rng = createRng('look-trial/litter');
+    g.fillStyle = grey(0.2);
+    g.fillRect(0, 0, size, size);
+    for (let i = 0; i < 420; i++) {
+      const a = rng.float(0, TAU);
+      const l = rng.float(38, 66);
+      const v = 0.26 + 0.5 * (i / 420) + rng.float(-0.1, 0.12);
+      wrapped(size, rng.float(0, size), rng.float(0, size), 70, (x, y) => {
+        leaf(g, x + 2, y + 4, a, l, l * 0.3, 0.14);
+        leaf(g, x, y, a, l, l * 0.3, v);
+      });
+    }
+  });
+}
+
+/** Short turf: overlapping strokes, dark between, light on top. */
+export function turfDetail(): Texture {
+  return stamped(512, 0.9, (g, size) => {
+    const rng = createRng('look-trial/turf');
+    g.fillStyle = grey(0.24);
+    g.fillRect(0, 0, size, size);
+    for (let i = 0; i < 2600; i++) {
+      const a = -Math.PI / 2 + rng.float(-1.1, 1.1);
+      const l = rng.float(20, 42);
+      const v = 0.26 + 0.44 * (i / 2600) + rng.float(-0.06, 0.08);
+      wrapped(size, rng.float(0, size), rng.float(0, size), 44, (x, y) => {
+        g.strokeStyle = grey(v);
+        g.lineWidth = rng.float(3, 5);
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(x, y);
+        g.quadraticCurveTo(
+          x + Math.cos(a) * l * 0.5,
+          y + Math.sin(a) * l * 0.6,
+          x + Math.cos(a) * l * 1.2,
+          y + Math.sin(a) * l,
+        );
+        g.stroke();
+      });
+    }
+  });
+}
+
+/** Woven cloth: fine enough to read only up close. */
+export function clothDetail(): Texture {
+  return detail(
+    256,
+    0.9,
+    (u, v) => {
+      const a = Math.sin(u * TAU * 32) * 0.5 + 0.5;
+      const b = Math.sin(v * TAU * 32) * 0.5 + 0.5;
+      const over = (Math.floor(u * 32) + Math.floor(v * 32)) % 2;
+      return 0.4 + 0.3 * (over ? a : b) + 0.12 * value(u, v, 9, 9, 4);
+    },
+    (u, v) => 0.5 + 0.1 * (value(u, v, 32, 32, 3) - 0.5) + 0.12 * (value(u, v, 6, 6, 5) - 0.5),
+  );
+}
+
+/** Trodden earth: overlapping dabs of dry soil, darker hollows, and small stones pressed in. */
+export function dirtDetail(): Texture {
+  return stamped(1024, 1.5, (g, size) => {
+    const rng = createRng('look-trial/dirt');
+    g.fillStyle = grey(0.42);
+    g.fillRect(0, 0, size, size);
+    const dab = (
+      x: number,
+      y: number,
+      l: number,
+      w: number,
+      a: number,
+      v: number,
+      alpha: number,
+    ) => {
+      g.globalAlpha = alpha;
+      g.fillStyle = grey(v);
+      g.beginPath();
+      g.ellipse(x, y, l, w, a, 0, TAU);
+      g.fill();
+    };
+    for (let i = 0; i < 2600; i++) {
+      const t = i / 2600;
+      const l = rng.float(60, 110) * (1 - t) + rng.float(9, 26);
+      const a = rng.float(-0.5, 0.5);
+      const v = rng.float(0.26, 0.62);
+      wrapped(size, rng.float(0, size), rng.float(0, size), 140, (x, y) =>
+        dab(x, y, l, l * 0.42, a, v, 0.3),
+      );
+    }
+    for (let i = 0; i < 900; i++) {
+      const r = rng.float(1.6, 4) * (rng.next() < 0.12 ? 2.4 : 1);
+      const a = rng.float(0, TAU);
+      const v = rng.float(0.5, 0.82);
+      wrapped(size, rng.float(0, size), rng.float(0, size), 20, (x, y) => {
+        dab(x + r * 0.35, y + r * 0.5, r * 1.15, r * 0.9, a, 0.16, 0.6);
+        dab(x, y, r, r * 0.75, a, v, 1);
+        dab(x - r * 0.2, y - r * 0.2, r * 0.5, r * 0.35, a, Math.min(1, v + 0.12), 1);
+      });
+    }
+    g.globalAlpha = 1;
+  });
+}
