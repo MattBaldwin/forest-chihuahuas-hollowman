@@ -21,21 +21,26 @@ import {
   ChihuahuaHudView,
   PartyChips,
   cueAngle,
+  isCalm,
   nearestWild,
 } from '../src/ui/screens/chihuahuas/ChihuahuaHud';
 import { gameStore } from '../src/state/game-store';
 
-/** The HUD as it would draw now. */
+/** The HUD as it would draw now, derived as `ChihuahuaHud` does. */
 const ChihuahuaHud = () => {
   const g = gameStore.getState();
+  const state = chihuahuaStore.getState();
+  const self = g.localEntityId === null ? undefined : g.entities[g.localEntityId];
   return (
     <ChihuahuaHudView
-      state={chihuahuaStore.getState()}
-      entities={g.entities}
-      me={g.localEntityId}
+      state={state}
+      near={nearestWild(self, g.entities, state.wild, 3)}
+      calm={!!self && isCalm(self, g.entities)}
       inventory={g.inventory}
       cueShown
       noticeShown
+      self={self?.transform ?? null}
+      dogAt={state.trial ? (g.entities[state.trial.dog]?.transform ?? null) : null}
     />
   );
 };

@@ -6,6 +6,7 @@ import {
   type EntityState,
   type InventoryState,
   type PartyRecord,
+  type TransformState,
 } from '@fch/protocol';
 import { useEffect, useState } from 'react';
 import { gameContent } from '../../../content';
@@ -40,55 +41,82 @@ const FOE_NEAR = 15;
  * small naming prompt that never blocks play, and the party. Every button sends an intent.
  */
 export function ChihuahuaHud() {
-  const entities = useGameState((s) => s.entities);
-  const me = useGameState((s) => s.localEntityId);
-  const inventory = useGameState((s) => s.inventory);
   const state = useChihuahuaState((s) => s);
+  const inventory = useGameState((s) => s.inventory);
+  // Snapshots arrive 20 times a second: subscribe to what they decide (primitives), so the HUD
+  // re-renders when those change, not on every snapshot.
+  const nearKey = useGameState((s) => {
+    const n = nearestWild(selfOf(s), s.entities, state.wild, recruitReach());
+    return n ? `${n.eid}|${n.chihuahuaId}` : '';
+  });
+  const calm = useGameState((s) => {
+    const self = selfOf(s);
+    return !!self && isCalm(self, s.entities);
+  });
   const cueShown = useFresh(state.cue?.id ?? null, CUE_MS);
   const noticeShown = useFresh(state.notice?.id ?? null, NOTICE_MS);
+  // Positions only while something points (a fresh cue, or a trial): then every snapshot counts.
+  const pointing = (state.cue !== null && cueShown) || state.trial !== null;
+  const self = useGameState((s) => (pointing ? (selfOf(s)?.transform ?? null) : null));
+  const dogAt = useGameState((s) =>
+    state.trial ? (s.entities[state.trial.dog]?.transform ?? null) : null,
+  );
+  const [eid, chihuahuaId] = nearKey.split('|');
   return (
     <ChihuahuaHudView
       state={state}
-      entities={entities}
-      me={me}
+      near={nearKey ? { eid: Number(eid), chihuahuaId: chihuahuaId! } : null}
+      calm={calm}
       inventory={inventory}
       cueShown={cueShown}
       noticeShown={noticeShown}
+      self={self}
+      dogAt={dogAt}
     />
   );
 }
 
+function selfOf(s: {
+  localEntityId: EntityId | null;
+  entities: Readonly<Record<EntityId, EntityState>>;
+}): EntityState | undefined {
+  return s.localEntityId === null ? undefined : s.entities[s.localEntityId];
+}
+
 export interface ChihuahuaHudViewProps {
   state: ChihuahuaState;
-  entities: Readonly<Record<EntityId, EntityState>>;
-  me: EntityId | null;
+  /** The wild chihuahua in reach, if any (`nearestWild`). */
+  near: { eid: EntityId; chihuahuaId: string } | null;
+  /** Unhurt with no foe near (`isCalm`): a moment to ask for a name. */
+  calm: boolean;
   inventory: InventoryState | null;
   /** Whether the cue and the notice are still up (they fade). */
   cueShown: boolean;
   noticeShown: boolean;
+  /** Where the player is and faces, while a cue or the trial pointer shows. */
+  self: TransformState | null;
+  /** Where the trial's chihuahua is, during a trial. */
+  dogAt: TransformState | null;
 }
 
 /** The HUD as a pure view of its state (tests render it directly). */
 export function ChihuahuaHudView({
   state,
-  entities,
-  me,
+  near,
+  calm,
   inventory,
   cueShown,
   noticeShown,
+  self,
+  dogAt,
 }: ChihuahuaHudViewProps) {
-  const { party, wild, trial, cue, notice, skipped, choosing } = state;
-  const self = me !== null ? entities[me] : undefined;
-  const near = nearestWild(self, entities, wild, recruitReach());
+  const { party, trial, cue, notice, skipped, choosing } = state;
   const members = party?.members ?? [];
   const toName = members.find((m) => !m.named && !skipped.has(m.instanceId));
-  const calm = !trial && !!self && isCalm(self, entities);
   return (
     <>
-      {cue && cueShown && self?.transform && <CueBadge cue={cue} self={self} />}
-      {trial && self?.transform && entities[trial.dog]?.transform && (
-        <TrialPointer self={self} dog={entities[trial.dog]!} />
-      )}
+      {cue && cueShown && self && <CueBadge cue={cue} self={self} />}
+      {trial && self && dogAt && <TrialPointer self={self} dog={dogAt} />}
       <div className={styles.anchor}>
         {notice && noticeShown && <Notice notice={notice} />}
         {trial && <TrialBar trial={trial} />}
@@ -106,7 +134,9 @@ export function ChihuahuaHudView({
           )
         )}
       </div>
-      {toName && calm && !choosing && <NamePrompt key={toName.instanceId} member={toName} />}
+      {toName && calm && !trial && !choosing && (
+        <NamePrompt key={toName.instanceId} member={toName} />
+      )}
     </>
   );
 }
@@ -142,7 +172,10 @@ export function nearestWild(
 }
 
 /** Unhurt, and no foe near: a moment to name a chihuahua. */
-function isCalm(self: EntityState, entities: Readonly<Record<EntityId, EntityState>>): boolean {
+export function isCalm(
+  self: EntityState,
+  entities: Readonly<Record<EntityId, EntityState>>,
+): boolean {
   const c = self.combat;
   if (c && c.health < c.healthMax) return false;
   const at = self.transform;
@@ -337,9 +370,8 @@ function NamePrompt({ member }: { member: PartyRecord }) {
  * Where a bark or growl came from, on a ring round the crosshair: for players without sound
  * (owner: a phone on mute). Relative to where the player faces, as the follow camera looks.
  */
-function CueBadge({ cue, self }: { cue: Cue; self: EntityState }) {
-  const t = self.transform!;
-  const angle = cueAngle(t, cue);
+function CueBadge({ cue, self }: { cue: Cue; self: TransformState }) {
+  const angle = cueAngle(self, cue);
   return (
     <div
       key={cue.id}
@@ -358,9 +390,7 @@ function CueBadge({ cue, self }: { cue: Cue; self: EntityState }) {
  * During a trial, where its chihuahua is and how far (owner item 9: FOLLOW at night on an upright
  * phone, whose view is narrower than the sim's 60° cone; the pointer is never off-screen).
  */
-function TrialPointer({ self, dog }: { self: EntityState; dog: EntityState }) {
-  const t = self.transform!;
-  const d = dog.transform!;
+function TrialPointer({ self: t, dog: d }: { self: TransformState; dog: TransformState }) {
   const angle = cueAngle(t, d);
   return (
     <div
