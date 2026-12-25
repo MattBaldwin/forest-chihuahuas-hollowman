@@ -103,16 +103,11 @@ test('single player: opening pauses; drag and keyboard equip through the sim', a
   await expect(tooltip.getByTestId('stat-comparison')).toContainText('Damage');
 });
 
-test('single player: right-click, keyboard moves and unequip; closing resumes', async ({
-  page,
-}) => {
-  await openSinglePlayerInventory(page);
-  const screen = page.getByTestId('inventory');
-  const pausedAt = (await state(page)).tick;
-  await drag(page, `inv-${await slotOf(page, 'item.camp-jacket')}`, 'equip-BODY');
-  await expect(page.getByTestId('equip-BODY')).toHaveAttribute('data-item', 'item.camp-jacket');
+// "Right-click, keyboard moves and unequip" was one test near the 60 s limit on slow machines.
+// It is three now, each from a fresh start, with the same checks (#300).
 
-  // Right-click the marshmallows and split the stack.
+test('single player: right-click a stack and split it from the menu', async ({ page }) => {
+  await openSinglePlayerInventory(page);
   const marsh = await slotOf(page, 'item.marshmallow');
   await page.getByTestId(`inv-${marsh}`).click({ button: 'right' });
   await page
@@ -126,8 +121,11 @@ test('single player: right-click, keyboard moves and unequip; closing resumes', 
     )
     .toBe(2);
   note('split from the menu');
+});
 
-  // Keyboard move: pick up the bone with Enter, walk to an empty slot, put it down.
+test('single player: keyboard moves pick up with Enter and walk the grid', async ({ page }) => {
+  await openSinglePlayerInventory(page);
+  // Pick up the bone with Enter, walk to an empty slot, put it down.
   const bone = await slotOf(page, 'item.bone');
   const slots = (await state(page)).inventory!.slots;
   const empty = slots.findIndex((s, i) => s === null && i > bone);
@@ -140,10 +138,21 @@ test('single player: right-click, keyboard moves and unequip; closing resumes', 
     await page.keyboard.press(dc > 0 ? 'ArrowRight' : 'ArrowLeft');
   await page.keyboard.press('Enter');
   await expect.poll(() => slotOf(page, 'item.bone')).toBe(empty);
+});
 
-  // Drag the jacket back off into the pack.
-  await drag(page, 'equip-BODY', `inv-${bone}`);
+test('single player: unequip by dragging back to the pack; closing resumes', async ({ page }) => {
+  await openSinglePlayerInventory(page);
+  const screen = page.getByTestId('inventory');
+  const pausedAt = (await state(page)).tick;
+  await drag(page, `inv-${await slotOf(page, 'item.camp-jacket')}`, 'equip-BODY');
+  await expect(page.getByTestId('equip-BODY')).toHaveAttribute('data-item', 'item.camp-jacket');
+
+  // Drag the jacket back off into an empty pack slot.
+  const empty = (await state(page)).inventory!.slots.findIndex((s) => s === null);
+  expect(empty, 'an empty pack slot').toBeGreaterThanOrEqual(0);
+  await drag(page, 'equip-BODY', `inv-${empty}`);
   await expect(page.getByTestId('equip-BODY')).toHaveAttribute('data-filled', 'false');
+  await expect.poll(() => slotOf(page, 'item.camp-jacket')).toBe(empty);
 
   // Escape closes, and the game runs again.
   await page.keyboard.press('Escape');
