@@ -210,50 +210,37 @@ function build(): Record<CarvedName, Carving> {
     ],
   };
 
-  const streak = (y: number, x0: number, x1: number, w: number) =>
-    taper(
-      [
-        [x0, y + 0.6],
-        [(x0 + x1) / 2, y + 0.1],
-        [x1, y],
-      ],
-      0.3,
-      w,
-    );
-  // Dodge: a figure leaning hard to one side, legs wide, a swept trail behind it.
+  // Dodge (#296 round 6 review: not a sprint): a figure sidestepping, low and leaning away, one
+  // leg still planted, under a hooked arrow arcing over to where it goes. No speed streaks.
   // prettier-ignore
   const dodge: Carving = {
     body: [
-      ell(16.4, 5.2, 2.5, 2.5, 0, 360, 10),
-      taper([[15.2, 8.4], [13.4, 11.4], [11.6, 14.2]], 4.6, 3.6),
-      taper([[14.6, 9.4], [18, 11.2], [20.6, 10.2]], 2, 1.5),
-      taper([[12.2, 13.8], [15.8, 17.4], [18, 21.8]], 2.6, 2.1),
-      taper([[11, 14.4], [7.8, 18.2], [4.8, 19.8]], 2.6, 2.1),
-      streak(5.2, 2.6, 11.2, 2.1),
-      streak(9.4, 0.8, 9.4, 2.3),
-      streak(13.4, 2.2, 7.4, 1.9),
+      ell(9.4, 9.2, 2.4, 2.4, 0, 360, 10),
+      taper([[10.8, 11.6], [12.4, 14.4], [13.4, 16.8]], 4.4, 3.6),
+      taper([[13.6, 16.4], [17.4, 19.2], [21, 21.8]], 2.6, 2.1),
+      taper([[12.6, 17], [10, 19.4], [10.6, 22.6]], 2.6, 2.2),
+      taper([[11.4, 12.4], [7.8, 13.6], [5.2, 16.2]], 2, 1.5),
+      taper([[20.8, 12.6], [19.6, 7.4], [16, 3.8], [11, 2.6], [6.6, 3.6]], 1.5, 2),
+      P(3.4, 4.6, 6.1, 1.2, 7.2, 6),
     ],
-    cuts: [slit(14.4, 9.4, 12.6, 12.6, 0.8), slit(15.2, 3.8, 17.2, 3.6, 0.6)],
+    cuts: [slit(12.2, 12.6, 13.6, 15.8, 0.8), slit(8.4, 8.2, 10.4, 7.8, 0.6)],
   };
 
-  // Light: a long flashlight with a wide head, a clear gap, then one solid beam.
-  const lightOpts = { r: -24, s: 0.82, tx: -0.8, ty: 2.4 };
+  // Light (#296 round 6 review): one joined piece, handle and flared head, larger, and three
+  // short beam strokes out of the glass.
+  const lightOpts = { r: -24, s: 1, tx: 0.2, ty: 1.6 };
   // prettier-ignore
   const flashlight: Carving = {
     body: xfAll(
       [
-        [...ell(2, 12, 1.4, 1.8, 90, 270, 4), [9.6, 10.2], [9.6, 13.8]],
-        P(9.4, 10.2, 11.6, 8.6, 11.6, 15.4, 9.4, 13.8),
-        P(11.4, 7.4, 13.4, 7.4, 13.4, 16.6, 11.4, 16.6),
-        // The beam, a clear gap from the glass.
-        P(15, 9.6, 25.2, 5.6, 25.2, 18.4, 15, 14.4),
+        [...ell(2.6, 12, 1.4, 1.9, 90, 270, 4), [10.2, 10.1], [14.6, 7.2], [14.6, 16.8], [10.2, 13.9]],
+        taper([[16.6, 12], [23, 12]], 2.2, 1.3),
+        taper([[16.4, 8.8], [21.4, 5.8]], 1.9, 1.2),
+        taper([[16.4, 15.2], [21.4, 18.2]], 1.9, 1.2),
       ],
       lightOpts,
     ),
-    cuts: xfAll(
-      [slit(2.6, 11, 8.8, 11, 0.8), slit(9.8, 10.6, 11.2, 9.6, 0.5), slit(16.6, 10.8, 23.8, 8.2, 0.7)],
-      lightOpts,
-    ),
+    cuts: xfAll([slit(3.6, 11.1, 9.6, 11.1, 0.8), slit(13.4, 8.8, 13.4, 15.2, 0.7)], lightOpts),
   };
 
   // Gather: a hand closed round a twig in leaf.
@@ -319,29 +306,17 @@ function build(): Record<CarvedName, Carving> {
     cuts: xfAll([slit(9, 15.4, 15, 14.4, 0.9)], { r: 24, tx: 1.8, ty: 0.4 }),
   };
 
-  // Pick up: a cupped hand, side on, closing over a pouch tied at the neck.
+  // Pick up (#296 round 6 review: a hand that is still a hand at real size): Use's open hand,
+  // fingers down, reaching to a pouch under it.
+  const pickOpts = { r: 180, s: 0.74, tx: -2, ty: -3.4 };
   // prettier-ignore
   const pickUp: Carving = {
     body: [
-      // The back of the hand from the wrist, curling down into the fingers.
-      taper([[22.6, 4], [18, 4.4], [13, 5.4], [9.2, 7.4], [6.8, 10.2], [6.2, 13.6]], 5.2, 2.6),
-      // The thumb, under the palm.
-      taper([[16.6, 5.6], [16.8, 8.6], [15.4, 11.6]], 2.8, 2),
-      // The pouch, its neck and the tie's two ends.
-      ell(11.2, 18.8, 5.8, 4, 0, 360, 14),
-      P(9.8, 14.2, 12.6, 14.2, 13.2, 15.8, 9.2, 15.8),
-      slit(11.2, 14.4, 8.4, 12.4, 1.8),
-      slit(11.2, 14.4, 14, 12.4, 1.8),
+      ...xfAll(hand(), pickOpts),
+      ell(12, 19.8, 4.6, 3, 0, 360, 12),
+      P(10.6, 16.4, 13.4, 16.4, 13.8, 17.4, 10.2, 17.4),
     ],
-    cuts: [
-      // The knuckles: where the fingers part as they curl.
-      slit(7.6, 7.2, 9.8, 9.2, 0.7),
-      slit(5.4, 10.6, 7.8, 11.4, 0.7),
-      // The lit edge of the hand, the tie, and the pouch.
-      slit(12.4, 4.9, 18, 3.6, 0.8),
-      slit(9.8, 15, 12.6, 15, 0.6),
-      slit(6.8, 18.4, 9.4, 16.2, 0.9),
-    ],
+    cuts: [...xfAll([slit(9, 15.4, 15, 14.4, 0.9)], pickOpts), slit(8.6, 19.6, 10.6, 18.2, 0.8)],
   };
 
   // Attack: a club studded with nails.

@@ -8,6 +8,7 @@ import { CommsHud } from './comms/CommsHud';
 import styles from './GameHud.module.css';
 import { CarvedIcon } from '../icons/CarvedIcon';
 import { GameMenu } from './GameMenu';
+import { CarvedEdge } from '../carved/CarvedEdge';
 import { InteractPrompt } from './InteractPrompt';
 import { TouchControls } from '../touch/TouchControls';
 import { selectArmed, selectFoeInAim } from '../touch/touch-context';
@@ -83,12 +84,13 @@ export function GameHud() {
         aria-hidden="true"
       />
       {codeShown && (
-        <div className={`hud-legible ${styles.code}`} data-testid="game-code">
+        <div className={`hud-legible carved ${styles.code}`} data-testid="game-code">
           <span className={styles.codeLabel}>Game code</span>
           <span className={styles.codeValue}>{code}</span>
           <span className={styles.codeLabel} data-testid="player-count">
             {players} / {MAX_PLAYERS} players
           </span>
+          <CarvedEdge seed={4} />
         </div>
       )}
       {reconnecting && (
@@ -104,7 +106,7 @@ export function GameHud() {
       <div className={styles.topRight} data-touch={touch ? 'true' : 'false'}>
         <div className={styles.clockSlot}>
           <div
-            className={`hud-legible ${styles.clock}`}
+            className={`hud-legible carved ${styles.clock}`}
             data-testid="phase-clock"
             data-known={label.detail ? 'true' : 'false'}
           >
@@ -120,6 +122,7 @@ export function GameHud() {
                 {label.detail}
               </div>
             )}
+            <CarvedEdge seed={2} />
           </div>
         </div>
         <div className={styles.buttons}>

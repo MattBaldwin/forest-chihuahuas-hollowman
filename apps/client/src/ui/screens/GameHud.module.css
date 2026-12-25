@@ -206,6 +206,7 @@
 }
 
 .clock {
+  position: relative;
   display: inline-block;
 }
 

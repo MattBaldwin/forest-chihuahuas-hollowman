@@ -17,7 +17,11 @@ import {
   type PromptTarget,
 } from '../../state/interaction-store';
 import { setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
+import { TAG_CHISEL } from '../carved/carved-edge';
 import styles from './InteractPrompt.module.css';
+
+/** The tag's carved edge (#296 round 6): half the panels' wander, one seed for every tag. */
+const TAG_CUT = { seed: 20, chisel: TAG_CHISEL } as const;
 
 /** How long a notice stays up, ms (matches the CSS fade). */
 const NOTICE_MS = 2600;
@@ -217,7 +221,7 @@ export function InteractPromptView({
           data-testid={ghost ? undefined : 'interact-tag-shape'}
         >
           <path
-            d={tagPath(spot)}
+            d={tagPath(spot, 6, TAG_CUT)}
             data-pointer={spot.pointer}
             data-kind={spot.kind}
             data-blocked={prompt?.missingTool ? 'true' : 'false'}

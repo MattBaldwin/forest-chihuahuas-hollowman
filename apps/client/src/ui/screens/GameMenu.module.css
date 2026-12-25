@@ -10,9 +10,14 @@
     max(var(--space-5), env(safe-area-inset-right)) max(var(--space-5), env(safe-area-inset-bottom))
     max(var(--space-5), env(safe-area-inset-left));
   background: rgb(5 7 10 / 62%);
+  /* The sheet's carved shape (`CarvedEdge`, drawn beside it in the same cell). */
+  --carve-fill: var(--color-panel);
+  --carve-stroke: var(--color-line-strong);
 }
 
 .sheet {
+  /* Positioned, so it paints over its carved shape (drawn before it, absolutely). */
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;

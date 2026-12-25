@@ -212,6 +212,7 @@ for (const [name, viewport, touch] of [
         const game = (window as unknown as GameHandles).__FCH__.game;
         const seq = game.getState().lastXpGain?.seq ?? 0;
         game.setState({
+          mode: 'MULTIPLAYER', // the menu shows the code in multiplayer (#296 round 6)
           gameCode: 'HKM234',
           lastXpGain: {
             seq: seq + 1,
@@ -254,7 +255,13 @@ for (const [name, viewport, touch] of [
         for (const id of ids) {
           const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
           // The game code's lines (label, code, player count) are measured one by one.
-          const probes = id === 'game-code' ? Array.from(el?.children ?? []) : el ? [el] : [];
+          // (Its carved edge, #296 round 6, is drawn, not text.)
+          const probes =
+            id === 'game-code'
+              ? Array.from(el?.children ?? []).filter((c) => !c.matches('.carved-edge'))
+              : el
+                ? [el]
+                : [];
           probes.forEach((p, i) => {
             const m = getComputedStyle(p)
               .color.match(/\d+(\.\d+)?/g)!
@@ -340,14 +347,19 @@ for (const [name, viewport, touch] of [
               .match(/\d+(\.\d+)?/g)!
               .map(Number)
               .slice(0, 4);
+          // The sheet's fill is its carved shape's (#296 round 6), drawn beside it.
+          const shape = document.querySelector('[data-testid="menu-scrim"] > .carved-edge path');
           const panel = rgb(
-            getComputedStyle(document.querySelector('[data-testid="game-menu"]')!).backgroundColor,
+            shape
+              ? getComputedStyle(shape).fill
+              : getComputedStyle(document.querySelector('[data-testid="game-menu"]')!)
+                  .backgroundColor,
           );
           return Array.from(document.querySelector('[data-testid="menu-code"]')!.children).map(
             (el) => ({ text: rgb(getComputedStyle(el).color), panel }),
           );
         });
-        expect(pairs).toHaveLength(3);
+        expect(pairs).toHaveLength(4); // label, code, players, Share (#296 round 6)
         for (const [i, { text, panel }] of pairs.entries()) {
           expect(panel.length === 3 || panel[3] === 1, 'the menu panel is opaque').toBe(true);
           const lt = luminance([text[0]!, text[1]!, text[2]!]);

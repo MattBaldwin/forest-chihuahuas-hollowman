@@ -1,6 +1,7 @@
 import { MAX_PLAYERS } from '@fch/protocol';
 import { useEffect, useState } from 'react';
 import { useApp } from '../app-context';
+import { CarvedEdge } from '../carved/CarvedEdge';
 import styles from './GameMenu.module.css';
 import { joinLink } from './lobby-labels';
 import { SettingsPanel } from './settings/SettingsPanel';
@@ -47,8 +48,10 @@ export function GameMenu({
         if (e.target === e.currentTarget) onClose();
       }}
     >
+      {/* The carved edge (#296 round 6) behind the sheet, which scrolls on a short screen. */}
+      <CarvedEdge seed={7} sibling />
       <div
-        className={styles.sheet}
+        className={`carved ${styles.sheet}`}
         data-view={view}
         data-code={shareable ? 'true' : 'false'}
         role="dialog"

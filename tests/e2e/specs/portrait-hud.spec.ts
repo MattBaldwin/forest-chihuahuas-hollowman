@@ -201,7 +201,12 @@ for (const [orientation, viewport] of [
           return Math.abs(t.left + t.width / 2 - (b.left + b.width / 2));
         };
         return {
-          panel: alpha(bg('game-menu')),
+          // The sheet is drawn by its carved shape (#296 round 6): that is the panel.
+          panel: alpha(
+            getComputedStyle(
+              document.querySelector('[data-testid="menu-scrim"] > .carved-edge path')!,
+            ).fill,
+          ),
           scrim: alpha(bg('menu-scrim')),
           back: alpha(bg('menu-back')),
           leave: alpha(bg('leave-game')),

@@ -9,6 +9,8 @@ import { playHeartbeat } from '../../../audio/heartbeat';
 import { playerOnScreen } from '../../../camera/player-screen';
 import { useGameState, type ClientGameState } from '../../../state/game-store';
 import { selectThreat } from '../../touch/touch-context';
+import { CarvedEdge } from '../../carved/CarvedEdge';
+import { TAG_CHISEL } from '../../carved/carved-edge';
 import styles from './VitalsHud.module.css';
 import {
   FADE_AFTER_MS,
@@ -122,7 +124,7 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
   const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
   return (
     <section
-      className={`hud-legible ${styles.vitals}`}
+      className={`hud-legible carved ${styles.vitals}`}
       data-testid="vitals"
       data-shown={view.shown ? 'true' : 'false'}
       data-low={view.low ? 'true' : 'false'}
@@ -159,7 +161,7 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
           {view.lost && (
             <span
               key={lastHit?.seq}
-              className={styles.lostValue}
+              className={`carved ${styles.lostValue}`}
               data-testid="health-lost"
               style={{
                 left: `min(${pct(view.lost.to)}, calc(100% - 30px))`,
@@ -167,6 +169,7 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
               }}
             >
               −{view.lost.amount}
+              <CarvedEdge seed={8 + ((lastHit?.seq ?? 0) % 5)} chisel={TAG_CHISEL} />
             </span>
           )}
         </div>
@@ -200,6 +203,7 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
           Too tired
         </span>
       )}
+      <CarvedEdge seed={1} />
     </section>
   );
 }

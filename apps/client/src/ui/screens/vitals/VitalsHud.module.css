@@ -45,6 +45,7 @@ section.vitals {
 
 .vitals[data-low='true'] {
   border-color: rgb(233 139 139 / 55%);
+  --carve-stroke: rgb(233 139 139 / 55%);
 }
 
 .healthRow {
@@ -179,6 +180,10 @@ section.vitals {
   border: 0;
   box-shadow: inset 0 0 0 1.5px rgb(255 160 60 / 60%);
   border-radius: 999px;
+  /* Carved (#296 round 6): the same fill and its one ring, cut. */
+  --carve-fill: rgb(52 26 12);
+  --carve-stroke: rgb(255 160 60 / 60%);
+  --carve-width: 1.5px;
   animation: lost-rise ease-out forwards;
 }
 
@@ -322,7 +327,7 @@ section.vitals {
   /* A dark edge so it reads over a bright sky or snow; painted under the fill. */
   stroke: rgb(9 12 16 / 75%);
   stroke-width: 3;
-  stroke-linejoin: round;
+  stroke-linejoin: miter;
   paint-order: stroke;
 }
 

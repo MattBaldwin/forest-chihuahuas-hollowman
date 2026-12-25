@@ -99,3 +99,39 @@ button {
   border-radius: var(--hud-panel-radius);
   box-shadow: 0 2px 10px rgb(0 0 0 / 35%);
 }
+
+/*
+ * Carved panels (#296 round 6, `CarvedEdge`): the panel keeps its box, padding and radius; its
+ * fill, border and shadow are drawn by the carved shape behind its content instead
+ * (`--carve-fill`, `--carve-stroke`, `--carve-width`). The panel must be positioned (all HUD
+ * panels are); `isolation` keeps the shape above whatever is behind the panel.
+ */
+.carved {
+  isolation: isolate;
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.carved-edge {
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 5px rgb(0 0 0 / 35%));
+}
+
+.carved > .carved-edge {
+  position: absolute;
+  z-index: -1;
+}
+
+/* For a panel that scrolls: over it, out of the flow (`CarvedEdge`'s `sibling`). */
+.carved-edge[data-sibling='true'] {
+  position: absolute;
+}
+
+.carved-edge path {
+  fill: var(--carve-fill, var(--hud-panel-bg));
+  stroke: var(--carve-stroke, var(--hud-panel-border));
+  stroke-linejoin: round;
+  transition: stroke 300ms ease;
+}
