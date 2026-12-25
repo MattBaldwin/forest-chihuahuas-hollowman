@@ -36,4 +36,9 @@ and not choppy".
   need geometry or effects that later work in #63 adds behind more `look` fields.
 - `chihuahuas.test.ts` steps the view at 960 Hz while interrupting everything with everything, and
   fails if a joint jumps; another test bounds how far a planted foot slides.
-- The springs run on the CPU per animal; distant animals should skip them (with the LOD work).
+- **Size is a type's `size`**, and stride, detail distance and collision (`chihuahuaBody()`) follow
+  it. A roster check holds shipped types to the bible's 20–25 cm, so a bigger dog needs the owner to
+  change the bible first.
+- **Three levels by distance**: NEAR; MID (2,052 triangles instead of 5,006, no springs); FAR (also no
+  collar, nose or shadow, and animated every other frame). Forty dogs at camp distances cost 141 draws
+  and 119k triangles on Medium, 80 and 60k on Low, and no shader programs.

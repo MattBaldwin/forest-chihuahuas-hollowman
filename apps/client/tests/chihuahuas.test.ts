@@ -1,4 +1,5 @@
-import { Color, Quaternion, Texture, Vector3 } from 'three';
+import { chihuahuaBody } from '@fch/content';
+import { Box3, Color, Quaternion, SkinnedMesh, Texture, Vector3, type BufferGeometry } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   CHIHUAHUA_SURFACES,
@@ -6,7 +7,8 @@ import {
   prepareChihuahua,
   type LoadedChihuahua,
 } from '../src/chihuahuas/chihuahua-rig';
-import { ChihuahuaView, gaitFor, GAITS } from '../src/chihuahuas/chihuahua-view';
+import { loadSimplifier } from '../src/characters/low-detail';
+import { ChihuahuaView, detailFor, gaitFor, GAITS } from '../src/chihuahuas/chihuahua-view';
 import { parse } from './fixtures/real-rig';
 import { MALE_RIG } from '../src/characters/rigs';
 
@@ -48,7 +50,7 @@ describe('how it moves', () => {
   const DT = 1 / 60;
   let loaded: LoadedChihuahua;
   beforeAll(async () => {
-    loaded = prepareChihuahua(await parse('chihuahua'), new Texture());
+    loaded = prepareChihuahua(await parse('chihuahua'), new Texture(), await loadSimplifier());
   });
   const look = { coat, eyes: '#ff8f1a' };
   const BONES = ['Hips', 'Chest', 'Head', 'Jaw', 'UpperArmL', 'ForearmL', 'ThighR', 'ShinR'];
@@ -76,8 +78,10 @@ describe('how it moves', () => {
     expect(worst).toBeLessThan(0.09);
   });
 
-  it.each(GAITS)('$clip: a foot on the ground stays where it was put', ({ speed }) => {
-    const v = new ChihuahuaView(loaded, look);
+  it.each(
+    [1, 1.4].flatMap((size) => GAITS.map((g) => ({ clip: g.clip, speed: g.speed * size, size }))),
+  )('$clip at size $size: a foot on the ground stays where it was put', ({ speed, size }) => {
+    const v = new ChihuahuaView(loaded, look, size);
     v.setSpeed(speed * 1.1);
     for (let i = 0; i < 60; i++) v.update(DT);
     const paw = v.root.getObjectByName('PawL')!;
@@ -91,7 +95,7 @@ describe('how it moves', () => {
       v.root.position.z += speed * 1.1 * dt;
       v.update(dt);
       const now = at();
-      if (now.y < 0.0012 && before.y < 0.0012) {
+      if (now.y < 0.0012 * size && before.y < 0.0012 * size) {
         slide += now.z - before.z;
         down += dt;
       }
@@ -100,6 +104,54 @@ describe('how it moves', () => {
     expect(down).toBeGreaterThan(0.05);
     // Metres slid per metre travelled while down.
     expect(Math.abs(slide) / (down * speed * 1.1)).toBeLessThan(0.12);
+  });
+
+  it('is as tall as the body its collision uses, at any size', () => {
+    for (const size of [1, 1.4]) {
+      const v = new ChihuahuaView(loaded, look, size);
+      v.update(DT);
+      v.root.updateMatrixWorld(true);
+      const top = new Box3().setFromObject(v.root, true).max.y;
+      expect(Math.abs(top - chihuahuaBody(size).height)).toBeLessThan(0.02 * size);
+    }
+  });
+
+  it('thins out with distance, and gets it all back', () => {
+    const v = new ChihuahuaView(loaded, look);
+    const cost = (distance: number, lean = false) => {
+      v.setDistance(distance, lean);
+      let [draws, triangles, shadows] = [0, 0, 0];
+      v.root.traverse((o) => {
+        if (!(o instanceof SkinnedMesh) || !o.visible) return;
+        draws++;
+        triangles += (o.geometry as BufferGeometry).index!.count / 3;
+        if (o.castShadow) shadows++;
+      });
+      return { draws, triangles, shadows };
+    };
+    const near = cost(2);
+    expect(near.draws).toBe(3);
+    const mid = cost(10);
+    // Art direction: about 1.5k triangles for the second level.
+    expect(mid.triangles).toBeLessThan(2100);
+    expect(cost(2, true).triangles).toBe(mid.triangles);
+    const distant = cost(30);
+    expect(distant.draws).toBe(2);
+    expect(distant.shadows).toBe(0);
+    expect(cost(2)).toEqual(near);
+    expect(detailFor(5.8, 'MID')).toBe('MID');
+    expect(detailFor(5.8, 'NEAR')).toBe('NEAR');
+  });
+
+  it('far away it keeps time, on every other frame', () => {
+    const [close, distant] = [2, 30].map((d) => {
+      const v = new ChihuahuaView(loaded, look);
+      v.setDistance(d);
+      v.setSpeed(1);
+      for (let i = 0; i < 60; i++) v.update(DT);
+      return v.root.getObjectByName('ThighR')!.quaternion;
+    });
+    expect(close!.angleTo(distant!)).toBeLessThan(1e-4);
   });
 
   it('ears trail the head: they are still catching up after it stops', () => {

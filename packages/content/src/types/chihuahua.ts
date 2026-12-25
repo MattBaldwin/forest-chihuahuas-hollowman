@@ -222,8 +222,8 @@ export const DIALOGUE_CONTEXTS = Object.keys(Dialogue.shape) as (keyof Dialogue)
 const Hex = z.string().regex(/^#[0-9a-f]{6}$/, 'A colour is six lowercase hex digits: "#a0673a"');
 
 /**
- * How a type wears the shared chihuahua body (#63). The body is the same for every type (art
- * direction): a type is its coat, its eyes and its collar, never its size.
+ * How a type wears the shared chihuahua body (#63): its coat and its eyes. How big that body is
+ * is the type's `size`, because its collision follows it.
  */
 export const ChihuahuaLook = z.object({
   coat: z.object({
@@ -240,8 +240,23 @@ export const ChihuahuaLook = z.object({
 });
 export type ChihuahuaLook = z.infer<typeof ChihuahuaLook>;
 
+/** The shared body at size 1, metres: to the shoulder, to the ear tips, and round its trunk. */
+export const CHIHUAHUA_BODY = { shoulder: 0.234, height: 0.41, radius: 0.09 } as const;
+/** Real-life chihuahua size at the shoulder, metres (bible → Lore and cast). */
+export const SHOULDER_HEIGHT = [0.2, 0.25] as const;
+
+/** A type's body in metres: what collision uses, so it always matches what is drawn. */
+export function chihuahuaBody(size: number): { shoulder: number; height: number; radius: number } {
+  return {
+    shoulder: CHIHUAHUA_BODY.shoulder * size,
+    height: CHIHUAHUA_BODY.height * size,
+    radius: CHIHUAHUA_BODY.radius * size,
+  };
+}
+
 type ChihuahuaRuleFields = {
   id: string;
+  size: number;
   rarity: Rarity;
   role: ChihuahuaRole;
   equipmentSlots: number;
@@ -263,6 +278,14 @@ export function checkChihuahuas(defs: readonly ChihuahuaRuleFields[]): RuleViola
     }
   }
   for (const def of defs) {
+    const { shoulder } = chihuahuaBody(def.size);
+    if (shoulder < SHOULDER_HEIGHT[0] || shoulder > SHOULDER_HEIGHT[1]) {
+      out.push({
+        id: def.id,
+        path: ['size'],
+        message: `${(shoulder * 100).toFixed(1)} cm at the shoulder; the bible says 20–25 cm`,
+      });
+    }
     const [min, max] = EQUIPMENT_SLOTS_BY_RARITY[def.rarity];
     if (def.equipmentSlots < min || def.equipmentSlots > max) {
       out.push({
@@ -302,6 +325,8 @@ const ChihuahuaType = defineContentType(
     model: AssetRef,
     /** How it wears that body. Types without one yet wear the Standard's (#63). */
     look: ChihuahuaLook.optional(),
+    /** Its size against the shared body (`CHIHUAHUA_BODY`): looks, stride and collision. */
+    size: z.number().positive().default(1),
   }),
   { check: checkChihuahuas },
 );

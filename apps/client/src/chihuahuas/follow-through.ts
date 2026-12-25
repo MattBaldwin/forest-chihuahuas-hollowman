@@ -30,6 +30,8 @@ export const LOOSE_BONES: readonly LooseBone[] = [
 /** The furthest a tip may trail, as a share of its bone's length. */
 export const MAX_TRAIL = 0.65;
 const STEP = 1 / 120;
+/** Seconds to fade in or out. */
+const FADE = 0.3;
 
 interface Spring {
   node: Object3D;
@@ -50,10 +52,13 @@ const to = new Vector3();
 const parentQ = new Quaternion();
 const rootQ = new Quaternion();
 const swing = new Quaternion();
+const still = new Quaternion();
 
 export class FollowThrough {
   private readonly springs: Spring[] = [];
   private started = false;
+  /** How much of the swing shows (0..1): it fades out with distance, so it never snaps. */
+  private shown = 1;
 
   private readonly root: Object3D;
 
@@ -81,8 +86,13 @@ export class FollowThrough {
     if (this.started) for (const s of this.springs) s.node.quaternion.copy(s.rest);
   }
 
-  /** After the mixer: trail behind the pose it set. */
-  apply(dt: number): void {
+  /** After the mixer: trail behind the pose it set. Turned off, it fades and then costs nothing. */
+  apply(dt: number, on = true): void {
+    this.shown = Math.min(1, Math.max(0, this.shown + (on ? dt : -dt) / FADE));
+    if (this.shown === 0) {
+      this.started = false;
+      return;
+    }
     this.root.updateWorldMatrix(true, true);
     this.root.getWorldQuaternion(rootQ).invert();
     for (const s of this.springs) {
@@ -108,6 +118,7 @@ export class FollowThrough {
       from.copy(goal).sub(base).normalize();
       to.copy(s.at).sub(base).normalize();
       swing.setFromUnitVectors(from, to);
+      if (this.shown < 1) swing.slerp(still, 1 - this.shown);
       // The swing is in the root's space: carry it into the parent's.
       s.node.parent!.getWorldQuaternion(parentQ).premultiply(rootQ);
       s.node.quaternion.premultiply(parentQ).premultiply(swing).premultiply(parentQ.invert());

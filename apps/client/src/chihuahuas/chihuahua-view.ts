@@ -13,6 +13,7 @@ import { BlendLayer, SETTLE } from './blend';
 import {
   buildChihuahua,
   CHIHUAHUA_CLIPS,
+  type BodyMesh,
   type ChihuahuaClip,
   type LoadedChihuahua,
 } from './chihuahua-rig';
@@ -39,6 +40,22 @@ const HYSTERESIS = 0.08;
 
 /** Eye glow (× the eye colour): a live ember by day, over the bloom threshold in the dark. */
 export const EYE_GLOW = { day: 0.8, night: 3.2 };
+
+/**
+ * How much of it is worth drawing, by distance over size (metres at size 1; agent's choice).
+ * NEAR is everything. MID has fewer triangles and no springs. FAR also drops what is under a
+ * pixel (collar, nose, claws) and its shadow, and moves every other frame.
+ */
+export type ChihuahuaDetail = 'NEAR' | 'MID' | 'FAR';
+export const DETAIL_DISTANCE = { MID: 6, FAR: 16 };
+/** It must come this much closer (as a share) to get its detail back, so it never flickers. */
+const DETAIL_HYSTERESIS = 0.12;
+export function detailFor(distance: number, now: ChihuahuaDetail): ChihuahuaDetail {
+  const past = (edge: number, held: boolean) =>
+    distance > edge * (held ? 1 - DETAIL_HYSTERESIS : 1);
+  if (past(DETAIL_DISTANCE.FAR, now === 'FAR')) return 'FAR';
+  return past(DETAIL_DISTANCE.MID, now !== 'NEAR') ? 'MID' : 'NEAR';
+}
 
 /** Which clip shows a speed, and how fast to play it so the feet stay on the ground. */
 export function gaitFor(speed: number, now?: ChihuahuaClip): { clip: ChihuahuaClip; rate: number } {
@@ -88,6 +105,11 @@ export class ChihuahuaView {
   /** Each one-shot twice: a second bark blends from the first instead of rewinding it. */
   private readonly spare = new Map<ChihuahuaClip, readonly [number, number]>();
   private readonly loose: FollowThrough;
+  private readonly meshes: readonly BodyMesh[];
+  private readonly size: number;
+  private detail: ChihuahuaDetail = 'NEAR';
+  /** Time owed by a frame that was skipped. */
+  private owed = 0;
   private base: ChihuahuaClip = 'Idle';
   private act: { track: number; kind: ChihuahuaAct; rate: number } | null = null;
   private mood: ChihuahuaMood = 'CALM';
@@ -98,10 +120,13 @@ export class ChihuahuaView {
   /** 1 with its eyes lit, 0 knocked out. */
   private life = 1;
 
-  constructor(loaded: LoadedChihuahua, look: ChihuahuaLook) {
-    const { root, eyes } = buildChihuahua(loaded, look);
+  constructor(loaded: LoadedChihuahua, look: ChihuahuaLook, size = 1) {
+    const { root, eyes, meshes } = buildChihuahua(loaded, look);
     this.root = root;
     this.eyes = eyes;
+    this.meshes = meshes;
+    this.size = size;
+    root.scale.setScalar(size);
     this.mixer = new AnimationMixer(root);
     for (const clip of CHIHUAHUA_CLIPS) {
       const ids = (ONE_SHOT.has(clip) ? [0, 1] : [0]).map((copy) => {
@@ -117,9 +142,9 @@ export class ChihuahuaView {
     this.loose = new FollowThrough(root);
   }
 
-  /** Ground speed, metres per second. */
+  /** Ground speed, metres per second. A bigger body covers more ground with each stride. */
   setSpeed(speed: number): void {
-    this.speed = speed;
+    this.speed = speed / this.size;
   }
   setMood(mood: ChihuahuaMood): void {
     this.mood = mood;
@@ -127,6 +152,18 @@ export class ChihuahuaView {
   /** How dark it is around it (0 day, 1 night): its eyes burn brighter in the dark. */
   setDarkness(darkness: number): void {
     this.darkness = darkness;
+  }
+  /** How far the camera is, metres. `lean` (the LOW preset) never draws the full mesh. */
+  setDistance(distance: number, lean = false): void {
+    const detail = detailFor(distance / this.size, this.detail);
+    this.detail = detail;
+    const light = lean || detail !== 'NEAR';
+    for (const m of this.meshes) {
+      const geometry = light ? m.far : m.near;
+      if (m.mesh.geometry !== geometry) m.mesh.geometry = geometry;
+      m.mesh.visible = !(m.small && detail === 'FAR');
+      m.mesh.castShadow = m.castsShadow && detail !== 'FAR';
+    }
   }
   /** Do something once; `rate` plays it faster (a quick biter's bite). */
   play(kind: ChihuahuaAct, rate = 1): void {
@@ -143,7 +180,12 @@ export class ChihuahuaView {
     return id;
   }
 
-  update(dt: number): void {
+  update(elapsed: number): void {
+    this.owed += elapsed;
+    this.skipped = this.detail === 'FAR' && !this.skipped;
+    if (this.skipped) return;
+    const dt = this.owed;
+    this.owed = 0;
     this.advance(dt);
     this.loose.release();
     this.lower.update(dt);
@@ -154,7 +196,7 @@ export class ChihuahuaView {
       this.upper.setTime(i, time);
     });
     this.mixer.update(0);
-    this.loose.apply(dt);
+    this.loose.apply(dt, this.detail === 'NEAR');
     const alive = this.mood === 'DOWNED' ? 0 : 1;
     this.life += (alive - this.life) * (1 - Math.exp(-5 * dt));
     this.eyes.emissiveIntensity =
@@ -198,6 +240,7 @@ export class ChihuahuaView {
     }
   }
   private downed = 0;
+  private skipped = false;
 
   private wanted(): { clip: ChihuahuaClip; rate: number } {
     if (this.mood === 'DOWNED') return { clip: 'Downed', rate: 1 };

@@ -334,7 +334,7 @@
       "url": "/assets/core/models/chihuahua.glb",
       "bundle": "core",
       "kind": "gltf",
-      "bytes": 225748
+      "bytes": 225620
     },
     "models/lantern": {
       "url": "/assets/core/models/lantern.glb",

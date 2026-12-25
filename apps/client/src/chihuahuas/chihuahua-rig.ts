@@ -11,8 +11,8 @@
 import type { ChihuahuaLook } from '@fch/content';
 import {
   BufferAttribute,
+  BufferGeometry,
   Color,
-  type BufferGeometry,
   type AnimationClip,
   type MeshStandardMaterial,
   type Object3D,
@@ -23,6 +23,12 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { AssetManager } from '../assets/asset-manager';
 import type { GLTF } from '../assets/three-loaders';
 import type { DetailMaterial } from '../characters/surfaces';
+import {
+  loadSimplifier,
+  lowDetailIndex,
+  prepareLowDetail,
+  type Simplify,
+} from '../characters/low-detail';
 import { applySurfaces, prepareDetailMap, type SurfaceSpec } from '../characters/surfaces';
 
 export const CHIHUAHUA_MODEL = 'models/chihuahua';
@@ -80,15 +86,16 @@ const surfaced = new WeakSet<Object3D>();
 
 /** Load the shared body. Pair with `releaseChihuahua`. */
 export async function loadChihuahua(assets: AssetManager): Promise<LoadedChihuahua> {
-  const [model, fur] = await Promise.all([
+  const [model, fur, simplify] = await Promise.all([
     assets.acquire<GLTF>(CHIHUAHUA_MODEL),
     assets.acquire<Texture>(FUR),
+    loadSimplifier(),
   ]);
-  return prepareChihuahua(model, fur);
+  return prepareChihuahua(model, fur, simplify);
 }
 
 /** Give a loaded body its materials (once per model) and find its clips. */
-export function prepareChihuahua(model: GLTF, fur: Texture): LoadedChihuahua {
+export function prepareChihuahua(model: GLTF, fur: Texture, simplify: Simplify): LoadedChihuahua {
   if (!surfaced.has(model.scene)) {
     model.scene.traverse((o) => {
       if (!(o instanceof SkinnedMesh)) return;
@@ -96,6 +103,7 @@ export function prepareChihuahua(model: GLTF, fur: Texture): LoadedChihuahua {
       (o.material as MeshStandardMaterial).vertexColors = true;
     });
     applySurfaces(model.scene, CHIHUAHUA_SURFACES, new Map([[FUR, prepareDetailMap(fur)]]));
+    prepareLowDetail(model.scene, CHIHUAHUA_SURFACES, simplify);
     surfaced.add(model.scene);
   }
   const clips = {} as Record<ChihuahuaClip, AnimationClip>;
@@ -150,6 +158,27 @@ function coatPalette(coat: ChihuahuaLook['coat']) {
   return p;
 }
 
+/** A geometry on another's buffers, so it can have its own index or one attribute replaced. */
+function sharing(source: BufferGeometry, index: BufferAttribute | null): BufferGeometry {
+  const g = new BufferGeometry();
+  for (const name of Object.keys(source.attributes))
+    g.setAttribute(name, source.getAttribute(name));
+  g.setIndex(index);
+  if (!source.boundingSphere) source.computeBoundingSphere();
+  g.boundingSphere = source.boundingSphere!.clone();
+  return g;
+}
+
+/** The far version of a drawn geometry: the same vertices, fewer triangles. */
+const far = new WeakMap<BufferGeometry, BufferGeometry>();
+function farOf(drawn: BufferGeometry, source: BufferGeometry): BufferGeometry {
+  const index = lowDetailIndex(source);
+  if (!index) return drawn;
+  let g = far.get(drawn);
+  if (!g) far.set(drawn, (g = sharing(drawn, index)));
+  return g;
+}
+
 /** Painted geometry per look, on the shared one's buffers: only the colours are new. */
 const painted = new WeakMap<BufferGeometry, Map<string, BufferGeometry>>();
 export function paintCoat(source: BufferGeometry, coat: ChihuahuaLook['coat']): BufferGeometry {
@@ -168,10 +197,7 @@ export function paintCoat(source: BufferGeometry, coat: ChihuahuaLook['coat']): 
     colors[i * 3 + 2] = Math.round(Math.min(1, c.b) * 65535);
   }
   // A shallow copy: the same attributes and index, one replaced.
-  g = source.clone();
-  for (const name of Object.keys(source.attributes))
-    g.setAttribute(name, source.getAttribute(name));
-  g.setIndex(source.index);
+  g = sharing(source, source.index);
   g.setAttribute('color', new BufferAttribute(colors, 3, true));
   known.set(key, g);
   return g;
@@ -192,15 +218,26 @@ export interface ChihuahuaBody {
   root: Object3D;
   /** This animal's own eyes, so each can dim or flare. */
   eyes: DetailMaterial;
+  meshes: readonly BodyMesh[];
+}
+export interface BodyMesh {
+  mesh: SkinnedMesh;
+  near: BufferGeometry;
+  far: BufferGeometry;
+  castsShadow: boolean;
+  /** Too small to see from afar: collar, nose, teeth, claws. */
+  small: boolean;
 }
 /** One animal of a look. */
 export function buildChihuahua(loaded: LoadedChihuahua, look: ChihuahuaLook): ChihuahuaBody {
   const root = cloneSkinned(loaded.source);
   let eyes: DetailMaterial | undefined;
+  const meshes: BodyMesh[] = [];
   root.traverse((o) => {
     if (!(o instanceof SkinnedMesh)) return;
     o.castShadow = o.receiveShadow = true;
     const m = o.material as DetailMaterial;
+    const source = o.geometry as BufferGeometry;
     if (m.name === 'Coat') o.geometry = paintCoat(o.geometry as BufferGeometry, look.coat);
     else if (m.name === 'Trim') dropAlpha(o.geometry as BufferGeometry);
     else if (m.name === 'Eyes') {
@@ -211,7 +248,15 @@ export function buildChihuahua(loaded: LoadedChihuahua, look: ChihuahuaLook): Ch
       o.material = eyes;
       o.castShadow = false;
     }
+    const near = o.geometry as BufferGeometry;
+    meshes.push({
+      mesh: o,
+      near,
+      far: farOf(near, source),
+      castsShadow: o.castShadow,
+      small: m.name === 'Trim',
+    });
   });
   if (!eyes) throw new Error(`${CHIHUAHUA_MODEL} has no Eyes`);
-  return { root, eyes };
+  return { root, eyes, meshes };
 }

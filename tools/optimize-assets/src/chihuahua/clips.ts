@@ -222,24 +222,24 @@ const bark: Clip = {
  */
 const attack: Clip = {
   name: 'Attack',
-  seconds: 0.85,
+  seconds: 0.75,
   loop: false,
   at(t) {
     const load = bump(t, 0, 0.2, 0.22, 0.3);
-    const leap = bump(t, 0.22, 0.33, 0.48, 0.74);
-    const shake = bump(t, 0.36, 0.38, 0.48, 0.56) * Math.sin(TAU * 8 * (t - 0.36));
+    const leap = bump(t, 0.22, 0.33, 0.38, 0.64);
+    const shake = bump(t, 0.33, 0.36, 0.42, 0.52) * Math.sin(TAU * 8 * (t - 0.33));
     const open = keys(t, [
       [0, 0],
       [0.18, 0.3],
       [0.29, 1],
       [0.33, 1],
       [0.37, 0.2],
-      [0.52, 0.2],
-      [0.72, 0],
+      [0.42, 0.2],
+      [0.62, 0],
     ]);
     // The hind feet leave the ground to travel, out and back.
-    const out = ease((t - 0.23) / 0.09) * (1 - ease((t - 0.55) / 0.14));
-    const hop = bump(t, 0.23, 0.275, 0.275, 0.32) + 0.8 * bump(t, 0.55, 0.62, 0.62, 0.69);
+    const out = ease((t - 0.23) / 0.09) * (1 - ease((t - 0.45) / 0.14));
+    const hop = bump(t, 0.23, 0.275, 0.275, 0.32) + 0.8 * bump(t, 0.45, 0.52, 0.52, 0.59);
     return {
       hips: {
         at: [0, -0.044 * load + 0.024 * leap, -0.04 * load + 0.07 * leap + 0.05 * out],
