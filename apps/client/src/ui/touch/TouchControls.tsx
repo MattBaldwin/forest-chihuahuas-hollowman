@@ -25,7 +25,7 @@ import {
 } from '../../input/touch/touch-layout';
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
-import { useTagSpot } from '../../state/tag-store';
+import { useNameOnUse } from '../../state/tag-store';
 import styles from './TouchControls.module.css';
 import { useTouchContext } from './touch-context';
 import { TouchGlyph } from './touch-icons';
@@ -172,7 +172,7 @@ export function TouchOverlay() {
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
   const promptName = useInteractionState((s) => s.prompt?.name ?? null);
   // No tag close to the object (#296 round 4): its name goes with Use instead.
-  const tagShown = useTagSpot() !== null;
+  const nameOnUse = useNameOnUse();
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
   const layout = TOUCH_LAYOUTS[orientation];
@@ -411,7 +411,7 @@ export function TouchOverlay() {
               size={Math.round(size * (corner ? 0.4 : secondary ? 0.28 : 0.3))}
             />
             <span className={styles.caption}>{label}</span>
-            {use && promptName && !tagShown && !channeling && (
+            {use && promptName && nameOnUse && !channeling && (
               <span className={styles.useName} data-testid="touch-use-name">
                 {promptName}
               </span>

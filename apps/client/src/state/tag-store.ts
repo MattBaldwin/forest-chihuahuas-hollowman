@@ -9,9 +9,11 @@ import type { TagSpot } from '../camera/tag-place';
 
 export interface TagState {
   spot: TagSpot | null;
+  /** The Use button carries the target's name (no tag, held steady: `camera/tag-hold.ts`). */
+  nameOnUse: boolean;
 }
 
-export const tagStore = createStore<TagState>()(() => ({ spot: null }));
+export const tagStore = createStore<TagState>()(() => ({ spot: null, nameOnUse: false }));
 
 const same = (a: TagSpot | null, b: TagSpot | null): boolean =>
   a === b ||
@@ -25,10 +27,18 @@ const same = (a: TagSpot | null, b: TagSpot | null): boolean =>
     Math.round(a.aimX) === Math.round(b.aimX) &&
     Math.round(a.aimY) === Math.round(b.aimY));
 
-/** The game scene: publish the tag's spot (null: no target on screen). Unchanged spots cost nothing. */
-export function setTagSpot(spot: TagSpot | null): void {
-  if (same(tagStore.getState().spot, spot)) return;
-  tagStore.setState({ spot });
+/**
+ * The game scene: publish the tag's spot (null: no tag) and whether Use carries the name
+ * (default: whenever there is no tag). Unchanged values cost nothing.
+ */
+export function setTagSpot(spot: TagSpot | null, nameOnUse: boolean = spot === null): void {
+  const s = tagStore.getState();
+  if (same(s.spot, spot) && s.nameOnUse === nameOnUse) return;
+  tagStore.setState({ spot, nameOnUse });
+}
+
+export function useNameOnUse(): boolean {
+  return useStore(tagStore, (s) => s.nameOnUse);
 }
 
 export function useTagSpot(): TagSpot | null {

@@ -64,6 +64,9 @@
 }
 
 .shape {
+  /* Fades in with the text (#296 round 4 review: the outline drew at once and the text rose
+     160 ms later, so a fresh tag showed as an empty box for a frame or two). */
+  animation: fade-in 160ms ease-out;
   position: fixed;
   inset: 0;
   width: 100%;
@@ -160,33 +163,6 @@
   bottom: 100%;
   left: 0;
   margin-bottom: 4px;
-}
-
-.shape {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.shape path {
-  fill: var(--hud-panel-bg, rgb(17 23 29 / 92%));
-  /* #296 round 4: the same amber as the ring on the object and the Use button, so the three read
-     as one; grey when the player can't do it (a tool is missing). */
-  stroke: rgb(255 196 92 / 75%);
-  stroke-width: 1.25;
-  stroke-linejoin: round;
-  filter: drop-shadow(0 2px 6px rgb(0 0 0 / 45%));
-}
-
-.shape path[data-blocked='true'] {
-  stroke: rgb(201 216 230 / 28%);
-}
-
-.prompt[data-blocked='true'] {
-  color: var(--color-ink-soft);
 }
 
 .key {
@@ -297,6 +273,17 @@
   }
 }
 
+/* A placed tag's text fades with its outline, without the rise (the outline does not move). */
+.placed .prompt {
+  animation-name: fade-in;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @keyframes rise {
   from {
     opacity: 0;
@@ -322,7 +309,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .prompt,
-  .notice {
+  .notice,
+  .shape {
     animation: none;
   }
 }

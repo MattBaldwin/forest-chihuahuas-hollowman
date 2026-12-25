@@ -1,15 +1,18 @@
-import { safeInsets } from '../camera/safe-insets';
 import {
   BODY_FRAMES,
   DEFAULT_APPEARANCE,
   type EntityId,
   INPUT_BUTTON,
+  type InteractionTarget,
   MAX_PITCH,
   type Phase,
+  sameTarget,
   SERVER_TICK_HZ,
   TICK_MS,
 } from '@fch/protocol';
 import { RingMap, worldColliders } from '@fch/worldgen';
+import { safeInsets } from '../camera/safe-insets';
+import { createTagHold, holdTag } from '../camera/tag-hold';
 import {
   Box3,
   Group,
@@ -84,7 +87,7 @@ import { gameContent } from '../content';
 import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
-import { pressInteract, resetInteractionState } from '../state/interaction-store';
+import { interactionStore, pressInteract, resetInteractionState } from '../state/interaction-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
 import { CampStashView } from './camp/camp-stash-view';
@@ -167,6 +170,8 @@ export function createGameScene({
   let gathering: GatheringLayer | null = null;
   // The interact tag sits on the target it names, from its drawn outline (#296 round 3).
   let tagKind: TagKind | null = null;
+  const tagHold = createTagHold();
+  let heldTarget: InteractionTarget | null = null;
   /** The mark on the object the tag names, round its base (#296 round 3). */
   let marker: TargetMarker | null = null;
   const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
@@ -200,7 +205,15 @@ export function createGameScene({
     };
     const spot = placeTag(rect, layout, tagSize(), tagKind);
     tagKind = spot?.kind ?? null;
-    setTagSpot(spot);
+    // Held steady (#296 round 4 review): no flicker between the tag and the name on Use.
+    const target = interactionStore.getState().prompt?.target ?? null;
+    const newTarget = !(
+      target === heldTarget ||
+      (target !== null && heldTarget !== null && sameTarget(target, heldTarget))
+    );
+    heldTarget = target;
+    const held = holdTag(tagHold, spot, newTarget, performance.now());
+    setTagSpot(held.spot, held.nameOnUse);
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
     marker?.update(rect && bounds ? bounds : null);
