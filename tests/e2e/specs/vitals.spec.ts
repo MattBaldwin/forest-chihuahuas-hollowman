@@ -70,7 +70,13 @@ test('a real hit shows on the health bar, with its amount and its direction (#33
   expect(seen.health).toBeLessThan(seen.max);
   // Hurt, the card shows (it fades only at full health, out of a fight).
   await expect(vitals).toHaveAttribute('data-shown', 'true');
-  // The number matches the bar.
-  const now = Number(await page.getByTestId('health-value').textContent());
-  expect(now).toBe(Number(await page.getByTestId('health-bar').getAttribute('aria-valuenow')));
+  // The number matches the bar, read in the same frame (health comes back between two reads).
+  const pair = await page.evaluate(() => {
+    const q = (id: string) => document.querySelector(`[data-testid="${id}"]`);
+    return {
+      shown: Number(q('health-value')?.textContent),
+      bar: Number(q('health-bar')?.getAttribute('aria-valuenow')),
+    };
+  });
+  expect(pair.shown).toBe(pair.bar);
 });

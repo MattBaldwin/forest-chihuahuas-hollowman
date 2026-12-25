@@ -99,7 +99,9 @@ for (const [orientation, width, height, insets] of [
     const page = await open(browser, width, height, insets);
     await crowd(page);
     await expect(page.getByTestId('too-tired')).toBeVisible();
-    await expect(page.getByTestId('chat-line').first()).toBeVisible();
+    // The newest line (sideways on this phone only one long line fits whole; an older one is left
+    // out whole, #296 round 4).
+    await expect(page.getByTestId('chat-line').last()).toBeVisible();
     // The "−N" lives 1.6 s: a fresh hit is staged now, and everything is measured the moment it
     // is drawn (a loaded software renderer can take seconds a frame).
     const found = await page.evaluate(
