@@ -75,8 +75,15 @@ const FIRST_LAG = 0.09;
 /** An early swing moves off at full speed this far into its wind-up, then at this rate. */
 const EARLY_START = 0.12;
 const EARLY_RATE = 0.4;
-/** The weapon waits on the target this long (s) for the authority's word, then swings through. */
+/**
+ * Until the authority says the blow lands, the weapon waits this long before the target (s): near
+ * enough to arrive within the frame the word does, far enough that it is not seen touching yet.
+ */
+const SHORT = 0.014;
+/** The weapon waits for the target this long (s) for the authority's word, then swings through. */
 const HOLD = 0.12;
+/** This share of a frame short of the target counts as there. */
+const NEAR_ENOUGH = 0.25;
 /** The blend of a swing at nothing: a comfortable step. */
 const FREE_REACH = 0.45;
 const REACH_RATE = 30;
@@ -137,6 +144,8 @@ export class SwingLayer {
   private readonly up = new Vector3(0, 1, 0);
   private clip: BoundClip | null = null;
   private id = Number.NaN;
+  /** The attack the body has already left: the sim's may outlast it by a frame, and it is over. */
+  private left = Number.NaN;
   private early = false;
   private windup = 0;
   private active = 0;
@@ -170,6 +179,8 @@ export class SwingLayer {
   private turn = 0;
   /** The blow landed (or was waited for long enough): the weapon may go on. */
   private landed = false;
+  /** The authority's word that this blow lands has come. */
+  private known = false;
   /** The hit comes this long after the wind-up (s); settled once the strike begins. */
   private after = 0;
   private held = 0;
@@ -221,6 +232,11 @@ export class SwingLayer {
       !this.landed &&
       this.time < this.contact - 1e-4
     );
+  }
+
+  /** The authority says the blow this swing is on the way to lands: the weapon may touch. */
+  expectHit(): void {
+    this.known = true;
   }
 
   /** The authority's hit is being shown now: the weapon need not wait for it any longer. */
@@ -285,6 +301,8 @@ export class SwingLayer {
         this.unseen = attacking ? 0 : this.unseen + real;
         if (this.unseen > UNSEEN_GRACE && this.sim < this.length) this.settling = true;
       }
+    } else if (drive && drive.id === this.left && !this.clip) {
+      return 0;
     } else if (drive && this.clips.has(drive.motion)) {
       const same = this.clip !== null && !this.settling && this.motionIs(drive.motion);
       if (same && (drive.id === this.id || (this.early && !drive.early))) {
@@ -329,6 +347,7 @@ export class SwingLayer {
     // Something else to do, or somewhere to go: leave the swing for it.
     if (over && (otherAction || speed > STANDING)) {
       this.clip = null;
+      if (!this.early) this.left = this.id;
       return otherAction ? JOIN.action : JOIN.locomotion;
     }
     if (otherAction && !attacking && !this.early) {
@@ -360,6 +379,7 @@ export class SwingLayer {
     this.settling = false;
     this.unseen = 0;
     this.landed = false;
+    this.known = false;
     this.held = 0;
   }
 
@@ -431,6 +451,18 @@ export class SwingLayer {
     this.time += dt * rate;
     // Early, it arrives with the sim and not a hair before.
     if (gap < 0 && before < contact && meant < contact) this.time = Math.min(this.time, contact);
+    // A hair short of the target looks like touching it, one frame before the hit shows.
+    if (this.target && before < contact && contact - this.time < real * NEAR_ENOUGH)
+      this.time = Math.max(this.time, contact);
+    if (this.target && !this.landed && !this.known && before < contact) {
+      const short = contact - SHORT;
+      if (this.time > short) {
+        this.held += real;
+        if (this.held <= HOLD) this.time = Math.max(before, short);
+        else this.known = true;
+      }
+      return;
+    }
     // On the target: stay there until the blow is felt (or it turns out that it was not).
     if (this.target && !this.landed && before <= contact && this.time > contact) {
       this.held += real;

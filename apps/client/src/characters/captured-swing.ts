@@ -130,9 +130,9 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       { t: 0.66, l: -0.18, lGo: 1 },
       { t: 0.55, r: HOME.r, rGo: 0 },
       { t: 0.88, r: 0.32, rGo: 1 },
-      { t: 0.7, deep: 0.7 },
+      { t: 0.7, deep: 0.5 },
       { t: 1, hipGo: 1 },
-      { t: 2.33, l: -0.18, r: 0.32, deep: 0.7 },
+      { t: 2.33, l: -0.18, r: 0.32, deep: 0.5 },
       ...back(-0.1, 0.32),
     ],
   },
@@ -140,6 +140,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
     seconds: [0.15, 0.1, 0.3],
     times: [
       [0, COMBO, 13],
+      [0.4, COMBO, 16.15],
       [2, COMBO, 25],
       [2.33, COMBO, 28.8],
       [2.5, 'Sword_Regular_B_Rec', 8],
@@ -157,6 +158,8 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
     at: [0.7, 1.95],
     steps: {
       l: [
+        // The back foot comes up behind the blow; left where it was, it would pull the hips down.
+        [0.1, 0.92],
         [2.45, 3],
         [3.5, 3.95],
       ],
@@ -168,15 +171,17 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
         l: -0.18,
         r: 0.32,
         stance: 0.6,
-        deep: 0.7,
+        deep: 0.5,
         lGo: 0,
         rGo: 0,
         hipGo: 0,
         away: 1,
         straight: 0,
       },
-      { t: 1, hipGo: 1, straight: 16, deep: 0.45 },
-      { t: 2.33, deep: 0.55, straight: 8, l: -0.18, r: 0.32 },
+      { t: 0.1, l: -0.18, lGo: 0 },
+      { t: 0.88, l: -0.18, lGo: 1 },
+      { t: 1, hipGo: 1, straight: 27, deep: 0.45 },
+      { t: 2.33, deep: 0.55, straight: 22, l: -0.18, r: 0.32 },
       ...back(-0.1, 0.32),
     ],
   },
@@ -191,13 +196,13 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       [3, COMBO, 65],
       [4, COMBO, 80],
     ],
-    contact: [COMBO, 46.8],
+    contact: [COMBO, 47.2],
     fist: [
-      [0.18, 0.4, 0],
-      [0.18, 0.4, 0],
+      [0.18, 0.45, 0],
+      [0.18, 0.45, 0],
     ],
     bend: 0.65,
-    leaves: 0.8,
+    leaves: 0.88,
     upright: 10,
     at: [0.7, 1.95],
     steps: {
@@ -226,9 +231,14 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       { t: 0, straight: 8 },
       { t: 0.02, l: -0.18, lGo: 0 },
       { t: 0.94, l: 0.15, lGo: 1 },
-      { t: 1, hipGo: 1, hip: -0.3, straight: 4, deep: 0.55 },
-      { t: 2.4, l: 0.15, r: 0.32, deep: 0.7, hip: -0.24 },
-      ...back(0.15, 0.32),
+      { t: 1, hipGo: 1, hip: -0.3, straight: 5, deep: 0.55 },
+      // The back gives with the blow and starts up again at once: never a held crouch.
+      { t: 2, straight: 14, deep: 0.65 },
+      { t: 2.65, straight: 30 },
+      { t: 2.4, l: 0.15, r: 0.32, hip: -0.24 },
+      { t: 2.9, l: 0.15, r: 0.32, away: 1, hip: 0, deep: 0.5 },
+      { t: 3.5, ...HOME, away: 0, hip: 0.12 },
+      { t: 3.95, straight: 0, deep: 0, hip: 0 },
     ],
   },
 };
@@ -273,23 +283,37 @@ interface Moment {
   feet: [Vector3, Vector3];
 }
 
+/**
+ * The arm that holds no weapon is eased over this many recorded frames either way: it jerks just
+ * before the backhand lands, and nothing depends on where it is.
+ */
+const FREE_ARM = /^(Shoulder|UpperArm|LowerArm|Hand)\.L$/;
+const FREE_ARM_EASE = 1;
+
 function moment(name: ClipName, frame: number): Moment {
   const c = motion.clips[name];
   const n = motion.bones.length;
   const at = Math.min(c.frames - 1.001, Math.max(0, frame));
   const f = Math.floor(at);
   const u = at - f;
-  const q = (row: number, i: number) => new Quaternion().fromArray(c.quats, (row * n + i) * 4);
+  const turn = (when: number, i: number) => {
+    const t = Math.min(c.frames - 1.001, Math.max(0, when));
+    const row = Math.floor(t);
+    const q = (r: number) => new Quaternion().fromArray(c.quats, (r * n + i) * 4).normalize();
+    return q(row).slerp(q(row + 1), t - row);
+  };
   const p = (from: number[], i: number, step: number) =>
     new Vector3()
       .fromArray(from, i)
       .lerp(new Vector3().fromArray(from, i + step), u)
       .multiplyScalar(1e-4);
   return {
-    turns: motion.bones.map((_, i) =>
-      q(f, i)
-        .normalize()
-        .slerp(q(f + 1, i).normalize(), u),
+    turns: motion.bones.map((name, i) =>
+      FREE_ARM.test(name)
+        ? turn(at - FREE_ARM_EASE, i)
+            .slerp(turn(at + FREE_ARM_EASE, i), 0.5)
+            .slerp(turn(at, i), 1 / 3)
+        : turn(at, i),
     ),
     hip: p(c.hip, f * 3, 3),
     feet: [p(c.feet, f * 6, 6), p(c.feet, f * 6 + 3, 6)],
@@ -299,7 +323,7 @@ function moment(name: ClipName, frame: number): Moment {
 /** Bones turned to point as the recording's do; the others keep their own rest shape. */
 const FEET = QUATERNIUS_GAIT_BONES.legs.map((l) => l[2]);
 const LEGS = /^(Hips|UpperLeg|LowerLeg|Foot)/;
-const SPINE: Record<string, number> = { Abdomen: 0.4, Torso: 0.7 };
+const SPINE: Record<string, number> = { Abdomen: 0.5 };
 const SIDE = new Vector3(1, 0, 0);
 const AIMED = /^(UpperArm|LowerArm|Hand|UpperLeg|LowerLeg)/;
 

@@ -111,8 +111,14 @@ describe('the swing clock (#310)', () => {
           told = true;
           view.confirmSwing();
         }
+        // The word that it hits is as late as the one that it began.
+        const hit = elapsed >= 0.2 + late;
+        if (hit) view.expectHit();
         show(elapsed, false);
         const { phase } = view.swing!;
+        // It touches on the frame of the word: not one before it, nor one after.
+        expect(view.striking, `at ${elapsed.toFixed(3)} s`).toBe(!hit);
+        if (!hit) expect(phase).toBeLessThan(0.95);
         expect(phase).toBeGreaterThanOrEqual(last);
         last = phase;
         if (phase > 0.47) striking++;

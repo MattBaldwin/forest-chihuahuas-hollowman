@@ -72,6 +72,8 @@ describe.each(BODY_FRAMES)('a blow lands where it is drawn, on the %s body (#310
           let elapsed = 0;
           let landed = false;
           while (elapsed < chainAt) {
+            // The authority's word is there on the tick that hits.
+            if (elapsed >= windup) view.expectHit();
             frameOf({
               motion: attack.motion!,
               windup,

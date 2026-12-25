@@ -1,0 +1,208 @@
+/**
+ * What a struck body's legs do (#310). The sim pushes the body back; without this its feet would
+ * slide along with it, and it would tip like a plank. Here the feet stay where they stood, then
+ * step to where the body now is, one after the other, the one it falls towards first. The hips
+ * turn with the blow and sink, so the knees give. A heavy blow makes it stagger: wider steps,
+ * lower hips, and two more steps to stand again.
+ *
+ * It plays over whatever poses the body, on its skeleton alone, and allocates nothing.
+ */
+import { type Object3D, Quaternion, Vector3 } from 'three';
+import { aimBone, setWorldRotation, solveTwoBone } from './ik';
+
+type Leg = readonly [thigh: Object3D, shin: Object3D, foot: Object3D];
+
+/** When the first and the second foot are in the air (s). */
+const STEPS = [
+  [0.05, 0.19],
+  [0.19, 0.34],
+] as const;
+/** After a heavy blow: when each comes home from where it caught the body. */
+const HOME = [
+  [0.52, 0.68],
+  [0.7, 0.86],
+] as const;
+/** How far past the body the feet catch it after a heavy blow (m). */
+const CATCH = [0.3, 0.16] as const;
+const LIFT = 0.06;
+/** A leg is never stretched past this share of its length. */
+const STRAIGHTEST = 0.99;
+/** Hips: how far they sink (m) and turn with the blow (rad), light and heavy. */
+const DIP = [0.045, 0.13] as const;
+const TURN = [0.3, 0.2] as const;
+const LIGHT_SECONDS = 0.42;
+const HEAVY_SECONDS = 0.92;
+/** Already moving on the frame the blow lands (s). */
+const FIRST = 0.02;
+/** Further than this from where it stood (m), a foot is let go: the body was moved, not pushed. */
+const FARTHEST = 0.7;
+/** How fast it lets go when the body has something else to do (1/s). */
+const LET_GO = 14;
+
+const hip = new Vector3();
+const knee = new Vector3();
+const ankle = new Vector3();
+const want = new Vector3();
+const ahead = new Vector3();
+const pole = new Vector3();
+const kneeTo = new Vector3();
+const ankleTo = new Vector3();
+const q = new Quaternion();
+const p = new Quaternion();
+const sole = new Quaternion();
+const UP = new Vector3(0, 1, 0);
+
+const ease = (u: number): number => {
+  const v = Math.min(1, Math.max(0, u));
+  return v * v * (3 - 2 * v);
+};
+/** How far through a step (0..1). */
+const through = (t: number, w: readonly [number, number]): number =>
+  Math.min(1, Math.max(0, (t - w[0]) / (w[1] - w[0])));
+/** A foot is over its new place before it comes down on it. */
+const TRAVEL = 0.78;
+
+export class HitStep {
+  private readonly hips: Object3D;
+  private readonly legs: readonly [Leg, Leg];
+  /** Where each foot stood when the blow landed (world). */
+  private readonly stood = [new Vector3(), new Vector3()] as const;
+  /** The way the blow pushes (world, level, length 1). */
+  private readonly push = new Vector3();
+  private twist = 0;
+  private strength = 0;
+  private heavy = 0;
+  /** The foot that steps first. */
+  private first: 0 | 1 = 0;
+  private t = Number.POSITIVE_INFINITY;
+  private weight = 0;
+
+  constructor(hips: Object3D, legs: readonly [Leg, Leg]) {
+    this.hips = hips;
+    this.legs = legs;
+  }
+
+  get active(): boolean {
+    return this.t < (this.heavy ? HEAVY_SECONDS : LIGHT_SECONDS) && this.weight > 0.01;
+  }
+
+  /** A blow along (x, z) of `strength` 0..1 lands on the pose now shown; `twist` as in the jolt. */
+  hit(x: number, z: number, strength: number, twist: number): void {
+    const n = Math.hypot(x, z);
+    if (n < 1e-6) return;
+    this.push.set(x / n, 0, z / n);
+    this.twist = twist;
+    this.strength = strength;
+    this.heavy = 0;
+    this.t = FIRST;
+    this.weight = 1;
+    this.hips.updateWorldMatrix(true, true);
+    for (let i = 0; i < 2; i++) this.legs[i]![2].getWorldPosition(this.stood[i]!);
+    const [l, r] = this.stood;
+    this.first = l!.dot(this.push) >= r!.dot(this.push) ? 0 : 1;
+  }
+
+  /** The blow just landed was a heavy one: it staggers. */
+  stagger(): void {
+    if (this.t < STEPS[0][0] + FIRST) this.heavy = 1;
+  }
+
+  /** `free`: it stands, with nothing else for its legs to do. */
+  update(dt: number, free: boolean): void {
+    if (!this.active) return;
+    this.t += dt;
+    if (!free) this.weight = Math.max(0, this.weight - LET_GO * dt);
+    if (!this.active) return;
+    const { t, hips, push, weight, heavy } = this;
+    const end = heavy ? HEAVY_SECONDS : LIGHT_SECONDS;
+    hips.updateWorldMatrix(true, true);
+    // Out fast, back slowly, at rest at both ends.
+    const give = ease(t / 0.1) * (1 - ease((t - 0.12) / (end - 0.12))) * this.strength * weight;
+    for (let i = 0; i < 2; i++) this.legs[i]![2].getWorldPosition(this.goal(i));
+
+    want.copy(push).multiplyScalar(give * 0.5 * CATCH[1] * heavy);
+    want.y -= give * DIP[heavy]!;
+    this.moveHips(want, this.twist * give * TURN[heavy]!);
+
+    let sink = 0;
+    for (let i = 0; i < 2; i++) {
+      const order = i === this.first ? 0 : 1;
+      const from = this.stood[i]!;
+      const to = this.goal(i);
+      const out = through(t, STEPS[order]!);
+      const back = heavy ? through(t, HOME[order]!) : 1;
+      want.copy(to).addScaledVector(push, heavy * CATCH[order]! * (1 - ease(back / TRAVEL)));
+      const gap = Math.hypot(from.x - to.x, from.z - to.z);
+      const hold = gap > FARTHEST ? 0 : 1 - ease(out / TRAVEL);
+      want.x += (from.x - want.x) * hold;
+      want.z += (from.z - want.z) * hold;
+      want.y += LIFT * (Math.sin(Math.PI * out) + heavy * Math.sin(Math.PI * back));
+      to.lerp(want, weight);
+      sink = Math.max(sink, this.beyond(this.legs[i]!, to));
+    }
+    // Feet this far apart need the hips lower, or a leg would hang short of the ground.
+    if (sink > 0) this.moveHips(want.set(0, -sink, 0), 0);
+    for (let i = 0; i < 2; i++) this.reach(this.legs[i]!, this.goal(i));
+  }
+
+  /**
+   * Move the hips by `by` (world) and turn them by `yaw`. Some skeletons hang the thighs beside
+   * the hips rather than from them: those go along.
+   */
+  private moveHips(by: Vector3, yaw: number): void {
+    const { hips, legs } = this;
+    hips.getWorldPosition(hip);
+    p.setFromAxisAngle(UP, yaw);
+    for (let i = 0; i < 2; i++) {
+      const thigh = legs[i]![0];
+      if (thigh.parent === hips) continue;
+      thigh.getWorldPosition(knee).sub(hip).applyQuaternion(p).add(hip).add(by);
+      thigh.parent?.worldToLocal(knee);
+      thigh.position.copy(knee);
+      thigh.updateMatrixWorld(true);
+    }
+    hip.add(by);
+    hips.parent?.worldToLocal(hip);
+    hips.position.copy(hip);
+    if (yaw !== 0) {
+      hips.getWorldQuaternion(q);
+      setWorldRotation(hips, q.premultiply(p));
+    }
+    hips.updateMatrixWorld(true);
+  }
+
+  /** How far the hips must come down for a leg to reach `to` (m). */
+  private beyond([thigh, shin, foot]: Leg, to: Vector3): number {
+    thigh.getWorldPosition(hip);
+    shin.getWorldPosition(knee);
+    foot.getWorldPosition(ankle);
+    const length = (hip.distanceTo(knee) + knee.distanceTo(ankle)) * STRAIGHTEST;
+    const flat = Math.hypot(hip.x - to.x, hip.z - to.z);
+    return hip.y - to.y - Math.sqrt(Math.max(0, length * length - flat * flat));
+  }
+
+  private readonly goals = [new Vector3(), new Vector3()] as const;
+  /** Where the animation has a foot (world), before anything is moved. */
+  private goal(i: number): Vector3 {
+    return this.goals[i]!;
+  }
+
+  private reach([thigh, shin, foot]: Leg, to: Vector3): void {
+    thigh.getWorldPosition(hip);
+    shin.getWorldPosition(knee);
+    foot.getWorldPosition(ankle);
+    foot.getWorldQuaternion(sole);
+    // The knee goes on bending the way it does.
+    pole.copy(knee).multiplyScalar(2).sub(hip).sub(ankle);
+    // A leg all but straight says little about which way that is: forwards, as the foot points.
+    ahead.set(0, 0, 1).applyQuaternion(this.hips.getWorldQuaternion(q)).setY(0);
+    pole.addScaledVector(ahead, 0.12);
+    solveTwoBone(hip, hip.distanceTo(knee), knee.distanceTo(ankle), to, pole, kneeTo, ankleTo);
+    aimBone(thigh, hip, knee, kneeTo);
+    shin.getWorldPosition(knee);
+    foot.getWorldPosition(ankle);
+    aimBone(shin, knee, ankle, ankleTo);
+    setWorldRotation(foot, sole);
+    foot.updateMatrixWorld(true);
+  }
+}

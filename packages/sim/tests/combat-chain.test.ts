@@ -36,10 +36,10 @@ stats.ATTACK_SPEED = stick.attackSpeed;
 function fighter() {
   const combat = idleCombat();
   const stamina: StaminaState = { current: 100, exhausted: false, sinceDrain: 5 };
-  const step = (buttons = 0) =>
+  const step = (buttons = 0, moveY = 0) =>
     stepCombat(
       combat,
-      { buttons, moveX: 0, moveY: 0, yaw: 0, grounded: true },
+      { buttons, moveX: 0, moveY, yaw: 0, grounded: true },
       stamina,
       (kind: AttackKind, n: number) => resolveAttack(kind, stick, stats, n),
       config,
@@ -131,6 +131,30 @@ describe('a light chain', () => {
       expect(combat.action).toBe(action);
       expect(ticks).toBe(third.windup + third.active + after);
     }
+  });
+
+  it('lets a step away end a recovery, but never brings the next attack forward', () => {
+    const third = resolveAttack('LIGHT', stick, stats, 2);
+    /** Ticks until the finisher gives way, holding the stick and pressing `buttons`. */
+    const cut = (moveY: number, buttons: number) => {
+      const { combat, step } = fighter();
+      combat.chainNext = 2;
+      combat.chainLeft = 5;
+      step(LIGHT);
+      step(0, moveY);
+      step(buttons, moveY);
+      let ticks = 2;
+      while (combat.attack?.motion === 'overhead') {
+        step(buttons, moveY);
+        ticks++;
+      }
+      return { ticks, next: combat.action };
+    };
+    const struck = third.windup + third.active;
+    expect(cut(1, 0)).toEqual({ ticks: struck + third.moveAfter!, next: 'NONE' });
+    expect(cut(0.1, 0).ticks).toBe(struck + third.recovery);
+    // The same tick with the stick held as without it: moving adds no damage per second.
+    expect(cut(1, LIGHT)).toEqual({ ...cut(0, LIGHT), next: 'LIGHT_ATTACK' });
   });
 
   it('falls back to the first swing of a weapon with a shorter chain', () => {

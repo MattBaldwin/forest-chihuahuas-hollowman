@@ -41,7 +41,9 @@ import {
   FLINCH_SECONDS,
 } from './combat-pose';
 import { Inertializer } from './inertia';
+import { QUATERNIUS_GAIT_BONES } from './gait';
 import { HitJolt } from './hit-jolt';
+import { HitStep } from './hit-step';
 import type { SwingClip } from './swing';
 import { type GripFrame, gripFrame } from './grip';
 import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } from './swing-layer';
@@ -227,6 +229,10 @@ export class CharacterView {
   /** Joins any two animations without a jump (#310). */
   private readonly joins: Inertializer;
   private readonly jolt: HitJolt | null;
+  /** Its legs' part in a hit; null for a rig without the bones. */
+  private readonly step: HitStep | null;
+  /** A blow is about to be shown: its stagger waits this long for it (s). */
+  private awaiting = 0;
   private readonly flinchIndex = COMBAT_CLIPS.indexOf('flinch');
   private flinchTime = Number.POSITIVE_INFINITY;
   /** Seconds of hit-stop left: the pose holds still. */
@@ -283,6 +289,12 @@ export class CharacterView {
     }
     const spine = JOLT_BONES.map(named).filter((b): b is Object3D => b !== undefined);
     this.jolt = spine.length === JOLT_BONES.length ? new HitJolt(spine) : null;
+    const hips = named(QUATERNIUS_GAIT_BONES.hips);
+    const legs = QUATERNIUS_GAIT_BONES.legs.map((leg) => leg.map(named));
+    this.step =
+      hips && legs.every((leg) => leg.every(Boolean))
+        ? new HitStep(hips, legs as unknown as ConstructorParameters<typeof HitStep>[1])
+        : null;
     this.drawAfterGround(true);
     this.animated = new Float64Array(this.bones.length * 7);
     this.directional = OPTIONAL_STATES.some((s) => rig.clips[s] !== undefined);
@@ -356,7 +368,8 @@ export class CharacterView {
 
   /** A blow landed without a stagger: a short flinch over whatever is playing. */
   flinch(): void {
-    if (this.flinchIndex < 0 || !this.combatActions.length) return;
+    // A body that steps and gives way needs no stock flinch: it tipped every hit the same way.
+    if (this.step || this.flinchIndex < 0 || !this.combatActions.length) return;
     this.flinchTime = 0;
     const action = this.combatActions[this.flinchIndex]!;
     action.reset();
@@ -417,6 +430,11 @@ export class CharacterView {
     return this.swings?.striking ?? false;
   }
 
+  /** The authority says the blow its weapon is on the way to lands. */
+  expectHit(): void {
+    this.swings?.expectHit();
+  }
+
   /** The hit its weapon was on the way to is being shown. */
   landSwing(): void {
     this.swings?.land();
@@ -435,6 +453,18 @@ export class CharacterView {
   /** A blow landed, travelling along world (x, z), `strength` 0..1: the body gives way. */
   struck(x: number, z: number, strength: number, swing = 0): void {
     this.jolt?.hit(x, z, strength, swing);
+    this.step?.hit(x, z, strength, swing);
+    this.awaiting = 0;
+  }
+
+  /** The blow just shown staggers it. */
+  stumble(): void {
+    this.step?.stagger();
+  }
+
+  /** A blow has landed but its weapon is still on the way: no reeling for up to `seconds`. */
+  awaitBlow(seconds: number): void {
+    this.awaiting = seconds;
   }
 
   /** Hold the pose still for `ms` (hit-stop). */
@@ -707,7 +737,13 @@ export class CharacterView {
     this.swings?.apply();
     this.joins.update(dt);
     // A struck body starts to give in the hit pause itself: only the rest of it holds still.
-    this.jolt?.update(dt > 0 ? dt : real * PAUSED_JOLT);
+    const giving = dt > 0 ? dt : real * PAUSED_JOLT;
+    if (this.step?.active) {
+      const action = input.action ?? 'NONE';
+      const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
+      this.step.update(giving, free && !airborne && !this.swings?.playing);
+    }
+    this.jolt?.update(giving);
     this.clearance?.update();
     let authored = 0;
     for (let i = 0; i < STATE_COUNT; i++) if (this.authoredGait[i]) authored += this.weights[i]!;
@@ -825,7 +861,12 @@ export class CharacterView {
     }
     if (this.combatActions.length === 0) return 1;
     // An attack with a swing of its own does not play the rig's stock clip.
-    const clip = attacking && this.swings?.playing ? null : combatClipFor(action);
+    // A stagger is the legs' and spine's own while they play it, and waits for its blow.
+    this.awaiting = Math.max(0, this.awaiting - real);
+    const own =
+      (attacking && this.swings?.playing) ||
+      (action === 'STAGGER' && (this.step?.active || this.awaiting > 0));
+    const clip = own ? null : combatClipFor(action);
     const wanted = clip === null ? -1 : COMBAT_CLIPS.indexOf(clip);
     const changed = wanted !== this.wantedIndex;
     if (changed) {

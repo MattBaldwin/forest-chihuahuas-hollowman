@@ -40,19 +40,21 @@ export const AttackMove = z.object({
    * same path, so what is seen is what hits.
    */
   sweep: z.enum(SWEEPS).default('LEFT_TO_RIGHT'),
-  /** The swing a client plays (`SWINGS` in the client), by name. Absent: its default for the kind. */
+  /** The swing a client plays (`CAPTURED` in the client), by name. Absent: its default for the kind. */
   motion: z
     .string()
     .regex(/^[a-z][a-z0-9-]*$/)
     .optional(),
   /**
    * When this move's recovery may be cut short, in ms after the strike ends (#310): by the next
-   * attack (also: a tap any time during the swing is kept until then), by a dodge, by a block.
-   * Absent: the next attack and a block wait for the whole recovery; a dodge may cut in at once.
+   * attack (also: a tap any time during the swing is kept until then), by a dodge, by a block, by
+   * walking off (no earlier than `chainAfterMs`, or walking would speed up attacks).
+   * Absent: the next attack, a block and walking wait for the whole recovery; a dodge may cut in at once.
    */
   chainAfterMs: z.number().int().min(0).max(3000).optional(),
   dodgeAfterMs: z.number().int().min(0).max(3000).optional(),
   blockAfterMs: z.number().int().min(0).max(3000).optional(),
+  moveAfterMs: z.number().int().min(0).max(3000).optional(),
 });
 export type AttackMove = z.infer<typeof AttackMove>;
 

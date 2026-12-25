@@ -87,6 +87,7 @@ export function resolveAttack(
     ...(move.blockAfterMs === undefined
       ? {}
       : { blockAfter: msToTicks(move.blockAfterMs / speed) }),
+    ...(move.moveAfterMs === undefined ? {} : { moveAfter: msToTicks(move.moveAfterMs / speed) }),
   };
 }
 

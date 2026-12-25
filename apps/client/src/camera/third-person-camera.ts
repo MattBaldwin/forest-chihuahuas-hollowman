@@ -76,7 +76,7 @@ export interface CameraConfig {
 }
 
 /** How fast the fighting view comes and goes (1/s): unnoticed, not a cut. */
-const FIGHT_RATE = 5;
+const FIGHT_RATE = 9;
 
 /**
  * Thin scenery (#277): the boom passes through tree trunks (the occluder fade cuts a window
@@ -108,8 +108,8 @@ export const DEFAULT_CAMERA: CameraConfig = {
   aimTilt: 0,
   bodyClearance: 0.6,
   bodyTop: 1.8,
-  fightShoulder: 0.55,
-  fightPitch: (-7 * Math.PI) / 180,
+  fightShoulder: 1.5,
+  fightPitch: (-12 * Math.PI) / 180,
 };
 
 /**
@@ -140,8 +140,8 @@ export const PORTRAIT_CAMERA: CameraConfig = {
   // The crosshair's line from the raised camera meets level ground about 18 m ahead of the
   // player, the flashlight's radius, where the beam is aimed too (#273; agent's choice).
   aimTilt: (-8 * Math.PI) / 180,
-  fightShoulder: 0.75,
-  fightPitch: (-9 * Math.PI) / 180,
+  fightShoulder: 2,
+  fightPitch: (-14 * Math.PI) / 180,
   aimDistance: 2.9,
   aimShoulder: 0.42,
   aimFov: 56,

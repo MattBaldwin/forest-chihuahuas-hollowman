@@ -108,8 +108,10 @@ async function roughness(frame: BodyFrame, fps: number, input: Partial<Locomotio
           const jump = now.distanceTo(speed[i]!) / fps;
           top.speed = Math.max(top.speed, now.length());
           const where = `${j.name} at ${t.toFixed(3)}`;
-          const phase = view.swing?.phase ?? 0;
-          if (phase > 0.7 && phase < 2.1) {
+          // The active frames and one either side of them, by the sim's clock.
+          const m = driveAt(CHAIN, t);
+          const into = m ? m.elapsed - m.windup : Infinity;
+          if (m && into > -1.01 / fps && into < m.active + 1.01 / fps) {
             if (jump > top.strike) Object.assign(top, { strike: jump, strikeAt: where });
           } else if (jump > top.jump) Object.assign(top, { jump, where });
         }
@@ -139,6 +141,62 @@ describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
       // A recorded strike turns the upper arm at 46 rad/s for one frame; authored ones stayed at 45.
       expect(top.speed, 'joint speed (rad/s)').toBeLessThan(50);
     }
+  });
+
+  it('never plays a swing again when the sim outlasts it by a frame', async () => {
+    const view = await body(frame);
+    // Walking, the body leaves the finisher as it ends, a frame before the sim's attack does.
+    const seen: string[] = [];
+    let last = '';
+    play(
+      view,
+      60,
+      2.6,
+      () => {
+        const now = view.swing?.motion ?? '';
+        if (now !== last && now) seen.push(now);
+        last = now;
+      },
+      { mode: 'WALK', speed: 1.6 },
+    );
+    expect(seen).toEqual(['forehand', 'backhand', 'overhead']);
+    view.dispose();
+  });
+
+  it('gathers speed once in each strike, so nothing jitters under its limit', async () => {
+    const view = await body(frame);
+    view.setWeaponLength(0.61);
+    const tip = new Vector3();
+    const last = new Vector3();
+    const speeds: Record<string, number[]> = {};
+    play(view, 60, 2, (t) => {
+      view.weaponAt(1, tip);
+      const m = driveAt(CHAIN, t);
+      const into = m ? m.elapsed - m.windup : Infinity;
+      if (m && into > -2.01 / 60 && into < m.active + 1.01 / 60)
+        (speeds[m.motion] ??= []).push(tip.distanceTo(last) * 60);
+      last.copy(tip);
+    });
+    for (const [motion, v] of Object.entries(speeds)) {
+      const most = Math.max(...v);
+      // A second peak: speed that falls and comes back by a fifth of the fastest.
+      let peaks = 0;
+      let low = 0;
+      let high = 0;
+      let rising = true;
+      for (const x of v) {
+        if (rising) {
+          high = Math.max(high, x);
+          if (x < high - most / 5) [rising, low, peaks] = [false, x, peaks + 1];
+        } else {
+          low = Math.min(low, x);
+          if (x > low + most / 5) [rising, high] = [true, x];
+        }
+      }
+      expect(peaks, `${motion}: ${v.map((x) => x.toFixed(0)).join(' ')} m/s`).toBe(1);
+    }
+    expect(Object.keys(speeds)).toHaveLength(CHAIN.length);
+    view.dispose();
   });
 
   it('carries the weapon through the front, the way the sim sweeps it', async () => {

@@ -47,6 +47,7 @@ export default MovesetType.define({
       chainAfterMs: 250,
       dodgeAfterMs: 50,
       blockAfterMs: 150,
+      moveAfterMs: 250,
     },
   ],
   heavy: {

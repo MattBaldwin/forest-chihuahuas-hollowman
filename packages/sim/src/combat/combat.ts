@@ -53,12 +53,13 @@ export interface ResolvedAttack {
   /** The swing to draw (`AttackMove.motion`). */
   readonly motion?: string;
   /**
-   * Ticks into the recovery from which the next attack, a dodge or a block may cut it short
-   * (#310). Absent: the attack and the block wait for all of it, the dodge for none.
+   * Ticks into the recovery from which the next attack, a dodge, a block or walking may cut it
+   * short (#310). Absent: they wait for all of it, except the dodge, which waits for none.
    */
   readonly chainAfter?: number;
   readonly dodgeAfter?: number;
   readonly blockAfter?: number;
+  readonly moveAfter?: number;
 }
 
 /** A press waiting for the combatant to be free. */
@@ -260,6 +261,9 @@ export function awaitsStamina(c: CombatMotion): boolean {
   return asked && (c.action === 'NONE' || c.action === 'BLOCK');
 }
 
+/** How far the stick must be pushed to walk out of a recovery (0..1). */
+const MOVE_CUT = 0.3;
+
 const isAttack = (a: CombatAction) => a === 'LIGHT_ATTACK' || a === 'HEAVY_ATTACK';
 
 /**
@@ -290,6 +294,9 @@ export function stepCombat(
     if (c.elapsed >= a.windup + a.active + a.recovery) endAction(c);
     // A held block comes up out of the end of a swing.
     else if (hasButton(input.buttons, 'BLOCK') && pastStrike(c, a.blockAfter)) endAction(c);
+    // So does the first step away.
+    else if (Math.hypot(input.moveX, input.moveY) > MOVE_CUT && pastStrike(c, a.moveAfter))
+      endAction(c);
   } else if (c.action === 'DODGE' || c.action === 'STAGGER') {
     if (c.elapsed >= c.duration) endAction(c);
   } else if (c.action === 'BLOCK' && !hasButton(input.buttons, 'BLOCK')) {

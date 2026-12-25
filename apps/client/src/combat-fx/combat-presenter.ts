@@ -211,6 +211,7 @@ const splashUp = new Vector3();
 function blowFrom(e: SimEvent): EntityId | null {
   switch (e.type) {
     case 'ENTITY_DAMAGED':
+    case 'ENTITY_STAGGERED':
     case 'ATTACK_PARRIED':
     case 'ATTACK_EVADED':
     case 'ENTITY_DEFEATED':
@@ -468,6 +469,10 @@ export class CombatPresenter {
     if (from === null) return false;
     const queued = this.waiting.some((w) => blowFrom(w.event) === from);
     if (!queued && !this.options.fighter(from)?.character?.striking) return false;
+    this.options.fighter(from)?.character?.expectHit();
+    // The snapshot may say so first: the one struck does not reel before it is touched.
+    if (e.type === 'ENTITY_DAMAGED')
+      this.options.fighter(e.entityId)?.character?.awaitBlow(MAX_WAIT);
     this.waiting.push({ event: e, age: 0 });
     return true;
   }
@@ -491,6 +496,9 @@ export class CombatPresenter {
     switch (e.type) {
       case 'ENTITY_DAMAGED':
         this.damaged(e);
+        break;
+      case 'ENTITY_STAGGERED':
+        this.options.fighter(e.entityId)?.character?.stumble();
         break;
       case 'ATTACK_PARRIED':
         this.parried(e.entityId, e.sourceId);
@@ -615,7 +623,7 @@ export class CombatPresenter {
       const flat = Math.hypot(travel.x, travel.z);
       if (-travel.y > flat) push.negate();
       else if (flat > 0.05) {
-        push.multiplyScalar(0.55);
+        push.multiplyScalar(0.35);
         push.x += travel.x / flat;
         push.z += travel.z / flat;
         // Which side of the line between them it crossed from: it turns the shoulders too.

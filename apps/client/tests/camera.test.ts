@@ -158,6 +158,23 @@ describe('ThirdPersonCamera', () => {
     }
   });
 
+  it('has stopped moving aside before the first blow lands (#310)', () => {
+    // A tap at 0 lands about 0.4 s later, the authority's answer included.
+    for (const aspect of [844 / 390, 390 / 844]) {
+      const cam = new ThirdPersonCamera();
+      cam.setAspect(aspect);
+      const from = { ...settle(cam, base) };
+      const at = (seconds: number) => {
+        for (let t = 0; t < seconds; t += 1 / 60) cam.update({ ...base, fighting: true }, 1 / 60);
+        return cam.camera.position.clone();
+      };
+      const early = at(0.4);
+      const end = at(3);
+      const whole = Math.hypot(end.x - from.x, end.y - from.y, end.z - from.z);
+      expect(early.distanceTo(end)).toBeLessThan(whole * 0.04);
+    }
+  });
+
   it('swaps shoulders smoothly', () => {
     const cam = new ThirdPersonCamera();
     settle(cam, base);

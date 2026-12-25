@@ -12,7 +12,10 @@ import { loadRealRig } from './fixtures/real-rig';
 
 const still = { mode: 'IDLE', speed: 0, vy: 0 } as const;
 /** Every movement and combat clip a player can play (a revive blends from `down` to standing). */
-const STATES: Record<string, { input: LocomotionInput; after?: LocomotionInput; flinch?: true }> = {
+const STATES: Record<
+  string,
+  { input: LocomotionInput; after?: LocomotionInput; hit?: 'LIGHT' | 'HEAVY' }
+> = {
   idle: { input: still },
   walk: { input: { mode: 'WALK', speed: 1.5, vy: 0 } },
   jog: { input: { mode: 'WALK', speed: 3.6, vy: 0 } },
@@ -28,7 +31,9 @@ const STATES: Record<string, { input: LocomotionInput; after?: LocomotionInput; 
   block: { input: { ...still, action: 'BLOCK' } },
   dodge: { input: { ...still, action: 'DODGE' } },
   stagger: { input: { ...still, action: 'STAGGER' } },
-  flinch: { input: still, flinch: true },
+  // Struck from the front, turned by the blow; the heavy one makes it stumble.
+  struck: { input: still, hit: 'LIGHT' },
+  stumble: { input: still, hit: 'HEAVY' },
   down: { input: { ...still, action: 'DEFEATED' }, after: still },
 };
 /** How far the trousers may stand proud of the shirt (metres). */
@@ -95,21 +100,22 @@ describe.each(BODY_FRAMES)('%s body', (frame) => {
       return new Triangle(a, b, c).getNormal(new Vector3()).y > -0.6;
     });
     const worst: Record<string, number> = {};
-    for (const [state, { input, after, flinch }] of Object.entries(STATES)) {
+    for (const [state, { input, after, hit }] of Object.entries(STATES)) {
       let most = 0;
       // From standing each time, so a clip that plays once starts at its beginning.
       for (let i = 0; i < 60; i++) view.update(still, 1 / 60);
       const before = view.boneWorldPosition('Head', new Vector3())!;
-      if (flinch) view.flinch();
+      if (hit) view.struck(0.4, 1, 1, 1);
+      if (hit === 'HEAVY') view.stumble();
       for (let i = 0; i < 150; i++) {
         view.update(after && i >= 120 ? after : input, 1 / 60);
         if (i === 10 && input.action)
           expect(view.combatLayer.weight, `${state} plays`).toBeGreaterThan(0.5);
         if (i % 5) continue;
         view.root.updateMatrixWorld(true);
-        if (i === 5 && flinch) {
+        if (i === 5 && hit) {
           const head = view.boneWorldPosition('Head', new Vector3())!;
-          expect(head.distanceTo(before), 'the flinch plays').toBeGreaterThan(0.01);
+          expect(head.distanceTo(before), `${state} plays`).toBeGreaterThan(0.01);
         }
         const cloth = posed(top);
         const shirt: Triangle[] = [];
