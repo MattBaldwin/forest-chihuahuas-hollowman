@@ -28,6 +28,31 @@ const lookAt = (phase: (typeof SKY_PHASES)[number]) =>
 const lum = (c: Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
 describe('the day look (#29)', () => {
+  it('dims the flashlight alike on a landscape and an upright phone, all through dusk and dawn', () => {
+    const base = DEFAULT_LOOK.flashlight;
+    for (const [from, to, sign] of [
+      ['DAY', 'DUSK', 1],
+      ['DUSK', 'NIGHT', 0],
+      ['NIGHT', 'DAWN', 0],
+      ['DAWN', 'DAY', -1],
+    ] as const) {
+      let last = Number.NaN;
+      for (let i = 0; i <= 20; i++) {
+        const phase = mixSkyPhase(SKY_PHASE_LOOKS[from], SKY_PHASE_LOOKS[to], i / 20);
+        const f = resolveLook(DEFAULT_LOOK, camp(), phase, cloneLook(DEFAULT_LOOK)).flashlight;
+        const share = f.upright.intensity / base.upright.intensity;
+        expect(share).toBeCloseTo(f.intensity / base.intensity, 6);
+        // One steady ramp: no step to see, and never brighter than at night.
+        expect(share).toBeLessThanOrEqual(1);
+        if (i > 0) {
+          expect(Math.abs(share - last)).toBeLessThan(0.05);
+          expect(Math.sign(Math.round((share - last) * 1e6))).toBe(sign);
+        }
+        last = share;
+      }
+    }
+  });
+
   it('draws every phase of the loop', () => {
     expect([...SKY_PHASES]).toEqual([...PHASES]);
   });
