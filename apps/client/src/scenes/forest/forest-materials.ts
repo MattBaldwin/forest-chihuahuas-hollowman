@@ -9,6 +9,7 @@ import {
   Vector2,
   Vector4,
 } from 'three';
+import { plant, trunk } from '../../engine/look/occluder-fade';
 import { setLampCeiling } from '../../engine/look/lamp-ceiling';
 import type { ForestAtlas } from './cards';
 import type { ForestMaps } from './forest-maps';
@@ -231,9 +232,11 @@ function leafMaterial(
 export interface ForestMaterials {
   readonly wind: ForestWind;
   readonly bark: MeshLambertMaterial;
-  readonly leaves: Readonly<Record<ForestAtlas, MeshLambertMaterial>>;
+  readonly leaves: Readonly<Record<ForestAtlas | 'sapling', MeshLambertMaterial>>;
   /** Stems and caps of ground cover (plain vertex colour). */
   readonly stem: MeshLambertMaterial;
+  /** Stems of saplings: bark, swaying with the undergrowth. */
+  readonly twig: MeshLambertMaterial;
   /** What people left: site props under a film of grime (canvas, paint, cloth, wood). */
   readonly weathered: MeshStandardMaterial;
   dispose(): void;
@@ -279,6 +282,7 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
   };
   const bark = solid('forest-bark', TREE_SWAY, 0, SURFACE_LAMP.bark);
   const stem = solid('forest-stem', PLANT_SWAY, 1, SURFACE_LAMP.stem);
+  const twig = solid('forest-twig', PLANT_SWAY, 0, SURFACE_LAMP.bark);
   const weathered = new MeshStandardMaterial({
     name: 'site-weathered',
     vertexColors: true,
@@ -295,25 +299,27 @@ export function createForestMaterials(maps: ForestMaps | null): ForestMaterials 
       );
     });
   }
+  const plantLeaves = () =>
+    leafMaterial('forest-undergrowth', maps?.undergrowth ?? null, PLANT_SWAY, wind, 0.4);
   const leaves = {
     canopy: leafMaterial('forest-canopy', maps?.canopy ?? null, TREE_SWAY, wind, 1.4),
     needles: leafMaterial('forest-needles', maps?.needles ?? null, TREE_SWAY, wind, 0.55),
-    undergrowth: leafMaterial(
-      'forest-undergrowth',
-      maps?.undergrowth ?? null,
-      PLANT_SWAY,
-      wind,
-      0.4,
-    ),
+    undergrowth: plantLeaves(),
+    sapling: plantLeaves(),
   };
+  // Small plants sink into the ground whole where they are in the way (#293).
+  for (const m of [stem, leaves.undergrowth]) m.userData.occluderFade = plant(0.55);
+  for (const m of [twig, leaves.sapling]) m.userData.occluderFade = plant(0.92, 0.25, true);
+  bark.userData.occluderFade = trunk();
   return {
     wind,
     bark,
     leaves,
     stem,
+    twig,
     weathered,
     dispose() {
-      for (const m of [bark, stem, weathered, ...Object.values(leaves)]) m.dispose();
+      for (const m of [bark, stem, twig, weathered, ...Object.values(leaves)]) m.dispose();
     },
   };
 }

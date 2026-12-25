@@ -120,7 +120,8 @@ export function buildUndergrowth(c: UndergrowthSpec): BufferGeometry {
       break;
     }
     case 'SAPLING': {
-      const bark = new Color(0.09, 0.07, 0.05);
+      // A tint on the bark scan, as on the grown trees.
+      const bark = new Color(0.6, 0.56, 0.48);
       b.tube(
         [v(0, -0.02, 0), v(0.02, 0.45, 0.01), v(-0.01, 0.92, 0.02)],
         [0.012, 0.009, 0.003],

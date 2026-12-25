@@ -6,6 +6,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import type { PbrMaps } from '../../engine/lighting/campfire-maps';
+import { plant } from '../../engine/look/occluder-fade';
 import { barkMaps, cardAtlas, groundMaps, stoneMaps } from './textures';
 
 /**
@@ -18,16 +19,24 @@ export interface FloraMaterials {
   bark: MeshStandardMaterial;
   stone: MeshStandardMaterial;
   cards: MeshStandardMaterial;
-  /** The pair for a tree, shrub or branch model. */
+  /** The pair for a dead tree or a gatherable's wood. */
   woody: Material[];
-  /** The pair for a rock or leaf-pile model. */
+  /** The same for bushes, which sink out of the way whole. */
+  brush: Material[];
+  /** The pair for a rock model. */
   rocky: Material[];
+  /** The pair for a drift of leaves: the forest floor's own litter, and loose leaves on it. */
+  leafy: Material[];
   /** Give the stones the scanned rock once it has loaded (the campfire's, #259). */
   useRock(maps: PbrMaps): void;
   dispose(): void;
 }
 
-export function createFloraMaterials(renderer?: WebGLRenderer): FloraMaterials {
+/** `litter` is the forest floor's scanned leaf litter; without it (tests) drifts wear the stone. */
+export function createFloraMaterials(
+  renderer?: WebGLRenderer,
+  litter?: Pick<PbrMaps, 'map' | 'normalMap'>,
+): FloraMaterials {
   const bark = barkMaps();
   const stoneTex = stoneMaps();
   const atlas = cardAtlas();
@@ -48,6 +57,14 @@ export function createFloraMaterials(renderer?: WebGLRenderer): FloraMaterials {
     normalMap: stoneTex.normalMap,
     roughness: 0.86,
   });
+  // The stone's twin with other maps, so both are one shader program.
+  const drift = new MeshStandardMaterial({
+    name: 'flora-litter',
+    vertexColors: true,
+    map: litter?.map ?? stoneTex.map,
+    normalMap: litter?.normalMap ?? stoneTex.normalMap,
+    roughness: 0.95,
+  });
   const cards = new MeshStandardMaterial({
     name: 'flora-cards',
     vertexColors: true,
@@ -58,19 +75,23 @@ export function createFloraMaterials(renderer?: WebGLRenderer): FloraMaterials {
     side: DoubleSide,
     roughness: 0.88,
   });
+  const brush = [barkMat.clone(), cards.clone()];
+  for (const m of brush) m.userData.occluderFade = plant(0.95, 0.3, true);
   return {
     bark: barkMat,
     stone,
     cards,
     woody: [barkMat, cards],
+    brush,
     rocky: [stone, cards],
+    leafy: [drift, cards],
     useRock(maps) {
       // Colour and relief only: a roughness map would need a shader program of its own.
       stone.map = maps.map;
       stone.normalMap = maps.normalMap;
     },
     dispose() {
-      for (const m of [barkMat, stone, cards]) m.dispose();
+      for (const m of [barkMat, stone, drift, cards, ...brush]) m.dispose();
       for (const t of [bark.map, bark.normalMap, stoneTex.map, stoneTex.normalMap, atlas])
         t.dispose();
     },

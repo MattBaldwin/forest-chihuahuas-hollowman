@@ -15,6 +15,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GROUND_TILE } from '../terrain-data';
 import { valueNoise } from '../gathering/node-geometry';
 import { MeshBuilder, shade } from './mesh-builder';
 import { buildOrganicShape } from './prop-shapes';
@@ -128,50 +129,7 @@ export function buildCoverGeometry(c: Cover): BufferGeometry {
       break;
     }
     case 'LEAF_PILE': {
-      // A low, irregular mound of leaves.
-      const ring = 10;
-      const centre = b.vertex(new Vector3(0, 0.1, 0), alt);
-      const ids: number[] = [];
-      const mid: number[] = [];
-      for (let i = 0; i < ring; i++) {
-        const th = (i / ring) * Math.PI * 2;
-        const r = rng.float(0.38, 0.5);
-        ids.push(
-          b.vertex(
-            new Vector3(Math.cos(th) * r, -0.01, Math.sin(th) * r),
-            shade(base, rng.float(-1, 1)),
-          ),
-        );
-        mid.push(
-          b.vertex(
-            new Vector3(Math.cos(th) * r * 0.5, rng.float(0.05, 0.09), Math.sin(th) * r * 0.5),
-            base.clone().lerp(alt, rng.next()),
-          ),
-        );
-      }
-      for (let i = 0; i < ring; i++) {
-        const j = (i + 1) % ring;
-        b.tri(centre, mid[j] as number, mid[i] as number);
-        b.quad(mid[i] as number, mid[j] as number, ids[j] as number, ids[i] as number);
-      }
-      // Loose leaves lying on and around the mound break up its outline.
-      for (let i = 0; i < 16; i++) {
-        const th = rng.float(0, Math.PI * 2);
-        const d = rng.float(0, 0.55);
-        const at = new Vector3(Math.cos(th) * d, 0.1 * (1 - d / 0.55) + 0.02, Math.sin(th) * d);
-        const dir = new Vector3(rng.float(-1, 1), rng.float(-0.1, 0.2), rng.float(-1, 1))
-          .normalize()
-          .multiplyScalar(0.12);
-        const across = new Vector3(-dir.z, rng.float(-0.2, 0.2), dir.x).normalize();
-        b.card(
-          CARD.LEAF,
-          at,
-          at.clone().add(dir),
-          across,
-          0.1,
-          shade(base.clone().lerp(alt, rng.next()), rng.float(-1, 1)),
-        );
-      }
+      buildDrift(b, rng, base, alt);
       break;
     }
     case 'BRANCH': {
@@ -190,6 +148,80 @@ export function buildCoverGeometry(c: Cover): BufferGeometry {
     }
   }
   return b.build();
+}
+
+/** Metres across the middle-sized drift: what its texture is scaled for. */
+const DRIFT_SIZE = 2;
+/** Tint of the litter scan at the rim, matched by eye to the forest floor's own litter. */
+const LITTER_TINT = [0.6, 0.6, 0.3] as const;
+
+/**
+ * A drift of fallen leaves, one unit across: a low, lopsided mound in the forest floor's own leaf
+ * litter. Its rim wanders in and out and runs under the ground, so where it ends is a ragged line
+ * in the same leaves, and loose ones lie over that line.
+ */
+function buildDrift(
+  b: MeshBuilder,
+  rng: ReturnType<typeof createRng>,
+  base: Color,
+  alt: Color,
+): void {
+  const sides = 16;
+  const rows = [0.3, 0.58, 0.8, 1] as const;
+  const reach = (x: number, z: number) => 0.4 + 0.13 * (2 * valueNoise(x * 1.9, 3, z * 1.9, 5) - 1);
+  const height = (x: number, z: number, t: number) => {
+    const lumps = valueNoise(x * 7, 1, z * 7, 9) - 0.5;
+    // Steep nowhere: it thins out to the depth of a few leaves well before its rim.
+    return 0.062 * (1 - t * t) ** 1.6 + 0.032 * lumps * (1 - 0.35 * t) - 0.012 * t * t;
+  };
+  const uv = DRIFT_SIZE / GROUND_TILE;
+  const floor = new Color(...LITTER_TINT);
+  // The content's colours, as hues: the scan brings the light and dark.
+  const hue = (c: Color) =>
+    c
+      .clone()
+      .multiplyScalar(0.62 / Math.max(c.r, c.g, c.b))
+      .lerp(floor, 0.35);
+  const [warm, pale] = [hue(base), hue(alt)];
+  const at = (x: number, z: number, t: number) => {
+    const y = height(x, z, t);
+    const own = warm.clone().lerp(pale, valueNoise(x * 5, 7, z * 5, 13));
+    const c = floor.clone().lerp(own, 0.5 * (1 - t));
+    return b.vertex(new Vector3(x, y, z), c, x * uv, z * uv);
+  };
+  const centre = at(0, 0, 0);
+  const rings = rows.map((t) =>
+    Array.from({ length: sides }, (_, i) => {
+      const th = ((i + (t * 2 + rng.float(-0.25, 0.25))) / sides) * Math.PI * 2;
+      const [cx, cz] = [Math.cos(th), Math.sin(th)];
+      const r = t * reach(cx, cz);
+      return at(cx * r, cz * r, t);
+    }),
+  );
+  for (let i = 0; i < sides; i++) {
+    const j = (i + 1) % sides;
+    b.tri(centre, rings[0]![j]!, rings[0]![i]!);
+    for (let k = 0; k + 1 < rings.length; k++)
+      b.quad(rings[k]![i]!, rings[k]![j]!, rings[k + 1]![j]!, rings[k + 1]![i]!);
+  }
+  // Loose leaves: a few on top, most along the rim and just past it.
+  for (let i = 0; i < 40; i++) {
+    const th = rng.float(0, Math.PI * 2);
+    const [cx, cz] = [Math.cos(th), Math.sin(th)];
+    const t = i < 8 ? rng.float(0.1, 0.7) : rng.float(0.75, 1.4);
+    const [x, z] = [cx * t * reach(cx, cz), cz * t * reach(cx, cz)];
+    const from = new Vector3(x, Math.max(0, height(x, z, Math.min(1, t))) + 0.008, z);
+    const long = rng.float(0.04, 0.07);
+    const dir = new Vector3(rng.float(-1, 1), 0, rng.float(-1, 1)).normalize();
+    const across = new Vector3(-dir.z, rng.float(-0.3, 0.3), dir.x).normalize();
+    const tip = from.clone().addScaledVector(dir, long);
+    tip.y += rng.float(0, 0.012);
+    const c = shade(
+      hue(base).lerp(hue(alt), rng.next()).multiplyScalar(0.55),
+      rng.float(-0.3, 0.8),
+    );
+    b.card(CARD.LEAF, from, tip, across, long * 0.85, c);
+  }
 }
 
 /** A triangular prism with its ridge along Z, filling a 1×1×1 box centred on the origin. */

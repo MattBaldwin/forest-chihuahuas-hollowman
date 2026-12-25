@@ -484,6 +484,7 @@ export function createGameScene({
           carpet: createCarpet(queries, zoneDefs, content.all(GroundCoverType)),
           carpetDistance: quality.undergrowthDistance,
           heightAt: (x, z) => queries.heightAt(x, z),
+          surfaceAt: (x, z) => terrain.surfaceAt(x, z),
         },
         step,
       );

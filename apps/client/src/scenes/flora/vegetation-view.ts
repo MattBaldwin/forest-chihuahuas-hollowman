@@ -144,7 +144,18 @@ const p = new Vector3();
 const s = new Vector3();
 const Y = new Vector3(0, 1, 0);
 
-function put(mesh: InstancedMesh, x: number, y: number, z: number, yaw: number, scale: number) {
+const lie = new Quaternion();
+
+/** `along`: what the piece's own up is turned to (the ground's normal); upright without it. */
+function put(
+  mesh: InstancedMesh,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  scale: number,
+  along?: Vector3,
+) {
   if (mesh.count >= mesh.instanceMatrix.count) {
     // Out of room: twice the space (rare; the first fill happens behind the loading screen).
     const old = mesh.instanceMatrix;
@@ -154,6 +165,7 @@ function put(mesh: InstancedMesh, x: number, y: number, z: number, yaw: number, 
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
   }
   q.setFromAxisAngle(Y, yaw);
+  if (along) q.premultiply(lie.setFromUnitVectors(Y, along));
   m4.compose(p.set(x, y, z), q, s.setScalar(scale));
   mesh.setMatrixAt(mesh.count++, m4);
 }
@@ -163,6 +175,16 @@ const FEET = 64;
 const footPlane = () => new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const slope = new Vector3();
 const shadeColor = new Color();
+
+/** The ground's normal over a disc of radius `r` (in `slope`, reused by the next call). */
+function slopeAt(heightAt: (x: number, z: number) => number, x: number, z: number, r: number) {
+  slope.set(
+    heightAt(x - r, z) - heightAt(x + r, z),
+    2 * r,
+    heightAt(x, z - r) - heightAt(x, z + r),
+  );
+  return slope.normalize();
+}
 
 function layFeet(
   mesh: InstancedMesh,
@@ -176,12 +198,7 @@ function layFeet(
     const x = t.x[i]!;
     const z = t.z[i]!;
     const r = t.radius[i]!;
-    slope.set(
-      heightAt(x - r, z) - heightAt(x + r, z),
-      2 * r,
-      heightAt(x, z - r) - heightAt(x, z + r),
-    );
-    q.setFromUnitVectors(Y, slope.normalize());
+    q.setFromUnitVectors(Y, slopeAt(heightAt, x, z, r));
     m4.compose(p.set(x, heightAt(x, z) + 0.03, z), q, s.setScalar(r * 9));
     mesh.setMatrixAt(k, m4);
     mesh.setColorAt(k, shadeColor.setScalar(0.62));
@@ -256,6 +273,8 @@ export interface VegetationOptions {
   maps?: ForestMaps;
   /** The ground's height, for the shade at the foot of each trunk (none without it). */
   heightAt?: (x: number, z: number) => number;
+  /** The ground as drawn, which low drifts lie on (`TerrainView.surfaceAt`). */
+  surfaceAt?: (x: number, z: number) => number;
   /** Whether a tree (by index) stands withered: the zones' vitality (`treeWithered`). */
   withered?: (tree: number) => boolean;
   /** The undergrowth carpet, and how far from the camera it is drawn. */
@@ -330,7 +349,7 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
     scale: trees.height,
     kind: trees.speciesIndex,
   };
-  const materials = createFloraMaterials(opts.renderer);
+  const materials = createFloraMaterials(opts.renderer, opts.maps?.litter);
   const forest = createForestMaterials(opts.maps ?? null);
   disposables.push(materials, forest);
   // A species stands in leaf, withered, or (across a border) both: one model variant each.
@@ -467,10 +486,16 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
     isUndergrowth(d.form) ? buildUndergrowth(d) : buildCoverGeometry(d);
   const pairFor = (d: GroundCoverDef) =>
     isUndergrowth(d.form)
-      ? [forest.stem, forest.leaves.undergrowth]
-      : d.form === 'STONE' || d.form === 'BOULDER' || d.form === 'LEAF_PILE'
-        ? materials.rocky
-        : materials.woody;
+      ? d.form === 'SAPLING'
+        ? [forest.twig, forest.leaves.sapling]
+        : [forest.stem, forest.leaves.undergrowth]
+      : d.form === 'LEAF_PILE'
+        ? materials.leafy
+        : d.form === 'STONE' || d.form === 'BOULDER'
+          ? materials.rocky
+          : d.form === 'BRANCH'
+            ? materials.woody
+            : materials.brush;
   const coverGeo = coverDefs.map(model);
   disposables.push(...coverGeo);
   const coverLayer = new LodLayer(coverGeo, coverDefs.map(pairFor), 'ground-cover');
@@ -480,6 +505,8 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
     m.castShadow = d.class === 'ROCK' && (opts.shadows ?? true);
   });
   root.add(...coverLayer.meshes);
+  const surfaceAt = opts.surfaceAt;
+  const lying = coverDefs.map((d) => d.form === 'LEAF_PILE');
   const coverBuckets = new Buckets(coverCols);
   const coverReach = coverDefs.map((d) =>
     d.class === 'ROCK' ? drawDistance : Math.min(FOLIAGE_DISTANCE, drawDistance),
@@ -604,8 +631,21 @@ function* vegetationSteps(opts: VegetationOptions): Generator<void, VegetationVi
       const reach = coverReach[k]!;
       const x = coverCols.x[i]!;
       const z = coverCols.z[i]!;
-      if (d2 <= reach * reach && seenAt(x - cam.x, z - cam.z))
-        put(coverLayer.meshes[k]!, x, coverCols.y[i]!, z, coverCols.yaw[i]!, coverCols.scale[i]!);
+      if (d2 > reach * reach || !seenAt(x - cam.x, z - cam.z)) return;
+      const mesh = coverLayer.meshes[k]!;
+      const size = coverCols.scale[i]!;
+      // A drift is a hand high and two metres wide: level on a slope, half of it hangs in the air.
+      if (surfaceAt && lying[k])
+        put(
+          mesh,
+          x,
+          surfaceAt(x, z),
+          z,
+          coverCols.yaw[i]!,
+          size,
+          slopeAt(surfaceAt, x, z, size * 0.4),
+        );
+      else put(mesh, x, coverCols.y[i]!, z, coverCols.yaw[i]!, size);
     });
     if (carpetLayer && farCarpet)
       for (const [key, c] of cells) {

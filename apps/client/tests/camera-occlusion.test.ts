@@ -16,6 +16,9 @@ import {
   OCCLUDER_TARGET_HEIGHT,
   OccluderFade,
   occlusionCut,
+  plant,
+  roomScale,
+  trunk,
 } from '../src/engine/look/occluder-fade';
 
 /**
@@ -137,7 +140,7 @@ describe('scenery between the camera and the player is cut away (#254, owner-vie
             continue;
           }
           blocked++;
-          // Every surface of the tree on the way is cut (fully, not dithered) where it covers
+          // Every surface of the tree on the way is cut fully where it covers
           // the body.
           if (hits.every((h) => occlusionCut(h.point, eye, feet) >= 0.999)) seen++;
         }
@@ -255,5 +258,77 @@ describe('the occluder fade is a hook any material opts into (#254, for #259)', 
     fade.applyTo(new Mesh(new CylinderGeometry(), solid));
     expect(compile(solid, VERTEX, FRAGMENT).uniforms.ocCam).toBeUndefined();
     expect(fade.isFaded(solid)).toBe(false);
+  });
+});
+
+describe('plants and trunks give way whole, never in dots (#293)', () => {
+  const eye = { x: 0, y: 2.1, z: 3.4 };
+  const feet = { x: 0, y: 0, z: 0 };
+  const ahead = { x: 0, y: -0.2, z: -0.98 };
+  const at = (x: number, z: number, size: number, shape: ReturnType<typeof plant>) =>
+    roomScale({ x, y: 0, z }, size, shape, eye, feet, ahead);
+  const sapling = plant(0.92, 0.25, true);
+
+  it('a sapling between the camera and the player is gone; one beside or behind them is whole', () => {
+    expect(at(0, 1.7, 2.4, sapling)).toBe(0);
+    expect(at(1.6, 1.7, 2.4, sapling)).toBe(1);
+    expect(at(-1.8, 0.5, 2.4, sapling)).toBe(1);
+    expect(at(0, -1, 2.4, sapling)).toBe(1);
+  });
+
+  it('neither may cover the player from anywhere in front, right up to them', () => {
+    for (let z = 3; z >= 0.3; z -= 0.1)
+      for (const x of [-0.15, 0, 0.15]) {
+        expect(at(x, z, 2.4, sapling), `sapling ${z.toFixed(1)} m in front`).toBeLessThan(0.05);
+        if (z >= 0.6) expect(at(x, z, 18, trunk()), `trunk ${z.toFixed(1)} m`).toBeLessThan(0.2);
+      }
+  });
+
+  it('low ferns at the player’s legs stay', () => {
+    expect(at(0.3, 0.6, 1, plant(0.55))).toBe(1);
+  });
+
+  it('a trunk in the way is gone, and one just behind the player is whole', () => {
+    expect(at(0, 1.6, 18, trunk())).toBe(0);
+    expect(at(0, -0.8, 18, trunk())).toBe(1);
+    expect(at(2, 1.6, 18, trunk())).toBe(1);
+  });
+
+  it('nothing snaps: a 5 cm step never changes a size by more than a sixth', () => {
+    for (const [size, shape] of [
+      [2.4, sapling],
+      [18, trunk()],
+    ] as const)
+      for (const side of [0, 0.4, 0.8, 1.2])
+        for (let z = 6; z > -3; z -= 0.05)
+          expect(Math.abs(at(side, z, size, shape) - at(side, z - 0.05, size, shape))).toBeLessThan(
+            1 / 6,
+          );
+  });
+
+  it('no surface is cut against a pattern, and all materials share one program', () => {
+    const fade = new OccluderFade();
+    const compiled = [undefined, plant(1), trunk()].map((shape) => {
+      const m = new MeshStandardMaterial();
+      if (shape) m.userData.occluderFade = shape;
+      fade.patch(m, true);
+      const shader = {
+        uniforms: {} as Record<string, { value: unknown }>,
+        vertexShader: 'void main() {\n#include <project_vertex>\n}',
+        fragmentShader:
+          'void main() {\n#include <clipping_planes_fragment>\n#include <alphamap_fragment>\n}',
+      };
+      m.onBeforeCompile(shader as never, null as never);
+      return { shader, key: m.customProgramCacheKey() };
+    });
+    expect(compiled.map((c) => c.shader.uniforms.ocNearOn!.value)).toEqual([1, 2, 3]);
+    for (const c of compiled) {
+      expect(c.key).toBe(compiled[0]!.key);
+      expect(c.shader.vertexShader).toBe(compiled[0]!.shader.vertexShader);
+      expect(c.shader.fragmentShader).toBe(compiled[0]!.shader.fragmentShader);
+      expect(c.shader.fragmentShader).not.toMatch(/gl_FragCoord|noise/i);
+      for (const text of [c.shader.vertexShader, c.shader.fragmentShader])
+        expect(text.split('{').length).toBe(text.split('}').length);
+    }
   });
 });
