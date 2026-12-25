@@ -1,5 +1,5 @@
 /**
- * Authored attacks (#310, ADR 0071): each swing is a handful of poses over time, built at load on
+ * Authored attacks (#310, ADR 0073): each swing is a handful of poses over time, built at load on
  * the body's own skeleton. Time is counted in phases, as the sim counts them: 0 to 1 is the
  * wind-up, 1 to 2 the follow-through (the sim's active ticks), 2 to 3 the recovery, and 3 to 4 a
  * settle back to standing that plays only when nothing follows. The sim lands a blow on what is in

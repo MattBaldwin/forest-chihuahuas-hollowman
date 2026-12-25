@@ -1,4 +1,4 @@
-# ADR 0071: Authored swings, joined by inertia, on the sim's clock
+# ADR 0073: Authored swings, joined by inertia, on the sim's clock
 
 - Status: proposed (first slice of #310: a one-handed light chain)
 - Date: 2026-12-25
