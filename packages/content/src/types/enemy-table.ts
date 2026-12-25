@@ -1,3 +1,4 @@
+import { PHASES } from '@fch/protocol';
 import { z } from 'zod';
 import { defineContentType, type ContentOf } from '../registry';
 import { ref } from '../schema/refs';
@@ -16,6 +17,8 @@ const EnemyTableType = defineContentType(
         z.object({
           enemy: ref('enemy'),
           weight: z.number().positive(),
+          /** Phases it spawns in (#44); every phase if absent. */
+          phases: z.array(z.enum(PHASES)).min(1).optional(),
         }),
       )
       .default([]),
