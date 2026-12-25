@@ -17,6 +17,7 @@ import {
   useComms,
   type ChatEntry,
 } from '../../../comms/comms-store';
+import { createPortal } from 'react-dom';
 import { dispatchIntent, useGameState } from '../../../state/game-store';
 import { viewStore } from '../../../state/view-store';
 import { isTyping } from '../inventory/open';
@@ -26,6 +27,8 @@ import { CommsNotice } from './CommsNotice';
 
 /** Lines the closed in-game log shows, and how long each stays before fading (ms). */
 const HUD_LINES = 5;
+/** With touch controls the idle feed is compact (#296 round 3): at most this many lines. */
+export const TOUCH_FEED_LINES = 2;
 const HUD_LINE_MS = 12_000;
 /** Show the character count once a message gets this close to the limit. */
 const COUNT_FROM = MAX_CHAT_LENGTH - 30;
@@ -75,7 +78,28 @@ function LobbyChatView() {
 }
 
 /** The in-game chat; `dock` goes beside the chat button (the ping button). */
-export function HudChat({ dock }: { dock?: ReactNode }) {
+/**
+ * The lines the idle in-game log shows: the newest few that are still fresh. With touch controls
+ * (`compact`) it is a two-line feed (#296 round 3).
+ */
+export function idleLines(
+  messages: readonly ChatEntry[],
+  now: number,
+  compact: boolean,
+): readonly ChatEntry[] {
+  return messages
+    .slice(compact ? -TOUCH_FEED_LINES : -HUD_LINES)
+    .filter((m) => now - m.receivedAt < HUD_LINE_MS);
+}
+
+export function HudChat({
+  dock,
+  dockSlot = null,
+}: {
+  dock?: ReactNode;
+  /** Where the chat and ping buttons go instead of the dock (the touch top-right row). */
+  dockSlot?: HTMLElement | null;
+}) {
   const messages = useComms((s) => s.messages);
   const open = useComms((s) => s.chatOpen);
   const me = useGameState((s) => s.localPlayerId);
@@ -83,9 +107,24 @@ export function HudChat({ dock }: { dock?: ReactNode }) {
   useChatKey();
   const panel = useRef<HTMLDivElement>(null);
   const keyboard = useKeyboardRoom(panel, open);
-  const shown = open
-    ? messages
-    : messages.slice(-HUD_LINES).filter((m) => now - m.receivedAt < HUD_LINE_MS);
+  const shown = open ? messages : idleLines(messages, now, dockSlot !== null);
+  const buttons = (
+    <div className={dockSlot ? `${styles.dock} ${styles.dockRound}` : styles.dock}>
+      <button
+        type="button"
+        className={`ui-interactive ${styles.iconButton}`}
+        onClick={() => openChat()}
+        aria-label="Chat"
+        aria-keyshortcuts="Enter T"
+        data-testid="open-chat"
+      >
+        <ChatIcon />
+        <span className={styles.buttonLabel}>Chat</span>
+        <kbd className={styles.key}>Enter</kbd>
+      </button>
+      {dock}
+    </div>
+  );
   const room: CSSProperties | undefined = keyboard
     ? ({
         ['--keyboard-inset' as string]: `${keyboard.inset}px`,
@@ -93,7 +132,14 @@ export function HudChat({ dock }: { dock?: ReactNode }) {
       } as CSSProperties)
     : undefined;
   return (
-    <div ref={panel} className={styles.hud} style={room} data-open={open} data-testid="chat-panel">
+    <div
+      ref={panel}
+      className={styles.hud}
+      style={room}
+      data-open={open}
+      data-feed={dockSlot ? 'top' : 'dock'}
+      data-testid="chat-panel"
+    >
       {shown.length > 0 && (
         <ChatLog
           // A fresh log each time it opens or closes: opening always starts at the newest line.
@@ -106,22 +152,10 @@ export function HudChat({ dock }: { dock?: ReactNode }) {
       )}
       {open ? (
         <ChatInput autoFocus onDone={() => setChatOpen(false)} compact />
+      ) : dockSlot ? (
+        createPortal(buttons, dockSlot)
       ) : (
-        <div className={styles.dock}>
-          <button
-            type="button"
-            className={`ui-interactive ${styles.iconButton}`}
-            onClick={() => openChat()}
-            aria-label="Chat"
-            aria-keyshortcuts="Enter T"
-            data-testid="open-chat"
-          >
-            <ChatIcon />
-            <span className={styles.buttonLabel}>Chat</span>
-            <kbd className={styles.key}>Enter</kbd>
-          </button>
-          {dock}
-        </div>
+        buttons
       )}
     </div>
   );

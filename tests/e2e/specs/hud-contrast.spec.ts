@@ -12,7 +12,7 @@ import { acceptContentWarning } from '../support/players';
  * The real HUD is drawn over a backdrop in place of the game's canvas. For each text element,
  * three captures of its box find, pixel by pixel:
  * - where the letters are (drawn in magenta without their outline, against the bare backdrop);
- * - what is right around them: the backdrop, the top-edge shade and the letters' own outline,
+ * - what is right around them: the HUD panel behind them (#296 round 3) over the backdrop,
  *   with the letters themselves left out.
  * The pixels touching a letter (its ring) are compared with the text's colour, brightest first
  * (the worst case for light text): at least 95% of them give 4.5:1, and none under 3:1 (WCAG's
@@ -25,7 +25,9 @@ test.beforeEach(() => resetDiagnostics());
 test.afterEach(async ({}, testInfo) => dumpDiagnostics(testInfo, { timing: true }));
 
 interface GameHandles {
-  __FCH__: { game: { setState(p: object): void } };
+  __FCH__: {
+    game: { setState(p: object): void; getState(): { lastXpGain: { seq: number } | null } };
+  };
 }
 
 /** The text drawn on the world, by test id. */
@@ -206,8 +208,20 @@ for (const [name, viewport, touch] of [
       await expect(page.getByTestId('phase-time')).toBeVisible({ timeout: 60_000 });
       // A game code (as in multiplayer) and the XP bar awake, as portrait-hud.spec.ts does.
       await page.evaluate(() => {
-        (window as unknown as GameHandles).__FCH__.game.setState({ gameCode: 'HKM234' });
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F13' }));
+        // The XP bar shows when XP changes (#296 round 3): a fresh award wakes it.
+        const game = (window as unknown as GameHandles).__FCH__.game;
+        const seq = game.getState().lastXpGain?.seq ?? 0;
+        game.setState({
+          gameCode: 'HKM234',
+          lastXpGain: {
+            seq: seq + 1,
+            source: 'KILL',
+            gained: 0,
+            multiplier: 1,
+            levelsGained: 0,
+            level: 1,
+          },
+        });
       });
       await expect(page.getByTestId('game-code')).toBeVisible();
       await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-shown', 'true');

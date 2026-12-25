@@ -15,7 +15,9 @@ test.beforeEach(() => resetDiagnostics());
 test.afterEach(async ({}, testInfo) => dumpDiagnostics(testInfo, { timing: true }));
 
 interface GameHandles {
-  __FCH__: { game: { setState(p: object): void } };
+  __FCH__: {
+    game: { setState(p: object): void; getState(): { lastXpGain: { seq: number } | null } };
+  };
 }
 
 interface Box {
@@ -97,8 +99,20 @@ for (const [orientation, viewport] of [
       // The most crowded HUD: a game code (as a multiplayer game shows), the XP bar awake and
       // every touch button shown, as with a weapon, a threat and something to use all at once.
       await page.evaluate(() => {
-        (window as unknown as GameHandles).__FCH__.game.setState({ gameCode: 'HKM234' });
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F13' }));
+        // The XP bar shows when XP changes (#296 round 3): a fresh award wakes it.
+        const game = (window as unknown as GameHandles).__FCH__.game;
+        const seq = game.getState().lastXpGain?.seq ?? 0;
+        game.setState({
+          gameCode: 'HKM234',
+          lastXpGain: {
+            seq: seq + 1,
+            source: 'KILL',
+            gained: 0,
+            multiplier: 1,
+            levelsGained: 0,
+            level: 1,
+          },
+        });
       });
       await page.addStyleTag({
         content: '[data-touch-button] { opacity: 1 !important; transform: none !important; }',

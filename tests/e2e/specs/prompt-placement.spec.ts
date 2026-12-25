@@ -47,11 +47,23 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
     a.bottom <= b.top + slack ||
     b.bottom <= a.top + slack;
   expect(apart(p, t, 2), `the prompt clears ${what}`).toBe(true);
-  // Anchored above it, never over or under it (the review: "Search Backpack" covered the pack).
-  expect(p.bottom, `the prompt sits above ${what}`).toBeLessThanOrEqual(t.top + 2);
-  // Clear of the crosshair's centre.
+  // Tied to it (#296 round 3): 12 to 20 px above its drawn top with a short tail, or, moved aside
+  // to stay clear of the crosshair, the player or the controls, with a pointer leading to it.
+  const pointer = await page
+    .getByTestId('interact-tag-shape')
+    .locator('path')
+    .getAttribute('data-pointer');
+  if (pointer === 'TAIL') {
+    expect(t.top - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeGreaterThanOrEqual(11);
+    expect(t.top - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeLessThanOrEqual(21);
+  } else {
+    expect(pointer, 'a tag moved aside leads to its object').toBe('LEADER');
+  }
+  // Clear of the crosshair (its dot and a little room round it, either way).
+  const cx = reticle!.x + reticle!.width / 2;
   const cy = reticle!.y + reticle!.height / 2;
-  expect(p.bottom <= cy - 8 || p.top >= cy + 8, 'the prompt clears the crosshair').toBe(true);
+  const aim = { left: cx - 12, top: cy - 12, right: cx + 12, bottom: cy + 12 };
+  expect(apart(p, aim, 0), 'the tag clears the crosshair').toBe(true);
   // Clear of every touch button, Use included (it shows with the prompt).
   const buttons = await page.evaluate(() =>
     Array.from(document.querySelectorAll('[data-touch-button][data-visible="true"]'), (el) => {
@@ -101,7 +113,9 @@ for (const viewport of [
       await page.keyboard.press('x');
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('inventory')).toHaveCount(0);
-      await expect(page.getByTestId('interact-prompt')).toContainText('Pick up');
+      // On touch the tag names the thing; the verb is on the amber Use button (#296 round 3).
+      await expect(page.getByTestId('interact-prompt')).toHaveAttribute('aria-label', /^Pick up /);
+      await expect(page.getByTestId('touch-interact')).toContainText('Pick up');
       note('an item dropped at the feet');
       await expectPromptClear(page, 'the dropped item');
     });

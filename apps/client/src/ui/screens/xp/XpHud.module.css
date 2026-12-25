@@ -8,14 +8,18 @@
   left: max(var(--space-5), env(safe-area-inset-left));
   bottom: max(var(--space-5), env(safe-area-inset-bottom));
   width: min(280px, calc(100vw - 2 * var(--space-5)));
+  box-sizing: border-box;
   pointer-events: none;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 85%);
-  transition: opacity var(--transition-slow);
+  transition: opacity 180ms ease;
 }
 
+/* Fully shown or fully gone (#296 round 3): a short fade, then hidden, never a ghost. */
 .xp[data-shown='false'] {
   opacity: 0;
-  transition-duration: 1.2s;
+  visibility: hidden;
+  transition:
+    opacity 180ms ease,
+    visibility 0s linear 180ms;
 }
 
 .row {
@@ -212,15 +216,47 @@
  * and, in portrait, behind the player's legs. The award note drops below the bar instead.
  */
 .xp[data-touch='true'] {
-  top: calc(max(var(--space-5), env(safe-area-inset-top)) + var(--hud-code-height, 0px));
+  top: calc(max(var(--space-5), env(safe-area-inset-top)) + var(--hud-left-top, 0px));
   bottom: auto;
   left: max(var(--space-5), env(safe-area-inset-left));
   width: min(200px, calc(100vw - 230px));
 }
 
+/* Sideways (#296 round 3): top centre, so the feed under the code stays clear of the crouch. */
+@media (orientation: landscape) {
+  .xp[data-touch='true'] {
+    top: max(var(--space-5), env(safe-area-inset-top));
+    left: 50%;
+    translate: -50% 0;
+  }
+}
+
+/* The award note goes beside the bar's panel, never over the chat feed under it. */
 .xp[data-touch='true'] .gain {
-  top: calc(100% + var(--space-2));
+  top: 50%;
   bottom: auto;
+  left: calc(100% + var(--space-2));
+  translate: 0 -50%;
+  padding: 4px 10px;
+  background: var(--hud-panel-bg);
+  border: 1px solid var(--hud-panel-border);
+  border-radius: var(--hud-panel-radius);
+  animation-name: rise-side;
+}
+
+@keyframes rise-side {
+  0% {
+    opacity: 0;
+  }
+
+  12%,
+  75% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

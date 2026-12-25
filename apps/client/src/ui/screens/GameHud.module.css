@@ -53,6 +53,22 @@
   text-align: center;
 }
 
+/*
+ * Where the top-left column (the XP bar, the chat feed) starts under the safe area's top on touch
+ * (#296 round 3): under the game code. Upright with the chat and ping buttons in the top-right
+ * row, that row reaches across the top, so the column starts below it too.
+ */
+.root {
+  --hud-left-top: var(--hud-code-height, 0px);
+  --hud-row-clear: calc(var(--hud-clock-block) + var(--space-2) + 44px + var(--space-2));
+}
+
+@media (orientation: portrait) {
+  .root[data-comms='true'] {
+    --hud-left-top: max(var(--hud-code-height, 0px), var(--hud-row-clear));
+  }
+}
+
 /* Game code, so players can still invite others while late join is open. */
 .code {
   position: absolute;
@@ -62,6 +78,18 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+/* Compact on touch, so the feed under it stays clear of the crouch button sideways. */
+.root[data-touch='true'] .code {
+  gap: 0;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.root[data-touch='true'] .codeValue {
+  font-size: var(--font-size-md);
+  line-height: 1.2;
 }
 
 .codeLabel {
@@ -98,20 +126,6 @@
   font-size: var(--font-size-sm);
   color: var(--color-ink);
   font-variant-numeric: tabular-nums;
-}
-
-/*
- * A light shade along the whole top edge (#296), under the corner text: no shape of its own,
- * it fades out within about 90 px of the safe area's top. The text's outline does most of the work.
- */
-.topShade {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: calc(env(safe-area-inset-top) + 92px);
-  background: var(--hud-top-shade);
-  pointer-events: none;
 }
 
 .clock {
@@ -170,6 +184,21 @@
   gap: var(--space-3);
 }
 
+/* The chat and ping buttons' place in the row (#296 round 3); its buttons join the row's flex. */
+.commsSlot {
+  display: contents;
+}
+
+/*
+ * The clock's panel keeps one height whatever the phase says, so the row under it (pack, menu,
+ * chat, ping) never moves between day and night (#296 round 3).
+ */
+.topRight[data-touch='true'] .clock {
+  box-sizing: border-box;
+  height: var(--hud-clock-block);
+  white-space: nowrap;
+}
+
 .topRight[data-touch='true'] .buttons :global(.btn) {
   display: inline-flex;
   align-items: center;
@@ -181,7 +210,8 @@
   font-size: var(--font-size-sm);
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  background: radial-gradient(circle at 50% 35%, rgb(27 38 51 / 70%), rgb(9 12 16 / 72%));
+  /* The panels' dark tone, so a white sky behind never turns them grey (#296 round 3). */
+  background: radial-gradient(circle at 50% 35%, rgb(27 38 51 / 94%), rgb(9 12 16 / 94%));
   border: 1.5px solid rgb(201 216 230 / 32%);
   border-radius: 22px;
   box-shadow:

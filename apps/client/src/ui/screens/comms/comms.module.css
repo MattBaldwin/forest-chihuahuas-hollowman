@@ -490,7 +490,7 @@
  * bubbles only. Opening the chat still shows the full log above the input.
  */
 @media (orientation: landscape) and (max-height: 430px) {
-  .hudLog {
+  .hud[data-feed='dock'] .hudLog {
     position: fixed;
     top: max(var(--space-3), env(safe-area-inset-top));
     left: 50%;
@@ -501,7 +501,7 @@
     align-items: center;
   }
 
-  .hudLog .line {
+  .hud[data-feed='dock'] .hudLog .line {
     align-self: center;
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -510,7 +510,88 @@
     text-align: center;
   }
 
-  .hudLog .line:not(:nth-last-child(-n + 2)) {
+  .hud[data-feed='dock'] .hudLog .line:not(:nth-last-child(-n + 2)) {
     display: none;
   }
+}
+
+/*
+ * With touch controls (#296 round 3): one compact feed at the top left, under the game code (and
+ * the XP bar while it shows), at most two single lines on the HUD's panel, fading out. Its chat
+ * and ping buttons are round, in the top-right row with the pack and the menu, so nothing sits
+ * over the play area or a teammate's feet. Opening the chat still shows the full log over the
+ * input at the bottom right.
+ */
+.hud[data-feed='top'][data-open='false'] {
+  top: calc(
+    max(var(--space-5), env(safe-area-inset-top)) + var(--hud-left-top, 0px) +
+      var(--hud-xp-height, 0px)
+  );
+  left: max(var(--space-5), env(safe-area-inset-left));
+  right: auto;
+  bottom: auto;
+  width: min(46vw, 300px);
+  align-items: flex-start;
+  transition: top 200ms ease;
+}
+
+.hud[data-feed='top'] .hudLog {
+  max-width: 100%;
+  max-height: none;
+  align-items: flex-start;
+}
+
+.hud[data-feed='top'] .hudLog .line {
+  align-self: flex-start;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 3px var(--hud-panel-pad-x);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--hud-panel-bg);
+  border: 1px solid var(--hud-panel-border);
+  border-radius: var(--hud-panel-radius);
+  text-shadow: none;
+}
+
+/* Upright the column is below the top-right row, so the feed can use more of the width. */
+@media (orientation: portrait) {
+  .hud[data-feed='top'][data-open='false'] {
+    width: min(72vw, 300px);
+  }
+}
+
+/* Sideways the XP bar is at the top centre, so the feed stays put under the code. */
+@media (orientation: landscape) {
+  .hud[data-feed='top'][data-open='false'] {
+    top: calc(max(var(--space-5), env(safe-area-inset-top)) + var(--hud-left-top, 0px));
+  }
+}
+
+.hud[data-feed='top'] .hudLog .text {
+  white-space: nowrap;
+}
+
+.dockRound {
+  gap: var(--space-3);
+}
+
+.dockRound .iconButton {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  color: var(--color-moon);
+  background: radial-gradient(circle at 50% 35%, rgb(27 38 51 / 94%), rgb(9 12 16 / 94%));
+  border: 1.5px solid rgb(201 216 230 / 32%);
+  border-radius: 50%;
+  box-shadow:
+    0 2px 10px rgb(0 0 0 / 45%),
+    inset 0 1px 0 rgb(255 255 255 / 6%);
+}
+
+.dockRound .buttonLabel,
+.dockRound .key {
+  display: none;
 }

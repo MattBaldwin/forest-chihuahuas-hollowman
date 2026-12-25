@@ -222,9 +222,13 @@ test('chat on a phone: opens at the newest line, above the keyboard, controls hi
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('chat-input')).toBeVisible();
     await expect(page.getByTestId('touch-controls')).toHaveCount(0);
-    // It opens where it was, not hopping to the corner without the buttons' offset.
+    // Idle, the feed is at the top left (#296 round 3); open, the log and input take the bottom
+    // right, inside the screen.
+    const width = page.viewportSize()!.width;
+    expect(closed!.x).toBeLessThan(width / 2);
     const open = await page.getByTestId('chat-panel').boundingBox();
-    expect(Math.abs(open!.x + open!.width - (closed!.x + closed!.width))).toBeLessThan(2);
+    expect(open!.x + open!.width).toBeLessThanOrEqual(width);
+    expect(open!.x + open!.width).toBeGreaterThan(width / 2);
     await expect.poll(() => travel(page, 300)).toBeLessThan(0.02);
     await fingers.end(1);
     note('chat open, controls hidden, player stopped');

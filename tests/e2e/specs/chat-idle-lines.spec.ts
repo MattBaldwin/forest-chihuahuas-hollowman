@@ -59,7 +59,7 @@ function finger(cdp: CDPSession) {
   };
 }
 
-test('idle chat lines on a short sideways phone sit over the sky, whole, and take no touch (#296)', async ({
+test('idle chat lines on a short sideways phone: a two-line feed under the game code, clear of the controls, taking no touch (#296)', async ({
   browser,
 }) => {
   const context = await browser.newContext({
@@ -107,6 +107,9 @@ test('idle chat lines on a short sideways phone sit over the sky, whole, and tak
     const stick = await box('touch-stick');
     const code = await box('game-code');
     const clock = await box('phase-clock');
+    const crouch = await box('touch-crouch');
+    const chatButton = await box('open-chat');
+    const pack = await box('open-inventory');
     const { lines, crosshairY } = await page.evaluate(() => {
       const rect = (el: Element) => {
         const r = el.getBoundingClientRect();
@@ -126,8 +129,17 @@ test('idle chat lines on a short sideways phone sit over the sky, whole, and tak
     note(
       `stick ${JSON.stringify(stick)}, crosshair y ${crosshairY}, lines ${JSON.stringify(lines)}`,
     );
-    // The two newest, and nothing older.
+    // The two newest, and nothing older (#296 round 3: a compact feed).
     expect(lines).toHaveLength(2);
+    // Left-aligned under the game code, one row each.
+    for (const l of lines) {
+      expect(Math.abs(l.x - code.x), 'the feed lines up with the code').toBeLessThanOrEqual(1);
+      expect(l.y, 'the feed sits under the code').toBeGreaterThanOrEqual(code.y + code.height);
+      expect(l.height, 'one row each').toBeLessThan(34);
+    }
+    // Its buttons are round and in the top-right row with the pack.
+    expect(Math.abs(chatButton.width - chatButton.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(chatButton.y - pack.y)).toBeLessThanOrEqual(1);
     await expect(page.getByTestId('chat-line').last()).toBeVisible();
     for (const l of lines) {
       const where = JSON.stringify(l);
@@ -141,8 +153,10 @@ test('idle chat lines on a short sideways phone sit over the sky, whole, and tak
       );
       for (const [name, r] of [
         ['stick', stick],
+        ['crouch', crouch],
         ['game code', code],
         ['clock', clock],
+        ['chat button', chatButton],
       ] as const) {
         expect(apart(l, r), `line ${where} clear of the ${name}`).toBe(true);
       }
@@ -154,10 +168,10 @@ test('idle chat lines on a short sideways phone sit over the sky, whole, and tak
       expect(hit, `a touch on line ${where} reaches the game`).toBe(false);
     }
 
-    // The dock's empty box takes no touch either: a thumb landing in it, in the stick's zone (left
+    // The feed's empty box takes no touch either: a thumb landing in it, in the stick's zone (left
     // 45%), starts the stick.
     const panel = await box('chat-panel');
-    const x = Math.max(panel.x + 8, stick.x + stick.width + 8);
+    const x = panel.x + Math.min(40, panel.width / 2);
     expect(x, 'the dock reaches into the stick zone').toBeLessThan(667 * 0.45);
     const y = panel.y + panel.height / 2;
     const f = finger(await context.newCDPSession(page));

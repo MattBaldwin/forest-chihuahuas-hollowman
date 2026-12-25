@@ -146,6 +146,8 @@ export function InventoryScreen() {
   const paused = useGameState((s) => s.paused);
   const lastRefusal = useGameState((s) => s.lastRefusal);
   const stash = useGameState((s) => s.stash);
+  // The level lives here; the XP bar only shows when it changes (#296 round 3).
+  const level = useGameState((s) => s.progression?.level ?? null);
   const stashOpen = useViewState((s) => s.stashOpen);
   return (
     <InventoryView
@@ -156,6 +158,7 @@ export function InventoryScreen() {
       paused={paused}
       lastRefusal={lastRefusal}
       stash={stashOpen ? (stash?.inventory ?? null) : null}
+      level={level}
     />
   );
 }
@@ -169,6 +172,8 @@ export type InventoryViewProps = Pick<
    * of the paper doll. Null or absent for the plain inventory.
    */
   stash?: InventoryState | null;
+  /** The player's level, shown in the header (#296 round 3). */
+  level?: number | null;
 };
 
 /** The screen itself, from the authority's state (testable without the store). */
@@ -180,6 +185,7 @@ export function InventoryView({
   paused,
   lastRefusal,
   stash = null,
+  level = null,
 }: InventoryViewProps) {
   const slots = useMemo(() => inventory?.slots ?? [], [inventory]);
   const capacity = inventory?.capacity ?? 0;
@@ -521,6 +527,7 @@ export function InventoryView({
               {stashOpen ? 'Camp stash' : 'Inventory'}
             </h2>
             <span className={styles.meta}>
+              {level !== null && <span data-testid="inventory-level">Level {level} · </span>}
               {formatWeight(weight)} carried · {slots.filter(Boolean).length} / {capacity} slots
             </span>
           </div>

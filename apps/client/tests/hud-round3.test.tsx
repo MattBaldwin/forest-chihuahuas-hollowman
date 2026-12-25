@@ -1,0 +1,132 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import type { ChatEntry } from '../src/comms/comms-store';
+import { TOUCH_FEED_LINES, idleLines } from '../src/ui/screens/comms/ChatPanel';
+import { InventoryView } from '../src/ui/screens/inventory/InventoryScreen';
+import { XP_QUIET_MS, XpHudView, xpAwake } from '../src/ui/screens/xp/XpHud';
+
+/* #296 round 3: the compact touch chat feed, the XP bar's show-and-go, and the level's new home. */
+
+const src = (path: string) =>
+  readFileSync(fileURLToPath(new URL(`../src/${path}`, import.meta.url)), 'utf8');
+
+const line = (messageId: number, receivedAt: number): ChatEntry => ({
+  messageId,
+  playerId: 'p',
+  displayName: 'Bea',
+  text: `line ${messageId}`,
+  receivedAt,
+});
+
+describe('touch chat feed', () => {
+  const lines = [1, 2, 3, 4].map((id) => line(id, 1000));
+
+  it('shows at most two lines with touch controls, the newest', () => {
+    expect(TOUCH_FEED_LINES).toBe(2);
+    expect(idleLines(lines, 2000, true).map((l) => l.messageId)).toEqual([3, 4]);
+    // The mouse-and-keyboard log keeps its longer list.
+    expect(idleLines(lines, 2000, false).length).toBeGreaterThan(2);
+  });
+
+  it('fades old lines out of the feed', () => {
+    expect(idleLines([line(1, 0), line(2, 20_000)], 21_000, true).map((l) => l.messageId)).toEqual([
+      2,
+    ]);
+  });
+
+  it('sits at the top left under the code and the XP bar, single lines on the panel', () => {
+    const css = src('ui/screens/comms/comms.module.css');
+    const feed = css.slice(css.indexOf(".hud[data-feed='top'][data-open='false']"));
+    expect(feed).toMatch(/top: calc\([^;]*--hud-code-height[^;]*--hud-xp-height/);
+    expect(feed).toMatch(/left: max\(var\(--space-5\), env\(safe-area-inset-left\)\)/);
+    const one = feed.slice(feed.indexOf(".hud[data-feed='top'] .hudLog .line"));
+    expect(one).toContain('white-space: nowrap');
+    expect(one).toContain('text-overflow: ellipsis');
+    expect(one).toContain('var(--hud-panel-bg)');
+    // Its buttons are round, in the top-right row.
+    expect(css).toMatch(/\.dockRound \.iconButton \{[^}]*border-radius: 50%/);
+    expect(src('ui/screens/GameHud.tsx')).toContain(
+      '<CommsHud dockSlot={touch ? commsSlot : null} />',
+    );
+  });
+});
+
+describe('XP bar shows when XP changes, then is gone', () => {
+  it('is shown for a few seconds after waking, then not at all', () => {
+    expect(xpAwake(0, 0)).toBe(true);
+    expect(xpAwake(XP_QUIET_MS - 1, 0)).toBe(true);
+    expect(xpAwake(XP_QUIET_MS, 0)).toBe(false);
+  });
+
+  it('no longer wakes on a key or a touch', () => {
+    const hud = src('ui/screens/xp/XpHud.tsx');
+    expect(hud).not.toMatch(/addEventListener\('(keydown|touchstart)'/);
+  });
+
+  it('is hidden, not faded to a ghost, when not shown', () => {
+    const css = src('ui/screens/xp/XpHud.module.css');
+    expect(css).toMatch(/\.xp\[data-shown='false'\] \{[^}]*opacity: 0;[^}]*visibility: hidden/);
+    const html = renderToStaticMarkup(
+      <XpHudView
+        progression={{ xp: 132, level: 2, levelXp: 60, nextLevelXp: 180 }}
+        gain={null}
+        shown={false}
+        touch
+      />,
+    );
+    expect(html).toContain('data-shown="false"');
+  });
+
+  it('draws its bar inside the HUD panel, labels at least 12 px', () => {
+    const html = renderToStaticMarkup(
+      <XpHudView
+        progression={{ xp: 132, level: 2, levelXp: 60, nextLevelXp: 180 }}
+        gain={null}
+        shown
+        touch
+      />,
+    );
+    expect(html).toMatch(/class="hud-legible [^"]*"[^>]*data-testid="xp-bar"/);
+    const tokens = src('ui/tokens.css');
+    const xs = Number(tokens.match(/--font-size-xs:\s*([\d.]+)rem/)![1]) * 16;
+    expect(xs).toBeGreaterThanOrEqual(12);
+  });
+
+  it('the level lives in the pack screen', () => {
+    const html = renderToStaticMarkup(
+      <InventoryView
+        inventory={{ capacity: 4, slots: [null, null, null, null] }}
+        equipment={null}
+        stats={null}
+        mode="SINGLE_PLAYER"
+        paused={false}
+        lastRefusal={null}
+        level={3}
+      />,
+    );
+    expect(html).toContain('data-testid="inventory-level"');
+    expect(html).toContain('Level 3');
+  });
+});
+
+describe('one panel everywhere', () => {
+  it('the HUD text panel has 12 pt sides and 8 pt above and below', () => {
+    const tokens = src('ui/tokens.css');
+    expect(tokens).toMatch(/--hud-panel-pad-x: 12px/);
+    expect(tokens).toMatch(/--hud-panel-pad-y: 8px/);
+    const global = src('ui/global.css');
+    expect(global).toMatch(
+      /\.hud-legible \{[^}]*padding: var\(--hud-panel-pad-y\) var\(--hud-panel-pad-x\);[^}]*background: var\(--hud-panel-bg\)/,
+    );
+    // The interact tag uses the same panel colour.
+    expect(src('ui/screens/InteractPrompt.module.css')).toContain('var(--hud-panel-bg');
+  });
+
+  it('keeps the clock one height on touch, so the row under it never moves', () => {
+    expect(src('ui/screens/GameHud.module.css')).toMatch(
+      /\.topRight\[data-touch='true'\] \.clock \{[^}]*height: var\(--hud-clock-block\)/,
+    );
+  });
+});

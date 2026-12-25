@@ -4,6 +4,7 @@ import { touchPrimary } from '../../engine/touch';
 import { useApp } from '../app-context';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
 import { useViewState } from '../../state/view-store';
+import { commsVisible } from './comms/ChatPanel';
 import { CommsHud } from './comms/CommsHud';
 import styles from './GameHud.module.css';
 import { Icon } from './inventory/icons';
@@ -24,10 +25,14 @@ export function GameHud() {
   const label = phaseLabel(phase, clock, tick);
   const code = useGameState((s) => s.gameCode);
   const players = useGameState(selectPlayerCount);
+  const mode = useGameState((s) => s.mode);
   const reconnecting = useGameState((s) => s.reconnecting);
   const aiming = useViewState((s) => s.aiming);
   const locked = useViewState((s) => s.pointerLocked);
   const inventoryOpen = useViewState((s) => s.inventoryOpen);
+  const xpShown = useViewState((s) => s.xpShown);
+  // The top-right row's slot for the chat and ping buttons on touch (#296 round 3).
+  const [commsSlot, setCommsSlot] = useState<HTMLElement | null>(null);
   // The hints are for a mouse and keyboard; a finger gets the touch controls instead (#219).
   const [coarse] = useState(touchPrimary);
   const touch = useInputMode() === 'TOUCH' || coarse;
@@ -39,11 +44,14 @@ export function GameHud() {
       style={{
         position: 'absolute',
         inset: 0,
-        ['--hud-code-height' as string]: code ? '76px' : '0px',
+        ['--hud-code-height' as string]: code ? 'var(--hud-code-block)' : '0px',
+        ['--hud-xp-height' as string]: xpShown ? 'var(--hud-xp-block)' : '0px',
       }}
+      className={styles.root}
+      data-touch={touch ? 'true' : 'false'}
+      // The chat and ping buttons are in the top-right row (#296 round 3).
+      data-comms={touch && commsVisible(mode) ? 'true' : 'false'}
     >
-      {/* Under everything: the light shade behind the top corners' text (#296). */}
-      <div className={styles.topShade} data-testid="hud-top-shade" aria-hidden="true" />
       {/* First, so the rest of the HUD sits above it (#219). */}
       <TouchControls />
       <div
@@ -88,6 +96,7 @@ export function GameHud() {
           )}
         </div>
         <div className={styles.buttons}>
+          {touch && <span ref={setCommsSlot} className={styles.commsSlot} />}
           <button
             type="button"
             className={`btn ui-interactive ${styles.packButton}`}
@@ -112,7 +121,7 @@ export function GameHud() {
         </div>
       </div>
       {!inventoryOpen && <InteractPrompt />}
-      <CommsHud />
+      <CommsHud dockSlot={touch ? commsSlot : null} />
       <XpHud />
       {inventoryOpen && <InventoryScreen />}
     </div>
