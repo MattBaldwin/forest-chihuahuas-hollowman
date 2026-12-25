@@ -39,6 +39,11 @@ export type StartStack = z.infer<typeof StartStack>;
  * lands later (party, camp tier, Mark, discoveries) adds its own optional field and the existing
  * scenarios keep their meaning (see `docs/process/start-scenarios.md`).
  */
+/**
+ * A test start (#306): a game further along, built by the sim from this description through the
+ * normal rules (`createSim({ start })`). Every field defaults to a new game. Issues that add a
+ * system add an optional field here and fill it in the scenarios: docs/process/start-scenarios.md.
+ */
 const StartScenarioType = defineContentType(
   'start-scenario',
   z.object({

@@ -62,3 +62,28 @@ export function wantsTestPhase(
   const phase = allowed ? new URLSearchParams(search).get('phase')?.toUpperCase() : undefined;
   return PHASES.find((p) => p === phase) ?? null;
 }
+
+/** Whether this build has the test kit: dev and test builds, and `VITE_TEST_KIT=on` builds. */
+export const TEST_KIT: boolean = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on';
+
+/** A `start-scenario` id, as a launch may name one (`?start=midway` or the full id). */
+export function scenarioId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const id = value.startsWith('start-scenario.') ? value : `start-scenario.${value}`;
+  return /^start-scenario\.[a-z0-9-]+$/.test(id) ? id : null;
+}
+
+/**
+ * The test start a launch asked for (#306): the `scenario` scene param, set by the menu's Test
+ * starts, else `?start=<name>` (captures and end-to-end tests). Honoured only in builds with
+ * the test kit; a production build never starts one. An id that names no scenario starts a new
+ * game (the sim worker looks it up in content).
+ */
+export function wantsTestStart(
+  params: Readonly<Record<string, unknown>>,
+  search: string,
+  allowed = TEST_KIT,
+): string | null {
+  if (!allowed) return null;
+  return scenarioId(params.scenario) ?? scenarioId(new URLSearchParams(search).get('start'));
+}
