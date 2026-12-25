@@ -8,13 +8,16 @@ import type { LightLineCheck } from '../light/lights';
 import type { PhysicsWorld } from '../physics/physics-world';
 import type { StaticPrimitive } from '../physics/static-world';
 import type { SimWorld } from '../systems/types';
-import { goTo, type AiStateName, type AiView, type Brain } from './brain';
+import { goTo, withinLeash, type AiStateName, type AiView, type Brain } from './brain';
 import type { AiConfig } from './config';
 import { NavGrid, type GroundQueries } from './nav/grid';
 import { FootprintIndex } from './nav/obstacles';
 import { findPath, type PathPoint } from './nav/path';
 import { NoiseField } from './noise';
-import { CHEST_HEIGHT, perceive, watchedBy, type Candidate, type Senses } from './perception';
+import type { Observation } from '../observation/observation';
+import type { MoveModifiers } from '../combat/combat';
+import type { Statuses } from '../status/status';
+import { CHEST_HEIGHT, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
 import { hostile, isTargetable } from './targets';
 
@@ -31,6 +34,10 @@ export interface AiLight {
 export interface AiDeps {
   readonly world: SimWorld;
   readonly c: Components;
+  /** Who is looking at what (#45): holds a stalker still, keeps spawns out of view. */
+  readonly observation: Observation;
+  /** Status effects: an enemy's `ai.heldBy` pin it, its `disguise.droppedBy` unmask it (#48). */
+  readonly statuses: Statuses;
   readonly physics: PhysicsWorld;
   readonly events: EventBus;
   readonly light: AiLight;
@@ -57,7 +64,10 @@ export interface AiStateView {
   goal: PathPoint | null;
   path: readonly PathPoint[];
   lit: number;
+  /** Held still: a foe observes it (the stalker rule), or a status in its `ai.heldBy` pins it. */
   watched: boolean;
+  /** Passes for its `disguise` right now (#48): not attacking and not unmasked by a status. */
+  disguised: boolean;
 }
 
 /** Things to count per tick (the cost report and its test). */
@@ -120,6 +130,19 @@ export function turnRate(
   }
   if (combat.action === 'DODGE') return b.def.ai.turnRateDegrees * DEG;
   return 0;
+}
+
+/**
+ * The velocity its own combat action drives it at (a dodge; a step inside a swing), or null. A held
+ * enemy (watched, or pinned by a status) gets none: nothing it does moves it, not even its own
+ * attack (#48: a Bark Skin strikes from where it stands).
+ */
+export function combatMotion(
+  held: boolean,
+  mods: Pick<MoveModifiers, 'overrideVx' | 'overrideVz'> | undefined,
+): { x: number; z: number } | null {
+  if (held || !mods || mods.overrideVx === null || mods.overrideVz === null) return null;
+  return { x: mods.overrideVx, z: mods.overrideVz };
 }
 
 export function createAiRuntime(deps: AiDeps): AiRuntime {
@@ -219,9 +242,51 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   }
 
   function enter(b: Brain, state: AiStateName): void {
+    const from = b.state;
     b.state = state;
     b.enteredAt = tickNow;
     AI_STATE_TABLE[state].enter?.(b, view);
+    if (state === 'IDLE' || state === 'PATROL') b.called = false;
+    if (state === 'CHASE' && from !== 'CHASE' && from !== 'ATTACK') callPack(b);
+  }
+
+  /**
+   * A creature that just gave chase calls the others of its faction within its `alertRadius`
+   * (#46): each one still calm, up and able to go after the target learns where it is, as sure
+   * as if it had seen it, and gives chase on its own turn. Those it called do not call further.
+   */
+  function callPack(b: Brain): void {
+    const radius = b.def.ai.alertRadius;
+    const target = b.target;
+    if (radius <= 0 || target === null || b.called) return;
+    const me = at(b.eid);
+    const there = at(target);
+    if (!me || !there) return;
+    const alerted: number[] = [];
+    for (const o of brains.values()) {
+      if (o === b || Combat.faction[o.eid] !== Combat.faction[b.eid]) continue;
+      if (o.state === 'CHASE' || o.state === 'ATTACK' || o.state === 'STUNNED') continue;
+      if (o.state === 'FLEE' || Combat.state[o.eid]?.action === 'DEFEATED') continue;
+      const p = at(o.eid);
+      if (!p || Math.hypot(p.x - me.x, p.z - me.z) > radius) continue;
+      if (!hostile(c, o.eid, target) || !withinLeash(o, there)) continue;
+      o.awareness.set(target, Math.max(o.awareness.get(target) ?? 0, config.alertAwareness));
+      o.lastKnown = { x: there.x, z: there.z };
+      o.lastKnownAt = tickNow;
+      o.seenAt = tickNow;
+      o.returning = false;
+      o.called = true;
+      alerted.push(o.eid);
+    }
+    if (alerted.length > 0) {
+      deps.events.emit({
+        type: 'ENEMY_ALERTED',
+        tick: tickNow,
+        entityId: b.eid,
+        targetId: target,
+        alerted,
+      });
+    }
   }
 
   /** Hostile, targetable fighters, gathered once a tick for every enemy's perception. */
@@ -242,22 +307,6 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       });
     }
     return out.sort((a, b) => a.eid - b.eid);
-  }
-
-  /** Players' eyes and facing (the stalker rule), gathered once a tick. */
-  function gatherWatchers(): { eid: number; x: number; y: number; z: number; yaw: number }[] {
-    const out: { eid: number; x: number; y: number; z: number; yaw: number }[] = [];
-    for (const eid of query(world, [c.Player, Transform, c.Look])) {
-      if (c.Player.connected[eid] !== true || !isTargetable(c, eid)) continue;
-      out.push({
-        eid,
-        x: Transform.x[eid] as number,
-        y: (Transform.y[eid] as number) + config.playerEyeHeight,
-        z: Transform.z[eid] as number,
-        yaw: c.Look.yaw[eid] ?? (Transform.yaw[eid] as number),
-      });
-    }
-    return out;
   }
 
   /** Sprinting players make noise every tick they sprint. */
@@ -330,7 +379,6 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     if (brains.size === 0) return;
     sprintNoises(tick);
     const fighters = gatherFighters();
-    let watchers: ReturnType<typeof gatherWatchers> | null = null;
     const every = Math.max(1, config.perceptionEveryTicks);
     const senses = {
       tick,
@@ -357,17 +405,21 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         counters.perceptions++;
         senses.candidates = candidatesFor(b, fighters);
         perceive(b, { ...p, yaw: Transform.yaw[b.eid] as number }, senses);
-        if (b.def.ai.movesOnlyWhenUnseen) {
-          watchers ??= gatherWatchers();
-          // Only its foes' eyes hold a stalker still: a friendly one ignores its own side's gaze.
-          b.watched = watchedBy(
-            { x: p.x, y: p.y + b.def.body.height * CHEST_HEIGHT, z: p.z },
-            watchers.filter((w) => hostile(c, b.eid, w.eid)),
-            config.playerViewRange,
-            (config.playerViewHalfAngleDegrees * Math.PI) / 180,
-            clear,
-          );
+      }
+      // Held still, decided afresh every tick. A stalker is held while the observation system saw
+      // a foe observe it this tick (#45): its own side's gaze does not count. Any enemy is held
+      // while a status in its `heldBy` is on it (#48: revealed).
+      b.watched = false;
+      if (b.def.ai.movesOnlyWhenUnseen) {
+        for (const w of deps.observation.observedBy(b.eid)) {
+          if (hostile(c, b.eid, w)) {
+            b.watched = true;
+            break;
+          }
         }
+      }
+      if (!b.watched && b.def.ai.heldBy.length > 0) {
+        b.watched = deps.statuses.any(b.eid, b.def.ai.heldBy);
       }
       let next = answerLight(b, p);
       if (
@@ -382,8 +434,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         next = 'FLEE';
       }
       if (next) enter(b, next);
-      // A frozen stalker still perceives, but neither moves nor acts.
-      if (b.watched) continue;
+      // A held enemy still perceives, but neither moves nor acts. One that strikes while held
+      // (#48) keeps thinking, so it picks its target and attacks whoever walks within reach; its
+      // movement stays held (the steering below never moves a held body).
+      if (b.watched && !b.def.ai.strikesWhileHeld) continue;
       const after = AI_STATE_TABLE[b.state].tick(b, view);
       if (after && after !== b.state) enter(b, after);
       CombatControl.buttons[b.eid] = b.buttons;
@@ -610,9 +664,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           }
         }
       }
-      if (mods && mods.overrideVx !== null && mods.overrideVz !== null) {
-        vx = mods.overrideVx;
-        vz = mods.overrideVz;
+      const own = combatMotion(b.watched, mods);
+      if (own) {
+        vx = own.x;
+        vz = own.z;
       }
       Velocity.x[eid] = vx;
       Velocity.z[eid] = vz;
@@ -672,6 +727,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         stuckSince: tickNow,
         face: null,
         returning: false,
+        called: false,
         buttons: 0,
         attackReadyAt: tickNow,
         attacking: false,
@@ -681,10 +737,20 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         fleeFrom: null,
       };
       brains.set(eid, b);
+      // A stalker needs to know who looks at it (#45).
+      if (def.ai.movesOnlyWhenUnseen) {
+        deps.observation.watch(eid, {
+          range: config.playerViewRange,
+          height: def.body.height * CHEST_HEIGHT,
+          radius: def.body.radius,
+          top: def.body.height * (1 - CHEST_HEIGHT),
+        });
+      }
       enter(b, 'IDLE');
     },
     forget(eid) {
       brains.delete(eid);
+      deps.observation.forget(eid);
     },
     has: (eid) => brains.has(eid),
     immunity(eid) {
@@ -703,14 +769,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     useSpawner(fn) {
       spawner = fn;
     },
-    watched: (p) =>
-      watchedBy(
-        p,
-        gatherWatchers(),
-        config.playerViewRange,
-        (config.playerViewHalfAngleDegrees * Math.PI) / 180,
-        clear,
-      ),
+    watched: (p) => deps.observation.pointObserved(p, config.playerViewRange),
     think,
     move,
     view(eid) {
@@ -726,6 +785,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         path: [...b.path],
         lit: b.lit,
         watched: b.watched,
+        disguised:
+          b.def.disguise !== undefined &&
+          !b.attacking &&
+          !deps.statuses.any(b.eid, b.def.disguise.droppedBy),
       };
     },
     grid,

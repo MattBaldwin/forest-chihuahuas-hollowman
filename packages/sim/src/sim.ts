@@ -1,4 +1,5 @@
 import {
+  type StatusEffect,
   DAMAGE_TYPES,
   MAX_PLAYERS,
   PHASES,
@@ -13,6 +14,7 @@ import {
   type EntityKind,
   type EntityId,
   type EntityState,
+  type ItemCount,
   type EquipmentState,
   type CharacterStatsState,
   type Intent,
@@ -78,6 +80,9 @@ import { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
 import { createInventory } from './inventory/inventory';
 import { DEFAULT_STASH, type StashConfig } from './stash/config';
 import { createCampStash, type CampStash } from './stash/stash';
+import { DEFAULT_LOOT, type LootConfig } from './loot/config';
+import { containerSites, createLoot, type ContainerSite, type ContainerView } from './loot/loot';
+import type { LootContext } from './loot/roll';
 import { DEFAULT_LIGHT, type LightConfig } from './light/config';
 import { createLightActions, lightLookup, type LightView } from './light/lights';
 import { PhaseClock, type PhaseClockState } from './phase/clock';
@@ -88,6 +93,12 @@ import { DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { DEFAULT_CHARACTER, PhysicsWorld } from './physics/physics-world';
 import { initPhysics, type InitPhysicsOptions } from './physics/rapier';
 import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
+import {
+  DEFAULT_OBSERVATION,
+  createObservation,
+  type ObservationConfig,
+} from './observation/observation';
+import { createStatuses } from './status/status';
 import type { SimProfiler } from './profiling';
 import { startSpot } from './start/start-spot';
 import type { GameStartState, PlayerStartState } from './start/start-state';
@@ -103,6 +114,13 @@ import {
 
 export interface SimOptions {
   seed: Seed;
+  /**
+   * This game's loot seed (#37): what containers and drops hold. The world seed fixes the world;
+   * this one makes each new game's loot differ even in the same world (single player's world is
+   * fixed). The host creates one per game and keeps it with the game (`sim.lootSeed`, for saves).
+   * Defaults to `seed` (tests, tools).
+   */
+  lootSeed?: Seed;
   mode: GameMode;
   /** Override the system list (tests). Defaults to every registered system. */
   systems?: readonly SystemDef[];
@@ -133,8 +151,12 @@ export interface SimOptions {
     light?: Partial<LightConfig>;
     /** The shared camp stash (#38). */
     stash?: Partial<StashConfig>;
+    /** Loot rarity weights, drop scatter and rotting time (#37). */
+    loot?: Partial<LootConfig>;
     /** Enemy AI budgets and shared numbers (#44). */
     ai?: Partial<Omit<AiConfig, 'population'>> & { population?: Partial<AiConfig['population']> };
+    /** Who is looking at what (#45). */
+    observation?: Partial<ObservationConfig>;
   };
   /**
    * The lobby's session length, which picks the multiplayer `session-preset` (default
@@ -147,6 +169,17 @@ export interface SimOptions {
    * tests pass a few by hand instead of generating a world.
    */
   resourceNodes?: readonly ResourceNodeSite[];
+  /**
+   * Lootable containers (#37). Defaults to those in `world.pois` (none without a world) when
+   * containers are on (`containersOn`); tests pass a few by hand, which turns them on.
+   */
+  containers?: readonly ContainerSite[];
+  /**
+   * Whether this game has lootable containers (#37). Defaults to the session preset it starts
+   * with (`session-preset.containers`, off in every preset for now); test-kit, dev and test
+   * builds turn them on. Off: no container is placed or offered, and none can be searched.
+   */
+  containersOn?: boolean;
   /** Validated game content. Defaults to every definition in `@fch/content`. */
   content?: ContentRegistry;
   /**
@@ -169,6 +202,11 @@ export interface SimOptions {
    * validation keeps the shipped scenarios from doing that.
    */
   start?: GameStartState;
+  /**
+   * Turn creature spawning on or off for this game, whatever the session preset says (#46: test
+   * builds turn it on, Test starts → Creatures). Absent: the preset's `enemySpawns.enabled`.
+   */
+  enemySpawns?: boolean;
 }
 
 /**
@@ -263,6 +301,8 @@ export interface CombatantOptions {
   hitbox?: { radius: number; height: number };
   /** Tier for kill XP (#43; 1 = easiest). Omit for fighters that give no XP (training targets). */
   xpTier?: number;
+  /** The `loot-table` rolled where it falls (#37); omit for fighters that drop nothing. */
+  lootTable?: string;
 }
 
 /** What a fighter is doing, for tests, tools and adapters. */
@@ -287,6 +327,10 @@ export interface CombatantControl {
 
 export interface Sim {
   readonly seed: Seed;
+  /** This game's loot seed (`SimOptions.lootSeed`, else `seed`). A save keeps it. */
+  readonly lootSeed: Seed;
+  /** Whether this game has lootable containers (`SimOptions.containersOn`, #37). */
+  readonly containersOn: boolean;
   readonly mode: GameMode;
   /** Number of fixed ticks simulated so far. */
   readonly tick: number;
@@ -412,6 +456,22 @@ export interface Sim {
   resourceNodeSync(): SimEvent;
   /** A resource node's state by id, or undefined (tests, tools). */
   getResourceNode(nodeId: number): ResourceNodeView | undefined;
+  /**
+   * Every searched container as a full `CONTAINERS_CHANGED` event (#37). Public state, not
+   * emitted: adapters send it to a client on join, reconnect or reload.
+   */
+  containerSync(): SimEvent;
+  /** A container's state by id, or undefined (tests, tools). */
+  getContainer(containerId: number): ContainerView | undefined;
+  /** The loot context at a point now: ring, zone, phase, firelight, Mark (#37). */
+  lootContextAt(position: { x: number; y: number; z: number }): LootContext;
+  /**
+   * One roll of a `loot-table` in `context` with a stream of its own (crafting, rewards, tests).
+   * Gives nothing to anyone: the caller decides where the items go.
+   */
+  rollLoot(tableId: string, context: LootContext, seedLabel: string): ItemCount[];
+  /** Roll `tableId` at a point and spill the finds there as world items that rot away (#37). */
+  dropLoot(tableId: string, position: { x: number; y: number; z: number }): ItemCount[];
   /** The player's interaction channel in progress, or undefined (tests, tools). */
   getInteraction(playerId: string): Channel | undefined;
   /** A player's XP and level (#43), or undefined if not in the sim. */
@@ -455,6 +515,26 @@ export interface Sim {
   emitNoise(at: { x: number; y: number; z: number }, radius: number, source?: EntityId): void;
   /** An AI enemy's state of mind (tests, tools), or undefined. */
   getAi(entityId: EntityId): AiStateView | undefined;
+  /**
+   * Track who looks at an entity (#45; the Scare Director and stalkers): from the next tick,
+   * `observedBy` lists the players observing it. `range` caps how far it is seen (metres; the
+   * observation range if absent), `height` is its centre above its origin (metres).
+   */
+  observe(
+    entityId: EntityId,
+    o: { range?: number; height: number; radius?: number; top?: number },
+  ): void;
+  /** The players (ids, sorted) observing an entity as of this tick; empty if none or untracked. */
+  observedBy(entityId: EntityId): string[];
+  /** Observation cost this tick: viewer–entity pairs after the grid cull, and rays cast (#45, #48). */
+  observationCost(): { pairs: number; rays: number };
+  /**
+   * Put a status effect on an entity for `seconds` (#48; `REVEALED`: the Scout's reveal, #67).
+   * An entity that is already under it keeps whichever end is later.
+   */
+  applyStatus(entityId: EntityId, status: StatusEffect, seconds: number): void;
+  /** Whether an entity is under a status effect this tick. */
+  hasStatus(entityId: EntityId, status: StatusEffect): boolean;
   /** The AI's work in the last tick, and how much nav grid it has built (cost reports). */
   aiCost(): AiCounters & { enemies: number; navChunks: number };
   /** Free the physics world. The sim must not be used afterwards. */
@@ -527,9 +607,9 @@ export function createSim(options: SimOptions): Sim {
   };
   const content = options.content ?? defaultContent();
   const presets = content.all(SessionPresetType);
-  const clock = new PhaseClock(
-    sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD'),
-  );
+  // The preset in force (the lobby can change it before the first tick).
+  let preset = sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD');
+  const clock = new PhaseClock(preset);
   // Where the clock starts (a test start or a save: #306). Every reset before the first tick keeps it.
   const startDay = options.start?.day ?? 1;
   let startPhase: Phase = options.start?.phase ?? 'DAY';
@@ -571,10 +651,28 @@ export function createSim(options: SimOptions): Sim {
     config: lightConfig,
     ticksPerSecond: SERVER_TICK_HZ,
   });
+  // Line of sight through static scenery (trunks, rocks, the ground) for who sees what (#45).
+  const staticClear = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const d = Math.hypot(dx, dy, dz);
+    return d < 1e-6 || physics.castStaticRay(ax, ay, az, dx / d, dy / d, dz / d, d) === null;
+  };
+  const observation = createObservation({
+    world,
+    c,
+    config: { ...DEFAULT_OBSERVATION, ...options.config?.observation },
+    clear: staticClear,
+    lightAt: (p) => light.levelAt(p, undefined, staticClear),
+  });
   const aiOptions = options.config?.ai;
+  const statuses = createStatuses(c, () => tick, DT);
   const ai = createAiRuntime({
     world,
     c,
+    observation,
+    statuses,
     physics,
     events,
     light,
@@ -666,6 +764,37 @@ export function createSim(options: SimOptions): Sim {
     groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
   });
   interactions.register(stash.provider);
+  const lootSeed = options.lootSeed ?? options.seed;
+  // Its own root: loot depends on the game's loot seed, never on the world or other systems.
+  const lootRng = createRng(lootSeed).fork('loot');
+  // Fixed when the game is made: every multiplayer preset agrees on it (a content rule), so the
+  // lobby's session length never changes it.
+  const containersOn =
+    options.containersOn ??
+    (options.containers !== undefined ||
+      sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').containers);
+  const loot = createLoot({
+    c,
+    events,
+    tick: () => tick,
+    content,
+    config: { ...DEFAULT_LOOT, ...options.config?.loot },
+    sites: containersOn
+      ? (options.containers ?? containerSites(options.world?.pois ?? [], content))
+      : [],
+    rng: lootRng,
+    inventory,
+    phase: () => clock.state.phase,
+    lightAt: (p) => light.levelAt(p),
+    litThreshold: lightConfig.litThreshold,
+    ringAt: (x, z) => terrain?.ringAt(x, z) ?? 1,
+    groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
+    owner: (eid) => c.Player.playerId[eid],
+    channelTarget: (eid) => interactions.channelOf(eid)?.target,
+  });
+  // Off (#37), it has no sites, so it offers and finds no container; it stays registered because
+  // its update also rots drops and drops fighters' loot.
+  interactions.register(loot.provider);
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
   const intentHandlers: IntentHandlers = {
     ...inventory.intents,
@@ -735,6 +864,7 @@ export function createSim(options: SimOptions): Sim {
       interactions,
       progression,
       ai,
+      observation,
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
@@ -800,6 +930,8 @@ export function createSim(options: SimOptions): Sim {
         itemId: WorldItem.itemId[eid] as string,
         count: WorldItem.count[eid] as number,
       };
+      const rotsAt = WorldItem.despawnTick[eid];
+      if (rotsAt !== undefined) state.item.rotsAtTick = rotsAt;
     }
     return state;
   }
@@ -828,6 +960,8 @@ export function createSim(options: SimOptions): Sim {
 
   const sim: Sim = {
     seed: options.seed,
+    lootSeed,
+    containersOn,
     mode: options.mode,
     events,
     physics,
@@ -853,12 +987,8 @@ export function createSim(options: SimOptions): Sim {
 
     setSessionLength(sessionLength) {
       if (tick > 0) throw new Error('setSessionLength: the game is already running');
-      clock.reset(
-        sessionPresetFor(presets, options.mode, sessionLength),
-        tick * TICK_MS,
-        startPhase,
-        startDay,
-      );
+      preset = sessionPresetFor(presets, options.mode, sessionLength);
+      clock.reset(preset, tick * TICK_MS, startPhase, startDay);
     },
 
     setStartPhase(phase) {
@@ -1142,6 +1272,7 @@ export function createSim(options: SimOptions): Sim {
       CombatProfile.moveset[eid] = o.moveset ?? config.combat.unarmedMoveset;
       CombatProfile.attackSpeed[eid] = stats.ATTACK_SPEED;
       CombatProfile.xpTier[eid] = o.xpTier;
+      CombatProfile.lootTable[eid] = o.lootTable;
       CombatControl.buttons[eid] = 0;
       CombatControl.moveX[eid] = 0;
       CombatControl.moveY[eid] = 0;
@@ -1159,6 +1290,7 @@ export function createSim(options: SimOptions): Sim {
     despawnCombatant(eid) {
       if (!hasComponent(world, eid, CombatProfile)) return; // players leave by removePlayer
       ai.forget(eid);
+      statuses.clear(eid);
       if (physics.hasCharacter(eid)) physics.removeCharacter(eid);
       for (const field of Object.values(CharacterBody) as unknown[][]) field[eid] = undefined;
       for (const store of [
@@ -1247,6 +1379,12 @@ export function createSim(options: SimOptions): Sim {
 
     resourceNodeSync: () => resourceNodes.sync(),
     getResourceNode: (nodeId) => resourceNodes.view(nodeId),
+    containerSync: () => loot.sync(),
+    getContainer: (id) => loot.view(id),
+    lootContextAt: (p) => loot.contextAt(p),
+    rollLoot: (tableId, context, seedLabel) =>
+      loot.roller.roll(tableId, context, lootRng.fork(`roll:${seedLabel}`)),
+    dropLoot: (tableId, p) => loot.drop(tableId, p),
     getInteraction(playerId) {
       const eid = players.get(playerId);
       return eid === undefined ? undefined : interactions.channelOf(eid);
@@ -1290,6 +1428,15 @@ export function createSim(options: SimOptions): Sim {
     },
 
     getAi: (eid) => ai.view(eid),
+    observe: (eid, o) => observation.watch(eid, o),
+    observedBy: (eid) =>
+      [...observation.observedBy(eid)]
+        .map((p) => c.Player.playerId[p])
+        .filter((id): id is string => id !== undefined)
+        .sort(),
+    observationCost: () => ({ ...observation.counters }),
+    applyStatus: (eid, status, seconds) => statuses.apply(eid, status, seconds),
+    hasStatus: (eid, status) => statuses.has(eid, status),
 
     aiCost: () => ({
       ...ai.counters,
@@ -1344,6 +1491,16 @@ export function createSim(options: SimOptions): Sim {
         spawnedByZone.delete(eid);
         sim.despawnCombatant(eid);
       },
+      // The preset's switch (or the game's override), and a quiet start to a new game (#46): a
+      // game started later on (a test start, a save) is already under way.
+      enabled: () =>
+        (options.enemySpawns ?? preset.enemySpawns.enabled) &&
+        (startDay > 1 || (tick * TICK_MS) / 1000 >= preset.enemySpawns.graceSeconds),
+      // Outside NIGHT, the camp's surroundings stay clear (#46).
+      blockedAt: (x, z) =>
+        clock.state.phase !== 'NIGHT' &&
+        (terrain ? terrain.distanceFromCamp(x, z) : Math.hypot(x, z)) <
+          preset.enemySpawns.campClearRadius,
     }),
   );
   return sim;

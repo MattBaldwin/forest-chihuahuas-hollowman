@@ -76,6 +76,7 @@ import { SINGLE_PLAYER_SEED } from '../net/single-player-seed';
 import { provideTexturePixels, releaseTexturePixels, restoreTextures } from './flora/textures';
 import {
   combatFeedbackFor,
+  ContainerType,
   GroundCoverType,
   LandmarkType,
   LightType,
@@ -84,6 +85,7 @@ import {
 } from '@fch/content';
 import { gameContent } from '../content';
 import { setAttackWaiting } from '../state/attack-cue';
+import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
@@ -488,6 +490,10 @@ export function createGameScene({
       await step();
       // Terrain chunks, sites and zone bundles stream with the camera's distance from the camp
       // (#31); nothing is shown until the camera is placed below.
+      // Parts that are lootable containers are drawn (open or closed) by the gathering layer (#37).
+      const containers = containerSites(worldData.pois, content);
+      const containerParts = new Set(content.all(ContainerType).flatMap((d) => d.parts));
+      const scenicParts = content.all(PoiPartType).filter((p) => !containerParts.has(p.id));
       scenery = createZoneScenery({
         zones: zoneDefs,
         viewDistance: quality.drawDistance,
@@ -496,7 +502,7 @@ export function createGameScene({
         sites: {
           pois: worldData.pois,
           landmarks: worldData.landmarks,
-          parts: content.all(PoiPartType),
+          parts: scenicParts,
           landmarkDefs: content.all(LandmarkType),
           material: vegetation.materials.stone,
         },
@@ -508,8 +514,10 @@ export function createGameScene({
       });
       gathering = createGatheringLayer({
         nodes: worldData.resourceNodes,
+        containers,
         content,
         materials: vegetation.materials,
+        assets,
         session,
         shadows: quality.shadows,
       });
@@ -707,7 +715,12 @@ export function createGameScene({
             // so the warm-up is raced against the context not coming back (#177).
             const guard = gpu;
             const warming = warmShaders(renderer.three, scene, camera.camera, {
-              extras: [...standIns.map((v) => v.root), ...(fxWarm?.objects ?? [])],
+              extras: [
+                ...standIns.map((v) => v.root),
+                ...(fxWarm?.objects ?? []),
+                // Items that land later (drops, finds): their program now, not mid-play (#37).
+                ...(gathering ? [gathering.items.warmUpObject()] : []),
+              ],
               // Not after the load gave up: the scene is unloaded by then.
               renderFrame: () => {
                 if (!guard?.failed) look.render(0);

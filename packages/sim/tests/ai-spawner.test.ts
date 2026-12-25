@@ -175,7 +175,7 @@ describe('enemy spawner (#44)', () => {
     expect(a.spawns).not.toEqual(c.spawns);
   });
 
-  it('spawns nothing in the game today: every enemy table is empty until #46–#50', () => {
+  it('spawns nothing in the shipped game: every preset keeps spawning off until models land (#46)', () => {
     const content = loadGameContent();
     const world = generateWorld({ seed: 'spawner-world', ...worldContent(content) });
     const sim = createSim({ seed: 'spawner-world', mode: 'MULTIPLAYER', world, content });

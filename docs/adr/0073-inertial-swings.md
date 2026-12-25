@@ -66,6 +66,14 @@ body is still posed rather than swinging". Point 2 changes; the rest stands.
   one with the body. Up close the body takes about half a step back and the arm bends along its own
   line. Pulling the fist back instead carries it past the shoulder and flips the arm over (2.4 rad in
   a frame); meeting the target later in the arc does not work either, as the first blow rises over it.
+- **The weapon waits for the authority a hand short of the target** and touches on the frame its word
+  is there, so contact, flash, pause and first reaction share a frame. Waiting on the target instead
+  showed a touch without an effect whenever the word was a frame late.
+- **The struck body's legs are solved, not played** (`hit-step.ts`). The sim pushes the body; the feet
+  stay where they stood and step after it, one at a time. A stagger is wider steps and lower hips. The
+  stock flinch and stagger clips tipped every hit the same way and slid the feet.
+- **An upright back needs the feet to follow.** Leaning less means standing closer, so the back foot
+  steps up in the backhand; left behind, it pulled the hips down to half a metre.
 - **The finisher's timing** is 200 ms of wind-up (was 250) and chains after 250 ms (was 200). The whole
   chain still takes 1.3 s for the same damage, so damage per second is unchanged. Chaining sooner out
   of the backhand was tried and dropped: the finisher could begin before the backhand's hit was

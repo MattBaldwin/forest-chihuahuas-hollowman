@@ -52,7 +52,7 @@ export {
   type MoveModifiers,
   type ResolvedAttack,
 } from './combat/combat';
-export { mitigate, resolveHit, sweepStrike, type HitOutcome } from './combat/hits';
+export { mitigate, resolveHit, strikeHeight, sweepStrike, type HitOutcome } from './combat/hits';
 export {
   createWeaponLookup,
   effectiveStats,
@@ -124,6 +124,14 @@ export {
   type SystemStage,
 } from './systems/types';
 export { MOVEMENT_SYSTEMS, SYSTEMS } from './systems';
+export {
+  DEFAULT_OBSERVATION,
+  createObservation,
+  observes,
+  type Observation,
+  type ObservationConfig,
+  type Viewer,
+} from './observation/observation';
 export { TickProfiler, quantile, type SimProfiler, type TickTimingSummary } from './profiling';
 export { MAX_INPUT_BACKLOG } from './systems/input';
 export {
@@ -176,6 +184,15 @@ export {
   type ResourceNodes,
 } from './gathering/resource-nodes';
 export { createWorldItemPickup } from './gathering/world-items';
+export { DEFAULT_LOOT, type LootConfig } from './loot/config';
+export { createLootRoller, type LootContext, type LootDrop, type LootRoller } from './loot/roll';
+export {
+  containerSites,
+  createLoot,
+  type ContainerSite,
+  type ContainerView,
+  type Loot,
+} from './loot/loot';
 export {
   Comms,
   createComms,

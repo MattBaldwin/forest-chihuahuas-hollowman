@@ -106,27 +106,3 @@ export function perceive(
     else b.awareness.set(eid, next);
   }
 }
-
-/**
- * Whether any of `watchers` looks at the point (the stalker rule: bible → Snot Meat, "moves only
- * when no player is looking at him"). A watcher looks at it when it is within `range`, inside
- * `halfAngle` (radians) of where the watcher faces, and nothing static is in between.
- */
-export function watchedBy(
-  at: { x: number; y: number; z: number },
-  watchers: readonly { x: number; y: number; z: number; yaw: number }[],
-  range: number,
-  halfAngle: number,
-  clear: Senses['clear'],
-): boolean {
-  const cosHalf = Math.cos(halfAngle);
-  for (const w of watchers) {
-    const dx = at.x - w.x;
-    const dz = at.z - w.z;
-    const d = Math.hypot(dx, dz);
-    if (d > range) continue;
-    const facing = d < 1e-6 || (-Math.sin(w.yaw) * dx - Math.cos(w.yaw) * dz) / d >= cosHalf;
-    if (facing && clear(w.x, w.y, w.z, at.x, at.y, at.z)) return true;
-  }
-  return false;
-}

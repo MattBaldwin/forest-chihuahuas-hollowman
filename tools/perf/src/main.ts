@@ -60,7 +60,31 @@ const VIEW_METRICS = [
   ['shadowLights', 'shadow-casting lights', 'count'],
 ] as const;
 
-export function simMeasurements(sim: SimBenchResult, net: NetBenchResult): Measurement[] {
+export function simMeasurements(
+  sim: SimBenchResult,
+  net: NetBenchResult,
+  creatures?: SimBenchResult,
+): Measurement[] {
+  // The same room with creature spawning on (#46), at night: held to the same budgets, so the
+  // switch is never flipped on untested.
+  const withCreatures: Measurement[] = creatures
+    ? [
+        {
+          id: 'sim.creatures.tickMeanMs',
+          label: `Sim tick mean, ${creatures.players} players + ${creatures.enemies} creatures at night (2× margin)`,
+          value: creatures.tickMs.mean,
+          budget: GLOBAL_BUDGETS.ciSimTickMs,
+          unit: 'ms',
+        },
+        {
+          id: 'sim.creatures.tickP95Ms',
+          label: `Sim tick p95, ${creatures.players} players + ${creatures.enemies} creatures at night`,
+          value: creatures.tickMs.p95,
+          budget: GLOBAL_BUDGETS.serverTickMs,
+          unit: 'ms',
+        },
+      ]
+    : [];
   return [
     {
       id: 'sim.tickMeanMs',
@@ -83,6 +107,7 @@ export function simMeasurements(sim: SimBenchResult, net: NetBenchResult): Measu
       budget: GLOBAL_BUDGETS.networkDownBytesPerSecond,
       unit: 'bytes/s',
     },
+    ...withCreatures,
   ];
 }
 
@@ -150,6 +175,13 @@ async function main(): Promise<void> {
   console.log('sim: 10-player room, 60 s of ticks…');
   const sim = await runSimBench();
   console.log(`sim: tick mean ${sim.tickMs.mean} ms, p95 ${sim.tickMs.p95} ms`);
+  console.log('sim: the same room at night with creature spawning on (#46)…');
+  const simCreatures = await runSimBench({ creatures: true });
+  // A room with no creatures in it would pass while measuring nothing.
+  if (simCreatures.enemies === 0) throw new Error('perf: no creatures spawned with spawning on');
+  console.log(
+    `sim: ${simCreatures.enemies} creatures, tick mean ${simCreatures.tickMs.mean} ms, p95 ${simCreatures.tickMs.p95} ms`,
+  );
   console.log('net: 10 clients, 60 s at 150 ms round trip…');
   const net = await runNetBench();
   // For comparison only: the benchmark stand-ins' smooth orbit (easy for prediction).
@@ -157,7 +189,7 @@ async function main(): Promise<void> {
   console.log(
     `net: snapshot mean ${net.snapshotBytes.mean} B, max ${net.snapshotBytes.max} B; ${net.kbps} kbps per client (orbiting chihuahuas: ${netOrbit.kbps} kbps)`,
   );
-  const measurements = simMeasurements(sim, net);
+  const measurements = simMeasurements(sim, net, simCreatures);
 
   let render: RenderBenchResult | null = null;
   if (!flag('skip-render')) {
@@ -200,7 +232,7 @@ async function main(): Promise<void> {
   const results = checkBudgets(measurements, debt);
   const report = markdownReport(results);
   console.log(`\n${report}\n`);
-  writeJson(join(outDir, 'results.json'), { sim, net, netOrbit, render, results });
+  writeJson(join(outDir, 'results.json'), { sim, simCreatures, net, netOrbit, render, results });
   writeFileSync(join(outDir, 'report.md'), `${report}\n`);
   if (render?.path) writeJson(join(outDir, 'bench-path.json'), cpuSideOnly(render.path));
   if (process.env.GITHUB_STEP_SUMMARY) {
