@@ -36,7 +36,7 @@ describe('touch chat feed', () => {
     ]);
   });
 
-  it('sits at the top left under the code and the XP bar, single lines on the panel', () => {
+  it('sits at the top left under the code and the XP bar, up to two lines a message on the panel', () => {
     const css = src('ui/screens/comms/comms.module.css');
     const feed = css.slice(css.indexOf(".hud[data-feed='top'][data-open='false']"));
     expect(feed).toMatch(/top: calc\([^;]*--hud-left-top[^;]*--hud-xp-height/);
@@ -44,10 +44,15 @@ describe('touch chat feed', () => {
     expect(src('ui/screens/GameHud.module.css')).toMatch(
       /--hud-left-top: max\(var\(--hud-code-height, 0px\), var\(--hud-row-clear\)\)/,
     );
-    expect(feed).toMatch(/left: max\(var\(--space-5\), env\(safe-area-inset-left\)\)/);
+    // 10 pt inside the safe area's left edge (#296 round 4).
+    expect(feed).toMatch(
+      /left: max\(var\(--space-5\), calc\(env\(safe-area-inset-left\) \+ var\(--hud-safe-gap\)\)\)/,
+    );
     const one = feed.slice(feed.indexOf(".hud[data-feed='top'] .hudLog .line"));
-    expect(one).toContain('white-space: nowrap');
-    expect(one).toContain('text-overflow: ellipsis');
+    // #296 round 4: wraps to two lines (never cut off mid-word with an ellipsis), then fades.
+    expect(one).toContain('-webkit-line-clamp: 2');
+    expect(one).toContain('white-space: normal');
+    expect(one).toMatch(/animation: feed-fade 12s/);
     expect(one).toContain('var(--hud-panel-bg)');
     // Its buttons are round, in the top-right row.
     expect(css).toMatch(/\.dockRound \.iconButton \{[^}]*border-radius: 50%/);

@@ -10,6 +10,7 @@ import {
   interactQuiet,
   inStickZone,
   orientationOf,
+  movedOnSwap,
   placeButtons,
   SlotSwap,
   STICK_DRAG_SLOP,
@@ -24,6 +25,7 @@ import {
 } from '../../input/touch/touch-layout';
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
+import { useTagSpot } from '../../state/tag-store';
 import styles from './TouchControls.module.css';
 import { useTouchContext } from './touch-context';
 import { TouchGlyph } from './touch-icons';
@@ -134,7 +136,6 @@ export function buttonSpecs(placed: readonly PlacedButton[]): Map<string, TouchB
 }
 
 const now = () => (typeof performance === 'undefined' ? Date.now() : performance.now());
-const SHARED_SLOTS = ['attack', 'interact'] as const;
 
 const NO_SAFE = { top: 0, right: 0, bottom: 0, left: 0 };
 
@@ -169,6 +170,9 @@ export function TouchOverlay() {
   const channeling = useInteractionState((s) => s.channel !== null);
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
+  const promptName = useInteractionState((s) => s.prompt?.name ?? null);
+  // No tag close to the object (#296 round 4): its name goes with Use instead.
+  const tagShown = useTagSpot() !== null;
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
   const layout = TOUCH_LAYOUTS[orientation];
@@ -184,9 +188,31 @@ export function TouchOverlay() {
     () => placeButtons(layout, vp, mirror, { swapped, stickScale }),
     [layout, vp, mirror, swapped, stickScale],
   );
+  const moved = useMemo(() => movedOnSwap(layout, vp, mirror), [layout, vp, mirror]);
+  const movedRef = useRef(moved);
+  movedRef.current = moved;
   const specs = useRef(buttonSpecs(placed));
   specs.current = buttonSpecs(placed);
   const home = stickHome(layout, vp, mirror);
+  // The top of the buttons beside the stick on the left, for the chat feed above them to stop
+  // short of (`--touch-left-top`, #296 round 4: a two-line feed reached Crouch sideways).
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const hud = root?.parentElement;
+    if (!root || !hud) return;
+    const ids = new Set<string>(placed.filter((p) => p.stickSide).map((p) => p.def.id));
+    let top = Infinity;
+    for (const el of root.querySelectorAll<HTMLElement>('[data-touch-button]')) {
+      if (!ids.has(el.dataset.touchButton ?? '')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.left < window.innerWidth / 2) top = Math.min(top, r.top);
+    }
+    if (Number.isFinite(top)) hud.style.setProperty('--touch-left-top', `${Math.floor(top)}px`);
+    else hud.style.removeProperty('--touch-left-top');
+    return () => {
+      hud.style.removeProperty('--touch-left-top');
+    };
+  }, [placed]);
 
   // The controller reads the newest layout through this ref (it is created once).
   const live = useRef<{
@@ -230,7 +256,7 @@ export function TouchOverlay() {
   /** Follow whether a weapon is in hand, once no finger holds either shared slot. */
   function syncSwap() {
     const s = swap.current!;
-    const held = SHARED_SLOTS.some((id) => controller.pressed.has(id));
+    const held = movedRef.current.some((id) => controller.pressed.has(id));
     if (s.update(armedRef.current, held, now())) setSwapped(s.swapped);
   }
   useEffect(() => syncSwap(), [ctx.armed]);
@@ -283,7 +309,7 @@ export function TouchOverlay() {
       ) as HTMLElement | null;
       const id = el?.dataset.touchButton ?? '';
       // Just after Use and Attack swapped, a press on either is ignored (no swing for a GATHER).
-      if (el && !swap.current!.accepts(id, now())) return;
+      if (el && !swap.current!.accepts(id, now(), movedRef.current)) return;
       const takes = el && (el.dataset.visible === 'true' || el.dataset.pressHidden === 'true');
       const spec = (takes && specs.current.get(id)) || null;
       const p = local(e);
@@ -344,7 +370,7 @@ export function TouchOverlay() {
         aria-hidden="true"
       />
       <div ref={knobRef} className={styles.stickKnob} aria-hidden="true" />
-      {placed.map(({ def, x, y, size, corner }) => {
+      {placed.map(({ def, x, y, size, corner, secondary }) => {
         const visible = buttonVisible(def, ctx);
         const use = def.id === 'interact';
         // Use carries what it will do (#296 round 3): amber with the verb and its glyph when
@@ -368,6 +394,7 @@ export function TouchOverlay() {
             data-visible={visible ? 'true' : 'false'}
             data-press-hidden={def.pressWhenHidden ? 'true' : 'false'}
             data-primary={corner ? 'true' : 'false'}
+            data-secondary={secondary ? 'true' : 'false'}
             data-ready={ready ? 'true' : 'false'}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             style={{
@@ -379,8 +406,16 @@ export function TouchOverlay() {
               top: y - size / 2,
             }}
           >
-            <TouchGlyph name={icon} size={Math.round(size * (corner ? 0.4 : 0.3))} />
+            <TouchGlyph
+              name={icon}
+              size={Math.round(size * (corner ? 0.4 : secondary ? 0.28 : 0.3))}
+            />
             <span className={styles.caption}>{label}</span>
+            {use && promptName && !tagShown && !channeling && (
+              <span className={styles.useName} data-testid="touch-use-name">
+                {promptName}
+              </span>
+            )}
           </div>
         );
       })}

@@ -20,6 +20,8 @@
    * at least 4.5:1 with the brightest sky behind it, 12 pt at the sides and 8 pt above and below,
    * and any bar inside it. The feathered backing it replaces went grey over a white sky.
    */
+  /* HUD panels stay this far inside a phone's safe area (#296 round 4: 8 to 12 pt). */
+  --hud-safe-gap: 10px;
   --hud-panel-bg: rgb(17 23 29 / 92%);
   --hud-panel-border: rgb(201 216 230 / 14%);
   --hud-panel-pad-x: 12px;

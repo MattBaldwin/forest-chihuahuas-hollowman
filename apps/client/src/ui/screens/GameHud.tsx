@@ -10,11 +10,19 @@ import styles from './GameHud.module.css';
 import { Icon } from './inventory/icons';
 import { InteractPrompt } from './InteractPrompt';
 import { TouchControls } from '../touch/TouchControls';
+import { selectArmed, selectFoeInAim } from '../touch/touch-context';
+import { useInteractionState } from '../../state/interaction-store';
 import { useInputMode } from '../../input/touch/input-mode';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
 import { phaseLabel } from './phase-labels';
 import { XpHud } from './xp/XpHud';
+
+/**
+ * On a touch screen the game code and player count show this long after joining, then live in
+ * the in-game menu (#296 round 4: the top of a phone is for the game). The lobby shows them too.
+ */
+export const CODE_SHOWN_MS = 10_000;
 
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
 export function GameHud() {
@@ -28,6 +36,10 @@ export function GameHud() {
   const mode = useGameState((s) => s.mode);
   const reconnecting = useGameState((s) => s.reconnecting);
   const aiming = useViewState((s) => s.aiming);
+  // The aim dot's shape and reaction (#296 round 4).
+  const armed = useGameState(selectArmed);
+  const foe = useGameState(selectFoeInAim);
+  const usable = useInteractionState((s) => s.prompt !== null);
   const locked = useViewState((s) => s.pointerLocked);
   const inventoryOpen = useViewState((s) => s.inventoryOpen);
   const xpShown = useViewState((s) => s.xpShown);
@@ -37,6 +49,23 @@ export function GameHud() {
   const [coarse] = useState(touchPrimary);
   const touch = useInputMode() === 'TOUCH' || coarse;
   useInventoryKey();
+  const [codeFresh, setCodeFresh] = useState(true);
+  useEffect(() => {
+    if (!code || !touch) return;
+    setCodeFresh(true);
+    const t = setTimeout(() => setCodeFresh(false), CODE_SHOWN_MS);
+    return () => clearTimeout(t);
+  }, [code, touch]);
+  const codeShown = !!code && (!touch || codeFresh);
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
   return (
     <div
       data-testid="game-hud"
@@ -44,7 +73,7 @@ export function GameHud() {
       style={{
         position: 'absolute',
         inset: 0,
-        ['--hud-code-height' as string]: code ? 'var(--hud-code-block)' : '0px',
+        ['--hud-code-height' as string]: codeShown ? 'var(--hud-code-block)' : '0px',
         ['--hud-xp-height' as string]: xpShown ? 'var(--hud-xp-block)' : '0px',
       }}
       className={styles.root}
@@ -59,9 +88,11 @@ export function GameHud() {
         className={styles.reticle}
         data-aiming={aiming ? 'true' : 'false'}
         data-touch={touch ? 'true' : 'false'}
+        data-armed={armed ? 'true' : 'false'}
+        data-target={foe ? 'foe' : usable ? 'use' : 'none'}
         aria-hidden="true"
       />
-      {code && (
+      {codeShown && (
         <div className={`hud-legible ${styles.code}`} data-testid="game-code">
           <span className={styles.codeLabel}>Game code</span>
           <span className={styles.codeValue}>{code}</span>
@@ -81,19 +112,25 @@ export function GameHud() {
         </div>
       )}
       <div className={styles.topRight} data-touch={touch ? 'true' : 'false'}>
-        <div className={`hud-legible ${styles.clock}`} data-testid="phase-clock">
+        <div className={styles.clockSlot}>
           <div
-            data-testid="phase"
-            data-phase={phase}
-            style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
+            className={`hud-legible ${styles.clock}`}
+            data-testid="phase-clock"
+            data-known={label.detail ? 'true' : 'false'}
           >
-            {label.title}
-          </div>
-          {label.detail && (
-            <div data-testid="phase-time" className={styles.phaseTime}>
-              {label.detail}
+            <div
+              data-testid="phase"
+              data-phase={phase}
+              style={{ fontWeight: 600, fontSize: 'var(--font-size-lg)' }}
+            >
+              {label.title}
             </div>
-          )}
+            {label.detail && (
+              <div data-testid="phase-time" className={styles.phaseTime}>
+                {label.detail}
+              </div>
+            )}
+          </div>
         </div>
         <div className={styles.buttons}>
           {touch && <span ref={setCommsSlot} className={styles.commsSlot} />}
@@ -114,11 +151,43 @@ export function GameHud() {
             type="button"
             className="btn ui-interactive"
             style={{ width: 'auto' }}
-            onClick={() => goTo('MENU')}
+            aria-expanded={menuOpen}
+            aria-haspopup="dialog"
+            data-testid="menu"
+            onClick={() => setMenuOpen((o) => !o)}
           >
             Menu
           </button>
         </div>
+        {menuOpen && (
+          <div
+            className={`hud-legible ui-interactive ${styles.menuSheet}`}
+            role="dialog"
+            aria-label="Game menu"
+            data-testid="game-menu"
+          >
+            {code && (
+              <div className={styles.menuCode} data-testid="menu-code">
+                <span className={styles.codeLabel}>Game code</span>
+                <span className={styles.codeValue}>{code}</span>
+                <span className={styles.codeLabel} data-testid="menu-player-count">
+                  {players} / {MAX_PLAYERS} players
+                </span>
+              </div>
+            )}
+            <button type="button" className="btn" onClick={() => setMenuOpen(false)}>
+              Back to game
+            </button>
+            <button
+              type="button"
+              className="btn"
+              data-testid="leave-game"
+              onClick={() => goTo('MENU')}
+            >
+              Leave game
+            </button>
+          </div>
+        )}
       </div>
       {!inventoryOpen && <InteractPrompt />}
       <CommsHud dockSlot={touch ? commsSlot : null} />

@@ -421,8 +421,10 @@ describe('touch layout (#219)', () => {
   it('landscape (primary): the corner slot hugs the corner, and the ring is a short move from it', () => {
     const vp = IPHONE_13.LANDSCAPE;
     for (const mirror of [false, true]) {
-      const placed = placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, mirror);
-      const attack = placed.find((b) => b.def.id === 'attack');
+      // Layout A (unarmed, Use in the corner) keeps its 110 pt ring; armed has its own arc
+      // (#296 round 4, touch-round3.test.ts).
+      const placed = placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, mirror, { swapped: true });
+      const attack = placed.find((b) => b.def.id === 'interact');
       expect(attack?.corner).toBe(true);
       if (!attack) return;
       // The corner slot's edge is 24 pt inside the safe area's bottom and side (#296 round 3).

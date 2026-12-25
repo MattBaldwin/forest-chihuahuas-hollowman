@@ -170,7 +170,9 @@ export function createGameScene({
   let marker: TargetMarker | null = null;
   const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   const playerRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
-  const playerBounds = { x: 0, y: 0, z: 0, radius: 0.35, height: 1.75 };
+  // The body as drawn: shoulders about 0.25 m either side (#296 round 4: 0.35 kept the tag out of
+  // the clear spot right above a pile beside the player).
+  const playerBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
   const coarse =
     typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : { matches: false };
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
@@ -185,49 +187,66 @@ export function createGameScene({
       playerBounds.z = local.z;
       player = projectBounds(playerBounds, camera.camera, width, height, playerRect);
     }
-    const spot = placeTag(
-      rect,
-      {
-        width,
-        height,
-        crosshairY: ((1 - camera.crosshairNdcY) / 2) * height,
-        portrait: height > width && coarse.matches,
-        touch: inputModeStore.getState().mode === 'TOUCH',
-        keepClear: touchButtonBoxes(),
-        player,
-      },
-      tagSize(),
-      tagKind,
-    );
+    const layout = {
+      width,
+      height,
+      crosshairY: ((1 - camera.crosshairNdcY) / 2) * height,
+      portrait: height > width && coarse.matches,
+      touch: inputModeStore.getState().mode === 'TOUCH',
+      keepClear: touchButtonBoxes(),
+      player,
+    };
+    const spot = placeTag(rect, layout, tagSize(), tagKind);
     tagKind = spot?.kind ?? null;
     setTagSpot(spot);
-    marker?.update(spot && bounds ? bounds : null);
-    if (DEBUG_HANDLES) promptTargetOnScreen = rect ? { ...rect } : null;
+    // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
+    // names it), while the object is on screen.
+    marker?.update(rect && bounds ? bounds : null);
+    if (DEBUG_HANDLES) {
+      promptTargetOnScreen = rect ? { ...rect } : null;
+      tagInput = { rect: rect && { ...rect }, layout, size: tagSize(), spot };
+    }
   };
   /**
    * The touch buttons' boxes, for the prompt to keep clear of (#296). They move only with the
-   * viewport and the touch settings, so they are read at most once a second (and on a resize),
-   * not every frame.
+   * viewport, the touch settings and the weapon in hand, so they are read at most once a second
+   * (and on a resize or a swap), not every frame.
    */
   let buttonBoxes: ScreenRect[] = [];
   let buttonBoxesAt = -Infinity;
   let buttonBoxesSize = '';
   const touchButtonBoxes = (): readonly ScreenRect[] => {
     const now = performance.now();
-    const size = `${window.innerWidth}x${window.innerHeight}`;
+    // Armed and unarmed have their own places (#296 round 4), and buttons show and hide with the
+    // fight, so the key holds which layout is up and how many buttons show.
+    const hand = touchSettingsStore.getState().leftHanded ? 'L' : 'R';
+    const corner =
+      document.querySelector<HTMLElement>('[data-touch-button="attack"]')?.dataset.primary ?? '';
+    const shown = document.querySelectorAll('[data-touch-button][data-visible="true"]').length;
+    const size = `${window.innerWidth}x${window.innerHeight}:${hand}:${corner}:${shown}`;
     if (now - buttonBoxesAt < 1000 && size === buttonBoxesSize) return buttonBoxes;
     buttonBoxesAt = now;
     buttonBoxesSize = size;
-    buttonBoxes = Array.from(document.querySelectorAll('[data-touch-button]'), (el) => {
-      const r = el.getBoundingClientRect();
-      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-    });
+    // The buttons on screen, and any hidden one whose spot still takes a press (block).
+    buttonBoxes = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        '[data-touch-button][data-visible="true"], [data-touch-button][data-press-hidden="true"]',
+      ),
+      (el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      },
+    );
     return buttonBoxes;
   };
   // End-to-end tests check the prompt against where its target is drawn (#296).
   let promptTargetOnScreen: ScreenRect | null = null;
+  let tagInput: unknown = null;
   if (DEBUG_HANDLES && typeof window !== 'undefined')
-    Object.assign(window, { __FCH_PROMPT_TARGET__: () => promptTargetOnScreen });
+    Object.assign(window, {
+      __FCH_PROMPT_TARGET__: () => promptTargetOnScreen,
+      __FCH_TAG_INPUT__: () => tagInput,
+    });
 
   /** Ping markers and aiming (#87). */
   let pings: ScenePings | null = null;

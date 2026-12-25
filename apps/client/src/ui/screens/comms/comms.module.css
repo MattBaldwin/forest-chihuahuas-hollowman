@@ -9,11 +9,14 @@
 .hud {
   position: absolute;
   /* Touch controls (#219) move the dock clear of their buttons; 0 without them. */
-  right: calc(max(var(--space-4), env(safe-area-inset-right)) + var(--touch-comms-right, 0px));
+  right: calc(
+    max(var(--space-4), calc(env(safe-area-inset-right) + var(--hud-safe-gap))) +
+      var(--touch-comms-right, 0px)
+  );
   /* Lifted above an on-screen keyboard that doesn't resize the layout (iOS, #238). */
   bottom: calc(
-    max(var(--space-4), env(safe-area-inset-bottom)) + var(--touch-comms-bottom, 0px) +
-      var(--keyboard-inset, 0px)
+    max(var(--space-4), calc(env(safe-area-inset-bottom) + var(--hud-safe-gap))) +
+      var(--touch-comms-bottom, 0px) + var(--keyboard-inset, 0px)
   );
   width: min(380px, calc(100vw - 2 * var(--space-4) - var(--touch-comms-right, 0px)));
   display: flex;
@@ -57,8 +60,8 @@
   /* On a short phone held sideways the dock reaches the idle stick (#296): the lines stop
      short of it (`--touch-stick-reach`, 0 when the stick is elsewhere). */
   max-width: calc(
-    100vw - max(var(--space-4), env(safe-area-inset-right)) - var(--touch-comms-right, 0px) -
-      env(safe-area-inset-left) - var(--touch-stick-reach, 0px)
+    100vw - max(var(--space-4), calc(env(safe-area-inset-right) + var(--hud-safe-gap))) -
+      var(--touch-comms-right, 0px) - env(safe-area-inset-left) - var(--touch-stick-reach, 0px)
   );
 }
 
@@ -411,7 +414,7 @@
 .placingBar {
   position: absolute;
   left: 50%;
-  top: max(var(--space-4), env(safe-area-inset-top));
+  top: max(var(--space-4), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -492,7 +495,7 @@
 @media (orientation: landscape) and (max-height: 430px) {
   .hud[data-feed='dock'] .hudLog {
     position: fixed;
-    top: max(var(--space-3), env(safe-area-inset-top));
+    top: max(var(--space-3), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
     left: 50%;
     translate: -50% 0;
     width: max-content;
@@ -517,17 +520,18 @@
 
 /*
  * With touch controls (#296 round 3): one compact feed at the top left, under the game code (and
- * the XP bar while it shows), at most two single lines on the HUD's panel, fading out. Its chat
+ * the XP bar while it shows), at most two messages of up to two lines each on the HUD's panel,
+ * fading out. Its chat
  * and ping buttons are round, in the top-right row with the pack and the menu, so nothing sits
  * over the play area or a teammate's feet. Opening the chat still shows the full log over the
  * input at the bottom right.
  */
 .hud[data-feed='top'][data-open='false'] {
   top: calc(
-    max(var(--space-5), env(safe-area-inset-top)) + var(--hud-left-top, 0px) +
-      var(--hud-xp-height, 0px)
+    max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap))) +
+      var(--hud-left-top, 0px) + var(--hud-xp-height, 0px)
   );
-  left: max(var(--space-5), env(safe-area-inset-left));
+  left: max(var(--space-5), calc(env(safe-area-inset-left) + var(--hud-safe-gap)));
   right: auto;
   bottom: auto;
   /* Sideways it stops well left of the aim dot and the player in the middle. */
@@ -547,9 +551,16 @@
   max-width: 100%;
   box-sizing: border-box;
   padding: 3px var(--hud-panel-pad-x);
+  /* #296 round 4: a line wraps to two lines rather than cut off, then fades out at the end of
+     its time on the HUD (12 s, `HUD_LINE_MS`) instead of vanishing. */
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  animation: feed-fade 12s linear forwards;
   background: var(--hud-panel-bg);
   border: 1px solid var(--hud-panel-border);
   border-radius: var(--hud-panel-radius);
@@ -563,15 +574,46 @@
   }
 }
 
-/* Sideways the XP bar is at the top centre, so the feed stays put under the code. */
+/*
+ * Sideways the XP bar is at the top centre, so the feed stays put under the code. It stops 8 px
+ * above the buttons beside the stick (`--touch-left-top`, #296 round 4): the newest lines stay
+ * and an older one that does not fit is left out whole (`ChatLog`), never drawn over Crouch.
+ */
 @media (orientation: landscape) {
   .hud[data-feed='top'][data-open='false'] {
-    top: calc(max(var(--space-5), env(safe-area-inset-top)) + var(--hud-left-top, 0px));
+    --feed-top: calc(
+      max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap))) +
+        var(--hud-left-top, 0px)
+    );
+
+    top: var(--feed-top);
+  }
+
+  .hud[data-feed='top'][data-open='false'] .hudLog {
+    max-height: calc(var(--touch-left-top, 100vh) - 8px - var(--feed-top));
+    overflow: hidden;
   }
 }
 
 .hud[data-feed='top'] .hudLog .text {
-  white-space: nowrap;
+  white-space: normal;
+}
+
+@keyframes feed-fade {
+  0%,
+  85% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud[data-feed='top'] .hudLog .line {
+    animation: none;
+  }
 }
 
 .dockRound {

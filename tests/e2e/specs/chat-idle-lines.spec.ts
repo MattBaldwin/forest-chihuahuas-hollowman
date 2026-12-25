@@ -135,7 +135,8 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
     for (const l of lines) {
       expect(Math.abs(l.x - code.x), 'the feed lines up with the code').toBeLessThanOrEqual(1);
       expect(l.y, 'the feed sits under the code').toBeGreaterThanOrEqual(code.y + code.height);
-      expect(l.height, 'one row each').toBeLessThan(34);
+      // #296 round 4: a message wraps to two lines at most (never cut off with an ellipsis).
+      expect(l.height, 'two rows at most').toBeLessThan(52);
     }
     // Its buttons are round and in the top-right row with the pack.
     expect(Math.abs(chatButton.width - chatButton.height)).toBeLessThanOrEqual(1);

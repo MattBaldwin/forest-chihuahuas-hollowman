@@ -104,7 +104,12 @@ export function InteractPromptView({
     return (
       <>
         <svg className={styles.shape} aria-hidden="true" data-testid="interact-tag-shape">
-          <path d={tagPath(spot)} data-pointer={spot.pointer} />
+          <path
+            d={tagPath(spot)}
+            data-pointer={spot.pointer}
+            data-kind={spot.kind}
+            data-blocked={prompt?.missingTool ? 'true' : 'false'}
+          />
         </svg>
         <MeasuredTag style={{ left: spot.left, top: spot.top }} kind={spot.kind}>
           {noticeEl}
@@ -113,11 +118,22 @@ export function InteractPromptView({
       </>
     );
   }
-  // No target drawn on screen: with touch, Use says it all; with a keyboard, the usual spot.
+  // No tag on the object: with touch, Use says it all (and names it, #296 round 4); with a
+  // keyboard, the usual spot. On touch the tag is still laid out, unseen, so the scene always
+  // places it at its real size (an unmeasured tag guessed wide and found no room).
   return (
     <div className={styles.anchor}>
       {noticeEl}
       {!touch && tag && <MeasuredTag kind="DEFAULT">{tag}</MeasuredTag>}
+      {touch && prompt && !channel && (
+        <div className={styles.unseen} aria-hidden="true">
+          <MeasuredTag kind="UNSEEN">
+            <button type="button" className={styles.prompt} data-touch="true" tabIndex={-1}>
+              <span className={styles.label}>{prompt.name}</span>
+            </button>
+          </MeasuredTag>
+        </div>
+      )}
     </div>
   );
 }

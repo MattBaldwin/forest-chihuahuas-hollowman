@@ -11,9 +11,10 @@
   margin: -3px 0 0 -3px;
   border-radius: 50%;
   background: var(--color-moon);
+  /* A dark outer ring (#296 round 4), so the dot reads over a pale sky as well as the dark. */
   box-shadow:
-    0 0 0 1px rgb(0 0 0 / 60%),
-    0 0 6px rgb(201 216 230 / 50%);
+    0 0 0 2px rgb(9 12 16 / 78%),
+    0 0 6px rgb(201 216 230 / 40%);
   opacity: 0;
   transform: scale(0.5);
   transition:
@@ -34,6 +35,61 @@
 .reticle[data-aiming='true'] {
   opacity: 0.9;
   transform: scale(1);
+}
+
+/*
+ * #296 round 4. Armed, the dot opens into a ring with a pin in it (a different shape, so a weapon
+ * in hand shows at the aim). It reacts to what it is on: amber over something in reach to use,
+ * flame over a foe a swing would hit, and a little larger either way.
+ */
+.reticle[data-armed='true'] {
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  background: transparent;
+  border: 2px solid var(--color-moon);
+  box-sizing: border-box;
+  box-shadow:
+    0 0 0 1.5px rgb(9 12 16 / 78%),
+    inset 0 0 0 1.5px rgb(9 12 16 / 78%);
+}
+
+.reticle[data-armed='true']::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 2px;
+  margin: -1px 0 0 -1px;
+  border-radius: 50%;
+  background: currentcolor;
+  color: var(--color-moon);
+}
+
+.reticle[data-touch='true'][data-target='use'] {
+  background: rgb(255 196 92);
+  opacity: 1;
+  transform: scale(1.3);
+}
+
+.reticle[data-armed='true'][data-target='use'] {
+  background: transparent;
+  border-color: rgb(255 196 92);
+}
+
+.reticle[data-target='foe'] {
+  border-color: var(--color-flame);
+  opacity: 1;
+  transform: scale(1.3);
+}
+
+.reticle[data-armed='false'][data-target='foe'] {
+  background: var(--color-flame);
+}
+
+.reticle[data-target='foe']::after {
+  color: var(--color-flame);
 }
 
 .hint {
@@ -73,8 +129,8 @@
 .code {
   position: absolute;
   /* Clear of a phone's status bar, notch and rounded corners (#219). */
-  top: max(var(--space-5), env(safe-area-inset-top));
-  left: max(var(--space-5), env(safe-area-inset-left));
+  top: max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
+  left: max(var(--space-5), calc(env(safe-area-inset-left) + var(--hud-safe-gap)));
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -169,10 +225,30 @@
 }
 
 /* Phase, time and the pack and menu buttons: top right, clear of the notch (#219). */
+/* The in-game menu (#296 round 4): the game code and players, back to the game, or leave. */
+.menuSheet {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+  min-width: 200px;
+  margin-top: var(--space-2);
+  margin-left: auto;
+  text-align: left;
+}
+
+.menuCode {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--hud-panel-border);
+}
+
 .topRight {
   position: absolute;
-  top: max(var(--space-5), env(safe-area-inset-top));
-  right: max(var(--space-5), env(safe-area-inset-right));
+  top: max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
+  right: max(var(--space-5), calc(env(safe-area-inset-right) + var(--hud-safe-gap)));
   text-align: right;
 }
 
@@ -190,18 +266,34 @@
 }
 
 /*
- * The clock's panel keeps one height whatever the phase says, so the row under it (pack, menu,
- * chat, ping) never moves between day and night (#296 round 3).
+ * The clock always reads on two lines, "Night 3" over "2:41 until dawn" (art direction → HUD).
+ * Its slot keeps one height whatever the phase says, so the row under it (pack, menu, chat,
+ * ping) never moves between day and night (#296 round 3). In the moment before the authority's
+ * clock arrives only the phase is known: the card shrinks to that one line inside its slot
+ * (#296 round 4), and the row stays put.
  */
+.clockSlot {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+}
+
+.topRight[data-touch='true'] .clockSlot {
+  height: var(--hud-clock-block);
+}
+
 .topRight[data-touch='true'] .clock {
   box-sizing: border-box;
   display: inline-flex;
   flex-direction: column;
   align-items: flex-end;
-  /* A phase with no countdown ("Night") sits in the middle, not over an empty strip. */
   justify-content: center;
   height: var(--hud-clock-block);
   white-space: nowrap;
+}
+
+.topRight[data-touch='true'] .clock[data-known='false'] {
+  height: auto;
 }
 
 .topRight[data-touch='true'] .buttons :global(.btn) {

@@ -109,7 +109,15 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
  * or beside the idle stick on the movement thumb's side.
  */
 export type ButtonPlacement =
-  | { id: TouchButtonId; anchor: true; stick?: false; right: number; bottom: number; size: number }
+  | {
+      id: TouchButtonId;
+      anchor: true;
+      stick?: false;
+      right: number;
+      bottom: number;
+      size: number;
+      secondary?: boolean;
+    }
   | {
       id: TouchButtonId;
       anchor?: false;
@@ -119,6 +127,8 @@ export type ButtonPlacement =
       /** Distance from the anchor's centre, px. */
       radius: number;
       size: number;
+      /** Drawn quieter: a thin rim and smaller glyph (#296 round 4); its touch area is `size`. */
+      secondary?: boolean;
     }
   | {
       id: TouchButtonId;
@@ -130,6 +140,7 @@ export type ButtonPlacement =
        */
       stick: true;
       size: number;
+      secondary?: boolean;
     };
 
 /** Kept between a stick-side button and both the stick's ring and the safe edge, px. */
@@ -157,6 +168,11 @@ export interface OrientationLayout {
   /** Stick travel to full speed at stick scale 1, px. */
   stickRadius: number;
   buttons: readonly ButtonPlacement[];
+  /**
+   * With a weapon in hand, every button's place (#296 round 4), instead of `buttons` with Use and
+   * Attack traded. Unarmed, `buttons` stands as approved (layout A).
+   */
+  armed?: readonly ButtonPlacement[];
   /**
    * Where the chat and ping dock (#87) moves to stay clear of the buttons: px added to its
    * bottom and right offsets (CSS custom properties `--touch-comms-bottom` and
@@ -194,6 +210,20 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
       { id: 'block', angle: 106.3, radius: 196, size: 52 },
       { id: 'flashlight', angle: 89, radius: 221, size: 52 },
     ],
+    // #296 round 4, armed: one arc round ATTACK going up from its left, DODGE (58 pt, next to
+    // it), GATHER, then JUMP, every gap 8 pt or more and DODGE 12 pt or more from GATHER; solved for
+    // the least thumb travel inside the right 162 pt (a stick started anywhere in its zone keeps
+    // 8 pt off). Block (near a foe) and the light sit on a quieter outer tier, CROUCH by the stick
+    // as sideways. The top of the cluster comes down about 60 pt, where things in reach are drawn.
+    armed: [
+      { id: 'attack', anchor: true, right: 62, bottom: 84, size: 84 },
+      { id: 'dodge', angle: 152, radius: 80, size: 58 },
+      { id: 'interact', angle: 110, radius: 102, size: 50 },
+      { id: 'jump', angle: 74, radius: 84, size: 52 },
+      { id: 'block', angle: 112.9, radius: 175, size: 52, secondary: true },
+      { id: 'flashlight', angle: 92, radius: 158, size: 52, secondary: true },
+      { id: 'crouch', stick: true, size: 52, secondary: true },
+    ],
     comms: { bottom: 356, right: 0 },
   },
   // The primary layout (owner decision on #219: landscape-first).
@@ -220,6 +250,17 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
       { id: 'block', angle: 164.7, radius: 110, size: 46 },
       { id: 'flashlight', angle: 193.2, radius: 110, size: 46 },
       { id: 'crouch', stick: true, size: 52 },
+    ],
+    // #296 round 4, armed: the same arc as upright (DODGE, GATHER, JUMP round ATTACK), block and
+    // the light quieter outside it, CROUCH still by the stick.
+    armed: [
+      { id: 'attack', anchor: true, right: 66, bottom: 66, size: 84 },
+      { id: 'dodge', angle: 180, radius: 80, size: 58 },
+      { id: 'interact', angle: 112, radius: 90, size: 50 },
+      { id: 'jump', angle: 72, radius: 84, size: 52 },
+      { id: 'block', angle: 172.5, radius: 145.2, size: 52, secondary: true },
+      { id: 'flashlight', angle: 143.2, radius: 123.6, size: 52, secondary: true },
+      { id: 'crouch', stick: true, size: 52, secondary: true },
     ],
     comms: { bottom: 0, right: 208 },
   },
@@ -248,6 +289,8 @@ export interface PlacedButton {
   corner: boolean;
   /** Beside the stick: a drag that starts on it becomes movement. */
   stickSide: boolean;
+  /** Drawn quieter (`ButtonPlacement.secondary`). */
+  secondary: boolean;
 }
 
 export function orientationOf(width: number, height: number): Orientation {
@@ -287,29 +330,52 @@ export function stickSideSpot(
 }
 
 /** Resolve every button's centre for this viewport. `mirror` puts the arc on the left. */
+/** Buttons whose centre or size differs between the armed and unarmed places (they lock on a swap). */
+export function movedOnSwap(layout: OrientationLayout, vp: Viewport, mirror: boolean): string[] {
+  const a = placeButtons(layout, vp, mirror, { swapped: false });
+  const u = placeButtons(layout, vp, mirror, { swapped: true });
+  return a
+    .filter((b) => {
+      const o = u.find((x) => x.def.id === b.def.id);
+      return !o || Math.hypot(o.x - b.x, o.y - b.y) > 0.5 || o.size !== b.size;
+    })
+    .map((b) => b.def.id);
+}
+
 export function placeButtons(
   layout: OrientationLayout,
   vp: Viewport,
   mirror: boolean,
   opts: PlaceOptions = {},
 ): PlacedButton[] {
-  const anchor = layout.buttons.find((b) => b.anchor);
-  if (!anchor || !anchor.anchor) return [];
   const swapped = opts.swapped ?? false;
+  // Armed with its own places: those, as they are. Otherwise layout A, Use and Attack traded.
+  const own = !swapped && layout.armed ? layout.armed : null;
+  const places = own ?? layout.buttons;
+  const anchor = places.find((b) => b.anchor);
+  if (!anchor || !anchor.anchor) return [];
   // In "right-handed" coordinates: x measured leftward from the safe area's right edge.
   const ax = anchor.right;
   const ay = anchor.bottom;
   const out: PlacedButton[] = [];
   for (const def of TOUCH_BUTTONS) {
-    const slot = slotOf(def.id, swapped);
-    const p = layout.buttons.find((b) => b.id === slot);
+    const slot = own ? def.id : slotOf(def.id, swapped);
+    const p = places.find((b) => b.id === slot);
     if (!p) continue;
     if (p.stick) {
       // Beside the stick: the left side, or the right when mirrored.
       const spot = stickSideSpot(layout, p.size, opts.stickScale ?? 1);
       const x = mirror ? vp.width - vp.safe.right - spot.fromSide : vp.safe.left + spot.fromSide;
       const y = vp.height - vp.safe.bottom - spot.fromBottom;
-      out.push({ def, x, y, size: p.size, corner: false, stickSide: true });
+      out.push({
+        def,
+        x,
+        y,
+        size: p.size,
+        corner: false,
+        stickSide: true,
+        secondary: !!p.secondary,
+      });
       continue;
     }
     let fromRight: number;
@@ -326,7 +392,15 @@ export function placeButtons(
     }
     const x = mirror ? vp.safe.left + fromRight : vp.width - vp.safe.right - fromRight;
     const y = vp.height - vp.safe.bottom - fromBottom;
-    out.push({ def, x, y, size: p.size, corner: p.anchor === true, stickSide: false });
+    out.push({
+      def,
+      x,
+      y,
+      size: p.size,
+      corner: p.anchor === true,
+      stickSide: false,
+      secondary: !!p.secondary,
+    });
   }
   return out;
 }
@@ -356,9 +430,12 @@ export class SlotSwap {
     return true;
   }
 
-  /** Whether a press on button `id` counts now. */
-  accepts(id: string, now: number): boolean {
-    return !((id === 'attack' || id === 'interact') && now < this.lockedUntil);
+  /**
+   * Whether a press on button `id` counts now. `moved` lists the buttons a swap moves: Use and
+   * Attack, and with an armed layout of its own (#296 round 4) every button that changes place.
+   */
+  accepts(id: string, now: number, moved: readonly string[] = ['attack', 'interact']): boolean {
+    return !(moved.includes(id) && now < this.lockedUntil);
   }
 }
 

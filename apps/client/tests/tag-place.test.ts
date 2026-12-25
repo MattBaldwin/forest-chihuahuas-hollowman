@@ -7,6 +7,7 @@ import {
   AIM_CLEAR,
   placeTag,
   TAG_GAPS,
+  TAIL_MAX,
   tagObstacles,
   tagPath,
   type TagLayout,
@@ -51,7 +52,7 @@ describe('the tag sits on its object', () => {
     expect(s.pointer).toBe('TAIL');
   });
 
-  it('never covers the crosshair: it slides aside, with a pointer leading back', () => {
+  it('never covers the crosshair: it slides aside, its tail still on the object', () => {
     // A pile right under the crosshair (sideways, the review's 1266,585 at 2x).
     const target = { left: 380, top: 200, right: 460, bottom: 260 };
     const s = placeTag(target, side, SIZE)!;
@@ -63,18 +64,77 @@ describe('the tag sits on its object', () => {
     };
     expect(overlaps(box(s), aim)).toBe(false);
     expect(['SHIFTED', 'BESIDE_RIGHT', 'BESIDE_LEFT', 'BELOW']).toContain(s.kind);
-    // Still at the same height above it when only slid.
-    if (s.kind === 'SHIFTED') expect(target.top - (s.top + s.height)).toBe(TAG_GAPS[0]);
+    // Still at the same height above it when only slid, the object's middle still under it.
+    if (s.kind === 'SHIFTED') {
+      expect(target.top - (s.top + s.height)).toBe(TAG_GAPS[0]);
+      expect(420).toBeGreaterThanOrEqual(s.left + 12);
+      expect(420).toBeLessThanOrEqual(s.left + s.width - 12);
+    }
+    expect(s.pointer).toBe('TAIL');
   });
 
   it('upright, keeps off the player and the path ahead (#273)', () => {
-    // A pile on the path just ahead of the player.
-    const target = { left: 160, top: 400, right: 230, bottom: 445 };
+    // A pile beside the path just ahead of the player: the tag slides out of the lane, its height
+    // above the object kept.
+    const target = { left: 230, top: 400, right: 330, bottom: 445 };
     const s = placeTag(target, up, SIZE)!;
     for (const o of tagObstacles(target, up)) expect(overlaps(box(s), o)).toBe(false);
-    // Its height above the object is kept when it only slides out of the lane.
-    expect(s.kind).toBe('SHIFTED');
-    expect(s.pointer).toBe('LEADER');
+    expect(['ABOVE', 'SHIFTED']).toContain(s.kind);
+    expect(target.top - (s.top + s.height)).toBeGreaterThanOrEqual(12);
+  });
+
+  it('#296 round 4: with no clear spot close to the object, no tag (never one across the player)', () => {
+    // A pile in the lane right ahead of the player: above is the path, below is the player.
+    const target = { left: 160, top: 400, right: 230, bottom: 445 };
+    expect(placeTag(target, up, SIZE)).toBeNull();
+  });
+
+  it('#296 round 4 review frame: upright with real insets, armed, the pile right of the player', () => {
+    // r3-up-safe.jpg (2x): the player, the pile, LIGHT and GATHER as drawn there, in points.
+    const layout: TagLayout = {
+      ...up,
+      crosshairY: 363,
+      player: { left: 128, top: 457, right: 188, bottom: 645 },
+      keepClear: [
+        { left: 306, top: 480, right: 357, bottom: 530 },
+        { left: 243, top: 575, right: 303, bottom: 635 },
+      ],
+    };
+    const target = { left: 190, top: 515, right: 310, bottom: 587 };
+    const s = placeTag(target, layout, { width: 92, height: 28 })!;
+    // The free spot the reviewer saw right above the pile (415-598, 940-997 at 2x).
+    expect(s.kind).toBe('ABOVE');
+    expect(s.left).toBeGreaterThanOrEqual(192);
+    expect(s.top + s.height).toBeLessThanOrEqual(target.top - 12);
+  });
+
+  it('never draws a pointer longer than the small tail, whatever the spot', () => {
+    const targets = [
+      { left: 560, top: 250, right: 660, bottom: 320 },
+      { left: 380, top: 200, right: 460, bottom: 260 },
+      { left: 700, top: 300, right: 780, bottom: 350 },
+      { left: 10, top: 30, right: 120, bottom: 90 },
+    ];
+    for (const t of targets) {
+      const s = placeTag(t, side, SIZE);
+      if (!s) continue;
+      expect(s.pointer).toBe('TAIL');
+      const nums = tagPath(s)
+        .match(/-?\d+(\.\d+)?/g)!
+        .map(Number);
+      for (let i = 0; i < nums.length; i += 2) {
+        const x = nums[i]!;
+        const y = nums[i + 1]!;
+        const out = Math.max(
+          s.left - x,
+          x - (s.left + s.width),
+          s.top - y,
+          y - (s.top + s.height),
+          0,
+        );
+        expect(out).toBeLessThanOrEqual(TAIL_MAX);
+      }
+    }
   });
 
   it('keeps clear of the touch buttons', () => {
@@ -108,14 +168,10 @@ describe('the tag sits on its object', () => {
     const d = tagPath(s);
     expect(d.match(/M/g)).toHaveLength(1);
     expect(d.trim().endsWith('Z')).toBe(true);
-    const lead = tagPath({
-      ...s,
-      aimX: s.left + s.width + 60,
-      aimY: s.top + 10,
-      pointer: 'LEADER',
-    });
-    expect(lead.match(/M/g)).toHaveLength(1);
-    expect(lead).toContain(`${s.left + s.width + 60} `);
+    // Beside the object, the tail leaves from that side and stops short of it.
+    const beside = tagPath({ ...s, aimX: s.left + s.width + 60, aimY: s.top + 10 });
+    expect(beside.match(/M/g)).toHaveLength(1);
+    expect(beside).toContain(`${s.left + s.width + TAIL_MAX - 2} `);
   });
 });
 

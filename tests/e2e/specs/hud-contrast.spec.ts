@@ -289,11 +289,20 @@ for (const [name, viewport, touch] of [
 
       let worst = Infinity;
       let worstAny = Infinity;
-      for (const [bgName, bg] of Object.entries(BACKGROUNDS)) {
+      for (const [i, [bgName, bg]] of Object.entries(BACKGROUNDS).entries()) {
         await page.evaluate(
           (c) => document.documentElement.style.setProperty('--contrast-bg', c),
           bg,
         );
+        // On touch the code shows for 10 s after it appears, then lives in the menu (#296 round
+        // 4): a fresh code of the same width each backdrop brings it back for the captures.
+        await page.evaluate(
+          (code) => {
+            (window as unknown as GameHandles).__FCH__.game.setState({ gameCode: code });
+          },
+          `HKM23${i + 4}`,
+        );
+        await expect(page.getByTestId('game-code')).toBeVisible();
         const shots: Record<string, Record<Mode, Pixels>> = {};
         for (const [key, box] of Object.entries(boxes))
           shots[key] = await captureAll(page, key, box);

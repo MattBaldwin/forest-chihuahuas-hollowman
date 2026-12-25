@@ -2,8 +2,13 @@
  * Where the interact name tag goes (#296 review round 3). The tag names the object, so it is tied
  * to it: 12 to 20 pt above its drawn outline, with a small tail pointing down at it. When that
  * spot is taken (the crosshair, the player, the path ahead upright, a touch button, the top of
- * the HUD) the tag moves the least it can: sideways at the same height, then beside the object,
- * then below it, and a thin pointer leads from the tag to the object.
+ * the HUD) the tag moves the least it can: sideways at the same height while the object's middle
+ * stays under it, then right beside the object, then right below it.
+ *
+ * #296 round 4: the pointer is never longer than that small tail, so no line ever runs across
+ * the player or the screen. When no spot close to the object is clear, there is no tag
+ * (`placeTag` returns null): the ring stays on the object and, on a touch screen, its name goes
+ * with the Use button.
  *
  * #273 moved the upright prompt into the sky because below the horizon lies the path ahead, where
  * the beam lands and threats appear, then the player. The tag keeps that: upright on a touch
@@ -32,8 +37,8 @@ export interface TagSpot {
   /** Where the pointer ends: on the object's outline. */
   aimX: number;
   aimY: number;
-  /** A short tail under the tag (right above the object), or a thin leader to it. */
-  pointer: 'TAIL' | 'LEADER';
+  /** Always a short tail (#296 round 4: never a long leader), from the side facing the object. */
+  pointer: 'TAIL';
 }
 
 /** The gap kept between the tag and the object's drawn top, px: 12 to 20, 14 if it fits. */
@@ -48,8 +53,10 @@ const BODY_GAP = 4;
 export const LANE_MARGIN = 24;
 /** Kept inside the screen's sides, px. */
 const EDGE = 8;
-/** Beside or below the object, the gap to it, px. */
-const SIDE_GAP = 12;
+/** Beside or below the object, the gap to it, px: the tail spans it, short as above. */
+const SIDE_GAP = 8;
+/** The longest the pointer may be, px (the small tail; #296 round 4). */
+export const TAIL_MAX = 8;
 /** Furthest the tag slides sideways before it tries beside the object, px. */
 const MAX_SHIFT = 240;
 const SHIFT_STEP = 4;
@@ -58,12 +65,6 @@ type Box = { left: number; top: number; right: number; bottom: number };
 
 const overlaps = (a: Box, b: Box): boolean =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-
-const area = (a: Box, b: Box): number => {
-  const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
-  const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
-  return w > 0 && h > 0 ? w * h : 0;
-};
 
 const grow = (r: Box, by: number): Box => ({
   left: r.left - by,
@@ -143,9 +144,6 @@ export function placeTag(
     } else if (kind === 'BELOW') {
       aimY = target.bottom;
     }
-    // Right above the object with its middle under the tag: a short tail. Otherwise a leader.
-    const tail =
-      (kind === 'ABOVE' || kind === 'SHIFTED') && tcx >= b.left + 12 && tcx <= b.right - 12;
     return {
       kind,
       left: b.left,
@@ -154,7 +152,7 @@ export function placeTag(
       height: h,
       aimX,
       aimY,
-      pointer: tail ? 'TAIL' : 'LEADER',
+      pointer: 'TAIL',
     };
   };
 
@@ -173,7 +171,10 @@ export function placeTag(
         const cx = l.crosshairX ?? l.width / 2;
         // Smallest slide first; at a tie, away from the crosshair.
         const away = tcx >= cx ? 1 : -1;
-        for (let d = SHIFT_STEP; d <= MAX_SHIFT; d += SHIFT_STEP) {
+        // Only while the object's middle stays under the tag (12 px in from its ends), so the
+        // tail still drops straight onto it.
+        const maxShift = Math.min(MAX_SHIFT, w / 2 - 12);
+        for (let d = SHIFT_STEP; d <= maxShift; d += SHIFT_STEP) {
           for (const dir of [away, -away]) {
             const left = tcx - w / 2 + dir * d;
             if (left !== clampX(left)) continue;
@@ -187,7 +188,8 @@ export function placeTag(
       case 'BESIDE_LEFT': {
         const left = kind === 'BESIDE_RIGHT' ? target.right + SIDE_GAP : target.left - SIDE_GAP - w;
         if (left !== clampX(left)) return null;
-        for (const t of [target.top, (target.top + target.bottom - h) / 2]) {
+        // Level with the object, so the tail goes straight across the gap.
+        for (const t of [(target.top + target.bottom - h) / 2, target.top]) {
           const b = box(left, t);
           if (clear(b)) return spot(kind, b);
         }
@@ -210,65 +212,59 @@ export function placeTag(
     const s = tryKind(kind);
     if (s) return s;
   }
-  // Nothing fully clear (a target filling the view): right above it, the least covered.
-  let best: TagSpot | null = null;
-  let least = Infinity;
-  for (const t of [target.top - TAG_GAPS[0] - h, target.bottom + SIDE_GAP, top]) {
-    const b = box(clampX(tcx - w / 2), Math.min(bottom - h, Math.max(top, t)));
-    const covered = obstacles.reduce((sum, o) => sum + area(b, o), 0);
-    if (covered < least) {
-      least = covered;
-      best = spot(t === target.top - TAG_GAPS[0] - h ? 'ABOVE' : 'BELOW', b);
-    }
-  }
-  return best;
+  // Nothing close to the object is clear: no tag (the ring and the Use button name it).
+  return null;
 }
 
 /**
  * The tag and its pointer as one closed outline (an SVG path in CSS px): a rounded box with a
- * spike from one side, short for a tail or long and thin for a leader (#296 round 3: one shape,
- * never a separate mark drawn over the box).
+ * short tail from the side facing the object (#296 round 3: one shape, never a separate mark
+ * drawn over the box; round 4: never longer than `TAIL_MAX`).
  */
 export function tagPath(s: TagSpot, radius = 6): string {
   const { left: x0, top: y0 } = s;
   const x1 = x0 + s.width;
   const y1 = y0 + s.height;
   const r = Math.min(radius, s.height / 2);
-  const tail = s.pointer === 'TAIL';
-  // Which side the spike leaves from, and where along it.
-  const half = tail ? 6 : 3;
+  // Which side the tail leaves from, and where along it.
+  const half = 6;
   let side: 'TOP' | 'RIGHT' | 'BOTTOM' | 'LEFT';
   if (s.aimY >= y1) side = 'BOTTOM';
   else if (s.aimY <= y0) side = 'TOP';
   else side = s.aimX >= x1 ? 'RIGHT' : 'LEFT';
   const along = (lo: number, hi: number, v: number) =>
     Math.min(hi - r - half, Math.max(lo + r + half, v));
-  let tipX = s.aimX;
-  let tipY = s.aimY;
-  if (tail) {
-    // A short tail stops short of the object, at most 6 px long.
-    tipY = Math.min(s.aimY - 2, y1 + 6);
-  }
+  // The tail stops short of the object and is never longer than `TAIL_MAX - 2`.
+  const reach = TAIL_MAX - 2;
+  let tipX = Math.min(x1 + reach, Math.max(x0 - reach, s.aimX));
+  let tipY = Math.min(y1 + reach, Math.max(y0 - reach, s.aimY));
+  if (side === 'BOTTOM') tipY = Math.min(s.aimY - 2, y1 + reach);
+  if (side === 'TOP') tipY = Math.max(s.aimY + 2, y0 - reach);
+  if (side === 'RIGHT') tipX = Math.min(s.aimX - 2, x1 + reach);
+  if (side === 'LEFT') tipX = Math.max(s.aimX + 2, x0 - reach);
   const f = (n: number) => Math.round(n * 10) / 10;
   const d: string[] = [`M${f(x0 + r)} ${f(y0)}`];
   if (side === 'TOP') {
     const p = along(x0, x1, s.aimX);
+    tipX = p;
     d.push(`L${f(p - half)} ${f(y0)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(p + half)} ${f(y0)}`);
   }
   d.push(`L${f(x1 - r)} ${f(y0)}`, `Q${f(x1)} ${f(y0)} ${f(x1)} ${f(y0 + r)}`);
   if (side === 'RIGHT') {
     const p = along(y0, y1, s.aimY);
+    tipY = p;
     d.push(`L${f(x1)} ${f(p - half)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(x1)} ${f(p + half)}`);
   }
   d.push(`L${f(x1)} ${f(y1 - r)}`, `Q${f(x1)} ${f(y1)} ${f(x1 - r)} ${f(y1)}`);
   if (side === 'BOTTOM') {
     const p = along(x0, x1, s.aimX);
-    if (tail) tipX = p;
+    tipX = p;
     d.push(`L${f(p + half)} ${f(y1)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(p - half)} ${f(y1)}`);
   }
   d.push(`L${f(x0 + r)} ${f(y1)}`, `Q${f(x0)} ${f(y1)} ${f(x0)} ${f(y1 - r)}`);
   if (side === 'LEFT') {
     const p = along(y0, y1, s.aimY);
+    tipY = p;
     d.push(`L${f(x0)} ${f(p + half)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(x0)} ${f(p - half)}`);
   }
   d.push(`L${f(x0)} ${f(y0 + r)}`, `Q${f(x0)} ${f(y0)} ${f(x0 + r)} ${f(y0)}`, 'Z');

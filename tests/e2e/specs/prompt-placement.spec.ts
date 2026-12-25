@@ -27,18 +27,26 @@ type PromptWindow = { __FCH_PROMPT_TARGET__: () => Rect | null };
 /** The prompt's box against the target's drawn bounds (with a few px of tolerance). */
 async function expectPromptClear(page: Page, what: string): Promise<void> {
   const prompt = page.getByTestId('interact-prompt');
-  await expect(prompt).toBeVisible();
+  const named = page.getByTestId('touch-use-name');
+  await expect(prompt.or(named).first()).toBeVisible();
   // Let the placement settle a frame or two after the target changes.
   await page.waitForTimeout(300);
   const target = await page.evaluate(() =>
     (window as unknown as PromptWindow).__FCH_PROMPT_TARGET__(),
   );
+  expect(target, `${what} is drawn on screen`).not.toBeNull();
+  // #296 round 4: with no clear spot close to the object there is no tag at all (never one far
+  // off with a line across the screen); the Use button names it instead.
+  if (!(await prompt.isVisible())) {
+    note(`${what}: no tag, named on Use`);
+    await expect(named).toBeVisible();
+    return;
+  }
   const box = await prompt.boundingBox();
   const reticle = await page.getByTestId('reticle').boundingBox();
   const viewport = page.viewportSize()!;
   expect(box, 'the prompt has a box').not.toBeNull();
   note(`${what}: target ${JSON.stringify(target)}, prompt ${JSON.stringify(box)}`);
-  expect(target, `${what} is drawn on screen`).not.toBeNull();
   const t = target!;
   const p = { left: box!.x, top: box!.y, right: box!.x + box!.width, bottom: box!.y + box!.height };
   const apart = (a: Rect, b: Rect, slack: number) =>
@@ -47,17 +55,18 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
     a.bottom <= b.top + slack ||
     b.bottom <= a.top + slack;
   expect(apart(p, t, 2), `the prompt clears ${what}`).toBe(true);
-  // Tied to it (#296 round 3): 12 to 20 px above its drawn top with a short tail, or, moved aside
-  // to stay clear of the crosshair, the player or the controls, with a pointer leading to it.
-  const pointer = await page
-    .getByTestId('interact-tag-shape')
-    .locator('path')
-    .getAttribute('data-pointer');
-  if (pointer === 'TAIL') {
+  // Tied to it (#296 rounds 3 and 4): 12 to 20 px above its drawn top, or, moved aside to stay
+  // clear of the crosshair, the player or the controls, right beside or below it; always with
+  // the short tail, never a long pointer.
+  const path = page.getByTestId('interact-tag-shape').locator('path');
+  expect(await path.getAttribute('data-pointer')).toBe('TAIL');
+  const kind = await path.getAttribute('data-kind');
+  if (kind === 'ABOVE' || kind === 'SHIFTED') {
     expect(t.top - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeGreaterThanOrEqual(11);
     expect(t.top - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeLessThanOrEqual(21);
   } else {
-    expect(pointer, 'a tag moved aside leads to its object').toBe('LEADER');
+    const gap = Math.max(t.left - p.right, p.left - t.right, p.top - t.bottom, t.top - p.bottom);
+    expect(gap, `the tag sits right beside ${what}`).toBeLessThanOrEqual(10);
   }
   // Clear of the crosshair (its dot and a little room round it, either way).
   const cx = reticle!.x + reticle!.width / 2;

@@ -8,7 +8,12 @@ import type { ClientGameState } from '../../state/game-store';
 import { gameStore, onGameEvents, useGameState } from '../../state/game-store';
 import { useInteractionState } from '../../state/interaction-store';
 import { gameContent } from '../../content';
-import { hostileWithin, isHostile } from '../../input/touch/aim-assist';
+import {
+  DEFAULT_ASSIST,
+  hostileWithin,
+  isHostile,
+  meleeAssistYaw,
+} from '../../input/touch/aim-assist';
 import type { TouchContext } from '../../input/touch/touch-layout';
 
 /** A hostile within this many metres puts the touch HUD in a fight (block and dodge show). */
@@ -31,6 +36,18 @@ export function selectArmed(s: ClientGameState): boolean {
   const main = s.equipment?.MAIN_HAND;
   if (!main) return false;
   return gameContent().get(ItemType, main.itemId)?.category === 'WEAPON';
+}
+
+/**
+ * Whether a hostile stands where a swing would land now (#296 round 4: the aim dot reacts): in
+ * reach and inside the melee assist's cone from the way the local player faces.
+ */
+export function selectFoeInAim(s: ClientGameState): boolean {
+  const id = s.localEntityId;
+  const me = id === null ? undefined : s.entities[id]?.transform;
+  if (!me) return false;
+  const reach = s.stats?.REACH ?? DEFAULT_ASSIST.defaultReach;
+  return !Number.isNaN(meleeAssistYaw(me.x, me.z, me.yaw, s.entities, id, reach));
 }
 
 /** Whether `e` is a hostile within `AWARE_RANGE` of (x, z) running at it. */

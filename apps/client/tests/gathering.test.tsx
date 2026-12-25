@@ -317,9 +317,11 @@ describe('the prompt', () => {
     // The box and its pointer are one path.
     expect(html.match(/<path /g)).toHaveLength(1);
     expect(html).toContain('data-pointer="TAIL"');
-    // No target drawn on screen: on touch, Use alone says it.
+    // No tag on the object: on touch, Use alone says it; the tag is only laid out, unseen and
+    // out of reach, to be measured (#296 round 4).
     const off = renderToStaticMarkup(<InteractPromptView {...none} prompt={prompt} touch />);
-    expect(off).not.toContain('<button');
+    expect(off).not.toContain('data-testid="interact-prompt"');
+    expect(off).toMatch(/aria-hidden="true"[^>]*>.*tabindex="-1"/);
   });
 
   it('shows the channel’s progress with a way to stop, and the latest notice', () => {

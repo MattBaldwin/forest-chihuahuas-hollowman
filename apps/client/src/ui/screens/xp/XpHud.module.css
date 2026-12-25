@@ -5,8 +5,8 @@
  */
 .xp {
   position: absolute;
-  left: max(var(--space-5), env(safe-area-inset-left));
-  bottom: max(var(--space-5), env(safe-area-inset-bottom));
+  left: max(var(--space-5), calc(env(safe-area-inset-left) + var(--hud-safe-gap)));
+  bottom: max(var(--space-5), calc(env(safe-area-inset-bottom) + var(--hud-safe-gap)));
   width: min(280px, calc(100vw - 2 * var(--space-5)));
   box-sizing: border-box;
   pointer-events: none;
@@ -187,8 +187,8 @@
 /* Narrow screens (phones): a tighter inset. */
 @media (max-width: 520px) {
   .xp {
-    bottom: max(var(--space-4), env(safe-area-inset-bottom));
-    left: max(var(--space-4), env(safe-area-inset-left));
+    bottom: max(var(--space-4), calc(env(safe-area-inset-bottom) + var(--hud-safe-gap)));
+    left: max(var(--space-4), calc(env(safe-area-inset-left) + var(--hud-safe-gap)));
     width: min(220px, calc(100vw - 2 * var(--space-4)));
   }
 
@@ -205,7 +205,9 @@
  */
 @media (max-width: 520px) and (not (pointer: coarse)) {
   .xp {
-    bottom: calc(max(var(--space-4), env(safe-area-inset-bottom)) + 52px);
+    bottom: calc(
+      max(var(--space-4), calc(env(safe-area-inset-bottom) + var(--hud-safe-gap))) + 52px
+    );
   }
 }
 
@@ -216,46 +218,21 @@
  * and, in portrait, behind the player's legs. The award note drops below the bar instead.
  */
 .xp[data-touch='true'] {
-  top: calc(max(var(--space-5), env(safe-area-inset-top)) + var(--hud-left-top, 0px));
+  top: calc(
+    max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap))) +
+      var(--hud-left-top, 0px)
+  );
   bottom: auto;
-  left: max(var(--space-5), env(safe-area-inset-left));
+  left: max(var(--space-5), calc(env(safe-area-inset-left) + var(--hud-safe-gap)));
   width: min(200px, calc(100vw - 230px));
 }
 
 /* Sideways (#296 round 3): top centre, so the feed under the code stays clear of the crouch. */
 @media (orientation: landscape) {
   .xp[data-touch='true'] {
-    top: max(var(--space-5), env(safe-area-inset-top));
+    top: max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
     left: 50%;
     translate: -50% 0;
-  }
-}
-
-/* The award note goes beside the bar's panel, never over the chat feed under it. */
-.xp[data-touch='true'] .gain {
-  top: 50%;
-  bottom: auto;
-  left: calc(100% + var(--space-2));
-  translate: 0 -50%;
-  padding: 4px 10px;
-  background: var(--hud-panel-bg);
-  border: 1px solid var(--hud-panel-border);
-  border-radius: var(--hud-panel-radius);
-  animation-name: rise-side;
-}
-
-@keyframes rise-side {
-  0% {
-    opacity: 0;
-  }
-
-  12%,
-  75% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0;
   }
 }
 
@@ -265,8 +242,38 @@
   }
 
   .gain,
+  .rowGain,
   .levelUp {
     animation-duration: 0.01s;
     animation-fill-mode: none;
+  }
+}
+
+/* The track and, on touch, the award after it (#296 round 4). */
+.trackRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trackRow .track {
+  flex: 1;
+}
+
+/* The award inside the touch bar (#296 round 4): amber, after the fill, fading with the bar. */
+.rowGain {
+  flex: none;
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  font-weight: 700;
+  color: rgb(255 196 92);
+  white-space: nowrap;
+  animation: row-gain-in 220ms ease-out;
+}
+
+@keyframes row-gain-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
   }
 }

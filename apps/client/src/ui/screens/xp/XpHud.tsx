@@ -70,17 +70,26 @@ export function XpHudView({ progression, gain, shown, touch = false }: XpHudView
             {xpLine(progression)}
           </span>
         </div>
-        <div
-          className={styles.track}
-          role="progressbar"
-          aria-label="Experience to next level"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(fill * 100)}
-        >
-          <div className={styles.fill} style={{ transform: `scaleX(${fill})` }} />
+        <div className={styles.trackRow}>
+          <div
+            className={styles.track}
+            role="progressbar"
+            aria-label="Experience to next level"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(fill * 100)}
+          >
+            <div className={styles.fill} style={{ transform: `scaleX(${fill})` }} />
+          </div>
+          {/* Touch (#296 round 4): the award sits inside the bar, after the fill, and fades
+              with it. */}
+          {touch && gain && shown && (
+            <span className={styles.rowGain} data-testid="xp-gain" role="status" key={gain.seq}>
+              {gainLabel(gain)}
+            </span>
+          )}
         </div>
-        {gain && shown && <GainNote key={gain.seq} gain={gain} />}
+        {!touch && gain && shown && <GainNote key={gain.seq} gain={gain} />}
       </div>
       {gain && gain.levelsGained > 0 && <LevelUp key={gain.seq} gain={gain} />}
     </>

@@ -44,10 +44,14 @@
   width: var(--stick-size);
   height: var(--stick-size);
   margin: calc(var(--stick-size) / -2) 0 0 calc(var(--stick-size) / -2);
-  border: 1.5px solid rgb(201 216 230 / 35%);
-  background: radial-gradient(circle, rgb(9 12 16 / 10%) 40%, rgb(9 12 16 / 45%) 100%);
-  box-shadow: inset 0 0 18px rgb(0 0 0 / 40%);
-  opacity: calc(var(--touch-opacity) * 0.55);
+  /* #296 round 4: a dark outline round the pale rim, and a darker well, so the idle stick reads
+     over a white sky or snow as well as the dark forest floor. */
+  border: 1.5px solid rgb(201 216 230 / 45%);
+  background: radial-gradient(circle, rgb(9 12 16 / 22%) 40%, rgb(9 12 16 / 55%) 100%);
+  box-shadow:
+    0 0 0 1.5px rgb(9 12 16 / 60%),
+    inset 0 0 18px rgb(0 0 0 / 40%);
+  opacity: max(0.7, calc(var(--touch-opacity) * 0.7));
   transition:
     opacity 140ms ease-out,
     border-color 140ms ease-out;
@@ -66,10 +70,13 @@
   width: calc(var(--stick-size) * 0.46);
   height: calc(var(--stick-size) * 0.46);
   margin: calc(var(--stick-size) * -0.23) 0 0 calc(var(--stick-size) * -0.23);
-  background: radial-gradient(circle at 40% 35%, rgb(228 232 234 / 55%), rgb(154 166 174 / 30%));
-  border: 1px solid rgb(228 232 234 / 45%);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 45%);
-  opacity: calc(var(--touch-opacity) * 0.7);
+  /* A darker thumb pad with a pale rim and a dark outline (#296 round 4). */
+  background: radial-gradient(circle at 40% 35%, rgb(58 70 82 / 92%), rgb(17 23 29 / 92%));
+  border: 1.5px solid rgb(228 232 234 / 55%);
+  box-shadow:
+    0 0 0 1.5px rgb(9 12 16 / 65%),
+    0 2px 8px rgb(0 0 0 / 45%);
+  opacity: max(0.85, calc(var(--touch-opacity) * 0.85));
 }
 
 .stickBase[data-active='true'] + .stickKnob {
@@ -119,6 +126,19 @@
 
 .button > * {
   opacity: clamp(0.85, calc(var(--touch-opacity) + 0.25), 1);
+}
+
+/* The quieter outer tier, armed (#296 round 4: Block, the light, Crouch): a fainter rim, a
+   lighter shadow and a smaller glyph, so the arc round Attack reads first. The disc stays full
+   size (a 12 px CROUCH needs it) and keeps the dark tone, so its caption keeps its contrast. */
+.button[data-secondary='true']::before {
+  border-width: 1px;
+  border-color: rgb(201 216 230 / 16%);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 35%);
+}
+
+.button[data-secondary='true'] > svg {
+  opacity: 0.75;
 }
 
 .button[data-visible='false'] {
@@ -180,6 +200,45 @@
   line-height: 1;
   color: var(--color-ink);
   text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+}
+
+/* The object's name with Use when no tag fits close to it (#296 round 4): a small panel on the
+   side towards the middle of the screen, level with the button, so it covers neither the arc nor
+   the target. */
+.useName {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  translate: 0 -50%;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 5px 10px;
+  border-radius: var(--hud-panel-radius);
+  background: var(--hud-panel-bg);
+  border: 1px solid var(--hud-panel-border);
+  box-shadow: inset 2px 0 0 rgb(255 196 92 / 85%);
+  font-family: var(--font-chihuahua);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--color-ink);
+  pointer-events: none;
+}
+
+[data-mirror='true'] .useName {
+  right: auto;
+  left: calc(100% + 8px);
+}
+
+/* Sideways the ring round the corner runs to its left, so the name sits above Use instead. */
+[data-orientation='LANDSCAPE'] .useName {
+  top: auto;
+  right: 50%;
+  left: auto;
+  bottom: calc(100% + 8px);
+  translate: 50% 0;
 }
 
 .button[data-primary='true'] .caption {

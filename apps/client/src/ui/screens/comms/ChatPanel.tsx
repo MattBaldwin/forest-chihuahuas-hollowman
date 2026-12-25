@@ -218,6 +218,21 @@ export function ChatLog({
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
+  // The idle feed (#296 round 4): a line that would be cut off at the top of its room is left out
+  // whole, oldest first, never drawn half there. Run after every render (it re-renders each
+  // second while idle), so a line comes back when there is room again.
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (fadeFrom === undefined || !el) return;
+    const items = Array.from(el.children) as HTMLElement[];
+    for (const li of items) li.style.removeProperty('display');
+    el.scrollTop = el.scrollHeight;
+    for (const li of items.slice(0, -1)) {
+      if (li.getBoundingClientRect().top >= el.getBoundingClientRect().top - 0.5) break;
+      li.style.display = 'none';
+      el.scrollTop = el.scrollHeight;
+    }
+  });
   const onScroll = () => {
     const el = list.current;
     if (!el) return;

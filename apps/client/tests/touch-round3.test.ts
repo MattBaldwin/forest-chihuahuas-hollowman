@@ -6,6 +6,7 @@ import { TouchController } from '../src/input/touch/touch-controller';
 import {
   clampStick,
   inStickZone,
+  movedOnSwap,
   placeButtons,
   SLOT_SWAP_LOCKOUT_MS,
   SlotSwap,
@@ -65,8 +66,13 @@ describe('thumb arc (#296 round 3)', () => {
       expect(find(armed, 'attack').corner).toBe(true);
       // Use, armed: no farther than main's 191.
       expect(thumb(SIDE, find(armed, 'interact'), mirror)).toBeLessThanOrEqual(191);
-      for (const id of ['jump', 'dodge', 'block', 'flashlight'] as const) {
+      // The arc round Attack (#296 round 4) is nearer than on main; the quieter outer tier
+      // stays within a thumb's reach (240 pt).
+      for (const id of ['jump', 'dodge'] as const) {
         expect(thumb(SIDE, find(armed, id), mirror), id).toBeLessThan(MAIN[id]);
+      }
+      for (const id of ['block', 'flashlight'] as const) {
+        expect(thumb(SIDE, find(armed, id), mirror), id).toBeLessThanOrEqual(240);
       }
       // Unarmed: Use in the corner, Attack where Use was.
       const bare = placeButtons(TOUCH_LAYOUTS.LANDSCAPE, SIDE, mirror, { swapped: true });
@@ -83,9 +89,79 @@ describe('thumb arc (#296 round 3)', () => {
     const bare = placeButtons(TOUCH_LAYOUTS.PORTRAIT, UP, false, { swapped: true });
     expect(find(bare, 'interact').corner).toBe(true);
     expect(find(bare, 'interact').x).toBe(find(armed, 'attack').x);
-    expect(find(bare, 'attack').y).toBe(find(armed, 'interact').y);
-    // Upright keeps CROUCH in the cluster: all seven fit there.
-    expect(find(armed, 'crouch').stickSide).toBe(false);
+    // Unarmed is layout A as approved: Attack where A puts Use.
+    const a = TOUCH_LAYOUTS.PORTRAIT.buttons.find((b) => b.id === 'interact');
+    expect(a && 'angle' in a ? a.angle : null).toBe(114.3);
+    // Unarmed keeps CROUCH in the cluster; armed (#296 round 4) puts it by the stick.
+    expect(find(bare, 'crouch').stickSide).toBe(false);
+    expect(find(armed, 'crouch').stickSide).toBe(true);
+  });
+});
+
+describe('armed arc (#296 round 4)', () => {
+  for (const [name, vp, layout] of [
+    ['upright', UP, TOUCH_LAYOUTS.PORTRAIT],
+    ['sideways', SIDE, TOUCH_LAYOUTS.LANDSCAPE],
+  ] as const) {
+    it(`${name}: DODGE, GATHER, then JUMP round ATTACK; DODGE 56-60 pt and 12 pt off GATHER`, () => {
+      for (const mirror of [false, true]) {
+        const armed = placeButtons(layout, vp, mirror, { swapped: false });
+        const attack = find(armed, 'attack');
+        const dodge = find(armed, 'dodge');
+        const use = find(armed, 'interact');
+        const jump = find(armed, 'jump');
+        expect(dodge.size).toBeGreaterThanOrEqual(56);
+        expect(dodge.size).toBeLessThanOrEqual(60);
+        const gap = (p: PlacedButton, q: PlacedButton) =>
+          Math.hypot(p.x - q.x, p.y - q.y) - (p.size + q.size) / 2;
+        expect(gap(dodge, use)).toBeGreaterThanOrEqual(12);
+        // Next to Attack: the nearest ring button to it.
+        expect(gap(dodge, attack)).toBeLessThanOrEqual(
+          Math.min(gap(use, attack), gap(jump, attack)) + 1,
+        );
+        // Going round from the stick's side to the top: dodge, use, jump.
+        const angle = (p: PlacedButton) => {
+          const dx = (p.x - attack.x) * (mirror ? 1 : -1);
+          return Math.atan2(attack.y - p.y, dx);
+        };
+        expect(angle(dodge)).toBeLessThan(angle(use));
+        expect(angle(use)).toBeLessThan(angle(jump));
+        // The outer tier is quieter, and still a full touch target.
+        for (const id of ['block', 'flashlight', 'crouch']) {
+          expect(find(armed, id).secondary, id).toBe(true);
+          expect(find(armed, id).size, id).toBeGreaterThanOrEqual(52);
+        }
+        for (const id of ['attack', 'dodge', 'interact', 'jump']) {
+          expect(find(armed, id).secondary, id).toBe(false);
+        }
+      }
+    });
+  }
+
+  it('unarmed stays layout A: nothing is quieter, and Use has the corner', () => {
+    for (const [vp, layout] of [
+      [UP, TOUCH_LAYOUTS.PORTRAIT],
+      [SIDE, TOUCH_LAYOUTS.LANDSCAPE],
+    ] as const) {
+      const bare = placeButtons(layout, vp, false, { swapped: true });
+      expect(find(bare, 'interact').corner).toBe(true);
+      expect(bare.every((b) => !b.secondary)).toBe(true);
+    }
+  });
+
+  it('a swap locks every button that moved, and only those', () => {
+    for (const [vp, layout] of [
+      [UP, TOUCH_LAYOUTS.PORTRAIT],
+      [SIDE, TOUCH_LAYOUTS.LANDSCAPE],
+    ] as const) {
+      const moved = movedOnSwap(layout, vp, false);
+      expect(moved).toEqual(expect.arrayContaining(['attack', 'interact', 'dodge', 'jump']));
+      const s = new SlotSwap(true);
+      expect(s.update(false, false, 1000)).toBe(true);
+      for (const id of moved) expect(s.accepts(id, 1100, moved), id).toBe(false);
+      for (const id of moved)
+        expect(s.accepts(id, 1000 + SLOT_SWAP_LOCKOUT_MS, moved), id).toBe(true);
+    }
   });
 });
 
@@ -126,7 +202,8 @@ describe('CROUCH by the stick, sideways (#296 round 3)', () => {
     expect(inStickZone(layout, SIDE, false, crouch.x, crouch.y)).toBe(true);
     expect(buttonSpecs(placeButtons(layout, SIDE, false)).get('crouch')?.stickSide).toBeDefined();
     expect(
-      buttonSpecs(placeButtons(TOUCH_LAYOUTS.PORTRAIT, UP, false)).get('crouch')?.stickSide,
+      buttonSpecs(placeButtons(TOUCH_LAYOUTS.PORTRAIT, UP, false, { swapped: true })).get('crouch')
+        ?.stickSide,
     ).toBeUndefined();
   });
 });

@@ -74,10 +74,16 @@
 
 .shape path {
   fill: var(--hud-panel-bg, rgb(17 23 29 / 92%));
-  stroke: rgb(201 216 230 / 28%);
-  stroke-width: 1;
+  /* #296 round 4: the same amber as the ring on the object and the Use button, so the three read
+     as one; grey when the player can't do it (a tool is missing). */
+  stroke: rgb(255 196 92 / 75%);
+  stroke-width: 1.25;
   stroke-linejoin: round;
   filter: drop-shadow(0 2px 6px rgb(0 0 0 / 45%));
+}
+
+.shape path[data-blocked='true'] {
+  stroke: rgb(201 216 230 / 28%);
 }
 
 .prompt[data-blocked='true'] {
@@ -167,10 +173,16 @@
 
 .shape path {
   fill: var(--hud-panel-bg, rgb(17 23 29 / 92%));
-  stroke: rgb(201 216 230 / 28%);
-  stroke-width: 1;
+  /* #296 round 4: the same amber as the ring on the object and the Use button, so the three read
+     as one; grey when the player can't do it (a tool is missing). */
+  stroke: rgb(255 196 92 / 75%);
+  stroke-width: 1.25;
   stroke-linejoin: round;
   filter: drop-shadow(0 2px 6px rgb(0 0 0 / 45%));
+}
+
+.shape path[data-blocked='true'] {
+  stroke: rgb(201 216 230 / 28%);
 }
 
 .prompt[data-blocked='true'] {
@@ -326,4 +338,13 @@
     top: auto;
     bottom: calc(100% - var(--crosshair-y, 50%) + 9.5% + 12px);
   }
+}
+
+/* The touch tag laid out but not shown, only to be measured (#296 round 4). */
+.unseen {
+  position: fixed;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
