@@ -139,14 +139,14 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
               />
             )}
           </div>
-          {/* What the hit took, rising out of the bar where it drained (#337 review). */}
+          {/* What the hit took: out of the bar's new end, to rest just above it, never over the red. */}
           {view.lost && (
             <span
               key={lastHit?.seq}
               className={styles.lostValue}
               data-testid="health-lost"
               style={{
-                left: `clamp(14px, ${pct((view.lost.from + view.lost.to) / 2)}, calc(100% - 14px))`,
+                left: `min(${pct(view.lost.to)}, calc(100% - 30px))`,
                 animationDuration: `${LOST_MS}ms`,
               }}
             >

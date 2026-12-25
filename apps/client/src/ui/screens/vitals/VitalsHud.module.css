@@ -148,13 +148,15 @@
   align-items: center;
 }
 
-/* "−N" (#337 review): rises out of the bar where it drained, then fades, never apart from the
-   card. Centred on the drained chunk (kept over the track) and lifted at most 10 px. */
+/* "−N" (#337 review): it grows out of the bar's new end (its left edge where the red stops),
+   already above the bar, and rises to rest 2 px clear of it, then fades: never over the red that
+   is left, from its first frame. */
 .lostValue {
   position: absolute;
   top: 50%;
   z-index: 1;
-  translate: -50% -50%;
+  translate: 0 -50%;
+  transform-origin: 0 100%;
   padding: 2px 5px;
   font-size: var(--font-size-sm);
   font-weight: 700;
@@ -172,22 +174,22 @@
 @keyframes lost-rise {
   0% {
     opacity: 0;
-    transform: translateY(0) scale(0.5);
+    transform: translateY(-16px) scale(0.4);
   }
 
-  12% {
+  18% {
     opacity: 1;
-    transform: translateY(-6px) scale(1);
+    transform: translateY(-16px) scale(1);
   }
 
   70% {
     opacity: 1;
-    transform: translateY(-9px);
+    transform: translateY(-16px);
   }
 
   100% {
     opacity: 0;
-    transform: translateY(-10px);
+    transform: translateY(-18px);
   }
 }
 

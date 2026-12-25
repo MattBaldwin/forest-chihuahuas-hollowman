@@ -119,6 +119,19 @@ for (const [orientation, width, height, insets] of [
           const hit = { amount: 23, health: null, blocked: false, source: null };
           game.setState({ lastHit: { ...hit, seq: 100, at: performance.now() } });
         });
+        // #337 review: never over the red left, from the first frame; measured there, then where
+        // it rests (its rise done).
+        const pill = document.querySelector('[data-testid="health-lost"]')!;
+        const at = (f: number) => {
+          for (const a of pill.getAnimations()) {
+            a.pause();
+            a.currentTime = f * Number(a.effect?.getTiming().duration ?? 0);
+          }
+        };
+        at(0);
+        const r0 = pill.getBoundingClientRect();
+        const first = { x: r0.x, y: r0.y, w: r0.width, h: r0.height };
+        at(0.4);
         const box = (el: Element) => {
           const r = el.getBoundingClientRect();
           return { x: r.x, y: r.y, w: r.width, h: r.height };
@@ -143,7 +156,8 @@ for (const [orientation, width, height, insets] of [
           .filter(visible)
           .map((el) => ({ id: el.getAttribute('data-testid')!, ...box(el) }));
         const bar = box(document.querySelector('[data-testid="health-bar"]')!);
-        return { mine, others: [...others, ...buttons], bar };
+        const red = box(document.querySelector('[data-testid="health-bar"] > div')!);
+        return { mine, others: [...others, ...buttons], bar, red, first };
       },
       [BOXES, TOUCH_BUTTONS] as const,
     );
@@ -161,15 +175,15 @@ for (const [orientation, width, height, insets] of [
       for (const o of found.others) if (hit(m, o)) clashes.push(`${m.id} × ${o.id}`);
     }
     expect(clashes).toEqual([]);
-    // #337 review: "−N" rises out of the bar where it drained, not beside the card.
+    // #337 review: "−N" comes out of the bar's end and rests just above it, never over the red.
     const lost = found.mine.find((m) => m.id === 'health-lost')!;
-    const mid = { x: lost.x + lost.w / 2, y: lost.y + lost.h / 2 };
-    expect(mid.x, '"−N" over the bar').toBeGreaterThanOrEqual(found.bar.x);
-    expect(mid.x, '"−N" over the bar').toBeLessThanOrEqual(found.bar.x + found.bar.w);
-    expect(
-      Math.abs(mid.y - (found.bar.y + found.bar.h / 2)),
-      '"−N" on the bar',
-    ).toBeLessThanOrEqual(12);
+    const mid = lost.x + lost.w / 2;
+    expect(mid, '"−N" over the bar').toBeGreaterThanOrEqual(found.bar.x);
+    expect(mid, '"−N" over the bar').toBeLessThanOrEqual(found.bar.x + found.bar.w);
+    expect(lost.y + lost.h, '"−N" rests above the bar').toBeLessThanOrEqual(found.bar.y);
+    expect(found.bar.y - (lost.y + lost.h), '"−N" close to the bar').toBeLessThanOrEqual(6);
+    expect(hit(lost, found.red), '"−N" never over the red left').toBe(false);
+    expect(hit(found.first, found.red), '"−N" not over the red at its first frame').toBe(false);
     // The chat feed really was there to collide with.
     expect(found.others.some((o) => o.id.startsWith('chat-line'))).toBe(true);
   });
