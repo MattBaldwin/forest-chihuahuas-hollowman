@@ -6,7 +6,7 @@ import { nearFade } from '../src/comms/ping-markers';
 import { secondsLeft, statusMarkers } from '../src/scenes/downed/status-markers';
 import { InteractionTargets } from '../src/scenes/gathering/interaction-targets';
 import { gameStore, publishEvents, resetGameState } from '../src/state/game-store';
-import { refusalText } from '../src/state/interaction-store';
+import { refusalText, setPromptTarget } from '../src/state/interaction-store';
 import { selectDowned } from '../src/ui/touch/touch-context';
 import { DownedCard } from '../src/ui/screens/downed/DownedOverlay';
 import { downedText, respawnText } from '../src/ui/screens/downed/downed-text';
@@ -46,7 +46,10 @@ const player = (id: string, name: string, o: Partial<EntityState['player']> = {}
 const packEvent = (p: PackState | null, reason: 'DROPPED' | 'SHARED' | 'TAKEN', id = 40) =>
   ({ type: 'PACK_CHANGED', tick: 1, packId: id, reason, pack: p }) as SimEvent;
 
-afterEach(() => resetGameState());
+afterEach(() => {
+  resetGameState();
+  setPromptTarget(null);
+});
 
 describe('the downed screen (#42)', () => {
   it('says plainly that gear stays behind if nobody comes, and counts down', () => {
@@ -112,6 +115,16 @@ describe('markers and prompts (#42)', () => {
     expect(nearFade('status.pack', 4)).toBeCloseTo(0.65);
     expect(nearFade('status.pack', 1)).toBeCloseTo(0.3);
     expect(nearFade('ping.danger', 1)).toBe(1);
+    // Once Take shows for it (or the take runs), the pack is at hand: no marker, no "0 m".
+    setPromptTarget({
+      target: { kind: 'PACK', id: pack().packId },
+      verb: 'Take',
+      name: 'Your pack',
+    });
+    expect(statusMarkers().map((m) => m.look?.name)).toEqual(['Down · 15 s']);
+    setPromptTarget({ target: { kind: 'PACK', id: 41 }, verb: 'Take', name: 'Other’s pack' });
+    expect(statusMarkers().map((m) => m.look?.name)).toContain('Your pack');
+    setPromptTarget(null);
     publishEvents([
       packEvent(
         pack({ packId: 41, ownerId: 'other', ownerName: 'Other', shared: true }),

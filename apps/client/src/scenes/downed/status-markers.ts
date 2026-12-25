@@ -1,6 +1,7 @@
 import { SERVER_TICK_HZ } from '@fch/protocol';
 import type { MarkerEntry } from '../../comms/ping-markers';
 import { gameStore } from '../../state/game-store';
+import { interactionStore } from '../../state/interaction-store';
 
 /** Status markers sit above ping ids, so the two never share a pooled element's id. */
 const PACK_ID_BASE = 1_000_000;
@@ -19,9 +20,14 @@ export function secondsLeft(endsTick: number, tick: number): number {
  * The markers that tell a player where to go (#42), drawn by the same layer as pings so they read
  * at night and on a phone: every downed teammate (their name, "Down" and the seconds they have
  * left), and every pack the local player may take (theirs, or a teammate's once it is shared).
+ * A pack's marker goes away while its Take prompt (or the take itself) shows: by then the pack is
+ * at the player's feet, and "0 m" over it says nothing.
  */
 export function statusMarkers(): MarkerEntry[] {
   const { entities, packs, localEntityId, localPlayerId, tick } = gameStore.getState();
+  const { prompt, channel } = interactionStore.getState();
+  const atHand = (id: number): boolean =>
+    [prompt?.target, channel?.target].some((t) => t?.kind === 'PACK' && t.id === id);
   const out: MarkerEntry[] = [];
   for (const [key, e] of Object.entries(entities)) {
     const id = Number(key);
@@ -48,7 +54,7 @@ export function statusMarkers(): MarkerEntry[] {
   }
   for (const pack of Object.values(packs)) {
     const mine = pack.ownerId === localPlayerId;
-    if (!mine && !pack.shared) continue;
+    if ((!mine && !pack.shared) || atHand(pack.packId)) continue;
     out.push({
       pingId: PACK_ID_BASE + pack.packId,
       playerId: pack.ownerId,
