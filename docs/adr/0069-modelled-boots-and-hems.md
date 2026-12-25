@@ -1,4 +1,4 @@
-# ADR 0066: Modelled boots, and hems that follow them
+# ADR 0069: Modelled boots, and hems that follow them
 
 - Status: accepted
 - Date: 2026-12-24
