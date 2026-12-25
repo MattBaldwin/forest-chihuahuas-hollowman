@@ -185,23 +185,31 @@ function build(): Record<CarvedName, Carving> {
     cuts: [...xfAll(BOOT_CUTS, jumpOpts), slit(3.6, 20.9, 9.6, 20.6, 0.7)],
   };
 
-  // Crouch: a boot pressed low under a low arch of bough, leaf clumps hanging from it.
-  const crouchOpts = { sx: 1.04, sy: 0.7, cx: 0, cy: 0, tx: 4.8, ty: 13.8 };
+  // Crouch: a hooded figure down on one knee, hunched low under a bough: plainly a person
+  // getting low, drawn from the same parts as Dodge's.
   // prettier-ignore
   const crouch: Carving = {
     body: [
-      taper([[2, 9.6], [4.8, 5.8], [8.4, 3.6], [12, 3], [15.6, 3.6], [19.2, 5.8], [22, 9.6]], 2.2, 2.2),
-      slit(4.2, 5.8, 3.4, 11.4, 2.6),
-      slit(8.6, 3.8, 8.2, 9.8, 2.8),
-      slit(15.4, 3.8, 15.8, 9.8, 2.8),
-      slit(19.8, 5.8, 20.6, 11.4, 2.6),
-      xf(BOOT, crouchOpts),
+      taper([[1.4, 7.4], [5.6, 4.4], [12, 3.2], [18.4, 4.4], [22.6, 7.4]], 2.2, 1.6),
+      slit(5.2, 4.8, 4.4, 8.4, 1.6),
+      slit(19, 4.8, 19.8, 8.4, 1.6),
+      // Hooded head, the hood's peak behind it.
+      ell(14, 11.2, 2.7, 2.6, 0, 360, 10),
+      P(11.2, 10.6, 10.2, 13.2, 12.6, 12.6),
+      // Hunched back, the knee up in front, the other knee down, a hand reaching forward.
+      taper([[12.8, 13.4], [10.2, 15.8], [8.8, 18.4]], 4.4, 3.8),
+      taper([[9.6, 18.4], [14.4, 17.4], [15.6, 22.4]], 2.8, 2.3),
+      taper([[8.6, 18.8], [7.4, 22], [3.6, 22.4]], 2.8, 2.1),
+      taper([[12.4, 14.6], [16.2, 16], [18.6, 19.6]], 2, 1.6),
     ],
-    cuts: [slit(5.2, 5.4, 10.4, 2.9, 0.7), ...xfAll(BOOT_CUTS, crouchOpts)],
+    cuts: [
+      // The dark of the hood's opening, and the lit edge of the back.
+      slit(15.2, 10, 15.6, 12.8, 1.4),
+      slit(9.4, 16.4, 11.6, 14, 0.8),
+      slit(6.4, 6.0, 11, 4.0, 0.6),
+    ],
   };
 
-  // Dodge: a boot swept aside, its trail behind it.
-  const dodgeOpts = { s: 0.98, cx: 0, cy: 0, tx: 8.6, ty: 4.8 };
   const streak = (y: number, x0: number, x1: number, w: number) =>
     taper(
       [
@@ -212,32 +220,40 @@ function build(): Record<CarvedName, Carving> {
       0.3,
       w,
     );
+  // Dodge: a figure leaning hard to one side, legs wide, a swept trail behind it.
+  // prettier-ignore
   const dodge: Carving = {
     body: [
-      xf(BOOT, dodgeOpts),
-      streak(7.2, 3.2, 8.4, 2.3),
-      streak(11.4, 0.8, 8.2, 2.6),
-      streak(15.4, 3, 8.3, 2.3),
+      ell(16.4, 5.2, 2.5, 2.5, 0, 360, 10),
+      taper([[15.2, 8.4], [13.4, 11.4], [11.6, 14.2]], 4.6, 3.6),
+      taper([[14.6, 9.4], [18, 11.2], [20.6, 10.2]], 2, 1.5),
+      taper([[12.2, 13.8], [15.8, 17.4], [18, 21.8]], 2.6, 2.1),
+      taper([[11, 14.4], [7.8, 18.2], [4.8, 19.8]], 2.6, 2.1),
+      streak(5.2, 2.6, 11.2, 2.1),
+      streak(9.4, 0.8, 9.4, 2.3),
+      streak(13.4, 2.2, 7.4, 1.9),
     ],
-    cuts: xfAll(BOOT_CUTS, dodgeOpts),
+    cuts: [slit(14.4, 9.4, 12.6, 12.6, 0.8), slit(15.2, 3.8, 17.2, 3.6, 0.6)],
   };
 
-  // Light: a flashlight throwing three rays, thinner than its body.
-  const lightOpts = { r: -24, s: 0.86, tx: -0.9, ty: 2.6 };
+  // Light: a long flashlight with a wide head, a clear gap, then one solid beam.
+  const lightOpts = { r: -24, s: 0.82, tx: -0.8, ty: 2.4 };
   // prettier-ignore
   const flashlight: Carving = {
     body: xfAll(
       [
-        [...ell(2.4, 12, 1.6, 2.2, 90, 270, 4), [9.4, 9.8], [9.4, 14.2]],
-        P(9.2, 9.8, 12.6, 8, 12.6, 16, 9.2, 14.2),
-        P(12.4, 7.4, 14.2, 7.4, 14.2, 16.6, 12.4, 16.6),
-        taper([[15.8, 10], [24.2, 5.4]], 2.4, 1.4),
-        taper([[16.2, 12], [25, 12]], 2.4, 1.4),
-        taper([[15.8, 14], [24.2, 18.6]], 2.4, 1.4),
+        [...ell(2, 12, 1.4, 1.8, 90, 270, 4), [9.6, 10.2], [9.6, 13.8]],
+        P(9.4, 10.2, 11.6, 8.6, 11.6, 15.4, 9.4, 13.8),
+        P(11.4, 7.4, 13.4, 7.4, 13.4, 16.6, 11.4, 16.6),
+        // The beam, a clear gap from the glass.
+        P(15, 9.6, 25.2, 5.6, 25.2, 18.4, 15, 14.4),
       ],
       lightOpts,
     ),
-    cuts: xfAll([slit(3, 10.9, 8.6, 10.9, 0.8), slit(10, 10.4, 12, 9.4, 0.6)], lightOpts),
+    cuts: xfAll(
+      [slit(2.6, 11, 8.8, 11, 0.8), slit(9.8, 10.6, 11.2, 9.6, 0.5), slit(16.6, 10.8, 23.8, 8.2, 0.7)],
+      lightOpts,
+    ),
   };
 
   // Gather: a hand closed round a twig in leaf.
