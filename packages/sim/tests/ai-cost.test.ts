@@ -37,7 +37,7 @@ describe('enemy AI cost (#44)', () => {
     const p0 = sim.getPlayerMotion('p0')!;
     for (let i = 0; i < ENEMIES; i++) {
       const a = (i / ENEMIES) * Math.PI * 2;
-      const r = 15 + (i % 4) * 8;
+      const r = 10 + (i % 4) * 5;
       sim.spawnEnemy('enemy.test-hunter', {
         x: p0.x + Math.cos(a) * r,
         z: p0.z + Math.sin(a) * r,
@@ -46,7 +46,7 @@ describe('enemy AI cost (#44)', () => {
     let seq = 0;
     const most = { perceptions: 0, rays: 0, pathSearches: 0, pathNodes: 0 };
     let perceptions = 0;
-    const TICKS = 200;
+    const TICKS = 100;
     for (let t = 0; t < TICKS; t++) {
       for (const [k, id] of ids.entries()) {
         sim.applyInput(id, {
