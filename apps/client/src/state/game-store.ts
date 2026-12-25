@@ -64,6 +64,13 @@ export interface ClientGameState {
   lastXpGain: XpGainView | null;
   /** The newest refused intent (`INTENT_RESULT` with `ok: false`), for UI feedback. */
   lastRefusal: IntentResultMessage | null;
+  /** The newest hit on the local player (`ENTITY_DAMAGED`), for the vitals HUD (#337). */
+  lastHit: HitView | null;
+  /**
+   * The local player ran their stamina dry and cannot sprint, block, attack or dodge until it
+   * refills (`EXHAUSTION_CHANGED`, #337). False until told otherwise.
+   */
+  exhausted: boolean;
   /** Single player only: the authority is paused (the inventory is open). */
   paused: boolean;
   /**
@@ -71,6 +78,20 @@ export interface ClientGameState {
    * stands and what it holds. Null until the first sync. Changes go out as intents.
    */
   stash: StashView | null;
+}
+
+/** The newest hit on the local player, as the store keeps it. */
+export interface HitView {
+  /** Rises with every hit, so two equal hits in a row still show. */
+  seq: number;
+  amount: number;
+  /** Health after the hit, when the event carries it. */
+  health: number | null;
+  blocked: boolean;
+  /** When it arrived (`performance.now()`). */
+  at: number;
+  /** Where the attacker stood when it landed, or null when there was none (a fall, a fire). */
+  source: { x: number; z: number } | null;
 }
 
 /** The camp stash as the UI sees it. */
@@ -148,6 +169,8 @@ export const INITIAL_GAME_STATE: ClientGameState = {
   equipment: null,
   stats: null,
   progression: null,
+  lastHit: null,
+  exhausted: false,
   lastXpGain: null,
   lastRefusal: null,
   paused: false,
@@ -251,6 +274,23 @@ function publishToStore(events: readonly SimEvent[]): void {
       // only its own player's, so they are mine even before WELCOME has been published.
       const mine = e.audience !== undefined || ('entityId' in e && e.entityId === s.localEntityId);
       if (!mine) continue;
+      if (e.type === 'EXHAUSTION_CHANGED') {
+        patch.exhausted = e.exhausted;
+        continue;
+      }
+      if (e.type === 'ENTITY_DAMAGED') {
+        // Where the attacker stood as the blow landed, for the hit's direction (#337).
+        const from = e.sourceId === null ? undefined : s.entities[e.sourceId]?.transform;
+        patch.lastHit = {
+          seq: ((patch.lastHit ?? s.lastHit)?.seq ?? 0) + 1,
+          amount: e.amount,
+          health: e.health ?? null,
+          blocked: e.blocked ?? false,
+          at: typeof performance === 'undefined' ? Date.now() : performance.now(),
+          source: from ? { x: from.x, z: from.z } : null,
+        };
+        continue;
+      }
       if (e.type === 'INVENTORY_CHANGED') patch.inventory = e.inventory;
       else if (e.type === 'EQUIPMENT_CHANGED') {
         patch.equipment = e.equipment;

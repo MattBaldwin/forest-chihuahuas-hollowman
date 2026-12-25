@@ -121,13 +121,25 @@
  * row, that row reaches across the top, so the column starts below it too.
  */
 .root {
-  --hud-left-top: var(--hud-code-height, 0px);
+  /* The vitals card is first in the column (#337); the game code comes under it. */
+  --hud-code-top: var(--hud-vitals-height, 0px);
+  --hud-left-top: calc(var(--hud-code-top) + var(--hud-code-height, 0px));
   --hud-row-clear: calc(var(--hud-clock-block) + var(--space-2) + 44px + var(--space-2));
 }
 
 @media (orientation: portrait) {
   .root[data-comms='true'] {
-    --hud-left-top: max(var(--hud-code-height, 0px), var(--hud-row-clear));
+    --hud-left-top: max(
+      calc(var(--hud-code-top) + var(--hud-code-height, 0px)),
+      var(--hud-row-clear)
+    );
+  }
+
+  /* Under the vitals card, the chat and ping buttons reach across the top row: the code goes
+     below that row instead. */
+  .root[data-comms='true'][data-vitals='true'] {
+    --hud-code-top: var(--hud-row-clear);
+    --hud-left-top: calc(var(--hud-row-clear) + var(--hud-code-height, 0px));
   }
 }
 
@@ -135,7 +147,10 @@
 .code {
   position: absolute;
   /* Clear of a phone's status bar, notch and rounded corners (#219). */
-  top: max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
+  top: calc(
+    max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap))) +
+      var(--hud-code-top, 0px)
+  );
   left: max(var(--space-5), calc(env(safe-area-inset-left) + var(--hud-safe-gap)));
   display: flex;
   flex-direction: column;

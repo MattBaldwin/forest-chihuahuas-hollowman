@@ -23,7 +23,7 @@ import {
   wantsTestStart,
 } from './starter-kit';
 import { soloBots } from './solo-bots';
-import { wantsSparring } from './sparring';
+import { duelistOptions, wantsSparring } from './sparring';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -158,7 +158,14 @@ export async function createTransport(
       seed,
       ...player,
       bots: spar ? 0 : soloBots(search),
-      ...(spar ? { sparring: teen ? { teenAppearance: teen } : {} } : {}),
+      ...(spar
+        ? {
+            sparring: {
+              ...(teen ? { teenAppearance: teen } : {}),
+              duelist: duelistOptions(search),
+            },
+          }
+        : {}),
       // Bots wear the presets, so a test crowd shows the range of looks.
       botAppearances: presets.map((p) => p.appearance),
       ...(wantsStarterKit(search) ? { starterKit: starterKit(gameContent()) } : {}),

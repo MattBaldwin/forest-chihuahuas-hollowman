@@ -30,7 +30,14 @@ import { sampleHeightmap, type WorldData } from '@fch/worldgen';
 import { gameContent } from '../content';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
-import { SPAR_FACTION, SPAR_TEEN_ID, sparButtons, sparSpawns, type SparRole } from './sparring';
+import {
+  SPAR_FACTION,
+  SPAR_TEEN_ID,
+  sparButtons,
+  sparSpawns,
+  type DuelistOptions,
+  type SparRole,
+} from './sparring';
 
 /** A fresh loot seed for a new game: 64 bits of entropy as hex (like the server's room seeds). */
 export function newLootSeed(): string {
@@ -80,7 +87,7 @@ export interface LocalGameOptions {
    * The sparring ground (`?spar=1`, dev and test builds only; see `sparring.ts`): scripted
    * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
    */
-  sparring?: { teenAppearance?: Appearance };
+  sparring?: { teenAppearance?: Appearance; duelist?: DuelistOptions };
   /**
    * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
@@ -248,7 +255,7 @@ export class LocalGameHost {
       });
       teen = sim.snapshot().entities[id]?.transform ?? null;
     }
-    for (const spawn of sparSpawns(local, teen)) {
+    for (const spawn of sparSpawns(local, teen, this.options.sparring?.duelist)) {
       const eid = sim.spawnCombatant({
         faction: SPAR_FACTION,
         position: spawn.position,

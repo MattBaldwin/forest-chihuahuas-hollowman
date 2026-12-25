@@ -16,6 +16,7 @@ import { useInputMode } from '../../input/touch/input-mode';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
 import { phaseLabel } from './phase-labels';
+import { HitMark, LowHealthEdge, useVitals, VitalsHud } from './vitals/VitalsHud';
 import { XpHud } from './xp/XpHud';
 
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
@@ -46,6 +47,8 @@ export function GameHud() {
   // On a touch screen the game code and player count live in the in-game menu once the game has
   // started (#296 round 5 review: the top of a phone is for the game); the lobby shows them too.
   const codeShown = !!code && !touch;
+  const vitals = useVitals();
+  const vitalsShown = vitals?.shown ?? false;
   const [menuOpen, setMenuOpen] = useState(false);
   // Leaving asks once more (#296 round 4): the menu is one tap from a fight.
   const [leaving, setLeaving] = useState(false);
@@ -69,14 +72,20 @@ export function GameHud() {
         inset: 0,
         ['--hud-code-height' as string]: codeShown ? 'var(--hud-code-block)' : '0px',
         ['--hud-xp-height' as string]: xpShown ? 'var(--hud-xp-block)' : '0px',
+        ['--hud-vitals-height' as string]: vitalsShown ? 'var(--hud-vitals-block)' : '0px',
       }}
       className={styles.root}
       data-touch={touch ? 'true' : 'false'}
       // The chat and ping buttons are in the top-right row (#296 round 3).
       data-comms={touch && commsVisible(mode) ? 'true' : 'false'}
+      data-vitals={vitalsShown ? 'true' : 'false'}
     >
+      {/* Under everything: the low-health rim at the screen's edges (#337). */}
+      <LowHealthEdge low={vitals?.low ?? false} />
       {/* First, so the rest of the HUD sits above it (#219). Hidden while the menu is open. */}
       {!menuOpen && <TouchControls />}
+      <HitMark />
+      {vitals && <VitalsHud view={vitals} touch={touch} />}
       <div
         data-testid="reticle"
         className={styles.reticle}

@@ -1,0 +1,350 @@
+/*
+ * Vitals (#337): health, stamina and the hit mark, in the HUD panel style of #296.
+ *
+ * The card sits first in the top-left column, inside the safe area and clear of both thumbs; the
+ * game code, the XP bar and the chat feed follow under it (`--hud-vitals-height`, set by the HUD).
+ * Its slot keeps one height (`--hud-vitals-block`) whether or not stamina shows, so nothing under
+ * it moves while stamina comes and goes; it collapses only when the card fades out.
+ */
+.vitals {
+  position: absolute;
+  top: max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
+  left: max(var(--space-5), calc(env(safe-area-inset-left) + var(--hud-safe-gap)));
+  width: min(196px, calc(100vw - 2 * var(--space-5)));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px var(--hud-panel-pad-x) 7px 8px;
+  background: var(--hud-panel-bg);
+  border: 1px solid var(--hud-panel-border);
+  border-radius: var(--hud-panel-radius);
+  pointer-events: none;
+  opacity: 1;
+  transition:
+    opacity 600ms ease,
+    border-color 300ms ease;
+}
+
+.vitals[data-touch='true'] {
+  width: 152px;
+}
+
+/* Full health, rested, nothing near: fade out, as #91's HUD does. */
+.vitals[data-shown='false'] {
+  opacity: 0;
+}
+
+.vitals[data-low='true'] {
+  border-color: rgb(233 139 139 / 55%);
+}
+
+.healthRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+}
+
+.heart {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+}
+
+.heartBody {
+  fill: rgb(155 22 22 / 85%);
+  stroke: var(--color-ink);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.heartStitch {
+  fill: none;
+  stroke: rgb(228 232 234 / 70%);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+
+.heartCrack {
+  fill: none;
+  stroke: var(--color-night);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Low: the heart beats with the sound (still with reduced motion). */
+.heart[data-low='true'] {
+  transform-origin: 50% 60%;
+  animation: heart-beat 1.3s ease-out infinite;
+}
+
+/*
+ * The bar: a dark groove with a warm rim (the XP track's look, #296), a thicker one, filled with
+ * a deep red. The number beside it carries the value, so colour is never the only cue.
+ */
+.healthTrack {
+  position: relative;
+  flex: 1;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: rgb(9 12 16 / 70%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 196 92 / 28%),
+    inset 0 1px 2px rgb(0 0 0 / 60%);
+}
+
+.healthFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #d4473a 0%, #9b1616 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%);
+  transition: width 180ms ease-out;
+}
+
+/* Low: the fill is hatched as well as darker, so it reads without colour. */
+.vitals[data-low='true'] .healthFill {
+  background:
+    repeating-linear-gradient(-45deg, rgb(9 12 16 / 45%) 0 2px, transparent 2px 5px),
+    linear-gradient(180deg, #d4473a 0%, #9b1616 100%);
+}
+
+/* What the hit just took: a pale piece after the fill that drains away. */
+.lostChip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgb(255 226 180 / 90%);
+  transform-origin: 0 50%;
+  animation: lost-drain ease-in forwards;
+}
+
+.healthValue {
+  flex: none;
+  min-width: 26px;
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.vitals[data-low='true'] .healthValue {
+  color: var(--color-danger-text);
+}
+
+/* "−12" beside the card, on its own small panel, fading as the chip drains. */
+.lostValue {
+  position: absolute;
+  top: 6px;
+  left: calc(100% + 6px);
+  padding: 3px 6px;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  line-height: 1;
+  color: rgb(255 226 180);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  background: var(--hud-panel-bg);
+  border: 1px solid var(--hud-panel-border);
+  border-radius: var(--hud-panel-radius);
+  animation: lost-fade linear forwards;
+}
+
+.staminaRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 12px;
+  /* Under the bar, not the heart. */
+  padding-left: 26px;
+  padding-right: 32px;
+}
+
+.staminaTrack {
+  position: relative;
+  flex: 1;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgb(9 12 16 / 70%);
+  box-shadow: inset 0 0 0 1px rgb(201 216 230 / 22%);
+}
+
+.staminaFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--color-moon);
+  transition: width 150ms linear;
+}
+
+/* Too tired: the bar empties to grey and says so. */
+.staminaRow[data-tired='true'] .staminaFill {
+  background: var(--color-fog);
+}
+
+.staminaRow[data-tired='true'] .staminaTrack {
+  flex: 0 0 34px;
+}
+
+.tired {
+  flex: none;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+/* The low-health rim: the edges only, dim, so an enemy in the middle is never hidden. */
+.lowEdge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    transparent 58%,
+    rgb(122 18 18 / 18%) 78%,
+    rgb(122 18 18 / 38%) 100%
+  );
+  animation: edge-breathe 2.6s ease-in-out infinite alternate;
+}
+
+/* The hit mark: an arc on a ring round the aim point (drawn in screen px, see `hitArcPaths`). */
+.hitMark {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: hit-fade ease-out forwards;
+}
+
+.hitMark svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.hitShadow {
+  fill: none;
+  stroke: rgb(9 12 16 / 75%);
+  stroke-width: 10;
+  stroke-linecap: round;
+}
+
+.hitArc {
+  fill: none;
+  stroke: var(--color-ember);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+.hitTipShadow {
+  fill: none;
+  stroke: rgb(9 12 16 / 75%);
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hitTip {
+  fill: none;
+  stroke: var(--color-ember);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A blocked blow: the same mark, cold and thinner (it got through, but little). */
+.hitMark[data-blocked='true'] .hitArc,
+.hitMark[data-blocked='true'] .hitTip {
+  stroke: var(--color-moon);
+}
+
+.hitMark[data-blocked='true'] .hitArc {
+  stroke-width: 3.5;
+}
+
+@keyframes lost-drain {
+  0%,
+  45% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+
+  100% {
+    transform: scaleX(0);
+    opacity: 0.6;
+  }
+}
+
+@keyframes lost-fade {
+  0%,
+  60% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes heart-beat {
+  0%,
+  40%,
+  100% {
+    transform: scale(1);
+  }
+
+  12% {
+    transform: scale(1.16);
+  }
+
+  26% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes edge-breathe {
+  from {
+    opacity: 0.65;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hit-fade {
+  0%,
+  55% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .heart[data-low='true'],
+  .lowEdge {
+    animation: none;
+  }
+
+  .lostChip {
+    animation: lost-fade linear forwards;
+  }
+
+  .healthFill,
+  .staminaFill {
+    transition: none;
+  }
+}

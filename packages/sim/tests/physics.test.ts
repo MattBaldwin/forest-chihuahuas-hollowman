@@ -205,6 +205,7 @@ describe('sim physics integration', () => {
       'light',
       'interaction',
       'xp-awards',
+      'exhaustion', // #337: last, it reports where the tick ended
     ]);
     sim.removePlayer('p');
     expect(sim.physics.hasCharacter(eid)).toBe(false);

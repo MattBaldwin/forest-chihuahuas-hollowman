@@ -325,6 +325,15 @@ longer days (`packages/content/src/defs/session-preset/`, ADR 0036):
 With the dev server running, `pnpm --filter @fch/client phase:shots` captures every phase into
 `docs/screenshots/day-night/` (the game part waits for single player's real clock, about 18 min).
 
+### Health, stamina and hits
+
+The HUD's top-left card shows your health as a bar and a number, with the amount a hit just took
+beside it. A cracked heart, a hatched bar and a dim red rim at the screen's edges, with a quiet
+heartbeat, mark low health. Stamina shows under the bar only while it is being spent or refilled,
+and says "Too tired" when you have run dry. An arc round the aim point shows which way each hit came
+from, behind included. At full health, rested and out of a fight, the card fades away. Every value
+comes from the authority (ADR 0075).
+
 ### XP and levels
 
 Players earn XP for kills (more for tougher enemies, ×1.5 at night outside the firelight), for

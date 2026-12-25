@@ -1,6 +1,12 @@
 import { INPUT_BUTTON } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
-import { sparButtons, sparSpawns, wantsSparring, yawTowards } from '../src/net/sparring';
+import {
+  duelistOptions,
+  sparButtons,
+  sparSpawns,
+  wantsSparring,
+  yawTowards,
+} from '../src/net/sparring';
 
 describe('sparring ground (#40, ?spar=1)', () => {
   it('is honoured only where debug handles are', () => {
@@ -37,5 +43,26 @@ describe('sparring ground (#40, ?spar=1)', () => {
     expect(presses('DUELIST').every((b) => b === INPUT_BUTTON.ATTACK_LIGHT)).toBe(true);
     expect(presses('EXECUTIONER').every((b) => b === INPUT_BUTTON.ATTACK_HEAVY)).toBe(true);
     expect(sparButtons('DUELIST', 0)).toBe(0);
+  });
+
+  it('lets a capture ask for a harder duelist, or one behind the player (#337)', () => {
+    expect(duelistOptions('?spar=1')).toEqual({});
+    expect(duelistOptions('?spar=1&sparHit=15&sparAt=behind')).toEqual({
+      damage: 15,
+      behind: true,
+    });
+    expect(duelistOptions('?sparHit=900').damage).toBe(100);
+    expect(duelistOptions('?sparHit=-3')).toEqual({});
+    const player = { x: 0, y: 0, z: 0, yaw: 0 };
+    const ahead = sparSpawns(player, null).find((s) => s.role === 'DUELIST')!;
+    expect(ahead.stats?.DAMAGE).toBe(1);
+    expect(ahead.position.z).toBeLessThan(0);
+    const behind = sparSpawns(player, null, { damage: 15, behind: true }).find(
+      (s) => s.role === 'DUELIST',
+    )!;
+    expect(behind.stats?.DAMAGE).toBe(15);
+    // Yaw 0 looks down -Z: behind is +Z.
+    expect(behind.position.z).toBeGreaterThan(1);
+    expect(behind.yaw).toBeCloseTo(yawTowards(behind.position, player));
   });
 });
