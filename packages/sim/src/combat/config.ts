@@ -48,7 +48,10 @@ export interface CombatConfig {
 
   /** Armour can never reduce a physical hit below this fraction of it. */
   readonly minArmorFraction: number;
-  /** Strike origin height, as a fraction of the attacker's hitbox height (about the shoulder). */
+  /**
+   * Strike origin height, as a fraction of the attacker's hitbox height (about the shoulder). Each
+   * strike moves from there to the target's height, within the attacker's body and reach (#330).
+   */
   readonly strikeHeightFraction: number;
   /** Hit location bands, as fractions of the target's hitbox height from its feet. */
   readonly headFraction: number;
