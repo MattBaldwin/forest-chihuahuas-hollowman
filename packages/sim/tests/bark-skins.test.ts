@@ -1,6 +1,7 @@
 import { MovesetType, loadGameContent } from '@fch/content';
 import { INPUT_BUTTON, type SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
+import { combatMotion } from '../src/ai/runtime';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim, type Sim } from '../src/sim';
 
@@ -166,6 +167,14 @@ describe('Bark Skins (#48)', () => {
     expect(unmasked).toBe(true); // it is not a tree while it swings
     expect(dist(f.pos(f.bark), at)).toBeLessThan(0.05);
     f.sim.dispose();
+  });
+
+  it('is moved by nothing it does while held, not even its own attack', () => {
+    // A dodge drives a body today; #310 makes swings step too. Held, a body takes none of it.
+    const dodge = { overrideVx: 0, overrideVz: -6 };
+    expect(combatMotion(true, dodge)).toBeNull();
+    expect(combatMotion(false, dodge)).toEqual({ x: 0, z: -6 });
+    expect(combatMotion(false, { overrideVx: null, overrideVz: null })).toBeNull();
   });
 
   it('is pinned and unmasked while revealed, even unobserved', () => {

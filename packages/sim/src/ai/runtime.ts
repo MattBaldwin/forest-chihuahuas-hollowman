@@ -15,6 +15,7 @@ import { FootprintIndex } from './nav/obstacles';
 import { findPath, type PathPoint } from './nav/path';
 import { NoiseField } from './noise';
 import type { Observation } from '../observation/observation';
+import type { MoveModifiers } from '../combat/combat';
 import type { Statuses } from '../status/status';
 import { CHEST_HEIGHT, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
@@ -129,6 +130,19 @@ export function turnRate(
   }
   if (combat.action === 'DODGE') return b.def.ai.turnRateDegrees * DEG;
   return 0;
+}
+
+/**
+ * The velocity its own combat action drives it at (a dodge; a step inside a swing), or null. A held
+ * enemy (watched, or pinned by a status) gets none: nothing it does moves it, not even its own
+ * attack (#48: a Bark Skin strikes from where it stands).
+ */
+export function combatMotion(
+  held: boolean,
+  mods: Pick<MoveModifiers, 'overrideVx' | 'overrideVz'> | undefined,
+): { x: number; z: number } | null {
+  if (held || !mods || mods.overrideVx === null || mods.overrideVz === null) return null;
+  return { x: mods.overrideVx, z: mods.overrideVz };
 }
 
 export function createAiRuntime(deps: AiDeps): AiRuntime {
@@ -650,9 +664,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           }
         }
       }
-      if (mods && mods.overrideVx !== null && mods.overrideVz !== null) {
-        vx = mods.overrideVx;
-        vz = mods.overrideVz;
+      const own = combatMotion(b.watched, mods);
+      if (own) {
+        vx = own.x;
+        vz = own.z;
       }
       Velocity.x[eid] = vx;
       Velocity.z[eid] = vz;
