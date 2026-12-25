@@ -24,7 +24,12 @@ describe('swing trail (#310)', () => {
   it('has the vertex attributes of the particles, whose shader program it shares', () => {
     // three keys programs on them: a ribbon without normals cost Low a program of its own.
     const names = (m: InstancedMesh) => Object.keys(m.geometry.attributes).sort();
-    const particles = new ParticlePool(material(), { capacity: 1, gravity: 0, drag: 0, fade: 'DIM' });
+    const particles = new ParticlePool(material(), {
+      capacity: 1,
+      gravity: 0,
+      drag: 0,
+      fade: 'DIM',
+    });
     expect(names(trail().mesh)).toEqual(names(particles.mesh));
   });
 
