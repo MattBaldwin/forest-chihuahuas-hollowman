@@ -2,8 +2,9 @@ import type { Components } from '../components';
 
 /**
  * Whether an enemy may go after `eid` at all (#44). The one place the AI asks about downed and
- * dead fighters: the rules for those belong to #42 (downed, revive, death, respawn), which changes
- * this answer when it lands. Today: alive and not `DEFEATED`, and a player only while connected.
+ * dead fighters: up (not `DEFEATED`, which is how #42 marks a downed player) with health left, and
+ * a player only while connected. A revived or respawned player is a target again
+ * (tests/downed-ai.test.ts).
  */
 export function isTargetable(c: Components, eid: number): boolean {
   const combat = c.Combat.state[eid];
