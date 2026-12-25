@@ -21,14 +21,15 @@ import type17 from '../types/ping-type';
 import type18 from '../types/poi-part';
 import type19 from '../types/poi';
 import type20 from '../types/progression';
-import type21 from '../types/resource-node';
-import type22 from '../types/session-preset';
-import type23 from '../types/sound-emitter';
-import type24 from '../types/sound';
-import type25 from '../types/soundscape';
-import type26 from '../types/start-scenario';
-import type27 from '../types/tree-species';
-import type28 from '../types/zone';
+import type21 from '../types/recipe';
+import type22 from '../types/resource-node';
+import type23 from '../types/session-preset';
+import type24 from '../types/sound-emitter';
+import type25 from '../types/sound';
+import type26 from '../types/soundscape';
+import type27 from '../types/start-scenario';
+import type28 from '../types/tree-species';
+import type29 from '../types/zone';
 import def0 from '../defs/appearance-preset/backpacker';
 import def1 from '../defs/appearance-preset/camp-cook';
 import def2 from '../defs/appearance-preset/camp-counselor';
@@ -194,66 +195,69 @@ import def161 from '../defs/poi-part/toys-in-a-row';
 import def162 from '../defs/poi-part/trail-marker-post';
 import def163 from '../defs/poi-part/voice-in-the-trees';
 import def164 from '../defs/progression/player';
-import def165 from '../defs/resource-node/bone-pile';
-import def166 from '../defs/resource-node/deadfall-pile';
-import def167 from '../defs/resource-node/dry-reeds';
-import def168 from '../defs/resource-node/fallen-hardwood';
-import def169 from '../defs/resource-node/loose-stones';
-import def170 from '../defs/resource-node/rusted-scrap';
-import def171 from '../defs/session-preset/long';
-import def172 from '../defs/session-preset/short';
-import def173 from '../defs/session-preset/single-player';
-import def174 from '../defs/session-preset/standard';
-import def175 from '../defs/sound/autumn-day';
-import def176 from '../defs/sound/autumn-night';
-import def177 from '../defs/sound/branch-snap';
-import def178 from '../defs/sound/calm-cello';
-import def179 from '../defs/sound/campfire-far';
-import def180 from '../defs/sound/campfire-near';
-import def181 from '../defs/sound/chihuahua-bark';
-import def182 from '../defs/sound/chihuahua-growl';
-import def183 from '../defs/sound/combat-pulse';
-import def184 from '../defs/sound/creek';
-import def185 from '../defs/sound/crows-distant';
-import def186 from '../defs/sound/deep-wind';
-import def187 from '../defs/sound/dread-drone';
-import def188 from '../defs/sound/fireside-guitar';
-import def189 from '../defs/sound/flashlight-click';
-import def190 from '../defs/sound/footsteps-leaves';
-import def191 from '../defs/sound/hollowman-breathing';
-import def192 from '../defs/sound/hollowman-growl-distant';
-import def193 from '../defs/sound/night-call';
-import def194 from '../defs/sound/owl-distant';
-import def195 from '../defs/sound/pines-wind';
-import def196 from '../defs/sound/stinger';
-import def197 from '../defs/sound/tension-shimmer';
-import def198 from '../defs/sound/wood-creak';
-import def199 from '../defs/sound-emitter/camp-fire';
-import def200 from '../defs/sound-emitter/footsteps-crouch';
-import def201 from '../defs/sound-emitter/footsteps-sprint';
-import def202 from '../defs/sound-emitter/footsteps-walk';
-import def203 from '../defs/soundscape/bone-orchard';
-import def204 from '../defs/soundscape/campground-edge';
-import def205 from '../defs/soundscape/drowned-hollow';
-import def206 from '../defs/soundscape/hollowheart';
-import def207 from '../defs/soundscape/whispering-pines';
-import def208 from '../defs/start-scenario/endgame';
-import def209 from '../defs/start-scenario/midway';
-import def210 from '../defs/start-scenario/scratch';
-import def211 from '../defs/tree-species/american-beech';
-import def212 from '../defs/tree-species/charred-snag';
-import def213 from '../defs/tree-species/eastern-hemlock';
-import def214 from '../defs/tree-species/grey-snag';
-import def215 from '../defs/tree-species/paper-birch';
-import def216 from '../defs/tree-species/red-oak';
-import def217 from '../defs/tree-species/red-spruce';
-import def218 from '../defs/tree-species/sugar-maple';
-import def219 from '../defs/tree-species/white-pine';
-import def220 from '../defs/zone/bone-orchard';
-import def221 from '../defs/zone/campground-edge';
-import def222 from '../defs/zone/drowned-hollow';
-import def223 from '../defs/zone/hollowheart';
-import def224 from '../defs/zone/whispering-pines';
+import def165 from '../defs/recipe/camp-jacket';
+import def166 from '../defs/recipe/torch';
+import def167 from '../defs/recipe/work-gloves';
+import def168 from '../defs/resource-node/bone-pile';
+import def169 from '../defs/resource-node/deadfall-pile';
+import def170 from '../defs/resource-node/dry-reeds';
+import def171 from '../defs/resource-node/fallen-hardwood';
+import def172 from '../defs/resource-node/loose-stones';
+import def173 from '../defs/resource-node/rusted-scrap';
+import def174 from '../defs/session-preset/long';
+import def175 from '../defs/session-preset/short';
+import def176 from '../defs/session-preset/single-player';
+import def177 from '../defs/session-preset/standard';
+import def178 from '../defs/sound/autumn-day';
+import def179 from '../defs/sound/autumn-night';
+import def180 from '../defs/sound/branch-snap';
+import def181 from '../defs/sound/calm-cello';
+import def182 from '../defs/sound/campfire-far';
+import def183 from '../defs/sound/campfire-near';
+import def184 from '../defs/sound/chihuahua-bark';
+import def185 from '../defs/sound/chihuahua-growl';
+import def186 from '../defs/sound/combat-pulse';
+import def187 from '../defs/sound/creek';
+import def188 from '../defs/sound/crows-distant';
+import def189 from '../defs/sound/deep-wind';
+import def190 from '../defs/sound/dread-drone';
+import def191 from '../defs/sound/fireside-guitar';
+import def192 from '../defs/sound/flashlight-click';
+import def193 from '../defs/sound/footsteps-leaves';
+import def194 from '../defs/sound/hollowman-breathing';
+import def195 from '../defs/sound/hollowman-growl-distant';
+import def196 from '../defs/sound/night-call';
+import def197 from '../defs/sound/owl-distant';
+import def198 from '../defs/sound/pines-wind';
+import def199 from '../defs/sound/stinger';
+import def200 from '../defs/sound/tension-shimmer';
+import def201 from '../defs/sound/wood-creak';
+import def202 from '../defs/sound-emitter/camp-fire';
+import def203 from '../defs/sound-emitter/footsteps-crouch';
+import def204 from '../defs/sound-emitter/footsteps-sprint';
+import def205 from '../defs/sound-emitter/footsteps-walk';
+import def206 from '../defs/soundscape/bone-orchard';
+import def207 from '../defs/soundscape/campground-edge';
+import def208 from '../defs/soundscape/drowned-hollow';
+import def209 from '../defs/soundscape/hollowheart';
+import def210 from '../defs/soundscape/whispering-pines';
+import def211 from '../defs/start-scenario/endgame';
+import def212 from '../defs/start-scenario/midway';
+import def213 from '../defs/start-scenario/scratch';
+import def214 from '../defs/tree-species/american-beech';
+import def215 from '../defs/tree-species/charred-snag';
+import def216 from '../defs/tree-species/eastern-hemlock';
+import def217 from '../defs/tree-species/grey-snag';
+import def218 from '../defs/tree-species/paper-birch';
+import def219 from '../defs/tree-species/red-oak';
+import def220 from '../defs/tree-species/red-spruce';
+import def221 from '../defs/tree-species/sugar-maple';
+import def222 from '../defs/tree-species/white-pine';
+import def223 from '../defs/zone/bone-orchard';
+import def224 from '../defs/zone/campground-edge';
+import def225 from '../defs/zone/drowned-hollow';
+import def226 from '../defs/zone/hollowheart';
+import def227 from '../defs/zone/whispering-pines';
 
 export const CONTENT_TYPES: readonly ContentType[] = [
   type0,
@@ -285,6 +289,7 @@ export const CONTENT_TYPES: readonly ContentType[] = [
   type26,
   type27,
   type28,
+  type29,
 ];
 
 /** Each definition module default-exports one definition or an array of them. */
@@ -514,4 +519,7 @@ export const CONTENT_DEFS: readonly unknown[] = [
   def222,
   def223,
   def224,
+  def225,
+  def226,
+  def227,
 ].flat();
