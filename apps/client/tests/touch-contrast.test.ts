@@ -84,10 +84,12 @@ describe('touch labels over a white sky (#296 round 3)', () => {
       rule(".button[data-ready='true'] .caption").match(/color:\s*(rgb\([^)]*\))/)![1]!,
     );
     expect(contrast([amber[0], amber[1], amber[2]], amberDisc)).toBeGreaterThanOrEqual(4.5);
-    // Use, quiet: its label dimmed over the dark disc.
-    const dim = Number(rule(".button[data-quiet='true'] > *").match(/opacity:\s*([\d.]+)/)![1]);
+    // Not available (#296 round 5 review, one look): the glyph dimmed, the caption in full ink
+    // (so it keeps the disc's contrast), never amber.
+    const dim = Number(rule(".button[data-quiet='true'] > svg").match(/opacity:\s*([\d.]+)/)![1]);
     expect(dim).toBeLessThan(1);
-    const quiet = over(ink, dim, disc);
-    expect(contrast(quiet, disc)).toBeGreaterThanOrEqual(4.5);
+    expect(rule(".button[data-quiet='true'] .caption")).toContain('var(--color-ink)');
+    expect(rule(".button[data-quiet='true']")).toContain('var(--color-ink)');
+    expect(contrast([ink[0], ink[1], ink[2]], disc)).toBeGreaterThanOrEqual(4.5);
   });
 });

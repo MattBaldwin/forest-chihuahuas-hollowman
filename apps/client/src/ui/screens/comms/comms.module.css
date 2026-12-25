@@ -71,7 +71,14 @@
   border-radius: var(--radius-sm);
   background: rgb(9 12 16 / 62%);
   text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
-  transition: opacity 3s ease;
+  transition: opacity 2s ease;
+}
+
+/* With touch controls (#296 round 5 review): lighter, a thinner backing and regular weight. The
+   text shadow keeps it readable over bright grass. */
+.hud[data-feed='top'] .hudLog .line {
+  background: rgb(9 12 16 / 44%);
+  font-weight: 400;
 }
 
 .hudLog .line[data-fading='true'] {

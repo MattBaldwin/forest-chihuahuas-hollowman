@@ -278,15 +278,17 @@
   animation-name: fade-in;
 }
 
+/* From 0.4, not 0 (#296 round 5 review): the name cross-fades between the tag and Use, never a
+   moment with no name. */
 @keyframes fade-in {
   from {
-    opacity: 0;
+    opacity: 0.4;
   }
 }
 
 @keyframes rise {
   from {
-    opacity: 0;
+    opacity: 0.4;
     transform: translateY(4px);
   }
 }

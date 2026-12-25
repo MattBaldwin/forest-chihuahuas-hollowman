@@ -206,22 +206,25 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
       { id: 'dodge', angle: 134.5, radius: 78, size: 52 },
       { id: 'jump', angle: 87.4, radius: 89, size: 52 },
       { id: 'interact', angle: 114.3, radius: 134, size: 60 },
-      { id: 'crouch', angle: 88.5, radius: 155, size: 52 },
+      // By the stick, armed or not (#296 round 5 review: Crouch keeps one place).
+      { id: 'crouch', stick: true, size: 52 },
       { id: 'block', angle: 106.3, radius: 196, size: 52 },
       { id: 'flashlight', angle: 89, radius: 221, size: 52 },
     ],
-    // #296 round 4, armed: one arc round ATTACK going up from its left, DODGE (58 pt, next to
-    // it), GATHER, then JUMP, every gap 8 pt or more and DODGE 12 pt or more from GATHER; solved for
-    // the least thumb travel inside the right 162 pt (a stick started anywhere in its zone keeps
-    // 8 pt off). Block (near a foe) and the light sit on a quieter outer tier, CROUCH by the stick
-    // as sideways. The top of the cluster comes down about 60 pt, where things in reach are drawn.
+    // #296 round 5 review, armed: the fight cluster is Attack with Dodge and Block on one tight
+    // arc round the thumb (Dodge up-left, as near the stick's zone as a stick started anywhere in
+    // it allows; Block above Attack: an attacker at contact distance with the closer combat
+    // camera (#310) stands just right of the middle, half to two thirds of the way down, where
+    // the old outer Block sat). Jump, Use and the light are on the outer tier above: Jump
+    // straight up, Use (only when there is something to use) up-left, the light smaller and
+    // furthest out. Crouch keeps its place by the stick, armed or not. Every gap 8 pt or more.
     armed: [
       { id: 'attack', anchor: true, right: 62, bottom: 84, size: 84 },
-      { id: 'dodge', angle: 152, radius: 80, size: 58 },
-      { id: 'interact', angle: 110, radius: 102, size: 50 },
-      { id: 'jump', angle: 74, radius: 84, size: 52 },
-      { id: 'block', angle: 112.9, radius: 175, size: 52, secondary: true },
-      { id: 'flashlight', angle: 92, radius: 158, size: 52, secondary: true },
+      { id: 'dodge', angle: 152, radius: 80, size: 56 },
+      { id: 'block', angle: 104, radius: 80, size: 54 },
+      { id: 'jump', angle: 90, radius: 150, size: 50 },
+      { id: 'interact', angle: 120, radius: 150, size: 50, secondary: true },
+      { id: 'flashlight', angle: 95, radius: 210, size: 48, secondary: true },
       { id: 'crouch', stick: true, size: 52, secondary: true },
     ],
     comms: { bottom: 356, right: 0 },
@@ -507,8 +510,10 @@ export function buttonVisible(def: TouchButtonDef, ctx: TouchContext): boolean {
     case 'ALWAYS':
       return true;
     case 'INTERACT':
-      // Always there (its quiet state when nothing is in reach: `interactQuiet`).
-      return true;
+      // Unarmed it is always there (its quiet state when nothing is in reach: `interactQuiet`).
+      // Armed (#296 round 5 review), it shows only when there is something to use, so the fight
+      // cluster is Attack, Dodge, Jump and Block alone.
+      return !ctx.armed || ctx.interact;
     case 'COMBAT':
       return ctx.armed || ctx.threat;
     case 'THREAT':

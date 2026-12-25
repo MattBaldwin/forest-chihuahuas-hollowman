@@ -148,7 +148,9 @@ export function placeTag(
     let aimX = tcx;
     let aimY = target.top;
     if (kind === 'BESIDE_RIGHT' || kind === 'BESIDE_LEFT') {
-      aimX = kind === 'BESIDE_RIGHT' ? target.right : target.left;
+      // #296 round 5 review: at the item itself (its middle), not the edge of its outline, which
+      // with the ring round it read as pointing at the ring. The tail stays short (`TAIL_MAX`).
+      aimX = tcx;
       aimY = Math.min(target.bottom, Math.max(target.top, (b.top + b.bottom) / 2));
     } else if (kind === 'BELOW') {
       aimY = target.bottom;

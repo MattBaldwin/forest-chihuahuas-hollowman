@@ -34,18 +34,21 @@ describe('the tag and the name on Use, held steady', () => {
       const r = holdTag(h, f % 3 === 0 ? null : SPOT, false, f * 16.7);
       shown.push(r.spot ? 'TAG' : r.nameOnUse ? 'USE' : '-');
     }
-    // The tag goes at the first gap and stays gone; after the hold the name is on Use and stays.
+    // The tag goes at the first gap and stays gone; the name is on Use from that frame and stays
+    // (#296 round 5 review: never a moment with the name nowhere).
     const changes = shown.filter((s, i) => i > 0 && s !== shown[i - 1]).length;
     expect(shown[0]).toBe('TAG');
     expect(shown.slice(2)).not.toContain('TAG');
-    expect(changes).toBeLessThanOrEqual(2);
+    expect(shown).not.toContain('-');
+    expect(changes).toBeLessThanOrEqual(1);
     expect(shown.at(-1)).toBe('USE');
   });
 
   it('comes back once a clear spot has held, and Use lets go of the name then', () => {
     const h = createTagHold();
     holdTag(h, SPOT, true, 0);
-    expect(holdTag(h, null, false, 100)).toEqual({ spot: null, nameOnUse: false });
+    // The name is on Use the moment the tag goes (no gap), and stays.
+    expect(holdTag(h, null, false, 100)).toEqual({ spot: null, nameOnUse: true });
     expect(holdTag(h, null, false, 100 + TAG_HOLD_MS)).toEqual({ spot: null, nameOnUse: true });
     expect(holdTag(h, SPOT, false, 500).spot).toBeNull();
     expect(holdTag(h, SPOT, false, 500 + TAG_HOLD_MS - 1)).toEqual({ spot: null, nameOnUse: true });

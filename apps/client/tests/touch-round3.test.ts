@@ -4,6 +4,7 @@ import { PlayerInput } from '../src/input/player-input';
 import { touchSink } from '../src/input/touch/touch-bridge';
 import { TouchController } from '../src/input/touch/touch-controller';
 import {
+  buttonVisible,
   clampStick,
   inStickZone,
   movedOnSwap,
@@ -12,6 +13,7 @@ import {
   SlotSwap,
   STICK_SIDE_COMMIT_MS,
   STICK_SIDE_GAP,
+  TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
   useIcon,
   type Orientation,
@@ -92,17 +94,74 @@ describe('thumb arc (#296 round 3)', () => {
     // Unarmed is layout A as approved: Attack where A puts Use.
     const a = TOUCH_LAYOUTS.PORTRAIT.buttons.find((b) => b.id === 'interact');
     expect(a && 'angle' in a ? a.angle : null).toBe(114.3);
-    // Unarmed keeps CROUCH in the cluster; armed (#296 round 4) puts it by the stick.
-    expect(find(bare, 'crouch').stickSide).toBe(false);
+    // #296 round 5 review: CROUCH keeps one place, by the stick, armed or not (it was in the
+    // cluster unarmed).
+    expect(find(bare, 'crouch').stickSide).toBe(true);
     expect(find(armed, 'crouch').stickSide).toBe(true);
+    expect(find(bare, 'crouch').x).toBe(find(armed, 'crouch').x);
+    expect(find(bare, 'crouch').y).toBe(find(armed, 'crouch').y);
   });
 });
 
 describe('armed arc (#296 round 4)', () => {
-  for (const [name, vp, layout] of [
-    ['upright', UP, TOUCH_LAYOUTS.PORTRAIT],
-    ['sideways', SIDE, TOUCH_LAYOUTS.LANDSCAPE],
-  ] as const) {
+  // #296 round 5 review (upright): the fight cluster is Attack with Dodge and Block on one tight
+  // arc round the thumb, Block above Attack (clear of an attacker at contact distance with
+  // #310's closer camera); Jump, Use (only with something to use) and the light on the outer
+  // tier, the light smaller and furthest out.
+  it('upright: DODGE and BLOCK on one tight arc round ATTACK; Jump, Use and the light outside', () => {
+    for (const mirror of [false, true]) {
+      const armed = placeButtons(TOUCH_LAYOUTS.PORTRAIT, UP, mirror, { swapped: false });
+      const attack = find(armed, 'attack');
+      const dodge = find(armed, 'dodge');
+      const block = find(armed, 'block');
+      const jump = find(armed, 'jump');
+      const use = find(armed, 'interact');
+      const light = find(armed, 'flashlight');
+      const gap = (p: PlacedButton, q: PlacedButton) =>
+        Math.hypot(p.x - q.x, p.y - q.y) - (p.size + q.size) / 2;
+      const reach = (p: PlacedButton) => Math.hypot(p.x - attack.x, p.y - attack.y);
+      expect(dodge.size).toBeGreaterThanOrEqual(56);
+      expect(dodge.size).toBeLessThanOrEqual(60);
+      // One tight arc: each 8 to 12 pt off Attack, within 6 pt of one radius, full look.
+      for (const [id, p] of [
+        ['dodge', dodge],
+        ['block', block],
+      ] as const) {
+        expect(gap(p, attack), id).toBeGreaterThanOrEqual(8);
+        expect(gap(p, attack), id).toBeLessThanOrEqual(12);
+        expect(p.secondary, id).toBe(false);
+      }
+      expect(Math.abs(reach(dodge) - reach(block))).toBeLessThanOrEqual(6);
+      expect(gap(dodge, block)).toBeGreaterThanOrEqual(8);
+      // Dodge on the stick's side, Block above Attack (towards the screen's edge from Dodge).
+      const side = (p: PlacedButton) => (p.x - attack.x) * (mirror ? 1 : -1);
+      expect(side(dodge)).toBeGreaterThan(side(block));
+      expect(block.y).toBeLessThan(attack.y - attack.size / 2);
+      expect(Math.abs(block.x - attack.x)).toBeLessThanOrEqual(attack.size / 2);
+      // Jump, Use and the light outside the arc; the light smaller and furthest out.
+      const arc = Math.max(reach(dodge), reach(block));
+      for (const [id, p] of [
+        ['jump', jump],
+        ['use', use],
+        ['light', light],
+      ] as const) {
+        expect(reach(p), id).toBeGreaterThan(arc + 40);
+        for (const q of [dodge, block]) expect(gap(p, q), id).toBeGreaterThanOrEqual(8);
+      }
+      expect(use.secondary).toBe(true);
+      expect(light.secondary).toBe(true);
+      expect(light.size).toBeLessThan(Math.min(dodge.size, block.size, jump.size));
+      expect(light.size).toBeGreaterThanOrEqual(48);
+      expect(reach(light)).toBeGreaterThan(Math.max(reach(use), reach(jump)));
+    }
+    // Armed, Use shows only with something to use; unarmed it stays (quiet with nothing).
+    const use = TOUCH_BUTTONS.find((b) => b.id === 'interact')!;
+    expect(buttonVisible(use, { interact: false, armed: true, threat: true })).toBe(false);
+    expect(buttonVisible(use, { interact: true, armed: true, threat: true })).toBe(true);
+    expect(buttonVisible(use, { interact: false, armed: false, threat: false })).toBe(true);
+  });
+
+  for (const [name, vp, layout] of [['sideways', SIDE, TOUCH_LAYOUTS.LANDSCAPE]] as const) {
     it(`${name}: DODGE, GATHER, then JUMP round ATTACK; DODGE 56-60 pt and 12 pt off GATHER`, () => {
       for (const mirror of [false, true]) {
         const armed = placeButtons(layout, vp, mirror, { swapped: false });
@@ -201,10 +260,11 @@ describe('CROUCH by the stick, sideways (#296 round 3)', () => {
     const crouch = find(placeButtons(layout, SIDE, false), 'crouch');
     expect(inStickZone(layout, SIDE, false, crouch.x, crouch.y)).toBe(true);
     expect(buttonSpecs(placeButtons(layout, SIDE, false)).get('crouch')?.stickSide).toBeDefined();
+    // #296 round 5 review: upright and unarmed too (Crouch keeps one place, by the stick).
     expect(
       buttonSpecs(placeButtons(TOUCH_LAYOUTS.PORTRAIT, UP, false, { swapped: true })).get('crouch')
         ?.stickSide,
-    ).toBeUndefined();
+    ).toBeDefined();
   });
 });
 

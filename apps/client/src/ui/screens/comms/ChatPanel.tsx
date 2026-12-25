@@ -30,6 +30,13 @@ const HUD_LINES = 5;
 /** With touch controls the idle feed is compact (#296 round 3): at most this many lines. */
 export const TOUCH_FEED_LINES = 2;
 const HUD_LINE_MS = 12_000;
+/**
+ * With touch controls a line stays a few seconds, then fades (#296 round 5 review: the feed sat
+ * over the game too long and too heavy).
+ */
+export const TOUCH_LINE_MS = 6_000;
+/** How long a line takes to fade out (matches the CSS transition). */
+const FADE_MS = 2_000;
 /** Show the character count once a message gets this close to the limit. */
 const COUNT_FROM = MAX_CHAT_LENGTH - 30;
 
@@ -89,7 +96,7 @@ export function idleLines(
 ): readonly ChatEntry[] {
   return messages
     .slice(compact ? -TOUCH_FEED_LINES : -HUD_LINES)
-    .filter((m) => now - m.receivedAt < HUD_LINE_MS);
+    .filter((m) => now - m.receivedAt < (compact ? TOUCH_LINE_MS : HUD_LINE_MS));
 }
 
 export function HudChat({
@@ -148,6 +155,7 @@ export function HudChat({
           me={me}
           className={open ? styles.hudLogOpen : styles.hudLog}
           fadeFrom={open ? undefined : now}
+          lifeMs={dockSlot ? TOUCH_LINE_MS : HUD_LINE_MS}
         />
       )}
       {open ? (
@@ -182,12 +190,15 @@ export function ChatLog({
   me,
   className,
   fadeFrom,
+  lifeMs = HUD_LINE_MS,
 }: {
   messages: readonly ChatEntry[];
   me: string | null;
   className: string | undefined;
   /** With a time, lines fade over the last part of their stay (the idle in-game log). */
   fadeFrom?: number | undefined;
+  /** How long an idle line stays, fade included (ms). */
+  lifeMs?: number;
 }) {
   const list = useRef<HTMLOListElement>(null);
   // Whether the reader is at the newest line; a log starts there.
@@ -251,7 +262,7 @@ export function ChatLog({
       >
         {messages.map((m) => {
           const age = fadeFrom === undefined ? 0 : fadeFrom - m.receivedAt;
-          const fading = age > HUD_LINE_MS - 3000;
+          const fading = age > lifeMs - FADE_MS;
           return (
             <li
               key={m.messageId}

@@ -5,8 +5,8 @@ import type { TagSpot } from './tag-place';
  * name flickered between the tag and the Use button frame by frame, as the clear spot came and
  * went). The tag still hides the moment its spot is gone (it never covers anything), but:
  *  - it comes back only once a clear spot has held for `TAG_HOLD_MS`;
- *  - the name moves onto Use only once the tag has been gone for `TAG_HOLD_MS`, and stays there
- *    until the tag is back.
+ *  - the name moves onto Use the moment the tag goes (#296 round 5 review: waiting for the hold
+ *    left about 0.4 s with no name anywhere), and stays there until the tag is back.
  * A new target starts fresh: its tag (or, with no room, its name on Use) shows at once.
  */
 export const TAG_HOLD_MS = 300;
@@ -53,6 +53,6 @@ export function holdTag(
   }
   return {
     spot: h.shown ? spot : null,
-    nameOnUse: !h.shown && h.lostAt !== null && now - h.lostAt >= TAG_HOLD_MS,
+    nameOnUse: !h.shown && h.lostAt !== null,
   };
 }

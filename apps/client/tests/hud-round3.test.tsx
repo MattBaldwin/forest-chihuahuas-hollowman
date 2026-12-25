@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ChatEntry } from '../src/comms/comms-store';
-import { TOUCH_FEED_LINES, idleLines } from '../src/ui/screens/comms/ChatPanel';
+import { TOUCH_FEED_LINES, TOUCH_LINE_MS, idleLines } from '../src/ui/screens/comms/ChatPanel';
 import { InventoryView } from '../src/ui/screens/inventory/InventoryScreen';
 import { XP_QUIET_MS, XpHudView, xpAwake } from '../src/ui/screens/xp/XpHud';
 
@@ -34,6 +34,13 @@ describe('touch chat feed', () => {
     expect(idleLines([line(1, 0), line(2, 20_000)], 21_000, true).map((l) => l.messageId)).toEqual([
       2,
     ]);
+  });
+
+  it('keeps a touch line only a few seconds (#296 round 5 review), the desktop log longer', () => {
+    expect(TOUCH_LINE_MS).toBeLessThanOrEqual(6_000);
+    expect(idleLines([line(1, 0)], TOUCH_LINE_MS - 1, true)).toHaveLength(1);
+    expect(idleLines([line(1, 0)], TOUCH_LINE_MS, true)).toHaveLength(0);
+    expect(idleLines([line(1, 0)], TOUCH_LINE_MS, false)).toHaveLength(1);
   });
 
   it('sits at the top left under the code and the XP bar, up to two lines a message on the panel', () => {
