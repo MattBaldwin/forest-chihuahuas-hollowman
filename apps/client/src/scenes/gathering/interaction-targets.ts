@@ -1,4 +1,10 @@
-import { ItemType, resolveText, type ContentRegistry, type ResourceNodeDef } from '@fch/content';
+import {
+  ItemType,
+  resolveText,
+  type ContainerDef,
+  type ContentRegistry,
+  type ResourceNodeDef,
+} from '@fch/content';
 import {
   INTERACTION_FACING_FREE_DISTANCE,
   INTERACTION_FACING_HALF_ANGLE,
@@ -6,6 +12,7 @@ import {
   type EntityId,
   type EntityState,
 } from '@fch/protocol';
+import type { ContainerSite } from '@fch/sim/loot-sites';
 import type { ResourceNodeSite } from '@fch/worldgen';
 import type { PromptTarget } from '../../state/interaction-store';
 
@@ -36,6 +43,14 @@ export interface TargetBounds {
   height: number;
 }
 
+/** How big a container is, for reach (as the sim's, #37). */
+const CONTAINER_RADIUS = 0.35;
+/**
+ * How tall a container is drawn, at most (m): the crate is the tallest form. Its bounds keep the
+ * prompt above it (#296), so they may run a little high, never low.
+ */
+const CONTAINER_HEIGHT = 0.6;
+
 /**
  * How well a player at (px, pz) looking along `yaw` is aimed at a target at (x, z) of `radius`:
  * the angle off their look (radians) plus a little for distance, lower is better; Infinity when
@@ -63,6 +78,9 @@ export interface InteractionTargetsOptions {
   nodes: readonly ResourceNodeSite[];
   content: ContentRegistry;
   nodeDefs: readonly ResourceNodeDef[];
+  /** Lootable containers (#37) and their content. */
+  containers?: readonly ContainerSite[];
+  containerDefs?: readonly ContainerDef[];
 }
 
 /** Everything the picker reads each frame. */
@@ -79,13 +97,17 @@ export interface LookState {
   item: (id: EntityId) => EntityState | undefined;
   /** The camp stash (#38), once the authority has said where it is. */
   stash?: { id: EntityId; x: number; y?: number; z: number; radius: number } | null;
+  /** Searched containers (never offered, #37). */
+  searched?: ReadonlySet<number>;
+  /** How many containers this game has (#37): ids at or above are never offered. Default 0. */
+  containerCount?: number;
 }
 
 /** The camp stash's prompt (#38). Its id comes from the authority. */
 const STASH_PROMPT = { verb: 'Open', name: 'Camp stash' } as const;
 
 /**
- * Decides what the local player is looking at (#34): the resource node, item or camp stash in reach whose
+ * Decides what the local player is looking at (#34): the resource node, container, item or camp stash in reach whose
  * direction is closest to their look. Only decides what the prompt offers; the authority checks
  * reach and facing again when asked. Prompt objects are cached, so a frame allocates nothing
  * while the target stays the same.
@@ -97,11 +119,15 @@ export class InteractionTargets {
   private readonly prompts = new Map<string, PromptTarget>();
   private readonly picked: TargetBounds = { x: 0, y: 0, z: 0, radius: 0, height: 0 };
   private hasPicked = false;
+  private readonly containers: readonly ContainerSite[];
+  private readonly containerDefs: Map<string, ContainerDef>;
 
   constructor(opts: InteractionTargetsOptions) {
     this.nodes = opts.nodes;
     this.content = opts.content;
     this.defs = new Map(opts.nodeDefs.map((d) => [d.id as string, d]));
+    this.containers = opts.containers ?? [];
+    this.containerDefs = new Map((opts.containerDefs ?? []).map((d) => [d.id as string, d]));
   }
 
   pick(look: LookState): PromptTarget | null {
@@ -115,6 +141,17 @@ export class InteractionTargets {
       if (score < best) {
         best = score;
         node = n.id;
+      }
+    }
+    let container = -1;
+    for (const k of this.containers) {
+      if (Math.abs(k.x - look.x) > 4 || Math.abs(k.z - look.z) > 4) continue;
+      if (k.id >= (look.containerCount ?? 0) || look.searched?.has(k.id)) continue;
+      const score = targetScore(look.x, look.z, look.yaw, k.x, k.z, CONTAINER_RADIUS);
+      if (score < best) {
+        best = score;
+        container = k.id;
+        node = -1;
       }
     }
     let item: EntityId | null = null;
@@ -137,6 +174,11 @@ export class InteractionTargets {
       const t = look.item(item)?.transform;
       if (t) this.setPicked(t.x, t.y, t.z, ITEM_RADIUS, ITEM_HEIGHT);
       return this.itemPrompt(item, look.item(item));
+    }
+    if (container >= 0) {
+      const k = this.containers[container];
+      if (k) this.setPicked(k.x, k.y, k.z, CONTAINER_RADIUS, CONTAINER_HEIGHT);
+      return this.containerPrompt(container);
     }
     if (node >= 0) {
       const n = this.nodes[node];
@@ -179,6 +221,23 @@ export class InteractionTargets {
         verb: resolveText(def.verb),
         name: resolveText(def.name),
         ...(missingTool ? { missingTool } : {}),
+      };
+      this.prompts.set(key, prompt);
+    }
+    return prompt;
+  }
+
+  private containerPrompt(id: number): PromptTarget | null {
+    const site = this.containers[id];
+    const def = site && this.containerDefs.get(site.container);
+    if (!def) return null;
+    const key = `c${id}`;
+    let prompt = this.prompts.get(key);
+    if (!prompt) {
+      prompt = {
+        target: { kind: 'CONTAINER', id },
+        verb: resolveText(def.verb),
+        name: resolveText(def.name),
       };
       this.prompts.set(key, prompt);
     }

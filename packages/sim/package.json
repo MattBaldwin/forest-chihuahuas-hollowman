@@ -6,7 +6,8 @@
   "description": "Deterministic, render-free ECS simulation. The only place game rules live.",
   "exports": {
     ".": "./src/index.ts",
-    "./test-arena": "./src/test-arena.ts"
+    "./test-arena": "./src/test-arena.ts",
+    "./loot-sites": "./src/loot/sites.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

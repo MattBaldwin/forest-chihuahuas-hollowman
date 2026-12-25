@@ -104,6 +104,24 @@ export {
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
 export {
+  default as LootTableType,
+  checkLootTables,
+  GuaranteedDrop,
+  LootEntry,
+  ItemEntry,
+  TableEntry,
+  NothingEntry,
+  type LootEntryKind,
+  type LootTableDef,
+} from './types/loot-table';
+export {
+  default as ContainerType,
+  checkContainers,
+  CONTAINER_FORMS,
+  ContainerForm,
+  type ContainerDef,
+} from './types/container';
+export {
   default as EnemyType,
   EnemyAi,
   LIGHT_RESPONSES,

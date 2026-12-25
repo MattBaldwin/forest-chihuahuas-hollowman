@@ -16,9 +16,14 @@ import type { EntityId } from './snapshot';
  * What an interaction targets. `RESOURCE_NODE` ids are indexes into the generated world's
  * `resourceNodes` (every client builds the same world from the seed, so ids agree);
  * `WORLD_ITEM` ids are entity ids of items lying in the world. `STASH` ids are the camp stash's
- * entity id (#38).
+ * entity id (#38). `CONTAINER` ids are indexes into the world's containers (#37, see `loot.ts`).
  */
-export const INTERACTION_TARGET_KINDS = ['RESOURCE_NODE', 'WORLD_ITEM', 'STASH'] as const;
+export const INTERACTION_TARGET_KINDS = [
+  'RESOURCE_NODE',
+  'WORLD_ITEM',
+  'STASH',
+  'CONTAINER',
+] as const;
 export type InteractionTargetKind = (typeof INTERACTION_TARGET_KINDS)[number];
 
 export interface InteractionTarget {
@@ -78,6 +83,8 @@ export const INTERACTION_REFUSALS = [
   'NOT_IN_GAME',
   /** Nothing of it fits in the inventory (picking up an item). */
   'INVENTORY_FULL',
+  /** Someone else is already on it (a container being searched, #37). */
+  'IN_USE',
 ] as const;
 export type InteractionRefusal = (typeof INTERACTION_REFUSALS)[number];
 

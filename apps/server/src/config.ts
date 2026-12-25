@@ -12,6 +12,12 @@ export interface ServerConfig {
   logLevel: LogLevel;
   /** How long to wait for rooms to close on SIGTERM before exiting anyway. */
   shutdownTimeoutMs: number;
+  /**
+   * Lootable containers in this server's games (#37): off unless `LOOT_CONTAINERS=on`. Every
+   * session preset has them off until their art passes review; dev and test servers may turn
+   * them on.
+   */
+  lootContainers: boolean;
   /** The Hollowman's generated chat lines (#230). */
   hollowman: HollowmanConfig;
 }
@@ -51,6 +57,7 @@ const EnvSchema = z.object({
   ALLOWED_ORIGINS: z.string().default(DEFAULT_ORIGINS),
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(0).default(10_000),
+  LOOT_CONTAINERS: z.enum(['on', 'off']).default('off'),
   ANTHROPIC_API_KEY: z.string().optional(),
   HOLLOWMAN_VOICE: z.enum(['auto', 'model', 'fallback', 'mock']).default('auto'),
   HOLLOWMAN_MODEL: z
@@ -119,6 +126,7 @@ export function loadConfig(
       .filter(Boolean),
     logLevel: e.LOG_LEVEL,
     shutdownTimeoutMs: e.SHUTDOWN_TIMEOUT_MS,
+    lootContainers: e.LOOT_CONTAINERS === 'on',
     hollowman: hollowmanConfig(e),
   };
 }
