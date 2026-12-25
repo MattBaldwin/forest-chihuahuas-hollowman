@@ -142,7 +142,8 @@ for (const [orientation, width, height, insets] of [
         const buttons = Array.from(document.querySelectorAll(TOUCH))
           .filter(visible)
           .map((el) => ({ id: el.getAttribute('data-testid')!, ...box(el) }));
-        return { mine, others: [...others, ...buttons] };
+        const bar = box(document.querySelector('[data-testid="health-bar"]')!);
+        return { mine, others: [...others, ...buttons], bar };
       },
       [BOXES, TOUCH_BUTTONS] as const,
     );
@@ -160,6 +161,15 @@ for (const [orientation, width, height, insets] of [
       for (const o of found.others) if (hit(m, o)) clashes.push(`${m.id} × ${o.id}`);
     }
     expect(clashes).toEqual([]);
+    // #337 review: "−N" rises out of the bar where it drained, not beside the card.
+    const lost = found.mine.find((m) => m.id === 'health-lost')!;
+    const mid = { x: lost.x + lost.w / 2, y: lost.y + lost.h / 2 };
+    expect(mid.x, '"−N" over the bar').toBeGreaterThanOrEqual(found.bar.x);
+    expect(mid.x, '"−N" over the bar').toBeLessThanOrEqual(found.bar.x + found.bar.w);
+    expect(
+      Math.abs(mid.y - (found.bar.y + found.bar.h / 2)),
+      '"−N" on the bar',
+    ).toBeLessThanOrEqual(12);
     // The chat feed really was there to collide with.
     expect(found.others.some((o) => o.id.startsWith('chat-line'))).toBe(true);
   });

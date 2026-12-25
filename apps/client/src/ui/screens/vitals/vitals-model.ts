@@ -113,9 +113,11 @@ export function hitSide(deg: number): HitSide {
   return deg > 0 ? 'RIGHT' : 'LEFT';
 }
 
-/** The hit mark's ring round the aim point, px, and half the arc's width, degrees. */
+/** The hit mark's ring round the aim point, px. */
 export const HIT_RING = 105;
-export const HIT_HALF_SPAN = 25;
+/** The slash (#337 review: a short tapered blade, not an arc): its length and widest, px. */
+export const HIT_SLASH_LENGTH = 36;
+export const HIT_SLASH_WIDTH = 12;
 
 interface Box {
   top: number;
@@ -136,50 +138,53 @@ export function ringBelow(crossY: number, player: Box | null, floorY: number): n
 }
 
 /**
- * The hit mark's arc and its arrowhead as SVG paths in screen px, `deg` clockwise from up round
- * (`cx`, `cy`). The ring is `HIT_RING` wide and above the aim point, and `below` deep under it,
- * blending smoothly between the two at the sides. Where it would still cross `avoid` (the player,
- * when there is no room round them) it leaves a gap rather than draw over them.
+ * The hit mark (#337 review): one short tapered slash on the ring round (`cx`, `cy`), at `deg`
+ * clockwise from up, its point out towards where the blow came from and its wide end towards the
+ * aim point, as an SVG path in screen px. The ring is `HIT_RING` wide and above the aim point and
+ * `below` deep under it, blending at the sides. Where the slash would cross `avoid` (the player,
+ * when there is no room round them) it turns round the ring to the nearest clear place, 40
+ * degrees at most; with none, no mark is drawn rather than one over the body.
  */
-export function hitArcPaths(
+export function hitSlashPath(
   deg: number,
   cx: number,
   cy: number,
   below: number,
   avoid: { left: number; top: number; right: number; bottom: number } | null = null,
-): { arc: string; tip: string } {
-  const at = (d: number, out = 0): [number, number] => {
-    const a = (d * Math.PI) / 180;
-    const c = Math.cos(a);
-    const ry = c >= 0 ? HIT_RING : HIT_RING + (below - HIT_RING) * -c;
-    // Out along the line from the centre, so the arrowhead points away from it.
-    const x = Math.sin(a) * HIT_RING;
-    const y = -c * ry;
-    const len = Math.hypot(x, y) || 1;
-    const k = (len + out) / len;
-    return [cx + x * k, cy + y * k];
-  };
+): string {
   const PAD = 6;
-  const blocked = ([x, y]: [number, number]) =>
+  const inside = ([x, y]: readonly [number, number]) =>
     avoid !== null &&
     x > avoid.left - PAD &&
     x < avoid.right + PAD &&
     y > avoid.top - PAD &&
     y < avoid.bottom + PAD;
-  const f = (p: [number, number]) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
-  const steps = 20;
-  let arc = '';
-  let drawing = false;
-  for (let i = 0; i <= steps; i++) {
-    const p = at(deg - HIT_HALF_SPAN + (2 * HIT_HALF_SPAN * i) / steps);
-    if (blocked(p)) {
-      drawing = false;
-      continue;
-    }
-    arc += `${arc ? ' ' : ''}${drawing ? 'L' : 'M'} ${f(p)}`;
-    drawing = true;
+  const f = (p: readonly [number, number]) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+  const w = HIT_SLASH_WIDTH / 2;
+  for (const turn of [0, -10, 10, -20, 20, -30, 30, -40, 40]) {
+    const a = ((deg + turn) * Math.PI) / 180;
+    const c = Math.cos(a);
+    const ry = c >= 0 ? HIT_RING : HIT_RING + (below - HIT_RING) * -c;
+    const ox = Math.sin(a) * HIT_RING;
+    const oy = -c * ry;
+    const len = Math.hypot(ox, oy) || 1;
+    // Along the line out from the aim point, and across it.
+    const ux = ox / len;
+    const uy = oy / len;
+    const r0 = len - HIT_SLASH_LENGTH / 2;
+    const at = (r: number, side: number): [number, number] => [
+      cx + ux * r - uy * side,
+      cy + uy * r + ux * side,
+    ];
+    // A blade: wide and squared at the inner end, swelling a little, then to a point.
+    const pts = [
+      at(r0, -w * 0.8),
+      at(r0 + HIT_SLASH_LENGTH * 0.3, -w),
+      at(r0 + HIT_SLASH_LENGTH, 0),
+      at(r0 + HIT_SLASH_LENGTH * 0.3, w),
+      at(r0, w * 0.8),
+    ];
+    if (!pts.some(inside)) return `M ${pts.map(f).join(' L ')} Z`;
   }
-  const head = [at(deg - 5, -4), at(deg, 10), at(deg + 5, -4)];
-  const tip = head.some(blocked) ? '' : `M ${f(head[0]!)} L ${f(head[1]!)} L ${f(head[2]!)}`;
-  return { arc, tip };
+  return '';
 }

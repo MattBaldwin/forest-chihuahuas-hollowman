@@ -13,7 +13,7 @@ import styles from './VitalsHud.module.css';
 import {
   FADE_AFTER_MS,
   HIT_MS,
-  hitArcPaths,
+  hitSlashPath,
   hitBearing,
   hitSide,
   LOST_MS,
@@ -115,44 +115,49 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
     >
       <div className={styles.healthRow}>
         <HeartMark low={view.low} />
-        <div
-          className={styles.healthTrack}
-          role="meter"
-          aria-label="Health"
-          aria-valuemin={0}
-          aria-valuemax={view.healthMax}
-          aria-valuenow={view.health}
-          data-testid="health-bar"
-        >
-          <div className={styles.healthFill} style={{ width: pct(view.fraction) }} />
+        <div className={styles.trackBox}>
+          <div
+            className={styles.healthTrack}
+            role="meter"
+            aria-label="Health"
+            aria-valuemin={0}
+            aria-valuemax={view.healthMax}
+            aria-valuenow={view.health}
+            data-testid="health-bar"
+          >
+            <div className={styles.healthFill} style={{ width: pct(view.fraction) }} />
+            {view.lost && (
+              <div
+                key={lastHit?.seq}
+                className={styles.lostChip}
+                data-testid="health-lost-chip"
+                style={{
+                  left: pct(view.lost.to),
+                  width: pct(view.lost.from - view.lost.to),
+                  animationDuration: `${LOST_MS}ms`,
+                }}
+              />
+            )}
+          </div>
+          {/* What the hit took, rising out of the bar where it drained (#337 review). */}
           {view.lost && (
-            <div
+            <span
               key={lastHit?.seq}
-              className={styles.lostChip}
-              data-testid="health-lost-chip"
+              className={styles.lostValue}
+              data-testid="health-lost"
               style={{
-                left: pct(view.lost.to),
-                width: pct(view.lost.from - view.lost.to),
+                left: `clamp(14px, ${pct((view.lost.from + view.lost.to) / 2)}, calc(100% - 14px))`,
                 animationDuration: `${LOST_MS}ms`,
               }}
-            />
+            >
+              −{view.lost.amount}
+            </span>
           )}
         </div>
         <span className={styles.healthValue} data-testid="health-value">
           {view.health}
         </span>
       </div>
-      {/* What the hit took, beside the card. */}
-      {view.lost && (
-        <span
-          key={lastHit?.seq}
-          className={styles.lostValue}
-          data-testid="health-lost"
-          style={{ animationDuration: `${LOST_MS}ms` }}
-        >
-          −{view.lost.amount}
-        </span>
-      )}
       {view.stamina && (
         <div
           className={styles.staminaRow}
@@ -232,7 +237,7 @@ export function HitMark() {
   const deg = hitBearing(me, hit.source);
   const cy = crosshairY();
   const player = playerOnScreen();
-  const { arc, tip } = hitArcPaths(
+  const slash = hitSlashPath(
     deg,
     window.innerWidth / 2,
     cy,
@@ -251,10 +256,7 @@ export function HitMark() {
       aria-hidden="true"
     >
       <svg>
-        <path className={styles.hitShadow} d={arc} />
-        <path className={styles.hitArc} d={arc} />
-        <path className={styles.hitTipShadow} d={tip} />
-        <path className={styles.hitTip} d={tip} />
+        <path className={styles.hitSlash} d={slash} data-testid="hit-slash" />
       </svg>
     </div>
   );

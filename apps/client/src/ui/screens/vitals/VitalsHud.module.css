@@ -140,21 +140,55 @@
 }
 
 /* "−12" beside the card, on its own small panel, fading as the chip drains. */
+/* The bar and what rises out of it. */
+.trackBox {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+}
+
+/* "−N" (#337 review): rises out of the bar where it drained, then fades, never apart from the
+   card. Centred on the drained chunk (kept over the track) and lifted at most 10 px. */
 .lostValue {
   position: absolute;
-  top: 6px;
-  left: calc(100% + 6px);
-  padding: 3px 6px;
+  top: 50%;
+  z-index: 1;
+  translate: -50% -50%;
+  padding: 2px 5px;
   font-size: var(--font-size-sm);
   font-weight: 700;
   line-height: 1;
   color: rgb(255 226 180);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  pointer-events: none;
   background: var(--hud-panel-bg);
-  border: 1px solid var(--hud-panel-border);
-  border-radius: var(--hud-panel-radius);
-  animation: lost-fade linear forwards;
+  border: 1px solid rgb(255 160 60 / 55%);
+  border-radius: 999px;
+  animation: lost-rise ease-out forwards;
+}
+
+@keyframes lost-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.5);
+  }
+
+  12% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1);
+  }
+
+  70% {
+    opacity: 1;
+    transform: translateY(-9px);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
 }
 
 .staminaRow {
@@ -223,7 +257,8 @@
   animation: edge-breathe 2.6s ease-in-out infinite alternate;
 }
 
-/* The hit mark: an arc on a ring round the aim point (drawn in screen px, see `hitArcPaths`). */
+/* The hit mark: a short slash on a ring round the aim point, pointing out to the blow (screen px,
+   see `hitSlashPath`). */
 .hitMark {
   position: absolute;
   inset: 0;
@@ -237,44 +272,18 @@
   overflow: visible;
 }
 
-.hitShadow {
-  fill: none;
+.hitSlash {
+  fill: var(--color-ember);
+  /* A dark edge so it reads over a bright sky or snow; painted under the fill. */
   stroke: rgb(9 12 16 / 75%);
-  stroke-width: 10;
-  stroke-linecap: round;
-}
-
-.hitArc {
-  fill: none;
-  stroke: var(--color-ember);
-  stroke-width: 5;
-  stroke-linecap: round;
-}
-
-.hitTipShadow {
-  fill: none;
-  stroke: rgb(9 12 16 / 75%);
-  stroke-width: 8;
-  stroke-linecap: round;
+  stroke-width: 3;
   stroke-linejoin: round;
+  paint-order: stroke;
 }
 
-.hitTip {
-  fill: none;
-  stroke: var(--color-ember);
-  stroke-width: 3.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* A blocked blow: the same mark, cold and thinner (it got through, but little). */
-.hitMark[data-blocked='true'] .hitArc,
-.hitMark[data-blocked='true'] .hitTip {
-  stroke: var(--color-moon);
-}
-
-.hitMark[data-blocked='true'] .hitArc {
-  stroke-width: 3.5;
+/* A blocked blow: the same mark, cold (it got through, but little). */
+.hitMark[data-blocked='true'] .hitSlash {
+  fill: var(--color-moon);
 }
 
 @keyframes lost-drain {
@@ -344,7 +353,8 @@
     animation: none;
   }
 
-  .lostChip {
+  .lostChip,
+  .lostValue {
     animation: lost-fade linear forwards;
   }
 

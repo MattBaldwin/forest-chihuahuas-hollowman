@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { gameStore, publishEvents, resetGameState, type HitView } from '../src/state/game-store';
 import {
   FADE_AFTER_MS,
-  hitArcPaths,
+  hitSlashPath,
+  HIT_SLASH_LENGTH,
   HIT_RING,
   hitBearing,
   hitSide,
@@ -125,37 +126,46 @@ describe('the hit mark never crosses the player (#337)', () => {
   it('draws behind hits clear of the player box, ahead ones on the plain ring', () => {
     const player = { left: 123, top: 441, right: 193, bottom: 659 };
     const below = ringBelow(362, player, 844 - 34 - 22);
-    const behind = pts(hitArcPaths(180, 195, 362, below).arc);
-    for (const [x, y] of behind) {
+    for (const [x, y] of pts(hitSlashPath(180, 195, 362, below, player))) {
       const inside = x > player.left && x < player.right && y > player.top && y < player.bottom;
       expect(inside, `${x},${y}`).toBe(false);
       expect(y).toBeGreaterThan(362);
     }
-    const ahead = pts(hitArcPaths(0, 195, 362, below).arc);
-    for (const [x, y] of ahead) expect(Math.hypot(x - 195, y - 362)).toBeCloseTo(HIT_RING, 0);
-    // The arrowhead points out, away from the aim point.
-    const [, apex] = pts(hitArcPaths(0, 195, 362, below).tip);
-    expect(apex![1]).toBeLessThan(362 - HIT_RING);
+    // Ahead: on the ring above the aim point, straight up.
+    for (const [x] of pts(hitSlashPath(0, 195, 362, below)))
+      expect(Math.abs(x - 195)).toBeLessThanOrEqual(6);
   });
-});
 
-describe('with no room round the player (#337)', () => {
-  it('leaves a gap where the body is rather than draw over it', () => {
+  it('is a short slash pointing out to where the blow came from, not along the ring', () => {
+    // From the right (90): the point is the right-most point, level with the aim point.
+    const right = pts(hitSlashPath(90, 195, 362, 105));
+    const tip = right.reduce((a, b) => (b[0] > a[0] ? b : a));
+    expect(tip[1]).toBeCloseTo(362, 0);
+    expect(tip[0]).toBeGreaterThan(195 + 105);
+    // Short: across its line it is only its width, not an arc's span round the ring.
+    const ys = right.map(([, y]) => y);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(12.5);
+    const xs = right.map(([x]) => x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(HIT_SLASH_LENGTH, 0);
+    // Tapered: wide at the inner end, a point at the outer.
+    const inner = right.filter(([x]) => x < 195 + 105 - HIT_SLASH_LENGTH / 2 + 1);
+    expect(inner).toHaveLength(2);
+    expect(Math.abs(inner[0]![1] - inner[1]![1])).toBeGreaterThan(8);
+  });
+
+  it('with no room round the player, turns to the nearest clear place rather than draw over the body', () => {
     // Sideways with the feet below the safe floor: the ring under them would cross the legs.
     const player = { left: 367, top: 180, right: 445, bottom: 362 };
     const below = ringBelow(195, player, 390 - 21 - 22);
-    const { arc, tip } = hitArcPaths(180, 422, 195, below, player);
-    // What is left of the arc is under the aim point, off the body (the camera keeps the
-    // player a little left of centre, so it is the right-hand part).
-    expect(arc).not.toBe('');
-    for (const m of arc.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)) {
-      const x = Number(m[1]);
-      const y = Number(m[2]);
+    const slash = hitSlashPath(170, 422, 195, below, player);
+    expect(slash).not.toBe('');
+    for (const [x, y] of pts(slash)) {
       const inside = x > player.left - 6 && x < player.right + 6 && y > player.top - 6;
       expect(inside, `${x},${y}`).toBe(false);
     }
-    // The arrowhead would sit on the body: left out.
-    expect(tip).toBe('');
+    // Straight down through the body, with nowhere to slide to: none rather than over them.
+    const tall = { left: 300, top: 0, right: 540, bottom: 2000 };
+    expect(hitSlashPath(180, 422, 195, below, tall)).toBe('');
   });
 });
 
