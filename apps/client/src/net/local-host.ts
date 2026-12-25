@@ -18,6 +18,8 @@ import {
 } from '@fch/protocol';
 import type {
   createSim as CreateSim,
+  defaultContent as DefaultContent,
+  startStateForScenario as StartStateForScenario,
   Sim,
   StaticWorldData,
   TickProfiler as TickProfilerClass,
@@ -76,6 +78,12 @@ export interface LocalGameOptions {
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
    */
   startPhase?: Phase;
+  /**
+   * Start from this `start-scenario` (#306: Test starts, test-kit builds only): the sim builds
+   * the game from the scenario's described state through its normal rules. An id that names no
+   * scenario starts a new game. `startPhase` still overrides the scenario's phase.
+   */
+  scenario?: string;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -84,6 +92,9 @@ export interface SimModule {
   createSim: typeof CreateSim;
   /** Present to time ticks (#156); hosts given a `reportTimings` callback use it. */
   TickProfiler?: typeof TickProfilerClass;
+  /** Present to start from a scenario (#306: `scenario`); with the content the sim runs. */
+  startStateForScenario?: typeof StartStateForScenario;
+  defaultContent?: typeof DefaultContent;
 }
 
 /** Ticks per timing report: one a second. */
@@ -156,8 +167,14 @@ export class LocalGameHost {
     }
     const world =
       typeof this.options.world === 'function' ? this.options.world() : this.options.world;
+    const scenario = this.options.scenario;
+    const start =
+      scenario && simModule.startStateForScenario && simModule.defaultContent
+        ? simModule.startStateForScenario(simModule.defaultContent(), scenario, LOCAL_PLAYER_ID)
+        : null;
     const sim = simModule.createSim({
       ...(this.profiler ? { profiler: this.profiler } : {}),
+      ...(start ? { start } : {}),
       seed: this.options.seed,
       mode: 'SINGLE_PLAYER',
       ...(this.options.sparring?.deathRules

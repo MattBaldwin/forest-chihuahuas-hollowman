@@ -23,6 +23,7 @@ import type { InteractionProvider } from '../interaction/interaction';
 import type { IntentHandlers, IntentOutcome } from '../intents';
 import type { InventoryActions } from '../inventory/actions';
 import {
+  addItem,
   cloneInventory,
   countItem,
   createInventory,
@@ -63,6 +64,11 @@ export interface CampStash {
    * nothing; returns whether it took them. Announced as `REMOVED`.
    */
   take(itemId: string, count: number): boolean;
+  /**
+   * Put `count` units of `itemId` in (a sim action, not a player: a test start or a loaded save),
+   * stacked as a deposit would be. Returns the units that did not fit. Announced as `ADDED`.
+   */
+  put(itemId: string, count: number): number;
   /** The whole stash as a `STASH_CHANGED` `SYNC` event (join, reconnect, reload), not emitted. */
   sync(): SimEvent;
   readonly provider: InteractionProvider;
@@ -186,6 +192,11 @@ export function createCampStash(deps: StashDeps): CampStash {
       if (!removeItem(stash(), itemId, count).ok) return false;
       deps.events.emit(changedEvent('REMOVED'));
       return true;
+    },
+    put(itemId, count) {
+      const left = addItem(stash(), itemId, count, items, deps.nextInstanceId);
+      if (left < count) deps.events.emit(changedEvent('ADDED'));
+      return left;
     },
     sync: () => changedEvent('SYNC'),
     provider,

@@ -12,7 +12,14 @@ import { INITIAL_SEARCH } from '../router';
 import { INTERPOLATION_DELAY_MS } from './entity-mirror';
 import { parseNetworkConditions, SimulatedNetworkTransport } from './network-simulator';
 import { SINGLE_PLAYER_SEED } from './single-player-seed';
-import { starterKit, wantsStarterKit, wantsTestPhase, wantsTestSpawn } from './starter-kit';
+import {
+  TEST_KIT,
+  starterKit,
+  wantsStarterKit,
+  wantsTestPhase,
+  wantsTestSpawn,
+  wantsTestStart,
+} from './starter-kit';
 import { soloBots } from './solo-bots';
 import { sparDeathRules, sparDownRules, sparDownsYou, wantsSparring } from './sparring';
 import type { ResumeTicket } from './resume-ticket';
@@ -20,7 +27,7 @@ import type { GameTransport } from './transport';
 
 /** What the GAME scene was asked to start (scene params). */
 export type GameLaunch =
-  | { mode: 'SINGLE_PLAYER' }
+  | { mode: 'SINGLE_PLAYER'; scenario?: string }
   | { mode: 'MULTIPLAYER'; host: true }
   | { mode: 'MULTIPLAYER'; host: false; code: string }
   | { mode: 'MULTIPLAYER'; resume: ResumeTicket };
@@ -31,8 +38,16 @@ function isResumeTicket(value: unknown): value is ResumeTicket {
 }
 
 /** Read launch params passed to the GAME scene; anything unrecognized is single player. */
-export function parseGameLaunch(params: Readonly<Record<string, unknown>>): GameLaunch {
-  if (params.mode !== 'MULTIPLAYER') return { mode: 'SINGLE_PLAYER' };
+export function parseGameLaunch(
+  params: Readonly<Record<string, unknown>>,
+  search = INITIAL_SEARCH,
+  testKit = TEST_KIT,
+): GameLaunch {
+  if (params.mode !== 'MULTIPLAYER') {
+    // A test start (#306): test-kit builds only, and single player only.
+    const scenario = wantsTestStart(params, search, testKit);
+    return scenario ? { mode: 'SINGLE_PLAYER', scenario } : { mode: 'SINGLE_PLAYER' };
+  }
   if (isResumeTicket(params.resume)) return { mode: 'MULTIPLAYER', resume: params.resume };
   if (typeof params.code === 'string')
     return { mode: 'MULTIPLAYER', host: false, code: params.code };
@@ -151,6 +166,7 @@ export async function createTransport(
       ...(wantsStarterKit(search) ? { starterKit: starterKit(gameContent()) } : {}),
       ...(wantsTestSpawn(search) ? { spawnNear: wantsTestSpawn(search) as string } : {}),
       ...(wantsTestPhase(search) ? { startPhase: wantsTestPhase(search) as Phase } : {}),
+      ...(launch.scenario ? { scenario: launch.scenario } : {}),
     };
     // The worker is handed back when the game ends and reused for the next one.
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);

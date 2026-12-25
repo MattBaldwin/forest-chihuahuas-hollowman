@@ -69,6 +69,12 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds) |
 | `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)           |
 | `?spar=down`                        | …and the executioner downs you instead, under the real death rules (same builds)       |
+| `?start=midway`                     | Single player from a test start (`scratch`, `midway`, `endgame`; dev, e2e, preview)    |
+
+The same builds have **Single Player → Test starts** on the menu: a game from scratch, midway or
+at the endgame, built by the sim from a described state (#306; see
+[docs/process/start-scenarios.md](docs/process/start-scenarios.md)). A production build leaves it
+out, and the game server ignores any start a client sends.
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -539,7 +545,7 @@ A public preview of the single-player client: **https://mattbaldwin.github.io/fo
   `FCH_BASE_PATH` (the sub-path, default `/`), `FCH_SOURCEMAPS=false` (default on) and
   `VITE_MULTIPLAYER=off` (default on), `VITE_LOOKDEV=on` (default off outside dev) and
   `VITE_TEST_KIT=on` (lets `?kit=1` start single player with one of every item, to try the
-  inventory, and `?phase=` start it at another phase; default off). Every build also writes `404.html`, a copy of
+  inventory, `?phase=` start it at another phase, and the menu's Test starts; default off). Every build also writes `404.html`, a copy of
   `index.html`, so static hosts serve the app for deep links.
 - **Locally:** `pnpm e2e:pages` builds the preview into `apps/client/dist-pages` under
   `/fch-preview/` (or `FCH_BASE_PATH`) and runs the smoke test against `vite preview --base`:
