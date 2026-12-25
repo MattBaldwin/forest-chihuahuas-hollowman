@@ -28,6 +28,8 @@ export interface Crop {
   casters?: readonly Caster[];
   /** Casts only this near the camera (m), for low plants; as far as shadows go otherwise. */
   castWithin?: number;
+  /** Not drawn nearer than this (m): what must never be seen up close. */
+  from?: number;
   /** Instances, 16 floats each, and their tints, 3 floats each. */
   matrices: Float32Array;
   colors: Float32Array;
@@ -181,6 +183,7 @@ export class Scatter {
     for (const c of list) {
       const { center, radius } = c.sphere;
       const d = this.away(center);
+      if (d < (crop.from ?? 0)) continue;
       const level = crop.levels.findIndex((l) => d < l.until * this.detail);
       if (level < 0) continue;
       this.sphere.center.copy(center);

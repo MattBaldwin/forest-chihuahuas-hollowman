@@ -225,8 +225,10 @@
   .nav > * {
     grid-column: 1 / -1;
   }
-  .nav > .pair {
-    grid-column: auto;
+  .nav > .pair,
+  .nav > .trial,
+  .nav > .trial + button {
+    grid-column: auto; /* the look trial's button (#315) shares a line with Settings */
   }
   .name {
     margin-bottom: 0;

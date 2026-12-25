@@ -51,32 +51,47 @@ function leaf(g: Ctx, x: number, y: number, a: number, len: number, wide: number
   g.restore();
 }
 
-/** Leaves fanning out of a cell's centre, the back ones dark, the front ones light. */
-function cluster(
-  g: Ctx,
-  ox: number,
-  oy: number,
-  s: number,
-  seed: string,
-  count: number,
-  len: number,
-) {
+/**
+ * A few leafy twigs crossing in a cell: leaves in pairs along each, the back ones dark, the front
+ * ones light. No common centre, so a crown of these never reads as rows of rosettes.
+ */
+function spray(g: Ctx, ox: number, oy: number, s: number, seed: string, len: number) {
   const rng = createRng(seed);
-  for (let i = 0; i < count; i++) {
-    const t = i / (count - 1);
-    const r = (1 - t) * s * 0.3 + rng.float(0, s * 0.05);
-    const a = i * 2.39996 + rng.float(-0.25, 0.25);
-    const l = s * len * rng.float(0.82, 1.12);
-    const reach = Math.min(r, s * 0.47 - l);
-    leaf(
-      g,
-      ox + s / 2 + Math.cos(a) * reach,
-      oy + s / 2 + Math.sin(a) * reach,
-      a + rng.float(-0.45, 0.45),
-      l,
-      l * rng.float(0.27, 0.34),
-      0.42 + 0.42 * t + rng.float(-0.05, 0.05),
-    );
+  const twigs = 13;
+  for (let k = 0; k < twigs; k++) {
+    const depth = k / (twigs - 1);
+    const a = k * 2.39996 + rng.float(-0.5, 0.5);
+    // Each starts somewhere off the middle and heads outwards, bending as it goes.
+    const from = s * rng.float(0.02, 0.17) * (1 - 0.4 * depth);
+    const turn = a + rng.float(-0.9, 0.9);
+    let x = s / 2 + Math.cos(turn) * from;
+    let y = s / 2 + Math.sin(turn) * from;
+    let dir = a;
+    const reach = s * rng.float(0.2, 0.36) * (1 - 0.35 * depth);
+    const pairs = Math.max(3, Math.round(reach / (s * len * 0.42)));
+    const bend = rng.float(-0.22, 0.22);
+    for (let i = 0; i <= pairs; i++) {
+      const t = i / pairs;
+      for (const side of i === pairs ? [0] : [-1, 1]) {
+        const l = s * len * (1 - 0.3 * t) * rng.float(0.78, 1.15);
+        const angle = dir + side * rng.float(0.7, 1.15) * (1 - 0.35 * t);
+        const [tx, ty] = [x + Math.cos(angle) * l - s / 2, y + Math.sin(angle) * l - s / 2];
+        const over = Math.hypot(tx, ty) / (s * 0.485);
+        const fit = over > 1 ? 1 / over : 1;
+        leaf(
+          g,
+          ox + s / 2 + (x - s / 2) * fit,
+          oy + s / 2 + (y - s / 2) * fit,
+          angle,
+          l * fit,
+          l * rng.float(0.3, 0.4),
+          0.4 + 0.36 * depth + 0.1 * t + rng.float(-0.06, 0.06),
+        );
+      }
+      x += (Math.cos(dir) * reach) / pairs;
+      y += (Math.sin(dir) * reach) / pairs;
+      dir += bend;
+    }
   }
 }
 
@@ -191,13 +206,13 @@ export type LeafCell = keyof typeof LEAF_CELL;
 export function leafAtlas(size = 1024): Texture {
   const g = canvas(size);
   const s = size / 2;
-  cluster(g, 0, 0, s, 'look-trial/broad', 30, 0.27);
+  spray(g, 0, 0, s, 'look-trial/broad', 0.155);
   // A solid spot at the first cluster's heart, for shapes that need no cut-out (`SOLID` in plants).
   g.fillStyle = grey(0.667);
   g.beginPath();
   g.arc(s / 2, s / 2, 7, 0, TAU);
   g.fill();
-  cluster(g, s, 0, s, 'look-trial/small', 58, 0.17);
+  spray(g, s, 0, s, 'look-trial/small', 0.115);
   bough(g, 0, s, s);
   frond(g, s, s, s);
   const base = g.getImageData(0, 0, size, size).data;
@@ -231,7 +246,12 @@ export function leafAtlas(size = 1024): Texture {
         for (let y = y0; y < y0 + cell; y++)
           for (let x = x0; x < x0 + cell; x++) {
             const k = (y * half + x) * 4 + 3;
-            next[k] = Math.min(255, next[k]! * hi);
+            // Bends the ramp about the cut instead of scaling it: scaling pushes the soft edge to
+            // full and leaves steps the size of a texel along every leaf.
+            const cut = 127.5 / hi;
+            const a = next[k]!;
+            next[k] =
+              a < cut ? (a * 127.5) / cut : 127.5 + ((a - cut) * 127.5) / Math.max(1, 255 - cut);
           }
       });
     }

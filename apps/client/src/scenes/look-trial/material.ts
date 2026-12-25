@@ -10,7 +10,8 @@ import {
   ShaderChunk,
   type Texture,
 } from 'three';
-import { T } from './uniforms';
+import { DARK_PLACES } from './layout';
+import { LAMPS, T } from './uniforms';
 
 /**
  * The trial's one surface shader (#315), as patches on three's own lit materials so shadows, the
@@ -56,10 +57,11 @@ uniform vec4 ltAir;
 uniform vec3 ltGlow;
 uniform vec3 ltDark;
 uniform vec3 ltMist;
-uniform vec4 ltPlaces[ 4 ];
+uniform vec4 ltPlaces[ ${DARK_PLACES.length} ];
+uniform vec4 ltLamps[ ${LAMPS} ];
 float ltDarkness( vec3 p ) {
   float k = 0.0;
-  for ( int i = 0; i < 4; i ++ ) {
+  for ( int i = 0; i < ${DARK_PLACES.length}; i ++ ) {
     vec4 c = ltPlaces[ i ];
     k = max( k, c.w * ( 1.0 - smoothstep( c.z * 0.5, c.z * 1.08, distance( p.xz, c.xy ) ) ) );
   }
@@ -110,7 +112,7 @@ export const SMOOTH_SHADOWS = ((): string => {
 /** Crowns shade themselves softly: hard shade among leaves reads as black blots. */
 const CROWN_SHADOWS = SMOOTH_SHADOWS.replace(
   'return mix( 1.0, shadow, shadowIntensity );',
-  'return mix( 1.0, shadow, shadowIntensity * ( 1.0 - 0.45 * vLtCrown ) );',
+  'return mix( 1.0, shadow, shadowIntensity * ( 1.0 - 0.45 * max( vLtCrown, 0.0 ) ) );',
 );
 
 function vertex(o: SurfaceOptions): [string, string] {
@@ -168,6 +170,20 @@ if ( dot( aCard, aCard ) > 0.0 ) {
   vLtWorld += spread;
   vLtNormal = normalize( vLtNormal + spread * 0.35 );
   transformed += ( spread * mat3( ltModel ) ) / ( size * size );
+} else if ( uv.x < 0.5 && uv.y < 0.5 ) { // the atlas's bough cell, so a bough moves whole
+  // A conifer's boughs draw in on the side the camera is up against: cutting them left floating ends.
+  vec2 arm = vLtWorld.xz - ltModel[ 3 ].xz;
+  vec2 eye = cameraPosition.xz - ltModel[ 3 ].xz;
+  float high = vLtWorld.y - cameraPosition.y;
+  // Under the tree itself, on every side.
+  float near = 1.4 * ( 1.0 - smoothstep( 2.4, 4.6, length( eye ) ) );
+  float in_ = smoothstep( 0.2 - near, 0.6 - near, dot( normalize( arm + 1e-4 ), normalize( eye ) ) )
+    * ( 1.0 - smoothstep( 5.4, 7.4, length( eye ) ) )
+    * ( 1.0 - smoothstep( 1.6, 3.4, high ) );
+  vec3 pull = vec3( - arm.x, 0.0, - arm.y ) * in_ * 0.96;
+  vLtCrown = - in_;
+  vLtWorld += pull;
+  transformed += ( pull * mat3( ltModel ) ) / dot( ltModel[ 0 ].xyz, ltModel[ 0 ].xyz );
 }`
     : ''
 }
@@ -183,18 +199,26 @@ if ( dot( aCard, aCard ) > 0.0 ) {
 const CLEAR = /* glsl */ `
 varying float vLtTall;
 float ltClear( vec3 p ) {
-  float high = smoothstep( 1.0, 1.4, vLtTall ) * smoothstep( - 2.3, - 1.7, p.y - cameraPosition.y );
+  float high = smoothstep( 1.75, 2.1, vLtTall ) * smoothstep( - 2.3, - 1.7, p.y - cameraPosition.y );
   return mix( 1.0, smoothstep( 2.6, 4.9, distance( p, cameraPosition ) ), high );
 }`;
-/** Clusters fold away in the vertex shader; the solid shapes behind them are cut clean. */
-const OPEN_VIEW = /* glsl */ `if ( vLtCrown < 0.5 && ltClear( vLtWorld ) < 0.55 ) discard;`;
+/** Clusters fold away in the vertex shader; the solid hearts behind them (`SOLID`) are cut clean. */
+const OPEN_VIEW = /* glsl */ `if ( vLtCrown < - 0.85 ) discard; // a bough drawn right in: only a smear on the trunk
+  if ( vLtCrown < 0.5 && distance( vLtLeaf, vec2( 0.25, 0.75 ) ) < 1e-3 && ltClear( vLtWorld ) < 0.98 ) discard;`;
 
 function fragmentPars(o: SurfaceOptions, struct: string, direct: string): string {
+  const [knee, cap] = o.rim ? ['2.2', '2.6'] : o.leaves ? ['4.0', '3.5'] : ['3.0', '3.0'];
   return /* glsl */ `
 #undef RE_Direct
 #define RE_Direct LtDirect
 void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, const in vec3 v, const in vec3 cc, const in ${struct} material, inout ReflectedLight reflected ) {
-  ${direct}( light, gp, n, v, cc, material, reflected );
+  // A flashlight or a fire falls off so steeply that what is close burns out before what is far
+  // shows. The eye adapts: past a level, more light adds less. People keep more of it than leaves.
+  IncidentLight lamp = light;
+  float most = max( max( light.color.r, light.color.g ), light.color.b );
+  float over = max( most - ${knee}, 0.0 );
+  lamp.color *= mix( ( min( most, ${knee} ) + over * ${cap} / ( ${cap} + over ) ) / max( most, 1e-3 ), 1.0, ltDay );
+  ${direct}( lamp, gp, n, v, cc, material, reflected );
   float nl = dot( n, light.direction );
   ${
     o.through
@@ -225,12 +249,18 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
  */
 const EDGE = /* glsl */ `
   float ltE = pow( 1.0 - max( dot( normalize( ( viewMatrix * vec4( normalize( vLtNormal ), 0.0 ) ).xyz ), normalize( vViewPosition ) ), 0.0 ), 3.0 );
-  outgoingLight += mix( vec3( 0.1, 0.24, 0.42 ), vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE * smoothstep( - 0.5, 0.7, ltN.y - 0.25 * ltN.z ) * ( 0.35 + diffuseColor.rgb );
+  // At night the edge is lit harder with distance, or someone far off sinks into the trees.
+  float ltApart = 1.0 + 2.6 * ( 1.0 - ltDay ) * smoothstep( 4.0, 15.0, length( vViewPosition ) );
+  outgoingLight += mix( vec3( 0.14, 0.3, 0.46 ) * ltApart, vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE * smoothstep( - 0.5, 0.7, ltN.y - 0.25 * ltN.z ) * ( 0.35 + diffuseColor.rgb );
   outgoingLight += diffuseColor.rgb * mix( vec3( 0.11, 0.15, 0.2 ), vec3( 0.21, 0.17, 0.115 ) * ( 0.3 + 0.7 * ( 1.0 - ltE ) ), ltDay );`;
 
 /** Moonlight finds its way under the leaves: a floor of light keeps their undersides off black. */
 const NIGHT_LEAVES = /* glsl */ `
   outgoingLight += diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * ( 1.0 - ltDay ) * ( 0.65 - 0.35 * ltN.y );`;
+/** The same for trunks, and a pale edge that sets them apart from the dark behind. */
+const NIGHT_WOOD = /* glsl */ `
+  float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
+  outgoingLight += ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) + ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) ) * ( 1.0 - ltDay );`;
 
 function surface(o: SurfaceOptions, tint?: string): string {
   const n = (v: number | undefined, d: number) => (v ?? d).toFixed(4);
@@ -283,7 +313,14 @@ const FINISH = /* glsl */ `
   float ltL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
   float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
   outgoingLight = mix( outgoingLight, ltL * vec3( 0.62, 1.0, 1.42 ), 0.62 * ( 1.0 - ltDay ) * ltCool );
-  outgoingLight = mix( outgoingLight, outgoingLight * 0.1 + ltDark, ltDk );
+  outgoingLight = mix( outgoingLight, outgoingLight * 0.32 + ltDark, ltDk );
+  // Lanterns someone keeps lit: the nearest few, without shadows. Their glass is the light itself.
+  if ( ltDay < 0.95 ) for ( int i = 0; i < ${LAMPS}; i ++ ) {
+    vec3 to = ltLamps[ i ].xyz - vLtWorld;
+    float d2 = dot( to, to );
+    float lit = 0.35 + 0.65 * max( dot( ltN, to ) * inversesqrt( d2 + 1e-4 ), 0.0 );
+    outgoingLight += diffuseColor.rgb * vec3( 1.0, 0.5, 0.17 ) * ltLamps[ i ].w * lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 25.0, 90.0, d2 ) );
+  }
   outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk );
 #include <opaque_fragment>`;
 
@@ -338,7 +375,7 @@ export function trialMaterial(
 varying vec3 vLtWorld; varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
-${o.leaves ? 'varying float vLtCrown;' : ''}
+${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;
 ${AIR_PARS}${extra?.pars ?? ''}`,
@@ -348,7 +385,7 @@ ${AIR_PARS}${extra?.pars ?? ''}`,
       .replace('#include <normal_fragment_maps>', '')
       .replace(
         '#include <opaque_fragment>',
-        (o.rim ? EDGE : o.leaves ? NIGHT_LEAVES : '') + FINISH,
+        (o.rim ? EDGE : o.leaves ? NIGHT_LEAVES : extra ? '' : NIGHT_WOOD) + FINISH,
       );
   };
   const key = JSON.stringify([

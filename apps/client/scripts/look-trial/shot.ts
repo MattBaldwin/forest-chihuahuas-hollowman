@@ -125,7 +125,7 @@ await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
 const page = await context.newPage();
 page.on('pageerror', (e) => console.log('page error:', e.message));
 await page.goto(
-  `http://localhost:5373/?quality=${process.env.QUALITY ?? 'medium'}&dynres=0&${query}`,
+  `http://localhost:${process.env.PORT ?? 5373}/?quality=${process.env.QUALITY ?? 'medium'}&dynres=0&${query}`,
 );
 await page.getByTestId('age-confirm').click();
 await page.getByTestId('display-name').fill('Ana');
@@ -153,7 +153,12 @@ const playerZ = () =>
   });
 const blind = (on: boolean) =>
   page.evaluate((b) => void ((window as unknown as { __blind: boolean }).__blind = b), on);
-if (process.env.UNTIL_Z) await blind(true);
+if (process.env.UNTIL_Z) {
+  // Until the shaders are built the page stalls, and a held finger would run on meanwhile.
+  await page.waitForTimeout(15_000);
+  await blind(true);
+  await page.waitForTimeout(1500);
+}
 for (const [x0, y0, x1, y1, ms] of JSON.parse(process.env.TOUCH ?? '[]') as number[][]) {
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at: number[][]) =>
     cdp.send('Input.dispatchTouchEvent', {
@@ -166,6 +171,9 @@ for (const [x0, y0, x1, y1, ms] of JSON.parse(process.env.TOUCH ?? '[]') as numb
   const until = Date.now() + ms!;
   while (Date.now() < until) {
     if (process.env.UNTIL_Z && (await playerZ()) < Number(process.env.UNTIL_Z)) {
+      // Held still while the first pictures draw; the camera catches up meanwhile.
+      await page.evaluate(() => void ((window as unknown as Handles).__FCH_HOLD__ = true));
+      console.log('let go at', await playerZ());
       await blind(false);
       // Still moving: the picture comes before the finger lifts.
       if (process.env.FRAMES)
