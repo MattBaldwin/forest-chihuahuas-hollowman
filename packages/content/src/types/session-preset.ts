@@ -20,6 +20,7 @@ type SessionPresetFields = {
   id: string;
   mode: (typeof GAME_MODES)[number];
   sessionLength?: (typeof SESSION_LENGTHS)[number] | undefined;
+  containers?: boolean | undefined;
 };
 
 /**
@@ -51,6 +52,11 @@ export function checkSessionPresets(defs: readonly SessionPresetFields[]): RuleV
         message: 'SINGLE_PLAYER presets have no sessionLength',
       });
     }
+  }
+  // The lobby picks a multiplayer preset after the world exists, so they agree on containers.
+  const multi = defs.filter((d) => d.mode === 'MULTIPLAYER');
+  if (new Set(multi.map((d) => d.containers ?? false)).size > 1) {
+    out.push({ message: 'MULTIPLAYER presets must agree on `containers`' });
   }
   const single = defs.filter((d) => d.mode === 'SINGLE_PLAYER').length;
   if (single !== 1) out.push({ message: `Need exactly one SINGLE_PLAYER preset, found ${single}` });
@@ -90,6 +96,12 @@ const SessionPresetType = defineContentType(
     phaseSeconds: PhaseDurations,
     /** Planned days before the final assault (the clock keeps counting past it). */
     days: z.number().int().positive().max(100),
+    /**
+     * Lootable containers at points of interest (#37). Off in every preset until their art
+     * passes review: no container is placed, offered or drawn. Test-kit, dev and test builds
+     * turn them on (`SimOptions.containersOn`).
+     */
+    containers: z.boolean().default(false),
     /** Creature spawning around the players (#46). */
     enemySpawns: EnemySpawns.prefault({}),
   }),

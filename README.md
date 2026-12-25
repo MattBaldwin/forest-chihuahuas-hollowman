@@ -260,7 +260,9 @@ See [ADR 0063](docs/adr/0063-shared-camp-stash.md).
 
 `pnpm --filter @fch/server dev` starts the Colyseus server with reload on change, on port 2567 by
 default. It reads `.env` at the repo root if present. Copy `.env.example` and see it for every
-variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL` and `SHUTDOWN_TIMEOUT_MS`.
+variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT_MS` and
+`LOOT_CONTAINERS` (`on` places lootable containers in this server's games; off by default until
+their art passes review, #37).
 
 - `GET /health` returns `200` with `{ status, service, version, protocolVersion, uptimeSeconds }`.
 - Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.

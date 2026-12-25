@@ -24,6 +24,17 @@ describe('session presets', () => {
     expect(cycleSeconds(sessionPresetFor(all, 'MULTIPLAYER', 'STANDARD'))).toBe(810);
   });
 
+  it('keeps every multiplayer preset agreed on containers (#37): the lobby picks one later', () => {
+    const full = [mp('a', 'SHORT'), mp('b', 'STANDARD'), mp('c', 'LONG'), sp];
+    const on = <T extends object>(p: T) => ({ ...p, containers: true });
+    expect(checkSessionPresets([...full.slice(0, 3).map(on), sp])).toEqual([]);
+    expect(
+      checkSessionPresets([on(mp('a', 'SHORT')), mp('b', 'STANDARD'), mp('c', 'LONG'), sp]),
+    ).toEqual([{ message: 'MULTIPLAYER presets must agree on `containers`' }]);
+    // Single player may differ: it has its own preset.
+    expect(checkSessionPresets([...full.slice(0, 3), { ...sp, containers: true }])).toEqual([]);
+  });
+
   it('rejects a missing, duplicated or misplaced session length', () => {
     const full = [mp('a', 'SHORT'), mp('b', 'STANDARD'), mp('c', 'LONG'), sp];
     expect(checkSessionPresets(full)).toEqual([]);

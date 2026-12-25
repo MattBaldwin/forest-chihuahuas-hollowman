@@ -184,6 +184,15 @@ export {
   type ResourceNodes,
 } from './gathering/resource-nodes';
 export { createWorldItemPickup } from './gathering/world-items';
+export { DEFAULT_LOOT, type LootConfig } from './loot/config';
+export { createLootRoller, type LootContext, type LootDrop, type LootRoller } from './loot/roll';
+export {
+  containerSites,
+  createLoot,
+  type ContainerSite,
+  type ContainerView,
+  type Loot,
+} from './loot/loot';
 export {
   Comms,
   createComms,
