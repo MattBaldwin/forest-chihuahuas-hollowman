@@ -840,6 +840,10 @@ export function rosette(seed: string, size: number, colors: LeafColors, steps = 
   const b = new Builder();
   const tint = ramp(colors);
   const color = new Color();
+  // Up close a leaf is pleated along its veins and has a pale rim; farther off, a plain fold.
+  const near = steps > 3;
+  const across = near ? [-1, -0.88, -0.6, -0.3, 0, 0.3, 0.6, 0.88, 1] : [-1, 0, 1];
+  const last = across.length;
   for (let i = 0; i < 12; i++) {
     const a = i * 2.39996;
     const young = 1 - i / 12;
@@ -855,21 +859,24 @@ export function rosette(seed: string, size: number, colors: LeafColors, steps = 
         len * t,
       );
       const w = len * 0.3 * Math.sin(Math.PI * Math.min(1, 0.1 + 0.9 * t)) ** 0.75;
-      for (const j of [-1, 0, 1]) {
+      for (const [q, j] of across.entries()) {
         const p = mid.clone().addScaledVector(side, j * w);
-        p.y += Math.abs(j) * w * 0.32;
+        const rib = near && Math.abs(j) < 0.88 ? (q % 2 ? -1 : 1) : 0;
+        p.y += Math.abs(j) * w * 0.32 + rib * 0.011 * Math.sin(Math.PI * t);
         const n = V(0, 1, 0)
           .addScaledVector(side, -j * 0.55)
           .addScaledVector(out, 0.3)
           .normalize();
-        tint(0.12 + 0.5 * t + (j ? 0 : 0.28) + rng.float(-0.03, 0.03), color);
+        const edge = near && Math.abs(j) === 1 ? 0.5 : 0;
+        const vein = near ? 0.13 * rib : 0;
+        tint(0.12 + 0.42 * t + (j ? 0 : 0.28) + vein + edge + rng.float(-0.03, 0.03), color);
         b.vertex(p, n, color, SOLID.u, SOLID.v, 0.25 * t);
       }
     }
     for (let k = 0; k < steps; k++)
-      for (const j of [0, 1]) {
-        const o = base + k * 3 + j;
-        b.quad(o, o + 1, o + 4, o + 3);
+      for (let j = 0; j < last - 1; j++) {
+        const o = base + k * last + j;
+        b.quad(o, o + 1, o + last + 1, o + last);
       }
   }
   return b.geometry();
@@ -886,40 +893,77 @@ export function spike(
   const rng = createRng(seed);
   const b = new Builder();
   const green = c(leaf.mid);
+  // The stem leans, and bows a little under its bells.
+  const stem = (t: number) => V(height * (0.1 * t + 0.13 * t * t), height * t, 0);
   tube(
     b,
     [0, 0.35, 0.7, 1].map((t) => ({
-      at: V(0.06 * t * t, height * t, 0),
+      at: stem(t),
       radius: 0.011 * (1.2 - t),
       color: green,
       wind: 0.6 * t,
     })),
     detail ? 3 : 5,
   );
-  for (let i = 0; i < b.uv.length; i += 2) [b.uv[i], b.uv[i + 1]] = [SOLID.u, SOLID.v];
   const tone = c(bell);
   const pale = tone.clone().lerp(c('#ffffff'), 0.22);
-  for (let i = 0; i < 20; i++) {
-    const t = 0.42 + 0.56 * (i / 20);
-    const a = i * 2.39996;
-    const r = 0.075 * (1.25 - t) + 0.018;
-    const from = V(0.06 * t * t, height * t, 0);
-    const out = V(Math.cos(a), -0.55, Math.sin(a)).normalize();
-    const color = tone.clone().lerp(pale, rng.float(0, 0.6));
+  const throat = tone.clone().lerp(c('#fff1e6'), 0.62);
+  const spot = tone.clone().multiplyScalar(0.28);
+  const bells = 17;
+  for (let i = 0; i < bells; i++) {
     if (detail && i % 2) continue;
-    const stops = (detail ? [0, 1.5] : [0, 0.5, 1]).map((k) => ({
-      at: from.clone().addScaledVector(out, r * 1.5 * k),
-      radius: r * (0.18 + 0.36 * k ** 1.6),
-      // Dark where it hangs from, light at the lip.
-      color: color.clone().multiplyScalar(0.55 + 0.45 * Math.min(1, k)),
-      wind: 0.5,
-    }));
-    const first = b.count;
-    tube(b, stops, detail ? 3 : 6);
-    for (let k = first; k < b.count; k++) [b.uv[k * 2], b.uv[k * 2 + 1]] = [SOLID.u, SOLID.v];
+    const t = 0.4 + 0.58 * (i / bells);
+    // Most hang to the side the stem leans to; the topmost are still buds.
+    const a = 1.15 * Math.sin(i * 2.39996) + rng.float(-0.3, 0.3);
+    const bud = smoothBud((t - 0.78) / 0.2);
+    const long = height * 0.088 * (1.12 - 0.45 * t) * (1 - 0.45 * bud);
+    const out = V(Math.cos(a), -0.85 - rng.float(0, 0.35), Math.sin(a)).normalize();
+    const color = tone
+      .clone()
+      .lerp(pale, rng.float(0, 0.6))
+      .lerp(green, 0.45 * bud);
+    // Round at the shoulder, straight down the side, then a lip that turns out.
+    const shape: readonly (readonly [along: number, wide: number, light: number])[] = detail
+      ? [
+          [0, 0.12, 0.6],
+          [1, 0.42, 1],
+        ]
+      : [
+          [0, 0.08, 0.5],
+          [0.14, 0.25, 0.62],
+          [0.5, 0.33, 0.82],
+          [0.86, 0.36, 0.98],
+          [1, 0.36 + 0.17 * (1 - bud), 1.18],
+        ];
+    const at = (k: number) => stem(t).addScaledVector(out, 0.012 + long * k);
+    tube(
+      b,
+      shape.map(([k, wide, light]) => ({
+        at: at(k),
+        radius: long * wide,
+        color: color.clone().multiplyScalar(light),
+        wind: 0.5,
+      })),
+      detail ? 4 : 8,
+    );
+    if (detail || bud > 0.5) continue;
+    // Looking up into it: pale, with dark spots, and deep in the middle.
+    const side = V(-Math.sin(a), 0, Math.cos(a));
+    const up = V().crossVectors(side, out);
+    const mid = b.vertex(at(0.55), out, spot, SOLID.u, SOLID.v, 0.5);
+    const ring = Array.from({ length: 9 }, (_, k) => {
+      const q = (k / 8) * 6.283;
+      const p = at(0.97)
+        .addScaledVector(side, Math.cos(q) * long * 0.44)
+        .addScaledVector(up, Math.sin(q) * long * 0.44);
+      return b.vertex(p, out, k % 3 === 1 ? spot : throat, SOLID.u, SOLID.v, 0.5);
+    });
+    for (let k = 0; k < 8; k++) b.index.push(mid, ring[k]!, ring[k + 1]!);
   }
+  for (let i = 0; i < b.uv.length; i += 2) [b.uv[i], b.uv[i + 1]] = [SOLID.u, SOLID.v];
   return b.geometry();
 }
+const smoothBud = (x: number): number => Math.min(1, Math.max(0, x));
 
 /** A stone: a ball cut by planes, the cuts softened, sitting on a flat base. */
 export function stone(
@@ -963,6 +1007,35 @@ export function stone(
   ball.dispose();
   return b.geometry();
 }
+
+/** Roots of a tree beside the way, over it from the tree's side (-x), half in the ground. */
+export function roots(seed: string, bark: readonly [string, string]): BufferGeometry {
+  const rng = createRng(seed);
+  const b = new Builder();
+  const [low, high] = [c(bark[0]), c(bark[1])];
+  for (let i = 0; i < 3; i++) {
+    const long = rng.float(1.5, 2.6);
+    const thick = rng.float(0.05, 0.085);
+    const [turn, phase] = [rng.float(-0.35, 0.35), rng.float(0, 6)];
+    const stops = [];
+    for (let k = 0; k <= 7; k++) {
+      const t = k / 7;
+      stops.push({
+        // Up out of the bank, over the way in low humps, and down again at the tip.
+        at: V(
+          -1.5 + long * t,
+          thick * (0.35 + 0.5 * Math.sin(phase + t * 9)) - 0.1 * smoothTip(t),
+          (i - 1) * 0.42 + turn * t * long + 0.09 * Math.sin(phase + t * 7),
+        ),
+        radius: thick * (1 - 0.72 * t),
+        color: low.clone().lerp(high, 0.35 + 0.5 * Math.sin(Math.PI * t)),
+      });
+    }
+    tube(b, stops, 6, undefined, 2);
+  }
+  return b.geometry();
+}
+const smoothTip = (t: number): number => Math.max(0, (t - 0.8) / 0.2) ** 2;
 
 /** A few fallen leaves, curled and lying about: one patch to scatter. */
 export function fallen(

@@ -48,6 +48,11 @@ export interface SurfaceOptions {
   opens?: boolean;
   /** Melts where the camera comes right up to it (what people left behind). */
   melts?: boolean;
+  /**
+   * Cloth (weave, wrinkles, damp) instead of the detail: `true` for all of it, or `marked` where the
+   * uv is `CLOTH_UV`, so timber and canvas can share one material.
+   */
+  cloth?: true | 'marked';
   /** By day barely there: a soft-edged shade that comes and goes. Whole and black at night. */
   lurks?: boolean;
   color?: ColorRepresentation;
@@ -228,7 +233,8 @@ float ltKeep( vec3 foot ) {
   vec3 to = foot - cameraPosition;
   // A hollow sits up on its trunk, and goes a little sooner.
   float sooner = 0.5 * step( - 1.5, to.y );
-  return smoothstep( 2.1 + sooner, 3.7 + sooner, length( to.xz ) );
+  // Over a hand's breadth: any longer and a ghost of the bark hangs in the air.
+  return smoothstep( 2.2 + sooner, 2.5 + sooner, length( to.xz ) );
 }`;
 /**
  * Multisampled, a melting trunk covers fewer and fewer of each pixel's samples: truly see-through,
@@ -239,8 +245,9 @@ const melt = (tree: boolean, lurks = false) => /* glsl */ `float ltMelt = ${
   lurks
     ? LURK
     : tree
-      ? `min( vLtKeep, smoothstep( 1.6, 3.2, distance( vLtWorld, cameraPosition ) ) )`
-      : 'smoothstep( 1.3, 2.4, distance( vLtWorld, cameraPosition ) )'
+      ? `min( vLtKeep, smoothstep( 1.7, 1.9, distance( vLtWorld, cameraPosition ) ) )`
+      : // Four samples a pixel make a slow fade over a broad sheet into rings: a clean edge instead.
+        'smoothstep( 1.41, 1.45, distance( vLtWorld, cameraPosition ) )'
 };
 #ifdef ALPHA_TO_COVERAGE
   if ( ltMelt < 0.02 ) discard;
@@ -307,7 +314,7 @@ const NIGHT_LEAVES = /* glsl */ `
 /** The same for trunks, and a pale edge that sets them apart from the dark behind. */
 const NIGHT_WOOD = /* glsl */ `
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
-  outgoingLight += ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) + ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) ) * ( 1.0 - ltDay );
+  outgoingLight += ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) + ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
 
@@ -328,6 +335,40 @@ const HEART = ((): string => {
     diffuseColor.rgb *= 0.5 + 0.9 * max( a.r * smoothstep( 0.3, 0.6, a.a ), 0.75 * b.r * smoothstep( 0.3, 0.6, b.a ) );
   }`;
 })();
+
+/** The uv that marks a vertex as cloth. */
+export const CLOTH_UV = 100.5;
+const CLOTH_PARS = /* glsl */ `
+float ltH3( vec3 p ) { p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) ); p += dot( p, p.yxz + 33.33 ); return fract( ( p.x + p.y ) * p.z ); }
+float ltN3( vec3 p ) {
+  vec3 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( mix( ltH3( i ), ltH3( i + vec3( 1, 0, 0 ) ), f.x ), mix( ltH3( i + vec3( 0, 1, 0 ) ), ltH3( i + vec3( 1, 1, 0 ) ), f.x ), f.y ),
+    mix( mix( ltH3( i + vec3( 0, 0, 1 ) ), ltH3( i + vec3( 1, 0, 1 ) ), f.x ), mix( ltH3( i + vec3( 0, 1, 1 ) ), ltH3( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
+}
+// Creases: a few sharp ridges where the cloth has been folded, over soft pulls.
+float ltCrease( vec3 p ) {
+  float pull = ltN3( p * vec3( 2.1, 0.9, 2.1 ) );
+  float ridge = 1.0 - abs( 2.0 * ltN3( p * vec3( 3.4, 1.5, 3.4 ) + 3.0 * pull ) - 1.0 );
+  return 0.55 * pull + 0.45 * ridge * ridge * ridge;
+}`;
+const CLOTH = /* glsl */ `
+  float ltPx = length( fwidth( vLtWorld ) );
+  float ltNear = 1.0 - smoothstep( 0.01, 0.045, ltPx );
+  float ltC = ltCrease( vLtWorld );
+  if ( ltNear > 0.0 ) {
+    vec3 g = vec3( ltCrease( vLtWorld + vec3( 0.03, 0.0, 0.0 ) ), ltCrease( vLtWorld + vec3( 0.0, 0.03, 0.0 ) ), ltCrease( vLtWorld + vec3( 0.0, 0.0, 0.03 ) ) ) - ltC;
+    g -= ltN * dot( g, ltN );
+    ltN = normalize( ltN - g * 3.6 * ltNear );
+  }
+  diffuseColor.rgb *= mix( 1.0, 0.74 + 0.5 * ltC, 0.4 + 0.6 * ltNear );
+  // Damp and old stains, with a darker line where each one dried.
+  float ltS = ltN3( vLtWorld * 1.3 + 7.0 ) + 0.25 * ltN3( vLtWorld * 6.0 );
+  diffuseColor.rgb *= 1.0 - 0.14 * smoothstep( 0.72, 0.78, ltS ) - 0.12 * smoothstep( 0.03, 0.0, abs( ltS - 0.75 ) ) * ltNear;
+  // The threads, 5 mm apart, for as long as each is wider than two pixels.
+  vec3 ltW3 = abs( ltN );
+  vec2 ltT2 = ( ltW3.y > max( ltW3.x, ltW3.z ) ? vLtWorld.xz : ltW3.x > ltW3.z ? vLtWorld.zy : vLtWorld.xy ) * 1256.0;
+  diffuseColor.rgb *= 1.0 + 0.13 * sin( ltT2.x ) * sin( ltT2.y ) * ( 1.0 - smoothstep( 0.0012, 0.0026, ltPx ) );
+`;
 
 function surface(o: SurfaceOptions, tint?: string): string {
   const n = (v: number | undefined, d: number) => (v ?? d).toFixed(4);
@@ -365,6 +406,7 @@ ${o.opens || o.melts || o.lurks ? melt(!!o.opens, o.lurks) : ''}
   }
   ${o.leaves ? HEART : ''}
   ${tint ?? ''}
+  ${o.cloth ? `${o.cloth === true ? '' : 'if ( vLtUv.x > 50.0 ) '}{ ${CLOTH} }${o.cloth === true ? '' : ' else'}` : ''}
   ${
     o.detail
       ? `{ ${sample}
@@ -386,7 +428,7 @@ const FINISH = /* glsl */ `
   float ltL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
   float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
   outgoingLight = mix( outgoingLight, ltL * vec3( 0.62, 1.0, 1.42 ), 0.62 * ( 1.0 - ltDay ) * ltCool );
-  outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.32, 0.62, ltDay ) + ltDark, ltDk );
+  outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.48, 0.62, ltDay ) + ltDark, ltDk );
   // Lanterns someone keeps lit: the nearest few, without shadows. Their glass is the light itself.
   if ( ltDay < 0.95 ) for ( int i = 0; i < ${LAMPS}; i ++ ) {
     vec3 to = ltLamps[ i ].xyz - vLtWorld;
@@ -453,7 +495,7 @@ ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
 ${o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;
-${AIR_PARS}${extra?.pars ?? ''}`,
+${AIR_PARS}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
       )
       .replace(parsAt, `${parsAt}\n${fragmentPars(o, struct!, direct!)}`)
       .replace('#include <normal_fragment_begin>', extra?.surface ?? surface(o, extra?.tint))
@@ -487,6 +529,7 @@ ${AIR_PARS}${extra?.pars ?? ''}`,
     o.twoSided,
     o.opens,
     o.melts,
+    o.cloth,
     o.lurks,
     extra?.key,
   ]);

@@ -33,6 +33,8 @@ export const TOWER: Spot = { x: -0.6, z: -78 };
 export const CAMPSITE = { x: 7.6, z: -18.5, r: 4.4 } as const;
 /** The row of chairs beside the trail. */
 export const CHAIRS = { x: 4.7, z: -14.4, r: 1.9 } as const;
+/** Where the standing Hollowed waits at the bend. Nothing left behind may hide it from the way. */
+export const STANDING = { x: -1.75, z: -19.4 } as const;
 export const CAMP = { x: 0.8, z: 0.5, r: 7.5 } as const;
 /** Places daylight doesn't reach: x, z, radius, how dark (0..1). */
 export const DARK_PLACES: readonly (readonly [number, number, number, number])[] = [
@@ -133,10 +135,19 @@ export function clearing(x: number, z: number, c: Spot & { r: number }, soft = 3
   return 1 - smooth(c.r - soft * 0.5, c.r + soft * 0.5, Math.hypot(x - c.x, z - c.z) + wobble);
 }
 
+/**
+ * How far the way has closed in at a point (m on either side): nothing round the camp, then a
+ * footpath of uneven width, down to under half as wide.
+ */
+export function closing(x: number, z: number): number {
+  const out = 1 - Math.max(clearing(x, z, CAMP, 7), clearing(x, z, CHAIRS, 5));
+  return out * (0.42 + 0.3 * rough(x - 5, z + 60, 5));
+}
+
 /** 1 on the worn earth of the trail and the fireside, 0 off it, with a ragged edge. */
 export function worn(x: number, z: number, d = trailDistance(x, z)): number {
   const wobble = rough(x, z, 1.7) * 0.32 + rough(x, z, 0.6) * 0.12;
-  const trail = 1 - smooth(0.75, 1.55, d + wobble);
+  const trail = 1 - smooth(0.75, 1.55, d + wobble + closing(x, z));
   const fire = 1 - smooth(2.2, 4.4, Math.hypot(x * 0.9, z) + wobble * 2.2);
   const site = 0.75 * (1 - smooth(1.6, 3.6, Math.hypot(x - 6.6, z + 17.4) + wobble * 2));
   const chairs = 0.7 * (1 - smooth(1, 2.3, Math.hypot(x - CHAIRS.x, z - CHAIRS.z) + wobble * 1.5));

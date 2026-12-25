@@ -218,6 +218,19 @@ describe('look trial: the menu choice and the walk', () => {
     expect(share(wrong(leaveTraces(trees, TRAIL_LINE), []))).toBeGreaterThan(0.8);
   });
 
+  it('has something wrong to pass every five seconds of the walk up the trail', () => {
+    const odd = wrong(leaveTraces(grove(), TRAIL_LINE), []);
+    let since = 0;
+    TRAIL_LINE.forEach((p, i) => {
+      const from = TRAIL_LINE[i - 1];
+      if (!from || p.z > 0 || p.z < -62) return;
+      since += Math.hypot(p.x - from.x, p.z - from.z);
+      if (odd.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 5)) since = 0;
+      // At a walk, 3.6 m a second.
+      expect(since).toBeLessThan(18);
+    });
+  });
+
   it('stands feet and shadows on the ground as drawn, triangle by triangle', () => {
     const mesh = new Mesh(groundMesh(), new MeshBasicMaterial());
     mesh.updateMatrixWorld(true);
