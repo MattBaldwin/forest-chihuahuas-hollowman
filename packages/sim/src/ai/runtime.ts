@@ -14,7 +14,8 @@ import { NavGrid, type GroundQueries } from './nav/grid';
 import { FootprintIndex } from './nav/obstacles';
 import { findPath, type PathPoint } from './nav/path';
 import { NoiseField } from './noise';
-import { CHEST_HEIGHT, perceive, watchedBy, type Candidate, type Senses } from './perception';
+import type { Observation } from '../observation/observation';
+import { CHEST_HEIGHT, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
 import { hostile, isTargetable } from './targets';
 
@@ -31,6 +32,8 @@ export interface AiLight {
 export interface AiDeps {
   readonly world: SimWorld;
   readonly c: Components;
+  /** Who is looking at what (#45): holds a stalker still, keeps spawns out of view. */
+  readonly observation: Observation;
   readonly physics: PhysicsWorld;
   readonly events: EventBus;
   readonly light: AiLight;
@@ -287,21 +290,6 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   }
 
   /** Players' eyes and facing (the stalker rule), gathered once a tick. */
-  function gatherWatchers(): { eid: number; x: number; y: number; z: number; yaw: number }[] {
-    const out: { eid: number; x: number; y: number; z: number; yaw: number }[] = [];
-    for (const eid of query(world, [c.Player, Transform, c.Look])) {
-      if (c.Player.connected[eid] !== true || !isTargetable(c, eid)) continue;
-      out.push({
-        eid,
-        x: Transform.x[eid] as number,
-        y: (Transform.y[eid] as number) + config.playerEyeHeight,
-        z: Transform.z[eid] as number,
-        yaw: c.Look.yaw[eid] ?? (Transform.yaw[eid] as number),
-      });
-    }
-    return out;
-  }
-
   /** Sprinting players make noise every tick they sprint. */
   function sprintNoises(tick: number): void {
     for (const eid of query(world, [c.Player, c.Mover, Transform])) {
@@ -372,7 +360,6 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     if (brains.size === 0) return;
     sprintNoises(tick);
     const fighters = gatherFighters();
-    let watchers: ReturnType<typeof gatherWatchers> | null = null;
     const every = Math.max(1, config.perceptionEveryTicks);
     const senses = {
       tick,
@@ -399,16 +386,16 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         counters.perceptions++;
         senses.candidates = candidatesFor(b, fighters);
         perceive(b, { ...p, yaw: Transform.yaw[b.eid] as number }, senses);
-        if (b.def.ai.movesOnlyWhenUnseen) {
-          watchers ??= gatherWatchers();
-          // Only its foes' eyes hold a stalker still: a friendly one ignores its own side's gaze.
-          b.watched = watchedBy(
-            { x: p.x, y: p.y + b.def.body.height * CHEST_HEIGHT, z: p.z },
-            watchers.filter((w) => hostile(c, b.eid, w.eid)),
-            config.playerViewRange,
-            (config.playerViewHalfAngleDegrees * Math.PI) / 180,
-            clear,
-          );
+      }
+      if (b.def.ai.movesOnlyWhenUnseen) {
+        // Every tick, as the observation system saw it this tick (#45). Only its foes' eyes hold
+        // a stalker still: a friendly one ignores its own side's gaze.
+        b.watched = false;
+        for (const w of deps.observation.observedBy(b.eid)) {
+          if (hostile(c, b.eid, w)) {
+            b.watched = true;
+            break;
+          }
         }
       }
       let next = answerLight(b, p);
@@ -724,10 +711,18 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         fleeFrom: null,
       };
       brains.set(eid, b);
+      // A stalker needs to know who looks at it (#45).
+      if (def.ai.movesOnlyWhenUnseen) {
+        deps.observation.watch(eid, {
+          range: config.playerViewRange,
+          height: def.body.height * CHEST_HEIGHT,
+        });
+      }
       enter(b, 'IDLE');
     },
     forget(eid) {
       brains.delete(eid);
+      deps.observation.forget(eid);
     },
     has: (eid) => brains.has(eid),
     immunity(eid) {
@@ -746,14 +741,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     useSpawner(fn) {
       spawner = fn;
     },
-    watched: (p) =>
-      watchedBy(
-        p,
-        gatherWatchers(),
-        config.playerViewRange,
-        (config.playerViewHalfAngleDegrees * Math.PI) / 180,
-        clear,
-      ),
+    watched: (p) => deps.observation.pointObserved(p, config.playerViewRange),
     think,
     move,
     view(eid) {

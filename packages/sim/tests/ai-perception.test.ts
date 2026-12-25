@@ -2,7 +2,7 @@ import { EnemyType, loadGameContent, type EnemyDef } from '@fch/content';
 import { describe, expect, it } from 'vitest';
 import type { Brain } from '../src/ai/brain';
 import { NoiseField } from '../src/ai/noise';
-import { perceive, watchedBy, type Candidate, type Senses } from '../src/ai/perception';
+import { perceive, type Candidate, type Senses } from '../src/ai/perception';
 
 /** An enemy def with the content defaults and the given changes. */
 function def(over: Record<string, unknown> = {}): EnemyDef {
@@ -176,16 +176,5 @@ describe('enemy perception (#44)', () => {
     noises.emit({ x: 0, y: 0, z: 8, radius: 12, source: 7, tick: 9 });
     perceive(deaf, ME, senses({ candidates: [], noises }));
     expect(deaf.awareness.has(7)).toBe(false); // 8 m, hears to 6
-  });
-
-  it('knows when a player looks at it (the stalker rule)', () => {
-    const point = { x: 0, y: 1, z: -10 };
-    const facing = { x: 0, y: 1.6, z: 0, yaw: 0 };
-    const away = { x: 0, y: 1.6, z: 0, yaw: Math.PI };
-    const open = () => true;
-    expect(watchedBy(point, [facing], 60, (50 * Math.PI) / 180, open)).toBe(true);
-    expect(watchedBy(point, [away], 60, (50 * Math.PI) / 180, open)).toBe(false);
-    expect(watchedBy(point, [facing], 5, (50 * Math.PI) / 180, open)).toBe(false);
-    expect(watchedBy(point, [facing], 60, (50 * Math.PI) / 180, () => false)).toBe(false);
   });
 });

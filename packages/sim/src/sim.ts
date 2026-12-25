@@ -81,6 +81,11 @@ import { DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { DEFAULT_CHARACTER, PhysicsWorld } from './physics/physics-world';
 import { initPhysics, type InitPhysicsOptions } from './physics/rapier';
 import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
+import {
+  DEFAULT_OBSERVATION,
+  createObservation,
+  type ObservationConfig,
+} from './observation/observation';
 import type { SimProfiler } from './profiling';
 import { startSpot } from './start/start-spot';
 import type { GameStartState, PlayerStartState } from './start/start-state';
@@ -127,6 +132,8 @@ export interface SimOptions {
     stash?: Partial<StashConfig>;
     /** Enemy AI budgets and shared numbers (#44). */
     ai?: Partial<Omit<AiConfig, 'population'>> & { population?: Partial<AiConfig['population']> };
+    /** Who is looking at what (#45). */
+    observation?: Partial<ObservationConfig>;
   };
   /**
    * The lobby's session length, which picks the multiplayer `session-preset` (default
@@ -447,6 +454,16 @@ export interface Sim {
   emitNoise(at: { x: number; y: number; z: number }, radius: number, source?: EntityId): void;
   /** An AI enemy's state of mind (tests, tools), or undefined. */
   getAi(entityId: EntityId): AiStateView | undefined;
+  /**
+   * Track who looks at an entity (#45; the Scare Director and stalkers): from the next tick,
+   * `observedBy` lists the players observing it. `range` caps how far it is seen (metres; the
+   * observation range if absent), `height` is its centre above its origin (metres).
+   */
+  observe(entityId: EntityId, o: { range?: number; height: number }): void;
+  /** The players (ids, sorted) observing an entity as of this tick; empty if none or untracked. */
+  observedBy(entityId: EntityId): string[];
+  /** Observation cost this tick: viewer–entity pairs tested after the grid cull (#45). */
+  observationCost(): { pairs: number };
   /** The AI's work in the last tick, and how much nav grid it has built (cost reports). */
   aiCost(): AiCounters & { enemies: number; navChunks: number };
   /** Free the physics world. The sim must not be used afterwards. */
@@ -563,10 +580,26 @@ export function createSim(options: SimOptions): Sim {
     config: lightConfig,
     ticksPerSecond: SERVER_TICK_HZ,
   });
+  // Line of sight through static scenery (trunks, rocks, the ground) for who sees what (#45).
+  const staticClear = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const d = Math.hypot(dx, dy, dz);
+    return d < 1e-6 || physics.castStaticRay(ax, ay, az, dx / d, dy / d, dz / d, d) === null;
+  };
+  const observation = createObservation({
+    world,
+    c,
+    config: { ...DEFAULT_OBSERVATION, ...options.config?.observation },
+    clear: staticClear,
+    lightAt: (p) => light.levelAt(p, undefined, staticClear),
+  });
   const aiOptions = options.config?.ai;
   const ai = createAiRuntime({
     world,
     c,
+    observation,
     physics,
     events,
     light,
@@ -727,6 +760,7 @@ export function createSim(options: SimOptions): Sim {
       interactions,
       progression,
       ai,
+      observation,
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
@@ -1254,6 +1288,13 @@ export function createSim(options: SimOptions): Sim {
     },
 
     getAi: (eid) => ai.view(eid),
+    observe: (eid, o) => observation.watch(eid, o),
+    observedBy: (eid) =>
+      [...observation.observedBy(eid)]
+        .map((p) => c.Player.playerId[p])
+        .filter((id): id is string => id !== undefined)
+        .sort(),
+    observationCost: () => ({ pairs: observation.counters.pairs }),
 
     aiCost: () => ({
       ...ai.counters,
