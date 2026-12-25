@@ -17,6 +17,26 @@ const REACH = INTERACTION_REACH - 0.15;
 const HALF_ANGLE = INTERACTION_FACING_HALF_ANGLE - (10 * Math.PI) / 180;
 /** How big an item on the ground is, for reach (as the sim's). */
 const ITEM_RADIUS = 0.25;
+/** How big a downed player and a pack are, for reach (as the sim's, #42). */
+const DOWNED_RADIUS = 0.4;
+const PACK_RADIUS = 0.35;
+
+/** A downed teammate the local player could revive (#42). */
+export interface DownedLook {
+  id: EntityId;
+  x: number;
+  z: number;
+  name: string;
+}
+
+/** A pack the local player may take (#42): theirs, or shared since dawn. */
+export interface PackLook {
+  id: EntityId;
+  x: number;
+  z: number;
+  /** "your pack", "Ana's pack". */
+  name: string;
+}
 
 /**
  * How well a player at (px, pz) looking along `yaw` is aimed at a target at (x, z) of `radius`:
@@ -61,6 +81,10 @@ export interface LookState {
   item: (id: EntityId) => EntityState | undefined;
   /** The camp stash (#38), once the authority has said where it is. */
   stash?: { id: EntityId; x: number; z: number; radius: number } | null;
+  /** Downed teammates (#42). */
+  downed?: readonly DownedLook[];
+  /** Packs the player may take (#42). */
+  packs?: readonly PackLook[];
 }
 
 /** The camp stash's prompt (#38). Its id comes from the authority. */
@@ -107,10 +131,30 @@ export class InteractionTargets {
         item = id;
       }
     }
+    // A downed teammate comes first within reach: getting them up is what matters (#42).
+    let downed: DownedLook | null = null;
+    let downedBest = Infinity;
+    for (const d of look.downed ?? []) {
+      const score = targetScore(look.x, look.z, look.yaw, d.x, d.z, DOWNED_RADIUS);
+      if (score < downedBest) {
+        downedBest = score;
+        downed = d;
+      }
+    }
+    if (downed) return this.namedPrompt('DOWNED_PLAYER', downed.id, 'Revive', downed.name);
+    let pack: PackLook | null = null;
+    for (const p of look.packs ?? []) {
+      const score = targetScore(look.x, look.z, look.yaw, p.x, p.z, PACK_RADIUS);
+      if (score < best) {
+        best = score;
+        pack = p;
+      }
+    }
     const stash = look.stash;
     if (stash && targetScore(look.x, look.z, look.yaw, stash.x, stash.z, stash.radius) < best) {
       return this.stashPrompt(stash.id);
     }
+    if (pack) return this.namedPrompt('PACK', pack.id, 'Take', pack.name);
     if (item !== null) return this.itemPrompt(item, look.item(item));
     if (node >= 0) return this.nodePrompt(node, look.mainHand);
     return null;
@@ -135,6 +179,22 @@ export class InteractionTargets {
         name: resolveText(def.name),
         ...(missingTool ? { missingTool } : {}),
       };
+      this.prompts.set(key, prompt);
+    }
+    return prompt;
+  }
+
+  /** A prompt for a target the authority names by entity id (a downed teammate, a pack). */
+  private namedPrompt(
+    kind: 'DOWNED_PLAYER' | 'PACK',
+    id: EntityId,
+    verb: string,
+    name: string,
+  ): PromptTarget {
+    const key = `${kind}:${id}:${name}`;
+    let prompt = this.prompts.get(key);
+    if (!prompt) {
+      prompt = { target: { kind, id }, verb, name };
       this.prompts.set(key, prompt);
     }
     return prompt;

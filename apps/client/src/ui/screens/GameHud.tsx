@@ -5,6 +5,7 @@ import { useApp } from '../app-context';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
 import { useViewState } from '../../state/view-store';
 import { CommsHud } from './comms/CommsHud';
+import { DownedOverlay } from './downed/DownedOverlay';
 import styles from './GameHud.module.css';
 import { Icon } from './inventory/icons';
 import { InteractPrompt } from './InteractPrompt';
@@ -110,6 +111,7 @@ export function GameHud() {
       {!inventoryOpen && <InteractPrompt />}
       <CommsHud />
       <XpHud />
+      <DownedOverlay />
       {inventoryOpen && <InventoryScreen />}
     </div>
   );

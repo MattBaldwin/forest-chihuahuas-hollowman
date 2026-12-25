@@ -68,6 +68,7 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`           |
 | `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds) |
 | `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)           |
+| `?spar=down`                        | …and the executioner downs you instead, under the real death rules (same builds)       |
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -209,6 +210,23 @@ With the dev server running, `pnpm --filter @fch/client combat:shots` captures i
 `docs/screenshots/combat/`. See [ADR 0041](docs/adr/0041-combat-presentation-and-gore.md).
 `SHOTS=touch` captures it as a phone player sees it: iPhone 13 landscape with the touch controls,
 from the follow camera.
+
+### Downed, revive and death
+
+At 0 HP a player goes **down**: they can only crawl, and a countdown shows how long they have.
+A teammate who reaches them and holds **Use** revives them, and they keep everything. If nobody
+does in time, they wake at camp at once. Their equipped gear and everything they carried stay
+where they fell, in **one pack** they can go back for. A marker shows the way to it, and only its
+owner can take it until the next dawn, then teammates can too. Hits on a downed player shorten
+their countdown. If the whole team is down, morning comes: the clock runs on to dawn and
+everyone wakes at camp. Single player wakes at camp after a short countdown. Nothing deletes the
+save. Teammates see a marker over anyone who is down, with their name and the seconds left.
+
+The rules and the numbers are content (`death-rules`). See
+[ADR 0066](docs/adr/0066-downed-death-and-the-pack-left-behind.md). `?spar=1` holds the downed
+for review (ten minutes). `?spar=down` downs you under the real rules, and
+`pnpm --filter @fch/client exec tsx scripts/downed-shots.ts <out>` captures the downed screen,
+waking at camp and a teammate's view on a phone.
 
 On a small screen, feedback is sized in screen space so it still reads on a phone. A block throws
 sparks and a short flash of light, blood droplets keep a minimum size for their blood level, and

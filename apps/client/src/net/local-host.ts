@@ -23,10 +23,20 @@ import type {
   TickProfiler as TickProfilerClass,
   TickTimingSummary,
 } from '@fch/sim';
+import type { DeathRulesDef } from '@fch/content';
 import { sampleHeightmap, type WorldData } from '@fch/worldgen';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
-import { SPAR_FACTION, SPAR_TEEN_ID, sparButtons, sparSpawns, type SparRole } from './sparring';
+import {
+  DOWN_YOU_AFTER,
+  executionerOver,
+  SPAR_FACTION,
+  SPAR_TEEN_ID,
+  sparButtons,
+  sparSpawns,
+  type SparRole,
+  type SparSpawn,
+} from './sparring';
 
 export interface LocalGameOptions {
   seed: string;
@@ -60,7 +70,7 @@ export interface LocalGameOptions {
    * The sparring ground (`?spar=1`, dev and test builds only; see `sparring.ts`): scripted
    * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
    */
-  sparring?: { teenAppearance?: Appearance };
+  sparring?: { teenAppearance?: Appearance; deathRules?: DeathRulesDef; downYou?: boolean };
   /**
    * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
@@ -112,6 +122,13 @@ export class LocalGameHost {
   private paused = false;
   /** Sparring fighters (`?spar=1`) and how each is scripted. */
   private readonly sparring: { eid: number; role: SparRole; yaw: number }[] = [];
+  /**
+   * `?spar=down` (#42): where the local player started (the executioner comes once they have
+   * walked away from it, then null), and whether it has downed them (it then stands down, so
+   * they bleed out and wake at camp once).
+   */
+  private downYouFrom: { x: number; z: number } | null = null;
+  private executionerDone = false;
 
   /** `reportTimings`, when given, receives the sim's tick timings once a second (#156). */
   constructor(
@@ -143,6 +160,9 @@ export class LocalGameHost {
       ...(this.profiler ? { profiler: this.profiler } : {}),
       seed: this.options.seed,
       mode: 'SINGLE_PLAYER',
+      ...(this.options.sparring?.deathRules
+        ? { deathRules: this.options.sparring.deathRules }
+        : {}),
       ...(world ? { world } : {}),
       ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),
     });
@@ -193,10 +213,11 @@ export class LocalGameHost {
   }
 
   private spawnSparring(sim: Sim, entityId: number): void {
-    const { teenAppearance } = this.options.sparring ?? {};
+    const { teenAppearance, downYou = false } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
     const local = entities[entityId]?.transform;
     if (!local) return;
+    if (downYou) this.downYouFrom = { x: local.x, z: local.z };
     let teen = null;
     if (teenAppearance) {
       const id = sim.addPlayer(SPAR_TEEN_ID, {
@@ -205,17 +226,35 @@ export class LocalGameHost {
       });
       teen = sim.snapshot().entities[id]?.transform ?? null;
     }
-    for (const spawn of sparSpawns(local, teen)) {
-      const eid = sim.spawnCombatant({
-        faction: SPAR_FACTION,
-        position: spawn.position,
-        yaw: spawn.yaw,
-        healthMax: spawn.healthMax,
-        ...(spawn.stats ? { stats: spawn.stats } : {}),
-      });
-      this.sparring.push({ eid, role: spawn.role, yaw: spawn.yaw });
-    }
+    for (const spawn of sparSpawns(local, teen)) this.spawnSparFighter(sim, spawn);
     sim.events.drain();
+  }
+
+  private spawnSparFighter(sim: Sim, spawn: SparSpawn): void {
+    const eid = sim.spawnCombatant({
+      faction: SPAR_FACTION,
+      position: spawn.position,
+      yaw: spawn.yaw,
+      healthMax: spawn.healthMax,
+      ...(spawn.stats ? { stats: spawn.stats } : {}),
+    });
+    this.sparring.push({ eid, role: spawn.role, yaw: spawn.yaw });
+  }
+
+  /** `?spar=down`: bring the executioner once the player has walked away, stand it down after. */
+  private stepDownYou(sim: Sim): void {
+    if (this.downYouFrom) {
+      const at = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+      if (!at) return;
+      if (Math.hypot(at.x - this.downYouFrom.x, at.z - this.downYouFrom.z) < DOWN_YOU_AFTER) return;
+      this.downYouFrom = null;
+      this.spawnSparFighter(sim, executionerOver(at));
+      return;
+    }
+    if (this.executionerDone) return;
+    this.executionerDone = sim.events
+      .peek()
+      .some((e) => e.type === 'PLAYER_DOWNED' && e.playerId === LOCAL_PLAYER_ID);
   }
 
   /**
@@ -246,9 +285,14 @@ export class LocalGameHost {
       const tick = sim.tick + 1;
       for (let b = 1; b <= this.bots; b++) sim.applyInput(`bot-${b}`, botInput(b, tick, tick));
       for (const f of this.sparring) {
-        sim.setCombatantControl(f.eid, { buttons: sparButtons(f.role, tick), yaw: f.yaw });
+        const idle = f.role === 'EXECUTIONER' && this.executionerDone;
+        sim.setCombatantControl(f.eid, {
+          buttons: idle ? 0 : sparButtons(f.role, tick),
+          yaw: f.yaw,
+        });
       }
       sim.tickOnce();
+      if (this.options.sparring?.downYou) this.stepDownYou(sim);
     }
     if (ticks > 0) this.publish();
     if (this.profiler?.enabled && this.profiler.recorded >= TIMING_REPORT_TICKS) {

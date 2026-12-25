@@ -1,0 +1,70 @@
+import { SERVER_TICK_HZ } from '@fch/protocol';
+import type { MarkerEntry } from '../../comms/ping-markers';
+import { gameStore } from '../../state/game-store';
+
+/** Status markers sit above ping ids, so the two never share a pooled element's id. */
+const PACK_ID_BASE = 1_000_000;
+/** Warm red for someone down; the flame colour for a pack (warm means yours, art direction). */
+const DOWNED_COLOR = '#e98b8b';
+const PACK_COLOR = '#ffc45c';
+
+/** Whole seconds left before a downed player bleeds out, from the authority's tick. */
+export function secondsLeft(endsTick: number, tick: number): number {
+  return Math.max(0, Math.ceil((endsTick - tick) / SERVER_TICK_HZ));
+}
+
+/**
+ * The markers that tell a player where to go (#42), drawn by the same layer as pings so they read
+ * at night and on a phone: every downed teammate (their name, "Down" and the seconds they have
+ * left), and every pack the local player may take (theirs, or a teammate's once it is shared).
+ */
+export function statusMarkers(): MarkerEntry[] {
+  const { entities, packs, localEntityId, localPlayerId, tick } = gameStore.getState();
+  const out: MarkerEntry[] = [];
+  for (const [key, e] of Object.entries(entities)) {
+    const id = Number(key);
+    const down = e.player?.downed;
+    if (!down || !e.transform || id === localEntityId) continue;
+    out.push({
+      pingId: id,
+      playerId: e.player!.playerId,
+      entityId: id,
+      pingType: 'status.downed',
+      x: e.transform.x,
+      y: e.transform.y,
+      z: e.transform.z,
+      remainingMs: 0,
+      expiresAt: Number.POSITIVE_INFINITY,
+      receivedAt: 0,
+      look: {
+        icon: 'WARNING',
+        name: `Down · ${secondsLeft(down.bleedOutEndsTick, tick)} s`,
+        color: DOWNED_COLOR,
+        who: e.player!.displayName,
+      },
+    });
+  }
+  for (const pack of Object.values(packs)) {
+    const mine = pack.ownerId === localPlayerId;
+    if (!mine && !pack.shared) continue;
+    out.push({
+      pingId: PACK_ID_BASE + pack.packId,
+      playerId: pack.ownerId,
+      entityId: null,
+      pingType: 'status.pack',
+      x: pack.x,
+      y: pack.y,
+      z: pack.z,
+      remainingMs: 0,
+      expiresAt: Number.POSITIVE_INFINITY,
+      receivedAt: 0,
+      look: {
+        icon: 'LOOT',
+        name: mine ? 'Your pack' : `${pack.ownerName}’s pack`,
+        color: PACK_COLOR,
+        who: mine ? 'Your gear is here' : '',
+      },
+    });
+  }
+  return out;
+}

@@ -8,7 +8,7 @@
  * A marker off screen (or behind the camera) sits on the screen's edge with an arrow pointing
  * to it. Every marker shows its type and the distance from the local player.
  */
-import { resolveText } from '@fch/content';
+import { resolveText, type PingIcon } from '@fch/content';
 import { Vector3, type Camera } from 'three';
 import { livePings, type PingEntry } from './comms-store';
 import { groundDistance, type Vec3 } from './ping-aim';
@@ -36,8 +36,29 @@ interface Marker {
   arrow: HTMLDivElement;
   /** What it shows now (to touch the DOM only on change). */
   pingId: number;
+  shownName: string;
   shownMetres: number;
   shownEdge: boolean | null;
+}
+
+/**
+ * How a marker looks when it is not a placed ping (#42: a downed teammate, a pack): its glyph,
+ * its label (refreshed when it changes, for a countdown), colour, and the line under it.
+ */
+export interface MarkerLook {
+  icon: PingIcon;
+  name: string;
+  color: string;
+  who?: string;
+}
+
+/** One marker to place: a live ping, or a status marker with its own look. */
+export type MarkerEntry = PingEntry & { look?: MarkerLook };
+
+/** A placed ping's look, from its content type. */
+function typeLook(pingType: string): MarkerLook | null {
+  const type = pingTypeById(pingType);
+  return type ? { icon: type.icon, name: resolveText(type.name), color: type.color } : null;
 }
 
 const ground = new Vector3();
@@ -49,14 +70,25 @@ export class PingMarkerLayer {
   private readonly active = new Map<number, Marker>();
   private readonly nameOf: (playerId: string) => string | undefined;
   private readonly doc: Document;
+  private readonly source: (now: number) => readonly MarkerEntry[];
 
-  constructor(host: HTMLElement, nameOf: (playerId: string) => string | undefined) {
+  /**
+   * `source` gives the markers to place each frame: the live pings by default; another layer
+   * draws status markers the same way (#42).
+   */
+  constructor(
+    host: HTMLElement,
+    nameOf: (playerId: string) => string | undefined,
+    source: (now: number) => readonly MarkerEntry[] = livePings,
+    testId = 'ping-markers',
+  ) {
     this.doc = host.ownerDocument;
     this.nameOf = nameOf;
+    this.source = source;
     this.root = this.doc.createElement('div');
     this.root.className = styles.layer!;
     this.root.setAttribute('aria-hidden', 'true');
-    this.root.dataset.testid = 'ping-markers';
+    this.root.dataset.testid = testId;
     host.appendChild(this.root);
     for (let i = 0; i < WARM_POOL; i++) this.pool.push(this.make());
   }
@@ -77,18 +109,21 @@ export class PingMarkerLayer {
     width: number = this.doc.defaultView?.innerWidth ?? 0,
     height: number = this.doc.defaultView?.innerHeight ?? 0,
   ): void {
-    const pings = livePings(now);
+    const pings = this.source(now);
     // Release markers whose ping went away.
     for (const [id, marker] of this.active) {
       if (!pings.some((p) => p.pingId === id)) this.release(id, marker);
     }
     for (const ping of pings) {
-      const type = pingTypeById(ping.pingType);
-      if (!type) continue;
+      const look = ping.look ?? typeLook(ping.pingType);
+      if (!look) continue;
       let marker = this.active.get(ping.pingId);
       if (!marker) {
-        marker = this.acquire(ping, type.icon, resolveText(type.name), type.color);
+        marker = this.acquire(ping, look);
         this.active.set(ping.pingId, marker);
+      } else if (marker.shownName !== look.name) {
+        marker.shownName = look.name;
+        marker.name.textContent = look.name;
       }
       this.place(marker, ping, camera, player, now, width, height);
     }
@@ -188,17 +223,14 @@ export class PingMarkerLayer {
       stem,
       arrow,
       pingId: -1,
+      shownName: '',
       shownMetres: Number.NaN,
       shownEdge: null,
     };
   }
 
-  private acquire(
-    ping: PingEntry,
-    icon: Parameters<typeof glyphSvg>[0],
-    name: string,
-    color: string,
-  ): Marker {
+  private acquire(ping: MarkerEntry, look: MarkerLook): Marker {
+    const { icon, name, color } = look;
     const m = this.pool.pop() ?? this.make();
     m.pingId = ping.pingId;
     m.shownMetres = Number.NaN;
@@ -207,8 +239,9 @@ export class PingMarkerLayer {
     m.root.dataset.pingType = ping.pingType;
     m.glyph.innerHTML = glyphSvg(icon, 22);
     m.name.textContent = name;
+    m.shownName = name;
     // Plain text: names are sanitized by the authority and never parsed as markup.
-    m.who.textContent = this.nameOf(ping.playerId) ?? '';
+    m.who.textContent = look.who ?? this.nameOf(ping.playerId) ?? '';
     m.root.style.display = '';
     // A short pop and a ring that pulses a few times draw the eye to a fresh ping.
     if (this.doc.timeline && m.badge.animate) {
