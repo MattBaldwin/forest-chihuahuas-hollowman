@@ -33,6 +33,11 @@ import {
 import { isLocalCombat, MusicDirector, musicStateFor } from './music';
 import { LoopVoice, playOneShot } from './voices';
 
+/** A wild chihuahua's bark and growl (#64), and how high its mouth is, metres. */
+const CHIHUAHUA_BARK = 'sound.chihuahua-bark';
+const CHIHUAHUA_GROWL = 'sound.chihuahua-growl';
+const CHIHUAHUA_MOUTH_HEIGHT = 0.25;
+
 export interface GameAudioOptions {
   engine: AudioEngine;
   content: ContentRegistry;
@@ -272,9 +277,44 @@ export class GameAudio {
       start = i === -1 ? 0 : i + 1;
     }
     for (let i = start; i < events.length; i++) {
-      if (isLocalCombat(events[i]!, state.localEntityId)) this.lastCombatAt = this.clock;
+      const e = events[i]!;
+      if (isLocalCombat(e, state.localEntityId)) this.lastCombatAt = this.clock;
+      this.voiceOf(e, state);
     }
     this.lastEvent = events.at(-1) ?? null;
+  }
+
+  /**
+   * A wild chihuahua's voice (#64), from where it is: its bark (heard from up to its event's
+   * radius, so players can find it) and the growl that warns before it bites.
+   */
+  private voiceOf(e: SimEvent, state: ClientGameState): void {
+    let at: { x: number; y: number; z: number } | undefined;
+    let sound: string | undefined;
+    if (e.type === 'CHIHUAHUA_BARKED') {
+      at = e;
+      sound = CHIHUAHUA_BARK;
+    } else if (e.type === 'CREATURE_WARNED') {
+      const entity = state.entities[e.entityId];
+      if (entity?.kind === 'CHIHUAHUA' && entity.transform) {
+        at = entity.transform;
+        sound = CHIHUAHUA_GROWL;
+      }
+    }
+    if (!at || !sound || !this.engine.running) return;
+    const me = state.localEntityId === null ? undefined : state.entities[state.localEntityId];
+    const t = me?.transform;
+    const away = t ? Math.hypot(at.x - t.x, at.z - t.z) : 0;
+    occlusion(away, 0, this.occ);
+    this.oneShots++;
+    void playOneShot(this.engine, this.sound(sound), {
+      x: at.x,
+      y: at.y + CHIHUAHUA_MOUTH_HEIGHT,
+      z: at.z,
+      gain: this.occ.gain,
+      cutoff: this.occ.cutoff,
+      random: this.random,
+    });
   }
 
   /** Per frame. */

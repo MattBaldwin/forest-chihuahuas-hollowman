@@ -97,6 +97,11 @@ export interface LocalGameOptions {
    * test-kit builds only). Absent: the session preset decides, and every shipped preset has it off.
    */
   enemySpawns?: boolean;
+  /**
+   * Turn wild chihuahua encounters on for this game (#64: Test starts → Chihuahuas,
+   * `?chihuahuas=on`; test-kit builds only). Absent: the session preset decides (off in all).
+   */
+  chihuahuaEncounters?: boolean;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -182,6 +187,7 @@ export class LocalGameHost {
       ...(this.profiler ? { profiler: this.profiler } : {}),
       ...(start ? { start } : {}),
       ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
+      ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),
@@ -404,6 +410,7 @@ const SPAWN_MAX_RANGE = 130;
 function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
   if (kind === 'stash') return spawnAtStash(sim);
+  if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
   // The world's own heightmap: far from camp the physics ground may not be loaded yet.
@@ -543,6 +550,32 @@ const STASH_SPAWN_ANGLE = 0.8;
  * crate ahead and to the right (as `spawnNear` does for nodes, a little wider), so it is in reach, in the facing
  * cone and in view beside the player rather than behind them, with the fire beyond (#38).
  */
+/**
+ * Where `?spawn=chihuahua.<type>` places a wild chihuahua (#64): this far from the player,
+ * metres, and this far round to the right of straight ahead, radians, so the player's own body
+ * does not hide it from the follow camera.
+ */
+const WILD_AHEAD_DISTANCE = 3;
+const WILD_AHEAD_ANGLE = 0.55;
+
+/**
+ * `?spawn=chihuahua.<type>`: a wild chihuahua a few steps ahead of the local player, facing them,
+ * so the default camera frames both (#64: review captures). An unknown type places nothing.
+ */
+function spawnWildAhead(sim: Sim, chihuahuaId: string): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  // Yaw 0 faces -Z; turning right is a smaller yaw.
+  const yaw = motion.yaw - WILD_AHEAD_ANGLE;
+  const x = motion.x - Math.sin(yaw) * WILD_AHEAD_DISTANCE;
+  const z = motion.z - Math.cos(yaw) * WILD_AHEAD_DISTANCE;
+  try {
+    sim.spawnWildChihuahua(chihuahuaId, { x, z }, yaw + Math.PI);
+  } catch {
+    // Not a chihuahua type: nothing to place.
+  }
+}
+
 function spawnAtStash(sim: Sim): void {
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;

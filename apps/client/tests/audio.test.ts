@@ -485,6 +485,39 @@ describe('game audio bridge (#75)', () => {
     expect(audio.debug().music).toBe('TENSION');
   });
 
+  it('plays a wild chihuahua’s bark from where it barked, and its growl from where it stands (#64)', async () => {
+    await run(0.1);
+    const before = audio.debug().oneShots;
+    const decoded = ctx.decoded.length;
+    store.setState({
+      entities: {
+        ...store.getState().entities,
+        9: { kind: 'CHIHUAHUA', transform: { x: 4, y: 0, z: -20, yaw: 0 } },
+        10: { kind: 'ENEMY', transform: { x: -4, y: 0, z: -20, yaw: 0 } },
+      },
+      recentEvents: [
+        {
+          type: 'CHIHUAHUA_BARKED',
+          tick: 3,
+          entityId: 9,
+          chihuahuaId: 'chihuahua.standard',
+          x: 4,
+          y: 0,
+          z: -20,
+          radius: 35,
+        },
+        { type: 'CREATURE_WARNED', tick: 4, entityId: 9, targetId: 1, seconds: 1.5 },
+        // Only a chihuahua growls: a warning from anything else plays nothing here.
+        { type: 'CREATURE_WARNED', tick: 4, entityId: 10, targetId: 1, seconds: 1.5 },
+      ],
+    });
+    await run(0.1);
+    expect(audio.debug().oneShots - before).toBe(2);
+    const loaded = ctx.decoded.slice(decoded);
+    expect(loaded.some((u) => u.includes('chihuahua-bark'))).toBe(true);
+    expect(loaded.some((u) => u.includes('chihuahua-growl'))).toBe(true);
+  });
+
   it('attaches footsteps to moving players only', async () => {
     store.setState({
       entities: {

@@ -65,20 +65,20 @@ export function simMeasurements(
   net: NetBenchResult,
   creatures?: SimBenchResult,
 ): Measurement[] {
-  // The same room with creature spawning on (#46), at night: held to the same budgets, so the
-  // switch is never flipped on untested.
+  // The same room with creature spawning (#46) and wild chihuahua encounters (#64) on, at night:
+  // held to the same budgets, so neither switch is ever flipped on untested.
   const withCreatures: Measurement[] = creatures
     ? [
         {
           id: 'sim.creatures.tickMeanMs',
-          label: `Sim tick mean, ${creatures.players} players + ${creatures.enemies} creatures at night (2× margin)`,
+          label: `Sim tick mean, ${creatures.players} players + ${creatures.enemies} creatures + ${creatures.chihuahuas} wild chihuahuas at night (2× margin)`,
           value: creatures.tickMs.mean,
           budget: GLOBAL_BUDGETS.ciSimTickMs,
           unit: 'ms',
         },
         {
           id: 'sim.creatures.tickP95Ms',
-          label: `Sim tick p95, ${creatures.players} players + ${creatures.enemies} creatures at night`,
+          label: `Sim tick p95, ${creatures.players} players + ${creatures.enemies} creatures + ${creatures.chihuahuas} wild chihuahuas at night`,
           value: creatures.tickMs.p95,
           budget: GLOBAL_BUDGETS.serverTickMs,
           unit: 'ms',
@@ -175,12 +175,15 @@ async function main(): Promise<void> {
   console.log('sim: 10-player room, 60 s of ticks…');
   const sim = await runSimBench();
   console.log(`sim: tick mean ${sim.tickMs.mean} ms, p95 ${sim.tickMs.p95} ms`);
-  console.log('sim: the same room at night with creature spawning on (#46)…');
-  const simCreatures = await runSimBench({ creatures: true });
+  console.log('sim: the same room at night with creatures (#46) and wild chihuahuas (#64) on…');
+  const simCreatures = await runSimBench({ creatures: true, chihuahuas: true });
   // A room with no creatures in it would pass while measuring nothing.
   if (simCreatures.enemies === 0) throw new Error('perf: no creatures spawned with spawning on');
+  if (simCreatures.chihuahuas === 0) {
+    throw new Error('perf: no wild chihuahuas with encounters on');
+  }
   console.log(
-    `sim: ${simCreatures.enemies} creatures, tick mean ${simCreatures.tickMs.mean} ms, p95 ${simCreatures.tickMs.p95} ms`,
+    `sim: ${simCreatures.enemies} creatures, ${simCreatures.chihuahuas} wild chihuahuas, tick mean ${simCreatures.tickMs.mean} ms, p95 ${simCreatures.tickMs.p95} ms`,
   );
   console.log('net: 10 clients, 60 s at 150 ms round trip…');
   const net = await runNetBench();
