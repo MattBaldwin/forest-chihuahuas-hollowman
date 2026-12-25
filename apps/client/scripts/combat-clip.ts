@@ -8,9 +8,9 @@
  *
  * Build and serve the end-to-end preview first (as for `owner-view:shots`), then
  *   pnpm --filter @fch/client combat:clip -- <out dir> [base URL]
- * Env: DEVICE=portrait|landscape, SECONDS, FPS (30), TAPS="0.4,0.75,1.1" (s), MOVE=1 (hold the
+ * Env: DEVICE=portrait|landscape, SECONDS, FPS (30), TAPS="0.4,0.75,1.1" (s), MOVE=1|run (hold the
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
- * its distance, m), DODGE (s: tap dodge then), AHEAD (how far off the target stands, m),
+ * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), AHEAD (how far off the target stands, m),
  * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START.
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
@@ -223,38 +223,46 @@ for (let i = -settle; i < total; i++) {
   if (env.DODGE && i === Math.round((Number(env.DODGE) + 0.07) * FPS)) await touch(cdp, 3, null);
   if (env.MOVE && i === Math.round(0.2 * FPS)) {
     await touch(cdp, 1, stick);
-    await touch(cdp, 1, { x: stick.x, y: stick.y - stickBox.height * 0.5 });
+    await touch(cdp, 1, {
+      x: stick.x,
+      y: stick.y - stickBox.height * (env.MOVE === 'run' ? 0.75 : 0.5),
+    });
   }
   if (env.MOVE && env.STOP && i === Math.round(Number(env.STOP) * FPS)) await touch(cdp, 1, null);
   if (env.SIDE && i === -settle) {
-    const back = Number(env.SIDE) > 1 ? Number(env.SIDE) : 4.4;
-    await page.evaluate((back) => {
-      const w = window as unknown as {
-        __FCH_SESSION__: {
-          welcome: { entityId: number };
-          mirror: {
-            get(id: number): { transform: { x: number; y: number; z: number; yaw: number } };
+    const back = Number(env.SIDE) > 1 ? Number(env.SIDE) : 3.2;
+    // Midway between the two, wherever the target stands; a lunge or a push moves either way.
+    const mid = Number(env.MID ?? Number(env.AHEAD ?? 1.6) / 2);
+    await page.evaluate(
+      ({ back, mid }) => {
+        const w = window as unknown as {
+          __FCH_SESSION__: {
+            welcome: { entityId: number };
+            mirror: {
+              get(id: number): { transform: { x: number; y: number; z: number; yaw: number } };
+            };
           };
         };
-      };
-      const p = w.__FCH_SESSION__.mirror.get(w.__FCH_SESSION__.welcome.entityId).transform;
-      const f = [-Math.sin(p.yaw), -Math.cos(p.yaw)];
-      const at = [p.x + f[0]! * 0.95, p.y + 0.95, p.z + f[1]! * 0.95];
-      // The controls still take the touches, but do not cover the feet.
-      for (const el of document.querySelectorAll<HTMLElement>('[data-testid="game-hud"], button'))
-        el.style.opacity = '0';
-      Object.assign(window, {
-        __FCH_CAPTURE_CAMERA__: {
-          from: [
-            at[0]! - f[1]! * back + f[0]! * 0.1,
-            at[1]! + 0.1,
-            at[2]! + f[0]! * back + f[1]! * 0.1,
-          ],
-          at,
-          fov: 60,
-        },
-      });
-    }, back);
+        const p = w.__FCH_SESSION__.mirror.get(w.__FCH_SESSION__.welcome.entityId).transform;
+        const f = [-Math.sin(p.yaw), -Math.cos(p.yaw)];
+        const at = [p.x + f[0]! * mid, p.y + 0.95, p.z + f[1]! * mid];
+        // The controls still take the touches, but do not cover the feet.
+        for (const el of document.querySelectorAll<HTMLElement>('[data-testid="game-hud"], button'))
+          el.style.opacity = '0';
+        Object.assign(window, {
+          __FCH_CAPTURE_CAMERA__: {
+            from: [
+              at[0]! - f[1]! * back + f[0]! * 0.1,
+              at[1]! + 0.1,
+              at[2]! + f[0]! * back + f[1]! * 0.1,
+            ],
+            at,
+            fov: 60,
+          },
+        });
+      },
+      { back, mid },
+    );
   }
   await step(1000 / FPS);
   if (i < 0) continue;
