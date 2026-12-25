@@ -30,6 +30,7 @@ import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
+import { WildChihuahuaView } from '../characters/wild-chihuahua-view';
 import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
@@ -142,6 +143,8 @@ export function createGameScene({
   const scene = new Scene();
   const camera = new ThirdPersonCamera(undefined, quality.drawDistance);
   const views = new EntityDrawer<PlayerView>();
+  // Wild chihuahuas (#64), drawn as the look-dev stand-in until they have models.
+  const wilds = new EntityDrawer<WildChihuahuaView>();
   // Camera collision queries the local predictor's Rapier world (the authority's colliders).
   const cameraCollider = new PhysicsCameraCollider();
   camera.setCollider(cameraCollider);
@@ -288,6 +291,7 @@ export function createGameScene({
 
   function syncViews({ added, removed }: MirrorChanges) {
     gathering?.sync({ added, removed });
+    for (const id of removed) wilds.remove(id)?.dispose();
     for (const id of removed) {
       const view = views.remove(id);
       if (!view) continue;
@@ -301,7 +305,15 @@ export function createGameScene({
     if (!rigs) return;
     for (const id of added) {
       const entity = session?.mirror.get(id);
-      if (!entity || views.has(id)) continue;
+      if (!entity || views.has(id) || wilds.has(id)) continue;
+      if (entity.kind === 'CHIHUAHUA') {
+        const wild = new WildChihuahuaView();
+        castPointShadows(wild.root);
+        atmosphere?.applyTo(wild.root);
+        scene.add(wild.root);
+        wilds.add(id, wild);
+        continue;
+      }
       // Players, and any other fighter (drawn as a stand-in until creatures have models, #44).
       const isPlayer = entity.kind === 'PLAYER';
       if (!isPlayer && !entity.combat) continue;
@@ -824,6 +836,7 @@ export function createGameScene({
 
       // The local player is drawn from prediction (immediate); everyone else is interpolated.
       const local = views.draw(session, clock.alpha, dt);
+      wilds.draw(session, clock.alpha, dt);
       let focus: { x: number; z: number } | null = local;
       if (local) {
         const { look, aiming, shoulder } = input.state;
@@ -919,6 +932,8 @@ export function createGameScene({
           const body = drawn[i]!.character;
           if (body) shadows.add(body.footprint(footprint));
         }
+        const dogs = wilds.values();
+        for (let i = 0; i < dogs.length; i++) shadows.add(dogs[i]!.footprint(footprint, groundAt));
         shadows.end();
       }
       world?.update(eye);
@@ -988,6 +1003,7 @@ export function createGameScene({
       closeGame();
       session = null;
       views.clear((view) => view.dispose());
+      wilds.clear((view) => view.dispose());
       for (const h of held.values()) h.flashlight.dispose();
       for (const h of heldWarm) h.dispose();
       heldWarm.length = 0;
