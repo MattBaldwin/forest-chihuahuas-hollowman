@@ -105,5 +105,6 @@ describe('prediction at a low solid (#294)', () => {
     }
     // Up to 0.45 m before the fix.
     expect(worst).toBeLessThan(0.01);
-  });
+    // 1.2 s alone; beside every other package's tests it has passed 5 s, the default limit.
+  }, 20_000);
 });
