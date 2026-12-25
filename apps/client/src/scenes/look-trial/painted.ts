@@ -1,4 +1,11 @@
-import { type Material, SRGBColorSpace, type Texture, type WebGLRenderer } from 'three';
+import {
+  Color,
+  type Material,
+  SRGBColorSpace,
+  type Texture,
+  Vector3,
+  type WebGLRenderer,
+} from 'three';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { type Extra, type SurfaceOptions, trialMaterial } from './material';
 
@@ -54,21 +61,38 @@ const CALM: readonly (readonly [string, string])[] = [
   // In place of the edge, a flat fill keeps someone far off from sinking into the trees at night.
   outgoingLight += diffuseColor.rgb * vec3( 0.12, 0.18, 0.25 ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
   // And a cold rim, wide enough to survive at forty pixels across.
-  outgoingLight += vec3( 0.030, 0.062, 0.092 ) * smoothstep( 0.35, 0.9, 1.0 - abs( dot( normalize( ( viewMatrix * vec4( normalize( vLtNormal ), 0.0 ) ).xyz ), normalize( vViewPosition ) ) ) ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );`,
+  outgoingLight += vec3( 0.030, 0.062, 0.092 ) * smoothstep( 0.35, 0.9, 1.0 - abs( dot( normalize( ( viewMatrix * vec4( normalize( vLtNormal ), 0.0 ) ).xyz ), normalize( vViewPosition ) ) ) ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
+  // Eyeshine: a small round light that fades at its edge, and stays a pixel or two wide from afar.
+  float ltWide = max( ltShineSize, 0.0011 * min( length( vViewPosition ), 25.0 ) );
+  vec3 ltToEye = min( distance( vLtWorld, ltEyeA ), distance( vLtWorld, ltEyeB ) ) / ltWide * vec3( 1.0, 0.36, 0.0 );
+  outgoingLight += ltShine * ( exp( - ltToEye.x * ltToEye.x ) + 0.05 * exp( - ltToEye.y * ltToEye.y ) );`,
   ],
   ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
 ];
+
+/** Light in a figure's eyes: where they are in the world, its colour (black for none), its width. */
+export interface EyeShine {
+  eyes: readonly [Vector3, Vector3];
+  color: Color;
+  size: number;
+}
+const DARK: EyeShine = { eyes: [new Vector3(), new Vector3()], color: new Color(0), size: 0.01 };
 
 /**
  * The trial's surface, painted: every sculpt shares one shader and brings its own textures. `fine`:
  * how much smaller its forms are than a person's, so its detail and edge light fade that much nearer.
  */
-export function paintedMaterial(paint: Paint, options: SurfaceOptions = {}, fine = 1): Material {
+export function paintedMaterial(
+  paint: Paint,
+  options: SurfaceOptions = {},
+  fine = 1,
+  shine = DARK,
+): Material {
   const extra: Extra = {
     key: 'painted',
     vertexPars: '\nvarying vec2 vPaint;\n',
     vertexMain: 'vPaint = uv;\n',
-    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief; uniform float ltFine; float ltNear = 1.0;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; float ltNear = 1.0;\n',
     // The relief is tangent space. The frame comes from the texture's own direction on screen.
     tint: /* glsl */ `
   ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
@@ -88,6 +112,10 @@ export function paintedMaterial(paint: Paint, options: SurfaceOptions = {}, fine
       ltPaint: { value: paint.color },
       ltRelief: { value: paint.relief },
       ltFine: { value: fine },
+      ltEyeA: { value: shine.eyes[0] },
+      ltEyeB: { value: shine.eyes[1] },
+      ltShine: { value: shine.color },
+      ltShineSize: { value: shine.size },
     },
   };
   const m = trialMaterial({ rim: 0.8, roughness: 0.9, ...options }, extra);

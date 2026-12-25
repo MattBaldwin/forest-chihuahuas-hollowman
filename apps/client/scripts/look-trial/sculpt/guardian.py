@@ -1,4 +1,4 @@
-"""A Forest Chihuahua (#326): an old, fierce guardian, 23 cm at the shoulder. Not a pet.
+"""A Forest Chihuahua (#326): an old, fierce guardian, an apple-head 23 cm at the shoulder. Not a pet.
 
   python guardian.py <out folder>   (needs scikit-image)"""
 import sys
@@ -9,11 +9,11 @@ from skimage.measure import marching_cubes
 from people import *
 from strips import lite, rope, strands, strip_object
 
-EYE_AT, EYE_R = np.array([0.0238, 0.2915, 0.1640]), 0.0118
+EYE_AT, EYE_R = np.array([0.0242, 0.2915, 0.1636]), 0.0130
 V = lambda *a: np.array(a, float)
 MOUTH = (0.1625, 0.2648)  # its corner
 
-TAIL = [(0, 0.200, -0.122), (0.001, 0.236, -0.158), (0.007, 0.280, -0.168), (0.017, 0.316, -0.146), (0.026, 0.328, -0.108)]
+TAIL = [(0, 0.196, -0.128), (0.001, 0.226, -0.158), (0.006, 0.268, -0.172), (0.014, 0.306, -0.158), (0.021, 0.326, -0.126)]
 
 
 def curve(way, n):
@@ -23,32 +23,37 @@ def curve(way, n):
     return CubicSpline(np.arange(len(way)), np.array(way))(np.linspace(0, len(way) - 1, n))
 
 
-SICKLE = curve(TAIL, 15)
-THICK = np.interp(np.linspace(0, 1, 15), (0, 0.18, 0.5, 0.8, 1), (0.0125, 0.0112, 0.0120, 0.0085, 0.0016))
+# A sickle: a little fuller past the middle where the hair is longest, then one long soft taper
+SICKLE = curve(TAIL, 25)
+THICK = np.interp(np.linspace(0, 1, 25), (0, 0.12, 0.5, 0.8, 0.95, 1), (0.0130, 0.0110, 0.0128, 0.0092, 0.0050, 0.0032))
+
+# The trunk, from the breastbone to the seat: (z, back, belly, half as wide). Withers, a dip behind
+# them, a slight arch over the loin, a croup that falls away round; a deep chest, then a tuck.
+TRUNK = [
+    (0.136, 0.180, 0.166, 0.006), (0.126, 0.200, 0.145, 0.022), (0.106, 0.219, 0.126, 0.036), (0.078, 0.2275, 0.114, 0.0430),
+    (0.048, 0.2250, 0.110, 0.0465), (0.016, 0.2175, 0.114, 0.0460), (-0.016, 0.2155, 0.127, 0.0415), (-0.046, 0.2185, 0.143, 0.0355),
+    (-0.074, 0.2195, 0.149, 0.0355), (-0.100, 0.2145, 0.146, 0.0365), (-0.120, 0.2050, 0.142, 0.0340), (-0.134, 0.1920, 0.146, 0.0270), (-0.143, 0.1760, 0.156, 0.0110),
+]
+
+# Each leg is one smooth line, thick to thin: (out, up, along, radius)
+FORE = [(0.032, 0.176, 0.076, 0.0235), (0.038, 0.146, 0.060, 0.0205), (0.0405, 0.116, 0.049, 0.0140), (0.0405, 0.088, 0.051, 0.0104), (0.0400, 0.062, 0.054, 0.0088), (0.0400, 0.041, 0.057, 0.0086), (0.0405, 0.024, 0.062, 0.0080), (0.0410, 0.012, 0.067, 0.0078)]
+HIND = [(0.030, 0.170, -0.098, 0.0300), (0.036, 0.142, -0.086, 0.0265), (0.0410, 0.116, -0.084, 0.0185), (0.0425, 0.092, -0.102, 0.0122), (0.0430, 0.070, -0.121, 0.0090), (0.0435, 0.056, -0.1275, 0.0086), (0.0438, 0.036, -0.1235, 0.0076), (0.0440, 0.013, -0.1150, 0.0076)]
 
 
-WAY = np.gradient(SICKLE, axis=0)
-WAY /= np.linalg.norm(WAY, axis=1)[:, None]
-OUTER = np.cross(WAY, V(1, 0, 0))
-OUTER *= np.sign((OUTER * (SICKLE - V(0, 0.262, -0.105))).sum(1))[:, None]
-# Long hair hangs from its outer side: one soft plume, broken into locks only along the edge
-PLUME = SICKLE + OUTER * np.interp(np.linspace(0, 1, 15), (0, 0.12, 0.45, 0.8, 1), (0, 0.004, 0.017, 0.013, 0.003))[:, None]
-FULL = np.interp(np.linspace(0, 1, 15), (0, 0.12, 0.45, 0.8, 1), (0.0080, 0.0085, 0.0100, 0.0070, 0.0014))
-LOCKS = [(PLUME[i], PLUME[i] + (0.90 * WAY[i] + 0.42 * OUTER[i]) * 0.036 * k, 0.0088 * k) for i, k in ((3, 0.7), (5, 0.95), (7, 1.0), (9, 0.85), (11, 0.6))]
-LOCKS.append((SICKLE[13], SICKLE[14] + WAY[14] * 0.026, 0.0066))  # and one soft point at the tip
+def pace(way, step):
+    """The same leg with its foot set `step` further on: the hip stays, the ground end moves."""
+    q = np.array(way, float)
+    q[:, 2] += step * smooth(0.150, 0.030, q[:, 1])
+    return curve(q, 22)
+
+
+STEP = {1: (0.004, 0.0), -1: (0.026, -0.022)}  # weight on the near fore, the other a step ahead
 
 
 # Hair is modelled only where it breaks the outline: (root, tip, thickness), for the left side
 TUFTS = [
-    (V(0.000, 0.182, 0.122), V(0.000, 0.142, 0.134), 0.0145),
-    (V(0.018, 0.188, 0.118), V(0.019, 0.150, 0.127), 0.0130),
-    (V(0.031, 0.192, 0.106), V(0.039, 0.160, 0.115), 0.0110),
-    (V(0.024, 0.224, 0.100), V(0.042, 0.190, 0.100), 0.0115),  # the ruff, at the sides of the neck
-    (V(0.025, 0.238, 0.088), V(0.041, 0.206, 0.072), 0.0105),
-    (V(0.037, 0.272, 0.118), V(0.049, 0.250, 0.098), 0.0088),  # cheek
-    (V(0.034, 0.264, 0.116), V(0.037, 0.246, 0.103), 0.0078),
-    (V(0.036, 0.150, -0.116), V(0.037, 0.122, -0.136), 0.0105),  # breeches
-    (V(0.038, 0.130, -0.108), V(0.040, 0.102, -0.124), 0.0085),
+    (V(0.026, 0.226, 0.098), V(0.042, 0.196, 0.098), 0.0105),  # the ruff, at the sides of the neck
+    (V(0.037, 0.272, 0.118), V(0.0435, 0.258, 0.106), 0.0085),  # cheek
 ]
 
 
@@ -78,40 +83,62 @@ def limb(a, b, ra, rb):
     return f
 
 
+def tapered(q):
+    """One smooth line of changing thickness: rows of a point and a radius."""
+
+    def f(p):
+        d = np.full(p.shape[:-1], 1e3)
+        for a, b in zip(q[:-1], q[1:]):
+            d = np.minimum(d, limb(a[:3], b[:3], a[3], b[3])(p))
+        return d
+
+    return f
+
+
+def trunk(p):
+    from scipy.interpolate import PchipInterpolator, CubicSpline
+
+    t = np.array(TRUNK)[::-1]
+    fit = [CubicSpline(t[:, 0], t[:, k]) if k < 3 else PchipInterpolator(t[:, 0], t[:, k]) for k in (1, 2, 3)]
+    z = np.clip(p[..., 2], t[0, 0], t[-1, 0])
+    top, low, wide = (f(z) for f in fit)
+    y = (p[..., 1] - (top + low) / 2) / ((top - low) / 2)
+    x = p[..., 0] / (wide * (1 - 0.10 * y))  # ribs are fullest below the middle, the back is narrower
+    r = np.stack([(top - low) / 2, wide], -1)
+    k0 = np.hypot(x, y)
+    k1 = np.hypot(x / r[..., 1], y / r[..., 0])
+    d = k0 * (k0 - 1) / np.maximum(k1, 1e-9)
+    d = np.maximum(d, -np.minimum(r[..., 0], r[..., 1]))
+    return np.where(p[..., 2] == z, d, np.hypot(np.maximum(d, 0), p[..., 2] - z))
+
+
 def smin(a, b, k):
     h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
     return b + (a - b) * h - k * h * (1 - h)
 
 
+def nose(p):
+    """Wide and round on top, narrow where it meets the lip."""
+    return smin(ball(V(0, 0.2792, 0.2095), V(0.0072, 0.0050, 0.0054))(p), ball(V(0, 0.2742, 0.2100), V(0.0030, 0.0040, 0.0040))(p), 0.003)
+
+
 def shape(p, side):
     """Distance to the animal. `side` is 1 or -1: the two sides stand differently."""
     m = p * V(side, 1, 1)
-    d = ball(V(0, 0.168, 0.046), V(0.050, 0.058, 0.072))(p)
-    for f, k in (
-        (ball(V(0, 0.166, 0.098), V(0.037, 0.044, 0.032)), 0.03),
-        (ball(V(0, 0.176, -0.038), V(0.035, 0.036, 0.062)), 0.03),
-        (ball(V(0, 0.180, -0.096), V(0.040, 0.042, 0.044)), 0.03),
-        (limb((0, 0.190, 0.080), (0, 0.262, 0.112), 0.0365, 0.0255), 0.024),
-        (limb((0, 0.214, 0.045), (0, 0.206, -0.09), 0.014, 0.014), 0.03),
-    ):
-        d = smin(d, f(p), k)
-    # legs: weight on the near fore, the other a step ahead; hind legs braced
-    fz, hz = (0.004, 0.0) if side > 0 else (0.026, -0.022)
-    fore = limb((0.036, 0.165, 0.070), (0.041, 0.112, 0.048 + fz * 0.4), 0.0235, 0.0138)
-    d = smin(d, fore(m), 0.018)
-    low = limb((0.041, 0.112, 0.048 + fz * 0.4), (0.040, 0.044, 0.056 + fz), 0.0130, 0.0084)(m)
-    low = smin(low, limb((0.040, 0.044, 0.056 + fz), (0.041, 0.014, 0.064 + fz), 0.0087, 0.0084)(m), 0.008)
-    d = smin(d, low, 0.024)
-    d = smin(d, ball(V(0.036, 0.150, -0.092), V(0.022, 0.044, 0.036))(m), 0.018)
-    hind = limb((0.041, 0.122, -0.078), (0.043, 0.062, -0.128 + hz), 0.0172, 0.0085)(m)
-    hind = smin(hind, limb((0.043, 0.062, -0.128 + hz), (0.044, 0.014, -0.112 + hz), 0.0085, 0.0077)(m), 0.007)
-    d = smin(d, hind, 0.024)
-    for x0, z0 in ((0.041, 0.070 + fz), (0.044, -0.103 + hz)):  # paws: a pad and four toes with nails
-        paw = ball(V(x0, 0.0098, z0), V(0.0125, 0.0098, 0.0150))(m)
-        for i, (tx, tz) in enumerate(((-0.0088, 0.0095), (-0.0032, 0.0135), (0.0032, 0.0135), (0.0088, 0.0095))):
-            toe = ball(V(x0 + tx, 0.0072, z0 + tz), V(0.0042, 0.0068, 0.0078))(m)
-            paw = smin(paw, toe, 0.0018)
-            paw = np.minimum(paw, limb((x0 + tx * 1.05, 0.0062, z0 + tz + 0.006), (x0 + tx * 1.12, 0.0022, z0 + tz + 0.0118), 0.0019, 0.0007)(m))
+    d = trunk(p) * 0.8
+    d = smin(d, limb((0, 0.186, 0.084), (0, 0.262, 0.112), 0.0375, 0.0262)(p), 0.026)
+    d = smin(d, limb((0, 0.212, 0.050), (0, 0.250, 0.092), 0.0110, 0.0150)(p), 0.024)  # the crest of the neck
+    fz, hz = STEP[side]
+    d = smin(d, tapered(pace(FORE, fz))(m), 0.014)
+    d = smin(d, ball(V(0.038, 0.170, 0.070), V(0.0165, 0.034, 0.026))(m), 0.016)  # shoulder
+    d = smin(d, ball(V(0.031, 0.152, -0.103), V(0.0235, 0.046, 0.038))(m), 0.018)  # thigh
+    d = smin(d, tapered(pace(HIND, hz))(m), 0.014)
+    for x0, z0 in ((0.041, 0.072 + fz), (0.044, -0.106 + hz)):  # paws: small, arched, four toes with nails
+        paw = ball(V(x0, 0.0118, z0 - 0.002), V(0.0108, 0.0112, 0.0132))(m)
+        for tx, tz in ((-0.0082, 0.0070), (-0.0030, 0.0112), (0.0030, 0.0112), (0.0082, 0.0070)):
+            toe = limb((x0 + tx * 0.8, 0.0108, z0 + tz - 0.003), (x0 + tx, 0.0056, z0 + tz + 0.0048), 0.0044, 0.0040)(m)
+            paw = smin(paw, toe, 0.0013)
+            paw = np.minimum(paw, limb((x0 + tx * 1.03, 0.0062, z0 + tz + 0.0075), (x0 + tx * 1.08, 0.0022, z0 + tz + 0.0118), 0.0017, 0.0007)(m))
         d = smin(d, paw, 0.005)
     # head: a round dome, a clear stop, a fine tapering snout, cheeks that carry a bite
     h = ball(V(0, 0.301, 0.126), V(0.0480, 0.0440, 0.0465))(p)
@@ -124,23 +151,20 @@ def shape(p, side):
     # the mouth: the lip lies over a narrow jaw
     y, z = p[..., 1], p[..., 2]
     upper = mouth_line(z)
-    jaw = limb((0, 0.2600, 0.150), (0, 0.2586, 0.1950), 0.0118, 0.0060)(p)
+    jaw = limb((0, 0.2608, 0.150), (0, 0.2630, 0.1885), 0.0122, 0.0070)(p * V(0.86, 1, 1))
     h = np.maximum(h, np.where(z > MOUTH[0], upper - y, -1))  # nothing of the snout below its lip
-    h = np.minimum(h, np.maximum(jaw, np.where(z > MOUTH[0], y - upper + 0.0003, -1)))
-    # the mouth is shut; only the tips of two old fangs show from under the lip
-    h = np.minimum(h, limb((0.0068, 0.2690, 0.1955), (0.0074, 0.2588, 0.1975), 0.0019, 0.0005)(m))
+    h = smin(h, jaw, 0.0016)  # solid behind the lip: a slit there bakes as dark flecks on the chin
     e = EYE_AT
     r = np.linalg.norm(m - e, axis=-1)
-    h = smin(h, r - EYE_R - 0.0024, 0.003)
+    h = smin(h, r - EYE_R - 0.0036, 0.004)
     dx = m[..., 0] - e[0]
     dy = m[..., 1] - e[1] + 0.0004 - 0.10 * dx
-    lids = (np.hypot(dx / 0.0112, dy / np.where(dy > 0, 0.0058 + 0.20 * np.clip(dx, -0.007, 0.004), 0.0084)) - 1) * 0.0080  # a heavy upper lid
+    lids = (np.hypot(dx / 0.0124, dy / np.where(dy > 0, 0.0072 + 0.20 * np.clip(dx, -0.007, 0.004), 0.0093)) - 1) * 0.0080  # a heavy upper lid
     open_ = np.maximum(lids, e[2] - 0.002 - m[..., 2])
     h = np.maximum(h, -np.maximum(open_, r - EYE_R - 0.012))
     h = np.maximum(h, -(r - EYE_R - 0.0001))
     # nose: small, wet, set on the end of the snout
-    n = smin(ball(V(0, 0.2790, 0.2095), V(0.0066, 0.0048, 0.0052))(p), ball(V(0, 0.2745, 0.2105), V(0.0036, 0.0042, 0.0040))(p), 0.003)
-    n = np.maximum(n, -ball(V(0.0038, 0.2778, 0.2140), V(0.0016, 0.0013, 0.0034))(m))
+    n = np.maximum(nose(p), -ball(V(0.0038, 0.2778, 0.2140), V(0.0017, 0.0014, 0.0034))(m))
     h = smin(h, n, 0.0018)
     d = smin(d, h, 0.016)
     # ears: deep cups that rise out of the skull, swung forward
@@ -156,7 +180,7 @@ def shape(p, side):
     tt = np.clip(t, 0, 1)
     width = 0.0315 * np.sin(np.pi * (0.27 + 0.73 * tt)) ** 0.75 * (1 - 0.10 * tt) + 0.0005
     if side > 0:  # an old bite out of one
-        width = width - 0.0085 * gauss(tt - 0.62, 0.05) * (u > 0)
+        width = width - 0.0075 * gauss(tt - 0.62, 0.05) * smooth(0.0, 0.012, u)
     cup = 0.62 * width * (1 - (np.clip(np.abs(u) / width, 0, 1)) ** 2) * (1 - 0.35 * tt)
     k = np.maximum(np.abs(u) - width, 0)
     ear = np.sqrt(k**2 + (np.maximum(np.maximum(t - 1, -0.12 - t), 0) * L) ** 2 + np.maximum(np.abs(w + cup) - 0.0, 0) ** 2) - (0.0030 - 0.0012 * tt)
@@ -164,15 +188,8 @@ def shape(p, side):
     d = smin(d, ear, 0.009 * (1 - smooth(0.05, 0.35, t)) + 0.0008)
     d = smin(d, limb(a - 0.012 * ax - 0.006 * face, a + 0.020 * ax - 0.013 * face, 0.019, 0.011)(m), 0.010)
     # tail, carried high and over
-    t = np.full(d.shape, 1.0)
-    for i in range(len(SICKLE) - 1):
-        t = np.minimum(t, limb(SICKLE[i], SICKLE[i + 1], THICK[i], THICK[i + 1])(p))
-        w = V(0.0085 * np.sin(np.pi * min(1, 0.12 + i / 15)), 0, 0)  # wider than it is deep, seen from behind
-        for s in (-1, 1):
-            t = smin(t, limb(PLUME[i] + s * w, PLUME[i + 1] + s * w, FULL[i] * 0.8, FULL[i + 1] * 0.8)(p), 0.008)
-    for a, b, w in LOCKS:
-        t = smin(t, limb(a, b, w, 0.0012)(p), 0.007)
-    d = smin(d, t, 0.012)
+    t = tapered(np.column_stack([SICKLE, THICK]))(p)
+    d = smin(d, t, 0.014)
     for a, b, w in TUFTS:
         d = smin(d, limb(a, b, w, 0.0010)(m), 0.009)
     return d
@@ -222,39 +239,47 @@ def ragged(q, size, seed):
 
 
 def coat(q, n):
-    """Its colours, in a few large areas: a dark saddle, red sides, a pale front. No hairs yet."""
+    """Its colours, in a few large areas that run into each other along the hair. No hairs yet."""
     x, y, z = q.T
     ax = np.abs(x)
-    body, legs = ragged(q, (0.012, 0.012, 0.030), 51), ragged(q, (0.007, 0.030, 0.007), 52)
-    c = np.tile(rgb("#93491f"), (len(q), 1))
-    c = blend(c, rgb("#5c2b15"), smooth(0.14, 0.06, y + 0.012 * legs) * (z < 0.12))
-    front = smooth(0.076, 0.100, z + 0.022 * legs - 0.35 * np.maximum(ax - 0.022, 0)) * (y > 0.12)
-    belly = smooth(-0.35, -0.75, n[:, 1] + 0.3 * body) * (y > 0.10) * (y < 0.2)
-    c = blend(c, rgb("#e4cda3"), 0.95 * np.maximum(front, belly))
-    saddle = smooth(0.176, 0.196, y + 0.016 * body - 0.35 * np.maximum(z - 0.02, 0)) * smooth(0.112, 0.085, z)
-    c = blend(c, rgb("#2c1c15"), 0.92 * saddle)
-    c = blend(c, rgb("#e0c79c"), 0.9 * smooth(0.034, 0.014, y + 0.012 * legs))  # toes, not stockings
+    body, legs = ragged(q, (0.010, 0.010, 0.034), 51), ragged(q, (0.007, 0.030, 0.007), 52)
+    wide = ragged(q, (0.030, 0.026, 0.060), 53)
+    red, cream, sable = rgb("#a4562a"), rgb("#e9d3aa"), rgb("#4a2a1b")
+    c = np.tile(red, (len(q), 1))
+    c = blend(c, rgb("#c27a42"), 0.7 * smooth(0.185, 0.135, y + 0.012 * body) * (z < 0.09))  # flanks and thighs are lighter
+    c = blend(c, rgb("#8a4522"), 0.6 * smooth(0.10, 0.05, y + 0.012 * legs) * (z < 0.12))
+    # old sable along the back: strongest on the spine, broken up well before it ends
+    back = smooth(0.166, 0.226, y + 0.026 * wide + 0.014 * body + 0.10 * np.minimum(z + 0.02, 0)) * smooth(0.108, 0.070, z + 0.010 * body)
+    c = blend(c, sable, 0.85 * back * (z > -0.150))
+    front = smooth(0.070, 0.104, z + 0.022 * legs + 0.012 * wide - 0.45 * np.maximum(ax - 0.020, 0)) * (y > 0.10)
+    belly = smooth(-0.30, -0.80, n[:, 1] + 0.35 * body) * (y > 0.10) * (y < 0.2)
+    breech = 0.42 * smooth(-0.115, -0.155, z + 0.018 * legs + 0.016 * wide) * smooth(0.10, 0.12, y) * smooth(0.192, 0.176, y)
+    c = blend(c, cream, 0.95 * np.maximum(np.maximum(front, belly), breech))
+    c = blend(c, rgb("#ddc398"), 0.85 * smooth(0.052, 0.016, y + 0.018 * legs))  # the pale of the toes fades up the leg
     head = smooth(0.246, 0.266, y - 0.25 * (z - 0.13) + 0.012 * legs) * (z > 0.07) * (y > 0.23)
-    face = blend(np.tile(rgb("#a9581f"), (len(q), 1)), rgb("#66311a"), 0.8 * smooth(0.312, 0.332, y + 0.008 * body))
-    mask = np.maximum(gauss(np.hypot((ax - 0.0215) / 1.3, y - 0.2895), 0.0150), 0.8 * smooth(0.012, 0.004, ax) * smooth(0.288, 0.30, y) * smooth(0.135, 0.15, z)) * (z > 0.11)
-    face = blend(face, rgb("#43230f"), 0.55 * mask)
-    # the pale of the throat runs up over the jaw and the lower cheek and thins out into the red
-    pale = smooth(0.276, 0.256, y + 0.021 * legs + 0.25 * np.maximum(ax - 0.022, 0) - 0.12 * np.maximum(z - 0.165, 0))
-    face = blend(face, rgb("#dcc7a4"), 0.9 * pale)
-    face = blend(face, rgb("#c9c0ae"), 0.85 * smooth(0.172, 0.192, z + 0.008 * body) * (y < 0.285))
+    face = blend(np.tile(rgb("#b9682f"), (len(q), 1)), rgb("#8a4522"), 0.7 * smooth(0.308, 0.336, y + 0.008 * body))
+    blaze = smooth(0.0085, 0.0030, ax + 0.0020 * legs) * smooth(0.284, 0.292, y) * smooth(0.336, 0.316, y + 0.006 * legs) * (z > 0.13)
+    face = blend(face, rgb("#e6cda2"), 0.8 * blaze)
+    # light fur about the eyes, widest above the inner corner: the face is found by it from across a camp
+    about = np.hypot((ax - 0.0225) / 1.15, (y - 0.2925) / 1.05) + 0.0022 * legs
+    spot = np.hypot((ax - 0.0195) / 1.25, (y - 0.3080) / 0.85) + 0.0030 * legs  # two pale brows
+    face = blend(face, rgb("#dda86a"), 0.85 * smooth(0.0290, 0.0165, about) * (z > 0.115))
+    face = blend(face, rgb("#f3e0ba"), 0.92 * np.maximum(smooth(0.0118, 0.0060, spot), smooth(0.0195, 0.0160, about)) * (z > 0.120))
+    pale = smooth(0.279, 0.260, y + 0.016 * legs + 0.25 * np.maximum(ax - 0.026, 0) - 0.14 * np.maximum(z - 0.160, 0))
+    face = blend(face, rgb("#ecd8b2"), 0.92 * pale)
+    face = blend(face, rgb("#e4dcc8"), 0.85 * smooth(0.168, 0.186, z + 0.006 * body) * (y < 0.287))
     c = blend(c, face, head)
     ear = smooth(0.312, 0.350, y) * smooth(0.024, 0.034, ax) * (z > 0.05)
-    c = blend(c, rgb("#4a2614"), 0.85 * ear)
+    c = blend(c, rgb("#6a351c"), 0.85 * ear)
     inside = smooth(0.309, 0.324, y) * smooth(0.030, 0.036, ax) * (z > 0.05) * smooth(0.15, 0.5, n[:, 2])
-    c = blend(c, rgb("#c07a60"), 0.85 * inside)
-    c = blend(c, rgb("#5a2a22"), 0.75 * inside * np.maximum(gauss(ax - 0.045 - 0.35 * (y - 0.33), 0.009), smooth(0.350, 0.318, y)))
-    # the tail: dark along the inside, pale feathers under it
-    at = np.maximum(smooth(-0.120, -0.140, z) * (y > 0.19 - 0.6 * (z + 0.13)), (z < -0.09) * smooth(0.24, 0.25, y))
-    under = smooth(-0.002, 0.010, cKDTree(SICKLE).query(q)[0] - 0.0120 + 0.004 * body) * (np.hypot(y - 0.262, z + 0.105) > 0.062)
-    near = cKDTree(SICKLE).query(q)[1]
-    under = under * smooth(0.0015, 0.0065, np.abs(x - SICKLE[near][:, 0]) + 0.003 * body)  # dark down the middle
-    under = np.maximum(under, smooth(11.0, 13.2, near + 1.5 * body))  # and pale at the tip
-    return blend(c, blend(np.tile(rgb("#3a2117"), (len(q), 1)), rgb("#d6b07c"), 0.9 * under), at)
+    c = blend(c, rgb("#d08c70"), 0.85 * inside)
+    c = blend(c, rgb("#6d3428"), 0.75 * inside * np.maximum(gauss(ax - 0.045 - 0.35 * (y - 0.33), 0.009), smooth(0.350, 0.318, y)))
+    # the tail: the back's sable thins out along it into red, then a pale soft end
+    d, near = cKDTree(SICKLE).query(q)
+    at = smooth(0.026, 0.018, d) * smooth(1.0, 4.0, near + 1.2 * body) * (z < -0.10)
+    tail = blend(np.tile(rgb("#8a4826"), (len(q), 1)), rgb("#c98a50"), smooth(5, 16, near + 5 * wide + 2 * body))
+    tail = blend(tail, rgb("#e9d3aa"), 0.9 * smooth(16.5, 22.5, near + 3.0 * body))
+    return blend(c, tail, at)
 
 
 def paint_coat(o):
@@ -267,41 +292,57 @@ def paint_coat(o):
     # hairs lie back along the body, down the legs and the chest
     tail = (z < -0.115) & (y > 0.19)
     down = np.maximum(smooth(0.13, 0.10, y), smooth(0.055, 0.090, z) * (y < 0.27))
-    down = np.where(tail, 0.6, down)
+    down = np.maximum(down, 0.85 * smooth(-0.050, -0.085, z) * smooth(0.205, 0.165, y))  # and down the thighs
+    down = np.where(tail, 0.9, down)
     head = (y > 0.25) * (z > 0.08)
-    along = np.stack([x * 210, y * (210 * (1 - down) + 42 * down), z * (42 * (1 - down) + 210 * down)], 1)
-    along[head > 0] = (q * V(210, 90, 80))[head > 0]
-    hair, clump = 0.65 * noise(along, 41) + 0.35 * noise(along * 2, 42), fbm(along * 0.36, 43, 3)
+    ways = [q * V(210, 210, 42), q * V(210, 42, 210)]  # hairs along the body, and hairs down the limbs
+    for w in ways:
+        w[head > 0] = (q * V(210, 90, 80))[head > 0]
+    mixed = lambda f: (1 - down) * f(ways[0]) + down * f(ways[1])
+    hair = mixed(lambda w: 0.65 * noise(w, 41) + 0.35 * noise(w * 2, 42))
+    clump = mixed(lambda w: fbm(w * 0.36, 43, 3))
     cover = np.clip(1 - 1.2 * skin - 0.75 * paw - 0.85 * ear_in - 0.45 * head, 0, 1)
-    set_points(o, q + n * (cover * (0.0022 * (clump - 0.5) + 0.0008 * (hair - 0.5)))[:, None])
+    fine = mixed(lambda w: 0.6 * noise(w * 2.6, 44) + 0.4 * noise(w * 4.5, 45))
+    set_points(o, q + n * (cover * (0.0011 * (clump - 0.5) + 0.0007 * (hair - 0.5) + 0.0005 * (fine - 0.5)))[:, None])
     cav, wide = cavity(o, 4), cavity(o, 20)
     broad = relax(n, edges(o), 40)  # colour by where the body faces, not by the side of a tuft
     broad /= np.linalg.norm(broad, axis=1)[:, None] + 1e-9
     c = coat(q, broad)
     # painted fur: a few broad strokes with an edge, dark ones under light ones
-    c = blend(c, c * 0.62, cover * 0.8 * smooth(0.46, 0.40, clump))
-    c = blend(c, np.clip(c * 1.28 + 0.008, 0, 1), cover * 0.7 * smooth(0.56, 0.62, clump))
-    c = blend(c, c * 0.72, cover * 0.45 * smooth(0.36, 0.28, hair))
+    c = blend(c, c * 0.74, cover * 0.6 * smooth(0.47, 0.38, clump))
+    c = blend(c, np.clip(c * 1.22 + 0.006, 0, 1), cover * 0.6 * smooth(0.54, 0.62, clump))
+    c = blend(c, c * 0.70, cover * 0.45 * smooth(0.42, 0.30, hair))
+    c = blend(c, np.clip(c * 1.30 + 0.008, 0, 1), cover * 0.40 * smooth(0.60, 0.70, fine))
     c = blend(c, c * 0.35, np.clip(cav * 500 + wide * 70, 0, 0.6))
     # bare parts: nose, lids, lips, nails
-    c = blend(c, rgb("#120d0c"), smooth(0.2060, 0.2075, z) * (y > 0.2700))
+    leather = smooth(0.0011, 0.0004, nose(q)) * (z > 0.2050)
+    c = blend(c, rgb("#1c1412"), leather)
+    # wet: a broad soft sheen over the top, a small bright one on each side of it
+    c = blend(c, rgb("#5b4c49"), 0.8 * leather * smooth(0.2795, 0.2835, y) * smooth(0.0075, 0.002, ax))
+    c = blend(c, rgb("#cfc8c6"), 0.9 * leather * gauss(np.hypot((x - 0.0022) / 1.6, (y - 0.2812) / 0.9), 0.0013))
     m = q * V(1, 1, 1)
     m[:, 0] = ax
     r = np.linalg.norm(m - EYE_AT, axis=1) - EYE_R
     c = blend(c, rgb("#0e0908"), smooth(0.0020, 0.0008, r) * (z > EYE_AT[2] - 0.002))
     # pale hairs about the lids, thin and broken: what finds the dark eyes from across the camp
     dx, dy = m[:, 0] - EYE_AT[0], y - EYE_AT[1]
-    lid, turn = np.hypot(dx / 0.0112, dy / 0.0080), np.degrees(np.arctan2(dy, dx))
+    lid, turn = np.hypot(dx / 0.0124, dy / 0.0089), np.degrees(np.arctan2(dy, dx))
     # one stroke over the outer half of the eye, one under it towards the nose
     stroke = np.maximum(gauss(turn - 62, 34), 0.9 * gauss((turn + 118 + 180) % 360 - 180, 36))
     rim = gauss(lid - 1.42 - 0.10 * (noise(m * 420, 61) - 0.5), 0.13) * smooth(0.25, 0.75, stroke) * (0.65 + 0.5 * noise(m * 700, 62))
-    c = blend(c, rgb("#e2bd85"), np.clip(0.85 * rim, 0, 0.85) * (z > EYE_AT[2] - 0.012))
+    c = blend(c, rgb("#fbeccb"), np.clip(0.7 * rim, 0, 0.7) * (z > EYE_AT[2] - 0.012))
     lip, front = mouth_line(z), smooth(0.156, 0.163, z) * (y > 0.245)
-    c = blend(c, rgb("#1a0f0d"), 0.95 * front * gauss(y - lip, 0.0011))
-    tooth = limb((0.0068, 0.2690, 0.1955), (0.0074, 0.2588, 0.1975), 0.0019, 0.0005)(m)
-    c = blend(c, rgb("#e8dcbc"), smooth(0.0007, 0.0003, tooth) * (y < lip + 0.0002) * (z > 0.19))
-    nail = (y < 0.0072) * (((z > 0.0905) & (z < 0.13) & (x > 0)) | ((z > 0.1125) & (x < 0)) | ((z > -0.0835) & (z < -0.05) & (x > 0)) | ((z > -0.1055) & (z < -0.08) & (x < 0)))
-    c = blend(c, rgb("#1d1512"), 0.9 * nail)
+    c = blend(c, rgb("#1a0f0d"), (0.9 - 0.6 * smooth(0.182, 0.192, z)) * front * gauss(y - lip, 0.0009) * smooth(0.0, 0.003, ax + 0.010 * (z < 0.196)))
+    # the chin is one pale piece: nothing of the dark inside a shut mouth may show on it
+    c = blend(c, rgb("#e4d6b8"), 0.95 * (z > 0.172) * (y > 0.24) * smooth(lip - 0.0002, lip - 0.0008, y))
+    for s in (1, -1):  # toes: a dark line between each two, and nails at their ends
+        for x0, z0 in ((0.041, 0.072 + STEP[s][0]), (0.044, -0.106 + STEP[s][1])):
+            u, w = s * x - x0, z - z0
+            there = (np.abs(u) < 0.016) * (np.abs(w) < 0.026)
+            gap = np.maximum(gauss(u, 0.0007), gauss(np.abs(u) - 0.0057, 0.0007))
+            c = blend(c, c * 0.32, there * gap * smooth(0.002, 0.007, w) * smooth(0.0165, 0.012, y))
+            tip = 0.0190 - 0.0045 * (np.abs(u) > 0.0057)
+            c = blend(c, rgb("#1d1512"), 0.9 * there * (y < 0.0068) * smooth(tip - 0.001, tip + 0.0004, w))
     # a scar across the brow, old and pale
     s = np.abs((x - 0.030) + 0.55 * (y - 0.305)) + 0.0015 * (noise(q * 300, 8) - 0.5)
     c = blend(c, rgb("#d9a58c"), 0.85 * smooth(0.0019, 0.0008, s) * (np.abs(y - 0.314) < 0.012) * (z > 0.12) * (r > 0.0042))
@@ -350,7 +391,7 @@ if __name__ == "__main__":
     for s in (1, -1):
         at = EYE_AT * V(s, 1, 1)
         gaze = V(s * 0.16, -0.02, 1)
-        b = eyeball("eye", at, EYE_R, gaze=gaze, iris="#b9701c", white="#2a1a12", iris_size=0.92, rim="#1a100c", pupil=0.66)
+        b = eyeball("eye", at, EYE_R * 0.985, gaze=gaze, iris="#b9701c", white="#2a1a12", iris_size=0.92, rim="#1a100c", pupil=0.66)
         balls.append(b)
         glints.append((at + (gaze + V(-0.20, 0.22, 0)) / np.linalg.norm(gaze + V(-0.20, 0.22, 0)) * EYE_R * 0.93).tolist())
     import bake
@@ -359,7 +400,7 @@ if __name__ == "__main__":
         set_points(x, proportions(points(x)))
 
     q = points(o)  # the head gets the most triangles, then the paws
-    fine = smooth(0.225, 0.255, q[:, 1] + 0.55 * (q[:, 2] - 0.10)) * (q[:, 2] > 0.02) + 0.6 * smooth(0.03, 0.02, q[:, 1])
+    fine = smooth(0.225, 0.255, q[:, 1] + 0.55 * (q[:, 2] - 0.10)) * (q[:, 2] > 0.02) + 0.6 * smooth(0.03, 0.02, q[:, 1]) + 0.8 * smooth(0.27, 0.29, q[:, 1]) * (q[:, 2] < -0.08)
     low = bake.lighten(o, COAT, "coat-low", 1 - 0.72 * np.clip(fine, 0, 1))
     n = sum(1 for f in low.data.polygons if f.center[2] > 0.09 and f.center[1] > 0.25)
     print("in the head:", n)

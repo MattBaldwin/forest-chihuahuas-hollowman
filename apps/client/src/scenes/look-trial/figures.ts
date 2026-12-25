@@ -25,8 +25,8 @@ import standingColor from './hollowed-standing-color.ktx2?url';
 import standingRelief from './hollowed-standing-normal.ktx2?url';
 import standing from './hollowed-standing.bin?url';
 import { groundHeight } from './layout';
-import { loadPaint, type Paint, paintedMaterial } from './painted';
-import { Stride } from './stride';
+import { type EyeShine, loadPaint, type Paint, paintedMaterial } from './painted';
+import { type Ground, Stride } from './stride';
 
 interface Figure {
   shape: BufferGeometry;
@@ -55,13 +55,12 @@ export async function loadFigures(): Promise<Figures> {
 }
 
 /**
- * The light in their eyes: how big, and whose (cold for the forest's, warm for the guardians').
+ * How big the cold light in the Hollowed's eyes is (the guardian's is in its surface: `EyeShine`).
  * The seated one is flipped left to right, so the face it turns round is towards the trail.
  */
 const EYES = {
-  standing: { r: 0.0052, cold: true },
-  sitting: { r: 0.0052, cold: true, flip: true },
-  guardian: { r: 0.0026, cold: false },
+  standing: { r: 0.0052, flip: false },
+  sitting: { r: 0.0052, flip: true },
 } as const;
 
 /** The shade under each foot: how far apart its patches are, and one foot's width, length and lead. */
@@ -78,6 +77,12 @@ const SOLES = {
 const GUARDIAN_SIZE = 1.4;
 /** It looks past whoever comes, up the trail. */
 const GLANCE = { neck: [0, 0.14, 0], head: [0.04, 0.2, -0.05] } as const;
+
+/** The drawn ground about a figure that stands at (x, z), in its own space. */
+function over(x: number, z: number, yaw: number, size: number): Ground {
+  const [s, c, own] = [Math.sin(yaw) * size, Math.cos(yaw) * size, groundHeight(x, z)];
+  return (a, b) => (groundHeight(x + a * c + b * s, z - a * s + b * c) - own) / size;
+}
 
 /** Where a figure touches the ground, in its own space: one point per `patch` metres. */
 function touching(shape: BufferGeometry, patch: number): Vector3[] {
@@ -111,7 +116,12 @@ export class FigureSet {
   readonly root = new Group();
   readonly materials: Material[];
   private readonly cold = new MeshBasicMaterial({ fog: false });
-  private readonly warm = new MeshBasicMaterial({ fog: false });
+  /** The guardian's, drawn on its own eyes by its own surface. */
+  private readonly shine: EyeShine = {
+    eyes: [new Vector3(), new Vector3()],
+    color: new Color(0),
+    size: 0.0042,
+  };
   private readonly skins: Record<keyof Figures, Material>;
   private readonly figures: Figures;
   /** Eyes only burn at night: by day the painted ones show. */
@@ -126,7 +136,7 @@ export class FigureSet {
     this.skins = {
       standing: paintedMaterial(figures.standing.paint),
       sitting: paintedMaterial(figures.sitting.paint),
-      guardian: paintedMaterial(figures.guardian.paint, {}, 2.4),
+      guardian: paintedMaterial(figures.guardian.paint, {}, 2.4, this.shine),
     };
     const blob = contactBlobMaterial();
     blob.userData.occluderFade = false;
@@ -135,7 +145,7 @@ export class FigureSet {
     this.shade.frustumCulled = false;
     this.shade.renderOrder = -1;
     this.root.add(this.shade);
-    this.materials = [...Object.values(this.skins), this.cold, this.warm, blob];
+    this.materials = [...Object.values(this.skins), this.cold, blob];
   }
 
   place(kind: keyof Figures, x: number, y: number, z: number, yaw: number, scale = 1): void {
@@ -149,13 +159,12 @@ export class FigureSet {
     g.add(body);
     if (kind === 'guardian') {
       this.strides.guardian = new Stride('guardian', body, shape);
-      this.strides.guardian.hold(GLANCE);
+      this.strides.guardian.hold(GLANCE, over(x, z, yaw, size));
     }
-    const { r, cold } = EYES[kind];
-    for (const [i, p] of (shape.userData.eyes as number[][]).entries()) {
-      const eye = new Mesh(new SphereGeometry(r, 10, 8), cold ? this.cold : this.warm);
+    const { r, flip } = kind === 'guardian' ? { r: 0, flip: false } : EYES[kind];
+    for (const p of r ? (shape.userData.eyes as number[][]) : []) {
+      const eye = new Mesh(new SphereGeometry(r, 10, 8), this.cold);
       eye.position.set(p[0]!, p[1]!, p[2]!);
-      if (this.strides[kind]) eye.position.copy(this.strides[kind].eye(i));
       // From across the clearing it is still a point of light, never smaller than a pixel or two.
       eye.onBeforeRender = (_renderer, _scene, camera) => {
         now.setFromMatrixPosition(eye.matrixWorld);
@@ -169,9 +178,10 @@ export class FigureSet {
     }
     g.position.set(x, y, z);
     g.rotation.y = yaw;
-    g.scale.set('flip' in EYES[kind] ? -size : size, size, size);
+    g.scale.set(flip ? -size : size, size, size);
     this.root.add(g);
     g.updateMatrixWorld(true);
+    if (kind === 'guardian') this.look(g);
     const spots = touching(shape, SOLES[kind].patch).map((p) => p.applyMatrix4(g.matrixWorld));
     const middle = spots.reduce((sum, p) => sum.add(p), new Vector3()).divideScalar(spots.length);
     const reach = Math.max(...spots.map((p) => p.distanceTo(middle)));
@@ -188,12 +198,13 @@ export class FigureSet {
   walk(kind: 'standing' | 'guardian', x: number, z: number, yaw: number, strides: number): void {
     const { group, body, spots, reach, size } = this.placed[kind]!;
     this.strides[kind] ??= new Stride(kind, body, this.figures[kind].shape);
-    this.strides[kind].pose(strides);
+    this.strides[kind].pose(strides, kind === 'guardian' ? over(x, z, yaw, size) : undefined);
     for (const [i, eye] of group.children.filter((c) => c !== body).entries())
       eye.position.copy(this.strides[kind].eye(i));
     group.position.set(x, groundHeight(x, z), z);
     group.rotation.y = yaw;
     group.updateMatrixWorld(true);
+    if (kind === 'guardian') this.look(group);
     // One soft patch goes along under the body, and a dark one under each foot, less as it lifts.
     const feet = this.strides[kind].feet();
     const { wide, long, ahead } = SOLES[kind];
@@ -209,6 +220,12 @@ export class FigureSet {
     }
     this.shade.instanceColor!.needsUpdate = true;
     this.shade.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Its eyes shine from where they are now. */
+  private look(group: Group): void {
+    for (const i of [0, 1] as const)
+      this.shine.eyes[i].copy(this.strides.guardian!.eye(i)).applyMatrix4(group.matrixWorld);
   }
 
   private darken(at: Vector3, radius: number, strength: number): void {
@@ -232,7 +249,7 @@ export class FigureSet {
       2 * e,
       groundHeight(x, z - e) - groundHeight(x, z + e),
     );
-    spot.position.set(x, groundHeight(x, z) + 0.01 + 0.04 * e, z);
+    spot.position.set(x, groundHeight(x, z) + 0.004 + 0.05 * Math.max(0, e - 0.1), z);
     spot.quaternion
       .setFromUnitVectors(UP, slope.normalize())
       .multiply(turn.setFromAxisAngle(UP, yaw));
@@ -252,7 +269,7 @@ export class FigureSet {
     }
     for (const eye of this.night) eye.visible = daylight < 0.4;
     this.cold.color.copy(COLD).multiplyScalar(3.3 * (1 - daylight));
-    this.warm.color.copy(WARM).multiplyScalar(2 * (1 - daylight));
+    this.shine.color.copy(WARM).multiplyScalar(daylight < 0.4 ? 0.9 * (1 - daylight) : 0);
   }
 }
 const COLD = new Color('#c4d48a');

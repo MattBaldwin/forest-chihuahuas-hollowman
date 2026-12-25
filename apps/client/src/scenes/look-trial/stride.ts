@@ -94,32 +94,41 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
       };
     },
   },
-  // A trot: diagonal pairs. The back sinks as they land and springs as they push; what is loose lags.
+  // A trot: diagonal pairs. Chest and rump turn against each other with the legs they carry, the back
+  // sinks as a pair lands, and what is loose comes late: the head by half a beat, then ears and tail.
   guardian: {
     length: 0.31,
     duty: 0.46,
     trunk: 'body',
     drop: 0.004,
     legs: [
-      { joints: ['arm.l', 'fore.l', 'paw.l'], lands: 0, lift: 0.034, trail: 1.25, bends: -1 },
-      { joints: ['arm.r', 'fore.r', 'paw.r'], lands: 0.5, lift: 0.034, trail: 1.25, bends: -1 },
+      { joints: ['arm.l', 'fore.l', 'paw.l'], lands: 0, lift: 0.036, trail: 1.25, bends: -1 },
+      { joints: ['arm.r', 'fore.r', 'paw.r'], lands: 0.5, lift: 0.036, trail: 1.25, bends: -1 },
       { joints: ['thigh.l', 'shin.l', 'foot.l'], lands: 0.5, lift: 0.028, trail: 0.55, bends: 1 },
       { joints: ['thigh.r', 'shin.r', 'foot.r'], lands: 0, lift: 0.028, trail: 0.55, bends: 1 },
     ],
-    shift: (t) => [0, 0.0095 * wave(2 * t, 0.62)],
+    shift: (t) => [0.0035 * wave(t, 0.22), 0.0095 * wave(2 * t, 0.62)],
     turns: (t) => ({
-      body: [0.045 * wave(2 * t, 0.5), 0.045 * wave(t), 0.045 * wave(t, 0.25)],
-      rump: [-0.1 * wave(2 * t, 0.55), -0.1 * wave(t, 0.04), 0.05 * wave(t, 0.29)],
-      neck: [0.05 * wave(2 * t, 0.75), -0.03 * wave(t), -0.02 * wave(t, 0.25)],
-      head: [-0.1 * wave(2 * t, 0.62), -0.02 * wave(t), -0.03 * wave(t, 0.25)],
-      'ear.l': [-0.1 + 0.17 * wave(2 * t, 0.86), 0, 0.05 * wave(2 * t, 0.9)],
-      'ear.r': [-0.1 + 0.17 * wave(2 * t, 0.86), 0, -0.05 * wave(2 * t, 0.9)],
-      tail: [0.1 * wave(2 * t, 0.8), 0.05 * wave(t, 0.3), 0.13 * wave(t, 0.3)],
-      plume: [0.12 * wave(2 * t, 0.96), 0.04 * wave(t, 0.4), 0.13 * wave(t, 0.4)],
-      tip: [0.16 * wave(2 * t, 0.12), 0.04 * wave(t, 0.5), 0.12 * wave(t, 0.5)],
+      body: [0.035 * wave(2 * t, 0.5), 0, 0.03 * wave(t, 0.22)],
+      chest: [0.05 * wave(2 * t, 0.7), -0.1 * wave(t), 0.085 * wave(t, 0.2)],
+      rump: [-0.085 * wave(2 * t, 0.6), 0.13 * wave(t, 0.02), -0.1 * wave(t, 0.24)],
+      neck: [0.07 * wave(2 * t, 1.12), 0.05 * wave(t, 0.04), -0.05 * wave(t, 0.24)],
+      head: [-0.11 * wave(2 * t, 1.24), 0.045 * wave(t, 0.08), -0.045 * wave(t, 0.3)],
+      'ear.l': [-0.1 + 0.13 * wave(2 * t, 1.46), 0, 0.05 * wave(2 * t, 1.5)],
+      'ear.r': [-0.1 + 0.13 * wave(2 * t, 1.5), 0, -0.05 * wave(2 * t, 1.54)],
+      'eartip.l': [-0.06 + 0.2 * wave(2 * t, 1.64), 0, 0.05 * wave(2 * t, 1.66)],
+      'eartip.r': [-0.06 + 0.2 * wave(2 * t, 1.68), 0, -0.05 * wave(2 * t, 1.7)],
+      tail: [0.09 * wave(2 * t, 0.85), -0.06 * wave(t, 0.12), 0.1 * wave(t, 0.32)],
+      brush: [0.09 * wave(2 * t, 1.02), 0, 0.1 * wave(t, 0.42)],
+      plume: [0.11 * wave(2 * t, 1.18), 0, 0.12 * wave(t, 0.52)],
+      tip: [0.14 * wave(2 * t, 1.34), 0, 0.13 * wave(t, 0.62)],
     }),
   },
 };
+
+/** How high the ground lies under a point, against the ground under the figure's own middle. */
+export type Ground = (x: number, z: number) => number;
+const FLAT: Ground = () => 0;
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
@@ -137,6 +146,8 @@ export class Stride {
   private readonly matrices: Matrix4[];
   private readonly from: BufferGeometry;
   private readonly to: BufferGeometry;
+  /** How far each foot is off the ground now. */
+  private readonly lifts: number[] = [];
 
   constructor(kind: 'standing' | 'guardian', body: Mesh, shape: BufferGeometry) {
     const { joints, rest } = shape.userData as { joints: string[]; rest: number[][] };
@@ -168,7 +179,7 @@ export class Stride {
   }
 
   /** `strides`: how many it has taken; the fraction says where in the next one it is. */
-  pose(strides: number): void {
+  pose(strides: number, ground = FLAT): void {
     const { gait, joints } = this;
     const t = strides - Math.floor(strides);
     this.stand();
@@ -178,18 +189,39 @@ export class Stride {
     trunk.position.y += rise - gait.drop;
     for (const [name, turn] of Object.entries(gait.turns(t)))
       joints[this.at(name)]!.rotation.set(...turn);
+    this.lean(ground);
     this.root.updateMatrixWorld(true);
-    for (const leg of gait.legs) this.step(leg, t);
+    gait.legs.forEach((leg, i) => (this.lifts[i] = this.step(leg, t, ground)));
     this.settle();
   }
 
   /** Stands as it was modelled, but for these turns: a look over the shoulder, say. */
-  hold(turns: Record<string, readonly [number, number, number]>): void {
+  hold(turns: Record<string, readonly [number, number, number]>, ground = FLAT): void {
     this.stand();
     for (const [name, turn] of Object.entries(turns))
       this.joints[this.at(name)]!.rotation.set(...turn);
+    this.lean(ground);
     this.root.updateMatrixWorld(true);
+    this.gait.legs.forEach((leg, i) => {
+      const { x, y, z } = this.rest[this.at(leg.joints[2])]!;
+      this.reach(leg, target.set(x, y + ground(x, z), z), 0);
+      this.lifts[i] = 0;
+    });
     this.settle();
+  }
+
+  /** The trunk lies as the ground does under its feet; each leg then finds its own height. */
+  private lean(ground: Ground): void {
+    const { gait, joints, rest } = this;
+    const under = gait.legs.map(({ joints: [, , foot] }) => {
+      const { x, z } = rest[this.at(foot)]!;
+      return { z, y: ground(x, z) };
+    });
+    const trunk = joints[this.at(gait.trunk)]!;
+    trunk.position.y += under.reduce((sum, p) => sum + p.y, 0) / under.length;
+    if (under.length < 4) return;
+    const [a, b, c, d] = under as [Spot, Spot, Spot, Spot];
+    trunk.rotation.x -= Math.atan2(a.y + b.y - c.y - d.y, a.z + b.z - c.z - d.z);
   }
 
   private stand(): void {
@@ -211,9 +243,10 @@ export class Stride {
     this.skin();
   }
 
-  private step(leg: Leg, t: number): void {
-    const { gait, joints, rest } = this;
-    const [hip, knee, foot] = leg.joints.map((n) => this.at(n)) as [number, number, number];
+  /** Moves a leg on; returns how high its foot is carried. */
+  private step(leg: Leg, t: number, ground: Ground): number {
+    const { gait, rest } = this;
+    const foot = this.at(leg.joints[2]);
     // Both sides of a pair stand differently at rest: their feet travel about the middle of the two.
     const pair = leg.joints[2].replace(/.$/, (s) => (s === 'l' ? 'r' : 'l'));
     const ankle = rest[foot]!;
@@ -236,7 +269,16 @@ export class Stride {
       trail = leg.trail * (0.6 * (1 - smooth(k)) + 0.75 * Math.sin(Math.PI * k) * (1 - k));
     }
     lift += (leg.toes ?? 0) * Math.sin(trail);
-    target.set(ankle.x, ankle.y + lift, middle + along);
+    const z = middle + along;
+    this.reach(leg, target.set(ankle.x, ankle.y + lift + ground(ankle.x, z), z), trail);
+    return lift;
+  }
+
+  /** Puts a leg's last joint at `target`, its foot at its own angle to the ground plus `trail`. */
+  private reach(leg: Leg, target: Vector3, trail: number): void {
+    const { joints, rest } = this;
+    const [hip, knee, foot] = leg.joints.map((n) => this.at(n)) as [number, number, number];
+    const ankle = rest[foot]!;
     from.setFromMatrixPosition(joints[hip]!.matrixWorld);
     solveTwoBone(
       from,
@@ -250,7 +292,6 @@ export class Stride {
     aimBone(joints[hip]!, from, now.setFromMatrixPosition(joints[knee]!.matrixWorld), bend);
     bend.setFromMatrixPosition(joints[knee]!.matrixWorld);
     aimBone(joints[knee]!, bend, now.setFromMatrixPosition(joints[foot]!.matrixWorld), end);
-    // The foot keeps its own angle to the ground, plus the roll.
     joints[knee]!.getWorldQuaternion(joints[foot]!.quaternion).invert();
     joints[foot]!.quaternion.multiply(roll.setFromAxisAngle(X, trail));
     joints[foot]!.updateMatrixWorld(true);
@@ -284,13 +325,11 @@ export class Stride {
 
   /** Each foot: where it is over the ground now, and how high it is carried. */
   feet(): Vector3[] {
-    const { joints, rest } = this;
-    return this.gait.legs.map(({ joints: [, , foot] }) => {
-      const i = this.at(foot);
-      const p = new Vector3().setFromMatrixPosition(joints[i]!.matrixWorld);
-      p.y = Math.max(0, p.y - rest[i]!.y);
-      return p;
-    });
+    return this.gait.legs.map(({ joints: [, , foot] }, i) =>
+      new Vector3()
+        .setFromMatrixPosition(this.joints[this.at(foot)]!.matrixWorld)
+        .setY(this.lifts[i] ?? 0),
+    );
   }
 
   /** Where its eye glows now. */
@@ -298,6 +337,10 @@ export class Stride {
     const eyes = this.from.userData.eyes as number[][];
     return at.fromArray(eyes[i]!).applyMatrix4(this.matrices[this.at('head')]!);
   }
+}
+interface Spot {
+  y: number;
+  z: number;
 }
 const X = new Vector3(1, 0, 0);
 const target = new Vector3();

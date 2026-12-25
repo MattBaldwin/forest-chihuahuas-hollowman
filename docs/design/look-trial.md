@@ -99,6 +99,8 @@ What went wrong, so it doesn't again:
 - **What hangs on the pack is one stiff piece** on the chest bone, or it bends with the hips.
 - **Cut the texture on a smoothed copy of the mesh.** Otherwise every wrinkle becomes its own scrap, and scraps bleed into each other at a distance.
 - **What the game measures, it measures on every skin, drawn or not.** The hidden old body's shoes held the new boots above the ground, and its fingers opened the flashlight grip. `dropEnds` moves both out of the way; `GRIP` sets the barrel for these hands.
+- **No slits or thin shells near the surface.** A shut mouth modelled as a hair-thin gap baked as dark flecks on the chin, and an eyeball under too thin a lid showed through it as a brown patch.
+- **Encode films at the rate they were recorded** (`-framerate 30 … -r 30`). ffmpeg's own 25 repeated every fifth frame of a 20-a-second recording, which looks like stutter.
 - **Drop faces that lie behind the eyes and lips before baking.** Unwrapped, they land on top of the cheek as dark marks.
 - **No strand thinner than a pixel at game distance**, and no loose fur along a back the sun skims: both show as crawling specks.
 - **Detail has to fade before it is smaller than a pixel.** Relief, highlights and edge light all fade from 4 to 10 m (`ltNear` in `painted.ts`), and sooner on the dog, whose forms are smaller. Before that, every figure had a dotted white outline at night.
@@ -168,7 +170,7 @@ The figures' share, from their files (not measured in game):
 |                   | Full   | Past 7 m | Shadow | Art direction |
 | ----------------- | ------ | -------- | ------ | ------------- |
 | Player            | 23,137 | 11,499   | 3,108  | over          |
-| Guardian          | 7,310  | 3,798    | 1,057  | over          |
+| Guardian          | 7,310  | 3,800    | 975    | over          |
 | Standing Hollowed | 7,949  | 2,890    | 1,257  | within 8 k    |
 | Seated Hollowed   | 7,946  | 2,898    | 1,508  | within 8 k    |
 
@@ -176,7 +178,9 @@ On Low the lighter copies take over at 2.5 m instead of 7 (`setDetailDistance`).
 
 Their textures take about 14 MB with mipmaps, calculated at one byte a texel for BC7 or ASTC 4x4.
 
-The guardian is 1.4 times a real chihuahua, 32 cm at the shoulder. That is said once, as `GUARDIAN_SIZE` in `figures.ts`; the scene passes no size of its own.
+The guardian is 1.4 times a real chihuahua, 32 cm at the shoulder. That is said once, as `GUARDIAN_SIZE` in `figures.ts`; the scene passes no size of its own. Its trunk is a run of cross-sections (`TRUNK` in `guardian.py`: back, belly and width at each step), so the outline is drawn on purpose: withers, a slight arch over the loin, a round croup, a deep chest and a tuck. Judge changes to it as a black silhouette first, from the side and from behind.
+
+Its eyeshine is part of the painted surface (`EyeShine` in `painted.ts`), a soft round light about each eye and no mesh or program of its own. Walking or standing, every paw is put on the drawn ground under it (`stride.ts`).
 
 Shader programs by owner, after the warm-up (single player, portrait, day; `look-trial-programs.md` names each one, counted before these figures came in):
 

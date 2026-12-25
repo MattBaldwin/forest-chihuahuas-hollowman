@@ -5,7 +5,7 @@ in the sculpted pose, and which of them every point follows. Run it after their 
 import json
 import sys
 
-from guardian import SICKLE, proportions
+from guardian import FORE, HIND, SICKLE, STEP, pace, proportions
 from hollowed import *
 from scipy.spatial import cKDTree
 
@@ -70,24 +70,29 @@ def guardian(path):
     q, part = np.array(data["position"]).reshape(-1, 3), pieces(data)
     # joint: (its parent, where, where it ends, how thick the leg or body is round it)
     B = {
-        "body": (None, (0, 0.175, -0.02), (0, 0.175, 0.05), 0.050),
-        "rump": ("body", (0, 0.180, -0.05), (0, 0.180, -0.10), 0.043),
-        "neck": ("body", (0, 0.200, 0.080), (0, 0.255, 0.112), 0.036),
+        "body": (None, (0, 0.182, -0.040), (0, 0.178, 0.000), 0.044),
+        "chest": ("body", (0, 0.178, 0.020), (0, 0.170, 0.085), 0.050),
+        "rump": ("body", (0, 0.186, -0.075), (0, 0.176, -0.125), 0.040),
+        "neck": ("chest", (0, 0.206, 0.084), (0, 0.250, 0.108), 0.034),
         "head": ("neck", (0, 0.262, 0.112), (0, 0.292, 0.150), 0.046),
-        "tail": ("rump", SICKLE[0], SICKLE[5], 0.018),
-        "plume": ("tail", SICKLE[5], SICKLE[10], 0.020),
-        "tip": ("plume", SICKLE[10], SICKLE[14], 0.018),
-        "ear.l": ("head", (0.034, 0.318, 0.119), (0.072, 0.400, 0.108), 0.02),
-        "ear.r": ("head", (-0.034, 0.318, 0.119), (-0.072, 0.400, 0.108), 0.02),
+        "tail": ("rump", SICKLE[0], SICKLE[6], 0.013),
+        "brush": ("tail", SICKLE[6], SICKLE[12], 0.013),
+        "plume": ("brush", SICKLE[12], SICKLE[18], 0.012),
+        "tip": ("plume", SICKLE[18], SICKLE[24], 0.008),
     }
-    for s, k, fz, hz in (("l", 1, 0.004, 0.0), ("r", -1, 0.026, -0.022)):
-        at = lambda x, y, z: (k * x, y, z)
-        B["arm." + s] = ("body", at(0.036, 0.165, 0.070), at(0.041, 0.112, 0.048 + 0.4 * fz), 0.018)
-        B["fore." + s] = ("arm." + s, at(0.041, 0.112, 0.048 + 0.4 * fz), at(0.040, 0.044, 0.056 + fz), 0.012)
-        B["paw." + s] = ("fore." + s, at(0.040, 0.044, 0.056 + fz), at(0.041, 0.008, 0.074 + fz), 0.011)
-        B["thigh." + s] = ("rump", at(0.036, 0.165, -0.098), at(0.042, 0.118, -0.072), 0.022)
-        B["shin." + s] = ("thigh." + s, at(0.042, 0.118, -0.072), at(0.043, 0.062, -0.128 + hz), 0.013)
-        B["foot." + s] = ("shin." + s, at(0.043, 0.062, -0.128 + hz), at(0.044, 0.008, -0.100 + hz), 0.010)
+    for s, k in (("l", 1), ("r", -1)):
+        B["ear." + s] = ("head", (0.034 * k, 0.318, 0.119), (0.056 * k, 0.364, 0.113), 0.02)
+        B["eartip." + s] = ("ear." + s, (0.056 * k, 0.364, 0.113), (0.074 * k, 0.404, 0.108), 0.02)
+        fz, hz = STEP[k]
+        # along the drawn leg: shoulder, elbow, wrist; hip, knee, hock
+        for way, step, top, parts, thick in (
+            (FORE, fz, "chest", (("arm", 0, 6), ("fore", 6, 15), ("paw", 15, 21)), (0.020, 0.0105, 0.010)),
+            (HIND, hz, "rump", (("thigh", 0, 6), ("shin", 6, 15), ("foot", 15, 21)), (0.030, 0.0125, 0.009)),
+        ):
+            line = pace(way, step)[:, :3] * [k, 1, 1]
+            for (name, a, b), r in zip(parts, thick):
+                B[name + "." + s] = (top, line[a], line[b], r)
+                top = name + "." + s
     names = list(B)
     ends = proportions(np.array([p for _, a, b, _ in B.values() for p in (a, b)], float)).reshape(-1, 2, 3)
     far = np.zeros((len(q), len(names)))
@@ -97,14 +102,15 @@ def guardian(path):
         if "." in n:  # no leg pulls on the other side
             far[:, j] += np.maximum(0, -q[:, 0] * (1 if n[-1] == "l" else -1)) * 8
         if n[:3] in ("arm", "thi"):
-            far[:, j] += np.maximum(0, q[:, 1] - 0.165) * 3
-    W = np.exp(-(far - far.min(1)[:, None]) / 0.0065)
+            far[:, j] += np.maximum(0, q[:, 1] - (0.172 if n[0] == "a" else 0.178)) * 2.5
+    W = np.exp(-(far - far.min(1)[:, None]) / 0.0075)
     one = np.eye(len(names))
     head = (q[:, 1] > 0.272) & (q[:, 2] > 0.05)
-    up = smooth(0.312, 0.350, q[:, 1])[:, None] * (np.abs(q[:, 0]) > 0.024)[:, None]  # an ear bends from its root
-    ear = np.where(q[:, :1] > 0, one[names.index("ear.l")], one[names.index("ear.r")])
-    W[:, [names.index("ear.l"), names.index("ear.r")]] = 0
-    W[head] = ((1 - up) * one[names.index("head")] + up * ear)[head]
+    up = smooth(0.312, 0.345, q[:, 1])[:, None] * (np.abs(q[:, 0]) > 0.024)[:, None]  # an ear bends from its root
+    end = smooth(0.348, 0.384, q[:, 1])[:, None]  # and its tip a little more
+    side = lambda n: np.where(q[:, :1] > 0, one[names.index(n + ".l")], one[names.index(n + ".r")])
+    W[:, [names.index(n) for n in names if n.startswith("ear")]] = 0
+    W[head] = ((1 - up) * one[names.index("head")] + up * ((1 - end) * side("ear") + end * side("eartip")))[head]
     coat = part["coat"]
     for kind in ("stone", "fur"):  # the cord goes with the fur under it
         W[part[kind]] = W[coat][cKDTree(q[coat]).query(q[part[kind]])[1]]
