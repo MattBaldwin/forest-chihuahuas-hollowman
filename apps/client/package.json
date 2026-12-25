@@ -35,6 +35,7 @@
     "closeup:lookdev": "tsx scripts/closeup-lookdev.ts",
     "portrait:shots": "tsx scripts/portrait-shots.ts",
     "owner-view:shots": "tsx scripts/owner-view-shots.ts",
+    "loot:shots": "tsx scripts/loot-finds-shots.ts",
     "stash:shots": "tsx scripts/stash-shots.ts"
   },
   "dependencies": {

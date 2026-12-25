@@ -13,7 +13,7 @@ export interface WorldItemPickupDeps {
 }
 
 /** How big an item on the ground is, for reach. */
-const ITEM_RADIUS = 0.25;
+export const WORLD_ITEM_RADIUS = 0.25;
 
 /**
  * Items lying in the world (drops, gathering overflow) as an interaction provider (#34): a short
@@ -29,7 +29,7 @@ export function createWorldItemPickup(deps: WorldItemPickupDeps): InteractionPro
         x: c.Transform.x[id] ?? 0,
         y: c.Transform.y[id] ?? 0,
         z: c.Transform.z[id] ?? 0,
-        radius: ITEM_RADIUS,
+        radius: WORLD_ITEM_RADIUS,
       };
     },
     begin(eid, id) {

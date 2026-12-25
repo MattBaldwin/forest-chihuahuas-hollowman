@@ -35,6 +35,16 @@ export interface ItemModelKit {
    * texture repeats.
    */
   surface(name: string, options?: SurfaceOptions): Promise<MeshStandardMaterial>;
+  /**
+   * How finely to build (#341): 1 in the icon studio; less for an item lying on the ground, a few
+   * centimetres across on a phone screen, where it must build within a frame or two and cost a
+   * few thousand triangles. Procedural models scale their segment counts by it.
+   */
+  readonly detail: number;
+  /** `n` segments at full detail, scaled by `detail`; never fewer than `min` (default 3). */
+  segments(n: number, min?: number): number;
+  /** A tessellation's longest edge at full detail, lengthened as `detail` falls. */
+  edge(length: number): number;
 }
 
 /** How the icon camera sees the model. Angles in degrees. */
