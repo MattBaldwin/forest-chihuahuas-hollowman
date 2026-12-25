@@ -128,10 +128,10 @@ Medium, at the start of the game, with the full light pool a phone uses (`&stats
 | Triangles, portrait         | 6.18 M (one shadow light)    | 526 k                     | 800 k       |
 | Triangles, landscape        | 6.18 M (one shadow light)    | 687 k                     | 800 k       |
 | Draws, portrait / landscape | 115 / 118 (one shadow light) | 230 / 239                 | 600         |
-| Shader programs             | not measured                 | 47 (Low 33)               | 60 (Low 40) |
+| Shader programs             | not measured                 | 49 (Low 37)               | 60 (Low 40) |
 | GPU memory                  | not measured                 | 86 MB (before the traces) | 256 MB      |
 
-Programs are counted without the loading-screen warm-up, as `docs/performance.md` does; the ordinary game has 42 (Low 33). A phone runs the warm-up, which also compiles other players' bodies: then the ordinary game has 75 (Low 66) and the trial 85 (Low 73), both over the limits. Memory comes from the overlay in an older frame. Low draws 213 k triangles in 94 draws at the start (landscape day, no shadows), the most of 21 places along the walk up the trail. Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.** To time the melting there, open a review build with `?look=trial&stats=1`, then again with `&fade=off`, standing in the same place among trees.
+Programs are counted after the loading-screen warm-up a phone runs, in single player. They were 85 (Low 73): `compileAsync` compiles everything in the scene graph, drawn or not, so the old body under the player, the old sky and the old fire ring were all built. The warm-up now leaves out a mesh on no layer (`layers.disableAll()`), and in the trial's single player it skips the stand-ins for players who join, fall or are cut, because nobody else exists there. Co-op keeps them, so it is still over. The ordinary game is unchanged at 75 (Low 66), over its limits. Memory comes from the overlay in an older frame. Low draws 213 k triangles in 94 draws at the start (landscape day, no shadows), the most of 21 places along the walk up the trail. Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.** To time the melting there, open a review build with `?look=trial&stats=1`, then again with `&fade=off`, standing in the same place among trees.
 
 How it got there, all in `scatter.ts` and `plants.ts`:
 
@@ -160,6 +160,9 @@ Models change at once as you walk towards them. That pop has not been looked at 
 - Multiplying the look's fire intensity each frame: it compounds to zero. Set it outright.
 
 ## What is left
+
+- **A hard vertical seam in the clouds straight behind the camp**, where the sky's angle wraps round. Seen by turning the camera; no picture of the set looks that way.
+- Open tents have a flat black doorway.
 
 Done since stage 1: the triangle budget, the grown-up player, the dot grid, the leaf edges, and a first pass at unease by day.
 
