@@ -11,6 +11,15 @@ The supervisor fills this in, **item by item**, for every visual PR and before e
 
 The list grows with `owner-feedback-log.md`.
 
+## The picture (score this first)
+
+- [ ] Every frame scored on the quality bar's anchored scale: none under 7, median 8 or above.
+- [ ] At least 12 random frames (place, angle, time of day) reviewed as well as the fixed list; none re-rolled.
+- [ ] Blind ranking against frames of three shipped games done by the independent reviewer.
+- [ ] Each view has depth and something to walk towards; the player stands out from the background.
+- [ ] No unexplained light, such as a bright disc around the player.
+- [ ] Undergrowth grows in clumps; the ground has edges, paths and height, not one stretched texture.
+
 ## Framing and HUD (portrait and landscape)
 
 - [ ] Horizon at or above the upper third; sky under ~40% of the frame at the default boom.
@@ -30,8 +39,12 @@ The list grows with `owner-feedback-log.md`.
 - [ ] A companion's flashlight at 1–8 m doesn't turn clothes white; no pale lines at the waist, hems, knees or leg edges.
 - [ ] No clipping in idle, walk, run, crouch or with the flashlight, front, side and back.
 
+- [ ] Standing still, seen from the side: relaxed and alive, arms visible, no mannequin.
+- [ ] The player's own body with the light on, crouched and next to something solid: no white cloth, no clipping.
+
 ## Motion
 
+- [ ] Judged from phone recordings and strips of consecutive frames, never from stills.
 - [ ] The body turns to face its travel direction; no sliding.
 - [ ] Feet plant without skating; the run reads as a human run.
 - [ ] The crouch and the sneak read as sneaking from behind at phone size: one foot ahead, back over the knees, feet travelling forward.
