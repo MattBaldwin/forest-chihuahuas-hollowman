@@ -5,6 +5,7 @@ export * from './registry';
 export * from './game-content';
 export * from './schema/appearance';
 export * from './players';
+export { PLANNED_RECIPES, teachableUnlocks } from './planned-recipes';
 export {
   default as AppearancePresetType,
   type AppearancePresetDef,
@@ -121,6 +122,17 @@ export {
   ContainerForm,
   type ContainerDef,
 } from './types/container';
+export {
+  default as RecipeType,
+  checkRecipes,
+  unlockMaterials,
+  CRAFTING_STATIONS,
+  CraftingStation,
+  ChihuahuaRequirement,
+  RecipeItem,
+  RecipeUnlock,
+  type RecipeDef,
+} from './types/recipe';
 export {
   default as EnemyType,
   EnemyAi,

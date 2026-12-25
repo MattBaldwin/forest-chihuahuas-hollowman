@@ -79,6 +79,7 @@ import { DEFAULT_STASH, type StashConfig } from './stash/config';
 import { createCampStash, type CampStash } from './stash/stash';
 import { DEFAULT_LOOT, type LootConfig } from './loot/config';
 import { containerSites, createLoot, type ContainerSite, type ContainerView } from './loot/loot';
+import { createCrafting, DEFAULT_CRAFTING, type CraftingConfig } from './crafting/crafting';
 import type { LootContext } from './loot/roll';
 import { DEFAULT_LIGHT, type LightConfig } from './light/config';
 import { createLightActions, lightLookup, type LightView } from './light/lights';
@@ -149,6 +150,7 @@ export interface SimOptions {
     stash?: Partial<StashConfig>;
     /** Loot rarity weights, drop scatter and rotting time (#37). */
     loot?: Partial<LootConfig>;
+    crafting?: Partial<CraftingConfig>;
     /** Enemy AI budgets and shared numbers (#44). */
     ai?: Partial<Omit<AiConfig, 'population'>> & { population?: Partial<AiConfig['population']> };
     /** Who is looking at what (#45). */
@@ -176,6 +178,11 @@ export interface SimOptions {
    * builds turn them on. Off: no container is placed or offered, and none can be searched.
    */
   containersOn?: boolean;
+  /**
+   * Whether this game has crafting (#307). Defaults to the session preset it starts with
+   * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
+   */
+  craftingOn?: boolean;
   /** Validated game content. Defaults to every definition in `@fch/content`. */
   content?: ContentRegistry;
   /**
@@ -333,6 +340,8 @@ export interface Sim {
   readonly lootSeed: Seed;
   /** Whether this game has lootable containers (`SimOptions.containersOn`, #37). */
   readonly containersOn: boolean;
+  /** Whether this game has crafting (`SimOptions.craftingOn`, #307). */
+  readonly craftingOn: boolean;
   readonly mode: GameMode;
   /** Number of fixed ticks simulated so far. */
   readonly tick: number;
@@ -503,6 +512,13 @@ export interface Sim {
    * for the HUD). Not emitted: adapters send it on join, reconnect or reload.
    */
   lightSync(playerId: string): SimEvent | undefined;
+  /** The recipes a player knows (#307), sorted; empty with crafting off. */
+  knownRecipes(playerId: string): string[];
+  /**
+   * The player's known recipes as a full `RECIPES_KNOWN` event, addressed to them. Not emitted:
+   * adapters send it on join, reconnect or reload. Undefined with crafting off.
+   */
+  recipesSync(playerId: string): SimEvent | undefined;
   /**
    * Spawn an enemy of `enemy` content id standing at (x, z) (on the ground unless `y` is given),
    * with its AI (#44). Returns its entity id. Throws for an unknown id.
@@ -810,6 +826,25 @@ export function createSim(options: SimOptions): Sim {
   // Off (#37), it has no sites, so it offers and finds no container; it stays registered because
   // its update also rots drops and drops fighters' loot.
   interactions.register(loot.provider);
+  const craftingOn =
+    options.craftingOn ??
+    sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').crafting ??
+    false;
+  const crafting = createCrafting({
+    c,
+    events,
+    tick: () => tick,
+    content,
+    config: { ...DEFAULT_CRAFTING, ...options.config?.crafting },
+    on: craftingOn,
+    inventory,
+    stash,
+    begin: (eid, target) => interactions.begin(eid, target),
+    channelTarget: (eid) => interactions.channelOf(eid)?.target,
+    equipped: (eid) =>
+      Object.values(equipment.get(eid) ?? {}).flatMap((s) => (s ? [s.itemId] : [])),
+  });
+  interactions.register(crafting.provider);
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
   const intentHandlers: IntentHandlers = {
     ...inventory.intents,
@@ -817,6 +852,7 @@ export function createSim(options: SimOptions): Sim {
     ...equipment.intents,
     ...interactions.intents,
     ...light.intents,
+    ...crafting.intents,
   };
   for (const { itemId, count } of options.start?.stash ?? []) {
     if (stash.put(itemId, count) > 0)
@@ -976,6 +1012,7 @@ export function createSim(options: SimOptions): Sim {
     seed: options.seed,
     lootSeed,
     containersOn,
+    craftingOn,
     mode: options.mode,
     events,
     physics,
@@ -1359,6 +1396,14 @@ export function createSim(options: SimOptions): Sim {
     lightSync(playerId) {
       const eid = players.get(playerId);
       return eid === undefined ? undefined : light.sync(eid);
+    },
+    knownRecipes(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? [] : crafting.known(eid);
+    },
+    recipesSync(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : crafting.sync(eid);
     },
 
     snapshot() {
