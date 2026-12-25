@@ -50,6 +50,8 @@ export interface MarkerLook {
   name: string;
   color: string;
   who?: string;
+  /** How far the badge floats above the ground point, metres (`BADGE_RISE` if absent). */
+  rise?: number;
 }
 
 /** One marker to place: a live ping, or a status marker with its own look. */
@@ -134,7 +136,7 @@ export class PingMarkerLayer {
         marker.shownName = look.name;
         marker.name.textContent = look.name;
       }
-      this.place(marker, ping, camera, player, now, width, height);
+      this.place(marker, ping, camera, player, now, width, height, look.rise ?? BADGE_RISE);
     }
   }
 
@@ -152,9 +154,10 @@ export class PingMarkerLayer {
     now: number,
     width: number,
     height: number,
+    rise: number,
   ): void {
     ground.set(ping.x, ping.y, ping.z).project(camera);
-    top.set(ping.x, ping.y + BADGE_RISE, ping.z).project(camera);
+    top.set(ping.x, ping.y + rise, ping.z).project(camera);
     // Behind the camera, projection mirrors the point: flip it so the arrow points the right way.
     const behind = ground.z > 1;
     const gx = ((behind ? -ground.x : ground.x) + 1) * 0.5 * width;

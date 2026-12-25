@@ -106,7 +106,7 @@ describe('markers and prompts (#42)', () => {
     expect(markers.map((m) => m.look?.name)).toEqual(['Down · 15 s', 'Your pack']);
     expect(markers[0]!.look?.who).toBe('Mate');
     // The pack: a backpack glyph, and no line under "Your pack, 24 m".
-    expect(markers[1]!.look).toMatchObject({ icon: 'PACK', who: '' });
+    expect(markers[1]!.look).toMatchObject({ icon: 'PACK', who: '', rise: 2.4 });
     // Reaching it, the marker fades so the pack itself shows; placed pings never fade.
     expect(nearFade('status.pack', 10)).toBe(1);
     expect(nearFade('status.pack', 4)).toBeCloseTo(0.65);

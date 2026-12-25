@@ -7,6 +7,8 @@ const PACK_ID_BASE = 1_000_000;
 /** Warm red for someone down; the flame colour for a pack (warm means yours, art direction). */
 const DOWNED_COLOR = '#e98b8b';
 const PACK_COLOR = '#ffc45c';
+/** A pack's marker floats this high, metres: its label clears the pack's bandana (#42). */
+export const PACK_MARKER_RISE = 2.4;
 
 /** Whole seconds left before a downed player bleeds out, from the authority's tick. */
 export function secondsLeft(endsTick: number, tick: number): number {
@@ -64,6 +66,8 @@ export function statusMarkers(): MarkerEntry[] {
         color: PACK_COLOR,
         // "Your pack, 24 m" says it all: no line under it.
         who: '',
+        // High enough that the label clears the pack and its bandana (1.15 m) from a few metres.
+        rise: PACK_MARKER_RISE,
       },
     });
   }
