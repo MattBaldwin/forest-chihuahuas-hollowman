@@ -83,6 +83,7 @@ import {
   TreeSpeciesType,
 } from '@fch/content';
 import { gameContent } from '../content';
+import { setAttackWaiting } from '../state/attack-cue';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
@@ -865,6 +866,7 @@ export function createGameScene({
 
       // A tap not yet sampled into a command already moves the body (#310).
       session.prediction?.press(input.pending);
+      setAttackWaiting(session.prediction?.awaitsStamina ?? false);
       // The local player is drawn from prediction (immediate); everyone else is interpolated.
       const local = views.draw(session, clock.alpha, dt);
       let focus: { x: number; z: number } | null = local;
@@ -1014,6 +1016,7 @@ export function createGameScene({
     },
     exit() {
       input?.dispose();
+      setAttackWaiting(false);
       input = null;
       viewStore.setState(INITIAL_VIEW_STATE);
     },

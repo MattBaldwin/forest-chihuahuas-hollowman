@@ -20,6 +20,7 @@ import {
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
 import styles from './TouchControls.module.css';
+import { useAttackWaiting } from '../../state/attack-cue';
 import { useTouchContext } from './touch-context';
 import { TouchGlyph } from './touch-icons';
 
@@ -124,6 +125,7 @@ export function TouchOverlay() {
   const buttonRefs = useRef(new Map<string, HTMLElement>());
   const settings = useTouchSettings((s) => s);
   const ctx = useTouchContext();
+  const attackWaiting = useAttackWaiting();
   const channeling = useInteractionState((s) => s.channel !== null);
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
@@ -292,6 +294,7 @@ export function TouchOverlay() {
             data-testid={`touch-${def.id}`}
             data-visible={visible ? 'true' : 'false'}
             data-primary={def.primary ? 'true' : 'false'}
+            data-waiting={def.id === 'attack' && attackWaiting ? 'true' : undefined}
             style={{
               width: size,
               height: size,

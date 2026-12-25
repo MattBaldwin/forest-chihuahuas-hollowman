@@ -3,6 +3,7 @@ import { INPUT_BUTTON, type AttackKind } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import {
   combatPhase,
+  awaitsStamina,
   idleCombat,
   msToTicks,
   stagger,
@@ -158,6 +159,25 @@ describe('a press is never lost while its button is held (#320)', () => {
     stagger(tapped.combat, 6);
     tapped.step(LIGHT);
     expect(tapped.until(0, 30)).toBe(Infinity);
+  });
+
+  it('says while it waits for stamina, and only then', () => {
+    const { combat, step } = fighter();
+    step(LIGHT);
+    step(0);
+    // Asked for during a swing: waiting for the swing, not for stamina.
+    step(LIGHT);
+    expect(combat.buffered).toBe('LIGHT');
+    expect(awaitsStamina(combat)).toBe(false);
+
+    const poor = fighter();
+    expect(awaitsStamina(poor.combat)).toBe(false);
+    poor.stamina.current = 3;
+    poor.step(HEAVY);
+    expect(awaitsStamina(poor.combat)).toBe(true);
+    poor.stamina.current = 100;
+    expect(poor.step(HEAVY)).toBe('HEAVY');
+    expect(awaitsStamina(poor.combat)).toBe(false);
   });
 
   it('still forgets a tap it could not pay for', () => {

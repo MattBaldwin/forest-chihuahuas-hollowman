@@ -209,3 +209,25 @@ describe('previewAttack (#310)', () => {
     sim.dispose();
   });
 });
+
+describe('awaitsStamina (#310)', () => {
+  it('is up from the press the player cannot pay for until the held attack starts', () => {
+    const sim = createSim({ seed: 's', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
+    sim.addPlayer('p', { displayName: 'P' });
+    const p = new Predictor({ staticWorld: FLAT_GROUND }, sim.getPlayerMotion('p')!);
+    sim.dispose();
+    let seq = 0;
+    const tick = (buttons: number) => p.predict({ ...emptyInput(++seq, seq), buttons });
+    for (let i = 0; i < 5; i++) tick(0);
+    // Heavy after heavy until one cannot be paid for.
+    let ticks = 0;
+    while (!p.awaitsStamina && ticks++ < 2000) tick(ticks % 12 < 6 ? INPUT_BUTTON.ATTACK_HEAVY : 0);
+    expect(p.awaitsStamina).toBe(true);
+    expect(p.state.combat.action).toBe('NONE');
+    ticks = 0;
+    while (p.awaitsStamina && ticks++ < 400) tick(INPUT_BUTTON.ATTACK_HEAVY);
+    expect(p.state.combat.action).toBe('HEAVY_ATTACK');
+    expect(p.awaitsStamina).toBe(false);
+    p.dispose();
+  });
+});

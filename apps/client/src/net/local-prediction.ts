@@ -22,7 +22,7 @@ export const SMOOTHING_SECONDS = 0.1;
 export type PredictorLike = Pick<Predictor, 'predict' | 'reconcile' | 'dispose' | 'state'> & {
   /** False once a snapshot disagreed beyond wire rounding: ask for the exact motion. */
   readonly synced?: boolean;
-} & Partial<Pick<Predictor, 'setEquipment' | 'previewAttack'>>;
+} & Partial<Pick<Predictor, 'setEquipment' | 'previewAttack' | 'awaitsStamina'>>;
 
 interface Vec3 {
   x: number;
@@ -102,6 +102,9 @@ export class LocalPrediction {
   /** Buttons pressed since the last command was sampled (`press`). */
   private pressing = 0;
 
+  /** Read once a tick: the predictor copies its state to answer. */
+  private waiting = false;
+
   constructor(predictor: PredictorLike) {
     this.predictor = predictor;
     this.current = predictor.state;
@@ -130,6 +133,7 @@ export class LocalPrediction {
     this.pressing = 0;
     this.previous = this.current;
     this.current = this.predictor.predict(cmd);
+    this.waiting = this.predictor.awaitsStamina ?? false;
   }
 
   /**
@@ -176,6 +180,7 @@ export class LocalPrediction {
       };
     }
     this.current = after;
+    this.waiting = this.predictor.awaitsStamina ?? false;
   }
 
   /**
@@ -203,6 +208,11 @@ export class LocalPrediction {
     out.action = b.combat?.action ?? 'NONE';
     out.swing = this.swingNow(b, t);
     return out;
+  }
+
+  /** An attack the player asked for is waiting only for stamina (the attack button says so). */
+  get awaitsStamina(): boolean {
+    return this.waiting;
   }
 
   private swingNow(b: PlayerMotionState, alpha: number): SwingDrive | null {

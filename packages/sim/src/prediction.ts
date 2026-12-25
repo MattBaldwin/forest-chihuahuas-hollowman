@@ -7,7 +7,13 @@ import {
   type MotionCombat,
   type PlayerMotion,
 } from '@fch/protocol';
-import { defeat, idleCombat, type CombatMotion, type ResolvedAttack } from './combat/combat';
+import {
+  awaitsStamina,
+  defeat,
+  idleCombat,
+  type CombatMotion,
+  type ResolvedAttack,
+} from './combat/combat';
 import type { MovementConfig } from './movement';
 import type { PhysicsWorld } from './physics/physics-world';
 import type { StaticWorldData } from './physics/static-world';
@@ -187,6 +193,12 @@ export class Predictor {
       this.history.delete(oldest);
     }
     return state;
+  }
+
+  /** Whether an attack the player asked for is waiting only for stamina (#310). */
+  get awaitsStamina(): boolean {
+    const { combat } = this.state;
+    return combat ? awaitsStamina(combat) : false;
   }
 
   /** The attack `buttons` would start on the next tick, or null (see `Sim.previewAttack`). */

@@ -251,6 +251,15 @@ function keepsPress(c: CombatMotion, buttons: number): boolean {
   return isAttack(c.action) && c.attack?.chainAfter !== undefined;
 }
 
+/**
+ * Whether an attack was asked for and is waiting only for stamina (#310). Read it after a tick: a
+ * combatant free to act starts what it can afford at once, so a press still waiting cannot be paid.
+ */
+export function awaitsStamina(c: CombatMotion): boolean {
+  const asked = c.buffered === 'LIGHT' || c.buffered === 'HEAVY';
+  return asked && (c.action === 'NONE' || c.action === 'BLOCK');
+}
+
 const isAttack = (a: CombatAction) => a === 'LIGHT_ATTACK' || a === 'HEAVY_ATTACK';
 
 /**
