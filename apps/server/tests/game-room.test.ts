@@ -630,6 +630,32 @@ describe('reconnection', () => {
       .toMatchObject({ audience: id, progression: sim.getProgression(id) });
   });
 
+  it('sends the party privately on reconnect (#64)', async () => {
+    const { room: hostRoom, guest, id, sim } = await gameWithGuest();
+    const seen = (room: ClientRoom) => {
+      const events: SimEvent[] = [];
+      room.onMessage('EVENTS', (m: EventsMessage) => events.push(...m.events));
+      return events;
+    };
+    const hostSaw = seen(hostRoom);
+    guest.room.reconnection.enabled = false;
+    const token = guest.room.reconnectionToken;
+    await guest.room.leave(false);
+    await expect.poll(() => sim.isPlayerConnected(id)).toBe(false);
+    const room = await new Client(base).reconnect(token);
+    open.push(room);
+    const reloadSaw = seen(room);
+    await nextWelcome(room);
+    await expect
+      .poll(() => reloadSaw.find((e) => e.type === 'PARTY_CHANGED'))
+      .toMatchObject({
+        audience: id,
+        reason: 'SYNC',
+        party: { owner: id, version: 1, members: [] },
+      });
+    expect(hostSaw.filter((e) => e.type === 'PARTY_CHANGED' && e.audience === id)).toEqual([]);
+  });
+
   it("keeps the dropped player's seat, so the room stays full", async () => {
     const { code, guest, id, sim } = await gameWithGuest();
     for (let i = 2; i < MAX_PLAYERS; i++) {

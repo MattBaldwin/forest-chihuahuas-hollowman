@@ -26,6 +26,7 @@ import {
   type ProgressionState,
   type SessionLength,
   type PackState,
+  type Party,
   type SimEvent,
   type WorldSnapshot,
 } from '@fch/protocol';
@@ -34,6 +35,7 @@ import {
   type DeathRulesDef,
   EnemyTableType,
   ChihuahuaType,
+  NameFilterType,
   EnemyType,
   ItemType,
   ProgressionType,
@@ -47,6 +49,9 @@ import {
   type EnemyDef,
 } from '@fch/content';
 import { createEncounters, wildBody, type EncounterPlayer } from './chihuahua/encounters';
+import { createNameFilter } from './chihuahua/names';
+import { createPartyStore } from './chihuahua/party';
+import { createRecruitment } from './chihuahua/recruitment';
 import { createRng, type Seed } from '@fch/shared';
 import {
   TerrainQueries,
@@ -78,7 +83,7 @@ import { createInteractions, type Channel } from './interaction/interaction';
 import type { IntentHandlers, IntentOutcome } from './intents';
 import { createInventoryActions } from './inventory/actions';
 import { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
-import { createInventory } from './inventory/inventory';
+import { countItem, createInventory, removeItem } from './inventory/inventory';
 import { DEFAULT_STASH, type StashConfig } from './stash/config';
 import { createCampStash, type CampStash } from './stash/stash';
 import { DEFAULT_LOOT, type LootConfig } from './loot/config';
@@ -558,6 +563,14 @@ export interface Sim {
   ): EntityId;
   /** The chihuahua type a wild chihuahua is (#64), or undefined for anything else. */
   wildChihuahua(eid: EntityId): string | undefined;
+  /** `playerId`'s party of recruited chihuahuas (#64), a copy. */
+  getParty(playerId: string): Party;
+  /** `playerId`'s whole party as a `PARTY_CHANGED` `SYNC`, addressed to them, not emitted. */
+  partySync(playerId: string): SimEvent;
+  /** The recruitment trial `playerId` is in (#64), if any. */
+  recruitmentTrial(
+    playerId: string,
+  ): { dog: EntityId; challenge: string; progress: number } | undefined;
   /**
    * A wild chihuahua growls at `by`: back off within the preset's `warnSeconds` or it bites (#64: a
    * wrong offer). Ignored for anything else, or one already provoked, warning or yielding.
@@ -1525,6 +1538,9 @@ export function createSim(options: SimOptions): Sim {
     },
 
     wildChihuahua: (eid) => encounters.typeOf(eid),
+    getParty: (playerId) => party.get(playerId),
+    partySync: (playerId) => party.sync(playerId, tick),
+    recruitmentTrial: (playerId) => recruitment.trialOf(playerId),
 
     warnCreature(eid, by) {
       encounters.warn(eid, by, tick);
@@ -1706,6 +1722,87 @@ export function createSim(options: SimOptions): Sim {
     provoked: (eid) => ai.provoked(eid),
     provoke: (eid, by) => ai.provoke(eid, by),
   });
-  ai.useSpawner((t) => encounters.step(t));
+
+  // Recruiting them, and each player's party (#64).
+  const party = createPartyStore({ events, tick: () => tick });
+  const nameFilter = createNameFilter(content.all(NameFilterType)[0]!);
+  const recruitment = createRecruitment({
+    events,
+    tick: () => tick,
+    dt: DT,
+    config: () => preset.chihuahuaEncounters.recruit,
+    yieldShare: () => preset.chihuahuaEncounters.yieldShare,
+    types: new Map(chihuahuaTypes.map((t) => [t.id, t])),
+    encounters,
+    party,
+    names: nameFilter,
+    day: () => clock.state.day,
+    playerIdOf: (eid) => Player.playerId[eid],
+    entityOf: (id) => {
+      const eid = players.get(id);
+      return eid !== undefined && Player.connected[eid] === true ? eid : undefined;
+    },
+    players: () =>
+      [...players]
+        .filter(([, eid]) => Player.connected[eid] === true && isTargetable(c, eid))
+        .map(([id, eid]) => ({
+          id,
+          eid,
+          x: Transform.x[eid] as number,
+          z: Transform.z[eid] as number,
+        })),
+    position: (eid) =>
+      Transform.x[eid] === undefined
+        ? null
+        : {
+            x: Transform.x[eid] as number,
+            y: Transform.y[eid] as number,
+            z: Transform.z[eid] as number,
+          },
+    up: (eid) => isTargetable(c, eid),
+    yielded: (eid) =>
+      Health.floor[eid] !== undefined &&
+      (Health.current[eid] ?? 0) <= (Health.floor[eid] ?? 0) + 1e-6,
+    health: (eid) => ({ current: Health.current[eid] ?? 0, max: Health.max[eid] ?? 0 }),
+    setHealth(eid, current, max) {
+      Health.current[eid] = current;
+      Health.max[eid] = max;
+      if (Health.floor[eid] !== undefined) {
+        Health.floor[eid] = max * preset.chihuahuaEncounters.yieldShare;
+      }
+    },
+    lit: (eid) => light.isInLight(eid),
+    observedBy: (eid) => sim.observedBy(eid),
+    watch: (eid) =>
+      observation.watch(eid, {
+        height: wildTemplate.body.height * 0.6,
+        radius: wildTemplate.body.radius,
+        top: wildTemplate.body.height * 0.4,
+      }),
+    count: (eid, itemId) => {
+      const inv = Inventory.state[eid];
+      return inv ? countItem(inv, itemId) : 0;
+    },
+    take(eid, items) {
+      const inv = Inventory.state[eid];
+      if (!inv || items.some((i) => countItem(inv, i.itemId) < i.count)) return false;
+      for (const i of items) removeItem(inv, i.itemId, i.count);
+      inventory.announce(eid, 'REMOVED');
+      return true;
+    },
+    awardXp: (eid, rarity) => void progression.awardRecruitment(eid, rarity),
+    beginChannel: (eid, dog) => interactions.begin(eid, { kind: 'CHIHUAHUA', id: dog }),
+    ai,
+    spawnEnemy: (id, at, yaw) => sim.spawnEnemy(id, at, yaw),
+    walkable: (x, z) => ai.grid.walkableAt(x, z, wildTemplate.ai.maxWadeDepth),
+    rng: rootRng.fork('chihuahua-recruitment'),
+  });
+  interactions.register(recruitment.provider);
+  Object.assign(intentHandlers, recruitment.intents);
+  // Trials first: a duel's yield is a win before encounters see a retreat.
+  ai.useSpawner((t) => {
+    recruitment.step(t);
+    encounters.step(t);
+  });
   return sim;
 }

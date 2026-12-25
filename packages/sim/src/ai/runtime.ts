@@ -88,6 +88,18 @@ export interface AiRuntime {
   provoke(eid: number, by: number): void;
   /** Whether a `GUARDED` enemy is fighting whoever provoked it now. */
   provoked(eid: number): boolean;
+  /** A provoked `GUARDED` enemy stands down at once (#64: a trial ended). */
+  calm(eid: number): void;
+  /**
+   * Move an enemy's home to (x, z): it walks there, noticing nothing on the way, and then keeps
+   * to it (#64: a wild chihuahua leading a player through the trees).
+   */
+  setHome(eid: number, x: number, z: number): void;
+  /**
+   * Let other enemies go after `eid` even though its type is `ignoredByEnemies`, or stop (#64:
+   * the Hollowed come for a wild chihuahua a player is defending).
+   */
+  expose(eid: number, exposed: boolean): void;
   /** Stop thinking for it (despawned). */
   forget(eid: number): void;
   /** Whether `eid` is an AI enemy. */
@@ -159,6 +171,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   const { world, c, physics, config, rng } = deps;
   const { Transform, Velocity, Hitbox, Combat, Health, CombatControl, DamageResistance } = c;
   const brains = new Map<number, Brain>();
+  /** Enemies other enemies may go after despite `ignoredByEnemies` (see `expose`). */
+  const exposed = new Set<number>();
   const noises = new NoiseField(config.noiseTicks);
   const grid = new NavGrid({
     obstacles: new FootprintIndex(deps.primitives),
@@ -319,7 +333,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       (t) =>
         t.eid !== b.eid &&
         hostile(c, b.eid, t.eid) &&
-        brains.get(t.eid)?.def.ai.ignoredByEnemies !== true,
+        (brains.get(t.eid)?.def.ai.ignoredByEnemies !== true || exposed.has(t.eid)),
     );
   }
 
@@ -747,6 +761,21 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const b = brains.get(eid);
       if (b && b.def.ai.temperament === 'GUARDED') provoke(b, by, tickNow);
     },
+    calm(eid) {
+      const b = brains.get(eid);
+      if (b) b.provokedUntil = Math.min(b.provokedUntil, tickNow);
+    },
+    setHome(eid, x, z) {
+      const b = brains.get(eid);
+      if (!b) return;
+      b.home = { x, z };
+      b.returning = true;
+      enter(b, 'PATROL');
+    },
+    expose(eid, on) {
+      if (on) exposed.add(eid);
+      else exposed.delete(eid);
+    },
     adopt(eid, def, home) {
       const p = at(eid) ?? { x: home.x, y: 0, z: home.z };
       const b: Brain = {
@@ -801,6 +830,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     forget(eid) {
       brains.delete(eid);
+      exposed.delete(eid);
       deps.observation.forget(eid);
     },
     has: (eid) => brains.has(eid),

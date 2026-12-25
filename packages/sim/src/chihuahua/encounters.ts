@@ -195,6 +195,8 @@ interface Encounter {
   nextBarkAt: number;
   warning: { by: number; until: number } | null;
   yieldedAt: number | null;
+  /** In a trial (#64 part b): a running player doesn't startle it, and it doesn't bark. */
+  engaged: boolean;
 }
 
 interface PlayerState {
@@ -223,6 +225,15 @@ export interface Encounters {
    * Ignored when it is not a wild chihuahua, or already provoked, warning or yielding.
    */
   warn(eid: number, by: number, tick: number): void;
+  /** Whether a wild one would hear an offer now: not warning, yielding or leaving. */
+  listening(eid: number): boolean;
+  /** `eid` is in a trial, or no longer: while it is, running doesn't startle it (FOLLOW). */
+  engage(eid: number, engaged: boolean): void;
+  /**
+   * `eid` leaves for the day (a failed trial): it walks off and is gone once out of sight, and
+   * keeps away from player `by` until tomorrow.
+   */
+  leave(eid: number, by: string | null, tick: number): void;
   /** The chihuahua type a wild one is, or undefined. */
   typeOf(eid: number): string | undefined;
   /** Wild chihuahuas now, by entity. */
@@ -308,7 +319,7 @@ export function createEncounters(deps: EncounterDeps): Encounters {
         enc.warning = null;
         if (p && Math.hypot(p.x - at.x, p.z - at.z) <= config.warnRadius) deps.provoke(enc.eid, by);
       }
-    } else if (!deps.provoked(enc.eid)) {
+    } else if (!enc.engaged && !deps.provoked(enc.eid)) {
       for (const p of up) {
         if (p.sprinting && Math.hypot(p.x - at.x, p.z - at.z) <= config.warnRadius) {
           warn(enc, p.eid, tick);
@@ -316,7 +327,12 @@ export function createEncounters(deps: EncounterDeps): Encounters {
         }
       }
     }
-    if (!deps.provoked(enc.eid) && tick >= enc.nextBarkAt && near <= config.barkRadius) {
+    if (
+      !enc.engaged &&
+      !deps.provoked(enc.eid) &&
+      tick >= enc.nextBarkAt &&
+      near <= config.barkRadius
+    ) {
       enc.nextBarkAt = tick + ticks(config.barkEverySeconds);
       deps.events.emit({
         type: 'CHIHUAHUA_BARKED',
@@ -370,6 +386,7 @@ export function createEncounters(deps: EncounterDeps): Encounters {
         nextBarkAt: tick,
         warning: null,
         yieldedAt: null,
+        engaged: false,
       });
       return;
     }
@@ -392,6 +409,7 @@ export function createEncounters(deps: EncounterDeps): Encounters {
         nextBarkAt: tick,
         warning: null,
         yieldedAt: null,
+        engaged: false,
       });
     },
     recruited(eid, by, tick) {
@@ -404,6 +422,22 @@ export function createEncounters(deps: EncounterDeps): Encounters {
     warn(eid, by, tick) {
       const enc = encounters.get(eid);
       if (enc) warn(enc, by, tick);
+    },
+    listening(eid) {
+      const enc = encounters.get(eid);
+      return enc !== undefined && enc.warning === null && enc.yieldedAt === null;
+    },
+    engage(eid, engaged) {
+      const enc = encounters.get(eid);
+      if (enc) enc.engaged = engaged;
+    },
+    leave(eid, by, tick) {
+      const enc = encounters.get(eid);
+      if (!enc || enc.yieldedAt !== null) return;
+      enc.yieldedAt = tick;
+      enc.warning = null;
+      enc.engaged = false;
+      if (by !== null) stateOf(by).leftToday.add(enc.chihuahuaId);
     },
     typeOf: (eid) => encounters.get(eid)?.chihuahuaId,
     all: () =>

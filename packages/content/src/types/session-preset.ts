@@ -148,6 +148,64 @@ export const ChihuahuaEncounters = z.object({
    * that player's game for the rest of the day.
    */
   yieldShare: z.number().min(0.01).max(1).default(0.25),
+  /** Recruiting one (#64): offerings and trials. Agent's choice; balance may change them. */
+  recruit: z
+    .object({
+      /** How close a player must be to make an offer or start a trial, metres. */
+      reach: z.number().positive().max(20).default(3),
+      /** How long an offering is held out before it is taken, seconds (an interaction channel). */
+      offerSeconds: z.number().positive().max(10).default(1.5),
+      /** A trial fails once its player is this far from it, metres. */
+      leaveRadius: z.number().positive().max(200).default(25),
+      /** Players this close when a trial starts count for co-op scaling, metres. */
+      helpRadius: z.number().positive().max(100).default(15),
+      /** A timed trial whose content gives no duration lasts this long, seconds. */
+      defaultSeconds: z.number().positive().max(600).default(45),
+      /** Co-op scaling: added per player beyond the first, as a share of the solo amount. */
+      coop: z
+        .object({
+          /** DUEL: its health. */
+          duelHealth: z.number().min(0).max(4).default(0.6),
+          /** Timed trials (DEFEND, ENDURE_DARK) and FOLLOW: their length. */
+          seconds: z.number().min(0).max(4).default(0.25),
+          /** DEFEND: how many come for it. */
+          attackers: z.number().min(0).max(4).default(0.5),
+        })
+        .prefault({}),
+      defend: z
+        .object({
+          /** What comes for it. */
+          attacker: ref('enemy').prefault('enemy.hollowed'),
+          /** How many come, solo. */
+          attackers: z.number().int().min(1).max(20).default(2),
+          /** How far from it they appear, metres. */
+          distance: z.number().positive().max(80).default(18),
+        })
+        .prefault({}),
+      endureDark: z
+        .object({
+          /** Stay this close to it, metres. */
+          radius: z.number().positive().max(40).default(8),
+          /** In the light or too far for this long, seconds, and it fails. */
+          graceSeconds: z.number().min(0).max(30).default(2),
+        })
+        .prefault({}),
+      follow: z
+        .object({
+          /** Lose sight of it, or fall this far behind, for `loseSeconds` and it fails, metres. */
+          radius: z.number().positive().max(60).default(15),
+          loseSeconds: z.number().positive().max(30).default(4),
+          /**
+           * It waits while its player is farther than this, metres. Under 12 m (the night sight
+           * range without light, #45), so a player who keeps up can always see it.
+           */
+          waitDistance: z.number().positive().max(30).default(7),
+          /** Each stretch it runs before the next, metres. */
+          legMetres: z.number().positive().max(60).default(10),
+        })
+        .prefault({}),
+    })
+    .prefault({}),
 });
 export type ChihuahuaEncounters = z.infer<typeof ChihuahuaEncounters>;
 
