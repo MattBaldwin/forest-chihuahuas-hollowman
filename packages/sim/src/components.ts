@@ -17,6 +17,7 @@ import type {
   InputCommand,
   InventoryState,
   MovementMode,
+  StatusEffect,
 } from '@fch/protocol';
 import type { CombatMotion, MoveModifiers } from './combat/combat';
 import type { CharacterStats } from './equipment/stats';
@@ -71,7 +72,15 @@ const look = () => ({
 const observable = () => ({
   range: [] as number[],
   height: [] as number[],
+  /** Half its width, and its head above its centre, metres (#48: lines of sight to them). */
+  radius: [] as number[],
+  top: [] as number[],
   observedBy: [] as Set<number>[],
+});
+
+/** Timed status effects (#48), by name: the tick each one ends on. See status/status.ts. */
+const statuses = () => ({
+  until: [] as (Map<StatusEffect, number> | undefined)[],
 });
 
 /** Movement bookkeeping for player-controlled movers. */
@@ -227,6 +236,7 @@ export function createComponents() {
     Progression: progression(),
     LightSource: lightSource(),
     Observable: observable(),
+    Statuses: statuses(),
   };
 }
 
