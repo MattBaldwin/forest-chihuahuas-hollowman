@@ -1,3 +1,4 @@
+import { safeInsets } from '../camera/safe-insets';
 import {
   BODY_FRAMES,
   DEFAULT_APPEARANCE,
@@ -195,6 +196,7 @@ export function createGameScene({
       touch: inputModeStore.getState().mode === 'TOUCH',
       keepClear: touchButtonBoxes(),
       player,
+      safe: safeInsets(),
     };
     const spot = placeTag(rect, layout, tagSize(), tagKind);
     tagKind = spot?.kind ?? null;

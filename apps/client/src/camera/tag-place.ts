@@ -23,6 +23,12 @@ export interface TagLayout extends PromptLayout {
   player?: ScreenRect | null;
   /** The crosshair's x, CSS px from the left. Default the middle. */
   crosshairX?: number;
+  /**
+   * The safe-area insets, CSS px (a notch, the home indicator): the tag stays inside them, plus
+   * its edge gap (#296 round 4 review: sideways, a tag for something at the feet sat over the
+   * home indicator). Default none.
+   */
+  safe?: { top: number; right: number; bottom: number; left: number };
 }
 
 export type TagKind = 'ABOVE' | 'SHIFTED' | 'BESIDE_RIGHT' | 'BESIDE_LEFT' | 'BELOW';
@@ -122,17 +128,20 @@ export function placeTag(
     return null;
   const { width: w, height: h } = size;
   const band = promptBand({ ...l, keepClear: [] });
-  const top = band.top;
-  const bottom = l.height - EDGE;
+  const inset = l.safe ?? { top: 0, right: 0, bottom: 0, left: 0 };
+  const top = Math.max(band.top, inset.top + EDGE);
+  const bottom = l.height - inset.bottom - EDGE;
+  const leftEdge = inset.left + EDGE;
+  const rightEdge = l.width - inset.right - EDGE;
   const obstacles = tagObstacles(target, l);
   const tcx = (target.left + target.right) / 2;
-  const clampX = (left: number) => Math.min(l.width - EDGE - w, Math.max(EDGE, left));
+  const clampX = (left: number) => Math.min(rightEdge - w, Math.max(leftEdge, left));
   const box = (left: number, t: number): Box => ({ left, top: t, right: left + w, bottom: t + h });
   const clear = (b: Box): boolean =>
     b.top >= top &&
     b.bottom <= bottom &&
-    b.left >= EDGE - 0.5 &&
-    b.right <= l.width - EDGE + 0.5 &&
+    b.left >= leftEdge - 0.5 &&
+    b.right <= rightEdge + 0.5 &&
     !obstacles.some((o) => overlaps(b, o));
 
   const spot = (kind: TagKind, b: Box): TagSpot => {

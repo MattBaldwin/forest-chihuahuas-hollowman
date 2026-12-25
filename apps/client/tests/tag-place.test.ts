@@ -158,6 +158,29 @@ describe('the tag sits on its object', () => {
     expect(clearNow.kind).toBe('ABOVE');
   });
 
+  it('#296 round 4 review: stays inside the safe area (sideways, home indicator under the feet)', () => {
+    // The capture's frame: a stack at the player's feet, low on a sideways phone with the real
+    // insets; the tag used to sit over the home indicator.
+    const safe = { top: 0, right: 47, bottom: 21, left: 47 };
+    const layout: TagLayout = {
+      ...side,
+      safe,
+      player: { left: 345, top: 200, right: 395, bottom: 368 },
+    };
+    const target = { left: 330, top: 352, right: 400, bottom: 380 };
+    // Without the insets (the old behaviour) the tag lands beside it, over the home indicator.
+    const bare = placeTag(target, { ...layout, safe: undefined }, { width: 64, height: 28 });
+    expect(bare).not.toBeNull();
+    expect(bare!.top + bare!.height).toBeGreaterThan(390 - 21);
+    // With them there is no clear spot that close: no tag (Use names it), never one in the inset.
+    const spot = placeTag(target, layout, { width: 64, height: 28 });
+    if (spot) {
+      expect(spot.top + spot.height).toBeLessThanOrEqual(390 - 21 - 8 + 0.5);
+      expect(spot.left).toBeGreaterThanOrEqual(47 + 8 - 0.5);
+      expect(spot.left + spot.width).toBeLessThanOrEqual(844 - 47 - 8 + 0.5);
+    } else expect(spot).toBeNull();
+  });
+
   it('is gone with nothing on screen', () => {
     expect(placeTag(null, side, SIZE)).toBeNull();
     expect(placeTag({ left: -200, top: 10, right: -100, bottom: 50 }, side, SIZE)).toBeNull();
