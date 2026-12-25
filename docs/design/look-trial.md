@@ -154,8 +154,8 @@ The figures' share, from their files (not measured in game):
 
 |                   | Full   | Past 7 m | Shadow | Art direction |
 | ----------------- | ------ | -------- | ------ | ------------- |
-| Player            | 23,137 | 11,500   | 3,118  | over          |
-| Guardian          | 7,310  | 3,800    | 1,058  | over          |
+| Player            | 23,137 | 11,499   | 3,108  | over          |
+| Guardian          | 7,310  | 3,798    | 1,057  | over          |
 | Standing Hollowed | 7,949  | 2,890    | 1,257  | within 8 k    |
 | Seated Hollowed   | 7,946  | 2,898    | 1,508  | within 8 k    |
 
@@ -163,7 +163,23 @@ On Low the lighter copies take over at 2.5 m instead of 7 (`setDetailDistance`).
 
 Their textures take about 14 MB with mipmaps, calculated at one byte a texel for BC7 or ASTC 4x4.
 
-Their own material is two of the trial's programs.
+The guardian is 1.4 times a real chihuahua, 32 cm at the shoulder. That is said once, as `GUARDIAN_SIZE` in `figures.ts`; the scene passes no size of its own.
+
+Shader programs by owner, after the warm-up (portrait, day; read from the renderer, each program matched to the objects that use it):
+
+| Owner                                                            | Medium: game | Medium: trial | Low: game | Low: trial |
+| ---------------------------------------------------------------- | ------------ | ------------- | --------- | ---------- |
+| Old player bodies (hair, skin, eyes, clothes), for later joiners | 31           | 31            | 31        | 31         |
+| Flashlight prop                                                  | 5            | 5             | 5         | 5          |
+| Rest of the ordinary game                                        | 27           | 15            | 26        | 15         |
+| Trial's forest and camp                                          | 0            | 17            | 0         | 16         |
+| Trial's figures: painted skin                                    | 0            | 2             | 0         | 2          |
+| Trial's figures: foot shadows                                    | 0            | 2             | 0         | 2          |
+| Shadow maps                                                      | 7            | 11            | 0         | 0          |
+| Post                                                             | 5            | 5             | 4         | 4          |
+| **Total**                                                        | **75**       | **88**        | **66**    | **75**     |
+
+None of the 31 for the old bodies draws anything in the trial: they are compiled in case somebody joins.
 
 How it got there, all in `scatter.ts` and `plants.ts`:
 

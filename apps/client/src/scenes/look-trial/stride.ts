@@ -169,14 +169,9 @@ export class Stride {
 
   /** `strides`: how many it has taken; the fraction says where in the next one it is. */
   pose(strides: number): void {
-    const { gait, joints, rest } = this;
+    const { gait, joints } = this;
     const t = strides - Math.floor(strides);
-    joints.forEach((joint, i) => {
-      joint.rotation.set(0, 0, 0);
-      joint.position.copy(rest[i]!);
-      const up = joints.indexOf(joint.parent!);
-      if (up >= 0) joint.position.sub(rest[up]!);
-    });
+    this.stand();
     const [side, rise] = gait.shift(t);
     const trunk = joints[this.at(gait.trunk)]!;
     trunk.position.x += side;
@@ -185,6 +180,30 @@ export class Stride {
       joints[this.at(name)]!.rotation.set(...turn);
     this.root.updateMatrixWorld(true);
     for (const leg of gait.legs) this.step(leg, t);
+    this.settle();
+  }
+
+  /** Stands as it was modelled, but for these turns: a look over the shoulder, say. */
+  hold(turns: Record<string, readonly [number, number, number]>): void {
+    this.stand();
+    for (const [name, turn] of Object.entries(turns))
+      this.joints[this.at(name)]!.rotation.set(...turn);
+    this.root.updateMatrixWorld(true);
+    this.settle();
+  }
+
+  private stand(): void {
+    const { joints, rest } = this;
+    joints.forEach((joint, i) => {
+      joint.rotation.set(0, 0, 0);
+      joint.position.copy(rest[i]!);
+      const up = joints.indexOf(joint.parent!);
+      if (up >= 0) joint.position.sub(rest[up]!);
+    });
+  }
+
+  private settle(): void {
+    const { joints, rest } = this;
     joints.forEach((joint, i) => {
       const { x, y, z } = rest[i]!;
       this.matrices[i]!.makeTranslation(-x, -y, -z).premultiply(joint.matrixWorld);

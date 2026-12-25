@@ -129,8 +129,9 @@ def grown(p, eye):
 def hairline(x, y, z):
     ax = np.abs(x)
     a = np.degrees(np.arctan2(ax, z - 0.02))
-    h = np.interp(a, [0, 25, 40, 47, 53, 58, 63, 66, 82, 95, 115, 140, 180], [1.598, 1.598, 1.603, 1.592, 1.566, 1.541, 1.545, 1.572, 1.568, 1.534, 1.515, 1.492, 1.482])
-    ear = (np.abs(z - 0.014) < 0.046) & (ax > 0.066) & (y < 1.570)
+    h = np.interp(a, [0, 25, 40, 47, 53, 58, 63, 66, 82, 95, 115, 140, 180], [1.583, 1.584, 1.587, 1.577, 1.558, 1.541, 1.545, 1.572, 1.568, 1.534, 1.515, 1.492, 1.482])
+    h = h + (0.0030 * np.sin(x * 118 + 0.9) + 0.0022 * np.sin(x * 251 + 2.0)) * smooth(52, 44, a)  # uneven over the brow
+    ear = (np.abs(z - 0.014) < 0.046) & (ax > 0.066) & (y < 1.560)
     return np.where(ear, -0.02, y - h)
 
 
@@ -302,6 +303,7 @@ class Player(Hollowed):
         c = blend(c, rgb("#5f3420"), 0.80 * brow * (0.7 + 0.5 * noise(np.stack([x * 260, (y - 0.5 * ax) * 900, z * 0], 1), 9)))
         H = hairline(x, y, z)
         c = blend(c, rgb("#5c2f1a"), 0.93 * smooth(-0.001, 0.007, H) * (y > 1.4))
+        c = blend(c, rgb("#7d4128"), 0.45 * smooth(-0.017, -0.001, H) ** 1.5 * (y > 1.55) * (z > 0.03))  # the hair's shade on the brow
         paint(o, c)
         self.parts.append([o, None, "skin"])
         for i, (e, er) in enumerate(self.eyes):
@@ -348,10 +350,10 @@ class Player(Hollowed):
         """One sculpted mass: a cap with big locks melted into it, combed and painted along each lock."""
         rng, hq = self.rng, points(o)
         keep = [tuple(f.vertices) for f in o.data.polygons]
-        ragged = H + 0.007 * (noise(hq * 130, 5) - 0.5)
+        ragged = H + 0.008 * (noise(hq * 130, 5) - 0.5)
         keep = [f for f in keep if ragged[list(f)].min() > -0.001 and hq[f[0], 1] > 1.4]
         rise = 0.0012 + 0.0125 * smooth(0.0, 0.03, H) * (0.45 + 0.55 * smooth(1.50, 1.57, hq[:, 1]))
-        front = smooth(-0.03, 0.06, hq[:, 2]) * smooth(1.592, 1.625, hq[:, 1]) * smooth(0.085, 0.05, np.abs(hq[:, 0]))
+        front = smooth(-0.03, 0.06, hq[:, 2]) * smooth(1.580, 1.618, hq[:, 1]) * smooth(0.085, 0.05, np.abs(hq[:, 0]))
         rise = rise + 0.0130 * front  # the front stands up
         cap = make("cap", hq + hn * rise[:, None], keep)
         cs, locks, tone = Scalp(cap), [], []
@@ -391,19 +393,40 @@ class Player(Hollowed):
                 room = max(0.020, (r0[1] - (1.560 if side else 1.484)) * (2.4 if side else 1.1))
                 add(r0, aside if side else down, min(L, room) * rng.uniform(0.9, 1.15), lambda t: a * np.sin(np.pi * t), w * rng.uniform(0.8, 1.2), 0.0052, curl=rng.normal(0, 0.10))
         # the front stands up off the brow and falls back
-        for dy, num, L, amp in ((0.000, 17, 0.080, 0.0050), (0.012, 15, 0.095, 0.0055), (0.028, 13, 0.10, 0.0050), (0.048, 11, 0.10, 0.004), (0.066, 8, 0.095, 0.003)):
+        for dy, num, L, amp in ((0.000, 17, 0.080, 0.0035), (0.007, 15, 0.085, 0.0045), (0.012, 15, 0.095, 0.0055), (0.028, 13, 0.10, 0.0050), (0.048, 11, 0.10, 0.004), (0.066, 8, 0.095, 0.003)):
             for i in range(num):
                 ph = np.radians(np.interp(i, [0, num - 1], [-58, 58]) + rng.normal(0, 2.5))
                 d = np.array([np.sin(ph), 0, np.cos(ph)])
-                y = np.interp(np.degrees(abs(ph)), [0, 25, 40, 47, 60], [1.598, 1.598, 1.602, 1.592, 1.574]) + dy + rng.normal(0, 0.0022)
+                y = np.interp(np.degrees(abs(ph)), [0, 25, 40, 47, 60], [1.584, 1.585, 1.588, 1.579, 1.566]) + dy + rng.normal(0, 0.0022)
                 h = cs.t.ray_cast(Vector(np.array([0, y, 0.0]) + d * 0.4), Vector(-d))[0]
                 if h is None:
                     continue
                 a = amp * rng.uniform(0.75, 1.2) * (0.35 + 0.65 * np.cos(ph))
                 add(h, swept, L * rng.uniform(0.9, 1.12), lambda t: a * np.sin(np.pi * min(1, 0.12 + t * 0.88)) ** 0.8, 0.0118 * rng.uniform(0.8, 1.25), 0.0058, curl=rng.normal(0, 0.10))
-        for x0, L, dx in ((0.006, 0.052, -0.75), (-0.018, 0.044, -0.5)):  # two that got away, over the brow
-            h = np.array(cs.t.ray_cast(Vector((x0, 1.608, 0.4)), Vector((0, 0, -1)))[0])
-            add(h, lambda q, n, t: np.array([dx + 0.3 * t, 0.35 - 1.9 * t, 0.6 - 0.5 * t]), L, lambda t: 0.011 * np.sin(np.pi * min(1, 0.15 + 0.75 * t)), 0.0075, 0.0040)
+        # over the crown, front to back: what the game's camera looks down on
+        def back(q, n, t):
+            return np.array([-0.16 + 3.5 * q[0], -0.25 - 0.9 * smooth(0.0, -0.07, q[2]), -1.0])
+
+        for k, z in enumerate((0.082, 0.062, 0.040, 0.018, -0.004, -0.026, -0.048, -0.066)):
+            for i in range(9):
+                x = (i - 4 + 0.5 * (k % 2)) * 0.0145 + rng.normal(0, 0.002)
+                h = cs.t.ray_cast(Vector((x, 1.9, z + rng.normal(0, 0.004))), Vector((0, -1, 0)))[0]
+                if h is not None and h[1] > 1.60:
+                    a = rng.uniform(0.0020, 0.0048)
+                    add(np.array(h), back, 0.070 * rng.uniform(0.85, 1.2), lambda t: a * np.sin(np.pi * min(1, 0.1 + t * 0.9)), 0.0112 * rng.uniform(0.8, 1.2), 0.0056, curl=rng.normal(0, 0.12))
+        skin = tree(o)
+        for way, w in (  # three strands that got away: from the hairline down over the brow
+            (((0.004, 1.601), (-0.004, 1.592), (-0.013, 1.580), (-0.019, 1.568), (-0.021, 1.561)), 0.0046),
+            (((-0.012, 1.600), (-0.020, 1.590), (-0.027, 1.579), (-0.030, 1.571)), 0.0036),
+            (((0.030, 1.600), (0.034, 1.590), (0.040, 1.579), (0.043, 1.570)), 0.0040),
+        ):
+            path = curve_through(np.array(way), 14)
+            hit = [skin.ray_cast(Vector((a, b, 0.4)), Vector((0, 0, -1)))[:2] for a, b in path]
+            t = np.linspace(0, 1, 14)
+            path = np.array([np.array(h) + np.array(n) * g for (h, n), g in zip(hit, np.interp(t, (0, 0.35, 1), (0.007, 0.0060, 0.0024)))])
+            taper = np.interp(t, (0, 0.45, 1), (1, 0.85, 0.22))
+            locks.append(lock(path, np.array([n for _, n in hit]), w * taper, 0.0034 * taper))
+            tone.append(0.6)
 
         apply(cap, "SOLIDIFY", thickness=0.012, offset=-1)
         q, f = [points(cap)], [tuple(p.vertices) for p in cap.data.polygons]
@@ -513,7 +536,20 @@ class Player(Hollowed):
                 x, y, z = d["rest"].T
                 k = (gauss(x, 0.05) * gauss(y - 0.83, 0.055) * smooth(0.0, 0.05, z))[:, None]
                 set_points(o, q * (1 - k) + relax(q, edges(o), 60) * k)
-            paint(o, d["rest"], "orig")
+            if name == "shirt":  # the sleeve goes in under the rolled cuff, and ends there
+                t, sc = sleeve(d["rest"]), Scalp(body)
+                k, q = smooth(1.06, 1.16, t) * (t > 0), points(o)
+                for i in np.flatnonzero(k > 0):
+                    at, n = sc.on(q[i])
+                    lift = (q[i] - at) @ n
+                    q[i] += n * k[i] * (min(max(lift, 0.004), 0.009) - lift)
+                o2 = make(name, q, [tuple(f.vertices) for f in o.data.polygons if t[list(f.vertices)].max() < 1.25])
+                rest = d["rest"][np.unique(np.concatenate([list(f.vertices) for f in o.data.polygons if t[list(f.vertices)].max() < 1.25]))]
+                bpy.data.objects.remove(o)
+                o = o2
+            else:
+                rest = d["rest"]
+            paint(o, rest, "orig")
             self.finish(o, name)
             self.parts.append([o, "done", name])
             if name == "shirt":  # one clean layer, for what lies on it
@@ -547,7 +583,7 @@ class Player(Hollowed):
         """Sleeves rolled twice: one band each, whose section turns in at both ends, so that no layer can cross another."""
         body = make("arm", self.p, self.g["body"])
         t = tree(body)
-        profile = np.array([(1.340, 3), (1.372, 5), (1.392, 9), (1.398, 14), (1.390, 19), (1.360, 22), (1.326, 21), (1.314, 19.5), (1.302, 23), (1.270, 26), (1.215, 25.5), (1.180, 22), (1.168, 16), (1.172, 9), (1.190, 4)], float)
+        profile = np.array([(1.340, 3), (1.372, 5), (1.392, 9), (1.398, 14), (1.390, 19), (1.360, 22), (1.326, 22.5), (1.314, 21.8), (1.302, 23.5), (1.270, 25.5), (1.215, 25.5), (1.180, 22), (1.168, 16), (1.172, 9), (1.190, 4)], float)
         way = curve_through(profile, 34)
         n, Q, F = 64, [], []
         for side in "lr":

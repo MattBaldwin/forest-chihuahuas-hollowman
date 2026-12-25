@@ -289,6 +289,13 @@ def paint_coat(o):
     m[:, 0] = ax
     r = np.linalg.norm(m - EYE_AT, axis=1) - EYE_R
     c = blend(c, rgb("#0e0908"), smooth(0.0020, 0.0008, r) * (z > EYE_AT[2] - 0.002))
+    # pale hairs about the lids, thin and broken: what finds the dark eyes from across the camp
+    dx, dy = m[:, 0] - EYE_AT[0], y - EYE_AT[1]
+    lid, turn = np.hypot(dx / 0.0112, dy / 0.0080), np.degrees(np.arctan2(dy, dx))
+    # one stroke over the outer half of the eye, one under it towards the nose
+    stroke = np.maximum(gauss(turn - 62, 34), 0.9 * gauss((turn + 118 + 180) % 360 - 180, 36))
+    rim = gauss(lid - 1.42 - 0.10 * (noise(m * 420, 61) - 0.5), 0.13) * smooth(0.25, 0.75, stroke) * (0.65 + 0.5 * noise(m * 700, 62))
+    c = blend(c, rgb("#e2bd85"), np.clip(0.85 * rim, 0, 0.85) * (z > EYE_AT[2] - 0.012))
     lip, front = mouth_line(z), smooth(0.156, 0.163, z) * (y > 0.245)
     c = blend(c, rgb("#1a0f0d"), 0.95 * front * gauss(y - lip, 0.0011))
     tooth = limb((0.0068, 0.2690, 0.1955), (0.0074, 0.2588, 0.1975), 0.0019, 0.0005)(m)

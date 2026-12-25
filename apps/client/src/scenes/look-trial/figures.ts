@@ -71,6 +71,14 @@ const SOLES = {
   guardian: { patch: 0.022, wide: 0.062, long: 0.075, ahead: 0.008 },
 } as const;
 
+/**
+ * How big a guardian is: 1.4 times a real chihuahua (the owner's choice), so 32 cm at the shoulder.
+ * It is said here and nowhere else.
+ */
+const GUARDIAN_SIZE = 1.4;
+/** It looks past whoever comes, up the trail. */
+const GLANCE = { neck: [0, 0.14, 0], head: [0.04, 0.2, -0.05] } as const;
+
 /** Where a figure touches the ground, in its own space: one point per `patch` metres. */
 function touching(shape: BufferGeometry, patch: number): Vector3[] {
   const position = shape.getAttribute('position');
@@ -96,6 +104,7 @@ interface Placed {
   /** Its patches of shade: from, up to; and how wide the big one is. */
   spots: [number, number];
   reach: number;
+  size: number;
 }
 
 export class FigureSet {
@@ -129,7 +138,8 @@ export class FigureSet {
     this.materials = [...Object.values(this.skins), this.cold, this.warm, blob];
   }
 
-  place(kind: keyof Figures, x: number, y: number, z: number, yaw: number, size = 1): void {
+  place(kind: keyof Figures, x: number, y: number, z: number, yaw: number, scale = 1): void {
+    const size = kind === 'guardian' ? scale * GUARDIAN_SIZE : scale;
     const g = new Group();
     const { shape } = this.figures[kind];
     const body = new Mesh(shape, this.skins[kind]);
@@ -137,16 +147,20 @@ export class FigureSet {
     body.onBeforeShadow = () => showDetail(body, body.geometry, null);
     body.castShadow = body.receiveShadow = true;
     g.add(body);
+    if (kind === 'guardian') {
+      this.strides.guardian = new Stride('guardian', body, shape);
+      this.strides.guardian.hold(GLANCE);
+    }
     const { r, cold } = EYES[kind];
-    for (const p of shape.userData.eyes as number[][]) {
+    for (const [i, p] of (shape.userData.eyes as number[][]).entries()) {
       const eye = new Mesh(new SphereGeometry(r, 10, 8), cold ? this.cold : this.warm);
       eye.position.set(p[0]!, p[1]!, p[2]!);
+      if (this.strides[kind]) eye.position.copy(this.strides[kind].eye(i));
       // From across the clearing it is still a point of light, never smaller than a pixel or two.
       eye.onBeforeRender = (_renderer, _scene, camera) => {
         now.setFromMatrixPosition(eye.matrixWorld);
         const far = now.distanceTo(slope.setFromMatrixPosition(camera.matrixWorld));
-        const size = Math.max(1, (0.0013 * Math.min(far, 25)) / r);
-        eye.scale.setScalar(size);
+        eye.scale.setScalar(Math.max(1, (0.0013 * Math.min(far, 25)) / (r * size)));
         eye.updateMatrix();
         eye.matrixWorld.multiplyMatrices(g.matrixWorld, eye.matrix);
       };
@@ -163,8 +177,8 @@ export class FigureSet {
     const reach = Math.max(...spots.map((p) => p.distanceTo(middle)));
     const first = this.shade.count;
     this.darken(middle, reach * 1.25 + 0.03, 0.34);
-    for (const p of spots) this.darken(p, SOLES[kind].patch * 1.15, 0.5);
-    this.placed[kind] = { group: g, body, spots: [first, this.shade.count], reach };
+    for (const p of spots) this.darken(p, SOLES[kind].patch * size * 1.15, 0.5);
+    this.placed[kind] = { group: g, body, spots: [first, this.shade.count], reach, size };
   }
 
   /**
@@ -172,7 +186,7 @@ export class FigureSet {
    * at the models in motion (the review's recordings); nothing in the trial calls it while playing.
    */
   walk(kind: 'standing' | 'guardian', x: number, z: number, yaw: number, strides: number): void {
-    const { group, body, spots, reach } = this.placed[kind]!;
+    const { group, body, spots, reach, size } = this.placed[kind]!;
     this.strides[kind] ??= new Stride(kind, body, this.figures[kind].shape);
     this.strides[kind].pose(strides);
     for (const [i, eye] of group.children.filter((c) => c !== body).entries())
@@ -189,7 +203,8 @@ export class FigureSet {
       else if (foot) {
         const near = Math.max(0, 1 - foot.y / (wide * 0.8));
         now.set(foot.x, 0, foot.z + ahead).applyMatrix4(group.matrixWorld);
-        this.lay(i, now.x, now.z, yaw, wide * (2 - near), long * (2 - near), 0.72 * near);
+        const grow = size * (2 - near);
+        this.lay(i, now.x, now.z, yaw, wide * grow, long * grow, 0.72 * near);
       } else this.lay(i, x, z, yaw, 0, 0, 0);
     }
     this.shade.instanceColor!.needsUpdate = true;
