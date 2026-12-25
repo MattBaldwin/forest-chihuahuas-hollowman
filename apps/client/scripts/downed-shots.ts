@@ -336,7 +336,8 @@ for (const [device, options] of Object.entries(DEVICES)) {
     {
       const { context, page } = await open(options, 'spar=1', phase);
       await waitDowned(page, 'other', true);
-      // Step 8 m to the side, so the teammate's marker shows at full strength (it fades near).
+      // Step 8 m back toward the camera, so the teammate stays in view and their marker shows at
+      // full strength (it fades near).
       const start = await page.evaluate(() => {
         const s = (
           window as unknown as {
@@ -353,7 +354,7 @@ for (const [device, options] of Object.entries(DEVICES)) {
         const t = s.entities[s.localEntityId]!.transform;
         return { x: t.x, z: t.z };
       });
-      await walkOnce(page, { x: 8, z: 1 }, 0.8, start);
+      await walkOnce(page, { x: 1.5, z: 8 }, 0.8, start);
       await holdDowned(page, { others: { seconds: 27 } });
       await shoot(page, `${tag}-04-teammate-down`, 2500);
       await context.close();
