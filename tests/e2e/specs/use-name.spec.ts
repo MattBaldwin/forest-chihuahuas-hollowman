@@ -1,0 +1,96 @@
+import { devices, expect, test, type Page } from '@playwright/test';
+import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
+import { acceptContentWarning } from '../support/players';
+
+/**
+ * #296 round 6 review: "a long item name is cut, and its count with it". Whatever item is in
+ * reach, its name is shown whole: on its tag on the object, or beside Use when no tag fits there
+ * (wrapping onto a second line, never cut), and the name beside Use never touches the stick's
+ * ring. The test drops the kit item with the longest name and looks at whichever shows.
+ */
+
+test.beforeEach(() => resetDiagnostics());
+// eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern before testInfo
+test.afterEach(async ({}, testInfo) => dumpDiagnostics(testInfo, { timing: true }));
+
+/** Drop the pack's item with the longest label; returns that label. */
+async function dropLongest(page: Page): Promise<string> {
+  await page.getByTestId('open-inventory').tap();
+  await expect(page.getByTestId('inventory')).toBeVisible();
+  const cells = await page.evaluate(() =>
+    Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="inv-"]'))
+      .filter((el) => /^inv-\d+$/.test(el.dataset.testid ?? ''))
+      .map((el) => ({
+        id: el.dataset.testid!,
+        label: (el.getAttribute('aria-label') ?? el.title ?? el.textContent ?? '').trim(),
+      }))
+      .filter((c) => c.label),
+  );
+  const longest = cells.reduce((a, b) => (b.label.length > a.label.length ? b : a));
+  await page.getByTestId(longest.id).focus();
+  await page.keyboard.press('x');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('inventory')).toHaveCount(0);
+  return longest.label;
+}
+
+/** Whether an element's text is drawn whole: nothing clipped, no ellipsis. */
+async function whole(page: Page, testId: string) {
+  return page.getByTestId(testId).evaluate((el) => {
+    const label = el.querySelector('[class*="label"]') ?? el;
+    const style = getComputedStyle(label);
+    return {
+      text: el.textContent ?? '',
+      clippedX: label.scrollWidth - label.clientWidth,
+      clippedY: label.scrollHeight - label.clientHeight,
+      ellipsis: style.textOverflow === 'ellipsis' && style.overflow !== 'visible',
+    };
+  });
+}
+
+for (const [name, device] of [
+  ['iPhone 13 portrait', devices['iPhone 13']],
+  ['iPhone 13 landscape', devices['iPhone 13 landscape']],
+] as const) {
+  test(`${name}: the longest item name in reach is shown whole, clear of the stick`, async ({
+    browser,
+  }) => {
+    test.setTimeout(180_000);
+    const { defaultBrowserType: _b, ...dev } = device;
+    const context = await browser.newContext({ ...dev });
+    const page = await context.newPage();
+    try {
+      await page.goto('/?kit=1');
+      await acceptContentWarning(page);
+      await page.getByTestId('menu-single-player').tap();
+      await expect(page.getByTestId('touch-jump')).toBeVisible({ timeout: 90_000 });
+      await page.evaluate(() => document.fonts.ready);
+      const label = await dropLongest(page);
+      const tag = page.getByTestId('interact-prompt');
+      const beside = page.getByTestId('touch-use-name');
+      await expect(tag.or(beside).first()).toBeVisible({ timeout: 10_000 });
+      await page.waitForTimeout(600); // the tag settles and the name fades in
+      const id = (await beside.isVisible()) ? 'touch-use-name' : 'interact-prompt';
+      const shown = await whole(page, id);
+      note(`${name}: dropped "${label}", shown on ${id}: ${JSON.stringify(shown)}`);
+      expect(shown.text, 'no ellipsis character').not.toContain('…');
+      expect(shown.ellipsis, 'no CSS ellipsis').toBe(false);
+      expect(shown.clippedX, 'nothing cut across').toBeLessThanOrEqual(1);
+      expect(shown.clippedY, 'nothing cut down').toBeLessThanOrEqual(1);
+      if (id === 'touch-use-name') {
+        // The ring is a circle round the idle stick; the name's nearest point keeps off it.
+        const ring = (await page.getByTestId('touch-stick').boundingBox())!;
+        const box = (await beside.boundingBox())!;
+        const cx = ring.x + ring.width / 2;
+        const cy = ring.y + ring.height / 2;
+        const nx = Math.max(box.x, Math.min(cx, box.x + box.width));
+        const ny = Math.max(box.y, Math.min(cy, box.y + box.height));
+        const clear = Math.hypot(nx - cx, ny - cy) - ring.width / 2;
+        note(`${name}: name beside Use is ${clear.toFixed(1)} px off the stick's ring`);
+        expect(clear, 'off the stick ring').toBeGreaterThanOrEqual(8);
+      }
+    } finally {
+      await context.close();
+    }
+  });
+}

@@ -21,10 +21,17 @@ const QUALITY_OPTIONS = QUALITY_LEVELS.map((q) => ({
 export function SettingsPanel({
   focusQuality = false,
   onFocused,
+  inGame = false,
 }: {
   /** Move focus to the quality picker (opened from the software-renderer notice, #178). */
   focusQuality?: boolean;
   onFocused?: () => void;
+  /**
+   * Opened from the in-game menu (#296 round 6): the same preferences, without "More", whose
+   * choices (the content warning, the benchmark) leave the game. Quality, as from the main menu,
+   * is used from the next start.
+   */
+  inGame?: boolean;
 }) {
   const settings = useApp((s) => s.settings);
   const update = useApp((s) => s.updateSettings);
@@ -75,26 +82,28 @@ export function SettingsPanel({
       <CombatSettings />
       <SoundSettings />
       <TouchSettings />
-      <SettingsSection title="More">
-        <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.action}
-            data-testid="settings-content-warning"
-            onClick={() => reviewContentWarning(true)}
-          >
-            Content warning (18+)
-          </button>
-          <button
-            type="button"
-            className={styles.action}
-            data-testid="settings-run-benchmark"
-            onClick={() => location.assign(benchUrl(settings.quality))}
-          >
-            Run benchmark
-          </button>
-        </div>
-      </SettingsSection>
+      {!inGame && (
+        <SettingsSection title="More">
+          <div className={styles.actions}>
+            <button
+              type="button"
+              className={styles.action}
+              data-testid="settings-content-warning"
+              onClick={() => reviewContentWarning(true)}
+            >
+              Content warning (18+)
+            </button>
+            <button
+              type="button"
+              className={styles.action}
+              data-testid="settings-run-benchmark"
+              onClick={() => location.assign(benchUrl(settings.quality))}
+            >
+              Run benchmark
+            </button>
+          </div>
+        </SettingsSection>
+      )}
     </div>
   );
 }

@@ -155,7 +155,7 @@ describe('what the player is looking at', () => {
     expect(picked).toMatchObject({
       target: { kind: 'WORLD_ITEM', id: 42 },
       verb: 'Pick up',
-      name: 'Wood ×3',
+      name: 'Wood\u00a0×3', // the count never wraps away from the name
     });
   });
 });

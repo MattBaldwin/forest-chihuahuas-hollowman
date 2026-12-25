@@ -309,11 +309,57 @@
   }
 }
 
+/* #296 round 6 review: the tag leaves instead of vanishing. Toward Use it slides over 150 ms,
+   shrinking and fading as the name fades in beside Use; with the prompt it fades over 120 ms with
+   the name on Use and the ring. The copy is display only. */
+.ghost {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  animation: tag-fade var(--ghost-ms, 120ms) ease-out forwards;
+}
+
+.ghost[data-mode='SLIDE'] {
+  animation-name: tag-slide;
+  animation-timing-function: ease-in-out;
+}
+
+.ghost .prompt,
+.ghost .shape {
+  animation: none;
+}
+
+@keyframes tag-fade {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes tag-slide {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(var(--ghost-dx), var(--ghost-dy)) scale(0.6);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .prompt,
   .notice,
   .shape {
     animation: none;
+  }
+
+  .ghost[data-mode='SLIDE'] {
+    animation-name: tag-fade;
   }
 }
 

@@ -20,7 +20,8 @@ import {
 export interface TargetMarker {
   readonly mesh: Mesh;
   /** Ring `target` (its drawn body's radius), or hide with null. */
-  update(target: { x: number; z: number; radius: number } | null): void;
+  /** Per frame. With no target the ring fades out where it was (`MARKER_FADE_MS`). */
+  update(target: { x: number; z: number; radius: number } | null, now?: number): void;
   dispose(): void;
 }
 
@@ -33,6 +34,13 @@ const HALF_WIDTH = 0.07;
 const LIFT = 0.03;
 /** Moves smaller than this (m) keep the ring where it is. */
 const STILL = 0.01;
+/** The ring's opacity while shown. */
+const OPACITY = 0.7;
+/**
+ * When its object stops being the target, the ring fades out over this long, ms, together with
+ * the tag and the name on Use (#296 round 6 review: they vanished in one frame).
+ */
+export const MARKER_FADE_MS = 120;
 
 export function createTargetMarker(
   groundAt: (x: number, z: number) => number,
@@ -66,7 +74,7 @@ export function createTargetMarker(
     color,
     vertexColors: true,
     transparent: true,
-    opacity: 0.7,
+    opacity: OPACITY,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
@@ -79,15 +87,27 @@ export function createTargetMarker(
   mesh.visible = false;
   mesh.renderOrder = 1;
   let last: { x: number; z: number; radius: number } | null = null;
+  let fadeFrom: number | null = null;
 
   return {
     mesh,
-    update(target) {
+    update(target, now = performance.now()) {
       if (!target) {
-        mesh.visible = false;
-        last = null;
+        if (!last || !mesh.visible) return;
+        fadeFrom ??= now;
+        const left = 1 - (now - fadeFrom) / MARKER_FADE_MS;
+        if (left <= 0) {
+          mesh.visible = false;
+          last = null;
+          fadeFrom = null;
+          material.opacity = OPACITY;
+        } else {
+          material.opacity = OPACITY * left;
+        }
         return;
       }
+      fadeFrom = null;
+      material.opacity = OPACITY;
       mesh.visible = true;
       if (
         last &&

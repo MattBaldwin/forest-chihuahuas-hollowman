@@ -225,10 +225,13 @@
   top: 50%;
   right: calc(100% + 8px);
   translate: 0 -50%;
-  max-width: 132px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* #296 round 6: never cut. The width comes from the room left by the stick's ring
+     (`nameBesideUseWidth`); a long name wraps onto a second line, balanced so no word is left
+     alone, and its ×N count stays with the last word. */
+  width: max-content;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
   box-sizing: border-box;
   min-height: 28px;
   padding: 6px 10px;
@@ -243,16 +246,31 @@
   text-transform: none;
   color: var(--color-ink);
   pointer-events: none;
-  animation: name-in 160ms ease-out;
+  /* #296 round 6: in while the tag slides over (150 ms), out with the tag and ring (120 ms). */
+  animation: name-in 150ms ease-out;
+}
+
+.useName[data-leaving='true'] {
+  animation: name-out 120ms ease-out forwards;
 }
 
 @keyframes name-in {
   from {
-    opacity: 0.4;
+    opacity: 0;
   }
 
   to {
     opacity: 1;
+  }
+}
+
+@keyframes name-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
   }
 }
 
@@ -292,6 +310,12 @@
 
 .button[data-ready='true'] .caption {
   color: rgb(255 214 140);
+}
+
+/* #296 round 6 review: ready, the icon is at full strength even on a quieter (secondary) button:
+   GATHER in the armed column read dimmer than its amber disc. */
+.button[data-ready='true'] > svg {
+  opacity: 1;
 }
 
 /* Not available (#296 round 5 review: one look for it): the disc stays, its glyph and caption

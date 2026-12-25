@@ -26,14 +26,16 @@
     border-color 300ms ease;
 }
 
-/* #296 round 5 review: room at the top for "−N" to rest above the bar inside the card. (Over
-   `.hud-legible`'s padding, which comes later.) */
+/* #296 rounds 5 and 6: room at the top for "−N" to rest above the bar inside the card, with
+   air between them. (Over `.hud-legible`'s padding, which comes later.) */
 section.vitals {
-  padding-top: 14px;
+  padding-top: 16px;
+  padding-bottom: 5px;
 }
 
+/* #296 round 6 review: a longer health bar. */
 .vitals[data-touch='true'] {
-  width: 152px;
+  width: 172px;
 }
 
 /* Full health, rested, nothing near: fade out, as #91's HUD does. */
@@ -163,7 +165,7 @@ section.vitals {
   z-index: 1;
   translate: 0 -50%;
   transform-origin: 0 100%;
-  padding: 1px 5px;
+  padding: 2px 6px;
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
@@ -171,8 +173,11 @@ section.vitals {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   pointer-events: none;
-  background: var(--hud-panel-bg);
-  border: 1px solid rgb(255 160 60 / 55%);
+  /* #296 round 6 review: one outline. A border over a fill a shade off the card's read as two
+     edges a few pixels apart at 3×: one fill, one ring drawn inside it. */
+  background: rgb(52 26 12);
+  border: 0;
+  box-shadow: inset 0 0 0 1.5px rgb(255 160 60 / 60%);
   border-radius: 999px;
   animation: lost-rise ease-out forwards;
 }
@@ -180,22 +185,22 @@ section.vitals {
 @keyframes lost-rise {
   0% {
     opacity: 0;
-    transform: translateY(-15px) scale(0.4);
+    transform: translateY(-17px) scale(0.4);
   }
 
   18% {
     opacity: 1;
-    transform: translateY(-15px) scale(1);
+    transform: translateY(-17px) scale(1);
   }
 
   70% {
     opacity: 1;
-    transform: translateY(-15px);
+    transform: translateY(-17px);
   }
 
   100% {
     opacity: 0;
-    transform: translateY(-16px);
+    transform: translateY(-18px);
   }
 }
 
@@ -250,21 +255,32 @@ section.vitals {
   background: var(--color-fog);
 }
 
+/* #296 round 6 review: the whole track stays, its empty length hatched, so an empty bar still
+   reads as a bar (not a stub) and without colour. */
+.staminaRow[data-tired='true'] .staminaTrack {
+  background:
+    repeating-linear-gradient(-45deg, rgb(201 216 230 / 22%) 0 1.5px, transparent 1.5px 4.5px),
+    rgb(9 12 16 / 70%);
+}
+
+/* Under the track, lined up with its start, on a tab of the card itself (its fill and edge, joined
+   to it, rounded below): no box inside the card. Upright the card's bottom is 8 pt above the
+   top-right row, so the tab hangs only under the card's left part, clear of that row. */
 .tired {
-  /* Over the empty end of the bar, which keeps its length (#296 round 5 review). */
   position: absolute;
-  right: 32px;
-  top: 50%;
-  translate: 0 -50%;
-  padding: 0 4px 0 6px;
-  background: var(--hud-panel-bg);
-  flex: none;
+  top: calc(100% - 1px);
+  left: 22px;
+  padding: 1px 8px 3px;
   font-size: var(--font-size-xs);
   font-weight: 700;
-  line-height: 1;
+  line-height: 12px;
   letter-spacing: 0.02em;
   color: var(--color-ink);
   white-space: nowrap;
+  background: var(--hud-panel-bg);
+  border: 1px solid var(--hud-panel-border);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
 }
 
 /* The low-health rim: the edges only, dim, so an enemy in the middle is never hidden. */

@@ -204,17 +204,27 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
     const panel = await box('chat-panel');
     const x = panel.x + Math.min(40, panel.width / 2);
     expect(x, 'the dock reaches into the stick zone').toBeLessThan(667 * 0.45);
-    // In its lower part, inside the stick's zone (below a quarter of the height sideways): the
-    // dock is at the very top now the code lives in the menu (#296 round 5).
-    const y = Math.max(panel.y + panel.height / 2, 375 * 0.25 + 8);
-    expect(y, 'the dock reaches into the stick zone').toBeLessThan(panel.y + panel.height);
-    const f = finger(await context.newCDPSession(page));
-    await f.start(x, y);
-    await f.move(x, y - 25);
-    await f.move(x, y - 50);
-    await expect.poll(() => travel(page, 300)).toBeGreaterThan(0.2);
-    await f.end();
-    note('a thumb on the chat dock moved the player');
+    // Its middle passes a touch through to the game. #296 round 6: the feed is two rows at most,
+    // so it may now end above the stick's zone (below a quarter of the height sideways); where it
+    // reaches into the zone, a thumb landing there starts the stick.
+    const y = panel.y + panel.height / 2;
+    const through = await page.evaluate(
+      ([px, py]) => !document.elementFromPoint(px, py)?.closest('[data-testid="chat-panel"]'),
+      [x, y] as const,
+    );
+    expect(through, 'the feed box takes no touch').toBe(true);
+    if (panel.y + panel.height > 375 * 0.25 + 8) {
+      const fy = Math.max(y, 375 * 0.25 + 8);
+      const f = finger(await context.newCDPSession(page));
+      await f.start(x, fy);
+      await f.move(x, fy - 25);
+      await f.move(x, fy - 50);
+      await expect.poll(() => travel(page, 300)).toBeGreaterThan(0.2);
+      await f.end();
+      note('a thumb on the chat dock moved the player');
+    } else {
+      note(`the feed ends at ${Math.round(panel.y + panel.height)} px, above the stick's zone`);
+    }
   } finally {
     await bots.leave();
   }

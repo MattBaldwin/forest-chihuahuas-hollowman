@@ -259,6 +259,11 @@ export function ChatLog({
         aria-live="polite"
         aria-label="Chat messages"
         data-testid="chat-log"
+        // Every line on its way out: the feed's shared backing fades with them (#296 round 6).
+        data-fading={
+          fadeFrom !== undefined &&
+          messages.every((m) => fadeFrom - m.receivedAt > lifeMs - FADE_MS)
+        }
       >
         {messages.map((m) => {
           const age = fadeFrom === undefined ? 0 : fadeFrom - m.receivedAt;

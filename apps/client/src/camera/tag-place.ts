@@ -29,6 +29,12 @@ export interface TagLayout extends PromptLayout {
    * home indicator). Default none.
    */
   safe?: { top: number; right: number; bottom: number; left: number };
+  /**
+   * Where the ring round the object is drawn (its centre on the ground), CSS px (#296 round 6
+   * review: a tag beside a pickup pointed at the bedroll level with it, not at the item's ring).
+   * A tag beside or below the object aims here, and sits level with it when that is clear.
+   */
+  ring?: { x: number; y: number } | null;
 }
 
 export type TagKind = 'ABOVE' | 'SHIFTED' | 'BESIDE_RIGHT' | 'BESIDE_LEFT' | 'BELOW';
@@ -147,9 +153,13 @@ export function placeTag(
   const spot = (kind: TagKind, b: Box): TagSpot => {
     let aimX = tcx;
     let aimY = target.top;
-    if (kind === 'BESIDE_RIGHT' || kind === 'BESIDE_LEFT') {
-      // #296 round 5 review: at the item itself (its middle), not the edge of its outline, which
-      // with the ring round it read as pointing at the ring. The tail stays short (`TAIL_MAX`).
+    const ring = l.ring;
+    if ((kind === 'BESIDE_RIGHT' || kind === 'BESIDE_LEFT' || kind === 'BELOW') && ring) {
+      // #296 round 6 review: at the item's ring, never at whatever is level with the tag.
+      aimX = ring.x;
+      aimY = ring.y;
+    } else if (kind === 'BESIDE_RIGHT' || kind === 'BESIDE_LEFT') {
+      // #296 round 5 review: at the item itself (its middle). The tail stays short (`TAIL_MAX`).
       aimX = tcx;
       aimY = Math.min(target.bottom, Math.max(target.top, (b.top + b.bottom) / 2));
     } else if (kind === 'BELOW') {
@@ -199,8 +209,11 @@ export function placeTag(
       case 'BESIDE_LEFT': {
         const left = kind === 'BESIDE_RIGHT' ? target.right + SIDE_GAP : target.left - SIDE_GAP - w;
         if (left !== clampX(left)) return null;
-        // Level with the object, so the tail goes straight across the gap.
-        for (const t of [(target.top + target.bottom - h) / 2, target.top]) {
+        // Level with the ring if it can be (the tail then runs straight at it), else with the
+        // object, so the tail crosses the gap.
+        const levels = [(target.top + target.bottom - h) / 2, target.top];
+        if (l.ring) levels.unshift(Math.min(target.bottom - h / 2, l.ring.y - h / 2));
+        for (const t of levels) {
           const b = box(left, t);
           if (clear(b)) return spot(kind, b);
         }
@@ -255,27 +268,30 @@ export function tagPath(s: TagSpot, radius = 6): string {
   if (side === 'LEFT') tipX = Math.max(s.aimX + 2, x0 - reach);
   const f = (n: number) => Math.round(n * 10) / 10;
   const d: string[] = [`M${f(x0 + r)} ${f(y0)}`];
+  // The tip leans toward the aim by up to the tail's reach (#296 round 6: it points at the
+  // ring, not straight out at whatever is level with the tag).
+  const lean = (p: number, aim: number) => Math.min(p + reach, Math.max(p - reach, aim));
   if (side === 'TOP') {
     const p = along(x0, x1, s.aimX);
-    tipX = p;
+    tipX = lean(p, s.aimX);
     d.push(`L${f(p - half)} ${f(y0)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(p + half)} ${f(y0)}`);
   }
   d.push(`L${f(x1 - r)} ${f(y0)}`, `Q${f(x1)} ${f(y0)} ${f(x1)} ${f(y0 + r)}`);
   if (side === 'RIGHT') {
     const p = along(y0, y1, s.aimY);
-    tipY = p;
+    tipY = lean(p, s.aimY);
     d.push(`L${f(x1)} ${f(p - half)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(x1)} ${f(p + half)}`);
   }
   d.push(`L${f(x1)} ${f(y1 - r)}`, `Q${f(x1)} ${f(y1)} ${f(x1 - r)} ${f(y1)}`);
   if (side === 'BOTTOM') {
     const p = along(x0, x1, s.aimX);
-    tipX = p;
+    tipX = lean(p, s.aimX);
     d.push(`L${f(p + half)} ${f(y1)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(p - half)} ${f(y1)}`);
   }
   d.push(`L${f(x0 + r)} ${f(y1)}`, `Q${f(x0)} ${f(y1)} ${f(x0)} ${f(y1 - r)}`);
   if (side === 'LEFT') {
     const p = along(y0, y1, s.aimY);
-    tipY = p;
+    tipY = lean(p, s.aimY);
     d.push(`L${f(x0)} ${f(p + half)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(x0)} ${f(p - half)}`);
   }
   d.push(`L${f(x0)} ${f(y0 + r)}`, `Q${f(x0)} ${f(y0)} ${f(x0 + r)} ${f(y0)}`, 'Z');

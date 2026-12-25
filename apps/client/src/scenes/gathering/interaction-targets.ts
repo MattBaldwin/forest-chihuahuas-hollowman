@@ -331,7 +331,8 @@ export class InteractionTargets {
       prompt = {
         target: { kind: 'WORLD_ITEM', id },
         verb: 'Pick up',
-        name: e.item.count > 1 ? `${name} ×${e.item.count}` : name,
+        // A no-break space: a wrapped name never leaves its count alone on a line (#296 round 6).
+        name: e.item.count > 1 ? `${name}\u00a0×${e.item.count}` : name,
       };
       this.prompts.set(key, prompt);
     }
