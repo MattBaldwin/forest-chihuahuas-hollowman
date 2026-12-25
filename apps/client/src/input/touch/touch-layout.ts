@@ -221,7 +221,7 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     armed: [
       { id: 'attack', anchor: true, right: 62, bottom: 84, size: 84 },
       { id: 'dodge', angle: 152, radius: 80, size: 56 },
-      { id: 'block', angle: 104, radius: 80, size: 54 },
+      { id: 'block', angle: 80, radius: 80, size: 54 },
       { id: 'jump', angle: 90, radius: 150, size: 50 },
       { id: 'interact', angle: 93, radius: 212, size: 50, secondary: true },
       { id: 'flashlight', angle: 90, radius: 272, size: 48, secondary: true },

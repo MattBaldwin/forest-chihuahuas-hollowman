@@ -136,6 +136,9 @@ describe('armed arc (#296 round 4)', () => {
       // Dodge on the stick's side, Block above Attack (towards the screen's edge from Dodge).
       const side = (p: PlacedButton) => (p.x - attack.x) * (mirror ? 1 : -1);
       expect(side(dodge)).toBeGreaterThan(side(block));
+      // …and toward the screen's edge from Attack's centre, off an attacker at contact distance
+      // (who stands right of the middle, #310's camera).
+      expect(side(block)).toBeLessThan(0);
       expect(block.y).toBeLessThan(attack.y - attack.size / 2);
       expect(Math.abs(block.x - attack.x)).toBeLessThanOrEqual(attack.size / 2);
       // Jump, Use and the light outside the arc; the light smaller and furthest out.
