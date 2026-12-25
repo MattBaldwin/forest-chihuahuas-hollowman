@@ -26,7 +26,7 @@ import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { easeOpacity, teammateOpacity } from '../camera/teammate-fade';
-import { OccluderFade } from '../engine/look/occluder-fade';
+import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { HeldItem, HeldModels } from '../characters/held-item';
@@ -35,6 +35,8 @@ import { PlayerView } from '../characters/player-view';
 import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { playCue } from '../audio/cues';
+import { attackStep } from '../net/attack-step';
+import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
 import { swingFor } from '../combat-fx/swing-for';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
@@ -207,6 +209,13 @@ export function createGameScene({
   let atmosphere: Atmosphere | null = null;
   // Scenery between the camera and the local player is cut away so they always show (#254).
   const occluders = new OccluderFade();
+  /** The small props that fade as one piece. */
+  const wholes: WholeOccluder[] = [];
+  const wholeOccluder = (root: Object3D) => {
+    const w = new WholeOccluder(root);
+    wholes.push(w);
+    return w;
+  };
   /** The camera's look direction for the fade's crosshair window, reused every frame. */
   const lookScratch = new Vector3();
   // Campfire, flashlights and lanterns under the preset's light budget (#28).
@@ -308,16 +317,22 @@ export function createGameScene({
   const groundAt = (x: number, z: number): number => (world ? world.surfaceAt(x, z) : Number.NaN);
 
   let meleeFor = 0;
+  /** Who they are trading blows with (where they stand), or null. */
+  let fought: { x: number; y: number; z: number } | null = null;
   /** The player is trading blows: swinging, with someone in reach, and for a moment after. */
   function inMelee(at: { x: number; z: number }, dt: number): boolean {
     const me = session?.welcome?.entityId;
     meleeFor = Math.max(0, meleeFor - dt);
+    if (meleeFor === 0) fought = null;
     const mine = me === undefined ? null : fighters.get(me);
     if (mine?.character?.swinging)
       for (const f of fighters.values()) {
         if (f.id === me || f.defeated || session?.mirror.get(f.id)?.kind === 'PLAYER') continue;
         const p = f.root.position;
-        if ((p.x - at.x) ** 2 + (p.z - at.z) ** 2 < MELEE_RANGE ** 2) meleeFor = MELEE_LINGER;
+        if ((p.x - at.x) ** 2 + (p.z - at.z) ** 2 < MELEE_RANGE ** 2) {
+          meleeFor = MELEE_LINGER;
+          fought = p;
+        }
       }
     return meleeFor > 0;
   }
@@ -614,13 +629,13 @@ export function createGameScene({
 
       lantern.scene.scale.setScalar(0.12);
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
-      occluders.applyTo(lantern.scene);
+      occluders.applyTo(lantern.scene, { whole: wholeOccluder(lantern.scene) });
       scene.add(lantern.scene);
       // The lantern's light hangs from the post's arm (offset in the model's own units).
       lantern.scene.updateMatrixWorld(true);
       lighting.attach(lantern.scene, 'LANTERN', { offset: { x: 0, y: 2.2 / 0.12, z: 0.6 / 0.12 } });
       stash = new CampStashView(crate.scene, (x, z) => terrain.heightAt(x, z));
-      occluders.applyTo(crate.scene);
+      occluders.applyTo(crate.scene, { whole: wholeOccluder(crate.scene) });
       scene.add(crate.scene);
       stash.update(gameStore.getState().stash);
 
@@ -874,8 +889,14 @@ export function createGameScene({
       gameLoadMark('loaded');
     },
     enter() {
-      input = new PlayerInput(renderer.domElement, getSettings, (s) =>
-        viewStore.setState({ pointerLocked: s.locked, aiming: s.aiming }),
+      input = new PlayerInput(
+        renderer.domElement,
+        getSettings,
+        (s) => viewStore.setState({ pointerLocked: s.locked, aiming: s.aiming }),
+        {
+          meleeAssist: (yaw) => touchMeleeAssist(yaw, session?.prediction?.stepReach),
+          swingAhead: () => session?.prediction?.swingAhead ?? false,
+        },
       );
     },
     frame({ dt: frameDt }) {
@@ -895,6 +916,12 @@ export function createGameScene({
         if (aimPitchOffset !== 0) {
           cmd.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, cmd.pitch + aimPitchOffset));
         }
+        const me = session.welcome?.entityId;
+        const step =
+          session.prediction && me !== undefined
+            ? attackStep(session.prediction, cmd, foesOf(me))
+            : 0;
+        if (step > 0) cmd.step = step;
         const pressed = cmd.buttons & ~prevButtons;
         if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
@@ -1012,6 +1039,7 @@ export function createGameScene({
       }
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();
+      if (local) for (const w of wholes) w.update(eye, local, fought, dt);
       if (shadows) {
         shadows.begin(eye);
         for (let i = 0; i < drawn.length; i++) {

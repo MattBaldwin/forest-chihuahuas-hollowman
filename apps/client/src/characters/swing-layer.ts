@@ -58,9 +58,8 @@ export interface SwingTarget {
 /** Finds what a strike is about to hit (null: nothing). */
 export type SwingAim = (strike: Strike) => SwingTarget | null;
 
-/** Slower than this the legs belong to the swing, faster than `MOVING` to the walk (m/s). */
+/** Up to this speed the legs belong to the swing, past it to the walk (m/s): half of each slides. */
 const STANDING = 0.25;
-const MOVING = 0.8;
 const LEGS_RATE = 14;
 /** How fast the drawn time may run while it meets the sim's. */
 const CATCH_UP = 1.6;
@@ -364,7 +363,7 @@ export class SwingLayer {
       this.target = t && t.after >= 0 ? t : null;
     }
     this.follow(join > 0, dt);
-    const wantLegs = 1 - Math.min(1, Math.max(0, (speed - STANDING) / (MOVING - STANDING)));
+    const wantLegs = speed > STANDING ? 0 : 1;
     this.legs = join > 0 ? wantLegs : damp(this.legs, wantLegs, LEGS_RATE, dt);
     if (join === 0) this.advance(dt, real);
     const over = this.settling || this.time >= this.length;

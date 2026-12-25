@@ -68,7 +68,8 @@ export class Inertializer {
   /**
    * The animation is about to change: take `seconds` to join the new one. `haste`: how many times
    * faster the `quick` bones do. Legs setting off from a stand need it, or the foot has travelled
-   * before the join lets it lift.
+   * before the join lets it lift. `Infinity`: they need no join at all (the walk had them, and
+   * keeps them); a join would only make the feet slide.
    */
   request(seconds: number, haste = 1): void {
     this.requestedHaste = haste;
@@ -162,6 +163,7 @@ export class Inertializer {
     for (let i = 0; i < bones.length; i++) {
       // Two quintics: 1 to 0 from rest, and 0 to 0 leaving at speed 1; both end at rest.
       const seconds = quick[i] ? this.seconds / this.haste : this.seconds;
+      if (!(seconds > 0)) continue;
       const u = Math.min(1, Math.max(0, this.t / seconds));
       if (u >= 1) continue;
       const u3 = u * u * u;

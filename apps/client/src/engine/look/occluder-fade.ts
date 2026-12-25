@@ -1,5 +1,5 @@
 import type { Material, Object3D } from 'three';
-import { Vector3 } from 'three';
+import { Mesh, Vector3 } from 'three';
 
 /**
  * See-through occluders (#254). Owner-view shot 05 (walking toward the camera) showed a conifer
@@ -131,6 +131,76 @@ function smooth(e0: number, e1: number, x: number): number {
   return k * k * (3 - 2 * k);
 }
 
+interface Point {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/** A small prop goes as soon as this much of any part of it is in the way, and comes back below the second. */
+const WHOLE_FROM = 0.35;
+const WHOLE_UNTIL = 0.02;
+/** Closer to the camera than this it is in the way wherever it stands on the screen (m). */
+const WHOLE_NEAR = 1.6;
+/** How fast it goes and comes back (1/s). */
+const WHOLE_RATE = 14;
+/** About how many points of a prop are looked at. */
+const WHOLE_POINTS = 48;
+
+/**
+ * A small prop (a lantern post, a crate) that fades as one piece (#310): with a round window cut in
+ * it, half a lantern hung in the air in front of a fight. The same shader as the window; one number
+ * says how much of the whole prop is gone.
+ */
+export class WholeOccluder {
+  /** How much of all of it is gone (0..1). */
+  readonly cut = { value: 0 };
+  /** In the prop's own space, since it can be put somewhere else later. */
+  private readonly points: Vector3[] = [];
+  private readonly at = new Vector3();
+  private readonly root: Object3D;
+  private hiding = false;
+
+  constructor(root: Object3D) {
+    this.root = root;
+    root.updateWorldMatrix(true, true);
+    const toRoot = root.matrixWorld.clone().invert();
+    const meshes: Mesh[] = [];
+    root.traverse((o) => {
+      if (o instanceof Mesh) meshes.push(o);
+    });
+    for (const m of meshes) {
+      const at = m.geometry.getAttribute('position');
+      const step = Math.max(1, Math.floor((at.count * meshes.length) / WHOLE_POINTS));
+      for (let i = 0; i < at.count; i += step)
+        this.points.push(
+          new Vector3().fromBufferAttribute(at, i).applyMatrix4(m.matrixWorld).applyMatrix4(toRoot),
+        );
+    }
+  }
+
+  /** `feet`: the player's; `target`: the feet of who they are fighting, who must show too. */
+  update(cam: Point, feet: Point, target: Point | null, dt: number): void {
+    let most = 0;
+    const p = this.at;
+    for (let i = 0; i < this.points.length; i++) {
+      p.copy(this.points[i]!).applyMatrix4(this.root.matrixWorld);
+      if (Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z) < WHOLE_NEAR) most = 1;
+      most = Math.max(most, occlusionCut(p, cam, feet));
+      if (target) most = Math.max(most, occlusionCut(p, cam, target));
+      if (most >= 1) break;
+    }
+    if (most > WHOLE_FROM) this.hiding = true;
+    else if (most < WHOLE_UNTIL) this.hiding = false;
+    const to = this.hiding ? 1 : 0;
+    const next = to + (this.cut.value - to) * Math.exp(-WHOLE_RATE * dt);
+    this.cut.value = Math.abs(next - to) < 0.02 ? to : next;
+  }
+}
+
+/** Every material that is not a small prop's: the window decides. */
+const BY_WINDOW = { value: -1 };
+
 export class OccluderFade {
   readonly uniforms = {
     ocOn: { value: 0 },
@@ -179,11 +249,12 @@ export class OccluderFade {
    * Patch every material under `root` (idempotent). The game scene calls this for the vegetation,
    * every zone's scenery and the lantern, so a material added to those roots opts in by default.
    */
-  applyTo(root: Object3D, options: { near?: boolean } = {}): void {
+  applyTo(root: Object3D, options: { near?: boolean; whole?: WholeOccluder } = {}): void {
     root.traverse((o) => {
       const m = (o as { material?: Material | Material[] }).material;
       if (!m) return;
-      for (const mat of Array.isArray(m) ? m : [m]) this.patch(mat, options.near ?? false);
+      for (const mat of Array.isArray(m) ? m : [m])
+        this.patch(mat, options.near ?? false, options.whole);
     });
   }
 
@@ -202,7 +273,7 @@ export class OccluderFade {
    * be seen through, or a material that is not scenery under a patched root) with
    * `material.userData.occluderFade = false` before it is first drawn.
    */
-  patch(material: Material, near = false): void {
+  patch(material: Material, near = false, whole?: WholeOccluder): void {
     if (material.userData.occluderFade === false) return;
     const nearOn = this.nearOn.get(material) ?? { value: 0 };
     if (near) nearOn.value = 1;
@@ -221,6 +292,7 @@ export class OccluderFade {
       this.faded.add(material);
       Object.assign(shader.uniforms, this.uniforms);
       shader.uniforms.ocNearOn = nearOn;
+      shader.uniforms.ocWhole = whole?.cut ?? BY_WINDOW;
       shader.vertexShader = shader.vertexShader
         .replace('void main() {', `varying vec3 vOcWorld;\nvoid main() {`)
         .replace('#include <project_vertex>', OC_VERTEX);
@@ -259,6 +331,7 @@ uniform float ocViewRadius;
 uniform float ocNearFade;
 uniform float ocNearSoft;
 uniform float ocNearOn;
+uniform float ocWhole;
 // Interleaved gradient noise (Jimenez 2014) on the integer pixel: a threshold in [0, 1) with no
 // repeating grid (an ordered 4x4 matrix read as a dot pattern at native size, #277) and no time
 // term, so the edge holds still while the camera does.
@@ -267,7 +340,10 @@ float ocNoise( vec2 p ) {
 }`;
 
 const OC_FRAGMENT = /* glsl */ `#include <clipping_planes_fragment>
-  if ( ocOn > 0.5 && vOcWorld.y >= ocFeet.y + ocFloor ) {
+  // A small prop goes all at once (#310).
+  if ( ocWhole >= 0.0 ) {
+    if ( ocWhole > ocNoise( gl_FragCoord.xy ) ) discard;
+  } else if ( ocOn > 0.5 && vOcWorld.y >= ocFeet.y + ocFloor ) {
     vec3 ocTarget = ocFeet + vec3( 0.0, ocTargetHeight, 0.0 );
     vec3 ocAB = ocTarget - ocCam;
     float ocLen2 = max( dot( ocAB, ocAB ), 1e-4 );

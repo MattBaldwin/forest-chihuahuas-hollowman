@@ -34,6 +34,8 @@ interface GroundKey {
   /** How much of the recorded stance's length is kept (0..1), and of its depth. */
   stance?: number;
   deep?: number;
+  /** The feet brought in from where the recording has them sideways (1: as wide as at rest). */
+  narrow?: number;
   hip?: number;
   /** The back straightened against the recording (degrees). */
   straight?: number;
@@ -210,11 +212,11 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
     steps: {
       l: [
         [0.02, 0.98],
-        [3, 3.5],
+        [2.55, 3],
       ],
       r: [
-        [2.45, 3],
-        [3.5, 3.95],
+        [2, 2.5],
+        [2.85, 3.35],
       ],
     },
     ground: [
@@ -237,19 +239,22 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       { t: 0.02, l: -0.18, lGo: 0 },
       { t: 0.94, l: 0.15, lGo: 1 },
       { t: 1, hipGo: 1, hip: -0.3, straight: 5, deep: 0.55 },
-      // The back gives with the blow and starts up again at once: never a held crouch.
-      { t: 2, straight: 14, deep: 0.65 },
-      { t: 2.65, straight: 30 },
-      { t: 2.4, l: 0.15, r: 0.32, hip: -0.24 },
-      { t: 2.9, l: 0.15, r: 0.32, away: 1, hip: 0, deep: 0.5 },
-      { t: 3.5, ...HOME, away: 0, hip: 0.12 },
-      { t: 3.95, straight: 0, deep: 0, hip: 0 },
+      // The back and knees give with the blow and are up again a tenth of a second after it: from
+      // behind, a body still down there reads as stuck.
+      { t: 1.6, straight: 14, deep: 0.55 },
+      { t: 2.3, straight: 36, deep: 0.12 },
+      { t: 2.7, straight: 30 },
+      { t: 1.9, r: 0.32, hip: -0.2, narrow: 0 },
+      { t: 2.45, l: 0.15, r: 0.2, hip: 0, away: 1, narrow: 1 },
+      { t: 3, l: HOME.l, away: 0, deep: 0.1 },
+      { t: 3.3, r: HOME.r },
+      { t: 3.95, straight: 0, deep: 0 },
     ],
   },
 };
 
 const CHANNELS = [
-  ...(['l', 'r', 'stance', 'deep', 'hip', 'straight', 'coil'] as const),
+  ...(['l', 'r', 'stance', 'deep', 'narrow', 'hip', 'straight', 'coil'] as const),
   ...(['lGo', 'rGo', 'hipGo', 'away'] as const),
 ] as const;
 type Ground = Record<(typeof CHANNELS)[number], number>;
@@ -497,7 +502,7 @@ class CapturedBuilder extends GaitBuilder {
         const world = leg.bones[2].getWorldQuaternion(new Quaternion());
         const from = m.feet[i]!;
         const ankle = new Vector3(
-          (from.x * k) / this.scale,
+          MathUtils.lerp((from.x * k) / this.scale, leg.restAnkle.x, g.narrow),
           leg.restAnkle.y + ((from.y - motion.rest.ankle[1]!) * k) / this.scale,
           leg.restAnkle.z + (i === 0 ? g.l + stood(g.lGo) : g.r + stood(g.rGo)) / this.scale,
         );

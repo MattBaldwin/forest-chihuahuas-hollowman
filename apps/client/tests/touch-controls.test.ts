@@ -32,14 +32,20 @@ class FakeDoc extends EventTarget {
 }
 
 /** A real `PlayerInput` (the game's), never pointer-locked: a phone has no pointer lock. */
-function gameInput(opts: { assist?: (yaw: number) => number; invertY?: boolean } = {}) {
+function gameInput(
+  opts: { assist?: (yaw: number) => number; invertY?: boolean; swingAhead?: () => boolean } = {},
+) {
   const doc = new FakeDoc();
   const target = Object.assign(new EventTarget(), { ownerDocument: doc });
   return new PlayerInput(
     target as unknown as HTMLElement,
     () => ({ mouseSensitivity: 2.2, invertY: opts.invertY ?? false }),
     () => {},
-    { meleeAssist: opts.assist ?? (() => Number.NaN), touchLookSensitivity: () => 1 },
+    {
+      meleeAssist: opts.assist ?? (() => Number.NaN),
+      touchLookSensitivity: () => 1,
+      swingAhead: opts.swingAhead ?? (() => false),
+    },
   );
 }
 
@@ -365,6 +371,30 @@ describe('melee aim assist (#219)', () => {
     expect(input.state.look.yaw).toBeLessThan(0.4);
     // The next command is back on the view.
     expect(input.sample(2).yaw).toBeCloseTo(input.state.look.yaw);
+  });
+
+  it('holds the assist yaw until the swing strikes, a pushed stick meaning the same way (#310)', () => {
+    input.dispose();
+    let ahead = true;
+    input = gameInput({ assist: () => 0.8, swingAhead: () => ahead });
+    const { c } = controller();
+    c.down(5, 330, 700, spec('attack'), 'attack');
+    c.up(5);
+    input.sample(1);
+    const look = input.state.look.yaw;
+    input.setTouchMove(0, 1, false);
+    const cmd = input.sample(2);
+    expect(cmd.yaw).toBeCloseTo(0.8);
+    // The camera follows once, not again every tick.
+    expect(input.state.look.yaw).toBe(look);
+    // Pushed up the screen: still where the camera looks, not where the swing goes.
+    const heading = Math.atan2(
+      -(-Math.sin(cmd.yaw) * cmd.moveY + Math.cos(cmd.yaw) * cmd.moveX),
+      Math.cos(cmd.yaw) * cmd.moveY + Math.sin(cmd.yaw) * cmd.moveX,
+    );
+    expect(heading).toBeCloseTo(look);
+    ahead = false;
+    expect(input.sample(3).yaw).toBeCloseTo(look);
   });
 });
 

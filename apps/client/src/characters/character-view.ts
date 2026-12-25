@@ -169,6 +169,10 @@ const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
 const weaponAxis = new Vector3();
 
 /** One rendered character: a skinned clone of the rig with its own mixer. */
+const STRAFE_LEFT = LOCOMOTION_STATES.indexOf('strafeLeft');
+const STRAFE_RIGHT = LOCOMOTION_STATES.indexOf('strafeRight');
+const BACKPEDAL = LOCOMOTION_STATES.indexOf('backpedal');
+
 export class CharacterView {
   readonly root = new Group();
   private readonly mixer: AnimationMixer;
@@ -193,6 +197,8 @@ export class CharacterView {
   private readonly plants = new Float64Array(STATE_COUNT);
   /** Ground speed each clip was authored for (0: plays at its own rate; see `playbackRate`). */
   private readonly authoredSpeed = new Float64Array(STATE_COUNT);
+  /** How far each looping gait's whole cycle carries the body (m, at the rig's own size). */
+  private readonly strides = new Float64Array(STATE_COUNT);
   /** Per state: the stance share of its authored gait cycle (`GaitSpec.duty`; 0: no cycle). */
   private readonly stanceDuty = new Float64Array(STATE_COUNT);
   private readonly rig: CharacterRig;
@@ -205,6 +211,8 @@ export class CharacterView {
   private footPlanted = true;
   /** How much longer this body's strides are than the rig's (its appearance scale). */
   private strideScale = 1;
+  /** The attack in progress was drawn as a swing of its own, to its end. */
+  private swung = false;
   /** Combat layer (#40), indexed like `COMBAT_CLIPS`; empty for a rig without combat clips. */
   private readonly combatActions: AnimationAction[] = [];
   /** Per combat clip: it leaves the feet, so the body, not the soles, meets the ground. */
@@ -331,6 +339,8 @@ export class CharacterView {
       this.enterAt[i] = src.enterAt;
       this.plants[i] = src.plantFeet ? 1 : 0;
       this.authoredSpeed[i] = authoredSpeed(state, tuning) ?? 0;
+      if (this.authoredSpeed[i]! > 0 && this.looping[i])
+        this.strides[i] = (this.authoredSpeed[i]! * own.getClip().duration) / this.clipRates[i]!;
       this.stanceDuty[i] = src.pose ? 0 : (rig.gaits?.find((g) => g.name === src.clip)?.duty ?? 0);
     }
     this.contact = rig.feet ? GroundContact.create(source, model, rig.feet) : null;
@@ -555,20 +565,15 @@ export class CharacterView {
         if (m.userData.fchOpacity === undefined) {
           m.userData.fchOpacity = m.opacity;
           m.userData.fchTransparent = m.transparent;
-          m.userData.fchAlphaTest = m.alphaTest;
         }
         if (crossed) {
           m.transparent = o < 1 || m.userData.fchTransparent === true;
-          // The ghost's rim keeps the faded silhouette readable (#251).
-          setGhost(m, o < 1);
           m.needsUpdate = true;
         }
-        // Cut-out cards (hair shells) stack several layers deep, so they fade faster, and their
-        // cut moves with the fade so the strands keep their shape (the cut stays non-zero, so the
-        // program does not change).
-        const cut = (m.userData.fchAlphaTest as number | undefined) ?? 0;
-        if (cut > 0) m.alphaTest = cut * Math.max(o * o, 0.01);
-        m.opacity = (cut > 0 ? o * o : o) * ((m.userData.fchOpacity as number | undefined) ?? 1);
+        // A downed body's rim keeps its faded silhouette readable (#251); someone merely in the way
+        // is a dim shadow (#310).
+        setGhost(m, o < 1, this.treated >= 1);
+        m.opacity = o * ((m.userData.fchOpacity as number | undefined) ?? 1);
       }
     });
   }
@@ -698,9 +703,22 @@ export class CharacterView {
       const g = this.actionList[gait]!;
       const duration = g.getClip().duration;
       gaitPhase = duration > 0 ? (g.time % duration) / duration : 0;
-      const authored = this.authoredSpeed[gait]! * this.strideScale;
-      const stride = Math.min(1.5, Math.max(0.5, input.speed / authored));
-      gaitRate = (stride * this.clipRates[gait]!) / duration;
+      // The blended pose steps as far as its gaits' own steps, weighted: at the leading gait's rate
+      // alone, the feet of a half-pushed stick slid by up to a third of its speed (#310).
+      let ahead = 0;
+      let aside = 0;
+      for (let i = 0; i < STATE_COUNT; i++) {
+        const w = this.weights[i]!;
+        if (w === 0) continue;
+        const cycle = w * this.strides[i]!;
+        if (i === STRAFE_LEFT) aside += cycle;
+        else if (i === STRAFE_RIGHT) aside -= cycle;
+        else if (i === BACKPEDAL) ahead -= cycle;
+        else ahead += cycle;
+      }
+      const cycle = Math.sqrt(ahead * ahead + aside * aside) * this.strideScale;
+      const own = this.clipRates[gait]! / duration;
+      gaitRate = Math.min(1.6 * own, Math.max(0.5 * own, input.speed / Math.max(1e-6, cycle)));
     }
     for (let i = 0; i < STATE_COUNT; i++) {
       // Only touch an action whose value changed: once a blend settles, a character standing or
@@ -877,15 +895,22 @@ export class CharacterView {
     if (this.swings) {
       const other = (action !== 'NONE' && !attacking) || input.mode === 'AIRBORNE';
       const standing = !this.swings.playing;
+      const legs = this.swings.legWeight;
       const join = this.swings.update(input.swing, attacking, other, input.speed, dt, real);
-      if (join > 0) this.joins.request(join, standing ? 2 : 1);
+      if (join > 0) {
+        const walking = Math.max(legs, this.swings.legWeight) < 0.02;
+        this.joins.request(join, walking ? Infinity : standing ? 2 : 1);
+      }
+      // The sim's attack may outlast the drawn one by a frame or a snapshot: it is still that one.
+      if (this.swings.playing) this.swung = true;
+      else if (!attacking || (input.swing === null && !standing)) this.swung = false;
     }
     if (this.combatActions.length === 0) return 1;
     // An attack with a swing of its own does not play the rig's stock clip.
     // A stagger is the legs' and spine's own while they play it, and waits for its blow.
     this.awaiting = Math.max(0, this.awaiting - real);
     const own =
-      (attacking && this.swings?.playing) ||
+      (attacking && (this.swings?.playing || this.swung)) ||
       (action === 'STAGGER' && (this.step?.active || this.awaiting > 0));
     const clip = own ? null : combatClipFor(action);
     const wanted = clip === null ? -1 : COMBAT_CLIPS.indexOf(clip);

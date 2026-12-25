@@ -14,6 +14,8 @@ export default MovesetType.define({
     staminaCost: 10,
     arcDegrees: 90,
     knockback: 0.12,
+    // The finisher's push leaves the target out of reach: the next chain's opener closes in again.
+    stepIn: 1.1,
     sweep: 'RIGHT_TO_LEFT',
     motion: 'forehand',
     chainAfterMs: 100,

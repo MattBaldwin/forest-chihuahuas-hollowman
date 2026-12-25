@@ -101,6 +101,9 @@ export function targetWeights(
   return weightsRecord(targetWeightsInto(input, t, new Float64Array(STATE_COUNT)));
 }
 
+/** From this speed up the steps are the walk's own, taken slower, with no standing mixed in (m/s). */
+const WALKS_FROM = 0.4;
+
 /** Number of locomotion states; `WeightArray` index = position in `LOCOMOTION_STATES`. */
 export const STATE_COUNT = LOCOMOTION_STATES.length;
 const IDLE = 0;
@@ -167,7 +170,8 @@ export function targetWeightsInto(
   if (speed <= t.idleSpeed) {
     out[IDLE] = 1;
   } else if (speed <= t.walkSpeed) {
-    const k = (speed - t.idleSpeed) / (t.walkSpeed - t.idleSpeed);
+    // Rises fast: mostly standing, a stepping foot would not clear the ground, and shuffle (#310).
+    const k = Math.min(1, Math.sqrt((speed - t.idleSpeed) / (WALKS_FROM - t.idleSpeed)));
     out[IDLE] = 1 - k;
     out[WALK] = k;
   } else if (speed <= t.runSpeed) {

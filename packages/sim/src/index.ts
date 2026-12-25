@@ -52,6 +52,7 @@ export {
   type MoveModifiers,
   type ResolvedAttack,
 } from './combat/combat';
+export { rebasePush, stepInWanted } from './combat/step-in';
 export { mitigate, resolveHit, strikeHeight, sweepStrike, type HitOutcome } from './combat/hits';
 export {
   createWeaponLookup,

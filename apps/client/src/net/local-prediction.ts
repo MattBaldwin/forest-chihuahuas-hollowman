@@ -1,4 +1,4 @@
-import { TICK_MS } from '@fch/protocol';
+import { INPUT_BUTTON, TICK_MS } from '@fch/protocol';
 import type {
   CharacterStatsState,
   CombatAction,
@@ -208,6 +208,28 @@ export class LocalPrediction {
     out.action = b.combat?.action ?? 'NONE';
     out.swing = this.swingNow(b, t);
     return out;
+  }
+
+  /** An attack is asked for, or still winding up: it follows the aim until it strikes. */
+  get swingAhead(): boolean {
+    const c = this.current.combat;
+    if (c?.attack && c.elapsed + 1 < c.attack.windup) return true;
+    return c?.buffered === 'LIGHT' || c?.buffered === 'HEAVY';
+  }
+
+  /** How far the next light attack may step in (m), for choosing what to aim it at. */
+  get stepReach(): number {
+    return this.predictor.previewAttack?.(INPUT_BUTTON.ATTACK_LIGHT)?.stepIn ?? 0;
+  }
+
+  /** The newest predicted state. */
+  get state(): PlayerMotionState {
+    return this.current;
+  }
+
+  /** The attack `buttons` would start on the next tick, or null. */
+  previewAttack(buttons: number): ResolvedAttack | null {
+    return this.predictor.previewAttack?.(buttons) ?? null;
   }
 
   /** An attack the player asked for is waiting only for stamina (the attack button says so). */

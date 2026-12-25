@@ -1,4 +1,5 @@
 import {
+  BoxGeometry,
   CylinderGeometry,
   type Material,
   Mesh,
@@ -16,6 +17,7 @@ import {
   OCCLUDER_TARGET_HEIGHT,
   OccluderFade,
   occlusionCut,
+  WholeOccluder,
 } from '../src/engine/look/occluder-fade';
 
 /**
@@ -204,21 +206,21 @@ describe('the occluder fade with the camera close in (#277)', () => {
   });
 });
 
-describe('the occluder fade is a hook any material opts into (#254, for #259)', () => {
-  // What three.js hands onBeforeCompile: the shader source with its standard chunks still as
-  // includes, and the uniforms object.
-  const compile = (material: Material, vertex: string, fragment: string) => {
-    const shader = {
-      uniforms: {} as Record<string, unknown>,
-      vertexShader: vertex,
-      fragmentShader: fragment,
-    };
-    material.onBeforeCompile(shader as never, {} as never);
-    return shader;
+// What three.js hands onBeforeCompile: the shader source with its standard chunks still as
+// includes, and the uniforms object.
+const compile = (material: Material, vertex: string, fragment: string) => {
+  const shader = {
+    uniforms: {} as Record<string, { value: unknown }>,
+    vertexShader: vertex,
+    fragmentShader: fragment,
   };
-  const VERTEX = 'void main() {\n#include <project_vertex>\n}';
-  const FRAGMENT = 'void main() {\n#include <clipping_planes_fragment>\n}';
+  material.onBeforeCompile(shader as never, {} as never);
+  return shader;
+};
+const VERTEX = 'void main() {\n#include <project_vertex>\n}';
+const FRAGMENT = 'void main() {\n#include <clipping_planes_fragment>\n}';
 
+describe('the occluder fade is a hook any material opts into (#254, for #259)', () => {
   it('patches a built-in material and chains what was there before', () => {
     const fade = new OccluderFade();
     const material = new MeshStandardMaterial();
@@ -255,5 +257,59 @@ describe('the occluder fade is a hook any material opts into (#254, for #259)', 
     fade.applyTo(new Mesh(new CylinderGeometry(), solid));
     expect(compile(solid, VERTEX, FRAGMENT).uniforms.ocCam).toBeUndefined();
     expect(fade.isFaded(solid)).toBe(false);
+  });
+});
+
+describe('a small prop fades as one piece (#310)', () => {
+  const cam = { x: 0, y: 1.6, z: 4 };
+  const feet = { x: 0, y: 0, z: 0 };
+  const post = (x: number, z: number) => {
+    const m = new Mesh(new BoxGeometry(0.2, 2.4, 0.2, 1, 12, 1), new MeshStandardMaterial());
+    m.position.set(x, 1.2, z);
+    m.updateMatrixWorld();
+    return m;
+  };
+  const settle = (w: WholeOccluder, target: typeof feet | null = null) => {
+    for (let i = 0; i < 90; i++) w.update(cam, feet, target, 1 / 60);
+    return w.cut.value;
+  };
+
+  it('goes entirely when any of it hides the player, and comes back entirely', () => {
+    const m = post(0, 2);
+    const w = new WholeOccluder(m);
+    expect(settle(w)).toBe(1);
+    m.position.x = 3; // it follows the prop: the camp crate is placed after it loads
+    m.updateMatrixWorld();
+    expect(settle(w)).toBe(0);
+  });
+
+  it('goes when it hides who the player is fighting, though not the player', () => {
+    const w = new WholeOccluder(post(1.5, 1));
+    expect(settle(w)).toBe(0);
+    expect(settle(w, { x: 3, y: 0, z: -2 })).toBe(1);
+  });
+
+  it('fades over several frames, never in one', () => {
+    const w = new WholeOccluder(post(0, 2));
+    let last = 0;
+    for (let i = 0; i < 60; i++) {
+      w.update(cam, feet, null, 1 / 60);
+      expect(w.cut.value - last).toBeLessThan(0.25);
+      last = w.cut.value;
+    }
+  });
+
+  it("shares the window's program: only a uniform tells the two apart", () => {
+    const fade = new OccluderFade();
+    const m = post(0, 2);
+    const whole = new WholeOccluder(m);
+    fade.applyTo(m, { whole });
+    const tree = post(1, 2);
+    fade.applyTo(tree);
+    const a = compile(m.material, VERTEX, FRAGMENT);
+    const b = compile(tree.material, VERTEX, FRAGMENT);
+    expect(a.fragmentShader).toBe(b.fragmentShader);
+    expect(a.uniforms.ocWhole).toBe(whole.cut);
+    expect(b.uniforms.ocWhole!.value).toBe(-1);
   });
 });

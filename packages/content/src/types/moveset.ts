@@ -36,6 +36,11 @@ export const AttackMove = z.object({
   /** A target hit gives this much ground, metres (0: none). A block takes most of it. */
   knockback: z.number().min(0).max(5).default(0),
   /**
+   * How far the attacker may step in towards its target during the wind-up, metres (#310, 0: it
+   * stands its ground). The step stops short of the target, at walls and before a drop.
+   */
+  stepIn: z.number().min(0).max(1.5).default(0),
+  /**
    * Which way the strike crosses the attacker's front (#310). The client draws the weapon on this
    * same path, so what is seen is what hits.
    */

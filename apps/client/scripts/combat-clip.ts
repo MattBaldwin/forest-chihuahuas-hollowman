@@ -9,7 +9,8 @@
  * Build and serve the end-to-end preview first (as for `owner-view:shots`), then
  *   pnpm --filter @fch/client combat:clip -- <out dir> [base URL]
  * Env: DEVICE=portrait|landscape, SECONDS, FPS (30), TAPS="0.4,0.75,1.1" (s), MOVE=1 (hold the
- * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side), AHEAD (how far off the target stands, m),
+ * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
+ * its distance, m), DODGE (s: tap dodge then), AHEAD (how far off the target stands, m),
  * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START.
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
@@ -200,6 +201,7 @@ async function centre(page: Page, label: string) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 const attack = await centre(page, 'Attack');
+const dodge = await centre(page, 'Dodge');
 const stickBox = (await page.getByTestId('touch-stick').boundingBox())!;
 const stick = { x: stickBox.x + stickBox.width / 2, y: stickBox.y + stickBox.height / 2 };
 
@@ -217,13 +219,16 @@ for (let i = -settle; i < total; i++) {
     } else if (down.has(k) && t >= tap + 0.07 && t < tap + 0.07 + 1 / FPS)
       await touch(cdp, 2, null);
   }
+  if (env.DODGE && i === Math.round(Number(env.DODGE) * FPS)) await touch(cdp, 3, dodge);
+  if (env.DODGE && i === Math.round((Number(env.DODGE) + 0.07) * FPS)) await touch(cdp, 3, null);
   if (env.MOVE && i === Math.round(0.2 * FPS)) {
     await touch(cdp, 1, stick);
     await touch(cdp, 1, { x: stick.x, y: stick.y - stickBox.height * 0.5 });
   }
   if (env.MOVE && env.STOP && i === Math.round(Number(env.STOP) * FPS)) await touch(cdp, 1, null);
   if (env.SIDE && i === -settle) {
-    await page.evaluate(() => {
+    const back = Number(env.SIDE) > 1 ? Number(env.SIDE) : 4.4;
+    await page.evaluate((back) => {
       const w = window as unknown as {
         __FCH_SESSION__: {
           welcome: { entityId: number };
@@ -241,15 +246,15 @@ for (let i = -settle; i < total; i++) {
       Object.assign(window, {
         __FCH_CAPTURE_CAMERA__: {
           from: [
-            at[0]! - f[1]! * 3.1 + f[0]! * 0.1,
+            at[0]! - f[1]! * back + f[0]! * 0.1,
             at[1]! + 0.1,
-            at[2]! + f[0]! * 3.1 + f[1]! * 0.1,
+            at[2]! + f[0]! * back + f[1]! * 0.1,
           ],
           at,
-          fov: 68,
+          fov: 60,
         },
       });
-    });
+    }, back);
   }
   await step(1000 / FPS);
   if (i < 0) continue;

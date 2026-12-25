@@ -1,8 +1,18 @@
 import type { InputCommand } from '@fch/protocol';
 import { hasComponent, query } from 'bitecs';
-import { moveModifiers, stepCombat, type CombatInput, type StaminaState } from '../combat/combat';
+import {
+  moveModifiers,
+  stepCombat,
+  type CombatInput,
+  type CombatMotion,
+  type MoveModifiers,
+  type StaminaState,
+} from '../combat/combat';
+import { stepInSpeed } from '../combat/step-in';
 import { effectiveStats, resolveAttack } from '../combat/weapons';
 import type { CharacterStats } from '../equipment/stats';
+import { forwardFromYaw } from '../movement';
+import { DEFAULT_CHARACTER } from '../physics/physics-world';
 import { defineSystem, type SimContext } from './types';
 
 /** The fighter's stats as combat uses them: aggregated from equipment, or its profile. */
@@ -10,6 +20,43 @@ export function fighterStats(ctx: Pick<SimContext, 'c'>, eid: number): Character
   const { Equipment, CombatProfile } = ctx.c;
   const stats = Equipment.stats[eid] ?? (CombatProfile.stats[eid] as CharacterStats);
   return effectiveStats(stats);
+}
+
+/** The deepest drop a step in goes down (m), and how far past the body's edge it looks. */
+const STEP_DROP = 0.5;
+const STEP_LOOK = 0.1;
+
+/**
+ * The step a player's attack takes towards its target (#310): as fast as the move allows, along the
+ * aim. Walls stop it as they stop a walk (the motor); a drop ahead stops it here. Everything it
+ * reads (the command, the player's own state, static ground) the client has too, so it is
+ * predicted exactly.
+ */
+function stepIn(
+  ctx: SimContext,
+  eid: number,
+  combat: CombatMotion,
+  cmd: InputCommand,
+  mods: MoveModifiers,
+): void {
+  const speed = stepInSpeed(combat, cmd, ctx.dt);
+  if (speed === null) return;
+  const { Transform } = ctx.c;
+  const { x: fx, z: fz } = forwardFromYaw(cmd.yaw);
+  let go = speed;
+  if (go > 0) {
+    const ahead = go * ctx.dt + DEFAULT_CHARACTER.radius + STEP_LOOK;
+    const y = Transform.y[eid] as number;
+    const ground = ctx.physics.groundHeightAt(
+      (Transform.x[eid] as number) + fx * ahead,
+      (Transform.z[eid] as number) + fz * ahead,
+      y + STEP_DROP,
+      2 * STEP_DROP,
+    );
+    if (ground === null) go = 0;
+  }
+  mods.overrideVx = fx * go;
+  mods.overrideVz = fz * go;
 }
 
 /**
@@ -78,6 +125,10 @@ export const combatControlSystem = defineSystem({
       );
       if (combat.action !== before || combat.elapsed === 0) Combat.struck[eid] = [];
       const mods = moveModifiers(combat, config, staminaMax, stats.MOVE_SPEED);
+      const cmd = hasComponent(ctx.world, eid, PlayerInput)
+        ? (PlayerInput.current[eid] as InputCommand | undefined)
+        : undefined;
+      if (cmd) stepIn(ctx, eid, combat, cmd, mods);
       Combat.moves[eid] = mods;
 
       // Fighters without a mover (AI) regenerate here; movers do it in `stepMover`.

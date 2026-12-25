@@ -88,6 +88,52 @@ body is still posed rather than swinging". Point 2 changes; the rest stands.
   of the backhand was tried and dropped: the finisher could begin before the backhand's hit was
   confirmed, and the hit then showed on the wrong swing.
 
+## Amendment (2026-12-25): the attacker steps in, and wire version 4
+
+- **The opener steps in towards who it is aimed at.** The finisher drives its target 1.1 m away, so
+  the next chain's first blow fell short unless the player walked. `AttackMove.stepIn` (content) caps
+  the step; the sim carries it out during the wind-up (`combat/step-in.ts`), stops short of the
+  target's body, and stands still on the tick the blow lands. The ground ahead is probed, so it never
+  leaves a ledge, and it moves through the ordinary character controller, so never through a wall. A
+  stick pulled back or sideways wins over it.
+- **How far to step travels in the command** (`InputCommand.step`, optional). A client predicts its own
+  body in a sim that holds nobody else, and sees others about 100 ms late. A step the authority worked
+  out from its own positions would differ from the predicted one and be corrected on nearly every
+  attack. As part of the command, both sides compute it from the same numbers: the test's error is
+  exactly 0. It gives a cheat nothing worth having: the sim caps it per tick and per move, takes it
+  only during a wind-up that has a step, and still decides the hit itself.
+- **An aimed press keeps its aim.** Touch aim assist turned the command that carried the press and no
+  other, so the swing began towards the target and turned back. It now holds until the blow lands.
+- **Why version 4 was needed.** `combat.body` says how big a fighter's hit capsule is. Nothing on the
+  wire said so before: an entity carries its kind, but not the content definition its capsule comes
+  from, so a swing at a low or tall body could only be drawn at a player's height. It is optional,
+  and absent for player-sized bodies. The version still had to move, because the binary codec is
+  positional: an older decoder cannot step over a field it does not know.
+- **What a version 3 client sees.** It is refused before it is in a room: hosting and joining both
+  compare `protocolVersion` and answer `VERSION_MISMATCH` (`game-room.ts`), which the client shows as a
+  connection error. If one got further, its snapshot decoder checks the version byte first and ends
+  the game with the same error. It never plays a fight it half understands.
+
+## Amendment (2026-12-25): the walk's feet
+
+Planted feet slid 3 to 7 cm a frame at a walk, everywhere in the game. There were three causes:
+
+- **The cycle ran at the leading gait's pace** while two gaits were blended. Now the stride is blended
+  too, and the cycle runs at speed divided by that stride, sideways and backwards included.
+- **Standing was mixed into a slow walk,** which shortened the stride without anyone knowing. From 0.4 m/s
+  up the legs are the walk's own, only slower.
+- **A swing shared the legs with the walk.** Half of each always slides, so the legs belong to one or
+  the other, and join by inertia when they change hands.
+
+## Amendment (2026-12-25): what stands in the view
+
+- **Small props fade as one piece** (`WholeOccluder`). The round see-through window left half a lantern
+  hanging in the air in front of a fight. The lantern post and the crate now go entirely when any part
+  of them hides the player or who they are fighting. Trees and buildings keep the window. One
+  uniform tells the two apart, so it is the same shader program.
+- **A teammate in the way goes dim, not bright.** They shared the glowing rim of a downed player, which
+  exists to be noticed.
+
 ## Consequences
 
 - `tests/swing-contact.test.ts` holds the gap between weapon and target at the hit to 5 cm, for each
@@ -100,3 +146,7 @@ body is still posed rather than swinging". Point 2 changes; the rest stands.
 - An attack without a `motion` keeps its stock clip, joined by inertia as well.
 - `tests/swing-feet.test.ts` holds a planted sole to under 2 cm of travel in a 30 fps frame, standing, and every
   blend of every swing to touching its target with a foot on the ground.
+- `packages/sim/tests/step-in.test.ts` holds two chains in a row from a standstill to six hits out of
+  six, with no prediction error, and the step to its cap, ledges and walls.
+- `tests/walk-feet.test.ts` holds a carrying foot to under 2 cm of travel in a 30 fps frame, from a
+  creep to a sprint, attacking and not, on both bodies.

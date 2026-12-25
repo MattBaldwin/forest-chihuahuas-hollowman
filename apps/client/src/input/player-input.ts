@@ -1,5 +1,6 @@
 import { INPUT_BUTTON, type InputCommand } from '@fch/protocol';
 import { wrapAngle } from '@fch/shared';
+import { rebasePush } from '@fch/sim';
 import { applyMouseDelta, AIM_SENSITIVITY_SCALE, type LookAngles, type LookSettings } from './look';
 import { touchMeleeAssist } from './touch/assist-source';
 import { attachTouchSink, type TouchAction, type TouchSink } from './touch/touch-bridge';
@@ -78,6 +79,11 @@ export interface PlayerInputOptions {
    * nearest hostile in reach from the game state (`touchMeleeAssist`).
    */
   meleeAssist?: (lookYaw: number) => number;
+  /**
+   * Whether an attack is asked for or still winding up: the sim turns the body to the aim until the
+   * strike lands, so the aim-assist yaw is held until then (#310). Defaults to never.
+   */
+  swingAhead?: () => boolean;
   /** Touch look sensitivity multiplier (defaults to the touch settings store). */
   touchLookSensitivity?: () => number;
 }
@@ -102,6 +108,9 @@ export class PlayerInput implements TouchSink {
   private touchSprint = false;
   /** The aim-assist yaw for a touch attack waiting to be sampled (NaN: none). */
   private assistYaw = Number.NaN;
+  /** The camera already followed it. */
+  private assisted = false;
+  private readonly swingAhead: () => boolean;
   private readonly detachTouch: () => void;
   private readonly meleeAssist: (lookYaw: number) => number;
   private readonly touchLookSensitivity: () => number;
@@ -138,6 +147,7 @@ export class PlayerInput implements TouchSink {
   ) {
     this.target = target;
     this.meleeAssist = options.meleeAssist ?? touchMeleeAssist;
+    this.swingAhead = options.swingAhead ?? (() => false);
     this.touchLookSensitivity =
       options.touchLookSensitivity ?? (() => touchSettingsStore.getState().lookSensitivity);
     // Touch controls (#219) write here while this input is the game's.
@@ -232,6 +242,7 @@ export class PlayerInput implements TouchSink {
   touchAction(action: TouchAction, down: boolean): void {
     if (down && (action === 'attackLight' || action === 'attackHeavy') && !this.held.has(action)) {
       this.assistYaw = this.meleeAssist(this.state.look.yaw);
+      this.assisted = false;
     }
     this.setHeld(action, down);
   }
@@ -308,8 +319,10 @@ export class PlayerInput implements TouchSink {
 
   /** Build the next input command for `tick`. */
   sample(tick: number): InputCommand {
-    const x = this.moveAxis('right', 'left', this.touchX);
-    const y = this.moveAxis('forward', 'back', this.touchY);
+    // A press put off to the next command, or a swing still to land, keeps its target.
+    if (this.pressed.size === 0 && !this.swingAhead()) this.assistYaw = Number.NaN;
+    let x = this.moveAxis('right', 'left', this.touchX);
+    let y = this.moveAxis('forward', 'back', this.touchY);
     let buttons = 0;
     for (const action of this.held) buttons |= ACTION_BUTTONS[action] ?? 0;
     // Let go and pressed again since the last command: the sim starts an attack on a press it can
@@ -329,18 +342,20 @@ export class PlayerInput implements TouchSink {
     if (this.state.aiming) buttons |= INPUT_BUTTON.AIM;
     if (this.touchSprint) buttons |= INPUT_BUTTON.SPRINT;
     let yaw = this.state.look.yaw;
-    if (
-      buttons & (INPUT_BUTTON.ATTACK_LIGHT | INPUT_BUTTON.ATTACK_HEAVY) &&
-      Number.isFinite(this.assistYaw)
-    ) {
-      // Touch melee aim assist (#219): the swing faces the target (the sim locks an attack's
-      // yaw when it starts); the camera turns part of the way.
+    if (Number.isFinite(this.assistYaw)) {
+      // Touch melee aim assist (#219): the swing faces the target until it strikes (the sim turns
+      // the body to the aim all through the wind-up); the camera turns part of the way.
       yaw = this.assistYaw;
       const look = this.state.look;
-      look.yaw = wrapAngle(look.yaw + wrapAngle(yaw - look.yaw) * ASSIST_CAMERA_FOLLOW);
+      if (!this.assisted) {
+        look.yaw = wrapAngle(look.yaw + wrapAngle(yaw - look.yaw) * ASSIST_CAMERA_FOLLOW);
+      }
+      this.assisted = true;
+      // The stick was pushed on the screen: it still means the same way in the world.
+      const push = rebasePush({ moveX: x, moveY: y }, look.yaw, yaw);
+      x = push.moveX;
+      y = push.moveY;
     }
-    // A press put off to the next command keeps its target.
-    if (this.pressed.size === 0) this.assistYaw = Number.NaN;
     return {
       seq: ++this.seq,
       tick,

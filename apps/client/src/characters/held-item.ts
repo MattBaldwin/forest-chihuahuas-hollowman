@@ -6,6 +6,7 @@
 import { ItemType, type ContentRegistry } from '@fch/content';
 import {
   Box3,
+  FrontSide,
   Group,
   type Material,
   Mesh,
@@ -130,7 +131,13 @@ export class HeldItem {
     model.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       // Its own materials: a body that fades takes only its own weapon with it.
-      const own = (m: Material) => m.clone();
+      const own = (m: Material) => {
+        const mine = m.clone();
+        // Solid things: their insides never show, and drawn from both sides they would need shader
+        // programs of their own (two more when they fade).
+        mine.side = FrontSide;
+        return mine;
+      };
       o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material as Material);
       o.castShadow = true;
       o.receiveShadow = true;
