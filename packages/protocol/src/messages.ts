@@ -200,6 +200,10 @@ export interface RosterMessage {
   removed: EntityId[];
 }
 
+/** Why a blow that landed did nothing (`ENTITY_DAMAGED.immune`, #44). */
+export const DAMAGE_IMMUNITIES = ['UNLIT'] as const;
+export type DamageImmunity = (typeof DAMAGE_IMMUNITIES)[number];
+
 /**
  * Domain events emitted by the sim (for effects, audio, UI). Extend by adding entries
  * to `SimEventPayloads`; the key is the event `type`.
@@ -231,6 +235,12 @@ export interface SimEventPayloads {
     blocked?: boolean;
     /** The defender's health after the hit. */
     health?: number;
+    /**
+     * The blow landed but could do nothing, and why (#44): `UNLIT`, a creature that can be hurt
+     * only in light (`VULNERABLE_ONLY_IN`) was struck in the dark. The client shows the player
+     * why their hit did nothing.
+     */
+    immune?: DamageImmunity;
   };
   /**
    * A melee attack began (for animation and sound). Durations are in ms, after the attacker's
@@ -242,6 +252,15 @@ export interface SimEventPayloads {
     windupMs: number;
     activeMs: number;
     recoveryMs: number;
+    /** Which move (`<moveset id>:<kind>`), so the client picks the motion for it (#44, #310). */
+    move?: string;
+    /** The attacker's facing as the attack starts, radians (sim convention: 0 faces -Z). */
+    yaw?: number;
+    /**
+     * How fast the attacker may still turn during the wind-up, radians per second; it turns no
+     * more from the strike until the attack ends. Absent: no limit (players aim as they like).
+     */
+    turnRate?: number;
   };
   /** `entityId` parried `sourceId`'s attack: no damage, and the attacker is staggered. */
   ATTACK_PARRIED: { entityId: EntityId; sourceId: EntityId };
