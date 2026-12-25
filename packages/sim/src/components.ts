@@ -121,6 +121,11 @@ const equipment = () => ({
 const health = () => ({
   current: [] as number[],
   max: [] as number[],
+  /**
+   * Health a blow never takes it below (#64: a wild chihuahua flinches and yields, never falls).
+   * Absent or 0: blows can defeat it.
+   */
+  floor: [] as (number | undefined)[],
 });
 
 /**

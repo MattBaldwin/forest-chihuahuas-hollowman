@@ -45,6 +45,8 @@ export type ContentWarningView = 'NONE' | 'GATE' | 'DECLINED' | 'REVIEW';
 export interface AppState {
   scene: SceneId;
   contentWarning: ContentWarningView;
+  /** The privacy notice (#244) is open, over whatever screen opened it. */
+  privacyNotice: boolean;
   pointer: PointerOwner;
   /** True while a scene transition is loading. */
   loading: boolean;
@@ -75,6 +77,8 @@ export interface AppActions {
   answerContentWarning(adult: boolean | null): void;
   /** Show the content warning again (from settings), or close it once confirmed. */
   reviewContentWarning(open: boolean): void;
+  /** Open or close the privacy notice (#244): from the menu's settings or the lobby. */
+  showPrivacyNotice(open: boolean): void;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -96,6 +100,7 @@ export function createAppStore(initial: Partial<AppState> = {}) {
   return createStore<AppState & AppActions>()((set) => ({
     scene: 'MENU',
     contentWarning: 'NONE',
+    privacyNotice: false,
     pointer: 'UI',
     loading: false,
     joinCode: null,
@@ -122,5 +127,6 @@ export function createAppStore(initial: Partial<AppState> = {}) {
           ? { contentWarning: open ? 'REVIEW' : 'NONE' }
           : {},
       ),
+    showPrivacyNotice: (open) => set({ privacyNotice: open }),
   }));
 }

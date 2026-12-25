@@ -8,7 +8,7 @@ import type { LightLineCheck } from '../light/lights';
 import type { PhysicsWorld } from '../physics/physics-world';
 import type { StaticPrimitive } from '../physics/static-world';
 import type { SimWorld } from '../systems/types';
-import { goTo, withinLeash, type AiStateName, type AiView, type Brain } from './brain';
+import { goTo, provoked, withinLeash, type AiStateName, type AiView, type Brain } from './brain';
 import type { AiConfig } from './config';
 import { NavGrid, type GroundQueries } from './nav/grid';
 import { FootprintIndex } from './nav/obstacles';
@@ -81,6 +81,13 @@ export interface AiCounters {
 export interface AiRuntime {
   /** Start thinking for an enemy the sim has just spawned. */
   adopt(eid: number, def: EnemyDef, home: PathPoint): void;
+  /**
+   * A `GUARDED` enemy now fights `by` (#64: it ignored a warning, or a hit; a hit also provokes by
+   * itself). Others, and foes of its own side, are left alone.
+   */
+  provoke(eid: number, by: number): void;
+  /** Whether a `GUARDED` enemy is fighting whoever provoked it now. */
+  provoked(eid: number): boolean;
   /** Stop thinking for it (despawned). */
   forget(eid: number): void;
   /** Whether `eid` is an AI enemy. */
@@ -93,7 +100,10 @@ export interface AiRuntime {
   enemies(): number[];
   /** A noise enemies can hear (#44): lures (#41) and anything else that makes one. */
   emitNoise(x: number, y: number, z: number, radius: number, source: number | null): void;
-  /** Run `spawner` at the start of every `think` (the zone and phase spawner, #44). */
+  /**
+   * Run `spawner` at the start of every `think` (the zone and phase spawner, #44; chihuahua
+   * encounters, #64). Each one given runs, in the order given.
+   */
   useSpawner(spawner: (tick: number) => void): void;
   /** Whether a player looks at the point (the stalker rule's test; the spawner uses it too). */
   watched(at: { x: number; y: number; z: number }): boolean;
@@ -162,7 +172,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   const counters: AiCounters = { perceptions: 0, rays: 0, pathSearches: 0, pathNodes: 0 };
   const ticksIn = (seconds: number) => Math.round(seconds / deps.dt);
   let tickNow = 0;
-  let spawner: ((tick: number) => void) | null = null;
+  const spawners: ((tick: number) => void)[] = [];
 
   // Combat is loud: a swing carries, a landed blow carries further.
   const at = (eid: number) =>
@@ -180,7 +190,21 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   deps.events.on('ENTITY_DAMAGED', (e) => {
     const p = at(e.entityId);
     if (p) noises.emit({ ...p, radius: config.noise.hit, source: e.sourceId, tick: e.tick });
+    // A blow provokes a `GUARDED` one at once (#64): no warning for a hit.
+    const b = brains.get(e.entityId);
+    if (b && e.sourceId !== null && b.def.ai.temperament === 'GUARDED') {
+      provoke(b, e.sourceId, e.tick);
+    }
   });
+
+  /** A `GUARDED` one now fights `by` for its `provokedSeconds` (#64). */
+  function provoke(b: Brain, by: number, tick: number): void {
+    if (by === b.eid || !hostile(c, b.eid, by)) return;
+    const fresh = b.provokedBy !== by || tick >= b.provokedUntil;
+    b.provokedBy = by;
+    b.provokedUntil = tick + ticksIn(b.def.ai.provokedSeconds);
+    if (fresh) deps.events.emit({ type: 'CREATURE_PROVOKED', tick, entityId: b.eid, targetId: by });
+  }
 
   const clear: Senses['clear'] = (ax, ay, az, bx, by, bz) => {
     counters.rays++;
@@ -291,7 +315,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
   /** Hostile, targetable fighters, gathered once a tick for every enemy's perception. */
   function candidatesFor(b: Brain, all: readonly Candidate[]): Candidate[] {
-    return all.filter((t) => t.eid !== b.eid && hostile(c, b.eid, t.eid));
+    return all.filter(
+      (t) =>
+        t.eid !== b.eid &&
+        hostile(c, b.eid, t.eid) &&
+        brains.get(t.eid)?.def.ai.ignoredByEnemies !== true,
+    );
   }
 
   function gatherFighters(): Candidate[] {
@@ -375,7 +404,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     counters.pathSearches = 0;
     counters.pathNodes = 0;
     noises.expire(tick);
-    spawner?.(tick);
+    for (const spawner of spawners) spawner(tick);
     if (brains.size === 0) return;
     sprintNoises(tick);
     const fighters = gatherFighters();
@@ -422,6 +451,18 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         b.watched = deps.statuses.any(b.eid, b.def.ai.heldBy);
       }
       let next = answerLight(b, p);
+      // A `GUARDED` one fights only while provoked (#64): when that ends, it goes home.
+      if (
+        !next &&
+        b.def.ai.temperament === 'GUARDED' &&
+        (b.state === 'CHASE' || b.state === 'ATTACK') &&
+        !provoked(b, view)
+      ) {
+        b.target = null;
+        b.provokedBy = null;
+        b.returning = true;
+        next = 'PATROL';
+      }
       if (
         !next &&
         b.def.ai.fleeBelowHealth > 0 &&
@@ -698,6 +739,14 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   }
 
   return {
+    provoked(eid) {
+      const b = brains.get(eid);
+      return b !== undefined && provoked(b, view);
+    },
+    provoke(eid, by) {
+      const b = brains.get(eid);
+      if (b && b.def.ai.temperament === 'GUARDED') provoke(b, by, tickNow);
+    },
     adopt(eid, def, home) {
       const p = at(eid) ?? { x: home.x, y: 0, z: home.z };
       const b: Brain = {
@@ -735,6 +784,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         lit: 0,
         watched: false,
         fleeFrom: null,
+        provokedBy: null,
+        provokedUntil: -1,
       };
       brains.set(eid, b);
       // A stalker needs to know who looks at it (#45).
@@ -767,7 +818,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       noises.emit({ x, y, z, radius, source, tick: tickNow });
     },
     useSpawner(fn) {
-      spawner = fn;
+      spawners.push(fn);
     },
     watched: (p) => deps.observation.pointObserved(p, config.playerViewRange),
     think,

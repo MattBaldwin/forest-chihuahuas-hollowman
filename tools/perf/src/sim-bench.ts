@@ -37,6 +37,11 @@ export async function runSimBench(
      * nearest the camp. Warm-up then runs past the preset's quiet start, so they are out.
      */
     creatures?: boolean;
+    /**
+     * Switch wild chihuahua encounters on (#64), as test builds do: in a game started under way,
+     * every player meets one at once.
+     */
+    chihuahuas?: boolean;
   } = {},
 ): Promise<SimBenchResult> {
   const content = loadGameContent();
@@ -57,6 +62,7 @@ export async function runSimBench(
     content,
     profiler,
     ...(opts.creatures ? { enemySpawns: true, start: { phase: 'NIGHT' as const } } : {}),
+    ...(opts.chihuahuas ? { chihuahuaEncounters: true } : {}),
   });
   const players = MAX_PLAYERS;
   for (let p = 0; p < players; p++) sim.addPlayer(`p${p}`, { displayName: `P${p}` });
@@ -73,11 +79,15 @@ export async function runSimBench(
   // Measure each tick (raw values too, for the percentiles).
   run(ticks);
   const s = profiler.summary();
-  const enemies = sim.aiCost().enemies;
+  // The AI drives wild chihuahuas too: count them apart.
+  const chihuahuas = Object.keys(sim.snapshot().entities).filter(
+    (eid) => sim.wildChihuahua(Number(eid)) !== undefined,
+  ).length;
+  const enemies = sim.aiCost().enemies - chihuahuas;
   sim.dispose();
   return {
     players,
-    chihuahuas: 0,
+    chihuahuas,
     enemies,
     warmupTicks,
     ticks: s.ticks,

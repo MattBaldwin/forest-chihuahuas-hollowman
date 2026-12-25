@@ -1,6 +1,8 @@
 import { GAME_MODES, PHASES, SESSION_LENGTHS } from '@fch/protocol';
 import { z } from 'zod';
 import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
+import { RARITIES } from '../schema/primitives';
+import { ref } from '../schema/refs';
 
 /** Longest phase a preset may set, in seconds (a sanity bound for typos, not a design limit). */
 export const MAX_PHASE_SECONDS = 60 * 60;
@@ -21,6 +23,7 @@ type SessionPresetFields = {
   mode: (typeof GAME_MODES)[number];
   sessionLength?: (typeof SESSION_LENGTHS)[number] | undefined;
   containers?: boolean | undefined;
+  crafting?: boolean | undefined;
 };
 
 /**
@@ -58,6 +61,9 @@ export function checkSessionPresets(defs: readonly SessionPresetFields[]): RuleV
   if (new Set(multi.map((d) => d.containers ?? false)).size > 1) {
     out.push({ message: 'MULTIPLAYER presets must agree on `containers`' });
   }
+  if (new Set(multi.map((d) => d.crafting ?? false)).size > 1) {
+    out.push({ message: 'MULTIPLAYER presets must agree on `crafting`' });
+  }
   const single = defs.filter((d) => d.mode === 'SINGLE_PLAYER').length;
   if (single !== 1) out.push({ message: `Need exactly one SINGLE_PLAYER preset, found ${single}` });
   return out;
@@ -82,6 +88,60 @@ export const EnemySpawns = z.object({
 export type EnemySpawns = z.infer<typeof EnemySpawns>;
 
 /**
+ * Wild chihuahua encounters (#64). Every number is agent's choice for the balance pass.
+ *
+ * The first one is guaranteed (owner's playable test, #308: "earn a first chihuahua" within a
+ * 15-minute game from scratch). In a new game it turns up within `first.withinSeconds`, in a zone of
+ * ring `first.maxRing` or nearer, of `first.rarity`, and only a type with an ask the player can meet
+ * there: a trial (any one works solo), or an offering made only of `first.offerableItems` (things a
+ * new player can gather that near camp). After that, each player meets one now and then.
+ */
+export const ChihuahuaEncounters = z.object({
+  /**
+   * Off by default, and in every shipped preset, until chihuahuas have their models and screens
+   * (supervisor decision, 2026-12-25). Test builds turn it on for one game (Test starts →
+   * Chihuahuas, or `?chihuahuas=on`).
+   */
+  enabled: z.boolean().default(false),
+  first: z
+    .object({
+      withinSeconds: z.number().positive().max(3600).default(150),
+      /** Nothing until this long into a new game, seconds: the player has a moment first. */
+      afterSeconds: z.number().min(0).max(3600).default(30),
+      maxRing: z.number().int().min(1).max(5).default(2),
+      rarity: z.enum(RARITIES).default('NORMAL'),
+      offerableItems: z.array(ref('item')).prefault(['item.wood', 'item.fiber', 'item.stone']),
+    })
+    .prefault({}),
+  /** After one leaves a player, the next is this long coming, seconds (uniform in the range). */
+  cooldownSeconds: z
+    .object({ min: z.number().min(0).max(7200), max: z.number().min(0).max(7200) })
+    .default({ min: 240, max: 360 }),
+  /** How far from the player it appears, metres: out of sight, near enough to hear. */
+  spawnMin: z.number().positive().max(200).default(25),
+  spawnMax: z.number().positive().max(200).default(45),
+  /** Gone once no player is this near, metres. */
+  despawnRadius: z.number().positive().max(500).default(90),
+  /** The body it fights and moves with; its type's `baseStats` replace the numbers. */
+  body: ref('enemy').prefault('enemy.wild-chihuahua'),
+  /**
+   * Sprint this close and it growls (`CREATURE_WARNED`), metres. Still this close once the warning
+   * runs out and it bites; back off and it calms. A blow provokes it at once.
+   */
+  warnRadius: z.number().positive().max(20).default(3.5),
+  warnSeconds: z.number().positive().max(10).default(1.5),
+  /** It barks now and then while a player is within `barkRadius`, metres, so they can find it. */
+  barkRadius: z.number().positive().max(100).default(35),
+  barkEverySeconds: z.number().positive().max(120).default(8),
+  /**
+   * Its health never drops below this share of its maximum: there it yields and runs, and leaves
+   * that player's game for the rest of the day.
+   */
+  yieldShare: z.number().min(0.01).max(1).default(0.25),
+});
+export type ChihuahuaEncounters = z.infer<typeof ChihuahuaEncounters>;
+
+/**
  * The pace of a game: how long each phase of the `DAY → DUSK → NIGHT → DAWN` loop lasts and how
  * many days the session plans for (bible → Game structure). The sim's phase clock reads it; the
  * numbers are tunable for the balance pass without touching code.
@@ -102,8 +162,15 @@ const SessionPresetType = defineContentType(
      * turn them on (`SimOptions.containersOn`).
      */
     containers: z.boolean().default(false),
+    /**
+     * Crafting (#307). Off in every preset until the crafted items' models pass review: no recipe
+     * is known or can be made. Test-kit, dev and test builds turn it on (`SimOptions.craftingOn`).
+     */
+    crafting: z.boolean().default(false),
     /** Creature spawning around the players (#46). */
     enemySpawns: EnemySpawns.prefault({}),
+    /** Wild chihuahua encounters (#64). */
+    chihuahuaEncounters: ChihuahuaEncounters.prefault({}),
   }),
   { check: checkSessionPresets },
 );
