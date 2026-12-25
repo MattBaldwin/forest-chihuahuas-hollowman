@@ -17,7 +17,12 @@ import {
   skipNaming,
 } from '../src/state/chihuahua-store';
 import { bindIntentSink, publishGameState, resetGameState } from '../src/state/game-store';
-import { ChihuahuaHudView, cueAngle, nearestWild } from '../src/ui/screens/chihuahuas/ChihuahuaHud';
+import {
+  ChihuahuaHudView,
+  PartyChips,
+  cueAngle,
+  nearestWild,
+} from '../src/ui/screens/chihuahuas/ChihuahuaHud';
 import { gameStore } from '../src/state/game-store';
 
 /** The HUD as it would draw now. */
@@ -144,7 +149,9 @@ describe('the chihuahua HUD (#64)', () => {
     receiveChihuahuaEvents([
       ev({ type: 'PARTY_CHANGED', reason: 'SYNC', party: party('<img src=x onerror=alert(1)>') }),
     ]);
-    const html = renderToStaticMarkup(<ChihuahuaHud />);
+    const html = renderToStaticMarkup(
+      <PartyChips members={chihuahuaStore.getState().party!.members} />,
+    );
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
     expect(html).not.toContain('<img');
   });
@@ -162,7 +169,6 @@ describe('the chihuahua HUD (#64)', () => {
     });
     let html = renderToStaticMarkup(<ChihuahuaHud />);
     expect(html).not.toContain('name-prompt');
-    expect(html).toContain('>Standard<');
     // A foe near: no prompt either.
     publishGameState({
       entities: { [ME]: player(), 30: { kind: 'ENEMY', transform: at(0, -8) } },
@@ -212,7 +218,7 @@ describe('the chihuahua HUD (#64)', () => {
     expect(html).toContain('width:50%');
     // A pointer to it, with the distance, while the trial runs.
     expect(html).toContain('data-testid="trial-pointer"');
-    expect(html).toContain('▲ 2 m');
+    expect(html).toContain('↑</span>2 m');
     receiveChihuahuaEvents([ev({ type: 'TRIAL_ENDED', ...trial, outcome: 'FAILED' })]);
     expect(chihuahuaStore.getState().trial).toBeNull();
     expect(chihuahuaStore.getState().notice?.tone).toBe('REFUSED');

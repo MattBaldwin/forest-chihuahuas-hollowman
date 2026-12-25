@@ -122,7 +122,7 @@ test('FOLLOW at night on an upright phone: a player who keeps up keeps it', asyn
       walking = false;
     }
     // The pointer to it is always on the screen.
-    const pointer = await page.getByTestId('trial-pointer').boundingBox();
+    const pointer = await page.getByTestId('trial-pointer-label').boundingBox();
     expect(pointer, 'trial pointer').not.toBeNull();
     expect(pointer!.x).toBeGreaterThanOrEqual(0);
     expect(pointer!.y).toBeGreaterThanOrEqual(0);

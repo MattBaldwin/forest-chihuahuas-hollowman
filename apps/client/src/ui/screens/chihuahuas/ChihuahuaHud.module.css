@@ -111,17 +111,15 @@
   color: rgb(255 196 170);
 }
 
-/* The party, top centre: names as plain text chips. */
+/* The party, in the HUD's top-right column under the menu buttons: names as plain text chips. */
 .party {
-  position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + var(--space-2));
-  left: 50%;
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
+  justify-content: flex-end;
   gap: var(--space-1);
-  max-width: 46vw;
-  transform: translateX(-50%);
+  max-width: min(60vw, 360px);
+  margin-top: var(--space-2);
+  margin-left: auto;
   pointer-events: none;
 }
 
@@ -146,13 +144,22 @@
   border-color: rgb(255 196 92 / 55%);
 }
 
-/* Naming: small, top centre under the party, never covering the middle of the screen. */
+/*
+ * Naming: small, never over the middle of the screen or the HUD's corners. Sideways, top centre
+ * between the game code and the clock; upright, under the top-right column (clock, menu, party).
+ */
 .naming {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 44px);
+  top: max(var(--space-5), env(safe-area-inset-top));
   left: 50%;
   width: min(80vw, 320px);
   transform: translateX(-50%);
+}
+
+@media (orientation: portrait) {
+  .naming {
+    top: calc(max(var(--space-5), env(safe-area-inset-top)) + 196px);
+  }
 }
 
 .namingLabel {
@@ -196,7 +203,8 @@
 
 .cueText {
   position: absolute;
-  top: -128px;
+  /* A tight ring round the crosshair: inside the gap under the panels above it. */
+  top: -44px;
   left: 0;
   padding: 2px 8px;
   font-family: var(--font-ui);
@@ -206,6 +214,7 @@
   color: rgb(255 214 128);
   background: rgb(9 12 16 / 70%);
   border: 1px solid rgb(255 196 92 / 55%);
+  white-space: nowrap;
   border-radius: 999px;
   transform: translate(-50%, -50%) rotate(calc(-1 * var(--cue-angle, 0rad)));
 }
@@ -216,9 +225,15 @@
 }
 
 .cue[data-kind='TRIAL'] .cueText {
-  top: -156px;
   color: rgb(214 236 255);
   border-color: rgb(160 200 240 / 60%);
+}
+
+.arrow {
+  display: inline-block;
+  margin-right: 4px;
+  font-weight: 900;
+  transform: rotate(var(--cue-angle, 0rad));
 }
 
 .cue[data-kind='GROWL'] .cueText {
@@ -234,5 +249,28 @@
 
   100% {
     opacity: 0;
+  }
+}
+
+/*
+ * A phone held sideways has little height above the crosshair: the methods sit side by side
+ * under their title, in a wider panel, so it stays on screen.
+ */
+@media (orientation: landscape) and (max-height: 500px) {
+  .anchor {
+    /* Clear of the clock and the pack and menu buttons at the top right. */
+    width: min(60vw, 520px);
+  }
+
+  .methods {
+    flex-flow: row wrap;
+  }
+
+  .methods > .title {
+    flex-basis: 100%;
+  }
+
+  .methods > .method {
+    flex: 1 1 0;
   }
 }

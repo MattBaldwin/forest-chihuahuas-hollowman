@@ -85,7 +85,6 @@ export function ChihuahuaHudView({
   const calm = !trial && !!self && isCalm(self, entities);
   return (
     <>
-      {members.length > 0 && <PartyChips members={members} />}
       {cue && cueShown && self?.transform && <CueBadge cue={cue} self={self} />}
       {trial && self?.transform && entities[trial.dog]?.transform && (
         <TrialPointer self={self} dog={entities[trial.dog]!} />
@@ -265,8 +264,14 @@ function Notice({ notice }: { notice: ChihuahuaNotice }) {
   );
 }
 
-/** The party, top centre; an unnamed member's chip brings its naming prompt back. */
-function PartyChips({ members }: { members: readonly PartyRecord[] }) {
+/** The local player's party, for the HUD's top-right column (under the menu buttons). */
+export function PartyList() {
+  const party = useChihuahuaState((s) => s.party);
+  return party && party.members.length > 0 ? <PartyChips members={party.members} /> : null;
+}
+
+/** The party as chips; an unnamed member's chip brings its naming prompt back. */
+export function PartyChips({ members }: { members: readonly PartyRecord[] }) {
   return (
     <div className={styles.party} data-testid="party-list" aria-label="Party">
       {members.map((m) => (
@@ -365,7 +370,10 @@ function TrialPointer({ self, dog }: { self: EntityState; dog: EntityState }) {
       style={{ ['--cue-angle' as string]: `${angle}rad` }}
       aria-hidden="true"
     >
-      <span className={styles.cueText}>▲ {Math.round(Math.hypot(d.x - t.x, d.z - t.z))} m</span>
+      <span className={styles.cueText} data-testid="trial-pointer-label">
+        <span className={styles.arrow}>↑</span>
+        {Math.round(Math.hypot(d.x - t.x, d.z - t.z))} m
+      </span>
     </div>
   );
 }
