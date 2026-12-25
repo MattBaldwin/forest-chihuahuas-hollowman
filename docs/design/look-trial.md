@@ -117,15 +117,28 @@ npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
 
 Medium, at the start of the game, with the full light pool a phone uses (`&stats=1`):
 
-|                             | Stage 1                      | Now                       | Budget |
-| --------------------------- | ---------------------------- | ------------------------- | ------ |
-| Triangles, portrait         | 6.18 M (one shadow light)    | 617 k                     | 800 k  |
-| Triangles, landscape        | 6.18 M (one shadow light)    | 790 k                     | 800 k  |
-| Draws, portrait / landscape | 115 / 118 (one shadow light) | 211 / 222                 | 600    |
-| Shader programs             | not measured                 | 40 (before the traces)    | 60     |
-| GPU memory                  | not measured                 | 86 MB (before the traces) | 256 MB |
+|                                       | Stage 1                      | Now       | Budget |
+| ------------------------------------- | ---------------------------- | --------- | ------ |
+| Triangles, portrait                   | 6.18 M (one shadow light)    | 601 k     | 800 k  |
+| Triangles, landscape                  | 6.18 M (one shadow light)    | 777 k     | 800 k  |
+| Draws, portrait / landscape           | 115 / 118 (one shadow light) | 211 / 222 | 600    |
+| Shader programs, portrait / landscape | not measured                 | 44 / 46   | 60     |
+| GPU memory                            | not measured                 | 155 MB    | 256 MB |
 
-Programs and memory come from the overlay in one portrait day frame shortly before the last fixes. Low drew 416 k triangles in 98 draws, without shadows (landscape day). Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.**
+On Low, without shadows: 285 k triangles in portrait and **409 k in landscape, over the 300 k budget**; 89 and 98 draws; 33 and 35 programs (cap 40); 53 MB of 128 MB. All of these are read from the overlay by day, in software Chromium at a pixel ratio of 1.5.
+
+The figures' share, from their files (not measured in game):
+
+|                   | Full   | Past 7 m | Shadow | Art direction |
+| ----------------- | ------ | -------- | ------ | ------------- |
+| Player            | 26,355 | 11,461   | 3,026  | over          |
+| Guardian          | 7,030  | 3,797    | 1,302  | over          |
+| Standing Hollowed | 7,991  | 2,865    | 1,205  | within 8 k    |
+| Seated Hollowed   | 7,992  | 2,869    | 1,583  | within 8 k    |
+
+Their textures take about 14 MB with mipmaps, calculated at one byte a texel for BC7 or ASTC 4x4.
+
+Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.**
 
 How it got there, all in `scatter.ts` and `plants.ts`:
 
