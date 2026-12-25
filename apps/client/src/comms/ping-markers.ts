@@ -13,7 +13,7 @@ import { Vector3, type Camera } from 'three';
 import { livePings, type PingEntry } from './comms-store';
 import { groundDistance, type Vec3 } from './ping-aim';
 import { pingTypeById } from './ping-bridge';
-import { glyphSvg } from './ping-glyphs';
+import { glyphSvg, type StatusIcon } from './ping-glyphs';
 import styles from './ping-markers.module.css';
 
 /** Elements made up front (each player has at most a few live pings). */
@@ -46,7 +46,7 @@ interface Marker {
  * its label (refreshed when it changes, for a countdown), colour, and the line under it.
  */
 export interface MarkerLook {
-  icon: PingIcon;
+  icon: PingIcon | StatusIcon;
   name: string;
   color: string;
   who?: string;

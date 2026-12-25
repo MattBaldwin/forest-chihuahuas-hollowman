@@ -1,4 +1,4 @@
-# ADR 0066: Downed is the combat DEFEATED action plus a bleed-out; death leaves one pack entity
+# ADR 0067: Downed is the combat DEFEATED action plus a bleed-out; death leaves one pack entity
 
 - Status: accepted
 - Date: 2026-12-25

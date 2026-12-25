@@ -35,6 +35,8 @@ export interface DownedDeps {
   readonly clock: PhaseClock;
   readonly inventory: InventoryActions;
   readonly equipment: EquipmentActions;
+  /** Give a player what every player starts out with (a respawn gets what a new game gets). */
+  readonly startOut: (eid: number) => void;
   /** Seconds a pack takes to pick up. */
   readonly packSeconds: number;
   /** Every player in the sim, entity ids. */
@@ -213,6 +215,7 @@ export function createDownedRules(deps: DownedDeps): DownedRules {
     Stamina.exhausted[eid] = false;
     Combat.state[eid] = idleCombat();
     Combat.struck[eid] = [];
+    deps.startOut(eid);
     const kit = rules.respawnKit.map((k) => ({ itemId: k.item as string, count: k.count }));
     if (kit.length > 0) inventory.grant(eid, kit);
     events.emit({

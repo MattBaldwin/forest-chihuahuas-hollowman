@@ -17,5 +17,7 @@ export default DeathRulesType.define({
   respawnHealthShare: 1,
   loss: 'DROPPED',
   shareAtDawn: true,
+  // A new game starts with no items, only the flashlight; a respawn gets the same: the sim gives
+  // back a full flashlight through the code that starts every player (#42).
   respawnKit: [],
 });

@@ -223,7 +223,7 @@ everyone wakes at camp. Single player wakes at camp after a short countdown. Not
 save. Teammates see a marker over anyone who is down, with their name and the seconds left.
 
 The rules and the numbers are content (`death-rules`). See
-[ADR 0066](docs/adr/0066-downed-death-and-the-pack-left-behind.md). `?spar=1` holds the downed
+[ADR 0067](docs/adr/0067-downed-death-and-the-pack-left-behind.md). `?spar=1` holds the downed
 for review (ten minutes). `?spar=down` downs you under the real rules, and
 `pnpm --filter @fch/client exec tsx scripts/downed-shots.ts <out>` captures the downed screen,
 waking at camp and a teammate's view on a phone.

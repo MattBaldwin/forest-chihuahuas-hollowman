@@ -39,6 +39,8 @@ export function useTouchContext(): TouchContext {
   const armed = useGameState(selectArmed);
   const threat = useGameState(selectThreat);
   const down = useGameState(selectDowned);
-  if (down) return { interact: false, armed: false, threat: false };
+  // Down, they can only crawl: no fight, jump or crouch buttons. Light stays (it still works, and
+  // a lit-up teammate is easier to find).
+  if (down) return { interact: false, armed: false, threat: false, down: true };
   return { interact: prompt || channel, armed, threat };
 }

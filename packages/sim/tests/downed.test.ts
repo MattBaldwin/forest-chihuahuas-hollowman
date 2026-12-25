@@ -253,6 +253,19 @@ describe('bleeding out (#42)', () => {
     ]);
   });
 
+  it('wakes at camp with what a new game starts with: a full flashlight', () => {
+    const p = party(['a', 'b']);
+    const fresh = p.sim.getLight(p.eid.a!)!;
+    expect(p.sim.handleIntent('a', { type: 'TOGGLE_FLASHLIGHT', on: true })).toEqual({ ok: true });
+    p.run(ticks(20));
+    expect(p.sim.getLight(p.eid.a!)!.charge).toBeLessThan(fresh.charge);
+    p.knockDown('a');
+    p.run(ticks(RULES.bleedOutSeconds) + 1);
+    expect(ofType(p.events, 'PLAYER_RESPAWNED')).toHaveLength(1);
+    // The same light a new player gets: full charge, switched as content says.
+    expect(p.sim.getLight(p.eid.a!)).toEqual(fresh);
+  });
+
   it('leaves no pack with nothing in it, nor under the LOST rule', () => {
     const empty = party(['a', 'b']);
     empty.knockDown('a');

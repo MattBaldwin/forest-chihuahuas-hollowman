@@ -605,6 +605,14 @@ export function createSim(options: SimOptions): Sim {
     groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
   });
   interactions.register(stash.provider);
+  /**
+   * What every player starts out with, joining or respawned at camp (#42): today, the player's
+   * light (the flashlight) at full charge, switched as content says. One place, so a respawn
+   * can never give back less than a new game.
+   */
+  const startOut = (eid: number): void => {
+    if (lights.has(lightConfig.playerLight)) light.attach(eid, lightConfig.playerLight);
+  };
   const deathRules = options.deathRules ?? content.all(DeathRulesType)[0];
   if (!deathRules) throw new Error('createSim: the content has no death-rules');
   const downed = createDownedRules({
@@ -619,6 +627,7 @@ export function createSim(options: SimOptions): Sim {
     inventory,
     equipment,
     packSeconds: config.interaction.pickupSeconds,
+    startOut,
     players: () => players.values(),
     respawnPoint: (eid) => {
       // The camp ring players first spawn on, at their place in join order.
@@ -851,7 +860,7 @@ export function createSim(options: SimOptions): Sim {
       Inventory.state[eid] = createInventory(config.inventory.playerSlots);
       progression.init(eid);
       equipment.init(eid);
-      if (lights.has(lightConfig.playerLight)) light.attach(eid, lightConfig.playerLight);
+      startOut(eid);
       initFighter(eid, PLAYER_FACTION, config.combat.playerHealthMax);
       Transform.yaw[eid] = 0;
       setVec3(Velocity, eid, 0, 0, 0);

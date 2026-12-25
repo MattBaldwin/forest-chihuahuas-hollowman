@@ -104,6 +104,8 @@ describe('markers and prompts (#42)', () => {
     // Not the local player (they have the screen), and not someone else's unshared pack.
     expect(markers.map((m) => m.look?.name)).toEqual(['Down · 15 s', 'Your pack']);
     expect(markers[0]!.look?.who).toBe('Mate');
+    // The pack: a backpack glyph, and no line under "Your pack, 24 m".
+    expect(markers[1]!.look).toMatchObject({ icon: 'PACK', who: '' });
     publishEvents([
       packEvent(
         pack({ packId: 41, ownerId: 'other', ownerName: 'Other', shared: true }),

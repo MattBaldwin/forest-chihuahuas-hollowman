@@ -34,7 +34,9 @@
   top: calc(max(var(--space-4), env(safe-area-inset-top)) + 104px);
   left: 50%;
   transform: translateX(-50%);
-  width: min(360px, calc(100vw - 2 * var(--space-4)));
+  /* Border-box, so the padding stays inside: a 12 px margin each side on a 390 px phone. */
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   padding: var(--space-3) var(--space-4);
   border-radius: 10px;
   background: rgb(17 23 29 / 88%);

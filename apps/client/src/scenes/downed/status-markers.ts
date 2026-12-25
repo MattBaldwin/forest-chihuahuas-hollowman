@@ -59,10 +59,11 @@ export function statusMarkers(): MarkerEntry[] {
       expiresAt: Number.POSITIVE_INFINITY,
       receivedAt: 0,
       look: {
-        icon: 'LOOT',
+        icon: 'PACK',
         name: mine ? 'Your pack' : `${pack.ownerName}’s pack`,
         color: PACK_COLOR,
-        who: mine ? 'Your gear is here' : '',
+        // "Your pack, 24 m" says it all: no line under it.
+        who: '',
       },
     });
   }

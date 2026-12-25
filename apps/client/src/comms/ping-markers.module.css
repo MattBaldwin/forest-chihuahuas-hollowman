@@ -170,6 +170,22 @@
 }
 
 .marker[data-edge='true'] .stem,
+/*
+ * Status markers (#42: a downed teammate, a pack): the name under the marker sits on the label's
+ * backing, so it reads over grass and sky alike. Placed pings keep their plain line.
+ */
+.marker[data-ping-type^='status.'] .who {
+  top: 47px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(9 12 16 / 72%);
+  color: var(--color-ink);
+}
+
+.who:empty {
+  display: none;
+}
+
 .marker[data-edge='true'] .who {
   display: none;
 }
