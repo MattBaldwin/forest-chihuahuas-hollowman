@@ -19,6 +19,7 @@ import {
   wantsTestPhase,
   wantsTestLootSeed,
   wantsTestSpawn,
+  wantsChihuahuas,
   wantsCreatures,
   wantsTestStart,
 } from './starter-kit';
@@ -29,7 +30,7 @@ import type { GameTransport } from './transport';
 
 /** What the GAME scene was asked to start (scene params). */
 export type GameLaunch =
-  | { mode: 'SINGLE_PLAYER'; scenario?: string; creatures?: true }
+  | { mode: 'SINGLE_PLAYER'; scenario?: string; creatures?: true; chihuahuas?: true }
   | { mode: 'MULTIPLAYER'; host: true }
   | { mode: 'MULTIPLAYER'; host: false; code: string }
   | { mode: 'MULTIPLAYER'; resume: ResumeTicket };
@@ -50,10 +51,13 @@ export function parseGameLaunch(
     const scenario = wantsTestStart(params, search, testKit);
     // Creatures on (#46): test-kit builds only, like a test start.
     const creatures = wantsCreatures(params, search, testKit);
+    // Wild chihuahua encounters on (#64): the same.
+    const chihuahuas = wantsChihuahuas(params, search, testKit);
     return {
       mode: 'SINGLE_PLAYER',
       ...(scenario ? { scenario } : {}),
       ...(creatures ? { creatures: true as const } : {}),
+      ...(chihuahuas ? { chihuahuas: true as const } : {}),
     };
   }
   if (isResumeTicket(params.resume)) return { mode: 'MULTIPLAYER', resume: params.resume };
@@ -179,6 +183,7 @@ export async function createTransport(
       ...(wantsTestPhase(search) ? { startPhase: wantsTestPhase(search) as Phase } : {}),
       ...(launch.scenario ? { scenario: launch.scenario } : {}),
       ...(launch.creatures ? { enemySpawns: true } : {}),
+      ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
     };
     // The worker is handed back when the game ends and reused for the next one.
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);
