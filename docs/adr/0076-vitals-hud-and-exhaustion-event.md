@@ -1,4 +1,4 @@
-# ADR 0075: Vitals HUD and the exhaustion event
+# ADR 0076: Vitals HUD and the exhaustion event
 
 - Status: accepted
 - Issue: #337 (part of the playable slice, #308)

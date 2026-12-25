@@ -332,7 +332,7 @@ beside it. A cracked heart, a hatched bar and a dim red rim at the screen's edge
 heartbeat, mark low health. Stamina shows under the bar only while it is being spent or refilled,
 and says "Too tired" when you have run dry. An arc round the aim point shows which way each hit came
 from, behind included. At full health, rested and out of a fight, the card fades away. Every value
-comes from the authority (ADR 0075).
+comes from the authority (ADR 0076).
 
 ### XP and levels
 
