@@ -117,6 +117,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     update(camera, player, yaw) {
       const { depleted, searched } = interactionStore.getState();
       nodes.update(camera, depleted);
+      items.update(performance.now() / 1000);
       containers.update(camera, searched);
       if (!player) {
         setPromptTarget(null);

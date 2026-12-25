@@ -279,15 +279,21 @@ describe('containers in the world', () => {
     b.ticks(37); // later, after other things drew from the sim's streams
     b.act({ type: 'BEGIN_INTERACTION', target: { kind: 'CONTAINER', id: 0 } });
     b.ticks(10);
-    const strip = (xs: ReturnType<typeof a.items>) => xs.map(({ id: _id, ...rest }) => rest);
+    // The same things in the same places; only when they rot differs (from when it was opened).
+    const strip = (xs: ReturnType<typeof a.items>) =>
+      xs.map(({ id: _id, rotsAtTick: _rots, ...rest }) => rest);
     expect(strip(b.items())).toEqual(strip(a.items()));
   });
 
   it('lets common loot rot away if nobody picks it up, but never a guaranteed drop', () => {
-    const { act, ticks, items } = setup('rot', 2);
+    const { sim, act, ticks, items } = setup('rot', 2);
     act({ type: 'BEGIN_INTERACTION', target: { kind: 'CONTAINER', id: 0 } });
     ticks(10);
     expect(items()).toHaveLength(2);
+    // Clients are told when each one rots (they blink it over its last 20 s); never for the wood.
+    const rotsAt = Object.fromEntries(items().map((i) => [i.itemId, i.rotsAtTick]));
+    expect(rotsAt['item.stone']).toBeGreaterThan(sim.tick);
+    expect(rotsAt['item.wood']).toBeUndefined();
     ticks(39);
     expect(items()).toHaveLength(2);
     ticks(2);
@@ -342,6 +348,24 @@ describe('containers in the world', () => {
     const searched = ofType(sim.events.drain(), 'CONTAINER_SEARCHED');
     expect(searched.map((e) => e.entityId)).toEqual([a]);
     expect(begin('b')).toEqual({ ok: false, reason: 'DEPLETED' });
+  });
+
+  it('spills exactly once when two players start searching in the same tick', () => {
+    const { sim, begin } = pair();
+    const dropped = () => Object.values(sim.snapshot().entities).filter((e) => e.item).length;
+    // Both requests arrive before the tick runs; one is refused.
+    const results = [begin('a'), begin('b')];
+    expect(results.filter((r) => r?.ok)).toHaveLength(1);
+    for (let i = 0; i < 30; i++) sim.tickOnce();
+    const events = sim.events.drain();
+    expect(ofType(events, 'CONTAINER_SEARCHED')).toHaveLength(1);
+    const spilled = dropped();
+    expect(spilled).toBeGreaterThan(0);
+    // Trying again after it is done changes nothing.
+    expect(begin('a')).toEqual({ ok: false, reason: 'DEPLETED' });
+    expect(begin('b')).toEqual({ ok: false, reason: 'DEPLETED' });
+    for (let i = 0; i < 30; i++) sim.tickOnce();
+    expect(dropped()).toBe(spilled);
   });
 
   it('frees the container for the next player when the first one stops', () => {
@@ -487,6 +511,21 @@ describe('enemy drops', () => {
     expect(rolls('game-a').items).toEqual(a.items); // same game: same loot
     expect(rolls('game-b').items).not.toEqual(a.items); // new game: different loot
     expect(rolls().lootSeed).toBe('one-world'); // without one, the world seed
+    // A client knows the world seed; that alone doesn't tell it what a game's containers hold.
+    expect(rolls().items).not.toEqual(a.items);
+  });
+
+  it('never sends the loot seed: not in a snapshot, a sync or any event', () => {
+    const sim = createSim({
+      seed: 'one-world',
+      mode: 'SINGLE_PLAYER',
+      content: CONTENT,
+      lootSeed: 'secret-loot-seed',
+    });
+    sim.addPlayer('p1', { displayName: 'P1' });
+    for (let i = 0; i < 40; i++) sim.tickOnce();
+    const sent = JSON.stringify([sim.snapshot(), sim.containerSync(), sim.events.drain()]);
+    expect(sent).not.toContain('secret-loot-seed');
   });
 
   it('rolls any table on demand, reproducibly, for other features (crafting, rewards)', () => {

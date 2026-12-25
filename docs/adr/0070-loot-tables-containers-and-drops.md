@@ -1,4 +1,4 @@
-# ADR 0067: Loot is rolled from content tables against a loot context; containers come from the world
+# ADR 0070: Loot is rolled from content tables against a loot context; containers come from the world
 
 - Status: accepted
 - Date: 2026-12-25
@@ -41,7 +41,8 @@ container or an item by id.
   `lootSeed` (`SimOptions.lootSeed`, kept as `sim.lootSeed` for saves) and forks every loot
   stream from it. The server and the single-player host make a fresh one per game, so a new game
   in the same fixed world holds different loot, and the same game holds the same loot. Without
-  one (tests, tools) it is the world seed.
+  one (tests, tools) it is the world seed. The loot seed is never sent: clients know the world
+  seed and every container's id, so loot forked from those could be read off a modified client.
 - **Containers are derived, not spawned.** `containerSites(world.pois, content)` lists every
   part a container claims, in a stable order. Its index is the container's id on the wire, as
   for resource nodes. The sim's server and every client derive the same list.
@@ -63,6 +64,11 @@ container or an item by id.
   `keepFrom` rarity (`RARE`) or rarer, or came from a table's `guaranteed` line. Player drops,
   gathering overflow and the death pack (#42) never get a timer. Rolls report which units were
   guaranteed (`LootDrop.guaranteed`) so the spill can tell.
+  - Players see it coming: the snapshot carries the rot tick (`WorldItemState.rotsAtTick`,
+    on the wire as one more `ITEM` field, `ITEM_ROTS_AT`, appended after the existing ones; 0
+    means never), and the client blinks the drop over its last 20 s, slowly at first and quickly
+    at the end. It is a blink, not a fade: a fading material would be transparent, which is
+    another shader program.
 - **Enemy drops are a hook, not an enemy feature.** `spawnCombatant({ lootTable })` stores the
   table on the fighter. On `ENTITY_DEFEATED` its table is rolled where it fell, the items spill,
   and a public `LOOT_DROPPED` event is emitted.

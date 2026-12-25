@@ -1,5 +1,5 @@
 import type { ContentRegistry } from '@fch/content';
-import type { EntityId, EntityState } from '@fch/protocol';
+import { SERVER_TICK_HZ, type EntityId, type EntityState } from '@fch/protocol';
 import { createRng } from '@fch/shared';
 import { Color, Group, Mesh, MeshStandardMaterial, Vector3, type Object3D } from 'three';
 import type { AssetManager } from '../../assets/asset-manager';
@@ -9,7 +9,27 @@ import { createWorldItemModels, type WorldItemModels } from './world-item-models
 
 /** What the view reads: the session's mirror of authoritative entities. */
 export interface WorldItemSource {
-  readonly mirror: { get(id: EntityId): EntityState | undefined; ids(): Iterable<EntityId> };
+  readonly mirror: {
+    get(id: EntityId): EntityState | undefined;
+    ids(): Iterable<EntityId>;
+    /** The latest authoritative tick seen (for items about to rot away). */
+    readonly tick?: number;
+  };
+}
+
+/** For the last this many seconds before it rots away, a drop blinks (#37). */
+export const ROT_WARNING_SECONDS = 20;
+
+/**
+ * Whether a drop with `left` seconds before it rots is drawn at clock time `now` (seconds): always
+ * until the last {@link ROT_WARNING_SECONDS}, then blinking, slowly at first and quickly at the
+ * end (a 1.2 s beat down to 0.3 s), shown for 70% of each beat.
+ */
+export function rotBlinkVisible(left: number, now: number): boolean {
+  if (left > ROT_WARNING_SECONDS) return true;
+  const t = Math.max(0, left) / ROT_WARNING_SECONDS; // 1 at the start of the warning, 0 at the end
+  const beat = 0.3 + 0.9 * t;
+  return (now % beat) / beat < 0.7;
 }
 
 export interface WorldItemsView {
@@ -20,6 +40,8 @@ export interface WorldItemsView {
   ids(): Iterable<EntityId>;
   /** Add and remove the drawings of `ITEM` entities that appeared or went away. */
   sync(changes: { added: Iterable<EntityId>; removed: Iterable<EntityId> }): void;
+  /** Blink drops about to rot away; `now` is a clock in seconds. */
+  update(now: number): void;
   dispose(): void;
 }
 
@@ -81,7 +103,10 @@ export function createWorldItemsView(
   // own (a non-instanced variant of the flora cards nothing else uses).
   const material = clothMat;
   /** What is drawn for each item entity, and whether it is still the stand-in sack. */
-  const drawn = new Map<EntityId, { object: Object3D; itemId: string; sack: boolean }>();
+  const drawn = new Map<
+    EntityId,
+    { object: Object3D; itemId: string; sack: boolean; rotsAtTick?: number }
+  >();
   const models: WorldItemModels | null = modelSource
     ? createWorldItemModels(modelSource.assets, modelSource.content, (itemId) => {
         // Its model loaded: swap the sacks standing in for it.
@@ -104,7 +129,12 @@ export function createWorldItemsView(
     object.name = `world-item:${id}`;
     object.position.set(e.transform.x, e.transform.y, e.transform.z);
     object.rotation.y = e.transform.yaw;
-    drawn.set(id, { object, itemId: e.item.itemId, sack: model === null });
+    drawn.set(id, {
+      object,
+      itemId: e.item.itemId,
+      sack: model === null,
+      ...(e.item.rotsAtTick === undefined ? {} : { rotsAtTick: e.item.rotsAtTick }),
+    });
     root.add(object);
   };
   const add = (id: EntityId) => {
@@ -131,6 +161,14 @@ export function createWorldItemsView(
     sync({ added, removed }) {
       for (const id of removed) remove(id);
       for (const id of added) add(id);
+    },
+    update(now) {
+      const tick = source.mirror.tick;
+      if (tick === undefined || tick < 0) return;
+      for (const d of drawn.values()) {
+        if (d.rotsAtTick === undefined) continue;
+        d.object.visible = rotBlinkVisible((d.rotsAtTick - tick) / SERVER_TICK_HZ, now);
+      }
     },
     dispose() {
       drawn.clear();

@@ -846,6 +846,8 @@ export function createSim(options: SimOptions): Sim {
         itemId: WorldItem.itemId[eid] as string,
         count: WorldItem.count[eid] as number,
       };
+      const rotsAt = WorldItem.despawnTick[eid];
+      if (rotsAt !== undefined) state.item.rotsAtTick = rotsAt;
     }
     return state;
   }

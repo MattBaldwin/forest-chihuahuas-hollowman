@@ -210,7 +210,7 @@ grouped `dialogue` and a `model`.
   drops stay.
 - Tables never mention zones. The sim scales each item entry's weight by its item's `rarity`
   against the ring's `lootTier`. Rarer items weigh more further out, and more again at night
-  outside firelight (ADR 0067). To make loot deeper in the forest rarer, give the items the right
+  outside firelight (ADR 0070). To make loot deeper in the forest rarer, give the items the right
   `rarity`; there is no need for a table per ring.
 - Enemies roll a table where they fall when spawned with `lootTable`. Crafting and rewards use
   `sim.rollLoot`.
