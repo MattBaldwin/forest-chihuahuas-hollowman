@@ -1,5 +1,7 @@
 import { createRng, type Rng } from '@fch/shared';
 import {
+  Box3,
+  BufferAttribute,
   type BufferGeometry,
   type Camera,
   Color,
@@ -29,6 +31,7 @@ import {
   CHAIRS,
   clearing,
   closing,
+  STAIRS,
   STANDING,
   DARK_PLACES,
   darkness,
@@ -44,6 +47,7 @@ import { dappledDepth, trialMaterial } from './material';
 import { TrialPlayer } from './player';
 import {
   broadleaf,
+  clover,
   conifer,
   type Detail,
   fallen,
@@ -57,10 +61,13 @@ import {
   spike,
   stone,
   type TreeModel,
+  twigs,
 } from './plants';
 import { plainNear } from './flag';
 import { type Perch, tie } from './hang';
 import { grove, type Tree } from './grove';
+import { Footprints, footprint } from './footprints';
+import { boulder, ROCK_SINK } from './rocks';
 import { type Caster, type Level, Scatter } from './scatter';
 import { type Post, steer } from './steer';
 import { chair, log, type SetPiece, tent, tower } from './set';
@@ -73,6 +80,7 @@ import {
   rag,
   stickman,
   leaveTraces,
+  leftBoots,
   type Trace,
   type TraceKind,
   TRACES,
@@ -116,6 +124,8 @@ export class LookTrial {
   private readonly textures: Texture[] = [];
   private readonly materials: Material[] = [];
   private readonly glass: MeshBasicMaterial;
+  /** Candles behind glass, at night only. */
+  private readonly flames: MeshBasicMaterial;
   private readonly gaps: Material;
   /** The watchers' eyes, at night only. */
   private readonly eyes: MeshBasicMaterial;
@@ -195,8 +205,9 @@ export class LookTrial {
       scale: 0.55,
       tone: 0.85,
       bump: 1.1,
-      moss: '#75883a',
-      mossAmount: 0.8,
+      moss: '#66803a',
+      mossAmount: 0.92,
+      mossEdge: true,
     });
     const timber = trialMaterial({
       detail: bark,
@@ -214,8 +225,20 @@ export class LookTrial {
     });
     const black = trialMaterial({ color: '#000' });
     this.glass = new MeshBasicMaterial({ color: '#000', fog: false });
+    this.flames = new MeshBasicMaterial({ fog: false });
     this.gaps = dappledDepth(atlas);
-    this.materials.push(this.gaps, leaves, wood, pale, stones, timber, canvas, black, this.glass);
+    this.materials.push(
+      this.gaps,
+      leaves,
+      wood,
+      pale,
+      stones,
+      timber,
+      canvas,
+      black,
+      this.glass,
+      this.flames,
+    );
 
     const hearth = trialMaterial({
       detail: rock,
@@ -246,7 +269,6 @@ export class LookTrial {
     this.lurker.alphaToCoverage = quality.msaaSamples > 0;
     this.materials.push(props, this.eyes, this.lurker);
     this.leave(props);
-    this.undergrowth(leaves, stones, hearth);
     const put = (s: SetPiece, x: number, z: number, yaw: number, size = 1, sink = 0) => {
       const g = new Group();
       const add = (geo: BufferGeometry | undefined, m: Material, shadow = true) => {
@@ -264,6 +286,9 @@ export class LookTrial {
       g.rotation.y = yaw;
       g.scale.setScalar(size);
       this.root.add(g);
+      this.stand([s.wood, s.cloth], { x, z, yaw, size });
+      // The tower is too big to vanish: it melts where the camera touches it.
+      if (!s.glass) whole([s.wood, s.cloth, s.black], s.cloth);
     };
     put(tower(), TOWER.x, TOWER.z, 0.12);
     // The hollowed campsite: everything neat, every chair turned to face the dark.
@@ -291,12 +316,14 @@ export class LookTrial {
       [campLeavings(), 4.25, -2.3, 2.5, 1, 0.45],
       [boot(), 2.35, -4.3, 2.2, 1.1, 0],
     ] as const) {
+      whole([geometry]);
       const mesh = new Mesh(geometry, props);
       mesh.position.set(x, groundHeight(x, z), z);
       mesh.rotation.y = yaw;
       mesh.scale.setScalar(size);
       mesh.castShadow = mesh.receiveShadow = true;
       this.root.add(mesh);
+      this.stand([geometry], { x, z, yaw, size });
       if (r) this.posts.push({ x, z, r });
     }
     const seat = trialMaterial({ detail: bark, lay: 'uv', scale: 0.7, tone: 0.9, bump: 1.2 });
@@ -310,7 +337,17 @@ export class LookTrial {
       mesh.rotation.y = yaw;
       mesh.castShadow = mesh.receiveShadow = true;
       this.root.add(mesh);
+      this.stand([mesh.geometry], { x, z, yaw, size: 1 });
     }
+    // Last, round everything that stands.
+    this.undergrowth(leaves, stones, hearth);
+    ground.press((x, z) => Math.min(this.footprints.gap(x, z), this.fromRock(x, z)));
+  }
+
+  /** Keeps plants out from under a shape people put down. */
+  private stand(shapes: readonly (BufferGeometry | undefined)[], at: Placed): void {
+    const f = footprint(shapes.filter((g) => g !== undefined));
+    this.footprints.add(f, at.x, at.z, at.yaw, at.size);
   }
 
   private scatter(
@@ -493,6 +530,8 @@ export class LookTrial {
   private trunks: readonly Tree[] = [];
   /** By kind of tree. */
   private readonly perches: Perch[][] = [];
+  private readonly footprints = new Footprints();
+  private bedded: readonly Placed[] = [];
   private left: { x: number; z: number; clear: number }[] = [];
   private readonly lanterns: Vector3[] = [];
 
@@ -503,6 +542,7 @@ export class LookTrial {
     ) as Record<TraceKind, Trace>;
     const all = leaveTraces(this.trunks, TRAIL_LINE);
     for (const [kind, t] of Object.entries(shapes)) {
+      whole([t.shape], t.body);
       const at = all.filter((o) => o.kind === kind).map((o) => ({ ...o, size: 1 }));
       this.scatter(props, [{ geometry: t.shape, until: 48 }], at, {
         cell: 1,
@@ -510,9 +550,13 @@ export class LookTrial {
         castWithin: 20,
         casters: [{ geometry: t.shape, material: props }],
       });
+      if (t.flame)
+        this.scatter(this.flames, [{ geometry: t.flame, until: 90 }], at, { cell: 1, reach: 3.6 });
       if (t.glass)
         this.scatter(this.glass, [{ geometry: t.glass, until: 90 }], at, { cell: 1, reach: 3.6 });
+      const f = footprint([t.shape]);
       for (const { x, z, yaw } of at) {
+        this.footprints.add(f, x, z, yaw);
         this.left.push({ x, z, clear: t.clear });
         this.posts.push({ x, z, r: t.solid });
         if (!t.lamp) continue;
@@ -526,6 +570,7 @@ export class LookTrial {
         );
       }
     }
+    this.vigil(props);
     // Everything that hangs is tied to a branch of the tree it hangs from (`tie`).
     // Over the way: from a broad tree that reaches it, a few along its whole length.
     const hung: Placed[] = [];
@@ -573,6 +618,47 @@ export class LookTrial {
     this.scatter(this.eyes, [{ geometry: pair, until: 80 }], waiting, far);
   }
 
+  /**
+   * At the foot of the tower's stairs, everyone who went up took off their boots first. Rows of
+   * pairs, toes to the steps, a candle by each that somebody still lights; one place is free.
+   */
+  private vigil(props: Material): void {
+    const rng = createRng('look-trial/vigil');
+    const at: Placed[] = [];
+    for (const [row, r] of [2.1, 2.9, 3.75, 4.65].entries()) {
+      const n = 5 + row * 2;
+      for (let i = 0; i < n; i++) {
+        // An arc open to the trail, and the place in its middle left empty.
+        const a = ((i - (n - 1) / 2) / n) * 2.75 - 0.25;
+        if (row === 0 && i === 2) continue;
+        const [x, z] = [STAIRS.x + Math.sin(a) * r, STAIRS.z + Math.cos(a) * r];
+        if (row > 0 && trailDistance(x, z) < 0.38) continue;
+        const [dx, dz] = [rng.float(-0.05, 0.05), rng.float(-0.05, 0.05)];
+        const yaw = Math.atan2(STAIRS.x - x, STAIRS.z - z) + rng.float(-0.06, 0.06);
+        at.push({ x: x + dx, z: z + dz, yaw, size: rng.float(0.92, 1.12) });
+      }
+    }
+    const { shape, flame } = leftBoots();
+    const f = footprint([shape]);
+    for (const p of at) this.footprints.add(f, p.x, p.z, p.yaw, p.size);
+    this.scatter(props, [{ geometry: shape, until: 36 }], at, {
+      cell: 1,
+      reach: 0.6,
+      castWithin: 20,
+      casters: [{ geometry: shape, material: props }],
+    });
+    this.scatter(this.flames, [{ geometry: flame, until: 120 }], at, { cell: 4, reach: 0.6 });
+    const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
+    this.lanterns.push(new Vector3(lit.x, groundHeight(lit.x, lit.z) + 0.5, lit.z));
+  }
+
+  /** Metres from the side of the nearest boulder, under 0 inside it. */
+  private fromRock(x: number, z: number): number {
+    let d = 9;
+    for (const k of this.bedded) d = Math.min(d, Math.hypot(k.x - x, k.z - z) - 0.82 * k.size);
+    return d;
+  }
+
   /** The nearest lanterns light what is round them. */
   private lamps(eye: Vector3): void {
     this.lanterns.sort((a, b) => a.distanceToSquared(eye) - b.distanceToSquared(eye));
@@ -588,7 +674,8 @@ export class LookTrial {
   ];
 
   private undergrowth(leaves: Material, stones: Material, hearth: Material): void {
-    const rng = createRng('look-trial/undergrowth');
+    const main = createRng('look-trial/undergrowth');
+    const rng = main;
     const nearTrunk = (x: number, z: number) => {
       let d = 99;
       for (const t of this.trunks) d = Math.min(d, Math.hypot(t.x - x, t.z - z));
@@ -611,6 +698,7 @@ export class LookTrial {
       gap: number,
       size: readonly [number, number],
       want: (x: number, z: number, d: number, r: Rng) => number,
+      rng = main,
     ): Placed[] => {
       const out: Placed[] = [];
       const grid = new Map<string, Placed[]>();
@@ -648,24 +736,62 @@ export class LookTrial {
       for (const p of list) out[rng.int(0, n - 1)]!.push(p);
       return out;
     };
-    const near: [number, number, number, number] = [-16, 18, -64, 18];
-    const wide: [number, number, number, number] = [-34, 34, -72, 34];
+    // Over the crest and round the tower's foot, or the hilltop is a bald lawn.
+    const near: [number, number, number, number] = [-22, 24, -80, 28];
+    const wide: [number, number, number, number] = [-34, 34, -96, 34];
+
+    // Boulders bedded in the banks, small ones along the trail, a few big ones by hand.
+    const stony = createRng('look-trial/boulders');
+    const rocks: Placed[] = [
+      { x: -1.7, z: -7.4, yaw: 0.4, size: 0.62 },
+      { x: -2.5, z: -8.1, yaw: 2.4, size: 0.36 },
+      { x: 5.9, z: -9.6, yaw: 1.4, size: 0.8 },
+      { x: 6.7, z: -9, yaw: 3.4, size: 0.4 },
+      { x: -2.1, z: -20.5, yaw: 1, size: 1 },
+      { x: 6.9, z: -28, yaw: 2, size: 0.7 },
+      { x: 1.6, z: -33.4, yaw: 5, size: 1.1 },
+      { x: 7.4, z: -36, yaw: 5, size: 1.2 },
+      ...grow(
+        850,
+        wide,
+        1.2,
+        [0.14, 0.5],
+        (x, z, d) =>
+          (1 - clearing(x, z, CAMP, 3)) *
+          smooth(1.3, 1.9, d) *
+          (0.06 + 0.35 * Math.exp(-(((d - 1.9) / 0.6) ** 2))),
+        stony,
+      ),
+    ];
+    // Nothing anyone put up stands in a stone.
+    this.bedded = rocks.filter(
+      (k) =>
+        this.footprints.gap(k.x, k.z) > k.size + 0.15 &&
+        this.posts.every((o) => Math.hypot(o.x - k.x, o.z - k.z) > o.r + k.size + 0.25),
+    );
+    const open = (x: number, z: number) => Math.min(this.fromRock(x, z), this.footprints.gap(x, z));
+    /** Drops what would reach into a stone or anything people left, `reach` m wide at size 1. */
+    const outside = (list: Placed[], reach: number) =>
+      list.filter((p) => open(p.x, p.z) > reach * p.size);
 
     // First, so that no grass comes up through a leaf.
-    const hostas = grow(6000, near, 0.42, [0.55, 1.15], (x, z, d) => {
-      const open = Math.max(
-        clearing(x, z, { ...CAMP, r: CAMP.r - 1.5 }, 2),
-        clearing(x, z, { ...CHAIRS, r: 2.6 }, 1),
-      );
-      return (
-        off(x, z, d) *
-        (1 - open) *
-        smooth(1.5, 2.1, d) *
-        drift(x, z, 2.7, 140) *
-        0.55 *
-        beside(x, z)
-      );
-    });
+    const hostas = outside(
+      grow(8900, near, 0.42, [0.55, 1.15], (x, z, d) => {
+        const open = Math.max(
+          clearing(x, z, { ...CAMP, r: CAMP.r - 1.5 }, 2),
+          clearing(x, z, { ...CHAIRS, r: 2.6 }, 1),
+        );
+        return (
+          off(x, z, d) *
+          (1 - open) *
+          smooth(1.5, 2.1, d) *
+          drift(x, z, 2.7, 140) *
+          0.55 *
+          beside(x, z, 0.6)
+        );
+      }),
+      0.45,
+    );
     const byCell = new Map<string, Placed[]>();
     for (const p of hostas) {
       const key = `${Math.round(p.x)},${Math.round(p.z)}`;
@@ -679,26 +805,32 @@ export class LookTrial {
       return 1;
     };
 
+    const edge = (gap: number) => (gap < 0.05 ? 0 : 1 + 1.6 * smooth(0.5, 0.15, gap));
     // Grass: thick on the banks and in drifts, thinning to nothing at the trail's lip.
-    const turf = grow(47000, near, 0.13, [0.7, 1.25], (x, z, d) => {
+    const turf = grow(83000, near, 0.13, [0.7, 1.25], (x, z, d) => {
       const lip = Math.exp(-(((d - 1.75) / 0.7) ** 2));
       const camp = clearing(x, z, CAMP, 4);
       return (
         off(x, z, d) *
-        (0.34 + 0.7 * drift(x, z, 3.1, 0) + 0.7 * lip) *
+        (0.4 +
+          0.7 * drift(x, z, 3.1, 0) +
+          0.7 * lip +
+          // Nobody has walked round these in weeks.
+          0.5 * smooth(1.9, 0.4, this.footprints.gap(x, z))) *
         (1 - 0.2 * camp) *
         (1 - 0.5 * darkness(x, z)) *
         (1 - clearing(x, z, CHAIRS, 1.2)) *
-        (0.3 + 0.7 * beside(x, z, 0.6)) *
-        fromHosta(x, z)
+        fromHosta(x, z) *
+        // Longer and thicker where no foot or blade gets at it: round stones and along walls.
+        edge(open(x, z))
       );
-    });
+    }).map((p) => ({ ...p, size: p.size * (this.footprints.gap(p.x, p.z) < 0.45 ? 0.72 : 1) }));
     const tufts = [0, 1, 2].map((i) =>
       (
         [
           [15, 1, 3, 7],
-          [9, 1.6, 2, 14],
-          [5, 2.6, 1, 30],
+          [8, 1.7, 2, 12],
+          [4, 3.1, 1, 24],
         ] as const
       ).map(([blades, wide, segments, until]) => ({
         geometry: grass(`turf${i}`, {
@@ -714,10 +846,13 @@ export class LookTrial {
       })),
     );
     split(turf, 3).forEach((at, i) => this.scatter(leaves, tufts[i]!, at, { tilt: 0.6 }));
-    const farTurf = grow(14500, wide, 0.3, [0.8, 1.25], (x, z, d) =>
+    const farTurf = grow(19000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
       x > near[0] && x < near[1] && z > near[2] && z < near[3]
         ? 0
-        : off(x, z, d) * (0.35 + 0.65 * drift(x, z, 4, 0)) * (1 - darkness(x, z)),
+        : off(x, z, d) *
+          (0.35 + 0.65 * drift(x, z, 4, 0)) *
+          (1 - darkness(x, z)) *
+          (open(x, z) < 0.15 ? 0 : 1),
     );
     const farGrass = (blades: number, width: number, segments: number) =>
       grass('far', {
@@ -732,15 +867,15 @@ export class LookTrial {
     this.scatter(
       leaves,
       [
-        { geometry: farGrass(9, 0.036, 2), until: 16 },
-        { geometry: farGrass(5, 0.09, 1), until: 60 },
+        { geometry: farGrass(9, 0.036, 2), until: 13 },
+        { geometry: farGrass(4, 0.105, 1), until: 46 },
       ],
       farTurf,
       { tilt: 0.6, cell: 5 },
     );
 
     // Ferns in banks of their own, under the trees and along the trail's shoulders.
-    const ferns = grow(6500, wide, 0.5, [0.6, 1.25], (x, z, d) => {
+    const ferns = grow(7950, wide, 0.5, [0.6, 1.25], (x, z, d) => {
       const shoulder = Math.exp(-(((d - 3) / 1.3) ** 2));
       const trunk = Math.exp(-((nearTrunk(x, z) / 1.7) ** 2));
       const open = Math.max(
@@ -752,21 +887,21 @@ export class LookTrial {
         off(x, z, d) *
         (1 - open) *
         smooth(1.7, 2.5, d) *
-        beside(x, z, 0.8) *
+        beside(x, z, 0.55) *
         smooth(0.55, 0.95, nearTrunk(x, z)) *
         // Where it is dark they are the floor.
         (drift(x, z, 4.6, 60) * (0.35 + 0.6 * shoulder) + 0.6 * trunk + 0.16 * darkness(x, z))
       );
     });
-    split(ferns, 2).forEach((at, i) =>
+    split(outside(ferns, 0.8), 2).forEach((at, i) =>
       this.scatter(
         leaves,
         this.levels((d) => fern(`fern${i}`, 0.95, FERN, d), [9, 16, 60]),
         at,
         {
           tilt: 0.5,
-          casters: [{ geometry: fern(`fern${i}`, 0.95, FERN, 1), material: leaves }],
-          castWithin: 16,
+          casters: [{ geometry: fern(`fern${i}`, 0.95, FERN, 2), material: leaves }],
+          castWithin: 13,
         },
       ),
     );
@@ -782,16 +917,16 @@ export class LookTrial {
       },
     );
 
-    const bushes = grow(1900, wide, 1.7, [0.75, 1.5], (x, z, d) => {
+    const bushes = grow(2300, wide, 1.7, [0.75, 1.5], (x, z, d) => {
       const open = Math.max(
         clearing(x, z, { ...CAMP, r: CAMP.r + 1.6 }, 2),
         clearing(x, z, { ...CAMPSITE, r: 5.4 }, 2),
       );
-      return (1 - open) * smooth(3.1, 4.4, d) * drift(x, z, 6, 220) * 0.7 * beside(x, z, 1.3);
+      return (1 - open) * smooth(3.1, 4.4, d) * drift(x, z, 6, 220) * 0.7 * beside(x, z, 0.8);
     });
     // One shrub in fifteen has turned.
     for (const p of bushes) if (rng.next() < 1 / 15) p.tint = rng.float(0.8, 1.05);
-    split(bushes, 2).forEach((at, i) => {
+    split(outside(bushes, 1.05), 2).forEach((at, i) => {
       const bush = (d: Detail) =>
         shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
       this.scatter(leaves, this.levels(bush, [9, 15, 80]), at, {
@@ -800,7 +935,7 @@ export class LookTrial {
       });
     });
 
-    const flowers = grow(4400, near, 0.24, [0.75, 1.25], (x, z, d) => {
+    const flowers = grow(7700, near, 0.24, [0.75, 1.25], (x, z, d) => {
       const open = clearing(x, z, { ...CAMP, r: CAMP.r - 0.5 }, 2);
       return (
         off(x, z, d) *
@@ -811,44 +946,17 @@ export class LookTrial {
         0.5
       );
     });
-    split(flowers, 2).forEach((at, i) =>
+    split(outside(flowers, 0.18), 2).forEach((at, i) =>
       this.scatter(
         leaves,
         this.levels(
           (d) => spike(`spike${i}`, i ? 0.8 : 1.05, i ? '#8d76bd' : '#a85a9c', FERN, d),
-          [9, 36],
+          [8, 30],
         ),
         at,
       ),
     );
 
-    // Stones bedded in the banks, small ones along the trail, a few big ones by hand.
-    const boulder = (i: number, d: Detail) =>
-      stone(`stone${i}`, 13, 0.86, '#a29b98', undefined, [7, 3, 1][d]);
-    const rocks: Placed[] = [
-      { x: -1.7, z: -7.4, yaw: 0.4, size: 0.62 },
-      { x: -2.5, z: -8.1, yaw: 2.4, size: 0.36 },
-      { x: 5.9, z: -9.6, yaw: 1.4, size: 0.8 },
-      { x: 6.7, z: -9, yaw: 3.4, size: 0.4 },
-      { x: -2.1, z: -20.5, yaw: 1, size: 1 },
-      { x: 6.9, z: -28, yaw: 2, size: 0.7 },
-      { x: 1.6, z: -33.4, yaw: 5, size: 1.1 },
-      { x: 7.4, z: -36, yaw: 5, size: 1.2 },
-      ...grow(
-        700,
-        wide,
-        1.2,
-        [0.14, 0.5],
-        (x, z, d) =>
-          (1 - clearing(x, z, CAMP, 3)) *
-          smooth(1.3, 1.9, d) *
-          (0.06 + 0.35 * Math.exp(-(((d - 1.9) / 0.6) ** 2))),
-      ),
-    ];
-    // Nothing anyone put up stands in a stone.
-    const bedded = rocks.filter((k) =>
-      this.posts.every((o) => Math.hypot(o.x - k.x, o.z - k.z) > o.r + k.size + 0.25),
-    );
     const ring: Placed[] = [];
     for (let i = 0; i < 11; i++) {
       const a = (i / 11) * 6.283 + rng.float(-0.1, 0.1);
@@ -859,7 +967,7 @@ export class LookTrial {
         size: rng.float(0.2, 0.28),
       });
     }
-    const cobble = stone('hearth', 6, 0.86, '#a29b98', 0.82, 7);
+    const cobble = stone('hearth', 6, 0.86, '#a29b98', 0.82, 4);
     this.scatter(hearth, [{ geometry: cobble, until: 60 }], ring, {
       sink: 0.1,
       casters: [{ geometry: stone('hearth', 6, 0.86, '#a29b98', 0.82, 2), material: hearth }],
@@ -872,7 +980,7 @@ export class LookTrial {
       [0.018, 0.062],
       (x, z, d) =>
         worn(x, z, d) *
-        (0.05 + 0.6 * smooth(0.55, 1.4, d) + 0.5 * smooth(0.2, 0.6, rough(x, z, 1.3))),
+        (0.12 + 0.6 * smooth(0.55, 1.4, d) + 0.5 * smooth(0.2, 0.6, rough(x, z, 1.3))),
     );
     this.scatter(
       hearth,
@@ -881,16 +989,16 @@ export class LookTrial {
       { sink: 0.15 },
     );
     const FALLEN = ['#8f9a42', '#a8a04a', '#7b6a3a', '#6f7f3c', '#b98a3c'];
-    const down = grow(2600, [-12, 14, -66, 16], 0.34, [0.85, 1.25], (x, z, d) => {
+    const down = grow(3900, [-12, 14, -80, 16], 0.34, [0.85, 1.25], (x, z, d) => {
       const trunk = Math.exp(-((nearTrunk(x, z) / 3.4) ** 2));
       const fire = smooth(1.2, 2.6, Math.hypot(x, z));
       return (
         fire *
-        (0.2 + 0.4 * smooth(0.1, 0.55, rough(x + 7, z, 2.1)) + 0.5 * trunk) *
-        (0.35 + 0.65 * smooth(0.3, 1.5, d))
+        (0.3 + 0.4 * smooth(0.1, 0.55, rough(x + 7, z, 2.1)) + 0.5 * trunk) *
+        (0.5 + 0.5 * smooth(0.3, 1.5, d))
       );
     });
-    split(down, 2).forEach((at, i) =>
+    split(outside(down, 0.1), 2).forEach((at, i) =>
       this.scatter(
         leaves,
         this.levels((d) => fallen(`fallen${i}`, 7 + i * 4, 0.36, FALLEN, d), [7, 26]),
@@ -898,12 +1006,56 @@ export class LookTrial {
         { tilt: 1 },
       ),
     );
-    split(bedded, 3).forEach((at, i) =>
+    // A few fist-sized stones, half in the earth of the way.
+    const cobbles = outside(
+      grow(1300, near, 0.7, [0.07, 0.15], (x, z, d) => {
+        const fire = smooth(1.6, 2.4, Math.hypot(x, z));
+        return fire * worn(x, z, d) * (0.1 + 0.5 * smooth(0.4, 1.3, d));
+      }),
+      1,
+    );
+    this.scatter(
+      hearth,
+      this.levels((d) => boulder('cobble', d), [4, 9, 22]),
+      cobbles,
+      {
+        sink: 0.3,
+      },
+    );
+
+    // What covers the floor between the tufts: clover in drifts, and dead twigs under the trees.
+    const patches = grow(17800, near, 0.32, [0.75, 1.4], (x, z, d) => {
+      const drifts = smooth(-0.05, 0.3, rough(x + 70, z - 20, 2.3));
+      return off(x, z, d) * (0.34 + 0.6 * drifts) * (1 - 0.3 * darkness(x, z)) * fromHosta(x, z);
+    });
+    split(outside(patches, 0.2), 2).forEach((at, i) =>
+      this.scatter(
+        leaves,
+        this.levels((d) => clover(`clover${i}`, d), [4, 8, 16]),
+        at,
+        {
+          tilt: 0.9,
+        },
+      ),
+    );
+    const dropped = grow(4700, near, 0.5, [0.7, 1.4], (x, z, d) => {
+      const trunk = Math.exp(-((nearTrunk(x, z) / 2.6) ** 2));
+      return (0.1 + 0.8 * trunk + 0.3 * darkness(x, z)) * (0.25 + 0.75 * smooth(0.4, 1.5, d));
+    });
+    split(outside(dropped, 0.3), 2).forEach((at, i) =>
+      this.scatter(
+        hearth,
+        this.levels((d) => twigs(`twigs${i}`, d), [4, 9, 16]),
+        at,
+        { tilt: 1 },
+      ),
+    );
+    split([...this.bedded], 4).forEach((at, i) =>
       this.scatter(
         stones,
-        this.levels((d) => boulder(i, d), [9, 22, 80]),
+        this.levels((d) => boulder(`rock${i}`, d), [9, 22, 80]),
         at,
-        { sink: 0.22, casters: [{ geometry: boulder(i, 1), material: stones }] },
+        { sink: ROCK_SINK, casters: [{ geometry: boulder(`rock${i}`, 1), material: stones }] },
       ),
     );
   }
@@ -998,9 +1150,11 @@ export class LookTrial {
     // By day the watchers are shades without eyes.
     this.eyes.visible = daylight < 0.5;
     this.eyes.color.set('#c4d48a').multiplyScalar(0.55 + 2 * (1 - daylight));
+    this.flames.visible = daylight < 0.6;
+    this.flames.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
     // One window at the top of the tower is lit, at night only.
     this.glass.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
-    if (daylight > 0.99) this.glass.color.set('#7f8d88'); // nobody home
+    if (daylight > 0.99) this.glass.color.set('#48575a'); // nobody home
   }
 
   dispose(): void {
@@ -1012,6 +1166,24 @@ export class LookTrial {
   }
 }
 const scratch = new Color();
+
+/** Marks parts of one thing to fade as a whole near the camera (`aHold` in material.ts). */
+function whole(parts: readonly (BufferGeometry | undefined)[], body?: BufferGeometry): void {
+  const box = new Box3();
+  const shapes = parts.filter((g) => g !== undefined);
+  // Its body alone where it has one: guy ropes reach metres past a tent.
+  for (const g of body ? [body] : shapes) {
+    g.computeBoundingBox();
+    box.union(g.boundingBox!);
+  }
+  const half = (a: number, z: number) => Math.max(Math.abs(a), Math.abs(z));
+  const hold = [half(box.min.x, box.max.x), box.max.y, half(box.min.z, box.max.z)];
+  for (const g of shapes) {
+    const n = g.getAttribute('position').count;
+    const a = Float32Array.from({ length: n * 3 }, (_, i) => hold[i % 3]!);
+    g.setAttribute('aHold', new BufferAttribute(a, 3));
+  }
+}
 /** How much the lit air in the beam shows at night. */
 const AIR = 0.035;
 const BEAM = {

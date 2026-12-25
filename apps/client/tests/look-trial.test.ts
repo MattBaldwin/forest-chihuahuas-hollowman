@@ -16,6 +16,8 @@ import { type Post, steer } from '../src/scenes/look-trial/steer';
 import { cells, type Crop, Scatter } from '../src/scenes/look-trial/scatter';
 import { groundHeight, TRAIL_LINE, trailDistance } from '../src/scenes/look-trial/layout';
 import { drawnHeight, groundMesh } from '../src/scenes/look-trial/ground';
+import { Footprints, footprint } from '../src/scenes/look-trial/footprints';
+import { boulder, ROCK_DEPTH, ROCK_SINK } from '../src/scenes/look-trial/rocks';
 import { grove } from '../src/scenes/look-trial/grove';
 import { tie } from '../src/scenes/look-trial/hang';
 import { conifer } from '../src/scenes/look-trial/plants';
@@ -255,6 +257,46 @@ describe('look trial: the menu choice and the walk', () => {
       expect(drawnHeight(x, z)).toBeCloseTo(ray.intersectObject(mesh)[0]!.point.y, 4);
     }
     mesh.geometry.dispose();
+  });
+
+  it('beds every boulder: none shows an underside, however steep the ground', () => {
+    const rng = createRng('look-trial/test-rocks');
+    const at = new Vector3();
+    for (const detail of [0, 1, 2] as const)
+      for (let s = 0; s < 12; s++) {
+        const p = boulder(`rock${s}`, detail).getAttribute('position');
+        let [top, wide] = [0, 0];
+        for (let i = 0; i < p.count; i++) {
+          top = Math.max(top, p.getY(i));
+          wide = Math.max(wide, Math.hypot(p.getX(i), p.getZ(i)));
+        }
+        expect(top).toBeGreaterThan(0.45);
+        expect(wide).toBeLessThan(1.5);
+        for (let k = 0; k < 20; k++) {
+          const [x, z, size] = [rng.float(-30, 30), rng.float(-90, 30), rng.float(0.14, 1.2)];
+          for (let i = 0; i < p.count; i++) {
+            at.fromBufferAttribute(p, i);
+            if (at.y > -ROCK_DEPTH + 0.03) continue;
+            const foot = groundHeight(x, z) + (at.y - ROCK_SINK) * size;
+            expect(foot).toBeLessThan(drawnHeight(x + at.x * size, z + at.z * size));
+          }
+        }
+      }
+  });
+
+  it('knows how far a plant is from anything people left, whichever way that is turned', () => {
+    const all = new Footprints();
+    all.add(footprint([new BoxGeometry(2, 1, 0.4)]), 5, -3, Math.PI / 2, 1.5);
+    // Turned a quarter, it is 0.6 m wide and 3 m deep.
+    expect(all.gap(5, -3)).toBe(0);
+    expect(all.gap(5, -4.3)).toBeLessThan(0.05);
+    expect(all.gap(6, -3)).toBeGreaterThan(0.5);
+    expect(all.gap(6, -3)).toBeLessThan(0.9);
+    expect(all.gap(5, -5.5)).toBeGreaterThan(0.75);
+    expect(all.gap(20, 20)).toBe(2);
+    // What hangs overhead takes no ground.
+    const high = new BoxGeometry(2, 1, 2).translate(0, 5, 0);
+    expect(footprint([high]).gap.length).toBe(0);
   });
 
   it('ties every rope to a branch of its tree, or hangs nothing', () => {

@@ -14,8 +14,8 @@ import {
 } from './layout';
 import type { Tree } from './grove';
 import { FIXED, fillViews, type Lure } from './lures';
-import { stone } from './plants';
-import { CLOTH_UV } from './material';
+import { slab } from './rocks';
+import { CLOTH_UV, PANE_UV } from './material';
 import { chair, tent } from './set';
 
 /**
@@ -30,17 +30,23 @@ const PALE = c('#a98a66');
 const ROPE = c('#c4ae84');
 const BONE = c('#d8c6a0');
 const BLACK = c('#000000');
+/** A uv that gives leather and wax one plain spot of the wood grain. */
+const PLAIN = 0.5;
 
 export interface Trace {
   shape: BufferGeometry;
   /** Room it needs, kept clear of undergrowth (m). */
   clear: number;
+  /** The bulk of it, without ropes: what the camera must not end up in. */
+  body?: BufferGeometry;
   /** How close the player can get (m). */
   solid: number;
   /** Where its lantern hangs, if it has one. */
   lamp?: readonly [number, number, number];
-  /** What glows at night: a lantern's glass, a window. */
+  /** A window: lit at night. */
   glass?: BufferGeometry;
+  /** A lantern's light: not there at all by day. */
+  flame?: BufferGeometry;
 }
 
 const rod = (b: Builder, points: readonly Vector3[], r: number, k: Color, sides = 6, thin = 0.7) =>
@@ -93,49 +99,63 @@ function asCloth(g: BufferGeometry): void {
   for (let i = 0; i < uv.count; i++) uv.setXY(i, CLOTH_UV, CLOTH_UV);
 }
 
-/** A lantern: cage, glass and handle, hanging from `at`. */
-function lantern(b: Builder, at: Vector3): readonly [number, number, number] {
-  const iron = c('#3a3431');
-  const glass = c('#f2dcae');
-  const y = at.y - 0.42;
-  rod(b, [V(at.x, at.y, at.z), V(at.x, at.y - 0.12, at.z)], 0.008, iron, 5, 1);
-  const ring = (y0: number, r0: number, y1: number, r1: number, k: Color) =>
-    tube(
-      b,
-      [
-        { at: V(at.x, y + y0, at.z), radius: r0, color: k },
-        { at: V(at.x, y + y1, at.z), radius: r1, color: k },
-      ],
-      10,
-    );
-  ring(0, 0.1, 0.045, 0.1, iron);
-  ring(0.045, 0.07, 0.2, 0.08, glass);
-  ring(0.2, 0.1, 0.3, 0.03, iron);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * 6.283;
-    const [x, z] = [at.x + Math.cos(a) * 0.095, at.z + Math.sin(a) * 0.095];
-    rod(b, [V(x, y + 0.03, z), V(x, y + 0.21, z)], 0.007, iron, 4, 1);
-  }
-  return [at.x, y + 0.12, at.z];
+/** A flat face with its own normal. */
+function facet(b: Builder, p: readonly Vector3[], k: Color, uv = 0): void {
+  const n = V().crossVectors(p[1]!.clone().sub(p[0]!), p[2]!.clone().sub(p[0]!)).normalize();
+  const id = p.map((q) => b.vertex(q, n, k, uv, uv));
+  for (let i = 1; i < id.length - 1; i++) b.index.push(id[0]!, id[i]!, id[i + 1]!);
 }
 
-/** A leaning post with a lantern on its arm. Nobody has lived here for weeks; it is lit at night. */
-/** The flame's glass on its own, so it shows from as far as the post does. */
+/** A square of side 2 `r` round (x, z) at height `y`, corners in order. */
+const square = (x: number, y: number, z: number, r: number) =>
+  [
+    [-1, 1],
+    [1, 1],
+    [1, -1],
+    [-1, -1],
+  ].map(([a, c]) => V(x + a! * r, y, z + c! * r));
+
+/** A square lantern hanging from `at`: four posts, a pitched cap, clear panes and a candle. */
+function lantern(b: Builder, at: Vector3): readonly [number, number, number] {
+  const iron = c('#3a3431');
+  const { x, z } = at;
+  const y = at.y - 0.42;
+  rod(b, [V(x, at.y, z), V(x, y + 0.33, z)], 0.008, iron, 5, 1);
+  const wall = (y0: number, r0: number, y1: number, r1: number, k: Color, uv = 0) => {
+    const [p, q] = [square(x, y0, z, r0), square(x, y1, z, r1)];
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      facet(b, [p[i]!, p[j]!, q[j]!, q[i]!], k, uv);
+    }
+  };
+  wall(y - 0.02, 0.092, y + 0.015, 0.092, iron);
+  facet(b, square(x, y + 0.015, z, 0.092), iron.clone().multiplyScalar(0.8));
+  facet(b, square(x, y - 0.02, z, 0.092).reverse(), iron);
+  wall(y + 0.215, 0.105, y + 0.235, 0.105, iron);
+  facet(b, square(x, y + 0.215, z, 0.105).reverse(), iron);
+  wall(y + 0.235, 0.105, y + 0.32, 0.028, iron.clone().multiplyScalar(1.25));
+  wall(y + 0.32, 0.028, y + 0.345, 0.02, iron);
+  for (const p of square(x, y, z, 0.079)) plank(b, p, p.clone().setY(y + 0.22), 0.014, 0.014, iron);
+  // Clear enough to see the candle through, with a cold tint.
+  wall(y + 0.015, 0.072, y + 0.215, 0.072, c('#b9cfc9'), PANE_UV);
+  rod(b, [V(x, y + 0.015, z), V(x, y + 0.095, z)], 0.024, c('#e8dcba'), 8, 0.92);
+  rod(b, [V(x, y + 0.09, z), V(x + 0.004, y + 0.118, z)], 0.004, BLACK, 4, 1);
+  return [x, y + 0.12, z];
+}
+
+/** What is alight in it at night: the whole pane, or it would be lost from as far as the post shows. */
 function flame([x, y, z]: readonly [number, number, number]): BufferGeometry {
   const b = new Builder();
   const k = c('#ffffff');
-  tube(
-    b,
-    [-0.075, 0, 0.075].map((h, i) => ({
-      at: V(x, y + h, z),
-      radius: i === 1 ? 0.09 : 0.074,
-      color: k,
-    })),
-    8,
-  );
+  const [p, q] = [square(x, y - 0.1, z, 0.066), square(x, y + 0.092, z, 0.066)];
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    facet(b, [p[i]!, p[j]!, q[j]!, q[i]!], k);
+  }
   return b.geometry();
 }
 
+/** A leaning post with a lantern on its arm. Nobody has lived here for weeks; it is lit at night. */
 function lanternPost(): Trace {
   const b = new Builder();
   rod(b, [V(0, -0.3, 0), V(0.05, 1.2, 0), V(0.14, 2.5, 0.02)], 0.065, WOOD, 8);
@@ -144,7 +164,7 @@ function lanternPost(): Trace {
   for (const y of [2.2, 2.25, 2.3])
     rod(b, [V(0.05, y, 0.075), V(0.2, y + 0.02, 0.07)], 0.012, ROPE, 4, 1);
   const lamp = lantern(b, V(0.68, 2.38, 0.03));
-  return { shape: b.geometry(), clear: 1.5, solid: 0.2, lamp, glass: flame(lamp) };
+  return { shape: b.geometry(), clear: 1.5, solid: 0.2, lamp, flame: flame(lamp) };
 }
 
 /** Washing still on the line. From far off they are people; one has a hole worn through its chest. */
@@ -334,81 +354,184 @@ function cabin(): Trace {
 }
 
 /** A tarp shelter with one corner down, and a bedroll pulled halfway out of it. */
+/**
+ * A tarp thrown over a rope between two posts: it hangs from the rope in folds, is pegged down at
+ * the back and held out at the front, and a bedroll lies under it as if made up for the night.
+ */
 function shelter(): Trace {
   const b = new Builder();
   const dark = c('#3f5a4c');
   const light = c('#7f9a6c');
-  rod(b, [V(-1.15, -0.2, 0), V(-1.1, 1.62, 0)], 0.04, WOOD, 6);
-  rod(b, [V(1.15, -0.2, 0.2), V(1.0, 1.35, 0.1)], 0.04, WOOD, 6);
-  rod(b, [V(-1.1, 1.56, 0), V(1.0, 1.3, 0.1)], 0.02, ROPE, 5, 1);
+  const [W, top] = [1.12, 1.55];
+  // The posts stand outside the cloth, and end at the rope.
+  const post = (s: number) => V(s * (W + 0.2), top + 0.06, 0);
+  for (const s of [-1, 1]) {
+    rod(b, [V(s * (W + 0.27), -0.3, 0.03), post(s)], 0.045, WOOD, 7, 0.85);
+    // Two turns of rope, and a line to a peg.
+    for (const y of [0, 0.035])
+      rod(
+        b,
+        [post(s).add(V(-0.05, y - 0.05, 0.03)), post(s).add(V(0.05, y - 0.05, 0.03))],
+        0.02,
+        ROPE,
+        5,
+        1,
+      );
+    rod(b, [post(s).add(V(0, -0.03, 0)), V(s * (W + 1), 0, 0.1)], 0.009, ROPE, 4, 1);
+  }
+  const rope = (x: number) => top - 0.09 * (1 - (x / (W + 0.2)) ** 2);
+  rod(
+    b,
+    Array.from({ length: 9 }, (_, i) => {
+      const x = (i / 4 - 1) * (W + 0.2);
+      return V(x, rope(x), 0);
+    }),
+    0.013,
+    ROPE,
+    5,
+    1,
+  );
+  // v: 0 at the held-out front edge, `ridge` on the rope, 1 at the pegs behind.
+  const ridge = 0.32;
+  const pegs = 4;
   const sheet = (u: number, v: number) => {
-    const x = -1.25 + 2.4 * u;
-    const ridge = 1.58 - 0.26 * u - 0.12 * Math.sin(Math.PI * u);
-    const y =
-      ridge * (1 - v) ** 0.9 +
-      0.1 * Math.sin(Math.PI * v) * Math.sin(u * 7) -
-      0.16 * Math.sin(Math.PI * v) * Math.sin(Math.PI * u);
-    return V(x + 0.12 * v * Math.sin(u * 5), Math.max(0.03, y), -1.7 * v + 0.06);
+    const x = (2 * u - 1) * W;
+    const up = rope(x) + 0.016;
+    const held = Math.abs(Math.sin(u * Math.PI * (v < ridge ? 2 : pegs)));
+    if (v < ridge) {
+      const t = 1 - v / ridge;
+      // Between the two sticks its edge hangs in scallops.
+      const y = up - 0.34 * t - 0.09 * Math.sin(Math.PI * t) - 0.12 * t * t * held;
+      return V(x * (1 + 0.05 * t), y, 0.82 * t - 0.05 * t * held);
+    }
+    const t = (v - ridge) / (1 - ridge);
+    // It sags inwards, and stiff folds run up from each peg.
+    const fold =
+      0.07 * t * t * held ** 0.7 + 0.018 * Math.sin(u * 31 + t * 3) * Math.sin(Math.PI * t);
+    const y = up * (1 - t) - 0.2 * Math.sin(Math.PI * t) + 0.11 * held * t ** 5;
+    return V(x * (1 + 0.1 * t), Math.max(0.02, y), -1.62 * t + 0.42 * fold * 3);
   };
-  cloth(
-    b,
-    32,
-    16,
-    sheet,
-    (u, v) => {
-      // Sun-bleached along the ridge, creased, and green-black with damp where it meets the ground.
-      const crease = Math.abs(Math.sin(u * 15 + 2.5 * Math.sin(v * 4))) ** 6;
-      const damp = Math.max(0, v - 0.55 - 0.12 * Math.sin(u * 9)) * 1.6;
-      return dark
-        .clone()
-        .lerp(light, 0.85 * (1 - v) + 0.14 * Math.sin(u * 13 + v * 5))
-        .multiplyScalar(1 - 0.42 * crease)
-        .lerp(c('#2b2f26'), Math.min(0.8, damp));
-    },
-    (u, v) => Math.abs(u - 0.6 - 0.12 * v) < 0.035 * Math.sin(Math.PI * v), // a slit
-  );
-  cloth(
-    b,
-    14,
-    4,
-    (u, v) =>
-      V(-1.25 + 2.4 * u, 1.55 - 0.26 * u - 0.12 * Math.sin(Math.PI * u) - 0.28 * v, 0.07 + 0.1 * v),
-    (u) => dark.clone().lerp(light, 0.6 + 0.12 * Math.sin(u * 13)),
-  );
-  // Seams down the cloth and a cord round its hem.
-  const line = (points: Vector3[], k: Color) =>
+  const shade = (u: number, v: number) => {
+    const t = Math.abs(v - ridge) / (v < ridge ? ridge : 1 - ridge);
+    const held = Math.abs(Math.sin(u * Math.PI * pegs));
+    return dark
+      .clone()
+      .lerp(light, 0.9 - 0.75 * t + 0.1 * Math.sin(u * 13))
+      .multiplyScalar(1 - 0.35 * t * (1 - held) ** 2)
+      .lerp(c('#2b2f26'), v < ridge ? 0 : Math.max(0, t - 0.7) * 1.8);
+  };
+  cloth(b, 32, 22, (u, v) => sheet(u, v), shade);
+  const run = Array.from({ length: 25 }, (_, i) => i / 24);
+  const hem = dark.clone().multiplyScalar(0.62);
+  for (const line of [
+    run.map((t) => sheet(t, 0)),
+    run.map((t) => sheet(t, 1)),
+    run.map((t) => sheet(0, t)),
+    run.map((t) => sheet(1, t)),
+  ])
+    rod(b, line, 0.017, hem, 5, 1);
+  for (const u of [0.33, 0.67])
     rod(
       b,
-      points.map((p) => p.add(V(0, 0.012, 0))),
-      0.011,
-      k,
+      run.map((t) => sheet(u, t).add(V(0, 0.006, 0))),
+      0.007,
+      hem,
       4,
       1,
     );
-  const run = Array.from({ length: 13 }, (_, i) => i / 12);
-  for (const u of [0.22, 0.44, 0.8])
-    line(
-      run.map((v) => sheet(u, v)),
-      c('#26352d'),
+  // Two sticks hold the front out; pegs hold the back.
+  for (const u of [0, 1]) {
+    const at = sheet(u, 0);
+    const out = u ? 1 : -1;
+    rod(
+      b,
+      [V(at.x + out * 0.08, -0.2, at.z + 0.16), at.clone().add(V(0, 0.02, 0))],
+      0.024,
+      PALE,
+      6,
+      0.8,
     );
-  line(
-    run.map((u) => sheet(u, 0.98)),
-    ROPE,
-  );
-  // The bedroll, dragged out into the open.
-  cloth(
-    b,
-    6,
-    12,
-    (u, v) =>
-      V(
-        -0.3 + 0.72 * (u - 0.5) + 0.25 * v * v,
-        0.04 + 0.15 * Math.sin(Math.PI * u) * (1 - 0.6 * v) + 0.03 * Math.sin(v * 12),
-        -0.9 + 2.3 * v,
-      ),
-    (u, v) => c('#a8563c').multiplyScalar(0.75 + 0.3 * Math.sin(Math.PI * u) - 0.15 * v),
-  );
+    rod(b, [at, V(at.x + out * 0.5, 0, at.z + 0.85)], 0.008, ROPE, 4, 1);
+  }
+  for (let i = 0; i <= pegs; i++) {
+    const at = sheet(i / pegs, 1);
+    rod(
+      b,
+      [at.clone().add(V(0, 0.09, 0.03)), at.clone().add(V(0, -0.1, -0.05))],
+      0.014,
+      PALE,
+      5,
+      0.7,
+    );
+  }
+  bedroll(b, V(-0.1, 0, -0.42));
   return { shape: b.geometry(), clear: 2.3, solid: 1 };
+}
+
+/** A foam mat with a blanket turned back on it, and the rest still rolled and strapped. */
+function bedroll(b: Builder, at: Vector3): void {
+  const wool = c('#a8563c');
+  const mat = c('#54624f');
+  const L = 0.92;
+  const flat = (w: number, y: number, x0: number, x1: number, k: (u: number, v: number) => Color) =>
+    cloth(
+      b,
+      14,
+      8,
+      (u, v) => {
+        const side = Math.min(1, 6 * Math.min(v, 1 - v));
+        const wave = 0.012 * Math.sin(u * 17 + v * 3) * Math.sin(v * 9);
+        return at.clone().add(V(x0 + (x1 - x0) * u, 0.012 + (y + wave) * side, (v - 0.5) * w));
+      },
+      k,
+    );
+  flat(0.66, 0.035, -L, L * 0.62, (u) =>
+    mat.clone().multiplyScalar(0.85 + 0.12 * Math.sin(u * 60)),
+  );
+  flat(0.6, 0.1, -L * 0.45, L * 0.62, (u, v) =>
+    wool.clone().multiplyScalar((Math.abs(v - 0.5) > 0.36 ? 0.6 : 0.95) - 0.12 * (1 - u)),
+  );
+  // The turned-back edge, paler inside.
+  rod(
+    b,
+    [at.clone().add(V(-L * 0.45, 0.11, -0.28)), at.clone().add(V(-L * 0.42, 0.11, 0.28))],
+    0.045,
+    c('#cda882'),
+    8,
+    1,
+  );
+  // The roll at the foot: its spiral shows at both ends.
+  const [x, r] = [at.x + L * 0.72, 0.15];
+  const y = at.y + r;
+  const from = b.count;
+  rod(b, [V(x, y, at.z - 0.33), V(x, y, at.z + 0.33)], r, wool, 16, 1);
+  for (let i = from; i < b.count; i++) b.uv[i * 2] = b.uv[i * 2 + 1] = CLOTH_UV;
+  for (const s of [-1, 1]) {
+    const z = at.z + s * 0.331;
+    const disc = Array.from({ length: 16 }, (_, i) => {
+      const a = (s * i * 6.283) / 16;
+      return V(x + Math.cos(a) * r, y + Math.sin(a) * r, z);
+    });
+    facet(b, disc, wool.clone().multiplyScalar(0.5), CLOTH_UV);
+    const coil = Array.from({ length: 30 }, (_, i) => {
+      const [a, q] = [i * 0.62, r * (0.96 - (0.86 * i) / 30)];
+      return V(x + Math.cos(a) * q, y + Math.sin(a) * q, z + s * 0.004);
+    });
+    rod(b, coil, 0.0085, c('#cda882'), 4, 1);
+    const strap = Array.from({ length: 17 }, (_, i) => {
+      const a = (i / 16) * 6.283;
+      return V(x + Math.cos(a) * (r + 0.004), y + Math.sin(a) * (r + 0.004), at.z + s * 0.17);
+    });
+    rod(b, strap, 0.013, c('#4a2f20'), 4, 1);
+    plank(
+      b,
+      V(x - r * 0.72, y + r * 0.62, at.z + s * 0.17),
+      V(x - r * 0.5, y + r * 0.9, at.z + s * 0.17),
+      0.045,
+      0.02,
+      c('#c8a04a'),
+    );
+  }
 }
 
 /** A pack torn open against a stake, its insides trailing away from it. */
@@ -514,32 +637,113 @@ function loneChair(): Trace {
   const lamp = lantern(b, V(0.66, 2.02, 1.02));
   asCloth(seat!);
   const shape = mergeGeometries([wood, seat!, b.geometry()])!;
-  return { shape, clear: 1.9, solid: 0.7, lamp, glass: flame(lamp) };
+  return { shape, clear: 1.9, solid: 0.7, lamp, flame: flame(lamp) };
 }
 
-/** A trail sign. The arrow has been turned to the trees, and the name scratched out. */
+/** A board with a pointed end, turned to `way` (1 or -1), its lettering gouged out. */
+function pointer(b: Builder, at: Vector3, long: number, way: number, dip: number, k: Color): void {
+  const [h, t] = [0.115, 0.022];
+  const p = (x: number, y: number, z: number) =>
+    V(at.x + way * x, at.y + y - dip * x, at.z + z * way);
+  const shape = [
+    [-0.16, -h],
+    [long, -h * 0.94],
+    [long + 0.13, 0],
+    [long, h * 0.94],
+    [-0.2, h],
+    [-0.12, 0.02],
+  ] as const;
+  for (const z of [t, -t]) {
+    const ring = shape.map(([x, y]) => p(x, y, z));
+    facet(b, z > 0 ? ring : ring.reverse(), k);
+  }
+  shape.forEach(([x, y], i) => {
+    const [u, v] = shape[(i + 1) % shape.length]!;
+    facet(b, [p(x, y, t), p(x, y, -t), p(u, v, -t), p(u, v, t)], k.clone().multiplyScalar(1.25));
+  });
+  const cut = c('#1c1512');
+  for (let i = 0; i < 6; i++) {
+    const x = 0.08 + ((long - 0.12) * i) / 6;
+    const y = i % 2 ? 0.05 : -0.05;
+    const [q, r] = [p(x, y, t + 0.003), p(x + 0.09, -y * 0.8, t + 0.003)];
+    if (way < 0) [q.z, r.z] = [at.z + t + 0.003, at.z + t + 0.003];
+    plank(b, q, r, 0.006, 0.02, cut, V(0, 0, 1));
+  }
+}
+
+/** A trail sign. Both arrows have been turned to the trees, and the names scratched out. */
 function sign(): Trace {
   const b = new Builder();
-  rod(b, [V(0, -0.3, 0), V(-0.05, 1.5, 0.02)], 0.06, WOOD, 7, 0.95);
-  const board = (y: number, x0: number, x1: number, dip: number, k: Color) => {
-    plank(b, V(x0, y, 0.07), V(x1, y - dip, 0.07), 0.05, 0.24, k, V(0, 1, 0));
-    for (let i = 0; i < 5; i++) {
-      const x = x0 + (x1 - x0) * (0.18 + 0.15 * i);
-      const at = y - (dip * (x - x0)) / (x1 - x0);
-      plank(
-        b,
-        V(x, at - 0.07, 0.102),
-        V(x + 0.07, at + 0.07, 0.102),
-        0.008,
-        0.022,
-        c('#1c1512'),
-        V(0, 0, 1),
-      );
-    }
-  };
-  board(1.32, -0.42, 0.62, 0.1, PALE);
-  board(1.0, -0.5, 0.36, -0.12, PALE.clone().multiplyScalar(0.8));
+  rod(b, [V(0, -0.3, 0), V(-0.05, 1.62, 0.0)], 0.06, WOOD, 8, 0.9);
+  pointer(b, V(-0.02, 1.4, 0.07), 0.62, 1, 0.1, PALE);
+  pointer(b, V(-0.02, 1.1, 0.075), 0.5, -1, -0.08, PALE.clone().multiplyScalar(0.78));
   return { shape: b.geometry(), clear: 1.5, solid: 0.2 };
+}
+
+/** A notice board under a little roof: photographs of the missing, every face burnt out. */
+function notices(): Trace {
+  const b = new Builder();
+  for (const s of [-1, 1])
+    rod(b, [V(s * 0.56, -0.3, 0), V(s * 0.56, 1.68, 0)], 0.045, WOOD, 7, 0.95);
+  for (let i = 0; i < 4; i++)
+    plank(
+      b,
+      V(-0.6, 0.84 + i * 0.19, 0.01),
+      V(0.6, 0.835 + i * 0.19, 0.01),
+      0.035,
+      0.18,
+      WOOD.clone().multiplyScalar(0.9 + 0.12 * (i % 2)),
+    );
+  for (const s of [-1, 1])
+    plank(
+      b,
+      V(-0.72, 1.7, s * 0.12),
+      V(0.72, 1.69, s * 0.12),
+      0.3,
+      0.03,
+      c('#5c4a40'),
+      V(0, 1, s * 0.6),
+    );
+  [
+    [-0.4, 1.28, 0.06, 1],
+    [-0.12, 1.3, -0.05, 1],
+    [0.17, 1.26, 0.03, 1],
+    [0.43, 1.3, 0.1, 0.9],
+    [-0.3, 0.98, -0.08, 0.9],
+    [0.02, 0.97, 0.05, 1],
+    [0.34, 0.95, -0.14, 1],
+  ].forEach(([x, y, turn, size], i) => {
+    const at = (u: number, v: number, z: number) => {
+      const [p, q] = [(u - 0.5) * 0.2 * size!, (v - 0.5) * 0.27 * size!];
+      return V(
+        x! + p * Math.cos(turn!) - q * Math.sin(turn!),
+        y! + p * Math.sin(turn!) + q * Math.cos(turn!),
+        0.034 + z,
+      );
+    };
+    const paper = c(i % 3 === 1 ? '#cdbd94' : '#ded3b4');
+    // Loose at the foot: its corners have curled.
+    cloth(
+      b,
+      4,
+      4,
+      (u, v) => at(u, 1 - v, 0.004 + 0.035 * v ** 4 * Math.abs(u - 0.4)),
+      (_, v) => paper.clone().multiplyScalar(1 - 0.18 * v),
+    );
+    const oval = (r: number, k: Color, z: number) =>
+      facet(
+        b,
+        Array.from({ length: 10 }, (_, j) =>
+          at(0.5 + r * Math.cos(j * 0.628), 0.6 + r * 0.95 * Math.sin(j * 0.628), z),
+        ),
+        k,
+      );
+    oval(0.3, c('#8d7c5e'), 0.007);
+    oval(0.19, BLACK, 0.009);
+    plank(b, at(0.2, 0.17, 0.007), at(0.8, 0.17, 0.007), 0.004, 0.012, c('#5b5140'), V(0, 0, 1));
+    rod(b, [at(0.5, 0.95, 0), at(0.5, 0.95, 0.02)], 0.008, c('#8c2f24'), 5, 1);
+  });
+  return { shape: b.geometry(), clear: 1.6, solid: 0.6 };
 }
 
 /** Boots set down one behind the other, neatly, walking off the way into the trees. */
@@ -553,27 +757,84 @@ function boots(): Trace {
   return { shape: mergeGeometries(parts)!, clear: 1.25, solid: 0.4 };
 }
 
-/** One boot on its sole, toe to +z, empty. */
+/** One pair, side by side, and a candle in a jar by the heels. */
+export function leftBoots(): { shape: BufferGeometry; flame: BufferGeometry } {
+  const pair = [-1, 1].map((s) => {
+    const g = upright();
+    g.rotateY(s * 0.05);
+    g.translate(s * 0.09, 0, 0);
+    return g;
+  });
+  const b = new Builder();
+  const [x, z] = [0.3, -0.02];
+  const wax = c('#eadfbf');
+  rod(b, [V(x, 0, z), V(x, 0.12, z)], 0.036, wax, 9, 0.94);
+  facet(
+    b,
+    Array.from({ length: 9 }, (_, i) =>
+      V(x + 0.034 * Math.cos(-i * 0.698), 0.12, z + 0.034 * Math.sin(-i * 0.698)),
+    ),
+    wax.clone().multiplyScalar(0.8),
+  );
+  rod(b, [V(x, 0.12, z), V(x + 0.003, 0.145, z)], 0.004, BLACK, 4, 1);
+  b.uv.fill(PLAIN);
+  const f = new Builder();
+  tube(
+    f,
+    [
+      [0.128, 0.004],
+      [0.145, 0.013],
+      [0.165, 0.01],
+      [0.2, 0.001],
+    ].map(([y, radius]) => ({ at: V(x, y!, z), radius: radius!, color: c('#ffffff') })),
+    6,
+  );
+  return { shape: mergeGeometries([...pair, b.geometry()])!, flame: f.geometry() };
+}
+
+/** One boot on its sole, toe to +z, empty: outlines of a foot stacked from the sole to the cuff. */
 function upright(): BufferGeometry {
   const b = new Builder();
-  const hide = c('#7b4a2b');
-  tube(
-    b,
-    (
-      [
-        [0, 0.05, 0.26, 0.028, hide],
-        [0, 0.055, 0.23, 0.055, hide],
-        [0, 0.065, 0.13, 0.062, hide],
-        [0, 0.08, 0.04, 0.066, hide],
-        [0, 0.15, -0.01, 0.062, hide],
-        [0, 0.33, -0.02, 0.07, c('#94603a')],
-        [0, 0.325, -0.02, 0.056, BLACK],
-        [0, 0.24, -0.02, 0.003, BLACK],
-      ] as const
-    ).map(([x, y, z, radius, color]) => ({ at: V(x, y, z), radius, color })),
-    12,
-  );
-  plank(b, V(0, 0.012, -0.08), V(0, 0.012, 0.29), 0.115, 0.03, c('#2c2422'));
+  const [hide, worn, sole] = [c('#6f4126'), c('#8f5a36'), c('#241d1a')];
+  const rings = [
+    // height, middle, half length, half width
+    [0, 0.09, 0.15, 0.05, sole],
+    [0.026, 0.09, 0.154, 0.056, sole],
+    [0.027, 0.088, 0.146, 0.05, sole],
+    [0.034, 0.088, 0.146, 0.051, hide],
+    [0.066, 0.085, 0.144, 0.054, worn],
+    [0.09, 0.072, 0.128, 0.052, worn],
+    [0.115, 0.046, 0.1, 0.048, hide],
+    [0.15, 0.018, 0.074, 0.046, hide],
+    [0.2, 0, 0.062, 0.048, hide],
+    [0.29, -0.006, 0.066, 0.055, hide],
+    [0.31, -0.006, 0.071, 0.06, worn],
+    [0.335, -0.006, 0.07, 0.059, worn],
+    [0.334, -0.006, 0.058, 0.047, BLACK],
+    [0.2, -0.004, 0.04, 0.034, BLACK],
+    [0.2, -0.004, 0.001, 0.001, BLACK],
+  ] as const;
+  const sides = 14;
+  for (const [y, z, long, wide, k] of rings)
+    for (let i = 0; i <= sides; i++) {
+      const a = (i / sides) * 6.2832;
+      // Broad at the toe, drawn in at the heel.
+      const w = wide * (1 + 0.16 * Math.sin(a) * (y < 0.12 ? 1 : 0));
+      b.vertex(V(Math.cos(a) * w, y, z + Math.sin(a) * long), V(0, 1, 0), k, PLAIN, PLAIN);
+    }
+  for (let k = 0; k < rings.length - 1; k++)
+    for (let i = 0; i < sides; i++) {
+      const o = k * (sides + 1) + i;
+      b.quad(o, o + sides + 1, o + sides + 2, o + 1);
+    }
+  b.smoothNormals();
+  const from = b.count;
+  for (let i = 0; i < 5; i++) {
+    const [y, z] = [0.108 + i * 0.036, [0.15, 0.108, 0.082, 0.067, 0.063][i]!];
+    rod(b, [V(-0.03, y, z - 0.008), V(0.03, y + 0.014, z)], 0.0045, PALE, 4, 1);
+  }
+  rod(b, [V(0.02, 0.27, 0.06), V(0.05, 0.2, 0.085), V(0.055, 0.12, 0.09)], 0.004, PALE, 4, 1);
+  for (let i = from; i < b.count; i++) b.uv[i * 2] = b.uv[i * 2 + 1] = PLAIN;
   return b.geometry();
 }
 
@@ -586,16 +847,16 @@ function cairn(): Trace {
   for (let i = 0; i < 6; i++) {
     // Each a stone of its own, flat, lying a little off the one below.
     const r = 0.36 * 0.8 ** i * rng.float(0.92, 1.1);
-    const flat = rng.float(0.3, 0.42);
-    const g = stone(`cairn${i}`, 11, flat, i % 2 ? '#8f8a84' : '#a7a29a', 0.62, 3);
+    const flat = rng.float(0.2, 0.27);
+    const g = slab(`cairn${i}`);
     g.rotateY(rng.float(0, 6));
-    g.scale(r, r, r * rng.float(0.78, 0.95));
-    g.rotateZ(rng.float(-0.07, 0.07));
-    g.translate(rng.float(-0.05, 0.05), y + r * flat * 0.8, rng.float(-0.04, 0.04));
+    g.scale(r, r * flat * 2, r * rng.float(0.8, 0.95));
+    g.rotateZ(rng.float(-0.05, 0.05));
+    g.translate(rng.float(-0.04, 0.04), y + r * flat, rng.float(-0.03, 0.03));
     const grain = g.getAttribute('uv');
-    for (let k = 0; k < grain.count; k++) grain.setXY(k, 0.5, 0.5);
+    for (let k = 0; k < grain.count; k++) grain.setXY(k, PLAIN, PLAIN);
     pile.push(g);
-    y += r * flat * 1.62;
+    y += r * flat * 1.9;
   }
   const stick = (from: Vector3, to: Vector3, r = 0.016) => rod(b, [from, to], r, BONE, 5, 0.7);
   const hip = V(0, y + 0.05, 0.02);
@@ -620,7 +881,7 @@ function cairn(): Trace {
 const pitched =
   (deep: string, lit: string): (() => Trace) =>
   () => {
-    const { wood, cloth: sheet, black } = tent();
+    const { wood, cloth: sheet, black } = tent(lit);
     const [a, z] = [c(deep), c(lit)];
     const dye = sheet!.getAttribute('color');
     const at = sheet!.getAttribute('position');
@@ -641,7 +902,7 @@ const pitched =
     const inside = black!.getAttribute('color');
     for (let i = 0; i < inside.count; i++) inside.setXYZ(i, 0, 0, 0);
     const shape = mergeGeometries([wood!, sheet!, black!])!;
-    return { shape, clear: 2.6, solid: 1.5 };
+    return { shape, body: sheet!, clear: 2.6, solid: 1.5 };
   };
 const greenTent = pitched('#243a30', '#7c8c58');
 const blueTent = pitched('#1f3d58', '#6f9fb4');
@@ -744,6 +1005,7 @@ export const TRACES = {
   pack,
   loneChair,
   sign,
+  notices,
   greenTent,
   blueTent,
   paleTent,
@@ -781,7 +1043,7 @@ const LURES = {
   loneChair: [18, 1.3, 26],
 } as const satisfies Partial<Record<TraceKind, readonly [number, number, number]>>;
 /** What is found up close, and the room it needs. The figure of sticks keeps to the dark places. */
-const FOUND: Partial<Record<TraceKind, number>> = { pack: 0.9, sign: 0.9 };
+const FOUND: Partial<Record<TraceKind, number>> = { pack: 0.9, sign: 0.9, notices: 1 };
 const DARK: Partial<Record<TraceKind, number>> = { effigy: 1.2, loneChair: 1.3 };
 
 /** Everything in this forest there is to walk towards. */
@@ -1079,8 +1341,54 @@ export function campLeavings(): BufferGeometry {
     (a) => 1 + 0.04 * Math.sin(a * 5) + 0.02 * Math.sin(a * 11),
   );
   disc(V(0, 0.42, 0), 0.275, V(0, 1, 0), cut);
-  rod(b, [V(0.05, 0.6, 0.02), V(0.42, 0.93, 0.1), V(0.62, 1.04, 0.14)], 0.02, c('#a87d4c'), 6, 1);
-  plank(b, V(-0.05, 0.42, 0), V(0.09, 0.66, 0.04), 0.035, 0.17, steel, V(1, 0, 0));
+  // Down through the bit, and out along the handle, square to each other.
+  const down = V(0.34, -0.94, 0);
+  const along = V(0.94, 0.34, 0);
+  const eye = V(-0.075, 0.585, 0.01);
+  const head = [
+    [-0.055, 0.034, 0.034, 0.019],
+    [0.03, 0.034, 0.03, 0.019],
+    [0.1, 0.05, 0.045, 0.011],
+    [0.2, 0.09, 0.062, 0.0015],
+  ].map(([d, near, far, thick]) =>
+    [
+      [-near!, thick!],
+      [far!, thick!],
+      [far!, -thick!],
+      [-near!, -thick!],
+    ].map(([x, z]) =>
+      eye
+        .clone()
+        .addScaledVector(down, d!)
+        .addScaledVector(along, x!)
+        .add(V(0, 0, z!)),
+    ),
+  );
+  facet(b, head[0]!, steel);
+  for (let k = 0; k < 3; k++)
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      facet(
+        b,
+        [head[k]![i]!, head[k + 1]![i]!, head[k + 1]![j]!, head[k]![j]!],
+        // Ground bright along the bit.
+        steel.clone().multiplyScalar(k === 2 ? 1.25 : 0.62),
+      );
+    }
+  const ash = c('#b98d58');
+  const grip = eye.clone().addScaledVector(along, 0.74);
+  plank(
+    b,
+    eye.clone().addScaledVector(along, -0.045),
+    grip,
+    0.026,
+    0.042,
+    ash,
+    V(0, 1, 0),
+    0.92,
+    0.3,
+  );
+  plank(b, grip, grip.clone().add(V(0.05, 0.005, 0)), 0.03, 0.054, ash, V(0, 1, 0), 0.9, 0.3);
   // Split billets thrown down round it.
   for (let i = 0; i < 9; i++) {
     const a = 0.6 + i * 0.74 + rng.float(-0.2, 0.2);

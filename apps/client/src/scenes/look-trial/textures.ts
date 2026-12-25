@@ -462,10 +462,10 @@ export function rockDetail(): Texture {
   // Weathered, not tiled: broad stains, grain, and a few hairline cracks that come and go.
   const h: Field = (u, v) => {
     const crack =
-      (1 - step(0, 0.07, Math.abs(2 * value(u + 0.06 * value(u, v, 9, 9, 4), v, 3, 4, 71) - 1))) *
-      step(0.5, 0.75, value(u, v, 4, 3, 73));
+      (1 - step(0, 0.055, Math.abs(2 * value(u + 0.09 * value(u, v, 9, 9, 4), v, 3, 4, 71) - 1))) *
+      step(0.35, 0.55, value(u, v, 4, 3, 73));
     const grain = 0.5 * value(u, v, 13, 13, 2) + 0.3 * value(u, v, 29, 29, 9);
-    return (0.3 + 0.5 * value(u, v, 4, 4, 5) + 0.4 * grain) * (1 - 0.5 * crack);
+    return (0.3 + 0.5 * value(u, v, 4, 4, 5) + 0.4 * grain) * (1 - 0.85 * crack);
   };
   return detail(
     256,

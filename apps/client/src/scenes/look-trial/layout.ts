@@ -10,7 +10,7 @@ export interface Spot {
   z: number;
 }
 
-/** The trail's centre line, from behind the camp to the foot of the tower's knoll. */
+/** The trail's centre line, from behind the camp to the foot of the tower's stairs. */
 const TRAIL: readonly (readonly [number, number])[] = [
   [-1.5, 30],
   [0.4, 22],
@@ -26,9 +26,12 @@ const TRAIL: readonly (readonly [number, number])[] = [
   [1.6, -46],
   [-0.8, -54],
   [-1.2, -62],
-  [-0.6, -70],
+  [0.9, -69],
+  [3, -73.6],
 ];
 export const TOWER: Spot = { x: -0.6, z: -78 };
+/** The foot of the tower's stairs. */
+export const STAIRS: Spot = { x: 3, z: -74.2 };
 /** The hollowed campsite's clearing beside the trail. */
 export const CAMPSITE = { x: 7.6, z: -18.5, r: 4.4 } as const;
 /** The row of chairs beside the trail. */

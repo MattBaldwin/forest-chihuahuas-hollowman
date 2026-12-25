@@ -654,11 +654,11 @@ export function hollow(seed: string, bark: readonly [lip: string, foot: string])
   // Each ring: how wide, how far out of the trunk, how dark. The last two are the empty inside.
   const rings = [
     [1.62, -0.14, 0.8],
-    [1.3, 0.06, 1.05],
-    [1.06, 0.12, 0.9],
-    [0.94, 0.1, 0.12],
-    [0.84, 0.065, 0],
-    [0.02, 0.06, 0],
+    [1.32, 0.09, 1.05],
+    [1.08, 0.18, 0.9],
+    [0.95, 0.165, 0.12],
+    [0.86, 0.14, 0],
+    [0.02, 0.135, 0],
   ] as const;
   rings.forEach(([w, out, tone], k) => {
     for (let i = 0; i <= sides; i++) {
@@ -1092,6 +1092,98 @@ export function fallen(
         const [u, v] = [rows[k - 1]!, rows[k]!];
         b.index.push(u[q]!, u[q + 1]!, v[q + 1]!, u[q]!, v[q + 1]!, v[q]!);
       }
+  }
+  return b.geometry();
+}
+
+/** Clover: small three-leaved heads on a cushion, a few in flower. */
+export function clover(seed: string, detail: Detail = 0): BufferGeometry {
+  const rng = createRng(seed);
+  const b = new Builder();
+  const [low, high, white] = [c('#1f5232'), c('#5f9a4c'), c('#c3a6a4')];
+  const heads = [26, 11, 6][detail]!;
+  const wide = [1, 1.5, 2][detail]!;
+  for (let i = 0; i < heads; i++) {
+    const [a, r] = [rng.float(0, 6.28), 0.3 * Math.sqrt(rng.next())];
+    const at = V(Math.cos(a) * r, rng.float(0.035, 0.085) * (1.2 - r), Math.sin(a) * r);
+    const turn = rng.float(0, 6.28);
+    const size = rng.float(0.026, 0.042) * wide;
+    const color = low.clone().lerp(high, rng.float(0.3, 1));
+    const middle = b.vertex(
+      at,
+      V(0, 1, 0),
+      color.clone().multiplyScalar(0.55),
+      SOLID.u,
+      SOLID.v,
+      0.15,
+    );
+    for (let k = 0; k < 3; k++) {
+      const t = turn + k * 2.094;
+      const p = (off: number, out: number, up: number) =>
+        b.vertex(
+          at
+            .clone()
+            .add(V(Math.cos(t + off) * size * out, up * size, Math.sin(t + off) * size * out)),
+          V(Math.cos(t) * 0.3, 1, Math.sin(t) * 0.3).normalize(),
+          color,
+          SOLID.u,
+          SOLID.v,
+          0.15,
+        );
+      b.quad(middle, p(0.62, 0.85, 0.28), p(0, 1.05, 0.16), p(-0.62, 0.85, 0.28));
+    }
+    if (detail || i % 9) continue;
+    const top = at.clone().add(V(0.01, 0.055, 0));
+    for (let k = 0; k < 4; k++) {
+      const t = turn + k * 1.571;
+      const q = [0, 1.571].map((o) =>
+        b.vertex(
+          top.clone().add(V(Math.cos(t + o) * 0.012, -0.004, Math.sin(t + o) * 0.012)),
+          V(Math.cos(t), 0.6, Math.sin(t)).normalize(),
+          white,
+          SOLID.u,
+          SOLID.v,
+          0.2,
+        ),
+      );
+      const tip = b.vertex(
+        top.clone().add(V(0, 0.011, 0)),
+        V(0, 1, 0),
+        white,
+        SOLID.u,
+        SOLID.v,
+        0.2,
+      );
+      b.index.push(q[0]!, tip, q[1]!);
+    }
+  }
+  return b.geometry();
+}
+
+/** Dead twigs dropped from above, lying across each other. */
+export function twigs(seed: string, detail: Detail = 0): BufferGeometry {
+  const rng = createRng(seed);
+  const b = new Builder();
+  for (let i = 0; i < [6, 4, 2][detail]!; i++) {
+    const a = rng.float(0, 6.28);
+    const long = rng.float(0.12, 0.34);
+    const mid = V(rng.float(-0.2, 0.2), rng.float(0.015, 0.04), rng.float(-0.2, 0.2));
+    const dir = V(Math.cos(a), rng.float(-0.04, 0.1), Math.sin(a));
+    const bend = V(-dir.z, 0, dir.x).multiplyScalar(rng.float(-0.05, 0.05));
+    const color = c('#6e5a48').lerp(c('#a39077'), rng.next());
+    const radius = rng.float(0.005, 0.011);
+    tube(
+      b,
+      [-1, 0.1, 1].map((t) => ({
+        at: mid
+          .clone()
+          .addScaledVector(dir, long * t)
+          .addScaledVector(bend, 1 - t * t),
+        radius: radius * (1 - 0.3 * t),
+        color,
+      })),
+      detail ? 3 : 4,
+    );
   }
   return b.geometry();
 }
