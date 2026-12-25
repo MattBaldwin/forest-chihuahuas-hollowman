@@ -131,6 +131,13 @@ export {
 } from './types/poi-part';
 export { default as PoiType, type PoiDef } from './types/poi';
 export { default as LandmarkType, type LandmarkDef } from './types/landmark';
+export {
+  default as StartScenarioType,
+  StartPlace,
+  StartStack,
+  checkStartScenarios,
+  type StartScenarioDef,
+} from './types/start-scenario';
 export * from './schema/scenery';
 export * from './schema/placement';
 export * from './schema/icon';

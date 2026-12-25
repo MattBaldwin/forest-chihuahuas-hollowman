@@ -36,6 +36,7 @@ const SOURCE_TEXT: Readonly<Record<Exclude<XpSource, 'SYNC'>, string>> = {
   POI_DISCOVERY: 'New place found',
   RECRUITMENT: 'Chihuahua recruited',
   CAMP_UPGRADE: 'Camp upgraded',
+  START: 'Test start',
 };
 
 /** Why the XP came: "Kill", or "Night kill outside the light ×1.5" with the bonus. */
