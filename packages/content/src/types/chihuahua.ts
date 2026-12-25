@@ -219,6 +219,27 @@ export const Dialogue = z.object({
 export type Dialogue = z.infer<typeof Dialogue>;
 export const DIALOGUE_CONTEXTS = Object.keys(Dialogue.shape) as (keyof Dialogue)[];
 
+const Hex = z.string().regex(/^#[0-9a-f]{6}$/, 'A colour is six lowercase hex digits: "#a0673a"');
+
+/**
+ * How a type wears the shared chihuahua body (#63). The body is the same for every type (art
+ * direction): a type is its coat, its eyes and its collar, never its size.
+ */
+export const ChihuahuaLook = z.object({
+  coat: z.object({
+    base: Hex,
+    /** Belly, chest, muzzle, paws and the spots over the eyes. */
+    light: Hex,
+    /** Ear backs, the line down the back, tail tip and round the eyes. */
+    dark: Hex,
+    /** Inside the ears and mouth. */
+    skin: Hex,
+  }),
+  /** The colour the eyes glow. */
+  eyes: Hex,
+});
+export type ChihuahuaLook = z.infer<typeof ChihuahuaLook>;
+
 type ChihuahuaRuleFields = {
   id: string;
   rarity: Rarity;
@@ -279,6 +300,8 @@ const ChihuahuaType = defineContentType(
     dialogue: Dialogue,
     /** Its model: the shared chihuahua body with this type's coat, collar glow and eyes. */
     model: AssetRef,
+    /** How it wears that body. Types without one yet wear the Standard's (#63). */
+    look: ChihuahuaLook.optional(),
   }),
   { check: checkChihuahuas },
 );

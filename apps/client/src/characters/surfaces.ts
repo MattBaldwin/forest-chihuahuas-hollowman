@@ -70,6 +70,8 @@ export interface SurfaceSpec {
    * as cloth from further away than the weave resolves.
    */
   macro?: { detail: string; tile: number; normalScale: number };
+  /** How far light wraps past the terminator, per channel (`skin`), when not `SKIN_WRAP`. */
+  wrap?: readonly [number, number, number];
   /** The strand highlight (hair kinds), when not the default `HAIR_HIGHLIGHT`. */
   sheen?: HairSheen;
   /**
@@ -723,7 +725,7 @@ export class DetailMaterial extends MeshStandardMaterial {
     shader.uniforms.uFchRoughness = { value: s.roughness };
     shader.uniforms.uFchRoughnessDetail = { value: s.roughnessDetail };
     shader.uniforms.uFchAlbedoDetail = { value: s.albedoDetail };
-    shader.uniforms.uFchWrap = { value: SKIN_WRAP };
+    shader.uniforms.uFchWrap = { value: s.wrap ?? SKIN_WRAP };
     shader.uniforms.uFchUnitScale = { value: this.unitScale };
     const sheen = s.sheen ?? HAIR_HIGHLIGHT;
     shader.uniforms.uFchHairShift = { value: new Vector2(...sheen.shift) };

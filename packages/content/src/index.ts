@@ -81,6 +81,7 @@ export {
   danglingPendingRefs,
   isChihuahuaVoice,
   type ChihuahuaDef,
+  type ChihuahuaLook,
   type ChihuahuaRole,
   type ChihuahuaStats,
   type Dialogue,
