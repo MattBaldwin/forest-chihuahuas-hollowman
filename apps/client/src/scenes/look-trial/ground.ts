@@ -58,8 +58,8 @@ const SURFACE = /* glsl */ `
   vec3 nonPerturbedNormal = normal;`;
 
 export function createGround(): { mesh: Mesh; textures: Texture[] } {
-  const xs = lines(-95, 95, -13, 15, 0.34);
-  const zs = lines(-130, 60, -50, 16, 0.36);
+  const xs = lines(-95, 95, -13, 15, 0.46);
+  const zs = lines(-130, 60, -50, 16, 0.5);
   const n = xs.length * zs.length;
   const pos = new Float32Array(n * 3);
   const splat = new Float32Array(n * 4);
@@ -126,6 +126,5 @@ export function createGround(): { mesh: Mesh; textures: Texture[] } {
   const mesh = new Mesh(g, trialMaterial({ detail: textures[0]! }, extra));
   mesh.name = 'look-trial-ground';
   mesh.receiveShadow = true;
-  mesh.castShadow = true;
   return { mesh, textures };
 }

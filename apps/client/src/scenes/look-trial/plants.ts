@@ -21,6 +21,8 @@ export interface TreeModel {
   wood: BufferGeometry;
   leaves: BufferGeometry;
 }
+/** 0 up close, 1 in the middle distance, 2 far off: the same plant from fewer, larger pieces. */
+export type Detail = 0 | 1 | 2;
 
 function ramp(k: LeafColors): (t: number, out: Color) => Color {
   const [a, b, d] = [c(k.dark), c(k.mid), c(k.light)];
@@ -48,6 +50,7 @@ function card(
   color: Color,
   cell: LeafCell,
   wind: number,
+  cupped: boolean,
 ): void {
   const [x, y] = frame(face, V(), V());
   const cos = Math.cos(roll) * size * 0.5;
@@ -76,6 +79,10 @@ function card(
       wind,
     );
   });
+  if (!cupped) {
+    b.quad(id[0]!, id[1]!, id[2]!, id[3]!);
+    return;
+  }
   const mid = b.vertex(
     at.clone().addScaledVector(face, size * 0.1),
     normal,
@@ -93,6 +100,7 @@ function crown(
   puffs: readonly Puff[],
   colors: LeafColors,
   o: { cell: LeafCell; size: number; density: number; wind: number; core?: number },
+  detail: Detail = 0,
 ): void {
   const tint = ramp(colors);
   let lo = Infinity;
@@ -108,8 +116,12 @@ function crown(
   const at = V();
   const n = V();
   const face = V();
-  const ball = new IcosahedronGeometry(1, 2);
+  // Coarser balls have the same bulk, so the leaves in front still hide them.
+  const balls = [new IcosahedronGeometry(1, 1), new IcosahedronGeometry(1.14, 0)] as const;
+  const largest = Math.max(...puffs.map((p) => p.r));
   for (const p of puffs) {
+    const small = p.r < largest * 0.5;
+    const ball = balls[detail === 0 && !small ? 0 : 1];
     // The dark heart of each mass: nothing shows through but the leaves in front of it.
     const pos = ball.attributes.position!;
     const base = b.count;
@@ -123,8 +135,8 @@ function crown(
       tint(0.1 + 0.3 * (dir.y * 0.5 + 0.5), color).multiplyScalar(0.85);
       b.vertex(at, dir, color, SOLID.u, SOLID.v, o.wind * 0.5);
     }
-    for (let i = 0; i < pos.count; i++) b.index.push(base + i);
-    const count = Math.round(p.r * p.r * o.density);
+    if (detail < 2 || !small) for (let i = 0; i < pos.count; i++) b.index.push(base + i);
+    const count = Math.round(p.r * p.r * o.density * [1, 0.55, 0.17][detail]!);
     for (let i = 0; i < count; i++) {
       const y = 1 - (2 * (i + 0.5)) / count;
       const a = i * 2.39996 + p.at.x;
@@ -159,15 +171,40 @@ function crown(
         at,
         face,
         rng.float(0, 6.28),
-        o.size * rng.float(0.82, 1.2),
+        o.size * rng.float(0.82, 1.2) * [1, 1.28, 2.1][detail]!,
         n,
         color,
         o.cell,
         o.wind,
+        detail === 0,
       );
     }
   }
-  ball.dispose();
+  for (const b of balls) b.dispose();
+}
+
+/** The masses alone, a little fuller: what a crown's shadow is cast from. */
+function masses(puffs: readonly Puff[], size: number): BufferGeometry {
+  const b = new Builder();
+  const balls = [
+    new IcosahedronGeometry(size, 1),
+    new IcosahedronGeometry(size * 1.14, 0),
+  ] as const;
+  const largest = Math.max(...puffs.map((p) => p.r));
+  const white = c('#fff');
+  const dir = V();
+  for (const p of puffs) {
+    const pos = balls[p.r < largest * 0.5 ? 1 : 0].attributes.position!;
+    for (let i = 0; i < pos.count; i++) {
+      dir.fromBufferAttribute(pos, i);
+      const at = V(dir.x, dir.y * p.flat, dir.z)
+        .multiplyScalar(p.r)
+        .add(p.at);
+      b.index.push(b.vertex(at, dir, white, SOLID.u, SOLID.v));
+    }
+  }
+  for (const b of balls) b.dispose();
+  return b.geometry();
 }
 
 export interface BroadleafSpec {
@@ -188,7 +225,10 @@ export interface BroadleafSpec {
 }
 
 /** A trunk on flared roots, dividing into limbs that each carry a mass of leaves. */
-export function broadleaf(s: BroadleafSpec): TreeModel {
+export function broadleaf(
+  s: BroadleafSpec,
+  detail: Detail = 0,
+): TreeModel & { shade: () => BufferGeometry } {
   const rng = createRng(s.seed);
   const wood = new Builder();
   const leaves = new Builder();
@@ -225,7 +265,7 @@ export function broadleaf(s: BroadleafSpec): TreeModel {
   tube(
     wood,
     stops,
-    20,
+    [20, 12, 6][detail]!,
     (a, k) => {
       const y = heights[k]!;
       const root = Math.max(0, Math.cos(a * roots + phase + Math.sin(a * 2 + phase) * 0.7));
@@ -279,16 +319,27 @@ export function broadleaf(s: BroadleafSpec): TreeModel {
       color: top,
       wind: 0.2 * t,
     }));
-    tube(wood, limb, 7, undefined, 1);
+    tube(wood, detail < 2 ? limb : [limb[0]!, limb[3]!], [7, 4, 3][detail]!, undefined, 1);
   }
-  crown(leaves, rng, puffs, s.colors, {
-    cell: s.cell ?? 'broad',
-    size: s.cardSize ?? 1.25,
-    density: s.cell === 'small' ? 24 : 15,
-    wind: 1,
-    core: s.cell === 'small' ? 0.58 : 0.7,
-  });
-  return { wood: wood.geometry(), leaves: leaves.geometry() };
+  crown(
+    leaves,
+    rng,
+    puffs,
+    s.colors,
+    {
+      cell: s.cell ?? 'broad',
+      size: s.cardSize ?? 1.25,
+      density: s.cell === 'small' ? 24 : 15,
+      wind: 1,
+      core: s.cell === 'small' ? 0.58 : 0.7,
+    },
+    detail,
+  );
+  return {
+    wood: wood.geometry(),
+    leaves: leaves.geometry(),
+    shade: () => masses(puffs, 0.94),
+  };
 }
 
 export interface ConiferSpec {
@@ -303,7 +354,7 @@ export interface ConiferSpec {
 }
 
 /** Tiers of drooping boughs, each a folded card, on a straight dark trunk. */
-export function conifer(s: ConiferSpec): TreeModel {
+export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
   const rng = createRng(s.seed);
   const wood = new Builder();
   const leaves = new Builder();
@@ -317,7 +368,7 @@ export function conifer(s: ConiferSpec): TreeModel {
       radius: Math.max(0.03, s.girth * (1.1 - 1.05 * (Math.max(0, y) / s.height))),
       color: foot.clone().lerp(body, Math.min(1, Math.max(0, y) / 2)),
     })),
-    14,
+    [14, 9, 5][detail]!,
     (a, k) => {
       const y = Math.max(0, heights[k]!);
       const root = Math.max(0, Math.cos(a * 5 + phase));
@@ -332,16 +383,16 @@ export function conifer(s: ConiferSpec): TreeModel {
     const t = k / (s.tiers - 1);
     const y = s.clear + (s.height - s.clear) * (t ** 0.92 * 0.985);
     const reach = s.spread * (1 - t) ** 0.82 * rng.float(0.86, 1.1) + 0.3;
-    const n = Math.max(5, Math.round(11 - 5 * t));
+    const n = detail < 2 ? Math.max(5, Math.round(11 - 5 * t)) : 5;
     for (let i = 0; i < n; i++) {
       const a = phase + k * 1.31 + (i / n) * 6.283 + rng.float(-0.16, 0.16);
       const len = reach * rng.float(0.86, 1.14);
       const out = V(Math.cos(a), 0, Math.sin(a));
       const side = V(-Math.sin(a), 0, Math.cos(a));
-      const wide = Math.min(len * 0.36, 1.05) * rng.float(0.9, 1.1);
+      const wide = Math.min(len * 0.36, 1.05) * rng.float(0.9, 1.1) * (detail < 2 ? 1 : 1.5);
       const droop = 0.2 + 0.42 * (1 - t) + rng.float(-0.06, 0.06);
       const base = leaves.count;
-      const steps = 4;
+      const steps = [4, 3, 2][detail]!;
       for (let q = 0; q < steps; q++) {
         const f = q / (steps - 1);
         const mid = V(0, y + len * (0.16 * f - droop * f * f), 0).addScaledVector(out, len * f);
@@ -406,6 +457,7 @@ export function shrub(
   size: number,
   colors: LeafColors,
   cell: LeafCell,
+  detail: Detail = 0,
 ): BufferGeometry {
   const rng = createRng(seed);
   const b = new Builder();
@@ -423,24 +475,36 @@ export function shrub(
       flat: 0.86,
     });
   }
-  crown(b, rng, puffs, colors, {
-    cell,
-    size: size * 0.62,
-    density: 34 / (size * size),
-    wind: 0.5,
-    core: 0.7,
-  });
+  crown(
+    b,
+    rng,
+    puffs,
+    colors,
+    {
+      cell,
+      size: size * 0.62,
+      density: 34 / (size * size),
+      wind: 0.5,
+      core: 0.7,
+    },
+    detail,
+  );
   return b.geometry();
 }
 
 /** A fern: fronds arching out of one crown, the young ones upright in the middle. */
-export function fern(seed: string, reach: number, colors: LeafColors): BufferGeometry {
+export function fern(
+  seed: string,
+  reach: number,
+  colors: LeafColors,
+  detail: Detail = 0,
+): BufferGeometry {
   const rng = createRng(seed);
   const b = new Builder();
   const tint = ramp(colors);
   const color = new Color();
   const [u0, v0] = LEAF_CELL.frond;
-  const count = 11;
+  const count = [11, 11, 7][detail]!;
   for (let i = 0; i < count; i++) {
     const a = i * 2.39996 + rng.float(-0.2, 0.2);
     const rise = i < 4 ? rng.float(1.7, 2.1) : rng.float(1.05, 1.5);
@@ -448,7 +512,7 @@ export function fern(seed: string, reach: number, colors: LeafColors): BufferGeo
     const out = V(Math.cos(a), 0, Math.sin(a));
     const side = V(-Math.sin(a), 0, Math.cos(a));
     const base = b.count;
-    const steps = 5;
+    const steps = [5, 3, 2][detail]!;
     for (let k = 0; k < steps; k++) {
       const t = k / (steps - 1);
       const mid = V(0, len * (rise * t - 0.82 * rise * t * t), 0).addScaledVector(
@@ -538,7 +602,7 @@ export function grass(
 }
 
 /** A low rosette of broad, folded leaves with a pale rib. */
-export function rosette(seed: string, size: number, colors: LeafColors): BufferGeometry {
+export function rosette(seed: string, size: number, colors: LeafColors, steps = 5): BufferGeometry {
   const rng = createRng(seed);
   const b = new Builder();
   const tint = ramp(colors);
@@ -551,8 +615,8 @@ export function rosette(seed: string, size: number, colors: LeafColors): BufferG
     const side = V(-Math.sin(a), 0, Math.cos(a));
     const rise = 0.35 + 0.65 * young;
     const base = b.count;
-    for (let k = 0; k <= 5; k++) {
-      const t = k / 5;
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
       const mid = V(0, 0.03 + len * (rise * t - (0.35 + 0.5 * rise) * t * t), 0).addScaledVector(
         out,
         len * t,
@@ -569,7 +633,7 @@ export function rosette(seed: string, size: number, colors: LeafColors): BufferG
         b.vertex(p, n, color, SOLID.u, SOLID.v, 0.25 * t);
       }
     }
-    for (let k = 0; k < 5; k++)
+    for (let k = 0; k < steps; k++)
       for (const j of [0, 1]) {
         const o = base + k * 3 + j;
         b.quad(o, o + 1, o + 4, o + 3);
@@ -584,6 +648,7 @@ export function spike(
   height: number,
   bell: string,
   leaf: LeafColors,
+  detail: Detail = 0,
 ): BufferGeometry {
   const rng = createRng(seed);
   const b = new Builder();
@@ -596,7 +661,7 @@ export function spike(
       color: green,
       wind: 0.6 * t,
     })),
-    5,
+    detail ? 3 : 5,
   );
   for (let i = 0; i < b.uv.length; i += 2) [b.uv[i], b.uv[i + 1]] = [SOLID.u, SOLID.v];
   const tone = c(bell);
@@ -608,14 +673,15 @@ export function spike(
     const from = V(0.06 * t * t, height * t, 0);
     const out = V(Math.cos(a), -0.55, Math.sin(a)).normalize();
     const color = tone.clone().lerp(pale, rng.float(0, 0.6));
-    const stops = [0, 0.5, 1].map((k) => ({
+    if (detail && i % 2) continue;
+    const stops = (detail ? [0, 1.5] : [0, 0.5, 1]).map((k) => ({
       at: from.clone().addScaledVector(out, r * 1.5 * k),
       radius: r * (0.18 + 0.36 * k),
       color,
       wind: 0.5,
     }));
     const first = b.count;
-    tube(b, stops, 6);
+    tube(b, stops, detail ? 3 : 6);
     for (let k = first; k < b.count; k++) [b.uv[k * 2], b.uv[k * 2 + 1]] = [SOLID.u, SOLID.v];
   }
   return b.geometry();
@@ -628,10 +694,11 @@ export function stone(
   squash: number,
   tint: string,
   least = 0.52,
+  detail = 7,
 ): BufferGeometry {
   const rng = createRng(seed);
   const b = new Builder();
-  const ball = new IcosahedronGeometry(1, 7);
+  const ball = new IcosahedronGeometry(1, detail);
   const planes = Array.from({ length: cuts }, () => ({
     n: V(rng.float(-1, 1), rng.float(-0.5, 1), rng.float(-1, 1)).normalize(),
     d: rng.float(least, 0.9),
@@ -669,6 +736,7 @@ export function fallen(
   count: number,
   radius: number,
   colors: readonly string[],
+  detail: Detail = 0,
 ): BufferGeometry {
   const rng = createRng(seed);
   const b = new Builder();
@@ -695,7 +763,7 @@ export function fallen(
       p.y += 0.12 * curl * (t - 0.5) ** 2 + 0.012 * Math.abs(w);
       return p;
     };
-    const steps = [0, 0.12, 0.3, 0.5, 0.7, 0.87, 1];
+    const steps = detail ? [0, 0.45, 1] : [0, 0.12, 0.3, 0.5, 0.7, 0.87, 1];
     const rows = steps.map((t) => {
       const w = Math.sin(Math.PI * t ** 0.8) ** 0.8;
       return [-1, 0, 1].map((k) =>

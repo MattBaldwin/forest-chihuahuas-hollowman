@@ -654,7 +654,7 @@ export function createGameScene({
       ) {
         const { LookTrial } = await import('./look-trial/look-trial');
         const { ToneMappingMode } = await import('postprocessing');
-        trial = new LookTrial(quality.drawDistance, await LookTrial.loadPlayer());
+        trial = new LookTrial(quality, await LookTrial.loadPlayer());
         scene.add(trial.root);
         const drawn = trial;
         rigs = trial.player.dress(loadedRigs);
@@ -1042,6 +1042,7 @@ export function createGameScene({
         }
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
         trial?.light(atmosphere.moon.key, atmosphere.moon.sky, atmosphere.look.sky.daylight, dt);
+        trial?.cull(camera.camera);
         shafts?.update(atmosphere.look, camera.camera.position);
         // `?debug=gl&nopost` skips the post stack to bisect a broken frame (#191).
         if (glDebugFlags().nopost) renderer.render(scene, camera.camera);

@@ -5,6 +5,9 @@
  *
  * CAMS='{"name":{"from":[x,y,z],"at":[x,y,z]}}' adds pictures from placed cameras (no HUD);
  * NOMAIN=1 skips the main one; WARM=1 uses the full light pool (real flashlight), much slower.
+ * QUALITY=low|medium|high picks the preset. OVERDRAW=1 paints how often each pixel is drawn instead
+ * of the picture (after the depth test, before post) (5/255 a layer); use it
+ * with the query "look=trial&debug=gl&nopost".
  * Stop the preview afterwards: its lock makes `perf:check` and `e2e` fail to start.
  */
 import { chromium } from 'playwright';
@@ -65,6 +68,31 @@ const COUNT = `(() => {
   requestAnimationFrame(frame);
 })()`;
 
+/** Each pass over a pixel adds one step of 5/255, with the shaders' own discards kept. */
+const OVERDRAW = `(() => {
+  const P = WebGL2RenderingContext.prototype;
+  const source = P.shaderSource;
+  P.shaderSource = function (s, text) {
+    if (/pc_fragColor/.test(text) && /void main\\s*\\(/.test(text))
+      text = text.replace(/void main\\s*\\(\\s*(void)?\\s*\\)/, 'void drawnMain()') +
+        '\\nvoid main() { drawnMain(); pc_fragColor = vec4( vec3( 5.0 / 255.0 ), 1.0 ); }';
+    return source.call(this, s, text);
+  };
+  const clear = P.clearColor;
+  P.clearColor = function () { return clear.call(this, 0, 0, 0, 1); };
+  for (const name of ['drawElements', 'drawElementsInstanced', 'drawArrays', 'drawArraysInstanced']) {
+    const draw = P[name];
+    P[name] = function (...a) {
+      const v = this.getParameter(this.VIEWPORT);
+      const was = this.isEnabled(this.BLEND);
+      if (v[2] !== v[3]) { this.enable(this.BLEND); this.blendFunc(this.ONE, this.ONE); }
+      const out = draw.apply(this, a);
+      if (!was) this.disable(this.BLEND);
+      return out;
+    };
+  }
+})()`;
+
 const browser = await chromium.launch({
   args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
@@ -78,10 +106,13 @@ await context.addInitScript(
   `window.__name = (f) => f; window.__FCH_FORCE_WARMUP__ = ${process.env.WARM ? 'true' : 'false'};`,
 );
 await context.addInitScript(COUNT);
+if (process.env.OVERDRAW) await context.addInitScript(OVERDRAW);
 await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
 const page = await context.newPage();
 page.on('pageerror', (e) => console.log('page error:', e.message));
-await page.goto(`http://localhost:5373/?quality=medium&dynres=0&${query}`);
+await page.goto(
+  `http://localhost:5373/?quality=${process.env.QUALITY ?? 'medium'}&dynres=0&${query}`,
+);
 await page.getByTestId('age-confirm').click();
 await page.getByTestId('display-name').fill('Ana');
 await page.getByTestId('menu-single-player').click();
@@ -111,6 +142,8 @@ for (const [name, camera] of Object.entries(
     content: '[data-testid=game-hud],[class*=touch],[class*=Touch]{visibility:hidden!important}',
   });
   await page.waitForTimeout(700);
+  const cost = await page.evaluate(() => (window as unknown as Handles).__cost);
+  console.log(name, JSON.stringify(cost));
   await page.screenshot({ path: out.replace('.png', `-${name}.png`), timeout: 300_000 });
 }
 await browser.close();

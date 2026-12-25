@@ -2,7 +2,7 @@
 
 A stylized look for one real scene, behind `?look=trial` in dev, end-to-end and `VITE_TEST_KIT=on` review builds (`&stats=1` adds the frame-rate overlay). Ordinary builds contain none of it. This is the working recipe: what the picture is made of, how to run it, what was dropped, and what is left.
 
-**Status:** stage 1 (stills) delivered in draft PR #322 at commit 5972164; the supervisor approved the direction. Stage 2 has not started. The owner has not seen it yet.
+**Status:** stage 1 (stills) delivered in draft PR #322 at commit 5972164; the supervisor approved the direction. Stage 2 is under way: step 1 below has a first version. The owner has not seen it yet.
 
 ## The picture
 
@@ -63,12 +63,33 @@ npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
 - `shot.ts` also prints draws and triangles for the frame. Pixel ratio 1.2 is enough while iterating; use 3 for finals.
 - Run at most two captures at once on four cores.
 - **Stop the preview server before `perf:check` or `e2e`.** Its lock stops both from starting.
-- The software renderer uses one point light and no real flashlight beam unless `WARM=1`.
+- The software renderer uses one point light and no real flashlight beam unless `&stats=1` or `WARM=1`. Check both ways: the beam burned the pale trail white, and only the full pool showed it.
+- `OVERDRAW=1` with `"look=trial&debug=gl&nopost"` draws how often each pixel is painted (5/255 a layer).
 - `perf:check` measures the game without the flag. It says nothing about the trial.
 
-## Cost at stage 1
+## Cost
 
-About 6.2 M triangles a frame, 2.5 M of them in shadows, in 115–118 draws. The Medium budget at the camp is 800,000. Every plant is drawn at full detail, in view or not. Not measured: overdraw, shader programs, GPU memory, real-phone frame rate.
+Medium, at the start of the game, with the full light pool a phone uses (`&stats=1`):
+
+|                             | Stage 1                      | Now       | Budget |
+| --------------------------- | ---------------------------- | --------- | ------ |
+| Triangles, portrait         | 6.18 M (one shadow light)    | 701 k     | 800 k  |
+| Triangles, landscape        | 6.18 M (one shadow light)    | 861 k     | 800 k  |
+| Draws, portrait / landscape | 115 / 118 (one shadow light) | 183 / 192 | 600    |
+| Shader programs             | not measured                 | 39–42     | 60     |
+| GPU memory                  | not measured                 | 105 MB    | 256 MB |
+
+Low draws 273 k triangles in 87 draws, without shadows (portrait, one light). The player is about 43 k triangles in the picture and again in each shadow map that includes them. Overdraw in the upper part of the portrait day frame, after the depth test: 2.5 layers on average, 8 or more in the worst 1%. **Frame rate on a real phone is not measured.**
+
+How it got there, all in `scatter.ts` and `plants.ts`:
+
+- Plants are kept in small cells. Each frame the camera moves, only cells in view are drawn, with one of up to three models by distance. Each tree is its own cell.
+- The solid balls inside the crowns were two thirds of every tree, hidden behind leaves. They are now 20 or 80 triangles instead of 180. Far crowns use fewer, larger leaf cards.
+- Pebbles 2–6 cm wide had 1,280 triangles each. They have at most 180 now.
+- Shadows come from stand-ins: a crown's masses without cards, coarse trunks, and simple ferns only near the camera. The stand-ins have no instances except while a shadow map is drawn. The gap pattern in `dappledDepth` still makes the pools of light.
+- The flashlight draws a shadow map of its own, so it only gets casters within 14 m. A capture without `&stats=1` or `WARM=1` misses this cost.
+
+Models change at once as you walk towards them. That pop has not been looked at in motion.
 
 ## Tried and dropped
 

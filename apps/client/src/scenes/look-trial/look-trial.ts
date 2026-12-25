@@ -1,11 +1,11 @@
 import { createRng, type Rng } from '@fch/shared';
 import {
   type BufferGeometry,
+  type Camera,
   Color,
   type DirectionalLight,
   Group,
   type HemisphereLight,
-  InstancedMesh,
   type Material,
   Matrix4,
   Mesh,
@@ -15,7 +15,8 @@ import {
   type Texture,
   Vector3,
 } from 'three';
-import type { LookSettings } from '../../engine/look/look-settings';
+import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
+import type { QualityPreset } from '../../engine/quality';
 import { createGround } from './ground';
 import {
   CAMP,
@@ -34,6 +35,7 @@ import { TrialPlayer } from './player';
 import {
   broadleaf,
   conifer,
+  type Detail,
   fallen,
   fern,
   grass,
@@ -44,6 +46,7 @@ import {
   stone,
   type TreeModel,
 } from './plants';
+import { type Caster, type Level, Scatter } from './scatter';
 import { chair, log, type SetPiece, tent, tower } from './set';
 import { createSky } from './sky';
 import { barkDetail, birchDetail, clothDetail, leafAtlas, rockDetail } from './textures';
@@ -73,6 +76,7 @@ interface Placed {
 export class LookTrial {
   readonly root = new Group();
   readonly player: TrialPlayer;
+  private readonly plants: Scatter;
   private readonly textures: Texture[] = [];
   private readonly materials: Material[] = [];
   private readonly glass: MeshBasicMaterial;
@@ -81,9 +85,15 @@ export class LookTrial {
   /** The sculpted player's shapes, to hand to the constructor. */
   static readonly loadPlayer = (): Promise<TrialPlayer> => TrialPlayer.load();
 
-  constructor(drawDistance: number, player: TrialPlayer) {
+  constructor(quality: QualityPreset, player: TrialPlayer) {
+    const { drawDistance, shadows, moonShadowExtent } = quality;
+    this.plants = new Scatter(
+      quality.level === 'LOW' ? 0.6 : 1,
+      shadows ? moonShadowExtent + 10 : 0,
+    );
     this.player = player;
     this.root.name = 'look-trial';
+    this.root.add(this.plants.root);
     setScript(1);
     const ground = createGround();
     this.textures.push(...ground.textures);
@@ -188,19 +198,25 @@ export class LookTrial {
   }
 
   private scatter(
-    geo: BufferGeometry,
     material: Material,
+    levels: readonly Level[],
     at: readonly Placed[],
-    o: { sink?: number; shadow?: boolean; tilt?: number; depth?: Material } = {},
+    o: {
+      sink?: number;
+      tilt?: number;
+      cell?: number;
+      reach?: number;
+      casters?: Caster[];
+      castWithin?: number;
+    } = {},
   ): void {
-    if (!at.length) return;
-    const mesh = new InstancedMesh(geo, material, at.length);
+    const matrices = new Float32Array(at.length * 16);
+    const colors = new Float32Array(at.length * 3);
     const m = new Matrix4();
     const q = new Quaternion();
     const t = new Quaternion();
     const up = new Vector3(0, 1, 0);
     const slope = new Vector3();
-    const tint = new Color();
     at.forEach((p, i) => {
       const y = groundHeight(p.x, p.z);
       q.setFromAxisAngle(up, p.yaw);
@@ -221,64 +237,73 @@ export class LookTrial {
         new Vector3(p.x, y - (o.sink ?? 0) * p.size, p.z),
         q,
         new Vector3(p.size, p.size, p.size),
-      );
-      mesh.setMatrixAt(i, m);
+      ).toArray(matrices, i * 16);
       const k = p.tint ?? 0;
-      mesh.setColorAt(i, tint.setRGB(1 + k * 0.7, 1 + k * 0.25, 1 - k * 0.35));
+      colors.set([1 + k * 0.7, 1 + k * 0.25, 1 - k * 0.35], i * 3);
     });
-    mesh.castShadow = o.shadow ?? false;
-    if (o.depth) mesh.customDepthMaterial = o.depth;
-    mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    this.root.add(mesh);
+    const { cell = 3, reach = 1.2, casters, castWithin } = o;
+    this.plants.add({ material, levels, casters, castWithin, matrices, colors, cell, reach });
   }
 
   private forest(leaves: Material, wood: Material, pale: Material): void {
     const oakBark = ['#4b3a34', '#8a6a52', '#a98a68'] as const;
     const birchBark = ['#8b7f70', '#efe4cf', '#e6dcc4'] as const;
-    const oaks = [0, 1, 2].map((i) =>
-      broadleaf({
-        seed: `oak${i}`,
-        height: 11.5 + i * 1.4,
-        girth: 0.42 + i * 0.05,
-        clear: 4.2 + i * 0.4,
-        spread: 4.4,
-        puffs: 11,
-        bark: oakBark,
-        colors: OAK,
-        cardSize: 1.45,
-        flare: 1.1,
-      }),
+    const oaks = [0, 1, 2].map(
+      (i) => (detail: Detail) =>
+        broadleaf(
+          {
+            seed: `oak${i}`,
+            height: 11.5 + i * 1.4,
+            girth: 0.42 + i * 0.05,
+            clear: 4.2 + i * 0.4,
+            spread: 4.4,
+            puffs: 11,
+            bark: oakBark,
+            colors: OAK,
+            cardSize: 1.45,
+            flare: 1.1,
+          },
+          detail,
+        ),
     );
-    const birches = [0, 1].map((i) =>
-      broadleaf({
-        seed: `birch${i}`,
-        height: 10 + i * 1.5,
-        girth: 0.17,
-        clear: 4.4,
-        spread: 2.5,
-        puffs: 9,
-        lean: i ? -0.7 : 0.6,
-        bark: birchBark,
-        colors: LIME,
-        cell: 'small',
-        cardSize: 1.15,
-        flare: 0.45,
-      }),
+    const birches = [0, 1].map(
+      (i) => (detail: Detail) =>
+        broadleaf(
+          {
+            seed: `birch${i}`,
+            height: 10 + i * 1.5,
+            girth: 0.17,
+            clear: 4.4,
+            spread: 2.5,
+            puffs: 9,
+            lean: i ? -0.7 : 0.6,
+            bark: birchBark,
+            colors: LIME,
+            cell: 'small',
+            cardSize: 1.15,
+            flare: 0.45,
+          },
+          detail,
+        ),
     );
-    const pines = [0, 1].map((i) =>
-      conifer({
-        seed: `pine${i}`,
-        height: 15 + i * 3.5,
-        girth: 0.36,
-        clear: 1.7 + i * 0.8,
-        spread: 3.3,
-        tiers: 23 + i * 3,
-        bark: ['#33292a', '#6d5145'],
-        colors: PINE,
-      }),
+    const pines = [0, 1].map(
+      (i) => (detail: Detail) =>
+        conifer(
+          {
+            seed: `pine${i}`,
+            height: 15 + i * 3.5,
+            girth: 0.36,
+            clear: 1.7 + i * 0.8,
+            spread: 3.3,
+            tiers: 23 + i * 3,
+            bark: ['#33292a', '#6d5145'],
+            colors: PINE,
+          },
+          detail,
+        ),
     );
-    const kinds: { model: TreeModel; wood: Material; at: Placed[] }[] = [
+    type Grow = (detail: Detail) => TreeModel & { shade?: () => BufferGeometry };
+    const kinds: { model: Grow; wood: Material; at: Placed[] }[] = [
       ...oaks.map((model) => ({ model, wood, at: [] as Placed[] })),
       ...birches.map((model) => ({ model, wood: pale, at: [] as Placed[] })),
       ...pines.map((model) => ({ model, wood, at: [] as Placed[] })),
@@ -334,8 +359,20 @@ export class LookTrial {
       plant(kind, x, z, rng.float(0.82, 1.18));
     }
     for (const k of kinds) {
-      this.scatter(k.model.wood, k.wood, k.at, { shadow: true });
-      this.scatter(k.model.leaves, leaves, k.at, { shadow: true, depth: this.gaps });
+      const models = ([0, 1, 2] as const).map(k.model);
+      const levels = (part: 'wood' | 'leaves') =>
+        models.map((m, i) => ({ geometry: m[part], until: [19, 36, 400][i]! }));
+      // A tree is its own cell: each changes model by itself.
+      const o = { cell: 1, reach: 20 };
+      const shade = models[0]!.shade?.() ?? models[1]!.leaves;
+      this.scatter(k.wood, levels('wood'), k.at, {
+        ...o,
+        casters: [{ geometry: models[1]!.wood, material: k.wood }],
+      });
+      this.scatter(leaves, levels('leaves'), k.at, {
+        ...o,
+        casters: [{ geometry: shade, material: leaves, depth: this.gaps }],
+      });
     }
     this.trunks = all;
   }
@@ -407,35 +444,49 @@ export class LookTrial {
       );
     });
     const tufts = [0, 1, 2].map((i) =>
-      grass(`turf${i}`, {
-        blades: 15,
-        height: 0.34 + i * 0.09,
-        width: 0.026,
-        radius: 0.17,
-        segments: 3,
-        root: '#2c5226',
-        tip: i === 1 ? '#c3cb57' : '#93b843',
-      }),
+      (
+        [
+          [15, 1, 3, 8],
+          [9, 1.6, 2, 16],
+          [5, 2.6, 1, 34],
+        ] as const
+      ).map(([blades, wide, segments, until]) => ({
+        geometry: grass(`turf${i}`, {
+          blades,
+          height: 0.34 + i * 0.09,
+          width: 0.026 * wide,
+          radius: 0.17,
+          segments,
+          root: '#2c5226',
+          tip: i === 1 ? '#c3cb57' : '#93b843',
+        }),
+        until,
+      })),
     );
-    split(turf, 3).forEach((at, i) => this.scatter(tufts[i]!, leaves, at, { tilt: 0.6 }));
+    split(turf, 3).forEach((at, i) => this.scatter(leaves, tufts[i]!, at, { tilt: 0.6 }));
     const farTurf = grow(11500, wide, 0.3, [1, 1.7], (x, z, d) =>
       x > near[0] && x < near[1] && z > near[2] && z < near[3]
         ? 0
         : off(x, z, d) * (0.1 + 0.8 * drift(x, z, 4, 0)) * (1 - darkness(x, z)),
     );
-    this.scatter(
+    const farGrass = (blades: number, width: number, segments: number) =>
       grass('far', {
-        blades: 9,
+        blades,
         height: 0.42,
-        width: 0.05,
+        width,
         radius: 0.26,
-        segments: 2,
+        segments,
         root: '#2c5226',
         tip: '#9dbb48',
-      }),
+      });
+    this.scatter(
       leaves,
+      [
+        { geometry: farGrass(9, 0.05, 2), until: 22 },
+        { geometry: farGrass(5, 0.09, 1), until: 60 },
+      ],
       farTurf,
-      { tilt: 0.6 },
+      { tilt: 0.6, cell: 5 },
     );
 
     // Ferns in banks of their own, under the trees and along the trail's shoulders.
@@ -454,14 +505,32 @@ export class LookTrial {
       );
     });
     split(ferns, 2).forEach((at, i) =>
-      this.scatter(fern(`fern${i}`, 0.95, FERN), leaves, at, { tilt: 0.5, shadow: true }),
+      this.scatter(
+        leaves,
+        this.levels((d) => fern(`fern${i}`, 0.95, FERN, d), [9, 20, 60]),
+        at,
+        {
+          tilt: 0.5,
+          casters: [{ geometry: fern(`fern${i}`, 0.95, FERN, 1), material: leaves }],
+          castWithin: 16,
+        },
+      ),
     );
 
     const hostas = grow(3600, near, 0.42, [0.55, 1.15], (x, z, d) => {
       const open = clearing(x, z, { ...CAMP, r: CAMP.r - 1.5 }, 2);
       return off(x, z, d) * (1 - open) * smooth(1.5, 2.1, d) * drift(x, z, 2.7, 140) * 0.55;
     });
-    this.scatter(rosette('hosta', 0.52, HOSTA), leaves, hostas, { tilt: 0.7, shadow: true });
+    this.scatter(
+      leaves,
+      this.levels((d) => rosette('hosta', 0.52, HOSTA, [5, 3, 2][d]), [8, 16, 40]),
+      hostas,
+      {
+        tilt: 0.7,
+        casters: [{ geometry: rosette('hosta', 0.52, HOSTA, 2), material: leaves }],
+        castWithin: 12,
+      },
+    );
 
     const bushes = grow(1900, wide, 1.7, [0.75, 1.5], (x, z, d) => {
       const open = Math.max(
@@ -470,11 +539,14 @@ export class LookTrial {
       );
       return (1 - open) * smooth(3.1, 4.4, d) * drift(x, z, 6, 220) * 0.7;
     });
-    split(bushes, 2).forEach((at, i) =>
-      this.scatter(shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad'), leaves, at, {
-        shadow: true,
-      }),
-    );
+    split(bushes, 2).forEach((at, i) => {
+      const bush = (d: Detail) =>
+        shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
+      this.scatter(leaves, this.levels(bush, [10, 22, 90]), at, {
+        reach: 1.6,
+        casters: [{ geometry: bush(2), material: leaves }],
+      });
+    });
 
     const flowers = grow(2600, near, 0.24, [0.75, 1.25], (x, z, d) => {
       const open = clearing(x, z, { ...CAMP, r: CAMP.r - 0.5 }, 2);
@@ -487,11 +559,19 @@ export class LookTrial {
       );
     });
     split(flowers, 2).forEach((at, i) =>
-      this.scatter(spike(`spike${i}`, i ? 0.8 : 1.05, i ? '#e9d9ef' : '#b56bb8', FERN), leaves, at),
+      this.scatter(
+        leaves,
+        this.levels(
+          (d) => spike(`spike${i}`, i ? 0.8 : 1.05, i ? '#e9d9ef' : '#b56bb8', FERN, d),
+          [9, 36],
+        ),
+        at,
+      ),
     );
 
     // Stones bedded in the banks, small ones along the trail, a few big ones by hand.
-    const shapes = [0, 1, 2].map((i) => stone(`stone${i}`, 13, 0.86, '#a29b98'));
+    const boulder = (i: number, d: Detail) =>
+      stone(`stone${i}`, 13, 0.86, '#a29b98', undefined, [7, 3, 1][d]);
     const rocks: Placed[] = [
       { x: -1.7, z: -7.4, yaw: 0.4, size: 0.62 },
       { x: -2.5, z: -8.1, yaw: 2.4, size: 0.36 },
@@ -522,8 +602,11 @@ export class LookTrial {
         size: rng.float(0.2, 0.28),
       });
     }
-    const cobble = stone('hearth', 9, 0.92, '#a29b98', 0.72);
-    this.scatter(cobble, hearth, ring, { sink: 0.1, shadow: true });
+    const cobble = stone('hearth', 9, 0.92, '#a29b98', 0.72, 5);
+    this.scatter(hearth, [{ geometry: cobble, until: 60 }], ring, {
+      sink: 0.1,
+      casters: [{ geometry: stone('hearth', 9, 0.92, '#a29b98', 0.72, 2), material: hearth }],
+    });
     // Pebbles kicked to the trail's edges, and the first leaves down, thickest beside the way.
     const grit = grow(
       5200,
@@ -534,7 +617,12 @@ export class LookTrial {
         worn(x, z, d) *
         (0.05 + 0.6 * smooth(0.55, 1.4, d) + 0.5 * smooth(0.2, 0.6, rough(x, z, 1.3))),
     );
-    this.scatter(stone('grit', 7, 0.7, '#b3a08c', 0.7), hearth, grit, { sink: 0.15 });
+    this.scatter(
+      hearth,
+      this.levels((d) => stone('grit', 7, 0.7, '#b3a08c', 0.7, [2, 1][d]), [7, 20]),
+      grit,
+      { sink: 0.15 },
+    );
     const AUTUMN = ['#c9802f', '#d9a63c', '#a9542a', '#8f6a33', '#c8b04a'];
     const down = grow(6200, [-12, 14, -30, 16], 0.34, [0.85, 1.25], (x, z, d) => {
       const trunk = Math.exp(-((nearTrunk(x, z) / 3.4) ** 2));
@@ -546,11 +634,30 @@ export class LookTrial {
       );
     });
     split(down, 2).forEach((at, i) =>
-      this.scatter(fallen(`fallen${i}`, 7 + i * 4, 0.36, AUTUMN), leaves, at, { tilt: 1 }),
+      this.scatter(
+        leaves,
+        this.levels((d) => fallen(`fallen${i}`, 7 + i * 4, 0.36, AUTUMN, d), [7, 26]),
+        at,
+        { tilt: 1 },
+      ),
     );
     split(rocks, 3).forEach((at, i) =>
-      this.scatter(shapes[i]!, stones, at, { sink: 0.22, shadow: true }),
+      this.scatter(
+        stones,
+        this.levels((d) => boulder(i, d), [9, 22, 80]),
+        at,
+        { sink: 0.22, casters: [{ geometry: boulder(i, 1), material: stones }] },
+      ),
     );
+  }
+
+  private levels(make: (detail: Detail) => BufferGeometry, until: readonly number[]): Level[] {
+    return until.map((m, d) => ({ geometry: make(d as Detail), until: m }));
+  }
+
+  /** Once a frame, after the camera has moved: draws only what it sees. */
+  cull(camera: Camera): void {
+    this.plants.update(camera);
   }
 
   heightAt(x: number, z: number): number {
@@ -570,6 +677,10 @@ export class LookTrial {
     // By day the camp fire is a flame, not a lamp.
     look.fire.intensity = 17 - 13 * d;
     look.fire.kelvin = 2350;
+    // The trial's trail is pale: the game's beam burns it white, and by day a torch barely shows.
+    const f = look.flashlight;
+    f.intensity = BEAM.intensity * (0.3 - 0.25 * d);
+    f.upright.intensity = BEAM.upright * (0.3 - 0.25 * d);
     const g = look.post.grade;
     g.saturation = 1 + 0.07 * d;
     g.contrast = 1.05;
@@ -605,3 +716,7 @@ export class LookTrial {
   }
 }
 const scratch = new Color();
+const BEAM = {
+  intensity: DEFAULT_LOOK.flashlight.intensity,
+  upright: DEFAULT_LOOK.flashlight.upright.intensity,
+};

@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { BoxGeometry, type InstancedMesh, MeshBasicMaterial, PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import { readBody } from '../src/scenes/look-trial/body';
 import { lookTrial } from '../src/scenes/look-trial/flag';
+import { cells, type Crop, Scatter } from '../src/scenes/look-trial/scatter';
 import { groundHeight, trailDistance } from '../src/scenes/look-trial/layout';
 
 describe('look trial (#315)', () => {
@@ -46,5 +48,63 @@ describe('look trial (#315)', () => {
     for (let a = 0; a < 6.28; a += 0.4)
       expect(Math.abs(groundHeight(Math.cos(a) * 4, Math.sin(a) * 4))).toBeLessThan(0.4);
     expect(trailDistance(2.2, 0)).toBeLessThan(0.3);
+  });
+
+  /** Plants 1 m apart along the view (−Z), from 20 m behind the camera to 79 m ahead. */
+  const line = (): Crop => {
+    const n = 100;
+    const matrices = new Float32Array(n * 16);
+    for (let i = 0; i < n; i++) {
+      for (const k of [0, 5, 10, 15]) matrices[i * 16 + k] = 1;
+      matrices[i * 16 + 14] = 20 - i;
+    }
+    const geometry = new BoxGeometry();
+    const material = new MeshBasicMaterial();
+    return {
+      material,
+      levels: [
+        { geometry, until: 10 },
+        { geometry, until: 40 },
+      ],
+      casters: [{ geometry, material }],
+      matrices,
+      colors: new Float32Array(n * 3).fill(1),
+      cell: 2,
+      reach: 0.5,
+    };
+  };
+
+  it('puts every plant in exactly one cell that encloses it', () => {
+    const crop = line();
+    let next = 0;
+    for (const c of cells(crop)) {
+      expect(c.start).toBe(next);
+      next += c.count;
+      for (let i = c.start; i < next; i++)
+        expect(Math.abs(crop.matrices[i * 16 + 14]! - c.sphere.center.z)).toBeLessThan(
+          c.sphere.radius,
+        );
+    }
+    expect(next).toBe(100);
+  });
+
+  it('draws only what is ahead, simpler with distance, and stand-ins only into shadow maps', () => {
+    const scatter = new Scatter(1, 30);
+    scatter.add(line());
+    const [near, far, caster] = scatter.root.children as InstancedMesh[];
+    const camera = new PerspectiveCamera(50, 1, 0.1, 200);
+    scatter.update(camera);
+    expect(near!.count).toBeGreaterThanOrEqual(10);
+    expect(near!.count).toBeLessThan(15);
+    expect(near!.count + far!.count).toBeGreaterThanOrEqual(39);
+    expect(near!.count + far!.count).toBeLessThan(46);
+    // Shadows of what stands behind the camera still fall into view, so those are cast too.
+    expect(caster!.count).toBe(0);
+    expect(caster!.userData.casting).toBeGreaterThan(48);
+    expect(caster!.userData.near).toBeLessThan(caster!.userData.casting as number);
+    // Turned round, the 20 behind are ahead.
+    camera.rotation.y = Math.PI;
+    scatter.update(camera);
+    expect(near!.count + far!.count).toBeLessThan(26);
   });
 });
