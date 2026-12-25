@@ -12,30 +12,41 @@ import { aimBone, setWorldRotation, solveTwoBone } from './ik';
 
 type Leg = readonly [thigh: Object3D, shin: Object3D, foot: Object3D];
 
-/** When the first and the second foot are in the air (s). */
-const STEPS = [
-  [0.05, 0.19],
-  [0.19, 0.34],
-] as const;
-/** After a heavy blow: when each comes home from where it caught the body. */
-const HOME = [
-  [0.52, 0.68],
-  [0.7, 0.86],
-] as const;
-/** How far past the body the feet catch it after a heavy blow (m). */
-const CATCH = [0.3, 0.16] as const;
+/** One step: when the foot is in the air (s), and how far past the body it comes down (m). */
+type Step = readonly [from: number, to: number, past: number];
+/** The steps of the foot that goes first and of the other: back, and home again. */
+const LIGHT: readonly [readonly Step[], readonly Step[]] = [
+  [
+    [0.05, 0.18, 0.26],
+    [0.34, 0.47, 0],
+  ],
+  [[0.19, 0.33, 0]],
+];
+/** After a heavy blow the body goes on moving: the feet keep catching up with it. */
+const HEAVY: readonly [readonly Step[], readonly Step[]] = [
+  [
+    [0.02, 0.13, 0.4],
+    [0.26, 0.38, 0.34],
+    [0.72, 0.88, 0],
+  ],
+  [
+    [0.13, 0.26, 0.38],
+    [0.39, 0.53, 0.12],
+    [0.9, 1.04, 0],
+  ],
+];
 const LIFT = 0.06;
 /** A leg is never stretched past this share of its length. */
 const STRAIGHTEST = 0.99;
 /** Hips: how far they sink (m) and turn with the blow (rad), light and heavy. */
-const DIP = [0.045, 0.13] as const;
-const TURN = [0.3, 0.2] as const;
-const LIGHT_SECONDS = 0.42;
-const HEAVY_SECONDS = 0.92;
+const DIP = [0.07, 0.16] as const;
+const TURN = [0.55, 0.3] as const;
+const LIGHT_SECONDS = 0.56;
+const HEAVY_SECONDS = 1.1;
 /** Already moving on the frame the blow lands (s). */
 const FIRST = 0.02;
 /** Further than this from where it stood (m), a foot is let go: the body was moved, not pushed. */
-const FARTHEST = 0.7;
+const FARTHEST = 1.5;
 /** How fast it lets go when the body has something else to do (1/s). */
 const LET_GO = 14;
 
@@ -57,7 +68,7 @@ const ease = (u: number): number => {
   return v * v * (3 - 2 * v);
 };
 /** How far through a step (0..1). */
-const through = (t: number, w: readonly [number, number]): number =>
+const through = (t: number, w: Step): number =>
   Math.min(1, Math.max(0, (t - w[0]) / (w[1] - w[0])));
 /** A foot is over its new place before it comes down on it. */
 const TRAVEL = 0.78;
@@ -74,6 +85,11 @@ export class HitStep {
   private heavy = 0;
   /** The foot that steps first. */
   private first: 0 | 1 = 0;
+  /** The step each foot is on. */
+  private readonly step = [0, 0];
+  /** Where it is coming down, once it is over the place. */
+  private readonly land = [new Vector3(), new Vector3()] as const;
+  private readonly over = [false, false];
   private t = Number.POSITIVE_INFINITY;
   private weight = 0;
 
@@ -99,12 +115,16 @@ export class HitStep {
     this.hips.updateWorldMatrix(true, true);
     for (let i = 0; i < 2; i++) this.legs[i]![2].getWorldPosition(this.stood[i]!);
     const [l, r] = this.stood;
+    this.step[0] = 0;
+    this.step[1] = 0;
+    this.over[0] = false;
+    this.over[1] = false;
     this.first = l!.dot(this.push) >= r!.dot(this.push) ? 0 : 1;
   }
 
   /** The blow just landed was a heavy one: it staggers. */
   stagger(): void {
-    if (this.t < STEPS[0][0] + FIRST) this.heavy = 1;
+    if (this.t < LIGHT[0][0]![0] + FIRST) this.heavy = 1;
   }
 
   /** `free`: it stands, with nothing else for its legs to do. */
@@ -120,7 +140,7 @@ export class HitStep {
     const give = ease(t / 0.1) * (1 - ease((t - 0.12) / (end - 0.12))) * this.strength * weight;
     for (let i = 0; i < 2; i++) this.legs[i]![2].getWorldPosition(this.goal(i));
 
-    want.copy(push).multiplyScalar(give * 0.5 * CATCH[1] * heavy);
+    want.copy(push).multiplyScalar(give * 0.12);
     want.y -= give * DIP[heavy]!;
     this.moveHips(want, this.twist * give * TURN[heavy]!);
 
@@ -129,14 +149,29 @@ export class HitStep {
       const order = i === this.first ? 0 : 1;
       const from = this.stood[i]!;
       const to = this.goal(i);
-      const out = through(t, STEPS[order]!);
-      const back = heavy ? through(t, HOME[order]!) : 1;
-      want.copy(to).addScaledVector(push, heavy * CATCH[order]! * (1 - ease(back / TRAVEL)));
-      const gap = Math.hypot(from.x - to.x, from.z - to.z);
-      const hold = gap > FARTHEST ? 0 : 1 - ease(out / TRAVEL);
-      want.x += (from.x - want.x) * hold;
-      want.z += (from.z - want.z) * hold;
-      want.y += LIFT * (Math.sin(Math.PI * out) + heavy * Math.sin(Math.PI * back));
+      const steps = (heavy ? HEAVY : LIGHT)[order]!;
+      let step = steps[this.step[i]!];
+      if (step && t >= step[1]) {
+        // Down: it stays here until its next step.
+        from.copy(this.over[i] ? this.land[i]! : want.copy(to).addScaledVector(push, step[2]));
+        this.over[i] = false;
+        step = steps[++this.step[i]!];
+      }
+      if (step) {
+        const out = through(t, step);
+        want.copy(to).addScaledVector(push, step[2]);
+        // Over its place, it comes straight down, whatever the body does meanwhile.
+        if (this.over[i]) want.copy(this.land[i]!);
+        else if (out >= TRAVEL) {
+          this.over[i] = true;
+          this.land[i]!.copy(want);
+        }
+        const gap = Math.hypot(from.x - to.x, from.z - to.z);
+        const hold = gap > FARTHEST ? 0 : 1 - ease(out / TRAVEL);
+        want.x += (from.x - want.x) * hold;
+        want.z += (from.z - want.z) * hold;
+        want.y += LIFT * Math.sin(Math.PI * out);
+      } else want.copy(to);
       to.lerp(want, weight);
       sink = Math.max(sink, this.beyond(this.legs[i]!, to));
     }

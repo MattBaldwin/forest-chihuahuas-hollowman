@@ -25,6 +25,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
+import { easeOpacity, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade } from '../engine/look/occluder-fade';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
@@ -1000,6 +1001,15 @@ export function createGameScene({
         focus = { x: shot.at[0], z: shot.at[2] };
       }
       const eye = camera.camera.position;
+      for (const f of fighters.values()) {
+        const mate = f.id !== session?.welcome?.entityId;
+        if (!mate || !f.character || session?.mirror.get(f.id)?.kind !== 'PLAYER') continue;
+        const to =
+          local && !shot && !directed
+            ? teammateOpacity(f.root.position, eye, local, meleeFor > 0)
+            : 1;
+        f.character.setInTheWay(easeOpacity(f.character.inTheWay, to, dt));
+      }
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();
       if (shadows) {

@@ -41,7 +41,7 @@ export default MovesetType.define({
       staminaCost: 14,
       arcDegrees: 20,
       hitStaggerMs: 250,
-      knockback: 0.35,
+      knockback: 1.1,
       sweep: 'RIGHT_TO_LEFT',
       motion: 'overhead',
       chainAfterMs: 250,

@@ -623,9 +623,12 @@ export class CombatPresenter {
       const flat = Math.hypot(travel.x, travel.z);
       if (-travel.y > flat) push.negate();
       else if (flat > 0.05) {
+        // On its way round the weapon may already be coming back: it never pulls them closer.
+        const along = (travel.x * dir.x + travel.z * dir.z) / flat;
+        const back = Math.min(0, along);
         push.multiplyScalar(0.35);
-        push.x += travel.x / flat;
-        push.z += travel.z / flat;
+        push.x += travel.x / flat - dir.x * back;
+        push.z += travel.z / flat - dir.z * back;
         // Which side of the line between them it crossed from: it turns the shoulders too.
         twist = Math.sign(dir.z * travel.x - dir.x * travel.z);
       }

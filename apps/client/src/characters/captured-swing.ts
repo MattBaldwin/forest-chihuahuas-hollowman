@@ -37,6 +37,8 @@ interface GroundKey {
   hip?: number;
   /** The back straightened against the recording (degrees). */
   straight?: number;
+  /** Turned this far to the weapon's side from the waist up, the hips half (degrees). */
+  coil?: number;
   /**
    * Where the stance stands: 0 where the swing before left it, 1 where this one's weapon meets
    * the target. Each foot goes while it is off the ground, the hips when they like.
@@ -228,7 +230,10 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
         away: 1,
         hip: 0,
       },
-      { t: 0, straight: 8 },
+      { t: 0, straight: 8, coil: 0 },
+      // The shoulders and hips go on winding up while the arm waits at the top.
+      { t: 0.5, coil: 15 },
+      { t: 1, coil: 0 },
       { t: 0.02, l: -0.18, lGo: 0 },
       { t: 0.94, l: 0.15, lGo: 1 },
       { t: 1, hipGo: 1, hip: -0.3, straight: 5, deep: 0.55 },
@@ -244,7 +249,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
 };
 
 const CHANNELS = [
-  ...(['l', 'r', 'stance', 'deep', 'hip', 'straight'] as const),
+  ...(['l', 'r', 'stance', 'deep', 'hip', 'straight', 'coil'] as const),
   ...(['lGo', 'rGo', 'hipGo', 'away'] as const),
 ] as const;
 type Ground = Record<(typeof CHANNELS)[number], number>;
@@ -289,6 +294,12 @@ interface Moment {
  */
 const FREE_ARM = /^(Shoulder|UpperArm|LowerArm|Hand)\.L$/;
 const FREE_ARM_EASE = 1;
+/**
+ * Stretched out ahead of the body it looked stiff: the hand is this much nearer to a relaxed place
+ * at its side, from the shoulder (a share of the arm's length).
+ */
+const FREE_REST = 0.5;
+const AT_SIDE = new Vector3(0.22, -0.58, 0.05);
 
 function moment(name: ClipName, frame: number): Moment {
   const c = motion.clips[name];
@@ -325,6 +336,7 @@ const FEET = QUATERNIUS_GAIT_BONES.legs.map((l) => l[2]);
 const LEGS = /^(Hips|UpperLeg|LowerLeg|Foot)/;
 const SPINE: Record<string, number> = { Abdomen: 0.5 };
 const SIDE = new Vector3(1, 0, 0);
+const UPRIGHT = new Vector3(0, 1, 0);
 const AIMED = /^(UpperArm|LowerArm|Hand|UpperLeg|LowerLeg)/;
 
 /** A pose to set off from: each bone's own turn and place, and where the soles stand. */
@@ -457,6 +469,14 @@ class CapturedBuilder extends GaitBuilder {
             (-g.straight * (SPINE[name] ?? 1) * Math.PI) / 180,
           ),
         );
+      // Wound up to the weapon's side, the hips half as far.
+      if (g.coil && (name === 'Hips' || !LEGS.test(name)))
+        world.premultiply(
+          new Quaternion().setFromAxisAngle(
+            UPRIGHT,
+            (-g.coil * (name === 'Hips' ? 0.5 : 1) * Math.PI) / 180,
+          ),
+        );
       setWorldQuaternion(b, world);
       b.updateMatrixWorld(true);
     });
@@ -492,6 +512,7 @@ class CapturedBuilder extends GaitBuilder {
         );
       }),
     );
+    if (fist) this.relaxFreeArm();
     if (fist && (fist.lengthSq() > 1e-8 || bend < 1)) this.moveFist(fist, bend);
   }
 
@@ -526,12 +547,19 @@ class CapturedBuilder extends GaitBuilder {
    * Draw the weapon fist in to `bend` of its distance from the shoulder, then move it by `by` (m);
    * the way it is turned is kept. Drawn in along the arm's own line, the arm cannot flip over.
    */
-  private moveFist(by: Vector3, bend: number): void {
-    const [upper, lower, hand] = QUATERNIUS_GAIT_BONES.arms[1]!.map((n) => bone(this.model, n)) as [
-      Bone,
-      Bone,
-      Bone,
-    ];
+  private relaxFreeArm(): void {
+    const [upper, lower, hand] = QUATERNIUS_GAIT_BONES.arms[0]!.map((n) =>
+      bone(this.model, n).getWorldPosition(new Vector3()),
+    ) as [Vector3, Vector3, Vector3];
+    const length = upper.distanceTo(lower) + lower.distanceTo(hand);
+    const by = upper.clone().addScaledVector(AT_SIDE, length).sub(hand);
+    this.moveFist(by.multiplyScalar(FREE_REST * this.scale), 1, 0);
+  }
+
+  private moveFist(by: Vector3, bend: number, arm: 0 | 1 = 1): void {
+    const [upper, lower, hand] = QUATERNIUS_GAIT_BONES.arms[arm]!.map((n) =>
+      bone(this.model, n),
+    ) as [Bone, Bone, Bone];
     const at = (b: Bone) => b.getWorldPosition(new Vector3());
     const turned = hand.getWorldQuaternion(new Quaternion());
     const [shoulder, elbow, wrist] = [at(upper), at(lower), at(hand)];
@@ -540,7 +568,7 @@ class CapturedBuilder extends GaitBuilder {
       .sub(shoulder)
       .add(elbow.clone().sub(wrist))
       .normalize()
-      .add(new Vector3(-0.3, -0.45, -0.1));
+      .add(new Vector3(arm ? -0.3 : 0.3, -0.45, -0.1));
     const elbowTo = new Vector3();
     const wristTo = new Vector3();
     solveTwoBone(

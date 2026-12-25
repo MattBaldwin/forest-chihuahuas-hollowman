@@ -241,6 +241,9 @@ export class CharacterView {
   private sincePause = Number.POSITIVE_INFINITY;
   /** Bones severed (#40): held collapsed after every mixer update. */
   private readonly severed: Bone[] = [];
+  /** What the fades ask for: a treatment's, and the view's. */
+  private treated = 1;
+  inTheWay = 1;
   private opacityNow = 1;
   /** Keeps the soles on the ground (null for a rig without feet). */
   private readonly contact: GroundContact | null;
@@ -524,7 +527,18 @@ export class CharacterView {
    * materials draw transparent; the game's shader warm-up compiles that variant up front.
    */
   setOpacity(opacity: number): void {
-    const o = Math.max(0, Math.min(1, opacity));
+    this.treated = Math.max(0, Math.min(1, opacity));
+    this.fadeTo(this.treated * this.inTheWay);
+  }
+
+  /** Fade it on top of that because it stands in the way of the view (1: it does not). */
+  setInTheWay(opacity: number): void {
+    if (opacity === this.inTheWay) return;
+    this.inTheWay = opacity;
+    this.fadeTo(this.treated * opacity);
+  }
+
+  private fadeTo(o: number): void {
     if (o === this.opacityNow) return;
     const crossed = o < 1 !== this.opacityNow < 1;
     this.opacityNow = o;

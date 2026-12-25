@@ -34,7 +34,9 @@ describe.each(BODY_FRAMES)('a struck %s body', (frame) => {
     const n = Math.hypot(x, z);
     for (let i = 1; i <= 40; i++) {
       // The sim's push is spent within a few ticks.
-      const far = push * Math.min(1, i / 5);
+      // A long one takes twice as long, easing out.
+      const u = Math.min(1, i / (push > 0.5 ? 12 : 5));
+      const far = push * (push > 0.5 ? u * (2 - u) : u);
       view.root.position.set((x / n) * far, 0, (z / n) * far);
       step(heavy && i < 8 ? 'STAGGER' : 'NONE');
       frames.push(pose());
@@ -47,6 +49,7 @@ describe.each(BODY_FRAMES)('a struck %s body', (frame) => {
     ['a light blow', 0.12, 0, 1, false],
     ['a light blow from the side', 0.12, 1, 0.4, false],
     ['a heavy blow', 0.35, 0, 1, true],
+    ['a blow that drives it back a metre', 1.1, 0, 1, true],
   ] as const)('never slides a foot that is on the ground: %s', async (_, push, x, z, heavy) => {
     const { rest, frames } = await struck(push, x, z, heavy);
     let last = rest;
@@ -81,6 +84,12 @@ describe.each(BODY_FRAMES)('a struck %s body', (frame) => {
     const light = await sink(false);
     expect(light).toBeGreaterThan(0.02);
     expect(await sink(true)).toBeGreaterThan(light * 1.8);
+  });
+
+  it('stays on its feet when driven back a metre', async () => {
+    const { rest, frames } = await struck(1.1, 0, 1, true);
+    const lowest = Math.min(...frames.map((f) => f.hips.y));
+    expect(rest.hips.y - lowest).toBeLessThan(0.35);
   });
 
   it('is moving on the first frame after the blow', async () => {

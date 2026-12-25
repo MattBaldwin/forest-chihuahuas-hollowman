@@ -3,6 +3,9 @@ import { defineSystem } from './types';
 
 /** How a push of 1 m is spent, tick by tick: most of it at once, then easing out. */
 const SHARES = [0.45, 0.3, 0.17, 0.08];
+/** A push longer than `LONG` (m) takes the body steps to give: it is spent over twice as long. */
+const LONG = 0.5;
+const LONG_SHARES = [0.2, 0.19, 0.17, 0.14, 0.11, 0.09, 0.06, 0.04];
 
 /**
  * Carries out the pushes landed blows gave (#310, `AttackMove.knockback`): over a few ticks the
@@ -21,7 +24,8 @@ export const knockbackSystem = defineSystem({
     for (const eid of query(ctx.world, [Combat, Transform])) {
       const push = Combat.push[eid];
       if (!push) continue;
-      const share = SHARES[push.ticks];
+      const shares = Math.hypot(push.x, push.z) > LONG ? LONG_SHARES : SHARES;
+      const share = shares[push.ticks];
       if (share === undefined) {
         Combat.push[eid] = null;
         continue;

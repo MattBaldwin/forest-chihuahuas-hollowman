@@ -305,6 +305,22 @@ test('sparks on a block, blood and a severed part on the target, a fading teen; 
   await expect.poll(async () => (await handle(target.id)).treating).toBe('COLLAPSE');
   expect((await handle(target.id)).opacity).toBe(1);
 
+  // A dodge, held until the sim has taken it: the last of what a fight draws (#310).
+  await page.evaluate((id) => {
+    const w = window as unknown as SparWindow & { __FCH_DODGED__?: boolean };
+    const s = w.__FCH_SESSION__;
+    const look = () => {
+      if (s.mirror.toRecord()[id]?.combat?.action === 'DODGE') w.__FCH_DODGED__ = true;
+      else requestAnimationFrame(look);
+    };
+    look();
+  }, me.id);
+  await expect(async () => {
+    await page.keyboard.press('KeyX', { delay: 120 });
+    await page.waitForFunction(() => '__FCH_DODGED__' in window, null, { timeout: 4_000 });
+  }).toPass({ timeout: 40_000 });
+  note('dodged');
+
   // The sparring teen goes down: a fade, no gore.
   const teen = (await fighters(page)).find((f) => f.teen && !f.local)!;
   expect(teen).toBeDefined();

@@ -74,6 +74,15 @@ body is still posed rather than swinging". Point 2 changes; the rest stands.
   stock flinch and stagger clips tipped every hit the same way and slid the feet.
 - **An upright back needs the feet to follow.** Leaning less means standing closer, so the back foot
   steps up in the backhand; left behind, it pulled the hips down to half a metre.
+- **A swing is drawn at the height the sim strikes at** (`strikeHeight`, ADR 0074). The snapshot
+  carries a fighter's hit capsule when it is not a player's (`combat.body`, optional, wire version
+  4). The swing bends at the waist and the shoulder until the weapon's outer end is at that height.
+  Player-sized targets are drawn exactly as before.
+- **The finisher drives its target back 1.1 m**, over eight ticks rather than four, so the body can
+  step. The light blows stay at 0.12 m: more would push a target at the edge of reach out of the
+  chain. They read through the drawing instead: a bigger turn, and a step back and home again.
+- **Teammates in the way of the view fade whole**, further from the camera in a fight. This uses the
+  see-through programs that a downed player's fade already needs, so it adds none.
 - **The finisher's timing** is 200 ms of wind-up (was 250) and chains after 250 ms (was 200). The whole
   chain still takes 1.3 s for the same damage, so damage per second is unchanged. Chaining sooner out
   of the backhand was tried and dropped: the finisher could begin before the backhand's hit was
