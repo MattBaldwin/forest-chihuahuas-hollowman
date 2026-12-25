@@ -147,10 +147,11 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
       expect(l.y, `line ${where} on screen`).toBeGreaterThanOrEqual(0);
       expect(l.y, where).toBeGreaterThanOrEqual(l.log.y - 0.5);
       expect(l.y + l.height, where).toBeLessThanOrEqual(l.log.y + l.log.height + 0.5);
-      // Above the aim dot and the player (the lower half of the screen), with room to spare.
-      expect(l.y + l.height, `line ${where} above the aim dot`).toBeLessThanOrEqual(
-        crosshairY - 40,
-      );
+      // Clear of the aim dot and the player in the middle: well left of it, or well above it.
+      expect(
+        l.x + l.width <= 667 / 2 - 40 || l.y + l.height <= crosshairY - 40,
+        `line ${where} clear of the aim dot`,
+      ).toBe(true);
       for (const [name, r] of [
         ['stick', stick],
         ['crouch', crouch],

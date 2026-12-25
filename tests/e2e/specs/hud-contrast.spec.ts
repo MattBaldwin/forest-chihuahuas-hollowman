@@ -232,7 +232,8 @@ for (const [name, viewport, touch] of [
       // up, and the browser's next page stalls on its first load.
       await page.addStyleTag({
         content: `
-          [data-testid="xp-bar"] { opacity: 1 !important; transition: none !important; }
+          [data-testid="xp-bar"] { opacity: 1 !important; visibility: visible !important;
+                                   transition: none !important; }
           #app { position: fixed !important; width: 2px !important; height: 2px !important;
                  overflow: hidden !important; }`,
       });
