@@ -1,4 +1,4 @@
-# ADR 0069: One generated chihuahua body; types are data
+# ADR 0070: One generated chihuahua body; types are data
 
 - Status: accepted
 - Date: 2026-12-25
