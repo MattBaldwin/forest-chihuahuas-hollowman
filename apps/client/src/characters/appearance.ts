@@ -31,6 +31,8 @@ export interface RigAppearance {
   girth: Readonly<Record<BodyType, number>>;
   /** Material name in the GLB → the colour that replaces its base colour. */
   materials: Readonly<Record<string, ColorSlot>>;
+  /** Material name → how much of its slot's colour it keeps (1 when omitted): worn, darker parts. */
+  shades?: Readonly<Record<string, number>>;
   /**
    * Surface override for every material (standard PBR materials only), for models exported
    * shinier than the art direction allows: cloth and skin are matte.
@@ -134,7 +136,10 @@ export function applyAppearance(
     if (!(node instanceof Mesh)) return;
     for (const material of ownMaterials(node)) {
       const slot = map.materials[material.name];
-      if (slot && material.color) material.color.set(slotColor(appearance, slot));
+      if (slot && material.color) {
+        material.color.set(slotColor(appearance, slot));
+        material.color.multiplyScalar(map.shades?.[material.name] ?? 1);
+      }
       const own = map.surfaces?.[material.name] !== undefined;
       if (
         map.surface &&
