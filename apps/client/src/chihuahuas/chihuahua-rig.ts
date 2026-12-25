@@ -22,13 +22,8 @@ import {
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { AssetManager } from '../assets/asset-manager';
 import type { GLTF } from '../assets/three-loaders';
-import type {
-  DetailMaterial} from '../characters/surfaces';
-import {
-  applySurfaces,
-  prepareDetailMap,
-  type SurfaceSpec,
-} from '../characters/surfaces';
+import type { DetailMaterial } from '../characters/surfaces';
+import { applySurfaces, prepareDetailMap, type SurfaceSpec } from '../characters/surfaces';
 
 export const CHIHUAHUA_MODEL = 'models/chihuahua';
 const FUR = 'textures/fur-detail';
