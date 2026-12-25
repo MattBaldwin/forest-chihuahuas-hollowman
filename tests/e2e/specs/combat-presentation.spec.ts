@@ -2,6 +2,7 @@ import { TICK_MS } from '@fch/protocol';
 import { expect, test, type Page } from '@playwright/test';
 import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
 import { openPlayer } from '../support/players';
+import { lockPointer } from '../support/pointer-lock';
 
 /**
  * #40: combat presentation on the sparring ground (`?spar=1`, test builds only). Blocking the
@@ -48,6 +49,91 @@ const stats = (page: Page) =>
   page.evaluate(() =>
     (window as unknown as { __FCH_COMBAT__: CombatHandle }).__FCH_COMBAT__.stats(),
   );
+/** What `watchSparks` has seen so far. */
+interface SparkWatch {
+  /** Frames that drew sparks. */
+  frames: number;
+  /** Blows that reached the local player: damage (blocked or not), a parry or an evade. */
+  blows: number;
+  /** The last few of those, for the diagnostics. */
+  log: string[];
+  /** The local player's combat actions, as seen each frame. */
+  actions: string[];
+}
+
+/**
+ * Count, every frame from now on, the frames that drew sparks, and the blows that reach the local
+ * player. Returns a function that waits, blow by blow, until a frame has drawn sparks (#299).
+ * Paced by the sim, not the clock (#241): a loaded software renderer can run a second a frame at a
+ * quarter of a second of game time each, and the duelist swings every 2.5 s of game time. Sparks
+ * live under a second, too short to poll for, so the page counts the frames that drew them.
+ */
+async function watchSparks(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __FCH_COMBAT__: CombatHandle;
+      __FCH_SESSION__: SessionHandle;
+      __sparkWatch: SparkWatch;
+    };
+    const s = w.__FCH_SESSION__;
+    const me = s.welcome.entityId;
+    const watch: SparkWatch = { frames: 0, blows: 0, log: [], actions: [] };
+    w.__sparkWatch = watch;
+    const blows = new Set(['ENTITY_DAMAGED', 'ATTACK_PARRIED', 'ATTACK_EVADED']);
+    s.onEvents((events) => {
+      for (const e of events as readonly {
+        type: string;
+        entityId?: number;
+        sourceId?: number | null;
+        blocked?: boolean;
+      }[]) {
+        if (e.entityId !== me || !blows.has(e.type)) continue;
+        watch.blows++;
+        const blocked = e.blocked === undefined ? '' : e.blocked ? ' blocked' : ' UNBLOCKED';
+        watch.log = [...watch.log, `tick ${s.mirror.tick} ${e.type}${blocked}`].slice(-8);
+      }
+    });
+    const frame = () => {
+      const action = s.mirror.toRecord()[me]?.combat?.action;
+      if (action && !watch.actions.includes(action)) watch.actions.push(action);
+      if ((w.__FCH_COMBAT__.stats()?.sparks ?? 0) > 0) watch.frames++;
+      if (watch.frames === 0) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  const seen = () =>
+    page.evaluate(() => (window as unknown as { __sparkWatch: SparkWatch }).__sparkWatch);
+  return async () => {
+    // The blow under way as the block goes up may beat it; the next ones meet it (a blocked blow
+    // and a parry both throw sparks).
+    for (let blow = 0; blow < 3; blow++) {
+      const before = await seen();
+      if (before.frames > 0) {
+        note(`sparks after ${before.blows} blow(s): ${before.log.join(' | ')}`);
+        return;
+      }
+      await page
+        .waitForFunction(
+          (blows) => {
+            const watch = (window as unknown as { __sparkWatch: SparkWatch }).__sparkWatch;
+            return watch.frames > 0 || watch.blows > blows;
+          },
+          before.blows,
+          { timeout: 20_000 },
+        )
+        .catch(() => {});
+    }
+    const after = await seen();
+    if (after.frames === 0) {
+      note(`no sparks; local actions seen: ${after.actions.join(', ') || 'none'}`);
+      note(`no sparks; blows: ${after.log.join(' | ') || 'none'}`);
+    }
+    expect(after.frames, "a frame drew sparks within three of the duelist's blows").toBeGreaterThan(
+      0,
+    );
+  };
+}
+
 const programs = (page: Page) =>
   page.evaluate(() =>
     (window as unknown as { __FCH_SHADERS__: { programs(): number } }).__FCH_SHADERS__.programs(),
@@ -158,13 +244,12 @@ test('sparks on a block, blood and a severed part on the target, a fading teen; 
   );
   const start = await programs(page);
   note(`programs after loading: ${start}`);
-  await page.locator('canvas').first().click();
+  await lockPointer(page, { x: 0.5, y: 0.5 });
 
-  // Block the duelist's next blow: sparks, no blood.
+  // Block the duelist's blows: sparks, no blood.
+  const sparked = await watchSparks(page);
   await page.keyboard.down('KeyQ');
-  await expect
-    .poll(async () => (await stats(page))?.sparks ?? 0, { timeout: 20_000 })
-    .toBeGreaterThan(0);
+  await sparked();
   await page.keyboard.up('KeyQ');
 
   // Beat the target (just ahead) down with heavy blows. Each swing is paced by the sim, not the
@@ -208,6 +293,7 @@ test('sparks on a block, blood and a severed part on the target, a fading teen; 
   }
   // The last blow lands after its wind-up; DEFEATED stays, so a frame cannot miss it.
   await expect.poll(() => actionOf(page, target.id)).toBe('DEFEATED');
+  note('the target is down');
   expect((await stats(page))?.sprays, 'blood sprays from a hit').toBeGreaterThan(0);
   await expect.poll(async () => (await stats(page))?.pieces ?? 0).toBeGreaterThan(0);
   const handle = (id: number) =>
@@ -227,6 +313,7 @@ test('sparks on a block, blood and a severed part on the target, a fading teen; 
       timeout: 40_000,
     })
     .toBe('DEFEATED');
+  note('the teen is down');
   await expect.poll(async () => (await handle(teen.id)).treating).toBe('FADE');
   await expect.poll(async () => (await handle(teen.id)).opacity ?? 1).toBeLessThan(0.5);
   // Only the target lost a part: the teen's body was never cut.
