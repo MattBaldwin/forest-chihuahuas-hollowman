@@ -17,6 +17,7 @@ test.afterEach(async ({}, testInfo) => dumpDiagnostics(testInfo, { timing: true 
 interface GameHandles {
   __FCH__: {
     game: { setState(p: object): void; getState(): { lastXpGain: { seq: number } | null } };
+    comms: { setState(p: object): void };
   };
 }
 
@@ -163,12 +164,44 @@ for (const [orientation, viewport] of [
       await acceptContentWarning(page);
       await page.getByTestId('menu-single-player').tap();
       await expect(page.getByTestId('game-hud')).toBeVisible();
-      await page.evaluate(() =>
-        (window as unknown as GameHandles).__FCH__.game.setState({ gameCode: 'HKM234' }),
-      );
+      // A multiplayer game with two long chat lines in the feed under the top-right row.
+      await page.evaluate(() => {
+        const h = (window as unknown as GameHandles).__FCH__;
+        const now = performance.now();
+        const text = 'anyone seen the lantern? the dark is coming in fast tonight';
+        h.comms.setState({
+          messages: [
+            { messageId: 1, playerId: 'b', displayName: 'Bot 4', text, receivedAt: now },
+            { messageId: 2, playerId: 'c', displayName: 'Bot 7', text, receivedAt: now },
+          ],
+        });
+        h.game.setState({ mode: 'MULTIPLAYER', gameCode: 'HKM234' });
+      });
+      await expect(page.getByTestId('chat-line').first()).toBeVisible();
       await page.getByTestId('menu').tap();
       await expect(page.getByTestId('game-menu')).toBeVisible();
       await expect(page.getByTestId('menu-code')).toContainText('HKM234');
+      // #296 round 4 review (full team, upright): the sheet is drawn over the chat feed, not
+      // under it. Every control and the code in it is the topmost thing where it is drawn.
+      // The feed takes no touch (pointer-events none), so hit-testing would look through it:
+      // let it be hit while checking what is drawn on top.
+      await page.addStyleTag({
+        content:
+          '[data-testid="chat-line"], [data-testid="chat-log"] { pointer-events: auto !important; }',
+      });
+      for (const id of ['menu-code', 'leave-game']) {
+        const covered = await page.getByTestId(id).evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const spots = [0.1, 0.5, 0.9].flatMap((fx) =>
+            [0.3, 0.7].map((fy) => [r.left + r.width * fx, r.top + r.height * fy] as const),
+          );
+          return spots
+            .map(([x, y]) => document.elementFromPoint(x, y))
+            .filter((hit) => !hit || !el.closest('[data-testid="game-menu"]')!.contains(hit))
+            .map((hit) => hit?.getAttribute('data-testid') ?? hit?.className ?? 'nothing');
+        });
+        expect(covered, `${id} is not drawn under anything`).toEqual([]);
+      }
       // One tap from a fight: Leave game asks, and Stay goes back.
       await page.getByTestId('leave-game').tap();
       await expect(page.getByTestId('leave-confirm-text')).toHaveText('Leave this game?');

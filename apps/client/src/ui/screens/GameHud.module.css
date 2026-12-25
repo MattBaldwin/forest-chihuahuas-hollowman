@@ -233,6 +233,10 @@
 /* Phase, time and the pack and menu buttons: top right, clear of the notch (#219). */
 /* The in-game menu (#296 round 4): the game code and players, back to the game, or leave. */
 .menuSheet {
+  /* Over the chat feed (#296 round 4 review: upright, the feed under the top-right row was
+     drawn across the open sheet and hid the game code). Above the comms dock's layer (2-3). */
+  position: relative;
+  z-index: 4;
   display: flex;
   flex-direction: column;
   align-items: stretch;
