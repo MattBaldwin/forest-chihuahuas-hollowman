@@ -1,7 +1,7 @@
 import { CONTAINER_FORMS, ContainerType } from '@fch/content';
 import { containerSites, type ContainerSite } from '@fch/sim/loot-sites';
 import type { SimEvent } from '@fch/protocol';
-import { Color, Vector3, type BufferGeometry } from 'three';
+import { Color, MeshStandardMaterial, Vector3, type BufferGeometry } from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
 import { gameContent } from '../src/content';
 import { MeshBuilder } from '../src/scenes/flora/mesh-builder';
@@ -10,7 +10,9 @@ import {
   containerSurface,
   roundedBox,
 } from '../src/scenes/gathering/container-geometry';
+import { createContainerView } from '../src/scenes/gathering/container-view';
 import { InteractionTargets } from '../src/scenes/gathering/interaction-targets';
+import type { FloraMaterials } from '../src/scenes/flora/materials';
 import { publishEvents, publishGameState, resetGameState } from '../src/state/game-store';
 import { foundText, interactionStore, resetInteractionState } from '../src/state/interaction-store';
 
@@ -113,12 +115,35 @@ describe('searching containers', () => {
       containers: [site(0, 0, -1.2), site(1, 5, 5)],
       containerDefs: content.all(ContainerType),
     });
-    expect(targets.pick(look())).toEqual({
+    expect(targets.pick(look({ containerCount: 2 }))).toEqual({
       target: { kind: 'CONTAINER', id: 0 },
       verb: 'Search',
       name: 'Supply crate',
     });
-    expect(targets.pick(look({ searched: new Set([0]) }))).toBeNull();
+    expect(targets.pick(look({ containerCount: 2, searched: new Set([0]) }))).toBeNull();
+    // A game without containers (the default until the authority says how many, #37).
+    expect(targets.pick(look())).toBeNull();
+    expect(targets.pick(look({ containerCount: 0 }))).toBeNull();
+  });
+
+  it("draws only the game's containers: none until the authority says how many (#37)", () => {
+    const materials = {
+      bark: new MeshStandardMaterial(),
+      stone: new MeshStandardMaterial(),
+    } as unknown as FloraMaterials;
+    const view = createContainerView({
+      sites: [site(0, 0, -1.2), site(1, 2, 2), site(2, -2, 2)],
+      defs: content.all(ContainerType),
+      materials,
+    });
+    const at = { x: 0, z: 0 };
+    view.update(at, new Set(), 0);
+    expect(view.drawn).toBe(0);
+    view.update(at, new Set(), 2);
+    expect(view.drawn).toBe(2);
+    view.update(at, new Set(), 3);
+    expect(view.drawn).toBe(3);
+    view.dispose();
   });
 
   it('derives the same containers the sim does from the world', () => {
@@ -158,8 +183,14 @@ describe('searching containers', () => {
     publishEvents([ev({ type: 'CONTAINERS_CHANGED', searched: [2, 5] })]);
     publishEvents([ev({ type: 'CONTAINERS_CHANGED', searched: [7] })]);
     expect([...interactionStore.getState().searched].sort()).toEqual([2, 5, 7]);
-    publishEvents([ev({ type: 'CONTAINERS_CHANGED', searched: [1], full: true })]);
+    expect(interactionStore.getState().containerCount).toBe(0); // no full sync yet
+    publishEvents([ev({ type: 'CONTAINERS_CHANGED', searched: [1], full: true, count: 12 })]);
     expect([...interactionStore.getState().searched]).toEqual([1]);
+    expect(interactionStore.getState().containerCount).toBe(12);
+    // A game with containers off says so in its sync.
+    publishEvents([ev({ type: 'CONTAINERS_CHANGED', searched: [], full: true, count: 0 })]);
+    expect(interactionStore.getState().containerCount).toBe(0);
+    publishEvents([ev({ type: 'CONTAINERS_CHANGED', searched: [1], full: true, count: 12 })]);
 
     expect(
       foundText([

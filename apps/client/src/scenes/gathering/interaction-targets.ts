@@ -75,6 +75,8 @@ export interface LookState {
   stash?: { id: EntityId; x: number; z: number; radius: number } | null;
   /** Searched containers (never offered, #37). */
   searched?: ReadonlySet<number>;
+  /** How many containers this game has (#37): ids at or above are never offered. Default 0. */
+  containerCount?: number;
 }
 
 /** The camp stash's prompt (#38). Its id comes from the authority. */
@@ -118,7 +120,7 @@ export class InteractionTargets {
     let container = -1;
     for (const k of this.containers) {
       if (Math.abs(k.x - look.x) > 4 || Math.abs(k.z - look.z) > 4) continue;
-      if (look.searched?.has(k.id)) continue;
+      if (k.id >= (look.containerCount ?? 0) || look.searched?.has(k.id)) continue;
       const score = targetScore(look.x, look.z, look.yaw, k.x, k.z, CONTAINER_RADIUS);
       if (score < best) {
         best = score;

@@ -236,5 +236,7 @@ grouped `dialogue` and a `model`.
   the `poi-part`s it stands on (a part holds at most one container), its `loot-table`, its
   prompt `verb` and `searchSeconds`. It is searched once per world, rolling its table once per
   loot roll of its part.
+  Containers are **off** in every `session-preset` (`containers: false`) until their art passes
+  review: a normal game places none. Test-kit, dev and test builds turn them on.
 - `landmark`: a one-off set-piece in a radial `band` of its zone's ring, with a placeholder or
   `setPiece` model. `worldContent(registry)` gathers everything `@fch/worldgen` needs.

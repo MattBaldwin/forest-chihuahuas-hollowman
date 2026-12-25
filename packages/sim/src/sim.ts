@@ -153,10 +153,16 @@ export interface SimOptions {
    */
   resourceNodes?: readonly ResourceNodeSite[];
   /**
-   * Lootable containers (#37). Defaults to those in `world.pois` (none without a world); tests
-   * pass a few by hand.
+   * Lootable containers (#37). Defaults to those in `world.pois` (none without a world) when
+   * containers are on (`containersOn`); tests pass a few by hand, which turns them on.
    */
   containers?: readonly ContainerSite[];
+  /**
+   * Whether this game has lootable containers (#37). Defaults to the session preset it starts
+   * with (`session-preset.containers`, off in every preset for now); test-kit, dev and test
+   * builds turn them on. Off: no container is placed or offered, and none can be searched.
+   */
+  containersOn?: boolean;
   /** Validated game content. Defaults to every definition in `@fch/content`. */
   content?: ContentRegistry;
   /**
@@ -301,6 +307,8 @@ export interface Sim {
   readonly seed: Seed;
   /** This game's loot seed (`SimOptions.lootSeed`, else `seed`). A save keeps it. */
   readonly lootSeed: Seed;
+  /** Whether this game has lootable containers (`SimOptions.containersOn`, #37). */
+  readonly containersOn: boolean;
   readonly mode: GameMode;
   /** Number of fixed ticks simulated so far. */
   readonly tick: number;
@@ -694,13 +702,21 @@ export function createSim(options: SimOptions): Sim {
   const lootSeed = options.lootSeed ?? options.seed;
   // Its own root: loot depends on the game's loot seed, never on the world or other systems.
   const lootRng = createRng(lootSeed).fork('loot');
+  // Fixed when the game is made: every multiplayer preset agrees on it (a content rule), so the
+  // lobby's session length never changes it.
+  const containersOn =
+    options.containersOn ??
+    (options.containers !== undefined ||
+      sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').containers);
   const loot = createLoot({
     c,
     events,
     tick: () => tick,
     content,
     config: { ...DEFAULT_LOOT, ...options.config?.loot },
-    sites: options.containers ?? containerSites(options.world?.pois ?? [], content),
+    sites: containersOn
+      ? (options.containers ?? containerSites(options.world?.pois ?? [], content))
+      : [],
     rng: lootRng,
     inventory,
     phase: () => clock.state.phase,
@@ -711,6 +727,8 @@ export function createSim(options: SimOptions): Sim {
     owner: (eid) => c.Player.playerId[eid],
     channelTarget: (eid) => interactions.channelOf(eid)?.target,
   });
+  // Off (#37), it has no sites, so it offers and finds no container; it stays registered because
+  // its update also rots drops and drops fighters' loot.
   interactions.register(loot.provider);
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
   const intentHandlers: IntentHandlers = {
@@ -876,6 +894,7 @@ export function createSim(options: SimOptions): Sim {
   const sim: Sim = {
     seed: options.seed,
     lootSeed,
+    containersOn,
     mode: options.mode,
     events,
     physics,

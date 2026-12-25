@@ -34,7 +34,8 @@ export interface ContainerViewOptions {
 export interface ContainerView {
   readonly root: Group;
   /** Refill the instances near the camera, each closed or searched (cheap when nothing moved). */
-  update(camera: { x: number; z: number }, searched: ReadonlySet<number>): void;
+  /** Draw the containers near `camera`: only ids below `count` (the game's, #37), open if searched. */
+  update(camera: { x: number; z: number }, searched: ReadonlySet<number>, count: number): void;
   /** Containers drawn after the last update (tests, the stats overlay). */
   readonly drawn: number;
   dispose(): void;
@@ -98,6 +99,7 @@ export function createContainerView(opts: ContainerViewOptions): ContainerView {
 
   let last: { x: number; z: number } | null = null;
   let lastSearched: ReadonlySet<number> | null = null;
+  let lastCount = -1;
   let drawn = 0;
 
   return {
@@ -105,9 +107,10 @@ export function createContainerView(opts: ContainerViewOptions): ContainerView {
     get drawn() {
       return drawn;
     },
-    update(camera, searched) {
+    update(camera, searched, count) {
       if (
         searched === lastSearched &&
+        count === lastCount &&
         last &&
         Math.hypot(camera.x - last.x, camera.z - last.z) < REFRESH_DISTANCE
       ) {
@@ -115,9 +118,11 @@ export function createContainerView(opts: ContainerViewOptions): ContainerView {
       }
       last = { x: camera.x, z: camera.z };
       lastSearched = searched;
+      lastCount = count;
       for (const m of meshes.values()) m.count = 0;
       const r2 = reach * reach;
       for (const s of opts.sites) {
+        if (s.id >= count) continue;
         const dx = s.x - camera.x;
         const dz = s.z - camera.z;
         if (dx * dx + dz * dz > r2) continue;

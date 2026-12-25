@@ -52,6 +52,11 @@ export interface InteractionState {
   depleted: ReadonlySet<number>;
   /** Ids of containers that have been searched (drawn open; never prompted, #37). */
   searched: ReadonlySet<number>;
+  /**
+   * How many containers this game has (ids 0 to n − 1), as the authority's full sync says: 0 when
+   * they are off (#37), and until the sync arrives. Only those are drawn and offered.
+   */
+  containerCount: number;
   notice: Notice | null;
 }
 
@@ -60,6 +65,7 @@ export const INITIAL_INTERACTION_STATE: InteractionState = {
   channel: null,
   depleted: new Set(),
   searched: new Set(),
+  containerCount: 0,
   notice: null,
 };
 
@@ -168,7 +174,7 @@ export function foundText(items: readonly ItemCount[]): string {
 /** Apply the authority's events (exported for tests; installed on the game store below). */
 export function receiveInteractionEvents(events: readonly SimEvent[]): void {
   const me = gameStore.getState().localEntityId;
-  let { depleted, searched, channel } = interactionStore.getState();
+  let { depleted, searched, channel, containerCount } = interactionStore.getState();
   let changed = false;
   for (const e of events) {
     if (e.type === 'RESOURCE_NODES_CHANGED') {
@@ -183,6 +189,7 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
       const next = new Set(e.full ? [] : searched);
       for (const id of e.searched) next.add(id);
       searched = next;
+      if (e.full) containerCount = e.count ?? 0;
       changed = true;
       continue;
     }
@@ -208,7 +215,7 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
       notify(gainText([{ itemId: e.itemId, count: e.count }], []), 'GAIN');
     }
   }
-  if (changed) interactionStore.setState({ depleted, searched, channel });
+  if (changed) interactionStore.setState({ depleted, searched, channel, containerCount });
 }
 
 /** "Gather" → "Gathering", "Strip" → "Stripping", "Pick up" → "Picking up". */

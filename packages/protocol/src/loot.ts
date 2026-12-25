@@ -13,9 +13,11 @@ declare module './messages' {
   interface SimEventPayloads {
     /**
      * Containers were searched, by container id. With `full`, `searched` is every searched
-     * container and replaces what the client had (join, reconnect, reload).
+     * container and replaces what the client had (join, reconnect, reload). A full sync also
+     * says how many containers this game has (`count`, ids 0 to count − 1; 0 when containers are
+     * off, #37), so a client draws and offers only those.
      */
-    CONTAINERS_CHANGED: { searched: number[]; full?: boolean };
+    CONTAINERS_CHANGED: { searched: number[]; full?: boolean; count?: number };
     /**
      * `entityId` searched container `containerId`; `items` spilled out beside it as world items
      * (empty if it held nothing). Private: `audience` is the searching player.

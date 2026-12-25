@@ -24,11 +24,6 @@ import type { ContainerSite } from './sites';
 
 export { containerSites, type ContainerSite } from './sites';
 
-/** Half the arc a container's finds spread over, toward its searcher, radians (75°). */
-const SPILL_ARC = (75 * Math.PI) / 180;
-/** Random turn of each find within the arc, radians. */
-const SPILL_JITTER = (20 * Math.PI) / 180;
-
 export interface LootDeps {
   readonly c: Components;
   readonly events: EventBus;
@@ -126,9 +121,9 @@ export function createLoot(deps: LootDeps): Loot {
   }
 
   /**
-   * Lay `items` on the ground around `p`; common ones rot away later. With `toward` (an angle, as
-   * `atan2(dx, dz)`), they spread over an arc on that side (a searcher sees them land between
-   * them and the container, not behind it); without, all the way round (a body).
+   * Lay `items` on the ground around `p`; common ones rot away later. With `toward` (the angle to
+   * the searcher, as `atan2(dx, dz)`), they land beside the container, alternating between its two
+   * sides off the line to the searcher (`containerSpill`); without, all the way round (a body).
    */
   function spill(
     p: { x: number; y: number; z: number },
@@ -140,13 +135,21 @@ export function createLoot(deps: LootDeps): Loot {
     items.forEach((drop, i) => {
       const { itemId, count } = drop;
       const until = rots(drop) ? deps.tick() + despawnTicks : undefined;
-      const a =
-        toward === undefined
-          ? start + (i * Math.PI * 2) / Math.max(3, items.length)
-          : toward +
-            SPILL_ARC * (((i + 0.5) / items.length) * 2 - 1) +
-            (rng.next() - 0.5) * SPILL_JITTER;
-      const d = config.scatter.min + rng.next() * (config.scatter.max - config.scatter.min);
+      let a: number;
+      let d: number;
+      if (toward === undefined) {
+        a = start + (i * Math.PI * 2) / Math.max(3, items.length);
+        d = config.scatter.min + rng.next() * (config.scatter.max - config.scatter.min);
+      } else {
+        // Left and right in turn; the finds on one side spread evenly across its arc.
+        const { side, spread, distance } = config.containerSpill;
+        const sign = i % 2 === 0 ? 1 : -1;
+        const onSide = Math.ceil((items.length - (i % 2)) / 2);
+        const k = Math.floor(i / 2);
+        const t = onSide > 1 ? (k / (onSide - 1)) * 2 - 1 : (rng.next() - 0.5) * 0.5;
+        a = toward + (sign * (side + t * spread) * Math.PI) / 180;
+        d = distance.min + rng.next() * (distance.max - distance.min);
+      }
       const x = p.x + Math.sin(a) * d;
       const z = p.z + Math.cos(a) * d;
       const yaw = rng.next() * Math.PI * 2;
@@ -191,7 +194,9 @@ export function createLoot(deps: LootDeps): Loot {
     complete(eid, id) {
       const s = sites[id] as ContainerSite;
       const def = defs[id] as ContainerDef;
-      // Seeded by its place, so a world's containers hold the same whoever opens them, and when.
+      // Seeded by its place and the game's loot seed: whoever opens it, and whenever, rolls the
+      // same stream. What it holds still depends on the roll's context (the phase and the light
+      // where it stands, the ring), as for any loot.
       const rng = deps.rng.fork(`container:${s.poi}:${s.part}`);
       const ctx = contextAt(s);
       // Rolled only now, on the authority: no client learns what is inside before the search.
@@ -268,7 +273,13 @@ export function createLoot(deps: LootDeps): Loot {
       searched.forEach((v, i) => {
         if (v) all.push(i);
       });
-      return { type: 'CONTAINERS_CHANGED', tick: deps.tick(), searched: all, full: true };
+      return {
+        type: 'CONTAINERS_CHANGED',
+        tick: deps.tick(),
+        searched: all,
+        full: true,
+        count: sites.length,
+      };
     },
   };
 }

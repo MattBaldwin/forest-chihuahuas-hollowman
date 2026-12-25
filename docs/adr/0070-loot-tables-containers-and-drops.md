@@ -93,5 +93,18 @@ container or an item by id.
   A flat thing modelled upright for its icon (a cloth scrap) is laid down; double-sided parts get
   their back faces as geometry (double-sided would be another program). Each part glows faintly
   with its own mean colour (12%), so a find still reads at night outside the flashlight's beam.
-- A container's finds spread over a 150° arc on its searcher's side, so they land in view between
-  the player and the container; a body's drops still fall all the way round.
+- A container's finds land beside it, alternating between its two sides as its searcher sees them:
+  100° ± 15° off the line from the container to the searcher, 0.55–0.7 m out
+  (`LootConfig.containerSpill`). Off that line they land neither between the two (under a
+  third-person camera, behind the player's legs) nor behind it; a little beyond its centre, so
+  on a phone they show above its base, clear of the touch buttons (at 70° the right-hand ones
+  landed under Use). The sim can't know the camera; this avoids most of it, upright and sideways. A body's drops still
+  fall all the way round.
+- **Containers are off until their art passes review.** Session presets gained
+  `containers` (default `false`; every multiplayer preset must agree, since the lobby picks one
+  after the world exists). Off, the sim places no container and none can be searched; the full
+  `CONTAINERS_CHANGED` sync says how many a game has (`count`, 0 when off), and the client draws
+  and offers only those. Test-kit, dev and test builds turn them on (`SimOptions.containersOn`:
+  `TEST_KIT` in the single-player host, `LOOT_CONTAINERS=on` on a server); ids are the same
+  either way. The loot provider stays registered when off, with no sites: its update also rots
+  drops and drops fighters' loot.

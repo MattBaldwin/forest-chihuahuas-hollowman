@@ -107,6 +107,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     item: (id: EntityId) => opts.session.mirror.get(id),
     stash: null as LookState['stash'],
     searched: interactionStore.getState().searched,
+    containerCount: interactionStore.getState().containerCount,
   };
   return {
     nodes,
@@ -115,10 +116,10 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     roots: [nodes.root, items.root, containers.root],
     sync: (changes) => items.sync(changes),
     update(camera, player, yaw) {
-      const { depleted, searched } = interactionStore.getState();
+      const { depleted, searched, containerCount } = interactionStore.getState();
       nodes.update(camera, depleted);
       items.update(performance.now() / 1000);
-      containers.update(camera, searched);
+      containers.update(camera, searched, containerCount);
       if (!player) {
         setPromptTarget(null);
         return;
@@ -128,6 +129,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
       look.yaw = yaw;
       look.depleted = depleted;
       look.searched = searched;
+      look.containerCount = containerCount;
       look.mainHand = gameStore.getState().equipment?.MAIN_HAND?.itemId;
       look.items = items.ids();
       look.stash = stashLook(gameStore.getState().stash, look.stash);

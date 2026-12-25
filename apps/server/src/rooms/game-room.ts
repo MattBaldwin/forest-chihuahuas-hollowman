@@ -151,6 +151,8 @@ export class GameRoom extends Room {
   static voiceFor: VoiceFactory = voiceFactory(loadConfig({}).hollowman);
   /** The `infiltrator-arc` rooms run (null: the content's default). */
   static infiltratorArcId: string | null = null;
+  /** Lootable containers on in this server's games (`LOOT_CONTAINERS=on`, #37); else the preset's. */
+  static lootContainers = false;
   override maxClients = MAX_PLAYERS;
   /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
   override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
@@ -204,6 +206,7 @@ export class GameRoom extends Room {
         seed,
         // Each game's own loot (#37); the room keeps it as `sim.lootSeed`.
         lootSeed: newRoomSeed(),
+        ...(GameRoom.lootContainers ? { containersOn: true } : {}),
         mode: 'MULTIPLAYER',
         world,
         staticPhysics,

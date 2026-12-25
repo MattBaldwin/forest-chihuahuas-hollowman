@@ -66,6 +66,11 @@ export interface LocalGameOptions {
    */
   starterKit?: readonly { itemId: string; count: number }[];
   /**
+   * Lootable containers (#37), off in every session preset until their art passes review.
+   * Test-kit, dev and test builds turn them on (`TEST_KIT`, see `create-transport.ts`).
+   */
+  containersOn?: boolean;
+  /**
    * Start the local player just in front of (and facing) the nearest resource node of this
    * kind (#34), or of the camp stash with `stash` (#38). Test and preview builds only
    * (`?spawn=`, see `create-transport.ts`).
@@ -173,6 +178,7 @@ export class LocalGameHost {
       ...(start ? { start } : {}),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
+      ...(this.options.containersOn ? { containersOn: true } : {}),
       mode: 'SINGLE_PLAYER',
       ...(world ? { world } : {}),
       ...(this.options.staticWorld ? { staticWorld: this.options.staticWorld } : {}),

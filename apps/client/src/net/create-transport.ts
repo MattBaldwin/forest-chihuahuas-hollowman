@@ -154,6 +154,8 @@ export async function createTransport(
       // Bots wear the presets, so a test crowd shows the range of looks.
       botAppearances: presets.map((p) => p.appearance),
       ...(wantsStarterKit(search) ? { starterKit: starterKit(gameContent()) } : {}),
+      // Containers are off in every preset until their art passes review (#37); on here.
+      ...(TEST_KIT ? { containersOn: true } : {}),
       ...(wantsTestSpawn(search) ? { spawnNear: wantsTestSpawn(search) as string } : {}),
       ...(wantsTestPhase(search) ? { startPhase: wantsTestPhase(search) as Phase } : {}),
       ...(launch.scenario ? { scenario: launch.scenario } : {}),

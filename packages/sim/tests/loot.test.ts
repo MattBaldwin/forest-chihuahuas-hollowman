@@ -247,14 +247,22 @@ describe('containers in the world', () => {
       ['item.stone', 2],
     ]);
     const me = sim.getPlayerMotion('p1')!;
-    for (const i of spilled) {
+    const { side, spread, distance } = DEFAULT_LOOT.containerSpill;
+    const toMe = Math.atan2(me.x - 2, me.z + 1.5);
+    const offLine = spilled.map((i) => {
       const d = Math.hypot(i.x - 2, i.z + 1.5);
-      expect(d).toBeGreaterThanOrEqual(DEFAULT_LOOT.scatter.min - 1e-6);
-      expect(d).toBeLessThanOrEqual(DEFAULT_LOOT.scatter.max + 1e-6);
-      // On the searcher's side of the container, where they can see them land.
-      const toMe = { x: me.x - 2, z: me.z + 1.5 };
-      expect((i.x - 2) * toMe.x + (i.z + 1.5) * toMe.z).toBeGreaterThan(0);
-    }
+      expect(d).toBeGreaterThanOrEqual(distance.min - 1e-6);
+      expect(d).toBeLessThanOrEqual(distance.max + 1e-6);
+      // Beside the container: well off the line to the searcher (not between them and it, where
+      // a third-person camera puts the player's legs, nor behind it), within the side's arc.
+      const a = Math.atan2(i.x - 2, i.z + 1.5) - toMe;
+      const off = (Math.atan2(Math.sin(a), Math.cos(a)) * 180) / Math.PI;
+      expect(Math.abs(off)).toBeGreaterThanOrEqual(side - spread - 1e-6);
+      expect(Math.abs(off)).toBeLessThanOrEqual(side + spread + 1e-6);
+      return Math.sign(off);
+    });
+    // One on each side.
+    expect(offLine.sort()).toEqual([-1, 1]);
     expect(sim.getContainer(0)).toEqual({
       container: 'container.test-box',
       ring: 1,

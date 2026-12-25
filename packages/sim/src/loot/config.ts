@@ -27,8 +27,17 @@ export interface LootConfig {
   despawnSeconds: number;
   /** The rarest loot that still rots is one step below this. */
   keepFrom: Rarity;
-  /** How far from a container or a body the finds land, metres. */
+  /** How far from a body the drops land, metres (all the way round). */
   scatter: { min: number; max: number };
+  /**
+   * Where a container's finds land (#37): beside it, on its two sides as its searcher sees it,
+   * `side` degrees off the line from the container to the searcher (each side within `spread`
+   * degrees), `distance` metres out. Off that line, they land neither between the searcher and
+   * the container (under a third-person camera, behind the player's legs) nor behind it; a little
+   * beyond its centre (over 90°), so on a phone they show above the container's base, clear of
+   * the touch buttons below it.
+   */
+  containerSpill: { side: number; spread: number; distance: { min: number; max: number } };
 }
 
 export const DEFAULT_LOOT: LootConfig = {
@@ -39,4 +48,5 @@ export const DEFAULT_LOOT: LootConfig = {
   despawnSeconds: 300,
   keepFrom: 'RARE',
   scatter: { min: 0.55, max: 0.95 },
+  containerSpill: { side: 100, spread: 15, distance: { min: 0.55, max: 0.7 } },
 };
