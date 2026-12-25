@@ -15,6 +15,8 @@ import { FootprintIndex } from './nav/obstacles';
 import { findPath, type PathPoint } from './nav/path';
 import { NoiseField } from './noise';
 import type { Observation } from '../observation/observation';
+import type { MoveModifiers } from '../combat/combat';
+import type { Statuses } from '../status/status';
 import { CHEST_HEIGHT, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
 import { hostile, isTargetable } from './targets';
@@ -34,6 +36,8 @@ export interface AiDeps {
   readonly c: Components;
   /** Who is looking at what (#45): holds a stalker still, keeps spawns out of view. */
   readonly observation: Observation;
+  /** Status effects: an enemy's `ai.heldBy` pin it, its `disguise.droppedBy` unmask it (#48). */
+  readonly statuses: Statuses;
   readonly physics: PhysicsWorld;
   readonly events: EventBus;
   readonly light: AiLight;
@@ -60,7 +64,10 @@ export interface AiStateView {
   goal: PathPoint | null;
   path: readonly PathPoint[];
   lit: number;
+  /** Held still: a foe observes it (the stalker rule), or a status in its `ai.heldBy` pins it. */
   watched: boolean;
+  /** Passes for its `disguise` right now (#48): not attacking and not unmasked by a status. */
+  disguised: boolean;
 }
 
 /** Things to count per tick (the cost report and its test). */
@@ -123,6 +130,19 @@ export function turnRate(
   }
   if (combat.action === 'DODGE') return b.def.ai.turnRateDegrees * DEG;
   return 0;
+}
+
+/**
+ * The velocity its own combat action drives it at (a dodge; a step inside a swing), or null. A held
+ * enemy (watched, or pinned by a status) gets none: nothing it does moves it, not even its own
+ * attack (#48: a Bark Skin strikes from where it stands).
+ */
+export function combatMotion(
+  held: boolean,
+  mods: Pick<MoveModifiers, 'overrideVx' | 'overrideVz'> | undefined,
+): { x: number; z: number } | null {
+  if (held || !mods || mods.overrideVx === null || mods.overrideVz === null) return null;
+  return { x: mods.overrideVx, z: mods.overrideVz };
 }
 
 export function createAiRuntime(deps: AiDeps): AiRuntime {
@@ -289,7 +309,6 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return out.sort((a, b) => a.eid - b.eid);
   }
 
-  /** Players' eyes and facing (the stalker rule), gathered once a tick. */
   /** Sprinting players make noise every tick they sprint. */
   function sprintNoises(tick: number): void {
     for (const eid of query(world, [c.Player, c.Mover, Transform])) {
@@ -387,16 +406,20 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         senses.candidates = candidatesFor(b, fighters);
         perceive(b, { ...p, yaw: Transform.yaw[b.eid] as number }, senses);
       }
+      // Held still, decided afresh every tick. A stalker is held while the observation system saw
+      // a foe observe it this tick (#45): its own side's gaze does not count. Any enemy is held
+      // while a status in its `heldBy` is on it (#48: revealed).
+      b.watched = false;
       if (b.def.ai.movesOnlyWhenUnseen) {
-        // Every tick, as the observation system saw it this tick (#45). Only its foes' eyes hold
-        // a stalker still: a friendly one ignores its own side's gaze.
-        b.watched = false;
         for (const w of deps.observation.observedBy(b.eid)) {
           if (hostile(c, b.eid, w)) {
             b.watched = true;
             break;
           }
         }
+      }
+      if (!b.watched && b.def.ai.heldBy.length > 0) {
+        b.watched = deps.statuses.any(b.eid, b.def.ai.heldBy);
       }
       let next = answerLight(b, p);
       if (
@@ -411,8 +434,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         next = 'FLEE';
       }
       if (next) enter(b, next);
-      // A frozen stalker still perceives, but neither moves nor acts.
-      if (b.watched) continue;
+      // A held enemy still perceives, but neither moves nor acts. One that strikes while held
+      // (#48) keeps thinking, so it picks its target and attacks whoever walks within reach; its
+      // movement stays held (the steering below never moves a held body).
+      if (b.watched && !b.def.ai.strikesWhileHeld) continue;
       const after = AI_STATE_TABLE[b.state].tick(b, view);
       if (after && after !== b.state) enter(b, after);
       CombatControl.buttons[b.eid] = b.buttons;
@@ -639,9 +664,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           }
         }
       }
-      if (mods && mods.overrideVx !== null && mods.overrideVz !== null) {
-        vx = mods.overrideVx;
-        vz = mods.overrideVz;
+      const own = combatMotion(b.watched, mods);
+      if (own) {
+        vx = own.x;
+        vz = own.z;
       }
       Velocity.x[eid] = vx;
       Velocity.z[eid] = vz;
@@ -716,6 +742,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         deps.observation.watch(eid, {
           range: config.playerViewRange,
           height: def.body.height * CHEST_HEIGHT,
+          radius: def.body.radius,
+          top: def.body.height * (1 - CHEST_HEIGHT),
         });
       }
       enter(b, 'IDLE');
@@ -757,6 +785,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         path: [...b.path],
         lit: b.lit,
         watched: b.watched,
+        disguised:
+          b.def.disguise !== undefined &&
+          !b.attacking &&
+          !deps.statuses.any(b.eid, b.def.disguise.droppedBy),
       };
     },
     grid,

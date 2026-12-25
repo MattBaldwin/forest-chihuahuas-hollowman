@@ -52,7 +52,7 @@ export {
   type MoveModifiers,
   type ResolvedAttack,
 } from './combat/combat';
-export { mitigate, resolveHit, sweepStrike, type HitOutcome } from './combat/hits';
+export { mitigate, resolveHit, strikeHeight, sweepStrike, type HitOutcome } from './combat/hits';
 export {
   createWeaponLookup,
   effectiveStats,

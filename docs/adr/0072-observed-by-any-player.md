@@ -61,6 +61,23 @@ The AI's old inline cone (`watchedBy`, `playerViewHalfAngleDegrees`, `playerEyeH
 removed. A stalker now reads `observedBy` every tick (only its foes' eyes count), and the spawner
 asks `pointObserved`.
 
+## Amendment (#48): cover, from where the camera is
+
+Supervisor review of #45: a player sees from the camera, 1.5 to 5 m behind them and over a
+shoulder, and a creature half behind a trunk still shows its head or sides. One ray from the eyes
+to the centre would let a creature move in plain sight in both cases.
+
+- An observable now has a `radius` and a `top`.
+- It is unseen only when every line is blocked:
+  - **from** the eyes and six stated camera places (`cameraPoints`): both shoulders, pulled in to
+    1.5 m, the landscape boom (3.4 m) and the raised portrait boom (about 4.7 m back, 1.55 m up);
+  - **to** its centre, head and both sides.
+- The first clear line ends the test, eyes to centre first.
+- Cost: one ray for a creature in the open, at most 28 for one hidden from everywhere, and rays only
+  for pairs already in view, in range and visible.
+- `apps/client/tests/observation-cover.test.ts` drives the real rigs (both orientations, both
+  shoulders) with a trunk beside the player and a thin trunk in front of the creature.
+
 ## Consequences
 
 - In open ground, a creature that moves only when unobserved can't close the last few metres on

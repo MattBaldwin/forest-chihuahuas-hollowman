@@ -66,7 +66,9 @@ describe('Hollowed spawning, switched on (#46)', () => {
     for (let i = 0; i < 150; i++) g.sim.tickOnce();
     const seen = g.hollowed();
     expect(seen.length).toBeGreaterThanOrEqual(2);
-    expect(seen.every((v) => v.enemyId === 'enemy.hollowed')).toBe(true);
+    // Ring 2's table: mostly Hollowed, and since #48 a few Bark Skins.
+    expect(seen.every((v) => ['enemy.hollowed', 'enemy.bark-skin'].includes(v.enemyId))).toBe(true);
+    expect(seen.some((v) => v.enemyId === 'enemy.hollowed')).toBe(true);
     g.sim.dispose();
   });
 
