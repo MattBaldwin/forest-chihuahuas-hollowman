@@ -194,8 +194,20 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - **A runner's hand no longer flips over.** The gait turned the thumb to face forward and up. A
   sprinter's forearm points that way itself for part of the stride, and the hand flipped 80 degrees in a
   frame, twice a stride. It showed as soon as a hand held something (`gait-arms.test.ts`).
-- **The overhead's right foot stays planted** through the blow and the rise: it was in the air for four
-  frames after contact.
+- **The overhead's right foot stays planted** through the blow, then steps back under the body within three
+  frames of its end (`finisher-foot.test.ts`). Left where it stood it read, from above, as a knee held up.
+- **The view keeps the enemy in the picture** (`fight-framing.ts`, touch only). A sideways dodge took them off an
+  upright phone's narrow screen. The look now turns after them, by the least that keeps them well inside, on a
+  spring that aims for where the dodge is going, and the camera goes back a little. A drag hands the view to the player
+  until the next dodge or swing. `fight-framing.test.ts` runs the sim's own dodge in eight directions, both
+  orientations and both shoulders: the enemy stays in the middle 80% of the width. Dodging straight through
+  someone leaves them between the camera and the player, in view, and does not swing the camera round.
+- **Out of a dodge the body comes on guard** (amends ADR 0053). From halfway through the dodge it turns to the aim
+  (`GUARD`, at the ordinary turn rate) and keeps facing it for 0.6 s (`dodgeGuardMs`), stepping sideways or
+  backwards at the strafe speed. It used to turn its side to the enemy to walk. Sprinting ends it at once.
+- **A move may cover less than its weapon's reach** (`reachLess` in a moveset). The backhand's elbow stays bent, and
+  a hit at the end of the reach was drawn up to 26 cm short. It now covers 20 cm less, and its step makes that
+  up for anyone standing or closing in. Circling or backing off at the very edge, it misses.
 
 ## Consequences
 
@@ -205,7 +217,7 @@ A second blind review failed the set on the walk and the run: the attacker went 
   nobody is trapped, over many seeds.
 
 - `tests/swing-contact.test.ts` holds the gap between weapon and target at the hit to 5 cm, for each
-  swing, on both bodies, near, middling and at the edge of reach.
+  swing, on both bodies, near, middling and at the edge of reach, and to 13 cm on the move.
 - `tests/combat-motion.test.ts` holds the motion to numbers on both bodies: the turn a joint gains in
   one frame, the weapon's bearing against the sim's sweep, feet that stand still, and movement within
   two frames of a tap.
@@ -217,4 +229,5 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - `packages/sim/tests/step-in.test.ts` holds two chains in a row from a standstill to six hits out of
   six, with no prediction error, and the step to its cap, ledges and walls.
 - `tests/walk-feet.test.ts` holds a carrying foot to under 2 cm of travel in a 30 fps frame, from a
-  creep to a sprint, attacking and not, on both bodies.
+  creep to a sprint, attacking and not, on both bodies. Slowing into a blow, a toe whose heel has left the
+  ground may give up to 4 cm, for three frames at most. A heel landing out of a full sprint gives 2.4 cm.

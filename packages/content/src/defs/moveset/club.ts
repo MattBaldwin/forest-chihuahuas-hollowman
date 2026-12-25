@@ -32,6 +32,8 @@ export default MovesetType.define({
       knockback: 0.12,
       // Only when the target is at the edge of its reach: a blow lands with the stick, not the tip.
       stepIn: 0.4,
+      // A bent elbow: from further off it would be drawn short of what it hits. The step makes it up.
+      reachLess: 0.2,
       sweep: 'LEFT_TO_RIGHT',
       motion: 'backhand',
       chainAfterMs: 100,

@@ -245,11 +245,13 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
     steps: {
       l: [
         [0.35, 0.98],
-        [2.55, 3],
+        [2.32, 2.7],
       ],
       r: [
-        // Planted through the blow and the rise: from above, a front foot that moves reads as raised.
-        [2.85, 3.35],
+        // Planted through the blow, then drawn back under the body at once: from above, a foot left
+        // that far ahead reads as a raised knee.
+        [1.95, 2.3],
+        [2.62, 3],
       ],
     },
     ground: [
@@ -277,10 +279,13 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       { t: 1.6, straight: 14, deep: 0.55 },
       { t: 2.3, straight: 36, deep: 0.12 },
       { t: 2.7, straight: 30 },
-      { t: 1.9, r: 0.32, hip: -0.2, narrow: 0 },
-      { t: 2.45, l: 0.15, r: 0.32, hip: 0, away: 1, narrow: 1 },
-      { t: 3, l: HOME.l, away: 0, deep: 0.1 },
-      { t: 3.3, r: HOME.r },
+      { t: 1.9, r: 0.32, hip: -0.2, narrow: 0, away: 1 },
+      { t: 2.3, r: -0.1 },
+      { t: 2.3, l: 0.15, hip: -0.2, away: 0.5, narrow: 1 },
+      { t: 2.6, r: -0.1 },
+      { t: 2.7, l: HOME.l, hip: -0.1, away: 0 },
+      { t: 2.95, deep: 0.1 },
+      { t: 3, r: HOME.r, hip: 0 },
       { t: 3.95, straight: 0, deep: 0 },
     ],
   },

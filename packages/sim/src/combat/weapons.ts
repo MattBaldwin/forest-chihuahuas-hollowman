@@ -68,7 +68,7 @@ export function resolveAttack(
     recovery: msToTicks(move.recoveryMs / speed),
     damage: s.DAMAGE * move.damageMultiplier,
     damageType: weapon.moveset.damageType,
-    reach: s.REACH,
+    reach: Math.max(0, s.REACH - move.reachLess),
     hitRadius: weapon.moveset.hitRadius,
     arc: (move.arcDegrees * Math.PI) / 180,
     staminaCost: move.staminaCost,

@@ -40,6 +40,8 @@ export interface CombatConfig {
   readonly dodgeStaminaCost: number;
   readonly dodgeIframeStartMs: number;
   readonly dodgeIframeEndMs: number;
+  /** After a dodge the body keeps facing the aim this long, however it moves (ms). */
+  readonly dodgeGuardMs: number;
   /** A dodge may cut an attack's recovery short. */
   readonly dodgeCancelsRecovery: boolean;
 
@@ -77,6 +79,7 @@ export const DEFAULT_COMBAT: CombatConfig = {
   guardBreakStaggerMs: 700,
 
   dodgeMs: 400,
+  dodgeGuardMs: 600,
   dodgeSpeed: 7,
   dodgeStaminaCost: 20,
   dodgeIframeStartMs: 50,

@@ -78,10 +78,12 @@ describe('knockback (#310)', () => {
   it('never knocks a target out of a chain: every swing lands from the edge of reach', () => {
     const { sim, step, enemy, give } = arena();
     give('item.stick', 'MAIN_HAND');
-    enemy(1.9, { healthMax: 500 });
+    const target = enemy(1.9, { healthMax: 500 });
     let hits = 0;
     for (let i = 0; i < 40; i++) {
-      step(i % 2 && i < 26 ? ATTACK_LIGHT : 0);
+      // Asks to close in while the target is far, as every client does (`attack-step.ts`).
+      const far = sim.getPlayerMotion('p')!.z - zOf(sim, target) > 1.5;
+      step(i % 2 && i < 26 ? ATTACK_LIGHT : 0, far ? { step: 0.1 } : {});
       hits += ofType(sim.events.drain() as SimEvent[], 'ENTITY_DAMAGED').length;
     }
     expect(hits).toBeGreaterThanOrEqual(3);

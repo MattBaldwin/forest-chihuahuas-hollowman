@@ -106,6 +106,7 @@ export class PlayerInput implements TouchSink {
   private touchX = 0;
   private touchY = 0;
   private touchSprint = false;
+  private dragged = false;
   /** The aim-assist yaw for a touch attack waiting to be sampled (NaN: none). */
   private assistYaw = Number.NaN;
   /** The camera already followed it. */
@@ -225,6 +226,18 @@ export class PlayerInput implements TouchSink {
     this.touchSprint = sprint;
   }
 
+  /** The view turned by the game, not the player (rad, positive left): a fight's framing (#310). */
+  turnView(by: number): void {
+    this.state.look.yaw = wrapAngle(this.state.look.yaw + by);
+  }
+
+  /** True once after the player has dragged the view themselves. */
+  takeDragged(): boolean {
+    const was = this.dragged;
+    this.dragged = false;
+    return was;
+  }
+
   /** Touch drag-to-look (#219): a drag in CSS px turns the same look angles the mouse does. */
   touchLook(dx: number, dy: number): void {
     const k =
@@ -233,6 +246,7 @@ export class PlayerInput implements TouchSink {
       (this.state.aiming ? AIM_SENSITIVITY_SCALE : 1) *
       reticleFriction();
     applyTouchLook(this.state.look, dx, dy, k, this.getSettings().invertY);
+    this.dragged = true;
   }
 
   /**

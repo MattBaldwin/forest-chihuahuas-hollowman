@@ -1,6 +1,7 @@
 import { clubChain } from './fixtures/club-chain';
 import { describe, expect, it } from 'vitest';
 import { BODY_FRAMES, TICK_MS } from '@fch/protocol';
+import { DEFAULT_CHARACTER } from '@fch/sim';
 import { Vector3 } from 'three';
 import { CharacterView } from '../src/characters/character-view';
 import { WEAPON_RADIUS, weaponGap } from '../src/characters/contact';
@@ -17,7 +18,7 @@ import { loadRealRig } from './fixtures/real-rig';
 
 const STICK = 0.61;
 /** From the middle of one body to the other: capsules touching, and the edge of the stick's reach. */
-const DISTANCES = [0.72, 0.9, 1.1, 1.35, 1.6, 1.8, 1.93];
+const DISTANCES = [0.72, 0.9, 1.1, 1.35, 1.6, 1.74, 1.8, 1.93];
 const TICK = TICK_MS / 1000;
 
 async function body(frame: (typeof BODY_FRAMES)[number]) {
@@ -77,11 +78,13 @@ describe.each(BODY_FRAMES)('a blow lands where it is drawn, on the %s body (#310
           const active = attack.active * TICK;
           const recovery = attack.recovery * TICK;
           const chainAt = windup + active + (attack.chainAfter ?? attack.recovery) * TICK;
+          // A move that covers less than the weapon's reach misses from further off (`reachLess`).
+          const hits = ahead <= attack.reach + attack.hitRadius + DEFAULT_CHARACTER.radius;
           let elapsed = 0;
           let landed = false;
           while (elapsed < chainAt) {
             // The authority's word is there on the tick that hits.
-            if (elapsed >= windup) view.expectHit();
+            if (hits && elapsed >= windup) view.expectHit();
             frameOf({
               motion: attack.motion!,
               windup,
@@ -93,15 +96,12 @@ describe.each(BODY_FRAMES)('a blow lands where it is drawn, on the %s body (#310
               strike: attack,
             });
             // The first frame the blow is shown on: the weapon has arrived, not before and not past.
-            if (!landed && elapsed >= windup && !view.striking) {
+            if (hits && !landed && elapsed >= windup && !view.striking) {
               landed = true;
               const off = gap(view, ahead);
               const where = `${attack.motion} at ${ahead} m, ${((elapsed - windup) * 1000).toFixed(0)} ms after the tick`;
               expect(elapsed - windup, where).toBeLessThan(2 / fps + 1e-6);
-              expect(Math.abs(off), `gap (m), ${where}`).toBeLessThan(
-                // The end of its reach, a walk doesn't quite cover.
-                speed && ahead > 1.7 ? (ahead > 1.9 ? 0.26 : 0.17) : most,
-              );
+              expect(Math.abs(off), `gap (m), ${where}`).toBeLessThan(most);
               // The attacker is on their own side of the target, not standing in it.
               view.body.getObjectByName('Hips')!.getWorldPosition(hips);
               expect(-hips.z, `hips ahead (m), ${where}`).toBeLessThan(ahead - 0.3);
@@ -109,7 +109,7 @@ describe.each(BODY_FRAMES)('a blow lands where it is drawn, on the %s body (#310
             }
             elapsed += 1 / fps;
           }
-          expect(landed, `${attack.motion} landed`).toBe(true);
+          if (hits) expect(landed, `${attack.motion} landed`).toBe(true);
         }
         view.dispose();
       });

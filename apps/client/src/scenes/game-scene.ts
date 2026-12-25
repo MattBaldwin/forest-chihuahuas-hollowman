@@ -24,6 +24,7 @@ import {
 import type { GLTF } from '../assets/three-loaders';
 import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
+import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { easeOpacity, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
@@ -284,6 +285,8 @@ export function createGameScene({
   const crosshairDir = new Vector3();
   const crosshairAt = new Vector3();
   let aimPitchOffset = 0;
+  /** The look's yaw the last frame was drawn with. */
+  let drawnYaw = 0;
   // The height the authority casts the local player's light from (the light's content
   // definition, by the id the roster gives), cached by id.
   let lightHeightFor: { sourceId: string; height: number } | null = null;
@@ -317,21 +320,40 @@ export function createGameScene({
   const groundAt = (x: number, z: number): number => (world ? world.surfaceAt(x, z) : Number.NaN);
 
   let meleeFor = 0;
+  let wasDodging = false;
+  let wasSwinging = false;
   /** Who they are trading blows with (where they stand), or null. */
   let fought: { x: number; y: number; z: number } | null = null;
-  /** The player is trading blows: swinging, with someone in reach, and for a moment after. */
+  let foughtId: EntityId | null = null;
+  /** Keeps them on the screen: the view turns after them when a dodge would lose them. */
+  const framing = new FightFraming();
+  const framingView: FramingView = { depth: 1, side: 0, halfWidth: 1, lens: 0 };
+  /** The player is trading blows: swinging or dodging with someone near, and for a moment after. */
   function inMelee(at: { x: number; z: number }, dt: number): boolean {
     const me = session?.welcome?.entityId;
     meleeFor = Math.max(0, meleeFor - dt);
-    if (meleeFor === 0) fought = null;
+    if (meleeFor === 0 || (foughtId !== null && (fighters.get(foughtId)?.defeated ?? true))) {
+      fought = null;
+      foughtId = null;
+    }
+    const swinging = me !== undefined && (fighters.get(me)?.character?.swinging ?? false);
+    const dodging = session?.prediction?.state.combat.action === 'DODGE';
+    if ((dodging && !wasDodging) || (swinging && !wasSwinging)) framing.take();
+    if (dodging) cameraInput.dodged = true;
+    else if (swinging) cameraInput.dodged = false;
+    wasDodging = dodging;
+    wasSwinging = swinging;
+    // However far a dodge goes, it is still the same fight.
+    if (dodging && fought) meleeFor = MELEE_LINGER;
     const mine = me === undefined ? null : fighters.get(me);
-    if (mine?.character?.swinging)
+    if (mine && (swinging || (dodging && !fought)))
       for (const f of fighters.values()) {
         if (f.id === me || f.defeated || session?.mirror.get(f.id)?.kind === 'PLAYER') continue;
         const p = f.root.position;
         if ((p.x - at.x) ** 2 + (p.z - at.z) ** 2 < MELEE_RANGE ** 2) {
           meleeFor = MELEE_LINGER;
           fought = p;
+          foughtId = f.id;
         }
       }
     return meleeFor > 0;
@@ -950,6 +972,15 @@ export function createGameScene({
           inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
         cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
         cameraInput.fighting = inMelee(local, dt);
+        if (input.takeDragged()) framing.yield();
+        if (inputModeStore.getState().mode === 'TOUCH' && !aiming && session.prediction) {
+          camera.framing(local, drawnYaw, framingView);
+          const { vx, vz } = session.prediction.state;
+          const by = framing.turn(framingView, look.yaw, local, vx, vz, fought, dt);
+          if (by !== 0) input.turnView(by);
+          cameraInput.yaw = look.yaw;
+        }
+        drawnYaw = look.yaw;
         camera.update(cameraInput, dt);
         // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
         // line meets the ground far ahead (#273). The local beam and the aim sent to the authority

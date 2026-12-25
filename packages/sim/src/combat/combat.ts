@@ -99,6 +99,8 @@ export interface CombatMotion {
   /** The light swing that comes next, and the ticks left to throw it before the chain resets. */
   chainNext: number;
   chainLeft: number;
+  /** Ticks left on guard after a dodge: the body faces the aim (`facingFor`). */
+  guardLeft: number;
 }
 
 export function idleCombat(): CombatMotion {
@@ -117,6 +119,7 @@ export function idleCombat(): CombatMotion {
     sinceBlockRelease: PARRY_ARMED,
     chainNext: 0,
     chainLeft: 0,
+    guardLeft: 0,
   };
 }
 
@@ -300,10 +303,16 @@ export function stepCombat(
     else if (Math.hypot(input.moveX, input.moveY) > MOVE_CUT && pastStrike(c, a.moveAfter))
       endAction(c);
   } else if (c.action === 'DODGE' || c.action === 'STAGGER') {
-    if (c.elapsed >= c.duration) endAction(c);
+    if (c.elapsed >= c.duration) {
+      if (c.action === 'DODGE') c.guardLeft = msToTicks(config.dodgeGuardMs) + 1;
+      endAction(c);
+    }
   } else if (c.action === 'BLOCK' && !hasButton(input.buttons, 'BLOCK')) {
     endAction(c);
   }
+
+  // On guard after a dodge, until it runs out or the combatant runs off.
+  if (c.guardLeft > 0) c.guardLeft = hasButton(input.buttons, 'SPRINT') ? 0 : c.guardLeft - 1;
 
   // The chain waits a moment for its next swing, then starts over.
   if (!isAttack(c.action) && c.chainLeft > 0 && --c.chainLeft === 0) c.chainNext = 0;

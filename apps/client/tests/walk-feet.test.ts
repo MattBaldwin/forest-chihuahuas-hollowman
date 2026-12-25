@@ -20,6 +20,8 @@ import { loadRealRig } from './fixtures/real-rig';
  */
 /** The recordings' frame rate, so the limit reads as it is judged: 2 cm in a frame. */
 const FPS = 30;
+/** A foot whose heel is this far up is leaving the ground (m). */
+const HEEL_UP = 0.03;
 const NAMES = ['FootL', 'FootR'];
 
 async function slide(
@@ -30,6 +32,7 @@ async function slide(
   slowing = 0,
   /** How far off the target is it swings at (m); null: nobody. */
   target: number | null = null,
+  motion = 'forehand',
 ) {
   const rig = await loadRealRig(frame);
   const view = new CharacterView(
@@ -50,6 +53,10 @@ async function slide(
   const last = [0, 1, 2, 3].map(() => new Vector3());
   const now = last.map(() => new Vector3());
   const slides: number[] = [];
+  /** Frames in a row that slide over 2 cm, the longest such run, and the worst with the heel down. */
+  let run = 0;
+  let longest = 0;
+  let flat = 0;
   const PERIOD = 1.3;
   let z = 0;
   for (let f = 0; f < 5 * FPS; f++) {
@@ -59,7 +66,7 @@ async function slide(
     if (attacking) {
       const n = Math.floor(t / PERIOD);
       const elapsed = t - n * PERIOD;
-      const move = { motion: 'forehand', windup: 0.15, active: 0.1, recovery: 0.3 };
+      const move = { motion, windup: 0.15, active: 0.1, recovery: 0.3 };
       if (elapsed < 0.55 - 1e-6) {
         swing = { ...move, strike, elapsed, id: n, early: false };
         // The hit pause holds the blow, not the legs: the sim carries the body on.
@@ -101,14 +108,26 @@ async function slide(
       for (let i = 1; i < 4; i++) if (now[i]!.y < now[low]!.y) low = i;
       const p = now[low]!;
       const was = last[low]!;
-      if (p.y < 0.008 && was.y < 0.008) slides.push(Math.hypot(p.x - was.x, p.z - was.z) * 100);
+      const slid = p.y < 0.008 && was.y < 0.008 ? Math.hypot(p.x - was.x, p.z - was.z) * 100 : null;
+      if (slid !== null) slides.push(slid);
+      run = slid !== null && slid >= 2 ? run + 1 : 0;
+      longest = Math.max(longest, run);
+      // Anything but a toe whose heel has left the ground carries the body.
+      const lifting = low % 2 === 1 && now[low - 1]!.y > HEEL_UP;
+      if (slid !== null && !lifting) flat = Math.max(flat, slid);
     }
     now.forEach((p, i) => last[i]!.copy(p));
   }
   view.dispose();
   slides.sort((a, b) => a - b);
   const at = (q: number) => slides[Math.min(slides.length - 1, Math.floor(q * slides.length))]!;
-  return { median: at(0.5), p90: at(0.9), worst: at(1), n: slides.length };
+  return { median: at(0.5), p90: at(0.9), worst: at(1), n: slides.length, longest, flat };
+}
+
+/** What may slide up to 4 cm: a toe on its way off the ground, for three frames at most. */
+function onlyALiftingToe(s: { longest: number; flat: number }, name: string, flat = 2): void {
+  expect.soft(s.longest, `${name}: frames in a row over 2 cm`).toBeLessThanOrEqual(3);
+  expect.soft(s.flat, `${name}: a planted foot`).toBeLessThan(flat);
 }
 
 describe.each(BODY_FRAMES)('feet at a walk, %s body (#310)', (frame) => {
@@ -129,17 +148,21 @@ describe.each(BODY_FRAMES)('feet at a walk, %s body (#310)', (frame) => {
       // A walk and a run stand differently: for a frame the change shows (6.3 before).
       expect(s.worst, `from ${v} m/s`).toBeLessThan(4);
       expect(s.p90, `from ${v} m/s`).toBeLessThan(2);
+      // Braking from a full sprint, the heel that has just come down still gives 2.4 cm in a frame.
+      onlyALiftingToe(s, `from ${v} m/s`, v > 4 ? 2.5 : 2);
     }
   });
 
   it('getting ahead of itself to reach a target', async () => {
-    for (const v of [1.44, 3.6])
-      for (const target of [1.1, 1.6, 1.9]) {
-        const s = await slide(frame, v, true, {}, 1.44, target);
-        const name = `${v} m/s, target at ${target} m`;
-        expect.soft(s.worst, name).toBeLessThan(4);
-        expect.soft(s.p90, name).toBeLessThan(2);
-      }
+    for (const motion of ['forehand', 'backhand'])
+      for (const v of [1.44, 3.6])
+        for (const target of [1.1, 1.6, 1.9]) {
+          const s = await slide(frame, v, true, {}, 1.44, target, motion);
+          const name = `${motion}, ${v} m/s, target at ${target} m`;
+          expect.soft(s.worst, name).toBeLessThan(4);
+          expect.soft(s.p90, name).toBeLessThan(2);
+          onlyALiftingToe(s, name);
+        }
   });
 
   it('the shortest and the tallest, attacking on the move', async () => {

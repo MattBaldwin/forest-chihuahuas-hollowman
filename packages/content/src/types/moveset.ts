@@ -41,6 +41,11 @@ export const AttackMove = z.object({
    */
   stepIn: z.number().min(0).max(1.5).default(0),
   /**
+   * How much less than the weapon's whole reach this strike covers, metres (#310): for a swing
+   * whose arm does not straighten, so that no hit lands that would be drawn short.
+   */
+  reachLess: z.number().min(0).max(1).default(0),
+  /**
    * Which way the strike crosses the attacker's front (#310). The client draws the weapon on this
    * same path, so what is seen is what hits.
    */

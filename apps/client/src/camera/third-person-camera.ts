@@ -4,6 +4,7 @@ import { clamp, damp } from '@fch/shared';
 import { setActiveCamera } from './active-camera';
 import { type CameraCollider, MeshCameraCollider } from './camera-collider';
 import { smoothDistance, type Vec3 } from './camera-rig';
+import type { FramingView } from './fight-framing';
 
 /**
  * Review builds only (`DEBUG_HANDLES` in `debug.ts`): read here without importing that module, so
@@ -75,6 +76,8 @@ export interface CameraConfig {
   fightShoulder: number;
   fightPitch: number;
   fightDistance: number;
+  /** After a dodge it goes back to this share of its distance: there is more ground to show. */
+  dodgeDistance: number;
 }
 
 /**
@@ -84,6 +87,18 @@ export interface CameraConfig {
  */
 const FIGHT_IN = 21;
 const FIGHT_OUT = 7;
+/** How fast the view goes back for a dodge (1/s): with the leap, not after it. */
+const DODGE_BACK = 12;
+
+/** Move `s` ([0] value, [1] speed) towards `goal`: a critically damped spring's exact answer. */
+function spring(s: Float64Array, goal: number, rate: number, dt: number): void {
+  const off = s[0]! - goal;
+  const pull = s[1]! + rate * off;
+  const fade = Math.exp(-rate * dt);
+  s[0] = goal + (off + pull * dt) * fade;
+  s[1] = (s[1]! - rate * pull * dt) * fade;
+  if (goal === 0 && s[0]! < 1e-3) s.fill(0);
+}
 
 /**
  * Thin scenery (#277): the boom passes through tree trunks (the occluder fade cuts a window
@@ -118,6 +133,7 @@ export const DEFAULT_CAMERA: CameraConfig = {
   fightShoulder: 1.5,
   fightPitch: (-12 * Math.PI) / 180,
   fightDistance: 0.8,
+  dodgeDistance: 1.05,
 };
 
 /**
@@ -195,6 +211,7 @@ const BLENDED_KEYS = [
   'fightShoulder',
   'fightPitch',
   'fightDistance',
+  'dodgeDistance',
 ] as const satisfies readonly (keyof CameraConfig)[];
 
 export interface CameraInput {
@@ -207,6 +224,8 @@ export interface CameraInput {
   side: 1 | -1;
   /** Someone is within reach of the player's blows, or theirs. */
   fighting?: boolean;
+  /** They dodged, and have not struck since. */
+  dodged?: boolean;
 }
 
 /**
@@ -239,6 +258,8 @@ export class ThirdPersonCamera {
   private aimBlend = 0;
   /** The fighting view: [0] how far it is in (0..1), [1] how fast that changes (1/s). */
   private readonly fight = new Float64Array(2);
+  /** How far it is back for a dodge (0..1), and how fast that changes (1/s). */
+  private readonly back = new Float64Array(2);
   /** The optical centre's NDC offset to the side (see `fightShoulder`). */
   private lensSide = 0;
   /** The optical centre's NDC height (see `crosshairNdcY`). */
@@ -308,6 +329,19 @@ export class ThirdPersonCamera {
     return this.lensShift;
   }
 
+  /**
+   * How the last frame showed the ground round the player, for keeping someone else on it too
+   * (`FightFraming`). `at`: the player; `yaw`: the look it was drawn with.
+   */
+  framing(at: { readonly x: number; readonly z: number }, yaw: number, out: FramingView): void {
+    const dx = this.camera.position.x - at.x;
+    const dz = this.camera.position.z - at.z;
+    out.depth = Math.sin(yaw) * dx + Math.cos(yaw) * dz;
+    out.side = Math.cos(yaw) * dx - Math.sin(yaw) * dz;
+    out.halfWidth = Math.tan(((this.camera.fov / 2) * Math.PI) / 180) * this.aspect;
+    out.lens = this.lensSide;
+  }
+
   private blendTo(t: number): void {
     this.portraitT = t;
     for (const key of BLENDED_KEYS) {
@@ -335,18 +369,14 @@ export class ThirdPersonCamera {
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);
     this.shoulderBlend = damp(this.shoulderBlend, input.side, c.shoulderRate, dt);
     // The spring's exact answer after `dt`, so it looks the same at any frame rate.
-    const goal = input.fighting ? 1 : 0;
-    const rate = input.fighting ? FIGHT_IN : FIGHT_OUT;
-    const off = this.fight[0]! - goal;
-    const pull = this.fight[1]! + rate * off;
-    const fade = Math.exp(-rate * dt);
-    this.fight[0] = goal + (off + pull * dt) * fade;
-    this.fight[1] = (this.fight[1]! - rate * pull * dt) * fade;
-    if (goal === 0 && this.fight[0]! < 1e-3) this.fight.fill(0);
+    spring(this.fight, input.fighting ? 1 : 0, input.fighting ? FIGHT_IN : FIGHT_OUT, dt);
+    // Coming in again for the next blow is part of the fighting view, and as quick.
+    const dodged = input.fighting === true && input.dodged === true;
+    spring(this.back, dodged ? 1 : 0, dodged || !input.fighting ? DODGE_BACK : FIGHT_IN, dt);
     const fight = this.fight[0]! * (1 - this.aimBlend);
     const restDistance =
       (c.distance + (c.aimDistance - c.distance) * this.aimBlend) *
-      (1 - (1 - c.fightDistance) * fight);
+      (1 - (1 - c.fightDistance - (c.dodgeDistance - c.fightDistance) * this.back[0]!) * fight);
     let distance = restDistance;
     // Review captures (#211) hold the boom short, as a wall behind the player would, to judge the
     // character at the closest gameplay distance. End-to-end and dev builds only.

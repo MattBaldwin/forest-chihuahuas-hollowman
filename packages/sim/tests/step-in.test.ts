@@ -139,6 +139,25 @@ describe('the opener steps in', () => {
     }
   });
 
+  it('no backhand lands from further off than it is drawn to reach, on the move either', () => {
+    for (const [moveX, moveY] of [
+      [0, 0.3],
+      [0.6, 0],
+      [0, -0.6],
+    ] as const)
+      for (let from = 1; from < 2.4; from += 0.2) {
+        const f = fight();
+        const foe = f.target(from);
+        for (let i = 0; i < 14; i++) {
+          const hit = f.step(foe, i % 7 < 2 ? ATTACK_LIGHT : 0, { moveX, moveY });
+          const { x, z, combat } = f.at();
+          if (!hit || combat.attack?.step !== 1) continue;
+          const at = f.sim.snapshot().entities[foe]!.transform!;
+          expect(Math.hypot(at.x - x, at.z - z), `from ${from} m`).toBeLessThan(1.9);
+        }
+      }
+  });
+
   it('is capped however much a command asks for', () => {
     const f = fight();
     f.step(null, ATTACK_LIGHT, { step: 0.5 });
