@@ -25,8 +25,9 @@ import type21 from '../types/session-preset';
 import type22 from '../types/sound-emitter';
 import type23 from '../types/sound';
 import type24 from '../types/soundscape';
-import type25 from '../types/tree-species';
-import type26 from '../types/zone';
+import type25 from '../types/start-scenario';
+import type26 from '../types/tree-species';
+import type27 from '../types/zone';
 import def0 from '../defs/appearance-preset/backpacker';
 import def1 from '../defs/appearance-preset/camp-cook';
 import def2 from '../defs/appearance-preset/camp-counselor';
@@ -232,20 +233,23 @@ import def201 from '../defs/soundscape/campground-edge';
 import def202 from '../defs/soundscape/drowned-hollow';
 import def203 from '../defs/soundscape/hollowheart';
 import def204 from '../defs/soundscape/whispering-pines';
-import def205 from '../defs/tree-species/american-beech';
-import def206 from '../defs/tree-species/charred-snag';
-import def207 from '../defs/tree-species/eastern-hemlock';
-import def208 from '../defs/tree-species/grey-snag';
-import def209 from '../defs/tree-species/paper-birch';
-import def210 from '../defs/tree-species/red-oak';
-import def211 from '../defs/tree-species/red-spruce';
-import def212 from '../defs/tree-species/sugar-maple';
-import def213 from '../defs/tree-species/white-pine';
-import def214 from '../defs/zone/bone-orchard';
-import def215 from '../defs/zone/campground-edge';
-import def216 from '../defs/zone/drowned-hollow';
-import def217 from '../defs/zone/hollowheart';
-import def218 from '../defs/zone/whispering-pines';
+import def205 from '../defs/start-scenario/endgame';
+import def206 from '../defs/start-scenario/midway';
+import def207 from '../defs/start-scenario/scratch';
+import def208 from '../defs/tree-species/american-beech';
+import def209 from '../defs/tree-species/charred-snag';
+import def210 from '../defs/tree-species/eastern-hemlock';
+import def211 from '../defs/tree-species/grey-snag';
+import def212 from '../defs/tree-species/paper-birch';
+import def213 from '../defs/tree-species/red-oak';
+import def214 from '../defs/tree-species/red-spruce';
+import def215 from '../defs/tree-species/sugar-maple';
+import def216 from '../defs/tree-species/white-pine';
+import def217 from '../defs/zone/bone-orchard';
+import def218 from '../defs/zone/campground-edge';
+import def219 from '../defs/zone/drowned-hollow';
+import def220 from '../defs/zone/hollowheart';
+import def221 from '../defs/zone/whispering-pines';
 
 export const CONTENT_TYPES: readonly ContentType[] = [
   type0,
@@ -275,6 +279,7 @@ export const CONTENT_TYPES: readonly ContentType[] = [
   type24,
   type25,
   type26,
+  type27,
 ];
 
 /** Each definition module default-exports one definition or an array of them. */
@@ -498,4 +503,7 @@ export const CONTENT_DEFS: readonly unknown[] = [
   def216,
   def217,
   def218,
+  def219,
+  def220,
+  def221,
 ].flat();

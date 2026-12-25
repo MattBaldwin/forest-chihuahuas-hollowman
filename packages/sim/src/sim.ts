@@ -2,6 +2,7 @@ import {
   DAMAGE_TYPES,
   MAX_PLAYERS,
   PHASES,
+  PLAYER_EQUIPMENT_SLOTS,
   SERVER_TICK_HZ,
   sanitizeAppearance,
   type Appearance,
@@ -27,6 +28,7 @@ import {
   type WorldSnapshot,
 } from '@fch/protocol';
 import {
+  ItemType,
   ProgressionType,
   SessionPresetType,
   sessionPresetFor,
@@ -48,6 +50,7 @@ import { createWeaponLookup } from './combat/weapons';
 import { createComponents, setVec3 } from './components';
 import { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
 import { createEquipmentActions } from './equipment/actions';
+import { PLAYER_SLOT_KINDS } from './equipment/equipment';
 import { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
 import type { CharacterStats } from './equipment/stats';
 import { EventBus } from './events';
@@ -75,6 +78,8 @@ import { DEFAULT_CHARACTER, PhysicsWorld } from './physics/physics-world';
 import { initPhysics, type InitPhysicsOptions } from './physics/rapier';
 import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
 import type { SimProfiler } from './profiling';
+import { startSpot } from './start/start-spot';
+import type { GameStartState, PlayerStartState } from './start/start-state';
 import { SYSTEMS } from './systems';
 import {
   sortSystems,
@@ -149,6 +154,14 @@ export interface SimOptions {
   isInLight?: LightQuery;
   /** Override the content's `progression` (XP curve, rewards) for tests. */
   progression?: ProgressionRules;
+  /**
+   * Start the game further along than a new game (#306: test starts; single-player saves, #88):
+   * the day and phase, the stash, and each listed player's XP, gear, pack, flashlight charge and
+   * place, applied through the normal rules (see `GameStartState`). Players are applied as they
+   * join. Throws if the state can't be applied whole (an item that doesn't fit): content
+   * validation keeps the shipped scenarios from doing that.
+   */
+  start?: GameStartState;
 }
 
 /**
@@ -512,6 +525,10 @@ export function createSim(options: SimOptions): Sim {
   const clock = new PhaseClock(
     sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD'),
   );
+  // Where the clock starts (a test start or a save: #306). Every reset before the first tick keeps it.
+  const startDay = options.start?.day ?? 1;
+  let startPhase: Phase = options.start?.phase ?? 'DAY';
+  if (options.start) clock.reset(clock.currentPace, 0, startPhase, startDay);
   const rootRng = createRng(options.seed);
   const prebuilt = options.staticPhysics;
   if (prebuilt && prebuilt.world !== options.world) {
@@ -647,6 +664,46 @@ export function createSim(options: SimOptions): Sim {
     ...interactions.intents,
     ...light.intents,
   };
+  for (const { itemId, count } of options.start?.stash ?? []) {
+    if (stash.put(itemId, count) > 0)
+      throw new Error(`start: ${itemId} x${count} does not fit the stash`);
+  }
+
+  /**
+   * Bring a joining player up to their described start (#306) through the normal rules: XP is
+   * awarded (levels and perks follow), gear is given and put on with the EQUIP intent, the pack
+   * is given, and the flashlight's charge set through its resource pool.
+   */
+  const applyPlayerStart = (eid: number, s: PlayerStartState): void => {
+    if (s.xp) progression.awardStart(eid, s.xp);
+    for (const itemId of s.equipped ?? []) {
+      const kind = content.get(ItemType, itemId)?.equipSlot;
+      const worn = equipment.get(eid);
+      const slot = PLAYER_EQUIPMENT_SLOTS.find((q) => PLAYER_SLOT_KINDS[q] === kind && !worn?.[q]);
+      if (!slot) throw new Error(`start: no free slot for ${itemId}`);
+      if (inventory.give(eid, itemId, 1) > 0) throw new Error(`start: no room to equip ${itemId}`);
+      const stack = [...(inventory.get(eid)?.slots ?? [])]
+        .reverse()
+        .find((st) => st?.itemId === itemId);
+      const outcome = intentHandlers.EQUIP?.(eid, {
+        type: 'EQUIP',
+        itemInstanceId: stack?.instanceId ?? -1,
+        slot,
+      });
+      if (!outcome?.ok) throw new Error(`start: could not equip ${itemId} (${outcome?.reason})`);
+    }
+    for (const { itemId, count } of s.inventory ?? []) {
+      if (inventory.give(eid, itemId, count) > 0) {
+        throw new Error(`start: ${itemId} x${count} does not fit the pack`);
+      }
+    }
+    if (s.lightCharge !== undefined && light.chargePool.has(eid)) {
+      const fraction = Math.min(1, Math.max(0, s.lightCharge));
+      const charge = fraction * light.chargePool.max(eid);
+      if (charge !== light.chargePool.current(eid)) light.chargePool.set(eid, charge);
+    }
+  };
+
   let accumulator = 0;
   const profiler = options.profiler;
   const systemNames = systems.map((s) => s.name);
@@ -784,13 +841,19 @@ export function createSim(options: SimOptions): Sim {
 
     setSessionLength(sessionLength) {
       if (tick > 0) throw new Error('setSessionLength: the game is already running');
-      clock.reset(sessionPresetFor(presets, options.mode, sessionLength), tick * TICK_MS);
+      clock.reset(
+        sessionPresetFor(presets, options.mode, sessionLength),
+        tick * TICK_MS,
+        startPhase,
+        startDay,
+      );
     },
 
     setStartPhase(phase) {
       if (tick > 0) throw new Error('setStartPhase: the game is already running');
       if (!PHASES.includes(phase)) throw new RangeError(`setStartPhase: unknown phase ${phase}`);
-      clock.reset(clock.currentPace, tick * TICK_MS, phase);
+      startPhase = phase;
+      clock.reset(clock.currentPace, tick * TICK_MS, phase, startDay);
     },
 
     phaseSync: () => clock.sync(tick),
@@ -830,16 +893,23 @@ export function createSim(options: SimOptions): Sim {
       const eid = addEntity(world);
       for (const comp of PLAYER_COMPONENTS) addComponent(world, eid, comp);
       Kind.value[eid] = 'PLAYER';
-      // Spawn around the camp centre in join order, so players do not overlap.
+      // Spawn around the camp centre in join order, so players do not overlap, unless the start
+      // puts this player out in the forest (#306).
       const slot = players.size;
       const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
-      const sx = Math.cos(angle) * 2;
-      const sz = Math.sin(angle) * 2;
+      const start = options.start?.players?.[playerId];
+      const spot =
+        start?.place && options.world && terrain
+          ? startSpot(options.world, terrain, physics, start.place, slot)
+          : null;
+      const sx = spot ? spot.x : Math.cos(angle) * 2;
+      const sz = spot ? spot.z : Math.sin(angle) * 2;
+      const syaw = spot?.yaw ?? 0;
       const sy = (physics.groundHeightAt(sx, sz) ?? 0) + 0.05;
       setVec3(Transform, eid, sx, sy, sz);
       physics.addCharacter(eid, { x: sx, y: sy, z: sz });
       CharacterBody.grounded[eid] = false;
-      Look.yaw[eid] = 0;
+      Look.yaw[eid] = syaw;
       Look.pitch[eid] = 0;
       Mover.mode[eid] = 'IDLE';
       Mover.prevButtons[eid] = 0;
@@ -852,7 +922,7 @@ export function createSim(options: SimOptions): Sim {
       equipment.init(eid);
       if (lights.has(lightConfig.playerLight)) light.attach(eid, lightConfig.playerLight);
       initFighter(eid, PLAYER_FACTION, config.combat.playerHealthMax);
-      Transform.yaw[eid] = 0;
+      Transform.yaw[eid] = syaw;
       setVec3(Velocity, eid, 0, 0, 0);
       Player.playerId[eid] = playerId;
       Player.displayName[eid] = displayName;
@@ -862,6 +932,7 @@ export function createSim(options: SimOptions): Sim {
       PlayerInput.lastSeq[eid] = 0;
       players.set(playerId, eid);
       events.emit({ type: 'PLAYER_JOINED', tick, playerId, entityId: eid });
+      if (start) applyPlayerStart(eid, start);
       return eid;
     },
 

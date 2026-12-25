@@ -112,9 +112,18 @@ describe('detail material shaders', () => {
     expect(CLOTH_LIGHT.wrap).toBeGreaterThan(0);
     expect(CLOTH_LIGHT.wrap).toBeLessThan(1);
     expect(CLOTH_LIGHT.hue).toBeGreaterThan(0.5);
+    // Dark cloth: capped by its own reflection, or its edges and folds turn white (#262).
+    expect(cloth.fragmentShader).toContain('min( CLOTH_SHEEN, fchTone * RECIPROCAL_PI )');
+    expect(cloth.fragmentShader).toContain('fchEdge * fchSheen *');
     const skin = standard();
     patchShader(skin, 'skin', ShaderChunk.lights_physical_pars_fragment, true);
     expect(skin.fragmentShader).not.toContain('#define FCH_CLOTH');
+  });
+
+  it('lets a near-black surface reflect less than a plain one (#262)', () => {
+    const { ShoeTrim, Shoes } = PLAYER_RIGS.MASCULINE.appearance.surfaces!;
+    expect(new DetailMaterial(ShoeTrim!).metalness).toBeGreaterThan(0.5);
+    expect(new DetailMaterial(Shoes!).metalness).toBe(0);
   });
 
   it('levels off a light too strong for the exposure, before shading with it (#260)', () => {

@@ -29,6 +29,15 @@ export type { IntentHandlers, IntentOutcome } from './intents';
 export { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
 export { DEFAULT_STASH, type StashConfig } from './stash/config';
 export { createCampStash, type CampStash } from './stash/stash';
+export {
+  scenarioStartState,
+  startStateForScenario,
+  type GameStartState,
+  type PlayerStartState,
+  type StartItems,
+  type StartPlaceSpec,
+} from './start/start-state';
+export { startSpot, type StartSpot, type StaticGround } from './start/start-spot';
 export { transferStack, type TransferResult } from './inventory/transfer';
 export { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
 export { DEFAULT_COMBAT, STAT_LIMITS, type CombatConfig } from './combat/config';

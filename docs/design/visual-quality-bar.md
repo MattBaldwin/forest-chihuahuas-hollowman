@@ -4,6 +4,32 @@
 
 "Stylized dark 3D" (bible Non-Negotiable 1) means a modern stylized horror look: considered shapes, real material detail, clean edges and good lighting. It does not mean low-poly, flat-coloured or aliased.
 
+## First: is it worth looking at?
+
+**Owner decision (Matt, 2026-12-25):** "Let's raise the bar... We need to raise it significantly." A build that review had scored 7 out of 10 didn't meet even the old bar on the owner's phone. The rules below catch faults. A frame can pass all of them and still be dull, so these come first:
+
+1. **Every view has a picture in it.** A foreground, a middle ground and something in the distance worth walking towards. No empty lawn in front of a wall of trees.
+2. **Colour and light are planned.** A clear light direction, warm against cool, and the player always separate from the background. No muddy darks, no unexplained glow.
+3. **Shapes are designed.** Stylized dark 3D (bible Non-Negotiable 1): clean, deliberate silhouettes. No noise standing in for detail.
+4. **Nature grows in groups.** Plants cluster, overlap and thin out at paths and trunks. Nothing looks scattered evenly or pasted on.
+5. **Characters have appeal.** Alive when standing still, from the side and the back too, with a readable face, shaped hair, layered clothes and proper footwear.
+
+### Scoring
+
+Scores are anchored to other games, never to our last build:
+
+| Score | Means                                         |
+| ----- | --------------------------------------------- |
+| 5     | A hobby project or an engine demo             |
+| 7     | Fits in a well-reviewed indie game on a phone |
+| 8     | Could be a store screenshot for that game     |
+| 9     | People would share it                         |
+
+- **To pass:** no frame under 7, and the median at 8 or above. A frame someone has to make excuses for is under 7.
+- **Random frames count.** On top of the fixed shot list, each round has at least 12 frames at random places, angles and times of day, half of them portrait, including the player standing still from the side. No re-rolling a bad one.
+- **Compared blind.** The independent reviewer gets our frames mixed with frames of at least three shipped stylized games, unlabelled, and ranks them all. Ours must not all sit at the bottom. Reference frames stay out of the repository (they aren't ours).
+- **Improving on the last build isn't a pass.**
+
 ## The bar
 
 Every change that adds or alters anything visible (models, materials, lighting, post-processing, UI, VFX) must meet all of these at the **Medium** preset and above:

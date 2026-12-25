@@ -55,6 +55,11 @@ export interface ProgressionActions {
   awardRecruitment(eid: number, rarity: Rarity): number;
   /** The camp reached `tier`: XP for each player in `eids`. Returns the XP each got. */
   awardCampUpgrade(eids: readonly number[], tier: number): number;
+  /**
+   * The game starts further along (a test start or a loaded save, #306): award `xp` at once, as
+   * source `START`, so the level and its perks follow from the normal rules. Returns the XP.
+   */
+  awardStart(eid: number, xp: number): number;
   /** The player's whole progression as an `XP_CHANGED` with source `SYNC`, not emitted. */
   sync(eid: number): SimEvent | undefined;
 }
@@ -141,6 +146,9 @@ export function createProgressionActions(deps: ProgressionDeps): ProgressionActi
       const amount = campUpgradeXp(rules, tier);
       for (const eid of [...eids].sort((a, b) => a - b)) award(eid, 'CAMP_UPGRADE', amount);
       return amount;
+    },
+    awardStart(eid, xp) {
+      return award(eid, 'START', xp);
     },
     sync(eid) {
       return progresses(eid) ? xpEvent(eid, 'SYNC', 0, 1, 0) : undefined;
