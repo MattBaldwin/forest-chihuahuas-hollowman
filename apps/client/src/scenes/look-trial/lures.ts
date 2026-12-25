@@ -83,12 +83,12 @@ export function fillViews(
   lures: Lure[],
   trees: readonly Tree[],
   place: (x: number, z: number) => number | null,
-  count = 500,
+  count = 700,
   rng: Rng = createRng('look-trial/lures'),
 ): void {
   for (const v of views(count, trees, rng)) {
     if (drawn(v, v.h, lures, trees)) continue;
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 40; i++) {
       const h = v.h + rng.float(-0.8, 0.8) * HALF_VIEW;
       const d = rng.float(8, 19);
       const at = { x: v.x + Math.sin(h) * d, z: v.z - Math.cos(h) * d };

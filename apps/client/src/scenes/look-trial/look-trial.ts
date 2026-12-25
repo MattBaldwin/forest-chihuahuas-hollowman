@@ -28,6 +28,8 @@ import {
   CAMPSITE,
   CHAIRS,
   clearing,
+  closing,
+  STANDING,
   DARK_PLACES,
   darkness,
   groundHeight,
@@ -49,6 +51,7 @@ import {
   grass,
   hollow,
   type LeafColors,
+  roots,
   rosette,
   shrub,
   spike,
@@ -62,14 +65,7 @@ import { type Caster, type Level, Scatter } from './scatter';
 import { type Post, steer } from './steer';
 import { chair, log, type SetPiece, tent, tower } from './set';
 import { createSky } from './sky';
-import {
-  barkDetail,
-  birchDetail,
-  clothDetail,
-  leafAtlas,
-  rockDetail,
-  plateDetail,
-} from './textures';
+import { barkDetail, birchDetail, leafAtlas, rockDetail, plateDetail } from './textures';
 import {
   boot,
   campLeavings,
@@ -105,6 +101,9 @@ interface Placed {
   tint?: number;
 }
 
+/** How far detail reaches on the Low preset, against 1 on the others. */
+const LOW_DETAIL = 0.42;
+
 /**
  * The look trial's scene (#315): replaces the terrain, forest, sites and sky of the real game when
  * `?look=trial` is on. Presentation only: the authority still walks its own (nearly flat) ground,
@@ -120,6 +119,8 @@ export class LookTrial {
   private readonly gaps: Material;
   /** The watchers' eyes, at night only. */
   private readonly eyes: MeshBasicMaterial;
+  /** Where trees end, before the preset's scale (m). */
+  private readonly farthest: number;
   private readonly air: LitAir | null = null;
   private readonly lurker: Material;
 
@@ -131,8 +132,10 @@ export class LookTrial {
 
   constructor(quality: QualityPreset, player: TrialPlayer, figures: Figures) {
     const { drawDistance, shadows, moonShadowExtent } = quality;
+    // On Low the far treelines (`sky.ts`) stand in for trees past about 63 m.
+    this.farthest = quality.level === 'LOW' ? 63 / LOW_DETAIL : 400;
     this.plants = new Scatter(
-      quality.level === 'LOW' ? 0.6 : 1,
+      quality.level === 'LOW' ? LOW_DETAIL : 1,
       shadows ? moonShadowExtent + 10 : 0,
     );
     this.player = player;
@@ -149,8 +152,8 @@ export class LookTrial {
     this.textures.push(...ground.textures);
     this.root.add(ground.mesh, createSky(drawDistance * 0.9));
     const atlas = leafAtlas();
-    const [bark, birch, rock, cloth] = [barkDetail(), birchDetail(), rockDetail(), clothDetail()];
-    this.textures.push(atlas, bark, birch, rock, cloth);
+    const [bark, birch, rock] = [barkDetail(), birchDetail(), rockDetail()];
+    this.textures.push(atlas, bark, birch, rock);
     const tone = new Color(1.5, 1.5, 1.5);
     const leaves = trialMaterial({ leaves: atlas, through: 0.7, wind: true, color: tone });
     const wood = trialMaterial({
@@ -204,11 +207,7 @@ export class LookTrial {
       melts: true,
     });
     const canvas = trialMaterial({
-      detail: cloth,
-      lay: 'uv',
-      scale: 2,
-      tone: 0.8,
-      bump: 0.5,
+      cloth: true,
       through: 0.35,
       twoSided: true,
       melts: true,
@@ -239,6 +238,7 @@ export class LookTrial {
       bump: 0.6,
       twoSided: true,
       melts: true,
+      cloth: 'marked',
     });
     props.alphaToCoverage = quality.msaaSamples > 0 && !plainNear();
     this.eyes = new MeshBasicMaterial({ fog: false });
@@ -426,7 +426,7 @@ export class LookTrial {
       const models = ([0, 1, 2] as const).map(k.model);
       this.perches.push(models[0]!.perches);
       const levels = (part: 'wood' | 'leaves') =>
-        models.map((m, i) => ({ geometry: m[part], until: [13, 20, 400][i]! }));
+        models.map((m, i) => ({ geometry: m[part], until: [13, 20, this.farthest][i]! }));
       // A tree is its own cell: each changes model by itself.
       const o = { cell: 1, reach: 20 };
       const shade = models[0]!.shade();
@@ -441,6 +441,22 @@ export class LookTrial {
         casters: [{ geometry: shade, material: leaves, depth: this.gaps }],
       });
     }
+    // Where a tree stands close to the way, its roots cross it.
+    const over: Placed[] = [];
+    const root = createRng('look-trial/roots');
+    for (const t of all) {
+      const at = TRAIL_LINE.reduce((a, p) =>
+        Math.hypot(p.x - t.x, p.z - t.z) < Math.hypot(a.x - t.x, a.z - t.z) ? p : a,
+      );
+      if (Math.hypot(at.x - t.x, at.z - t.z) > 6.2 || closing(at.x, at.z) < 0.25) continue;
+      if (over.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < 2.6)) continue;
+      const yaw = Math.atan2(-(at.z - t.z), at.x - t.x) + root.float(-0.35, 0.35);
+      over.push({ x: at.x, z: at.z, yaw, size: root.float(0.85, 1.25) });
+    }
+    this.scatter(wood, [{ geometry: roots('roots', ['#4a3a32', '#8a6f58']), until: 45 }], over, {
+      cell: 1,
+      reach: 2.2,
+    });
     // Every broad trunk near the way has opened, and all of them face it.
     const holes: Placed[] = [];
     for (const [i, k] of kinds.slice(0, 3).entries())
@@ -568,7 +584,7 @@ export class LookTrial {
 
   private readonly posts: Post[] = [
     { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4, r: 1.7 },
-    { x: -1.75, z: -19.4, r: 0.3 },
+    { ...STANDING, r: 0.3 },
   ];
 
   private undergrowth(leaves: Material, stones: Material, hearth: Material): void {
@@ -602,7 +618,8 @@ export class LookTrial {
       for (let i = 0; i < count; i++) {
         const x = rng.float(area[0], area[1]);
         const z = rng.float(area[2], area[3]);
-        const d = trailDistance(x, z);
+        // Everything that keeps off the way comes in where it has closed.
+        const d = trailDistance(x, z) + closing(x, z);
         if (rng.next() >= Math.min(1, Math.max(0, want(x, z, d, rng)))) continue;
         let clash = false;
         for (let a = -1; a <= 1 && !clash; a++)
@@ -670,7 +687,7 @@ export class LookTrial {
         off(x, z, d) *
         (0.34 + 0.7 * drift(x, z, 3.1, 0) + 0.7 * lip) *
         (1 - 0.2 * camp) *
-        (1 - 0.8 * darkness(x, z)) *
+        (1 - 0.5 * darkness(x, z)) *
         (1 - clearing(x, z, CHAIRS, 1.2)) *
         (0.3 + 0.7 * beside(x, z, 0.6)) *
         fromHosta(x, z)
@@ -737,7 +754,8 @@ export class LookTrial {
         smooth(1.7, 2.5, d) *
         beside(x, z, 0.8) *
         smooth(0.55, 0.95, nearTrunk(x, z)) *
-        (drift(x, z, 4.6, 60) * (0.35 + 0.6 * shoulder) + 0.6 * trunk)
+        // Where it is dark they are the floor.
+        (drift(x, z, 4.6, 60) * (0.35 + 0.6 * shoulder) + 0.6 * trunk + 0.16 * darkness(x, z))
       );
     });
     split(ferns, 2).forEach((at, i) =>
@@ -863,7 +881,7 @@ export class LookTrial {
       { sink: 0.15 },
     );
     const FALLEN = ['#8f9a42', '#a8a04a', '#7b6a3a', '#6f7f3c', '#b98a3c'];
-    const down = grow(1100, [-12, 14, -30, 16], 0.34, [0.85, 1.25], (x, z, d) => {
+    const down = grow(2600, [-12, 14, -66, 16], 0.34, [0.85, 1.25], (x, z, d) => {
       const trunk = Math.exp(-((nearTrunk(x, z) / 3.4) ** 2));
       const fire = smooth(1.2, 2.6, Math.hypot(x, z));
       return (

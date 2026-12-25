@@ -84,6 +84,27 @@ void main() {
     float face = 0.8 + 0.3 * n2( d.xy * 90.0 );
     c = mix( c, vec3( 0.93, 0.97, 0.88 ) * 1.15 * face, disc * night );
   }
+  // The forest goes on past the last tree: two far lines of tops, the nearer one darker.
+  float el = asin( clamp( d.y, - 1.0, 1.0 ) );
+  for ( int k = 0; k < 2; k ++ ) {
+    float row = float( k );
+    float top = 0.0;
+    for ( int g = 0; g < 2; g ++ ) {
+      float x = az * ( 38.0 + 27.0 * float( g ) + 16.0 * row ) + row * 17.0 + float( g ) * 5.3;
+      float id = floor( x );
+      for ( int i = - 1; i <= 1; i ++ ) {
+        float t = id + float( i );
+        float h = h2( vec2( t, 21.0 + row + 3.0 * float( g ) ) );
+        float o = abs( x - t - 0.15 - 0.7 * h2( vec2( t, 31.0 + float( g ) ) ) );
+        // A third are firs, drawn in at the sides; the rest are round crowns.
+        float shape = h > 0.62 ? 1.0 - pow( min( 1.0, o * 2.6 ), 0.7 ) : sqrt( max( 0.0, 1.0 - o * o * 2.2 ) ) * 0.55;
+        top = max( top, ( 0.014 + 0.03 * h ) * shape );
+      }
+    }
+    float line = 0.105 - 0.04 * row + 0.03 * n2( vec2( az * 3.0 + 7.0 * row, 2.5 ) ) + top + 0.007 * n2( vec2( az * 260.0, el * 260.0 ) );
+    vec3 wood = mix( vec3( 0.006, 0.022, 0.03 ), vec3( 0.045, 0.12, 0.085 ), ltDay );
+    c = mix( c, mix( c, wood, mix( 0.5, 0.78, row ) ), smoothstep( 0.0025, - 0.0025, el - line ) );
+  }
   gl_FragColor = vec4( c, 1.0 );
 }`,
   });

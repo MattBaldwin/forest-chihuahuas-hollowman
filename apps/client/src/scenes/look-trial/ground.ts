@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, Mesh, type Texture } from 'three';
 import {
   clearing,
+  closing,
   CAMP,
   CAMPSITE,
   dragOffset,
@@ -27,7 +28,7 @@ function lines(from: number, to: number, fineFrom: number, fineTo: number, fine:
 }
 
 const PARS = /* glsl */ `
-varying vec4 vSplat; varying vec2 vDrag;
+varying vec4 vSplat; varying vec2 vDrag; varying float vWet;
 uniform sampler2D ltLitter; uniform sampler2D ltTurf;
 uniform vec3 ltEarthA; uniform vec3 ltEarthB; uniform vec3 ltLeafA; uniform vec3 ltLeafB;
 uniform vec3 ltGreenA; uniform vec3 ltGreenB; uniform vec3 ltGreenC;`;
@@ -61,9 +62,15 @@ const SURFACE = /* glsl */ `
   float rim = dk * smoothstep( 0.05, 0.07, df ) * ( 1.0 - smoothstep( 0.075, 0.12, df ) );
   float scuff = dk * ( 1.0 - smoothstep( 0.1, 0.24, dv ) );
   diffuseColor.rgb *= ( 1.0 - 0.5 * furrow ) * ( 1.0 - 0.16 * scuff ) * ( 1.0 + 0.2 * rim );
+  // Rain that has not dried: a flat dark skin that holds the sky, in a wider ring of damp earth.
+  float wet = w0 * ( vWet + ( earth.g - 0.4 ) * 0.35 );
+  float pool = smoothstep( 0.62, 0.72, wet );
+  diffuseColor.rgb *= 1.0 - 0.4 * smoothstep( 0.3, 0.6, wet );
+  float graze = 1.0 - abs( normalize( cameraPosition - vLtWorld ).y );
+  diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.05, 0.05, 0.04 ), vec3( 0.2, 0.25, 0.23 ), graze * graze ), 0.8 * pool );
   vec2 slope = ( earth.ba - 0.5 ) * 1.1 * w0 + ( leaves.ba - 0.5 ) * 1.3 * w1 + ( turf.ba - 0.5 ) * 0.9 * w2;
   float ltFar = 1.0 - smoothstep( 14.0, 40.0, distance( vLtWorld, cameraPosition ) );
-  vec3 ltN = normalize( normalize( vLtNormal ) + vec3( slope.x, 0.0, slope.y ) * ltFar );
+  vec3 ltN = normalize( normalize( vLtNormal ) + vec3( slope.x, 0.0, slope.y ) * ltFar * ( 1.0 - pool ) );
   vec3 normal = normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz );
   vec3 nonPerturbedNormal = normal;`;
 
@@ -106,6 +113,7 @@ export function groundMesh(): BufferGeometry {
   const pos = new Float32Array(n * 3);
   const splat = new Float32Array(n * 4);
   const drag = new Float32Array(n);
+  const wet = new Float32Array(n);
   const color = new Float32Array(n * 3).fill(1);
   let k = 0;
   for (const z of zs)
@@ -122,7 +130,18 @@ export function groundMesh(): BufferGeometry {
         0.4 * smooth(2.4, 6, d) * smooth(-0.2, 0.7, patch) -
         camp * 0.25;
       // Broad painted variation, and darker ground tucked under the banks.
-      const foot = 1 - 0.3 * Math.exp(-(((d - 1.55) / 0.5) ** 2)) * (1 - camp);
+      const near = closing(x, z);
+      // Where feet have hollowed the middle of the way, here and there along it.
+      wet[k] =
+        1.3 *
+        smooth(0.16, 0.6, rough(x - 60, z * 0.6, 1.7)) *
+        // Water lies on the level, not on the climb to the tower.
+        smooth(0.09, 0.04, Math.abs(groundHeight(x, z + 0.7) - groundHeight(x, z - 0.7)) / 1.4) *
+        smooth(0.75, 0.2, d) *
+        smooth(0.15, 0.35, near);
+      // Away from the camp the earth is darker, damp and trodden less.
+      const damp = 1 - 0.3 * smooth(0.1, 0.5, near) * (0.7 + 0.5 * rough(x + 9, z, 2.4));
+      const foot = damp * (1 - 0.3 * Math.exp(-(((d + near - 1.55) / 0.5) ** 2)) * (1 - camp));
       splat.set(
         [
           worn(x, z, d),
@@ -145,6 +164,7 @@ export function groundMesh(): BufferGeometry {
   g.setAttribute('position', new BufferAttribute(pos, 3));
   g.setAttribute('aSplat', new BufferAttribute(splat, 4));
   g.setAttribute('aDrag', new BufferAttribute(drag, 1));
+  g.setAttribute('aWet', new BufferAttribute(wet, 1));
   g.setAttribute('color', new BufferAttribute(color, 3));
   g.setIndex(index);
   g.computeVertexNormals();
@@ -158,8 +178,8 @@ export function createGround(): { mesh: Mesh; textures: Texture[] } {
   const extra: Extra = {
     key: 'ground',
     vertexPars:
-      '\nattribute vec4 aSplat; varying vec4 vSplat; attribute float aDrag; varying vec2 vDrag;\n',
-    vertexMain: 'vSplat = aSplat; vDrag = vec2( aDrag, abs( aDrag ) );\n',
+      '\nattribute vec4 aSplat; varying vec4 vSplat; attribute float aDrag; varying vec2 vDrag; attribute float aWet; varying float vWet;\n',
+    vertexMain: 'vSplat = aSplat; vDrag = vec2( aDrag, abs( aDrag ) ); vWet = aWet;\n',
     pars: PARS,
     surface: SURFACE,
     uniforms: {

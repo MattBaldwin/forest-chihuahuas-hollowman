@@ -25,9 +25,9 @@ export function tower(H = 15): SetPiece {
   const glass = new Builder();
   const dark = c('#5b4334');
   const pale = c('#8b6a4c');
-  const roofA = c('#7c3f2c');
+  const roofA = c('#6a4032');
   const tone = (k: Color) => k.clone().multiplyScalar(rng.float(0.85, 1.15));
-  const lean = (y: number) => 0.055 * y * (y / H); // the top hangs to one side
+  const lean = (y: number) => 0.022 * y * (y / H); // the top hangs a little to one side
   const leg = (sx: number, sz: number, y: number) => {
     const w = 3.5 - 1.35 * (y / H);
     return V(sx * w + lean(y), y, sz * w);
@@ -53,7 +53,7 @@ export function tower(H = 15): SetPiece {
         plank(wood, leg(bx, bz, levels[k]!), leg(ax, az, levels[k + 1]!), 0.2, 0.2, tone(pale));
       }
     }
-  const top = (x: number, y: number, z: number) => V(x + lean(H + y), H + y, z);
+  const top = (x: number, y: number, z: number) => V(x + lean(H), H + y, z);
   // Deck, on joists, with a rail that has lost a length.
   for (let i = 0; i < 13; i++) {
     const x = -3.6 + i * 0.6;
@@ -143,24 +143,24 @@ export function tower(H = 15): SetPiece {
   for (let i = 0; i < 4; i++) {
     const [ax, az] = sides[i]!;
     const [bx, bz] = sides[(i + 1) % 4]!;
-    const rows = 6;
+    const rows = 9;
     for (let r = 0; r < rows; r++) {
       const f0 = r / rows;
       const f1 = (r + 1.25) / rows;
       const at = (t: number, f: number, lift: number) => {
         const w = eave * (1 - f);
         return V(
-          (ax + (bx - ax) * t) * w + lean(H + 3),
+          (ax + (bx - ax) * t) * w + lean(H),
           H + 2.95 + (peak.y - H - 2.95) * (f + 0.12 * Math.sin(Math.PI * f)) + lift,
           (az + (bz - az) * t) * w,
         );
       };
-      const cols = Math.max(2, Math.round(9 * (1 - f0)));
+      const cols = Math.max(2, Math.round(12 * (1 - f0)));
       for (let k = 0; k < cols; k++) {
         if (i === 2 && r < 2 && k >= cols - 2 - (1 - r)) continue; // lost shingles
         const t0 = k / cols;
         const t1 = (k + 0.94) / cols;
-        const kk = tone(roofA);
+        const kk = roofA.clone().multiplyScalar(rng.float(0.92, 1.08) * (1 - 0.03 * r));
         const a = at(t0, f0, 0.07 + rng.float(0, 0.05));
         const b0 = at(t1, f0, 0.07 + rng.float(0, 0.05));
         const d = at(Math.min(1, t1), Math.min(1, f1), 0);
@@ -173,6 +173,19 @@ export function tower(H = 15): SetPiece {
       }
     }
   }
+  // Boarded underneath: from the ground the shingles' backs showed, with sky between them.
+  const under = dark.clone().multiplyScalar(0.55);
+  const foot = sides.map(([x, z]) => top(x * eave * 0.97, 2.93, z * eave * 0.97));
+  const tip = V(peak.x, peak.y - 0.12, 0);
+  for (let i = 0; i < 4; i++) {
+    const [p, q] = [foot[i]!, foot[(i + 1) % 4]!];
+    const n = V((p.x + q.x) / 2 - peak.x, 1.2, (p.z + q.z) / 2).normalize();
+    const id = [p, q, tip].map((at) => wood.vertex(at, n, under, at.x, at.y));
+    wood.index.push(id[0]!, id[1]!, id[2]!, id[2]!, id[1]!, id[0]!);
+  }
+  const deck = foot.map((at) => wood.vertex(at, V(0, -1, 0), under, at.x, at.z));
+  wood.quad(deck[0]!, deck[1]!, deck[2]!, deck[3]!);
+  wood.quad(deck[3]!, deck[2]!, deck[1]!, deck[0]!);
   plank(wood, top(-W - 1, 2.93, -W - 1), top(W + 1, 2.93, -W - 1), 0.16, 0.2, tone(dark));
   plank(wood, top(-W - 1, 2.93, W + 1), top(W + 1, 2.93, W + 1), 0.16, 0.2, tone(dark));
   plank(wood, top(-W - 1, 2.93, -W - 1), top(-W - 1, 2.93, W + 1), 0.16, 0.2, tone(dark));
@@ -234,24 +247,31 @@ export function tent(): SetPiece {
   const L = 2.5; // half length
   const W = 1.45;
   const H = 1.85;
-  const rows = 10;
-  const cols = 14;
+  const rows = 16;
+  const cols = 30;
   const color = new Color();
+  // Pulled down at five pegs a side: it dips between them, and creases run up from each.
+  const sheet = (s: number, u: number, v: number, lift = 0): Vector3 => {
+    const sag = 0.2 * Math.sin(Math.PI * u);
+    const hollow = 0.24 * Math.sin(Math.PI * v) * (0.6 + 0.4 * Math.sin(Math.PI * u));
+    const peg = Math.abs(Math.sin(u * Math.PI * 4));
+    const crease = 0.075 * v * v * peg ** 0.6 + 0.022 * Math.sin(u * 13 - v * 9);
+    const x = s * (W * v ** 1.06 - hollow * 0.75 + crease - 0.05 * v * v + lift);
+    const y = (H - sag) * (1 - v) + hollow * -0.18 + 0.02 + 0.09 * peg * v ** 4 + lift * 0.6;
+    return V(x, Math.max(0.01, y), L * (1 - 2 * u));
+  };
   for (const s of [-1, 1]) {
     const base = cloth.count;
     for (let j = 0; j <= rows; j++)
       for (let i = 0; i <= cols; i++) {
         const u = i / cols;
         const v = j / rows;
-        const z = L * (1 - 2 * u);
-        const sag = 0.16 * Math.sin(Math.PI * u);
-        const hollow = 0.2 * Math.sin(Math.PI * v) * (0.6 + 0.4 * Math.sin(Math.PI * u));
-        const fold = 0.025 * Math.sin(u * 31 + v * 4) * v + 0.02 * Math.sin(u * 13 - v * 9);
-        const x = s * (W * v ** 1.06 - hollow * 0.75 + fold);
-        const y = (H - sag) * (1 - v) + hollow * -0.18 + 0.02 + 0.05 * Math.sin(u * 22) * v * v;
+        const peg = Math.abs(Math.sin(u * Math.PI * 4));
         color.copy(deep).lerp(lit, 0.35 + 0.65 * (1 - v) + 0.1 * Math.sin(u * 9));
-        if (Math.abs(u - 0.5) < 0.04 || v > 0.94) color.multiplyScalar(0.62); // seams and hem
-        cloth.vertex(V(x, Math.max(0.01, y), z), V(s, 0.6, 0).normalize(), color, u * 5, v * 2.4);
+        // Dark along the creases and the hem, each panel dyed a little differently.
+        color.multiplyScalar((1 - 0.4 * v * (1 - peg) ** 2) * (v > 0.95 ? 0.6 : 1));
+        color.multiplyScalar([1, 0.9, 1.05, 0.94][Math.min(3, Math.floor(u * 4))]!);
+        cloth.vertex(sheet(s, u, v), V(s, 0.6, 0).normalize(), color, u * 5, v * 2.4);
       }
     for (let j = 0; j < rows; j++)
       for (let i = 0; i < cols; i++) {
@@ -290,6 +310,27 @@ export function tent(): SetPiece {
       }
   }
   cloth.smoothNormals();
+  // Sewn seams between the panels, and a rope along the hem: lines that stay crisp.
+  const seam = (points: Vector3[], radius: number, k: Color) =>
+    tube(
+      wood,
+      points.map((at) => ({ at, radius, color: k })),
+      4,
+    );
+  const run = Array.from({ length: 9 }, (_, i) => i / 8);
+  for (const s of [-1, 1]) {
+    for (const u of [0.25, 0.5, 0.75])
+      seam(
+        run.map((v) => sheet(s, u, v, 0.008)),
+        0.011,
+        deep.clone().multiplyScalar(0.55),
+      );
+    seam(
+      Array.from({ length: 17 }, (_, i) => sheet(s, i / 16, 0.96, 0.01)),
+      0.012,
+      c('#c9b58c'),
+    );
+  }
   for (const z of [L - 0.08, -L + 0.02]) {
     const n = V(0, 0, Math.sign(z));
     const white = c('#ffffff');
