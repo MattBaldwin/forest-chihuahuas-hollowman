@@ -94,6 +94,22 @@ function HeartMark({ low }: { low: boolean }) {
   );
 }
 
+/** Stamina's mark: a gust drawn by hand, in the heart's hand (#296 round 5 review). */
+function StaminaMark() {
+  return (
+    <svg
+      className={styles.staminaMark}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      data-testid="stamina-mark"
+    >
+      <path d="M3.5 9.2h10.8c2.4 0 3.6-1.3 3.6-2.9 0-1.5-1.2-2.6-2.6-2.6-1.3 0-2.3.9-2.5 2" />
+      <path d="M3 13.4h15.2c2 0 3.3 1.2 3.3 2.8 0 1.7-1.3 2.9-2.9 2.9-1.4 0-2.4-.9-2.6-2.1" />
+      <path d="M5.2 17.4h6.4" />
+    </svg>
+  );
+}
+
 export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean }) {
   const lastHit = useGameState((s) => s.lastHit);
   // The heartbeat: while low, a beat now and then, quiet, on the UI bus.
@@ -164,6 +180,7 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
           data-testid="stamina"
           data-tired={view.stamina.tired ? 'true' : 'false'}
         >
+          <StaminaMark />
           <div
             className={styles.staminaTrack}
             role="meter"

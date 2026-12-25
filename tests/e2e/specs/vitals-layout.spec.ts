@@ -157,7 +157,20 @@ for (const [orientation, width, height, insets] of [
           .map((el) => ({ id: el.getAttribute('data-testid')!, ...box(el) }));
         const bar = box(document.querySelector('[data-testid="health-bar"]')!);
         const red = box(document.querySelector('[data-testid="health-bar"] > div')!);
-        return { mine, others: [...others, ...buttons], bar, red, first };
+        const card = box(document.querySelector('[data-testid="vitals"]')!);
+        const stamina = document.querySelector('[data-testid="stamina"] [role="meter"]');
+        const staminaBar = stamina ? box(stamina) : null;
+        const staminaMark = document.querySelector('[data-testid="stamina-mark"]');
+        return {
+          mine,
+          others: [...others, ...buttons],
+          bar,
+          red,
+          first,
+          card,
+          staminaBar,
+          staminaMark: staminaMark ? box(staminaMark) : null,
+        };
       },
       [BOXES, TOUCH_BUTTONS] as const,
     );
@@ -184,6 +197,20 @@ for (const [orientation, width, height, insets] of [
     expect(found.bar.y - (lost.y + lost.h), '"−N" close to the bar').toBeLessThanOrEqual(6);
     expect(hit(lost, found.red), '"−N" never over the red left').toBe(false);
     expect(hit(found.first, found.red), '"−N" not over the red at its first frame').toBe(false);
+    // #296 round 5 review: "−N" stays inside the card, first frame and resting.
+    for (const [what, r] of [
+      ['first frame', found.first],
+      ['resting', lost],
+    ] as const) {
+      expect(r.y, `"−N" inside the card (${what})`).toBeGreaterThanOrEqual(found.card.y);
+      expect(r.x + r.w, `"−N" inside the card (${what})`).toBeLessThanOrEqual(
+        found.card.x + found.card.w,
+      );
+    }
+    // Stamina: its own mark, and a bar as long as health's (tired too).
+    expect(found.staminaMark, 'stamina has a mark').not.toBeNull();
+    expect(found.staminaBar!.x).toBeCloseTo(found.bar.x, 0);
+    expect(found.staminaBar!.w).toBeCloseTo(found.bar.w, 0);
     // The chat feed really was there to collide with.
     expect(found.others.some((o) => o.id.startsWith('chat-line'))).toBe(true);
   });

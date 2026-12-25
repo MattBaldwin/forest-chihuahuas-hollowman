@@ -26,6 +26,12 @@
     border-color 300ms ease;
 }
 
+/* #296 round 5 review: room at the top for "−N" to rest above the bar inside the card. (Over
+   `.hud-legible`'s padding, which comes later.) */
+section.vitals {
+  padding-top: 14px;
+}
+
 .vitals[data-touch='true'] {
   width: 152px;
 }
@@ -157,8 +163,8 @@
   z-index: 1;
   translate: 0 -50%;
   transform-origin: 0 100%;
-  padding: 2px 5px;
-  font-size: var(--font-size-sm);
+  padding: 1px 5px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   color: rgb(255 226 180);
@@ -174,22 +180,22 @@
 @keyframes lost-rise {
   0% {
     opacity: 0;
-    transform: translateY(-16px) scale(0.4);
+    transform: translateY(-15px) scale(0.4);
   }
 
   18% {
     opacity: 1;
-    transform: translateY(-16px) scale(1);
+    transform: translateY(-15px) scale(1);
   }
 
   70% {
     opacity: 1;
-    transform: translateY(-16px);
+    transform: translateY(-15px);
   }
 
   100% {
     opacity: 0;
-    transform: translateY(-18px);
+    transform: translateY(-16px);
   }
 }
 
@@ -197,16 +203,34 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 12px;
-  /* Under the bar, not the heart. */
-  padding-left: 26px;
+  height: 14px;
+  /* #296 round 5 review: its own mark under the heart, and a bar as long as health's (the
+     number's room kept on the right). */
+  position: relative;
   padding-right: 32px;
+}
+
+.staminaMark {
+  flex: none;
+  width: 20px;
+  height: 14px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--color-moon);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 80%));
+}
+
+.staminaRow[data-tired='true'] .staminaMark {
+  stroke: var(--color-fog);
 }
 
 .staminaTrack {
   position: relative;
   flex: 1;
-  height: 5px;
+  height: 6px;
   overflow: hidden;
   border-radius: 3px;
   background: rgb(9 12 16 / 70%);
@@ -226,11 +250,14 @@
   background: var(--color-fog);
 }
 
-.staminaRow[data-tired='true'] .staminaTrack {
-  flex: 0 0 34px;
-}
-
 .tired {
+  /* Over the empty end of the bar, which keeps its length (#296 round 5 review). */
+  position: absolute;
+  right: 32px;
+  top: 50%;
+  translate: 0 -50%;
+  padding: 0 4px 0 6px;
+  background: var(--hud-panel-bg);
   flex: none;
   font-size: var(--font-size-xs);
   font-weight: 700;
