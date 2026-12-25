@@ -22,6 +22,18 @@ export const WARM_POOL = 8;
 const EDGE = 44;
 /** The badge floats this far above the ground point, metres. */
 const BADGE_RISE = 1.6;
+/** The local player's height for keeping markers off them, metres (head and shoulders). */
+const PLAYER_HEIGHT = 1.8;
+/**
+ * The marker's footprint around the badge's centre, CSS px at scale 1: its labels stack above the
+ * badge (about 56 px with the name line) and run up to about 70 px either side.
+ */
+const MARK_ABOVE = 64;
+const MARK_HALF_WIDTH = 70;
+/** Gap kept between a lifted marker's badge and the player's head, CSS px. */
+const HEAD_GAP = 10;
+/** The longest stem, CSS px: long enough to reach the ground under a marker lifted over the player. */
+const STEM_MAX = 320;
 /** The last part of a ping's life, ms, over which its marker fades out. */
 const FADE_MS = 2500;
 
@@ -73,6 +85,8 @@ export function nearFade(pingType: string, metres: number): number {
 }
 
 const ground = new Vector3();
+const feet = new Vector3();
+const head = new Vector3();
 const top = new Vector3();
 
 export class PingMarkerLayer {
@@ -181,6 +195,9 @@ export class PingMarkerLayer {
       by = cy + dy * s;
       angle = Math.atan2(dy, dx);
     }
+    if (onScreen && player) {
+      by = this.clearOfPlayer(camera, player, bx, by, width, height);
+    }
     if (m.shownEdge !== !onScreen) {
       m.shownEdge = !onScreen;
       m.root.dataset.edge = onScreen ? 'false' : 'true';
@@ -198,11 +215,37 @@ export class PingMarkerLayer {
     m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
     if (onScreen) {
       // The stem joins the badge to the ground point below it.
-      const stem = Math.max(0, Math.min(140, gy - by) / scale);
+      const stem = Math.max(0, Math.min(STEM_MAX, gy - by) / scale);
       m.stem.style.height = `${stem.toFixed(1)}px`;
     } else {
       m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
     }
+  }
+
+  /**
+   * Where the badge goes so the marker stays off the local player (#42 review): a marker whose
+   * badge and labels would cover them (a pack or teammate just behind them, as a low landscape
+   * camera often has it) rises above their head, and its stem grows to keep joining the ground.
+   */
+  private clearOfPlayer(
+    camera: Camera,
+    player: Vec3,
+    bx: number,
+    by: number,
+    width: number,
+    height: number,
+  ): number {
+    feet.set(player.x, player.y, player.z).project(camera);
+    head.set(player.x, player.y + PLAYER_HEIGHT, player.z).project(camera);
+    if (feet.z > 1 || head.z > 1) return by;
+    const px = (feet.x + 1) * 0.5 * width;
+    const fy = (1 - feet.y) * 0.5 * height;
+    const hy = (1 - head.y) * 0.5 * height;
+    const halfBody = Math.max(18, (fy - hy) * 0.3);
+    const overlapsX = Math.abs(bx - px) < halfBody + MARK_HALF_WIDTH;
+    const overlapsY = by - MARK_ABOVE < fy && by + 19 > hy - HEAD_GAP;
+    if (!overlapsX || !overlapsY) return by;
+    return Math.max(EDGE, Math.min(by, hy - HEAD_GAP - 19));
   }
 
   private make(): Marker {
