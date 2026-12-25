@@ -278,6 +278,8 @@ export function createGameScene({
   // The warm-up's faded stand-ins' flashlights (kept so their programs stay compiled).
   const heldWarm: FlashlightHold[] = [];
   let prevButtons = 0;
+  /** Where the local player was drawn last frame (the look trial steers by it, #315). */
+  let walkedTo: { x: number; z: number } | null = null;
   let time = 0;
   const aim = new Vector3();
   const aimPoint = new Vector3();
@@ -654,7 +656,7 @@ export function createGameScene({
       ) {
         const { LookTrial } = await import('./look-trial/look-trial');
         const { ToneMappingMode } = await import('postprocessing');
-        trial = new LookTrial(quality, await LookTrial.loadPlayer());
+        trial = new LookTrial(quality, await LookTrial.loadPlayer(), await LookTrial.loadFigures());
         scene.add(trial.root);
         const drawn = trial;
         rigs = trial.player.dress(loadedRigs);
@@ -907,6 +909,7 @@ export function createGameScene({
         if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
         prevButtons = cmd.buttons;
+        if (trial && walkedTo) trial.steer(cmd, walkedTo);
         session.sendInput(cmd);
       }
       framePhases.end('sim');
@@ -914,6 +917,7 @@ export function createGameScene({
 
       // The local player is drawn from prediction (immediate); everyone else is interpolated.
       const local = views.draw(session, clock.alpha, dt);
+      walkedTo = local;
       let focus: { x: number; z: number } | null = local;
       if (local) {
         const { look, aiming, shoulder } = input.state;

@@ -5,9 +5,15 @@ import { DEBUG_HANDLES } from '../../debug';
  * (dev and end-to-end builds, and `VITE_TEST_KIT=on` review builds). Everything it draws is behind
  * this one check; without it the game is unchanged.
  */
+let chosen = false;
+/** Turns the trial on or off from the menu, where the page's address can't (#315). */
+export function chooseLookTrial(on: boolean): void {
+  chosen = on;
+}
+
 export function lookTrial(
   search: string,
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
 ): boolean {
-  return allowed && new URLSearchParams(search).get('look') === 'trial';
+  return allowed && (chosen || new URLSearchParams(search).get('look') === 'trial');
 }

@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { BoxGeometry, type InstancedMesh, MeshBasicMaterial, PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import { readBody } from '../src/scenes/look-trial/body';
-import { lookTrial } from '../src/scenes/look-trial/flag';
+import { chooseLookTrial, lookTrial } from '../src/scenes/look-trial/flag';
+import { type Post, steer } from '../src/scenes/look-trial/steer';
 import { cells, type Crop, Scatter } from '../src/scenes/look-trial/scatter';
 import { groundHeight, trailDistance } from '../src/scenes/look-trial/layout';
 
@@ -106,5 +107,52 @@ describe('look trial (#315)', () => {
     camera.rotation.y = Math.PI;
     scatter.update(camera);
     expect(near!.count + far!.count).toBeLessThan(26);
+  });
+});
+
+describe('look trial: the menu choice and the walk', () => {
+  it('can be chosen from the menu, and still only where it is allowed', () => {
+    chooseLookTrial(true);
+    expect(lookTrial('', true)).toBe(true);
+    expect(lookTrial('', false)).toBe(false);
+    chooseLookTrial(false);
+    expect(lookTrial('', true)).toBe(false);
+  });
+
+  /** Walks for `ticks`, asking for the same thing every tick. */
+  const walk = (from: { x: number; z: number }, yaw: number, ticks: number, posts: Post[]) => {
+    const at = { ...from };
+    let nearest = Infinity;
+    for (let i = 0; i < ticks; i++) {
+      const cmd = { moveX: 0, moveY: 1, yaw };
+      steer(cmd, at, posts);
+      expect(Math.hypot(cmd.moveX, cmd.moveY)).toBeLessThanOrEqual(1 + 1e-9);
+      at.x += (cmd.moveX * Math.cos(yaw) - cmd.moveY * Math.sin(yaw)) * 0.15;
+      at.z += (-cmd.moveX * Math.sin(yaw) - cmd.moveY * Math.cos(yaw)) * 0.15;
+      for (const p of posts) nearest = Math.min(nearest, Math.hypot(p.x - at.x, p.z - at.z) - p.r);
+    }
+    return { at, nearest };
+  };
+
+  it('leaves the input alone in the open', () => {
+    const cmd = { moveX: 0.3, moveY: 0.8, yaw: 0.7 };
+    steer(cmd, { x: 0, z: 0 }, [{ x: 5, z: 5, r: 0.5 }]);
+    expect(cmd.moveX).toBeCloseTo(0.3);
+    expect(cmd.moveY).toBeCloseTo(0.8);
+  });
+
+  it('slides round a trunk instead of through it', () => {
+    const { at, nearest } = walk({ x: 0.1, z: 0 }, 0, 80, [{ x: 0, z: -5, r: 0.5 }]);
+    expect(nearest).toBeGreaterThan(0.1);
+    expect(at.z).toBeLessThan(-6);
+  });
+
+  it('keeps the player in the forest, whichever way they go', () => {
+    for (let yaw = 0; yaw < 6.28; yaw += 0.4) {
+      const { at } = walk({ x: 2, z: 0 }, yaw, 1500, []);
+      expect(Math.abs(at.x)).toBeLessThan(36);
+      expect(at.z).toBeGreaterThan(-80);
+      expect(at.z).toBeLessThan(28);
+    }
   });
 });

@@ -202,6 +202,25 @@ export function tower(H = 15): SetPiece {
       plank(wood, V(x, y, 3.7), V(x, y, 4.65), 0.36, 0.08, tone(pale));
     }
   }
+  // Someone stands at the lit window: a dark shape by day, a silhouette at night.
+  const pane = top(0, 1.2, W * 0.97 + 0.03);
+  const shape = [
+    [0, 0.44],
+    [0.6, 0.38],
+    [0.76, 0.12],
+    [0.92, 0.19],
+    [1.14, 0.19],
+    [1.3, 0.08],
+  ] as const;
+  const inky = c('#ffffff');
+  const front = V(0, 0, 1);
+  const ids = shape.map(([y, w]) =>
+    [-1, 1].map((s) =>
+      black.vertex(V(pane.x + s * w * 0.72 + y * 0.06, pane.y + y, pane.z), front, inky, 0, 0),
+    ),
+  );
+  for (let k = 0; k < ids.length - 1; k++)
+    black.quad(ids[k]![0]!, ids[k]![1]!, ids[k + 1]![1]!, ids[k + 1]![0]!);
   return { wood: wood.geometry(), black: black.geometry(), glass: glass.geometry() };
 }
 
@@ -312,9 +331,9 @@ export function tent(): SetPiece {
 export function chair(canvasColor: string): SetPiece {
   const wood = new Builder();
   const cloth = new Builder();
-  const metal = c('#6d7479');
+  const metal = c('#8d6a48');
   const dark = c(canvasColor);
-  const rod = (a: Vector3, b: Vector3, r = 0.017) =>
+  const rod = (a: Vector3, b: Vector3, r = 0.026) =>
     tube(
       wood,
       [a, b].map((at) => ({ at, radius: r, color: metal })),
@@ -324,9 +343,10 @@ export function chair(canvasColor: string): SetPiece {
     rod(V(s * 0.29, 0, 0.26), V(s * 0.27, 0.62, -0.24));
     rod(V(s * 0.29, 0, -0.28), V(s * 0.27, 0.44, 0.27));
     rod(V(s * 0.27, 0.36, -0.22), V(s * 0.28, 0.98, -0.42));
-    rod(V(s * 0.28, 0.62, -0.28), V(s * 0.28, 0.63, 0.27), 0.024);
+    rod(V(s * 0.28, 0.62, -0.28), V(s * 0.28, 0.63, 0.27), 0.034);
     rod(V(s * 0.28, 0.44, 0.27), V(s * 0.28, 0.63, 0.25));
   }
+  rod(V(-0.31, 0.985, -0.425), V(0.31, 0.985, -0.425), 0.03);
   rod(V(-0.29, 0.03, 0.26), V(0.29, 0.03, 0.26));
   rod(V(-0.29, 0.03, -0.28), V(0.29, 0.03, -0.28));
   const sheet = (path: readonly Vector3[], w: number, sag: number) => {

@@ -1,8 +1,8 @@
 # The look trial (#315)
 
-A stylized look for one real scene, behind `?look=trial` in dev, end-to-end and `VITE_TEST_KIT=on` review builds (`&stats=1` adds the frame-rate overlay). Ordinary builds contain none of it. This is the working recipe: what the picture is made of, how to run it, what was dropped, and what is left.
+A stylized look for one real scene, behind `?look=trial` or **New look (trial)** in the main menu, in dev, end-to-end and `VITE_TEST_KIT=on` review builds (`&stats=1` adds the frame-rate overlay: one line on a phone, tap for the rest). Ordinary builds contain none of it. This is the working recipe: what the picture is made of, how to run it, what was dropped, and what is left.
 
-**Status:** stage 1 (stills) delivered in draft PR #322 at commit 5972164; the supervisor approved the direction, but a blind review scored those frames 4.5 to 7. The frames now in `docs/screenshots/look-trial-315/` answer it and wait for a second blind review. The owner has not seen it yet.
+**Status:** a blind review scored the speed-test frame (b36cccb) 7. The owner has said the pictures they have seen, that one included, do not pass. The frames now in `docs/screenshots/look-trial-315/` answer that review and wait for a fresh one.
 
 ## The picture
 
@@ -30,6 +30,23 @@ All in `apps/client/src/scenes/look-trial/`.
 | Textures              | Painted at load on canvases or from noise; nothing is downloaded                                                                                                                                                                                                                                                                                                    | `textures.ts`                   |
 | Light on people       | Sky light on the upper edges plus a camera-side fill (warm by day, cool at night), because the player's back faces the camera and the sun is ahead                                                                                                                                                                                                                  | `EDGE` in `material.ts`         |
 | Firelight             | 2550 K, intensity 14 at night and 4 by day. Moon shadows are at 62%, or they show as rust-red stains by the fire                                                                                                                                                                                                                                                    | `tune` in `look-trial.ts`       |
+
+## What makes it uneasy
+
+A reviewer liked the speed test but asked whether it was a horror game. The daylight stays rich; the unease comes from what is in it:
+
+- **Two of the Hollowed**, former campers. One sits among the four chairs with its back to the trail. One stands at the bend, facing the camp, with a hole through its chest. They are still studies and do nothing.
+- **Drag marks**: two heels' worth of furrow from the camp up the trail (`DRAG_LINE`, `aDrag` in `ground.ts`). They also break up the bare foreground.
+- **Someone in the tower window**, and trunks that have opened towards the trail.
+- **One guardian** by the log at the fire, watching the way ahead. Its eyes glow only at night.
+
+`scripts/look-trial/build-figures.ts` sculpts them with the player's tools (`figures.ts` draws them): Hollowed 5.8 k and 5.9 k triangles (112 and 115 KB), guardian 4.6 k (87 KB). None has a skeleton. They are placed by hand and are not part of the simulation.
+
+## Walking in it
+
+- `steer.ts` bends the player's own input round trunks, tent, chairs and the standing figure, and back from the forest's edge. The simulation still decides where the player is, and knows nothing of these trees: this is a stand-in for real collision, for the trial only.
+- `ltClear` in `material.ts` folds leaves right in front of the camera, and a trunk the camera is up against disappears whole (`opens`), so nothing hides the player. `ltClear` only touches what stands more than about a metre above the plant's foot; an earlier rule by camera height removed the grass from close-ups.
+- The ambience of the campground's edge suits the scene. The game's only footstep recording is leaf litter, so bare dirt sounds leafy.
 
 ## The player
 
@@ -59,6 +76,7 @@ From `apps/client`:
 
 ```sh
 npx tsx scripts/look-trial/build-body.ts      # after changing the player; about 15 s
+npx tsx scripts/look-trial/build-figures.ts   # the Hollowed and the guardian
 VITE_DEBUG_HANDLES=true npx vite build --outDir dist-e2e
 npx vite preview --outDir dist-e2e --port 5373
 npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
@@ -68,6 +86,7 @@ npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
 - Run at most two captures at once on four cores.
 - **Stop the preview server before `perf:check` or `e2e`.** Its lock stops both from starting.
 - The software renderer uses one point light and no real flashlight beam unless `&stats=1` or `WARM=1`. Check both ways: the beam burned the pale trail white, and only the full pool showed it.
+- `TOUCH` walks and looks with real touches. `UNTIL_Z=-14` draws nothing until the player is that far up the trail, because at a few frames a second they overshoot. `CAMS` takes free cameras; `TOP=1` lists the dearest draws.
 - `OVERDRAW=1` with `"look=trial&debug=gl&nopost"` draws how often each pixel is painted (5/255 a layer).
 - `perf:check` measures the game without the flag. It says nothing about the trial.
 
@@ -75,22 +94,22 @@ npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
 
 Medium, at the start of the game, with the full light pool a phone uses (`&stats=1`):
 
-|                             | Stage 1                      | Now                          | Budget |
-| --------------------------- | ---------------------------- | ---------------------------- | ------ |
-| Triangles, portrait         | 6.18 M (one shadow light)    | 631 k                        | 800 k  |
-| Triangles, landscape        | 6.18 M (one shadow light)    | 793 k                        | 800 k  |
-| Draws, portrait / landscape | 115 / 118 (one shadow light) | 186 / 191                    | 600    |
-| Shader programs             | not measured                 | 39–42 before the look fixes  | 60     |
-| GPU memory                  | not measured                 | 105 MB before the look fixes | 256 MB |
+|                             | Stage 1                      | Now       | Budget |
+| --------------------------- | ---------------------------- | --------- | ------ |
+| Triangles, portrait         | 6.18 M (one shadow light)    | 618 k     | 800 k  |
+| Triangles, landscape        | 6.18 M (one shadow light)    | 777 k     | 800 k  |
+| Draws, portrait / landscape | 115 / 118 (one shadow light) | 189 / 195 | 600    |
+| Shader programs             | not measured                 | 40        | 60     |
+| GPU memory                  | not measured                 | 86 MB     | 256 MB |
 
-Before the look fixes, Low drew 273 k triangles in 87 draws, without shadows (portrait, one light), and overdraw in the upper part of the portrait day frame, after the depth test, was 2.5 layers on average, 8 or more in the worst 1%. **Frame rate on a real phone is not measured.**
+Programs and memory come from the overlay in one portrait day frame shortly before the last fixes. Low drew 297 k triangles in 82 draws, without shadows (portrait day). Overdraw in the upper part of the portrait day frame, after the depth test, was 2.9 layers on average. **Frame rate on a real phone is not measured.**
 
 How it got there, all in `scatter.ts` and `plants.ts`:
 
 - Plants are kept in small cells. Each frame the camera moves, only cells in view are drawn, with one of up to three models by distance. Each tree is its own cell.
 - The solid balls inside the crowns were two thirds of every tree, hidden behind leaves. They are now 20 or 80 triangles instead of 180. Far crowns use fewer, larger leaf cards.
 - Pebbles 2–6 cm wide had 1,280 triangles each. They have at most 180 now.
-- Shadows come from stand-ins: a crown's masses without cards, coarse trunks, and simple ferns only near the camera. The stand-ins have no instances except while a shadow map is drawn. The gap pattern in `dappledDepth` still makes the pools of light.
+- Shadows come from stand-ins: a crown's masses without cards, the far model of a conifer, coarse trunks, and simple ferns only near the camera. The stand-ins have no instances except while a shadow map is drawn. The gap pattern in `dappledDepth` still makes the pools of light.
 - The flashlight draws a shadow map of its own, so it only gets casters within 14 m. A capture without `&stats=1` or `WARM=1` misses this cost.
 
 Models change at once as you walk towards them. That pop has not been looked at in motion.
@@ -109,10 +128,10 @@ Models change at once as you walk towards them. That pop has not been looked at 
 
 Done since stage 1: the triangle budget, the grown-up player, the dot grid, the leaf edges, and a first pass at unease by day.
 
-1. **Frame rate on a real phone.** Then measure overdraw, programs, memory and Low again: the nine-sample shadows and larger leaves changed them.
-2. **Motion:** models switching with distance, leaf clusters turning as the camera moves, and idle, walk, run and crouch (does the new body clip?).
-3. **Tree collision.** The simulation still walks its own ground and trees.
-4. Night undersides of near crowns are still very dark. Grass still ends in a hard edge at the trail. Shadows on Low.
+1. **Frame rate on a real phone.**
+2. **Motion:** models switching with distance and leaf clusters turning as the camera moves, at a real frame rate.
+3. **Real collision** in the simulation, in place of `steer.ts`. The Hollowed and the guardian need skeletons and clips.
+4. Grass still ends in a hard edge at the trail. Shadows on Low.
 
 It must work for a generated forest, so no fixing the look by placing things by hand. The 16 framing trees in `forest()` are hand-placed today.
 

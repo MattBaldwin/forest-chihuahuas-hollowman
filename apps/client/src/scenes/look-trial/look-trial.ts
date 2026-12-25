@@ -17,10 +17,12 @@ import {
 } from 'three';
 import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
 import type { QualityPreset } from '../../engine/quality';
+import { type Figures, FigureSet, loadFigures } from './figures';
 import { createGround } from './ground';
 import {
   CAMP,
   CAMPSITE,
+  CHAIRS,
   clearing,
   DARK_PLACES,
   darkness,
@@ -50,13 +52,14 @@ import {
   type TreeModel,
 } from './plants';
 import { type Caster, type Level, Scatter } from './scatter';
+import { type Post, steer } from './steer';
 import { chair, log, type SetPiece, tent, tower } from './set';
 import { createSky } from './sky';
 import { barkDetail, birchDetail, clothDetail, leafAtlas, rockDetail } from './textures';
 import { SCRIPT, setScript, T } from './uniforms';
 
 /** Late-summer leaf colours: warm where the sun lands, blue-green where it doesn't. */
-const OAK: LeafColors = { dark: '#133f3c', mid: '#46703a', light: '#b0a04a' };
+const OAK: LeafColors = { dark: '#143a3a', mid: '#4c6a3e', light: '#b39a4c' };
 const LIME: LeafColors = { dark: '#2b4f38', mid: '#8b8a3c', light: '#dcb04c' };
 const PINE: LeafColors = { dark: '#0d3534', mid: '#2c5f49', light: '#7f9455' };
 const FERN: LeafColors = { dark: '#1c4a33', mid: '#5b7f3a', light: '#adae52' };
@@ -88,7 +91,10 @@ export class LookTrial {
   /** The sculpted player's shapes, to hand to the constructor. */
   static readonly loadPlayer = (): Promise<TrialPlayer> => TrialPlayer.load();
 
-  constructor(quality: QualityPreset, player: TrialPlayer) {
+  static readonly loadFigures = loadFigures;
+  private readonly figures: FigureSet;
+
+  constructor(quality: QualityPreset, player: TrialPlayer, figures: Figures) {
     const { drawDistance, shadows, moonShadowExtent } = quality;
     this.plants = new Scatter(
       quality.level === 'LOW' ? 0.6 : 1,
@@ -114,6 +120,7 @@ export class LookTrial {
       bump: 1.5,
       moss: '#6f9434',
       mossAmount: 0.55,
+      opens: true,
     });
     const pale = trialMaterial({
       detail: birch,
@@ -123,6 +130,7 @@ export class LookTrial {
       bump: 0.8,
       moss: '#7c9a3a',
       mossAmount: 0.3,
+      opens: true,
     });
     const stones = trialMaterial({
       detail: rock,
@@ -180,20 +188,23 @@ export class LookTrial {
     put(tower(), TOWER.x, TOWER.z, 0.12);
     // The hollowed campsite: everything neat, every chair turned to face the dark.
     put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12);
-    // Four pale chairs in a perfect row, close by the trail, with their backs to it.
+    // Four pale chairs in a perfect row, close by the trail, with their backs to it. One is taken.
+    this.figures = new FigureSet(figures);
+    this.materials.push(...this.figures.materials);
+    this.root.add(this.figures.root);
     const gap = DARK_PLACES[1]!;
-    const row = { x: 4.6, z: -14.2 };
+    const row = CHAIRS;
     const toDark = Math.atan2(gap[0] - row.x, gap[1] - row.z);
     for (let i = 0; i < 4; i++) {
-      const k = (i - 1.5) * 0.92;
-      put(
-        chair('#cfc3a2'),
-        row.x + Math.cos(toDark) * k,
-        row.z - Math.sin(toDark) * k,
-        toDark,
-        1.12,
-      );
+      const k = (i - 1.5) * 1.02;
+      const [x, z] = [row.x + Math.cos(toDark) * k, row.z - Math.sin(toDark) * k];
+      put(chair('#cfc3a2'), x, z, toDark, 1.12);
+      this.posts.push({ x, z, r: 0.4 });
+      if (i === 1) this.figures.place('sitting', x, groundHeight(x, z), z, toDark, 1.12);
     }
+    // One more stands where the trail bends, facing whoever comes; and one guardian keeps watch.
+    this.figures.place('standing', -1.75, groundHeight(-1.75, -19.4) - 0.02, -19.4, 0.24, 1.1);
+    this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 2.85, 1.12);
     const seat = trialMaterial({ detail: bark, lay: 'uv', scale: 0.7, tone: 0.9, bump: 1.2 });
     this.materials.push(seat);
     for (const [x, z, yaw, len, r] of [
@@ -343,7 +354,7 @@ export class LookTrial {
     plant(2, -10.5, -3.2, 1, 5);
     plant(5, 13.4, -3.5, 1, 5);
     let tries = 0;
-    while (all.length < 390 && tries++ < 14000) {
+    while (all.length < 460 && tries++ < 14000) {
       const x = rng.float(-62, 62);
       const z = rng.float(-112, 64);
       const dark = darkness(x, z);
@@ -372,10 +383,10 @@ export class LookTrial {
     for (const k of kinds) {
       const models = ([0, 1, 2] as const).map(k.model);
       const levels = (part: 'wood' | 'leaves') =>
-        models.map((m, i) => ({ geometry: m[part], until: [16, 32, 400][i]! }));
+        models.map((m, i) => ({ geometry: m[part], until: [14, 23, 400][i]! }));
       // A tree is its own cell: each changes model by itself.
       const o = { cell: 1, reach: 20 };
-      const shade = models[0]!.shade?.() ?? models[1]!.leaves;
+      const shade = models[0]!.shade?.() ?? models[2]!.leaves;
       this.scatter(k.wood, levels('wood'), k.at, {
         ...o,
         casters: [{ geometry: models[1]!.wood, material: k.wood }],
@@ -409,10 +420,18 @@ export class LookTrial {
     this.scatter(wood, [{ geometry: hollow('hollow', ['#8a6a52', '#4b3a34']), until: 90 }], holes, {
       sink: -1.75,
     });
+    kinds.forEach((k, i) => {
+      const r = i < 3 ? 0.55 : i < 5 ? 0.2 : 0.42;
+      for (const t of k.at) this.posts.push({ x: t.x, z: t.z, r: r * t.size });
+    });
     this.trunks = all;
   }
 
   private trunks: { x: number; z: number; r: number }[] = [];
+  private readonly posts: Post[] = [
+    { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4, r: 1.7 },
+    { x: -1.75, z: -19.4, r: 0.3 },
+  ];
 
   private undergrowth(leaves: Material, stones: Material, hearth: Material): void {
     const rng = createRng('look-trial/undergrowth');
@@ -464,18 +483,19 @@ export class LookTrial {
       for (const p of list) out[rng.int(0, n - 1)]!.push(p);
       return out;
     };
-    const near: [number, number, number, number] = [-15, 17, -30, 17];
+    const near: [number, number, number, number] = [-16, 18, -64, 18];
     const wide: [number, number, number, number] = [-34, 34, -72, 34];
 
     // Grass: thick on the banks and in drifts, thinning to nothing at the trail's lip.
-    const turf = grow(26000, near, 0.13, [0.7, 1.25], (x, z, d) => {
+    const turf = grow(47000, near, 0.13, [0.7, 1.25], (x, z, d) => {
       const lip = Math.exp(-(((d - 1.75) / 0.7) ** 2));
       const camp = clearing(x, z, CAMP, 4);
       return (
         off(x, z, d) *
         (0.34 + 0.7 * drift(x, z, 3.1, 0) + 0.7 * lip) *
         (1 - 0.2 * camp) *
-        (1 - 0.8 * darkness(x, z))
+        (1 - 0.8 * darkness(x, z)) *
+        (1 - clearing(x, z, CHAIRS, 1.2))
       );
     });
     const tufts = [0, 1, 2].map((i) =>
@@ -499,10 +519,10 @@ export class LookTrial {
       })),
     );
     split(turf, 3).forEach((at, i) => this.scatter(leaves, tufts[i]!, at, { tilt: 0.6 }));
-    const farTurf = grow(11500, wide, 0.3, [1, 1.7], (x, z, d) =>
+    const farTurf = grow(16000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
       x > near[0] && x < near[1] && z > near[2] && z < near[3]
         ? 0
-        : off(x, z, d) * (0.1 + 0.8 * drift(x, z, 4, 0)) * (1 - darkness(x, z)),
+        : off(x, z, d) * (0.35 + 0.65 * drift(x, z, 4, 0)) * (1 - darkness(x, z)),
     );
     const farGrass = (blades: number, width: number, segments: number) =>
       grass('far', {
@@ -517,7 +537,7 @@ export class LookTrial {
     this.scatter(
       leaves,
       [
-        { geometry: farGrass(9, 0.05, 2), until: 22 },
+        { geometry: farGrass(9, 0.036, 2), until: 16 },
         { geometry: farGrass(5, 0.09, 1), until: 60 },
       ],
       farTurf,
@@ -531,6 +551,7 @@ export class LookTrial {
       const open = Math.max(
         clearing(x, z, { ...CAMP, r: CAMP.r + 0.5 }, 3),
         clearing(x, z, CAMPSITE, 2),
+        clearing(x, z, { ...CHAIRS, r: 2.6 }, 1),
       );
       return (
         off(x, z, d) *
@@ -542,7 +563,7 @@ export class LookTrial {
     split(ferns, 2).forEach((at, i) =>
       this.scatter(
         leaves,
-        this.levels((d) => fern(`fern${i}`, 0.95, FERN, d), [9, 20, 60]),
+        this.levels((d) => fern(`fern${i}`, 0.95, FERN, d), [9, 16, 60]),
         at,
         {
           tilt: 0.5,
@@ -552,8 +573,11 @@ export class LookTrial {
       ),
     );
 
-    const hostas = grow(3600, near, 0.42, [0.55, 1.15], (x, z, d) => {
-      const open = clearing(x, z, { ...CAMP, r: CAMP.r - 1.5 }, 2);
+    const hostas = grow(6000, near, 0.42, [0.55, 1.15], (x, z, d) => {
+      const open = Math.max(
+        clearing(x, z, { ...CAMP, r: CAMP.r - 1.5 }, 2),
+        clearing(x, z, { ...CHAIRS, r: 2.6 }, 1),
+      );
       return off(x, z, d) * (1 - open) * smooth(1.5, 2.1, d) * drift(x, z, 2.7, 140) * 0.55;
     });
     this.scatter(
@@ -577,13 +601,13 @@ export class LookTrial {
     split(bushes, 2).forEach((at, i) => {
       const bush = (d: Detail) =>
         shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
-      this.scatter(leaves, this.levels(bush, [10, 22, 90]), at, {
+      this.scatter(leaves, this.levels(bush, [10, 18, 90]), at, {
         reach: 1.6,
         casters: [{ geometry: bush(2), material: leaves }],
       });
     });
 
-    const flowers = grow(2600, near, 0.24, [0.75, 1.25], (x, z, d) => {
+    const flowers = grow(4400, near, 0.24, [0.75, 1.25], (x, z, d) => {
       const open = clearing(x, z, { ...CAMP, r: CAMP.r - 0.5 }, 2);
       return (
         off(x, z, d) *
@@ -611,8 +635,8 @@ export class LookTrial {
     const rocks: Placed[] = [
       { x: -1.7, z: -7.4, yaw: 0.4, size: 0.62 },
       { x: -2.5, z: -8.1, yaw: 2.4, size: 0.36 },
-      { x: 3.7, z: -12.4, yaw: 1.4, size: 0.8 },
-      { x: 4.5, z: -11.6, yaw: 3.4, size: 0.4 },
+      { x: 5.9, z: -9.6, yaw: 1.4, size: 0.8 },
+      { x: 6.7, z: -9, yaw: 3.4, size: 0.4 },
       { x: -2.1, z: -20.5, yaw: 1, size: 1 },
       { x: 6.9, z: -28, yaw: 2, size: 0.7 },
       { x: 1.6, z: -33.4, yaw: 5, size: 1.1 },
@@ -665,7 +689,7 @@ export class LookTrial {
       const fire = smooth(1.2, 2.6, Math.hypot(x, z));
       return (
         fire *
-        (0.05 + 0.4 * smooth(0.1, 0.55, rough(x + 7, z, 2.1)) + 0.5 * trunk) *
+        (0.13 + 0.4 * smooth(0.1, 0.55, rough(x + 7, z, 2.1)) + 0.5 * trunk) *
         (0.35 + 0.65 * smooth(0.3, 1.5, d))
       );
     });
@@ -689,6 +713,11 @@ export class LookTrial {
 
   private levels(make: (detail: Detail) => BufferGeometry, until: readonly number[]): Level[] {
     return until.map((m, d) => ({ geometry: make(d as Detail), until: m }));
+  }
+
+  /** Before the player's input is sent: round the trees, and not out of the forest. */
+  steer(cmd: { moveX: number; moveY: number; yaw: number }, at: { x: number; z: number }): void {
+    steer(cmd, at, this.posts);
   }
 
   /** Once a frame, after the camera has moved: draws only what it sees. */
@@ -718,7 +747,7 @@ export class LookTrial {
     f.intensity = BEAM.intensity * (0.3 - 0.25 * d);
     f.upright.intensity = BEAM.upright * (0.3 - 0.25 * d);
     const g = look.post.grade;
-    g.saturation = 1 - 0.04 * d;
+    g.saturation = 1 - 0.09 * d;
     g.contrast = 1.05 + 0.03 * d;
     g.shadowTint = { r: -0.004 * d, g: 0.004, b: 0.012 };
     g.highlightTint = { r: 1.02, g: 1, b: 0.97 };
@@ -727,6 +756,7 @@ export class LookTrial {
   /** The sun or moon, and the light of the sky and the ground. After the atmosphere's own update. */
   light(key: DirectionalLight, sky: HemisphereLight, daylight: number, dt: number): void {
     setScript(daylight);
+    this.figures.light(daylight);
     T.ltTime.value += dt;
     const mix = (a: string, b: string, out: Color) =>
       out.setStyle(b, SRGBColorSpace).lerp(scratch.setStyle(a, SRGBColorSpace), daylight);
@@ -742,7 +772,7 @@ export class LookTrial {
     sky.intensity = n(day.skyPower, night.skyPower);
     // One window at the top of the tower is lit, at night only.
     this.glass.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
-    if (daylight > 0.99) this.glass.color.set('#33464a'); // nobody home
+    if (daylight > 0.99) this.glass.color.set('#7f8d88'); // nobody home
   }
 
   dispose(): void {

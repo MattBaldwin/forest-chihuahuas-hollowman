@@ -4,7 +4,7 @@
  *   npx tsx scripts/look-trial/shot.ts out.png portrait|landscape DAY|NIGHT [query] [pixel ratio]
  *
  * CAMS='{"name":{"from":[x,y,z],"at":[x,y,z]}}' adds pictures from placed cameras (no HUD);
- * NOMAIN=1 skips the main one; WARM=1 uses the full light pool (real flashlight), much slower.
+ * NOMAIN=1 skips the main one; TOP=1 lists the dearest draws; WARM=1 uses the full light pool (real flashlight), much slower.
  * QUALITY=low|medium|high picks the preset. OVERDRAW=1 paints how often each pixel is drawn instead
  * of the picture (after the depth test, before post) (5/255 a layer); use it
  * with the query "look=trial&debug=gl&nopost".
@@ -16,11 +16,17 @@ interface Cost {
   draws: number;
   triangles: number;
   shadowTriangles: number;
+  /** Triangles by draw: a model's triangles x how many. */
+  top?: Record<string, number>;
 }
 interface Handles {
   __FCH__: {
     game: {
-      getState(): { phase: string };
+      getState(): {
+        phase: string;
+        localEntityId: string;
+        entities: Record<string, { transform?: { z: number } } | undefined>;
+      };
       setState(s: { phase: string; phaseClock: null }): void;
       subscribe(f: () => void): void;
     };
@@ -42,7 +48,7 @@ if (!out) throw new Error('Usage: shot.ts <out.png> [device] [phase] [query] [pi
 /** Counts what the page draws. A square viewport is a shadow map: no canvas here is square. */
 const COUNT = `(() => {
   const P = WebGL2RenderingContext.prototype;
-  let now = { draws: 0, triangles: 0, shadowTriangles: 0 };
+  let now = { draws: 0, triangles: 0, shadowTriangles: 0, top: {} };
   let shadow = false;
   const viewport = P.viewport;
   P.viewport = function (x, y, w, h) { shadow = w === h; return viewport.call(this, x, y, w, h); };
@@ -56,13 +62,15 @@ const COUNT = `(() => {
         now.draws++;
         now.triangles += n;
         if (shadow) now.shadowTriangles += n;
+        const kind = (shadow ? 'shadow ' : '') + a[indexed ? 1 : 2] / 3 + ' x ' + copies;
+        now.top[kind] = (now.top[kind] || 0) + n;
       }
       return draw.apply(this, a);
     };
   }
   const frame = () => {
     if (now.draws) window.__cost = now;
-    now = { draws: 0, triangles: 0, shadowTriangles: 0 };
+    now = { draws: 0, triangles: 0, shadowTriangles: 0, top: {} };
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -106,6 +114,12 @@ await context.addInitScript(
   `window.__name = (f) => f; window.__FCH_FORCE_WARMUP__ = ${process.env.WARM ? 'true' : 'false'};`,
 );
 await context.addInitScript(COUNT);
+// While the player walks to UNTIL_Z nothing is drawn: at a software renderer's few frames a second
+// they would run past the spot between two frames.
+await context.addInitScript(`for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) {
+  const draw = WebGL2RenderingContext.prototype[name];
+  WebGL2RenderingContext.prototype[name] = function (...a) { if (!window.__blind) return draw.apply(this, a); };
+}`);
 if (process.env.OVERDRAW) await context.addInitScript(OVERDRAW);
 await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
 const page = await context.newPage();
@@ -128,7 +142,57 @@ await page.evaluate((wanted) => {
   hold();
 }, phase);
 await page.waitForTimeout(4500);
-console.log(out, JSON.stringify(await page.evaluate(() => (window as unknown as Handles).__cost)));
+// TOUCH='[[x0,y0,x1,y1,ms],...]' drags a finger and holds it there, one gesture after another (the
+// stick, a swipe to look round, a tap); UNTIL_Z=-9 lets go once the player is that far up the trail. FRAMES=1 saves a picture about every half second meanwhile.
+const cdp = await context.newCDPSession(page);
+let frame = 0;
+const playerZ = () =>
+  page.evaluate(() => {
+    const s = (window as unknown as Handles).__FCH__.game.getState();
+    return s.entities[s.localEntityId]?.transform?.z ?? 0;
+  });
+const blind = (on: boolean) =>
+  page.evaluate((b) => void ((window as unknown as { __blind: boolean }).__blind = b), on);
+if (process.env.UNTIL_Z) await blind(true);
+for (const [x0, y0, x1, y1, ms] of JSON.parse(process.env.TOUCH ?? '[]') as number[][]) {
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at: number[][]) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: at.map(([x, y]) => ({ x: x!, y: y! })),
+    });
+  await touch('touchStart', [[x0!, y0!]]);
+  for (let i = 1; i <= 8; i++)
+    await touch('touchMove', [[x0! + ((x1! - x0!) * i) / 8, y0! + ((y1! - y0!) * i) / 8]]);
+  const until = Date.now() + ms!;
+  while (Date.now() < until) {
+    if (process.env.UNTIL_Z && (await playerZ()) < Number(process.env.UNTIL_Z)) break;
+    await page.waitForTimeout(process.env.UNTIL_Z ? 60 : 400);
+    if (process.env.FRAMES)
+      await page.screenshot({ path: out.replace('.png', `-f${frame++}.png`), timeout: 300_000 });
+  }
+  await touch('touchEnd', []);
+  await page.waitForTimeout(600);
+}
+if (process.env.UNTIL_Z) {
+  await blind(false);
+  await page.waitForTimeout(4000);
+}
+if (process.env.TOUCH)
+  console.log(
+    'player at',
+    await page.evaluate(() => {
+      const s = (window as unknown as Handles).__FCH__.game.getState();
+      return JSON.stringify(s.entities[s.localEntityId]?.transform);
+    }),
+  );
+const { top, ...cost } = await page.evaluate(() => (window as unknown as Handles).__cost!);
+console.log(out, JSON.stringify(cost));
+// TOP=1 lists the dearest draws.
+if (process.env.TOP)
+  for (const [kind, n] of Object.entries(top!)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 26))
+    console.log(String(n).padStart(8), kind);
 if (!process.env.NOMAIN) await page.screenshot({ path: out, timeout: 300_000 });
 for (const [name, camera] of Object.entries(
   JSON.parse(process.env.CAMS ?? '{}') as Record<string, unknown>,
@@ -142,7 +206,7 @@ for (const [name, camera] of Object.entries(
     content: '[data-testid=game-hud],[class*=touch],[class*=Touch]{visibility:hidden!important}',
   });
   await page.waitForTimeout(700);
-  const cost = await page.evaluate(() => (window as unknown as Handles).__cost);
+  const { top: _, ...cost } = await page.evaluate(() => (window as unknown as Handles).__cost!);
   console.log(name, JSON.stringify(cost));
   await page.screenshot({ path: out.replace('.png', `-${name}.png`), timeout: 300_000 });
 }

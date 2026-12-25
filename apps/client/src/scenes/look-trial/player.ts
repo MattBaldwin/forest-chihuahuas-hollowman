@@ -1,7 +1,9 @@
 import type { Material, Mesh } from 'three';
 import { type Bone, Matrix4, type Object3D, PropertyBinding, Skeleton, SkinnedMesh } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import { buildGaitClips, RELAXED_STANCE, type StanceSpec } from '../../characters/gait';
 import type { LoadedPlayerRigs } from '../../characters/rig-loader';
+import { PLAYER_RIGS } from '../../characters/rigs';
 import { type Body, readBody } from './body';
 import url from './body.bin?url';
 import { type Extra, trialMaterial } from './material';
@@ -37,6 +39,22 @@ float ltBand( float v, float at, float w ) {
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.86, 0.6, 0.3 ) * ( 0.25 + 1.1 * diffuseColor.r ), 0.55 * line );
   }
   float ltWeave = step( 0.5, vKind );`,
+};
+
+/** Standing at ease: weight on one leg, the other knee loose, shoulders tired, an elbow bent. */
+const AT_EASE: StanceSpec = {
+  ...RELAXED_STANCE,
+  knee: 0.24,
+  shift: 0.04,
+  ahead: 0.07,
+  pelvisRoll: 0.05,
+  counter: 0.065,
+  stanceWidth: 0.125,
+  step: 0.12,
+  toeOut: [0.14, 0.42],
+  shoulderDrop: 0.07,
+  armSpread: 0.07,
+  elbow: 0.42,
 };
 
 /** Casts its shadow from the coarse copy. A class, because each character is a clone. */
@@ -101,7 +119,16 @@ export class TrialPlayer {
     mesh.frustumCulled = false;
     source.add(mesh);
     mesh.bind(new Skeleton(bones, inverses), new Matrix4());
-    const dressed = { ...rigs.FEMININE, source: source as Object3D };
+    const rig = PLAYER_RIGS.FEMININE;
+    const [idle] = buildGaitClips(rigs.FEMININE.source, [], {
+      scale: rig.scale,
+      ...(rigs.FEMININE.neutral ? { neutral: rigs.FEMININE.neutral } : {}),
+      riders: rig.animations?.withHip ?? [],
+      armSpread: rig.armSpread ?? 0,
+      stances: [AT_EASE],
+    });
+    const clips = idle ? { ...rigs.FEMININE.clips, idle } : rigs.FEMININE.clips;
+    const dressed = { ...rigs.FEMININE, source: source as Object3D, clips };
     return { ...rigs, FEMININE: dressed };
   }
 

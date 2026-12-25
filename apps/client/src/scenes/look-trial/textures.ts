@@ -139,11 +139,21 @@ function bough(g: Ctx, ox: number, oy: number, s: number) {
 function frond(g: Ctx, ox: number, oy: number, s: number) {
   const cy = oy + s / 2;
   const n = 19;
+  const reach = (t: number) =>
+    s * 0.4 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.35 * t) + s * 0.02;
+  // Solid along the rib: leaflets meet it in points, and the gaps between them read as punched holes.
+  g.fillStyle = grey(0.55);
+  g.beginPath();
+  for (const side of [-1, 1])
+    for (let i = 0; i <= 24; i++) {
+      const t = side < 0 ? i / 24 : 1 - i / 24;
+      g.lineTo(ox + s * (0.03 + 0.93 * t), cy + side * reach(t) * 0.42);
+    }
+  g.fill();
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1);
     const x = ox + s * (0.05 + 0.88 * t);
-    const len =
-      s * 0.4 * Math.sin(Math.PI * Math.min(1, 0.22 + 0.78 * t)) ** 0.9 * (1 - 0.35 * t) + s * 0.02;
+    const len = reach(t);
     for (const side of [-1, 1])
       leaf(
         g,

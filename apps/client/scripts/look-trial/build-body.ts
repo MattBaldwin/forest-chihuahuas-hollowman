@@ -6,8 +6,8 @@
  * from the game's own player body (`player-female.glb`, CC0, see ASSETS.md), so every clip the game
  * plays works on it unchanged.
  */
-import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { writeBody } from './pack';
 import {
   box,
   clamp,
@@ -117,8 +117,8 @@ const TORSO = [
   [0.98, 0.142, 0.103, 0.052],
   [1.08, 0.13, 0.097, 0.047],
   [1.18, 0.145, 0.105, 0.045],
-  [1.28, 0.167, 0.115, 0.045],
-  [1.37, 0.18, 0.106, 0.048],
+  [1.28, 0.176, 0.119, 0.045],
+  [1.37, 0.19, 0.11, 0.048],
   [1.43, 0.134, 0.08, 0.046],
   [1.49, 0.062, 0.058, 0.046],
 ] as const;
@@ -265,6 +265,18 @@ parts.push({
       c = lerp(c, LIP, 0.5 * Math.max(m.upper, m.lower));
       c = lerp(c, LASH, 0.85 * m.line);
     }
+    // A few days' beard: jaw, chin and lip, up to the ears, fading into the cheek and the neck.
+    const cheekLine = 1.617 + 0.42 * Math.max(0, ax - 0.03);
+    const beard =
+      smooth(cheekLine + 0.012, cheekLine - 0.012, y) *
+      smooth(1.5, 1.545, y) *
+      smooth(-0.005, 0.03, z) *
+      (1 - 0.75 * gauss(Math.hypot(x, (y - 1.59) * 1.5), 0.021));
+    c = lerp(
+      c,
+      hex('#4a2d1f'),
+      0.62 * beard * (0.85 + 0.15 * Math.sin(x * 900) * Math.sin(y * 800)),
+    );
     // A dark line along the upper lid: it is what makes the eyes read at arm's length.
     if (z > eye[2] && Math.hypot(ax - eye[0], y - eye[1]) < 0.036 && lids(x, y, z) < 0.004)
       c = lerp(c, LASH, 0.95 * gauss(lidLine(ax, y) - 0.0014, 0.003));
@@ -327,51 +339,51 @@ const lock = (
   };
 };
 const locks: Lock[] = [];
-for (let i = 0; i < 17; i++) {
-  const phi = (i / 17) * 6.283 + 0.1 + (h1(i) - 0.5) * 0.12;
+for (let i = 0; i < 25; i++) {
+  const phi = (i / 25) * 6.283 + 0.1 + (h1(i) - 0.5) * 0.12;
   const front = Math.max(0, Math.cos(phi));
   const back = Math.max(0, -Math.cos(phi));
   if (front < 0.5)
     locks.push(
       lock(
         phi,
-        1.95 + 0.48 * back + 0.16 * h1(i + 40),
-        0.024,
-        0.07,
-        0.12 + 0.12 * h1(i + 9),
+        1.78 + 0.36 * back + 0.12 * h1(i + 40),
+        0.0165,
+        0.03,
+        0.02 + 0.05 * h1(i + 9),
         0.7,
         0.3 * (h1(i + 3) - 0.3),
         0.15 + 0.4 * h1(i + 70),
       ),
     );
 }
-for (let i = 0; i < 15; i++) {
-  const phi = (i / 15) * 6.283 + 0.3 + (h1(i + 90) - 0.5) * 0.16;
+for (let i = 0; i < 23; i++) {
+  const phi = (i / 23) * 6.283 + 0.3 + (h1(i + 90) - 0.5) * 0.16;
   const back = Math.max(0, -Math.cos(phi));
   const front = Math.max(0, Math.cos(phi));
   if (front < 0.8)
     locks.push(
       lock(
         phi,
-        1.42 + 0.5 * back + 0.3 * h1(i + 17),
-        0.0265,
-        0.15,
-        0.09 + 0.14 * h1(i + 5),
+        1.3 + 0.36 * back + 0.3 * h1(i + 17),
+        0.0175,
+        0.09,
+        0.03 + 0.07 * h1(i + 5),
         0.12,
         0.45 + 0.3 * h1(i + 8),
         0.3 + 0.6 * h1(i + 21),
       ),
     );
 }
-for (let i = 0; i < 9; i++) {
-  const phi = (i / 9) * 6.283 + 0.9;
+for (let i = 0; i < 15; i++) {
+  const phi = (i / 15) * 6.283 + 0.9;
   locks.push(
     lock(
       phi,
       0.95 + 0.35 * h1(i + 61),
-      0.022,
-      0.24,
-      0.05 + 0.1 * h1(i + 33),
+      0.016,
+      0.15,
+      0.03 + 0.06 * h1(i + 33),
       0.05,
       0.7,
       0.55 + 0.45 * h1(i + 13),
@@ -493,7 +505,7 @@ const J: Record<string, P[]> = {
   ],
 };
 const digits = Object.entries(J).map(([name, p]) => {
-  const r = name === 'Thumb' ? 0.0128 : name === 'Pinky' ? 0.0092 : 0.0108;
+  const r = name === 'Thumb' ? 0.0158 : name === 'Pinky' ? 0.0122 : 0.0138;
   return union(
     0.004,
     limb(p[0]!, p[1]!, r * 1.06, r),
@@ -503,13 +515,13 @@ const digits = Object.entries(J).map(([name, p]) => {
 });
 const palm = union(
   0.022,
-  box([0.777, 1.427, 0.078], [0.05, 0.0165, 0.041], 0.0155),
-  ellipsoid([0.757, 1.417, 0.103], [0.03, 0.017, 0.02]),
+  box([0.777, 1.427, 0.078], [0.052, 0.021, 0.047], 0.0185),
+  ellipsoid([0.757, 1.416, 0.105], [0.034, 0.021, 0.024]),
 );
 const fore = union(
   0.03,
-  limb([0.47, 1.427, 0.057], [0.6, 1.428, 0.066], 0.041, 0.036),
-  limb([0.6, 1.428, 0.066], [0.73, 1.428, 0.084], 0.036, 0.0255),
+  limb([0.47, 1.427, 0.057], [0.6, 1.428, 0.066], 0.047, 0.043),
+  limb([0.6, 1.428, 0.066], [0.73, 1.428, 0.084], 0.043, 0.032),
 );
 const hand = mirror((x, y, z) => {
   let d = smin(palm(x, y, z), fore(x, y, z), 0.03);
@@ -1083,48 +1095,4 @@ for (const side of [-1, 1]) {
   add(s, { kind: 0, color: () => colors[k++]!, bones: { Head: 1 } }, false);
 }
 
-const count = out.position.length / 3;
-// The same vertices in far fewer triangles, for shadow maps, where only the outline shows.
-const [coarse] = MeshoptSimplifier.simplify(
-  Uint32Array.from(out.index),
-  Float32Array.from(out.position),
-  3,
-  15000,
-  0.02,
-  [],
-) as [Uint32Array];
-const full = out.index.length;
-for (const i of coarse) out.index.push(i);
-const header = { vertices: count, indices: out.index.length, full, joints: names };
-const head8 = new TextEncoder().encode(
-  JSON.stringify(header).padEnd(Math.ceil(JSON.stringify(header).length / 4) * 4, ' '),
-);
-// Interleaving buys nothing here; plain blocks, quantized: 16-bit positions over a 2.4 m cube.
-const buf = new ArrayBuffer(4 + head8.length + count * 24 + out.index.length * 2 + 8);
-const view = new DataView(buf);
-view.setUint32(0, head8.length, true);
-new Uint8Array(buf, 4).set(head8);
-let o = 4 + head8.length;
-const i16 = (v: number) => {
-  view.setInt16(o, Math.round(clamp(v, -1, 1) * 32767), true);
-  o += 2;
-};
-for (const v of out.position) i16(v / 2);
-for (const v of out.normal) i16(v);
-if (count % 2) o += 0;
-for (let i = 0; i < count; i++)
-  for (let k = 0; k < 3; k++)
-    view.setUint8(o++, Math.round(Math.sqrt(clamp(out.color[i * 3 + k]! / 2.2)) * 255));
-for (const v of out.kind) view.setUint8(o++, v);
-for (const v of out.joints) view.setUint8(o++, v);
-for (const v of out.weights) view.setUint8(o++, Math.round(v * 255));
-if (count > 65535) throw new Error('too many vertices for 16-bit indices');
-for (const v of out.index) {
-  view.setUint16(o, v, true);
-  o += 2;
-}
-const file = new URL('../../src/scenes/look-trial/body.bin', import.meta.url);
-writeFileSync(file, new Uint8Array(buf, 0, o));
-console.log(
-  `${count} vertices, ${full / 3} triangles (${coarse.length / 3} in shadows), ${(o / 1024).toFixed(0)} KB`,
-);
+writeBody(out, names, 'body', 15000);

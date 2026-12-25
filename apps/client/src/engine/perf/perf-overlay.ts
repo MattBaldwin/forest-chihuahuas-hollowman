@@ -97,6 +97,8 @@ export class PerfOverlay {
   };
   private readonly gpu = new Smoothed();
   private visible = false;
+  /** On a touch screen it starts as one short line, clear of the game's own controls (#315). */
+  private small: boolean;
   private sinceDraw = 0;
 
   private readonly monitor: PerfMonitor;
@@ -106,7 +108,10 @@ export class PerfOverlay {
     this.el = parent.ownerDocument.createElement('div');
     this.el.setAttribute('data-testid', 'stats-overlay');
     this.el.style.cssText =
-      'position:fixed;top:8px;left:8px;z-index:1000;padding:4px 8px;font:12px/1.45 ui-monospace,monospace;color:#cfe3c4;background:rgba(0,0,0,.66);border-radius:4px;pointer-events:none;white-space:pre;max-width:calc(100vw - 16px);overflow:hidden';
+      'position:fixed;top:8px;left:8px;z-index:1000;padding:4px 8px;font:12px/1.45 ui-monospace,monospace;color:#cfe3c4;background:rgba(0,0,0,.66);border-radius:4px;pointer-events:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none;white-space:pre;max-width:calc(100vw - 16px);overflow:hidden';
+    this.small =
+      parent.ownerDocument.defaultView?.matchMedia?.('(pointer: coarse)').matches ?? false;
+    this.el.addEventListener('pointerdown', this.onTap);
     parent.append(this.el);
     this.toggle(visible);
     parent.ownerDocument.addEventListener('keydown', this.onKey);
@@ -117,6 +122,13 @@ export class PerfOverlay {
       e.preventDefault();
       this.toggle();
     }
+  };
+
+  /** A tap opens or closes the full readout, and never reaches the game behind it. */
+  private readonly onTap = (e: Event): void => {
+    e.stopPropagation();
+    this.small = !this.small;
+    this.sinceDraw = Infinity;
   };
 
   toggle(force?: boolean): void {
@@ -149,7 +161,9 @@ export class PerfOverlay {
     this.sinceDraw += sample.frameMs;
     if (this.sinceDraw < 250) return;
     this.sinceDraw = 0;
-    this.el.innerHTML = overlayLines(sample, level, smooth, label).join('\n');
+    this.el.innerHTML = this.small
+      ? `${judged(`${fps.toFixed(0)} fps`, smooth.frameMs, FRAME_BUDGETS[level].frameMs)} ${level}`
+      : overlayLines(sample, level, smooth, label).join('\n');
   }
 
   dispose(): void {

@@ -31,13 +31,17 @@ const TRAIL: readonly (readonly [number, number])[] = [
 export const TOWER: Spot = { x: -0.6, z: -78 };
 /** The hollowed campsite's clearing beside the trail. */
 export const CAMPSITE = { x: 7.6, z: -18.5, r: 4.4 } as const;
+/** The row of chairs beside the trail. */
+export const CHAIRS = { x: 4.7, z: -14.4, r: 1.9 } as const;
 export const CAMP = { x: 0.8, z: 0.5, r: 7.5 } as const;
 /** Places daylight doesn't reach: x, z, radius, how dark (0..1). */
 export const DARK_PLACES: readonly (readonly [number, number, number, number])[] = [
   [-12.5, -25, 10, 1],
   [13.5, -30, 9.5, 1],
-  [-19, 4, 9, 0.8],
-  [20, -4, 9, 0.8],
+  [-19, 0, 11, 1],
+  [20, -7, 10, 1],
+  [-14, 20, 10, 0.9],
+  [17, 18, 10, 0.9],
 ];
 
 function catmull(points: readonly (readonly [number, number])[], step: number): Spot[] {
@@ -63,6 +67,40 @@ function catmull(points: readonly (readonly [number, number])[], step: number): 
 }
 
 export const TRAIL_LINE: readonly Spot[] = catmull(TRAIL, 0.7);
+
+/** Where something heavy was dragged, from the camp to the campsite with the chairs. */
+const DRAG_LINE = catmull(
+  [
+    [3.9, 9],
+    [3.3, 5.4],
+    [1.5, 2.3],
+    [1.25, -1.2],
+    [1.75, -4.6],
+    [0.35, -8.2],
+    [0.75, -11.6],
+    [2.6, -13.6],
+    [5.4, -15.6],
+  ],
+  0.3,
+);
+
+/** Which side of the drag marks' middle a point is on, and how far: metres, at most 1.5. */
+export function dragOffset(x: number, z: number): number {
+  let best = 1.5;
+  let side = 1;
+  for (let i = 0; i < DRAG_LINE.length - 1; i++) {
+    const a = DRAG_LINE[i]!;
+    const b = DRAG_LINE[i + 1]!;
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const [px, pz] = [x - a.x, z - a.z];
+    const t = Math.min(1, Math.max(0, (px * dx + pz * dz) / (dx * dx + dz * dz)));
+    const d = Math.hypot(px - dx * t, pz - dz * t);
+    if (d >= best) continue;
+    best = d;
+    side = px * dz - pz * dx < 0 ? -1 : 1;
+  }
+  return best * side;
+}
 
 /** Distance to the trail's centre line. */
 export function trailDistance(x: number, z: number): number {
@@ -100,7 +138,8 @@ export function worn(x: number, z: number, d = trailDistance(x, z)): number {
   const trail = 1 - smooth(0.75, 1.55, d + wobble);
   const fire = 1 - smooth(2.2, 4.4, Math.hypot(x * 0.9, z) + wobble * 2.2);
   const site = 0.75 * (1 - smooth(1.6, 3.6, Math.hypot(x - 6.6, z + 17.4) + wobble * 2));
-  return Math.max(trail, fire, site);
+  const chairs = 0.7 * (1 - smooth(1, 2.3, Math.hypot(x - CHAIRS.x, z - CHAIRS.z) + wobble * 1.5));
+  return Math.max(trail, fire, site, chairs);
 }
 
 export function darkness(x: number, z: number): number {
