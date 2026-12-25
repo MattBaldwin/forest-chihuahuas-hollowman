@@ -185,32 +185,19 @@ function build(): Record<CarvedName, Carving> {
     cuts: [...xfAll(BOOT_CUTS, jumpOpts), slit(3.6, 20.9, 9.6, 20.6, 0.7)],
   };
 
-  // Crouch: a boot pressed low under a bough.
-  const crouchOpts = { sx: 1.08, sy: 0.74, cx: 0, cy: 0, tx: 4.4, ty: 13 };
+  // Crouch: a boot pressed low under a low arch of bough, leaf clumps hanging from it.
+  const crouchOpts = { sx: 1.04, sy: 0.7, cx: 0, cy: 0, tx: 4.8, ty: 13.8 };
+  // prettier-ignore
   const crouch: Carving = {
     body: [
-      taper(
-        [
-          [0.8, 4.4],
-          [8, 5],
-          [15, 5.2],
-          [23.2, 6.6],
-        ],
-        3.8,
-        2.4,
-      ),
-      taper(
-        [
-          [8.6, 4.4],
-          [10.8, 0.9],
-        ],
-        1.9,
-        1.1,
-      ),
-      slit(16.2, 6.4, 18.6, 11.2, 2.8),
+      taper([[2, 9.6], [4.8, 5.8], [8.4, 3.6], [12, 3], [15.6, 3.6], [19.2, 5.8], [22, 9.6]], 2.2, 2.2),
+      slit(4.2, 5.8, 3.4, 11.4, 2.6),
+      slit(8.6, 3.8, 8.2, 9.8, 2.8),
+      slit(15.4, 3.8, 15.8, 9.8, 2.8),
+      slit(19.8, 5.8, 20.6, 11.4, 2.6),
       xf(BOOT, crouchOpts),
     ],
-    cuts: [slit(2.6, 3.9, 12, 4.4, 0.8), ...xfAll(BOOT_CUTS, crouchOpts)],
+    cuts: [slit(5.2, 5.4, 10.4, 2.9, 0.7), ...xfAll(BOOT_CUTS, crouchOpts)],
   };
 
   // Dodge: a boot swept aside, its trail behind it.
@@ -235,26 +222,22 @@ function build(): Record<CarvedName, Carving> {
     cuts: xfAll(BOOT_CUTS, dodgeOpts),
   };
 
-  // Light: a flashlight and its beam.
+  // Light: a flashlight throwing three rays, thinner than its body.
   const lightOpts = { r: -24, s: 0.86, tx: -0.9, ty: 2.6 };
+  // prettier-ignore
   const flashlight: Carving = {
     body: xfAll(
       [
         [...ell(2.4, 12, 1.6, 2.2, 90, 270, 4), [9.4, 9.8], [9.4, 14.2]],
         P(9.2, 9.8, 12.6, 8, 12.6, 16, 9.2, 14.2),
         P(12.4, 7.4, 14.2, 7.4, 14.2, 16.6, 12.4, 16.6),
-        P(15.6, 8.8, 24.4, 4.4, 24.4, 19.6, 15.6, 15.2),
+        taper([[15.8, 10], [24.2, 5.4]], 2.4, 1.4),
+        taper([[16.2, 12], [25, 12]], 2.4, 1.4),
+        taper([[15.8, 14], [24.2, 18.6]], 2.4, 1.4),
       ],
       lightOpts,
     ),
-    cuts: xfAll(
-      [
-        slit(3, 10.9, 8.6, 10.9, 0.8),
-        slit(17.2, 10.4, 23.6, 7.6, 1),
-        slit(17.2, 13.6, 23.6, 16.4, 1),
-      ],
-      lightOpts,
-    ),
+    cuts: xfAll([slit(3, 10.9, 8.6, 10.9, 0.8), slit(10, 10.4, 12, 9.4, 0.6)], lightOpts),
   };
 
   // Gather: a hand closed round a twig in leaf.
@@ -320,22 +303,29 @@ function build(): Record<CarvedName, Carving> {
     cuts: xfAll([slit(9, 15.4, 15, 14.4, 0.9)], { r: 24, tx: 1.8, ty: 0.4 }),
   };
 
-  // Pick up: an open hand coming down over a bundle.
-  const pickOpts = { r: 180, s: 0.74, cx: 12, cy: 12, tx: 0.4, ty: -3.6 };
+  // Pick up: a cupped hand, side on, closing over a pouch tied at the neck.
+  // prettier-ignore
   const pickUp: Carving = {
     body: [
-      ...xfAll(hand(), pickOpts),
-      // A pouch tied at the neck.
-      [
-        ...ell(12, 19.2, 5.6, 3.6, -30, 210, 10),
-        [10.6, 16.6],
-        [9.4, 15.4],
-        [12, 15.9],
-        [14.6, 15.4],
-        [13.4, 16.6],
-      ],
+      // The back of the hand from the wrist, curling down into the fingers.
+      taper([[22.6, 4], [18, 4.4], [13, 5.4], [9.2, 7.4], [6.8, 10.2], [6.2, 13.6]], 5.2, 2.6),
+      // The thumb, under the palm.
+      taper([[16.6, 5.6], [16.8, 8.6], [15.4, 11.6]], 2.8, 2),
+      // The pouch, its neck and the tie's two ends.
+      ell(11.2, 18.8, 5.8, 4, 0, 360, 14),
+      P(9.8, 14.2, 12.6, 14.2, 13.2, 15.8, 9.2, 15.8),
+      slit(11.2, 14.4, 8.4, 12.4, 1.8),
+      slit(11.2, 14.4, 14, 12.4, 1.8),
     ],
-    cuts: [slit(7.8, 19, 11, 17.6, 0.9), slit(10.4, 16.9, 13.6, 16.9, 0.6)],
+    cuts: [
+      // The knuckles: where the fingers part as they curl.
+      slit(7.6, 7.2, 9.8, 9.2, 0.7),
+      slit(5.4, 10.6, 7.8, 11.4, 0.7),
+      // The lit edge of the hand, the tie, and the pouch.
+      slit(12.4, 4.9, 18, 3.6, 0.8),
+      slit(9.8, 15, 12.6, 15, 0.6),
+      slit(6.8, 18.4, 9.4, 16.2, 0.9),
+    ],
   };
 
   // Attack: a club studded with nails.
@@ -368,12 +358,23 @@ function build(): Record<CarvedName, Carving> {
     cuts: xfAll([slit(11.6, 11, 21.8, 9.6, 0.9), slit(3.6, 12, 8, 12, 0.7)], attackOpts),
   };
 
-  const BLOCK_AT = { r: -14, s: 0.96, tx: 1.6, ty: 0.2 };
-  // Block: a shield hewn from planks, raised at a slant.
+  const BLOCK_AT = { r: -7, s: 0.96, tx: 0.8, ty: 0.2 };
+  // Block: a shield hewn from planks, raised a little, an iron boss in its middle.
   // prettier-ignore
   const block: Carving = {
-    body: [xf(P(4.4, 2.6, 8.4, 1.6, 12, 1.2, 15.6, 1.6, 19.6, 2.6, 19.4, 8.6, 18.2, 13.4, 15.6, 17.8, 12, 23.2, 8.4, 17.8, 5.8, 13.4, 4.6, 8.6), BLOCK_AT)],
-    cuts: xfAll([slit(9.6, 2.8, 9.7, 17.6, 0.8), slit(14.4, 2.8, 14.3, 17.6, 0.8), slit(6.2, 4.4, 6.6, 11.6, 0.9)], BLOCK_AT),
+    body: [
+      xf(P(4.4, 2.6, 8.4, 1.6, 12, 1.2, 15.6, 1.6, 19.6, 2.6, 19.4, 8.6, 18.2, 13.4, 15.6, 17.8, 12, 23.2, 8.4, 17.8, 5.8, 13.4, 4.6, 8.6), BLOCK_AT),
+      xf(ell(12, 9.6, 1.6, 1.6, 0, 360, 8), BLOCK_AT),
+    ],
+    cuts: xfAll(
+      [
+        ell(12, 9.6, 2.9, 2.9, 0, 360, 12),
+        slit(8.2, 3.2, 8.3, 15.4, 0.8),
+        slit(15.8, 3.2, 15.7, 15.4, 0.8),
+        slit(6.2, 4.4, 6.5, 10.6, 0.9),
+      ],
+      BLOCK_AT,
+    ),
   };
 
   // Search: a heavy lens with a glint.
@@ -414,20 +415,25 @@ function build(): Record<CarvedName, Carving> {
     cuts: [[...ell(12, 11.6, 1.9, 1.9, 150, 390, 8), [12, 16]], slit(2.8, 8.4, 2.9, 19.6, 0.8)],
   };
 
-  // Pack: a backpack, its flap and a pocket, straps out at its sides.
+  // Pack: a backpack, two straps, one flap with a buckle, a small carry loop.
   // prettier-ignore
   const pack: Carving = {
     body: [
-      P(7, 8, 8.2, 5.6, 9.8, 4.6, 14.2, 4.6, 15.8, 5.6, 17, 8, 17.4, 20.8, 16.2, 22.4, 7.8, 22.4, 6.6, 20.8),
-      taper(ell(12, 4.8, 2.6, 2.9, 190, 350, 6), 1.8, 1.8),
-      P(2.2, 12.6, 7.2, 11.8, 7.2, 19.8, 2.2, 19),
-      P(21.8, 12.6, 16.8, 11.8, 16.8, 19.8, 21.8, 19),
+      P(6.6, 8.4, 7.8, 5.6, 9.8, 4.4, 14.2, 4.4, 16.2, 5.6, 17.4, 8.4, 17.8, 20.6, 16.6, 22.4, 7.4, 22.4, 6.2, 20.6),
+      taper(ell(12, 4.6, 2, 2.2, 200, 340, 5), 1.6, 1.6),
+      // The buckle's tongue, inside its cut frame.
+      P(11.3, 13.4, 12.7, 13.4, 12.7, 14.8, 11.3, 14.8),
     ],
     cuts: [
-      P(8.4, 10, 12, 11.1, 15.6, 10, 15.4, 10.8, 12, 12.3, 8.6, 10.8),
-      slit(9.4, 16.2, 14.6, 16.2, 0.9),
-      slit(8.2, 13, 8.4, 19.6, 0.8),
-      slit(3.3, 13.4, 3.4, 18.4, 0.6),
+      // The flap's edge.
+      P(7.4, 10.2, 12, 11.6, 16.6, 10.2, 16.4, 11.8, 12, 13.2, 7.6, 11.8),
+      // The buckle's frame.
+      P(10.6, 12.8, 13.4, 12.8, 13.4, 15.4, 10.6, 15.4),
+      // The two straps.
+      slit(9, 13.6, 9.1, 21.4, 1.4),
+      slit(15, 13.6, 14.9, 21.4, 1.4),
+      // The lit edge.
+      slit(7.4, 7.6, 9.4, 5.9, 0.7),
     ],
   };
 
