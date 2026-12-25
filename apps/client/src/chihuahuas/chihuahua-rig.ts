@@ -22,8 +22,9 @@ import {
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { AssetManager } from '../assets/asset-manager';
 import type { GLTF } from '../assets/three-loaders';
+import type {
+  DetailMaterial} from '../characters/surfaces';
 import {
-  DetailMaterial,
   applySurfaces,
   prepareDetailMap,
   type SurfaceSpec,
