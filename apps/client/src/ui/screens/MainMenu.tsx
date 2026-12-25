@@ -6,12 +6,14 @@ import {
 } from '@fch/protocol';
 import { useState, type FormEvent } from 'react';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
+import { TEST_KIT } from '../../net/starter-kit';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { presetOptions, profileParams } from './profile';
 import { SettingsPanel } from './settings/SettingsPanel';
+import { TestStartsMenu } from './TestStarts';
 
-type Panel = 'NONE' | 'JOIN' | 'SETTINGS';
+type Panel = 'NONE' | 'JOIN' | 'SETTINGS' | 'TEST_STARTS';
 
 export function MainMenu() {
   const goTo = useApp((s) => s.goTo);
@@ -105,12 +107,27 @@ export function MainMenu() {
             {lookName && <span className={styles.subtle}> · {lookName}</span>}
           </button>
           <button
-            className="btn"
+            // Beside Test starts where they share a row (short landscape), so the menu still fits.
+            className={TEST_KIT ? `btn ${styles.pair}` : 'btn'}
             data-testid="menu-single-player"
             onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER', ...profileParams(settings) })}
           >
             Single Player
           </button>
+          {
+            // Test-kit builds only (#306). Spelled out here, not read from `TEST_KIT`: Vite turns
+            // it into a literal `false` in a production build, so the minifier drops this branch
+            // and the panel with it (`scripts/check-bundle.mjs` checks).
+            (import.meta.env.DEV ||
+              import.meta.env.VITE_TEST_KIT === 'on' ||
+              import.meta.env.VITE_DEBUG_HANDLES === 'true') && (
+              <TestStartsMenu
+                className={styles.pair}
+                open={panel === 'TEST_STARTS'}
+                onToggle={() => setPanel(panel === 'TEST_STARTS' ? 'NONE' : 'TEST_STARTS')}
+              />
+            )
+          }
           <button
             className={`btn ${styles.pair}`}
             data-testid="menu-host"

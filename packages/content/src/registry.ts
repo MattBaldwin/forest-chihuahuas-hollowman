@@ -15,9 +15,11 @@ export interface RuleViolation {
 export interface ContentTypeOptions<Def> {
   /**
    * A rule over every definition of the type together, for invariants no single definition
-   * can check (e.g. "exactly one gore policy per age band"). Runs in `validate()`.
+   * can check (e.g. "exactly one gore policy per age band"). Runs in `validate()`. `content` is
+   * the whole registry, for rules that read other types (a start scenario's items must fit their
+   * equipment slots); it is read only, and references are already checked when the rule runs.
    */
-  check?(defs: readonly Def[]): readonly RuleViolation[];
+  check?(defs: readonly Def[], content: ContentRegistry): readonly RuleViolation[];
 }
 
 export interface ContentType<N extends string = string, S extends z.ZodObject = z.ZodObject> {
@@ -27,7 +29,7 @@ export interface ContentType<N extends string = string, S extends z.ZodObject = 
   /** Identity helper that type-checks a definition at authoring time. */
   define(def: ContentInput<ContentType<N, S>>): ContentInput<ContentType<N, S>>;
   /** The type's collection rule, if any (see `ContentTypeOptions.check`). */
-  readonly check?: (defs: readonly unknown[]) => readonly RuleViolation[];
+  readonly check?: (defs: readonly unknown[], content: ContentRegistry) => readonly RuleViolation[];
 }
 
 /** The authored (input) shape of a content type. */
@@ -190,7 +192,7 @@ export class ContentRegistry {
     });
     for (const type of this.types.values()) {
       if (!type.check) continue;
-      for (const v of type.check(this.all(type.name))) {
+      for (const v of type.check(this.all(type.name), this)) {
         issues.push({
           kind: 'RULE',
           ...(v.id ? { id: v.id } : {}),

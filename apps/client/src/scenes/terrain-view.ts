@@ -1,3 +1,4 @@
+import { GROUND_ORDER } from '../engine/contact-shadows';
 import type { ZoneDef } from '@fch/content';
 import { sampleTerrainMesh, TerrainQueries, type WorldData } from '@fch/worldgen';
 import {
@@ -108,6 +109,7 @@ export function createTerrainView(
     geo.boundingBox = new Box3(new Vector3(b[0], b[1], b[2]), new Vector3(b[3], b[4], b[5]));
     const ground = new Mesh(geo, groundMat);
     ground.name = 'terrain-chunk';
+    ground.renderOrder = GROUND_ORDER;
     root.add(ground);
     collidables.push(ground);
     disposables.push(geo);
