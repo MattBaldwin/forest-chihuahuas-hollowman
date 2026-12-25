@@ -109,7 +109,7 @@ async function roughness(frame: BodyFrame, fps: number, input: Partial<Locomotio
         if (frames > 4) {
           const jump = now.distanceTo(speed[i]!) / fps;
           top.speed = Math.max(top.speed, now.length());
-          const where = `${j.name} at ${t.toFixed(3)}`;
+          const where = `${j.name} at ${t.toFixed(3)} ${view.swing?.motion} ${view.swing?.phase.toFixed(2)}`;
           // From where the drawn-back weapon is let go to the end of the active frames.
           const m = driveAt(CHAIN, t);
           const into = m ? m.elapsed - m.windup : Infinity;

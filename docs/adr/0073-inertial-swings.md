@@ -219,6 +219,13 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - **The fighting view comes in when an enemy is within 6 m** (`camera/fight-view.ts`; it leaves at 7.5), over half
   a second instead of a quarter, and never sets off in the first 0.3 s of a swing. Coming in during the first
   wind-up, it hid the wind-up. A creature that is no enemy brings it in only once blows are traded.
+- **The second and third blows are joined by one round loop** (`ArcKey`, `captured-swing.ts`). The recording leaps
+  there; cut, the stick whipped behind the back in three frames and stood still for five, pointing at the camera.
+  The body still plays the recording; the weapon is led out to the right and up over the shoulder, across the view
+  from behind so its whole length shows. The way starts and ends exactly where the recording has the weapon.
+- **The finisher steps into its blow:** the front foot is down just before contact, the chest drops through after it
+  and the back foot stumbles up beside the front one. The second blow drives its target back 0.35 m (was 0.12), so
+  there is a gap to step across.
 
 ## Consequences
 

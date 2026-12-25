@@ -85,10 +85,23 @@ export interface CapturedSpec {
   steps: { readonly l: readonly Step[]; readonly r: readonly Step[] };
   /** Up close: how much of its reach the arm keeps at contact. Only the elbow bends for it. */
   bend: number;
+  /** Where the weapon is led on its way, instead of where the recording has it. */
+  arc?: readonly ArcKey[];
   /** It has left the pose it sets off from after no less than the wind-up from here (phase). */
   leaves: number;
   /** How much straighter the back is up close (degrees). */
   upright: number;
+}
+
+/**
+ * A place on the weapon's way: the fist from the shoulder (m: right, up, ahead) and where the weapon
+ * points (right, up, ahead; any length). Without them: where the recording has it, which the way's
+ * two ends are.
+ */
+interface ArcKey {
+  t: number;
+  fist?: Offset;
+  points?: Offset;
 }
 
 type Step = readonly [up: number, down: number];
@@ -109,6 +122,33 @@ const back = (l: number, r: number): GroundKey[] => [
   { t: 2.9, l, r, away: 1, hip: 0, deep: 1 },
   { t: 3.5, ...HOME, away: 0 },
   { t: 3.95, straight: 0, deep: 0, hip: 0 },
+];
+
+/** A way to point: `round` degrees from ahead to the right, `up` degrees above level. */
+const aim = (round: number, up: number): Offset => {
+  const [a, b] = [(round * Math.PI) / 180, (up * Math.PI) / 180];
+  return [Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)];
+};
+/**
+ * From the backhand's contact into the blow from above: one round loop past the target, out to the
+ * right and up over the shoulder, in even steps, always across the view from behind so the whole
+ * stick shows. It goes on rising there until the blow. By the overhead's phases, and by the
+ * backhand's (`after`), whose follow-through is the start of it.
+ */
+const LOOP: readonly (ArcKey & { after?: number })[] = [
+  { t: 0, after: 1 },
+  { t: 0.1, after: 1.12, fist: [0.12, 0.2, 0.54], points: aim(-14, 7) },
+  { t: 0.23, after: 1.55, fist: [0.24, 0.14, 0.49], points: aim(6, 11) },
+  { t: 0.29, after: 1.88, fist: [0.39, 0.1, 0.37], points: aim(38, 15) },
+  { t: 0.34, after: 2.15, fist: [0.5, 0.15, 0.2], points: aim(66, 27) },
+  { t: 0.38, after: 2.4, fist: [0.5, 0.27, 0.04], points: aim(87, 41) },
+  { t: 0.43, fist: [0.43, 0.38, -0.05], points: aim(100, 53) },
+  { t: 0.53, fist: [0.38, 0.45, -0.05], points: aim(110, 61) },
+  { t: 0.64, fist: [0.33, 0.5, 0], points: aim(120, 65) },
+  // Over the top, and down on them.
+  { t: 0.8, fist: [0.2, 0.54, 0.18], points: aim(85, 72) },
+  { t: 0.92, fist: [-0.14, 0.34, 0.5], points: aim(25, 40) },
+  { t: 1 },
 ];
 
 export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
@@ -175,6 +215,10 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       [4, 'Sword_Regular_B_Rec', 30],
     ],
     contact: [COMBO, 21.25],
+    arc: [
+      ...LOOP.flatMap((k) => (k.after === undefined ? [] : [{ ...k, t: k.after }])),
+      { t: 2.9 },
+    ],
     fist: [
       [0, 0, 0],
       [0, 0.02, 0],
@@ -224,6 +268,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       [4, COMBO, 80],
     ],
     contact: [COMBO, 47.2],
+    arc: LOOP,
     carry: {
       times: [
         [0, COMBO, 21.25],
@@ -235,23 +280,23 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       into: [0.02, 0.75],
     },
     fist: [
-      [0.18, 0.45, 0],
-      [0.18, 0.45, 0],
+      [0.18, 0.1, 0],
+      [0.18, 0.2, 0],
     ],
     bend: 0.65,
     leaves: 0.2,
     upright: 10,
     at: [0.7, 1.95],
     steps: {
+      // The front foot reaches out and is down just before the blow, which falls over it; the back
+      // one is dragged along after it, and both catch the balance.
       l: [
-        [0.35, 0.98],
-        [2.32, 2.7],
+        [1.5, 2.2],
+        [3.05, 3.5],
       ],
       r: [
-        // Planted through the blow, then drawn back under the body at once: from above, a foot left
-        // that far ahead reads as a raised knee.
-        [1.95, 2.3],
-        [2.62, 3],
+        [0.36, 0.86],
+        [2.55, 2.95],
       ],
     },
     ground: [
@@ -260,33 +305,28 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
         l: -0.18,
         r: 0.32,
         stance: 0.6,
-        deep: 1,
+        deep: 0.55,
         lGo: 0,
         rGo: 0,
         hipGo: 0,
         away: 1,
         hip: 0,
       },
-      { t: 0, straight: 8, coil: 0 },
+      { t: 0, straight: 8, coil: 0, narrow: 0.5 },
+      // The weight goes back over the back foot as the arm goes up, then through onto the front one.
       // The shoulders and hips go on winding up while the arm waits at the top.
-      { t: 0.5, coil: 15 },
-      { t: 1, coil: 0 },
-      { t: 0.35, l: -0.18, lGo: 0 },
-      { t: 0.94, l: 0.15, lGo: 1 },
-      { t: 1, hipGo: 1, hip: -0.3, straight: 5, deep: 0.55 },
-      // The back and knees give with the blow and are up again a tenth of a second after it: from
-      // behind, a body still down there reads as stuck.
-      { t: 1.6, straight: 14, deep: 0.55 },
-      { t: 2.3, straight: 36, deep: 0.12 },
-      { t: 2.7, straight: 30 },
-      { t: 1.9, r: 0.32, hip: -0.2, narrow: 0, away: 1 },
-      { t: 2.3, r: -0.1 },
-      { t: 2.3, l: 0.15, hip: -0.2, away: 0.5, narrow: 1 },
-      { t: 2.6, r: -0.1 },
-      { t: 2.7, l: HOME.l, hip: -0.1, away: 0 },
-      { t: 2.95, deep: 0.1 },
-      { t: 3, r: HOME.r, hip: 0 },
-      { t: 3.95, straight: 0, deep: 0 },
+      { t: 0.5, coil: 18, hip: -0.16, straight: 24, deep: 0.45, r: 0.32, rGo: 0 },
+      { t: 0.82, r: 0.7, rGo: 1 },
+      { t: 1, coil: 0, hip: -0.06, hipGo: 1, straight: 24, deep: 0.45 },
+      // The chest drops through after it; the back foot stumbles up beside the front one and the
+      // body rises over the two. Left behind, it would read from above as a knee held up.
+      { t: 1.55, hip: 0.1, straight: 4, deep: 0.45, l: -0.18, lGo: 0, r: 0.7 },
+      { t: 2.2, l: 0.4, lGo: 1, straight: 22, deep: 0.05, hip: 0.03, away: 1 },
+      { t: 2.6, r: 0.7, hip: 0, l: 0.4, away: 1 },
+      { t: 2.95, r: 0.12, away: 0.55 },
+      { t: 3, straight: 26, deep: 0, hip: -0.02, l: 0.4 },
+      { t: 3.45, l: HOME.l, r: HOME.r, away: 0 },
+      { t: 3.95, straight: 0, deep: 0, hip: 0, narrow: 1 },
     ],
   },
 };
@@ -324,6 +364,64 @@ function groundCurves(keys: readonly GroundKey[]): (t: number) => Ground {
     ] as const;
   });
   return (t) => Object.fromEntries(curves.map(([c, f]) => [c, f(t)])) as Ground;
+}
+
+/** How the fist stands from the shoulder and where the weapon points (the model's axes). */
+interface Led {
+  fist: Vector3;
+  points: Vector3;
+}
+
+/** The weapon's way at a phase, or null where it has none. `recorded`: where the recording has it. */
+function arcCurve(keys: readonly ArcKey[], recorded: (phase: number) => Led) {
+  if (keys.length === 0) return () => null;
+  const times = keys.map((k) => k.t);
+  // The model's x runs to its left.
+  const own = ([x, y, z]: Offset) => new Vector3(-x, y, z);
+  const places = keys.map((k): Led =>
+    k.fist && k.points ? { fist: own(k.fist), points: own(k.points).normalize() } : recorded(k.t),
+  );
+  const along = (of: 'fist' | 'points') => {
+    const [x, y, z] = [0, 1, 2].map((i) =>
+      smoothPath(
+        times,
+        places.map((p) => p[of].getComponent(i)),
+      ),
+    );
+    return (t: number) => new Vector3(x!(t), y!(t), z!(t));
+  };
+  const [fist, points] = [along('fist'), along('points')];
+  const n = times.length;
+  return (t: number) => {
+    if (t <= times[0]! || t >= times[n - 1]!) return null;
+    // The elbow leaves the recording and comes back to it over the first and the last stretches.
+    const own =
+      MathUtils.smoothstep(t, times[0]!, times[2]!) *
+      (1 - MathUtils.smoothstep(t, times[n - 3]!, times[n - 1]!));
+    return { own, fist: fist(t), points: points(t).normalize() };
+  };
+}
+
+/** A round curve through keys (Catmull-Rom for uneven times): it does not stop at a turning point. */
+function smoothPath(times: readonly number[], values: readonly number[]) {
+  const n = times.length;
+  const slope = (i: number) => {
+    const [a, b] = [Math.max(0, i - 1), Math.min(n - 1, i + 1)];
+    return (values[b]! - values[a]!) / (times[b]! - times[a]!);
+  };
+  return (t: number): number => {
+    let i = 0;
+    while (i < n - 2 && t > times[i + 1]!) i++;
+    const h = times[i + 1]! - times[i]!;
+    const u = MathUtils.clamp((t - times[i]!) / h, 0, 1);
+    const [u2, u3] = [u * u, u * u * u];
+    return (
+      (2 * u3 - 3 * u2 + 1) * values[i]! +
+      (u3 - 2 * u2 + u) * h * slope(i) +
+      (3 * u2 - 2 * u3) * values[i + 1]! +
+      (u3 - u2) * h * slope(i + 1)
+    );
+  };
 }
 
 /** One moment of a recording. */
@@ -426,6 +524,8 @@ const LEGS = /^(Hips|UpperLeg|LowerLeg|Foot)/;
 const SPINE: Record<string, number> = { Abdomen: 0.5 };
 const SIDE = new Vector3(1, 0, 0);
 const UPRIGHT = new Vector3(0, 1, 0);
+/** The way the weapon arm's elbow hangs. */
+const ELBOW = new Vector3(-0.5, -0.8, -0.3);
 const AIMED = /^(UpperArm|LowerArm|Hand|UpperLeg|LowerLeg)/;
 
 /** A pose to set off from: each bone's own turn and place, and where the soles stand. */
@@ -681,6 +781,44 @@ class CapturedBuilder extends GaitBuilder {
     hand.updateMatrixWorld(true);
   }
 
+  /** Where the pose the model holds has the weapon. */
+  private led(): Led {
+    const [upper, , hand] = QUATERNIUS_GAIT_BONES.arms[1]!.map((n) =>
+      bone(this.model, n).getWorldPosition(new Vector3()),
+    ) as [Vector3, Vector3, Vector3];
+    const { dx, dy, dz } = this.weapon();
+    return { fist: hand.sub(upper).multiplyScalar(this.scale), points: new Vector3(dx, dy, dz) };
+  }
+
+  /** Lead the weapon to its place on the way (`ArcKey`): the arm bends for it, then the wrist turns. */
+  private leadWeapon(to: Led & { own: number }): void {
+    const [upper, lower, hand] = QUATERNIUS_GAIT_BONES.arms[1]!.map((n) => bone(this.model, n)) as [
+      Bone,
+      Bone,
+      Bone,
+    ];
+    const at = (b: Bone) => b.getWorldPosition(new Vector3());
+    const [shoulder, elbow, wrist] = [at(upper), at(lower), at(hand)];
+    const [l1, l2] = [shoulder.distanceTo(elbow), elbow.distanceTo(wrist)];
+    const reach = to.fist.clone().multiplyScalar(1 / this.scale);
+    reach.clampLength(0, (l1 + l2) * 0.98);
+    const pole = elbow
+      .clone()
+      .sub(shoulder)
+      .add(elbow.clone().sub(wrist))
+      .normalize()
+      .lerp(ELBOW, 0.6 * to.own);
+    const [elbowTo, wristTo] = [new Vector3(), new Vector3()];
+    solveTwoBone(shoulder, l1, l2, reach.add(shoulder), pole, elbowTo, wristTo);
+    aimBone(upper, shoulder, elbow, elbowTo);
+    aimBone(lower, at(lower), at(hand), wristTo);
+    hand.updateMatrixWorld(true);
+    // The wrist does the rest, the short way from how the forearm holds it.
+    const turn = new Quaternion().setFromUnitVectors(this.led().points, to.points);
+    setWorldQuaternion(hand, hand.getWorldQuaternion(new Quaternion()).premultiply(turn));
+    hand.updateMatrixWorld(true);
+  }
+
   private joint(name: string): { y: number; z: number } {
     const p = bone(this.model, name).getWorldPosition(new Vector3()).multiplyScalar(this.scale);
     return { y: p.y, z: p.z };
@@ -775,7 +913,7 @@ class CapturedBuilder extends GaitBuilder {
           : null;
       const quats = new Float32Array(frames * this.all.length * 4);
       const positions = new Float32Array(frames * movers.length * 3);
-      const pose = (phase: number, soles: (Vector3 | null)[] = []) => {
+      const recorded = (phase: number, soles: (Vector3 | null)[] = []) => {
         const clip = showing(phase);
         const when = clocks.get(clip)!(phaseSeconds(swing, phase));
         let m = moment(clip, when);
@@ -786,6 +924,15 @@ class CapturedBuilder extends GaitBuilder {
           m = between(old, m, w, carried!.ways);
         }
         this.poseMoment(m, at(phase), from, own, fist(phase), soles, bent(phase));
+      };
+      const arc = arcCurve(spec.arc ?? [], (phase) => {
+        recorded(phase);
+        return this.led();
+      });
+      const pose = (phase: number, soles: (Vector3 | null)[] = []) => {
+        recorded(phase, soles);
+        const led = arc(phase);
+        if (led) this.leadWeapon(led);
       };
       const landed = (phase: number, i: number) => {
         pose(phase);

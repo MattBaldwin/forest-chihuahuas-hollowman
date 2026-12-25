@@ -30,7 +30,7 @@ export default MovesetType.define({
       damageMultiplier: 1,
       staminaCost: 10,
       arcDegrees: 90,
-      knockback: 0.12,
+      knockback: 0.35,
       // Only when the target is at the edge of its reach: a blow lands with the stick, not the tip.
       stepIn: 0.4,
       stepAlone: 0.2,
