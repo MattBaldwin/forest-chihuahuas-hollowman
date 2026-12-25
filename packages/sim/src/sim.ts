@@ -924,6 +924,10 @@ export function createSim(options: SimOptions): Sim {
         action: fight.action,
         phase: combatPhase(fight),
       };
+      const radius = Hitbox.radius[eid] as number;
+      const height = Hitbox.height[eid] as number;
+      if (radius !== PLAYER_HITBOX.radius || height !== PLAYER_HITBOX.height)
+        state.combat.body = { radius, height };
     }
     if (hasComponent(world, eid, WorldItem)) {
       state.item = {

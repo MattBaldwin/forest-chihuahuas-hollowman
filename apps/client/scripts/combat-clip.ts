@@ -131,6 +131,7 @@ const query = new URLSearchParams({
   kit: '1',
   sparhp: env.HP ?? '60',
   ...(env.AHEAD ? { sparat: env.AHEAD } : {}),
+  ...(env.TALL ? { spartall: env.TALL } : {}),
   quality: env.QUALITY ?? 'medium',
   dynres: env.DYNRES ?? '0',
   phase: env.PHASE ?? 'day',

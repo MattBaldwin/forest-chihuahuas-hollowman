@@ -22,6 +22,7 @@ export interface SparSpawn {
   yaw: number;
   healthMax: number;
   stats?: { DAMAGE?: number; REACH?: number };
+  hitbox?: { radius: number; height: number };
 }
 
 /** The faction the sparring fighters are on (hostile to players). */
@@ -47,6 +48,7 @@ export function sparSpawns(
   targetHealth = 12,
   targetAhead = 1.05,
   alone = false,
+  targetHeight?: number,
 ): SparSpawn[] {
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
@@ -74,7 +76,15 @@ export function sparSpawns(
       // Light blows (a scratch each), so a reviewer who never blocks is not downed by it.
       stats: { DAMAGE: 1, REACH: 1.5 },
     },
-    { role: 'TARGET', position: target, yaw: yawTowards(target, player), healthMax: targetHealth },
+    {
+      role: 'TARGET',
+      position: target,
+      yaw: yawTowards(target, player),
+      healthMax: targetHealth,
+      ...(targetHeight
+        ? { hitbox: { radius: targetHeight > 2.2 ? 0.5 : 0.35, height: targetHeight } }
+        : {}),
+    },
   ];
   if (alone) return out.filter((o) => o.role === 'TARGET');
   if (teen) {
@@ -130,6 +140,12 @@ export function sparTargetHealth(search: string): number | undefined {
 
 /** How far ahead a target with `?sparhp` stands (m). */
 export const SPAR_WEAPON_LENGTH = 1.35;
+
+/** `?spartall=2.6`: that target's height (m), to record swings at low and tall ones (#330). */
+export function sparHeight(search: string): number | undefined {
+  const m = Number(new URLSearchParams(search).get('spartall') ?? Number.NaN);
+  return DEBUG_HANDLES && m >= 0.4 && m <= 8 ? m : undefined;
+}
 
 /** `?sparat=1.9`: where that target stands instead (m ahead), to record a blow at any distance. */
 export function sparDistance(search: string): number {

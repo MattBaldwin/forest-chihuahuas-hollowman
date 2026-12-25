@@ -4,7 +4,13 @@
  * the authority still decides.
  */
 import { TICK_MS } from '@fch/protocol';
-import { DEFAULT_CHARACTER, DEFAULT_COMBAT, sweepStrike, type ResolvedAttack } from '@fch/sim';
+import {
+  DEFAULT_CHARACTER,
+  DEFAULT_COMBAT,
+  strikeHeight,
+  sweepStrike,
+  type ResolvedAttack,
+} from '@fch/sim';
 import type { Strike, SwingTarget } from '../characters/swing-layer';
 
 /** A fighter as the aim sees it: where it is drawn, and its drawn facing (0 looks down +Z). */
@@ -14,13 +20,27 @@ export interface AimBody {
   readonly z: number;
 }
 
+/** A fighter it could hit; without a size it is a player's. */
+export interface AimTarget extends AimBody {
+  readonly radius?: number | undefined;
+  readonly height?: number | undefined;
+}
+
 const RADIUS = DEFAULT_CHARACTER.radius;
-const HEIGHT = 2 * (DEFAULT_CHARACTER.halfHeight + RADIUS);
+/** A player's hit capsule, head to foot (m). */
+export const PLAYER_HEIGHT = 2 * (DEFAULT_CHARACTER.halfHeight + RADIUS);
+const HEIGHT = PLAYER_HEIGHT;
 const TICK_S = TICK_MS / 1000;
 /** Further than any strike: not worth asking about (m). */
 const FAR = 5;
 
-const found: SwingTarget = { distance: 0, bearing: 0, after: 0 };
+const found: SwingTarget = {
+  distance: 0,
+  bearing: 0,
+  after: 0,
+  height: undefined,
+  radius: undefined,
+};
 
 /**
  * The nearest of `targets` a strike from `from`, facing `simYaw` (0 faces -Z, + turns left), will
@@ -30,22 +50,34 @@ export function aimStrike(
   strike: Strike,
   from: AimBody,
   simYaw: number,
-  targets: Iterable<AimBody>,
+  targets: Iterable<AimTarget>,
+  height = HEIGHT,
 ): SwingTarget | null {
   let best: SwingTarget | null = null;
-  const origin = { x: from.x, y: from.y + HEIGHT * DEFAULT_COMBAT.strikeHeightFraction, z: from.z };
+  const shoulderY = from.y + height * DEFAULT_COMBAT.strikeHeightFraction;
+  const origin = { x: from.x, y: shoulderY, z: from.z };
+  const { reach, hitRadius } = strike as ResolvedAttack;
   for (const t of targets) {
     const dx = t.x - from.x;
     const dz = t.z - from.z;
     const distance = Math.hypot(dx, dz);
     if (distance > FAR || (best && distance >= found.distance)) continue;
-    const box = { x: t.x, y: t.y, z: t.z, radius: RADIUS, height: HEIGHT };
+    const box = {
+      x: t.x,
+      y: t.y,
+      z: t.z,
+      radius: t.radius ?? RADIUS,
+      height: t.height ?? HEIGHT,
+    };
+    origin.y = strikeHeight({ feetY: from.y, shoulderY, reach, hitRadius }, box);
     for (let i = 0; i < strike.active; i++) {
       if (!sweepStrike(origin, strike as ResolvedAttack, simYaw, i, box, DEFAULT_COMBAT)) continue;
       const bearing = Math.atan2(-dx, -dz) - simYaw;
       found.distance = distance;
       found.bearing = Math.atan2(Math.sin(bearing), Math.cos(bearing));
       found.after = i * TICK_S;
+      found.height = origin.y === shoulderY ? undefined : origin.y - from.y;
+      found.radius = t.radius;
       best = found;
       break;
     }

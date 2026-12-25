@@ -7,7 +7,7 @@
  * target close by and for one at the edge of reach (`far`, a lunge), and played as the blend that
  * touches at the target's distance (`contact.ts`). The poses come from `captured-swing.ts`.
  */
-import type { WeaponPose } from './contact';
+import type { BendPoints, WeaponPose } from './contact';
 
 export interface SwingSpec {
   /** Seconds each phase is made for; the sim's own lengths stretch them. */
@@ -88,4 +88,6 @@ export interface SwingClip {
   readonly far: { readonly quats: Float32Array; readonly positions: Float32Array };
   /** The weapon at contact, from the close version to the lunge in even steps of the blend. */
   readonly contacts: readonly WeaponPose[];
+  /** The waist and the weapon's shoulder at the same moments. */
+  readonly bends: readonly BendPoints[];
 }

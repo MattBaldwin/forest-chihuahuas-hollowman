@@ -34,7 +34,7 @@ import { PlayerView } from '../characters/player-view';
 import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { playCue } from '../audio/cues';
-import { aimStrike } from '../combat-fx/swing-aim';
+import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
 import { swingFor } from '../combat-fx/swing-for';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
@@ -322,13 +322,30 @@ export function createGameScene({
   }
 
   /** Where everyone `id` could hit is drawn (one list, reused: this runs every frame of a swing). */
-  const foes: Vector3[] = [];
-  function foesOf(id: EntityId): readonly Vector3[] {
+  const foes: AimTarget[] = [];
+  const spare: { -readonly [K in keyof AimTarget]: AimTarget[K] }[] = [];
+  function foesOf(id: EntityId): readonly AimTarget[] {
     foes.length = 0;
     const kind = session?.mirror.get(id)?.kind;
-    for (const f of fighters.values())
-      if (f.id !== id && !f.defeated && session?.mirror.get(f.id)?.kind !== kind)
-        foes.push(f.root.position);
+    for (const f of fighters.values()) {
+      const entity = session?.mirror.get(f.id);
+      if (f.id === id || f.defeated || entity?.kind === kind) continue;
+      const at = f.root.position;
+      const body = entity?.combat?.body;
+      const foe = (spare[foes.length] ??= {
+        x: 0,
+        y: 0,
+        z: 0,
+        radius: undefined,
+        height: undefined,
+      });
+      foe.x = at.x;
+      foe.y = at.y;
+      foe.z = at.z;
+      foe.radius = body?.radius;
+      foe.height = body?.height;
+      foes.push(foe);
+    }
     return foes;
   }
 
@@ -355,10 +372,19 @@ export function createGameScene({
       const view = new PlayerView(rigs);
       view.groundAt = groundAt;
       view.swingAim = (strike) =>
-        aimStrike(strike, view.root.position, view.root.rotation.y, foesOf(id));
+        aimStrike(
+          strike,
+          view.root.position,
+          view.root.rotation.y,
+          foesOf(id),
+          session?.mirror.get(id)?.combat?.body?.height,
+        );
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
       );
+      // A stand-in is as tall as what it stands in for.
+      if (!isPlayer && entity.combat?.body)
+        view.root.scale.setScalar(entity.combat.body.height / PLAYER_HEIGHT);
       view.root.traverse((o) => {
         o.castShadow = true;
         o.receiveShadow = true;

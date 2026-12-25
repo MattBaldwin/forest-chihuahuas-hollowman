@@ -183,6 +183,7 @@ describe('quantization', () => {
       combat: {
         health: 37.5,
         healthMax: 100,
+        body: { radius: 0.5, height: 2.6 },
         action: 'HEAVY_ATTACK',
         phase: 'ACTIVE',
       } satisfies Required<CombatState>,

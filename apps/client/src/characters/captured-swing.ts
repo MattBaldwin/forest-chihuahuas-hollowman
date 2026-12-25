@@ -17,7 +17,7 @@ import {
   Vector3,
 } from 'three';
 import motion from './captured-motion.json';
-import { touchDistance, type WeaponPose } from './contact';
+import { touchDistance, type BendPoints, type WeaponPose } from './contact';
 import { bone, GaitBuilder, poseAtStart, QUATERNIUS_GAIT_BONES, setWorldQuaternion } from './gait';
 import { gripFrame } from './grip';
 import { findSoles } from './ground-contact';
@@ -561,6 +561,11 @@ class CapturedBuilder extends GaitBuilder {
     hand.updateMatrixWorld(true);
   }
 
+  private joint(name: string): { y: number; z: number } {
+    const p = bone(this.model, name).getWorldPosition(new Vector3()).multiplyScalar(this.scale);
+    return { y: p.y, z: p.z };
+  }
+
   private weapon(): WeaponPose {
     const grip = gripFrame(this.model)!;
     const hand = bone(this.model, 'Hand.R');
@@ -693,6 +698,7 @@ class CapturedBuilder extends GaitBuilder {
       new Vector3()
         .fromArray(from, (f * movers.length + i) * 3)
         .lerp(new Vector3().fromArray(from, ((f + 1) * movers.length + i) * 3), u);
+    const bends: BendPoints[] = [];
     const contacts = Array.from({ length: BLEND_STEPS }, (_, step) => {
       const w = step / (BLEND_STEPS - 1);
       this.all.forEach((b, i) =>
@@ -702,6 +708,7 @@ class CapturedBuilder extends GaitBuilder {
         b.position.copy(placed(near.positions, i)).lerp(placed(far.positions, i), w),
       );
       this.model.updateMatrixWorld(true);
+      bends.push({ waist: this.joint('Abdomen'), shoulder: this.joint('UpperArm.R') });
       return this.weapon();
     });
     this.reset();
@@ -716,6 +723,7 @@ class CapturedBuilder extends GaitBuilder {
       moved: movers.map((b) => b.name),
       far: { quats: far.quats, positions: far.positions },
       contacts,
+      bends,
     };
     return { clip, stood: { own: [near.own, far.own], held: [near.held, far.held] } as Stood };
   }

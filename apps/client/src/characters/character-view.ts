@@ -285,7 +285,11 @@ export class CharacterView {
       this.bones.find((b) => b.name === name || b.name === PropertyBinding.sanitizeNodeName(name));
     if (swings) {
       const lower = (rig.lowerBody ?? []).map((n) => PropertyBinding.sanitizeNodeName(n));
-      this.swings = new SwingLayer(named, swings, lower, { hips: 'Hips', waist: 'Abdomen' });
+      this.swings = new SwingLayer(named, swings, lower, {
+        hips: 'Hips',
+        waist: 'Abdomen',
+        arm: PropertyBinding.sanitizeNodeName('UpperArm.R'),
+      });
     }
     const spine = JOLT_BONES.map(named).filter((b): b is Object3D => b !== undefined);
     this.jolt = spine.length === JOLT_BONES.length ? new HitJolt(spine) : null;
@@ -403,6 +407,9 @@ export class CharacterView {
         this.aimed.distance = (target.distance * this.rig.scale) / this.model.scale.z;
         this.aimed.bearing = target.bearing;
         this.aimed.after = target.after;
+        const own = this.rig.scale / this.model.scale.z;
+        this.aimed.height = target.height === undefined ? undefined : target.height * own;
+        this.aimed.radius = target.radius === undefined ? undefined : target.radius * own;
         return this.aimed;
       });
   }

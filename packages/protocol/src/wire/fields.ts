@@ -96,9 +96,14 @@ export const F = {
   COMBAT_FLAGS: 13,
   /** The tick an item rots away on, plus one; 0 when it never does (#37). */
   ITEM_ROTS_AT: 14,
+  /** A fighter's hit capsule in cm: radius (bits 0-9), height (bits 10+); 0: a player's (#310). */
+  COMBAT_BODY: 15,
 } as const;
 
-export const FIELD_COUNT = 15;
+export const FIELD_COUNT = 16;
+
+const BODY_HEIGHT_SHIFT = 10;
+const BODY_RADIUS_MASK = (1 << BODY_HEIGHT_SHIFT) - 1;
 
 /** The shape bit each field belongs to, in field order (the order fields are written). */
 export const FIELD_SHAPE: readonly number[] = [
@@ -117,6 +122,7 @@ export const FIELD_SHAPE: readonly number[] = [
   SHAPE.COMBAT,
   SHAPE.COMBAT,
   SHAPE.ITEM,
+  SHAPE.COMBAT,
 ];
 
 /**
@@ -139,6 +145,7 @@ export const FIELD_ORDER: readonly number[] = [
   F.HEALTH_MAX,
   F.COMBAT_FLAGS,
   F.ITEM_ROTS_AT,
+  F.COMBAT_BODY,
 ];
 
 /** Fields that are angles in `YAW_STEPS` per turn: deltas wrap around. */
@@ -233,7 +240,7 @@ export const snapshotFields = () =>
       stamina: 'wire',
     },
     item: { itemId: 'wire', count: 'wire', rotsAtTick: 'wire' },
-    combat: { health: 'wire', healthMax: 'wire', action: 'wire', phase: 'wire' },
+    combat: { health: 'wire', healthMax: 'wire', action: 'wire', phase: 'wire', body: 'wire' },
   }) as const satisfies {
     world: Record<keyof WorldSnapshot, Carrier>;
     entity: Record<keyof EntityState, Carrier>;
@@ -292,6 +299,10 @@ export function toWire(state: EntityState, origin: number): WireEntity {
     values[F.HEALTH_MAX] = quant(k.healthMax, QUANTA.HEALTH);
     values[F.COMBAT_FLAGS] =
       (PHASE_INDEX.get(k.phase) ?? 0) | ((ACTION_INDEX.get(k.action) ?? 0) << 2);
+    if (k.body)
+      values[F.COMBAT_BODY] =
+        Math.min(BODY_RADIUS_MASK, quant(k.body.radius, 100)) |
+        (quant(k.body.height, 100) << BODY_HEIGHT_SHIFT);
   }
   return { kind: KIND_INDEX.get(state.kind) ?? PROP_KIND, shape, values, itemId, origin };
 }
@@ -357,6 +368,12 @@ export function fromWire(w: WireEntity, identity: PlayerIdentity | undefined): E
       action: COMBAT_ACTIONS[flags >> 2] ?? 'NONE',
       phase: COMBAT_PHASES[flags & 3] ?? 'NONE',
     };
+    const body = q[F.COMBAT_BODY] as number;
+    if (body > 0)
+      state.combat.body = {
+        radius: (body & BODY_RADIUS_MASK) / 100,
+        height: (body >> BODY_HEIGHT_SHIFT) / 100,
+      };
   }
   return state;
 }
@@ -390,6 +407,7 @@ const DISCRETE_FIELDS: ReadonlySet<number> = new Set([
   F.HEALTH,
   F.HEALTH_MAX,
   F.COMBAT_FLAGS,
+  F.COMBAT_BODY,
 ]);
 
 /**

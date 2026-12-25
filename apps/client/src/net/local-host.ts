@@ -80,7 +80,12 @@ export interface LocalGameOptions {
    * The sparring ground (`?spar=1`, dev and test builds only; see `sparring.ts`): scripted
    * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
    */
-  sparring?: { teenAppearance?: Appearance; targetHealth?: number; targetAhead?: number };
+  sparring?: {
+    teenAppearance?: Appearance;
+    targetHealth?: number;
+    targetAhead?: number;
+    targetHeight?: number | undefined;
+  };
   /**
    * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
@@ -236,7 +241,7 @@ export class LocalGameHost {
   }
 
   private spawnSparring(sim: Sim, entityId: number): void {
-    const { teenAppearance, targetHealth, targetAhead } = this.options.sparring ?? {};
+    const { teenAppearance, targetHealth, targetAhead, targetHeight } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
     const local = entities[entityId]?.transform;
     if (!local) return;
@@ -254,6 +259,7 @@ export class LocalGameHost {
       targetHealth,
       targetAhead,
       targetHealth !== undefined,
+      targetHeight,
     )) {
       const eid = sim.spawnCombatant({
         faction: SPAR_FACTION,
@@ -261,6 +267,7 @@ export class LocalGameHost {
         yaw: spawn.yaw,
         healthMax: spawn.healthMax,
         ...(spawn.stats ? { stats: spawn.stats } : {}),
+        ...(spawn.hitbox ? { hitbox: spawn.hitbox } : {}),
       });
       this.sparring.push({ eid, role: spawn.role, yaw: spawn.yaw });
     }

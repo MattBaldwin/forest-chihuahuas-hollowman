@@ -13,7 +13,15 @@
 import { damp } from '@fch/shared';
 import { type Object3D, Quaternion, Vector3 } from 'three';
 import type { ResolvedAttack } from '@fch/sim';
-import { reachFor, touchDistance } from './contact';
+import {
+  ARM_SHARE,
+  DRAWN_BODY,
+  DRAWN_SHARE,
+  bendTo,
+  bentTouch,
+  reachFor,
+  touchDistance,
+} from './contact';
 import { phaseSeconds, type SwingClip } from './swing';
 
 /** What of an attack decides where it lands (`sweepStrike`). */
@@ -41,6 +49,10 @@ export interface SwingTarget {
   bearing: number;
   /** When the sim lands it (s after the wind-up ends), or below 0: it is out of the strike. */
   after: number;
+  /** The height the sim strikes it at (m above the attacker's feet) when that is not the shoulder's. */
+  height?: number | undefined;
+  /** Its hit capsule's radius (m), when it is not a player's. */
+  radius?: number | undefined;
 }
 
 /** Finds what a strike is about to hit (null: nothing). */
@@ -136,12 +148,18 @@ interface BoundClip {
   readonly moved: readonly Object3D[];
   /** The distance each step of the blend touches at, for the weapon held. */
   touches: readonly number[];
+  /** The same for a target struck at another height, worked out as the swing aims. */
+  readonly bent: Float32Array;
 }
 
 export class SwingLayer {
   private readonly clips = new Map<string, BoundClip>();
   /** The upright, in the frame the hips are posed in. */
   private readonly up = new Vector3(0, 1, 0);
+  /** The body's left (it is drawn facing -Z), in the same frame: what it bends about. */
+  private readonly side = new Vector3(-1, 0, 0);
+  private readonly frame: Object3D | null;
+  private readonly arm: Object3D | null;
   private clip: BoundClip | null = null;
   private id = Number.NaN;
   /** The attack the body has already left: the sim's may outlast it by a frame, and it is over. */
@@ -177,6 +195,8 @@ export class SwingLayer {
   /** How far it is into the lunge (0..1), and how far the body is turned to the target (rad). */
   private reach = FREE_REACH;
   private turn = 0;
+  /** How far the waist bends to strike at the target's height (rad, down is +). */
+  private bend = 0;
   /** The blow landed (or was waited for long enough): the weapon may go on. */
   private landed = false;
   /** The authority's word that this blow lands has come. */
@@ -189,12 +209,15 @@ export class SwingLayer {
     find: (name: string) => Object3D | undefined,
     clips: Readonly<Record<string, SwingClip>>,
     lowerBody: readonly string[],
-    names: { hips: string; waist: string },
+    names: { hips: string; waist: string; arm: string },
   ) {
     const frame = find(names.hips)?.parent;
+    this.frame = frame ?? null;
+    this.arm = find(names.arm) ?? null;
     if (frame) {
       frame.updateWorldMatrix(true, false);
       this.up.applyQuaternion(frame.getWorldQuaternion(q).conjugate());
+      this.side.applyQuaternion(q);
     }
     for (const clip of Object.values(clips)) {
       const bones = clip.bones.map((n) => find(n));
@@ -208,6 +231,7 @@ export class SwingLayer {
         waist: clip.bones.indexOf(names.waist),
         moved: moved as Object3D[],
         touches: clip.contacts.map((c) => touchDistance(c, WEAPON)),
+        bent: new Float32Array(clip.contacts.length),
       });
     }
   }
@@ -389,14 +413,49 @@ export class SwingLayer {
     const open = !this.settling && this.time < this.contact - 1e-4;
     if (now || this.time < this.windup * LOADED) this.after = t ? t.after : 0;
     if (open || now) {
-      const reach = t ? reachFor(this.clip!.touches, t.distance) : FREE_REACH;
+      const reach = t ? reachFor(this.touchesFor(t), t.distance) : FREE_REACH;
       this.reach = now ? reach : damp(this.reach, reach, REACH_RATE, dt);
+      const bend = t?.height === undefined ? 0 : this.bendFor(t.height);
+      this.bend = now ? bend : damp(this.bend, bend, REACH_RATE, dt);
     }
     const turn =
       t && !this.settling && this.time < this.windup + this.active
         ? Math.max(-TURN, Math.min(TURN, t.bearing))
         : 0;
     if (open || turn === 0) this.turn = damp(this.turn, turn, turn === 0 ? 8 : TURN_RATE, dt);
+  }
+
+  /** The distance each step of the blend touches this target at. */
+  private touchesFor(t: SwingTarget): ArrayLike<number> {
+    const { clip, touches, bent } = this.clip!;
+    if (t.height === undefined && t.radius === undefined) return touches;
+    const drawn = t.radius === undefined ? DRAWN_BODY.torso.radius : t.radius * DRAWN_SHARE;
+    for (let i = 0; i < bent.length; i++) {
+      const w = clip.contacts[i]!;
+      const at = clip.bends[i]!;
+      bent[i] =
+        t.height === undefined
+          ? touches[i]! + drawn - DRAWN_BODY.torso.radius
+          : bentTouch(w, at, this.weapon, bendTo(w, at, this.weapon, t.height), drawn);
+    }
+    return bent;
+  }
+
+  /** The bend that lands the weapon at `height`, for the blend it is in. */
+  private bendFor(height: number): number {
+    const { contacts, bends } = this.clip!.clip;
+    const step = this.reach * (contacts.length - 1);
+    const i = Math.min(contacts.length - 2, Math.floor(step));
+    const a = bendTo(contacts[i]!, bends[i]!, this.weapon, height);
+    const b = bendTo(contacts[i + 1]!, bends[i + 1]!, this.weapon, height);
+    return a + (b - a) * (step - i);
+  }
+
+  /** The share of the bend at this moment: into it before the blow lands, out of it after. */
+  private get stoop(): number {
+    const p = this.phase(this.time);
+    const s = p < 2 ? Math.min(1, p / 0.9) : Math.max(0, 1 - (p - 2) / 1.2);
+    return this.bend * s * s * (3 - 2 * s);
   }
 
   /** When the drawn weapon is on the target (s): the tick the sim lands it. */
@@ -507,6 +566,23 @@ export class SwingLayer {
       hipsNow.copy(bones[bound.hips]!.quaternion).conjugate();
       const abdomen = bones[bound.waist]!.quaternion;
       abdomen.premultiply(hipsSwing).premultiply(hipsNow);
+    }
+    const stoop = this.bend === 0 ? 0 : this.stoop;
+    if (Math.abs(stoop) > 1e-3) {
+      // Down (or up) to the height the blow lands at: from the waist, and the arm further.
+      q.setFromAxisAngle(this.side, stoop);
+      hipsNow.copy(bones[bound.hips]!.quaternion);
+      const abdomen = bones[bound.waist]!.quaternion;
+      abdomen.premultiply(hipsNow).premultiply(q).premultiply(hipsNow.conjugate());
+      if (this.arm) {
+        // The arm's parent, in the frame the hips are posed in.
+        hipsNow.identity();
+        for (let b = this.arm.parent; b && b !== this.frame; b = b.parent)
+          hipsNow.premultiply(b.quaternion);
+        q.setFromAxisAngle(this.side, stoop * ARM_SHARE);
+        const arm = this.arm.quaternion;
+        arm.premultiply(hipsNow).premultiply(q).premultiply(hipsNow.conjugate());
+      }
     }
     if (Math.abs(this.turn) > 1e-3) {
       // From the waist up towards the target: about the upright, written in the hips' own frame.
