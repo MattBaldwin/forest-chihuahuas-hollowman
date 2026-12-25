@@ -1,6 +1,7 @@
 import { EnemyType, loadGameContent, type ContentRegistry } from '@fch/content';
 import { INPUT_BUTTON, type InputCommand, type SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_OBSERVATION } from '../src/observation/observation';
 import { FLAT_GROUND, type StaticPrimitive } from '../src/physics/static-world';
 import { createSim, type Sim } from '../src/sim';
 
@@ -460,9 +461,15 @@ describe('enemy AI in the sim (#44)', () => {
     expect(sim.getAi(eid)!.watched).toBe(true);
     expect(dist(pos(eid), held)).toBeLessThan(0.05);
     // Turn away: it comes.
-    run(60, 0, { yaw: Math.PI });
+    run(30, 0, { yaw: Math.PI });
     expect(sim.getAi(eid)!.watched).toBe(false);
     expect(dist(pos(eid), me())).toBeLessThan(dist(held, me()) - 3);
+    // Until the camera behind the player would show it (#45): it holds just inside that view.
+    run(60, 0, { yaw: Math.PI });
+    expect(sim.getAi(eid)!.watched).toBe(true);
+    const behind = dist(pos(eid), me());
+    expect(behind).toBeGreaterThan(4);
+    expect(behind).toBeLessThan(DEFAULT_OBSERVATION.viewBack + 0.5);
   });
 
   it('stops going after a target that is down (#42 decides who is)', () => {

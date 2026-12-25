@@ -57,11 +57,11 @@ export interface AiConfig {
   searchSeconds: number;
   /** FLEE runs until the threat is this far, metres. */
   fleeDistance: number;
-  /** The stalker rule: a player looks at what is this close and inside this half-angle. */
+  /**
+   * The stalker rule: how far away a player's gaze still holds a stalker, metres. The view itself
+   * (field of view, darkness) is the observation system's (#45, `DEFAULT_OBSERVATION`).
+   */
   playerViewRange: number;
-  playerViewHalfAngleDegrees: number;
-  /** A player's eyes, metres above their feet. */
-  playerEyeHeight: number;
   /** The spawner (#44): population around players, by zone and phase. */
   population: {
     /** Enemies wanted near each player. */
@@ -105,8 +105,6 @@ export const DEFAULT_AI: AiConfig = {
   searchSeconds: 3,
   fleeDistance: 20,
   playerViewRange: 60,
-  playerViewHalfAngleDegrees: 50,
-  playerEyeHeight: 1.6,
   population: {
     perPlayer: 3,
     max: 30,
