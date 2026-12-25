@@ -75,6 +75,7 @@ export function resolveAttack(
     hitStagger: msToTicks(move.hitStaggerMs),
     ...(move.knockback ? { knockback: move.knockback } : {}),
     ...(move.stepIn ? { stepIn: move.stepIn } : {}),
+    ...(move.stepAlone ? { stepAlone: Math.min(move.stepAlone, move.stepIn) } : {}),
     sweep: move.sweep === 'RIGHT_TO_LEFT' ? -1 : 1,
     step: at,
     steps: kind === 'LIGHT' ? chain.length + 1 : 1,

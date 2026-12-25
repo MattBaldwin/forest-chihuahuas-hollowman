@@ -115,6 +115,8 @@ const CARRIES_ON = 6;
 export interface PredictorOptions {
   /** Must match the authority's collision world. */
   staticWorld: StaticWorldData;
+  /** Where water is too deep to wade: must match the authority's world (absent: nowhere). */
+  deepWaterAt?: (x: number, z: number) => boolean;
   movement?: Partial<MovementConfig>;
   /** Keep predicted states for this many inputs (older ones cannot be reconciled against). */
   historySize?: number;
@@ -162,6 +164,7 @@ export class Predictor {
       systems: MOVEMENT_SYSTEMS,
       othersAround: () => this.othersNow(),
       staticWorld: options.staticWorld,
+      ...(options.deepWaterAt ? { deepWaterAt: options.deepWaterAt } : {}),
       ...(options.movement ? { config: { movement: options.movement } } : {}),
     });
     this.historySize = options.historySize ?? 64;

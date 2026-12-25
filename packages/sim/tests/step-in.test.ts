@@ -4,8 +4,10 @@ import {
   type InputCommand,
   type SimEvent,
 } from '@fch/protocol';
+import { MovesetType } from '@fch/content';
 import { describe, expect, it } from 'vitest';
 import { rebasePush, stepInWanted } from '../src/combat/step-in';
+import { defaultContent } from '../src/content';
 import { forwardFromYaw, rightFromYaw } from '../src/movement';
 import { FLAT_GROUND, type StaticWorldData } from '../src/physics/static-world';
 import { motionBookkeeping, Predictor } from '../src/prediction';
@@ -39,8 +41,14 @@ const wall = (ahead: number): StaticWorldData => ({
  * A player with a stick at the origin facing -Z, and a client that predicts them. The client asks
  * for steps from where it last saw the target, `lag` ticks ago.
  */
-function fight(world: StaticWorldData = FLAT_GROUND, y = 0, lag = 2) {
-  const sim = createSim({ seed: 'step', mode: 'MULTIPLAYER', staticWorld: world });
+function fight(
+  world: StaticWorldData = FLAT_GROUND,
+  y = 0,
+  lag = 2,
+  deepWaterAt?: (x: number, z: number) => boolean,
+) {
+  const water = deepWaterAt ? { deepWaterAt } : {};
+  const sim = createSim({ seed: 'step', mode: 'MULTIPLAYER', staticWorld: world, ...water });
   sim.addPlayer('p', { displayName: 'P' });
   sim.giveItem('p', 'item.stick', 1);
   const stack = sim.getInventory('p')!.slots.find((s) => s?.itemId === 'item.stick')!;
@@ -48,20 +56,23 @@ function fight(world: StaticWorldData = FLAT_GROUND, y = 0, lag = 2) {
   sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, x: 0, y: y + 0.02, z: 0, yaw: 0 });
   for (let i = 0; i < 10; i++) sim.tickOnce();
   const now = sim.getPlayerMotion('p')!;
-  const client = new Predictor({ staticWorld: world }, { ...now, ...motionBookkeeping(now) });
+  const client = new Predictor(
+    { staticWorld: world, ...water },
+    { ...now, ...motionBookkeeping(now) },
+  );
   for (const e of sim.events.drain() as SimEvent[])
     if (e.type === 'EQUIPMENT_CHANGED') client.setEquipment(e.equipment, e.stats);
-  const target = (distance: number) =>
+  const target = (distance: number, aside = 0) =>
     sim.spawnCombatant({
       faction: 'HOLLOW',
-      position: { x: now.x, y, z: now.z - distance },
+      position: { x: now.x + aside, y, z: now.z - distance },
       yaw: Math.PI,
       healthMax: 5000,
     });
   let seq = 0;
   let worst = 0;
   const seen: number[] = [];
-  const step = (foe: number | null, buttons = 0, extra: Partial<InputCommand> = {}) => {
+  const step = (foe: number | null | 'NOBODY', buttons = 0, extra: Partial<InputCommand> = {}) => {
     const cmd: InputCommand = {
       seq: ++seq,
       tick: sim.tick + 1,
@@ -73,8 +84,8 @@ function fight(world: StaticWorldData = FLAT_GROUND, y = 0, lag = 2) {
       ...extra,
     };
     if (foe !== null) {
-      seen.push(sim.snapshot().entities[foe]!.transform!.z);
-      const z = seen[Math.max(0, seen.length - 1 - lag)]!;
+      if (foe !== 'NOBODY') seen.push(sim.snapshot().entities[foe]!.transform!.z);
+      const z = foe === 'NOBODY' ? -Infinity : seen[Math.max(0, seen.length - 1 - lag)]!;
       const { combat } = client.state;
       const winding = combat.attack && combat.elapsed + 1 < combat.attack.windup;
       const attack = winding ? combat.attack : client.previewAttack(buttons);
@@ -129,13 +140,69 @@ describe('the opener steps in', () => {
     }
   });
 
-  it('stays put for a target near enough, or too far for the step to reach', () => {
-    for (const from of [0.8, 1.35, 3.3, 6]) {
+  it('stays put for a target near enough', () => {
+    for (const from of [0.8, 1.35]) {
       const f = fight();
       const foe = f.target(from);
       f.step(foe, ATTACK_LIGHT);
       for (let i = 0; i < 10; i++) f.step(foe);
       expect(f.start.z - f.at().z, `from ${from} m`).toBeLessThan(0.005);
+    }
+  });
+
+  it('goes only a short way with nobody in reach, predicted exactly', () => {
+    for (const from of [null, 3.6, 6]) {
+      const f = fight();
+      const foe = from === null ? 'NOBODY' : f.target(from);
+      f.step(foe, ATTACK_LIGHT);
+      for (let i = 0; i < 12; i++) f.step(foe);
+      const went = f.start.z - f.at().z;
+      expect(went, `from ${from} m`).toBeGreaterThan(0.2);
+      expect(went, `from ${from} m`).toBeLessThanOrEqual(0.51);
+      expect(f.off()).toBe(0);
+    }
+  });
+
+  it('the finisher reaches for its target, as far as it takes and no further', () => {
+    const { chain } = defaultContent().require(MovesetType, 'moveset.club');
+    const most = chain[1]!.stepIn;
+    for (const more of [0, 0.3, 0.6, 0.9]) {
+      const f = fight();
+      // Two swings at nobody, then someone to finish off.
+      let foe: number | null = null;
+      let from = 0;
+      let struckAt: number | null = null;
+      for (let i = 0; i < 60 && struckAt === null; i++) {
+        const before = f.at();
+        if (before.combat.attack?.step === 1 && foe === null && before.combat.elapsed >= 5) {
+          from = before.z;
+          foe = f.target(f.start.z - before.z + 1.5 + more);
+        }
+        if (f.step(foe, i % 4 === 0 ? ATTACK_LIGHT : 0)) struckAt = f.at().z;
+      }
+      expect(struckAt, `${more} m further`).not.toBeNull();
+      expect(from - struckAt!).toBeGreaterThan(more - 0.2);
+      expect(from - struckAt!).toBeLessThanOrEqual(Math.min(most, more + 0.35) + 0.01);
+      expect(f.off()).toBe(0);
+    }
+  });
+
+  it('never goes through somebody in between', () => {
+    const f = fight();
+    const between = f.target(1);
+    f.step(null, ATTACK_LIGHT, { step: 0.5 });
+    for (let i = 0; i < 20; i++) f.step(null, 0, { step: 0.5 });
+    const gap = f.at().z - f.sim.snapshot().entities[between]!.transform!.z;
+    expect(gap).toBeGreaterThan(0.55);
+  });
+
+  it('never goes into deep water', () => {
+    for (const shore of [0.5, 0.7, 1]) {
+      const f = fight(FLAT_GROUND, 0, 2, (_x, z) => z < -shore);
+      f.step(null, ATTACK_LIGHT, { step: 0.5 });
+      for (let i = 0; i < 20; i++) f.step(null, 0, { step: 0.5 });
+      expect(f.start.z - f.at().z, `shore ${shore} m ahead`).toBeLessThan(shore);
+      expect(f.off()).toBe(0);
     }
   });
 

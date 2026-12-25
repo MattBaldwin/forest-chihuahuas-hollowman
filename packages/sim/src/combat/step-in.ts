@@ -48,7 +48,8 @@ export function strikingDistance(a: ResolvedAttack, radius: number): number {
 
 /**
  * How far an attack should step this tick to strike a target `distance` away (between centres),
- * `radius` wide; 0 when it is near enough, or too far for the step to reach. The way there is
+ * `radius` wide; 0 when it is near enough. With nobody there (`Infinity`), or too far for the step
+ * to reach, it is the short step the move makes on its own (`AttackMove.stepAlone`). The way is
  * spread evenly over what is left of the wind-up (`elapsed`: ticks of it already gone), so it is one
  * steady stride that ends as the blow lands. What a client puts in `InputCommand.step`.
  */
@@ -61,7 +62,7 @@ export function stepInWanted(
   if (!a.stepIn || elapsed >= a.windup) return 0;
   const edge = furthest(a, radius);
   const left = (a.stepIn * (a.windup - elapsed)) / a.windup;
-  if (distance - left > edge - SURE) return 0;
+  if (distance - left > edge - SURE) return (a.stepAlone ?? 0) / a.windup;
   const gap = distance - strikingDistance(a, radius);
   return gap > NEAR ? gap / (a.windup - elapsed) : 0;
 }

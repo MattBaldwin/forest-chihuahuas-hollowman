@@ -74,6 +74,8 @@ export interface SimContext {
    * authority has the entities themselves.
    */
   readonly othersAround?: () => readonly Body[];
+  /** Whether water too deep to wade stands here (#310); none without a generated world. */
+  readonly deepWaterAt: (x: number, z: number) => boolean;
   /** Who is looking at what (#45); absent in prediction. */
   readonly observation?: Observation;
 }

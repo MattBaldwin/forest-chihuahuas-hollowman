@@ -25,6 +25,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { FightFraming, type FramingView } from '../camera/fight-framing';
+import { FightView } from '../camera/fight-view';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { easeOpacity, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
@@ -168,6 +169,8 @@ export function createGameScene({
   let world: TerrainView | null = null;
   /** The follow camera's own collision world (#277): no tree trunks. Built while loading. */
   let cameraWorld: CameraWorld | null = null;
+  /** Where the streams and bogs are: a step in stops at deep water, as the authority's does. */
+  let water: TerrainView['queries'] | null = null;
   let vegetation: VegetationView | null = null;
   // Each nearby ring's bundle, terrain chunks and sites, streamed by distance (#31).
   let scenery: ZoneScenery | null = null;
@@ -328,8 +331,12 @@ export function createGameScene({
   /** Keeps them on the screen: the view turns after them when a dodge would lose them. */
   const framing = new FightFraming();
   const framingView: FramingView = { depth: 1, side: 0, halfWidth: 1, lens: 0 };
-  /** The player is trading blows: swinging or dodging with someone near, and for a moment after. */
-  function inMelee(at: { x: number; z: number }, dt: number): boolean {
+  const fightView = new FightView();
+  /**
+   * Whether the camera takes its fighting view. Notes who the player trades blows with: swinging or
+   * dodging with someone near, and for a moment after.
+   */
+  function fighting(at: { x: number; z: number }, dt: number): boolean {
     const me = session?.welcome?.entityId;
     meleeFor = Math.max(0, meleeFor - dt);
     if (meleeFor === 0 || (foughtId !== null && (fighters.get(foughtId)?.defeated ?? true))) {
@@ -339,24 +346,29 @@ export function createGameScene({
     const swinging = me !== undefined && (fighters.get(me)?.character?.swinging ?? false);
     const dodging = session?.prediction?.state.combat.action === 'DODGE';
     if ((dodging && !wasDodging) || (swinging && !wasSwinging)) framing.take();
-    if (dodging) cameraInput.dodged = true;
-    else if (swinging) cameraInput.dodged = false;
     wasDodging = dodging;
     wasSwinging = swinging;
     // However far a dodge goes, it is still the same fight.
     if (dodging && fought) meleeFor = MELEE_LINGER;
-    const mine = me === undefined ? null : fighters.get(me);
-    if (mine && (swinging || (dodging && !fought)))
+    const looking = swinging || (dodging && !fought);
+    let near = Infinity;
+    if (me !== undefined && fighters.has(me))
       for (const f of fighters.values()) {
-        if (f.id === me || f.defeated || session?.mirror.get(f.id)?.kind === 'PLAYER') continue;
+        if (f.id === me || f.defeated) continue;
+        const kind = session?.mirror.get(f.id)?.kind;
+        if (kind === 'PLAYER') continue;
         const p = f.root.position;
-        if ((p.x - at.x) ** 2 + (p.z - at.z) ** 2 < MELEE_RANGE ** 2) {
+        const off = (p.x - at.x) ** 2 + (p.z - at.z) ** 2;
+        if (kind === 'ENEMY') near = Math.min(near, off);
+        if (looking && off < MELEE_RANGE ** 2) {
           meleeFor = MELEE_LINGER;
           fought = p;
           foughtId = f.id;
         }
       }
-    return meleeFor > 0;
+    fightView.update(Math.sqrt(near), meleeFor > 0, swinging, dodging, dt);
+    cameraInput.dodged = fightView.dodged;
+    return fightView.fighting;
   }
 
   /** Where everyone `id` could hit is drawn (one list, reused: this runs every frame of a swing). */
@@ -495,7 +507,8 @@ export function createGameScene({
       cameraCollider.attach(cameraWorld);
       // The predictor itself, not a hand-written stand-in for it: one that left out
       // `setEquipment` had every armed swing predicted with bare-hand timings (#310).
-      session.enablePrediction((spawn) => new Predictor({ staticWorld }, spawn));
+      const deepWaterAt = (x: number, z: number) => water?.waterAt(x, z)?.deep ?? false;
+      session.enablePrediction((spawn) => new Predictor({ staticWorld, deepWaterAt }, spawn));
       if (DEBUG_HANDLES)
         Object.assign(window, {
           __FCH_SESSION__: session,
@@ -517,6 +530,7 @@ export function createGameScene({
       const zoneDefs = zones();
       await step();
       const terrain = createTerrainView(worldData, zoneDefs, renderer.three, terrainMesh);
+      water = terrain.queries;
       world = terrain;
       terrain.root.traverse((o) => {
         o.receiveShadow = true;
@@ -971,7 +985,7 @@ export function createGameScene({
         const mirrored =
           inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
         cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
-        cameraInput.fighting = inMelee(local, dt);
+        cameraInput.fighting = fighting(local, dt);
         if (input.takeDragged()) framing.yield();
         if (inputModeStore.getState().mode === 'TOUCH' && !aiming && session.prediction) {
           camera.framing(local, drawnYaw, framingView);

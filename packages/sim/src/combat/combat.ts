@@ -47,6 +47,8 @@ export interface ResolvedAttack {
   readonly knockback?: number;
   /** How far the attacker may step in during the wind-up, metres (default 0). */
   readonly stepIn?: number;
+  /** How far of that it steps with nobody in reach, metres (default 0). */
+  readonly stepAlone?: number;
   /** Which way it crosses the attacker's front: 1 from its left to its right (default), -1 back. */
   readonly sweep?: 1 | -1;
   /** Which swing of the light chain this is, from 0 (default), and how many there are. */

@@ -82,10 +82,11 @@ export interface CameraConfig {
 
 /**
  * How fast the fighting view comes and goes (1/s). It moves as a critically damped spring: from
- * rest, never past its place, all but there 0.23 s after the tap (before the first blow lands),
- * and back without being noticed.
+ * rest, never past its place, all but there after half a second (`FightView` starts it before the
+ * first blow), and never faster than `rate / e` of the whole way a second. It goes back without
+ * being noticed.
  */
-const FIGHT_IN = 21;
+const FIGHT_IN = 9.5;
 const FIGHT_OUT = 7;
 /** How fast the view goes back for a dodge (1/s): with the leap, not after it. */
 const DODGE_BACK = 12;
@@ -222,7 +223,7 @@ export interface CameraInput {
   aiming: boolean;
   /** +1 right shoulder, -1 left shoulder. */
   side: 1 | -1;
-  /** Someone is within reach of the player's blows, or theirs. */
+  /** An enemy is near, or blows are being traded (`FightView`). */
   fighting?: boolean;
   /** They dodged, and have not struck since. */
   dodged?: boolean;
@@ -370,7 +371,7 @@ export class ThirdPersonCamera {
     this.shoulderBlend = damp(this.shoulderBlend, input.side, c.shoulderRate, dt);
     // The spring's exact answer after `dt`, so it looks the same at any frame rate.
     spring(this.fight, input.fighting ? 1 : 0, input.fighting ? FIGHT_IN : FIGHT_OUT, dt);
-    // Coming in again for the next blow is part of the fighting view, and as quick.
+    // Coming in again after a dodge is part of the fighting view, and as gentle.
     const dodged = input.fighting === true && input.dodged === true;
     spring(this.back, dodged ? 1 : 0, dodged || !input.fighting ? DODGE_BACK : FIGHT_IN, dt);
     const fight = this.fight[0]! * (1 - this.aimBlend);

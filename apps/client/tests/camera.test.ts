@@ -158,8 +158,7 @@ describe('ThirdPersonCamera', () => {
     }
   });
 
-  it('has stopped moving aside before the first blow lands (#310)', () => {
-    // A tap at 0 lands about 0.25 s later.
+  it('takes about half a second to move aside, and never hurries (#310)', () => {
     for (const aspect of [844 / 390, 390 / 844]) {
       const cam = new ThirdPersonCamera();
       cam.setAspect(aspect);
@@ -168,10 +167,12 @@ describe('ThirdPersonCamera', () => {
         for (let t = 0; t < seconds; t += 1 / 60) cam.update({ ...base, fighting: true }, 1 / 60);
         return cam.camera.position.clone();
       };
-      const early = at(0.25);
+      const first = at(0.3);
+      const second = at(0.3);
       const end = at(3);
       const whole = Math.hypot(end.x - from.x, end.y - from.y, end.z - from.z);
-      expect(early.distanceTo(end)).toBeLessThan(whole * 0.05);
+      expect(first.distanceTo(end)).toBeGreaterThan(whole * 0.15);
+      expect(second.distanceTo(end)).toBeLessThan(whole * 0.05);
     }
   });
 
@@ -191,10 +192,11 @@ describe('ThirdPersonCamera', () => {
       // From rest: the first 60th of a second goes at well under the pace it reaches.
       if (fps >= 60) expect(steps[0]!).toBeLessThan(top * 0.6);
       expect(steps.at(-1)!).toBeLessThan(top * 0.01);
-      // There in a quarter of a second whatever the frame rate.
+      // At most this share of the way a second, and there in 0.6 s, whatever the frame rate.
       const whole = steps.reduce((a, b) => a + b, 0);
-      const before = steps.slice(0, Math.round(fps / 4)).reduce((a, b) => a + b, 0);
-      expect(before / whole).toBeGreaterThan(0.94);
+      const before = steps.slice(0, Math.round(fps * 0.6)).reduce((a, b) => a + b, 0);
+      expect(before / whole).toBeGreaterThan(0.95);
+      expect(top).toBeLessThan((whole / fps) * 4);
     }
   });
 

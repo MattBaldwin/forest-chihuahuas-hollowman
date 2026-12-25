@@ -6,10 +6,14 @@ import { attackStep, type Foe } from '../src/net/attack-step';
 /** #310: which attacks ask to step in, and towards whom. How far is the sim's (`step-in.test.ts`). */
 const attack = { windup: 6, reach: 1.1, hitRadius: 0.2, stepIn: 1.1 } as ResolvedAttack;
 
-const standing = (over: { stepIn?: number; swingAhead?: boolean } = {}) => ({
+const standing = (over: { stepIn?: number; stepAlone?: number; swingAhead?: boolean } = {}) => ({
   state: { x: 0, z: 0, combat: { attack: null, elapsed: 0 } } as PlayerMotionState,
   swingAhead: over.swingAhead ?? false,
-  previewAttack: () => ({ ...attack, stepIn: over.stepIn ?? 1.1 }),
+  previewAttack: () => ({
+    ...attack,
+    stepIn: over.stepIn ?? 1.1,
+    stepAlone: over.stepAlone ?? 0,
+  }),
 });
 const press = { ...emptyInput(1, 1), buttons: INPUT_BUTTON.ATTACK_LIGHT };
 /** Yaw 0 looks along -Z. */
@@ -20,7 +24,14 @@ describe('attackStep (#310)', () => {
     expect(attackStep(standing(), press, [ahead])).toBeGreaterThan(0);
   });
 
-  it('asks for none without an attack, without anyone, or for a weapon that has no step', () => {
+  it('with nobody in reach it asks for the short step of its own, unless the player is walking', () => {
+    const alone = attackStep(standing({ stepAlone: 0.5 }), press, []);
+    expect(alone * attack.windup).toBeCloseTo(0.5);
+    expect(attackStep(standing({ stepAlone: 0.5 }), press, [{ x: 0, z: 1 }])).toBe(alone);
+    expect(attackStep(standing({ stepAlone: 0.5 }), { ...press, moveY: 1 }, [])).toBe(0);
+  });
+
+  it('asks for none without an attack, or for a weapon that has no step', () => {
     expect(attackStep(standing(), emptyInput(1, 1), [ahead])).toBe(0);
     expect(attackStep(standing(), press, [])).toBe(0);
     expect(attackStep(standing({ stepIn: 0 }), press, [ahead])).toBe(0);

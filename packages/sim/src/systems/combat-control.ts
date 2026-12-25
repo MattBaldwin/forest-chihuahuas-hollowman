@@ -28,9 +28,9 @@ const STEP_LOOK = 0.1;
 
 /**
  * The step a player's attack takes towards its target (#310): as fast as the move allows, along the
- * aim. Walls stop it as they stop a walk (the motor); a drop ahead stops it here. Everything it
- * reads (the command, the player's own state, static ground) the client has too, so it is
- * predicted exactly.
+ * aim. Walls and bodies stop it as they stop a walk; a drop or deep water ahead stops it here.
+ * Everything it reads (the command, the player's own state, the ground and the water) the client has
+ * too, so it is predicted exactly.
  */
 function stepIn(
   ctx: SimContext,
@@ -46,14 +46,11 @@ function stepIn(
   let go = speed;
   if (go > 0) {
     const ahead = go * ctx.dt + DEFAULT_CHARACTER.radius + STEP_LOOK;
+    const x = (Transform.x[eid] as number) + fx * ahead;
+    const z = (Transform.z[eid] as number) + fz * ahead;
     const y = Transform.y[eid] as number;
-    const ground = ctx.physics.groundHeightAt(
-      (Transform.x[eid] as number) + fx * ahead,
-      (Transform.z[eid] as number) + fz * ahead,
-      y + STEP_DROP,
-      2 * STEP_DROP,
-    );
-    if (ground === null) go = 0;
+    const ground = ctx.physics.groundHeightAt(x, z, y + STEP_DROP, 2 * STEP_DROP);
+    if (ground === null || ctx.deepWaterAt(x, z)) go = 0;
   }
   mods.overrideVx = fx * go;
   mods.overrideVz = fz * go;

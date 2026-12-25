@@ -37,9 +37,15 @@ export const AttackMove = z.object({
   knockback: z.number().min(0).max(5).default(0),
   /**
    * How far the attacker may step in towards its target during the wind-up, metres (#310, 0: it
-   * stands its ground). The step stops short of the target, at walls and before a drop.
+   * stands its ground). The step stops short of the target, at bodies and walls, and before a drop or deep
+   * water.
    */
   stepIn: z.number().min(0).max(1.5).default(0),
+  /**
+   * How far it steps with nobody in reach, metres (#310, 0: it stands its ground): enough to look
+   * like a blow, short enough that a missed tap does not carry the player off. Never past `stepIn`.
+   */
+  stepAlone: z.number().min(0).max(0.5).default(0),
   /**
    * How much less than the weapon's whole reach this strike covers, metres (#310): for a swing
    * whose arm does not straighten, so that no hit lands that would be drawn short.

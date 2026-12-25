@@ -209,6 +209,17 @@ A second blind review failed the set on the walk and the run: the attacker went 
   a hit at the end of the reach was drawn up to 26 cm short. It now covers 20 cm less, and its step makes that
   up for anyone standing or closing in. Circling or backing off at the very edge, it misses.
 
+## Amendment (2026-12-25): how far a swing carries, and a camera that does not hurry
+
+- **The finisher closes in up to 1 m** (`stepIn`; the opener 0.8, the second blow 0.4), exactly as far as its target
+  is: the blows before drive the target back. Bodies, walls and drops stop it, and now deep water does too
+  (`SimContext.deepWaterAt`; a predictor is given the same query, as it has no world).
+- **With nobody in reach a swing steps `stepAlone`** (content: 0.5, 0.2 and 0.4 m), so a blow at the air still has
+  weight, and a missed tap cannot carry the player off. A player who is walking gets none: the stick says how far.
+- **The fighting view comes in when an enemy is within 6 m** (`camera/fight-view.ts`; it leaves at 7.5), over half
+  a second instead of a quarter, and never sets off in the first 0.3 s of a swing. Coming in during the first
+  wind-up, it hid the wind-up. A creature that is no enemy brings it in only once blows are traded.
+
 ## Consequences
 
 - `tests/swing-turns.test.ts` holds the largest turn of the weapon, hand and hips in one 60 Hz frame,

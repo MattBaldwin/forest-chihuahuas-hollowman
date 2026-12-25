@@ -128,6 +128,11 @@ export interface SimOptions {
   /** Prediction only (#331): the living bodies near the player, which it has no entities for. */
   othersAround?: () => readonly Body[];
   /**
+   * Where water is too deep to wade (#310). Defaults to `world`'s; prediction, which has no world, is
+   * told.
+   */
+  deepWaterAt?: (x: number, z: number) => boolean;
+  /**
    * The generated world (`generateWorld()` from `@fch/worldgen`). Its terrain heightfield and
    * deadfall logs become the static colliders, and `sim.terrain` answers zone, water, flow and
    * gully queries about it.
@@ -631,6 +636,8 @@ export function createSim(options: SimOptions): Sim {
     config.equipment.statRules.ATTACK_SPEED.base,
   );
   const terrain = prebuilt?.terrain ?? (options.world ? new TerrainQueries(options.world) : null);
+  const deepWaterAt =
+    options.deepWaterAt ?? ((x: number, z: number) => terrain?.waterAt(x, z)?.deep ?? false);
   const staticData = options.world
     ? worldColliders(options.world)
     : (options.staticWorld ?? FLAT_GROUND);
@@ -872,6 +879,7 @@ export function createSim(options: SimOptions): Sim {
       ai,
       observation,
       ...(options.othersAround ? { othersAround: options.othersAround } : {}),
+      deepWaterAt,
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);

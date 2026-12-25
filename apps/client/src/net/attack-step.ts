@@ -10,6 +10,9 @@ const ATTACKS = INPUT_BUTTON.ATTACK_LIGHT | INPUT_BUTTON.ATTACK_HEAVY;
 /** Cosine of how far off the aim a target still counts as aimed at (25°). */
 const AIMED = Math.cos((25 * Math.PI) / 180);
 
+/** A stick pushed further than this is walking (0..1). */
+const PUSHED = 0.3;
+
 /** Someone to step in towards: where they are drawn, and how wide they are (a player's: absent). */
 export interface Foe {
   readonly x: number;
@@ -19,7 +22,8 @@ export interface Foe {
 
 /**
  * How far this tick the attack `cmd` starts or continues should step in towards the nearest of
- * `foes` it is aimed at; 0 for none.
+ * `foes` it is aimed at. With none in reach it is the move's own short step, unless the player is
+ * walking: the stick then says how far.
  */
 export function attackStep(
   prediction: Pick<LocalPrediction, 'state' | 'swingAhead' | 'previewAttack'>,
@@ -44,6 +48,7 @@ export function attackStep(
       radius = f.radius;
     }
   }
-  if (near === Infinity) return 0;
+  const pushed = Math.hypot(cmd.moveX, cmd.moveY) > PUSHED;
+  if (near === Infinity && pushed) return 0;
   return stepInWanted(attack, winding ? combat.elapsed + 1 : 0, near, radius);
 }

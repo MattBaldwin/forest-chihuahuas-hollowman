@@ -16,6 +16,7 @@ export default MovesetType.define({
     knockback: 0.12,
     // The finisher's push leaves the target out of reach: the next chain's opener closes in again.
     stepIn: 0.8,
+    stepAlone: 0.5,
     sweep: 'RIGHT_TO_LEFT',
     motion: 'forehand',
     chainAfterMs: 100,
@@ -32,6 +33,7 @@ export default MovesetType.define({
       knockback: 0.12,
       // Only when the target is at the edge of its reach: a blow lands with the stick, not the tip.
       stepIn: 0.4,
+      stepAlone: 0.2,
       // A bent elbow: from further off it would be drawn short of what it hits. The step makes it up.
       reachLess: 0.2,
       sweep: 'LEFT_TO_RIGHT',
@@ -48,7 +50,9 @@ export default MovesetType.define({
       arcDegrees: 20,
       hitStaggerMs: 250,
       knockback: 0.9,
-      stepIn: 0.4,
+      // It closes in on whoever the blows before drove back.
+      stepIn: 1,
+      stepAlone: 0.4,
       sweep: 'RIGHT_TO_LEFT',
       motion: 'overhead',
       chainAfterMs: 250,
