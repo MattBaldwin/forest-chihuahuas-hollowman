@@ -1,8 +1,12 @@
 import type { Camera, Material, Mesh, Scene, WebGLRenderer } from 'three';
 import {
   type Bone,
+  Color,
+  InstancedMesh,
+  MathUtils,
   Matrix4,
-  type Object3D,
+  Object3D,
+  PlaneGeometry,
   PropertyBinding,
   Quaternion,
   Skeleton,
@@ -21,10 +25,12 @@ import {
 } from '../../characters/gait';
 import type { LoadedPlayerRigs } from '../../characters/rig-loader';
 import { PLAYER_RIGS } from '../../characters/rigs';
+import { contactBlobMaterial } from '../../engine/contact-shadows';
 import { type Body, readBody, showDetail } from './body';
 import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
+import { groundHeight } from './layout';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
 
 /** Standing at ease: weight on one leg, the other knee loose, shoulders tired, an elbow bent. */
@@ -55,29 +61,30 @@ const BEARING = {
     chestYaw: 0.23,
     sway: 0.026,
     bob: 0.017,
-    heelStrike: 0.42,
-    flatAt: 0.26,
-    armSwing: 0.44,
+    plantCentre: -0.02,
+    heelStrike: 0.58,
+    flatAt: 0.24,
+    armSwing: 0.4,
     elbow: 0.32,
-    elbowSwing: 0.32,
+    elbowSwing: 0.1,
   },
   jog: {
     chestYaw: 0.24,
     lean: 0.2,
-    armSwing: 0.55,
-    armCarry: -0.12,
-    elbow: 1.4,
-    elbowSwing: 0.16,
+    armSwing: 0.46,
+    armCarry: -0.2,
+    elbow: 1.2,
+    elbowSwing: 0,
     armCross: 0.05,
     fingerCurl: 1.2,
   },
   run: {
     chestYaw: 0.3,
     lean: 0.32,
-    armSwing: 0.68,
-    armCarry: -0.08,
+    armSwing: 0.5,
+    armCarry: -0.34,
     elbow: 1.45,
-    elbowSwing: 0.16,
+    elbowSwing: 0,
     armCross: 0.06,
     fingerCurl: 1.2,
   },
@@ -115,15 +122,15 @@ const GRIP = {
     },
   },
 };
-/** How much of the clip's swing the flashlight arm keeps. */
-const PUMP = 0.6;
+/** How far the flashlight arm goes with the clip's swing, whose own arms stay low at a run. */
+const PUMP = 1.35;
 /** Whose arm that is: the trial's one player (the last to be dressed). */
 let holder: FistSkeleton | null = null;
 
 /**
  * The right hand closed on that barrel: a pose made for this hand and this prop, not solved. Each
  * finger's three bones, as turns (x, y, z, w) from the open hand of the rest pose. A weapon with
- * another handle needs a table of its own. The free hand is the same, mirrored and half as closed.
+ * another handle needs a table of its own. The free hand is the same, mirrored and a little looser.
  */
 const FIST: Record<string, readonly (readonly [number, number, number, number])[]> = {
   Thumb: [
@@ -153,7 +160,7 @@ const FIST: Record<string, readonly (readonly [number, number, number, number])[
   ],
 };
 
-const LOOSE = 0.55;
+const LOOSE = 0.82;
 
 /** The player's skeleton as the sculpt wears it: the game moves the hands, `FIST` closes them. */
 class FistSkeleton extends Skeleton {
@@ -226,6 +233,64 @@ export class BodyMesh extends SkinnedMesh {
 }
 
 /**
+ * A dark patch under each boot, on the contact shadows' own program: the game's one soft shadow lies
+ * under the whole body, and the feet seem to float on it. It goes as the boot lifts.
+ */
+class Soles extends InstancedMesh {
+  private feet: Object3D[] = [];
+  private readonly dark: Material;
+
+  constructor(dark: Material) {
+    super(new PlaneGeometry().rotateX(-Math.PI / 2), dark, 2);
+    this.dark = dark;
+    for (const i of [0, 1]) {
+      this.setMatrixAt(i, sole.makeScale(0, 0, 0));
+      this.setColorAt(i, shade.setScalar(0));
+    }
+    this.frustumCulled = false;
+    this.renderOrder = -1;
+  }
+  override clone(): this {
+    return new Soles(this.dark) as this;
+  }
+  override raycast(): void {}
+  /** The bones are posed and placed by now: this comes after them among the model's children. */
+  override updateMatrixWorld(force?: boolean): void {
+    super.updateMatrixWorld(force);
+    if (!this.feet.length)
+      this.feet = ['Foot.L', 'Foot.R'].flatMap(
+        (name) => this.parent?.getObjectByName(PropertyBinding.sanitizeNodeName(name)) ?? [],
+      );
+    this.material = this.dark; // each character is given copies of its materials, without their shader
+    this.matrixWorld.identity();
+    this.feet.forEach((foot, i) => {
+      ankle.setFromMatrixPosition(foot.matrixWorld);
+      toes.set(0, 1, 0).transformDirection(foot.matrixWorld).setY(0).normalize();
+      const x = ankle.x + toes.x * 0.055;
+      const z = ankle.z + toes.z * 0.055;
+      const near = 1 - MathUtils.smoothstep(ankle.y - groundHeight(ankle.x, ankle.z), 0.15, 0.3);
+      const slope = (dx: number, dz: number) =>
+        (groundHeight(x - dx, z - dz) - groundHeight(x + dx, z + dz)) / 0.3;
+      up.set(slope(0.15, 0), 1, slope(0, 0.15)).normalize();
+      tilt.setFromUnitVectors(Object3D.DEFAULT_UP, up);
+      tilt.multiply(yaw.setFromAxisAngle(Object3D.DEFAULT_UP, Math.atan2(toes.x, toes.z)));
+      ankle.set(x, groundHeight(x, z) + 0.016, z);
+      this.setMatrixAt(i, sole.compose(ankle, tilt, up.set(0.24, 1, 0.44)));
+      this.setColorAt(i, shade.setScalar(0.62 * near));
+    });
+    this.instanceMatrix.needsUpdate = true;
+    this.instanceColor!.needsUpdate = true;
+  }
+}
+const sole = new Matrix4();
+const shade = new Color();
+const ankle = new Vector3();
+const toes = new Vector3();
+const up = new Vector3();
+const tilt = new Quaternion();
+const yaw = new Quaternion();
+
+/**
  * Gives a hidden body's finger skin to the hand and its shoes to the shins. The flashlight's grip is
  * laid out from the middle of every skin on each finger bone, and the character stands on the lowest
  * skin of each foot, so what isn't drawn would open the hand and lift the boots off the ground.
@@ -294,7 +359,10 @@ export class TrialPlayer {
     const mesh = new BodyMesh(this.body.geometry, material);
     mesh.name = 'TrialPlayer';
     mesh.frustumCulled = false;
-    source.add(mesh);
+    const dark = contactBlobMaterial();
+    dark.userData.occluderFade = false;
+    this.materials.push(dark);
+    source.add(mesh, new Soles(dark));
     mesh.bind(new FistSkeleton(bones, inverses), new Matrix4());
     const rig = PLAYER_RIGS.FEMININE;
     const bearing = Object.entries(BEARING) as [keyof typeof BEARING, Partial<GaitSpec>][];
@@ -319,7 +387,7 @@ export class TrialPlayer {
       sprint: made(GAITS.run.name),
       crouchWalk: made(GAITS.sneak.name),
     };
-    const dressed = { ...rigs.FEMININE, source: source as Object3D, clips };
+    const dressed = { ...rigs.FEMININE, source, clips };
     return { ...rigs, FEMININE: dressed };
   }
 

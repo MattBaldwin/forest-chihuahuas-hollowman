@@ -52,7 +52,9 @@ const CALM: readonly (readonly [string, string])[] = [
     `float ltApart = ltNear;
   outgoingLight -= ( 1.0 - ltNear ) * totalSpecular;
   // In place of the edge, a flat fill keeps someone far off from sinking into the trees at night.
-  outgoingLight += diffuseColor.rgb * vec3( 0.12, 0.18, 0.25 ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );`,
+  outgoingLight += diffuseColor.rgb * vec3( 0.12, 0.18, 0.25 ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
+  // And a cold rim, wide enough to survive at forty pixels across.
+  outgoingLight += vec3( 0.030, 0.062, 0.092 ) * smoothstep( 0.35, 0.9, 1.0 - abs( dot( normalize( ( viewMatrix * vec4( normalize( vLtNormal ), 0.0 ) ).xyz ), normalize( vViewPosition ) ) ) ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );`,
   ],
   ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
 ];

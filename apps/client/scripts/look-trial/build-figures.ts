@@ -54,7 +54,7 @@ for (const [name, triangles] of Object.entries(COPIES)) {
     baked.joints ?? [],
     out,
     triangles,
-    (i) => /^(hair|roots|laces)/.test(parts[i]!),
+    (i) => (name === 'player' ? /^laces/ : /^(hair|roots|laces)/).test(parts[i]!),
     (i) => triangles.drop.test(parts[i]!),
     typeof eyes[0] === 'number' ? [eyes as number[]] : (eyes as number[][]),
     baked.rest,

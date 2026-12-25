@@ -19,6 +19,10 @@ interface Leg {
   trail: number;
   /** Which way its middle joint points: forward (1) or back (-1). */
   bends: 1 | -1;
+  /** Hangs in the air near the end of its swing, then drops (0..1). */
+  hitch?: number;
+  /** From ankle to toes: a foot that trails is carried this much higher, so its toes only scrape. */
+  toes?: number;
 }
 interface Gait {
   /** Ground covered by a stride, as the model is modelled, and the share of it each foot stands. */
@@ -35,32 +39,60 @@ interface Gait {
 
 const TAU = Math.PI * 2;
 const wave = (phase: number, at = 0) => Math.cos(TAU * (phase - at));
+/** Once a stride, a start: up at once at `at`, and slowly down over `long` of the stride. */
+const jerk = (phase: number, at: number, long: number) => {
+  const d = (phase - at + 1) % 1;
+  return d < long ? Math.sin(Math.PI * (d / long) ** 0.42) : 0;
+};
 
 const GAITS: Record<'standing' | 'guardian', Gait> = {
-  // A walk that has forgotten how: one leg steps, the bare one drags after it, the arms just hang.
+  // A walk that has forgotten how. The boot goes out, hangs, and drops; the body falls on to it with
+  // a start that ends in the head; the bare foot scrapes after it. The arms just hang.
   standing: {
-    length: 0.92,
-    duty: 0.64,
+    length: 0.86,
+    duty: 0.62,
     trunk: 'hips',
-    drop: 0.025,
+    drop: 0.03,
     legs: [
-      { joints: ['thigh.l', 'shin.l', 'foot.l'], lands: 0, lift: 0.075, trail: 0.5, bends: 1 },
-      { joints: ['thigh.r', 'shin.r', 'foot.r'], lands: 0.54, lift: 0.02, trail: 0.42, bends: 1 },
+      {
+        joints: ['thigh.l', 'shin.l', 'foot.l'],
+        lands: 0,
+        lift: 0.1,
+        trail: 0.4,
+        bends: 1,
+        hitch: 1,
+      },
+      {
+        joints: ['thigh.r', 'shin.r', 'foot.r'],
+        lands: 0.6,
+        lift: 0.004,
+        trail: 0.62,
+        bends: 1,
+        toes: 0.115,
+      },
     ],
-    shift: (t) => [0.032 * wave(t, 0.3), 0.014 * wave(2 * t, 0.62)],
-    turns: (t) => ({
-      hips: [0.02 * wave(2 * t, 0.1), -0.1 * wave(t), 0.045 * wave(t, 0.3)],
-      belly: [0.02 * wave(2 * t, 0.2), 0.08 * wave(t, 0.03), -0.05 * wave(t, 0.33)],
-      chest: [0.03 * wave(2 * t, 0.25), 0.12 * wave(t, 0.06), -0.05 * wave(t, 0.36)],
-      neck: [0.03 * wave(2 * t, 0.35), -0.05 * wave(t, 0.12), 0.04 * wave(t, 0.45)],
-      head: [0.05 * wave(2 * t, 0.4), -0.05 * wave(t, 0.15), 0.07 * wave(t, 0.48)],
-      'arm.l': [0.2 * wave(t, 0.06), 0, 0.03 * wave(t, 0.3)],
-      'arm.r': [-0.13 * wave(t, 0.1), 0, 0.03 * wave(t, 0.3)],
-      'fore.l': [-0.05 + 0.13 * wave(t, 0.16), 0, 0],
-      'fore.r': [-0.09 * wave(t, 0.2), 0, 0],
-      'hand.l': [0.14 * wave(t, 0.26), 0, 0],
-      'hand.r': [-0.12 * wave(t, 0.3), 0, 0],
-    }),
+    shift: (t) => [
+      0.045 * wave(t, 0.26),
+      0.012 * wave(t, 0.8) - 0.03 * jerk(t, 0, 0.3) + 0.01 * jerk(t, 0.6, 0.25),
+    ],
+    turns: (t) => {
+      const fall = jerk(t, 0, 0.36);
+      const after = jerk(t, 0.05, 0.4);
+      const snap = jerk(t, 0.11, 0.2);
+      return {
+        hips: [0.05 * fall, -0.12 * wave(t), 0.07 * wave(t, 0.26)],
+        belly: [0.06 * after, 0.08 * wave(t, 0.03), -0.08 * wave(t, 0.3)],
+        chest: [0.07 * after, 0.13 * wave(t, 0.06), -0.06 * wave(t, 0.33)],
+        neck: [0.1 * snap, -0.05 * wave(t, 0.12), 0.04 * wave(t, 0.45) - 0.1 * snap],
+        head: [-0.16 * snap, -0.24 * snap, 0.05 * wave(t, 0.48) - 0.2 * snap],
+        'arm.l': [0.12 * wave(t, 0.1) - 0.1 * after, 0, 0.05 * wave(t, 0.3)],
+        'arm.r': [-0.16 * wave(t, 0.14) - 0.08 * after, 0, 0.05 * wave(t, 0.3)],
+        'fore.l': [-0.05 + 0.1 * wave(t, 0.2) - 0.18 * snap, 0, 0],
+        'fore.r': [-0.1 * wave(t, 0.26) - 0.14 * snap, 0, 0],
+        'hand.l': [0.12 * wave(t, 0.3) + 0.2 * snap, 0, 0],
+        'hand.r': [-0.12 * wave(t, 0.36) + 0.2 * snap, 0, 0],
+      };
+    },
   },
   // A trot: diagonal pairs. The back sinks as they land and springs as they push; what is loose lags.
   guardian: {
@@ -178,11 +210,13 @@ export class Stride {
       trail = leg.trail * 0.6 * smooth(Math.max(0, (k - 0.7) / 0.3)); // the heel comes up first
       lift = 0.35 * leg.lift * smooth(Math.max(0, (k - 0.7) / 0.3));
     } else {
-      const k = (own - gait.duty) / (1 - gait.duty);
+      let k = (own - gait.duty) / (1 - gait.duty);
+      if (leg.hitch) k += leg.hitch * 0.13 * Math.sin(TAU * k) * (k < 0.5 ? 0.6 : 1);
       along = reach * (smooth(k) - 0.5);
       lift = leg.lift * (0.35 * (1 - smooth(k)) + Math.sin(Math.PI * k));
       trail = leg.trail * (0.6 * (1 - smooth(k)) + 0.75 * Math.sin(Math.PI * k) * (1 - k));
     }
+    lift += (leg.toes ?? 0) * Math.sin(trail);
     target.set(ankle.x, ankle.y + lift, middle + along);
     from.setFromMatrixPosition(joints[hip]!.matrixWorld);
     solveTwoBone(

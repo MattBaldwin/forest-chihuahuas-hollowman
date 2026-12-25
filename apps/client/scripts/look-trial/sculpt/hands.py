@@ -105,8 +105,9 @@ def detail_hands(o, bones, tendon, joint, nail):
     crease = f * np.maximum(np.maximum(gauss(run - 1, 0.035) * (who > 1), gauss(run - 2, 0.04)), gauss(run - 0.42, 0.04) * (who > 1)) * smooth(0.1, -0.4, back)
     wrinkle = f * smooth(0.3, 0.7, back) * sum(gauss(run - c, 0.022) * ((who > 1) | (c > 1.5)) for c in (0.93, 1.03, 1.95, 2.03))
     wide = np.where(who == 1, 0.0062, 0.0050)
-    bed = f * smooth(1.08, 0.9, np.maximum(np.abs(off) / wide, np.abs(run - 2.92 - 0.05 * (who == 1)) / 0.40)) * smooth(0.25, 0.55, back)
-    rim = f * gauss(np.maximum(np.abs(off) / wide, np.abs(run - 2.92 - 0.05 * (who == 1)) / 0.40) - 1.05, 0.10) * smooth(0.25, 0.55, back)
+    plate = ((np.abs(off) / wide) ** 2.4 + (np.abs(run - 2.92 - 0.05 * (who == 1)) / 0.42) ** 2.4) ** (1 / 2.4)  # an oval, not a square
+    bed = f * smooth(1.08, 0.9, plate) * smooth(0.25, 0.55, back)
+    rim = f * gauss(plate - 1.05, 0.10) * smooth(0.25, 0.55, back)
     cord = tendons(og, bones)
     q = q + n * (tendon * cord + joint * knuckle - 0.0009 * crease - 0.0004 * wrinkle + nail * bed - 0.0006 * rim)[:, None]
     set_points(o, q)

@@ -108,39 +108,51 @@ for _s, _k in (("l", 1), ("r", -1)):
 
 
 def grown(p, eye):
-    """A grown face: brow, long nose, wide jaw, squared chin; and a neck that isn't a post."""
-    p = brush(p, tuple(eye), 0.036, scale=1.25)
-    p = brush(p, (0.03, 1.566, 0.135), (0.036, 0.016, 0.03), move=(0, -0.0045, 0.0065))
-    p = brush(p, (0, 1.562, 0.14), (0.018, 0.02, 0.03), move=(0, -0.002, 0.005))
-    p = brush(p, (0, 1.532, 0.155), (0.014, 0.034, 0.03), move=(0, 0.001, 0.0062), scale=(1.05, 1, 1))
-    p = brush(p, (0, 1.512, 0.165), (0.022, 0.016, 0.03), move=(0, -0.004, 0.004), scale=(1.12, 1, 1))
-    p = brush(p, (0.052, 1.475, 0.055), (0.036, 0.045, 0.055), move=(0.0095, -0.006, 0.002))
-    p = brush(p, (0.024, 1.432, 0.105), (0.03, 0.03, 0.04), move=(0.0075, -0.007, 0.005))
-    p = brush(p, (0, 1.435, 0.12), (0.03, 0.03, 0.04), move=(0, -0.006, 0.0075))
-    p = brush(p, (0.045, 1.495, 0.105), (0.022, 0.026, 0.035), move=(-0.0045, 0, -0.0045))
-    p = brush(p, (0.053, 1.523, 0.1), (0.024, 0.016, 0.035), move=(0.0035, 0.001, 0.0035))
-    p = brush(p, (0, MOUTH_Y, 0.145), (0.036, 0.019, 0.03), move=(0, 0, -0.0022), scale=(1.1, 0.8, 1))
-    p = brush(p, (0.036, 1.553, 0.14), (0.026, 0.012, 0.02), move=(0.001, -0.0022, 0.002))
-    p = brush(p, (0.031, 1.5545, 0.138), (0.021, 0.0075, 0.02), move=(0, -0.0046, 0.0012))  # heavy lids
-    p = brush(p, (0.016, 1.563, 0.145), (0.016, 0.012, 0.02), move=(-0.0015, -0.0035, 0.0035))  # a brow that means it
+    """A grown face with round, simple volumes: big eyes, full cheeks, a soft jaw, and a neck that isn't a post."""
+    p = brush(p, tuple(eye), 0.040, scale=1.42)
+    p = brush(p, (0.03, 1.568, 0.135), (0.036, 0.016, 0.03), move=(0, -0.002, 0.0045))
+    p = brush(p, (0, 1.590, 0.125), (0.050, 0.040, 0.05), move=(0, 0, 0.0040))  # a round forehead
+    p = brush(p, (0.062, 1.590, 0.090), (0.034, 0.045, 0.045), move=(-0.0040, 0, -0.0050))
+    p = brush(p, (0.074, 1.555, 0.045), (0.030, 0.040, 0.050), move=(0.0032, 0, 0))  # temples
+    p = brush(p, (0, 1.532, 0.155), (0.014, 0.034, 0.03), move=(0, 0.001, 0.0045), scale=(1.10, 1, 1))
+    p = brush(p, (0, 1.512, 0.165), (0.022, 0.016, 0.03), move=(0, -0.001, 0.003), scale=(1.12, 1, 1))
+    p = brush(p, (0.044, 1.512, 0.115), (0.030, 0.026, 0.040), move=(0.0032, 0.001, 0.0058))  # the apple of the cheek
+    p = brush(p, (0.052, 1.475, 0.055), (0.036, 0.045, 0.055), move=(0.0050, -0.003, 0.002))
+    p = brush(p, (0.024, 1.432, 0.105), (0.03, 0.03, 0.04), move=(0.0045, -0.003, 0.003))
+    p = brush(p, (0, 1.435, 0.12), (0.03, 0.03, 0.04), move=(0, -0.001, 0.0060))
+    p = brush(p, (0, MOUTH_Y, 0.145), (0.036, 0.019, 0.03), move=(0, 0, -0.0010), scale=(0.98, 0.9, 1))
+    p = brush(p, (0.024, MOUTH_Y, 0.138), 0.012, move=(0, 0.0016, -0.0008))  # corners that rest upwards
+    p = brush(p, (0.034, 1.556, 0.140), (0.024, 0.0085, 0.02), move=(0, -0.0044, 0.0024))  # the upper lids
     return p
 
 
 def hairline(x, y, z):
     ax = np.abs(x)
     a = np.degrees(np.arctan2(ax, z - 0.02))
-    h = np.interp(a, [0, 25, 40, 47, 53, 58, 63, 66, 82, 95, 115, 140, 180], [1.598, 1.598, 1.603, 1.590, 1.558, 1.516, 1.524, 1.568, 1.568, 1.534, 1.515, 1.492, 1.482])
-    ear = (np.abs(z - 0.012) < 0.045) & (ax > 0.0735) & (y < 1.578)
+    h = np.interp(a, [0, 25, 40, 47, 53, 58, 63, 66, 82, 95, 115, 140, 180], [1.598, 1.598, 1.603, 1.592, 1.566, 1.541, 1.545, 1.572, 1.568, 1.534, 1.515, 1.492, 1.482])
+    ear = (np.abs(z - 0.014) < 0.046) & (ax > 0.066) & (y < 1.570)
     return np.where(ear, -0.02, y - h)
 
 
-ROWS_P = (
-    strands("#3f1e10", "#6b3519", "#a5642f", 13, root=0.62, sheen=0.7, coarse=0.8, edge=0.72),
-    strands("#3a1c0f", "#5f2f17", "#925528", 14, root=0.62, sheen=0.6, coarse=0.8, edge=0.72),
-    strands("#32180d", "#522814", "#824a24", 15, root=0.62, sheen=0.55, coarse=0.8, edge=0.72),
-    strands("#43210f", "#75401f", "#b57639", 16, root=0.62, sheen=0.75, coarse=0.8, edge=0.72),
-    strands("#5d4522", "#c39b56", "#e8cf92", 17, root=0.9, coarse=0.5),
-)
+LACES = (strands("#5d4522", "#c39b56", "#e8cf92", 17, root=0.9, coarse=0.5),)
+
+
+def lock(path, up, width, thick):
+    """A fat tapering lock, sixteen points round, for the voxels to melt into its neighbours."""
+    path, k = np.asarray(path), 16
+    tan = np.gradient(path, axis=0)
+    tan /= np.linalg.norm(tan, axis=1)[:, None] + 1e-9
+    up = np.asarray(up, float)
+    up = up - (up * tan).sum(1)[:, None] * tan
+    up /= np.linalg.norm(up, axis=1)[:, None] + 1e-9
+    side, a = np.cross(tan, up), np.arange(k) / k * 2 * np.pi
+    pts, uv, q = [], [], []
+    for i in range(len(path)):
+        pts += list(path[i] + np.cos(a)[:, None] * side[i] * width[i] + np.where(np.sin(a) > 0, 1 - np.abs(np.cos(a)) ** 1.4, np.sin(a) * 0.7)[:, None] * up[i] * thick[i])
+        uv += [(c, i / (len(path) - 1)) for c in np.cos(a)]
+        if i:
+            q += [((i - 1) * k + j, (i - 1) * k + (j + 1) % k, i * k + (j + 1) % k, i * k + j) for j in range(k)]
+    return np.array(pts), q + [tuple(reversed(range(k))), tuple(range(len(pts) - k, len(pts)))], np.array(uv)
 
 
 def plaid(og, col, sleeve_of):
@@ -182,6 +194,12 @@ def lips(og, c):
     c = blend(c, rgb("#cf8a72"), 0.35 * gauss(np.hypot(x / 2.4, y - MOUTH_Y + 0.0065), 0.0028) * on)
     c = blend(c, rgb("#7d4433"), 0.35 * gauss(np.hypot(x / 3.2, y - MOUTH_Y + 0.0150), 0.0032) * on)
     return blend(c, rgb("#43190f"), 0.92 * smooth(1.06, 0.92, u) * gauss(y - MOUTH_Y - 0.0006 * np.cos(x * 420), 0.0010) * on)
+
+
+def curve_through(way, n):
+    from scipy.interpolate import PchipInterpolator
+
+    return PchipInterpolator(np.arange(len(way)), way)(np.linspace(0, len(way) - 1, n))
 
 
 class Player(Hollowed):
@@ -245,7 +263,7 @@ class Player(Hollowed):
         used = np.unique(np.concatenate([np.asarray(f) for f in faces]))
         paint(o, p0[used], "orig")
         subdivide(o, 2)
-        self.carve(o, 260, 0.38)
+        self.carve(o, 260, 0.10)
         q, n, og = points(o), normals(o), painted(o, "orig")
         cav = cavity(o, 8)
         x, y, z = q.T
@@ -274,21 +292,20 @@ class Player(Hollowed):
             up = (y - e[1]) > -0.001
             c = blend(c, rgb("#1d100b"), np.where(near & up, 0.95 * smooth(0.0021, 0.0008, d), 0))
             c = blend(c, rgb("#6b3427"), np.where(near & ~up, 0.6 * smooth(0.0016, 0.0006, d), 0))
-        c = blend(c, rgb("#3a1f13"), 0.6 * smooth(0.071, 0.0735, ax) * gauss(z - 0.052, 0.0075) * smooth(1.497, 1.52, y) * smooth(1.56, 1.55, y))
         st = smooth(1.497, 1.482, y - 0.25 * np.maximum(0, ax - 0.03)) * smooth(1.385, 1.43, y) * smooth(0.0, 0.035, z)
         st = np.maximum(st, 0.7 * smooth(1.500, 1.490, y) * smooth(0.030, 0.018, ax) * smooth(1.480, 1.486, y) * (z > 0.12)) * (1 - lip)
-        c = blend(c, rgb("#5d4034"), 0.42 * relax(st, edges(o), 6) * (0.72 + 0.55 * noise(q * 900, 3)))
+        c = blend(c, rgb("#6b4a39"), 0.24 * relax(st, edges(o), 6) * (0.72 + 0.55 * noise(q * 900, 3)))
         # brows, painted: soft at the edge, thinning out towards the temple
         t = (ax - 0.0115) / 0.0425
         arch = 1.5537 + 0.0085 * np.sin(np.pi * np.clip(t * 0.72, 0, 1)) - 0.0050 * t**2 + 0.0010 * (x > 0)
         brow = smooth(1.0, 0.35, np.abs(y - arch) / (0.0050 * (1 - 0.6 * np.clip(t, 0, 1) ** 2))) * smooth(-0.04, 0.12, t) * smooth(1.04, 0.80, t) * (z > 0.05)
         c = blend(c, rgb("#5f3420"), 0.80 * brow * (0.7 + 0.5 * noise(np.stack([x * 260, (y - 0.5 * ax) * 900, z * 0], 1), 9)))
-        H = hairline(x, y, z) + 0.006 * (noise(q * 160, 5) - 0.5) + 0.004 * (noise(q * 500, 6) - 0.5)
-        c = blend(c, rgb("#5c2f1a"), 0.93 * smooth(-0.004, 0.007, H) * (y > 1.4))
+        H = hairline(x, y, z)
+        c = blend(c, rgb("#5c2f1a"), 0.93 * smooth(-0.001, 0.007, H) * (y > 1.4))
         paint(o, c)
         self.parts.append([o, None, "skin"])
         for i, (e, er) in enumerate(self.eyes):
-            b = eyeball("eye", e, er * 0.99, gaze=(0.02 if i == 0 else -0.02, -0.01, 1), white="#bfae9c", iris="#8a5526")
+            b = eyeball("eye", e, er * 0.99, gaze=(0.02 if i == 0 else -0.02, -0.01, 1), white="#ad9c8a", iris="#7f4a20", iris_size=0.62, pupil=0.5)
             paint(b, points(b), "orig")
             self.parts.append([b, None, f"eye{i}"])
         # the dark behind the lips, or the parting shows the trees behind the head
@@ -320,7 +337,7 @@ class Player(Hollowed):
         c = blend(c, rgb("#8c4a38"), np.clip(cav * 480, 0, 0.7))
         c = blend(c, rgb("#e2ae86"), 0.45 * on["cord"])
         c = blend(c, FL, np.clip(0.5 * on["knuckle"] + 0.38 * on["finger"] * smooth(2.3, 2.9, on["run"]), 0, 0.6))
-        c = blend(c, rgb("#8a5240"), 0.38 * np.maximum(on["crease"], on["wrinkle"]))
+        c = blend(c, rgb("#8a5240"), 0.22 * np.maximum(on["crease"], on["wrinkle"]))
         c = blend(c, rgb("#e6b99c"), 0.8 * on["nail"])
         c = blend(c, rgb("#7a4a38"), 0.7 * on["rim"])
         c = blend(c, rgb("#6b4630"), 0.22 * smooth(0.5, 0.8, fbm(q * 60, 61)) * (0.4 + on["finger"]))
@@ -328,82 +345,105 @@ class Player(Hollowed):
         self.parts.append([o, None, "hands"])
 
     def hair(self, o, H, hn):
-        rng, sc, hq = self.rng, Scalp(o), points(o)
+        """One sculpted mass: a cap with big locks melted into it, combed and painted along each lock."""
+        rng, hq = self.rng, points(o)
         keep = [tuple(f.vertices) for f in o.data.polygons]
-        head = hq[:, 1] > 1.4
-        keep = [f for f in keep if H[list(f)].min() > 0.0005 and head[f[0]]]
-        cap = make("cap", hq + hn * (-0.0012 + 0.0145 * smooth(0.0, 0.03, H) * (0.55 + 0.45 * smooth(1.50, 1.57, hq[:, 1])))[:, None], keep)
-        apply(cap, "DECIMATE", ratio=0.1)
-        cs = Scalp(cap)
-        locks, tone = [], []
+        ragged = H + 0.007 * (noise(hq * 130, 5) - 0.5)
+        keep = [f for f in keep if ragged[list(f)].min() > -0.001 and hq[f[0], 1] > 1.4]
+        rise = 0.0012 + 0.0125 * smooth(0.0, 0.03, H) * (0.45 + 0.55 * smooth(1.50, 1.57, hq[:, 1]))
+        front = smooth(-0.03, 0.06, hq[:, 2]) * smooth(1.592, 1.625, hq[:, 1]) * smooth(0.085, 0.05, np.abs(hq[:, 0]))
+        rise = rise + 0.0130 * front  # the front stands up
+        cap = make("cap", hq + hn * rise[:, None], keep)
+        cs, locks, tone = Scalp(cap), [], []
 
         def add(r0, fl, L, lift, w, th, **kw):
-            locks.append(comb(cs, r0, fl, L, lift, w, th, gap=-0.0012, shape=lite, cling=0.8, **kw))
-            tone.append(int(rng.integers(0, 4)))
+            locks.append(comb(cs, r0, fl, L, lift, w, th, gap=-0.0015, shape=lock, cling=0.8, steps=24, tip=0.03, **kw))
+            tone.append(rng.normal(0, 1))
 
         def down(q, n, t):
             f = q - np.array([0.01, 1.70, -0.03])
             f /= np.linalg.norm(f)
-            return f * np.array([0.55, 1, 1]) + np.array([0, -0.7, -0.12 * (q[2] < 0)])
+            return f * np.array([0.55, 1, 1]) + np.array([0, -0.7, -0.12])
+
+        def aside(q, n, t):  # over the ear, not into it
+            return np.array([0, -0.62 - 0.25 * t, -1.0])
 
         def swept(q, n, t):  # up off the brow, back and a little to the right
-            return np.array([-0.16 + 3.0 * q[0], 1.15 - 1.9 * t, -1.0 + 0.1 * t])
+            return np.array([-0.20 + 3.0 * q[0], 1.15 - 1.9 * t, -1.0 + 0.1 * t])
 
-        HC = np.array([0, 1.565, 0.02])
+        at = np.array([0, 1.565, 0.02])
 
         def root(phi, th):
             d = np.array([np.sin(phi) * np.sin(th), np.cos(th), np.cos(phi) * np.sin(th)])
-            r = cs.t.ray_cast(Vector(HC + d * 0.4), Vector(-d))[0]
+            r = cs.t.ray_cast(Vector(at + d * 0.4), Vector(-d))[0]
             return np.array(r) if r is not None else np.zeros(3)
 
-        # back and sides: rows from the nape up, each covering the last one's roots
-        for th0, num, L, w, lo in ((2.0, 17, 0.030, 0.0080, 100), (1.72, 21, 0.044, 0.0086, 82), (1.4, 23, 0.064, 0.0092, 53), (1.05, 21, 0.084, 0.0100, 53), (0.7, 18, 0.104, 0.0105, 60), (0.32, 13, 0.11, 0.0110, 85)):
+        # back and sides, from the nape up, each row over the last one's roots
+        for th, num, L, w, lo in ((1.98, 15, 0.034, 0.0095, 104), (1.72, 17, 0.046, 0.0105, 84), (1.44, 18, 0.060, 0.0110, 56), (1.16, 17, 0.074, 0.0115, 56), (0.86, 15, 0.090, 0.0120, 60), (0.52, 11, 0.10, 0.0125, 75)):
             for i in range(num):
-                phi = np.radians(lo + (360 - 2 * lo) * (i + rng.uniform(-0.2, 0.2)) / (num - 1))
-                r0 = root(phi, th0 + rng.normal(0, 0.05))
-                if hairline(*r0) < 0.006:
+                r0 = root(np.radians(lo + (360 - 2 * lo) * (i + rng.uniform(-0.22, 0.22)) / (num - 1)), th + rng.normal(0, 0.05))
+                if hairline(*r0) < 0.004:
                     continue
-                deg = abs(np.degrees((phi + np.pi) % (2 * np.pi) - np.pi))
-                L_ = min(L, max(0.022, (r0[1] - (1.562 if deg > 61 else 1.528)) * 1.12)) if deg < 88 else min(L, (r0[1] - 1.482) * 1.1 + 0.004)
-                a, k = rng.uniform(0.0005, 0.0030), np.clip(rng.normal(0.0002, 0.0012), 0, 0.0025)
-                add(r0, down, L_ * rng.uniform(0.86, 1.12), lambda t: a * np.sin(np.pi * t) + k * t**3, w * rng.uniform(0.85, 1.2), 0.0036, steps=5, curl=rng.normal(0, 0.12))
-        for dy, num, L, amp in ((0.0045, 23, 0.098, 0.0100), (0.015, 21, 0.098, 0.0080), (0.027, 19, 0.094, 0.0060), (0.040, 16, 0.09, 0.0045), (0.054, 13, 0.085, 0.004)):
+                a = rng.uniform(0.001, 0.0035)
+                side = r0[2] > -0.012
+                if side and r0[1] < 1.566:
+                    continue
+                room = max(0.020, (r0[1] - (1.560 if side else 1.484)) * (2.4 if side else 1.1))
+                add(r0, aside if side else down, min(L, room) * rng.uniform(0.9, 1.15), lambda t: a * np.sin(np.pi * t), w * rng.uniform(0.8, 1.2), 0.0052, curl=rng.normal(0, 0.10))
+        # the front stands up off the brow and falls back
+        for dy, num, L, amp in ((0.000, 17, 0.080, 0.0050), (0.012, 15, 0.095, 0.0055), (0.028, 13, 0.10, 0.0050), (0.048, 11, 0.10, 0.004), (0.066, 8, 0.095, 0.003)):
             for i in range(num):
-                ph = np.radians(np.interp(i, [0, num - 1], [-60, 60]) + rng.normal(0, 1.6))
+                ph = np.radians(np.interp(i, [0, num - 1], [-58, 58]) + rng.normal(0, 2.5))
                 d = np.array([np.sin(ph), 0, np.cos(ph)])
-                a0 = np.degrees(abs(ph))
-                hy = np.interp(a0, [0, 25, 40, 47, 60], [1.598, 1.598, 1.603, 1.590, 1.572]) + dy + (rng.normal(0, 0.0035) if dy < 0.01 else 0)
-                h = cs.t.ray_cast(Vector(np.array([0, hy, 0.0]) + d * 0.4), Vector(-d))[0]
+                y = np.interp(np.degrees(abs(ph)), [0, 25, 40, 47, 60], [1.598, 1.598, 1.602, 1.592, 1.574]) + dy + rng.normal(0, 0.0022)
+                h = cs.t.ray_cast(Vector(np.array([0, y, 0.0]) + d * 0.4), Vector(-d))[0]
                 if h is None:
                     continue
-                a, k = amp * rng.uniform(0.6, 1.25) * (0.5 + 0.5 * np.cos(ph)) + 0.0012, max(0, rng.normal(0.001, 0.003))
-                add(h, swept, L * rng.uniform(0.85, 1.12) * (0.8 if a0 > 45 else 1), lambda t: a * np.sin(np.pi * min(1, 0.1 + t * 0.9)) ** 0.8 + k * t**3, 0.0098 * rng.uniform(0.8, 1.25), 0.0036, steps=6, curl=rng.normal(0, 0.12), tip=0.08)
-        for s in (1, -1):  # temples and sideburns: short, thin, and out of line
-            for i in range(26):
-                ph, hy = np.radians(rng.uniform(49, 63)), rng.uniform(1.524, 1.585)
-                d = np.array([s * np.sin(ph), 0, np.cos(ph)])
-                h = sc.t.ray_cast(Vector(np.array([0, hy, 0.0]) + d * 0.4), Vector(-d))[0]
-                if h is None or h[2] < 0.046 or hairline(*np.array(h)) < -0.002:
-                    continue
-                back = -0.55 if hy > 1.55 else -0.18
-                locks.append(comb(sc, h, lambda q, n, t: np.array([0, -1.0, back - 0.3 * t]), rng.uniform(0.017, 0.028), lambda t: 0.0006 + 0.001 * t, 0.0056 * rng.uniform(0.7, 1.2), 0.0016, steps=3, gap=0.0002, shape=lite, tip=0.05, cling=0.6))
-                tone.append(int(rng.integers(0, 3)))
-        for zz, num in ((-0.03, 8), (-0.008, 10), (0.014, 11), (0.036, 11), (0.056, 11), (0.074, 10)):
-            for i in range(num):
-                xx = np.interp(i, [0, num - 1], [-0.056, 0.058]) + rng.normal(0, 0.002)
-                h = cs.t.ray_cast(Vector((xx, 1.9, zz + rng.normal(0, 0.003))), Vector((0, -1, 0)))[0]
-                if h is None:
-                    continue
-                a = rng.uniform(0.001, 0.0045)
-                add(h, swept, rng.uniform(0.075, 0.095), lambda t: a * np.sin(np.pi * min(1, 0.1 + t * 0.9)), 0.0125 * rng.uniform(0.85, 1.2), 0.0038, steps=5, curl=rng.normal(0, 0.1), tip=0.08)
-        for x0, L, dx in ((0.004, 0.05, -0.75), (-0.016, 0.043, -0.5)):  # two that got away, over the brow
-            h = np.array(cs.t.ray_cast(Vector((x0, 1.606, 0.4)), Vector((0, 0, -1)))[0])
-            add(h, lambda q, n, t: np.array([dx + 0.3 * t, 0.35 - 1.9 * t, 0.6 - 0.5 * t]), L, lambda t: 0.011 * np.sin(np.pi * min(1, 0.15 + 0.75 * t)), 0.0066, 0.0032, steps=6, tip=0.05)
-        paint(cap, points(cap), "orig")
-        paint(cap, np.tile(rgb("#6e3a1d"), (len(points(cap)), 1)))
-        self.parts.append([cap, None, "cap"])
-        h = strip_object("hair-low", locks, lambda i: tone[i], len(ROWS_P))
-        paint(h, points(h), "orig")
+                a = amp * rng.uniform(0.75, 1.2) * (0.35 + 0.65 * np.cos(ph))
+                add(h, swept, L * rng.uniform(0.9, 1.12), lambda t: a * np.sin(np.pi * min(1, 0.12 + t * 0.88)) ** 0.8, 0.0118 * rng.uniform(0.8, 1.25), 0.0058, curl=rng.normal(0, 0.10))
+        for x0, L, dx in ((0.006, 0.052, -0.75), (-0.018, 0.044, -0.5)):  # two that got away, over the brow
+            h = np.array(cs.t.ray_cast(Vector((x0, 1.608, 0.4)), Vector((0, 0, -1)))[0])
+            add(h, lambda q, n, t: np.array([dx + 0.3 * t, 0.35 - 1.9 * t, 0.6 - 0.5 * t]), L, lambda t: 0.011 * np.sin(np.pi * min(1, 0.15 + 0.75 * t)), 0.0075, 0.0040)
+
+        apply(cap, "SOLIDIFY", thickness=0.012, offset=-1)
+        q, f = [points(cap)], [tuple(p.vertices) for p in cap.data.polygons]
+        for p, lf, _ in locks:
+            k = sum(len(a) for a in q)
+            q.append(p)
+            f += [tuple(i + k for i in a) for a in lf]
+        bpy.data.objects.remove(cap)
+        h = make("hair", np.concatenate(q), f)
+        apply(h, "REMESH", mode="VOXEL", voxel_size=0.0011)
+        for grow in (0.0018, -0.0018):  # grown, melted and shrunk again: closes pinholes and slits between locks
+            set_points(h, points(h) + normals(h) * grow)
+            apply(h, "REMESH", mode="VOXEL", voxel_size=0.0011)
+        set_points(h, relax(points(h), edges(h), 3))
+        # what lies inside the head is never seen
+        q, sc = points(h), Scalp(o)
+        deep = np.array([(v - a) @ b for v in q for a, b in (sc.on(v),)]) < -0.0008
+        h2 = make("hair", q, [tuple(p.vertices) for p in h.data.polygons if not deep[list(p.vertices)].all()])
+        bpy.data.objects.remove(h)
+        h = h2
+        keep_biggest(h)  # crumbs too small to have a normal
+        # paint along the lock each point belongs to: dark at the root, warm at the tip
+        lq, uv = np.concatenate([p for p, _, _ in locks]), np.concatenate([u for _, _, u in locks])
+        faces, own = [], np.concatenate([np.full(len(p), i) for i, (p, _, _) in enumerate(locks)])
+        for (p, lf, _), k in zip(locks, np.cumsum([0] + [len(p) for p, _, _ in locks])):
+            faces += [tuple(i + k for i in a) for a in lf if len(a) == 4]
+        near, q = BVHTree.FromPolygons([tuple(v) for v in lq], faces), points(h)
+        i = np.array([faces[near.find_nearest(Vector(v))[2]] for v in q])
+        k = 1 / (((lq[i] - q[:, None]) ** 2).sum(2) + 1e-8)
+        u, t = ((uv[i] * k[..., None]).sum(1) / k.sum(1)[:, None]).T
+        seed = own[i[:, 0]]
+        fine = fbm(np.stack([u * 4 + seed * 7.3, t * 1.2, seed * 1.7], 1), 13) - 0.5
+        cav = relax(cavity(h, 8), edges(h), 2)
+        k = np.clip(0.16 + 0.62 * t + 0.12 * np.array(tone)[seed] + 0.95 * fine - 0.16 * u**2, 0, 1)
+        c = blend(np.tile(rgb("#47210f"), (len(q), 1)), rgb("#7a3f1d"), smooth(0.05, 0.5, k))
+        c = blend(c, rgb("#b87236"), 0.9 * smooth(0.5, 0.95, k))
+        c = blend(c, rgb("#2b120a"), np.clip(cav * 300, 0, 0.75))
+        c = blend(c, rgb("#c07a3c"), np.clip(-cav * 160, 0, 0.35))
+        paint(h, c)
+        paint(h, q, "orig")
         self.parts.append([h, None, "hair"])
 
     # --- clothes -----------------------------------------------------------------------------------
@@ -478,7 +518,7 @@ class Player(Hollowed):
             self.parts.append([o, "done", name])
             if name == "shirt":  # one clean layer, for what lies on it
                 self.shell = make("shell", d["q"], [[i for i in f if i >= 0] for f in d["F"].tolist()])
-        self.still("cuffs", lambda q: (sleeve(q) > 1.17) & (sleeve(q) < 1.40), lambda q: 0.021 + 0.004 * ns(q, 45, 5), 0.006)
+        self.cuffs()
         self.collar("shirt", self.dress, "collar")
         self.pack()
         bpy.data.objects.remove(body)
@@ -495,13 +535,61 @@ class Player(Hollowed):
         F = [tuple(f.vertices) for f in o.data.polygons]
         F = [f for f in F if good[list(f)].all()]
         bpy.data.objects.remove(o)
-        q = smooth_rim(q, F, np.ones(len(q), bool), 40 if name == "cuffs" else 8)
+        q = smooth_rim(q, F, np.ones(len(q), bool), 8)
         o = make(name, q, F)
         q = points(o)
         paint(o, q, "orig")
         set_points(o, self.dress(q))
         self.finish(o, name)
         self.parts.append([o, "done", name])
+
+    def cuffs(self):
+        """Sleeves rolled twice: one band each, whose section turns in at both ends, so that no layer can cross another."""
+        body = make("arm", self.p, self.g["body"])
+        t = tree(body)
+        profile = np.array([(1.340, 3), (1.372, 5), (1.392, 9), (1.398, 14), (1.390, 19), (1.360, 22), (1.326, 21), (1.314, 19.5), (1.302, 23), (1.270, 26), (1.215, 25.5), (1.180, 22), (1.168, 16), (1.172, 9), (1.190, 4)], float)
+        way = curve_through(profile, 34)
+        n, Q, F = 64, [], []
+        for side in "lr":
+            e, w = (np.array(self.bones[f"{b}.{side}"][0]) for b in ("fore", "hand"))
+            ax = (w - e) / np.linalg.norm(w - e)
+            u = np.array([0, 0.2, -1.0])
+            u -= (u @ ax) * ax
+            u /= np.linalg.norm(u)
+            v = np.cross(ax, u)
+            rings = []
+            for at in np.linspace(1.15, 1.42, 10):  # how thick the arm is under it, smoothed
+                c, r = e + (at - 1) * (w - e), []
+                for a in np.arange(n) * 2 * np.pi / n:
+                    d = np.cos(a) * u + np.sin(a) * v
+                    hit = t.ray_cast(Vector(c), Vector(d))[3]
+                    r.append(min(hit or 0.06, 0.06))
+                for _ in range(12):
+                    r = [(r[k - 1] + 2 * r[k] + r[(k + 1) % n]) / 4 for k in range(n)]
+                rings.append(r)
+            rings, base = np.array(rings), sum(len(q) for q in Q)
+            a = np.arange(n) * 2 * np.pi / n
+            for at, off in way:
+                skew = at + 0.016 * np.sin(a + 1) + 0.008 * np.sin(2 * a)  # rolled by hand
+                r = np.array([np.interp(at, np.linspace(1.15, 1.42, 10), rings[:, k]) for k in range(n)])
+                r = r + off / 1000 * (1 + 0.10 * np.sin(3 * a + at * 9) + 0.06 * np.sin(5 * a + 2))
+                Q.append(e + (skew - 1)[:, None] * (w - e) + r[:, None] * (np.cos(a)[:, None] * u + np.sin(a)[:, None] * v))
+            for i in range(len(way) - 1):
+                for k in range(n):
+                    b = [base + i * n + k, base + i * n + (k + 1) % n, base + (i + 1) * n + (k + 1) % n, base + (i + 1) * n + k]
+                    F.append(tuple(b))
+        bpy.data.objects.remove(body)
+        q = np.concatenate(Q)
+        o = make("cuffs", q, F)
+        # facing out: the middle of the band must look away from the arm
+        mid = 20 * n
+        out = normals(o)[mid] @ (q[mid] - q[mid : mid + n].mean(0))
+        if out < 0:
+            o.data.flip_normals()
+        paint(o, q, "orig")
+        set_points(o, self.dress(q))
+        self.finish(o, "cuffs")
+        self.parts.append([o, "done", "cuffs"])
 
     def laces(self):
         boots = Scalp(self.parts[-1][0])
@@ -513,7 +601,7 @@ class Player(Hollowed):
                 for s in (1, -1):
                     a, e = at(0.220 - s * 0.021, 0.080 + 0.070 * t, 0.10 - 0.045 * t), at(0.220 + s * 0.021, 0.092 + 0.070 * t, 0.095 - 0.045 * t)
                     T.append(rope([boots.outside(a + (e - a) * u + np.array([0, 0.004, 0.014]) * u * (1 - u) * 4, 0.0004) for u in np.linspace(0, 1, 5)], 0.0027, 3))
-        l = strip_object("laces-low", T, lambda i: 4, len(ROWS_P))
+        l = strip_object("laces-low", T, lambda i: 0, len(LACES))
         q = points(l)  # they move with the shin and foot
         rest = np.where(q[:, :1] > 0, [[0.22, 0.12, 0.07]], [[-0.22, 0.12, 0.07]])
         paint(l, rest, "orig")
@@ -710,9 +798,9 @@ class Player(Hollowed):
         N = len(q)
         inner = q - normals(o) * thick
         reach = {"collar": 9, "shirt": 0.05, "cuffs": 0.02}.get(kind, 0.03)
-        FF = F + [tuple(N + i for i in reversed(f)) for f in F if d[list(f)].min() < reach]
+        FF = F + [tuple(N + i for i in reversed(f)) for f in F if kind != "cuffs" and d[list(f)].min() < reach]
         have = {(f[i], f[(i + 1) % len(f)]) for f in F for i in range(len(f))}
-        for a, b in rim:
+        for a, b in rim if kind != "cuffs" else ():
             if (a, b) not in have:
                 a, b = b, a
             FF.append((b, a, a + N, b + N))
@@ -749,7 +837,7 @@ class Player(Hollowed):
             yield y - 0.172
 
 
-TRIS = dict(hands=2600, skin=3500, eye0=150, eye1=150, mouth=60, cap=300, tee=500, shirt=2900, cuffs=750, collar=600, trousers=1950, boots=1500, bag=1500, roll=450, straps=700)
+TRIS = dict(hands=2600, skin=3500, eye0=150, eye1=150, mouth=60, hair=5200, tee=500, shirt=2900, cuffs=900, collar=600, trousers=1950, boots=1500, bag=1500, roll=450, straps=700)
 JOINT = {"hips": "Hips", "belly": "Abdomen", "neck": "Neck", "head": "Head", "clav": "Shoulder", "arm": "UpperArm", "fore": "LowerArm", "hand": "Hand", "thigh": "UpperLeg", "shin": "LowerLeg", "foot": "Foot"}
 
 
@@ -805,9 +893,9 @@ if __name__ == "__main__":
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(folder, "player.blend"))
     lows = [l for _, l in pairs]
     face = lambda c: 1.9 if c[1] > 1.5 and c[2] > 0.06 else 1.0 if c[1] > 1.4 else 1.15
-    scales = {"skin-low": face, "hands-low": 1.5, "eye0-low": 1.8, "eye1-low": 1.8, "mouth-low": 0.4, "cap-low": 0.25, "roll-low": 0.8, "bag-low": 0.9}
+    scales = {"skin-low": face, "hands-low": 1.5, "eye0-low": 1.8, "eye1-low": 1.8, "mouth-low": 0.4, "hair-low": 0.8, "roll-low": 0.8, "bag-low": 0.9}
     flannel = lambda og, c: plaid(og, c, H.arm_at)
-    data = bake.bake(pairs, folder, "player", 2048, scales=scales, strips=strips, rows=ROWS_P, reach={None: 0.012, "skin-low": 0.009, "hands-low": 0.005, "cuffs-low": 0.0035, "shirt-low": 0.009}, relief=1024, texels={**{k + "-low": flannel for k in ("shirt", "cuffs", "collar")}, "skin-low": lips}, keep="orig", clear=("eye0-low", "eye1-low"))
+    data = bake.bake(pairs, folder, "player", 2048, scales=scales, strips=strips, rows=LACES, reach={None: 0.012, "skin-low": 0.009, "hands-low": 0.005, "cuffs-low": 0.0035, "shirt-low": 0.009}, relief=1024, texels={**{k + "-low": flannel for k in ("shirt", "cuffs", "collar")}, "skin-low": lips}, keep="orig", clear=("eye0-low", "eye1-low"))
     with open(os.path.join(folder, "player.json"), "w") as f:
         json.dump(bind(H, data), f)
     lows += strips

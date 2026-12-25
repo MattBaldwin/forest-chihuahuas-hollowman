@@ -141,6 +141,15 @@ export class FigureSet {
     for (const p of shape.userData.eyes as number[][]) {
       const eye = new Mesh(new SphereGeometry(r, 10, 8), cold ? this.cold : this.warm);
       eye.position.set(p[0]!, p[1]!, p[2]!);
+      // From across the clearing it is still a point of light, never smaller than a pixel or two.
+      eye.onBeforeRender = (_renderer, _scene, camera) => {
+        now.setFromMatrixPosition(eye.matrixWorld);
+        const far = now.distanceTo(slope.setFromMatrixPosition(camera.matrixWorld));
+        const size = Math.max(1, (0.0013 * Math.min(far, 25)) / r);
+        eye.scale.setScalar(size);
+        eye.updateMatrix();
+        eye.matrixWorld.multiplyMatrices(g.matrixWorld, eye.matrix);
+      };
       this.night.push(eye);
       g.add(eye);
     }

@@ -34,7 +34,8 @@ OUTER *= np.sign((OUTER * (SICKLE - V(0, 0.262, -0.105))).sum(1))[:, None]
 # Long hair hangs from its outer side: one soft plume, broken into locks only along the edge
 PLUME = SICKLE + OUTER * np.interp(np.linspace(0, 1, 15), (0, 0.12, 0.45, 0.8, 1), (0, 0.004, 0.017, 0.013, 0.003))[:, None]
 FULL = np.interp(np.linspace(0, 1, 15), (0, 0.12, 0.45, 0.8, 1), (0.0080, 0.0085, 0.0100, 0.0070, 0.0014))
-LOCKS = [(PLUME[i], PLUME[i] + (0.90 * WAY[i] + 0.42 * OUTER[i]) * 0.036 * k, 0.0088 * k) for i, k in ((3, 0.7), (5, 0.95), (7, 1.0), (9, 0.95), (11, 0.8), (13, 0.7))]
+LOCKS = [(PLUME[i], PLUME[i] + (0.90 * WAY[i] + 0.42 * OUTER[i]) * 0.036 * k, 0.0088 * k) for i, k in ((3, 0.7), (5, 0.95), (7, 1.0), (9, 0.85), (11, 0.6))]
+LOCKS.append((SICKLE[13], SICKLE[14] + WAY[14] * 0.026, 0.0066))  # and one soft point at the tip
 
 
 # Hair is modelled only where it breaks the outline: (root, tip, thickness), for the left side
@@ -42,10 +43,10 @@ TUFTS = [
     (V(0.000, 0.182, 0.122), V(0.000, 0.142, 0.134), 0.0145),
     (V(0.018, 0.188, 0.118), V(0.019, 0.150, 0.127), 0.0130),
     (V(0.031, 0.192, 0.106), V(0.039, 0.160, 0.115), 0.0110),
-    (V(0.032, 0.232, 0.104), V(0.053, 0.196, 0.104), 0.0130),  # the ruff, at the sides of the neck
-    (V(0.034, 0.246, 0.092), V(0.052, 0.216, 0.074), 0.0125),
+    (V(0.024, 0.224, 0.100), V(0.042, 0.190, 0.100), 0.0115),  # the ruff, at the sides of the neck
+    (V(0.025, 0.238, 0.088), V(0.041, 0.206, 0.072), 0.0105),
     (V(0.037, 0.272, 0.118), V(0.049, 0.250, 0.098), 0.0088),  # cheek
-    (V(0.036, 0.260, 0.116), V(0.041, 0.235, 0.104), 0.0085),
+    (V(0.034, 0.264, 0.116), V(0.037, 0.246, 0.103), 0.0078),
     (V(0.036, 0.150, -0.116), V(0.037, 0.122, -0.136), 0.0105),  # breeches
     (V(0.038, 0.130, -0.108), V(0.040, 0.102, -0.124), 0.0085),
 ]
@@ -90,20 +91,20 @@ def shape(p, side):
         (ball(V(0, 0.166, 0.098), V(0.037, 0.044, 0.032)), 0.03),
         (ball(V(0, 0.176, -0.038), V(0.035, 0.036, 0.062)), 0.03),
         (ball(V(0, 0.180, -0.096), V(0.040, 0.042, 0.044)), 0.03),
-        (limb((0, 0.190, 0.084), (0, 0.262, 0.120), 0.043, 0.035), 0.03),
+        (limb((0, 0.190, 0.080), (0, 0.262, 0.112), 0.0365, 0.0255), 0.024),
         (limb((0, 0.214, 0.045), (0, 0.206, -0.09), 0.014, 0.014), 0.03),
     ):
         d = smin(d, f(p), k)
     # legs: weight on the near fore, the other a step ahead; hind legs braced
     fz, hz = (0.004, 0.0) if side > 0 else (0.026, -0.022)
-    fore = limb((0.036, 0.165, 0.070), (0.041, 0.112, 0.048 + fz * 0.4), 0.025, 0.0155)
+    fore = limb((0.036, 0.165, 0.070), (0.041, 0.112, 0.048 + fz * 0.4), 0.0235, 0.0138)
     d = smin(d, fore(m), 0.018)
-    low = limb((0.041, 0.112, 0.048 + fz * 0.4), (0.040, 0.044, 0.056 + fz), 0.0145, 0.0095)(m)
-    low = smin(low, limb((0.040, 0.044, 0.056 + fz), (0.041, 0.014, 0.064 + fz), 0.0098, 0.0092)(m), 0.008)
+    low = limb((0.041, 0.112, 0.048 + fz * 0.4), (0.040, 0.044, 0.056 + fz), 0.0130, 0.0084)(m)
+    low = smin(low, limb((0.040, 0.044, 0.056 + fz), (0.041, 0.014, 0.064 + fz), 0.0087, 0.0084)(m), 0.008)
     d = smin(d, low, 0.024)
     d = smin(d, ball(V(0.036, 0.150, -0.092), V(0.022, 0.044, 0.036))(m), 0.018)
-    hind = limb((0.041, 0.122, -0.078), (0.043, 0.062, -0.128 + hz), 0.0185, 0.0095)(m)
-    hind = smin(hind, limb((0.043, 0.062, -0.128 + hz), (0.044, 0.014, -0.112 + hz), 0.0095, 0.0085)(m), 0.007)
+    hind = limb((0.041, 0.122, -0.078), (0.043, 0.062, -0.128 + hz), 0.0172, 0.0085)(m)
+    hind = smin(hind, limb((0.043, 0.062, -0.128 + hz), (0.044, 0.014, -0.112 + hz), 0.0085, 0.0077)(m), 0.007)
     d = smin(d, hind, 0.024)
     for x0, z0 in ((0.041, 0.070 + fz), (0.044, -0.103 + hz)):  # paws: a pad and four toes with nails
         paw = ball(V(x0, 0.0098, z0), V(0.0125, 0.0098, 0.0150))(m)
@@ -113,9 +114,9 @@ def shape(p, side):
             paw = np.minimum(paw, limb((x0 + tx * 1.05, 0.0062, z0 + tz + 0.006), (x0 + tx * 1.12, 0.0022, z0 + tz + 0.0118), 0.0019, 0.0007)(m))
         d = smin(d, paw, 0.005)
     # head: a round dome, a clear stop, a fine tapering snout, cheeks that carry a bite
-    h = ball(V(0, 0.299, 0.126), V(0.0450, 0.0415, 0.0445))(p)
+    h = ball(V(0, 0.301, 0.126), V(0.0480, 0.0440, 0.0465))(p)
     h = smin(h, ball(V(0.0255, 0.2755, 0.140), V(0.0205, 0.0195, 0.0240))(m), 0.014)
-    h = smin(h, limb((0, 0.2790, 0.156), (0, 0.2738, 0.2030), 0.0178, 0.0078)(p), 0.009)
+    h = smin(h, limb((0, 0.2765, 0.156), (0, 0.2738, 0.2030), 0.0168, 0.0078)(p), 0.006)
     h = smin(h, ball(V(0.0062, 0.2690, 0.1960), V(0.0066, 0.0066, 0.0130))(m), 0.005)  # the lip over the fang
     h = smin(h, ball(V(0, 0.2676, 0.2020), V(0.0072, 0.0060, 0.0062))(p), 0.005)  # the lips meet under the nose
     # the brow shades the eyes without a scowl
@@ -166,7 +167,9 @@ def shape(p, side):
     t = np.full(d.shape, 1.0)
     for i in range(len(SICKLE) - 1):
         t = np.minimum(t, limb(SICKLE[i], SICKLE[i + 1], THICK[i], THICK[i + 1])(p))
-        t = smin(t, limb(PLUME[i], PLUME[i + 1], FULL[i], FULL[i + 1])(p), 0.008)
+        w = V(0.0085 * np.sin(np.pi * min(1, 0.12 + i / 15)), 0, 0)  # wider than it is deep, seen from behind
+        for s in (-1, 1):
+            t = smin(t, limb(PLUME[i] + s * w, PLUME[i + 1] + s * w, FULL[i] * 0.8, FULL[i + 1] * 0.8)(p), 0.008)
     for a, b, w in LOCKS:
         t = smin(t, limb(a, b, w, 0.0012)(p), 0.007)
     d = smin(d, t, 0.012)
@@ -235,7 +238,6 @@ def coat(q, n):
     face = blend(np.tile(rgb("#a9581f"), (len(q), 1)), rgb("#66311a"), 0.8 * smooth(0.312, 0.332, y + 0.008 * body))
     mask = np.maximum(gauss(np.hypot((ax - 0.0215) / 1.3, y - 0.2895), 0.0150), 0.8 * smooth(0.012, 0.004, ax) * smooth(0.288, 0.30, y) * smooth(0.135, 0.15, z)) * (z > 0.11)
     face = blend(face, rgb("#43230f"), 0.55 * mask)
-    face = blend(face, rgb("#e2c391"), 0.45 * gauss(np.hypot((ax - 0.0165) / 1.4, (y - 0.3100) * 1.3 + 0.002 * body), 0.0052) * (z > 0.12))  # brow spots
     # the pale of the throat runs up over the jaw and the lower cheek and thins out into the red
     pale = smooth(0.276, 0.256, y + 0.021 * legs + 0.25 * np.maximum(ax - 0.022, 0) - 0.12 * np.maximum(z - 0.165, 0))
     face = blend(face, rgb("#dcc7a4"), 0.9 * pale)
@@ -249,7 +251,10 @@ def coat(q, n):
     # the tail: dark along the inside, pale feathers under it
     at = np.maximum(smooth(-0.120, -0.140, z) * (y > 0.19 - 0.6 * (z + 0.13)), (z < -0.09) * smooth(0.24, 0.25, y))
     under = smooth(-0.002, 0.010, cKDTree(SICKLE).query(q)[0] - 0.0120 + 0.004 * body) * (np.hypot(y - 0.262, z + 0.105) > 0.062)
-    return blend(c, blend(np.tile(rgb("#3a2117"), (len(q), 1)), rgb("#c99a63"), 0.85 * under), at)
+    near = cKDTree(SICKLE).query(q)[1]
+    under = under * smooth(0.0015, 0.0065, np.abs(x - SICKLE[near][:, 0]) + 0.003 * body)  # dark down the middle
+    under = np.maximum(under, smooth(11.0, 13.2, near + 1.5 * body))  # and pale at the tip
+    return blend(c, blend(np.tile(rgb("#3a2117"), (len(q), 1)), rgb("#d6b07c"), 0.9 * under), at)
 
 
 def paint_coat(o):
@@ -302,7 +307,7 @@ def proportions(q):
     x, y, z = q.T
     snout = smooth(0.024, 0.015, np.abs(x)) * (y > 0.245) * (z > 0.15)
     q[:, 1] = y + snout * smooth(0.168, 0.186, z) * 0.17 * (y - 0.270)
-    q[:, 2] = np.where(z < 0.03, 0.03 + 0.86 * (z - 0.03), z - snout * 0.30 * np.maximum(z - 0.172, 0))
+    q[:, 2] = np.where(z < 0.03, 0.03 + 0.86 * (z - 0.03), z - snout * 0.46 * np.maximum(z - 0.170, 0))
     return q
 
 
@@ -315,7 +320,7 @@ if __name__ == "__main__":
     # a cord with a river stone: a gift, not a collar
     sc = Scalp(o)
     a = np.linspace(0, 2 * np.pi, 41)
-    ring = [V(0, 0.224 - 0.016 * np.cos(k), 0.100 + 0.004 * np.cos(k)) + V(np.sin(k), -0.4 * np.cos(k), np.cos(k) * (1 if np.cos(k) > 0 else 0.55)) * 0.06 for k in a]
+    ring = [V(0, 0.214 - 0.012 * np.cos(k), 0.096 + 0.004 * np.cos(k)) + V(0.75 * np.sin(k), -0.4 * np.cos(k), np.cos(k) * (1 if np.cos(k) > 0 else 0.55)) * 0.06 for k in a]
     ring = [sc.on(v)[0] + sc.on(v)[1] * 0.0008 for v in ring]
     for _ in range(3):  # smoothed, then laid back on the fur
         ring = [(ring[k - 1 if k else -2] + 2 * v + ring[(k + 1) % 40]) / 4 for k, v in enumerate(ring)]
