@@ -224,31 +224,31 @@ class Hollowed:
     def insides(self):
         """A cage of roots where the ribs were, a root for a spine, and dead leaves in the bottom."""
         rng, T, leaves = self.rng, [], []
-        tt = np.linspace(0, 1, 9)
+        tt = np.linspace(0, 1, 6)
         for i in range(9):  # up through the neck into the head
             a, s = rng.uniform(-0.03, 0.012), rng.uniform(0, 6)
-            ys = np.linspace(1.10, rng.uniform(1.52, 1.60), 9)
-            neck = 0.35 + 0.65 * np.abs(np.linspace(-1, 1, 9)) ** 1.5
+            ys = np.linspace(1.10, rng.uniform(1.52, 1.60), 6)
+            neck = 0.35 + 0.65 * np.abs(np.linspace(-1, 1, 6)) ** 1.5
             T.append(rope(np.stack([a * neck * 2.2 - 0.012 * tt + 0.008 * np.sin(7 * tt + s), ys, 0.0 + 0.045 * tt + rng.uniform(-0.01, 0.03) * neck], 1), 0.0042 * (1 - 0.8 * tt) * rng.uniform(0.7, 1.5) + 0.0008, 3))
-        spine = np.stack([0.006 * np.sin(9 * tt), np.linspace(0.98, 1.44, 9), -0.052 + 0.012 * np.cos(6 * tt)], 1)
-        T.append(rope(spine, 0.019 - 0.007 * tt, 6))
+        spine = np.stack([0.006 * np.sin(9 * tt), np.linspace(0.98, 1.44, 6), -0.052 + 0.012 * np.cos(6 * tt)], 1)
+        T.append(rope(spine, 0.019 - 0.007 * tt, 5))
         for i in range(6):
             for s in (1, -1):
                 y = 1.325 - 0.044 * i + rng.uniform(-0.007, 0.007)
                 stop = rng.uniform(0.6, 0.98)
-                k = np.linspace(0, stop, 9)
+                k = np.linspace(0, stop, 6)
                 th = np.pi - k * np.pi * 0.93
                 w, dz = 0.098 + 0.012 * np.sin(i * 0.6), 0.082
                 path = np.stack([s * w * np.sin(th), y - 0.05 * np.sin(np.pi * k * 0.7) + 0.004 * np.sin(11 * k + i), 0.02 + dz * np.cos(th)], 1)
-                T.append(rope(path, 0.0105 * (1 - 0.72 * (k / stop) ** 2) * rng.uniform(0.8, 1.15), 5, 0.75))
+                T.append(rope(path, 0.0105 * (1 - 0.72 * (k / stop) ** 2) * rng.uniform(0.8, 1.15), 4, 0.75))
         for i in range(16):  # leaves that blew in and stayed
             at = np.array([rng.normal(0.0, 0.045), 1.085 + rng.uniform(0, 0.02), rng.uniform(-0.01, 0.085)])
             d = rng.normal(size=3) * np.array([1, 0.35, 1])
             d /= np.linalg.norm(d)
-            path = at + np.linspace(-0.026, 0.026, 5)[:, None] * d + np.array([0, 1, 0]) * (np.linspace(-1, 1, 5) ** 2)[:, None] * 0.008
-            pr = np.array([0.15, 0.85, 1, 0.7, 0.05])
+            path = at + np.linspace(-0.026, 0.026, 3)[:, None] * d + np.array([0, 1, 0]) * (np.linspace(-1, 1, 3) ** 2)[:, None] * 0.008
+            pr = np.array([0.15, 1, 0.05])
             leaves.append(len(T))
-            T.append(lite(path, np.tile([0, 1.0, 0.2], (5, 1)), 0.014 * pr, 0.0015 * pr))
+            T.append(lite(path, np.tile([0, 1.0, 0.2], (3, 1)), 0.014 * pr, 0.0015 * pr))
         skin = tree(make("hull", self.p, self.g["body"]))
         for i, (P, Q, uv) in enumerate(T):
             P = np.array(P)
@@ -281,7 +281,7 @@ class Hollowed:
                     continue
                 if r0[0] < -0.03 and r0[2] > 0.0 and rng.random() < 0.75:
                     continue
-                locks.append(comb(sc, r0, fall, L * rng.uniform(0.6, 1.3), lambda t, a=rng.uniform(0.0, 0.004): a * t, 0.0105 * rng.uniform(0.6, 1.3), 0.0022, steps=6, curl=rng.normal(0, 0.12), tip=0.05, droop=0.35, shape=lite))
+                locks.append(comb(sc, r0, fall, L * rng.uniform(0.6, 1.3), lambda t, a=rng.uniform(0.0, 0.004): a * t, 0.0105 * rng.uniform(0.6, 1.3), 0.0022, steps=4, curl=rng.normal(0, 0.12), tip=0.05, droop=0.35, shape=lite))
         h = strip_object("hair-low", locks, lambda i: ROW["hair"] + i % 3, len(ROWS))
         self.add(h, self.only("head", len(points(h))), "hair")
 
@@ -415,7 +415,7 @@ class Hollowed:
                 a = front.on([0.218 - s * 0.024, 0.085 + 0.095 * t, 0.10 - 0.055 * t])[0]
                 e = front.on([0.218 + s * 0.024, 0.098 + 0.095 * t, 0.095 - 0.055 * t])[0]
                 P = [front.outside(np.array([mix_(a[k], e[k], u) for k in range(3)]) + np.array([0, 0, 0.012 * u * (1 - u) * 4]), 0.0022) for u in np.linspace(0, 1, 6)]
-                T.append(rope(P[::2] + [P[-1]] if len(P) % 2 == 0 else P[::2], 0.0032, 3))
+                T.append(rope([P[0], P[3], P[5]], 0.0032, 3))
         T.append(tube([np.array([0.232, 0.17, 0.078]) + np.array([0.012 * u, -0.12 * u, 0.05 * np.sin(2.2 * u)]) for u in np.linspace(0, 1, 6)], 0.0026, 3))
         l = strip_object("laces-low", T, lambda i: ROW["lace"], len(ROWS))
         set_points(l, skin(points(l), self.weights(points(l)), M))
@@ -670,7 +670,7 @@ ROWS = (
     strands("#5d4c33", "#a08a63", "#c9b48a", 9, root=0.9, coarse=0.5),
 )
 ROW = dict(hair=0, bark=3, leaf=5, lace=6)
-TRIANGLES = dict(skin=3800, eye=140, trousers=1000, shirt=500, boot=520, jacket=2700, collar=600)
+TRIANGLES = dict(skin=2200, eye=100, trousers=610, shirt=320, boot=330, jacket=1450, collar=350)
 TEXELS = dict(skin=1.35, eye=1.6, trousers=0.7, shirt=0.8, boot=0.8, jacket=0.85, collar=0.9)
 
 if __name__ == "__main__":
@@ -685,7 +685,7 @@ if __name__ == "__main__":
         pairs = [(o, bake.lighten(o, TRIANGLES[kind], kind + "-low")) for o, _, kind in H.parts if o not in strips]
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(folder, f"{tag}.blend"))
         lows = [l for _, l in pairs]
-        bake.bake(pairs, folder, f"hollowed-{tag}", 1024, scales={k + "-low": v for k, v in TEXELS.items()}, extra=dict(eye=glint), strips=strips, rows=ROWS)
+        bake.bake(pairs, folder, f"hollowed-{tag}", 1024, scales={k + "-low": v for k, v in TEXELS.items()}, extra=dict(eye=glint), strips=strips, rows=ROWS, relief=512)
         lows += strips
         for o in list(bpy.context.scene.objects):
             o.hide_render = o not in lows

@@ -233,7 +233,7 @@ def tufts(o, rng):
     sc = Scalp(o)
     T, tone = [], []
 
-    def grow(at, flow, L, lift, w, k, steps=3, th=0.0022, droop=0.0):
+    def grow(at, flow, L, lift, w, k, steps=2, th=0.0022, droop=0.0):
         flow = np.array(flow, float)
         T.append(comb(sc, at, lambda q, n, t: flow + n * lift * (1.2 - t), L * rng.uniform(0.7, 1.3), lambda t: L * lift * 0.55 * np.sin(np.pi * 0.5 * min(1, t * 1.3)), w * 0.62 * rng.uniform(0.7, 1.25), th, steps=steps, gap=-0.0006, droop=droop, curl=rng.normal(0, 0.12), tip=0.05, shape=lite))
         tone.append(k)
@@ -317,11 +317,11 @@ if __name__ == "__main__":
         glints.append((at + gaze / np.linalg.norm(gaze) * EYE_R * 0.62).tolist())
     import bake
 
-    pairs = [(o, bake.lighten(o, 5200, "coat-low")), (stone, bake.lighten(stone, 90, "stone-low"))]
-    pairs += [(b, bake.lighten(b, 160, f"eye{i}-low")) for i, b in enumerate(balls)]
+    pairs = [(o, bake.lighten(o, 3400, "coat-low")), (stone, bake.lighten(stone, 90, "stone-low"))]
+    pairs += [(b, bake.lighten(b, 110, f"eye{i}-low")) for i, b in enumerate(balls)]
     face = lambda c: 1.7 if c[1] > 0.245 and c[2] > 0.13 else 1.0
     lows = [l for _, l in pairs]
-    bake.bake(pairs, folder, "guardian", 1024, reach=0.004, ao=0.7, scales={"coat-low": face, "stone-low": 1.5, "eye0-low": 2, "eye1-low": 2}, extra=dict(eye=glints), strips=[hair], rows=FUR, near=0.05)
+    bake.bake(pairs, folder, "guardian", 1024, reach=0.004, ao=0.7, scales={"coat-low": face, "stone-low": 1.5, "eye0-low": 2, "eye1-low": 2}, extra=dict(eye=glints), strips=[hair], rows=FUR, near=0.05, relief=512)
     lows.append(hair)
     for x in list(bpy.context.scene.objects):
         x.hide_render = x not in lows

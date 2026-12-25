@@ -50,6 +50,8 @@ export function writeBody(
   names: readonly string[],
   name: string,
   shadow: number,
+  /** Vertices that cast nothing worth drawing: hair lies on a head that already does. */
+  thin: (vertex: number) => boolean,
   eyes: readonly number[][],
 ): void {
   const count = out.position.length / 3;
@@ -61,13 +63,17 @@ export function writeBody(
     if (!first.has(key)) first.set(key, i);
     return first.get(key)!;
   });
-  const [coarse] = MeshoptSimplifier.simplify(
-    Uint32Array.from(out.index, (i) => welded[i]!),
+  // "Sloppy" ignores how the clothes' open edges connect, which is what stops the careful one.
+  const [coarse] = MeshoptSimplifier.simplifySloppy(
+    Uint32Array.from(
+      out.index.filter((_, k) => !thin(out.index[k - (k % 3)]!)),
+      (i) => welded[i]!,
+    ),
     Float32Array.from(out.position),
     3,
+    null,
     shadow,
-    0.02,
-    [],
+    0.05,
   ) as [Uint32Array];
   const full = out.index.length;
   const index = [...out.index, ...coarse];

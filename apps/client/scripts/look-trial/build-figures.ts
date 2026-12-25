@@ -17,15 +17,17 @@ interface Baked {
   joints?: string[];
   skin?: number[];
   weights?: number[];
+  /** Name, vertices and triangles of each part, in the order of the vertices. */
+  pieces: [string, number, number][];
 }
 
 const [folder, ...only] = process.argv.slice(2);
 if (!folder) throw new Error('Which folder did the sculpts go to?');
 const shadows = {
-  'hollowed-standing': 2200,
-  'hollowed-sitting': 2200,
-  guardian: 1200,
-  player: 7000,
+  'hollowed-standing': 1200,
+  'hollowed-sitting': 1200,
+  guardian: 700,
+  player: 3500,
 };
 for (const [name, triangles] of Object.entries(shadows)) {
   const file = join(folder, `${name}.json`);
@@ -37,12 +39,16 @@ for (const [name, triangles] of Object.entries(shadows)) {
     joints: baked.skin ?? [],
     weights: baked.weights ?? [],
   };
+  const thin: boolean[] = [];
+  for (const [part, vertices] of baked.pieces)
+    thin.push(...Array<boolean>(vertices).fill(/^(hair|roots|laces)/.test(part)));
   const eyes = (baked.eye ?? []) as number[] | number[][];
   writeBody(
     raw,
     baked.joints ?? [],
     out,
     triangles * 3,
+    (i) => thin[i]!,
     typeof eyes[0] === 'number' ? [eyes as number[]] : (eyes as number[][]),
   );
   for (const kind of ['color', 'normal'])

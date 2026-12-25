@@ -270,7 +270,7 @@ class Player(Hollowed):
         c = blend(c, FL, 0.35 * hand * np.clip(-cav * 500, 0, 1))
         c = blend(c, rgb("#5a3a28"), 0.28 * hand * smooth(0.5, 0.8, fbm(q * 60, 61)))
         H = hairline(x, y, z) + 0.006 * (noise(q * 160, 5) - 0.5) + 0.004 * (noise(q * 500, 6) - 0.5)
-        c = blend(c, rgb("#432213"), 0.93 * smooth(-0.004, 0.007, H) * (y > 1.4))
+        c = blend(c, rgb("#5c2f1a"), 0.93 * smooth(-0.004, 0.007, H) * (y > 1.4))
         paint(o, c)
         self.parts.append([o, None, "skin"])
         for i, (e, er) in enumerate(self.eyes):
@@ -353,7 +353,7 @@ class Player(Hollowed):
             h = np.array(cs.t.ray_cast(Vector((x0, 1.606, 0.4)), Vector((0, 0, -1)))[0])
             add(h, lambda q, n, t: np.array([dx + 0.3 * t, 0.35 - 1.9 * t, 0.6 - 0.5 * t]), L, lambda t: 0.011 * np.sin(np.pi * min(1, 0.15 + 0.75 * t)), 0.0066, 0.0032, steps=6, tip=0.05)
         paint(cap, points(cap), "orig")
-        paint(cap, np.tile(rgb("#4a2412"), (len(points(cap)), 1)))
+        paint(cap, np.tile(rgb("#6e3a1d"), (len(points(cap)), 1)))
         self.parts.append([cap, None, "cap"])
         h = strip_object("hair-low", locks, lambda i: tone[i], len(ROWS_P))
         paint(h, points(h), "orig")
@@ -689,7 +689,7 @@ class Player(Hollowed):
             yield y - 0.172
 
 
-TRIS = dict(skin=6300, eye0=150, eye1=150, cap=300, tee=700, shirt=4600, cuffs=700, collar=900, trousers=3000, boots=2600, bag=2600, roll=700, straps=900)
+TRIS = dict(skin=6300, eye0=150, eye1=150, cap=300, tee=500, shirt=3600, cuffs=550, collar=700, trousers=2200, boots=1900, bag=1800, roll=500, straps=800)
 JOINT = {"hips": "Hips", "belly": "Abdomen", "neck": "Neck", "head": "Head", "clav": "Shoulder", "arm": "UpperArm", "fore": "LowerArm", "hand": "Hand", "thigh": "UpperLeg", "shin": "LowerLeg", "foot": "Foot"}
 
 
