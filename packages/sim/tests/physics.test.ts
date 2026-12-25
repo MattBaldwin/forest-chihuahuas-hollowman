@@ -199,6 +199,7 @@ describe('sim physics integration', () => {
       'character-motor',
       'physics-step',
       'combat-hits',
+      'downed', // #42: after combat has dealt the tick's blows
       'light',
       'interaction',
       'xp-awards',

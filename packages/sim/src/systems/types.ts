@@ -12,6 +12,7 @@ import type { InventoryConfig } from '../inventory/config';
 import type { MovementConfig } from '../movement';
 import type { PhaseClock } from '../phase/clock';
 import type { PhysicsWorld } from '../physics/physics-world';
+import type { DownedRules } from '../downed/downed';
 import type { ProgressionActions } from '../progression/actions';
 
 /** Tunable rule numbers, fixed for the lifetime of a sim. */
@@ -64,6 +65,8 @@ export interface SimContext {
   readonly interactions?: InteractionRuntime;
   /** Player XP and levels (#43): systems that award XP call it. */
   readonly progression: ProgressionActions;
+  /** Downed, revive, death and respawn (#42); absent in prediction. */
+  readonly downed?: DownedRules;
 }
 
 export interface SystemDef {

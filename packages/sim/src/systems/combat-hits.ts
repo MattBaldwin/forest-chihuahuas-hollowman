@@ -50,7 +50,10 @@ export const combatHitsSystem = defineSystem({
         if (target === attacker || struck.includes(target)) continue;
         if (Combat.faction[target] === Combat.faction[attacker]) continue;
         const tc = Combat.state[target];
-        if (!tc || tc.action === 'DEFEATED') continue;
+        if (!tc) continue;
+        // A downed player can still be struck: each blow brings their bleed-out closer (#42).
+        const down = tc.action === 'DEFEATED';
+        if (down && !ctx.downed?.isDowned(target)) continue;
         const body = {
           x: Transform.x[target] as number,
           y: Transform.y[target] as number,
@@ -72,6 +75,10 @@ export const combatHitsSystem = defineSystem({
         const axis = { x: body.x, y: clamp(origin.y, body.y, body.y + body.height), z: body.z };
         if (blockedByWorld(ctx, origin, axis)) continue;
         struck.push(target);
+        if (down) {
+          ctx.downed?.hit(target);
+          continue;
+        }
         contacts.push({ attacker, target, attack, location: contact.location });
       }
     }

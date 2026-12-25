@@ -102,6 +102,20 @@ export class PhaseClock {
     return out;
   }
 
+  /**
+   * Run the clock on to the start of the next `phase` now (a team wipe runs on to dawn, #42):
+   * each phase on the way ends at `nowMs`, so its `PHASE_CHANGED` fires in order. Nothing
+   * happens if it is already `phase`.
+   */
+  skipTo(phase: Phase, nowMs: number, tick: number): PhaseChangedEvent[] {
+    const out: PhaseChangedEvent[] = [];
+    while (this.value.phase !== phase) {
+      this.value = { ...this.value, endsAtMs: Math.min(this.value.endsAtMs, nowMs) };
+      out.push(...this.advance(nowMs, tick));
+    }
+    return out;
+  }
+
   /** The whole clock as a `PHASE_SYNC` event (for a client that just arrived). */
   sync(tick: number): PhaseSyncEvent {
     const { phase, day, startedAtMs, endsAtMs, days } = this.value;

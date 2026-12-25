@@ -475,12 +475,12 @@ describe('client-side prediction of combat', () => {
     const foe = a.enemy(1.2, o);
     const predictor = new Predictor({ staticWorld: FLAT_GROUND }, a.sim.getPlayerMotion('p')!);
     let seq = a.sim.lastProcessedInput('p');
-    const step = (buttons = 0) => {
+    const step = (buttons = 0, moveY = 0) => {
       const cmd: InputCommand = {
         seq: ++seq,
         tick: a.sim.tick + 1,
         moveX: 0,
-        moveY: 0,
+        moveY,
         yaw: 0,
         pitch: 0,
         buttons,
@@ -555,6 +555,17 @@ describe('client-side prediction of combat', () => {
       expect(predictor.state.combat.action).toBe('DEFEATED');
       expect(predictor.synced).toBe(true);
     }
+    // Downed, they crawl (#42): the prediction crawls with the authority, tick for tick.
+    const from = sim.getPlayerMotion('p')!;
+    for (let t = 0; t < 20; t++) {
+      step(0, 1);
+      const actual = sim.getPlayerMotion('p')!;
+      expect(Math.abs(predictor.state.x - actual.x)).toBeLessThan(0.01);
+      expect(Math.abs(predictor.state.z - actual.z)).toBeLessThan(0.01);
+      predictor.reconcile(fromSnapshot(), seq(), []);
+    }
+    const to = sim.getPlayerMotion('p')!;
+    expect(Math.hypot(to.x - from.x, to.z - from.z)).toBeGreaterThan(0.5);
 
     // Exhaustion (a guard broken by a blow) arrives with the exact state too.
     const fresh = predicted();

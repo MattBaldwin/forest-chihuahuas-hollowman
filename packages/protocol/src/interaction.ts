@@ -18,7 +18,15 @@ import type { EntityId } from './snapshot';
  * `WORLD_ITEM` ids are entity ids of items lying in the world. `STASH` ids are the camp stash's
  * entity id (#38).
  */
-export const INTERACTION_TARGET_KINDS = ['RESOURCE_NODE', 'WORLD_ITEM', 'STASH'] as const;
+export const INTERACTION_TARGET_KINDS = [
+  'RESOURCE_NODE',
+  'WORLD_ITEM',
+  'STASH',
+  /** A downed teammate (#42): the channel revives them. `id` is their entity. */
+  'DOWNED_PLAYER',
+  /** A pack left where a player bled out (#42): the channel takes it. `id` is its entity. */
+  'PACK',
+] as const;
 export type InteractionTargetKind = (typeof INTERACTION_TARGET_KINDS)[number];
 
 export interface InteractionTarget {
@@ -78,6 +86,8 @@ export const INTERACTION_REFUSALS = [
   'NOT_IN_GAME',
   /** Nothing of it fits in the inventory (picking up an item). */
   'INVENTORY_FULL',
+  /** Someone else's pack, before the dawn that lets teammates take it (#42). */
+  'NOT_YOURS',
 ] as const;
 export type InteractionRefusal = (typeof INTERACTION_REFUSALS)[number];
 

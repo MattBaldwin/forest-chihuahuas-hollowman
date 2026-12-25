@@ -13,6 +13,8 @@ export interface CombatConfig {
   readonly attackMoveFactor: number;
   /** Movement speed multiplier while blocking. */
   readonly blockMoveFactor: number;
+  /** Movement speed multiplier while downed (#42): a slow crawl. 0 for fighters that never move. */
+  readonly downedMoveFactor: number;
   /** Stamina regenerates at this fraction of the normal rate while blocking. */
   readonly blockRegenFactor: number;
 
@@ -61,6 +63,7 @@ export const DEFAULT_COMBAT: CombatConfig = {
 
   attackMoveFactor: 0.4,
   blockMoveFactor: 0.5,
+  downedMoveFactor: 0.2,
   blockRegenFactor: 0.5,
 
   blockArcDegrees: 120,

@@ -1,3 +1,4 @@
+import type { DownedState } from './downed';
 import type { AttackKind, CombatAction, DamageType, HitLocation } from './combat';
 import type { CharacterStatsState, EquipmentChangeReason, EquipmentState } from './equipment';
 import type { ErrorCode } from './errors';
@@ -186,6 +187,8 @@ export interface RosterEntry {
   equipment?: VisibleEquipment;
   /** The light the player carries (#32); omitted when they carry none. */
   light?: LightState;
+  /** Set while the player is down (#42). */
+  downed?: DownedState;
 }
 
 /**

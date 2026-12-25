@@ -22,10 +22,13 @@ import {
   type Phase,
   type ProgressionState,
   type SessionLength,
+  type PackState,
   type SimEvent,
   type WorldSnapshot,
 } from '@fch/protocol';
 import {
+  DeathRulesType,
+  type DeathRulesDef,
   ProgressionType,
   SessionPresetType,
   sessionPresetFor,
@@ -46,6 +49,7 @@ import { DEFAULT_COMBAT, type CombatConfig } from './combat/config';
 import { createWeaponLookup } from './combat/weapons';
 import { createComponents, setVec3 } from './components';
 import { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
+import { createDownedRules } from './downed/downed';
 import { createEquipmentActions } from './equipment/actions';
 import { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
 import type { CharacterStats } from './equipment/stats';
@@ -138,6 +142,8 @@ export interface SimOptions {
   isInLight?: LightQuery;
   /** Override the content's `progression` (XP curve, rewards) for tests. */
   progression?: ProgressionRules;
+  /** Override the content's `death-rules` (#42) for tests. */
+  deathRules?: DeathRulesDef;
 }
 
 /**
@@ -316,6 +322,13 @@ export interface Sim {
    * once the game is running.
    */
   setStartPhase(phase: Phase): void;
+  /**
+   * Every pack lying in the world (#42) as `PACK_CHANGED` (`SYNC`) events, for an arriving
+   * player. Not emitted: adapters send them to that client.
+   */
+  packSync(): SimEvent[];
+  /** Every pack lying in the world, where it lies, whose it is and what is in it (#42). */
+  getPacks(): PackState[];
   /** The day/night clock as a `PHASE_SYNC` event. Not emitted: adapters send it to a client. */
   phaseSync(): SimEvent;
   /**
@@ -592,6 +605,38 @@ export function createSim(options: SimOptions): Sim {
     groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
   });
   interactions.register(stash.provider);
+  const deathRules = options.deathRules ?? content.all(DeathRulesType)[0];
+  if (!deathRules) throw new Error('createSim: the content has no death-rules');
+  const downed = createDownedRules({
+    world,
+    c,
+    events,
+    tick: () => tick,
+    nowMs: () => tick * TICK_MS,
+    alone: options.mode === 'SINGLE_PLAYER',
+    rules: deathRules,
+    clock,
+    inventory,
+    equipment,
+    packSeconds: config.interaction.pickupSeconds,
+    players: () => players.values(),
+    respawnPoint: (eid) => {
+      // The camp ring players first spawn on, at their place in join order.
+      const slot = Math.max(0, [...players.values()].indexOf(eid));
+      const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
+      const x = Math.cos(angle) * 2;
+      const z = Math.sin(angle) * 2;
+      return { x, y: (physics.groundHeightAt(x, z) ?? 0) + 0.05, z };
+    },
+    place: (eid, feet) => {
+      setVec3(Transform, eid, feet.x, feet.y, feet.z);
+      physics.setCharacterPosition(eid, feet);
+    },
+    groundAt: (x, z) => physics.groundHeightAt(x, z),
+    ...(terrain ? { waterDepthAt: (x: number, z: number) => terrain.waterDepthAt(x, z) } : {}),
+  });
+  interactions.register(downed.reviveProvider);
+  interactions.register(downed.packProvider);
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
   const intentHandlers: IntentHandlers = {
     ...inventory.intents,
@@ -620,6 +665,7 @@ export function createSim(options: SimOptions): Sim {
       clock,
       interactions,
       progression,
+      downed,
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
@@ -670,6 +716,8 @@ export function createSim(options: SimOptions): Sim {
       if (visible) state.player.equipment = visible;
       const carried = light.state(eid);
       if (carried) state.player.light = carried;
+      const down = downed.stateOf(eid);
+      if (down) state.player.downed = down;
     }
     const fight = Combat.state[eid];
     if (fight && Health.current[eid] !== undefined) {
@@ -823,6 +871,7 @@ export function createSim(options: SimOptions): Sim {
       if (eid === undefined) return;
       players.delete(playerId);
       inputQueues.delete(eid);
+      downed.forget(eid);
       interactions.forget(eid);
       physics.removeCharacter(eid);
       for (const store of PLAYER_COMPONENTS) {
@@ -944,6 +993,8 @@ export function createSim(options: SimOptions): Sim {
       take: (itemId, count) => stash.take(itemId, count),
     },
     stashSync: () => stash.sync(),
+    packSync: () => downed.sync(tick),
+    getPacks: () => downed.packs(),
 
     getEquipment(playerId) {
       const eid = players.get(playerId);

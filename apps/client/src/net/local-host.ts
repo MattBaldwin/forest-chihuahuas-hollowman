@@ -185,6 +185,7 @@ export class LocalGameHost {
       sim.equipmentSync(LOCAL_PLAYER_ID),
       sim.resourceNodeSync(),
       sim.progressionSync(LOCAL_PLAYER_ID),
+      ...sim.packSync(), // where the player's packs lie (#42)
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
