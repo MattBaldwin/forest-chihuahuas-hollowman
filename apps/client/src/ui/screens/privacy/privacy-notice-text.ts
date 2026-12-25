@@ -6,11 +6,16 @@
  * keep it true when the code changes. `tests/privacy-notice.test.tsx` pins the numbers that come
  * from code (the chat lines sent, the reconnect window, the log size) to their sources.
  *
- * `{{CONTACT}}` is a placeholder for the owner to replace with a way to reach them.
+ * The contact address is the owner's choice, public on purpose (#248). It is drawn as a mailto
+ * link, tall enough to tap.
  */
 
-/** A paragraph, or a bulleted list. */
-export type PrivacyBlock = string | { list: readonly string[] };
+/**
+ * A paragraph, a bulleted list, or a paragraph that ends in an email address (drawn as a mailto
+ * link): `before`, the address, then `after`.
+ */
+export type PrivacyBlock =
+  string | { list: readonly string[] } | { before: string; email: string; after: string };
 
 export interface PrivacySection {
   heading: string;
@@ -25,13 +30,13 @@ export interface PrivacyNoticeText {
   sections: readonly PrivacySection[];
 }
 
-/** The placeholder the owner replaces with their contact details. */
-export const CONTACT_PLACEHOLDER = '{{CONTACT}}';
+/** Where questions about the notice go (owner decision on #248; public by the owner's choice). */
+export const PRIVACY_CONTACT = 'privacy@pumpkinpatchgames.com';
 
 export const PRIVACY_NOTICE: PrivacyNoticeText = {
   kicker: 'Privacy',
   title: 'Privacy notice',
-  updated: 'Last updated 24 December 2026',
+  updated: 'Last updated 25 December 2026',
   intro:
     'Forest Chihuahuas: Hollowman is a browser game. This notice explains what it keeps on your ' +
     'device, what it sends when you play online, and where chat goes when the Hollowman listens.',
@@ -150,7 +155,11 @@ export const PRIVACY_NOTICE: PrivacyNoticeText = {
     {
       heading: 'Questions',
       body: [
-        `For questions about this notice or your data, contact ${CONTACT_PLACEHOLDER}.`,
+        {
+          before: 'For questions about this notice or your data, contact ',
+          email: PRIVACY_CONTACT,
+          after: '.',
+        },
         'This notice changes when the game does; the date at the top shows the latest version.',
       ],
     },

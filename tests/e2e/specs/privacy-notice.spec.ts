@@ -87,7 +87,38 @@ test.describe('iPhone 13 landscape (844×390)', () => {
     await close.scrollIntoViewIfNeeded();
     await expect(notice.getByRole('heading', { name: 'Questions' })).toBeInViewport();
     await expect(close).toBeInViewport();
+    await expectContactLink(page);
     await close.tap();
     await expect(notice).toHaveCount(0);
+  });
+});
+
+/** The contact address (#248): a mailto link, in view at the end, at least 44 pt tall to tap. */
+async function expectContactLink(page: Page) {
+  const contact = page.getByTestId('privacy-contact');
+  await contact.scrollIntoViewIfNeeded();
+  await expect(contact).toBeInViewport();
+  await expect(contact).toHaveText('privacy@pumpkinpatchgames.com');
+  await expect(contact).toHaveAttribute('href', 'mailto:privacy@pumpkinpatchgames.com');
+  const box = (await contact.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+}
+
+test.describe('iPhone 13 portrait (390×844)', () => {
+  const { defaultBrowserType: _browser, ...iPhone } = devices['iPhone 13'];
+  test.use({ ...iPhone });
+
+  test('the contact link at the end is a tappable mailto (#248)', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('age-confirm').tap();
+    await page.getByTestId('menu-settings').tap();
+    await page.getByTestId('settings-privacy').tap();
+    await expect(page.getByTestId('privacy-notice')).toBeVisible();
+    await expectContactLink(page);
+    // Nothing runs off the side upright either.
+    const overflowX = await page
+      .getByTestId('privacy-notice')
+      .evaluate((card) => card.parentElement!.scrollWidth - card.parentElement!.clientWidth);
+    expect(overflowX).toBeLessThanOrEqual(0);
   });
 });

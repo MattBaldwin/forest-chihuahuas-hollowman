@@ -8,7 +8,7 @@ import { App } from '../src/ui/App';
 import { AppStoreContext } from '../src/ui/app-context';
 import { SettingsPanel } from '../src/ui/screens/settings/SettingsPanel';
 import {
-  CONTACT_PLACEHOLDER,
+  PRIVACY_CONTACT,
   PRIVACY_NOTICE,
   type PrivacyBlock,
 } from '../src/ui/screens/privacy/privacy-notice-text';
@@ -25,7 +25,9 @@ const fullText = [
   PRIVACY_NOTICE.intro,
   ...PRIVACY_NOTICE.sections.flatMap((s) => [
     s.heading,
-    ...s.body.flatMap((b: PrivacyBlock) => (typeof b === 'string' ? [b] : b.list)),
+    ...s.body.flatMap((b: PrivacyBlock) =>
+      typeof b === 'string' ? [b] : 'list' in b ? b.list : [b.before + b.email + b.after],
+    ),
   ]),
 ].join('\n');
 
@@ -53,11 +55,26 @@ describe('privacy notice (#244)', () => {
     expect(privacy).toBeGreaterThan(warning);
   });
 
-  it('discloses the Hollowman chat and keeps a contact placeholder for the owner', () => {
+  it('discloses the Hollowman chat', () => {
     expect(fullText).toContain('Anthropic');
     expect(fullText).toContain('The Hollowman listens');
     expect(fullText).toContain('Lobby chat is never sent');
-    expect(fullText).toContain(CONTACT_PLACEHOLDER);
+  });
+
+  it('leaves no placeholder in the text (#248)', () => {
+    const all = [PRIVACY_NOTICE.kicker, PRIVACY_NOTICE.updated, fullText].join('\n');
+    // No template slots ({{…}}, ${…}, [[…]]), and no stand-in words.
+    expect(all).not.toMatch(/\{\{|\}\}|\$\{|\[\[|\]\]/);
+    expect(all).not.toMatch(/\b(TODO|TBD|FIXME|XXX|placeholder|example\.com)\b/i);
+  });
+
+  it("gives the owner's contact address as a mailto link (#248)", () => {
+    const html = render(createAppStore({ privacyNotice: true }));
+    expect(fullText).toContain(
+      `For questions about this notice or your data, contact ${PRIVACY_CONTACT}.`,
+    );
+    expect(html).toContain(`href="mailto:${PRIVACY_CONTACT}"`);
+    expect(html).toContain('data-testid="privacy-contact"');
   });
 
   it('states the numbers the code actually uses', () => {

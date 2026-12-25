@@ -73,6 +73,20 @@ export function PrivacyNotice() {
 
 function Block({ block }: { block: PrivacyBlock }) {
   if (typeof block === 'string') return <p className={styles.para}>{block}</p>;
+  if ('email' in block)
+    return (
+      <p className={styles.para}>
+        {block.before}
+        <a
+          className={`ui-interactive ${styles.mail}`}
+          href={`mailto:${block.email}`}
+          data-testid="privacy-contact"
+        >
+          {block.email}
+        </a>
+        {block.after}
+      </p>
+    );
   return (
     <ul className={styles.list}>
       {block.list.map((item) => (

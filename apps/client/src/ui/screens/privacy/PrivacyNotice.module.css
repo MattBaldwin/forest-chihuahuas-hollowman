@@ -65,6 +65,26 @@
   color: var(--color-ink);
 }
 
+/* The contact address (#248): a real mailto link, at least 44 pt tall to tap (its line grows to
+   fit), in the flame colour of the game's other links. */
+.mail {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px;
+  vertical-align: middle;
+  color: var(--color-flame);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.mail:focus-visible {
+  outline: 2px solid var(--color-flame);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 .list {
   margin: 0 0 var(--space-2);
   padding-left: var(--space-5);
