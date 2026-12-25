@@ -6,6 +6,7 @@ import {
 } from '@fch/protocol';
 import { useState, type FormEvent } from 'react';
 import { MULTIPLAYER_UNAVAILABLE, multiplayerAvailable } from '../../net/multiplayer';
+import { TEST_KIT } from '../../net/starter-kit';
 import { useApp } from '../app-context';
 import styles from './MainMenu.module.css';
 import { presetOptions, profileParams } from './profile';
@@ -106,7 +107,8 @@ export function MainMenu() {
             {lookName && <span className={styles.subtle}> · {lookName}</span>}
           </button>
           <button
-            className="btn"
+            // Beside Test starts where they share a row (short landscape), so the menu still fits.
+            className={TEST_KIT ? `btn ${styles.pair}` : 'btn'}
             data-testid="menu-single-player"
             onClick={() => goTo('GAME', { mode: 'SINGLE_PLAYER', ...profileParams(settings) })}
           >
@@ -120,6 +122,7 @@ export function MainMenu() {
               import.meta.env.VITE_TEST_KIT === 'on' ||
               import.meta.env.VITE_DEBUG_HANDLES === 'true') && (
               <TestStartsMenu
+                className={styles.pair}
                 open={panel === 'TEST_STARTS'}
                 onToggle={() => setPanel(panel === 'TEST_STARTS' ? 'NONE' : 'TEST_STARTS')}
               />

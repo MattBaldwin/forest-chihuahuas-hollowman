@@ -35,11 +35,20 @@ export function TestStarts() {
 }
 
 /** The menu's Test starts entry: a button under Single Player that opens the panel. */
-export function TestStartsMenu({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+export function TestStartsMenu({
+  open,
+  onToggle,
+  className,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  /** Extra class for the button (the menu pairs it with Single Player in short landscape). */
+  className?: string;
+}) {
   return (
     <>
       <button
-        className="btn"
+        className={className ? `btn ${className}` : 'btn'}
         data-testid="menu-test-starts"
         aria-expanded={open}
         onClick={onToggle}
