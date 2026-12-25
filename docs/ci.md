@@ -95,6 +95,13 @@ about 10 ms a frame, and combat made no synchronous WebGL call. The cost grows w
 size: a quarter of the pixels gave 2.4× the frame rate. On a loaded machine one frame takes
 seconds. A real browser composites on the GPU and makes no such readback.
 
+The specs run in Chromium's own headless mode (`channel: 'chromium'`), not Playwright's default
+`chromium-headless-shell` (#352). With the pointer locked, the shell's compositor thread fills with
+zero-movement mouse moves (the page sees one a frame, `movementX` 0), takes a whole core, and
+frames that start at about 0.45 s reach 3–12 s within a minute. The page's own script stays at a
+few milliseconds a frame. Without the lock, or in Chromium's own headless mode, frames hold at
+0.45 s. `playwright install chromium` installs both builds.
+
 Every Playwright step that touches the page (a key press, `evaluate`, a poll) waits for the main
 thread, so each one can cost a whole frame. Write specs that survive that:
 

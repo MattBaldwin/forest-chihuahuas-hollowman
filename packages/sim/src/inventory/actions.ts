@@ -8,6 +8,8 @@ import type { SimWorld } from '../systems/types';
 import {
   addItem,
   cloneInventory,
+  countItem,
+  removeItem,
   roomFor,
   findStack,
   moveStack,
@@ -38,6 +40,11 @@ export interface InventoryActions {
   give(eid: number, itemId: string, count: number): number;
   /** A copy of the entity's inventory, or undefined if it has none. */
   get(eid: number): InventoryState | undefined;
+  /**
+   * Take every unit of `items` out of the inventory at once, or nothing if any is short
+   * (crafting, #307). Announced with one `reason` event. Returns whether it took them.
+   */
+  take(eid: number, items: readonly ItemCount[], reason: InventoryChangeReason): boolean;
   /** Emit `INVENTORY_CHANGED` for a change another feature made (equipping, crafting). */
   announce(eid: number, reason: InventoryChangeReason): void;
   /** A `SYNC` event with the entity's full inventory, not emitted (for join and reconnect). */
@@ -246,6 +253,19 @@ export function createInventoryActions(deps: InventoryDeps): InventoryActions {
     get(eid) {
       const inv = inventoryOf(eid);
       return inv && cloneInventory(inv);
+    },
+    take(eid, wanted, reason) {
+      const inv = inventoryOf(eid);
+      if (!inv) return false;
+      const need = new Map<string, number>();
+      for (const { itemId, count } of wanted) need.set(itemId, (need.get(itemId) ?? 0) + count);
+      for (const [itemId, count] of need) if (countItem(inv, itemId) < count) return false;
+      for (const [itemId, count] of need) {
+        if (!removeItem(inv, itemId, count).ok)
+          throw new Error(`take: ${itemId} vanished mid-take`);
+      }
+      if (need.size > 0) changed(eid, reason);
+      return true;
     },
     announce(eid, reason) {
       if (inventoryOf(eid)) changed(eid, reason);
