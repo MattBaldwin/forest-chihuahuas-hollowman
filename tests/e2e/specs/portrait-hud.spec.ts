@@ -236,6 +236,35 @@ for (const [orientation, viewport] of [
         });
         expect(covered, `${id} is not drawn under anything`).toEqual([]);
       }
+      // #296 round 6 review: the game's name at the top, the code large with a way to share it,
+      // and every choice inside the panel, in view without scrolling.
+      await expect(page.getByTestId('menu-title')).toContainText('Hollowman');
+      const codeSize = await page
+        .getByTestId('menu-code')
+        .locator('span')
+        .nth(1)
+        .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+      expect(codeSize, 'the code is large').toBeGreaterThanOrEqual(28);
+      const share = (await page.getByTestId('menu-share').boundingBox())!;
+      expect(share.height, 'Share is a full-size target').toBeGreaterThanOrEqual(44);
+      for (const id of [
+        'menu-title',
+        'menu-code',
+        'menu-back',
+        'menu-open-settings',
+        'leave-game',
+      ]) {
+        await expect(page.getByTestId(id), `${id} in view`).toBeInViewport({ ratio: 1 });
+      }
+      // Settings opens the preferences over the game, without leaving it; Done comes back.
+      await page.getByTestId('menu-open-settings').tap();
+      await expect(page.getByTestId('settings-panel')).toBeVisible();
+      await expect(page.getByTestId('settings-run-benchmark')).toHaveCount(0);
+      await page.getByTestId('menu-settings-done').scrollIntoViewIfNeeded();
+      await page.getByTestId('menu-settings-done').tap();
+      await expect(page.getByTestId('menu-back')).toBeVisible();
+      await expect(page.getByTestId('game-hud')).toBeVisible();
+
       // One tap from a fight: Leave game asks, and Stay goes back.
       await page.getByTestId('leave-game').tap();
       await expect(page.getByTestId('leave-confirm-text')).toHaveText('Leave this game?');
