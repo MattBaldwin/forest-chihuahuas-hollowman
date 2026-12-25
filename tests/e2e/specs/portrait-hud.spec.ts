@@ -118,13 +118,15 @@ for (const [orientation, viewport] of [
       await page.addStyleTag({
         content: '[data-touch-button] { opacity: 1 !important; transform: none !important; }',
       });
-      await expect(page.getByTestId('game-code')).toBeVisible();
+      // #296 round 5 review: on a phone the code lives in the menu once the game has started,
+      // never in the corner (it was there for the first 10 s).
+      await expect(page.getByTestId('game-code')).toHaveCount(0);
       await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-shown', 'true');
       await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-touch', 'true');
 
       const boxes = await hudBoxes(page);
       const names = boxes.map((b) => b.name);
-      for (const want of ['xp-bar', 'game-code', 'phase', 'open-inventory', 'menu', 'touch-stick'])
+      for (const want of ['xp-bar', 'phase', 'open-inventory', 'menu', 'touch-stick'])
         expect(names).toContain(want);
       expect(names.filter((n) => n.startsWith('touch-') && n !== 'touch-stick')).toHaveLength(7);
       for (const b of boxes) {
@@ -181,6 +183,38 @@ for (const [orientation, viewport] of [
       await page.getByTestId('menu').tap();
       await expect(page.getByTestId('game-menu')).toBeVisible();
       await expect(page.getByTestId('menu-code')).toContainText('HKM234');
+      // #296 round 5 review: an opaque panel over the dimmed game; the chat, the action buttons
+      // and the stick are out of the way while it is open; Back to game is the one filled
+      // choice, and every label is centred.
+      for (const id of ['touch-stick', 'touch-attack', 'touch-interact', 'chat-line']) {
+        await expect(page.getByTestId(id), `${id} hidden under the open menu`).toHaveCount(0);
+      }
+      const look = await page.evaluate(() => {
+        const q = (id: string) => document.querySelector(`[data-testid="${id}"]`)!;
+        const bg = (id: string) => getComputedStyle(q(id)).backgroundColor;
+        const alpha = (c: string) => (c.startsWith('rgba') ? parseFloat(c.split(',')[3]!) : 1);
+        const centred = (id: string) => {
+          const b = q(id).getBoundingClientRect();
+          const r = document.createRange();
+          r.selectNodeContents(q(id));
+          const t = r.getBoundingClientRect();
+          return Math.abs(t.left + t.width / 2 - (b.left + b.width / 2));
+        };
+        return {
+          panel: alpha(bg('game-menu')),
+          scrim: alpha(bg('menu-scrim')),
+          back: alpha(bg('menu-back')),
+          leave: alpha(bg('leave-game')),
+          offBack: centred('menu-back'),
+          offLeave: centred('leave-game'),
+        };
+      });
+      expect(look.panel, 'the panel is opaque').toBe(1);
+      expect(look.scrim, 'the game is dimmed').toBeGreaterThan(0.4);
+      expect(look.back, 'Back to game is filled').toBe(1);
+      expect(look.leave, 'Leave game is quieter (no fill)').toBe(0);
+      expect(look.offBack, 'Back to game centred').toBeLessThanOrEqual(2);
+      expect(look.offLeave, 'Leave game centred').toBeLessThanOrEqual(2);
       // #296 round 4 review (full team, upright): the sheet is drawn over the chat feed, not
       // under it. Every control and the code in it is the topmost thing where it is drawn.
       // The feed takes no touch (pointer-events none), so hit-testing would look through it:
@@ -208,6 +242,11 @@ for (const [orientation, viewport] of [
       await page.getByTestId('leave-stay').tap();
       await expect(page.getByTestId('leave-game')).toBeVisible();
       await expect(page.getByTestId('game-hud')).toBeVisible();
+      // Back to game closes it, and the controls come back.
+      await page.getByTestId('menu-back').tap();
+      await expect(page.getByTestId('game-menu')).toHaveCount(0);
+      await expect(page.getByTestId('touch-stick')).toBeVisible();
+      await page.getByTestId('menu').tap();
       // Leave, then Leave again, goes to the main menu.
       await page.getByTestId('leave-game').tap();
       await page.getByTestId('leave-confirm').tap();

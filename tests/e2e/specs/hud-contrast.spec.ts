@@ -223,7 +223,11 @@ for (const [name, viewport, touch] of [
           },
         });
       });
-      await expect(page.getByTestId('game-code')).toBeVisible();
+      // #296 round 5 review: on a phone the code lives in the menu once the game has started (its
+      // contrast is checked there, on the menu's opaque panel, below); on a desktop it stays.
+      const ids = touch ? TEXT.filter((id) => id !== 'game-code') : [...TEXT];
+      if (touch) await expect(page.getByTestId('game-code')).toHaveCount(0);
+      else await expect(page.getByTestId('game-code')).toBeVisible();
       await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-shown', 'true');
       // Hold the XP bar awake and still, and draw the HUD over a backdrop.
       // The game draws into a 2 px canvas (#app shrunk: its renderer follows its container), so
@@ -259,8 +263,8 @@ for (const [name, viewport, touch] of [
           });
         }
         return out;
-      }, TEXT);
-      expect(Object.keys(colours).length).toBeGreaterThanOrEqual(TEXT.length);
+      }, ids);
+      expect(Object.keys(colours).length).toBeGreaterThanOrEqual(ids.length);
 
       const boxes: Record<string, Box> = {};
       for (const key of Object.keys(colours)) {
@@ -294,15 +298,14 @@ for (const [name, viewport, touch] of [
           (c) => document.documentElement.style.setProperty('--contrast-bg', c),
           bg,
         );
-        // On touch the code shows for 10 s after it appears, then lives in the menu (#296 round
-        // 4): a fresh code of the same width each backdrop brings it back for the captures.
+        // A fresh code each backdrop (the desktop card shows it; on a phone it is in the menu).
         await page.evaluate(
           (code) => {
             (window as unknown as GameHandles).__FCH__.game.setState({ gameCode: code });
           },
           `HKM23${i + 4}`,
         );
-        await expect(page.getByTestId('game-code')).toBeVisible();
+        if (!touch) await expect(page.getByTestId('game-code')).toBeVisible();
         const shots: Record<string, Record<Mode, Pixels>> = {};
         for (const [key, box] of Object.entries(boxes))
           shots[key] = await captureAll(page, key, box);
@@ -327,6 +330,33 @@ for (const [name, viewport, touch] of [
         }
       }
       note(`worst: ${worst.toFixed(2)}:1 (95% of a ring), ${worstAny.toFixed(2)}:1 (any pixel)`);
+      if (touch) {
+        // The code in the open menu, each of its lines against the menu's own opaque panel.
+        await page.getByTestId('menu').tap();
+        await expect(page.getByTestId('menu-code')).toBeVisible();
+        const pairs = await page.evaluate(() => {
+          const rgb = (c: string) =>
+            c
+              .match(/\d+(\.\d+)?/g)!
+              .map(Number)
+              .slice(0, 4);
+          const panel = rgb(
+            getComputedStyle(document.querySelector('[data-testid="game-menu"]')!).backgroundColor,
+          );
+          return Array.from(document.querySelector('[data-testid="menu-code"]')!.children).map(
+            (el) => ({ text: rgb(getComputedStyle(el).color), panel }),
+          );
+        });
+        expect(pairs).toHaveLength(3);
+        for (const [i, { text, panel }] of pairs.entries()) {
+          expect(panel.length === 3 || panel[3] === 1, 'the menu panel is opaque').toBe(true);
+          const lt = luminance([text[0]!, text[1]!, text[2]!]);
+          const lp = luminance([panel[0]!, panel[1]!, panel[2]!]);
+          const c = (Math.max(lt, lp) + 0.05) / (Math.min(lt, lp) + 0.05);
+          note(`menu-code#${i} on the menu panel: ${c.toFixed(2)}:1`);
+          expect(c, `menu-code#${i} on the menu panel`).toBeGreaterThanOrEqual(MIN_CONTRAST);
+        }
+      }
     });
   });
 }

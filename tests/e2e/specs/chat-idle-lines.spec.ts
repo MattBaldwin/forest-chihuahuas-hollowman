@@ -105,7 +105,8 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
       a.y >= b.y + b.height ||
       a.y + a.height <= b.y;
     const stick = await box('touch-stick');
-    const code = await box('game-code');
+    // #296 round 5 review: on a phone the game code lives in the menu once the game has started.
+    await expect(page.getByTestId('game-code')).toHaveCount(0);
     const clock = await box('phase-clock');
     const crouch = await box('touch-crouch');
     const chatButton = await box('open-chat');
@@ -146,10 +147,15 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
     // line that does not fit whole is left out).
     expect(lines.length).toBeGreaterThanOrEqual(1);
     expect(lines.length).toBeLessThanOrEqual(2);
-    // Left-aligned under the game code, one row each.
+    // Left-aligned at the top left (where the code card was), one row each, in line with the
+    // clock's top.
     for (const l of lines) {
-      expect(Math.abs(l.x - code.x), 'the feed lines up with the code').toBeLessThanOrEqual(1);
-      expect(l.y, 'the feed sits under the code').toBeGreaterThanOrEqual(code.y + code.height);
+      expect(Math.abs(l.x - lines[0]!.x), 'the feed lines up').toBeLessThanOrEqual(1);
+      expect(l.x, 'the feed is at the left edge').toBeGreaterThanOrEqual(0);
+      expect(l.x, 'the feed is at the left edge').toBeLessThanOrEqual(40);
+      expect(lines[0]!.y, 'the feed starts level with the clock').toBeGreaterThanOrEqual(
+        clock.y - 1,
+      );
       // #296 round 4: a message wraps to two lines at most (never cut off with an ellipsis).
       expect(l.height, 'two rows at most').toBeLessThan(52);
     }
@@ -171,7 +177,6 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
       for (const [name, r] of [
         ['stick', stick],
         ['crouch', crouch],
-        ['game code', code],
         ['clock', clock],
         ['chat button', chatButton],
       ] as const) {
@@ -190,7 +195,10 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
     const panel = await box('chat-panel');
     const x = panel.x + Math.min(40, panel.width / 2);
     expect(x, 'the dock reaches into the stick zone').toBeLessThan(667 * 0.45);
-    const y = panel.y + panel.height / 2;
+    // In its lower part, inside the stick's zone (below a quarter of the height sideways): the
+    // dock is at the very top now the code lives in the menu (#296 round 5).
+    const y = Math.max(panel.y + panel.height / 2, 375 * 0.25 + 8);
+    expect(y, 'the dock reaches into the stick zone').toBeLessThan(panel.y + panel.height);
     const f = finger(await context.newCDPSession(page));
     await f.start(x, y);
     await f.move(x, y - 25);

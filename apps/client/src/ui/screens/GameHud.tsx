@@ -18,12 +18,6 @@ import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from 
 import { phaseLabel } from './phase-labels';
 import { XpHud } from './xp/XpHud';
 
-/**
- * On a touch screen the game code and player count show this long after joining, then live in
- * the in-game menu (#296 round 4: the top of a phone is for the game). The lobby shows them too.
- */
-export const CODE_SHOWN_MS = 10_000;
-
 /** In-game HUD placeholder. The overlay passes the pointer through except on `.ui-interactive`. */
 export function GameHud() {
   const goTo = useApp((s) => s.goTo);
@@ -49,14 +43,9 @@ export function GameHud() {
   const [coarse] = useState(touchPrimary);
   const touch = useInputMode() === 'TOUCH' || coarse;
   useInventoryKey();
-  const [codeFresh, setCodeFresh] = useState(true);
-  useEffect(() => {
-    if (!code || !touch) return;
-    setCodeFresh(true);
-    const t = setTimeout(() => setCodeFresh(false), CODE_SHOWN_MS);
-    return () => clearTimeout(t);
-  }, [code, touch]);
-  const codeShown = !!code && (!touch || codeFresh);
+  // On a touch screen the game code and player count live in the in-game menu once the game has
+  // started (#296 round 5 review: the top of a phone is for the game); the lobby shows them too.
+  const codeShown = !!code && !touch;
   const [menuOpen, setMenuOpen] = useState(false);
   // Leaving asks once more (#296 round 4): the menu is one tap from a fight.
   const [leaving, setLeaving] = useState(false);
@@ -86,8 +75,8 @@ export function GameHud() {
       // The chat and ping buttons are in the top-right row (#296 round 3).
       data-comms={touch && commsVisible(mode) ? 'true' : 'false'}
     >
-      {/* First, so the rest of the HUD sits above it (#219). */}
-      <TouchControls />
+      {/* First, so the rest of the HUD sits above it (#219). Hidden while the menu is open. */}
+      {!menuOpen && <TouchControls />}
       <div
         data-testid="reticle"
         className={styles.reticle}
@@ -164,10 +153,21 @@ export function GameHud() {
             Menu
           </button>
         </div>
-        {menuOpen && (
+      </div>
+      {/* The menu (#296 round 5 review): an opaque panel over the dimmed game, with the chat,
+          the action buttons and the stick out of the way while it is open. */}
+      {menuOpen && (
+        <div
+          className={`ui-interactive ${styles.menuScrim}`}
+          data-testid="menu-scrim"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMenuOpen(false);
+          }}
+        >
           <div
-            className={`hud-legible ui-interactive ${styles.menuSheet}`}
+            className={styles.menuSheet}
             role="dialog"
+            aria-modal="true"
             aria-label="Game menu"
             data-testid="game-menu"
           >
@@ -187,7 +187,7 @@ export function GameHud() {
                 </p>
                 <button
                   type="button"
-                  className="btn"
+                  className={`btn ${styles.menuPrimary}`}
                   autoFocus
                   data-testid="leave-stay"
                   onClick={() => setLeaving(false)}
@@ -205,12 +205,18 @@ export function GameHud() {
               </div>
             ) : (
               <>
-                <button type="button" className="btn" onClick={() => setMenuOpen(false)}>
+                <button
+                  type="button"
+                  className={`btn ${styles.menuPrimary}`}
+                  autoFocus
+                  data-testid="menu-back"
+                  onClick={() => setMenuOpen(false)}
+                >
                   Back to game
                 </button>
                 <button
                   type="button"
-                  className="btn"
+                  className={`btn ${styles.menuQuiet}`}
                   data-testid="leave-game"
                   onClick={() => setLeaving(true)}
                 >
@@ -219,10 +225,10 @@ export function GameHud() {
               </>
             )}
           </div>
-        )}
-      </div>
-      {!inventoryOpen && <InteractPrompt />}
-      <CommsHud dockSlot={touch ? commsSlot : null} />
+        </div>
+      )}
+      {!inventoryOpen && !menuOpen && <InteractPrompt />}
+      {!menuOpen && <CommsHud dockSlot={touch ? commsSlot : null} />}
       <XpHud />
       {inventoryOpen && <InventoryScreen />}
     </div>
