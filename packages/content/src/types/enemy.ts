@@ -1,4 +1,4 @@
-import { DAMAGE_TYPES } from '@fch/protocol';
+import { DAMAGE_TYPES, STATUS_EFFECTS } from '@fch/protocol';
 import { z } from 'zod';
 import { defineContentType, type ContentOf, type RuleViolation } from '../registry';
 import { AssetRef, CONTENT_ID_PATTERN, LocalizableText, contentTypeOf } from '../schema/primitives';
@@ -107,6 +107,14 @@ export const EnemyAi = z.object({
   alertRadius: z.number().min(0).max(60).default(0),
   /** Freezes while any player looks at it (the stalker rule). */
   movesOnlyWhenUnseen: z.boolean().default(false),
+  /**
+   * Still strikes a foe within reach while held by being watched or pinned (#48: a stalker that
+   * reached the edge of a player's view in cover waits there, and strikes whoever walks up to it).
+   * It never moves while held either way.
+   */
+  strikesWhileHeld: z.boolean().default(false),
+  /** Held in place, as if watched, while it has any of these statuses (#48: `REVEALED`). */
+  heldBy: z.array(z.enum(STATUS_EFFECTS)).default([]),
   /** Deepest water it wades into, metres (0: keeps out of water). */
   maxWadeDepth: z.number().min(0).max(5).default(0.5),
 });
@@ -152,6 +160,16 @@ const EnemyType = defineContentType(
       .string()
       .refine((id) => CONTENT_ID_PATTERN.test(id) && contentTypeOf(id) === 'loot-table', {
         message: 'loot must be a "loot-table" content ID',
+      })
+      .optional(),
+    /**
+     * What it passes for while idle (#48): the client draws it as this until it attacks or a
+     * `droppedBy` status is on it. Absent: it looks like what it is.
+     */
+    disguise: z
+      .object({
+        as: z.enum(['TREE']),
+        droppedBy: z.array(z.enum(STATUS_EFFECTS)).default([]),
       })
       .optional(),
     ai: EnemyAi.prefault({}),

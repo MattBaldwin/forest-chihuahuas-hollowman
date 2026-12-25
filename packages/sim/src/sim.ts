@@ -1,4 +1,5 @@
 import {
+  type StatusEffect,
   DAMAGE_TYPES,
   MAX_PLAYERS,
   PHASES,
@@ -86,6 +87,7 @@ import {
   createObservation,
   type ObservationConfig,
 } from './observation/observation';
+import { createStatuses } from './status/status';
 import type { SimProfiler } from './profiling';
 import { startSpot } from './start/start-spot';
 import type { GameStartState, PlayerStartState } from './start/start-state';
@@ -467,6 +469,13 @@ export interface Sim {
   observedBy(entityId: EntityId): string[];
   /** Observation cost this tick: viewer–entity pairs after the grid cull, and rays cast (#45, #48). */
   observationCost(): { pairs: number; rays: number };
+  /**
+   * Put a status effect on an entity for `seconds` (#48; `REVEALED`: the Scout's reveal, #67).
+   * An entity that is already under it keeps whichever end is later.
+   */
+  applyStatus(entityId: EntityId, status: StatusEffect, seconds: number): void;
+  /** Whether an entity is under a status effect this tick. */
+  hasStatus(entityId: EntityId, status: StatusEffect): boolean;
   /** The AI's work in the last tick, and how much nav grid it has built (cost reports). */
   aiCost(): AiCounters & { enemies: number; navChunks: number };
   /** Free the physics world. The sim must not be used afterwards. */
@@ -599,10 +608,12 @@ export function createSim(options: SimOptions): Sim {
     lightAt: (p) => light.levelAt(p, undefined, staticClear),
   });
   const aiOptions = options.config?.ai;
+  const statuses = createStatuses(c, () => tick, DT);
   const ai = createAiRuntime({
     world,
     c,
     observation,
+    statuses,
     physics,
     events,
     light,
@@ -1160,6 +1171,7 @@ export function createSim(options: SimOptions): Sim {
     despawnCombatant(eid) {
       if (!hasComponent(world, eid, CombatProfile)) return; // players leave by removePlayer
       ai.forget(eid);
+      statuses.clear(eid);
       if (physics.hasCharacter(eid)) physics.removeCharacter(eid);
       for (const field of Object.values(CharacterBody) as unknown[][]) field[eid] = undefined;
       for (const store of [
@@ -1298,6 +1310,8 @@ export function createSim(options: SimOptions): Sim {
         .filter((id): id is string => id !== undefined)
         .sort(),
     observationCost: () => ({ ...observation.counters }),
+    applyStatus: (eid, status, seconds) => statuses.apply(eid, status, seconds),
+    hasStatus: (eid, status) => statuses.has(eid, status),
 
     aiCost: () => ({
       ...ai.counters,

@@ -6,5 +6,7 @@ export default EnemyTableType.define({
   entries: [
     // The Hollowed (#46): rings 1–3 by day and by night.
     { enemy: 'enemy.hollowed', weight: 10 },
+    // Bark Skins (#48): rings 2–4, by day and by night (they hide in plain sight).
+    { enemy: 'enemy.bark-skin', weight: 3 },
   ],
 });
