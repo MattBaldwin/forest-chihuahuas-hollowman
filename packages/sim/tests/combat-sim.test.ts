@@ -77,6 +77,10 @@ describe('melee in the sim', () => {
         windupMs: 150,
         activeMs: 100,
         recoveryMs: 200,
+        // Which move and which way it faces, for the client's animation (#44, #310); a player
+        // carries no turn limit.
+        move: 'moveset.unarmed:LIGHT',
+        yaw: 0,
       },
     ]);
     for (let t = 0; t < 12; t++) step();

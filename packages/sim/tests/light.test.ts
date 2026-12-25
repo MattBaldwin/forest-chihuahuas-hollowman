@@ -43,7 +43,7 @@ function setup(options: Partial<SimOptions> = {}) {
 const dark = () => setup({ config: { light: { ambient: DARK } } });
 
 describe('light sources', () => {
-  it('gives every player a flashlight from content: off, full, a 40° beam', () => {
+  it('gives every player a flashlight from content: off, full, a 32° beam', () => {
     const { sim, eid } = setup();
     const light = sim.getLight(eid)!;
     expect(light).toMatchObject({
@@ -56,7 +56,7 @@ describe('light sources', () => {
       chargeMax: 100,
       drainPerSecond: 0.25,
     });
-    expect(light.cone).toBeCloseTo((40 * Math.PI) / 180);
+    expect(light.cone).toBeCloseTo((32 * Math.PI) / 180);
     expect(sim.snapshot().entities[eid]!.player!.light).toEqual({
       sourceId: 'light.flashlight',
       on: false,
@@ -228,9 +228,9 @@ describe('light queries', () => {
       return sim.lightLevelAt({ x: p.x - Math.sin(a) * 5, y, z: p.z - Math.cos(a) * 5 });
     };
     expect(off(10)).toBeCloseTo(ahead(5), 9); // inside the beam's full core
-    expect(off(17)).toBeGreaterThan(0); // the soft edge
-    expect(off(17)).toBeLessThan(ahead(5));
-    expect(off(25)).toBe(0); // outside the 40° beam
+    expect(off(14)).toBeGreaterThan(0); // the soft edge
+    expect(off(14)).toBeLessThan(ahead(5));
+    expect(off(17)).toBe(0); // outside the 32° beam, as the client draws it (#44)
     expect(sim.getLight(eid)!.on).toBe(true);
   });
 

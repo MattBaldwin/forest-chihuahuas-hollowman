@@ -1,4 +1,4 @@
-import { TICK_MS } from '@fch/protocol';
+import { TICK_MS, type DamageImmunity } from '@fch/protocol';
 import { query } from 'bitecs';
 import {
   combatPhase,
@@ -122,10 +122,17 @@ function announceStarts(ctx: SimContext, fighters: readonly number[]): void {
         windupMs: c.attack.windup * TICK_MS,
         activeMs: c.attack.active * TICK_MS,
         recoveryMs: c.attack.recovery * TICK_MS,
+        move: c.attack.move,
+        yaw: ctx.c.Transform.yaw[eid] as number,
+        ...withTurnRate(ctx.ai?.attackTurnRate(eid)),
       });
     }
   }
 }
+
+const immunity = (immune: DamageImmunity | undefined) => (immune ? { immune } : {});
+
+const withTurnRate = (turnRate: number | undefined) => (turnRate === undefined ? {} : { turnRate });
 
 /** Whether static geometry stands between the strike's origin and `point`. */
 function blockedByWorld(
@@ -198,6 +205,7 @@ function strike(ctx: SimContext, hit: Contact, stood: CombatMotion): HitOutcome[
     hitLocation: location,
     blocked: outcome.blocked,
     health,
+    ...immunity(ctx.ai?.immunity(target)),
   });
   if (health === 0) {
     defeat(tc);

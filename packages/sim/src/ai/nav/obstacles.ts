@@ -1,0 +1,117 @@
+import type { StaticPrimitive } from '../../physics/static-world';
+
+/**
+ * A static obstacle's footprint on the ground: a capsule in XZ (a segment `a`–`b` swept by
+ * `radius`; a circle when `a` = `b`). Built from any static collider primitive, so trunks, logs,
+ * blockers and camp props (#280) all count, whatever adds them to the world's colliders.
+ */
+export interface Footprint {
+  ax: number;
+  az: number;
+  bx: number;
+  bz: number;
+  radius: number;
+}
+
+/** Rotate (x, y, z) by a unit quaternion. */
+function rotate(
+  q: { x: number; y: number; z: number; w: number },
+  x: number,
+  y: number,
+  z: number,
+): { x: number; y: number; z: number } {
+  // v' = v + 2w(q × v) + 2 q × (q × v)
+  const cx = q.y * z - q.z * y;
+  const cy = q.z * x - q.x * z;
+  const cz = q.x * y - q.y * x;
+  return {
+    x: x + 2 * (q.w * cx + (q.y * cz - q.z * cy)),
+    y: y + 2 * (q.w * cy + (q.z * cx - q.x * cz)),
+    z: z + 2 * (q.w * cz + (q.x * cy - q.y * cx)),
+  };
+}
+
+/** The footprint of one primitive (its shape's axis projected onto the ground). */
+export function footprintOf(p: StaticPrimitive): Footprint {
+  const q = p.rotation ?? { x: 0, y: 0, z: 0, w: 1 };
+  const { x, z } = p.position;
+  const s = p.shape;
+  if (s.type === 'SPHERE') return { ax: x, az: z, bx: x, bz: z, radius: s.radius };
+  if (s.type === 'BOX') {
+    // Along its longer horizontal side, as wide as the shorter one.
+    const alongX = s.halfExtents.x >= s.halfExtents.z;
+    const half = alongX ? s.halfExtents.x : s.halfExtents.z;
+    const radius = alongX ? s.halfExtents.z : s.halfExtents.x;
+    const axis = rotate(q, alongX ? 1 : 0, 0, alongX ? 0 : 1);
+    const h = Math.hypot(axis.x, axis.z) || 1;
+    const len = Math.max(0, half - radius);
+    return {
+      ax: x - (axis.x / h) * len,
+      az: z - (axis.z / h) * len,
+      bx: x + (axis.x / h) * len,
+      bz: z + (axis.z / h) * len,
+      radius,
+    };
+  }
+  // Capsules and cylinders lie along their local Y.
+  const axis = rotate(q, 0, s.halfHeight, 0);
+  return { ax: x - axis.x, az: z - axis.z, bx: x + axis.x, bz: z + axis.z, radius: s.radius };
+}
+
+/** Squared distance from (px, pz) to the footprint's segment. */
+export function distanceSq(f: Footprint, px: number, pz: number): number {
+  const dx = f.bx - f.ax;
+  const dz = f.bz - f.az;
+  const len = dx * dx + dz * dz;
+  let t = len > 0 ? ((px - f.ax) * dx + (pz - f.az) * dz) / len : 0;
+  t = t < 0 ? 0 : t > 1 ? 1 : t;
+  const ex = f.ax + dx * t - px;
+  const ez = f.az + dz * t - pz;
+  return ex * ex + ez * ez;
+}
+
+/**
+ * Footprints bucketed on a coarse grid, so a cell asks only about obstacles near it. Built once
+ * per sim from the static colliders (a forest's worth takes a few milliseconds).
+ */
+export class FootprintIndex {
+  private readonly buckets = new Map<number, Footprint[]>();
+  /** Bucket size, metres. */
+  private readonly size: number;
+
+  constructor(primitives: readonly StaticPrimitive[], size = 8) {
+    this.size = size;
+    for (const p of primitives) this.add(footprintOf(p));
+  }
+
+  add(f: Footprint): void {
+    const r = f.radius;
+    const x0 = Math.floor((Math.min(f.ax, f.bx) - r) / this.size);
+    const x1 = Math.floor((Math.max(f.ax, f.bx) + r) / this.size);
+    const z0 = Math.floor((Math.min(f.az, f.bz) - r) / this.size);
+    const z1 = Math.floor((Math.max(f.az, f.bz) + r) / this.size);
+    for (let bx = x0; bx <= x1; bx++) {
+      for (let bz = z0; bz <= z1; bz++) {
+        const key = bucketKey(bx, bz);
+        let list = this.buckets.get(key);
+        if (!list) this.buckets.set(key, (list = []));
+        list.push(f);
+      }
+    }
+  }
+
+  /** Whether (x, z) is within `clearance` of any obstacle. */
+  blocked(x: number, z: number, clearance: number): boolean {
+    const list = this.buckets.get(bucketKey(Math.floor(x / this.size), Math.floor(z / this.size)));
+    if (!list) return false;
+    for (const f of list) {
+      const r = f.radius + clearance;
+      if (distanceSq(f, x, z) < r * r) return true;
+    }
+    return false;
+  }
+}
+
+function bucketKey(bx: number, bz: number): number {
+  return (bx + 32768) * 65536 + (bz + 32768);
+}
