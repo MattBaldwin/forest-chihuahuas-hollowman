@@ -394,7 +394,7 @@ function shelter(): Trace {
   // v: 0 at the held-out front edge, `ridge` on the rope, 1 at the pegs behind.
   const ridge = 0.32;
   const pegs = 4;
-  const sheet = (u: number, v: number, lift = 0) => {
+  const sheet = (u: number, v: number) => {
     const x = (2 * u - 1) * W;
     const up = rope(x) + 0.016;
     const held = Math.abs(Math.sin(u * Math.PI * (v < ridge ? 2 : pegs)));
@@ -402,14 +402,14 @@ function shelter(): Trace {
       const t = 1 - v / ridge;
       // Between the two sticks its edge hangs in scallops.
       const y = up - 0.34 * t - 0.09 * Math.sin(Math.PI * t) - 0.12 * t * t * held;
-      return V(x * (1 + 0.05 * t), y - lift, 0.82 * t - 0.05 * t * held);
+      return V(x * (1 + 0.05 * t), y, 0.82 * t - 0.05 * t * held);
     }
     const t = (v - ridge) / (1 - ridge);
     // It sags inwards, and stiff folds run up from each peg.
     const fold =
       0.07 * t * t * held ** 0.7 + 0.018 * Math.sin(u * 31 + t * 3) * Math.sin(Math.PI * t);
     const y = up * (1 - t) - 0.2 * Math.sin(Math.PI * t) + 0.11 * held * t ** 5;
-    return V(x * (1 + 0.1 * t), Math.max(0.02, y) - lift, -1.62 * t + 0.42 * fold * 3 - lift);
+    return V(x * (1 + 0.1 * t), Math.max(0.02, y), -1.62 * t + 0.42 * fold * 3);
   };
   const shade = (u: number, v: number) => {
     const t = Math.abs(v - ridge) / (v < ridge ? ridge : 1 - ridge);
@@ -421,14 +421,6 @@ function shelter(): Trace {
       .lerp(c('#2b2f26'), v < ridge ? 0 : Math.max(0, t - 0.7) * 1.8);
   };
   cloth(b, 32, 22, (u, v) => sheet(u, v), shade);
-  // Its underside, a finger below: cloth has two faces and a thickness.
-  cloth(
-    b,
-    16,
-    11,
-    (u, v) => sheet(u, v, 0.014),
-    (u, v) => shade(u, v).multiplyScalar(0.5),
-  );
   const run = Array.from({ length: 25 }, (_, i) => i / 24);
   const hem = dark.clone().multiplyScalar(0.62);
   for (const line of [

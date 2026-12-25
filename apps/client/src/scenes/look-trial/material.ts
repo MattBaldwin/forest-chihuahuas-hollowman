@@ -188,7 +188,7 @@ if ( aCard.y > 50.0 ) {
   // Seen end-on it would shrink to nothing: it leans a little towards the picture.
   vec3 lean = normalize( along - to * dot( along, to ) * 0.5 );
   vec3 across = normalize( cross( lean, to ) + vec3( 0.0, 1e-4, 0.0 ) );
-  float keep = smoothstep( 1.7, 3.3, distance( vLtWorld + along * 0.4 * size, cameraPosition ) )
+  float keep = smoothstep( 1.1, 2.1, distance( vLtWorld + along * 0.4 * size, cameraPosition ) )
     * ltKeep( ltModel[ 3 ].xyz );
   float wide = aCard.y - 100.0;
   vec3 spread = ( lean * aCard.x + across * wide ) * size * keep;

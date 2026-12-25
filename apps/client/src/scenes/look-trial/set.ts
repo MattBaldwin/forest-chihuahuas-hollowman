@@ -343,7 +343,7 @@ export function tent(liner = '#8f3524'): SetPiece {
         const [t, v] = [i / 5, j / 4];
         const z = L - 0.05 - (L - 0.05 - far) * t;
         const at = part
-          ? sheet(part, (1 - z / L) / 2, v, -0.03)
+          ? sheet(part, (1 - z / L) / 2, 0.07 + 0.93 * v, -0.03)
           : V((2 * v - 1) * W * 0.93, 0.035, z);
         color
           .copy(part ? dim : c('#4d5145'))
@@ -379,10 +379,11 @@ export function tent(liner = '#8f3524'): SetPiece {
   for (const z of [far, -L + 0.02]) {
     const n = V(0, 0, Math.sign(z));
     const u = (1 - z / L) / 2;
-    const down = Array.from({ length: 9 }, (_, i) => i / 8);
+    // From just under the ridge: right at it, one side would come out through the other.
+    const down = Array.from({ length: 9 }, (_, i) => 0.07 + (0.93 * i) / 8);
     const outline = [
-      ...down.map((v) => sheet(-1, u, 1 - v, -0.035)),
-      ...down.slice(1).map((v) => sheet(1, u, v, -0.035)),
+      ...down.map((v) => sheet(-1, u, 1.07 - v, -0.035)),
+      ...down.map((v) => sheet(1, u, v, -0.035)),
     ].map((p) => black.vertex(p, n, c('#ffffff'), 0, 0));
     const middle = black.vertex(V(0, 0.02, z), n, c('#ffffff'), 0, 0);
     for (let i = 0; i < outline.length - 1; i++)

@@ -735,7 +735,7 @@ export class LookTrial {
       return out;
     };
     // Over the crest and round the tower's foot, or the hilltop is a bald lawn.
-    const near: [number, number, number, number] = [-16, 18, -80, 18];
+    const near: [number, number, number, number] = [-22, 24, -80, 28];
     const wide: [number, number, number, number] = [-34, 34, -96, 34];
 
     // Boulders bedded in the banks, small ones along the trail, a few big ones by hand.
@@ -774,7 +774,7 @@ export class LookTrial {
 
     // First, so that no grass comes up through a leaf.
     const hostas = outside(
-      grow(6000, near, 0.42, [0.55, 1.15], (x, z, d) => {
+      grow(8900, near, 0.42, [0.55, 1.15], (x, z, d) => {
         const open = Math.max(
           clearing(x, z, { ...CAMP, r: CAMP.r - 1.5 }, 2),
           clearing(x, z, { ...CHAIRS, r: 2.6 }, 1),
@@ -805,12 +805,16 @@ export class LookTrial {
 
     const edge = (gap: number) => (gap < 0.05 ? 0 : 1 + 1.6 * smooth(0.5, 0.15, gap));
     // Grass: thick on the banks and in drifts, thinning to nothing at the trail's lip.
-    const turf = grow(56000, near, 0.13, [0.7, 1.25], (x, z, d) => {
+    const turf = grow(83000, near, 0.13, [0.7, 1.25], (x, z, d) => {
       const lip = Math.exp(-(((d - 1.75) / 0.7) ** 2));
       const camp = clearing(x, z, CAMP, 4);
       return (
         off(x, z, d) *
-        (0.34 + 0.7 * drift(x, z, 3.1, 0) + 0.7 * lip) *
+        (0.4 +
+          0.7 * drift(x, z, 3.1, 0) +
+          0.7 * lip +
+          // Nobody has walked round these in weeks.
+          0.5 * smooth(1.9, 0.4, this.footprints.gap(x, z))) *
         (1 - 0.2 * camp) *
         (1 - 0.5 * darkness(x, z)) *
         (1 - clearing(x, z, CHAIRS, 1.2)) *
@@ -824,7 +828,7 @@ export class LookTrial {
         [
           [15, 1, 3, 7],
           [8, 1.7, 2, 12],
-          [4, 3, 1, 27],
+          [4, 3.1, 1, 24],
         ] as const
       ).map(([blades, wide, segments, until]) => ({
         geometry: grass(`turf${i}`, {
@@ -840,7 +844,7 @@ export class LookTrial {
       })),
     );
     split(turf, 3).forEach((at, i) => this.scatter(leaves, tufts[i]!, at, { tilt: 0.6 }));
-    const farTurf = grow(17500, wide, 0.3, [0.8, 1.25], (x, z, d) =>
+    const farTurf = grow(19000, wide, 0.3, [0.8, 1.25], (x, z, d) =>
       x > near[0] && x < near[1] && z > near[2] && z < near[3]
         ? 0
         : off(x, z, d) *
@@ -862,7 +866,7 @@ export class LookTrial {
       leaves,
       [
         { geometry: farGrass(9, 0.036, 2), until: 13 },
-        { geometry: farGrass(4, 0.105, 1), until: 50 },
+        { geometry: farGrass(4, 0.105, 1), until: 46 },
       ],
       farTurf,
       { tilt: 0.6, cell: 5 },
@@ -929,7 +933,7 @@ export class LookTrial {
       });
     });
 
-    const flowers = grow(5200, near, 0.24, [0.75, 1.25], (x, z, d) => {
+    const flowers = grow(7700, near, 0.24, [0.75, 1.25], (x, z, d) => {
       const open = clearing(x, z, { ...CAMP, r: CAMP.r - 0.5 }, 2);
       return (
         off(x, z, d) *
@@ -1002,7 +1006,7 @@ export class LookTrial {
     );
     // A few fist-sized stones, half in the earth of the way.
     const cobbles = outside(
-      grow(900, near, 0.7, [0.07, 0.15], (x, z, d) => {
+      grow(1300, near, 0.7, [0.07, 0.15], (x, z, d) => {
         const fire = smooth(1.6, 2.4, Math.hypot(x, z));
         return fire * worn(x, z, d) * (0.1 + 0.5 * smooth(0.4, 1.3, d));
       }),
@@ -1018,21 +1022,21 @@ export class LookTrial {
     );
 
     // What covers the floor between the tufts: clover in drifts, and dead twigs under the trees.
-    const patches = grow(12000, near, 0.32, [0.75, 1.4], (x, z, d) => {
+    const patches = grow(17800, near, 0.32, [0.75, 1.4], (x, z, d) => {
       const drifts = smooth(-0.05, 0.3, rough(x + 70, z - 20, 2.3));
       return off(x, z, d) * (0.34 + 0.6 * drifts) * (1 - 0.3 * darkness(x, z)) * fromHosta(x, z);
     });
     split(outside(patches, 0.2), 2).forEach((at, i) =>
       this.scatter(
         leaves,
-        this.levels((d) => clover(`clover${i}`, d), [4, 9, 19]),
+        this.levels((d) => clover(`clover${i}`, d), [4, 8, 16]),
         at,
         {
           tilt: 0.9,
         },
       ),
     );
-    const dropped = grow(3200, near, 0.5, [0.7, 1.4], (x, z, d) => {
+    const dropped = grow(4700, near, 0.5, [0.7, 1.4], (x, z, d) => {
       const trunk = Math.exp(-((nearTrunk(x, z) / 2.6) ** 2));
       return (0.1 + 0.8 * trunk + 0.3 * darkness(x, z)) * (0.25 + 0.75 * smooth(0.4, 1.5, d));
     });
