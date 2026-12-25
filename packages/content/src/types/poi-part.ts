@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineContentType, type ContentOf } from '../registry';
 import { AssetRef, LocalizableText } from '../schema/primitives';
-import { Blocker, Hook, HookTag, Placeholder, Range } from '../schema/scenery';
+import { Blocker, Figure, Hook, HookTag, Placeholder, Range } from '../schema/scenery';
 
 /**
  * The slots a modular point of interest is assembled from (bible → Exploration variety,
@@ -36,6 +36,8 @@ const PoiPartType = defineContentType(
     distance: Range.default([0.3, 0.85]),
     /** Shown until a glTF model replaces it. */
     placeholder: Placeholder,
+    /** The body of whoever was here, drawn with the placeholder. */
+    figure: Figure.optional(),
     /** The model that replaces the placeholder (art issues). */
     model: AssetRef.optional(),
     blocker: Blocker.optional(),

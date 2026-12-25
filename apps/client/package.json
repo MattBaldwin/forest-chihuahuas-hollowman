@@ -27,6 +27,7 @@
     "gait:shots": "tsx scripts/gait-shots.ts",
     "inventory-icons:shots": "tsx scripts/inventory-icon-shots.ts",
     "combat:shots": "tsx scripts/combat-shots.ts",
+    "forest-cards:bake": "tsx scripts/forest-cards/bake.ts",
     "item-icons:render": "tsx scripts/item-icons/render.ts",
     "flashlight:clip": "tsx scripts/flashlight-clip.ts",
     "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts",

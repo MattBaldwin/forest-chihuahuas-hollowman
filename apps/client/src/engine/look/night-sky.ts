@@ -92,16 +92,31 @@ const SKY_COLOURS = {
     cloudDark: linear(PALETTE.farPine, 0.55),
     cloudLit: linear(PALETTE.fog, 0.26),
   },
-  /**
-   * A flat grey-blue deck: the zenith a little darker than the pale fog band at the horizon,
-   * the cloud undersides between them. All well under the bloom threshold.
-   */
+  /** Late-summer blue, deepening overhead, with sunlit cloud. */
   day: {
-    zenith: linear(PALETTE.fog, 0.3),
-    cloudDark: linear(PALETTE.fog, 0.34),
-    cloudLit: linear(PALETTE.moonlight, 0.42),
+    zenith: linear('#2f66ad', 1.05),
+    cloudDark: linear('#8f9ba6', 0.8),
+    cloudLit: linear('#ffffff', 0.82),
+  },
+  /** The same under a heavy lid of cloud, as over the dead rings. */
+  overcast: {
+    zenith: linear('#8d949b', 1),
+    cloudDark: linear('#7d8389', 0.9),
+    cloudLit: linear('#c0c4c7', 0.95),
   },
 };
+
+/** One of the sky's colours at `day` (0..1) under a cloud `lid` (0 broken cloud .. 1 overcast). */
+function skyColour(
+  out: Color,
+  key: keyof typeof SKY_COLOURS.night,
+  lid: number,
+  day: number,
+): void {
+  out
+    .lerpColors(SKY_COLOURS.day[key], SKY_COLOURS.overcast[key], lid)
+    .lerp(SKY_COLOURS.night[key], 1 - day);
+}
 
 /**
  * The night sky: a dark gradient, a drifting broken cloud layer lit from the moon's side, and
@@ -131,6 +146,10 @@ export class NightSky {
         uMoonColor: { value: linear(PALETTE.moonlight, 1) },
         uCloudDark: { value: SKY_COLOURS.night.cloudDark.clone() },
         uCloudLit: { value: SKY_COLOURS.night.cloudLit.clone() },
+        uFar: { value: new Color() },
+        uDay: { value: 0 },
+        uHaze: { value: new Color() },
+        uSun: { value: new Color() },
         uTwilight: { value: new Color(0, 0, 0) },
         uTwilightDir: { value: new Vector3(-1, 0, 0) },
       },
@@ -149,6 +168,11 @@ export class NightSky {
     this.mesh.receiveShadow = false;
   }
 
+  /** What far-off trees fade into this frame (`HeightFog.farColor`): the painted treeline's colour. */
+  get farColor(): Color {
+    return this.material.uniforms.uFar!.value as Color;
+  }
+
   /** Advance the clouds and keep the dome centred on the camera. */
   update(look: LookSettings, dt: number, cameraPosition: Vector3): void {
     const s = look.sky;
@@ -161,10 +185,18 @@ export class NightSky {
     u.uMoon!.value = s.moonBrightness;
     // Day: the dark night dome lifts to a flat overcast deck.
     const d = Math.min(Math.max(s.daylight, 0), 1);
-    const { night, day } = SKY_COLOURS;
-    (u.uZenith!.value as Color).lerpColors(night.zenith, day.zenith, d);
-    (u.uCloudDark!.value as Color).lerpColors(night.cloudDark, day.cloudDark, d);
-    (u.uCloudLit!.value as Color).lerpColors(night.cloudLit, day.cloudLit, d);
+    const lid = Math.min(Math.max((s.cloudCover - 0.45) / 0.4, 0), 1);
+    skyColour(u.uZenith!.value as Color, 'zenith', lid, d);
+    skyColour(u.uCloudDark!.value as Color, 'cloudDark', lid, d);
+    skyColour(u.uCloudLit!.value as Color, 'cloudLit', lid, d);
+    u.uDay!.value = d;
+    const { haze, hazeBrightness, sunColor, sunGlow } = look.day;
+    (u.uHaze!.value as Color)
+      .setRGB(haze.r, haze.g, haze.b, SRGBColorSpace)
+      .multiplyScalar(hazeBrightness);
+    (u.uSun!.value as Color)
+      .setRGB(sunColor.r, sunColor.g, sunColor.b, SRGBColorSpace)
+      .multiplyScalar(sunGlow);
     // The band above the treeline is the fog colour, so far trees and ground fade into it
     // seamlessly and the near treeline stands out dark against it.
     const fc = look.fog.color;
@@ -216,6 +248,10 @@ uniform vec3 uMoonColor;
 uniform vec3 uCloudDark;
 uniform vec3 uCloudLit;
 uniform vec3 uTwilight;
+uniform vec3 uFar;
+uniform float uDay;
+uniform vec3 uHaze;
+uniform vec3 uSun;
 uniform vec3 uTwilightDir;
 
 float hash( vec2 p ) {
@@ -247,7 +283,7 @@ float fbm( vec2 p ) {
 void main() {
   vec3 d = normalize( vDir );
   float up = max( d.y, 0.0 );
-  vec3 col = mix( uHorizon, uZenith, pow( up, 0.45 ) );
+  vec3 col = mix( mix( uHorizon, uHaze * 1.25, uDay ), uZenith, pow( up, 0.45 ) );
 
   // Dusk or dawn: a glow hugging the horizon on the sun's side; zero at night.
   vec2 hz = d.xz / max( length( d.xz ), 1e-4 );
@@ -289,6 +325,19 @@ void main() {
   cloudCol += twilight * 0.6;
   // The layer thins out towards the horizon, which stays the plain fog band.
   col = mix( col, cloudCol, cloud * 0.97 * smoothstep( 0.0, 0.15, up ) );
+
+  // The sun behind the leaves.
+  float sun = pow( max( md, 0.0 ), 5.0 );
+  col += uSun * uDay * ( 0.12 * sun + 0.7 * pow( max( md, 0.0 ), 400.0 ) );
+  // The forest beyond the drawn trees: a treeline in the same fog and haze that the last real
+  // trees and the ground fade into, at every hour. Without it the open sky (blue at nightfall,
+  // glowing at dusk) shows between the trunks as flat bright panels.
+  float a = atan( d.z, d.x );
+  float top = 0.085 + 0.03 * noise( vec2( a * 9.0, 1.0 ) ) + 0.022 * noise( vec2( a * 46.0, 7.0 ) )
+    + 0.012 * noise( vec2( a * 170.0, 3.0 ) );
+  float trees = 1.0 - smoothstep( top - 0.006, top + 0.004, d.y );
+  vec3 far = ( uHaze + uSun * sun ) * mix( 0.8, 0.98, smoothstep( top, 0.0, d.y ) );
+  col = mix( col, mix( uFar + twilight * 0.12, far, uDay ), trees );
 
   gl_FragColor = vec4( col, 1.0 );
 }`;

@@ -7,36 +7,20 @@ export default PoiPartType.define({
   groups: ['hollowed-campsite', 'trail-shelter', 'rotted-picnic-site'],
   slot: 'OCCUPANT',
   placeholder: [
+    { shape: 'ROCK', size: [0.95, 0.46, 0.6], at: [0.1, 0.1, -0.62], color: '#5d5c57' },
     {
-      shape: 'CYLINDER',
-      size: [0.42, 0.7, 0.32],
-      at: [0, 0.55, 0],
-      color: '#3a3530',
-      rotation: [-0.3, 0, 0],
-    },
-    {
-      shape: 'SPHERE',
-      size: [0.24, 0.27, 0.24],
-      at: [0, 1.0, -0.15],
-      color: '#7f7366',
-    },
-    {
-      shape: 'BOX',
-      size: [0.36, 0.15, 0.8],
-      at: [0, 0.1, 0.4],
-      color: '#2c2a28',
-    },
-    {
-      shape: 'SPHERE',
-      size: [0.26, 0.3, 0.12],
-      at: [0, 0.6, 0.15],
-      color: '#050505',
+      shape: 'CRUMPLE',
+      size: [0.75, 0.14, 0.6],
+      at: [0.55, 0.05, -0.25],
+      color: '#4d4a42',
+      rotation: [0, 0.5, 0],
     },
   ],
+  figure: { pose: 'SITTING', at: [0, 0, 0] },
   hooks: [
     {
       tag: 'head-turns',
-      at: [0, 1.0, -0.15],
+      at: [0.03, 0.85, 0.18],
     },
   ],
 });

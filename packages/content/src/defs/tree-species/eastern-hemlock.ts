@@ -9,13 +9,13 @@ export default TreeSpeciesType.define({
   trunkRadius: 0.35,
   crown: {
     form: 'DROOPING',
-    base: 0.15,
+    base: 0.24,
     width: 0.26,
     limbs: 9,
   },
   colors: {
     bark: '#2b2420',
-    foliage: '#141d1b',
+    foliage: '#2c451f',
   },
   leafRetention: 0,
   wetland: 1.4,

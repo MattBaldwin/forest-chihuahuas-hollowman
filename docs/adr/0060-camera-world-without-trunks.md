@@ -120,6 +120,28 @@ blending and no new uniform. It has no repeating grid and no time term, so a sti
 still edge. The rim was widened from 0.3 to 0.45 of the radius, and the near fade's soft edge from
 0.7 m to 0.9 m, so a trunk thins away instead of showing a punched hole.
 
+### No dither (#293)
+
+Both dithers read as a grid of dots at native resolution: on a phone the noise repeats every few
+pixels, and a bush at the edge of the picture sat in it while the player stood still. Nothing is
+dithered now. How a surface gives way depends on what it is:
+
+- **Small plants** sink into their root whole in the vertex shader, and **trunks** narrow to
+  nothing about their axis up to 4.5 m, coming back to full width by 8 m. The size follows from the
+  room between the plant's own upright axis and the camera, the line to the player and the
+  crosshair line (`roomScale`), so it eases with distance and is solid at every size. Cutting a
+  window through a trunk cleanly was tried first: it left splinters over a jagged stump.
+- **Leaf cards** thin out along a blurred copy of their own alpha, so the edge follows the leaves.
+  They thin out from 5.5 m to 4 m from the camera (`leafFade`), where a texel reaches 3 pixels on a
+  phone, and are gone nearer than that. This no longer stops at the player's
+  distance, which had left conifer branches a metre from the camera, smeared across the picture.
+- **Everything else** is cut cleanly at half.
+
+`material.userData.occluderFade = plant(…)` or `trunk()` picks the first two through uniforms, so
+all patched materials still share their source and no program is added. Shadows are untouched.
+`tests/e2e/specs/no-dot-grid.spec.ts` measures rendered frames for a repeating grid: the noise
+dither scored 0.60 to 0.75 in five of its six views, the current build 0.28 at most (limit 0.5).
+
 ## Portrait still boxes one number a frame
 
 The camera's rotation takes the look pitch plus `aimTilt`. Since #273 that is a separate double

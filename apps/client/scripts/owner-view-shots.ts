@@ -8,9 +8,13 @@
  * Build and serve the end-to-end preview first (it exposes the debug handles):
  *   VITE_DEBUG_HANDLES=true pnpm --filter @fch/client exec vite build --outDir dist-e2e
  *   pnpm --filter @fch/client exec vite preview --outDir dist-e2e --port 5373
- * then `pnpm --filter @fch/client owner-view:shots -- <out dir> [base URL] [device filter]`.
+ * then `pnpm --filter @fch/client owner-view:shots -- <out dir> [base URL] [device filter] [phase]`.
+ *
+ * It also measures the night forest shots (#259): a frame whose median brightness is under
+ * `NIGHT_MEDIAN` is too dark to play on a phone in a lit room, and the script then exits with 1.
  */
 import { mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright';
 
@@ -18,11 +22,20 @@ const IOS_WEBGL = new URL('../../../tests/e2e/support/ios-webgl.ts', import.meta
 const { IOS_FLOAT_FILTERING_SCRIPT } = (await import(IOS_WEBGL)) as {
   IOS_FLOAT_FILTERING_SCRIPT: string;
 };
+// The PNG codec the asset pipeline already uses.
+const { PNG } = createRequire(
+  new URL('../../../tools/optimize-assets/package.json', import.meta.url),
+)('pngjs') as { PNG: { sync: { read(png: Buffer): { data: Buffer } } } };
 // `pnpm … owner-view:shots -- <out>` passes the `--` separator through: skip it.
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const out = resolve(args[0] ?? 'owner-view-shots');
 const base = args[1] ?? 'http://localhost:5373';
 const only = args[2];
+const onlyPhase = args[3]?.toUpperCase();
+/** The least median luma (0..255) of a frame under the trees at night, and the shots it holds for. */
+const NIGHT_MEDIAN = 15;
+const NIGHT_FOREST = /-night-(03|06|08)-/;
+const tooDark: string[] = [];
 await mkdir(out, { recursive: true });
 
 const IPHONE_UA =
@@ -98,15 +111,34 @@ async function tap(page: Page, label: string): Promise<void> {
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
 
+/** The median luma (0..255, Rec. 709) of a PNG. */
+function medianLuma(png: Buffer): number {
+  const { data } = PNG.sync.read(png);
+  const counts = new Uint32Array(256);
+  for (let i = 0; i < data.length; i += 4) {
+    counts[Math.round(0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!)]!++;
+  }
+  let seen = 0;
+  return counts.findIndex((n) => (seen += n) >= data.length / 8);
+}
+
 async function shoot(page: Page, name: string, settleMs = 2500): Promise<void> {
   await page.waitForTimeout(settleMs);
-  await page.screenshot({ path: join(out, `${name}.png`), type: 'png', timeout: 300_000 });
-  console.log(`wrote ${name}.png`);
+  const png = await page.screenshot({
+    path: join(out, `${name}.png`),
+    type: 'png',
+    timeout: 300_000,
+  });
+  if (!NIGHT_FOREST.test(name)) return console.log(`wrote ${name}.png`);
+  const median = medianLuma(png);
+  console.log(`wrote ${name}.png (median luma ${median}, at least ${NIGHT_MEDIAN} wanted)`);
+  if (median < NIGHT_MEDIAN) tooDark.push(`${name}: ${median}`);
 }
 
 for (const [device, options] of Object.entries(DEVICES)) {
   if (only && !device.startsWith(only)) continue;
   for (const phase of PHASES) {
+    if (onlyPhase && phase !== onlyPhase) continue;
     const context = await browser.newContext(options);
     await context.addInitScript('window.__name = (f) => f; window.__FCH_FORCE_WARMUP__ = true;');
     await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
@@ -154,3 +186,7 @@ for (const [device, options] of Object.entries(DEVICES)) {
   }
 }
 await browser.close();
+if (tooDark.length) {
+  console.error(`Too dark to play at night:\n  ${tooDark.join('\n  ')}`);
+  process.exitCode = 1;
+}

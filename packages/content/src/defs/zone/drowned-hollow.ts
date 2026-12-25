@@ -61,6 +61,7 @@ export default ZoneType.define({
     ],
     leafLitter: 0.6,
     litterColor: '#3a2a1e',
+    vitality: 0.55,
   },
   poiDensity: 10,
 });

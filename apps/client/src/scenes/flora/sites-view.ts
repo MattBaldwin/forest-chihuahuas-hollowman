@@ -13,6 +13,13 @@ import {
 } from 'three';
 import { buildPlaceholderGeometry } from './prop-geometry';
 
+/**
+ * Models with more vertices than this are drawn one mesh per place. A ring-wide batch surrounds the
+ * camera, so it is never out of view: every copy is drawn, behind the player and in every shadow
+ * map too. That is only worth one draw call for the smallest props (#259).
+ */
+export const BATCH_MAX_VERTICES = 900;
+
 export interface SitesView {
   root: Group;
   /** Solid site meshes the camera must not clip into. */
@@ -22,7 +29,8 @@ export interface SitesView {
 
 /**
  * Draws points of interest (each part where worldgen put it) and landmark slots, from their
- * content placeholders: one instanced mesh per part or landmark kind.
+ * content placeholders: one instanced mesh per part or landmark kind (one per place for all
+ * but the smallest models, `BATCH_MAX_VERTICES`).
  */
 export function createSitesView(opts: {
   pois: readonly PoiSite[];
@@ -58,6 +66,10 @@ export function createSitesView(opts: {
     spots: readonly { x: number; y: number; z: number; yaw: number }[],
     solid: boolean,
   ) => {
+    if (spots.length > 1 && geometry.attributes.position!.count > BATCH_MAX_VERTICES) {
+      for (const spot of spots) draw(name, geometry, [spot], solid);
+      return;
+    }
     const mesh = new InstancedMesh(geometry, material, spots.length);
     mesh.name = name;
     spots.forEach((s, i) => {
@@ -65,6 +77,8 @@ export function createSitesView(opts: {
       mesh.setMatrixAt(i, m.compose(p.set(s.x, s.y, s.z), q, one));
     });
     mesh.computeBoundingSphere();
+    // Placed once and never moved.
+    mesh.matrixAutoUpdate = false;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     root.add(mesh);

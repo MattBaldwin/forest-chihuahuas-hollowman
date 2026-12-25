@@ -7,7 +7,7 @@ export default GroundCoverType.define({
   class: 'ROCK',
   form: 'STONE',
   size: [0.4, 1.2],
-  color: '#3e3d3a',
-  colorAlt: '#4b4d44',
+  color: '#94928a',
+  colorAlt: '#7d8270',
   wetland: 1,
 });

@@ -11,6 +11,7 @@ import { scatterResourceNodes, type Circle } from './scenery/resource-nodes';
 import { SegmentGrid } from './scenery/segments';
 import { placeLandmarks, placePois, type SiteContext } from './scenery/sites';
 import { TRAIL_HALF_WIDTH, planTrails } from './scenery/trails';
+import { placeThickets } from './scenery/thickets';
 import { TRAIL_MARGIN, scatterCover, scatterTrees } from './scenery/vegetation';
 import {
   WORLDGEN_VERSION,
@@ -101,6 +102,7 @@ export function generateWorld(options: GenerateWorldOptions): WorldData {
     pois: [],
     trees: emptyTrees(),
     cover: emptyCover(),
+    thickets: [],
     blockers: [],
     resourceNodes: [],
   };
@@ -140,7 +142,12 @@ function placeScenery(
       sites: ctx.occupied,
       extent: world.radius + RIM_WIDTH * 0.5,
     };
-    world.trees = scatterTrees(scatter, byId(options.treeSpecies), rng.fork('trees'));
+    world.thickets = placeThickets(scatter, rng.fork('thickets'));
+    world.trees = scatterTrees(
+      { ...scatter, thickets: world.thickets },
+      byId(options.treeSpecies),
+      rng.fork('trees'),
+    );
     world.cover = scatterCover(scatter, byId(options.groundCover), blockers, rng.fork('cover'));
   }
   world.blockers = blockers;

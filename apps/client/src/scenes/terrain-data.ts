@@ -26,6 +26,8 @@ export interface MeshBuffers {
 
 export interface TerrainChunkData extends MeshBuffers {
   uv: Float32Array;
+  /** Floor weights per vertex, 0..255: moss, leaf litter, ash, bare ground (`forest-materials`). */
+  splat: Uint8Array;
   /** Bounding box: min x, y, z, max x, y, z. */
   box: Float32Array;
   /** The stream and bog surface over this chunk, if any. */
@@ -44,6 +46,8 @@ interface Palette {
   /** Fallen leaves (late autumn), and how much of the floor they cover (0..1). */
   litter: Color;
   litterAmount: Color;
+  /** How alive the ring is (0..1), as a grey colour. */
+  vitality: Color;
 }
 
 /** Worn earth on trails. */
@@ -62,6 +66,7 @@ function palettes(world: WorldData, zones: readonly ZoneDef[]): Palette[] {
       litter: new Color(def?.vegetation?.litterColor ?? p.ground),
       // Carried as a grey colour so it blends across ring boundaries like the others.
       litterAmount: new Color(amount, amount, amount),
+      vitality: new Color().setScalar(def?.vegetation?.vitality ?? 0.7),
     };
   });
 }
@@ -115,6 +120,9 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
   const colors = new Float32Array(w * w * 3);
   const surface = new Float32Array(w * w).fill(Number.NaN);
   const normals = new Float32Array(w * w * 3);
+  const splats = new Uint8Array(w * w * 4);
+  const vital = new Color();
+  const clumps = createNoise(`${world.seed}/render/moss`);
   const ground = new Color();
   const alt = new Color();
   const rock = new Color();
@@ -162,6 +170,31 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
       // Trails: worn, darker earth through the leaves.
       const td = queries.trailDistance(x, z);
       if (td < 3) ground.lerp(TRAIL_COLOR, 0.75 * (1 - Math.max(0, td - 1) / 2));
+      // Which floor shows: moss and litter where the forest lives, ash where it is dead.
+      const v = blend(rr, (p) => p.vitality, vital).r;
+      const dead = Math.min(1, Math.max(0, (0.5 - v) / 0.4));
+      const clump = 0.5 + 0.5 * clumps.fbm(x / 7, z / 7, 3) + 0.25 * patches.fbm(x / 24, z / 24, 2);
+      // Trails, and the earth round the fire that everyone walks on, broken up at its edge.
+      const camp = Math.hypot(x, z);
+      const hearth = 0.75 - (camp - world.campClearingRadius * (0.05 + 0.13 * clump)) / 5;
+      // Feet have worn bare patches in the clearing; moss and grass hold the ground between.
+      const scuffed =
+        camp < world.campClearingRadius ? Math.min(0.7, Math.max(0, (clump - 0.68) / 0.22)) : 0;
+      const worn = Math.max(
+        scuffed,
+        td < 3.4 ? 1 - Math.max(0, td - 0.9) / 2.5 : 0,
+        Math.min(1, Math.max(0, hearth)),
+      );
+      if (camp < world.campClearingRadius) ground.lerp(TRAIL_COLOR, 0.6 * worn);
+      const moss = (1 - dead) * Math.min(1, Math.max(0, (clump - 0.66 + v * 0.5) / 0.3));
+      const mossy = moss * (1 - worn);
+      splats[i * 4] = Math.round(255 * mossy);
+      splats[i * 4 + 1] = Math.round(255 * (1 - dead) * (1 - mossy * 0.8));
+      splats[i * 4 + 2] = Math.round(255 * dead);
+      const rocky = Math.min(1, Math.max(0, (steep - 0.12) / 0.25));
+      splats[i * 4 + 3] = Math.round(
+        255 * Math.min(1, Math.max(rocky * 0.9, water ? 0.9 : damp ? 0.35 : 0, worn * 0.55)),
+      );
       colors[i * 3] = ground.r;
       colors[i * 3 + 1] = ground.g;
       colors[i * 3 + 2] = ground.b;
@@ -178,6 +211,7 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
       const pos = new Float32Array(n * 3);
       const nor = new Float32Array(n * 3);
       const col = new Float32Array(n * 3);
+      const splat = new Uint8Array(n * 4);
       for (let r = 0; r <= rows; r++) {
         for (let c = 0; c <= cols; c++) {
           const src = (r0 + r) * w + (c0 + c);
@@ -189,6 +223,7 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
             nor[dst * 3 + k] = normals[src * 3 + k]!;
             col[dst * 3 + k] = colors[src * 3 + k]!;
           }
+          for (let k = 0; k < 4; k++) splat[dst * 4 + k] = splats[src * 4 + k]!;
         }
       }
       const index: number[] = [];
@@ -276,6 +311,7 @@ export function buildTerrainMeshData(world: WorldData, zones: readonly ZoneDef[]
         normal: nor,
         color: col,
         uv,
+        splat,
         index: indexArray(index, n),
         sphere: chunkBounds.sphere,
         box: chunkBounds.box,

@@ -93,6 +93,7 @@ export {
 } from './types/chihuahua';
 export {
   default as ZoneType,
+  DEFAULT_DAYLIGHT,
   DIFFICULTIES,
   TERRAIN_FEATURE_TYPES,
   checkZones,
@@ -100,6 +101,7 @@ export {
   type TerrainFeatureType,
   type ZoneAtmosphere,
   type ZoneDef,
+  type ZoneDaylight,
   type ZoneVegetation,
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
@@ -110,6 +112,7 @@ export {
   TREE_KINDS,
   checkTreeSpecies,
   type CrownForm,
+  type LeafShape,
   type Perch,
   type TreeKind,
   type TreeSpeciesDef,

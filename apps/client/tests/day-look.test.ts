@@ -7,7 +7,6 @@ import { Moonlight } from '../src/engine/look/lights';
 import { cloneLook, DEFAULT_LOOK } from '../src/engine/look/look-settings';
 import { NightSky } from '../src/engine/look/night-sky';
 import {
-  DAYLIGHT_KELVIN,
   mixSkyPhase,
   phaseAmbience,
   resolveLook,
@@ -29,30 +28,85 @@ const lookAt = (phase: (typeof SKY_PHASES)[number]) =>
 const lum = (c: Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
 describe('the day look (#29)', () => {
+  it('dims the flashlight alike on a landscape and an upright phone, all through dusk and dawn', () => {
+    const base = DEFAULT_LOOK.flashlight;
+    for (const [from, to, sign] of [
+      ['DAY', 'DUSK', 1],
+      ['DUSK', 'NIGHT', 0],
+      ['NIGHT', 'DAWN', 0],
+      ['DAWN', 'DAY', -1],
+    ] as const) {
+      let last = Number.NaN;
+      for (let i = 0; i <= 20; i++) {
+        const phase = mixSkyPhase(SKY_PHASE_LOOKS[from], SKY_PHASE_LOOKS[to], i / 20);
+        const f = resolveLook(DEFAULT_LOOK, camp(), phase, cloneLook(DEFAULT_LOOK)).flashlight;
+        const share = f.upright.intensity / base.upright.intensity;
+        expect(share).toBeCloseTo(f.intensity / base.intensity, 6);
+        // One steady ramp: no step to see, and never brighter than at night.
+        expect(share).toBeLessThanOrEqual(1);
+        if (i > 0) {
+          expect(Math.abs(share - last)).toBeLessThan(0.05);
+          expect(Math.sign(Math.round((share - last) * 1e6))).toBe(sign);
+        }
+        last = share;
+      }
+    }
+  });
+
   it('draws every phase of the loop', () => {
     expect([...SKY_PHASES]).toEqual([...PHASES]);
   });
 
-  it('is overcast daylight: brighter than night, but still foggy, grey and moonless', () => {
+  it('is clear sunlit daylight: no fog wall, distance fades into haze, and no moon (#259)', () => {
     const day = lookAt('DAY');
     const night = lookAt('NIGHT');
     expect(day.sky.daylight).toBe(1);
     expect(night.sky.daylight).toBe(0);
-    // Pale fog, just as thick: the forest still vanishes at a distance.
-    expect(day.fog.brightness).toBeGreaterThan(night.fog.brightness * 3);
-    expect(day.fog.density).toBe(night.fog.density);
+    // Fog is a local effect by day: under a tenth of the night's. The haze lets the eye travel.
+    expect(day.fog.density).toBeLessThan(night.fog.density / 10);
+    expect(day.day.hazeDistance).toBeGreaterThan(150);
+    expect(day.day.shafts).toBeGreaterThan(0);
+    expect(night.day.shafts).toBe(0);
+    // Dread sits in the shade: closed canopy takes most of the light.
+    expect(day.day.shade).toBeGreaterThanOrEqual(0.6);
     expect(day.sky.stars).toBe(0);
     expect(day.sky.moonBrightness).toBe(0);
     expect(day.sky.twilight).toBe(0);
-    // A soft key from behind the clouds, near-neutral, and a sky fill that lifts the shadows.
+    // Sunlight, and a sky fill that lifts the shadows.
     expect(day.moon.intensity).toBeGreaterThan(night.moon.intensity);
-    expect(day.moon.kelvin).toBe(DAYLIGHT_KELVIN);
     expect(day.moon.skyIntensity).toBeGreaterThan(night.moon.skyIntensity);
+    // Sunlight drowns a flashlight.
+    expect(day.flashlight.intensity).toBeLessThan(night.flashlight.intensity * 0.15);
+    // On a phone held upright too: its own beam was left at full, a bright disc by the player (#259).
+    expect(day.flashlight.upright.intensity).toBeLessThan(
+      night.flashlight.upright.intensity * 0.15,
+    );
     // The night stays exactly as signed off.
+    expect(night.flashlight).toEqual(DEFAULT_LOOK.flashlight);
+    expect(night.fog.density).toBe(camp().fogDensity);
+    expect(night.post.grade).toEqual(DEFAULT_LOOK.post.grade);
     expect(night.moon.kelvin).toBe(DEFAULT_LOOK.moon.kelvin);
     expect(night.moon.skyIntensity).toBe(DEFAULT_LOOK.moon.skyIntensity);
     expect(night.moon.cloudShade).toBe(DEFAULT_LOOK.moon.cloudShade);
     expect(night.sky.moonBrightness).toBe(DEFAULT_LOOK.sky.moonBrightness);
+  });
+
+  it('drains the colour and the sun from the outer rings (bible → Forest composition)', () => {
+    const zones = gameContent()
+      .all(ZoneType)
+      .sort((a, b) => a.ring - b.ring);
+    const at = (r: number) =>
+      resolveLook(
+        DEFAULT_LOOK,
+        new ZoneAir(zones).at(r),
+        SKY_PHASE_LOOKS.DAY,
+        cloneLook(DEFAULT_LOOK),
+      );
+    const lush = at(100);
+    const dead = at(835);
+    expect(dead.post.grade.saturation).toBeLessThan(lush.post.grade.saturation * 0.6);
+    expect(dead.moon.intensity).toBeLessThan(lush.moon.intensity);
+    expect(dead.sky.cloudCover).toBeGreaterThan(lush.sky.cloudCover);
   });
 
   it('eases from day into dusk, picking up dusk’s glow on the way', () => {
@@ -64,7 +118,7 @@ describe('the day look (#29)', () => {
     expect(back).toEqual(SKY_PHASE_LOOKS.DAY);
   });
 
-  it('lifts the sky to an overcast deck that stays under the bloom threshold', () => {
+  it('lifts the sky to daylight that stays under the bloom threshold', () => {
     const sky = new NightSky(100);
     const uniforms = (sky.mesh.material as ShaderMaterial).uniforms;
     const zenith = () => (uniforms.uZenith!.value as Color).clone();
@@ -81,13 +135,16 @@ describe('the day look (#29)', () => {
     expect(uniforms.uStars!.value).toBe(0);
   });
 
-  it('turns the key light to daylight and the sky term to grey over leaf litter', () => {
+  it('turns the key light to sunlight and the sky term to blue over green', () => {
     const moon = new Moonlight(256, false);
     moon.update(lookAt('NIGHT'));
     const nightSky = moon.sky.color.clone();
     const nightKey = moon.key.color.clone();
+    // A closed summer canopy still lets some moonlight down; the sun's shadows are full.
+    expect(moon.key.shadow.intensity).toBe(0.5);
     moon.update(lookAt('DAY'));
     expect(moon.sky.color.equals(nightSky)).toBe(false);
+    expect(moon.key.shadow.intensity).toBe(1);
     // Daylight is warmer than moonlight: less blue relative to red.
     expect(moon.key.color.b / moon.key.color.r).toBeLessThan(nightKey.b / nightKey.r);
     expect(moon.sky.intensity).toBeCloseTo(lookAt('DAY').moon.skyIntensity);

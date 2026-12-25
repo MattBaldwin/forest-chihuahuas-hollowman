@@ -378,6 +378,48 @@
       "kind": "ktx2",
       "bytes": 12382
     },
+    "textures/forest-bark": {
+      "url": "/assets/core/textures/forest-bark.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 223370
+    },
+    "textures/forest-canopy": {
+      "url": "/assets/core/textures/forest-canopy.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 229689
+    },
+    "textures/forest-floor-ash": {
+      "url": "/assets/core/textures/forest-floor-ash.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 219276
+    },
+    "textures/forest-floor-litter": {
+      "url": "/assets/core/textures/forest-floor-litter.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 231367
+    },
+    "textures/forest-floor-moss": {
+      "url": "/assets/core/textures/forest-floor-moss.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 213469
+    },
+    "textures/forest-needles": {
+      "url": "/assets/core/textures/forest-needles.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 214764
+    },
+    "textures/forest-undergrowth": {
+      "url": "/assets/core/textures/forest-undergrowth.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 249168
+    },
     "textures/hair-detail": {
       "url": "/assets/core/textures/hair-detail.ktx2",
       "bundle": "core",
@@ -389,6 +431,30 @@
       "bundle": "core",
       "kind": "ktx2",
       "bytes": 336384
+    },
+    "textures/props/forest-bark-nor": {
+      "url": "/assets/core/textures/props/forest-bark-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 332598
+    },
+    "textures/props/forest-floor-ash-nor": {
+      "url": "/assets/core/textures/props/forest-floor-ash-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 335097
+    },
+    "textures/props/forest-floor-litter-nor": {
+      "url": "/assets/core/textures/props/forest-floor-litter-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 342728
+    },
+    "textures/props/forest-floor-moss-nor": {
+      "url": "/assets/core/textures/props/forest-floor-moss-nor.ktx2",
+      "bundle": "core",
+      "kind": "ktx2",
+      "bytes": 340688
     },
     "textures/props/pine-bark-diff": {
       "url": "/assets/core/textures/props/pine-bark-diff.ktx2",
@@ -638,8 +704,19 @@
       "textures/cotton-jersey-detail",
       "textures/denim-detail",
       "textures/eye",
+      "textures/forest-bark",
+      "textures/forest-canopy",
+      "textures/forest-floor-ash",
+      "textures/forest-floor-litter",
+      "textures/forest-floor-moss",
+      "textures/forest-needles",
+      "textures/forest-undergrowth",
       "textures/hair-detail",
       "textures/leather-detail",
+      "textures/props/forest-bark-nor",
+      "textures/props/forest-floor-ash-nor",
+      "textures/props/forest-floor-litter-nor",
+      "textures/props/forest-floor-moss-nor",
       "textures/props/pine-bark-diff",
       "textures/props/pine-bark-nor",
       "textures/props/pine-bark-rough",

@@ -1,6 +1,7 @@
-import type { LandmarkDef, PoiPartDef, ZoneDef } from '@fch/content';
+import type { Figure, LandmarkDef, PoiPartDef, ZoneDef } from '@fch/content';
 import { BOUNDARY_WOBBLE, type LandmarkSite, type PoiSite } from '@fch/worldgen';
 import type { BufferGeometry, Material, Object3D } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { AssetManager } from '../assets/asset-manager';
 import { zoneBundleResource } from '../assets/zone-bundles';
 import {
@@ -43,6 +44,11 @@ export interface ZoneScenery {
    * `openDownloads` (the first frame), so they never delay the first playable moment.
    */
   ready(at: { x: number; z: number }): Promise<void>;
+  /**
+   * Add the bodies that content places in its models (`poi-part.figure`), baked by `bake`. Call
+   * once the player rigs are loaded and before `ready`: models already on screen do not change.
+   */
+  addFigures(bake: (figure: Figure) => BufferGeometry): void;
   /** Let every resident ring's bundle download (call after the first frame). */
   openDownloads(): void;
   /** Terrain chunks and site groups currently built. */
@@ -170,6 +176,18 @@ export function createZoneScenery(opts: ZoneSceneryOptions): ZoneScenery {
       first.add(ring);
       streamer.update(r);
       return streamer.ready(ring);
+    },
+    addFigures(bake) {
+      for (const def of opts.sites.parts) {
+        const model = models.get(def.id);
+        if (!model || !def.figure) continue;
+        const body = bake(def.figure);
+        const both = mergeGeometries([model, body], false);
+        model.copy(both);
+        model.computeBoundingSphere();
+        body.dispose();
+        both.dispose();
+      }
     },
     openDownloads() {
       if (open) return;

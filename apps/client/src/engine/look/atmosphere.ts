@@ -148,6 +148,7 @@ export class Atmosphere {
     const fromFire = Math.hypot(focus.x - this.firePosition.x, focus.z - this.firePosition.z);
     this.moon.key.shadow.intensity = moonShadowStrength(fromFire, this.fireRadius);
     this.fog.update(look, this.firePosition, this.fireRadius, this.fireStrength);
+    this.fog.farColor(cameraPosition, this.sky.farColor);
     this.post.update(look, dt);
   }
 
