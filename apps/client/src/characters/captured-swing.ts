@@ -232,7 +232,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
         [0.45, COMBO, 24.5],
         [0.65, COMBO, 26],
       ],
-      into: [0.02, 0.65],
+      into: [0.02, 0.75],
     },
     fist: [
       [0.18, 0.45, 0],
@@ -248,7 +248,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
         [2.55, 3],
       ],
       r: [
-        [2, 2.5],
+        // Planted through the blow and the rise: from above, a front foot that moves reads as raised.
         [2.85, 3.35],
       ],
     },
@@ -278,7 +278,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
       { t: 2.3, straight: 36, deep: 0.12 },
       { t: 2.7, straight: 30 },
       { t: 1.9, r: 0.32, hip: -0.2, narrow: 0 },
-      { t: 2.45, l: 0.15, r: 0.2, hip: 0, away: 1, narrow: 1 },
+      { t: 2.45, l: 0.15, r: 0.32, hip: 0, away: 1, narrow: 1 },
       { t: 3, l: HOME.l, away: 0, deep: 0.1 },
       { t: 3.3, r: HOME.r },
       { t: 3.95, straight: 0, deep: 0 },

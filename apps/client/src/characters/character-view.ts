@@ -42,7 +42,10 @@ import {
 } from './combat-pose';
 import { Inertializer } from './inertia';
 import { QUATERNIUS_GAIT_BONES } from './gait';
+import { DodgeStep, type DodgeTravel } from './dodge-step';
 import { HitJolt } from './hit-jolt';
+import { LegRig } from './leg-rig';
+import { type NearBody, WeaponTuck } from './weapon-tuck';
 import { HitStep } from './hit-step';
 import type { SwingClip } from './swing';
 import { type GripFrame, gripFrame } from './grip';
@@ -166,6 +169,9 @@ const PAUSED_JOLT = 0.4;
 /** What gives way to a blow, from the waist up (`HitJolt`). */
 const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
 
+/** What the legs play under a dodge's own steps. */
+const STILL: LocomotionInput = { mode: 'IDLE', speed: 0, vy: 0 };
+
 const weaponAxis = new Vector3();
 
 /** One rendered character: a skinned clone of the rig with its own mixer. */
@@ -237,6 +243,10 @@ export class CharacterView {
   /** Joins any two animations without a jump (#310). */
   private readonly joins: Inertializer;
   private readonly jolt: HitJolt | null;
+  private readonly dodge: DodgeStep | null;
+  private readonly tuck: WeaponTuck | null;
+  /** Who a held weapon could be standing in; null: nobody is asked about. */
+  bodiesNear: (() => readonly NearBody[]) | null = null;
   /** Its legs' part in a hit; null for a rig without the bones. */
   private readonly step: HitStep | null;
   /** A blow is about to be shown: its stagger waits this long for it (s). */
@@ -291,7 +301,11 @@ export class CharacterView {
     model.traverse((o) => {
       if ((o as Bone).isBone) this.bones.push(o);
     });
-    this.joins = new Inertializer(this.bones, (b) => /^(Hips|UpperLeg|LowerLeg|Foot)/.test(b.name));
+    this.joins = new Inertializer(
+      this.bones,
+      (b) => /^(Hips|UpperLeg|LowerLeg|Foot)/.test(b.name),
+      (b) => /^(UpperArm|LowerArm)/.test(b.name),
+    );
     const named = (name: string) =>
       this.bones.find((b) => b.name === name || b.name === PropertyBinding.sanitizeNodeName(name));
     if (swings) {
@@ -308,7 +322,20 @@ export class CharacterView {
     const legs = QUATERNIUS_GAIT_BONES.legs.map((leg) => leg.map(named));
     this.step =
       hips && legs.every((leg) => leg.every(Boolean))
-        ? new HitStep(hips, legs as unknown as ConstructorParameters<typeof HitStep>[1])
+        ? new HitStep(new LegRig(hips, legs as unknown as LegRig['legs']))
+        : null;
+    const forearm = named('LowerArm.R');
+    this.tuck =
+      forearm && this.weaponHand ? new WeaponTuck(this.root, forearm, this.weaponHand) : null;
+    const arms = ['UpperArm.L', 'UpperArm.R'].map(named);
+    this.dodge =
+      this.step && hips && spine.length === JOLT_BONES.length && arms.every(Boolean)
+        ? new DodgeStep(
+            this.root,
+            new LegRig(hips, legs as unknown as LegRig['legs']),
+            spine,
+            arms as Object3D[],
+          )
         : null;
     this.drawAfterGround(true);
     this.animated = new Float64Array(this.bones.length * 7);
@@ -408,6 +435,16 @@ export class CharacterView {
     this.swings?.confirm();
   }
 
+  /** How the sim carries a dodge (`dodge-travel.ts`): with it, one is drawn as a spring step. */
+  set dodgeTravel(travel: DodgeTravel | null) {
+    if (this.dodge) this.dodge.travel = travel;
+  }
+
+  /** It draws a dodge with its own legs, not the rig's roll. */
+  private get springs(): boolean {
+    return this.dodge !== null && this.dodge.travel !== null;
+  }
+
   /** Finds what this fighter's strikes are about to hit: swings are drawn to touch it. */
   set swingAim(aim: SwingAim | null) {
     if (!this.swings) return;
@@ -465,6 +502,11 @@ export class CharacterView {
     return this.swings?.state ?? null;
   }
 
+  /** Which way its blow sweeps: 1 to its right, -1 to its left, 0 neither. */
+  get sweeps(): number {
+    return this.swings?.across ?? 0;
+  }
+
   /** An authored swing is playing (its settle included). */
   get swinging(): boolean {
     return this.swings?.playing ?? false;
@@ -473,7 +515,7 @@ export class CharacterView {
   /** A blow landed, travelling along world (x, z), `strength` 0..1: the body gives way. */
   struck(x: number, z: number, strength: number, swing = 0): void {
     this.jolt?.hit(x, z, strength, swing);
-    this.step?.hit(x, z, strength, swing);
+    this.step?.hit(x, z, Math.min(1, strength), swing);
     this.awaiting = 0;
   }
 
@@ -662,6 +704,7 @@ export class CharacterView {
       this.frozen -= dt;
       dt = 0;
     }
+    this.dodge?.watch(input, this.swings?.playing);
     const layer = this.updateCombatLayer(input, dt, real);
     const surge = this.swings?.lead(dt) ?? 0;
     // On the move, the pause is the upper body's: the sim keeps carrying the body, and legs that
@@ -673,7 +716,12 @@ export class CharacterView {
     this.wasAirborne = airborne;
     blendWeightsInto(
       this.weights,
-      targetWeightsInto(input, this.tuning, this.target, this.directional),
+      targetWeightsInto(
+        input.action === 'DODGE' && this.springs ? STILL : input,
+        this.tuning,
+        this.target,
+        this.directional,
+      ),
       blendRateFor(input, this.weights, this.tuning),
       dt,
       this.weights,
@@ -790,12 +838,18 @@ export class CharacterView {
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
       this.step.update(giving, free && !airborne && !this.swings?.playing);
     }
+    this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
     this.jolt?.update(giving);
     this.clearance?.update();
+    if (this.tuck && this.bodiesNear && this.weaponGrip && this.weaponLength > 0) {
+      const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;
+      this.tuck.update(dt, resting, input.speed, this.bodiesNear(), this.weaponGrip.axis);
+    }
     let authored = 0;
     for (let i = 0; i < STATE_COUNT; i++) if (this.authoredGait[i]) authored += this.weights[i]!;
     // A swing's legs are authored on flat ground too, heels and steps included.
-    const swingLegs = this.swings?.legWeight ?? 0;
+    let swingLegs = this.swings?.legWeight ?? 0;
+    if (this.dodge?.active) swingLegs = Math.max(swingLegs, this.dodge.share);
     authored += (1 - authored) * swingLegs;
     // A roll or a fall is fitted to the ground already (`body-ground.ts`): the soles stand aside.
     const onBody =
@@ -907,7 +961,10 @@ export class CharacterView {
       const join = this.swings.update(input.swing, attacking, other, input.speed, dt, real);
       if (join > 0) {
         const walking = Math.max(legs, this.swings.legWeight) < 0.02;
-        this.joins.request(join, walking ? Infinity : standing ? 2 : 1);
+        // A spring off the ground out of a swing: the arm trails after the legs, which
+        // step on their own. Any quicker and the weapon whirls right round in two frames.
+        if (action === 'DODGE' && this.springs) this.joins.request(JOIN.dodge, 1, true);
+        else this.joins.request(join, walking ? Infinity : standing ? 2 : 1);
       }
       // The sim's attack may outlast the drawn one by a frame or a snapshot: it is still that one.
       if (this.swings.playing) this.swung = true;
@@ -919,7 +976,8 @@ export class CharacterView {
     this.awaiting = Math.max(0, this.awaiting - real);
     const own =
       (attacking && (this.swings?.playing || this.swung)) ||
-      (action === 'STAGGER' && (this.step?.active || this.awaiting > 0));
+      (action === 'STAGGER' && (this.step?.active || this.awaiting > 0)) ||
+      (action === 'DODGE' && this.springs);
     const clip = own ? null : combatClipFor(action);
     const wanted = clip === null ? -1 : COMBAT_CLIPS.indexOf(clip);
     const changed = wanted !== this.wantedIndex;

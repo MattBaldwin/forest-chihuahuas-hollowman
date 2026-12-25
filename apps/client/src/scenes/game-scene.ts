@@ -387,6 +387,7 @@ export function createGameScene({
       if (!isPlayer && !entity.combat) continue;
       const view = new PlayerView(rigs);
       view.groundAt = groundAt;
+      view.bodiesNear = () => foesOf(id);
       view.swingAim = (strike) =>
         aimStrike(
           strike,

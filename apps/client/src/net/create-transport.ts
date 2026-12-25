@@ -22,7 +22,7 @@ import {
   wantsTestStart,
 } from './starter-kit';
 import { soloBots } from './solo-bots';
-import { sparDistance, sparHeight, sparTargetHealth, wantsSparring } from './sparring';
+import { sparDistance, sparFights, sparHeight, sparTargetHealth, wantsSparring } from './sparring';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -168,6 +168,7 @@ export async function createTransport(
                     targetHealth,
                     targetAhead: sparDistance(search),
                     targetHeight: sparHeight(search),
+                    targetFights: sparFights(search),
                   }),
             },
           }

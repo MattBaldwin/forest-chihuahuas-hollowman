@@ -9,7 +9,7 @@
  * It works on bone transforms after everything that poses the body, so any switch can use it:
  * into a swing, out of it, into a stagger. Nothing is allocated per frame.
  */
-import { type Object3D, Quaternion } from 'three';
+import { type Object3D, Quaternion, Vector3 } from 'three';
 
 /** Rotation vector xyz, its speed xyz, then the same for position. */
 const STRIDE = 12;
@@ -19,6 +19,9 @@ const MAX_CARRY = 5;
 const q = new Quaternion();
 const p = new Quaternion();
 const v: [number, number, number] = [0, 0, 0];
+const swing = new Quaternion();
+const was = new Vector3();
+const will = new Vector3();
 
 /** The rotation vector (axis times angle, the short way) of `q`, into `out`. */
 function toVector(q: Quaternion, out: [number, number, number]): void {
@@ -55,10 +58,21 @@ export class Inertializer {
   private readonly quick: readonly boolean[];
   private haste = 1;
   private requestedHaste = 1;
+  /** Where each limb bone points, in its own space; null for the rest. */
+  private readonly along: readonly (Vector3 | null)[];
+  private broken = false;
+  private requestedBroken = false;
 
-  constructor(bones: readonly Object3D[], quick: (bone: Object3D) => boolean = () => false) {
+  constructor(
+    bones: readonly Object3D[],
+    quick: (bone: Object3D) => boolean = () => false,
+    limb: (bone: Object3D) => boolean = () => false,
+  ) {
     this.bones = bones;
     this.quick = bones.map(quick);
+    this.along = bones.map((b) =>
+      limb(b) && b.children[0] ? b.children[0].position.clone().normalize() : null,
+    );
     this.from = new Float64Array(bones.length * STRIDE);
     this.shown = new Float64Array(bones.length * 7);
     this.speed = new Float64Array(bones.length * 6);
@@ -69,9 +83,12 @@ export class Inertializer {
    * The animation is about to change: take `seconds` to join the new one. `haste`: how many times
    * faster the `quick` bones do. Legs setting off from a stand need it, or the foot has travelled
    * before the join lets it lift. `Infinity`: they need no join at all (the walk had them, and
-   * keeps them); a join would only make the feet slide.
+   * keeps them); a join would only make the feet slide. `broken`: the old move is broken off, not
+   * followed through: the limbs drop its speed, and go the short way to where the new one points
+   * them. (The shortest turn also undoes their roll, and may take a hand round over the head.)
    */
-  request(seconds: number, haste = 1): void {
+  request(seconds: number, haste = 1, broken = false): void {
+    this.requestedBroken = broken;
     this.requestedHaste = haste;
     this.requested = Math.max(this.requested, seconds);
   }
@@ -110,6 +127,7 @@ export class Inertializer {
     const { bones, from, shown, speed, target } = this;
     this.seconds = this.requested;
     this.haste = this.requestedHaste;
+    this.broken = this.requestedBroken;
     // The difference is measured where the old motion would be this frame.
     this.t = -dt;
     for (let i = 0; i < bones.length; i++) {
@@ -129,6 +147,20 @@ export class Inertializer {
       from[f + 3] = speed[w]!;
       from[f + 4] = speed[w + 1]!;
       from[f + 5] = speed[w + 2]!;
+      const along = this.along[i];
+      if (this.broken && along) {
+        p.fromArray(shown as unknown as number[], s);
+        swing.setFromUnitVectors(
+          will.copy(along).applyQuaternion(b.quaternion),
+          was.copy(along).applyQuaternion(p),
+        );
+        toVector(swing, v);
+        for (let k = 0; k < 3; k++) from[f + k] = v[k]!;
+        // What is left is the roll.
+        q.copy(b.quaternion).conjugate().premultiply(p).premultiply(swing.conjugate());
+        toVector(q, v);
+        for (let k = 0; k < 3; k++) from[f + 3 + k] = v[k]!;
+      }
       from[f + 6] = shown[s + 4]! + speed[w + 3]! * dt - b.position.x;
       from[f + 7] = shown[s + 5]! + speed[w + 4]! * dt - b.position.y;
       from[f + 8] = shown[s + 6]! + speed[w + 5]! * dt - b.position.z;
@@ -149,14 +181,16 @@ export class Inertializer {
       const f = i * STRIDE;
       q.copy(b.quaternion).multiply(p.fromArray(target as unknown as number[], s).conjugate());
       toVector(q, v);
-      for (let k = 0; k < 3; k++) from[f + 3 + k]! -= v[k]! / dt;
+      const rolls = this.broken && this.along[i] !== null;
+      if (!rolls) for (let k = 0; k < 3; k++) from[f + 3 + k]! -= v[k]! / dt;
       from[f + 9]! -= (b.position.x - target[s + 4]!) / dt;
       from[f + 10]! -= (b.position.y - target[s + 5]!) / dt;
       from[f + 11]! -= (b.position.z - target[s + 6]!) / dt;
       const carry =
         Math.hypot(from[f + 3]!, from[f + 4]!, from[f + 5]!) *
         (quick[i] ? this.seconds / this.haste : this.seconds);
-      if (carry > MAX_CARRY) for (let k = 3; k < 6; k++) from[f + k]! *= MAX_CARRY / carry;
+      if (!rolls && carry > MAX_CARRY)
+        for (let k = 3; k < 6; k++) from[f + k]! *= MAX_CARRY / carry;
     }
   }
 
@@ -173,12 +207,18 @@ export class Inertializer {
       const c = seconds * (u - u3 * (6 - 8 * u + 3 * u * u));
       const b = bones[i]!;
       const f = i * STRIDE;
-      fromVector(
-        from[f]! * a + from[f + 3]! * c,
-        from[f + 1]! * a + from[f + 4]! * c,
-        from[f + 2]! * a + from[f + 5]! * c,
-        q,
-      );
+      if (this.broken && this.along[i]) {
+        b.quaternion.premultiply(
+          fromVector(from[f + 3]! * a, from[f + 4]! * a, from[f + 5]! * a, q),
+        );
+        fromVector(from[f]! * a, from[f + 1]! * a, from[f + 2]! * a, q);
+      } else
+        fromVector(
+          from[f]! * a + from[f + 3]! * c,
+          from[f + 1]! * a + from[f + 4]! * c,
+          from[f + 2]! * a + from[f + 5]! * c,
+          q,
+        );
       b.quaternion.premultiply(q);
       b.position.x += from[f + 6]! * a + from[f + 9]! * c;
       b.position.y += from[f + 7]! * a + from[f + 10]! * c;

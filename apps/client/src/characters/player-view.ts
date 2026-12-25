@@ -1,10 +1,12 @@
 import type { Appearance, BodyFrame } from '@fch/protocol';
 import { Group } from 'three';
 import { CharacterView } from './character-view';
+import { DODGE_TRAVEL } from './dodge-travel';
 import type { LocomotionInput } from './locomotion';
 import type { LoadedPlayerRigs } from './rig-loader';
 import type { GroundAt } from './ground-contact';
 import type { SwingAim } from './swing-layer';
+import type { NearBody } from './weapon-tuck';
 import { type CharacterRig, PLAYER_RIGS } from './rigs';
 
 /**
@@ -17,6 +19,7 @@ export class PlayerView {
   private frame: BodyFrame | null = null;
   private ground: GroundAt = null;
   private aim: SwingAim | null = null;
+  private near: (() => readonly NearBody[]) | null = null;
 
   private readonly rigs: LoadedPlayerRigs;
 
@@ -44,6 +47,8 @@ export class PlayerView {
       );
       this.body.groundAt = this.ground;
       this.body.swingAim = this.aim;
+      this.body.dodgeTravel = DODGE_TRAVEL;
+      this.body.bodiesNear = this.near;
       this.root.add(this.body.root);
       this.frame = appearance.bodyFrame;
     }
@@ -60,6 +65,12 @@ export class PlayerView {
   set swingAim(aim: SwingAim | null) {
     this.aim = aim;
     if (this.body) this.body.swingAim = aim;
+  }
+
+  /** Who stands around this fighter (`CharacterView.bodiesNear`). */
+  set bodiesNear(near: (() => readonly NearBody[]) | null) {
+    this.near = near;
+    if (this.body) this.body.bodiesNear = near;
   }
 
   /** The rig of the current body (null before the first appearance). */

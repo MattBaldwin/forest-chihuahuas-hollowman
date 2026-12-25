@@ -144,7 +144,7 @@ export function blendRateFor(
   // drags the one that stands (#310).
   const paces = current[WALK]! + current[RUN]! + current[SPRINT]!;
   return input.mode !== 'CROUCH' &&
-    paces > 0.98 &&
+    paces > 0.999 &&
     input.speed > WALKS_FROM &&
     Math.abs(input.heading ?? 0) < 0.5
     ? t.paceRate

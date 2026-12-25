@@ -7,7 +7,7 @@ export default MovesetType.define({
   hitRadius: 0.2,
   // Forehand, backhand, and an overhead that ends the chain (#310).
   light: {
-    windupMs: 150,
+    windupMs: 100,
     activeMs: 100,
     recoveryMs: 300,
     damageMultiplier: 1,

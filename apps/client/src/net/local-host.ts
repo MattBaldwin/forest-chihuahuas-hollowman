@@ -85,6 +85,7 @@ export interface LocalGameOptions {
     targetHealth?: number;
     targetAhead?: number;
     targetHeight?: number | undefined;
+    targetFights?: boolean;
   };
   /**
    * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
@@ -241,7 +242,8 @@ export class LocalGameHost {
   }
 
   private spawnSparring(sim: Sim, entityId: number): void {
-    const { teenAppearance, targetHealth, targetAhead, targetHeight } = this.options.sparring ?? {};
+    const { teenAppearance, targetHealth, targetAhead, targetHeight, targetFights } =
+      this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
     const local = entities[entityId]?.transform;
     if (!local) return;
@@ -260,6 +262,7 @@ export class LocalGameHost {
       targetAhead,
       targetHealth !== undefined,
       targetHeight,
+      targetFights,
     )) {
       const eid = sim.spawnCombatant({
         faction: SPAR_FACTION,

@@ -49,6 +49,7 @@ export function sparSpawns(
   targetAhead = 1.05,
   alone = false,
   targetHeight?: number,
+  targetFights = false,
 ): SparSpawn[] {
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
@@ -86,7 +87,11 @@ export function sparSpawns(
         : {}),
     },
   ];
-  if (alone) return out.filter((o) => o.role === 'TARGET');
+  // A target that fights back throws the duelist's blows from where it stands.
+  if (alone)
+    return out
+      .filter((o) => o.role === 'TARGET')
+      .map((o) => (targetFights ? { ...o, role: 'DUELIST', stats: { DAMAGE: 1 } } : o));
   if (teen) {
     const spot = { x: teen.x + 1.05, y: teen.y, z: teen.z };
     out.push({
@@ -145,6 +150,11 @@ export const SPAR_WEAPON_LENGTH = 1.35;
 export function sparHeight(search: string): number | undefined {
   const m = Number(new URLSearchParams(search).get('spartall') ?? Number.NaN);
   return DEBUG_HANDLES && m >= 0.4 && m <= 8 ? m : undefined;
+}
+
+/** `?sparfights=1`: that target throws a light attack every 2.5 s, to record a real exchange. */
+export function sparFights(search: string): boolean {
+  return DEBUG_HANDLES && new URLSearchParams(search).get('sparfights') === '1';
 }
 
 /** `?sparat=1.9`: where that target stands instead (m ahead), to record a blow at any distance. */

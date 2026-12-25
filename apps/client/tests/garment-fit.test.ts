@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { BODY_FRAMES } from '@fch/protocol';
 import { CharacterView } from '../src/characters/character-view';
 import type { LocomotionInput } from '../src/characters/locomotion';
+import { DODGE_TRAVEL } from '../src/characters/dodge-travel';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import { loadRealRig } from './fixtures/real-rig';
 
@@ -38,8 +39,6 @@ const STATES: Record<
 };
 /** How far the trousers may stand proud of the shirt (metres). */
 const PROUD = 0.003;
-/** The dodge's tight roll folds the feminine shirt into itself: 4.1 mm at worst, in passing. */
-const PROUD_IN_ROLL = 0.005;
 
 function garment(root: Object3D, material: string): SkinnedMesh {
   let found: SkinnedMesh | undefined;
@@ -85,6 +84,7 @@ describe.each(BODY_FRAMES)('%s body', (frame) => {
       undefined,
       rig.combatClips,
     );
+    view.dodgeTravel = DODGE_TRAVEL;
     view.root.updateMatrixWorld(true);
     const [top, bottom] = [garment(view.root, 'Top'), garment(view.root, 'Bottom')];
     const rest = posed(bottom);
@@ -109,11 +109,12 @@ describe.each(BODY_FRAMES)('%s body', (frame) => {
       if (hit === 'HEAVY') view.stumble();
       for (let i = 0; i < 150; i++) {
         view.update(after && i >= 120 ? after : input, 1 / 60);
-        if (i === 10 && input.action)
+        // A dodge is the legs' and spine's own (`dodge-step.ts`), like a stagger.
+        if (i === 10 && input.action && input.action !== 'DODGE')
           expect(view.combatLayer.weight, `${state} plays`).toBeGreaterThan(0.5);
         if (i % 5) continue;
         view.root.updateMatrixWorld(true);
-        if (i === 5 && hit) {
+        if (i === 5 && (hit || input.action === 'DODGE')) {
           const head = view.boneWorldPosition('Head', new Vector3())!;
           expect(head.distanceTo(before), `${state} plays`).toBeGreaterThan(0.01);
         }
@@ -126,7 +127,6 @@ describe.each(BODY_FRAMES)('%s body', (frame) => {
       }
       worst[state] = Math.round(most * 1e4) / 1e4;
     }
-    for (const [state, d] of Object.entries(worst))
-      expect(d, state).toBeLessThan(state === 'dodge' ? PROUD_IN_ROLL : PROUD);
+    for (const [state, d] of Object.entries(worst)) expect(d, state).toBeLessThan(PROUD);
   });
 });

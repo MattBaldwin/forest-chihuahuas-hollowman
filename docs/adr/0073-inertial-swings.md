@@ -165,9 +165,37 @@ A second blind review failed the set on the walk and the run: the attacker went 
   the swing's lunge, and on the move the legs are the walk's, so blows were drawn up to 0.7 m short.
   The drawn body now runs up to 0.6 m ahead of the sim's in time for the blow and falls back after
   it, and the gait steps that much faster. At the very end of the reach up to 0.26 m is still missing.
-- **Timings:** wind-ups are 150, 150 and 250 ms (were 200, 150 and 200): a quick start, a quick second,
-  and a long third. The opener steps in 0.8 m at most (was 1.1) and the other two 0.4 (was 0), so a
+- **Timings** (the first is 100 ms since the next amendment): wind-ups are 150, 150 and 250 ms (were 200,
+  150 and 200): a quick start, a quick second, and a long third. The opener steps in 0.8 m at most (was 1.1) and the other two 0.4 (was 0), so a
   chain that started a little far still lands with the stick. The finisher pushes 0.9 m (was 1.1).
+
+## Amendment (2026-12-25): the hit, the view, the rhythm and the dodge
+
+- **The struck body goes across the attacker's view,** the way the sim sweeps the blow. The push used to
+  follow the weapon's trail, which at contact points mostly away from the camera, so it hardly showed. The bend is
+  one damped spring that every blow adds speed to (`hit-jolt.ts`), so blows on top of each other never
+  jump. From the upright camera the head moves about 27, 43 and 55 px of 844 (was 8, 7 and 30).
+- **The fight camera is a critically damped spring** (`third-person-camera.ts`): it leaves from rest, is
+  20% closer and further over the shoulder, and is settled before the first contact. What stands in the
+  way starts to fade as soon as a fight does, before it crosses the player.
+- **Rhythm: wind-ups are 100, 150 and 250 ms.** First contact is 0.23 to 0.27 s after the tap. The second
+  stays at 150: at 100 the backhand's stick turned 91 degrees in one frame.
+- **The drawing's lag is measured until the blow has landed,** not only while the sim winds up. With a
+  100 ms wind-up the authority's answer came after that window, and the strike ran late and too fast.
+- **A dodge is solved, not played** (`dodge-step.ts`). The rig has one roll, and it goes forwards. Now the
+  legs push off from where they stand, the body leans the way it travels, the foot on that side
+  lands first, and the feet come down where the sim will stop the body. The sim's dodge starts at 1.45 times
+  its mean speed and ends at 0.55, over the same 2.8 m.
+- **A dodge out of a swing breaks it off:** the arms drop the swing's speed and go the short way to where
+  the new pose points them. The shortest turn also undoes the arm's roll, which took the stick round over
+  the head. In a 60 Hz frame it now turns at most 40 degrees (was 72; `dodge-cut.test.ts`).
+- **A resting weapon is turned down when a body is close ahead** (`weapon-tuck.ts`), sooner the faster it closes in,
+  so a stick no longer pokes into the enemy the player is pressed against.
+- **A runner's hand no longer flips over.** The gait turned the thumb to face forward and up. A
+  sprinter's forearm points that way itself for part of the stride, and the hand flipped 80 degrees in a
+  frame, twice a stride. It showed as soon as a hand held something (`gait-arms.test.ts`).
+- **The overhead's right foot stays planted** through the blow and the rise: it was in the air for four
+  frames after contact.
 
 ## Consequences
 

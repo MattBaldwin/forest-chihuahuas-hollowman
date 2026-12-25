@@ -6,15 +6,23 @@
 import { type Object3D, Quaternion, Vector3 } from 'three';
 
 /** How hard the spring pulls back (1/s) and how fast it settles (1 = without swinging past). */
-const RATE = 19;
-const DAMPING = 0.5;
-/** Bones from the waist up: share of the bend, and how far behind the first each follows (s). */
-const SHARE = [0.2, 0.22, 0.2, 0.2, 0.34];
-const LAG = [0, 0.012, 0.024, 0.045, 0.06];
-/** The bend at full strength (rad), and how long until it is gone (s). */
-const BEND = 1.35;
-const SECONDS = 0.7;
+const RATE = 11;
+const DAMPING = 0.55;
+/** Bones from the waist up: share of the bend, and how far behind the one below each follows (s). */
+const SHARE = [0.22, 0.22, 0.2, 0.16, 0.3];
+const LAG = [0, 0.012, 0.012, 0.02, 0.016];
+/** The furthest it bends at full strength (rad). */
+const BEND = 1;
+/** The speed that sends the spring that far: an undisturbed swing out reaches this share of it. */
+const KICK = RATE / 0.52;
+/** Several blows on top of each other bend it no further than this (rad). */
+const MOST = 1.5;
+/** Already giving way on the frame the blow lands (s). */
 const FIRST = 0.022;
+/** The longest step the spring is worked out in (s). */
+const STEP = 1 / 120;
+/** At rest below this (rad, rad/s). */
+const STILL = 2e-3;
 
 const axis = new Vector3();
 const turn = new Quaternion();
@@ -22,47 +30,72 @@ const parent = new Quaternion();
 
 export class HitJolt {
   private readonly bones: readonly Object3D[];
-  /** World axis the body bends about, times how far. */
+  /** World axis the body bends about, times how far; how fast that changes; where each bone is. */
   private readonly bend = new Vector3();
-  private t = Number.POSITIVE_INFINITY;
+  private readonly speed = new Vector3();
+  private readonly follow: readonly Vector3[];
+  private moving = false;
 
   constructor(bones: readonly Object3D[]) {
     this.bones = bones;
+    this.follow = bones.map(() => new Vector3());
   }
 
-  /** A blow travelling along (x, z), of `strength` 0..1; `swing` twists it (−1 left, 1 right). */
+  /**
+   * A blow travelling along (x, z), of `strength` 0..1; `swing` twists it (−1 left, 1 right). It
+   * adds to what the last one left, so blows on top of each other never jump.
+   */
   hit(x: number, z: number, strength: number, swing = 0): void {
     const n = Math.hypot(x, z) || 1;
+    const kick = BEND * KICK * strength;
     // Up × direction: the top goes the way the blow goes.
-    this.bend.set(z / n, swing * 0.95, -x / n).multiplyScalar(BEND * strength);
-    // Already giving way on the frame the blow lands.
-    this.t = FIRST;
+    axis.set(z / n, swing * 0.8, -x / n).multiplyScalar(kick);
+    // What was coming back the other way does not eat up the blow.
+    const against = this.speed.dot(axis) / (kick * kick || 1);
+    if (against < 0) this.speed.addScaledVector(axis, -against);
+    this.speed.add(axis);
+    this.moving = true;
+    this.advance(FIRST);
   }
 
   get active(): boolean {
-    return this.t < SECONDS;
+    return this.moving;
+  }
+
+  private advance(dt: number): void {
+    const { bend, speed, follow } = this;
+    for (let left = dt; left > 1e-6; left -= STEP) {
+      const h = Math.min(STEP, left);
+      speed
+        .multiplyScalar(1 / (1 + 2 * DAMPING * RATE * h))
+        .addScaledVector(bend, -RATE * RATE * h);
+      bend.addScaledVector(speed, h);
+      if (bend.lengthSq() > MOST * MOST) bend.setLength(MOST);
+      for (let i = 0; i < follow.length; i++) {
+        const lag = LAG[i]!;
+        follow[i]!.lerp(i ? follow[i - 1]! : bend, lag > 0 ? h / (h + lag) : 1);
+      }
+    }
+    if (bend.lengthSq() < STILL * STILL && speed.lengthSq() < STILL) {
+      this.moving = false;
+      bend.set(0, 0, 0);
+      speed.set(0, 0, 0);
+      for (let i = 0; i < follow.length; i++) follow[i]!.set(0, 0, 0);
+    }
   }
 
   update(dt: number): void {
-    if (!this.active) return;
-    this.t += dt;
-    const size = this.bend.length();
-    if (size < 1e-6) return;
-    axis.copy(this.bend).multiplyScalar(1 / size);
+    if (!this.moving) return;
+    this.advance(dt);
     for (let i = 0; i < this.bones.length; i++) {
       const bone = this.bones[i]!;
-      const t = this.t - LAG[i]!;
-      if (t <= 0 || !bone.parent) continue;
+      const size = this.follow[i]!.length();
+      if (size < 1e-5 || !bone.parent) continue;
+      axis.copy(this.follow[i]!).multiplyScalar(1 / size);
       bone.parent.getWorldQuaternion(parent);
-      turn.setFromAxisAngle(axis, size * SHARE[i]! * springAt(t));
+      turn.setFromAxisAngle(axis, size * SHARE[i]!);
       // Turn about a world axis, written in the parent's frame.
       bone.quaternion.premultiply(parent).premultiply(turn).premultiply(parent.conjugate());
     }
   }
-}
-
-/** A struck spring: out fast, back a little past rest, gone. Peaks near 1. */
-export function springAt(t: number): number {
-  const w = RATE * Math.sqrt(1 - DAMPING * DAMPING);
-  return 1.8 * Math.exp(-RATE * DAMPING * t) * Math.sin(w * t);
 }

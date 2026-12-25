@@ -142,8 +142,19 @@ const WHOLE_FROM = 0.35;
 const WHOLE_UNTIL = 0.02;
 /** Closer to the camera than this it is in the way wherever it stands on the screen (m). */
 const WHOLE_NEAR = 1.6;
+/**
+ * In a fight, the way to the one being struck is kept clear by more, and past them too: a post
+ * beside them would stand on the blow. Wide enough that it is gone before the camera, moving over
+ * the shoulder, carries it across the player.
+ */
+const WHOLE_FIGHT: OccluderFadeParams = {
+  ...OCCLUDER_FADE,
+  farRadius: 1.4,
+  margin: 0,
+  marginFraction: 0,
+};
 /** How fast it goes and comes back (1/s). */
-const WHOLE_RATE = 14;
+const WHOLE_RATE = 16;
 /** About how many points of a prop are looked at. */
 const WHOLE_POINTS = 48;
 
@@ -187,7 +198,7 @@ export class WholeOccluder {
       p.copy(this.points[i]!).applyMatrix4(this.root.matrixWorld);
       if (Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z) < WHOLE_NEAR) most = 1;
       most = Math.max(most, occlusionCut(p, cam, feet));
-      if (target) most = Math.max(most, occlusionCut(p, cam, target));
+      if (target) most = Math.max(most, occlusionCut(p, cam, target, WHOLE_FIGHT));
       if (most >= 1) break;
     }
     if (most > WHOLE_FROM) this.hiding = true;

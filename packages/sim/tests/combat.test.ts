@@ -7,6 +7,7 @@ import {
   isInvulnerable,
   isParrying,
   moveModifiers,
+  dodgeTravelled,
   msToTicks,
   stagger,
   stepCombat,
@@ -307,16 +308,24 @@ describe('block, parry and dodge windows', () => {
     const { combat, step } = fighter();
     step(INPUT_BUTTON.DODGE, { moveX: 1, yaw: 0 });
     const frames: boolean[] = [];
+    const pace: number[] = [];
     for (let t = 0; t < msToTicks(config.dodgeMs); t++) {
       frames.push(isInvulnerable(combat, config));
-      if (t === 0) {
-        const mods = moveModifiers(combat, config, 100, 1);
-        // Strafing right at yaw 0 is +X.
-        expect(mods.overrideVx).toBeCloseTo(config.dodgeSpeed);
-        expect(mods.overrideVz).toBeCloseTo(0);
-      }
+      const mods = moveModifiers(combat, config, 100, 1);
+      // Strafing right at yaw 0 is +X.
+      pace.push(mods.overrideVx!);
+      expect(mods.overrideVz).toBeCloseTo(0);
       step();
     }
+    // Fastest at once, slowing all the way (#310), at `dodgeSpeed` on average.
+    expect(pace[0]).toBeGreaterThan(config.dodgeSpeed * 1.3);
+    for (let i = 1; i < pace.length; i++) expect(pace[i]).toBeLessThan(pace[i - 1]!);
+    expect(pace.reduce((a, b) => a + b, 0) / pace.length).toBeCloseTo(config.dodgeSpeed);
+    // What is drawn from it agrees, between ticks too.
+    expect(dodgeTravelled(0)).toBe(0);
+    expect(dodgeTravelled(0.05)).toBeCloseTo(pace[0]! / config.dodgeSpeed / pace.length);
+    expect(dodgeTravelled(config.dodgeMs / 1000)).toBeCloseTo(1);
+    expect(dodgeTravelled(9)).toBeCloseTo(1);
     const start = msToTicks(config.dodgeIframeStartMs);
     const end = msToTicks(config.dodgeIframeEndMs);
     expect(frames).toEqual(frames.map((_, i) => i >= start && i < end));

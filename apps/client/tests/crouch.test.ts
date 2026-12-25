@@ -153,7 +153,7 @@ describe.each(BODY_FRAMES)('%s crouch', (frame) => {
       ['sneak to crouch', SNEAK, CROUCH, 0.02, 0.05],
       ['run to sneak', RUN, SNEAK, 0.032, 0.082],
       ['sneak to run', SNEAK, RUN, 0.032, 0.082],
-      ['run to crouch', RUN, CROUCH, 0.034, 0.082],
+      ['run to crouch', RUN, CROUCH, 0.032, 0.082],
       ['crouch to run', CROUCH, RUN, 0.032, 0.082],
     ])('%s: soles on the ground, no jump of the hips', async (_, from, to, sink, step) => {
       // Whatever moment of its loop the first pose is left at.

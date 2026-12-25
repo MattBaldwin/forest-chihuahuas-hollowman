@@ -101,6 +101,8 @@ const NEAR_ENOUGH = 0.25;
 /** The blend of a swing at nothing: a comfortable step. */
 const FREE_REACH = 0.45;
 const REACH_RATE = 30;
+/** A strike that sweeps less than this (rad) comes down rather than across. */
+const ACROSS = 0.7;
 /** The most the body turns to a target that is not straight ahead (rad), and how fast. */
 const TURN = 0.6;
 const TURN_RATE = 22;
@@ -113,8 +115,8 @@ const LEAD_OVER = 0.06;
 const LEAD_BACK = 0.8;
 /** A stick's length past the fist (m), until something is held. */
 const WEAPON = 0.6;
-/** How long joins take (s): into a swing, out of one, and into the walk or idle. */
-export const JOIN = { swing: 0.12, action: 0.12, locomotion: 0.24 } as const;
+/** How long joins take (s): into a swing, out of one, out of one into a dodge, and into the walk or idle. */
+export const JOIN = { swing: 0.12, action: 0.12, dodge: 0.24, locomotion: 0.24 } as const;
 
 const q = new Quaternion();
 const lunge = new Quaternion();
@@ -310,6 +312,12 @@ export class SwingLayer {
     return this.clip ? this.legs : 0;
   }
 
+  /** Which way the blow playing sweeps: 1 to its right, -1 to its left, 0 straight down or none. */
+  get across(): number {
+    const s = this.clip ? this.strike : undefined;
+    return s && s.arc > ACROSS ? (s.sweep ?? 1) : 0;
+  }
+
   /** The motion playing, its drawn phase (0..4) and the sim's (tests, the debug probe). */
   get state(): { motion: string; phase: number; simPhase: number } | null {
     if (!this.clip) return null;
@@ -384,7 +392,7 @@ export class SwingLayer {
       this.confirmed = false;
       // Half a frame on top: the hit's word is then there when the weapon is, and both show in the
       // same frame, rather than the weapon being there one frame before.
-      if (!this.settling && this.sim < this.windup)
+      if (!this.settling && !this.landed && this.time < this.contact)
         this.lag = Math.min(MAX_LAG, this.sim + real / 2);
       this.measured = true;
     }

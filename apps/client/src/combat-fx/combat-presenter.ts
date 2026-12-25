@@ -225,6 +225,13 @@ function blowFrom(e: SimEvent): EntityId | null {
 const MAX_WAIT = 0.2;
 /** A weapon this near the target's middle (m, level) is on its body. */
 const TOUCHING = 0.35;
+/** A blow this soon after another finds the body still reeling (s). */
+const REELS = 1;
+/**
+ * ... and how much further each next one moves it. The second swings back across what the first
+ * left, which carries it further by itself.
+ */
+const REELING = [1, 0.85, 1.35];
 /** How deep in a body the mark of a blow sits (m from its middle): just under the skin. */
 const SKIN = 0.16;
 /** The part of a swing that leaves a smear, in its phases. */
@@ -238,6 +245,9 @@ export class CombatPresenter {
   /** Blows landed by the authority whose drawn weapon is still on its way (#310). */
   private readonly waiting: { event: SimEvent; age: number }[] = [];
   private readonly trails = new Map<EntityId, SwingTrail>();
+  /** Who was hit when, and how many blows in a row that made (0: the first). */
+  private readonly reeling = new Map<EntityId, { at: number; nth: number }>();
+  private clock = 0;
   private readonly trailMaterial: MeshBasicMaterial;
   private readonly trailColor = new Color('#cfd6d8');
   readonly root = new Group();
@@ -597,7 +607,7 @@ export class CombatPresenter {
     }
     // The body gives way along the blow; a guard only rocks (#310).
     if (e.amount > 0 || event.blocked)
-      this.giveWay(target, e.sourceId, event.blocked ? 0.25 : 0.6 + 0.4 * severity);
+      this.giveWay(e.entityId, target, e.sourceId, event.blocked ? 0.25 : 0.6 + 0.4 * severity);
     const local = this.options.localId();
     const feel = impactFeel(
       {
@@ -617,25 +627,47 @@ export class CombatPresenter {
    * The struck body goes the way the weapon was going (a swing from the right knocks it left, one
    * from above folds it), and away from the attacker.
    */
-  private giveWay(target: PresentedFighter, from: EntityId | null, strength: number): void {
+  private giveWay(
+    id: EntityId,
+    target: PresentedFighter,
+    from: EntityId | null,
+    strength: number,
+  ): void {
     const trail = from === null ? undefined : this.trails.get(from);
+    const across = (from === null ? null : this.options.fighter(from))?.character?.sweeps ?? 0;
     push.copy(dir);
     let twist = 0;
-    if (trail?.travel(travel)) {
+    if (across !== 0) {
+      // Across the attacker's view, the way the sim sweeps the blow, and a little away.
+      push.multiplyScalar(0.4);
+      push.x -= dir.z * across;
+      push.z += dir.x * across;
+      twist = -across;
+    } else if (trail?.travel(travel)) {
       const flat = Math.hypot(travel.x, travel.z);
       if (-travel.y > flat) push.negate();
       else if (flat > 0.05) {
         // On its way round the weapon may already be coming back: it never pulls them closer.
         const along = (travel.x * dir.x + travel.z * dir.z) / flat;
         const back = Math.min(0, along);
-        push.multiplyScalar(0.35);
+        push.multiplyScalar(0.25);
         push.x += travel.x / flat - dir.x * back;
         push.z += travel.z / flat - dir.z * back;
         // Which side of the line between them it crossed from: it turns the shoulders too.
         twist = Math.sign(dir.z * travel.x - dir.x * travel.z);
       }
     }
-    target.character?.struck(push.x, push.z, strength, twist);
+    // Every blow that follows quickly on another moves the body further.
+    const now = this.clock;
+    const last = this.reeling.get(id);
+    const nth = last && now - last.at < REELS ? last.nth + 1 : 0;
+    this.reeling.set(id, { at: now, nth });
+    target.character?.struck(
+      push.x,
+      push.z,
+      strength * REELING[Math.min(nth, REELING.length - 1)]!,
+      twist,
+    );
   }
 
   /** A brief flash at `at`, sized on the screen: a block's or parry's, or a landed hit's. */
@@ -1179,6 +1211,7 @@ export class CombatPresenter {
 
   /** Advance every effect; call once a frame, after the fighters are drawn. */
   update(dt: number, camera: Camera): void {
+    this.clock += dt;
     this.showWaiting(dt);
     this.updateTrails(dt);
     this.blood.update(dt, camera, this.screenHeight);
@@ -1323,6 +1356,7 @@ export class CombatPresenter {
     this.bled.delete(id);
     this.trails.get(id)?.dispose();
     this.trails.delete(id);
+    this.reeling.delete(id);
     this.caps.delete(id);
     for (let i = this.spurts.length - 1; i >= 0; i--) {
       if (this.spurts[i]!.id === id) this.spurts.splice(i, 1);

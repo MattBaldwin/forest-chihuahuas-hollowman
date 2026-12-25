@@ -133,7 +133,7 @@ describe.each(BODY_FRAMES)('combat motion on the %s body (#310)', (frame) => {
     // The strike itself has its own limit: a recorded one gathers speed faster than an authored
     // one did, and the first blow lands 0.15 s after it begins. What a viewer sees of it (the
     // stick, the hand and the hips in space) is held by swing-turns.test.ts.
-    [60, 0.35, 0.85],
+    [60, 0.3, 0.85],
     // Half the frames: a strike that is smooth at 60 turns this much in one.
     [30, 0.85, 1.85],
   ])('has no pops anywhere in the chain at %i fps', async (fps, limit, strike) => {

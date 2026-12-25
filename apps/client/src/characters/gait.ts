@@ -522,6 +522,8 @@ const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
 
 /** Ease in and out (smootherstep). */
+/** A forearm raised this far from hanging (rad) starts to, and does, turn the thumb with it. */
+const THUMB_TURNS = [1.65, 2] as const;
 /** Share of an authored swing, at each end, over which it hands over to the ankle path. */
 const SWING_EDGE = 0.18;
 
@@ -1383,8 +1385,17 @@ export class GaitBuilder {
     const elbow = lower.getWorldPosition(new Vector3());
     const axis = hand.getWorldPosition(new Vector3()).sub(elbow).normalize();
     const want = new Vector3(0, 1, 1);
-    want.addScaledVector(axis, -want.dot(axis));
-    if (want.lengthSq() < 1e-6) return;
+    want.addScaledVector(axis, -want.dot(axis)).normalize();
+    // A runner's forearm comes up to point that way itself, and past it the hand would flip over
+    // (80 degrees in a frame, with what it holds): there the thumb's side turns with the forearm.
+    const raised = Math.atan2(axis.z, -axis.y);
+    const turning = Math.min(
+      1,
+      Math.max(0, (raised - THUMB_TURNS[0]) / (THUMB_TURNS[1] - THUMB_TURNS[0])),
+    );
+    if (turning > 0)
+      want.lerp(new Vector3().crossVectors(axis, X), turning * turning * (3 - 2 * turning));
+    if (!(want.lengthSq() > 1e-6)) return;
     want.normalize();
     const have = frame.thumbward
       .clone()

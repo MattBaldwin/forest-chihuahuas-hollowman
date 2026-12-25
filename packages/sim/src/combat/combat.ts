@@ -15,7 +15,7 @@ import {
   type DamageType,
 } from '@fch/protocol';
 import { forwardFromYaw, rightFromYaw } from '../movement';
-import type { CombatConfig } from './config';
+import { type CombatConfig, DEFAULT_COMBAT } from './config';
 
 /** Milliseconds to whole ticks (nearest). */
 export function msToTicks(ms: number): number {
@@ -428,6 +428,24 @@ function easedInto(factor: number, c: CombatMotion): number {
   return back <= 0 ? factor : factor + ((1 - factor) * back) / (recovery + 1);
 }
 
+/** A dodge leaves at this much over its mean speed, and arrives at as much under it (share). */
+const DODGE_SPRING = 0.45;
+
+/** Its speed in tick `elapsed` of `duration`, of the mean: fast off the mark, slower to land. */
+function dodgePace(elapsed: number, duration: number): number {
+  if (duration < 2) return 1;
+  return 1 + DODGE_SPRING * (1 - (2 * Math.min(elapsed, duration - 1)) / (duration - 1));
+}
+
+/** The share of a dodge's way that is behind it after `seconds`: for drawing where it will end. */
+export function dodgeTravelled(seconds: number, config: CombatConfig = DEFAULT_COMBAT): number {
+  const duration = Math.max(1, msToTicks(config.dodgeMs));
+  const t = Math.min(duration, Math.max(0, (seconds * 1000) / TICK_MS));
+  let sum = 0;
+  for (let i = 0; i < t; i++) sum += dodgePace(i, duration) * Math.min(1, t - i);
+  return sum / duration;
+}
+
 /** How the combatant's current action changes this tick's movement. */
 export function moveModifiers(
   c: CombatMotion,
@@ -448,8 +466,8 @@ export function moveModifiers(
       mods.regenFactor = config.blockRegenFactor;
       break;
     case 'DODGE':
-      mods.overrideVx = c.dirX * config.dodgeSpeed;
-      mods.overrideVz = c.dirZ * config.dodgeSpeed;
+      mods.overrideVx = c.dirX * config.dodgeSpeed * dodgePace(c.elapsed, c.duration);
+      mods.overrideVz = c.dirZ * config.dodgeSpeed * dodgePace(c.elapsed, c.duration);
       break;
     case 'STAGGER':
     case 'DEFEATED':

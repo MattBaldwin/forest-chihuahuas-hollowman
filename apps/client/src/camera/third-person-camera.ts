@@ -68,15 +68,22 @@ export interface CameraConfig {
   bodyTop: number;
   /**
    * Trading blows (#310): the camera slides this much further over the shoulder and rises by
-   * `fightPitch` (radians), so the one struck shows past the player. A sideways lens shift keeps
+   * `fightPitch` (radians), and comes in to `fightDistance` of its distance, so the one struck
+   * shows past the player. A sideways lens shift keeps
    * the player where they were on the screen, and the look (and so the aim) does not turn.
    */
   fightShoulder: number;
   fightPitch: number;
+  fightDistance: number;
 }
 
-/** How fast the fighting view comes and goes (1/s): unnoticed, not a cut. */
-const FIGHT_RATE = 9;
+/**
+ * How fast the fighting view comes and goes (1/s). It moves as a critically damped spring: from
+ * rest, never past its place, all but there 0.23 s after the tap (before the first blow lands),
+ * and back without being noticed.
+ */
+const FIGHT_IN = 21;
+const FIGHT_OUT = 7;
 
 /**
  * Thin scenery (#277): the boom passes through tree trunks (the occluder fade cuts a window
@@ -110,6 +117,7 @@ export const DEFAULT_CAMERA: CameraConfig = {
   bodyTop: 1.8,
   fightShoulder: 1.5,
   fightPitch: (-12 * Math.PI) / 180,
+  fightDistance: 0.8,
 };
 
 /**
@@ -186,6 +194,7 @@ const BLENDED_KEYS = [
   'viewPitch',
   'fightShoulder',
   'fightPitch',
+  'fightDistance',
 ] as const satisfies readonly (keyof CameraConfig)[];
 
 export interface CameraInput {
@@ -228,7 +237,8 @@ export class ThirdPersonCamera {
    */
   private readonly thin = new Float64Array(3);
   private aimBlend = 0;
-  private fightBlend = 0;
+  /** The fighting view: [0] how far it is in (0..1), [1] how fast that changes (1/s). */
+  private readonly fight = new Float64Array(2);
   /** The optical centre's NDC offset to the side (see `fightShoulder`). */
   private lensSide = 0;
   /** The optical centre's NDC height (see `crosshairNdcY`). */
@@ -324,10 +334,19 @@ export class ThirdPersonCamera {
     const collider = this.collider;
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);
     this.shoulderBlend = damp(this.shoulderBlend, input.side, c.shoulderRate, dt);
-    this.fightBlend = damp(this.fightBlend, input.fighting ? 1 : 0, FIGHT_RATE, dt);
-    if (this.fightBlend < 1e-3) this.fightBlend = 0;
-    const fight = this.fightBlend * (1 - this.aimBlend);
-    const restDistance = c.distance + (c.aimDistance - c.distance) * this.aimBlend;
+    // The spring's exact answer after `dt`, so it looks the same at any frame rate.
+    const goal = input.fighting ? 1 : 0;
+    const rate = input.fighting ? FIGHT_IN : FIGHT_OUT;
+    const off = this.fight[0]! - goal;
+    const pull = this.fight[1]! + rate * off;
+    const fade = Math.exp(-rate * dt);
+    this.fight[0] = goal + (off + pull * dt) * fade;
+    this.fight[1] = (this.fight[1]! - rate * pull * dt) * fade;
+    if (goal === 0 && this.fight[0]! < 1e-3) this.fight.fill(0);
+    const fight = this.fight[0]! * (1 - this.aimBlend);
+    const restDistance =
+      (c.distance + (c.aimDistance - c.distance) * this.aimBlend) *
+      (1 - (1 - c.fightDistance) * fight);
     let distance = restDistance;
     // Review captures (#211) hold the boom short, as a wall behind the player would, to judge the
     // character at the closest gameplay distance. End-to-end and dev builds only.
@@ -448,10 +467,10 @@ export class ThirdPersonCamera {
     const ox = pos.x - input.focus.x;
     const oy = pos.y - axisY;
     const oz = pos.z - input.focus.z;
-    const off = Math.sqrt(ox * ox + oy * oy + oz * oz); // not Math.hypot: it allocates (frame-allocations test)
-    if (off < c.bodyClearance) {
-      if (off > 1e-4) {
-        const k = c.bodyClearance / off;
+    const away = Math.sqrt(ox * ox + oy * oy + oz * oz); // not Math.hypot: it allocates (frame-allocations test)
+    if (away < c.bodyClearance) {
+      if (away > 1e-4) {
+        const k = c.bodyClearance / away;
         pos.x = input.focus.x + ox * k;
         pos.y = axisY + oy * k;
         pos.z = input.focus.z + oz * k;
