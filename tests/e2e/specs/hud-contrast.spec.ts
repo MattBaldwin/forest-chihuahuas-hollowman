@@ -212,11 +212,21 @@ for (const [name, viewport, touch] of [
       await expect(page.getByTestId('game-code')).toBeVisible();
       await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-shown', 'true');
       // Hold the XP bar awake and still, and draw the HUD over a backdrop.
+      // The game draws into a 2 px canvas (#app shrunk: its renderer follows its container), so
+      // the captures are quick, and a backdrop between #app and the HUD (#ui) covers it. The
+      // canvas stays visible: hidden, its frames are never shown, software rendering backs them
+      // up, and the browser's next page stalls on its first load.
       await page.addStyleTag({
         content: `
           [data-testid="xp-bar"] { opacity: 1 !important; transition: none !important; }
-          canvas { visibility: hidden !important; }
-          html, body { background: var(--contrast-bg) !important; }`,
+          #app { position: fixed !important; width: 2px !important; height: 2px !important;
+                 overflow: hidden !important; }`,
+      });
+      await page.evaluate(() => {
+        const cover = document.createElement('div');
+        cover.style.cssText =
+          'position: fixed; inset: 0; background: var(--contrast-bg); pointer-events: none;';
+        document.body.insertBefore(cover, document.getElementById('ui'));
       });
       note('in game, HUD over a backdrop');
 
