@@ -36,6 +36,7 @@ export function SettingsPanel({
   const settings = useApp((s) => s.settings);
   const update = useApp((s) => s.updateSettings);
   const reviewContentWarning = useApp((s) => s.reviewContentWarning);
+  const showPrivacyNotice = useApp((s) => s.showPrivacyNotice);
   // Mouse sensitivity means nothing on a phone or tablet (the same rule as #198's hint bars).
   const [touch] = useState(touchPrimary);
   const qualityRef = useRef<HTMLDivElement>(null);
@@ -92,6 +93,14 @@ export function SettingsPanel({
               onClick={() => reviewContentWarning(true)}
             >
               Content warning (18+)
+            </button>
+            <button
+              type="button"
+              className={styles.action}
+              data-testid="settings-privacy"
+              onClick={() => showPrivacyNotice(true)}
+            >
+              Privacy notice
             </button>
             <button
               type="button"

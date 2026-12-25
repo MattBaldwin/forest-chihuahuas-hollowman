@@ -199,7 +199,10 @@ function strike(ctx: SimContext, hit: Contact, stood: CombatMotion): HitOutcome[
     Stamina.sinceDrain[target] = 0;
     if (left === 0) Stamina.exhausted[target] = true;
   }
-  const health = Math.max(0, (Health.current[target] as number) - outcome.amount);
+  const health = Math.max(
+    Health.floor[target] ?? 0,
+    (Health.current[target] as number) - outcome.amount,
+  );
   Health.current[target] = health;
   events.emit({
     type: 'ENTITY_DAMAGED',

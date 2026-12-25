@@ -1,5 +1,6 @@
 import { PHASES } from '@fch/protocol';
 import { z } from 'zod';
+import { PLANNED_RECIPES } from '../planned-recipes';
 import {
   defineContentType,
   type ContentOf,
@@ -286,15 +287,17 @@ export default ChihuahuaType;
 export type ChihuahuaDef = ContentOf<typeof ChihuahuaType>;
 
 /**
- * Pending references that point at nothing, for content types that now exist. Empty until #67,
- * #72 or #73 add `ability`, `camp-job` or `recipe`; from then on every ID the roster names must
- * be defined. Checked by `tests/chihuahuas.test.ts`.
+ * Pending references that point at nothing, for content types that now exist. Empty until #67
+ * or #72 add `ability` or `camp-job`; from then on every ID the roster names must be defined.
+ * `recipe` exists since #307: the recipes #73 is to build (`PLANNED_RECIPES`, #73) are skipped
+ * until then. Checked by `tests/chihuahuas.test.ts`.
  */
 export function danglingPendingRefs(registry: ContentRegistry): string[] {
   const types = new Set(registry.typeNames());
   const out: string[] = [];
   for (const def of registry.all(ChihuahuaType)) {
     for (const id of [def.ability, def.campJob, ...def.craftingUnlocks]) {
+      if (id in PLANNED_RECIPES) continue;
       if (types.has(contentTypeOf(id)) && !registry.has(id)) out.push(`${def.id} → ${id}`);
     }
   }
