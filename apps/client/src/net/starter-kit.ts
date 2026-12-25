@@ -67,6 +67,19 @@ export function wantsTestPhase(
   return PHASES.find((p) => p === phase) ?? null;
 }
 
+/**
+ * The loot seed a test launch pinned: `?loot=<seed>` (letters, digits and dashes), so an
+ * end-to-end test rolls the same finds every run (#341). Single player otherwise rolls a fresh
+ * seed per game. Honoured only where `?kit` is; null otherwise.
+ */
+export function wantsTestLootSeed(
+  search: string,
+  allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
+): string | null {
+  const seed = allowed ? new URLSearchParams(search).get('loot') : null;
+  return seed && /^[A-Za-z0-9-]{1,64}$/.test(seed) ? seed : null;
+}
+
 /** Whether this build has the test kit: dev and test builds, and `VITE_TEST_KIT=on` builds. */
 export const TEST_KIT: boolean = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on';
 

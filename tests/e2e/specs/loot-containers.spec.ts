@@ -5,7 +5,8 @@ import { lockPointer } from '../support/pointer-lock';
 
 /**
  * #37: lootable containers, end to end in single player. The test launch
- * `?kit=1&spawn=container.<kind>` starts the player before the nearest container of that kind.
+ * `?kit=1&spawn=container.<kind>` starts the player before the nearest container of that kind,
+ * and `&loot=<seed>` pins the game's loot seed (#341), so the same finds spill every run.
  * Searching it (E, or tapping the prompt) spills the finds beside it as world items, the
  * container is never offered again, and the finds can be picked up.
  */
@@ -24,6 +25,9 @@ interface GameHandles {
   };
 }
 
+/** The pinned loot seed (`?loot=`): see the test. */
+const LOOT_SEED = 'backpack-6';
+
 /** Shader programs compiled so far (the Low preset's budget is 40). */
 const programs = (page: Page) =>
   page.evaluate(() =>
@@ -41,7 +45,8 @@ test('single player: search a backpack, then pick up what spilled out', async ({
   page.on('pageerror', (error) => {
     throw new Error(`uncaught page error: ${error.message}`);
   });
-  await page.goto('/?kit=1&spawn=container.backpack');
+  // This seed's backpack holds cloth and hiking boots: a procedural model and a reduced scan.
+  await page.goto(`/?kit=1&spawn=container.backpack&loot=${LOOT_SEED}`);
   await acceptContentWarning(page);
   // Warm the shaders as a phone does (software rendering skips it), to check below that items
   // landing later compile nothing.
@@ -56,8 +61,8 @@ test('single player: search a backpack, then pick up what spilled out', async ({
 
   await lockPointer(page);
   await page.keyboard.press('KeyE');
-  // Searched, the pack is never offered again; a find that spilled within reach is (single
-  // player's world and loot are seeded, so this pack always gives one there).
+  // Searched, the pack is never offered again; a find within reach is (a searched container
+  // always leaves its first find within the searcher's reach, #341).
   await expect(prompt).toContainText('Pick up', { timeout: 30_000 });
   note('searched');
   // The finds are drawn as their own item models, loaded now; they compile no shader program.

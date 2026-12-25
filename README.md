@@ -70,6 +70,7 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`                  |
 | `?spawn=chihuahua.<name>`           | Single player with a wild chihuahua of that type a few steps ahead, e.g. `chihuahua.standard` |
 | `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds)        |
+| `?kit=1&loot=<seed>`                | …with that loot seed, so containers hold the same finds every run (#341; same builds)         |
 | `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)                  |
 | `?start=midway`                     | Single player from a test start (`scratch`, `midway`, `endgame`; dev, e2e, preview)           |
 

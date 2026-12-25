@@ -17,6 +17,7 @@ import {
   starterKit,
   wantsStarterKit,
   wantsTestPhase,
+  wantsTestLootSeed,
   wantsTestSpawn,
   wantsChihuahuas,
   wantsCreatures,
@@ -168,6 +169,7 @@ export async function createTransport(
       // Containers are off in every preset until their art passes review (#37); on here.
       ...(TEST_KIT ? { containersOn: true } : {}),
       ...(wantsTestSpawn(search) ? { spawnNear: wantsTestSpawn(search) as string } : {}),
+      ...(wantsTestLootSeed(search) ? { lootSeed: wantsTestLootSeed(search) as string } : {}),
       ...(wantsTestPhase(search) ? { startPhase: wantsTestPhase(search) as Phase } : {}),
       ...(launch.scenario ? { scenario: launch.scenario } : {}),
       ...(launch.creatures ? { enemySpawns: true } : {}),

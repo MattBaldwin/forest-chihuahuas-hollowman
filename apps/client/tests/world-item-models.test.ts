@@ -20,6 +20,7 @@ import type { ItemModel } from '../src/items/model';
 import { ITEM_MODELS } from '../src/items/registry';
 import {
   GLINT,
+  GROUND_DETAIL,
   MAX_SCALE,
   MIN_SIZE,
   createWorldItemModels,
@@ -138,6 +139,73 @@ describe('items on the ground as their own models (#37)', () => {
     expect(models.get('item.wood')).toBeNull();
     await new Promise((r) => setTimeout(r, 0));
     expect(ready).toEqual(['item.bone']);
+    models.dispose();
+  });
+
+  it('merges the parts that share a material into one draw (#341)', () => {
+    const g = new Group();
+    const shared = new MeshStandardMaterial({ roughness: 0.5 });
+    for (let k = 0; k < 5; k++) {
+      const thread = new Mesh(new BoxGeometry(0.01, 0.01, 0.01), shared);
+      thread.position.set(k * 0.02, 0, 0);
+      g.add(thread);
+    }
+    g.add(new Mesh(new SphereGeometry(0.03, 8, 6), new MeshStandardMaterial({ roughness: 0.9 })));
+    const { template, geometries } = groundModel(g, blank);
+    expect(template.children).toHaveLength(2);
+    // Every triangle is still there: 5 cubes of 12 and a sphere.
+    const tris = geometries.map((x) => x.getAttribute('position').count / 3).sort((a, b) => a - b);
+    expect(tris).toEqual(
+      [60, new SphereGeometry(0.03, 8, 6).toNonIndexed().getAttribute('position').count / 3].sort(
+        (a, b) => a - b,
+      ),
+    );
+  });
+
+  it('builds items for the ground at GROUND_DETAIL, one at a time, a frame apart (#341)', async () => {
+    const content = gameContent();
+    const [a, b] = ['item.bone', 'item.wood'].map((id) => content.get(ItemType, id)!.asset);
+    const log: string[] = [];
+    const fake = (asset: string): ItemModel => ({
+      asset,
+      uses: [],
+      build: (kit) => {
+        log.push(`build ${asset} at ${kit.detail}`);
+        return Promise.resolve(tinyItem());
+      },
+    });
+    const frames: (() => void)[] = [];
+    const nextFrame = () => new Promise<void>((resolve) => frames.push(resolve));
+    const settle = async () => {
+      for (let k = 0; k < 10; k++) await Promise.resolve();
+    };
+    /** The next frame: whatever waits for it runs, as far as it goes before waiting again. */
+    const frame = async () => {
+      await settle();
+      frames.shift()?.();
+      await settle();
+    };
+    const ready: string[] = [];
+    const models = createWorldItemModels(
+      {} as AssetManager,
+      content,
+      (id) => ready.push(id),
+      new Map([
+        [a!, fake(a!)],
+        [b!, fake(b!)],
+      ]),
+      nextFrame,
+    );
+    models.get('item.bone');
+    models.get('item.wood');
+    await frame();
+    expect(log).toEqual([`build ${a} at ${GROUND_DETAIL}`]);
+    await frame(); // the bone's ground copy, the frame after its build
+    expect(ready).toEqual(['item.bone']);
+    await frame();
+    expect(log).toEqual([`build ${a} at ${GROUND_DETAIL}`, `build ${b} at ${GROUND_DETAIL}`]);
+    await frame();
+    expect(ready).toEqual(['item.bone', 'item.wood']);
     models.dispose();
   });
 
