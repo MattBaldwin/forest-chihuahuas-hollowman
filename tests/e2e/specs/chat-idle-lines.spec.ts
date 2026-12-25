@@ -110,7 +110,7 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
     const crouch = await box('touch-crouch');
     const chatButton = await box('open-chat');
     const pack = await box('open-inventory');
-    const { lines, crosshairY } = await page.evaluate(() => {
+    const { lines, heights, crosshairY } = await page.evaluate(() => {
       const rect = (el: Element) => {
         const r = el.getBoundingClientRect();
         return { x: r.x, y: r.y, width: r.width, height: r.height };
@@ -121,7 +121,14 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
       const y = parseFloat(
         getComputedStyle(document.documentElement).getPropertyValue('--crosshair-y'),
       );
+      // Each line's own height with the feed's room unlimited: squeezed lines are cut mid-row.
+      const log = shown[0]?.parentElement as HTMLElement | undefined;
+      const squeezed = shown.map((el) => el.getBoundingClientRect().height);
+      log?.style.setProperty('max-height', 'none', 'important');
+      const natural = shown.map((el) => el.getBoundingClientRect().height);
+      log?.style.removeProperty('max-height');
       return {
+        heights: squeezed.map((h, i) => ({ h, natural: natural[i]! })),
         lines: shown.map((el) => ({ ...rect(el), log: rect(el.parentElement!) })),
         crosshairY: Number.isFinite(y) ? (y / 100) * innerHeight : innerHeight / 2,
       };
@@ -129,8 +136,16 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
     note(
       `stick ${JSON.stringify(stick)}, crosshair y ${crosshairY}, lines ${JSON.stringify(lines)}`,
     );
-    // The two newest, and nothing older (#296 round 3: a compact feed).
-    expect(lines).toHaveLength(2);
+    // #296 round 4 review (full team, sideways): a line is drawn whole, never squeezed shorter
+    // than its text (an older one that does not fit is left out instead).
+    for (const { h, natural } of heights)
+      expect(h, `a line drawn at full height (${natural} px)`).toBeGreaterThanOrEqual(
+        natural - 0.5,
+      );
+    // The newest, and at most the one before it (#296 round 3: a compact feed; round 4: an older
+    // line that does not fit whole is left out).
+    expect(lines.length).toBeGreaterThanOrEqual(1);
+    expect(lines.length).toBeLessThanOrEqual(2);
     // Left-aligned under the game code, one row each.
     for (const l of lines) {
       expect(Math.abs(l.x - code.x), 'the feed lines up with the code').toBeLessThanOrEqual(1);

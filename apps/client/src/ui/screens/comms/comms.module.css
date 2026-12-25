@@ -554,6 +554,10 @@
   /* #296 round 4: a line wraps to two lines rather than cut off, then fades out at the end of
      its time on the HUD (12 s, `HUD_LINE_MS`) instead of vanishing. */
   overflow: hidden;
+  /* Never squeezed: with overflow hidden a flex item may shrink below its text, and a short feed
+     cut both lines mid-row. At full height, a line that does not fit is left out whole
+     (`ChatLog`). */
+  flex-shrink: 0;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
