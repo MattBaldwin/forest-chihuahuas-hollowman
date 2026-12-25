@@ -1,6 +1,6 @@
 import { createRng, type Rng } from '@fch/shared';
 import { type BufferGeometry, Color, IcosahedronGeometry, Vector3 } from 'three';
-import { Builder, frame, tube, type TubeStop } from './builder';
+import { Builder, tube, type TubeStop } from './builder';
 import { LEAF_CELL, type LeafCell } from './textures';
 
 /**
@@ -40,19 +40,17 @@ interface Puff {
   flat: number;
 }
 
+/** A leaf cluster: a flat card the shader turns to the camera, so it is never seen edge-on. */
 function card(
   b: Builder,
   at: Vector3,
-  face: Vector3,
   roll: number,
   size: number,
   normal: Vector3,
   color: Color,
   cell: LeafCell,
   wind: number,
-  cupped: boolean,
 ): void {
-  const [x, y] = frame(face, V(), V());
   const cos = Math.cos(roll) * size * 0.5;
   const sin = Math.sin(roll) * size * 0.5;
   const [u0, v0] = LEAF_CELL[cell];
@@ -64,34 +62,19 @@ function card(
       [-1, 1],
     ] as const
   ).map(([i, j]) => {
-    const p = at
-      .clone()
-      .addScaledVector(x, i * cos - j * sin)
-      .addScaledVector(y, i * sin + j * cos)
-      // Slightly cupped towards the mass, so a card seen edge-on still has some depth.
-      .addScaledVector(face, -size * 0.12);
-    return b.vertex(
-      p,
+    const v = b.vertex(
+      at,
       normal,
       color,
       u0 + 0.004 + (i + 1) * 0.246,
       v0 + 0.004 + (j + 1) * 0.246,
       wind,
     );
-  });
-  if (!cupped) {
-    b.quad(id[0]!, id[1]!, id[2]!, id[3]!);
-    return;
-  }
-  const mid = b.vertex(
-    at.clone().addScaledVector(face, size * 0.1),
-    normal,
-    color,
-    u0 + 0.25,
-    v0 + 0.25,
-    wind,
-  );
-  for (let i = 0; i < 4; i++) b.index.push(id[i]!, id[(i + 1) % 4]!, mid);
+    b.card[v * 2] = i * cos - j * sin;
+    b.card[v * 2 + 1] = i * sin + j * cos;
+    return v;
+  }) as [number, number, number, number];
+  b.quad(...id);
 }
 
 function crown(
@@ -132,11 +115,15 @@ function crown(
       at.set(dir.x, dir.y * p.flat, dir.z)
         .multiplyScalar(p.r * k * lump)
         .add(p.at);
-      tint(0.1 + 0.3 * (dir.y * 0.5 + 0.5), color).multiplyScalar(0.85);
+      tint(0.1 + 0.3 * (dir.y * 0.5 + 0.5), color).multiplyScalar(0.95);
       b.vertex(at, dir, color, SOLID.u, SOLID.v, o.wind * 0.5);
     }
     if (detail < 2 || !small) for (let i = 0; i < pos.count; i++) b.index.push(base + i);
-    const count = Math.round(p.r * p.r * o.density * [1, 0.55, 0.17][detail]!);
+    // Even the smallest mass keeps enough leaves to hide its heart.
+    const count = Math.max(
+      [14, 9, 5][detail]!,
+      Math.round(p.r * p.r * o.density * [0.72, 0.42, 0.16][detail]!),
+    );
     for (let i = 0; i < count; i++) {
       const y = 1 - (2 * (i + 0.5)) / count;
       const a = i * 2.39996 + p.at.x;
@@ -162,21 +149,15 @@ function crown(
       n.copy(dir).multiplyScalar(0.85).addScaledVector(face.subVectors(at, mid).normalize(), 0.45);
       n.y += 0.18;
       n.normalize();
-      face
-        .copy(dir)
-        .add(V(rng.float(-0.55, 0.55), rng.float(-0.45, 0.45), rng.float(-0.55, 0.55)))
-        .normalize();
       card(
         b,
         at,
-        face,
         rng.float(0, 6.28),
-        o.size * rng.float(0.82, 1.2) * [1, 1.28, 2.1][detail]!,
+        o.size * rng.float(0.82, 1.2) * [1.12, 1.4, 2.2][detail]!,
         n,
         color,
         o.cell,
         o.wind,
-        detail === 0,
       );
     }
   }
@@ -449,6 +430,49 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       leaves.quad(o, o + 1, o + 10, o + 9);
     }
   return { wood: wood.geometry(), leaves: leaves.geometry() };
+}
+
+/**
+ * A hollow in a trunk: a tall, empty hole with a swollen lip of bark, opening along +z. The
+ * forest's own mark (the Hollowman's chest is one): near the trail they have all opened towards it.
+ */
+export function hollow(seed: string, bark: readonly [lip: string, foot: string]): BufferGeometry {
+  const rng = createRng(seed);
+  const b = new Builder();
+  const [lip, foot] = bark.map(c) as [Color, Color];
+  const sides = 18;
+  const wobble = Array.from({ length: sides }, () => rng.float(0.9, 1.1));
+  // Each ring: how wide, how far out of the trunk, how dark. The last two are the empty inside.
+  const rings = [
+    [1.5, -0.12, 0.8],
+    [1.24, 0.035, 1.05],
+    [1.05, 0.06, 0.9],
+    [0.94, 0.03, 0.16],
+    [0.84, -0.01, 0],
+    [0.02, -0.02, 0],
+  ] as const;
+  rings.forEach(([w, out, tone], k) => {
+    for (let i = 0; i <= sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      const r = w * (k < 5 ? wobble[i % sides]! : 1);
+      // Narrow at the top and the foot, like a split that has been pulled open.
+      const x = Math.sin(a) * 0.2 * r * (1 - 0.25 * Math.cos(a));
+      const y = Math.cos(a) * 0.56 * r;
+      const color = foot
+        .clone()
+        .lerp(lip, 0.5 + 0.5 * Math.cos(a))
+        .multiplyScalar(tone);
+      b.vertex(V(x, y, out - x * x * 1.6), V(0, 0, 1), color, i / 6, k * 0.12);
+    }
+  });
+  const w = sides + 1;
+  for (let k = 0; k < rings.length - 1; k++)
+    for (let i = 0; i < sides; i++) {
+      const o = k * w + i;
+      b.quad(o, o + w, o + w + 1, o + 1);
+    }
+  b.smoothNormals();
+  return b.geometry();
 }
 
 /** A shrub: low rounded masses to the ground. */

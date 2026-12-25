@@ -2,50 +2,54 @@
 
 A stylized look for one real scene, behind `?look=trial` in dev, end-to-end and `VITE_TEST_KIT=on` review builds (`&stats=1` adds the frame-rate overlay). Ordinary builds contain none of it. This is the working recipe: what the picture is made of, how to run it, what was dropped, and what is left.
 
-**Status:** stage 1 (stills) delivered in draft PR #322 at commit 5972164; the supervisor approved the direction. Stage 2 is under way: step 1 below has a first version. The owner has not seen it yet.
+**Status:** stage 1 (stills) delivered in draft PR #322 at commit 5972164; the supervisor approved the direction, but a blind review scored those frames 4.5 to 7. The frames now in `docs/screenshots/look-trial-315/` answer it and wait for a second blind review. The owner has not seen it yet.
 
 ## The picture
 
 From the camp, a honey-coloured trail winds between two big oaks to a lookout tower on a knoll. It passes an abandoned campsite whose four chairs all face a dark gap in the trees. At night one window in the tower is lit. By day it is lush late summer; the dread comes from the dark places and the things that are slightly wrong.
 
 - Player spawns at (2, 0, 0) facing −Z. Fire at (0, 0). Tower at (−0.6, −78). Campsite at (7.6, −18.5).
-- The sun and moon share one direction, ahead and to the left, so the view is backlit. Shadows fall towards the player.
+- The light comes from ahead and to the left, so the view is backlit. By day it is a low, late sun (`SUN_DIRECTION` in `uniforms.ts`); at night, the game's moon. Shadows fall towards the player.
 - Colours are planned in one table, `SCRIPT` in `uniforms.ts`, with one value per knob for day and night.
 
 ## How each thing is made
 
 All in `apps/client/src/scenes/look-trial/`.
 
-| Thing                 | Recipe                                                                                                                                                                                                                 | File                            |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| Surface shader        | Patches on three's Lambert and Standard materials, so shadows, the light pool and the flashlight still work. Adds leaf translucency, detail texture, moss, haze by distance, dark places, and colour loss by moonlight | `material.ts`                   |
-| Broadleaf trees       | 9–11 rounded masses, two smaller ones on each to break the outline, a solid dark core, then leaf cards that take the mass's normal                                                                                     | `plants.ts`                     |
-| Conifers              | 23–26 tiers of narrow folded boughs and a thin core. A wide core showed as a black hexagon                                                                                                                             | `plants.ts`                     |
-| Dappled shade         | The crowns' shadow material cuts noise gaps that line up along the light through the whole crown, so sun and moon land in pools. **This did more for the picture than any other single step**                          | `dappledDepth` in `material.ts` |
-| Grass and undergrowth | Curved blades thick in drifts and along the trail's lip; ferns, hostas, shrubs, foxgloves and fallen leaves each in groups of their own                                                                                | `look-trial.ts`                 |
-| Ground                | Sculpted grid with banks beside the trail; three painted floors (earth, litter, turf) blended by their height                                                                                                          | `ground.ts`, `layout.ts`        |
-| Sky                   | Gradient, clouds from blended round puffs on flat feet, stars, moon                                                                                                                                                    | `sky.ts`                        |
-| Textures              | Painted at load on canvases or from noise; nothing is downloaded                                                                                                                                                       | `textures.ts`                   |
-| Light on people       | Sky light on the upper edges plus a camera-side fill (warm by day, cool at night), because the player's back faces the camera and the sun is ahead                                                                     | `EDGE` in `material.ts`         |
-| Firelight             | 2350 K, intensity 17 at night and 4 by day. Redder or stronger turned the frame orange                                                                                                                                 | `tune` in `look-trial.ts`       |
+| Thing                 | Recipe                                                                                                                                                                                                                                                                                                                                                              | File                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| Surface shader        | Patches on three's Lambert and Standard materials, so shadows, the light pool and the flashlight still work. Adds leaf translucency, detail texture, moss, haze by distance, dark places, and colour loss by moonlight                                                                                                                                              | `material.ts`                   |
+| Broadleaf trees       | 9–11 rounded masses, two smaller ones on each to break the outline, a solid dark core, then leaf clusters that take the mass's normal. **The vertex shader turns every cluster to the camera** (`aCard`), so none is seen edge-on, and folds away those behind the mass. Crowns take only 55% of the shadow cast on them, or leaves shade each other in black blots | `plants.ts`                     |
+| Conifers              | 23–26 tiers of narrow folded boughs and a thin core. A wide core showed as a black hexagon                                                                                                                                                                                                                                                                          | `plants.ts`                     |
+| Dappled shade         | The crowns' shadow material cuts noise gaps that line up along the light through the whole crown, so sun and moon land in pools. **This did more for the picture than any other single step**                                                                                                                                                                       | `dappledDepth` in `material.ts` |
+| Shadow edges          | three turns its shadow samples by per-pixel noise, which showed as a grid of dots on ground and cloth. `SMOOTH_SHADOWS` replaces it with a fixed 5 × 5 tent from nine samples (three used five)                                                                                                                                                                     | `material.ts`                   |
+| What is wrong here    | Broad trunks near the trail have a chest-high hollow turned to whoever comes from the camp; four pale chairs in a perfect row face the dark; the tower window is empty by day and lit at night. The hollows are placed by rule, so a generated forest can use the same rule                                                                                         | `hollow` in `plants.ts`         |
+| Grass and undergrowth | Curved blades thick in drifts and along the trail's lip; ferns, hostas, shrubs, foxgloves and fallen leaves each in groups of their own                                                                                                                                                                                                                             | `look-trial.ts`                 |
+| Ground                | Sculpted grid with banks beside the trail; three painted floors (earth, litter, turf) blended by their height                                                                                                                                                                                                                                                       | `ground.ts`, `layout.ts`        |
+| Sky                   | Gradient, clouds from blended round puffs on flat feet, stars, moon                                                                                                                                                                                                                                                                                                 | `sky.ts`                        |
+| Textures              | Painted at load on canvases or from noise; nothing is downloaded                                                                                                                                                                                                                                                                                                    | `textures.ts`                   |
+| Light on people       | Sky light on the upper edges plus a camera-side fill (warm by day, cool at night), because the player's back faces the camera and the sun is ahead                                                                                                                                                                                                                  | `EDGE` in `material.ts`         |
+| Firelight             | 2550 K, intensity 14 at night and 4 by day. Moon shadows are at 62%, or they show as rust-red stains by the fire                                                                                                                                                                                                                                                    | `tune` in `look-trial.ts`       |
 
 ## The player
 
 `scripts/look-trial/build-body.ts` sculpts the figure from distance functions (`sdf.ts`), simplifies it, bakes shading into vertex colours, and copies skin weights from `player-female.glb`. It writes `body.bin`, and the same input gives the same file. `player.ts` binds it to the game's own skeleton; the old body stays in the model undrawn, because foot contact and arm clearance read it.
 
-- Head shapes are drawn at life size, then scaled by `HEAD_SCALE` (1.13) and lowered by `DROP`.
+- Head shapes are drawn at life size, then scaled by `HEAD_SCALE` (0.955). At 1.13 the player read as a child of 10 to 13.
+- Every cut edge of the shirt gets a rolled bead. A bare thin shell comes out torn.
+- Meshes can be coarse, since normals come from the distance field; only the outline shows it. A 5,000-triangle copy follows in the index for shadow maps (`BodyMesh`).
 - A shell must follow its own folds (`shirtOuter`), or folds tear holes in it.
 - A flat spot in a distance field gives a zero normal, which shades as NaN and blooms into white specks. `sdf.ts` guards it and a test checks it.
 - Plaid is drawn in the shader in the bind pose; the `kind` attribute picks the cloth.
 
-Triangles by part (42.8 k in all, one draw, 754 KB, about 455 KB gzipped):
+Triangles by part (30.0 k in all, one draw, 560 KB):
 
 | Kind      | Parts                                                                             | Triangles |
 | --------- | --------------------------------------------------------------------------------- | --------- |
-| Hairstyle | hair                                                                              | 9.7 k     |
-| Garments  | flannel, collar, cuffs 9.1 k; tee 1.5 k; trousers, belt 3.8 k; boots, socks 5.9 k | 20.2 k    |
-| Gear      | pack, straps, bedroll                                                             | 5.6 k     |
-| Body      | head, brows, hands                                                                | 6.8 k     |
+| Hairstyle | hair                                                                              | 5.3 k     |
+| Garments  | flannel, collar, cuffs 7.2 k; tee 1.4 k; trousers, belt 2.6 k; boots, socks 3.8 k | 15.0 k    |
+| Gear      | pack, straps, bedroll                                                             | 3.5 k     |
+| Body      | head, brows, hands, eyes                                                          | 6.2 k     |
 
 To support customization, each part has to be written as its own mesh with tintable colours. Today they are merged with baked colours, only the feminine body is replaced, and appearance choices do nothing.
 
@@ -71,15 +75,15 @@ npx tsx scripts/look-trial/shot.ts out.png portrait NIGHT look=trial 1.2
 
 Medium, at the start of the game, with the full light pool a phone uses (`&stats=1`):
 
-|                             | Stage 1                      | Now       | Budget |
-| --------------------------- | ---------------------------- | --------- | ------ |
-| Triangles, portrait         | 6.18 M (one shadow light)    | 701 k     | 800 k  |
-| Triangles, landscape        | 6.18 M (one shadow light)    | 861 k     | 800 k  |
-| Draws, portrait / landscape | 115 / 118 (one shadow light) | 183 / 192 | 600    |
-| Shader programs             | not measured                 | 39–42     | 60     |
-| GPU memory                  | not measured                 | 105 MB    | 256 MB |
+|                             | Stage 1                      | Now                          | Budget |
+| --------------------------- | ---------------------------- | ---------------------------- | ------ |
+| Triangles, portrait         | 6.18 M (one shadow light)    | 631 k                        | 800 k  |
+| Triangles, landscape        | 6.18 M (one shadow light)    | 793 k                        | 800 k  |
+| Draws, portrait / landscape | 115 / 118 (one shadow light) | 186 / 191                    | 600    |
+| Shader programs             | not measured                 | 39–42 before the look fixes  | 60     |
+| GPU memory                  | not measured                 | 105 MB before the look fixes | 256 MB |
 
-Low draws 273 k triangles in 87 draws, without shadows (portrait, one light). The player is about 43 k triangles in the picture and again in each shadow map that includes them. Overdraw in the upper part of the portrait day frame, after the depth test: 2.5 layers on average, 8 or more in the worst 1%. **Frame rate on a real phone is not measured.**
+Before the look fixes, Low drew 273 k triangles in 87 draws, without shadows (portrait, one light), and overdraw in the upper part of the portrait day frame, after the depth test, was 2.5 layers on average, 8 or more in the worst 1%. **Frame rate on a real phone is not measured.**
 
 How it got there, all in `scatter.ts` and `plants.ts`:
 
@@ -101,13 +105,14 @@ Models change at once as you walk towards them. That pop has not been looked at 
 - Eye sockets and mouth carved as geometry: harsh and jagged. The mouth is now a shallow line drawn on the surface.
 - Multiplying the look's fire intensity each frame: it compounds to zero. Set it outright.
 
-## Stage 2, in order (from the supervisor's review)
+## What is left
 
-1. **Run on a phone with the same picture.** Medium is 800 k triangles including shadows; Low as well. Ideas: simpler crown masses with cards only on the silhouette and near side; three distance models, then billboards past about 35 m; low-poly shadow proxies, updated less often far away; grass near the camera only, over painted ground that matches its colour; area culling; a player of about 15 k with a normal map. Compare each step with the stage 1 frames and undo it if the picture changes. Measure overdraw. Give the supervisor a playable build early, even at twice the budget.
-2. **Make the player an adult.** They read as about 12. Smaller head, longer legs and torso, broader build, stronger jaw and brow, a slightly weary face. Keep the hair, flannel, pack and boots. Fix the ragged collar and hem; darker, thinner soles.
-3. **Remove the fine dot or weave pattern** in ground shadows and on cloth. Suspect shadow sampling noise; the cause is not confirmed.
-4. **Walkable:** random angles, flashlight beam, idle, walk, run and crouch recordings, tree collision.
-5. **Dread:** one slightly wrong thing in every view. The chairs barely read from the camp. Lift the undersides of night crowns off black.
+Done since stage 1: the triangle budget, the grown-up player, the dot grid, the leaf edges, and a first pass at unease by day.
+
+1. **Frame rate on a real phone.** Then measure overdraw, programs, memory and Low again: the nine-sample shadows and larger leaves changed them.
+2. **Motion:** models switching with distance, leaf clusters turning as the camera moves, and idle, walk, run and crouch (does the new body clip?).
+3. **Tree collision.** The simulation still walks its own ground and trees.
+4. Night undersides of near crowns are still very dark. Grass still ends in a hard edge at the trail. Shadows on Low.
 
 It must work for a generated forest, so no fixing the look by placing things by hand. The 16 framing trees in `forest()` are hand-placed today.
 

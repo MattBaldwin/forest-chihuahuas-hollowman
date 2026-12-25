@@ -118,9 +118,9 @@ export function createGround(): { mesh: Mesh; textures: Texture[] } {
       ltEarthB: u('#a0744a'),
       ltLeafA: u('#c98a45'),
       ltLeafB: u('#5b3a22'),
-      ltGreenA: u('#7f9641'),
-      ltGreenB: u('#2f5527'),
-      ltGreenC: u('#a09f48'),
+      ltGreenA: u('#7d8440'),
+      ltGreenB: u('#2b4a2b'),
+      ltGreenC: u('#9c9248'),
     },
   };
   const mesh = new Mesh(g, trialMaterial({ detail: textures[0]! }, extra));

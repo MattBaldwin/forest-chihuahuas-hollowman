@@ -8,6 +8,8 @@ export class Builder {
   readonly color: number[] = [];
   readonly uv: number[] = [];
   readonly wind: number[] = [];
+  /** A leaf card's corner, metres from its middle; zero for solid shapes. */
+  readonly card: number[] = [];
   readonly index: number[] = [];
 
   get count(): number {
@@ -20,6 +22,7 @@ export class Builder {
     this.color.push(c.r, c.g, c.b);
     this.uv.push(u, v);
     this.wind.push(wind);
+    this.card.push(0, 0);
     return this.count - 1;
   }
 
@@ -44,6 +47,7 @@ export class Builder {
     g.setAttribute('color', f(this.color, 3));
     g.setAttribute('uv', f(this.uv, 2));
     g.setAttribute('aWind', f(this.wind, 1));
+    g.setAttribute('aCard', f(this.card, 2));
     g.setIndex(this.index);
     return g;
   }

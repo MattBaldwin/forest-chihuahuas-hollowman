@@ -34,8 +34,8 @@ export const CAMPSITE = { x: 7.6, z: -18.5, r: 4.4 } as const;
 export const CAMP = { x: 0.8, z: 0.5, r: 7.5 } as const;
 /** Places daylight doesn't reach: x, z, radius, how dark (0..1). */
 export const DARK_PLACES: readonly (readonly [number, number, number, number])[] = [
-  [-14, -23, 10, 1],
-  [16.5, -28, 9.5, 1],
+  [-12.5, -25, 10, 1],
+  [13.5, -30, 9.5, 1],
   [-19, 4, 9, 0.8],
   [20, -4, 9, 0.8],
 ];

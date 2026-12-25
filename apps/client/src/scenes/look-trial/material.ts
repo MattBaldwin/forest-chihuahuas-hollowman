@@ -7,6 +7,7 @@ import {
   MeshLambertMaterial,
   MeshStandardMaterial,
   RGBADepthPacking,
+  ShaderChunk,
   type Texture,
 } from 'three';
 import { T } from './uniforms';
@@ -77,6 +78,39 @@ vec3 ltThroughAir( vec3 color, vec3 world, float dark ) {
 }
 `;
 
+/**
+ * Shadow edges without a pattern. three turns its five samples by per-pixel noise, which shows as a
+ * grid of dots on plain ground and cloth. This is a fixed 5 × 5 tent from nine filtered samples
+ * (Castaño's weights): as soft, and smooth.
+ */
+export const SMOOTH_SHADOWS = ((): string => {
+  const chunk = ShaderChunk.shadowmap_pars_fragment;
+  const from = chunk.indexOf('vec2 texelSize = vec2( 1.0 ) / shadowMapSize;');
+  const end = ') * 0.2;';
+  const to = chunk.indexOf(end, from);
+  if (from < 0 || to < 0) throw new Error('three changed its shadow filter');
+  return `${chunk.slice(0, from)}
+    vec2 uv = shadowCoord.xy * shadowMapSize;
+    vec2 base = floor( uv + 0.5 );
+    vec2 st = uv + 0.5 - base;
+    base = ( base - 0.5 ) / shadowMapSize;
+    vec3 wu = vec3( 4.0 - 3.0 * st.x, 7.0, 1.0 + 3.0 * st.x );
+    vec3 wv = vec3( 4.0 - 3.0 * st.y, 7.0, 1.0 + 3.0 * st.y );
+    vec3 du = vec3( ( 3.0 - 2.0 * st.x ) / wu.x - 2.0, ( 3.0 + st.x ) / 7.0, st.x / wu.z + 2.0 ) / shadowMapSize.x;
+    vec3 dv = vec3( ( 3.0 - 2.0 * st.y ) / wv.x - 2.0, ( 3.0 + st.y ) / 7.0, st.y / wv.z + 2.0 ) / shadowMapSize.y;
+    shadow = 0.0;
+    for ( int j = 0; j < 3; j ++ )
+      for ( int i = 0; i < 3; i ++ )
+        shadow += wu[ i ] * wv[ j ] * texture( shadowMap, vec3( base + vec2( du[ i ], dv[ j ] ), shadowCoord.z ) );
+    shadow /= 144.0;${chunk.slice(to + end.length)}`;
+})();
+
+/** Crowns shade themselves softly: hard shade among leaves reads as black blots. */
+const CROWN_SHADOWS = SMOOTH_SHADOWS.replace(
+  'return mix( 1.0, shadow, shadowIntensity );',
+  'return mix( 1.0, shadow, shadowIntensity * ( 1.0 - 0.45 * vLtCrown ) );',
+);
+
 function vertex(o: SurfaceOptions): [string, string] {
   const pars = /* glsl */ `#include <common>
 varying vec3 vLtWorld;
@@ -84,7 +118,7 @@ varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind ? 'attribute float aWind; uniform float ltTime;' : ''}
-${o.leaves ? 'varying vec2 vLtLeaf;' : ''}`;
+${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; attribute vec2 aCard;' : ''}`;
   const main = /* glsl */ `
 ${o.lay === 'bind' ? 'vLtBind = position; vLtBindN = normal;' : ''}
 ${o.lay === 'uv' ? 'vLtUv = uv;' : ''}
@@ -107,6 +141,24 @@ ${
 }
 vLtWorld = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
 vLtNormal = normalize( mat3( ltModel ) * objectNormal );
+${
+  o.leaves
+    ? /* glsl */ `
+vLtCrown = 0.0;
+if ( dot( aCard, aCard ) > 0.0 ) {
+  // Leaf clusters turn to the camera; those round the back of their mass fold away to nothing.
+  vLtCrown = 1.0;
+  float size = length( ltModel[ 0 ].xyz );
+  vec3 to = normalize( cameraPosition - vLtWorld );
+  vec3 right = normalize( cross( vec3( 0.0, 1.0, 0.001 ), to ) );
+  vec3 spread = right * aCard.x + cross( to, right ) * aCard.y;
+  spread *= size * smoothstep( - 0.75, - 0.45, dot( vLtNormal, to ) );
+  vLtWorld += spread;
+  vLtNormal = normalize( vLtNormal + spread * 0.35 );
+  transformed += ( spread * mat3( ltModel ) ) / ( size * size );
+}`
+    : ''
+}
 #include <project_vertex>`;
   return [pars, main];
 }
@@ -248,12 +300,14 @@ export function trialMaterial(
       ? '#include <lights_physical_pars_fragment>'
       : '#include <lights_lambert_pars_fragment>';
     shader.fragmentShader = shader.fragmentShader
+      .replace('#include <shadowmap_pars_fragment>', o.leaves ? CROWN_SHADOWS : SMOOTH_SHADOWS)
       .replace(
         '#include <common>',
         `#include <common>
 varying vec3 vLtWorld; varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
+${o.leaves ? 'varying float vLtCrown;' : ''}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;
 ${AIR_PARS}${extra?.pars ?? ''}`,
       )

@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 
 export interface Body {
+  /** Drawn from the first `userData.full` indices; the rest are a coarse copy for shadows. */
   geometry: BufferGeometry;
   /** Joint names, in the order `skinIndex` counts them. */
   joints: string[];
@@ -12,6 +13,7 @@ export function readBody(buffer: ArrayBuffer): Body {
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length))) as {
     vertices: number;
     indices: number;
+    full: number;
     joints: string[];
   };
   const n = head.vertices;
@@ -37,6 +39,8 @@ export function readBody(buffer: ArrayBuffer): Body {
   geometry.setAttribute('skinIndex', new BufferAttribute(bytes(n * 4), 4));
   geometry.setAttribute('skinWeight', new BufferAttribute(bytes(n * 4), 4, true));
   geometry.setIndex(new BufferAttribute(new Uint16Array(buffer, at, head.indices), 1));
+  geometry.userData.full = head.full;
+  geometry.setDrawRange(0, head.full);
   geometry.computeBoundingSphere();
   return { geometry, joints: head.joints };
 }

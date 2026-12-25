@@ -112,14 +112,14 @@ const column =
     return smax(side, Math.max(rows[0]![0] - y, y - rows[rows.length - 1]![0]), 0.03);
   };
 const TORSO = [
-  [0.78, 0.168, 0.12, 0.055],
-  [0.88, 0.164, 0.118, 0.055],
+  [0.78, 0.16, 0.115, 0.055],
+  [0.88, 0.158, 0.114, 0.055],
   [0.98, 0.142, 0.103, 0.052],
   [1.08, 0.13, 0.097, 0.047],
-  [1.18, 0.138, 0.102, 0.045],
-  [1.28, 0.153, 0.11, 0.045],
-  [1.37, 0.158, 0.1, 0.05],
-  [1.43, 0.112, 0.074, 0.05],
+  [1.18, 0.145, 0.105, 0.045],
+  [1.28, 0.167, 0.115, 0.045],
+  [1.37, 0.18, 0.106, 0.048],
+  [1.43, 0.134, 0.08, 0.046],
   [1.49, 0.062, 0.058, 0.046],
 ] as const;
 const torso = column(TORSO);
@@ -139,11 +139,11 @@ interface Part {
 }
 const parts: Part[] = [];
 
-// Head: a soft heart-shaped face, wide-set eyes, small nose. Drawn at life size, then set a
-// little larger and lower on the neck than life: that is what makes the figure read as designed.
-const HEAD_SCALE = 1.13;
+// Head: a grown, slightly weary face: square jaw, strong brow and nose, heavy lids. Drawn at life
+// size, then scaled: a head much over 1/7 of the height reads as a child's from behind.
+const HEAD_SCALE = 0.955;
 const PIVOT: P = [0, 1.55, 0.045];
-const DROP = 0.022;
+const DROP = 0.008;
 const inHead = ([x, y, z]: P): P => [
   x / HEAD_SCALE,
   (y + DROP - PIVOT[1]) / HEAD_SCALE + PIVOT[1],
@@ -160,23 +160,23 @@ const headSpace =
     const [a, b, c] = inHead([x, y, z]);
     return s(a, b, c) * HEAD_SCALE;
   };
-const eye: P = [0.0395, 1.66, 0.1185];
-const EYE_R = 0.0295;
+const eye: P = [0.0365, 1.662, 0.1215];
+const EYE_R = 0.0255;
 const skull = ellipsoid([0, 1.717, 0.043], [0.094, 0.106, 0.106]);
-const face = ellipsoid([0, 1.637, 0.072], [0.078, 0.088, 0.08]);
-const chin = ellipsoid([0, 1.564, 0.108], [0.03, 0.024, 0.028]);
-const jaw = mirror(ellipsoid([0.037, 1.592, 0.07], [0.026, 0.028, 0.038]));
-const cheek = mirror(ellipsoid([0.046, 1.625, 0.106], [0.034, 0.03, 0.03]));
-const bridge = limb([0, 1.672, 0.14], [0, 1.638, 0.156], 0.008, 0.0105);
-const tip = ellipsoid([0, 1.632, 0.159], [0.0135, 0.0105, 0.012]);
-const nostril = mirror(ellipsoid([0.0105, 1.629, 0.152], [0.008, 0.0068, 0.0085]));
+const face = ellipsoid([0, 1.632, 0.07], [0.071, 0.094, 0.08]);
+const chin = ellipsoid([0, 1.55, 0.115], [0.033, 0.026, 0.028]);
+const jaw = mirror(ellipsoid([0.053, 1.587, 0.06], [0.025, 0.033, 0.042]));
+const cheek = mirror(ellipsoid([0.052, 1.637, 0.097], [0.028, 0.02, 0.028]));
+const bridge = limb([0, 1.682, 0.141], [0, 1.637, 0.163], 0.0085, 0.0112);
+const tip = ellipsoid([0, 1.629, 0.165], [0.0142, 0.0115, 0.0125]);
+const nostril = mirror(ellipsoid([0.0118, 1.626, 0.155], [0.0085, 0.0072, 0.0095]));
 const lidLine = (ax: number, y: number): number => {
   const [dx, dy] = [ax - eye[0], y - eye[1]];
-  return dy - dx * 0.14 - (0.0142 - 19 * dx * dx);
+  return dy + dx * 0.05 - (0.0092 - 19 * dx * dx);
 };
 const lowLine = (ax: number, y: number): number => {
   const [dx, dy] = [ax - eye[0], y - eye[1]];
-  return -(dy - dx * 0.14 + 0.0142 - 16 * dx * dx);
+  return -(dy + dx * 0.05 + 0.0102 - 17 * dx * dx);
 };
 const lids: Sdf = (x, y, z) => {
   const ax = Math.abs(x);
@@ -186,12 +186,22 @@ const lids: Sdf = (x, y, z) => {
 };
 const ball = mirror(ellipsoid(eye, [EYE_R - 0.0008, EYE_R - 0.0008, EYE_R - 0.0008]));
 // The mouth is drawn on the surface: a closed, slightly smiling line between two soft lips.
-const smile = (x: number): number => 1.5975 + 7 * x * x - 0.0012 * gauss(x, 0.006);
+const smile = (x: number): number => 1.5915 - 2.5 * x * x - 0.001 * gauss(x, 0.006);
+const ridge = mirror(limb([0.014, 1.689, 0.138], [0.056, 1.69, 0.119], 0.011, 0.009));
+/** The crease from the wing of the nose to the corner of the mouth. */
+const crease = (x: number, y: number): number => {
+  const t = clamp((1.625 - y) / 0.03);
+  return (
+    gauss(Math.abs(x) - mix(0.021, 0.034, t), 0.0032) *
+    smooth(1.632, 1.62, y) *
+    smooth(1.59, 0.0 + 1.6, y)
+  );
+};
 const mouthAt = (x: number, y: number) => {
-  const w = smooth(0.026, 0.008, Math.abs(x));
+  const w = smooth(0.029, 0.01, Math.abs(x));
   const u = y - smile(x);
   return {
-    line: gauss(u, 0.0017) * smooth(0.027, 0.019, Math.abs(x)),
+    line: gauss(u, 0.0017) * smooth(0.03, 0.022, Math.abs(x)),
     upper: w * gauss(u - 0.0048, 0.0036),
     lower: w * gauss(u + 0.0062, 0.0046),
   };
@@ -205,12 +215,13 @@ const headOnly: Sdf = (x, y, z) => {
   d = smin(d, chin(x, y, z), 0.045);
   d = smin(d, jaw(x, y, z), 0.045);
   d = smin(d, cheek(x, y, z), 0.035);
-  d = smin(d, bridge(x, y, z), 0.022);
+  d = smin(d, ridge(x, y, z), 0.024);
+  d = smin(d, bridge(x, y, z), 0.018);
   d = smin(d, tip(x, y, z), 0.01);
   d = smin(d, nostril(x, y, z), 0.006);
   if (z > 0.09) {
     const m = mouthAt(x, y);
-    d += 0.002 * m.line - 0.0034 * m.upper - 0.0046 * m.lower;
+    d += 0.002 * m.line - 0.0024 * m.upper - 0.0036 * m.lower + 0.0014 * crease(x, y);
   }
   d = smin(d, lids(x, y, z), 0.011);
   const ax = Math.abs(x);
@@ -218,10 +229,10 @@ const headOnly: Sdf = (x, y, z) => {
   if (z > eye[2]) d = smax(d, -Math.max(ball(x, y, z), open), 0.002);
   return smin(d, ear(x, y, z), 0.008);
 };
-const neck = limb([0, 1.4, 0.04], [0, 1.57, 0.045], 0.05, 0.044);
+const neck = limb([0, 1.4, 0.036], [0, 1.57, 0.042], 0.056, 0.05);
 const headScaled = headSpace(headOnly);
 const head: Sdf = (x, y, z) => smin(headScaled(x, y, z), neck(x, y, z), 0.026);
-const SKIN = hex('#dc9d72');
+const SKIN = hex('#cf9169');
 const FLUSH = hex('#cf6a4e');
 const LIP = hex('#b5564a');
 const LASH = hex('#2b1a14');
@@ -240,13 +251,18 @@ parts.push({
     let c = lerp(
       SKIN,
       FLUSH,
-      0.42 * gauss(Math.hypot(ax - 0.053, y - 1.623), 0.024) * smooth(0.06, 0.12, z),
+      0.14 * gauss(Math.hypot(ax - 0.053, y - 1.623), 0.024) * smooth(0.06, 0.12, z),
     );
-    c = lerp(c, FLUSH, 0.38 * gauss(Math.hypot(x, y - 1.633), 0.014) * smooth(0.14, 0.155, z));
+    c = lerp(c, FLUSH, 0.2 * gauss(Math.hypot(x, y - 1.63), 0.014) * smooth(0.14, 0.155, z));
     c = lerp(c, FLUSH, 0.45 * smooth(0.09, 0.1, ax) * gauss(y - 1.652, 0.04));
+    // Tired: shadow under the eyes, and the creases of a face that has been about a while.
+    if (z > 0.08) {
+      const under = gauss(ax - 0.035, 0.018) * gauss(y - 1.643, 0.0065);
+      c = lerp(c, hex('#8a5148'), 0.42 * under + 0.3 * crease(x, y));
+    }
     if (z > 0.09) {
       const m = mouthAt(x, y);
-      c = lerp(c, LIP, 0.75 * Math.max(m.upper, m.lower));
+      c = lerp(c, LIP, 0.5 * Math.max(m.upper, m.lower));
       c = lerp(c, LASH, 0.85 * m.line);
     }
     // A dark line along the upper lid: it is what makes the eyes read at arm's length.
@@ -411,7 +427,7 @@ parts.push({
   lo: [-0.2, 1.5, -0.17],
   hi: [0.2, 1.93, 0.23],
   h: 0.0046,
-  error: 0.0014,
+  error: 0.0024,
   bones: { Head: 1 },
   color: (q) => {
     const [x, y, z] = inHead(q);
@@ -422,21 +438,23 @@ parts.push({
     return lerp(c, HAIR_TIP, 0.55 * t * smooth(1.05, 1.25, r) + 0.25 * smooth(1.2, 1.4, r));
   },
 });
-const brow = mirror(
-  union(
-    0.004,
-    limb([0.018, 1.695, 0.1495], [0.038, 1.7035, 0.145], 0.0042, 0.0048),
-    limb([0.038, 1.7035, 0.145], [0.063, 1.696, 0.125], 0.0048, 0.0022),
-  ),
-);
+// Brows lie on the face, whatever shape the bone under them takes.
+const brow: Sdf = (x, y, z) => {
+  const ax = Math.abs(x);
+  const t = clamp((ax - 0.013) / 0.047);
+  const line = 1.6865 + 0.0065 * Math.sin(Math.PI * Math.min(1, t * 1.05)) - 0.003 * t;
+  const thick = mix(0.0056, 0.0018, t ** 1.4);
+  const flat = Math.hypot(Math.max(0.013 - ax, ax - 0.06, 0), y - line) - thick;
+  return z < 0.08 ? 0.05 : smax(headOnly(x, y, z) - 0.0028, flat, 0.0015);
+};
 parts.push({
   name: 'brows',
   kind: 0,
   sdf: headSpace(brow),
   lo: [-0.085, 1.66, 0.11],
   hi: [0.085, 1.72, 0.18],
-  h: 0.0028,
-  error: 0.001,
+  h: 0.0021,
+  error: 0.0007,
   bones: { Head: 1 },
   color: () => HAIR_DEEP,
 });
@@ -505,7 +523,7 @@ parts.push({
   lo: [-0.92, 1.36, 0],
   hi: [0.92, 1.48, 0.17],
   h: 0.0044,
-  error: 0.0011,
+  error: 0.0017,
   color: ([x, y, z]) =>
     lerp(
       SKIN,
@@ -520,10 +538,13 @@ parts.push({
 const tee: Sdf = (x, y, z) => {
   const d = torso(x, y, z) - 0.004;
   const collar =
-    Math.hypot(Math.hypot(x / 1.05, z - 0.052) - 0.062, y - 1.442 - (0.06 - z) * 0.35) - 0.0085;
-  const hollow = limb([0, 1.4, 0.05], [0, 1.6, 0.05], 0.056)(x, y, z);
+    Math.hypot(Math.hypot(x / 1.05, z - 0.05) - 0.064, y - 1.44 - (0.06 - z) * 0.35) - 0.0105;
   const folds = 0.004 * Math.sin(y * 95 + x * 38 + 3 * Math.sin(x * 21)) * gauss(y - 1.06, 0.06);
-  return smin(smax(smax(d - folds, -hollow, 0.008), 0.97 - y, 0.004), collar, 0.006);
+  return smin(
+    smax(smax(d - folds, y - 1.44 - (0.06 - z) * 0.35, 0.006), 0.97 - y, 0.004),
+    collar,
+    0.006,
+  );
 };
 const CREAM = hex('#e6d6b4');
 parts.push({
@@ -548,8 +569,8 @@ const sleeveFold = (x: number, y: number, z: number): number => {
 };
 const sleeve = union(
   0.03,
-  limb([0.13, 1.405, 0.057], [0.2, 1.42, 0.058], 0.068, 0.0655),
-  limb([0.2, 1.42, 0.058], [0.46, 1.426, 0.056], 0.0655, 0.0565),
+  limb([0.135, 1.402, 0.055], [0.205, 1.42, 0.057], 0.071, 0.0725),
+  limb([0.205, 1.42, 0.057], [0.46, 1.426, 0.056], 0.0725, 0.0575),
   limb([0.46, 1.426, 0.056], [0.55, 1.427, 0.062], 0.0565, 0.054),
 );
 const ringX =
@@ -577,23 +598,31 @@ const shirt: Sdf = (x, y, z) => {
   const gap = 0.036 + 0.034 * smooth(1.35, 0.85, y) + 0.004 * Math.sin(y * 26);
   if (z > 0.05) d = smax(d, gap - ax, 0.007);
   d = smax(d, -limb([0, 1.38, 0.055], [0, 1.6, 0.05], 0.066, 0.075)(x, y, z), 0.008);
-  d = smax(d, 0.815 + 0.02 * Math.cos(Math.atan2(x, z) * 2) - y, 0.006);
-  return smax(d, ax - 0.556, 0.004);
+  const hem = y - (0.868 + 0.016 * Math.cos(Math.atan2(x, z) * 2));
+  d = smax(d, -hem, 0.006);
+  // Every cut edge is turned over and stitched: a round bead, so it stays clean at any detail.
+  const mid = outer + 0.008;
+  let bead = Math.hypot(mid, hem) - 0.0085;
+  if (z > 0.05) {
+    bead = Math.max(bead, gap - ax - 0.006);
+    if (y < 1.41) bead = Math.min(bead, Math.max(Math.hypot(mid, ax - gap) - 0.0085, -hem - 0.006));
+  }
+  return smax(smin(d, bead, 0.003), ax - 0.556, 0.004);
 };
 const collar: Sdf = (x, y, z) => {
   // A turned-down collar: a leaning band round the neck, longer at its two points.
   const a = Math.atan2(x, z - 0.045);
   const front = smooth(1.9, 0.5, Math.abs(a));
-  const r = Math.hypot(x / 1.1, z - 0.045);
-  const top = 1.497 - 0.04 * front;
+  const r = Math.hypot(x / 1.12, z - 0.043);
+  const top = 1.499 - 0.04 * front;
   const t = clamp((top - y) / 0.06);
-  const want = 0.07 + 0.04 * t ** 1.2 + 0.014 * front;
+  const want = 0.069 + 0.031 * t ** 1.2 + 0.01 * front;
   const d = smax(
-    Math.abs(r - want) - 0.0055,
+    Math.abs(r - want) - 0.007,
     Math.max(y - top, top - 0.054 - 0.022 * front - y),
     0.004,
   );
-  return (z > 0.05 ? smax(d, 0.03 - Math.abs(x), 0.004) : d) - 0.002;
+  return (z > 0.05 ? smax(d, 0.03 - Math.abs(x), 0.006) : d) - 0.0025;
 };
 const FLANNEL = hex('#c4472c');
 parts.push({
@@ -602,8 +631,8 @@ parts.push({
   sdf: shirt,
   lo: [-0.58, 0.77, -0.13],
   hi: [0.58, 1.52, 0.23],
-  h: 0.0088,
-  error: 0.0028,
+  h: 0.0076,
+  error: 0.0032,
   allow: /Hips|Abdomen|Torso|Chest|Shoulder|UpperArm|LowerArm/,
   color: () => FLANNEL,
 });
@@ -611,10 +640,10 @@ parts.push({
   name: 'collar',
   kind: 1,
   sdf: collar,
-  lo: [-0.13, 1.38, -0.09],
-  hi: [0.13, 1.5, 0.18],
-  h: 0.0058,
-  error: 0.002,
+  lo: [-0.14, 1.38, -0.1],
+  hi: [0.14, 1.52, 0.18],
+  h: 0.005,
+  error: 0.0024,
   bones: { Chest: 0.75, Neck: 0.25 },
   color: () => FLANNEL,
 });
@@ -625,7 +654,7 @@ parts.push({
   lo: [-0.59, 1.34, -0.03],
   hi: [0.59, 1.51, 0.15],
   h: 0.0058,
-  error: 0.002,
+  error: 0.0028,
   allow: /LowerArm/,
   color: () => lerp(FLANNEL, hex('#e2a070'), 0.18),
 });
@@ -641,10 +670,10 @@ const legFold = (x: number, y: number, z: number): number => {
 };
 const leg = union(
   0.05,
-  limb([0.093, 0.86, 0.052], [0.098, 0.7, 0.055], 0.089, 0.084),
-  limb([0.098, 0.7, 0.055], [0.094, 0.5, 0.075], 0.084, 0.07),
-  limb([0.094, 0.5, 0.075], [0.093, 0.34, 0.066], 0.07, 0.067),
-  limb([0.093, 0.34, 0.066], [0.093, 0.225, 0.058], 0.067, 0.068),
+  limb([0.093, 0.86, 0.052], [0.098, 0.7, 0.055], 0.087, 0.08),
+  limb([0.098, 0.7, 0.055], [0.094, 0.5, 0.075], 0.08, 0.066),
+  limb([0.094, 0.5, 0.075], [0.093, 0.34, 0.066], 0.066, 0.061),
+  limb([0.093, 0.34, 0.066], [0.093, 0.225, 0.058], 0.061, 0.063),
 );
 const pocket = (x: number, y: number, z: number): number => {
   const d = box([0.177, 0.665, 0.052], [0.017, 0.072, 0.056], 0.012)(x, y, z);
@@ -663,7 +692,7 @@ const trousers: Sdf = (x, y, z) => {
   d = smax(d, 0.004 - ax + 0.0, 0.012);
   d = smin(d, seat, 0.045);
   d = Math.min(d, pocket(ax, y, z));
-  return smax(d, 0.205 - y, 0.012);
+  return smax(d, 0.222 - y, 0.012);
 };
 const KHAKI = hex('#77714c');
 parts.push({
@@ -673,7 +702,7 @@ parts.push({
   lo: [-0.22, 0.17, -0.09],
   hi: [0.22, 1.04, 0.19],
   h: 0.0088,
-  error: 0.0028,
+  error: 0.004,
   allow: /Hips|Abdomen|UpperLeg|LowerLeg/,
   color: ([x, y, z]) => {
     const seam = gauss(Math.abs(x) - 0.177, 0.006) * gauss(z - 0.052, 0.004) * (y < 0.58 ? 0.4 : 0);
@@ -694,7 +723,7 @@ parts.push({
   lo: [-0.18, 0.93, -0.08],
   hi: [0.18, 1.02, 0.2],
   h: 0.0066,
-  error: 0.002,
+  error: 0.003,
   allow: /Hips|Abdomen/,
   color: ([x, , z]) => (Math.abs(x) < 0.027 && z > 0.16 ? hex('#d3b26a') : hex('#5c3821')),
 });
@@ -705,18 +734,18 @@ const upper: Sdf = (x, y, z) => {
   d = smin(d, limb([0.093, 0.085, 0.05], [0.094, 0.082, 0.15], 0.05, 0.046)(x, y, z), 0.04);
   d = smin(d, limb([0.093, 0.09, 0.045], [0.093, 0.2, 0.05], 0.05, 0.054)(x, y, z), 0.035);
   d = smax(d, y - 0.215, 0.01);
-  return smax(d, 0.03 - y, 0.004);
+  return smax(d, 0.022 - y, 0.004);
 };
 const sole: Sdf = (x, y, z) => {
   const [dx, dz] = [x - 0.094, z - 0.1];
-  const waist = 0.052 + 0.011 * smooth(-0.02, 0.07, dz) - 0.005 * gauss(dz + 0.01, 0.03);
+  const waist = 0.0495 + 0.011 * smooth(-0.02, 0.07, dz) - 0.005 * gauss(dz + 0.01, 0.03);
   const plan =
     Math.hypot(dx, Math.max(0, Math.abs(dz) - 0.088)) -
     waist -
     0.0025 * Math.sin(y * 420) * smooth(0.02, 0.026, y);
   const lift = 0.013 * smooth(0.07, 0.14, dz);
   const arch = 0.012 * gauss(dz + 0.012, 0.022);
-  return smax(plan, Math.max(y - 0.046 - lift, lift + arch - y), 0.007);
+  return smax(plan, Math.max(y - 0.033 - lift, lift + arch * 0.6 - y), 0.005);
 };
 const pad: Sdf = (x, y, z) =>
   Math.hypot(Math.hypot(x - 0.093, z - 0.05) - 0.051, (y - 0.202) * 0.8) - 0.0125;
@@ -743,12 +772,16 @@ parts.push({
   lo: [-0.18, -0.01, -0.06],
   hi: [0.18, 0.24, 0.27],
   h: 0.0062,
-  error: 0.002,
+  error: 0.003,
   allow: /Foot|LowerLeg/,
   color: ([x, y, z]) => {
     const ax = Math.abs(x);
     if (sole(ax, y, z) < 0.0015)
-      return lerp(hex('#33261f'), hex('#c9ab7c'), smooth(0.017, 0.022, y));
+      return lerp(
+        hex('#1f1915'),
+        hex('#6b4a2e'),
+        0.8 * smooth(0.025, 0.03, y - 0.013 * smooth(0.07, 0.14, z - 0.1)),
+      );
     if (laces(ax, y, z) < 0.0015) return hex('#e8c65c');
     if (pad(ax, y, z) < 0.003) return hex('#5c3a26');
     return lerp(
@@ -761,11 +794,11 @@ parts.push({
 const sock = mirror(
   (x, y, z) =>
     Math.hypot(
-      Math.max(Math.abs(Math.hypot(x - 0.093, z - 0.052) - 0.05) - 0.004, 0),
-      Math.max(Math.abs(y - 0.216) - 0.009, 0),
+      Math.max(Math.abs(Math.hypot(x - 0.093, z - 0.052) - 0.049) - 0.003, 0),
+      Math.max(Math.abs(y - 0.214) - 0.008, 0),
     ) -
     0.007 -
-    0.0012 * Math.sin(Math.atan2(x - 0.093, z - 0.052) * 26),
+    0.0008 * Math.sin(Math.atan2(x - 0.093, z - 0.052) * 12),
 );
 parts.push({
   name: 'socks',
@@ -773,8 +806,8 @@ parts.push({
   sdf: sock,
   lo: [-0.18, 0.19, -0.03],
   hi: [0.18, 0.26, 0.14],
-  h: 0.0058,
-  error: 0.002,
+  h: 0.005,
+  error: 0.0016,
   allow: /Foot|LowerLeg/,
   color: () => hex('#d9c9a4'),
 });
@@ -806,7 +839,7 @@ const strapBack = mirror(
 const strap: Sdf = (x, y, z) => {
   // Over the shoulder, down the chest and back under the arm: flat bands riding the shirt.
   const ax = Math.abs(x);
-  const over = Math.max(Math.abs(ax - 0.1 - 0.016 * smooth(1.35, 1.1, y)) - 0.02, 1.075 - y);
+  const over = Math.max(Math.abs(ax - 0.126 + 0.006 * smooth(1.35, 1.1, y)) - 0.019, 1.075 - y);
   const under =
     z < 0.13 ? Math.max(Math.abs(y - 1.09 - 0.1 * (0.1 - z) * 0.2) - 0.0125, 0.09 - ax) : 9;
   if (z < -0.045 && y < 1.33 && over < under) return Math.max(over, 0.01);
@@ -838,7 +871,7 @@ parts.push({
   lo: [-0.15, 1.0, -0.24],
   hi: [0.15, 1.35, -0.03],
   h: 0.0074,
-  error: 0.0024,
+  error: 0.0034,
   bones: PACK_BONES,
   color: ([x, y, z]) =>
     lerp(
@@ -854,7 +887,7 @@ parts.push({
   lo: [-0.2, 0.93, -0.23],
   hi: [0.2, 1.49, 0.21],
   h: 0.0062,
-  error: 0.002,
+  error: 0.0036,
   allow: /Abdomen|Torso|Chest/,
   color: () => STRAP,
 });
@@ -865,7 +898,7 @@ parts.push({
   lo: [-0.17, 0.93, -0.2],
   hi: [0.17, 1.08, -0.05],
   h: 0.0066,
-  error: 0.002,
+  error: 0.003,
   bones: { Abdomen: 0.35, Torso: 0.65 },
   color: ([x]) =>
     Math.abs(x) > 0.146
@@ -1051,7 +1084,18 @@ for (const side of [-1, 1]) {
 }
 
 const count = out.position.length / 3;
-const header = { vertices: count, indices: out.index.length, joints: names };
+// The same vertices in far fewer triangles, for shadow maps, where only the outline shows.
+const [coarse] = MeshoptSimplifier.simplify(
+  Uint32Array.from(out.index),
+  Float32Array.from(out.position),
+  3,
+  15000,
+  0.02,
+  [],
+) as [Uint32Array];
+const full = out.index.length;
+for (const i of coarse) out.index.push(i);
+const header = { vertices: count, indices: out.index.length, full, joints: names };
 const head8 = new TextEncoder().encode(
   JSON.stringify(header).padEnd(Math.ceil(JSON.stringify(header).length / 4) * 4, ' '),
 );
@@ -1081,4 +1125,6 @@ for (const v of out.index) {
 }
 const file = new URL('../../src/scenes/look-trial/body.bin', import.meta.url);
 writeFileSync(file, new Uint8Array(buf, 0, o));
-console.log(`${count} vertices, ${out.index.length / 3} triangles, ${(o / 1024).toFixed(0)} KB`);
+console.log(
+  `${count} vertices, ${full / 3} triangles (${coarse.length / 3} in shadows), ${(o / 1024).toFixed(0)} KB`,
+);

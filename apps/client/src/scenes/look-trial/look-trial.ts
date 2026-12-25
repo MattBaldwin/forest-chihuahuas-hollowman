@@ -22,11 +22,13 @@ import {
   CAMP,
   CAMPSITE,
   clearing,
+  DARK_PLACES,
   darkness,
   groundHeight,
   rough,
   smooth,
   TOWER,
+  TRAIL_LINE,
   trailDistance,
   worn,
 } from './layout';
@@ -39,6 +41,7 @@ import {
   fallen,
   fern,
   grass,
+  hollow,
   type LeafColors,
   rosette,
   shrub,
@@ -53,12 +56,12 @@ import { barkDetail, birchDetail, clothDetail, leafAtlas, rockDetail } from './t
 import { SCRIPT, setScript, T } from './uniforms';
 
 /** Late-summer leaf colours: warm where the sun lands, blue-green where it doesn't. */
-const OAK: LeafColors = { dark: '#14453a', mid: '#437f36', light: '#a8b648' };
-const LIME: LeafColors = { dark: '#235036', mid: '#7d9a38', light: '#dcc658' };
-const PINE: LeafColors = { dark: '#0f3a34', mid: '#2f6b45', light: '#8aa650' };
-const FERN: LeafColors = { dark: '#1d5230', mid: '#5f9a35', light: '#b9cf4c' };
-const BUSH: LeafColors = { dark: '#15452f', mid: '#4c8a36', light: '#a5c244' };
-const HOSTA: LeafColors = { dark: '#164a38', mid: '#3f8a4a', light: '#a6cf6a' };
+const OAK: LeafColors = { dark: '#133f3c', mid: '#46703a', light: '#b0a04a' };
+const LIME: LeafColors = { dark: '#2b4f38', mid: '#8b8a3c', light: '#dcb04c' };
+const PINE: LeafColors = { dark: '#0d3534', mid: '#2c5f49', light: '#7f9455' };
+const FERN: LeafColors = { dark: '#1c4a33', mid: '#5b7f3a', light: '#adae52' };
+const BUSH: LeafColors = { dark: '#143f32', mid: '#48713a', light: '#a09f4a' };
+const HOSTA: LeafColors = { dark: '#15443a', mid: '#3c7450', light: '#93b46a' };
 
 interface Placed {
   x: number;
@@ -177,11 +180,19 @@ export class LookTrial {
     put(tower(), TOWER.x, TOWER.z, 0.12);
     // The hollowed campsite: everything neat, every chair turned to face the dark.
     put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12);
-    const toDark = Math.atan2(16.5 - 6, -28 + 15.5);
+    // Four pale chairs in a perfect row, close by the trail, with their backs to it.
+    const gap = DARK_PLACES[1]!;
+    const row = { x: 4.6, z: -14.2 };
+    const toDark = Math.atan2(gap[0] - row.x, gap[1] - row.z);
     for (let i = 0; i < 4; i++) {
-      const x = 4.9 + i * 0.86;
-      const z = -15.9 + i * 0.42;
-      put(chair(i === 1 ? '#c9a63f' : '#3d6f78'), x, z, toDark + (i - 1.5) * 0.02, 1.08);
+      const k = (i - 1.5) * 0.92;
+      put(
+        chair('#cfc3a2'),
+        row.x + Math.cos(toDark) * k,
+        row.z - Math.sin(toDark) * k,
+        toDark,
+        1.12,
+      );
     }
     const seat = trialMaterial({ detail: bark, lay: 'uv', scale: 0.7, tone: 0.9, bump: 1.2 });
     this.materials.push(seat);
@@ -332,9 +343,9 @@ export class LookTrial {
     plant(2, -10.5, -3.2, 1, 5);
     plant(5, 13.4, -3.5, 1, 5);
     let tries = 0;
-    while (all.length < 300 && tries++ < 9000) {
+    while (all.length < 390 && tries++ < 14000) {
       const x = rng.float(-62, 62);
-      const z = rng.float(-112, 34);
+      const z = rng.float(-112, 64);
       const dark = darkness(x, z);
       const far = Math.hypot(x, z + 10) > 45;
       const kind =
@@ -361,7 +372,7 @@ export class LookTrial {
     for (const k of kinds) {
       const models = ([0, 1, 2] as const).map(k.model);
       const levels = (part: 'wood' | 'leaves') =>
-        models.map((m, i) => ({ geometry: m[part], until: [19, 36, 400][i]! }));
+        models.map((m, i) => ({ geometry: m[part], until: [16, 32, 400][i]! }));
       // A tree is its own cell: each changes model by itself.
       const o = { cell: 1, reach: 20 };
       const shade = models[0]!.shade?.() ?? models[1]!.leaves;
@@ -374,6 +385,30 @@ export class LookTrial {
         casters: [{ geometry: shade, material: leaves, depth: this.gaps }],
       });
     }
+    // Every broad trunk near the way has opened, and all of them face it.
+    const holes: Placed[] = [];
+    for (const [i, k] of kinds.slice(0, 3).entries())
+      for (const t of k.at) {
+        if (trailDistance(t.x, t.z) > 13 && Math.hypot(t.x, t.z) > 16) continue;
+        let near = 0;
+        TRAIL_LINE.forEach((p, k) => {
+          const best = TRAIL_LINE[near]!;
+          if (Math.hypot(p.x - t.x, p.z - t.z) < Math.hypot(best.x - t.x, best.z - t.z)) near = k;
+        });
+        // Turned a little back along the way, to whoever is coming from the camp.
+        const to = TRAIL_LINE[Math.max(0, near - 12)]!;
+        const yaw = Math.atan2(to.x - t.x, to.z - t.z);
+        const out = (0.42 + i * 0.05) * 1.02 * t.size;
+        holes.push({
+          x: t.x + Math.sin(yaw) * out,
+          z: t.z + Math.cos(yaw) * out,
+          yaw,
+          size: t.size,
+        });
+      }
+    this.scatter(wood, [{ geometry: hollow('hollow', ['#8a6a52', '#4b3a34']), until: 90 }], holes, {
+      sink: -1.75,
+    });
     this.trunks = all;
   }
 
@@ -446,9 +481,9 @@ export class LookTrial {
     const tufts = [0, 1, 2].map((i) =>
       (
         [
-          [15, 1, 3, 8],
-          [9, 1.6, 2, 16],
-          [5, 2.6, 1, 34],
+          [15, 1, 3, 7],
+          [9, 1.6, 2, 14],
+          [5, 2.6, 1, 30],
         ] as const
       ).map(([blades, wide, segments, until]) => ({
         geometry: grass(`turf${i}`, {
@@ -457,8 +492,8 @@ export class LookTrial {
           width: 0.026 * wide,
           radius: 0.17,
           segments,
-          root: '#2c5226',
-          tip: i === 1 ? '#c3cb57' : '#93b843',
+          root: '#294a30',
+          tip: i === 1 ? '#c9b65a' : '#9aa348',
         }),
         until,
       })),
@@ -476,8 +511,8 @@ export class LookTrial {
         width,
         radius: 0.26,
         segments,
-        root: '#2c5226',
-        tip: '#9dbb48',
+        root: '#294a30',
+        tip: '#a0a44c',
       });
     this.scatter(
       leaves,
@@ -555,6 +590,7 @@ export class LookTrial {
         (1 - open) *
         smooth(1.6, 2.1, d) *
         smooth(0.3, 0.55, rough(x - 90, z + 33, 3.6)) *
+        (1 - clearing(x, z, { ...CAMPSITE, r: 7 }, 2)) *
         0.5
       );
     });
@@ -602,10 +638,10 @@ export class LookTrial {
         size: rng.float(0.2, 0.28),
       });
     }
-    const cobble = stone('hearth', 9, 0.92, '#a29b98', 0.72, 5);
+    const cobble = stone('hearth', 6, 0.86, '#a29b98', 0.82, 7);
     this.scatter(hearth, [{ geometry: cobble, until: 60 }], ring, {
       sink: 0.1,
-      casters: [{ geometry: stone('hearth', 9, 0.92, '#a29b98', 0.72, 2), material: hearth }],
+      casters: [{ geometry: stone('hearth', 6, 0.86, '#a29b98', 0.82, 2), material: hearth }],
     });
     // Pebbles kicked to the trail's edges, and the first leaves down, thickest beside the way.
     const grit = grow(
@@ -675,15 +711,15 @@ export class LookTrial {
     look.moon.cloudShade = 0;
     look.day.shafts = 0;
     // By day the camp fire is a flame, not a lamp.
-    look.fire.intensity = 17 - 13 * d;
-    look.fire.kelvin = 2350;
+    look.fire.intensity = 14 - 10 * d;
+    look.fire.kelvin = 2550;
     // The trial's trail is pale: the game's beam burns it white, and by day a torch barely shows.
     const f = look.flashlight;
     f.intensity = BEAM.intensity * (0.3 - 0.25 * d);
     f.upright.intensity = BEAM.upright * (0.3 - 0.25 * d);
     const g = look.post.grade;
-    g.saturation = 1 + 0.07 * d;
-    g.contrast = 1.05;
+    g.saturation = 1 - 0.04 * d;
+    g.contrast = 1.05 + 0.03 * d;
     g.shadowTint = { r: -0.004 * d, g: 0.004, b: 0.012 };
     g.highlightTint = { r: 1.02, g: 1, b: 0.97 };
   };
@@ -697,14 +733,16 @@ export class LookTrial {
     const { day, night } = SCRIPT;
     const n = (a: number, b: number) => b + (a - b) * daylight;
     mix(day.sun, night.sun, key.color);
+    key.position.copy(key.target.position).addScaledVector(T.ltSunDir.value, 60);
     key.intensity = n(day.sunPower, night.sunPower);
-    key.shadow.intensity = 1;
+    // By the fire, hard moon shadows would show as rust-red stains.
+    key.shadow.intensity = n(1, 0.62);
     mix(day.sky, night.sky, sky.color);
     mix(day.bounce, night.bounce, sky.groundColor);
     sky.intensity = n(day.skyPower, night.skyPower);
     // One window at the top of the tower is lit, at night only.
     this.glass.color.setRGB(3.4, 1.75, 0.55).multiplyScalar(1 - daylight);
-    if (daylight > 0.99) this.glass.color.set('#6fa0ab');
+    if (daylight > 0.99) this.glass.color.set('#33464a'); // nobody home
   }
 
   dispose(): void {

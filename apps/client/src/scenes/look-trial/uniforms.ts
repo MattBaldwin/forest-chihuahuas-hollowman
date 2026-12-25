@@ -28,22 +28,22 @@ interface Script {
 
 export const SCRIPT: Readonly<Record<'day' | 'night', Script>> = {
   day: {
-    sun: '#ffdf9c',
-    sunPower: 5.4,
-    sky: '#a9d3e6',
-    bounce: '#8d8a4a',
-    skyPower: 2.1,
-    hazeNear: '#5f9c93',
-    hazeFar: '#9cc9d6',
-    hazeDistance: 165,
-    hazeMax: 0.8,
-    glow: '#ffe6a6',
+    sun: '#ffd08a',
+    sunPower: 5.6,
+    sky: '#9cc4d2',
+    bounce: '#7d7748',
+    skyPower: 1.75,
+    hazeNear: '#4d8287',
+    hazeFar: '#b9c6b0',
+    hazeDistance: 125,
+    hazeMax: 0.82,
+    glow: '#ffdc9a',
     glowPower: 0.55,
-    dark: '#06201f',
-    zenith: '#1f7fc4',
-    horizon: '#c9e6dc',
-    cloudLit: '#fff6df',
-    cloudShade: '#8fbbd8',
+    dark: '#041a1e',
+    zenith: '#3b84a6',
+    horizon: '#e6dfbf',
+    cloudLit: '#fff0d2',
+    cloudShade: '#a3b9bd',
     mist: '#dfe7c8',
     mistPower: 0.1,
   },
@@ -89,6 +89,9 @@ export const T = {
   ltCloudShade: { value: new Color() },
 };
 
+/** Where the light comes from: a low, late sun by day, the game's own moon at night. */
+const SUN_DIRECTION = new Vector3(-0.5, 0.43, -0.72).normalize();
+
 const a = new Color();
 const b = new Color();
 const mix = (out: Color, day: string, night: string, d: number) =>
@@ -100,6 +103,7 @@ export function setScript(d: number): void {
   const n = (k: 'hazeDistance' | 'hazeMax' | 'glowPower' | 'mistPower') =>
     night[k] + (day[k] - night[k]) * d;
   T.ltDay.value = d;
+  T.ltSunDir.value.copy(MOON_DIRECTION).lerp(SUN_DIRECTION, d).normalize();
   mix(T.ltHazeNear.value, day.hazeNear, night.hazeNear, d);
   mix(T.ltHazeFar.value, day.hazeFar, night.hazeFar, d);
   mix(T.ltGlow.value, day.glow, night.glow, d);

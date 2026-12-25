@@ -39,6 +39,16 @@ float ltBand( float v, float at, float w ) {
   float ltWeave = step( 0.5, vKind );`,
 };
 
+/** Casts its shadow from the coarse copy. A class, because each character is a clone. */
+export class BodyMesh extends SkinnedMesh {
+  override onBeforeShadow(): void {
+    this.geometry.setDrawRange(this.geometry.userData.full as number, Infinity);
+  }
+  override onAfterShadow(): void {
+    this.geometry.setDrawRange(0, this.geometry.userData.full as number);
+  }
+}
+
 /**
  * Puts the sculpted player on the game's own skeleton (#315): the same bones, clips, ground
  * contact and hand holds, so nothing about how the character moves changes. The old body stays in
@@ -68,7 +78,7 @@ export class TrialPlayer {
         tone: 0.35,
         bump: 0.35,
         rim: 1,
-        roughness: 0.78,
+        roughness: 0.92,
       },
       CLOTH,
     );
@@ -86,7 +96,7 @@ export class TrialPlayer {
       return bone as Bone;
     });
     const inverses = bones.map((b) => new Matrix4().multiplyMatrices(root, b.matrixWorld).invert());
-    const mesh = new SkinnedMesh(this.body.geometry, material);
+    const mesh = new BodyMesh(this.body.geometry, material);
     mesh.name = 'TrialPlayer';
     mesh.frustumCulled = false;
     source.add(mesh);
