@@ -104,4 +104,24 @@ describe('enemy navigation (#44)', () => {
     const end = path.points.at(-1)!;
     expect(end.x).toBeGreaterThan(10); // moved towards the goal
   });
+
+  it('finds a way across chunk edges, through a gap in a wall that lies on one', () => {
+    // Chunks are 32 m (64 cells of 0.5 m): the trip crosses x = -32, 0 and 32, and the wall of
+    // trunks stands on the x = 0 edge, with its gap at z = 12.
+    const g = grid(wallWithGap());
+    const path = findPath(g, { x: -40, z: 0 }, { x: 40, z: 0 }, 0, 20_000)!;
+    expect(path.complete).toBe(true);
+    expect(path.points.at(-1)).toEqual({ x: 40, z: 0 });
+    // Every leg is walkable, and the way crosses the wall through its gap.
+    let from = { x: -40, z: 0 };
+    let crossedAt: number | null = null;
+    for (const p of path.points) {
+      expect(g.lineClear(from.x, from.z, p.x, p.z, 0)).toBe(true);
+      if (from.x < 0 && p.x >= 0) crossedAt = from.z + ((p.z - from.z) * -from.x) / (p.x - from.x);
+      from = p;
+    }
+    expect(crossedAt).not.toBeNull();
+    expect(Math.abs(crossedAt! - 12)).toBeLessThan(1.5);
+    expect(g.builtChunks).toBeGreaterThanOrEqual(3);
+  });
 });

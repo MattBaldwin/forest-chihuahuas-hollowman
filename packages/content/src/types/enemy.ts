@@ -91,6 +91,14 @@ export const EnemyAi = z.object({
   heavyAttackShare: z.number().min(0).max(1).default(0.25),
   /** Pause between attacks, ms, after one ends. */
   attackCooldownMs: z.number().int().min(0).max(10_000).default(600),
+  /** How fast its body turns when not attacking, degrees per second. */
+  turnRateDegrees: z.number().positive().max(1440).default(300),
+  /**
+   * How fast it can still turn toward its target during an attack's wind-up, degrees per second.
+   * Once the strike begins it turns no more until the attack ends: it commits, and the client
+   * animates a body that tracks, then swings, never one that snaps to face (#310).
+   */
+  attackTurnRateDegrees: z.number().min(0).max(1440).default(120),
   /** Freezes while any player looks at it (the stalker rule). */
   movesOnlyWhenUnseen: z.boolean().default(false),
   /** Deepest water it wades into, metres (0: keeps out of water). */

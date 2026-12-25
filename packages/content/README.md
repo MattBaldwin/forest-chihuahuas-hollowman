@@ -188,11 +188,15 @@ grouped `dialogue` and a `model`.
   - `ai`: `temperament` (`HUNTER` chases what it is sure of, `WARY` only goes to look),
     `patrolRadius` and `leashRadius` round its home, `fleeBelowHealth`, an optional
     `attackRange` (its weapon's reach if absent), `heavyAttackShare`, `attackCooldownMs`,
-    `movesOnlyWhenUnseen` (a stalker) and `maxWadeDepth`;
+    `movesOnlyWhenUnseen` (a stalker), `maxWadeDepth`, and how fast it turns: `turnRateDegrees`
+    a second (300 by default) and `attackTurnRateDegrees` during an attack's wind-up (120; it
+    does not turn from the strike until the attack ends);
   - `light`: `NONE`, `AVOID` (never steps into source light over `threshold`, and flees it),
     `STUNNED_BY` (held for `stunMs`, then immune for `cooldownMs`) or `VULNERABLE_ONLY_IN` (takes
-    no damage outside light).
+    no damage outside light). Light behind a trunk or rock does not count, and the flashlight
+    lights only its drawn 32° beam.
 
+  `enemy.practice-hollowed` is the plain test enemy: in no table, so it never spawns on its own.
   `loot` names a `loot-table` (its ID is checked for form and type until #37 adds the type);
   `xpTier` is the hook for kill XP. Rules: `runSpeed` ≥ `walkSpeed` and `leashRadius` >
   `patrolRadius`.

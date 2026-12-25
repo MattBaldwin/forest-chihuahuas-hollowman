@@ -171,6 +171,66 @@ describe('enemy AI in the sim (#44)', () => {
     expect(sim.getAi(eid)!.target).toBe(player);
   });
 
+  it('runs the plain test enemy from the game content, with no test-only settings', () => {
+    const { sim, player, run, me } = arena();
+    const p = me();
+    const eid = sim.spawnEnemy('enemy.practice-hollowed', { x: p.x, z: p.z - 10 }, Math.PI);
+    sim.events.drain();
+    let hits = 0;
+    let started: Extract<SimEvent, { type: 'ATTACK_STARTED' }> | undefined;
+    for (let i = 0; i < 300 && hits === 0; i++) {
+      run(1);
+      const events = sim.events.drain();
+      started ??= events.find(
+        (e): e is Extract<SimEvent, { type: 'ATTACK_STARTED' }> =>
+          e.type === 'ATTACK_STARTED' && e.entityId === eid,
+      );
+      hits += damaged(events).filter((e) => e.entityId === player && e.sourceId === eid).length;
+    }
+    expect(hits).toBeGreaterThan(0);
+    expect(started?.turnRate).toBeCloseTo((120 * Math.PI) / 180);
+  });
+
+  it('announces each attack with its move, facing and turn limit, and commits to the strike (#310)', () => {
+    const { sim, player, step, me } = arena();
+    const p = me();
+    const eid = sim.spawnEnemy('enemy.test-hunter', { x: p.x, z: p.z - 1.2 }, Math.PI);
+    sim.events.drain();
+    type Started = Extract<SimEvent, { type: 'ATTACK_STARTED' }>;
+    let started: Started | undefined;
+    for (let i = 0; i < 200 && !started; i++) {
+      step();
+      started = sim.events
+        .drain()
+        .find((e): e is Started => e.type === 'ATTACK_STARTED' && e.entityId === eid);
+    }
+    expect(started).toBeDefined();
+    expect(started!.move).toMatch(/^moveset\.[a-z0-9-]+:(LIGHT|HEAVY)$/);
+    expect(Number.isFinite(started!.yaw)).toBe(true);
+    expect(started!.turnRate).toBeCloseTo((120 * Math.PI) / 180);
+    // From the strike to the attack's end it turns no more, however the player moves round it.
+    const windup = Math.round(started!.windupMs / 50);
+    const rest = Math.round((started!.activeMs + started!.recoveryMs) / 50);
+    const yaw = () => sim.snapshot().entities[eid]!.transform!.yaw;
+    for (let i = 1; i < windup; i++) step(0, { moveX: 1 });
+    const committed = yaw();
+    for (let i = 0; i < rest - 1; i++) {
+      step(0, { moveX: 1 });
+      expect(yaw()).toBe(committed);
+    }
+    // A player's attack carries its move and facing, and no turn limit.
+    sim.events.drain();
+    let mine: Started | undefined;
+    for (let i = 0; i < 40 && !mine; i++) {
+      step(i === 0 ? INPUT_BUTTON.ATTACK_LIGHT : 0);
+      mine = sim.events
+        .drain()
+        .find((e): e is Started => e.type === 'ATTACK_STARTED' && e.entityId === player);
+    }
+    expect(mine?.move).toMatch(/:LIGHT$/);
+    expect(mine).not.toHaveProperty('turnRate');
+  });
+
   it('does not see a quiet player behind it, but hears one sprint and goes to look', () => {
     const { sim, player, run, me } = arena();
     const p = me();
@@ -216,6 +276,31 @@ describe('enemy AI in the sim (#44)', () => {
     expect(dist(pos(eid), me())).toBeLessThan(2.5);
   });
 
+  it('backs off from a goal it cannot reach: few searches, and it waits at the closest point', () => {
+    // A closed ring of trunks round a noise it wants to look at.
+    const centre = { x: 0, z: -14 };
+    const ring: StaticPrimitive[] = [];
+    for (let a = 0; a < 40; a++) {
+      const t = (a / 40) * 2 * Math.PI;
+      ring.push(trunk(centre.x + 3 * Math.cos(t), centre.z + 3 * Math.sin(t)));
+    }
+    const { sim, run, pos } = arena({ primitives: ring });
+    const eid = sim.spawnEnemy('enemy.test-wary', { x: centre.x + 12, z: centre.z });
+    run(2);
+    let searches = 0;
+    for (let i = 0; i < 400; i++) {
+      // The noise keeps coming from inside the ring, so it never stops wanting to go there.
+      if (i % 40 === 0) sim.emitNoise({ x: centre.x, y: 1, z: centre.z }, 40);
+      run(1);
+      searches += sim.aiCost().pathSearches;
+    }
+    // 20 s: a search a second would be about 20; backing off (0.5, 1, 2, 4, 8 s) keeps it to a few.
+    expect(searches).toBeGreaterThan(0);
+    expect(searches).toBeLessThanOrEqual(7);
+    // It went as close as it could and waits there, at the ring.
+    expect(dist(pos(eid), centre)).toBeLessThan(5);
+  });
+
   it('gives up past its leash and walks home', () => {
     const { sim, player, run, me, pos } = arena();
     const p = me();
@@ -229,8 +314,9 @@ describe('enemy AI in the sim (#44)', () => {
       gaveUp = ai.state === 'PATROL' && ai.target === null && dist(pos(eid), home) > 8;
     }
     expect(gaveUp).toBe(true);
-    // Stand still far away: it walks home and settles there.
-    run(300);
+    // Stand still far away, beyond its leash and in plain view: it walks home, settles there and
+    // pays the player no more attention (it would only be led off its leash again).
+    run(400);
     expect(dist(pos(eid), home)).toBeLessThan(2);
     expect(sim.getAi(eid)!.awareness[player]).toBeUndefined();
   });
@@ -279,6 +365,27 @@ describe('enemy AI in the sim (#44)', () => {
     expect(sim.getAi(eid)!.state).toBe('STUNNED');
   });
 
+  it('answers the flashlight only where its drawn beam reaches, and never through a trunk', () => {
+    // Three moths 8 m ahead, facing the player: one behind a trunk, one in the open inside the
+    // beam, one 18° off its axis (outside the 32° beam the client draws, inside a 40° one).
+    const probe = arena({ night: true });
+    const p = probe.me();
+    const { sim, run } = arena({ night: true, primitives: [trunk(p.x, p.z - 4)] });
+    const hidden = sim.spawnEnemy('enemy.test-moth', { x: p.x, z: p.z - 8 }, Math.PI);
+    const open = sim.spawnEnemy('enemy.test-moth', { x: p.x + 1.5, z: p.z - 8 }, Math.PI);
+    const wide = sim.spawnEnemy(
+      'enemy.test-moth',
+      { x: p.x - 8 * Math.tan((18 * Math.PI) / 180), z: p.z - 8 },
+      Math.PI,
+    );
+    run(1);
+    expect(sim.handleIntent('p', { type: 'TOGGLE_FLASHLIGHT', on: true })).toEqual({ ok: true });
+    run(2);
+    expect(sim.getAi(open)!.state).toBe('STUNNED');
+    expect(sim.getAi(hidden)!.state).not.toBe('STUNNED');
+    expect(sim.getAi(wide)!.state).not.toBe('STUNNED');
+  });
+
   it('never steps into light it avoids: it waits at the edge of the firelight', () => {
     const { sim, run, me } = arena({ night: true });
     const p = me();
@@ -305,17 +412,21 @@ describe('enemy AI in the sim (#44)', () => {
     const { sim, run, me } = arena({ night: true });
     const p = me();
     const eid = sim.spawnEnemy('enemy.test-wraith', { x: p.x, z: p.z - 1.3 }, Math.PI);
+    let blows: ReturnType<typeof damaged> = [];
     const punch = () => {
       const before = sim.getCombatant(eid)!.health;
       for (let i = 0; i < 20 && sim.getCombatant(eid)!.health === before; i++) {
         sim.events.drain();
         run(1, INPUT_BUTTON.ATTACK_LIGHT);
         run(6);
-        if (damaged(sim.events.drain()).some((e) => e.entityId === eid)) break;
+        blows = damaged(sim.events.drain()).filter((e) => e.entityId === eid);
+        if (blows.length > 0) break;
       }
       return before - sim.getCombatant(eid)!.health;
     };
     expect(punch()).toBe(0);
+    // The blow landed and says why it did nothing, so the client can show it.
+    expect(blows[0]).toMatchObject({ amount: 0, immune: 'UNLIT' });
     const fire = sim.spawnCombatant({
       faction: 'PROPS',
       position: { x: p.x + 1, y: 0, z: p.z - 1 },
@@ -324,6 +435,7 @@ describe('enemy AI in the sim (#44)', () => {
     sim.attachLight(fire, 'light.campfire');
     run(2);
     expect(punch()).toBeGreaterThan(0);
+    expect(blows[0]).not.toHaveProperty('immune');
   });
 
   it('moves only while no player looks at it', () => {

@@ -1,9 +1,10 @@
 import type { EnemyDef } from '@fch/content';
-import { DAMAGE_TYPES, type DamageType, type Phase } from '@fch/protocol';
+import { DAMAGE_TYPES, type DamageImmunity, type DamageType, type Phase } from '@fch/protocol';
 import type { Rng } from '@fch/shared';
 import { query } from 'bitecs';
 import type { Components } from '../components';
 import type { EventBus } from '../events';
+import type { LightLineCheck } from '../light/lights';
 import type { PhysicsWorld } from '../physics/physics-world';
 import type { StaticPrimitive } from '../physics/static-world';
 import type { SimWorld } from '../systems/types';
@@ -19,8 +20,12 @@ import { hostile, isTargetable } from './targets';
 
 /** Light queries the AI needs (#32). */
 export interface AiLight {
-  levelAt(p: { x: number; y: number; z: number }, exclude?: number): number;
-  sourceLevelAt(p: { x: number; y: number; z: number }, exclude?: number): number;
+  levelAt(p: { x: number; y: number; z: number }, exclude?: number, clear?: LightLineCheck): number;
+  sourceLevelAt(
+    p: { x: number; y: number; z: number },
+    exclude?: number,
+    clear?: LightLineCheck,
+  ): number;
 }
 
 export interface AiDeps {
@@ -70,6 +75,10 @@ export interface AiRuntime {
   forget(eid: number): void;
   /** Whether `eid` is an AI enemy. */
   has(eid: number): boolean;
+  /** Why blows on an AI enemy do nothing now, if they do (`UNLIT`: hurt only in light). */
+  immunity(eid: number): DamageImmunity | undefined;
+  /** How fast an AI enemy may turn during an attack's wind-up, radians per second (#310). */
+  attackTurnRate(eid: number): number | undefined;
   /** Every AI enemy, in id order. */
   enemies(): number[];
   /** A noise enemies can hear (#44): lures (#41) and anything else that makes one. */
@@ -90,8 +99,31 @@ export interface AiRuntime {
 
 const ATTACKS = new Set(['LIGHT_ATTACK', 'HEAVY_ATTACK']);
 
+const DEG = Math.PI / 180;
+/** A goal that moved this far since a failed search is a new goal: no backoff, metres. */
+const RETRY_MOVED = 2;
+
+/**
+ * How fast an enemy's body may turn now, radians per second (#310): its own rate; slower while
+ * an attack winds up (it tracks the target); not at all from the strike to the attack's end, or
+ * while staggered or down (it commits, so the client never sees it snap round mid-swing).
+ */
+export function turnRate(
+  b: { def: { ai: { turnRateDegrees: number; attackTurnRateDegrees: number } } },
+  combat: { action: string; elapsed: number; attack?: { windup: number } | null } | undefined,
+): number {
+  if (!combat || combat.action === 'NONE' || combat.action === 'BLOCK') {
+    return b.def.ai.turnRateDegrees * DEG;
+  }
+  if (ATTACKS.has(combat.action) && combat.attack && combat.elapsed < combat.attack.windup) {
+    return b.def.ai.attackTurnRateDegrees * DEG;
+  }
+  if (combat.action === 'DODGE') return b.def.ai.turnRateDegrees * DEG;
+  return 0;
+}
+
 export function createAiRuntime(deps: AiDeps): AiRuntime {
-  const { world, c, physics, light, config, rng } = deps;
+  const { world, c, physics, config, rng } = deps;
   const { Transform, Velocity, Hitbox, Combat, Health, CombatControl, DamageResistance } = c;
   const brains = new Map<number, Brain>();
   const noises = new NoiseField(config.noiseTicks);
@@ -135,6 +167,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     const d = Math.hypot(dx, dy, dz);
     if (d < 1e-6) return true;
     return physics.castStaticRay(ax, ay, az, dx / d, dy / d, dz / d, d) === null;
+  };
+
+  // Every light an enemy answers or sees by is blocked by what stands in its way (#44): a trunk
+  // between a flashlight and a wraith leaves the wraith in the dark.
+  const light: AiLight = {
+    levelAt: (p, exclude) => deps.light.levelAt(p, exclude, clear),
+    sourceLevelAt: (p, exclude) => deps.light.sourceLevelAt(p, exclude, clear),
   };
 
   const view: AiView = {
@@ -365,6 +404,19 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       counters.pathNodes += found?.expanded ?? 0;
       b.pathGoal = { ...b.goal };
       b.pathAt = tick;
+      if (found?.complete) {
+        b.pathFails = 0;
+        b.failedGoal = null;
+      } else {
+        // Back off: 0.5 s, 1 s, 2 s, ... up to the cap, while the goal stays where it was.
+        b.pathFails++;
+        b.failedGoal = { ...b.goal };
+        const wait = Math.min(
+          config.pathRetryMaxSeconds,
+          config.pathRetrySeconds * 2 ** (b.pathFails - 1),
+        );
+        b.pathRetryAt = tick + ticksIn(wait);
+      }
       if (!found || (!found.complete && found.points.length === 0)) {
         b.path = [];
         b.blocked = true;
@@ -383,6 +435,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
   function requestPath(b: Brain): void {
     if (b.pathQueued) return;
+    // Backing off from a goal it could not reach, unless the goal has since moved.
+    if (
+      tickNow < b.pathRetryAt &&
+      b.failedGoal &&
+      b.goal &&
+      Math.hypot(b.goal.x - b.failedGoal.x, b.goal.z - b.failedGoal.z) <= RETRY_MOVED
+    ) {
+      return;
+    }
     b.pathQueued = true;
     pathQueue.push(b.eid);
   }
@@ -556,11 +617,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
       // Turn: to what it faces, else the way it walks.
       const want = b.face ? aimYaw(b, p) : heading;
-      if (want !== null && combat?.action !== 'DEFEATED') {
+      const rate = turnRate(b, combat);
+      if (want !== null && rate > 0) {
         const yaw = Transform.yaw[eid] as number;
         let delta = want - yaw;
         delta = Math.atan2(Math.sin(delta), Math.cos(delta));
-        const step = config.turnRate * deps.dt;
+        const step = rate * deps.dt;
         Transform.yaw[eid] = yaw + Math.max(-step, Math.min(step, delta));
       }
       // Movement in its own frame (the combat core aims a dodge with it).
@@ -600,10 +662,14 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         pathGoal: null,
         pathAt: -1,
         pathQueued: false,
+        pathFails: 0,
+        failedGoal: null,
+        pathRetryAt: -1,
         blocked: false,
         stuckAt: { x: p.x, z: p.z },
         stuckSince: tickNow,
         face: null,
+        returning: false,
         buttons: 0,
         attackReadyAt: tickNow,
         attacking: false,
@@ -619,6 +685,15 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       brains.delete(eid);
     },
     has: (eid) => brains.has(eid),
+    immunity(eid) {
+      const b = brains.get(eid);
+      if (!b || b.def.light.kind !== 'VULNERABLE_ONLY_IN') return undefined;
+      return b.lit >= b.def.light.threshold ? undefined : 'UNLIT';
+    },
+    attackTurnRate(eid) {
+      const b = brains.get(eid);
+      return b ? (b.def.ai.attackTurnRateDegrees * Math.PI) / 180 : undefined;
+    },
     enemies: () => [...brains.keys()].sort((a, b) => a - b),
     emitNoise(x, y, z, radius, source) {
       noises.emit({ x, y, z, radius, source, tick: tickNow });

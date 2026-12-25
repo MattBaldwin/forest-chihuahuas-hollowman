@@ -19,6 +19,7 @@ export const chase: AiState = {
       b.awareness.clear();
       b.target = null;
       b.lastKnown = null;
+      b.returning = true;
       goTo(b, b.home, 'WALK');
       return 'PATROL';
     }

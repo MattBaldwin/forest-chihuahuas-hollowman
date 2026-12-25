@@ -13,6 +13,13 @@ export interface AiConfig {
   maxPathSearchesPerTick: number;
   /** Grid cells one path search may expand before it settles for the closest it got. */
   maxPathNodes: number;
+  /**
+   * After a search that could not reach its goal, wait this long before searching for the same
+   * goal again, doubling with each further failure up to `pathRetryMaxSeconds` (a target it
+   * cannot reach must not cost a search every second, forever).
+   */
+  pathRetrySeconds: number;
+  pathRetryMaxSeconds: number;
   /** Navigation grid cell, metres. */
   navCell: number;
   /** Cells per side of a lazily built grid chunk. */
@@ -28,8 +35,6 @@ export interface AiConfig {
   stuckSeconds: number;
   /** Paths are refreshed at most this often while the goal moves, seconds. */
   repathSeconds: number;
-  /** How far the body turns per second, radians. */
-  turnRate: number;
   /**
    * Enemies pass through each other in the character controller (a crowd of touching capsules
    * costs it several times as much); they keep this gap between bodies by steering instead, metres.
@@ -81,6 +86,8 @@ export const DEFAULT_AI: AiConfig = {
   alertAwareness: 0.8,
   maxPathSearchesPerTick: 2,
   maxPathNodes: 2000,
+  pathRetrySeconds: 0.5,
+  pathRetryMaxSeconds: 8,
   navCell: 0.5,
   navChunkCells: 64,
   navClearance: 0.3,
@@ -89,7 +96,6 @@ export const DEFAULT_AI: AiConfig = {
   stuckDistance: 0.25,
   stuckSeconds: 1,
   repathSeconds: 1,
-  turnRate: 8,
   separationGap: 0.3,
   separationSpeed: 2,
   noise: { sprint: 12, attack: 10, hit: 16 },

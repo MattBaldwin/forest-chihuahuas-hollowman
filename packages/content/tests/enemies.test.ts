@@ -81,8 +81,13 @@ describe('enemies (#44)', () => {
     expect(issuesFor([enemy({ loot: 'Not An Id' })]).join()).toMatch(/loot-table/);
   });
 
-  it('loads with the game content (no enemies yet: #46–#50 add them)', () => {
+  it('loads with the game content: one plain test enemy, in no table (#46–#50 add the rest)', () => {
     const content = loadGameContent();
-    expect(content.all(EnemyType)).toEqual([]);
+    const enemies = content.all(EnemyType);
+    expect(enemies.map((e) => e.id)).toEqual(['enemy.practice-hollowed']);
+    const [practice] = enemies;
+    expect(practice!.light.kind).toBe('NONE');
+    // It commits to a swing: it turns slower while winding up than when walking.
+    expect(practice!.ai.attackTurnRateDegrees).toBeLessThan(practice!.ai.turnRateDegrees);
   });
 });

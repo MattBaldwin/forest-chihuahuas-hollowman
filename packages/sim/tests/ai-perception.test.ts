@@ -21,6 +21,10 @@ function def(over: Record<string, unknown> = {}): EnemyDef {
 
 function brain(d: EnemyDef): Brain {
   return {
+    returning: false,
+    pathFails: 0,
+    failedGoal: null,
+    pathRetryAt: -1,
     eid: 1,
     def: d,
     home: { x: 0, z: 0 },

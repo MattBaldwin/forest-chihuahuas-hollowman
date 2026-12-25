@@ -184,6 +184,19 @@ export function lightFrom(
   return level;
 }
 
+/**
+ * Whether nothing solid stands between two points (#44): a light query given one leaves out every
+ * source whose light the static world (trunks, rocks, ground) blocks from the point.
+ */
+export type LightLineCheck = (
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+) => boolean;
+
 export interface LightDeps {
   readonly world: World;
   readonly c: Components;
@@ -208,14 +221,23 @@ export interface LightActions {
   toggle(eid: number, on?: boolean): IntentOutcome;
   /**
    * The light level at a point, 0–1: the sky's light for the phase plus every lit source near it
-   * (`lightFrom`), capped at 1. `exclude` leaves one entity's light out.
+   * (`lightFrom`), capped at 1. `exclude` leaves one entity's light out. With `clear`, a source
+   * counts only if nothing solid stands between it and the point (#44: shadows).
    */
-  levelAt(position: { x: number; y: number; z: number }, exclude?: number): number;
+  levelAt(
+    position: { x: number; y: number; z: number },
+    exclude?: number,
+    clear?: LightLineCheck,
+  ): number;
   /**
    * The light at a point from lit sources only (fires, lanterns, flashlights), without the sky's,
    * capped at 1 (#44: creatures that answer light answer these, never daylight).
    */
-  sourceLevelAt(position: { x: number; y: number; z: number }, exclude?: number): number;
+  sourceLevelAt(
+    position: { x: number; y: number; z: number },
+    exclude?: number,
+    clear?: LightLineCheck,
+  ): number;
   /**
    * Whether an entity stands in light: the level at its chest reaches `litThreshold`. Its own
    * beam does not count (it lights what it points at), but its own torch or lantern does.
@@ -248,18 +270,35 @@ export function createLightActions(deps: LightDeps): LightActions {
     };
   };
 
-  const sum = (p: { x: number; y: number; z: number }, from: number, exclude?: number): number => {
+  type Point = { x: number; y: number; z: number };
+  const sum = (p: Point, from: number, exclude?: number, clear?: LightLineCheck): number => {
     let level = from;
     for (const eid of query(world, [L])) {
       if (eid === exclude || level >= 1) continue;
-      level += lightFrom(c, eid, p.x, p.y, p.z, config.coneSoftness);
+      const add = lightFrom(c, eid, p.x, p.y, p.z, config.coneSoftness);
+      // Only a source that lights the point costs a ray, and only when the caller asks.
+      if (
+        add > 0 &&
+        clear &&
+        !clear(
+          c.Transform.x[eid] as number,
+          (c.Transform.y[eid] as number) + (L.height[eid] as number),
+          c.Transform.z[eid] as number,
+          p.x,
+          p.y,
+          p.z,
+        )
+      ) {
+        continue;
+      }
+      level += add;
     }
     return Math.min(1, level);
   };
-  const levelAt = (p: { x: number; y: number; z: number }, exclude?: number): number =>
-    sum(p, config.ambient[deps.phase()] ?? 0, exclude);
-  const sourceLevelAt = (p: { x: number; y: number; z: number }, exclude?: number): number =>
-    sum(p, 0, exclude);
+  const levelAt = (p: Point, exclude?: number, clear?: LightLineCheck): number =>
+    sum(p, config.ambient[deps.phase()] ?? 0, exclude, clear);
+  const sourceLevelAt = (p: Point, exclude?: number, clear?: LightLineCheck): number =>
+    sum(p, 0, exclude, clear);
 
   const toggle = (eid: number, on?: boolean): IntentOutcome => {
     const result = switchLight(c, eid, on, deps.tick());

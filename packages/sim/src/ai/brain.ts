@@ -52,6 +52,10 @@ export interface Brain {
   pathAt: number;
   /** Waiting for a path search. */
   pathQueued: boolean;
+  /** Searches in a row that could not reach the goal, the goal they failed for, and the backoff. */
+  pathFails: number;
+  failedGoal: PathPoint | null;
+  pathRetryAt: number;
   /** The goal cannot be reached (light it avoids, or no way): states choose something else. */
   blocked: boolean;
   /** Stuck check: where it was, and when. */
@@ -60,6 +64,11 @@ export interface Brain {
 
   /** Where to face when it is not walking (a target, a noise); null: face the way it walks. */
   face: PathPoint | null;
+  /**
+   * Gave up a chase at its leash and is walking home: it notices nothing until it is back near
+   * home, so the player it left cannot lead it off its leash again on the way.
+   */
+  returning: boolean;
   /** Buttons to hold this tick (attacks: one tick). */
   buttons: number;
   /** Earliest tick for its next attack. */
@@ -132,10 +141,18 @@ export function arrived(b: Brain, v: AiView): boolean {
 }
 
 /** The fighter it is most aware of, with that awareness, ignoring ones it may not chase. */
+/**
+ * Whether a point is inside its leash (from home). What lies beyond, it would only chase to the
+ * leash and give up, again and again, so it pays it no attention.
+ */
+export function withinLeash(b: Brain, at: { x: number; z: number } | null | undefined): boolean {
+  return !!at && Math.hypot(at.x - b.home.x, at.z - b.home.z) <= b.def.ai.leashRadius;
+}
+
 export function mostAware(b: Brain, v: AiView): { eid: number; awareness: number } | null {
   let best: { eid: number; awareness: number } | null = null;
   for (const [eid, a] of b.awareness) {
-    if (!v.targetable(eid)) continue;
+    if (!v.targetable(eid) || !withinLeash(b, v.position(eid))) continue;
     if (!best || a > best.awareness || (a === best.awareness && eid < best.eid)) {
       best = { eid, awareness: a };
     }
@@ -157,7 +174,11 @@ export function noticed(b: Brain, v: AiView): AiStateName | undefined {
     b.target = top.eid;
     return 'INVESTIGATE';
   }
-  if (b.lastKnown && v.tick - b.lastKnownAt <= v.ticks(b.def.perception.memorySeconds)) {
+  if (
+    b.lastKnown &&
+    withinLeash(b, b.lastKnown) &&
+    v.tick - b.lastKnownAt <= v.ticks(b.def.perception.memorySeconds)
+  ) {
     // A noise with no maker (a lure) is worth a look too.
     if (b.target === null) return 'INVESTIGATE';
   }
