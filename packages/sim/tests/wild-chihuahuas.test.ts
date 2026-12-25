@@ -88,6 +88,26 @@ describe('wild chihuahuas (#64)', () => {
     expect(f.sim.getAi(f.dog)!.enemyId).toBe(PRESET.body);
   });
 
+  it('tells every client its type as it appears, and in full to one that joins', () => {
+    const f = field();
+    const appeared = ofType(f.sim.events.drain(), 'WILD_CHIHUAHUAS');
+    expect(appeared).toEqual([
+      {
+        type: 'WILD_CHIHUAHUAS',
+        tick: 0,
+        full: false,
+        chihuahuas: [{ entity: f.dog, chihuahuaId: TYPE }],
+      },
+    ]);
+    expect(appeared[0]!.audience).toBeUndefined();
+    expect(f.sim.wildChihuahuaSync()).toEqual({
+      type: 'WILD_CHIHUAHUAS',
+      tick: f.sim.tick,
+      full: true,
+      chihuahuas: [{ entity: f.dog, chihuahuaId: TYPE }],
+    });
+  });
+
   it('growls before it bites: a sprint close brings a warning, and staying close a bite', () => {
     const f = field({ x: 0, z: -4 });
     // Walking up never warns.

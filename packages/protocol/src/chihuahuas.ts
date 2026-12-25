@@ -188,6 +188,12 @@ declare module './messages' {
       chihuahuaEntity: EntityId;
       outcome: TrialOutcome;
     };
+    /**
+     * What type wild chihuahuas are (not in the snapshot): sent to everyone as each one appears,
+     * and in `full` to a client that joins or reconnects. A gone one's id may be reused: a later
+     * entry for the same id replaces it, and only `CHIHUAHUA` entities count.
+     */
+    WILD_CHIHUAHUAS: { full: boolean; chihuahuas: { entity: EntityId; chihuahuaId: string }[] };
     /** A name was refused: the prompt stays, with the reason. Private to the player. */
     NAME_REJECTED: { instanceId: string; reason: RecruitRefusal };
   }

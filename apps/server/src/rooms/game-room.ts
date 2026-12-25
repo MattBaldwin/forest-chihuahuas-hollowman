@@ -333,6 +333,7 @@ export class GameRoom extends Room {
       ...sim.packSync(), // where everyone's packs lie (#42)
       sim.recipesSync(client.sessionId),
       sim.partySync(client.sessionId),
+      sim.wildChihuahuaSync(),
     ].filter((e) => e !== undefined);
     if (sync.length > 0) {
       client.send('EVENTS', { type: 'EVENTS', events: sync } satisfies EventsMessage);

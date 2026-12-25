@@ -7,7 +7,7 @@ import {
   type SpawnRule,
   type ZoneDef,
 } from '@fch/content';
-import type { Phase } from '@fch/protocol';
+import type { Phase, SimEvent } from '@fch/protocol';
 import type { Rng } from '@fch/shared';
 import type { EventBus } from '../events';
 
@@ -236,6 +236,8 @@ export interface Encounters {
   leave(eid: number, by: string | null, tick: number): void;
   /** The chihuahua type a wild one is, or undefined. */
   typeOf(eid: number): string | undefined;
+  /** Every wild one's type, for a client that joins or reconnects. */
+  sync(tick: number): SimEvent;
   /** Wild chihuahuas now, by entity. */
   all(): ReadonlyMap<number, { chihuahuaId: string; owner: string | null }>;
 }
@@ -378,6 +380,7 @@ export function createEncounters(deps: EncounterDeps): Encounters {
       // Out of sight, unless the first is overdue: then anywhere it can stand.
       if (!late && deps.watched(x, z)) continue;
       const eid = deps.spawn(type, x, z, Math.atan2(-(p.x - x), -(p.z - z)));
+      announce(eid, type.id, tick);
       encounters.set(eid, {
         eid,
         chihuahuaId: type.id,
@@ -392,7 +395,27 @@ export function createEncounters(deps: EncounterDeps): Encounters {
     }
   };
 
+  /** Tell every client what type a new wild one is (it is not in the snapshot). */
+  const announce = (eid: number, chihuahuaId: string, tick: number) =>
+    deps.events.emit({
+      type: 'WILD_CHIHUAHUAS',
+      tick,
+      full: false,
+      chihuahuas: [{ entity: eid, chihuahuaId }],
+    });
+
   return {
+    sync(tick) {
+      return {
+        type: 'WILD_CHIHUAHUAS',
+        tick,
+        full: true,
+        chihuahuas: [...encounters.values()].map((e) => ({
+          entity: e.eid,
+          chihuahuaId: e.chihuahuaId,
+        })),
+      };
+    },
     step(tick) {
       if (encounters.size === 0 && !deps.enabled()) return;
       const all = deps.players();
@@ -402,6 +425,7 @@ export function createEncounters(deps: EncounterDeps): Encounters {
       for (const p of all) if (!p.down && !owners.has(p.id)) place(p, all, tick);
     },
     adopt(eid, chihuahuaId, tick) {
+      announce(eid, chihuahuaId, tick);
       encounters.set(eid, {
         eid,
         chihuahuaId,

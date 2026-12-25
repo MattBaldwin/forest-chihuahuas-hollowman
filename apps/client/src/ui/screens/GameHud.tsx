@@ -4,6 +4,7 @@ import { touchPrimary } from '../../engine/touch';
 import { useApp } from '../app-context';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
 import { useViewState } from '../../state/view-store';
+import { ChihuahuaHud } from './chihuahuas/ChihuahuaHud';
 import { CommsHud } from './comms/CommsHud';
 import { DownedOverlay } from './downed/DownedOverlay';
 import styles from './GameHud.module.css';
@@ -109,6 +110,7 @@ export function GameHud() {
         </div>
       </div>
       {!inventoryOpen && <InteractPrompt />}
+      {!inventoryOpen && <ChihuahuaHud />}
       <CommsHud />
       <XpHud />
       <DownedOverlay />

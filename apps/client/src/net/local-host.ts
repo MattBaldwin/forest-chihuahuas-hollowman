@@ -261,6 +261,7 @@ export class LocalGameHost {
       sim.progressionSync(LOCAL_PLAYER_ID),
       ...sim.packSync(), // where the player's packs lie (#42)
       sim.partySync(LOCAL_PLAYER_ID),
+      sim.wildChihuahuaSync(),
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
@@ -609,9 +610,9 @@ const STASH_SPAWN_ANGLE = 0.8;
 /**
  * Where `?spawn=chihuahua.<type>` places a wild chihuahua (#64): this far from the player,
  * metres, and this far round to the right of straight ahead, radians, so the player's own body
- * does not hide it from the follow camera.
+ * does not hide it from the follow camera. Within reach, so a test can make an offer at once.
  */
-const WILD_AHEAD_DISTANCE = 3;
+const WILD_AHEAD_DISTANCE = 1.5;
 const WILD_AHEAD_ANGLE = 0.55;
 
 /**

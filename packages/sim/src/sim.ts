@@ -567,6 +567,8 @@ export interface Sim {
   getParty(playerId: string): Party;
   /** `playerId`'s whole party as a `PARTY_CHANGED` `SYNC`, addressed to them, not emitted. */
   partySync(playerId: string): SimEvent;
+  /** Every wild chihuahua's type, as a full `WILD_CHIHUAHUAS` for a joining client, not emitted. */
+  wildChihuahuaSync(): SimEvent;
   /** The recruitment trial `playerId` is in (#64), if any. */
   recruitmentTrial(
     playerId: string,
@@ -1540,6 +1542,7 @@ export function createSim(options: SimOptions): Sim {
     wildChihuahua: (eid) => encounters.typeOf(eid),
     getParty: (playerId) => party.get(playerId),
     partySync: (playerId) => party.sync(playerId, tick),
+    wildChihuahuaSync: () => encounters.sync(tick),
     recruitmentTrial: (playerId) => recruitment.trialOf(playerId),
 
     warnCreature(eid, by) {
