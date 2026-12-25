@@ -137,7 +137,9 @@ describe('placePrompt (#296)', () => {
     }
   });
 
-  it('upright, keeps to the sky above the horizon when right above the target is the crosshair', () => {
+  it('upright, keeps to the sky above the horizon (#273) when that is above the target', () => {
+    // A node on the path ahead, below the crosshair: the sky spot, not right above the node.
+    expect(expectClear(PORTRAIT, target(PORTRAIT, 480, 560)).kind).toBe('DEFAULT');
     const t = target(PORTRAIT, 380, 520);
     const spot = expectClear(PORTRAIT, t);
     expect(spot.kind).toBe('DEFAULT');

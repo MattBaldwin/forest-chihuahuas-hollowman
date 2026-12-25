@@ -421,13 +421,15 @@ describe('touch layout (#219)', () => {
       const attack = placed.find((b) => b.def.id === 'attack');
       expect(attack).toBeDefined();
       if (!attack) return;
-      // Attack's edge is 24 to 36 pt inside the safe area's side and bottom.
+      // Attack's edge is 24 to 36 pt inside the safe area's bottom, and 24 to 40 pt inside its
+      // side: #296 moved the whole ring 12 pt in so its top (the flashlight) keeps 12 pt off the
+      // edge (touch-safe-area.test.ts); the ring is too tight to turn that button in instead.
       const side = mirror
         ? attack.x - attack.size / 2 - vp.safe.left
         : vp.width - vp.safe.right - (attack.x + attack.size / 2);
       const bottom = vp.height - vp.safe.bottom - (attack.y + attack.size / 2);
       expect(side).toBeGreaterThanOrEqual(24);
-      expect(side).toBeLessThanOrEqual(36);
+      expect(side).toBeLessThanOrEqual(40);
       expect(bottom).toBeGreaterThanOrEqual(24);
       expect(bottom).toBeLessThanOrEqual(36);
       for (const b of placed) {

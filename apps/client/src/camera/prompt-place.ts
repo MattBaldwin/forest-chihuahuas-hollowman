@@ -125,8 +125,16 @@ function clearOfAim(bottom: number, l: PromptLayout): boolean {
   return bottom <= l.crosshairY - AIM_CLEAR || bottom - PROMPT_HEIGHT >= l.crosshairY + AIM_CLEAR;
 }
 
-/** Spots that can put the prompt above the target, best first. */
-const ABOVE_FIRST: readonly SpotKind[] = ['ABOVE_TARGET', 'DEFAULT', 'ABOVE_AIM'];
+/**
+ * Spots that can put the prompt above the target, best first. Upright on a touch screen the
+ * usual spot is in the sky above the horizon (#273), so it comes first whenever it is above the
+ * target; otherwise right above the target does.
+ */
+function aboveFirst(l: PromptLayout): readonly SpotKind[] {
+  return l.portrait && l.touch
+    ? ['DEFAULT', 'ABOVE_TARGET', 'ABOVE_AIM']
+    : ['ABOVE_TARGET', 'DEFAULT', 'ABOVE_AIM'];
+}
 
 /**
  * The order spots are tried in when the prompt can't sit above the target (it reaches the top of
@@ -143,7 +151,7 @@ function fallbacks(l: PromptLayout): readonly SpotKind[] {
  * The spot for a target drawn at `target`, or null to keep the stylesheet's default (no target,
  * or one entirely off screen). Above the target whenever there is room: right above it, else the
  * usual spot or just above the crosshair if those are above it (a target straddling the crosshair
- * leaves no room right above it). Only a target reaching the top of the band gets another clear
+ * leaves no room right above it); upright on a touch screen, the usual spot in the sky first. Only a target reaching the top of the band gets another clear
  * spot. `previous` is kept while it is still clear (and above, if anything is), so the prompt does
  * not hop between spots as the camera sways.
  */
@@ -170,7 +178,7 @@ export function placePrompt(
     const bottom = fits(kind);
     return bottom !== null && bottom <= target.top - TARGET_GAP ? bottom : null;
   };
-  for (const kind of previous ? [previous, ...ABOVE_FIRST] : ABOVE_FIRST) {
+  for (const kind of previous ? [previous, ...aboveFirst(l)] : aboveFirst(l)) {
     const bottom = above(kind);
     if (bottom !== null) return { kind, bottom };
   }
