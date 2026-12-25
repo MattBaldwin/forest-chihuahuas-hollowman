@@ -1,6 +1,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { dumpDiagnostics, resetDiagnostics } from '../support/diagnostics';
 import { hostGame, launchPlayerBrowser, openPlayer, playersInWorld } from '../support/players';
+import { lockPointer } from '../support/pointer-lock';
 
 /**
  * #159: the two-client game at 150 ms round trip, with jitter and loss on the wire below the
@@ -59,17 +60,7 @@ async function gap(mover: Page, watcher: Page, name: string): Promise<number> {
 async function walk(page: Page, name: string, pages: Page[]): Promise<void> {
   const from = await positionOf(page, name);
   expect(from).not.toBeNull();
-  const box = await page.locator('canvas').first().boundingBox();
-  if (!box) throw new Error('no game canvas');
-  const locked = page.evaluate(
-    () =>
-      document.pointerLockElement !== null ||
-      new Promise<boolean>((resolve) =>
-        document.addEventListener('pointerlockchange', () => resolve(true), { once: true }),
-      ),
-  );
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  expect(await locked).toBe(true);
+  await lockPointer(page, { x: 0.5, y: 0.5 });
   await page.keyboard.down('KeyW');
   try {
     await logged(`walk ${name}`, pages, () =>
