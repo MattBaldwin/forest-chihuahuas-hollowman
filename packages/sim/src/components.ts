@@ -63,6 +63,17 @@ const look = () => ({
   pitch: [] as number[],
 });
 
+/**
+ * Something players may be watching (#45): the observation system fills `observedBy` each tick
+ * with the players (entity ids) who observe it. `range` caps how far it is seen, metres;
+ * `height` is where its centre is above its origin, metres.
+ */
+const observable = () => ({
+  range: [] as number[],
+  height: [] as number[],
+  observedBy: [] as Set<number>[],
+});
+
 /** Movement bookkeeping for player-controlled movers. */
 const mover = () => ({
   mode: [] as MovementMode[],
@@ -211,6 +222,7 @@ export function createComponents() {
     CombatControl: combatControl(),
     Progression: progression(),
     LightSource: lightSource(),
+    Observable: observable(),
   };
 }
 
