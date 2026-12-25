@@ -104,6 +104,20 @@ export {
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
 export {
+  default as LootTableType,
+  checkLootTables,
+  GuaranteedDrop,
+  LootEntry,
+  type LootTableDef,
+} from './types/loot-table';
+export {
+  default as ContainerType,
+  checkContainers,
+  CONTAINER_FORMS,
+  ContainerForm,
+  type ContainerDef,
+} from './types/container';
+export {
   default as TreeSpeciesType,
   CROWN_FORMS,
   MAX_HARDWOOD_LEAF_RETENTION,

@@ -178,6 +178,18 @@ grouped `dialogue` and a `model`.
 - `enemy-table`: weighted `entries` of `enemy` refs. The zone tables start empty; each enemy
   issue adds its entries.
 
+## Loot tables
+
+- `loot-table` (#37): `rolls` weighted picks from `entries` plus every `guaranteed` drop. An entry
+  is exactly one of an `item` (with a `count`), a nested `table` (rolled once), or `nothing`, and
+  has a `weight` and an optional `minRing`. Nested tables must not loop.
+- Tables never mention zones. The sim scales each item entry's weight by its item's `rarity`
+  against the ring's `lootTier`. Rarer items weigh more further out, and more again at night
+  outside firelight (ADR 0067). To make loot deeper in the forest rarer, give the items the right
+  `rarity`; there is no need for a table per ring.
+- Enemies roll a table where they fall when spawned with `lootTable`. Crafting and rewards use
+  `sim.rollLoot`.
+
 ## Vegetation, points of interest and landmarks
 
 - `zone.vegetation`: tree, rock and foliage densities (per hectare), weighted `trees` (species
@@ -195,5 +207,9 @@ grouped `dialogue` and a `model`.
   `SCARE`). `uniqueVariants` stops a world repeating the same assembly (hollowed campsites).
 - `poi-part`: one modular part in one or more `groups`, for one slot, with optional ring limits,
   a placeholder (primitive shapes) or `model`, a `blocker`, `hooks`, lore `text` and loot rolls.
+- `container` (#37): something lootable at a point of interest (`CRATE`, `BACKPACK`, `COOLER`):
+  the `poi-part`s it stands on (a part holds at most one container), its `loot-table`, its
+  prompt `verb` and `searchSeconds`. It is searched once per world, rolling its table once per
+  loot roll of its part.
 - `landmark`: a one-off set-piece in a radial `band` of its zone's ring, with a placeholder or
   `setPiece` model. `worldContent(registry)` gathers everything `@fch/worldgen` needs.

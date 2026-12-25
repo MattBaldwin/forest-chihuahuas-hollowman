@@ -310,13 +310,15 @@ export class GameRoom extends Room {
     client.send(roster.type, roster);
     this.sendSnapshot(client, wireFrame(snapshot), snapshot);
     // A fresh client (join, reconnect, reload) needs its private inventory, equipment and XP once,
-    // which resource nodes are spent (#34), and the shared camp stash (#38).
+    // which resource nodes are spent (#34) and containers searched (#37), and the shared camp
+    // stash (#38).
     const sync = [
       sim.phaseSync(),
       sim.inventorySync(client.sessionId),
       sim.stashSync(),
       sim.equipmentSync(client.sessionId),
       sim.resourceNodeSync(),
+      sim.containerSync(),
       this.comms.sync(this.commsTime()),
       sim.progressionSync(client.sessionId),
     ].filter((e) => e !== undefined);

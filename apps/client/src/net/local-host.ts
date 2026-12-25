@@ -23,7 +23,9 @@ import type {
   TickProfiler as TickProfilerClass,
   TickTimingSummary,
 } from '@fch/sim';
+import { containerSites } from '@fch/sim/loot-sites';
 import { sampleHeightmap, type WorldData } from '@fch/worldgen';
+import { gameContent } from '../content';
 import { TickClock } from '../engine/tick-clock';
 import { botInput } from '../scenes/test-bots';
 import { SPAR_FACTION, SPAR_TEEN_ID, sparButtons, sparSpawns, type SparRole } from './sparring';
@@ -184,6 +186,7 @@ export class LocalGameHost {
       sim.stashSync(),
       sim.equipmentSync(LOCAL_PLAYER_ID),
       sim.resourceNodeSync(),
+      sim.containerSync(),
       sim.progressionSync(LOCAL_PLAYER_ID),
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
@@ -353,7 +356,10 @@ const SPAWN_CAMP_CLEARANCE = 45;
 /** …but no further than this from the camp, where the light and the ground are kinder (m). */
 const SPAWN_MAX_RANGE = 130;
 
-/** Put the local player in front of a node of `kind` near the camp, facing it (−Z). */
+/**
+ * Put the local player in front of a node of `kind` near the camp, facing it (−Z). A `container.`
+ * kind stands them before a container of that kind (#37) instead.
+ */
 function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
   if (kind === 'stash') return spawnAtStash(sim);
@@ -367,7 +373,9 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     z: b.z,
     r: b.radius,
   }));
-  for (const site of [...world.pois, ...world.landmarks]) {
+  const container = kind.startsWith('container.');
+  // A container stands inside its point of interest, so the site's own circle is no obstacle.
+  for (const site of container ? world.landmarks : [...world.pois, ...world.landmarks]) {
     solids.push({ x: site.x, z: site.z, r: site.radius });
   }
   // Fallen logs along their length: the camera's collider pulls it in front of one.
@@ -390,9 +398,12 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     const size = world.cover.size[i]!;
     if (size > 1) solids.push({ x: world.cover.x[i]!, z: world.cover.z[i]!, r: size / 2 });
   }
-  const nodes = world.resourceNodes
-    .filter((n) => n.node === kind)
-    .sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
+  const targets: { x: number; y: number; z: number; size: number }[] = container
+    ? containerSites(world.pois, gameContent())
+        .filter((c) => c.container === kind)
+        .map((c) => ({ x: c.x, y: c.y, z: c.z, size: 0.7 }))
+    : world.resourceNodes.filter((n) => n.node === kind);
+  const nodes = targets.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z));
   // The player looks down −Z at yaw 0, as the camera starts. Stand on the node's +Z side, a little
   // to its left, so the node is ahead and to the right (inside the facing cone) and the camera
   // over the shoulder sees it beside the player rather than behind them.
