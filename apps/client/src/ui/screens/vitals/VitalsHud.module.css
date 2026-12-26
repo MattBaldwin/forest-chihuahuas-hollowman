@@ -14,10 +14,9 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  /* #296 round 8: the same padding left, right and below; the top keeps room for "−N". Both
-     rows end in one column (`--vitals-end`: the number, or "Too tired"), so the bars are one
-     length, and the two marks share one column at the left. */
-  --vitals-end: 48px;
+  /* #296 round 8: both rows end in one column (`--vitals-end`: "−N" and the number, or "Too
+     tired"), so the bars are one length, and the two marks share one column at the left. */
+  --vitals-end: 58px;
   gap: 7px;
   padding: 7px 10px 10px;
   background: var(--hud-panel-bg);
@@ -30,12 +29,10 @@
     border-color 300ms ease;
 }
 
-/* #296 rounds 5 and 6: room at the top for "−N" to rest above the bar inside the card, with
-   air between them. (Over `.hud-legible`'s padding, which comes later.) */
-/* #296 round 7: room above the bar for "−N" to rest 4 pt or more inside the card's top edge. */
-/* #296 round 8: 8 pt taller, so "−N" rests 8 pt or more under the card's top edge. */
+/* (Over `.hud-legible`'s padding, which comes later.) #296 round 8 review: "−N" now sits in line, so the rows are centred: the same room above and
+   below them, with one row or two. */
 section.vitals {
-  padding-top: 21px;
+  padding-top: 10px;
   padding-bottom: 10px;
 }
 
@@ -139,9 +136,18 @@ section.vitals {
   animation: lost-drain ease-in forwards;
 }
 
+/* The row's end column: "−N" (while it shows) and the number, right-aligned. */
+.healthEnd {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  width: var(--vitals-end);
+}
+
 .healthValue {
   flex: none;
-  width: var(--vitals-end);
   font-size: var(--font-size-md);
   font-weight: 700;
   line-height: 1;
@@ -154,8 +160,7 @@ section.vitals {
   color: var(--color-danger-text);
 }
 
-/* "−12" beside the card, on its own small panel, fading as the chip drains. */
-/* The bar and what rises out of it. */
+/* The bar and its draining chip. */
 .trackBox {
   position: relative;
   display: flex;
@@ -163,16 +168,13 @@ section.vitals {
   align-items: center;
 }
 
-/* "−N" (#337 review): it grows out of the bar's new end (its left edge where the red stops),
-   already above the bar, and rises to rest 2 px clear of it, then fades: never over the red that
-   is left, from its first frame. */
+/* "−N" (#337; #296 round 8 review): in line, between the bar and the number, never over the
+   bar. It pops in and fades as the chip drains. */
 .lostValue {
-  position: absolute;
-  top: 50%;
-  z-index: 1;
-  translate: 0 -50%;
-  transform-origin: 0 100%;
-  padding: 2px 6px;
+  /* In the flow now: its carved edge (absolute) is drawn round it, not round the row. */
+  position: relative;
+  flex: none;
+  padding: 2px 5px;
   font-size: 12px;
   font-weight: 700;
   line-height: 1;
@@ -190,28 +192,26 @@ section.vitals {
   --carve-fill: rgb(52 26 12);
   --carve-stroke: rgb(255 160 60 / 60%);
   --carve-width: 1.5px;
-  animation: lost-rise ease-out forwards;
+  animation: lost-pop ease-out forwards;
 }
 
-@keyframes lost-rise {
+@keyframes lost-pop {
   0% {
     opacity: 0;
-    transform: translateY(-17px) scale(0.4);
+    transform: scale(0.6);
   }
 
   18% {
     opacity: 1;
-    transform: translateY(-17px) scale(1);
+    transform: scale(1);
   }
 
   70% {
     opacity: 1;
-    transform: translateY(-17px);
   }
 
   100% {
     opacity: 0;
-    transform: translateY(-18px);
   }
 }
 

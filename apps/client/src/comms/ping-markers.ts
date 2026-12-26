@@ -100,6 +100,59 @@ export function nearFade(pingType: string, metres: number, plate = false): numbe
   return plate ? Math.max(PLATE_MIN_OPACITY, fade) : fade;
 }
 
+/** A screen box, CSS px. */
+export interface ClearBox {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Gap kept between a plate and what it keeps clear of (the player, a control), CSS px. */
+const PLATE_CLEAR_GAP = 8;
+
+/**
+ * Where a plate centred at (`x`, `y`) goes so it covers none of `keepClear` (#296 round 8 review:
+ * upright, with the downed teammate out of view below, the plate lay across the player's own
+ * body). Unmoved when clear. Otherwise the nearest clear centre, lower first then higher, at its
+ * own x or flush against either side; always whole inside `bounds` (the centre's limits). If
+ * nothing is clear it stays where it was.
+ */
+export function clearPlateSpot(
+  x: number,
+  y: number,
+  halfW: number,
+  halfH: number,
+  bounds: ClearBox,
+  keepClear: readonly ClearBox[],
+): { x: number; y: number } {
+  const g = PLATE_CLEAR_GAP;
+  const clear = (cx: number, cy: number) =>
+    keepClear.every(
+      (b) =>
+        cx + halfW + g <= b.left ||
+        cx - halfW - g >= b.right ||
+        cy + halfH + g <= b.top ||
+        cy - halfH - g >= b.bottom,
+    );
+  const inX = (v: number) =>
+    Math.min(Math.max(v, bounds.left), Math.max(bounds.left, bounds.right));
+  const inY = (v: number) => Math.min(Math.max(v, bounds.top), Math.max(bounds.top, bounds.bottom));
+  const x0 = inX(x);
+  const y0 = inY(y);
+  if (clear(x0, y0)) return { x: x0, y: y0 };
+  const xs = [x0, bounds.left, bounds.right].map(inX);
+  const span = bounds.bottom - bounds.top;
+  for (let d = 4; d <= span; d += 4) {
+    for (const cy of [y0 + d, y0 - d]) {
+      if (cy < bounds.top || cy > bounds.bottom) continue;
+      for (const cx of xs) if (clear(cx, cy)) return { x: cx, y: cy };
+    }
+  }
+  for (const cx of xs) if (clear(cx, y0)) return { x: cx, y: y0 };
+  return { x: x0, y: y0 };
+}
+
 const ground = new Vector3();
 const feet = new Vector3();
 const head = new Vector3();
@@ -114,6 +167,11 @@ export class PingMarkerLayer {
   private readonly source: (now: number) => readonly MarkerEntry[];
   /** The viewport width this frame, for a plate's edge inset. */
   private width = 0;
+  /**
+   * Screen boxes a plate keeps clear of besides the local player: the touch controls (#296
+   * round 8 review). Set by the scene; none by default.
+   */
+  keepClear: () => readonly ClearBox[] = () => [];
 
   /**
    * `source` gives the markers to place each frame: the live pings by default; another layer
@@ -222,6 +280,27 @@ export class PingMarkerLayer {
     if (onScreen && player) {
       by = this.clearOfPlayer(camera, player, bx, by, width, height, m.plateHalf);
     }
+    if (plate) {
+      // Whole, and off the player and the controls, on screen or on its edge.
+      const boxes = [...this.keepClear()];
+      const body = player ? this.playerBox(camera, player, width, height) : null;
+      if (body) boxes.push(body);
+      const spot = clearPlateSpot(
+        bx,
+        by,
+        m.plateHalf,
+        PLATE_HALF_HEIGHT,
+        {
+          left: m.plateHalf + PLATE_EDGE_GAP,
+          right: width - m.plateHalf - PLATE_EDGE_GAP,
+          top: PLATE_HALF_HEIGHT + PLATE_EDGE_GAP,
+          bottom: height - PLATE_HALF_HEIGHT - PLATE_EDGE_GAP,
+        },
+        boxes,
+      );
+      bx = spot.x;
+      by = spot.y;
+    }
     if (m.shownEdge !== !onScreen) {
       m.shownEdge = !onScreen;
       m.root.dataset.edge = onScreen ? 'false' : 'true';
@@ -264,6 +343,18 @@ export class PingMarkerLayer {
     const wide = w > 0 ? w : 60 + 8.5 * chars;
     const most = this.width > 0 ? this.width - 2 * PLATE_EDGE_GAP : 400;
     m.plateHalf = Math.min(Math.max(wide, 80), most) / 2;
+  }
+
+  /** The local player's drawn body on screen (feet to head), or null when behind the camera. */
+  private playerBox(camera: Camera, player: Vec3, width: number, height: number): ClearBox | null {
+    feet.set(player.x, player.y, player.z).project(camera);
+    head.set(player.x, player.y + PLAYER_HEIGHT, player.z).project(camera);
+    if (feet.z > 1 || head.z > 1) return null;
+    const px = (feet.x + 1) * 0.5 * width;
+    const fy = (1 - feet.y) * 0.5 * height;
+    const hy = (1 - head.y) * 0.5 * height;
+    const halfBody = Math.max(18, (fy - hy) * 0.3);
+    return { left: px - halfBody, right: px + halfBody, top: hy, bottom: fy };
   }
 
   /**

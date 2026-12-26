@@ -185,7 +185,15 @@ async function boot(): Promise<void> {
     // Debugging handle (end-to-end checks read app and game state through it).
     const { gameStore } = await import('./state/game-store');
     const { commsStore } = await import('./comms/comms-store');
-    Object.assign(window, { __FCH__: { app: store, game: gameStore, comms: commsStore } });
+    const { pinTagSpot, tagSize } = await import('./state/tag-store');
+    Object.assign(window, {
+      __FCH__: {
+        app: store,
+        game: gameStore,
+        comms: commsStore,
+        tag: { pin: pinTagSpot, size: tagSize },
+      },
+    });
     // The #336 glyphs drawn into a given element, for the check that compares their silhouettes.
     Object.assign(window, {
       __FCH_GLYPHS__: async (el: HTMLElement) =>
