@@ -10,7 +10,7 @@
  *   pnpm --filter @fch/client combat:clip -- <out dir> [base URL]
  * Env: DEVICE=portrait|landscape, SECONDS, FPS (30), TAPS="0.4,0.75,1.1" (s), MOVE=1|run (hold the
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
- * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second), FIGHTS (it hits back), AHEAD (how far off the target stands, m),
+ * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), SECOND (another enemy: "ahead:right" of the player, m), VIEW (once|asked: `?dodgeview`), FIGHTS (it hits back), AHEAD (how far off the target stands, m),
  * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp; low:
  * before a trunk to crawl under), CROUCH="0.2,2" (s: tap crouch then), ALONE (no sparring partner).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
@@ -135,6 +135,8 @@ const query = new URLSearchParams({
   ...(env.AHEAD ? { sparat: env.AHEAD } : {}),
   ...(env.TALL ? { spartall: env.TALL } : {}),
   ...(env.FIGHTS ? { sparfights: '1' } : {}),
+  ...(env.SECOND ? { sparsecond: env.SECOND } : {}),
+  ...(env.VIEW ? { dodgeview: env.VIEW } : {}),
   quality: env.QUALITY ?? 'medium',
   dynres: env.DYNRES ?? '0',
   phase: env.PHASE ?? 'day',
@@ -247,6 +249,7 @@ for (let i = -settle; i < total; i++) {
     });
   }
   if (env.MOVE && env.STOP && i === Math.round(Number(env.STOP) * FPS)) await touch(cdp, 1, null);
+  if (env.LETGO && i === Math.round(Number(env.LETGO) * FPS)) await touch(cdp, 1, null);
   if (env.SIDE && i === -settle) {
     const back = Number(env.SIDE) > 1 ? Number(env.SIDE) : 3.2;
     // Midway between the two, wherever the target stands; a lunge or a push moves either way.
@@ -294,10 +297,15 @@ for (let i = -settle; i < total; i++) {
     await page.evaluate(() => {
       const w = window as unknown as {
         __FCH_SESSION__: { welcome: { entityId: number } };
-        __FCH_COMBAT__: { swing(id: number): unknown; stats(): object };
+        __FCH_COMBAT__: {
+          swing(id: number): unknown;
+          weapon(id: number): unknown;
+          stats(): object;
+        };
       };
       return {
         swing: w.__FCH_COMBAT__.swing(w.__FCH_SESSION__.welcome.entityId),
+        weapon: w.__FCH_COMBAT__.weapon(w.__FCH_SESSION__.welcome.entityId),
         stats: w.__FCH_COMBAT__.stats(),
         programs: /(\d+) programs/.exec(document.body.innerText)?.[1],
       };

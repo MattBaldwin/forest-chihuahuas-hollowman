@@ -9,6 +9,7 @@ import {
   moveModifiers,
   dodgeTravelled,
   msToTicks,
+  defeat,
   stagger,
   stepCombat,
   type CombatInput,
@@ -169,6 +170,69 @@ describe('attack timings', () => {
     step(INPUT_BUTTON.ATTACK_HEAVY, {}, long);
     for (let t = 0; t < 30; t++) step(0, {}, long);
     expect(combat.action).toBe('NONE');
+  });
+});
+
+describe('an attack asked for during a dodge (#310)', () => {
+  const { DODGE, ATTACK_LIGHT, ATTACK_HEAVY, BLOCK } = INPUT_BUTTON;
+  const TICKS = msToTicks(config.dodgeMs);
+  /** A dodge with these buttons pressed so many ticks into it; stops as it ends. */
+  function dodge(
+    presses: Record<number, number>,
+    before?: (f: ReturnType<typeof fighter>) => void,
+  ) {
+    const f = fighter();
+    f.step(DODGE);
+    for (let t = 1; t <= TICKS; t++) {
+      expect(f.combat.action).toBe('DODGE');
+      if (t === TICKS) before?.(f);
+      f.step(presses[t] ?? 0);
+    }
+    return f;
+  }
+
+  it('comes out as the dodge ends, however early the tap was', () => {
+    for (let t = 1; t < TICKS; t++) {
+      expect(dodge({ [t]: ATTACK_LIGHT }).combat.action, `tick ${t}`).toBe('LIGHT_ATTACK');
+      expect(dodge({ [t]: ATTACK_HEAVY }).combat.action, `tick ${t}`).toBe('HEAVY_ATTACK');
+    }
+  });
+
+  it('is one press, and the last one wins', () => {
+    expect(dodge({ 1: ATTACK_LIGHT, 3: ATTACK_HEAVY }).combat.action).toBe('HEAVY_ATTACK');
+    expect(dodge({ 1: ATTACK_LIGHT, 6: DODGE }).combat.elapsed).toBe(0);
+    expect(dodge({ 1: ATTACK_LIGHT, 6: DODGE }).combat.action).toBe('DODGE');
+    expect(dodge({ 1: ATTACK_LIGHT, 3: BLOCK }).combat.action).toBe('NONE');
+    expect(dodge({ 1: BLOCK, 3: ATTACK_LIGHT }).combat.action).toBe('LIGHT_ATTACK');
+    const once = dodge({ 1: ATTACK_LIGHT });
+    for (let t = 0; t < 20; t++) once.step();
+    expect(once.combat.action).toBe('NONE');
+  });
+
+  it('is lost to a blow that staggers or downs them', () => {
+    for (const struck of [(c: CombatMotion) => stagger(c, 4), defeat]) {
+      const f = fighter();
+      f.step(DODGE);
+      f.step(ATTACK_LIGHT);
+      struck(f.combat);
+      for (let t = 0; t < 12; t++) {
+        f.step();
+        expect(f.combat.action).not.toBe('LIGHT_ATTACK');
+      }
+    }
+  });
+
+  it('needs its stamina when it comes out, not when it was pressed', () => {
+    const poor = (f: ReturnType<typeof fighter>) => void (f.stamina.current = 0);
+    expect(dodge({ 1: ATTACK_LIGHT }, poor).combat.action).toBe('NONE');
+    const f = fighter();
+    f.stamina.current = config.dodgeStaminaCost;
+    f.step(DODGE);
+    f.step(ATTACK_LIGHT);
+    f.stamina.current = 100;
+    f.stamina.exhausted = false;
+    for (let t = 2; t <= TICKS; t++) f.step();
+    expect(f.combat.action).toBe('LIGHT_ATTACK');
   });
 });
 

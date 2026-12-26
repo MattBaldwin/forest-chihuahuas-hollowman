@@ -70,6 +70,12 @@ const CATCH_UP = 1.6;
  * full speed. Time to spare before the hit is spent coiling up to here, never hanging still.
  */
 const LOADED = 0.45;
+/**
+ * On the move, the last part of the way back (from this phase) goes at this rate: as the swing ends
+ * the body turns to where it runs as well, and the two together whipped the weapon round.
+ */
+const COMING_BACK = 2.5;
+const BACK_RATE = 0.6;
 /** A remote swing plays on this long (s) with no sign of it in the snapshots yet. */
 const UNSEEN_GRACE = 0.15;
 /**
@@ -580,6 +586,8 @@ export class SwingLayer {
           ? 1
           : Math.min(CATCH_UP, 1 + gap / Math.max(dt, 0.05));
     } else if (gap < -1e-3) rate = this.time >= this.length ? 1 : 0.85;
+    if (this.legs < 0.5 && this.time < this.length && this.phase(this.time) > COMING_BACK)
+      rate = Math.min(rate, BACK_RATE);
     const before = this.time;
     // Off the target it gathers speed again: a hold that ends at full speed reads as a cut.
     if (this.since < RELEASE_SECONDS && (this.entry > 0 || before >= contact - 1e-4)) {
