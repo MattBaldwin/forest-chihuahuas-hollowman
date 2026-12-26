@@ -43,6 +43,8 @@
 .prompt[data-touch='true'] {
   max-width: 108px;
   white-space: normal;
+  /* A label on a phone, never a control (Use is): a press on it reaches what lies under it. */
+  pointer-events: none;
 }
 .prompt[data-touch='true'] .label {
   text-wrap: balance;
