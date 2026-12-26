@@ -580,7 +580,7 @@ class Hollowed:
             hole = (z > 0.02) & ((r < 0.92) | up) & (y < 1.40) & (y > 1.105 + 0.30 * ns(q, 22, 17) + 0.25 * (x - 0.01))
             neck = y > 1.392 - 0.30 * np.maximum(0, z - 0.02)
             under = (z < 0.012) | (np.abs(x) > np.where((tag == "sitting") & (y < 1.12), 0.165, 0.135))  # the jacket has it covered
-            return ~hole & ~neck & ~under & (y > 0.945) & (along(q) == 0)
+            return ~hole & ~neck & ~under & (y > (0.945 if tag == "standing" else 0.974)) & (along(q) == 0)
 
         tail = 0.850 if tag == "standing" else 0.935  # clear of the crotch; sat on, it rides up
 
@@ -783,6 +783,8 @@ class Hollowed:
             c = blend(c, rgb("#120d0a"), smooth(0.026, 0.022, oy))
             c = blend(c, rgb("#a07a52"), 0.7 * gauss(oy - 0.029, 0.0016))
             c = blend(c, rgb("#8d6644"), 0.6 * smooth(0.06, 0.03, oy) * smooth(0.12, 0.17, oz))
+        if kind == "trousers" and self.tag == "sitting":  # frayed: bare threads along the hem, not a black line
+            c = blend(c, rgb(light), 0.75 * smooth(0.016, 0.004, d) * (oy < 0.6))
         thick = {"collar": 0.004, "jacket": 0.007, "shirt": 0.005, "trousers": 0.007, "boot": 0.004}[kind]
         N = len(q)
         # The lining is smoother and well inside, or it shows through once both are made light.
@@ -890,26 +892,26 @@ for _s, _k in (("l", 1), ("r", -1)):
 # Sunk into a camp chair that faces the dark, in the chair's own measures. The turn to see who is
 # coming runs up the whole back: a third in the spine, a third in the neck, the rest in the head.
 SITTING = {
-    "root": (0.0, -0.385, -0.128),
-    "hips": dict(turn=turn(x=-22, y=-4)),
-    "belly": dict(turn=turn(x=4, y=-12, z=3)),
-    "chest": dict(turn=turn(x=9, y=-20, z=7)),
-    "neck": dict(turn=turn(x=12, y=-40, z=4), stretch=1.15),
-    "head": dict(turn=turn(x=-3, y=-50, z=9)),
+    "root": (0.0, -0.397, -0.150),
+    "hips": dict(turn=turn(x=-24, y=-3)),
+    "belly": dict(turn=turn(x=2, y=-8, z=3)),
+    "chest": dict(turn=turn(x=4, y=-13, z=6)),
+    "neck": dict(turn=turn(x=16, y=-30, z=4), stretch=1.15),
+    "head": dict(turn=turn(x=6, y=-38, z=9)),
     "clav.l": dict(turn=turn(z=-14), stretch=0.86),
     "clav.r": dict(turn=turn(z=20, y=14), stretch=0.95),
 }
 # limb: (upper bone, lower bone, end bone, where the joint and the end go, where the end points, twist)
 SEATED = (
-    ("arm.l", "fore.l", "hand.l", (0.285, 0.700, -0.075), (0.284, 0.700, 0.185), (0.02, -0.16, 1), 80),
-    ("arm.r", "fore.r", "hand.r", (-0.300, 0.700, -0.120), (-0.288, 0.700, 0.140), (0.0, -0.10, 1), -80),
-    ("thigh.l", "shin.l", "foot.l", (0.165, 0.455, 0.300), (0.185, 0.085, 0.345), 8, 0),
-    ("thigh.r", "shin.r", "foot.r", (-0.150, 0.455, 0.290), (-0.165, 0.080, 0.215), -16, 0),
+    ("arm.l", "fore.l", "hand.l", (0.292, 0.710, -0.105), (0.284, 0.680, 0.178), (0.02, -0.12, 1), 80),
+    ("arm.r", "fore.r", "hand.r", (-0.300, 0.710, -0.135), (-0.286, 0.680, 0.163), (0.0, -0.10, 1), -80),
+    ("thigh.l", "shin.l", "foot.l", (0.165, 0.450, 0.335), (0.185, 0.085, 0.375), 8, 0),
+    ("thigh.r", "shin.r", "foot.r", (-0.150, 0.450, 0.340), (-0.165, 0.080, 0.315), -16, 0),
 )
 for _s in SIDES:
     for _f in range(2, 6):
         for _k, _t in ((1, 1.62), (2, 1.65), (3, 1.5)):  # curled over the end of the wood
-            SITTING[f"f{_f}{_k}.{_s}"] = dict(turn=turn(x=(12, 26, 22)[_k - 1] + 2 * _f), stretch=_t)
+            SITTING[f"f{_f}{_k}.{_s}"] = dict(turn=turn(x=(38, 34, 14)[_k - 1] + 2 * _f, y=(9 * (3.5 - _f) * (1 if _s == "l" else -1) if _k == 1 else 0)), stretch=_t)
 for _p in (STANDING, SITTING):
     for _s in SIDES:
         for _k in (1, 2, 3):
@@ -966,7 +968,7 @@ def build(folder, tag, only=None):
         legs = lambda q: smooth(0.42, 0.12, q[:, 1]) * smooth(0.10, 0.20, q[:, 2])
         for o, _, _ in H.parts:
             q = points(o)
-            q[:, 2] += 0.065 * legs(q) * (q[:, 0] < 0)  # clear of the front bar
+            q[:, 2] += 0.0 * legs(q) * (q[:, 0] < 0)  # clear of the front bar
             set_points(o, q)
         for side, sole in ((1, "boot"), (-1, "skin")):
             for o, _, _ in H.parts:
@@ -981,6 +983,23 @@ def build(folder, tag, only=None):
                 q = points(o)
                 q[:, 1] -= (left + 0.002) * smooth(0.42, 0.12, q[:, 1]) * smooth(0.05, 0.16, q[:, 2]) * (q[:, 0] * side > 0)
                 set_points(o, q)
+        for o, _, _ in H.parts:  # its weight is against the canvas, not through it (`chair` in set.ts)
+            q = points(o)
+            x, y, z = q.T
+            col = np.clip(x / 0.55 + 0.5, 0, 1) * 6  # the canvas as the scene cuts it: 7 points across, 4 up
+            a = np.minimum(col.astype(int), 5)
+            sag = 0.08 * np.sin(np.pi * np.arange(7) / 6)
+            sag = sag[a] + (sag[a + 1] - sag[a]) * (col - a)
+            dip = sag * np.sin(np.pi * (np.arange(4)[:, None] + 0.5) / 4)
+            up = np.array((0.40, 0.58, 0.78, 0.98))[:, None] - 0.8 * dip
+            deep = np.array((-0.23, -0.285, -0.355, -0.42))[:, None] - 0.4 * dip
+            k = np.clip((y > up).sum(0) - 1, 0, 2)
+            n = np.arange(len(y))
+            f = np.clip((y - up[k, n]) / (up[k + 1, n] - up[k, n]), -0.5, 1)
+            back = deep[k, n] + f * (deep[k + 1, n] - deep[k, n])
+            on = (np.abs(x) < 0.265) & (y > 0.33) & (y < 0.99)
+            q[:, 2] = np.where(on, np.maximum(z, back + 0.02 + 0.15 * np.clip(z - back, -0.04, 0)), z)
+            set_points(o, q)
         under = np.concatenate([points(o) for o, _, k in H.parts if k in ("trousers", "jacket", "skin")])
         for z in np.arange(-0.24, 0.32, 0.06):  # what the canvas has to clear
             row = [under[(np.abs(under[:, 2] - z) < 0.03) & (np.abs(under[:, 0] - x) < 0.03), 1].min(initial=9) for x in np.arange(-0.24, 0.27, 0.06)]
