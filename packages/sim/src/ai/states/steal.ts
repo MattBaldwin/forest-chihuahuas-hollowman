@@ -39,6 +39,7 @@ export const steal: AiState = {
       }
       // It runs away from the cache it robbed.
       b.fleeFrom = { x: cache.at.x, z: cache.at.z };
+      b.robbedAt = { x: cache.at.x, z: cache.at.z };
       return 'ESCAPE';
     }
     goTo(b, cacheEdge(v, b, cache), 'WALK');

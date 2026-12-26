@@ -101,6 +101,8 @@ export interface Brain {
 
   /** A thief (#50): the item it carries off, or null. */
   carrying: string | null;
+  /** Where it robbed what it carries: it is gone only once `escapeDistance` from here. */
+  robbedAt: PathPoint | null;
   /** The cache it is raiding, or null. */
   raid: number | null;
   /** Earliest tick it may set out on a raid (after a failed one). */
@@ -259,7 +261,10 @@ export function provoked(b: Brain, v: AiView): boolean {
  * for it; a hunter alert to someone gives chase; anything it is suspicious of, it goes to look at.
  */
 export function noticed(b: Brain, v: AiView): AiStateName | undefined {
-  // A thief (#50) goes for a cache with something in it before anything else.
+  // A thief (#50) carrying something gets away with it, whatever turned it aside on the way
+  // (light, a fright, a stun) and whatever is left in the cache.
+  if (b.carrying !== null && b.def.ai.thief) return 'ESCAPE';
+  // A thief goes for a cache with something in it before anything else.
   if (b.def.ai.thief && !b.returning && v.tick >= b.raidReadyAt && v.raidable().length > 0) {
     return 'STEAL';
   }

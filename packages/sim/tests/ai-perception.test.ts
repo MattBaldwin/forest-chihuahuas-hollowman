@@ -58,6 +58,7 @@ function brain(d: EnemyDef): Brain {
     provokedBy: null,
     provokedUntil: -1,
     carrying: null,
+    robbedAt: null,
     raid: null,
     raidReadyAt: 0,
     sneakLineAt: 0,

@@ -361,12 +361,35 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         itemId: b.carrying,
         at: { x: p.x, y: p.y, z: p.z },
       });
+      // Gone with it: announced once, and nothing left to drop when it is taken away.
+      b.carrying = null;
       departing.push(b.eid);
     },
   };
 
   /** Thieves gone this tick: taken away after everyone has thought. */
   const departing: number[] = [];
+
+  /**
+   * A thief lets go of what it carries (#50), at its feet: a world item anyone can pick up. The
+   * one way an item leaves a thief other than an announced escape, so nothing ever vanishes:
+   * caught, killed, or taken out of the world (despawned at dawn or out of sight).
+   */
+  function dropCarried(b: Brain, p: { x: number; y: number; z: number }, by: number | null): void {
+    if (b.carrying === null) return;
+    const itemId = b.carrying;
+    b.carrying = null;
+    const itemEntityId = deps.caches?.drop(p, itemId) ?? -1;
+    deps.events.emit({
+      type: 'ENEMY_DROPPED_LOOT',
+      tick: tickNow,
+      entityId: b.eid,
+      itemId,
+      itemEntityId,
+      by,
+      at: { x: p.x, y: p.y, z: p.z },
+    });
+  }
 
   /** A thief says one of its `kind` lines, if it has any (#50): a speech bubble. */
   function say(b: Brain, kind: EnemyLineKind): void {
@@ -418,20 +441,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     b.fleeFrom = threat ? { x: threat.x, z: threat.z } : { x: p.x, z: p.z };
     b.raid = null;
     b.raidReadyAt = tickNow + ticksIn(thief.raidCooldownSeconds);
-    if (b.carrying !== null) {
-      const itemId = b.carrying;
-      b.carrying = null;
-      const itemEntityId = deps.caches?.drop(p, itemId) ?? -1;
-      deps.events.emit({
-        type: 'ENEMY_DROPPED_LOOT',
-        tick: tickNow,
-        entityId: b.eid,
-        itemId,
-        itemEntityId,
-        by: touched ? by : null,
-        at: { x: p.x, y: p.y, z: p.z },
-      });
-    }
+    dropCarried(b, p, touched ? by : null);
     say(b, 'CAUGHT');
     return 'FLEE';
   }
@@ -601,6 +611,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (!p) continue;
       CombatControl.buttons[b.eid] = 0;
       if (Combat.state[b.eid]?.action === 'DEFEATED') {
+        // A thief struck down (#50) drops what it carries, even to a killing blow.
+        dropCarried(b, p, null);
         goTo(b, null, 'STOP');
         b.face = null;
         continue;
@@ -993,6 +1005,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         provokedBy: null,
         provokedUntil: -1,
         carrying: null,
+        robbedAt: null,
         raid: null,
         raidReadyAt: tickNow,
         sneakLineAt: tickNow,
@@ -1012,6 +1025,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       enter(b, 'IDLE');
     },
     forget(eid) {
+      // A thief taken out of the world still carrying (#50: despawned at dawn or out of sight)
+      // leaves the item where it stood.
+      const b = brains.get(eid);
+      const p = at(eid);
+      if (b && p) dropCarried(b, p, null);
       brains.delete(eid);
       exposed.delete(eid);
       deps.observation.forget(eid);

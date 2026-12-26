@@ -1,6 +1,10 @@
 import { EnemyType, loadGameContent } from '@fch/content';
 import { INPUT_BUTTON, type SimEvent } from '@fch/protocol';
+import { createRng } from '@fch/shared';
 import { describe, expect, it } from 'vitest';
+import type { AiView, Brain } from '../src/ai/brain';
+import { DEFAULT_AI } from '../src/ai/config';
+import { escape } from '../src/ai/states/escape';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim, type Sim } from '../src/sim';
 
@@ -13,6 +17,7 @@ import { createSim, type Sim } from '../src/sim';
 const CONTENT = loadGameContent();
 const THIEF = CONTENT.require(EnemyType, 'enemy.snot-meat').ai.thief!;
 const CONTENT_LINES = THIEF.lines;
+const HEALTH = CONTENT.require(EnemyType, 'enemy.snot-meat').healthMax;
 
 /** Yaw that faces from `a` to `b` (sim convention: yaw 0 faces -Z). */
 const facing = (a: { x: number; z: number }, b: { x: number; z: number }) =>
@@ -303,5 +308,192 @@ describe('Snot Meat (#50)', () => {
     const events = f.run(20 * 30);
     expect(ofType(events, 'ENEMY_STOLE')).toEqual([]);
     expect(f.sim.stash.count('item.wood')).toBe(4);
+  });
+  it('drops it to a killing blow, once, at his real health (review of #367)', () => {
+    const at = { a: { x: STASH.x + 10, z: STASH.z } };
+    const f = field(at);
+    f.until((e) => ofType(e, 'ENEMY_STOLE').length > 0, 20 * 30);
+    f.look.a = facing(at.a, f.pos(f.snot));
+    f.run(2);
+    const p = f.pos(f.snot);
+    // One blow well past his whole health.
+    const foe = f.sim.spawnCombatant({
+      faction: 'PLAYERS',
+      position: { x: p.x, y: 0, z: p.z + 1.2 },
+      yaw: 0,
+      healthMax: 10_000,
+      stats: { DAMAGE: HEALTH * 10 },
+    });
+    const events: SimEvent[] = [];
+    for (let i = 0; i < 60 && ofType(events, 'ENTITY_DEFEATED').length === 0; i++) {
+      f.sim.setCombatantControl(foe, { buttons: i % 2 === 0 ? INPUT_BUTTON.ATTACK_LIGHT : 0 });
+      events.push(...f.run(1));
+    }
+    f.sim.setCombatantControl(foe, { buttons: 0 });
+    events.push(...f.run(20 * 5));
+    const hits = ofType(events, 'ENTITY_DAMAGED').filter((e) => e.entityId === f.snot);
+    expect(hits).toHaveLength(1);
+    expect(ofType(events, 'ENTITY_DEFEATED').map((e) => e.entityId)).toContain(f.snot);
+    const dropped = ofType(events, 'ENEMY_DROPPED_LOOT');
+    expect(dropped).toHaveLength(1);
+    expect(dropped[0]).toMatchObject({ entityId: f.snot, itemId: 'item.wood' });
+    // It lies on the ground for anyone to pick up.
+    expect(f.sim.snapshot().entities[dropped[0]!.itemEntityId]?.item?.itemId).toBe('item.wood');
+    expect(ofType(events, 'ENEMY_ESCAPED')).toEqual([]);
+  });
+
+  it('gets away with the last item even when light turns him on the way (review of #367)', () => {
+    const f = field(FAR, { stash: { 'item.wood': 1 } });
+    f.until((e) => ofType(e, 'ENEMY_STOLE').length > 0, 20 * 30);
+    expect(f.sim.stash.count('item.wood')).toBe(0);
+    // A light flares up right beside him, then goes out.
+    const p = f.pos(f.snot);
+    const lamp = f.sim.spawnCombatant({
+      faction: 'PROPS',
+      position: { x: p.x + 4, y: 0, z: p.z }, // out of his contact reach
+      healthMax: 1,
+    });
+    f.sim.attachLight(lamp, 'light.campfire');
+    const lit = f.run(20 * 3);
+    expect(ofType(lit, 'ENEMY_ESCAPED')).toEqual([]);
+    expect(ofType(lit, 'ENEMY_DROPPED_LOOT')).toEqual([]);
+    expect(f.sim.getAi(f.snot)!.carrying).toBe('item.wood');
+    expect(f.sim.getAi(f.snot)!.state).not.toBe('ESCAPE');
+    f.sim.despawnCombatant(lamp);
+    // Nothing left in the stash, but he still carries the wood: he goes on with it.
+    const after = f.until(
+      (e) => ofType(e, 'ENEMY_ESCAPED').length + ofType(e, 'ENEMY_DROPPED_LOOT').length > 0,
+      20 * 60,
+    );
+    expect(ofType(after, 'ENEMY_ESCAPED')).toEqual([
+      expect.objectContaining({ entityId: f.snot, itemId: 'item.wood' }),
+    ]);
+  });
+
+  it('leaves the item where he stood when taken out of the world carrying it (review of #367)', () => {
+    const f = field(FAR);
+    f.until((e) => ofType(e, 'ENEMY_STOLE').length > 0, 20 * 30);
+    f.run(5);
+    const p = f.pos(f.snot);
+    f.sim.despawnCombatant(f.snot);
+    const events = f.sim.events.drain();
+    const dropped = ofType(events, 'ENEMY_DROPPED_LOOT');
+    expect(dropped).toHaveLength(1);
+    expect(dist(dropped[0]!.at, p)).toBeLessThan(0.01);
+    expect(f.sim.snapshot().entities[dropped[0]!.itemEntityId]?.item?.itemId).toBe('item.wood');
+  });
+
+  it('is gone only once his escape distance from the stash', () => {
+    for (const snotAt of [
+      { x: STASH.x, z: STASH.z - 8 },
+      { x: STASH.x + 7, z: STASH.z },
+      { x: STASH.x - 5, z: STASH.z + 5 },
+    ]) {
+      const f = field(FAR, { snotAt });
+      const events = f.until((e) => ofType(e, 'ENEMY_ESCAPED').length > 0, 20 * 90);
+      const escaped = ofType(events, 'ENEMY_ESCAPED');
+      expect(escaped).toHaveLength(1);
+      expect(dist(escaped[0]!.at, STASH)).toBeGreaterThanOrEqual(THIEF.escapeDistance - 1e-3);
+    }
+  });
+
+  it('never makes an item vanish: stash, ground, carried and escaped always add up', () => {
+    for (const seed of ['p1', 'p2', 'p3', 'p4']) {
+      const rng = createRng(`conserve-${seed}`);
+      const at = { a: { x: STASH.x + 6, z: STASH.z + 6 }, b: { x: STASH.x - 6, z: STASH.z - 9 } };
+      const f = field(at);
+      const total = () => {
+        let ground = 0;
+        for (const e of Object.values(f.sim.snapshot().entities)) ground += e?.item?.count ?? 0;
+        return ground;
+      };
+      const STOCK = 2 + 3 + 4;
+      let escaped = 0;
+      let snot: number | null = f.snot;
+      let foe: number | null = null;
+      for (let t = 0; t < 20 * 120; t++) {
+        // Players turn and wander at random; now and then someone swings at him, or he is
+        // taken out of the world (dawn), and a fresh one comes.
+        if (rng.next() < 0.05) {
+          for (const id of ['a', 'b']) {
+            f.look[id] = rng.next() * Math.PI * 2;
+            f.walk[id] = rng.next() < 0.3 ? 1 : 0;
+          }
+        }
+        if (snot !== null && f.exists(snot) && foe === null && rng.next() < 0.004) {
+          const p = f.pos(snot);
+          foe = f.sim.spawnCombatant({
+            faction: 'PLAYERS',
+            position: { x: p.x, y: 0, z: p.z + 1.2 },
+            yaw: 0,
+            healthMax: 10_000,
+            stats: { DAMAGE: rng.next() < 0.5 ? HEALTH * 10 : 5 },
+          });
+        }
+        if (foe !== null) {
+          f.sim.setCombatantControl(foe, { buttons: t % 2 === 0 ? INPUT_BUTTON.ATTACK_LIGHT : 0 });
+          if (rng.next() < 0.05) {
+            f.sim.despawnCombatant(foe);
+            foe = null;
+          }
+        }
+        if (snot !== null && rng.next() < 0.002) {
+          if (f.exists(snot)) f.sim.despawnCombatant(snot);
+          snot = null;
+        }
+        if (snot === null && rng.next() < 0.01) {
+          snot = f.sim.spawnEnemy('enemy.snot-meat', { x: STASH.x, z: STASH.z - 8 });
+        }
+        const events = f.run(1);
+        escaped += ofType(events, 'ENEMY_ESCAPED').length;
+        if (snot !== null && !f.exists(snot)) snot = null;
+        const carried = snot !== null && f.sim.getAi(snot)?.carrying ? 1 : 0;
+        const stash = ['item.bone', 'item.marshmallow', 'item.wood']
+          .map((id) => f.sim.stash.count(id))
+          .reduce((x, y) => x + y, 0);
+        expect(stash + total() + carried + escaped).toBe(STOCK);
+      }
+      f.sim.dispose();
+    }
+  });
+  it('with nowhere dark to make for, runs on away and is gone only past his escape distance', () => {
+    // The ESCAPE state alone: no hideout anywhere, every point walkable, and he is moved
+    // straight to each goal he picks.
+    const def = CONTENT.require(EnemyType, 'enemy.snot-meat');
+    const me = { x: STASH.x + 2, y: 0, z: STASH.z };
+    let departedAt: { x: number; z: number } | null = null;
+    const b = {
+      eid: 7,
+      def,
+      carrying: 'item.wood',
+      robbedAt: { ...STASH },
+      fleeFrom: { ...STASH },
+      goal: null,
+      blocked: false,
+      face: null,
+      target: null,
+      path: [],
+      pathGoal: null,
+    } as unknown as Brain;
+    const v = {
+      tick: 0,
+      config: DEFAULT_AI,
+      position: () => me,
+      hideout: () => null,
+      walkablePointNear: (_b: Brain, around: { x: number; z: number }) => around,
+      depart: () => {
+        departedAt = { x: me.x, z: me.z };
+      },
+    } as unknown as AiView;
+    escape.enter?.(b, v);
+    for (let i = 0; i < 20 && departedAt === null; i++) {
+      escape.tick(b, v);
+      if (departedAt === null && b.goal) {
+        me.x = b.goal.x;
+        me.z = b.goal.z;
+      }
+    }
+    expect(departedAt).not.toBeNull();
+    expect(dist(departedAt!, STASH)).toBeGreaterThanOrEqual(THIEF.escapeDistance - 1e-3);
   });
 });
