@@ -119,8 +119,11 @@ import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/tar
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
-/** The target look's ember (`--color-ember`), for a foe's tinted edge. */
-const FOE_EMBER = '#ff7a2f';
+/**
+ * The target look's ember for a foe's tinted edge: `--color-ember` (#ff7a2f) lightened, because
+ * the scene's tone mapping pushed the screen's ember to red on a body's edge (round 12 final set).
+ */
+const FOE_EMBER = '#ffa05a';
 
 /** A player light's height when the roster has not said which light they carry yet, metres. */
 const FALLBACK_LIGHT_HEIGHT = 1.3;
@@ -267,7 +270,9 @@ export function createGameScene({
   };
   const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
     const state = gameStore.getState();
-    const id = selectFoeTarget(state);
+    // Down, nothing can be aimed (round 11): no diamond and no tinted foe either (round 12 set).
+    const self = state.localEntityId === null ? undefined : state.entities[state.localEntityId];
+    const id = self?.player?.downed ? null : selectFoeTarget(state);
     const body = id === null ? null : views.get(id)?.character?.body;
     const head = body?.getObjectByName('Head') ?? body?.getObjectByName('Hips');
     if (!head || id === null) {

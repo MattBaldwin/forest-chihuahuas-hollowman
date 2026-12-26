@@ -97,11 +97,20 @@ export const GROUND_RING_RADIUS = 0.55;
 /** Points round the ring tested for being in the clear. */
 const CLEAR_SAMPLES = 32;
 /**
- * Below this share of the ring in the clear the body's outline is lit instead; back to the ring
- * above `RING_CLEAR_BACK` (so it doesn't flicker between the two).
+ * Below this share of the ring clear of the touch controls the body's outline is lit instead
+ * (round 12 final set: a ring round the stick's base, mostly outside it, still read as a second
+ * joystick).
  */
-export const RING_CLEAR_MIN = 0.5;
-const RING_CLEAR_BACK = 0.6;
+export const RING_CLEAR_MIN = 0.75;
+/** And below this share once the local player's own box is counted too (round 12 review). */
+export const RING_CLEAR_ANY = 0.5;
+/** Back to the ring only this much above either (so it doesn't flicker between the two). */
+const RING_CLEAR_HYSTERESIS = 0.1;
+/**
+ * A ring point this close to a control (CSS px) counts as covered (round 12 final set: upright,
+ * a ring round the stick's base, mostly outside it, still read as a second joystick).
+ */
+const RING_COVER_MARGIN = 12;
 /**
  * A ring marker's pulse at its widest, CSS px (the disc's 22 px pulse ring scaled by 1.45, its
  * 2 px stroke and a gap): what a disc on the edge keeps off the controls.
@@ -544,12 +553,13 @@ export class PingMarkerLayer {
     if (mode === 'ground') {
       this.showEdge(m, false);
       const c = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? ping;
-      const covers = me ? [...controls, me] : controls;
-      const clear = ringClearShare(camera, c, view, covers, width, height);
+      // Clear of the controls (a ring hugging the stick reads as a second one), and clear of the
+      // controls and the player's own box together.
+      const ofControls = ringClearShare(camera, c, view, controls, width, height);
+      const clear = ringClearShare(camera, c, view, controls, width, height, me ? [me] : []);
+      const back = m.groundLook === 'outline' ? RING_CLEAR_HYSTERESIS : 0;
       const look: GroundLook =
-        clear < RING_CLEAR_MIN || (m.groundLook === 'outline' && clear < RING_CLEAR_BACK)
-          ? 'outline'
-          : 'ring';
+        ofControls < RING_CLEAR_MIN + back || clear < RING_CLEAR_ANY + back ? 'outline' : 'ring';
       if (m.groundLook !== look) {
         m.groundLook = look;
         m.root.dataset.ground = look;
@@ -934,8 +944,9 @@ const round = new Vector3();
 
 /**
  * The share of a ground ring round `c` (radius `GROUND_RING_RADIUS`) that is in the clear: on
- * screen inside `view`, and not under any of `covers` (the touch controls, the local player).
- * Points behind the camera are not in the clear.
+ * screen inside `view`, not under or within `RING_COVER_MARGIN` of any of `covers` (the touch
+ * controls), and not under any of `others` (the local player's own box). Points behind the camera
+ * are not in the clear.
  */
 export function ringClearShare(
   camera: Camera,
@@ -944,6 +955,7 @@ export function ringClearShare(
   covers: readonly ScreenBox[],
   width: number,
   height: number,
+  others: readonly ScreenBox[] = [],
 ): number {
   let clear = 0;
   for (let i = 0; i < CLEAR_SAMPLES; i++) {
@@ -955,7 +967,12 @@ export function ringClearShare(
     const x = (round.x + 1) * 0.5 * width;
     const y = (1 - round.y) * 0.5 * height;
     if (x < view.left || x > view.right || y < view.top || y > view.bottom) continue;
-    if (covers.some((b) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom)) continue;
+    const m = RING_COVER_MARGIN;
+    if (
+      covers.some((b) => x >= b.left - m && x <= b.right + m && y >= b.top - m && y <= b.bottom + m)
+    )
+      continue;
+    if (others.some((b) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom)) continue;
     clear++;
   }
   return clear / CLEAR_SAMPLES;

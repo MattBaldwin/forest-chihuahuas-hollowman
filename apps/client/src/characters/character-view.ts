@@ -155,6 +155,11 @@ const SEVERED_SCALE = 1e-4;
 
 /** A standing body drawn on the faded program for an edge tint: no visible fade. */
 export const EDGE_TINT_OPACITY = 0.999;
+/**
+ * The tint's strength at the very edge (round 12 final set: at the outline's 0.9 a foe's edge read
+ * as red-hot, not as the target look's ember).
+ */
+export const EDGE_TINT_STRENGTH = 0.6;
 
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 export class CharacterView {
@@ -422,7 +427,7 @@ export class CharacterView {
   setEdgeTint(color: Color | null): void {
     if (color) {
       if (this.opacityNow >= 1) this.setOpacity(EDGE_TINT_OPACITY);
-      this.setOutline(color);
+      this.setOutline(color, EDGE_TINT_STRENGTH);
       return;
     }
     this.setOutline(null);
@@ -433,13 +438,13 @@ export class CharacterView {
    * Light the body's edge in `color` (a scene colour), or stop with null (#296 round 12 review: a
    * downed teammate whose ground ring would be mostly hidden). Shows while the body is faded.
    */
-  setOutline(color: Color | null): void {
+  setOutline(color: Color | null, strength?: number): void {
     if (color === this.outlineNow || (color && this.outlineNow?.equals(color))) return;
     this.outlineNow = color;
     this.model.traverse((node) => {
       if (!(node instanceof Mesh) || node.userData.fchDepthTwin === true) return;
       const list = node.material as Material | Material[];
-      for (const m of Array.isArray(list) ? list : [list]) setOutline(m, color);
+      for (const m of Array.isArray(list) ? list : [list]) setOutline(m, color, strength);
     });
   }
 
