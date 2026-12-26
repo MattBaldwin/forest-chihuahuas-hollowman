@@ -1,5 +1,6 @@
 import { INPUT_BUTTON } from '@fch/protocol';
 import type { AiState } from '../brain';
+import { insideFire } from './perch';
 
 /** How high above its target's feet a diving flier strikes from, metres: at the face. */
 export const STRIKE_HEIGHT = 1.1;
@@ -29,6 +30,8 @@ export const dive: AiState = {
       return v.free(b.eid) && !b.attacking ? 'RETREAT' : undefined;
     }
     if (v.tick >= b.diveUntil) return 'RETREAT';
+    // Its target reached the fire (#52): it pulls up.
+    if (insideFire(b, v, at)) return 'RETREAT';
     b.flyTo = { x: at.x, y: at.y + STRIKE_HEIGHT, z: at.z };
     b.flySpeed = flight.diveSpeed;
     const me = v.position(b.eid);

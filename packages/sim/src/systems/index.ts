@@ -10,6 +10,7 @@ import { combatHitsSystem } from './combat-hits';
 import { enemyAiSystem, enemyMovementSystem } from './enemy-ai';
 import { inputSystem } from './input';
 import { knockbackSystem } from './knockback';
+import { campfireSystem } from './campfire';
 import { lightSystem } from './light';
 import { phaseClockSystem } from './phase-clock';
 import { interactionSystem } from './interaction';
@@ -30,6 +31,7 @@ export const SYSTEMS: readonly SystemDef[] = [
   interactionSystem,
   xpAwardsSystem,
   lightSystem,
+  campfireSystem,
   downedSystem,
   enemyAiSystem,
   enemyMovementSystem,

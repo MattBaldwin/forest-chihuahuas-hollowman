@@ -26,6 +26,8 @@ export default EnemyType.define({
   walkSpeed: 1.4,
   runSpeed: 3.6,
   disguise: { as: 'TREE', droppedBy: ['REVEALED'] },
+  // A minion of the Hollowman: no firelight (#52).
+  fearsFire: true,
   ai: {
     temperament: 'HUNTER',
     // It stands where it is, like a tree, until something comes near.

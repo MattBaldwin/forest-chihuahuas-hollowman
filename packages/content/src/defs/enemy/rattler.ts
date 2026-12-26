@@ -24,6 +24,8 @@ export default EnemyType.define({
   walkSpeed: 1.8,
   runSpeed: 5.2,
   areaWeakness: { minArcDegrees: 80, multiplier: 2 },
+  // A minion of the Hollowman: no firelight (#52).
+  fearsFire: true,
   ai: {
     temperament: 'HUNTER',
     patrolRadius: 8,

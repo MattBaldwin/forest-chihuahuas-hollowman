@@ -21,13 +21,15 @@ export const steal: AiState = {
     b.target = null;
     const cache = nearest(b, v);
     b.raid = cache?.id ?? null;
-    if (cache) goTo(b, cacheEdge(v, b, cache), 'WALK');
+    const at = cache ? standAt(b, v, cache) : null;
+    if (at) goTo(b, at, 'WALK');
   },
   tick(b, v) {
     if (b.carrying !== null) return 'ESCAPE';
     const thief = b.def.ai.thief;
     const cache = v.raidable().find((c) => c.id === b.raid) ?? null;
-    if (!thief || !cache || b.blocked) {
+    const at = cache ? standAt(b, v, cache) : null;
+    if (!thief || !cache || !at || b.blocked) {
       giveUp(b, v);
       return 'PATROL';
     }
@@ -42,10 +44,32 @@ export const steal: AiState = {
       b.robbedAt = { x: cache.at.x, z: cache.at.z };
       return 'ESCAPE';
     }
-    goTo(b, cacheEdge(v, b, cache), 'WALK');
+    goTo(b, at, 'WALK');
     return undefined;
   },
 };
+
+/** How far outside the camp fire's keep-out it stands to reach in, metres (#52). */
+const FIRE_EDGE = 0.25;
+
+/**
+ * Where it stands to reach into `cache`: its near edge, or, if the camp fire's safe zone covers
+ * that (#52), the point on the zone's edge nearest the cache. Null if the cache is out of its
+ * reach from there: the fire keeps it from that cache.
+ */
+function standAt(b: Brain, v: AiView, cache: AiCache): { x: number; z: number } | null {
+  const edge = cacheEdge(v, b, cache);
+  const out = v.keepOut(b);
+  if (!out || Math.hypot(edge.x - out.x, edge.z - out.z) >= out.r) return edge;
+  const dx = cache.at.x - out.x;
+  const dz = cache.at.z - out.z;
+  const d = Math.hypot(dx, dz);
+  const r = out.r + FIRE_EDGE;
+  const at =
+    d > 1e-3 ? { x: out.x + (dx / d) * r, z: out.z + (dz / d) * r } : { x: out.x + r, z: out.z };
+  const gap = Math.max(0, Math.hypot(at.x - cache.at.x, at.z - cache.at.z) - cache.radius);
+  return gap <= (b.def.ai.thief?.reach ?? 0) ? at : null;
+}
 
 function nearest(b: Brain, v: AiView): AiCache | null {
   let best: AiCache | null = null;
