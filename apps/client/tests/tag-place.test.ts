@@ -279,3 +279,37 @@ describe("#296 round 7: beside the ring, the tail's tip touches the ring's line"
     expect(Math.abs(tip[0]! - line)).toBeLessThanOrEqual(2);
   });
 });
+
+describe('#296 round 9: beside the ring, it slides a little to clear a button', () => {
+  // The round 9 frame, upright over #322's forest: the battery at the player's feet, the long
+  // name's tag 108 by 46. Level with the ring its top is 605, 4 pt into Jump's kept-clear box.
+  const LONG = { width: 108, height: 46 };
+  const target = { left: 130.1, top: 582.3, right: 189.7, bottom: 645.9 };
+  const ring = { x: 161.7, y: 628.1, rx: 38.9 };
+  const layout: TagLayout = {
+    width: 390,
+    height: 844,
+    crosshairY: 363.1,
+    portrait: true,
+    touch: true,
+    keepClear: [
+      { left: 28, top: 674, right: 142, bottom: 788 }, // the stick's ring
+      { left: 286, top: 684, right: 370, bottom: 768 }, // Use, in the corner
+      { left: 303, top: 551, right: 353, bottom: 601 }, // Jump
+      { left: 12, top: 619.3, right: 66, bottom: 673.3 }, // Crouch
+      { left: 304, top: 430, right: 352, bottom: 478 }, // Light
+    ],
+    player: { left: 123.3, top: 441.4, right: 192.9, bottom: 658.8 },
+    safe: { top: 47, right: 0, bottom: 34, left: 0 },
+    ring,
+  };
+
+  it('stands just lower, clear of Jump, the ring line 10 pt or more inside its side', () => {
+    const s = placeTag(target, layout, LONG);
+    expect(s, 'a tag, not the name on Use').not.toBeNull();
+    expect(s!.kind).toBe('BESIDE_RIGHT');
+    for (const k of layout.keepClear!) expect(overlaps(box(s!), k)).toBe(false);
+    expect(ring.y - s!.top).toBeGreaterThanOrEqual(10);
+    expect(s!.top + s!.height - ring.y).toBeGreaterThanOrEqual(10);
+  });
+});
