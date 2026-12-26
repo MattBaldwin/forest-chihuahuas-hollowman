@@ -52,11 +52,10 @@
 .stack {
   position: absolute;
   top: calc(max(var(--space-4), env(safe-area-inset-top)) + 132px);
-  left: 50%;
-  transform: translateX(-50%);
-  /* A 12 px margin each side on a 390 px phone. */
+  /* Edge to edge with the top bar: the health card's left and the clock's right (#296 round 10). */
+  left: max(var(--space-5), calc(env(safe-area-inset-left) + var(--hud-safe-gap)));
+  right: max(var(--space-5), calc(env(safe-area-inset-right) + var(--hud-safe-gap)));
   box-sizing: border-box;
-  width: min(360px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -208,6 +207,9 @@
 @media (max-height: 430px) {
   .stack {
     top: max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
     width: min(420px, calc(100vw - 2 * var(--space-6)));
   }
 
