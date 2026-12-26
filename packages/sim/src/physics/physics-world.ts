@@ -63,6 +63,8 @@ interface CharacterSlot {
   collider: Collider;
   /** Offset from feet (Transform position) to the capsule centre. */
   centerOffset: number;
+  /** The capsule's radius, m. */
+  radius: number;
 }
 
 export interface CharacterMoveResult {
@@ -95,6 +97,17 @@ export class PhysicsWorld {
   readonly character: CharacterConfig;
   /** Raw (wasm) inputs reused by the static queries below; see `StaticQueryScratch`. */
   private query: StaticQueryScratch | null = null;
+  /**
+   * Counts every change to the static world: a collider added or removed through this class.
+   * The character motor wakes every resting body when it changes (#381), so the static world is
+   * changed only here, never through `world` directly.
+   */
+  staticEpoch = 0;
+  /**
+   * Whether the character motor may skip bodies at rest (#381). On in play; tests and the bench
+   * switch it off to compare a run without the skip.
+   */
+  restBodies = true;
 
   constructor(dt: number, character: CharacterConfig = DEFAULT_CHARACTER) {
     const R = requireRapier();
@@ -161,6 +174,7 @@ export class PhysicsWorld {
       const positions = list.map((p) => ({ x: p.position.x, y: p.position.y, z: p.position.z }));
       const rotations = list.map((p) => p.rotation ?? { x: 0, y: 0, z: 0, w: 1 });
       this.world.createCollider(R.ColliderDesc.compound(shapes, positions, rotations));
+      this.staticEpoch++;
       yield;
     }
   }
@@ -185,6 +199,7 @@ export class PhysicsWorld {
       y: 1,
       z: rows * cellSize,
     }).setTranslation(hf.centerX, 0, hf.centerZ);
+    this.staticEpoch++;
     return this.world.createCollider(desc);
   }
 
@@ -208,7 +223,19 @@ export class PhysicsWorld {
     }
     desc.setTranslation(p.position.x, p.position.y, p.position.z);
     if (p.rotation) desc.setRotation(p.rotation);
+    this.staticEpoch++;
     return this.world.createCollider(desc);
+  }
+
+  /** Remove a static collider (from `addPrimitive` or `addHeightfield`): a door or wall gone. */
+  removeStatic(collider: Collider): void {
+    this.world.removeCollider(collider, true);
+    this.staticEpoch++;
+  }
+
+  /** A character capsule's radius, m, or undefined if the entity has none. */
+  characterRadius(eid: number): number | undefined {
+    return this.characters.get(eid)?.radius;
   }
 
   /**
@@ -236,7 +263,7 @@ export class PhysicsWorld {
     // with it (players' moves are predicted without enemies; enemies keep apart by steering).
     if (options.enemy) desc.setCollisionGroups(ENEMY_COLLIDER_GROUPS);
     const collider = this.world.createCollider(desc, body);
-    this.characters.set(eid, { body, collider, centerOffset });
+    this.characters.set(eid, { body, collider, centerOffset, radius: shape.radius });
   }
 
   removeCharacter(eid: number): void {

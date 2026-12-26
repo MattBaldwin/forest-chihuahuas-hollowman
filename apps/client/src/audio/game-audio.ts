@@ -40,6 +40,11 @@ const CHIHUAHUA_GROWL = 'sound.chihuahua-growl';
 const CHIHUAHUA_MOUTH_HEIGHT = 0.25;
 /** A thief got something from the camp (#50): unpanned, for everyone. */
 const THEFT_STAB = 'sound.theft-stab';
+/** The local player's flashlight starts to falter, and dies (#380): only its holder hears. */
+const FLASHLIGHT_CUES: Partial<Record<string, string>> = {
+  LOW: 'sound.flashlight-low',
+  EMPTY: 'sound.flashlight-dies',
+};
 
 export interface GameAudioOptions {
   engine: AudioEngine;
@@ -324,6 +329,14 @@ export class GameAudio {
       if (!this.engine.running) return;
       this.oneShots++;
       void playOneShot(this.engine, this.sound(THEFT_STAB), { random: this.random });
+      return;
+    }
+    // Private (`audience`): the authority sends each client only its own player's light.
+    if (e.type === 'LIGHT_CHANGED') {
+      const cue = e.audience !== undefined ? FLASHLIGHT_CUES[e.reason] : undefined;
+      if (!cue || !this.engine.running) return;
+      this.oneShots++;
+      void playOneShot(this.engine, this.sound(cue), { random: this.random });
       return;
     }
     let at: { x: number; y: number; z: number } | undefined;

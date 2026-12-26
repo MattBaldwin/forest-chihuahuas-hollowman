@@ -4,7 +4,13 @@ import {
   SessionPresetType,
   type DeathRulesDef,
 } from '@fch/content';
-import { INPUT_BUTTON, SERVER_TICK_HZ, type InputCommand, type SimEvent } from '@fch/protocol';
+import {
+  INPUT_BUTTON,
+  SERVER_TICK_HZ,
+  type InputCommand,
+  type Phase,
+  type SimEvent,
+} from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_COMBAT } from '../src/combat/config';
 import { packSpot } from '../src/downed/downed';
@@ -45,7 +51,11 @@ interface Party {
 
 function party(
   ids: string[],
-  o: { mode?: 'MULTIPLAYER' | 'SINGLE_PLAYER'; deathRules?: Partial<DeathRulesDef> } = {},
+  o: {
+    mode?: 'MULTIPLAYER' | 'SINGLE_PLAYER';
+    deathRules?: Partial<DeathRulesDef>;
+    startPhase?: Phase;
+  } = {},
 ): Party {
   const sim = createSim({
     seed: 'downed',
@@ -54,6 +64,7 @@ function party(
     deathRules: { ...RULES, ...o.deathRules },
     downedRulesOn: true,
   });
+  if (o.startPhase) sim.setStartPhase(o.startPhase);
   const eid: Record<string, number> = {};
   for (const id of ids) eid[id] = sim.addPlayer(id, { displayName: id.toUpperCase() });
   const seq: Record<string, number> = {};
@@ -404,7 +415,9 @@ describe('bleeding out (#42)', () => {
 
 describe('packs (#42)', () => {
   it('only the owner can take a pack until the next dawn, then teammates too', () => {
-    const p = party(['a', 'b']);
+    // From nightfall, not a whole day before it (#334): the pack drops in the night and the
+    // clock still runs through it to dawn.
+    const p = party(['a', 'b'], { startPhase: 'NIGHT' });
     p.sim.giveItem('a', 'item.wood', 4);
     p.knockDown('a');
     p.run(ticks(RULES.bleedOutSeconds) + 1);
@@ -417,8 +430,9 @@ describe('packs (#42)', () => {
     p.place('b', pack.x, pack.z + 1.2);
     p.step();
     expect(take('b')).toEqual({ ok: false, reason: 'NOT_YOURS' });
-    // Dawn comes (the clock runs through dusk and night).
-    while (p.sim.snapshot().phase !== 'DAWN') p.sim.tickOnce();
+    // Dawn comes (the clock runs through the night). The phase is read from the sim, not a whole
+    // snapshot each tick (#334).
+    while (p.sim.phase !== 'DAWN') p.sim.tickOnce();
     p.events.push(...p.sim.events.drain());
     expect(p.sim.getPacks()[0]!.shared).toBe(true);
     expect(ofType(p.events, 'PACK_CHANGED').map((e) => e.reason)).toEqual(['DROPPED', 'SHARED']);

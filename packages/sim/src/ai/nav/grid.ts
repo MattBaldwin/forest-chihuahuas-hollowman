@@ -45,6 +45,46 @@ export class NavGrid {
     return this.chunks.size;
   }
 
+  /** Whether the chunk holding world point (x, z) is built (tests, cost reports). */
+  builtAt(x: number, z: number): boolean {
+    const { cx, cz } = this.cellOf(x, z);
+    return this.chunks.has(this.keyOf(Math.floor(cx / this.n), Math.floor(cz / this.n)));
+  }
+
+  /**
+   * Build every chunk that reaches within `radius` metres of (x, z), one per `next()`, nearest
+   * first, and return how many it built (#377). Chunks already built are skipped. A chunk is a
+   * pure function of the world, so one built here is exactly the one `value` would build lazily;
+   * the grid stays lazy beyond. Loading drives it, so the first enemies' tick builds none.
+   */
+  *buildAround(x: number, z: number, radius: number): Generator<void, number, undefined> {
+    const size = this.n * this.cell;
+    const k0x = Math.floor((x - radius) / size);
+    const k1x = Math.floor((x + radius) / size);
+    const k0z = Math.floor((z - radius) / size);
+    const k1z = Math.floor((z + radius) / size);
+    const todo: { kx: number; kz: number; d: number }[] = [];
+    for (let kz = k0z; kz <= k1z; kz++) {
+      for (let kx = k0x; kx <= k1x; kx++) {
+        // The chunk's nearest point to (x, z).
+        const nx = Math.max(kx * size, Math.min(x, (kx + 1) * size));
+        const nz = Math.max(kz * size, Math.min(z, (kz + 1) * size));
+        const d = Math.hypot(nx - x, nz - z);
+        if (d <= radius) todo.push({ kx, kz, d });
+      }
+    }
+    todo.sort((a, b) => a.d - b.d || a.kz - b.kz || a.kx - b.kx);
+    let built = 0;
+    for (const { kx, kz } of todo) {
+      const key = this.keyOf(kx, kz);
+      if (this.chunks.has(key)) continue;
+      this.chunks.set(key, this.build(kx, kz));
+      built++;
+      yield;
+    }
+    return built;
+  }
+
   /** The cell holding world point (x, z). */
   cellOf(x: number, z: number): { cx: number; cz: number } {
     return { cx: Math.floor(x / this.cell), cz: Math.floor(z / this.cell) };
@@ -60,7 +100,7 @@ export class NavGrid {
     const n = this.n;
     const kx = Math.floor(cx / n);
     const kz = Math.floor(cz / n);
-    const key = (kx + 32768) * 65536 + (kz + 32768);
+    const key = this.keyOf(kx, kz);
     let chunk = this.chunks.get(key);
     if (!chunk) {
       chunk = this.build(kx, kz);
@@ -112,6 +152,10 @@ export class NavGrid {
       }
     }
     return true;
+  }
+
+  private keyOf(kx: number, kz: number): number {
+    return (kx + 32768) * 65536 + (kz + 32768);
   }
 
   private build(kx: number, kz: number): Uint8Array {
