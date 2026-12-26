@@ -1,7 +1,9 @@
 # Test starts: keeping the scenarios current
 
 Test starts (#306) let the owner and the agents play the game at three stages without playing up
-to them: **From scratch** (a new game), **Midway** and **Endgame**. They are under Single Player
+to them: **From scratch** (a new game), **Midway** and **Endgame**. One more shows a single moment
+instead of a stage: **Failing flashlight** (#380) is a new game at night with a minute of
+flashlight left, to see and hear it falter and die. They are under Single Player
 → **Test starts** in builds that have the test kit: dev, the end-to-end build, and the Pages
 preview (`VITE_TEST_KIT=on`). A production build doesn't include them
 (`apps/client/scripts/check-bundle.mjs` fails the build if it does), and the game server never

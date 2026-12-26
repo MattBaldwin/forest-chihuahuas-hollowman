@@ -65,7 +65,9 @@ describe('enemies in the way of the view (#310)', () => {
   });
   it('fade over a player who lies there, low ones too', () => {
     expect(foe(0.1, 0.9, { down: true })).toBeLessThan(0.6);
-    expect(foe(0.1, 0.9, { height: 0.7, down: true })).toBeLessThan(0.75);
+    // One knee-high hides them from right beside them, and no longer from a step away.
+    expect(foe(0.05, 0.4, { height: 0.7, down: true })).toBeLessThan(0.75);
+    expect(foe(0.05, 0.4, { height: 0.7 })).toBe(1);
   });
   it('fade within a metre of the camera, whichever side', () => {
     const low = { x: 0, y: 1.6, z: 3 };

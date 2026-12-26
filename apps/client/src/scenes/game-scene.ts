@@ -55,6 +55,7 @@ import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
 import { SimFireFollower } from '../engine/lighting/sim-fire';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
+import { FlashlightFalter } from '../engine/lighting/flashlight-falter';
 import { FlashlightSwitch } from '../engine/lighting/flashlight-switch';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
 import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
@@ -279,6 +280,8 @@ export function createGameScene({
   };
   // Every flashlight is drawn as the sim has it (#375); the local one shows a press at once.
   const localFlashlight = new FlashlightSwitch();
+  // A light running low falters before it dies (#380): its low line is content's.
+  const falter = new FlashlightFalter((id) => gameContent().get(LightType, id)?.low?.secondsLeft);
   const simLightOn = (id: EntityId | undefined) =>
     id === undefined ? undefined : session?.mirror.get(id)?.player?.light?.on;
   // Review captures (debug builds): effect time still to show once the game is held.
@@ -629,6 +632,8 @@ export function createGameScene({
               clearance: view.character?.groundClearance() ?? null,
               planted: view.character?.planted ?? null,
               beam: h.flashlight.on, // #375: whether its flashlight is drawn lit
+              beamLevel: h.flashlight.level, // #380: how bright, below 1 as it falters
+              falter: falter.view(h.id) ?? null, // #380: where it is in its last stretch
             })),
           // The contact-shadow pool: blobs drawn last frame (#198).
           __FCH_CONTACT_SHADOWS__: () => shadows,
@@ -817,7 +822,10 @@ export function createGameScene({
         // Checked as the events land: a frame on a software rasterizer outlasts a droplet.
         if (DEBUG_HANDLES) checkHoldCue();
       });
-      stopFireEvents = session.onEvents((events) => simFire.handle(events, time));
+      stopFireEvents = session.onEvents((events) => {
+        simFire.handle(events, time);
+        falter.hear(events);
+      });
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
 
@@ -1231,6 +1239,21 @@ export function createGameScene({
           h.flashlight.on = !steady && simLightOn(h.id) === true;
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
         }
+        const light = session.mirror.get(h.id)?.player?.light;
+        // Review captures can set the falter clock (`__FCH_FALTER_CLOCK__`, sim seconds) to show
+        // a chosen moment of a light's last stretch, frame by frame (debug builds only).
+        const pinned = DEBUG_HANDLES
+          ? (window as { __FCH_FALTER_CLOCK__?: number }).__FCH_FALTER_CLOCK__
+          : undefined;
+        if (pinned !== undefined) falter.pinClock(pinned);
+        const simNow = pinned ?? session.mirror.latestTimeMs / 1000;
+        h.flashlight.level = falter.level(
+          h.id,
+          light,
+          pinned ?? time,
+          simNow,
+          reducedMotion?.matches === true,
+        );
         // The light arm goes with the body while the other one swings.
         const loose = h.hand.shown && view.character?.swinging ? 1 : 0;
         h.flashlight.update(view.root, aim, yaw, dt, loose);
@@ -1383,6 +1406,7 @@ export function createGameScene({
       time = 0;
       prevButtons = 0;
       localFlashlight.reset();
+      falter.reset();
       if (campfireMapsHeld) releaseCampfireMaps(assets);
       campfireMapsHeld = false;
       if (holdsAssets) {

@@ -69,6 +69,8 @@ const OVER = [-0.1, 0.15] as const;
 /** Where the player's body has to be seen: the hips, and what is left of that lying down (m). */
 const HIPS = 0.9;
 const LYING = 0.25;
+/** Who bends over one who lies there stands right beside them: up to this share of the way. */
+const OVER_ONE_LYING = 0.95;
 
 /**
  * How solid an enemy of `height` metres standing at `feet` is drawn, for a camera at `eye` and the
@@ -96,7 +98,10 @@ export function enemyOpacity(
     const line = eye.y + (player.y + (down ? LYING : HIPS) - eye.y) * along;
     const beside = smooth(COVERS[0], COVERS[1], Math.hypot(x - px * along, z - pz * along));
     const below = smooth(OVER[0], OVER[1], line - top);
-    clear = Math.min(clear, Math.max(beside, below, smooth(LINE_END, 1, along)));
+    clear = Math.min(
+      clear,
+      Math.max(beside, below, smooth(down ? OVER_ONE_LYING : LINE_END, 1, along)),
+    );
   }
   return ENEMY_FLOOR + (1 - ENEMY_FLOOR) * clear;
 }
