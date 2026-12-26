@@ -87,6 +87,7 @@ import { gameContent } from '../content';
 import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
+import { resetCraftingState } from '../state/crafting-store';
 import { createWorldItemModels } from './gathering/world-item-models';
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
 import { resetChihuahuaState } from '../state/chihuahua-store';
@@ -1104,6 +1105,7 @@ export function createGameScene({
       gathering?.dispose();
       gathering = null;
       resetInteractionState();
+      resetCraftingState();
       resetChihuahuaState();
       resetEnemyState();
       vegetation?.dispose();
