@@ -766,12 +766,26 @@ export function chair(canvasColor: string, taken = false): SetPiece {
   const cloth = new Builder();
   const rng = createRng(`chair/${taken}`);
   const metal = c('#8d6a48');
-  const rod = (a: Vector3, b: Vector3, r = 0.026) =>
+  const worn = metal.clone().multiplyScalar(0.8);
+  /** Closed at both ends: they stick out past what they hold, some at eye level. */
+  const rod = (a: Vector3, b: Vector3, r = 0.026) => {
+    const sides = 7;
+    const first = wood.count;
     tube(
       wood,
       [a, b].map((at) => ({ at, radius: r, color: metal })),
-      7,
+      sides,
     );
+    const along = b.clone().sub(a).normalize();
+    for (const end of [0, 1]) {
+      const rim = Array.from({ length: sides }, (_, i) => {
+        const at = V().fromArray(wood.position, (first + end * (sides + 1) + i) * 3);
+        return wood.vertex(at, along.clone().multiplyScalar(end * 2 - 1), worn, 0, 0);
+      });
+      for (let i = 1; i < sides - 1; i++)
+        wood.index.push(rim[0]!, rim[end ? i : i + 1]!, rim[end ? i + 1 : i]!);
+    }
+  };
   // The seat's edge from front to back: height by z. It stops short of the sitter's calves.
   const EDGE = [
     [0.232, 0.442],

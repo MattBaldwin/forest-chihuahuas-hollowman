@@ -88,8 +88,8 @@ export const T = {
   ltPlaces: { value: DARK_PLACES.map((p) => new Vector4(...p)) },
   /** The lanterns nearest the camera: where, and how bright (0 by day). */
   /** What is going: x, z and how much is left (`Openings`). */
-  /** Where the camera is (x, z), and how far from it things cast the sun's shadow (m). */
-  ltCast: { value: new Vector3(0, 0, 1e6) },
+  /** How far from the camera shadows show (m). */
+  ltShade: { value: 1e6 },
   /** The player's chest while the camera follows them, or far below the camera (`BOUGH`). */
   ltWho: { value: new Vector3(0, -1e6, 0) },
   ltOpen: { value: Array.from({ length: OPENINGS }, () => new Vector3(1e6, 1e6, 1)) },

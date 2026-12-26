@@ -133,14 +133,98 @@ describe('look trial (#315)', () => {
     expect(near!.count).toBeLessThan(15);
     expect(near!.count + far!.count).toBeGreaterThanOrEqual(39);
     expect(near!.count + far!.count).toBeLessThan(46);
-    // Shadows of what stands behind the camera still fall into view, so those are cast too.
     expect(caster!.count).toBe(0);
-    expect(caster!.userData.casting).toBeGreaterThan(48);
     expect(caster!.userData.near).toBeLessThan(caster!.userData.casting as number);
     // Turned round, the 20 behind are ahead.
     camera.rotation.y = Math.PI;
     scatter.update(camera);
     expect(near!.count + far!.count).toBeLessThan(26);
+  });
+
+  it('casts by where a shadow falls, not by where the thing stands', () => {
+    const casting = (sun: Vector3) => {
+      const scatter = new Scatter(1, 30, Infinity, 0, sun.normalize());
+      scatter.add(line());
+      scatter.update(new PerspectiveCamera(50, 1, 0.1, 200));
+      return (scatter.root.children[2] as InstancedMesh).userData.casting as number;
+    };
+    // Half a metre high under a sun this low, a plant throws its shadow some twenty metres.
+    const ahead = casting(new Vector3(0, 0.025, -1));
+    const overhead = casting(new Vector3(0, 1, 0));
+    expect(ahead).toBeGreaterThan(overhead + 15);
+  });
+
+  it('never starts or drops a shadow that shows, walking and turning through any forest', () => {
+    const SHOWN = 40;
+    const tall = 18;
+    const wide = 3;
+    for (const seed of ['shadows/a', 'shadows/b'])
+      for (const sun of [new Vector3(-0.5, 0.43, -0.72), new Vector3(-0.42, 0.55, -0.72)]) {
+        sun.normalize();
+        const trees = grove(createRng(seed));
+        const matrices = new Float32Array(trees.length * 16);
+        trees.forEach((t, i) => {
+          for (const k of [0, 5, 10]) matrices[i * 16 + k] = t.size;
+          matrices.set([t.x, drawnHeight(t.x, t.z), t.z, 1], i * 16 + 12);
+        });
+        const geometry = new BoxGeometry(2 * wide, tall, 2 * wide).translate(0, tall / 2, 0);
+        const material = new MeshBasicMaterial();
+        const scatter = new Scatter(1, SHOWN, Infinity, 0, sun);
+        scatter.add({
+          material,
+          levels: [{ geometry, until: 60 }],
+          casters: [{ geometry, material }],
+          matrices,
+          colors: new Float32Array(trees.length * 3),
+          cell: 1,
+          reach: 20,
+        });
+        const caster = scatter.root.children[1] as InstancedMesh;
+        const camera = new PerspectiveCamera(60, 0.46, 0.1, 300);
+        const p = new Vector3();
+        /** Whether any of a tree's shadow lies on ground that is in the picture and near enough. */
+        const shows = (key: string) => {
+          const [x, z] = key.split(' ').map(Number) as [number, number];
+          const t = trees.find((o) => Math.fround(o.x) === x && Math.fround(o.z) === z)!;
+          for (let h = 0; h <= 1; h += 0.05)
+            for (const side of [-1, 0, 1]) {
+              const up = h * tall * t.size;
+              const at = side * wide * t.size;
+              p.set(t.x + at - (sun.x / sun.y) * up, 0, t.z + at - (sun.z / sun.y) * up);
+              p.y = drawnHeight(p.x, p.z);
+              if (p.distanceTo(camera.position) > SHOWN) continue;
+              p.project(camera);
+              if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(p.z) < 1) return true;
+            }
+          return false;
+        };
+        let last: Set<string> | null = null;
+        let changes = 0;
+        for (let i = 0; i < 420; i++) {
+          // Up the trail, then once round on the spot.
+          const z = -Math.min(i, 300) * 0.15;
+          camera.position.set(2, drawnHeight(2, z) + 2, z);
+          camera.rotation.set(-0.12, i > 300 ? ((i - 300) / 120) * Math.PI * 2 : 0, 0, 'YXZ');
+          scatter.update(camera, i / 30);
+          const m = caster.instanceMatrix.array;
+          const now = new Set<string>();
+          for (let k = 0; k < (caster.userData.casting as number); k++)
+            now.add(`${m[k * 16 + 12]} ${m[k * 16 + 14]}`);
+          for (const key of new Set([...now, ...(last ?? now)])) {
+            if (now.has(key) === (last ?? now).has(key)) continue;
+            changes++;
+            // It may come in a frame before it shows, never after; and go only once it does not.
+            if (!now.has(key)) expect(shows(key), `${seed}: ${key} at frame ${i}`).toBe(false);
+          }
+          // Whatever shows is there, which also says that nothing came late.
+          for (const t of i % 10 ? [] : trees) {
+            const key = `${Math.fround(t.x)} ${Math.fround(t.z)}`;
+            if (shows(key)) expect(now.has(key), `${seed}: ${key} at frame ${i}`).toBe(true);
+          }
+          last = now;
+        }
+        expect(changes).toBeGreaterThan(50);
+      }
   });
 
   it('simplifies a view that costs too much, and drops nothing from it', () => {

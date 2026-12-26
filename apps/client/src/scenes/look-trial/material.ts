@@ -14,7 +14,6 @@ import {
 } from 'three';
 import { plainNear } from './flag';
 import { DARK_PLACES } from './layout';
-import { LAMP_REACH } from './scatter';
 import { LEAF_CELL } from './textures';
 import { OPENINGS, TRUNK_REACH } from './openings';
 import { LAMPS, T } from './uniforms';
@@ -114,7 +113,8 @@ export const SMOOTH_SHADOWS = ((): string => {
   const end = ') * 0.2;';
   const to = chunk.indexOf(end, from);
   if (from < 0 || to < 0) throw new Error('three changed its shadow filter');
-  return `${chunk.slice(0, from)}
+  return `uniform float ltShade;
+${chunk.slice(0, from)}
     vec2 uv = shadowCoord.xy * shadowMapSize;
     vec2 base = floor( uv + 0.5 );
     vec2 st = uv + 0.5 - base;
@@ -127,7 +127,11 @@ export const SMOOTH_SHADOWS = ((): string => {
     for ( int j = 0; j < 3; j ++ )
       for ( int i = 0; i < 3; i ++ )
         shadow += wu[ i ] * wv[ j ] * texture( shadowMap, vec3( base + vec2( du[ i ], dv[ j ] ), shadowCoord.z ) );
-    shadow /= 144.0;${chunk.slice(to + end.length)}`;
+    shadow /= 144.0;
+    // Shadows end by where they fall, all alike: with the distance, and at the edge of the map.
+    vec2 rim = min( shadowCoord.xy, 1.0 - shadowCoord.xy );
+    shadowIntensity *= smoothstep( 0.0, 0.05, min( rim.x, rim.y ) )
+      * ( 1.0 - smoothstep( ltShade * 0.75, ltShade, length( vViewPosition ) ) );${chunk.slice(to + end.length)}`;
 })();
 
 /** Crowns shade themselves softly: hard shade among leaves reads as black blots. */
@@ -770,8 +774,6 @@ if ( vLtKeep >= 0.0 ) outgoingLight *= vLtKeep * vLtKeep; // so bright that a tr
   return m;
 }
 
-/** How many metres a shadow takes to come in at the edge of its reach. */
-const THIN = 5;
 /**
  * The shadow of leaves: the crown's cards, with gaps that line up through the whole crown along the
  * light, so sun and moon reach the ground in pools instead of one flat shade. With `aHold` set it is
@@ -789,12 +791,12 @@ export function dappledDepth(leaves: Texture): MeshDepthMaterial {
   Object.defineProperty(m, 'map', { get: () => leaves, set: () => {} });
   Object.defineProperty(m, 'alphaTest', { get: () => 0.5, set: () => {} });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltOpen, ltCast: T.ltCast });
+    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltOpen });
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
-uniform vec3 ltCast; varying vec2 vGap; varying vec2 vWhole; attribute float aHold; uniform vec3 ltSunDir;${KEEP}`,
+varying vec2 vGap; varying vec2 vWhole; attribute float aHold; uniform vec3 ltSunDir;${KEEP}`,
       )
       .replace(
         '#include <project_vertex>',
@@ -805,10 +807,12 @@ uniform vec3 ltCast; varying vec2 vGap; varying vec2 vWhole; attribute float aHo
   ltFrom = modelMatrix * instanceMatrix;
 #endif
   ltAt = ltFrom * ltAt;
-  // Over the last metres of its reach a shadow thins out, or a tree's falls across the path between
-  // two frames. A lamp reaches less far than the sun, whose view alone is square-on.
-  float ltFar = isPerspectiveMatrix( projectionMatrix ) ? ${LAMP_REACH.toFixed(1)} : ltCast.z;
-  float ltThere = 1.0 - smoothstep( ltFar - ${THIN.toFixed(1)}, ltFar, distance( ltFrom[ 3 ].xz, ltCast.xy ) );
+  // Low things and what a lamp shines on stop casting by their distance, thinning out as they go.
+  // How far along that is comes as their colour; a lamp's view, unlike the sun's, has perspective.
+  float ltThere = 1.0;
+#ifdef USE_INSTANCING_COLOR
+  ltThere = isPerspectiveMatrix( projectionMatrix ) ? instanceColor.y : instanceColor.x;
+#endif
   vWhole = vec2( aHold, min( ltKeep( ltFrom[ 3 ].xyz ), ltThere ) );
   vGap = ltAt.xz - ltSunDir.xz / ltSunDir.y * ltAt.y;`,
       );
@@ -826,9 +830,9 @@ float gapNoise( vec2 p ) { vec2 i = floor( p ); vec2 f = fract( p ); f = f * f *
         `float gap = 0.62 * gapNoise( vGap * 0.55 + 7.0 ) + 0.26 * gapNoise( vGap * 1.7 ) + 0.12 * gapNoise( vGap * 5.0 );
   // The shadow goes with what throws it.
   if ( vWhole.y <= ${DOTS} ) discard;
-  // Only leaves have gaps, in them and between them.
+  // Only leaves have gaps in them, and only crowns have some between them.
   if ( vWhole.x < 0.5 ) {
-    if ( gap > 0.5 ) discard;
+    if ( vWhole.x > -0.5 && gap > 0.5 ) discard;
     #include <map_fragment>
   }`,
       );

@@ -90,7 +90,7 @@ import {
   watchers,
   GONE,
 } from './traces';
-import { SCRIPT, setScript, T } from './uniforms';
+import { LAMPS, SCRIPT, setScript, T } from './uniforms';
 
 /**
  * Lush late summer: rich greens, warm where the sun lands and blue-green where it doesn't. A plant
@@ -153,8 +153,9 @@ export class LookTrial {
       shadows ? moonShadowExtent + 10 : 0,
       quality.level === 'LOW' ? 275_000 : 695_000,
       quality.level === 'LOW' ? 11_000 : 16_000,
+      T.ltSunDir.value,
     );
-    T.ltCast.value.z = shadows ? moonShadowExtent + 10 : 1e6;
+    T.ltShade.value = moonShadowExtent + 10;
     this.player = player;
     this.root.name = 'look-trial';
     this.root.add(this.plants.root);
@@ -410,6 +411,16 @@ export class LookTrial {
     );
   }
 
+  /** What throws the shadow of something solid. */
+  private plain(geometry: BufferGeometry, material: Material): Caster {
+    return { geometry: solid(geometry), material, depth: this.gaps };
+  }
+
+  /** What throws the shadow of a low plant: its leaves, without the gaps between a crown's. */
+  private low(geometry: BufferGeometry, material: Material): Caster {
+    return { geometry: solid(geometry, -1), material, depth: this.gaps };
+  }
+
   private scatter(
     material: Material,
     levels: readonly Level[],
@@ -635,7 +646,6 @@ export class LookTrial {
           {
             cell: 1,
             reach: 3.6,
-            castWithin: 20,
             casters: [{ geometry: far, material: props, depth: this.gaps }],
           },
         );
@@ -747,8 +757,7 @@ export class LookTrial {
     this.scatter(props, levels, at, {
       cell: 1,
       reach: 0.6,
-      castWithin: 20,
-      casters: [{ geometry: far, material: props }],
+      casters: [this.plain(far.clone(), props)],
     });
     this.scatter(this.flames, [{ geometry: flame, until: 120 }], at, { cell: 4, reach: 0.6 });
     const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
@@ -762,12 +771,18 @@ export class LookTrial {
     return d;
   }
 
-  /** The nearest lanterns light what is round them. */
+  /**
+   * The nearest lanterns light what is round them. Each dims towards nothing as it gets as far off
+   * as the first that has to wait, so that one takes over from another in the dark.
+   */
   private lamps(eye: Vector3): void {
     this.lanterns.sort((a, b) => a.distanceToSquared(eye) - b.distanceToSquared(eye));
+    const next = this.lanterns[LAMPS]?.distanceTo(eye) ?? Infinity;
     T.ltLamps.value.forEach((v, i) => {
       const at = this.lanterns[i];
-      if (at) v.set(at.x, at.y, at.z, 1.9 * (1 - T.ltDay.value));
+      if (!at) return;
+      const share = Math.min(1, (next - at.distanceTo(eye)) / HANDOVER);
+      v.set(at.x, at.y, at.z, 1.9 * (1 - T.ltDay.value) * share);
     });
   }
 
@@ -1003,7 +1018,7 @@ export class LookTrial {
         at,
         {
           tilt: 0.5,
-          casters: [{ geometry: fern(`fern${i}`, 0.95, FERN, 2), material: leaves }],
+          casters: [this.low(fern(`fern${i}`, 0.95, FERN, 2), leaves)],
           castWithin: 13,
         },
       ),
@@ -1015,7 +1030,7 @@ export class LookTrial {
       hostas,
       {
         tilt: 0.7,
-        casters: [{ geometry: rosette('hosta', 0.52, HOSTA, 3), material: leaves }],
+        casters: [this.low(rosette('hosta', 0.52, HOSTA, 3), leaves)],
         castWithin: 12,
       },
     );
@@ -1034,7 +1049,7 @@ export class LookTrial {
         shrub(`bush${i}`, 0.95, i ? LIME : BUSH, i ? 'small' : 'broad', d);
       this.scatter(leaves, this.levels(bush, [9, 15, 80]), at, {
         reach: 1.6,
-        casters: [{ geometry: bush(2), material: leaves }],
+        casters: [this.low(bush(2), leaves)],
       });
     });
 
@@ -1073,7 +1088,7 @@ export class LookTrial {
     const cobble = stone('hearth', 6, 0.86, '#a29b98', 0.82, 4);
     this.scatter(hearth, [{ geometry: cobble, until: 60 }], ring, {
       sink: 0.1,
-      casters: [{ geometry: stone('hearth', 6, 0.86, '#a29b98', 0.82, 2), material: hearth }],
+      casters: [this.plain(stone('hearth', 6, 0.86, '#a29b98', 0.82, 2), hearth)],
     });
     // Pebbles kicked to the trail's edges, and a few leaves down, thickest beside the way.
     const grit = grow(
@@ -1178,7 +1193,7 @@ export class LookTrial {
         {
           sink: ROCK_SINK,
           tilt: 0.8,
-          casters: [{ geometry: boulder(`rock${i}`, 1), material: stones }],
+          casters: [this.plain(boulder(`rock${i}`, 1), stones)],
         },
       ),
     );
@@ -1223,7 +1238,6 @@ export class LookTrial {
     if (player && Math.hypot(player.x - x, player.z - z) < 8)
       T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
     else T.ltWho.value.set(x, -1e6, z);
-    T.ltCast.value.setX(camera.position.x).setY(camera.position.z);
     if (!plainNear()) this.openings.update(camera.position, T.ltTime.value, T.ltOpen.value);
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
@@ -1295,7 +1309,14 @@ export class LookTrial {
     const { day, night } = SCRIPT;
     const n = (a: number, b: number) => b + (a - b) * daylight;
     mix(day.sun, night.sun, key.color);
-    key.position.copy(key.target.position).addScaledVector(T.ltSunDir.value, 60);
+    key.position.copy(key.target.position).addScaledVector(T.ltSunDir.value, SUN_AWAY);
+    const view = key.shadow.camera;
+    if (view.far !== SUN_AWAY + 60) {
+      // As much slack in metres as over the game's own, shorter range.
+      key.shadow.bias = -0.095 / (SUN_AWAY + 60);
+      view.far = SUN_AWAY + 60;
+      view.updateProjectionMatrix();
+    }
     key.intensity = n(day.sunPower, night.sunPower);
     // By the fire, hard moon shadows would show as rust-red stains.
     key.shadow.intensity = n(1, 0.62);
@@ -1321,6 +1342,10 @@ export class LookTrial {
   }
 }
 const scratch = new Color();
+/** A lantern this much nearer (m) than the first that has to wait burns at its full strength. */
+const HANDOVER = 2;
+/** So far off (m), the light's view holds every tree whose shadow comes near, to its top. */
+const SUN_AWAY = 110;
 
 /** Marks parts of one thing to go as a whole near the camera, and returns its box (`Openings`). */
 function whole(parts: readonly (BufferGeometry | undefined)[], body?: BufferGeometry): Hold {
@@ -1336,10 +1361,10 @@ function whole(parts: readonly (BufferGeometry | undefined)[], body?: BufferGeom
   for (const g of shapes) solid(g);
   return hold;
 }
-/** Marks a shape to go as a whole, and to throw a shadow without gaps. */
-function solid(g: BufferGeometry): BufferGeometry {
+/** Marks a shape to go as a whole, and to throw a shadow without gaps (-1: with a leaf's own). */
+function solid(g: BufferGeometry, mark = 1): BufferGeometry {
   const n = g.getAttribute('position').count;
-  return g.setAttribute('aHold', new BufferAttribute(new Float32Array(n).fill(1), 1));
+  return g.setAttribute('aHold', new BufferAttribute(new Float32Array(n).fill(mark), 1));
 }
 /** Straight up from the ground at (x, z), taken over `e` metres either way. */
 function lie(x: number, z: number, e: number, out: Vector3): Vector3 {
