@@ -192,7 +192,10 @@ export function createGameScene({
   const onRestored = () => {
     still.invalidate();
     impostorsLost = true;
-    restoring = restoreTextures(() => loadTexturePixels()).then(rebakeIfLost);
+    // Redrawn again once the textures and impostors are back, for a paused game's held picture.
+    restoring = restoreTextures(() => loadTexturePixels())
+      .then(rebakeIfLost)
+      .then(() => still.invalidate());
   };
   function rebakeIfLost() {
     if (!impostorsLost || !vegetation) return;
