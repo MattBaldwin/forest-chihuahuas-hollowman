@@ -742,12 +742,27 @@ class Player(Hollowed):
             self.parts.append([o, "done", name])
             if name == "trousers":
                 self.buckle(o)
+                self.under_shirt(o)
             if name == "shirt":  # one clean layer, for what lies on it
                 self.shell = make("shell", d["q"], [[i for i in f if i >= 0] for f in d["F"].tolist()])
         self.cuffs()
         self.collar("shirt", self.dress, "collar")
         self.pack()
         bpy.data.objects.remove(body)
+
+    def under_shirt(self, o):
+        """Cuts away the waist where the shirt hides it: bent double, the belt would come through."""
+        og = painted(o, "orig")
+        gone = (og[:, 1] > 0.885) & ~((og[:, 2] > 0.02) & (np.abs(og[:, 0]) < 0.135))
+        F = [tuple(f.vertices) for f in o.data.polygons if not gone[list(f.vertices)].all()]
+        used = np.unique(np.concatenate(F))
+        o2 = make("trousers", points(o), F)
+        for layer in ("orig", "paint"):
+            paint(o2, painted(o, layer)[used], layer)
+        old = o.data
+        o.data = o2.data
+        bpy.data.objects.remove(o2)
+        bpy.data.meshes.remove(old)
 
     def still(self, name, keep, off, vox):
         """A piece that keeps its cut: no cloth simulation. It may be a pair."""
@@ -1194,7 +1209,7 @@ if __name__ == "__main__":
     face = lambda c: 1.9 if c[1] > 1.5 and c[2] > 0.06 else 1.0 if c[1] > 1.4 else 1.15
     scales = {"skin-low": face, "hands-low": 1.5, "eye0-low": 1.8, "eye1-low": 1.8, "mouth-low": 0.4, "ink-low": 0.4, "buckle-low": 1.6, "hair-low": 0.8, "roll-low": 0.8, "bag-low": 0.9}
     flannel = lambda og, c: plaid(og, c, H.arm_at)
-    data = bake.bake(pairs, folder, "player", 2048, scales=scales, strips=strips, rows=LACES, reach={None: 0.012, "skin-low": 0.009, "hands-low": 0.005, "cuffs-low": 0.0035, "shirt-low": 0.009}, relief=1024, texels={**{k + "-low": flannel for k in ("shirt", "cuffs", "collar")}, "skin-low": lips, "trousers-low": canvas}, keep="orig", clear=("eye0-low", "eye1-low"), swings={"trousers-low": ("shirt-low",)}, whole={"skin-low": lambda c: c[2] > 0.055 and c[1] > 1.535 and abs(c[0]) < 0.09})
+    data = bake.bake(pairs, folder, "player", 2048, scales=scales, strips=strips, rows=LACES, reach={None: 0.012, "skin-low": 0.009, "hands-low": 0.005, "cuffs-low": 0.0035, "shirt-low": 0.009}, relief=1024, texels={**{k + "-low": flannel for k in ("shirt", "cuffs", "collar")}, "skin-low": lips, "trousers-low": canvas}, keep="orig", clear=("eye0-low", "eye1-low"), swings={"trousers-low": ("shirt-low",), "shirt-low": ("bag-low", "roll-low")}, whole={"skin-low": lambda c: c[2] > 0.055 and c[1] > 1.535 and abs(c[0]) < 0.09})
     with open(os.path.join(folder, "player.json"), "w") as f:
         json.dump(bind(H, data), f)
     lows += strips
