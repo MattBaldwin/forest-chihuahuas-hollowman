@@ -22,7 +22,12 @@ interface Rect {
   bottom: number;
 }
 
-type PromptWindow = { __FCH_PROMPT_TARGET__: () => Rect | null };
+type PromptWindow = {
+  __FCH_PROMPT_TARGET__: () => Rect | null;
+  __FCH_TAG_INPUT__: () => {
+    layout: { ring: { x: number; y: number; rx?: number } | null };
+  } | null;
+};
 
 /** The prompt's box against the target's drawn bounds (with a few px of tolerance). */
 async function expectPromptClear(page: Page, what: string): Promise<void> {
@@ -65,8 +70,15 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
     expect(t.top - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeGreaterThanOrEqual(11);
     expect(t.top - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeLessThanOrEqual(21);
   } else {
-    const gap = Math.max(t.left - p.right, p.left - t.right, p.top - t.bottom, t.top - p.bottom);
-    expect(gap, `the tag sits right beside ${what}`).toBeLessThanOrEqual(10);
+    // #296 round 7: beside, the tail's tip touches the object's ring, which lies a little outside
+    // the object, so the gap is measured to the ring where there is one.
+    const ring = await page.evaluate(
+      () => (window as unknown as PromptWindow).__FCH_TAG_INPUT__()?.layout.ring ?? null,
+    );
+    const left = ring?.rx !== undefined ? Math.min(t.left, ring.x - ring.rx) : t.left;
+    const right = ring?.rx !== undefined ? Math.max(t.right, ring.x + ring.rx) : t.right;
+    const gap = Math.max(left - p.right, p.left - right, p.top - t.bottom, t.top - p.bottom);
+    expect(gap, `the tag sits right beside ${what} (or its ring)`).toBeLessThanOrEqual(10);
   }
   // Clear of the crosshair (its dot and a little room round it, either way).
   const cx = reticle!.x + reticle!.width / 2;
