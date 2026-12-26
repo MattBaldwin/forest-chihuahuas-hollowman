@@ -277,11 +277,22 @@
   box-shadow: 0 0 0 2px rgb(9 12 16 / 75%);
 }
 
+/* #296 round 10 review: the arrow is the point of a drop: joined to the ring (its base under
+   the disc), in full colour, reaching about 14 px past it. */
 .marker[data-layout='ring'] .arrow {
-  left: -38px;
-  top: -38px;
-  width: 76px;
-  height: 76px;
+  left: -36px;
+  top: -36px;
+  width: 72px;
+  height: 72px;
+}
+
+.marker[data-layout='ring'] .arrow::before {
+  right: 0;
+  margin-top: -10px;
+  border-left-width: 19px;
+  border-top-width: 10px;
+  border-bottom-width: 10px;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 70%));
 }
 
 .marker[data-layout='ring'] .badge::after {

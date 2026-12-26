@@ -154,6 +154,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * Two or three down at once (#296 round 10 review): tighter rows, so "You're down" under them
+ * stays high, out of the fight in the middle of the screen. Three rows take 108 px, not 132.
+ */
+.rows[data-many='true'] {
+  gap: 4px;
+}
+
+.rows[data-many='true'] .row {
+  height: 33px;
+}
+
+.rows[data-many='true'] .rowMark,
+.rows[data-many='true'] .rowRing {
+  width: 26px;
+  height: 26px;
+}
+
 /* #296 round 10: hand-cut like the cards above it, its edge in the downed red. */
 .card {
   position: relative;
@@ -224,8 +242,9 @@
     padding: var(--space-2) var(--space-3);
   }
 
+  /* #296 round 10 review: as tall as the health card beside it (10 + 20 + 10 and its edge). */
   .row {
-    height: 36px;
+    height: 42px;
   }
 
   .stakes {
