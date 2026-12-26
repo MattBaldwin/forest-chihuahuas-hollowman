@@ -928,7 +928,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       b.targetWas = null;
       return null;
     }
-    if (combat.elapsed === 0) b.lunged = 0;
+    const began = tickNow - combat.elapsed;
+    if (began !== b.lungeOf) {
+      b.lungeOf = began;
+      b.lunged = 0;
+    }
     const was = b.targetWas ?? to;
     b.targetWas = { x: to.x, z: to.z };
     const yaw = Transform.yaw[b.eid] as number;
@@ -1220,6 +1224,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         attackReadyAt: tickNow,
         attacking: false,
         lunged: 0,
+        lungeOf: -1,
         targetWas: null,
         stunReadyAt: tickNow,
         lit: 0,

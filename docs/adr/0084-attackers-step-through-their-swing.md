@@ -32,4 +32,5 @@ stamina lasts: a sprint must be an escape, and a walk must not.
 - A dodge as a blow starts, or up to 100 ms after, beats it in every direction, but for one straight back into a heavy,
   which was so before. A step to either side beats a heavy up to 150 ms after it starts.
 - A walking step aside does not beat a light: 150 ms is too short to leave its reach. A dodge does.
-- Everything that fights with bare hands lunges, Bark Skins and wild chihuahuas included, when nothing holds it.
+- Every enemy so far fights with bare hands, so each one on foot lunges when nothing holds it: Rattlers, Bark Skins and
+  wild chihuahuas too. A test runs over every hunter in the content. Fliers strike from where they hover.

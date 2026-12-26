@@ -103,6 +103,8 @@ export interface Brain {
   attacking: boolean;
   /** How far it has gone forward in the current attack, metres (#369). */
   lunged: number;
+  /** The tick that attack began: another one starts from nothing, however the last one ended. */
+  lungeOf: number;
   /** Where its target stood last tick while it attacks (how fast that moves), or null. */
   targetWas: PathPoint | null;
   /** Earliest tick light may stun it again. */

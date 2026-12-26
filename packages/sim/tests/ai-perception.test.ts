@@ -64,6 +64,7 @@ function brain(d: EnemyDef): Brain {
     sneakLineAt: 0,
     wasWatched: false,
     lunged: 0,
+    lungeOf: -1,
     targetWas: null,
     healthWas: 0,
     shriekReadyAt: 0,
