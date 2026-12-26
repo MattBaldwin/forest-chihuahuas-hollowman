@@ -187,73 +187,82 @@ function build(): Record<CarvedName, Carving> {
     cuts: [...xfAll(BOOT_CUTS, jumpOpts), slit(3.6, 20.9, 9.6, 20.6, 0.7)],
   };
 
-  // Crouch (#296 round 8: a kneeling monk upright; now side on, wider than tall): a figure
-  // facing right, sneaking low: head pushed forward, the back long and sloping down to the hips,
-  // the front leg bent square with its foot flat, the back knee down on the ground. Limbs in
-  // straight pieces overlapping at the joints.
+  // Crouch (#296 round 10 review: the low, level back read as crawling): a person crouching,
+  // side on, facing right. The head up over a back nearly upright, the hips sunk on the back
+  // heel, the front thigh level to the knee and the shin straight down to a flat foot, a hand
+  // resting on that knee. Limbs in straight pieces overlapping at the joints.
   // prettier-ignore
-  const crouchOpts = { s: 1.08, cx: 12, cy: 16 };
+  const crouchOpts = { s: 1.04, cx: 12, cy: 13 };
   const crouch: Carving = {
     body: xfAll(
       [
-        // Head, forward and low.
-        ell(19.6, 9.0, 2.8, 2.7, 0, 360, 12),
-        // The back, from the shoulders down to the hips.
+        // Head, up and a little forward.
+        ell(13.4, 4.4, 2.8, 2.8, 0, 360, 12),
+        // The back, from the shoulders down to the hips, leaning a little forward.
         taper(
           [
-            [17.0, 10.8],
-            [7.4, 13.6],
+            [12.6, 7.8],
+            [9.8, 14.6],
           ],
-          4.6,
+          5.2,
           4.8,
         ),
-        // Front leg: thigh forward to the knee, shin straight down, foot flat.
+        // Front leg: thigh level to the knee, shin straight down, foot flat.
         taper(
           [
-            [7.6, 14.4],
-            [14.4, 15.0],
+            [9.8, 14.6],
+            [16.4, 14.8],
           ],
-          4.2,
+          4.4,
           3.8,
         ),
         taper(
           [
-            [14.2, 14.4],
-            [14.8, 20.6],
+            [16.2, 14.6],
+            [16.0, 21.0],
           ],
           3.6,
-          3.2,
+          3.0,
         ),
         taper(
           [
-            [13.4, 20.8],
-            [18.4, 20.8],
+            [15.0, 21.2],
+            [19.8, 21.2],
           ],
           2.6,
           2.4,
         ),
-        // Back leg: down to the knee on the ground, shin back along it.
+        // Back leg: from the hips down onto the back heel, the foot on its toes.
         taper(
           [
-            [7.8, 14.6],
-            [5.8, 20.2],
+            [9.6, 15.0],
+            [8.4, 20.6],
           ],
-          4.0,
-          3.6,
+          3.8,
+          3.2,
         ),
         taper(
           [
-            [6.2, 20.4],
-            [2.0, 21.0],
+            [7.4, 21.2],
+            [12.4, 21.2],
           ],
-          3.0,
           2.6,
+          2.4,
+        ),
+        // Arm: shoulder down to the hand on the front knee.
+        taper(
+          [
+            [13.0, 9.2],
+            [16.6, 12.8],
+          ],
+          2.8,
+          2.4,
         ),
       ],
       crouchOpts,
     ),
-    // A knife cut along the back, on the lit side.
-    cuts: xfAll([slit(9.0, 12.4, 15.4, 10.6, 0.9)], crouchOpts),
+    // A knife cut down the back, on the lit side.
+    cuts: xfAll([slit(9.0, 13.0, 10.6, 9.0, 0.9)], crouchOpts),
   };
 
   // Dodge (#296 round 6 review: not a sprint): a figure sidestepping, low and leaning away, one
@@ -355,16 +364,21 @@ function build(): Record<CarvedName, Carving> {
   };
 
   // Pick up (#296 round 6 review: a hand that is still a hand at real size): Use's open hand,
-  // fingers down, reaching to a pouch under it.
+  // fingers down, reaching to a bone under it (#296 round 10 review: the pebble read as a blob;
+  // a bone is the plainest thing to pick up, and the tag in the world names one).
   const pickOpts = { r: 180, s: 0.82, tx: -2.2, ty: -3.3 };
   // prettier-ignore
   const pickUp: Carving = {
     body: [
       ...xfAll(hand(), pickOpts),
-      ell(12, 20.4, 4.4, 2.8, 0, 360, 12),
-      P(10.6, 17.2, 13.4, 17.2, 13.8, 18.2, 10.2, 18.2),
+      // The shaft, and a pair of knobs at each end.
+      taper([[7.6, 20.4], [16.4, 20.4]], 2.4, 2.4),
+      ell(6.6, 19.0, 1.7, 1.6, 0, 360, 10),
+      ell(6.6, 21.8, 1.7, 1.6, 0, 360, 10),
+      ell(17.4, 19.0, 1.7, 1.6, 0, 360, 10),
+      ell(17.4, 21.8, 1.7, 1.6, 0, 360, 10),
     ],
-    cuts: [...xfAll([slit(9, 15.4, 15, 14.4, 0.9)], pickOpts), slit(8.8, 20.2, 10.8, 18.9, 0.8)],
+    cuts: [...xfAll([slit(9, 15.4, 15, 14.4, 0.9)], pickOpts), slit(9.2, 20.1, 14.8, 20.1, 0.6)],
   };
 
   // Attack: a club studded with nails.

@@ -49,6 +49,19 @@ describe('the carved glyphs', () => {
     }
   });
 
+  it('Crouch is a person crouching, not crawling: taller than wide, head on top (#296 round 10)', () => {
+    const pts = points(CARVED.crouch);
+    const xs = pts.map((p) => p[0]!);
+    const ys = pts.map((p) => p[1]!);
+    const w = Math.max(...xs) - Math.min(...xs);
+    const h = Math.max(...ys) - Math.min(...ys);
+    expect(h).toBeGreaterThan(w);
+    // The top quarter holds only the head: a narrow cap, not a level back.
+    const top = Math.min(...ys);
+    const cap = pts.filter((p) => p[1]! < top + h / 4).map((p) => p[0]!);
+    expect(Math.max(...cap) - Math.min(...cap)).toBeLessThan(w / 2);
+  });
+
   it('are the same every time (a fixed hash, never Math.random)', async () => {
     const src = readFileSync(
       fileURLToPath(new URL('../src/ui/icons/carved-icons.ts', import.meta.url)),
