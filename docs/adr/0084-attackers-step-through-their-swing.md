@@ -1,4 +1,4 @@
-# 0083: Attackers step through their swing
+# 0084: Attackers step through their swing
 
 - Status: accepted
 - Issue: #369
