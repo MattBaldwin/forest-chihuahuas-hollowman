@@ -68,6 +68,37 @@ export const Perception = z.object({
 export type Perception = z.infer<typeof Perception>;
 
 /**
+ * A thief (#50: Snot Meat; bible → Minions, camp tier 3). Calm, it goes for the camp's caches (the
+ * stash) instead of a fight: it takes one item, the first of `prefers` the cache holds or else any,
+ * then runs to the darkest walkable spot it finds at least `escapeDistance` from the cache and is
+ * gone with it. A player who touches it, or a blow, makes it drop what it carries and flee. It
+ * says `lines` (shown as speech bubbles): `sneak` as it slithers on after being watched, `steal`
+ * on a theft, `caught` when it is made to drop one.
+ */
+export const Thief = z.object({
+  /** Items it takes first, in order (fuel, marshmallows); then anything the cache holds. */
+  prefers: z.array(ref('item')).default([]),
+  /** It takes from a cache whose edge is this close to its centre, metres. */
+  reach: z.number().positive().max(5).default(1),
+  /** A player's body this close to its centre makes it drop what it carries and flee, metres. */
+  contactRadius: z.number().positive().max(5).default(0.6),
+  /** How far from the cache its hideout must be, metres. */
+  escapeDistance: z.number().positive().max(200).default(25),
+  /** Pause between raids after a failed one (dropped, or the cache was empty), seconds. */
+  raidCooldownSeconds: z.number().min(0).max(600).default(20),
+  /** Seconds between two of its `sneak` lines, at the least. */
+  sneakLineSeconds: z.number().min(0).max(600).default(8),
+  lines: z
+    .object({
+      sneak: z.array(LocalizableText).default([]),
+      steal: z.array(LocalizableText).default([]),
+      caught: z.array(LocalizableText).default([]),
+    })
+    .prefault({}),
+});
+export type Thief = z.infer<typeof Thief>;
+
+/**
  * How an enemy behaves (#44): the parameters every AI state reads. Agent's choice defaults.
  *
  * `movesOnlyWhenUnseen` is the stalker rule (Bark Skins, Snot Meat: bible → Minions): it freezes
@@ -128,6 +159,8 @@ export const EnemyAi = z.object({
   heldBy: z.array(z.enum(STATUS_EFFECTS)).default([]),
   /** Deepest water it wades into, metres (0: keeps out of water). */
   maxWadeDepth: z.number().min(0).max(5).default(0.5),
+  /** It raids the camp's caches instead of hunting (#50); absent: it does not steal. */
+  thief: Thief.optional(),
 });
 export type EnemyAi = z.infer<typeof EnemyAi>;
 
