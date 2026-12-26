@@ -25,11 +25,16 @@
 
 /*
  * Touch (#219): no aim mode to raise it, but pings and the flashlight aim at the crosshair,
- * so a dimmer dot stays up.
+ * so a quieter dot stays up. #296 round 12, H: quiet by its fill alone; its dark outline stays
+ * solid (at 55% opacity the whole mark faded and it was lost on pale branches), with no pale glow.
  */
 .reticle[data-touch='true'] {
-  opacity: 0.55;
+  opacity: 1;
   transform: scale(0.85);
+  background: rgb(224 231 236 / 72%);
+  box-shadow:
+    0 0 0 2px rgb(9 12 16 / 92%),
+    0 0 0 3.5px rgb(9 12 16 / 30%);
 }
 
 .reticle[data-aiming='true'] {

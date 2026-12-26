@@ -162,4 +162,16 @@ describe('aim dot targets (#296 round 4)', () => {
     expect(useRule).not.toMatch(/rotate/);
     expect(useRule).not.toMatch(/border-radius/);
   });
+
+  it('keeps the idle touch dot\'s dark outline solid over pale branches (round 12, H)', () => {
+    const css = src('ui/screens/GameHud.module.css');
+    const idle = css.slice(css.indexOf(".reticle[data-touch='true'] {"));
+    const rule = idle.slice(0, idle.indexOf('}'));
+    // Quiet by the fill, never by fading the whole mark (its outline faded with it).
+    expect(rule).toMatch(/opacity: 1;/);
+    expect(rule).toMatch(/background: rgb\(224 231 236 \/ 72%\)/);
+    expect(rule).toMatch(/0 0 0 2px rgb\(9 12 16 \/ 92%\)/);
+    // No pale glow round it.
+    expect(rule).not.toMatch(/rgb\(201 216 230/);
+  });
 });

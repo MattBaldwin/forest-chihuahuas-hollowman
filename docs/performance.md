@@ -223,6 +223,14 @@ in `tools/perf/baseline.json`. Fixed views at 1920×1080, DPR 1, no stand-ins:
   (0.33 MB). See **Load time** below.
 - **Sim tick (Node, 10 players):** mean 0.43 ms, p95 0.72 ms, max 1.2 ms; `character-motor` is
   0.36 ms of it. Worldgen for the seed: 0.7 s.
+- **Sim tick at night (Node, 10 players, 37 creatures with a full wave, 10 wild chihuahuas):**
+  mean 2.24 ms before #381, 1.94 ms after (median of 6 runs each; worst 2.30 and 2.06). Bodies at
+  rest now skip the character controller (ADR 0089), and `character-motor` went from 1.44 ms to
+  1.14 ms. The night plays out identically either way.
+- **First spawn tick (Node):** in the night room (10 players, creatures, wave, wild chihuahuas)
+  39–40 ms before #377, 7.3 ms after; in single player about 8 ms before, 3–4 ms after. Loading
+  now builds the AI's grid around camp (40 chunks, 110–140 ms; ADR 0090), so that tick builds
+  none.
 - **Snapshot:** 5,070 B per client per tick, 99 KB/s, before #159. After #159
   (ADR 0027), with 40 wandering chihuahuas at 150 ms: 193.3 B mean (p95 255 B, max 761 B);
   with a `MOTION` resync every second (a client that always mispredicts) 3.95 KB/s (31.6 kbps),

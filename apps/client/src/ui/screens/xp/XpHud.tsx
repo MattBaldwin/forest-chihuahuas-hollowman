@@ -23,7 +23,8 @@ export const LEVEL_UP_MS = 3600;
  */
 export function XpHud() {
   const progression = useGameState((s) => s.progression);
-  const gain = useGameState((s) => s.lastXpGain);
+  // #296 round 12, H: an award of nothing ("+0 XP") is not shown and does not wake the bar.
+  const gain = useGameState((s) => (s.lastXpGain && s.lastXpGain.gained > 0 ? s.lastXpGain : null));
   const awake = useAwake(gain?.seq ?? 0);
   const touch = useInputMode() === 'TOUCH';
   // #296 round 11: while anyone is down, the top of the screen is the downed rows' and card's
@@ -54,8 +55,10 @@ export interface XpHudViewProps {
 }
 
 /** The XP HUD from its inputs (the store-free part, for tests and captures). */
-export function XpHudView({ progression, gain, shown, touch = false }: XpHudViewProps) {
+export function XpHudView({ progression, gain: award, shown, touch = false }: XpHudViewProps) {
   const fill = levelProgress(progression);
+  // Never "+0 XP" (#296 round 12, H).
+  const gain = award && award.gained > 0 ? award : null;
   return (
     <>
       <div

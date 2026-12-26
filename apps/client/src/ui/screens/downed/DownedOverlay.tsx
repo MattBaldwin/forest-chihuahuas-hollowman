@@ -5,7 +5,7 @@ import { CarvedEdge } from '../../carved/CarvedEdge';
 import { TAG_CHISEL } from '../../carved/carved-edge';
 import { gameStore, onGameEvents, useGameState } from '../../../state/game-store';
 import { clockText, secondsLeft } from '../../../scenes/downed/status-markers';
-import { downedRows, type DownedRow } from './downed-rows';
+import { downedRows, downedTeammates, URGENT_SECONDS, type DownedRow } from './downed-rows';
 import { downedText, respawnText, type DownedText } from './downed-text';
 import styles from './DownedOverlay.module.css';
 import { useFitBetween } from './fit-between';
@@ -68,6 +68,10 @@ export function DownedOverlay() {
     () => downedRows(entities, localEntityId, tick),
     [entities, localEntityId, tick],
   );
+  const teammatesDown = useMemo(
+    () => downedTeammates(entities, localEntityId),
+    [entities, localEntityId],
+  );
 
   const card = down ? (
     <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />
@@ -78,8 +82,15 @@ export function DownedOverlay() {
   return (
     <>
       {down && <div className={styles.vignette} />}
-      <TopStack>
-        {rows.length > 0 && <TeammateRows rows={rows} />}
+      <TopStack tight={!!down && rows.length > 0}>
+        {rows.length > 0 &&
+          (down ? (
+            // #296 round 12, G: while the player is down themselves, the most urgent teammate
+            // only, and how many more, so the stack keeps clear of the middle of the screen.
+            <TeammateRows rows={rows.slice(0, 1)} more={teammatesDown - 1} />
+          ) : (
+            <TeammateRows rows={rows} />
+          ))}
         {card}
       </TopStack>
     </>
@@ -91,11 +102,16 @@ export function DownedOverlay() {
  * then the local player's own card. One column under the top bar (upright), or between the
  * health and clock cards (sideways), kept clear of the cards beside it.
  */
-function TopStack({ children }: { children: ReactNode }) {
+function TopStack({ children, tight }: { children: ReactNode; tight: boolean }) {
   const stack = useRef<HTMLDivElement>(null);
   useFitBetween(stack);
   return (
-    <div ref={stack} className={styles.stack} data-testid="downed-stack">
+    <div
+      ref={stack}
+      className={styles.stack}
+      data-testid="downed-stack"
+      data-tight={tight ? 'true' : 'false'}
+    >
       {children}
     </div>
   );
@@ -106,7 +122,14 @@ function TopStack({ children }: { children: ReactNode }) {
  * their marker's does, their name, the time they have left and how far they are. The marker on
  * their body has no words; these are its words, always in the same place.
  */
-export function TeammateRows({ rows }: { rows: readonly DownedRow[] }) {
+export function TeammateRows({
+  rows,
+  more = 0,
+}: {
+  rows: readonly DownedRow[];
+  /** Teammates down who have no row here (shown as "+N" on the last row). */
+  more?: number;
+}) {
   return (
     <ul
       className={styles.rows}
@@ -114,12 +137,13 @@ export function TeammateRows({ rows }: { rows: readonly DownedRow[] }) {
       data-many={rows.length > 1 ? 'true' : 'false'}
       aria-label="Teammates down"
     >
-      {rows.map((r) => (
+      {rows.map((r, i) => (
         <li
           key={r.entityId}
           className={`hud-legible carved ${styles.row}`}
           data-testid="downed-row"
           data-low={r.left <= 0.25 ? 'true' : 'false'}
+          data-urgent={r.seconds < URGENT_SECONDS ? 'true' : 'false'}
         >
           <span className={styles.rowMark} aria-hidden="true">
             <svg viewBox="0 0 44 44" className={styles.rowRing}>
@@ -145,6 +169,15 @@ export function TeammateRows({ rows }: { rows: readonly DownedRow[] }) {
             {clockText(r.seconds)}
           </span>
           {r.metres !== null && <span className={styles.rowDistance}>{r.metres} m</span>}
+          {more > 0 && i === rows.length - 1 && (
+            <span
+              className={styles.rowMore}
+              data-testid="downed-row-more"
+              aria-label={`${more} more down`}
+            >
+              +{more}
+            </span>
+          )}
           <CarvedEdge seed={20 + (r.entityId % 7)} chisel={TAG_CHISEL} />
         </li>
       ))}

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { SERVER_TICK_HZ, type EntityState, type PackState, type SimEvent } from '@fch/protocol';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -9,7 +11,12 @@ import { gameStore, publishEvents, resetGameState } from '../src/state/game-stor
 import { refusalText, setPromptTarget } from '../src/state/interaction-store';
 import { selectDowned } from '../src/ui/touch/touch-context';
 import { DownedCard, TeammateRows } from '../src/ui/screens/downed/DownedOverlay';
-import { downedRows, MAX_DOWNED_ROWS } from '../src/ui/screens/downed/downed-rows';
+import {
+  downedRows,
+  downedTeammates,
+  MAX_DOWNED_ROWS,
+  URGENT_SECONDS,
+} from '../src/ui/screens/downed/downed-rows';
 import { downedText, respawnText } from '../src/ui/screens/downed/downed-text';
 
 /*
@@ -52,14 +59,20 @@ afterEach(() => {
   setPromptTarget(null);
 });
 
+function cssOf(path: string): string {
+  return readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+}
+
 describe('the downed screen (#42)', () => {
   it('says plainly that gear stays behind if nobody comes, and counts down', () => {
     // A teammate is up: help can still come, and revived means gear kept (#296 round 10).
     const text = downedText({ bleedOutEndsTick: 100, alone: false }, false);
     expect(text.title).toBe('You’re down');
-    expect(text.stakes).toMatch(/Hold on: a teammate can still get you up, with all your gear/);
-    // What the clock means: at 0:00, camp, and the pack stays where they fell.
-    expect(text.hint).toMatch(/At 0:00 you wake at camp, and your pack stays here/);
+    // Round 12, H: what to do first, in the bright line.
+    expect(text.stakes).toBe('Crawl toward your teammate.');
+    // Then the dim line: revived means gear kept; at 0:00, camp, and the pack stays where they fell.
+    expect(text.hint).toMatch(/Revived, you keep your gear/);
+    expect(text.hint).toMatch(/At 0:00 you wake at camp; your pack stays here/);
     // Nobody can come: what happens at 0:00.
     expect(downedText({ bleedOutEndsTick: 100, alone: true }, false).stakes).toMatch(
       /Nobody can reach you\. At 0:00 you wake at camp, and your gear stays here in your pack/,
@@ -145,6 +158,46 @@ describe('the rows at the top (#296 round 10)', () => {
     const rows = downedRows(entities, null, 0);
     expect(MAX_DOWNED_ROWS).toBe(3);
     expect(rows.map((r) => r.name)).toEqual(['P1', 'P2', 'P3']);
+  });
+
+  it('marks a row urgent under 30 s: its time steady, larger and a strong red (round 12, F)', () => {
+    const hz = SERVER_TICK_HZ;
+    const entities = {
+      1: player('a', 'A', { downed: { bleedOutEndsTick: 29 * hz, alone: false } }),
+      2: player('b', 'B', { downed: { bleedOutEndsTick: 30 * hz, alone: false } }),
+    };
+    const rows = downedRows(entities, null, 0);
+    expect(URGENT_SECONDS).toBe(30);
+    const html = renderToStaticMarkup(<TeammateRows rows={rows} />);
+    expect(html.match(/data-urgent="(true|false)"/g)).toEqual([
+      'data-urgent="true"',
+      'data-urgent="false"',
+    ]);
+    const css = cssOf('../src/ui/screens/downed/DownedOverlay.module.css');
+    const rule = css.slice(css.indexOf(".row[data-urgent='true'] .rowTime {")).split('}')[0]!;
+    expect(rule).toMatch(/color: #ff5f52;/);
+    expect(rule).toMatch(/font-size: 1\.1875rem;/);
+    // Steady: no animation on an urgent row.
+    expect(css).not.toMatch(/data-urgent[^{]*\{[^}]*animation/);
+  });
+
+  it('while the player is down too, shows the most urgent row and how many more (round 12, G)', () => {
+    const entities = {
+      [ME]: player('me', 'Me', { downed: { bleedOutEndsTick: 50, alone: false } }),
+      1: player('a', 'A', { downed: { bleedOutEndsTick: 300, alone: false } }),
+      2: player('b', 'B', { downed: { bleedOutEndsTick: 100, alone: false } }),
+      3: player('c', 'C', { downed: { bleedOutEndsTick: 200, alone: false } }),
+    };
+    expect(downedTeammates(entities, ME)).toBe(3);
+    const rows = downedRows(entities, ME, 0);
+    const html = renderToStaticMarkup(<TeammateRows rows={rows.slice(0, 1)} more={2} />);
+    expect(html.match(/data-testid="downed-row"/g)).toHaveLength(1);
+    expect(html).toContain('>B<'); // the least time left
+    expect(html).toMatch(/data-testid="downed-row-more"[^>]*>\+2</);
+    // No "+0" when there is nobody else.
+    expect(renderToStaticMarkup(<TeammateRows rows={rows.slice(0, 1)} more={0} />)).not.toContain(
+      'downed-row-more',
+    );
   });
 });
 

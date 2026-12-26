@@ -31,10 +31,11 @@ export function downedText(down: DownedState, everyoneDown: boolean): DownedText
       hint: null,
     };
   }
+  // #296 round 12, H: what to do first, in the bright line; what it means, in the dim one.
   return {
     title: 'You’re down',
-    stakes: 'Hold on: a teammate can still get you up, with all your gear.',
-    hint: 'At 0:00 you wake at camp, and your pack stays here. Crawl toward them.',
+    stakes: 'Crawl toward your teammate.',
+    hint: 'Revived, you keep your gear. At 0:00 you wake at camp; your pack stays here.',
   };
 }
 

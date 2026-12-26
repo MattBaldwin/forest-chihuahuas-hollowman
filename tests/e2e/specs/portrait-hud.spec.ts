@@ -337,11 +337,23 @@ for (const [orientation, viewport] of [
               .map((r) => box(r))
               .filter((r) => r.top >= vb.top - 0.5 && r.bottom <= vb.bottom + 0.5)
               .filter((r) => more && r.bottom > fadeStart + 0.5).length;
-            return { markShown, onValue, levels, dimmed };
+            // #296 round 12, H: more below shows as a row cut by the edge (its share in view), and
+            // the mark is centred under the list.
+            const cut = Array.from(v.querySelectorAll('[data-settings-row]'))
+              .map((r) => box(r))
+              .filter((r) => r.height > 0 && r.top < vb.bottom - 0.5 && r.bottom > vb.bottom + 0.5)
+              .map((r) => (vb.bottom - r.top) / r.height);
+            const markOff = (m.left + m.right) / 2 - (vb.left + vb.right) / 2;
+            return { markShown, onValue, levels, dimmed, more, cut, markOff };
           });
           if (look.markShown) expect(look.onValue, `at ${at}: the mark is on a value`).toBe(false);
           expect(look.dimmed, `at ${at}: whole rows under the bottom fade`).toBe(0);
+          if (look.markShown) expect(Math.abs(look.markOff), 'the mark centred').toBeLessThan(2);
           if (at === 0) {
+            expect(look.more, 'more below at the top').toBe(true);
+            // (Sideways a switch and a slider can share a line: two cut together.)
+            expect(look.cut.length, 'a row cut by the edge').toBeGreaterThanOrEqual(1);
+            expect(Math.max(...look.cut), 'the cut row shows').toBeGreaterThanOrEqual(0.25);
             const graphics = look.levels.find((l) => /graphics/i.test(l.title ?? ''))!;
             expect(Math.abs(graphics.dy), 'GRAPHICS level with Quality').toBeLessThanOrEqual(3);
           }

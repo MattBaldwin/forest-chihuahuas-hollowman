@@ -193,6 +193,11 @@ export function GameMenu({
   );
 }
 
+/** A row cut by the list's edge shows at least this share of itself (#296 round 12, H). */
+const PEEK_MIN = 0.3;
+/** Whole rows the list keeps in view when it is capped for a cut row (#296 round 8: four). */
+const PEEK_KEEP_WHOLE = 4;
+
 /**
  * Whether a scrolling box has more below what is shown: `below` for its fade and mark, kept up to
  * date as it scrolls and as it or its content changes size.
@@ -227,6 +232,36 @@ function useMoreBelow(): {
     }
     setFadeBottom(Math.round(Math.max(0, b.bottom - whole)));
   }, []);
+  /*
+   * #296 round 12, H: when there is more below, a row is seen cut by the edge, hinting at it. If
+   * the list happens to end level with a row's foot (nothing peeks), its height is capped through
+   * the last whole row's middle, as long as `PEEK_KEEP_WHOLE` whole rows still show (round 8).
+   * Measured unscrolled, when the box is laid out or the window changes size; never as it scrolls.
+   */
+  const fit = useCallback(() => {
+    const box = el.current;
+    if (!box) return;
+    box.style.maxHeight = '';
+    const top = box.getBoundingClientRect().top - box.scrollTop;
+    const height = box.clientHeight;
+    if (box.scrollHeight - height > 2) {
+      const rows = Array.from(box.querySelectorAll('[data-settings-row]'))
+        .map((r) => r.getBoundingClientRect())
+        .filter((r) => r.height > 0)
+        .map((r) => ({ top: r.top - top, bottom: r.bottom - top, height: r.height }));
+      const next = rows.findIndex((r) => r.bottom > height + 0.5);
+      const row = rows[next];
+      if (row && height - row.top < PEEK_MIN * row.height && next - 1 >= PEEK_KEEP_WHOLE) {
+        const last = rows[next - 1]!;
+        box.style.maxHeight = `${Math.round(last.top + last.height / 2)}px`;
+      }
+    }
+    update();
+  }, [update]);
+  useEffect(() => {
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [fit]);
   const observer = useRef<ResizeObserver | null>(null);
   const ref = useCallback(
     (node: HTMLDivElement | null) => {
@@ -237,9 +272,9 @@ function useMoreBelow(): {
         observer.current.observe(node);
         if (node.firstElementChild) observer.current.observe(node.firstElementChild);
       }
-      update();
+      fit();
     },
-    [update],
+    [update, fit],
   );
   return { ref, update, below, above, fadeBottom };
 }
