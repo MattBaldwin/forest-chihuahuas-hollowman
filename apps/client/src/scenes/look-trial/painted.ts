@@ -119,12 +119,18 @@ export function paintedMaterial(
     tint: /* glsl */ `
   ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
   diffuseColor.rgb = texture2D( ltPaint, vPaint, 0.8 - 1.3 * ltNear ).rgb;
-  // A blink: the upper lid comes down over the ball, pale like the fur about it, with a dark edge.
+  // Something small and red goes grey under the moon: only a lamp brings its colour back.
+  if ( ltFine > 1.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) * vec3( 0.84, 1.04, 0.98 ), 0.38 * ( 1.0 - ltDay ) );
+  // A blink: the upper lid comes down over the ball, the fur's own colour and warmer towards its
+  // edge. It closes on a dark line that hangs a little in the middle, as a lash line does.
   ltEye = vLtWorld - ( distance( vLtWorld, ltEyeA ) < distance( vLtWorld, ltEyeB ) ? ltEyeA : ltEyeB );
   if ( ltBlink > 0.0 ) {
-    float ltLid = ltEye.y / ltShineSize - mix( 1.02, - 0.84, ltBlink );
-    ltShut = smoothstep( - 0.06, 0.06, ltLid ) * smoothstep( 1.24, 1.16, length( ltEye ) / ltShineSize );
-    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.76, 0.55, 0.32 ) * mix( 0.12, 1.0, smoothstep( 0.04, 0.17, ltLid ) ), ltShut );
+    float ltAway = length( ltEye.xz ) / ltShineSize;
+    float ltLid = ltEye.y / ltShineSize - mix( 1.02, - 0.78, ltBlink ) - 0.42 * ltBlink * ltAway * ltAway;
+    ltShut = smoothstep( - 0.05, 0.05, ltLid ) * smoothstep( 1.26, 1.06, length( ltEye ) / ltShineSize );
+    vec3 ltFur = mix( vec3( 0.50, 0.23, 0.085 ), vec3( 0.74, 0.55, 0.33 ), smoothstep( 0.15, 1.5, ltLid ) );
+    ltFur *= mix( 1.0, 0.94, ltDay ) * mix( 0.07, 1.0, smoothstep( 0.10, 0.24, ltLid ) );
+    diffuseColor.rgb = mix( diffuseColor.rgb, ltFur, ltShut );
   }
   {
     vec3 relief = texture2D( ltRelief, vPaint, - 0.5 ).xyz * 2.0 - 1.0;

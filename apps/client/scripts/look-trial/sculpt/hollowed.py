@@ -75,6 +75,8 @@ def smooth_rim(q, faces, where, steps=7):
 
 
 class Hollowed:
+    tag = "standing"
+
     def __init__(self):
         self.rng = np.random.default_rng(3)
         self.p0, self.g = load_base()
@@ -385,6 +387,12 @@ class Hollowed:
         c = blend(c, rgb("#0d0807"), smooth(0.003, 0.0, oz - (0.1455 - 9 * ox**2)) * (ax < 0.026) * (np.abs(oy - MOUTH_Y) < 0.012) * (oz > 0.04))
         # what the clothes cover stays dark, so a gap in them is never a white fleck
         c = blend(c, rgb("#2c231c"), 0.94 * np.maximum(smooth(1.06, 1.03, oy), smooth(0.128, 0.142, ax) * (oy < 1.40)) * (oy > 0.75))
+        if self.tag == "sitting":  # the bare knee: skin over bone, hollow at the sides, grazed and dirty
+            k = np.hypot((ox - 0.15) / 0.9, oy - 0.478) * (oz > 0) + (oz <= 0) + (ox < 0)
+            c = blend(c, rgb("#7d6f5e"), 0.75 * smooth(0.075, 0.055, k))
+            c = blend(c, rgb("#cfc3a6"), 0.75 * smooth(0.024, 0.010, k + 0.008 * ns_(q)))
+            c = blend(c, rgb("#41332a"), 0.7 * gauss(k - 0.036, 0.009))
+            c = blend(c, rgb("#5e2f28"), 0.55 * smooth(0.56, 0.66, noise(np.stack([ox * 330, oy * 90, 0 * ox], 1), 71)) * smooth(0.026, 0.012, k))
         # earth worked into the feet
         c = blend(c, rgb("#2f241c"), 0.8 * smooth(0.12, 0.0, oy) * (0.4 + 0.8 * noise(q * 40, 6)))
         a = np.degrees(np.arctan2(ax, oz - 0.02))
@@ -586,12 +594,13 @@ class Hollowed:
 
         def trousers(q):
             x, y, z = q.T
-            end = np.where(x > 0, 0.13, 0.25 + 0.9 * rag(q, 9))
-            knee = (np.hypot((x - 0.15) / 0.05, (y - 0.47) / 0.055) + 0.5 * ns(q, 30, 12) < 0.62) & (z > 0.0)
+            end = np.where(x > 0, 0.13 if tag == "standing" else 0.205 + 0.3 * rag(q, 9), 0.25 + 0.9 * rag(q, 9))
+            tear = 0.62 if tag == "standing" else -9  # bent, the hole showed no more than a pale plate
+            knee = (np.hypot((x - 0.15) / 0.05, (y - 0.47) / 0.055) + 0.5 * ns(q, 30, 12) < tear) & (z > 0.0)
             return (y < 0.985) & (y > end) & ~knee & (np.abs(x) < 0.30)
 
         garments = {
-            "trousers": (trousers, lambda q: 0.013 + 0.005 * smooth(0.93, 0.96, q[:, 1]), (), 0.011, 3, -0.10, 0.004),
+            "trousers": (trousers, lambda q: 0.013 + 0.005 * smooth(0.93, 0.96, q[:, 1]) + (tag == "sitting") * 0.012 * smooth(0.36, 0.22, q[:, 1]) * (q[:, 0] > 0), (), 0.011, 3, -0.10, 0.004),
             "shirt": (shirt, lambda q: 0.010 - 0.007 * smooth(1.0, 0.965, q[:, 1]), (), 0.010, 0.8, -0.10, 0.0045),
             "jacket": (jacket, 0.024, (((0, 0.86, 0.01), (0.158, 0.24, 0.112)),), 0.011, 6, -0.07, 0.013),
         }
@@ -615,6 +624,18 @@ class Hollowed:
             if name == "jacket" and tag == "sitting":  # what the bent elbows crushed
                 sleeve = smooth(0.0, 0.2, along(rest))[:, None]
                 set_points(o, points(o) + sleeve * (relax(points(o), edges(o), 5) - points(o)))
+                arm, q, t = Scalp(body), points(o), along(rest)  # and the cuffs lie on the wrists, instead of gaping
+                shut = smooth(0.0, 0.25, t - np.where(rest[:, 0] > 0, 1.42, 1.05))
+                for i in np.flatnonzero(shut > 0.01):
+                    a, n = arm.on(q[i])
+                    far = np.linalg.norm(q[i] - a)
+                    q[i] = a + (q[i] - a) * (1 - shut[i] * max(0, 1 - 0.013 / max(far, 1e-6)))
+                set_points(o, q)
+            if name == "trousers" and tag == "sitting":  # over the boot, all the way round
+                leg, q = Scalp(body), points(o)
+                for i in np.flatnonzero((rest[:, 1] < 0.32) & (rest[:, 0] > 0)):
+                    q[i] = leg.outside(q[i], 0.012 + 0.015 * float(smooth(0.31, 0.26, rest[i, 1])))
+                set_points(o, q * 0.4 + relax(q, edges(o), 2) * 0.6)
             return o, rest, F
 
         if only:  # a child process: one garment, saved for the parent
@@ -633,7 +654,7 @@ class Hollowed:
             self.parts.append([o, None, name])
         self.collar("jacket", lambda q: skin(q, (self.coat if tag == "sitting" else self.weights)(q), M), "collar", torn=0.022, size=1.12)
         # one boot; the other foot is bare
-        b = self.cut("boot", lambda q: (q[:, 0] > 0.05) & (q[:, 1] < 0.20 + 0.02 * ns(q, 30, 2)), lambda q: 0.010 + 0.004 * smooth(0.09, 0.03, q[:, 1]) + 0.007 * smooth(0.024, 0.018, q[:, 1]), 0.006)
+        b = self.cut("boot", lambda q: (q[:, 0] > 0.05) & (q[:, 1] < (0.20 if tag == "standing" else 0.25) + 0.02 * ns(q, 30, 2)), lambda q: 0.010 + 0.004 * smooth(0.09, 0.03, q[:, 1]) + 0.007 * smooth(0.024, 0.018, q[:, 1]), 0.006)
         q = points(b)
         paint(b, q, "orig")
         w = self.weights(q)
@@ -907,6 +928,7 @@ POSES = {"standing": STANDING, "sitting": SITTING}
 def build(folder, tag, only=None):
     reset()
     H = Hollowed()
+    H.tag = tag
     moves = seated(H.bones) if tag == "sitting" else POSES[tag]
     if not only:
         H.body()
@@ -928,12 +950,30 @@ def build(folder, tag, only=None):
             set_points(o, q)
         print("bare foot down by", -bare)
     print("lowest", low)
-    for o, _, _ in H.parts if tag == "sitting" else ():  # the ground falls away in front of its chair
-        q = points(o)
-        fall = 0.012 + 0.125 * np.maximum(q[:, 2] - 0.10, 0) + 0.026 * (q[:, 0] + 0.19)
-        q[:, 1] -= fall * smooth(0.40, 0.10, q[:, 1]) * smooth(0.10, 0.20, q[:, 2])
-        q[:, 2] += 0.065 * smooth(0.42, 0.12, q[:, 1]) * smooth(0.10, 0.20, q[:, 2]) * (q[:, 0] < 0)  # clear of the front bar
-        set_points(o, q)
+    if tag == "sitting":  # each foot flat on the ground, which falls away in front of its chair
+        ground = lambda q: 0.0015 - 0.143 * q[:, 2] + 0.020 * q[:, 0]  # measured where the scene sets it
+        legs = lambda q: smooth(0.42, 0.12, q[:, 1]) * smooth(0.10, 0.20, q[:, 2])
+        for o, _, _ in H.parts:
+            q = points(o)
+            q[:, 2] += 0.065 * legs(q) * (q[:, 0] < 0)  # clear of the front bar
+            set_points(o, q)
+        for side, sole in ((1, "boot"), (-1, "skin")):
+            for o, _, _ in H.parts:
+                q = points(o)
+                on = legs(q) * (q[:, 0] * side > 0)
+                q[:, 1] += (ground(q) - 0.003) * on
+                set_points(o, q)
+            q = next(points(o) for o, _, k in H.parts if k == sole)
+            q = q[(q[:, 0] * side > 0) & (q[:, 1] < 0.2) & (q[:, 2] > 0.1)]
+            left = np.sort(q[:, 1] - ground(q))[len(q) // 200]
+            for o, _, _ in H.parts:
+                q = points(o)
+                q[:, 1] -= (left + 0.002) * smooth(0.42, 0.12, q[:, 1]) * smooth(0.05, 0.16, q[:, 2]) * (q[:, 0] * side > 0)
+                set_points(o, q)
+        under = np.concatenate([points(o) for o, _, k in H.parts if k in ("trousers", "jacket", "skin")])
+        for z in np.arange(-0.24, 0.32, 0.06):  # what the canvas has to clear
+            row = [under[(np.abs(under[:, 2] - z) < 0.03) & (np.abs(under[:, 0] - x) < 0.03), 1].min(initial=9) for x in np.arange(-0.24, 0.27, 0.06)]
+            print("under", round(z, 2), " ".join(f"{v:.3f}" for v in row))
     for o, _, _ in H.parts if tag == "standing" else ():  # stand on the ground
         set_points(o, points(o) - np.array([0, low, 0]))
     return H

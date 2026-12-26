@@ -109,32 +109,34 @@ for _s, _k in (("l", 1), ("r", -1)):
 
 def grown(p, eye):
     """A grown face with round, simple volumes: big eyes, full cheeks, a soft jaw, and a neck that isn't a post."""
-    p = brush(p, tuple(eye), 0.040, scale=1.42)
+    p = brush(p, tuple(eye), 0.043, scale=1.85)
     p = brush(p, (0.03, 1.568, 0.135), (0.036, 0.016, 0.03), move=(0, -0.002, 0.0045))
     p = brush(p, (0, 1.590, 0.125), (0.050, 0.040, 0.05), move=(0, 0, 0.0040))  # a round forehead
     p = brush(p, (0.062, 1.590, 0.090), (0.034, 0.045, 0.045), move=(-0.0040, 0, -0.0050))
     p = brush(p, (0.074, 1.555, 0.045), (0.030, 0.040, 0.050), move=(0.0032, 0, 0))  # temples
     p = brush(p, (0, 1.532, 0.155), (0.014, 0.034, 0.03), move=(0, 0.001, 0.0045), scale=(1.10, 1, 1))
     p = brush(p, (0, 1.512, 0.165), (0.022, 0.016, 0.03), move=(0, -0.001, 0.003), scale=(1.12, 1, 1))
-    p = brush(p, (0.044, 1.512, 0.115), (0.030, 0.026, 0.040), move=(0.0032, 0.001, 0.0058))  # the apple of the cheek
+    p = brush(p, (0.040, 1.505, 0.115), (0.036, 0.034, 0.045), move=(0.0040, 0.004, 0.0105))  # the apple of the cheek, up to the lid
+    p = brush(p, (0.066, 1.525, 0.095), (0.026, 0.036, 0.040), move=(0.0040, 0.002, 0.0060))
     p = brush(p, (0.052, 1.475, 0.055), (0.036, 0.045, 0.055), move=(0.0050, -0.003, 0.002))
     p = brush(p, (0.024, 1.432, 0.105), (0.03, 0.03, 0.04), move=(0.0045, -0.003, 0.003))
     p = brush(p, (0, 1.435, 0.12), (0.03, 0.03, 0.04), move=(0, -0.001, 0.0060))
     p = brush(p, (0, MOUTH_Y, 0.145), (0.036, 0.019, 0.03), move=(0, 0, -0.0010), scale=(0.98, 0.9, 1))
-    p = brush(p, (0.024, MOUTH_Y, 0.138), 0.012, move=(0, 0.0016, -0.0008))  # corners that rest upwards
-    p = brush(p, (0.034, 1.556, 0.140), (0.024, 0.0092, 0.02), move=(0, -0.0068, 0.0030))  # the upper lids, a week short of sleep
+    p = brush(p, (0.024, MOUTH_Y, 0.138), 0.012, move=(0.0006, 0.0030, -0.0010))  # corners that rest upwards
+    p = brush(p, (0.034, 1.556, 0.140), (0.024, 0.0092, 0.02), move=(0, -0.0022, 0.0030))  # the upper lids, a week short of sleep
     return p
 
 
 def hairline(x, y, z):
     ax = np.abs(x)
     a = np.degrees(np.arctan2(ax, z - 0.02))
-    h = np.interp(a, [0, 25, 40, 47, 53, 58, 63, 66, 82, 95, 115, 140, 180], [1.583, 1.584, 1.587, 1.577, 1.558, 1.541, 1.545, 1.572, 1.568, 1.534, 1.515, 1.492, 1.482])
+    h = np.interp(a, [0, 25, 40, 47, 53, 58, 63, 66, 82, 95, 115, 140, 180], [1.600, 1.600, 1.599, 1.590, 1.572, 1.548, 1.545, 1.570, 1.560, 1.518, 1.505, 1.492, 1.482])
     h = h + (0.0042 * np.sin(x * 97 + 0.9) + 0.0036 * np.sin(x * 211 + 2.0) + 0.0026 * np.sin(x * 389 + 0.4)) * smooth(52, 44, a)  # uneven over the brow
-    ear = (np.abs(z - 0.014) < 0.046) & (ax > 0.066) & (y < 1.560)
+    ear = (np.abs(z - 0.024) < 0.035) & (ax > 0.066) & (y < 1.560)
     return np.where(ear, -0.02, y - h)
 
 
+PART = 0.034
 LACES = (strands("#5d4522", "#c39b56", "#e8cf92", 17, root=0.9, coarse=0.5),)
 
 
@@ -183,6 +185,15 @@ def plaid(og, col, sleeve_of):
     return c * k
 
 
+def brows(x, y):
+    """Two strokes: blunt by the nose, highest past the middle, drawn out to the temple. His left sits a little higher."""
+    t = (np.abs(x) - 0.0120) / 0.0450
+    k = np.clip(t, 0, 1)
+    mid = 1.5620 + 0.0095 * np.sin(np.pi * k * 0.70) - 0.0062 * k**2 + 0.0022 * (x > 0)
+    half = 0.0056 * (0.62 + 0.9 * k - 1.42 * k**2.2).clip(0.02)
+    return smooth(1.12, 0.78, np.abs(y - mid) / half) * smooth(-0.03, 0.05, t + 0.6 * (y - mid) / 0.045) * smooth(1.02, 0.92, t)
+
+
 def lips(og, c):
     """The mouth, sharper than the sculpt's points can hold it."""
     x, y, z = og.T
@@ -191,10 +202,53 @@ def lips(og, c):
     top = 0.0090 * np.sqrt(np.clip(1 - u**1.8, 0, 1)) * (1 - 0.2 * gauss(x, 0.0035))
     bot = 0.0112 * np.sqrt(np.clip(1 - u**2, 0, 1))
     d = np.where(y > MOUTH_Y, y - MOUTH_Y - top, MOUTH_Y - y - bot)
-    c = blend(c, rgb("#a2503f"), 0.72 * smooth(0.0012, -0.0016, d) * (u < 1) * on)
+    c = blend(c, rgb("#a2503f"), 0.42 * smooth(0.0016, -0.0024, d) * (u < 1) * on)
     c = blend(c, rgb("#cf8a72"), 0.35 * gauss(np.hypot(x / 2.4, y - MOUTH_Y + 0.0065), 0.0028) * on)
     c = blend(c, rgb("#7d4433"), 0.35 * gauss(np.hypot(x / 3.2, y - MOUTH_Y + 0.0150), 0.0032) * on)
-    return blend(c, rgb("#43190f"), 0.92 * smooth(1.06, 0.92, u) * gauss(y - MOUTH_Y - 0.0006 * np.cos(x * 420), 0.0010) * on)
+    return c
+
+
+def pocket(og):
+    """How far inside the outline of a leg's side pocket (metres, less than 0 outside), and how far below its flap."""
+    x, y, z = og.T
+    across, up = np.abs(z - 0.012), y - 0.612
+    box = np.minimum(0.053 - across, 0.066 - np.abs(up))
+    round_ = np.hypot(np.maximum(across - 0.041, 0), np.maximum(np.abs(up) - 0.054, 0))
+    flap = up - (0.034 - 0.10 * np.maximum(0, 0.030 - across))  # it comes to a soft point
+    on = np.abs(x) > 0.15
+    return np.where(on, np.minimum(box, 0.012 - round_), -1), np.where(on, flap, -1)
+
+
+def canvas(og, c):
+    """The trousers' seams, pocket and belt, as sharp as the texture can hold them."""
+    x, y, z = og.T
+    ax = np.abs(x)
+    deep, light = rgb("#2b2c1a"), rgb("#a9a56c")
+
+    def seam(c, d, on, double=True):
+        c = blend(c, deep, 0.75 * smooth(0.0016, 0.0005, np.abs(d)) * on)
+        dash = smooth(-0.25, 0.1, np.sin((x * 0.8 + y + z) * 1250))
+        for at in (0.0042, 0.0072)[: 2 if double else 1]:
+            c = blend(c, light, 0.62 * smooth(0.0010, 0.0004, np.abs(d - at)) * dash * on)
+        return c
+
+    legs = y < 0.912
+    c = seam(c, z - 0.012, legs * (ax > 0.09) * (np.abs(y - 0.612) > 0.070))
+    c = seam(c, x + 0.003, (z > 0) * legs * (y > 0.835), False)
+    c = seam(c, np.hypot((x - 0.004) / 0.026, np.minimum(y - 0.868, 0) / 0.032) * 0.026 - 0.026, (z > 0) * legs * (x > 0.004) * (y > 0.835), False)
+    c = seam(c, 0.150 - ax - 0.42 * (0.915 - y), (z > 0.012) * (y > 0.815) * legs)  # the slant of the hip pocket
+    c = seam(c, y - 0.904, (np.abs(y - 0.904) < 0.02) * 1.0, False)
+    inside, flap = pocket(og)
+    c = seam(c, inside, inside > -0.01)
+    c = seam(c, flap, inside > 0.0)
+    c = blend(c, deep, 0.45 * smooth(-0.016, 0.0, flap) * (flap < 0) * (inside > 0))  # the flap's shade
+    c = blend(c, rgb("#5d3a1c"), smooth(0.0052, 0.0044, np.hypot(z - 0.012, y - 0.636)) * (ax > 0.15))
+    c = blend(c, rgb("#c99b5a"), smooth(0.0022, 0.0012, np.hypot(z - 0.013, y - 0.637)) * (ax > 0.15))
+    # the belt: one brown, burnished along the middle, with a darker edge
+    b = np.abs(y - 0.938)
+    belt = blend(np.tile(rgb("#5b3019"), (len(og), 1)), rgb("#8d5429"), 0.75 * smooth(0.016, 0.0, b) * (0.7 + 0.5 * noise(og * 60, 58)))
+    belt = blend(belt, rgb("#26120a"), smooth(0.0188, 0.0208, b))
+    return blend(c, belt, smooth(0.0216, 0.0208, b))
 
 
 def curve_through(way, n):
@@ -255,7 +309,7 @@ class Player(Hollowed):
         for f in g["body"]:
             c, at = p[f].mean(0), p0[f].mean(0)
             # not what lies behind the eyes and the lips: unwrapped, it lands on top of the cheek
-            socket = any(np.linalg.norm(c - e) < er * 1.4 and c[2] < e[2] for e, er in self.eyes)
+            socket = any(np.linalg.norm(c - e) < er * 1.22 and c[2] < e[2] for e, er in self.eyes)
             mouth = abs(at[0]) < 0.034 and 1.4575 < at[1] < MOUTH_Y + 0.03 and 0.03 < at[2] < 0.122
             throat = abs(at[0]) < 0.02 and 1.43 < at[1] < 1.4575 and 0.055 < at[2] < 0.073  # the end of the same pocket
             if at[1] > 1.29 and abs(at[0]) < 0.115 and not socket and not mouth and not throat:
@@ -263,6 +317,12 @@ class Player(Hollowed):
         o = make("skin", p, faces)
         used = np.unique(np.concatenate([np.asarray(f) for f in faces]))
         paint(o, p0[used], "orig")
+        q = points(o)
+        for e, er in self.eyes:  # opening the eyes pushes up a ridge round them, which reads as a bag underneath
+            d = np.linalg.norm((q - e) * np.array([0.8, 1, 0.8]), axis=1) / er
+            k = smooth(1.25, 1.7, d) * smooth(3.4, 2.6, d) * smooth(0.012, -0.004, q[:, 1] - e[1]) * smooth(0.011, 0.020, q[:, 0] * np.sign(e[0]))
+            q = q + (relax(q, edges(o), 10) - q) * k[:, None]
+        set_points(o, q)
         subdivide(o, 2)
         self.carve(o, 260, 0.10)
         q, n, og = points(o), normals(o), painted(o, "orig")
@@ -284,41 +344,102 @@ class Player(Hollowed):
         top = 0.0092 * np.sqrt(np.clip(1 - u**1.8, 0, 1)) * (1 - 0.16 * gauss(ox, 0.0035))
         bot = 0.0115 * np.sqrt(np.clip(1 - u**2, 0, 1))
         lip = smooth(0.0012, -0.0012, np.where(oy > MOUTH_Y, oy - MOUTH_Y - top, MOUTH_Y - oy - bot)) * (oz > 0.135) * (u < 1.02)
-        c = blend(c, rgb("#3a1712"), 0.85 * gauss(oy - MOUTH_Y, 0.0011) * (np.abs(ox) < 0.027) * (oz > 0.135))
-        c = blend(c, rgb("#a85a47"), 0.6 * lip)
+        c = blend(c, rgb("#7a3b2c"), 0.6 * gauss(oy - MOUTH_Y, 0.0014) * (np.abs(ox) < 0.027) * (oz > 0.135))
+        c = blend(c, rgb("#b0634c"), 0.45 * lip)
         for e, er in self.eyes:
             d = np.linalg.norm(q - e, axis=1) - er
             near = np.hypot(x - e[0], y - e[1]) < er * 1.35
             c = blend(c, rgb("#7d4634"), 0.35 * gauss(np.hypot((x - e[0]) / 1.3, y - e[1]), 0.016) * smooth(0.1, 0.12, z))
             up = (y - e[1]) > -0.001
-            c = blend(c, rgb("#1d100b"), np.where(near & up, 0.95 * smooth(0.0021, 0.0008, d), 0))
+            c = blend(c, rgb("#4a2418"), np.where(near & up, 0.8 * smooth(0.0021, 0.0008, d), 0))
+            c = blend(c, rgb("#7d4634"), 0.5 * gauss(y - e[1] - 0.0165 + 9 * (x - e[0]) ** 2, 0.0013) * smooth(0.024, 0.014, np.abs(x - e[0])) * (z > 0.08))  # the fold of the lid
             c = blend(c, rgb("#6b3427"), np.where(near & ~up, 0.6 * smooth(0.0016, 0.0006, d), 0))
         st = smooth(1.497, 1.482, y - 0.25 * np.maximum(0, ax - 0.03)) * smooth(1.385, 1.43, y) * smooth(0.0, 0.035, z)
         st = np.maximum(st, 0.7 * smooth(1.500, 1.490, y) * smooth(0.030, 0.018, ax) * smooth(1.480, 1.486, y) * (z > 0.12)) * (1 - lip)
         c = blend(c, rgb("#6b4a39"), 0.24 * relax(st, edges(o), 6) * (0.72 + 0.55 * noise(q * 900, 3)))
-        # brows, painted: soft at the edge, thinning out towards the temple
-        t = (ax - 0.0115) / 0.0425
-        arch = 1.5537 + 0.0085 * np.sin(np.pi * np.clip(t * 0.72, 0, 1)) - 0.0050 * t**2 + 0.0010 * (x > 0)
-        brow = smooth(1.0, 0.35, np.abs(y - arch) / (0.0050 * (1 - 0.6 * np.clip(t, 0, 1) ** 2))) * smooth(-0.04, 0.12, t) * smooth(1.04, 0.80, t) * (z > 0.05)
-        c = blend(c, rgb("#5f3420"), 0.80 * brow * (0.7 + 0.5 * noise(np.stack([x * 260, (y - 0.5 * ax) * 900, z * 0], 1), 9)))
+        brow = brows(x, y) * (z > 0.05)
+        set_points(o, q + n * (0.0016 * brow)[:, None])
         H = hairline(x, y, z)
         c = blend(c, rgb("#5c2f1a"), 0.93 * smooth(-0.001, 0.007, H) * (y > 1.4))
-        c = blend(c, rgb("#7d4128"), 0.45 * smooth(-0.017, -0.001, H) ** 1.5 * (y > 1.55) * (z > 0.03))  # the hair's shade on the brow
+        c = blend(c, rgb("#7d4128"), 0.55 * smooth(-0.024, -0.001, H) ** 1.5 * (y > 1.55) * (z > 0.03))  # the hair's shade on the brow
+        c = blend(c, rgb("#43210f"), 0.92 * brow)
         paint(o, c)
         self.parts.append([o, None, "skin"])
+        skin, ink = tree(o), []
         for i, (e, er) in enumerate(self.eyes):
-            b = eyeball("eye", e, er * 0.99, gaze=(0.02 if i == 0 else -0.02, -0.01, 1), white="#ad9c8a", iris="#4d2b14", iris_size=0.51, pupil=0.50)
-            paint(b, points(b), "orig")
+            b = eyeball("eye", e, er * 0.99, gaze=(0.02 if i == 0 else -0.02, -0.01, 1), white="#c9b9a4", iris="#5e3416", iris_size=0.56, pupil=0.50)
+            xs, up = self.lid(skin, e, er)
+            bp = points(b)
+            over = np.interp(bp[:, 0], xs, up) - bp[:, 1]
+            paint(b, blend(painted(b), painted(b) * np.array([0.22, 0.17, 0.17]), 0.85 * smooth(0.0052, 0.0012, over)))  # the lid's shadow
+            paint(b, bp, "orig")
             self.parts.append([b, None, f"eye{i}"])
+            ink.append(self.lash(skin, e, er, xs, up))
+        ink.append(self.mouth_line(skin))
+        q, f, k = [], [], 0
+        for a, b, _ in ink:
+            q.append(a)
+            f += [tuple(i + k for i in t) for t in b]
+            k += len(a)
+        b = make("ink", np.concatenate(q), f)
+        paint(b, np.where((np.concatenate(q)[:, 1] < 1.5)[:, None], rgb("#6a3024"), rgb("#24110b")))
+        paint(b, points(b), "orig")
+        self.parts.append([b, None, "ink"])
         # the dark behind the lips, or the parting shows the trees behind the head
         bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=20, radius=1)
         b = bpy.context.object
         b.name = "mouth"
         set_points(b, points(b) * np.array([0.027, 0.008, 0.008]) + np.array([0, MOUTH_Y, 0.128]))
-        paint(b, np.tile(rgb("#2a100c"), (len(points(b)), 1)))
+        paint(b, np.tile(rgb("#5e2b20"), (len(points(b)), 1)))
         paint(b, points(b), "orig")
         self.parts.append([b, None, "mouth"])
         self.hair(o, H, n)
+
+    def lid(self, skin, e, er):
+        """Where the upper lid ends over the eye, found by looking at it from the front."""
+        xs, up = np.linspace(e[0] - er * 1.25, e[0] + er * 1.25, 61), []
+        for a in xs:
+            open_ = []
+            for b in np.linspace(e[1] - er, e[1] + er, 120):
+                h = skin.ray_cast(Vector((a, b, 0.3)), Vector((0, 0, -1)))[0]
+                r2 = er**2 - (a - e[0]) ** 2 - (b - e[1]) ** 2
+                if r2 > 0 and (h is None or h[2] < e[2] + math.sqrt(r2)):
+                    open_.append(b)
+            up.append(max(open_) if open_ else np.nan)
+        up = np.array(up)
+        ok = ~np.isnan(up)
+        xs, up = xs[ok], up[ok]
+        print("eye open", xs.min().round(4), xs.max().round(4), "top", up.max().round(4))
+        fit = np.polynomial.Polynomial.fit(xs, up, 4)
+        return xs, fit(xs)
+
+    def lash(self, skin, e, er, xs, up):
+        """One dark stroke along the upper lid, heaviest past the middle and out beyond the corner."""
+        out = np.sign(e[0])
+        t = np.linspace(0, 1, 26)
+        a, b = (xs.min(), xs.max()) if out > 0 else (xs.max(), xs.min())
+        x = a + (b - a) * t * 1.10
+        y = np.interp(np.clip(x, xs.min(), xs.max()), xs, up) + 0.0007 - 0.0010 * smooth(0.9, 1.0, t)
+        path, ups = [], []
+        for u, v in zip(x, y):
+            h, n = skin.ray_cast(Vector((u, v + 0.0012, 0.3)), Vector((0, 0, -1)))[:2]
+            ball = e[2] + math.sqrt(max(0, er**2 - (u - e[0]) ** 2 - (v - e[1]) ** 2))
+            path.append((u, v, max(h[2], ball if abs(u - e[0]) < er else 0) + 0.0004))
+            ups.append(n)
+        path = np.array(path)
+        path[:, 2] = np.convolve(np.pad(path[:, 2], 2, "edge"), np.ones(5) / 5, "valid")
+        w = 0.0021 * np.interp(t, (0, 0.12, 0.45, 0.8, 1), (0.10, 0.45, 0.85, 1, 0.08))
+        return ribbon(path, np.array(ups), w, w * 0.7)
+
+    def mouth_line(self, skin):
+        """The lips' parting, one clean stroke turning up at the ends: the sculpt's own edge is ragged up close."""
+        t = np.linspace(-1, 1, 33)
+        x = 0.0262 * t
+        y = MOUTH_Y + 0.0003 * np.cos(t * 3 * np.pi) * (1 - t**2) + 0.0030 * np.abs(t) ** 2.6 + 0.0006 * t * (t > 0)
+        z = [max(skin.ray_cast(Vector((a, b + d, 0.3)), Vector((0, 0, -1)))[0][2] for d in (-0.0016, 0.0016)) for a, b in zip(x, y)]
+        z = np.convolve(np.pad(z, 3, "edge"), np.ones(7) / 7, "valid") + 0.0002
+        w = 0.00070 * (1 - 0.8 * np.abs(t) ** 3)
+        return ribbon(np.stack([x, y, z], 1), np.tile([0, 0, 1.0], (33, 1)), w, w * 0.35)
 
     HANDS = 2600
 
@@ -350,11 +471,9 @@ class Player(Hollowed):
         """One sculpted mass: a cap with big locks melted into it, combed and painted along each lock."""
         rng, hq = self.rng, points(o)
         keep = [tuple(f.vertices) for f in o.data.polygons]
-        ragged = H + 0.008 * (noise(hq * 130, 5) - 0.5)
+        ragged = H + 0.003 * (noise(hq * 90, 5) - 0.5)
         keep = [f for f in keep if ragged[list(f)].min() > -0.001 and hq[f[0], 1] > 1.4]
-        rise = 0.0012 + 0.0125 * smooth(0.0, 0.03, H) * (0.45 + 0.55 * smooth(1.50, 1.57, hq[:, 1]))
-        front = smooth(-0.03, 0.06, hq[:, 2]) * smooth(1.580, 1.618, hq[:, 1]) * smooth(0.085, 0.05, np.abs(hq[:, 0]))
-        rise = rise + 0.0130 * front  # the front stands up
+        rise = 0.0008 + 0.0100 * smooth(0.0, 0.045, H) * (0.45 + 0.55 * smooth(1.50, 1.57, hq[:, 1]))
         cap = make("cap", hq + hn * rise[:, None], keep)
         cs, locks, tone = Scalp(cap), [], []
 
@@ -368,7 +487,7 @@ class Player(Hollowed):
             return f * np.array([0.55, 1, 1]) + np.array([0, -0.7, -0.12])
 
         def aside(q, n, t):  # over the ear, not into it
-            return np.array([0, -0.62 - 0.25 * t, -1.0])
+            return np.array([0, -0.75 - 0.5 * t, -1.0])
 
         def swept(q, n, t):  # up off the brow, back and a little to the right
             return np.array([-0.20 + 3.0 * q[0], 1.15 - 1.9 * t, -1.0 + 0.1 * t])
@@ -388,26 +507,27 @@ class Player(Hollowed):
                     continue
                 a = rng.uniform(0.001, 0.0035)
                 side = r0[2] > -0.012
-                if side and r0[1] < 1.566:
+                if side and r0[1] < 1.600:
                     continue
                 room = max(0.020, (r0[1] - (1.560 if side else 1.484)) * (2.4 if side else 1.1))
                 add(r0, aside if side else down, min(L, room) * rng.uniform(0.9, 1.15), lambda t: a * np.sin(np.pi * t), w * rng.uniform(0.8, 1.2), 0.0052, curl=rng.normal(0, 0.10))
-        # the front stands up off the brow and falls back
-        for dy, num, L, amp in ((0.000, 17, 0.080, 0.0035), (0.007, 15, 0.085, 0.0045), (0.012, 15, 0.095, 0.0055), (0.028, 13, 0.10, 0.0050), (0.048, 11, 0.10, 0.004), (0.066, 8, 0.095, 0.003)):
-            for i in range(num):
-                ph = np.radians(np.interp(i, [0, num - 1], [-58, 58]) + rng.normal(0, 2.5))
-                d = np.array([np.sin(ph), 0, np.cos(ph)])
-                y = np.interp(np.degrees(abs(ph)), [0, 25, 40, 47, 60], [1.584, 1.585, 1.588, 1.579, 1.566]) + dy + rng.normal(0, 0.0022)
-                h = cs.t.ray_cast(Vector(np.array([0, y, 0.0]) + d * 0.4), Vector(-d))[0]
-                if h is None:
-                    continue
-                a = amp * rng.uniform(0.75, 1.2) * (0.35 + 0.65 * np.cos(ph))
-                add(h, swept, L * rng.uniform(0.9, 1.12), lambda t: a * np.sin(np.pi * min(1, 0.12 + t * 0.88)) ** 0.8, 0.0118 * rng.uniform(0.8, 1.25), 0.0058, curl=rng.normal(0, 0.10))
+        # From a parting high on his left the top falls to both sides, each lock over the next one's root.
+        def fall(q, n, t):
+            s = np.clip((q[0] - PART) / 0.02, -1, 1)
+            return np.array([1.1 * s, 0.10 - 1.1 * t, -0.62 + 0.25 * (s < 0)])
+
+        for k, z0 in enumerate(np.linspace(0.113, 0.002, 11)):
+            for x in (PART - 0.002, PART + 0.004, -0.004 - 0.016 * (k % 2), -0.044 + 0.012 * (k % 2)):
+                x += rng.normal(0, 0.002)
+                h = cs.t.ray_cast(Vector((x, 1.9, z0 + rng.normal(0, 0.003))), Vector((0, -1, 0)))[0]
+                if h is not None:
+                    a = rng.uniform(0.0015, 0.0060)
+                    add(np.array(h), fall, 0.068 * rng.uniform(0.85, 1.2), lambda t: a * np.sin(np.pi * min(1, 0.1 + t * 0.9)), 0.0088 * rng.uniform(0.85, 1.25), 0.0066, curl=rng.normal(0, 0.10))
         # over the crown, front to back: what the game's camera looks down on
         def back(q, n, t):
-            return np.array([-0.16 + 3.5 * q[0], -0.25 - 0.9 * smooth(0.0, -0.07, q[2]), -1.0])
+            return np.array([-0.30 + 3.0 * q[0], -0.25 - 0.9 * smooth(0.0, -0.07, q[2]), -1.0])
 
-        for k, z in enumerate((0.082, 0.062, 0.040, 0.018, -0.004, -0.026, -0.048, -0.066)):
+        for k, z in enumerate((0.018, -0.004, -0.026, -0.048, -0.066)):
             for i in range(9):
                 x = (i - 4 + 0.5 * (k % 2)) * 0.0145 + rng.normal(0, 0.002)
                 h = cs.t.ray_cast(Vector((x, 1.9, z + rng.normal(0, 0.004))), Vector((0, -1, 0)))[0]
@@ -415,22 +535,36 @@ class Player(Hollowed):
                     a = rng.uniform(0.0020, 0.0048)
                     add(np.array(h), back, 0.070 * rng.uniform(0.85, 1.2), lambda t: a * np.sin(np.pi * min(1, 0.1 + t * 0.9)), 0.0112 * rng.uniform(0.8, 1.2), 0.0056, curl=rng.normal(0, 0.12))
         skin = tree(o)
-        for way, w in (  # strands that got away: from the hairline down over the brow
-            (((0.004, 1.601), (-0.004, 1.592), (-0.013, 1.580), (-0.019, 1.568), (-0.021, 1.561)), 0.0046),
-            (((-0.012, 1.600), (-0.020, 1.590), (-0.027, 1.579), (-0.030, 1.571)), 0.0036),
-            (((0.030, 1.600), (0.034, 1.590), (0.040, 1.579), (0.043, 1.570)), 0.0040),
-            (((-0.040, 1.602), (-0.045, 1.591), (-0.049, 1.578), (-0.049, 1.563), (-0.046, 1.553)), 0.0050),
-            (((-0.030, 1.602), (-0.036, 1.593), (-0.040, 1.584), (-0.042, 1.577)), 0.0032),
-            (((0.016, 1.601), (0.017, 1.592), (0.021, 1.583), (0.022, 1.576)), 0.0030),
-            (((0.050, 1.600), (0.055, 1.588), (0.059, 1.574), (0.060, 1.562)), 0.0044),
+        for way, w, th, up_ in (  # the fringe and the sides: few, fat at the root, down to a point
+            (((0.034, 1.644), (0.020, 1.618), (0.000, 1.602), (-0.018, 1.586), (-0.030, 1.570)), 0.0150, 0.0070, 0.010),
+            (((0.022, 1.644), (0.002, 1.622), (-0.020, 1.606), (-0.038, 1.588), (-0.050, 1.566)), 0.0155, 0.0075, 0.013),
+            (((0.004, 1.648), (-0.020, 1.626), (-0.043, 1.606), (-0.058, 1.582), (-0.065, 1.556)), 0.0150, 0.0070, 0.012),
+            (((0.036, 1.642), (0.026, 1.616), (0.014, 1.602), (0.006, 1.589), (0.003, 1.577)), 0.0105, 0.0055, 0.009),
+            (((0.036, 1.644), (0.046, 1.618), (0.054, 1.602), (0.059, 1.584), (0.060, 1.566)), 0.0135, 0.0065, 0.010),
+            (((0.046, 1.642), (0.060, 1.614), (0.069, 1.594), (0.073, 1.572), (0.072, 1.552)), 0.0120, 0.0060, 0.009),
         ):
             path = curve_through(np.array(way), 14)
             hit = [skin.ray_cast(Vector((a, b, 0.4)), Vector((0, 0, -1)))[:2] for a, b in path]
             t = np.linspace(0, 1, 14)
-            path = np.array([np.array(h) + np.array(n) * g for (h, n), g in zip(hit, np.interp(t, (0, 0.35, 1), (0.007, 0.0060, 0.0024)))])
-            taper = np.interp(t, (0, 0.45, 1), (1, 0.85, 0.22))
-            locks.append(lock(path, np.array([n for _, n in hit]), w * taper, 0.0034 * taper))
-            tone.append(0.6)
+            path = np.array([np.array(h) + np.array(n) * g for (h, n), g in zip(hit, np.interp(t, (0, 0.45, 0.8, 1), (0.0115, 1.15 * up_, 0.7 * up_, 0.0026)))])
+            taper = np.interp(t, (0, 0.3, 0.6, 0.85, 1), (0.8, 1, 0.82, 0.42, 0.08))
+            locks.append(lock(path, np.array([n for _, n in hit]), w * taper, th * taper))
+            tone.append(rng.normal(0.4, 0.7))
+        for k in (1, -1):  # the sides: a pointed sideburn, two over the ear, two behind it down to the nape
+            for way, w, th in (
+                (((0.052, 1.606), (0.054, 1.586), (0.052, 1.562), (0.046, 1.538), (0.040, 1.519)), 0.0120, 0.0055),
+                (((0.034, 1.612), (0.036, 1.594), (0.036, 1.576), (0.034, 1.558), (0.031, 1.541)), 0.0130, 0.0062),
+                (((0.044, 1.612), (0.026, 1.598), (0.006, 1.582), (-0.014, 1.566), (-0.030, 1.548)), 0.0125, 0.0068),
+                (((0.018, 1.606), (0.000, 1.590), (-0.018, 1.570), (-0.030, 1.544), (-0.036, 1.516)), 0.0130, 0.0066),
+                (((-0.010, 1.596), (-0.028, 1.576), (-0.040, 1.550), (-0.046, 1.522), (-0.048, 1.494)), 0.0130, 0.0062),
+            ):
+                path = curve_through(np.array(way) + rng.normal(0, 0.0012, (5, 2)), 16)
+                hit = [skin.find_nearest(Vector((0.085 * k, b, a)))[:2] for a, b in path]
+                t = np.linspace(0, 1, 16)
+                path = np.array([np.array(h) + np.array(n) * g for (h, n), g in zip(hit, np.interp(t, (0, 0.4, 0.75, 1), (0.009, 0.0105, 0.0065, 0.0016)))])
+                taper = np.interp(t, (0, 0.3, 0.6, 0.85, 1), (0.8, 1, 0.80, 0.42, 0.08))
+                locks.append(lock(path, np.array([n for _, n in hit]), w * taper, th * taper))
+                tone.append(rng.normal(0, 0.5))
 
         apply(cap, "SOLIDIFY", thickness=0.012, offset=-1)
         q, f = [points(cap)], [tuple(p.vertices) for p in cap.data.polygons]
@@ -456,15 +590,21 @@ class Player(Hollowed):
         lq, uv = np.concatenate([p for p, _, _ in locks]), np.concatenate([u for _, _, u in locks])
         faces, own = [], np.concatenate([np.full(len(p), i) for i, (p, _, _) in enumerate(locks)])
         for (p, lf, _), k in zip(locks, np.cumsum([0] + [len(p) for p, _, _ in locks])):
-            faces += [tuple(i + k for i in a) for a in lf if len(a) == 4]
+            faces += [t for a in lf if len(a) == 4 for t in ((a[0] + k, a[1] + k, a[2] + k), (a[0] + k, a[2] + k, a[3] + k))]
         near, q = BVHTree.FromPolygons([tuple(v) for v in lq], faces), points(h)
-        i = np.array([faces[near.find_nearest(Vector(v))[2]] for v in q])
-        k = 1 / (((lq[i] - q[:, None]) ** 2).sum(2) + 1e-8)
+        hit = [near.find_nearest(Vector(v)) for v in q]
+        i, at_ = np.array([faces[h[2]] for h in hit]), np.array([h[0] for h in hit])
+        a, b, c0 = (lq[i[:, k]] for k in range(3))
+        area = lambda u, v: np.linalg.norm(np.cross(u, v), axis=1)
+        k = np.stack([area(b - at_, c0 - at_), area(c0 - at_, a - at_), area(a - at_, b - at_)], 1) + 1e-12
         u, t = ((uv[i] * k[..., None]).sum(1) / k.sum(1)[:, None]).T
         seed = own[i[:, 0]]
         fine = fbm(np.stack([u * 4 + seed * 7.3, t * 1.2, seed * 1.7], 1), 13) - 0.5
+        # strands, cut along each lock and closing up at its tip
+        cut = np.abs(noise(np.stack([u * 2.4 + seed * 3.1, t * 0.9, seed * 2.3], 1), 17) * 2 - 1)
+        set_points(h, q - normals(h) * (0.0020 * smooth(0.22, 0.0, cut) * smooth(1.0, 0.7, t))[:, None])
         cav = relax(cavity(h, 8), edges(h), 2)
-        k = np.clip(0.16 + 0.62 * t + 0.12 * np.array(tone)[seed] + 0.95 * fine - 0.16 * u**2, 0, 1)
+        k = np.clip(0.16 + 0.62 * t + 0.07 * np.array(tone)[seed] + 0.95 * fine - 0.26 * u**2, 0, 1)
         c = blend(np.tile(rgb("#47210f"), (len(q), 1)), rgb("#7a3f1d"), smooth(0.05, 0.5, k))
         c = blend(c, rgb("#b87236"), 0.9 * smooth(0.5, 0.95, k))
         c = blend(c, rgb("#2b120a"), np.clip(cav * 300, 0, 0.75))
@@ -556,6 +696,8 @@ class Player(Hollowed):
             paint(o, rest, "orig")
             self.finish(o, name)
             self.parts.append([o, "done", name])
+            if name == "trousers":
+                self.buckle(o)
             if name == "shirt":  # one clean layer, for what lies on it
                 self.shell = make("shell", d["q"], [[i for i in f if i >= 0] for f in d["F"].tolist()])
         self.cuffs()
@@ -630,6 +772,41 @@ class Player(Hollowed):
         set_points(o, self.dress(q))
         self.finish(o, "cuffs")
         self.parts.append([o, "done", "cuffs"])
+
+    def buckle(self, o):
+        """A worn brass frame with its prong, standing off the belt."""
+        q, og = points(o), painted(o, "orig")
+        near = (np.hypot(og[:, 0], og[:, 1] - 0.938) < 0.016) & (og[:, 2] > 0) & (normals(o)[:, 2] > 0.3)
+        at, out = q[near].mean(0), normals(o)[near].mean(0)
+        out[0] = 0
+        out /= np.linalg.norm(out)
+        across = np.array([1.0, 0, 0])
+        up = np.cross(out, across)
+
+        def tube(way, wide, thick, closed):
+            way = np.asarray(way, float)
+            n, k = len(way), 12
+            tan = np.roll(way, -1, 0) - np.roll(way, 1, 0) if closed else np.gradient(way, axis=0)
+            tan /= np.linalg.norm(tan, axis=1)[:, None]
+            a = np.arange(k) / k * 2 * np.pi
+            c, z = np.sign(np.cos(a)) * np.abs(np.cos(a)) ** 0.6, np.sign(np.sin(a)) * np.abs(np.sin(a)) ** 0.6
+            pts = np.concatenate([p + np.outer(c * wide, np.cross(t, [0, 0, 1])) + np.outer(z * thick, [0, 0, 1]) for p, t in zip(way, tan)])
+            f = [(i * k + j, i * k + (j + 1) % k, (i + 1) % n * k + (j + 1) % k, (i + 1) % n * k + j) for i in range(n if closed else n - 1) for j in range(k)]
+            return pts, f + ([] if closed else [tuple(range(k)), tuple(reversed(range((n - 1) * k, n * k)))])
+
+        a = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+        square = lambda v: np.sign(v) * np.abs(v) ** 0.5
+        frame, f = tube(np.stack([0.0255 * square(np.cos(a)), 0.0225 * square(np.sin(a)), 0 * a], 1), 0.0036, 0.0028, True)
+        prong, g = tube([(-0.0255, 0, 0.002), (-0.010, 0, 0.0030), (0.010, 0, 0.0030), (0.0275, 0, 0.0036)], 0.0024, 0.0018, False)
+        m = np.concatenate([frame, prong])
+        b = make("buckle", at + m[:, :1] * across + m[:, 1:2] * up + (m[:, 2:] + 0.0045) * out, f + [tuple(i + len(frame) for i in x) for x in g])
+        if normals(b)[0] @ (points(b)[0] - points(b)[:12].mean(0)) < 0:
+            b.data.flip_normals()
+        c = blend(np.tile(rgb("#a87a34"), (len(m), 1)), rgb("#f0cf83"), smooth(0.0006, 0.0026, m[:, 2]))
+        c = blend(c, rgb("#5e3f1a"), 0.45 * smooth(0.55, 0.8, noise(m * 160, 63)))
+        paint(b, c)
+        paint(b, np.tile(og[near].mean(0), (len(m), 1)), "orig")
+        self.parts.append([b, "done", "buckle"])
 
     def laces(self):
         boots = Scalp(self.parts[-1][0])
@@ -792,7 +969,11 @@ class Player(Hollowed):
     }
 
     def finish(self, o, kind):
-        subdivide(o, 1)
+        subdivide(o, 2 if kind == "trousers" else 1)
+        if kind == "trousers":  # the drape gathers the thighs into stripes; a few broad folds read better
+            q, y = points(o), painted(o, "orig")[:, 1]
+            k = 0.92 * smooth(0.40, 0.55, y) * smooth(0.915, 0.88, y)
+            set_points(o, q + (relax(q, edges(o), 260) - q) * k[:, None])
         q, og, n = points(o), painted(o, "orig"), normals(o)
         ox, oy, oz = og.T
         F = [tuple(f.vertices) for f in o.data.polygons]
@@ -808,26 +989,25 @@ class Player(Hollowed):
             fold = fbm(np.stack([ox * 15, oy * 46 + np.abs(ox) * 24 * np.sign(oz + 0.02), oz * 15], 1), 44, 2)
             q = q + n * (0.012 * break_ * (np.abs(fold - 0.5) * -2 + 0.35))[:, None]
             q = q + n * (0.0035 * smooth(0.0215, 0.0195, np.abs(oy - 0.938)))[:, None]
+            inside, flap = pocket(og)
+            q = q + n * (0.0046 * smooth(-0.002, 0.006, inside) + 0.0026 * smooth(-0.001, 0.002, flap) * smooth(-0.001, 0.003, inside))[:, None]
         set_points(o, q)
         cav, wide = cavity(o, 5), cavity(o, 24)
         base, light, deep, dirt = self.LOOK[kind]
         c = np.tile(rgb(base), (len(q), 1))
         c = blend(c, rgb(light), 0.2 * smooth(0.35, 0.8, fbm(og * 13, 50)))
-        c = blend(c, rgb(deep), np.clip(cav * 420 + wide * 70, 0, 0.72))
-        c = blend(c, rgb(light), np.clip(-cav * 330 - wide * 45, 0, 0.55))
+        soft = 0.8 if kind == "trousers" else 1
+        c = blend(c, rgb(deep), np.clip(cav * 420 + wide * 70, 0, 0.72) * soft)
+        c = blend(c, rgb(light), np.clip(-cav * 330 - wide * 45, 0, 0.55) * soft)
         hem = 0.009 if kind != "boots" else 0.006
         c = blend(c, rgb(deep), 0.5 * gauss(d - hem, 0.0014))
         c = blend(c, rgb(light), 0.35 * smooth(hem, 0.002, d))
-        for line in self.lines(kind, og):
+        for line in self.lines(kind, og) if kind != "trousers" else ():
             c = blend(c, rgb(deep), 0.7 * gauss(line, 0.0016))
             c = blend(c, rgb(light), 0.5 * gauss(np.abs(line) - 0.0048, 0.0012) * (np.sin((oy + ox * 0.7 + oz) * 1000) > -0.3))
         if kind == "trousers":
             c = blend(c, rgb(dirt), 0.75 * smooth(0.50, 0.13, oy) * (0.3 + fbm(og * 14, 52)))
             c = blend(c, rgb(light), 0.35 * gauss(np.hypot(np.abs(ox) - 0.155, oy - 0.47), 0.055) * (oz > 0))
-            belt = smooth(0.0215, 0.0200, np.abs(oy - 0.938))
-            c = blend(c, blend(np.tile(rgb("#4d2a16"), (len(q), 1)), rgb("#8a5530"), smooth(0.4, 0.8, fbm(og * 40, 58))), belt)
-            buckle = np.maximum(np.abs(ox) / 0.024, np.abs(oy - 0.938) / 0.019)
-            c = blend(c, rgb("#d8b468"), (oz > 0) * smooth(1.05, 0.98, buckle) * smooth(0.62, 0.7, buckle))
         if kind == "boots":
             c = blend(c, rgb("#a9713f"), 0.45 * smooth(0.09, 0.16, oz) * smooth(0.02, 0.05, oy))
             c = blend(c, rgb(dirt), 0.75 * smooth(0.075, 0.025, oy) * (0.4 + 0.9 * fbm(og * 30, 53)))
@@ -863,21 +1043,13 @@ class Player(Hollowed):
             edge = 0.030 + 0.13 * np.maximum(0, 1.24 - y) + 0.05 * np.maximum(0, y - 1.3)
             yield np.where((z > 0.03) & body, ax - edge - 0.026, 1)
             yield np.where((z > 0.03) & body, np.maximum(np.abs(ax - 0.103) - 0.033, np.abs(y - 1.205) - 0.040), 1)
-        elif kind == "trousers":
-            yield np.where(y < 0.86, z - 0.012, 1)
-            yield np.where((z > 0) & (y > 0.845), x + 0.004, 1)
-            yield np.where((z > 0) & (y > 0.86) & (x > 0), x - 0.028, 1)
-            yield np.where((z > 0.0) & (y > 0.80), ax - 0.135 - 0.25 * (0.93 - y), 1)
-            yield np.where((ax > 0.17) & (y > 0.45), np.maximum(np.abs(z - 0.01) - 0.052, np.abs(y - 0.615) - 0.065), 1)
-            yield np.where((ax > 0.17) & (np.abs(z - 0.01) < 0.052), y - 0.655, 1)
-            yield np.where((z < 0) & (y > 0.70), np.maximum(np.abs(ax - 0.09) - 0.042, np.abs(y - 0.81) - 0.05), 1)
         elif kind == "boots":
             yield np.where(z > 0.075, y - 0.060 - 0.6 * (z - 0.10), 1)
             yield np.where(z < 0.0, y - 0.075, 1)
             yield y - 0.172
 
 
-TRIS = dict(hands=2600, skin=3500, eye0=150, eye1=150, mouth=60, hair=5200, tee=500, shirt=2900, cuffs=900, collar=600, trousers=1950, boots=1500, bag=1500, roll=450, straps=700)
+TRIS = dict(hands=2600, skin=3500, eye0=150, eye1=150, mouth=60, ink=340, hair=5200, tee=500, shirt=2900, cuffs=900, collar=600, trousers=1950, buckle=230, boots=1500, bag=1500, roll=450, straps=700)
 JOINT = {"hips": "Hips", "belly": "Abdomen", "neck": "Neck", "head": "Head", "clav": "Shoulder", "arm": "UpperArm", "fore": "LowerArm", "hand": "Hand", "thigh": "UpperLeg", "shin": "LowerLeg", "foot": "Foot"}
 
 
@@ -902,7 +1074,17 @@ def bind(H, data):
         nm = f"{FINGER[k[:2]]}{int(k[2]) + 1}" if k[:2] in FINGER else JOINT[k]
         names.append(nm + ("." + side if side else ""))
         cols.append(w[:, i])
+    # Joints of its own beside the game's, for what hangs loose: the pack, and the shirt's hem, whose
+    # halves ride the thighs as the cloth does, so that no thigh comes through it.
     W = np.stack(cols, 1)
+    own = np.concatenate([np.full(count, name.split("-")[0]) for name, count, _ in data["pieces"]])
+    pack = np.where(np.isin(own, ("bag", "roll")), 1.0, np.where(own == "straps", smooth(-0.02, -0.10, t[:, 2]), 0))
+    legs = [names.index("UpperLeg.L"), names.index("UpperLeg.R")]
+    hem = np.where(own == "shirt", smooth(1.06, 0.86, t[:, 1]), 0)[:, None] * W[:, legs]
+    W[:, legs] -= hem
+    W = np.column_stack([W * (1 - pack)[:, None], pack, hem])
+    names += ["Pack", "Hem.L", "Hem.R"]
+    print("loose: pack", int((pack > 0.5).sum()), "hem", (hem > 0.5).sum(0), "shirt down to", t[own == "shirt", 1].min().round(3), "bag", t[own == "bag"].min(0).round(3), t[own == "bag"].max(0).round(3))
     top = np.argsort(-W, axis=1)[:, :4]
     v = np.take_along_axis(W, top, 1)
     v /= v.sum(1)[:, None]
@@ -933,9 +1115,9 @@ if __name__ == "__main__":
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(folder, "player.blend"))
     lows = [l for _, l in pairs]
     face = lambda c: 1.9 if c[1] > 1.5 and c[2] > 0.06 else 1.0 if c[1] > 1.4 else 1.15
-    scales = {"skin-low": face, "hands-low": 1.5, "eye0-low": 1.8, "eye1-low": 1.8, "mouth-low": 0.4, "hair-low": 0.8, "roll-low": 0.8, "bag-low": 0.9}
+    scales = {"skin-low": face, "hands-low": 1.5, "eye0-low": 1.8, "eye1-low": 1.8, "mouth-low": 0.4, "ink-low": 0.4, "buckle-low": 1.6, "hair-low": 0.8, "roll-low": 0.8, "bag-low": 0.9}
     flannel = lambda og, c: plaid(og, c, H.arm_at)
-    data = bake.bake(pairs, folder, "player", 2048, scales=scales, strips=strips, rows=LACES, reach={None: 0.012, "skin-low": 0.009, "hands-low": 0.005, "cuffs-low": 0.0035, "shirt-low": 0.009}, relief=1024, texels={**{k + "-low": flannel for k in ("shirt", "cuffs", "collar")}, "skin-low": lips}, keep="orig", clear=("eye0-low", "eye1-low"))
+    data = bake.bake(pairs, folder, "player", 2048, scales=scales, strips=strips, rows=LACES, reach={None: 0.012, "skin-low": 0.009, "hands-low": 0.005, "cuffs-low": 0.0035, "shirt-low": 0.009}, relief=1024, texels={**{k + "-low": flannel for k in ("shirt", "cuffs", "collar")}, "skin-low": lips, "trousers-low": canvas}, keep="orig", clear=("eye0-low", "eye1-low"), swings={"trousers-low": ("shirt-low",)}, whole={"skin-low": lambda c: c[2] > 0.055 and c[1] > 1.535 and abs(c[0]) < 0.09})
     with open(os.path.join(folder, "player.json"), "w") as f:
         json.dump(bind(H, data), f)
     lows += strips

@@ -34,7 +34,7 @@ interface Gait {
   /** The trunk, and what rides on it: joint, then turns about x, y and z (radians). */
   trunk: string;
   drop: number;
-  turns: (phase: number) => Record<string, readonly [number, number, number]>;
+  turns: (phase: number, strides: number) => Record<string, readonly [number, number, number]>;
   /** Side to side, up and down (metres). */
   shift: (phase: number) => readonly [number, number];
 }
@@ -47,12 +47,20 @@ const jerk = (phase: number, at: number, long: number) => {
   return d < long ? Math.sin(Math.PI * (d / long) ** 0.42) : 0;
 };
 
-/** How far over the late head has sunk: 0 to 1 through most of the stride, then snatched back past 0. */
-const loll = (phase: number) => {
-  const d = (phase - 0.34 + 1) % 1;
-  if (d < 0.055) return 1 - 1.35 * smooth(d / 0.055);
+/** When in a stride the head is snatched back, and how far it had sunk by then: never the same twice running. */
+const snatch = (stride: number) => {
+  const any = (k: number) => Math.abs(Math.sin((stride + 1) * k) * 43758.5453) % 1;
+  return { at: stride + 0.12 + 0.62 * any(12.9898), deep: 0.68 + 0.32 * any(78.233) };
+};
+/** How far over the late head has sunk: 0 to 1 until it is snatched back past 0, and then again. */
+const loll = (strides: number) => {
+  let n = Math.floor(strides);
+  if (strides < snatch(n).at) n--;
+  const [was, next] = [snatch(n), snatch(n + 1)];
+  const d = strides - was.at;
+  if (d < 0.055) return was.deep - (was.deep + 0.35) * smooth(d / 0.055);
   if (d < 0.2) return -0.35 * (1 - smooth((d - 0.055) / 0.145));
-  return smooth((d - 0.2) / 0.8) ** 1.3;
+  return next.deep * smooth((d - 0.2) / (next.at - was.at - 0.2)) ** 1.3;
 };
 
 const GAITS: Record<'standing' | 'guardian', Gait> = {
@@ -85,12 +93,12 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
       0.045 * wave(t, 0.26),
       0.012 * wave(t, 0.8) - 0.03 * jerk(t, 0, 0.3) + 0.01 * jerk(t, 0.6, 0.25),
     ],
-    turns: (t) => {
+    turns: (t, strides) => {
       const fall = jerk(t, 0, 0.36);
       const after = jerk(t, 0.05, 0.4);
       // What is wrong with it: the head is always late. It lolls further over all through the stride,
-      // and long after the boot has come down it is snatched upright, too far, and starts to sink again.
-      const l = loll(t);
+      // and then it is snatched upright, too far, at no moment one could learn, and starts to sink again.
+      const l = loll(strides);
       return {
         hips: [0.05 * fall, -0.12 * wave(t), 0.07 * wave(t, 0.26)],
         belly: [0.06 * after, 0.08 * wave(t, 0.03), -0.08 * wave(t, 0.3)],
@@ -184,10 +192,10 @@ export function idle(seconds: number): { blink: number; turns: Turns } {
     turns: {
       neck: [0, -0.12 * look, 0],
       head: [0.03 * look, -0.22 * look, 0.05 * look],
-      'ear.l': [-0.12 * flick, 0.5 * flick, -0.2 * flick],
-      'eartip.l': [-0.25 * flick, 0.3 * flick, 0],
-      'ear.r': [-0.12 * other, -0.5 * other, 0.2 * other],
-      'eartip.r': [-0.25 * other, -0.3 * other, 0],
+      'ear.l': [-0.1 * flick, 0.26 * flick, -0.16 * flick],
+      'eartip.l': [-0.16 * flick, 0.12 * flick, 0],
+      'ear.r': [-0.1 * other, -0.26 * other, 0.16 * other],
+      'eartip.r': [-0.16 * other, -0.12 * other, 0],
     },
   };
 }
@@ -300,7 +308,7 @@ export class Stride {
     const trunk = joints[this.at(gait.trunk)]!;
     trunk.position.x += side;
     trunk.position.y += rise - gait.drop;
-    for (const [name, turn] of Object.entries(gait.turns(t)))
+    for (const [name, turn] of Object.entries(gait.turns(t, strides)))
       joints[this.at(name)]!.rotation.set(...turn);
     this.lean(ground);
     this.root.updateMatrixWorld(true);
@@ -338,7 +346,7 @@ export class Stride {
     const trunk = joints[this.at(gait.trunk)]!;
     trunk.position.x += side * much;
     trunk.position.y += (rise - gait.drop) * much;
-    const turns = gait.turns(t);
+    const turns = gait.turns(t, strides);
     // Its weight: `surge` is 1 at the start of a hard start, -1 at a hard stop.
     const speed = passed ? Math.hypot(place.x - last.x, place.z - last.z) / passed / place.size : 0;
     const surge = Math.max(-1, Math.min(1, this.speed.behind(speed, passed) / 0.45));

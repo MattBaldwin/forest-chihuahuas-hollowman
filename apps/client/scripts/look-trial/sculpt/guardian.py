@@ -26,7 +26,7 @@ def curve(way, n):
 
 # A sickle: a little fuller past the middle where the hair is longest, then one long soft taper
 SICKLE = curve(TAIL, 25)
-THICK = np.interp(np.linspace(0, 1, 25), (0, 0.12, 0.5, 0.8, 0.95, 1), (0.0130, 0.0110, 0.0128, 0.0092, 0.0050, 0.0032))
+THICK = np.interp(np.linspace(0, 1, 25), (0, 0.12, 0.40, 0.62, 0.85, 1), (0.0130, 0.0108, 0.0122, 0.0138, 0.0112, 0.0070))
 
 # The trunk, from the breastbone to the seat: (z, back, belly, half as wide). Withers, a dip behind
 # them, a slight arch over the loin, a croup that falls away round; a deep chest, then a tuck.
@@ -54,18 +54,12 @@ STEP = {1: (0.004, 0.0), -1: (0.026, -0.022)}  # weight on the near fore, the ot
 # Hair is modelled only where it breaks the outline: (root, tip, thickness), for the left side
 TUFTS = [
     (V(0.026, 0.226, 0.098), V(0.042, 0.196, 0.098), 0.0105),  # the ruff, at the sides of the neck
-    (V(0.034, 0.272, 0.124), V(0.0505, 0.2520, 0.110), 0.0135),  # cheek fluff: it breaks the line from skull to neck
-    (V(0.030, 0.258, 0.118), V(0.0425, 0.2380, 0.106), 0.0115),
-    (V(0.034, 0.298, 0.106), V(0.0430, 0.2830, 0.094), 0.0100),  # behind the root of the ear
+    (V(0.031, 0.274, 0.126), V(0.0440, 0.2510, 0.110), 0.0150),  # cheek fluff: it breaks the line from skull to neck
+    (V(0.034, 0.298, 0.106), V(0.0400, 0.2830, 0.096), 0.0110),  # behind the root of the ear
     (V(0.007, 0.196, 0.118), V(0.0060, 0.1620, 0.134), 0.0120),  # the breast
     (V(0.034, 0.168, -0.116), V(0.0360, 0.1330, -0.137), 0.0125),  # the backs of the thighs
     (V(0.021, 0.176, -0.126), V(0.0230, 0.1500, -0.143), 0.0110),
 ]
-BRUSH = [  # under the tail, where its hair is longest
-    (V(0.010, 0.292, -0.164), V(0.012, 0.268, -0.183), 0.0115),
-    (V(0.016, 0.314, -0.150), V(0.019, 0.300, -0.173), 0.0105),
-]
-
 
 def mouth_line(z):
     """The edge of the upper lip: it turns up at the corner."""
@@ -206,15 +200,13 @@ def shape(p, side):
     k = np.maximum(np.abs(u) - width, 0)
     ear = np.sqrt(k**2 + (np.maximum(np.maximum(t - 1, -0.12 - t), 0) * L) ** 2 + np.maximum(np.abs(w + cup) - 0.0, 0) ** 2) - (0.0036 - 0.0010 * tt)
     ear = ear * 0.8
-    d = smin(d, ear, 0.009 * (1 - smooth(0.05, 0.35, t)) + 0.0008)
-    d = smin(d, limb(a - 0.012 * ax - 0.006 * face, a + 0.020 * ax - 0.013 * face, 0.019, 0.011)(m), 0.010)
+    d = smin(d, ear, 0.017 * (1 - smooth(0.02, 0.42, t)) + 0.0008)
+    d = smin(d, limb(a - 0.012 * ax - 0.006 * face, a + 0.020 * ax - 0.013 * face, 0.019, 0.012)(m), 0.016)
     # tail, carried high and over
     t = tapered(np.column_stack([SICKLE, THICK]))(p)
     d = smin(d, t, 0.014)
     for a, b, w in TUFTS:
-        d = smin(d, limb(a, b, w, 0.0030)(m), 0.010)
-    for a, b, w in BRUSH:
-        d = smin(d, limb(a, b, w, 0.0030)(p), 0.010)
+        d = smin(d, limb(a, b, w, 0.0062)(m), 0.022)
     return d
 
 
@@ -420,6 +412,8 @@ def spared(o):
     held |= (np.abs(lids) < 0.0030) & (z > at[2] + 0.002) & (np.linalg.norm(m - at, axis=1) > EYE_R * HEAD * 1.01)
     held |= np.linalg.norm(q - tip, axis=1) < 0.0105
     some = ((z > 0.165) & (up > 0.245) & (m[:, 0] < 0.018)) | (up < 0.018)
+    tail = np.linalg.norm(q - SICKLE[-7], axis=1) < 0.052  # its round end, and the bend below it
+    some |= tail
     return np.where(held, 0.0, np.where(some, 0.97, 1.0))
 
 

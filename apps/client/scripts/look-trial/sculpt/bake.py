@@ -82,8 +82,45 @@ def spread(img, mask):
     return img[tuple(i)]
 
 
-def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra=None, strips=(), rows=(), relief=None, texels=None, keep=None, near=0.14, clear=()):
+def in_one_piece(l, pick):
+    """Lays the faces that `pick(centre)` chooses out flat together, as large as the rest are."""
+    me = l.data
+    on = np.array([pick(np.array(f.center)) for f in me.polygons])
+    size = np.array([f.area for f in me.polygons])
+
+    def spread_of():
+        uv = np.empty(len(me.loops) * 2, np.float32)
+        me.uv_layers[0].data.foreach_get("uv", uv)
+        uv = uv.reshape(-1, 2)
+        a = np.array([0.5 * abs(sum(uv[i][0] * uv[j][1] - uv[j][0] * uv[i][1] for i, j in zip(f.loop_indices, [*f.loop_indices[1:], f.loop_indices[0]]))) for f in me.polygons])
+        return uv, a
+
+    _, before = spread_of()
+    want = before[~on].sum() / size[~on].sum()
+    bpy.ops.object.select_all(action="DESELECT")
+    l.select_set(True)
+    bpy.context.view_layer.objects.active = l
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.context.tool_settings.mesh_select_mode = (False, False, True)
+    bpy.ops.mesh.select_all(action="DESELECT")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    me.polygons.foreach_set("select", on)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.uv.unwrap(method="ANGLE_BASED", margin=0)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    uv, a = spread_of()
+    k = math.sqrt(want * size[on].sum() / a[on].sum())
+    for f in np.flatnonzero(on):
+        for i in me.polygons[f].loop_indices:
+            uv[i] *= k
+    me.uv_layers[0].data.foreach_set("uv", uv.ravel())
+    for o in bpy.context.scene.objects:
+        o.select_set(False)
+
+
+def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra=None, strips=(), rows=(), relief=None, texels=None, keep=None, near=0.14, clear=(), whole=None, swings=None):
     """`reach` is how far the light model may lie from the dense one: a number, or one per part.
+    `whole` picks faces of a part that must lie in one piece in the texture: a seam across a face shows.
     `strips` already have their texture coordinates in the band that `rows` paint."""
     sc = bpy.context.scene
     sc.render.engine = "CYCLES"
@@ -104,6 +141,9 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.smart_project(angle_limit=math.radians(72), island_margin=0.0, area_weight=0.3, scale_to_bounds=False)
     bpy.ops.object.mode_set(mode="OBJECT")
+    for l in lows:
+        if l.name in (whole or {}):
+            in_one_piece(l, whole[l.name])
     for l, p in zip(lows, true):
         set_points(l, p)
     for l in lows:  # faces and fronts get more texels than what hides
@@ -117,6 +157,9 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
         else:
             uv *= k
         l.data.uv_layers[0].data.foreach_set("uv", uv.ravel())
+    for l in lows:
+        l.select_set(True)
+    bpy.context.view_layer.objects.active = lows[0]
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
     bpy.ops.uv.select_all(action="SELECT")
@@ -183,6 +226,8 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
     sc.world.light_settings.distance = near
     for h, l in parts:
         if l.name not in clear:
+            for o in lows:  # what swings about over a part must not leave its shade painted there
+                o.hide_render = o.name in (swings or {}).get(l.name, ())
             run("AO", "ao", l, l, 24)
     for o in everything:
         o.hide_render = False

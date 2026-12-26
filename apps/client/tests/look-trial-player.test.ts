@@ -9,7 +9,7 @@ import { PLAYER_RIGS } from '../src/characters/rigs';
 import { readBody } from '../src/scenes/look-trial/body';
 import { Carriage } from '../src/scenes/look-trial/carriage';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
-import { solesOf, trialClips } from '../src/scenes/look-trial/player';
+import { looseEnds, solesOf, trialClips } from '../src/scenes/look-trial/player';
 import { loadRealRig } from './fixtures/real-rig';
 
 const DT = 1 / 60;
@@ -22,6 +22,8 @@ interface Seen {
   knee: number;
   hips: number;
   top: number;
+  /** How far the pack has come off the back. */
+  pack: number;
 }
 
 /** The trial's player, led about as the rules would: `lead` says how fast and which way at a time. */
@@ -33,6 +35,7 @@ async function led(
   const rig = await loadRealRig('FEMININE');
   const source = clone(rig.source);
   source.updateMatrixWorld(true);
+  looseEnds(source);
   // The top of the sculpt's hair, on the head bone.
   const file = readFileSync(new URL('../src/scenes/look-trial/body.bin', import.meta.url));
   const position = readBody(new Uint8Array(file).buffer).geometry.getAttribute('position');
@@ -54,6 +57,7 @@ async function led(
   view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'FEMININE' });
   const bone = (name: string) => view.root.getObjectByName(name)!;
   const v = new Vector3();
+  const worn = bone('Chest').worldToLocal(bone('Pack').getWorldPosition(new Vector3()));
   const seen: Seen[] = [];
   let [x, z] = [0, -3];
   for (now = 0; now < seconds; now += DT) {
@@ -76,6 +80,7 @@ async function led(
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
       top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
+      pack: bone('Pack').getWorldPosition(v).distanceTo(bone('Chest').localToWorld(worn.clone())),
     });
   }
   return seen;
@@ -122,5 +127,11 @@ describe("the look trial's player in motion", () => {
     const top = (await led(2, 'CROUCH', () => ({ speed: 0, yaw: 0 }))).at(-1)!.top;
     expect(top).toBeGreaterThan(1.05);
     expect(top).toBeLessThan(1.2);
+  });
+
+  it('keeps the pack on the back at a sprint, but not nailed to it', async () => {
+    const off = (await led(3, 'SPRINT', () => ({ speed: 6, yaw: 0 }))).map((s) => s.pack);
+    expect(Math.max(...off)).toBeLessThan(0.03);
+    expect(Math.max(...off)).toBeGreaterThan(0.003);
   });
 });

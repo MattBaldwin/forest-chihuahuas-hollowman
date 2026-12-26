@@ -8,7 +8,7 @@ import type {
   WebGLRenderer,
 } from 'three';
 import {
-  type Bone,
+  Bone,
   Color,
   InstancedMesh,
   MathUtils,
@@ -106,11 +106,11 @@ const BEARING = {
     duty: 0.22,
     bob: 0.034,
     chestYaw: 0.42,
-    lean: 0.32,
-    armSwing: 0.74,
-    armCarry: -0.02,
-    elbow: 1.4,
-    elbowSwing: 0.45,
+    lean: 0.4,
+    armSwing: 0.8,
+    armCarry: -0.1,
+    elbow: 1.62,
+    elbowSwing: 0.16,
     armCross: 0.16,
     fingerCurl: 1.2,
   },
@@ -209,7 +209,7 @@ const LOOSE: Record<string, number> = {
 
 /** The player's skeleton as the sculpt wears it: the game moves the hands, `FIST` closes them. */
 class FistSkeleton extends Skeleton {
-  private readonly fist: { hand: number; bone: number; closed: Matrix4 }[] = [];
+  private readonly fist: { hand: number; bone: number; closed: Matrix4; tight: Matrix4 }[] = [];
 
   constructor(bones: Bone[], inverses: Matrix4[]) {
     super(bones, inverses);
@@ -220,16 +220,22 @@ class FistSkeleton extends Skeleton {
       for (const [finger, turns] of Object.entries(FIST)) {
         const chain = turns.map((_, k) => this.find(`${finger}${k + 2}${side}`));
         if (hand < 0 || chain.includes(-1)) throw new Error(`The player has no ${finger}`);
-        const at = rest(chain[0]!);
-        turns.forEach(([x, y, z, w], k) => {
-          const turn = new Quaternion(x, y, z, w);
-          if (side === 'L') turn.set(x, -y, -z, w).slerp(new Quaternion(), 1 - LOOSE[finger]!);
-          const joint = rest(chain[k]!);
-          const closed = new Matrix4().makeRotationFromQuaternion(turn);
-          closed.setPosition(at.clone().sub(joint.clone().applyMatrix4(closed)));
-          this.fist.push({ hand, bone: chain[k]!, closed });
-          if (chain[k + 1] !== undefined) at.copy(rest(chain[k + 1]!)).applyMatrix4(closed);
-        });
+        const close = (much: number) => {
+          const at = rest(chain[0]!);
+          return turns.map(([x, y, z, w], k) => {
+            const turn = new Quaternion(x, y, z, w);
+            if (side === 'L') turn.set(x, -y, -z, w).slerp(new Quaternion(), 1 - much);
+            const closed = new Matrix4().makeRotationFromQuaternion(turn);
+            closed.setPosition(at.clone().sub(rest(chain[k]!).applyMatrix4(closed)));
+            if (chain[k + 1] !== undefined) at.copy(rest(chain[k + 1]!)).applyMatrix4(closed);
+            return closed;
+          });
+        };
+        const loose = close(LOOSE[finger]!);
+        const tight = close(LOOSE[finger]! + 0.62);
+        chain.forEach((bone, k) =>
+          this.fist.push({ hand, bone, closed: loose[k]!, tight: tight[k]! }),
+        );
       }
     }
   }
@@ -249,14 +255,14 @@ class FistSkeleton extends Skeleton {
     return Math.max(-0.7, Math.min(0.7, down.dot(forward) / Math.max(0.05, -down.y)));
   }
 
-  /** 0 with the arms hanging, 1 with the clip's right elbow bent as it is at a run. */
+  /** 0 with the arms hanging, 1 with the free elbow bent as it is at a run. */
   running(): number {
     const at = (name: string, out: Vector3) =>
       out.setFromMatrixPosition(this.bones[this.find(name)]!.matrixWorld);
-    const elbow = at('LowerArmR', arm.to);
-    const up = at('UpperArmR', arm.from).sub(elbow);
+    const elbow = at('LowerArmL', arm.to);
+    const up = at('UpperArmL', arm.from).sub(elbow);
     return MathUtils.smoothstep(
-      Math.PI - up.angleTo(at('HandR', arm.across).sub(elbow)),
+      Math.PI - up.angleTo(at('HandL', arm.across).sub(elbow)),
       0.75,
       1.3,
     );
@@ -270,14 +276,20 @@ class FistSkeleton extends Skeleton {
   override update(): void {
     super.update();
     const matrices = this.boneMatrices as Float32Array;
-    for (const { hand, bone, closed } of this.fist)
+    // At a run the free hand half closes.
+    const run = this.running();
+    for (const { hand, bone, closed, tight } of this.fist) {
+      // Between two poses this near each other, a straight blend of the matrices is off by a few per cent.
+      closed.elements.forEach((v, i) => (part.elements[i] = v + (tight.elements[i]! - v) * run));
       moved
         .fromArray(matrices, hand * 16)
-        .multiply(closed)
+        .multiply(part)
         .toArray(matrices, bone * 16);
+    }
   }
 }
 const moved = new Matrix4();
+const part = new Matrix4();
 const arm = { from: new Vector3(), to: new Vector3(), across: new Vector3() };
 
 /** Draws the right one of the sculpt's models. A class, because each character is a clone. */
@@ -380,6 +392,31 @@ function dropEnds(mesh: SkinnedMesh): void {
   mesh.geometry = geometry;
 }
 
+/**
+ * What hangs loose on the body: two joints beside the game's own, for the picture only. Where each
+ * turns, in the model's rest pose, and the game's bone that carries it. `Carriage` moves them.
+ */
+const LOOSE_ENDS = {
+  Pack: { on: 'Chest', at: [0, 1.42, -0.06] },
+  'Hem.L': { on: 'UpperLeg.L', at: [0.05, 1.06, 0.01] },
+  'Hem.R': { on: 'UpperLeg.R', at: [-0.05, 1.06, 0.01] },
+} as const;
+
+/** Gives a model in its rest pose the joints that hang loose. */
+export function looseEnds(source: Object3D): void {
+  for (const [name, { on, at }] of Object.entries(LOOSE_ENDS)) {
+    const end = new Bone();
+    end.name = PropertyBinding.sanitizeNodeName(name);
+    const parent = source.getObjectByName(PropertyBinding.sanitizeNodeName(on))!;
+    parent.add(end);
+    end.position.copy(parent.worldToLocal(source.localToWorld(new Vector3(...at))));
+    // Square to the model, whichever way the bone that carries it lies.
+    end.quaternion.copy(parent.getWorldQuaternion(new Quaternion()).invert());
+    end.quaternion.multiply(source.getWorldQuaternion(new Quaternion()));
+    end.updateMatrixWorld(true);
+  }
+}
+
 /** Heel and ball of each foot of a model that stands in its rest pose. */
 export function solesOf(source: Object3D): Sole[] {
   return ['Foot.L', 'Foot.R'].map((name) => {
@@ -455,6 +492,7 @@ export class TrialPlayer {
       if ((o as SkinnedMesh).isSkinnedMesh) dropEnds(o as SkinnedMesh);
     });
     source.updateMatrixWorld(true);
+    looseEnds(source);
     const root = new Matrix4().copy(source.matrixWorld).invert();
     const bones = this.body.joints.map((name) => {
       const bone = source.getObjectByName(PropertyBinding.sanitizeNodeName(name));

@@ -1,4 +1,4 @@
-import { Bone, MathUtils, type Object3D, PropertyBinding, Quaternion, Vector3 } from 'three';
+import { Bone, Euler, MathUtils, type Object3D, PropertyBinding, Quaternion, Vector3 } from 'three';
 import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
 import { drawnHeight } from './ground';
 
@@ -13,6 +13,8 @@ const BONES = {
   head: 'Head',
   shoulders: ['Shoulder.L', 'Shoulder.R'],
   arm: 'UpperArm.L',
+  forearm: 'LowerArm.L',
+  hand: 'Hand.L',
 } as const;
 
 /** Follows a value as a weight on a spring would: a little late, and a little past it. */
@@ -94,7 +96,7 @@ export class Carriage extends Bone {
   private readonly now: () => number;
   private feet: Foot[] = [];
   private bones: Record<
-    'hips' | 'abdomen' | 'torso' | 'neck' | 'head' | 'left' | 'right' | 'arm',
+    'hips' | 'abdomen' | 'torso' | 'neck' | 'head' | 'left' | 'right' | 'arm' | 'forearm' | 'hand',
     Object3D
   > | null = null;
   private last = { x: 0, z: 0, yaw: 0, t: -1 };
@@ -109,6 +111,12 @@ export class Carriage extends Bone {
   private still = 0;
   private breath = 0;
   private winded = 0;
+  /** The pack rides the back and the hem the hips: both late, up and down as well as round. */
+  private readonly packRise = new Spring(21, 0.32);
+  private readonly packYaw = new Spring(15, 0.4);
+  private readonly hemRise = new Spring(17, 0.3);
+  private readonly hemYaw = new Spring(12, 0.36);
+  private loose: { bone: Object3D; at: Vector3; turn: Quaternion }[] = [];
 
   constructor(soles: readonly Sole[], now = () => performance.now() / 1000) {
     super();
@@ -143,7 +151,18 @@ export class Carriage extends Bone {
       left: get(BONES.shoulders[0]),
       right: get(BONES.shoulders[1]),
       arm: get(BONES.arm),
+      forearm: get(BONES.forearm),
+      hand: get(BONES.hand),
     };
+    const ends = ['Pack', 'Hem.L', 'Hem.R'].map((name) =>
+      model.getObjectByName(PropertyBinding.sanitizeNodeName(name)),
+    );
+    if (ends.every((bone) => bone))
+      this.loose = ends.map((bone) => ({
+        bone: bone!,
+        at: bone!.position.clone(),
+        turn: bone!.quaternion.clone(),
+      }));
     this.feet = ['L', 'R'].map((side, i) => ({
       thigh: get(`UpperLeg.${side}`),
       shin: get(`LowerLeg.${side}`),
@@ -170,7 +189,7 @@ export class Carriage extends Bone {
 
   private carry(model: Object3D): void {
     if (!this.bones) this.find(model);
-    const { hips, abdomen, torso, neck, head, left, right, arm } = this.bones!;
+    const { hips, abdomen, torso, neck, head, left, right, arm, forearm, hand } = this.bones!;
     const { last, feet } = this;
     const root = hips.parent!;
     root.updateWorldMatrix(true, true);
@@ -210,8 +229,16 @@ export class Carriage extends Bone {
     const cap = much > 2.4 ? 2.4 / much : 1;
     dx *= cap;
     dz *= cap;
-    const lag = (s: Spring, most: number) =>
-      MathUtils.clamp(s.to(this.heading, span) - this.heading, -most, most) * share;
+    // Down in a crouch a body comes round more slowly than on straight legs.
+    const low = MathUtils.smoothstep(
+      1 - (pivot.setFromMatrixPosition(hips.matrixWorld).y - e[13]!),
+      0.2,
+      0.34,
+    );
+    const lag = (s: Spring, most: number) => {
+      const behind = s.to(this.heading, span * (1 - 0.38 * low)) - this.heading;
+      return MathUtils.clamp(behind, -most * (1 + 0.35 * low), most * (1 + 0.35 * low)) * share;
+    };
     const hipLag = lag(this.hipYaw, 0.95);
     const chestLag = lag(this.chestYaw, 0.7);
     const headLag = lag(this.headYaw, 0.45);
@@ -318,12 +345,61 @@ export class Carriage extends Bone {
     spin(right, 0, 0, -0.1 * air, ahead);
     // The free arm is left behind, and swings on.
     spin(arm, 0, -tilt * 1.1, 0);
+    // The clips leave its palm half up, as if it begged. Turned in along the whole forearm, the hand
+    // hangs with its thumb ahead and its back outwards.
+    ahead.setFromMatrixPosition(hand.matrixWorld);
+    ahead.sub(kneeTo.setFromMatrixPosition(forearm.matrixWorld)).normalize();
+    const inward = share * (0.62 + 0.5 * MathUtils.smoothstep(speed, 0.3, 1.6));
+    spin(forearm, 0, 0, inward * 0.5, ahead);
+    spin(hand, 0, 0, inward * 0.5, ahead);
     // Standing, the eyes wander; whatever the back does, they stay level.
     const idle = share * MathUtils.smoothstep(this.still, 0.8, 2.2);
     const look = idle * 0.13 * Math.sin(t * 0.61) * Math.sin(t * 0.23 + 1);
     const gaze = (headLag - chestLag) / 2 + look / 2;
     spin(neck, gaze, -tilt * 0.35, 0.03 * air, side);
     spin(head, gaze, -tilt * 0.35, 0.024 * air + idle * 0.03 * Math.sin(t * 0.47), side);
+    this.swing(torso, hips, facing, tilt, span, fresh);
+  }
+
+  /** What hangs loose comes after: the pack lifts off the back and drops on to it, the hem swings. */
+  private swing(
+    torso: Object3D,
+    hips: Object3D,
+    facing: number,
+    tilt: number,
+    dt: number,
+    fresh: boolean,
+  ): void {
+    const [pack, ...hems] = this.loose;
+    if (!pack) return;
+    const behind = (bone: Object3D, rise: Spring, yaw: Spring) => {
+      const { elements: m } = bone.matrixWorld;
+      const y = m[13]!;
+      const own = this.heading + wrap(Math.atan2(m[8]!, m[10]!) - facing);
+      if (fresh) {
+        rise.set(y);
+        yaw.set(own);
+      }
+      return [
+        MathUtils.clamp(rise.to(y, dt) - y, -0.03, 0.03),
+        MathUtils.clamp(yaw.to(own, dt) - own, -0.16, 0.16),
+      ] as const;
+    };
+    const [up, round] = behind(torso, this.packRise, this.packYaw);
+    // Up it goes a little, and out from the back about its straps; never into the back.
+    // (The bones measure in the model's own units, not in metres.)
+    const unit = 0.45 / pack.bone.parent!.getWorldScale(shift).y;
+    pack.bone.position.copy(shift.set(0, unit * up, 0).applyQuaternion(pack.turn)).add(pack.at);
+    bend.set(2.2 * Math.abs(up) + 0.25 * tilt, 0.6 * round, 0.35 * round);
+    pack.bone.quaternion.copy(pack.turn).multiply(was.setFromEuler(bend));
+    const [lift, sway] = behind(hips, this.hemRise, this.hemYaw);
+    // It turns late, and flares as the hips drop: only ever outwards, so that no thigh shows through.
+    was.setFromEuler(bend.set(0, 0.8 * sway, 0));
+    const flare = 1.05 + 3 * Math.abs(lift);
+    for (const hem of hems) {
+      hem.bone.quaternion.copy(hem.turn).multiply(was);
+      hem.bone.scale.set(flare, 1, flare);
+    }
   }
 
   /** Where a foot is drawn: held to the ground while its clip has it down, and else on its way back. */
@@ -479,3 +555,4 @@ const points = [new Vector3(), new Vector3()] as const;
 const turn = new Quaternion();
 const roll = new Quaternion();
 const was = new Quaternion();
+const bend = new Euler();
