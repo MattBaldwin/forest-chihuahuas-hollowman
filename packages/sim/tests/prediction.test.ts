@@ -104,6 +104,21 @@ describe('prediction convergence (recorded inputs)', () => {
     expect(r.finalError).toBeLessThan(FLOAT_TOLERANCE_M);
   });
 
+  it('predicts an attack tapped early in a dodge, at 0 and 200 ms (#310)', () => {
+    const tapped: InputRecording = Array.from({ length: 40 }, (_, t) => ({
+      moveX: t < 12 ? 1 : 0,
+      moveY: 0,
+      yaw: 0,
+      pitch: 0,
+      buttons: t === 5 ? INPUT_BUTTON.DODGE : t === 7 ? INPUT_BUTTON.ATTACK_LIGHT : 0,
+    }));
+    for (const ticks of [0, 2]) {
+      const r = runPredictionHarness(tapped, { upTicks: ticks, downTicks: ticks });
+      expect(max(r.corrections)).toBeLessThan(FLOAT_TOLERANCE_M);
+      expect(r.finalError).toBeLessThan(FLOAT_TOLERANCE_M);
+    }
+  });
+
   it('converges despite lost input messages (resends cover them)', () => {
     const r = runPredictionHarness(recording, {
       upTicks: 2,

@@ -60,7 +60,7 @@ function around(
 
 /**
  * Bend the stick of `cmd` past the nearest of `foes` in the way of the dodge it is about to start.
- * True when it goes by someone, bent or not. `pressed`: the button went down with this command; held,
+ * How far it bends (rad, to the right positive) when it goes by someone, or null. `pressed`: the button went down with this command; held,
  * it starts nothing. `side`: the way round when nothing else decides it (1: to the player's right,
  * where the camera is).
  */
@@ -70,9 +70,9 @@ export function dodgePast(
   pressed: boolean,
   foes: readonly Foe[],
   side: 1 | -1,
-): boolean {
+): number | null {
   const { combat, x, z } = prediction.state;
-  if (!(pressed || combat.buffered === 'DODGE') || combat.action === 'DODGE') return false;
+  if (!(pressed || combat.buffered === 'DODGE') || combat.action === 'DODGE') return null;
   const still = cmd.moveX === 0 && cmd.moveY === 0;
   const push = still ? 1 : Math.hypot(cmd.moveX, cmd.moveY);
   // With the stick at rest it steps back. Clockwise from -Z, seen from above.
@@ -89,7 +89,7 @@ export function dodgePast(
     turn = by;
     foe = f;
   }
-  if (!foe) return foes.some((f) => met(way, x, z, f, CLOSE));
+  if (!foe) return foes.some((f) => met(way, x, z, f, CLOSE)) ? 0 : null;
   // Someone else stands on that side: the other shoulder, if that is free.
   const blocked = (by: number) =>
     foes.some((f) => f !== foe && around(way + by, x, z, f, side, 0) !== 0);
@@ -99,5 +99,26 @@ export function dodgePast(
   }
   cmd.moveX = Math.sin(stick + turn) * push;
   cmd.moveY = Math.cos(stick + turn) * push;
-  return true;
+  return turn;
+}
+
+/** Which side of the nearest of `foes` the dodge in `cmd` goes by: their right (1) as it goes, or left. */
+export function passedOn(
+  at: { readonly x: number; readonly z: number },
+  cmd: Readonly<InputCommand>,
+  foes: readonly Foe[],
+): 1 | -1 {
+  const way = Math.atan2(cmd.moveX, cmd.moveY) - cmd.yaw;
+  let near = Infinity;
+  let side: 1 | -1 = 1;
+  for (const f of foes) {
+    const dx = f.x - at.x;
+    const dz = f.z - at.z;
+    const far = dx * dx + dz * dz;
+    if (far >= near || !met(way, at.x, at.z, f, CLOSE)) continue;
+    near = far;
+    // They stand to the left of the way it takes: it goes by on the right.
+    side = dx * Math.cos(way) + dz * Math.sin(way) < 0 ? 1 : -1;
+  }
+  return side;
 }

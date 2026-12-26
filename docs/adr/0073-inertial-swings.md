@@ -222,6 +222,20 @@ A second blind review failed the set on the walk and the run: the attacker went 
   and then snapped out by 44 cm. The hips never fold a leg under 70% of its length to reach a foot, and a body already
   bent by a blow leans less, so a dodge out of a finisher ducks (hips at 0.35 m before, 0.59 now). A reeling enemy is
   passed 0.25 m wider.
+- **An attack pressed at any time during a dodge comes out of it.** A press is kept 0.25 s and a dodge lasts 0.4, so an
+  early tap was lost. One press is kept and the last wins: another attack, a second dodge or a block replaces it. A
+  stagger or going down loses it, and its stamina is asked for when it comes out. The rule is the sim's, so it is the
+  same for touch, mouse and gamepad. The sim does not know that a menu was opened, so a tap just before one still counts.
+- **The stick keeps its way in the world through a dodge** (`held-push.ts`). The view turned after the enemy, "forward"
+  turned with it, and a stick held on led the player a full lap round them. Now the game's own turning of the view no
+  longer steers, until the stick is let go or moves 22.5 degrees. Turning the view by hand still does. What is sent is
+  an ordinary stick.
+- **The view after a dodge round someone is on trial**, `?dodgeview=once|asked` in test builds. `once`: it comes round at
+  75 degrees a second, 90 in all. `asked`: it stays while the player runs on, and comes round when they let go, pull
+  back, attack or block. Both turn one way only and wait for the feet to land. An attack out of such a dodge on touch
+  aims at the enemy wherever the view points.
+- **A carried weapon has weight** (`steady-weapon.ts`): the wrist gives up to 40 degrees, so a jog's arms no longer pump
+  it up and down. On the move, a blow's way back is drawn over more frames. Neither touches a strike or the sim.
 - **Out of a dodge the body comes on guard** (amends ADR 0053). From halfway through the dodge it turns to the aim
   (`GUARD`, at the ordinary turn rate) and keeps facing it for 0.6 s (`dodgeGuardMs`), stepping sideways or
   backwards at the strafe speed. It used to turn its side to the enemy to walk. Sprinting ends it at once.

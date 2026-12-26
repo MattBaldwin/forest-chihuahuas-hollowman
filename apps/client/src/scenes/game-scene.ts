@@ -39,7 +39,8 @@ import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { playCue } from '../audio/cues';
 import { attackStep } from '../net/attack-step';
-import { dodgePast } from '../net/dodge-past';
+import { dodgeView } from '../net/sparring';
+import { dodgePast, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
 import { swingFor } from '../combat-fx/swing-for';
@@ -344,13 +345,13 @@ export function createGameScene({
   let meleeFor = 0;
   let wasDodging = false;
   let wasSwinging = false;
-  /** The dodge just asked for goes round someone's shoulder. */
-  let roundThem = false;
+  /** The dodge just asked for goes round someone: by their right (1) or left (-1). */
+  let roundThem: 1 | -1 | 0 = 0;
   /** Who they are trading blows with (where they stand), or null. */
   let fought: { x: number; y: number; z: number } | null = null;
   let foughtId: EntityId | null = null;
   /** Keeps them on the screen: the view turns after them when a dodge would lose them. */
-  const framing = new FightFraming();
+  const framing = new FightFraming(dodgeView(location.search));
   const framingView: FramingView = { depth: 1, side: 0, halfWidth: 1, lens: 0 };
   const fightView = new FightView();
   /**
@@ -367,8 +368,11 @@ export function createGameScene({
     const swinging = me !== undefined && (fighters.get(me)?.character?.swinging ?? false);
     const dodging = session?.prediction?.state.combat.action === 'DODGE';
     if ((dodging && !wasDodging) || (swinging && !wasSwinging)) {
-      framing.take(dodging && roundThem && reducedMotion?.matches !== true);
-      roundThem = false;
+      // Striking out of a dodge round them: the view goes on coming round.
+      if (!dodging && framing.past) framing.ask();
+      else framing.take(dodging ? roundThem : 0);
+      framing.gentle = reducedMotion?.matches === true;
+      roundThem = 0;
     }
     wasDodging = dodging;
     wasSwinging = swinging;
@@ -393,6 +397,15 @@ export function createGameScene({
     fightView.update(Math.sqrt(near), meleeFor > 0, swinging, dodging, dt);
     cameraInput.dodged = fightView.dodged;
     return fightView.fighting;
+  }
+
+  /** The way to the enemy a dodge has just gone round, for an attack out of it; else NaN. */
+  function dodgedYaw(): number {
+    const at = session?.prediction?.state;
+    if (!at || !fought || !framing.past || inputModeStore.getState().mode !== 'TOUCH')
+      return Number.NaN;
+    const [dx, dz] = [fought.x - at.x, fought.z - at.z];
+    return dx * dx + dz * dz < MELEE_RANGE ** 2 ? Math.atan2(-dx, -dz) : Number.NaN;
   }
 
   /** Where everyone `id` could hit is drawn (one list, reused: this runs every frame of a swing). */
@@ -882,6 +895,21 @@ export function createGameScene({
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
             // The authored swing playing: its motion, drawn phase and the sim's phase (#310).
             swing: (id: EntityId) => views.get(id)?.character?.swing ?? null,
+            // Which way its weapon points in the world, which way it faces, and the view's yaw.
+            weapon: (id: EntityId) => {
+              const view = views.get(id);
+              if (!view?.character) return null;
+              const [grip, tip] = [new Vector3(), new Vector3()];
+              view.character.weaponAt(0, grip);
+              view.character.weaponAt(1, tip);
+              const points = tip.sub(grip).normalize().toArray();
+              return {
+                points,
+                at: view.root.position.toArray(),
+                facing: view.root.rotation.y,
+                view: drawnYaw,
+              };
+            },
             // Where a fighter's hips are on the screen (CSS px), for reviewing touch captures.
             onScreen: (id: EntityId) => {
               const hips = views.get(id)?.character?.body.getObjectByName('Hips');
@@ -986,6 +1014,7 @@ export function createGameScene({
         getSettings,
         (s) => viewStore.setState({ pointerLocked: s.locked, aiming: s.aiming }),
         {
+          dodgedYaw,
           meleeAssist: (yaw) => touchMeleeAssist(yaw, session?.prediction?.stepReach),
           swingAhead: () => session?.prediction?.swingAhead ?? false,
         },
@@ -1029,10 +1058,14 @@ export function createGameScene({
         const pressed = cmd.buttons & ~prevButtons;
         const dodge = (pressed & INPUT_BUTTON.DODGE) !== 0;
         // A dodge the sim refused leaves nothing behind for the next one.
-        if (dodge) roundThem = false;
+        if (dodge) roundThem = 0;
         if (session.prediction && me !== undefined) {
           const { side } = cameraInput;
-          if (dodgePast(session.prediction, cmd, dodge, foesOf(me), side)) roundThem = true;
+          const bent = dodgePast(session.prediction, cmd, dodge, foesOf(me), side);
+          if (bent !== null) roundThem = passedOn(session.prediction.state, cmd, foesOf(me));
+          // Only on touch does the view turn by itself, and the stick with it.
+          const touch = inputModeStore.getState().mode === 'TOUCH';
+          if (dodge) input.dodged(touch ? (bent ?? 0) : 0);
         }
         if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
@@ -1065,6 +1098,7 @@ export function createGameScene({
         if (inputModeStore.getState().mode === 'TOUCH' && !aiming && session.prediction) {
           camera.framing(local, drawnYaw, framingView);
           const { vx, vz } = session.prediction.state;
+          if (framing.past && (!input.pushingOn || prevButtons & INPUT_BUTTON.BLOCK)) framing.ask();
           const by = framing.turn(framingView, look.yaw, local, vx, vz, fought, dt);
           if (by !== 0) input.turnView(by);
           cameraInput.yaw = look.yaw;

@@ -3,6 +3,7 @@ import { wrapAngle } from '@fch/shared';
 import { rebasePush } from '@fch/sim';
 import { applyMouseDelta, AIM_SENSITIVITY_SCALE, type LookAngles, type LookSettings } from './look';
 import { touchMeleeAssist } from './touch/assist-source';
+import { HeldPush } from './held-push';
 import { attachTouchSink, type TouchAction, type TouchSink } from './touch/touch-bridge';
 import { applyTouchLook, reticleFriction, TOUCH_LOOK_RADIANS_PER_PT } from './touch/touch-look';
 import { touchSettingsStore } from './touch/touch-settings';
@@ -84,6 +85,11 @@ export interface PlayerInputOptions {
    * strike lands, so the aim-assist yaw is held until then (#310). Defaults to never.
    */
   swingAhead?: () => boolean;
+  /**
+   * The yaw to the enemy the player has just dodged round, or NaN: an attack out of that dodge goes
+   * at them, wherever the view still points (#310). Asked again each command, as both still move.
+   */
+  dodgedYaw?: () => number;
   /** Touch look sensitivity multiplier (defaults to the touch settings store). */
   touchLookSensitivity?: () => number;
 }
@@ -112,6 +118,9 @@ export class PlayerInput implements TouchSink {
   /** The camera already followed it. */
   private assisted = false;
   private readonly swingAhead: () => boolean;
+  private readonly dodgedYaw: () => number;
+  /** The stick keeps its way in the world through a dodge (#310). */
+  private readonly push = new HeldPush();
   private readonly detachTouch: () => void;
   private readonly meleeAssist: (lookYaw: number) => number;
   private readonly touchLookSensitivity: () => number;
@@ -149,6 +158,7 @@ export class PlayerInput implements TouchSink {
     this.target = target;
     this.meleeAssist = options.meleeAssist ?? touchMeleeAssist;
     this.swingAhead = options.swingAhead ?? (() => false);
+    this.dodgedYaw = options.dodgedYaw ?? (() => Number.NaN);
     this.touchLookSensitivity =
       options.touchLookSensitivity ?? (() => touchSettingsStore.getState().lookSensitivity);
     // Touch controls (#219) write here while this input is the game's.
@@ -229,6 +239,21 @@ export class PlayerInput implements TouchSink {
   /** The view turned by the game, not the player (rad, positive left): a fight's framing (#310). */
   turnView(by: number): void {
     this.state.look.yaw = wrapAngle(this.state.look.yaw + by);
+    this.push.view(by);
+  }
+
+  /**
+   * A dodge began, going `bent` (rad, to the right positive) off the way the stick points: held on,
+   * the stick keeps that way in the world while the view turns (`HeldPush`).
+   */
+  dodged(bent: number): void {
+    const { x, y } = this.move;
+    this.push.begin(x, y, bent);
+  }
+
+  /** Whether the stick is still pushed on the way the last dodge began: not let go or pulled back. */
+  get pushingOn(): boolean {
+    return this.push.onward;
   }
 
   /** True once after the player has dragged the view themselves. */
@@ -356,13 +381,29 @@ export class PlayerInput implements TouchSink {
     if (this.state.aiming) buttons |= INPUT_BUTTON.AIM;
     if (this.touchSprint) buttons |= INPUT_BUTTON.SPRINT;
     let yaw = this.state.look.yaw;
+    const held = this.push.turn(x, y);
+    if (held !== 0) {
+      const push = rebasePush({ moveX: x, moveY: y }, wrapAngle(yaw - held), yaw);
+      x = push.moveX;
+      y = push.moveY;
+    }
+    if (this.swingAhead() || buttons & (INPUT_BUTTON.ATTACK_LIGHT | INPUT_BUTTON.ATTACK_HEAVY)) {
+      const round = this.dodgedYaw();
+      if (Number.isFinite(round)) {
+        this.assistYaw = round;
+        // The view comes round on its own (`FightFraming`).
+        this.assisted = true;
+      }
+    }
     if (Number.isFinite(this.assistYaw)) {
       // Touch melee aim assist (#219): the swing faces the target until it strikes (the sim turns
       // the body to the aim all through the wind-up); the camera turns part of the way.
       yaw = this.assistYaw;
       const look = this.state.look;
       if (!this.assisted) {
-        look.yaw = wrapAngle(look.yaw + wrapAngle(yaw - look.yaw) * ASSIST_CAMERA_FOLLOW);
+        const by = wrapAngle(yaw - look.yaw) * ASSIST_CAMERA_FOLLOW;
+        look.yaw = wrapAngle(look.yaw + by);
+        this.push.view(by);
       }
       this.assisted = true;
       // The stick was pushed on the screen: it still means the same way in the world.

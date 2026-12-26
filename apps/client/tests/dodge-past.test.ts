@@ -30,7 +30,12 @@ function run(over: Partial<InputCommand>, foes: Foe[], side: 1 | -1 = 1, combat:
     const t = Math.max(0, Math.min(METRES, f.x * x + f.z * z));
     return Math.hypot(f.x - x * t, f.z - z * t);
   });
-  return { past, cmd, near, bent: cmd.moveX !== was.moveX || cmd.moveY !== was.moveY };
+  return {
+    past: past !== null,
+    cmd,
+    near,
+    bent: cmd.moveX !== was.moveX || cmd.moveY !== was.moveY,
+  };
 }
 
 describe('dodgePast (#310)', () => {

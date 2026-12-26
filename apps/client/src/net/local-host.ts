@@ -98,6 +98,7 @@ export interface LocalGameOptions {
     targetAhead?: number;
     targetHeight?: number | undefined;
     targetFights?: boolean;
+    second?: { ahead: number; right: number } | undefined;
     deathRules?: DeathRulesDef;
     downYou?: boolean;
   };
@@ -283,6 +284,7 @@ export class LocalGameHost {
       targetAhead,
       targetHeight,
       targetFights,
+      second,
       downYou = false,
     } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
@@ -307,6 +309,7 @@ export class LocalGameHost {
       targetHealth !== undefined,
       targetHeight,
       targetFights,
+      second,
     ))
       this.spawnSparFighter(sim, spawn);
     sim.events.drain();

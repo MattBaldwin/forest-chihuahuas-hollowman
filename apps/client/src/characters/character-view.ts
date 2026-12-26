@@ -46,6 +46,7 @@ import { DodgeStep, type DodgeTravel } from './dodge-step';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
 import { LungeFeet } from './lunge-feet';
+import { SteadyWeapon } from './steady-weapon';
 import { type NearBody, WeaponTuck } from './weapon-tuck';
 import { HitStep } from './hit-step';
 import type { SwingClip } from './swing';
@@ -246,6 +247,7 @@ export class CharacterView {
   private readonly jolt: HitJolt | null;
   private readonly dodge: DodgeStep | null;
   private readonly tuck: WeaponTuck | null;
+  private readonly steady: SteadyWeapon | null;
   /** Who a held weapon could be standing in; null: nobody is asked about. */
   bodiesNear: (() => readonly NearBody[]) | null = null;
   /** Its feet as a blow steps in from a stand. */
@@ -333,6 +335,7 @@ export class CharacterView {
     const forearm = named('LowerArm.R');
     this.tuck =
       forearm && this.weaponHand ? new WeaponTuck(this.root, forearm, this.weaponHand) : null;
+    this.steady = this.weaponHand ? new SteadyWeapon(this.root, this.weaponHand) : null;
     const arms = ['UpperArm.L', 'UpperArm.R'].map(named);
     this.dodge =
       this.step && hips && spine.length === JOLT_BONES.length && arms.every(Boolean)
@@ -848,8 +851,10 @@ export class CharacterView {
     this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
     this.jolt?.update(giving);
     this.clearance?.update();
+    const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;
+    if (this.steady && this.weaponGrip && this.weaponLength > 0)
+      this.steady.update(dt, resting && !airborne, this.weaponGrip.axis);
     if (this.tuck && this.bodiesNear && this.weaponGrip && this.weaponLength > 0) {
-      const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;
       this.tuck.update(dt, resting, input.speed, this.bodiesNear(), this.weaponGrip.axis);
     }
     let authored = 0;

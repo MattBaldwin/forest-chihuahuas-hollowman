@@ -75,12 +75,37 @@ function turnToSee(view: Readonly<FramingView>, far: number, aside: number): num
   return 0;
 }
 
+/**
+ * After a dodge round someone, two ways on trial (#310, `?dodgeview=`): `ONCE` comes round a little,
+ * slowly; `ASKED` leaves the view alone while the player runs on, and comes round to the enemy when
+ * they stop, turn back, strike or block.
+ */
+export type RoundView = 'ONCE' | 'ASKED';
+/** `ONCE`: this fast and this far, in all (rad/s, rad). */
+export const ONCE_RATE = (75 * Math.PI) / 180;
+export const ONCE_MOST = (90 * Math.PI) / 180;
+/** The view holds still through the lunge: until the feet come down (s). */
+export const LUNGE = 0.3;
+
 export class FightFraming {
   /** [0]: how fast the view turns now (rad/s). In a typed array: see `ThirdPersonCamera.thin`. */
   private readonly rate = new Float64Array(1);
   private yielded = false;
-  /** The player dodged round them, and has yet to face them again. */
-  private past = false;
+  /** The player dodged round them: 1 on their right (the view comes round to the left), or -1. */
+  private round: 1 | -1 | 0 = 0;
+  /** `ASKED`: the player has stopped, turned back, struck or blocked since. */
+  private asked = false;
+  /** [0]: how long ago that dodge began (s). [1]: how far the view has turned since (rad). */
+  private readonly since = new Float64Array(2);
+
+  /** The player asked their device for less motion: it comes round slowly, whichever way. */
+  gentle = false;
+
+  private readonly way: RoundView;
+
+  constructor(way: RoundView = 'ASKED') {
+    this.way = way;
+  }
 
   /** The player turned the view: it is theirs until `take`. */
   yield(): void {
@@ -89,12 +114,36 @@ export class FightFraming {
   }
 
   /**
-   * The player dodges or strikes: the view may help again. `past`: the dodge goes round
-   * them, and the view turns on to face them (not for one who asked for less motion).
+   * The player dodges or strikes: the view may help again. `round`: the dodge goes round them, by
+   * their right (1) or left (-1).
    */
-  take(past = false): void {
+  take(round: 1 | -1 | 0 = 0): void {
     this.yielded = false;
-    this.past = past;
+    this.round = round;
+    this.asked = false;
+    this.since[0] = this.since[1] = 0;
+  }
+
+  /** The player has dodged round someone, and has done nothing else since. */
+  get past(): boolean {
+    return this.round !== 0;
+  }
+
+  /** They want the enemy back in view: they stopped, turned back, struck or blocked. */
+  ask(): void {
+    this.asked = true;
+  }
+
+  /** How far the view still has to come round (rad, to the left positive). */
+  private comeRound(aside: number): number {
+    if (this.since[0]! < LUNGE || (this.way === 'ASKED' && !this.asked)) return 0;
+    if (Math.abs(aside) <= FACED) return 0;
+    // To the one side only: never there and back in one dodge.
+    let far = -aside * this.round;
+    if (far < 0) far = Math.abs(aside) > Math.PI / 2 ? far + 2 * Math.PI : 0;
+    far = Math.max(0, far - FACED * 0.7);
+    if (this.way === 'ONCE') far = Math.max(0, Math.min(far, ONCE_MOST - Math.abs(this.since[1]!)));
+    return far * this.round;
   }
 
   /**
@@ -121,23 +170,24 @@ export class FightFraming {
       const ahead = -Math.sin(yaw) * dx - Math.cos(yaw) * dz;
       const aside = Math.atan2(right, ahead);
       const far = Math.sqrt(dx * dx + dz * dz);
-      left = turnToSee(view, far, aside);
-      // The guard follows the look: turned only as far as the picture needs, it is taken beside them.
-      if (this.past) {
-        const over = Math.abs(aside) - FACED * 0.7;
-        if (Math.abs(aside) > FACED) left = -Math.sign(aside) * Math.max(over, Math.abs(left));
-        else if (vx * vx + vz * vz < 1) this.past = false;
+      if (this.round !== 0) {
+        this.since[0] = this.since[0]! + dt;
+        left = this.comeRound(aside);
+        if (this.way === 'ONCE' || this.gentle) most = ONCE_RATE;
+      } else {
+        left = turnToSee(view, far, aside);
+        // Where the easy turn alone would have them by then.
+        const eased = Math.sign(aside) * Math.max(0, Math.abs(aside) - EASY * AHEAD);
+        const out = Math.abs(acrossScreen(view, far, eased));
+        most += (FASTEST - EASY) * clamp((out - LEAVING[0]) / (LEAVING[1] - LEAVING[0]), 0, 1);
       }
-      // Where the easy turn alone would have them by then.
-      const eased = Math.sign(aside) * Math.max(0, Math.abs(aside) - EASY * AHEAD);
-      const out = Math.abs(acrossScreen(view, far, eased));
-      most += (FASTEST - EASY) * clamp((out - LEAVING[0]) / (LEAVING[1] - LEAVING[0]), 0, 1);
     }
     const push = most / RAMP;
     // No faster than it can still stop from, so it eases out as it eased in.
     const want = Math.sign(left) * Math.min(most, Math.sqrt(2 * push * Math.abs(left)) * 0.9);
     this.rate[0] = this.rate[0]! + clamp(want - this.rate[0]!, -push * dt, push * dt);
     if (left === 0 && Math.abs(this.rate[0]) < 1e-3) this.rate[0] = 0;
+    this.since[1] = this.since[1]! + this.rate[0] * dt;
     return this.rate[0] * dt;
   }
 }

@@ -250,12 +250,14 @@ function pastStrike(c: CombatMotion, after: number | undefined): boolean {
 
 /**
  * Whether the buffered press keeps instead of running out this tick (#310, #320): an attack whose
- * button is still held (it goes as soon as it can: stamina back, stagger over), or any press made
- * during a swing that names the moment the next one may cut in.
+ * button is still held (it goes as soon as it can: stamina back, stagger over), an attack asked for
+ * during a dodge, which comes out of it however early the tap was, or any press made during a swing
+ * that names the moment the next one may cut in.
  */
 function keepsPress(c: CombatMotion, buttons: number): boolean {
   if (c.buffered === null) return false;
   if (c.buffered !== 'DODGE' && (buttons & PRESS_BUTTON[c.buffered]) !== 0) return true;
+  if (c.buffered !== 'DODGE' && c.action === 'DODGE') return true;
   return isAttack(c.action) && c.attack?.chainAfter !== undefined;
 }
 
@@ -335,6 +337,11 @@ export function stepCombat(
   if (press !== null && (c.action !== 'STAGGER' || press !== 'DODGE')) {
     c.buffered = press;
     c.bufferLeft = c.action === 'STAGGER' ? 1 : Math.max(1, msToTicks(config.inputBufferMs));
+  }
+  // The last press wins: a guard asked for after the attack takes its place in a dodge.
+  else if (c.action === 'DODGE' && pressed & INPUT_BUTTON.BLOCK) {
+    c.buffered = null;
+    c.bufferLeft = 0;
   }
 
   // 3. Act on the buffered press when free. Attacks and dodges may come out of a block; a dodge

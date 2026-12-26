@@ -1,5 +1,6 @@
 import type { DeathRulesDef } from '@fch/content';
 import { INPUT_BUTTON } from '@fch/protocol';
+import type { RoundView } from '../camera/fight-framing';
 import { DEBUG_HANDLES } from '../debug';
 
 /**
@@ -63,6 +64,7 @@ export function sparSpawns(
   alone = false,
   targetHeight?: number,
   targetFights = false,
+  second?: { ahead: number; right: number },
 ): SparSpawn[] {
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
@@ -101,10 +103,16 @@ export function sparSpawns(
     },
   ];
   // A target that fights back throws the duelist's blows from where it stands.
-  if (alone)
-    return out
+  if (alone) {
+    const lone = out
       .filter((o) => o.role === 'TARGET')
-      .map((o) => (targetFights ? { ...o, role: 'DUELIST', stats: { DAMAGE: 1 } } : o));
+      .map((o): SparSpawn => (targetFights ? { ...o, role: 'DUELIST', stats: { DAMAGE: 1 } } : o));
+    if (second) {
+      const spot = at(second.ahead, second.right);
+      lone.push({ ...lone[0]!, position: spot, yaw: yawTowards(spot, player) });
+    }
+    return lone;
+  }
   if (teen) out.push(executionerOver(teen));
   return out;
 }
@@ -193,8 +201,26 @@ export function sparFights(search: string): boolean {
   return DEBUG_HANDLES && new URLSearchParams(search).get('sparfights') === '1';
 }
 
+/** `?sparsecond=2.5:1.5`: another enemy like it, so far ahead and to the right (m, #310). */
+export function sparSecond(search: string): { ahead: number; right: number } | undefined {
+  const [ahead, right] = (new URLSearchParams(search).get('sparsecond') ?? '')
+    .split(':')
+    .map(Number);
+  const near = (m: number | undefined): m is number => m !== undefined && Math.abs(m) < 20;
+  return DEBUG_HANDLES && ahead && near(ahead) && near(right) ? { ahead, right } : undefined;
+}
+
 /** `?sparat=1.9`: where that target stands instead (m ahead), to record a blow at any distance. */
 export function sparDistance(search: string): number {
   const at = Number(new URLSearchParams(search).get('sparat') ?? Number.NaN);
   return DEBUG_HANDLES && at > 0 && at < 20 ? at : SPAR_WEAPON_LENGTH;
+}
+
+/**
+ * `?dodgeview=once|asked` (#310): how the view behaves after a dodge round someone, while the two
+ * are compared (`RoundView`).
+ */
+export function dodgeView(search: string): RoundView {
+  const asked = DEBUG_HANDLES ? new URLSearchParams(search).get('dodgeview') : null;
+  return asked === 'once' ? 'ONCE' : 'ASKED';
 }
