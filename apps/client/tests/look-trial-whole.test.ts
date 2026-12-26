@@ -3,34 +3,25 @@ import {
   type InstancedMesh,
   type Material,
   type Mesh,
-  PerspectiveCamera,
   ShaderLib,
-  type Vector3,
+  Vector3,
 } from 'three';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import type { Crop } from '../src/scenes/look-trial/scatter';
 import { CHAIRS, STAIRS, TOWER, TRAIL_LINE } from '../src/scenes/look-trial/layout';
 import type { LookTrial } from '../src/scenes/look-trial/look-trial';
+import { glowSeen } from '../src/scenes/look-trial/beam';
 import { setScript, T } from '../src/scenes/look-trial/uniforms';
 
-/** Every texture is painted on a canvas, which there is none of here: what is painted is no matter. */
-const canvas = () => {
-  const paint = new Proxy(
-    {},
-    {
-      get: (_, name) =>
-        name === 'getImageData' || name === 'createImageData'
-          ? (...a: number[]) => {
-              const [w, h] = a.slice(-2) as [number, number];
-              return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h };
-            }
-          : () => ({ addColorStop: () => undefined }),
-      set: () => true,
-    },
+/** What the textures show is no matter here, and painting them takes most of the time. */
+vi.mock('../src/scenes/look-trial/textures', async (original) => {
+  const { Texture } = await import('three');
+  const real = Object.entries(await original<object>());
+  return Object.fromEntries(
+    real.map(([name, v]) => [name, typeof v === 'function' ? () => new Texture() : (v as unknown)]),
   );
-  return { width: 1, height: 1, getContext: () => paint };
-};
+});
 
 /** Whether a material's shader looks for the mark (`aHold`) that makes a shape go as a whole. */
 const reads = (m: Material) => {
@@ -41,7 +32,6 @@ const reads = (m: Material) => {
 
 let trial: LookTrial;
 beforeAll(async () => {
-  vi.stubGlobal('document', { createElement: canvas });
   const trialModule = await import('../src/scenes/look-trial/look-trial');
   const still = () => new BoxGeometry();
   trial = new trialModule.LookTrial(QUALITY_PRESETS.MEDIUM, { dispose: () => undefined } as never, {
@@ -50,7 +40,6 @@ beforeAll(async () => {
     guardian: still(),
   });
 }, 60_000);
-afterAll(() => vi.unstubAllGlobals());
 
 it('lets nothing people left be cut open near the camera but what has to be', () => {
   trial.root.updateMatrixWorld(true);
@@ -83,11 +72,11 @@ it('lets nothing people left be cut open near the camera but what has to be', ()
 
 it('hands light from one lantern to the next in the dark, never between two frames', () => {
   setScript(0);
-  const { lanterns } = trial as unknown as { lanterns: Vector3[] };
-  const camera = new PerspectiveCamera();
+  const lights = trial as unknown as { lanterns: Vector3[]; lamps(eye: Vector3): void };
+  const lanterns = [...lights.lanterns];
+  const eye = new Vector3();
   const burning = (x: number, y: number, z: number) => {
-    camera.position.set(x, y, z);
-    trial.cull(camera);
+    lights.lamps(eye.set(x, y, z));
     const out = new Map<string, number>();
     for (const v of T.ltLamps.value) if (v.w) out.set(`${v.x} ${v.z}`, v.w);
     return out;
@@ -114,4 +103,35 @@ it('hands light from one lantern to the next in the dark, never between two fram
   // Whoever comes up to one finds it alight.
   for (const { x, y, z } of lanterns)
     expect(burning(x, y, z + 2.5).get(`${x} ${z}`), `${x}, ${z}`).toBeGreaterThan(0.9);
+});
+
+it('has no glow left by the time the camera gets into the beam, from any side', () => {
+  const lens = new Vector3(0, 1.2, 0);
+  const aim = new Vector3(0.1, -0.1, -1).normalize();
+  const eye = new Vector3();
+  // Inside the cone that is drawn: 11 m long, 2.6 m wide at its end.
+  const inside = () => {
+    const along = eye.clone().sub(lens).dot(aim);
+    const out = eye.clone().sub(lens).addScaledVector(aim, -along).length();
+    return along > 0 && along < 11 && out < (along * 2.6) / 11;
+  };
+  let entered = 0;
+  for (let k = 0; k < 24; k++) {
+    // Straight through, and out at the other side, 0.15 m a frame.
+    const from = new Vector3(8 * Math.cos(k), 1.5 + Math.sin(3 * k), -4 - 9 * Math.sin(k));
+    const to = new Vector3(-from.x, 1, -8 - from.z);
+    let last: number | null = null;
+    const steps = Math.ceil(from.distanceTo(to) / 0.15);
+    for (let i = 0; i <= steps; i++) {
+      eye.lerpVectors(from, to, i / steps);
+      const share = glowSeen(eye, lens, aim);
+      if (inside()) entered++;
+      if (inside()) expect(share).toBe(0);
+      if (last !== null) expect(Math.abs(share - last)).toBeLessThan(0.2);
+      last = share;
+    }
+  }
+  expect(entered).toBeGreaterThan(100);
+  // Over the player's own shoulder it is all there.
+  expect(glowSeen(new Vector3(0.4, 2.3, 4), lens, aim)).toBe(1);
 });

@@ -813,6 +813,9 @@ varying vec2 vGap; varying vec2 vWhole; attribute float aHold; uniform vec3 ltSu
 #ifdef USE_INSTANCING_COLOR
   ltThere = isPerspectiveMatrix( projectionMatrix ) ? instanceColor.y : instanceColor.x;
 #endif
+  // A leaf right at the lens would put out most of a flashlight as someone walks by.
+  if ( aHold < -0.5 && isPerspectiveMatrix( projectionMatrix ) )
+    ltThere = min( ltThere, smoothstep( 0.7, 1.7, - mvPosition.z ) );
   vWhole = vec2( aHold, min( ltKeep( ltFrom[ 3 ].xyz ), ltThere ) );
   vGap = ltAt.xz - ltSunDir.xz / ltSunDir.y * ltAt.y;`,
       );

@@ -1233,6 +1233,7 @@ export class LookTrial {
   /** Once a frame, after the camera has moved: draws only what it sees. */
   cull(camera: Camera, player: { x: number; z: number } | null = null): void {
     this.lamps(camera.position);
+    this.air?.seen(camera.position);
     const { x, z } = camera.position;
     // A camera placed elsewhere, for a picture, looks past nobody: its line goes straight down.
     if (player && Math.hypot(player.x - x, player.z - z) < 8)

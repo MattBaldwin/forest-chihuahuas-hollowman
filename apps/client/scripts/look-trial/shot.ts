@@ -8,6 +8,8 @@
  * FILM=30 with CAMS takes them as points a tenth of a second apart and saves that many frames a
  * second (`-0001.jpg` ...). The page's clock moves only by one frame each time, so leaves, fire and
  * models change at the pace a player sees. It says nothing about the speed of a phone.
+ * PLAY='[[first frame,last frame,x0,y0,x1,y1,frames to get there],...]' with FILM films the game as played,
+ * for LAST=300 frames: fingers on the glass, the follow camera, and the simulation's clock in step.
  * QUALITY=low|medium|high picks the preset. OVERDRAW=1 paints how often each pixel is drawn instead
  * of the picture (after the depth test, before post) (5/255 a layer); use it
  * with the query "look=trial&debug=gl&nopost".
@@ -138,8 +140,11 @@ const CLOCK = `(() => {
   };
   window.cancelAnimationFrame = (i) => void (queue.delete(i) || cancel(i));
   window.__stop = () => void (held = now());
+  // The simulation runs in a worker with a clock of its own, which has to keep in step.
+  const tell = new BroadcastChannel('look-trial-clock');
   window.__step = (ms) => {
     held += ms;
+    tell.postMessage(ms);
     const run = [...queue.values()];
     queue = new Map();
     for (const f of run) f(held);
@@ -147,6 +152,14 @@ const CLOCK = `(() => {
   };
 })()`;
 if (process.env.FILM) await context.addInitScript(CLOCK);
+if (process.env.PLAY)
+  await context.route(/worker.*\.js/, async (route) => {
+    const response = await route.fetch();
+    const clock = `{ const now = performance.now.bind(performance); let held = null;
+      performance.now = () => held ?? now();
+      new BroadcastChannel('look-trial-clock').onmessage = (e) => { held = (held ?? now()) + e.data; }; }\n`;
+    await route.fulfill({ response, body: clock + (await response.text()) });
+  });
 if (process.env.OVERDRAW) await context.addInitScript(OVERDRAW);
 await context.addInitScript(IOS_FLOAT_FILTERING_SCRIPT);
 const page = await context.newPage();
@@ -241,7 +254,50 @@ function dearest(draws: Record<string, number> = {}): void {
   for (const [kind, n] of most.slice(0, 26)) console.log(String(n).padStart(8), kind);
 }
 if (!process.env.NOMAIN) await page.screenshot({ path: out, timeout: 300_000 });
+if (process.env.PLAY) await play(Number(process.env.FILM ?? 30));
 if (process.env.FILM) await film(Number(process.env.FILM));
+/** The game as someone plays it, one frame after another, however long each takes to draw. */
+async function play(rate: number): Promise<void> {
+  const fingers = JSON.parse(process.env.PLAY!) as number[][];
+  await page.evaluate(() => (window as unknown as { __stop(): void }).__stop());
+  const down = new Map<number, { x: number; y: number; id: number }>();
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd') =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...down.values()] });
+  for (let i = -20; i <= Number(process.env.LAST ?? 300); i++) {
+    for (const [id, [first, last, x0, y0, x1, y1, over]] of fingers.entries()) {
+      const t = Math.min(1, (i - first!) / over!);
+      const at = { x: x0! + (x1! - x0!) * t, y: y0! + (y1! - y0!) * t, id };
+      if (i === first) {
+        down.set(id, at);
+        await send('touchStart');
+      } else if (i === last) {
+        down.delete(id);
+        await send(down.size ? 'touchMove' : 'touchEnd');
+      } else if (down.has(id) && t <= 1) {
+        down.set(id, at);
+        await send('touchMove');
+      }
+    }
+    const [url, note] = await page.evaluate((ms) => {
+      const w = window as unknown as Handles & { __step(ms: number): number; __note?: unknown };
+      if (!w.__step(ms)) throw new Error('No frame was waiting');
+      const canvas = [...document.querySelectorAll('canvas')].sort(
+        (p, q) => q.width * q.height - p.width * p.height,
+      )[0]!;
+      const s = w.__FCH__.game.getState();
+      const me = JSON.stringify(s.entities[s.localEntityId]?.transform);
+      return [canvas.toDataURL('image/jpeg', 0.95), `${me} ${JSON.stringify(w.__note ?? '')}`];
+    }, 1000 / rate);
+    // Long enough for the simulation to notice the time and answer.
+    await page.waitForTimeout(60);
+    if (i < 0) continue;
+    if (i % 10 === 0) console.log(i, note);
+    const name = `-${String(i).padStart(4, '0')}.jpg`;
+    writeFileSync(out!.replace('.png', name), Buffer.from(url!.split(',')[1]!, 'base64'));
+  }
+  await browser.close();
+  process.exit(0);
+}
 async function film(rate: number): Promise<void> {
   type View = Record<'from' | 'at', [number, number, number]>;
   const points = Object.values(JSON.parse(process.env.CAMS ?? '{}') as Record<string, View>);
