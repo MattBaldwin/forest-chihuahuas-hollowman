@@ -212,6 +212,7 @@ for (const [name, viewport, touch] of [
         const game = (window as unknown as GameHandles).__FCH__.game;
         const seq = game.getState().lastXpGain?.seq ?? 0;
         game.setState({
+          mode: 'MULTIPLAYER', // the menu shows the code in multiplayer (#296 round 6)
           gameCode: 'HKM234',
           lastXpGain: {
             seq: seq + 1,
@@ -347,7 +348,7 @@ for (const [name, viewport, touch] of [
             (el) => ({ text: rgb(getComputedStyle(el).color), panel }),
           );
         });
-        expect(pairs).toHaveLength(3);
+        expect(pairs).toHaveLength(4); // label, code, players, Share (#296 round 6)
         for (const [i, { text, panel }] of pairs.entries()) {
           expect(panel.length === 3 || panel[3] === 1, 'the menu panel is opaque').toBe(true);
           const lt = luminance([text[0]!, text[1]!, text[2]!]);
