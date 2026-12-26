@@ -23,6 +23,7 @@ type SessionPresetFields = {
   mode: (typeof GAME_MODES)[number];
   sessionLength?: (typeof SESSION_LENGTHS)[number] | undefined;
   containers?: boolean | undefined;
+  crafting?: boolean | undefined;
 };
 
 /**
@@ -59,6 +60,9 @@ export function checkSessionPresets(defs: readonly SessionPresetFields[]): RuleV
   const multi = defs.filter((d) => d.mode === 'MULTIPLAYER');
   if (new Set(multi.map((d) => d.containers ?? false)).size > 1) {
     out.push({ message: 'MULTIPLAYER presets must agree on `containers`' });
+  }
+  if (new Set(multi.map((d) => d.crafting ?? false)).size > 1) {
+    out.push({ message: 'MULTIPLAYER presets must agree on `crafting`' });
   }
   const single = defs.filter((d) => d.mode === 'SINGLE_PLAYER').length;
   if (single !== 1) out.push({ message: `Need exactly one SINGLE_PLAYER preset, found ${single}` });
@@ -158,6 +162,11 @@ const SessionPresetType = defineContentType(
      * turn them on (`SimOptions.containersOn`).
      */
     containers: z.boolean().default(false),
+    /**
+     * Crafting (#307). Off in every preset until the crafted items' models pass review: no recipe
+     * is known or can be made. Test-kit, dev and test builds turn it on (`SimOptions.craftingOn`).
+     */
+    crafting: z.boolean().default(false),
     /** Creature spawning around the players (#46). */
     enemySpawns: EnemySpawns.prefault({}),
     /** Wild chihuahua encounters (#64). */
