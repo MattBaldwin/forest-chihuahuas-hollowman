@@ -19,6 +19,10 @@ interface Seen {
   at: number;
   /** Per foot: where its ball is, and how high over the drawn ground. */
   feet: { x: number; z: number; y: number }[];
+  /** Per foot: its heel, likewise. */
+  heels: { x: number; z: number; y: number }[];
+  /** How near the lines down the middle of the two shins come to each other. */
+  shins: number;
   knee: number;
   hips: number;
   top: number;
@@ -71,13 +75,22 @@ async function led(
     view.update({ mode: does === 'WALK' && speed < 0.2 ? 'IDLE' : does, speed, vy: 0 }, DT);
     view.root.updateMatrixWorld(true);
     view.root.updateMatrixWorld(true); // the scene's own pass, after the flashlight's
+    const sole = (end: 0 | 1) =>
+      SIDES.map((side, i) => {
+        v.copy(soles[i]![end]).applyMatrix4(bone(`Foot${side}`).matrixWorld);
+        return { x: v.x, z: v.z, y: v.y - drawnHeight(v.x, v.z) };
+      });
+    const [left, right] = SIDES.map((side) => {
+      const knee = bone(`LowerLeg${side}`).getWorldPosition(new Vector3());
+      const ankle = bone(`Foot${side}`).getWorldPosition(new Vector3());
+      return Array.from({ length: 13 }, (_, k) => knee.clone().lerp(ankle, k / 12));
+    });
     const height = (name: string) => bone(name).getWorldPosition(v).y - own;
     seen.push({
       at: now,
-      feet: SIDES.map((side, i) => {
-        v.copy(soles[i]![1]).applyMatrix4(bone(`Foot${side}`).matrixWorld);
-        return { x: v.x, z: v.z, y: v.y - drawnHeight(v.x, v.z) };
-      }),
+      feet: sole(1),
+      heels: sole(0),
+      shins: Math.min(...left!.flatMap((a) => right!.map((b) => a.distanceTo(b)))),
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
       top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
@@ -108,12 +121,49 @@ describe("the look trial's player in motion", () => {
     expect(planted).toBeGreaterThan(200);
     expect(worst).toBeLessThan(0.01);
     const hips = seen.map((s) => s.hips);
-    expect(Math.max(...hips) - Math.min(...hips)).toBeLessThan(0.11);
+    expect(Math.max(...hips) - Math.min(...hips)).toBeLessThan(0.12);
     // Stopped, it steps in under itself and is still, but for its breath.
     const [a, b] = [seen.at(-20)!, seen.at(-1)!];
     a.feet.forEach((foot, k) =>
       expect(Math.hypot(foot.x - b.feet[k]!.x, foot.z - b.feet[k]!.z)).toBeLessThan(0.002),
     );
+  });
+
+  it.each(
+    (['WALK', 'CROUCH'] as const).flatMap((mode) =>
+      [-Math.PI, -1.6, 1.6, Math.PI].flatMap((by) =>
+        // Stopped with one foot ahead or with the other; then turned on the spot, or walking off.
+        [1.7, 2.0].flatMap((stop) =>
+          ['stays', 'goes'].map((then) => ({ mode, by, stop, then, deg: Math.round(by * 57.3) })),
+        ),
+      ),
+    ),
+  )('keeps its shins apart: $mode, stopped at $stop s, turns $deg° and $then', async (is) => {
+    const begins = is.stop + 0.6;
+    const seen = await led(is.stop + 2.6, is.mode, (t) => ({
+      speed: t < is.stop || (is.then === 'goes' && t > begins) ? 1.5 : 0,
+      yaw: Math.sign(is.by) * Math.min(Math.abs(is.by), Math.max(0, t - begins) * 12.5),
+    }));
+    const near = Math.min(...seen.filter((s) => s.at > begins).map((s) => s.shins));
+    // A calf in its trousers is about 11 cm thick. (About-face into a walk, they may brush.)
+    const about = Math.abs(is.deg) > 120;
+    expect(near).toBeGreaterThan(is.then === 'stays' || !about ? 0.11 : 0.05);
+    if (is.then === 'goes') return;
+    // Either end of a sole that touches the ground has not moved since it came down there.
+    let slid = 0;
+    for (const end of ['feet', 'heels'] as const)
+      for (const k of [0, 1]) {
+        let down: { x: number; z: number } | null = null;
+        for (const s of seen) {
+          const foot = s[end][k]!;
+          if (foot.y >= 0.008) down = null;
+          else if (s.at > is.stop + 0.1) {
+            down ??= foot;
+            slid = Math.max(slid, Math.hypot(foot.x - down.x, foot.z - down.z));
+          }
+        }
+      }
+    expect(slid).toBeLessThan(0.01);
   });
 
   it('sneaks with both knees off the ground and its head level, below 1.35 m', async () => {

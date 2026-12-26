@@ -64,14 +64,23 @@ interface Foot {
   /** Seconds since it was lifted, or -1: it makes good `from` on the way. `extra`: not by its clip. */
   step: number;
   extra: boolean;
+  /** The heading a step of its own goes to: a turn may take it several. */
+  goal: number;
   from: { x: number; z: number; yaw: number };
   drawn: Vector3;
+  /** Where its ankle was as it left the ground. */
+  left: Vector3;
   /** How far its heel is up over the ball (radians), about which line; and how much too short the leg is. */
   peel: number;
+  /** How far its step has it on its toes (radians). */
+  curl: number;
   hinge: Vector3;
   short: number;
 }
 
+/** Up from `a` to `b` and down again to `c`. */
+const smooth = (k: number, a: number, b: number, c: number) =>
+  MathUtils.smoothstep(k, a, b) * (1 - MathUtils.smoothstep(k, b, c));
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const headingOf = (foot: Object3D) => {
   const e = foot.matrixWorld.elements;
@@ -80,6 +89,12 @@ const headingOf = (foot: Object3D) => {
 
 /** How long a step in place takes (seconds). */
 const STEP = 0.27;
+const TURNING = 0.21;
+/** How far one step of a turn opens the foot it turns towards, and closes the other after it (radians). */
+const OPENS = 1.2;
+const CLOSES = 0;
+/** The least one foot passes beside the other (metres). */
+const APART = 0.13;
 
 /**
  * How the player's body answers the rules (#326), for the picture only: where it is, which way it
@@ -108,6 +123,8 @@ export class Carriage extends Bone {
   private readonly chestYaw = new Spring(19, 0.75);
   private readonly headYaw = new Spring(32, 0.9);
   private drop = 0;
+  /** The weight coming down as a step in place lands. */
+  private readonly landing = new Spring(15, 0.38);
   private still = 0;
   /** How far the body is held to the ground by its lower foot: all the way at rest, not at all in a stride. */
   private held = 1;
@@ -182,9 +199,12 @@ export class Carriage extends Bone {
       ends: [new Vector3(), new Vector3()],
       step: -1,
       extra: false,
+      goal: 0,
       from: { x: 0, z: 0, yaw: 0 },
       drawn: new Vector3(),
+      left: new Vector3(),
       peel: 0,
+      curl: 0,
       hinge: new Vector3(1, 0, 0),
       short: 0,
     }));
@@ -215,6 +235,7 @@ export class Carriage extends Bone {
       this.goX.set(0);
       this.goZ.set(0);
       this.drop = 0;
+      this.landing.set(0);
       for (const f of feet)
         Object.assign(f, { x: 0, z: 0, yaw: 0, on: -1, step: -1, peel: 0, short: 0 });
     } else this.heading += turned;
@@ -264,12 +285,17 @@ export class Carriage extends Bone {
       const upright = MathUtils.clamp(behind, -most, most);
       return MathUtils.lerp(upright, wide * Math.tanh(behind / wide), low) * share;
     };
-    const hipLag = lag(this.hipYaw, 0.95);
-    const chestLag = lag(this.chestYaw, 0.7);
-    const headLag = lag(this.headYaw, 0.45);
+    // Standing still the legs carry it round: no part twists further from the one below than a back can.
+    const bases = fresh ? 0 : (feet[0]!.yaw + feet[1]!.yaw) / 2;
+    const within = (own: number, base: number, most: number) =>
+      MathUtils.lerp(own, MathUtils.clamp(own, base - most, base + most), this.held * share);
+    const hipLag = within(lag(this.hipYaw, 0.95), bases, 0.4);
+    const chestLag = within(lag(this.chestYaw, 0.7), hipLag, 0.75);
+    const headLag = within(lag(this.headYaw, 0.45), chestLag, 0.75);
 
-    for (const f of feet) this.stand(f, span, speed, fresh, hipLag, x, z);
+    for (const f of feet) this.stand(f, span, speed, fresh, hipLag, share, x, z);
     this.settle();
+    const sag = this.landing.to(0, span) * share;
 
     // The hips, and the thighs that hang beside them, move as one piece.
     pivot.setFromMatrixPosition(hips.matrixWorld);
@@ -283,11 +309,12 @@ export class Carriage extends Bone {
     for (const f of feet)
       if (f.step >= 0 && f.extra) {
         const other = feet[f === feet[0] ? 1 : 0]!;
-        const over = 0.16 * Math.sin((Math.PI * f.step) / STEP);
+        const over = 0.16 * Math.sin((Math.PI * f.step) / this.lasts(f));
         shift.x += (other.drawn.x - pivot.x) * over;
         shift.z += (other.drawn.z - pivot.z) * over;
-        shift.y -= 0.012 * Math.sin((Math.PI * f.step) / STEP);
+        shift.y -= 0.012 * Math.sin((Math.PI * f.step) / this.lasts(f));
       }
+    shift.y += sag;
     turn.setFromAxisAngle(UP, hipLag).premultiply(roll.setFromAxisAngle(lean, tilt * 0.4));
     let need = 0;
     for (const f of feet) {
@@ -299,7 +326,11 @@ export class Carriage extends Bone {
       // Left behind, a foot peels: its heel comes up over the ball before the leg pulls the body down.
       const more = this.peeled(f, long);
       f.peel = Math.max(f.on < 0 ? 0 : more, f.peel - (f.on < 0 ? 5 : 3) * span);
-      this.roll(f, f.peel);
+      if (f.curl && !f.peel) {
+        const way = f.heading + f.yaw;
+        f.hinge.set(Math.cos(way), 0, -Math.sin(way));
+      }
+      this.roll(f, f.peel + f.curl);
       if (f.on < 0) continue;
       const flat = Math.min(long * 0.95, Math.hypot(hip.x - f.drawn.x, hip.z - f.drawn.z));
       f.short = hip.y - f.drawn.y - Math.sqrt(long * long - flat * flat);
@@ -324,6 +355,8 @@ export class Carriage extends Bone {
       const l1 = hip.distanceTo(knee);
       const l2 = knee.distanceTo(ankle);
       pole.copy(knee).addScaledVector(hip, -0.5).addScaledVector(ankle, -0.5);
+      // Standing, a knee goes over its own toes, not where the hips have already got to.
+      pole.applyAxisAngle(UP, (f.yaw - hipLag) * 0.8 * this.held * share);
       // A leg that was straight has no bend to keep: its knee goes the way its foot points.
       const e2 = f.foot.matrixWorld.elements;
       pole.x += e2[4]! * 0.04;
@@ -334,7 +367,7 @@ export class Carriage extends Bone {
       ankle.setFromMatrixPosition(f.foot.matrixWorld);
       aimBone(f.shin, knee, ankle, ankleTo);
       was.setFromAxisAngle(UP, f.yaw).multiply(f.turn);
-      if (f.peel) was.premultiply(roll.setFromAxisAngle(f.hinge, f.peel));
+      if (f.peel || f.curl) was.premultiply(roll.setFromAxisAngle(f.hinge, f.peel + f.curl));
       setWorldRotation(f.foot, was);
     }
 
@@ -364,10 +397,10 @@ export class Carriage extends Bone {
     side.set(Math.cos(facing), 0, -Math.sin(facing));
     const chest = (chestLag - hipLag) / 2;
     spin(abdomen, chest, tilt * 0.3, 0);
-    spin(torso, chest, tilt * 0.3, -0.062 * air, side);
+    spin(torso, chest, tilt * 0.3, -0.062 * air - 3.2 * sag, side);
     ahead.set(Math.sin(facing), 0, Math.cos(facing));
-    spin(left, 0, 0, 0.1 * air, ahead);
-    spin(right, 0, 0, -0.1 * air, ahead);
+    spin(left, 0, 0, 0.1 * air + 5 * sag, ahead);
+    spin(right, 0, 0, -0.1 * air - 5 * sag, ahead);
     // The free arm is left behind, and swings on.
     spin(arm, 0, -tilt * 1.1, 0);
     // The clips leave its palm half up, as if it begged. Turned in along the whole forearm, the hand
@@ -382,7 +415,7 @@ export class Carriage extends Bone {
     const look = idle * 0.13 * Math.sin(t * 0.61) * Math.sin(t * 0.23 + 1);
     const gaze = (headLag - chestLag) / 2 + look / 2;
     spin(neck, gaze, -tilt * 0.35, 0.03 * air, side);
-    spin(head, gaze, -tilt * 0.35, 0.024 * air + idle * 0.03 * Math.sin(t * 0.47), side);
+    spin(head, gaze, -tilt * 0.35, 0.024 * air + 2 * sag + idle * 0.03 * Math.sin(t * 0.47), side);
     this.swing(torso, hips, facing, tilt, span, fresh);
   }
 
@@ -440,6 +473,7 @@ export class Carriage extends Bone {
     speed: number,
     fresh: boolean,
     lag: number,
+    share: number,
     rootX: number,
     rootZ: number,
   ): void {
@@ -451,6 +485,8 @@ export class Carriage extends Bone {
     const moved = fresh || dt <= 0 ? 0 : Math.hypot(f.ankle.x - beforeX, f.ankle.z - beforeZ) / dt;
     const spun = fresh ? 0 : wrap(heading - f.heading);
     f.heading = heading;
+    let curl = 0;
+    let lands = false;
     // The lower end of the sole is the one it stands on.
     const heel = this.over(f, 0);
     const ball = this.over(f, 1);
@@ -466,7 +502,7 @@ export class Carriage extends Bone {
           : height < 0.016 && moved < 0.6 + 1.25 * speed);
     if (down) {
       // The foot turns about its ankle, so both ends of the sole go round with it.
-      if (f.on >= 0) f.yaw = wrap(f.yaw - spun);
+      if (f.on >= 0) f.yaw -= spun;
       for (const p of points) p.sub(f.ankle).applyAxisAngle(UP, f.yaw).add(f.ankle);
       const p = points[low];
       if (f.on < 0) f.at.set(p.x + f.x, 0, p.z + f.z);
@@ -482,30 +518,83 @@ export class Carriage extends Bone {
     } else {
       // Its clip lifts it: it leaves from where it stood.
       if (f.on >= 0) this.lift(f, false);
-      // In the air it goes round with the hips, not with the heading, which turns in a blink.
+      // In the air it goes round with the hips, not with the heading, which turns in a blink; a step
+      // of its own goes to the heading it was given.
+      const to = f.step >= 0 && f.extra ? f.goal - this.heading : lag;
       let from = 0;
+      let aside = 0;
       if (f.step >= 0) {
         f.step += dt;
-        const k = Math.min(1, f.step / STEP);
-        from = 1 - MathUtils.smootherstep(k, 0, 1);
-        if (k >= 1) f.step = -1;
+        const k = Math.min(1, f.step / this.lasts(f));
+        // (A step of its own is over its place before it touches down.)
+        from = 1 - (f.extra ? MathUtils.smootherstep(k, 0.04, 0.88) : MathUtils.smootherstep(k, 0, 1));
+        f.from.yaw -= spun;
+        if (f.extra) {
+          aside = 0.11 * Math.sin(Math.PI * from) * Math.min(1, Math.abs(f.from.yaw - to));
+          // The heel leaves first and the toe last, and the heel is the first down again.
+          curl = 0.5 * Math.sin(Math.PI * Math.min(1, k / 0.55)) - 0.08 * smooth(k, 0.5, 0.68, 0.9);
+        }
+        if (k >= 1) {
+          f.step = -1;
+          lands = f.extra;
+          if (lands) this.landing.rate -= 0.13;
+        }
       }
       const [px, pz] = [f.ankle.x - rootX, f.ankle.z - rootZ];
-      const [c, n] = [Math.cos(lag) - 1, Math.sin(lag)];
-      f.x = f.from.x * from + (px * c + pz * n) * (1 - from);
-      f.z = f.from.z * from + (pz * c - px * n) * (1 - from);
-      f.yaw = f.from.yaw * from + lag * (1 - from);
+      const [c, n] = [Math.cos(to) - 1, Math.sin(to)];
+      // A step of its own leaves from where the foot stood, however the clip is turned meanwhile.
+      const own = f.step >= 0 && f.extra;
+      const [fx, fz] = own ? [f.left.x - f.ankle.x, f.left.z - f.ankle.z] : [f.from.x, f.from.z];
+      f.x = fx * from + (px * c + pz * n) * (1 - from);
+      f.z = fz * from + (pz * c - px * n) * (1 - from);
+      f.yaw = f.from.yaw * from + to * (1 - from);
+      if (aside) {
+        // Round the foot that stands, not over it.
+        const other = this.feet[f === this.feet[0] ? 1 : 0]!;
+        const [ox, oz] = [f.ankle.x + f.x - other.drawn.x, f.ankle.z + f.z - other.drawn.z];
+        const near = Math.max(0.05, Math.hypot(ox, oz));
+        f.x += (ox / near) * aside;
+        f.z += (oz / near) * aside;
+      }
+      if (lands) {
+        for (const [i, p] of points.entries()) {
+          p.sub(f.ankle).applyAxisAngle(UP, f.yaw).add(f.ankle);
+          f.ends[i]!.set(p.x + f.x, 0, p.z + f.z);
+        }
+        f.on = low;
+        f.at.copy(f.ends[low]);
+      }
     }
+    if (f.on < 0 && !fresh && !(f.step >= 0 && f.extra) && !lands) {
+      // In the air it keeps to its own side of the other, across the hips: legs pass, never cross.
+      const other = this.feet[f === this.feet[0] ? 1 : 0]!;
+      const own = f === this.feet[0] ? 1 : -1;
+      const way = this.heading + lag;
+      const across =
+        (Math.cos(way) * (f.ankle.x + f.x - other.drawn.x) -
+          Math.sin(way) * (f.ankle.z + f.z - other.drawn.z)) *
+        own;
+      const much = MathUtils.clamp(APART - across, 0, 0.3) * own * share;
+      f.x += Math.cos(way) * much;
+      f.z -= Math.sin(way) * much;
+    }
+    f.curl = curl;
     const rise =
       f.step >= 0 && f.extra
-        ? Math.sin(Math.PI * Math.min(1, f.step / STEP)) *
-          (0.022 + 0.07 * Math.min(0.4, Math.hypot(f.from.x, f.from.z)))
+        ? Math.sin(Math.PI * Math.min(1, f.step / this.lasts(f))) *
+          (0.036 + 0.05 * Math.min(0.4, Math.hypot(f.from.x, f.from.z)))
         : 0;
-    // The foot that steps goes over the ground, however low its clip has it.
-    const under = f.step >= 0 && f.extra ? Math.max(0, 0.005 - height) : 0;
-    f.drawn.set(f.ankle.x + f.x, f.ankle.y + rise + under, f.ankle.z + f.z);
+    f.drawn.set(f.ankle.x + f.x, f.ankle.y + rise, f.ankle.z + f.z);
     // The ground may lie otherwise there than under the clip's foot.
     f.drawn.y += drawnHeight(f.drawn.x, f.drawn.z) - drawnHeight(f.ankle.x, f.ankle.z);
+    // However low its clip has it, and whichever way the slope runs there, its sole stays above.
+    let lowest = 1;
+    for (const end of f.sole) {
+      knee.copy(end).applyMatrix4(f.foot.matrixWorld).sub(f.ankle).applyAxisAngle(UP, f.yaw);
+      knee.add(f.drawn);
+      lowest = Math.min(lowest, knee.y - drawnHeight(knee.x, knee.z));
+    }
+    f.drawn.y += Math.max(0, rise - lowest) * (f.step >= 0 && f.extra ? 1 : this.held);
   }
 
   /** How far a foot must peel for a leg `long` metres long to reach it from `hip` (radians). */
@@ -519,7 +608,7 @@ export class Carriage extends Bone {
     const way = own + aside / 2;
     f.hinge.set(Math.cos(way), 0, -Math.sin(way));
     // No further than on its toes, its clip's own share counted.
-    const most = Math.min(0.9, 1.2 - Math.asin(-f.foot.matrixWorld.elements[5]!));
+    const most = Math.min(0.9, 1.2 - Math.asin(MathUtils.clamp(-f.foot.matrixWorld.elements[5]!, -1, 1)));
     for (let a = 0; a < most; a += 0.06) {
       ankleTo.copy(f.drawn);
       this.roll(f, a);
@@ -538,16 +627,36 @@ export class Carriage extends Bone {
     f.drawn.sub(kneeTo).applyAxisAngle(f.hinge, angle).add(kneeTo);
   }
 
-  /** A foot left too far from where the body needs it takes a step there, one at a time. */
+  private lasts(f: Foot): number {
+    return f.extra && Math.abs(f.goal - this.heading - f.from.yaw) > 0.3 ? TURNING : STEP;
+  }
+
+  /**
+   * A foot left too far from where the body needs it takes a step there, one at a time. In a turn the
+   * foot on its inner side opens first and the outer one follows round it, as often as it takes: so
+   * neither ever has to cross the other.
+   */
   private settle(): void {
     if (this.feet.some((f) => f.step >= 0 && f.extra)) return;
     const waits = this.still > 0.07;
     const off = (f: Foot) => Math.hypot(f.x, f.z) + (waits ? 0.16 : 0.34) * Math.abs(f.yaw);
     const [a, b] = this.feet as [Foot, Foot];
-    const f = off(a) > off(b) ? a : b;
+    let f = off(a) > off(b) ? a : b;
+    let goal = 0;
+    const behind = (a.yaw + b.yaw) / 2;
+    if (waits && Math.abs(behind) > 0.3) {
+      const inner = behind < 0 ? a : b;
+      const outer = inner === a ? b : a;
+      const way = -Math.sign(behind);
+      // How far each has still to go; the inner one leads until it is a good way open.
+      const [i, o] = [-way * inner.yaw, -way * outer.yaw];
+      f = o - i < 0.3 && i > 0.1 ? inner : outer;
+      goal = -way * Math.max(0, f === inner ? o - OPENS : i - CLOSES);
+    }
     const strained = f.short > 0.05;
     if (f.on < 0 || (off(f) < (waits ? 0.045 : 0.45) && !strained)) return;
     this.lift(f, true);
+    f.goal = this.heading + goal;
   }
 
   private lift(f: Foot, extra: boolean): void {
@@ -555,6 +664,7 @@ export class Carriage extends Bone {
     f.short = 0;
     f.on = -1;
     f.extra = extra;
+    f.left.set(f.ankle.x + f.x, 0, f.ankle.z + f.z);
     f.from.x = f.x;
     f.from.z = f.z;
     f.from.yaw = f.yaw;
