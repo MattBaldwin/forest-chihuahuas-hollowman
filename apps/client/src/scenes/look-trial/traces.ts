@@ -627,18 +627,29 @@ function pack(): Trace {
   sack(V(0.02, 0.04, 0.2), 0.27, 0.12, canvas.clone().multiplyScalar(0.86));
   sack(V(0.27, 0.05, 0.02), 0.3, 0.09, canvas.clone().multiplyScalar(0.8));
   // Its lid thrown back, and the dark of the inside.
-  const mouth = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => {
-    const a = (i / 10) * 6.283;
-    const r = 0.19 * boxy(a);
-    return b.vertex(
-      V(-0.05 + Math.cos(a) * r, 0.675, -0.1 + Math.sin(a) * r),
-      V(0, 1, 0),
-      BLACK,
-      0,
-      0,
-    );
-  });
-  for (let k = 1; k < 9; k++) b.index.push(mouth[0]!, mouth[k + 1]!, mouth[k]!);
+  const inside = (y: number, wide: number, k: Color) => {
+    const first = b.count;
+    for (let i = 0; i <= 12; i++) {
+      const a = (i / 12) * 6.283;
+      const r = wide * boxy(a);
+      b.vertex(V(-0.05 + Math.cos(a) * r, y, -0.1 + Math.sin(a) * r), V(0, 1, 0), k, 0, 0);
+    }
+    return first;
+  };
+  const rings = [
+    inside(0.66, 0.225, canvas.clone().multiplyScalar(1.1)),
+    inside(0.685, 0.2, canvas.clone().multiplyScalar(0.9)),
+    inside(0.677, 0.18, deep.clone().multiplyScalar(0.55)),
+    // Something pale is still down in it.
+    inside(0.675, 0.13, deep.clone().multiplyScalar(0.3)),
+    inside(0.674, 0.08, c('#6d6350').multiplyScalar(0.5)),
+    inside(0.673, 0.001, c('#6d6350').multiplyScalar(0.7)),
+  ];
+  for (let k = 1; k < rings.length; k++)
+    for (let i = 0; i < 12; i++) {
+      const [p, q] = [rings[k - 1]! + i, rings[k]! + i];
+      b.quad(p, q, q + 1, p + 1);
+    }
   cloth(
     b,
     8,

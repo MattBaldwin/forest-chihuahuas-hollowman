@@ -146,6 +146,7 @@ export class LookTrial {
     this.plants = new Scatter(
       quality.level === 'LOW' ? LOW_DETAIL : 1,
       shadows ? moonShadowExtent + 10 : 0,
+      quality.level === 'LOW' ? 200_000 : 505_000,
     );
     this.player = player;
     this.root.name = 'look-trial';

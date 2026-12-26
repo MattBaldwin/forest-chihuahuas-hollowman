@@ -130,6 +130,26 @@ describe('look trial (#315)', () => {
     scatter.update(camera);
     expect(near!.count + far!.count).toBeLessThan(26);
   });
+
+  it('simplifies a view that costs too much, and drops nothing from it', () => {
+    const count = (limit: number) => {
+      const scatter = new Scatter(1, 0, limit);
+      scatter.add(line());
+      const [near, far] = scatter.root.children as InstancedMesh[];
+      const camera = new PerspectiveCamera(50, 1, 0.1, 200);
+      scatter.update(camera);
+      const first = [near!.count, far!.count];
+      // A camera that is carried changes models a little at a time.
+      for (let i = 0; i < 90; i++) scatter.update(camera);
+      expect([near!.count, far!.count]).toEqual(first);
+      return first as [number, number];
+    };
+    const [near, far] = count(Infinity);
+    const [fewer, more] = count(1);
+    expect(fewer).toBeLessThan(near);
+    expect(fewer).toBeGreaterThan(0);
+    expect(fewer + more).toBe(near + far);
+  });
 });
 
 describe('look trial: the menu choice and the walk', () => {

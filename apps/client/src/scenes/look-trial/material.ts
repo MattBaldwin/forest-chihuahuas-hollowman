@@ -250,7 +250,7 @@ float ltKeep( vec3 foot ) {
   // A hollow sits up on its trunk, and goes a little sooner.
   float sooner = 0.5 * step( - 1.5, to.y );
   // Over a hand's breadth: any longer and a ghost of the bark hangs in the air.
-  return smoothstep( 2.2 + sooner, 2.5 + sooner, length( to.xz ) );
+  return smoothstep( 2.22 + sooner, 2.3 + sooner, length( to.xz ) );
 }`;
 /**
  * Multisampled, a melting trunk covers fewer and fewer of each pixel's samples: truly see-through,
@@ -287,7 +287,6 @@ const melt = (tree: boolean, lurks = false, panes = false) => /* glsl */ `float 
 ${panes ? PANE : ''}
 #ifdef ALPHA_TO_COVERAGE
   if ( ltMelt < 0.02 ) discard;
-  ${tree || lurks ? '' : '// All of it goes at one pace: what is pale would outlast the rest.\n  if ( vLtKeep >= 0.0 ) diffuseColor.rgb *= 0.25 + 0.75 * vLtKeep;'}
   diffuseColor.a = ltMelt;
 #else
   if ( ltMelt < 0.999 && ltMelt <= fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
@@ -544,7 +543,10 @@ const FINISH = /* glsl */ `
     outgoingLight += diffuseColor.rgb * vec3( 1.0, 0.5, 0.17 ) * ltLamps[ i ].w * lit / ( 0.12 + d2 ) * ( 1.0 - smoothstep( 9.0, 40.0, d2 ) );
   }
   outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk );
-#include <opaque_fragment>`;
+`;
+/** All of a prop goes at one pace: a pale candle or a moonlit rim would outlast the rest. */
+const GOING = /* glsl */ `if ( vLtKeep >= 0.0 ) outgoingLight *= 0.2 + 0.8 * vLtKeep;
+`;
 
 /** Extra patches one surface needs (the ground's painted blend). */
 export interface Extra {
@@ -621,7 +623,10 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
                     o.melts ? 4 : o.mossEdge ? 2.2 : 1.8,
                     o.cloth === 'marked' ? 2.6 : 1,
                     !!o.melts && o.lay === 'uv',
-                  )) + FINISH,
+                  )) +
+          FINISH +
+          (o.melts && !o.opens && !o.lurks ? GOING : '') +
+          '#include <opaque_fragment>',
       );
   };
   const key = JSON.stringify([

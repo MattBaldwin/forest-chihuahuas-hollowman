@@ -4,7 +4,7 @@
  *   npx tsx scripts/look-trial/shot.ts out.png portrait|landscape DAY|NIGHT [query] [pixel ratio]
  *
  * CAMS='{"name":{"from":[x,y,z],"at":[x,y,z]}}' adds pictures from placed cameras (no HUD);
- * NOMAIN=1 skips the main one; TOP=1 lists the dearest draws; WARM=1 uses the full light pool (real flashlight), much slower.
+ * NOMAIN=1 skips the main one; COUNT=1 counts at the placed cameras without taking pictures; TOP=1 lists the dearest draws; WARM=1 uses the full light pool (real flashlight), much slower.
  * QUALITY=low|medium|high picks the preset. OVERDRAW=1 paints how often each pixel is drawn instead
  * of the picture (after the depth test, before post) (5/255 a layer); use it
  * with the query "look=trial&debug=gl&nopost".
@@ -206,12 +206,13 @@ if (process.env.TOUCH)
   );
 const { top, ...cost } = await page.evaluate(() => (window as unknown as Handles).__cost!);
 console.log(out, JSON.stringify(cost));
-// TOP=1 lists the dearest draws.
-if (process.env.TOP)
-  for (const [kind, n] of Object.entries(top!)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 26))
-    console.log(String(n).padStart(8), kind);
+dearest(top);
+/** TOP=1 lists the dearest draws. */
+function dearest(draws: Record<string, number> = {}): void {
+  if (!process.env.TOP) return;
+  const most = Object.entries(draws).sort((a, b) => b[1] - a[1]);
+  for (const [kind, n] of most.slice(0, 26)) console.log(String(n).padStart(8), kind);
+}
 if (!process.env.NOMAIN) await page.screenshot({ path: out, timeout: 300_000 });
 for (const [name, camera] of Object.entries(
   JSON.parse(process.env.CAMS ?? '{}') as Record<string, unknown>,
@@ -225,8 +226,10 @@ for (const [name, camera] of Object.entries(
     content: '[data-testid=game-hud],[class*=touch],[class*=Touch]{visibility:hidden!important}',
   });
   await page.waitForTimeout(700);
-  const { top: _, ...cost } = await page.evaluate(() => (window as unknown as Handles).__cost!);
+  const { top, ...cost } = await page.evaluate(() => (window as unknown as Handles).__cost!);
   console.log(name, JSON.stringify(cost));
+  dearest(top);
+  if (process.env.COUNT) continue;
   await page.screenshot({ path: out.replace('.png', `-${name}.png`), timeout: 300_000 });
 }
 await browser.close();
