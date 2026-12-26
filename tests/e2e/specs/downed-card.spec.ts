@@ -8,6 +8,7 @@ import { acceptContentWarning } from '../support/players';
  * teammate's plate lay under the card, then on a dim-drawn Use and in the screen's inset. The
  * duelist downs the player (`?sparHit=100`) beside the downed sparring teen; for a second of
  * frames the card covers no other card or control, and the plate is whole and covers none.
+ * Round 10: the plate is now a ring disc on the body; the same holds for it.
  */
 
 test.beforeEach(() => resetDiagnostics());
@@ -39,11 +40,12 @@ async function frames(page: Page) {
         const out: { card: Rect | null; plate: Rect | null; others: Named[] }[] = [];
         const step = () => {
           const card = document.querySelector<HTMLElement>('[data-testid="downed-screen"]');
-          const label = document.querySelector<HTMLElement>(
-            '[data-testid="status-markers"] [data-layout="plate"]',
+          // #296 round 10: the teammate's marker is a ring disc (its badge) on their body.
+          const marker = document.querySelector<HTMLElement>(
+            '[data-testid="status-markers"] [data-layout="ring"]',
           );
-          const shown =
-            label && getComputedStyle(label.closest('[data-layout]')!).display !== 'none';
+          const label = marker?.querySelector<HTMLElement>('[class*="badge"]') ?? null;
+          const shown = marker && getComputedStyle(marker).display !== 'none';
           out.push({
             card: card ? box(card.getBoundingClientRect()) : null,
             plate: label && shown ? box(label.getBoundingClientRect()) : null,
@@ -111,11 +113,12 @@ for (const [name, device] of [
       await expect(page.getByTestId('inventory')).toHaveCount(0);
       await expect(page.getByTestId('downed-screen')).toBeVisible({ timeout: 150_000 });
       await expect(
-        page.locator('[data-testid="status-markers"] [data-layout="plate"]').first(),
+        page.locator('[data-testid="status-markers"] [data-layout="ring"]').first(),
       ).toBeAttached({ timeout: 90_000 });
       await page.waitForTimeout(800);
       const vp = page.viewportSize()!;
       let plates = 0;
+      let covering = 0;
       for (const [i, f] of (await frames(page)).entries()) {
         expect(f.card, `frame ${i}: the card`).not.toBeNull();
         for (const o of f.others)
@@ -130,11 +133,15 @@ for (const [name, device] of [
         expect(f.plate.top, `${where} inside the top`).toBeGreaterThanOrEqual(0);
         expect(f.plate.right, `${where} inside the right edge`).toBeLessThanOrEqual(vp.width);
         expect(f.plate.bottom, `${where} inside the bottom`).toBeLessThanOrEqual(vp.height);
-        expect(overlap(f.plate, f.card!), `${where} off the card`).toBe(false);
-        for (const o of f.others)
-          expect(overlap(f.plate, o.box), `${where} off ${o.id} ${JSON.stringify(o.box)}`).toBe(
-            false,
-          );
+        // Round 10: the disc rises off the body (or slides along the edge) clear of the card and
+        // the controls, eased over about 150 ms: a frame or two on the way, never a run of them.
+        const on = [{ id: 'the card', box: f.card! }, ...f.others].find((o) =>
+          overlap(f.plate!, o.box),
+        );
+        covering = on ? covering + 1 : 0;
+        expect(covering, `${where} not left on ${on?.id} ${JSON.stringify(on?.box)}`).toBeLessThan(
+          12,
+        );
       }
       note(`${name}: ${plates} frames with the plate drawn`);
       expect(plates, 'the plate was drawn').toBeGreaterThan(30);

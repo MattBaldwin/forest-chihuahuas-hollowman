@@ -260,6 +260,20 @@ export function placeTag(
             const b = box(left, t);
             if (clear(b)) return spot(kind, b);
           }
+          // Upright, with the object at the player's feet, the player's body takes every spot
+          // above it: then level with the ring, just beside it (never over its front edge), its
+          // tail at the ring, rather than no tag at all (round 7: the name stays on its tag).
+          const level = fullRing.y - h / 2;
+          const left = right
+            ? fullRing.x + fullRing.rx! + RING_CLEAR
+            : fullRing.x - fullRing.rx! - RING_CLEAR - w;
+          for (let d = 0; d <= h / 2 - BESIDE_INSET; d += SLIDE_STEP) {
+            for (const dir of d === 0 ? [0] : [1, -1]) {
+              if (left !== clampX(left)) continue;
+              const b = box(left, level + dir * d);
+              if (clear(b)) return spot(kind, b);
+            }
+          }
           return null;
         }
         const besideObject = right ? target.right + SIDE_GAP : target.left - SIDE_GAP - w;

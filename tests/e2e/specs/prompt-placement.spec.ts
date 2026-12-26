@@ -25,7 +25,7 @@ interface Rect {
 type PromptWindow = {
   __FCH_PROMPT_TARGET__: () => Rect | null;
   __FCH_TAG_INPUT__: () => {
-    layout: { ring: { x: number; y: number; rx?: number } | null };
+    layout: { ring: { x: number; y: number; rx?: number; ry?: number } | null };
   } | null;
 };
 
@@ -36,6 +36,22 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
   await expect(prompt.or(named).first()).toBeVisible();
   // Let the placement settle a frame or two after the target changes.
   await page.waitForTimeout(300);
+  // Standing still, the tag stays put: on every frame or on none (#296 round 10: a 2 px gap
+  // between the measured and the drawn size lost and found it about twelve times a second).
+  const shown = await page.evaluate(
+    () =>
+      new Promise<string>((done) => {
+        let seq = '';
+        const step = () => {
+          seq += document.querySelector('[data-testid="interact-prompt"]') ? 'T' : '.';
+          if (seq.length >= 60) done(seq);
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+  );
+  note(`${what}: tag per frame ${shown}`);
+  expect(/^(T+|\.+)$/.test(shown), `the tag holds steady by ${what}: ${shown}`).toBe(true);
   const target = await page.evaluate(() =>
     (window as unknown as PromptWindow).__FCH_PROMPT_TARGET__(),
   );
@@ -66,15 +82,36 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
   const path = page.getByTestId('interact-tag-shape').locator('path');
   expect(await path.getAttribute('data-pointer')).toBe('TAIL');
   const kind = await path.getAttribute('data-kind');
-  if (kind === 'ABOVE' || kind === 'SHIFTED') {
+  const ring = await page.evaluate(
+    () => (window as unknown as PromptWindow).__FCH_TAG_INPUT__()?.layout.ring ?? null,
+  );
+  if (ring?.rx !== undefined && ring.ry !== undefined) {
+    // #296 round 10: with the ring's whole size known, every spot is above the ring and the
+    // object (never over the ring's front edge), 12 to 20 px over the higher of the two tops.
+    // Where the player's body takes every spot above, beside the ring and level with it.
+    const ringBox = {
+      left: ring.x - ring.rx,
+      top: ring.y - ring.ry,
+      right: ring.x + ring.rx,
+      bottom: ring.y + ring.ry,
+    };
+    expect(apart(p, ringBox, 0.5), `the tag is off ${what}'s ring`).toBe(true);
+    if (p.bottom <= ringBox.top + 0.5) {
+      const topOf = Math.min(t.top, ringBox.top - 6);
+      expect(topOf - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeGreaterThanOrEqual(11);
+      expect(topOf - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeLessThanOrEqual(21);
+    } else {
+      expect(kind, `level with ${what}'s ring, beside it`).toMatch(/^BESIDE_/);
+      expect(p.top < ring.y && p.bottom > ring.y, `level with ${what}'s ring`).toBe(true);
+      const gap = Math.max(ringBox.left - p.right, p.left - ringBox.right);
+      expect(gap, `the tag sits right beside ${what}'s ring`).toBeLessThanOrEqual(10);
+    }
+  } else if (kind === 'ABOVE' || kind === 'SHIFTED') {
     expect(t.top - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeGreaterThanOrEqual(11);
     expect(t.top - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeLessThanOrEqual(21);
   } else {
     // #296 round 7: beside, the tail's tip touches the object's ring, which lies a little outside
     // the object, so the gap is measured to the ring where there is one.
-    const ring = await page.evaluate(
-      () => (window as unknown as PromptWindow).__FCH_TAG_INPUT__()?.layout.ring ?? null,
-    );
     const left = ring?.rx !== undefined ? Math.min(t.left, ring.x - ring.rx) : t.left;
     const right = ring?.rx !== undefined ? Math.max(t.right, ring.x + ring.rx) : t.right;
     const gap = Math.max(left - p.right, p.left - right, p.top - t.bottom, t.top - p.bottom);
@@ -103,13 +140,13 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
   // And the stick's ring (round 4 review: a tag for something at the feet sat across it).
   const stick = await page.getByTestId('touch-stick').boundingBox();
   expect(stick, 'the stick is on screen').not.toBeNull();
-  const ring = {
+  const stickRing = {
     left: stick!.x,
     top: stick!.y,
     right: stick!.x + stick!.width,
     bottom: stick!.y + stick!.height,
   };
-  expect(apart(p, ring, 1), 'the prompt clears the stick').toBe(true);
+  expect(apart(p, stickRing, 1), 'the prompt clears the stick').toBe(true);
   // On screen.
   expect(p.top).toBeGreaterThanOrEqual(0);
   expect(p.bottom).toBeLessThanOrEqual(viewport.height);
