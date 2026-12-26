@@ -17,7 +17,7 @@ import { cells, type Crop, Scatter } from '../src/scenes/look-trial/scatter';
 import { groundHeight, TRAIL_LINE, trailDistance } from '../src/scenes/look-trial/layout';
 import { drawnHeight, groundMesh } from '../src/scenes/look-trial/ground';
 import { Footprints, footprint } from '../src/scenes/look-trial/footprints';
-import { boulder, ROCK_DEPTH, ROCK_SINK } from '../src/scenes/look-trial/rocks';
+import { boulder, pebble, ROCK_DEPTH, ROCK_SINK } from '../src/scenes/look-trial/rocks';
 import { grove } from '../src/scenes/look-trial/grove';
 import { tie } from '../src/scenes/look-trial/hang';
 import { conifer } from '../src/scenes/look-trial/plants';
@@ -246,12 +246,13 @@ describe('look trial: the menu choice and the walk', () => {
     mesh.geometry.dispose();
   });
 
-  it('beds every boulder: none shows an underside, however steep the ground', () => {
+  it('beds every boulder and pebble: none shows an underside, however steep the ground', () => {
     const rng = createRng('look-trial/test-rocks');
     const at = new Vector3();
     for (const detail of [0, 1, 2] as const)
-      for (let s = 0; s < 12; s++) {
-        const p = boulder(`rock${s}`, detail).getAttribute('position');
+      for (let s = 0; s < 24; s++) {
+        const make = s % 2 ? pebble : boulder;
+        const p = make(`rock${s}`, detail).getAttribute('position');
         let [top, wide] = [0, 0];
         for (let i = 0; i < p.count; i++) {
           top = Math.max(top, p.getY(i));
@@ -260,11 +261,15 @@ describe('look trial: the menu choice and the walk', () => {
         expect(top).toBeGreaterThan(0.45);
         expect(wide).toBeLessThan(1.5);
         for (let k = 0; k < 20; k++) {
-          const [x, z, size] = [rng.float(-30, 30), rng.float(-90, 30), rng.float(0.14, 1.2)];
+          const [x, z, size] = [
+            rng.float(-30, 30),
+            rng.float(-90, 30),
+            rng.float(s % 2 ? 0.05 : 0.14, s % 2 ? 0.25 : 1.2),
+          ];
           for (let i = 0; i < p.count; i++) {
             at.fromBufferAttribute(p, i);
             if (at.y > -ROCK_DEPTH + 0.03) continue;
-            const foot = groundHeight(x, z) + (at.y - ROCK_SINK) * size;
+            const foot = drawnHeight(x, z) + (at.y - ROCK_SINK) * size;
             expect(foot).toBeLessThan(drawnHeight(x + at.x * size, z + at.z * size));
           }
         }

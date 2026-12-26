@@ -4,9 +4,9 @@ import { Builder } from './builder';
 import type { Detail } from './plants';
 
 /** How far a boulder goes on below its foot, times its size: it never shows an underside. */
-export const ROCK_DEPTH = 0.62;
+export const ROCK_DEPTH = 0.72;
 /** How deep it is bedded, times its size: about a quarter of its height. */
-export const ROCK_SINK = 0.2;
+export const ROCK_SINK = 0.27;
 
 interface Plane {
   n: Vector3;
@@ -40,16 +40,33 @@ function face(planes: readonly Plane[], i: number): Vector3[] {
   return poly.filter((a, j) => a.distanceTo(poly[(j + 1) % poly.length]!) > 0.012);
 }
 
-/** Planes of one block about `at`: a tilted top, steep sides, and corners knocked off. */
-function block(rng: Rng, at: Vector3, size: number, tall: number, chips: number): Plane[] {
+/**
+ * Planes of one block about `at`: steep sides, corners knocked off, and a top that falls away one
+ * way (`lean`, as a slope) from a crest, with a short steep face behind it.
+ */
+function block(
+  rng: Rng,
+  at: Vector3,
+  size: number,
+  tall: number,
+  chips: number,
+  lean = 0.3,
+): Plane[] {
   const planes: Plane[] = [{ n: V(0, -1, 0), d: ROCK_DEPTH }];
   const add = (n: Vector3, d: number) => planes.push({ n: n.normalize(), d: d + n.dot(at) });
-  add(V(rng.float(-0.3, 0.3), 1, rng.float(-0.3, 0.3)), tall);
+  const way = rng.float(0, 6.28);
+  add(V(Math.cos(way) * lean, 1, Math.sin(way) * lean), tall * (lean > 0.4 ? 0.84 : 1));
+  const back = way + 3.14 + rng.float(-0.5, 0.5);
+  if (lean > 0.4) {
+    add(V(Math.cos(back) * 1.1, 1, Math.sin(back) * 1.1), tall * 0.98);
+    // The crest is broken off, or it would come to a point.
+    add(V(rng.float(-0.16, 0.16), 1, rng.float(-0.16, 0.16)), tall);
+  }
   const sides = rng.int(5, 6);
   const turn = rng.float(0, 6.28);
   for (let i = 0; i < sides; i++) {
     const a = turn + ((i + rng.float(-0.3, 0.3)) / sides) * 6.283;
-    add(V(Math.cos(a), rng.float(0.02, 0.3), Math.sin(a)), size * rng.float(0.74, 1));
+    add(V(Math.cos(a), rng.float(0.02, 0.24), Math.sin(a)), size * rng.float(0.74, 1));
   }
   for (let i = 0; i < chips; i++) {
     // Each takes the corner that sticks out furthest its way.
@@ -69,17 +86,26 @@ function block(rng: Rng, at: Vector3, size: number, tall: number, chips: number)
  */
 export function boulder(seed: string, detail: Detail): BufferGeometry {
   const rng = createRng(seed);
-  const blocks = [block(rng, V(), 0.78, rng.float(0.6, 0.78), 7)];
+  // One slanted plane rules it; the others make its shoulders and a ledge.
+  const blocks = [block(rng, V(), 0.78, rng.float(0.68, 0.82), 6, rng.float(0.48, 0.72))];
   const turn = rng.float(0, 6.28);
   const more = rng.int(2, 3);
   for (let i = 0; i < more; i++) {
     const a = turn + i * rng.float(1.5, 2.6);
     const out = rng.float(0.42, 0.6);
     const at = V(Math.cos(a) * out, 0, Math.sin(a) * out);
-    blocks.push(block(rng, at, rng.float(0.34, 0.5), rng.float(0.2, 0.52), 4));
+    blocks.push(
+      block(rng, at, rng.float(0.34, 0.5), rng.float(0.24, 0.56), 3, rng.float(0.2, 0.55)),
+    );
   }
   // Far off the small blocks are under a pixel.
   return build(rng, detail === 2 ? blocks.slice(0, 2) : blocks, detail, 1);
+}
+
+/** A stone no bigger than a fist, to the same measures: one block, its edges worn only up close. */
+export function pebble(seed: string, detail: Detail): BufferGeometry {
+  const rng = createRng(seed);
+  return build(rng, [block(rng, V(), 0.86, rng.float(0.6, 0.75), 3)], detail === 0 ? 0 : 2, 1);
 }
 
 /** A flat stone, half a metre high and 1 m from the middle to the side at size 1. */

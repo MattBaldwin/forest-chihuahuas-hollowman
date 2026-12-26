@@ -457,19 +457,46 @@ export function birchDetail(): Texture {
   );
 }
 
-/** Fractured stone: broad facets, a few cracks. */
+/** Weathered stone: broad stains, grain, pits, and a few straight cracks with a kink in each. */
 export function rockDetail(): Texture {
-  // Weathered, not tiled: broad stains, grain, and a few hairline cracks that come and go.
+  const rng = createRng('look-trial/cracks');
+  // Most run one way, as stone splits: from, to, and how wide where widest.
+  const cracks: [x: number, y: number, x1: number, y1: number, w: number][] = [];
+  for (let i = 0; i < 6; i++) {
+    let [x, y] = [rng.next(), (i + rng.float(0.1, 0.9)) / 6];
+    let a = (i % 3 === 2 ? 1.9 : 0.45) + rng.float(-0.25, 0.25);
+    for (let k = 0; k < 3; k++) {
+      const l = rng.float(0.1, 0.24);
+      const [x1, y1] = [x + Math.cos(a) * l, y + Math.sin(a) * l];
+      cracks.push([x, y, x1, y1, 0.0055 * (1 - k * 0.28)]);
+      [x, y] = [x1, y1];
+      a += rng.float(-0.5, 0.5);
+    }
+  }
+  const crack: Field = (u, v) => {
+    let deep = 0;
+    for (const [x, y, x1, y1, w] of cracks) {
+      const [dx, dy] = [x1 - x, y1 - y];
+      for (const a of [-1, 0, 1])
+        for (const b of [-1, 0, 1]) {
+          const [px, py] = [u + a - x, v + b - y];
+          const t = clamp01((px * dx + py * dy) / (dx * dx + dy * dy));
+          deep = Math.max(deep, 1 - Math.hypot(px - dx * t, py - dy * t) / w);
+        }
+    }
+    return clamp01(deep * 1.6);
+  };
   const h: Field = (u, v) => {
-    const crack =
-      (1 - step(0, 0.055, Math.abs(2 * value(u + 0.09 * value(u, v, 9, 9, 4), v, 3, 4, 71) - 1))) *
-      step(0.35, 0.55, value(u, v, 4, 3, 73));
-    const grain = 0.5 * value(u, v, 13, 13, 2) + 0.3 * value(u, v, 29, 29, 9);
-    return (0.3 + 0.5 * value(u, v, 4, 4, 5) + 0.4 * grain) * (1 - 0.85 * crack);
+    const grain =
+      0.4 * value(u, v, 13, 13, 2) + 0.3 * value(u, v, 37, 37, 9) + 0.2 * value(u, v, 90, 90, 12);
+    const pit = step(0.72, 0.8, value(u, v, 26, 26, 17));
+    return (
+      (0.3 + 0.45 * value(u, v, 4, 4, 5) + 0.45 * grain - 0.12 * pit) * (1 - 0.85 * crack(u, v))
+    );
   };
   return detail(
-    256,
-    1.4,
+    512,
+    1.9,
     h,
     (u, v) => 0.18 + 0.62 * h(u, v) + 0.12 * (value(u, v, 40, 40, 6) - 0.5),
   );

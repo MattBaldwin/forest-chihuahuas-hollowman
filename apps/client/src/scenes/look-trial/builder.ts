@@ -194,3 +194,52 @@ export function plank(
       else b.index.push(ids[0]!, ids[i + 1]!, ids[i]!);
   }
 }
+
+/** A grid of `cols` by `rows`: `at(u, v)` places it. Its front is where u to the right and v away show. */
+export function sheetOf(
+  b: Builder,
+  cols: number,
+  rows: number,
+  at: (u: number, v: number) => Vector3,
+  color: (u: number, v: number) => Color,
+  uv: (u: number, v: number) => readonly [number, number],
+): void {
+  const from = b.count;
+  const n = new Vector3(0, 1, 0);
+  for (let j = 0; j <= rows; j++)
+    for (let i = 0; i <= cols; i++) {
+      const [u, v] = [i / cols, j / rows];
+      b.vertex(at(u, v), n, color(u, v), ...uv(u, v));
+    }
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      const o = from + j * (cols + 1) + i;
+      b.quad(o, o + 1, o + cols + 2, o + cols + 1);
+    }
+  b.smoothNormals(from);
+}
+
+/** Earth heaped round the foot of a post, so that it stands in the ground and not on it. */
+export function mound(b: Builder, at: Vector3, radius: number, color: Color): void {
+  const from = b.count;
+  const n = new Vector3(0, 1, 0);
+  const rings = [
+    [0.25, 0.3],
+    [0.6, 0.2],
+    [1, -0.12],
+  ] as const;
+  for (const [r, y] of rings)
+    for (let i = 0; i <= 9; i++) {
+      const a = ((i % 9) / 9) * Math.PI * 2;
+      const lump = 1 + 0.16 * Math.sin(a * 3 + at.x * 9) + 0.1 * Math.sin(a * 5 + 2);
+      const p = new Vector3(Math.cos(a) * r * lump, y * lump, Math.sin(a) * r * lump);
+      const k = color.clone().multiplyScalar(0.55 + 0.45 * r);
+      b.vertex(p.multiplyScalar(radius).add(at), n, k, 0.5, 0.5);
+    }
+  for (let k = 0; k < rings.length - 1; k++)
+    for (let i = 0; i < 9; i++) {
+      const o = from + k * 10 + i;
+      b.quad(o, o + 1, o + 11, o + 10);
+    }
+  b.smoothNormals(from);
+}

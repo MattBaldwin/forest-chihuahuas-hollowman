@@ -1,12 +1,11 @@
 import { createRng } from '@fch/shared';
 import { type BufferGeometry, Color, Vector3 } from 'three';
-import { Builder, plank, tube } from './builder';
+import { Builder, mound, plank, sheetOf, tube } from './builder';
+import { CLOTH_UV, PEG_UV, ROOM_UV } from './material';
 
 /** The built things in the trial (#315): the lookout tower and the hollowed campsite. */
 const c = (hex: string) => new Color(hex);
 const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
-/** One plain spot of any detail texture. */
-const INSIDE_UV = 0.5;
 
 export interface SetPiece {
   /** Timber and metal: the wood material. */
@@ -239,183 +238,318 @@ export function tower(H = 15): SetPiece {
   return { wood: wood.geometry(), black: black.geometry(), glass: glass.geometry() };
 }
 
-/** An A-frame tent left open: sagging ridge, tight guy lines, a mouth with nothing in it. */
-export function tent(liner = '#8f3524'): SetPiece {
+/**
+ * An A-frame tent left open: canvas drawn tight from a rope ridge to five pegs a side, hanging a
+ * little between them; both door flaps tied back; lined inside, down to the back wall, with a
+ * ground sheet and two sleeping bags. `coarse` is for far off and for its shadow. `dye` runs from the cloth in shade to the sun-bleached ridge.
+ */
+export function tent(
+  deep = '#8a3a26',
+  lit = '#cf6a42',
+  liner = '#7a3a28',
+  coarse = false,
+): SetPiece {
   const cloth = new Builder();
   const wood = new Builder();
-  const black = new Builder();
-  const lit = c('#d8623a');
-  const deep = c('#8f3524');
+  const [low, high] = [c(deep), c(lit)];
   const L = 2.5; // half length
   const W = 1.45;
   const H = 1.85;
-  const rows = 16;
-  const cols = 30;
-  const color = new Color();
-  // Pulled down at five pegs a side: it dips between them, and creases run up from each.
+  const PEGS = 4;
+  const flat = () => [CLOTH_UV, CLOTH_UV] as const;
+  const indoors = () => [ROOM_UV, ROOM_UV] as const;
+  const shade = (v: number) => low.clone().lerp(high, (1 - v) ** 1.4 * 0.85 + 0.15);
   const sheet = (s: number, u: number, v: number, lift = 0): Vector3 => {
-    const sag = 0.2 * Math.sin(Math.PI * u);
-    const hollow = 0.24 * Math.sin(Math.PI * v) * (0.6 + 0.4 * Math.sin(Math.PI * u));
-    const peg = Math.abs(Math.sin(u * Math.PI * 4));
-    const crease = 0.075 * v * v * peg ** 0.6 + 0.022 * Math.sin(u * 13 - v * 9);
-    const x = s * (W * v ** 1.06 - hollow * 0.75 + crease - 0.05 * v * v + lift);
-    const y = (H - sag) * (1 - v) + hollow * -0.18 + 0.02 + 0.09 * peg * v ** 4 + lift * 0.6;
-    return V(x, Math.max(0.01, y), L * (1 - 2 * u));
+    const sag = 0.16 * Math.sin(Math.PI * u);
+    const between = Math.sin(u * Math.PI * PEGS) ** 2;
+    // The whole side hangs in a little, and a little more between the pegs.
+    const belly = Math.sin(Math.PI * v) * (0.07 + 0.05 * Math.sin(Math.PI * u) + 0.05 * between);
+    const x = s * (W * v - belly * 0.8 - 0.07 * between * v ** 3 + lift);
+    const y = (H - sag) * (1 - v) - belly * 0.5 + 0.012 + 0.035 * between * v ** 5 + lift * 0.6;
+    return V(x, Math.max(0.012, y), L * (1 - 2 * u));
   };
-  for (const s of [-1, 1]) {
-    const base = cloth.count;
-    for (let j = 0; j <= rows; j++)
-      for (let i = 0; i <= cols; i++) {
-        const u = i / cols;
-        const v = j / rows;
-        const peg = Math.abs(Math.sin(u * Math.PI * 4));
-        color.copy(deep).lerp(lit, 0.35 + 0.65 * (1 - v) + 0.1 * Math.sin(u * 9));
-        // Dark along the creases and the hem, each panel dyed a little differently.
-        color.multiplyScalar((1 - 0.4 * v * (1 - peg) ** 2) * (v > 0.95 ? 0.6 : 1));
-        color.multiplyScalar([1, 0.9, 1.05, 0.94][Math.min(3, Math.floor(u * 4))]!);
-        cloth.vertex(sheet(s, u, v), V(s, 0.6, 0).normalize(), color, u * 5, v * 2.4);
-      }
-    for (let j = 0; j < rows; j++)
-      for (let i = 0; i < cols; i++) {
-        const o = base + j * (cols + 1) + i;
-        if (s > 0) cloth.quad(o, o + cols + 1, o + cols + 2, o + 1);
-        else cloth.quad(o, o + 1, o + cols + 2, o + cols + 1);
-      }
-  }
-  // Door flaps: one tied back, one hanging.
-  for (const [s, open] of [
-    [-1, 0.72],
-    [1, 0.34],
-  ] as const) {
-    const base = cloth.count;
-    for (let j = 0; j <= 6; j++)
-      for (let i = 0; i <= 5; i++) {
-        const u = i / 5;
-        const v = j / 6;
-        const edge = W * v;
-        const inner = edge * open;
-        const x = s * (edge - (edge - inner) * u);
-        color.copy(lit).lerp(deep, 0.25 + 0.5 * u);
-        cloth.vertex(
-          V(x, (H - 0.02) * (1 - v) + 0.03, L + 0.03 + 0.12 * Math.sin(u * 7 + v * 2) * v),
-          V(0, 0.2, 1).normalize(),
-          color,
-          u,
-          v * 2,
-        );
-      }
-    for (let j = 0; j < 6; j++)
-      for (let i = 0; i < 5; i++) {
-        const o = base + j * 6 + i;
-        if (s < 0) cloth.quad(o, o + 6, o + 7, o + 1);
-        else cloth.quad(o, o + 1, o + 7, o + 6);
-      }
-  }
-  cloth.smoothNormals();
-  // Sewn seams between the panels, and a rope along the hem: lines that stay crisp.
-  const seam = (points: Vector3[], radius: number, k: Color) =>
+  for (const s of [-1, 1])
+    sheetOf(
+      cloth,
+      coarse ? 8 : 24,
+      coarse ? 4 : 12,
+      (u, v) => sheet(s, s > 0 ? u : 1 - u, 1 - v),
+      (_, v) => shade(1 - v),
+      (u, v) => [PEG_UV + (s > 0 ? u : 1 - u) * PEGS, 1 - v],
+    );
+  // The back wall, from outside.
+  const wall = (z: number, lift: number) => (u: number, v: number) => {
+    const at = sheet(1, (1 - z / L) / 2, 1 - 0.97 * v, lift);
+    return V(Math.max(0.004, at.x) * (2 * u - 1), at.y, z);
+  };
+  sheetOf(
+    cloth,
+    4,
+    6,
+    (u, v) => wall(-L, 0)(1 - u, v),
+    (_, v) => shade(1 - v * 0.7),
+    flat,
+  );
+  // Door flaps, gathered by a tie at the height of a hand.
+  const flap = (s: number, u: number, v: number, tie: number) => {
+    const edge = sheet(s, 0, v);
+    const pinch = 1 - 0.72 * Math.exp(-(((v - tie) / 0.13) ** 2));
+    const wide = (0.05 + 0.36 * Math.min(1, v * 2.2)) * pinch;
+    const pleat = 0.035 * Math.sin(u * Math.PI * 5) * Math.min(1, v * 4) * (0.45 + 0.55 * pinch);
+    return V(
+      edge.x - s * wide * u,
+      edge.y + 0.004,
+      L + 0.035 + 0.05 * Math.sin(Math.PI * u) + pleat,
+    );
+  };
+  const TIES = [
+    [-1, 0.6],
+    [1, 0.52],
+  ] as const;
+  for (const [s, tie] of TIES)
+    sheetOf(
+      cloth,
+      coarse ? 2 : 10,
+      coarse ? 7 : 14,
+      (u, v) => flap(s, s > 0 ? 1 - u : u, 1 - v, tie),
+      (_, v) => shade(1 - 0.6 * v),
+      flat,
+    );
+  // Cloth has an edge: a rolled hem all round, and a sleeve over the ridge rope.
+  const line = (n: number, at: (t: number) => Vector3) =>
+    Array.from({ length: n + 1 }, (_, i) => at(i / n));
+  const roll = (points: Vector3[], radius: number, k: Color, sides = 5) => {
+    if (coarse) return;
+    const from = cloth.count;
+    tube(
+      cloth,
+      points.map((at) => ({ at, radius, color: k })),
+      sides,
+    );
+    for (let i = from; i < cloth.count; i++) cloth.uv[i * 2] = cloth.uv[i * 2 + 1] = CLOTH_UV;
+  };
+  const hem = low.clone().multiplyScalar(0.78);
+  roll(
+    line(12, (t) =>
+      sheet(1, t, 0)
+        .setX(0)
+        .add(V(0, 0.004, 0)),
+    ),
+    0.03,
+    high.clone().multiplyScalar(0.94),
+    7,
+  );
+  for (const [s, tie] of TIES) {
+    roll(
+      line(24, (t) => sheet(s, t, 1)),
+      0.013,
+      hem,
+    );
+    for (const u of [0, 1])
+      roll(
+        line(10, (t) => sheet(s, u, t)),
+        0.015,
+        hem,
+      );
+    for (const u of [0.25, 0.5, 0.75])
+      roll(
+        line(10, (t) => sheet(s, u, t, 0.004)),
+        0.008,
+        low.clone().lerp(high, 0.12),
+        4,
+      );
+    roll(
+      line(14, (t) => flap(s, 1, t, tie)),
+      0.012,
+      hem,
+    );
+    if (coarse) continue;
+    // The tie goes round the gathered flap.
+    const [a, z] = [flap(s, 0, tie, tie), flap(s, 1, tie, tie)];
+    const mid = a.clone().add(z).multiplyScalar(0.5);
     tube(
       wood,
-      points.map((at) => ({ at, radius, color: k })),
+      line(8, (t) =>
+        V(
+          mid.x + Math.cos(t * 6.283) * 0.1,
+          mid.y + 0.012 * Math.sin(t * 6.283),
+          mid.z + 0.02 + Math.sin(t * 6.283) * 0.1,
+        ),
+      ).map((at) => ({ at, radius: 0.009, color: c('#c9b58c') })),
       4,
     );
-  const run = Array.from({ length: 9 }, (_, i) => i / 8);
-  for (const s of [-1, 1]) {
-    for (const u of [0.25, 0.5, 0.75])
-      seam(
-        run.map((v) => sheet(s, u, v, 0.008)),
-        0.011,
-        deep.clone().multiplyScalar(0.55),
-      );
-    seam(
-      Array.from({ length: 17 }, (_, i) => sheet(s, i / 16, 0.96, 0.01)),
-      0.012,
-      c('#c9b58c'),
-    );
   }
-  // Inside, the canvas and the ground sheet show for an arm's length, then nothing does.
-  const far = L - 1.35;
+  // Lined inside. Little light gets in at the mouth and some comes through the cloth, most of it
+  // high up: every part can be made out, and only the far corners go dark.
   const dim = c(liner);
-  for (const part of [-1, 0, 1]) {
-    const base = wood.count;
-    for (let i = 0; i <= 5; i++)
-      for (let j = 0; j <= 4; j++) {
-        const [t, v] = [i / 5, j / 4];
-        const z = L - 0.05 - (L - 0.05 - far) * t;
-        const at = part
-          ? sheet(part, (1 - z / L) / 2, 0.07 + 0.93 * v, -0.03)
-          : V((2 * v - 1) * W * 0.93, 0.035, z);
-        color
-          .copy(part ? dim : c('#4d5145'))
-          .multiplyScalar((part ? 0.62 : 0.7) * (1 - t) ** 1.7 * (part ? 0.6 + 0.4 * v : 1));
-        wood.vertex(at, V(-part, part ? 0.2 : 1, 0).normalize(), color, INSIDE_UV, INSIDE_UV);
-      }
-    for (let i = 0; i < 5; i++)
-      for (let j = 0; j < 4; j++) {
-        const o = base + i * 5 + j;
-        if (part > 0) wood.quad(o, o + 1, o + 6, o + 5);
-        else wood.quad(o, o + 5, o + 6, o + 1);
-      }
-  }
-  // A sleeping bag, still laid out, its head to the door.
-  for (let k = 0; k < 2; k++)
-    tube(
+  const glow = (depth: number, up: number) =>
+    dim
+      .clone()
+      .multiplyScalar((3.6 - 1.7 * depth) * (0.62 + 0.55 * up) * (1 - 0.3 * depth * (1 - up)));
+  const back = -L + 0.12;
+  const front = L - 0.02;
+  const deepAt = (z: number) => (front - z) / (front - back);
+  for (const s of [-1, 1])
+    sheetOf(
       wood,
-      [
-        [-0.12, 0.02],
-        [-0.16, 0.13],
-        [-0.4, 0.17],
-        [-0.85, 0.16],
-        [-1.3, 0.14],
-      ].map(([z, radius], i) => ({
-        at: V(k ? 0.5 : -0.42, 0.06, L + z!),
-        radius: radius! * (k ? 0.9 : 1.1),
-        color: c(k ? '#6f7f94' : '#c79a52').multiplyScalar([0.85, 0.8, 0.6, 0.28, 0][i]!),
-      })),
-      10,
-      (a) => 1 + 0.35 * Math.abs(Math.cos(a)),
+      8,
+      6,
+      (u, v) => {
+        const z = front + (back - front) * (s < 0 ? u : 1 - u);
+        return sheet(s, (1 - z / L) / 2, 1 - 0.96 * v, -0.045);
+      },
+      (u, v) => glow(s < 0 ? u : 1 - u, v),
+      indoors,
     );
-  // Closed off along the canvas itself, which sags: a flat board would come through it.
-  for (const z of [far, -L + 0.02]) {
-    const n = V(0, 0, Math.sign(z));
-    const u = (1 - z / L) / 2;
-    // From just under the ridge: right at it, one side would come out through the other.
-    const down = Array.from({ length: 9 }, (_, i) => 0.07 + (0.93 * i) / 8);
-    const outline = [
-      ...down.map((v) => sheet(-1, u, 1.07 - v, -0.035)),
-      ...down.map((v) => sheet(1, u, v, -0.035)),
-    ].map((p) => black.vertex(p, n, c('#ffffff'), 0, 0));
-    const middle = black.vertex(V(0, 0.02, z), n, c('#ffffff'), 0, 0);
-    for (let i = 0; i < outline.length - 1; i++)
-      if (z > 0) black.index.push(middle, outline[i + 1]!, outline[i]!);
-      else black.index.push(middle, outline[i]!, outline[i + 1]!);
-  }
+  sheetOf(
+    wood,
+    6,
+    6,
+    wall(back, -0.045),
+    (u, v) => glow(1, v).multiplyScalar(1.1 - 0.5 * Math.abs(2 * u - 1)),
+    indoors,
+  );
+  // The ground sheet turns up at its edges, like a tray.
+  const tray = [1, 0.93, 0.86, 0.4, 0, -0.4, -0.86, -0.93, -1];
+  const run = [front - 0.03, front - 0.06, front - 0.15, 1.4, 0.4, -0.8, back + 0.12, back + 0.03];
+  sheetOf(
+    wood,
+    tray.length - 1,
+    run.length - 1,
+    (u, v) => {
+      const x = -tray[Math.round(u * (tray.length - 1))]!;
+      const j = Math.round(v * (run.length - 1));
+      const lip = Math.max(
+        Math.abs(x) > 0.9 ? (Math.abs(x) > 0.95 ? 0.1 : 0.07) : 0,
+        [0.004, 0.06, 0.02, 0, 0, 0, 0.02, 0.1][j]!,
+      );
+      // Nobody pulled its front edge straight.
+      const loose = j < 3 ? 1 : 0;
+      return V(
+        x * W * 0.9,
+        0.035 + lip + loose * 0.014 * Math.sin(x * 9),
+        run[j]! + loose * 0.05 * Math.sin(x * 5 + 1),
+      );
+    },
+    (_, v) => c('#7d5a42').multiplyScalar(2 - 1.2 * v),
+    indoors,
+  );
+  for (const [x, turn, k] of [
+    [-0.5, 0.06, '#b08a4c'],
+    [0.48, -0.05, '#62748a'],
+  ] as const)
+    if (!coarse) sleepingBag(wood, V(x, 0.055, L - 0.42), turn, c(k), (z) => 1.1 - 0.6 * deepAt(z));
   const pole = c('#a5835a');
   const rope = c('#c9b58c');
-  for (const z of [L + 0.02, -L - 0.02]) {
+  const earth = c('#80623f');
+  for (const z of [L + 0.05, -L - 0.05]) {
     const sign = Math.sign(z);
-    plank(wood, V(0, -0.1, z), V(0, H + 0.2, z), 0.07, 0.07, pole);
+    plank(wood, V(0, -0.35, z), V(0, H + 0.14, z), 0.06, 0.06, pole);
+    if (coarse) continue;
+    mound(wood, V(0, 0, z), 0.15, earth);
+    // Off to the side, out of the way of anyone coming in.
     tube(
       wood,
-      [V(0, H + 0.06, z), V(0.3, 0.02, z + sign * 1.7)].map((at) => ({
+      [V(0, H + 0.05, z), V(1.25, 0.02, z + sign * 1.35)].map((at) => ({
         at,
-        radius: 0.013,
+        radius: 0.0065,
         color: rope,
       })),
-      5,
+      4,
     );
-    for (const s of [-1, 1])
+  }
+  for (const s of [-1, 1])
+    for (let i = 0; i <= PEGS && !coarse; i++) {
+      const at = sheet(s, i / PEGS, 1);
       tube(
         wood,
-        [V(s * W, 0.06, z * 0.96), V(s * (W + 0.6), 0, z * 1.02)].map((at) => ({
-          at,
-          radius: 0.012,
-          color: rope,
+        [V(at.x - s * 0.03, 0.1, at.z), V(at.x + s * 0.05, -0.1, at.z)].map((p) => ({
+          at: p,
+          radius: 0.014,
+          color: pole,
         })),
         5,
       );
-  }
-  return { wood: wood.geometry(), cloth: cloth.geometry(), black: black.geometry() };
+    }
+  return { wood: wood.geometry(), cloth: cloth.geometry() };
+}
+
+/**
+ * A sleeping bag laid flat, its head at `at` and its foot 1.8 m away from the door: quilted across,
+ * a zip down one side, and the top turned back on its paler lining.
+ */
+function sleepingBag(
+  b: Builder,
+  at: Vector3,
+  turn: number,
+  dye: Color,
+  light: (z: number) => number,
+): void {
+  const LONG = 1.8;
+  const QUILTS = 7;
+  const lining = dye.clone().lerp(c('#c9b48c'), 0.5);
+  const place = (x: number, y: number, along: number) =>
+    V(
+      at.x + x * Math.cos(turn) + along * Math.sin(turn),
+      at.y + y,
+      at.z - along * Math.cos(turn) + x * Math.sin(turn),
+    );
+  const half = (t: number) =>
+    0.34 -
+    0.06 * Math.max(0, 1 - t / 0.05) ** 2 -
+    0.08 * t ** 2 -
+    0.12 * Math.max(0, t - 0.9) * 8 * (t - 0.9);
+  const over = (
+    from: number,
+    to: number,
+    high: number,
+    k: (u: number, t: number) => Color,
+    rows: number,
+  ) =>
+    sheetOf(
+      b,
+      8,
+      rows,
+      (u, v) => {
+        const t = from + (to - from) * v;
+        const x = 2 * u - 1;
+        // Plump between the seams, and flat where it lies on the ground.
+        const quilt = Math.abs(Math.sin(t * Math.PI * QUILTS)) ** 0.5;
+        const end = Math.min(1, (1 - t) * 9, (v + 0.02) * 12);
+        const y = high * (1 - x ** 4) * (0.72 + 0.28 * quilt) * Math.sqrt(Math.max(0, end));
+        return place(x * half(t), Math.max(0, y), t * LONG);
+      },
+      (u, v) => {
+        const t = from + (to - from) * v;
+        const p = place(0, 0, t * LONG);
+        return k(u, t).multiplyScalar(light(p.z));
+      },
+      () => [ROOM_UV, ROOM_UV],
+    );
+  over(
+    0.1,
+    1,
+    0.15,
+    (u, t) => {
+      const seam = Math.abs(Math.sin(t * Math.PI * QUILTS)) ** 0.5;
+      return dye
+        .clone()
+        .multiplyScalar((0.55 + 0.45 * seam) * (1 - 0.35 * Math.abs(2 * u - 1) ** 3));
+    },
+    35,
+  );
+  // The lower half shows its lining at the head, and the upper is folded back over the first quilt.
+  over(0, 0.14, 0.05, () => lining.clone().multiplyScalar(0.8), 4);
+  over(0.1, 0.26, 0.185, (u) => lining.clone().multiplyScalar(1 - 0.2 * Math.abs(2 * u - 1)), 6);
+  const zip = Array.from({ length: 9 }, (_, i) => {
+    const t = 0.26 + (i / 8) * 0.66;
+    return place(half(t) * 0.93, 0.045, t * LONG);
+  });
+  tube(
+    b,
+    zip.map((p) => ({ at: p, radius: 0.009, color: c('#c9b98f').multiplyScalar(light(p.z)) })),
+    4,
+  );
 }
 
 /** A folding camp chair, facing +Z. */
@@ -454,8 +588,8 @@ export function chair(canvasColor: string): SetPiece {
           q,
           V(0, 1, 0),
           dark.clone().multiplyScalar(0.8 + 0.4 * Math.abs(t - 0.5) * 2),
-          t,
-          k * 0.3,
+          CLOTH_UV,
+          CLOTH_UV,
         );
       }
     });
