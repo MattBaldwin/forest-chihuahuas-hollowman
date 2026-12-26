@@ -80,6 +80,8 @@ export interface CameraConfig {
   dodgeDistance: number;
   /** Dodging past someone, the picture slides this far to show them beside the player (NDC). */
   pastRoom: number;
+  /** …and this far when they are on the buttons' side, to clear those. */
+  pastButtons: number;
   /** …and, on the buttons' side, the camera goes this much further back again (of its distance). */
   pastDistance: number;
   /** The same with them on the other side, where there is more room. */
@@ -98,8 +100,6 @@ const FIGHT_OUT = 4;
 const DODGE_BACK = 24;
 /** How fast the camera comes in behind a player who dodges past someone (1/s). */
 const CENTRE = 12;
-/** The picture slides this much further when they are on the buttons' side. */
-const BUTTONS_SIDE = 1.9;
 
 /** How far out the fighting buttons begin (NDC; pinned to `TOUCH_LAYOUTS` by a test). */
 export const BUTTONS_AT = { upright: 0.27, sideways: 0.48 } as const;
@@ -149,6 +149,7 @@ export const DEFAULT_CAMERA: CameraConfig = {
   fightDistance: 0.8,
   dodgeDistance: 1.05,
   pastRoom: 0.1,
+  pastButtons: 0.19,
   pastDistance: 0.25,
   pastOpen: 0.25,
 };
@@ -177,7 +178,8 @@ export const PORTRAIT_CAMERA: CameraConfig = {
   distance: 4.8,
   // Further than sideways: the narrow view has to turn less, and slower, to keep them in it.
   dodgeDistance: 1.4,
-  pastRoom: 0.28,
+  pastRoom: 0.38,
+  pastButtons: 0.53,
   pastDistance: 0.35,
   pastOpen: 0.4,
   shoulder: 0.3,
@@ -235,6 +237,7 @@ const BLENDED_KEYS = [
   'fightDistance',
   'dodgeDistance',
   'pastRoom',
+  'pastButtons',
   'pastDistance',
   'pastOpen',
 ] as const satisfies readonly (keyof CameraConfig)[];
@@ -412,12 +415,12 @@ export class ThirdPersonCamera {
     spring(this.back, dodged ? 1 : 0, dodged ? DODGE_BACK : FIGHT_IN, dt);
     const past = dodged ? (input.past ?? 0) : 0;
     spring(this.centre, past !== 0 ? 1 : 0, past !== 0 ? CENTRE : FIGHT_IN, dt);
-    const room = c.pastRoom * (past * this.shoulderBlend < 0 ? BUTTONS_SIDE : 1);
+    const room = past * this.shoulderBlend < 0 ? c.pastButtons : c.pastRoom;
     spring(this.slid, past * room, past !== 0 ? CENTRE : FIGHT_IN, dt);
     const fight = this.fight[0]! * (1 - this.aimBlend);
     // On the buttons' side there is less room: how far the picture has slid away from them (0..1).
     const slidAway = -this.slid[0]! * Math.sign(this.shoulderBlend);
-    const tight = c.pastRoom > 0 ? clamp(slidAway / (c.pastRoom * BUTTONS_SIDE), 0, 1) : 0;
+    const tight = c.pastButtons > 0 ? clamp(slidAway / c.pastButtons, 0, 1) : 0;
     const restDistance =
       (c.distance + (c.aimDistance - c.distance) * this.aimBlend) *
       (1 -

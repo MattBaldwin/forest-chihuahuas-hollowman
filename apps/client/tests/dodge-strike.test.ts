@@ -240,17 +240,20 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
     });
   });
 
-  it.each(FAR)(
+  // 0.8 m: a Hollowed fights at 1.1 m, and the stick brings the player nearer before they dodge.
+  it.each([0.8, ...FAR])(
     'from %s m: all of them stays in the picture from the press to well after',
     (far) => {
-      // At arm's length upright, and struck at only once the player has run on past, half of them
-      // may have left it.
-      const most = far === 1 && aspect < 1 ? 0.5 : 0.02;
       each(aspect, far, (r, where) => {
         const press = r.findIndex((s) => s.t >= Number(/tapped at ([\d.]+)/.exec(where)![1]));
         const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
+        // Struck late from there the player has run on out of reach, and leaves them behind.
+        if (hit < 0) {
+          expect.soft([far, r[press]!.t >= 0.5], where).toEqual([0.8, true]);
+          return;
+        }
         for (const s of r.slice(press, hit + 14))
-          expect.soft(s.cut, `${where}, ${s.t}`).toBeLessThan(most);
+          expect.soft(s.cut, `${where}, ${s.t}`).toBeLessThan(0.02);
       });
     },
   );
