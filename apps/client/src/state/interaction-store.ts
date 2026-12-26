@@ -146,6 +146,8 @@ export function refusalText(reason: string, prompt?: PromptTarget | null): strin
       return 'Stopped: you moved';
     case 'DAMAGED':
       return 'Stopped: you were hurt';
+    case 'NOT_YOURS':
+      return 'Theirs until dawn';
     default:
       return 'Can’t do that now';
   }

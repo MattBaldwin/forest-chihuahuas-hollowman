@@ -18,6 +18,11 @@ export interface ServerConfig {
    * them on.
    */
   lootContainers: boolean;
+  /**
+   * The downed rules in this server's games (#42): off unless `DOWNED_RULES=on`. Every session
+   * preset has them off until their screens pass review; dev and test servers may turn them on.
+   */
+  downedRules: boolean;
   /** The Hollowman's generated chat lines (#230). */
   hollowman: HollowmanConfig;
 }
@@ -58,6 +63,7 @@ const EnvSchema = z.object({
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(0).default(10_000),
   LOOT_CONTAINERS: z.enum(['on', 'off']).default('off'),
+  DOWNED_RULES: z.enum(['on', 'off']).default('off'),
   ANTHROPIC_API_KEY: z.string().optional(),
   HOLLOWMAN_VOICE: z.enum(['auto', 'model', 'fallback', 'mock']).default('auto'),
   HOLLOWMAN_MODEL: z
@@ -127,6 +133,7 @@ export function loadConfig(
     logLevel: e.LOG_LEVEL,
     shutdownTimeoutMs: e.SHUTDOWN_TIMEOUT_MS,
     lootContainers: e.LOOT_CONTAINERS === 'on',
+    downedRules: e.DOWNED_RULES === 'on',
     hollowman: hollowmanConfig(e),
   };
 }

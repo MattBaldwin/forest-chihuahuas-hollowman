@@ -22,6 +22,10 @@ export const INTERACTION_TARGET_KINDS = [
   'RESOURCE_NODE',
   'WORLD_ITEM',
   'STASH',
+  /** A downed teammate (#42): the channel revives them. `id` is their entity. */
+  'DOWNED_PLAYER',
+  /** A pack left where a player bled out (#42): the channel takes it. `id` is its entity. */
+  'PACK',
   'CONTAINER',
   /**
    * A craft in progress (#307): `id` is the craft job the sim made for it, standing where it is
@@ -88,6 +92,8 @@ export const INTERACTION_REFUSALS = [
   'NOT_IN_GAME',
   /** Nothing of it fits in the inventory (picking up an item). */
   'INVENTORY_FULL',
+  /** Someone else's pack, before the dawn that lets teammates take it (#42). */
+  'NOT_YOURS',
   /** Someone else is already on it (a container being searched, #37). */
   'IN_USE',
   /** Crafting (#307): no such recipe, or the player hasn't learned it. */
