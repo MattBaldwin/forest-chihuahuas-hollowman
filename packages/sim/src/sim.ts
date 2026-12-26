@@ -757,6 +757,7 @@ export function createSim(options: SimOptions): Sim {
     events,
     light,
     ground: terrain,
+    ...(terrain ? { perches: (x, z, r, tag) => terrain.perchesNear(x, z, r, tag) } : {}),
     primitives: staticData.primitives ?? [],
     rng: rootRng.fork('ai'),
     config: {
@@ -1645,15 +1646,18 @@ export function createSim(options: SimOptions): Sim {
       hitbox: { radius, height },
       xpTier: def.xpTier,
     });
-    // A body the character controller moves: every static collider stops it.
-    addComponent(world, eid, CharacterBody);
-    CharacterBody.grounded[eid] = false;
-    physics.addCharacter(
-      eid,
-      feet,
-      { radius, halfHeight: Math.max(0.05, height / 2 - radius) },
-      { enemy: true },
-    );
+    // A body the character controller moves: every static collider stops it. A flier (#47) has
+    // none: the AI flies it straight, over everything.
+    if (!def.flight) {
+      addComponent(world, eid, CharacterBody);
+      CharacterBody.grounded[eid] = false;
+      physics.addCharacter(
+        eid,
+        feet,
+        { radius, halfHeight: Math.max(0.05, height / 2 - radius) },
+        { enemy: true },
+      );
+    }
     ai.adopt(eid, def, { x: at.x, z: at.z });
     events.emit({
       type: 'ENEMIES',

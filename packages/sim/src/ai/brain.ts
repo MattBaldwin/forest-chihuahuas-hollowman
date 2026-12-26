@@ -16,7 +16,21 @@ export const AI_STATES = [
   'STEAL',
   /** A thief with an item runs for the dark, and is gone. */
   'ESCAPE',
+  // Fliers (#47): on a perch, dropping on someone, climbing back.
+  'PERCH',
+  'DIVE',
+  'RETREAT',
 ] as const;
+
+/** The states a flier (`def.flight`) may be in; it is never in another. */
+export const FLIER_STATES: ReadonlySet<AiStateName> = new Set(['PERCH', 'DIVE', 'RETREAT']);
+
+/** A point in the world, metres. */
+export interface FlyPoint {
+  x: number;
+  y: number;
+  z: number;
+}
 export type AiStateName = (typeof AI_STATES)[number];
 
 /** How fast it wants to go. */
@@ -104,6 +118,15 @@ export interface Brain {
   swarmSlot: number | null;
   /** The tick a swarmer gives its place up and goes straight in, reached or not (#49). */
   swarmUntil: number;
+  /** A flier (#47): the perch it sits on or makes for, or null. */
+  perch: FlyPoint | null;
+  /** A flier: where it flies straight to, and how fast (m/s); null: it holds still. */
+  flyTo: FlyPoint | null;
+  flySpeed: number;
+  /** A flier: no dive before this tick; a dive gives up at `diveUntil`; it has struck this dive. */
+  diveReadyAt: number;
+  diveUntil: number;
+  struck: boolean;
 
   /** A thief (#50): the item it carries off, or null. */
   carrying: string | null;
@@ -152,6 +175,15 @@ export interface AiView {
   walkablePointNear(b: Brain, around: PathPoint, radius: number): PathPoint | null;
   /** Whether the fighter is free to start an attack (not attacking, staggered or down). */
   free(eid: number): boolean;
+  /**
+   * A flier's perch (#47): the nearest free perch with its `perchTag` within `perchRadius` of
+   * home, other than `avoid`; with none, a point `hoverHeight` above home.
+   */
+  perchFor(b: Brain, avoid?: FlyPoint | null): FlyPoint;
+  /** Whether `point` is in light it shuns (an `AVOID` creature, at or past its threshold). */
+  shuns(b: Brain, point: FlyPoint): boolean;
+  /** A flier drops at `target` (#47): tells everyone (`ENEMY_DIVED`, scare-eligible). */
+  announceDive(b: Brain, target: number): void;
   /** Caches a thief could take something from now (not empty), in id order (#50). */
   raidable(): readonly AiCache[];
   /**

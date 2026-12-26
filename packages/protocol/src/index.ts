@@ -28,3 +28,4 @@ export * from './snapshot';
 export * from './status';
 export * from './rooms';
 export * from './wire';
+export * from './fliers';
