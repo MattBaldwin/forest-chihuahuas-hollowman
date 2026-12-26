@@ -98,6 +98,10 @@ export interface Brain {
   /** A `GUARDED` one fights this foe (it hit it, or ignored a warning) until `provokedUntil`. */
   provokedBy: number | null;
   provokedUntil: number;
+  /** Earliest tick a shrieker (#49) may shriek again. */
+  shriekReadyAt: number;
+  /** A swarmer's place round its target this chase, radians from +X, or null once reached (#49). */
+  swarmSlot: number | null;
 
   /** A thief (#50): the item it carries off, or null. */
   carrying: string | null;

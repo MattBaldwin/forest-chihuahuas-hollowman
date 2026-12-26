@@ -34,8 +34,14 @@ export interface SpawnerDeps {
   blockedAt?(x: number, z: number): boolean;
 }
 
-/** One weighted pick from a zone's tables for the phase, or null when none applies. */
-export function pickEnemy(tables: readonly EnemyTableDef[], phase: Phase, rng: Rng): string | null {
+type TableEntry = EnemyTableDef['entries'][number];
+
+/** One weighted pick of a table entry for the phase (with its pack, #49), or null. */
+export function pickEntry(
+  tables: readonly EnemyTableDef[],
+  phase: Phase,
+  rng: Rng,
+): TableEntry | null {
   const entries = tables
     .flatMap((t) => t.entries)
     .filter((e) => !e.phases || e.phases.includes(phase));
@@ -44,10 +50,18 @@ export function pickEnemy(tables: readonly EnemyTableDef[], phase: Phase, rng: R
   let roll = rng.next() * total;
   for (const e of entries) {
     roll -= e.weight;
-    if (roll < 0) return e.enemy;
+    if (roll < 0) return e;
   }
-  return (entries[entries.length - 1] as { enemy: string }).enemy;
+  return entries[entries.length - 1] as TableEntry;
 }
+
+/** One weighted pick from a zone's tables for the phase, or null when none applies. */
+export function pickEnemy(tables: readonly EnemyTableDef[], phase: Phase, rng: Rng): string | null {
+  return pickEntry(tables, phase, rng)?.enemy ?? null;
+}
+
+/** How far from the first of a pack (#49) the others spawn, metres. */
+const PACK_SPACING = 1.2;
 
 /**
  * The enemy spawner (#44): keeps a population near the players from the enemy tables of the zone
@@ -73,7 +87,7 @@ export function createSpawner(deps: SpawnerDeps): (tick: number) => void {
     ).length;
     const wanted = Math.min(config.max, Math.ceil(config.perPlayer * players.length));
     if (up >= wanted) return;
-    // One spawn per run at most: the population builds up, never all at once.
+    // One spawn (or one pack, #49) per run at most: the population builds up, never all at once.
     for (let attempt = 0; attempt < config.tries; attempt++) {
       const near = players[rng.int(0, players.length - 1)] as { x: number; z: number };
       const angle = rng.next() * 2 * Math.PI;
@@ -84,15 +98,32 @@ export function createSpawner(deps: SpawnerDeps): (tick: number) => void {
       if (deps.blockedAt?.(x, z)) continue;
       const zone = deps.zoneAt(x, z);
       if (zone === null) return;
-      const enemyId = pickEnemy(deps.tablesFor(zone), deps.phase(), rng);
-      if (enemyId === null) continue;
+      const entry = pickEntry(deps.tablesFor(zone), deps.phase(), rng);
+      if (entry === null) continue;
+      const enemyId = entry.enemy;
       const def = deps.enemy(enemyId);
       if (!def) continue;
       if (!deps.walkable(x, z, def.ai.maxWadeDepth) || deps.watched(x, z)) continue;
       const light = def.light;
       if (light.kind !== 'NONE' && deps.sourceLight(x, z) >= light.threshold) continue;
       // Facing the player it came for.
-      deps.spawn(enemyId, x, z, Math.atan2(-(near.x - x), -(near.z - z)));
+      const yaw = Math.atan2(-(near.x - x), -(near.z - z));
+      deps.spawn(enemyId, x, z, yaw);
+      // A pack (#49): the rest around the first, each where it may stand and none is looking,
+      // never more than the population's cap.
+      const pack = entry.pack;
+      if (pack) {
+        const size = Math.min(rng.int(pack.min, pack.max), Math.max(1, config.max - up));
+        const turn = rng.next() * 2 * Math.PI;
+        for (let i = 1; i < size; i++) {
+          const a = turn + (i / Math.max(1, size - 1)) * 2 * Math.PI;
+          const px = x + Math.cos(a) * PACK_SPACING;
+          const pz = z + Math.sin(a) * PACK_SPACING;
+          if (!deps.walkable(px, pz, def.ai.maxWadeDepth) || deps.watched(px, pz)) continue;
+          if (light.kind !== 'NONE' && deps.sourceLight(px, pz) >= light.threshold) continue;
+          deps.spawn(enemyId, px, pz, yaw);
+        }
+      }
       return;
     }
   };

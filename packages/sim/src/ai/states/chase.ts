@@ -1,5 +1,12 @@
 import { goTo, type AiState } from '../brain';
 
+/** Spreads swarmers' places round a ring evenly whatever their number (radians). */
+const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+/** How far round from its approach a swarmer's place may be, radians (120°). */
+const SLOT_SWING = (2 * Math.PI) / 3;
+/** Within this of its place, metres, a swarmer goes straight in. */
+const SLOT_REACHED = 1;
+
 /**
  * Runs at its target: at it while it is seen, otherwise to where it was last known. Attacks once
  * in range; gives up past its leash or once the trail goes cold, and never chases a target it may
@@ -7,6 +14,17 @@ import { goTo, type AiState } from '../brain';
  */
 export const chase: AiState = {
   name: 'CHASE',
+  enter(b, v) {
+    // A swarmer's place round its target (#49): within 120° either side of where it comes from,
+    // spread by its id, fixed for this chase.
+    b.swarmSlot = null;
+    const me = v.position(b.eid);
+    const there = b.target !== null ? v.position(b.target) : null;
+    if (!b.def.ai.swarm || !me || !there) return;
+    const from = Math.atan2(me.z - there.z, me.x - there.x);
+    const spread = ((b.eid * GOLDEN_ANGLE) % (2 * Math.PI)) / (2 * Math.PI);
+    b.swarmSlot = from + (spread * 2 - 1) * SLOT_SWING;
+  },
   tick(b, v) {
     const target = b.target;
     if (target === null || !v.targetable(target)) {
@@ -28,6 +46,22 @@ export const chase: AiState = {
     if (v.toBody(b.eid, target) <= v.attackReach(b)) return 'ATTACK';
     // Seen this perception: run at it; heard or lost for a moment: to where it was.
     const at = v.tick - b.seenAt <= v.config.perceptionEveryTicks ? v.position(target) : null;
+    // A swarmer (#49) first runs to its own place on a ring round the target, so a pack comes
+    // in from every side, then goes straight in.
+    const swarm = b.def.ai.swarm;
+    if (at && swarm && b.swarmSlot !== null) {
+      const ring = swarm.spread * 2;
+      const slot = {
+        x: at.x + Math.cos(b.swarmSlot) * ring,
+        z: at.z + Math.sin(b.swarmSlot) * ring,
+      };
+      if (Math.hypot(me.x - slot.x, me.z - slot.z) > SLOT_REACHED) {
+        goTo(b, slot, 'RUN');
+        b.face = null;
+        return undefined;
+      }
+      b.swarmSlot = null;
+    }
     goTo(b, at ? { x: at.x, z: at.z } : b.lastKnown, 'RUN');
     b.face = null;
     return undefined;

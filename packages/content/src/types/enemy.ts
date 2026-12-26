@@ -161,6 +161,25 @@ export const EnemyAi = z.object({
   maxWadeDepth: z.number().min(0).max(5).default(0.5),
   /** It raids the camp's caches instead of hunting (#50); absent: it does not steal. */
   thief: Thief.optional(),
+  /**
+   * A swarmer (#49): while chasing, it runs not at its target but at its own place on a ring
+   * `spread` metres around it, so a pack closes in from every side.
+   */
+  swarm: z.object({ spread: z.number().positive().max(10).default(1.4) }).optional(),
+  /**
+   * A shrieker (#49): when it first gives chase it shrieks. Every calm enemy of its faction within
+   * `radius` gives chase too, a noise of `noiseRadius` goes out, and each player within `radius`
+   * is told (`ENEMY_SHRIEKED`, with `dread` for the Dread meter to take up). At most once each
+   * `cooldownSeconds`.
+   */
+  shriek: z
+    .object({
+      radius: z.number().positive().max(80).default(25),
+      noiseRadius: z.number().min(0).max(80).default(20),
+      cooldownSeconds: z.number().min(0).max(600).default(12),
+      dread: z.number().min(0).max(1).default(0.15),
+    })
+    .optional(),
 });
 export type EnemyAi = z.infer<typeof EnemyAi>;
 
@@ -214,6 +233,16 @@ const EnemyType = defineContentType(
       .object({
         as: z.enum(['TREE']),
         droppedBy: z.array(z.enum(STATUS_EFFECTS)).default([]),
+      })
+      .optional(),
+    /**
+     * Weak to area attacks (#49): a blow whose swing is at least `minArcDegrees` wide (a sweep
+     * that catches several at once) does `multiplier` times its damage.
+     */
+    areaWeakness: z
+      .object({
+        minArcDegrees: z.number().positive().max(360).default(80),
+        multiplier: z.number().min(1).max(10).default(2),
       })
       .optional(),
     ai: EnemyAi.prefault({}),

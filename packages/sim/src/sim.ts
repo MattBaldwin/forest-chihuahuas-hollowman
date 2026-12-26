@@ -324,6 +324,8 @@ export interface CombatantOptions {
   armor?: number;
   /** Fraction of each damage type ignored (1 = immune, negative = weak). */
   resist?: Partial<Record<DamageType, number>>;
+  /** Weak to area attacks (#49): a sweep at least `minArcDegrees` wide does `multiplier`×. */
+  areaWeakness?: { minArcDegrees: number; multiplier: number };
   /** The hit capsule; a player-sized one if omitted. */
   hitbox?: { radius: number; height: number };
   /** Tier for kill XP (#43; 1 = easiest). Omit for fighters that give no XP (training targets). */
@@ -1120,6 +1122,7 @@ export function createSim(options: SimOptions): Sim {
     Health.current[eid] = healthMax;
     DamageResistance.armor[eid] = 0;
     DamageResistance.resist[eid] = { PHYSICAL: 0, FIRE: 0, LIGHT: 0 };
+    DamageResistance.area[eid] = undefined;
     Combat.state[eid] = idleCombat();
     Combat.faction[eid] = faction;
     Combat.struck[eid] = [];
@@ -1434,6 +1437,12 @@ export function createSim(options: SimOptions): Sim {
       CombatControl.yaw[eid] = o.yaw ?? 0;
       initFighter(eid, o.faction, o.healthMax, o.hitbox);
       DamageResistance.armor[eid] = Math.max(0, o.armor ?? 0);
+      DamageResistance.area[eid] = o.areaWeakness
+        ? {
+            minArc: (o.areaWeakness.minArcDegrees * Math.PI) / 180,
+            multiplier: o.areaWeakness.multiplier,
+          }
+        : undefined;
       for (const type of DAMAGE_TYPES) {
         (DamageResistance.resist[eid] as Record<DamageType, number>)[type] = o.resist?.[type] ?? 0;
       }
@@ -1624,6 +1633,7 @@ export function createSim(options: SimOptions): Sim {
       moveset: def.moveset,
       armor: def.armor,
       resist: def.resist,
+      areaWeakness: def.areaWeakness,
       hitbox: { radius, height },
       xpTier: def.xpTier,
     });

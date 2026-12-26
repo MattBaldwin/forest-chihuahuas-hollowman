@@ -17,6 +17,7 @@ export * from './interaction';
 export * from './inventory';
 export * from './stash';
 export * from './thieves';
+export * from './shrieks';
 export * from './downed';
 export * from './loot';
 export * from './lobby';
