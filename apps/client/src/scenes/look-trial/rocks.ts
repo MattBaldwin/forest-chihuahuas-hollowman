@@ -121,17 +121,65 @@ export function pebble(seed: string, detail: Detail): BufferGeometry {
   return build(rng, [block(rng, V(), 0.86, rng.float(0.6, 0.75), 3)], detail === 0 ? 0 : 2, 1);
 }
 
-/** A flat stone, half a metre high and 1 m from the middle to the side at size 1. */
-export function slab(seed: string, detail: Detail = 1): BufferGeometry {
+/**
+ * A flat stone worn round by water, half a metre high and 1 m from the middle to the side: smooth
+ * all over, layered, mossy on its shoulders and dark underneath, where the next one bears it.
+ */
+export function slab(seed: string, plain = false): BufferGeometry {
   const rng = createRng(seed);
-  const planes = block(rng, V(), 0.86, 0.5, 6);
-  planes[0]!.d = 0.5;
-  planes[1]!.n.set(0, 1, 0);
-  for (let i = 0; i < 5; i++) {
-    const a = i * 1.257 + rng.float(-0.4, 0.4);
-    planes.push({ n: V(Math.cos(a), -1, Math.sin(a)).normalize(), d: rng.float(0.72, 0.8) });
+  const b = new Builder();
+  const [sides, rows] = plain ? [10, 5] : [24, 14];
+  const turns = [2, 3, 5].map((n) => ({
+    n,
+    by: rng.float(0, 6.28),
+    much: rng.float(0.5, 1.2) * (0.34 / n),
+  }));
+  const tilt = rng.float(0, 6.28);
+  const base = new Color('#6f7577').lerp(new Color('#91867a'), rng.next());
+  base.multiplyScalar(rng.float(0.56, 0.78));
+  const [vein, moss] = [new Color('#98907f'), new Color('#5d7a30')];
+  const beds = rng.float(16, 24);
+  for (let j = 0; j <= rows; j++)
+    for (let i = 0; i <= sides; i++) {
+      const [a, e] = [(i / sides) * 6.2832, Math.PI * (j / rows - 0.5)];
+      // Flat above and below, with a full round edge.
+      const out = Math.max(0, Math.cos(e)) ** 0.55;
+      const up = Math.sign(e) * Math.abs(Math.sin(e)) ** 0.85;
+      let r = 1;
+      for (const t of turns) r += t.much * Math.sin(a * t.n + t.by + up * 0.7);
+      const [x, z] = [Math.cos(a) * out * r, Math.sin(a) * out * r];
+      const y = 0.5 * up * (1 + 0.16 * Math.sin(a + tilt) * out) + 0.03 * Math.sin(x * 5 + tilt);
+      const layer = 0.5 + 0.5 * Math.sin((y + 0.05 * Math.sin(a * 2 + tilt)) * beds);
+      const color = base
+        .clone()
+        .multiplyScalar(0.26 + 0.8 * Math.min(1, Math.max(0, up + 0.8) / 1.1))
+        .lerp(vein, 0.55 * layer ** 5);
+      const grown = Math.sin(a * 1.5 + tilt * 3) * 0.6 + Math.sin(x * 4 - z * 5 + tilt) * 0.5;
+      if (up > 0.1)
+        color.lerp(
+          moss,
+          0.85 * Math.min(1, Math.max(0, (grown - 0.1) * 5)) * Math.min(1, up * 1.6),
+        );
+      b.vertex(V(x, y, z), V(0, 1, 0), color, 0.5, 0.5);
+    }
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < sides; i++) {
+      const o = j * (sides + 1) + i;
+      b.quad(o, o + sides + 1, o + sides + 2, o + 1);
+    }
+  b.smoothNormals();
+  // The seam's two columns are made one.
+  for (let j = 0; j <= rows; j++) {
+    const p = j * (sides + 1) * 3;
+    const q = p + sides * 3;
+    const n = V(
+      b.normal[p]! + b.normal[q]!,
+      b.normal[p + 1]! + b.normal[q + 1]!,
+      b.normal[p + 2]! + b.normal[q + 2]!,
+    ).normalize();
+    for (const o of [p, q]) [b.normal[o], b.normal[o + 1], b.normal[o + 2]] = [n.x, n.y, n.z];
   }
-  return build(rng, [planes], detail, 0);
+  return b.geometry();
 }
 
 /** Blocks as faces with worn edges, leaving out the first `hidden` faces of each. */

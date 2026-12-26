@@ -72,7 +72,7 @@ import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
 import { type Caster, type Level, Scatter, triangles } from './scatter';
 import { type Post, steer } from './steer';
-import { chair, log, type SetPiece, tent, tower } from './set';
+import { CANVAS, chair, log, type SetPiece, tent, tower } from './set';
 import { createSky } from './sky';
 import { barkDetail, birchDetail, leafAtlas, rockDetail, plateDetail } from './textures';
 import {
@@ -351,7 +351,7 @@ export class LookTrial {
     for (let i = 0; i < 4; i++) {
       const k = (i - 1.5) * 1.02;
       const [x, z] = [row.x + Math.cos(toDark) * k, row.z - Math.sin(toDark) * k];
-      put(chair('#cfc3a2', i === 1), x, z, toDark, 1.12, 0.4, i === 1);
+      put(chair(CANVAS, i === 1), x, z, toDark, 1.12, 0.4, i === 1);
       this.posts.push({ x, z, r: 0.4 });
       if (i === 1) this.figures.place('sitting', x, groundHeight(x, z), z, toDark, 1.12);
     }

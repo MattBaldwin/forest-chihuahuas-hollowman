@@ -2,7 +2,7 @@ import { type Footprint, Footprints } from './footprints';
 import { createRng, type Rng } from '@fch/shared';
 import { type BufferGeometry, Color, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Builder, plank, tube, mound } from './builder';
+import { Builder, plank, sheetOf, tube, mound } from './builder';
 import {
   CAMP,
   CAMPSITE,
@@ -17,7 +17,7 @@ import type { Tree } from './grove';
 import { FIXED, fillViews, type Lure } from './lures';
 import { slab } from './rocks';
 import { CLOTH_UV, PANE_UV, PEG_UV } from './material';
-import { chair, tent } from './set';
+import { CANVAS, chair, tent } from './set';
 import { binding, branch, scrap } from './sticks';
 
 /**
@@ -99,12 +99,6 @@ function cloth(
       b.quad(o, o + cols + 1, o + cols + 2, o + 1);
     }
   b.smoothNormals(from);
-}
-
-/** Marks a whole piece as cloth. */
-function asCloth(g: BufferGeometry): void {
-  const uv = g.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, CLOTH_UV, CLOTH_UV);
 }
 
 /** A flat face with its own normal. */
@@ -757,12 +751,11 @@ function pack(): Trace {
 
 /** One more chair, on its own, much too close to a tree. It faces the trunk. */
 function loneChair(): Trace {
-  const { wood, cloth: seat } = chair('#cfc3a2');
+  const { wood, cloth: seat } = chair(CANVAS);
   const b = new Builder();
   rod(b, [V(0, -0.2, 1.05), V(0.03, 1.1, 1.02), V(-0.05, 2.3, 1.08)], 0.12, c('#54433a'), 9);
   rod(b, [V(0.02, 1.7, 1.04), V(0.5, 2.0, 1), V(0.8, 2.05, 1.05)], 0.04, c('#54433a'), 6);
   const lamp = lantern(b, V(0.66, 2.02, 1.02));
-  asCloth(seat!);
   const shape = mergeGeometries([wood, seat!, b.geometry()])!;
   return { shape, clear: 1.9, solid: 0.7, lies: 0.4, lamp, flame: flame(lamp) };
 }
@@ -919,25 +912,36 @@ export function leftBoots(): { shape: BufferGeometry; flame: BufferGeometry } {
   return { shape: mergeGeometries([...pair, b.geometry()])!, flame: f.geometry() };
 }
 
+/** A boot nobody stands in: its shaft leans back and to one side, more towards the top. */
+const slump = (p: Vector3, y = p.y): Vector3 => {
+  const k = Math.max(0, y - 0.11) / 0.22;
+  p.x += 0.014 * k * k;
+  p.z -= 0.022 * k * k;
+  return p;
+};
+
 /** One boot on its sole, toe to +z, empty: outlines of a foot stacked from the sole to the cuff. */
 function upright(): BufferGeometry {
   const b = new Builder();
   const [hide, worn, sole] = [c('#6f4126'), c('#8f5a36'), c('#241d1a')];
+  const crease = hide.clone().multiplyScalar(0.72);
   const rings = [
     // height, middle, half length, half width
-    [0, 0.09, 0.15, 0.05, sole],
-    [0.026, 0.09, 0.154, 0.056, sole],
-    [0.027, 0.088, 0.146, 0.05, sole],
-    [0.034, 0.088, 0.146, 0.051, hide],
-    [0.066, 0.085, 0.144, 0.054, worn],
-    [0.09, 0.072, 0.128, 0.052, worn],
-    [0.115, 0.046, 0.1, 0.048, hide],
-    [0.15, 0.018, 0.074, 0.046, hide],
-    [0.2, 0, 0.062, 0.048, hide],
-    [0.29, -0.006, 0.066, 0.055, hide],
-    [0.31, -0.006, 0.071, 0.06, worn],
-    [0.335, -0.006, 0.07, 0.059, worn],
-    [0.334, -0.006, 0.058, 0.047, BLACK],
+    [0, 0.09, 0.15, 0.052, sole],
+    [0.026, 0.09, 0.154, 0.058, sole],
+    [0.027, 0.088, 0.146, 0.051, sole],
+    [0.034, 0.088, 0.146, 0.052, hide],
+    [0.062, 0.086, 0.145, 0.057, worn],
+    [0.09, 0.07, 0.126, 0.053, worn],
+    [0.112, 0.044, 0.097, 0.046, crease],
+    [0.135, 0.028, 0.084, 0.05, hide],
+    [0.155, 0.014, 0.068, 0.044, crease],
+    [0.185, 0.004, 0.066, 0.05, hide],
+    [0.235, -0.002, 0.062, 0.049, worn],
+    [0.29, -0.004, 0.068, 0.058, hide],
+    [0.31, -0.004, 0.075, 0.065, worn],
+    [0.335, -0.004, 0.074, 0.064, worn],
+    [0.334, -0.004, 0.062, 0.052, BLACK],
     [0.2, -0.004, 0.04, 0.034, BLACK],
     [0.2, -0.004, 0.001, 0.001, BLACK],
   ] as const;
@@ -945,9 +949,18 @@ function upright(): BufferGeometry {
   for (const [y, z, long, wide, k] of rings)
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * 6.2832;
-      // Broad at the toe, drawn in at the heel.
+      // Broad at the toe, drawn in at the heel. The leather gives unevenly, and the cuff dips
+      // in front.
       const w = wide * (1 + 0.16 * Math.sin(a) * (y < 0.12 ? 1 : 0));
-      b.vertex(V(Math.cos(a) * w, y, z + Math.sin(a) * long), V(0, 1, 0), k, PLAIN, PLAIN);
+      const give = y > 0.1 && y < 0.3 ? 1 + 0.05 * Math.sin(a * 2 + y * 60) : 1;
+      const h = y > 0.3 ? y - 0.018 * Math.max(0, Math.sin(a)) ** 3 : y;
+      b.vertex(
+        slump(V(Math.cos(a) * w * give, h, z + Math.sin(a) * long * give)),
+        V(0, 1, 0),
+        k,
+        PLAIN,
+        PLAIN,
+      );
     }
   for (let k = 0; k < rings.length - 1; k++)
     for (let i = 0; i < sides; i++) {
@@ -957,10 +970,17 @@ function upright(): BufferGeometry {
   b.smoothNormals();
   const from = b.count;
   for (let i = 0; i < 5; i++) {
-    const [y, z] = [0.108 + i * 0.036, [0.15, 0.108, 0.082, 0.067, 0.063][i]!];
-    rod(b, [V(-0.03, y, z - 0.008), V(0.03, y + 0.014, z)], 0.0045, PALE, 4, 1);
+    const [y, z] = [0.108 + i * 0.036, [0.148, 0.11, 0.082, 0.07, 0.066][i]!];
+    rod(b, [slump(V(-0.03, y, z - 0.008)), slump(V(0.03, y + 0.014, z))], 0.0045, PALE, 4, 1);
   }
-  rod(b, [V(0.02, 0.27, 0.06), V(0.05, 0.2, 0.085), V(0.055, 0.12, 0.09)], 0.004, PALE, 4, 1);
+  rod(
+    b,
+    [slump(V(0.02, 0.27, 0.066)), V(0.05, 0.2, 0.085), V(0.057, 0.12, 0.09)],
+    0.004,
+    PALE,
+    4,
+    1,
+  );
   for (let i = from; i < b.count; i++) b.uv[i * 2] = b.uv[i * 2 + 1] = PLAIN;
   return b.geometry();
 }
@@ -970,18 +990,18 @@ function cairn(plain = false): Trace {
   const b = new Builder(plain);
   const rng = createRng('look-trial/cairn');
   const pile: BufferGeometry[] = [];
-  let y = 0;
+  // Bedded in the earth, not laid on the grass.
+  let y = -0.04;
   for (let i = 0; i < 6; i++) {
     // Each a stone of its own, flat, lying a little off the one below.
     const r = 0.36 * 0.8 ** i * rng.float(0.92, 1.1);
     const flat = rng.float(0.2, 0.27);
-    const g = slab(`cairn${i}`, plain ? 2 : 1);
+    const g = slab(`cairn${i}`, plain);
     g.rotateY(rng.float(0, 6));
     g.scale(r, r * flat * 2, r * rng.float(0.8, 0.95));
-    g.rotateZ(rng.float(-0.05, 0.05));
-    g.translate(rng.float(-0.04, 0.04), y + r * flat, rng.float(-0.03, 0.03));
-    const grain = g.getAttribute('uv');
-    for (let k = 0; k < grain.count; k++) grain.setXY(k, PLAIN, PLAIN);
+    // It leans the way the one below lets it.
+    g.rotateZ(rng.float(-0.09, 0.09));
+    g.translate(rng.float(-0.055, 0.055), y + r * flat, rng.float(-0.045, 0.045));
     pile.push(g);
     y += r * flat * 1.9;
   }
@@ -1657,49 +1677,57 @@ export function campLeavings(): BufferGeometry {
 }
 
 /**
- * One walking boot, left standing where its owner stepped out of it: an open top, a heel, a tongue
- * and laces hanging loose, all to be known from the side.
+ * One walking boot, left standing where its owner stepped out of it: an open top, its tongue
+ * pulled forward and the laces hanging loose. Its sole is pressed into the earth.
  */
 export function boot(): BufferGeometry {
   const shoe = upright();
-  // Up on its heel, with daylight under the arch.
-  shoe.translate(0, 0.028, 0);
   const b = new Builder();
-  const sole = c('#241d1a');
-  plank(b, V(0, 0.018, -0.07), V(0, 0.018, 0.035), 0.094, 0.036, sole);
-  plank(b, V(0, 0.02, 0.1), V(0, 0.022, 0.225), 0.104, 0.024, sole);
   const [hide, inner] = [c('#a86c42'), c('#5a3420')];
-  // The tongue, pulled forward out of the top.
-  const tongue = [V(0, 0.27, 0.06), V(0, 0.36, 0.085), V(0, 0.415, 0.125)];
-  plank(b, tongue[0]!, tongue[1]!, 0.075, 0.012, inner);
-  plank(b, tongue[1]!, tongue[2]!, 0.068, 0.012, hide);
-  // A pale welt all round, between the leather and the sole.
-  rod(
+  // The tongue comes up out of the throat inside the cuff and flops over it, round at its end.
+  sheetOf(
     b,
-    Array.from({ length: 15 }, (_, i) => {
-      const a = (i / 14) * 6.2832;
-      return V(Math.cos(a) * 0.056, 0.058, 0.088 + Math.sin(a) * 0.15);
-    }),
-    0.006,
-    c('#b98a55'),
     4,
-    1,
+    9,
+    (u, v) => {
+      const x = 2 * u - 1;
+      const wide = 0.036 * (1 - 0.65 * Math.max(0, (v - 0.6) / 0.4) ** 3);
+      const over = Math.max(0, v - 0.6) / 0.4;
+      return slump(
+        V(x * wide, 0.2 + 0.18 * v, 0.03 + 0.028 * v + 0.05 * over * over - 0.008 * x * x),
+        0.3,
+      );
+    },
+    (_, v) => inner.clone().lerp(hide, Math.min(1, v * 1.3)),
+    () => [PLAIN, PLAIN],
   );
   for (const s of [-1, 1])
     rod(
       b,
       [
-        V(s * 0.03, 0.29, 0.07),
-        V(s * 0.075, 0.2, 0.1),
-        V(s * 0.085, 0.07, 0.14),
-        V(s * 0.1, 0.008, 0.2),
-        V(s * 0.16, 0.006, 0.27),
+        slump(V(s * 0.03, 0.262, 0.066)),
+        V(s * 0.064, 0.19, 0.095),
+        V(s * 0.068, 0.09, 0.13),
+        V(s * 0.088, 0.014, 0.19),
+        V(s * 0.13, 0.014, 0.25),
       ],
-      0.006,
+      0.005,
       PALE,
       4,
       1,
     );
+  // A pale welt all round, between the leather and the sole.
+  rod(
+    b,
+    Array.from({ length: 15 }, (_, i) => {
+      const a = (i / 14) * 6.2832;
+      return V(Math.cos(a) * 0.055 * (1 + 0.16 * Math.sin(a)), 0.029, 0.088 + Math.sin(a) * 0.149);
+    }),
+    0.005,
+    c('#b98a55'),
+    4,
+    1,
+  );
   b.uv.fill(PLAIN);
-  return mergeGeometries([shoe, b.geometry()])!;
+  return mergeGeometries([shoe, b.geometry()])!.translate(0, -0.012, 0);
 }

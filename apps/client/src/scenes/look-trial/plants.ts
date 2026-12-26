@@ -1200,7 +1200,7 @@ export function clover(seed: string, detail: Detail = 0): BufferGeometry {
   return b.geometry();
 }
 
-/** Dead twigs dropped from above, lying across each other. */
+/** Dead twigs dropped from above, lying across each other: crooked, forked, thin at the tip. */
 export function twigs(seed: string, detail: Detail = 0): BufferGeometry {
   const rng = createRng(seed);
   const b = new Builder();
@@ -1209,20 +1209,51 @@ export function twigs(seed: string, detail: Detail = 0): BufferGeometry {
     const long = rng.float(0.12, 0.34);
     const mid = V(rng.float(-0.2, 0.2), rng.float(0.015, 0.04), rng.float(-0.2, 0.2));
     const dir = V(Math.cos(a), rng.float(-0.04, 0.1), Math.sin(a));
-    const bend = V(-dir.z, 0, dir.x).multiplyScalar(rng.float(-0.05, 0.05));
+    const side = V(-dir.z, 0, dir.x);
     const color = c('#6e5a48').lerp(c('#a39077'), rng.next());
     const radius = rng.float(0.005, 0.011);
-    tube(
-      b,
-      [-1, 0.1, 1].map((t) => ({
-        at: mid
+    // It changes direction at each old bud, one way and then the other.
+    const kinks = [-1, -0.55, -0.12, 0.38, 0.72, 1].map((t, k) => ({
+      t,
+      off: (k % 2 ? 1 : -1) * rng.float(0.015, 0.085) * long,
+      up: rng.float(-0.012, 0.022),
+    }));
+    const bow = rng.float(-0.4, 0.4) * long;
+    const spot = (k: number) => {
+      const { t, off, up } = kinks[k]!;
+      return mid
+        .clone()
+        .addScaledVector(dir, long * t)
+        .addScaledVector(side, off + bow * (1 - t * t))
+        .add(V(0, up, 0));
+    };
+    const limb = (points: readonly Vector3[], thick: number) =>
+      tube(
+        b,
+        points.map((at, k) => ({
+          at,
+          radius: thick * (1 - (0.78 * k) / (points.length - 1)),
+          color,
+        })),
+        detail ? 3 : 4,
+      );
+    limb(
+      (detail === 0 ? [0, 1, 2, 3, 4, 5] : detail === 1 ? [0, 2, 3, 5] : [0, 2, 5]).map(spot),
+      radius * 1.3,
+    );
+    // A side shoot from one of the bends, broken off short on some.
+    const [from, turn, far] = [rng.int(1, 3), rng.next() < 0.5 ? -1 : 1, rng.float(0.25, 0.6)];
+    if (detail === 2) continue;
+    const root = spot(from);
+    const grow = dir.clone().addScaledVector(side, turn * 0.65);
+    limb(
+      (detail ? [0, 1] : [0, 0.5, 1]).map((t) =>
+        root
           .clone()
-          .addScaledVector(dir, long * t)
-          .addScaledVector(bend, 1 - t * t),
-        radius: radius * (1 - 0.3 * t),
-        color,
-      })),
-      detail ? 3 : 4,
+          .addScaledVector(grow, long * far * t)
+          .addScaledVector(side, -turn * 0.25 * long * far * t * t),
+      ),
+      radius * 0.75,
     );
   }
   return b.geometry();
