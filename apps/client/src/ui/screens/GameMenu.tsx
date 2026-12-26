@@ -1,5 +1,5 @@
 import { MAX_PLAYERS } from '@fch/protocol';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../app-context';
 import styles from './GameMenu.module.css';
 import { joinLink } from './lobby-labels';
@@ -39,6 +39,13 @@ export function GameMenu({
     return () => window.removeEventListener('keydown', onKey);
   }, [view, onClose]);
   const shareable = multiplayer && !!code;
+  // Only where there is a keyboard and a mouse does a panel put focus on its first choice: a
+  // phone would show the focus look on a button nobody touched (#296 round 7: Done paler).
+  const [keyboardFirst] = useState(
+    () =>
+      typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches,
+  );
+  const more = useMoreBelow();
   return (
     <div
       className={`ui-interactive ${styles.scrim}`}
@@ -62,18 +69,40 @@ export function GameMenu({
         </header>
         {view === 'SETTINGS' ? (
           <>
-            <div className={styles.settings} data-testid="menu-settings-view">
-              <SettingsPanel inGame />
-            </div>
+            <h2 className={styles.heading} data-testid="menu-settings-heading">
+              Settings
+            </h2>
             <button
               type="button"
-              className={`btn ${styles.primary}`}
-              autoFocus
+              className={`btn ${styles.primary} ${styles.done}`}
+              autoFocus={keyboardFirst}
               data-testid="menu-settings-done"
               onClick={() => setView('MAIN')}
             >
               Done
             </button>
+            <div className={styles.settingsWrap} data-more={more.below ? 'true' : 'false'}>
+              <div
+                className={styles.settings}
+                data-testid="menu-settings-view"
+                ref={more.ref}
+                onScroll={more.update}
+              >
+                <SettingsPanel inGame />
+              </div>
+              {/* There is more below: a mark at the foot of the fade (#296 round 7). */}
+              <svg
+                className={styles.moreMark}
+                data-testid="menu-settings-more"
+                viewBox="0 0 20 12"
+                width="20"
+                height="12"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M3 3l7 6 7-6" />
+              </svg>
+            </div>
           </>
         ) : (
           <>
@@ -81,7 +110,10 @@ export function GameMenu({
               <div className={styles.code} data-testid="menu-code">
                 <span className={styles.codeLabel}>Game code</span>
                 <span className={styles.codeValue}>{code}</span>
-                <span className={styles.codeLabel} data-testid="menu-player-count">
+                <span
+                  className={`${styles.codeLabel} ${styles.count}`}
+                  data-testid="menu-player-count"
+                >
                   {players} / {MAX_PLAYERS} players
                 </span>
                 <ShareButton code={code} />
@@ -95,7 +127,7 @@ export function GameMenu({
                 <button
                   type="button"
                   className={`btn ${styles.primary}`}
-                  autoFocus
+                  autoFocus={keyboardFirst}
                   data-testid="leave-stay"
                   onClick={() => setView('MAIN')}
                 >
@@ -115,7 +147,7 @@ export function GameMenu({
                 <button
                   type="button"
                   className={`btn ${styles.primary}`}
-                  autoFocus
+                  autoFocus={keyboardFirst}
                   data-testid="menu-back"
                   onClick={onClose}
                 >
@@ -144,6 +176,38 @@ export function GameMenu({
       </div>
     </div>
   );
+}
+
+/**
+ * Whether a scrolling box has more below what is shown: `below` for its fade and mark, kept up to
+ * date as it scrolls and as it or its content changes size.
+ */
+function useMoreBelow(): {
+  ref: (el: HTMLDivElement | null) => void;
+  update: () => void;
+  below: boolean;
+} {
+  const [below, setBelow] = useState(false);
+  const el = useRef<HTMLDivElement | null>(null);
+  const update = useCallback(() => {
+    const box = el.current;
+    setBelow(!!box && box.scrollHeight - box.scrollTop - box.clientHeight > 2);
+  }, []);
+  const observer = useRef<ResizeObserver | null>(null);
+  const ref = useCallback(
+    (node: HTMLDivElement | null) => {
+      observer.current?.disconnect();
+      el.current = node;
+      if (node && typeof ResizeObserver === 'function') {
+        observer.current = new ResizeObserver(update);
+        observer.current.observe(node);
+        if (node.firstElementChild) observer.current.observe(node.firstElementChild);
+      }
+      update();
+    },
+    [update],
+  );
+  return { ref, update, below };
 }
 
 /** How the code is shared here: the system share sheet, or the join link copied. */

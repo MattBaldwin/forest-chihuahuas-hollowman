@@ -29,6 +29,8 @@ export interface TargetMarker {
 const SEGMENTS = 40;
 /** The ring's band: this far out from the body's edge to its middle, and half its width, m. */
 const OUT = 0.1;
+/** The ring's middle line lies this far outside the target's radius, m (for the tag's tail). */
+export const RING_OUT = OUT;
 const HALF_WIDTH = 0.07;
 /** Lift off the ground against z-fighting, m. */
 const LIFT = 0.03;

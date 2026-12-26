@@ -47,7 +47,12 @@ export function SettingsPanel({
   }, [focusQuality, onFocused]);
 
   return (
-    <div className={styles.panel} data-testid="settings-panel">
+    <div
+      className={styles.panel}
+      data-testid="settings-panel"
+      // In the game's menu the menu is the frame: no second box inside it (#296 round 7).
+      data-in-game={inGame ? 'true' : undefined}
+    >
       <SettingsSection title="Graphics">
         <SegmentedRow
           label="Quality"

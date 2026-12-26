@@ -100,7 +100,7 @@ import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, type TagKind } from '../camera/tag-place';
 import { setTagSpot, tagSize } from '../state/tag-store';
-import { createTargetMarker, type TargetMarker } from './gathering/target-marker';
+import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/target-marker';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
@@ -181,18 +181,33 @@ export function createGameScene({
   const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   // The target's ring on screen (its centre on the ground), for the tag's tail (#296 round 6).
   const ringScratch = new Vector3();
-  const ringAt = { x: 0, y: 0 };
+  const ringAt = { x: 0, y: 0, rx: 0 };
+  const ringSide = new Vector3();
   const playerRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   // The body as drawn: shoulders about 0.25 m either side (#296 round 4: 0.35 kept the tag out of
   // the clear spot right above a pile beside the player).
   const playerBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
   const coarse =
     typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : { matches: false };
-  const projectRing = (b: { x: number; y: number; z: number }, width: number, height: number) => {
+  const projectRing = (
+    b: { x: number; y: number; z: number; radius: number },
+    width: number,
+    height: number,
+  ) => {
     ringScratch.set(b.x, b.y, b.z).project(camera.camera);
     if (ringScratch.z > 1) return null; // behind the camera
     ringAt.x = ((ringScratch.x + 1) / 2) * width;
     ringAt.y = ((1 - ringScratch.y) / 2) * height;
+    // Half its drawn width: its line, the camera's right of the centre (#296 round 7).
+    const r = b.radius + RING_OUT;
+    ringSide.setFromMatrixColumn(camera.camera.matrixWorld, 0);
+    ringSide.y = 0;
+    ringSide
+      .normalize()
+      .multiplyScalar(r)
+      .add(ringScratch.set(b.x, b.y, b.z));
+    ringSide.project(camera.camera);
+    ringAt.rx = Math.abs(((ringSide.x + 1) / 2) * width - ringAt.x);
     return ringAt;
   };
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {

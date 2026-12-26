@@ -7,7 +7,9 @@ import { TouchController, type TouchButtonSpec } from '../../input/touch/touch-c
 import {
   buttonVisible,
   clampStick,
+  GatherBeside,
   interactQuiet,
+  MOVED_ON_GATHER_BESIDE,
   inStickZone,
   orientationOf,
   movedOnSwap,
@@ -19,6 +21,7 @@ import {
   nameBesideUseWidth,
   TOUCH_LAYOUTS,
   useIcon,
+  wantsGatherBeside,
   type OrientationLayout,
   type PlacedButton,
   type TouchButtonId,
@@ -188,10 +191,16 @@ export function TouchOverlay() {
   const [swapped, setSwapped] = useState(swap.current.swapped);
   const armedRef = useRef(ctx.armed);
   armedRef.current = ctx.armed;
+  // Armed with no threat near, Use stands next to Attack (#296 round 7): see `GatherBeside`.
+  const besideRef = useRef<GatherBeside | null>(null);
+  besideRef.current ??= new GatherBeside(wantsGatherBeside(ctx));
+  const [beside, setBeside] = useState(besideRef.current.on);
+  const wantBesideRef = useRef(wantsGatherBeside(ctx));
+  wantBesideRef.current = wantsGatherBeside(ctx);
   const stickScale = settings.stickScale;
   const placed = useMemo(
-    () => placeButtons(layout, vp, mirror, { swapped, stickScale }),
-    [layout, vp, mirror, swapped, stickScale],
+    () => placeButtons(layout, vp, mirror, { swapped, stickScale, gatherBeside: beside }),
+    [layout, vp, mirror, swapped, stickScale, beside],
   );
   const moved = useMemo(() => movedOnSwap(layout, vp, mirror), [layout, vp, mirror]);
   const movedRef = useRef(moved);
@@ -263,8 +272,14 @@ export function TouchOverlay() {
     const s = swap.current!;
     const held = movedRef.current.some((id) => controller.pressed.has(id));
     if (s.update(armedRef.current, held, now())) setSwapped(s.swapped);
+    // Use beside Attack: never moved under a finger, nor while a channel runs from it.
+    const b = besideRef.current!;
+    const heldBeside =
+      MOVED_ON_GATHER_BESIDE.some((id) => controller.pressed.has(id)) ||
+      interactionStore.getState().channel !== null;
+    if (b.update(wantBesideRef.current, heldBeside, now())) setBeside(b.on);
   }
-  useEffect(() => syncSwap(), [ctx.armed]);
+  useEffect(() => syncSwap(), [ctx.armed, ctx.threat, channeling]);
 
   function drawStick() {
     const base = baseRef.current;
@@ -315,6 +330,7 @@ export function TouchOverlay() {
       const id = el?.dataset.touchButton ?? '';
       // Just after Use and Attack swapped, a press on either is ignored (no swing for a GATHER).
       if (el && !swap.current!.accepts(id, now(), movedRef.current)) return;
+      if (el && !besideRef.current!.accepts(id, now())) return;
       const takes = el && (el.dataset.visible === 'true' || el.dataset.pressHidden === 'true');
       const spec = (takes && specs.current.get(id)) || null;
       const p = local(e);
@@ -397,7 +413,9 @@ export function TouchOverlay() {
             data-touch-button={def.id satisfies TouchButtonId}
             data-testid={`touch-${def.id}`}
             data-visible={visible ? 'true' : 'false'}
-            data-press-hidden={def.pressWhenHidden ? 'true' : 'false'}
+            // Block's hidden press gives way while Use stands in its spot (#296 round 7).
+            data-press-hidden={def.pressWhenHidden && !beside ? 'true' : 'false'}
+            data-beside={beside && use ? 'true' : undefined}
             data-primary={corner ? 'true' : 'false'}
             data-secondary={secondary ? 'true' : 'false'}
             data-ready={ready ? 'true' : 'false'}
