@@ -67,6 +67,12 @@ function brain(d: EnemyDef): Brain {
     shriekReadyAt: 0,
     swarmSlot: null,
     swarmUntil: 0,
+    perch: null,
+    flyTo: null,
+    flySpeed: 0,
+    diveReadyAt: 0,
+    diveUntil: 0,
+    struck: false,
   };
 }
 

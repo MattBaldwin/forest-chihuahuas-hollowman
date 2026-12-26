@@ -245,6 +245,37 @@ const EnemyType = defineContentType(
         multiplier: z.number().min(1).max(10).default(2),
       })
       .optional(),
+    /**
+     * A flier (#47: Needle Crows). It has no feet: it sits on a perch in the canopy (a tree
+     * species' perch with `perchTag`; with none in reach, it hovers `hoverHeight` above its home),
+     * dives onto someone beneath it, strikes once and climbs back to a perch. It flies straight,
+     * over everything: no path finding. Omitted: it walks.
+     */
+    flight: z
+      .object({
+        /** The tree-species perch tag it sits on. */
+        perchTag: z
+          .string()
+          .regex(/^[a-z][a-z0-9-]*$/)
+          .default('crow'),
+        /** How far from home it looks for a perch, metres. */
+        perchRadius: z.number().positive().max(100).default(30),
+        /** Where it waits with no perch in reach: this high above its home, metres. */
+        hoverHeight: z.number().positive().max(40).default(8),
+        /** Flying to a perch, metres a second. */
+        flySpeed: z.number().positive().max(40).default(6),
+        /** Diving, metres a second. */
+        diveSpeed: z.number().positive().max(60).default(14),
+        /** Climbing back after a dive, metres a second. */
+        climbSpeed: z.number().positive().max(40).default(5),
+        /** It dives at someone it is alert to within this far across the ground, metres. */
+        diveRadius: z.number().positive().max(40).default(6),
+        /** Rest on the perch between dives, seconds. */
+        diveCooldownSeconds: z.number().min(0).max(120).default(6),
+        /** A dive that has not struck by then gives up and climbs, seconds. */
+        diveTimeoutSeconds: z.number().positive().max(20).default(3),
+      })
+      .optional(),
     ai: EnemyAi.prefault({}),
     perception: Perception.prefault({}),
     light: LightResponse.default({ kind: 'NONE' }),

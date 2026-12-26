@@ -6,6 +6,7 @@ import EnemyType from '../src/types/enemy';
 import ItemType from '../src/types/item';
 import GoreProfileType from '../src/types/gore-profile';
 import MovesetType from '../src/types/moveset';
+import TreeSpeciesType from '../src/types/tree-species';
 
 const enemy = (over: Record<string, unknown> = {}) => ({
   id: 'enemy.test-shambler',
@@ -82,12 +83,13 @@ describe('enemies (#44)', () => {
     expect(issuesFor([enemy({ loot: 'Not An Id' })]).join()).toMatch(/loot-table/);
   });
 
-  it('loads with the game content: the plain test enemy, the Hollowed (#46), Bark Skins (#48), Rattlers (#49), Snot Meat (#50), the wild chihuahua body (#64)', () => {
+  it('loads with the game content: the plain test enemy, the Hollowed (#46), Needle Crows (#47), Bark Skins (#48), Rattlers (#49), Snot Meat (#50), the wild chihuahua body (#64)', () => {
     const content = loadGameContent();
     const enemies = content.all(EnemyType);
     expect(enemies.map((e) => e.id).sort()).toEqual([
       'enemy.bark-skin',
       'enemy.hollowed',
+      'enemy.needle-crow',
       'enemy.practice-hollowed',
       'enemy.rattler',
       'enemy.snot-meat',
@@ -154,6 +156,19 @@ describe('enemies (#44)', () => {
   it('refuses a thief that prefers something that is not an item', () => {
     const issues = issuesFor([enemy({ ai: { thief: { prefers: ['item.no-such-thing'] } } })]);
     expect(issues.join('\n')).toMatch(/prefers/);
+  });
+
+  it('makes Needle Crows fliers that perch on crow perches, shy of fire (#47)', () => {
+    const content = loadGameContent();
+    const crow = content.require(EnemyType, 'enemy.needle-crow');
+    expect(crow.flight?.perchTag).toBe('crow');
+    expect(crow.flight!.diveSpeed).toBeGreaterThan(crow.flight!.climbSpeed);
+    expect(crow.light.kind).toBe('AVOID');
+    // Some tree species carry the perches it looks for.
+    const species = content.all(TreeSpeciesType);
+    expect(species.some((t) => t.perches.some((p) => p.tags.includes('crow')))).toBe(true);
+    // Nothing else flies.
+    for (const e of content.all(EnemyType)) if (e.id !== crow.id) expect(e.flight).toBeUndefined();
   });
 
   it('makes Bark Skins pass for trees, stalk unseen, wait in reach, and burn (#48)', () => {
