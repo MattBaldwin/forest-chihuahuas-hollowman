@@ -8,6 +8,7 @@ import {
   placeTag,
   TAG_GAPS,
   TAIL_MAX,
+  ringGap,
   tagObstacles,
   tagPath,
   type TagLayout,
@@ -321,7 +322,8 @@ describe('above its ring, pointing into it (#296 round 10 review)', () => {
   const ringBox = { left: 362, top: 325, right: 458, bottom: 365 };
   const cases: [string, TagLayout][] = [
     ['open ground', { ...side, crosshairY: 60, ring }],
-    // The spot right above taken (a button there): it slides, still above the ring.
+    // The spot right above taken (a button there): round 12, beside the ring and level with it,
+    // where its short tail reaches the ring's line (above, the tail stopped 39 px short).
     [
       'a button above',
       {
@@ -340,12 +342,13 @@ describe('above its ring, pointing into it (#296 round 10 review)', () => {
   for (const [name, l] of cases)
     it(`${name}: above the ring, off it, its tail from the bottom aimed at the ring's middle`, () => {
       const s = placeTag(target, l, SIZE);
-      if (name === 'no room above') {
+      if (name === 'no room above' || name === 'a button above') {
         expect(s).not.toBeNull();
         expect(s!.kind === 'BESIDE_RIGHT' || s!.kind === 'BESIDE_LEFT').toBe(true);
         expect(overlaps(box(s!), ringBox)).toBe(false);
         expect(s!.top).toBeLessThan(ring.y);
         expect(s!.top + s!.height).toBeGreaterThan(ring.y);
+        expect(ringGap(box(s!), ring)).toBeLessThanOrEqual(TAIL_MAX);
         return;
       }
       expect(s).not.toBeNull();
@@ -403,5 +406,39 @@ describe('above its ring, pointing into it (#296 round 10 review)', () => {
     expect(s.top).toBeLessThan(502.2);
     expect(s.top + s.height).toBeGreaterThan(502.2);
     expect([s.aimX, s.aimY]).toEqual([168.8, 502.2]);
+  });
+});
+
+describe('the tail meets the ring sideways (#296 round 12 review)', () => {
+  it('with the item under the player, the tag stands where its tail reaches the ring', () => {
+    // From a real frame (iPhone 13 sideways, the long-named battery dropped at the feet): the tag
+    // stood beside the player 35 px over the ring, its tail stopping short.
+    const ring = { x: 368, y: 339.1, rx: 33.3, ry: 17.6 };
+    const l: TagLayout = {
+      width: 844,
+      height: 390,
+      crosshairY: 195,
+      portrait: false,
+      touch: true,
+      keepClear: [
+        { left: 97, top: 205, right: 219, bottom: 327 },
+        { left: 689, top: 261, right: 773, bottom: 345 },
+        { left: 731, top: 197.1, right: 783, bottom: 249.1 },
+        { left: 59, top: 169, right: 113, bottom: 223 },
+        { left: 606, top: 203, right: 658, bottom: 255 },
+      ],
+      player: { left: 335.7, top: 180.3, right: 395.4, bottom: 352 },
+      safe: { top: 0, right: 47, bottom: 21, left: 47 },
+      ring,
+    };
+    const target = { left: 339.4, top: 304.1, right: 392.6, bottom: 350.5 };
+    const s = placeTag(target, l, { width: 108, height: 44 })!;
+    expect(s).not.toBeNull();
+    expect(ringGap(box(s), ring)).toBeLessThanOrEqual(TAIL_MAX);
+    expect([s.aimX, s.aimY]).toEqual([ring.x, ring.y]);
+    // Clear of the player and every control, inside the screen.
+    expect(overlaps(box(s), l.player!)).toBe(false);
+    for (const k of l.keepClear!) expect(overlaps(box(s), k)).toBe(false);
+    expect(s.top + s.height).toBeLessThanOrEqual(390 - 21);
   });
 });
