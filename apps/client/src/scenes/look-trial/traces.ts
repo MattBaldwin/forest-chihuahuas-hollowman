@@ -1,7 +1,7 @@
 import { createRng, type Rng } from '@fch/shared';
 import { type BufferGeometry, Color, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Builder, plank, tube, type TubeStop } from './builder';
+import { Builder, plank, tube, type TubeStop, mound } from './builder';
 import {
   CAMP,
   CAMPSITE,
@@ -15,7 +15,7 @@ import {
 import type { Tree } from './grove';
 import { FIXED, fillViews, type Lure } from './lures';
 import { slab } from './rocks';
-import { CLOTH_UV, PANE_UV } from './material';
+import { CLOTH_UV, PANE_UV, PEG_UV } from './material';
 import { chair, tent } from './set';
 
 /**
@@ -37,10 +37,14 @@ export interface Trace {
   shape: BufferGeometry;
   /** Room it needs, kept clear of undergrowth (m). */
   clear: number;
+  /** The same with less in it: from 14 m, and for its shadow. */
+  far?: BufferGeometry;
   /** The bulk of it, without ropes: what the camera must not end up in. */
   body?: BufferGeometry;
   /** How close the player can get (m). */
   solid: number;
+  /** How far it lies along the ground (m), if it is set to the slope and not upright. */
+  lies?: number;
   /** Where its lantern hangs, if it has one. */
   lamp?: readonly [number, number, number];
   /** A window: lit at night. */
@@ -72,6 +76,8 @@ function cloth(
   shade: (u: number, v: number) => Color,
   hole: (u: number, v: number) => boolean = () => false,
   edge?: (u: number, v: number) => readonly [number, number],
+  /** Where its folds come from, if it is pegged out (`PEG_UV`). */
+  lay: (u: number, v: number) => readonly [number, number] = () => [CLOTH_UV, CLOTH_UV],
 ): void {
   const from = b.count;
   const out = (i: number, j: number) => hole((i + 0.5) / cols, (j + 0.5) / rows);
@@ -82,7 +88,7 @@ function cloth(
   for (let j = 0; j <= rows; j++)
     for (let i = 0; i <= cols; i++) {
       const [u, v] = edge && rim(i, j) ? edge(i / cols, j / rows) : [i / cols, j / rows];
-      b.vertex(at(u, v), V(0, 0, 1), shade(u, v), CLOTH_UV, CLOTH_UV);
+      b.vertex(at(u, v), V(0, 0, 1), shade(u, v), ...lay(u, v));
     }
   for (let j = 0; j < rows; j++)
     for (let i = 0; i < cols; i++) {
@@ -158,13 +164,20 @@ function flame([x, y, z]: readonly [number, number, number]): BufferGeometry {
 /** A leaning post with a lantern on its arm. Nobody has lived here for weeks; it is lit at night. */
 function lanternPost(): Trace {
   const b = new Builder();
-  rod(b, [V(0, -0.3, 0), V(0.05, 1.2, 0), V(0.14, 2.5, 0.02)], 0.065, WOOD, 8);
+  const post = (to: Builder) =>
+    rod(to, [V(0, -0.3, 0), V(0.05, 1.2, 0), V(0.14, 2.5, 0.02)], 0.065, WOOD, 8);
+  const pole = new Builder();
+  post(b);
+  post(pole);
   rod(b, [V(0.12, 2.24, 0), V(0.42, 2.42, 0.02), V(0.74, 2.4, 0.03)], 0.034, WOOD, 6);
   rod(b, [V(0.08, 1.8, 0), V(0.42, 2.38, 0.02)], 0.022, PALE, 5);
   for (const y of [2.2, 2.25, 2.3])
     rod(b, [V(0.05, y, 0.075), V(0.2, y + 0.02, 0.07)], 0.012, ROPE, 4, 1);
+  mound(b, V(0, 0, 0), 0.2, c('#80623f'));
   const lamp = lantern(b, V(0.68, 2.38, 0.03));
-  return { shape: b.geometry(), clear: 1.5, solid: 0.2, lamp, flame: flame(lamp) };
+  // How near it is counts from the pole, not from the end of its arm.
+  const body = pole.geometry();
+  return { shape: b.geometry(), body, clear: 1.5, solid: 0.2, lamp, flame: flame(lamp) };
 }
 
 /** Washing still on the line. From far off they are people; one has a hole worn through its chest. */
@@ -353,15 +366,17 @@ function cabin(): Trace {
   return { shape: b.geometry(), clear: 2.9, solid: 1.4 };
 }
 
-/** A tarp shelter with one corner down, and a bedroll pulled halfway out of it. */
 /**
  * A tarp thrown over a rope between two posts: it hangs from the rope in folds, is pegged down at
  * the back and held out at the front, and a bedroll lies under it as if made up for the night.
  */
 function shelter(): Trace {
+  return { shape: tarp(), far: tarp(true), clear: 2.3, solid: 1, lies: 1.2 };
+}
+function tarp(coarse = false): BufferGeometry {
   const b = new Builder();
-  const dark = c('#3f5a4c');
-  const light = c('#7f9a6c');
+  const dark = c('#4c6a56');
+  const light = c('#8ba377');
   const [W, top] = [1.12, 1.55];
   // The posts stand outside the cloth, and end at the rope.
   const post = (s: number) => V(s * (W + 0.2), top + 0.06, 0);
@@ -391,57 +406,84 @@ function shelter(): Trace {
     5,
     1,
   );
-  // v: 0 at the held-out front edge, `ridge` on the rope, 1 at the pegs behind.
-  const ridge = 0.32;
+  // The front leaf is held out on two sticks, the back one pegged down; v runs from rope to hem.
   const pegs = 4;
-  const sheet = (u: number, v: number) => {
+  const front = (u: number, v: number) => {
     const x = (2 * u - 1) * W;
-    const up = rope(x) + 0.016;
-    const held = Math.abs(Math.sin(u * Math.PI * (v < ridge ? 2 : pegs)));
-    if (v < ridge) {
-      const t = 1 - v / ridge;
-      // Between the two sticks its edge hangs in scallops.
-      const y = up - 0.34 * t - 0.09 * Math.sin(Math.PI * t) - 0.12 * t * t * held;
-      return V(x * (1 + 0.05 * t), y, 0.82 * t - 0.05 * t * held);
-    }
-    const t = (v - ridge) / (1 - ridge);
-    // It sags inwards, and stiff folds run up from each peg.
-    const fold =
-      0.07 * t * t * held ** 0.7 + 0.018 * Math.sin(u * 31 + t * 3) * Math.sin(Math.PI * t);
-    const y = up * (1 - t) - 0.2 * Math.sin(Math.PI * t) + 0.11 * held * t ** 5;
-    return V(x * (1 + 0.1 * t), Math.max(0.02, y), -1.62 * t + 0.42 * fold * 3);
+    const between = Math.sin(u * Math.PI) ** 2;
+    const y = rope(x) + 0.016 - 0.34 * v - (0.05 + 0.06 * between) * Math.sin(Math.PI * v);
+    return V(x * (1 + 0.05 * v), y - 0.09 * between * v * v, 0.82 * v - 0.05 * v * between);
   };
-  const shade = (u: number, v: number) => {
-    const t = Math.abs(v - ridge) / (v < ridge ? ridge : 1 - ridge);
-    const held = Math.abs(Math.sin(u * Math.PI * pegs));
-    return dark
-      .clone()
-      .lerp(light, 0.9 - 0.75 * t + 0.1 * Math.sin(u * 13))
-      .multiplyScalar(1 - 0.35 * t * (1 - held) ** 2)
-      .lerp(c('#2b2f26'), v < ridge ? 0 : Math.max(0, t - 0.7) * 1.8);
-  };
-  cloth(b, 32, 22, (u, v) => sheet(u, v), shade);
-  const run = Array.from({ length: 25 }, (_, i) => i / 24);
-  const hem = dark.clone().multiplyScalar(0.62);
-  for (const line of [
-    run.map((t) => sheet(t, 0)),
-    run.map((t) => sheet(t, 1)),
-    run.map((t) => sheet(0, t)),
-    run.map((t) => sheet(1, t)),
-  ])
-    rod(b, line, 0.017, hem, 5, 1);
-  for (const u of [0.33, 0.67])
-    rod(
-      b,
-      run.map((t) => sheet(u, t).add(V(0, 0.006, 0))),
-      0.007,
-      hem,
-      4,
-      1,
+  const behind = (u: number, v: number) => {
+    const x = (2 * u - 1) * W;
+    const between = Math.sin(u * Math.PI * pegs) ** 2;
+    const belly = Math.sin(Math.PI * v) * (0.08 + 0.05 * between);
+    const y = (rope(x) + 0.016) * (1 - v) - belly + 0.012;
+    return V(
+      x * (1 + 0.1 * v),
+      Math.max(0.012, y),
+      -1.62 * v + 0.06 * between * v ** 3 + belly * 0.6,
     );
+  };
+  const shade = (v: number) => light.clone().lerp(dark, 0.9 * v ** 0.8);
+  cloth(
+    b,
+    coarse ? 6 : 20,
+    coarse ? 3 : 7,
+    front,
+    (_, v) => shade(v * 0.4),
+    undefined,
+    undefined,
+    (u, v) => [PEG_UV + u, v * 0.8],
+  );
+  cloth(
+    b,
+    coarse ? 8 : 24,
+    coarse ? 4 : 12,
+    behind,
+    (_, v) => shade(v),
+    undefined,
+    undefined,
+    (u, v) => [PEG_UV + u * pegs, v],
+  );
+  const run = Array.from({ length: 21 }, (_, i) => i / 20);
+  const hem = dark.clone().multiplyScalar(0.78);
+  const roll = (line: Vector3[], r: number, k: Color, sides = 5) => {
+    if (coarse) return;
+    const from = b.count;
+    rod(b, line, r, k, sides, 1);
+    for (let i = from; i < b.count; i++) b.uv[i * 2] = b.uv[i * 2 + 1] = CLOTH_UV;
+  };
+  // Doubled over the rope: the ridge has a thickness.
+  roll(
+    run.map((t) => front(t, 0).add(V(0, -0.006, 0))),
+    0.026,
+    light.clone().multiplyScalar(0.95),
+    7,
+  );
+  for (const leaf of [front, behind]) {
+    roll(
+      run.map((t) => leaf(t, 1)),
+      0.015,
+      hem,
+    );
+    for (const u of [0, 1])
+      roll(
+        run.map((t) => leaf(u, t)),
+        0.015,
+        hem,
+      );
+    for (const u of [0.25, 0.5, 0.75])
+      roll(
+        run.map((t) => leaf(u, t).add(V(0, 0.005, 0))),
+        0.007,
+        dark.clone().lerp(light, 0.1),
+        4,
+      );
+  }
   // Two sticks hold the front out; pegs hold the back.
   for (const u of [0, 1]) {
-    const at = sheet(u, 0);
+    const at = front(u, 1);
     const out = u ? 1 : -1;
     rod(
       b,
@@ -454,7 +496,7 @@ function shelter(): Trace {
     rod(b, [at, V(at.x + out * 0.5, 0, at.z + 0.85)], 0.008, ROPE, 4, 1);
   }
   for (let i = 0; i <= pegs; i++) {
-    const at = sheet(i / pegs, 1);
+    const at = behind(i / pegs, 1);
     rod(
       b,
       [at.clone().add(V(0, 0.09, 0.03)), at.clone().add(V(0, -0.1, -0.05))],
@@ -464,15 +506,16 @@ function shelter(): Trace {
       0.7,
     );
   }
-  bedroll(b, V(-0.1, 0, -0.42));
-  return { shape: b.geometry(), clear: 2.3, solid: 1 };
+  if (!coarse) bedroll(b, V(-0.05, 0, -0.42));
+  return b.geometry();
 }
 
 /** A foam mat with a blanket turned back on it, and the rest still rolled and strapped. */
 function bedroll(b: Builder, at: Vector3): void {
-  const wool = c('#a8563c');
-  const mat = c('#54624f');
-  const L = 0.92;
+  const wool = c('#8a5a44');
+  const mat = c('#5c6656');
+  const lining = c('#a8957a');
+  const L = 1;
   const flat = (w: number, y: number, x0: number, x1: number, k: (u: number, v: number) => Color) =>
     cloth(
       b,
@@ -485,10 +528,10 @@ function bedroll(b: Builder, at: Vector3): void {
       },
       k,
     );
-  flat(0.66, 0.035, -L, L * 0.62, (u) =>
-    mat.clone().multiplyScalar(0.85 + 0.12 * Math.sin(u * 60)),
-  );
-  flat(0.6, 0.1, -L * 0.45, L * 0.62, (u, v) =>
+  // A sheet under it all keeps the damp off, and the grass down.
+  flat(1, 0.006, -L * 1.06, L, (_, v) => c('#6a6350').multiplyScalar(0.8 + 0.2 * Math.sin(v * 3)));
+  flat(0.66, 0.035, -L, L * 0.8, (u) => mat.clone().multiplyScalar(0.85 + 0.12 * Math.sin(u * 60)));
+  flat(0.6, 0.1, -L * 0.45, L * 0.8, (u, v) =>
     wool.clone().multiplyScalar((Math.abs(v - 0.5) > 0.36 ? 0.6 : 0.95) - 0.12 * (1 - u)),
   );
   // The turned-back edge, paler inside.
@@ -496,31 +539,44 @@ function bedroll(b: Builder, at: Vector3): void {
     b,
     [at.clone().add(V(-L * 0.45, 0.11, -0.28)), at.clone().add(V(-L * 0.42, 0.11, 0.28))],
     0.045,
-    c('#cda882'),
+    lining,
     8,
     1,
   );
   // The roll at the foot: its spiral shows at both ends.
-  const [x, r] = [at.x + L * 0.72, 0.15];
+  const [x, r] = [at.x + L * 0.78, 0.15];
+  // Rolled by hand: neither round nor even.
+  const uneven = (a: number) => 1 + 0.05 * Math.sin(2 * a + 0.6) + 0.025 * Math.sin(5 * a);
   const y = at.y + r;
   const from = b.count;
-  rod(b, [V(x, y, at.z - 0.33), V(x, y, at.z + 0.33)], r, wool, 16, 1);
+  tube(
+    b,
+    [-0.33, -0.28, -0.17, 0, 0.17, 0.28, 0.33].map((z, i) => ({
+      at: V(x, y, at.z + z),
+      // Drawn in where the straps go round.
+      radius: r * [0.97, 1.03, 0.93, 1.04, 0.93, 1.02, 0.96][i]!,
+      color: wool.clone().multiplyScalar([0.8, 1, 0.7, 1, 0.7, 1, 0.8][i]!),
+    })),
+    18,
+    uneven,
+  );
   for (let i = from; i < b.count; i++) b.uv[i * 2] = b.uv[i * 2 + 1] = CLOTH_UV;
   for (const s of [-1, 1]) {
     const z = at.z + s * 0.331;
     const disc = Array.from({ length: 16 }, (_, i) => {
       const a = (s * i * 6.283) / 16;
-      return V(x + Math.cos(a) * r, y + Math.sin(a) * r, z);
+      return V(x + Math.cos(a) * r * 0.96, y + Math.sin(a) * r * 0.96, z);
     });
     facet(b, disc, wool.clone().multiplyScalar(0.5), CLOTH_UV);
     const coil = Array.from({ length: 30 }, (_, i) => {
-      const [a, q] = [i * 0.62, r * (0.96 - (0.86 * i) / 30)];
+      const a = i * 0.62;
+      const q = r * (0.92 - (0.82 * i) / 30) * (1 + 0.06 * Math.sin(a * 2.3 + s));
       return V(x + Math.cos(a) * q, y + Math.sin(a) * q, z + s * 0.004);
     });
-    rod(b, coil, 0.0085, c('#cda882'), 4, 1);
+    rod(b, coil, 0.007, lining.clone().multiplyScalar(0.8), 4, 1);
     const strap = Array.from({ length: 17 }, (_, i) => {
       const a = (i / 16) * 6.283;
-      return V(x + Math.cos(a) * (r + 0.004), y + Math.sin(a) * (r + 0.004), at.z + s * 0.17);
+      return V(x + Math.cos(a) * r * 0.965, y + Math.sin(a) * r * 0.965, at.z + s * 0.17);
     });
     rod(b, strap, 0.013, c('#4a2f20'), 4, 1);
     plank(
@@ -877,36 +933,22 @@ function cairn(): Trace {
   return { shape: mergeGeometries([...pile, b.geometry()])!, clear: 0.95, solid: 0.4 };
 }
 
-/** A small tent, long pitched: `dye` runs from its deepest to its lightest. */
-const pitched =
-  (deep: string, lit: string): (() => Trace) =>
-  () => {
-    const { wood, cloth: sheet, black } = tent(lit);
-    const [a, z] = [c(deep), c(lit)];
-    const dye = sheet!.getAttribute('color');
-    const at = sheet!.getAttribute('position');
-    const k = new Color();
-    for (let i = 0; i < dye.count; i++) {
-      // Keeps the folds, seams and fading of the cloth under the new colour.
-      const tone = Math.min(1, dye.getX(i) / 0.68);
-      k.copy(a)
-        .lerp(z, tone ** 2.2)
-        .multiplyScalar(0.35 + 0.65 * tone);
-      // Damp along the ground and sun along the ridge, in uneven patches.
-      const [px, py, pz] = [at.getX(i), at.getY(i), at.getZ(i)];
-      const patch = Math.sin(pz * 2.3 + px * 3.1) * Math.sin(pz * 5.2 - py * 3.7);
-      k.multiplyScalar(0.72 + 0.2 * Math.min(1, py) + 0.12 * patch);
-      dye.setXYZ(i, k.r, k.g, k.b);
-    }
-    asCloth(sheet!);
-    const inside = black!.getAttribute('color');
-    for (let i = 0; i < inside.count; i++) inside.setXYZ(i, 0, 0, 0);
-    const shape = mergeGeometries([wood!, sheet!, black!])!;
-    return { shape, body: sheet!, clear: 2.6, solid: 1.5 };
+/** The same tent in other colours, long pitched. */
+const pitched = (deep: string, lit: string, liner: string) => (): Trace => {
+  const { wood, cloth: sheet } = tent(deep, lit, liner);
+  const plain = tent(deep, lit, liner, true);
+  return {
+    shape: mergeGeometries([wood, sheet!])!,
+    far: mergeGeometries([plain.wood, plain.cloth!])!,
+    body: sheet!,
+    clear: 2.6,
+    solid: 1.5,
+    lies: 2,
   };
-const greenTent = pitched('#243a30', '#7c8c58');
-const blueTent = pitched('#1f3d58', '#6f9fb4');
-const paleTent = pitched('#6b5a3c', '#d9c890');
+};
+const greenTent = pitched('#3a5140', '#8a9a66', '#4a5234');
+const blueTent = pitched('#2c5470', '#7fa6b4', '#37505c');
+const paleTent = pitched('#80704e', '#d6c694', '#6e5a3a');
 
 /** A whole cabin under a pitched roof, and one window lit, though nobody is ever home. */
 function lodge(): Trace {

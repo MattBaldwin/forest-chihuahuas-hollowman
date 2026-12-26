@@ -27,6 +27,11 @@ export default defineConfig({
   use: {
     baseURL: CLIENT_URL,
     viewport: { width: 1100, height: 650 },
+    // Chromium's own headless mode, not Playwright's default headless shell (#352): with the
+    // pointer locked, the shell's compositor thread is fed a stream of zero-movement mouse moves
+    // that takes more of it the longer a test runs, so frames grow from about 0.45 s to 5 s and
+    // more within a minute. Every spec that locks the pointer slowed down with it.
+    channel: 'chromium',
     // WebGL in headless Chromium without a GPU.
     launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] },
   },
@@ -39,6 +44,8 @@ export default defineConfig({
         PORT: String(SERVER_PORT),
         HOST: '0.0.0.0',
         ALLOWED_ORIGINS: CLIENT_URL,
+        // Lootable containers are off in every preset until their art passes review (#37).
+        LOOT_CONTAINERS: 'on',
         LOG_LEVEL: 'warn',
         // The Hollowman in chat (#230): the rehearsal arc (he wakes only when a player asks who
         // he is, so other specs never see him) and the API stand-in. Never a real model call.

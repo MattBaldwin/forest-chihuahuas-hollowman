@@ -88,6 +88,14 @@ const cellOf = (at: readonly number[], v: number): number => {
   return lo;
 };
 
+/** The ground at a corner of its mesh, worked out once: everything that stands asks for it. */
+const corners = new Float32Array(xs.length * zs.length).fill(NaN);
+function corner(i: number, j: number): number {
+  const k = j * xs.length + i;
+  if (Number.isNaN(corners[k])) corners[k] = groundHeight(xs[i]!, zs[j]!);
+  return corners[k]!;
+}
+
 /**
  * The ground as it is drawn: on its triangles, not the smooth `groundHeight` they stand for.
  * Between their corners the two differ by centimetres, enough to bury a sole or cut a shadow.
@@ -97,13 +105,13 @@ export function drawnHeight(x: number, z: number): number {
   const [x0, x1, z0, z1] = [xs[i]!, xs[i + 1]!, zs[j]!, zs[j + 1]!];
   const u = Math.min(1, Math.max(0, (x - x0) / (x1 - x0)));
   const v = Math.min(1, Math.max(0, (z - z0) / (z1 - z0)));
-  const [b, c] = [groundHeight(x1, z0), groundHeight(x0, z1)];
+  const [b, c] = [corner(i + 1, j), corner(i, j + 1)];
   // Each cell is two triangles, split from (x1, z0) to (x0, z1).
   if (u + v <= 1) {
-    const a = groundHeight(x0, z0);
+    const a = corner(i, j);
     return a + (b - a) * u + (c - a) * v;
   }
-  const d = groundHeight(x1, z1);
+  const d = corner(i + 1, j + 1);
   return d + (c - d) * (1 - u) + (b - d) * (1 - v);
 }
 

@@ -67,7 +67,7 @@ import { plainNear } from './flag';
 import { type Perch, tie } from './hang';
 import { grove, type Tree } from './grove';
 import { Footprints, footprint } from './footprints';
-import { boulder, ROCK_SINK } from './rocks';
+import { boulder, pebble, ROCK_SINK } from './rocks';
 import { type Caster, type Level, Scatter } from './scatter';
 import { type Post, steer } from './steer';
 import { chair, log, type SetPiece, tent, tower } from './set';
@@ -219,6 +219,7 @@ export class LookTrial {
     });
     const canvas = trialMaterial({
       cloth: true,
+      lay: 'uv',
       through: 0.35,
       twoSided: true,
       melts: true,
@@ -269,8 +270,9 @@ export class LookTrial {
     this.lurker.alphaToCoverage = quality.msaaSamples > 0;
     this.materials.push(props, this.eyes, this.lurker);
     this.leave(props);
-    const put = (s: SetPiece, x: number, z: number, yaw: number, size = 1, sink = 0) => {
+    const put = (s: SetPiece, x: number, z: number, yaw: number, size = 1, span = 0) => {
       const g = new Group();
+      if (span) for (const k of [s.wood, s.cloth]) if (k) settle(k, { x, z, yaw, size }, span);
       const add = (geo: BufferGeometry | undefined, m: Material, shadow = true) => {
         if (!geo) return;
         const mesh = new Mesh(geo, m);
@@ -282,7 +284,7 @@ export class LookTrial {
       add(s.cloth, canvas);
       add(s.black, black, false);
       add(s.glass, this.glass, false);
-      g.position.set(x, groundHeight(x, z) - sink, z);
+      g.position.set(x, drawnHeight(x, z), z);
       g.rotation.y = yaw;
       g.scale.setScalar(size);
       this.root.add(g);
@@ -292,7 +294,7 @@ export class LookTrial {
     };
     put(tower(), TOWER.x, TOWER.z, 0.12);
     // The hollowed campsite: everything neat, every chair turned to face the dark.
-    put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12);
+    put(tent(), CAMPSITE.x + 0.9, CAMPSITE.z - 1.4, -0.75, 1.12, 2);
     // Four pale chairs in a perfect row, close by the trail, with their backs to it. One is taken.
     setDetailDistance(quality.level === 'LOW' ? 2.5 : 7);
     this.figures = new FigureSet(figures);
@@ -318,7 +320,7 @@ export class LookTrial {
     ] as const) {
       whole([geometry]);
       const mesh = new Mesh(geometry, props);
-      mesh.position.set(x, groundHeight(x, z), z);
+      mesh.position.set(x, drawnHeight(x, z), z);
       mesh.rotation.y = yaw;
       mesh.scale.setScalar(size);
       mesh.castShadow = mesh.receiveShadow = true;
@@ -333,7 +335,7 @@ export class LookTrial {
       [-0.7, -2.5, 0.35, 2.1, 0.23],
     ] as const) {
       const mesh = new Mesh(log(len, r, `log${x}`), seat);
-      mesh.position.set(x, groundHeight(x, z) - 0.03, z);
+      mesh.position.set(x, drawnHeight(x, z) - 0.03, z);
       mesh.rotation.y = yaw;
       mesh.castShadow = mesh.receiveShadow = true;
       this.root.add(mesh);
@@ -372,17 +374,10 @@ export class LookTrial {
     const up = new Vector3(0, 1, 0);
     const slope = new Vector3();
     at.forEach((p, i) => {
-      const y = groundHeight(p.x, p.z);
+      const y = drawnHeight(p.x, p.z);
       q.setFromAxisAngle(up, p.yaw);
       if (o.tilt) {
-        const e = 0.4;
-        slope
-          .set(
-            groundHeight(p.x - e, p.z) - groundHeight(p.x + e, p.z),
-            2 * e,
-            groundHeight(p.x, p.z - e) - groundHeight(p.x, p.z + e),
-          )
-          .normalize()
+        lie(p.x, p.z, 0.4, slope)
           .lerp(up, 1 - o.tilt)
           .normalize();
         q.premultiply(t.setFromUnitVectors(up, slope));
@@ -542,14 +537,27 @@ export class LookTrial {
     ) as Record<TraceKind, Trace>;
     const all = leaveTraces(this.trunks, TRAIL_LINE);
     for (const [kind, t] of Object.entries(shapes)) {
-      whole([t.shape], t.body);
+      whole([t.shape, t.far], t.body ?? t.shape);
       const at = all.filter((o) => o.kind === kind).map((o) => ({ ...o, size: 1 }));
-      this.scatter(props, [{ geometry: t.shape, until: 48 }], at, {
-        cell: 1,
-        reach: 3.6,
-        castWithin: 20,
-        casters: [{ geometry: t.shape, material: props }],
-      });
+      // What lies along the ground is fitted to it, spot by spot.
+      const fit = (g: BufferGeometry, o: Placed) => (t.lies ? settle(g.clone(), o, t.lies) : g);
+      const sets = t.lies ? at.map((o) => [o]) : [at];
+      for (const set of sets) {
+        if (!set.length) continue;
+        const near = fit(t.shape, set[0]!);
+        const far = t.far ? fit(t.far, set[0]!) : near;
+        this.scatter(
+          props,
+          t.far
+            ? [
+                { geometry: near, until: 14 },
+                { geometry: far, until: 48 },
+              ]
+            : [{ geometry: near, until: 48 }],
+          set,
+          { cell: 1, reach: 3.6, castWithin: 20, casters: [{ geometry: far, material: props }] },
+        );
+      }
       if (t.flame)
         this.scatter(this.flames, [{ geometry: t.flame, until: 90 }], at, { cell: 1, reach: 3.6 });
       if (t.glass)
@@ -564,7 +572,7 @@ export class LookTrial {
         this.lanterns.push(
           new Vector3(
             x + a * Math.cos(yaw) + b * Math.sin(yaw),
-            groundHeight(x, z) + y,
+            drawnHeight(x, z) + y,
             z - a * Math.sin(yaw) + b * Math.cos(yaw),
           ),
         );
@@ -649,7 +657,7 @@ export class LookTrial {
     });
     this.scatter(this.flames, [{ geometry: flame, until: 120 }], at, { cell: 4, reach: 0.6 });
     const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
-    this.lanterns.push(new Vector3(lit.x, groundHeight(lit.x, lit.z) + 0.5, lit.z));
+    this.lanterns.push(new Vector3(lit.x, drawnHeight(lit.x, lit.z) + 0.5, lit.z));
   }
 
   /** Metres from the side of the nearest boulder, under 0 inside it. */
@@ -1014,13 +1022,36 @@ export class LookTrial {
       }),
       1,
     );
+    const scree: Placed[] = [];
+    // Pieces that have come off the bigger stones lie round them.
+    for (const k of this.bedded) {
+      if (k.size < 0.45) continue;
+      const n = stony.int(4, 7);
+      for (let i = 0; i < n; i++) {
+        const a = stony.float(0, 6.283);
+        const out = k.size * stony.float(0.9, 1.25) + 0.05;
+        scree.push({
+          x: k.x + Math.cos(a) * out,
+          z: k.z + Math.sin(a) * out,
+          yaw: stony.float(0, 6.28),
+          size: stony.float(0.07, 0.2) * (0.6 + 0.4 * k.size),
+        });
+      }
+    }
     this.scatter(
       hearth,
-      this.levels((d) => boulder('cobble', d), [4, 9, 22]),
+      this.levels((d) => pebble('cobble', d), [3, 20]),
       cobbles,
       {
         sink: 0.3,
       },
+    );
+
+    this.scatter(
+      stones,
+      this.levels((d) => pebble('cobble', d), [3, 20]),
+      scree,
+      { sink: ROCK_SINK },
     );
 
     // What covers the floor between the tufts: clover in drifts, and dead twigs under the trees.
@@ -1183,6 +1214,34 @@ function whole(parts: readonly (BufferGeometry | undefined)[], body?: BufferGeom
     const a = Float32Array.from({ length: n * 3 }, (_, i) => hold[i % 3]!);
     g.setAttribute('aHold', new BufferAttribute(a, 3));
   }
+}
+/** Straight up from the ground at (x, z), taken over `e` metres either way. */
+function lie(x: number, z: number, e: number, out: Vector3): Vector3 {
+  return out
+    .set(
+      groundHeight(x - e, z) - groundHeight(x + e, z),
+      2 * e,
+      groundHeight(x, z - e) - groundHeight(x, z + e),
+    )
+    .normalize();
+}
+/**
+ * Fits a shape to the ground where it stands: its foot follows every rise and dip, and higher up
+ * it only leans with the slope over `span` metres, so that cloth and poles stay true.
+ */
+function settle(g: BufferGeometry, at: Placed, span: number): BufferGeometry {
+  const p = g.getAttribute('position');
+  const n = lie(at.x, at.z, span, new Vector3());
+  const [cos, sin] = [Math.cos(at.yaw) * at.size, Math.sin(at.yaw) * at.size];
+  const foot = drawnHeight(at.x, at.z);
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const [dx, dz] = [x * cos + z * sin, z * cos - x * sin];
+    const slope = -(n.x * dx + n.z * dz) / n.y;
+    const rise = drawnHeight(at.x + dx, at.z + dz) - foot;
+    p.setY(i, y + (slope + (rise - slope) * Math.exp(-2.5 * Math.max(0, y))) / at.size);
+  }
+  return g;
 }
 /** How much the lit air in the beam shows at night. */
 const AIR = 0.035;
