@@ -2,32 +2,42 @@ import { emptyInput, INPUT_BUTTON } from '@fch/protocol';
 import { createSim, initSim } from '@fch/sim';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SINGLE_PLAYER_SEED } from '../src/net/single-player-seed';
-import { hideSpot, lowSpot, withHideLog, withLowLog } from '../src/net/low-log';
+import { hideSpot, type HideSpot, lowSpot, withHideLog, withLowLog } from '../src/net/low-log';
 import { wantsTestSpawn } from '../src/net/starter-kit';
 import { worldForSeed } from '../src/world';
+import type { WorldData } from '@fch/worldgen';
 
 describe('?spawn=hide', () => {
-  beforeAll(() => initSim());
-
-  it('hides whoever crouches behind the trunk, and not whoever stands', () => {
+  let world: WorldData;
+  let spot: HideSpot;
+  beforeAll(async () => {
+    await initSim();
     const seed = worldForSeed(SINGLE_PLAYER_SEED);
-    const world = withHideLog(seed);
-    const spot = hideSpot(seed)!;
-    const noticed = (buttons: number) => {
-      const sim = createSim({ seed: 'hide', mode: 'SINGLE_PLAYER', world });
-      sim.addPlayer('p', { displayName: 'P' });
-      sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, ...spot.start });
-      const step = (t: number) => {
-        sim.applyInput('p', { ...emptyInput(t, sim.tick + 1), yaw: spot.start.yaw, buttons });
-        sim.tickOnce();
-      };
-      for (let t = 1; t <= 10; t++) step(t);
-      const enemy = sim.spawnEnemy('enemy.practice-hollowed', spot.enemy, spot.enemy.yaw);
-      for (let t = 11; t <= 60; t++) step(t);
-      const at = sim.snapshot().entities[enemy]!.transform!;
-      return spot.enemy.z + 1 < at.z;
+    world = withHideLog(seed);
+    spot = hideSpot(seed)!;
+  });
+
+  /** Whether the enemy beyond the trunk comes for a player behind it who holds `buttons`. */
+  const noticed = (buttons: number) => {
+    const sim = createSim({ seed: 'hide', mode: 'SINGLE_PLAYER', world });
+    sim.addPlayer('p', { displayName: 'P' });
+    sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, ...spot.start });
+    const step = (t: number) => {
+      sim.applyInput('p', { ...emptyInput(t, sim.tick + 1), yaw: spot.start.yaw, buttons });
+      sim.tickOnce();
     };
+    for (let t = 1; t <= 10; t++) step(t);
+    const enemy = sim.spawnEnemy('enemy.practice-hollowed', spot.enemy, spot.enemy.yaw);
+    for (let t = 11; t <= 60; t++) step(t);
+    const at = sim.snapshot().entities[enemy]!.transform!;
+    return spot.enemy.z + 1 < at.z;
+  };
+
+  it('does not hide whoever stands behind the trunk', () => {
     expect(noticed(0)).toBe(true);
+  });
+
+  it('hides whoever crouches behind it', () => {
     expect(noticed(INPUT_BUTTON.CROUCH)).toBe(false);
   });
 });
