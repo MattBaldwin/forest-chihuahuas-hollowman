@@ -370,6 +370,8 @@ function learntKeepClear(self: HTMLElement): Box[] {
       '[data-testid="interact-tag-shape"]',
       '[data-testid="reticle"]',
       '[data-testid="status-markers"] [data-layout]',
+      '[data-testid="xp-bar"]',
+      '[data-testid="vitals"]',
     ].join(', '),
   );
   for (const el of els) {
