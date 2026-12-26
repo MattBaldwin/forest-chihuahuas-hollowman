@@ -605,10 +605,14 @@ export function createGameScene({
         camera: camera.camera,
         heightAt: (x, z) => terrain.heightAt(x, z),
       });
-      // A marker off screen sits on the edge inside the safe area, clear of the touch controls.
-      pings.setEdge(safeInsets, () =>
-        inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : [],
-      );
+      // A marker off screen sits on the edge inside the safe area, clear of the touch controls;
+      // and (#296 round 10 review) clear of the downed rows and card at the top, which would
+      // otherwise hide another teammate's disc.
+      pings.setEdge(safeInsets, () => {
+        const boxes = inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : [];
+        const stack = document.querySelector('[data-testid="downed-stack"]');
+        return stack ? [...boxes, stack.getBoundingClientRect()] : boxes;
+      });
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
