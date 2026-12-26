@@ -18,7 +18,7 @@ const KICK = RATE / 0.52;
 /** Several blows on top of each other bend it no further than this (rad). */
 const MOST = 1.5;
 /** Already giving way on the frame the blow lands (s). */
-const FIRST = 0.022;
+const FIRST = 0.004;
 /** The longest step the spring is worked out in (s). */
 const STEP = 1 / 120;
 /** At rest below this (rad, rad/s). */

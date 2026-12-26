@@ -298,6 +298,9 @@ A second blind review failed the set on the walk and the run: the attacker went 
   body and back is 6 m for the stick's end, in about six frames. Paced by the recording it did 1.6 m of that in one.
   Each clip knows how far weapon, hips and head have come by each frame (`SwingClip.travel`). The smear now also
   shows this way round, and is thinner and paler than a hit's flash.
+- **A body struck again goes on from where the last blow has it**: the new steps used to start from a straight stance, so
+  hips and torso sprang upright in one frame (`HitStep.left`). The weapon held down beside somebody close comes down
+  no faster than a wrist turns, and keeps to one way round (`WeaponTuck`). `struck-again.test.ts` holds both.
 - **A hit pause passes over a body whose own blow is about due**; held, it had to rush to be in time.
 - Reeling out of a wind-up and coming back to standing may take up to 0.45 s, and two blows at once throw a body no
   faster than one full blow does.
@@ -340,7 +343,7 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
 - `tests/walk-feet.test.ts` holds a carrying foot to under 2 cm of travel in a 30 fps frame, from a
   creep to a sprint, attacking and not, on both bodies. Slowing into a blow, a toe whose heel has left the
   ground may give up to 4 cm, for three frames at most. A heel landing out of a full sprint gives 2.4 cm.
-- `tests/fight-pose-jumps.test.ts` plays five whole fights, one tapped as fast as a thumb can, and holds every
+- `tests/fight-pose-jumps.test.ts` plays six whole fights, one tapped as fast as a thumb can, and holds every
   hand, head, chest and the stick's end to the furthest step of the fastest recorded blow in one 30 fps frame; hands that are not striking to three quarters of it.
 - `packages/sim/tests/enemy-blows.test.ts` dodges each clawed creature's blows a quarter of a second after they
   start, four ways, unhurt. `tests/enemy-claws.test.ts` holds claws and flash to the body on the damage's frame.

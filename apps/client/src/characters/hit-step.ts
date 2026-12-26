@@ -60,6 +60,9 @@ const SINK_MOST = 0.24;
 /** How fast it lets go when the body has something else to do (1/s). */
 const LET_GO = 14;
 
+/** What the blow before still had the hips do dies away over this long (s). */
+const LEFT_OVER = 0.3;
+
 const want = new Vector3();
 const flat = (a: Vector3, b: Vector3): number => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -80,6 +83,10 @@ export class HitStep {
   /** The way the blow pushes (world, level, length 1). */
   private readonly push = new Vector3();
   private twist = 0;
+  /** How far the hips are moved and turned now, and what of it an earlier blow left (world m, rad). */
+  private readonly moved = new Vector3();
+  private readonly left = new Vector3();
+  private readonly turned = new Float64Array(2);
   private strength = 0;
   private heavy = 0;
   /** The foot that steps first. */
@@ -106,6 +113,14 @@ export class HitStep {
   hit(x: number, z: number, strength: number, twist: number): void {
     const n = Math.hypot(x, z);
     if (n < 1e-6) return;
+    // They go on from where the last blow has them, or they would spring back in one frame.
+    if (this.active) {
+      this.left.copy(this.moved);
+      this.turned[1] = this.turned[0]!;
+    } else {
+      this.left.set(0, 0, 0);
+      this.turned[1] = 0;
+    }
     this.push.set(x / n, 0, z / n);
     this.twist = twist;
     this.strength = strength;
@@ -155,7 +170,11 @@ export class HitStep {
 
     want.copy(push).multiplyScalar(give * SHIFT[heavy]!);
     want.y -= give * DIP[heavy]!;
-    rig.moveHips(want, this.twist * give * TURN[heavy]!);
+    const still = (1 - ease((t - FIRST) / LEFT_OVER)) * weight;
+    want.addScaledVector(this.left, still);
+    this.moved.copy(want);
+    this.turned[0] = this.twist * give * TURN[heavy]! + this.turned[1]! * still;
+    rig.moveHips(want, this.turned[0]!);
 
     let gone = 0;
     for (let i = 0; i < 2; i++) gone = Math.max(gone, flat(this.stood[i]!, rig.goal(i)));

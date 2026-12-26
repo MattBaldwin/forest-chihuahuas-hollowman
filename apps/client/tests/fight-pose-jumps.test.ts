@@ -90,6 +90,18 @@ const FIGHTS: Fight[] = [
     taps: [0.8, 1, 1.2, 1.4, 1.6, 1.8, 3, 3.27, 3.53, 3.8, 4.07, 4.33],
   },
   {
+    // Too close, too slow: staggered by heavy blows, and struck again on the way back up.
+    name: 'taking a beating from three Hollowed',
+    foes: [
+      { ahead: 1.6, right: 0 },
+      { ahead: 1.8, right: 1.2 },
+      { ahead: 1.8, right: -1.2 },
+    ],
+    foe: HOLLOWED,
+    seconds: 14,
+    taps: [1.5, 3.1, 4.9, 6.6, 6.9, 8.7, 10.3, 11.9, 12.2],
+  },
+  {
     name: 'on the run through one Hollowed',
     foes: [{ ahead: 2.2, right: 0 }],
     foe: HOLLOWED,
