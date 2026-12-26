@@ -600,3 +600,78 @@ describe('FOLLOW (#64)', () => {
     expect(ofType(events, 'TRIAL_ENDED')[0]).toMatchObject({ outcome: 'FAILED' });
   });
 });
+
+describe('one offer at a time: a second tap never loses the first (#64)', () => {
+  const offerTicks = Math.ceil(RECRUIT.offerSeconds * TICKS_PER_SECOND) + 4;
+  const standard = () => {
+    const { index, method } = methodOf('chihuahua.standard', 'OFFERING');
+    if (method.kind !== 'OFFERING') throw new Error('not an offering');
+    return { index, method };
+  };
+  /** Player `p` with one ask's worth, holding out an offer to a Standard just ahead. */
+  function offering() {
+    const f = field();
+    const { index, method } = standard();
+    for (const i of method.items) f.sim.giveItem('p', i.item, i.count);
+    const me = f.pos(f.sim.playerEntity('p')!)!;
+    const a = f.dog('chihuahua.standard', { x: me.x, z: me.z - 1.2 });
+    f.run(2, { p: { face: a } });
+    expect(f.recruit('p', a, index)).toEqual({ ok: true });
+    f.run(5, { p: { face: a } });
+    return { f, a, index, me };
+  }
+  it('the same dog again mid-offer: refused as busy, and the first offer still completes', () => {
+    const { f, a, index } = offering();
+    expect(f.recruit('p', a, index)).toMatchObject({ ok: false });
+    const events = f.run(offerTicks, { p: { face: a } });
+    expect(ofType(events, 'CHIHUAHUA_RECRUITED')).toHaveLength(1);
+    expect(f.sim.partySync('p')).toMatchObject({ party: { members: [{}] } });
+  });
+
+  it('another dog it cannot start on (behind the player): refused, and the first still completes', () => {
+    const { f, a, index, me } = offering();
+    const b = f.dog('chihuahua.standard', { x: me.x, z: me.z + 1.2 });
+    expect(f.recruit('p', b, index)).toMatchObject({ ok: false });
+    const events = f.run(offerTicks, { p: { face: a } });
+    expect(ofType(events, 'CHIHUAHUA_RECRUITED')).toHaveLength(1);
+    expect(f.exists(b)).toBe(true);
+    expect(f.sim.wildChihuahua(b)).toBe('chihuahua.standard');
+  });
+
+  it('another dog it can start on: the first is given up, the second completes', () => {
+    const { f, a, index, me } = offering();
+    const b = f.dog('chihuahua.standard', { x: me.x + 1.1, z: me.z - 0.6 });
+    f.run(2, { p: { face: b } });
+    expect(f.recruit('p', b, index)).toEqual({ ok: true });
+    const events = f.run(offerTicks, { p: { face: b } });
+    const ended = ofType(events, 'INTERACTION_ENDED');
+    expect(ended.some((e) => e.target.id === a && e.outcome === 'CANCELLED')).toBe(true);
+    expect(ofType(events, 'CHIHUAHUA_RECRUITED')).toHaveLength(1);
+    expect(f.sim.partySync('p')).toMatchObject({ party: { members: [{}] } });
+    // Only one ask was given: the first dog is still wild.
+    expect(f.sim.wildChihuahua(a)).toBe('chihuahua.standard');
+  });
+
+  it('an interrupted offer is gone: a bare BEGIN_INTERACTION afterwards offers nothing', () => {
+    const { f, a } = offering();
+    const moved = f.run(3, { p: { moveY: 1, face: a } });
+    expect(
+      ofType(moved, 'INTERACTION_ENDED').some(
+        (e) => e.target.id === a && e.outcome === 'INTERRUPTED',
+      ),
+    ).toBe(true);
+    // Step back into reach, facing it, and try the channel without RECRUIT.
+    const at = f.pos(a)!;
+    const m = f.sim.getPlayerMotion('p')!;
+    f.sim.setPlayerMotion('p', { ...m, x: at.x, z: at.z + 1.2, vx: 0, vy: 0, vz: 0 });
+    f.run(2, { p: { face: a } });
+    const begun = f.intent('p', {
+      type: 'BEGIN_INTERACTION',
+      target: { kind: 'CHIHUAHUA', id: a },
+    });
+    expect(begun).toMatchObject({ ok: false });
+    const events = f.run(offerTicks, { p: { face: a } });
+    expect(ofType(events, 'CHIHUAHUA_RECRUITED')).toEqual([]);
+    expect(f.sim.partySync('p')).toMatchObject({ party: { members: [] } });
+  });
+});

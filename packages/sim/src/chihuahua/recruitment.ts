@@ -100,6 +100,8 @@ export interface RecruitmentDeps {
   awardXp(eid: number, rarity: ChihuahuaDef['rarity']): void;
   /** Start an offering's channel (the interaction runtime's `begin`). */
   beginChannel(eid: number, dog: number): IntentOutcome;
+  /** The entity `eid`'s running channel targets, if it is an offering's (a CHIHUAHUA). */
+  channelDog(eid: number): number | undefined;
   ai: {
     provoke(eid: number, by: number): void;
     calm(eid: number): void;
@@ -131,6 +133,8 @@ export function createRecruitment(deps: RecruitmentDeps): Recruitment {
   const trials = new Map<number, Trial>();
   /** Offerings asked for and channelling, by player entity. */
   const offers = new Map<number, { dog: number; method: number; sendHome?: string }>();
+  /** The player entity whose `RECRUIT` is starting its channel right now (else none). */
+  let starting: number | undefined;
 
   const typeOf = (dog: number) => {
     const id = deps.encounters.typeOf(dog);
@@ -412,9 +416,21 @@ export function createRecruitment(deps: RecruitmentDeps): Recruitment {
       }
       const missing = missingFor(eid, method.items);
       if (missing.length > 0) return refused(eid, dog, 'MISSING_ITEMS', missing);
+      // A second tap must not lose an offer already held out: the new one replaces it only if
+      // its channel really starts (starting it gives up the old channel).
+      const running = offers.get(eid);
       offers.set(eid, { dog, method: index, ...(sendHome !== undefined ? { sendHome } : {}) });
-      const begun = deps.beginChannel(eid, dog);
-      if (!begun.ok) offers.delete(eid);
+      starting = eid;
+      let begun: IntentOutcome;
+      try {
+        begun = deps.beginChannel(eid, dog);
+      } finally {
+        starting = undefined;
+      }
+      if (!begun.ok) {
+        if (running) offers.set(eid, running);
+        else offers.delete(eid);
+      }
       return begun;
     },
     NAME_CHIHUAHUA(eid, intent) {
@@ -461,9 +477,12 @@ export function createRecruitment(deps: RecruitmentDeps): Recruitment {
       return at ? { ...at, radius: DOG_RADIUS } : null;
     },
     begin(eid, dog): ReturnType<InteractionProvider['begin']> {
-      // Only through `RECRUIT`, which checked the ask: a bare BEGIN_INTERACTION offers nothing.
+      // Only through `RECRUIT`, which checked the ask: a bare BEGIN_INTERACTION offers nothing,
+      // even with an offer left over from an interrupted channel.
       const offer = offers.get(eid);
-      if (!offer || offer.dog !== dog) return { ok: false, reason: 'INVALID_INTENT' };
+      if (starting !== eid || !offer || offer.dog !== dog) {
+        return { ok: false, reason: 'INVALID_INTENT' };
+      }
       return { ok: true, seconds: deps.config().offerSeconds };
     },
     blocked(dog): InteractionRefusal | null {
@@ -495,7 +514,10 @@ export function createRecruitment(deps: RecruitmentDeps): Recruitment {
   return {
     step(tick) {
       for (const t of [...trials.values()]) advance(t, tick);
-      for (const [eid, o] of offers) if (!typeOf(o.dog)) offers.delete(eid);
+      // An offer lives only as long as its channel: interrupted, cancelled or gone, it is dropped.
+      for (const [eid, o] of offers) {
+        if (!typeOf(o.dog) || deps.channelDog(eid) !== o.dog) offers.delete(eid);
+      }
     },
     provider,
     intents,

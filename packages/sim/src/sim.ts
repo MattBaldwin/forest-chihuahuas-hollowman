@@ -1795,6 +1795,10 @@ export function createSim(options: SimOptions): Sim {
     },
     awardXp: (eid, rarity) => void progression.awardRecruitment(eid, rarity),
     beginChannel: (eid, dog) => interactions.begin(eid, { kind: 'CHIHUAHUA', id: dog }),
+    channelDog: (eid) => {
+      const target = interactions.channelOf(eid)?.target;
+      return target?.kind === 'CHIHUAHUA' ? target.id : undefined;
+    },
     ai,
     spawnEnemy: (id, at, yaw) => sim.spawnEnemy(id, at, yaw),
     walkable: (x, z) => ai.grid.walkableAt(x, z, wildTemplate.ai.maxWadeDepth),
