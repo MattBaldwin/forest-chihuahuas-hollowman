@@ -53,6 +53,8 @@ export const RING_RADIUS = 22;
 const RING_LENGTH = 2 * Math.PI * 19;
 /** How high a ring marker's disc sits over the body it marks, metres: a short stem below. */
 export const RING_RISE = 1.1;
+/** How far beside the local player's outline a hidden teammate's stem stands, CSS px. */
+export const FOOT_CLEAR = 10;
 /** A ring marker's stem is never longer than this, CSS px: close up, the disc stays on the body. */
 export const RING_STEM_MAX = 40;
 /** Room kept round a marker on the screen's edge, besides its disc, from the controls, CSS px. */
@@ -172,6 +174,8 @@ interface Marker {
   liftTo: number;
   /** A ring marker sent to the edge because rising would take more than `RING_LIFT_MAX`. */
   tooHigh: boolean;
+  /** The side of the local player its foot went to while their body hides the teammate's. */
+  side: -1 | 0 | 1;
   /** When it was last placed, ms (for the easing). */
   placedAt: number;
 }
@@ -334,6 +338,20 @@ export class PingMarkerLayer {
     // touch controls, on screen and on the edge alike.
     const body = ring && player ? this.playerBox(camera, player, width, height) : null;
     const keepOff = ring ? [...this.edgeClear(), ...(body ? [body] : [])] : this.edgeClear();
+    // #296 round 11 review: with the teammate behind the local player, their body is hidden and
+    // the stem's foot landed on the player's chest, marking the player as down. The foot (and the
+    // stem and disc over it) goes to the nearer side of the player's outline instead, held there
+    // while the body stays hidden; past the screen's edge, the edge form.
+    if (ring && body && !behind) {
+      const g = FOOT_CLEAR;
+      const hidden =
+        gx > body.left - g && gx < body.right + g && gy > body.top - g && gy < body.bottom + g;
+      if (hidden) {
+        if (m.side === 0) m.side = gx < (body.left + body.right) / 2 ? -1 : 1;
+        // A disc's width out, so the disc stands beside the player too, not over their outline.
+        bx = m.side < 0 ? body.left - g - RING_RADIUS : body.right + g + RING_RADIUS;
+      } else m.side = 0;
+    } else m.side = 0;
     // On screen, a ring marker's disc rises straight up off the body when it would cover one of
     // them; its stem's foot stays on the body. Held (no jumping between lengths) and eased.
     let lift = 0;
@@ -524,6 +542,7 @@ export class PingMarkerLayer {
       lift: 0,
       liftTo: 0,
       tooHigh: false,
+      side: 0,
       placedAt: -1,
     };
   }
@@ -542,6 +561,7 @@ export class PingMarkerLayer {
     m.lift = 0;
     m.liftTo = 0;
     m.tooHigh = false;
+    m.side = 0;
     m.placedAt = -1;
     m.glyph.innerHTML = glyphSvg(icon, ring ? 24 : 22);
     m.name.textContent = ring ? '' : name;

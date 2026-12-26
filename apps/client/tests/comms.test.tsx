@@ -486,13 +486,32 @@ describe('ping markers', () => {
         m.children.find((c) => c.style.height !== undefined && c.style.height !== '')!.style
           .height!,
       );
+    // #296 round 11 review: straight behind the player, the teammate's body is hidden by theirs:
+    // the stem and its foot stand beside the player's outline, never on the player.
     layer.update(camera, player, 0, 1600, 900);
+    const hiddenFeet = screen(0, 0, -9);
+    const body = {
+      left: screen(0, 0, -4).x - Math.max(18, (screen(0, 0, -4).y - screen(0, 1.8, -4).y) * 0.3),
+      right: screen(0, 0, -4).x + Math.max(18, (screen(0, 0, -4).y - screen(0, 1.8, -4).y) * 0.3),
+    };
+    const beside = shown();
+    expect(beside.dataset.edge).toBe('false');
+    const bx = xy(beside).x;
+    expect(bx - RING_RADIUS >= body.right || bx + RING_RADIUS <= body.left).toBe(true);
+    expect(RING_RADIUS + stemOf(beside)).toBeCloseTo(hiddenFeet.y - xy(beside).y, 0);
+    // Held on that side, frame after frame.
+    layer.update(camera, player, 8, 1600, 900);
+    expect(xy(shown()).x).toBeCloseTo(bx, 0);
+    // Just clear of the player's side, the teammate's own feet are in view: the foot back on them,
+    // the disc still rising over the player's head.
+    where = { x: 1.35, z: -9 };
+    layer.update(camera, player, 12, 1600, 900);
     const m = shown();
     const head = screen(0, 1.8, -4);
     const feet = screen(where.x, 0, where.z);
     expect(m.dataset.edge).toBe('false');
-    // Straight above the body, the disc's bottom over the player's head.
-    expect(xy(m).x).toBeCloseTo(feet.x, 0);
+    // Straight above the body (perspective aside), the disc's bottom over the player's head.
+    expect(Math.abs(xy(m).x - feet.x)).toBeLessThan(8);
     expect(xy(m).y + RING_RADIUS).toBeLessThanOrEqual(head.y);
     // The stem's foot still on the body, and the rise never past its longest.
     expect(RING_RADIUS + stemOf(m)).toBeCloseTo(feet.y - xy(m).y, 0);

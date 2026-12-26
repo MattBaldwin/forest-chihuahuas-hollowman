@@ -286,9 +286,11 @@
   --fade-bottom: 0px;
   --fade-gone: 0px;
 }
+/* #296 round 11 review: only what is cut off fades, from the last whole row's bottom down
+   (`--fade-cut`, measured as it scrolls); a whole row is never dimmed. */
 .settingsWrap[data-more='true'] {
-  --fade-bottom: 64px;
-  --fade-gone: 14px;
+  --fade-bottom: var(--fade-cut, 64px);
+  --fade-gone: min(14px, calc(var(--fade-cut, 28px) / 2));
 }
 .settingsWrap[data-above='true'] {
   --fade-top: 36px;

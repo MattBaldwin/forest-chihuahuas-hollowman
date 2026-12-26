@@ -116,6 +116,10 @@ for (const [name, device] of [
         page.locator('[data-testid="status-markers"] [data-layout="ring"]').first(),
       ).toBeAttached({ timeout: 90_000 });
       await page.waitForTimeout(800);
+      // #296 round 11 review: down, nothing can be aimed, so no crosshair and no hit mark (the
+      // dot showed cut by this card, or faint through it).
+      await expect(page.getByTestId('reticle')).toHaveCount(0);
+      await expect(page.getByTestId('hit-mark')).toHaveCount(0);
       const vp = page.viewportSize()!;
       let plates = 0;
       let covering = 0;

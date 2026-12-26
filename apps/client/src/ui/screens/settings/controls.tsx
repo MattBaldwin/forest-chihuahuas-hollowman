@@ -62,7 +62,7 @@ export function SliderRow({
   const shown = format(value);
   const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
-    <div className={styles.slider}>
+    <div className={styles.slider} data-settings-row>
       <div className={styles.sliderHead}>
         <label htmlFor={id} className={styles.rowLabel}>
           {label}
@@ -101,7 +101,7 @@ export function SwitchRow({
   testId?: string;
 }) {
   return (
-    <label className={styles.switchRow}>
+    <label className={styles.switchRow} data-settings-row>
       <span className={styles.rowLabel}>{label}</span>
       <input
         className={styles.switch}
@@ -133,7 +133,7 @@ export function SegmentedRow<T extends string>({
 }) {
   const id = useId();
   return (
-    <div className={styles.segmentedRow}>
+    <div className={styles.segmentedRow} data-settings-row>
       <span id={id} className={styles.rowLabel}>
         {label}
       </span>
