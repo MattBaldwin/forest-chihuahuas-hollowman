@@ -31,6 +31,8 @@ import type { ConnectionChange, GameTransport, TransportError } from './transpor
 export interface GameSessionOptions {
   /** How far behind the estimated server time remote entities are drawn. */
   interpolationDelayMs: number;
+  /** Enemies the player passes through, as the sim has it (`BodiesNear`); default: none. */
+  passable?: (id: EntityId) => boolean;
   /** Local clock in ms (injectable for tests). */
   now?: () => number;
 }
@@ -58,7 +60,7 @@ export class GameSession {
   private createPredictor: ((spawn: AuthoritativeMotion) => PredictorLike) | null = null;
   /** The local player's prediction, once enabled and the player has been seen in a snapshot. */
   prediction: LocalPrediction | null = null;
-  private readonly bodies = new BodiesNear();
+  private readonly bodies: BodiesNear;
   /** The connection dropped and is being restored; inputs are held back meanwhile. */
   private reconnectingNow = false;
   /**
@@ -79,6 +81,7 @@ export class GameSession {
     // Counts message bytes for the stats overlay (#156); a pass-through while nothing reads it.
     this.transport = meterTransport(transport);
     this.options = options;
+    this.bodies = new BodiesNear(options.passable);
     this.now = options.now ?? (() => performance.now());
   }
 

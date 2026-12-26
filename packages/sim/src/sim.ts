@@ -346,6 +346,8 @@ export interface CombatantOptions {
   hitbox?: { radius: number; height: number };
   /** How hard it is to shove aside (#331); 1, a grown person, if omitted. */
   weight?: number;
+  /** Players pass through it, and it through them (default false; #331). */
+  passable?: boolean;
   /** Tier for kill XP (#43; 1 = easiest). Omit for fighters that give no XP (training targets). */
   xpTier?: number;
   /** The `loot-table` rolled where it falls (#37); omit for fighters that drop nothing. */
@@ -1489,6 +1491,7 @@ export function createSim(options: SimOptions): Sim {
       CombatProfile.moveset[eid] = o.moveset ?? config.combat.unarmedMoveset;
       CombatProfile.attackSpeed[eid] = stats.ATTACK_SPEED;
       CombatProfile.weight[eid] = o.weight ?? 1;
+      CombatProfile.passable[eid] = o.passable ?? false;
       CombatProfile.xpTier[eid] = o.xpTier;
       CombatProfile.lootTable[eid] = o.lootTable;
       CombatControl.buttons[eid] = 0;
@@ -1702,6 +1705,7 @@ export function createSim(options: SimOptions): Sim {
       areaWeakness: def.areaWeakness,
       hitbox: { radius, height },
       weight: def.body.weight,
+      passable: def.flight !== undefined,
       xpTier: def.xpTier,
     });
     // A body the character controller moves: every static collider stops it. A flier (#47) has

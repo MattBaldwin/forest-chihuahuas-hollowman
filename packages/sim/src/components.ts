@@ -174,6 +174,8 @@ const combatProfile = () => ({
   attackSpeed: [] as number[],
   /** How hard it is to shove aside (#331; 1: a grown person). */
   weight: [] as number[],
+  /** Takes no room: players pass through it, and it through them (a flier, #47). */
+  passable: [] as boolean[],
   /** Its tier for kill XP (#43); undefined gives no XP (training targets). */
   xpTier: [] as (number | undefined)[],
   /** The `loot-table` it drops when defeated (#37), if any. */
