@@ -349,4 +349,7 @@
   .sectionTitle {
     margin-bottom: 0;
   }
+  .panel {
+    gap: var(--space-3);
+  }
 }
