@@ -252,21 +252,19 @@ describe('sight (#333)', () => {
     } as Parameters<typeof EnemyType.define>[0]),
   ]);
 
-  /**
-   * Whether an enemy 8 m off notices them, a wall 1.2 m high standing 2 m in front, or none. Enemies
-   * look at the chest (1.08 m, standing), so right behind that wall a standing player is hidden too.
-   */
-  function seen(held: number, wall: boolean): boolean {
+  /** Whether an enemy 8 m off notices them, a wall 1.2 m high standing `wall` metres in front. */
+  function seen(held: number, wall: number | null): boolean {
     const staticWorld: StaticWorldData = {
       ...FLAT_GROUND,
-      primitives: wall
-        ? [
-            {
-              shape: { type: 'BOX', halfExtents: { x: 6, y: 0.6, z: 0.1 } },
-              position: { x: 0, y: 0.6, z: -2 },
-            },
-          ]
-        : [],
+      primitives:
+        wall !== null
+          ? [
+              {
+                shape: { type: 'BOX', halfExtents: { x: 6, y: 0.6, z: 0.1 } },
+                position: { x: 0, y: 0.6, z: -wall },
+              },
+            ]
+          : [],
     };
     const sim = createSim({ seed: 's', mode: 'MULTIPLAYER', staticWorld, content });
     const player = sim.addPlayer('p', { displayName: 'P' });
@@ -286,9 +284,11 @@ describe('sight (#333)', () => {
     return noticed;
   }
 
-  it('hides a crouched player behind a 1.2 m wall, and nobody in the open', () => {
-    expect(seen(0, true)).toBe(true);
-    expect(seen(CROUCH, true)).toBe(false);
-    expect(seen(CROUCH, false)).toBe(true);
+  it('hides a crouched player behind a 1.2 m wall and no standing one, right behind it or 2 m off', () => {
+    for (const wall of [0.5, 1, 2]) {
+      expect(seen(0, wall), `standing, ${wall} m`).toBe(true);
+      expect(seen(CROUCH, wall), `crouched, ${wall} m`).toBe(false);
+    }
+    expect(seen(CROUCH, null)).toBe(true);
   });
 });

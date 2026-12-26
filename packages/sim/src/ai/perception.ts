@@ -24,13 +24,18 @@ export interface Candidate {
   x: number;
   y: number;
   z: number;
-  /** Hit capsule height (its chest is where it is looked at). */
+  /** Hit capsule height (`SEEN_HEIGHT` of it is where it is looked at). */
   height: number;
 }
 
 /** Where on a fighter eyes are, and what of it is looked at, as shares of its height. */
 export const EYE_HEIGHT = 0.9;
 export const CHEST_HEIGHT = 0.6;
+/**
+ * What of a target is looked for (#333): its shoulders, so a standing player shows over a 1.2 m wall
+ * right in front of them (1.35 m) and a crouched one does not (1.01 m).
+ */
+export const SEEN_HEIGHT = 0.75;
 
 /**
  * One perception of one enemy (#44): who it sees, what it hears, and its awareness of each.
@@ -38,7 +43,7 @@ export const CHEST_HEIGHT = 0.6;
  * Sight: anything within its near sense; otherwise within its sight range (scaled by the light at
  * the target, from `darkSightFactor` in darkness to the full range in full light), inside its view
  * cone, with nothing static (trunks, rocks, the ground) on the line from its eyes to the target's
- * chest. Seeing raises awareness, faster up close; hearing a fighter's noise raises it by the
+ * shoulders. Seeing raises awareness, faster up close; hearing a fighter's noise raises it by the
  * noise's strength there; awareness of anyone neither seen nor heard decays.
  */
 export function perceive(
@@ -58,7 +63,7 @@ export function perceive(
     const dx = t.x - me.x;
     const dz = t.z - me.z;
     const d = Math.hypot(dx, dz);
-    const chestY = t.y + t.height * CHEST_HEIGHT;
+    const chestY = t.y + t.height * SEEN_HEIGHT;
     let seen = d <= p.nearSenseRadius;
     let range = p.nearSenseRadius;
     if (!seen) {
