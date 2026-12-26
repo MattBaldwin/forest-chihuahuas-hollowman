@@ -195,16 +195,15 @@ function build(): Record<CarvedName, Carving> {
       // Hooded head, the hood's peak falling behind it.
       ell(13.8, 6.6, 3.3, 3.2, 0, 360, 12),
       P(10.6, 5.6, 9.0, 10.0, 12.6, 9.0),
-      // Hunched back, the knee up in front, the other knee down, a hand on the knee.
+      // Hunched back, the knee up in front, the other knee down (#296 round 7: no hand).
       // Each limb in straight pieces that overlap at the joint: a bent band folds over itself at
       // the inside of the bend and leaves a hole there (#296 round 7).
-      taper([[12.6, 9.4], [10.2, 12.4]], 6.2, 5.8),
-      taper([[10.6, 11.6], [8.6, 16.8]], 5.8, 5.2),
+      taper([[12.6, 9.4], [10.2, 12.4]], 5.4, 5.0),
+      taper([[10.6, 11.6], [8.6, 16.8]], 5.0, 4.4),
       taper([[8.4, 17.2], [15.2, 15.4]], 3.9, 3.7),
       taper([[14.6, 15.0], [16.6, 21.8]], 3.7, 3.3),
       taper([[8.6, 16.6], [7.4, 21.2]], 3.9, 3.5),
       taper([[8.6, 20.6], [2.4, 21.8]], 3.3, 3.0),
-      taper([[12.2, 10.8], [16.6, 13.4]], 2.8, 2.6),
     ],
     // The dark of the hood's opening.
     cuts: [slit(15.2, 5.2, 15.8, 8.4, 1.6)],
