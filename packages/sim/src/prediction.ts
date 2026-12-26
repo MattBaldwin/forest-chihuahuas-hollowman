@@ -105,6 +105,11 @@ export interface PredictorOptions {
   /** Must match the authority's collision world. */
   staticWorld: StaticWorldData;
   movement?: Partial<MovementConfig>;
+  /**
+   * Whether the authority has the downed rules (`WELCOME.downedRules`, #42): with them a downed
+   * player crawls, without them a defeated one cannot move. Default off, as the authority's.
+   */
+  downedRules?: boolean;
   /** Keep predicted states for this many inputs (older ones cannot be reconciled against). */
   historySize?: number;
 }
@@ -146,6 +151,7 @@ export class Predictor {
       mode: 'SINGLE_PLAYER',
       systems: MOVEMENT_SYSTEMS,
       staticWorld: options.staticWorld,
+      downedRulesOn: options.downedRules ?? false,
       ...(options.movement ? { config: { movement: options.movement } } : {}),
     });
     this.historySize = options.historySize ?? 64;

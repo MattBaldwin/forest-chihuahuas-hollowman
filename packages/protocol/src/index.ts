@@ -3,6 +3,7 @@
  * Transport-agnostic: no Colyseus (or any network library) imports here.
  */
 export * from './appearance';
+export * from './chihuahuas';
 export * from './combat';
 export * from './comms';
 export * from './crafting';
@@ -15,6 +16,7 @@ export * from './intent';
 export * from './interaction';
 export * from './inventory';
 export * from './stash';
+export * from './downed';
 export * from './loot';
 export * from './lobby';
 export * from './messages';

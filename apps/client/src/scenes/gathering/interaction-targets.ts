@@ -58,6 +58,34 @@ export interface TargetBounds {
  */
 export const SWITCH_MARGIN = 0.12;
 
+/** How big a downed player and a pack are, for reach (as the sim's, #42). */
+const DOWNED_RADIUS = 0.4;
+const PACK_RADIUS = 0.35;
+/** How tall a downed player lying down and a pack are drawn, about (m), for the tag (#296). */
+const DOWNED_HEIGHT = 0.5;
+const PACK_HEIGHT = 0.4;
+
+/** A downed teammate the local player could revive (#42). */
+export interface DownedLook {
+  id: EntityId;
+  x: number;
+  /** Ground height, m (#296: the ring sits on it). Default 0. */
+  y?: number;
+  z: number;
+  name: string;
+}
+
+/** A pack the local player may take (#42): theirs, or shared since dawn. */
+export interface PackLook {
+  id: EntityId;
+  x: number;
+  /** Ground height, m (#296: the ring sits on it). Default 0. */
+  y?: number;
+  z: number;
+  /** "your pack", "Ana's pack". */
+  name: string;
+}
+
 /** How big a container is, for reach (as the sim's, #37). */
 const CONTAINER_RADIUS = 0.35;
 /**
@@ -101,7 +129,7 @@ export interface InteractionTargetsOptions {
   containerShape?: (form: string) => DrawnShape | undefined;
 }
 
-type PickKind = 'NODE' | 'CONTAINER' | 'ITEM' | 'STASH';
+type PickKind = 'NODE' | 'CONTAINER' | 'ITEM' | 'STASH' | 'DOWNED' | 'PACK';
 
 /** Everything the picker reads each frame. */
 export interface LookState {
@@ -117,6 +145,10 @@ export interface LookState {
   item: (id: EntityId) => EntityState | undefined;
   /** The camp stash (#38), once the authority has said where it is. */
   stash?: { id: EntityId; x: number; y?: number; z: number; radius: number } | null;
+  /** Downed teammates (#42). */
+  downed?: readonly DownedLook[];
+  /** Packs the player may take (#42). */
+  packs?: readonly PackLook[];
   /** Searched containers (never offered, #37). */
   searched?: ReadonlySet<number>;
   /** How many containers this game has (#37): ids at or above are never offered. Default 0. */
@@ -191,6 +223,9 @@ export class InteractionTargets {
       if (!t) continue;
       consider('ITEM', id, targetScore(look.x, look.z, look.yaw, t.x, t.z, ITEM_RADIUS));
     }
+    for (const p of look.packs ?? []) {
+      consider('PACK', p.id, targetScore(look.x, look.z, look.yaw, p.x, p.z, PACK_RADIUS));
+    }
     const stash = look.stash;
     if (stash) {
       consider(
@@ -203,6 +238,26 @@ export class InteractionTargets {
     if (cur && Number.isFinite(held) && held - SWITCH_MARGIN <= best) {
       kind = cur.kind;
       pickedId = cur.id;
+    }
+    // A downed teammate comes first within reach: getting them up is what matters (#42). Among
+    // several, the best aimed at, held the same way.
+    let downedBest = Infinity;
+    let downedHeld = Infinity;
+    let downedId = -1;
+    for (const d of look.downed ?? []) {
+      const score = targetScore(look.x, look.z, look.yaw, d.x, d.z, DOWNED_RADIUS);
+      if (cur && cur.kind === 'DOWNED' && cur.id === d.id) downedHeld = score;
+      if (score < downedBest) {
+        downedBest = score;
+        downedId = d.id;
+      }
+    }
+    if (downedId >= 0) {
+      kind = 'DOWNED';
+      pickedId =
+        Number.isFinite(downedHeld) && downedHeld - SWITCH_MARGIN <= downedBest
+          ? cur!.id
+          : downedId;
     }
     this.hasPicked = false;
     const prompt = kind === null ? null : this.promptFor(kind, pickedId, look);
@@ -230,6 +285,18 @@ export class InteractionTargets {
           this.setPicked(k.x, k.y, k.z, CONTAINER_RADIUS, CONTAINER_HEIGHT, shape, k.yaw, 1);
         }
         return this.containerPrompt(id);
+      }
+      case 'DOWNED': {
+        const d = look.downed?.find((x) => x.id === id);
+        if (!d) return null;
+        this.setPicked(d.x, d.y ?? 0, d.z, DOWNED_RADIUS, DOWNED_HEIGHT);
+        return this.namedPrompt('DOWNED_PLAYER', d.id, 'Revive', d.name);
+      }
+      case 'PACK': {
+        const p = look.packs?.find((x) => x.id === id);
+        if (!p) return null;
+        this.setPicked(p.x, p.y ?? 0, p.z, PACK_RADIUS, PACK_HEIGHT);
+        return this.namedPrompt('PACK', p.id, 'Take', p.name);
       }
       case 'NODE': {
         const n = this.nodes[id];
@@ -289,6 +356,22 @@ export class InteractionTargets {
         name: resolveText(def.name),
         ...(missingTool ? { missingTool } : {}),
       };
+      this.prompts.set(key, prompt);
+    }
+    return prompt;
+  }
+
+  /** A prompt for a target the authority names by entity id (a downed teammate, a pack). */
+  private namedPrompt(
+    kind: 'DOWNED_PLAYER' | 'PACK',
+    id: EntityId,
+    verb: string,
+    name: string,
+  ): PromptTarget {
+    const key = `${kind}:${id}:${name}`;
+    let prompt = this.prompts.get(key);
+    if (!prompt) {
+      prompt = { target: { kind, id }, verb, name };
       this.prompts.set(key, prompt);
     }
     return prompt;

@@ -146,6 +146,8 @@ export function refusalText(reason: string, prompt?: PromptTarget | null): strin
       return 'Stopped: you moved';
     case 'DAMAGED':
       return 'Stopped: you were hurt';
+    case 'NOT_YOURS':
+      return 'Theirs until dawn';
     default:
       return 'Can’t do that now';
   }
@@ -199,7 +201,9 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
       const label =
         prompt && sameTarget(prompt.target, e.target)
           ? `${progressive(prompt.verb)} ${prompt.name}`
-          : 'Working…';
+          : e.target.kind === 'CHIHUAHUA'
+            ? 'Offering…'
+            : 'Working…';
       channel = { target: e.target, label, startedAt: now(), durationMs: e.durationMs };
       changed = true;
     } else if (e.type === 'INTERACTION_ENDED') {

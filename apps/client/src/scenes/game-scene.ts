@@ -43,6 +43,7 @@ import { DEBUG_HANDLES } from '../debug';
 import { glDebugFlags } from '../engine/debug/gl-debug-flags';
 import { type ContextGuard, contextGuard, guardedContext } from '../engine/context-loss';
 import { TOUCH_TARGET_FPS, touchPrimary } from '../engine/touch';
+import { changedSince, onRedrawRequest, StillFrame } from '../engine/still-frame';
 import { ContactShadows, type Footprint } from '../engine/contact-shadows';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
@@ -89,6 +90,7 @@ import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
 import { interactionStore, pressInteract, resetInteractionState } from '../state/interaction-store';
+import { resetChihuahuaState } from '../state/chihuahua-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
 import { CampStashView } from './camp/camp-stash-view';
@@ -310,9 +312,21 @@ export function createGameScene({
   // vegetation is still being built leaves `impostorsLost` set for the load to finish.
   let impostorsLost = false;
   let restoring: Promise<void> = Promise.resolve();
+  // While single player is paused the world is drawn once and the picture kept (#354).
+  const still = new StillFrame();
+  const settingsChanged = changedSince<unknown>();
+  const gameChanged = changedSince<unknown>();
+  let stopRedraws = () => {};
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') still.invalidate();
+  };
   const onRestored = () => {
+    still.invalidate();
     impostorsLost = true;
-    restoring = restoreTextures(() => loadTexturePixels()).then(rebakeIfLost);
+    // Redrawn again once the textures and impostors are back, for a paused game's held picture.
+    restoring = restoreTextures(() => loadTexturePixels())
+      .then(rebakeIfLost)
+      .then(() => still.invalidate());
   };
   function rebakeIfLost() {
     if (!impostorsLost || !vegetation) return;
@@ -517,7 +531,8 @@ export function createGameScene({
       cameraWorld = new CameraWorld(PhysicsWorld, staticWorld);
       cameraCollider.attach(cameraWorld);
       session.enablePrediction((spawn) => {
-        const predictor = new Predictor({ staticWorld }, spawn);
+        const downedRules = session?.welcome?.downedRules ?? false;
+        const predictor = new Predictor({ staticWorld, downedRules }, spawn);
         return {
           predict: (cmd) => predictor.predict(cmd),
           reconcile: (server, ack, pending, exact) =>
@@ -734,6 +749,7 @@ export function createGameScene({
       // size at once), so the warm-up frame draws at the size every later frame uses and the
       // first frame does not reallocate the targets (#161).
       stopResize = renderer.onResize((w, h) => {
+        still.invalidate();
         camera.setAspect(w / h);
         combat?.setViewport(h);
         atmosphere?.setSize(w, h);
@@ -834,6 +850,8 @@ export function createGameScene({
       if (DEBUG_HANDLES) {
         Object.assign(window, {
           __FCH_SHADERS__: { warmUp: warm, programs: () => programCount(renderer.three) },
+          // Frames the scene has drawn (#354): it stops counting while a paused game holds still.
+          __FCH_FRAMES__: () => still.framesDrawn,
           // What combat presentation is showing (#40): live effects, and a fighter's treatment.
           __FCH_COMBAT__: {
             stats: () => combat?.stats ?? null,
@@ -936,6 +954,10 @@ export function createGameScene({
       gameLoadMark('loaded');
     },
     enter() {
+      still.invalidate();
+      stopRedraws();
+      stopRedraws = onRedrawRequest(() => still.invalidate());
+      document.addEventListener('visibilitychange', onVisible);
       input = new PlayerInput(renderer.domElement, getSettings, (s) =>
         viewStore.setState({ pointerLocked: s.locked, aiming: s.aiming }),
       );
@@ -946,6 +968,18 @@ export function createGameScene({
       // inputs, animation or effects, so a slow full-resolution review capture shows one instant.
       const holding = DEBUG_HANDLES && (window as { __FCH_HOLD__?: boolean }).__FCH_HOLD__ === true;
       const dt = holding ? 0 : frameDt;
+      // Paused (single player, a full panel open): draw once, then only when something that
+      // shows changes (#354). Review captures pause the game too, and keep drawing.
+      const capturing =
+        DEBUG_HANDLES &&
+        (holding ||
+          (window as { __FCH_CAPTURE_CAMERA__?: unknown }).__FCH_CAPTURE_CAMERA__ != null ||
+          (window as { __FCH_PHASE__?: unknown }).__FCH_PHASE__ !== undefined);
+      const holdPicture = session.paused && !capturing;
+      if (holdPicture && (settingsChanged(getSettings()) || gameChanged(gameStore.getState()))) {
+        still.invalidate();
+      }
+      if (!still.shouldDraw(holdPicture)) return;
       // Sample one input per client tick and send it with any unacknowledged ones.
       framePhases.begin('sim');
       // Snapshots that queued up since the last frame are reconciled once, against the newest.
@@ -1113,6 +1147,9 @@ export function createGameScene({
       }
     },
     exit() {
+      stopRedraws();
+      stopRedraws = () => {};
+      document.removeEventListener('visibilitychange', onVisible);
       input?.dispose();
       input = null;
       viewStore.setState(INITIAL_VIEW_STATE);
@@ -1181,6 +1218,7 @@ export function createGameScene({
       }
       gathering = null;
       resetInteractionState();
+      resetChihuahuaState();
       vegetation?.dispose();
       vegetation = null;
       atmosphere?.dispose();

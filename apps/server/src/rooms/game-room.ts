@@ -153,6 +153,8 @@ export class GameRoom extends Room {
   static infiltratorArcId: string | null = null;
   /** Lootable containers on in this server's games (`LOOT_CONTAINERS=on`, #37); else the preset's. */
   static lootContainers = false;
+  /** The downed rules on in this server's games (`DOWNED_RULES=on`, #42); else the preset's. */
+  static downedRules = false;
   override maxClients = MAX_PLAYERS;
   /** Inputs arrive at 20 Hz; anything far above that is abuse and disconnects the client. */
   override maxMessagesPerSecond = MAX_CLIENT_MESSAGES_PER_SECOND;
@@ -207,6 +209,7 @@ export class GameRoom extends Room {
         // Each game's own loot (#37); the room keeps it as `sim.lootSeed`.
         lootSeed: newRoomSeed(),
         ...(GameRoom.lootContainers ? { containersOn: true } : {}),
+        ...(GameRoom.downedRules ? { downedRulesOn: true } : {}),
         mode: 'MULTIPLAYER',
         world,
         staticPhysics,
@@ -307,6 +310,7 @@ export class GameRoom extends Room {
       seed: String(sim.seed),
       tick: sim.tick,
       ...serverWorldVersion(),
+      ...(sim.downedRulesOn ? { downedRules: true } : {}),
     };
     client.send(welcome.type, welcome);
     const snapshot = sim.snapshot();
@@ -316,7 +320,7 @@ export class GameRoom extends Room {
     this.sendSnapshot(client, wireFrame(snapshot), snapshot);
     // A fresh client (join, reconnect, reload) needs its private inventory, equipment and XP once,
     // which resource nodes are spent (#34) and containers searched (#37), and the shared camp
-    // stash (#38).
+    // stash (#38), and their party of chihuahuas (#64).
     const sync = [
       sim.phaseSync(),
       sim.inventorySync(client.sessionId),
@@ -326,7 +330,10 @@ export class GameRoom extends Room {
       sim.containerSync(),
       this.comms.sync(this.commsTime()),
       sim.progressionSync(client.sessionId),
+      ...sim.packSync(), // where everyone's packs lie (#42)
       sim.recipesSync(client.sessionId),
+      sim.partySync(client.sessionId),
+      sim.wildChihuahuaSync(),
     ].filter((e) => e !== undefined);
     if (sync.length > 0) {
       client.send('EVENTS', { type: 'EVENTS', events: sync } satisfies EventsMessage);

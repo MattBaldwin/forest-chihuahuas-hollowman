@@ -84,9 +84,10 @@ world gets (`worldColliders()`), so #280's camp props become obstacles without f
   leash again.
 - **Light is what the player sees.** The light an enemy answers (stun, avoid, vulnerability) and
   sees by is blocked by static geometry: each source that would light the point costs one static
-  ray. The flashlight's content cone is 32°, the beam the client draws (16° each side in
-  landscape). A client test fails if the two drift apart. Held upright, the client widens the beam
-  to 19° each side; that wider rim is soft and dim, and the sim does not count it.
+  ray. The flashlight's content cone is 38°, the widest beam the client draws (19° each side on a
+  phone held upright, as the owner plays; 16° sideways). Sideways, the sim errs a few degrees in
+  the player's favour. A client test checks the cone against both beams, and any look setting
+  with an `upright` twin is tested both ways.
 - **Why a blow did nothing.** A hit on a `VULNERABLE_ONLY_IN` creature outside its light carries
   `immune: 'UNLIT'` on `ENTITY_DAMAGED` (additive), so the client can show the player why.
 - **Not only enemies.** Nothing in the framework assumes a creature is hostile to players. Who it
