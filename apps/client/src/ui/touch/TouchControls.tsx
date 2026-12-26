@@ -31,6 +31,7 @@ import {
 } from '../../input/touch/touch-layout';
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
+import { lightShown } from '../../state/light-shown';
 import { useNameOnUse } from '../../state/tag-store';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
@@ -326,6 +327,8 @@ export function TouchOverlay() {
     }
     const crouch = buttonRefs.current.get('crouch');
     if (crouch) crouch.dataset.on = touchSink()?.isHeld('crouch') ? 'true' : 'false';
+    const light = buttonRefs.current.get('flashlight');
+    if (light) light.dataset.on = lightShown() ? 'true' : 'false';
   }
 
   useLayoutEffect(() => {

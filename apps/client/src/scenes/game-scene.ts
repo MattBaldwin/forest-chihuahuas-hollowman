@@ -50,6 +50,7 @@ import { CampfireView } from '../engine/lighting/campfire-view';
 import { SimFireFollower } from '../engine/lighting/sim-fire';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
 import { FlashlightSwitch } from '../engine/lighting/flashlight-switch';
+import { setLightShown } from '../state/light-shown';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
 import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
 import {
@@ -1115,6 +1116,7 @@ export function createGameScene({
           // The local beam points at what the crosshair is on (#273: 20 m out along the view on
           // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlight.shown(simLightOn(h.id), time);
+          setLightShown(h.flashlight.on);
           aimPoint.copy(crosshairAt);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
@@ -1222,6 +1224,7 @@ export function createGameScene({
       setPromptBottom(null);
       setTagSpot(null);
       setPlayerBox(null);
+      setLightShown(false);
       tagKind = null;
       pings = null;
       stopCombatEvents();

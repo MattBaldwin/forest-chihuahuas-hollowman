@@ -217,12 +217,22 @@
     0 0 14px rgb(255 122 47 / 18%);
 }
 
+/* On (Light lit, Crouch held), #296 round 11 owner review: by fill, not colour alone. The disc is
+   filled pale amber and the glyph and caption go dark on it, so it reads on at a glance by day,
+   when the beam itself is barely visible. */
 .button[data-on='true'] {
-  color: var(--color-flame);
+  color: rgb(28 20 8);
 }
 
 .button[data-on='true']::before {
-  border-color: rgb(255 196 92 / 60%);
+  background: radial-gradient(circle at 50% 35%, rgb(255 226 160), rgb(236 178 82));
+  border-color: rgb(255 236 190 / 90%);
+  opacity: 1;
+}
+
+.button[data-on='true'] .caption {
+  color: rgb(28 20 8);
+  text-shadow: none;
 }
 
 /*
