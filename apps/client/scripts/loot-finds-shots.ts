@@ -1,5 +1,5 @@
 /**
- * Captures of a searched backpack's finds on the ground (#341: items on the ground are built at
+ * Captures of a searched backpack's finds on the ground (#341, #352: items on the ground are baked at
  * `GROUND_DETAIL`), on an iPhone in portrait, by day and by night. Serve a debug-handles build:
  *
  *   VITE_DEBUG_HANDLES=true pnpm --filter @fch/client exec vite build --outDir dist-e2e
@@ -51,7 +51,7 @@ try {
     await prompt.filter({ hasText: 'Search Backpack' }).waitFor();
     await prompt.tap();
     await prompt.filter({ hasText: 'Pick up' }).waitFor();
-    // Every find's model built (one a frame) and the view settled.
+    // Every find's baked model loaded (#352) and the view settled.
     await page.waitForTimeout(12_000);
     const finds = await page.evaluate(() => {
       const s = (window as unknown as Handles).__FCH__.game.getState();

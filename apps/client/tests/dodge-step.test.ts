@@ -87,6 +87,14 @@ describe.each(BODY_FRAMES)('a dodging %s body', (frame) => {
       last = f;
     });
     for (const l of lifted) expect(l, 'a foot leaves the ground').toBeGreaterThan(0.06);
+    // Seen from the hips, the legs never wait and then snap out: they move as long as it goes.
+    const legs = frames.map((f) => f.feet.map((p) => p.clone().sub(f.hips)));
+    for (let i = 2; share === 1 && i <= 11; i++) {
+      const moved = [0, 1].map((k) => legs[i]![k]!.distanceTo(legs[i - 1]![k]!));
+      expect(Math.max(...moved), `the quicker foot, frame ${i} (m)`).toBeGreaterThan(0.05);
+      expect(Math.max(...moved), `the quicker foot, frame ${i} (m)`).toBeLessThan(0.24);
+      expect(Math.abs(frames[i]!.hips.y - frames[i - 1]!.hips.y)).toBeLessThan(0.1);
+    }
     // Up again about 6 frames after the sim is done, where the sim put it.
     const end = frames[17]!;
     for (const side of [0, 1])

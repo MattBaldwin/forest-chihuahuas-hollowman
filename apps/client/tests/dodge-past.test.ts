@@ -48,6 +48,14 @@ describe('dodgePast (#310)', () => {
     expect(run({ moveY: 1 }, [{ x: 0, z: -2, radius: 0.6 }]).near[0]).toBeGreaterThan(1.05);
   });
 
+  it('makes more room for one who reels from a blow, and leans', () => {
+    for (const far of [1.4, 2]) {
+      const foe = { x: 0, z: -far };
+      const more = run({ moveY: 1 }, [{ ...foe, reeling: true }]).near[0]!;
+      expect(more - run({ moveY: 1 }, [foe]).near[0]!).toBeGreaterThan(0.2);
+    }
+  });
+
   it('goes to the side the stick leans to, and dead on to the given one', () => {
     const foe = { x: 0, z: -1.6 };
     expect(run({ moveX: 0.2, moveY: 0.9 }, [foe], -1).cmd.moveX).toBeGreaterThan(0.4);
