@@ -318,11 +318,12 @@
 }
 
 .button[data-afford='false'] > svg {
-  opacity: 0.55;
+  opacity: 0.45;
 }
 
+/* The word dims with the glyph (round 7 captures: a bright caption read as "ready"). */
 .button[data-afford='false'] .caption {
-  color: var(--color-ink);
+  color: var(--color-ink-soft);
 }
 
 /* Not available (#296 round 5 review: one look for it): the disc stays, its glyph and caption
