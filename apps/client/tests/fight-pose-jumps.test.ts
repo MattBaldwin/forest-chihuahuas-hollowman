@@ -1,6 +1,6 @@
 import { DEFAULT_APPEARANCE, type EntityId } from '@fch/protocol';
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { PlayerView } from '../src/characters/player-view';
 import { fightStage, type Stage } from './fixtures/fight-stage';
 import { loadRealRig } from './fixtures/real-rig';
@@ -242,6 +242,9 @@ async function recorded() {
   }
   return most;
 }
+
+// The bodies and the content are read once, before the clock of the first test starts.
+beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dispose());
 
 describe('a fight, frame by frame', () => {
   it.each(FIGHTS)('$name: nobody changes pose in one frame', async (fight) => {

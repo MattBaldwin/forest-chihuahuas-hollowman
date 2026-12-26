@@ -1,6 +1,6 @@
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
 import { Quaternion, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { PlayerView } from '../src/characters/player-view';
 import { loadRealRig } from './fixtures/real-rig';
 
@@ -52,6 +52,9 @@ async function worst(after: number, bearing: number, heavy: boolean, close: bool
   view.dispose();
   return most;
 }
+
+// The bodies are read once, before the clock of the first test starts.
+beforeAll(async () => void (await worst(0, 0, false, false)));
 
 describe('struck again while still reeling', () => {
   it.each([false, true])('goes on from the pose it is in (staggered: %s)', async (heavy) => {

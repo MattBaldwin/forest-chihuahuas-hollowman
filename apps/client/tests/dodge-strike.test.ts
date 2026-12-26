@@ -250,7 +250,11 @@ function strike(run: Run) {
   return out;
 }
 
-beforeAll(() => initSim());
+// The physics and the content are read once, before the clock of the first test starts.
+beforeAll(async () => {
+  await initSim();
+  strike({ aspect: 1, far: 1, side: 1, tap: 0.3 });
+});
 
 const TAPS = [0.1, 0.2, 0.3, 0.4, 0.5];
 const FAR = [1, 1.3, 1.6, 1.9];

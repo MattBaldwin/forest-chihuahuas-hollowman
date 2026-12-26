@@ -1,6 +1,6 @@
 import type { EntityId, SimEvent } from '@fch/protocol';
 import { Vector3 } from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 
 /*
@@ -64,6 +64,9 @@ async function touches(foe: string, foes: { ahead: number; right: number }[]): P
   stage.dispose();
   return out;
 }
+
+// The bodies and the content are read once, before the clock of the first test starts.
+beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dispose());
 
 describe('claws', () => {
   it.each([
