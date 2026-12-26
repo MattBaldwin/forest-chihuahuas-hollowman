@@ -41,6 +41,11 @@ export interface CameraConfig {
    * easing back to the full rig as the boom extends. At 1 and `pivotHeight` nothing changes.
    */
   closePivotHeight: number;
+  /**
+   * The pivot while the player crouches (#333): under any roof they fit under, with room for the
+   * collision sphere, before they can be there.
+   */
+  crouchPivotHeight: number;
   closeShoulderScale: number;
   /**
    * The boom's resting tilt (radians, negative = down), added to the look pitch: the camera
@@ -110,6 +115,11 @@ function spring(s: Float64Array, goal: number, rate: number, dt: number): void {
 export const THIN_MARGIN = 0.5;
 export const THIN_EASE_RATE = 6;
 
+/** How fast the view goes down and up with a crouch (1/s): there before the body is (0.25 s). */
+const CROUCH_RATE = 14;
+/** How fast the view tilts back once out from under a roof (1/s). */
+const LEVEL_OUT = 4;
+
 export const DEFAULT_CAMERA: CameraConfig = {
   pivotHeight: 1.6,
   distance: 3.4,
@@ -126,6 +136,7 @@ export const DEFAULT_CAMERA: CameraConfig = {
   shoulderRate: 10,
   groundClearance: 0.2,
   closePivotHeight: 1.6,
+  crouchPivotHeight: 1.05,
   closeShoulderScale: 1,
   viewPitch: 0,
   aimTilt: 0,
@@ -209,6 +220,7 @@ const BLENDED_KEYS = [
   'aimFov',
   'aimTilt',
   'closePivotHeight',
+  'crouchPivotHeight',
   'closeShoulderScale',
   'viewPitch',
   'fightShoulder',
@@ -227,6 +239,10 @@ export interface CameraInput {
   side: 1 | -1;
   /** An enemy is near, or blows are being traded (`FightView`). */
   fighting?: boolean;
+  /** The player is down in a crouch, or on the way (#333). */
+  crouched?: boolean;
+  /** Something low is overhead: the boom may not rise behind them (#333). */
+  roofed?: boolean;
   /** They dodged, and have not struck since. */
   dodged?: boolean;
 }
@@ -259,6 +275,10 @@ export class ThirdPersonCamera {
    */
   private readonly thin = new Float64Array(3);
   private aimBlend = 0;
+  /** How far the view is down with a crouch (0..1). */
+  private crouch = 0;
+  /** How far the boom is held level under a roof (0..1). */
+  private level = 0;
   /** The fighting view: [0] how far it is in (0..1), [1] how fast that changes (1/s). */
   private readonly fight = new Float64Array(2);
   /** How far it is back for a dodge (0..1), and how fast that changes (1/s). */
@@ -370,6 +390,7 @@ export class ThirdPersonCamera {
     const c = this.active;
     const collider = this.collider;
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);
+    this.crouch = damp(this.crouch, input.crouched ? 1 : 0, CROUCH_RATE, dt);
     this.shoulderBlend = damp(this.shoulderBlend, input.side, c.shoulderRate, dt);
     // The spring's exact answer after `dt`, so it looks the same at any frame rate.
     spring(this.fight, input.fighting ? 1 : 0, input.fighting ? FIGHT_IN : FIGHT_OUT, dt);
@@ -405,17 +426,23 @@ export class ThirdPersonCamera {
 
     // Pivot above the feet; right vector and look direction (see camera-rig.ts).
     const px = input.focus.x;
-    const py = input.focus.y + c.pivotHeight;
+    const pivotHeight = c.pivotHeight + (c.crouchPivotHeight - c.pivotHeight) * this.crouch;
+    const py = input.focus.y + pivotHeight;
     const pz = input.focus.z;
     // The boom orbits the pivot at the look plus `viewPitch`; the camera looks along the look
     // plus `aimTilt` (the same on the landscape rig, where both are 0).
     const viewPitch = c.viewPitch + c.fightPitch * fight;
-    const pitch = clamp(input.pitch + viewPitch, -MAX_PITCH, MAX_PITCH);
+    // Under a roof the whole view tilts up until the boom is level, or its edge would push the
+    // camera onto their head.
+    const lift = Math.max(0, -(input.pitch + viewPitch)) * this.level;
+    const pitch = clamp(input.pitch + viewPitch + lift, -MAX_PITCH, MAX_PITCH);
     // The same number when the two tilts match (the landscape rig): reused rather than computed
     // again, because a second double handed to the camera's rotation was boxed on the heap every
     // frame (about 16 B a frame since #273; measured in #277). The upright rig still pays it.
     const aim =
-      c.aimTilt === viewPitch ? pitch : clamp(input.pitch + c.aimTilt, -MAX_PITCH, MAX_PITCH);
+      c.aimTilt === viewPitch
+        ? pitch
+        : clamp(input.pitch + c.aimTilt + lift, -MAX_PITCH, MAX_PITCH);
     const sinYaw = Math.sin(input.yaw);
     const cosYaw = Math.cos(input.yaw);
     const cosPitch = Math.cos(pitch);
@@ -446,6 +473,25 @@ export class ThirdPersonCamera {
     }
     const sx = px + rx * side * sideAllowed;
     const sz = pz + rz * side * sideAllowed;
+
+    // Out from under it, level still until the boom is clear of its edge too.
+    let level = input.roofed === true;
+    if (!level && lift > 0.01 && collider) {
+      const up = pitch - lift;
+      const flat = Math.cos(up);
+      level =
+        collider.sweepSphere(
+          sx,
+          py,
+          sz,
+          sinYaw * flat,
+          -Math.sin(up),
+          cosYaw * flat,
+          distance,
+          c.collisionRadius,
+        ) !== null;
+    }
+    this.level = damp(this.level, level ? 1 : 0, level ? CROUCH_RATE : LEVEL_OUT, dt);
 
     let allowed = distance;
     if (distance < 1e-6) {

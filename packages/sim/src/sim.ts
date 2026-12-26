@@ -312,6 +312,8 @@ export interface PlayerMotionState {
   prevButtons: number;
   /** How far down in a crouch (#333), ticks. Left out: as far as the roof above makes it. */
   low?: number | undefined;
+  /** Something low overhead holds them crouched. Only read out: worked out anew every tick. */
+  cramped?: boolean;
   /** Seq of the last applied input. */
   lastSeq: number;
   /** The command currently in effect (repeated while no newer one arrives). */
@@ -1324,6 +1326,7 @@ export function createSim(options: SimOptions): Sim {
         exhausted: Stamina.exhausted[eid] as boolean,
         prevButtons: Mover.prevButtons[eid] as number,
         low: Mover.low[eid],
+        cramped: Mover.cramped[eid] ?? false,
         lastSeq: PlayerInput.lastSeq[eid] as number,
         current: PlayerInput.current[eid],
         combat: copyCombat(Combat.state[eid] as CombatMotion),
