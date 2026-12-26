@@ -68,9 +68,11 @@ describe('the downed screen (#42)', () => {
     // A teammate is up: help can still come, and revived means gear kept (#296 round 10).
     const text = downedText({ bleedOutEndsTick: 100, alone: false }, false);
     expect(text.title).toBe('You’re down');
-    expect(text.stakes).toMatch(/Hold on: a teammate can still get you up, with all your gear/);
-    // What the clock means: at 0:00, camp, and the pack stays where they fell.
-    expect(text.hint).toMatch(/At 0:00 you wake at camp, and your pack stays here/);
+    // Round 12, H: what to do first, in the bright line.
+    expect(text.stakes).toBe('Crawl toward your teammate.');
+    // Then the dim line: revived means gear kept; at 0:00, camp, and the pack stays where they fell.
+    expect(text.hint).toMatch(/Revived, you keep your gear/);
+    expect(text.hint).toMatch(/At 0:00 you wake at camp; your pack stays here/);
     // Nobody can come: what happens at 0:00.
     expect(downedText({ bleedOutEndsTick: 100, alone: true }, false).stakes).toMatch(
       /Nobody can reach you\. At 0:00 you wake at camp, and your gear stays here in your pack/,
