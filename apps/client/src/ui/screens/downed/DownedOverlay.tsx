@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DownedState } from '@fch/protocol';
 import { gameStore, onGameEvents, useGameState } from '../../../state/game-store';
 import { secondsLeft } from '../../../scenes/downed/status-markers';
 import { downedText, respawnText, type DownedText } from './downed-text';
 import styles from './DownedOverlay.module.css';
+import { useFitBetween } from './fit-between';
 
 /**
  * The card after waking at camp stays up until the player walks this far from where they woke
@@ -59,15 +60,26 @@ export function DownedOverlay() {
   }, [down]);
 
   if (down) return <DownedCard down={down} everyoneDown={everyoneDown} tick={tick} />;
-  if (woke) {
-    return (
-      <div className={styles.card} data-tone="camp" data-testid="woke-at-camp" role="status">
-        <h2 className={styles.title}>{woke.title}</h2>
-        <p className={styles.stakes}>{woke.stakes}</p>
-      </div>
-    );
-  }
+  if (woke) return <WokeCard text={woke} />;
   return null;
+}
+
+/** The card after waking at camp: where their gear is. */
+function WokeCard({ text }: { text: DownedText }) {
+  const card = useRef<HTMLDivElement>(null);
+  useFitBetween(card);
+  return (
+    <div
+      ref={card}
+      className={styles.card}
+      data-tone="camp"
+      data-testid="woke-at-camp"
+      role="status"
+    >
+      <h2 className={styles.title}>{text.title}</h2>
+      <p className={styles.stakes}>{text.stakes}</p>
+    </div>
+  );
 }
 
 /** The card while down: the stakes and the seconds left (or that everyone is down). */
@@ -82,10 +94,13 @@ export function DownedCard({
 }) {
   const text = downedText(down, everyoneDown);
   const seconds = secondsLeft(down.bleedOutEndsTick, tick);
+  const card = useRef<HTMLDivElement>(null);
+  useFitBetween(card);
   return (
     <>
       <div className={styles.vignette} />
       <div
+        ref={card}
         className={styles.card}
         data-testid="downed-screen"
         data-keep-clear
