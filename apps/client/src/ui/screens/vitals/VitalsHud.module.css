@@ -28,8 +28,9 @@
 
 /* #296 rounds 5 and 6: room at the top for "−N" to rest above the bar inside the card, with
    air between them. (Over `.hud-legible`'s padding, which comes later.) */
+/* #296 round 7: room above the bar for "−N" to rest 4 pt or more inside the card's top edge. */
 section.vitals {
-  padding-top: 16px;
+  padding-top: 20px;
   padding-bottom: 5px;
 }
 
@@ -265,24 +266,20 @@ section.vitals {
     rgb(9 12 16 / 70%);
 }
 
-/* Under the track, lined up with its start, on a tab of the card itself (its fill and edge, joined
-   to it, rounded below): no box inside the card. Upright the card's bottom is 8 pt above the
-   top-right row, so the tab hangs only under the card's left part, clear of that row. */
+/* #296 round 7: inside the card, at the end of the stamina row (no tab hanging under the card).
+   The row's right room widens to fit it, so the track shortens rather than run under it. */
+.staminaRow[data-tired='true'] {
+  padding-right: 0;
+}
+
 .tired {
-  position: absolute;
-  top: calc(100% - 1px);
-  left: 22px;
-  padding: 1px 8px 3px;
+  flex: none;
   font-size: var(--font-size-xs);
   font-weight: 700;
   line-height: 12px;
   letter-spacing: 0.02em;
   color: var(--color-ink);
   white-space: nowrap;
-  background: var(--hud-panel-bg);
-  border: 1px solid var(--hud-panel-border);
-  border-top: 0;
-  border-radius: 0 0 8px 8px;
 }
 
 /* The low-health rim: the edges only, dim, so an enemy in the middle is never hidden. */

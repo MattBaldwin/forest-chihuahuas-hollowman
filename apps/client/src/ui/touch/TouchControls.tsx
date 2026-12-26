@@ -32,7 +32,8 @@ import { interactionStore, useInteractionState } from '../../state/interaction-s
 import { useNameOnUse } from '../../state/tag-store';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
-import { useTouchContext } from './touch-context';
+import { CANT, selectUnaffordable, useTouchContext } from './touch-context';
+import { useGameState } from '../../state/game-store';
 import { TouchGlyph } from './touch-icons';
 
 /**
@@ -163,6 +164,13 @@ function measure(root: HTMLElement | null, probe: HTMLElement | null): Viewport 
   };
 }
 
+/** Which `CANT` bit dims each stamina-paid button. */
+const CANT_BY_BUTTON: Partial<Record<TouchButtonId, number>> = {
+  attack: CANT.ATTACK,
+  dodge: CANT.DODGE,
+  block: CANT.BLOCK,
+};
+
 /** The overlay itself, whatever the input mode (tests render it directly). */
 export function TouchOverlay() {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -173,6 +181,8 @@ export function TouchOverlay() {
   const settings = useTouchSettings((s) => s);
   const ctx = useTouchContext();
   const channeling = useInteractionState((s) => s.channel !== null);
+  // #296 round 7: one rule for dimming. What the player can't pay for is dimmed; nothing else.
+  const cant = useGameState(selectUnaffordable);
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
   const promptName = useInteractionState((s) => s.prompt?.name ?? null);
@@ -420,6 +430,7 @@ export function TouchOverlay() {
             data-secondary={secondary ? 'true' : 'false'}
             data-ready={ready ? 'true' : 'false'}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
+            data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}
             style={{
               width: size,
               height: size,
