@@ -363,21 +363,17 @@ function build(): Record<CarvedName, Carving> {
   };
 
   // Pick up (#296 round 6 review: a hand that is still a hand at real size): Use's open hand,
-  // fingers down, reaching to a bone under it (#296 round 10 review: the pebble read as a blob;
-  // a bone is the plainest thing to pick up, and the tag in the world names one).
-  const pickOpts = { r: 180, s: 0.82, tx: -2.2, ty: -3.3 };
+  // fingers down, reaching to the ground. #296 round 12, H: no object under it (the bone showed
+  // for batteries too): a neutral hand that fits any item, over a short cut of ground.
+  const pickOpts = { r: 180, s: 0.9, tx: -1.4, ty: -2.2 };
   // prettier-ignore
   const pickUp: Carving = {
     body: [
       ...xfAll(hand(), pickOpts),
-      // The shaft, and a pair of knobs at each end.
-      taper([[7.6, 20.4], [16.4, 20.4]], 2.4, 2.4),
-      ell(6.6, 19.0, 1.7, 1.6, 0, 360, 10),
-      ell(6.6, 21.8, 1.7, 1.6, 0, 360, 10),
-      ell(17.4, 19.0, 1.7, 1.6, 0, 360, 10),
-      ell(17.4, 21.8, 1.7, 1.6, 0, 360, 10),
+      // The ground: a low, flat slab, wider than the hand.
+      P(4.2, 20.6, 19.8, 20.2, 20.4, 22.4, 3.6, 22.6),
     ],
-    cuts: [...xfAll([slit(9, 15.4, 15, 14.4, 0.9)], pickOpts), slit(9.2, 20.1, 14.8, 20.1, 0.6)],
+    cuts: xfAll([slit(9, 15.4, 15, 14.4, 0.9)], pickOpts),
   };
 
   // Attack: a club studded with nails.
