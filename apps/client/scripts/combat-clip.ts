@@ -127,6 +127,8 @@ const context = await browser.newContext({
 await context.addInitScript(PAGE_CLOCK);
 const page = await context.newPage();
 page.on('pageerror', (e) => console.error(e.message));
+const hp = Number(env.HP ?? 60);
+if (!(hp >= 1 && hp <= 1000)) throw new Error(`HP=${env.HP}: 1 to 1000, or the scene ignores it`);
 const query = new URLSearchParams({
   spar: '1',
   kit: '1',
@@ -148,6 +150,15 @@ await page.getByTestId('display-name').fill('Ana');
 await page.getByTestId('menu-single-player').click();
 await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
 console.log('in game');
+if (env.FOE) {
+  // The scene falls back to its scripted fighters quietly; a film of those would prove nothing.
+  await page.waitForFunction(() => {
+    const w = window as unknown as {
+      __FCH_SESSION__?: { mirror: { all(): Iterable<[number, { kind: string }]> } };
+    };
+    return [...(w.__FCH_SESSION__?.mirror.all() ?? [])].some(([, e]) => e.kind === 'ENEMY');
+  });
+}
 
 await page.waitForTimeout(1500);
 const equipped = await page.evaluate(() => {
@@ -292,7 +303,10 @@ for (let i = -settle; i < total; i++) {
   log.push(
     await page.evaluate(() => {
       const w = window as unknown as {
-        __FCH_SESSION__: { welcome: { entityId: number } };
+        __FCH_SESSION__: {
+          welcome: { entityId: number };
+          mirror: { all(): Iterable<[number, Record<string, unknown>]> };
+        };
         __FCH_COMBAT__: {
           swing(id: number): unknown;
           weapon(id: number): unknown;
@@ -303,6 +317,10 @@ for (let i = -settle; i < total; i++) {
         swing: w.__FCH_COMBAT__.swing(w.__FCH_SESSION__.welcome.entityId),
         weapon: w.__FCH_COMBAT__.weapon(w.__FCH_SESSION__.welcome.entityId),
         stats: w.__FCH_COMBAT__.stats(),
+        // Everyone who fights, as the newest snapshot has them: did the enemies come, and strike?
+        fighters: [...w.__FCH_SESSION__.mirror.all()]
+          .filter(([, e]) => e.combat)
+          .map(([id, e]) => ({ id, kind: e.kind, at: e.transform, combat: e.combat })),
         programs: /(\d+) programs/.exec(document.body.innerText)?.[1],
       };
     }),
