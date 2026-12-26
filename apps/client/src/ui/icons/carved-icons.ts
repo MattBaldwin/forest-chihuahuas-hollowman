@@ -192,7 +192,7 @@ function build(): Record<CarvedName, Carving> {
   // heel, the front thigh level to the knee and the shin straight down to a flat foot, a hand
   // resting on that knee. Limbs in straight pieces overlapping at the joints.
   // prettier-ignore
-  const crouchOpts = { s: 1.04, cx: 12, cy: 13 };
+  const crouchOpts = { s: 0.88, cx: 12, cy: 12.6 };
   const crouch: Carving = {
     body: xfAll(
       [

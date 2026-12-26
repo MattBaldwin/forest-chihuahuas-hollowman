@@ -31,3 +31,4 @@ DPR 3, iPhone 13-sized viewports (390x844 upright, 844x390 sideways), with the r
 - `states-toggled`: Crouch on, with the crouching figure.
 - `longname`: the bone under Pick up.
 - `fight` and `bothdown`: the long health bar, "−N" in the number's place, "Tired", and the heart cracked when low and broken at 0.
+- `crouch-caption-before` / `crouch-caption-after` (iPhone 13 upright, DPR 3): the crouching figure drawn a little smaller and higher, so the word CROUCH, the widest caption, clears the disc's rim by 2 pt (it was 1.4 pt; `touch-labels` asks for 2). The other captures in this folder still show the larger figure.
