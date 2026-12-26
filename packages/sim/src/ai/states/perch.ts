@@ -41,6 +41,8 @@ function below(b: Brain, v: AiView, me: { x: number; z: number }): number | null
   if (!at || !v.targetable(top.eid)) return null;
   const radius = b.def.flight?.diveRadius ?? 0;
   if (Math.hypot(at.x - me.x, at.z - me.z) > radius) return null;
+  // Nor into the camp fire's keep-out (#52).
+  if (insideFire(b, v, at)) return null;
   // Never down into light it shuns: whoever stands by a fire is safe from it.
   return v.shuns(b, { x: at.x, y: at.y + 1, z: at.z }) ? null : top.eid;
 }
@@ -48,4 +50,10 @@ function below(b: Brain, v: AiView, me: { x: number; z: number }): number | null
 /** Points a brain at a perch to climb back to: another one if it can, so it does not sit still. */
 export function nextPerch(b: Brain, v: AiView): void {
   b.perch = v.perchFor(b, b.perch);
+}
+
+/** Whether `at` is inside the camp fire's keep-out for `b` (#52). */
+export function insideFire(b: Brain, v: AiView, at: { x: number; z: number }): boolean {
+  const out = v.keepOut(b);
+  return out !== null && Math.hypot(at.x - out.x, at.z - out.z) < out.r;
 }

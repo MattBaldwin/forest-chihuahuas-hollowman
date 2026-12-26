@@ -10,6 +10,8 @@ export default ItemType.define({
   stackSize: 5,
   weight: 0.6,
   usableBy: 'PLAYER',
+  // Lights a dead camp fire, and is spent doing it (#52).
+  fire: { starter: true },
   equipSlot: 'OFF_HAND',
   stats: { LIGHT_RADIUS: 8, LIGHT_DURATION: 240, DAMAGE: 4 },
   asset: 'models/items/torch',

@@ -20,6 +20,8 @@ export default EnemyType.define({
   goreProfile: 'gore-profile.flesh',
   walkSpeed: 1.0,
   runSpeed: 5.6,
+  // A minion of the Hollowman: no firelight (#52).
+  fearsFire: true,
   ai: {
     temperament: 'HUNTER',
     patrolRadius: 8,

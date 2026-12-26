@@ -30,6 +30,11 @@ export interface SpawnerDeps {
    * the start of a game). Always, if absent.
    */
   enabled?(): boolean;
+  /**
+   * Whether a body of `bodyRadius` at the point would be inside the camp fire's safe zone (#52).
+   * Never, if absent.
+   */
+  insideFire?(x: number, z: number, bodyRadius: number): boolean;
   /** Whether a point is closed to spawns now (#46: near camp outside NIGHT). Never, if absent. */
   blockedAt?(x: number, z: number): boolean;
 }
@@ -79,6 +84,7 @@ export function createSpawner(deps: SpawnerDeps): (tick: number) => void {
   const mayStand = (def: EnemyDef, x: number, z: number): boolean => {
     if (deps.blockedAt?.(x, z)) return false;
     if (!deps.walkable(x, z, def.ai.maxWadeDepth) || deps.watched(x, z)) return false;
+    if (def.fearsFire && deps.insideFire?.(x, z, def.body.radius)) return false;
     const light = def.light;
     return light.kind === 'NONE' || deps.sourceLight(x, z) < light.threshold;
   };
