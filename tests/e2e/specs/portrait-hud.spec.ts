@@ -290,6 +290,41 @@ for (const [orientation, viewport] of [
       expect(shown.whole, 'whole rows in view').toBeGreaterThanOrEqual(4);
       if (vp.width > vp.height) {
         expect(shown.gap, 'the list reaches the bottom edge').toBeLessThanOrEqual(2);
+        // #296 round 10: each section's title is level with its first row's words, and the
+        // "more below" mark lies on no value (it sat across an "80%"), wherever the list is.
+        const view = page.getByTestId('menu-settings-view');
+        for (const at of [0, 0.5, 1]) {
+          await view.evaluate((v, f) => {
+            v.scrollTop = (v.scrollHeight - v.clientHeight) * f;
+            v.dispatchEvent(new Event('scroll'));
+          }, at);
+          await page.waitForTimeout(250);
+          const look = await view.evaluate((v) => {
+            const box = (e: Element) => e.getBoundingClientRect();
+            const mark = document.querySelector('[data-testid="menu-settings-more"]')!;
+            const m = box(mark);
+            const markShown = Number(getComputedStyle(mark).opacity) > 0;
+            const onValue = Array.from(v.querySelectorAll('output')).some((o) => {
+              const r = box(o);
+              return r.left < m.right && r.right > m.left && r.top < m.bottom && r.bottom > m.top;
+            });
+            const levels = Array.from(v.querySelectorAll('section')).map((s) => {
+              const t = box(s.querySelector('h3')!);
+              const first = s.querySelector('span, label, button')!;
+              return {
+                title: s.querySelector('h3')!.textContent,
+                dy: t.bottom - box(first).bottom,
+              };
+            });
+            return { markShown, onValue, levels };
+          });
+          if (look.markShown) expect(look.onValue, `at ${at}: the mark is on a value`).toBe(false);
+          if (at === 0) {
+            const graphics = look.levels.find((l) => /graphics/i.test(l.title ?? ''))!;
+            expect(Math.abs(graphics.dy), 'GRAPHICS level with Quality').toBeLessThanOrEqual(3);
+          }
+        }
+        await view.evaluate((v) => (v.scrollTop = 0));
       }
       await page.getByTestId('menu-settings-done').tap();
       await expect(page.getByTestId('menu-back')).toBeVisible();
