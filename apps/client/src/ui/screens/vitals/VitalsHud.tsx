@@ -9,6 +9,9 @@ import { playHeartbeat } from '../../../audio/heartbeat';
 import { playerOnScreen } from '../../../camera/player-screen';
 import { useGameState, type ClientGameState } from '../../../state/game-store';
 import { selectThreat } from '../../touch/touch-context';
+import { CarvedEdge } from '../../carved/CarvedEdge';
+import { CarvedIcon } from '../../icons/CarvedIcon';
+import { TAG_CHISEL } from '../../carved/carved-edge';
 import styles from './VitalsHud.module.css';
 import {
   FADE_AFTER_MS,
@@ -112,19 +115,12 @@ function HeartMark({ low, broken }: { low: boolean; broken: boolean }) {
   );
 }
 
-/** Stamina's mark: a gust drawn by hand, in the heart's hand (#296 round 5 review). */
+/** Stamina's mark: a gust, cut like every glyph (#296 round 7: no stock parts). */
 function StaminaMark() {
   return (
-    <svg
-      className={styles.staminaMark}
-      viewBox="0 0 24 24"
-      aria-hidden="true"
-      data-testid="stamina-mark"
-    >
-      <path d="M3.5 9.2h10.8c2.4 0 3.6-1.3 3.6-2.9 0-1.5-1.2-2.6-2.6-2.6-1.3 0-2.3.9-2.5 2" />
-      <path d="M3 13.4h15.2c2 0 3.3 1.2 3.3 2.8 0 1.7-1.3 2.9-2.9 2.9-1.4 0-2.4-.9-2.6-2.1" />
-      <path d="M5.2 17.4h6.4" />
-    </svg>
+    <span className={styles.staminaMark} aria-hidden="true" data-testid="stamina-mark">
+      <CarvedIcon name="stamina" size={20} />
+    </span>
   );
 }
 
@@ -140,7 +136,7 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
   const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
   return (
     <section
-      className={`hud-legible ${styles.vitals}`}
+      className={`hud-legible carved ${styles.vitals}`}
       data-testid="vitals"
       data-keep-clear
       data-shown={view.shown ? 'true' : 'false'}
@@ -190,11 +186,12 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
           {view.lost && (
             <span
               key={lastHit?.seq}
-              className={styles.lostValue}
+              className={`carved ${styles.lostValue}`}
               data-testid="health-lost"
               style={{ animationDuration: `${LOST_MS}ms` }}
             >
               −{view.lost.amount}
+              <CarvedEdge seed={8 + ((lastHit?.seq ?? 0) % 5)} chisel={TAG_CHISEL} />
             </span>
           )}
         </span>
@@ -233,6 +230,7 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
           )}
         </div>
       )}
+      <CarvedEdge seed={1} />
     </section>
   );
 }

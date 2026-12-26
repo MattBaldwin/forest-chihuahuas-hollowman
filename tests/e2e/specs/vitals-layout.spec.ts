@@ -256,12 +256,16 @@ for (const [orientation, width, height, insets] of [
       '"Too tired" on the stamina row',
     ).toBeLessThanOrEqual(3);
     expect(tired.x - (bar.x + bar.w), '"Too tired" after the track').toBeGreaterThanOrEqual(4);
+    // Its one ring is its carved shape's edge (#296 round 6).
     const pill = await page.getByTestId('health-lost').evaluate((el) => {
-      const c = getComputedStyle(el);
-      return { border: parseFloat(c.borderTopWidth), ring: c.boxShadow };
+      const path = el.querySelector('.carved-edge path');
+      return {
+        border: parseFloat(getComputedStyle(el).borderTopWidth),
+        ring: path ? parseFloat(getComputedStyle(path).strokeWidth) : 0,
+      };
     });
     expect(pill.border, '"−N" has no border').toBe(0);
-    expect(pill.ring, '"−N" has one ring').toMatch(/inset/);
+    expect(pill.ring, '"−N" has one ring').toBeGreaterThan(1);
     // The chat feed really was there to collide with.
     expect(found.others.some((o) => o.id.startsWith('chat-line'))).toBe(true);
   });

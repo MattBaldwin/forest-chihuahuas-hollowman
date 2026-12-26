@@ -255,7 +255,13 @@ for (const [name, viewport, touch] of [
         for (const id of ids) {
           const el = document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
           // The game code's lines (label, code, player count) are measured one by one.
-          const probes = id === 'game-code' ? Array.from(el?.children ?? []) : el ? [el] : [];
+          // (Its carved edge, #296 round 6, is drawn, not text.)
+          const probes =
+            id === 'game-code'
+              ? Array.from(el?.children ?? []).filter((c) => !c.matches('.carved-edge'))
+              : el
+                ? [el]
+                : [];
           probes.forEach((p, i) => {
             const m = getComputedStyle(p)
               .color.match(/\d+(\.\d+)?/g)!
@@ -341,8 +347,13 @@ for (const [name, viewport, touch] of [
               .match(/\d+(\.\d+)?/g)!
               .map(Number)
               .slice(0, 4);
+          // The sheet's fill is its carved shape's (#296 round 6), drawn beside it.
+          const shape = document.querySelector('[data-testid="menu-scrim"] > .carved-edge path');
           const panel = rgb(
-            getComputedStyle(document.querySelector('[data-testid="game-menu"]')!).backgroundColor,
+            shape
+              ? getComputedStyle(shape).fill
+              : getComputedStyle(document.querySelector('[data-testid="game-menu"]')!)
+                  .backgroundColor,
           );
           return Array.from(document.querySelector('[data-testid="menu-code"]')!.children).map(
             (el) => ({ text: rgb(getComputedStyle(el).color), panel }),

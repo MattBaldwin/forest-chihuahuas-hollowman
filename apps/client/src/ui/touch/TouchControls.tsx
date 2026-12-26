@@ -20,6 +20,7 @@ import {
   STICK_SIDE_COMMIT_MS,
   stickHome,
   nameBesideUseWidth,
+  TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
   useIcon,
   wantsGatherBeside,
@@ -35,7 +36,8 @@ import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { CANT, selectUnaffordable, useTouchContext } from './touch-context';
 import { useGameState } from '../../state/game-store';
-import { TouchGlyph } from './touch-icons';
+import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
+import { carvedDiscMask, DISC_CHISEL } from '../carved/carved-edge';
 
 /**
  * Touch controls (#219, ADR 0050): the floating stick, drag-to-look and the context buttons.
@@ -163,6 +165,18 @@ function measure(root: HTMLElement | null, probe: HTMLElement | null): Viewport 
       left: px(cs.paddingLeft),
     },
   };
+}
+
+const discMasks = new Map<string, string>();
+/** A button's rim cut, by its size and a seed, made once. */
+function discMask(size: number, seed: number): string {
+  const key = `${size}:${seed}`;
+  let m = discMasks.get(key);
+  if (!m) {
+    m = carvedDiscMask(size, { seed: 20 + seed, chisel: DISC_CHISEL });
+    discMasks.set(key, m);
+  }
+  return m;
 }
 
 /** Which `CANT` bit dims each stamina-paid button. */
@@ -440,11 +454,13 @@ export function TouchOverlay() {
               // scale would also scale a translate (the button would jump toward the corner).
               left: x - size / 2,
               top: y - size / 2,
+              // #296 round 7: its own slightly rough rim (a fixed cut per button, by its place).
+              ['--disc-mask' as string]: discMask(size, TOUCH_BUTTONS.indexOf(def)),
             }}
           >
             <TouchGlyph
               name={icon}
-              size={Math.round(size * (corner ? 0.4 : secondary ? 0.28 : 0.3))}
+              size={corner ? Math.round(size * CORNER_GLYPH) : smallGlyphSize(icon)}
             />
             <span className={styles.caption}>{label}</span>
             {use && (useNameNow ?? leavingName) && (

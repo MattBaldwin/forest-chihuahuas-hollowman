@@ -217,7 +217,7 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
       // straight column above Attack.
       { id: 'block', angle: 90, radius: 80, size: 54 },
       { id: 'jump', angle: 90, radius: 150, size: 50 },
-      { id: 'interact', angle: 90, radius: 212, size: 50, secondary: true },
+      { id: 'interact', angle: 90, radius: 212, size: 52, secondary: true },
       { id: 'flashlight', angle: 90, radius: 272, size: 48, secondary: true },
       { id: 'crouch', stick: true, size: 54, secondary: true },
     ],
@@ -237,7 +237,7 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     buttons: [
       { id: 'attack', anchor: true, right: 66, bottom: 66, size: 84 },
       { id: 'dodge', angle: 180, radius: 80, size: 58 },
-      { id: 'interact', angle: 112, radius: 90, size: 50 },
+      { id: 'interact', angle: 114, radius: 90, size: 52 },
       { id: 'jump', angle: 72, radius: 84, size: 52 },
       { id: 'block', angle: 172.5, radius: 145.2, size: 52, secondary: true },
       { id: 'flashlight', angle: 143.2, radius: 123.6, size: 52, secondary: true },

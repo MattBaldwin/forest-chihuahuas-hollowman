@@ -7,6 +7,7 @@ import {
   AIM_CLEAR,
   placeTag,
   TAG_GAPS,
+  TAIL_HALF,
   TAIL_MAX,
   tagObstacles,
   tagPath,
@@ -250,8 +251,8 @@ describe("the tail points at the item's ring (#296 round 6 review)", () => {
     const tip = pts.reduce((a, b) => (b[0]! > a[0]! ? b : a)); // the right-most point
     expect(tip[0]).toBeGreaterThan(370);
     expect(tip[0]! - 370).toBeLessThanOrEqual(TAIL_MAX);
-    const root = 330 + 28 - 6 - 6; // the lowest the root can sit
-    expect(tip[1]).toBe(352);
+    const root = 330 + 28 - 6 - TAIL_HALF; // the lowest the root can sit
+    expect(tip[1]).toBe(Math.min(352, root + TAIL_MAX - 2)); // toward the ring, by the reach
     expect(tip[1]! - root).toBeGreaterThan(0);
   });
 });

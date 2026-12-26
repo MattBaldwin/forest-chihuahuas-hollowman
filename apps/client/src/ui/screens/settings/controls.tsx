@@ -1,4 +1,5 @@
 import { useId, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { CarvedEdge } from '../../carved/CarvedEdge';
 import styles from './settings.module.css';
 
 /**
@@ -154,7 +155,11 @@ export function SegmentedRow<T extends string>({
               data-testid={testId ? `${testId}-${o.value.toLowerCase()}` : undefined}
               onChange={() => onChange(o.value)}
             />
-            <span>{o.label}</span>
+            {/* #296 round 7: the chosen segment is a carved piece (its text stays smooth). */}
+            <span className={o.value === value ? 'carved' : undefined}>
+              {o.value === value && <CarvedEdge seed={70 + options.indexOf(o)} />}
+              {o.label}
+            </span>
           </label>
         ))}
       </div>

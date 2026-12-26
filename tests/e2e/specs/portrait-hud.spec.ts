@@ -197,6 +197,11 @@ for (const [orientation, viewport] of [
         const q = (id: string) => document.querySelector(`[data-testid="${id}"]`)!;
         const bg = (id: string) => getComputedStyle(q(id)).backgroundColor;
         const alpha = (c: string) => (c.startsWith('rgba') ? parseFloat(c.split(',')[3]!) : 1);
+        // A carved button (#336 round 7) draws its fill in its carved shape, not its background.
+        const fill = (id: string) => {
+          const path = q(id).querySelector(':scope > .carved-edge path');
+          return path ? getComputedStyle(path).fill : bg(id);
+        };
         const centred = (id: string) => {
           const b = q(id).getBoundingClientRect();
           const r = document.createRange();
@@ -205,10 +210,15 @@ for (const [orientation, viewport] of [
           return Math.abs(t.left + t.width / 2 - (b.left + b.width / 2));
         };
         return {
-          panel: alpha(bg('game-menu')),
+          // The sheet is drawn by its carved shape (#296 round 6): that is the panel.
+          panel: alpha(
+            getComputedStyle(
+              document.querySelector('[data-testid="menu-scrim"] > .carved-edge path')!,
+            ).fill,
+          ),
           scrim: alpha(bg('menu-scrim')),
-          back: alpha(bg('menu-back')),
-          leave: alpha(bg('leave-game')),
+          back: alpha(fill('menu-back')),
+          leave: alpha(fill('leave-game')),
           offBack: centred('menu-back'),
           offLeave: centred('leave-game'),
         };

@@ -1,25 +1,22 @@
 import type { PingIcon } from '@fch/content';
 import { PING_GLYPHS } from '../../../comms/ping-glyphs';
+import { CarvedIcon } from '../../icons/CarvedIcon';
+import { GLYPH_MIN } from '../../touch/touch-icons';
+
+/*
+ * #336: the top row's Chat and Ping buttons, carved like every touch glyph (`carved-icons.ts`): a
+ * bubble with three dots cut out, and a folded map with a pin cut through it. The world's ping
+ * markers keep their own glyphs (`PING_GLYPHS`).
+ */
 
 /** A speech bubble (the chat button). */
-export function ChatIcon({ size = 20 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" focusable="false">
-      <path
-        d="M4.5 5.2h15a1.6 1.6 0 0 1 1.6 1.6v8.6a1.6 1.6 0 0 1-1.6 1.6H11l-4.6 3.6v-3.6H4.5a1.6 1.6 0 0 1-1.6-1.6V6.8a1.6 1.6 0 0 1 1.6-1.6Z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M7.5 9.6h9M7.5 12.8h6"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
+export function ChatIcon({ size = GLYPH_MIN }: { size?: number }) {
+  return <CarvedIcon name="chat" size={Math.max(GLYPH_MIN, size)} />;
+}
+
+/** A folded map with a pin (the ping button). */
+export function MapIcon({ size = GLYPH_MIN }: { size?: number }) {
+  return <CarvedIcon name="map" size={Math.max(GLYPH_MIN, size)} />;
 }
 
 /** A ping type's glyph (the same markup the world markers use). */

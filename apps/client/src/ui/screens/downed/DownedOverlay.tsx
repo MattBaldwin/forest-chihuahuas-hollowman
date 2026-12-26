@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DownedState } from '@fch/protocol';
 import { glyphSvg } from '../../../comms/ping-glyphs';
+import { CarvedEdge } from '../../carved/CarvedEdge';
+import { TAG_CHISEL } from '../../carved/carved-edge';
 import { gameStore, onGameEvents, useGameState } from '../../../state/game-store';
 import { clockText, secondsLeft } from '../../../scenes/downed/status-markers';
 import { downedRows, type DownedRow } from './downed-rows';
@@ -115,7 +117,7 @@ export function TeammateRows({ rows }: { rows: readonly DownedRow[] }) {
       {rows.map((r) => (
         <li
           key={r.entityId}
-          className={`hud-legible ${styles.row}`}
+          className={`hud-legible carved ${styles.row}`}
           data-testid="downed-row"
           data-low={r.left <= 0.25 ? 'true' : 'false'}
         >
@@ -143,6 +145,7 @@ export function TeammateRows({ rows }: { rows: readonly DownedRow[] }) {
             {clockText(r.seconds)}
           </span>
           {r.metres !== null && <span className={styles.rowDistance}>{r.metres} m</span>}
+          <CarvedEdge seed={20 + (r.entityId % 7)} chisel={TAG_CHISEL} />
         </li>
       ))}
     </ul>
@@ -152,9 +155,15 @@ export function TeammateRows({ rows }: { rows: readonly DownedRow[] }) {
 /** The card after waking at camp: where their gear is. */
 function WokeCard({ text }: { text: DownedText }) {
   return (
-    <div className={styles.card} data-tone="camp" data-testid="woke-at-camp" role="status">
+    <div
+      className={`carved ${styles.card}`}
+      data-tone="camp"
+      data-testid="woke-at-camp"
+      role="status"
+    >
       <h2 className={styles.title}>{text.title}</h2>
       <p className={styles.stakes}>{text.stakes}</p>
+      <CarvedEdge seed={6} />
     </div>
   );
 }
@@ -174,7 +183,7 @@ export function DownedCard({
   return (
     <>
       <div
-        className={styles.card}
+        className={`carved ${styles.card}`}
         data-testid="downed-screen"
         data-keep-clear
         role="status"
@@ -190,6 +199,7 @@ export function DownedCard({
         </div>
         <p className={styles.stakes}>{text.stakes}</p>
         {text.hint && <p className={styles.hint}>{text.hint}</p>}
+        <CarvedEdge seed={5} />
       </div>
     </>
   );

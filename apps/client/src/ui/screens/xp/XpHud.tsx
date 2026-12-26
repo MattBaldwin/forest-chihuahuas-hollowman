@@ -4,6 +4,7 @@ import { gameContent } from '../../../content';
 import { useInputMode } from '../../../input/touch/input-mode';
 import { useGameState, type XpGainView } from '../../../state/game-store';
 import { viewStore } from '../../../state/view-store';
+import { CarvedEdge } from '../../carved/CarvedEdge';
 import styles from './XpHud.module.css';
 import { gainLabel, gainNote, perkLines, xpDetail, xpLine } from './xp-labels';
 
@@ -53,7 +54,7 @@ export function XpHudView({ progression, gain, shown, touch = false }: XpHudView
   return (
     <>
       <div
-        className={`hud-legible ${styles.xp}`}
+        className={`hud-legible carved ${styles.xp}`}
         data-testid="xp-bar"
         data-level={progression.level}
         data-shown={shown ? 'true' : 'false'}
@@ -90,6 +91,7 @@ export function XpHudView({ progression, gain, shown, touch = false }: XpHudView
           )}
         </div>
         {!touch && gain && shown && <GainNote key={gain.seq} gain={gain} />}
+        <CarvedEdge seed={5} />
       </div>
       {gain && gain.levelsGained > 0 && <LevelUp key={gain.seq} gain={gain} />}
     </>

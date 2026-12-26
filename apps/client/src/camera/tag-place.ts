@@ -17,6 +17,7 @@
  * Pure: the game scene projects the target (`projectBounds`) and publishes the spot each frame.
  */
 import { promptBand, type PromptLayout, type ScreenRect } from './prompt-place';
+import { facets, type CarveCut } from '../ui/carved/carved-edge';
 
 export interface TagLayout extends PromptLayout {
   /** The local player as drawn, CSS px (kept clear; upright, the lane above it too). */
@@ -79,6 +80,8 @@ const EDGE = 8;
 const SIDE_GAP = 8;
 /** The longest the pointer may be, px (the small tail; #296 round 4). */
 export const TAIL_MAX = 8;
+/** Half the tail's root, px (#296 round 6: a larger tail than round 4's 6). */
+export const TAIL_HALF = 8;
 /** How far the tail's tip runs onto the ring's line, px (so it reads as touching). */
 const RING_TOUCH = 1;
 /** Beside the object, the tail's line stays this far or more inside the tag's top and bottom, px. */
@@ -342,13 +345,14 @@ export function placeTag(
  * short tail from the side facing the object (#296 round 3: one shape, never a separate mark
  * drawn over the box; round 4: never longer than `TAIL_MAX`).
  */
-export function tagPath(s: TagSpot, radius = 6): string {
+export function tagPath(s: TagSpot, radius = 6, carve: CarveCut | null = null): string {
   const { left: x0, top: y0 } = s;
   const x1 = x0 + s.width;
   const y1 = y0 + s.height;
   const r = Math.min(radius, s.height / 2);
-  // Which side the tail leaves from, and where along it.
-  const half = 6;
+  // Which side the tail leaves from, and where along it. #296 round 6: a larger tail (a wider
+  // root), still no longer than the small tail's reach.
+  const half = TAIL_HALF;
   let side: 'TOP' | 'RIGHT' | 'BOTTOM' | 'LEFT';
   if (s.aimY >= y1) side = 'BOTTOM';
   else if (s.aimY <= y0) side = 'TOP';
@@ -365,32 +369,57 @@ export function tagPath(s: TagSpot, radius = 6): string {
   if (side === 'LEFT') tipX = Math.max(s.aimX + 2, x0 - reach);
   const f = (n: number) => Math.round(n * 10) / 10;
   const d: string[] = [`M${f(x0 + r)} ${f(y0)}`];
+  // The box's straight edges, carved when asked (#296 round 6: the tag's edge cut like the
+  // cards', at half the wander); the corners, the tail's roots and its tip stay exact, so the
+  // tail is crisp.
+  let at: [number, number] = [x0 + r, y0];
+  let edge = 0;
+  const to = (x: number, y: number) => {
+    if (carve)
+      for (const [px, py] of facets(at, [x, y], carve, edge++)) d.push(`L${f(px)} ${f(py)}`);
+    d.push(`L${f(x)} ${f(y)}`);
+    at = [x, y];
+  };
+  const corner = (cx: number, cy: number, x: number, y: number) => {
+    d.push(`Q${f(cx)} ${f(cy)} ${f(x)} ${f(y)}`);
+    at = [x, y];
+  };
+  const tail = (ax: number, ay: number, bx: number, by: number) => {
+    to(ax, ay);
+    d.push(`L${f(tipX)} ${f(tipY)}`, `L${f(bx)} ${f(by)}`);
+    at = [bx, by];
+  };
   // The tip leans toward the aim by up to the tail's reach (#296 round 6: it points at the
   // ring, not straight out at whatever is level with the tag).
   const lean = (p: number, aim: number) => Math.min(p + reach, Math.max(p - reach, aim));
   if (side === 'TOP') {
     const p = along(x0, x1, s.aimX);
     tipX = lean(p, s.aimX);
-    d.push(`L${f(p - half)} ${f(y0)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(p + half)} ${f(y0)}`);
+    tail(p - half, y0, p + half, y0);
   }
-  d.push(`L${f(x1 - r)} ${f(y0)}`, `Q${f(x1)} ${f(y0)} ${f(x1)} ${f(y0 + r)}`);
+  to(x1 - r, y0);
+  corner(x1, y0, x1, y0 + r);
   if (side === 'RIGHT') {
     const p = along(y0, y1, s.aimY);
     tipY = lean(p, s.aimY);
-    d.push(`L${f(x1)} ${f(p - half)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(x1)} ${f(p + half)}`);
+    tail(x1, p - half, x1, p + half);
   }
-  d.push(`L${f(x1)} ${f(y1 - r)}`, `Q${f(x1)} ${f(y1)} ${f(x1 - r)} ${f(y1)}`);
+  to(x1, y1 - r);
+  corner(x1, y1, x1 - r, y1);
   if (side === 'BOTTOM') {
     const p = along(x0, x1, s.aimX);
     tipX = lean(p, s.aimX);
-    d.push(`L${f(p + half)} ${f(y1)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(p - half)} ${f(y1)}`);
+    tail(p + half, y1, p - half, y1);
   }
-  d.push(`L${f(x0 + r)} ${f(y1)}`, `Q${f(x0)} ${f(y1)} ${f(x0)} ${f(y1 - r)}`);
+  to(x0 + r, y1);
+  corner(x0, y1, x0, y1 - r);
   if (side === 'LEFT') {
     const p = along(y0, y1, s.aimY);
     tipY = lean(p, s.aimY);
-    d.push(`L${f(x0)} ${f(p + half)}`, `L${f(tipX)} ${f(tipY)}`, `L${f(x0)} ${f(p - half)}`);
+    tail(x0, p + half, x0, p - half);
   }
-  d.push(`L${f(x0)} ${f(y0 + r)}`, `Q${f(x0)} ${f(y0)} ${f(x0 + r)} ${f(y0)}`, 'Z');
+  to(x0, y0 + r);
+  corner(x0, y0, x0 + r, y0);
+  d.push('Z');
   return d.join(' ');
 }

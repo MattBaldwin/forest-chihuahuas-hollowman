@@ -159,6 +159,15 @@ test('idle chat lines on a short sideways phone: a two-line feed under the game 
       // #296 round 4: a message wraps to two lines at most (never cut off with an ellipsis).
       expect(l.height, 'two rows at most').toBeLessThan(52);
     }
+    // #336: the top row's chat and map (ping) are carved like every other button.
+    for (const [id, glyph] of [
+      ['open-chat', 'chat'],
+      ['open-ping', 'map'],
+    ] as const)
+      await expect(page.locator(`[data-testid="${id}"] svg`)).toHaveAttribute(
+        'data-glyph-name',
+        glyph,
+      );
     // Its buttons are round and in the top-right row with the pack.
     expect(Math.abs(chatButton.width - chatButton.height)).toBeLessThanOrEqual(1);
     expect(Math.abs(chatButton.y - pack.y)).toBeLessThanOrEqual(1);

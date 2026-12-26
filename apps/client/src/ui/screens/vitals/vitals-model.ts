@@ -123,6 +123,14 @@ export const HIT_ARC = 55;
 /** The slash (#337 review: a short tapered blade, not an arc): its length and widest, px. */
 export const HIT_SLASH_LENGTH = 36;
 export const HIT_SLASH_WIDTH = 12;
+/** The wedge's knife cuts (#296 round 6): where they start along it (0 inner end, 1 point), on
+ *  the near side and on the far side, how wide they open and how deep and far toward the point
+ *  they reach, as parts of the wedge. */
+const HIT_NICKS = [0.2, 0.46] as const;
+const HIT_NICKS_FAR = [0.33] as const;
+const HIT_NICK_WIDTH = 0.08;
+const HIT_NICK_DEPTH = 0.55;
+const HIT_NICK_LEAN = 0.13;
 
 interface Box {
   top: number;
@@ -143,7 +151,7 @@ export function ringBelow(crossY: number, player: Box | null, floorY: number): n
 }
 
 /**
- * The hit mark (#337 review): one short tapered slash on the ring round (`cx`, `cy`), at `deg`
+ * The hit mark (#337 review; #296 round 6: a cut wedge): one short tapered slash on the ring round (`cx`, `cy`), at `deg`
  * clockwise from up, its point out towards where the blow came from and its wide end towards the
  * aim point, as an SVG path in screen px. The ring is `HIT_RING` wide and above the aim point and
  * `below` deep under it, blending at the sides. Where the slash would cross `avoid` (the player,
@@ -181,13 +189,23 @@ export function hitSlashPath(
       cx + ux * r - uy * side,
       cy + uy * r + ux * side,
     ];
-    // A blade: wide and squared at the inner end, swelling a little, then to a point.
+    // #296 round 6 review: a clean, sharp wedge, square at the inner end and straight to the
+    // point, with deliberate knife cuts like the club glyph's: V nicks into one edge, leaning to
+    // the point, so the mark is the game's, not a torn smear.
+    const L = HIT_SLASH_LENGTH;
+    const edge = (t: number, side: number): [number, number] => at(r0 + L * t, side * w * (1 - t));
+    const nick = (t: number, side: number) => [
+      edge(t, side),
+      // Its deepest point: part way in from the edge where it reaches, toward the point.
+      at(r0 + L * (t + HIT_NICK_LEAN), side * w * (1 - t - HIT_NICK_LEAN) * (1 - HIT_NICK_DEPTH)),
+      edge(t + HIT_NICK_WIDTH, side),
+    ];
     const pts = [
-      at(r0, -w * 0.8),
-      at(r0 + HIT_SLASH_LENGTH * 0.3, -w),
-      at(r0 + HIT_SLASH_LENGTH, 0),
-      at(r0 + HIT_SLASH_LENGTH * 0.3, w),
-      at(r0, w * 0.8),
+      at(r0, -w),
+      ...HIT_NICKS.flatMap((t) => nick(t, -1)),
+      at(r0 + L, 0),
+      ...[...HIT_NICKS_FAR].reverse().flatMap((t) => nick(t, 1).reverse()),
+      at(r0, w),
     ];
     if (!pts.some(inside)) return `M ${pts.map(f).join(' L ')} Z`;
   }

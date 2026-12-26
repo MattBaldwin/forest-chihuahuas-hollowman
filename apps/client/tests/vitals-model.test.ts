@@ -256,3 +256,20 @@ describe('low-health rim (#337 review)', () => {
     expect(hud.indexOf('<LowHealthEdge')).toBeLessThan(hud.indexOf('<TouchControls'));
   });
 });
+
+describe('the hit mark as a cut wedge (#296 round 6)', () => {
+  it('is square at the inner end, straight to the point, with knife nicks on both sides', () => {
+    const d = hitSlashPath(90, 195, 362, HIT_RING);
+    const p = [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [+m[1]!, +m[2]!] as const);
+    expect(d.match(/M/g)).toHaveLength(1);
+    // From the right, the wedge runs along y = 362: points above it (near side) and below (far).
+    const inward = (side: number) =>
+      p.filter(([x, y]) => {
+        const t = (x - (195 + HIT_RING - HIT_SLASH_LENGTH / 2)) / HIT_SLASH_LENGTH;
+        const edge = 6 * (1 - t);
+        return t > 0.05 && t < 0.95 && side * (y - 362) > 0 && Math.abs(y - 362) < edge - 1;
+      }).length;
+    expect(inward(-1)).toBe(2);
+    expect(inward(1)).toBe(1);
+  });
+});
