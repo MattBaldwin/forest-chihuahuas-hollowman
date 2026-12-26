@@ -896,8 +896,8 @@ SITTING = {
     "hips": dict(turn=turn(x=-24, y=-3)),
     "belly": dict(turn=turn(x=2, y=-8, z=3)),
     "chest": dict(turn=turn(x=4, y=-13, z=6)),
-    "neck": dict(turn=turn(x=16, y=-30, z=4), stretch=1.15),
-    "head": dict(turn=turn(x=6, y=-38, z=9)),
+    "neck": dict(turn=turn(x=16, y=-18, z=4), stretch=1.15),
+    "head": dict(turn=turn(x=4, y=-16, z=9)),
     "clav.l": dict(turn=turn(z=-14), stretch=0.86),
     "clav.r": dict(turn=turn(z=20, y=14), stretch=0.95),
 }
