@@ -38,6 +38,8 @@ export const heldLightUniforms = {
 /** A flashlight as the spill needs it: lit or not, lens position and beam direction (unit). */
 export interface HeldLightSource {
   readonly on: boolean;
+  /** Brightness while on, 0..1 (#380). Omitted: 1. */
+  readonly level?: number;
   readonly origin: Vector3;
   readonly direction: Vector3;
 }
@@ -54,12 +56,12 @@ export function updateHeldLights(sources: readonly HeldLightSource[], viewer: Ve
   const n = Math.min(order.length, HELD_LIGHT_MAX);
   const out = heldLightUniforms.uFchHeld.value;
   for (let i = 0; i < n; i++) {
-    const { origin, direction } = order[i]!.s;
+    const { origin, direction, level } = order[i]!.s;
     out[i]!.set(
       origin.x + direction.x * HELD_LIGHT.ahead,
       origin.y + direction.y * HELD_LIGHT.ahead,
       origin.z + direction.z * HELD_LIGHT.ahead,
-      1,
+      level ?? 1,
     );
   }
   heldLightUniforms.uFchHeldCount.value = n;

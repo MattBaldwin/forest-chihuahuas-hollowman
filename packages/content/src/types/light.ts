@@ -16,6 +16,16 @@ export const LightFuel = z.strictObject({
 export type LightFuel = z.infer<typeof LightFuel>;
 
 /**
+ * When a light counts as running low (#380): lit, with no more than `secondsLeft` of fuel left at
+ * its drain. Players see it falter (the beam dims and flickers) before it dies; its power to light
+ * and to answer creatures is unchanged. Only a light with `fuel` can run low.
+ */
+export const LightLow = z.strictObject({
+  secondsLeft: z.number().positive().max(3_600),
+});
+export type LightLow = z.infer<typeof LightLow>;
+
+/**
  * A kind of light (#32): a flashlight, a torch, a lantern, the campfire. The sim's `LightSource`
  * component copies these numbers when a light is attached, so every light is data: a new one is a
  * new file here, never a branch in a system. Rules read them through `lightLevelAt` / `isInLight`.
@@ -37,6 +47,7 @@ const LightType = defineContentType(
     /** Whether it is lit when attached. */
     startsOn: z.boolean(),
     fuel: LightFuel.optional(),
+    low: LightLow.optional(),
   }),
 );
 export default LightType;

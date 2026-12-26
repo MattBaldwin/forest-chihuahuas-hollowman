@@ -97,7 +97,7 @@ export class LoopVoice {
   ) {
     this.engine = engine;
     this.def = def;
-    this.rate = rate;
+    this.rate = rate * (def.rate ?? 1);
     this.randomStart = randomStart;
     this.random = random;
     this.baseGain = dbToGain(def.gainDb);
@@ -264,7 +264,7 @@ export async function playOneShot(
   }
   const source = ctx.createBufferSource();
   source.buffer = buffer;
-  source.playbackRate.value = 1 + (random() * 2 - 1) * def.pitchJitter;
+  source.playbackRate.value = (def.rate ?? 1) * (1 + (random() * 2 - 1) * def.pitchJitter);
   source.connect(chain.level);
   source.onended = () => {
     source.disconnect();

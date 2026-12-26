@@ -367,6 +367,18 @@ describe('voices (#75)', () => {
     for (const s of ctx.sources) s.end();
     expect(ctx.sources.every((s) => s.connections.length === 0)).toBe(true);
   });
+
+  it('plays a one-shot at its content rate, jittered around it (#380)', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.setState('running');
+    const engine = engineWith(ctx);
+    const low = sound('sound.flashlight-low');
+    expect(low.rate).toBeLessThan(1);
+    await playOneShot(engine, low, { random: seeded(5) });
+    const rate = ctx.sources.at(-1)!.playbackRate.value;
+    expect(rate).toBeGreaterThanOrEqual(low.rate! * (1 - low.pitchJitter));
+    expect(rate).toBeLessThanOrEqual(low.rate! * (1 + low.pitchJitter));
+  });
 });
 
 describe('game audio bridge (#75)', () => {
@@ -541,6 +553,35 @@ describe('game audio bridge (#75)', () => {
     await run(0.1);
     expect(audio.debug().oneShots - before).toBe(1);
     expect(ctx.decoded.slice(decoded).some((u) => u.includes('stinger-scrape'))).toBe(true);
+  });
+
+  it('clicks low as the local flashlight falters, and dull as it dies; not for others (#380)', async () => {
+    await run(0.1);
+    const light = (reason: 'LOW' | 'EMPTY' | 'TOGGLED', tick: number, audience?: string) => ({
+      type: 'LIGHT_CHANGED' as const,
+      tick,
+      ...(audience ? { audience } : {}),
+      entityId: 1,
+      sourceId: 'light.flashlight',
+      reason,
+      on: reason !== 'EMPTY',
+      charge: reason === 'EMPTY' ? 0 : 5,
+      chargeMax: 100,
+      drainPerSecond: 0.09,
+    });
+    const before = audio.debug().oneShots;
+    const decoded = ctx.decoded.length;
+    // Someone else's light (no audience: not sent to this client in a real game) and a plain
+    // switch play nothing here.
+    store.setState({ recentEvents: [light('LOW', 20), light('TOGGLED', 21, 'p')] });
+    await run(0.1);
+    expect(audio.debug().oneShots - before).toBe(0);
+    store.setState({ recentEvents: [light('LOW', 22, 'p')] });
+    await run(0.1);
+    store.setState({ recentEvents: [light('EMPTY', 23, 'p')] });
+    await run(0.1);
+    expect(audio.debug().oneShots - before).toBe(2);
+    expect(ctx.decoded.slice(decoded).some((u) => u.includes('flashlight-click'))).toBe(true);
   });
 
   it('attaches footsteps to moving players only', async () => {

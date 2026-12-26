@@ -30,6 +30,7 @@
     "item-icons:render": "tsx scripts/item-icons/render.ts",
     "ground-models:bake": "tsx scripts/ground-models/bake.ts",
     "flashlight:clip": "tsx scripts/flashlight-clip.ts",
+    "flashlight:falter-clip": "tsx scripts/flashlight-falter-clip.ts",
     "reconcile:bench": "tsx scripts/reconcile-backlog-bench.ts",
     "closeup:shots": "tsx scripts/closeup-shots.ts",
     "closeup:lookdev": "tsx scripts/closeup-lookdev.ts",

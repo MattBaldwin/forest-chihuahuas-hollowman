@@ -88,6 +88,8 @@ function coneKey(f: FlashlightSource, viewer: Vector3): number {
 /** A flashlight in the scene. Move it each frame with `aim`; switch it with `on`. */
 export class FlashlightSource {
   on = true;
+  /** Brightness while on, 0..1: below 1 as it falters running low (#380). */
+  level = 1;
   readonly local: boolean;
   readonly origin = new Vector3();
   readonly direction = new Vector3(0, 0, -1);
@@ -433,7 +435,7 @@ export class SceneLighting {
         s.target.updateMatrixWorld();
         s.color.copy(this.beamColor);
         const u = f.local ? this.upright : 0;
-        s.intensity = fl.intensity + (fl.upright.intensity - fl.intensity) * u;
+        s.intensity = (fl.intensity + (fl.upright.intensity - fl.intensity) * u) * f.level;
         s.angle = halfAngle + ((fl.upright.angleDeg - fl.angleDeg) * u * Math.PI) / 180;
         s.decay = BEAM_DECAY + (fl.upright.decay - BEAM_DECAY) * u;
         s.distance = fl.range;
@@ -447,7 +449,7 @@ export class SceneLighting {
         f.direction,
         halfAngle,
         this.beamColor,
-        f.on ? BEAM_STRENGTH * fl.beam : 0,
+        f.on ? BEAM_STRENGTH * fl.beam * f.level : 0,
         groundY,
         look.fog.density,
         pool,

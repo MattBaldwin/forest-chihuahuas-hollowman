@@ -219,6 +219,8 @@ const lightSource = () => ({
   fuel: [] as number[],
   fuelMax: [] as number[],
   drainPerSecond: [] as number[],
+  /** Seconds of fuel left at which a lit light counts as running low (#380); 0 never. */
+  lowSeconds: [] as number[],
   /** Whether the FLASHLIGHT button was held last tick (it toggles on the press). */
   buttonHeld: [] as boolean[],
   /** Tick it was last switched, and how many ticks must pass before it can switch again. */

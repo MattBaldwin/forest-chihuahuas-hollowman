@@ -1,13 +1,13 @@
 import { INPUT_BUTTON } from '@fch/protocol';
 import { query } from 'bitecs';
-import { drainLight, lightChangedEvent, switchLight } from '../light/lights';
+import { drainLight, isLow, lightChangedEvent, switchLight } from '../light/lights';
 import { defineSystem } from './types';
 
 /**
  * Lights (#32). A player's FLASHLIGHT button switches their light on the press (holding it does
  * nothing more), then every lit light burns `drainPerSecond` of fuel; one that runs dry goes off
- * (`LIGHT_CHANGED`, reason `EMPTY`). Runs after hits and before `xp-awards`, so the light queries
- * that award reads are this tick's.
+ * (`LIGHT_CHANGED`, reason `EMPTY`), and one that starts running low says so once (`LOW`, #380).
+ * Runs after hits and before `xp-awards`, so the light queries that award reads are this tick's.
  */
 export const lightSystem = defineSystem({
   name: 'light',
@@ -23,8 +23,12 @@ export const lightSystem = defineSystem({
         ctx.events.emit(lightChangedEvent(ctx.c, eid, 'TOGGLED', ctx.tick));
       }
       L.buttonHeld[eid] = held;
+      const wasLow = isLow(ctx.c, eid);
       if (drainLight(ctx.c, eid, ctx.dt)) {
         ctx.events.emit(lightChangedEvent(ctx.c, eid, 'EMPTY', ctx.tick));
+      } else if (!wasLow && isLow(ctx.c, eid)) {
+        // It has just started running low (#380): its holder hears it falter.
+        ctx.events.emit(lightChangedEvent(ctx.c, eid, 'LOW', ctx.tick));
       }
     }
   },
