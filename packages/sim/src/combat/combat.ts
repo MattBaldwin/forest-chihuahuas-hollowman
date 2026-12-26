@@ -51,6 +51,8 @@ export interface ResolvedAttack {
   readonly stepAlone?: number;
   /** Which way it crosses the attacker's front: 1 from its left to its right (default), -1 back. */
   readonly sweep?: 1 | -1;
+  /** Swung flat at head height: it does not follow a target who ducks (#333). */
+  readonly flat?: boolean;
   /** Which swing of the light chain this is, from 0 (default), and how many there are. */
   readonly step?: number;
   readonly steps?: number;
@@ -209,6 +211,8 @@ export interface CombatInput {
    */
   facing?: number;
   grounded: boolean;
+  /** Under something too low to stand (#333): no room to swing or dodge, and a press is lost. */
+  cramped?: boolean;
 }
 
 export interface StaminaState {
@@ -339,6 +343,7 @@ export function stepCombat(
 
   // 3. Act on the buffered press when free. Attacks and dodges may come out of a block; a dodge
   //    may cut an attack's recovery short.
+  if (input.cramped) c.buffered = null;
   let started: BufferedAction | null = null;
   const want = c.buffered;
   if (want !== null) {

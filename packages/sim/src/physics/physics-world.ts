@@ -249,6 +249,28 @@ export class PhysicsWorld {
     return this.characters.has(eid);
   }
 
+  /** Make a character `height` metres tall (#333), its feet where they are. */
+  setCharacterHeight(eid: number, height: number): void {
+    const slot = this.characters.get(eid);
+    if (!slot) throw new Error(`Entity ${eid} has no character body`);
+    const offset = height / 2;
+    if (offset === slot.centerOffset) return;
+    const t = slot.body.translation();
+    const feet = { x: t.x, y: t.y - slot.centerOffset, z: t.z };
+    slot.collider.setHalfHeight(Math.max(0, offset - slot.collider.radius()));
+    slot.centerOffset = offset;
+    this.setCharacterPosition(eid, feet);
+  }
+
+  /** Whether something static is in the way of a player at `feet`, `low` metres tall, standing up. */
+  cramped(feet: { x: number; y: number; z: number }, low: number): boolean {
+    const { radius, halfHeight, skinOffset } = this.character;
+    const rise = 2 * (halfHeight + radius) - low + skinOffset;
+    // A hair thinner than the body, so a wall it leans on is no roof.
+    const r = radius - skinOffset / 2;
+    return this.sweepStaticSphere(feet.x, feet.y + low - r, feet.z, 0, 1, 0, rise, r) !== null;
+  }
+
   /** Teleport a character (spawn, respawn, reconciliation). */
   setCharacterPosition(eid: number, feet: { x: number; y: number; z: number }): void {
     const slot = this.characters.get(eid);

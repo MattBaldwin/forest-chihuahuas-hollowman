@@ -59,6 +59,8 @@ export interface CombatConfig {
    * strike moves from there to the target's height, within the attacker's body and reach (#330).
    */
   readonly strikeHeightFraction: number;
+  /** The same for a flat swing (`AttackMove.flat`, #333): about the head. */
+  readonly flatHeightFraction: number;
   /** Hit location bands, as fractions of the target's hitbox height from its feet. */
   readonly headFraction: number;
   readonly legsFraction: number;
@@ -94,6 +96,7 @@ export const DEFAULT_COMBAT: CombatConfig = {
 
   minArmorFraction: 0.25,
   strikeHeightFraction: 0.7,
+  flatHeightFraction: 0.9,
   headFraction: 0.8,
   legsFraction: 0.45,
 };

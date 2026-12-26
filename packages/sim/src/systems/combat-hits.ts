@@ -1,5 +1,6 @@
 import { TICK_MS, type DamageImmunity } from '@fch/protocol';
 import { hasComponent, query } from 'bitecs';
+import { PLAYER_HEIGHT } from '../combat/bodies';
 import {
   combatPhase,
   defeat,
@@ -33,7 +34,7 @@ export const combatHitsSystem = defineSystem({
   stage: 'GAMEPLAY',
   order: 0,
   setup: () => (ctx) => {
-    const { Combat, Health, Transform, Hitbox } = ctx.c;
+    const { Combat, Health, Transform, Hitbox, Mover } = ctx.c;
     const fighters = [...query(ctx.world, [Combat, Health, Transform, Hitbox])].sort(
       (a, b) => a - b,
     );
@@ -45,9 +46,13 @@ export const combatHitsSystem = defineSystem({
       if (!c || combatPhase(c) !== 'ACTIVE') continue;
       const attack = c.attack as ResolvedAttack;
       const feetY = Transform.y[attacker] as number;
+      const { strikeHeightFraction, flatHeightFraction } = ctx.config.combat;
       const shoulder = {
         x: Transform.x[attacker] as number,
-        y: feetY + (Hitbox.height[attacker] as number) * ctx.config.combat.strikeHeightFraction,
+        y:
+          feetY +
+          (Hitbox.height[attacker] as number) *
+            (attack.flat ? flatHeightFraction : strikeHeightFraction),
         z: Transform.z[attacker] as number,
       };
       const struck = (Combat.struck[attacker] ??= []);
@@ -66,12 +71,17 @@ export const combatHitsSystem = defineSystem({
           radius: Hitbox.radius[target] as number,
           height: Hitbox.height[target] as number,
         };
-        // Swung at this target's height, as far as the attacker's body and reach allow (#330).
+        // Swung at this target's height, as far as the attacker's body and reach allow (#330). A
+        // flat swing goes for the target as it stands, and so over one who crouches (#333).
+        const aimedAt =
+          attack.flat && hasComponent(ctx.world, target, Mover)
+            ? { ...body, height: PLAYER_HEIGHT }
+            : body;
         const origin = {
           ...shoulder,
           y: strikeHeight(
             { feetY, shoulderY: shoulder.y, reach: attack.reach, hitRadius: attack.hitRadius },
-            body,
+            aimedAt,
           ),
         };
         const contact = sweepStrike(

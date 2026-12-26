@@ -134,8 +134,7 @@ describe('strike height (#330)', () => {
   });
 
   it('reaches a crouched target', () => {
-    // Crouched, a body is shorter (the sim does not shrink a crouching player's hitbox yet: the
-    // rule takes whatever height the hitbox has).
+    // Lower than a crouching player (1.35 m, #333): the rule takes whatever height the hitbox has.
     const crouched = body(1.2, 1.1);
     // A person's flat swing already touches it: unchanged.
     expect(swing(PLAYER, 1, crouched)).toEqual(swing(PLAYER, 1, crouched, 0, true));

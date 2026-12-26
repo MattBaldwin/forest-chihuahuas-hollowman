@@ -99,7 +99,7 @@ import { PhaseClock, type PhaseClockState } from './phase/clock';
 import { createProgressionActions, type LightQuery } from './progression/actions';
 import type { ProgressionRules } from './progression/rules';
 import { createResourcePools } from './inventory/resources';
-import { DEFAULT_MOVEMENT, type MovementConfig } from './movement';
+import { crouchedHeight, DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { DEFAULT_CHARACTER, PhysicsWorld } from './physics/physics-world';
 import { initPhysics, type InitPhysicsOptions } from './physics/rapier';
 import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
@@ -305,6 +305,8 @@ export interface PlayerMotionState {
   exhausted: boolean;
   /** Buttons of the last applied command (jump edge detection). */
   prevButtons: number;
+  /** How far down in a crouch (#333), ticks. Left out: as far as the roof above makes it. */
+  low?: number | undefined;
   /** Seq of the last applied input. */
   lastSeq: number;
   /** The command currently in effect (repeated while no newer one arrives). */
@@ -1218,6 +1220,8 @@ export function createSim(options: SimOptions): Sim {
       Look.pitch[eid] = 0;
       Mover.mode[eid] = 'IDLE';
       Mover.prevButtons[eid] = 0;
+      Mover.low[eid] = 0;
+      Mover.cramped[eid] = false;
       Stamina.max[eid] = config.movement.staminaMax;
       Stamina.current[eid] = config.movement.staminaMax;
       Stamina.sinceDrain[eid] = 0;
@@ -1304,6 +1308,7 @@ export function createSim(options: SimOptions): Sim {
         sinceDrain: Stamina.sinceDrain[eid] as number,
         exhausted: Stamina.exhausted[eid] as boolean,
         prevButtons: Mover.prevButtons[eid] as number,
+        low: Mover.low[eid],
         lastSeq: PlayerInput.lastSeq[eid] as number,
         current: PlayerInput.current[eid],
         combat: copyCombat(Combat.state[eid] as CombatMotion),
@@ -1320,7 +1325,14 @@ export function createSim(options: SimOptions): Sim {
       const yaw = Transform.yaw[eid] as number;
       const { started } = stepCombat(
         combat,
-        { buttons, moveX: 0, moveY: 0, yaw, grounded: CharacterBody.grounded[eid] ?? true },
+        {
+          buttons,
+          moveX: 0,
+          moveY: 0,
+          yaw,
+          grounded: CharacterBody.grounded[eid] ?? true,
+          cramped: Mover.cramped[eid] ?? false,
+        },
         {
           current: Stamina.current[eid] as number,
           exhausted: Stamina.exhausted[eid] as boolean,
@@ -1346,6 +1358,11 @@ export function createSim(options: SimOptions): Sim {
       Stamina.sinceDrain[eid] = m.sinceDrain;
       Stamina.exhausted[eid] = m.exhausted;
       Mover.prevButtons[eid] = m.prevButtons;
+      Mover.low[eid] = m.low;
+      Mover.cramped[eid] = false;
+      const height = crouchedHeight(PLAYER_HITBOX.height, m.low ?? 0, config.movement);
+      Hitbox.height[eid] = height;
+      physics.setCharacterHeight(eid, height);
       PlayerInput.lastSeq[eid] = m.lastSeq;
       PlayerInput.current[eid] = m.current;
       Combat.state[eid] = copyCombat(m.combat);
