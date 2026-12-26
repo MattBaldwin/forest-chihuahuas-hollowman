@@ -12,6 +12,11 @@ import type { BendPoints, WeaponPose } from './contact';
 export interface SwingSpec {
   /** Seconds each phase is made for; the sim's own lengths stretch them. */
   readonly seconds: readonly [windup: number, active: number, recovery: number];
+  /**
+   * How much sooner the strike is on its way (0: as recorded). A recorded weapon that covers most
+   * of its way just before it lands is drawn back in one picture and on the target in the next.
+   */
+  readonly early?: number;
 }
 
 /** How long the settle after a swing takes (s). */

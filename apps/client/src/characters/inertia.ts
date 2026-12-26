@@ -13,6 +13,9 @@ import { type Object3D, Quaternion, Vector3 } from 'three';
 
 /** Rotation vector xyz, its speed xyz, then the same for position. */
 const STRIDE = 12;
+/** A join gives a bone this long for each radian it has to turn (s), up to `LONGEST` (s). */
+const PER_RADIAN = 0.12;
+const LONGEST = 0.32;
 /** The most a switch carries of a bone's speed (rad, as if it ran on for the whole join). */
 const MAX_CARRY = 5;
 
@@ -62,6 +65,9 @@ export class Inertializer {
   private readonly along: readonly (Vector3 | null)[];
   private broken = false;
   private requestedBroken = false;
+  private onward = false;
+  private requestedOnward = false;
+  private requestedFixed = false;
 
   constructor(
     bones: readonly Object3D[],
@@ -86,8 +92,14 @@ export class Inertializer {
    * keeps them); a join would only make the feet slide. `broken`: the old move is broken off, not
    * followed through: the limbs drop its speed, and go the short way to where the new one points
    * them. (The shortest turn also undoes their roll, and may take a hand round over the head.)
+   * `onward`: the new move goes on from where the old one is (the next blow of a chain): it keeps
+   * its own speed from the first frame, and only what the two differ by dies away. Held back to
+   * the speed of a body standing in a hit pause, it had to make its whole way up in two frames.
+   * `fixed`: it takes `seconds` however far it has to go (a blow is due); else the further, the longer.
    */
-  request(seconds: number, haste = 1, broken = false): void {
+  request(seconds: number, haste = 1, broken = false, onward = false, fixed = false): void {
+    this.requestedFixed = fixed || onward;
+    this.requestedOnward = onward;
     this.requestedBroken = broken;
     this.requestedHaste = haste;
     this.requested = Math.max(this.requested, seconds);
@@ -128,6 +140,8 @@ export class Inertializer {
     this.seconds = this.requested;
     this.haste = this.requestedHaste;
     this.broken = this.requestedBroken;
+    this.onward = this.requestedOnward;
+    let furthest = 0;
     // The difference is measured where the old motion would be this frame.
     this.t = -dt;
     for (let i = 0; i < bones.length; i++) {
@@ -141,6 +155,7 @@ export class Inertializer {
       q.multiply(p.fromArray(shown as unknown as number[], s));
       q.multiply(p.copy(b.quaternion).conjugate());
       toVector(q, v);
+      furthest = Math.max(furthest, v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
       from[f] = v[0];
       from[f + 1] = v[1];
       from[f + 2] = v[2];
@@ -168,7 +183,16 @@ export class Inertializer {
       from[f + 10] = speed[w + 4]!;
       from[f + 11] = speed[w + 5]!;
     }
+    if (!this.requestedFixed)
+      this.seconds = Math.max(this.seconds, Math.min(LONGEST, Math.sqrt(furthest) * PER_RADIAN));
     this.settling = true;
+    if (!this.onward) return;
+    // From the next frame on, the new move's own speed.
+    this.settling = false;
+    for (let i = 0; i < bones.length; i++) {
+      from.fill(0, i * STRIDE + 3, i * STRIDE + 6);
+      from.fill(0, i * STRIDE + 9, i * STRIDE + 12);
+    }
   }
 
   /** One frame on, the new animation's own speed shows: only the rest of the old speed is carried. */

@@ -1,0 +1,267 @@
+/**
+ * A whole fight without a browser (#310): the single-player authority with its real enemies, the
+ * session, prediction and touch input, the real bodies and the combat presenter, joined as the game
+ * scene joins them. For tests that ask what a viewer sees, frame by frame.
+ */
+import { combatFeedbackFor } from '@fch/content';
+import {
+  type Appearance,
+  DEFAULT_APPEARANCE,
+  type EntityId,
+  type EventsMessage,
+  INPUT_BUTTON,
+  type ServerMessage,
+  type SnapshotMessage,
+  TICK_MS,
+  type WelcomeMessage,
+} from '@fch/protocol';
+import { createSim, FLAT_GROUND, initSim, Predictor } from '@fch/sim';
+import { PerspectiveCamera } from 'three';
+import { PlayerView } from '../../src/characters/player-view';
+import { HOLLOWED_STAND_IN } from '../../src/characters/stand-ins';
+import { CombatPresenter } from '../../src/combat-fx/combat-presenter';
+import { DrawnFighter, GoreLookup } from '../../src/combat-fx/fighters';
+import { type AimTarget, aimStrike, PLAYER_HEIGHT } from '../../src/combat-fx/swing-aim';
+import { strikeFor, swingFor } from '../../src/combat-fx/swing-for';
+import { gameContent } from '../../src/content';
+import { TickClock } from '../../src/engine/tick-clock';
+import { PlayerInput } from '../../src/input/player-input';
+import { attackStep } from '../../src/net/attack-step';
+import { dodgePast } from '../../src/net/dodge-past';
+import { GameSession } from '../../src/net/game-session';
+import { LocalGameHost } from '../../src/net/local-host';
+import { SnapshotReceiver } from '../../src/net/snapshot-receiver';
+import type { GameTransport } from '../../src/net/transport';
+import { EntityDrawer } from '../../src/scenes/entity-drawer';
+import { gameStore } from '../../src/state/game-store';
+import { loadRealRig } from './real-rig';
+
+export interface Stage {
+  /** Where the enemies stand (m ahead of the player, and to the right). */
+  foes: { ahead: number; right: number }[];
+  foe?: string;
+  appearance?: Appearance;
+  weapon?: string | null;
+  fps?: number;
+}
+
+export interface Seen {
+  readonly id: EntityId;
+  readonly kind: string;
+  readonly view: PlayerView;
+  readonly action: string;
+}
+
+const LATENCY_MS = 8;
+
+export async function fightStage(stage: Stage) {
+  const { foes, foe, appearance = DEFAULT_APPEARANCE, weapon = 'item.stick', fps = 30 } = stage;
+  const rigs = {
+    MASCULINE: await loadRealRig('MASCULINE'),
+    FEMININE: await loadRealRig('FEMININE'),
+  };
+  const content = gameContent();
+  let now = 0;
+  const snapshots = new Set<(m: SnapshotMessage) => void>();
+  const events = new Set<(m: EventsMessage) => void>();
+  let welcome: WelcomeMessage | null = null;
+  let toHost: { at: number; run: () => void }[] = [];
+  let toPage: { at: number; message: ServerMessage }[] = [];
+  const host = new LocalGameHost(
+    {
+      seed: 'fight',
+      lootSeed: 'fight',
+      displayName: 'P',
+      appearance,
+      staticWorld: FLAT_GROUND,
+      ...(weapon ? { starterKit: [{ itemId: weapon, count: 1 }] } : {}),
+      sparring: {
+        targetHealth: 1000,
+        targetAhead: foes[0]!.ahead,
+        others: foes.slice(1),
+        ...(foe ? { foe } : {}),
+      },
+    },
+    (message) => toPage.push({ at: now + LATENCY_MS, message }),
+    () => now,
+  );
+  const receiver = new SnapshotReceiver(() => {});
+  const send = (run: () => void) => toHost.push({ at: now + LATENCY_MS, run });
+  const never = () => () => {};
+  const transport: GameTransport = {
+    connect: async () => {
+      await host.start({ initSim, createSim }, false);
+      pump(Infinity);
+      return welcome!;
+    },
+    sendInput: (commands) => {
+      const ackTick = receiver.takeAck();
+      const copy = structuredClone(commands) as typeof commands;
+      send(() =>
+        host.receive({
+          type: 'INPUT',
+          commands: [...copy],
+          ...(ackTick === undefined ? {} : { ackTick }),
+        }),
+      );
+    },
+    sendIntent: (intent) => {
+      host.receive({ type: 'INTENT', requestId: 1, intent });
+      return 1;
+    },
+    requestResync: () => send(() => host.receive({ type: 'RESYNC' })),
+    onSnapshot: (h) => (snapshots.add(h), () => snapshots.delete(h)),
+    onEvent: (h) => (events.add(h), () => events.delete(h)),
+    onIntentResult: never,
+    onLobby: never,
+    onConnectionChange: never,
+    onDisconnect: never,
+    disconnect: () => host.stop(),
+  };
+  function pump(until: number) {
+    const due = toPage.filter((m) => m.at <= until);
+    toPage = toPage.filter((m) => m.at > until);
+    for (const { message: m } of due) {
+      if (m.type === 'WELCOME') welcome = m;
+      else if (m.type === 'ROSTER') receiver.roster(m);
+      else if (m.type === 'MOTION') receiver.exactMotion(m);
+      else if (m.type === 'EVENTS') for (const h of events) h(m);
+      else if (m.type === 'SNAPSHOT') {
+        const s = receiver.snapshot(m.bytes);
+        if (s) for (const h of snapshots) h(s);
+      }
+    }
+  }
+  const session = new GameSession(transport, { interpolationDelayMs: TICK_MS, now: () => now });
+  const drawer = new EntityDrawer<PlayerView>();
+  const fighters = new Map<EntityId, DrawnFighter>();
+  const gores = new GoreLookup(content);
+  const presenter = new CombatPresenter({
+    fighter: (id) => fighters.get(id) ?? null,
+    fighterIds: () => fighters.keys(),
+    localId: () => session.welcome?.entityId,
+    groundAt: () => 0,
+    settings: () => ({ reduceGore: false, impactEffects: 'FULL', reducedMotion: false }),
+    feedback: combatFeedbackFor(content),
+    swingFor: (move, step) => swingFor(content, move, step),
+    strikeFor: (e) => strikeFor(content, e),
+    random: () => 0.5,
+  });
+  const foesOf = (id: EntityId): (AimTarget & { id: EntityId })[] => {
+    const kind = session.mirror.get(id)?.kind;
+    return [...fighters.values()].flatMap((f) => {
+      const e = session.mirror.get(f.id);
+      if (f.id === id || f.defeated || e?.kind === kind) return [];
+      const { x, y, z } = f.root.position;
+      const { radius, height } = e?.combat?.body ?? {};
+      return [{ id: f.id, x, y, z, radius, height, reeling: e?.combat?.action === 'STAGGER' }];
+    });
+  };
+  const sync = () => {
+    for (const id of session.mirror.ids()) {
+      const e = session.mirror.get(id)!;
+      if (drawer.has(id) || (e.kind !== 'PLAYER' && !e.combat)) continue;
+      const view = new PlayerView(rigs);
+      view.groundAt = () => 0;
+      view.bodiesNear = () => foesOf(id);
+      view.swingAim = (strike) =>
+        aimStrike(
+          strike,
+          view.root.position,
+          view.root.rotation.y,
+          foesOf(id),
+          session.mirror.get(id)?.combat?.body?.height,
+        );
+      view.setAppearance(e.kind === 'PLAYER' ? appearance : HOLLOWED_STAND_IN);
+      if (e.kind !== 'PLAYER' && e.combat?.body)
+        view.root.scale.setScalar(e.combat.body.height / PLAYER_HEIGHT);
+      if (e.kind !== 'PLAYER') view.character?.useClaws();
+      if (e.kind === 'PLAYER' && weapon) view.character?.setWeaponLength(0.61);
+      drawer.add(id, view);
+      fighters.set(id, new DrawnFighter(id, view, (i) => session.mirror.get(i), gores));
+    }
+  };
+  session.onEvents((e) => presenter.handle(e));
+  session.enablePrediction((spawn) => new Predictor({ staticWorld: FLAT_GROUND }, spawn));
+  await session.start();
+  const input = new PlayerInput(
+    Object.assign(new EventTarget(), {
+      ownerDocument: Object.assign(new EventTarget(), { defaultView: new EventTarget() }),
+    }) as unknown as HTMLElement,
+    () => ({ mouseSensitivity: 1, invertY: false }),
+    () => {},
+    {
+      swingAhead: () => session.prediction?.swingAhead ?? false,
+      meleeAssist: () => Number.NaN,
+      dodgedYaw: () => Number.NaN,
+    },
+  );
+  const clock = new TickClock(20);
+  const camera = new PerspectiveCamera();
+  const dt = 1 / fps;
+  let before = 0;
+  let frame = 0;
+
+  /** One frame of the game. */
+  const step = () => {
+    now += dt * 1000;
+    const due = toHost.filter((m) => m.at <= now);
+    toHost = toHost.filter((m) => m.at > now);
+    for (const m of due) m.run();
+    host.update();
+    pump(now);
+    session.reconcilePending();
+    sync();
+    const me = session.welcome!.entityId;
+    for (let i = clock.advance(dt); i > 0; i--) {
+      const cmd = input.sample(session.mirror.tick + 1);
+      if (session.prediction) {
+        const near = foesOf(me);
+        const by = attackStep(session.prediction, cmd, near);
+        if (by > 0) cmd.step = by;
+        const dodge = (cmd.buttons & ~before & INPUT_BUTTON.DODGE) !== 0;
+        const bent = dodgePast(session.prediction, cmd, dodge, near, 1);
+        if (dodge) input.dodged(bent ?? 0);
+      }
+      before = cmd.buttons;
+      session.sendInput(cmd);
+    }
+    session.prediction?.press(input.pending);
+    drawer.draw(session, clock.alpha, dt);
+    presenter.update(dt, camera);
+    for (const f of fighters.values()) f.root.updateMatrixWorld(true);
+    frame++;
+  };
+  if (weapon) {
+    const slots = gameStore.getState().inventory?.slots ?? [];
+    const held = slots.find((s) => s?.itemId === weapon);
+    if (held)
+      transport.sendIntent({ type: 'EQUIP', itemInstanceId: held.instanceId, slot: 'MAIN_HAND' });
+  }
+  for (let i = 0; i < fps; i++) step();
+  frame = 0;
+  return {
+    input,
+    step,
+    session,
+    presenter,
+    get t() {
+      return frame / fps;
+    },
+    get me() {
+      return session.welcome!.entityId;
+    },
+    seen: (): Seen[] =>
+      [...fighters.values()].map((f) => {
+        const e = session.mirror.get(f.id)!;
+        const mine = f.id === session.welcome!.entityId ? session.prediction?.state : undefined;
+        const action = mine?.combat.action ?? e.combat?.action ?? 'NONE';
+        return { id: f.id, kind: e.kind, view: drawer.get(f.id)!, action };
+      }),
+    dispose() {
+      session.stop();
+      drawer.clear((v) => v.dispose());
+      presenter.dispose();
+    },
+  };
+}

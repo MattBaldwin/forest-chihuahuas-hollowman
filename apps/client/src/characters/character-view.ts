@@ -176,6 +176,11 @@ const STILL: LocomotionInput = { mode: 'IDLE', speed: 0, vy: 0 };
 
 const weaponAxis = new Vector3();
 
+/** A body whose own blow lands within this long is not held by one it takes (s). */
+const DUE = 0.35;
+/** How far a creature's claws reach past the fist (m). */
+const CLAWS = 0.12;
+
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 const STRAFE_LEFT = LOCOMOTION_STATES.indexOf('strafeLeft');
 const STRAFE_RIGHT = LOCOMOTION_STATES.indexOf('strafeRight');
@@ -480,6 +485,11 @@ export class CharacterView {
     if (metres > 0) this.swings?.setWeapon(metres);
   }
 
+  /** It strikes with its claws: they reach a little past the fist. */
+  useClaws(): void {
+    this.swings?.setWeapon(CLAWS);
+  }
+
   /** The held weapon, `along` from the fist (0) to its tip (1), in the world; false without one. */
   weaponAt(along: number, out: Vector3): boolean {
     const { weaponGrip: grip, weaponHand: hand } = this;
@@ -542,6 +552,9 @@ export class CharacterView {
   hitStop(ms: number): void {
     // One swing through two bodies is one pause, not one after the other (#310).
     if (this.sincePause < PAUSE_AGAIN) return;
+    // Its own blow is due by the sim's clock, which does not stop: held now, it would have to
+    // make the time up and be there in two frames. The body still gives (`struck`).
+    if (this.swings?.due(DUE)) return;
     this.frozen = Math.max(this.frozen, ms / 1000);
     this.sincePause = 0;
   }
@@ -846,12 +859,12 @@ export class CharacterView {
     if (this.step?.active) {
       const action = input.action ?? 'NONE';
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
-      this.step.update(giving, free && !airborne && !this.swings?.playing);
+      this.step.update(giving, free && !airborne && !this.swings?.playing, action === 'STAGGER');
     }
     if (this.swings) this.lunge?.update(this.swings, real);
     this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
     this.jolt?.update(giving);
-    this.clearance?.update();
+    this.clearance?.update(real);
     const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;
     if (this.steady && this.weaponGrip && this.weaponLength > 0)
       this.steady.update(dt, resting && !airborne, this.weaponGrip.axis);
@@ -971,14 +984,23 @@ export class CharacterView {
       const other = (action !== 'NONE' && !attacking) || input.mode === 'AIRBORNE';
       const standing = !this.swings.playing;
       const legs = this.swings.legWeight;
+      const was = this.swings.current;
       const join = this.swings.update(input.swing, attacking, other, input.speed, dt, real);
+      const began = this.swings.playing && this.swings.current !== was;
       if (join > 0) {
         const walking = Math.max(legs, this.swings.legWeight) < 0.02;
         // A spring off the ground out of a swing: the arm trails after the legs, which
         // step on their own. Any quicker and the weapon whirls right round in two frames.
         if (action === 'DODGE' && this.springs && !this.swings.playing)
           this.joins.request(JOIN.dodge, 1, true);
-        else this.joins.request(join, walking ? Infinity : standing ? 2 : 1);
+        else
+          this.joins.request(
+            join,
+            walking ? Infinity : standing ? 2 : 1,
+            false,
+            began && this.swings.chained,
+            began,
+          );
       }
       // The sim's attack may outlast the drawn one by a frame or a snapshot: it is still that one.
       if (this.swings.playing) this.swung = true;
