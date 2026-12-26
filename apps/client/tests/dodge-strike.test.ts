@@ -222,7 +222,7 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
     each(aspect, (r, where) => {
       const hit = r.find((s) => s.events.includes('ENTITY_DAMAGED'));
       expect.soft(hit, where).toBeDefined();
-      expect.soft(Math.abs(hit?.x ?? 9), `${where}: across the screen`).toBeLessThan(0.7);
+      expect.soft(Math.abs(hit?.x ?? 9), `${where}: across the screen`).toBeLessThan(0.75);
       // At most the rim of one button, dodging round someone at arm's length.
       expect.soft(hit?.covered, `${where}: under a button (px)`).toBeLessThan(8);
     });

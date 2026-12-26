@@ -80,7 +80,7 @@ export interface CameraConfig {
   dodgeDistance: number;
   /** Dodging past someone, the picture slides this far to show them beside the player (NDC). */
   pastRoom: number;
-  /** …and the camera goes this much further back again (of its distance). */
+  /** …and, on the buttons' side, the camera goes this much further back again (of its distance). */
   pastDistance: number;
 }
 
@@ -410,13 +410,16 @@ export class ThirdPersonCamera {
     const room = c.pastRoom * (past * this.shoulderBlend < 0 ? BUTTONS_SIDE : 1);
     spring(this.slid, past * room, past !== 0 ? CENTRE : FIGHT_IN, dt);
     const fight = this.fight[0]! * (1 - this.aimBlend);
+    // On the buttons' side there is less room: how far the picture has slid away from them (0..1).
+    const slidAway = -this.slid[0]! * Math.sign(this.shoulderBlend);
+    const tight = c.pastRoom > 0 ? clamp(slidAway / (c.pastRoom * BUTTONS_SIDE), 0, 1) : 0;
     const restDistance =
       (c.distance + (c.aimDistance - c.distance) * this.aimBlend) *
       (1 -
         (1 -
           c.fightDistance -
           (c.dodgeDistance - c.fightDistance) * this.back[0]! -
-          c.pastDistance * this.centre[0]!) *
+          c.pastDistance * tight) *
           fight);
     let distance = restDistance;
     // Review captures (#211) hold the boom short, as a wall behind the player would, to judge the
