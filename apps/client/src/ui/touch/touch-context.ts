@@ -12,7 +12,7 @@ import {
   DEFAULT_ASSIST,
   hostileWithin,
   isHostile,
-  meleeAssistYaw,
+  meleeAssistTarget,
 } from '../../input/touch/aim-assist';
 import type { TouchContext } from '../../input/touch/touch-layout';
 
@@ -43,11 +43,19 @@ export function selectArmed(s: ClientGameState): boolean {
  * reach and inside the melee assist's cone from the way the local player faces.
  */
 export function selectFoeInAim(s: ClientGameState): boolean {
+  return selectFoeTarget(s) !== null;
+}
+
+/**
+ * The foe a swing would land on now (#296 round 12: the HUD marks it on that enemy): the melee
+ * assist's own choice, from the way the local player faces, or null.
+ */
+export function selectFoeTarget(s: ClientGameState): EntityId | null {
   const id = s.localEntityId;
   const me = id === null ? undefined : s.entities[id]?.transform;
-  if (!me) return false;
+  if (!me) return null;
   const reach = s.stats?.REACH ?? DEFAULT_ASSIST.defaultReach;
-  return !Number.isNaN(meleeAssistYaw(me.x, me.z, me.yaw, s.entities, id, reach));
+  return meleeAssistTarget(me.x, me.z, me.yaw, s.entities, id, reach)?.id ?? null;
 }
 
 /** Whether `e` is a hostile within `AWARE_RANGE` of (x, z) running at it. */

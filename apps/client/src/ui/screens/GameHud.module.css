@@ -79,23 +79,35 @@
 }
 
 /*
- * A foe in reach (#296 round 4): a diamond in ember, so it differs from the round amber "use"
- * mark in shape as well as colour (a square turned on its corner, filled unarmed, open armed).
+ * A foe a swing would land on (#296 round 4; round 12: drawn on that foe, not at the centre): a
+ * diamond in ember, so it differs from the round amber "use" mark in shape as well as colour (a
+ * square turned on its corner, filled unarmed, open armed), with a dark outline for pale ground.
  */
-.reticle[data-target='foe'] {
+.foeMark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  box-sizing: border-box;
+  border: 2.5px solid var(--color-ember);
   border-radius: 2px;
-  border-color: var(--color-ember);
-  opacity: 1;
+  box-shadow:
+    0 0 0 1.5px rgb(9 12 16 / 82%),
+    inset 0 0 0 1.5px rgb(9 12 16 / 70%);
   transform: rotate(45deg) scale(1.3);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease-out;
 }
 
-.reticle[data-armed='false'][data-target='foe'] {
+.foeMark[data-armed='false'] {
   background: var(--color-ember);
 }
 
-.reticle[data-target='foe']::after {
-  color: var(--color-ember);
-  border-radius: 0;
+.foeMark[data-shown='true'] {
+  opacity: 1;
 }
 
 .hint {

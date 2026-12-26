@@ -13,7 +13,8 @@ import { Icon } from './inventory/icons';
 import { GameMenu } from './GameMenu';
 import { InteractPrompt } from './InteractPrompt';
 import { TouchControls } from '../touch/TouchControls';
-import { selectArmed, selectDowned, selectFoeInAim } from '../touch/touch-context';
+import { selectArmed, selectDowned } from '../touch/touch-context';
+import { FoeMark } from './FoeMark';
 import { useInputMode } from '../../input/touch/input-mode';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
@@ -34,7 +35,6 @@ export function GameHud() {
   const aiming = useViewState((s) => s.aiming);
   // The aim dot's shape and reaction (#296 round 4).
   const armed = useGameState(selectArmed);
-  const foe = useGameState(selectFoeInAim);
   // Down, nothing can be aimed (#296 round 11 review: the crosshair showed cut by the card).
   const down = useGameState(selectDowned);
   const usable = useInteractionState((s) => s.prompt !== null);
@@ -72,6 +72,7 @@ export function GameHud() {
     >
       {/* First, so the rest of the HUD sits above it (#219). Hidden while the menu is open. */}
       {!menuOpen && <TouchControls />}
+      {!down && !menuOpen && <FoeMark armed={armed} />}
       {!down && (
         <div
           data-testid="reticle"
@@ -79,7 +80,8 @@ export function GameHud() {
           data-aiming={aiming ? 'true' : 'false'}
           data-touch={touch ? 'true' : 'false'}
           data-armed={armed ? 'true' : 'false'}
-          data-target={foe ? 'foe' : usable ? 'use' : 'none'}
+          // #296 round 12: a foe in reach is marked on the foe itself (`FoeMark`), not here.
+          data-target={usable ? 'use' : 'none'}
           aria-hidden="true"
         />
       )}
