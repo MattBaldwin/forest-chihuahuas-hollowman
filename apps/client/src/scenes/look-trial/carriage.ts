@@ -235,9 +235,12 @@ export class Carriage extends Bone {
       0.2,
       0.34,
     );
+    // Its limit is a soft one there: a hard stop drags it round as fast as the rules turn.
     const lag = (s: Spring, most: number) => {
-      const behind = s.to(this.heading, span * (1 - 0.38 * low)) - this.heading;
-      return MathUtils.clamp(behind, -most * (1 + 0.35 * low), most * (1 + 0.35 * low)) * share;
+      const behind = s.to(this.heading, span * (1 - 0.45 * low)) - this.heading;
+      const wide = most * 2.3;
+      const upright = MathUtils.clamp(behind, -most, most);
+      return MathUtils.lerp(upright, wide * Math.tanh(behind / wide), low) * share;
     };
     const hipLag = lag(this.hipYaw, 0.95);
     const chestLag = lag(this.chestYaw, 0.7);

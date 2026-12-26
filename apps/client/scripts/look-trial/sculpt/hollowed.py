@@ -579,7 +579,7 @@ class Hollowed:
             up = (np.abs(x - 0.012) < 0.062 + 0.25 * ns(q, 30, 8)) & (y > HOLE[1])
             hole = (z > 0.02) & ((r < 0.92) | up) & (y < 1.40) & (y > 1.105 + 0.30 * ns(q, 22, 17) + 0.25 * (x - 0.01))
             neck = y > 1.392 - 0.30 * np.maximum(0, z - 0.02)
-            under = (z < 0.012) | (np.abs(x) > 0.135)  # the jacket has it covered
+            under = (z < 0.012) | (np.abs(x) > np.where((tag == "sitting") & (y < 1.12), 0.165, 0.135))  # the jacket has it covered
             return ~hole & ~neck & ~under & (y > 0.945) & (along(q) == 0)
 
         tail = 0.850 if tag == "standing" else 0.935  # clear of the crotch; sat on, it rides up
@@ -664,9 +664,10 @@ class Hollowed:
         T = []
         for i in range(5):  # laces, straight across from hook to hook: crossed ones read as letters
             t = i / 4
-            a, e = (front.on([0.218 + s * 0.021, 0.092 + 0.092 * t + 0.003 * s * (-1) ** i, 0.097 - 0.055 * t])[0] for s in (1, -1))
-            T.append(rope([front.outside(a + (e - a) * u + np.array([0, 0, 0.012 * u * (1 - u) * 4]), 0.0020) for u in (0, 0.5, 1)], 0.0030, 3))
-        T.append(tube([np.array([0.232, 0.17, 0.078]) + np.array([0.012 * u, -0.12 * u, 0.05 * np.sin(2.2 * u)]) for u in np.linspace(0, 1, 6)], 0.0026, 3))
+            a, e = (front.on([0.218 + s * (0.021 if tag == "standing" else 0.029), 0.092 + 0.092 * t + 0.003 * s * (-1) ** i, 0.097 - 0.055 * t])[0] for s in (1, -1))
+            T.append(rope([front.outside(a + (e - a) * u + np.array([0, 0, 0.012 * u * (1 - u) * 4]), 0.0020 if tag == "standing" else 0.0034) for u in ((0, 0.5, 1) if tag == "standing" else (0, 0.3, 0.7, 1))], 0.0030, 3))
+        if tag == "standing":  # a loose end; sitting, it hung straight and split the boot in two
+            T.append(tube([np.array([0.232, 0.17, 0.078]) + np.array([0.012 * u, -0.12 * u, 0.05 * np.sin(2.2 * u)]) for u in np.linspace(0, 1, 6)], 0.0026, 3))
         l = strip_object("laces-low", T, lambda i: ROW["lace"], len(ROWS))
         set_points(l, skin(points(l), self.weights(points(l)), M))
         self.parts.append([l, None, "laces"])
@@ -729,6 +730,14 @@ class Hollowed:
         cav = cavity(o, 14)
         q = q - n * np.clip(cav, -0.004, 0.004)[:, None] * 0.35
         q = q + n * (0.0011 * (fbm(og * np.array([55, 90, 55]), 40, 3) - 0.5) * 2)[:, None]
+        if kind == "trousers" and self.tag == "sitting":  # cloth that has bent at the knee and slid down the shin
+            ax, turn_ = np.abs(ox), np.arctan2(oz, np.abs(ox) - 0.14)
+            ridge = lambda ph: (1 - np.abs(np.sin(ph))) ** 1.6
+            wob = 2.2 * (fbm(og * 11, 61) - 0.5) * 2
+            shin = ridge(oy * np.pi / 0.052 + 0.9 * np.sin(turn_ + 0.8 * np.sign(ox)) + wob) * smooth(0.20, 0.25, oy) * smooth(0.46, 0.38, oy)
+            knee = ridge(4.5 * np.arctan2(ax - 0.14, oy - 0.50) + wob) * gauss(np.hypot(ax - 0.14, oy - 0.50) - 0.085, 0.035) * (oz > 0)
+            lap = ridge((oy * 0.75 + ax * 1.5) * np.pi / 0.062 + wob) * smooth(0.90, 0.84, oy) * smooth(0.58, 0.66, oy) * smooth(-0.1, 0.3, n[:, 1])
+            q = q + n * (0.0085 * shin + 0.0050 * knee + 0.0055 * lap)[:, None]
         set_points(o, q)
         cav, wide = cavity(o, 5), cavity(o, 24)
         base, light, deep, dirt = {

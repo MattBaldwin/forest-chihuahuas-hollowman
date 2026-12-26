@@ -116,6 +116,7 @@ What went wrong, so it doesn't again:
 - **Fur and hair are masses, not cards.** The dog's hundred modelled locks read as plates, and the player's hair ribbons as slabs. The dog's fur is now paint, with a few tufts only where they break the outline (`TUFTS`). The player's hair is one solid: a cap and about 160 fat locks melted together by voxels, then combed and painted along each lock, and baked like everything else.
 - **Copy the PNGs, not only the webp files, when packing by hand.** `build-figures.ts` reads the PNGs. A new mesh with the old picture looks like a bad unwrap.
 - **A seam across a face shows.** `bake(whole=…)` lays chosen faces of a part out in one piece; the player's face is one island.
+- **To smooth skin between two fixed edges, repeat small steps weighted by a mask.** Smoothing the whole head and blending that in only moved the bags under the eyes.
 - **Cloth that swings must not leave its shade behind.** `bake(swings=…)` leaves the shirt out while the trousers' shade is baked. With it in, the thighs were black wherever the hem lifted.
 - **Lay colour in few large areas with ragged edges.** A straight cut between two coats reads as a costume, and small patches break a small animal up against the ground.
 - **Pin cloth at every torn edge.** A shirt with a hole in it slides down out of the hole.
@@ -128,7 +129,7 @@ What went wrong, so it doesn't again:
 
 Three joints of its own hang from the game's: `Pack` on the chest, and `Hem.L` and `Hem.R` on the thighs (`LOOSE_ENDS`). The pack lifts and settles late; the shirt's hem turns late and flares as the hips drop, only ever outwards, so no thigh comes through it. The rig's bones measure in centimetres, so anything given to them in metres has to be divided by their world scale.
 
-In a crouch the body comes round about a third more slowly than standing. The free forearm is turned in, so that its palm no longer faces up, and at a run its hand half closes.
+The rules turn the player 24 degrees in a thirtieth of a second. In a crouch the body takes about 11 such frames for half a turn, against 8 standing: its limit on lagging behind is a soft one there, because a hard one drags it round at the rules' own speed. The free forearm is turned in, so that its palm no longer faces up, and at a run its hand half closes.
 
 The hand on the flashlight is a pose made by hand for this prop (`FIST`), not solved, so another handle needs its own.
 
@@ -188,10 +189,10 @@ The figures' share, from their files (not measured in game):
 
 |                   | Full   | Past 7 m | Shadow | Art direction |
 | ----------------- | ------ | -------- | ------ | ------------- |
-| Player            | 23,707 | 11,493   | 3,311  | over          |
+| Player            | 23,707 | 11,495   | 3,164  | over          |
 | Guardian          | 7,980  | 3,800    | 1,249  | over          |
 | Standing Hollowed | 7,997  | 2,900    | 1,197  | within 8 k    |
-| Seated Hollowed   | 7,997  | 2,900    | 1,461  | within 8 k    |
+| Seated Hollowed   | 7,994  | 2,899    | 1,471  | within 8 k    |
 
 On Low the lighter copies take over at 2.5 m instead of 7 (`setDetailDistance`).
 

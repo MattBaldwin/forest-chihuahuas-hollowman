@@ -318,21 +318,36 @@ class Player(Hollowed):
         used = np.unique(np.concatenate([np.asarray(f) for f in faces]))
         paint(o, p0[used], "orig")
         q = points(o)
-        for e, er in self.eyes:  # opening the eyes pushes up a ridge round them, which reads as a bag underneath
-            d = np.linalg.norm((q - e) * np.array([0.8, 1, 0.8]), axis=1) / er
-            k = smooth(1.25, 1.7, d) * smooth(3.4, 2.6, d) * smooth(0.012, -0.004, q[:, 1] - e[1]) * smooth(0.011, 0.020, q[:, 0] * np.sign(e[0]))
-            q = q + (relax(q, edges(o), 10) - q) * k[:, None]
+        # Opening the eyes pushes up a ridge round them: bags below, an old man's folds above. The skin
+        # there is stretched afresh between the lids' edge, the cheek and the brow, which stay put.
+        ring = np.zeros(len(q))
+        for e, er in self.eyes:
+            m = q - e
+            d = np.linalg.norm(m, axis=1) / er
+            out = m[:, 0] * np.sign(e[0])
+            below = smooth(1.03, 1.10, d) * smooth(0.056, 0.040, -m[:, 1]) * smooth(0.002, -0.003, m[:, 1])
+            above = smooth(1.03, 1.10, d) * smooth(0.028, 0.021, m[:, 1]) * smooth(0.004, 0.009, m[:, 1])
+            corner = smooth(1.03, 1.10, d) * smooth(0.019, 0.024, out) * smooth(0.022, 0.015, np.abs(m[:, 1]))  # or they meet in a crease
+            ring = np.maximum(ring, np.maximum(np.maximum(below, above), corner) * smooth(-0.022, -0.014, out - 0.7 * np.maximum(0, -m[:, 1] - 0.014)) * smooth(0.034, 0.026, out) * (q[:, 2] > 0.05))
+        print("skin about the eyes", int((ring > 0.5).sum()))
+        for _ in range(200):
+            q = q + (relax(q, edges(o), 1) - q) * ring[:, None]
+            for e, er in self.eyes:  # never into the ball: a lid has its thickness, and skin nearer than that is painted as its edge
+                far = np.linalg.norm(q - e, axis=1)
+                q = q + (q - e) * (np.maximum(0, 1.10 * er / far - 1) * smooth(0.0, 0.5, ring))[:, None]
+        # a young cheek is full right up to the lid
+        q[:, 2] += 0.0046 * ring * gauss(np.hypot((np.abs(q[:, 0]) - 0.034) / 1.7, q[:, 1] - self.eyes[0][0][1] + 0.0215), 0.0085)
         set_points(o, q)
         subdivide(o, 2)
         self.carve(o, 260, 0.10)
         q, n, og = points(o), normals(o), painted(o, "orig")
-        cav = cavity(o, 8)
         x, y, z = q.T
         ax = np.abs(x)
+        cav = cavity(o, 8) * (1 - 0.9 * smooth(0.042, 0.032, np.hypot((ax - self.eyes[0][0][0] * np.sign(self.eyes[0][0][0])) / 1.1, y - self.eyes[0][0][1])) * (z > 0.06))  # round the eyes the paint below says it all
         FL = rgb("#c25c43")
         c = np.tile(rgb("#c98c66"), (len(q), 1))
         c = blend(c, rgb("#dca57c"), 0.5 * smooth(0.0, 0.8, n[:, 1]) * smooth(1.40, 1.5, y))
-        c = blend(c, FL, 0.60 * gauss(np.hypot(ax - 0.05, (y - 1.513) * 1.3), 0.024) * smooth(0.05, 0.1, z))
+        c = blend(c, FL, 0.44 * gauss(np.hypot(ax - 0.05, (y - 1.513) * 1.3), 0.024) * smooth(0.05, 0.1, z))
         c = blend(c, FL, 0.5 * gauss(np.hypot(x, y - 1.51), 0.016) * smooth(0.14, 0.16, z))
         c = blend(c, FL, 0.6 * smooth(0.071, 0.082, ax) * gauss(y - 1.53, 0.05) * (z < 0.06) * (y > 1.4))
         c = blend(c, rgb("#a4694c"), 0.45 * gauss(np.hypot((ax - 0.062) * 0.8, y - 1.482 - 0.5 * (ax - 0.062)), 0.013) * (z > 0.02) * (y > 1.4))  # under the cheekbone
@@ -349,10 +364,10 @@ class Player(Hollowed):
         for e, er in self.eyes:
             d = np.linalg.norm(q - e, axis=1) - er
             near = np.hypot(x - e[0], y - e[1]) < er * 1.35
-            c = blend(c, rgb("#7d4634"), 0.35 * gauss(np.hypot((x - e[0]) / 1.3, y - e[1]), 0.016) * smooth(0.1, 0.12, z))
+            c = blend(c, rgb("#7d4634"), 0.14 * gauss(np.hypot((x - e[0]) / 1.3, y - e[1]), 0.016) * smooth(0.1, 0.12, z))
             up = (y - e[1]) > -0.001
             c = blend(c, rgb("#4a2418"), np.where(near & up, 0.8 * smooth(0.0021, 0.0008, d), 0))
-            c = blend(c, rgb("#7d4634"), 0.5 * gauss(y - e[1] - 0.0165 + 9 * (x - e[0]) ** 2, 0.0013) * smooth(0.024, 0.014, np.abs(x - e[0])) * (z > 0.08))  # the fold of the lid
+            c = blend(c, rgb("#7d4634"), 0.28 * gauss(y - e[1] - 0.0165 + 9 * (x - e[0]) ** 2, 0.0013) * smooth(0.024, 0.014, np.abs(x - e[0])) * (z > 0.08))  # the fold of the lid
             c = blend(c, rgb("#6b3427"), np.where(near & ~up, 0.6 * smooth(0.0016, 0.0006, d), 0))
         st = smooth(1.497, 1.482, y - 0.25 * np.maximum(0, ax - 0.03)) * smooth(1.385, 1.43, y) * smooth(0.0, 0.035, z)
         st = np.maximum(st, 0.7 * smooth(1.500, 1.490, y) * smooth(0.030, 0.018, ax) * smooth(1.480, 1.486, y) * (z > 0.12)) * (1 - lip)
@@ -382,7 +397,7 @@ class Player(Hollowed):
             f += [tuple(i + k for i in t) for t in b]
             k += len(a)
         b = make("ink", np.concatenate(q), f)
-        paint(b, np.where((np.concatenate(q)[:, 1] < 1.5)[:, None], rgb("#6a3024"), rgb("#24110b")))
+        paint(b, np.where((np.concatenate(q)[:, 1] < 1.5)[:, None], rgb("#8a4636"), rgb("#2b150d")))
         paint(b, points(b), "orig")
         self.parts.append([b, None, "ink"])
         # the dark behind the lips, or the parting shows the trees behind the head
@@ -424,8 +439,8 @@ class Player(Hollowed):
         for u, v in zip(x, y):
             h, n = skin.ray_cast(Vector((u, v + 0.0012, 0.3)), Vector((0, 0, -1)))[:2]
             ball = e[2] + math.sqrt(max(0, er**2 - (u - e[0]) ** 2 - (v - e[1]) ** 2))
-            path.append((u, v, max(h[2], ball if abs(u - e[0]) < er else 0) + 0.0004))
-            ups.append(n)
+            path.append((u, v, max(h[2], ball if abs(u - e[0]) < er else 0) + 0.0015))  # clear of the light mesh too, which cuts corners
+            ups.append((n[0] * 0.5, n[1] * 0.5, 1.0))
         path = np.array(path)
         path[:, 2] = np.convolve(np.pad(path[:, 2], 2, "edge"), np.ones(5) / 5, "valid")
         w = 0.0021 * np.interp(t, (0, 0.12, 0.45, 0.8, 1), (0.10, 0.45, 0.85, 1, 0.08))
@@ -437,8 +452,8 @@ class Player(Hollowed):
         x = 0.0262 * t
         y = MOUTH_Y + 0.0003 * np.cos(t * 3 * np.pi) * (1 - t**2) + 0.0030 * np.abs(t) ** 2.6 + 0.0006 * t * (t > 0)
         z = [max(skin.ray_cast(Vector((a, b + d, 0.3)), Vector((0, 0, -1)))[0][2] for d in (-0.0016, 0.0016)) for a, b in zip(x, y)]
-        z = np.convolve(np.pad(z, 3, "edge"), np.ones(7) / 7, "valid") + 0.0002
-        w = 0.00070 * (1 - 0.8 * np.abs(t) ** 3)
+        z = np.convolve(np.pad(z, 3, "edge"), np.ones(7) / 7, "valid") + 0.0012
+        w = 0.00062 * (1 - 0.8 * np.abs(t) ** 3)
         return ribbon(np.stack([x, y, z], 1), np.tile([0, 0, 1.0], (33, 1)), w, w * 0.35)
 
     HANDS = 2600

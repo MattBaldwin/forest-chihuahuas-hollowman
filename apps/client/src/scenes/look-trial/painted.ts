@@ -120,7 +120,7 @@ export function paintedMaterial(
   ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
   diffuseColor.rgb = texture2D( ltPaint, vPaint, 0.8 - 1.3 * ltNear ).rgb;
   // Something small and red goes grey under the moon: only a lamp brings its colour back.
-  if ( ltFine > 1.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) * vec3( 0.84, 1.04, 0.98 ), 0.38 * ( 1.0 - ltDay ) );
+  if ( ltFine > 1.5 ) diffuseColor.rgb = mix( diffuseColor.rgb, dot( diffuseColor.rgb, vec3( 0.36, 0.52, 0.12 ) ) * vec3( 1.02, 1.0, 0.7 ), 0.34 * ( 1.0 - ltDay ) );
   // A blink: the upper lid comes down over the ball, the fur's own colour and warmer towards its
   // edge. It closes on a dark line that hangs a little in the middle, as a lash line does.
   ltEye = vLtWorld - ( distance( vLtWorld, ltEyeA ) < distance( vLtWorld, ltEyeB ) ? ltEyeA : ltEyeB );
