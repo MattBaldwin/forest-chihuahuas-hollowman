@@ -64,6 +64,11 @@ export interface InventoryActions {
   /** Whether `eid` is an item lying in the world. */
   isWorldItem(eid: number): boolean;
   /**
+   * Take everything out of the entity's inventory (a player who bled out, #42), announced with
+   * one event of `reason`. Returns what it held.
+   */
+  empty(eid: number, reason: InventoryChangeReason): ItemCount[];
+  /**
    * Put `count` of `itemId` on the ground at `at` (loot, #37), rotting away on `despawnTick` if
    * given. Returns the world item's entity id.
    */
@@ -312,6 +317,18 @@ export function createInventoryActions(deps: InventoryDeps): InventoryActions {
       return taken;
     },
     isWorldItem: (eid) => hasComponent(deps.world, eid, c.WorldItem),
+    empty(eid, reason) {
+      const inv = inventoryOf(eid);
+      if (!inv) return [];
+      const out: ItemCount[] = [];
+      inv.slots.forEach((stack, i) => {
+        if (!stack) return;
+        out.push({ itemId: stack.itemId, count: stack.count });
+        inv.slots[i] = null;
+      });
+      if (out.length > 0) changed(eid, reason);
+      return out;
+    },
     spawnAt: spawnItemAt,
     despawn(eid) {
       if (hasComponent(deps.world, eid, c.WorldItem)) despawnWorldItem(eid);

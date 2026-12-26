@@ -17,6 +17,7 @@ import type {
   LobbyState,
   Phase,
   ProgressionState,
+  PackState,
   SimEvent,
   StashPosition,
   XpSource,
@@ -78,6 +79,11 @@ export interface ClientGameState {
    * stands and what it holds. Null until the first sync. Changes go out as intents.
    */
   stash: StashView | null;
+  /**
+   * Packs left where players bled out (#42), by entity id, from the public `PACK_CHANGED`
+   * events: where each lies, whose it is, whether teammates may take it, what is in it.
+   */
+  packs: Readonly<Record<EntityId, PackState>>;
 }
 
 /** The newest hit on the local player, as the store keeps it. */
@@ -175,6 +181,7 @@ export const INITIAL_GAME_STATE: ClientGameState = {
   lastRefusal: null,
   paused: false,
   stash: null,
+  packs: {},
 };
 
 export const gameStore = createStore<ClientGameState>()(() => INITIAL_GAME_STATE);
@@ -268,6 +275,14 @@ function publishToStore(events: readonly SimEvent[]): void {
           radius: e.radius,
           inventory: e.inventory,
         };
+        continue;
+      }
+      // Packs are public, so teammates can find them (#42).
+      if (e.type === 'PACK_CHANGED') {
+        const packs = { ...(patch.packs ?? s.packs) };
+        if (e.pack) packs[e.packId] = e.pack;
+        else delete packs[e.packId];
+        patch.packs = packs;
         continue;
       }
       // Inventory and equipment events are private (`audience`): the authority sends a client

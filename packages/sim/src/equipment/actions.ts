@@ -45,6 +45,11 @@ export interface EquipmentDeps {
 export interface EquipmentActions {
   /** Give the entity empty equipment and its base stats (no event: it is new). */
   init(eid: number): void;
+  /**
+   * Take off everything the entity wears, without putting it in the inventory (a player who bled
+   * out, #42: it stays behind). Announced as `LEFT_BEHIND`. Returns what was worn.
+   */
+  strip(eid: number): { itemId: string; count: number }[];
   /** A copy of the entity's equipment, or undefined if it has none. */
   get(eid: number): EquipmentState | undefined;
   /** A copy of the entity's current stats, or undefined if it has none. */
@@ -154,6 +159,22 @@ export function createEquipmentActions(deps: EquipmentDeps): EquipmentActions {
     get(eid) {
       const eq = Equipment.state[eid];
       return eq && cloneEquipment(eq);
+    },
+    strip(eid) {
+      const eq = Equipment.state[eid];
+      if (!eq) return [];
+      const out: { itemId: string; count: number }[] = [];
+      for (const slot of Object.keys(eq) as (keyof EquipmentState)[]) {
+        const stack = eq[slot];
+        if (!stack) continue;
+        out.push({ itemId: stack.itemId, count: stack.count });
+        eq[slot] = null;
+      }
+      if (out.length > 0) {
+        Equipment.stats[eid] = compute(eid);
+        events.emit(equipmentEvent(eid, 'LEFT_BEHIND'));
+      }
+      return out;
     },
     stats(eid) {
       const s = Equipment.stats[eid];

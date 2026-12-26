@@ -30,6 +30,7 @@ export {
   type GoreProfileDef,
   type SeverablePart,
 } from './types/gore-profile';
+export { default as NameFilterType, rot13, type NameFilterDef } from './types/name-filter';
 export {
   default as CombatFeedbackType,
   checkCombatFeedback,
@@ -104,6 +105,12 @@ export {
   type ZoneVegetation,
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
+export {
+  default as DeathRulesType,
+  DEATH_LOSSES,
+  type DeathLoss,
+  type DeathRulesDef,
+} from './types/death-rules';
 export {
   default as LootTableType,
   checkLootTables,

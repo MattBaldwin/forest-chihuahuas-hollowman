@@ -72,6 +72,7 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds)        |
 | `?kit=1&loot=<seed>`                | …with that loot seed, so containers hold the same finds every run (#341; same builds)         |
 | `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)                  |
+| `?spar=down`                        | …and the executioner downs you instead, under the real death rules (same builds)              |
 | `?start=midway`                     | Single player from a test start (`scratch`, `midway`, `endgame`; dev, e2e, preview)           |
 
 The same builds have **Single Player → Test starts** on the menu: a game from scratch, midway or
@@ -81,6 +82,12 @@ out, and the game server ignores any start a client sends. Its **Creatures** swi
 spawning on for that game (#46): it is off in the shipped game until the creatures have their
 models. Its **Chihuahuas** switch does the same for wild chihuahuas (#64): the first one
 turns up near camp at once, drawn as the look-dev stand-in.
+
+Near a wild chihuahua the HUD shows what it asks for (#64): an offering, said on the button with
+what is missing, or a trial (DUEL, DEFEND, ENDURE_DARK, FOLLOW) with a progress bar and a pointer
+to it. It joins under its type's name at once; a small prompt to name it waits for a calm moment.
+The party list sits at the top of the screen. `?kit=1&spawn=chihuahua.standard` puts one within
+reach, with marshmallows in the pack.
 
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
@@ -223,6 +230,23 @@ With the dev server running, `pnpm --filter @fch/client combat:shots` captures i
 `SHOTS=touch` captures it as a phone player sees it: iPhone 13 landscape with the touch controls,
 from the follow camera.
 
+### Downed, revive and death
+
+At 0 HP a player goes **down**: they can only crawl, and a countdown shows how long they have.
+A teammate who reaches them and holds **Use** revives them, and they keep everything. If nobody
+does in time, they wake at camp at once. Their equipped gear and everything they carried stay
+where they fell, in **one pack** they can go back for. A marker shows the way to it, and only its
+owner can take it until the next dawn, then teammates can too. Hits on a downed player shorten
+their countdown. If the whole team is down, morning comes: the clock runs on to dawn and
+everyone wakes at camp. Single player wakes at camp after a short countdown. Nothing deletes the
+save. Teammates see a marker over anyone who is down, with their name and the seconds left.
+
+The rules and the numbers are content (`death-rules`). See
+[ADR 0067](docs/adr/0067-downed-death-and-the-pack-left-behind.md). `?spar=1` holds the downed
+for review (ten minutes). `?spar=down` downs you under the real rules, and
+`pnpm --filter @fch/client exec tsx scripts/downed-shots.ts <out>` captures the downed screen,
+waking at camp and a teammate's view on a phone.
+
 On a small screen, feedback is sized in screen space so it still reads on a phone. A block throws
 sparks and a short flash of light, blood droplets keep a minimum size for their blood level, and
 a faded (downed) body keeps a cold rim around its silhouette. The tuning is content
@@ -266,7 +290,8 @@ See [ADR 0063](docs/adr/0063-shared-camp-stash.md).
 default. It reads `.env` at the repo root if present. Copy `.env.example` and see it for every
 variable: `PORT`, `HOST`, `ALLOWED_ORIGINS`, `LOG_LEVEL`, `SHUTDOWN_TIMEOUT_MS` and
 `LOOT_CONTAINERS` (`on` places lootable containers in this server's games; off by default until
-their art passes review, #37).
+their art passes review, #37) and `DOWNED_RULES` (`on` turns on downed, revive, bleed-out and the
+death pack in this server's games; off by default until their screens pass review, #42).
 
 - `GET /health` returns `200` with `{ status, service, version, protocolVersion, uptimeSeconds }`.
 - Logs are structured JSON lines (pino). SIGTERM and SIGINT shut down gracefully.

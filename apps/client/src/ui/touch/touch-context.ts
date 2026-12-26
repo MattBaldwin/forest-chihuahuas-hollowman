@@ -117,10 +117,20 @@ onGameEvents((events) => receiveThreatEvents(events, gameStore.getState().localE
 // #296 round 7: what the player can't afford lives with the game state (it reads the sim's rule).
 export { CANT, selectUnaffordable } from '../../state/affordable';
 
+/** Whether the local player is down (#42): they can only crawl, so the fight buttons go. */
+export function selectDowned(s: ClientGameState): boolean {
+  if (s.localEntityId === null) return false;
+  return Boolean(s.entities[s.localEntityId]?.player?.downed);
+}
+
 export function useTouchContext(): TouchContext {
   const prompt = useInteractionState((s) => s.prompt !== null);
   const channel = useInteractionState((s) => s.channel !== null);
   const armed = useGameState(selectArmed);
   const threat = useGameState((s) => selectThreat(s));
+  const down = useGameState(selectDowned);
+  // Down, they can only crawl: no fight, jump or crouch buttons. Light stays (it still works, and
+  // a lit-up teammate is easier to find).
+  if (down) return { interact: false, armed: false, threat: false, down: true };
   return { interact: prompt || channel, armed, threat };
 }
