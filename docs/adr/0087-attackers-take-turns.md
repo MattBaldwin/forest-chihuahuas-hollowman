@@ -1,4 +1,4 @@
-# 0085: Attackers take turns
+# 0087: Attackers take turns
 
 - Status: accepted
 - Issue: #372
@@ -22,6 +22,8 @@ At 100 health that is over in about 5 s, and three wind-ups at once cannot be re
   waits until fewer than the limit are striking.
 - **Those waiting press** (`ai/press.ts`): just outside their reach, facing the target, going round it away from the
   nearest beside them; back when it comes at them, after it when it leaves.
+- **By the camp fire** (#52) those waiting skip any spot inside its safe zone. With no room left they do as every
+  chaser there does: pace along its edge.
 - **No counter.** `ai/turns.ts` reads who has a place off the enemies every tick. A stunned, staggered, blocked, dead,
   watched or removed one has none, so none can leak. One that does not strike within 2 s gives its place up.
 
