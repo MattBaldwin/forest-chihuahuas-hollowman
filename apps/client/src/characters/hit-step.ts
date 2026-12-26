@@ -40,6 +40,13 @@ const DIP = [0.07, 0.22] as const;
 /** ... and how far they go with it (m). */
 const SHIFT = [0.18, 0.2] as const;
 const TURN = [0.55, 0.3] as const;
+/**
+ * One struck on the run loses a step (s): the stride catches, the knees give (m), and the next steps
+ * hurry to make it up. How fast the stride goes in each part, and until when.
+ */
+const CATCHES = [0.4, 0.11] as const;
+const HURRIES = [1.5, 0.33] as const;
+const TRIPS = 0.13;
 const LIGHT_SECONDS = 0.56;
 const HEAVY_SECONDS = 1.1;
 /** Already moving on the frame the blow lands (s). */
@@ -98,6 +105,8 @@ export class HitStep {
   private readonly over = [false, false];
   private t = Number.POSITIVE_INFINITY;
   private weight = 0;
+  /** It walked or ran as the blow landed. */
+  private ran = false;
   /** [0]: how fast it goes (m/s). [1]: how far the feet are held by the blow (0..1). */
   private readonly own = new Float64Array(2);
 
@@ -127,7 +136,8 @@ export class HitStep {
     this.heavy = 0;
     this.t = FIRST;
     this.weight = 1;
-    this.own[1] = this.own[0]! > WALKS ? 0 : 1;
+    this.ran = this.own[0]! > WALKS;
+    this.own[1] = this.ran ? 0 : 1;
     this.rig.hips.updateWorldMatrix(true, true);
     for (let i = 0; i < 2; i++) this.rig.legs[i]![2].getWorldPosition(this.stood[i]!);
     const [l, r] = this.stood;
@@ -144,6 +154,24 @@ export class HitStep {
     this.heavy = 1;
     // It stops them where they are.
     this.own[1] = 1;
+  }
+
+  /** The foot that gave way to the last blow. */
+  get gaveWay(): 0 | 1 {
+    return this.first;
+  }
+
+  /** It was struck on the run, and has yet to find its stride again. */
+  private get trips(): boolean {
+    return this.active && this.ran && !this.heavy && this.t < HURRIES[1] + LEFT_OVER;
+  }
+
+  /** How fast the stride goes now (a share of what the ground asks for). */
+  get stride(): number {
+    if (!this.trips) return 1;
+    const { t } = this;
+    if (t < CATCHES[1]) return CATCHES[0];
+    return t < HURRIES[1] ? HURRIES[0] : 1;
   }
 
   /** How fast it goes, every frame (m/s): whether it walked as a blow landed. */
@@ -169,7 +197,7 @@ export class HitStep {
     for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
 
     want.copy(push).multiplyScalar(give * SHIFT[heavy]!);
-    want.y -= give * DIP[heavy]!;
+    want.y -= give * (this.trips ? TRIPS : DIP[heavy]!);
     const still = (1 - ease((t - FIRST) / LEFT_OVER)) * weight;
     want.addScaledVector(this.left, still);
     this.moved.copy(want);

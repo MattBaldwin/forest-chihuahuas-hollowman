@@ -43,10 +43,11 @@ import {
 import { Inertializer } from './inertia';
 import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
-import { BodyPace, STANDS_STILL } from './body-pace';
+import { BodyPace } from './body-pace';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
 import { LungeFeet } from './lunge-feet';
+import { OnGuard } from './on-guard';
 import { SteadyWeapon } from './steady-weapon';
 import { type NearBody, WeaponTuck } from './weapon-tuck';
 import { HitStep } from './hit-step';
@@ -58,6 +59,7 @@ import { setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
+import { type Arm, ArmStop, type Trunk } from './arm-stop';
 import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
 
 /**
@@ -266,6 +268,7 @@ export class CharacterView {
   private readonly lunge: LungeFeet | null;
   /** Its legs' part in a hit; null for a rig without the bones. */
   private readonly step: HitStep | null;
+  private readonly guard: OnGuard | null;
   /** A blow is about to be shown: its stagger waits this long for it (s). */
   private awaiting = 0;
   private readonly flinchIndex = COMBAT_CLIPS.indexOf('flinch');
@@ -285,6 +288,9 @@ export class CharacterView {
   private readonly contact: GroundContact | null;
   /** Keeps the arms out of the body (null for a rig without the bones). */
   private readonly clearance: ArmClearance | null;
+  private readonly armStop: ArmStop | null;
+  /** Hips to head, for the arms of others to stop at. */
+  readonly trunk: Trunk | null;
   /**
    * Every bone, and its animated pose (position xyz, quaternion xyzw) as the mixer left it last
    * frame. three's mixer only writes a bone whose animated value changed since the frame before,
@@ -342,6 +348,9 @@ export class CharacterView {
       hips && legs.every((leg) => leg.every(Boolean))
         ? new HitStep(new LegRig(hips, legs as unknown as LegRig['legs']))
         : null;
+    this.guard = this.step
+      ? new OnGuard(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
+      : null;
     this.lunge = this.step
       ? new LungeFeet(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
       : null;
@@ -396,6 +405,14 @@ export class CharacterView {
       this.stanceDuty[i] = src.pose ? 0 : (rig.gaits?.find((g) => g.name === src.clip)?.duty ?? 0);
     }
     this.contact = rig.feet ? GroundContact.create(source, model, rig.feet) : null;
+    const strikers = ['.L', '.R'].map((s) =>
+      ['UpperArm', 'LowerArm', 'Hand'].map((b) => named(b + s)),
+    );
+    this.armStop = strikers.every((a) => a.every(Boolean))
+      ? new ArmStop(strikers as unknown as Arm[])
+      : null;
+    const head = named('Head');
+    this.trunk = hips && head ? { hips, head } : null;
     this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
     this.weights[LOCOMOTION_STATES.indexOf('idle')] = 1;
     this.actions.idle.setEffectiveWeight(1);
@@ -556,12 +573,14 @@ export class CharacterView {
   struck(x: number, z: number, strength: number, swing = 0): void {
     this.jolt?.hit(x, z, strength, swing);
     this.step?.hit(x, z, Math.min(1, strength), swing);
+    if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
   }
 
   /** The blow just shown staggers it. */
   stumble(): void {
     this.step?.stagger();
+    this.guard?.stagger();
   }
 
   /** A blow has landed but its weapon is still on the way: no reeling for up to `seconds`. */
@@ -822,6 +841,7 @@ export class CharacterView {
       gaitRate = Math.min(1.6 * own, Math.max(0.5 * own, input.speed * perMetre));
       // Quicker still while the body gets ahead of itself for a blow.
       gaitRate = Math.max(0, Math.min(2.4 * own, gaitRate + surge * perMetre));
+      if (this.step) gaitRate *= this.step.stride;
     }
     for (let i = 0; i < STATE_COUNT; i++) {
       // Only touch an action whose value changed: once a blend settles, a character standing or
@@ -887,6 +907,14 @@ export class CharacterView {
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
       this.step.update(giving, free && !airborne && !this.swings?.playing, action === 'STAGGER');
     }
+    if (this.guard?.active)
+      this.guard.update(
+        giving,
+        (input.action ?? 'NONE') === 'NONE' &&
+          input.speed < 0.25 &&
+          !airborne &&
+          !this.swings?.playing,
+      );
     if (this.swings) this.lunge?.update(this.swings, real);
     this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
     this.jolt?.update(giving);
@@ -897,9 +925,12 @@ export class CharacterView {
         input.action !== 'DEFEATED' &&
         (this.step?.active === true || this.swings?.playing === true || this.joins.active),
       phase < GONE_THROUGH && (phase >= DRAWN_BACK || this.step?.active !== true),
-      this.step?.active === true && input.speed < STANDS_STILL && this.dodge?.active !== true,
+      !this.swings?.playing && this.dodge?.active !== true,
     );
     this.clearance?.update(real);
+    const strikes = this.swings?.playing === true;
+    if (this.armStop && this.bodiesNear && (strikes || this.armStop.active))
+      this.armStop.update(real, strikes, this.bodiesNear());
     const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;
     if (this.steady && this.weaponGrip && this.weaponLength > 0)
       this.steady.update(dt, resting && !airborne, this.weaponGrip.axis);
@@ -1027,7 +1058,7 @@ export class CharacterView {
         // A spring off the ground out of a swing: the arm trails after the legs, which
         // step on their own. Any quicker and the weapon whirls right round in two frames.
         if (action === 'DODGE' && this.springs && !this.swings.playing)
-          this.joins.request(JOIN.dodge, 1, true);
+          this.joins.request(JOIN.dodge, 1, true, false, false, NO_HURRY);
         else
           this.joins.request(
             join,

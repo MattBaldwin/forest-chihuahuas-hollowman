@@ -41,8 +41,14 @@ describe.each(BODY_FRAMES)('a struck %s body', (frame) => {
       step(heavy && i < 8 ? 'STAGGER' : 'NONE');
       frames.push(pose());
     }
+    // The one that gave way stays back a while, on guard, and then steps home.
+    const guard = pose();
+    for (let i = 0; i < 100; i++) {
+      step();
+      frames.push(pose());
+    }
     view.dispose();
-    return { rest, frames };
+    return { rest, frames, guard };
   }
 
   it.each([
@@ -66,7 +72,7 @@ describe.each(BODY_FRAMES)('a struck %s body', (frame) => {
       }
       last = f;
     });
-    // Both feet really stepped, and the body stands as before where it was pushed to.
+    // Both feet really stepped, in the end and the body stands as before where it was pushed to.
     for (const h of lifted) expect(h).toBeGreaterThan(0.03);
     const end = frames.at(-1)!;
     for (const side of [0, 1]) {
@@ -74,6 +80,63 @@ describe.each(BODY_FRAMES)('a struck %s body', (frame) => {
       const home = rest.feet[side]!.clone().add(new Vector3((x / n) * push, 0, (z / n) * push));
       expect(end.feet[side]!.distanceTo(home)).toBeLessThan(0.03);
     }
+  });
+
+  it('does not stand as if nothing had happened: a foot stays back a while, either side', async () => {
+    const aside = [];
+    for (const x of [1, -1]) {
+      const { rest, guard } = await struck(0.12, x, 0.6, false);
+      const n = Math.hypot(x, 0.6);
+      const moved = guard.feet.map((f, i) =>
+        f
+          .clone()
+          .sub(rest.feet[i]!)
+          .sub(new Vector3((x / n) * 0.12, 0, (0.6 / n) * 0.12)),
+      );
+      const far = moved.map((m) => m.length());
+      expect(Math.max(...far)).toBeGreaterThan(0.12);
+      expect(Math.min(...far)).toBeLessThan(0.03);
+      expect(guard.hips.y).toBeLessThan(rest.hips.y - 0.02);
+      aside.push(far.indexOf(Math.max(...far)));
+    }
+    expect(aside[0]).not.toBe(aside[1]);
+  });
+
+  it('loses a step when it is struck on the run, and finds it again', async () => {
+    const rig = await loadRealRig(frame);
+    const run = (hit: boolean) => {
+      const view = new CharacterView(
+        PLAYER_RIGS[frame],
+        rig.source,
+        rig.clips,
+        undefined,
+        rig.combatClips,
+        rig.swings,
+      );
+      const hips: number[] = [];
+      const feet: number[] = [];
+      for (let i = 0; i < 90; i++) {
+        if (hit && i === 40) view.struck(0.3, 1, 0.9, 1);
+        view.root.position.z -= 5 / FPS;
+        view.update({ mode: 'SPRINT', speed: 5, vy: 0, action: 'NONE' }, 1 / FPS);
+        view.root.updateMatrixWorld(true);
+        const at = (n: string) => view.body.getObjectByName(n)!.getWorldPosition(new Vector3());
+        hips.push(at('Hips').y);
+        feet.push(at('FootL').z - at('FootR').z);
+      }
+      view.dispose();
+      return { hips, feet };
+    };
+    const as = run(false);
+    const hit = run(true);
+    const lower = as.hips.map((y, i) => y - hit.hips[i]!).slice(40, 56);
+    expect(Math.max(...lower)).toBeGreaterThan(0.08);
+    expect(Math.max(...as.hips.map((y, i) => Math.abs(y - hit.hips[i]!)).slice(75))).toBeLessThan(
+      0.05,
+    );
+    // The feet lose their place in the stride.
+    const off = as.feet.map((z, i) => Math.abs(z - hit.feet[i]!));
+    expect(Math.max(...off.slice(41, 52))).toBeGreaterThan(0.2);
   });
 
   it('gives at the hips, and a heavy blow makes it sink further', async () => {

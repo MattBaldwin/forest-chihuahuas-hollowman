@@ -30,7 +30,7 @@ const CALM = { hips: 0.135, head: 0.24, feet: 0.3 };
 const WINDS_UP = { hips: 0.2, feet: 0.34 };
 /** For this long after they were struck (s), standing, head and feet go no faster than this. */
 const REELS = 0.6;
-const STRUCK = { head: 0.2, feet: 0.2 };
+const STRUCK = { head: 0.21, feet: 0.2 };
 /** Hands off a strike (drawing back, coming round, reeling) go no faster than this share of one. */
 const OFF_STRIKE = 0.75;
 /** From fully drawn back until the follow-through is done (phases of a swing). */

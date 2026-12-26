@@ -4,10 +4,13 @@
  * On the skeleton, over whatever poses it; allocates nothing.
  */
 import { type Object3D, Quaternion, Vector3 } from 'three';
+import type { Trunk } from './arm-stop';
 
 export interface NearBody {
   readonly x: number;
   readonly z: number;
+  /** Its trunk as drawn, for arms to stop at (`arm-stop.ts`). */
+  readonly trunk?: Trunk | null | undefined;
 }
 
 /** From this far between the two bodies (m) it begins, and at this it is all the way down. */
