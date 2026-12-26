@@ -476,20 +476,21 @@ function build(): Record<CarvedName, Carving> {
     ],
   };
 
-  // Stamina (#296 round 8: the gust read as weather): breath, a face in profile breathing out,
-  // three puffs going smaller away from its open mouth. Read with the empty bar, "out of breath".
+  // Stamina (#296 round 9 review: the face breathing out read as a comet at 20 px): a running
+  // boot with two speed cuts behind it. Chosen from three (lungs, this, a bolt) by eye at 20 px
+  // and by silhouette overlap: lungs met the hand at 48%; the bolt's thin stroke had the weakest
+  // outline; this is at most 43% like any other glyph, and 17% like Jump's boot.
+  const RUN = { x: 8.2, y: 5.6 };
+  const run = (poly: Poly): Poly => poly.map(([x, y]) => [x + RUN.x, y + RUN.y] as Pt);
   // prettier-ignore
   const stamina: Carving = {
     body: [
-      // The head, its nose and chin to the right.
-      [...ell(6.6, 12.0, 4.9, 5.6, 100, 280, 10), [9.6, 6.8], [11.8, 10.6], [10.4, 11.2], [11.0, 12.4], [10.2, 13.4], [10.8, 15.2], [8.6, 17.4]],
-      // The puffs, from the mouth out.
-      ell(14.8, 12.6, 2.4, 2.2, 0, 360, 10),
-      ell(19.0, 11.0, 2.0, 1.9, 0, 360, 10),
-      ell(22.1, 8.6, 1.3, 1.3, 0, 360, 8),
+      run(BOOT),
+      // The speed cuts, thin at their far ends.
+      taper([[1.2, 9.4], [6.6, 9.4]], 0.9, 2.4),
+      taper([[2.4, 14.0], [6.8, 14.0]], 0.9, 2.4),
     ],
-    // The eye.
-    cuts: [slit(7.0, 9.8, 8.8, 9.4, 1.2)],
+    cuts: BOOT_CUTS.map(run),
   };
 
   // Share (#296 round 7: a link, cut like the rest, not a phone's share mark): two chain links,
