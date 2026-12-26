@@ -529,7 +529,8 @@ export class Carriage extends Bone {
         f.step += dt;
         const k = Math.min(1, f.step / this.lasts(f));
         // (A step of its own is over its place before it touches down.)
-        from = 1 - (f.extra ? MathUtils.smootherstep(k, 0.04, 0.88) : MathUtils.smootherstep(k, 0, 1));
+        from =
+          1 - (f.extra ? MathUtils.smootherstep(k, 0.04, 0.88) : MathUtils.smootherstep(k, 0, 1));
         f.from.yaw -= spun;
         if (f.extra) {
           aside = 0.11 * Math.sin(Math.PI * from) * Math.min(1, Math.abs(f.from.yaw - to));
@@ -610,7 +611,10 @@ export class Carriage extends Bone {
     const way = own + aside / 2;
     f.hinge.set(Math.cos(way), 0, -Math.sin(way));
     // No further than on its toes, its clip's own share counted.
-    const most = Math.min(0.9, 1.2 - Math.asin(MathUtils.clamp(-f.foot.matrixWorld.elements[5]!, -1, 1)));
+    const most = Math.min(
+      0.9,
+      1.2 - Math.asin(MathUtils.clamp(-f.foot.matrixWorld.elements[5]!, -1, 1)),
+    );
     for (let a = 0; a < most; a += 0.06) {
       ankleTo.copy(f.drawn);
       this.roll(f, a);

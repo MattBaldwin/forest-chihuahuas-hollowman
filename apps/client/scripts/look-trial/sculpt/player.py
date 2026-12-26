@@ -122,7 +122,7 @@ def grown(p, eye):
     p = brush(p, (0.024, 1.432, 0.105), (0.03, 0.03, 0.04), move=(0.0045, -0.003, 0.003))
     p = brush(p, (0, 1.435, 0.12), (0.03, 0.03, 0.04), move=(0, -0.001, 0.0060))
     p = brush(p, (0, MOUTH_Y, 0.145), (0.036, 0.019, 0.03), move=(0, 0, -0.0010), scale=(0.98, 0.9, 1))
-    p = brush(p, (0.024, MOUTH_Y, 0.138), 0.012, move=(0.0006, 0.0030, -0.0010))  # corners that rest upwards
+    p = brush(p, (0.024, MOUTH_Y, 0.138), 0.012, move=(0.0010, 0.0042, -0.0010))  # corners that rest upwards
     p = brush(p, (0.034, 1.556, 0.140), (0.024, 0.0092, 0.02), move=(0, -0.0022, 0.0030))  # the upper lids, a week short of sleep
     return p
 
@@ -137,6 +137,21 @@ def hairline(x, y, z):
 
 
 PART = 0.034
+# Four pairs of eyelets, by how far they are to either side of the boot's middle and how high.
+EYELETS = [(side * 0.0185, 0.080 + 0.0135 * i) for i in range(4) for side in (-1, 1)]
+
+
+def flaps(og):
+    """How far outside the edge of a boot's lacing flaps a point of it is (metres; within, less than 0)."""
+    ox, oy, oz = og.T
+    side = np.abs(np.abs(ox) - 0.220) - (0.0105 + 0.05 * np.maximum(0, oy - 0.08))
+    return np.where(oz > 0.0, np.maximum(side, 0.070 - oy), 1.0)
+
+
+def tongue(og):
+    return smooth(0.001, -0.002, flaps(og))
+
+
 LACES = (strands("#5d4522", "#c39b56", "#e8cf92", 17, root=0.9, coarse=0.5),)
 
 
@@ -274,7 +289,7 @@ class Player(Hollowed):
         links = edges(whole)
         bpy.data.objects.remove(whole)
         t, _ = self.arm_at(self.p0)
-        soft, softer = relax(self.w, links, 2), relax(self.w, links, 7)
+        soft, softer = relax(self.w, links, 4), relax(self.w, links, 8)
         k = smooth(1.75, 1.95, t)[:, None]
         wrist = np.exp(-(((t - 1.98) / 0.14) ** 2))[:, None] * (t > 0)[:, None]
         self.w = self.w * (1 - k) + soft * k
@@ -357,10 +372,10 @@ class Player(Hollowed):
         FL = rgb("#c25c43")
         c = np.tile(rgb("#c98c66"), (len(q), 1))
         c = blend(c, rgb("#dca57c"), 0.5 * smooth(0.0, 0.8, n[:, 1]) * smooth(1.40, 1.5, y))
-        c = blend(c, FL, 0.44 * gauss(np.hypot(ax - 0.05, (y - 1.513) * 1.3), 0.024) * smooth(0.05, 0.1, z))
+        c = blend(c, rgb("#d0745a"), 0.36 * gauss(np.hypot(ax - 0.048, (y - 1.511) * 1.3), 0.021) * smooth(0.05, 0.1, z))
         c = blend(c, FL, 0.5 * gauss(np.hypot(x, y - 1.51), 0.016) * smooth(0.14, 0.16, z))
         c = blend(c, FL, 0.6 * smooth(0.071, 0.082, ax) * gauss(y - 1.53, 0.05) * (z < 0.06) * (y > 1.4))
-        c = blend(c, rgb("#a4694c"), 0.45 * gauss(np.hypot((ax - 0.062) * 0.8, y - 1.482 - 0.5 * (ax - 0.062)), 0.013) * (z > 0.02) * (y > 1.4))  # under the cheekbone
+        c = blend(c, rgb("#a4694c"), 0.18 * gauss(np.hypot((ax - 0.062) * 0.8, y - 1.482 - 0.5 * (ax - 0.062)), 0.013) * (z > 0.02) * (y > 1.4))  # under the cheekbone
         smooth_jaw = 1 - 0.85 * gauss(np.hypot(y - 1.503, (z - 0.055) * 0.7), 0.022) * (ax > 0.05)  # a fold of the base, not of the face
         c = blend(c, rgb("#8c4a38"), np.clip(cav * 420, 0, 0.75) * smooth_jaw)
         c = blend(c, rgb("#e8b990"), np.clip(-cav * 230, 0, 0.35))
@@ -374,7 +389,7 @@ class Player(Hollowed):
         for e, er in self.eyes:
             d = np.linalg.norm(q - e, axis=1) - er
             near = np.hypot(x - e[0], y - e[1]) < er * 1.35
-            c = blend(c, rgb("#7d4634"), 0.14 * gauss(np.hypot((x - e[0]) / 1.3, y - e[1]), 0.016) * smooth(0.1, 0.12, z))
+            c = blend(c, rgb("#7d4634"), 0.04 * gauss(np.hypot((x - e[0]) / 1.3, y - e[1]), 0.016) * smooth(0.1, 0.12, z))
             up = (y - e[1]) > -0.001
             c = blend(c, rgb("#4a2418"), np.where(near & up, 0.8 * smooth(0.0021, 0.0008, d), 0))
             c = blend(c, rgb("#7d4634"), 0.28 * gauss(y - e[1] - 0.0165 + 9 * (x - e[0]) ** 2, 0.0013) * smooth(0.024, 0.014, np.abs(x - e[0])) * (z > 0.08))  # the fold of the lid
@@ -460,7 +475,7 @@ class Player(Hollowed):
         """The lips' parting, one clean stroke turning up at the ends: the sculpt's own edge is ragged up close."""
         t = np.linspace(-1, 1, 33)
         x = 0.0262 * t
-        y = MOUTH_Y + 0.0003 * np.cos(t * 3 * np.pi) * (1 - t**2) + 0.0030 * np.abs(t) ** 2.6 + 0.0006 * t * (t > 0)
+        y = MOUTH_Y + 0.0003 * np.cos(t * 3 * np.pi) * (1 - t**2) + 0.0042 * np.abs(t) ** 2.6 + 0.0006 * t * (t > 0)
         z = [max(skin.ray_cast(Vector((a, b + d, 0.3)), Vector((0, 0, -1)))[0][2] for d in (-0.0016, 0.0016)) for a, b in zip(x, y)]
         z = np.convolve(np.pad(z, 3, "edge"), np.ones(7) / 7, "valid") + 0.0012
         w = 0.00062 * (1 - 0.8 * np.abs(t) ** 3)
@@ -477,6 +492,8 @@ class Player(Hollowed):
         o = make("hands", self.p, faces)
         paint(o, self.p0[np.unique(np.concatenate([np.asarray(f) for f in faces]))], "orig")
         subdivide(o, 2)
+        # The light mesh is cut from the plain hand: tendons and creases are the relief's to show.
+        paint(o, relax(points(o), edges(o), 3), "plain")
         on = detail_hands(o, self.bones, 0.0008, 0.0005, 0.00015, short=True)
         q, og, cav = points(o), painted(o, "orig"), cavity(o, 8)
         FL = rgb("#c25c43")
@@ -577,6 +594,8 @@ class Player(Hollowed):
             tone.append(rng.normal(0.4, 0.7))
         for k in (1, -1):  # the sides: a pointed sideburn, two over the ear, two behind it down to the nape
             for way, w, th in (
+                (((0.093, 1.624), (0.089, 1.605), (0.082, 1.586), (0.073, 1.567), (0.063, 1.551)), 0.0125, 0.0055),  # over the temple
+                (((0.104, 1.624), (0.102, 1.608), (0.097, 1.593), (0.090, 1.579), (0.082, 1.567)), 0.0100, 0.0050),
                 (((0.052, 1.606), (0.054, 1.586), (0.052, 1.562), (0.046, 1.538), (0.040, 1.519)), 0.0120, 0.0055),
                 (((0.034, 1.612), (0.036, 1.594), (0.036, 1.576), (0.034, 1.558), (0.031, 1.541)), 0.0130, 0.0062),
                 (((0.044, 1.612), (0.026, 1.598), (0.006, 1.582), (-0.014, 1.566), (-0.030, 1.548)), 0.0125, 0.0068),
@@ -737,7 +756,9 @@ class Player(Hollowed):
         o = apply(o, "REMESH", mode="VOXEL", voxel_size=vox)
         q = relax(points(o), edges(o), 5)
         if name == "boots":
-            q[:, 1] = np.maximum(q[:, 1], -0.012)
+            # A heel of its own: the sole steps up in front of it and comes down again to the ball.
+            waist = smooth(-0.008, 0.002, q[:, 2]) * smooth(0.085, 0.045, q[:, 2])
+            q[:, 1] = np.maximum(q[:, 1], -0.012 + 0.012 * waist)
         good = keep(q)
         F = [tuple(f.vertices) for f in o.data.polygons]
         F = [f for f in F if good[list(f)].all()]
@@ -836,13 +857,21 @@ class Player(Hollowed):
     def laces(self):
         boots = Scalp(self.parts[-1][0])
         T = []
+        o = self.parts[-1][0]
+        q, og = points(o), painted(o, "orig")
         for side in (1, -1):
-            at = lambda x, y, z: self.dress(np.array([[x * side, y, z]]))[0]
-            for i in range(5):  # only as far up as the trousers leave the boot bare
-                t = 0.14 * i
-                for s in (1, -1):
-                    a, e = at(0.220 - s * 0.021, 0.080 + 0.070 * t, 0.10 - 0.045 * t), at(0.220 + s * 0.021, 0.092 + 0.070 * t, 0.095 - 0.045 * t)
-                    T.append(rope([boots.outside(a + (e - a) * u + np.array([0, 0.004, 0.014]) * u * (1 - u) * 4, 0.0004) for u in np.linspace(0, 1, 5)], 0.0027, 3))
+            front = (og[:, 0] * side > 0) & (og[:, 2] > 0.02)
+
+            def at(k):  # the eyelet itself, wherever the boot has it
+                far = np.hypot(og[:, 0] * side - 0.220 - EYELETS[k][0], og[:, 1] - EYELETS[k][1]) + 9 * ~front
+                return q[np.argmin(far)]
+
+            for i in range(3):  # from each pair across to the next, and straight across at the toe
+                for k in (0, 1):
+                    a, e = at(2 * i + k), at(2 * i + 3 - k)
+                    T.append(rope([boots.outside(a + (e - a) * u + np.array([0, 0.004, 0.010]) * u * (1 - u) * 4, 0.0006) for u in np.linspace(0, 1, 5)], 0.0031, 3))
+            for a, e in ((at(0), at(1)), (at(6), at(7))):
+                T.append(rope([boots.outside(a + (e - a) * u + np.array([0, 0.004, 0.010]) * u * (1 - u) * 4, 0.0004) for u in np.linspace(0, 1, 5)], 0.0031, 3))
         l = strip_object("laces-low", T, lambda i: 0, len(LACES))
         q = points(l)  # they move with the shin and foot
         rest = np.where(q[:, :1] > 0, [[0.22, 0.12, 0.07]], [[-0.22, 0.12, 0.07]])
@@ -1012,10 +1041,13 @@ class Player(Hollowed):
         if kind == "trousers":  # where the cloth breaks: behind the knee, at the groin, over the boot
             break_ = gauss(oy - 0.47, 0.075) + 0.9 * smooth(0.34, 0.20, oy) + 0.7 * gauss(oy - 0.84, 0.05) * smooth(0.05, 0.09, np.abs(ox))
             fold = fbm(np.stack([ox * 15, oy * 46 + np.abs(ox) * 24 * np.sign(oz + 0.02), oz * 15], 1), 44, 2)
-            q = q + n * (0.012 * break_ * (np.abs(fold - 0.5) * -2 + 0.35))[:, None]
+            calm = smooth(0.004, 0.030, d)  # but level at the hem
+            q = q + n * (0.012 * break_ * calm * (np.abs(fold - 0.5) * -2 + 0.35))[:, None]
             q = q + n * (0.0035 * smooth(0.0215, 0.0195, np.abs(oy - 0.938)))[:, None]
             inside, flap = pocket(og)
             q = q + n * (0.0046 * smooth(-0.002, 0.006, inside) + 0.0026 * smooth(-0.001, 0.002, flap) * smooth(-0.001, 0.003, inside))[:, None]
+        if kind == "boots":  # the tongue lies sunk between two flaps, which carry the eyelets
+            q = q - n * (0.0032 * tongue(og))[:, None] + n * (0.0014 * gauss(flaps(og), 0.0045) * (tongue(og) < 0.5))[:, None]
         set_points(o, q)
         cav, wide = cavity(o, 5), cavity(o, 24)
         base, light, deep, dirt = self.LOOK[kind]
@@ -1036,8 +1068,15 @@ class Player(Hollowed):
         if kind == "boots":
             c = blend(c, rgb("#a9713f"), 0.45 * smooth(0.09, 0.16, oz) * smooth(0.02, 0.05, oy))
             c = blend(c, rgb(dirt), 0.75 * smooth(0.075, 0.025, oy) * (0.4 + 0.9 * fbm(og * 30, 53)))
-            c = blend(c, rgb("#17110d"), smooth(0.024, 0.021, oy))
-            c = blend(c, rgb("#c39a62"), 0.75 * gauss(oy - 0.0268, 0.0014))
+            c = blend(c, rgb("#4a2413"), 0.8 * tongue(og))
+            c = blend(c, rgb("#2c150b"), 0.7 * gauss(flaps(og), 0.0011))
+            for hole in EYELETS:
+                far = np.hypot(np.abs(ox) - 0.220 - hole[0], oy - hole[1]) + 9 * (oz < 0.02)
+                c = blend(c, rgb("#c9a566"), 0.95 * smooth(0.0046, 0.0038, far))
+                c = blend(c, rgb("#1c0f08"), smooth(0.0024, 0.0017, far))
+            sole = 0.022 + 0.011 * smooth(0.002, -0.004, oz)
+            c = blend(c, rgb("#17110d"), smooth(sole + 0.002, sole - 0.001, oy))
+            c = blend(c, rgb("#c39a62"), 0.75 * gauss(oy - sole - 0.0048, 0.0014))
         c *= (0.88 + 0.24 * noise(og * 640, 51))[:, None]
         thick = {"tee": 0.0022, "shirt": 0.003, "cuffs": 0.006, "collar": 0.003, "trousers": 0.0035, "boots": 0.005}[kind]
         N = len(q)
@@ -1141,7 +1180,15 @@ if __name__ == "__main__":
             return None
         return np.clip(1.15 - 0.75 * smooth(1.8, 2.3, H.arm_at(painted(o, "orig"))[0]), 0, 1)
 
-    pairs = [(o, bake.lighten(o, TRIS[k], k + "-low", spare(o, k))) for o, _, k in H.parts if o not in strips]
+    def light(o, k):
+        fine = points(o)
+        if k == "hands":
+            set_points(o, H.dress(painted(o, "plain"), H.weights(painted(o, "orig"))))
+        low = bake.lighten(o, TRIS[k], k + "-low", spare(o, k))
+        set_points(o, fine)
+        return low
+
+    pairs = [(o, light(o, k)) for o, _, k in H.parts if o not in strips]
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(folder, "player.blend"))
     lows = [l for _, l in pairs]
     face = lambda c: 1.9 if c[1] > 1.5 and c[2] > 0.06 else 1.0 if c[1] > 1.4 else 1.15

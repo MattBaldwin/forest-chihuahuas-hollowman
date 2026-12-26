@@ -100,18 +100,28 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
       // and then it is snatched upright, too far, at no moment one could learn, and starts to sink again.
       const l = loll(strides);
       return {
-        hips: [0.05 * fall, -0.12 * wave(t), 0.07 * wave(t, 0.26)],
-        belly: [0.06 * after, 0.08 * wave(t, 0.03), -0.08 * wave(t, 0.3)],
-        chest: [0.07 * after, 0.13 * wave(t, 0.06), -0.06 * wave(t, 0.33)],
+        hips: [0.05 * fall, -0.14 * wave(t), 0.08 * wave(t, 0.26)],
+        belly: [0.08 * after, 0.12 * wave(t, 0.06), -0.11 * wave(t, 0.33)],
+        // The chest comes round after the hips have gone, and tips the other way.
+        chest: [0.1 * after + 0.03 * wave(2 * t, 0.3), 0.2 * wave(t, 0.12), -0.1 * wave(t, 0.4)],
         neck: [0.12 * l, 0.05 * l, 0.16 * l],
         head: [0.2 * l, 0.16 * l, 0.5 * l],
-        // One arm is held, bent and stiff. The other is dead: only its own weight swings it.
-        'arm.l': [-0.16 - 0.05 * after, 0, 0.04],
-        'arm.r': [-0.05 - 0.26 * wave(t, 0.24), 0, 0.06 * wave(t, 0.42) - 0.05],
-        'fore.l': [-0.42 - 0.05 * after, 0, 0],
-        'fore.r': [0.04 - 0.16 * wave(t, 0.36), 0, 0.04 * wave(t, 0.5)],
-        'hand.l': [0.3, 0, 0],
-        'hand.r': [-0.2 * wave(t, 0.46), 0, 0.08 * wave(t, 0.55)],
+        // The arms are dead weight: each part is swung by the one above it, and late. One hangs from
+        // a stiff elbow and hardly gets going; the other flies out behind and is flung forward by the fall.
+        'arm.l': [
+          -0.1 + 0.15 * wave(t, 0.12) - 0.07 * after,
+          0.05 * wave(t, 0.2),
+          0.07 + 0.05 * wave(t, 0.45),
+        ],
+        'arm.r': [
+          -0.02 - 0.36 * wave(t, 0.26) - 0.1 * jerk(t, 0.08, 0.3) + 0.06 * wave(2 * t, 0.4),
+          0,
+          0.07 * wave(t, 0.44) - 0.06,
+        ],
+        'fore.l': [-0.3 + 0.13 * wave(t, 0.24) - 0.08 * after, 0, 0],
+        'fore.r': [-0.08 - 0.24 * wave(t, 0.4), 0, 0.06 * wave(t, 0.54)],
+        'hand.l': [0.2 + 0.18 * wave(t, 0.36), 0, 0.06 * wave(t, 0.5)],
+        'hand.r': [-0.3 * wave(t, 0.52), 0, 0.12 * wave(t, 0.6)],
       };
     },
   },
@@ -145,22 +155,23 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
     // It gives as a pair takes the weight, and is thrown up again: all four are clear for a moment.
     shift: (t) => [
       0.006 * wave(t, 0.22),
-      0.0022 * wave(2 * t, 0.9) + 0.001 - 0.0052 * jerk((2 * t) % 1, 0.02, 0.6),
+      0.0036 * wave(2 * t, 0.9) + 0.0016 - 0.0062 * jerk((2 * t) % 1, 0.02, 0.6),
     ],
     turns: (t) => ({
-      body: [0.03 * wave(2 * t, 0.5), 0, 0.03 * wave(t, 0.22)],
-      chest: [0.05 * wave(2 * t, 0.7), -0.1 * wave(t), 0.1 * wave(t, 0.2)],
-      rump: [-0.075 * wave(2 * t, 0.6), 0.13 * wave(t, 0.02), -0.13 * wave(t, 0.24)],
-      neck: [0.03 * wave(2 * t, 1.12), 0.05 * wave(t, 0.04), -0.06 * wave(t, 0.24)],
-      head: [-0.075 * wave(2 * t, 1.24), 0.045 * wave(t, 0.08), -0.05 * wave(t, 0.3)],
-      'ear.l': [-0.1 + 0.13 * wave(2 * t, 1.46), 0, 0.05 * wave(2 * t, 1.5)],
-      'ear.r': [-0.1 + 0.13 * wave(2 * t, 1.5), 0, -0.05 * wave(2 * t, 1.54)],
-      'eartip.l': [-0.06 + 0.2 * wave(2 * t, 1.64), 0, 0.05 * wave(2 * t, 1.66)],
-      'eartip.r': [-0.06 + 0.2 * wave(2 * t, 1.68), 0, -0.05 * wave(2 * t, 1.7)],
-      tail: [0.09 * wave(2 * t, 0.85), -0.06 * wave(t, 0.12), 0.1 * wave(t, 0.32)],
-      brush: [0.09 * wave(2 * t, 1.02), 0, 0.1 * wave(t, 0.42)],
-      plume: [0.11 * wave(2 * t, 1.18), 0, 0.12 * wave(t, 0.52)],
-      tip: [0.14 * wave(2 * t, 1.34), 0, 0.13 * wave(t, 0.62)],
+      body: [0.045 * wave(2 * t, 0.5), 0, 0.04 * wave(t, 0.22)],
+      chest: [0.08 * wave(2 * t, 0.7), -0.13 * wave(t), 0.12 * wave(t, 0.2)],
+      rump: [-0.12 * wave(2 * t, 0.6), 0.17 * wave(t, 0.02), -0.16 * wave(t, 0.24)],
+      neck: [0.07 * wave(2 * t, 1.12), 0.06 * wave(t, 0.04), -0.07 * wave(t, 0.24)],
+      head: [-0.1 * wave(2 * t, 1.24), 0.05 * wave(t, 0.08), -0.06 * wave(t, 0.3)],
+      // Big ears on a small head: they flop back as it is thrown up, the tips after them.
+      'ear.l': [-0.14 + 0.23 * wave(2 * t, 1.46), 0, 0.09 * wave(2 * t, 1.5)],
+      'ear.r': [-0.14 + 0.23 * wave(2 * t, 1.5), 0, -0.09 * wave(2 * t, 1.54)],
+      'eartip.l': [-0.1 + 0.36 * wave(2 * t, 1.64), 0, 0.1 * wave(2 * t, 1.66)],
+      'eartip.r': [-0.1 + 0.36 * wave(2 * t, 1.68), 0, -0.1 * wave(2 * t, 1.7)],
+      tail: [0.14 * wave(2 * t, 0.85), -0.12 * wave(t, 0.12), 0.18 * wave(t, 0.32)],
+      brush: [0.14 * wave(2 * t, 1.02), -0.08 * wave(t, 0.24), 0.17 * wave(t, 0.42)],
+      plume: [0.17 * wave(2 * t, 1.18), 0, 0.2 * wave(t, 0.52)],
+      tip: [0.2 * wave(2 * t, 1.34), 0, 0.2 * wave(t, 0.62)],
     }),
   },
 };
