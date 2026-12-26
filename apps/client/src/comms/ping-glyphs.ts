@@ -17,8 +17,19 @@ export const PING_GLYPHS: Readonly<Record<PingIcon, string>> = {
     '<circle cx="12" cy="9.9" r="2.4" fill="currentColor"/>',
 };
 
-/** Glyphs for status markers only (#42), which are not ping types: a player's left-behind pack. */
+/** Glyphs for status markers only (#42), which are not ping types: a pack, a downed teammate. */
 export const STATUS_GLYPHS = {
+  /*
+   * A teammate down (#296 round 8): a figure fallen on its side on the ground line, one arm
+   * reaching up. Cut solid, like the HUD's glyphs, not a thin warning triangle.
+   */
+  DOWNED:
+    '<circle cx="4.7" cy="14.3" r="2.7" fill="currentColor"/>' +
+    '<path d="M8 12.2 15.9 13.4 15.5 17.6 7.5 16.9Z" fill="currentColor"/>' +
+    '<path d="M15.6 13.7 21.7 15.3 21.2 18.8 15.2 17.5Z" fill="currentColor"/>' +
+    '<path d="M9.8 13.2 12 6.6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>' +
+    '<circle cx="12.5" cy="5.2" r="1.7" fill="currentColor"/>' +
+    '<path d="M1.8 20.6h20.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
   PACK:
     // A backpack: carry loop, body, flap seam, front pocket and a shoulder strap at each side.
     '<path d="M9.6 5.6V4.5a1.5 1.5 0 0 1 1.5-1.5h1.8a1.5 1.5 0 0 1 1.5 1.5v1.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' +

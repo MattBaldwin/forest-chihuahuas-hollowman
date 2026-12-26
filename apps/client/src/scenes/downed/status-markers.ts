@@ -16,10 +16,16 @@ export function secondsLeft(endsTick: number, tick: number): number {
   return Math.max(0, Math.ceil((endsTick - tick) / SERVER_TICK_HZ));
 }
 
+/** Time left as minutes and seconds (#296 round 8): "9:22", never "562 s". */
+export function clockText(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
 /**
  * The markers that tell a player where to go (#42), drawn by the same layer as pings so they read
  * at night and on a phone: every downed teammate (their name, "Down" and the seconds they have
- * left), and every pack the local player may take (theirs, or a teammate's once it is shared).
+ * left, on one solid plate), and every pack the local player may take (theirs, or a teammate's once it is shared).
  * A pack's marker goes away while its Take prompt (or the take itself) shows: by then the pack is
  * at the player's feet, and "0 m" over it says nothing.
  */
@@ -45,10 +51,12 @@ export function statusMarkers(): MarkerEntry[] {
       expiresAt: Number.POSITIVE_INFINITY,
       receivedAt: 0,
       look: {
-        icon: 'WARNING',
-        name: `Down · ${secondsLeft(down.bleedOutEndsTick, tick)} s`,
+        icon: 'DOWNED',
+        name: `DOWN ${clockText(secondsLeft(down.bleedOutEndsTick, tick))}`,
         color: DOWNED_COLOR,
         who: e.player!.displayName,
+        // The most urgent thing in a co-op game (#296 round 8): one plate, never faint.
+        plate: true,
       },
     });
   }

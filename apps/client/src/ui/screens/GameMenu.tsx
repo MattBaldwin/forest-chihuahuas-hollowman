@@ -163,7 +163,7 @@ export function GameMenu({
                 </button>
                 <button
                   type="button"
-                  className={`btn ${styles.quiet}`}
+                  className={`btn ${styles.quiet} ${styles.apart}`}
                   data-testid="leave-game"
                   onClick={() => setView('LEAVE')}
                 >

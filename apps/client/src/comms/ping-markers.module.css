@@ -204,6 +204,109 @@
   display: none;
 }
 
+/*
+ * A plate marker (#296 round 8: a downed teammate). One solid plate in the item tag's ink and
+ * edge weight, never see-through, so it reads over a lamp post, sky or grass alike: the glyph,
+ * the name, the state ("DOWN 9:22") and, quieter, the distance. The stem is one plain line to a
+ * plain dot; there is no ring or glow round it.
+ */
+.marker[data-layout='plate'] .badge {
+  display: none;
+}
+
+.marker[data-layout='plate'] .label {
+  left: 0;
+  top: 0;
+  bottom: auto;
+  transform: none;
+  translate: -50% -50%;
+  box-sizing: border-box;
+  height: 34px;
+  gap: 8px;
+  align-items: center;
+  padding: 0 12px 0 9px;
+  border-radius: 7px;
+  background: rgb(17 23 29 / 97%);
+  border: 1.5px solid var(--ping-color);
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 3px 10px rgb(0 0 0 / 55%);
+  text-shadow: none;
+}
+
+.marker[data-layout='plate'] .glyph {
+  color: var(--ping-color);
+  filter: none;
+}
+
+.marker[data-layout='plate'] .label .who {
+  position: static;
+  transform: none;
+  max-width: 150px;
+  padding: 0;
+  background: none;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  color: var(--color-ink);
+  text-shadow: none;
+}
+
+.marker[data-layout='plate'] .name {
+  font-size: 0.9375rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.marker[data-layout='plate'] .distance {
+  padding-left: 8px;
+  border-left: 1px solid rgb(201 216 230 / 22%);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
+
+.marker[data-layout='plate'] .stem {
+  left: -1px;
+  top: 17px;
+  width: 2px;
+  background: var(--ping-color);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
+}
+
+.marker[data-layout='plate'] .stem::after {
+  left: -3px;
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 2px rgb(9 12 16 / 85%);
+}
+
+/* On the edge the plate stays whole; the arrow sits just outside it (placed per frame). */
+.marker[data-layout='plate'][data-edge='true'] .label {
+  top: 0;
+}
+
+.marker[data-layout='plate'][data-edge='true'] .label .who {
+  display: inline;
+}
+
+.marker[data-layout='plate'] .arrow {
+  left: -8px;
+  top: -8px;
+  width: 16px;
+  height: 16px;
+}
+
+.marker[data-layout='plate'] .arrow::before {
+  right: -4px;
+  margin-top: -9px;
+  border-left-width: 14px;
+  border-top-width: 9px;
+  border-bottom-width: 9px;
+  filter: drop-shadow(0 0 0 rgb(0 0 0)) drop-shadow(0 1px 2px rgb(0 0 0 / 90%));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fresh .badge::after {
     animation: none;

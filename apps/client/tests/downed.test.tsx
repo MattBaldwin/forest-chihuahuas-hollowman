@@ -87,7 +87,7 @@ describe('the downed screen (#42)', () => {
 });
 
 describe('markers and prompts (#42)', () => {
-  it('marks downed teammates with their seconds left, and packs the player may take', () => {
+  it('marks downed teammates with their time left, and packs the player may take', () => {
     gameStore.setState({
       localEntityId: ME,
       localPlayerId: 'me',
@@ -106,8 +106,11 @@ describe('markers and prompts (#42)', () => {
     expect(selectDowned(gameStore.getState())).toBe(true);
     const markers = statusMarkers();
     // Not the local player (they have the screen), and not someone else's unshared pack.
-    expect(markers.map((m) => m.look?.name)).toEqual(['Down · 15 s', 'Your pack']);
+    expect(markers.map((m) => m.look?.name)).toEqual(['DOWN 0:15', 'Your pack']);
     expect(markers[0]!.look?.who).toBe('Mate');
+    // #296 round 8: one solid plate with a fallen-figure glyph, never faint.
+    expect(markers[0]!.look).toMatchObject({ icon: 'DOWNED', plate: true });
+    expect(nearFade('status.downed', 1, true)).toBeGreaterThanOrEqual(0.85);
     // The pack: a backpack glyph, and no line under "Your pack, 24 m".
     expect(markers[1]!.look).toMatchObject({ icon: 'PACK', who: '', rise: 2.4 });
     // Reaching it, the marker fades so the pack itself shows; placed pings never fade.
@@ -121,7 +124,7 @@ describe('markers and prompts (#42)', () => {
       verb: 'Take',
       name: 'Your pack',
     });
-    expect(statusMarkers().map((m) => m.look?.name)).toEqual(['Down · 15 s']);
+    expect(statusMarkers().map((m) => m.look?.name)).toEqual(['DOWN 0:15']);
     setPromptTarget({ target: { kind: 'PACK', id: 41 }, verb: 'Take', name: 'Other’s pack' });
     expect(statusMarkers().map((m) => m.look?.name)).toContain('Your pack');
     setPromptTarget(null);
