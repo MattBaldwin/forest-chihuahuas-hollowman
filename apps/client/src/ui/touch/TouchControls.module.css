@@ -133,3 +133,43 @@
 .button[data-primary='true'] .caption {
   color: rgb(255 196 92 / 80%);
 }
+
+/*
+ * The attack is waiting for stamina (#310): the ember goes cold, and a ring outside the thumb
+ * breathes until the swing can go.
+ */
+.button[data-waiting='true'],
+.button[data-waiting='true'] .caption {
+  color: rgb(154 166 174 / 70%);
+}
+
+.button[data-waiting='true'] {
+  border-color: rgb(154 166 174 / 45%);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 50%);
+}
+
+.button[data-waiting='true']::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+  border: 2px solid rgb(201 216 230 / 75%);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: breathe 700ms ease-in-out infinite alternate;
+}
+
+@keyframes breathe {
+  from {
+    opacity: 0.3;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button[data-waiting='true']::after {
+    animation: none;
+  }
+}

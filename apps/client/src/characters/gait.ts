@@ -510,7 +510,7 @@ export const QUATERNIUS_GAIT_BONES: GaitBones = {
   thumbs: ['Thumb2.L', 'Thumb2.R'],
 };
 
-function bone(root: Object3D, name: string): Bone {
+export function bone(root: Object3D, name: string): Bone {
   const found =
     root.getObjectByName(name) ?? root.getObjectByName(PropertyBinding.sanitizeNodeName(name));
   if (!found) throw new Error(`Gait: no bone "${name}"`);
@@ -522,6 +522,8 @@ const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
 
 /** Ease in and out (smootherstep). */
+/** A forearm raised this far from hanging (rad) starts to, and does, turn the thumb with it. */
+const THUMB_TURNS = [1.65, 2] as const;
 /** Share of an authored swing, at each end, over which it hands over to the ankle path. */
 const SWING_EDGE = 0.18;
 
@@ -590,7 +592,7 @@ interface Neutral {
 }
 
 /** One foot's place in the cycle: where its ankle is and how its sole is pitched. */
-interface FootPose {
+export interface FootPose {
   ankle: Vector3;
   /** Toes up (+) or down (-), radians. */
   pitch: number;
@@ -604,29 +606,31 @@ interface FootPose {
  * (`neutral`: e.g. the first frame of its idle), and have proportions applied already.
  */
 export class GaitBuilder {
-  private readonly model: Object3D;
-  private readonly bones: GaitBones;
+  protected readonly model: Object3D;
+  protected readonly bones: GaitBones;
   /** Uniform scale the model is drawn at (model units → metres). */
-  private readonly scale: number;
-  private readonly armSpread: number;
+  protected readonly scale: number;
+  protected readonly armSpread: number;
   /** Bones that ride on the hips' motion without hanging from them (feminine thighs). */
-  private readonly riders: Bone[];
-  private readonly all: Bone[] = [];
+  protected readonly riders: Bone[];
+  protected readonly all: Bone[] = [];
   /** The bones as they were before the builder touched them (restored by `dispose`). */
   private readonly original = new Map<Bone, Neutral>();
   private readonly neutral = new Map<Bone, Neutral>();
-  private readonly neutralWorld = new Map<Bone, Quaternion>();
-  private readonly hips: Bone;
+  protected readonly neutralWorld = new Map<Bone, Quaternion>();
+  protected readonly hips: Bone;
   /** Per leg: thigh, shin and foot length; heel and ball offsets from the ankle, flat. */
-  private readonly legs: {
+  protected readonly legs: {
     bones: [Bone, Bone, Bone];
     l1: number;
     l2: number;
     heel: Vector3;
     ball: Vector3;
+    /** The toe tip, where it is with the foot flat. */
+    toeTip: Vector3;
     restAnkle: Vector3;
   }[] = [];
-  private readonly restHip = new Vector3();
+  protected readonly restHip = new Vector3();
   /** Riders' rest positions in the hips' space. */
   private readonly riderInHips = new Map<Bone, Vector3>();
 
@@ -683,6 +687,7 @@ export class GaitBuilder {
       // (a rig with no foot skin), a foot 25 cm long with the ankle over its back fifth.
       let heel = new Vector3(0, -pf.y, -0.05);
       let ball = new Vector3(0, -pf.y, 0.14);
+      let toeTip = ball.clone();
       const points = soles?.points[i];
       if (points) {
         const h = points[0].clone().applyMatrix4(f.matrixWorld).sub(pf);
@@ -692,6 +697,7 @@ export class GaitBuilder {
         // The ball of the foot, from the toe tip: the lowest front vertex can be anywhere on a
         // flat forefoot and moves with any change to the shoe's mesh (#231).
         ball = new Vector3(0, heel.y, tip.z * BALL_OF_FOOT);
+        toeTip = tip.clone().setX(0);
       }
       this.legs.push({
         bones: [t, s, f],
@@ -699,6 +705,7 @@ export class GaitBuilder {
         l2: ps.distanceTo(pf),
         heel,
         ball,
+        toeTip,
         restAnkle: pf.clone(),
       });
     });
@@ -867,7 +874,7 @@ export class GaitBuilder {
   }
 
   /** Put the hips at `at` (model space), and the thighs that ride on them. */
-  private placeHips(at: Vector3): void {
+  protected placeHips(at: Vector3): void {
     setWorldPosition(this.hips, at);
     this.hips.updateMatrixWorld(true);
     for (const r of this.riders) {
@@ -1210,7 +1217,7 @@ export class GaitBuilder {
   }
 
   /** The ankle that puts a sole point (`offset` from the ankle, flat) on the ground there. */
-  private pivoted(flatAnkle: Vector3, offset: Vector3, pitch: number, yaw: number): Vector3 {
+  protected pivoted(flatAnkle: Vector3, offset: Vector3, pitch: number, yaw: number): Vector3 {
     const r = footRotation(pitch, yaw);
     const contact = offset.clone().applyAxisAngle(Y, yaw).add(flatAnkle);
     return contact.sub(offset.clone().applyQuaternion(r));
@@ -1349,7 +1356,7 @@ export class GaitBuilder {
   }
 
   /** The hand's palm normal and its thumb-side direction, from its finger bones. */
-  private handFrame(side: number): { palm: Vector3; thumbward: Vector3; along: Vector3 } | null {
+  protected handFrame(side: number): { palm: Vector3; thumbward: Vector3; along: Vector3 } | null {
     const chains = this.bones.fingers[side] ?? [];
     const at = (n: string | undefined) => {
       const b = n ? this.model.getObjectByName(PropertyBinding.sanitizeNodeName(n)) : undefined;
@@ -1378,8 +1385,17 @@ export class GaitBuilder {
     const elbow = lower.getWorldPosition(new Vector3());
     const axis = hand.getWorldPosition(new Vector3()).sub(elbow).normalize();
     const want = new Vector3(0, 1, 1);
-    want.addScaledVector(axis, -want.dot(axis));
-    if (want.lengthSq() < 1e-6) return;
+    want.addScaledVector(axis, -want.dot(axis)).normalize();
+    // A runner's forearm comes up to point that way itself, and past it the hand would flip over
+    // (80 degrees in a frame, with what it holds): there the thumb's side turns with the forearm.
+    const raised = Math.atan2(axis.z, -axis.y);
+    const turning = Math.min(
+      1,
+      Math.max(0, (raised - THUMB_TURNS[0]) / (THUMB_TURNS[1] - THUMB_TURNS[0])),
+    );
+    if (turning > 0)
+      want.lerp(new Vector3().crossVectors(axis, X), turning * turning * (3 - 2 * turning));
+    if (!(want.lengthSq() > 1e-6)) return;
     want.normalize();
     const have = frame.thumbward
       .clone()
@@ -1393,7 +1409,7 @@ export class GaitBuilder {
     hand.updateMatrixWorld(true);
   }
 
-  private curlFingers(side: number, amount: number): void {
+  protected curlFingers(side: number, amount: number): void {
     if (amount <= 0) return;
     const frame = this.handFrame(side);
     if (!frame) return;
@@ -1415,7 +1431,7 @@ export class GaitBuilder {
     });
   }
 
-  private solveLeg(
+  protected solveLeg(
     L: GaitBuilder['legs'][number],
     foot: FootPose,
     side: number,
@@ -1445,12 +1461,12 @@ export class GaitBuilder {
 }
 
 /** Which way a knee points: forward with the pelvis, turned out by `open`. */
-function kneePole(side: number, open: number, pelvisYaw: number): Vector3 {
+export function kneePole(side: number, open: number, pelvisYaw: number): Vector3 {
   return new Vector3(side * Math.sin(open), 0, Math.cos(open)).applyAxisAngle(Y, pelvisYaw * 0.7);
 }
 
 /** A foot's turn: out by `yaw` about up, then pitched about its lateral axis (toes up: +). */
-function footRotation(pitch: number, yaw: number): Quaternion {
+export function footRotation(pitch: number, yaw: number): Quaternion {
   const turn = new Quaternion().setFromAxisAngle(Y, yaw);
   const lateral = X.clone().applyQuaternion(turn);
   return new Quaternion().setFromAxisAngle(lateral, -pitch).multiply(turn);
@@ -1462,7 +1478,7 @@ function reachAt(l1: number, l2: number, knee: number): number {
 }
 
 /** Model-space turn: yaw about up, roll about forward, lean (forward: +) about lateral. */
-function worldTurn(yaw: number, roll: number, lean: number): Quaternion {
+export function worldTurn(yaw: number, roll: number, lean: number): Quaternion {
   const q = new Quaternion().setFromAxisAngle(Y, yaw);
   q.multiply(new Quaternion().setFromAxisAngle(Z, roll));
   q.multiply(new Quaternion().setFromAxisAngle(X, lean));
@@ -1489,7 +1505,7 @@ function isDescendant(b: Object3D, ancestor: Object3D): boolean {
 
 const scratchQ = new Quaternion();
 
-function setWorldQuaternion(b: Object3D, world: Quaternion): void {
+export function setWorldQuaternion(b: Object3D, world: Quaternion): void {
   if (b.parent) {
     b.parent.updateMatrixWorld(true);
     b.parent.getWorldQuaternion(scratchQ).invert();
@@ -1518,7 +1534,7 @@ function rotateWorld(b: Object3D, axis: Vector3, angle: number): void {
  * Pose `model` at the first frame of `clip`, held. Returns the cleanup (stopping the action puts
  * the bones back, so read the pose first).
  */
-function poseAtStart(model: Object3D, clip: AnimationClip): () => void {
+export function poseAtStart(model: Object3D, clip: AnimationClip): () => void {
   const mixer = new AnimationMixer(model);
   const action = mixer.clipAction(clip);
   action.setLoop(LoopOnce, 1);

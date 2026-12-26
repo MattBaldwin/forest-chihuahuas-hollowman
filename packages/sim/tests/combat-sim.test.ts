@@ -61,6 +61,74 @@ function arena(staticWorld: StaticWorldData = FLAT_GROUND, downedRulesOn = false
   return { sim, eid, step, enemy, give, at };
 }
 
+describe('knockback (#310)', () => {
+  const zOf = (sim: ReturnType<typeof arena>['sim'], id: number) =>
+    sim.snapshot().entities[id]!.transform!.z;
+
+  it('a landed blow pushes its target back by the distance the move says', () => {
+    const { sim, step, enemy, give } = arena();
+    give('item.stick', 'MAIN_HAND');
+    const target = enemy(1.2);
+    const from = zOf(sim, target);
+    step(ATTACK_LIGHT);
+    for (let i = 0; i < 14; i++) step();
+    expect(from - zOf(sim, target)).toBeCloseTo(0.12, 2);
+  });
+
+  it('never knocks a target out of a chain: every swing lands from the edge of reach', () => {
+    const { sim, step, enemy, give } = arena();
+    give('item.stick', 'MAIN_HAND');
+    const target = enemy(1.9, { healthMax: 500 });
+    let hits = 0;
+    for (let i = 0; i < 40; i++) {
+      // Asks to close in while the target is far, as every client does (`attack-step.ts`).
+      const far = sim.getPlayerMotion('p')!.z - zOf(sim, target) > 1.5;
+      step(i % 2 && i < 26 ? ATTACK_LIGHT : 0, far ? { step: 0.1 } : {});
+      hits += ofType(sim.events.drain() as SimEvent[], 'ENTITY_DAMAGED').length;
+    }
+    expect(hits).toBeGreaterThanOrEqual(3);
+  });
+
+  it('pushes an enemy with a body and a mind of its own through its motor', () => {
+    const { sim, step, give, at } = arena();
+    give('item.stick', 'MAIN_HAND');
+    const target = sim.spawnEnemy('enemy.practice-hollowed', { x: at.x, z: at.z - 1.2 }, Math.PI);
+    step(ATTACK_LIGHT);
+    for (let i = 0; i < 20; i++) {
+      const before = zOf(sim, target);
+      step();
+      if (ofType(sim.events.drain() as SimEvent[], 'ENTITY_DAMAGED').length === 0) continue;
+      const hitAt = zOf(sim, target);
+      step();
+      // The first tick carries 45% of 12 cm, on top of whatever it was doing.
+      expect(hitAt - zOf(sim, target)).toBeGreaterThan(0.03);
+      expect(Math.abs(hitAt - before)).toBeLessThan(0.3);
+      return;
+    }
+    throw new Error('the swing never landed');
+  });
+
+  it('a punch, which has no push, moves nobody', () => {
+    const { sim, step, enemy } = arena();
+    const target = enemy(1.2);
+    const from = zOf(sim, target);
+    step(ATTACK_LIGHT);
+    for (let i = 0; i < 14; i++) step();
+    expect(sim.getCombatant(target)!.health).toBeLessThan(50);
+    expect(zOf(sim, target)).toBe(from);
+  });
+
+  it('never moves a player who is hit: their motion is predicted', () => {
+    const { sim, eid, step, enemy, at } = arena();
+    const foe = enemy(1.2, { moveset: 'moveset.club' });
+    sim.setCombatantControl(foe, { buttons: ATTACK_LIGHT, yaw: Math.PI });
+    for (let i = 0; i < 12; i++) step();
+    const hits = ofType(sim.events.drain() as SimEvent[], 'ENTITY_DAMAGED');
+    expect(hits.some((h) => h.entityId === eid)).toBe(true);
+    expect(sim.getPlayerMotion('p')!.z).toBeCloseTo(at.z, 6);
+  });
+});
+
 describe('melee in the sim', () => {
   it('lands an unarmed punch on the first active tick, with source, type and location', () => {
     const { sim, eid, step, enemy } = arena();
@@ -81,6 +149,8 @@ describe('melee in the sim', () => {
         // carries no turn limit.
         move: 'moveset.unarmed:LIGHT',
         yaw: 0,
+        // How far off the drawn blow may meet its target.
+        reach: 0.9,
       },
     ]);
     for (let t = 0; t < 12; t++) step();

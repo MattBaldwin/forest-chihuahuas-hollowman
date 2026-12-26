@@ -184,6 +184,7 @@ describe('quantization', () => {
       combat: {
         health: 37.5,
         healthMax: 100,
+        body: { radius: 0.5, height: 2.6 },
         action: 'HEAVY_ATTACK',
         phase: 'ACTIVE',
       } satisfies Required<CombatState>,
@@ -519,17 +520,19 @@ function runLink(
 }
 
 describe('snapshot codec', () => {
-  it('applying the deltas reproduces exactly the state of full snapshots', () => {
-    const cases: LinkOptions[] = [
-      { seed: 11, maxDelay: 0, loss: 0, ackLoss: 0, reconnect: 0 },
-      { seed: 12, maxDelay: 3, loss: 0, ackLoss: 0, reconnect: 0 },
-      { seed: 13, maxDelay: 8, loss: 0.2, ackLoss: 0.2, reconnect: 0 },
-      { seed: 14, maxDelay: 4, loss: 0.5, ackLoss: 0.5, reconnect: 0.01 },
-      { seed: 15, maxDelay: 40, loss: 0.05, ackLoss: 0.05, reconnect: 0 },
-      // A 2 s round trip.
-      { seed: 16, minDelay: 19, maxDelay: 21, loss: 0.05, ackLoss: 0.05, reconnect: 0 },
-    ];
-    for (const link of cases) {
+  // One test per link, so each has the time limit to itself on a busy machine (#334).
+  const cases: LinkOptions[] = [
+    { seed: 11, maxDelay: 0, loss: 0, ackLoss: 0, reconnect: 0 },
+    { seed: 12, maxDelay: 3, loss: 0, ackLoss: 0, reconnect: 0 },
+    { seed: 13, maxDelay: 8, loss: 0.2, ackLoss: 0.2, reconnect: 0 },
+    { seed: 14, maxDelay: 4, loss: 0.5, ackLoss: 0.5, reconnect: 0.01 },
+    { seed: 15, maxDelay: 40, loss: 0.05, ackLoss: 0.05, reconnect: 0 },
+    // A 2 s round trip.
+    { seed: 16, minDelay: 19, maxDelay: 21, loss: 0.05, ackLoss: 0.05, reconnect: 0 },
+  ];
+  it.each(cases)(
+    'applying the deltas reproduces exactly the state of full snapshots (link $seed)',
+    (link) => {
       const world = new RandomWorld(link.seed, 40);
       const result = runLink(world, 600, link, (d, frame, snapshot) => {
         expect(d.ids).toEqual(frame.ids);
@@ -558,8 +561,8 @@ describe('snapshot codec', () => {
         expect(d.ack).toBe(snapshot.tick * 3);
       });
       expect(result.decoded).toBeGreaterThan(100);
-    }
-  });
+    },
+  );
 
   it('assembles exactly what a full snapshot shows, roster included', () => {
     const world = new RandomWorld(21, 30);

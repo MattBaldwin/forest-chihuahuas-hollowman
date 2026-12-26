@@ -11,6 +11,7 @@ import { CharacterView } from '../src/characters/character-view';
 import { FlashlightHold } from '../src/characters/flashlight-hold';
 import type { LocomotionInput } from '../src/characters/locomotion';
 import { aimFromYawPitch } from '../src/characters/player-flashlight';
+import { DODGE_TRAVEL } from '../src/characters/dodge-travel';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import { createFlashlightModel } from '../src/engine/lighting/flashlight-model';
 import { armPenetration } from './fixtures/pose-checks';
@@ -109,8 +110,8 @@ describe('held flashlight', () => {
 /**
  * Combat on the real bodies (#40): every combat clip, hit reactions included, keeps the arms out
  * of the body and the character on the ground. Clips that stay on their feet are held by foot
- * contact like the gaits; a roll or a death fall leaves the feet, so there the lowest point of
- * the whole body must rest on the ground (`body-ground.ts`): no floating mid-roll, no sinking.
+ * contact like the gaits; a death fall leaves the feet, so there the lowest point of
+ * the whole body must rest on the ground (`body-ground.ts`): no floating, no sinking.
  */
 const COMBAT: Record<string, { action: CombatAction; flinch?: boolean; gait?: LocomotionInput }> = {
   lightAttack: { action: 'LIGHT_ATTACK' },
@@ -125,7 +126,9 @@ const COMBAT: Record<string, { action: CombatAction; flinch?: boolean; gait?: Lo
   blockSideStep: { action: 'BLOCK', gait: { ...GAITS.walk!, heading: Math.PI / 2 } },
   blockBackpedal: { action: 'BLOCK', gait: { ...GAITS.walk!, heading: Math.PI } },
 };
-const ON_BODY = new Set(['dodge', 'defeated']);
+const ON_BODY = new Set(['defeated']);
+/** A dodge springs off the ground: both soles are off it for a moment (m, #310). */
+const SPRING = 0.14;
 const LIMB_JOINTS = new Set(
   ['LowerLeg', 'Foot', 'LowerArm', 'Hand'].flatMap((b) => [`${b}.L`, `${b}.R`]).concat('Head'),
 );
@@ -185,6 +188,7 @@ describe.each(BODY_FRAMES)('%s body in combat', (frame) => {
       undefined,
       rig.combatClips,
     );
+    view.dodgeTravel = DODGE_TRAVEL;
     for (let i = 0; i < SETTLE; i++) view.update(gait, DT);
     if (flinch) view.flinch();
     const skins = visibleSkins(view.root);
@@ -217,7 +221,7 @@ describe.each(BODY_FRAMES)('%s body in combat', (frame) => {
       GROUND.below,
     );
     expect(high, ON_BODY.has(name) ? 'lowest point' : 'lowest sole').toBeLessThanOrEqual(
-      gait === GAITS.idle ? GROUND.above : 0.05,
+      name === 'dodge' ? SPRING : gait === GAITS.idle ? GROUND.above : 0.05,
     );
   });
 });

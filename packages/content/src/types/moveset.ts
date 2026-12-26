@@ -14,6 +14,9 @@ import { defineContentType, type ContentOf } from '../registry';
 
 export const DamageType = z.enum(DAMAGE_TYPES);
 
+/** The way a strike sweeps, from the attacker's own point of view. */
+export const SWEEPS = ['LEFT_TO_RIGHT', 'RIGHT_TO_LEFT'] as const;
+
 /** One attack (light or heavy). */
 export const AttackMove = z.object({
   /** Wind-up before the strike can land. */
@@ -30,6 +33,44 @@ export const AttackMove = z.object({
   arcDegrees: z.number().min(0).max(270),
   /** A target hit without blocking cannot act for this long (0: no stagger). */
   hitStaggerMs: z.number().int().min(0).max(3000).default(0),
+  /** A target hit gives this much ground, metres (0: none). A block takes most of it. */
+  knockback: z.number().min(0).max(5).default(0),
+  /**
+   * How far the attacker may step in towards its target during the wind-up, metres (#310, 0: it
+   * stands its ground). The step stops short of the target, at bodies and walls, and before a drop or deep
+   * water.
+   */
+  stepIn: z.number().min(0).max(1.5).default(0),
+  /**
+   * How far it steps with nobody in reach, metres (#310, 0: it stands its ground): enough to look
+   * like a blow, short enough that a missed tap does not carry the player off. Never past `stepIn`.
+   */
+  stepAlone: z.number().min(0).max(0.5).default(0),
+  /**
+   * How much less than the weapon's whole reach this strike covers, metres (#310): for a swing
+   * whose arm does not straighten, so that no hit lands that would be drawn short.
+   */
+  reachLess: z.number().min(0).max(1).default(0),
+  /**
+   * Which way the strike crosses the attacker's front (#310). The client draws the weapon on this
+   * same path, so what is seen is what hits.
+   */
+  sweep: z.enum(SWEEPS).default('LEFT_TO_RIGHT'),
+  /** The swing a client plays (`CAPTURED` in the client), by name. Absent: its default for the kind. */
+  motion: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]*$/)
+    .optional(),
+  /**
+   * When this move's recovery may be cut short, in ms after the strike ends (#310): by the next
+   * attack (also: a tap any time during the swing is kept until then), by a dodge, by a block, by
+   * walking off (no earlier than `chainAfterMs`, or walking would speed up attacks).
+   * Absent: the next attack, a block and walking wait for the whole recovery; a dodge may cut in at once.
+   */
+  chainAfterMs: z.number().int().min(0).max(3000).optional(),
+  dodgeAfterMs: z.number().int().min(0).max(3000).optional(),
+  blockAfterMs: z.number().int().min(0).max(3000).optional(),
+  moveAfterMs: z.number().int().min(0).max(3000).optional(),
 });
 export type AttackMove = z.infer<typeof AttackMove>;
 
@@ -42,7 +83,20 @@ const MovesetType = defineContentType(
     hitRadius: z.number().positive().max(1),
     light: AttackMove,
     heavy: AttackMove,
+    /**
+     * The light attacks that follow `light` when the player keeps attacking (#310): `light`, then
+     * these in order, then round again. Empty: `light` every time.
+     */
+    chain: z.array(AttackMove).max(7).default([]),
   }),
 );
 export default MovesetType;
 export type MovesetDef = ContentOf<typeof MovesetType>;
+
+/**
+ * The move a moveset makes: its heavy, or swing `step` of its light chain (0: `light`). A step
+ * past the end of the chain is the first swing, so a weapon swapped mid-chain starts it over.
+ */
+export function movesetMove(def: MovesetDef, kind: 'LIGHT' | 'HEAVY', step = 0): AttackMove {
+  return kind === 'HEAVY' ? def.heavy : (def.chain[step - 1] ?? def.light);
+}

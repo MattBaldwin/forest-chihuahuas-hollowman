@@ -8,6 +8,8 @@ import type { LocomotionState } from './locomotion';
 import { groundToBody } from './body-ground';
 import { hipAtStart, retargetClip } from './retarget';
 import { buildGaitClips } from './gait';
+import { buildCapturedSwings } from './captured-swing';
+import type { SwingClip } from './swing';
 import { PLAYER_RIGS, type CharacterRig } from './rigs';
 import { loadSimplifier, prepareLowDetail, setLowDetail } from './low-detail';
 import { applySurfaces, prepareDetailMap } from './surfaces';
@@ -20,6 +22,8 @@ export interface LoadedRig {
   combatClips?: Record<CombatClip, AnimationClip>;
   /** The clip whose first frame the authored gaits start from (their neutral pose). */
   neutral?: AnimationClip;
+  /** Authored swings (#310), by motion name, when the rig has authored gaits. */
+  swings?: Readonly<Record<string, SwingClip>>;
 }
 
 /** The detail maps a rig's surfaces use (each once). */
@@ -41,7 +45,7 @@ export function rigAssets(rig: CharacterRig): string[] {
 const surfaced = new WeakSet<Object3D>();
 
 /** A rig's resolved clips: locomotion, and combat when the rig has it. */
-export type RigClips = Pick<LoadedRig, 'clips' | 'combatClips' | 'neutral'>;
+export type RigClips = Pick<LoadedRig, 'clips' | 'combatClips' | 'neutral' | 'swings'>;
 
 /** Clips per loaded model: retargeting runs once, however many scenes load the rig. */
 const resolved = new WeakMap<Object3D, RigClips>();
@@ -52,6 +56,7 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
   if (cached) return cached;
   let animations = model.animations;
   let neutral: AnimationClip | undefined;
+  let swings: Readonly<Record<string, SwingClip>> | undefined;
   if (rig.animations) {
     if (!animationSource) throw new Error(`Rig ${rig.asset} needs ${rig.animations.asset}`);
     const { hip, inPlace = [], groundedInPlace = [], rest, withHip = [] } = rig.animations;
@@ -95,6 +100,13 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
         stances: rig.stances ?? [],
       }),
     ];
+    swings = buildCapturedSwings(model.scene, {
+      scale: rig.scale,
+      ...(neutral ? { neutral } : {}),
+      riders: rig.animations?.withHip ?? [],
+      armSpread: rig.armSpread ?? 0,
+      idle: animations.find((a) => a.name === rig.stances?.[0]?.name),
+    });
   }
   const clips = resolveRigClips(rig, model.scene, animations);
   const combatClips = resolveCombatClips(rig, model.scene, animations);
@@ -110,6 +122,7 @@ export function rigClips(rig: CharacterRig, model: GLTF, animationSource?: GLTF)
     clips,
     ...(combatClips ? { combatClips } : {}),
     ...(neutral ? { neutral } : {}),
+    ...(swings ? { swings } : {}),
   };
   resolved.set(model.scene, out);
   return out;

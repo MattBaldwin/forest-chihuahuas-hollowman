@@ -1,0 +1,448 @@
+import { emptyInput, type EquipmentState, INPUT_BUTTON, TICK_MS } from '@fch/protocol';
+import { wrapAngle } from '@fch/shared';
+import { createSim, FLAT_GROUND, initSim, type PlayerMotionState, Predictor } from '@fch/sim';
+import { Vector3 } from 'three';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { EASY, FightFraming, type FramingView, underButtons } from '../src/camera/fight-framing';
+import { FightView } from '../src/camera/fight-view';
+import { BUTTONS_AT, type CameraInput, ThirdPersonCamera } from '../src/camera/third-person-camera';
+import { placeButtons, TOUCH_LAYOUTS } from '../src/input/touch/touch-layout';
+import { PlayerInput } from '../src/input/player-input';
+import { attackStep } from '../src/net/attack-step';
+import { dodgePast, passedOn } from '../src/net/dodge-past';
+import { LocalPrediction } from '../src/net/local-prediction';
+
+/*
+ * Dodge round someone and strike, the stick held on all the while (#310), through the sim, the
+ * touch input and the camera as the game scene joins them.
+ */
+
+const PHONES = { upright: 390 / 844, sideways: 844 / 390 };
+const DT = TICK_MS / 1000;
+const FRAMES = 3;
+const DEG = 180 / Math.PI;
+
+interface Run {
+  aspect: number;
+  far: number;
+  side: 1 | -1;
+  /** When Attack is tapped (s after the dodge's button). */
+  tap: number;
+  stick?: number;
+  /** Where the stick points from the blow on. */
+  then?: number;
+  /** Let the stick go after this long (s). */
+  until?: number;
+  /** Where they stand, and the stick with them (rad, to the right of the look; 0: ahead). */
+  bearing?: number;
+  /** The enemy comes after the player, at a run, to where a Hollowed stops (1.1 m). */
+  chases?: boolean;
+}
+
+function strike(run: Run) {
+  const {
+    aspect,
+    far,
+    side,
+    tap,
+    stick = 0,
+    until = Infinity,
+    then = stick,
+    chases,
+    bearing = 0,
+  } = run;
+  const sim = createSim({ seed: 'strike', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
+  sim.addPlayer('p', { displayName: 'P' });
+  sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, x: 0, y: 0.02, z: 0, yaw: 0 });
+  sim.giveItem('p', 'item.stick', 1);
+  const club = sim.getInventory('p')!.slots.find((slot) => slot?.itemId === 'item.stick')!;
+  sim.handleIntent('p', { type: 'EQUIP', itemInstanceId: club.instanceId, slot: 'MAIN_HAND' });
+  for (let i = 0; i < 10; i++) sim.tickOnce();
+  const size = aspect < 1 ? { width: 390, height: 844 } : { width: 844, height: 390 };
+  const safe =
+    aspect < 1
+      ? { top: 47, right: 0, bottom: 34, left: 0 }
+      : { top: 0, right: 47, bottom: 21, left: 47 };
+  const buttons = placeButtons(
+    TOUCH_LAYOUTS[aspect < 1 ? 'PORTRAIT' : 'LANDSCAPE'],
+    { ...size, safe },
+    false,
+  ).filter((b) => b.def.id !== 'interact');
+  const state = (): PlayerMotionState => sim.getPlayerMotion('p')! as PlayerMotionState;
+  const start = { ...state() };
+  const id = sim.spawnCombatant({
+    faction: 'HOLLOW',
+    position: {
+      x: start.x + Math.sin(bearing) * far,
+      y: 0,
+      z: start.z - Math.cos(bearing) * far,
+    },
+    yaw: Math.PI,
+    healthMax: 5000,
+  });
+  let after: { x: number; z: number } | null = null;
+  const foe = () => after ?? sim.snapshot().entities[id]!.transform!;
+  const swingAhead = () => {
+    const c = state().combat;
+    if (c.attack && c.elapsed + 1 < c.attack.windup) return true;
+    return c.buffered === 'LIGHT' || c.buffered === 'HEAVY';
+  };
+  const framing = new FightFraming();
+  const fight = new FightView();
+  const input = new PlayerInput(
+    Object.assign(new EventTarget(), {
+      ownerDocument: Object.assign(new EventTarget(), { defaultView: new EventTarget() }),
+    }) as unknown as HTMLElement,
+    () => ({ mouseSensitivity: 1, invertY: false }),
+    () => {},
+    {
+      swingAhead,
+      meleeAssist: () => Number.NaN,
+      dodgedYaw: () => {
+        if (!framing.past) return Number.NaN;
+        const [m, f] = [state(), foe()];
+        return Math.atan2(m.x - f.x, m.z - f.z);
+      },
+    },
+  );
+  const prediction = {
+    get state() {
+      return state();
+    },
+    get swingAhead() {
+      return swingAhead();
+    },
+    previewAttack: (buttons: number) => sim.previewAttack('p', buttons),
+  };
+  const camera = new ThirdPersonCamera();
+  camera.setAspect(aspect);
+  const view: FramingView = { depth: 1, side: 0, halfWidth: 1, lens: 0, buttons: 1, clear: 1 };
+  const cam: CameraInput = { focus: { ...start }, yaw: 0, pitch: 0, aiming: false, side: 1 };
+  const out: ReturnType<typeof seen>[] = [];
+  let events: string[] = [];
+  const p = new Vector3();
+  function seen(t: number, at: { x: number; z: number }) {
+    const f = foe();
+    const m = state();
+    const yaw = input.state.look.yaw;
+    const [ex, ez] = [f.x - at.x, f.z - at.z];
+    const aside = Math.atan2(
+      Math.cos(yaw) * ex - Math.sin(yaw) * ez,
+      -Math.sin(yaw) * ex - Math.cos(yaw) * ez,
+    );
+    camera.camera.updateMatrixWorld(true);
+    p.set(f.x, 1, f.z).project(camera.camera);
+    const x = p.z < 1 ? p.x : Infinity;
+    p.set(at.x, 1, at.z).project(camera.camera);
+    // Their body on the screen, against each button (px): how deep the two overlap.
+    const across = (h: number, w: number) => {
+      p.set(f.x + Math.cos(yaw) * w, h, f.z - Math.sin(yaw) * w).project(camera.camera);
+      return [((p.x + 1) / 2) * size.width, ((1 - p.y) / 2) * size.height] as const;
+    };
+    const [left, feet] = across(0, -0.28);
+    const [right] = across(0, 0.28);
+    const [, top] = across(1.8, 0);
+    let covered = 0;
+    for (const b of buttons) {
+      const [cx, cy] = [Math.max(left, Math.min(right, b.x)), Math.max(top, Math.min(feet, b.y))];
+      covered = Math.max(covered, b.size / 2 - Math.hypot(cx - b.x, cy - b.y));
+    }
+    p.set(at.x, 1, at.z).project(camera.camera);
+    // The share of their breadth beyond the edge of the screen.
+    const beyond = Math.max(-left, right - size.width);
+    return {
+      covered,
+      cut: Math.max(0, beyond / (right - left)),
+      edges: [(left / size.width) * 2 - 1, (right / size.width) * 2 - 1] as const,
+      ...{ t, yaw, x, me: p.x, aside: aside * DEG, far: Math.hypot(ex, ez) },
+      under: underButtons(view, Math.hypot(ex, ez), aside),
+      action: m.combat.action,
+      speed: Math.hypot(m.vx, m.vz),
+      // Off up-screen, to the right positive.
+      heading: wrapAngle(Math.atan2(m.vx, -m.vz) + yaw) * DEG,
+      body: wrapAngle(yaw - (m.yaw ?? 0)) * DEG,
+      events: events.join(' '),
+    };
+  }
+  let to = stick;
+  let last = { ...start };
+  for (let i = -20; i * DT < 3.5; i++) {
+    const t = i * DT;
+    if (events.some((e) => e.includes('DAMAGED'))) to = then;
+    const pushed = i >= 0 && t < until;
+    input.setTouchMove(
+      pushed ? Math.sin(bearing + to) : 0,
+      pushed ? Math.cos(bearing + to) : 0,
+      false,
+    );
+    if (i === 0) input.touchAction('dodge', true);
+    if (i === 1) input.touchAction('dodge', false);
+    if (Math.abs(t - tap) < DT / 2) {
+      input.touchAction('attackLight', true);
+      input.touchAction('attackLight', false);
+    }
+    const cmd = input.sample(sim.tick + 1);
+    const foes = [foe()];
+    const step = attackStep(prediction, cmd, foes);
+    if (step > 0) cmd.step = step;
+    let round: 1 | -1 | 0 = 0;
+    if (i === 0) {
+      const bent = dodgePast(prediction, cmd, true, foes, side);
+      expect(bent).not.toBeNull();
+      round = passedOn(state(), cmd, foes);
+      input.dodged(bent!);
+    }
+    if (chases && i > 0) {
+      const [m, f] = [state(), foe()];
+      const off = Math.hypot(m.x - f.x, m.z - f.z);
+      const step = Math.max(0, Math.min(off - 1.1, 5.6 * DT)) / off;
+      after = { x: f.x + (m.x - f.x) * step, z: f.z + (m.z - f.z) * step };
+    }
+    sim.applyInput('p', cmd);
+    sim.tickOnce();
+    events = sim.events
+      .peek()
+      .filter((e) => /DAMAGED|ATTACK_STARTED/.test(e.type))
+      .map((e) => e.type);
+    const m = state();
+    const { action } = m.combat;
+    const swinging = action === 'LIGHT_ATTACK';
+    const dodging = action === 'DODGE';
+    // Drawn back as the dodge lands (`LocalPrediction`), the blow shows before it is one.
+    framing.watch(dodging, swinging || swingAhead(), round);
+    for (let k = 1; k <= FRAMES; k++) {
+      const at = {
+        x: last.x + ((m.x - last.x) * k) / FRAMES,
+        y: m.y,
+        z: last.z + ((m.z - last.z) * k) / FRAMES,
+      };
+      const f = foe();
+      const leaving = framing.leaving(view.buttons) && !swinging && !dodging;
+      const near = leaving ? Infinity : Math.hypot(f.x - at.x, f.z - at.z);
+      fight.update(near, !leaving, swinging, dodging, DT / FRAMES);
+      camera.framing(at, input.state.look.yaw, view);
+      if (framing.past) {
+        if (swingAhead()) framing.strike(Math.atan2(at.x - f.x, at.z - f.z), input.pushingOn);
+        else framing.struck();
+        if (!swingAhead() && !fight.dodged) framing.settle();
+      }
+      if (!input.pushingOn) framing.ask();
+      // Nobody is fought yet before the dodge.
+      const by = framing.turn(
+        view,
+        input.state.look.yaw,
+        at,
+        m.vx,
+        m.vz,
+        i < 0 ? null : f,
+        DT / FRAMES,
+      );
+      if (by !== 0) input.turnView(by);
+      Object.assign(cam, { focus: at, yaw: input.state.look.yaw, fighting: fight.fighting });
+      cam.past = framing.passed;
+      cam.dodged = fight.dodged || framing.past;
+      camera.update(cam, DT / FRAMES);
+      if (i >= 0) out.push(seen(t + (k * DT) / FRAMES, at));
+    }
+    last = { ...m };
+  }
+  input.dispose();
+  return out;
+}
+
+// The physics and the content are read once, before the clock of the first test starts.
+beforeAll(async () => {
+  await initSim();
+  strike({ aspect: 1, far: 1, side: 1, tap: 0.3 });
+});
+
+const TAPS = [0.1, 0.2, 0.3, 0.4, 0.5];
+const FAR = [1, 1.3, 1.6, 1.9];
+const each = (
+  aspect: number,
+  far: number,
+  check: (r: ReturnType<typeof strike>, where: string) => void,
+) => {
+  for (const side of [1, -1] as const)
+    for (const tap of TAPS)
+      for (const stick of [0, 0.3, -0.3])
+        check(
+          strike({ aspect, far, side, tap, stick }),
+          `${far} m, side ${side}, tapped at ${tap} s, stick ${stick}`,
+        );
+};
+
+describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspect) => {
+  it.each([0.8, ...FAR])(
+    'hits from %s m, with the enemy in the picture and clear of the buttons',
+    (far) => {
+      each(aspect, far, (r, where) => {
+        // Pressed that late from there, the player has run on out of reach.
+        if (far < 1 && where.includes('at 0.5 s')) return;
+        const hit = r.find((s) => s.events.includes('ENTITY_DAMAGED'));
+        expect.soft(hit, where).toBeDefined();
+        expect.soft(Math.abs(hit?.x ?? 9), `${where}: across the screen`).toBeLessThan(0.75);
+        // At most the rim of one button, dodging round someone at arm's length.
+        expect.soft(hit?.covered, `${where}: under a button (px)`).toBeLessThan(8);
+      });
+    },
+  );
+
+  // 0.8 m: a Hollowed fights at 1.1 m, and the stick brings the player nearer before they dodge.
+  it.each([0.8, ...FAR])(
+    'from %s m: all of them stays in the picture from the press to well after',
+    (far) => {
+      each(aspect, far, (r, where) => {
+        const press = r.findIndex((s) => s.t >= Number(/tapped at ([\d.]+)/.exec(where)![1]));
+        const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
+        // Struck late from there the player has run on out of reach, and leaves them behind.
+        if (hit < 0 && far < 1 && where.includes('at 0.5 s')) return;
+        for (const s of r.slice(press, hit + 14))
+          expect.soft(s.cut, `${where}, ${s.t}`).toBeLessThan(0.02);
+      });
+    },
+  );
+
+  it('let go in or after the dodge: they are never a sliver at the edge', () => {
+    for (const far of FAR.slice(1))
+      for (const side of [1, -1] as const)
+        for (const until of [0.1, 0.2, 0.3, 0.5, 0.75]) {
+          const r = strike({ aspect, far, side, tap: Infinity, until });
+          const worst = Math.max(...r.filter((s) => s.t > 0.15).map((s) => s.cut));
+          expect.soft(worst, `${far} m, side ${side}, let go at ${until} s`).toBeLessThan(0.5);
+        }
+  });
+
+  it.each(FAR)(
+    'from %s m, stick held: turns the view a little, one way, and stops at the blow',
+    (far) => {
+      each(aspect, far, (r, where) => {
+        const turns = r.slice(1).map((s, i) => wrapAngle(s.yaw - r[i]!.yaw));
+        expect
+          .soft(Math.max(...turns.map(Math.abs)) / (DT / FRAMES), where)
+          .toBeLessThan(EASY + 0.01);
+        expect.soft(turns.some((v) => v > 1e-3) && turns.some((v) => v < -1e-3), where).toBe(false);
+        const whole = Math.abs(r.at(-1)!.yaw) * DEG;
+        expect.soft(whole, `${where}: turned (degrees)`).toBeLessThan(aspect < 1 ? 25 : 15);
+        const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
+        const later = Math.abs(r.at(-1)!.yaw - r[hit]!.yaw) * DEG;
+        expect.soft(later, `${where}: turned after the blow`).toBeLessThan(10);
+      });
+    },
+  );
+
+  it('runs the way the thumb points, the body too, a quarter second after the blow is over', () => {
+    for (const stick of [0, 0.3, -0.3, 0.8])
+      for (const side of [1, -1] as const)
+        for (const tap of TAPS) {
+          const r = strike({ aspect, far: 1.6, side, tap, stick: 0, then: stick });
+          const over = r[r.map((s) => s.action).lastIndexOf('LIGHT_ATTACK')]!.t;
+          const where = `side ${side}, tapped at ${tap} s, then ${stick}`;
+          for (const s of r.filter((v) => v.t > over + 0.25)) {
+            expect.soft(Math.abs(s.heading - stick * DEG), `${where}: way`).toBeLessThan(5);
+            expect.soft(Math.abs(s.body - stick * DEG), `${where}: body`).toBeLessThan(5);
+          }
+        }
+  });
+
+  it('comes all the way round when the stick was let go before the blow', () => {
+    for (const side of [1, -1] as const) {
+      const end = strike({ aspect, far: 1.6, side, tap: 0.3, until: 0.2 }).at(-1)!;
+      expect.soft(Math.abs(end.aside)).toBeLessThan(10);
+    }
+  });
+
+  it('comes to rest beside one who came after the player, not behind their head', () => {
+    for (const far of FAR)
+      for (const side of [1, -1] as const)
+        for (const until of [0.2, 0.5, 0.75]) {
+          const r = strike({ aspect, far, side, tap: Infinity, until, chases: true });
+          const end = r.at(-1)!;
+          const where = `${far} m, side ${side}, let go at ${until} s`;
+          expect.soft(end.far, where).toBeLessThan(1.2);
+          expect.soft(Math.abs(end.aside), `${where}: off the look`).toBeLessThan(55);
+          expect
+            .soft(Math.abs(end.x - end.me), `${where}: beside`)
+            .toBeGreaterThan(aspect < 1 ? 0.2 : 0.09);
+          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(8);
+        }
+  });
+
+  it.each([
+    ['back, the stick at rest', Math.PI, 0],
+    ['back', Math.PI, 0.2],
+    ['to the right', Math.PI / 2, 0.2],
+    ['to the left', -Math.PI / 2, 0.2],
+  ])('a dodge %s: comes round the short way, and shows them', (_way, bearing, until) => {
+    for (const far of FAR)
+      for (const side of [1, -1] as const)
+        for (const chases of [false, true]) {
+          const r = strike({ aspect, far, side, tap: Infinity, until, chases, bearing });
+          const where = `${far} m, side ${side}, ${chases ? 'after them' : 'still'}`;
+          const most = Math.max(...r.map((s) => Math.abs(s.yaw))) * DEG;
+          expect.soft(most, `${where}: turned (degrees)`).toBeLessThan(120);
+          const end = r.at(-1)!;
+          expect.soft(end.cut, `${where}: beyond the edge`).toBeLessThan(0.02);
+          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(8);
+          expect.soft(Math.abs(end.aside), `${where}: off the look`).toBeLessThan(55);
+        }
+  });
+
+  it('comes to rest with them beside the player when the stick is let go', () => {
+    for (const far of FAR)
+      for (const side of [1, -1] as const)
+        for (const until of [0.2, 0.5, 0.75]) {
+          const end = strike({ aspect, far, side, tap: Infinity, until }).at(-1)!;
+          const where = `${far} m, side ${side}, let go at ${until} s`;
+          expect.soft(Math.abs(end.aside), `${where}: off the look`).toBeLessThan(55);
+          expect
+            .soft(Math.abs(end.x - end.me), `${where}: beside`)
+            .toBeGreaterThan(aspect < 1 ? 0.25 : 0.09);
+          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(1);
+        }
+  });
+});
+
+it('a blow asked for in a dodge is drawn back as that lands, and is the one that follows', () => {
+  const still = { x: 0, y: 0.02, z: 0, yaw: 0, pitch: 0, vx: 0, vy: 0, vz: 0 };
+  const predictor = new Predictor(
+    { staticWorld: FLAT_GROUND },
+    { ...still, grounded: true, stamina: 100 },
+  );
+  const item = { instanceId: 'i', itemId: 'item.stick' };
+  predictor.setEquipment({ MAIN_HAND: item } as unknown as EquipmentState);
+  const prediction = new LocalPrediction(predictor);
+  const seen: { action: string; early: boolean | null; motion: string | null }[] = [];
+  for (let i = 1; i <= 30; i++) {
+    const buttons = i === 5 ? INPUT_BUTTON.DODGE : i === 7 ? INPUT_BUTTON.ATTACK_LIGHT : 0;
+    prediction.predict({ ...emptyInput(i, i), buttons });
+    const { action, swing } = prediction.render(1, DT);
+    seen.push({ action, early: swing?.early ?? null, motion: swing?.motion ?? null });
+  }
+  const dodge = seen.filter((s) => s.action === 'DODGE');
+  const drawn = dodge.findIndex((s) => s.early);
+  // Only as the feet come down: the last 0.14 s.
+  expect(dodge.length - drawn).toBeGreaterThanOrEqual(2);
+  expect(dodge.length - drawn).toBeLessThanOrEqual(4);
+  expect(dodge.slice(drawn).every((s) => s.early)).toBe(true);
+  const next = seen[seen.lastIndexOf(dodge.at(-1)!) + 1]!;
+  expect(next).toMatchObject({ action: 'LIGHT_ATTACK', early: false });
+  expect(next.motion).toBe(dodge.at(-1)!.motion);
+  prediction.dispose();
+});
+
+it('the camera knows where the fighting buttons begin', () => {
+  for (const [name, size] of [
+    ['upright', { width: 390, height: 844 }],
+    ['sideways', { width: 844, height: 390 }],
+  ] as const) {
+    const layout = TOUCH_LAYOUTS[name === 'upright' ? 'PORTRAIT' : 'LANDSCAPE'];
+    const safe = { top: 0, right: name === 'upright' ? 0 : 47, bottom: 0, left: 0 };
+    const edge = Math.min(
+      ...placeButtons(layout, { ...size, safe }, false)
+        .filter((b) => b.def.id !== 'interact')
+        .map((b) => ((b.x - b.size / 2) / size.width) * 2 - 1),
+    );
+    expect(Math.abs(BUTTONS_AT[name] - edge), `${name}: ${edge}`).toBeLessThan(0.12);
+  }
+});

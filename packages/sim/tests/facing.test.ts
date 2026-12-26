@@ -219,6 +219,29 @@ describe('strafe mode (combat)', () => {
     }
   });
 
+  it('comes out of a dodge on guard: facing the aim, whichever way it moves', () => {
+    const toTicks = (ms: number) => Math.round((ms * SERVER_TICK_HZ) / 1000);
+    const dodge = toTicks(DEFAULT_COMBAT.dodgeMs);
+    for (const moveX of [1, 0]) {
+      const { drive } = setup();
+      drive(1, { moveX: 1, buttons: ['DODGE'] });
+      // The aim swings round to the left while it is in the air.
+      const trail = drive(dodge + toTicks(DEFAULT_COMBAT.dodgeGuardMs) + 8, { moveX, yaw: 1.2 });
+      const settled = trail.slice(dodge, dodge + toTicks(DEFAULT_COMBAT.dodgeGuardMs) - 1);
+      for (const m of settled) expect(m.yaw).toBeCloseTo(1.2, 9);
+      // Then it turns to where it walks again; standing, it stays.
+      expect(trail.at(-1)!.yaw).toBeCloseTo(moveX ? 1.2 - Math.PI / 2 : 1.2, 9);
+    }
+  });
+
+  it('running off drops the guard at once', () => {
+    const { drive } = setup();
+    drive(1, { moveX: 1, buttons: ['DODGE'] });
+    const m = drive(14, { moveX: 1, buttons: ['SPRINT'] }).at(-1)!;
+    expect(m.yaw).toBeCloseTo(RIGHT, 9);
+    expect(m.mode).toBe('SPRINT');
+  });
+
   it('picks the facing rule from the combat action', () => {
     const c = (patch: Partial<CombatMotion>): CombatMotion => ({ ...idleCombat(), ...patch });
     const attack = { windup: 3, active: 2, recovery: 4 } as ResolvedAttack;
@@ -227,7 +250,9 @@ describe('strafe mode (combat)', () => {
     expect(facingFor(c({ action: 'BLOCK' }))).toBe('STRAFE');
     expect(facingFor(c({ action: 'LIGHT_ATTACK', attack, elapsed: 2 }))).toBe('STRAFE');
     expect(facingFor(c({ action: 'HEAVY_ATTACK', attack, elapsed: 3 }))).toBe('HOLD');
-    expect(facingFor(c({ action: 'DODGE' }))).toBe('HOLD');
+    expect(facingFor(c({ action: 'DODGE', elapsed: 3, duration: 8 }))).toBe('HOLD');
+    expect(facingFor(c({ action: 'DODGE', elapsed: 4, duration: 8 }))).toBe('GUARD');
+    expect(facingFor(c({ guardLeft: 1 }))).toBe('GUARD');
     expect(facingFor(c({ action: 'STAGGER' }))).toBe('HOLD');
     expect(facingFor(c({ action: 'DEFEATED' }))).toBe('HOLD');
   });

@@ -64,6 +64,21 @@ describe('PlayerInput', () => {
     expect(input.sample(1).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
     expect(input.sample(2).buttons & INPUT_BUTTON.INTERACT).toBe(0);
   });
+  it('sends a second quick press as a release, then a press (#320)', () => {
+    const { input } = setup();
+    const light = (tick: number) => (input.sample(tick).buttons & INPUT_BUTTON.ATTACK_LIGHT) !== 0;
+    input.touchAction('attackLight', true);
+    expect(light(1)).toBe(true);
+    // Let go and pressed again before the next command: one command with the button up.
+    input.touchAction('attackLight', false);
+    input.touchAction('attackLight', true);
+    expect([light(2), light(3), light(4)]).toEqual([false, true, true]);
+    // The same for a tap that is already over, and a plain release stays a release.
+    input.touchAction('attackLight', false);
+    input.touchAction('attackLight', true);
+    input.touchAction('attackLight', false);
+    expect([light(5), light(6), light(7)]).toEqual([false, true, false]);
+  });
   it('locks the pointer on click and only looks while locked', () => {
     const { doc, target, input, onChange } = setup();
     doc.dispatchEvent(mouse('mousemove', { movementX: 100, movementY: 0 }));

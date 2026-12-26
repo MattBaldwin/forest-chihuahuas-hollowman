@@ -32,14 +32,20 @@ class FakeDoc extends EventTarget {
 }
 
 /** A real `PlayerInput` (the game's), never pointer-locked: a phone has no pointer lock. */
-function gameInput(opts: { assist?: (yaw: number) => number; invertY?: boolean } = {}) {
+function gameInput(
+  opts: { assist?: (yaw: number) => number; invertY?: boolean; swingAhead?: () => boolean } = {},
+) {
   const doc = new FakeDoc();
   const target = Object.assign(new EventTarget(), { ownerDocument: doc });
   return new PlayerInput(
     target as unknown as HTMLElement,
     () => ({ mouseSensitivity: 2.2, invertY: opts.invertY ?? false }),
     () => {},
-    { meleeAssist: opts.assist ?? (() => Number.NaN), touchLookSensitivity: () => 1 },
+    {
+      meleeAssist: opts.assist ?? (() => Number.NaN),
+      touchLookSensitivity: () => 1,
+      swingAhead: opts.swingAhead ?? (() => false),
+    },
   );
 }
 
@@ -203,7 +209,9 @@ describe('TouchController: multi-touch pointer simulation (#219)', () => {
     channel.on = true;
     vi.advanceTimersByTime(500);
     c.up(8); // held: lifting stops the channel (a second interact press cancels it)
-    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+    // The button shows up first, so the second press is a press and not one long hold (#320).
+    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBe(0);
+    expect(input.sample(5).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
   });
 
   it('crouch toggles, block holds, flashlight and dodge press once', () => {
@@ -364,6 +372,30 @@ describe('melee aim assist (#219)', () => {
     // The next command is back on the view.
     expect(input.sample(2).yaw).toBeCloseTo(input.state.look.yaw);
   });
+
+  it('holds the assist yaw until the swing strikes, a pushed stick meaning the same way (#310)', () => {
+    input.dispose();
+    let ahead = true;
+    input = gameInput({ assist: () => 0.8, swingAhead: () => ahead });
+    const { c } = controller();
+    c.down(5, 330, 700, spec('attack'), 'attack');
+    c.up(5);
+    input.sample(1);
+    const look = input.state.look.yaw;
+    input.setTouchMove(0, 1, false);
+    const cmd = input.sample(2);
+    expect(cmd.yaw).toBeCloseTo(0.8);
+    // The camera follows once, not again every tick.
+    expect(input.state.look.yaw).toBe(look);
+    // Pushed up the screen: still where the camera looks, not where the swing goes.
+    const heading = Math.atan2(
+      -(-Math.sin(cmd.yaw) * cmd.moveY + Math.cos(cmd.yaw) * cmd.moveX),
+      Math.cos(cmd.yaw) * cmd.moveY + Math.sin(cmd.yaw) * cmd.moveX,
+    );
+    expect(heading).toBeCloseTo(look);
+    ahead = false;
+    expect(input.sample(3).yaw).toBeCloseTo(look);
+  });
 });
 
 describe('touch layout (#219)', () => {
@@ -513,5 +545,71 @@ describe('touch settings and input mode (#219)', () => {
     expect(modeForPointer('mouse', 'pointermove', 0, 0)).toBeNull();
     expect(modeForPointer('mouse', 'pointermove', 3, 0)).toBe('MOUSE');
     expect(modeForPointer('mouse', 'pointerdown')).toBe('MOUSE');
+  });
+});
+
+describe('a finger on the attack button (#310)', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const LIGHT = INPUT_BUTTON.ATTACK_LIGHT;
+
+  it('is ready to swing from the first touch, and presses only when it lifts', () => {
+    const { c } = controller();
+    c.down(5, 320, 600, spec('attack'), 'attack');
+    expect(input.pending & LIGHT).toBeTruthy();
+    expect(input.sample(1).buttons & LIGHT).toBe(0);
+    c.up(5);
+    expect(input.sample(2).buttons & LIGHT).toBeTruthy();
+    expect(input.pending & LIGHT).toBe(0);
+  });
+
+  it('stops being a light once held into a heavy', () => {
+    const { c } = controller();
+    c.down(5, 320, 600, spec('attack'), 'attack');
+    vi.advanceTimersByTime(400);
+    expect(input.pending & LIGHT).toBe(0);
+    expect(input.sample(1).buttons & INPUT_BUTTON.ATTACK_HEAVY).toBeTruthy();
+    c.up(5);
+  });
+
+  it('still swings when the finger drifts off the button, with the other thumb on the stick', () => {
+    const { c } = controller();
+    c.down(1, 100, 700);
+    c.move(1, 100, 640);
+    c.down(5, 320, 600, spec('attack'), 'attack');
+    c.move(5, 290, 560);
+    c.move(5, 230, 520);
+    expect(input.pending & LIGHT).toBeTruthy();
+    c.up(5);
+    const cmd = input.sample(1);
+    expect(cmd.buttons & LIGHT).toBeTruthy();
+    expect(cmd.moveY).toBeGreaterThan(0.8);
+  });
+
+  it('gives every tap of two fingers drumming on it a press of its own', () => {
+    const { c } = controller();
+    let seq = 1;
+    let presses = 0;
+    let was = false;
+    const sample = () => {
+      const on = (input.sample(seq++).buttons & LIGHT) !== 0;
+      if (on && !was) presses++;
+      was = on;
+    };
+    // The second finger lands before the first lifts, each time; a sample every 50 ms.
+    let finger = 5;
+    c.down(finger, 320, 600, spec('attack'), 'attack');
+    for (let i = 0; i < 3; i++) {
+      sample();
+      c.down(finger + 1, 330, 610, spec('attack'), 'attack');
+      c.up(finger++);
+      sample();
+      sample();
+    }
+    c.up(finger);
+    sample();
+    sample();
+    expect(presses).toBe(4);
+    expect(input.pending & LIGHT).toBe(0);
   });
 });

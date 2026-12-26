@@ -67,9 +67,17 @@ import { DEFAULT_AI, type AiConfig } from './ai/config';
 import { createAiRuntime, type AiCounters, type AiStateView } from './ai/runtime';
 import { createSpawner } from './ai/spawner';
 import { isTargetable } from './ai/targets';
-import { combatPhase, idleCombat, neutralModifiers, type CombatMotion } from './combat/combat';
+import {
+  combatPhase,
+  idleCombat,
+  neutralModifiers,
+  stepCombat,
+  type CombatMotion,
+  type ResolvedAttack,
+} from './combat/combat';
+import type { Body } from './combat/bodies';
 import { DEFAULT_COMBAT, type CombatConfig } from './combat/config';
-import { createWeaponLookup } from './combat/weapons';
+import { createWeaponLookup, resolveAttack } from './combat/weapons';
 import { createComponents, setVec3 } from './components';
 import { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
 import { createDownedRules } from './downed/downed';
@@ -115,6 +123,7 @@ import type { SimProfiler } from './profiling';
 import { startSpot } from './start/start-spot';
 import type { GameStartState, PlayerStartState } from './start/start-state';
 import { SYSTEMS } from './systems';
+import { fighterStats } from './systems/combat-control';
 import {
   sortSystems,
   type SimConfig,
@@ -135,6 +144,13 @@ export interface SimOptions {
   mode: GameMode;
   /** Override the system list (tests). Defaults to every registered system. */
   systems?: readonly SystemDef[];
+  /** Prediction only (#331): the living bodies near the player, which it has no entities for. */
+  othersAround?: () => readonly Body[];
+  /**
+   * Where water is too deep to wade (#310). Defaults to `world`'s; prediction, which has no world, is
+   * told.
+   */
+  deepWaterAt?: (x: number, z: number) => boolean;
   /**
    * The generated world (`generateWorld()` from `@fch/worldgen`). Its terrain heightfield and
    * deadfall logs become the static colliders, and `sim.terrain` answers zone, water, flow and
@@ -347,6 +363,10 @@ export interface CombatantOptions {
   areaWeakness?: { minArcDegrees: number; multiplier: number };
   /** The hit capsule; a player-sized one if omitted. */
   hitbox?: { radius: number; height: number };
+  /** How hard it is to shove aside (#331); 1, a grown person, if omitted. */
+  weight?: number;
+  /** Players pass through it, and it through them (default false; #331). */
+  passable?: boolean;
   /** Tier for kill XP (#43; 1 = easiest). Omit for fighters that give no XP (training targets). */
   xpTier?: number;
   /** The `loot-table` rolled where it falls (#37); omit for fighters that drop nothing. */
@@ -437,6 +457,11 @@ export interface Sim {
   lastProcessedInput(playerId: string): number;
   /** The player's full motion state, or undefined if not in the sim. */
   getPlayerMotion(playerId: string): PlayerMotionState | undefined;
+  /**
+   * The attack the player would start this tick with `buttons` down, or null (#310). Changes
+   * nothing: the client draws the first moments of a swing from it before the tick that starts it.
+   */
+  previewAttack(playerId: string, buttons: number, afterDodge?: boolean): ResolvedAttack | null;
   /** Overwrite the player's motion state (teleports the capsule, drops queued inputs). */
   setPlayerMotion(playerId: string, state: PlayerMotionState): void;
   snapshot(): WorldSnapshot;
@@ -763,6 +788,8 @@ export function createSim(options: SimOptions): Sim {
     config.equipment.statRules.ATTACK_SPEED.base,
   );
   const terrain = prebuilt?.terrain ?? (options.world ? new TerrainQueries(options.world) : null);
+  const deepWaterAt =
+    options.deepWaterAt ?? ((x: number, z: number) => terrain?.waterAt(x, z)?.deep ?? false);
   const staticData = options.world
     ? worldColliders(options.world)
     : (options.staticWorld ?? FLAT_GROUND);
@@ -1134,6 +1161,8 @@ export function createSim(options: SimOptions): Sim {
       ...(mark ? { mark } : {}),
       ai,
       observation,
+      ...(options.othersAround ? { othersAround: options.othersAround } : {}),
+      deepWaterAt,
     };
     if (!profiler || profiler.enabled === false) {
       for (const run of runners) run(ctx);
@@ -1195,6 +1224,10 @@ export function createSim(options: SimOptions): Sim {
         action: fight.action,
         phase: combatPhase(fight),
       };
+      const radius = Hitbox.radius[eid] as number;
+      const height = Hitbox.height[eid] as number;
+      if (radius !== PLAYER_HITBOX.radius || height !== PLAYER_HITBOX.height)
+        state.combat.body = { radius, height };
     }
     if (hasComponent(world, eid, WorldItem)) {
       state.item = {
@@ -1222,6 +1255,7 @@ export function createSim(options: SimOptions): Sim {
     Combat.state[eid] = idleCombat();
     Combat.faction[eid] = faction;
     Combat.struck[eid] = [];
+    Combat.push[eid] = null;
     Combat.moves[eid] = neutralModifiers(config.movement.staminaMax);
     Hitbox.radius[eid] = box.radius;
     Hitbox.height[eid] = box.height;
@@ -1421,6 +1455,29 @@ export function createSim(options: SimOptions): Sim {
       };
     },
 
+    previewAttack(playerId, buttons, afterDodge = false) {
+      const eid = players.get(playerId);
+      const state = eid === undefined ? undefined : Combat.state[eid];
+      if (eid === undefined || !state) return null;
+      const combat = copyCombat(state);
+      if (afterDodge && combat.action === 'DODGE') combat.elapsed = combat.duration;
+      const stats = fighterStats({ c }, eid);
+      const weapon = weapons.forItem(Equipment.state[eid]?.MAIN_HAND?.itemId);
+      const yaw = Transform.yaw[eid] as number;
+      const { started } = stepCombat(
+        combat,
+        { buttons, moveX: 0, moveY: 0, yaw, grounded: CharacterBody.grounded[eid] ?? true },
+        {
+          current: Stamina.current[eid] as number,
+          exhausted: Stamina.exhausted[eid] as boolean,
+          sinceDrain: Stamina.sinceDrain[eid] as number,
+        },
+        (kind, step) => resolveAttack(kind, weapon, stats, step),
+        config.combat,
+      );
+      return started === null ? null : combat.attack;
+    },
+
     setPlayerMotion(playerId, m) {
       const eid = players.get(playerId);
       if (eid === undefined) return;
@@ -1439,6 +1496,7 @@ export function createSim(options: SimOptions): Sim {
       PlayerInput.current[eid] = m.current;
       Combat.state[eid] = copyCombat(m.combat);
       Combat.struck[eid] = [];
+      Combat.push[eid] = null;
       inputQueues.delete(eid);
       physics.setCharacterPosition(eid, { x: m.x, y: m.y, z: m.z });
     },
@@ -1541,6 +1599,8 @@ export function createSim(options: SimOptions): Sim {
       CombatProfile.stats[eid] = stats;
       CombatProfile.moveset[eid] = o.moveset ?? config.combat.unarmedMoveset;
       CombatProfile.attackSpeed[eid] = stats.ATTACK_SPEED;
+      CombatProfile.weight[eid] = o.weight ?? 1;
+      CombatProfile.passable[eid] = o.passable ?? false;
       CombatProfile.xpTier[eid] = o.xpTier;
       CombatProfile.lootTable[eid] = o.lootTable;
       CombatControl.buttons[eid] = 0;
@@ -1754,6 +1814,8 @@ export function createSim(options: SimOptions): Sim {
       resist: def.resist,
       areaWeakness: def.areaWeakness,
       hitbox: { radius, height },
+      weight: def.body.weight,
+      passable: def.flight !== undefined,
       xpTier: def.xpTier,
     });
     // A body the character controller moves: every static collider stops it. A flier (#47) has
@@ -1761,12 +1823,10 @@ export function createSim(options: SimOptions): Sim {
     if (!def.flight) {
       addComponent(world, eid, CharacterBody);
       CharacterBody.grounded[eid] = false;
-      physics.addCharacter(
-        eid,
-        feet,
-        { radius, halfHeight: Math.max(0.05, height / 2 - radius) },
-        { enemy: true },
-      );
+      physics.addCharacter(eid, feet, {
+        radius,
+        halfHeight: Math.max(0.05, height / 2 - radius),
+      });
     }
     ai.adopt(eid, def, { x: at.x, z: at.z });
     events.emit({

@@ -7,7 +7,9 @@ import {
   isInvulnerable,
   isParrying,
   moveModifiers,
+  dodgeTravelled,
   msToTicks,
+  defeat,
   stagger,
   stepCombat,
   type CombatInput,
@@ -171,6 +173,69 @@ describe('attack timings', () => {
   });
 });
 
+describe('an attack asked for during a dodge (#310)', () => {
+  const { DODGE, ATTACK_LIGHT, ATTACK_HEAVY, BLOCK } = INPUT_BUTTON;
+  const TICKS = msToTicks(config.dodgeMs);
+  /** A dodge with these buttons pressed so many ticks into it; stops as it ends. */
+  function dodge(
+    presses: Record<number, number>,
+    before?: (f: ReturnType<typeof fighter>) => void,
+  ) {
+    const f = fighter();
+    f.step(DODGE);
+    for (let t = 1; t <= TICKS; t++) {
+      expect(f.combat.action).toBe('DODGE');
+      if (t === TICKS) before?.(f);
+      f.step(presses[t] ?? 0);
+    }
+    return f;
+  }
+
+  it('comes out as the dodge ends, however early the tap was', () => {
+    for (let t = 1; t < TICKS; t++) {
+      expect(dodge({ [t]: ATTACK_LIGHT }).combat.action, `tick ${t}`).toBe('LIGHT_ATTACK');
+      expect(dodge({ [t]: ATTACK_HEAVY }).combat.action, `tick ${t}`).toBe('HEAVY_ATTACK');
+    }
+  });
+
+  it('is one press, and the last one wins', () => {
+    expect(dodge({ 1: ATTACK_LIGHT, 3: ATTACK_HEAVY }).combat.action).toBe('HEAVY_ATTACK');
+    expect(dodge({ 1: ATTACK_LIGHT, 6: DODGE }).combat.elapsed).toBe(0);
+    expect(dodge({ 1: ATTACK_LIGHT, 6: DODGE }).combat.action).toBe('DODGE');
+    expect(dodge({ 1: ATTACK_LIGHT, 3: BLOCK }).combat.action).toBe('NONE');
+    expect(dodge({ 1: BLOCK, 3: ATTACK_LIGHT }).combat.action).toBe('LIGHT_ATTACK');
+    const once = dodge({ 1: ATTACK_LIGHT });
+    for (let t = 0; t < 20; t++) once.step();
+    expect(once.combat.action).toBe('NONE');
+  });
+
+  it('is lost to a blow that staggers or downs them', () => {
+    for (const struck of [(c: CombatMotion) => stagger(c, 4), defeat]) {
+      const f = fighter();
+      f.step(DODGE);
+      f.step(ATTACK_LIGHT);
+      struck(f.combat);
+      for (let t = 0; t < 12; t++) {
+        f.step();
+        expect(f.combat.action).not.toBe('LIGHT_ATTACK');
+      }
+    }
+  });
+
+  it('needs its stamina when it comes out, not when it was pressed', () => {
+    const poor = (f: ReturnType<typeof fighter>) => void (f.stamina.current = 0);
+    expect(dodge({ 1: ATTACK_LIGHT }, poor).combat.action).toBe('NONE');
+    const f = fighter();
+    f.stamina.current = config.dodgeStaminaCost;
+    f.step(DODGE);
+    f.step(ATTACK_LIGHT);
+    f.stamina.current = 100;
+    f.stamina.exhausted = false;
+    for (let t = 2; t <= TICKS; t++) f.step();
+    expect(f.combat.action).toBe('LIGHT_ATTACK');
+  });
+});
+
 describe('stamina gating', () => {
   it('spends stamina to attack, and refuses an attack it cannot afford', () => {
     const { combat, stamina, step } = fighter();
@@ -307,16 +372,24 @@ describe('block, parry and dodge windows', () => {
     const { combat, step } = fighter();
     step(INPUT_BUTTON.DODGE, { moveX: 1, yaw: 0 });
     const frames: boolean[] = [];
+    const pace: number[] = [];
     for (let t = 0; t < msToTicks(config.dodgeMs); t++) {
       frames.push(isInvulnerable(combat, config));
-      if (t === 0) {
-        const mods = moveModifiers(combat, config, 100, 1);
-        // Strafing right at yaw 0 is +X.
-        expect(mods.overrideVx).toBeCloseTo(config.dodgeSpeed);
-        expect(mods.overrideVz).toBeCloseTo(0);
-      }
+      const mods = moveModifiers(combat, config, 100, 1);
+      // Strafing right at yaw 0 is +X.
+      pace.push(mods.overrideVx!);
+      expect(mods.overrideVz).toBeCloseTo(0);
       step();
     }
+    // Fastest at once, slowing all the way (#310), at `dodgeSpeed` on average.
+    expect(pace[0]).toBeGreaterThan(config.dodgeSpeed * 1.3);
+    for (let i = 1; i < pace.length; i++) expect(pace[i]).toBeLessThan(pace[i - 1]!);
+    expect(pace.reduce((a, b) => a + b, 0) / pace.length).toBeCloseTo(config.dodgeSpeed);
+    // What is drawn from it agrees, between ticks too.
+    expect(dodgeTravelled(0)).toBe(0);
+    expect(dodgeTravelled(0.05)).toBeCloseTo(pace[0]! / config.dodgeSpeed / pace.length);
+    expect(dodgeTravelled(config.dodgeMs / 1000)).toBeCloseTo(1);
+    expect(dodgeTravelled(9)).toBeCloseTo(1);
     const start = msToTicks(config.dodgeIframeStartMs);
     const end = msToTicks(config.dodgeIframeEndMs);
     expect(frames).toEqual(frames.map((_, i) => i >= start && i < end));
@@ -343,11 +416,28 @@ describe('block, parry and dodge windows', () => {
   it('slows attackers and blockers, and a stagger stops the fighter and drops its plans', () => {
     const { combat, step } = fighter();
     step(INPUT_BUTTON.ATTACK_LIGHT);
-    expect(moveModifiers(combat, config, 100, 1)).toMatchObject({
-      speedFactor: config.attackMoveFactor,
-      canSprint: false,
-      canJump: false,
-    });
+    // Slower and slower over the wind-up, at its slowest as the blow goes out (#310).
+    let last = 1;
+    while (combat.elapsed < combat.attack!.windup) {
+      const mods = moveModifiers(combat, config, 100, 1);
+      expect(mods).toMatchObject({ canSprint: false, canJump: false });
+      expect(mods.speedFactor).toBeLessThan(last);
+      last = mods.speedFactor;
+      step();
+    }
+    expect(last).toBeGreaterThan(config.attackMoveFactor);
+    expect(moveModifiers(combat, config, 100, 1).speedFactor).toBe(config.attackMoveFactor);
+    // And picks its pace up again over the recovery, never in one jump (#310).
+    const { windup, active, recovery } = combat.attack!;
+    while (combat.elapsed < windup + active) step();
+    last = config.attackMoveFactor;
+    for (let i = 0; i < recovery; i++) {
+      const { speedFactor } = moveModifiers(combat, config, 100, 1);
+      expect(speedFactor).toBeGreaterThan(last);
+      expect(speedFactor - last).toBeLessThan(0.2);
+      last = speedFactor;
+      step();
+    }
     step(INPUT_BUTTON.ATTACK_HEAVY);
     stagger(combat, 3);
     expect(combat).toMatchObject({ action: 'STAGGER', buffered: null, attack: null });

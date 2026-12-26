@@ -17,6 +17,7 @@ export default EnemyType.define({
   model: 'models/enemies/rattler',
   healthMax: 18,
   stats: { DAMAGE: 4, REACH: 0.6 },
+  moveset: 'moveset.small-claws',
   // Knee-high: a jointed doll on all fours.
   body: { radius: 0.25, height: 0.7 },
   xpTier: 1,
@@ -31,7 +32,7 @@ export default EnemyType.define({
     patrolRadius: 8,
     leashRadius: 50,
     heavyAttackShare: 0.1,
-    attackCooldownMs: 700,
+    attackCooldownMs: 450,
     alertRadius: 10,
     swarm: { spread: 1.4 },
     shriek: { radius: 25, noiseRadius: 20, cooldownSeconds: 12, dread: 0.15 },

@@ -1,0 +1,146 @@
+/**
+ * The feet under a blow that steps in from a stand (#310). The sim carries the body to its target;
+ * a walk cycle for that short way swaps the feet, which no one striking does. Here the foot that
+ * stands stays where it is in the world, the heel coming up as the body leaves it behind, and the
+ * one that steps lands where the body will need it: the stance opens into a lunge by as much as the
+ * body travels.
+ *
+ * Works over the swing's own pose, on the skeleton alone, and allocates nothing.
+ */
+import { type Object3D, Quaternion, Vector3 } from 'three';
+import type { LegRig } from './leg-rig';
+import { setWorldRotation } from './ik';
+import type { SwingLayer } from './swing-layer';
+
+/** The body got somewhere else than by stepping: nothing to hold on to (m in a frame). */
+const JUMP = 0.5;
+/** How fast the feet come back under a body that has stopped swinging (1/s). */
+const LET_GO = 12;
+/** The hips sink no further than this for the feet to reach (m). */
+const DEEPEST = 0.14;
+/** A foot this far behind the hips (m) starts to lift its heel: by this much per metre, at most. */
+const HEEL_FROM = 0.3;
+const HEEL_PER_METRE = 1;
+const HEEL_MOST = 0.35;
+/** From the ankle to the ball of the foot: ahead and down (m). */
+const BALL = 0.15;
+const ANKLE = 0.08;
+
+const here = new Vector3();
+const ahead = new Vector3();
+const side = new Vector3();
+const by = new Vector3();
+const hips = new Vector3();
+const ball = new Vector3();
+const turn = new Quaternion();
+const sole = new Quaternion();
+
+const ease = (u: number): number => {
+  const v = Math.min(1, Math.max(0, (u - 0.12) / 0.76));
+  return v * v * (3 - 2 * v);
+};
+
+export class LungeFeet {
+  private readonly was = new Vector3();
+  private seen = false;
+  /** Each foot's place in the world from where the swing has it, and that as its step began. */
+  private readonly off = [new Vector3(), new Vector3()] as const;
+  private readonly from = [new Vector3(), new Vector3()] as const;
+  private readonly stepping = [false, false];
+
+  private readonly root: Object3D;
+  private readonly rig: LegRig;
+
+  constructor(root: Object3D, rig: LegRig) {
+    this.root = root;
+    this.rig = rig;
+  }
+
+  /** Once a frame, over the swing's pose. `dt`: the world's time, the body moves through a pause. */
+  update(swings: SwingLayer, dt: number): void {
+    const { rig, off } = this;
+    this.root.getWorldPosition(here);
+    by.copy(here).sub(this.was).setY(0);
+    this.was.copy(here);
+    if (!this.seen || by.lengthSq() > JUMP * JUMP) by.set(0, 0, 0);
+    this.seen = true;
+    const steps = swings.lunge;
+    let most = 0;
+    for (let i = 0; i < 2; i++) {
+      const o = off[i]!;
+      if (!steps) {
+        this.stepping[i] = false;
+        if (o.lengthSq() > 0) o.multiplyScalar(Math.exp(-LET_GO * dt));
+        if (o.lengthSq() < 1e-6) o.set(0, 0, 0);
+      } else {
+        const list = i === 0 ? steps.l : steps.r;
+        const phase = swings.drawnPhase;
+        let n = 0;
+        while (n < list.length && phase >= list[n]![1]) n++;
+        const step = list[n];
+        const up = step !== undefined && phase > step[0];
+        if (up) {
+          if (!this.stepping[i]) this.from[i]!.copy(o);
+          const u = ease((phase - step[0]) / (step[1] - step[0]));
+          // The body still travels after the foot is down: it lands that much ahead.
+          const left = dt > 0 && step[1] < 1 ? (swings.untilContact * (1 - step[1])) / dt : 0;
+          o.copy(this.from[i]!)
+            .multiplyScalar(1 - u)
+            .addScaledVector(by, left * u);
+        } else o.sub(by);
+        this.stepping[i] = up;
+      }
+      most = Math.max(most, o.lengthSq());
+    }
+    const share = swings.legWeight || (steps ? 0 : 1);
+    if (most < 1e-6 || share < 1e-3) return;
+
+    ahead.set(0, 0, -1).applyQuaternion(this.root.getWorldQuaternion(turn));
+    side.set(-ahead.z, 0, ahead.x);
+    rig.hips.updateWorldMatrix(true, true);
+    rig.hips.getWorldPosition(hips);
+    let sink = 0;
+    for (let i = 0; i < 2; i++) {
+      const foot = rig.legs[i]![2];
+      const to = foot.getWorldPosition(rig.goal(i)).addScaledVector(off[i]!, share);
+      const behind = by.copy(hips).sub(to).dot(ahead);
+      const held = Math.min(1, off[i]!.length() / 0.15) * share;
+      const heel = Math.min(HEEL_MOST, Math.max(0, behind - HEEL_FROM) * HEEL_PER_METRE) * held;
+      if (heel > 0) {
+        // Up on the ball of the foot, which stays where it is.
+        ball.copy(ahead).multiplyScalar(BALL);
+        ball.y = -ANKLE;
+        turn.setFromAxisAngle(side, -heel);
+        to.add(ball).sub(ball.applyQuaternion(turn));
+        setWorldRotation(foot, foot.getWorldQuaternion(sole).premultiply(turn));
+        foot.updateMatrixWorld(true);
+      }
+      sink = Math.max(sink, rig.beyond(rig.legs[i]!, to));
+    }
+    if (sink > 0) rig.moveHips(by.set(0, -Math.min(DEEPEST, sink), 0), 0);
+    for (let i = 0; i < 2; i++) {
+      const to = rig.goal(i);
+      if (sink > DEEPEST) this.drag(i, to, share);
+      rig.reach(rig.legs[i]!, to);
+    }
+  }
+
+  /** A foot the body has gone too far from follows along the ground, as far as it must. */
+  private drag(i: number, to: Vector3, share: number): void {
+    const leg = this.rig.legs[i]!;
+    const over = this.rig.beyond(leg, to);
+    if (over <= 0) return;
+    leg[0].getWorldPosition(hips);
+    const flat = Math.hypot(hips.x - to.x, hips.z - to.z);
+    const down = hips.y - to.y;
+    // `beyond` is how much the hips are too high: the leg reaches this far across from here.
+    const length = Math.hypot(flat, down - over);
+    const reach = Math.sqrt(Math.max(0, length * length - down * down));
+    by.copy(hips)
+      .sub(to)
+      .setY(0)
+      .multiplyScalar(1 - reach / Math.max(1e-6, flat));
+    to.add(by);
+    this.off[i]!.addScaledVector(by, 1 / share);
+  }
+}

@@ -44,4 +44,6 @@ export interface CombatState {
   healthMax: number;
   action: CombatAction;
   phase: CombatPhase;
+  /** Its hit capsule (m), when it is not a player's size (#310): what a swing is drawn at. */
+  body?: { radius: number; height: number };
 }

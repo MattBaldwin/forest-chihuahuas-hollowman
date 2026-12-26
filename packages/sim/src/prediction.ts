@@ -1,4 +1,5 @@
 import {
+  TICK_MS,
   WIRE_ROUNDING,
   type CharacterStatsState,
   type CombatAction,
@@ -7,7 +8,14 @@ import {
   type MotionCombat,
   type PlayerMotion,
 } from '@fch/protocol';
-import { defeat, idleCombat, type CombatMotion } from './combat/combat';
+import {
+  awaitsStamina,
+  defeat,
+  idleCombat,
+  type CombatMotion,
+  type ResolvedAttack,
+} from './combat/combat';
+import type { Body } from './combat/bodies';
 import type { MovementConfig } from './movement';
 import type { PhysicsWorld } from './physics/physics-world';
 import type { StaticWorldData } from './physics/static-world';
@@ -101,9 +109,14 @@ function adoptCombat(known: CombatMotion | undefined, server: AuthoritativeMotio
 /** A stagger seen only in a snapshot lasts until the authority's state ends it. */
 const UNTIL_TOLD = 1 << 16;
 
+/** How long an unheard-of body is taken to carry on the way it was going (ticks). */
+const CARRIES_ON = 6;
+
 export interface PredictorOptions {
   /** Must match the authority's collision world. */
   staticWorld: StaticWorldData;
+  /** Where water is too deep to wade: must match the authority's world (absent: nowhere). */
+  deepWaterAt?: (x: number, z: number) => boolean;
   movement?: Partial<MovementConfig>;
   /**
    * Whether the authority has the downed rules (`WELCOME.downedRules`, #42): with them a downed
@@ -144,13 +157,19 @@ export class Predictor {
   private readonly historySize: number;
   private static readonly ID = 'predicted';
   private inSync = false;
+  private others: readonly Body[] = [];
+  private othersAck = 0;
+  /** The input being predicted. */
+  private seq = 0;
 
   constructor(options: PredictorOptions, spawn: AuthoritativeMotion) {
     this.sim = createSim({
       seed: 'prediction',
       mode: 'SINGLE_PLAYER',
       systems: MOVEMENT_SYSTEMS,
+      othersAround: () => this.othersNow(),
       staticWorld: options.staticWorld,
+      ...(options.deepWaterAt ? { deepWaterAt: options.deepWaterAt } : {}),
       downedRulesOn: options.downedRules ?? false,
       ...(options.movement ? { config: { movement: options.movement } } : {}),
     });
@@ -169,6 +188,24 @@ export class Predictor {
     return this.inSync;
   }
 
+  /**
+   * The living bodies near the player as the newest snapshot has them (#331): what it bumps into
+   * from the next predicted or replayed tick on. Exact for one that stands still; one on the move
+   * is taken to have carried on since (`ack`: the snapshot's last input).
+   */
+  setOthers(bodies: readonly Body[], ack: number): void {
+    this.others = bodies;
+    this.othersAck = ack;
+  }
+
+  private othersNow(): readonly Body[] {
+    const since = Math.min(CARRIES_ON, this.seq - 1 - this.othersAck) * (TICK_MS / 1000);
+    if (since <= 0) return this.others;
+    return this.others.map((b) =>
+      b.vx || b.vz ? { ...b, x: b.x + b.vx * since, z: b.z + b.vz * since } : b,
+    );
+  }
+
   /** The current predicted state. */
   get state(): PlayerMotionState {
     return this.sim.getPlayerMotion(Predictor.ID) as PlayerMotionState;
@@ -184,6 +221,7 @@ export class Predictor {
 
   /** Apply a new input now and return the predicted state after it. */
   predict(cmd: InputCommand): PlayerMotionState {
+    this.seq = cmd.seq;
     this.sim.applyInput(Predictor.ID, cmd);
     this.sim.tickOnce();
     const state = this.state;
@@ -193,6 +231,17 @@ export class Predictor {
       this.history.delete(oldest);
     }
     return state;
+  }
+
+  /** Whether an attack the player asked for is waiting only for stamina (#310). */
+  get awaitsStamina(): boolean {
+    const { combat } = this.state;
+    return combat ? awaitsStamina(combat) : false;
+  }
+
+  /** The attack `buttons` would start on the next tick, or null (see `Sim.previewAttack`). */
+  previewAttack(buttons: number, afterDodge = false): ResolvedAttack | null {
+    return this.sim.previewAttack(Predictor.ID, buttons, afterDodge);
   }
 
   /**
