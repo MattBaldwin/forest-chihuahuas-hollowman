@@ -105,4 +105,20 @@ describe('a ready button is at full strength (#296 round 6)', () => {
     expect(ready).toBeGreaterThan(secondary); // later, same specificity: it wins
     expect(css.slice(ready, css.indexOf('}', ready))).toMatch(/opacity:\s*1;/);
   });
+
+  it('a refused press (too tired) shakes dully, with no bright press ring', () => {
+    // #296 round 12 review: the bright ring on a greyed Block read as "it worked".
+    const ring = css.indexOf(".button[data-pressed='true']::after {");
+    const refused = css.indexOf(".button[data-afford='false'][data-pressed='true']::after {");
+    expect(ring).toBeGreaterThan(0);
+    // After the press ring, so it wins.
+    expect(refused).toBeGreaterThan(ring);
+    expect(css.slice(refused).split('}')[0]).toMatch(/opacity:\s*0;/);
+    expect(css).toMatch(
+      /\.button\[data-afford='false'\]\[data-pressed='true'\] \{[^}]*animation: refused /,
+    );
+    expect(css).toMatch(/@keyframes refused \{/);
+    // Reduced motion: no shake, a brief dim.
+    expect(css).toMatch(/prefers-reduced-motion[^@]*\{[^@]*animation: refused-still/);
+  });
 });

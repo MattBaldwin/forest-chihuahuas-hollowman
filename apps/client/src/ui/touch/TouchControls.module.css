@@ -440,3 +440,50 @@
     transition: none;
   }
 }
+
+/*
+ * #296 round 12 review: a press the player can't afford (Block, Attack or Dodge while too tired)
+ * gets no bright press ring on the greyed disc. It gives a short, dull shake instead: the press
+ * landed, and was refused. After the press ring, so it wins.
+ */
+.button[data-afford='false'][data-pressed='true'] {
+  scale: 1;
+  animation: refused 260ms ease-out;
+}
+
+.button[data-afford='false'][data-pressed='true']::after {
+  opacity: 0;
+  scale: 0.9;
+}
+
+@keyframes refused {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+
+  20% {
+    translate: -4px 0;
+  }
+
+  45% {
+    translate: 3px 0;
+  }
+
+  70% {
+    translate: -2px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* No shake: the disc dims for a moment instead. */
+  .button[data-afford='false'][data-pressed='true'] {
+    animation: refused-still 260ms ease-out;
+  }
+
+  @keyframes refused-still {
+    40% {
+      opacity: 0.55;
+    }
+  }
+}
