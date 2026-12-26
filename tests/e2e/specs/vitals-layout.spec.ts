@@ -161,7 +161,16 @@ for (const [orientation, width, height, insets] of [
         const stamina = document.querySelector('[data-testid="stamina"] [role="meter"]');
         const staminaBar = stamina ? box(stamina) : null;
         const staminaMark = document.querySelector('[data-testid="stamina-mark"]');
+        const value = box(document.querySelector('[data-testid="health-value"]')!);
+        const healthRow = box(
+          document.querySelector('[data-testid="health-value"]')!.closest('[class*="healthRow"]')!,
+        );
+        const staminaRow = document.querySelector('[data-testid="stamina"]');
+        const lastRow = staminaRow ? box(staminaRow) : healthRow;
         return {
+          value,
+          healthRow,
+          lastRow,
           mine,
           others: [...others, ...buttons],
           bar,
@@ -188,26 +197,35 @@ for (const [orientation, width, height, insets] of [
       for (const o of found.others) if (hit(m, o)) clashes.push(`${m.id} × ${o.id}`);
     }
     expect(clashes).toEqual([]);
-    // #337 review: "−N" comes out of the bar's end and rests just above it, never over the red.
+    // #296 round 8 review: "−N" in line, on the health row between the bar and the number: never
+    // over the bar (first frame or resting), inside the card.
     const lost = found.mine.find((m) => m.id === 'health-lost')!;
-    const mid = lost.x + lost.w / 2;
-    expect(mid, '"−N" over the bar').toBeGreaterThanOrEqual(found.bar.x);
-    expect(mid, '"−N" over the bar').toBeLessThanOrEqual(found.bar.x + found.bar.w);
-    expect(lost.y + lost.h, '"−N" rests above the bar').toBeLessThanOrEqual(found.bar.y);
-    expect(found.bar.y - (lost.y + lost.h), '"−N" close to the bar').toBeLessThanOrEqual(6);
-    expect(hit(lost, found.red), '"−N" never over the red left').toBe(false);
-    expect(hit(found.first, found.red), '"−N" not over the red at its first frame').toBe(false);
-    // #296 round 5 review: "−N" stays inside the card, first frame and resting.
     for (const [what, r] of [
       ['first frame', found.first],
       ['resting', lost],
     ] as const) {
-      // #296 round 7: and 4 pt or more clear of its top edge.
-      expect(r.y - found.card.y, `"−N" 4 pt inside the card (${what})`).toBeGreaterThanOrEqual(4);
+      expect(
+        Math.abs(r.y + r.h / 2 - (found.bar.y + found.bar.h / 2)),
+        `"−N" on the health row (${what})`,
+      ).toBeLessThanOrEqual(2);
+      expect(
+        r.x - (found.bar.x + found.bar.w),
+        `"−N" after the bar (${what})`,
+      ).toBeGreaterThanOrEqual(2);
+      expect(
+        found.value.x - (r.x + r.w),
+        `"−N" before the number (${what})`,
+      ).toBeGreaterThanOrEqual(1);
+      expect(hit(r, found.bar), `"−N" never over the bar (${what})`).toBe(false);
       expect(r.x + r.w, `"−N" inside the card (${what})`).toBeLessThanOrEqual(
         found.card.x + found.card.w,
       );
     }
+    // The rows centred in the card: as much room above the first as below the last.
+    const above = found.healthRow.y - found.card.y;
+    const below = found.card.y + found.card.h - (found.lastRow.y + found.lastRow.h);
+    note(`room above the rows ${above.toFixed(1)}, below ${below.toFixed(1)}`);
+    expect(Math.abs(above - below), 'rows centred in the card').toBeLessThanOrEqual(2);
     // Stamina: its own mark, and a bar that starts where health's does.
     expect(found.staminaMark, 'stamina has a mark').not.toBeNull();
     expect(found.staminaBar!.x).toBeCloseTo(found.bar.x, 0);

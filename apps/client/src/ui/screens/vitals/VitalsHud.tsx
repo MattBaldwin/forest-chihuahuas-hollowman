@@ -156,23 +156,23 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
               />
             )}
           </div>
-          {/* What the hit took: out of the bar's new end, to rest just above it, never over the red. */}
+        </div>
+        {/* #296 round 8 review: what the hit took sits in line, between the bar and the number,
+            so the card needs no room above the bar and its rows stay centred. */}
+        <span className={styles.healthEnd}>
           {view.lost && (
             <span
               key={lastHit?.seq}
               className={styles.lostValue}
               data-testid="health-lost"
-              style={{
-                left: `min(${pct(view.lost.to)}, calc(100% - 30px))`,
-                animationDuration: `${LOST_MS}ms`,
-              }}
+              style={{ animationDuration: `${LOST_MS}ms` }}
             >
               −{view.lost.amount}
             </span>
           )}
-        </div>
-        <span className={styles.healthValue} data-testid="health-value">
-          {view.health}
+          <span className={styles.healthValue} data-testid="health-value">
+            {view.health}
+          </span>
         </span>
       </div>
       {view.stamina && (
