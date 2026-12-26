@@ -43,6 +43,7 @@ import { changedSince, onRedrawRequest, StillFrame } from '../engine/still-frame
 import { ContactShadows, type Footprint } from '../engine/contact-shadows';
 import { DynamicResolution } from '../engine/dynamic-resolution';
 import { CampfireView } from '../engine/lighting/campfire-view';
+import { SimFireFollower } from '../engine/lighting/sim-fire';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
 import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
@@ -227,6 +228,10 @@ export function createGameScene({
   // Combat presentation (#40): sparks, blood, gore and impact feel from the authority's events.
   let combat: CombatPresenter | null = null;
   let stopCombatEvents = () => {};
+  // The sim's camp fire (#52), when the game simulates one (`?campfire=on`): the drawn fire
+  // follows it. Otherwise it never hears of one and the look's fire burns as before.
+  const simFire = new SimFireFollower();
+  let stopFireEvents = () => {};
   const fighters = new Map<EntityId, DrawnFighter>();
   let gores: GoreLookup | null = null;
   const reducedMotion =
@@ -612,6 +617,7 @@ export function createGameScene({
         // Checked as the events land: a frame on a software rasterizer outlasts a droplet.
         if (DEBUG_HANDLES) checkHoldCue();
       });
+      stopFireEvents = session.onEvents((events) => simFire.handle(events, time));
       atmosphere.applyTo(scene);
       syncViews({ added: [...session.mirror.ids()], removed: [] });
 
@@ -988,7 +994,9 @@ export function createGameScene({
       gathering?.update(eye, local, input.state.look.yaw);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
-        fire.radius = atmosphere.look.fire.radius;
+        const sim = simFire.look(time, atmosphere.look.fire.radius);
+        fire.radius = sim ? sim.radius : atmosphere.look.fire.radius;
+        if (sim) fire.strength = sim.strength;
         const lightTime = steady ? 0 : time;
         lighting.upright = camera.portraitAmount;
         lighting.update(atmosphere.look, lightTime, camera.camera.position);
@@ -1045,6 +1053,8 @@ export function createGameScene({
       pings = null;
       stopCombatEvents();
       stopCombatEvents = () => {};
+      stopFireEvents();
+      stopFireEvents = () => {};
       combat?.dispose();
       combat = null;
       fighters.clear();

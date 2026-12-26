@@ -28,7 +28,8 @@ import {
 import type { AiConfig } from './config';
 import { NavGrid, type GroundQueries } from './nav/grid';
 import { FootprintIndex } from './nav/obstacles';
-import { findPath, type PathPoint } from './nav/path';
+import { crossesKeepOut, findPath, insideKeepOut, type KeepOut, type PathPoint } from './nav/path';
+import type { FireZone } from '../camp/campfire';
 import { NoiseField } from './noise';
 import type { Observation } from '../observation/observation';
 import type { MoveModifiers } from '../combat/combat';
@@ -76,6 +77,11 @@ export interface AiDeps {
    * fliers sit; the generated world's tree-species perches). Absent: none anywhere.
    */
   readonly perches?: (x: number, z: number, radius: number, tag: string) => readonly FlyPoint[];
+  /**
+   * The camp fire's safe zone now (#52), or null while it is out or the game has no fire. A
+   * creature that `fearsFire` never paths into it, and leaves it by the shortest way out.
+   */
+  readonly fireZone?: () => FireZone | null;
   /** The static colliders' primitives: trunks, logs, blockers, camp props (#280). */
   readonly primitives: readonly StaticPrimitive[];
   readonly rng: Rng;
@@ -175,6 +181,8 @@ const ATTACKS = new Set(['LIGHT_ATTACK', 'HEAVY_ATTACK']);
 const DEG = Math.PI / 180;
 /** How fast a flier struck down drops to the ground, m/s (#47). */
 const FALL_SPEED = 9;
+/** A goal the fire keeps it from is moved this far outside the fire's keep-out, metres (#52). */
+const FIRE_EDGE = 0.25;
 /** A goal that moved this far since a failed search is a new goal: no backoff, metres. */
 const RETRY_MOVED = 2;
 
@@ -303,6 +311,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     walkable(b, p) {
       if (!grid.walkableAt(p.x, p.z, b.def.ai.maxWadeDepth)) return false;
+      if (insideKeepOut(keepOut(b), p.x, p.z)) return false;
       if (b.def.light.kind !== 'AVOID') return true;
       return (
         light.sourceLevelAt({ x: p.x, y: groundY(p.x, p.z) + 1, z: p.z }) < b.def.light.threshold
@@ -319,7 +328,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (!flight) return hover;
       const me = at(b.eid) ?? hover;
       const same = (a: FlyPoint, o: FlyPoint) => Math.hypot(a.x - o.x, a.y - o.y, a.z - o.z) < 0.5;
-      const ok = (p: FlyPoint) => !(avoid && same(p, avoid)) && !view.shuns(b, p);
+      const fire = keepOut(b);
+      const ok = (p: FlyPoint) =>
+        !(avoid && same(p, avoid)) && !view.shuns(b, p) && !insideKeepOut(fire, p.x, p.z);
       let best: FlyPoint | null = null;
       let bestD = Number.POSITIVE_INFINITY;
       for (const p of deps.perches?.(home.x, home.z, flight.perchRadius, flight.perchTag) ?? []) {
@@ -354,6 +365,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (b.def.light.kind !== 'AVOID') return false;
       return light.sourceLevelAt(point, b.eid) >= b.def.light.threshold;
     },
+    keepOut: (b) => keepOut(b),
     announceDive(b, target) {
       const p = at(b.eid);
       if (!p) return;
@@ -823,7 +835,14 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       }
       b.pathQueued = false;
       counters.pathSearches++;
-      const found = findPath(grid, p, b.goal, b.def.ai.maxWadeDepth, config.maxPathNodes);
+      const found = findPath(
+        grid,
+        p,
+        b.goal,
+        b.def.ai.maxWadeDepth,
+        config.maxPathNodes,
+        keepOut(b),
+      );
       counters.pathNodes += found?.expanded ?? 0;
       b.pathGoal = { ...b.goal };
       b.pathAt = tick;
@@ -910,20 +929,83 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return { x: px * k, z: pz * k };
   }
 
+  /** The fire's keep-out for `b` (#52): its safe zone grown by `b`'s body, or null. */
+  function keepOut(b: Brain): KeepOut | null {
+    if (!b.def.fearsFire) return null;
+    const zone = deps.fireZone?.() ?? null;
+    if (!zone || zone.radius <= 0) return null;
+    return { x: zone.x, z: zone.z, r: zone.radius + b.def.body.radius };
+  }
+
+  /** The point just outside `out` nearest `p` (straight out from the centre; from `from` if `p`
+   * is the centre itself). */
+  function edgeOf(out: KeepOut, p: PathPoint, from: PathPoint): PathPoint {
+    let dx = p.x - out.x;
+    let dz = p.z - out.z;
+    let d = Math.hypot(dx, dz);
+    if (d < 1e-3) {
+      dx = from.x - out.x;
+      dz = from.z - out.z;
+      d = Math.hypot(dx, dz);
+      if (d < 1e-3) {
+        dx = 1;
+        dz = 0;
+        d = 1;
+      }
+    }
+    const r = out.r + FIRE_EDGE;
+    return { x: out.x + (dx / d) * r, z: out.z + (dz / d) * r };
+  }
+
+  /**
+   * Inside the fire's keep-out (it grew round it, or it was there when the fire was lit): it runs
+   * straight out, the shortest way, and nothing else (#52). Whatever it carries, it keeps.
+   */
+  function leaveFire(b: Brain, p: { x: number; z: number }, out: KeepOut, factor: number): void {
+    const eid = b.eid;
+    const exit = edgeOf(out, p, b.home);
+    const dx = exit.x - p.x;
+    const dz = exit.z - p.z;
+    const d = Math.hypot(dx, dz);
+    const speed = b.def.runSpeed * factor;
+    const vx = d > 1e-6 ? (dx / d) * speed : 0;
+    const vz = d > 1e-6 ? (dz / d) * speed : 0;
+    Velocity.x[eid] = vx;
+    Velocity.z[eid] = vz;
+    b.path = [];
+    b.pathGoal = null;
+    b.stuckAt = { x: p.x, z: p.z };
+    b.stuckSince = tickNow;
+    if (vx !== 0 || vz !== 0) Transform.yaw[eid] = Math.atan2(-vx, -vz);
+    CombatControl.moveX[eid] = 0;
+    CombatControl.moveY[eid] = vx !== 0 || vz !== 0 ? 1 : 0;
+  }
+
   /**
    * A flier (#47) has no feet and no path: it flies straight at `flyTo`, over everything, at
    * `flySpeed`, never below the ground. Held (a status, a blow's stagger) it hangs where it is;
    * struck down, it drops to the ground.
    */
-  function fly(b: Brain, p: { x: number; y: number; z: number }, down: boolean): void {
+  function fly(
+    b: Brain,
+    p: { x: number; y: number; z: number },
+    down: boolean,
+    out: KeepOut | null,
+  ): void {
     const eid = b.eid;
     const ground = physics.groundHeightAt(p.x, p.z) ?? 0;
     let vx = 0;
     let vy = 0;
     let vz = 0;
-    const to = down ? { x: p.x, y: ground, z: p.z } : b.flyTo;
-    const speed = down ? FALL_SPEED : b.flySpeed;
-    const held = !down && (b.watched || b.state === 'STUNNED' || b.attacking);
+    // Inside the fire's keep-out (#52): straight out, level, at its flying speed.
+    const exit = out ? edgeOf(out, p, b.home) : null;
+    const to = down
+      ? { x: p.x, y: ground, z: p.z }
+      : exit
+        ? { x: exit.x, y: p.y, z: exit.z }
+        : b.flyTo;
+    const speed = down ? FALL_SPEED : exit ? (b.def.flight?.flySpeed ?? b.flySpeed) : b.flySpeed;
+    const held = !down && !exit && (b.watched || b.state === 'STUNNED' || b.attacking);
     if (to && !held) {
       const dx = to.x - p.x;
       const dy = to.y - p.y;
@@ -974,8 +1056,23 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       }
       b.attacking = attacking;
 
+      // The campfire rule (#52): inside the fire's keep-out, the shortest way out, whatever it
+      // was doing; a goal inside is moved to the edge, and the state hears it was blocked.
+      const out = keepOut(b);
+      const inside = out !== null && insideKeepOut(out, p.x, p.z);
+      if (out && !inside && b.goal && insideKeepOut(out, b.goal.x, b.goal.z)) {
+        b.goal = edgeOf(out, b.goal, p);
+        b.blocked = true;
+        b.path = [];
+        b.pathGoal = null;
+      }
+
       if (b.def.flight) {
-        fly(b, p, combat?.action === 'DEFEATED');
+        fly(b, p, combat?.action === 'DEFEATED', inside ? out : null);
+        continue;
+      }
+      if (inside && out && combat?.action !== 'DEFEATED') {
+        leaveFire(b, p, out, mods?.speedFactor ?? 1);
         continue;
       }
       let vx = 0;
@@ -1006,7 +1103,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           b.path.shift();
         }
         const wp: PathPoint = b.path[0] ?? b.goal;
-        if (b.path.length === 0 && !b.pathGoal && !grid.lineClear(p.x, p.z, wp.x, wp.z, maxWade)) {
+        if (
+          b.path.length === 0 &&
+          !b.pathGoal &&
+          (!grid.lineClear(p.x, p.z, wp.x, wp.z, maxWade) ||
+            crossesKeepOut(out, p.x, p.z, wp.x, wp.z))
+        ) {
           requestPath(b);
         }
         const dx = wp.x - p.x;
@@ -1025,6 +1127,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
               uz = 0;
               b.blocked = true;
             }
+          }
+          // Nor a step into the fire's keep-out (#52).
+          const step = Math.max(0.3, speed * deps.dt);
+          if (out && insideKeepOut(out, p.x + ux * step, p.z + uz * step)) {
+            ux = 0;
+            uz = 0;
+            b.blocked = true;
           }
           vx = ux * speed;
           vz = uz * speed;
@@ -1068,7 +1177,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
               },
               eid,
             ) >= b.def.light.threshold;
-          if (!into) {
+          // Nor into the fire's keep-out (#52).
+          const intoFire =
+            out !== null && insideKeepOut(out, p.x + nx * deps.dt * 2, p.z + nz * deps.dt * 2);
+          if (!into && !intoFire) {
             vx = nx;
             vz = nz;
           }
@@ -1180,6 +1292,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         shriekReadyAt: tickNow,
         swarmSlot: null,
         swarmUntil: 0,
+        prowlDir: eid % 2 === 0 ? 1 : -1,
         perch: null,
         flyTo: null,
         flySpeed: 0,

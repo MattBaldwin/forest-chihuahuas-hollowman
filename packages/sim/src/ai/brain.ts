@@ -118,6 +118,8 @@ export interface Brain {
   swarmSlot: number | null;
   /** The tick a swarmer gives its place up and goes straight in, reached or not (#49). */
   swarmUntil: number;
+  /** Which way it prowls round the camp fire's edge when its target is inside (#52): 1 or −1. */
+  prowlDir: number;
   /** A flier (#47): the perch it sits on or makes for, or null. */
   perch: FlyPoint | null;
   /** A flier: where it flies straight to, and how fast (m/s); null: it holds still. */
@@ -182,6 +184,11 @@ export interface AiView {
   perchFor(b: Brain, avoid?: FlyPoint | null): FlyPoint;
   /** Whether `point` is in light it shuns (an `AVOID` creature, at or past its threshold). */
   shuns(b: Brain, point: FlyPoint): boolean;
+  /**
+   * The camp fire's keep-out for `b` (#52): its safe zone grown by `b`'s body, or null (the fire
+   * is out, there is none, or `b` does not fear fire). Nothing that fears fire stands inside it.
+   */
+  keepOut(b: Brain): { x: number; z: number; r: number } | null;
   /** A flier drops at `target` (#47): tells everyone (`ENEMY_DIVED`, scare-eligible). */
   announceDive(b: Brain, target: number): void;
   /** Caches a thief could take something from now (not empty), in id order (#50). */

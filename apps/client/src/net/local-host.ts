@@ -114,6 +114,11 @@ export interface LocalGameOptions {
    * `?chihuahuas=on`; test-kit builds only). Absent: the session preset decides (off in all).
    */
   chihuahuaEncounters?: boolean;
+  /**
+   * Simulate the camp fire for this game (#52: `?campfire=on`; test-kit builds only). Absent: the
+   * session preset decides (off in all).
+   */
+  campfireOn?: boolean;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -207,6 +212,7 @@ export class LocalGameHost {
       ...(start ? { start } : {}),
       ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
+      ...(this.options.campfireOn ? { campfireOn: true } : {}),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),
@@ -263,6 +269,7 @@ export class LocalGameHost {
       sim.partySync(LOCAL_PLAYER_ID),
       sim.wildChihuahuaSync(),
       sim.enemySync(), // which enemy each is, for its sounds (#49)
+      sim.campfireSync(), // the camp fire, when this game simulates it (#52)
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
