@@ -131,6 +131,15 @@ export function wantsCampfire(search: string, allowed = TEST_KIT): boolean {
 }
 
 /**
+ * Whether a launch keeps Mark and brings it to camp at night (#51). `?nightwaves=on`, test-kit
+ * builds only: every shipped preset keeps it off until the HUD shows Mark. The wave also needs
+ * creatures on (`?creatures=on`); without them the dusk summary says no wave can come.
+ */
+export function wantsNightWaves(search: string, allowed = TEST_KIT): boolean {
+  return allowed && new URLSearchParams(search).get('nightwaves') === 'on';
+}
+
+/**
  * Whether a launch turns wild chihuahua encounters on (#64): the `chihuahuas` scene param, set by
  * Test starts → Chihuahuas, else `?chihuahuas=on`. Test-kit builds only, like creatures:
  * the shipped presets keep encounters off until chihuahuas have their models and screens.

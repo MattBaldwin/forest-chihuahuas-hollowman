@@ -31,6 +31,8 @@ function field(player: { x: number; z: number } | null) {
   let yaw = 0;
   if (player) {
     sim.addPlayer('a', { displayName: 'a' });
+    // These scenes are written for players in the dark: switch the flashlight (on from the start, #375) off.
+    sim.handleIntent('a', { type: 'TOGGLE_FLASHLIGHT', on: false });
     const m = sim.getPlayerMotion('a')!;
     sim.setPlayerMotion('a', { ...m, x: player.x, z: player.z, vx: 0, vy: 0, vz: 0 });
   }
