@@ -272,6 +272,8 @@ export interface SimEventPayloads {
     turnRate?: number;
     /** Which swing of the light chain `move` is, from 0 (#310); absent for 0. */
     step?: number;
+    /** How far the strike reaches past the attacker, metres (#310), so it is drawn to touch what it hits. */
+    reach?: number;
   };
   /**
    * `entityId`, a creature that just noticed `targetId`, called the others of its kind around it

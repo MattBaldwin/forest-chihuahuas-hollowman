@@ -48,8 +48,15 @@ const FIRST = 0.02;
 const FARTHEST = [1.1, 1.5] as const;
 /** Going faster than this of itself (m/s), it is walking. */
 const WALKS = 1.2;
+/** A heavy one has carried it as far as it will by now (s). */
+const PUSHED_OFF = 0.35;
 /** A light blow pushes it no further than this (m): from there on, going that fast is its own doing. */
 const PUSHED = 0.4;
+/**
+ * The hips sink no further than this for feet left behind (m): from there the foot comes along. (A
+ * Hollowed that ran on with its feet still held went down to the ground and up again in a frame.)
+ */
+const SINK_MOST = 0.24;
 /** How fast it lets go when the body has something else to do (1/s). */
 const LET_GO = 14;
 
@@ -129,8 +136,11 @@ export class HitStep {
     this.own[0] = speed;
   }
 
-  /** `free`: it stands, with nothing else for its legs to do. */
-  update(dt: number, free: boolean): void {
+  /**
+   * `free`: it stands, with nothing else for its legs to do. `reeling`: the blow still has hold of
+   * it; however fast it goes, it is not walking yet.
+   */
+  update(dt: number, free: boolean, reeling = false): void {
     if (!this.active) return;
     this.t += dt;
     if (!free) this.weight = Math.max(0, this.weight - LET_GO * dt);
@@ -149,7 +159,8 @@ export class HitStep {
 
     let gone = 0;
     for (let i = 0; i < 2; i++) gone = Math.max(gone, flat(this.stood[i]!, rig.goal(i)));
-    if (!heavy && gone > PUSHED && own[0]! > WALKS) own[1] = Math.max(0, own[1]! - LET_GO * dt);
+    const walks = own[0]! > WALKS && (heavy ? !reeling && t > PUSHED_OFF : gone > PUSHED);
+    if (walks) own[1] = Math.max(0, own[1]! - LET_GO * dt);
 
     let sink = 0;
     for (let i = 0; i < 2; i++) {
@@ -184,7 +195,7 @@ export class HitStep {
       sink = Math.max(sink, rig.beyond(rig.legs[i]!, to));
     }
     // Feet this far apart need the hips lower, or a leg would hang short of the ground.
-    if (sink > 0) rig.moveHips(want.set(0, -sink, 0), 0);
+    if (sink > 0) rig.moveHips(want.set(0, -Math.min(SINK_MOST, sink), 0), 0);
     for (let i = 0; i < 2; i++) rig.reach(rig.legs[i]!, rig.goal(i));
   }
 }

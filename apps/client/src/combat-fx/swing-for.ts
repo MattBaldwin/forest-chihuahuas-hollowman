@@ -1,4 +1,23 @@
 import { movesetMove, MovesetType, type ContentRegistry } from '@fch/content';
+import { TICK_MS } from '@fch/protocol';
+import type { Strike } from '../characters/swing-layer';
+
+/** What of `ATTACK_STARTED` says how its strike goes. */
+export interface Announced {
+  move?: string | undefined;
+  step?: number | undefined;
+  activeMs: number;
+  reach?: number | undefined;
+}
+
+function find(content: ContentRegistry, move: string | undefined, step: number) {
+  if (move === undefined) return undefined;
+  const at = move.lastIndexOf(':');
+  const kind = move.slice(at + 1);
+  const def = content.get(MovesetType, move.slice(0, at));
+  if (!def || (kind !== 'LIGHT' && kind !== 'HEAVY')) return undefined;
+  return { def, move: movesetMove(def, kind, step) };
+}
 
 /**
  * The swing content names for an announced attack (#310): `move` is `ATTACK_STARTED`'s
@@ -10,10 +29,21 @@ export function swingFor(
   move: string | undefined,
   step: number,
 ): string | undefined {
-  if (move === undefined) return undefined;
-  const at = move.lastIndexOf(':');
-  const kind = move.slice(at + 1);
-  const def = content.get(MovesetType, move.slice(0, at));
-  if (!def || (kind !== 'LIGHT' && kind !== 'HEAVY')) return undefined;
-  return movesetMove(def, kind, step).motion;
+  return find(content, move, step)?.move.motion;
+}
+
+/**
+ * The strike of someone else's announced attack, as the sim sweeps it (#310), so that it is drawn
+ * onto what it is about to hit. Undefined when the event does not say how far it reaches.
+ */
+export function strikeFor(content: ContentRegistry, e: Announced): Strike | undefined {
+  const found = e.reach === undefined ? undefined : find(content, e.move, e.step ?? 0);
+  if (!found) return undefined;
+  return {
+    active: Math.max(1, Math.round(e.activeMs / TICK_MS)),
+    arc: (found.move.arcDegrees * Math.PI) / 180,
+    sweep: found.move.sweep === 'RIGHT_TO_LEFT' ? -1 : 1,
+    reach: e.reach!,
+    hitRadius: found.def.hitRadius,
+  };
 }

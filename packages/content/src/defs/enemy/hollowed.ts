@@ -16,6 +16,7 @@ export default EnemyType.define({
   model: 'models/enemies/hollowed',
   healthMax: 50,
   stats: { DAMAGE: 8 },
+  moveset: 'moveset.claws',
   xpTier: 1,
   goreProfile: 'gore-profile.flesh',
   walkSpeed: 1.0,
@@ -27,7 +28,7 @@ export default EnemyType.define({
     patrolRadius: 8,
     leashRadius: 40,
     heavyAttackShare: 0.15,
-    attackCooldownMs: 700,
+    attackCooldownMs: 250,
     alertRadius: 14,
   },
   perception: {

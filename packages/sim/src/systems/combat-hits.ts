@@ -137,6 +137,7 @@ function announceStarts(ctx: SimContext, fighters: readonly number[]): void {
         recoveryMs: c.attack.recovery * TICK_MS,
         move: c.attack.move,
         ...(c.attack.step ? { step: c.attack.step } : {}),
+        reach: c.attack.reach,
         yaw: ctx.c.Transform.yaw[eid] as number,
         ...withTurnRate(ctx.ai?.attackTurnRate(eid)),
       });

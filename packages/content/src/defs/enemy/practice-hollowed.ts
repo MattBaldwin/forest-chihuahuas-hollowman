@@ -12,8 +12,15 @@ export default EnemyType.define({
   model: 'models/enemies/practice-hollowed',
   healthMax: 60,
   stats: { DAMAGE: 6 },
+  moveset: 'moveset.claws',
   xpTier: 1,
-  ai: { patrolRadius: 6, leashRadius: 30, turnRateDegrees: 300, attackTurnRateDegrees: 120 },
+  ai: {
+    patrolRadius: 6,
+    leashRadius: 30,
+    attackCooldownMs: 250,
+    turnRateDegrees: 300,
+    attackTurnRateDegrees: 120,
+  },
   perception: {},
   light: { kind: 'NONE' },
 });

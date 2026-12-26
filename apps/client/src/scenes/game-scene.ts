@@ -42,7 +42,7 @@ import { attackStep } from '../net/attack-step';
 import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
-import { swingFor } from '../combat-fx/swing-for';
+import { strikeFor, swingFor } from '../combat-fx/swing-for';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
 import { DEBUG_HANDLES } from '../debug';
@@ -516,6 +516,7 @@ export function createGameScene({
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
       );
+      if (!isPlayer) view.character?.useClaws();
       // A stand-in is as tall as what it stands in for.
       if (!isPlayer && entity.combat?.body)
         view.root.scale.setScalar(entity.combat.body.height / PLAYER_HEIGHT);
@@ -788,6 +789,7 @@ export function createGameScene({
         overlayParent: renderer.domElement.parentElement,
         feedback: combatFeedbackFor(gameContent()),
         swingFor: (move, step) => swingFor(gameContent(), move, step),
+        strikeFor: (e) => strikeFor(gameContent(), e),
       });
       scene.add(combat.root);
       const presenter = combat;

@@ -149,6 +149,8 @@ describe('melee in the sim', () => {
         // carries no turn limit.
         move: 'moveset.unarmed:LIGHT',
         yaw: 0,
+        // How far off the drawn blow may meet its target.
+        reach: 0.9,
       },
     ]);
     for (let t = 0; t < 12; t++) step();

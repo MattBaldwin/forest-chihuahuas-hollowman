@@ -286,6 +286,30 @@ A second blind review failed the set on the walk and the run: the attacker went 
   (`rFlat`, `lHeel`).
 - The second blow drives its target back 0.35 m (was 0.12), so there is a gap to step across.
 
+### No pose appears in one frame
+
+- **A chained blow keeps its own speed when it is joined to the one before it** (`inertia.ts`, `onward`): only the
+  difference between the two poses dies away. The join used to cancel the new swing's speed as well, which it then
+  made up in two frames. Other joins take longer the further they have to go.
+- **A strike spreads its way over its frames** (`SwingSpec.early`). The recorded stick covers most of its way just
+  before it lands, so at 30 fps it was drawn back in one picture and on the target in the next. The hit itself
+  stays where the sim has it.
+- **A hit pause passes over a body whose own blow is about due**; held, it had to rush to be in time.
+- Hips no longer sink after a foot that is held, and an arm is pushed clear of the body at a limited speed.
+
+### Creatures have blows of their own
+
+They used the player's fists: 150 ms from the first movement to the damage. Now (`moveset.claws` and its small and
+great sisters), wind-up / active / recovery and the wait between blows, in ms:
+
+|           | Light           | Heavy           | Wait           | One light blow to the next |
+| --------- | --------------- | --------------- | -------------- | -------------------------- |
+| Hollowed  | 500 / 100 / 350 | 750 / 100 / 500 | 250 (was 700)  | 1200 (was 1150)            |
+| Rattler   | 350 / 100 / 250 | 550 / 100 / 400 | 450 (was 700)  | 1150 (was 1150)            |
+| Bark Skin | 600 / 100 / 400 | 900 / 100 / 600 | 700 (was 1200) | 1800 (was 1650)            |
+
+`ATTACK_STARTED` also carries the blow's reach (optional), so the drawn claws meet the body as the damage shows.
+
 ## Consequences
 
 - `tests/swing-turns.test.ts` holds the largest turn of the weapon, hand and hips in one 60 Hz frame,
@@ -310,3 +334,7 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - `tests/walk-feet.test.ts` holds a carrying foot to under 2 cm of travel in a 30 fps frame, from a
   creep to a sprint, attacking and not, on both bodies. Slowing into a blow, a toe whose heel has left the
   ground may give up to 4 cm, for three frames at most. A heel landing out of a full sprint gives 2.4 cm.
+- `tests/fight-pose-jumps.test.ts` plays four whole fights and holds every hand, head and chest to the furthest
+  step of the fastest recorded blow in one 30 fps frame; hands that are not striking to three quarters of it.
+- `packages/sim/tests/enemy-blows.test.ts` dodges each clawed creature's blows a quarter of a second after they
+  start, four ways, unhurt. `tests/enemy-claws.test.ts` holds claws and flash to the body on the damage's frame.

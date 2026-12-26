@@ -67,6 +67,7 @@ interface GroundKey {
 
 export interface CapturedSpec {
   seconds: SwingSpec['seconds'];
+  early?: SwingSpec['early'];
   /** Phase → recorded frame. `contact` is phase 1. */
   times: readonly (readonly [phase: number, clip: ClipName, frame: number])[];
   contact: readonly [clip: ClipName, frame: number];
@@ -164,6 +165,7 @@ const LOOP: readonly (ArcKey & { after?: number })[] = [
 export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
   forehand: {
     seconds: [0.15, 0.1, 0.3],
+    early: 0.1,
     times: [
       // The coil keeps winding while the swing waits for the sim; only then does it strike.
       [0, COMBO, 1],
@@ -209,6 +211,7 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
   },
   backhand: {
     seconds: [0.15, 0.1, 0.3],
+    early: 0.5,
     times: [
       // On from the forehand's contact: its follow-through is this one's drawing back.
       [0, COMBO, 7.2],
@@ -865,7 +868,7 @@ class CapturedBuilder extends GaitBuilder {
   }
 
   buildSwing(name: string, spec: CapturedSpec, before: Stood | null) {
-    const swing: SwingSpec = { seconds: spec.seconds };
+    const swing: SwingSpec = { seconds: spec.seconds, early: spec.early ?? 0 };
     const seconds = phaseSeconds(swing, 4);
     const frames = Math.ceil(seconds * FRAMES_PER_SECOND) + 1;
     const movers = [this.hips, ...this.riders];

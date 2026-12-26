@@ -33,6 +33,7 @@ import {
 import type { CharacterView } from '../characters/character-view';
 import { setGhostRim } from '../characters/ghost-rim';
 import type { CharacterRig } from '../characters/rigs';
+import type { Strike } from '../characters/swing-layer';
 import { DecalPool } from './decals';
 import { dropTexture, mistTexture, splatTextures, woundNormalTexture } from './fx-textures';
 import {
@@ -52,6 +53,7 @@ import {
 } from './impact-feel';
 import { ParticlePool } from './particles';
 import { buildSeveredPiece, findBone } from './severed-parts';
+import type { Announced } from './swing-for';
 import { sampleTrail, SwingTrail, trailMaterial } from './swing-trail';
 
 /** A fighter's gore rules and colours (from its policy or profile). */
@@ -108,6 +110,8 @@ export interface CombatPresenterOptions {
   feedback?: CombatFeedback;
   /** The swing to draw for `ATTACK_STARTED`'s `move` and `step` (#310), when content names one. */
   swingFor?: (move: string | undefined, step: number) => string | undefined;
+  /** How that attack sweeps, to draw it onto what it is about to hit (`strikeFor`). */
+  strikeFor?: (e: Announced) => Strike | undefined;
 }
 
 /** What the presenter reads of the `combat-feedback` content. */
@@ -533,6 +537,7 @@ export class CombatPresenter {
     const local = e.entityId === this.options.localId();
     if (local) character.confirmSwing();
     const motion = this.options.swingFor?.(e.move, e.step ?? 0);
+    const strike = local ? undefined : this.options.strikeFor?.(e);
     const drawn =
       motion !== undefined &&
       (local ||
@@ -544,6 +549,7 @@ export class CombatPresenter {
           elapsed: 0,
           id: e.tick,
           early: false,
+          ...(strike ? { strike } : {}),
         }));
     if (!drawn) character.setActionLength(e.windupMs + e.activeMs + e.recoveryMs);
   }

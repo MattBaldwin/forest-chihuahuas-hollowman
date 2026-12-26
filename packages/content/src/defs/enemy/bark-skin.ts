@@ -17,6 +17,7 @@ export default EnemyType.define({
   healthMax: 110,
   // Long branch arms: it reaches as far as a splitting maul.
   stats: { DAMAGE: 16, REACH: 1.8 },
+  moveset: 'moveset.great-claws',
   resist: { PHYSICAL: 0.35, FIRE: -1 },
   // Its trunk, the body it fights with: taller than a person, short enough that a swing at its
   // shoulder (combat's strikeHeightFraction) meets a player. The crown above is the model's.
@@ -34,7 +35,7 @@ export default EnemyType.define({
     patrolRadius: 0,
     leashRadius: 30,
     heavyAttackShare: 0.4,
-    attackCooldownMs: 1200,
+    attackCooldownMs: 700,
     movesOnlyWhenUnseen: true,
     strikesWhileHeld: true,
     heldBy: ['REVEALED'],
