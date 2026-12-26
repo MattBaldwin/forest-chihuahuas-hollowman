@@ -195,6 +195,11 @@ export function sparHeight(search: string): number | undefined {
   return DEBUG_HANDLES && m >= 0.4 && m <= 8 ? m : undefined;
 }
 
+/** `?sparfoe=enemy.hollowed`: real enemies, with their AI, stand where the targets would. */
+export function sparFoe(search: string): string | undefined {
+  return (DEBUG_HANDLES && new URLSearchParams(search).get('sparfoe')) || undefined;
+}
+
 /** `?sparfights=1`: that target throws a light attack every 2.5 s, to record a real exchange. */
 export function sparFights(search: string): boolean {
   return DEBUG_HANDLES && new URLSearchParams(search).get('sparfights') === '1';

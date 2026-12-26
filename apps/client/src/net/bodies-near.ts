@@ -25,7 +25,10 @@ export class BodiesNear {
     this.passable = passable;
   }
 
-  read(entities: Iterable<readonly [EntityId, EntityState]>, at: { x: number; z: number }): readonly Body[] {
+  read(
+    entities: Iterable<readonly [EntityId, EntityState]>,
+    at: { x: number; z: number },
+  ): readonly Body[] {
     this.list.length = 0;
     for (const [id, e] of entities) {
       const t = e.transform;

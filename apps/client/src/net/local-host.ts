@@ -99,6 +99,8 @@ export interface LocalGameOptions {
     targetHeight?: number | undefined;
     targetFights?: boolean;
     second?: { ahead: number; right: number } | undefined;
+    /** An `enemy` ID: they are real ones, not scripted. */
+    foe?: string | undefined;
     deathRules?: DeathRulesDef;
     downYou?: boolean;
   };
@@ -286,6 +288,7 @@ export class LocalGameHost {
       targetHeight,
       targetFights,
       second,
+      foe,
       downYou = false,
     } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
@@ -311,8 +314,10 @@ export class LocalGameHost {
       targetHeight,
       targetFights,
       second,
-    ))
-      this.spawnSparFighter(sim, spawn);
+    )) {
+      if (foe) sim.spawnEnemy(foe, spawn.position, spawn.yaw);
+      else this.spawnSparFighter(sim, spawn);
+    }
     sim.events.drain();
   }
 

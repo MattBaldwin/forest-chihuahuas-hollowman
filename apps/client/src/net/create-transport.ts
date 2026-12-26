@@ -30,6 +30,7 @@ import {
   sparDownRules,
   sparDownsYou,
   sparFights,
+  sparFoe,
   sparSecond,
   sparHeight,
   sparTargetHealth,
@@ -186,6 +187,7 @@ export async function createTransport(
                 targetHeight: sparHeight(search),
                 targetFights: sparFights(search),
                 second: sparSecond(search),
+                foe: sparFoe(search),
               }),
         };
     const options = {
