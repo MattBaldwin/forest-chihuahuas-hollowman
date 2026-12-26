@@ -78,18 +78,29 @@ export interface CameraConfig {
   fightDistance: number;
   /** After a dodge it goes back to this share of its distance: there is more ground to show. */
   dodgeDistance: number;
+  /** Dodging past someone, the picture slides this far to show them beside the player (NDC). */
+  pastRoom: number;
+  /** …and the camera goes this much further back again (of its distance). */
+  pastDistance: number;
 }
 
 /**
  * How fast the fighting view comes and goes (1/s). It moves as a critically damped spring: from
- * rest, never past its place, all but there after half a second (`FightView` starts it before the
+ * rest, never past its place, all but there after a second (`FightView` starts it before the
  * first blow), and never faster than `rate / e` of the whole way a second. It goes back without
  * being noticed.
  */
-const FIGHT_IN = 9.5;
-const FIGHT_OUT = 7;
+const FIGHT_IN = 5.5;
+const FIGHT_OUT = 4;
 /** How fast the view goes back for a dodge (1/s): with the leap, not after it. */
 const DODGE_BACK = 24;
+/** How fast the camera comes in behind a player who dodges past someone (1/s). */
+const CENTRE = 12;
+/** The picture slides this much further when they are on the buttons' side. */
+const BUTTONS_SIDE = 1.55;
+
+/** How far out the fighting buttons begin (NDC; pinned to `TOUCH_LAYOUTS` by a test). */
+export const BUTTONS_AT = { upright: 0.27, sideways: 0.48 } as const;
 
 /** Move `s` ([0] value, [1] speed) towards `goal`: a critically damped spring's exact answer. */
 function spring(s: Float64Array, goal: number, rate: number, dt: number): void {
@@ -98,7 +109,7 @@ function spring(s: Float64Array, goal: number, rate: number, dt: number): void {
   const fade = Math.exp(-rate * dt);
   s[0] = goal + (off + pull * dt) * fade;
   s[1] = (s[1]! - rate * pull * dt) * fade;
-  if (goal === 0 && s[0]! < 1e-3) s.fill(0);
+  if (goal === 0 && Math.abs(s[0]!) < 1e-3) s.fill(0);
 }
 
 /**
@@ -135,6 +146,8 @@ export const DEFAULT_CAMERA: CameraConfig = {
   fightPitch: (-12 * Math.PI) / 180,
   fightDistance: 0.8,
   dodgeDistance: 1.05,
+  pastRoom: 0.1,
+  pastDistance: 0,
 };
 
 /**
@@ -161,6 +174,8 @@ export const PORTRAIT_CAMERA: CameraConfig = {
   distance: 4.8,
   // Further than sideways: the narrow view has to turn less, and slower, to keep them in it.
   dodgeDistance: 1.4,
+  pastRoom: 0.28,
+  pastDistance: 0.25,
   shoulder: 0.3,
   fov: 74,
   viewPitch: (-14 * Math.PI) / 180,
@@ -215,6 +230,8 @@ const BLENDED_KEYS = [
   'fightPitch',
   'fightDistance',
   'dodgeDistance',
+  'pastRoom',
+  'pastDistance',
 ] as const satisfies readonly (keyof CameraConfig)[];
 
 export interface CameraInput {
@@ -229,6 +246,12 @@ export interface CameraInput {
   fighting?: boolean;
   /** They dodged, and have not struck since. */
   dodged?: boolean;
+  /**
+   * …and went past someone, by their right (1) or left (-1), who is now behind them, nearer the
+   * camera: it stands behind the player and not over the shoulder, and the picture slides to make
+   * room on that side, or an upright phone would lose them past its edge or under the buttons.
+   */
+  past?: 1 | -1 | 0;
 }
 
 /**
@@ -263,6 +286,10 @@ export class ThirdPersonCamera {
   private readonly fight = new Float64Array(2);
   /** How far it is back for a dodge (0..1), and how fast that changes (1/s). */
   private readonly back = new Float64Array(2);
+  /** How far it is in behind a player who dodged past someone (0..1), and how fast (1/s). */
+  private readonly centre = new Float64Array(2);
+  /** How far the picture has slid to the right for that (NDC), and how fast (1/s). */
+  private readonly slid = new Float64Array(2);
   /** The optical centre's NDC offset to the side (see `fightShoulder`). */
   private lensSide = 0;
   /** The optical centre's NDC height (see `crosshairNdcY`). */
@@ -343,6 +370,8 @@ export class ThirdPersonCamera {
     out.side = Math.cos(yaw) * dx - Math.sin(yaw) * dz;
     out.halfWidth = Math.tan(((this.camera.fov / 2) * Math.PI) / 180) * this.aspect;
     out.lens = this.lensSide;
+    out.buttons = this.shoulderBlend < 0 ? -1 : 1;
+    out.clear = BUTTONS_AT.sideways + (BUTTONS_AT.upright - BUTTONS_AT.sideways) * this.portraitT;
   }
 
   private blendTo(t: number): void {
@@ -375,11 +404,20 @@ export class ThirdPersonCamera {
     spring(this.fight, input.fighting ? 1 : 0, input.fighting ? FIGHT_IN : FIGHT_OUT, dt);
     // Coming in again after a dodge is part of the fighting view, and as gentle.
     const dodged = input.fighting === true && input.dodged === true;
-    spring(this.back, dodged ? 1 : 0, dodged || !input.fighting ? DODGE_BACK : FIGHT_IN, dt);
+    spring(this.back, dodged ? 1 : 0, dodged ? DODGE_BACK : FIGHT_IN, dt);
+    const past = dodged ? (input.past ?? 0) : 0;
+    spring(this.centre, past !== 0 ? 1 : 0, past !== 0 ? CENTRE : FIGHT_IN, dt);
+    const room = c.pastRoom * (past * this.shoulderBlend < 0 ? BUTTONS_SIDE : 1);
+    spring(this.slid, past * room, past !== 0 ? CENTRE : FIGHT_IN, dt);
     const fight = this.fight[0]! * (1 - this.aimBlend);
     const restDistance =
       (c.distance + (c.aimDistance - c.distance) * this.aimBlend) *
-      (1 - (1 - c.fightDistance - (c.dodgeDistance - c.fightDistance) * this.back[0]!) * fight);
+      (1 -
+        (1 -
+          c.fightDistance -
+          (c.dodgeDistance - c.fightDistance) * this.back[0]! -
+          c.pastDistance * this.centre[0]!) *
+          fight);
     let distance = restDistance;
     // Review captures (#211) hold the boom short, as a wall behind the player would, to judge the
     // character at the closest gameplay distance. End-to-end and dev builds only.
@@ -387,8 +425,8 @@ export class ThirdPersonCamera {
       const cap = (globalThis as { __FCH_CAMERA_BOOM__?: number }).__FCH_CAMERA_BOOM__;
       if (typeof cap === 'number' && cap >= 0) distance = Math.min(distance, cap);
     }
-    const shoulderMag =
-      c.shoulder + (c.aimShoulder - c.shoulder) * this.aimBlend + c.fightShoulder * fight;
+    const over = c.fightShoulder * fight * (1 - this.centre[0]!);
+    const shoulderMag = c.shoulder + (c.aimShoulder - c.shoulder) * this.aimBlend + over;
     const fov = c.fov + (c.aimFov - c.fov) * this.aimBlend;
     if (Math.abs(this.camera.fov - fov) > 0.01) {
       this.camera.fov = fov;
@@ -399,7 +437,7 @@ export class ThirdPersonCamera {
     // keeps it through every later `updateProjectionMatrix` and in the inverse used by rays.
     const half = Math.tan(((c.fov / 2) * Math.PI) / 180);
     this.lensSide =
-      (c.fightShoulder * fight * this.shoulderBlend) / (restDistance * half * this.aspect);
+      (over * this.shoulderBlend) / (restDistance * half * this.aspect) + this.slid[0]! * fight;
     this.lensShift = Math.tan(c.aimTilt - c.viewPitch - c.fightPitch * fight) / half;
     this.applyLensShift();
 

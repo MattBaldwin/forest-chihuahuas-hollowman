@@ -1,0 +1,278 @@
+import { TICK_MS } from '@fch/protocol';
+import { wrapAngle } from '@fch/shared';
+import { createSim, FLAT_GROUND, initSim, type PlayerMotionState } from '@fch/sim';
+import { Vector3 } from 'three';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { EASY, FightFraming, type FramingView, underButtons } from '../src/camera/fight-framing';
+import { FightView } from '../src/camera/fight-view';
+import { BUTTONS_AT, type CameraInput, ThirdPersonCamera } from '../src/camera/third-person-camera';
+import { placeButtons, TOUCH_LAYOUTS } from '../src/input/touch/touch-layout';
+import { PlayerInput } from '../src/input/player-input';
+import { attackStep } from '../src/net/attack-step';
+import { dodgePast, passedOn } from '../src/net/dodge-past';
+
+/*
+ * Dodge round someone and strike, the stick held on all the while (#310), through the sim, the
+ * touch input and the camera as the game scene joins them.
+ */
+
+const PHONES = { upright: 390 / 844, sideways: 844 / 390 };
+const DT = TICK_MS / 1000;
+const FRAMES = 3;
+const DEG = 180 / Math.PI;
+
+interface Run {
+  aspect: number;
+  far: number;
+  side: 1 | -1;
+  /** When Attack is tapped (s after the dodge's button). */
+  tap: number;
+  stick?: number;
+  /** Let the stick go after this long (s). */
+  until?: number;
+}
+
+function strike({ aspect, far, side, tap, stick = 0, until = Infinity }: Run) {
+  const sim = createSim({ seed: 'strike', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
+  sim.addPlayer('p', { displayName: 'P' });
+  sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, x: 0, y: 0.02, z: 0, yaw: 0 });
+  sim.giveItem('p', 'item.stick', 1);
+  const club = sim.getInventory('p')!.slots.find((slot) => slot?.itemId === 'item.stick')!;
+  sim.handleIntent('p', { type: 'EQUIP', itemInstanceId: club.instanceId, slot: 'MAIN_HAND' });
+  for (let i = 0; i < 10; i++) sim.tickOnce();
+  const size = aspect < 1 ? { width: 390, height: 844 } : { width: 844, height: 390 };
+  const safe =
+    aspect < 1
+      ? { top: 47, right: 0, bottom: 34, left: 0 }
+      : { top: 0, right: 47, bottom: 21, left: 47 };
+  const buttons = placeButtons(
+    TOUCH_LAYOUTS[aspect < 1 ? 'PORTRAIT' : 'LANDSCAPE'],
+    { ...size, safe },
+    false,
+  ).filter((b) => b.def.id !== 'interact');
+  const state = (): PlayerMotionState => sim.getPlayerMotion('p')! as PlayerMotionState;
+  const start = { ...state() };
+  const id = sim.spawnCombatant({
+    faction: 'HOLLOW',
+    position: { x: start.x, y: 0, z: start.z - far },
+    yaw: Math.PI,
+    healthMax: 5000,
+  });
+  const foe = () => sim.snapshot().entities[id]!.transform!;
+  const swingAhead = () => {
+    const c = state().combat;
+    if (c.attack && c.elapsed + 1 < c.attack.windup) return true;
+    return c.buffered === 'LIGHT' || c.buffered === 'HEAVY';
+  };
+  const framing = new FightFraming();
+  const fight = new FightView();
+  const input = new PlayerInput(
+    Object.assign(new EventTarget(), {
+      ownerDocument: Object.assign(new EventTarget(), { defaultView: new EventTarget() }),
+    }) as unknown as HTMLElement,
+    () => ({ mouseSensitivity: 1, invertY: false }),
+    () => {},
+    {
+      swingAhead,
+      meleeAssist: () => Number.NaN,
+      dodgedYaw: () => {
+        if (!framing.past) return Number.NaN;
+        const [m, f] = [state(), foe()];
+        return Math.atan2(m.x - f.x, m.z - f.z);
+      },
+    },
+  );
+  const prediction = {
+    get state() {
+      return state();
+    },
+    get swingAhead() {
+      return swingAhead();
+    },
+    previewAttack: (buttons: number) => sim.previewAttack('p', buttons),
+  };
+  const camera = new ThirdPersonCamera();
+  camera.setAspect(aspect);
+  const view: FramingView = { depth: 1, side: 0, halfWidth: 1, lens: 0, buttons: 1, clear: 1 };
+  const cam: CameraInput = { focus: { ...start }, yaw: 0, pitch: 0, aiming: false, side: 1 };
+  const out: ReturnType<typeof seen>[] = [];
+  let events: string[] = [];
+  const p = new Vector3();
+  function seen(t: number, at: { x: number; z: number }) {
+    const f = foe();
+    const m = state();
+    const yaw = input.state.look.yaw;
+    const [ex, ez] = [f.x - at.x, f.z - at.z];
+    const aside = Math.atan2(
+      Math.cos(yaw) * ex - Math.sin(yaw) * ez,
+      -Math.sin(yaw) * ex - Math.cos(yaw) * ez,
+    );
+    camera.camera.updateMatrixWorld(true);
+    p.set(f.x, 1, f.z).project(camera.camera);
+    const x = p.z < 1 ? p.x : Infinity;
+    p.set(at.x, 1, at.z).project(camera.camera);
+    // Their body on the screen, against each button (px): how deep the two overlap.
+    const across = (h: number, w: number) => {
+      p.set(f.x + Math.cos(yaw) * w, h, f.z - Math.sin(yaw) * w).project(camera.camera);
+      return [((p.x + 1) / 2) * size.width, ((1 - p.y) / 2) * size.height] as const;
+    };
+    const [left, feet] = across(0, -0.28);
+    const [right] = across(0, 0.28);
+    const [, top] = across(1.8, 0);
+    let covered = 0;
+    for (const b of buttons) {
+      const [cx, cy] = [Math.max(left, Math.min(right, b.x)), Math.max(top, Math.min(feet, b.y))];
+      covered = Math.max(covered, b.size / 2 - Math.hypot(cx - b.x, cy - b.y));
+    }
+    p.set(at.x, 1, at.z).project(camera.camera);
+    return {
+      covered,
+      ...{ t, yaw, x, me: p.x, aside: aside * DEG, far: Math.hypot(ex, ez) },
+      under: underButtons(view, Math.hypot(ex, ez), aside),
+      action: m.combat.action,
+      speed: Math.hypot(m.vx, m.vz),
+      // Off up-screen, to the right positive.
+      heading: wrapAngle(Math.atan2(m.vx, -m.vz) + yaw) * DEG,
+      events: events.join(' '),
+    };
+  }
+  let was = '';
+  let last = { ...start };
+  for (let i = -20; i * DT < 3.5; i++) {
+    const t = i * DT;
+    const pushed = i >= 0 && t < until;
+    input.setTouchMove(pushed ? Math.sin(stick) : 0, pushed ? Math.cos(stick) : 0, false);
+    if (i === 0) input.touchAction('dodge', true);
+    if (i === 1) input.touchAction('dodge', false);
+    if (Math.abs(t - tap) < DT / 2) {
+      input.touchAction('attackLight', true);
+      input.touchAction('attackLight', false);
+    }
+    const cmd = input.sample(sim.tick + 1);
+    const foes = [foe()];
+    const step = attackStep(prediction, cmd, foes);
+    if (step > 0) cmd.step = step;
+    let round: 1 | -1 | 0 = 0;
+    if (i === 0) {
+      const bent = dodgePast(prediction, cmd, true, foes, side);
+      expect(bent).not.toBeNull();
+      round = passedOn(state(), cmd, foes);
+      input.dodged(bent!);
+    }
+    sim.applyInput('p', cmd);
+    sim.tickOnce();
+    events = sim.events
+      .peek()
+      .filter((e) => /DAMAGED|ATTACK_STARTED/.test(e.type))
+      .map((e) => e.type);
+    const m = state();
+    const { action } = m.combat;
+    const swinging = action === 'LIGHT_ATTACK';
+    const dodging = action === 'DODGE';
+    if (action !== was && (swinging || dodging)) {
+      if (dodging || !framing.past) framing.take(round);
+    }
+    was = action;
+    for (let k = 1; k <= FRAMES; k++) {
+      const at = {
+        x: last.x + ((m.x - last.x) * k) / FRAMES,
+        y: m.y,
+        z: last.z + ((m.z - last.z) * k) / FRAMES,
+      };
+      const f = foe();
+      fight.update(Math.hypot(f.x - at.x, f.z - at.z), true, swinging, dodging, DT / FRAMES);
+      camera.framing(at, input.state.look.yaw, view);
+      if (framing.past) {
+        if (swingAhead()) framing.strike(Math.atan2(at.x - f.x, at.z - f.z));
+        if (!swingAhead() && !fight.dodged) framing.settle();
+      }
+      if (!input.pushingOn) framing.ask();
+      const by = framing.turn(view, input.state.look.yaw, at, m.vx, m.vz, f, DT / FRAMES);
+      if (by !== 0) input.turnView(by);
+      else input.viewRests(DT / FRAMES);
+      Object.assign(cam, { focus: at, yaw: input.state.look.yaw, fighting: fight.fighting });
+      cam.past = framing.passed;
+      cam.dodged = fight.dodged || framing.past;
+      camera.update(cam, DT / FRAMES);
+      if (i >= 0) out.push(seen(t + (k * DT) / FRAMES, at));
+    }
+    last = { ...m };
+  }
+  input.dispose();
+  return out;
+}
+
+beforeAll(() => initSim());
+
+const TAPS = [0.1, 0.2, 0.3, 0.4, 0.5];
+const FAR = [1, 1.3, 1.6, 1.9];
+const each = (aspect: number, check: (r: ReturnType<typeof strike>, where: string) => void) => {
+  for (const far of FAR)
+    for (const side of [1, -1] as const)
+      for (const tap of TAPS)
+        for (const stick of [0, 0.3, -0.3])
+          check(
+            strike({ aspect, far, side, tap, stick }),
+            `${far} m, side ${side}, tapped at ${tap} s, stick ${stick}`,
+          );
+};
+
+describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspect) => {
+  it('hits, with the enemy in the picture and clear of the buttons as it does', () => {
+    each(aspect, (r, where) => {
+      const hit = r.find((s) => s.events.includes('ENTITY_DAMAGED'));
+      expect.soft(hit, where).toBeDefined();
+      expect.soft(Math.abs(hit?.x ?? 9), `${where}: across the screen`).toBeLessThan(0.7);
+      // At most the rim of one button, dodging round someone at arm's length.
+      expect.soft(hit?.covered, `${where}: under a button (px)`).toBeLessThan(8);
+    });
+  });
+
+  it('never runs at the camera once the blow is over; the view turns once, at ease', () => {
+    each(aspect, (r, where) => {
+      const over = r.map((s) => s.action).lastIndexOf('LIGHT_ATTACK') + 1;
+      for (const s of r.slice(over))
+        if (s.speed > 1)
+          expect.soft(Math.abs(s.heading), `${where}, ${s.t.toFixed(2)} s`).toBeLessThan(90);
+      // And in the end the thumb and the picture agree, the player going one way.
+      const end = r.filter((s) => s.t > 2.5);
+      for (const s of end)
+        expect.soft(wrapAngle((s.heading - end[0]!.heading) / DEG), where).toBeCloseTo(0, 1);
+      const turns = r.slice(1).map((s, i) => wrapAngle(s.yaw - r[i]!.yaw));
+      const fastest = Math.max(...turns.map(Math.abs)) / (DT / FRAMES);
+      expect.soft(fastest, where).toBeLessThan(EASY + 0.01);
+      expect.soft(turns.some((v) => v > 1e-3) && turns.some((v) => v < -1e-3), where).toBe(false);
+      expect.soft(Math.abs(turns.reduce((x, v) => x + v, 0)), where).toBeLessThan(Math.PI);
+    });
+  });
+
+  it('comes to rest with them beside the player when the stick is let go', () => {
+    for (const far of FAR)
+      for (const side of [1, -1] as const)
+        for (const until of [0.2, 0.5, 0.75]) {
+          const end = strike({ aspect, far, side, tap: Infinity, until }).at(-1)!;
+          const where = `${far} m, side ${side}, let go at ${until} s`;
+          expect.soft(Math.abs(end.aside), `${where}: off the look`).toBeLessThan(55);
+          expect
+            .soft(Math.abs(end.x - end.me), `${where}: beside`)
+            .toBeGreaterThan(aspect < 1 ? 0.25 : 0.09);
+          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(1);
+        }
+  });
+});
+
+it('the camera knows where the fighting buttons begin', () => {
+  for (const [name, size] of [
+    ['upright', { width: 390, height: 844 }],
+    ['sideways', { width: 844, height: 390 }],
+  ] as const) {
+    const layout = TOUCH_LAYOUTS[name === 'upright' ? 'PORTRAIT' : 'LANDSCAPE'];
+    const safe = { top: 0, right: name === 'upright' ? 0 : 47, bottom: 0, left: 0 };
+    const edge = Math.min(
+      ...placeButtons(layout, { ...size, safe }, false)
+        .filter((b) => b.def.id !== 'interact')
+        .map((b) => ((b.x - b.size / 2) / size.width) * 2 - 1),
+    );
+    expect(Math.abs(BUTTONS_AT[name] - edge), `${name}: ${edge}`).toBeLessThan(0.12);
+  }
+});

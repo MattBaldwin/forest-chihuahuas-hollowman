@@ -1,15 +1,7 @@
 import { emptyInput, INPUT_BUTTON, TICK_MS } from '@fch/protocol';
 import { createSim, FLAT_GROUND, initSim, rebasePush } from '@fch/sim';
 import { beforeAll, describe, expect, it } from 'vitest';
-import {
-  EASY,
-  FightFraming,
-  type FramingView,
-  LUNGE,
-  ONCE_MOST,
-  ONCE_RATE,
-  type RoundView,
-} from '../src/camera/fight-framing';
+import { EASY, FightFraming, type FramingView, LUNGE } from '../src/camera/fight-framing';
 import { HeldPush } from '../src/input/held-push';
 import { dodgePast, passedOn } from '../src/net/dodge-past';
 
@@ -20,10 +12,16 @@ import { dodgePast, passedOn } from '../src/net/dodge-past';
 
 const DT = TICK_MS / 1000;
 const DEG = 180 / Math.PI;
-const UPRIGHT: FramingView = { depth: 2.4, side: 0.3, halfWidth: 0.36, lens: 0 };
+const UPRIGHT: FramingView = {
+  depth: 2.4,
+  side: 0.3,
+  halfWidth: 0.36,
+  lens: 0,
+  buttons: 1,
+  clear: 0.27,
+};
 
 interface Run {
-  way: RoundView;
   far: number;
   side: 1 | -1;
   /** Which way the stick is held (rad, clockwise from forward). */
@@ -33,7 +31,7 @@ interface Run {
 }
 
 /** 2.5 s from the dodge on, as the game scene runs it: heading and place, and the view's yaw. */
-function run({ way, far, side, stick = 0, until = Infinity }: Run) {
+function run({ far, side, stick = 0, until = Infinity }: Run) {
   const sim = createSim({ seed: 'onward', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
   sim.addPlayer('p', { displayName: 'P' });
   sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, x: 0, y: 0.02, z: 0, yaw: 0 });
@@ -46,7 +44,7 @@ function run({ way, far, side, stick = 0, until = Infinity }: Run) {
     healthMax: 5000,
   });
   const push = new HeldPush();
-  const framing = new FightFraming(way);
+  const framing = new FightFraming();
   let yaw = 0;
   const out: { t: number; heading: number; gone: number; yaw: number }[] = [];
   for (let i = 1; i * DT < 2.5; i++) {
@@ -84,12 +82,12 @@ const views = (out: ReturnType<typeof run>) => out.map((s, i) => s.yaw - (out[i 
 
 beforeAll(() => initSim());
 
-describe.each(['ONCE', 'ASKED'] as const)('a dodge round someone, the view %s', (way) => {
+describe('a dodge round someone', () => {
   const cases = [1, 1.4, 1.9].flatMap((far) => ([1, -1] as const).map((side) => ({ far, side })));
 
   it.each(cases)('runs on past them, stick held: $far m, side $side', (c) => {
     for (const stick of [0, 0.3, -0.3]) {
-      const out = run({ way, ...c, stick });
+      const out = run({ ...c, stick });
       const dodge = out.find((s) => s.t >= 0.2)!.heading;
       const after = out.filter((s) => s.t > 0.4);
       for (const s of after) {
@@ -104,22 +102,16 @@ describe.each(['ONCE', 'ASKED'] as const)('a dodge round someone, the view %s', 
 
   it.each(cases)('turns the view one way at most, after the lunge: $far m, side $side', (c) => {
     for (const until of [Infinity, 0.5]) {
-      const out = run({ way, ...c, until });
+      const out = run({ ...c, until });
       const turns = views(out);
       expect(turns.some((v) => v > 1e-4) && turns.some((v) => v < -1e-4)).toBe(false);
       out.forEach((s, i) => s.t < LUNGE - DT && expect(turns[i]).toBeCloseTo(0, 9));
       const fastest = Math.max(...turns.map(Math.abs)) / DT;
       const whole = Math.abs(out.at(-1)!.yaw);
-      if (way === 'ONCE') {
-        expect(fastest).toBeLessThan(ONCE_RATE + 0.01);
-        expect(whole).toBeLessThan(ONCE_MOST + 0.05);
-        expect(whole).toBeGreaterThan(1);
-      } else {
-        expect(fastest).toBeLessThan(EASY + 0.01);
-        if (until === Infinity) expect(whole).toBe(0);
-        else expect(whole).toBeGreaterThan(1.5);
-        expect(whole).toBeLessThan(Math.PI);
-      }
+      expect(fastest).toBeLessThan(EASY + 0.01);
+      if (until === Infinity) expect(whole).toBe(0);
+      else expect(whole).toBeGreaterThan(1.5);
+      expect(whole).toBeLessThan(Math.PI);
     }
   });
 });

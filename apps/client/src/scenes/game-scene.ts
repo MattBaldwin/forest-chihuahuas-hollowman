@@ -39,7 +39,6 @@ import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { playCue } from '../audio/cues';
 import { attackStep } from '../net/attack-step';
-import { dodgeView } from '../net/sparring';
 import { dodgePast, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
@@ -351,8 +350,15 @@ export function createGameScene({
   let fought: { x: number; y: number; z: number } | null = null;
   let foughtId: EntityId | null = null;
   /** Keeps them on the screen: the view turns after them when a dodge would lose them. */
-  const framing = new FightFraming(dodgeView(location.search));
-  const framingView: FramingView = { depth: 1, side: 0, halfWidth: 1, lens: 0 };
+  const framing = new FightFraming();
+  const framingView: FramingView = {
+    depth: 1,
+    side: 0,
+    halfWidth: 1,
+    lens: 0,
+    buttons: 1,
+    clear: 1,
+  };
   const fightView = new FightView();
   /**
    * Whether the camera takes its fighting view. Notes who the player trades blows with: swinging or
@@ -369,8 +375,7 @@ export function createGameScene({
     const dodging = session?.prediction?.state.combat.action === 'DODGE';
     if ((dodging && !wasDodging) || (swinging && !wasSwinging)) {
       // Striking out of a dodge round them: the view goes on coming round.
-      if (!dodging && framing.past) framing.ask();
-      else framing.take(dodging ? roundThem : 0);
+      if (dodging || !framing.past) framing.take(dodging ? roundThem : 0);
       framing.gentle = reducedMotion?.matches === true;
       roundThem = 0;
     }
@@ -395,7 +400,8 @@ export function createGameScene({
         }
       }
     fightView.update(Math.sqrt(near), meleeFor > 0, swinging, dodging, dt);
-    cameraInput.dodged = fightView.dodged;
+    cameraInput.past = inputModeStore.getState().mode === 'TOUCH' ? framing.passed : 0;
+    cameraInput.dodged = fightView.dodged || cameraInput.past !== 0;
     return fightView.fighting;
   }
 
@@ -1098,9 +1104,16 @@ export function createGameScene({
         if (inputModeStore.getState().mode === 'TOUCH' && !aiming && session.prediction) {
           camera.framing(local, drawnYaw, framingView);
           const { vx, vz } = session.prediction.state;
-          if (framing.past && (!input.pushingOn || prevButtons & INPUT_BUTTON.BLOCK)) framing.ask();
+          if (framing.past) {
+            const { swingAhead } = session.prediction;
+            const goal = swingAhead ? dodgedYaw() : Number.NaN;
+            if (Number.isFinite(goal)) framing.strike(goal);
+            if (!swingAhead && !fightView.dodged) framing.settle();
+          }
+          if (!input.pushingOn || prevButtons & INPUT_BUTTON.BLOCK) framing.ask();
           const by = framing.turn(framingView, look.yaw, local, vx, vz, fought, dt);
           if (by !== 0) input.turnView(by);
+          else input.viewRests(dt);
           cameraInput.yaw = look.yaw;
         }
         drawnYaw = look.yaw;
