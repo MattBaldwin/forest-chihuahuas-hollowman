@@ -287,11 +287,9 @@ for (const [orientation, viewport] of [
       // panel's bottom edge (no strip of padding under it).
       const shown = await page.getByTestId('menu-settings-view').evaluate((view) => {
         const box = view.getBoundingClientRect();
-        const controls = [
-          ...view.querySelectorAll(
-            'input[type="checkbox"], input[type="range"], [role="radiogroup"]',
-          ),
-        ];
+        const controls = Array.from(
+          view.querySelectorAll('input[type="checkbox"], input[type="range"], [role="radiogroup"]'),
+        );
         const whole = controls.filter((c) => {
           const r = c.getBoundingClientRect();
           return r.height > 0 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5;
