@@ -88,6 +88,7 @@ import { createGatheringLayer, type GatheringLayer } from './gathering/gathering
 import { createWorldItemModels } from './gathering/world-item-models';
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
 import { resetChihuahuaState } from '../state/chihuahua-store';
+import { resetEnemyState } from '../state/enemy-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
 import { CampStashView } from './camp/camp-stash-view';
@@ -1089,6 +1090,7 @@ export function createGameScene({
       gathering = null;
       resetInteractionState();
       resetChihuahuaState();
+      resetEnemyState();
       vegetation?.dispose();
       vegetation = null;
       atmosphere?.dispose();
