@@ -44,13 +44,20 @@ async function frames(page: Page) {
             controls: Array.from(
               document.querySelectorAll<HTMLElement>(
                 // Round 9: and the cards that ask to be kept clear (the clock, the top buttons).
-                '[data-touch-button][data-visible="true"], [data-testid="touch-stick"], [data-keep-clear]',
+                '[data-touch-button], [data-testid="touch-stick"], [data-keep-clear]',
               ),
-              (el) => ({
+            )
+              // A button drawn at all, dim or not (round 9: Use while the player is down).
+              .filter(
+                (el) =>
+                  el.dataset.touchButton === undefined ||
+                  el.dataset.visible === 'true' ||
+                  Number(getComputedStyle(el).opacity) > 0,
+              )
+              .map((el) => ({
                 id: el.dataset.touchButton ?? el.dataset.testid ?? el.className,
                 box: box(el.getBoundingClientRect()),
-              }),
-            ),
+              })),
           });
           if (out.length >= 60) done(out);
           else requestAnimationFrame(step);

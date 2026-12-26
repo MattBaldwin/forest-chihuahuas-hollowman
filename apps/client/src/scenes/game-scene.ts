@@ -262,6 +262,19 @@ export function createGameScene({
   let buttonBoxes: ScreenRect[] = [];
   let buttonBoxesAt = -Infinity;
   let buttonBoxesSize = '';
+  /** The screen's safe-area insets as strips along its edges (round 9: the plate ran into one). */
+  const insetStrips = (): ScreenRect[] => {
+    const { top, right, bottom, left } = safeInsets();
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const far = 1e4;
+    return [
+      ...(top > 0 ? [{ left: -far, top: -far, right: far, bottom: top }] : []),
+      ...(bottom > 0 ? [{ left: -far, top: h - bottom, right: far, bottom: far }] : []),
+      ...(left > 0 ? [{ left: -far, top: -far, right: left, bottom: far }] : []),
+      ...(right > 0 ? [{ left: w - right, top: -far, right: far, bottom: far }] : []),
+    ];
+  };
   const touchButtonBoxes = (): readonly ScreenRect[] => {
     const now = performance.now();
     // Armed and unarmed have their own places (#296 round 4), and buttons show and hide with the
@@ -269,7 +282,11 @@ export function createGameScene({
     const hand = touchSettingsStore.getState().leftHanded ? 'L' : 'R';
     const corner =
       document.querySelector<HTMLElement>('[data-touch-button="attack"]')?.dataset.primary ?? '';
-    const shown = document.querySelectorAll('[data-touch-button][data-visible="true"]').length;
+    const drawn = (el: HTMLElement): boolean =>
+      el.dataset.visible === 'true' || Number(getComputedStyle(el).opacity) > 0;
+    const shown = Array.from(document.querySelectorAll<HTMLElement>('[data-touch-button]'), (el) =>
+      drawn(el) ? '1' : '0',
+    ).join('');
     const size = `${window.innerWidth}x${window.innerHeight}:${hand}:${corner}:${shown}`;
     if (now - buttonBoxesAt < 1000 && size === buttonBoxesSize) return buttonBoxes;
     buttonBoxesAt = now;
@@ -278,15 +295,16 @@ export function createGameScene({
     // the feet sat across it). Not a hidden button whose spot still takes a press (Block, calm):
     // nothing is drawn there, and on touch the tag lets presses through to it (#296 round 7: with
     // Block in the one column, its hidden spot beside the ring sent a long name between the thumbs).
+    // Round 9: and a button drawn dim though it takes no press (Use while the player is down)
+    // is still drawn there, so it counts too.
     buttonBoxes = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        '[data-touch-button][data-visible="true"], [data-testid="touch-stick"]',
-      ),
-      (el) => {
+      document.querySelectorAll<HTMLElement>('[data-touch-button], [data-testid="touch-stick"]'),
+    )
+      .filter((el) => el.dataset.touchButton === undefined || drawn(el))
+      .map((el) => {
         const r = el.getBoundingClientRect();
         return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-      },
-    );
+      });
     return buttonBoxes;
   };
   // End-to-end tests check the prompt against where its target is drawn (#296).
@@ -585,6 +603,7 @@ export function createGameScene({
       // and off any card that asks to be kept clear (round 9: "You're down", sideways), always.
       pings.setKeepClear(() => [
         ...(inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : []),
+        ...insetStrips(),
         ...Array.from(document.querySelectorAll<HTMLElement>('[data-keep-clear]'), (el) => {
           const r = el.getBoundingClientRect();
           return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
