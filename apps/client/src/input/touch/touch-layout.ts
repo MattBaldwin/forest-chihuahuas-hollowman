@@ -412,7 +412,22 @@ export function placeButtons(
 }
 
 /**
- * Which of Use and Attack has the corner slot (#296 round 3). It follows whether a weapon is in
+ * Whether Attack has the corner slot (#296 round 10): always with a weapon in hand, and unarmed
+ * whenever Attack is shown (a threat near) and there is nothing to use. A dead Use never takes
+ * the main spot and pushes Attack aside; Use takes it over only with something in reach (a
+ * prompt, or a channel running). This reverses round 9. Calm and unarmed with nothing to use,
+ * Attack is not shown at all, so the dim Use keeps the spot rather than leave it empty.
+ */
+export function attackHasCorner(state: {
+  armed: boolean;
+  interact: boolean;
+  threat: boolean;
+}): boolean {
+  return state.armed || (state.threat && !state.interact);
+}
+
+/**
+ * Which of Use and Attack has the corner slot (#296 round 3; what decides it: `attackHasCorner`). It follows whether a weapon is in
  * hand, but never moves a slot under a finger that is down, and for `SLOT_SWAP_LOCKOUT_MS` after
  * a swap it ignores presses on either, so a tap meant for one can't land on the other.
  */
@@ -421,13 +436,14 @@ export class SlotSwap {
   swapped: boolean;
   private lockedUntil = -Infinity;
 
+  /** `armed`: Attack has the corner (`attackHasCorner`). */
   constructor(armed: boolean) {
     this.swapped = !armed;
   }
 
   /**
-   * Follow `armed`, unless a finger is down on either shared slot (`held`). Returns whether the
-   * slots swapped now.
+   * Follow `armed` (Attack has the corner: `attackHasCorner`), unless a finger is down on either
+   * shared slot (`held`). Returns whether the slots swapped now.
    */
   update(armed: boolean, held: boolean, now: number): boolean {
     if (this.swapped === !armed || held) return false;

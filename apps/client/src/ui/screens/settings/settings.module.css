@@ -30,6 +30,11 @@
   gap: var(--space-1);
 }
 
+/* Upright the rows sit straight in the section; sideways they are one box beside the title. */
+.sectionBody {
+  display: contents;
+}
+
 .sectionTitle {
   display: flex;
   align-items: center;
@@ -361,27 +366,34 @@
   /*
    * #296 round 8: each section's title sits in a gutter beside its rows rather than on a line of
    * its own above them, and a hairline parts the sections, so at least four rows show at once.
+   * Round 10: the title sits level with its first row's words (their baselines line up), and it
+   * stays in view at the top while its rows scroll past, so SOUND is always named.
    */
   .section {
-    position: relative;
-    padding-left: calc(var(--section-gutter) + var(--space-4));
+    display: grid;
+    grid-template-columns: var(--section-gutter) minmax(0, 1fr);
+    column-gap: var(--space-4);
+    align-items: baseline;
   }
   .section + .section {
     padding-top: var(--space-2);
     border-top: 1px solid var(--color-line);
   }
+  .sectionBody {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
   .sectionTitle {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: var(--section-gutter);
-    /* Level with the middle of the section's first 44 pt row. */
-    min-height: 44px;
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    /* Scrolled, below the scroll box's top fade (GameMenu.module.css sets it), so it stays
+       readable; unscrolled it stays where it is, level with its first row. */
+    top: var(--settings-title-stick, 0px);
     margin: 0;
     line-height: 1.25;
-  }
-  .section + .section > .sectionTitle {
-    top: var(--space-2);
   }
   .sectionTitle::after {
     display: none;

@@ -16,6 +16,11 @@ import {
  * only): on thin parts (sticks, reeds, bones) the hull covers the whole part, so it repaints the
  * object amber instead of outlining it, and a true outline needs a screen-space pass or a new
  * shader variant, which LOW (38 of 40 programs) can't take. Comparison in the PR.
+ *
+ * #296 round 10 review: by day it vanished on pale sand and among ferns. The amber band now has a
+ * dark edge each side (so it reads on sand and snow as well as on dark soil), and a faint copy is
+ * drawn without the depth test, so ferns and grass over the ring can't hide it. Both use the same
+ * unlit material type, so no new shader program.
  */
 export interface TargetMarker {
   readonly mesh: Mesh;
@@ -28,16 +33,35 @@ export interface TargetMarker {
 /** Segments round the ring. */
 const SEGMENTS = 40;
 /** The ring's band: this far out from the body's edge to its middle, and half its width, m. */
-const OUT = 0.1;
+const OUT = 0.12;
 /** The ring's middle line lies this far outside the target's radius, m (for the tag's tail). */
 export const RING_OUT = OUT;
-const HALF_WIDTH = 0.07;
+const HALF_WIDTH = 0.06;
+/** The dark edge each side of the band, m, then a soft fade as wide. */
+const EDGE_WIDTH = 0.035;
+/**
+ * Across the band, inner to outer: offset from its middle line (m) and colour (amber or dark
+ * edge) with its alpha. Each pair of neighbouring loops is a strip.
+ */
+const AMBER: readonly [number, number, number] = [1, 0.706, 0.361];
+const DARK: readonly [number, number, number] = [0.07, 0.05, 0.03];
+const LOOPS: readonly { at: number; rgb: readonly [number, number, number]; a: number }[] = [
+  { at: -HALF_WIDTH - 2 * EDGE_WIDTH, rgb: DARK, a: 0 },
+  { at: -HALF_WIDTH - EDGE_WIDTH, rgb: DARK, a: 0.75 },
+  { at: -HALF_WIDTH, rgb: AMBER, a: 1 },
+  { at: HALF_WIDTH, rgb: AMBER, a: 1 },
+  { at: HALF_WIDTH + EDGE_WIDTH, rgb: DARK, a: 0.75 },
+  { at: HALF_WIDTH + 2 * EDGE_WIDTH, rgb: DARK, a: 0 },
+];
+const K = LOOPS.length;
 /** Lift off the ground against z-fighting, m. */
 const LIFT = 0.03;
 /** Moves smaller than this (m) keep the ring where it is. */
 const STILL = 0.01;
 /** The ring's opacity while shown. */
-const OPACITY = 0.7;
+const OPACITY = 0.95;
+/** The copy drawn over whatever stands on the ring (ferns, grass), as a share of `OPACITY`. */
+export const THROUGH_SHARE = 0.4;
 /**
  * When its object stops being the target, the ring fades out over this long, ms, together with
  * the tag and the name on Use (#296 round 6 review: they vanished in one frame).
@@ -46,25 +70,26 @@ export const MARKER_FADE_MS = 120;
 
 export function createTargetMarker(
   groundAt: (x: number, z: number) => number,
-  color: ColorRepresentation = 0xffb45c,
+  color: ColorRepresentation = 0xffffff,
 ): TargetMarker {
-  // Three loops (inner, middle, outer): alpha 0, 1, 0, so both edges are soft.
-  const count = SEGMENTS * 3;
+  // `K` loops across the band (`LOOPS`), each `SEGMENTS` round, coloured per vertex.
+  const count = SEGMENTS * K;
   const position = new BufferAttribute(new Float32Array(count * 3), 3);
   const colors = new Float32Array(count * 4);
   const index: number[] = [];
   for (let i = 0; i < SEGMENTS; i++) {
-    for (let k = 0; k < 3; k++) {
-      const v = i * 3 + k;
-      colors[v * 4] = 1;
-      colors[v * 4 + 1] = 1;
-      colors[v * 4 + 2] = 1;
-      colors[v * 4 + 3] = k === 1 ? 1 : 0;
+    for (let k = 0; k < K; k++) {
+      const v = i * K + k;
+      const loop = LOOPS[k]!;
+      colors[v * 4] = loop.rgb[0];
+      colors[v * 4 + 1] = loop.rgb[1];
+      colors[v * 4 + 2] = loop.rgb[2];
+      colors[v * 4 + 3] = loop.a;
     }
     const j = (i + 1) % SEGMENTS;
-    for (let k = 0; k < 2; k++) {
-      const a = i * 3 + k;
-      const b = j * 3 + k;
+    for (let k = 0; k < K - 1; k++) {
+      const a = i * K + k;
+      const b = j * K + k;
       index.push(a, b, a + 1, b, b + 1, a + 1);
     }
   }
@@ -83,11 +108,24 @@ export function createTargetMarker(
     polygonOffsetUnits: -2,
     fog: false,
   });
+  // The faint copy over ferns and grass: the same geometry, no depth test, drawn after the world.
+  const through = material.clone();
+  through.depthTest = false;
+  through.opacity = OPACITY * THROUGH_SHARE;
   const mesh = new Mesh(geometry, material);
   mesh.name = 'interact-target-marker';
   mesh.frustumCulled = false;
   mesh.visible = false;
   mesh.renderOrder = 1;
+  const over = new Mesh(geometry, through);
+  over.name = 'interact-target-marker-through';
+  over.frustumCulled = false;
+  over.renderOrder = 2;
+  mesh.add(over);
+  const setOpacity = (o: number) => {
+    material.opacity = o;
+    through.opacity = o * THROUGH_SHARE;
+  };
   let last: { x: number; z: number; radius: number } | null = null;
   let fadeFrom: number | null = null;
 
@@ -102,14 +140,14 @@ export function createTargetMarker(
           mesh.visible = false;
           last = null;
           fadeFrom = null;
-          material.opacity = OPACITY;
+          setOpacity(OPACITY);
         } else {
-          material.opacity = OPACITY * left;
+          setOpacity(OPACITY * left);
         }
         return;
       }
       fadeFrom = null;
-      material.opacity = OPACITY;
+      setOpacity(OPACITY);
       mesh.visible = true;
       if (
         last &&
@@ -120,17 +158,17 @@ export function createTargetMarker(
         return;
       last = { x: target.x, z: target.z, radius: target.radius };
       const mid = target.radius + OUT;
-      const radii = [mid - HALF_WIDTH, mid, mid + HALF_WIDTH];
       const arr = position.array as Float32Array;
       for (let i = 0; i < SEGMENTS; i++) {
         const a = (i / SEGMENTS) * Math.PI * 2;
         const c = Math.cos(a);
         const s = Math.sin(a);
-        for (let k = 0; k < 3; k++) {
-          const x = target.x + c * radii[k]!;
-          const z = target.z + s * radii[k]!;
+        for (let k = 0; k < K; k++) {
+          const r = mid + LOOPS[k]!.at;
+          const x = target.x + c * r;
+          const z = target.z + s * r;
           const y = groundAt(x, z);
-          const v = (i * 3 + k) * 3;
+          const v = (i * K + k) * 3;
           arr[v] = x;
           arr[v + 1] = (Number.isFinite(y) ? y : 0) + LIFT;
           arr[v + 2] = z;
@@ -141,6 +179,7 @@ export function createTargetMarker(
     dispose() {
       geometry.dispose();
       material.dispose();
+      through.dispose();
     },
   };
 }

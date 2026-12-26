@@ -3,11 +3,12 @@ import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics'
 import { acceptContentWarning } from '../support/players';
 
 /**
- * #296 round 8 review: upright, with the downed teammate out of view below, their "DOWN" plate lay
- * across the player's own body. The sparring teen goes down beside the player (`?spar=1`); the
- * camera then turns all the way round in steps, so the teammate passes from in view to behind the
- * camera. At every step, for a second of frames, the plate is whole on screen and covers no touch
- * control or the stick. (Its keeping off the player's body is unit-tested: `plate-clear.test.ts`.)
+ * #296 round 10: a downed teammate's marker is a compact disc on their body, with their words in
+ * one fixed row at the top. The sparring teen goes down beside the player (`?spar=1`); the camera
+ * then turns all the way round in steps, so the teammate passes from in view to behind the camera.
+ * At every step, for a second of frames: the disc is whole on screen; on the body its stem is
+ * short and it carries no words; on the screen's edge it covers no touch control or the stick;
+ * and the row at the top names them with minutes and seconds left.
  */
 
 test.beforeEach(() => resetDiagnostics());
@@ -21,30 +22,46 @@ interface Rect {
   bottom: number;
 }
 
-/** A second of frames: the plate's drawn box and every shown control's box, each frame. */
+interface Frame {
+  disc: Rect | null;
+  edge: boolean;
+  stem: number;
+  words: string;
+  rows: string[];
+  controls: { id: string; box: Rect }[];
+}
+
+/** A second of frames: the disc's drawn box, where it is, and every shown control's box. */
 async function frames(page: Page) {
   return page.evaluate(
     () =>
-      new Promise<{ plate: Rect | null; controls: { id: string; box: Rect }[] }[]>((done) => {
+      new Promise<Frame[]>((done) => {
         const box = (r: DOMRect) => ({
           left: r.left,
           top: r.top,
           right: r.right,
           bottom: r.bottom,
         });
-        const out: { plate: Rect | null; controls: { id: string; box: Rect }[] }[] = [];
+        const out: Frame[] = [];
         const step = () => {
-          const label = document.querySelector<HTMLElement>(
-            '[data-testid="status-markers"] [data-layout="plate"] [class*="label"]',
+          const marker = document.querySelector<HTMLElement>(
+            '[data-testid="status-markers"] [data-layout="ring"]',
           );
-          const visible =
-            label && getComputedStyle(label.closest('[data-layout]')!).display !== 'none';
+          const visible = marker && getComputedStyle(marker).display !== 'none';
+          const badge = marker?.querySelector<HTMLElement>('[class*="badge"]');
+          const stem = marker?.querySelector<HTMLElement>('[class*="stem"]');
           out.push({
-            plate: label && visible ? box(label.getBoundingClientRect()) : null,
+            disc: badge && visible ? box(badge.getBoundingClientRect()) : null,
+            edge: marker?.dataset.edge === 'true',
+            stem: stem ? stem.getBoundingClientRect().height : 0,
+            words: (marker?.textContent ?? '').trim(),
+            rows: Array.from(
+              document.querySelectorAll('[data-testid="downed-row"]'),
+              (r) => r.textContent ?? '',
+            ),
             controls: Array.from(
               document.querySelectorAll<HTMLElement>(
-                // Round 9: and the cards that ask to be kept clear (the clock, the top buttons).
-                '[data-touch-button], [data-testid="touch-stick"], [data-keep-clear]',
+                '[data-touch-button], [data-testid="touch-stick"]',
               ),
             )
               // A button drawn at all, dim or not (round 9: Use while the player is down).
@@ -86,7 +103,7 @@ for (const [name, device] of [
   ['iPhone 13 portrait', devices['iPhone 13']],
   ['iPhone 13 landscape', devices['iPhone 13 landscape']],
 ] as const) {
-  test(`${name}: a downed teammate's plate stays whole and off the controls as the camera turns`, async ({
+  test(`${name}: a downed teammate's disc stays on their body or on the edge, words at the top`, async ({
     browser,
   }) => {
     test.setTimeout(240_000);
@@ -99,7 +116,7 @@ for (const [name, device] of [
       await page.getByTestId('menu-single-player').tap();
       await expect(page.getByTestId('touch-jump')).toBeVisible({ timeout: 90_000 });
       await expect(
-        page.locator('[data-testid="status-markers"] [data-layout="plate"]').first(),
+        page.locator('[data-testid="status-markers"] [data-layout="ring"]').first(),
       ).toBeAttached({
         timeout: 90_000,
       });
@@ -110,6 +127,7 @@ for (const [name, device] of [
       const x0 = Math.round(vp.width * 0.45);
       const stroke = Math.round(vp.width * 0.25);
       let seen = 0;
+      let edges = 0;
       // About 0.0075 rad a point: 8 strokes turn well past half a circle.
       for (let turn = 0; turn <= 8; turn++) {
         if (turn > 0) {
@@ -119,21 +137,32 @@ for (const [name, device] of [
         }
         await page.waitForTimeout(250);
         for (const [i, f] of (await frames(page)).entries()) {
-          if (!f.plate) continue;
+          if (!f.disc) continue;
           seen++;
-          const where = `turn ${turn}, frame ${i}: plate ${JSON.stringify(f.plate)}`;
-          expect(f.plate.left, `${where} inside the left edge`).toBeGreaterThanOrEqual(0);
-          expect(f.plate.top, `${where} inside the top`).toBeGreaterThanOrEqual(0);
-          expect(f.plate.right, `${where} inside the right edge`).toBeLessThanOrEqual(vp.width);
-          expect(f.plate.bottom, `${where} inside the bottom`).toBeLessThanOrEqual(vp.height);
-          for (const c of f.controls)
-            expect(overlap(f.plate, c.box), `${where} off ${c.id} ${JSON.stringify(c.box)}`).toBe(
-              false,
-            );
+          const where = `turn ${turn}, frame ${i}: disc ${JSON.stringify(f.disc)}`;
+          expect(f.disc.left, `${where} inside the left edge`).toBeGreaterThanOrEqual(0);
+          expect(f.disc.top, `${where} inside the top`).toBeGreaterThanOrEqual(0);
+          expect(f.disc.right, `${where} inside the right edge`).toBeLessThanOrEqual(vp.width);
+          expect(f.disc.bottom, `${where} inside the bottom`).toBeLessThanOrEqual(vp.height);
+          expect(f.disc.right - f.disc.left, `${where} about 44 pt`).toBeCloseTo(44, 0);
+          expect(f.words, `${where} carries no words`).toBe('');
+          expect(f.rows, `${where} one row at the top`).toHaveLength(1);
+          expect(f.rows[0], `${where} the row`).toMatch(/Sparring teen\s*\d+:\d\d\s*\d+ m/);
+          if (f.edge) {
+            edges++;
+            for (const c of f.controls)
+              expect(overlap(f.disc, c.box), `${where} off ${c.id} ${JSON.stringify(c.box)}`).toBe(
+                false,
+              );
+          } else {
+            expect(f.stem, `${where} a short stem`).toBeLessThanOrEqual(41);
+          }
         }
       }
-      note(`${name}: ${seen} frames with the plate drawn`);
-      expect(seen, 'the plate was drawn').toBeGreaterThan(60);
+      note(`${name}: ${seen} frames with the disc drawn, ${edges} on the edge`);
+      expect(seen, 'the disc was drawn').toBeGreaterThan(60);
+      // Upright, the teen at the player's feet never leaves a tall view, so the edge is not
+      // reached every run; sideways it is (and its placement is unit-tested in comms.test.tsx).
     } finally {
       await context.close();
     }

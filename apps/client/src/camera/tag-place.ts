@@ -35,8 +35,13 @@ export interface TagLayout extends PromptLayout {
    * review: a tag beside a pickup pointed at the bedroll level with it, not at the item's ring).
    * A tag beside or below the object aims here, and sits level with it when that is clear.
    */
-  ring?: { x: number; y: number; rx?: number } | null;
+  ring?: { x: number; y: number; rx?: number; ry?: number } | null;
 }
+/*
+ * `ring.ry`: half the ring's drawn height (to its front edge), CSS px (#296 round 10 review: a
+ * Gather tag sat over the ring's front edge). With it the tag goes only above the ring, keeps
+ * off the whole ring, and its pointer aims into the ring's middle.
+ */
 /*
  * `ring.rx`: half the ring's drawn width at its centre, CSS px (#296 round 7: sideways, a tag
  * beside the bone stopped its tail short of the ring). A tag beside the ring then stands so its
@@ -86,6 +91,8 @@ const SLIDE_STEP = 2;
 /** Furthest the tag slides sideways before it tries beside the object, px. */
 const MAX_SHIFT = 240;
 const SHIFT_STEP = 4;
+/** Kept clear round the ring's drawn line (its band and dark edges), px. */
+const RING_CLEAR = 6;
 
 type Box = { left: number; top: number; right: number; bottom: number };
 
@@ -111,6 +118,15 @@ export function tagObstacles(target: ScreenRect, l: TagLayout): Box[] {
     },
     grow(target, BODY_GAP),
   ];
+  const ring = l.ring;
+  if (ring && ring.rx !== undefined && ring.ry !== undefined) {
+    out.push({
+      left: ring.x - ring.rx - RING_CLEAR,
+      top: ring.y - ring.ry - RING_CLEAR,
+      right: ring.x + ring.rx + RING_CLEAR,
+      bottom: ring.y + ring.ry + RING_CLEAR,
+    });
+  }
   for (const c of l.keepClear ?? []) out.push(grow(c, CONTROL_GAP));
   const p = l.player;
   if (p) {
@@ -154,7 +170,13 @@ export function placeTag(
   const leftEdge = inset.left + EDGE;
   const rightEdge = l.width - inset.right - EDGE;
   const obstacles = tagObstacles(target, l);
-  const tcx = (target.left + target.right) / 2;
+  // With the ring's full size known, the tag goes above the ring and the object, and points
+  // into the ring (#296 round 10).
+  const fullRing = l.ring && l.ring.rx !== undefined && l.ring.ry !== undefined ? l.ring : null;
+  const tcx = fullRing ? fullRing.x : (target.left + target.right) / 2;
+  const topOf = fullRing
+    ? Math.min(target.top, fullRing.y - fullRing.ry! - RING_CLEAR)
+    : target.top;
   const clampX = (left: number) => Math.min(rightEdge - w, Math.max(leftEdge, left));
   const box = (left: number, t: number): Box => ({ left, top: t, right: left + w, bottom: t + h });
   const clear = (b: Box): boolean =>
@@ -168,7 +190,11 @@ export function placeTag(
     let aimX = tcx;
     let aimY = target.top;
     const ring = l.ring;
-    if ((kind === 'BESIDE_RIGHT' || kind === 'BESIDE_LEFT' || kind === 'BELOW') && ring) {
+    if (fullRing) {
+      // Into the ring's middle, from above, whichever spot (#296 round 10).
+      aimX = fullRing.x;
+      aimY = fullRing.y;
+    } else if ((kind === 'BESIDE_RIGHT' || kind === 'BESIDE_LEFT' || kind === 'BELOW') && ring) {
       // #296 round 6 review: at the item's ring, never at whatever is level with the tag.
       aimX = ring.x;
       aimY = ring.y;
@@ -196,13 +222,13 @@ export function placeTag(
       case 'ABOVE': {
         const left = clampX(tcx - w / 2);
         for (const gap of TAG_GAPS) {
-          const b = box(left, target.top - gap - h);
+          const b = box(left, topOf - gap - h);
           if (clear(b)) return spot('ABOVE', b);
         }
         return null;
       }
       case 'SHIFTED': {
-        const t = target.top - TAG_GAPS[0] - h;
+        const t = topOf - TAG_GAPS[0] - h;
         const cx = l.crosshairX ?? l.width / 2;
         // Smallest slide first; at a tie, away from the crosshair.
         const away = tcx >= cx ? 1 : -1;
@@ -222,6 +248,20 @@ export function placeTag(
       case 'BESIDE_RIGHT':
       case 'BESIDE_LEFT': {
         const right = kind === 'BESIDE_RIGHT';
+        if (fullRing) {
+          // Still above the ring: beside the object, its bottom over the ring's top, the tail
+          // leaning down into the ring.
+          const reach = TAIL_MAX - 2;
+          const t = topOf - TAG_GAPS[0] - h;
+          for (const left of right
+            ? [fullRing.x - reach - 12, target.right + SIDE_GAP]
+            : [fullRing.x + reach + 12 - w, target.left - SIDE_GAP - w]) {
+            if (left !== clampX(left)) continue;
+            const b = box(left, t);
+            if (clear(b)) return spot(kind, b);
+          }
+          return null;
+        }
         const besideObject = right ? target.right + SIDE_GAP : target.left - SIDE_GAP - w;
         // Level with the ring if it can be (the tail then runs straight at it), else with the
         // object, so the tail crosses the gap.
@@ -264,6 +304,8 @@ export function placeTag(
         return null;
       }
       case 'BELOW': {
+        // Never below the ring: it would sit over its front edge (#296 round 10).
+        if (fullRing) return null;
         const b = box(clampX(tcx - w / 2), target.bottom + SIDE_GAP);
         return clear(b) ? spot('BELOW', b) : null;
       }

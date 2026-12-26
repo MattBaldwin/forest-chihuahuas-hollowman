@@ -276,10 +276,41 @@
   overscroll-behavior: contain;
 }
 
-/* More below: the last rows fade out, over a small mark. */
-.settingsWrap[data-more='true'] .settings {
-  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 40px), transparent);
-  mask-image: linear-gradient(180deg, #000 calc(100% - 40px), transparent);
+/*
+ * More below: the last rows fade out, over a small mark. #296 round 10: the fade ends before the
+ * box's edge, so a row cut off there is never seen sliced through its letters; scrolled down, the
+ * rows fade the same way under the top.
+ */
+.settingsWrap {
+  --fade-top: 0px;
+  --fade-bottom: 0px;
+  --fade-gone: 0px;
+}
+.settingsWrap[data-more='true'] {
+  --fade-bottom: 64px;
+  --fade-gone: 14px;
+}
+.settingsWrap[data-above='true'] {
+  --fade-top: 36px;
+  /* Where a section's title stays while its rows scroll (settings.module.css). */
+  --settings-title-stick: 36px;
+}
+.settingsWrap[data-more='true'] .settings,
+.settingsWrap[data-above='true'] .settings {
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    transparent 0,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent calc(100% - var(--fade-gone))
+  );
+  mask-image: linear-gradient(
+    180deg,
+    transparent 0,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent calc(100% - var(--fade-gone))
+  );
 }
 
 .moreMark {
@@ -313,6 +344,12 @@
 
 /* Sideways the panel lays its sections out in two columns: room for them. */
 @media (max-height: 500px) and (orientation: landscape) {
+  /* #296 round 10: the mark sits under the section titles' gutter, clear of the values (it lay
+     across an "80%" in the middle). */
+  .moreMark {
+    left: 52px;
+  }
+
   .sheet[data-view='SETTINGS'] {
     width: min(660px, 100%);
     padding-top: var(--space-4);

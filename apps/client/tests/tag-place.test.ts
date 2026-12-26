@@ -313,3 +313,50 @@ describe('#296 round 9: beside the ring, it slides a little to clear a button', 
     expect(s!.top + s!.height - ring.y).toBeGreaterThanOrEqual(10);
   });
 });
+
+describe('above its ring, pointing into it (#296 round 10 review)', () => {
+  // A Gather pile seen from behind and above: its ring lies round its foot, wider than the pile,
+  // its front edge lower on the screen than the pile's bottom.
+  const target = { left: 380, top: 300, right: 440, bottom: 350 };
+  const ring = { x: 410, y: 345, rx: 48, ry: 20 };
+  const ringBox = { left: 362, top: 325, right: 458, bottom: 365 };
+  const cases: [string, TagLayout][] = [
+    ['open ground', { ...side, crosshairY: 60, ring }],
+    // The spot right above taken (a button there): it slides, still above the ring.
+    [
+      'a button above',
+      {
+        ...side,
+        crosshairY: 60,
+        ring,
+        keepClear: [{ left: 330, top: 240, right: 400, bottom: 290 }],
+      },
+    ],
+    // No room above at all: no tag, never one below over the ring's front edge.
+    [
+      'no room above',
+      { ...side, crosshairY: 60, ring, safe: { top: 300, right: 0, bottom: 0, left: 0 } },
+    ],
+  ];
+  for (const [name, l] of cases)
+    it(`${name}: above the ring, off it, its tail from the bottom aimed at the ring's middle`, () => {
+      const s = placeTag(target, l, SIZE);
+      if (name === 'no room above') {
+        expect(s).toBeNull();
+        return;
+      }
+      expect(s).not.toBeNull();
+      expect(s!.kind).not.toBe('BELOW');
+      expect(overlaps(box(s!), ringBox)).toBe(false);
+      expect(s!.top + s!.height).toBeLessThanOrEqual(ring.y - ring.ry);
+      expect([s!.aimX, s!.aimY]).toEqual([ring.x, ring.y]);
+      // The tail leaves the bottom side and leans toward the ring's middle.
+      const path = tagPath(s!);
+      const pts = [...path.matchAll(/L(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [+m[1]!, +m[2]!]);
+      const tip = pts.reduce((a, b) => (b[1]! > a[1]! ? b : a));
+      expect(tip[1]).toBeGreaterThan(s!.top + s!.height);
+      expect(Math.abs(tip[0]! - ring.x)).toBeLessThan(
+        Math.abs(s!.left + s!.width / 2 - ring.x) + 0.5 || 1,
+      );
+    });
+});

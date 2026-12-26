@@ -136,7 +136,8 @@
   mask: var(--disc-mask, none) center / 100% 100% no-repeat;
 }
 
-/* The disc's glow and shadow, under it (not cut by its rim). */
+/* The disc's glow and shadow, under it (not cut by its rim). Pressed, it also draws the press
+   ring (end of this file). */
 .button::after {
   content: '';
   position: absolute;
@@ -146,6 +147,9 @@
   opacity: max(var(--touch-disc-floor), var(--touch-opacity));
   pointer-events: none;
   box-shadow: 0 2px 10px rgb(0 0 0 / 45%);
+  transition:
+    box-shadow 140ms ease-out,
+    scale 140ms ease-out;
 }
 
 .button > * {
@@ -371,13 +375,14 @@
 }
 
 /*
- * Nothing here (Use with nothing in reach): the same rim, and the whole button back (fainter), a
+ * Nothing here (Use with nothing in reach): the same rim, its glyph and word back (fainter), a
  * little smaller about its own middle so nothing round it moves. #296 round 8: drawn at 49 pt of
  * its 52 (round 7 drew it at 0.84 of 50: 42), and its touch area is that circle: 49 pt.
  */
 .button[data-quiet='true'] {
   color: var(--color-ink);
-  opacity: 0.6;
+  /* #296 round 10: the glyph and caption go faint, but the disc keeps a solid backing so it
+     reads over the world. */
   scale: 0.94;
 }
 
@@ -387,17 +392,41 @@
 
 .button[data-quiet='true']::before {
   border-width: 1.5px;
-  border-color: rgb(201 216 230 / 18%);
+  border-color: rgb(201 216 230 / 22%);
+  background: radial-gradient(circle at 50% 35%, rgb(24 32 41 / 96%), rgb(9 12 16 / 96%));
+  opacity: 1;
 }
 
 .button[data-quiet='true']::after {
-  box-shadow: 0 1px 6px rgb(0 0 0 / 35%);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 45%);
 }
 
 .button[data-quiet='true'] > svg {
-  opacity: 0.55;
+  opacity: 0.45;
 }
 
 .button[data-quiet='true'] .caption {
   color: var(--color-ink);
+  opacity: 0.6;
+}
+
+/*
+ * #296 round 10: pressed shows a bright ring growing outside the button, so a thumb that covers
+ * the disc still sees the press round its edge. Drawn on the glow layer (not cut by the rim) and
+ * last in this file, so it wins over every state's glow while held.
+ */
+.button[data-pressed='true']::after {
+  opacity: 1;
+  /* Grows past the button's own press shrink (0.92), so it lands outside the disc. */
+  scale: 1.16;
+  box-shadow:
+    0 0 0 3px rgb(255 236 200 / 90%),
+    0 0 12px 2px rgb(255 196 92 / 45%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The press ring still shows, at once, without growing. */
+  .button::after {
+    transition: none;
+  }
 }

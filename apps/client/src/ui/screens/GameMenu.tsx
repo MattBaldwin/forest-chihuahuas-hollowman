@@ -86,7 +86,11 @@ export function GameMenu({
               <CarvedEdge seed={81} />
               Done
             </button>
-            <div className={styles.settingsWrap} data-more={more.below ? 'true' : 'false'}>
+            <div
+              className={styles.settingsWrap}
+              data-more={more.below ? 'true' : 'false'}
+              data-above={more.above ? 'true' : 'false'}
+            >
               <div
                 className={styles.settings}
                 data-testid="menu-settings-view"
@@ -196,12 +200,16 @@ function useMoreBelow(): {
   ref: (el: HTMLDivElement | null) => void;
   update: () => void;
   below: boolean;
+  /** Scrolled down: rows are cut off at the top too (#296 round 10: they fade there as well). */
+  above: boolean;
 } {
   const [below, setBelow] = useState(false);
+  const [above, setAbove] = useState(false);
   const el = useRef<HTMLDivElement | null>(null);
   const update = useCallback(() => {
     const box = el.current;
     setBelow(!!box && box.scrollHeight - box.scrollTop - box.clientHeight > 2);
+    setAbove(!!box && box.scrollTop > 2);
   }, []);
   const observer = useRef<ResizeObserver | null>(null);
   const ref = useCallback(
@@ -217,7 +225,7 @@ function useMoreBelow(): {
     },
     [update],
   );
-  return { ref, update, below };
+  return { ref, update, below, above };
 }
 
 /** How the code is shared here: the system share sheet, or the join link copied. */
