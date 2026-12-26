@@ -7,6 +7,10 @@
  *
  * A marker off screen (or behind the camera) sits on the screen's edge with an arrow pointing
  * to it. Every marker shows its type and the distance from the local player.
+ *
+ * A `plate` marker (#296 round 8: a downed teammate) is drawn as one solid plate in the item
+ * tag's ink, its glyph, name, state and distance in a row, with a plain stem to the ground: it
+ * never fades below `PLATE_MIN_OPACITY`, and its edge inset follows its own width.
  */
 import { resolveText, type PingIcon } from '@fch/content';
 import { Vector3, type Camera } from 'three';
@@ -36,11 +40,18 @@ const HEAD_GAP = 10;
 const STEM_MAX = 320;
 /** The last part of a ping's life, ms, over which its marker fades out. */
 const FADE_MS = 2500;
+/** A plate marker is never fainter than this (#296 round 8), near or far. */
+export const PLATE_MIN_OPACITY = 0.85;
+/** A plate's half height, CSS px (`.marker[data-layout='plate'] .label`). */
+const PLATE_HALF_HEIGHT = 17;
+/** Gap kept between a plate and the screen's edge, CSS px. */
+const PLATE_EDGE_GAP = 10;
 
 interface Marker {
   root: HTMLDivElement;
   badge: HTMLDivElement;
   glyph: HTMLDivElement;
+  label: HTMLDivElement;
   name: HTMLSpanElement;
   distance: HTMLSpanElement;
   who: HTMLDivElement;
@@ -51,6 +62,8 @@ interface Marker {
   shownName: string;
   shownMetres: number;
   shownEdge: boolean | null;
+  /** A plate marker's half width, CSS px, measured when its text changes (0 otherwise). */
+  plateHalf: number;
 }
 
 /**
@@ -64,6 +77,8 @@ export interface MarkerLook {
   who?: string;
   /** How far the badge floats above the ground point, metres (`BADGE_RISE` if absent). */
   rise?: number;
+  /** One solid plate: glyph, `who`, `name` and the distance in a row (#296 round 8). */
+  plate?: boolean;
 }
 
 /** One marker to place: a live ping, or a status marker with its own look. */
@@ -79,9 +94,10 @@ function typeLook(pingType: string): MarkerLook | null {
  * A status marker (#42: a pack, a downed teammate) fades as you reach what it marks, so the thing
  * itself shows: full from 6 m, down to 30% at 2 m and closer. Placed pings keep full strength.
  */
-export function nearFade(pingType: string, metres: number): number {
+export function nearFade(pingType: string, metres: number, plate = false): number {
   if (!pingType.startsWith('status.') || metres < 0) return 1;
-  return Math.min(1, Math.max(0.3, 0.3 + (0.7 * (metres - 2)) / 4));
+  const fade = Math.min(1, Math.max(0.3, 0.3 + (0.7 * (metres - 2)) / 4));
+  return plate ? Math.max(PLATE_MIN_OPACITY, fade) : fade;
 }
 
 const ground = new Vector3();
@@ -96,6 +112,8 @@ export class PingMarkerLayer {
   private readonly nameOf: (playerId: string) => string | undefined;
   private readonly doc: Document;
   private readonly source: (now: number) => readonly MarkerEntry[];
+  /** The viewport width this frame, for a plate's edge inset. */
+  private width = 0;
 
   /**
    * `source` gives the markers to place each frame: the live pings by default; another layer
@@ -135,6 +153,7 @@ export class PingMarkerLayer {
     height: number = this.doc.defaultView?.innerHeight ?? 0,
   ): void {
     const pings = this.source(now);
+    this.width = width;
     // Release markers whose ping went away.
     for (const [id, marker] of this.active) {
       if (!pings.some((p) => p.pingId === id)) this.release(id, marker);
@@ -149,6 +168,7 @@ export class PingMarkerLayer {
       } else if (marker.shownName !== look.name) {
         marker.shownName = look.name;
         marker.name.textContent = look.name;
+        if (look.plate) this.measurePlate(marker);
       }
       this.place(marker, ping, camera, player, now, width, height, look.rise ?? BADGE_RISE);
     }
@@ -178,8 +198,12 @@ export class PingMarkerLayer {
     const gy = (1 - (behind ? -ground.y : ground.y)) * 0.5 * height;
     let bx = (top.x + 1) * 0.5 * width;
     let by = (1 - top.y) * 0.5 * height;
+    // A plate keeps its whole width on screen; a badge its circle and arrow.
+    const plate = m.plateHalf > 0;
+    const edgeX = plate ? Math.min(width / 2, m.plateHalf + PLATE_EDGE_GAP + 14) : EDGE;
+    const edgeY = plate ? PLATE_HALF_HEIGHT + PLATE_EDGE_GAP + 14 : EDGE;
     const onScreen =
-      !behind && bx >= EDGE && bx <= width - EDGE && by >= EDGE && by <= height - EDGE;
+      !behind && bx >= edgeX && bx <= width - edgeX && by >= edgeY && by <= height - edgeY;
     let angle = 0;
     if (!onScreen) {
       // Push the badge out from the centre along its direction until it meets the inset edge.
@@ -188,15 +212,15 @@ export class PingMarkerLayer {
       const dx = gx - cx;
       let dy = gy - cy;
       if (behind) dy = Math.max(dy, Math.abs(dx) * 0.2 + 1); // behind reads as "below"
-      const sx = (cx - EDGE) / Math.max(Math.abs(dx), 1e-6);
-      const sy = (cy - EDGE) / Math.max(Math.abs(dy), 1e-6);
+      const sx = (cx - edgeX) / Math.max(Math.abs(dx), 1e-6);
+      const sy = (cy - edgeY) / Math.max(Math.abs(dy), 1e-6);
       const s = Math.min(sx, sy);
       bx = cx + dx * s;
       by = cy + dy * s;
       angle = Math.atan2(dy, dx);
     }
     if (onScreen && player) {
-      by = this.clearOfPlayer(camera, player, bx, by, width, height);
+      by = this.clearOfPlayer(camera, player, bx, by, width, height, m.plateHalf);
     }
     if (m.shownEdge !== !onScreen) {
       m.shownEdge = !onScreen;
@@ -207,19 +231,39 @@ export class PingMarkerLayer {
       m.shownMetres = metres;
       m.distance.textContent = metres < 0 ? '' : `${metres} m`;
     }
-    // Nearer markers a little larger, far ones never smaller than readable.
-    const scale = metres < 0 ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));
+    // Nearer markers a little larger, far ones never smaller than readable; a plate keeps its size.
+    const scale = metres < 0 || plate ? 1 : Math.min(1.1, Math.max(0.82, 1.12 - metres / 180));
     const left = now - ping.expiresAt + FADE_MS;
     const fade = left > 0 ? Math.max(0, 1 - left / FADE_MS) : 1;
-    m.root.style.opacity = (fade * nearFade(ping.pingType, metres)).toFixed(3);
+    m.root.style.opacity = (fade * nearFade(ping.pingType, metres, plate)).toFixed(3);
     m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
     if (onScreen) {
       // The stem joins the badge to the ground point below it.
       const stem = Math.max(0, Math.min(STEM_MAX, gy - by) / scale);
       m.stem.style.height = `${stem.toFixed(1)}px`;
+    } else if (plate) {
+      // The arrow sits just outside the plate, where the line toward the target leaves it.
+      const ux = Math.cos(angle);
+      const uy = Math.sin(angle);
+      const reach =
+        Math.min(
+          m.plateHalf / Math.max(Math.abs(ux), 1e-6),
+          PLATE_HALF_HEIGHT / Math.max(Math.abs(uy), 1e-6),
+        ) + 9;
+      m.arrow.style.transform = `translate(${(ux * reach).toFixed(1)}px, ${(uy * reach).toFixed(1)}px) rotate(${angle.toFixed(3)}rad)`;
     } else {
       m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
     }
+  }
+
+  /** A plate's half width from its laid-out size (once per text change, not per frame). */
+  private measurePlate(m: Marker): void {
+    const w = m.label.getBoundingClientRect().width || m.label.offsetWidth;
+    // Before layout (or in tests) a fair guess: about 8.5 px a character, the glyph and padding.
+    const chars = (m.who.textContent ?? '').length + (m.name.textContent ?? '').length + 5;
+    const wide = w > 0 ? w : 60 + 8.5 * chars;
+    const most = this.width > 0 ? this.width - 2 * PLATE_EDGE_GAP : 400;
+    m.plateHalf = Math.min(Math.max(wide, 80), most) / 2;
   }
 
   /**
@@ -234,6 +278,7 @@ export class PingMarkerLayer {
     by: number,
     width: number,
     height: number,
+    plateHalf = 0,
   ): number {
     feet.set(player.x, player.y, player.z).project(camera);
     head.set(player.x, player.y + PLAYER_HEIGHT, player.z).project(camera);
@@ -242,10 +287,13 @@ export class PingMarkerLayer {
     const fy = (1 - feet.y) * 0.5 * height;
     const hy = (1 - head.y) * 0.5 * height;
     const halfBody = Math.max(18, (fy - hy) * 0.3);
-    const overlapsX = Math.abs(bx - px) < halfBody + MARK_HALF_WIDTH;
-    const overlapsY = by - MARK_ABOVE < fy && by + 19 > hy - HEAD_GAP;
+    const halfWidth = plateHalf > 0 ? plateHalf : MARK_HALF_WIDTH;
+    const above = plateHalf > 0 ? PLATE_HALF_HEIGHT : MARK_ABOVE;
+    const below = plateHalf > 0 ? PLATE_HALF_HEIGHT : 19;
+    const overlapsX = Math.abs(bx - px) < halfBody + halfWidth;
+    const overlapsY = by - above < fy && by + below > hy - HEAD_GAP;
     if (!overlapsX || !overlapsY) return by;
-    return Math.max(EDGE, Math.min(by, hy - HEAD_GAP - 19));
+    return Math.max(EDGE, Math.min(by, hy - HEAD_GAP - below));
   }
 
   private make(): Marker {
@@ -272,6 +320,7 @@ export class PingMarkerLayer {
       root,
       badge,
       glyph,
+      label,
       name,
       distance,
       who,
@@ -281,6 +330,7 @@ export class PingMarkerLayer {
       shownName: '',
       shownMetres: Number.NaN,
       shownEdge: null,
+      plateHalf: 0,
     };
   }
 
@@ -292,15 +342,25 @@ export class PingMarkerLayer {
     m.shownEdge = null;
     m.root.style.setProperty('--ping-color', color);
     m.root.dataset.pingType = ping.pingType;
-    m.glyph.innerHTML = glyphSvg(icon, 22);
+    m.root.dataset.layout = look.plate ? 'plate' : 'badge';
+    m.glyph.innerHTML = glyphSvg(icon, look.plate ? 20 : 22);
     m.name.textContent = name;
     m.shownName = name;
     // Plain text: names are sanitized by the authority and never parsed as markup.
     m.who.textContent = look.who ?? this.nameOf(ping.playerId) ?? '';
+    // A plate holds the glyph and the name in its own row; a badge has them round it.
+    if (look.plate) m.label.prepend(m.glyph, m.who);
+    else {
+      m.badge.append(m.glyph);
+      m.root.append(m.who);
+    }
     m.root.style.display = '';
+    if (look.plate) this.measurePlate(m);
+    else m.plateHalf = 0;
     // A short pop and a ring that pulses a few times draw the eye to a fresh ping.
-    if (this.doc.timeline && m.badge.animate) {
-      m.badge.animate(
+    const pop: HTMLElement = look.plate ? m.label : m.badge;
+    if (this.doc.timeline && typeof pop.animate === 'function') {
+      pop.animate(
         [
           { transform: 'scale(0.4)', opacity: 0 },
           { transform: 'scale(1.12)', opacity: 1, offset: 0.6 },

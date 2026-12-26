@@ -356,10 +356,36 @@
     flex: 1;
     min-width: 0;
   }
+  /*
+   * #296 round 8: each section's title sits in a gutter beside its rows rather than on a line of
+   * its own above them, and a hairline parts the sections, so at least four rows show at once.
+   */
+  .section {
+    position: relative;
+    padding-left: calc(var(--section-gutter) + var(--space-4));
+  }
+  .section + .section {
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--color-line);
+  }
   .sectionTitle {
-    margin-bottom: 0;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: var(--section-gutter);
+    /* Level with the middle of the section's first 44 pt row. */
+    min-height: 44px;
+    margin: 0;
+    line-height: 1.25;
+  }
+  .section + .section > .sectionTitle {
+    top: var(--space-2);
+  }
+  .sectionTitle::after {
+    display: none;
   }
   .panel {
-    gap: var(--space-3);
+    --section-gutter: 104px;
+    gap: var(--space-2);
   }
 }

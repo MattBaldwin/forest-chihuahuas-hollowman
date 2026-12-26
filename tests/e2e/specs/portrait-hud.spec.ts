@@ -273,6 +273,26 @@ for (const [orientation, viewport] of [
       expect(list.y + list.height, 'the settings end inside the screen').toBeLessThanOrEqual(
         vp.height,
       );
+      // #296 round 8: at least four whole rows show at once, and sideways the list runs to the
+      // panel's bottom edge (no strip of padding under it).
+      const shown = await page.getByTestId('menu-settings-view').evaluate((view) => {
+        const box = view.getBoundingClientRect();
+        const controls = [
+          ...view.querySelectorAll(
+            'input[type="checkbox"], input[type="range"], [role="radiogroup"]',
+          ),
+        ];
+        const whole = controls.filter((c) => {
+          const r = c.getBoundingClientRect();
+          return r.height > 0 && r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5;
+        }).length;
+        const sheet = view.closest('[data-view]')!.getBoundingClientRect();
+        return { whole, gap: sheet.bottom - box.bottom };
+      });
+      expect(shown.whole, 'whole rows in view').toBeGreaterThanOrEqual(4);
+      if (vp.width > vp.height) {
+        expect(shown.gap, 'the list reaches the bottom edge').toBeLessThanOrEqual(2);
+      }
       await page.getByTestId('menu-settings-done').tap();
       await expect(page.getByTestId('menu-back')).toBeVisible();
       await expect(page.getByTestId('game-hud')).toBeVisible();
