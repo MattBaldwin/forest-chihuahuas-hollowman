@@ -153,6 +153,9 @@ const UPPER_BODY_WEIGHT_MAX = 49;
 /** Scale a severed bone collapses to (not 0: a singular matrix breaks skinning normals). */
 const SEVERED_SCALE = 1e-4;
 
+/** A standing body drawn on the faded program for an edge tint: no visible fade. */
+export const EDGE_TINT_OPACITY = 0.999;
+
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 export class CharacterView {
   readonly root = new Group();
@@ -408,6 +411,22 @@ export class CharacterView {
         m.opacity = (cut > 0 ? o * o : o) * ((m.userData.fchOpacity as number | undefined) ?? 1);
       }
     });
+  }
+
+  /**
+   * Tint a standing body's visible edge in `color`, or stop with null (#296 round 12 review: the
+   * foe a swing would land on, when the local player stands in front of its head). The edge rides
+   * on the faded body's own program: the body is drawn at `EDGE_TINT_OPACITY` (no visible change)
+   * so no new shader program compiles mid-fight. A body already faded keeps its fade.
+   */
+  setEdgeTint(color: Color | null): void {
+    if (color) {
+      if (this.opacityNow >= 1) this.setOpacity(EDGE_TINT_OPACITY);
+      this.setOutline(color);
+      return;
+    }
+    this.setOutline(null);
+    if (this.opacityNow === EDGE_TINT_OPACITY) this.setOpacity(1);
   }
 
   /**
