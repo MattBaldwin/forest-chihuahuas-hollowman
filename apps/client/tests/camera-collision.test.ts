@@ -109,6 +109,39 @@ describe('camera collision against the Rapier world', () => {
     predictor.dispose();
   });
 
+  it('never cuts in on a player who stands up past what they crawled under (#333)', () => {
+    // A fallen trunk 1.5 m up, across the way.
+    const predictor = predictorFor({
+      ...FLAT_GROUND,
+      primitives: [
+        {
+          shape: { type: 'BOX', halfExtents: { x: 4, y: 0.25, z: 0.25 } },
+          position: { x: 0, y: 1.75, z: -2 },
+        },
+      ],
+    });
+    for (const aspect of [390 / 844, 844 / 390]) {
+      const cam = new ThirdPersonCamera();
+      cam.setCollider(physicsCollider(predictor));
+      cam.setAspect(aspect);
+      for (let i = 0; i < 120; i++) cam.update(base, 1 / 60);
+      const full = cam.boomLength;
+      let last = cam.camera.position.clone();
+      for (let t = 0; t < 7; t += 1 / 60) {
+        const z = -Math.max(0, t - 0.25) * 1.7;
+        const roofed = z < -1.4 && z > -2.6;
+        const crouched = z > -2.6;
+        cam.update({ ...base, focus: { x: 0, y: 0, z }, crouched, roofed }, 1 / 60);
+        const now = cam.camera.position.clone();
+        expect(cam.boomLength, `boom at ${z}`).toBeGreaterThan(full - 0.05);
+        // Its own way up and down and the walk (m/s): no jump.
+        expect(now.distanceTo(last) * 60, `at ${z}`).toBeLessThan(16);
+        last = now;
+      }
+    }
+    predictor.dispose();
+  });
+
   it('never goes into the ground, looking up from low down or down from high up', () => {
     const predictor = predictorFor(FLAT_GROUND);
     const cam = new ThirdPersonCamera();

@@ -1,3 +1,4 @@
+import { lowSpot, withLowLog } from './low-log';
 import {
   MAX_PLAYERS,
   NO_INTEREST,
@@ -203,8 +204,9 @@ export class LocalGameHost {
       this.profiler = new simModule.TickProfiler(this.now, TIMING_REPORT_TICKS);
       this.profiler.enabled = this.profiling;
     }
-    const world =
+    let world =
       typeof this.options.world === 'function' ? this.options.world() : this.options.world;
+    if (world && this.options.spawnNear === 'low') world = withLowLog(world);
     const scenario = this.options.scenario;
     const start =
       scenario && simModule.startStateForScenario && simModule.defaultContent
@@ -499,6 +501,7 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
   if (kind === 'stash') return spawnAtStash(sim);
   if (kind === 'clear') return spawnInTheClear(sim, world);
+  if (kind === 'low') return spawnBeforeLowLog(sim, world);
   if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
@@ -624,6 +627,15 @@ function spawnBesideLog(sim: Sim, world: WorldData): void {
     });
     return;
   }
+}
+
+/** `?spawn=low` (#333): before the trunk that `withLowLog` leaned against a tree, facing it. */
+function spawnBeforeLowLog(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  // It is in the world already: find the same spot in the world without it.
+  const spot = lowSpot({ ...world, logs: world.logs.slice(0, -1) });
+  if (motion && spot)
+    sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, ...spot.start, vx: 0, vy: 0, vz: 0 });
 }
 
 /**

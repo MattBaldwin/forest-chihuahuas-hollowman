@@ -39,6 +39,8 @@ import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { playCue } from '../audio/cues';
 import { attackStep } from '../net/attack-step';
+import { withLowLog } from '../net/low-log';
+import { wantsTestSpawn } from '../net/starter-kit';
 import { dodgePast } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
@@ -527,11 +529,14 @@ export function createGameScene({
       const seed = session.welcome?.seed;
       if (seed === undefined) throw new TransportError('DISCONNECTED');
       const {
-        world: worldData,
+        world: seedWorld,
         terrain: terrainMesh,
         textures,
       } = await (early?.seed === seed ? early.world : loadClientWorld(seed));
       provideTexturePixels(textures);
+      // A test launch may ask for a trunk to crawl under (#333); the authority adds the same one.
+      const low = launch && wantsTestSpawn(window.location.search) === 'low';
+      const worldData = low ? withLowLog(seedWorld) : seedWorld;
       gameLoadMark('worldgen');
       const staticWorld = worldColliders(worldData);
       // The camera collides with its own world, built here behind the loading screen: the same

@@ -117,8 +117,10 @@ export const THIN_EASE_RATE = 6;
 
 /** How fast the view goes down and up with a crouch (1/s): there before the body is (0.25 s). */
 const CROUCH_RATE = 14;
-/** How fast the view tilts back once out from under a roof (1/s). */
-const LEVEL_OUT = 4;
+/** How fast it comes back up, and tilts back once out from under a roof (1/s). */
+const RISE_RATE = 5;
+/** Heights on the way up at which it is checked against what they crawled under. */
+const RISE_STEPS = 4;
 
 export const DEFAULT_CAMERA: CameraConfig = {
   pivotHeight: 1.6,
@@ -279,6 +281,8 @@ export class ThirdPersonCamera {
   private crouch = 0;
   /** How far the boom is held level under a roof (0..1). */
   private level = 0;
+  /** Whether the standing view is still cut short by the roof they came out from under. */
+  private beneath = false;
   /** The fighting view: [0] how far it is in (0..1), [1] how fast that changes (1/s). */
   private readonly fight = new Float64Array(2);
   /** How far it is back for a dodge (0..1), and how fast that changes (1/s). */
@@ -390,8 +394,11 @@ export class ThirdPersonCamera {
     const c = this.active;
     const collider = this.collider;
     this.aimBlend = damp(this.aimBlend, input.aiming ? 1 : 0, c.aimRate, dt);
-    this.crouch = damp(this.crouch, input.crouched ? 1 : 0, CROUCH_RATE, dt);
     this.shoulderBlend = damp(this.shoulderBlend, input.side, c.shoulderRate, dt);
+    const under = input.roofed === true || this.beneath;
+    const low = input.crouched === true || under;
+    this.crouch = damp(this.crouch, low ? 1 : 0, low ? CROUCH_RATE : RISE_RATE, dt);
+    this.level = damp(this.level, under ? 1 : 0, under ? CROUCH_RATE : RISE_RATE, dt);
     // The spring's exact answer after `dt`, so it looks the same at any frame rate.
     spring(this.fight, input.fighting ? 1 : 0, input.fighting ? FIGHT_IN : FIGHT_OUT, dt);
     // Coming in again after a dodge is part of the fighting view, and as gentle.
@@ -474,31 +481,34 @@ export class ThirdPersonCamera {
     const sx = px + rx * side * sideAllowed;
     const sz = pz + rz * side * sideAllowed;
 
-    // Out from under it, level still until the boom is clear of its edge too.
-    let level = input.roofed === true;
-    if (!level && lift > 0.01 && collider) {
-      const up = pitch - lift;
-      const flat = Math.cos(up);
-      level =
-        collider.sweepSphere(
-          sx,
-          py,
-          sz,
-          sinYaw * flat,
-          -Math.sin(up),
-          cosYaw * flat,
-          distance,
-          c.collisionRadius,
-        ) !== null;
-    }
-    this.level = damp(this.level, level ? 1 : 0, level ? CROUCH_RATE : LEVEL_OUT, dt);
-
     let allowed = distance;
     if (distance < 1e-6) {
       allowed = 0;
     } else if (collider) {
       const hit = collider.sweepSphere(sx, py, sz, -lx, -ly, -lz, distance, c.collisionRadius);
       if (hit !== null) allowed = Math.min(distance, Math.max(c.minDistance, hit));
+    }
+    // Out from under a roof and standing up, the view stays low until it can rise to the standing
+    // one without meeting what they crawled under, unless it is itself cut short.
+    this.beneath = false;
+    if (collider && this.level > 0.01 && allowed === distance && distance > 1e-6) {
+      const high = clamp(input.pitch + viewPitch, -MAX_PITCH, MAX_PITCH);
+      for (let k = 1; k <= RISE_STEPS && !this.beneath; k++) {
+        const t = k / RISE_STEPS;
+        const up = Math.min(high, 0) * t + Math.max(high, 0);
+        const flat = Math.cos(up);
+        this.beneath =
+          collider.sweepSphere(
+            sx,
+            input.focus.y + c.crouchPivotHeight + (c.pivotHeight - c.crouchPivotHeight) * t,
+            sz,
+            sinYaw * flat,
+            -Math.sin(up),
+            cosYaw * flat,
+            distance,
+            c.collisionRadius,
+          ) !== null;
+      }
     }
     this.currentDistance = Math.min(
       allowed,
