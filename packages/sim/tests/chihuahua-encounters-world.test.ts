@@ -98,9 +98,19 @@ describe('wild chihuahua encounters in a generated world (#64)', () => {
     expect(wild()).toContain(dog);
   });
 
-  it('switched off (every shipped preset), never', () => {
+  it('switched off (every shipped preset), never; so nothing can be recruited (#64 part b)', () => {
+    expect(CONTENT.all(SessionPresetType).every((p) => !p.chihuahuaEncounters.enabled)).toBe(true);
     const { sim, wild } = game();
+    sim.events.drain();
     for (let t = 0; t < 20 * (PRESET.first.withinSeconds + 10); t++) sim.tickOnce();
     expect(wild()).toEqual([]);
+    // The recruitment screens draw only from these: an empty wild list, an empty party.
+    expect(sim.wildChihuahuaSync()).toMatchObject({ chihuahuas: [] });
+    expect(sim.partySync('p')).toMatchObject({ party: { members: [] } });
+    expect(sim.events.drain().filter((e) => e.type.startsWith('CHIHUAHUA_'))).toEqual([]);
+    const self = sim.playerEntity('p')!;
+    expect(sim.handleIntent('p', { type: 'RECRUIT', targetEntity: self, method: 0 })).toMatchObject(
+      { ok: false },
+    );
   });
 });

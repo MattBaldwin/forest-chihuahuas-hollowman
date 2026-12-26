@@ -49,6 +49,13 @@ from the chihuahua type's `recruitment` list, and no content id is special.
   lists in ROT13, so the source doesn't spell them out. Its words match whole words after
   lookalike folding. A short severe list also matches inside words, and a test set of innocent
   names (Scunthorpe, Dickens, Shitzu …) must pass. Names are drawn only as React text.
+- **Off by default, behind the encounters switch:** recruitment acts only on wild chihuahuas,
+  and those come only from part a's encounters (`chihuahuaEncounters.enabled`, false in every
+  shipped preset). Test builds turn it on with the test-start switch or `?chihuahuas=on`, and
+  `?spawn=chihuahua.<type>` places one. The HUD draws only from what the authority sends (the
+  wild list, the party, its cues). With encounters off, both lists stay empty and nothing barks,
+  so no recruitment screen shows. A second switch would only repeat the first, so there is none.
+  A test pins this in a generated world.
 - **Types on the client:** the snapshot's wire format doesn't carry a chihuahua's type, so an
   additive `WILD_CHIHUAHUAS` event says it as each one appears, and in full on join.
 
