@@ -1,0 +1,388 @@
+/*
+ * The crafting tab (#307), inside the inventory panel and in its style: Barlow for the interface,
+ * the cold palette for chrome, rarity colours only on item frames, ember for the one action.
+ * The tab scrolls under the panel's header (as the pack does, #360); Make stays in reach at the
+ * bottom of what is shown.
+ */
+
+.craft {
+  display: grid;
+  grid-template-columns: 300px 340px;
+  gap: var(--space-6);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Room for focus rings inside the scrolled box. */
+  margin: -4px;
+  padding: 4px;
+}
+
+.listColumn {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sectionLabel {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+.sectionMeta {
+  letter-spacing: 0.08em;
+  text-transform: none;
+  font-weight: 500;
+  opacity: 0.8;
+}
+.hintsLabel {
+  margin-top: var(--space-4);
+}
+
+.empty {
+  margin: 0 0 var(--space-3);
+  color: var(--color-ink-soft);
+}
+
+/* --- Recipe rows ------------------------------------------------------------------------------ */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.row {
+  --rarity: var(--color-line-strong);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: 6px var(--space-3) 6px 6px;
+  color: var(--color-ink);
+  text-align: left;
+  font: inherit;
+  background: linear-gradient(180deg, #0f151b, #0b1015);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition:
+    border-color var(--transition-fast),
+    background var(--transition-fast);
+}
+.row:hover {
+  border-color: var(--color-line-strong);
+}
+.row[aria-selected='true'] {
+  border-color: color-mix(in srgb, var(--color-ember) 70%, transparent);
+  background:
+    radial-gradient(circle at 0% 50%, rgb(255 122 47 / 10%), transparent 60%),
+    linear-gradient(180deg, #121920, #0d1217);
+}
+.row:focus-visible {
+  outline: 2px solid var(--color-flame);
+  outline-offset: 2px;
+}
+
+.rowIcon,
+.detailIcon,
+.needIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: var(--radius-sm);
+  background:
+    radial-gradient(
+      circle at 50% 40%,
+      color-mix(in srgb, var(--rarity, var(--color-line-strong)) 18%, transparent),
+      transparent 72%
+    ),
+    #0a0e12;
+  border: 1px solid color-mix(in srgb, var(--rarity, var(--color-line-strong)) 55%, transparent);
+}
+.rowIcon {
+  width: 44px;
+  height: 44px;
+}
+.icon {
+  color: var(--color-ink);
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 60%));
+}
+.icon[data-icon='rendered'] {
+  width: 92%;
+  filter: none;
+}
+
+.rowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.rowName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  line-height: 1.15;
+}
+.rowStatus {
+  overflow: hidden;
+  font-size: var(--font-size-xs);
+  line-height: 1.2;
+  color: var(--color-ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row[data-status='READY'] .rowStatus {
+  color: var(--color-flame);
+}
+.row[data-status='LOCKED'] .rowName {
+  color: var(--color-ink-soft);
+}
+
+.new {
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #1a0d05;
+  background: var(--color-flame);
+  border-radius: 999px;
+}
+
+/* --- Hints ---------------------------------------------------------------------------------- */
+
+.hints {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hint {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  padding: 6px var(--space-3) 6px 6px;
+  font-size: var(--font-size-sm);
+  line-height: 1.25;
+  color: var(--color-ink-soft);
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-md);
+}
+.hintMark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  font-family: var(--font-lore);
+  font-size: var(--font-size-lg);
+  color: var(--color-fog);
+  border-radius: 50%;
+  background: rgb(201 216 230 / 5%);
+}
+
+/* --- The selected recipe ---------------------------------------------------------------------- */
+
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  background: rgb(201 216 230 / 3%);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+}
+.detailHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.detailIcon {
+  width: 72px;
+  height: 72px;
+}
+.detailTitle {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.detailName {
+  font-family: var(--font-lore);
+  font-size: var(--font-size-lg);
+  line-height: 1.1;
+}
+.detailMakes {
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-soft);
+}
+.description {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+  color: var(--color-ink-soft);
+}
+
+.needs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: var(--space-3) 0 0;
+  list-style: none;
+  border-top: 1px solid var(--color-line);
+}
+.need {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+.needIcon {
+  width: 32px;
+  height: 32px;
+}
+.needName {
+  flex: 1;
+  min-width: 0;
+}
+.needCount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-soft);
+}
+.have {
+  color: var(--color-ink);
+}
+.need[data-short='true'] .have {
+  color: var(--color-danger-text);
+}
+
+.where {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-ink-soft);
+}
+
+.makeRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: auto;
+}
+.make {
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #1a0d05;
+  background: linear-gradient(180deg, var(--color-flame), var(--color-ember));
+  border: 0;
+  border-radius: var(--radius-md);
+  box-shadow:
+    0 0 0 1px rgb(255 196 92 / 40%),
+    0 6px 18px rgb(255 122 47 / 22%);
+  cursor: pointer;
+}
+.make:focus-visible {
+  outline: 2px solid var(--color-moon);
+  outline-offset: 3px;
+}
+.make:disabled {
+  color: var(--color-ink-soft);
+  background: #151b21;
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  cursor: default;
+}
+.reason {
+  min-height: 1.2em;
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-danger-text);
+}
+.detail[data-status='READY'] .reason:not([data-refused]) {
+  color: var(--color-flame);
+}
+
+/* --- Phones ------------------------------------------------------------------------------------ */
+
+/* Upright: the list, then the recipe; Make stays at the bottom of the screen, in thumb reach. */
+@media (max-width: 760px) {
+  .craft {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .detail {
+    padding: var(--space-3);
+  }
+  .makeRow {
+    position: sticky;
+    bottom: -4px;
+    margin: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3));
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    background: linear-gradient(180deg, rgb(14 19 24 / 0%), rgb(14 19 24 / 96%) 30%);
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  }
+}
+
+/* Sideways: the list and the recipe side by side, each its own height, the recipe compact. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .craft {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+  .sectionLabel {
+    margin-bottom: var(--space-2);
+  }
+  .row {
+    min-height: 48px;
+    padding: 2px var(--space-3) 2px 2px;
+  }
+  .detail {
+    position: sticky;
+    top: 0;
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+  .detailIcon {
+    width: 56px;
+    height: 56px;
+  }
+  .description {
+    display: none;
+  }
+  .needs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px var(--space-3);
+    padding-top: var(--space-2);
+  }
+  .makeRow {
+    position: static;
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+  .make {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .row {
+    transition: none;
+  }
+}

@@ -84,6 +84,7 @@ import { gameContent } from '../content';
 import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
+import { resetCraftingState } from '../state/crafting-store';
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
@@ -1041,6 +1042,7 @@ export function createGameScene({
       gathering?.dispose();
       gathering = null;
       resetInteractionState();
+      resetCraftingState();
       vegetation?.dispose();
       vegetation = null;
       atmosphere?.dispose();

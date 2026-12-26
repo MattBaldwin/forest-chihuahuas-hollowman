@@ -542,6 +542,11 @@ export interface Sim {
    */
   recipesSync(playerId: string): SimEvent | undefined;
   /**
+   * Where the campfire, the crafting station of `CAMPFIRE` recipes, burns and its radius (#307),
+   * metres: for test spawns and hints. The sim measures reach from it.
+   */
+  readonly campfire: Readonly<{ x: number; z: number; radius: number }>;
+  /**
    * Spawn an enemy of `enemy` content id standing at (x, z) (on the ground unless `y` is given),
    * with its AI (#44). Returns its entity id. Throws for an unknown id.
    */
@@ -906,12 +911,13 @@ export function createSim(options: SimOptions): Sim {
     options.craftingOn ??
     sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').crafting ??
     false;
+  const craftingConfig: CraftingConfig = { ...DEFAULT_CRAFTING, ...options.config?.crafting };
   const crafting = createCrafting({
     c,
     events,
     tick: () => tick,
     content,
-    config: { ...DEFAULT_CRAFTING, ...options.config?.crafting },
+    config: craftingConfig,
     on: craftingOn,
     inventory,
     stash,
@@ -1484,6 +1490,7 @@ export function createSim(options: SimOptions): Sim {
       const eid = players.get(playerId);
       return eid === undefined ? [] : crafting.known(eid);
     },
+    campfire: { ...craftingConfig.campfire },
     recipesSync(playerId) {
       const eid = players.get(playerId);
       return eid === undefined ? undefined : crafting.sync(eid);

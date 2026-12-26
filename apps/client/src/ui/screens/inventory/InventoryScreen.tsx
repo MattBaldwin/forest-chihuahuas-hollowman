@@ -21,7 +21,10 @@ import {
 } from 'react';
 import { gameContent } from '../../../content';
 import { dispatchIntent, useGameState, type ClientGameState } from '../../../state/game-store';
+import { useCraftingState } from '../../../state/crafting-store';
 import { useViewState } from '../../../state/view-store';
+import { CraftingPanel } from '../crafting/CraftingPanel';
+import { craftList } from '../crafting/crafting-model';
 import { Icon, ItemIcon, SLOT_ICON } from './icons';
 import {
   CATEGORY_LABEL,
@@ -147,6 +150,8 @@ export function InventoryScreen() {
   const lastRefusal = useGameState((s) => s.lastRefusal);
   const stash = useGameState((s) => s.stash);
   const stashOpen = useViewState((s) => s.stashOpen);
+  const knownRecipes = useCraftingState((s) => s.known);
+  const freshRecipes = useCraftingState((s) => s.fresh.size);
   return (
     <InventoryView
       inventory={inventory}
@@ -156,6 +161,8 @@ export function InventoryScreen() {
       paused={paused}
       lastRefusal={lastRefusal}
       stash={stashOpen ? (stash?.inventory ?? null) : null}
+      knownRecipes={knownRecipes}
+      freshRecipes={freshRecipes}
     />
   );
 }
@@ -169,6 +176,14 @@ export type InventoryViewProps = Pick<
    * of the paper doll. Null or absent for the plain inventory.
    */
   stash?: InventoryState | null;
+  /** The tab it opens on (#307): the pack, or crafting where the game has it. */
+  initialTab?: 'PACK' | 'CRAFT';
+  /** The recipes the player knows (#307); null or absent where the game has no crafting. */
+  knownRecipes?: ReadonlySet<string> | null;
+  /** How many recipes were learnt since the crafting tab last showed them. */
+  freshRecipes?: number;
+  /** The crafting tab (a prop so tests can render it without the stores). */
+  craftingPanel?: (inventory: InventoryState | null) => ReactNode;
 };
 
 /** The screen itself, from the authority's state (testable without the store). */
@@ -180,6 +195,10 @@ export function InventoryView({
   paused,
   lastRefusal,
   stash = null,
+  initialTab = 'PACK',
+  knownRecipes = null,
+  freshRecipes = 0,
+  craftingPanel = (pack) => <CraftingPanel inventory={pack} />,
 }: InventoryViewProps) {
   const slots = useMemo(() => inventory?.slots ?? [], [inventory]);
   const capacity = inventory?.capacity ?? 0;
@@ -192,6 +211,18 @@ export function InventoryView({
   const actionsFor = useCallback(
     (source: ItemSource) => quickActions(source, items(), equipment, stashOpen),
     [equipment, stashOpen],
+  );
+
+  // Crafting (#307): a second tab, where this game has crafting (the authority said what is known).
+  const known = knownRecipes;
+  const [tab, setTab] = useState<'PACK' | 'CRAFT'>(initialTab);
+  const crafting = known !== null && tab === 'CRAFT';
+  const readyToMake = useMemo(
+    () =>
+      known
+        ? craftList(gameContent(), known, { pack: slots, stash: stash ? stashSlots : [] }).ready
+        : 0,
+    [known, slots, stash, stashSlots],
   );
 
   const [focus, setFocus] = useState<CellId>({ kind: 'INVENTORY', index: 0 });
@@ -518,12 +549,47 @@ export function InventoryView({
         <header className={styles.header}>
           <div className={styles.titleBlock}>
             <h2 id="inventory-title" className={styles.title}>
-              {stashOpen ? 'Camp stash' : 'Inventory'}
+              {crafting ? 'Crafting' : stashOpen ? 'Camp stash' : 'Inventory'}
             </h2>
             <span className={styles.meta}>
               {formatWeight(weight)} carried · {slots.filter(Boolean).length} / {capacity} slots
             </span>
           </div>
+          {known !== null && (
+            <div className={styles.tabs} role="tablist" aria-label="Pack or crafting">
+              <button
+                type="button"
+                role="tab"
+                className={styles.tab}
+                aria-selected={!crafting}
+                data-testid="tab-pack"
+                onClick={() => setTab('PACK')}
+              >
+                {stashOpen ? 'Stash' : 'Pack'}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                className={styles.tab}
+                aria-selected={crafting}
+                data-testid="tab-craft"
+                onClick={() => setTab('CRAFT')}
+              >
+                Craft
+                {(readyToMake > 0 || freshRecipes > 0) && (
+                  <span
+                    className={styles.tabBadge}
+                    data-testid="craft-badge"
+                    aria-label={
+                      freshRecipes > 0 ? `${freshRecipes} new` : `${readyToMake} ready to make`
+                    }
+                  >
+                    {freshRecipes > 0 ? 'New' : readyToMake}
+                  </span>
+                )}
+              </button>
+            </div>
+          )}
           <span
             className={styles.status}
             data-testid="inventory-status"
@@ -557,8 +623,10 @@ export function InventoryView({
           </button>
         </header>
 
+        {crafting && craftingPanel(inventory)}
         <div
           className={styles.board}
+          hidden={crafting}
           data-stash={stashOpen ? 'true' : undefined}
           onKeyDown={onBoardKeyDown}
           role="application"
@@ -676,18 +744,24 @@ export function InventoryView({
         </div>
 
         <footer className={styles.footer} id="inventory-help">
-          <ul className={styles.shortcuts} aria-label="Keyboard shortcuts">
+          <ul className={styles.shortcuts} aria-label="Keyboard shortcuts" hidden={crafting}>
             {SHORTCUTS.map((s) => (
               <li key={s.keys}>
                 <kbd>{s.keys}</kbd> {s.action}
               </li>
             ))}
           </ul>
-          <p className={styles.touchHelp}>
-            {stashOpen
-              ? 'Tap an item to store or take it · drag between pack and stash'
-              : 'Tap an item for actions · drag to move or equip'}
-          </p>
+          {crafting ? (
+            <p className={styles.craftHelp}>
+              Pick a recipe to see what it needs, then Make. Moving or getting hurt stops a craft.
+            </p>
+          ) : (
+            <p className={styles.touchHelp}>
+              {stashOpen
+                ? 'Tap an item to store or take it · drag between pack and stash'
+                : 'Tap an item for actions · drag to move or equip'}
+            </p>
+          )}
         </footer>
       </section>
 

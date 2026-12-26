@@ -246,6 +246,21 @@ describe('crafting (#307)', () => {
     expect(held()).toEqual({ 'item.work-gloves': 1 });
   });
 
+  it('says where the campfire is, and a player standing just off it, facing it, is there', () => {
+    const away = setup({ fire: { x: 30, z: 30, radius: 0.4 } });
+    expect(away.sim.campfire).toEqual({ x: 30, z: 30, radius: 0.4 });
+    // As the test spawn `?spawn=campfire` stands a player: 0.6 m off its edge, looking at it (−Z).
+    const { x, z, radius } = away.sim.campfire;
+    const motion = away.sim.getPlayerMotion('p1')!;
+    away.sim.setPlayerMotion('p1', { ...motion, x, z: z + radius + 0.6, yaw: 0, vx: 0, vz: 0 });
+    away.sim.giveItem('p1', 'item.cloth', 2);
+    away.sim.giveItem('p1', 'item.fiber', 2);
+    away.ticks(10);
+    expect(away.craft('recipe.work-gloves')).toEqual({ ok: true });
+    away.ticks(ticksFor('recipe.work-gloves'));
+    expect(away.held()).toEqual({ 'item.work-gloves': 1 });
+  });
+
   it('at the campfire, takes from the pack first and the camp stash for the rest', () => {
     const { sim, craft, ticks, held } = setup({
       stash: [

@@ -5,7 +5,7 @@
  * arrives from the authority as events. Pressing the prompt only sends an intent: nothing here
  * decides an outcome (bible Non-Negotiable #3).
  */
-import { ItemType, resolveText } from '@fch/content';
+import { ItemType, RecipeType, resolveText } from '@fch/content';
 import {
   sameTarget,
   type InteractionRefusal,
@@ -117,6 +117,25 @@ export function pressInteract(): boolean {
   return pending !== null;
 }
 
+/** What the next channel of a kind is called, when it has no prompt (a craft, #307). */
+let expected: { kind: InteractionTarget['kind']; label: string } | null = null;
+
+/**
+ * A screen asked for a channel that has no prompt in the world (the crafting screen's Make, #307):
+ * when the authority starts the next channel of this kind, the prompt calls it `label`.
+ */
+export function expectChannel(kind: InteractionTarget['kind'], label: string): void {
+  expected = { kind, label };
+}
+
+/** "Torch", or the recipe's id while content is missing. */
+function recipeName(recipeId: string): string {
+  const def = gameContent().get(RecipeType, recipeId);
+  if (def?.name) return resolveText(def.name);
+  const first = def?.outputs[0];
+  return first ? itemName(first.item) : recipeId;
+}
+
 const TOOL_NAMES: Readonly<Record<string, string>> = {
   CHOPPING: 'an axe or maul',
   PRYING: 'a prying tool',
@@ -201,7 +220,10 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
       const label =
         prompt && sameTarget(prompt.target, e.target)
           ? `${progressive(prompt.verb)} ${prompt.name}`
-          : 'Working…';
+          : expected?.kind === e.target.kind
+            ? expected.label
+            : 'Working…';
+      expected = null;
       channel = { target: e.target, label, startedAt: now(), durationMs: e.durationMs };
       changed = true;
     } else if (e.type === 'INTERACTION_ENDED') {
@@ -215,6 +237,10 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
       notify(e.items.length ? `Found ${foundText(e.items)}` : 'Empty', 'GAIN');
     } else if (e.type === 'ITEM_PICKED_UP') {
       notify(gainText([{ itemId: e.itemId, count: e.count }], []), 'GAIN');
+    } else if (e.type === 'CRAFTED') {
+      notify(gainText(e.made, e.dropped), 'GAIN');
+    } else if (e.type === 'RECIPES_KNOWN' && !e.full && e.learned.length) {
+      notify(`New recipe: ${e.learned.map(recipeName).join(', ')}`, 'GAIN');
     }
   }
   if (changed) interactionStore.setState({ depleted, searched, channel, containerCount });
@@ -234,6 +260,7 @@ export function progressive(verb: string): string {
 /** Forget everything (leaving a game). */
 export function resetInteractionState(): void {
   pending = null;
+  expected = null;
   interactionStore.setState(INITIAL_INTERACTION_STATE, true);
 }
 
