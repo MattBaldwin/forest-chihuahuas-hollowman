@@ -211,6 +211,9 @@ for (const [orientation, width, height, insets] of [
     // Stamina: its own mark, and a bar that starts where health's does.
     expect(found.staminaMark, 'stamina has a mark').not.toBeNull();
     expect(found.staminaBar!.x).toBeCloseTo(found.bar.x, 0);
+    // #296 round 8: and ends where health's does: one length.
+    expect(found.staminaBar!.x + found.staminaBar!.w).toBeCloseTo(found.bar.x + found.bar.w, 0);
+
     // #296 round 7: "Too tired" inside the card, on the stamina row, after the track (never over
     // it); "−N" with one outline (a ring inside its fill, no border).
     const tired = found.mine.find((m) => m.id === 'too-tired')!;

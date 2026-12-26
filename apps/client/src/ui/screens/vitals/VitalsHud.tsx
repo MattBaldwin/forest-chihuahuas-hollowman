@@ -15,6 +15,7 @@ import {
   HIT_MS,
   hitSlashPath,
   hitBearing,
+  hitRingPath,
   hitSide,
   LOST_MS,
   ringBelow,
@@ -193,10 +194,12 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
           </div>
           {/* #296 round 7: inside the card, on the stamina row, where health's number stands
               above it (the track gives up the room). Plain text, never over the bar. */}
-          {view.stamina.tired && (
+          {view.stamina.tired ? (
             <span className={styles.tired} data-testid="too-tired" role="status">
               Too tired
             </span>
+          ) : (
+            <span className={styles.end} aria-hidden="true" />
           )}
         </div>
       )}
@@ -256,13 +259,10 @@ export function HitMark() {
   const deg = hitBearing(me, hit.source);
   const cy = crosshairY();
   const player = playerOnScreen();
-  const slash = hitSlashPath(
-    deg,
-    window.innerWidth / 2,
-    cy,
-    ringBelow(cy, player, window.innerHeight - safeBottom() - RING_FLOOR_GAP),
-    player,
-  );
+  const below = ringBelow(cy, player, window.innerHeight - safeBottom() - RING_FLOOR_GAP);
+  const slash = hitSlashPath(deg, window.innerWidth / 2, cy, below, player);
+  // The slash may have turned round the ring, clear of the player: the arc follows it.
+  const ring = slash ? hitRingPath(deg, window.innerWidth / 2, cy, below, player) : '';
   return (
     <div
       key={hit.seq}
@@ -275,6 +275,7 @@ export function HitMark() {
       aria-hidden="true"
     >
       <svg>
+        <path className={styles.hitRing} d={ring} data-testid="hit-ring" />
         <path className={styles.hitSlash} d={slash} data-testid="hit-slash" />
       </svg>
     </div>

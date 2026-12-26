@@ -5,6 +5,7 @@ import { gameStore, publishEvents, resetGameState, type HitView } from '../src/s
 import {
   FADE_AFTER_MS,
   hitSlashPath,
+  hitRingPath,
   HIT_SLASH_LENGTH,
   HIT_RING,
   hitBearing,
@@ -138,17 +139,17 @@ describe('the hit mark never crosses the player (#337)', () => {
 
   it('is a short slash pointing out to where the blow came from, not along the ring', () => {
     // From the right (90): the point is the right-most point, level with the aim point.
-    const right = pts(hitSlashPath(90, 195, 362, 105));
+    const right = pts(hitSlashPath(90, 195, 362, HIT_RING));
     const tip = right.reduce((a, b) => (b[0] > a[0] ? b : a));
     expect(tip[1]).toBeCloseTo(362, 0);
-    expect(tip[0]).toBeGreaterThan(195 + 105);
+    expect(tip[0]).toBeGreaterThan(195 + HIT_RING);
     // Short: across its line it is only its width, not an arc's span round the ring.
     const ys = right.map(([, y]) => y);
     expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(12.5);
     const xs = right.map(([x]) => x);
     expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(HIT_SLASH_LENGTH, 0);
     // Tapered: wide at the inner end, a point at the outer.
-    const inner = right.filter(([x]) => x < 195 + 105 - HIT_SLASH_LENGTH / 2 + 1);
+    const inner = right.filter(([x]) => x < 195 + HIT_RING - HIT_SLASH_LENGTH / 2 + 1);
     expect(inner).toHaveLength(2);
     expect(Math.abs(inner[0]![1] - inner[1]![1])).toBeGreaterThan(8);
   });
@@ -166,6 +167,34 @@ describe('the hit mark never crosses the player (#337)', () => {
     // Straight down through the body, with nowhere to slide to: none rather than over them.
     const tall = { left: 300, top: 0, right: 540, bottom: 2000 };
     expect(hitSlashPath(180, 422, 195, below, tall)).toBe('');
+  });
+});
+
+describe('the ring the hit mark sits on (#296 round 8)', () => {
+  const pts = (d: string) =>
+    [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m): [number, number] => [
+      Number(m[1]),
+      Number(m[2]),
+    ]);
+
+  it('runs round the aim point at the ring, through the slash, and breaks round the player', () => {
+    // From the right: an arc at the ring's radius, centred level with the aim point.
+    const arc = pts(hitRingPath(90, 195, 362, HIT_RING));
+    for (const [x, y] of arc) expect(Math.hypot(x - 195, y - 362)).toBeCloseTo(HIT_RING, 0);
+    expect(Math.min(...arc.map(([, y]) => y))).toBeLessThan(362 - 60);
+    expect(Math.max(...arc.map(([, y]) => y))).toBeGreaterThan(362 + 60);
+    // Behind, upright: the arc keeps off the player's box, in pieces where it must.
+    const player = { left: 123, top: 441, right: 193, bottom: 659 };
+    const below = ringBelow(362, player, 844 - 34 - 22);
+    const behind = hitRingPath(180, 195, 362, below, player);
+    for (const [x, y] of pts(behind)) {
+      const inside = x > player.left && x < player.right && y > player.top && y < player.bottom;
+      expect(inside, `${x},${y}`).toBe(false);
+    }
+    // The slash sits on it: its middle is at the ring's radius.
+    const slash = pts(hitSlashPath(90, 195, 362, HIT_RING));
+    const xs = slash.map(([x]) => x);
+    expect((Math.max(...xs) + Math.min(...xs)) / 2).toBeCloseTo(195 + HIT_RING, 0);
   });
 });
 
