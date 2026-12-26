@@ -255,8 +255,11 @@
     color var(--transition-fast),
     background var(--transition-fast);
 }
-.segment input:hover + span {
-  color: var(--color-ink);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .segment input:hover + span {
+    color: var(--color-ink);
+  }
 }
 .segment input:checked + span {
   position: relative;
@@ -306,11 +309,18 @@
   line-height: 1;
   color: var(--color-ink-soft);
 }
-.action:hover,
 .action:focus-visible {
   border-color: var(--color-ember);
   color: var(--color-flame);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .action:hover {
+    border-color: var(--color-ember);
+    color: var(--color-flame);
+    outline: none;
+  }
 }
 
 /* ---- Phone held sideways (the main way to play) ----
