@@ -224,12 +224,19 @@
   pointer-events: none;
 }
 
-.iconButton:hover,
 .iconButton:focus-visible,
 .iconButton[aria-expanded='true'] {
   border-color: var(--color-ember);
   color: var(--color-flame);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .iconButton:hover {
+    border-color: var(--color-ember);
+    color: var(--color-flame);
+    outline: none;
+  }
 }
 
 .key {
@@ -305,10 +312,16 @@
   cursor: pointer;
 }
 
-.send:hover,
 .send:focus-visible {
   background: var(--color-ember);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .send:hover {
+    background: var(--color-ember);
+    outline: none;
+  }
 }
 
 /* ---------- Lobby chat ---------- */
@@ -398,10 +411,16 @@
   transition: border-color var(--transition-fast);
 }
 
-.pickerItem:hover,
 .pickerItem:focus-visible {
   border-color: var(--ping-color);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .pickerItem:hover {
+    border-color: var(--ping-color);
+    outline: none;
+  }
 }
 
 .pickerName {

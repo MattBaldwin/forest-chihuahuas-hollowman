@@ -138,10 +138,16 @@
   text-underline-offset: 0.2em;
   cursor: pointer;
 }
-.inlineLink:hover,
 .inlineLink:focus-visible {
   color: var(--color-ember);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .inlineLink:hover {
+    color: var(--color-ember);
+    outline: none;
+  }
 }
 .inlineLink:focus-visible,
 .dismiss:focus-visible {
@@ -162,9 +168,12 @@
   color: var(--color-ink-soft);
   cursor: pointer;
 }
-.dismiss:hover {
-  border-color: var(--color-line-strong);
-  color: var(--color-ink);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .dismiss:hover {
+    border-color: var(--color-line-strong);
+    color: var(--color-ink);
+  }
 }
 
 .name {
