@@ -81,6 +81,15 @@ describe('dodgePast (#310)', () => {
     expect(run({ moveY: 1 }, [{ x: 1, z: -1.5 }])).toMatchObject({ bent: false, past: true });
   });
 
+  it('never bends one steered clearly to a side, however close they stand', () => {
+    for (const far of [0.7, 0.8, 1, 1.5, 2.5])
+      for (let deg = 46; deg <= 314; deg += 4) {
+        const a = (deg * Math.PI) / 180;
+        const stick = { moveX: Math.sin(a), moveY: Math.cos(a) };
+        expect(run(stick, [{ x: 0, z: -far }]).bent, `${deg} degrees at ${far} m`).toBe(false);
+      }
+  });
+
   it('only as the dodge starts, a buffered one too', () => {
     const foe = { x: 0, z: -1.5 };
     expect(run({ moveY: 1, buttons: 0 }, [foe]).bent).toBe(false);

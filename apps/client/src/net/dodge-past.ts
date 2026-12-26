@@ -14,6 +14,8 @@ const ROOM = 0.15;
 const CLOSE = 0.8;
 /** It never turns further than this from where the stick points (rad): that is another dodge. */
 const MOST = (70 * Math.PI) / 180;
+/** A stick this far off them (rad) is steered to a side, and is left as it is. */
+const ASIDE = (45 * Math.PI) / 180;
 const METRES = (DEFAULT_COMBAT.dodgeSpeed * DEFAULT_COMBAT.dodgeMs) / 1000;
 
 /** Whether a dodge going `way` comes by `foe`, with no more than `more` metres to spare. */
@@ -44,7 +46,7 @@ function around(
   // How far to the right of the way they stand (rad).
   let off = Math.atan2(dx, -dz) - way;
   off = Math.atan2(Math.sin(off), Math.cos(off));
-  if (!met(way, x, z, foe, 0)) return 0;
+  if (Math.abs(off) > ASIDE || !met(way, x, z, foe, 0)) return 0;
   // On the side the stick already leans to; dead on, on `side`.
   const round = must || (Math.abs(off) > 0.02 ? (off > 0 ? -1 : 1) : side);
   const turn = off + round * Math.asin(Math.min(1, room(foe) / Math.max(far, 1e-6)));

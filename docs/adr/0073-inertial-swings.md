@@ -205,7 +205,9 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - **A dodge straight at someone goes round their shoulder** (`dodge-past.ts`), on the side the stick leans to, else
   the camera's side, else the free one. The client turns the stick of the one command that starts the dodge, by just
   enough to pass (70 degrees at most), as aim assist turns the look. The sim runs an ordinary dodge, so prediction
-  stays exact and nothing on the wire changes. On touch, the view then turns until they are within 20 degrees of
+  stays exact and nothing on the wire changes. There is nothing new to trust: the turned stick is only a direction the
+  player could have sent, and the server decides the rest. A stick more than 45 degrees off them is steered to a side
+  and never bent, on touch, mouse and gamepad alike. On touch, the view then turns until they are within 20 degrees of
   straight ahead, and the guard below follows it.
 - **Out of a dodge the body comes on guard** (amends ADR 0053). From halfway through the dodge it turns to the aim
   (`GUARD`, at the ordinary turn rate) and keeps facing it for 0.6 s (`dodgeGuardMs`), stepping sideways or
