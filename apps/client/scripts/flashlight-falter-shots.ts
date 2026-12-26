@@ -1,9 +1,10 @@
 /**
  * Owner-view captures of a failing flashlight (#380), on the owner-view phone (`owner-view-shots`:
  * an iPhone with the real touch HUD, upright and sideways) from the default follow camera. Test
- * starts → Failing flashlight: night one with 75 s of light. Three moments, as the game plays
- * them in real time: full (before it turns low), faltering half way through its last minute, and
- * dead. Each shot's drawn beam brightness (`beamLevel`) is printed with it.
+ * starts → Failing flashlight: night one with 75 s of light. Four moments, as the game plays
+ * them in real time: as play starts (full, before it turns low), faltering half way through its
+ * last minute, near the end, and dead. Each shot's light (`low`, and the drawn beam brightness
+ * `beamLevel`, read as the shot starts) is printed with it.
  *
  * Build and serve the end-to-end preview first (debug handles and the test kit):
  *   VITE_DEBUG_HANDLES=true pnpm --filter @fch/client exec vite build --outDir dist-e2e
@@ -90,8 +91,9 @@ for (const [device, options] of Object.entries(DEVICES)) {
   await page.getByTestId('test-start-failing-flashlight').click();
   await page.getByTestId('game-hud').waitFor({ timeout: 240_000 });
   await page.getByTestId('loading-screen').waitFor({ state: 'hidden', timeout: 240_000 });
-  // 1. Full: lit, not yet low.
-  await shoot(page, `${device}-night-01-full`);
+  // 1. As play starts: full on a phone, which loads well inside the start's 15 s before it turns
+  // low; a software renderer can take longer, and the printed light says which.
+  await shoot(page, `${device}-night-01-start`);
   // 2. Faltering, half way through its last minute (it turns low 15 s in): dimmed, flickering.
   await until(page, (l) => l.low, 60_000);
   await page.waitForTimeout(28_000);
