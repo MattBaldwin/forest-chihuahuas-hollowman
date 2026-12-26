@@ -183,6 +183,8 @@ export const LEAVING_BUTTONS = 0.55;
 /** Come round to someone struck at, it is there when they are this near straight ahead (rad). */
 const THERE = (2 * Math.PI) / 180;
 
+/** In all it turns no further than this for one dodge (rad): whoever is still beside the picture then, is. */
+const IN_ALL = (118 * Math.PI) / 180;
 /** Coming round to a blow, this far past it (rad) is near enough; past `LONG_WAY` it goes back. */
 const CROSSED = (20 * Math.PI) / 180;
 const LONG_WAY = 1.25 * Math.PI;
@@ -208,6 +210,8 @@ export class FightFraming {
   private arrived = false;
   /** [0]: how long ago that dodge began (s). [1]: the look a strike out of it ends on (rad). */
   private readonly since = new Float64Array(2);
+  /** How far it has turned for this dodge (rad, to the left positive). */
+  private readonly turned = new Float64Array(1);
   /** Looking the way they struck, and leaving it at that while they push on. */
   private quiet = false;
 
@@ -230,6 +234,7 @@ export class FightFraming {
     this.asked = 'NO';
     this.arrived = false;
     this.since[0] = 0;
+    this.turned[0] = 0;
   }
 
   /**
@@ -354,7 +359,12 @@ export class FightFraming {
       const far = Math.sqrt(dx * dx + dz * dz);
       if (this.round !== 0) {
         this.since[0] = this.since[0]! + dt;
-        left = this.comeRound(view, yaw, far, aside);
+        const so = this.turned[0]!;
+        left = clamp(
+          this.comeRound(view, yaw, far, aside),
+          Math.min(0, -IN_ALL - so),
+          Math.max(0, IN_ALL - so),
+        );
         this.arrived = Math.abs(left) < THERE;
         if (this.gentle) most = GENTLE;
         else if (this.asked === 'SEE') most = COME_ROUND;
@@ -371,6 +381,7 @@ export class FightFraming {
     const want = Math.sign(left) * Math.min(most, Math.sqrt(2 * push * Math.abs(left)) * 0.9);
     this.rate[0] = this.rate[0]! + clamp(want - this.rate[0]!, -push * dt, push * dt);
     if (left === 0 && Math.abs(this.rate[0]) < 1e-3) this.rate[0] = 0;
+    this.turned[0] = this.turned[0]! + this.rate[0] * dt;
     return this.rate[0] * dt;
   }
 }

@@ -436,6 +436,7 @@ export function createGameScene({
       dodging,
       dt,
     );
+    cameraInput.striking = swinging || session?.prediction?.swingAhead === true;
     cameraInput.past = inputModeStore.getState().mode === 'TOUCH' ? framing.passed : 0;
     return fightView.fighting;
   }

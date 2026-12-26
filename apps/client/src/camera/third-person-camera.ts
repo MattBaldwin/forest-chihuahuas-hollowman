@@ -95,6 +95,17 @@ const FIGHT_OUT = 4;
 /** How fast the picture makes room, and out of a dodge, with the leap and not after it (1/s). */
 const MAKE_ROOM = 5.5;
 const MAKE_ROOM_FAST = 30;
+/**
+ * The picture tips up or down no faster than this (rad/s: 0.55 degrees in a 30 fps frame), whatever
+ * asks for it, and after making room it comes back at `TIP_BACK`: quicker, it reads as a nod.
+ */
+const TIP = (16.5 * Math.PI) / 180;
+const TIP_BACK = (9 * Math.PI) / 180;
+/** Less room than it has by this much (NDC), and it starts to come back. */
+const LESS_ROOM = 0.04;
+const BACK_IN = 10;
+/** …sooner still while they do not strike. */
+const BACK_LEFT = 30;
 /** A leap: from this fast, past or away from each other, whole at twice that (m/s). */
 const LEAP_FROM = 3.6;
 /** Once the view has come round, the picture may stay slid by this much for them (NDC). */
@@ -250,6 +261,8 @@ export interface CameraInput {
   side: 1 | -1;
   /** An enemy is near, or blows are being traded (`FightView`). */
   fighting?: boolean;
+  /** They strike, or are about to: whom at should be seen. */
+  striking?: boolean;
   /** The nearest of those they fight, and the next (drawn feet): the picture makes room for them. */
   foe?: Standing | null;
   other?: Standing | null;
@@ -300,7 +313,12 @@ export class ThirdPersonCamera {
   private readonly thumbs: Thumbs = { ...THUMBS.sideways };
   /** How far the picture has slid to the right and up (NDC), and how fast (1/s). */
   private readonly slid = new Float64Array(2);
-  private readonly lifted = new Float64Array(2);
+  private readonly lifted = new Float64Array(1);
+  /** The room above has been made once for this dodge, and is coming back. */
+  private spent = false;
+  private wasPast = false;
+  /** Whether the lens has been set at all: the first time, at once. */
+  private set = false;
   /** How far out the camera is for them (0..1 of the way to `roomDistance`), and how fast (1/s). */
   private readonly out = new Float64Array(2);
   /** The optical centre's NDC offset to the side (see `fightShoulder`). */
@@ -395,9 +413,31 @@ export class ThirdPersonCamera {
   }
 
   /** Room is made at `quick`, and given back gently: a step the other way is no reason to swing. */
-  private make(s: Float64Array, goal: number, quick: number, dt: number): void {
+  private make(s: Float64Array, goal: number, quick: number, back: number, dt: number): void {
     const more = Math.abs(goal) > Math.abs(s[0]!) || goal * s[0]! < 0;
-    spring(s, goal, more ? quick : MAKE_ROOM, dt);
+    spring(s, goal, more ? quick : back, dt);
+  }
+
+  /** Room above the controls: made once for a dodge and given back once, never up and down again. */
+  private raise(goal: number, past: boolean, half: number, dt: number): void {
+    const { lifted } = this;
+    if ((past && !this.wasPast) || (!past && lifted[0] === 0)) this.spent = false;
+    this.wasPast = past;
+    const now = lifted[0]!;
+    if (goal < now - LESS_ROOM) this.spent = true;
+    if (goal > now && !this.spent) lifted[0] = Math.min(goal, now + (TIP / half) * dt);
+    else if (goal < now && this.spent) lifted[0] = Math.max(goal, now - (TIP_BACK / half) * dt);
+  }
+
+  /** Move the lens towards `goal`, no faster than the picture may tip. */
+  private tip(goal: number, half: number, free: boolean, dt: number): void {
+    if (free || !this.set || dt <= 0) this.lensShift = goal;
+    else {
+      const now = Math.atan(this.lensShift * half);
+      const by = clamp(Math.atan(goal * half) - now, -TIP * dt, TIP * dt);
+      this.lensShift = Math.tan(now + by) / half;
+    }
+    this.set = true;
   }
 
   /** Where the nearest will stand to the player in a moment (`ahead`). */
@@ -455,16 +495,20 @@ export class ThirdPersonCamera {
     spring(this.fight, input.fighting ? 1 : 0, input.fighting ? FIGHT_IN : FIGHT_OUT, dt);
     const past = input.fighting === true ? (input.past ?? 0) : 0;
     spring(this.centre, past !== 0 ? 1 : 0, past !== 0 ? CENTRE : FIGHT_IN, dt);
+    const half = Math.tan(((c.fov / 2) * Math.PI) / 180);
     // Room as the last frame asked for it: it moves with the leap, and otherwise gently.
     const { want } = this.room;
     const vx = this.going[2]!;
     const vz = this.going[3]!;
     const leap = clamp((Math.sqrt(vx * vx + vz * vz) - LEAP_FROM) / LEAP_FROM, 0, 1);
+    this.room.leap[0] = leap;
     const hurry = past !== 0 ? 1 : leap;
     const quick = MAKE_ROOM + (MAKE_ROOM_FAST - MAKE_ROOM) * hurry;
-    this.make(this.slid, want[0]!, quick, dt);
-    this.make(this.lifted, want[1]!, quick, dt);
-    this.make(this.out, want[2]!, quick, dt);
+    // Out of the way for a leap, the player is soon back in the middle.
+    const back = past === 0 ? MAKE_ROOM : input.striking ? BACK_IN : BACK_LEFT;
+    this.make(this.slid, want[0]!, quick, back, dt);
+    this.raise(want[1]!, past !== 0, half, dt);
+    this.make(this.out, want[2]!, quick, MAKE_ROOM, dt);
     const fight = this.fight[0]! * (1 - this.aimBlend);
     const share = c.fightDistance + (c.roomDistance - c.fightDistance) * this.out[0]!;
     const restDistance =
@@ -488,12 +532,10 @@ export class ThirdPersonCamera {
     // The lens shift (#273): from the resting field of view, so the crosshair holds still on
     // screen as the view zooms in to aim. A view offset (not a hand-made matrix), so three.js
     // keeps it through every later `updateProjectionMatrix` and in the inverse used by rays.
-    const half = Math.tan(((c.fov / 2) * Math.PI) / 180);
     const across = (over * this.shoulderBlend) / (restDistance * half * this.aspect);
     const up = Math.tan(c.aimTilt - c.viewPitch - c.fightPitch * fight) / half;
     this.lensSide = across + this.slid[0]! * fight;
-    // The camera going back gives the player's head less room: that holds at once.
-    this.lensShift = up + Math.min(this.lifted[0]!, want[3]!) * fight;
+    this.tip(up + this.lifted[0]! * fight, half, input.aiming || this.aimBlend > 0.01, dt);
     this.applyLensShift();
 
     // Pivot above the feet; right vector and look direction (see camera-rig.ts).

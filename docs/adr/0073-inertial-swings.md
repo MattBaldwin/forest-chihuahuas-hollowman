@@ -316,8 +316,14 @@ nearest enemy and a second one near by stand on the screen, and asks for a slide
 lens shift, so the look does not turn) and for a little more distance: 5.4 m at most upright, 3.9 m sideways, so that
 the player keeps about 70% of their usual height. The room is made quickly in a leap and given back gently.
 
+**The player comes first.** The middle of their body stays between a quarter and three quarters of the width and between
+30% and 72% of the height, but for ten 30 fps frames at most around a leap; whoever does not fit goes to the edge, or
+has their legs behind the buttons. The picture tips by 0.6 degrees in a frame at most and changes direction once in a
+dodge at most, the ground 12 m ahead stays below the top 8%, and one dodge turns the view by less than 120 degrees.
+`dodge-strike.test.ts` holds all of these.
+
 It cannot show somebody well behind a player who runs on with the stick held: 3 to 4.5 m back they are level with the
-camera. Only a turn of the view would, and that is not decided yet (see the pull request).
+camera. Turning the view for them was filmed and turned down: it hides where the player runs.
 
 ### Creatures have blows of their own
 

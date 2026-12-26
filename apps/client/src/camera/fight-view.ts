@@ -8,7 +8,7 @@
 export const FIGHT_NEAR = 6;
 export const FIGHT_FAR = 7.5;
 /** Running on with one this near behind them (m), they are chased, and have not left the fight. */
-export const CHASED = 3.2;
+export const CHASED = 5;
 /** A swing's first blow has landed by now, as drawn (s). */
 const LANDED = 0.3;
 

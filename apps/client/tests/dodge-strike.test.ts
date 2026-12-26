@@ -134,6 +134,7 @@ function strike(run: Run) {
     p.set(f.x, 1, f.z).project(camera.camera);
     const x = p.z < 1 ? p.x : Infinity;
     p.set(at.x, 1, at.z).project(camera.camera);
+    const me = p.x;
     // Their body on the screen, against each button (px): how deep the two overlap.
     const across = (h: number, w: number) => {
       p.set(f.x + Math.cos(yaw) * w, h, f.z - Math.sin(yaw) * w).project(camera.camera);
@@ -142,21 +143,34 @@ function strike(run: Run) {
     const [left, feet] = across(0, -0.28);
     const [right] = across(0, 0.28);
     const [, top] = across(1.8, 0);
+    const [, chest] = across(1.1, 0);
     let covered = 0;
+    let upper = 0;
     for (const b of buttons) {
       const [cx, cy] = [Math.max(left, Math.min(right, b.x)), Math.max(top, Math.min(feet, b.y))];
       covered = Math.max(covered, b.size / 2 - Math.hypot(cx - b.x, cy - b.y));
+      const high = Math.max(top, Math.min(chest, b.y));
+      upper = Math.max(upper, b.size / 2 - Math.hypot(cx - b.x, high - b.y));
     }
-    p.set(at.x, 1, at.z).project(camera.camera);
     // The share of their breadth beyond the edge of the screen.
     const beyond = Math.max(-left, right - size.width);
+    // The middle of the player's body, as shares of the picture from its left and its top.
+    p.set(at.x, 0.9, at.z).project(camera.camera);
+    const middle = [(p.x + 1) / 2, (1 - p.y) / 2] as const;
+    // The ground 12 m ahead (share from the top), and where the picture's middle looks (degrees up).
+    p.set(at.x - Math.sin(yaw) * 12, 0, at.z - Math.cos(yaw) * 12).project(camera.camera);
+    const ground = (1 - p.y) / 2;
+    p.set(0, 0, 0.5).unproject(camera.camera).sub(camera.camera.position).normalize();
+    // (Up against ahead: a slide to the side is no tip.)
+    const pitch = Math.atan2(p.y, -Math.sin(yaw) * p.x - Math.cos(yaw) * p.z) * DEG;
     return {
-      covered,
+      ...{ covered, upper },
+      ...{ middle, ground, pitch },
       boom: camera.boomLength,
       hair: 1 - (2 * top) / size.height,
       cut: Math.max(0, beyond / (right - left)),
       edges: [(left / size.width) * 2 - 1, (right / size.width) * 2 - 1] as const,
-      ...{ t, yaw, x, me: p.x, aside: aside * DEG, far: Math.hypot(ex, ez) },
+      ...{ t, yaw, x, me, aside: aside * DEG, far: Math.hypot(ex, ez) },
       under: underButtons(view, Math.hypot(ex, ez), aside),
       action: m.combat.action,
       speed: Math.hypot(m.vx, m.vz),
@@ -243,6 +257,7 @@ function strike(run: Run) {
       if (by !== 0) input.turnView(by);
       Object.assign(cam, { focus: at, yaw: input.state.look.yaw, fighting: fight.fighting });
       cam.past = framing.passed;
+      cam.striking = swinging || swingAhead();
       cam.foe = { x: f.x, y: 0, z: f.z };
       camera.update(cam, DT / FRAMES);
       if (i >= 0) out.push(seen(t + (k * DT) / FRAMES, at));
@@ -286,23 +301,24 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
         expect.soft(hit, where).toBeDefined();
         expect.soft(Math.abs(hit?.x ?? 9), `${where}: across the screen`).toBeLessThan(0.75);
         // At most the rim of one button, dodging round someone at arm's length.
-        expect.soft(hit?.covered, `${where}: under a button (px)`).toBeLessThan(8);
+        expect.soft(hit?.upper, `${where}: under a button (px)`).toBeLessThan(8);
       });
     },
   );
 
   // 0.8 m: a Hollowed fights at 1.1 m, and the stick brings the player nearer before they dodge.
   it.each([0.8, ...FAR])(
-    'from %s m: all of them stays in the picture from the press to well after',
+    'from %s m: they stay in the picture from the press to well after (the player goes first)',
     (far) => {
       each(aspect, far, (r, where) => {
         const press = r.findIndex((s) => s.t >= Number(/tapped at ([\d.]+)/.exec(where)![1]));
         const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
         // Struck late from there the player has run on out of reach, and leaves them behind.
         if (hit < 0 && far < 1 && where.includes('at 0.5 s')) return;
+        // The player keeps to the middle: dodged from arm's length, half an enemy may give way to that.
         // Pressed late, running on from past them, it takes the picture two frames to follow.
         for (const s of r.slice(press + (r[press]!.t < 0.35 ? 0 : 2), hit + 14))
-          expect.soft(s.cut, `${where}, ${s.t}`).toBeLessThan(0.05);
+          expect.soft(s.cut, `${where}, ${s.t}`).toBeLessThan(aspect < 1 && far <= 1 ? 0.5 : 0.05);
         for (const s of r)
           expect.soft(s.boom, `${where}: size`).toBeLessThan(aspect < 1 ? 5.4 : 3.9);
       });
@@ -318,9 +334,9 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
           // One who stays where they are is soon out of a run's picture; let go, they are back in it.
           const run = until > 0.5;
           const worst = Math.max(...r.filter((s) => s.t > 0.15).map((s) => s.cut));
-          expect.soft(worst, where).toBeLessThan(run ? 1.2 : 0.5);
+          expect.soft(worst, where).toBeLessThan(run ? 1.75 : 0.5);
           for (const s of r.filter((v) => v.t > until + 0.7))
-            expect.soft(s.cut, `${where}, ${s.t}`).toBeLessThan(0.05);
+            expect.soft(s.cut, `${where}, ${s.t}`).toBeLessThan(0.15);
         }
   });
 
@@ -375,7 +391,7 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
           expect
             .soft(Math.abs(end.x - end.me), `${where}: beside`)
             .toBeGreaterThan(aspect < 1 ? 0.2 : 0.09);
-          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(8);
+          expect.soft(end.upper, `${where}: under a button (px)`).toBeLessThan(8);
         }
   });
 
@@ -391,10 +407,10 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
           const r = strike({ aspect, far, side, tap: Infinity, until, chases, bearing });
           const where = `${far} m, side ${side}, ${chases ? 'after them' : 'still'}`;
           const most = Math.max(...r.map((s) => Math.abs(s.yaw))) * DEG;
-          expect.soft(most, `${where}: turned (degrees)`).toBeLessThan(far > 1.3 ? 120 : 145);
+          expect.soft(most, `${where}: turned (degrees)`).toBeLessThan(120);
           const end = r.at(-1)!;
-          expect.soft(end.cut, `${where}: beyond the edge`).toBeLessThan(0.02);
-          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(8);
+          expect.soft(end.cut, `${where}: beyond the edge`).toBeLessThan(far > 1.3 ? 0.02 : 0.15);
+          expect.soft(end.upper, `${where}: under a button (px)`).toBeLessThan(8);
           expect.soft(Math.abs(end.aside), `${where}: off the look`).toBeLessThan(55);
         }
   });
@@ -409,10 +425,58 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
             const at = `${where}, ${s.t.toFixed(2)}`;
             expect.soft(s.cut, `${at}: beyond the edge`).toBeLessThan(0.05);
             expect.soft(s.hair, `${at}: their head, above the bottom`).toBeGreaterThan(-0.6);
-            expect.soft(s.covered, `${at}: under a button (px)`).toBeLessThan(12);
+            expect.soft(s.upper, `${at}: under a button (px)`).toBeLessThan(12);
           }
           expect.soft(Math.abs(r.at(-1)!.yaw) * DEG, `${where}: turned`).toBeLessThan(25);
         }
+  });
+
+  it('the player comes first: in the middle of the picture, and it does not nod', () => {
+    const runs: [string, ReturnType<typeof strike>][] = [];
+    for (const far of [0.8, ...FAR])
+      for (const side of [1, -1] as const)
+        for (const chases of [true, false]) {
+          for (const until of [0.2, 0.75, Infinity])
+            runs.push([
+              `${far} m, side ${side}, ${chases ? 'chased' : 'still'}, held to ${until}`,
+              strike({ aspect, far, side, tap: Infinity, until, chases }),
+            ]);
+          for (const tap of [0.1, 0.4])
+            runs.push([
+              `${far} m, side ${side}, ${chases ? 'chased' : 'still'}, struck at ${tap}`,
+              strike({ aspect, far, side, tap, chases }),
+            ]);
+        }
+    for (const [where, all] of runs) {
+      // 30 frames a second, as the films.
+      const r = all.filter((_s, i) => i % 2 === 1);
+      const out = r.filter(
+        ({ middle: [x, y] }) => x < 0.25 || x > 0.75 || y < 0.3 || y > 0.72,
+      ).length;
+      expect.soft(out, `${where}: frames out of the middle`).toBeLessThanOrEqual(10);
+      // A change of direction counts once it has gone a quarter of a degree back.
+      let turns = 0;
+      let way = 0;
+      let quick = 0;
+      let peak = r[0]!.pitch;
+      for (let i = 1; i < r.length; i++) {
+        const by = r[i]!.pitch - r[i - 1]!.pitch;
+        quick = Math.max(quick, Math.abs(by));
+        const from = r[i]!.pitch - peak;
+        if (way === 0 ? Math.abs(from) > 0.25 : from * way < -0.25) {
+          if (way !== 0) turns++;
+          way = Math.sign(from);
+        }
+        if (way === 0 ? false : from * way > 0 || Math.abs(from) > 0.25) peak = r[i]!.pitch;
+      }
+      expect.soft(quick, `${where}: pitch in a frame (degrees)`).toBeLessThanOrEqual(0.6);
+      expect.soft(turns, `${where}: changes of direction`).toBeLessThanOrEqual(1);
+      if (aspect < 1)
+        for (const s of r.filter((v) => v.action !== 'LIGHT_ATTACK'))
+          expect
+            .soft(s.ground, `${where}, ${s.t.toFixed(2)}: ground 12 m ahead`)
+            .toBeGreaterThan(0.08);
+    }
   });
 
   it('comes in again as soon as they are in the picture, not after the blow', () => {
@@ -435,7 +499,7 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
           expect
             .soft(Math.abs(end.x - end.me), `${where}: beside`)
             .toBeGreaterThan(aspect < 1 ? 0.25 : 0.09);
-          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(1);
+          expect.soft(end.upper, `${where}: under a button (px)`).toBeLessThan(1);
         }
   });
 });

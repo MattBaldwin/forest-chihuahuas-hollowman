@@ -30,9 +30,16 @@ const HAIR = 1.8;
 /** So far inside the picture's edges they stay. */
 const EDGE = 0.95;
 /** The player: how far to a side of the middle, and how high their hair may go. */
-const PLAYER_ASIDE = 0.68;
+const PLAYER_ASIDE = 0.48;
+/** …and in a leap, for as long as that lasts. */
+const PLAYER_LEAPS = 0.6;
 const PLAYER_TOP = 0.86;
 /** The picture never slides further than this. */
+/** The middle of their body goes no higher than this, whoever else that would show. */
+const PLAYER_MIDDLE = 0.38;
+/** The ground this far ahead of them (m) stays below this: some horizon is always in the picture. */
+const GROUND_AHEAD = 12;
+const GROUND_TOP = 0.82;
 const MOST_ASIDE = 1;
 const MOST_UP = 0.7;
 /** Nearer to the lens than the first (m, along the view) no slide shows them; from the second it counts whole. */
@@ -66,6 +73,8 @@ export class FightRoom {
    * slide. In an array, not as arguments: a double handed to a function lands on the heap.
    */
   readonly from = new Float64Array(11);
+  /** [0]: how much of a leap this is (0..1). */
+  readonly leap = new Float64Array(1);
 
   /** `side`: the buttons' (1: right). Nobody to make room for: null. */
   look(
@@ -82,9 +91,20 @@ export class FightRoom {
     if (!foe) return;
     const sin = from[3]!;
     const cos = from[4]!;
+    const aside = PLAYER_ASIDE + (PLAYER_LEAPS - PLAYER_ASIDE) * this.leap[0]!;
     // The player's own room first: it bounds the others'.
     this.place(side, player);
-    const most = Math.max(0, Math.min(MOST_UP, PLAYER_TOP - at[3]!));
+    // (0.9 m up is a third of the way from knees to hair.)
+    const middle = at[2]! + (at[3]! - at[2]!) / 3;
+    const most = Math.max(
+      0,
+      Math.min(
+        MOST_UP,
+        PLAYER_TOP - at[3]!,
+        PLAYER_MIDDLE - middle,
+        GROUND_TOP - this.ground(player),
+      ),
+    );
     const mine = at[0]!;
     const mineWide = at[1]!;
     const mineLow = at[2]!;
@@ -135,8 +155,8 @@ export class FightRoom {
     }
     const over = between(thumbs.buttonsTop - SOFT, thumbs.buttonsTop, mineLow + lift);
     const inner = Math.max(mine, thumbs.buttons - mineWide);
-    const room = inner + (Math.max(inner, PLAYER_ASIDE) - inner) * over;
-    slide = Math.min(room - mine, Math.max(-PLAYER_ASIDE - mine, slide));
+    const room = inner + (Math.max(inner, aside) - inner) * over;
+    slide = Math.min(room - mine, Math.max(-aside - mine, slide));
     want[0] = Math.min(MOST_ASIDE, Math.max(-MOST_ASIDE, slide));
     // How much further back it takes for the nearest to be seen from the knees up, and to stand at
     // one side of the picture with the player at the other.
@@ -154,6 +174,17 @@ export class FightRoom {
     const dx = who.x - player.x;
     const dz = who.z - player.z;
     return 1 - between(SECOND[0], SECOND[1], Math.sqrt(dx * dx + dz * dz));
+  }
+
+  /** How high on the screen the ground ahead of the player is, before any slide. */
+  private ground(player: Standing): number {
+    const { from } = this;
+    const dx = player.x - from[0]!;
+    const dz = player.z - from[2]!;
+    const ahead = GROUND_AHEAD - (from[3]! * dx + from[4]! * dz);
+    const h = player.y - from[1]!;
+    const depth = Math.max(0.3, ahead * from[6]! + h * from[5]!);
+    return (h * from[6]! - ahead * from[5]!) / (depth * from[7]!) + from[10]!;
   }
 
   /** Someone's place on the screen, the buttons' side positive (`at`). */
