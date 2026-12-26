@@ -48,7 +48,8 @@ export function wantsTestSpawn(
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
-  return spawn && /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash)$/.test(spawn)
+  return spawn &&
+    /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash|campfire)$/.test(spawn)
     ? spawn
     : null;
 }
