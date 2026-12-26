@@ -296,9 +296,11 @@ export class PingMarkerLayer {
     if (onScreen && player) {
       by = this.clearOfPlayer(camera, player, bx, by, width, height, m.plateHalf);
     }
+    let crossed: readonly ClearBox[] = [];
     if (plate) {
       // Whole, and off the player and the controls, on screen or on its edge.
       const body = player ? this.playerBox(camera, player, width, height) : null;
+      crossed = this.keepClear();
       const spot = clearPlateSpot(
         bx,
         by,
@@ -310,7 +312,7 @@ export class PingMarkerLayer {
           top: PLATE_HALF_HEIGHT + PLATE_EDGE_GAP,
           bottom: height - PLATE_HALF_HEIGHT - PLATE_EDGE_GAP,
         },
-        this.keepClear(),
+        crossed,
         body ? [body] : [],
       );
       bx = spot.x;
@@ -332,9 +334,14 @@ export class PingMarkerLayer {
     m.root.style.opacity = (fade * nearFade(ping.pingType, metres, plate)).toFixed(3);
     m.root.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
     if (onScreen) {
-      // The stem joins the badge to the ground point below it.
+      // The stem joins the badge to the ground point below it, unless it would run across a
+      // card or a control (round 9: a plate pushed above "You're down" drew it through the card).
+      const across = crossed.some(
+        (b) => bx >= b.left && bx <= b.right && b.bottom > by + PLATE_HALF_HEIGHT && b.top < gy,
+      );
       const stem = Math.max(0, Math.min(STEM_MAX, gy - by) / scale);
       m.stem.style.height = `${stem.toFixed(1)}px`;
+      m.stem.style.visibility = across ? 'hidden' : '';
     } else if (plate) {
       // The arrow sits just outside the plate, where the line toward the target leaves it.
       const ux = Math.cos(angle);
