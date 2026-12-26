@@ -312,42 +312,9 @@
 }
 
 /*
- * #296 round 12: a downed teammate close by gets no disc and no arrow, but a ring on the ground
- * round them, the gather ring's shape in the downed pink, its arc what is left of their time.
+ * #296 round 12: a downed teammate close by gets no disc and no arrow; the ring on the ground
+ * round them is drawn in the 3D scene (`DownedGroundRings`), so this marker hides.
  */
-.ground {
-  position: absolute;
-  left: 0;
-  top: 0;
-  overflow: visible;
-}
-
-.groundShadow {
-  fill: none;
-  stroke: rgb(9 12 16 / 55%);
-  stroke-width: 9;
-  stroke-linejoin: round;
-}
-
-.groundTrack {
-  fill: none;
-  stroke: rgb(233 139 139 / 30%);
-  stroke-width: 5;
-  stroke-linejoin: round;
-}
-
-.groundArc {
-  fill: none;
-  stroke: var(--ping-color);
-  stroke-width: 5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.ground[data-low='true'] .groundArc {
-  stroke: #ff5f52;
-}
-
 .marker[data-mode='ground'] {
   visibility: hidden;
 }

@@ -15,6 +15,7 @@ import { safeInsets } from '../camera/safe-insets';
 import { createTagHold, holdTag } from '../camera/tag-hold';
 import {
   Box3,
+  type Color,
   Group,
   type InstancedMesh,
   type Material,
@@ -103,6 +104,8 @@ import { CampStashView } from './camp/camp-stash-view';
 import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
+import { DownedGroundRings } from './downed/downed-ground-rings';
+import { DOWNED_COLOR } from './downed/status-markers';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
@@ -188,6 +191,12 @@ export function createGameScene({
   let heldTarget: InteractionTarget | null = null;
   /** The mark on the object the tag names, round its base (#296 round 3). */
   let marker: TargetMarker | null = null;
+  /** The rings on the ground round downed teammates close by (#296 round 12 review). */
+  let downedRings: DownedGroundRings | null = null;
+  /** The downed bodies whose outline is lit (their ring would be mostly hidden). */
+  const outlined = new Set<number>();
+  let downedPink: Color | null = null;
+  const chestAt = new Vector3();
   const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   // The target's ring on screen (its centre on the ground), for the tag's tail (#296 round 6).
   const ringScratch = new Vector3();
@@ -805,6 +814,17 @@ export function createGameScene({
         feedback: combatFeedbackFor(gameContent()),
       });
       scene.add(combat.root);
+      // Downed teammates close by: a ring on the ground round the chest, in the HUD's pink.
+      const paint = (hex: string) => sceneColorForScreen(hex, look0.look.post);
+      downedPink = paint(DOWNED_COLOR);
+      downedRings = new DownedGroundRings(scene, { groundAt, paint, color: DOWNED_COLOR });
+      pings?.setAnchor((id) => {
+        const chest = views.get(id)?.character?.body.getObjectByName('Chest');
+        if (!chest) return null;
+        chest.getWorldPosition(chestAt);
+        const y = groundAt(chestAt.x, chestAt.z);
+        return { x: chestAt.x, y: Number.isFinite(y) ? y : chestAt.y, z: chestAt.z };
+      });
       const presenter = combat;
       stopCombatEvents = session.onEvents((events) => {
         presenter.handle(events);
@@ -938,6 +958,9 @@ export function createGameScene({
             bled: (id: EntityId) => combat?.bledCount(id) ?? 0,
             treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
             opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
+            // Downed teammates close by (#296 round 12): rings drawn on the ground, outlines lit.
+            downedRings: () => downedRings?.shown ?? [],
+            downedOutlines: () => [...outlined],
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
             // Where a fighter's hips are on the screen (CSS px), for reviewing touch captures.
             onScreen: (id: EntityId) => {
@@ -1116,6 +1139,19 @@ export function createGameScene({
       }
       if (!local) aimPitchOffset = 0;
       pings?.update(local);
+      if (pings && downedRings) {
+        const { grounds, outlines } = pings.downed;
+        downedRings.update(grounds, camera.camera);
+        for (const id of outlined) {
+          if (outlines.includes(id)) continue;
+          views.get(id)?.character?.setOutline(null);
+          outlined.delete(id);
+        }
+        for (const id of outlines) {
+          views.get(id)?.character?.setOutline(downedPink);
+          outlined.add(id);
+        }
+      }
       // After the fighters are posed: effects follow their bones. A capture's cue can hold the
       // game mid-frame (as this frame's events land): from then on no effect time passes.
       const heldNow =
@@ -1307,6 +1343,9 @@ export function createGameScene({
         marker.dispose();
         marker = null;
       }
+      downedRings?.dispose();
+      downedRings = null;
+      outlined.clear();
       gathering = null;
       resetInteractionState();
       resetCraftingState();

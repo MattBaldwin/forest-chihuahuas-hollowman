@@ -4,6 +4,7 @@ import {
   AnimationMixer,
   type AnimationClip,
   type Bone,
+  type Color,
   Group,
   LoopOnce,
   LoopRepeat,
@@ -42,7 +43,7 @@ import {
   FLINCH_SECONDS,
 } from './combat-pose';
 import { applyAppearance } from './appearance';
-import { setGhost } from './ghost-rim';
+import { setGhost, setOutline } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
@@ -211,6 +212,7 @@ export class CharacterView {
   /** Bones severed (#40): held collapsed after every mixer update. */
   private readonly severed: Bone[] = [];
   private opacityNow = 1;
+  private outlineNow: Color | null = null;
   /** Keeps the soles on the ground (null for a rig without feet). */
   private readonly contact: GroundContact | null;
   /** Keeps the arms out of the body (null for a rig without the bones). */
@@ -405,6 +407,20 @@ export class CharacterView {
         if (cut > 0) m.alphaTest = cut * Math.max(o * o, 0.01);
         m.opacity = (cut > 0 ? o * o : o) * ((m.userData.fchOpacity as number | undefined) ?? 1);
       }
+    });
+  }
+
+  /**
+   * Light the body's edge in `color` (a scene colour), or stop with null (#296 round 12 review: a
+   * downed teammate whose ground ring would be mostly hidden). Shows while the body is faded.
+   */
+  setOutline(color: Color | null): void {
+    if (color === this.outlineNow || (color && this.outlineNow?.equals(color))) return;
+    this.outlineNow = color;
+    this.model.traverse((node) => {
+      if (!(node instanceof Mesh) || node.userData.fchDepthTwin === true) return;
+      const list = node.material as Material | Material[];
+      for (const m of Array.isArray(list) ? list : [list]) setOutline(m, color);
     });
   }
 
