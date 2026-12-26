@@ -39,7 +39,8 @@ export function wantsStarterKit(
  * front of the nearest node of that kind (#34: end-to-end tests and review captures of
  * gathering); `?spawn=deadfall` beside a sloped deadfall log (#247: review captures);
  * `?spawn=stash` in front of the camp stash (#38); `?spawn=clear` on the most open ground near the
- * camp (#310: recordings of a fight with nothing in the way); `?spawn=container.supply-crate` before the
+ * camp (#310: recordings of a fight with nothing in the way); `?spawn=low` before a leaning trunk to crawl
+ * under (#333), `?spawn=hide` behind a trunk to hide behind, an enemy past it; `?spawn=container.supply-crate` before the
  * nearest container of that kind (#37); `?spawn=chihuahua.standard` with a wild chihuahua of that
  * type a few steps ahead, facing the player (#64: review captures of the stand-in). Honoured
  * only where `?kit=1` is; null otherwise.
@@ -50,7 +51,7 @@ export function wantsTestSpawn(
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
   return spawn &&
-    /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash|clear)$/.test(spawn)
+    /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash|clear|low|hide)$/.test(spawn)
     ? spawn
     : null;
 }

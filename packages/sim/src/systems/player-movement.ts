@@ -1,6 +1,7 @@
 import { query } from 'bitecs';
 import { neutralModifiers } from '../combat/combat';
-import { facingFor, stepMover } from '../movement';
+import { PLAYER_HEIGHT } from '../combat/bodies';
+import { crouchedHeight, facingFor, stepMover } from '../movement';
 import { defineSystem } from './types';
 
 /**
@@ -18,6 +19,7 @@ export const playerMovementSystem = defineSystem({
   order: 0,
   setup: () => (ctx) => {
     const { PlayerInput, Transform, Velocity, CharacterBody, Look, Mover, Stamina, Combat } = ctx.c;
+    const { Hitbox } = ctx.c;
     const config = ctx.config.movement;
     for (const eid of query(ctx.world, [
       PlayerInput,
@@ -43,6 +45,8 @@ export const playerMovementSystem = defineSystem({
           sinceDrain: Stamina.sinceDrain[eid] as number,
           exhausted: Stamina.exhausted[eid] as boolean,
           prevButtons: Mover.prevButtons[eid] as number,
+          low: Mover.low[eid] ?? 0,
+          cramped: Mover.cramped[eid] ?? false,
         },
         cmd,
         config,
@@ -61,6 +65,11 @@ export const playerMovementSystem = defineSystem({
       Stamina.exhausted[eid] = result.exhausted;
       Mover.prevButtons[eid] = result.prevButtons;
       Mover.mode[eid] = result.mode;
+      Mover.low[eid] = result.low;
+      // What is hit, what is looked for and what has to fit are one height (#333).
+      const height = crouchedHeight(PLAYER_HEIGHT, result.low, config);
+      Hitbox.height[eid] = height;
+      ctx.physics.setCharacterHeight(eid, height);
     }
   },
 });

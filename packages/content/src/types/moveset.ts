@@ -56,6 +56,11 @@ export const AttackMove = z.object({
    * same path, so what is seen is what hits.
    */
   sweep: z.enum(SWEEPS).default('LEFT_TO_RIGHT'),
+  /**
+   * A flat swing at head height (#333). It is aimed at the target as it stands, so it passes over
+   * one who crouches; an attacker tall enough to strike down at a standing target still hits.
+   */
+  flat: z.boolean().default(false),
   /** The swing a client plays (`CAPTURED` in the client), by name. Absent: its default for the kind. */
   motion: z
     .string()

@@ -1,4 +1,4 @@
-import { FLAT_GROUND, initSim, Predictor, type StaticWorldData } from '@fch/sim';
+import { DEFAULT_MOVEMENT, FLAT_GROUND, initSim, Predictor, type StaticWorldData } from '@fch/sim';
 import { GroundCoverType, LandmarkType, PoiPartType, TreeSpeciesType } from '@fch/content';
 import { worldColliders } from '@fch/worldgen';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -68,6 +68,77 @@ describe('camera collision against the Rapier world', () => {
     const face = 2 - 0.5;
     expect(p.z).toBeLessThanOrEqual(face - DEFAULT_CAMERA.collisionRadius + 1e-3);
     expect(p.z).toBeGreaterThan(0);
+    predictor.dispose();
+  });
+
+  it('stays behind a player crawling under a low roof, and out of the roof (#333)', () => {
+    // As low as they fit under, from 1 m ahead of where they start and 6 m deep.
+    const { crouchHeight } = DEFAULT_MOVEMENT;
+    const roof = crouchHeight + 0.02;
+    const predictor = predictorFor({
+      ...FLAT_GROUND,
+      primitives: [
+        {
+          shape: { type: 'BOX', halfExtents: { x: 4, y: 0.2, z: 3 } },
+          position: { x: 0, y: roof + 0.2, z: -4 },
+        },
+      ],
+    });
+    for (const aspect of [390 / 844, 844 / 390]) {
+      const cam = new ThirdPersonCamera();
+      cam.setCollider(physicsCollider(predictor));
+      cam.setAspect(aspect);
+      for (let i = 0; i < 120; i++) cam.update(base, 1 / 60);
+      const stood = cam.camera.position.y;
+      for (let t = 0; t < 7; t += 1 / 60) {
+        // Down for 0.25 s, then forward at a sneak, out the far side.
+        const z = -Math.max(0, t - 0.25) * 1.7;
+        const p = cam.update(
+          { ...base, focus: { x: 0, y: 0, z }, crouched: true, roofed: z < -0.65 && z > -7.35 },
+          1 / 60,
+        );
+        expect(p.z, `behind them at ${z}`).toBeGreaterThan(z);
+        const under = p.z > -7 && p.z < -1;
+        if (under) expect(p.y, `out of the roof at ${z}`).toBeLessThan(roof - 0.05);
+        // Its shoulder and boom had room: the view never collapses onto the head.
+        expect(cam.boomLength, `boom at ${z}`).toBeGreaterThan(0.8);
+      }
+      for (let i = 0; i < 120; i++) cam.update({ ...base, focus: { x: 0, y: 0, z: 30 } }, 1 / 60);
+      expect(cam.camera.position.y).toBeCloseTo(stood, 2);
+    }
+    predictor.dispose();
+  });
+
+  it('never cuts in on a player who stands up past what they crawled under (#333)', () => {
+    // A fallen trunk 1.5 m up, across the way.
+    const predictor = predictorFor({
+      ...FLAT_GROUND,
+      primitives: [
+        {
+          shape: { type: 'BOX', halfExtents: { x: 4, y: 0.25, z: 0.25 } },
+          position: { x: 0, y: 1.75, z: -2 },
+        },
+      ],
+    });
+    for (const aspect of [390 / 844, 844 / 390]) {
+      const cam = new ThirdPersonCamera();
+      cam.setCollider(physicsCollider(predictor));
+      cam.setAspect(aspect);
+      for (let i = 0; i < 120; i++) cam.update(base, 1 / 60);
+      const full = cam.boomLength;
+      let last = cam.camera.position.clone();
+      for (let t = 0; t < 7; t += 1 / 60) {
+        const z = -Math.max(0, t - 0.25) * 1.7;
+        const roofed = z < -1.4 && z > -2.6;
+        const crouched = z > -2.6;
+        cam.update({ ...base, focus: { x: 0, y: 0, z }, crouched, roofed }, 1 / 60);
+        const now = cam.camera.position.clone();
+        expect(cam.boomLength, `boom at ${z}`).toBeGreaterThan(full - 0.05);
+        // Its own way up and down and the walk (m/s): no jump.
+        expect(now.distanceTo(last) * 60, `at ${z}`).toBeLessThan(16);
+        last = now;
+      }
+    }
     predictor.dispose();
   });
 

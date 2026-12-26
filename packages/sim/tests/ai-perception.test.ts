@@ -2,7 +2,7 @@ import { EnemyType, loadGameContent, type EnemyDef } from '@fch/content';
 import { describe, expect, it } from 'vitest';
 import type { Brain } from '../src/ai/brain';
 import { NoiseField } from '../src/ai/noise';
-import { perceive, type Candidate, type Senses } from '../src/ai/perception';
+import { perceive, SEEN_HEIGHT, type Candidate, type Senses } from '../src/ai/perception';
 
 /** An enemy def with the content defaults and the given changes. */
 function def(over: Record<string, unknown> = {}): EnemyDef {
@@ -126,8 +126,9 @@ describe('enemy perception (#44)', () => {
       }),
     );
     expect(b.awareness.has(2)).toBe(false);
-    // From its eyes (0.9 of 1.8 m) to the target's chest (0.6 of 1.8 m).
-    expect(asked).toEqual([0, 1.62, 0, 0, 1.08, -10]);
+    // From its eyes (0.9 of 1.8 m) to the target's shoulders (0.75 of 1.8 m, #333).
+    expect(asked).toEqual([0, 1.62, 0, 0, 1.8 * SEEN_HEIGHT, -10]);
+    expect(SEEN_HEIGHT).toBe(0.75);
   });
 
   it('sees a lit target from further than one in the dark', () => {

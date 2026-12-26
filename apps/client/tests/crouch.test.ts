@@ -5,9 +5,10 @@
  * travel forward and not sideways, hips that stay level, a flashlight clear of the knee, soles on
  * the ground through every blend, and a figure the play camera keeps in view.
  */
-import { PropertyBinding, Vector3 } from 'three';
+import { PropertyBinding, type SkinnedMesh, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { BODY_FRAMES, type BodyFrame } from '@fch/protocol';
+import { DEFAULT_MOVEMENT } from '@fch/sim';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { CharacterView } from '../src/characters/character-view';
 import { FlashlightHold } from '../src/characters/flashlight-hold';
@@ -194,4 +195,33 @@ describe.each(BODY_FRAMES)('%s crouch', (frame) => {
     }
     c.view.dispose();
   });
+
+  it.each(BODY_FRAMES)(
+    'is as tall as the body that gets hit, within 5 cm (#333): %s',
+    async (frame) => {
+      const c = await make(frame);
+      const { crouchHeight } = DEFAULT_MOVEMENT;
+      const point = new Vector3();
+      /** The highest point of the drawn body, hair and all, above the ground. */
+      const top = () => {
+        let y = 0;
+        c.view.root.updateMatrixWorld(true);
+        c.view.root.traverse((o) => {
+          const mesh = o as SkinnedMesh;
+          if (!mesh.isSkinnedMesh) return;
+          const n = mesh.geometry.getAttribute('position').count;
+          for (let i = 0; i < n; i += 3)
+            y = Math.max(y, mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld).y);
+        });
+        return y;
+      };
+      for (const input of [CROUCH, SNEAK]) {
+        c.play(input, 1);
+        for (let i = 0; i < 8; i++) {
+          c.play(input, 0.1);
+          expect(Math.abs(top() - crouchHeight), `${input.speed} m/s: ${top()}`).toBeLessThan(0.05);
+        }
+      }
+    },
+  );
 });

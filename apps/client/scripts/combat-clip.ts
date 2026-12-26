@@ -10,6 +10,9 @@
  *   pnpm --filter @fch/client combat:clip -- <out dir> [base URL]
  * Env: DEVICE=portrait|landscape, SECONDS, FPS (30), TAPS="0.4,0.75,1.1" (s), MOVE=1|run (hold the
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
+ * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), SECOND (another enemy: "ahead:right" of the player, m), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
+ * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp; low:
+ * before a trunk to crawl under; hide: behind one, an enemy beyond it), CROUCH="0.2,2" (s: tap crouch then), ALONE (no sparring partner), FLAT (the target swings level at head height).
  * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
  * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
@@ -130,12 +133,13 @@ page.on('pageerror', (e) => console.error(e.message));
 const hp = Number(env.HP ?? 60);
 if (!(hp >= 1 && hp <= 1000)) throw new Error(`HP=${env.HP}: 1 to 1000, or the scene ignores it`);
 const query = new URLSearchParams({
-  spar: '1',
+  ...(env.ALONE ? {} : { spar: '1' }),
   kit: '1',
   sparhp: env.HP ?? '60',
   ...(env.AHEAD ? { sparat: env.AHEAD } : {}),
   ...(env.TALL ? { spartall: env.TALL } : {}),
   ...(env.FIGHTS ? { sparfights: '1' } : {}),
+  ...(env.FLAT ? { sparflat: '1' } : {}),
   ...(env.OTHERS ? { sparothers: env.OTHERS } : {}),
   ...(env.FOE ? { sparfoe: env.FOE } : {}),
   quality: env.QUALITY ?? 'medium',
@@ -208,6 +212,8 @@ async function centre(page: Page, id: string) {
 }
 const attack = await centre(page, 'attack');
 const dodge = await centre(page, 'dodge');
+const crouch = await centre(page, 'crouch');
+const CROUCH = (env.CROUCH ?? '').split(',').filter(Boolean).map(Number);
 const jump = await centre(page, 'jump');
 const stickBox = (await page.getByTestId('touch-stick').boundingBox())!;
 const stick = { x: stickBox.x + stickBox.width / 2, y: stickBox.y + stickBox.height / 2 };
@@ -231,6 +237,10 @@ for (let i = -settle; i < total; i++) {
   if (env.FOE && i === -settle + 2) await touch(cdp, 5, null);
   if (env.DODGE && i === Math.round(Number(env.DODGE) * FPS)) await touch(cdp, 3, dodge);
   if (env.DODGE && i === Math.round((Number(env.DODGE) + 0.07) * FPS)) await touch(cdp, 3, null);
+  for (const s of CROUCH) {
+    if (i === Math.round(s * FPS)) await touch(cdp, 4, crouch);
+    if (i === Math.round((s + 0.07) * FPS)) await touch(cdp, 4, null);
+  }
   if (env.MOVE && i === Math.round(0.2 * FPS)) {
     await touch(cdp, 1, stick);
     await touch(cdp, 1, {

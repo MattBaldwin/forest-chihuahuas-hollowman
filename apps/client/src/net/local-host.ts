@@ -1,3 +1,5 @@
+import { type HideSpot, hideSpot, lowSpot, withHideLog, withLowLog } from './low-log';
+import { SPAR_FLAT, sparContent } from './spar-content';
 import {
   MAX_PLAYERS,
   NO_INTEREST,
@@ -98,6 +100,8 @@ export interface LocalGameOptions {
     targetAhead?: number;
     targetHeight?: number | undefined;
     targetFights?: boolean;
+    /** The target swings flat at head height (`spar-content.ts`). */
+    flat?: boolean;
     others?: { ahead: number; right: number }[];
     /**
      * An `enemy` ID: they are real ones, not scripted. They come at the player's first press of any
@@ -189,6 +193,9 @@ export class LocalGameHost {
    * walked away from it, then null), and whether it has downed them (it then stands down, so
    * they bleed out and wake at camp once).
    */
+  /** Where `?spawn=hide`'s enemy will come, until it has; and how long the player has been down. */
+  private seeker: HideSpot['enemy'] | null = null;
+  private lowFor = 0;
   private downYouFrom: { x: number; z: number } | null = null;
   private executionerDone = false;
 
@@ -216,14 +223,17 @@ export class LocalGameHost {
       this.profiler = new simModule.TickProfiler(this.now, TIMING_REPORT_TICKS);
       this.profiler.enabled = this.profiling;
     }
-    const world =
+    let world =
       typeof this.options.world === 'function' ? this.options.world() : this.options.world;
+    if (world && this.options.spawnNear === 'low') world = withLowLog(world);
+    if (world && this.options.spawnNear === 'hide') world = withHideLog(world);
     const scenario = this.options.scenario;
     const start =
       scenario && simModule.startStateForScenario && simModule.defaultContent
         ? simModule.startStateForScenario(simModule.defaultContent(), scenario, LOCAL_PLAYER_ID)
         : null;
     const sim = simModule.createSim({
+      ...(this.options.sparring?.flat ? { content: sparContent() } : {}),
       ...(this.profiler ? { profiler: this.profiler } : {}),
       ...(start ? { start } : {}),
       ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
@@ -248,6 +258,7 @@ export class LocalGameHost {
       ...(appearance ? { appearance } : {}),
     });
     if (this.options.spawnNear && world) spawnNear(sim, world, this.options.spawnNear);
+    if (world && this.options.spawnNear === 'hide') this.seeker = seekerAt(world);
     for (const { itemId, count } of this.options.starterKit ?? []) {
       sim.giveItem(LOCAL_PLAYER_ID, itemId, count);
     }
@@ -341,8 +352,18 @@ export class LocalGameHost {
       healthMax: spawn.healthMax,
       ...(spawn.stats ? { stats: spawn.stats } : {}),
       ...(spawn.hitbox ? { hitbox: spawn.hitbox } : {}),
+      ...(this.options.sparring?.flat ? { moveset: SPAR_FLAT } : {}),
     });
     this.sparring.push({ eid, role: spawn.role, yaw: spawn.yaw });
+  }
+
+  /** `?spawn=hide`: the enemy comes once the player is down behind the trunk, having seen nobody. */
+  private stepSeeker(sim: Sim): void {
+    const at = this.seeker;
+    if (!at || !(sim.getPlayerMotion(LOCAL_PLAYER_ID)?.mode === 'CROUCH')) return;
+    if (++this.lowFor < SEEKER_AFTER) return;
+    this.seeker = null;
+    sim.spawnEnemy('enemy.practice-hollowed', at, at.yaw);
   }
 
   /** `?spar=down`: bring the executioner once the player has walked away, stand it down after. */
@@ -406,6 +427,7 @@ export class LocalGameHost {
         });
       }
       sim.tickOnce();
+      if (this.seeker) this.stepSeeker(sim);
       if (this.options.sparring?.downYou) this.stepDownYou(sim);
     }
     if (ticks > 0) this.publish();
@@ -524,6 +546,8 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
   if (kind === 'stash') return spawnAtStash(sim);
   if (kind === 'clear') return spawnInTheClear(sim, world);
+  if (kind === 'low') return spawnBeforeLowLog(sim, world);
+  if (kind === 'hide') return spawnToHide(sim, world);
   if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
@@ -649,6 +673,30 @@ function spawnBesideLog(sim: Sim, world: WorldData): void {
     });
     return;
   }
+}
+
+/** Ticks the player has been down before `?spawn=hide`'s enemy comes. */
+const SEEKER_AFTER = 8;
+
+function seekerAt(world: WorldData): HideSpot['enemy'] | null {
+  return hideSpot({ ...world, logs: world.logs.slice(0, -1) })?.enemy ?? null;
+}
+
+/** `?spawn=hide` (#333): behind the trunk that `withHideLog` laid in the open. */
+function spawnToHide(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  const spot = hideSpot({ ...world, logs: world.logs.slice(0, -1) });
+  if (!motion || !spot) return;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, ...spot.start, vx: 0, vy: 0, vz: 0 });
+}
+
+/** `?spawn=low` (#333): before the trunk that `withLowLog` leaned against a tree, facing it. */
+function spawnBeforeLowLog(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  // It is in the world already: find the same spot in the world without it.
+  const spot = lowSpot({ ...world, logs: world.logs.slice(0, -1) });
+  if (motion && spot)
+    sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, ...spot.start, vx: 0, vy: 0, vz: 0 });
 }
 
 /**

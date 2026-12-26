@@ -77,6 +77,7 @@ export function resolveAttack(
     ...(move.stepIn ? { stepIn: move.stepIn } : {}),
     ...(move.stepAlone ? { stepAlone: Math.min(move.stepAlone, move.stepIn) } : {}),
     sweep: move.sweep === 'RIGHT_TO_LEFT' ? -1 : 1,
+    ...(move.flat ? { flat: true } : {}),
     step: at,
     steps: kind === 'LIGHT' ? chain.length + 1 : 1,
     ...(move.motion === undefined ? {} : { motion: move.motion }),
