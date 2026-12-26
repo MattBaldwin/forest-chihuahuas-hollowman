@@ -11,7 +11,7 @@
  * Env: DEVICE=portrait|landscape, SECONDS, FPS (30), TAPS="0.4,0.75,1.1" (s), MOVE=1|run (hold the
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
  * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second), FIGHTS (it hits back), AHEAD (how far off the target stands, m),
- * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START.
+ * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
 import { execFileSync } from 'node:child_process';
@@ -138,6 +138,7 @@ const query = new URLSearchParams({
   dynres: env.DYNRES ?? '0',
   phase: env.PHASE ?? 'day',
   ...(env.STATS ? { stats: '1' } : {}),
+  ...(env.SPAWN ? { spawn: env.SPAWN } : {}),
 });
 await page.goto(`${base}/?${query}`);
 await page.getByTestId('age-confirm').click();

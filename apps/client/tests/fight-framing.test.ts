@@ -3,6 +3,7 @@ import { createSim, DEFAULT_COMBAT, FLAT_GROUND, initSim } from '@fch/sim';
 import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FightFraming, type FramingView } from '../src/camera/fight-framing';
+import { dodgePast } from '../src/net/dodge-past';
 import { type CameraInput, ThirdPersonCamera } from '../src/camera/third-person-camera';
 
 /* A dodge never loses the one it dodges (#310): whichever way it goes, they stay on the screen. */
@@ -14,7 +15,7 @@ const TICK = TICK_MS / 1000;
 const MIDDLE = 0.8;
 
 /** Where the sim takes a player who dodges `way` (degrees) from in front of someone, per tick. */
-function path(way: number, far: number) {
+function path(way: number, far: number, side: 1 | -1) {
   const sim = createSim({ seed: 'frame', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
   sim.addPlayer('p', { displayName: 'P' });
   sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, x: 0, y: 0.02, z: 0, yaw: 0 });
@@ -27,15 +28,27 @@ function path(way: number, far: number) {
     healthMax: 5000,
   });
   const a = (way * Math.PI) / 180;
-  const ticks = [{ x: 0, z: 0, vx: 0, vz: 0, foe: { x: 0, z: -far } }];
+  let past = false;
+  const ticks = [{ past, x: 0, z: 0, vx: 0, vz: 0, foe: { x: 0, z: -far } }];
   for (let i = 1; i < (SECONDS + 1.2) / TICK; i++) {
     const push = i === 1 ? { moveX: Math.sin(a), moveY: Math.cos(a) } : {};
     const buttons = i === 1 ? INPUT_BUTTON.DODGE : 0;
-    sim.applyInput('p', { ...emptyInput(i, sim.tick + 1), ...push, buttons });
+    const cmd = { ...emptyInput(i, sim.tick + 1), ...push, buttons };
+    past =
+      dodgePast(
+        { state: sim.getPlayerMotion('p')! },
+        cmd,
+        i === 1,
+        [{ x: start.x, z: start.z - far }],
+        side,
+      ) || past;
+    ticks[0]!.past = past;
+    sim.applyInput('p', cmd);
     sim.tickOnce();
     const m = sim.getPlayerMotion('p')!;
     const f = sim.snapshot().entities[foe]!.transform!;
     ticks.push({
+      past,
       ...{ x: m.x - start.x, z: m.z - start.z, vx: m.vx, vz: m.vz },
       foe: { x: f.x - start.x, z: f.z - start.z },
     });
@@ -62,9 +75,9 @@ function dodge({ aspect, way, far, fps = 60, side = 1, drag }: Run) {
   const view: FramingView = { depth: 1, side: 0, halfWidth: 1, lens: 0 };
   const foe = { x: 0, y: 0, z: -far };
   const at = { x: 0, y: 0, z: 0 };
-  const ticks = path(way, far);
+  const ticks = path(way, far, side);
   const input: CameraInput = { focus: at, yaw: 0, pitch: 0, aiming: false, side, fighting: true };
-  const seen: { t: number; ndc: number; yaw: number }[] = [];
+  const seen: { t: number; ndc: number; yaw: number; off: number }[] = [];
   const p = new Vector3();
   let yaw = 0;
   let drawn = 0;
@@ -80,7 +93,7 @@ function dodge({ aspect, way, far, fps = 60, side = 1, drag }: Run) {
       foe.x = from.foe.x + (to.foe.x - from.foe.x) * u;
       foe.z = from.foe.z + (to.foe.z - from.foe.z) * u;
       going = to;
-      if (!input.dodged) framing.take();
+      if (!input.dodged) framing.take(ticks[0]!.past);
       input.dodged = true;
     }
     const dragged = drag?.(t) ?? 0;
@@ -95,7 +108,10 @@ function dodge({ aspect, way, far, fps = 60, side = 1, drag }: Run) {
     camera.update(input, 1 / fps);
     camera.camera.updateMatrixWorld(true);
     p.set(foe.x, 1, foe.z).project(camera.camera);
-    seen.push({ t, ndc: p.z < 1 ? p.x : Infinity, yaw });
+    const [ex, ez] = [foe.x - at.x, foe.z - at.z];
+    const right = Math.cos(yaw) * ex - Math.sin(yaw) * ez;
+    const off = Math.atan2(right, -Math.sin(yaw) * ex - Math.cos(yaw) * ez);
+    seen.push({ t, ndc: p.z < 1 ? p.x : Infinity, yaw, off: (off * 180) / Math.PI });
   }
   return seen;
 }
@@ -112,6 +128,22 @@ describe.each(Object.entries(PHONES))('dodging with the phone %s (#310)', (_, as
             const worst = seen.reduce((w, s) => (Math.abs(s.ndc) > Math.abs(w.ndc) ? s : w));
             const where = `${far} m, ${fps} fps, side ${side}, at ${worst.t.toFixed(2)} s`;
             expect.soft(Math.abs(worst.ndc), where).toBeLessThan(MIDDLE);
+          }
+    });
+});
+
+describe('a dodge past someone (#310)', () => {
+  for (const [name, aspect] of Object.entries(PHONES))
+    it(`goes round them and ends facing them, the phone ${name}`, () => {
+      for (const far of [1, 1.4, 1.9, 2.5])
+        for (const way of [0, 20, -20])
+          for (const side of [1, -1] as const) {
+            const seen = dodge({ aspect, way, far, side });
+            const where = `${far} m, ${way}°, side ${side}`;
+            // On guard for 0.6 s after it, the body follows the look.
+            const end = seen.filter((s) => s.t > SECONDS + 0.3);
+            const worst = Math.max(...end.map((s) => Math.abs(s.off)));
+            expect.soft(worst, `${where}: off the look (degrees)`).toBeLessThan(20.5);
           }
     });
 });

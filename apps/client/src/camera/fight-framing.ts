@@ -17,6 +17,9 @@ const AHEAD = 2 / STIFF;
 const STRIDE = 0.1;
 const SEARCH = 7;
 
+/** Gone round someone, the view turns on until they are this near straight ahead (rad). */
+const FACED = (20 * Math.PI) / 180;
+
 /** What the turn needs of the view (`ThirdPersonCamera.framing`), in metres and NDC. */
 export interface FramingView {
   /** From the camera to the player along the look, and the camera's place to the player's right. */
@@ -66,6 +69,8 @@ export class FightFraming {
   /** [0]: how fast the view turns now (rad/s). In a typed array: see `ThirdPersonCamera.thin`. */
   private readonly rate = new Float64Array(1);
   private yielded = false;
+  /** The player dodged round them, and has yet to face them again. */
+  private past = false;
 
   /** The player turned the view: it is theirs until `take`. */
   yield(): void {
@@ -73,9 +78,10 @@ export class FightFraming {
     this.rate[0] = 0;
   }
 
-  /** The player dodges or strikes: the view may help again. */
-  take(): void {
+  /** The player dodges or strikes: the view may help again. `past`: the dodge goes round them. */
+  take(past = false): void {
     this.yielded = false;
+    this.past = past;
   }
 
   /**
@@ -100,6 +106,12 @@ export class FightFraming {
       const ahead = -Math.sin(yaw) * dx - Math.cos(yaw) * dz;
       const aside = Math.atan2(right, ahead);
       left = turnToSee(view, Math.sqrt(dx * dx + dz * dz), aside);
+      // The guard follows the look: turned only as far as the picture needs, it is taken beside them.
+      if (this.past) {
+        const over = Math.abs(aside) - FACED * 0.7;
+        if (Math.abs(aside) > FACED) left = -Math.sign(aside) * Math.max(over, Math.abs(left));
+        else if (vx * vx + vz * vz < 1) this.past = false;
+      }
     }
     // The spring's exact answer after `dt`, so it looks the same at any frame rate.
     const pull = this.rate[0]! - STIFF * left;

@@ -39,6 +39,7 @@ import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { playCue } from '../audio/cues';
 import { attackStep } from '../net/attack-step';
+import { dodgePast } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
 import { swingFor } from '../combat-fx/swing-for';
@@ -328,6 +329,8 @@ export function createGameScene({
   let meleeFor = 0;
   let wasDodging = false;
   let wasSwinging = false;
+  /** The dodge just asked for goes round someone's shoulder. */
+  let roundThem = false;
   /** Who they are trading blows with (where they stand), or null. */
   let fought: { x: number; y: number; z: number } | null = null;
   let foughtId: EntityId | null = null;
@@ -348,7 +351,10 @@ export function createGameScene({
     }
     const swinging = me !== undefined && (fighters.get(me)?.character?.swinging ?? false);
     const dodging = session?.prediction?.state.combat.action === 'DODGE';
-    if ((dodging && !wasDodging) || (swinging && !wasSwinging)) framing.take();
+    if ((dodging && !wasDodging) || (swinging && !wasSwinging)) {
+      framing.take(dodging && roundThem);
+      roundThem = false;
+    }
     wasDodging = dodging;
     wasSwinging = swinging;
     // However far a dodge goes, it is still the same fight.
@@ -975,6 +981,13 @@ export function createGameScene({
             : 0;
         if (step > 0) cmd.step = step;
         const pressed = cmd.buttons & ~prevButtons;
+        const dodge = (pressed & INPUT_BUTTON.DODGE) !== 0;
+        // A dodge the sim refused leaves nothing behind for the next one.
+        if (dodge) roundThem = false;
+        if (session.prediction && me !== undefined) {
+          const { side } = cameraInput;
+          if (dodgePast(session.prediction, cmd, dodge, foesOf(me), side)) roundThem = true;
+        }
         if (pressed & INPUT_BUTTON.FLASHLIGHT) localFlashlightOn = !localFlashlightOn;
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
         prevButtons = cmd.buttons;

@@ -496,6 +496,7 @@ const SPAWN_MAX_RANGE = 130;
 function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
   if (kind === 'stash') return spawnAtStash(sim);
+  if (kind === 'clear') return spawnInTheClear(sim, world);
   if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
@@ -621,6 +622,43 @@ function spawnBesideLog(sim: Sim, world: WorldData): void {
     });
     return;
   }
+}
+
+/**
+ * `?spawn=clear` (#310, recordings of a fight): the level ground outside the camp that is furthest
+ * from any trunk, boulder, log or site.
+ */
+function spawnInTheClear(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const solids: { x: number; z: number; r: number }[] = [
+    ...world.blockers.map((b) => ({ x: b.x, z: b.z, r: b.radius })),
+    ...world.logs.map((l) => ({ x: l.x, z: l.z, r: l.length / 2 })),
+    ...[...world.pois, ...world.landmarks].map((s) => ({ x: s.x, z: s.z, r: s.radius })),
+  ];
+  for (let i = 0; i < world.trees.x.length; i++)
+    solids.push({ x: world.trees.x[i]!, z: world.trees.z[i]!, r: world.trees.radius[i]! });
+  const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
+  let best = { x: motion.x, z: motion.z, room: 0 };
+  for (let x = -SPAWN_MAX_RANGE; x <= SPAWN_MAX_RANGE; x += 2)
+    for (let z = -SPAWN_MAX_RANGE; z <= SPAWN_MAX_RANGE; z += 2) {
+      if (Math.hypot(x, z) < SPAWN_CAMP_CLEARANCE) continue;
+      const h = ground(x, z);
+      const level = [0, 1, 2, 3].every((k) => {
+        const a = (k * Math.PI) / 2;
+        return Math.abs(ground(x + Math.sin(a) * 4, z + Math.cos(a) * 4) - h) < 0.35;
+      });
+      if (h < -0.15 || !level) continue;
+      let room = Infinity;
+      for (const s of solids) {
+        room = Math.min(room, Math.hypot(s.x - x, s.z - z) - s.r);
+        if (room <= best.room) break;
+      }
+      if (room > best.room) best = { x, z, room };
+    }
+  const { x, z } = best;
+  const y = ground(x, z) + 0.05;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, x, y, z, yaw: 0, vx: 0, vy: 0, vz: 0 });
 }
 
 /** How far from the camp stash's centre a test spawn stands (m): its edge in reach (1.6 m). */
