@@ -43,23 +43,24 @@ function setup(options: Partial<SimOptions> = {}) {
 const dark = () => setup({ config: { light: { ambient: DARK } } });
 
 describe('light sources', () => {
-  it('gives every player a flashlight from content: off, full, a 38° beam', () => {
+  it('gives every player a flashlight from content: on, full, a 38° beam (#375: on from the start)', () => {
     const { sim, eid } = setup();
     const light = sim.getLight(eid)!;
     expect(light).toMatchObject({
       sourceId: 'light.flashlight',
-      on: false,
+      on: true,
       radius: 18,
       intensity: 1,
       toggleable: true,
-      charge: 100,
       chargeMax: 100,
       drainPerSecond: 0.25,
     });
+    // On since it joined, half a second ago.
+    expect(light.charge).toBeCloseTo(100 - 0.25 * 0.5, 9);
     expect(light.cone).toBeCloseTo((38 * Math.PI) / 180);
     expect(sim.snapshot().entities[eid]!.player!.light).toEqual({
       sourceId: 'light.flashlight',
-      on: false,
+      on: true,
       radius: 18,
       intensity: 1,
       cone: light.cone,
@@ -68,8 +69,7 @@ describe('light sources', () => {
       type: 'LIGHT_CHANGED',
       audience: 'p',
       reason: 'SYNC',
-      on: false,
-      charge: 100,
+      on: true,
       chargeMax: 100,
     });
     expect(sim.lightSync('nobody')).toBeUndefined();
@@ -78,22 +78,22 @@ describe('light sources', () => {
   it('switches the flashlight with the TOGGLE_FLASHLIGHT intent', () => {
     const { sim, eid, act, step } = setup();
     expect(act({ type: 'TOGGLE_FLASHLIGHT' })).toEqual({ ok: true });
-    expect(sim.getLight(eid)!.on).toBe(true);
-    expect(sim.snapshot().entities[eid]!.player!.light!.on).toBe(true);
+    expect(sim.getLight(eid)!.on).toBe(false);
+    expect(sim.snapshot().entities[eid]!.player!.light!.on).toBe(false);
     expect(ofType(sim.events.drain(), 'LIGHT_CHANGED')).toEqual([
-      expect.objectContaining({ entityId: eid, audience: 'p', reason: 'TOGGLED', on: true }),
+      expect.objectContaining({ entityId: eid, audience: 'p', reason: 'TOGGLED', on: false }),
     ]);
     // Asking for the state it is already in succeeds and changes nothing.
-    expect(act({ type: 'TOGGLE_FLASHLIGHT', on: true })).toEqual({ ok: true });
+    expect(act({ type: 'TOGGLE_FLASHLIGHT', on: false })).toEqual({ ok: true });
     expect(sim.events.drain()).toEqual([]);
     // A switch right after another is refused (0.3 s cooldown), then allowed.
-    expect(act({ type: 'TOGGLE_FLASHLIGHT', on: false })).toEqual({
+    expect(act({ type: 'TOGGLE_FLASHLIGHT', on: true })).toEqual({
       ok: false,
       reason: 'TOO_SOON',
     });
     for (let i = 0; i < 6; i++) step();
-    expect(act({ type: 'TOGGLE_FLASHLIGHT', on: false })).toEqual({ ok: true });
-    expect(sim.getLight(eid)!.on).toBe(false);
+    expect(act({ type: 'TOGGLE_FLASHLIGHT', on: true })).toEqual({ ok: true });
+    expect(sim.getLight(eid)!.on).toBe(true);
     // Untrusted payloads are checked.
     const bad = { type: 'TOGGLE_FLASHLIGHT', on: 'yes' } as unknown as Intent;
     expect(act(bad)).toEqual({ ok: false, reason: 'INVALID_INTENT' });
@@ -116,21 +116,23 @@ describe('light sources', () => {
     step(FLASHLIGHT);
     step(FLASHLIGHT);
     step(FLASHLIGHT);
-    expect(sim.getLight(eid)!.on).toBe(true);
-    for (let i = 0; i < 6; i++) step();
-    expect(sim.getLight(eid)!.on).toBe(true);
-    step(FLASHLIGHT);
     expect(sim.getLight(eid)!.on).toBe(false);
-    expect(ofType(sim.events.drain(), 'LIGHT_CHANGED').map((e) => e.on)).toEqual([true, false]);
+    for (let i = 0; i < 6; i++) step();
+    expect(sim.getLight(eid)!.on).toBe(false);
+    step(FLASHLIGHT);
+    expect(sim.getLight(eid)!.on).toBe(true);
+    expect(ofType(sim.events.drain(), 'LIGHT_CHANGED').map((e) => e.on)).toEqual([false, true]);
   });
 
   it('drains the battery only while on', () => {
     const { sim, eid, act, step } = setup();
+    act({ type: 'TOGGLE_FLASHLIGHT', on: false });
+    const off = sim.getLight(eid)!.charge;
     for (let i = 0; i < 20; i++) step();
-    expect(sim.getLight(eid)!.charge).toBe(100);
+    expect(sim.getLight(eid)!.charge).toBe(off);
     act({ type: 'TOGGLE_FLASHLIGHT', on: true });
     for (let i = 0; i < 20; i++) step(); // one second
-    expect(sim.getLight(eid)!.charge).toBeCloseTo(100 - 0.25, 9);
+    expect(sim.getLight(eid)!.charge).toBeCloseTo(off - 0.25, 9);
   });
 
   it('refills from a battery, announcing the new charge', () => {
@@ -256,6 +258,11 @@ describe('light queries', () => {
     const p = sim.getPlayerMotion('p')!;
     sim.setPlayerMotion('q', { ...sim.getPlayerMotion('q')!, x: p.x, y: p.y, z: p.z + 3 });
     expect(sim.isInLight(q)).toBe(false);
+    // Q's flashlight is on from the start: P stands in its beam until Q switches it off.
+    expect(sim.isInLight(eid)).toBe(true);
+    expect(sim.handleIntent('q', { type: 'TOGGLE_FLASHLIGHT' })).toEqual({ ok: true });
+    expect(sim.isInLight(eid)).toBe(false);
+    for (let i = 0; i < 6; i++) sim.tickOnce();
     expect(sim.handleIntent('q', { type: 'TOGGLE_FLASHLIGHT' })).toEqual({ ok: true });
     expect(sim.isInLight(eid)).toBe(true);
     // A torch lights its own holder.
