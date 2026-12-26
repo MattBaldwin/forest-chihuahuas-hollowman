@@ -28,7 +28,7 @@ export default EnemyType.define({
     patrolRadius: 8,
     leashRadius: 40,
     heavyAttackShare: 0.15,
-    attackCooldownMs: 250,
+    attackCooldownMs: 200,
     alertRadius: 14,
   },
   perception: {

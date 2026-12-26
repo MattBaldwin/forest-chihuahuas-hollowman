@@ -17,7 +17,7 @@ export default EnemyType.define({
   ai: {
     patrolRadius: 6,
     leashRadius: 30,
-    attackCooldownMs: 250,
+    attackCooldownMs: 200,
     turnRateDegrees: 300,
     attackTurnRateDegrees: 120,
   },

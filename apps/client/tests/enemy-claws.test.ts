@@ -68,8 +68,8 @@ async function touches(foe: string, foes: { ahead: number; right: number }[]): P
 describe('claws', () => {
   it.each([
     ['enemy.hollowed', 0.45, 0.4],
-    // Knee-high, with arms to match: it still falls short until attackers step in (#369).
-    ['enemy.rattler', 0.3, 0.7],
+    // Knee-high, with arms to match: the bodies already touch, and it scratches at the shins.
+    ['enemy.rattler', 0.3, 0.8],
   ] as const)(
     '%s: on the body as the damage shows, after a warning',
     async (foe, warning, near) => {

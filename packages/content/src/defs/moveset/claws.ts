@@ -3,7 +3,7 @@ import MovesetType from '../../types/moveset';
 /**
  * A person-sized creature's claws (#310: the Hollowed). The player reads the arm going back and has
  * time to act: the light rake takes half a second to come, the heavy one, both steps and from
- * above, well over that.
+ * above, a good deal longer (much longer, and a walk would take a player out from under it).
  */
 export default MovesetType.define({
   id: 'moveset.claws',
@@ -20,9 +20,9 @@ export default MovesetType.define({
     motion: 'forehand',
   },
   heavy: {
-    windupMs: 750,
+    windupMs: 650,
     activeMs: 100,
-    recoveryMs: 500,
+    recoveryMs: 600,
     damageMultiplier: 2.2,
     staminaCost: 18,
     arcDegrees: 20,

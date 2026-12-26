@@ -178,6 +178,8 @@ const weaponAxis = new Vector3();
 
 /** A body whose own blow lands within this long is not held by one it takes (s). */
 const DUE = 0.35;
+/** Back to standing or walking, a pose that is far off takes up to this long (s): nothing waits. */
+const NO_HURRY = 0.45;
 /** How far a creature's claws reach past the fist (m). */
 const CLAWS = 0.12;
 
@@ -997,9 +999,10 @@ export class CharacterView {
           this.joins.request(
             join,
             walking ? Infinity : standing ? 2 : 1,
-            false,
+            action === 'STAGGER',
             began && this.swings.chained,
             began,
+            action === 'STAGGER' ? NO_HURRY : undefined,
           );
       }
       // The sim's attack may outlast the drawn one by a frame or a snapshot: it is still that one.
@@ -1039,7 +1042,16 @@ export class CharacterView {
     // On or off at once: `joins` carries the body from one to the other.
     const on = wanted >= 0 ? 1 : 0;
     if (changed || on !== this.combatWeight) {
-      if (!this.swings?.playing) this.joins.request(on ? JOIN.action : JOIN.locomotion);
+      // (A swing has joins of its own.)
+      if (!this.swings?.playing)
+        this.joins.request(
+          on ? JOIN.action : JOIN.locomotion,
+          1,
+          false,
+          false,
+          false,
+          on ? undefined : NO_HURRY,
+        );
       this.combatWeight = on;
     }
     // An upper-body clip (a block) leaves locomotion at full weight, so the legs keep stepping;

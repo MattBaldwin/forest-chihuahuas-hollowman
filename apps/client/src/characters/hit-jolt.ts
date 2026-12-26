@@ -53,7 +53,8 @@ export class HitJolt {
     // What was coming back the other way does not eat up the blow.
     const against = this.speed.dot(axis) / (kick * kick || 1);
     if (against < 0) this.speed.addScaledVector(axis, -against);
-    this.speed.add(axis);
+    // Two at once throw it no faster than one full blow does.
+    this.speed.add(axis).clampLength(0, BEND * KICK);
     this.moving = true;
     this.advance(FIRST);
   }

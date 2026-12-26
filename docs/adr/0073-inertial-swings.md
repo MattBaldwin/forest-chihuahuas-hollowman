@@ -295,6 +295,8 @@ A second blind review failed the set on the walk and the run: the attacker went 
   before it lands, so at 30 fps it was drawn back in one picture and on the target in the next. The hit itself
   stays where the sim has it.
 - **A hit pause passes over a body whose own blow is about due**; held, it had to rush to be in time.
+- Reeling out of a wind-up and coming back to standing may take up to 0.45 s, and two blows at once throw a body no
+  faster than one full blow does.
 - Hips no longer sink after a foot that is held, and an arm is pushed clear of the body at a limited speed.
 
 ### Creatures have blows of their own

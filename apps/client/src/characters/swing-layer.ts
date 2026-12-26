@@ -113,6 +113,8 @@ const FIRST_LAG = 0.09;
  */
 const FLOWS_ON = 0.25;
 const FLOW_RATE = 0.6;
+/** A chained swing at nothing is drawn back no faster than this, late or not. */
+const AT_NOTHING = 1;
 /** An early swing moves off at full speed this far into its wind-up, then at this rate. */
 const EARLY_START = 0.12;
 const EARLY_RATE = 0.4;
@@ -655,9 +657,11 @@ export class SwingLayer {
       // (Out of another blow the way back is long, and wants the time itself.)
       const strike = (contact - loaded) * (this.follows ? 1 : EASY);
       const wait = left - strike + (expecting ? FIRST_LAG : 0);
+      // With nothing to hit, nothing waits for it either.
+      const hurry = this.follows && !this.target ? AT_NOTHING : CATCH_UP;
       rate =
         this.time < loaded
-          ? Math.min(CATCH_UP, (loaded - this.time + dt * 0.5) / Math.max(dt, wait + dt * 0.5))
+          ? Math.min(hurry, (loaded - this.time + dt * 0.5) / Math.max(dt, wait + dt * 0.5))
           : // Someone else's may land a moment late (what it does waits for it): never rushed.
             Math.min(this.remote ? 1 : CATCH_UP, (contact - this.time) / Math.max(1e-3, left));
     } else if (gap > 1e-3) {

@@ -68,6 +68,7 @@ export class Inertializer {
   private onward = false;
   private requestedOnward = false;
   private requestedFixed = false;
+  private longest = LONGEST;
 
   constructor(
     bones: readonly Object3D[],
@@ -95,9 +96,18 @@ export class Inertializer {
    * `onward`: the new move goes on from where the old one is (the next blow of a chain): it keeps
    * its own speed from the first frame, and only what the two differ by dies away. Held back to
    * the speed of a body standing in a hit pause, it had to make its whole way up in two frames.
+   * `longest`: the most a far way may stretch it to (s); back to standing there is no hurry.
    * `fixed`: it takes `seconds` however far it has to go (a blow is due); else the further, the longer.
    */
-  request(seconds: number, haste = 1, broken = false, onward = false, fixed = false): void {
+  request(
+    seconds: number,
+    haste = 1,
+    broken = false,
+    onward = false,
+    fixed = false,
+    longest = LONGEST,
+  ): void {
+    this.longest = longest;
     this.requestedFixed = fixed || onward;
     this.requestedOnward = onward;
     this.requestedBroken = broken;
@@ -184,7 +194,10 @@ export class Inertializer {
       from[f + 11] = speed[w + 5]!;
     }
     if (!this.requestedFixed)
-      this.seconds = Math.max(this.seconds, Math.min(LONGEST, Math.sqrt(furthest) * PER_RADIAN));
+      this.seconds = Math.max(
+        this.seconds,
+        Math.min(this.longest, (Math.sqrt(furthest) * PER_RADIAN * this.longest) / LONGEST),
+      );
     this.settling = true;
     if (!this.onward) return;
     // From the next frame on, the new move's own speed.
