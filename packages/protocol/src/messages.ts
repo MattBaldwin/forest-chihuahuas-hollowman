@@ -376,11 +376,16 @@ export interface SimEventPayloads {
     charge: number;
     chargeMax: number;
     drainPerSecond: number;
+    /** Lit and running low (#380; see `LightState.low`). */
+    low?: true;
   };
 }
 
-/** Why a light changed (`LIGHT_CHANGED`). `SYNC` is a full resend, not a change. */
-export const LIGHT_CHANGE_REASONS = ['TOGGLED', 'EMPTY', 'REFILLED', 'SYNC'] as const;
+/**
+ * Why a light changed (`LIGHT_CHANGED`). `SYNC` is a full resend, not a change. `LOW`: it has
+ * just started running low (#380).
+ */
+export const LIGHT_CHANGE_REASONS = ['TOGGLED', 'EMPTY', 'REFILLED', 'SYNC', 'LOW'] as const;
 export type LightChangeReason = (typeof LIGHT_CHANGE_REASONS)[number];
 export type SimEventType = keyof SimEventPayloads;
 export type SimEvent = {

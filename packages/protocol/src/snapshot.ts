@@ -88,6 +88,11 @@ export interface LightState {
   intensity: number;
   /** Full beam width in radians; 2π lights all around. */
   cone: number;
+  /**
+   * Lit, and running low (#380): its fuel left lasts no more than its kind's `low.secondsLeft`.
+   * Absent otherwise. Drawn as a dimming, flickering beam; the light's power is unchanged.
+   */
+  low?: true;
 }
 
 export const MOVEMENT_MODES = ['IDLE', 'WALK', 'SPRINT', 'CROUCH', 'AIRBORNE'] as const;
