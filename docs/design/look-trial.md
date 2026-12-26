@@ -178,6 +178,19 @@ Done since stage 1: the triangle budget, the grown-up player, the dot grid, the 
 
 It must work for a generated forest, so no fixing the look by placing things by hand. The 16 framing trees in `forest()` are hand-placed today.
 
+## Proposal for #344: a real dusk
+
+**Not decided. The owner sees pictures before anything changes.**
+
+Today the trial has two lights, day and night. `DUSK` lasts 90 to 150 s, depending on the session preset, and the ordinary game gives it a twilight: an orange glow low in the sky and a third of the stars (`zone-atmosphere.ts`). It has no daylight, though, and the trial reads only daylight, so 8 s after dusk begins the trial shows full night.
+
+- **How long:** as long as the phase, with no change to any rule or timer. The light keeps moving through the whole of it, where today it stops after 8 s.
+- **What light:** a third script next to `day` and `night` in `uniforms.ts`. First third: the sun low and amber through the trunks, long shadows across the trail, warm tips on dark blue-green grass. Middle: the sun gone, a rust-coloured band behind the tower, the forest floor already in shade while the crowns still hold light. Last third: blue, lanterns lit one by one, the first eyes.
+- **Why:** it is the player's warning to go home, and dread that comes from light leaving, without fog or bare trees.
+- **Cost:** colours and one sun direction, so no new shader programs. Longer shadows from a low sun need a look at the shadow map's reach.
+- **Dawn** would be the same script backwards, colder; it lasts 30 to 45 s.
+- **To settle:** whether the sun may move at all during a phase (shadows crawl), and how dark the last third may get before a flashlight is needed.
+
 ## Known problems outside the trial
 
 - PR #322 conflicts with `main` through #270 (`contact-shadows.ts`, `terrain-view.ts`, their test and the generated content index), to be settled on #270's branch.
