@@ -10,3 +10,5 @@ DPR 3, iPhone 13-sized viewports, with the real safe-area insets drawn as red ba
 - `icons-before-after.jpg`: Dodge, Crouch, stamina and share at 20, 24 and 48 px.
 
 Round 6, the "before" (old look), is in `../stack-r6/`.
+
+Taken at the round 7 head before two last changes from the gate: Crouch lost its hand on the knee (its 20 px silhouette was 50.5% the pack's), and its disc grew from 52 to 54 px (its caption was 1.5 px from the rim). `icons-before-after.jpg` shows the final Crouch.
