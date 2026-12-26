@@ -76,7 +76,7 @@ import { grove, type Tree, GIRTH } from './grove';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
 import { type Caster, type Level, Scatter, triangles } from './scatter';
-import { type Post, steer } from './steer';
+import { type Post, type Slab, steer } from './steer';
 import { CANVAS, chair, log, type SetPiece, tent, tower } from './set';
 import { createSky } from './sky';
 import { barkDetail, birchDetail, leafAtlas, rockDetail, plateDetail } from './textures';
@@ -394,6 +394,7 @@ export class LookTrial {
       mesh.castShadow = mesh.receiveShadow = true;
       this.root.add(mesh);
       this.stand([mesh.geometry], { x, z, yaw, size: 1 });
+      this.slabs.push({ x, z, yaw, w: len / 2, d: r });
     }
     this.leave(props);
     this.hang(props);
@@ -617,8 +618,12 @@ export class LookTrial {
     // Tents and huts: what would hide a player from the waist up. No rock is that high.
     if (hold[1] * at.size > 1.15 && Math.min(hold[0], hold[2]) * at.size > 0.6)
       this.blocks.push(...rowOf(at, y, hold));
+    if (hold[1] * at.size > 0.8 && Math.min(hold[0], hold[2]) * at.size > 0.5)
+      this.slabs.push({ ...at, w: hold[0] * at.size, d: hold[2] * at.size });
   }
   private readonly blocks: Block[] = [];
+  /** What nobody walks through, besides `posts`: tents, huts and logs. */
+  private readonly slabs: Slab[] = [];
   private trunks: readonly Tree[] = [];
   /** By kind of tree. */
   private readonly perches: Perch[][] = [];
@@ -912,6 +917,8 @@ export class LookTrial {
         this.footprints.gap(k.x, k.z) > k.size + 0.15 &&
         this.posts.every((o) => Math.hypot(o.x - k.x, o.z - k.z) > o.r + k.size + 0.25),
     );
+    for (const k of this.bedded)
+      if (k.size > 0.45) this.posts.push({ x: k.x, z: k.z, r: 0.7 * k.size });
     const open = (x: number, z: number) => Math.min(this.fromRock(x, z), this.footprints.gap(x, z));
     /** Drops what would reach into a stone or anything people left, `reach` m wide at size 1. */
     const outside = (list: Placed[], reach: number) =>
@@ -1245,7 +1252,7 @@ export class LookTrial {
 
   /** Before the player's input is sent: round the trees, and not out of the forest. */
   steer(cmd: { moveX: number; moveY: number; yaw: number }, at: { x: number; z: number }): void {
-    steer(cmd, at, this.posts);
+    steer(cmd, at, this.posts, this.slabs);
   }
 
   /** The lowest the player may look (radians): what is sent, drawn and lit all follow from it. */

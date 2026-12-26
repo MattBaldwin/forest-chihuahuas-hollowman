@@ -13,7 +13,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { readBody } from '../src/scenes/look-trial/body';
 import { chooseLookTrial, lookTrial, plainNear } from '../src/scenes/look-trial/flag';
-import { type Post, steer } from '../src/scenes/look-trial/steer';
+import { type Post, type Slab, steer } from '../src/scenes/look-trial/steer';
 import { cells, type Crop, type Level, Scatter } from '../src/scenes/look-trial/scatter';
 import { CAMPSITE, groundHeight, TRAIL_LINE, trailDistance } from '../src/scenes/look-trial/layout';
 import { drawnHeight, groundMesh } from '../src/scenes/look-trial/ground';
@@ -416,6 +416,33 @@ describe('look trial: the menu choice and the walk', () => {
     steer(cmd, { x: 0, z: 0 }, [{ x: 5, z: 5, r: 0.5 }]);
     expect(cmd.moveX).toBeCloseTo(0.3);
     expect(cmd.moveY).toBeCloseTo(0.8);
+  });
+
+  it('keeps out of a tent from every side, and lets whoever slides along it go on', () => {
+    const tent: Slab = { x: 0, z: 0, yaw: 0.5, w: 1.1, d: 1.6 };
+    const [sin, cos] = [Math.sin(tent.yaw), Math.cos(tent.yaw)];
+    let held = 0;
+    for (let a = 0; a < 6.28; a += 0.1)
+      for (const aim of [-0.5, -0.25, 0, 0.25, 0.5]) {
+        const at = { x: 4 * Math.sin(a), z: 4 * Math.cos(a) };
+        for (let i = 0; i < 90; i++) {
+          const cmd = { moveX: 0, moveY: 1, yaw: a + aim };
+          steer(cmd, at, [], [tent]);
+          const [s, c] = [Math.sin(cmd.yaw), Math.cos(cmd.yaw)];
+          at.x += (cmd.moveX * c - cmd.moveY * s) * 0.12;
+          at.z += (-cmd.moveX * s - cmd.moveY * c) * 0.12;
+          const [u, v] = [at.x * cos - at.z * sin, at.x * sin + at.z * cos];
+          const out = Math.hypot(
+            Math.max(0, Math.abs(u) - tent.w),
+            Math.max(0, Math.abs(v) - tent.d),
+          );
+          if (out < 0.6) held++;
+          expect(out, `from ${a}, aim ${aim}`).toBeGreaterThan(0.2);
+        }
+        // Whoever aims well off its middle comes round it.
+        if (Math.abs(aim) === 0.5) expect(Math.hypot(at.x, at.z)).toBeGreaterThan(3);
+      }
+    expect(held).toBeGreaterThan(500);
   });
 
   it('slides round a trunk instead of through it', () => {
