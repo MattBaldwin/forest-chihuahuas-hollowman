@@ -25,7 +25,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { FightFraming, type FramingView } from '../camera/fight-framing';
-import { FightView } from '../camera/fight-view';
+import { FightView, Trading } from '../camera/fight-view';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { easeOpacity, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
@@ -39,7 +39,7 @@ import { HOLLOWED_STAND_IN } from '../characters/stand-ins';
 import { CombatPresenter } from '../combat-fx/combat-presenter';
 import { playCue } from '../audio/cues';
 import { attackStep } from '../net/attack-step';
-import { dodgePast, passedOn } from '../net/dodge-past';
+import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
 import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
 import { swingFor } from '../combat-fx/swing-for';
@@ -359,6 +359,7 @@ export function createGameScene({
     clear: 1,
   };
   const fightView = new FightView();
+  const trading = new Trading<EntityId>();
   /**
    * Whether the camera takes its fighting view. Notes who the player trades blows with: swinging or
    * dodging with someone near, and for a moment after.
@@ -380,6 +381,7 @@ export function createGameScene({
     // However far a dodge goes, it is still the same fight.
     if (dodging && fought) meleeFor = MELEE_LINGER;
     const looking = swinging || (dodging && !fought);
+    trading.begin();
     let near = Infinity;
     if (me !== undefined && fighters.has(me))
       for (const f of fighters.values()) {
@@ -389,12 +391,16 @@ export function createGameScene({
         const p = f.root.position;
         const off = (p.x - at.x) ** 2 + (p.z - at.z) ** 2;
         if (kind === 'ENEMY') near = Math.min(near, off);
-        if (looking && off < MELEE_RANGE ** 2) {
-          meleeFor = MELEE_LINGER;
-          fought = p;
-          foughtId = f.id;
-        }
+        if (looking) trading.see(f.id, Math.sqrt(off), MELEE_RANGE, foughtId);
       }
+    // Out of a dodge they fight whom it went round, whoever else is nearer: the view turns by the
+    // side that one went by.
+    if (trading.with !== null && framing.past && fought) meleeFor = MELEE_LINGER;
+    else if (trading.with !== null) {
+      // That one is down, and with them the side to turn by.
+      if (framing.past) framing.take();
+      fight(trading.with);
+    }
     const leaving = framing.leaving(framingView.buttons) && !swinging && !dodging;
     fightView.update(
       leaving ? Infinity : Math.sqrt(near),
@@ -417,10 +423,20 @@ export function createGameScene({
     return dx * dx + dz * dz < MELEE_RANGE ** 2 ? Math.atan2(-dx, -dz) : Number.NaN;
   }
 
+  /** The one the player trades blows with from now on. */
+  function fight(id: EntityId): void {
+    const f = fighters.get(id);
+    if (!f) return;
+    meleeFor = MELEE_LINGER;
+    fought = f.root.position;
+    foughtId = id;
+  }
+
   /** Where everyone `id` could hit is drawn (one list, reused: this runs every frame of a swing). */
-  const foes: AimTarget[] = [];
-  const spare: { -readonly [K in keyof AimTarget]: AimTarget[K] }[] = [];
-  function foesOf(id: EntityId): readonly AimTarget[] {
+  type FoeSeen = AimTarget & { id: EntityId };
+  const foes: FoeSeen[] = [];
+  const spare: { -readonly [K in keyof FoeSeen]: FoeSeen[K] }[] = [];
+  function foesOf(id: EntityId): readonly FoeSeen[] {
     foes.length = 0;
     const kind = session?.mirror.get(id)?.kind;
     for (const f of fighters.values()) {
@@ -429,6 +445,7 @@ export function createGameScene({
       const at = f.root.position;
       const body = entity?.combat?.body;
       const foe = (spare[foes.length] ??= {
+        id: f.id,
         x: 0,
         y: 0,
         z: 0,
@@ -436,6 +453,7 @@ export function createGameScene({
         height: undefined,
         reeling: false,
       });
+      foe.id = f.id;
       foe.x = at.x;
       foe.y = at.y;
       foe.z = at.z;
@@ -1071,7 +1089,11 @@ export function createGameScene({
         if (session.prediction && me !== undefined) {
           const { side } = cameraInput;
           const bent = dodgePast(session.prediction, cmd, dodge, foesOf(me), side);
-          if (bent !== null) roundThem = passedOn(session.prediction.state, cmd, foesOf(me));
+          if (bent !== null) {
+            const past = passedBy(session.prediction.state, cmd, foesOf(me));
+            roundThem = passedOn(session.prediction.state, cmd, foes);
+            if (past) fight(past.id);
+          }
           // Only on touch does the view turn by itself, and the stick with it.
           const touch = inputModeStore.getState().mode === 'TOUCH';
           if (dodge) input.dodged(touch ? (bent ?? 0) : 0);

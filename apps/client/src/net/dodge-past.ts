@@ -105,6 +105,24 @@ export function dodgePast(
   return turn;
 }
 
+/** Whom the dodge of `cmd` goes round: the nearest in its way, or null. */
+export function passedBy<F extends Foe>(
+  at: { readonly x: number; readonly z: number },
+  cmd: Readonly<InputCommand>,
+  foes: readonly F[],
+): F | null {
+  const way = Math.atan2(cmd.moveX, cmd.moveY) - cmd.yaw;
+  let near = Infinity;
+  let by: F | null = null;
+  for (const f of foes) {
+    const far = (f.x - at.x) ** 2 + (f.z - at.z) ** 2;
+    if (far >= near || !met(way, at.x, at.z, f, CLOSE)) continue;
+    near = far;
+    by = f;
+  }
+  return by;
+}
+
 /** Which side of the nearest of `foes` the dodge in `cmd` goes by: their right (1) as it goes, or left. */
 export function passedOn(
   at: { readonly x: number; readonly z: number },
@@ -112,16 +130,8 @@ export function passedOn(
   foes: readonly Foe[],
 ): 1 | -1 {
   const way = Math.atan2(cmd.moveX, cmd.moveY) - cmd.yaw;
-  let near = Infinity;
-  let side: 1 | -1 = 1;
-  for (const f of foes) {
-    const dx = f.x - at.x;
-    const dz = f.z - at.z;
-    const far = dx * dx + dz * dz;
-    if (far >= near || !met(way, at.x, at.z, f, CLOSE)) continue;
-    near = far;
-    // They stand to the left of the way it takes: it goes by on the right.
-    side = dx * Math.cos(way) + dz * Math.sin(way) < 0 ? 1 : -1;
-  }
-  return side;
+  const f = passedBy(at, cmd, foes);
+  if (!f) return 1;
+  // They stand to the left of the way it takes: it goes by on the right.
+  return (f.x - at.x) * Math.cos(way) + (f.z - at.z) * Math.sin(way) < 0 ? 1 : -1;
 }
