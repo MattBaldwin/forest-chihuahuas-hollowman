@@ -47,7 +47,16 @@ that a later creature can reuse. The Dread meter does not exist yet.
    - **A lone Rattler** (a survivor, or a pack of one) chases as any other chaser does, with a
      short, bounded detour to its place. Measured against the same toy without `swarm`, from
      12 m away, it first swings 0.4 s later at a target standing still (2.95 s against 2.55 s),
-     0.5 s later at one walking away at 2 m/s, and 0.3 s later at one running at 3.6 m/s.
+     0.5 s later at one moving away at 2 m/s, and 0.3 s later at one moving away at 3.6 m/s
+     (the player's walk).
+   - **Balance note (no change here; #369, for the balance pass #99).** "Swings" above means
+     it reaches its attack, not that the blow lands.
+     - No melee chaser lands a blow on someone moving steadily away from it at 1.75 m/s or
+       more, and a Rattler lands none at 1.5 m/s or more. That holds even though both run
+       faster: Hollowed 5.6 m/s, Rattler 5.2 m/s.
+     - The player walks at 3.6 m/s and sprints at 6.4 m/s (`movement.ts`), so an ordinary
+       walk escapes every melee enemy without spending stamina.
+     - The likely cause: the target walks out of the blow's sweep during the wind-up.
 3. **The shriek is an AI field and replaces the pack call.** It is set by
    `ai.shriek: { radius, noiseRadius, cooldownSeconds, dread }`. When a shrieker gives chase and
    its cooldown is over, it shrieks instead of calling its pack:
