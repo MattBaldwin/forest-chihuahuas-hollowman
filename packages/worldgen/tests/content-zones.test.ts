@@ -18,14 +18,16 @@ describe('worldgen from the shipped zone content', () => {
     }
   });
 
-  it('generates five rings whose routes out of camp cross at least two feature types', () => {
-    for (const seed of ['content-1', 'content-2', 'content-3']) {
+  // One test per seed, so each has the time limit to itself on a busy machine (#334).
+  it.each(['content-1', 'content-2', 'content-3'])(
+    'generates five rings whose routes out of camp cross at least two feature types (%s)',
+    (seed) => {
       const world = generateWorld({ seed, zones, cellSize: 50 });
       expect(world.zones).toHaveLength(5);
       const grid = coverageGrid(new TerrainQueries(world));
       for (const zone of world.zones) {
         expect(routeVariety(grid, zone.ring, world.zones).fewestTypes).toBe(2);
       }
-    }
-  });
+    },
+  );
 });

@@ -116,8 +116,10 @@ describe('deadfall logs rest on the ground (#243)', () => {
   });
 
   it('is deterministic per seed', () => {
-    const a = generateWorld({ seed: 'logs-repeat', zones: FIXTURE_ZONES });
-    const b = generateWorld({ seed: 'logs-repeat', zones: FIXTURE_ZONES });
+    // An 8 m grid (#334): the same placement over a quarter of the cells, in half the time.
+    const a = generateWorld({ seed: 'logs-repeat', zones: FIXTURE_ZONES, cellSize: 8 });
+    const b = generateWorld({ seed: 'logs-repeat', zones: FIXTURE_ZONES, cellSize: 8 });
+    expect(a.logs.length).toBeGreaterThan(100);
     expect(b.logs).toEqual(a.logs);
   });
 });

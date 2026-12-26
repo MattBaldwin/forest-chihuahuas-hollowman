@@ -410,8 +410,9 @@ describe('packs (#42)', () => {
     p.place('b', pack.x, pack.z + 1.2);
     p.step();
     expect(take('b')).toEqual({ ok: false, reason: 'NOT_YOURS' });
-    // Dawn comes (the clock runs through dusk and night).
-    while (p.sim.snapshot().phase !== 'DAWN') p.sim.tickOnce();
+    // Dawn comes (the clock runs through dusk and night). The phase is read from the sim, not a
+    // whole snapshot each tick (#334).
+    while (p.sim.phase !== 'DAWN') p.sim.tickOnce();
     p.events.push(...p.sim.events.drain());
     expect(p.sim.getPacks()[0]!.shared).toBe(true);
     expect(ofType(p.events, 'PACK_CHANGED').map((e) => e.reason)).toEqual(['DROPPED', 'SHARED']);
