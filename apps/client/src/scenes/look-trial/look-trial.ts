@@ -319,7 +319,7 @@ export class LookTrial {
     for (let i = 0; i < 4; i++) {
       const k = (i - 1.5) * 1.02;
       const [x, z] = [row.x + Math.cos(toDark) * k, row.z - Math.sin(toDark) * k];
-      put(chair('#cfc3a2'), x, z, toDark, 1.12, 0.4);
+      put(chair('#cfc3a2', i === 1), x, z, toDark, 1.12, 0.4);
       this.posts.push({ x, z, r: 0.4 });
       if (i === 1) this.figures.place('sitting', x, groundHeight(x, z), z, toDark, 1.12);
     }
