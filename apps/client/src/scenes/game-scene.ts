@@ -581,10 +581,15 @@ export function createGameScene({
         camera: camera.camera,
         heightAt: (x, z) => terrain.heightAt(x, z),
       });
-      // A downed teammate's plate keeps off the controls (#296 round 8 review), on touch only.
-      pings.setKeepClear(() =>
-        inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : [],
-      );
+      // A downed teammate's plate keeps off the controls (#296 round 8 review), on touch only,
+      // and off any card that asks to be kept clear (round 9: "You're down", sideways), always.
+      pings.setKeepClear(() => [
+        ...(inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : []),
+        ...Array.from(document.querySelectorAll<HTMLElement>('[data-keep-clear]'), (el) => {
+          const r = el.getBoundingClientRect();
+          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        }),
+      ]);
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();

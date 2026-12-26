@@ -85,7 +85,13 @@ export function DownedCard({
   return (
     <>
       <div className={styles.vignette} />
-      <div className={styles.card} data-testid="downed-screen" role="status" aria-live="polite">
+      <div
+        className={styles.card}
+        data-testid="downed-screen"
+        data-keep-clear
+        role="status"
+        aria-live="polite"
+      >
         <div className={styles.head}>
           <h2 className={styles.title}>{text.title}</h2>
           {!everyoneDown && (
