@@ -50,7 +50,7 @@ import {
 import { dappledDepth, glowMaterial, trialMaterial } from './material';
 import { TrialPlayer } from './player';
 import type { CameraCollider } from '../../camera/camera-collider';
-import { TrunkCollider } from './boom';
+import { type Block, BlockCollider, rowOf } from './boom';
 import { type Hold, Openings } from './openings';
 import {
   broadleaf,
@@ -511,12 +511,13 @@ export class LookTrial {
           detail,
         ),
     );
-    // Full, old and gappy, young: a row of them is never one tree repeated.
+    // Full, old and gappy, young: a row of them is never one tree repeated. The young ones are low
+    // enough to be seen over: at eye level a broad one is a wall.
     const pines = (
       [
         { height: 15.5, girth: GIRTH[5], clear: 1.7, spread: 3.3, tiers: 24 },
         { height: 20, girth: GIRTH[6], clear: 3.2, spread: 3.1, tiers: 25, gaps: 0.5 },
-        { height: 8, girth: GIRTH[7], clear: 0.45, spread: 2.05, tiers: 17 },
+        { height: 3.1, girth: GIRTH[7], clear: 0.25, spread: 1.05, tiers: 11 },
       ] as const
     ).map(
       (shape, i) => (detail: Detail) =>
@@ -611,8 +612,13 @@ export class LookTrial {
 
   private readonly openings = new Openings();
   private hold(at: Placed, hold: Hold): void {
-    this.openings.prop(at, drawnHeight(at.x, at.z), hold);
+    const y = drawnHeight(at.x, at.z);
+    this.openings.prop(at, y, hold);
+    // Tents and huts: what would hide a player from the waist up. No rock is that high.
+    if (hold[1] * at.size > 1.15 && Math.min(hold[0], hold[2]) * at.size > 0.6)
+      this.blocks.push(...rowOf(at, y, hold));
   }
+  private readonly blocks: Block[] = [];
   private trunks: readonly Tree[] = [];
   /** By kind of tree. */
   private readonly perches: Perch[][] = [];
@@ -1222,11 +1228,17 @@ export class LookTrial {
     return until.map((m, d) => ({ geometry: make(d as Detail), until: m }));
   }
 
-  /** The camera's collider, which then keeps out from behind the trial's trunks and above its ground. */
+  /** The camera's collider, which then keeps out from behind the trial's trunks and tents and above its ground. */
   boom(world: CameraCollider): CameraCollider {
-    return new TrunkCollider(
+    return new BlockCollider(
       world,
-      this.trunks.map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size })),
+      [
+        // A young tree hides nobody: its needles part (`ltBough`), and its stem is a wrist thick.
+        ...this.trunks
+          .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
+          .filter((t) => t.r > 0.12),
+        ...this.blocks,
+      ],
       drawnHeight,
     );
   }

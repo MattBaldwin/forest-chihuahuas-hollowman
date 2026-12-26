@@ -1,12 +1,27 @@
 import { Object3D } from 'three';
 import { expect, it } from 'vitest';
-import { ABOVE, boomOver, boomPast, CLEAR, NEAREST } from '../src/scenes/look-trial/boom';
+import {
+  ABOVE,
+  type Block,
+  boomOver,
+  boomPast,
+  CLEAR,
+  NEAREST,
+  rowOf,
+} from '../src/scenes/look-trial/boom';
 import { grove } from '../src/scenes/look-trial/grove';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { Stalker } from '../src/scenes/look-trial/stalker';
 
 const trunks = grove().map((t) => ({ x: t.x, z: t.z, r: 0.45 * t.size }));
 const LONG = 4.8;
+/** The boom behind a player at (x, z) who looks `a` degrees round. */
+const boomAt = (blocks: readonly Block[], x: number, z: number, a: number) => {
+  const yaw = (a * Math.PI) / 180;
+  return boomPast(blocks, [x, 2, z], [Math.sin(yaw) * 0.97, 0.243, Math.cos(yaw) * 0.97], LONG);
+};
+/** How much the player grows or shrinks on the screen from one to the other (a share). */
+const grows = (a: number, b: number) => Math.exp(Math.abs(Math.log(a / b))) - 1;
 
 it('brings the camera in before a trunk comes between it and the player, and out after', () => {
   let [held, crossed, most] = [0, 0, 0];
@@ -17,20 +32,20 @@ it('brings the camera in before a trunk comes between it and the player, and out
       let last: number | null = null;
       for (let a = 0; a <= 360; a++) {
         const [dx, dz] = [Math.sin((a * Math.PI) / 180), Math.cos((a * Math.PI) / 180)];
-        const boom = boomPast(trunks, x, z, dx, dz, LONG);
+        const boom = boomAt(trunks, x, z, a);
         for (const o of trunks) {
-          const along = Math.min(boom, Math.max(0, (o.x - x) * dx + (o.z - z) * dz));
+          const along = Math.min(boom * 0.97, Math.max(0, (o.x - x) * dx + (o.z - z) * dz));
           if (Math.hypot(o.x - x - dx * along, o.z - z - dz * along) < o.r) crossed++;
         }
         if (boom < LONG) held++;
-        if (last !== null) most = Math.max(most, Math.abs(boom - last));
+        if (last !== null) most = Math.max(most, grows(boom, last));
         last = boom;
       }
     }
   expect(held).toBeGreaterThan(1000);
   expect(crossed).toBe(0);
-  // Metres for one degree of turning.
-  expect(most).toBeLessThan(0.25);
+  // For one degree of turning.
+  expect(most).toBeLessThan(0.07);
 });
 
 it('moves the one who waits only while nobody looks', () => {
@@ -78,4 +93,64 @@ it('looking up, keeps the camera above the drawn ground, and moves it evenly', (
       }
     }
   expect(held).toBeGreaterThan(1000);
+});
+
+// From the player to the bark.
+const BESIDE = [0.5, 1, 1.5, 2];
+const trunk = { x: 0, z: 0, r: 0.45 };
+
+it('never lets the player grow on the screen by more than 5 % a frame walking past a trunk, 7 % running', () => {
+  for (const beside of BESIDE)
+    for (const [speed, most] of [
+      [3.6, 0.05],
+      [6.4, 0.075],
+    ] as const) {
+      let last = LONG;
+      for (let z = 9; z > -9; z -= speed / 30) {
+        const boom = boomAt([trunk], beside + trunk.r, z, 0);
+        expect(grows(boom, last), `${beside} m beside, at ${z}`).toBeLessThan(most);
+        last = boom;
+      }
+    }
+});
+
+it('turns all the way round beside a trunk without a lunge, and stays far out where it can', () => {
+  for (const beside of BESIDE) {
+    let last = boomAt([trunk], beside + trunk.r, 0, 0);
+    for (let a = 1; a <= 360; a++) {
+      const boom = boomAt([trunk], beside + trunk.r, 0, a);
+      expect(grows(boom, last), `${beside} m beside, at ${a}`).toBeLessThan(0.05);
+      last = boom;
+    }
+  }
+  for (let z = 9; z > -9; z -= 0.1)
+    expect(boomAt([trunk], 1.6 + trunk.r, z, 0)).toBeGreaterThan(0.55 * LONG);
+});
+
+it('stays in between two pines three metres apart', () => {
+  for (const beside of [0.6, 1, 1.5]) {
+    const pair = [0, 3].map((z) => ({ x: beside + 0.45, z, r: 0.45 }));
+    let [low, out, again] = [LONG, false, false];
+    let last = LONG;
+    for (let z = 10; z > -8; z -= 0.05) {
+      const boom = boomAt(pair, 0, z, 0);
+      low = Math.min(low, boom);
+      if (boom > low * 1.02) out = true;
+      if (out && boom < last - 1e-6) again = true;
+      last = boom;
+    }
+    expect(low).toBeLessThan(LONG * 0.8);
+    expect(again, `${beside} m beside`).toBe(false);
+  }
+});
+
+it('keeps out from behind a tent, and looks over what is low', () => {
+  const at = { x: 0, z: 0, yaw: 0.5, size: 1 };
+  const row = rowOf(at, 0, [1.1, 1.7, 1.6]);
+  // Along its ridge, which runs the way it is turned.
+  const end = row.at(-1)!;
+  expect(Math.atan2(end.x, end.z)).toBeCloseTo(0.5, 5);
+  expect(Math.hypot(end.x, end.z) + end.r).toBeCloseTo(1.6, 5);
+  expect(boomAt(row, 0, -2.4, 0)).toBeLessThan(2);
+  expect(boomAt(rowOf(at, 0, [1.1, 0.5, 1.6]), 0, -2.4, 0)).toBeGreaterThan(LONG * 0.6);
 });

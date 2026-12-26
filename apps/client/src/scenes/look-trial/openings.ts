@@ -2,7 +2,7 @@ import type { Vector3 } from 'three';
 
 /**
  * A tree goes when the camera is this near its trunk (m): a last resort, since the camera keeps out
- * from behind trunks by itself (`TrunkCollider`). One that follows nobody knows no such thing.
+ * from behind trunks by itself (`BlockCollider`). One that follows nobody knows no such thing.
  */
 const TREE = 0.8;
 const ALONE = 2.9;

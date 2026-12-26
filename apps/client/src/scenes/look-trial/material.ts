@@ -186,7 +186,7 @@ ${
 vec3 ltBole = ( ltModel * vec4( transformed, 1.0 ) ).xyz;
 transformed *= step( 1e-3, vLtKeep );
 // A branch goes with the needles on it, or it would lie bare across the picture.
-if ( position.y > 1.2 ) vLtKeep = min( vLtKeep, mix( 1.0, smoothstep( 0.3, 0.6, ltBough( ltBole ) ), smoothstep( 0.55, 0.8, length( position.xz ) ) ) );`
+if ( position.y > 0.6 ) vLtKeep = min( vLtKeep, mix( 1.0, smoothstep( 0.8, 0.95, ltBough( ltBole ) ), smoothstep( 0.55, 0.8, length( position.xz ) ) ) );`
     : o.melts
       ? HOLD
       : ''
@@ -269,8 +269,8 @@ float ltBough( vec3 p ) {
   vec3 line = ltWho - cameraPosition;
   float along = dot( p - cameraPosition, line ) / dot( line, line );
   float aside = distance( p, cameraPosition + line * clamp( along, 0.0, 1.0 ) );
-  float open = max( smoothstep( 0.45, 1.0, aside ), smoothstep( 0.9, 1.1, along ) );
-  return smoothstep( 1.1, 2.1, distance( p, cameraPosition ) ) * open;
+  float open = max( smoothstep( 0.7, 1.35, aside ), smoothstep( 0.95, 1.15, along ) );
+  return smoothstep( 1.3, 2.5, distance( p, cameraPosition ) ) * open;
 }`;
 /** How much is left of what stands at `foot`, and of what is rooted against it (`Openings`). */
 const KEEP = /* glsl */ `
@@ -515,6 +515,8 @@ float ltDrape( vec2 q ) {
   return ( 1.0 - slack ) * ( 0.35 + 0.65 * q.y ) + 0.7 * slack * askew * smoothstep( 0.0, 0.35, q.y );
 }`;
 const CLOTH = /* glsl */ `
+  // Pale canvas would be the brightest thing under the moon, brighter than whoever sits in it.
+  diffuseColor.rgb *= 1.0 - 0.55 * ( 1.0 - ltDay ) * smoothstep( 0.05, 0.16, min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) ) );
   float ltPx = length( fwidth( vLtWorld ) );
   if ( vLtUv.y < 50.0 ) {
     vec2 q = vec2( vLtUv.x - ${PEG_UV.toFixed(1)}, vLtUv.y );
