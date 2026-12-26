@@ -251,6 +251,11 @@ export class PlayerInput implements TouchSink {
     this.push.begin(x, y, bent);
   }
 
+  /** The view has stopped coming round (`HeldPush.rest`). */
+  viewRests(dt: number): void {
+    this.push.rest(dt);
+  }
+
   /** Whether the stick is still pushed on the way the last dodge began: not let go or pulled back. */
   get pushingOn(): boolean {
     return this.push.onward;
@@ -381,19 +386,20 @@ export class PlayerInput implements TouchSink {
     if (this.state.aiming) buttons |= INPUT_BUTTON.AIM;
     if (this.touchSprint) buttons |= INPUT_BUTTON.SPRINT;
     let yaw = this.state.look.yaw;
+    const attacks =
+      this.swingAhead() || buttons & (INPUT_BUTTON.ATTACK_LIGHT | INPUT_BUTTON.ATTACK_HEAVY);
+    const round = attacks ? this.dodgedYaw() : Number.NaN;
+    if (Number.isFinite(round)) this.push.strike(x, y, wrapAngle(yaw - round));
     const held = this.push.turn(x, y);
     if (held !== 0) {
       const push = rebasePush({ moveX: x, moveY: y }, wrapAngle(yaw - held), yaw);
       x = push.moveX;
       y = push.moveY;
     }
-    if (this.swingAhead() || buttons & (INPUT_BUTTON.ATTACK_LIGHT | INPUT_BUTTON.ATTACK_HEAVY)) {
-      const round = this.dodgedYaw();
-      if (Number.isFinite(round)) {
-        this.assistYaw = round;
-        // The view comes round on its own (`FightFraming`).
-        this.assisted = true;
-      }
+    if (Number.isFinite(round)) {
+      this.assistYaw = round;
+      // The view comes round on its own (`FightFraming`).
+      this.assisted = true;
     }
     if (Number.isFinite(this.assistYaw)) {
       // Touch melee aim assist (#219): the swing faces the target until it strikes (the sim turns

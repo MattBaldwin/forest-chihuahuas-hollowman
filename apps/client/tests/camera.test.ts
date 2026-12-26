@@ -158,7 +158,7 @@ describe('ThirdPersonCamera', () => {
     }
   });
 
-  it('takes about half a second to move aside, and never hurries (#310)', () => {
+  it('takes about a second to move aside, and never hurries (#310)', () => {
     for (const aspect of [844 / 390, 390 / 844]) {
       const cam = new ThirdPersonCamera();
       cam.setAspect(aspect);
@@ -167,8 +167,8 @@ describe('ThirdPersonCamera', () => {
         for (let t = 0; t < seconds; t += 1 / 60) cam.update({ ...base, fighting: true }, 1 / 60);
         return cam.camera.position.clone();
       };
-      const first = at(0.3);
-      const second = at(0.3);
+      const first = at(0.4);
+      const second = at(0.6);
       const end = at(3);
       const whole = Math.hypot(end.x - from.x, end.y - from.y, end.z - from.z);
       expect(first.distanceTo(end)).toBeGreaterThan(whole * 0.15);
@@ -183,7 +183,7 @@ describe('ThirdPersonCamera', () => {
       settle(cam, base);
       const steps: number[] = [];
       let last = cam.camera.position.clone();
-      for (let i = 0; i < fps; i++) {
+      for (let i = 0; i < fps * 2; i++) {
         cam.update({ ...base, fighting: true }, 1 / fps);
         steps.push(cam.camera.position.distanceTo(last) * fps);
         last = cam.camera.position.clone();
@@ -192,11 +192,11 @@ describe('ThirdPersonCamera', () => {
       // From rest: the first 60th of a second goes at well under the pace it reaches.
       if (fps >= 60) expect(steps[0]!).toBeLessThan(top * 0.6);
       expect(steps.at(-1)!).toBeLessThan(top * 0.01);
-      // At most this share of the way a second, and there in 0.6 s, whatever the frame rate.
+      // Spread out: at most this share of the way a second, and there in a second, at any rate.
       const whole = steps.reduce((a, b) => a + b, 0);
-      const before = steps.slice(0, Math.round(fps * 0.6)).reduce((a, b) => a + b, 0);
+      const before = steps.slice(0, Math.round(fps)).reduce((a, b) => a + b, 0);
       expect(before / whole).toBeGreaterThan(0.95);
-      expect(top).toBeLessThan((whole / fps) * 4);
+      expect(top).toBeLessThan((whole / fps) * 2.4);
     }
   });
 

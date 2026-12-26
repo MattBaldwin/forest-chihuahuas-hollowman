@@ -1,6 +1,5 @@
 import type { DeathRulesDef } from '@fch/content';
 import { INPUT_BUTTON } from '@fch/protocol';
-import type { RoundView } from '../camera/fight-framing';
 import { DEBUG_HANDLES } from '../debug';
 
 /**
@@ -219,13 +218,4 @@ export function sparSecond(search: string): { ahead: number; right: number } | u
 export function sparDistance(search: string): number {
   const at = Number(new URLSearchParams(search).get('sparat') ?? Number.NaN);
   return DEBUG_HANDLES && at > 0 && at < 20 ? at : SPAR_WEAPON_LENGTH;
-}
-
-/**
- * `?dodgeview=once|asked` (#310): how the view behaves after a dodge round someone, while the two
- * are compared (`RoundView`).
- */
-export function dodgeView(search: string): RoundView {
-  const asked = DEBUG_HANDLES ? new URLSearchParams(search).get('dodgeview') : null;
-  return asked === 'once' ? 'ONCE' : 'ASKED';
 }

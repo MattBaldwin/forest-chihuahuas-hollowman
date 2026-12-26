@@ -66,7 +66,7 @@ function dodge({ aspect, way, far, fps = 60, side = 1, drag }: Run) {
   const camera = new ThirdPersonCamera();
   camera.setAspect(aspect);
   const framing = new FightFraming();
-  const view: FramingView = { depth: 1, side: 0, halfWidth: 1, lens: 0 };
+  const view: FramingView = { depth: 1, side: 0, halfWidth: 1, lens: 0, buttons: 1, clear: 1 };
   const foe = { x: 0, y: 0, z: -far };
   const at = { x: 0, y: 0, z: 0 };
   const ticks = path(way, far, side);
@@ -91,6 +91,7 @@ function dodge({ aspect, way, far, fps = 60, side = 1, drag }: Run) {
       // The stick is let go at once (held on: `dodge-onward.test.ts`).
       framing.ask();
       input.dodged = true;
+      input.past = framing.passed;
     }
     const dragged = drag?.(t) ?? 0;
     if (dragged) {
@@ -132,7 +133,7 @@ describe.each(Object.entries(PHONES))('dodging with the phone %s (#310)', (_, as
 
 describe('a dodge past someone (#310)', () => {
   for (const [name, aspect] of Object.entries(PHONES))
-    it(`goes round them and ends facing them, the phone ${name}`, () => {
+    it(`goes round them and comes to rest with them ahead, beside the player, the phone ${name}`, () => {
       for (const far of [1, 1.4, 1.9, 2.5])
         for (const way of [0, 20, -20])
           for (const side of [1, -1] as const) {
@@ -140,7 +141,7 @@ describe('a dodge past someone (#310)', () => {
             const where = `${far} m, ${way}°, side ${side}`;
             const end = seen.filter((s) => s.t > SECONDS + 1.6);
             const worst = Math.max(...end.map((s) => Math.abs(s.off)));
-            expect.soft(worst, `${where}: off the look (degrees)`).toBeLessThan(25);
+            expect.soft(worst, `${where}: off the look (degrees)`).toBeLessThan(52);
           }
     });
 });

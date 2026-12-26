@@ -210,8 +210,7 @@ A second blind review failed the set on the walk and the run: the attacker went 
   enough to pass (70 degrees at most), as aim assist turns the look. The sim runs an ordinary dodge, so prediction
   stays exact and nothing on the wire changes. There is nothing new to trust: the turned stick is only a direction the
   player could have sent, and the server decides the rest. A stick more than 45 degrees off them is steered to a side
-  and never bent, on touch, mouse and gamepad alike. On touch, the view then turns until they are within 20 degrees of
-  straight ahead, and the guard below follows it.
+  and never bent, on touch, mouse and gamepad alike. What the view does then is below.
 - **Walking into someone leads round them** (amends the bodies section above). Four fifths of the speed a body takes off
   a walk goes sideways, to the side the walk already leans to, so nobody presses up against an enemy and hides them.
   And a walk no longer shoves: the enemy stays put. Only a player who has got nowhere for 0.4 s (ringed in, or in a
@@ -230,10 +229,18 @@ A second blind review failed the set on the walk and the run: the attacker went 
   turned with it, and a stick held on led the player a full lap round them. Now the game's own turning of the view no
   longer steers, until the stick is let go or moves 22.5 degrees. Turning the view by hand still does. What is sent is
   an ordinary stick.
-- **The view after a dodge round someone is on trial**, `?dodgeview=once|asked` in test builds. `once`: it comes round at
-  75 degrees a second, 90 in all. `asked`: it stays while the player runs on, and comes round when they let go, pull
-  back, attack or block. Both turn one way only and wait for the feet to land. An attack out of such a dodge on touch
-  aims at the enemy wherever the view points.
+- **After a dodge round someone the view waits for the player** (two ways were filmed and
+  compared; the other, a slow turn after every such dodge, is gone). It stays while they run on, and comes
+  round when they let go, pull back, attack or block: one way only, at 120 degrees a second at most (75 with reduced
+  motion). Let go, it rests with the enemy beside the player and clear of the touch buttons, not behind their head.
+- **An attack out of such a dodge goes to the enemy, and so does the stick** (`HeldPush.strike`, touch only). The view
+  starts round on the press. It cannot be there when the blow lands (0.25 s later, 150 degrees off), so until it is, the
+  camera stands behind the player, further back, and the picture slides to make room on the enemy's side. The press also
+  ends the held way: the stick is read as it will be on the settled view, up being towards the enemy. A thumb held
+  still therefore keeps one heading while the view turns, the ordinary step in applies, and nothing is left to correct
+  when it stops. The view goes to the way of the blow and stays: running on past the enemy does not start another lap.
+  `dodge-strike.test.ts` plays 120 such dodges in each orientation through the sim, the touch input and the camera.
+- **The fighting view comes and goes over about a second** (it was half of one): it moved unprompted, and showed.
 - **A carried weapon has weight** (`steady-weapon.ts`): the wrist gives up to 40 degrees, so a jog's arms no longer pump
   it up and down. On the move, a blow's way back is drawn over more frames. Neither touches a strike or the sim.
 - **Out of a dodge the body comes on guard** (amends ADR 0053). From halfway through the dodge it turns to the aim
