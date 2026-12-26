@@ -18,6 +18,11 @@ declare module './messages' {
      */
     RECIPES_KNOWN: { entityId: EntityId; recipeIds: string[]; learned: string[]; full?: boolean };
     /**
+     * Whether `entityId`'s player stands where a campfire recipe can be made (to that player),
+     * sent when it changes and again after a sync. Campfire recipes are made only there (#362).
+     */
+    CRAFT_PLACE: { entityId: EntityId; atCampfire: boolean };
+    /**
      * A craft finished: `made` went into the pack, `dropped` lay at the crafter's feet (no room),
      * and `used` came out of the pack and, for a campfire recipe, the camp stash.
      */

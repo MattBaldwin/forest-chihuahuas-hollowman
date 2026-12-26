@@ -50,7 +50,7 @@ export function wantsTestSpawn(
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
   return spawn &&
-    /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash|clear)$/.test(spawn)
+    /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash|campfire|clear)$/.test(spawn)
     ? spawn
     : null;
 }

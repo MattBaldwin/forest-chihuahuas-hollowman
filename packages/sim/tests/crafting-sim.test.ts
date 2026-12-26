@@ -246,6 +246,74 @@ describe('crafting (#307)', () => {
     expect(held()).toEqual({ 'item.work-gloves': 1 });
   });
 
+  it('says where the campfire is, and a player standing just off it, facing it, is there', () => {
+    const away = setup({ fire: { x: 30, z: 30, radius: 0.4 } });
+    expect(away.sim.craftingStation).toEqual({ x: 30, z: 30, radius: 0.4 });
+    // As the test spawn `?spawn=campfire` stands a player: 0.6 m off its edge, looking at it (−Z).
+    const { x, z, radius } = away.sim.craftingStation;
+    const motion = away.sim.getPlayerMotion('p1')!;
+    away.sim.setPlayerMotion('p1', { ...motion, x, z: z + radius + 0.6, yaw: 0, vx: 0, vz: 0 });
+    away.sim.giveItem('p1', 'item.cloth', 2);
+    away.sim.giveItem('p1', 'item.fiber', 2);
+    away.ticks(10);
+    expect(away.craft('recipe.work-gloves')).toEqual({ ok: true });
+    away.ticks(ticksFor('recipe.work-gloves'));
+    expect(away.held()).toEqual({ 'item.work-gloves': 1 });
+  });
+
+  it('tells the player whether they stand at the campfire, when it changes and after a sync (#362)', () => {
+    const { sim, ticks } = setup();
+    const { x, z, radius } = sim.craftingStation;
+    const place = () =>
+      ofType(sim.events.drain(), 'CRAFT_PLACE').map((e) => ({
+        to: e.audience,
+        at: e.atCampfire,
+      }));
+    const standAt = (dz: number) => {
+      const motion = sim.getPlayerMotion('p1')!;
+      sim.setPlayerMotion('p1', { ...motion, x, z: z + dz, yaw: 0, vx: 0, vz: 0 });
+    };
+    standAt(40);
+    ticks(1);
+    expect(place()).toEqual([{ to: 'p1', at: false }]);
+    ticks(3);
+    expect(place()).toEqual([]); // only on a change
+    standAt(radius + 0.6);
+    ticks(1);
+    expect(place()).toEqual([{ to: 'p1', at: true }]);
+    sim.recipesSync('p1');
+    ticks(1);
+    expect(place()).toEqual([{ to: 'p1', at: true }]); // again after a sync
+    standAt(40);
+    ticks(1);
+    expect(place()).toEqual([{ to: 'p1', at: false }]);
+  });
+
+  it('where it says "at the campfire", a campfire craft begins, facing any way; where not, never', () => {
+    const { sim, craft, ticks } = setup({ stash: [{ itemId: 'item.cloth', count: 50 }] });
+    sim.giveItem('p1', 'item.fiber', 50);
+    sim.giveItem('p1', 'item.cloth', 1); // held, it teaches the gloves; the stash has the rest
+    sim.events.drain();
+    ticks(10);
+    const { x, z } = sim.craftingStation;
+    let told = ofType(sim.events.drain(), 'CRAFT_PLACE').at(-1)?.atCampfire;
+    const seen = new Set<boolean>();
+    for (let d = 0.5; d <= 4; d += 0.1) {
+      for (const yaw of [0, Math.PI / 2, Math.PI]) {
+        const motion = sim.getPlayerMotion('p1')!;
+        sim.setPlayerMotion('p1', { ...motion, x, z: z + d, yaw, vx: 0, vz: 0 });
+        ticks(1);
+        for (const e of ofType(sim.events.drain(), 'CRAFT_PLACE')) told = e.atCampfire;
+        const result = craft('recipe.work-gloves');
+        expect(result?.ok, `${d.toFixed(1)} m, yaw ${yaw.toFixed(2)}`).toBe(told);
+        seen.add(result?.ok === true);
+        if (result?.ok) sim.handleIntent('p1', { type: 'CANCEL_INTERACTION' });
+        ticks(1);
+      }
+    }
+    expect([...seen].sort()).toEqual([false, true]); // both sides of the edge were tried
+  });
+
   it('at the campfire, takes from the pack first and the camp stash for the rest', () => {
     const { sim, craft, ticks, held } = setup({
       stash: [
