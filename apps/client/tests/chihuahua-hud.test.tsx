@@ -93,6 +93,15 @@ afterEach(() => {
 });
 
 describe('the chihuahua HUD (#64)', () => {
+  it('draws nothing while no wild chihuahua is known: encounters off (every shipped preset)', () => {
+    // The authority sent no wild list, the player has no party, nothing barked: even with a
+    // chihuahua-kind entity in reach, no offer, trial, cue, name prompt or party shows (#64).
+    const html = renderToStaticMarkup(<ChihuahuaHud />);
+    expect(html).toMatch(/^<div class="[^"]*anchor[^"]*"><\/div>$/); // the empty layout anchor
+    expect(html).not.toMatch(/<button|data-testid|role=/);
+    expect(renderToStaticMarkup(<PartyChips members={[]} />)).not.toContain('<button');
+  });
+
   it('says what is missing, with counts', () => {
     expect(missingText([{ itemId: 'item.marshmallow', needed: 2, have: 1 }])).toBe(
       '2 MARSHMALLOW, YOU HAVE 1',

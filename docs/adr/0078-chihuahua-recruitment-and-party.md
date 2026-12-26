@@ -1,4 +1,4 @@
-# 0076: Chihuahua recruitment, names and the party
+# 0078: Chihuahua recruitment, names and the party
 
 Status: accepted (#64 part b)
 
