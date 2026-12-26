@@ -928,6 +928,12 @@ def build(folder, tag, only=None):
             set_points(o, q)
         print("bare foot down by", -bare)
     print("lowest", low)
+    for o, _, _ in H.parts if tag == "sitting" else ():  # the ground falls away in front of its chair
+        q = points(o)
+        fall = 0.012 + 0.125 * np.maximum(q[:, 2] - 0.10, 0) + 0.026 * (q[:, 0] + 0.19)
+        q[:, 1] -= fall * smooth(0.40, 0.10, q[:, 1]) * smooth(0.10, 0.20, q[:, 2])
+        q[:, 2] += 0.065 * smooth(0.42, 0.12, q[:, 1]) * smooth(0.10, 0.20, q[:, 2]) * (q[:, 0] < 0)  # clear of the front bar
+        set_points(o, q)
     for o, _, _ in H.parts if tag == "standing" else ():  # stand on the ground
         set_points(o, points(o) - np.array([0, low, 0]))
     return H

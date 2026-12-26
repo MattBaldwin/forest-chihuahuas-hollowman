@@ -119,15 +119,15 @@ What went wrong, so it doesn't again:
 - **Paint folds and dirt in steps with an edge.** Smooth noise reads as blur beside the forest's cut-out shapes.
 - **Blender draws both sides of a face and the game draws one.** Check ribbons in the game, not only in the turnarounds.
 
-`player.ts` binds the sculpt to the game's own skeleton: bones and rest pose are untouched. The trial builds its own idle, walk, jog, sprint and crouch-walk from the game's gaits with other numbers (`BEARING`): more counter-turn in the shoulders, a lean into the run, a lower and steadier crouch. `gait.ts` is not changed. The hand on the flashlight is a pose made by hand for this prop (`FIST`), not solved, so another handle needs its own.
+`player.ts` binds the sculpt to the game's own skeleton: bones and rest pose are untouched. The trial builds its own idle, walk, jog, sprint and crouch-walk from the game's gaits with other numbers (`BEARING`): more counter-turn in the shoulders, a lean into the run, a lower and steadier crouch. In the crouch the top of the head is 1.11 m above the soles standing still and 1.17 to 1.27 m moving (1.20 on average); lower than that, the trailing knee scrapes the ground at every step. `gait.ts` is not changed. The hand on the flashlight is a pose made by hand for this prop (`FIST`), not solved, so another handle needs its own.
 
 The game's flashlight hold replaces the clip's right arm with constants, so the arm froze at a run. `GRIP.upper.forward` in `player.ts` is a getter instead: it reads the clip's own arm swing, just before the hold overwrites it, and adds it back larger, because the game's own arms stay low at a run. It follows one player, the last one dressed; that must be fixed before multiplayer (see What is left). The free hand is the same fist, mirrored and a little looser.
 
-`stride.ts` walks the Hollowed and the dog. It works the skin out on the processor and only while one of them walks, so a standing figure costs what it did. A real enemy should use the game's own animation instead. `jerk` and `hitch` make the Hollowed's walk uneven: the boot hangs before it drops, the body falls on to it, and the head snaps after.
+`stride.ts` walks the Hollowed and the dog. It works the skin out on the processor and only while one of them walks, so a standing figure costs what it did. A real enemy should use the game's own animation instead. `jerk` and `hitch` make the Hollowed's walk uneven: the boot hangs before it drops, the body falls on to it, and the head snaps after. One arm hangs dead.
 
-**Every planted foot has its own dark patch** on the characters' contact-shadow program: `figures.ts` for the creatures, `Soles` in `player.ts` for the player. It fades as the foot lifts. `Soles` puts its own material back each frame, because each character is given copies of its materials and a copy loses its shader changes.
+**Every planted foot has its own dark patch** on the characters' contact-shadow program: `figures.ts` for the creatures, `Soles` in `player.ts` for the player. It fades as the foot lifts. Anything that stands uses `drawnHeight`, the ground as drawn: it differs from the smooth `groundHeight` by a few centimetres, and paws set on the smooth one sank. A foot also stands on the highest point under any part of it (`footing`). `tests/look-trial-figures.test.ts` holds a planted paw to 5 mm through a start, a turn and a stop. `Soles` puts its own material back each frame, because each character is given copies of its materials and a copy loses its shader changes.
 
-**A Hollowed far off at night** keeps a wide cold rim (`painted.ts`), and its eye is never drawn smaller than a pixel or two (`figures.ts`).
+**A lantern lights one side of a figure** and leaves the other to the moon; one behind somebody draws their outline (`painted.ts` swaps that line of the shared shader, so no extra program). **A Hollowed far off at night** keeps a wide cold rim (`painted.ts`), and its eye is never drawn smaller than a pixel or two (`figures.ts`).
 
 The old body stays in the model undrawn, because foot contact and arm clearance read it. Only the feminine body is replaced, and appearance choices do nothing; to support them, each garment needs its own mesh and texture.
 
@@ -177,10 +177,10 @@ The figures' share, from their files (not measured in game):
 
 |                   | Full   | Past 7 m | Shadow | Art direction |
 | ----------------- | ------ | -------- | ------ | ------------- |
-| Player            | 23,137 | 11,499   | 3,108  | over          |
-| Guardian          | 7,980  | 3,798    | 1,215  | over          |
-| Standing Hollowed | 7,949  | 2,890    | 1,257  | within 8 k    |
-| Seated Hollowed   | 7,946  | 2,898    | 1,508  | within 8 k    |
+| Player            | 23,135 | 11,500   | 3,124  | over          |
+| Guardian          | 7,980  | 3,800    | 1,266  | over          |
+| Standing Hollowed | 7,997  | 2,900    | 1,197  | within 8 k    |
+| Seated Hollowed   | 7,999  | 2,899    | 1,428  | within 8 k    |
 
 On Low the lighter copies take over at 2.5 m instead of 7 (`setDetailDistance`).
 
@@ -190,7 +190,7 @@ The guardian is 1.4 times a real chihuahua, 32 cm at the shoulder. That is said 
 
 Its eyeshine is part of the painted surface (`EyeShine` in `painted.ts`), a lit iris round a dark pupil, brightest along its lower rim, and no mesh or program of its own. So is its blink, a lid that comes down in the shader. It also flicks its ears and looks aside (`idle` in `stride.ts`); its skin is worked out again only while one of those moves.
 
-It walks by footholds (`Stride.follow`): a paw on the ground stays where it was set in the world, and one in the air heads for where the body will need it as it lands. That is what lets it start, stop and turn without sliding. The caller gives a place and a count of strides; after a stop, let the count run on for one more so the feet step in under it.
+It walks by footholds (`Stride.follow`): a paw on the ground stays where it was set in the world, and one in the air heads for where the body will need it as it lands. That is what lets it start, stop and turn without sliding. The caller gives a place and a count of strides; after a stop, let the count run on for one more so the feet step in under it. The scene also says how much time passed, and springs on speed and heading give the weight: a dip before the first step, the head into a turn first and the tail against it, a glance up after a stop.
 
 Shader programs by owner, after the warm-up (single player, portrait, day; `look-trial-programs.md` names each one, counted before these figures came in):
 
