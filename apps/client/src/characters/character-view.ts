@@ -842,6 +842,7 @@ export class CharacterView {
     this.joins.update(dt);
     // A struck body starts to give in the hit pause itself: only the rest of it holds still.
     const giving = dt > 0 ? dt : real * PAUSED_JOLT;
+    this.step?.goes(input.speed);
     if (this.step?.active) {
       const action = input.action ?? 'NONE';
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';

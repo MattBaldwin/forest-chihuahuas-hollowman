@@ -96,4 +96,38 @@ describe.each(BODY_FRAMES)('a struck %s body', (frame) => {
     const { rest, frames } = await struck(0.12, 0, 1, false);
     expect(frames[0]!.head.distanceTo(rest.head)).toBeGreaterThan(0.01);
   });
+
+  it.each([
+    ['walks on', true, 4, 4],
+    ['stands, and walks off at once', true, 0, 4],
+    ['is not struck', false, 4, 4],
+  ] as const)(
+    'keeps its height and never drops or springs up: it %s',
+    async (_, hit, was, goes) => {
+      const rig = await loadRealRig(frame);
+      const view = new CharacterView(
+        PLAYER_RIGS[frame],
+        rig.source,
+        rig.clips,
+        undefined,
+        rig.combatClips,
+        rig.swings,
+      );
+      let z = 0;
+      const hips = (speed: number) => {
+        z += speed / FPS;
+        view.root.position.set(0, 0, z);
+        view.update({ mode: speed > 0 ? 'WALK' : 'IDLE', speed, vy: 0, action: 'NONE' }, 1 / FPS);
+        view.root.updateMatrixWorld(true);
+        return view.body.getObjectByName('Hips')!.getWorldPosition(new Vector3()).y;
+      };
+      const before = Array.from({ length: 40 }, () => hips(was)).slice(10);
+      if (hit) view.struck(0, 1, 0.9, 1);
+      const after = [before.at(-1)!, ...Array.from({ length: 40 }, () => hips(goes))];
+      view.dispose();
+      expect(Math.min(...before) - Math.min(...after)).toBeLessThan(0.15);
+      const jumps = after.slice(1).map((y, i) => Math.abs(y - after[i]!));
+      expect(Math.max(...jumps)).toBeLessThan(0.075);
+    },
+  );
 });
