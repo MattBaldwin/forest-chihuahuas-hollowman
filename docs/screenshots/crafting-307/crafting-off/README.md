@@ -1,4 +1,14 @@
-# #362: the ordinary inventory with crafting off, before and after
+# #362: the ordinary inventory with crafting off
+
+## Now: identical to main
+
+With crafting off, the inventory and the camp stash at this head are pixel-identical to main (8ebdd296) in the same eight views: **0 changed pixels in each, largest difference 0**. The restyle is the crafting view's own (`InventoryCrafting.module.css`), and the screen uses it only where the game has crafting.
+
+How it was measured: the same builds as below (production, and the test kit with the one line that turns crafting on removed locally), at the same sizes, DPR and safe-area insets, with the game canvas hidden. The world keeps moving behind the 96%-opaque panel, so with the canvas left in, pixels differed by 1 or 2 levels out of 255 between runs of the same build. `apps/client/tests/inventory-crafting-off.test.tsx` keeps this in the unit tests: with crafting off, the pack and the stash use main's stylesheet and main's text.
+
+## Before the fix (cfbea301, the reviewed head)
+
+The pictures in this folder are of that head, kept as the record of what the review caught.
 
 Each picture shows before (main 0d224500) on the left and after (cfbea301) on the right. The phones are DPR 3 with real safe-area insets (390x844 upright, 844x390 sideways); the desktop is 1440x900 at DPR 1.
 
