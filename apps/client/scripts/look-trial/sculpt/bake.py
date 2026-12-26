@@ -23,8 +23,8 @@ def lighten(o, triangles, name, spare=None):
     how = {}
     if spare is not None:
         g = low.vertex_groups.new(name="spare")
-        for v in np.unique(np.round(spare, 1)):
-            g.add(np.flatnonzero(np.round(spare, 1) == v).tolist(), float(v), "REPLACE")
+        for v in np.unique(np.round(spare, 2)):
+            g.add(np.flatnonzero(np.round(spare, 2) == v).tolist(), float(v), "REPLACE")
         how = dict(vertex_group="spare", vertex_group_factor=1.0)
     apply(low, "DECIMATE", ratio=min(1, triangles / n), use_collapse_triangulate=True, **how)
     low.vertex_groups.clear()

@@ -21,6 +21,8 @@ interface Leg {
   bends: 1 | -1;
   /** Hangs in the air near the end of its swing, then drops (0..1). */
   hitch?: number;
+  /** Its steps are set this much further forward than under the hip (metres). */
+  ahead?: number;
   /** From ankle to toes: a foot that trails is carried this much higher, so its toes only scrape. */
   toes?: number;
 }
@@ -98,22 +100,40 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
   // sinks as a pair lands, and what is loose comes late: the head by half a beat, then ears and tail.
   guardian: {
     length: 0.31,
-    duty: 0.46,
+    duty: 0.41,
     trunk: 'body',
     drop: 0.004,
     legs: [
       { joints: ['arm.l', 'fore.l', 'paw.l'], lands: 0, lift: 0.036, trail: 1.25, bends: -1 },
       { joints: ['arm.r', 'fore.r', 'paw.r'], lands: 0.5, lift: 0.036, trail: 1.25, bends: -1 },
-      { joints: ['thigh.l', 'shin.l', 'foot.l'], lands: 0.5, lift: 0.028, trail: 0.55, bends: 1 },
-      { joints: ['thigh.r', 'shin.r', 'foot.r'], lands: 0, lift: 0.028, trail: 0.55, bends: 1 },
+      {
+        joints: ['thigh.l', 'shin.l', 'foot.l'],
+        lands: 0.5,
+        lift: 0.015,
+        trail: 0.5,
+        bends: 1,
+        ahead: 0.009,
+      },
+      {
+        joints: ['thigh.r', 'shin.r', 'foot.r'],
+        lands: 0,
+        lift: 0.015,
+        trail: 0.5,
+        bends: 1,
+        ahead: 0.009,
+      },
     ],
-    shift: (t) => [0.0035 * wave(t, 0.22), 0.0095 * wave(2 * t, 0.62)],
+    // It gives as a pair takes the weight, and is thrown up again: all four are clear for a moment.
+    shift: (t) => [
+      0.006 * wave(t, 0.22),
+      0.0022 * wave(2 * t, 0.9) + 0.001 - 0.0038 * jerk((2 * t) % 1, 0.02, 0.6),
+    ],
     turns: (t) => ({
-      body: [0.035 * wave(2 * t, 0.5), 0, 0.03 * wave(t, 0.22)],
-      chest: [0.05 * wave(2 * t, 0.7), -0.1 * wave(t), 0.085 * wave(t, 0.2)],
-      rump: [-0.085 * wave(2 * t, 0.6), 0.13 * wave(t, 0.02), -0.1 * wave(t, 0.24)],
-      neck: [0.07 * wave(2 * t, 1.12), 0.05 * wave(t, 0.04), -0.05 * wave(t, 0.24)],
-      head: [-0.11 * wave(2 * t, 1.24), 0.045 * wave(t, 0.08), -0.045 * wave(t, 0.3)],
+      body: [0.03 * wave(2 * t, 0.5), 0, 0.03 * wave(t, 0.22)],
+      chest: [0.05 * wave(2 * t, 0.7), -0.1 * wave(t), 0.1 * wave(t, 0.2)],
+      rump: [-0.075 * wave(2 * t, 0.6), 0.13 * wave(t, 0.02), -0.13 * wave(t, 0.24)],
+      neck: [0.03 * wave(2 * t, 1.12), 0.05 * wave(t, 0.04), -0.06 * wave(t, 0.24)],
+      head: [-0.075 * wave(2 * t, 1.24), 0.045 * wave(t, 0.08), -0.05 * wave(t, 0.3)],
       'ear.l': [-0.1 + 0.13 * wave(2 * t, 1.46), 0, 0.05 * wave(2 * t, 1.5)],
       'ear.r': [-0.1 + 0.13 * wave(2 * t, 1.5), 0, -0.05 * wave(2 * t, 1.54)],
       'eartip.l': [-0.06 + 0.2 * wave(2 * t, 1.64), 0, 0.05 * wave(2 * t, 1.66)],
@@ -126,11 +146,55 @@ const GAITS: Record<'standing' | 'guardian', Gait> = {
   },
 };
 
+/** Where a walking figure stands in the world, and how big it is. */
+export interface Place {
+  x: number;
+  z: number;
+  yaw: number;
+  size: number;
+}
+type Turns = Record<string, readonly [number, number, number]>;
+
+/**
+ * What a guardian does with its face whether it stands or trots, by the clock: it blinks, flicks an
+ * ear, and now and then looks aside. Always the same at the same second, so a recording repeats.
+ */
+export function idle(seconds: number): { blink: number; turns: Turns } {
+  const every = (period: number, at: number, long: number) => {
+    const d = (seconds - at + 100 * period) % period;
+    return d < long ? Math.sin((Math.PI * d) / long) : 0;
+  };
+  const flick = every(4.7, 1.1, 0.2) + 0.7 * every(4.7, 1.34, 0.17);
+  const other = every(7.9, 3.0, 0.22);
+  const held = (seconds + 600) % 6.1;
+  const look = smoothstep(held, 2.0, 2.35) * smoothstep(held, 3.5, 3.1);
+  return {
+    blink: Math.min(1, 1.5 * Math.max(every(3.3, 0.8, 0.17), every(8.3, 2.35, 0.16))),
+    turns: {
+      neck: [0, -0.12 * look, 0],
+      head: [0.03 * look, -0.22 * look, 0.05 * look],
+      'ear.l': [-0.12 * flick, 0.5 * flick, -0.2 * flick],
+      'eartip.l': [-0.25 * flick, 0.3 * flick, 0],
+      'ear.r': [-0.12 * other, -0.5 * other, 0.2 * other],
+      'eartip.r': [-0.25 * other, -0.3 * other, 0],
+    },
+  };
+}
+
 /** How high the ground lies under a point, against the ground under the figure's own middle. */
 export type Ground = (x: number, z: number) => number;
 const FLAT: Ground = () => 0;
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
+const smoothstep = (v: number, a: number, b: number) =>
+  smooth(Math.min(1, Math.max(0, (v - a) / (b - a))));
+
+/** A foot in the world: where it last stood, and whether it is in the air. */
+interface Hold {
+  x: number;
+  z: number;
+  up: boolean;
+}
 
 /**
  * Moves a figure that has joints (#326) through its gait. The skin is worked out here and not on the
@@ -148,6 +212,9 @@ export class Stride {
   private readonly to: BufferGeometry;
   /** How far each foot is off the ground now. */
   private readonly lifts: number[] = [];
+  private readonly holds: Hold[] = [];
+  private readonly air: { x: number; z: number }[] = [];
+  private last: (Place & { strides: number }) | null = null;
 
   constructor(kind: 'standing' | 'guardian', body: Mesh, shape: BufferGeometry) {
     const { joints, rest } = shape.userData as { joints: string[]; rest: number[][] };
@@ -192,6 +259,86 @@ export class Stride {
     this.lean(ground);
     this.root.updateMatrixWorld(true);
     gait.legs.forEach((leg, i) => (this.lifts[i] = this.step(leg, t, ground)));
+    this.settle();
+  }
+
+  /**
+   * The same gait for a figure that starts, stops and turns. A foot on the ground stays where it was
+   * set in the world, whatever the body does; one in the air heads for where it will be needed when
+   * it lands. Call it once a picture, in order. When the figure has stopped, let `strides` run on for
+   * one more: the feet then step in under it and are still.
+   */
+  follow(strides: number, place: Place, ground = FLAT, extra: Turns = {}): void {
+    const { gait, joints, holds } = this;
+    const last = this.last ?? { ...place, strides };
+    const past = strides - last.strides;
+    // What one stride covers at this speed, in the world, and how far it turns.
+    const per = past > 1e-6 ? 1 / past : 0;
+    const go = { x: (place.x - last.x) * per, z: (place.z - last.z) * per };
+    const turn = (place.yaw - last.yaw) * per;
+    const pace = Math.min(1, Math.hypot(go.x, go.z) / (gait.length * place.size));
+    const much = Math.max(pace, Math.min(1, Math.abs(turn) * 0.5));
+    this.last = { ...place, strides };
+    const t = strides - Math.floor(strides);
+
+    this.stand();
+    const [side, rise] = gait.shift(t);
+    const trunk = joints[this.at(gait.trunk)]!;
+    trunk.position.x += side * much;
+    trunk.position.y += (rise - gait.drop) * much;
+    const turns = gait.turns(t);
+    const bend = Math.max(-0.35, Math.min(0.35, turn * 0.22)); // it looks into a turn, and bends to it
+    for (const name of new Set([...Object.keys(turns), ...Object.keys(extra)])) {
+      const [a, b, c] = turns[name] ?? NONE;
+      const [d, e, f] = extra[name] ?? NONE;
+      const into = name === 'chest' ? 0.4 : name === 'neck' || name === 'head' ? 0.7 : 0;
+      const away = name === 'rump' ? -0.4 : name === 'tail' ? -0.8 : 0;
+      joints[this.at(name)]!.rotation.set(
+        a * much + d,
+        b * much + e + bend * (into + away),
+        c * much + f,
+      );
+    }
+    this.lean(ground);
+    this.root.updateMatrixWorld(true);
+
+    gait.legs.forEach((leg, i) => {
+      const ankle = this.rest[this.at(leg.joints[2])]!;
+      const home = ankle.z + (this.middle(leg) + (leg.ahead ?? 0) - ankle.z) * pace;
+      const own = (t - leg.lands + 1) % 1;
+      const hold = (holds[i] ??= { ...world(place, ankle.x, ankle.z), up: false });
+      const k = (own - gait.duty) / (1 - gait.duty);
+      let trail = leg.trail * 0.6 * smoothstep(own / gait.duty, 0.75, 1) * much;
+      let lift = 0;
+      const next = { x: hold.x, z: hold.z };
+      if (k > 0 && past > 0) {
+        // Where the body will be when this foot lands, and half a stand's travel further on.
+        const left = 1 - own;
+        const then = { ...place, yaw: place.yaw + turn * left };
+        then.x += go.x * (left + gait.duty / 2);
+        then.z += go.z * (left + gait.duty / 2);
+        const goal = world(then, ankle.x, home);
+        const far = Math.hypot(goal.x - hold.x, goal.z - hold.z) / (gait.length * place.size);
+        const high = Math.min(1, Math.sqrt(far * 2));
+        const on = smooth(k ** 0.8); // quick off the ground, so the leg folds under and not behind
+        next.x += (goal.x - hold.x) * on;
+        next.z += (goal.z - hold.z) * on;
+        lift = leg.lift * high * Math.sin(Math.PI * k ** 0.95);
+        trail = leg.trail * high * (0.6 * (1 - on) + 0.75 * Math.sin(Math.PI * k) * (1 - k));
+        hold.up = true;
+        this.air[i] = next;
+      } else if (k > 0 && hold.up) {
+        Object.assign(next, this.air[i]);
+      } else if (hold.up) {
+        // It has landed since the last picture: it stands where it came down.
+        Object.assign(hold, this.air[i], { up: false });
+        Object.assign(next, this.air[i]);
+      }
+      const { x, z } = local(place, next.x, next.z);
+      const raised = lift + 0.018 * Math.sin(trail);
+      this.reach(leg, target.set(x, ankle.y + raised + ground(x, z), z), trail);
+      this.lifts[i] = raised;
+    });
     this.settle();
   }
 
@@ -243,14 +390,19 @@ export class Stride {
     this.skin();
   }
 
+  /** Both sides of a pair stand differently at rest: their feet travel about the middle of the two. */
+  private middle(leg: Leg): number {
+    const foot = leg.joints[2];
+    const pair = foot.replace(/.$/, (s) => (s === 'l' ? 'r' : 'l'));
+    return (this.rest[this.at(foot)]!.z + this.rest[this.at(pair)]!.z) / 2;
+  }
+
   /** Moves a leg on; returns how high its foot is carried. */
   private step(leg: Leg, t: number, ground: Ground): number {
     const { gait, rest } = this;
     const foot = this.at(leg.joints[2]);
-    // Both sides of a pair stand differently at rest: their feet travel about the middle of the two.
-    const pair = leg.joints[2].replace(/.$/, (s) => (s === 'l' ? 'r' : 'l'));
     const ankle = rest[foot]!;
-    const middle = (ankle.z + rest[this.at(pair)]!.z) / 2;
+    const middle = this.middle(leg) + (leg.ahead ?? 0);
     const reach = gait.length * gait.duty;
     const own = (t - leg.lands + 1) % 1;
     let along: number;
@@ -341,6 +493,16 @@ export class Stride {
 interface Spot {
   y: number;
   z: number;
+}
+const NONE = [0, 0, 0] as const;
+/** From a figure's own space to the world's, and back. */
+function world({ x, z, yaw, size }: Place, a: number, b: number): { x: number; z: number } {
+  const [s, c] = [Math.sin(yaw) * size, Math.cos(yaw) * size];
+  return { x: x + a * c + b * s, z: z - a * s + b * c };
+}
+function local({ x, z, yaw, size }: Place, a: number, b: number): { x: number; z: number } {
+  const [s, c] = [Math.sin(yaw) / size, Math.cos(yaw) / size];
+  return { x: (a - x) * c - (b - z) * s, z: (a - x) * s + (b - z) * c };
 }
 const X = new Vector3(1, 0, 0);
 const target = new Vector3();

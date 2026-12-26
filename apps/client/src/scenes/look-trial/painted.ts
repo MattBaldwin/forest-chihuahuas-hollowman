@@ -62,21 +62,30 @@ const CALM: readonly (readonly [string, string])[] = [
   outgoingLight += diffuseColor.rgb * vec3( 0.12, 0.18, 0.25 ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
   // And a cold rim, wide enough to survive at forty pixels across.
   outgoingLight += vec3( 0.030, 0.062, 0.092 ) * smoothstep( 0.35, 0.9, 1.0 - abs( dot( normalize( ( viewMatrix * vec4( normalize( vLtNormal ), 0.0 ) ).xyz ), normalize( vViewPosition ) ) ) ) * ( 1.0 - ltNear ) * ( 1.0 - ltDay );
-  // Eyeshine: a small round light that fades at its edge, and stays a pixel or two wide from afar.
+  // Eyeshine: the iris lights up round a dark pupil, most along its lower rim. From afar the pupil
+  // is narrower than a pixel and fills in, so the eye is as bright there as it is up close.
   float ltWide = max( ltShineSize, 0.0011 * min( length( vViewPosition ), 25.0 ) );
-  vec3 ltToEye = min( distance( vLtWorld, ltEyeA ), distance( vLtWorld, ltEyeB ) ) / ltWide * vec3( 1.0, 0.36, 0.0 );
-  outgoingLight += ltShine * ( exp( - ltToEye.x * ltToEye.x ) + 0.05 * exp( - ltToEye.y * ltToEye.y ) );`,
+  float ltOut = length( ltEye ) / ltWide;
+  float ltRing = smoothstep( 0.46, 0.70, ltOut ) * mix( 0.12, 1.0, smoothstep( 0.4, - 0.75, ltEye.y / ltWide ) );
+  ltRing = mix( ltRing, 0.7, smoothstep( 5.0, 11.0, length( vViewPosition ) ) );
+  outgoingLight += ltShine * ltRing * smoothstep( 1.08, 0.86, ltOut ) * ( 1.0 - ltShut );`,
   ],
   ['vec3( 0.42, 0.44, 0.34 ), ltDay ) * ltE', 'vec3( 0.42, 0.44, 0.34 ) * ltNear, ltDay ) * ltE'],
 ];
 
-/** Light in a figure's eyes: where they are in the world, its colour (black for none), its width. */
+/** A figure's eyes: the front of each in the world, their light (black for none), how wide the iris is, and how far shut. */
 export interface EyeShine {
   eyes: readonly [Vector3, Vector3];
   color: Color;
   size: number;
+  blink: { value: number };
 }
-const DARK: EyeShine = { eyes: [new Vector3(), new Vector3()], color: new Color(0), size: 0.01 };
+const DARK: EyeShine = {
+  eyes: [new Vector3(), new Vector3()],
+  color: new Color(0),
+  size: 0.01,
+  blink: { value: 0 },
+};
 
 /**
  * The trial's surface, painted: every sculpt shares one shader and brings its own textures. `fine`:
@@ -92,11 +101,18 @@ export function paintedMaterial(
     key: 'painted',
     vertexPars: '\nvarying vec2 vPaint;\n',
     vertexMain: 'vPaint = uv;\n',
-    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; float ltNear = 1.0;\n',
+    pars: 'varying vec2 vPaint; uniform sampler2D ltPaint; uniform sampler2D ltRelief; uniform float ltFine; uniform vec3 ltEyeA; uniform vec3 ltEyeB; uniform vec3 ltShine; uniform float ltShineSize; uniform float ltBlink; float ltNear = 1.0; float ltShut = 0.0; vec3 ltEye;\n',
     // The relief is tangent space. The frame comes from the texture's own direction on screen.
     tint: /* glsl */ `
   ltNear = 1.0 - smoothstep( 4.0, 10.0, ltFine * length( vViewPosition ) );
   diffuseColor.rgb = texture2D( ltPaint, vPaint, 0.8 - 1.3 * ltNear ).rgb;
+  // A blink: the upper lid comes down over the ball, pale like the fur about it, with a dark edge.
+  ltEye = vLtWorld - ( distance( vLtWorld, ltEyeA ) < distance( vLtWorld, ltEyeB ) ? ltEyeA : ltEyeB );
+  if ( ltBlink > 0.0 ) {
+    float ltLid = ltEye.y / ltShineSize - mix( 1.02, - 0.84, ltBlink );
+    ltShut = smoothstep( - 0.06, 0.06, ltLid ) * smoothstep( 1.24, 1.16, length( ltEye ) / ltShineSize );
+    diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.76, 0.55, 0.32 ) * mix( 0.12, 1.0, smoothstep( 0.04, 0.17, ltLid ) ), ltShut );
+  }
   {
     vec3 relief = texture2D( ltRelief, vPaint, - 0.5 ).xyz * 2.0 - 1.0;
     relief.xy *= ltNear;
@@ -116,6 +132,7 @@ export function paintedMaterial(
       ltEyeB: { value: shine.eyes[1] },
       ltShine: { value: shine.color },
       ltShineSize: { value: shine.size },
+      ltBlink: shine.blink,
     },
   };
   const m = trialMaterial({ rim: 0.8, roughness: 0.9, ...options }, extra);

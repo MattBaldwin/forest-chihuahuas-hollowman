@@ -74,7 +74,7 @@ def guardian(path):
         "chest": ("body", (0, 0.178, 0.020), (0, 0.170, 0.085), 0.050),
         "rump": ("body", (0, 0.186, -0.075), (0, 0.176, -0.125), 0.040),
         "neck": ("chest", (0, 0.206, 0.084), (0, 0.250, 0.108), 0.034),
-        "head": ("neck", (0, 0.262, 0.112), (0, 0.292, 0.150), 0.046),
+        "head": ("neck", (0, 0.262, 0.112), (0, 0.292, 0.150), 0.049),
         "tail": ("rump", SICKLE[0], SICKLE[6], 0.013),
         "brush": ("tail", SICKLE[6], SICKLE[12], 0.013),
         "plume": ("brush", SICKLE[12], SICKLE[18], 0.012),
@@ -112,6 +112,18 @@ def guardian(path):
     W[:, [names.index(n) for n in names if n.startswith("ear")]] = 0
     W[head] = ((1 - up) * one[names.index("head")] + up * ((1 - end) * side("ear") + end * side("eartip")))[head]
     coat = part["coat"]
+    # neighbours share their pull, so haunch and shoulder roll over in a curve and don't crease
+    W /= W.sum(1)[:, None]
+    _, own, same = np.unique(q.round(5), axis=0, return_index=True, return_inverse=True)
+    same = same.ravel()
+    f = same[np.array(data["index"]).reshape(-1, 3)]
+    a, b = np.concatenate([f, f[:, [1, 2, 0]]]).ravel(), np.concatenate([f[:, [1, 2, 0]], f]).ravel()
+    w, count = W[own], np.maximum(np.bincount(a, minlength=len(own)), 1)[:, None]
+    free = 0.6 * smooth(0.060, 0.090, q[own, 1]) * smooth(0.240, 0.215, q[own, 1])
+    for _ in range(8):
+        near = np.stack([np.bincount(a, w[b, k], len(own)) for k in range(w.shape[1])], 1) / count
+        w += free[:, None] * (near - w)
+    W[coat] = w[same][coat]
     for kind in ("stone", "fur"):  # the cord goes with the fur under it
         W[part[kind]] = W[coat][cKDTree(q[coat]).query(q[part[kind]])[1]]
     for kind in ("eye0", "eye1"):

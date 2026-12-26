@@ -26,7 +26,7 @@ import standingRelief from './hollowed-standing-normal.ktx2?url';
 import standing from './hollowed-standing.bin?url';
 import { groundHeight } from './layout';
 import { type EyeShine, loadPaint, type Paint, paintedMaterial } from './painted';
-import { type Ground, Stride } from './stride';
+import { type Ground, idle, Stride } from './stride';
 
 interface Figure {
   shape: BufferGeometry;
@@ -77,6 +77,14 @@ const SOLES = {
 const GUARDIAN_SIZE = 1.4;
 /** It looks past whoever comes, up the trail. */
 const GLANCE = { neck: [0, 0.14, 0], head: [0.04, 0.2, -0.05] } as const;
+type Turns = Record<string, readonly [number, number, number]>;
+const added = (a: Turns, b: Turns): Turns =>
+  Object.fromEntries(
+    [...new Set([...Object.keys(a), ...Object.keys(b)])].map((n) => {
+      const [p, q] = [a[n] ?? [0, 0, 0], b[n] ?? [0, 0, 0]];
+      return [n, [p[0] + q[0], p[1] + q[1], p[2] + q[2]] as const];
+    }),
+  );
 
 /** The drawn ground about a figure that stands at (x, z), in its own space. */
 function over(x: number, z: number, yaw: number, size: number): Ground {
@@ -120,10 +128,13 @@ export class FigureSet {
   private readonly shine: EyeShine = {
     eyes: [new Vector3(), new Vector3()],
     color: new Color(0),
-    size: 0.0042,
+    size: 0.0186,
+    blink: { value: 0 },
   };
   private readonly skins: Record<keyof Figures, Material>;
   private readonly figures: Figures;
+  private stirred = false;
+  private walking = false;
   /** Eyes only burn at night: by day the painted ones show. */
   private readonly night: Mesh[] = [];
   private readonly placed: Partial<Record<keyof Figures, Placed>> = {};
@@ -198,7 +209,12 @@ export class FigureSet {
   walk(kind: 'standing' | 'guardian', x: number, z: number, yaw: number, strides: number): void {
     const { group, body, spots, reach, size } = this.placed[kind]!;
     this.strides[kind] ??= new Stride(kind, body, this.figures[kind].shape);
-    this.strides[kind].pose(strides, kind === 'guardian' ? over(x, z, yaw, size) : undefined);
+    const stride = this.strides[kind];
+    if (kind === 'guardian') {
+      const { blink, turns } = idle(performance.now() / 1000);
+      this.shine.blink.value = blink;
+      stride.follow(strides, { x, z, yaw, size }, over(x, z, yaw, size), turns);
+    } else stride.pose(strides);
     for (const [i, eye] of group.children.filter((c) => c !== body).entries())
       eye.position.copy(this.strides[kind].eye(i));
     group.position.set(x, groundHeight(x, z), z);
@@ -259,17 +275,37 @@ export class FigureSet {
     this.shade.setColorAt(i, new Color().setScalar(strength));
   }
 
+  /** The guardian stands, but is alive: it blinks, flicks an ear, looks aside. */
+  private stir(): void {
+    const own = this.placed.guardian;
+    if (!own || this.walking) return;
+    const { blink, turns } = idle(performance.now() / 1000);
+    this.shine.blink.value = blink;
+    // Its skin is only worked out again while something other than an eyelid moves.
+    const busy = Object.values(turns).some((t) => t.some((v) => Math.abs(v) > 1e-3));
+    if (!busy && !this.stirred) return;
+    this.stirred = busy;
+    const { x, z } = own.group.position;
+    this.strides.guardian!.hold(
+      busy ? added(GLANCE, turns) : GLANCE,
+      over(x, z, own.group.rotation.y, own.size),
+    );
+    this.look(own.group);
+  }
+
   light(daylight: number): void {
+    this.stir();
     // A recording's cue (debug builds only): [x, z, yaw, strides] for each walker.
     if (DEBUG_HANDLES) {
       const cue = (window as { __FCH_WALKERS__?: Record<string, [number, number, number, number]> })
         .__FCH_WALKERS__;
       if (cue?.standing) this.walk('standing', ...cue.standing);
+      this.walking = !!cue?.guardian;
       if (cue?.guardian) this.walk('guardian', ...cue.guardian);
     }
     for (const eye of this.night) eye.visible = daylight < 0.4;
     this.cold.color.copy(COLD).multiplyScalar(3.3 * (1 - daylight));
-    this.shine.color.copy(WARM).multiplyScalar(daylight < 0.4 ? 0.9 * (1 - daylight) : 0);
+    this.shine.color.copy(WARM).multiplyScalar(daylight < 0.4 ? 1.15 * (1 - daylight) : 0);
   }
 }
 const COLD = new Color('#c4d48a');
