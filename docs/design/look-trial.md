@@ -2,7 +2,7 @@
 
 A stylized look for one real scene, behind `?look=trial` or **New look (trial)** in the main menu, in dev, end-to-end and `VITE_TEST_KIT=on` review builds (`&stats=1` adds the frame-rate overlay: one line on a phone, tap for the rest). Ordinary builds contain none of it. This is the working recipe: what the picture is made of, how to run it, what was dropped, and what is left.
 
-**Status:** four blind reviews failed (the latest, 27d4cbff: lowest 6, median 7; start views and threat 8, the faults were motion and props). The code has moved on since. Every picture and film in `docs/screenshots/look-trial-315/` is still from the reviewed build, code 3152ec65, and out of date until it is taken again.
+**Status:** four blind reviews failed (the latest, 27d4cbff: lowest 6, median 7; start views and threat 8, the faults were motion and props). The code has moved on since. In `docs/screenshots/look-trial-315/`, `walk.mp4` and `turn-portrait.mp4` are from 2dca47cd. Every other picture there, and `turn-landscape.mp4`, is still from the reviewed build, code 3152ec65, and out of date until it is taken again.
 
 ## The picture
 

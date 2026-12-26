@@ -283,7 +283,15 @@ export class LookTrial {
     this.lurker = trialMaterial({ lurks: true });
     this.lurker.alphaToCoverage = quality.msaaSamples > 0;
     this.materials.push(props, this.eyes, this.lurker);
-    const put = (s: SetPiece, x: number, z: number, yaw: number, size = 1, span = 0) => {
+    const put = (
+      s: SetPiece,
+      x: number,
+      z: number,
+      yaw: number,
+      size = 1,
+      span = 0,
+      taken = false,
+    ) => {
       const g = new Group();
       if (span) for (const k of [s.wood, s.cloth]) if (k) settle(k, { x, z, yaw, size }, span);
       const add = (geo: BufferGeometry | undefined, m: Material, shadow = true) => {
@@ -304,7 +312,9 @@ export class LookTrial {
       this.root.add(g);
       this.stand([s.wood, s.cloth], { x, z, yaw, size });
       // The tower is too big to vanish: it melts where the camera touches it.
-      if (!s.glass) this.hold({ x, z, yaw, size }, whole([s.wood, s.cloth, s.black], s.cloth));
+      // Nor does a chair with someone in it: they would be left sitting on air.
+      if (!s.glass && !taken)
+        this.hold({ x, z, yaw, size }, whole([s.wood, s.cloth, s.black], s.cloth));
     };
     put(tower(), TOWER.x, TOWER.z, 0.12);
     // The hollowed campsite: everything neat, every chair turned to face the dark.
@@ -319,7 +329,7 @@ export class LookTrial {
     for (let i = 0; i < 4; i++) {
       const k = (i - 1.5) * 1.02;
       const [x, z] = [row.x + Math.cos(toDark) * k, row.z - Math.sin(toDark) * k];
-      put(chair('#cfc3a2', i === 1), x, z, toDark, 1.12, 0.4);
+      put(chair('#cfc3a2', i === 1), x, z, toDark, 1.12, 0.4, i === 1);
       this.posts.push({ x, z, r: 0.4 });
       if (i === 1) this.figures.place('sitting', x, groundHeight(x, z), z, toDark, 1.12);
     }
