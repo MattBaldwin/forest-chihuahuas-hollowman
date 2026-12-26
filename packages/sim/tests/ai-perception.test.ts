@@ -63,6 +63,8 @@ function brain(d: EnemyDef): Brain {
     raidReadyAt: 0,
     sneakLineAt: 0,
     wasWatched: false,
+    lunged: 0,
+    targetWas: null,
     healthWas: 0,
   };
 }

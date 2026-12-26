@@ -200,7 +200,8 @@ describe('enemy AI in the sim (#44)', () => {
       hits += damaged(events).filter((e) => e.entityId === player && e.sourceId === eid).length;
     }
     expect(hits).toBeGreaterThan(0);
-    expect(started?.turnRate).toBeCloseTo((120 * Math.PI) / 180);
+    // The slower of its own limit (120) and its move's (#369).
+    expect(started?.turnRate).toBeCloseTo((60 * Math.PI) / 180);
   });
 
   it('announces each attack with its move, facing and turn limit, and commits to the strike (#310)', () => {
@@ -219,7 +220,7 @@ describe('enemy AI in the sim (#44)', () => {
     expect(started).toBeDefined();
     expect(started!.move).toMatch(/^moveset\.[a-z0-9-]+:(LIGHT|HEAVY)$/);
     expect(Number.isFinite(started!.yaw)).toBe(true);
-    expect(started!.turnRate).toBeCloseTo((120 * Math.PI) / 180);
+    expect(started!.turnRate).toBeCloseTo((60 * Math.PI) / 180);
     // From the strike to the attack's end it turns no more, however the player moves round it.
     const windup = Math.round(started!.windupMs / 50);
     const rest = Math.round((started!.activeMs + started!.recoveryMs) / 50);

@@ -87,6 +87,10 @@ export interface Brain {
   attackReadyAt: number;
   /** Whether it was in an attack last tick (its end starts the cooldown). */
   attacking: boolean;
+  /** How far it has gone forward in the current attack, metres (#369). */
+  lunged: number;
+  /** Where its target stood last tick while it attacks (how fast that moves), or null. */
+  targetWas: PathPoint | null;
   /** Earliest tick light may stun it again. */
   stunReadyAt: number;
   /** Light from sources at it, 0–1 (last perception). */

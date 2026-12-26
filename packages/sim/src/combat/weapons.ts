@@ -68,6 +68,10 @@ export function resolveAttack(
     arc: (move.arcDegrees * Math.PI) / 180,
     staminaCost: move.staminaCost,
     hitStagger: msToTicks(move.hitStaggerMs),
+    ...(move.turnMaxDegrees === undefined
+      ? {}
+      : { turnMax: (move.turnMaxDegrees * Math.PI) / 180 }),
+    ...(move.lungeMax ? { lungeMax: move.lungeMax, leadMax: msToTicks(move.leadMaxMs) } : {}),
   };
 }
 
