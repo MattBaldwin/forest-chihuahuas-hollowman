@@ -38,15 +38,39 @@ weaker for creatures too would be a balance change for #99.
 
 **How it looks (client only).** `engine/lighting/flashlight-falter.ts`:
 
-- `falterLevel(progress, since, seed, reducedMotion)`: brightness over the last stretch. It dims
-  from 1 to 0.35, holding up early (`p^1.6`). It also dips to a fifth of that in 1/24 s steps, with
-  a chance that rises from 1.5 % to 30 % as it nears the end, plus two quick stutters as it turns
-  low so the change is noticed. The noise is a hash of the light and the step, never
-  `Math.random`, so captures and films repeat.
-- With `prefers-reduced-motion` it only dims, steadily: no stutter, no flicker.
-- `FlashlightFalter` times each drawn light: a remote one from when this client first sees it low,
-  over its kind's line. The local one follows its real seconds left, from its own private events,
-  so it is right after a switch off and on, or a rejoin, part-way through.
+- **It dims** from 1 to a floor of **0.55**, holding up early (`p^1.6`). The floor is where the
+  beam's pool of light is still plain to see beside the campfire on the phone, because the light
+  keeps its full power until it is out. A beam that looked dead while it still worked would mislead
+  (first review: a floor of 0.35 read as dead in the last seconds).
+- **It falters on a schedule, not by chance per frame** (`falterSchedule`, seeded by the light, so
+  captures repeat):
+  - two short, deep stutters as it turns low, so the change is noticed;
+  - then dips at uneven gaps of about an eighth of the seconds left (5–9 s at first, about 0.6–0.85 s
+    at the end);
+  - dips that get longer (about 60 to 250 ms) and deeper (keeping about 60 % down to 15 % of the
+    dimmed brightness) towards the end.
+    It feels worse and worse by the dips' length and depth and the gaps' unevenness, not by their
+    rate.
+- **Photosensitivity: at most 3 falls of brightness in any one second, the switch-off included.**
+  This is a hard limit, not a tuning:
+  - each falter starts at least 0.55 s after the last, so any second holds at most 2;
+  - none starts in its last 0.6 s, so the switch-off is at most the third;
+  - none starts within 1 s of the player switching it back on.
+    Its timeline is the light's **fuel**: seconds since its fuel crossed the line. Switched off, the
+    fuel stops, and on again it carries on from where it was. A switch-off and on, a refill or a
+    rejoin can therefore neither replay the stutter nor stack falters. The falter clock never runs
+    backwards, so no dip can come twice. Tests check 200 seeds over the whole stretch at 120 samples
+    a second, and the same through `FlashlightFalter` with switches and rejoins: the worst second has
+    2 falls. The first version reached 10, because it rolled a chance of up to 30 % every 1/24 s.
+- **Only the local player's own beam falters.** Other players' beams only dim, timed from when this
+  client first sees them low (kept while one is switched off). Beams that overlap on screen add no
+  falls, so the limit holds for the whole picture. The holder still sees their own light falter;
+  everyone sees it dim.
+- With `prefers-reduced-motion` it only dims, steadily: no stutter, no dips.
+- `FlashlightFalter` times the local light from its own private events at their tick (charge and
+  drain), so it is right after a switch off and on, or a rejoin, part-way through. Its clock is sim
+  time (the newest snapshot's), run smoothly between snapshots on the frame clock and never
+  backwards, so it keeps pace with the battery through slow frames and stalls.
 - The brightness scales everything the beam draws: the real spot light, the volumetric cone, the
   fake held-light pools (their strength, `w`) and the lens glow. The beam's on/off is still the
   sim's (#375).
@@ -59,8 +83,10 @@ the `sound` type, `rate` (playback rate before jitter), so no new asset was adde
 **Seeing it.** Test starts → **Failing flashlight** (`start-scenario.failing-flashlight`): night
 one with 75 s of light. It shines fully for a few seconds once play starts, falters for a minute
 and dies. Test-kit builds only, like every test start. `scripts/flashlight-falter-clip.ts` renders
-the falter frame by frame on the look-dev page; `scripts/flashlight-falter-shots.ts` captures it
-on the owner-view phone.
+the falter frame by frame on the look-dev page. `scripts/flashlight-falter-phone.ts` captures it on
+the owner-view phone, upright and sideways: stills, and a film of its last 15 s rendered frame by
+frame. It pauses the single-player sim and sets the falter clock (`__FCH_FALTER_CLOCK__`, debug
+builds only) to each moment shown.
 
 ## Consequences
 
@@ -68,5 +94,5 @@ on the owner-view phone.
 - Another light kind (a torch, a lantern) gets the same falter by declaring `low`, with no code.
   Their look today is a point light with its own flicker; scaling that by the falter is left until
   one runs low in play.
-- A remote light first seen part-way through its low stretch (a late join) is drawn from the
-  start of the falter. It still goes out when the sim says so.
+- A remote light first seen part-way through its low stretch (a late join) dims from full. It
+  still goes out when the sim says so.

@@ -83,5 +83,5 @@ test('a failing flashlight is told low and drawn dimming (reduced motion: steadi
   note(`dimming: ${a} then ${b}`);
   expect(a).toBeLessThan(1);
   expect(b).toBeLessThan(a);
-  expect(b).toBeGreaterThan(0.35);
+  expect(b).toBeGreaterThanOrEqual(0.55); // the floor: its pool still plain to see (ADR 0088)
 });

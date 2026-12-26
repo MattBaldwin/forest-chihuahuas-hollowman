@@ -444,6 +444,7 @@ export function createGameScene({
               planted: view.character?.planted ?? null,
               beam: h.flashlight.on, // #375: whether its flashlight is drawn lit
               beamLevel: h.flashlight.level, // #380: how bright, below 1 as it falters
+              falter: falter.view(h.id) ?? null, // #380: where it is in its last stretch
             })),
           // The contact-shadow pool: blobs drawn last frame (#198).
           __FCH_CONTACT_SHADOWS__: () => shadows,
@@ -969,11 +970,17 @@ export function createGameScene({
           aimFromYawPitch(yaw, session.mirror.get(h.id)?.player?.pitch ?? 0, aim);
         }
         const light = session.mirror.get(h.id)?.player?.light;
+        // Review captures can set the falter clock (`__FCH_FALTER_CLOCK__`, sim seconds) to show
+        // a chosen moment of a light's last stretch, frame by frame (debug builds only).
+        const pinned = DEBUG_HANDLES
+          ? (window as { __FCH_FALTER_CLOCK__?: number }).__FCH_FALTER_CLOCK__
+          : undefined;
+        const simNow = pinned ?? session.mirror.latestTimeMs / 1000;
         h.flashlight.level = falter.level(
           h.id,
           light,
-          time,
-          session.mirror.latestTimeMs / 1000,
+          pinned ?? time,
+          simNow,
           reducedMotion?.matches === true,
         );
         h.flashlight.update(view.root, aim, yaw, dt);

@@ -128,8 +128,9 @@ zone in `packages/content`), blended as you walk between rings. The graphics pre
 each one turns on are documented in [`docs/quality-presets.md`](docs/quality-presets.md).
 The camp has a flickering campfire with embers. Every player holds a flashlight in their right
 hand, raised to aim the beam (F switches yours). Its battery lasts about 18 minutes switched on;
-for its last minute it falters, dimming and flickering (steadily dimming with reduced motion), and
-its holder hears it click as it starts to go and as it dies (#380; Test starts → **Failing
+for its last minute it dims and falters, never more than 3 times a second (with reduced motion it
+only dims; other players' beams only dim), and its holder hears it click as it starts to go and as
+it dies (#380; Test starts → **Failing
 flashlight** shows it in a minute). Lights are drawn under a per-preset light budget (ADR 0021).
 
 ### Look-dev scene (dev only)
@@ -146,9 +147,9 @@ captures the preset, zone and phase comparisons into `docs/screenshots/atmospher
 held flashlight; `pnpm --filter @fch/client lighting:shots -- after` captures the lighting set
 (with draw-call and shader-program counts) into `docs/screenshots/lighting/after/`, and
 `pnpm --filter @fch/client flashlight:clip` renders the 1080p held-flashlight walking clip
-frame by frame (needs ffmpeg), and `flashlight:falter-clip` the same walk as the light falters and
-dies (#380; `REDUCED=1` for what reduced motion shows). `?lineup=front|side|poses` (with `&body=` for `poses`) stands a
-row of player bodies by the fire to check proportions, grounding and clipping (#198). The scene
+frame by frame (needs ffmpeg), and `flashlight:falter-clip` the same walk as the light turns low,
+then its last 15 s and death (#380; `REDUCED=1` for what reduced motion shows).
+`?lineup=front|side|poses` (with `&body=` for `poses`) stands a row of player bodies by the fire to check proportions, grounding and clipping (#198). The scene
 is excluded from production builds.
 
 ### Prototype demo video (dev only)

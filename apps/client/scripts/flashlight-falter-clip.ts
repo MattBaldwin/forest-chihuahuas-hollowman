@@ -5,8 +5,7 @@
  * The beam's brightness each frame is the game's own `falterLevel`, in the stretches a player
  * sees in real time:
  *   1. full, then turning low (the stutter) — 4 s;
- *   2. half way through its last minute — 3 s;
- *   3. its last 6 s, then out, and 2 s of the dark it leaves — 8 s.
+ *   2. its last 15 s, as the falters close in, then out, and 2 s of the dark it leaves — 17 s.
  * With `REDUCED=1` it renders what a player with reduced motion sees (dimming only).
  * Output: 1920×1080 at 30 fps, H.264, captured at native size (never upscaled).
  *
@@ -18,7 +17,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { falterLevel } from '../src/engine/lighting/flashlight-falter';
+import { falterLevel, falterSchedule } from '../src/engine/lighting/flashlight-falter';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2).filter((a) => a !== '--');
@@ -40,14 +39,13 @@ interface Beat {
   level: number;
 }
 const beats: Beat[] = [];
-const lowAt = (t: number): Beat => ({ on: true, level: falterLevel(t / LINE, t, SEED, reduced) });
+const schedule = falterSchedule(SEED, LINE);
+const lowAt = (s: number): Beat => ({ on: true, level: falterLevel(s, LINE, schedule, reduced) });
 // 1. Two seconds full, then the turn: two seconds from the moment it turns low.
 for (let i = 0; i < 2 * FPS; i++) beats.push({ on: true, level: 1 });
 for (let i = 0; i < 2 * FPS; i++) beats.push(lowAt(i / FPS));
-// 2. Half way through its last minute.
-for (let i = 0; i < 3 * FPS; i++) beats.push(lowAt(LINE / 2 + i / FPS));
-// 3. Its last six seconds, then out, and the dark.
-for (let i = 0; i < 6 * FPS; i++) beats.push(lowAt(LINE - 6 + i / FPS));
+// 2. Its last 15 seconds, as the falters close in, then out, and the dark.
+for (let i = 0; i < 15 * FPS; i++) beats.push(lowAt(LINE - 15 + i / FPS));
 for (let i = 0; i < 2 * FPS; i++) beats.push({ on: false, level: 1 });
 
 const frames = join(dirname(out), `.falter-frames${reduced ? '-reduced' : ''}`);
