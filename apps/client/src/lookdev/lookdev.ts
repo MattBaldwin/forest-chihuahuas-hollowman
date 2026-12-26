@@ -395,6 +395,8 @@ export async function startLookdev(container: HTMLElement): Promise<void> {
   (globalThis as Record<string, unknown>).__lookdev = {
     ready: true,
     look,
+    /** The held flashlight, for offline clips that drive it (`scripts/flashlight-falter-clip.ts`). */
+    flashlight,
     /**
      * Step one frame by hand, for offline clips (`scripts/flashlight-clip.ts`): stops the real-time
      * loop, places the player, sets its walk speed and aim, and renders exactly `dt` seconds.

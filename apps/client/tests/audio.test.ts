@@ -543,6 +543,35 @@ describe('game audio bridge (#75)', () => {
     expect(ctx.decoded.slice(decoded).some((u) => u.includes('stinger-scrape'))).toBe(true);
   });
 
+  it('clicks low as the local flashlight falters, and dull as it dies; not for others (#380)', async () => {
+    await run(0.1);
+    const light = (reason: 'LOW' | 'EMPTY' | 'TOGGLED', tick: number, audience?: string) => ({
+      type: 'LIGHT_CHANGED' as const,
+      tick,
+      ...(audience ? { audience } : {}),
+      entityId: 1,
+      sourceId: 'light.flashlight',
+      reason,
+      on: reason !== 'EMPTY',
+      charge: reason === 'EMPTY' ? 0 : 5,
+      chargeMax: 100,
+      drainPerSecond: 0.09,
+    });
+    const before = audio.debug().oneShots;
+    const decoded = ctx.decoded.length;
+    // Someone else's light (no audience: not sent to this client in a real game) and a plain
+    // switch play nothing here.
+    store.setState({ recentEvents: [light('LOW', 20), light('TOGGLED', 21, 'p')] });
+    await run(0.1);
+    expect(audio.debug().oneShots - before).toBe(0);
+    store.setState({ recentEvents: [light('LOW', 22, 'p')] });
+    await run(0.1);
+    store.setState({ recentEvents: [light('EMPTY', 23, 'p')] });
+    await run(0.1);
+    expect(audio.debug().oneShots - before).toBe(2);
+    expect(ctx.decoded.slice(decoded).some((u) => u.includes('flashlight-click'))).toBe(true);
+  });
+
   it('attaches footsteps to moving players only', async () => {
     store.setState({
       entities: {

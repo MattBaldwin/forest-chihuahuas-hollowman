@@ -58,22 +58,22 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 
 `pnpm dev` starts the Vite dev server at http://localhost:5173. Useful URL parameters:
 
-| Parameter                           | Effect                                                                                        |
-| ----------------------------------- | --------------------------------------------------------------------------------------------- |
-| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)                            |
-| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                                   |
-| `?bench=1`                          | Run the 60 s hands-free benchmark                                                             |
-| `?creatures=on`                     | Single player with creature spawning on (#46; off in every shipped game; dev, e2e, preview)   |
-| `?chihuahuas=on`                    | Single player with wild chihuahua encounters on (#64; off in every shipped game; same builds) |
-| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                            |
-| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)                |
-| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`                  |
-| `?spawn=chihuahua.<name>`           | Single player with a wild chihuahua of that type a few steps ahead, e.g. `chihuahua.standard` |
-| `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds)        |
-| `?kit=1&loot=<seed>`                | …with that loot seed, so containers hold the same finds every run (#341; same builds)         |
-| `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)                  |
-| `?spar=down`                        | …and the executioner downs you instead, under the real death rules (same builds)              |
-| `?start=midway`                     | Single player from a test start (`scratch`, `midway`, `endgame`; dev, e2e, preview)           |
+| Parameter                           | Effect                                                                                                    |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `?quality=low\|medium\|high\|ultra` | Graphics preset (default `medium`, `low` without GPU acceleration)                                        |
+| `?stats=1`                          | Show the stats overlay (toggle with **F3**)                                                               |
+| `?bench=1`                          | Run the 60 s hands-free benchmark                                                                         |
+| `?creatures=on`                     | Single player with creature spawning on (#46; off in every shipped game; dev, e2e, preview)               |
+| `?chihuahuas=on`                    | Single player with wild chihuahua encounters on (#64; off in every shipped game; same builds)             |
+| `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                                        |
+| `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)                            |
+| `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`                              |
+| `?spawn=chihuahua.<name>`           | Single player with a wild chihuahua of that type a few steps ahead, e.g. `chihuahua.standard`             |
+| `?phase=night`                      | Single player starts Day 1 at that phase (`day`, `dusk`, `night`, `dawn`; same builds)                    |
+| `?kit=1&loot=<seed>`                | …with that loot seed, so containers hold the same finds every run (#341; same builds)                     |
+| `?spar=1`                           | Single player on the sparring ground: scripted fighters (dev and e2e builds)                              |
+| `?spar=down`                        | …and the executioner downs you instead, under the real death rules (same builds)                          |
+| `?start=midway`                     | Single player from a test start (`scratch`, `midway`, `endgame`, `failing-flashlight`; dev, e2e, preview) |
 
 The same builds have **Single Player → Test starts** on the menu: a game from scratch, midway or
 at the endgame, built by the sim from a described state (#306; see
@@ -126,8 +126,10 @@ Each ring has its own night air (fog colour and density, cloud and moonlight, de
 zone in `packages/content`), blended as you walk between rings. The graphics presets and what
 each one turns on are documented in [`docs/quality-presets.md`](docs/quality-presets.md).
 The camp has a flickering campfire with embers. Every player holds a flashlight in their right
-hand, raised to aim the beam (F switches yours). Lights are drawn under a per-preset light budget
-(ADR 0021).
+hand, raised to aim the beam (F switches yours). Its battery lasts about 18 minutes switched on;
+for its last minute it falters, dimming and flickering (steadily dimming with reduced motion), and
+its holder hears it click as it starts to go and as it dies (#380; Test starts → **Failing
+flashlight** shows it in a minute). Lights are drawn under a per-preset light budget (ADR 0021).
 
 ### Look-dev scene (dev only)
 
@@ -143,7 +145,8 @@ captures the preset, zone and phase comparisons into `docs/screenshots/atmospher
 held flashlight; `pnpm --filter @fch/client lighting:shots -- after` captures the lighting set
 (with draw-call and shader-program counts) into `docs/screenshots/lighting/after/`, and
 `pnpm --filter @fch/client flashlight:clip` renders the 1080p held-flashlight walking clip
-frame by frame (needs ffmpeg). `?lineup=front|side|poses` (with `&body=` for `poses`) stands a
+frame by frame (needs ffmpeg), and `flashlight:falter-clip` the same walk as the light falters and
+dies (#380; `REDUCED=1` for what reduced motion shows). `?lineup=front|side|poses` (with `&body=` for `poses`) stands a
 row of player bodies by the fire to check proportions, grounding and clipping (#198). The scene
 is excluded from production builds.
 

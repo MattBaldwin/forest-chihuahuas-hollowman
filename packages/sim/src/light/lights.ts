@@ -29,6 +29,8 @@ export interface LightView {
   charge: number;
   chargeMax: number;
   drainPerSecond: number;
+  /** Lit and running low (#380). */
+  low: boolean;
 }
 
 export function hasLight(c: Components, eid: number): boolean {
@@ -39,6 +41,22 @@ export function hasLight(c: Components, eid: number): boolean {
 export function isLit(c: Components, eid: number): boolean {
   const L = c.LightSource;
   return L.on[eid] === true && (L.fuel[eid] as number) > 0;
+}
+
+/**
+ * Whether the entity's light is lit and running low (#380): its fuel left lasts no more than its
+ * kind's `low.secondsLeft` at its drain. A light that never runs out is never low. Derived, so it
+ * needs no state of its own: it starts as the fuel crosses the line and ends when the light goes
+ * off, runs dry or is refilled.
+ */
+export function isLow(c: Components, eid: number): boolean {
+  const L = c.LightSource;
+  if (!isLit(c, eid)) return false;
+  const seconds = L.lowSeconds[eid] ?? 0;
+  const fuel = L.fuel[eid] as number;
+  return (
+    seconds > 0 && Number.isFinite(fuel) && fuel <= (L.drainPerSecond[eid] as number) * seconds
+  );
 }
 
 /**
@@ -65,6 +83,7 @@ export function attachLight(
   L.fuel[eid] = capacity;
   L.fuelMax[eid] = capacity;
   L.drainPerSecond[eid] = def.fuel?.drainPerSecond ?? 0;
+  L.lowSeconds[eid] = def.fuel ? (def.low?.secondsLeft ?? 0) : 0;
   L.buttonHeld[eid] = false;
   L.switchedAt[eid] = -Infinity;
   L.cooldownTicks[eid] = Math.max(0, cooldownTicks);
@@ -92,6 +111,7 @@ export function lightChangedEvent(
     charge: finite ? (L.fuel[eid] as number) : 0,
     chargeMax: finite ? max : 0,
     drainPerSecond: finite ? (L.drainPerSecond[eid] as number) : 0,
+    ...(isLow(c, eid) ? { low: true as const } : {}),
   };
 }
 
@@ -267,6 +287,7 @@ export function createLightActions(deps: LightDeps): LightActions {
       charge: L.fuel[eid] as number,
       chargeMax: L.fuelMax[eid] as number,
       drainPerSecond: L.drainPerSecond[eid] as number,
+      low: isLow(c, eid),
     };
   };
 
@@ -338,6 +359,7 @@ export function createLightActions(deps: LightDeps): LightActions {
         radius: L.radius[eid] as number,
         intensity: L.intensity[eid] as number,
         cone: L.cone[eid] as number,
+        ...(isLow(c, eid) ? { low: true as const } : {}),
       };
     },
     toggle,
