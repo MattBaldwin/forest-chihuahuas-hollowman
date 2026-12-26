@@ -213,20 +213,23 @@ beforeAll(() => initSim());
 
 const TAPS = [0.1, 0.2, 0.3, 0.4, 0.5];
 const FAR = [1, 1.3, 1.6, 1.9];
-const each = (aspect: number, check: (r: ReturnType<typeof strike>, where: string) => void) => {
-  for (const far of FAR)
-    for (const side of [1, -1] as const)
-      for (const tap of TAPS)
-        for (const stick of [0, 0.3, -0.3])
-          check(
-            strike({ aspect, far, side, tap, stick }),
-            `${far} m, side ${side}, tapped at ${tap} s, stick ${stick}`,
-          );
+const each = (
+  aspect: number,
+  far: number,
+  check: (r: ReturnType<typeof strike>, where: string) => void,
+) => {
+  for (const side of [1, -1] as const)
+    for (const tap of TAPS)
+      for (const stick of [0, 0.3, -0.3])
+        check(
+          strike({ aspect, far, side, tap, stick }),
+          `${far} m, side ${side}, tapped at ${tap} s, stick ${stick}`,
+        );
 };
 
 describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspect) => {
-  it('hits, with the enemy in the picture and clear of the buttons as it does', () => {
-    each(aspect, (r, where) => {
+  it.each(FAR)('hits from %s m, with the enemy in the picture and clear of the buttons', (far) => {
+    each(aspect, far, (r, where) => {
       const hit = r.find((s) => s.events.includes('ENTITY_DAMAGED'));
       expect.soft(hit, where).toBeDefined();
       expect.soft(Math.abs(hit?.x ?? 9), `${where}: across the screen`).toBeLessThan(0.75);
@@ -235,20 +238,23 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
     });
   });
 
-  it('turns the view only a little when the stick is held on, one way, and stops as the blow lands', () => {
-    each(aspect, (r, where) => {
-      const turns = r.slice(1).map((s, i) => wrapAngle(s.yaw - r[i]!.yaw));
-      expect
-        .soft(Math.max(...turns.map(Math.abs)) / (DT / FRAMES), where)
-        .toBeLessThan(EASY + 0.01);
-      expect.soft(turns.some((v) => v > 1e-3) && turns.some((v) => v < -1e-3), where).toBe(false);
-      const whole = Math.abs(r.at(-1)!.yaw) * DEG;
-      expect.soft(whole, `${where}: turned (degrees)`).toBeLessThan(aspect < 1 ? 25 : 15);
-      const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
-      const later = Math.abs(r.at(-1)!.yaw - r[hit]!.yaw) * DEG;
-      expect.soft(later, `${where}: turned after the blow`).toBeLessThan(10);
-    });
-  });
+  it.each(FAR)(
+    'from %s m, stick held: turns the view a little, one way, and stops at the blow',
+    (far) => {
+      each(aspect, far, (r, where) => {
+        const turns = r.slice(1).map((s, i) => wrapAngle(s.yaw - r[i]!.yaw));
+        expect
+          .soft(Math.max(...turns.map(Math.abs)) / (DT / FRAMES), where)
+          .toBeLessThan(EASY + 0.01);
+        expect.soft(turns.some((v) => v > 1e-3) && turns.some((v) => v < -1e-3), where).toBe(false);
+        const whole = Math.abs(r.at(-1)!.yaw) * DEG;
+        expect.soft(whole, `${where}: turned (degrees)`).toBeLessThan(aspect < 1 ? 25 : 15);
+        const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
+        const later = Math.abs(r.at(-1)!.yaw - r[hit]!.yaw) * DEG;
+        expect.soft(later, `${where}: turned after the blow`).toBeLessThan(10);
+      });
+    },
+  );
 
   it('runs the way the thumb points, the body too, a quarter second after the blow is over', () => {
     for (const stick of [0, 0.3, -0.3, 0.8])
