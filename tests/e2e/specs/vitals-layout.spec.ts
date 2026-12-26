@@ -287,6 +287,42 @@ for (const [orientation, width, height, insets] of [
     // #296 round 10 review: the bar runs most of the card (it filled 40%): at rest, once "−N"
     // has gone and the end column narrowed back.
     await expect(page.getByTestId('health-lost')).toHaveCount(0, { timeout: 10_000 });
+    // Round 12 checkpoint review: a small hit at near-full health ("−1" at 92), where the fill
+    // reaches the bar's end. Every frame "−N" is drawn, it starts after the bar's right end.
+    const frames = await page.evaluate(
+      () =>
+        new Promise<number[]>((resolve) => {
+          const game = (window as unknown as { __FCH__: { game: { setState(p: object): void } } })
+            .__FCH__.game;
+          const gaps: number[] = [];
+          const t0 = performance.now();
+          game.setState({
+            lastHit: {
+              amount: 1,
+              health: null,
+              blocked: false,
+              source: null,
+              seq: 101,
+              at: performance.now(),
+            },
+          });
+          const step = () => {
+            const pill = document.querySelector('[data-testid="health-lost"]');
+            if (pill) {
+              const bar = document.querySelector('[data-testid="health-bar"]')!;
+              gaps.push(pill.getBoundingClientRect().left - bar.getBoundingClientRect().right);
+            }
+            if (performance.now() - t0 < 2400) requestAnimationFrame(step);
+            else resolve(gaps);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+    note(`small hit: ${frames.length} frames, nearest ${Math.min(...frames).toFixed(1)} px`);
+    expect(frames.length, 'the small hit drew "−1"').toBeGreaterThan(0);
+    for (const gap of frames) {
+      expect(gap, '"−1" after the bar\'s end on every frame').toBeGreaterThanOrEqual(2);
+    }
     const rest = await page.evaluate(() => {
       for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
       const w = (id: string) =>
