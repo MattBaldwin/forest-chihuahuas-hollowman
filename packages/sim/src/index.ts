@@ -259,3 +259,15 @@ export {
   type LightActions,
   type LightView,
 } from './light/lights';
+export {
+  createEncounters,
+  meetableBy,
+  pickChihuahua,
+  spawnRuleFor,
+  wildBody,
+  type EncounterDeps,
+  type EncounterPlayer,
+  type EncounterWorld,
+  type Encounters,
+  type PickOptions,
+} from './chihuahua/encounters';

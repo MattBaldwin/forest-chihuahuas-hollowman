@@ -142,6 +142,7 @@ export function LobbyView({ lobby, code, me }: LobbyViewProps) {
 
 function SettingsPanel({ lobby, editable }: { lobby: LobbyState; editable: boolean }) {
   const { settings } = lobby;
+  const showPrivacyNotice = useApp((s) => s.showPrivacyNotice);
   const update = (patch: Partial<LobbySettings>) =>
     dispatchIntent({ type: 'UPDATE_LOBBY_SETTINGS', settings: patch });
   return (
@@ -199,11 +200,14 @@ function SettingsPanel({ lobby, editable }: { lobby: LobbyState; editable: boole
           onChange={(e) => update({ hollowmanListens: e.target.checked })}
         />
       </label>
-      <p className={styles.notice} data-testid="hollowman-notice">
-        {settings.hollowmanListens
-          ? 'On: chat is sent to an AI service to write his replies.'
-          : 'Off: he stays out of chat, and nothing is sent.'}
-      </p>
+      <button
+        type="button"
+        className={styles.privacyLink}
+        data-testid="lobby-privacy"
+        onClick={() => showPrivacyNotice(true)}
+      >
+        Privacy
+      </button>
     </section>
   );
 }

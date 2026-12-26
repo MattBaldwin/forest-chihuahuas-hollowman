@@ -30,6 +30,7 @@ import {
 } from '@fch/protocol';
 import {
   EnemyTableType,
+  ChihuahuaType,
   EnemyType,
   ItemType,
   ProgressionType,
@@ -39,7 +40,10 @@ import {
   type ZoneDef,
   type ContentRegistry,
   type Rarity,
+  type ChihuahuaDef,
+  type EnemyDef,
 } from '@fch/content';
+import { createEncounters, wildBody, type EncounterPlayer } from './chihuahua/encounters';
 import { createRng, type Seed } from '@fch/shared';
 import {
   TerrainQueries,
@@ -83,6 +87,7 @@ import { DEFAULT_STASH, type StashConfig } from './stash/config';
 import { createCampStash, type CampStash } from './stash/stash';
 import { DEFAULT_LOOT, type LootConfig } from './loot/config';
 import { containerSites, createLoot, type ContainerSite, type ContainerView } from './loot/loot';
+import { createCrafting, DEFAULT_CRAFTING, type CraftingConfig } from './crafting/crafting';
 import type { LootContext } from './loot/roll';
 import { DEFAULT_LIGHT, type LightConfig } from './light/config';
 import { createLightActions, lightLookup, type LightView } from './light/lights';
@@ -161,6 +166,7 @@ export interface SimOptions {
     stash?: Partial<StashConfig>;
     /** Loot rarity weights, drop scatter and rotting time (#37). */
     loot?: Partial<LootConfig>;
+    crafting?: Partial<CraftingConfig>;
     /** Enemy AI budgets and shared numbers (#44). */
     ai?: Partial<Omit<AiConfig, 'population'>> & { population?: Partial<AiConfig['population']> };
     /** Who is looking at what (#45). */
@@ -188,6 +194,11 @@ export interface SimOptions {
    * builds turn them on. Off: no container is placed or offered, and none can be searched.
    */
   containersOn?: boolean;
+  /**
+   * Whether this game has crafting (#307). Defaults to the session preset it starts with
+   * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
+   */
+  craftingOn?: boolean;
   /** Validated game content. Defaults to every definition in `@fch/content`. */
   content?: ContentRegistry;
   /**
@@ -215,6 +226,12 @@ export interface SimOptions {
    * builds turn it on, Test starts → Creatures). Absent: the preset's `enemySpawns.enabled`.
    */
   enemySpawns?: boolean;
+  /**
+   * Turn wild chihuahua encounters on or off for this game, whatever the session preset says (#64:
+   * test builds turn them on, Test starts → Chihuahuas). Absent: the preset's
+   * `chihuahuaEncounters.enabled`.
+   */
+  chihuahuaEncounters?: boolean;
 }
 
 /**
@@ -341,6 +358,8 @@ export interface Sim {
   readonly lootSeed: Seed;
   /** Whether this game has lootable containers (`SimOptions.containersOn`, #37). */
   readonly containersOn: boolean;
+  /** Whether this game has crafting (`SimOptions.craftingOn`, #307). */
+  readonly craftingOn: boolean;
   readonly mode: GameMode;
   /** Number of fixed ticks simulated so far. */
   readonly tick: number;
@@ -516,11 +535,35 @@ export interface Sim {
    * for the HUD). Not emitted: adapters send it on join, reconnect or reload.
    */
   lightSync(playerId: string): SimEvent | undefined;
+  /** The recipes a player knows (#307), sorted; empty with crafting off. */
+  knownRecipes(playerId: string): string[];
+  /**
+   * The player's known recipes as a full `RECIPES_KNOWN` event, addressed to them. Not emitted:
+   * adapters send it on join, reconnect or reload. Undefined with crafting off.
+   */
+  recipesSync(playerId: string): SimEvent | undefined;
   /**
    * Spawn an enemy of `enemy` content id standing at (x, z) (on the ground unless `y` is given),
    * with its AI (#44). Returns its entity id. Throws for an unknown id.
    */
   spawnEnemy(enemyId: string, at: { x: number; y?: number; z: number }, yaw?: number): EntityId;
+  /**
+   * Spawn a wild chihuahua of `chihuahua` content id at (x, z), owned by no player (#64: tests and
+   * tools; encounters spawn their own). Its body is the preset's `chihuahuaEncounters.body` with
+   * the type's stats. Throws for an unknown id.
+   */
+  spawnWildChihuahua(
+    chihuahuaId: string,
+    at: { x: number; y?: number; z: number },
+    yaw?: number,
+  ): EntityId;
+  /** The chihuahua type a wild chihuahua is (#64), or undefined for anything else. */
+  wildChihuahua(eid: EntityId): string | undefined;
+  /**
+   * A wild chihuahua growls at `by`: back off within the preset's `warnSeconds` or it bites (#64: a
+   * wrong offer). Ignored for anything else, or one already provoked, warning or yielding.
+   */
+  warnCreature(eid: EntityId, by: EntityId): void;
   /** A noise enemies can hear, made by `source` or by nothing (a lure, #41). */
   emitNoise(at: { x: number; y: number; z: number }, radius: number, source?: EntityId): void;
   /** An AI enemy's state of mind (tests, tools), or undefined. */
@@ -808,6 +851,25 @@ export function createSim(options: SimOptions): Sim {
   // Off (#37), it has no sites, so it offers and finds no container; it stays registered because
   // its update also rots drops and drops fighters' loot.
   interactions.register(loot.provider);
+  const craftingOn =
+    options.craftingOn ??
+    sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').crafting ??
+    false;
+  const crafting = createCrafting({
+    c,
+    events,
+    tick: () => tick,
+    content,
+    config: { ...DEFAULT_CRAFTING, ...options.config?.crafting },
+    on: craftingOn,
+    inventory,
+    stash,
+    begin: (eid, target) => interactions.begin(eid, target),
+    channelTarget: (eid) => interactions.channelOf(eid)?.target,
+    equipped: (eid) =>
+      Object.values(equipment.get(eid) ?? {}).flatMap((s) => (s ? [s.itemId] : [])),
+  });
+  interactions.register(crafting.provider);
   /** In-game intent handlers from every feature. A new feature adds one spread here. */
   const intentHandlers: IntentHandlers = {
     ...inventory.intents,
@@ -815,6 +877,7 @@ export function createSim(options: SimOptions): Sim {
     ...equipment.intents,
     ...interactions.intents,
     ...light.intents,
+    ...crafting.intents,
   };
   for (const { itemId, count } of options.start?.stash ?? []) {
     if (stash.put(itemId, count) > 0)
@@ -981,6 +1044,7 @@ export function createSim(options: SimOptions): Sim {
     seed: options.seed,
     lootSeed,
     containersOn,
+    craftingOn,
     mode: options.mode,
     events,
     physics,
@@ -1389,6 +1453,14 @@ export function createSim(options: SimOptions): Sim {
       const eid = players.get(playerId);
       return eid === undefined ? undefined : light.sync(eid);
     },
+    knownRecipes(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? [] : crafting.known(eid);
+    },
+    recipesSync(playerId) {
+      const eid = players.get(playerId);
+      return eid === undefined ? undefined : crafting.sync(eid);
+    },
 
     snapshot() {
       const entities: Record<EntityId, EntityState> = {};
@@ -1414,32 +1486,21 @@ export function createSim(options: SimOptions): Sim {
     spawnEnemy(enemyId, at, yaw = 0) {
       const def = content.get(EnemyType, enemyId);
       if (!def) throw new Error(`spawnEnemy: no enemy "${enemyId}"`);
-      const y = at.y ?? physics.groundHeightAt(at.x, at.z) ?? 0;
-      const feet = { x: at.x, y, z: at.z };
-      const { radius, height } = def.body;
-      const eid = sim.spawnCombatant({
-        faction: def.faction,
-        position: feet,
-        yaw,
-        healthMax: def.healthMax,
-        staminaMax: def.staminaMax,
-        stats: def.stats as Partial<CharacterStats>,
-        moveset: def.moveset,
-        armor: def.armor,
-        resist: def.resist,
-        hitbox: { radius, height },
-        weight: def.body.weight,
-        xpTier: def.xpTier,
-      });
-      // A body the character controller moves: every static collider stops it.
-      addComponent(world, eid, CharacterBody);
-      CharacterBody.grounded[eid] = false;
-      physics.addCharacter(eid, feet, {
-        radius,
-        halfHeight: Math.max(0.05, height / 2 - radius),
-      });
-      ai.adopt(eid, def, { x: at.x, z: at.z });
+      return spawnBody(def, at, yaw, 'ENEMY');
+    },
+
+    spawnWildChihuahua(chihuahuaId, at, yaw = 0) {
+      const type = content.get(ChihuahuaType, chihuahuaId);
+      if (!type) throw new Error(`spawnWildChihuahua: no chihuahua "${chihuahuaId}"`);
+      const eid = spawnWild(type, at, yaw);
+      encounters.adopt(eid, type.id, tick);
       return eid;
+    },
+
+    wildChihuahua: (eid) => encounters.typeOf(eid),
+
+    warnCreature(eid, by) {
+      encounters.warn(eid, by, tick);
     },
 
     emitNoise(at, radius, source) {
@@ -1467,6 +1528,42 @@ export function createSim(options: SimOptions): Sim {
       physics.dispose();
     },
   };
+  /** An enemy body from a definition, with its AI (#44; `spawnEnemy`, wild chihuahuas). */
+  function spawnBody(
+    def: EnemyDef,
+    at: { x: number; y?: number; z: number },
+    yaw: number,
+    kind: EntityKind,
+  ) {
+    const y = at.y ?? physics.groundHeightAt(at.x, at.z) ?? 0;
+    const feet = { x: at.x, y, z: at.z };
+    const { radius, height } = def.body;
+    const eid = sim.spawnCombatant({
+      faction: def.faction,
+      kind,
+      position: feet,
+      yaw,
+      healthMax: def.healthMax,
+      staminaMax: def.staminaMax,
+      stats: def.stats as Partial<CharacterStats>,
+      moveset: def.moveset,
+      armor: def.armor,
+      resist: def.resist,
+      hitbox: { radius, height },
+      weight: def.body.weight,
+      xpTier: def.xpTier,
+    });
+    // A body the character controller moves: every static collider stops it.
+    addComponent(world, eid, CharacterBody);
+    CharacterBody.grounded[eid] = false;
+    physics.addCharacter(eid, feet, {
+      radius,
+      halfHeight: Math.max(0.05, height / 2 - radius),
+    });
+    ai.adopt(eid, def, { x: at.x, z: at.z });
+    return eid;
+  }
+
   const spawnedByZone = new Set<number>();
   const zones = new Map<string, ZoneDef>(content.all(ZoneType).map((z) => [z.id, z]));
   ai.useSpawner(
@@ -1522,5 +1619,63 @@ export function createSim(options: SimOptions): Sim {
           preset.enemySpawns.campClearRadius,
     }),
   );
+
+  // Wild chihuahua encounters (#64).
+  const wildTemplate = content.require(EnemyType, preset.chihuahuaEncounters.body);
+  const chihuahuaTypes = content.all(ChihuahuaType);
+  function spawnWild(type: ChihuahuaDef, at: { x: number; y?: number; z: number }, yaw: number) {
+    const { yieldShare } = preset.chihuahuaEncounters;
+    // Drawn as a chihuahua, not as an enemy (#64).
+    const eid = spawnBody(wildBody(wildTemplate, type, yieldShare), at, yaw, 'CHIHUAHUA');
+    // Hurt, it yields: no blow takes it lower.
+    Health.floor[eid] = type.baseStats.health * yieldShare;
+    return eid;
+  }
+  const encounters = createEncounters({
+    rng: rootRng.fork('chihuahua-encounters'),
+    get config() {
+      return preset.chihuahuaEncounters;
+    },
+    dt: DT,
+    events,
+    types: chihuahuaTypes,
+    zone: (id) => zones.get(id),
+    // No weather or story flags yet: rules that need them wait for those systems.
+    world: () => ({ phase: clock.state.phase, conditions: [], flags: new Set<string>() }),
+    day: () => clock.state.day,
+    newGameSeconds: () => (options.start ? null : (tick * TICK_MS) / 1000),
+    enabled: () => options.chihuahuaEncounters ?? preset.chihuahuaEncounters.enabled,
+    players: () => {
+      const out: EncounterPlayer[] = [];
+      for (const [id, eid] of players) {
+        if (Player.connected[eid] !== true || !isTargetable(c, eid)) continue;
+        out.push({
+          id,
+          eid,
+          x: Transform.x[eid] as number,
+          z: Transform.z[eid] as number,
+          sprinting: c.Mover.mode[eid] === 'SPRINT',
+        });
+      }
+      return out;
+    },
+    zoneAt: (x, z) => (terrain ? terrain.zoneAt(x, z).id : null),
+    walkable: (x, z) => ai.grid.walkableAt(x, z, wildTemplate.ai.maxWadeDepth),
+    watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 0.3, z }),
+    spawn: (type, x, z, yaw) => spawnWild(type, { x, z }, yaw),
+    despawn: (eid) => sim.despawnCombatant(eid),
+    position: (eid) =>
+      ai.view(eid) && Combat.state[eid]
+        ? {
+            x: Transform.x[eid] as number,
+            y: Transform.y[eid] as number,
+            z: Transform.z[eid] as number,
+          }
+        : null,
+    yielded: (eid) => (Health.current[eid] ?? 0) <= (Health.floor[eid] ?? 0) + 1e-6,
+    provoked: (eid) => ai.provoked(eid),
+    provoke: (eid, by) => ai.provoke(eid, by),
+  });
+  ai.useSpawner((t) => encounters.step(t));
   return sim;
 }

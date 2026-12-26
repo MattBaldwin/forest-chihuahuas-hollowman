@@ -270,6 +270,26 @@ export interface SimEventPayloads {
    * client's cry and the pack's turn; the sim has already set them running.
    */
   ENEMY_ALERTED: { entityId: EntityId; targetId: EntityId; alerted: EntityId[] };
+  /**
+   * `entityId`, a creature that fights only when provoked (#64: a wild chihuahua), growls at
+   * `targetId`: back off within `seconds` or it attacks. For the growl and a clear on-screen cue.
+   */
+  CREATURE_WARNED: { entityId: EntityId; targetId: EntityId; seconds: number };
+  /** `entityId` now fights `targetId` (it was hit, or a warning went unheeded) (#64). */
+  CREATURE_PROVOKED: { entityId: EntityId; targetId: EntityId };
+  /**
+   * A wild chihuahua (`entityId`, of type `chihuahuaId`) barked at the point given, carrying
+   * `radius` metres (#64). Every client in range plays it from that direction and shows the same
+   * cue on screen, for players without sound.
+   */
+  CHIHUAHUA_BARKED: {
+    entityId: EntityId;
+    chihuahuaId: string;
+    x: number;
+    y: number;
+    z: number;
+    radius: number;
+  };
   /** `entityId` parried `sourceId`'s attack: no damage, and the attacker is staggered. */
   ATTACK_PARRIED: { entityId: EntityId; sourceId: EntityId };
   /** `entityId` dodged through `sourceId`'s attack (invulnerability frames). */

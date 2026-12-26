@@ -74,8 +74,14 @@ export type Perception = z.infer<typeof Perception>;
  * while any player looks at it.
  */
 export const EnemyAi = z.object({
-  /** `HUNTER` chases what it notices; `WARY` only investigates and keeps its distance. */
-  temperament: z.enum(['HUNTER', 'WARY']).default('HUNTER'),
+  /**
+   * `HUNTER` chases what it notices; `WARY` only investigates and keeps its distance; `GUARDED`
+   * holds its ground and watches what it notices, and fights only a foe that provokes it (#64:
+   * wild chihuahuas), for `provokedSeconds`, then goes home.
+   */
+  temperament: z.enum(['HUNTER', 'WARY', 'GUARDED']).default('HUNTER'),
+  /** How long a `GUARDED` one fights whoever provoked it, seconds (a hit, or ignoring a warning). */
+  provokedSeconds: z.number().positive().max(300).default(15),
   /** Wanders this far from where it spawned when nothing has its attention (0: stands guard). */
   patrolRadius: z.number().min(0).max(100).default(10),
   /** Gives up a chase and goes home past this distance from home. */
@@ -113,6 +119,11 @@ export const EnemyAi = z.object({
    * It never moves while held either way.
    */
   strikesWhileHeld: z.boolean().default(false),
+  /**
+   * Other enemies never notice or chase it (#64: a wild chihuahua is no quarry for the Hollowed; it
+   * cannot be beaten, so a fight with one would never end).
+   */
+  ignoredByEnemies: z.boolean().default(false),
   /** Held in place, as if watched, while it has any of these statuses (#48: `REVEALED`). */
   heldBy: z.array(z.enum(STATUS_EFFECTS)).default([]),
   /** Deepest water it wades into, metres (0: keeps out of water). */

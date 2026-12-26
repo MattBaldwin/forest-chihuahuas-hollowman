@@ -88,6 +88,9 @@ export interface Brain {
   watched: boolean;
   /** What it flees from: a threat's position, or the light's brightest side. */
   fleeFrom: PathPoint | null;
+  /** A `GUARDED` one fights this foe (it hit it, or ignored a warning) until `provokedUntil`. */
+  provokedBy: number | null;
+  provokedUntil: number;
 }
 
 /** What a state may read and do (`runtime.ts` builds it each tick). */
@@ -166,11 +169,38 @@ export function mostAware(b: Brain, v: AiView): { eid: number; awareness: number
 }
 
 /**
+ * A `GUARDED` one (#64) holds its ground: it turns to watch whatever it is aware of, and fights only
+ * the foe that provoked it, while that lasts.
+ */
+function guarded(
+  b: Brain,
+  v: AiView,
+  top: { eid: number; awareness: number } | null,
+): AiStateName | undefined {
+  if (provoked(b, v) && b.provokedBy !== null) {
+    b.target = b.provokedBy;
+    return 'CHASE';
+  }
+  const watch = top && top.awareness >= v.config.suspiciousAwareness ? v.position(top.eid) : null;
+  b.face = watch ? { x: watch.x, z: watch.z } : null;
+  return undefined;
+}
+
+/**
+ * Whether a `GUARDED` one is still provoked by a foe it can fight. (Hurt to where it flees, the
+ * runtime keeps it fleeing, provoked or not: a wild chihuahua yields, #64.)
+ */
+export function provoked(b: Brain, v: AiView): boolean {
+  return b.provokedBy !== null && v.tick < b.provokedUntil && v.targetable(b.provokedBy);
+}
+
+/**
  * The calm states' shared check: what has its attention now. A hunter alert to someone gives
  * chase; anything it is suspicious of, it goes to look at.
  */
 export function noticed(b: Brain, v: AiView): AiStateName | undefined {
   const top = mostAware(b, v);
+  if (b.def.ai.temperament === 'GUARDED') return guarded(b, v, top);
   if (top && top.awareness >= v.config.alertAwareness && b.def.ai.temperament === 'HUNTER') {
     b.target = top.eid;
     return 'CHASE';

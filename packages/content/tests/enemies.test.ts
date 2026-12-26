@@ -81,13 +81,14 @@ describe('enemies (#44)', () => {
     expect(issuesFor([enemy({ loot: 'Not An Id' })]).join()).toMatch(/loot-table/);
   });
 
-  it('loads with the game content: the plain test enemy, the Hollowed (#46), Bark Skins (#48)', () => {
+  it('loads with the game content: the plain test enemy, the Hollowed (#46), Bark Skins (#48), the wild chihuahua body (#64)', () => {
     const content = loadGameContent();
     const enemies = content.all(EnemyType);
     expect(enemies.map((e) => e.id).sort()).toEqual([
       'enemy.bark-skin',
       'enemy.hollowed',
       'enemy.practice-hollowed',
+      'enemy.wild-chihuahua',
     ]);
     const practice = content.require(EnemyType, 'enemy.practice-hollowed');
     expect(practice.light.kind).toBe('NONE');
@@ -108,6 +109,23 @@ describe('enemies (#44)', () => {
     // Defaults: nothing else holds still or strikes while held.
     const h = content.require(EnemyType, 'enemy.hollowed');
     expect([h.disguise, h.ai.strikesWhileHeld, h.ai.heldBy]).toEqual([undefined, false, []]);
+  });
+
+  it('makes wild chihuahuas wary, not hostile: no blood, no quarry for the Hollowed (#64)', () => {
+    const content = loadGameContent();
+    const w = content.require(EnemyType, 'enemy.wild-chihuahua');
+    expect(w.ai.temperament).toBe('GUARDED');
+    expect(w.ai.ignoredByEnemies).toBe(true);
+    expect(w.faction).not.toBe('HOLLOW');
+    const gore = content.require(GoreProfileType, w.goreProfile!);
+    expect([gore.bloodLevel, gore.allowDismemberment]).toEqual(['NONE', false]);
+    // No enemy table spawns it: only chihuahua encounters do.
+    for (const t of content.all(EnemyTableType)) {
+      expect(t.entries.map((e) => e.enemy)).not.toContain(w.id);
+    }
+    // Every other enemy is still noticed and fights on.
+    const h = content.require(EnemyType, 'enemy.hollowed');
+    expect([h.ai.ignoredByEnemies, h.ai.temperament]).toEqual([false, 'HUNTER']);
   });
 
   it('makes the Hollowed shamble, then sprint, in packs, stopped by a flashlight (#46)', () => {

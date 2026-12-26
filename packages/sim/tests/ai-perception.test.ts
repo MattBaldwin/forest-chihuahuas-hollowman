@@ -55,6 +55,8 @@ function brain(d: EnemyDef): Brain {
     lit: 0,
     watched: false,
     fleeFrom: null,
+    provokedBy: null,
+    provokedUntil: -1,
   };
 }
 
