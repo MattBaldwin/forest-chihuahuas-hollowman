@@ -3,8 +3,9 @@ import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics'
 import { acceptContentWarning } from '../support/players';
 
 /**
- * #296 round 10: a downed teammate's marker is a compact disc on their body, with their words in
- * one fixed row at the top. The sparring teen goes down beside the player (`?spar=1`); the camera
+ * #296 round 12: a downed teammate within 3 m with their body in view gets a ring on the ground
+ * round them, with no disc and no arrow; farther, a disc lifted clear on a stem; off screen, a disc
+ * on the edge. Their words are in one fixed row at the top. The sparring teen goes down beside the player (`?spar=1`); the camera
  * then turns all the way round in steps, so the teammate passes from in view to behind the camera.
  * At every step, for a second of frames: the disc is whole on screen and carries no words; on the
  * body its stem is short, or longer where it rises clear of a control (round 10 review); on the
@@ -24,6 +25,10 @@ interface Rect {
 }
 
 interface Frame {
+  mode: string;
+  /** The ground ring shown, with a path drawn. */
+  ground: boolean;
+  /** The disc's box, when the disc is drawn (not in the ground form). */
   disc: Rect | null;
   edge: boolean;
   stem: number;
@@ -48,10 +53,18 @@ async function frames(page: Page) {
           const marker = document.querySelector<HTMLElement>(
             '[data-testid="status-markers"] [data-layout="ring"]',
           );
-          const visible = marker && getComputedStyle(marker).display !== 'none';
+          const visible =
+            marker &&
+            getComputedStyle(marker).display !== 'none' &&
+            getComputedStyle(marker).visibility !== 'hidden';
+          const ring = document.querySelector<SVGSVGElement>(
+            '[data-testid="status-markers"] [data-testid="downed-ground-ring"]:not([style*="none"])',
+          );
           const badge = marker?.querySelector<HTMLElement>('[class*="badge"]');
           const stem = marker?.querySelector<HTMLElement>('[class*="stem"]');
           out.push({
+            mode: marker?.dataset.mode ?? '',
+            ground: !!ring && (ring.querySelector('path')?.getAttribute('d') ?? '').length > 0,
             disc: badge && visible ? box(badge.getBoundingClientRect()) : null,
             edge: marker?.dataset.edge === 'true',
             stem: stem ? stem.getBoundingClientRect().height : 0,
@@ -104,7 +117,7 @@ for (const [name, device] of [
   ['iPhone 13 portrait', devices['iPhone 13']],
   ['iPhone 13 landscape', devices['iPhone 13 landscape']],
 ] as const) {
-  test(`${name}: a downed teammate's disc stays on their body or on the edge, words at the top`, async ({
+  test(`${name}: a downed teammate close by gets a ground ring, else a disc; words at the top`, async ({
     browser,
   }) => {
     test.setTimeout(240_000);
@@ -128,6 +141,7 @@ for (const [name, device] of [
       const x0 = Math.round(vp.width * 0.45);
       const stroke = Math.round(vp.width * 0.25);
       let seen = 0;
+      let grounds = 0;
       let edges = 0;
       let covering = 0;
       // About 0.0075 rad a point: 8 strokes turn well past half a circle.
@@ -139,6 +153,14 @@ for (const [name, device] of [
         }
         await page.waitForTimeout(250);
         for (const [i, f] of (await frames(page)).entries()) {
+          if (f.mode === 'ground') {
+            // Close by: the ring on the ground, and no disc or arrow at all.
+            grounds++;
+            expect(f.ground, `turn ${turn}, frame ${i}: the ground ring`).toBe(true);
+            expect(f.disc, `turn ${turn}, frame ${i}: no disc`).toBeNull();
+            continue;
+          }
+          expect(f.ground, `turn ${turn}, frame ${i}: no ground ring off it`).toBe(false);
           if (!f.disc) continue;
           seen++;
           const where = `turn ${turn}, frame ${i}: disc ${JSON.stringify(f.disc)}`;
@@ -157,20 +179,23 @@ for (const [name, device] of [
                 false,
               );
           } else {
-            // Round 10 review: the disc rises straight up off the body (its stem grows, 120 px
-            // more at most) rather than cover a control; while it eases there (about 150 ms) a
-            // frame or two may still touch one, never a run of them.
-            expect(f.stem, `${where} a stem of 40 px, or up to 120 px more`).toBeLessThanOrEqual(
-              161,
-            );
+            // Round 12: the disc starts clear above the body and rises (120 px more at most)
+            // rather than cover a control; while it eases there (about 150 ms) a frame or two may
+            // still touch one, never a run of them.
+            expect(
+              f.stem,
+              `${where} a stem over the body, and 120 px more at most`,
+            ).toBeLessThanOrEqual(300);
             const on = f.controls.find((c) => overlap(f.disc!, c.box));
             covering = on ? covering + 1 : 0;
             expect(covering, `${where} not left on ${on?.id}`).toBeLessThan(12);
           }
         }
       }
-      note(`${name}: ${seen} frames with the disc drawn, ${edges} on the edge`);
-      expect(seen, 'the disc was drawn').toBeGreaterThan(60);
+      note(`${name}: ${grounds} ground-ring frames, ${seen} with the disc, ${edges} on the edge`);
+      // The teen goes down at the player's feet: the ground ring while their body is in view.
+      expect(grounds, 'the ground ring was drawn').toBeGreaterThan(30);
+      expect(grounds + seen, 'the marker was drawn').toBeGreaterThan(60);
       // Upright, the teen at the player's feet never leaves a tall view, so the edge is not
       // reached every run; sideways it is (and its placement is unit-tested in comms.test.tsx).
     } finally {

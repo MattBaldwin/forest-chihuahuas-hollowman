@@ -1,0 +1,350 @@
+import { PerspectiveCamera, Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import {
+  BODY_HALF,
+  BODY_HEIGHT,
+  DISC_SPACING,
+  GROUND_RING_M,
+  PingMarkerLayer,
+  RING_PULSE_RADIUS,
+  RING_RADIUS,
+  ringMode,
+  type MarkerEntry,
+  type ScreenBox,
+} from '../src/comms/ping-markers';
+import { clockText } from '../src/scenes/downed/status-markers';
+import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
+
+/**
+ * #296 round 12: a downed teammate's marker, redesigned. Close by with the body on screen, a ring
+ * on the ground round them (no disc, no arrow); farther, a disc lifted clear above the body on a
+ * stem; off screen or wholly under a control, a disc on the edge whose arrow is aimed from where
+ * the disc ended up. Two teammates never share a disc.
+ */
+
+interface Mate {
+  id: number;
+  x: number;
+  z: number;
+  ring: number;
+}
+
+const downed = (m: Mate): MarkerEntry => ({
+  pingId: m.id,
+  playerId: `mate-${m.id}`,
+  entityId: m.id,
+  pingType: 'status.downed',
+  x: m.x,
+  y: 0,
+  z: m.z,
+  remainingMs: 0,
+  expiresAt: Number.POSITIVE_INFINITY,
+  receivedAt: 0,
+  look: { icon: 'DOWNED', name: 'DOWN', color: '#e98b8b', who: `Mate ${m.id}`, ring: m.ring },
+});
+
+/** The two phone shapes the HUD is checked in, with their touch controls (CSS px). */
+const PHONES = {
+  portrait: {
+    w: 390,
+    h: 844,
+    controls: [
+      { left: 20, top: 660, right: 150, bottom: 790 }, // stick
+      { left: 250, top: 560, right: 380, bottom: 800 }, // attack cluster
+      { left: 300, top: 60, right: 380, bottom: 110 }, // top-right row
+    ],
+  },
+  landscape: {
+    w: 844,
+    h: 390,
+    controls: [
+      { left: 40, top: 230, right: 170, bottom: 360 },
+      { left: 640, top: 160, right: 800, bottom: 370 },
+      { left: 700, top: 20, right: 800, bottom: 64 },
+    ],
+  },
+} as const;
+
+function setup(phone: (typeof PHONES)[keyof typeof PHONES], mates: Mate[]) {
+  const doc = new FakeDocument();
+  const host = new FakeElement(doc);
+  const layer = new PingMarkerLayer(
+    host as unknown as HTMLElement,
+    () => undefined,
+    () => mates.map(downed),
+    'status-markers',
+  );
+  layer.reducedMotion = () => true;
+  layer.edgeClear = () => phone.controls;
+  const camera = new PerspectiveCamera(60, phone.w / phone.h, 0.1, 500);
+  const root = layer.root as unknown as FakeElement;
+  const marker = (id: number) =>
+    root.children.find((c) => c.dataset.layout === 'ring' && c.dataset.pingId === String(id))!;
+  return { layer, camera, root, marker };
+}
+
+/** A third-person camera behind and above `p`, looking the way `yaw` faces (−z at 0). */
+function aim(camera: PerspectiveCamera, p: { x: number; z: number }, yaw: number) {
+  const fx = -Math.sin(yaw);
+  const fz = -Math.cos(yaw);
+  camera.position.set(p.x - fx * 4, 2.4, p.z - fz * 4);
+  camera.lookAt(p.x + fx * 2, 0.8, p.z + fz * 2);
+  camera.updateMatrixWorld();
+}
+
+const xy = (m: FakeElement) => {
+  const [, x, y] = /translate3d\(([\d.-]+)px, ([\d.-]+)px/.exec(m.style.transform!)!;
+  return { x: Number(x), y: Number(y) };
+};
+const arrowAngle = (m: FakeElement) => {
+  const arrow = m.children.find((c) => /rotate/.test(c.style.transform ?? ''))!;
+  return Number(/rotate\(([\d.-]+)rad/.exec(arrow.style.transform!)![1]);
+};
+const stemOf = (m: FakeElement) =>
+  Number.parseFloat(
+    m.children.find((c) => c.style.height !== undefined && c.style.height !== '')!.style.height!,
+  );
+const overlap = (a: ScreenBox, b: ScreenBox) =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+/** Where a world point lands on a w × h screen, and whether it is in front of the camera. */
+function screen(camera: PerspectiveCamera, w: number, h: number, x: number, y: number, z: number) {
+  const v = new Vector3(x, y, z).project(camera);
+  return { x: (v.x + 1) * 0.5 * w, y: (1 - v.y) * 0.5 * h, front: v.z <= 1 };
+}
+
+describe('a downed teammate marker (#296 round 12)', () => {
+  it('chooses ground ring, stem or edge from distance, the screen and the controls', () => {
+    const view = { left: 0, top: 0, right: 400, bottom: 800 };
+    const body = { left: 180, top: 300, right: 220, bottom: 320 };
+    expect(ringMode(2, body, view, [])).toBe('ground');
+    expect(ringMode(GROUND_RING_M + 0.2, body, view, [])).toBe('stem');
+    // Held a little past 3 m once on the ground ring.
+    expect(ringMode(GROUND_RING_M + 0.2, body, view, [], true)).toBe('ground');
+    expect(ringMode(7, body, view, [])).toBe('stem');
+    // Behind the camera, off screen, or wholly under a control: the edge.
+    expect(ringMode(2, null, view, [])).toBe('edge');
+    expect(ringMode(2, { left: 500, top: 0, right: 540, bottom: 20 }, view, [])).toBe('edge');
+    expect(ringMode(7, body, view, [{ left: 150, top: 280, right: 250, bottom: 340 }])).toBe(
+      'edge',
+    );
+    // Partly under a control, partly in view: still on the body.
+    expect(ringMode(7, body, view, [{ left: 150, top: 280, right: 200, bottom: 340 }])).toBe(
+      'stem',
+    );
+    // Any of the body on screen counts.
+    expect(ringMode(2, { left: -30, top: 300, right: 10, bottom: 320 }, view, [])).toBe('ground');
+  });
+
+  for (const [name, phone] of Object.entries(PHONES)) {
+    it(`${name}: within 3 m, a ring on the ground round the body, no disc and no arrow`, () => {
+      const mate = { id: 7, x: 0.8, z: -2.2, ring: 1 };
+      const { layer, camera, root, marker } = setup(phone, [mate]);
+      const player = { x: 0, y: 0, z: 0 };
+      aim(camera, player, 0);
+      layer.update(camera, player, 0, phone.w, phone.h);
+      const m = marker(7);
+      expect(m.dataset.mode).toBe('ground');
+      const ring = root.children.find(
+        (c) => c.dataset.testid === 'downed-ground-ring' && c.style.display !== 'none',
+      )!;
+      expect(ring).toBeDefined();
+      const [shadow, track, arc] = ring.children;
+      expect(shadow!.attributes.d).toBe(track!.attributes.d);
+      // The ring goes round the body: its points surround the body's ground point on screen.
+      const pts = [...track!.attributes.d!.matchAll(/[ML]([\d.-]+) ([\d.-]+)/g)].map((p) => ({
+        x: Number(p[1]),
+        y: Number(p[2]),
+      }));
+      const at = screen(camera, phone.w, phone.h, mate.x, 0, mate.z);
+      expect(Math.min(...pts.map((p) => p.x))).toBeLessThan(at.x);
+      expect(Math.max(...pts.map((p) => p.x))).toBeGreaterThan(at.x);
+      expect(Math.min(...pts.map((p) => p.y))).toBeLessThan(at.y);
+      expect(Math.max(...pts.map((p) => p.y))).toBeGreaterThan(at.y);
+      // Full when just down; the arc shortens with their time and turns red in the last quarter.
+      const steps = (d: string) => (d.match(/[ML]/g) ?? []).length;
+      expect(steps(arc!.attributes.d!)).toBe(steps(track!.attributes.d!));
+      mate.ring = 0.5;
+      layer.update(camera, player, 1, phone.w, phone.h);
+      expect(steps(arc!.attributes.d!)).toBeCloseTo(steps(track!.attributes.d!) / 2, -1);
+      expect(ring.dataset.low).toBe('false');
+      mate.ring = 0.2;
+      layer.update(camera, player, 2, phone.w, phone.h);
+      expect(ring.dataset.low).toBe('true');
+      // A step out past 3 m does not flicker it; farther, the stem form, and the ring goes.
+      mate.z = -(GROUND_RING_M + 0.2);
+      mate.x = 0;
+      layer.update(camera, player, 3, phone.w, phone.h);
+      expect(marker(7).dataset.mode).toBe('ground');
+      mate.z = -7;
+      layer.update(camera, player, 4, phone.w, phone.h);
+      expect(marker(7).dataset.mode).toBe('stem');
+      expect(ring.style.display).toBe('none');
+    });
+
+    it(`${name}: farther, the disc is lifted clear above the body, its foot on the body`, () => {
+      const mate = {
+        id: 8,
+        x: name === 'portrait' ? 1.8 : 3,
+        z: name === 'portrait' ? -9 : -7,
+        ring: 1,
+      };
+      const { layer, camera, marker } = setup(phone, [mate]);
+      const player = { x: 0, y: 0, z: 0 };
+      aim(camera, player, 0);
+      layer.update(camera, player, 0, phone.w, phone.h);
+      const m = marker(8);
+      expect(m.dataset.mode).toBe('stem');
+      expect(m.dataset.edge).toBe('false');
+      const d = xy(m);
+      const top = Math.min(
+        ...[-BODY_HALF, BODY_HALF].flatMap((dx) =>
+          [-BODY_HALF, BODY_HALF].map(
+            (dz) => screen(camera, phone.w, phone.h, mate.x + dx, BODY_HEIGHT, mate.z + dz).y,
+          ),
+        ),
+      );
+      // Clear above the body, never on it.
+      expect(d.y + RING_RADIUS).toBeLessThan(top);
+      // The stem reaches the body's ground point.
+      const foot = screen(camera, phone.w, phone.h, mate.x, 0, mate.z);
+      expect(RING_RADIUS + stemOf(m)).toBeCloseTo(foot.y - d.y, 0);
+      expect(Math.abs(d.x - foot.x)).toBeLessThan(1);
+    });
+
+    it(`${name}: on the edge, the arrow from where the disc ends up passes through the body`, () => {
+      const mate = { id: 9, x: 0, z: 0, ring: 1 };
+      const { layer, camera, marker } = setup(phone, [mate]);
+      const player = { x: 0, y: 0, z: 0 };
+      aim(camera, player, 0);
+      let edges = 0;
+      let slid = 0;
+      for (const metres of [5, 9, 18, 40]) {
+        for (let deg = 0; deg < 360; deg += 6) {
+          const a = (deg * Math.PI) / 180;
+          mate.x = Math.sin(a) * metres;
+          mate.z = -Math.cos(a) * metres;
+          layer.update(camera, player, deg, phone.w, phone.h);
+          const m = marker(9);
+          if (m.dataset.mode !== 'edge') continue;
+          edges++;
+          const d = xy(m);
+          const where = `${metres} m at ${deg}°`;
+          // Whole on screen, and its pulse clear of every control.
+          expect(d.x - RING_RADIUS, where).toBeGreaterThanOrEqual(0);
+          expect(d.x + RING_RADIUS, where).toBeLessThanOrEqual(phone.w);
+          expect(d.y - RING_RADIUS, where).toBeGreaterThanOrEqual(0);
+          expect(d.y + RING_RADIUS, where).toBeLessThanOrEqual(phone.h);
+          const pulse = {
+            left: d.x - RING_PULSE_RADIUS,
+            top: d.y - RING_PULSE_RADIUS,
+            right: d.x + RING_PULSE_RADIUS,
+            bottom: d.y + RING_PULSE_RADIUS,
+          };
+          for (const c of phone.controls) expect(overlap(pulse, c), `${where} pulse`).toBe(false);
+          const angle = arrowAngle(m);
+          const centre = screen(camera, phone.w, phone.h, mate.x, BODY_HEIGHT / 2, mate.z);
+          if (centre.front) {
+            // In front of the camera (off screen): the line from the disc along the arrow passes
+            // within half a body width of the body's own place on screen.
+            const l = screen(camera, phone.w, phone.h, mate.x - BODY_HALF, BODY_HEIGHT / 2, mate.z);
+            const r = screen(camera, phone.w, phone.h, mate.x + BODY_HALF, BODY_HEIGHT / 2, mate.z);
+            const halfWidth = Math.max(4, Math.abs(r.x - l.x) / 2);
+            const vx = centre.x - d.x;
+            const vy = centre.y - d.y;
+            const along = vx * Math.cos(angle) + vy * Math.sin(angle);
+            const across = Math.abs(-vx * Math.sin(angle) + vy * Math.cos(angle));
+            expect(along, `${where} the arrow points toward the body`).toBeGreaterThan(0);
+            expect(across, `${where} off the line by`).toBeLessThanOrEqual(halfWidth);
+            // A disc slid along the edge (off the controls) aims from its new spot.
+            const fromCentre = Math.atan2(centre.y - phone.h / 2, centre.x - phone.w / 2);
+            if (
+              Math.abs(Math.atan2(Math.sin(angle - fromCentre), Math.cos(angle - fromCentre))) >
+              0.05
+            )
+              slid++;
+          } else {
+            // Behind the camera: down the screen, toward the side the body is on.
+            expect(Math.sin(angle), `${where} behind reads as below`).toBeGreaterThan(0);
+            const side = new Vector3(mate.x, 0.25, mate.z).applyMatrix4(
+              camera.matrixWorldInverse,
+            ).x;
+            if (Math.abs(side) > 1) {
+              expect(Math.sign(Math.cos(angle)), `${where} toward its side`).toBe(Math.sign(side));
+            }
+          }
+        }
+      }
+      expect(edges, 'the sweep reached the edge form').toBeGreaterThan(60);
+      expect(slid, 'the sweep slid some discs off the controls').toBeGreaterThan(0);
+    });
+
+    it(`${name}: two teammates never share a disc; each keeps its own place and time`, () => {
+      // Both far off to the right, one just behind the other.
+      const a = { id: 11, x: 40, z: -10, ring: 0.9 };
+      const b = { id: 12, x: 41, z: -11, ring: 0.3 };
+      const { layer, camera, marker } = setup(phone, [a, b]);
+      const player = { x: 0, y: 0, z: 0 };
+      aim(camera, player, 0);
+      layer.update(camera, player, 0, phone.w, phone.h);
+      const ma = marker(11);
+      const mb = marker(12);
+      expect(ma.dataset.mode).toBe('edge');
+      expect(mb.dataset.mode).toBe('edge');
+      const pa = xy(ma);
+      const pb = xy(mb);
+      expect(Math.hypot(pa.x - pb.x, pa.y - pb.y)).toBeGreaterThanOrEqual(DISC_SPACING - 0.5);
+      // Each its own time.
+      expect(ma.dataset.low).toBe('false');
+      expect(mb.dataset.low).toBe('false');
+      b.ring = 0.2;
+      layer.update(camera, player, 1, phone.w, phone.h);
+      expect(marker(11).dataset.low).toBe('false');
+      expect(marker(12).dataset.low).toBe('true');
+    });
+
+    it(`${name}: a body wholly under a control goes to the edge, aimed at it`, () => {
+      const mate = { id: 13, x: 0, z: -9, ring: 1 };
+      const { layer, camera, marker } = setup(phone, [mate]);
+      const player = { x: 0, y: 0, z: 0 };
+      aim(camera, player, 0);
+      const c = screen(camera, phone.w, phone.h, mate.x, BODY_HEIGHT / 2, mate.z);
+      layer.edgeClear = () => [
+        ...phone.controls,
+        { left: c.x - 80, top: c.y - 60, right: c.x + 80, bottom: c.y + 60 },
+      ];
+      layer.update(camera, player, 0, phone.w, phone.h);
+      const m = marker(13);
+      expect(m.dataset.mode).toBe('edge');
+      const d = xy(m);
+      const angle = arrowAngle(m);
+      const across = Math.abs(-(c.x - d.x) * Math.sin(angle) + (c.y - d.y) * Math.cos(angle));
+      expect(across).toBeLessThan(2);
+    });
+  }
+
+  it('never lands the foot on the local player: behind them, the stem stands beside them', () => {
+    const phone = PHONES.landscape;
+    const mate = { id: 14, x: 0, z: -9, ring: 1 };
+    const { layer, camera, marker } = setup(phone, [mate]);
+    layer.edgeClear = () => [];
+    const player = { x: 0, y: 0, z: -4 };
+    aim(camera, { x: 0, z: -4 }, 0);
+    layer.update(camera, player, 0, phone.w, phone.h);
+    const m = marker(14);
+    expect(m.dataset.mode).toBe('stem');
+    const feet = screen(camera, phone.w, phone.h, 0, 0, -4);
+    const head = screen(camera, phone.w, phone.h, 0, 1.8, -4);
+    const half = Math.max(18, (feet.y - head.y) * 0.3);
+    const d = xy(m);
+    expect(d.x - RING_RADIUS >= feet.x + half || d.x + RING_RADIUS <= feet.x - half).toBe(true);
+    // Held on that side frame after frame.
+    layer.update(camera, player, 16, phone.w, phone.h);
+    expect(xy(marker(14)).x).toBeCloseTo(d.x, 0);
+  });
+
+  it('reads its time as minutes and seconds', () => {
+    expect(clockText(562)).toBe('9:22');
+    expect(clockText(5)).toBe('0:05');
+  });
+});
