@@ -20,6 +20,7 @@ import {
   wantsTestLootSeed,
   wantsTestSpawn,
   wantsCampfire,
+  wantsNightWaves,
   wantsChihuahuas,
   wantsCreatures,
   wantsTestStart,
@@ -37,6 +38,7 @@ export type GameLaunch =
       creatures?: true;
       chihuahuas?: true;
       campfire?: true;
+      nightWaves?: true;
     }
   | { mode: 'MULTIPLAYER'; host: true }
   | { mode: 'MULTIPLAYER'; host: false; code: string }
@@ -62,12 +64,15 @@ export function parseGameLaunch(
     const chihuahuas = wantsChihuahuas(params, search, testKit);
     // The simulated camp fire (#52): the same.
     const campfire = wantsCampfire(search, testKit);
+    // Mark and the night's wave (#51): the same.
+    const nightWaves = wantsNightWaves(search, testKit);
     return {
       mode: 'SINGLE_PLAYER',
       ...(scenario ? { scenario } : {}),
       ...(creatures ? { creatures: true as const } : {}),
       ...(chihuahuas ? { chihuahuas: true as const } : {}),
       ...(campfire ? { campfire: true as const } : {}),
+      ...(nightWaves ? { nightWaves: true as const } : {}),
     };
   }
   if (isResumeTicket(params.resume)) return { mode: 'MULTIPLAYER', resume: params.resume };
@@ -199,6 +204,7 @@ export async function createTransport(
       ...(launch.creatures ? { enemySpawns: true } : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
       ...(launch.campfire ? { campfireOn: true } : {}),
+      ...(launch.nightWaves ? { nightWavesOn: true } : {}),
     };
     // The worker is handed back when the game ends and reused for the next one.
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);
