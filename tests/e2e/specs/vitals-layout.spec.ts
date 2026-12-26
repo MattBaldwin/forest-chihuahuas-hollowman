@@ -119,10 +119,22 @@ for (const [orientation, width, height, insets] of [
           const hit = { amount: 23, health: null, blocked: false, source: null };
           game.setState({ lastHit: { ...hit, seq: 100, at: performance.now() } });
         });
-        // #337 review: never over the red left, from the first frame; measured there, then where
-        // it rests (its rise done). Round 12: the end column's widening is finished first.
-        for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
+        // Round 12 checkpoint: the end column is wide from the frame "−N" first draws in (it
+        // used to ease wider, drawing the badge over the bar's end), so nothing runs on it now.
         const pill = document.querySelector('[data-testid="health-lost"]')!;
+        const endCol = pill.parentElement!;
+        const widening = endCol
+          .getAnimations()
+          .filter((a) => a instanceof CSSTransition && a.transitionProperty === 'width').length;
+        const pillAtOnce = pill.getBoundingClientRect();
+        const endAtOnce = endCol.getBoundingClientRect();
+        const atOnce = {
+          widening,
+          inside: pillAtOnce.left >= endAtOnce.left - 0.5,
+        };
+        // #337 review: never over the red left, from the first frame; measured there, then where
+        // it rests (its rise done).
+        for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
         const at = (f: number) => {
           for (const a of pill.getAnimations()) {
             a.pause();
@@ -135,7 +147,12 @@ for (const [orientation, width, height, insets] of [
         at(0.4);
         const box = (el: Element) => {
           const r = el.getBoundingClientRect();
-          return { x: r.x, y: r.y, w: r.width, h: r.height };
+          return {
+            x: r.x,
+            y: r.y,
+            w: r.width,
+            h: r.height,
+          };
         };
         const visible = (el: Element) => {
           const s = getComputedStyle(el);
@@ -171,6 +188,7 @@ for (const [orientation, width, height, insets] of [
         const staminaRow = document.querySelector('[data-testid="stamina"]');
         const lastRow = staminaRow ? box(staminaRow) : healthRow;
         return {
+          atOnce,
           value,
           valueOpacity,
           healthRow,
@@ -205,6 +223,8 @@ for (const [orientation, width, height, insets] of [
     // (first frame or resting), inside the card. Round 12 review: beside the number, which
     // always shows at full strength (never swapped or faded).
     expect(found.valueOpacity, 'the number shows while "−N" does').toBe(1);
+    expect(found.atOnce.widening, 'the end column widens at once, not by a transition').toBe(0);
+    expect(found.atOnce.inside, '"−N" inside its column from its first frame').toBe(true);
     const lost = found.mine.find((m) => m.id === 'health-lost')!;
     for (const [what, r] of [
       ['first frame', found.first],

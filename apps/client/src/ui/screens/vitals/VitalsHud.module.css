@@ -164,6 +164,14 @@ section.vitals {
   --vitals-end: calc(28px + 3px + var(--vitals-lost));
 }
 
+/* Wider at once when "−N" arrives, narrower smoothly once it has gone (#296 round 12 checkpoint:
+   while the column eased wider, the first frames drew the badge over the bar's end). */
+.vitals[data-lost='true'] .healthEnd,
+.vitals[data-lost='true'] .end,
+.vitals[data-lost='true'] .tired {
+  transition: none;
+}
+
 .healthValue {
   flex: none;
   font-size: var(--font-size-md);
