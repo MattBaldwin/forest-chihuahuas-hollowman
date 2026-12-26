@@ -7,7 +7,13 @@
  * room should add 4 per player (bible: max 4 per party) so the gate covers them.
  */
 import { MAX_PLAYERS, SERVER_TICK_HZ } from '@fch/protocol';
-import { SessionPresetType, loadGameContent, sessionPresetFor, worldContent } from '@fch/content';
+import {
+  MarkRulesType,
+  SessionPresetType,
+  loadGameContent,
+  sessionPresetFor,
+  worldContent,
+} from '@fch/content';
 import { TickProfiler, createSim, initSim } from '@fch/sim';
 import { generateWorld } from '@fch/worldgen';
 import { botInput } from '../../../apps/client/src/scenes/test-bots';
@@ -19,6 +25,9 @@ export interface SimBenchResult {
   chihuahuas: number;
   /** Creatures in the room when measuring ended (#46: 0 unless spawning is switched on). */
   enemies: number;
+  /** The night wave's enemies alive when measuring ended, and its live cap (#51: 0 when off). */
+  wave: number;
+  waveCap: number;
   warmupTicks: number;
   ticks: number;
   tickMs: { mean: number; p50: number; p95: number; max: number };
@@ -42,13 +51,22 @@ export async function runSimBench(
      * every player meets one at once.
      */
     chihuahuas?: boolean;
+    /**
+     * Switch the night's wave on (#51), with every player as marked as the wave's cap allows: a
+     * full wave at its live cap, converging on camp, on top of everything else at night.
+     */
+    waves?: boolean;
   } = {},
 ): Promise<SimBenchResult> {
   const content = loadGameContent();
   const grace = sessionPresetFor(content.all(SessionPresetType), 'MULTIPLAYER', 'STANDARD')
     .enemySpawns.graceSeconds;
+  const waves = content.all(MarkRulesType)[0]!.waves;
+  // With the wave on, long enough for it to reach its live cap.
+  const waveFill = opts.waves ? waves.liveCap * waves.spawnEverySeconds * 1.5 + 10 : 0;
   const warmupTicks =
-    opts.warmup ?? (opts.creatures ? Math.ceil((grace + 20) * SERVER_TICK_HZ) : 200);
+    opts.warmup ??
+    (opts.creatures ? Math.ceil(Math.max(grace + 20, waveFill) * SERVER_TICK_HZ) : 200);
   const ticks = opts.ticks ?? SERVER_TICK_HZ * 60;
   await initSim();
   const t0 = performance.now();
@@ -63,9 +81,20 @@ export async function runSimBench(
     profiler,
     ...(opts.creatures ? { enemySpawns: true, start: { phase: 'NIGHT' as const } } : {}),
     ...(opts.chihuahuas ? { chihuahuaEncounters: true } : {}),
+    ...(opts.waves ? { nightWavesOn: true } : {}),
   });
   const players = MAX_PLAYERS;
   for (let p = 0; p < players; p++) sim.addPlayer(`p${p}`, { displayName: `P${p}` });
+  if (opts.waves && sim.mark) {
+    // A hard day for everyone, against every kind: more than the wave's cap needs.
+    const kinds = ['enemy.hollowed', 'enemy.rattler', 'enemy.needle-crow', 'enemy.snot-meat'];
+    for (let p = 0; p < players; p++) {
+      const eid = sim.playerEntity(`p${p}`)!;
+      for (let i = 0; i < 20; i++) {
+        sim.mark.add(eid, 'LEFT_ALIVE', { enemyId: kinds[(p + i) % kinds.length]! });
+      }
+    }
+  }
   const run = (n: number) => {
     for (let i = 0; i < n; i++) {
       const tick = sim.tick + 1;
@@ -84,11 +113,16 @@ export async function runSimBench(
     (eid) => sim.wildChihuahua(Number(eid)) !== undefined,
   ).length;
   const enemies = sim.aiCost().enemies - chihuahuas;
+  const wave = sim.waves
+    ? sim.waves.members().filter((eid) => sim.getAi(eid) !== undefined).length
+    : 0;
   sim.dispose();
   return {
     players,
     chihuahuas,
     enemies,
+    wave,
+    waveCap: opts.waves ? waves.liveCap : 0,
     warmupTicks,
     ticks: s.ticks,
     tickMs: { mean: r3(s.mean), p50: r3(s.p50), p95: r3(s.p95), max: r3(s.max) },

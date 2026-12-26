@@ -71,14 +71,14 @@ export function simMeasurements(
     ? [
         {
           id: 'sim.creatures.tickMeanMs',
-          label: `Sim tick mean, ${creatures.players} players + ${creatures.enemies} creatures + ${creatures.chihuahuas} wild chihuahuas at night (2× margin)`,
+          label: `Sim tick mean, ${creatures.players} players + ${creatures.enemies} creatures (${creatures.wave} in the night wave) + ${creatures.chihuahuas} wild chihuahuas at night (2× margin)`,
           value: creatures.tickMs.mean,
           budget: GLOBAL_BUDGETS.ciSimTickMs,
           unit: 'ms',
         },
         {
           id: 'sim.creatures.tickP95Ms',
-          label: `Sim tick p95, ${creatures.players} players + ${creatures.enemies} creatures + ${creatures.chihuahuas} wild chihuahuas at night`,
+          label: `Sim tick p95, ${creatures.players} players + ${creatures.enemies} creatures (${creatures.wave} in the night wave) + ${creatures.chihuahuas} wild chihuahuas at night`,
           value: creatures.tickMs.p95,
           budget: GLOBAL_BUDGETS.serverTickMs,
           unit: 'ms',
@@ -175,15 +175,18 @@ async function main(): Promise<void> {
   console.log('sim: 10-player room, 60 s of ticks…');
   const sim = await runSimBench();
   console.log(`sim: tick mean ${sim.tickMs.mean} ms, p95 ${sim.tickMs.p95} ms`);
-  console.log('sim: the same room at night with creatures (#46) and wild chihuahuas (#64) on…');
-  const simCreatures = await runSimBench({ creatures: true, chihuahuas: true });
+  console.log(
+    'sim: the same room at night with creatures (#46), wild chihuahuas (#64) and a full night wave (#51) on…',
+  );
+  const simCreatures = await runSimBench({ creatures: true, chihuahuas: true, waves: true });
   // A room with no creatures in it would pass while measuring nothing.
   if (simCreatures.enemies === 0) throw new Error('perf: no creatures spawned with spawning on');
   if (simCreatures.chihuahuas === 0) {
     throw new Error('perf: no wild chihuahuas with encounters on');
   }
+  if (simCreatures.wave === 0) throw new Error('perf: no night wave with waves on and Mark set');
   console.log(
-    `sim: ${simCreatures.enemies} creatures, ${simCreatures.chihuahuas} wild chihuahuas, tick mean ${simCreatures.tickMs.mean} ms, p95 ${simCreatures.tickMs.p95} ms`,
+    `sim: ${simCreatures.enemies} creatures (${simCreatures.wave} of them the night wave, cap ${simCreatures.waveCap}), ${simCreatures.chihuahuas} wild chihuahuas, tick mean ${simCreatures.tickMs.mean} ms, p95 ${simCreatures.tickMs.p95} ms`,
   );
   console.log('net: 10 clients, 60 s at 150 ms round trip…');
   const net = await runNetBench();

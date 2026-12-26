@@ -30,3 +30,4 @@ export * from './rooms';
 export * from './wire';
 export * from './fliers';
 export * from './campfire';
+export * from './mark';

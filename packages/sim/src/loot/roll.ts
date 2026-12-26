@@ -26,6 +26,8 @@ export interface LootContext {
   inLight: boolean;
   /** Mark carried by whoever caused the roll (#51). 0 until Mark exists. */
   mark: number;
+  /** The opener's Mark multiplier at night outside firelight (#51); 1 if absent. */
+  markMultiplier?: number;
 }
 
 /** An item a roll gave: `guaranteed` when a table's `guaranteed` line gave it (those never rot). */
@@ -70,7 +72,7 @@ export function createLootRoller(
     const tier = tierOf(ctx.ring);
     let f = r <= tier ? config.belowTier ** (tier - r) : config.aboveTier ** (r - tier);
     if (r > 0) {
-      if (ctx.phase === 'NIGHT' && !ctx.inLight) f *= config.nightDark;
+      if (ctx.phase === 'NIGHT' && !ctx.inLight) f *= config.nightDark * (ctx.markMultiplier ?? 1);
       f *= 1 + config.perMark * Math.max(0, ctx.mark);
     }
     return f;
