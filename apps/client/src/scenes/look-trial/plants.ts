@@ -128,16 +128,20 @@ function crown(
     }
     if (detail < 2 || !small) for (let i = 0; i < pos.count; i++) b.index.push(base + i);
     // Even the smallest mass keeps enough leaves to hide its heart.
-    const count = Math.max(
-      [14, 9, 5][detail]!,
-      Math.round(p.r * p.r * o.density * [0.72, 0.42, 0.16][detail]!),
-    );
+    const many = (d: Detail) =>
+      Math.max([14, 9, 5][d]!, Math.round(p.r * p.r * o.density * [0.72, 0.42, 0.16][d]!));
+    const count = many(0);
+    // The simpler models keep some of the finest one's own leaves, each where it was and as it was,
+    // only larger: one can turn into the other without the crown changing shape.
+    const kept = many(detail) / count;
+    const grown = [1.12, 1.4, 2.2][detail]!;
     for (let i = 0; i < count; i++) {
       const y = 1 - (2 * (i + 0.5)) / count;
       const a = i * 2.39996 + p.at.x;
       const s = Math.sqrt(1 - y * y);
       dir.set(Math.cos(a) * s, y, Math.sin(a) * s);
-      const out = rng.float(0.82, 1.08);
+      // Set back by what it has grown, or the outline would swell with it.
+      const out = rng.float(0.82, 1.08) - ((grown - 1.12) * o.size * 0.24) / p.r;
       at.set(dir.x, dir.y * p.flat, dir.z)
         .multiplyScalar(p.r * out)
         .add(p.at);
@@ -157,16 +161,10 @@ function crown(
       n.copy(dir).multiplyScalar(0.85).addScaledVector(face.subVectors(at, mid).normalize(), 0.45);
       n.y += 0.18;
       n.normalize();
-      card(
-        b,
-        at,
-        rng.float(0, 6.28),
-        o.size * (0.62 + 0.72 * rng.next() ** 1.4) * [1.12, 1.4, 2.2][detail]!,
-        n,
-        color,
-        o.cell,
-        o.wind,
-      );
+      const roll = rng.float(0, 6.28);
+      const size = o.size * (0.62 + 0.72 * rng.next() ** 1.4) * grown;
+      if ((i * 0.75488) % 1 >= kept) continue;
+      card(b, at, roll, size, n, color, o.cell, o.wind);
     }
   }
   for (const b of balls) b.dispose();
@@ -417,6 +415,12 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
   const phase = rng.float(0, 6.28);
   const radius = (y: number) => Math.max(0.02, s.girth * (1 - 0.97 * (Math.max(0, y) / s.height)));
   const within = c(s.colors.dark).multiplyScalar(0.6);
+  // In the crown the trunk goes as dark as what is round it.
+  const bark = (y: number) =>
+    foot
+      .clone()
+      .lerp(body, Math.min(1, Math.max(0, y) / 2))
+      .lerp(within, 0.6 * Math.min(1, Math.max(0, (y - s.clear) / 5)));
   const heights =
     detail < 2
       ? [-0.4, 0, 0.15, 0.4, 0.8, 1.6, 3, s.height * 0.5, s.height * 0.97]
@@ -426,11 +430,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     heights.map((y) => ({
       at: V(0, y, 0),
       radius: radius(y),
-      // In the crown the trunk goes as dark as what is round it.
-      color: foot
-        .clone()
-        .lerp(body, Math.min(1, Math.max(0, y) / 2))
-        .lerp(within, 0.6 * Math.min(1, Math.max(0, (y - s.clear) / 5))),
+      color: bark(y),
     })),
     [12, 7, 4][detail]!,
     (a, k) => {
@@ -498,16 +498,35 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       return;
     }
     if (detail === 0) {
-      // The branch itself starts inside the trunk, tapers and droops with its bough.
+      // The branch itself starts inside the trunk, tapers and droops with its bough. Within a hand
+      // of the bark it swells into a collar of the trunk's colour, or it looks stuck on. Those a
+      // player can look up at are round; higher up three sides do.
       const thick = 0.012 + q.len * 0.011;
+      const low = q.y < 6;
+      const skin = (radius(q.y) * 0.4) / q.len;
+      const knot = (m: number) => Math.min(0.36, skin + m / q.len);
+      const stops: readonly (readonly [f: number, wide: number])[] = low
+        ? [
+            [0, 1.9],
+            [knot(0.02), 1.55],
+            [knot(0.14), 1.08],
+            [0.46, 0.68],
+            [0.72, 0.2],
+          ]
+        : [
+            [0, 1.8],
+            [0.22, 0.95],
+            [0.46, 0.65],
+            [0.72, 0.2],
+          ];
       tube(
         wood,
-        [0, 0.22, 0.46, 0.72].map((f, k) => ({
+        stops.map(([f, wide], k) => ({
           at: point(f, V()),
-          radius: thick * [1.25, 0.95, 0.65, 0.2][k]!,
-          color: dead,
+          radius: thick * wide,
+          color: k ? bark(q.y).lerp(dead, low && k === 1 ? 0.4 : 1) : bark(q.y),
         })),
-        3,
+        low ? 6 : 3,
       );
     }
     if (q.bare) {
@@ -594,12 +613,14 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     tint(0.7, color),
     0.6,
   );
-  // Two thirds of the way out along each whole bough, where its branch ends among the sprays.
+  // A metre from the trunk along each whole bough: there its branch still bears something, and the
+  // sprays on it hide the knot.
   const perches = boughs
     .filter((q) => !q.bare && q.len > 1.4)
     .map((q) => {
-      const out = radius(q.y) * 0.6 + q.len * 0.66;
-      const y = q.y + q.len * (q.rise * 0.66 - q.droop * 0.66 ** 2);
+      const out = 1;
+      const f = (out - radius(q.y) * 0.6) / q.len;
+      const y = q.y + q.len * (q.rise * f - q.droop * f * f);
       return { x: Math.cos(q.a) * out, y, z: Math.sin(q.a) * out };
     });
   return {
@@ -658,7 +679,7 @@ export function hollow(seed: string, bark: readonly [lip: string, foot: string])
     [1.08, 0.18, 0.9],
     [0.95, 0.165, 0.12],
     [0.86, 0.14, 0],
-    [0.02, 0.135, 0],
+    [0, 0.135, 0],
   ] as const;
   rings.forEach(([w, out, tone], k) => {
     for (let i = 0; i <= sides; i++) {

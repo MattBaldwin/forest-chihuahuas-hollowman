@@ -66,9 +66,9 @@ import {
   twigs,
 } from './plants';
 import { plainNear } from './flag';
-import { type Perch, tie } from './hang';
+import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree } from './grove';
-import { Footprints, footprint } from './footprints';
+import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
 import { type Caster, type Level, Scatter, triangles } from './scatter';
 import { type Post, steer } from './steer';
@@ -152,6 +152,7 @@ export class LookTrial {
       quality.level === 'LOW' ? LOW_DETAIL : 1,
       shadows ? moonShadowExtent + 10 : 0,
       quality.level === 'LOW' ? 275_000 : 695_000,
+      quality.level === 'LOW' ? 11_000 : 16_000,
     );
     this.player = player;
     this.root.name = 'look-trial';
@@ -205,6 +206,7 @@ export class LookTrial {
       opens: true,
     });
     const stones = trialMaterial({
+      soft: 0.6,
       detail: rock,
       lay: 'bind',
       scale: 0.55,
@@ -262,7 +264,7 @@ export class LookTrial {
       color: '#c3a795',
     });
     this.materials.push(hearth);
-    for (const m of [wood, pale, pine, timber, canvas])
+    for (const m of [leaves, wood, pale, pine, timber, canvas])
       m.alphaToCoverage = quality.msaaSamples > 0 && !plainNear();
     this.forest(leaves, wood, pale, pine);
     // Everything people left is one material: timber, cloth and rope by their colours alone.
@@ -280,7 +282,6 @@ export class LookTrial {
     this.lurker = trialMaterial({ lurks: true });
     this.lurker.alphaToCoverage = quality.msaaSamples > 0;
     this.materials.push(props, this.eyes, this.lurker);
-    this.leave(props);
     const put = (s: SetPiece, x: number, z: number, yaw: number, size = 1, span = 0) => {
       const g = new Group();
       if (span) for (const k of [s.wood, s.cloth]) if (k) settle(k, { x, z, yaw, size }, span);
@@ -289,6 +290,7 @@ export class LookTrial {
         const mesh = new Mesh(geo, m);
         mesh.castShadow = shadow;
         mesh.receiveShadow = shadow;
+        if (!s.glass) mesh.customDepthMaterial = this.gaps;
         g.add(mesh);
       };
       add(s.wood, timber);
@@ -316,7 +318,7 @@ export class LookTrial {
     for (let i = 0; i < 4; i++) {
       const k = (i - 1.5) * 1.02;
       const [x, z] = [row.x + Math.cos(toDark) * k, row.z - Math.sin(toDark) * k];
-      put(chair('#cfc3a2'), x, z, toDark, 1.12);
+      put(chair('#cfc3a2'), x, z, toDark, 1.12, 0.4);
       this.posts.push({ x, z, r: 0.4 });
       if (i === 1) this.figures.place('sitting', x, groundHeight(x, z), z, toDark, 1.12);
     }
@@ -326,7 +328,7 @@ export class LookTrial {
     // By the fire, where the picture opens on bare earth.
     for (const [geometry, x, z, yaw, size, r] of [
       [campLeavings(), 4.25, -2.3, 2.5, 1, 0.45],
-      [boot(), 2.35, -4.3, 2.2, 1.1, 0],
+      [boot(), 2.35, -4.3, 1.45, 1, 0],
     ] as const) {
       this.hold({ x, z, yaw, size }, whole([geometry]));
       const mesh = new Mesh(geometry, props);
@@ -334,6 +336,7 @@ export class LookTrial {
       mesh.rotation.y = yaw;
       mesh.scale.setScalar(size);
       mesh.castShadow = mesh.receiveShadow = true;
+      mesh.customDepthMaterial = this.gaps;
       this.root.add(mesh);
       this.stand([geometry], { x, z, yaw, size });
       if (r) this.posts.push({ x, z, r });
@@ -351,6 +354,8 @@ export class LookTrial {
       this.root.add(mesh);
       this.stand([mesh.geometry], { x, z, yaw, size: 1 });
     }
+    this.leave(props);
+    this.hang(props);
     // Last, round everything that stands.
     this.undergrowth(leaves, stones, hearth);
     ground.press((x, z) => Math.min(this.footprints.gap(x, z), this.fromRock(x, z)));
@@ -360,6 +365,16 @@ export class LookTrial {
   private stand(shapes: readonly (BufferGeometry | undefined)[], at: Placed): void {
     const f = footprint(shapes.filter((g) => g !== undefined));
     this.footprints.add(f, at.x, at.z, at.yaw, at.size);
+    this.standing.add(
+      footprint(
+        shapes.filter((g) => g !== undefined),
+        TALL,
+      ),
+      at.x,
+      at.z,
+      at.yaw,
+      at.size,
+    );
   }
 
   private scatter(
@@ -479,7 +494,7 @@ export class LookTrial {
       const trunks = k.at.map((t) => ({ ...t, tint: Math.min(0.1, t.tint ?? 0) }));
       this.scatter(k.wood, levels('wood'), trunks, {
         ...o,
-        casters: [{ geometry: models[1]!.wood, material: k.wood }],
+        casters: [{ geometry: solid(models[1]!.wood), material: k.wood, depth: this.gaps }],
       });
       this.scatter(leaves, levels('leaves'), k.at, {
         ...o,
@@ -542,7 +557,9 @@ export class LookTrial {
   private trunks: readonly Tree[] = [];
   /** By kind of tree. */
   private readonly perches: Perch[][] = [];
+  /** What people left, seen from above: near the ground for plants, all of it for what hangs. */
   private readonly footprints = new Footprints();
+  private readonly standing = new Footprints();
   private bedded: readonly Placed[] = [];
   private left: { x: number; z: number; clear: number }[] = [];
   private readonly lanterns: Vector3[] = [];
@@ -552,7 +569,10 @@ export class LookTrial {
     const shapes = Object.fromEntries(
       Object.entries(TRACES).map(([k, make]) => [k, make()]),
     ) as Record<TraceKind, Trace>;
-    const all = leaveTraces(this.trunks, TRAIL_LINE);
+    const outlines = Object.fromEntries(
+      Object.entries(shapes).map(([k, t]) => [k, footprint([t.shape], TALL)]),
+    ) as Record<TraceKind, Footprint>;
+    const all = leaveTraces(this.trunks, TRAIL_LINE, undefined, this.standing, outlines);
     for (const [kind, t] of Object.entries(shapes)) {
       const hold = whole([t.shape, t.far, t.glass, t.flame], t.body ?? t.shape);
       const at = all.filter((o) => o.kind === kind).map((o) => ({ ...o, size: 1 }));
@@ -573,13 +593,24 @@ export class LookTrial {
               ]
             : [{ geometry: near, until: 48 }],
           set,
-          { cell: 1, reach: 3.6, castWithin: 20, casters: [{ geometry: far, material: props }] },
+          {
+            cell: 1,
+            reach: 3.6,
+            castWithin: 20,
+            casters: [{ geometry: far, material: props, depth: this.gaps }],
+          },
         );
       }
-      if (t.flame)
-        this.scatter(this.flames, [{ geometry: t.flame, until: 90 }], at, { cell: 1, reach: 3.6 });
-      if (t.glass)
-        this.scatter(this.glass, [{ geometry: t.glass, until: 90 }], at, { cell: 1, reach: 3.6 });
+      for (const [glow, m] of [
+        [t.flame, this.flames],
+        [t.glass, this.glass],
+      ] as const)
+        for (const set of glow ? sets : [])
+          if (set.length)
+            this.scatter(m, [{ geometry: fit(glow!, set[0]!), until: 90 }], set, {
+              cell: 1,
+              reach: 3.6,
+            });
       // Grass grows up to a post, through the soil round its foot.
       const f = footprint([t.body && !t.lies ? t.body : t.shape]);
       for (const { x, z, yaw } of at) {
@@ -598,44 +629,6 @@ export class LookTrial {
       }
     }
     this.vigil(props);
-    // Everything that hangs is tied to a branch of the tree it hangs from (`tie`).
-    // Over the way: from a broad tree that reaches it, a few along its whole length.
-    const hung: Placed[] = [];
-    for (const t of this.trunks) {
-      if (t.r < 3 || trailDistance(t.x, t.z) > 9) continue;
-      const over = tie(t, this.perches[t.kind]!, 6.4, [0.94, 1.3], (x, z) => {
-        const d = trailDistance(x, z);
-        return d < 3.4 && hung.every((o) => Math.hypot(o.x - x, o.z - z) > 24);
-      });
-      if (over) hung.push(over);
-    }
-    const strung = hanging();
-    this.scatter(props, [{ geometry: strung, until: 45 }], hung, {
-      cell: 1,
-      reach: 6.5,
-      casters: [{ geometry: strung, material: props }],
-    });
-    // Round the dark places, and nowhere else, things hang from the boughs: seen everywhere they
-    // would be wallpaper. None over camp or trail.
-    const tied: Placed[][] = [[], [], []];
-    const LONG = [4.2, 6, 6] as const;
-    const rng = createRng('look-trial/tied');
-    const may = (x: number, z: number) =>
-      trailDistance(x, z) > 2.6 &&
-      clearing(x, z, { ...CAMP, r: CAMP.r + 1 }, 1) === 0 &&
-      tied.every((k) => k.every((o) => Math.hypot(o.x - x, o.z - z) > 3));
-    for (const t of this.trunks) {
-      // Young trees are too short to hang anything from.
-      if (t.r < 2 || trailDistance(t.x, t.z) > 26 || darkness(t.x, t.z) < 0.35) continue;
-      const conifer = t.kind > 4;
-      // Sticks, and now and then a rag. Broad trees hang theirs from higher up.
-      const kind = conifer ? 0 : rng.next() < 0.3 ? 2 : 1;
-      const at = tie(t, this.perches[t.kind]!, LONG[kind], [0.84, 1.24], may, rng.int(0, 40));
-      if (at) tied[kind]!.push(at);
-    }
-    [stickman(LONG[0]), stickman(LONG[1]), rag(LONG[2])].forEach((geometry, i) =>
-      this.scatter(props, [{ geometry, until: 24 }], tied[i]!, { cell: 1, reach: 6.4, from: 2.6 }),
-    );
     const waiting = watchers(TRAIL_LINE, this.trunks).map((o) => ({ ...o, size: 1 }));
     const pair = mergeGeometries(
       [-1, 1].map((s) => new SphereGeometry(0.02, 8, 6).translate(0.05 + s * 0.045, 2.77, 0.115)),
@@ -643,6 +636,26 @@ export class LookTrial {
     const far = { cell: 1, reach: 3, from: GONE };
     this.scatter(this.lurker, [{ geometry: watcher(), until: 80 }], waiting, far);
     this.scatter(this.eyes, [{ geometry: pair, until: 80 }], waiting, far);
+  }
+
+  /** What hangs from the trees, once everything stands: each tied to a branch (`hangings`). */
+  private hang(props: Material): void {
+    const at = hangings(this.trunks, this.perches, (x, z) => this.standing.gap(x, z));
+    const strung = hanging();
+    solid(strung);
+    for (const o of at.over) this.openings.hung(o, o.tree, 1.9);
+    for (const o of [...at.low, ...at.high, ...at.rag]) this.openings.hung(o, o.tree, 2.6);
+    this.scatter(props, [{ geometry: strung, until: 45 }], at.over, {
+      cell: 1,
+      reach: 6.5,
+      casters: [{ geometry: strung, material: props, depth: this.gaps }],
+    });
+    for (const [geometry, set] of [
+      [stickman(ROPES.low), at.low],
+      [stickman(ROPES.high), at.high],
+      [rag(ROPES.rag), at.rag],
+    ] as const)
+      this.scatter(props, [{ geometry: solid(geometry), until: 24 }], set, { cell: 1, reach: 6.4 });
   }
 
   /**
@@ -667,7 +680,8 @@ export class LookTrial {
     }
     const { shape, flame } = leftBoots();
     const f = footprint([shape]);
-    for (const p of at) this.footprints.add(f, p.x, p.z, p.yaw, p.size);
+    for (const p of at)
+      for (const all of [this.footprints, this.standing]) all.add(f, p.x, p.z, p.yaw, p.size);
     this.scatter(props, [{ geometry: shape, until: 36 }], at, {
       cell: 1,
       reach: 0.6,
@@ -1060,7 +1074,9 @@ export class LookTrial {
     this.scatter(
       stones,
       this.levels((d) => pebble('cobble', d), [3, 20]),
-      [...cobbles, ...scree],
+      // Clear of what people put down, over its whole height: under the belly of a log a stone
+      // looks like a patch on its side.
+      this.standing.clear([...cobbles, ...scree], 0.2),
       { sink: ROCK_SINK },
     );
 
@@ -1140,7 +1156,7 @@ export class LookTrial {
   /** Once a frame, after the camera has moved: draws only what it sees. */
   cull(camera: Camera): void {
     this.lamps(camera.position);
-    this.openings.update(camera.position, T.ltTime.value, T.ltOpen.value);
+    if (!plainNear()) this.openings.update(camera.position, T.ltTime.value, T.ltOpen.value);
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;
       this.plants.others = this.others();
@@ -1249,11 +1265,13 @@ function whole(parts: readonly (BufferGeometry | undefined)[], body?: BufferGeom
   }
   const half = (a: number, z: number) => Math.max(Math.abs(a), Math.abs(z));
   const hold: Hold = [half(box.min.x, box.max.x), box.max.y, half(box.min.z, box.max.z)];
-  for (const g of shapes) {
-    const n = g.getAttribute('position').count;
-    g.setAttribute('aHold', new BufferAttribute(new Float32Array(n).fill(1), 1));
-  }
+  for (const g of shapes) solid(g);
   return hold;
+}
+/** Marks a shape to go as a whole, and to throw a shadow without gaps. */
+function solid(g: BufferGeometry): BufferGeometry {
+  const n = g.getAttribute('position').count;
+  return g.setAttribute('aHold', new BufferAttribute(new Float32Array(n).fill(1), 1));
 }
 /** Straight up from the ground at (x, z), taken over `e` metres either way. */
 function lie(x: number, z: number, e: number, out: Vector3): Vector3 {

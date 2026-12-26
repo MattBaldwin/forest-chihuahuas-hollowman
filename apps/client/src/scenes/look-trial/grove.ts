@@ -1,4 +1,4 @@
-import { createRng } from '@fch/shared';
+import { createRng, type Rng } from '@fch/shared';
 import { CAMP, CAMPSITE, clearing, darkness, rough, TOWER, trailDistance } from './layout';
 
 /** A tree by its kind: 0–2 broad, 3–4 birch, then conifers: 5 full, 6 old, 7 young. */
@@ -13,9 +13,8 @@ export interface Tree {
   r: number;
 }
 
-/** Where every tree of the look trial (#315) stands: the same each time. */
-export function grove(): Tree[] {
-  const rng = createRng('look-trial/forest');
+/** Where every tree of the look trial (#315) stands: the same each time for the same `rng`. */
+export function grove(rng: Rng = createRng('look-trial/forest')): Tree[] {
   const all: Tree[] = [];
   // One broadleaf in fifteen has turned; the rest differ a little, some cooler, some warmer.
   const turned = (may: boolean) =>

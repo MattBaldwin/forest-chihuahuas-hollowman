@@ -7,8 +7,12 @@ const SMALL = 1.9;
 const BROAD = 0.5;
 /** Coming back takes this much more distance than going (m). */
 const SLACK = 0.25;
-/** How long it takes to go or to come back (s). */
+/** How long a tree and anything else takes to go or to come back (s). */
+const TREE_TAKES = 0.5;
 const TAKES = 0.24;
+/** However fast the camera comes, nothing is left of a tree this far inside its line (m), from this. */
+const GONE = 1.6;
+const HURRY = 1.2;
 /** A camera that moves this far between two updates (m) was put there, not carried. */
 const JUMP = 4;
 /** Side of a square of the lookup (m); no less than anything's reach. */
@@ -27,6 +31,7 @@ interface Thing {
   z: number;
   keep: number;
   going: boolean;
+  takes: number;
   /** How far the camera is outside the line where it goes (m). */
   outside: (eye: Eye) => number;
 }
@@ -44,7 +49,21 @@ export class Openings {
   private time = 0;
 
   tree(x: number, z: number): void {
-    this.add(x, z, (eye) => Math.hypot(x - eye.x, z - eye.z) - TREE);
+    this.add(x, z, (eye) => Math.hypot(x - eye.x, z - eye.z) - TREE, TREE_TAKES);
+  }
+
+  /** What hangs in a tree: it goes with the tree, or by itself when the camera is `near` it (m). */
+  hung(at: { x: number; z: number }, tree: { x: number; z: number }, near: number): void {
+    this.add(
+      at.x,
+      at.z,
+      (eye) =>
+        Math.min(
+          Math.hypot(tree.x - eye.x, tree.z - eye.z) - TREE,
+          Math.hypot(at.x - eye.x, at.z - eye.z) - near,
+        ),
+      TREE_TAKES,
+    );
   }
 
   /** What people left, standing at height `y`. */
@@ -61,9 +80,9 @@ export class Openings {
     });
   }
 
-  private add(x: number, z: number, outside: Thing['outside']): void {
+  private add(x: number, z: number, outside: Thing['outside'], takes = TAKES): void {
     const key = `${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`;
-    const thing = { x, z, keep: 1, going: false, outside };
+    const thing = { x, z, keep: 1, going: false, takes, outside };
     const square = this.squares.get(key);
     if (square) square.push(thing);
     else this.squares.set(key, [thing]);
@@ -72,7 +91,7 @@ export class Openings {
   /** Writes x, z and how much is left of each thing that is not whole to `out`. */
   update(eye: Eye, time: number, out: readonly Vector3[]): void {
     const jumped = !(Math.hypot(eye.x - this.eye.x, eye.z - this.eye.z) < JUMP);
-    const step = jumped ? 1 : Math.max(0, time - this.time) / TAKES;
+    const passed = jumped ? Infinity : Math.max(0, time - this.time);
     this.eye.x = eye.x;
     this.eye.z = eye.z;
     this.time = time;
@@ -82,7 +101,10 @@ export class Openings {
         for (const t of this.squares.get(`${a},${b}`) ?? []) this.near.add(t);
     for (const t of this.near) {
       t.going = t.outside(eye) < (t.going && !jumped ? SLACK : 0);
+      const step = Math.min(1, passed / t.takes);
       t.keep = Math.min(1, Math.max(0, t.keep + (t.going ? -step : step)));
+      if (t.takes === TREE_TAKES)
+        t.keep = Math.min(t.keep, Math.max(0, (t.outside(eye) + GONE) / HURRY));
       if (!t.going && t.keep === 1) this.near.delete(t);
     }
     const open = [...this.near]

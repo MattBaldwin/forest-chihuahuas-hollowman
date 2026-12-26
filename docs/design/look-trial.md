@@ -2,7 +2,7 @@
 
 A stylized look for one real scene, behind `?look=trial` or **New look (trial)** in the main menu, in dev, end-to-end and `VITE_TEST_KIT=on` review builds (`&stats=1` adds the frame-rate overlay: one line on a phone, tap for the rest). Ordinary builds contain none of it. This is the working recipe: what the picture is made of, how to run it, what was dropped, and what is left.
 
-**Status:** three blind reviews failed, closer each time (the third, fb6b48ce: median 7.5, lowest 6). The props that lost most frames have been rebuilt since, and the pictures in `docs/screenshots/look-trial-315/`, taken on 3152ec65, wait for the next blind review. The owner has since chosen this look for the whole game (#344). People and creatures are reworked under #326.
+**Status:** four blind reviews failed (the latest, 27d4cbff: lowest 6, median 7; start views and threat 8, the faults were motion and props). The code has moved on since. Every picture and film in `docs/screenshots/look-trial-315/` is still from the reviewed build, code 3152ec65, and out of date until it is taken again.
 
 ## The picture
 
@@ -55,7 +55,7 @@ A reviewer liked the speed test but asked whether it was a horror game. The dayl
 - **Every five seconds of the walk**: something wrong stands beside the trail about every 13 m (`STRIDE`): a row of boots walking into the trees, a cairn with a figure on it, an effigy, a chair facing a trunk. Tested. Nothing is left within 2.6 m of the standing Hollowed, or 4 m on the side people come from, so nothing hides it.
 - **Season**: lush late summer (owner's choice, `bible.md`): varied greens, moss and grass underfoot. One broadleaf or shrub in fifteen has turned yellow, and a few leaves are down.
 - **Shade by day** is a cool, readable green with light thrown up from the ground. Black is kept for hollows and doorways.
-- **Things hung from boughs**, in a few places only: twig figures over the trail 24 m apart, and stick figures or red rags round the dark places. `tie` (`hang.ts`) starts from the branches the tree models really have, so no rope ends in the air.
+- **Things hung from boughs**, in a few places only: twig figures over the trail 24 m apart, and stick figures or red rags round the dark places. `tie` (`hang.ts`) starts from the branches the tree models really have, so no rope ends in the air. Each hangs by a loop from a bough of its own, a metre from the trunk, and stays clear of everything else people made over its whole height (`hangings`, tested over many seeds).
 - **A watcher** at the edge of every dark place, half behind the nearest trunk, and never within 13 m. At night it is a tall black shape with two pale eyes. By day a solid one read as a cardboard cut-out, so there it is a soft-edged shade without eyes that comes and goes, about twenty seconds in each minute (`lurks`).
 - **Lanterns** light the three nearest at night from the surface shader (`ltLamps`), with no shadows and no extra lights in the pool.
 
@@ -152,7 +152,11 @@ How it got there, all in `scatter.ts` and `plants.ts`:
 
 **Antialiasing** is on: the phone's preset (Medium) draws the scene into a half-float target with 4 samples a pixel, and turning it off is plainly worse. The steps still seen on hard edges come from only 4 samples, averaged before tone mapping, and from a picture drawn at 2 pixels a point and stretched to the iPhone's 3. The samples take about 63 MB on an iPhone-sized screen (1688 × 780 × 4 samples × 12 bytes of colour and depth). SMAA on top of it softens edges a little more, but the presets are shared with the normal game. What either costs in time is not measured.
 
-Models change at once as you walk towards them. `walk.mp4` and the two `turn-*.mp4` films show it at 30 frames a second. They are drawn one frame at a time on a stepped clock, so they show what changes between frames and nothing about the speed of a phone.
+**Changing models without a jump.** When a plant or tree goes from one model to the next, both are drawn for 0.4 s and each pixel shows exactly one of them, by complementary dots (`TURN`). A share of each in every pixel would let what is behind them through. Drawing both costs triangles, so there is a hard cap above the ordinary limit (711 k on Medium, 286 k on Low): when it is reached the next change waits, and only if waiting would break the cap does a model change at once.
+
+**Things in the camera's way** dissolve with one value for the whole tree: trunk, branches, needles and the shadow on the ground. A tree takes 0.5 s, anything else 0.24 s. With 4 samples a pixel there are only five shades, and a whole tree going through them together goes in visible steps; `SPREAD` shifts each pixel by up to half a shade, so they cross over in their own time.
+
+The films play at 30 frames a second. They are drawn one frame at a time on a stepped clock, so they show what changes between frames and nothing about the speed of a phone. To look for jumps, compare each frame with its neighbours **tile by tile**: the change of the picture as a whole hides a single tree.
 
 ## Tried and dropped
 

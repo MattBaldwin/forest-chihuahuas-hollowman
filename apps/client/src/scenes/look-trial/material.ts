@@ -29,6 +29,8 @@ export interface SurfaceOptions {
   leaves?: Texture;
   /** Light coming through from behind (leaves, grass): 0 none. */
   through?: number;
+  /** How much a lamp's light spreads round what lies flat at night (0 not at all). */
+  soft?: number;
   /** Tiling detail (R tone, G height, BA slope), and how it is laid on. */
   detail?: Texture;
   lay?: 'uv' | 'world' | 'bind';
@@ -140,12 +142,14 @@ varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
 ${o.wind ? 'attribute float aWind;' : ''}${o.wind || o.lurks ? 'uniform float ltTime;' : ''}
-${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; attribute vec2 aCard;' : ''}
+${o.leaves ? 'varying vec2 vLtLeaf; varying float vLtCrown; varying float vLtKeep; attribute vec2 aCard;' : ''}
 ${o.leaves ? CLEAR : ''}
 ${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${o.melts ? 'attribute float aHold;' : ''}
+attribute float aSwap; varying float vLtSwap;
 ${o.opens || o.melts || o.leaves ? KEEP : ''}`;
   const main = /* glsl */ `
+vLtSwap = aSwap;
 ${o.lay === 'bind' ? 'vLtBind = position; vLtBindN = normal;' : ''}
 ${o.lay === 'uv' ? 'vLtUv = uv;' : ''}
 ${o.leaves ? 'vLtLeaf = uv;' : ''}
@@ -192,8 +196,7 @@ if ( aCard.y > 50.0 ) {
   // Seen end-on it would shrink to nothing: it leans a little towards the picture.
   vec3 lean = normalize( along - to * dot( along, to ) * 0.5 );
   vec3 across = normalize( cross( lean, to ) + vec3( 0.0, 1e-4, 0.0 ) );
-  float keep = smoothstep( 1.1, 2.1, distance( vLtWorld + along * 0.4 * size, cameraPosition ) )
-    * ltKeep( ltModel[ 3 ].xyz );
+  float keep = smoothstep( 1.1, 2.1, distance( vLtWorld + along * 0.4 * size, cameraPosition ) );
   float wide = aCard.y - 100.0;
   vec3 spread = ( lean * aCard.x + across * wide ) * size * keep;
   vLtWorld += spread;
@@ -222,7 +225,11 @@ if ( aCard.y > 50.0 ) {
   float near = smoothstep( 0.8, 1.5, length( eye ) );
   transformed *= near;
   vLtWorld = mix( ltModel[ 3 ].xyz, vLtWorld, near );
-}`
+}
+// A crown goes with its trunk, by one and the same share: shrinking its sprays instead left the
+// last of them hanging in the sky. What only grows at its foot stays.
+vLtKeep = vLtCrown == 0.0 ? 1.0 : ltKeep( ltModel[ 3 ].xyz );
+transformed *= step( 1e-3, vLtKeep );`
     : ''
 }
 ${
@@ -265,12 +272,20 @@ const PANE = /* glsl */ `
 #else
   if ( vLtUv.x > 150.0 ) discard; // no half measures on Low: glass so clear it isn't there
 #endif`;
+/** An even spread of thresholds over the screen's pixels. */
+const DOTS = `fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) )`;
 const LURK = `mix( 1.0, 0.8 * vLtCome * smoothstep( 0.15, 0.75, abs( dot( normalize( vLtNormal ), normalize( cameraPosition - vLtWorld ) ) ) ), ltDay )`;
 /**
  * What people left goes whole, never cut open, when the camera comes up to the box round it
  * (`Openings`). Without `aHold` it melts by the metre (`melt`).
  */
 const HOLD = /* glsl */ `vLtKeep = aHold > 0.0 ? ltKeep( ltModel[ 3 ].xyz ) : - 1.0;`;
+/**
+ * Four samples a pixel only make five shades, and a whole tree going through them together steps.
+ * So each pixel crosses from one to the next in its own time.
+ */
+const SPREAD = /* glsl */ `  if ( vLtKeep > 0.0 && vLtKeep < 0.999 ) diffuseColor.a = clamp( diffuseColor.a + 0.25 * ( ${DOTS} - 0.5 ), 0.0, 1.0 );
+`;
 const melt = (tree: boolean, lurks = false, panes = false) => /* glsl */ `float ltMelt = ${
   lurks
     ? LURK
@@ -282,10 +297,16 @@ const melt = (tree: boolean, lurks = false, panes = false) => /* glsl */ `float 
 ${panes ? PANE : ''}
 #ifdef ALPHA_TO_COVERAGE
   if ( ltMelt < 0.02 ) discard;
-  diffuseColor.a = ltMelt;
-#else
-  if ( ltMelt < 0.999 && ltMelt <= fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ) ) discard;
+  diffuseColor.a *= ltMelt;
+${lurks ? '' : SPREAD}#else
+  if ( ltMelt < 0.999 && ltMelt <= ${DOTS} ) discard;
 #endif`;
+/**
+ * While one model takes over from another (`Scatter`), each pixel shows exactly one of the two: a
+ * share of each in every pixel would let what is behind them through.
+ */
+const TURN = /* glsl */ `
+  if ( abs( vLtSwap ) > 0.004 && ( vLtSwap > 0.0 ? ${DOTS} >= vLtSwap : ${DOTS} < - vLtSwap ) ) discard;`;
 /** Clusters fold away in the vertex shader; the solid hearts behind them (`SOLID`) are cut clean. */
 const OPEN_VIEW = /* glsl */ `if ( vLtCrown < 0.5 && distance( vLtLeaf, vec2( 0.25, 0.75 ) ) < 1e-3 && ltClear( vLtWorld ) < 0.98 ) discard;`;
 
@@ -311,8 +332,16 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
   float wrapped = max( 0.0, ( nl + 0.55 ) / 1.55 ) - max( 0.0, nl );
   float behind = pow( max( dot( - v, light.direction ), 0.0 ), 3.0 );
   vec3 leaf = material.diffuseColor * vec3( 1.12, 1.12, 0.62 );
-  reflected.directDiffuse += light.color * RECIPROCAL_PI * ( material.diffuseColor * wrapped * 0.55
+  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * ( material.diffuseColor * wrapped * 0.55
     + leaf * ${o.through.toFixed(3)} * mix( 0.4, 1.0, ltDay ) * ( 0.34 + 1.5 * behind ) * smoothstep( 0.75, -0.35, nl ) );`
+      : ''
+  }
+  ${
+    o.soft
+      ? /* glsl */ `
+  // A low lamp only grazes the ground, and blades lit on black soil look like cut paper. What the
+  // grass scatters down between its blades lights the soil too.
+  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * material.diffuseColor * ${o.soft.toFixed(3)} * ( 1.0 - ltDay ) * ( max( 0.0, ( nl + 0.45 ) / 1.45 ) - max( 0.0, nl ) );`
       : ''
   }
   ${
@@ -414,6 +443,16 @@ float ltFold( vec2 q ) {
   float h = ltFan( vec2( x, ( 1.0 - q.y ) * 2.0 ), peg, 10.0, 1.5 ) + 0.6 * ltFan( vec2( x, q.y * 2.0 ), peg + 31.0, 7.0, 1.1 );
   float pucker = exp( - 26.0 * abs( x ) ) * ( 0.5 + 0.5 * sin( q.y * 70.0 + 3.0 * sin( q.y * 11.0 ) ) ) * 0.2 * ( 0.5 + 0.5 * sin( q.y * 17.0 + peg ) );
   return h * apart + pucker;
+}
+// What still shows from across a clearing: the cloth drawn tight at each peg and slack between, and
+// a few long folds pulled askew.
+float ltDrape( vec2 q ) {
+  float peg = floor( q.x );
+  float turn = 6.283 * fract( sin( peg * 7.31 + 2.0 ) * 91.7 );
+  float x = q.x - peg;
+  float slack = sin( 3.1416 * x );
+  float askew = 0.5 + 0.5 * sin( 11.0 * x + 3.2 * ( q.y - 0.5 ) * cos( turn ) + turn );
+  return ( 1.0 - slack ) * ( 0.35 + 0.65 * q.y ) + 0.7 * slack * askew * smoothstep( 0.0, 0.35, q.y );
 }`;
 const CLOTH = /* glsl */ `
   float ltPx = length( fwidth( vLtWorld ) );
@@ -428,6 +467,17 @@ const CLOTH = /* glsl */ `
     vec3 slope = sign( det ) * ( ( ltFold( q + dFdx( q ) ) - h ) * r1 + ( ltFold( q + dFdy( q ) ) - h ) * r2 );
     ltN = normalize( abs( det ) * ltN - 0.022 * near * slope );
     diffuseColor.rgb *= mix( 1.0, 0.88 + 0.2 * h, near );
+    float broad = 1.0 - smoothstep( 0.06, 0.18, ltPx );
+    float drape = ltDrape( q );
+    vec3 lean = sign( det ) * ( ( ltDrape( q + dFdx( q ) ) - drape ) * r1 + ( ltDrape( q + dFdy( q ) ) - drape ) * r2 );
+    ltN = normalize( abs( det ) * ltN - 0.05 * broad * lean );
+    diffuseColor.rgb *= mix( 1.0, 0.84 + 0.26 * drape, broad );
+    // The seams between the widths of cloth and the hem, never thinner than the screen can hold.
+    vec2 px = max( fwidth( q ), vec2( 1e-5 ) );
+    float seam = abs( q.x - floor( q.x + 0.5 ) );
+    float line = 1.0 - smoothstep( 0.008, 0.008 + 1.2 * px.x, seam );
+    line = max( line, smoothstep( 0.975 - px.y, 0.985, q.y ) );
+    diffuseColor.rgb *= 1.0 - 0.32 * line * broad * min( 1.0, 0.02 / px.x );
     // Splashed earth along the lowest hand's breadth.
     float mud = smoothstep( 0.86, 1.0, q.y + 0.07 * ( ltN3( vLtWorld * 5.0 ) - 0.5 ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.115, 0.085, 0.05 ), 0.5 * mud );
@@ -491,7 +541,8 @@ function surface(o: SurfaceOptions, tint?: string): string {
         })();
   return /* glsl */ `
   ${o.leaves ? OPEN_VIEW : ''}
-${o.opens || o.melts || o.lurks ? melt(!!o.opens, o.lurks, o.cloth === 'marked') : ''}
+${TURN}
+${o.opens || o.melts || o.lurks || o.leaves ? melt(!!o.opens || !!o.leaves, o.lurks, o.cloth === 'marked') : ''}
   float ltDk = ltDarkness( vLtWorld );
   vec3 ltN = normalize( vLtNormal );
   // An edge light is a sliver of the surface's width: on anything narrow it breaks into bright
@@ -595,7 +646,8 @@ export function trialMaterial(
 varying vec3 vLtWorld; varying vec3 vLtNormal;
 ${o.lay === 'bind' ? 'varying vec3 vLtBind; varying vec3 vLtBindN;' : ''}
 ${o.lay === 'uv' ? 'varying vec2 vLtUv;' : ''}
-${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
+varying float vLtSwap;
+${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf; varying float vLtKeep;' : ''}
 ${o.leaves ? CLEAR : ''}
 ${o.opens || o.melts ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtCome;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 uniform sampler2D ltDetail; uniform vec3 ltMoss;
@@ -628,6 +680,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
     pbr,
     !!o.leaves,
     o.through,
+    o.soft,
     !!o.detail,
     o.lay,
     o.scale,
@@ -696,7 +749,8 @@ if ( vLtKeep >= 0.0 ) outgoingLight *= vLtKeep * vLtKeep; // so bright that a tr
 
 /**
  * The shadow of leaves: the crown's cards, with gaps that line up through the whole crown along the
- * light, so sun and moon reach the ground in pools instead of one flat shade.
+ * light, so sun and moon reach the ground in pools instead of one flat shade. With `aHold` set it is
+ * the plain shadow of something solid. Either fades with what throws it (`Openings`).
  */
 export function dappledDepth(leaves: Texture): MeshDepthMaterial {
   const m = new MeshDepthMaterial({
@@ -705,25 +759,35 @@ export function dappledDepth(leaves: Texture): MeshDepthMaterial {
     alphaTest: 0.5,
     side: DoubleSide,
   });
+  // The renderer writes the map of whatever casts over these before each draw. Timber has none, and
+  // one material for all needs no shader program more.
+  Object.defineProperty(m, 'map', { get: () => leaves, set: () => {} });
+  Object.defineProperty(m, 'alphaTest', { get: () => 0.5, set: () => {} });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir });
+    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltOpen });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vGap; uniform vec3 ltSunDir;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec2 vGap; varying vec2 vWhole; attribute float aHold; uniform vec3 ltSunDir;${KEEP}`,
+      )
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
   vec4 ltAt = vec4( transformed, 1.0 );
+  mat4 ltFrom = modelMatrix;
 #ifdef USE_INSTANCING
-  ltAt = instanceMatrix * ltAt;
+  ltFrom = modelMatrix * instanceMatrix;
 #endif
-  ltAt = modelMatrix * ltAt;
+  ltAt = ltFrom * ltAt;
+  vWhole = vec2( aHold, ltKeep( ltFrom[ 3 ].xyz ) );
   vGap = ltAt.xz - ltSunDir.xz / ltSunDir.y * ltAt.y;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-varying vec2 vGap;
+varying vec2 vGap; varying vec2 vWhole;
 float gapHash( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
 float gapNoise( vec2 p ) { vec2 i = floor( p ); vec2 f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
   return mix( mix( gapHash( i ), gapHash( i + vec2( 1, 0 ) ), f.x ), mix( gapHash( i + vec2( 0, 1 ) ), gapHash( i + vec2( 1, 1 ) ), f.x ), f.y ); }`,
@@ -731,8 +795,13 @@ float gapNoise( vec2 p ) { vec2 i = floor( p ); vec2 f = fract( p ); f = f * f *
       .replace(
         '#include <map_fragment>',
         `float gap = 0.62 * gapNoise( vGap * 0.55 + 7.0 ) + 0.26 * gapNoise( vGap * 1.7 ) + 0.12 * gapNoise( vGap * 5.0 );
-  if ( gap > 0.5 ) discard;
-  #include <map_fragment>`,
+  // The shadow goes with what throws it.
+  if ( vWhole.y <= ${DOTS} ) discard;
+  // Only leaves have gaps, in them and between them.
+  if ( vWhole.x < 0.5 ) {
+    if ( gap > 0.5 ) discard;
+    #include <map_fragment>
+  }`,
       );
   };
   m.customProgramCacheKey = () => 'look-trial|dappled';

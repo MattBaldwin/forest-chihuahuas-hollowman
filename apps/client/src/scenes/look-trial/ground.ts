@@ -209,7 +209,7 @@ export function createGround(): Ground {
       ltGreenC: u('#7d9048'),
     },
   };
-  const mesh = new Mesh(g, trialMaterial({ detail: textures[0]! }, extra));
+  const mesh = new Mesh(g, trialMaterial({ detail: textures[0]!, soft: 0.8 }, extra));
   mesh.name = 'look-trial-ground';
   mesh.receiveShadow = true;
   const press = (gap: (x: number, z: number) => number) => {
