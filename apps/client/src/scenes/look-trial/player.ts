@@ -147,6 +147,8 @@ export const GRIP = {
   forearm: {
     ...HOLD_TUNING.forearm,
     get slack(): number {
+      // (Read as the hold begins to pose the arm, and only then.)
+      holder?.carriage()?.carry?.posing();
       return 0.45 + 0.45 * (holder?.running() ?? 0);
     },
   },
@@ -165,7 +167,8 @@ export const GRIP = {
     },
     get forward(): number {
       const run = holder?.running() ?? 0;
-      return 0.36 + 0.14 * run + PUMP * Math.max(-0.45 + 0.2 * run, holder?.swing() ?? 0);
+      const least = -0.45 + 0.2 * run + 0.4 * (holder?.carriage()?.carry?.leftward ?? 0);
+      return 0.36 + 0.14 * run + PUMP * Math.max(least, holder?.swing() ?? 0);
     },
   },
 };
@@ -264,15 +267,20 @@ class FistSkeleton extends Skeleton {
     return Math.max(-0.7, Math.min(0.7, down.dot(forward) / Math.max(0.05, -down.y)));
   }
 
+  /** What carries the body these bones are of. */
+  carriage(): Carriage | undefined {
+    for (let up: Object3D | null = this.bones[0]!; up && !this.carrier; up = up.parent)
+      this.carrier = up.children.find((own): own is Carriage => own instanceof Carriage);
+    return this.carrier;
+  }
+  private carrier: Carriage | undefined;
+
   /** How far the shoulders are still to the right of where the character faces (radians). */
   trails(): number {
     const at = (name: string, out: Vector3) =>
       out.setFromMatrixPosition(this.bones[this.find(name)]!.matrixWorld);
     const line = at('UpperArmL', arm.across).sub(at('UpperArmR', arm.from));
-    let model: Object3D = this.bones[0]!;
-    while (model.parent && !model.children.some((own) => own.name === 'Carriage'))
-      model = model.parent;
-    const e = model.matrixWorld.elements;
+    const e = this.carriage()!.parent!.matrixWorld.elements;
     // The line from the right shoulder to the left, against the model's own.
     return Math.atan2(line.x * e[8]! + line.z * e[10]!, line.x * e[0]! + line.z * e[2]!);
   }

@@ -1,6 +1,8 @@
 import { Bone, Euler, MathUtils, type Object3D, PropertyBinding, Quaternion, Vector3 } from 'three';
 import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
+import { Carry } from './carry';
 import { drawnHeight } from './ground';
+import { Spring } from './spring';
 
 /** Heel and ball of a foot, in its bone's own space: what it stands on. */
 export type Sole = readonly [heel: Vector3, ball: Vector3];
@@ -16,31 +18,6 @@ const BONES = {
   forearm: 'LowerArm.L',
   hand: 'Hand.L',
 } as const;
-
-/** Follows a value as a weight on a spring would: a little late, and a little past it. */
-class Spring {
-  at = 0;
-  rate = 0;
-  private readonly stiff: number;
-  private readonly damp: number;
-  /** `quick`: how fast (1/s). `loose`: 1 stops dead on the value; less goes past it first. */
-  constructor(quick: number, loose: number) {
-    this.stiff = quick * quick;
-    this.damp = 2 * quick * loose;
-  }
-  to(value: number, dt: number): number {
-    for (let left = dt; left > 1e-6; left -= 0.004) {
-      const h = Math.min(left, 0.004);
-      this.rate += (this.stiff * (value - this.at) - this.damp * this.rate) * h;
-      this.at += this.rate * h;
-    }
-    return this.at;
-  }
-  set(value: number): void {
-    this.at = value;
-    this.rate = 0;
-  }
-}
 
 /** One foot: where it stands in the world, and how far the drawing holds it from its clip. */
 interface Foot {
@@ -141,6 +118,8 @@ export class Carriage extends Bone {
   private held = 1;
   private sink = 0;
   private breath = 0;
+  /** How it holds the flashlight away from where it faces. */
+  carry: Carry | null = null;
   private winded = 0;
   /** The pack rides the back and the hem the hips: both late, up and down as well as round. */
   private readonly packRise = new Spring(21, 0.32);
@@ -163,7 +142,7 @@ export class Carriage extends Bone {
   override updateMatrixWorld(force?: boolean): void {
     super.updateMatrixWorld(force);
     if (this.position.x !== 0 || !this.parent?.parent) return;
-    this.carry(this.parent);
+    this.move(this.parent);
     this.position.x = 1;
   }
 
@@ -185,6 +164,14 @@ export class Carriage extends Bone {
       forearm: get(BONES.forearm),
       hand: get(BONES.hand),
     };
+    this.carry = new Carry({
+      hips: this.bones.hips,
+      other: this.bones.arm,
+      upper: get('UpperArm.R'),
+      fore: get('LowerArm.R'),
+      hand: get('Hand.R'),
+    });
+    get('Hand.R').add(this.carry);
     const ends = ['Pack', 'Hem.L', 'Hem.R'].map((name) =>
       model.getObjectByName(PropertyBinding.sanitizeNodeName(name)),
     );
@@ -224,7 +211,7 @@ export class Carriage extends Bone {
     }));
   }
 
-  private carry(model: Object3D): void {
+  private move(model: Object3D): void {
     if (!this.bones) this.find(model);
     const { hips, abdomen, torso, neck, head, left, right, arm, forearm, hand } = this.bones!;
     const { last, feet } = this;
@@ -311,6 +298,13 @@ export class Carriage extends Bone {
     // gives more than that.
     chestLag = Math.max(chestLag, -LEFT - 3 * low);
     hipLag = Math.max(hipLag, chestLag - 1 - 3 * low);
+    this.carry!.begin(facing, span, share, fresh);
+    const chestTo = chestLag + this.carry!.turn * share;
+    chestLag = MathUtils.clamp(
+      chestTo,
+      Math.min(chestLag, hipLag - 0.9),
+      Math.max(chestLag, hipLag + 0.9),
+    );
     const headLag = within(lag(this.headYaw, 0.45), chestLag, 0.75);
 
     for (const f of feet) this.stand(f, span, speed, fresh, hipLag, share, x, z);
@@ -356,7 +350,14 @@ export class Carriage extends Bone {
       f.short = hip.y - f.drawn.y - Math.sqrt(long * long - flat * flat);
       need = Math.max(need, f.short);
     }
-    this.drop = Math.max(Math.min(need, 0.05), this.drop * Math.exp(-9 * span));
+    // Deeper in a hard turn, or the leg left behind would come off the ground.
+    const hard =
+      this.still > 0
+        ? 0
+        : MathUtils.smoothstep(Math.max(...feet.map((f) => Math.abs(f.yaw))), 0.4, 1);
+    const deepest = 0.05 + 0.065 * hard;
+    const sinks = Math.min(need, deepest, Math.max(0.05, this.drop + 0.7 * span));
+    this.drop = Math.max(sinks, this.drop * Math.exp(-9 * span));
     shift.y -= this.drop;
 
     for (const f of feet) {
@@ -412,7 +413,7 @@ export class Carriage extends Bone {
     spin(torso, chest, tilt * 0.3, -0.062 * air - 3.2 * sag, side);
     ahead.set(Math.sin(facing), 0, Math.cos(facing));
     spin(left, 0, 0, 0.1 * air + 5 * sag, ahead);
-    spin(right, 0, 0, -0.1 * air - 5 * sag, ahead);
+    spin(right, 0.4 * this.carry!.reach * share, 0, -0.1 * air - 5 * sag, ahead);
     // The free arm is left behind, and swings on.
     spin(arm, 0, -tilt * 1.1, 0);
     // The clips leave its palm half up, as if it begged. Turned in along the whole forearm, the hand
@@ -749,7 +750,7 @@ export class Carriage extends Bone {
     const strained = f.short > 0.05;
     // Walking off again, the other must stand, and its clip not be about to lift it.
     const other = f === a ? b : a;
-    if (!waits && (other.on < 0 || other.high > 0.035)) return;
+    if (!waits && (other.on < 0 || other.high > 0.035) && !(f.short > 0.12)) return;
     if (f.on < 0 || (off(f) < (waits ? 0.045 : 0.45) && !strained)) return;
     this.lift(f, true);
     f.goal = this.heading + goal;

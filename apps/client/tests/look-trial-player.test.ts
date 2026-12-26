@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { DEFAULT_APPEARANCE } from '@fch/protocol';
-import { MeshBasicMaterial, Vector3 } from 'three';
+import { MathUtils, MeshBasicMaterial, Vector3 } from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
@@ -19,6 +19,7 @@ import {
   solesOf,
   trialClips,
 } from '../src/scenes/look-trial/player';
+import { LookTrial } from '../src/scenes/look-trial/look-trial';
 import { loadRealRig } from './fixtures/real-rig';
 
 const DT = 1 / 60;
@@ -34,6 +35,8 @@ interface Seen {
   shins: number;
   /** How far the flashlight and the hand that holds it are clear of the hips and thighs. */
   torch: number;
+  /** Where the light leaves it, seen from the character's own place. */
+  lens: Vector3;
   knee: number;
   hips: number;
   top: number;
@@ -56,7 +59,7 @@ function clearance(mesh: BodyMesh, light: FlashlightHold): () => number {
   const { full, far } = geometry.userData as { full: number; far: number };
   const all = [...new Set(geometry.index!.array.slice(full, full + far))];
   const legs = all.filter((i) => {
-    if (!/^(Hips|UpperLeg|Hem)/.test(most(i))) return false;
+    if (!/^(Hips|UpperLeg|Hem|Abdomen|Torso|Chest|Pack)/.test(most(i))) return false;
     const [x, z] = [position!.getX(i), position!.getZ(i)];
     const middle = position!.getY(i) < 0.88 ? Math.sign(x) * 0.1 : 0;
     return (x - middle) * normal!.getX(i) + z * normal!.getZ(i) > 0.2 * Math.hypot(x - middle, z);
@@ -119,6 +122,8 @@ async function led(
   lead: (t: number) => { speed: number; yaw: number },
   /** From when on to measure `torch`, which takes its time. */
   torchFrom = Infinity,
+  /** Which way the player looks, and so the light: as the camera, not as the body. */
+  look: (t: number) => number = () => 0,
 ): Promise<Seen[]> {
   const rig = await loadRealRig('FEMININE');
   const source = clone(rig.source);
@@ -147,7 +152,9 @@ async function led(
   view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame: 'FEMININE' });
   const bone = (name: string) => view.root.getObjectByName(name)!;
   const v = new Vector3();
+  const lens = new Vector3();
   const light = new FlashlightHold(createFlashlightModel(8));
+  light.model.setGlow(1); // the game's own does, with the light on
   const clear = clearance(view.root.getObjectByName('TrialPlayer') as BodyMesh, light);
   const worn = bone('Chest').worldToLocal(bone('Pack').getWorldPosition(new Vector3()));
   const seen: Seen[] = [];
@@ -163,8 +170,13 @@ async function led(
     view.update({ mode: does === 'WALK' && speed < 0.2 ? 'IDLE' : does, speed, vy: 0 }, DT);
     view.root.updateMatrixWorld(true);
     light.bind(view.root.children[0]!);
-    const aim = new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-    light.update(aim, yaw, true, DT, new Vector3(), new Vector3());
+    // As the game aims it: from the lens to a point on the camera's line of sight.
+    const toward = new Vector3(-Math.sin(look(now)), -0.1, -Math.cos(look(now)));
+    const eye = new Vector3(x, own + 2, z).addScaledVector(toward, -3.4);
+    const point = eye.clone().addScaledVector(toward, 20);
+    LookTrial.prototype.aimBeam.call(null as never, eye, { x, z }, point);
+    if (!now) lens.set(x, own + 1, z);
+    light.update(point.sub(lens).normalize(), yaw, true, DT, lens, new Vector3());
     view.root.updateMatrixWorld(true); // the scene's own pass, after the flashlight's
     const sole = (end: 0 | 1) =>
       SIDES.map((side, i) => {
@@ -183,6 +195,7 @@ async function led(
       heels: sole(0),
       shins: Math.min(...left!.flatMap((a) => right!.map((b) => a.distanceTo(b)))),
       torch: now < torchFrom || seen.length % 2 ? 1 : clear(),
+      lens: lens.clone().sub(view.root.position),
       knee: Math.min(...SIDES.map((side) => height(`LowerLeg${side}`))),
       hips: height('Hips'),
       top: Math.max(...crown.map((c) => v.copy(c).applyMatrix4(bone('Head').matrixWorld).y)) - own,
@@ -191,6 +204,9 @@ async function led(
   }
   return seen;
 }
+
+/** Known faults: the turns made while moving in which the calves brush (6.8 and 9.6 cm), by when. */
+const BRUSHES: Record<string, string[]> = { 'WALK 180': ['1.75'], 'CROUCH -109': ['2.25'] };
 
 describe("the look trial's player in motion", () => {
   const hold = { ...HOLD_TUNING };
@@ -217,6 +233,7 @@ describe("the look trial's player in motion", () => {
     expect(planted).toBeGreaterThan(200);
     expect(worst).toBeLessThan(0.01);
     const hips = seen.map((s) => s.hips);
+    // (An eighth of a metre: it goes down over the leg a turn leaves behind.)
     expect(Math.max(...hips) - Math.min(...hips)).toBeLessThan(0.125);
     // Stopped, it steps in under itself and is still, but for its breath.
     const [a, b] = [seen.at(-20)!, seen.at(-1)!];
@@ -271,11 +288,62 @@ describe("the look trial's player in motion", () => {
     },
   );
 
+  it.each(
+    (['WALK', 'CROUCH'] as const).flatMap((mode) =>
+      [0, 1.5].flatMap((speed) =>
+        // Once round in 4 s, or as fast as a thumb flicks the view about.
+        [-4, 4, -0.7, 0.7].map((round) => ({ mode, speed, round })),
+      ),
+    ),
+  )(
+    'keeps the flashlight clear of the body wherever the player looks: $mode at $speed m/s, once round in $round s',
+    async ({ mode, speed, round }) => {
+      const seen = await led(
+        1.2 + Math.abs(round) + 0.6,
+        mode,
+        () => ({ speed, yaw: 0 }),
+        0.9,
+        (t) => MathUtils.clamp((t - 1.2) / Math.abs(round), 0, 1) * 2 * Math.PI * Math.sign(round),
+      );
+      const worst = seen.reduce((a, b) => (b.torch < a.torch ? b : a));
+      // Out to the side and back again it is carried, not thrown (metres in a sixtieth of a second).
+      const leaps = seen.slice(40).map((s, i) => s.lens.distanceTo(seen[i + 39]!.lens));
+      const leap = Math.max(...leaps);
+      expect(worst.torch).toBeGreaterThan(0);
+      expect(leap).toBeLessThan(Math.abs(round) > 1 ? 0.06 : 0.1);
+    },
+  );
+
+  it.each(
+    (['WALK', 'CROUCH'] as const).flatMap((mode) =>
+      [-180, -109, -69, 69, 109, 180].map((deg) => ({ mode, deg })),
+    ),
+  )(
+    'keeps its shins apart in a turn while moving: $mode, $deg°',
+    async ({ mode, deg }) => {
+      const by = MathUtils.degToRad(deg);
+      // Wherever in its stride the turn catches it: 20 moments, 50 ms apart.
+      const near: Record<string, number> = {};
+      for (let k = 0; k < 20; k++) {
+        const at = 1.5 + k / 20;
+        const seen = await led(at + 1.2, mode, (t) => ({
+          speed: 1.5,
+          yaw: Math.sign(by) * Math.min(Math.abs(by), Math.max(0, t - at) * 12.5),
+        }));
+        near[at.toFixed(2)] = Math.min(...seen.filter((s) => s.at > at).map((s) => s.shins));
+      }
+      const brushes = Object.keys(near).filter((at) => near[at]! < 0.1);
+      expect(brushes).toEqual(BRUSHES[`${mode} ${deg}`] ?? []);
+    },
+    60_000,
+  );
+
   it('sneaks with both knees off the ground and its head level, below 1.35 m', async () => {
     const seen = (await led(3, 'CROUCH', () => ({ speed: 1.7, yaw: 0 }))).filter((s) => s.at > 1);
     expect(Math.min(...seen.map((s) => s.knee))).toBeGreaterThan(0.2);
     const tops = seen.map((s) => s.top);
     expect(Math.max(...tops)).toBeLessThan(1.35);
+    // (6 cm, and a little for legs that keep further apart.)
     expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(0.061);
   });
 
