@@ -207,7 +207,7 @@ A second blind review failed the set on the walk and the run: the attacker went 
   someone leaves them between the camera and the player, in view, and does not swing the camera round.
 - **A dodge straight at someone goes round their shoulder** (`dodge-past.ts`), on the side the stick leans to, else
   the camera's side, else the free one. The client turns the stick of the one command that starts the dodge, by just
-  enough to pass (70 degrees at most), as aim assist turns the look. The sim runs an ordinary dodge, so prediction
+  enough to pass (70 degrees at most, from the stick and from the enemy), as aim assist turns the look. The sim runs an ordinary dodge, so prediction
   stays exact and nothing on the wire changes. There is nothing new to trust: the turned stick is only a direction the
   player could have sent, and the server decides the rest. A stick more than 45 degrees off them is steered to a side
   and never bent, on touch, mouse and gamepad alike. What the view does then is below.
@@ -231,8 +231,15 @@ A second blind review failed the set on the walk and the run: the attacker went 
   an ordinary stick.
 - **After a dodge round someone the view waits for the player** (two ways were filmed and
   compared; the other, a slow turn after every such dodge, is gone). It stays while they run on, and comes
-  round when they let go, pull back, attack or block: one way only, at 120 degrees a second at most (75 with reduced
+  round when they let go, pull back, attack or block: one way, at 120 degrees a second at most (75 with reduced
   motion). Let go, it rests with the enemy beside the player and clear of the touch buttons, not behind their head.
+- **Enemies that come after the player** (found by filming real ones). The view follows the one the dodge went
+  round, not whoever else is near, and comes round to the side they are on afterwards: a step back leaves them in
+  front. If they crossed over meanwhile and its way would be more than half a turn, it takes the other. Where 1.1 m,
+  a Hollowed's distance, leaves no room to rest beside the player, it stops at the first place where they are in the
+  picture and clear of the buttons; it used to go on until they were hidden behind the player's head.
+- **A body struck on the move keeps its stride** (`hit-step.ts`): only one that stands has its feet held.
+- **Fliers take no room** and are never pushed aside (`CombatProfile.passable`).
 - **An attack out of such a dodge goes to the enemy, and so does the stick until the blow lands** (`HeldPush.strike`,
   touch only), so the ordinary step in applies. From the hit on the stick is plain input again, read on the view as it
   is. With the stick held on, the view turns only until all of the enemy is in the picture and clear of the buttons,
