@@ -30,6 +30,19 @@ export const AttackMove = z.object({
   arcDegrees: z.number().min(0).max(270),
   /** A target hit without blocking cannot act for this long (0: no stagger). */
   hitStaggerMs: z.number().int().min(0).max(3000).default(0),
+  /**
+   * How far a fighter the AI moves may go forward in one such attack, metres (#369, 0: it stands
+   * its ground): it runs on into the wind-up and steps through the strike after a target that moves
+   * away. Players steer themselves, so it does nothing for them.
+   */
+  lungeMax: z.number().min(0).max(3).default(0),
+  /** How far ahead that fighter reckons where its target will be, ms (#369), at the most. */
+  leadMaxMs: z.number().int().min(0).max(1000).default(0),
+  /**
+   * How fast that fighter may turn during the wind-up, degrees per second (#369), if slower than
+   * its own `attackTurnRateDegrees`: what lets a step aside beat a lunge.
+   */
+  turnMaxDegrees: z.number().min(0).max(1440).optional(),
 });
 export type AttackMove = z.infer<typeof AttackMove>;
 

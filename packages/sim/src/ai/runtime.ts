@@ -29,11 +29,12 @@ import type { AiConfig } from './config';
 import { NavGrid, type GroundQueries } from './nav/grid';
 import { FootprintIndex } from './nav/obstacles';
 import { crossesKeepOut, findPath, insideKeepOut, type KeepOut, type PathPoint } from './nav/path';
-import type { FireZone } from '../camp/campfire';
+import { fireBars, type FireZone } from '../camp/campfire';
 import { NoiseField } from './noise';
 import type { Observation } from '../observation/observation';
-import { combatPhase, type MoveModifiers } from '../combat/combat';
+import { combatPhase, type MoveModifiers, type ResolvedAttack } from '../combat/combat';
 import type { Statuses } from '../status/status';
+import { lungeSpeed } from './lunge';
 import { CHEST_HEIGHT, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
 import { hostile, isTargetable } from './targets';
@@ -193,13 +194,15 @@ const RETRY_MOVED = 2;
  */
 export function turnRate(
   b: { def: { ai: { turnRateDegrees: number; attackTurnRateDegrees: number } } },
-  combat: { action: string; elapsed: number; attack?: { windup: number } | null } | undefined,
+  combat:
+    | { action: string; elapsed: number; attack?: { windup: number; turnMax?: number } | null }
+    | undefined,
 ): number {
   if (!combat || combat.action === 'NONE' || combat.action === 'BLOCK') {
     return b.def.ai.turnRateDegrees * DEG;
   }
   if (ATTACKS.has(combat.action) && combat.attack && combat.elapsed < combat.attack.windup) {
-    return b.def.ai.attackTurnRateDegrees * DEG;
+    return Math.min(b.def.ai.attackTurnRateDegrees * DEG, combat.attack.turnMax ?? Infinity);
   }
   if (combat.action === 'DODGE') return b.def.ai.turnRateDegrees * DEG;
   return 0;
@@ -933,6 +936,60 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   }
 
   /**
+   * The velocity its attack carries it forward at (#369), or null when it does not: along the way
+   * its body faces, never into light it avoids, water it does not wade, or a drop.
+   */
+  function lunge(
+    b: Brain,
+    p: { x: number; y: number; z: number },
+    combat: { action: string; elapsed: number; attack?: ResolvedAttack | null } | undefined,
+  ): { x: number; z: number } | null {
+    const attack = combat && ATTACKS.has(combat.action) ? combat.attack : null;
+    const to = b.target === null ? null : at(b.target);
+    if (!combat || !attack?.lungeMax || !to) {
+      b.targetWas = null;
+      return null;
+    }
+    const began = tickNow - combat.elapsed;
+    if (began !== b.lungeOf) {
+      b.lungeOf = began;
+      b.lunged = 0;
+    }
+    const was = b.targetWas ?? to;
+    b.targetWas = { x: to.x, z: to.z };
+    const yaw = Transform.yaw[b.eid] as number;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    const speed = lungeSpeed(
+      attack,
+      combat.elapsed,
+      b.lunged,
+      {
+        ahead: (to.x - p.x) * fx + (to.z - p.z) * fz,
+        away: ((to.x - was.x) * fx + (to.z - was.z) * fz) / deps.dt,
+        want: view.attackReach(b) + (Hitbox.radius[b.target as number] ?? 0),
+      },
+      b.def.runSpeed,
+    );
+    if (speed <= 0) return null;
+    // Short of the camp fire's safe zone (#52), whoever it is after.
+    const step = speed * deps.dt;
+    const zone = deps.fireZone?.() ?? null;
+    if (fireBars(zone, b.def.fearsFire, p.x + fx * step, p.z + fz * step, b.def.body.radius))
+      return null;
+    const ahead = step + (Hitbox.radius[b.eid] ?? 0);
+    const x = p.x + fx * ahead;
+    const z = p.z + fz * ahead;
+    if (!grid.lineClear(p.x, p.z, x, z, b.def.ai.maxWadeDepth)) return null;
+    if (b.def.light.kind === 'AVOID') {
+      const chest = { x, y: p.y + b.def.body.height * CHEST_HEIGHT, z };
+      if (light.sourceLevelAt(chest, b.eid) >= b.def.light.threshold) return null;
+    }
+    b.lunged += step;
+    return { x: fx * speed, z: fz * speed };
+  }
+
+  /**
    * Pull a swing `eid` has under way, wind-up or strike, before it lands (#52: nothing strikes
    * from inside the fire's keep-out). Its recovery, if any, is skipped too; nothing else changes.
    */
@@ -1177,6 +1234,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         b.stuckAt = { x: p.x, z: p.z };
         b.stuckSince = tick;
       }
+      if (!b.watched && b.state !== 'STUNNED') {
+        const go = lunge(b, p, combat);
+        if (go) {
+          vx = go.x;
+          vz = go.z;
+        }
+      }
       // Make room for each other, unless held (stunned, watched, staggered, down).
       const held =
         b.watched ||
@@ -1300,6 +1364,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         buttons: 0,
         attackReadyAt: tickNow,
         attacking: false,
+        lunged: 0,
+        lungeOf: -1,
+        targetWas: null,
         stunReadyAt: tickNow,
         lit: 0,
         watched: false,
@@ -1359,7 +1426,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     attackTurnRate(eid) {
       const b = brains.get(eid);
-      return b ? (b.def.ai.attackTurnRateDegrees * Math.PI) / 180 : undefined;
+      if (!b) return undefined;
+      const own = b.def.ai.attackTurnRateDegrees * DEG;
+      return Math.min(own, Combat.state[eid]?.attack?.turnMax ?? Infinity);
     },
     enemies: () => [...brains.keys()].sort((a, b) => a - b),
     emitNoise(x, y, z, radius, source) {
