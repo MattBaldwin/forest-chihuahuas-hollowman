@@ -117,6 +117,24 @@ function turnUntil(
   return -1;
 }
 
+/**
+ * How far to turn `way` (rad) until they stand well: with the stick held on (`least`), all of them in
+ * the picture; else beside the player. Where there is no room for that, or only on the other side of
+ * the player's head, the first place that will do: it is the one furthest from behind that.
+ */
+function turnToShow(
+  least: boolean,
+  view: Readonly<FramingView>,
+  far: number,
+  aside: number,
+  way: 1 | -1,
+): number {
+  if (least) return Math.max(0, turnUntil(whole, view, far, aside, way));
+  const first = Math.max(0, turnUntil(ahead, view, far, aside, way));
+  const best = turnUntil(beside, view, far, aside, way);
+  return best >= 0 && best - first < AHEAD_OF ? best : first;
+}
+
 /** The smallest turn (rad, to the left positive) that brings a target well into the picture. */
 function turnToSee(view: Readonly<FramingView>, far: number, aside: number): number {
   if (inPicture(view, far, aside)) return 0;
@@ -152,6 +170,10 @@ export const LEAVING_BUTTONS = 0.55;
 /** Come round to someone struck at, it is there when they are this near straight ahead (rad). */
 const THERE = (2 * Math.PI) / 180;
 
+/** Coming round to a blow, this far past it (rad) is near enough; past `LONG_WAY` it goes back. */
+const CROSSED = (20 * Math.PI) / 180;
+const LONG_WAY = 1.25 * Math.PI;
+
 /**
  * After a dodge round someone the view leaves the player to run on (#310), and comes round to the
  * enemy when they stop, turn back or block (`SEE`), or strike (`STRIKE`).
@@ -164,7 +186,7 @@ export class FightFraming {
   private yielded = false;
   private dodging = false;
   private swinging = false;
-  /** The player dodged round them: 1 on their right (the view comes round to the left), or -1. */
+  /** The player dodged round them: the view comes round to the left (1), or to the right (-1). */
   private round: 1 | -1 | 0 = 0;
   private asked: Asked = 'NO';
   /** The stick is held on through the strike. */
@@ -186,8 +208,8 @@ export class FightFraming {
   }
 
   /**
-   * The player dodges or strikes: the view may help again. `round`: the dodge goes round them, by
-   * their right (1) or left (-1).
+   * The player dodges or strikes: the view may help again. `round`: the dodge goes round them, and
+   * they end up to the left (1) or right (-1).
    */
   take(round: 1 | -1 | 0 = 0): void {
     this.yielded = this.quiet = false;
@@ -217,7 +239,7 @@ export class FightFraming {
     return this.round !== 0;
   }
 
-  /** …by their right (1) or left (-1). */
+  /** …who is to the left now (1) or to the right (-1). */
   get passed(): 1 | -1 | 0 {
     return this.round;
   }
@@ -264,23 +286,32 @@ export class FightFraming {
     this.quiet = true;
   }
 
-  /** How far the view still has to come round (rad, to the left positive). */
+  /**
+   * How far the view still has to come round (rad, to the left positive): to one side only, never
+   * there and back in one dodge. But one who came after the player may have crossed to the other
+   * side meanwhile: rather than most of the way round, it then goes to that one.
+   */
   private comeRound(view: Readonly<FramingView>, yaw: number, far: number, aside: number): number {
     if (this.round === 0 || this.asked === 'NO') return 0;
     const least = this.asked === 'STRIKE' && this.held;
-    if (this.asked === 'SEE' || least) {
-      if (this.since[0]! < (least ? LUNGE : PUSHED_OFF)) return 0;
-      let by = turnUntil(least ? whole : beside, view, far, aside, this.round);
-      // The first place that will do is the one furthest from behind the player's head.
-      if (by < 0 && !least) by = turnUntil(ahead, view, far, aside, this.round);
-      if (by >= 0 || least) return Math.max(0, by) * this.round;
+    if (this.asked === 'STRIKE' && !least) {
+      const off = wrapAngle(this.since[1]! - yaw);
+      const by = off * this.round;
+      if (by >= 0 || -by < CROSSED) return Math.max(0, by) * this.round;
+      if (by + 2 * Math.PI <= LONG_WAY) return (by + 2 * Math.PI) * this.round;
+      this.round = this.round > 0 ? -1 : 1;
+      return off;
     }
-    // To the one side only: never there and back in one dodge.
-    const off = this.asked === 'STRIKE' ? wrapAngle(this.since[1]! - yaw) : -aside;
-    const by = off * this.round;
-    return (
-      (by < 0 && Math.abs(off) > Math.PI / 2 ? by + 2 * Math.PI : Math.max(0, by)) * this.round
-    );
+    if (this.since[0]! < (least ? LUNGE : PUSHED_OFF)) return 0;
+    let by = turnToShow(least, view, far, aside, this.round);
+    if (by > Math.PI) {
+      const back = turnToShow(least, view, far, aside, this.round > 0 ? -1 : 1);
+      if (back < Math.PI) {
+        this.round = this.round > 0 ? -1 : 1;
+        by = back;
+      }
+    }
+    return by * this.round;
   }
 
   /**

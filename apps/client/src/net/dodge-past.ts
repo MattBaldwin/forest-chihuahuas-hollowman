@@ -20,6 +20,10 @@ const MOST = (70 * Math.PI) / 180;
 const ASIDE = (45 * Math.PI) / 180;
 const METRES = (DEFAULT_COMBAT.dodgeSpeed * DEFAULT_COMBAT.dodgeMs) / 1000;
 
+/** Where the dodge of `cmd` goes, clockwise from -Z (rad); with the stick at rest it steps back. */
+const wayOf = ({ moveX, moveY, yaw }: Readonly<InputCommand>): number =>
+  (moveX === 0 && moveY === 0 ? Math.PI : Math.atan2(moveX, moveY)) - yaw;
+
 /** Whether a dodge going `way` comes by `foe`, with no more than `more` metres to spare. */
 function met(way: number, x: number, z: number, foe: Foe, more: number): boolean {
   const dx = foe.x - x;
@@ -111,7 +115,7 @@ export function passedBy<F extends Foe>(
   cmd: Readonly<InputCommand>,
   foes: readonly F[],
 ): F | null {
-  const way = Math.atan2(cmd.moveX, cmd.moveY) - cmd.yaw;
+  const way = wayOf(cmd);
   let near = Infinity;
   let by: F | null = null;
   for (const f of foes) {
@@ -123,15 +127,20 @@ export function passedBy<F extends Foe>(
   return by;
 }
 
-/** Which side of the nearest of `foes` the dodge in `cmd` goes by: their right (1) as it goes, or left. */
+/**
+ * Which way the view comes round to whom the dodge in `cmd` goes by, from how it looks now: 1 to
+ * the left, where they will be then, or -1. A dodge ahead leaves them behind the player, a step
+ * back leaves them in front.
+ */
 export function passedOn(
   at: { readonly x: number; readonly z: number },
   cmd: Readonly<InputCommand>,
   foes: readonly Foe[],
 ): 1 | -1 {
-  const way = Math.atan2(cmd.moveX, cmd.moveY) - cmd.yaw;
   const f = passedBy(at, cmd, foes);
   if (!f) return 1;
-  // They stand to the left of the way it takes: it goes by on the right.
-  return (f.x - at.x) * Math.cos(way) + (f.z - at.z) * Math.sin(way) < 0 ? 1 : -1;
+  const way = wayOf(cmd);
+  const dx = f.x - at.x - Math.sin(way) * METRES;
+  const dz = f.z - at.z + Math.cos(way) * METRES;
+  return dx * Math.cos(cmd.yaw) - dz * Math.sin(cmd.yaw) < 0 ? 1 : -1;
 }

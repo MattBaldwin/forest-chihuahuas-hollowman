@@ -33,12 +33,24 @@ interface Run {
   then?: number;
   /** Let the stick go after this long (s). */
   until?: number;
+  /** Where they stand, and the stick with them (rad, to the right of the look; 0: ahead). */
+  bearing?: number;
   /** The enemy comes after the player, at a run, to where a Hollowed stops (1.1 m). */
   chases?: boolean;
 }
 
 function strike(run: Run) {
-  const { aspect, far, side, tap, stick = 0, until = Infinity, then = stick, chases } = run;
+  const {
+    aspect,
+    far,
+    side,
+    tap,
+    stick = 0,
+    until = Infinity,
+    then = stick,
+    chases,
+    bearing = 0,
+  } = run;
   const sim = createSim({ seed: 'strike', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
   sim.addPlayer('p', { displayName: 'P' });
   sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, x: 0, y: 0.02, z: 0, yaw: 0 });
@@ -60,7 +72,11 @@ function strike(run: Run) {
   const start = { ...state() };
   const id = sim.spawnCombatant({
     faction: 'HOLLOW',
-    position: { x: start.x, y: 0, z: start.z - far },
+    position: {
+      x: start.x + Math.sin(bearing) * far,
+      y: 0,
+      z: start.z - Math.cos(bearing) * far,
+    },
     yaw: Math.PI,
     healthMax: 5000,
   });
@@ -154,7 +170,11 @@ function strike(run: Run) {
     const t = i * DT;
     if (events.some((e) => e.includes('DAMAGED'))) to = then;
     const pushed = i >= 0 && t < until;
-    input.setTouchMove(pushed ? Math.sin(to) : 0, pushed ? Math.cos(to) : 0, false);
+    input.setTouchMove(
+      pushed ? Math.sin(bearing + to) : 0,
+      pushed ? Math.cos(bearing + to) : 0,
+      false,
+    );
     if (i === 0) input.touchAction('dodge', true);
     if (i === 1) input.touchAction('dodge', false);
     if (Math.abs(t - tap) < DT / 2) {
@@ -207,7 +227,16 @@ function strike(run: Run) {
         if (!swingAhead() && !fight.dodged) framing.settle();
       }
       if (!input.pushingOn) framing.ask();
-      const by = framing.turn(view, input.state.look.yaw, at, m.vx, m.vz, f, DT / FRAMES);
+      // Nobody is fought yet before the dodge.
+      const by = framing.turn(
+        view,
+        input.state.look.yaw,
+        at,
+        m.vx,
+        m.vz,
+        i < 0 ? null : f,
+        DT / FRAMES,
+      );
       if (by !== 0) input.turnView(by);
       Object.assign(cam, { focus: at, yaw: input.state.look.yaw, fighting: fight.fighting });
       cam.past = framing.passed;
@@ -332,6 +361,26 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
             .soft(Math.abs(end.x - end.me), `${where}: beside`)
             .toBeGreaterThan(aspect < 1 ? 0.2 : 0.09);
           expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(8);
+        }
+  });
+
+  it.each([
+    ['back, the stick at rest', Math.PI, 0],
+    ['back', Math.PI, 0.2],
+    ['to the right', Math.PI / 2, 0.2],
+    ['to the left', -Math.PI / 2, 0.2],
+  ])('a dodge %s: comes round the short way, and shows them', (_way, bearing, until) => {
+    for (const far of FAR)
+      for (const side of [1, -1] as const)
+        for (const chases of [false, true]) {
+          const r = strike({ aspect, far, side, tap: Infinity, until, chases, bearing });
+          const where = `${far} m, side ${side}, ${chases ? 'after them' : 'still'}`;
+          const most = Math.max(...r.map((s) => Math.abs(s.yaw))) * DEG;
+          expect.soft(most, `${where}: turned (degrees)`).toBeLessThan(120);
+          const end = r.at(-1)!;
+          expect.soft(end.cut, `${where}: beyond the edge`).toBeLessThan(0.02);
+          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(8);
+          expect.soft(Math.abs(end.aside), `${where}: off the look`).toBeLessThan(55);
         }
   });
 

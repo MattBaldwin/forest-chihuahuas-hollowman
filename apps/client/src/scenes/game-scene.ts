@@ -348,7 +348,7 @@ export function createGameScene({
   const groundAt = (x: number, z: number): number => (world ? world.surfaceAt(x, z) : Number.NaN);
 
   let meleeFor = 0;
-  /** The dodge just asked for goes round someone: by their right (1) or left (-1). */
+  /** The dodge just asked for goes round someone: the view comes round to the left (1) or right (-1). */
   let roundThem: 1 | -1 | 0 = 0;
   /** Who they are trading blows with (where they stand), or null. */
   let fought: { x: number; y: number; z: number } | null = null;
