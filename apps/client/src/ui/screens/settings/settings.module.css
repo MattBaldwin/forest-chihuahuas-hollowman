@@ -332,4 +332,21 @@
   .columns > .switchRow {
     align-self: end;
   }
+  /* #296 round 7: rows are the scarce thing sideways, width is not. A choice's label sits beside
+     its segments, and the section titles sit closer, so more than two rows show at once. */
+  .segmentedRow {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .segmentedRow > .rowLabel {
+    flex: none;
+  }
+  .segmentedRow > .segmented {
+    flex: 1;
+    min-width: 0;
+  }
+  .sectionTitle {
+    margin-bottom: 0;
+  }
 }
