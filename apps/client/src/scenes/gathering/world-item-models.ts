@@ -1,61 +1,55 @@
+import { requestRedraw } from '../../engine/still-frame';
 import { ItemType, type ContentRegistry } from '@fch/content';
 import {
-  Box3,
-  BufferAttribute,
   Color,
   DataTexture,
-  DoubleSide,
   Group,
-  Matrix4,
   Mesh,
   MeshStandardMaterial,
+  NoColorSpace,
   RGBAFormat,
+  RepeatWrapping,
   SRGBColorSpace,
   Vector2,
-  Vector3,
   type BufferGeometry,
   type Material,
   type Object3D,
   type Texture,
 } from 'three';
 import type { AssetManager } from '../../assets/asset-manager';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createItemModelKit, reduceScans } from '../../items/kit/kit';
-import type { ItemModel } from '../../items/model';
-import { ITEM_MODELS } from '../../items/registry';
+import type { GLTF } from '../../assets/three-loaders';
+import {
+  GROUND_BAKE_VERSION,
+  groundRef,
+  onStoredUvs,
+  type GroundModelExtras,
+  type GroundPartExtras,
+  type GroundTexture,
+} from '../../items/ground/baked';
+
+export {
+  GLINT,
+  GROUND_DETAIL,
+  MAX_SCALE,
+  MIN_SIZE,
+  dropScale,
+  groundModel,
+  layFlat,
+} from './ground-model';
 
 /**
  * Items on the ground drawn as their own models (#37: "finding something has to feel good").
  *
- * The models (#194) are built for the icon studio: real size, mixed materials. On the ground:
- * - **One shader program.** Every part gets one `MeshStandardMaterial` of the same kind as the
- *   world-item sack's (a colour map, a normal map, vertex colours, scalar roughness), so all
- *   items share the program the sack already compiles: nothing new on Low (40 programs).
- *   The material's own colour is baked into the vertex colours; sheen, clearcoat and the like
- *   are dropped, and everything is opaque.
- * - **Readable.** Small items are scaled up to `MIN_SIZE` across (at most `MAX_SCALE` times) so
- *   an acorn reads on the forest floor from a phone, and every model rests on the ground.
- * - **Lazy.** A model loads (from the `items` bundle) the first time its item lies in view;
- *   until then the caller keeps showing the sack.
+ * Each item model (#194) is re-made for the ground (`ground-model.ts`: one shader program, the
+ * sack's; readable size; resting on the ground) and **baked at build time** (#352,
+ * `scripts/ground-models/bake.ts`): the game loads a small Meshopt `.glb` per item from the
+ * `items` bundle and puts its materials back together from the file's extras
+ * (`items/ground/baked.ts`), with the shared surface maps and scans. No model is built in code
+ * on the main thread when a find appears (#341).
+ *
+ * **Lazy.** A model loads the first time its item lies in view; until then, and if it fails to
+ * load, the caller keeps showing the sack.
  */
-
-/**
- * Each part glows faintly with its own mean colour times this, so a find reads at night outside
- * the flashlight's beam (a uniform: no new shader program). Little against daylight.
- */
-export const GLINT = 0.12;
-
-/**
- * How finely an item on the ground is built (`ItemModelKit.detail`; the icon studio builds at 1).
- * A find is a few centimetres across on a phone screen: at full detail some models cost over
- * 100k triangles and seconds of a phone's main thread at the moment they are found (#341).
- */
-export const GROUND_DETAIL = 0.3;
-
-/** The smallest a dropped item is drawn across, metres. */
-export const MIN_SIZE = 0.26;
-/** The most a dropped item is enlarged. */
-export const MAX_SCALE = 4;
 
 /** A ready model: a template to clone (shared geometry and materials). */
 export interface DropModel {
@@ -76,181 +70,8 @@ function pixel(rgba: readonly [number, number, number, number], srgb: boolean): 
   return t;
 }
 
-/** The next animation frame (a resolved promise where there are no frames, as in tests). */
-function animationFrame(): Promise<void> {
-  if (typeof requestAnimationFrame !== 'function') return Promise.resolve();
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
-/** How much to scale a model `size` across so it reads on the ground. */
-export function dropScale(size: number): number {
-  if (!(size > 0)) return 1;
-  return Math.min(MAX_SCALE, Math.max(1, MIN_SIZE / size));
-}
-
-/**
- * `geometry` (in the model's space) with the material's colour baked into white-defaulted vertex
- * colours, and a UV set (zero where it had none). A double-sided part gets its back faces as
- * geometry (reversed, normals flipped): the ground material is one-sided, because double-sided
- * is another shader program.
- */
-function bake(
-  geometry: BufferGeometry,
-  color: Color,
-  hadVertexColors: boolean,
-  doubleSided: boolean,
-): BufferGeometry {
-  const g = geometry.index ? geometry.toNonIndexed() : geometry.clone();
-  const n = g.getAttribute('position').count;
-  const colors = new Float32Array(n * 3);
-  const existing = hadVertexColors ? g.getAttribute('color') : undefined;
-  for (let i = 0; i < n; i++) {
-    const r = existing ? existing.getX(i) : 1;
-    const gg = existing ? existing.getY(i) : 1;
-    const b = existing ? existing.getZ(i) : 1;
-    colors[i * 3] = r * color.r;
-    colors[i * 3 + 1] = gg * color.g;
-    colors[i * 3 + 2] = b * color.b;
-  }
-  g.setAttribute('color', new BufferAttribute(colors, 3));
-  if (!g.getAttribute('uv')) g.setAttribute('uv', new BufferAttribute(new Float32Array(n * 2), 2));
-  if (!g.getAttribute('normal')) g.computeVertexNormals();
-  for (const name of Object.keys(g.attributes)) {
-    if (!['position', 'normal', 'uv', 'color'].includes(name)) g.deleteAttribute(name);
-  }
-  return doubleSided ? withBackFaces(g) : g;
-}
-
-/** The part's own emissive, or a faint glow of its mean vertex colour if that is brighter. */
-function glint(geometry: BufferGeometry, own: Color | undefined, intensity: number): Color {
-  const colors = geometry.getAttribute('color');
-  const mean = new Color(0, 0, 0);
-  for (let i = 0; i < colors.count; i++) {
-    mean.r += colors.getX(i);
-    mean.g += colors.getY(i);
-    mean.b += colors.getZ(i);
-  }
-  mean.multiplyScalar(GLINT / Math.max(1, colors.count));
-  const lit = own ? own.clone().multiplyScalar(intensity) : new Color(0, 0, 0);
-  const sum = (c: Color) => c.r + c.g + c.b;
-  return sum(lit) > sum(mean) ? lit : mean;
-}
-
-/** A non-indexed geometry with every triangle also facing the other way. */
-function withBackFaces(g: BufferGeometry): BufferGeometry {
-  const n = g.getAttribute('position').count;
-  for (const name of Object.keys(g.attributes)) {
-    const a = g.getAttribute(name);
-    const size = a.itemSize;
-    const out = new Float32Array(n * 2 * size);
-    for (let i = 0; i < n * size; i++) out[i] = a.array[i] as number;
-    for (let t = 0; t < n; t += 3) {
-      // Triangle (a, b, c) again as (a, c, b).
-      for (const [k, from] of [
-        [0, 0],
-        [1, 2],
-        [2, 1],
-      ] as const) {
-        for (let c = 0; c < size; c++) {
-          const v = a.array[(t + from) * size + c] as number;
-          out[(n + t + k) * size + c] = name === 'normal' ? -v : v;
-        }
-      }
-    }
-    g.setAttribute(name, new BufferAttribute(out, size));
-  }
-  return g;
-}
-
-/**
- * How to turn a model so it lies on the ground: a flat thing modelled upright (a cloth facing the
- * icon camera) is laid down, its thin side up. Null when it already rests as it should.
- */
-export function layFlat(size: Vector3): 'X' | 'Z' | null {
-  const thin = Math.min(size.x, size.z);
-  if (thin >= size.y * FLAT) return null;
-  return size.z <= size.x ? 'Z' : 'X';
-}
-/** Thinner across than this fraction of its height, a model is laid flat. */
-const FLAT = 0.35;
-
-/** The model's meshes, re-made for the ground (see the module comment), scaled and grounded. */
-export function groundModel(
-  built: Object3D,
-  blank: { map: Texture; normalMap: Texture },
-): { template: Group; textures: Texture[]; geometries: BufferGeometry[]; materials: Material[] } {
-  built.updateMatrixWorld(true);
-  const template = new Group();
-  const textures: Texture[] = [];
-  const geometries: BufferGeometry[] = [];
-  const materials: Material[] = [];
-  /** Parts with the same material, merged: one draw call each (a cloth's threads are 18 parts). */
-  const groups = new Map<
-    string,
-    { std: Partial<MeshStandardMaterial>; name: string; parts: BufferGeometry[] }
-  >();
-  built.traverse((node) => {
-    if (!(node instanceof Mesh) || !node.visible) return;
-    const source = (Array.isArray(node.material) ? node.material[0] : node.material) as Material;
-    const std = source as Partial<MeshStandardMaterial>;
-    const geometry = bake(
-      node.geometry as BufferGeometry,
-      std.color instanceof Color ? std.color : new Color(1, 1, 1),
-      std.vertexColors === true && !!node.geometry.getAttribute('color'),
-      source.side === DoubleSide,
-    );
-    geometry.applyMatrix4(node.matrixWorld);
-    const key = [
-      std.map?.uuid ?? '-',
-      std.normalMap?.uuid ?? '-',
-      std.normalScale ? `${std.normalScale.x},${std.normalScale.y}` : '-',
-      std.roughness ?? '-',
-      std.metalness ?? '-',
-      std.emissive ? `${std.emissive.getHexString()}*${std.emissiveIntensity ?? 1}` : '-',
-    ].join('|');
-    const group = groups.get(key);
-    if (group) group.parts.push(geometry);
-    else groups.set(key, { std, name: source.name || node.name, parts: [geometry] });
-  });
-  for (const { std, name, parts } of groups.values()) {
-    const geometry = parts.length === 1 ? (parts[0] as BufferGeometry) : mergeGeometries(parts);
-    if (parts.length > 1) for (const part of parts) part.dispose();
-    const material = new MeshStandardMaterial({
-      name: `world-item:${name}`,
-      vertexColors: true,
-      map: std.map ?? blank.map,
-      normalMap: std.normalMap ?? blank.normalMap,
-      normalScale: std.normalScale?.clone() ?? new Vector2(1, 1),
-      roughness: std.roughness ?? 0.8,
-      metalness: std.metalness ?? 0,
-      emissive: glint(geometry, std.emissive, std.emissiveIntensity ?? 1),
-    });
-    for (const t of [std.map, std.normalMap]) if (t && !textures.includes(t)) textures.push(t);
-    const mesh = new Mesh(geometry, material);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    template.add(mesh);
-    geometries.push(geometry);
-    materials.push(material);
-  }
-  let box = new Box3().setFromObject(template);
-  const flat = layFlat(box.getSize(new Vector3()));
-  if (flat) {
-    // Thin along z: tip it back (+z turns up). Thin along x: onto its side (+x turns up).
-    const turn = new Matrix4();
-    if (flat === 'Z') turn.makeRotationX(-Math.PI / 2);
-    else turn.makeRotationZ(Math.PI / 2);
-    for (const g of geometries) g.applyMatrix4(turn);
-    box = new Box3().setFromObject(template);
-  }
-  const size = box.getSize(new Vector3());
-  const s = dropScale(Math.max(size.x, size.y, size.z));
-  // Rest on the ground (y = 0), centred over the drop point.
-  const centre = box.getCenter(new Vector3());
-  for (const g of geometries) g.translate(-centre.x, -box.min.y, -centre.z);
-  template.scale.setScalar(s);
-  return { template, textures, geometries, materials };
-}
+/** Anisotropy of the item surface maps (as the kit's and the painted ones are made). */
+const ANISOTROPY = 8;
 
 /**
  * Loads and caches ground models by item. `ready` is called when one finishes loading, so the
@@ -260,8 +81,6 @@ export function createWorldItemModels(
   assets: AssetManager,
   content: ContentRegistry,
   ready: (itemId: string) => void,
-  models: ReadonlyMap<string, ItemModel> = ITEM_MODELS,
-  nextFrame: () => Promise<void> = animationFrame,
 ): WorldItemModels {
   const blank = {
     map: pixel([255, 255, 255, 255], true),
@@ -269,30 +88,88 @@ export function createWorldItemModels(
   };
   const loaded = new Map<string, DropModel>();
   const loading = new Set<string>();
-  const owned: { textures: Texture[]; geometries: BufferGeometry[]; materials: Material[] }[] = [];
+  /** Every asset reference taken, released on dispose (the baked files and what they name). */
+  const held: string[] = [];
+  const owned: { textures: Texture[]; materials: Material[] } = { textures: [], materials: [] };
   let disposed = false;
 
-  /**
-   * One model built at a time, a frame apart, and its ground copy made the frame after: a
-   * backpack spilling four new items costs four short stalls, not one long one (#341).
-   */
-  let queue: Promise<void> = Promise.resolve();
-  const load = (itemId: string, model: ItemModel): Promise<void> => {
-    const run = queue.then(() => build(itemId, model));
-    queue = run.catch(() => undefined);
-    return run;
+  const take = async <T>(ref: string): Promise<T> => {
+    const value = await assets.acquire<T>(ref);
+    held.push(ref);
+    return value;
   };
-  const build = async (itemId: string, model: ItemModel): Promise<void> => {
-    await nextFrame();
+
+  /** The part's texture as it lay on the model, on the file's stored UVs. */
+  const texture = async (
+    spec: GroundTexture,
+    part: GroundPartExtras,
+    painted: Texture | null | undefined,
+  ): Promise<Texture> => {
+    const source = spec.source;
+    let shared: Texture | null | undefined;
+    if ('ref' in source) shared = await take<Texture>(source.ref);
+    else if ('scan' in source) {
+      const scan = await take<GLTF>(source.scan);
+      shared = (await scan.parser.getDependency('texture', source.texture)) as Texture;
+    } else shared = painted;
+    if (!shared) throw new Error('a texture the bake named is missing');
+    const t = shared.clone();
+    if (!('scan' in source)) {
+      t.wrapS = RepeatWrapping;
+      t.wrapT = RepeatWrapping;
+      t.anisotropy = ANISOTROPY;
+    }
+    const laid = onStoredUvs(spec, part.uv);
+    t.repeat.set(laid.repeat[0], laid.repeat[1]);
+    t.offset.set(laid.offset[0], laid.offset[1]);
+    t.center.set(spec.center[0], spec.center[1]);
+    t.rotation = 0;
+    t.colorSpace = spec.srgb ? SRGBColorSpace : NoColorSpace;
+    t.needsUpdate = true;
+    owned.textures.push(t);
+    return t;
+  };
+
+  const load = async (itemId: string, asset: string): Promise<void> => {
+    const gltf = await take<GLTF>(groundRef(asset));
+    const extras = gltf.scene.userData as Partial<GroundModelExtras>;
+    if (extras.version !== GROUND_BAKE_VERSION)
+      throw new Error(`baked as version ${String(extras.version)}, not ${GROUND_BAKE_VERSION}`);
+    const template = new Group();
+    for (const node of gltf.scene.children) {
+      const source = node as Mesh<BufferGeometry, MeshStandardMaterial>;
+      if (!source.isMesh) continue;
+      const part = source.userData as GroundPartExtras;
+      const map = part.map ? await texture(part.map, part, source.material.map) : blank.map;
+      const normalMap = part.normalMap
+        ? await texture(part.normalMap, part, source.material.normalMap)
+        : blank.normalMap;
+      const material = new MeshStandardMaterial({
+        name: `world-item:${part.name}`,
+        vertexColors: true,
+        map,
+        normalMap,
+        normalScale: new Vector2(part.normalScale[0], part.normalScale[1]),
+        roughness: part.roughness,
+        metalness: part.metalness,
+        emissive: new Color(part.emissive[0], part.emissive[1], part.emissive[2]),
+      });
+      owned.materials.push(material);
+      // The geometry is the file's (the asset manager owns it); its node holds the quantised
+      // positions' scale and offset.
+      const mesh = new Mesh(source.geometry, material);
+      mesh.position.copy(source.position);
+      mesh.quaternion.copy(source.quaternion);
+      mesh.scale.copy(source.scale);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      template.add(mesh);
+    }
+    template.scale.setScalar(extras.scale ?? 1);
     if (disposed) return;
-    const built = await model.build(createItemModelKit(assets, model, GROUND_DETAIL));
-    await reduceScans(built, GROUND_DETAIL);
-    await nextFrame();
-    if (disposed) return;
-    const ground = groundModel(built, blank);
-    owned.push(ground);
-    loaded.set(itemId, { template: ground.template });
+    loaded.set(itemId, { template });
     ready(itemId);
+    requestRedraw(); // a paused game's held picture shows it (#354)
   };
 
   return {
@@ -301,9 +178,8 @@ export function createWorldItemModels(
       if (done || loading.has(itemId)) return done ?? null;
       loading.add(itemId);
       const asset = content.get(ItemType, itemId)?.asset;
-      const model = asset === undefined ? undefined : models.get(asset);
-      if (model) {
-        load(itemId, model).catch((error: unknown) => {
+      if (asset !== undefined) {
+        load(itemId, asset).catch((error: unknown) => {
           // The sack stays: a drop is never invisible because its model failed.
           console.warn(`world item ${itemId}: no model (${String(error)})`);
         });
@@ -312,11 +188,9 @@ export function createWorldItemModels(
     },
     dispose() {
       disposed = true;
-      for (const o of owned) {
-        for (const g of o.geometries) g.dispose();
-        for (const m of o.materials) m.dispose();
-        for (const t of o.textures) t.dispose();
-      }
+      for (const m of owned.materials) m.dispose();
+      for (const t of owned.textures) t.dispose();
+      for (const ref of held.splice(0)) assets.release(ref);
       blank.map.dispose();
       blank.normalMap.dispose();
       loaded.clear();

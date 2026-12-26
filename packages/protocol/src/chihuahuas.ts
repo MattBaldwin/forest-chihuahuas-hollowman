@@ -1,0 +1,200 @@
+/**
+ * Recruiting wild chihuahuas, naming them, and each player's party (#64). The sim decides every
+ * outcome: clients send the intents below and draw what the events say.
+ *
+ * Parties belong to players: a record names its owner by `playerId`, never by an entity id, so a
+ * party survives reconnects and (later) saves. Records carry a `version` for those saves (#65 and
+ * the save system add to them; they never change what a field means).
+ *
+ * Names are chosen by players and shown to other players. The server is the only judge of a
+ * name, and every client draws names as plain text, never as markup.
+ *
+ * Extending: add fields, reasons and enum values; never rename or remove one in parallel mode.
+ */
+import type { EntityId } from './snapshot';
+
+/** The version of `PartyRecord` and `Party` this build writes. */
+export const PARTY_RECORD_VERSION = 1;
+
+/** One recruited chihuahua. */
+export interface PartyRecord {
+  version: number;
+  /** Stable for the life of the game: "send home" and "rename" refer to it. */
+  instanceId: string;
+  /** Its type, a `chihuahua` content id. */
+  chihuahuaId: string;
+  /** Its name: the player's choice, or the type's name until they choose one. */
+  name: string;
+  /** Whether the player has chosen its name yet (the naming prompt waits until then). */
+  named: boolean;
+  level: number;
+  /** The in-game day it joined. */
+  joinedDay: number;
+}
+
+/** A player's party: at most `MAX_PARTY_SIZE` records, in the order they joined. */
+export interface Party {
+  version: number;
+  /** The owner's `playerId`. */
+  owner: string;
+  members: PartyRecord[];
+}
+
+/** Why a party changed (in `PARTY_CHANGED`). */
+export const PARTY_CHANGE_REASONS = [
+  /** A chihuahua joined. */
+  'RECRUITED',
+  /** One was sent home (to make room for another, or later by choice). */
+  'SENT_HOME',
+  /** One was named. */
+  'NAMED',
+  /** Not a change: the whole party, sent on join, reconnect or reload. */
+  'SYNC',
+] as const;
+export type PartyChangeReason = (typeof PARTY_CHANGE_REASONS)[number];
+
+/** How a trial ended (in `TRIAL_ENDED`). */
+export const TRIAL_OUTCOMES = [
+  /** Done: it joins the party. */
+  'WON',
+  /** The owner went down, walked off, lost it or let it be driven off: it leaves for the day. */
+  'FAILED',
+  /** The owner left the game: no harm done, and it may be tried again. */
+  'ABANDONED',
+] as const;
+export type TrialOutcome = (typeof TRIAL_OUTCOMES)[number];
+
+/**
+ * Why a recruitment or a name was refused (`INTENT_RESULT.reason`, `RECRUIT_REFUSED.reason`,
+ * `NAME_REJECTED.reason`).
+ */
+export const RECRUIT_REFUSALS = [
+  /** The payload is malformed. */
+  'INVALID_INTENT',
+  /** No wild chihuahua there (or it left). */
+  'NO_TARGET',
+  /** Too far away. */
+  'OUT_OF_RANGE',
+  /** It has no such method, or the method cannot be used on a wild one (`PURIFY`). */
+  'NO_SUCH_METHOD',
+  /** An offering without everything it asks for: `RECRUIT_REFUSED.missing` says what. */
+  'MISSING_ITEMS',
+  /** The party is full and no member was chosen to send home. */
+  'PARTY_FULL',
+  /** The member chosen to send home is not in the party. */
+  'NO_SUCH_MEMBER',
+  /** Someone else got there first, or is already doing its trial. */
+  'ALREADY_CLAIMED',
+  /** It is provoked, warning, or yielding: it won't listen now. */
+  'NOT_LISTENING',
+  /** The player is already in a trial. */
+  'BUSY',
+  /** An offering other than what it asks for: it growls (a warning, then it bites). */
+  'WRONG_OFFER',
+  /** A trial of darkness while the player stands in light (by day, or by a fire): wait. */
+  'NEEDS_DARK',
+  /** Names: empty after trimming. */
+  'EMPTY',
+  /** Names: longer than `NAME_MAX_LENGTH`. */
+  'TOO_LONG',
+  /** Names: a character that is not allowed, or not starting with a letter. */
+  'CHARACTERS',
+  /** Names: another member of the party already has it. */
+  'DUPLICATE',
+  /** Names: the server's filter refused it. */
+  'BLOCKED',
+] as const;
+export type RecruitRefusal = (typeof RECRUIT_REFUSALS)[number];
+
+/** Names: the most characters (code points, after normalising). */
+export const NAME_MAX_LENGTH = 16;
+
+/** One item an offering lacks, and how many of it the player has. */
+export interface MissingItem {
+  itemId: string;
+  needed: number;
+  have: number;
+}
+
+declare module './intent' {
+  interface IntentPayloads {
+    /**
+     * Try to recruit wild chihuahua `targetEntity` by its recruitment method `method` (an index
+     * into the type's `recruitment`). An offering starts an interaction channel and the items are
+     * taken, all at once, only when it completes; a trial starts the trial. With a full party,
+     * `sendHome` names the member that makes room, and leaves only if the recruitment succeeds.
+     * `items`, when given, is what the player offers: anything but the type's ask is a wrong
+     * offer, and it growls.
+     */
+    RECRUIT: {
+      targetEntity: EntityId;
+      method: number;
+      sendHome?: string;
+      items?: { itemId: string; count: number }[];
+    };
+    /** Name party member `instanceId`. Answered `ok`, or refused with a name reason. */
+    NAME_CHIHUAHUA: { instanceId: string; name: string };
+    /** Send party member `instanceId` home now (it leaves the party). */
+    PARTY_SEND_HOME: { instanceId: string };
+  }
+}
+
+declare module './messages' {
+  interface SimEventPayloads {
+    /** The owner's whole party now. Private: `audience` is the owner. */
+    PARTY_CHANGED: { reason: PartyChangeReason; party: Party; instanceId?: string };
+    /**
+     * `entityId` recruited a chihuahua: the room hears of it (public). `chihuahuaEntity` was the
+     * wild one, which leaves the world.
+     */
+    CHIHUAHUA_RECRUITED: {
+      entityId: EntityId;
+      playerId: string;
+      chihuahuaEntity: EntityId;
+      chihuahuaId: string;
+      rarity: string;
+      instanceId: string;
+      name: string;
+    };
+    /**
+     * A recruitment didn't happen, for a reason the player should see (an offering that lacks
+     * items, a full party, someone else first). Private: `audience` is the player.
+     */
+    RECRUIT_REFUSED: {
+      entityId: EntityId;
+      chihuahuaEntity: EntityId;
+      reason: RecruitRefusal;
+      missing?: MissingItem[];
+    };
+    /**
+     * `entityId` began a trial with wild chihuahua `chihuahuaEntity`: `challenge` is the type's
+     * trial challenge, lasting `seconds` when timed. Public, so helpers can see it.
+     */
+    TRIAL_STARTED: {
+      entityId: EntityId;
+      playerId: string;
+      chihuahuaEntity: EntityId;
+      challenge: string;
+      seconds?: number;
+      /** Players counted for co-op scaling, the owner included. */
+      players: number;
+    };
+    /** How far a trial is: `progress` from 0 to 1. Private to the owner, about once a second. */
+    TRIAL_PROGRESS: { entityId: EntityId; chihuahuaEntity: EntityId; progress: number };
+    /** A trial ended. Public. */
+    TRIAL_ENDED: {
+      entityId: EntityId;
+      playerId: string;
+      chihuahuaEntity: EntityId;
+      outcome: TrialOutcome;
+    };
+    /**
+     * What type wild chihuahuas are (not in the snapshot): sent to everyone as each one appears,
+     * and in `full` to a client that joins or reconnects. A gone one's id may be reused: a later
+     * entry for the same id replaces it, and only `CHIHUAHUA` entities count.
+     */
+    WILD_CHIHUAHUAS: { full: boolean; chihuahuas: { entity: EntityId; chihuahuaId: string }[] };
+    /** A name was refused: the prompt stays, with the reason. Private to the player. */
+    NAME_REJECTED: { instanceId: string; reason: RecruitRefusal };
+  }
+}

@@ -222,7 +222,9 @@ export function receiveInteractionEvents(events: readonly SimEvent[]): void {
           ? `${progressive(prompt.verb)} ${prompt.name}`
           : expected?.kind === e.target.kind
             ? expected.label
-            : 'Working…';
+            : e.target.kind === 'CHIHUAHUA'
+              ? 'Offering…'
+              : 'Working…';
       expected = null;
       channel = { target: e.target, label, startedAt: now(), durationMs: e.durationMs };
       changed = true;

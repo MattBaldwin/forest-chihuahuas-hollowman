@@ -83,6 +83,12 @@ spawning on for that game (#46): it is off in the shipped game until the creatur
 models. Its **Chihuahuas** switch does the same for wild chihuahuas (#64): the first one
 turns up near camp at once, drawn as the look-dev stand-in.
 
+Near a wild chihuahua the HUD shows what it asks for (#64): an offering, said on the button with
+what is missing, or a trial (DUEL, DEFEND, ENDURE_DARK, FOLLOW) with a progress bar and a pointer
+to it. It joins under its type's name at once; a small prompt to name it waits for a calm moment.
+The party list sits at the top of the screen. `?kit=1&spawn=chihuahua.standard` puts one within
+reach, with marshmallows in the pack.
+
 `?debug=gl` is for a device you cannot attach a debugger to, such as a phone: a screenshot of it
 shows the GPU, the extensions that decide the render formats, the formats chosen, GL and shader
 errors, console warnings and the average colour of the canvas. With it, `&nopost`, `&nolut`,
