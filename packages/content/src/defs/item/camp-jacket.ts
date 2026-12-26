@@ -3,7 +3,8 @@ import ItemType from '../../types/item';
 export default ItemType.define({
   id: 'item.camp-jacket',
   name: 'Camp Jacket',
-  description: 'Waxed canvas, patched at the elbows. Turns a scratch into a bruise.',
+  description:
+    'Layers of cloth stitched with fiber, patched at the elbows. Turns a scratch into a bruise.',
   rarity: 'NORMAL',
   category: 'ARMOR',
   tier: 'IMPROVISED',
