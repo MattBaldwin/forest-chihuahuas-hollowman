@@ -2,6 +2,8 @@ import { ItemType, LootTableType } from '@fch/content';
 import {
   Box3,
   BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
   Color,
   DataTexture,
   DoubleSide,
@@ -10,17 +12,20 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
+  RepeatWrapping,
+  SRGBColorSpace,
   SphereGeometry,
+  Texture,
+  Vector2,
   Vector3,
 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AssetManager } from '../src/assets/asset-manager';
 import { gameContent } from '../src/content';
-import type { ItemModel } from '../src/items/model';
+import { GROUND_BAKE_VERSION, onStoredUvs, type GroundPartExtras } from '../src/items/ground/baked';
 import { ITEM_MODELS } from '../src/items/registry';
 import {
   GLINT,
-  GROUND_DETAIL,
   MAX_SCALE,
   MIN_SIZE,
   createWorldItemModels,
@@ -30,6 +35,74 @@ import {
 } from '../src/scenes/gathering/world-item-models';
 
 const blank = { map: new DataTexture(), normalMap: new DataTexture() };
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+const SURFACE = new Texture();
+const BONE_GEOMETRY = new BufferGeometry();
+
+/**
+ * An asset manager holding one baked ground model (the bone's: a textured part and a plain one)
+ * and the surface map it names, counting references.
+ */
+function fakeAssets(version = GROUND_BAKE_VERSION) {
+  const counts: Record<string, number> = {};
+  const part = (geometry: BufferGeometry, extras: GroundPartExtras) => {
+    const mesh = new Mesh(geometry, new MeshStandardMaterial());
+    mesh.userData = extras;
+    return mesh;
+  };
+  const textured = part(BONE_GEOMETRY, {
+    name: 'bone',
+    map: {
+      source: { ref: 'textures/props/item-bone-diff' },
+      repeat: [2, 1],
+      offset: [0, 0],
+      rotation: 0,
+      center: [0, 0],
+      srgb: true,
+    },
+    normalMap: null,
+    normalScale: [1, -1],
+    roughness: 0.7,
+    metalness: 0,
+    emissive: [0.01, 0.02, 0.03],
+    uv: { min: [0.5, 0], size: [2, 2] },
+  });
+  textured.position.set(0.1, 0.2, 0.3);
+  textured.scale.setScalar(0.5);
+  const plain = part(new BufferGeometry(), {
+    name: 'knob',
+    map: null,
+    normalMap: null,
+    normalScale: [1, 1],
+    roughness: 0.8,
+    metalness: 0,
+    emissive: [0, 0, 0],
+    uv: { min: [0, 0], size: [1, 1] },
+  });
+  const scene = new Group().add(textured, plain);
+  scene.userData = { version, asset: 'models/items/bone', scale: 2.5 };
+  const values: Record<string, unknown> = {
+    'models/ground/bone': { scene },
+    'textures/props/item-bone-diff': SURFACE,
+  };
+  return Object.assign(
+    {
+      acquire(ref: string) {
+        const value = values[ref];
+        if (value === undefined) return Promise.reject(new Error(`no asset ${ref}`));
+        counts[ref] = (counts[ref] ?? 0) + 1;
+        return Promise.resolve(value);
+      },
+      release(ref: string) {
+        counts[ref] = (counts[ref] ?? 0) - 1;
+        if (counts[ref] === 0) delete counts[ref];
+      },
+    } as unknown as AssetManager,
+    { held: () => ({ ...counts }) },
+  );
+}
 
 /** An 8 cm item of two parts with different kinds of material, floating off the origin. */
 function tinyItem(): Group {
@@ -115,31 +188,112 @@ describe('items on the ground as their own models (#37)', () => {
     expect(ys.filter((y) => y < 0)).toHaveLength(6);
   });
 
-  it('loads a model the first time it is asked for, then serves it', async () => {
-    const bone = gameContent().get(ItemType, 'item.bone');
-    expect(bone?.asset).toBeTruthy();
-    const fake: ItemModel = {
-      asset: bone!.asset,
-      uses: [],
-      build: () => Promise.resolve(tinyItem()),
-    };
+  it('loads a baked model the first time it is asked for, puts its material back, then serves it', async () => {
+    const assets = fakeAssets();
     const ready: string[] = [];
-    const models = createWorldItemModels(
-      {} as AssetManager,
-      gameContent(),
-      (id) => ready.push(id),
-      new Map([[fake.asset, fake]]),
-    );
+    const models = createWorldItemModels(assets, gameContent(), (id) => ready.push(id));
     expect(models.get('item.bone')).toBeNull(); // starts loading
     expect(models.get('item.bone')).toBeNull(); // still loading, once
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     expect(ready).toEqual(['item.bone']);
-    expect(models.get('item.bone')?.template.children).toHaveLength(2);
-    // No model for it: stays a sack, and is never "ready".
+    const template = models.get('item.bone')!.template;
+    expect(template.scale.x).toBe(2.5);
+    expect(template.children).toHaveLength(2);
+    const [textured, plain] = template.children as Mesh<BufferGeometry, MeshStandardMaterial>[];
+    // The file's geometry and its node's (quantisation) transform, with the sack's kind of material.
+    expect(textured!.geometry).toBe(BONE_GEOMETRY);
+    expect(textured!.position.toArray()).toEqual([0.1, 0.2, 0.3]);
+    expect(textured!.scale.toArray()).toEqual([0.5, 0.5, 0.5]);
+    expect(textured!.castShadow && textured!.receiveShadow).toBe(true);
+    const m = textured!.material;
+    expect(m).toBeInstanceOf(MeshStandardMaterial);
+    expect(m.vertexColors).toBe(true);
+    expect(m.roughness).toBe(0.7);
+    expect(m.normalScale.toArray()).toEqual([1, -1]);
+    expect(m.emissive.toArray()).toEqual([0.01, 0.02, 0.03]);
+    // The shared surface map, cloned and laid on the stored UVs (`onStoredUvs`).
+    expect(m.map!.source).toBe(SURFACE.source);
+    expect(m.map).not.toBe(SURFACE);
+    expect(m.map!.repeat.toArray()).toEqual([4, 2]);
+    expect(m.map!.offset.toArray()).toEqual([1, 0]);
+    expect(m.map!.wrapS).toBe(RepeatWrapping);
+    expect(m.map!.colorSpace).toBe(SRGBColorSpace);
+    // A part without maps gets the blank ones, so it is still the one shader program.
+    const p = plain!.material;
+    expect(p.map).toBeInstanceOf(DataTexture);
+    expect(p.normalMap).toBeInstanceOf(DataTexture);
+    expect(p.normalMap).toBe(m.normalMap); // the one blank, shared
+    // An item with no baked file stays a sack, and is never "ready".
     expect(models.get('item.wood')).toBeNull();
-    await new Promise((r) => setTimeout(r, 0));
+    await settle();
     expect(ready).toEqual(['item.bone']);
+    // Every reference it took is given back.
     models.dispose();
+    expect(assets.held()).toEqual({});
+  });
+
+  it('refuses a file baked in another format: the sack stays', async () => {
+    const assets = fakeAssets(GROUND_BAKE_VERSION + 1);
+    const ready: string[] = [];
+    const models = createWorldItemModels(assets, gameContent(), (id) => ready.push(id));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(models.get('item.bone')).toBeNull();
+    await settle();
+    expect(ready).toEqual([]);
+    expect(models.get('item.bone')).toBeNull();
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+    models.dispose();
+  });
+
+  it('lays a texture on the stored UVs exactly as it lay on the real ones (#352)', () => {
+    const uv = { min: [-1.5, 0.25] as [number, number], size: [3, 0.5] as [number, number] };
+    const t = {
+      repeat: [2, 3] as [number, number],
+      offset: [0.1, -0.2] as [number, number],
+      center: [0.5, 0.25] as [number, number],
+    };
+    const real = new Texture();
+    real.repeat.set(...t.repeat);
+    real.offset.set(...t.offset);
+    real.center.set(...t.center);
+    real.updateMatrix();
+    const laid = onStoredUvs(t, uv);
+    const stored = new Texture();
+    stored.repeat.set(...laid.repeat);
+    stored.offset.set(...laid.offset);
+    stored.center.set(...t.center);
+    stored.updateMatrix();
+    for (const [u, v] of [
+      [0, 0],
+      [1, 1],
+      [0.3, 0.8],
+      [0.9, 0.1],
+    ] as const) {
+      const a = new Vector2(uv.min[0] + uv.size[0] * u, uv.min[1] + uv.size[1] * v).applyMatrix3(
+        real.matrix,
+      );
+      const b = new Vector2(u, v).applyMatrix3(stored.matrix);
+      expect(b.x).toBeCloseTo(a.x, 10);
+      expect(b.y).toBeCloseTo(a.y, 10);
+    }
+  });
+
+  it("counts a NaN in a model's own colours as 0, so the part keeps its glint (#352)", () => {
+    const geometry = new BoxGeometry(0.05, 0.05, 0.05);
+    const n = geometry.getAttribute('position').count;
+    const own = new Float32Array(n * 3).fill(0.5);
+    own[2] = Number.NaN;
+    geometry.setAttribute('color', new BufferAttribute(own, 3));
+    const g = new Group().add(
+      new Mesh(geometry, new MeshStandardMaterial({ vertexColors: true, color: 0x808080 })),
+    );
+    const { geometries, materials } = groundModel(g, blank);
+    const colors = Array.from(geometries[0]!.getAttribute('color').array as Float32Array);
+    expect(colors.every(Number.isFinite)).toBe(true);
+    expect(colors[2]).toBe(0);
+    const m = materials[0] as MeshStandardMaterial;
+    expect(m.emissive.toArray().every(Number.isFinite)).toBe(true);
   });
 
   it('merges the parts that share a material into one draw (#341)', () => {
@@ -160,53 +314,6 @@ describe('items on the ground as their own models (#37)', () => {
         (a, b) => a - b,
       ),
     );
-  });
-
-  it('builds items for the ground at GROUND_DETAIL, one at a time, a frame apart (#341)', async () => {
-    const content = gameContent();
-    const [a, b] = ['item.bone', 'item.wood'].map((id) => content.get(ItemType, id)!.asset);
-    const log: string[] = [];
-    const fake = (asset: string): ItemModel => ({
-      asset,
-      uses: [],
-      build: (kit) => {
-        log.push(`build ${asset} at ${kit.detail}`);
-        return Promise.resolve(tinyItem());
-      },
-    });
-    const frames: (() => void)[] = [];
-    const nextFrame = () => new Promise<void>((resolve) => frames.push(resolve));
-    const settle = async () => {
-      for (let k = 0; k < 10; k++) await Promise.resolve();
-    };
-    /** The next frame: whatever waits for it runs, as far as it goes before waiting again. */
-    const frame = async () => {
-      await settle();
-      frames.shift()?.();
-      await settle();
-    };
-    const ready: string[] = [];
-    const models = createWorldItemModels(
-      {} as AssetManager,
-      content,
-      (id) => ready.push(id),
-      new Map([
-        [a!, fake(a!)],
-        [b!, fake(b!)],
-      ]),
-      nextFrame,
-    );
-    models.get('item.bone');
-    models.get('item.wood');
-    await frame();
-    expect(log).toEqual([`build ${a} at ${GROUND_DETAIL}`]);
-    await frame(); // the bone's ground copy, the frame after its build
-    expect(ready).toEqual(['item.bone']);
-    await frame();
-    expect(log).toEqual([`build ${a} at ${GROUND_DETAIL}`, `build ${b} at ${GROUND_DETAIL}`]);
-    await frame();
-    expect(ready).toEqual(['item.bone', 'item.wood']);
-    models.dispose();
   });
 
   it('has a model for every item a shipped loot table can give', () => {
