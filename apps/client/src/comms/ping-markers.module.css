@@ -277,6 +277,13 @@
   box-shadow: 0 0 0 2px rgb(9 12 16 / 75%);
 }
 
+.marker[data-layout='ring'] .arrow {
+  left: -38px;
+  top: -38px;
+  width: 76px;
+  height: 76px;
+}
+
 .marker[data-layout='ring'] .badge::after {
   border-color: var(--ping-color);
 }
