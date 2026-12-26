@@ -118,6 +118,11 @@ export interface PredictorOptions {
   /** Where water is too deep to wade: must match the authority's world (absent: nowhere). */
   deepWaterAt?: (x: number, z: number) => boolean;
   movement?: Partial<MovementConfig>;
+  /**
+   * Whether the authority has the downed rules (`WELCOME.downedRules`, #42): with them a downed
+   * player crawls, without them a defeated one cannot move. Default off, as the authority's.
+   */
+  downedRules?: boolean;
   /** Keep predicted states for this many inputs (older ones cannot be reconciled against). */
   historySize?: number;
 }
@@ -165,6 +170,7 @@ export class Predictor {
       othersAround: () => this.othersNow(),
       staticWorld: options.staticWorld,
       ...(options.deepWaterAt ? { deepWaterAt: options.deepWaterAt } : {}),
+      downedRulesOn: options.downedRules ?? false,
       ...(options.movement ? { config: { movement: options.movement } } : {}),
     });
     this.historySize = options.historySize ?? 64;

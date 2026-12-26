@@ -111,6 +111,12 @@ export {
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
 export {
+  default as DeathRulesType,
+  DEATH_LOSSES,
+  type DeathLoss,
+  type DeathRulesDef,
+} from './types/death-rules';
+export {
   default as LootTableType,
   checkLootTables,
   GuaranteedDrop,

@@ -1,3 +1,4 @@
+import type { DownedState } from './downed';
 import type { AttackKind, CombatAction, DamageType, HitLocation } from './combat';
 import type { CharacterStatsState, EquipmentChangeReason, EquipmentState } from './equipment';
 import type { ErrorCode } from './errors';
@@ -73,6 +74,12 @@ export interface WelcomeMessage {
    */
   worldgenVersion?: number;
   worldContentHash?: string;
+  /**
+   * Whether this game has the downed rules (#42; off in every shipped preset until their screens
+   * pass review). Prediction needs it: a downed player crawls, a defeated one without the rules
+   * cannot move. Absent means off.
+   */
+  downedRules?: boolean;
 }
 
 /**
@@ -186,6 +193,8 @@ export interface RosterEntry {
   equipment?: VisibleEquipment;
   /** The light the player carries (#32); omitted when they carry none. */
   light?: LightState;
+  /** Set while the player is down (#42). */
+  downed?: DownedState;
 }
 
 /**

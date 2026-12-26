@@ -3,6 +3,7 @@
  * `defineSystem(...)` and append it to this array (order is decided by each
  * system's `stage` and `order`, not by its position here).
  */
+import { downedSystem } from './downed';
 import { characterMotorSystem, physicsStepSystem } from './character-motor';
 import { combatControlSystem } from './combat-control';
 import { combatHitsSystem } from './combat-hits';
@@ -29,6 +30,7 @@ export const SYSTEMS: readonly SystemDef[] = [
   interactionSystem,
   xpAwardsSystem,
   lightSystem,
+  downedSystem,
   enemyAiSystem,
   enemyMovementSystem,
   softBodiesSystem,

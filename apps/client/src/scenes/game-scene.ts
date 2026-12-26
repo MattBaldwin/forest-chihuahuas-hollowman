@@ -520,7 +520,10 @@ export function createGameScene({
       // The predictor itself, not a hand-written stand-in for it: one that left out
       // `setEquipment` had every armed swing predicted with bare-hand timings (#310).
       const deepWaterAt = (x: number, z: number) => water?.waterAt(x, z)?.deep ?? false;
-      session.enablePrediction((spawn) => new Predictor({ staticWorld, deepWaterAt }, spawn));
+      session.enablePrediction((spawn) => {
+        const downedRules = session?.welcome?.downedRules ?? false;
+        return new Predictor({ staticWorld, deepWaterAt, downedRules }, spawn);
+      });
       if (DEBUG_HANDLES)
         Object.assign(window, {
           __FCH_SESSION__: session,

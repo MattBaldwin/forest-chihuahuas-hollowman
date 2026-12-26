@@ -25,10 +25,13 @@ import {
   type Phase,
   type ProgressionState,
   type SessionLength,
+  type PackState,
   type SimEvent,
   type WorldSnapshot,
 } from '@fch/protocol';
 import {
+  DeathRulesType,
+  type DeathRulesDef,
   EnemyTableType,
   ChihuahuaType,
   EnemyType,
@@ -70,6 +73,7 @@ import { DEFAULT_COMBAT, type CombatConfig } from './combat/config';
 import { createWeaponLookup, resolveAttack } from './combat/weapons';
 import { createComponents, setVec3 } from './components';
 import { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
+import { createDownedRules } from './downed/downed';
 import { createEquipmentActions } from './equipment/actions';
 import { PLAYER_SLOT_KINDS } from './equipment/equipment';
 import { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
@@ -195,6 +199,13 @@ export interface SimOptions {
    */
   containersOn?: boolean;
   /**
+   * Whether this game has the downed rules (#42): downed, crawl, revive, bleed-out, the death
+   * pack and the team wipe. Defaults to the session preset it starts with
+   * (`session-preset.downedRules`, off in every preset for now); test-kit, dev and test builds
+   * turn them on. Off: a player at 0 health is defeated, cannot move and is struck no more.
+   */
+  downedRulesOn?: boolean;
+  /**
    * Whether this game has crafting (#307). Defaults to the session preset it starts with
    * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
    */
@@ -213,6 +224,8 @@ export interface SimOptions {
   isInLight?: LightQuery;
   /** Override the content's `progression` (XP curve, rewards) for tests. */
   progression?: ProgressionRules;
+  /** Override the content's `death-rules` (#42) for tests. */
+  deathRules?: DeathRulesDef;
   /**
    * Start the game further along than a new game (#306: test starts; single-player saves, #88):
    * the day and phase, the stash, and each listed player's XP, gear, pack, flashlight charge and
@@ -358,6 +371,8 @@ export interface Sim {
   readonly lootSeed: Seed;
   /** Whether this game has lootable containers (`SimOptions.containersOn`, #37). */
   readonly containersOn: boolean;
+  /** Whether this game has the downed rules (`SimOptions.downedRulesOn`, #42). */
+  readonly downedRulesOn: boolean;
   /** Whether this game has crafting (`SimOptions.craftingOn`, #307). */
   readonly craftingOn: boolean;
   readonly mode: GameMode;
@@ -425,6 +440,13 @@ export interface Sim {
    * once the game is running.
    */
   setStartPhase(phase: Phase): void;
+  /**
+   * Every pack lying in the world (#42) as `PACK_CHANGED` (`SYNC`) events, for an arriving
+   * player. Not emitted: adapters send them to that client.
+   */
+  packSync(): SimEvent[];
+  /** Every pack lying in the world, where it lies, whose it is and what is in it (#42). */
+  getPacks(): PackState[];
   /** The day/night clock as a `PHASE_SYNC` event. Not emitted: adapters send it to a client. */
   phaseSync(): SimEvent;
   /**
@@ -643,6 +665,12 @@ export function createSim(options: SimOptions): Sim {
   ];
   const world: SimWorld = createWorld({ c });
   const events = new EventBus();
+  const content = options.content ?? defaultContent();
+  const presets = content.all(SessionPresetType);
+  // Fixed when the game is made, like containers: every multiplayer preset agrees on it.
+  const downedRulesOn =
+    options.downedRulesOn ??
+    sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').downedRules;
   const movement = { ...DEFAULT_MOVEMENT, ...options.config?.movement };
   const config: SimConfig = {
     movement,
@@ -655,11 +683,14 @@ export function createSim(options: SimOptions): Sim {
       },
       ...options.config?.equipment,
     },
-    combat: { ...DEFAULT_COMBAT, ...options.config?.combat },
+    combat: {
+      ...DEFAULT_COMBAT,
+      ...options.config?.combat,
+      // Without the downed rules a defeated player cannot move, as before #42.
+      ...(downedRulesOn ? {} : { downedMoveFactor: 0 }),
+    },
     interaction: { ...DEFAULT_INTERACTION, ...options.config?.interaction },
   };
-  const content = options.content ?? defaultContent();
-  const presets = content.all(SessionPresetType);
   // The preset in force (the lobby can change it before the first tick).
   let preset = sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD');
   const clock = new PhaseClock(preset);
@@ -819,6 +850,51 @@ export function createSim(options: SimOptions): Sim {
     groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
   });
   interactions.register(stash.provider);
+  /**
+   * What every player starts out with, joining or respawned at camp (#42): today, the player's
+   * light (the flashlight) at full charge, switched as content says. One place, so a respawn
+   * can never give back less than a new game.
+   */
+  const startOut = (eid: number): void => {
+    if (lights.has(lightConfig.playerLight)) light.attach(eid, lightConfig.playerLight);
+  };
+  const deathRules = options.deathRules ?? content.all(DeathRulesType)[0];
+  if (!deathRules) throw new Error('createSim: the content has no death-rules');
+  const downed = downedRulesOn
+    ? createDownedRules({
+        world,
+        c,
+        events,
+        tick: () => tick,
+        nowMs: () => tick * TICK_MS,
+        alone: options.mode === 'SINGLE_PLAYER',
+        rules: deathRules,
+        clock,
+        inventory,
+        equipment,
+        packSeconds: config.interaction.pickupSeconds,
+        startOut,
+        players: () => players.values(),
+        respawnPoint: (eid) => {
+          // The camp ring players first spawn on, at their place in join order.
+          const slot = Math.max(0, [...players.values()].indexOf(eid));
+          const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
+          const x = Math.cos(angle) * 2;
+          const z = Math.sin(angle) * 2;
+          return { x, y: (physics.groundHeightAt(x, z) ?? 0) + 0.05, z };
+        },
+        place: (eid, feet) => {
+          setVec3(Transform, eid, feet.x, feet.y, feet.z);
+          physics.setCharacterPosition(eid, feet);
+        },
+        groundAt: (x, z) => physics.groundHeightAt(x, z),
+        ...(terrain ? { waterDepthAt: (x: number, z: number) => terrain.waterDepthAt(x, z) } : {}),
+      })
+    : undefined;
+  if (downed) {
+    interactions.register(downed.reviveProvider);
+    interactions.register(downed.packProvider);
+  }
   const lootSeed = options.lootSeed ?? options.seed;
   // Its own root: loot depends on the game's loot seed, never on the world or other systems.
   const lootRng = createRng(lootSeed).fork('loot');
@@ -939,6 +1015,7 @@ export function createSim(options: SimOptions): Sim {
       clock,
       interactions,
       progression,
+      ...(downed ? { downed } : {}),
       ai,
       observation,
       ...(options.othersAround ? { othersAround: options.othersAround } : {}),
@@ -993,6 +1070,8 @@ export function createSim(options: SimOptions): Sim {
       if (visible) state.player.equipment = visible;
       const carried = light.state(eid);
       if (carried) state.player.light = carried;
+      const down = downed?.stateOf(eid);
+      if (down) state.player.downed = down;
     }
     const fight = Combat.state[eid];
     if (fight && Health.current[eid] !== undefined) {
@@ -1044,6 +1123,7 @@ export function createSim(options: SimOptions): Sim {
     seed: options.seed,
     lootSeed,
     containersOn,
+    downedRulesOn,
     craftingOn,
     mode: options.mode,
     events,
@@ -1145,7 +1225,7 @@ export function createSim(options: SimOptions): Sim {
       Inventory.state[eid] = createInventory(config.inventory.playerSlots);
       progression.init(eid);
       equipment.init(eid);
-      if (lights.has(lightConfig.playerLight)) light.attach(eid, lightConfig.playerLight);
+      startOut(eid);
       initFighter(eid, PLAYER_FACTION, config.combat.playerHealthMax);
       Transform.yaw[eid] = syaw;
       setVec3(Velocity, eid, 0, 0, 0);
@@ -1166,6 +1246,7 @@ export function createSim(options: SimOptions): Sim {
       if (eid === undefined) return;
       players.delete(playerId);
       inputQueues.delete(eid);
+      downed?.forget(eid);
       interactions.forget(eid);
       physics.removeCharacter(eid);
       for (const store of PLAYER_COMPONENTS) {
@@ -1310,6 +1391,8 @@ export function createSim(options: SimOptions): Sim {
       take: (itemId, count) => stash.take(itemId, count),
     },
     stashSync: () => stash.sync(),
+    packSync: () => downed?.sync(tick) ?? [],
+    getPacks: () => downed?.packs() ?? [],
 
     getEquipment(playerId) {
       const eid = players.get(playerId);

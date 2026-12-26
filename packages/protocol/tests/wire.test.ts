@@ -173,6 +173,7 @@ describe('quantization', () => {
       connected: true,
       stamina: 42.5,
       light: { sourceId: 'light.flashlight', on: true, radius: 18, intensity: 1, cone: 0.7 },
+      downed: { bleedOutEndsTick: 640, alone: false },
     } satisfies Required<PlayerState>;
     const full = {
       kind: 'PLAYER',

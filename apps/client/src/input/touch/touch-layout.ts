@@ -22,7 +22,7 @@ export type TouchButtonId =
  *   still fight back);
  * - THREAT: a hostile is near.
  */
-export type TouchVisibility = 'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT';
+export type TouchVisibility = 'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT' | 'ON_FEET';
 
 export type TouchIcon = TouchButtonId;
 
@@ -64,7 +64,7 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     label: 'Jump',
     icon: 'jump',
     behavior: { kind: 'PRESS', action: 'jump' },
-    visibility: 'ALWAYS',
+    visibility: 'ON_FEET',
   },
   {
     id: 'dodge',
@@ -85,7 +85,7 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     label: 'Crouch',
     icon: 'crouch',
     behavior: { kind: 'TOGGLE', action: 'crouch' },
-    visibility: 'ALWAYS',
+    visibility: 'ON_FEET',
   },
   {
     id: 'flashlight',
@@ -283,6 +283,8 @@ export interface TouchContext {
   armed: boolean;
   /** A hostile is near. */
   threat: boolean;
+  /** The local player is down (#42): they can only crawl, so jump and crouch go. */
+  down?: boolean;
 }
 
 export function buttonVisible(def: TouchButtonDef, ctx: TouchContext): boolean {
@@ -295,5 +297,7 @@ export function buttonVisible(def: TouchButtonDef, ctx: TouchContext): boolean {
       return ctx.armed || ctx.threat;
     case 'THREAT':
       return ctx.threat;
+    case 'ON_FEET':
+      return !ctx.down;
   }
 }
