@@ -205,106 +205,86 @@
 }
 
 /*
- * A plate marker (#296 round 8: a downed teammate). One solid plate in the item tag's ink and
- * edge weight, never see-through, so it reads over a lamp post, sky or grass alike: the glyph,
- * the name, the state ("DOWN 9:22") and, quieter, the distance. The stem is one plain line to a
- * plain dot; there is no ring or glow round it.
+ * A ring marker (#296 round 10: a downed teammate). A compact disc on the body: the fallen
+ * figure on the HUD's ink, a ring round it that empties as their time runs out, and a short stem
+ * down onto them. No words here: who, how long and how far are in the rows at the top.
  */
-.marker[data-layout='plate'] .badge {
+.ring {
   display: none;
 }
 
-.marker[data-layout='plate'] .label {
-  left: 0;
-  top: 0;
-  bottom: auto;
-  transform: none;
-  translate: -50% -50%;
-  box-sizing: border-box;
-  height: 34px;
-  gap: 8px;
-  align-items: center;
-  padding: 0 12px 0 9px;
-  border-radius: 7px;
-  background: rgb(17 23 29 / 97%);
-  border: 1.5px solid var(--ping-color);
+.marker[data-layout='ring'] .badge {
+  left: -22px;
+  top: -22px;
+  width: 44px;
+  height: 44px;
+  background: rgb(17 23 29 / 94%);
+  border: 0;
   box-shadow:
     0 0 0 1px rgb(0 0 0 / 60%),
     0 3px 10px rgb(0 0 0 / 55%);
-  text-shadow: none;
 }
 
-.marker[data-layout='plate'] .glyph {
+.marker[data-layout='ring'] .ring {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 44px;
+  height: 44px;
+  transform: rotate(-90deg);
+}
+
+.ringTrack {
+  fill: none;
+  stroke: rgb(233 139 139 / 22%);
+  stroke-width: 4;
+}
+
+.ringArc {
+  fill: none;
+  stroke: var(--ping-color);
+  stroke-width: 4;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 300ms linear;
+}
+
+/* The last quarter: the ring turns the danger red. */
+.marker[data-low='true'] .ringArc {
+  stroke: #ff5f52;
+}
+
+.marker[data-layout='ring'] .glyph {
+  position: relative;
   color: var(--ping-color);
   filter: none;
 }
 
-.marker[data-layout='plate'] .label .who {
-  position: static;
-  transform: none;
-  max-width: 150px;
-  padding: 0;
-  background: none;
-  font-size: 0.9375rem;
-  font-weight: 700;
-  color: var(--color-ink);
-  text-shadow: none;
+.marker[data-layout='ring'] .label,
+.marker[data-layout='ring'] .who {
+  display: none;
 }
 
-.marker[data-layout='plate'] .name {
-  font-size: 0.9375rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  font-variant-numeric: tabular-nums;
-}
-
-.marker[data-layout='plate'] .distance {
-  padding-left: 8px;
-  border-left: 1px solid rgb(201 216 230 / 22%);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--color-ink-soft);
-}
-
-.marker[data-layout='plate'] .stem {
-  left: -1px;
-  top: 17px;
-  width: 2px;
+.marker[data-layout='ring'] .stem {
+  top: 22px;
   background: var(--ping-color);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
 }
 
-.marker[data-layout='plate'] .stem::after {
+.marker[data-layout='ring'] .stem::after {
   left: -3px;
   bottom: -4px;
   width: 8px;
   height: 8px;
-  box-shadow: 0 0 0 2px rgb(9 12 16 / 85%);
+  box-shadow: 0 0 0 2px rgb(9 12 16 / 75%);
 }
 
-/* On the edge the plate stays whole; the arrow sits just outside it (placed per frame). */
-.marker[data-layout='plate'][data-edge='true'] .label {
-  top: 0;
+.marker[data-layout='ring'] .badge::after {
+  border-color: var(--ping-color);
 }
 
-.marker[data-layout='plate'][data-edge='true'] .label .who {
-  display: inline;
-}
-
-.marker[data-layout='plate'] .arrow {
-  left: -8px;
-  top: -8px;
-  width: 16px;
-  height: 16px;
-}
-
-.marker[data-layout='plate'] .arrow::before {
-  right: -4px;
-  margin-top: -9px;
-  border-left-width: 14px;
-  border-top-width: 9px;
-  border-bottom-width: 9px;
-  filter: drop-shadow(0 0 0 rgb(0 0 0)) drop-shadow(0 1px 2px rgb(0 0 0 / 90%));
+@media (prefers-reduced-motion: reduce) {
+  .ringArc {
+    transition: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

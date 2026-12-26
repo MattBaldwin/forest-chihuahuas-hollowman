@@ -265,19 +265,6 @@ export function createGameScene({
   let buttonBoxes: ScreenRect[] = [];
   let buttonBoxesAt = -Infinity;
   let buttonBoxesSize = '';
-  /** The screen's safe-area insets as strips along its edges (round 9: the plate ran into one). */
-  const insetStrips = (): ScreenRect[] => {
-    const { top, right, bottom, left } = safeInsets();
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const far = 1e4;
-    return [
-      ...(top > 0 ? [{ left: -far, top: -far, right: far, bottom: top }] : []),
-      ...(bottom > 0 ? [{ left: -far, top: h - bottom, right: far, bottom: far }] : []),
-      ...(left > 0 ? [{ left: -far, top: -far, right: left, bottom: far }] : []),
-      ...(right > 0 ? [{ left: w - right, top: -far, right: far, bottom: far }] : []),
-    ];
-  };
   const touchButtonBoxes = (): readonly ScreenRect[] => {
     const now = performance.now();
     // Armed and unarmed have their own places (#296 round 4), and buttons show and hide with the
@@ -606,16 +593,6 @@ export function createGameScene({
         camera: camera.camera,
         heightAt: (x, z) => terrain.heightAt(x, z),
       });
-      // A downed teammate's plate keeps off the controls (#296 round 8 review), on touch only,
-      // and off any card that asks to be kept clear (round 9: "You're down", sideways), always.
-      pings.setKeepClear(() => [
-        ...(inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : []),
-        ...insetStrips(),
-        ...Array.from(document.querySelectorAll<HTMLElement>('[data-keep-clear]'), (el) => {
-          const r = el.getBoundingClientRect();
-          return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-        }),
-      ]);
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();

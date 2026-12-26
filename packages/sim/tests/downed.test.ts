@@ -211,7 +211,12 @@ describe('downed (#42)', () => {
     expect(down).toHaveLength(1);
     expect(down[0]).toMatchObject({ entityId: p.eid.a, playerId: 'a', reason: 'DOWNED' });
     expect(down[0]!.bleedOutEndsTick).toBe(down[0]!.tick + ticks(RULES.bleedOutSeconds));
-    expect(downedOf(p, 'a')).toEqual({ bleedOutEndsTick: down[0]!.bleedOutEndsTick, alone: false });
+    expect(downedOf(p, 'a')).toEqual({
+      bleedOutEndsTick: down[0]!.bleedOutEndsTick,
+      alone: false,
+      // The full length, for the marker's ring (#296 round 10).
+      bleedOutTicks: ticks(RULES.bleedOutSeconds),
+    });
     expect(downedOf(p, 'b')).toBeUndefined();
     // Crawling forward for a second covers the downed share of a walk.
     const from = p.sim.getPlayerMotion('a')!;
@@ -245,6 +250,8 @@ describe('downed (#42)', () => {
     const hit = ofType(p.events, 'PLAYER_DOWNED').filter((e) => e.reason === 'HIT');
     expect(hit).toHaveLength(1);
     expect(downedOf(p, 'a')!.bleedOutEndsTick).toBe(before - ticks(RULES.hitSeconds));
+    // A hit shortens what is left, not the full length the ring empties over.
+    expect(downedOf(p, 'a')!.bleedOutTicks).toBe(ticks(RULES.bleedOutSeconds));
   });
 });
 

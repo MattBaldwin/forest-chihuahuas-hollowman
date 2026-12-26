@@ -12,7 +12,7 @@ import {
 } from '../src/comms/comms-store';
 import { RANGE_MARGIN, rayToGround, withinRange } from '../src/comms/ping-aim';
 import { pingTypes, placePing, setPingAimer } from '../src/comms/ping-bridge';
-import { PingMarkerLayer, WARM_POOL } from '../src/comms/ping-markers';
+import { PingMarkerLayer, RING_RADIUS, RING_RISE, WARM_POOL } from '../src/comms/ping-markers';
 import { clockText } from '../src/scenes/downed/status-markers';
 import { bindIntentSink, resetGameState } from '../src/state/game-store';
 import {
@@ -218,6 +218,9 @@ class FakeDocument {
     this.created++;
     return new FakeElement(this);
   }
+  createElementNS() {
+    return this.createElement();
+  }
 }
 
 describe('ping markers', () => {
@@ -320,10 +323,11 @@ describe('ping markers', () => {
     expect(side.y).toBeCloseTo(screenY(1.6, -6), 0);
   });
 
-  it('draws a plate marker (a downed teammate) whole, never faint, inside the screen (#296 round 8)', () => {
+  it('draws a downed teammate as a ring marker on their body, never moved off it (#296 round 10)', () => {
     const doc = new FakeDocument();
     const host = new FakeElement(doc);
-    let where = { x: 0, z: -1 };
+    let where = { x: 0, z: -6 };
+    let ring = 1;
     const layer = new PingMarkerLayer(
       host as unknown as HTMLElement,
       () => undefined,
@@ -339,7 +343,7 @@ describe('ping markers', () => {
           remainingMs: 0,
           expiresAt: Number.POSITIVE_INFINITY,
           receivedAt: 0,
-          look: { icon: 'DOWNED', name: 'DOWN 9:22', color: '#e98b8b', who: 'Mate', plate: true },
+          look: { icon: 'DOWNED', name: 'DOWN 9:22', color: '#e98b8b', who: 'Mate', ring },
         },
       ],
       'status-markers',
@@ -347,32 +351,68 @@ describe('ping markers', () => {
     const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 500);
     camera.position.set(0, 2, 0);
     camera.updateMatrixWorld();
-    const plate = () =>
+    const shown = () =>
       (layer.root as unknown as FakeElement).children.find((m) => m.style.display !== 'none')!;
     const xy = (m: FakeElement) => {
       const [, x, y] = /translate3d\(([\d.-]+)px, ([\d.-]+)px/.exec(m.style.transform!)!;
       return { x: Number(x), y: Number(y) };
     };
-    // Right at the player's feet a pack's marker would be at 30%; a plate stays at full strength.
-    layer.update(camera, { x: 0, y: 0, z: 0 }, 0, 1600, 900);
-    const m = plate();
-    expect(m.dataset.layout).toBe('plate');
+    const screen = (x: number, y: number, z: number) => {
+      const v = new Vector3(x, y, z).project(camera);
+      return { x: (v.x + 1) * 0.5 * 1600, y: (1 - v.y) * 0.5 * 900 };
+    };
+    const find = (m: FakeElement, test: (e: FakeElement) => boolean): FakeElement | undefined => {
+      for (const c of m.children) {
+        if (test(c)) return c;
+        const deeper = find(c, test);
+        if (deeper) return deeper;
+      }
+      return undefined;
+    };
+    // The local player stands right in front of them: a placed ping would rise over the
+    // player's head; this marker stays on the body it marks.
+    layer.update(camera, { x: 0, y: 0, z: -5 }, 0, 1600, 900);
+    const m = shown();
+    expect(m.dataset.layout).toBe('ring');
+    expect(m.dataset.edge).toBe('false');
     expect(Number(m.style.opacity)).toBeGreaterThanOrEqual(0.85);
-    // One row: the glyph, the name, the state and the distance, all in the plate.
-    const row = m.children.find((c) => c.children.some((g) => g.textContent === 'DOWN 9:22'))!;
-    expect(row.children.map((c) => c.textContent)).toEqual(['', 'Mate', 'DOWN 9:22', '1 m']);
-    expect(row.children[0]!.innerHTML).toContain('<svg');
-    // Off to the right, the whole plate (about 230 px wide here) stays on screen and the arrow
-    // sits outside it, pointing right.
+    const on = screen(0, RING_RISE, -6);
+    expect(xy(m).x).toBeCloseTo(on.x, 0);
+    expect(xy(m).y).toBeCloseTo(on.y, 0);
+    // A short stem from the disc's edge to the ground point under them.
+    const stem = m.children.find((c) => c.style.height !== undefined && c.style.height !== '')!;
+    expect(RING_RADIUS + Number.parseFloat(stem.style.height!)).toBeCloseTo(
+      screen(0, 0, -6).y - on.y,
+      0,
+    );
+    // No words on the marker: they are in the rows at the top.
+    expect(m.children.find((c) => c.textContent === 'Mate')).toBeUndefined();
+    // The ring: full when just down, emptying with their time, red in the last quarter.
+    const arc = find(m, (c) => c.style.strokeDashoffset !== undefined)!;
+    expect(Number(arc.style.strokeDashoffset)).toBeCloseTo(0, 1);
+    ring = 0.5;
+    layer.update(camera, { x: 0, y: 0, z: -5 }, 1, 1600, 900);
+    const half = Number(arc.style.strokeDashoffset);
+    expect(half).toBeCloseTo(Math.PI * 19, 1);
+    expect(m.dataset.low).toBe('false');
+    ring = 0.2;
+    layer.update(camera, { x: 0, y: 0, z: -5 }, 2, 1600, 900);
+    expect(Number(arc.style.strokeDashoffset)).toBeGreaterThan(half);
+    expect(m.dataset.low).toBe('true');
+    // Off to the right: on the edge, with the arrow pointing right.
     where = { x: 60, z: -10 };
-    (row as FakeElement).width = 230;
-    layer.update(camera, { x: 0, y: 0, z: 0 }, 1, 1600, 900);
-    const edge = plate();
-    expect(edge.dataset.edge).toBe('true');
-    expect(xy(edge).x + 115).toBeLessThanOrEqual(1600);
-    const arrow = edge.children.find((c) => /rotate/.test(c.style.transform ?? ''))!;
-    const [, ax] = /translate\(([\d.-]+)px/.exec(arrow.style.transform!)!;
-    expect(Number(ax)).toBeGreaterThan(0);
+    layer.update(camera, { x: 0, y: 0, z: 0 }, 3, 1600, 900);
+    expect(m.dataset.edge).toBe('true');
+    expect(xy(m).x).toBeCloseTo(1600 - 44, 0);
+    const arrow = m.children.find((c) => /rotate/.test(c.style.transform ?? ''))!;
+    const [, angle] = /rotate\(([\d.-]+)rad/.exec(arrow.style.transform!)!;
+    expect(Math.abs(Number(angle))).toBeLessThan(Math.PI / 2);
+    // Behind the camera: on the bottom edge, pointing down; no stem to a point behind.
+    where = { x: 0, z: 8 };
+    layer.update(camera, { x: 0, y: 0, z: 0 }, 4, 1600, 900);
+    expect(m.dataset.edge).toBe('true');
+    expect(xy(m).y).toBeCloseTo(900 - 44, 0);
+    expect(Number(/rotate\(([\d.-]+)rad/.exec(arrow.style.transform!)![1])).toBeGreaterThan(0);
     // Its time reads as minutes and seconds.
     expect(clockText(562)).toBe('9:22');
     expect(clockText(5)).toBe('0:05');

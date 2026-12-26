@@ -17,6 +17,11 @@ export interface DownedState {
   bleedOutEndsTick: number;
   /** Nobody can revive them (single player): the countdown only runs to the respawn. */
   alone: boolean;
+  /**
+   * The countdown's full length when they went down, ticks (#296 round 10: the marker's ring
+   * empties over it). Hits shorten what is left, not this.
+   */
+  bleedOutTicks?: number;
 }
 
 /** Why a player respawned at camp. */

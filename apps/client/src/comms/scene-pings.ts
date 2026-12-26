@@ -3,7 +3,7 @@ import { gameStore } from '../state/game-store';
 import { rayToGround, withinRange, type Vec3 } from './ping-aim';
 import { setPingAimer } from './ping-bridge';
 import { statusMarkers } from '../scenes/downed/status-markers';
-import { PingMarkerLayer, type ClearBox } from './ping-markers';
+import { PingMarkerLayer } from './ping-markers';
 import { SpeechBubbleLayer } from './speech-bubbles';
 
 /** What the game scene gives the pings (#87): where to draw, its camera and the ground. */
@@ -53,11 +53,6 @@ export class ScenePings {
         return withinRange(player, hit, range, heightAt);
       },
     });
-  }
-
-  /** Screen boxes the downed teammates' plates keep clear of (the touch controls). */
-  setKeepClear(boxes: () => readonly ClearBox[]): void {
-    this.status.keepClear = boxes;
   }
 
   update(player: Vec3 | null): void {
