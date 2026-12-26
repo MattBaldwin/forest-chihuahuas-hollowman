@@ -452,7 +452,7 @@ export interface Sim {
    * The shared camp stash (#38): its entity id, where it stands, what it holds, and the
    * all-or-nothing `take` that sim systems (a thief) use. Players change it only by intents.
    */
-  readonly stash: Pick<CampStash, 'id' | 'position' | 'get' | 'count' | 'take'>;
+  readonly stash: Pick<CampStash, 'id' | 'position' | 'get' | 'count' | 'take' | 'put'>;
   /**
    * The whole stash as a public `STASH_CHANGED` event with reason `SYNC`. Not emitted: adapters
    * send it to a client on join, reconnect or reload.
@@ -768,6 +768,34 @@ export function createSim(options: SimOptions): Sim {
         CombatProfile.moveset[eid] as string,
         CombatProfile.attackSpeed[eid] as number,
       ).moveset.hitRadius,
+    // The camp stash is the cache thieves raid (#50). `stash` and `inventory` are made below;
+    // the AI only calls these once the sim is running.
+    caches: {
+      list: () => [
+        {
+          id: stash.id,
+          at: stash.position,
+          radius: options.config?.stash?.radius ?? DEFAULT_STASH.radius,
+        },
+      ],
+      contents: () =>
+        stash
+          .get()
+          .slots.filter((slot) => slot !== null)
+          .map((slot) => slot.itemId),
+      take: (_cache, itemId) => stash.take(itemId, 1),
+      drop: (at, itemId) =>
+        inventory.spawnAt(
+          { x: at.x, y: physics.groundHeightAt(at.x, at.z) ?? at.y, z: at.z, yaw: 0 },
+          itemId,
+          1,
+        ),
+    },
+    // A thief that got away is gone (#50).
+    depart: (eid) => {
+      spawnedByZone.delete(eid);
+      sim.despawnCombatant(eid);
+    },
   });
   const inventory = createInventoryActions({
     world,
@@ -1349,6 +1377,7 @@ export function createSim(options: SimOptions): Sim {
       get: () => stash.get(),
       count: (itemId) => stash.count(itemId),
       take: (itemId, count) => stash.take(itemId, count),
+      put: (itemId, count) => stash.put(itemId, count),
     },
     stashSync: () => stash.sync(),
     packSync: () => downed?.sync(tick) ?? [],

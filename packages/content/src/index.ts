@@ -146,6 +146,7 @@ export {
   LIGHT_RESPONSES,
   LightResponse,
   Perception,
+  Thief,
   type EnemyDef,
   type LightResponseKind,
 } from './types/enemy';
