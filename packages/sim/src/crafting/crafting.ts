@@ -48,6 +48,8 @@ export interface CraftingDeps {
   readonly channelTarget: (eid: number) => InteractionTarget | undefined;
   /** The items `eid` has equipped (they count as held for discovery). */
   readonly equipped: (eid: number) => readonly string[];
+  /** Whether `eid` is close enough to begin a channel at `at` (the interaction runtime's rule). */
+  readonly inReach: (eid: number, at: TargetPlace) => boolean;
 }
 
 export interface Crafting {
@@ -115,6 +117,29 @@ export function createCrafting(deps: CraftingDeps): Crafting {
 
   const sortedKnown = (eid: number): string[] => [...knowledge(eid)].sort();
 
+  /** The campfire as a crafting place: stood at, facing any way. */
+  const campfirePlace: TargetPlace = { ...config.campfire, y: 0, anyFacing: true };
+  /** Per player: whether they were last told they stand at the campfire. */
+  const placeSent = new Map<string, boolean>();
+
+  /** Tell each player when where they stand changes whether campfire recipes can be made. */
+  function reportPlaces(): void {
+    for (let eid = 0; eid < c.Player.playerId.length; eid++) {
+      if (c.Player.playerId[eid] === undefined || c.Player.connected[eid] !== true) continue;
+      const at = deps.inReach(eid, campfirePlace);
+      const key = playerKey(eid);
+      if (placeSent.get(key) === at) continue;
+      placeSent.set(key, at);
+      events.emit({
+        type: 'CRAFT_PLACE',
+        tick: deps.tick(),
+        ...audience(eid),
+        entityId: eid,
+        atCampfire: at,
+      });
+    }
+  }
+
   const inCamp = (eid: number): boolean =>
     Math.hypot(
       (c.Transform.x[eid] ?? Infinity) - config.campfire.x,
@@ -157,7 +182,7 @@ export function createCrafting(deps: CraftingDeps): Crafting {
     locate(id): TargetPlace | null {
       const found = recipeOf(id);
       if (!found) return null;
-      if (found.recipe.station === 'CAMPFIRE') return { ...config.campfire, y: 0 };
+      if (found.recipe.station === 'CAMPFIRE') return campfirePlace;
       // Made in the hands: it stands where the crafter does.
       const eid = found.job.eid;
       return {
@@ -228,6 +253,7 @@ export function createCrafting(deps: CraftingDeps): Crafting {
         if (!t || t.kind !== 'CRAFT' || t.id !== id) jobs.delete(id);
       }
       if (recipes.length > 0 && tick % config.discoveryEveryTicks === 0) discover();
+      if (recipes.some((r) => r.station === 'CAMPFIRE')) reportPlaces();
     },
   };
 
@@ -297,6 +323,8 @@ export function createCrafting(deps: CraftingDeps): Crafting {
     known: sortedKnown,
     sync(eid) {
       if (!deps.on || c.Player.playerId[eid] === undefined) return undefined;
+      // Where they stand is told again on the next tick (a reconnect or reload forgot it).
+      placeSent.delete(playerKey(eid));
       return {
         type: 'RECIPES_KNOWN',
         tick: deps.tick(),

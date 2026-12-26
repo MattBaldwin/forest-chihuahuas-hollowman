@@ -334,6 +334,8 @@ export class GameRoom extends Room {
       sim.recipesSync(client.sessionId),
       sim.partySync(client.sessionId),
       sim.wildChihuahuaSync(),
+      sim.enemySync(), // which enemy each is, for its sounds (#49)
+      sim.campfireSync(), // the camp fire, when this game simulates it (#52)
     ].filter((e) => e !== undefined);
     if (sync.length > 0) {
       client.send('EVENTS', { type: 'EVENTS', events: sync } satisfies EventsMessage);

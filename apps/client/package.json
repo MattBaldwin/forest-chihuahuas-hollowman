@@ -38,7 +38,8 @@
     "loot:shots": "tsx scripts/loot-finds-shots.ts",
     "find-hitch": "tsx scripts/find-hitch.ts",
     "stash:shots": "tsx scripts/stash-shots.ts",
-    "chihuahua:shots": "tsx scripts/chihuahua-shots.ts"
+    "chihuahua:shots": "tsx scripts/chihuahua-shots.ts",
+    "speech:shots": "tsx scripts/speech-shots.ts"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.10",

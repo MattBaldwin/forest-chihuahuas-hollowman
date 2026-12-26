@@ -1,5 +1,11 @@
-import type { EnemyDef } from '@fch/content';
-import { DAMAGE_TYPES, type DamageImmunity, type DamageType, type Phase } from '@fch/protocol';
+import { resolveText, type EnemyDef } from '@fch/content';
+import {
+  DAMAGE_TYPES,
+  type DamageImmunity,
+  type DamageType,
+  type EnemyLineKind,
+  type Phase,
+} from '@fch/protocol';
 import type { Rng } from '@fch/shared';
 import { query } from 'bitecs';
 import type { Components } from '../components';
@@ -8,14 +14,25 @@ import type { LightLineCheck } from '../light/lights';
 import type { PhysicsWorld } from '../physics/physics-world';
 import type { StaticPrimitive } from '../physics/static-world';
 import type { SimWorld } from '../systems/types';
-import { goTo, provoked, withinLeash, type AiStateName, type AiView, type Brain } from './brain';
+import {
+  FLIER_STATES,
+  goTo,
+  provoked,
+  withinLeash,
+  type AiCache,
+  type AiStateName,
+  type AiView,
+  type Brain,
+  type FlyPoint,
+} from './brain';
 import type { AiConfig } from './config';
 import { NavGrid, type GroundQueries } from './nav/grid';
 import { FootprintIndex } from './nav/obstacles';
-import { findPath, type PathPoint } from './nav/path';
+import { crossesKeepOut, findPath, insideKeepOut, type KeepOut, type PathPoint } from './nav/path';
+import type { FireZone } from '../camp/campfire';
 import { NoiseField } from './noise';
 import type { Observation } from '../observation/observation';
-import type { MoveModifiers } from '../combat/combat';
+import { combatPhase, type MoveModifiers } from '../combat/combat';
 import type { Statuses } from '../status/status';
 import { CHEST_HEIGHT, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
@@ -31,6 +48,18 @@ export interface AiLight {
   ): number;
 }
 
+/** The camp's caches as a thief sees them (#50: the stash). */
+export interface AiCaches {
+  /** Every cache, in id order. */
+  list(): readonly AiCache[];
+  /** The items in `cache`, one entry per stack, in slot order. */
+  contents(cache: number): readonly string[];
+  /** Take one `itemId` out of `cache`; whether it could. */
+  take(cache: number, itemId: string): boolean;
+  /** Put one `itemId` on the ground at `at` (a thief caught with it); its world item's id. */
+  drop(at: { x: number; y: number; z: number }, itemId: string): number;
+}
+
 export interface AiDeps {
   readonly world: SimWorld;
   readonly c: Components;
@@ -43,6 +72,16 @@ export interface AiDeps {
   readonly light: AiLight;
   /** Water, slope and bounds (worldgen), or null without a generated world (tests). */
   readonly ground: GroundQueries | null;
+  /**
+   * Perches in the canopy with `tag` within `radius` of (`x`, `z`), nearest first (#47: where
+   * fliers sit; the generated world's tree-species perches). Absent: none anywhere.
+   */
+  readonly perches?: (x: number, z: number, radius: number, tag: string) => readonly FlyPoint[];
+  /**
+   * The camp fire's safe zone now (#52), or null while it is out or the game has no fire. A
+   * creature that `fearsFire` never paths into it, and leaves it by the shortest way out.
+   */
+  readonly fireZone?: () => FireZone | null;
   /** The static colliders' primitives: trunks, logs, blockers, camp props (#280). */
   readonly primitives: readonly StaticPrimitive[];
   readonly rng: Rng;
@@ -52,6 +91,10 @@ export interface AiDeps {
   readonly phase: () => Phase;
   /** How far a fighter's swing reaches from its centre: its REACH plus its moveset's hit radius. */
   readonly strikeReach: (eid: number) => number;
+  /** The caches thieves raid (#50); none without it. */
+  readonly caches?: AiCaches;
+  /** Take away a thief that got away (`ENEMY_ESCAPED` is already announced); else it is forgotten. */
+  readonly depart?: (eid: number) => void;
 }
 
 /** An enemy's mind as tests and tools see it. */
@@ -68,6 +111,8 @@ export interface AiStateView {
   watched: boolean;
   /** Passes for its `disguise` right now (#48): not attacking and not unmasked by a status. */
   disguised: boolean;
+  /** What a thief carries off (#50), or null. */
+  carrying: string | null;
 }
 
 /** Things to count per tick (the cost report and its test). */
@@ -104,6 +149,8 @@ export interface AiRuntime {
   forget(eid: number): void;
   /** Whether `eid` is an AI enemy. */
   has(eid: number): boolean;
+  /** Every AI enemy and its content ID, by entity (#49: clients give each its sounds). */
+  enemyIds(): { entity: number; enemyId: string }[];
   /** Why blows on an AI enemy do nothing now, if they do (`UNLIT`: hurt only in light). */
   immunity(eid: number): DamageImmunity | undefined;
   /** How fast an AI enemy may turn during an attack's wind-up, radians per second (#310). */
@@ -132,6 +179,10 @@ export interface AiRuntime {
 const ATTACKS = new Set(['LIGHT_ATTACK', 'HEAVY_ATTACK']);
 
 const DEG = Math.PI / 180;
+/** How fast a flier struck down drops to the ground, m/s (#47). */
+const FALL_SPEED = 9;
+/** A goal the fire keeps it from is moved this far outside the fire's keep-out, metres (#52). */
+const FIRE_EDGE = 0.25;
 /** A goal that moved this far since a failed search is a new goal: no backoff, metres. */
 const RETRY_MOVED = 2;
 
@@ -258,6 +309,77 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const weapon = deps.strikeReach(b.eid) * 0.85;
       return Math.min(weapon, b.def.ai.attackRange ?? weapon);
     },
+    walkable(b, p) {
+      if (!grid.walkableAt(p.x, p.z, b.def.ai.maxWadeDepth)) return false;
+      if (insideKeepOut(keepOut(b), p.x, p.z)) return false;
+      if (b.def.light.kind !== 'AVOID') return true;
+      return (
+        light.sourceLevelAt({ x: p.x, y: groundY(p.x, p.z) + 1, z: p.z }) < b.def.light.threshold
+      );
+    },
+    perchFor(b, avoid) {
+      const flight = b.def.flight;
+      const home = b.home;
+      const hover = {
+        x: home.x,
+        y: (physics.groundHeightAt(home.x, home.z) ?? 0) + (flight?.hoverHeight ?? 8),
+        z: home.z,
+      };
+      if (!flight) return hover;
+      const me = at(b.eid) ?? hover;
+      const same = (a: FlyPoint, o: FlyPoint) => Math.hypot(a.x - o.x, a.y - o.y, a.z - o.z) < 0.5;
+      const fire = keepOut(b);
+      const ok = (p: FlyPoint) =>
+        !(avoid && same(p, avoid)) && !view.shuns(b, p) && !insideKeepOut(fire, p.x, p.z);
+      let best: FlyPoint | null = null;
+      let bestD = Number.POSITIVE_INFINITY;
+      for (const p of deps.perches?.(home.x, home.z, flight.perchRadius, flight.perchTag) ?? []) {
+        if (!ok(p)) continue;
+        let taken = false;
+        for (const o of brains.values()) {
+          if (o !== b && o.perch && same(o.perch, p)) taken = true;
+        }
+        if (taken) continue;
+        const d = Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z);
+        if (d < bestD) {
+          best = { x: p.x, y: p.y, z: p.z };
+          bestD = d;
+        }
+      }
+      if (best) return best;
+      // Back to the same spot in the air is fine, unless it is lit.
+      if (!view.shuns(b, hover)) return hover;
+      // Nowhere in the canopy: a spot in the air round home, out of the light, away from `avoid`.
+      const turn = rng.next() * 2 * Math.PI;
+      for (let i = 0; i < 8; i++) {
+        const a = turn + (i * Math.PI) / 4;
+        const r = flight.perchRadius / 2;
+        const x = home.x + Math.cos(a) * r;
+        const z = home.z + Math.sin(a) * r;
+        const spot = { x, y: (physics.groundHeightAt(x, z) ?? 0) + flight.hoverHeight, z };
+        if (ok(spot)) return spot;
+      }
+      return hover;
+    },
+    shuns(b, point) {
+      if (b.def.light.kind !== 'AVOID') return false;
+      return light.sourceLevelAt(point, b.eid) >= b.def.light.threshold;
+    },
+    keepOut: (b) => keepOut(b),
+    announceDive(b, target) {
+      const p = at(b.eid);
+      if (!p) return;
+      deps.events.emit({
+        type: 'ENEMY_DIVED',
+        tick: tickNow,
+        entityId: b.eid,
+        targetId: target,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        scare: true,
+      });
+    },
     walkablePointNear(b, around, radius) {
       const avoid = b.def.light.kind === 'AVOID' ? b.def.light.threshold : null;
       for (let i = 0; i < 8; i++) {
@@ -273,19 +395,203 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       return null;
     },
     free: (eid) => Combat.state[eid]?.action === 'NONE',
+    raidable: () =>
+      (deps.caches?.list() ?? []).filter((cache) => deps.caches!.contents(cache.id).length > 0),
+    steal(b, cache) {
+      const caches = deps.caches;
+      const thief = b.def.ai.thief;
+      if (!caches || !thief) return null;
+      const held = caches.contents(cache.id);
+      const itemId = thief.prefers.find((id) => held.includes(id)) ?? held[0];
+      if (itemId === undefined || !caches.take(cache.id, itemId)) return null;
+      const p = at(b.eid) ?? { ...cache.at };
+      deps.events.emit({
+        type: 'ENEMY_STOLE',
+        tick: tickNow,
+        entityId: b.eid,
+        itemId,
+        cacheId: cache.id,
+        at: { x: p.x, y: p.y, z: p.z },
+      });
+      say(b, 'STEAL');
+      return itemId;
+    },
+    hideout(b, from, distance) {
+      const me = at(b.eid);
+      if (!me) return null;
+      let dx = me.x - from.x;
+      let dz = me.z - from.z;
+      const len = Math.hypot(dx, dz);
+      const away = len < 1e-3 ? rng.next() * 2 * Math.PI : Math.atan2(dz, dx);
+      let best: PathPoint | null = null;
+      let bestLevel = Number.POSITIVE_INFINITY;
+      // A fan of spots the far side of `from`, past `distance`: the darkest one it can stand in.
+      for (let i = 0; i < 9; i++) {
+        const angle = away + ((i - 4) / 4) * (Math.PI / 3);
+        const r = distance * (1 + 0.25 * rng.next());
+        dx = Math.cos(angle);
+        dz = Math.sin(angle);
+        const spot = view.walkablePointNear(b, { x: from.x + dx * r, z: from.z + dz * r }, 3);
+        if (!spot || Math.hypot(spot.x - from.x, spot.z - from.z) < distance) continue;
+        const level = light.sourceLevelAt({ x: spot.x, y: groundY(spot.x, spot.z) + 1, z: spot.z });
+        if (level < bestLevel) {
+          best = spot;
+          bestLevel = level;
+        }
+      }
+      return best;
+    },
+    depart(b) {
+      if (b.carrying === null || departing.includes(b.eid)) return;
+      const p = at(b.eid) as { x: number; y: number; z: number };
+      deps.events.emit({
+        type: 'ENEMY_ESCAPED',
+        tick: tickNow,
+        entityId: b.eid,
+        itemId: b.carrying,
+        at: { x: p.x, y: p.y, z: p.z },
+      });
+      // Gone with it: announced once, and nothing left to drop when it is taken away.
+      b.carrying = null;
+      departing.push(b.eid);
+    },
   };
+
+  /** Thieves gone this tick: taken away after everyone has thought. */
+  const departing: number[] = [];
+
+  /**
+   * A thief lets go of what it carries (#50), at its feet: a world item anyone can pick up. The
+   * one way an item leaves a thief other than an announced escape, so nothing ever vanishes:
+   * caught, killed, or taken out of the world (despawned at dawn or out of sight).
+   */
+  function dropCarried(b: Brain, p: { x: number; y: number; z: number }, by: number | null): void {
+    if (b.carrying === null) return;
+    const itemId = b.carrying;
+    b.carrying = null;
+    const itemEntityId = deps.caches?.drop(p, itemId) ?? -1;
+    deps.events.emit({
+      type: 'ENEMY_DROPPED_LOOT',
+      tick: tickNow,
+      entityId: b.eid,
+      itemId,
+      itemEntityId,
+      by,
+      at: { x: p.x, y: p.y, z: p.z },
+    });
+  }
+
+  /** A thief says one of its `kind` lines, if it has any (#50): a speech bubble. */
+  function say(b: Brain, kind: EnemyLineKind): void {
+    const lines = b.def.ai.thief?.lines;
+    const group = kind === 'SNEAK' ? lines?.sneak : kind === 'STEAL' ? lines?.steal : lines?.caught;
+    if (!group || group.length === 0) return;
+    const line = group[Math.floor(rng.next() * group.length)] ?? group[0];
+    const p = at(b.eid);
+    if (!line || !p) return;
+    deps.events.emit({
+      type: 'ENEMY_SPOKE',
+      tick: tickNow,
+      entityId: b.eid,
+      kind,
+      text: resolveText(line),
+      at: { x: p.x, y: p.y + b.def.body.height, z: p.z },
+    });
+  }
+
+  /**
+   * A thief is caught (#50) when a foe's body comes within its `contactRadius`, or a blow lands
+   * on it: it drops what it carries at its feet (a world item anyone can pick up) and flees from
+   * whoever caught it. Held or not: being looked at does not save it from a hand on its collar.
+   */
+  function caughtThief(
+    b: Brain,
+    p: { x: number; y: number; z: number },
+    fighters: readonly Candidate[],
+  ): AiStateName | undefined {
+    const thief = b.def.ai.thief;
+    if (!thief) return undefined;
+    const health = Health.current[b.eid] ?? 0;
+    const hurt = health < b.healthWas;
+    b.healthWas = health;
+    let by: number | null = null;
+    let byDistance = Number.POSITIVE_INFINITY;
+    for (const f of fighters) {
+      if (f.eid === b.eid || !hostile(c, b.eid, f.eid)) continue;
+      const d = Math.max(0, Math.hypot(f.x - p.x, f.z - p.z) - (Hitbox.radius[f.eid] ?? 0));
+      if (d < byDistance) {
+        byDistance = d;
+        by = f.eid;
+      }
+    }
+    const touched = by !== null && byDistance <= thief.contactRadius;
+    if (!touched && !hurt) return undefined;
+    if (b.carrying === null && (b.state === 'FLEE' || !touched)) return undefined;
+    const threat = by !== null ? at(by) : null;
+    b.fleeFrom = threat ? { x: threat.x, z: threat.z } : { x: p.x, z: p.z };
+    b.raid = null;
+    b.raidReadyAt = tickNow + ticksIn(thief.raidCooldownSeconds);
+    dropCarried(b, p, touched ? by : null);
+    say(b, 'CAUGHT');
+    return 'FLEE';
+  }
 
   function groundY(x: number, z: number): number {
     return physics.groundHeightAt(x, z) ?? 0;
   }
 
-  function enter(b: Brain, state: AiStateName): void {
+  function enter(b: Brain, wanted: AiStateName): void {
+    // A flier (#47) only perches, dives and climbs: running from something is climbing away,
+    // and anything a walker would do, it does from its perch.
+    let state = wanted;
+    if (b.def.flight && !FLIER_STATES.has(state)) state = state === 'FLEE' ? 'RETREAT' : 'PERCH';
+    if (b.def.flight && state === b.state) return;
     const from = b.state;
     b.state = state;
     b.enteredAt = tickNow;
     AI_STATE_TABLE[state].enter?.(b, view);
     if (state === 'IDLE' || state === 'PATROL') b.called = false;
-    if (state === 'CHASE' && from !== 'CHASE' && from !== 'ATTACK') callPack(b);
+    if (state === 'CHASE' && from !== 'CHASE' && from !== 'ATTACK') {
+      if (!shriek(b)) callPack(b);
+    }
+  }
+
+  /**
+   * A shrieker giving chase (#49) shrieks, if its cooldown is over: it calls its faction within
+   * the shriek's radius (as `callPack` does, wider), makes a noise anything nearby can hear, and
+   * tells the players within the radius (`ENEMY_SHRIEKED`, the Dread hook). Whether it did.
+   */
+  function shriek(b: Brain): boolean {
+    const cry = b.def.ai.shriek;
+    const target = b.target;
+    if (!cry || target === null || b.called || tickNow < b.shriekReadyAt) return false;
+    const me = at(b.eid);
+    if (!me) return false;
+    b.shriekReadyAt = tickNow + ticksIn(cry.cooldownSeconds);
+    const alerted = callPack(b, Math.max(cry.radius, b.def.ai.alertRadius), false);
+    if (cry.noiseRadius > 0) {
+      noises.emit({ ...me, radius: cry.noiseRadius, source: b.eid, tick: tickNow });
+    }
+    const heardBy: number[] = [];
+    for (const eid of query(world, [c.Player, Transform])) {
+      if (c.Player.connected[eid] !== true) continue;
+      const p = at(eid) as { x: number; y: number; z: number };
+      if (Math.hypot(p.x - me.x, p.z - me.z) <= cry.radius) heardBy.push(eid);
+    }
+    deps.events.emit({
+      type: 'ENEMY_SHRIEKED',
+      tick: tickNow,
+      entityId: b.eid,
+      targetId: target,
+      x: me.x,
+      y: me.y,
+      z: me.z,
+      radius: cry.radius,
+      dread: cry.dread,
+      alerted,
+      heardBy: heardBy.sort((x, y) => x - y),
+    });
+    return true;
   }
 
   /**
@@ -293,13 +599,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
    * (#46): each one still calm, up and able to go after the target learns where it is, as sure
    * as if it had seen it, and gives chase on its own turn. Those it called do not call further.
    */
-  function callPack(b: Brain): void {
-    const radius = b.def.ai.alertRadius;
+  function callPack(b: Brain, radius = b.def.ai.alertRadius, announce = true): number[] {
     const target = b.target;
-    if (radius <= 0 || target === null || b.called) return;
+    if (radius <= 0 || target === null || b.called) return [];
     const me = at(b.eid);
     const there = at(target);
-    if (!me || !there) return;
+    if (!me || !there) return [];
     const alerted: number[] = [];
     for (const o of brains.values()) {
       if (o === b || Combat.faction[o.eid] !== Combat.faction[b.eid]) continue;
@@ -316,7 +621,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       o.called = true;
       alerted.push(o.eid);
     }
-    if (alerted.length > 0) {
+    if (announce && alerted.length > 0) {
       deps.events.emit({
         type: 'ENEMY_ALERTED',
         tick: tickNow,
@@ -325,6 +630,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         alerted,
       });
     }
+    return alerted;
   }
 
   /** Hostile, targetable fighters, gathered once a tick for every enemy's perception. */
@@ -440,6 +746,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (!p) continue;
       CombatControl.buttons[b.eid] = 0;
       if (Combat.state[b.eid]?.action === 'DEFEATED') {
+        // A thief struck down (#50) drops what it carries, even to a killing blow.
+        dropCarried(b, p, null);
         goTo(b, null, 'STOP');
         b.face = null;
         continue;
@@ -464,7 +772,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (!b.watched && b.def.ai.heldBy.length > 0) {
         b.watched = deps.statuses.any(b.eid, b.def.ai.heldBy);
       }
-      let next = answerLight(b, p);
+      // A thief caught (#50) drops what it carries and runs, before anything else.
+      let next = caughtThief(b, p, fighters) ?? answerLight(b, p);
       // A `GUARDED` one fights only while provoked (#64): when that ends, it goes home.
       if (
         !next &&
@@ -489,15 +798,33 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         next = 'FLEE';
       }
       if (next) enter(b, next);
+      // A thief slithering on after being watched (#50) says so, now and then.
+      const thief = b.def.ai.thief;
+      if (thief && b.wasWatched && !b.watched && (b.state === 'STEAL' || b.state === 'ESCAPE')) {
+        if (tick >= b.sneakLineAt) {
+          say(b, 'SNEAK');
+          b.sneakLineAt = tick + ticksIn(thief.sneakLineSeconds);
+        }
+      }
+      b.wasWatched = b.watched;
       // A held enemy still perceives, but neither moves nor acts. One that strikes while held
       // (#48) keeps thinking, so it picks its target and attacks whoever walks within reach; its
       // movement stays held (the steering below never moves a held body).
       if (b.watched && !b.def.ai.strikesWhileHeld) continue;
       const after = AI_STATE_TABLE[b.state].tick(b, view);
       if (after && after !== b.state) enter(b, after);
-      CombatControl.buttons[b.eid] = b.buttons;
+      // Inside the camp fire's keep-out it starts no blow (#52): it is there only because the fire
+      // grew over it, and it strikes no one from there.
+      const fire = keepOut(b);
+      CombatControl.buttons[b.eid] = fire && insideKeepOut(fire, p.x, p.z) ? 0 : b.buttons;
       b.buttons = 0;
       CombatControl.yaw[b.eid] = aimYaw(b, p);
+    }
+
+    // Thieves that got away are gone.
+    for (const eid of departing.splice(0)) {
+      if (deps.depart) deps.depart(eid);
+      else runtime.forget(eid);
     }
 
     // Path searches, oldest request first, within the budget.
@@ -511,7 +838,14 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       }
       b.pathQueued = false;
       counters.pathSearches++;
-      const found = findPath(grid, p, b.goal, b.def.ai.maxWadeDepth, config.maxPathNodes);
+      const found = findPath(
+        grid,
+        p,
+        b.goal,
+        b.def.ai.maxWadeDepth,
+        config.maxPathNodes,
+        keepOut(b),
+      );
       counters.pathNodes += found?.expanded ?? 0;
       b.pathGoal = { ...b.goal };
       b.pathAt = tick;
@@ -598,6 +932,124 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     return { x: px * k, z: pz * k };
   }
 
+  /**
+   * Pull a swing `eid` has under way, wind-up or strike, before it lands (#52: nothing strikes
+   * from inside the fire's keep-out). Its recovery, if any, is skipped too; nothing else changes.
+   */
+  function pullBlow(eid: number): void {
+    const c = Combat.state[eid];
+    if (!c) return;
+    const phase = combatPhase(c);
+    if (phase !== 'WINDUP' && phase !== 'ACTIVE') return;
+    c.action = 'NONE';
+    c.attack = null;
+    c.elapsed = 0;
+    c.buffered = null;
+    c.bufferLeft = 0;
+  }
+
+  /** The fire's keep-out for `b` (#52): its safe zone grown by `b`'s body, or null. */
+  function keepOut(b: Brain): KeepOut | null {
+    if (!b.def.fearsFire) return null;
+    const zone = deps.fireZone?.() ?? null;
+    if (!zone || zone.radius <= 0) return null;
+    return { x: zone.x, z: zone.z, r: zone.radius + b.def.body.radius };
+  }
+
+  /** The point just outside `out` nearest `p` (straight out from the centre; from `from` if `p`
+   * is the centre itself). */
+  function edgeOf(out: KeepOut, p: PathPoint, from: PathPoint): PathPoint {
+    let dx = p.x - out.x;
+    let dz = p.z - out.z;
+    let d = Math.hypot(dx, dz);
+    if (d < 1e-3) {
+      dx = from.x - out.x;
+      dz = from.z - out.z;
+      d = Math.hypot(dx, dz);
+      if (d < 1e-3) {
+        dx = 1;
+        dz = 0;
+        d = 1;
+      }
+    }
+    const r = out.r + FIRE_EDGE;
+    return { x: out.x + (dx / d) * r, z: out.z + (dz / d) * r };
+  }
+
+  /**
+   * Inside the fire's keep-out (it grew round it, or it was there when the fire was lit): it runs
+   * straight out, the shortest way, and nothing else (#52). Whatever it carries, it keeps.
+   */
+  function leaveFire(b: Brain, p: { x: number; z: number }, out: KeepOut, factor: number): void {
+    const eid = b.eid;
+    const exit = edgeOf(out, p, b.home);
+    const dx = exit.x - p.x;
+    const dz = exit.z - p.z;
+    const d = Math.hypot(dx, dz);
+    const speed = b.def.runSpeed * factor;
+    const vx = d > 1e-6 ? (dx / d) * speed : 0;
+    const vz = d > 1e-6 ? (dz / d) * speed : 0;
+    Velocity.x[eid] = vx;
+    Velocity.z[eid] = vz;
+    b.path = [];
+    b.pathGoal = null;
+    b.stuckAt = { x: p.x, z: p.z };
+    b.stuckSince = tickNow;
+    if (vx !== 0 || vz !== 0) Transform.yaw[eid] = Math.atan2(-vx, -vz);
+    CombatControl.moveX[eid] = 0;
+    CombatControl.moveY[eid] = vx !== 0 || vz !== 0 ? 1 : 0;
+  }
+
+  /**
+   * A flier (#47) has no feet and no path: it flies straight at `flyTo`, over everything, at
+   * `flySpeed`, never below the ground. Held (a status, a blow's stagger) it hangs where it is;
+   * struck down, it drops to the ground.
+   */
+  function fly(
+    b: Brain,
+    p: { x: number; y: number; z: number },
+    down: boolean,
+    out: KeepOut | null,
+  ): void {
+    const eid = b.eid;
+    const ground = physics.groundHeightAt(p.x, p.z) ?? 0;
+    let vx = 0;
+    let vy = 0;
+    let vz = 0;
+    // Inside the fire's keep-out (#52): straight out, level, at its flying speed.
+    const exit = out ? edgeOf(out, p, b.home) : null;
+    const to = down
+      ? { x: p.x, y: ground, z: p.z }
+      : exit
+        ? { x: exit.x, y: p.y, z: exit.z }
+        : b.flyTo;
+    const speed = down ? FALL_SPEED : exit ? (b.def.flight?.flySpeed ?? b.flySpeed) : b.flySpeed;
+    const held = !down && !exit && (b.watched || b.state === 'STUNNED' || b.attacking);
+    if (to && !held) {
+      const dx = to.x - p.x;
+      const dy = to.y - p.y;
+      const dz = to.z - p.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > 1e-6) {
+        const step = Math.min(d, speed * deps.dt);
+        vx = (dx / d) * (step / deps.dt);
+        vy = (dy / d) * (step / deps.dt);
+        vz = (dz / d) * (step / deps.dt);
+      }
+    }
+    Transform.x[eid] = p.x + vx * deps.dt;
+    Transform.z[eid] = p.z + vz * deps.dt;
+    const below = physics.groundHeightAt(Transform.x[eid] as number, Transform.z[eid] as number);
+    Transform.y[eid] = Math.max(below ?? ground, p.y + vy * deps.dt);
+    Velocity.x[eid] = vx;
+    Velocity.y[eid] = vy;
+    Velocity.z[eid] = vz;
+    const want = b.face ? aimYaw(b, p) : Math.hypot(vx, vz) > 0.1 ? Math.atan2(-vx, -vz) : null;
+    if (want !== null && !down) Transform.yaw[eid] = want;
+    CombatControl.moveX[eid] = 0;
+    CombatControl.moveY[eid] = 0;
+  }
+
   function move(tick: number): void {
     crowd.clear();
     for (const b of brains.values()) {
@@ -623,6 +1075,30 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       }
       b.attacking = attacking;
 
+      // The campfire rule (#52): inside the fire's keep-out, the shortest way out, whatever it
+      // was doing; a goal inside is moved to the edge, and the state hears it was blocked.
+      const out = keepOut(b);
+      const inside = out !== null && insideKeepOut(out, p.x, p.z);
+      // Nor lands one it had started: the swing is pulled before any blow is dealt this tick.
+      if (inside) pullBlow(eid);
+      // Held (watched, or pinned by a status) it stays frozen where it is, fire or not; the moment
+      // it is free it walks out (the stalker rule wins: it never entered, the fire grew over it).
+      const leaving = inside && !b.watched;
+      if (out && !inside && b.goal && insideKeepOut(out, b.goal.x, b.goal.z)) {
+        b.goal = edgeOf(out, b.goal, p);
+        b.blocked = true;
+        b.path = [];
+        b.pathGoal = null;
+      }
+
+      if (b.def.flight) {
+        fly(b, p, combat?.action === 'DEFEATED', leaving ? out : null);
+        continue;
+      }
+      if (leaving && out && combat?.action !== 'DEFEATED') {
+        leaveFire(b, p, out, mods?.speedFactor ?? 1);
+        continue;
+      }
       let vx = 0;
       let vz = 0;
       let heading: number | null = null;
@@ -651,7 +1127,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           b.path.shift();
         }
         const wp: PathPoint = b.path[0] ?? b.goal;
-        if (b.path.length === 0 && !b.pathGoal && !grid.lineClear(p.x, p.z, wp.x, wp.z, maxWade)) {
+        if (
+          b.path.length === 0 &&
+          !b.pathGoal &&
+          (!grid.lineClear(p.x, p.z, wp.x, wp.z, maxWade) ||
+            crossesKeepOut(out, p.x, p.z, wp.x, wp.z))
+        ) {
           requestPath(b);
         }
         const dx = wp.x - p.x;
@@ -670,6 +1151,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
               uz = 0;
               b.blocked = true;
             }
+          }
+          // Nor a step into the fire's keep-out (#52).
+          const step = Math.max(0.3, speed * deps.dt);
+          if (out && insideKeepOut(out, p.x + ux * step, p.z + uz * step)) {
+            ux = 0;
+            uz = 0;
+            b.blocked = true;
           }
           vx = ux * speed;
           vz = uz * speed;
@@ -713,7 +1201,10 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
               },
               eid,
             ) >= b.def.light.threshold;
-          if (!into) {
+          // Nor into the fire's keep-out (#52).
+          const intoFire =
+            out !== null && insideKeepOut(out, p.x + nx * deps.dt * 2, p.z + nz * deps.dt * 2);
+          if (!into && !intoFire) {
             vx = nx;
             vz = nz;
           }
@@ -752,7 +1243,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     }
   }
 
-  return {
+  const runtime: AiRuntime = {
     provoked(eid) {
       const b = brains.get(eid);
       return b !== undefined && provoked(b, view);
@@ -782,7 +1273,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         eid,
         def,
         home: { ...home },
-        state: 'IDLE',
+        state: def.flight ? 'PERCH' : 'IDLE',
         enteredAt: tickNow,
         until: tickNow,
         target: null,
@@ -815,6 +1306,23 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         fleeFrom: null,
         provokedBy: null,
         provokedUntil: -1,
+        carrying: null,
+        robbedAt: null,
+        raid: null,
+        raidReadyAt: tickNow,
+        sneakLineAt: tickNow,
+        wasWatched: false,
+        healthWas: Health.current[eid] ?? 0,
+        shriekReadyAt: tickNow,
+        swarmSlot: null,
+        swarmUntil: 0,
+        prowlDir: eid % 2 === 0 ? 1 : -1,
+        perch: null,
+        flyTo: null,
+        flySpeed: 0,
+        diveReadyAt: 0,
+        diveUntil: 0,
+        struck: false,
       };
       brains.set(eid, b);
       // A stalker needs to know who looks at it (#45).
@@ -828,7 +1336,17 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       }
       enter(b, 'IDLE');
     },
+    enemyIds() {
+      return [...brains.values()]
+        .map((b) => ({ entity: b.eid, enemyId: b.def.id }))
+        .sort((a, b) => a.entity - b.entity);
+    },
     forget(eid) {
+      // A thief taken out of the world still carrying (#50: despawned at dawn or out of sight)
+      // leaves the item where it stood.
+      const b = brains.get(eid);
+      const p = at(eid);
+      if (b && p) dropCarried(b, p, null);
       brains.delete(eid);
       exposed.delete(eid);
       deps.observation.forget(eid);
@@ -870,9 +1388,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           b.def.disguise !== undefined &&
           !b.attacking &&
           !deps.statuses.any(b.eid, b.def.disguise.droppedBy),
+        carrying: b.carrying,
       };
     },
     grid,
     counters,
   };
+  return runtime;
 }
