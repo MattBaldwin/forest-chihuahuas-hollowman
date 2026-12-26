@@ -313,7 +313,7 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
 
 |           | Light           | Heavy           | Wait           | One light blow to the next |
 | --------- | --------------- | --------------- | -------------- | -------------------------- |
-| Hollowed  | 500 / 100 / 350 | 750 / 100 / 500 | 250 (was 700)  | 1200 (was 1150)            |
+| Hollowed  | 500 / 100 / 350 | 650 / 100 / 600 | 200 (was 700)  | 1150 (was 1150)            |
 | Rattler   | 350 / 100 / 250 | 550 / 100 / 400 | 450 (was 700)  | 1150 (was 1150)            |
 | Bark Skin | 600 / 100 / 400 | 900 / 100 / 600 | 700 (was 1200) | 1800 (was 1650)            |
 
