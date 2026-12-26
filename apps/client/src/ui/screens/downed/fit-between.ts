@@ -39,7 +39,8 @@ export function fitBetween(
 }
 
 /**
- * Keeps the card in `ref` clear of the cards marked `data-keep-clear` beside it: checked after
+ * Keeps the card in `ref` clear of the cards marked `data-keep-clear` and the touch buttons beside
+ * it: checked after
  * layout, on resize, and twice a second (the cards beside it change with the clock and the
  * team). Its own place in CSS stands while nothing is in the way.
  */
@@ -51,12 +52,20 @@ export function useFitBetween(ref: RefObject<HTMLElement | null>): void {
       el.style.removeProperty('left');
       el.style.removeProperty('width');
       el.style.removeProperty('transform');
+      // The cards beside it, and (#296 round 10 review: sideways with three rows, the card came
+      // down over Light) every touch button drawn, dim or not.
       const others = Array.from(
-        document.querySelectorAll<HTMLElement>('[data-keep-clear]'),
+        document.querySelectorAll<HTMLElement>('[data-keep-clear], [data-touch-button]'),
         (o) => o,
       )
-        .filter((o) => o !== el && !el.contains(o))
-        .map((o) => o.getBoundingClientRect());
+        .filter(
+          (o) =>
+            o !== el &&
+            !el.contains(o) &&
+            (o.dataset.touchButton === undefined || Number(getComputedStyle(o).opacity) > 0),
+        )
+        .map((o) => o.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0);
       const spot = fitBetween(el.getBoundingClientRect(), others, window.innerWidth);
       if (!spot) return;
       el.style.left = `${spot.left.toFixed(1)}px`;
