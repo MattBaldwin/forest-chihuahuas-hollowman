@@ -86,6 +86,7 @@ import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
 import { pressInteract, resetInteractionState } from '../state/interaction-store';
+import { resetChihuahuaState } from '../state/chihuahua-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
 import { EntityDrawer } from './entity-drawer';
 import { CampStashView } from './camp/camp-stash-view';
@@ -1076,6 +1077,7 @@ export function createGameScene({
       gathering?.dispose();
       gathering = null;
       resetInteractionState();
+      resetChihuahuaState();
       vegetation?.dispose();
       vegetation = null;
       atmosphere?.dispose();

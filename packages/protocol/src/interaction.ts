@@ -17,6 +17,7 @@ import type { EntityId } from './snapshot';
  * `resourceNodes` (every client builds the same world from the seed, so ids agree);
  * `WORLD_ITEM` ids are entity ids of items lying in the world. `STASH` ids are the camp stash's
  * entity id (#38). `CONTAINER` ids are indexes into the world's containers (#37, see `loot.ts`).
+ * `CHIHUAHUA` ids are wild chihuahuas' entity ids (#64).
  */
 export const INTERACTION_TARGET_KINDS = [
   'RESOURCE_NODE',
@@ -32,6 +33,8 @@ export const INTERACTION_TARGET_KINDS = [
    * made (the crafter, or the campfire for a campfire recipe).
    */
   'CRAFT',
+  /** A wild chihuahua's entity id: an offering's channel (#64, started by the `RECRUIT` intent). */
+  'CHIHUAHUA',
 ] as const;
 export type InteractionTargetKind = (typeof INTERACTION_TARGET_KINDS)[number];
 

@@ -138,7 +138,10 @@ function harness(seed: string, o: { enabled?: boolean; players?: EncounterPlayer
         : 'zone.whispering-pines';
   const spawned = new Map<number, { type: ChihuahuaDef; x: number; z: number; at: number }>();
   const gone = new Set<number>();
-  let players: EncounterPlayer[] = o.players ?? [{ id: 'p', eid: 1, x: 0, z: 0, sprinting: false }];
+  const yielded = new Set<number>();
+  let players: EncounterPlayer[] = o.players ?? [
+    { id: 'p', eid: 1, x: 0, z: 0, sprinting: false, down: false },
+  ];
   let tick = 0;
   let phase: Phase = 'DAY';
   let nextEid = 100;
@@ -169,7 +172,7 @@ function harness(seed: string, o: { enabled?: boolean; players?: EncounterPlayer
       const s = spawned.get(eid);
       return s && !gone.has(eid) ? { x: s.x, y: 0, z: s.z } : null;
     },
-    yielded: () => false,
+    yielded: (eid) => yielded.has(eid),
     provoked: () => false,
     provoke: () => {},
   });
@@ -177,6 +180,7 @@ function harness(seed: string, o: { enabled?: boolean; players?: EncounterPlayer
     encounters,
     spawned,
     gone,
+    yielded,
     zoneAt,
     zone: (id: string) => zoneById.get(id)!,
     get tick() {
@@ -231,25 +235,64 @@ describe('the first wild chihuahua is guaranteed (#64)', () => {
     }
   });
 
-  it('is owed again if the player never came near it', () => {
+  it('holds until one is recruited: met and left, another such comes after the short wait', () => {
     const h = harness('unmet');
     h.run(PRESET.first.withinSeconds + 1);
     expect(h.spawned.size).toBe(1);
-    // The player walks off: it is gone, and another first comes soon, not after the cooldown.
-    h.setPlayers([{ id: 'p', eid: 1, x: 500, z: 0, sprinting: false }]);
-    h.run(2);
-    expect(h.gone.size).toBe(1);
-    h.run(5);
+    // The player walks right up to it, then off without recruiting it: it goes, and another first
+    // comes after `first.retrySeconds`, not the cooldown.
+    const [eid, dog] = [...h.spawned][0]!;
+    h.setPlayers([{ id: 'p', eid: 1, x: dog.x, z: dog.z + 2, sprinting: false, down: false }]);
+    h.run(1);
+    h.setPlayers([{ id: 'p', eid: 1, x: 500, z: 0, sprinting: false, down: false }]);
+    h.run(1);
+    expect(h.gone.has(eid)).toBe(true);
+    const leftAt = h.tick;
+    h.run(PRESET.first.retrySeconds.min - 1);
+    expect(h.spawned.size).toBe(1);
+    h.run(PRESET.first.retrySeconds.max - PRESET.first.retrySeconds.min + 2);
     expect(h.spawned.size).toBe(2);
     const second = [...h.spawned.values()][1]!;
+    expect((second.at - leftAt) * 0.05).toBeGreaterThanOrEqual(PRESET.first.retrySeconds.min - 0.5);
     expect(second.type.rarity).toBe(PRESET.first.rarity);
+    expect(meetableBy(second.type, PRESET.first.offerableItems)).toBe(true);
+  });
+
+  it('ends once the first yields to the player: then the full cooldown', () => {
+    const h = harness('yielded');
+    h.run(PRESET.first.withinSeconds + 1);
+    const [eid] = [...h.spawned][0]!;
+    h.yielded.add(eid);
+    h.run(1);
+    h.setPlayers([{ id: 'p', eid: 1, x: 500, z: 0, sprinting: false, down: false }]);
+    h.run(1);
+    expect(h.gone.has(eid)).toBe(true);
+    h.run(PRESET.cooldownSeconds.min - 5);
+    expect(h.spawned.size).toBe(1);
+  });
+
+  it('waits for an owner who is down, and gives a downed player none', () => {
+    const h = harness('down', {
+      players: [{ id: 'p', eid: 1, x: 0, z: 0, sprinting: false, down: true }],
+    });
+    h.run(PRESET.first.withinSeconds + 1);
+    expect(h.spawned.size).toBe(0);
+    h.setPlayers([{ id: 'p', eid: 1, x: 0, z: 0, sprinting: false, down: false }]);
+    h.run(PRESET.first.withinSeconds + 1);
+    expect(h.spawned.size).toBe(1);
+    const [eid, dog] = [...h.spawned][0]!;
+    // Down right beside it, at a sprint as they fell: it stays, and does not growl at them.
+    h.setPlayers([{ id: 'p', eid: 1, x: dog.x, z: dog.z + 1, sprinting: true, down: true }]);
+    const events = h.run(60);
+    expect(h.gone.has(eid)).toBe(false);
+    expect(events.some((e) => e.type === 'CREATURE_WARNED')).toBe(false);
   });
 
   it('then one at a time per player, each after a cooldown once the last is gone', () => {
     const h = harness('cooldown', {
       players: [
-        { id: 'a', eid: 1, x: 0, z: 0, sprinting: false },
-        { id: 'b', eid: 2, x: 300, z: 0, sprinting: false },
+        { id: 'a', eid: 1, x: 0, z: 0, sprinting: false, down: false },
+        { id: 'b', eid: 2, x: 300, z: 0, sprinting: false, down: false },
       ],
     });
     h.run(PRESET.first.withinSeconds + 1);
@@ -258,20 +301,11 @@ describe('the first wild chihuahua is guaranteed (#64)', () => {
     expect(owners).toEqual(['a', 'b']);
     h.run(60);
     expect(h.spawned.size).toBe(2);
-    // A meets theirs (walks up to it), then walks far off: it leaves, and A's next waits.
+    // A recruits theirs: it leaves the world, and A's next waits the full cooldown.
     const [aEid] = [...h.encounters.all()].find(([, e]) => e.owner === 'a')!;
-    const aDog = h.spawned.get(aEid)!;
-    h.setPlayers([
-      { id: 'a', eid: 1, x: aDog.x, z: aDog.z + 2, sprinting: false },
-      { id: 'b', eid: 2, x: 300, z: 0, sprinting: false },
-    ]);
-    h.run(1);
-    h.setPlayers([
-      { id: 'a', eid: 1, x: -400, z: 0, sprinting: false },
-      { id: 'b', eid: 2, x: 300, z: 0, sprinting: false },
-    ]);
-    h.run(1);
+    h.encounters.recruited(aEid, 'a', h.tick);
     expect(h.gone.has(aEid)).toBe(true);
+    expect(h.encounters.all().has(aEid)).toBe(false);
     const leftAt = h.tick;
     h.run(PRESET.cooldownSeconds.min - 2);
     expect(h.spawned.size).toBe(2);

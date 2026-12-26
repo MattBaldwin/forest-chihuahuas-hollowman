@@ -320,7 +320,7 @@ export class GameRoom extends Room {
     this.sendSnapshot(client, wireFrame(snapshot), snapshot);
     // A fresh client (join, reconnect, reload) needs its private inventory, equipment and XP once,
     // which resource nodes are spent (#34) and containers searched (#37), and the shared camp
-    // stash (#38).
+    // stash (#38), and their party of chihuahuas (#64).
     const sync = [
       sim.phaseSync(),
       sim.inventorySync(client.sessionId),
@@ -332,6 +332,8 @@ export class GameRoom extends Room {
       sim.progressionSync(client.sessionId),
       ...sim.packSync(), // where everyone's packs lie (#42)
       sim.recipesSync(client.sessionId),
+      sim.partySync(client.sessionId),
+      sim.wildChihuahuaSync(),
     ].filter((e) => e !== undefined);
     if (sync.length > 0) {
       client.send('EVENTS', { type: 'EVENTS', events: sync } satisfies EventsMessage);
