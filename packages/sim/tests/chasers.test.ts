@@ -1,4 +1,10 @@
-import { EnemyType, loadGameContent, type EnemyDef } from '@fch/content';
+import {
+  EnemyType,
+  loadGameContent,
+  MovesetType,
+  type EnemyDef,
+  type MovesetDef,
+} from '@fch/content';
 import { INPUT_BUTTON, SERVER_TICK_HZ, type InputCommand } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { lungeSpeed } from '../src/ai/lunge';
@@ -183,9 +189,21 @@ describe('every hunter on foot in the content (#369)', () => {
 });
 
 describe('an attack cut short (#369)', () => {
+  // Fists whose quick blow makes whoever it hits reel.
+  const reeling = Object.create(HEAVY, {
+    require: {
+      value: (type: typeof MovesetType, id: string) => {
+        const def = HEAVY.require(type, id) as MovesetDef;
+        return id === 'moveset.unarmed'
+          ? { ...def, light: { ...def.light, hitStaggerMs: 300 } }
+          : def;
+      },
+    },
+  }) as typeof CONTENT;
+
   it('leaves nothing spent for the next one', () => {
     const sim = createSim({
-      ...{ seed: 'cut', mode: 'MULTIPLAYER', content: HEAVY, staticWorld: FLAT_GROUND },
+      ...{ seed: 'cut', mode: 'MULTIPLAYER', content: reeling, staticWorld: FLAT_GROUND },
       config: { combat: { playerHealthMax: 1e5 } },
     });
     sim.addPlayer('p', { displayName: 'P' });
@@ -219,9 +237,8 @@ describe('an attack cut short (#369)', () => {
     sim.dispose();
     expect(attacks[0]!.cut).toBe(true);
     expect(attacks[0]!.went).toBeGreaterThan(0.2);
-    expect(attacks.length).toBeGreaterThan(1);
-    // A whole lunge again (1.7 m at most, 1.2 and more after someone backing off).
-    for (const a of attacks.slice(1)) expect(a.went).toBeGreaterThan(1.1);
+    // The next one has its whole lunge again (1.7 m).
+    expect(attacks[1]!.went).toBeGreaterThan(1.5);
   });
 });
 
