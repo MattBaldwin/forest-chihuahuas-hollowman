@@ -53,10 +53,10 @@ describe('light sources', () => {
       intensity: 1,
       toggleable: true,
       chargeMax: 100,
-      drainPerSecond: 0.25,
+      drainPerSecond: 0.09,
     });
     // On since it joined, half a second ago.
-    expect(light.charge).toBeCloseTo(100 - 0.25 * 0.5, 9);
+    expect(light.charge).toBeCloseTo(100 - 0.09 * 0.5, 9);
     expect(light.cone).toBeCloseTo((38 * Math.PI) / 180);
     expect(sim.snapshot().entities[eid]!.player!.light).toEqual({
       sourceId: 'light.flashlight',
@@ -132,7 +132,7 @@ describe('light sources', () => {
     expect(sim.getLight(eid)!.charge).toBe(off);
     act({ type: 'TOGGLE_FLASHLIGHT', on: true });
     for (let i = 0; i < 20; i++) step(); // one second
-    expect(sim.getLight(eid)!.charge).toBeCloseTo(off - 0.25, 9);
+    expect(sim.getLight(eid)!.charge).toBeCloseTo(off - 0.09, 9);
   });
 
   it('refills from a battery, announcing the new charge', () => {
