@@ -100,7 +100,7 @@ export const DEFAULT_AI: AiConfig = {
   stuckDistance: 0.25,
   stuckSeconds: 1,
   repathSeconds: 1,
-  separationGap: 0.3,
+  separationGap: 0.6,
   separationSpeed: 2,
   turnPatienceSeconds: 2,
   turnHandoverSeconds: 0.2,

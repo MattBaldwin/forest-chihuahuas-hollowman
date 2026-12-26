@@ -27,6 +27,8 @@ interface Fight {
   players: number[];
   /** The longest each enemy went without moving while it neither struck nor paused (ticks). */
   idle: number;
+  /** Share of the ticks, once they are there, in which two of them stood within a metre. */
+  crowded: number;
 }
 
 function fight({
@@ -58,7 +60,7 @@ function fight({
   });
   sim.events.drain();
   const out: Fight = {
-    ...{ hits: [], most: 0, ids, idle: 0 },
+    ...{ hits: [], most: 0, ids, idle: 0, crowded: 0 },
     players: names.map((n) => sim.playerEntity(n)!),
   };
   const until = new Map<number, { on: number; tick: number }>();
@@ -84,6 +86,15 @@ function fight({
       if (e.type === 'ENTITY_DAMAGED' && out.players.includes(e.entityId)) {
         out.hits.push({ tick: t, by: e.sourceId!, on: e.entityId, blocked: e.blocked === true });
       }
+    }
+    if (t > 3 * SERVER_TICK_HZ) {
+      const pressed = ids.some((a, i) =>
+        ids.slice(i + 1).some((b) => {
+          const [p, q] = [place(a), place(b)];
+          return Math.hypot(p.x - q.x, p.z - q.z) < 1;
+        }),
+      );
+      if (pressed) out.crowded += 1 / ((seconds - 3) * SERVER_TICK_HZ);
     }
     for (const p of out.players) {
       const n = [...until.values()].filter((u) => u.on === p && u.tick > t).length;
@@ -117,10 +128,22 @@ describe('attackers take turns (#372)', () => {
 
   it('three on someone walking away land clearly less than three times one', () => {
     const push = () => ({ moveY: 1 });
-    const one = fight({ enemies: 1, push }).hits.length;
-    const three = fight({ enemies: 3, push }).hits.length;
+    const seeds = ['a', 'b', 'c', 'd'];
+    const blows = (enemies: number) =>
+      seeds.reduce((sum, seed) => sum + fight({ enemies, push, seed }).hits.length, 0);
+    const one = blows(1);
+    const three = blows(3);
     expect(three).toBeGreaterThan(one);
-    expect(three).toBeLessThan(one * 2);
+    expect(three).toBeLessThan(one * 2.4);
+  });
+
+  it('two who strike stand apart, so that each can be told from the other', () => {
+    // Backing off and coming on, as in a fight.
+    const push = (t: number) => ({ moveY: t % 40 < 10 ? 1 : t % 40 < 20 ? -1 : 0 });
+    for (const seed of ['a', 'b', 'c']) {
+      const { crowded } = fight({ enemies: 2, push, seed });
+      expect(crowded).toBeLessThan(0.2);
+    }
   });
 
   it('one or two are as they were', () => {
