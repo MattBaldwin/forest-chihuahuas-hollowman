@@ -89,7 +89,7 @@ export interface CameraConfig {
 const FIGHT_IN = 9.5;
 const FIGHT_OUT = 7;
 /** How fast the view goes back for a dodge (1/s): with the leap, not after it. */
-const DODGE_BACK = 20;
+const DODGE_BACK = 24;
 
 /** Move `s` ([0] value, [1] speed) towards `goal`: a critically damped spring's exact answer. */
 function spring(s: Float64Array, goal: number, rate: number, dt: number): void {
