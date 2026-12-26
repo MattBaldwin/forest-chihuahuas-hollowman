@@ -50,7 +50,7 @@ import { LungeFeet } from './lunge-feet';
 import { SteadyWeapon } from './steady-weapon';
 import { type NearBody, WeaponTuck } from './weapon-tuck';
 import { HitStep } from './hit-step';
-import type { SwingClip } from './swing';
+import { FOLLOWED, type SwingClip } from './swing';
 import { type GripFrame, gripFrame } from './grip';
 import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } from './swing-layer';
 import { applyAppearance } from './appearance';
@@ -279,6 +279,7 @@ export class CharacterView {
   /** What the fades ask for: a treatment's, and the view's. */
   private treated = 1;
   inTheWay = 1;
+  private outlined = false;
   private opacityNow = 1;
   /** Keeps the soles on the ground (null for a rig without feet). */
   private readonly contact: GroundContact | null;
@@ -536,6 +537,11 @@ export class CharacterView {
     return this.swings?.across ?? 0;
   }
 
+  /** Its blow is drawn as over, or as good as: only the way back is left. */
+  get spent(): boolean {
+    return this.swings !== null && this.swings.playing && this.swings.drawnPhase >= FOLLOWED[0];
+  }
+
   /** An authored swing is playing (its settle included). */
   get swinging(): boolean {
     return this.swings?.playing ?? false;
@@ -620,15 +626,20 @@ export class CharacterView {
     this.fadeTo(this.treated * this.inTheWay);
   }
 
-  /** Fade it on top of that because it stands in the way of the view (1: it does not). */
-  setInTheWay(opacity: number): void {
-    if (opacity === this.inTheWay) return;
+  /**
+   * Fade it on top of that because it stands in the way of the view (1: it does not); `outlined`:
+   * its edge stays bright, for it is about to strike.
+   */
+  setInTheWay(opacity: number, outlined = false): void {
+    if (opacity === this.inTheWay && outlined === this.outlined) return;
     this.inTheWay = opacity;
-    this.fadeTo(this.treated * opacity);
+    const changed = outlined !== this.outlined;
+    this.outlined = outlined;
+    this.fadeTo(this.treated * opacity, changed);
   }
 
-  private fadeTo(o: number): void {
-    if (o === this.opacityNow) return;
+  private fadeTo(o: number, relit = false): void {
+    if (o === this.opacityNow && !(relit && o < 1)) return;
     const crossed = o < 1 !== this.opacityNow < 1;
     this.opacityNow = o;
     this.model.visible = o > 0.001;
@@ -650,8 +661,8 @@ export class CharacterView {
           m.needsUpdate = true;
         }
         // A downed body's rim keeps its faded silhouette readable (#251); someone merely in the way
-        // is a dim shadow (#310).
-        setGhost(m, o < 1, this.treated >= 1);
+        // is a dim shadow, unless a blow is coming from them (#310).
+        setGhost(m, o < 1, this.treated >= 1 && !this.outlined);
         m.opacity = o * ((m.userData.fchOpacity as number | undefined) ?? 1);
       }
     });

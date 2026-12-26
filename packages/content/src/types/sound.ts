@@ -55,6 +55,11 @@ const SoundType = defineContentType(
     /** Random playback-rate change per play, ± this fraction (0.05 = ±5 %). */
     pitchJitter: z.number().min(0).max(0.5).default(0),
     /**
+     * Playback rate (pitch and speed together), before the jitter: below 1 plays a recording
+     * lower and slower, so one recording can serve several sounds (#380). Omitted: 1.
+     */
+    rate: z.number().min(0.25).max(4).optional(),
+    /**
      * Loops seamlessly at this designed length in seconds. Codec padding makes a decoded file a
      * few ms longer, so the player loops at `loopEnd` = this length (audio direction, rule 6).
      */
