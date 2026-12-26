@@ -10,7 +10,7 @@
  *   pnpm --filter @fch/client combat:clip -- <out dir> [base URL]
  * Env: DEVICE=portrait|landscape, SECONDS, FPS (30), TAPS="0.4,0.75,1.1" (s), MOVE=1|run (hold the
  * stick forward from 0.2 s; STOP: until then), SIDE=1 (camera at the side; or
- * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), SECOND (another enemy: "ahead:right" of the player, m), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
+ * its distance, m; best in landscape), MID (how far ahead of the player it looks, m), DODGE (s: tap dodge then), LEAN and LEANAT (push the stick that way, degrees from ahead, from that second; LETGO: until then), OTHERS (more enemies, each "ahead:right" of the player, m, with commas between), FIGHTS (it hits back), FOE (an `enemy` ID: real ones with their AI instead), AHEAD (how far off the target stands, m),
  * SCALE (device scale), QUALITY, STATS=1 (show the performance overlay and log the shader programs), PHASE, HP, START, SPAWN (clear: open ground away from the camp).
  * Writes frames, an mp4 and `frames.json` (the drawn and the sim's phase per frame).
  */
@@ -136,7 +136,7 @@ const query = new URLSearchParams({
   ...(env.AHEAD ? { sparat: env.AHEAD } : {}),
   ...(env.TALL ? { spartall: env.TALL } : {}),
   ...(env.FIGHTS ? { sparfights: '1' } : {}),
-  ...(env.SECOND ? { sparsecond: env.SECOND } : {}),
+  ...(env.OTHERS ? { sparothers: env.OTHERS } : {}),
   ...(env.FOE ? { sparfoe: env.FOE } : {}),
   quality: env.QUALITY ?? 'medium',
   dynres: env.DYNRES ?? '0',

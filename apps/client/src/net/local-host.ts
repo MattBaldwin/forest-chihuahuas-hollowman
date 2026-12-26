@@ -98,7 +98,7 @@ export interface LocalGameOptions {
     targetAhead?: number;
     targetHeight?: number | undefined;
     targetFights?: boolean;
-    second?: { ahead: number; right: number } | undefined;
+    others?: { ahead: number; right: number }[];
     /**
      * An `enemy` ID: they are real ones, not scripted. They come at the player's first press of any
      * button: loading takes as long as it takes, and they would have won by the end of it.
@@ -292,7 +292,7 @@ export class LocalGameHost {
       targetAhead,
       targetHeight,
       targetFights,
-      second,
+      others,
       foe,
       downYou = false,
     } = this.options.sparring ?? {};
@@ -318,7 +318,7 @@ export class LocalGameHost {
       targetHealth !== undefined,
       targetHeight,
       targetFights,
-      second,
+      others,
     )) {
       if (foe) this.foes.push({ id: foe, at: spawn.position, yaw: spawn.yaw });
       else this.spawnSparFighter(sim, spawn);

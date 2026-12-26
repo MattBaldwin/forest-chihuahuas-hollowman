@@ -63,7 +63,7 @@ export function sparSpawns(
   alone = false,
   targetHeight?: number,
   targetFights = false,
-  second?: { ahead: number; right: number },
+  others: readonly { ahead: number; right: number }[] = [],
 ): SparSpawn[] {
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
@@ -106,8 +106,8 @@ export function sparSpawns(
     const lone = out
       .filter((o) => o.role === 'TARGET')
       .map((o): SparSpawn => (targetFights ? { ...o, role: 'DUELIST', stats: { DAMAGE: 1 } } : o));
-    if (second) {
-      const spot = at(second.ahead, second.right);
+    for (const other of others) {
+      const spot = at(other.ahead, other.right);
       lone.push({ ...lone[0]!, position: spot, yaw: yawTowards(spot, player) });
     }
     return lone;
@@ -205,13 +205,17 @@ export function sparFights(search: string): boolean {
   return DEBUG_HANDLES && new URLSearchParams(search).get('sparfights') === '1';
 }
 
-/** `?sparsecond=2.5:1.5`: another enemy like it, so far ahead and to the right (m, #310). */
-export function sparSecond(search: string): { ahead: number; right: number } | undefined {
-  const [ahead, right] = (new URLSearchParams(search).get('sparsecond') ?? '')
-    .split(':')
-    .map(Number);
+/** `?sparothers=2.5:1.5,3:-1`: more enemies like it, each so far ahead and to the right (m, #310). */
+export function sparOthers(search: string): { ahead: number; right: number }[] {
+  if (!DEBUG_HANDLES) return [];
   const near = (m: number | undefined): m is number => m !== undefined && Math.abs(m) < 20;
-  return DEBUG_HANDLES && ahead && near(ahead) && near(right) ? { ahead, right } : undefined;
+  return (new URLSearchParams(search).get('sparothers') ?? '')
+    .split(',')
+    .slice(0, 8)
+    .flatMap((spot) => {
+      const [ahead, right] = spot.split(':').map(Number);
+      return ahead && near(ahead) && near(right) ? [{ ahead, right }] : [];
+    });
 }
 
 /** `?sparat=1.9`: where that target stands instead (m ahead), to record a blow at any distance. */

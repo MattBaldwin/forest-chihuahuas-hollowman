@@ -31,7 +31,7 @@ import {
   sparDownsYou,
   sparFights,
   sparFoe,
-  sparSecond,
+  sparOthers,
   sparHeight,
   sparTargetHealth,
   wantsSparring,
@@ -186,7 +186,7 @@ export async function createTransport(
                 targetAhead: sparDistance(search),
                 targetHeight: sparHeight(search),
                 targetFights: sparFights(search),
-                second: sparSecond(search),
+                others: sparOthers(search),
                 foe: sparFoe(search),
               }),
         };
