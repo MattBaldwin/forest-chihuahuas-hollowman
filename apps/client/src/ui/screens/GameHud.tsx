@@ -114,6 +114,7 @@ export function GameHud() {
             className={`hud-legible carved ${styles.clock}`}
             data-testid="phase-clock"
             data-known={label.detail ? 'true' : 'false'}
+            data-keep-clear
           >
             <SkyGlyph phase={phase} className={styles.sky} />
             <div className={styles.clockText}>
@@ -133,7 +134,8 @@ export function GameHud() {
             <CarvedEdge seed={2} />
           </div>
         </div>
-        <div className={styles.buttons}>
+        {/* A downed teammate's plate keeps off these (#296 round 9), as it does the clock. */}
+        <div className={styles.buttons} data-keep-clear>
           {touch && <span ref={setCommsSlot} className={styles.commsSlot} />}
           <button
             type="button"

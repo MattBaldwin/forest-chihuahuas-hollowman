@@ -43,10 +43,11 @@ async function frames(page: Page) {
             plate: label && visible ? box(label.getBoundingClientRect()) : null,
             controls: Array.from(
               document.querySelectorAll<HTMLElement>(
-                '[data-touch-button][data-visible="true"], [data-testid="touch-stick"]',
+                // Round 9: and the cards that ask to be kept clear (the clock, the top buttons).
+                '[data-touch-button][data-visible="true"], [data-testid="touch-stick"], [data-keep-clear]',
               ),
               (el) => ({
-                id: el.dataset.touchButton ?? el.dataset.testid ?? '?',
+                id: el.dataset.touchButton ?? el.dataset.testid ?? el.className,
                 box: box(el.getBoundingClientRect()),
               }),
             ),

@@ -121,6 +121,7 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
     <section
       className={`hud-legible carved ${styles.vitals}`}
       data-testid="vitals"
+      data-keep-clear
       data-shown={view.shown ? 'true' : 'false'}
       data-low={view.low ? 'true' : 'false'}
       data-touch={touch ? 'true' : 'false'}
