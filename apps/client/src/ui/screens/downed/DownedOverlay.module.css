@@ -149,9 +149,56 @@
   flex: none;
   min-width: 3.2em;
   text-align: right;
-  font-size: 0.8125rem;
-  color: var(--color-ink-soft);
+  font-size: 0.875rem;
+  font-weight: 600;
+  /* #296 round 12, F: no longer the dimmest text in the row. */
+  color: var(--color-ink);
   font-variant-numeric: tabular-nums;
+}
+
+/*
+ * #296 round 12, F: under 30 s the time is a strong red, larger, and steady (no pulse): the
+ * player sees at once who to reach first.
+ */
+.row[data-urgent='true'] .rowTime {
+  font-size: 1.1875rem;
+  font-weight: 900;
+  color: #ff5f52;
+}
+
+/* "+2": the teammates down with no row of their own (round 12, G). */
+.rowMore {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  color: var(--color-ink);
+  background: rgb(233 139 139 / 28%);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
+ * #296 round 12, G: the player is down too. One row and a tighter card, so the stack ends above
+ * 40% of the height upright and 45% sideways.
+ */
+.stack[data-tight='true'] {
+  gap: var(--space-2);
+}
+
+.stack[data-tight='true'] .card {
+  padding: var(--space-2) var(--space-3);
+}
+
+.stack[data-tight='true'] .stakes {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-sm);
+  line-height: 1.25;
+}
+
+.stack[data-tight='true'] .hint {
+  margin-top: 2px;
+  font-size: 0.75rem;
 }
 
 /*

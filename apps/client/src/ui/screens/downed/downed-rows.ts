@@ -5,6 +5,12 @@ import { secondsLeft, timeLeft } from '../../../scenes/downed/status-markers';
 /** At most this many rows at the top (#296 round 10); the most urgent first. */
 export const MAX_DOWNED_ROWS = 3;
 
+/**
+ * Under this many seconds a teammate's row is urgent (#296 round 12, F): its time turns a strong
+ * red, larger and steady, so the player sees who to reach first.
+ */
+export const URGENT_SECONDS = 30;
+
 /** One downed teammate's row at the top of the screen (#296 round 10). */
 export interface DownedRow {
   entityId: EntityId;
@@ -43,4 +49,16 @@ export function downedRows(
   }
   rows.sort((a, b) => a.seconds - b.seconds || a.entityId - b.entityId);
   return rows.slice(0, MAX_DOWNED_ROWS);
+}
+
+/** How many teammates (not the local player) are down, all of them, not only the rows shown. */
+export function downedTeammates(
+  entities: Readonly<Record<EntityId, EntityState>>,
+  localEntityId: EntityId | null,
+): number {
+  let n = 0;
+  for (const [key, e] of Object.entries(entities)) {
+    if (e.player?.downed && Number(key) !== localEntityId) n++;
+  }
+  return n;
 }
