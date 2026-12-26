@@ -201,14 +201,14 @@ async function touch(cdp: CDPSession, id: number, at: { x: number; y: number } |
     })),
   });
 }
-async function centre(page: Page, label: string) {
-  const box = await page.getByRole('button', { name: label, exact: true }).boundingBox();
-  if (!box) throw new Error(`no touch button "${label}"`);
+async function centre(page: Page, id: string) {
+  const box = await page.locator(`[data-touch-button="${id}"]`).boundingBox();
+  if (!box) throw new Error(`no touch button "${id}"`);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
-const attack = await centre(page, 'Attack');
-const dodge = await centre(page, 'Dodge');
-const block = await centre(page, 'Block');
+const attack = await centre(page, 'attack');
+const dodge = await centre(page, 'dodge');
+const block = await centre(page, 'block');
 const stickBox = (await page.getByTestId('touch-stick').boundingBox())!;
 const stick = { x: stickBox.x + stickBox.width / 2, y: stickBox.y + stickBox.height / 2 };
 
