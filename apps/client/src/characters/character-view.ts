@@ -533,6 +533,11 @@ export class CharacterView {
     return this.swings?.playing ?? false;
   }
 
+  /** Its weapon goes on out of one blow round into the next. */
+  get chaining(): boolean {
+    return this.swings?.chained ?? false;
+  }
+
   /** A blow landed, travelling along world (x, z), `strength` 0..1: the body gives way. */
   struck(x: number, z: number, strength: number, swing = 0): void {
     this.jolt?.hit(x, z, strength, swing);

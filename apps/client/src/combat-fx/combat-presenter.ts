@@ -1250,7 +1250,9 @@ export class CombatPresenter {
       const character = this.options.fighter(id)?.character;
       const phase = character?.swing?.phase ?? 0;
       let trail = this.trails.get(id);
-      const cutting = phase > TRAIL_FROM && phase < TRAIL_TO;
+      const strikes = phase > TRAIL_FROM && phase < TRAIL_TO;
+      // On the way round into the next blow it is as fast, and the eye needs it as much.
+      const cutting = strikes || (character?.chaining === true && phase < TRAIL_TO);
       if (!trail) {
         if (!cutting) continue;
         trail = new SwingTrail(this.trailMaterial, this.trailColor);
@@ -1258,12 +1260,14 @@ export class CombatPresenter {
         this.root.add(trail.mesh);
         this.options.applyLook?.(trail.mesh);
       }
+      if (!cutting) trail.heard = false;
       if (!cutting && !trail.active) continue;
       if (cutting && character) {
         // The air is heard as the strike sets off, once a swing.
         const { sounds } = this.options.feedback ?? {};
-        if (!trail.active && phase < 0.9 && sounds && character.weaponAt(1, weaponPoint))
+        if (!trail.heard && strikes && phase < 0.9 && sounds && character.weaponAt(1, weaponPoint))
           this.options.sound?.(sounds.swing, weaponPoint, 1);
+        trail.heard = strikes;
         sampleTrail(trail, character, dt);
       }
       trail.update(dt);

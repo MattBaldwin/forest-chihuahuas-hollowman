@@ -115,6 +115,14 @@ const FLOWS_ON = 0.25;
 const FLOW_RATE = 0.6;
 /** A chained swing at nothing is drawn back no faster than this, late or not. */
 const AT_NOTHING = 1;
+/**
+ * A chained swing begun with the weapon still on the last target has the whole way round to go in
+ * the time of the strike alone: then the weapon's end goes evenly over all of it. Begun from this
+ * phase of its wind-up on, it has time for the coil. `GATHERS`: how much faster it ends than begins
+ * (below 0: slower, as the last frame also makes up what the sim is ahead).
+ */
+const HAS_TIME = 0.25;
+const GATHERS = -0.15;
 /** An early swing moves off at full speed this far into its wind-up, then at this rate. */
 const EARLY_START = 0.12;
 const EARLY_RATE = 0.4;
@@ -664,6 +672,11 @@ export class SwingLayer {
           ? Math.min(hurry, (loaded - this.time + dt * 0.5) / Math.max(dt, wait + dt * 0.5))
           : // Someone else's may land a moment late (what it does waits for it): never rushed.
             Math.min(this.remote ? 1 : CATCH_UP, (contact - this.time) / Math.max(1e-3, left));
+      const k = this.even;
+      if (k > 0) {
+        const steady = (contact - this.time) / Math.max(1e-3, left + (expecting ? FIRST_LAG : 0));
+        rate += (Math.min(CATCH_UP, steady) - rate) * k;
+      }
     } else if (gap > 1e-3) {
       // After a hit it drags through what it struck, and only then makes the time up.
       rate =
@@ -671,7 +684,8 @@ export class SwingLayer {
           ? 1
           : Math.min(CATCH_UP, 1 + gap / Math.max(dt, 0.05));
     } else if (gap < -1e-3) rate = this.time >= this.length ? 1 : 0.85;
-    if (this.follows && this.phase(this.time) < FLOWS_ON) rate = Math.min(rate, FLOW_RATE);
+    if (this.follows && this.even < 0.5 && this.phase(this.time) < FLOWS_ON)
+      rate = Math.min(rate, FLOW_RATE);
     // It never makes time up in the follow-through or on the way back: there it would whip round.
     if (this.time >= contact - 1e-4 && this.time < this.windup + this.active)
       rate = Math.min(1, rate);
@@ -711,7 +725,41 @@ export class SwingLayer {
     }
   }
 
+  /** How evenly the way to the target is gone (0..1), see `HAS_TIME`. */
+  private get even(): number {
+    return this.follows && this.clip?.clip.travel ? Math.max(0, 1 - this.entry / HAS_TIME) : 0;
+  }
+
+  /** The phase at which the weapon's end has gone `u` of its way from the entry to the target. */
+  private phaseAlong(u: number): number {
+    const { spec, seconds, frames, travel } = this.clip!.clip;
+    const row = (phase: number) => (phaseSeconds(spec, phase) / seconds) * (frames - 1);
+    const gone = (at: number) => {
+      const i = Math.min(frames - 2, Math.floor(at));
+      return travel![i]! + (travel![i + 1]! - travel![i]!) * (at - i);
+    };
+    const from = gone(row(this.entry));
+    const want = from + (gone(row(1)) - from) * (u + GATHERS * (u * u - u));
+    let low = this.entry;
+    let high = 1;
+    for (let i = 0; i < 12; i++) {
+      const mid = (low + high) / 2;
+      if (gone(row(mid)) < want) low = mid;
+      else high = mid;
+    }
+    return u >= 1 ? 1 : (low + high) / 2;
+  }
+
   private phase(t: number): number {
+    const { windup: w, contact: c } = this;
+    const k = t < c ? this.even : 0;
+    if (k <= 0) return this.phaseOf(t);
+    const start = this.entry * w;
+    const along = this.phaseAlong(Math.max(0, (t - start) / (c - start)));
+    return this.phaseOf(t) * (1 - k) + along * k;
+  }
+
+  private phaseOf(t: number): number {
     const { windup: w, active: a, recovery: r, contact: c } = this;
     // The swing's contact pose falls on the tick that hits.
     if (t < c) {

@@ -97,6 +97,8 @@ export interface SwingClip {
   /** Bones it drives, as named in the scene; quaternions per frame, then per bone. */
   readonly bones: readonly string[];
   readonly quats: Float32Array;
+  /** How far the weapon's end (and the hips) have come by each frame (m), for a chained swing (`SwingLayer`). */
+  readonly travel?: Float32Array;
   /** Bones it moves (the hips and what rides on them); positions per frame, then per bone. */
   readonly moved: readonly string[];
   readonly positions: Float32Array;

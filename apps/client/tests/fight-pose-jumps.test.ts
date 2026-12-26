@@ -16,11 +16,11 @@ const FPS = 30;
 const HANDS = ['HandR', 'HandL'];
 const TRUNK = ['Head', 'Chest'];
 /**
- * The furthest a hand, and the head or chest, goes in a 30th of a second in the recorded blows,
- * played clean at their own speed (m): 0.71 and 0.29, and a little more for the trunk, which also
+ * The furthest a hand, the head or chest, and the stick's end go in a 30th of a second in the recorded blows,
+ * played clean at their own speed (m): 0.71, 0.29 and 1.51, and a little more for the trunk, which also
  * steps and turns in a fight. The last test measures them again.
  */
-const FASTEST = { hands: 0.725, trunk: 0.335 };
+const FASTEST = { hands: 0.725, trunk: 0.335, tip: 1.55 };
 /** Hands off a strike (drawing back, coming round, reeling) go no faster than this share of one. */
 const OFF_STRIKE = 0.75;
 /** From fully drawn back until the follow-through is done (phases of a swing). */
@@ -79,6 +79,17 @@ const FIGHTS: Fight[] = [
     dodges: [2.8],
   },
   {
+    // A thumb that taps as fast as it can: each blow is chained while the stick is still on its target.
+    name: 'tapping fast at two Hollowed',
+    foes: [
+      { ahead: 2, right: 0 },
+      { ahead: 2.4, right: 1.6 },
+    ],
+    foe: HOLLOWED,
+    seconds: 6,
+    taps: [0.8, 1, 1.2, 1.4, 1.6, 1.8, 3, 3.27, 3.53, 3.8, 4.07, 4.33],
+  },
+  {
     name: 'on the run through one Hollowed',
     foes: [{ ahead: 2.2, right: 0 }],
     foe: HOLLOWED,
@@ -97,7 +108,7 @@ interface Jump {
 /** The largest step of each kind in a fight, with where it was. */
 async function jumpsIn(fight: Fight) {
   const stage = await fightStage(fight);
-  const worst = { strike: none(), hands: none(), trunk: none() };
+  const worst = { strike: none(), hands: none(), trunk: none(), tip: none() };
   const last = new Map<
     EntityId,
     { phase: number | undefined; motion?: string; flows: boolean; at: Map<string, Vector3> }
@@ -139,6 +150,17 @@ async function jumpsIn(fight: Fight) {
             what: `${s.kind} ${s.id} ${j}, frame ${f - 1} to ${f}, ${s.action} ${swing?.motion} ${swing?.phase.toFixed(2)}`,
           };
       }
+      const tip = new Vector3();
+      if (s.id === stage.me && s.view.character!.weaponAt(1, tip)) {
+        now.set('tip', s.view.root.worldToLocal(tip));
+        const was = before?.at.get('tip');
+        const metres = was && f >= 0 && s.action !== 'DEFEATED' ? tip.distanceTo(was) : 0;
+        if (metres > worst.tip.metres)
+          worst.tip = {
+            metres,
+            what: `stick, frame ${f - 1} to ${f}, ${swing?.motion} ${swing?.phase}`,
+          };
+      }
       last.set(s.id, { phase: swing?.phase, motion: swing?.motion, flows, at: now });
     }
   }
@@ -155,7 +177,7 @@ async function recorded() {
     FEMININE: await loadRealRig('FEMININE'),
   };
   const fine = 8;
-  const most = { hands: 0, trunk: 0 };
+  const most = { hands: 0, trunk: 0, tip: 0 };
   const blows = [
     ['forehand', 0.15],
     ['backhand', 0.15],
@@ -167,6 +189,7 @@ async function recorded() {
   )) {
     const view = new PlayerView(rigs);
     view.setAppearance(DEFAULT_APPEARANCE);
+    view.character!.setWeaponLength(0.61);
     view.groundAt = () => 0;
     if (distance > 0) view.swingAim = () => ({ distance, bearing: 0, after: 0 });
     const still = { mode: 'IDLE', speed: 0, vy: 0, action: 'NONE' } as const;
@@ -189,15 +212,18 @@ async function recorded() {
       view.update({ ...still, action: 'LIGHT_ATTACK' }, 1 / (FPS * fine));
       view.root.updateMatrixWorld(true);
       if (!inStrike(view.character!.swing?.phase)) continue;
-      seen.push(
-        [...HANDS, ...TRUNK].map((j) =>
+      const tip = new Vector3();
+      view.character!.weaponAt(1, tip);
+      seen.push([
+        ...[...HANDS, ...TRUNK].map((j) =>
           view.character!.body.getObjectByName(j)!.getWorldPosition(new Vector3()),
         ),
-      );
+        tip,
+      ]);
     }
     for (let i = fine; i < seen.length; i++)
       seen[i]!.forEach((p, j) => {
-        const kind = j < HANDS.length ? 'hands' : 'trunk';
+        const kind = j < HANDS.length ? 'hands' : j < seen[i]!.length - 1 ? 'trunk' : 'tip';
         most[kind] = Math.max(most[kind], p.distanceTo(seen[i - fine]![j]!));
       });
     view.dispose();
@@ -211,6 +237,7 @@ describe('a fight, frame by frame', () => {
     expect(worst.strike.metres, worst.strike.what).toBeLessThan(FASTEST.hands);
     expect(worst.hands.metres, worst.hands.what).toBeLessThan(FASTEST.hands * OFF_STRIKE);
     expect(worst.trunk.metres, worst.trunk.what).toBeLessThan(FASTEST.trunk);
+    expect(worst.tip.metres, worst.tip.what).toBeLessThan(FASTEST.tip);
   });
 
   it('holds them to the recorded blows', async () => {
@@ -219,5 +246,7 @@ describe('a fight, frame by frame', () => {
     expect(real.hands).toBeGreaterThan(FASTEST.hands * 0.9);
     expect(real.trunk).toBeLessThan(FASTEST.trunk);
     expect(real.trunk).toBeGreaterThan(FASTEST.trunk * 0.85);
+    expect(real.tip).toBeLessThan(FASTEST.tip);
+    expect(real.tip).toBeGreaterThan(FASTEST.tip * 0.9);
   });
 });

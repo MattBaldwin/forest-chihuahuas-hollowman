@@ -1,6 +1,6 @@
 /**
  * The smear a fast weapon leaves behind it (#310): a ribbon between the paths of the weapon's tip
- * and its middle, brightest where the tip is now, gone in a sixth of a second. It is what lets the
+ * and a little below it, brightest where the tip is now, gone in a sixth of a second. It is what lets the
  * eye follow a strike that crosses the body in a few frames.
  *
  * Drawn as an instanced mesh of one with the particles' material settings and vertex attributes, so
@@ -42,7 +42,8 @@ export function trailMaterial(map: Texture): MeshBasicMaterial {
     transparent: true,
     depthWrite: false,
     toneMapped: false,
-    opacity: 0.5,
+    // Always paler than the flash of a hit.
+    opacity: 0.32,
   });
 }
 
@@ -71,6 +72,8 @@ function line(rows: Float32Array, b: number, c: number, f: number, u: number): n
 
 export class SwingTrail {
   readonly mesh: InstancedMesh;
+  /** This swing's rush of air has been heard. */
+  heard = false;
   private readonly rows = new Float32Array(SAMPLES * FIELDS);
   private count = 0;
   private readonly positions: BufferAttribute;
@@ -191,7 +194,7 @@ export interface TrailSource {
 
 /** Add this frame's weapon to a trail. */
 export function sampleTrail(trail: SwingTrail, from: TrailSource, dt: number): void {
-  if (from.weaponAt(0.45, baseNow) && from.weaponAt(1, tipScratch))
+  if (from.weaponAt(0.65, baseNow) && from.weaponAt(1, tipScratch))
     trail.add(baseNow, tipScratch, dt);
 }
 const tipScratch = new Vector3();
