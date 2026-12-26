@@ -8,7 +8,9 @@ import {
   type PlayerEquipmentSlot,
 } from '@fch/protocol';
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -61,7 +63,17 @@ import {
   type QuickAction,
 } from './model';
 import { setInventoryOpen } from './open';
-import styles from './InventoryScreen.module.css';
+import plainStyles from './InventoryScreen.module.css';
+import craftingStyles from './InventoryCrafting.module.css';
+
+/**
+ * The screen's stylesheet (#362 review): main's where the game has no crafting, so the ordinary
+ * inventory and stash are unchanged; the crafting look where it does.
+ */
+const InventoryStyles = createContext<Record<string, string>>(plainStyles);
+const useStyles = () => useContext(InventoryStyles);
+/** Whether the screen wears the crafting look (its text too: #362 review). */
+const useCraftingLook = () => useContext(InventoryStyles) === craftingStyles;
 
 let lookup: ItemLookup | null = null;
 function items(): ItemLookup {
@@ -225,6 +237,8 @@ export function InventoryView({
 
   // Crafting (#307): a second tab, where this game has crafting (the authority said what is known).
   const known = knownRecipes;
+  // Main's look without crafting, the crafting look with it (#362 review).
+  const styles = known !== null ? craftingStyles : plainStyles;
   const [tab, setTab] = useState<'PACK' | 'CRAFT'>(initialTab);
   const crafting = known !== null && tab === 'CRAFT';
   // The badge counts what the crafting tab calls ready: makeable here and now.
@@ -545,306 +559,316 @@ export function InventoryView({
   };
 
   return (
-    <div
-      className={`${styles.backdrop} ui-interactive`}
-      data-testid="inventory"
-      data-paused={paused ? 'true' : 'false'}
-      data-dragging={drag?.active ? 'true' : undefined}
-      onPointerDown={(e) => {
-        if (e.target === e.currentTarget) setMenu(null);
-      }}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      <section
-        className={styles.panel}
-        data-tab={crafting ? 'craft' : 'pack'}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="inventory-title"
-        aria-describedby={crafting ? undefined : 'inventory-help'}
+    <InventoryStyles.Provider value={styles}>
+      <div
+        className={`${styles.backdrop} ui-interactive`}
+        data-testid="inventory"
+        data-paused={paused ? 'true' : 'false'}
+        data-dragging={drag?.active ? 'true' : undefined}
+        onPointerDown={(e) => {
+          if (e.target === e.currentTarget) setMenu(null);
+        }}
+        onContextMenu={(e) => e.preventDefault()}
       >
-        <header className={styles.header}>
-          <div className={styles.titleBlock}>
-            <h2 id="inventory-title" className={styles.title}>
-              {crafting ? 'Crafting' : stashOpen ? 'Camp stash' : 'Inventory'}
-            </h2>
-            <span className={styles.meta}>
-              <span className={styles.metaPart}>{formatWeight(weight)} carried</span>
-              <span className={styles.metaSep} aria-hidden="true">
-                {' · '}
-              </span>
-              <span className={styles.metaPart}>
-                {slots.filter(Boolean).length} / {capacity} slots
-              </span>
-            </span>
-          </div>
-          {known !== null && (
-            <div className={styles.tabs} role="tablist" aria-label="Inventory or crafting">
-              <button
-                type="button"
-                role="tab"
-                className={styles.tab}
-                aria-selected={!crafting}
-                data-testid="tab-pack"
-                onClick={() => setTab('PACK')}
-              >
-                {stashOpen ? 'Stash' : 'Inventory'}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                className={styles.tab}
-                aria-selected={crafting}
-                data-testid="tab-craft"
-                onClick={() => setTab('CRAFT')}
-              >
-                Crafting
-                {(readyToMake > 0 || freshRecipes > 0) && (
-                  <span
-                    className={styles.tabBadge}
-                    data-testid="craft-badge"
-                    aria-label={
-                      freshRecipes > 0
-                        ? `${freshRecipes} new ${freshRecipes === 1 ? 'recipe' : 'recipes'}`
-                        : `${readyToMake} ${readyToMake === 1 ? 'recipe' : 'recipes'} ready to make here`
-                    }
-                  >
-                    {freshRecipes > 0 ? 'New' : `${readyToMake} ready`}
-                  </span>
-                )}
-              </button>
-            </div>
-          )}
-          <span
-            className={styles.status}
-            data-testid="inventory-status"
-            data-mode={paused ? 'paused' : 'live'}
-            role="status"
-          >
-            <span className={styles.statusDot} aria-hidden="true" />
-            {paused
-              ? 'Game paused'
-              : mode === 'MULTIPLAYER'
-                ? 'Live · the forest doesn’t wait'
-                : 'Live'}
-          </span>
-          <button
-            type="button"
-            className={styles.close}
-            onClick={() => setInventoryOpen(false)}
-            aria-label={crafting ? 'Close crafting' : 'Close inventory'}
-            data-testid="inventory-close"
-          >
-            <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
-              <path
-                d="M2 2l10 10M12 2 2 12"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              />
-            </svg>
-            Close
-            <kbd className={styles.closeKey}>I</kbd>
-          </button>
-        </header>
-
-        {crafting && craftingPanel(inventory)}
-        <div
-          className={styles.board}
-          hidden={crafting}
-          data-stash={stashOpen ? 'true' : undefined}
-          onKeyDown={onBoardKeyDown}
-          role="application"
-          aria-roledescription="inventory"
-          aria-label={stashOpen ? 'Pack and camp stash' : 'Equipment and pack'}
-        >
-          {!stashOpen && (
-            <div className={styles.dollColumn}>
-              <h3 className={styles.sectionLabel}>Equipped</h3>
-              <div className={styles.doll} data-testid="paper-doll">
-                <Silhouette />
-                {DOLL_COLUMNS.map((column, c) => (
-                  <div key={c} className={c === 0 ? styles.dollLeft : styles.dollRight}>
-                    {column.map((slot) => {
-                      const stack = equipment?.[slot] ?? null;
-                      const blocked = slot === 'OFF_HAND' && !stack && twoHanded;
-                      return (
-                        <SlotCell
-                          key={slot}
-                          testId={`equip-${slot}`}
-                          label={SLOT_LABEL[slot]}
-                          stack={stack}
-                          def={stack ? items()(stack.itemId) : undefined}
-                          emptyIcon={SLOT_ICON[slot]}
-                          blocked={blocked}
-                          props={cellProps({ kind: 'EQUIPMENT', slot })}
-                        />
-                      );
-                    })}
-                  </div>
-                ))}
-              </div>
-              <dl className={styles.stats} data-testid="inventory-stats">
-                {statSummary(stats)
-                  .filter((s) => stats?.[s.stat] !== 0 || s.stat === 'ARMOR')
-                  .map((s) => (
-                    <div key={s.stat} className={styles.statRow} data-testid={`stat-${s.stat}`}>
-                      <dt>{s.label}</dt>
-                      <dd>{s.value}</dd>
-                    </div>
-                  ))}
-              </dl>
-            </div>
-          )}
-
-          <div className={styles.packColumn}>
-            <h3 className={styles.sectionLabel}>Pack</h3>
-            {inventory ? (
-              <div className={styles.grid} data-testid="inventory-grid">
-                {slots.map((stack, index) => (
-                  <SlotCell
-                    key={index}
-                    testId={`inv-${index}`}
-                    label={
-                      stack
-                        ? itemName(items()(stack.itemId), stack.itemId)
-                        : `Empty slot ${index + 1}`
-                    }
-                    stack={stack}
-                    def={stack ? items()(stack.itemId) : undefined}
-                    showName
-                    props={cellProps({ kind: 'INVENTORY', index })}
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className={styles.empty}>Waiting for your pack…</p>
-            )}
-            {!stashOpen && (
-              <div
-                className={styles.ground}
-                data-drop="GROUND"
-                data-testid="drop-ground"
-                data-active={moving?.kind === 'INVENTORY' ? 'true' : undefined}
-                data-over={drag?.active && drag.over?.kind === 'GROUND' ? 'true' : undefined}
-                aria-hidden="true"
-              >
-                Drop here to leave it on the ground
-              </div>
-            )}
-          </div>
-
-          {stash && (
-            <div className={styles.stashColumn} data-testid="stash">
-              <h3 className={styles.sectionLabel}>
-                Camp stash
-                <span className={styles.sectionMeta}>
-                  {' '}
-                  · shared · {stashSlots.filter(Boolean).length} / {stash.capacity}
-                </span>
-              </h3>
-              <div
-                className={`${styles.grid} ${styles.stashGrid}`}
-                data-testid="stash-grid"
-                style={{ ['--grid-columns' as string]: STASH_COLUMNS }}
-              >
-                {stashSlots.map((stack, index) => (
-                  <SlotCell
-                    key={index}
-                    testId={`stash-${index}`}
-                    label={
-                      stack
-                        ? itemName(items()(stack.itemId), stack.itemId)
-                        : `Empty stash slot ${index + 1}`
-                    }
-                    stack={stack}
-                    def={stack ? items()(stack.itemId) : undefined}
-                    showName
-                    props={cellProps({ kind: 'STASH', index })}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <footer className={styles.footer} id="inventory-help" hidden={crafting}>
-          <ul className={styles.shortcuts} aria-label="Keyboard shortcuts">
-            {SHORTCUTS.map((s) => (
-              <li key={s.keys}>
-                <kbd>{s.keys}</kbd> {s.action}
-              </li>
-            ))}
-          </ul>
-          <p className={styles.touchHelp}>
-            {stashOpen
-              ? 'Tap an item to store or take it · drag between inventory and stash'
-              : 'Tap an item for actions · drag to move or equip'}
-          </p>
-        </footer>
-      </section>
-
-      <div className={styles.live} aria-live="polite" role="status" data-testid="inventory-hint">
-        {hint && <span className={styles.hint}>{hint}</span>}
-        {held && !hint && (
-          <span className={styles.hint}>
-            Moving {itemName(items()(held.stack.itemId), held.stack.itemId)} · Enter to put down,
-            Esc to cancel
-          </span>
-        )}
-      </div>
-
-      {tooltipSource && tooltipCell && !moving && (
-        <Tooltip anchor={cells.current.get(cellKey(tooltipCell)) ?? null}>
-          <ItemCard source={tooltipSource} equipment={equipment} />
-        </Tooltip>
-      )}
-
-      {drag?.active && <DragGhost source={drag.source} x={drag.x} y={drag.y} />}
-
-      {menu && (
-        <ContextMenu
-          x={menu.x}
-          y={menu.y}
-          actions={actionsFor(menu.source)}
-          onRun={run}
-          onClose={() => {
-            setMenu(null);
-            focusCell(menu.cell);
-          }}
-        />
-      )}
-
-      {selected && selectedSource && (
-        <div
-          className={styles.sheet}
+        <section
+          className={styles.panel}
+          data-tab={crafting ? 'craft' : 'pack'}
           role="dialog"
-          aria-label="Item actions"
-          data-testid="item-sheet"
+          aria-modal="true"
+          aria-labelledby="inventory-title"
+          aria-describedby={crafting ? undefined : 'inventory-help'}
         >
-          <ItemCard source={selectedSource} equipment={equipment} />
-          <div className={styles.sheetActions}>
-            {actionsFor(selectedSource).map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                className={`btn ${styles.sheetButton}`}
-                onClick={() => run(a)}
-              >
-                {a.label}
-              </button>
-            ))}
+          <header className={styles.header}>
+            <div className={styles.titleBlock}>
+              <h2 id="inventory-title" className={styles.title}>
+                {crafting ? 'Crafting' : stashOpen ? 'Camp stash' : 'Inventory'}
+              </h2>
+              {known !== null ? (
+                <span className={styles.meta}>
+                  <span className={styles.metaPart}>{formatWeight(weight)} carried</span>
+                  <span className={styles.metaSep} aria-hidden="true">
+                    {' · '}
+                  </span>
+                  <span className={styles.metaPart}>
+                    {slots.filter(Boolean).length} / {capacity} slots
+                  </span>
+                </span>
+              ) : (
+                <span className={styles.meta}>
+                  {formatWeight(weight)} carried · {slots.filter(Boolean).length} / {capacity} slots
+                </span>
+              )}
+            </div>
+            {known !== null && (
+              <div className={styles.tabs} role="tablist" aria-label="Inventory or crafting">
+                <button
+                  type="button"
+                  role="tab"
+                  className={styles.tab}
+                  aria-selected={!crafting}
+                  data-testid="tab-pack"
+                  onClick={() => setTab('PACK')}
+                >
+                  {stashOpen ? 'Stash' : 'Inventory'}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  className={styles.tab}
+                  aria-selected={crafting}
+                  data-testid="tab-craft"
+                  onClick={() => setTab('CRAFT')}
+                >
+                  Crafting
+                  {(readyToMake > 0 || freshRecipes > 0) && (
+                    <span
+                      className={styles.tabBadge}
+                      data-testid="craft-badge"
+                      aria-label={
+                        freshRecipes > 0
+                          ? `${freshRecipes} new ${freshRecipes === 1 ? 'recipe' : 'recipes'}`
+                          : `${readyToMake} ${readyToMake === 1 ? 'recipe' : 'recipes'} ready to make here`
+                      }
+                    >
+                      {freshRecipes > 0 ? 'New' : `${readyToMake} ready`}
+                    </span>
+                  )}
+                </button>
+              </div>
+            )}
+            <span
+              className={styles.status}
+              data-testid="inventory-status"
+              data-mode={paused ? 'paused' : 'live'}
+              role="status"
+            >
+              <span className={styles.statusDot} aria-hidden="true" />
+              {paused
+                ? 'Game paused'
+                : mode === 'MULTIPLAYER'
+                  ? 'Live · the forest doesn’t wait'
+                  : 'Live'}
+            </span>
             <button
               type="button"
-              className={`btn ${styles.sheetButton} ${styles.sheetClose}`}
-              onClick={() => setSelected(null)}
+              className={styles.close}
+              onClick={() => setInventoryOpen(false)}
+              aria-label={crafting ? 'Close crafting' : 'Close inventory'}
+              data-testid="inventory-close"
             >
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+                <path
+                  d="M2 2l10 10M12 2 2 12"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
               Close
+              <kbd className={styles.closeKey}>I</kbd>
             </button>
+          </header>
+
+          {crafting && craftingPanel(inventory)}
+          <div
+            className={styles.board}
+            hidden={crafting}
+            data-stash={stashOpen ? 'true' : undefined}
+            onKeyDown={onBoardKeyDown}
+            role="application"
+            aria-roledescription="inventory"
+            aria-label={stashOpen ? 'Pack and camp stash' : 'Equipment and pack'}
+          >
+            {!stashOpen && (
+              <div className={styles.dollColumn}>
+                <h3 className={styles.sectionLabel}>Equipped</h3>
+                <div className={styles.doll} data-testid="paper-doll">
+                  <Silhouette />
+                  {DOLL_COLUMNS.map((column, c) => (
+                    <div key={c} className={c === 0 ? styles.dollLeft : styles.dollRight}>
+                      {column.map((slot) => {
+                        const stack = equipment?.[slot] ?? null;
+                        const blocked = slot === 'OFF_HAND' && !stack && twoHanded;
+                        return (
+                          <SlotCell
+                            key={slot}
+                            testId={`equip-${slot}`}
+                            label={SLOT_LABEL[slot]}
+                            stack={stack}
+                            def={stack ? items()(stack.itemId) : undefined}
+                            emptyIcon={SLOT_ICON[slot]}
+                            blocked={blocked}
+                            props={cellProps({ kind: 'EQUIPMENT', slot })}
+                          />
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+                <dl className={styles.stats} data-testid="inventory-stats">
+                  {statSummary(stats)
+                    .filter((s) => stats?.[s.stat] !== 0 || s.stat === 'ARMOR')
+                    .map((s) => (
+                      <div key={s.stat} className={styles.statRow} data-testid={`stat-${s.stat}`}>
+                        <dt>{s.label}</dt>
+                        <dd>{s.value}</dd>
+                      </div>
+                    ))}
+                </dl>
+              </div>
+            )}
+
+            <div className={styles.packColumn}>
+              <h3 className={styles.sectionLabel}>Pack</h3>
+              {inventory ? (
+                <div className={styles.grid} data-testid="inventory-grid">
+                  {slots.map((stack, index) => (
+                    <SlotCell
+                      key={index}
+                      testId={`inv-${index}`}
+                      label={
+                        stack
+                          ? itemName(items()(stack.itemId), stack.itemId)
+                          : `Empty slot ${index + 1}`
+                      }
+                      stack={stack}
+                      def={stack ? items()(stack.itemId) : undefined}
+                      showName
+                      props={cellProps({ kind: 'INVENTORY', index })}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <p className={styles.empty}>Waiting for your pack…</p>
+              )}
+              {!stashOpen && (
+                <div
+                  className={styles.ground}
+                  data-drop="GROUND"
+                  data-testid="drop-ground"
+                  data-active={moving?.kind === 'INVENTORY' ? 'true' : undefined}
+                  data-over={drag?.active && drag.over?.kind === 'GROUND' ? 'true' : undefined}
+                  aria-hidden="true"
+                >
+                  Drop here to leave it on the ground
+                </div>
+              )}
+            </div>
+
+            {stash && (
+              <div className={styles.stashColumn} data-testid="stash">
+                <h3 className={styles.sectionLabel}>
+                  Camp stash
+                  <span className={styles.sectionMeta}>
+                    {' '}
+                    · shared · {stashSlots.filter(Boolean).length} / {stash.capacity}
+                  </span>
+                </h3>
+                <div
+                  className={`${styles.grid} ${styles.stashGrid}`}
+                  data-testid="stash-grid"
+                  style={{ ['--grid-columns' as string]: STASH_COLUMNS }}
+                >
+                  {stashSlots.map((stack, index) => (
+                    <SlotCell
+                      key={index}
+                      testId={`stash-${index}`}
+                      label={
+                        stack
+                          ? itemName(items()(stack.itemId), stack.itemId)
+                          : `Empty stash slot ${index + 1}`
+                      }
+                      stack={stack}
+                      def={stack ? items()(stack.itemId) : undefined}
+                      showName
+                      props={cellProps({ kind: 'STASH', index })}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
+
+          <footer className={styles.footer} id="inventory-help" hidden={crafting}>
+            <ul className={styles.shortcuts} aria-label="Keyboard shortcuts">
+              {SHORTCUTS.map((s) => (
+                <li key={s.keys}>
+                  <kbd>{s.keys}</kbd> {s.action}
+                </li>
+              ))}
+            </ul>
+            <p className={styles.touchHelp}>
+              {stashOpen
+                ? known !== null
+                  ? 'Tap an item to store or take it · drag between inventory and stash'
+                  : 'Tap an item to store or take it · drag between pack and stash'
+                : 'Tap an item for actions · drag to move or equip'}
+            </p>
+          </footer>
+        </section>
+
+        <div className={styles.live} aria-live="polite" role="status" data-testid="inventory-hint">
+          {hint && <span className={styles.hint}>{hint}</span>}
+          {held && !hint && (
+            <span className={styles.hint}>
+              Moving {itemName(items()(held.stack.itemId), held.stack.itemId)} · Enter to put down,
+              Esc to cancel
+            </span>
+          )}
         </div>
-      )}
-    </div>
+
+        {tooltipSource && tooltipCell && !moving && (
+          <Tooltip anchor={cells.current.get(cellKey(tooltipCell)) ?? null}>
+            <ItemCard source={tooltipSource} equipment={equipment} />
+          </Tooltip>
+        )}
+
+        {drag?.active && <DragGhost source={drag.source} x={drag.x} y={drag.y} />}
+
+        {menu && (
+          <ContextMenu
+            x={menu.x}
+            y={menu.y}
+            actions={actionsFor(menu.source)}
+            onRun={run}
+            onClose={() => {
+              setMenu(null);
+              focusCell(menu.cell);
+            }}
+          />
+        )}
+
+        {selected && selectedSource && (
+          <div
+            className={styles.sheet}
+            role="dialog"
+            aria-label="Item actions"
+            data-testid="item-sheet"
+          >
+            <ItemCard source={selectedSource} equipment={equipment} />
+            <div className={styles.sheetActions}>
+              {actionsFor(selectedSource).map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  className={`btn ${styles.sheetButton}`}
+                  onClick={() => run(a)}
+                >
+                  {a.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`btn ${styles.sheetButton} ${styles.sheetClose}`}
+                onClick={() => setSelected(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </InventoryStyles.Provider>
   );
 }
 
@@ -875,6 +899,8 @@ function SlotCell({
   showName?: boolean;
   props: CellProps;
 }) {
+  const styles = useStyles();
+  const craftingLook = useCraftingLook();
   const name = stack ? itemName(def, stack.itemId) : null;
   return (
     <button
@@ -905,7 +931,7 @@ function SlotCell({
           />
           {showName && name && (
             <span className={styles.itemName} data-part="name">
-              {softHyphenate(name)}
+              {craftingLook ? softHyphenate(name) : name}
             </span>
           )}
           {stack.count > 1 && (
@@ -926,6 +952,7 @@ function SlotCell({
 
 /** A floating card next to the hovered or focused cell, kept inside the viewport. */
 function Tooltip({ anchor, children }: { anchor: HTMLElement | null; children: ReactNode }) {
+  const styles = useStyles();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -959,6 +986,7 @@ function Tooltip({ anchor, children }: { anchor: HTMLElement | null; children: R
 
 /** Everything about an item: rarity, kind, stats, effects, who can use it, and a comparison. */
 function ItemCard({ source, equipment }: { source: ItemSource; equipment: EquipmentState | null }) {
+  const styles = useStyles();
   const lookupFn = items();
   const { stack } = source;
   const def = lookupFn(stack.itemId);
@@ -1056,6 +1084,7 @@ function ItemCard({ source, equipment }: { source: ItemSource; equipment: Equipm
 }
 
 function DragGhost({ source, x, y }: { source: ItemSource; x: number; y: number }) {
+  const styles = useStyles();
   const def = items()(source.stack.itemId);
   return (
     <div
@@ -1083,6 +1112,7 @@ function ContextMenu({
   onRun: (a: QuickAction) => void;
   onClose: () => void;
 }) {
+  const styles = useStyles();
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   useLayoutEffect(() => {
@@ -1142,6 +1172,7 @@ function ContextMenu({
 
 /** A faint figure behind the equipment slots. */
 function Silhouette() {
+  const styles = useStyles();
   const fill = 'url(#inv-sil)';
   return (
     <svg className={styles.silhouette} viewBox="0 0 120 260" aria-hidden="true" focusable="false">

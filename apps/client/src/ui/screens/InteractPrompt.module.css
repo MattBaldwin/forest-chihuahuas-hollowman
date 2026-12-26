@@ -114,11 +114,15 @@
   place-items: center;
 }
 
-/* The empty track reads on any ground (#362): a dark disc under a pale ring. */
 .track {
+  fill: none;
+  stroke: rgb(201 216 230 / 18%);
+  stroke-width: 5;
+}
+/* A craft's empty track reads on any ground (#362): a dark disc under a pale ring. */
+.ringBox[data-item] .track {
   fill: rgb(9 12 16 / 70%);
   stroke: rgb(201 216 230 / 38%);
-  stroke-width: 5;
 }
 
 .fill {

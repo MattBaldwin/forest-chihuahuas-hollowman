@@ -127,28 +127,18 @@ function ChannelButton({ channel }: { channel: ActiveChannel }) {
       data-testid="interact-progress"
       data-item={channel.itemId}
     >
-      <span className={styles.ringBox} data-item={channel.itemId ? 'true' : undefined}>
-        <svg className={styles.ring} viewBox="0 0 48 48" aria-hidden="true">
-          <circle className={styles.track} cx="24" cy="24" r="20" />
-          <circle
-            key={channel.startedAt}
-            className={styles.fill}
-            cx="24"
-            cy="24"
-            r="20"
-            strokeDasharray={RING}
-            style={{
-              animationDuration: `${channel.durationMs}ms`,
-              animationDelay: `-${Math.min(elapsed, channel.durationMs)}ms`,
-            }}
-          />
-        </svg>
-        {channel.itemId && (
+      {channel.itemId ? (
+        // A craft (#362): the item it makes inside a larger ring.
+        <span className={styles.ringBox} data-item="true">
+          <ProgressRing channel={channel} elapsed={elapsed} />
           <span className={styles.ringItem} data-testid="channel-item">
             <ItemIcon def={itemDef(channel.itemId)} size={24} />
           </span>
-        )}
-      </span>
+        </span>
+      ) : (
+        // Anything else as on main (#362 review: no visible change outside crafting).
+        <ProgressRing channel={channel} elapsed={elapsed} />
+      )}
       <span className={styles.label}>{channel.label}</span>
       <span className={styles.stop}>
         <kbd className={styles.key}>E</kbd>
@@ -168,4 +158,25 @@ function useFreshNotice(id: number | null): boolean {
     return () => clearTimeout(timer);
   }, [id]);
   return id !== null && shown === id;
+}
+
+/** The ring that fills over a channel's time. */
+function ProgressRing({ channel, elapsed }: { channel: ActiveChannel; elapsed: number }) {
+  return (
+    <svg className={styles.ring} viewBox="0 0 48 48" aria-hidden="true">
+      <circle className={styles.track} cx="24" cy="24" r="20" />
+      <circle
+        key={channel.startedAt}
+        className={styles.fill}
+        cx="24"
+        cy="24"
+        r="20"
+        strokeDasharray={RING}
+        style={{
+          animationDuration: `${channel.durationMs}ms`,
+          animationDelay: `-${Math.min(elapsed, channel.durationMs)}ms`,
+        }}
+      />
+    </svg>
+  );
 }
