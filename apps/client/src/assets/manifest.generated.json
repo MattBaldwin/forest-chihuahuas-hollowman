@@ -180,6 +180,18 @@
       "kind": "audio",
       "bytes": 43894
     },
+    "foley/blow-body.aac": {
+      "url": "/assets/audio/foley/blow-body.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 5980
+    },
+    "foley/blow-body": {
+      "url": "/assets/audio/foley/blow-body.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3872
+    },
     "foley/campfire-far.aac": {
       "url": "/assets/audio/foley/campfire-far.aac.m4a",
       "bundle": "audio",
@@ -251,6 +263,30 @@
       "bundle": "audio",
       "kind": "audio",
       "bytes": 45434
+    },
+    "foley/weapon-whoosh-a.aac": {
+      "url": "/assets/audio/foley/weapon-whoosh-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 3500
+    },
+    "foley/weapon-whoosh-a": {
+      "url": "/assets/audio/foley/weapon-whoosh-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2058
+    },
+    "foley/weapon-whoosh-b.aac": {
+      "url": "/assets/audio/foley/weapon-whoosh-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 4634
+    },
+    "foley/weapon-whoosh-b": {
+      "url": "/assets/audio/foley/weapon-whoosh-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 2689
     },
     "music/calm-cello.aac": {
       "url": "/assets/audio/music/calm-cello.aac.m4a",
@@ -711,6 +747,8 @@
       "creature/rattle",
       "creature/wood-creak.aac",
       "creature/wood-creak",
+      "foley/blow-body.aac",
+      "foley/blow-body",
       "foley/campfire-far.aac",
       "foley/campfire-far",
       "foley/campfire-near.aac",
@@ -723,6 +761,10 @@
       "foley/footsteps-leaves",
       "foley/footsteps-wood.aac",
       "foley/footsteps-wood",
+      "foley/weapon-whoosh-a.aac",
+      "foley/weapon-whoosh-a",
+      "foley/weapon-whoosh-b.aac",
+      "foley/weapon-whoosh-b",
       "music/calm-cello.aac",
       "music/calm-cello",
       "music/combat-pulse.aac",

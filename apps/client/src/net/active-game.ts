@@ -1,3 +1,7 @@
+import { EnemyType } from '@fch/content';
+import type { EntityId } from '@fch/protocol';
+import { gameContent } from '../content';
+import { enemyIdOf } from '../state/enemy-store';
 import { createTransport, type GameLaunch, type PlayerProfile } from './create-transport';
 import { GameSession } from './game-session';
 
@@ -8,11 +12,17 @@ import { GameSession } from './game-session';
  */
 let current: GameSession | null = null;
 
+/** A flier takes no room (`soft-bodies` in the sim). */
+function flies(id: EntityId): boolean {
+  const enemy = enemyIdOf(id);
+  return enemy !== undefined && gameContent().get(EnemyType, enemy)?.flight !== undefined;
+}
+
 /** Connect to a game (closing any previous one). Rejects with a `TransportError`. */
 export async function openGame(launch: GameLaunch, player: PlayerProfile): Promise<GameSession> {
   closeGame();
   const { transport, interpolationDelayMs } = await createTransport(launch, player);
-  const session = new GameSession(transport, { interpolationDelayMs });
+  const session = new GameSession(transport, { interpolationDelayMs, passable: flies });
   try {
     await session.start();
   } catch (error) {

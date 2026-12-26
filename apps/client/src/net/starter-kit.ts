@@ -38,7 +38,8 @@ export function wantsStarterKit(
  * Where a test launch asked to start: `?spawn=<resource-node id>` puts the local player in
  * front of the nearest node of that kind (#34: end-to-end tests and review captures of
  * gathering); `?spawn=deadfall` beside a sloped deadfall log (#247: review captures);
- * `?spawn=stash` in front of the camp stash (#38); `?spawn=container.supply-crate` before the
+ * `?spawn=stash` in front of the camp stash (#38); `?spawn=clear` on the most open ground near the
+ * camp (#310: recordings of a fight with nothing in the way); `?spawn=container.supply-crate` before the
  * nearest container of that kind (#37); `?spawn=chihuahua.standard` with a wild chihuahua of that
  * type a few steps ahead, facing the player (#64: review captures of the stand-in). Honoured
  * only where `?kit=1` is; null otherwise.
@@ -48,7 +49,8 @@ export function wantsTestSpawn(
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',
 ): string | null {
   const spawn = allowed ? new URLSearchParams(search).get('spawn') : null;
-  return spawn && /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash)$/.test(spawn)
+  return spawn &&
+    /^((resource-node|container|chihuahua)\.[a-z0-9-]+|deadfall|stash|campfire|clear)$/.test(spawn)
     ? spawn
     : null;
 }
@@ -127,6 +129,15 @@ export function wantsCreatures(
  */
 export function wantsCampfire(search: string, allowed = TEST_KIT): boolean {
   return allowed && new URLSearchParams(search).get('campfire') === 'on';
+}
+
+/**
+ * Whether a launch keeps Mark and brings it to camp at night (#51). `?nightwaves=on`, test-kit
+ * builds only: every shipped preset keeps it off until the HUD shows Mark. The wave also needs
+ * creatures on (`?creatures=on`); without them the dusk summary says no wave can come.
+ */
+export function wantsNightWaves(search: string, allowed = TEST_KIT): boolean {
+  return allowed && new URLSearchParams(search).get('nightwaves') === 'on';
 }
 
 /**

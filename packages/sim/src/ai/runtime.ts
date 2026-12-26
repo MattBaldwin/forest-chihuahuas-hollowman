@@ -1028,7 +1028,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       {
         ahead: (to.x - p.x) * fx + (to.z - p.z) * fz,
         away: ((to.x - was.x) * fx + (to.z - was.z) * fz) / deps.dt,
-        want: view.attackReach(b) + (Hitbox.radius[b.target as number] ?? 0),
+        want:
+          Math.min(view.attackReach(b), attack.lungeTo ?? Infinity) +
+          (Hitbox.radius[b.target as number] ?? 0),
       },
       b.def.runSpeed,
     );

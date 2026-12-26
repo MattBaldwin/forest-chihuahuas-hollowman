@@ -83,6 +83,11 @@ export interface LocalGameOptions {
   /** The downed rules (#42), off in every session preset until their screens pass review. */
   downedRulesOn?: boolean;
   /**
+   * Crafting (#307), off in every session preset until its screens and items pass review.
+   * Test-kit, dev and test builds turn it on (`TEST_KIT`, see `create-transport.ts`).
+   */
+  craftingOn?: boolean;
+  /**
    * Start the local player just in front of (and facing) the nearest resource node of this
    * kind (#34), or of the camp stash with `stash` (#38). Test and preview builds only
    * (`?spawn=`, see `create-transport.ts`).
@@ -92,7 +97,21 @@ export interface LocalGameOptions {
    * The sparring ground (`?spar=1`, dev and test builds only; see `sparring.ts`): scripted
    * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
    */
-  sparring?: { teenAppearance?: Appearance; deathRules?: DeathRulesDef; downYou?: boolean };
+  sparring?: {
+    teenAppearance?: Appearance;
+    targetHealth?: number;
+    targetAhead?: number;
+    targetHeight?: number | undefined;
+    targetFights?: boolean;
+    others?: { ahead: number; right: number }[];
+    /**
+     * An `enemy` ID: they are real ones, not scripted. They come at the player's first press of any
+     * button: loading takes as long as it takes, and they would have won by the end of it.
+     */
+    foe?: string | undefined;
+    deathRules?: DeathRulesDef;
+    downYou?: boolean;
+  };
   /**
    * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
@@ -119,6 +138,11 @@ export interface LocalGameOptions {
    * session preset decides (off in all).
    */
   campfireOn?: boolean;
+  /**
+   * Keep Mark and send the night's wave for this game (#51: `?nightwaves=on`; test-kit builds
+   * only). Absent: the session preset decides (off in all).
+   */
+  nightWavesOn?: boolean;
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -166,6 +190,8 @@ export class LocalGameHost {
   private entityId: number | undefined;
   /** While paused no tick runs, so nothing in the world moves (#36). Intents are still answered. */
   private paused = false;
+  /** Real enemies of the sparring ground, until the player's first press (`sparring.foe`). */
+  private foes: { id: string; at: SparSpawn['position']; yaw: number }[] = [];
   /** Sparring fighters (`?spar=1`) and how each is scripted. */
   private readonly sparring: { eid: number; role: SparRole; yaw: number }[] = [];
   /**
@@ -213,10 +239,12 @@ export class LocalGameHost {
       ...(this.options.enemySpawns ? { enemySpawns: true } : {}),
       ...(this.options.chihuahuaEncounters ? { chihuahuaEncounters: true } : {}),
       ...(this.options.campfireOn ? { campfireOn: true } : {}),
+      ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),
       ...(this.options.downedRulesOn ? { downedRulesOn: true } : {}),
+      ...(this.options.craftingOn ? { craftingOn: true } : {}),
       mode: 'SINGLE_PLAYER',
       ...(this.options.sparring?.deathRules
         ? { deathRules: this.options.sparring.deathRules }
@@ -265,11 +293,13 @@ export class LocalGameHost {
       sim.resourceNodeSync(),
       sim.containerSync(),
       sim.progressionSync(LOCAL_PLAYER_ID),
+      sim.recipesSync(LOCAL_PLAYER_ID), // the recipes known, with crafting on (#307)
       ...sim.packSync(), // where the player's packs lie (#42)
       sim.partySync(LOCAL_PLAYER_ID),
       sim.wildChihuahuaSync(),
       sim.enemySync(), // which enemy each is, for its sounds (#49)
       sim.campfireSync(), // the camp fire, when this game simulates it (#52)
+      sim.markSync(LOCAL_PLAYER_ID), // the player's Mark, when this game keeps it (#51)
     ].filter((e) => e !== undefined);
     if (sync.length > 0) this.send({ type: 'EVENTS', events: sync });
     this.last = this.now();
@@ -277,7 +307,16 @@ export class LocalGameHost {
   }
 
   private spawnSparring(sim: Sim, entityId: number): void {
-    const { teenAppearance, downYou = false } = this.options.sparring ?? {};
+    const {
+      teenAppearance,
+      targetHealth,
+      targetAhead,
+      targetHeight,
+      targetFights,
+      others,
+      foe,
+      downYou = false,
+    } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
     const local = entities[entityId]?.transform;
     if (!local) return;
@@ -291,7 +330,20 @@ export class LocalGameHost {
       teen = sim.snapshot().entities[id]?.transform ?? null;
     }
     // `?spar=down` has only the executioner, which comes later: nothing stands in the way.
-    if (!downYou) for (const spawn of sparSpawns(local, teen)) this.spawnSparFighter(sim, spawn);
+    if (downYou) return void sim.events.drain();
+    for (const spawn of sparSpawns(
+      local,
+      teen,
+      targetHealth,
+      targetAhead,
+      targetHealth !== undefined,
+      targetHeight,
+      targetFights,
+      others,
+    )) {
+      if (foe) this.foes.push({ id: foe, at: spawn.position, yaw: spawn.yaw });
+      else this.spawnSparFighter(sim, spawn);
+    }
     sim.events.drain();
   }
 
@@ -302,6 +354,7 @@ export class LocalGameHost {
       yaw: spawn.yaw,
       healthMax: spawn.healthMax,
       ...(spawn.stats ? { stats: spawn.stats } : {}),
+      ...(spawn.hitbox ? { hitbox: spawn.hitbox } : {}),
     });
     this.sparring.push({ eid, role: spawn.role, yaw: spawn.yaw });
   }
@@ -397,7 +450,11 @@ export class LocalGameHost {
       this.resync = true;
     } else if (message.type === 'INPUT') {
       if (message.ackTick !== undefined) this.stream.ack(message.ackTick);
-      for (const cmd of sanitizeInputBatch(message.commands)) sim.applyInput(LOCAL_PLAYER_ID, cmd);
+      for (const cmd of sanitizeInputBatch(message.commands)) {
+        sim.applyInput(LOCAL_PLAYER_ID, cmd);
+        if (cmd.buttons === 0) continue;
+        for (const f of this.foes.splice(0)) sim.spawnEnemy(f.id, f.at, f.yaw);
+      }
     } else if (message.type === 'INTENT' && Number.isSafeInteger(message.requestId)) {
       // In-game intents go to the sim; always answer, so the client never waits (as the room does).
       const intent = message.intent as { type?: unknown } | null | undefined;
@@ -480,6 +537,8 @@ const SPAWN_MAX_RANGE = 130;
 function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'deadfall') return spawnBesideLog(sim, world);
   if (kind === 'stash') return spawnAtStash(sim);
+  if (kind === 'clear') return spawnInTheClear(sim, world);
+  if (kind === 'campfire') return spawnAtCampfire(sim);
   if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
@@ -605,6 +664,65 @@ function spawnBesideLog(sim: Sim, world: WorldData): void {
     });
     return;
   }
+}
+
+/**
+ * `?spawn=clear` (#310, recordings of a fight): the level ground outside the camp that is furthest
+ * from any trunk, boulder, log or site.
+ */
+function spawnInTheClear(sim: Sim, world: WorldData): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const solids: { x: number; z: number; r: number }[] = [
+    ...world.blockers.map((b) => ({ x: b.x, z: b.z, r: b.radius })),
+    ...world.logs.map((l) => ({ x: l.x, z: l.z, r: l.length / 2 })),
+    ...[...world.pois, ...world.landmarks].map((s) => ({ x: s.x, z: s.z, r: s.radius })),
+  ];
+  for (let i = 0; i < world.trees.x.length; i++)
+    solids.push({ x: world.trees.x[i]!, z: world.trees.z[i]!, r: world.trees.radius[i]! });
+  const ground = (x: number, z: number) => sampleHeightmap(world.heightmap, x, z);
+  let best = { x: motion.x, z: motion.z, room: 0 };
+  for (let x = -SPAWN_MAX_RANGE; x <= SPAWN_MAX_RANGE; x += 2)
+    for (let z = -SPAWN_MAX_RANGE; z <= SPAWN_MAX_RANGE; z += 2) {
+      if (Math.hypot(x, z) < SPAWN_CAMP_CLEARANCE) continue;
+      const h = ground(x, z);
+      const level = [0, 1, 2, 3].every((k) => {
+        const a = (k * Math.PI) / 2;
+        return Math.abs(ground(x + Math.sin(a) * 4, z + Math.cos(a) * 4) - h) < 0.35;
+      });
+      if (h < -0.15 || !level) continue;
+      let room = Infinity;
+      for (const s of solids) {
+        room = Math.min(room, Math.hypot(s.x - x, s.z - z) - s.r);
+        if (room <= best.room) break;
+      }
+      if (room > best.room) best = { x, z, room };
+    }
+  const { x, z } = best;
+  const y = ground(x, z) + 0.05;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, x, y, z, yaw: 0, vx: 0, vy: 0, vz: 0 });
+}
+
+/** How far from the campfire's edge a test spawn stands (m), in its reach (#307). */
+const CAMPFIRE_SPAWN_GAP = 0.6;
+
+/**
+ * `?spawn=campfire`: the local player just south of the campfire, looking at it (−Z), so a
+ * campfire recipe can be made at once (#307: e2e and review captures).
+ */
+function spawnAtCampfire(sim: Sim): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const { x, z, radius } = sim.craftingStation;
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, {
+    ...motion,
+    x,
+    z: z + radius + CAMPFIRE_SPAWN_GAP,
+    yaw: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+  });
 }
 
 /** How far from the camp stash's centre a test spawn stands (m): its edge in reach (1.6 m). */

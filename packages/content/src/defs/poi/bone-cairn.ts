@@ -5,6 +5,8 @@ export default PoiType.define({
   id: 'poi.bone-cairn',
   name: 'Bone Cairn',
   zones: ['zone.bone-orchard', 'zone.hollowheart'],
+  // Hostile ground: entering it marks you (#51).
+  mark: 3,
   weight: 2,
   radius: 6,
   minSpacing: 180,

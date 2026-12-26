@@ -14,6 +14,7 @@ import {
   type InputCommand,
 } from '@fch/protocol';
 import { Predictor, type AuthoritativeMotion } from '../src/prediction';
+import type { Body } from '../src/combat/bodies';
 import { createSim } from '../src/sim';
 import type { StaticWorldData } from '../src/physics/static-world';
 import { testStaticWorld } from '../src/test-arena';
@@ -72,7 +73,7 @@ export interface LinkOptions {
   content?: ContentRegistry;
   /**
    * AI enemies the server spawns before the run, offset from the player's start (#44). The client
-   * predicts without them, as a real client does: enemy capsules never move a player.
+   * knows them as a real client does: from the newest snapshot, rounded and late (#331).
    */
   enemies?: { id: string; dx: number; dz: number }[];
 }
@@ -108,6 +109,26 @@ function authoritative(e: EntityState): AuthoritativeMotion {
   };
 }
 
+/** The living bodies in a snapshot as a client has them: rounded by the wire. */
+export function othersIn(entities: Record<number, EntityState>, tick: number): Body[] {
+  const out: Body[] = [];
+  for (const e of Object.values(entities)) {
+    if (e.kind === 'PLAYER' || !e.combat || !e.transform) continue;
+    if (e.combat.action === 'DEFEATED' || e.combat.action === 'DODGE') continue;
+    const { transform: t, velocity: v, combat } = fromWire(toWire(e, tick), undefined);
+    out.push({
+      x: t!.x,
+      y: t!.y,
+      z: t!.z,
+      radius: combat?.body?.radius ?? 0.35,
+      height: combat?.body?.height ?? 1.8,
+      vx: v?.x ?? 0,
+      vz: v?.z ?? 0,
+    });
+  }
+  return out;
+}
+
 export function runPredictionHarness(recording: InputRecording, link: LinkOptions): HarnessResult {
   const rng = createRng(link.seed ?? 'link');
   const staticWorld = link.staticWorld ?? testStaticWorld();
@@ -139,7 +160,13 @@ export function runPredictionHarness(recording: InputRecording, link: LinkOption
   const predictor = new Predictor({ staticWorld }, authoritative(spawn));
 
   const toServer: { at: number; batch: InputCommand[] }[] = [];
-  const toClient: { at: number; state: EntityState; ack: number; exact: boolean }[] = [];
+  const toClient: {
+    at: number;
+    state: EntityState;
+    ack: number;
+    exact: boolean;
+    others: Body[];
+  }[] = [];
   /** RESYNC requests on their way to the server (arrival ticks), and whether one is answered. */
   const resyncUp: number[] = [];
   let resyncWanted = Boolean(link.quantize); // the server sends MOTION with the first snapshot
@@ -187,7 +214,8 @@ export function runPredictionHarness(recording: InputRecording, link: LinkOption
     server.tickOnce();
     const extra = link.jitterChance && rng.next() < link.jitterChance ? 1 : 0;
     lastDown = Math.max(lastDown, t + link.downTicks + extra);
-    const state = server.snapshot().entities[entity]!;
+    const { entities } = server.snapshot();
+    const state = entities[entity]!;
     const exact = !link.quantize || resyncWanted;
     resyncWanted = false;
     toClient.push({
@@ -195,12 +223,14 @@ export function runPredictionHarness(recording: InputRecording, link: LinkOption
       state: exact ? state : fromWire(toWire(state, t), undefined),
       ack: server.lastProcessedInput('p1'),
       exact: Boolean(link.quantize) && exact,
+      others: othersIn(entities, t),
     });
     // Client: reconcile with every snapshot that has arrived.
     while (toClient[0] && toClient[0].at <= t) {
-      const { state, ack, exact } = toClient.shift()!;
+      const { state, ack, exact, others } = toClient.shift()!;
       while (pending[0] && pending[0].seq <= ack) pending.shift();
       const before = predictor.state;
+      predictor.setOthers(others, ack);
       const after = predictor.reconcile(authoritative(state), ack, pending, exact);
       if (exact) resyncInFlight = false;
       if (link.quantize && !predictor.synced && !resyncInFlight) {

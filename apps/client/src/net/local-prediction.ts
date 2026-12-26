@@ -1,3 +1,4 @@
+import { INPUT_BUTTON, TICK_MS } from '@fch/protocol';
 import type {
   CharacterStatsState,
   CombatAction,
@@ -7,9 +8,16 @@ import type {
   MovementMode,
   TransformState,
 } from '@fch/protocol';
-import type { AuthoritativeMotion, PlayerMotionState, Predictor } from '@fch/sim';
+import type {
+  AuthoritativeMotion,
+  Body,
+  PlayerMotionState,
+  Predictor,
+  ResolvedAttack,
+} from '@fch/sim';
 import { lerpAngle } from '../characters/interpolation';
 import { headingOf } from '../characters/locomotion';
+import type { SwingDrive } from '../characters/swing-layer';
 
 /** Corrections larger than this (metres) snap instead of being smoothed away. */
 export const SNAP_DISTANCE = 2;
@@ -20,7 +28,7 @@ export const SMOOTHING_SECONDS = 0.1;
 export type PredictorLike = Pick<Predictor, 'predict' | 'reconcile' | 'dispose' | 'state'> & {
   /** False once a snapshot disagreed beyond wire rounding: ask for the exact motion. */
   readonly synced?: boolean;
-} & Partial<Pick<Predictor, 'setEquipment'>>;
+} & Partial<Pick<Predictor, 'setEquipment' | 'previewAttack' | 'setOthers' | 'awaitsStamina'>>;
 
 interface Vec3 {
   x: number;
@@ -56,7 +64,13 @@ export interface LocalRenderState {
   heading: number;
   /** The predicted combat action (#40), for the combat animation layer. */
   action: CombatAction;
+  /** The predicted attack, when it has a swing of its own to draw (#310). */
+  swing: SwingDrive | null;
 }
+
+const TICK_S = TICK_MS / 1000;
+/** A blow asked for in a dodge is drawn from this long before the dodge ends (s). */
+const INTO_BLOW = 0.14;
 
 /**
  * The local player's predicted motion, for rendering. Each input is applied immediately by the
@@ -82,7 +96,22 @@ export class LocalPrediction {
     vy: 0,
     heading: 0,
     action: 'NONE',
+    swing: null,
   };
+  private readonly drive: SwingDrive = {
+    motion: '',
+    windup: 0,
+    active: 0,
+    recovery: 0,
+    elapsed: 0,
+    id: 0,
+    early: false,
+  };
+  /** Buttons pressed since the last command was sampled (`press`). */
+  private pressing = 0;
+
+  /** Read once a tick: the predictor copies its state to answer. */
+  private waiting = false;
 
   constructor(predictor: PredictorLike) {
     this.predictor = predictor;
@@ -98,10 +127,26 @@ export class LocalPrediction {
     this.predictor.setEquipment?.(equipment, stats);
   }
 
+  /** Who the player can bump into, by the newest snapshot (`Predictor.setOthers`, #331). */
+  setOthers(bodies: readonly Body[], ack: number): void {
+    this.predictor.setOthers?.(bodies, ack);
+  }
+
+  /**
+   * The buttons down now, the last command's or not: a tap that will start an attack on the next
+   * tick shows at once (#310), up to a tick before it. Only drawing: the attack itself starts
+   * with its command, in prediction and on the authority alike.
+   */
+  press(buttons: number): void {
+    this.pressing = buttons;
+  }
+
   /** A new input: predict one tick now. */
   predict(cmd: InputCommand): void {
+    this.pressing = 0;
     this.previous = this.current;
     this.current = this.predictor.predict(cmd);
+    this.waiting = this.predictor.awaitsStamina ?? false;
   }
 
   /**
@@ -148,6 +193,7 @@ export class LocalPrediction {
       };
     }
     this.current = after;
+    this.waiting = this.predictor.awaitsStamina ?? false;
   }
 
   /**
@@ -173,7 +219,80 @@ export class LocalPrediction {
     out.vy = b.vy;
     out.heading = headingOf(b.vx, b.vz, out.transform.yaw);
     out.action = b.combat?.action ?? 'NONE';
+    out.swing = this.swingNow(b, t);
     return out;
+  }
+
+  /** An attack is asked for, or still winding up: it follows the aim until it strikes. */
+  get swingAhead(): boolean {
+    const c = this.current.combat;
+    if (c?.attack && c.elapsed + 1 < c.attack.windup) return true;
+    return c?.buffered === 'LIGHT' || c?.buffered === 'HEAVY';
+  }
+
+  /** How far the next light attack may step in (m), for choosing what to aim it at. */
+  get stepReach(): number {
+    return this.predictor.previewAttack?.(INPUT_BUTTON.ATTACK_LIGHT)?.stepIn ?? 0;
+  }
+
+  /** The newest predicted state. */
+  get state(): PlayerMotionState {
+    return this.current;
+  }
+
+  /** The attack `buttons` would start on the next tick, or null. */
+  previewAttack(buttons: number): ResolvedAttack | null {
+    return this.predictor.previewAttack?.(buttons) ?? null;
+  }
+
+  /** An attack the player asked for is waiting only for stamina (the attack button says so). */
+  get awaitsStamina(): boolean {
+    return this.waiting;
+  }
+
+  private swingNow(b: PlayerMotionState, alpha: number): SwingDrive | null {
+    const early = this.pressing ? this.predictor.previewAttack?.(this.pressing) : null;
+    if (early?.motion !== undefined) return this.fill(early, early.motion, 0, b.lastSeq + 1, true);
+    const queued = this.queued(b, alpha);
+    if (queued) return this.fill(queued, queued.motion!, 0, b.lastSeq + 1, true);
+    const attack = b.combat?.attack;
+    if (!attack || attack.motion === undefined) return null;
+    const { elapsed } = b.combat;
+    const seconds = (elapsed + alpha) * TICK_S;
+    return this.fill(attack, attack.motion, seconds, b.lastSeq - elapsed, false);
+  }
+
+  /**
+   * The attack that waits for a dodge to end, once its landing is near: it is drawn back while the
+   * feet come down, so that the two are one move (#310). The sim starts it when it always did.
+   */
+  private queued(b: PlayerMotionState, alpha: number): ResolvedAttack | null {
+    const c = b.combat;
+    if (c?.action !== 'DODGE' || !(c.buffered === 'LIGHT' || c.buffered === 'HEAVY')) return null;
+    if ((c.duration - c.elapsed - alpha) * TICK_S > INTO_BLOW) return null;
+    const { ATTACK_LIGHT, ATTACK_HEAVY } = INPUT_BUTTON;
+    const press = c.buffered === 'LIGHT' ? ATTACK_LIGHT : ATTACK_HEAVY;
+    const next = this.predictor.previewAttack?.(press, true) ?? null;
+    return next?.motion === undefined ? null : next;
+  }
+
+  private fill(
+    a: ResolvedAttack,
+    motion: string,
+    elapsed: number,
+    id: number,
+    early: boolean,
+  ): SwingDrive {
+    const d = this.drive;
+    d.motion = motion;
+    d.windup = a.windup * TICK_S;
+    d.active = a.active * TICK_S;
+    d.recovery = a.recovery * TICK_S;
+    d.elapsed = elapsed;
+    d.id = id;
+    d.early = early;
+    d.strike = a;
+    return d;
   }
 
   /** Current visual correction still being smoothed away (metres). */
