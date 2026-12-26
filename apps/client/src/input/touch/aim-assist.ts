@@ -30,8 +30,7 @@ export function yawToward(fromX: number, fromZ: number, toX: number, toZ: number
 
 /**
  * The yaw a melee swing should take: toward the best target in reach and inside the cone, or
- * `NaN` when there is none. Targets are scored by distance plus how far off-centre they are, so
- * the one under the view wins over a slightly nearer one at the cone's edge.
+ * `NaN` when there is none (`meleeAssistTarget`'s yaw).
  */
 export function meleeAssistYaw(
   originX: number,
@@ -42,8 +41,28 @@ export function meleeAssistYaw(
   reach: number,
   tuning: AssistTuning = DEFAULT_ASSIST,
 ): number {
+  return (
+    meleeAssistTarget(originX, originZ, lookYaw, entities, selfId, reach, tuning)?.yaw ?? Number.NaN
+  );
+}
+
+/**
+ * The target a melee swing would turn to, and the yaw that faces it: the best hostile in reach
+ * and inside the cone, or null when there is none. Targets are scored by distance plus how far
+ * off-centre they are, so the one under the view wins over a slightly nearer one at the cone's
+ * edge. The HUD reads this to mark that foe (#296 round 12); it adds no rule of its own.
+ */
+export function meleeAssistTarget(
+  originX: number,
+  originZ: number,
+  lookYaw: number,
+  entities: Readonly<Record<EntityId, EntityState>>,
+  selfId: EntityId | null,
+  reach: number,
+  tuning: AssistTuning = DEFAULT_ASSIST,
+): { id: EntityId; yaw: number } | null {
   const maxDist = reach + tuning.reachMargin;
-  let best = Number.NaN;
+  let best: { id: EntityId; yaw: number } | null = null;
   let bestScore = Infinity;
   for (const id in entities) {
     if (Number(id) === selfId) continue;
@@ -59,7 +78,7 @@ export function meleeAssistYaw(
     const score = dist / maxDist + off / tuning.halfCone;
     if (score < bestScore) {
       bestScore = score;
-      best = yaw;
+      best = { id: Number(id), yaw };
     }
   }
   return best;

@@ -250,7 +250,9 @@ export function placeTag(
         const right = kind === 'BESIDE_RIGHT';
         if (fullRing) {
           // Still above the ring: beside the object, its bottom over the ring's top, the tail
-          // leaning down into the ring.
+          // leaning down into the ring. #296 round 12 review: only where the short tail reaches
+          // the ring's line (sideways, with the item at the player's feet, the spot beside the
+          // player stood 35 px over the ring and its tail stopped short).
           const reach = TAIL_MAX - 2;
           const t = topOf - TAG_GAPS[0] - h;
           for (const left of right
@@ -258,7 +260,7 @@ export function placeTag(
             : [fullRing.x + reach + 12 - w, target.left - SIDE_GAP - w]) {
             if (left !== clampX(left)) continue;
             const b = box(left, t);
-            if (clear(b)) return spot(kind, b);
+            if (clear(b) && ringGap(b, fullRing) <= TAIL_MAX) return spot(kind, b);
           }
           // Upright, with the object at the player's feet, the player's body takes every spot
           // above it: then level with the ring, just beside it (never over its front edge), its
@@ -422,4 +424,26 @@ export function tagPath(s: TagSpot, radius = 6, carve: CarveCut | null = null): 
   corner(x0, y0, x0 + r, y0);
   d.push('Z');
   return d.join(' ');
+}
+
+/**
+ * How far the box `b` is from the ring's drawn line (an ellipse round `ring`'s centre with half
+ * sizes `rx`, `ry`), px: what the tail must span to touch it (0 when the box reaches it).
+ */
+export function ringGap(
+  b: { left: number; top: number; right: number; bottom: number },
+  ring: { x: number; y: number; rx?: number; ry?: number },
+): number {
+  const rx = ring.rx ?? 0;
+  const ry = ring.ry ?? 0;
+  let best = Infinity;
+  for (let i = 0; i < 48; i++) {
+    const a = (i / 48) * Math.PI * 2;
+    const x = ring.x + Math.cos(a) * rx;
+    const y = ring.y + Math.sin(a) * ry;
+    const dx = Math.max(b.left - x, 0, x - b.right);
+    const dy = Math.max(b.top - y, 0, y - b.bottom);
+    best = Math.min(best, Math.hypot(dx, dy));
+  }
+  return best;
 }
