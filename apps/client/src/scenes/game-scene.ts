@@ -268,7 +268,9 @@ export function createGameScene({
   };
   const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
     const state = gameStore.getState();
-    const id = selectFoeTarget(state);
+    // Down, nothing can be aimed (round 11): no diamond and no tinted foe either (round 12 set).
+    const self = state.localEntityId === null ? undefined : state.entities[state.localEntityId];
+    const id = self?.player?.downed ? null : selectFoeTarget(state);
     const body = id === null ? null : views.get(id)?.character?.body;
     const head = body?.getObjectByName('Head') ?? body?.getObjectByName('Hips');
     if (!head || id === null) {
