@@ -11,9 +11,12 @@
  * A `ring` marker (a downed teammate; #296 round 12 redesign) takes one of three forms, chosen
  * each frame by `ringMode`. Its words (who, how long, how far) are always in the fixed rows at
  * the top of the screen (`TeammateRows`), so the marker carries none:
- * - `ground`: within `GROUND_RING_M` with any of the body on screen: no disc and no arrow, a ring
- *   on the ground round the body (the gather ring's shape, in the downed pink), its arc what is
- *   left of their time.
+ * - `ground`: within `GROUND_RING_M` with any of the body on screen: no disc and no arrow. A ring
+ *   on the ground round the body's chest (the gather ring's shape, in the downed pink), its arc
+ *   what is left of their time. The ring is drawn in the 3D scene (`DownedGroundRings`), so the
+ *   characters standing in front of it hide it; this layer says where (`grounds`). When less
+ *   than half of it would be in the clear (on screen, off the controls and the local player),
+ *   the body's own outline is brightened in the pink instead (`outlines`).
  * - `stem`: farther, with the body on screen: a 44 px disc lifted clear above the body (and the
  *   local player, the controls and other discs), a stem down to a foot on the body.
  * - `edge`: off screen, behind the camera, or wholly under a control: a disc on the screen's
@@ -86,11 +89,19 @@ const GROUND_RING_HOLD = 0.4;
 /** A downed body as a box round its ground point: half its length each way, and its height, m. */
 export const BODY_HALF = 0.9;
 export const BODY_HEIGHT = 0.5;
-/** The ground ring's radius round the body's ground point, metres. */
-export const GROUND_RING_RADIUS = 1.05;
-/** The ground ring sits this far above the ground so it isn't lost in it, metres. */
-const GROUND_RING_LIFT = 0.04;
-const GROUND_SEGMENTS = 64;
+/**
+ * The ground ring's radius round the body's chest, metres (#296 round 12 review: at 1.05 m round
+ * the whole body it ran under Crouch and Dodge and read as a second joystick).
+ */
+export const GROUND_RING_RADIUS = 0.55;
+/** Points round the ring tested for being in the clear. */
+const CLEAR_SAMPLES = 32;
+/**
+ * Below this share of the ring in the clear the body's outline is lit instead; back to the ring
+ * above `RING_CLEAR_BACK` (so it doesn't flicker between the two).
+ */
+export const RING_CLEAR_MIN = 0.5;
+const RING_CLEAR_BACK = 0.6;
 /**
  * A ring marker's pulse at its widest, CSS px (the disc's 22 px pulse ring scaled by 1.45, its
  * 2 px stroke and a gap): what a disc on the edge keeps off the controls.
@@ -255,11 +266,25 @@ interface Marker {
   placedAt: number;
   /** A ring marker's form as drawn (null before its first frame, and for other markers). */
   mode: RingMode | null;
-  /** The ground ring (a ring marker's `ground` form): its dark under-stroke, track and arc. */
-  ground: SVGSVGElement;
-  groundShadow: SVGPathElement;
-  groundTrack: SVGPathElement;
-  groundArc: SVGPathElement;
+  /** How a `ground` form is drawn: a ring on the ground, or the body's outline lit. */
+  groundLook: GroundLook | null;
+}
+
+/** How a `ground` form is drawn (see the file's comment). */
+export type GroundLook = 'ring' | 'outline';
+
+/** A ground ring the 3D scene draws this frame (`PingMarkerLayer.grounds`). */
+export interface GroundRingSpec {
+  /** The downed entity. */
+  entityId: number;
+  /** The ring's centre on the ground (under the chest), world metres. */
+  x: number;
+  y: number;
+  z: number;
+  /** What is left of their time, 1 to 0: the arc. */
+  left: number;
+  /** The marker's opacity (it fades as you reach them). */
+  opacity: number;
 }
 
 /**
@@ -318,6 +343,15 @@ export class PingMarkerLayer {
    * by the scene; none by default.
    */
   edgeClear: () => readonly ScreenBox[] = () => [];
+  /**
+   * Where a downed body's ground ring is centred: under its chest (set by the scene, which knows
+   * the drawn body). Null, or unset: its ground point.
+   */
+  anchor: (entityId: number) => Vec3 | null = () => null;
+  /** The ground rings to draw this frame (refilled by every `update`). */
+  readonly grounds: GroundRingSpec[] = [];
+  /** The downed bodies whose outline is lit this frame instead of a ring. */
+  readonly outlines: number[] = [];
   /** Whether motion is reduced: a ring marker's lift then goes straight there. */
   reducedMotion: () => boolean = () =>
     this.doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -360,6 +394,8 @@ export class PingMarkerLayer {
     height: number = this.doc.defaultView?.innerHeight ?? 0,
   ): void {
     const pings = this.source(now);
+    this.grounds.length = 0;
+    this.outlines.length = 0;
     // Release markers whose ping went away.
     for (const [id, marker] of this.active) {
       if (!pings.some((p) => p.pingId === id)) this.release(id, marker);
@@ -500,22 +536,48 @@ export class PingMarkerLayer {
     const me = player ? this.playerBox(camera, player, width, height) : null;
     const opacity = nearFade(ping.pingType, metres < 0 ? -1 : metres, true).toFixed(3);
     m.root.style.opacity = opacity;
-    m.ground.style.opacity = opacity;
     if (mode === 'stem' && body) {
       if (!this.placeStem(m, ping, body, me, controls, placed, camera, now, width, height)) {
         mode = 'edge';
       }
     }
     if (mode === 'ground') {
-      this.drawGround(m, ping, left, camera, width, height);
+      this.showEdge(m, false);
+      const c = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? ping;
+      const covers = me ? [...controls, me] : controls;
+      const clear = ringClearShare(camera, c, view, covers, width, height);
+      const look: GroundLook =
+        clear < RING_CLEAR_MIN || (m.groundLook === 'outline' && clear < RING_CLEAR_BACK)
+          ? 'outline'
+          : 'ring';
+      if (m.groundLook !== look) {
+        m.groundLook = look;
+        m.root.dataset.ground = look;
+      }
+      if (ping.entityId !== null) {
+        if (look === 'ring') {
+          this.grounds.push({
+            entityId: ping.entityId,
+            x: c.x,
+            y: c.y,
+            z: c.z,
+            left: Math.min(1, Math.max(0, left)),
+            opacity: Number(opacity),
+          });
+        } else {
+          this.outlines.push(ping.entityId);
+        }
+      }
       m.lift = 0;
       m.liftTo = 0;
+    } else if (m.groundLook !== null) {
+      m.groundLook = null;
+      delete m.root.dataset.ground;
     }
     if (mode === 'edge') this.placeEdgeDisc(m, ping, body, camera, controls, placed, width, height);
     if (m.mode !== mode) {
       m.mode = mode;
       m.root.dataset.mode = mode;
-      m.ground.style.display = mode === 'ground' ? '' : 'none';
     }
   }
 
@@ -611,69 +673,6 @@ export class PingMarkerLayer {
     m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
   }
 
-  /**
-   * The `ground` form: a ring on the ground round the body, projected through the camera each
-   * frame; its arc, from the far side round clockwise on screen, is what is left of their time.
-   */
-  private drawGround(
-    m: Marker,
-    ping: PingEntry,
-    left: number,
-    camera: Camera,
-    width: number,
-    height: number,
-  ): void {
-    this.showEdge(m, false);
-    const svg = m.ground;
-    if (svg.dataset.w !== String(width) || svg.dataset.h !== String(height)) {
-      svg.dataset.w = String(width);
-      svg.dataset.h = String(height);
-      svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-      svg.setAttribute('width', String(width));
-      svg.setAttribute('height', String(height));
-    }
-    // Start on the far side of the body (the top of the ring on screen).
-    const cam = camera.position;
-    const start = Math.atan2(ping.z - cam.z, ping.x - cam.x);
-    const pts: ({ x: number; y: number } | null)[] = [];
-    for (let i = 0; i <= GROUND_SEGMENTS; i++) {
-      const a = start + (i / GROUND_SEGMENTS) * Math.PI * 2;
-      ground
-        .set(
-          ping.x + Math.cos(a) * GROUND_RING_RADIUS,
-          ping.y + GROUND_RING_LIFT,
-          ping.z + Math.sin(a) * GROUND_RING_RADIUS,
-        )
-        .project(camera);
-      pts.push(
-        ground.z > 1 ? null : { x: (ground.x + 1) * 0.5 * width, y: (1 - ground.y) * 0.5 * height },
-      );
-    }
-    // Clockwise on screen: if the first steps turn the other way, walk the ring backwards.
-    const a = pts[0];
-    const b = pts[Math.round(GROUND_SEGMENTS / 4)];
-    if (a && b && b.x < a.x) pts.reverse();
-    const path = (to: number) => {
-      let d = '';
-      let pen = false;
-      for (let i = 0; i <= to; i++) {
-        const p = pts[i];
-        if (!p) {
-          pen = false;
-          continue;
-        }
-        d += `${pen ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
-        pen = true;
-      }
-      return d;
-    };
-    const whole = path(GROUND_SEGMENTS);
-    m.groundShadow.setAttribute('d', whole);
-    m.groundTrack.setAttribute('d', whole);
-    const v = Math.min(1, Math.max(0, left));
-    m.groundArc.setAttribute('d', v <= 0 ? '' : path(Math.max(1, Math.round(v * GROUND_SEGMENTS))));
-  }
-
   /** A ring marker's ring: what is left of its time, as an arc from the top (DOM on change). */
   private drawRing(m: Marker, left: number): void {
     const v = Math.round(Math.min(1, Math.max(0, left)) * 200) / 200;
@@ -681,7 +680,6 @@ export class PingMarkerLayer {
     m.shownRing = v;
     m.arc.style.strokeDashoffset = (RING_LENGTH * (1 - v)).toFixed(2);
     m.root.dataset.low = v <= 0.25 ? 'true' : 'false';
-    m.ground.dataset.low = m.root.dataset.low;
   }
 
   /**
@@ -757,25 +755,9 @@ export class PingMarkerLayer {
     arc.style.strokeDasharray = RING_LENGTH.toFixed(2);
     ringSvg.append(track, arc);
     badge.append(ringSvg, glyph);
-    // The ground ring (#296 round 12), drawn over the whole screen in screen space.
-    const groundSvg = this.doc.createElementNS(svgNs, 'svg');
-    groundSvg.setAttribute('class', styles.ground!);
-    groundSvg.dataset.testid = 'downed-ground-ring';
-    const groundPath = (cls: string | undefined) => {
-      const path = this.doc.createElementNS(svgNs, 'path');
-      path.setAttribute('class', cls!);
-      groundSvg.append(path);
-      return path;
-    };
-    const groundShadow = groundPath(styles.groundShadow);
-    const groundTrack = groundPath(styles.groundTrack);
-    const groundArc = groundPath(styles.groundArc);
-    groundSvg.style.display = 'none';
     label.append(name, distance);
     root.append(stem, arrow, badge, label, who);
     root.style.display = 'none';
-    // Under every disc, in screen space (the marker's own element moves with its disc).
-    this.root.prepend(groundSvg);
     this.root.append(root);
     return {
       root,
@@ -799,10 +781,7 @@ export class PingMarkerLayer {
       side: 0,
       placedAt: -1,
       mode: null,
-      ground: groundSvg,
-      groundShadow,
-      groundTrack,
-      groundArc,
+      groundLook: null,
     };
   }
 
@@ -813,7 +792,6 @@ export class PingMarkerLayer {
     m.shownMetres = Number.NaN;
     m.shownEdge = null;
     m.root.style.setProperty('--ping-color', color);
-    m.ground.style.setProperty('--ping-color', color);
     m.root.dataset.pingType = ping.pingType;
     m.root.dataset.pingId = String(ping.pingId);
     const ring = look.ring !== undefined;
@@ -825,8 +803,9 @@ export class PingMarkerLayer {
     m.side = 0;
     m.placedAt = -1;
     m.mode = null;
-    m.ground.style.display = 'none';
+    m.groundLook = null;
     delete m.root.dataset.mode;
+    delete m.root.dataset.ground;
     m.root.style.transform = '';
     m.glyph.innerHTML = glyphSvg(icon, ring ? 24 : 22);
     m.name.textContent = ring ? '' : name;
@@ -856,7 +835,6 @@ export class PingMarkerLayer {
   private release(id: number, m: Marker): void {
     this.active.delete(id);
     m.root.style.display = 'none';
-    m.ground.style.display = 'none';
     m.root.classList.remove(styles.fresh!);
     m.pingId = -1;
     this.pool.push(m);
@@ -950,4 +928,35 @@ function toEdge(
   const sy = (edge.bottom - cy) / Math.max(Math.abs(dy), 1e-6);
   const k = Math.min(sx, sy);
   return { x: cx + dx * k, y: cy + dy * k, angle: Math.atan2(dy, dx) };
+}
+
+const round = new Vector3();
+
+/**
+ * The share of a ground ring round `c` (radius `GROUND_RING_RADIUS`) that is in the clear: on
+ * screen inside `view`, and not under any of `covers` (the touch controls, the local player).
+ * Points behind the camera are not in the clear.
+ */
+export function ringClearShare(
+  camera: Camera,
+  c: Vec3,
+  view: ScreenBox,
+  covers: readonly ScreenBox[],
+  width: number,
+  height: number,
+): number {
+  let clear = 0;
+  for (let i = 0; i < CLEAR_SAMPLES; i++) {
+    const a = (i / CLEAR_SAMPLES) * Math.PI * 2;
+    round
+      .set(c.x + Math.cos(a) * GROUND_RING_RADIUS, c.y, c.z + Math.sin(a) * GROUND_RING_RADIUS)
+      .project(camera);
+    if (round.z > 1) continue;
+    const x = (round.x + 1) * 0.5 * width;
+    const y = (1 - round.y) * 0.5 * height;
+    if (x < view.left || x > view.right || y < view.top || y > view.bottom) continue;
+    if (covers.some((b) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom)) continue;
+    clear++;
+  }
+  return clear / CLEAR_SAMPLES;
 }

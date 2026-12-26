@@ -8,7 +8,7 @@
  * were, and the faded variant is the one the game's shader warm-up already compiles (it fades its
  * stand-ins). One set of uniforms, shared by every ghost, set from content (`combat-feedback`).
  */
-import { Color, type Material, Vector3 } from 'three';
+import { Color, type Material, Vector3, Vector4 } from 'three';
 
 /** The rim's colour, and its (strength, power, opacity lift). Shared by every faded body. */
 export const ghostRimUniforms = {
@@ -42,12 +42,40 @@ export const GHOST_FRAGMENT = /* glsl */ `
   float fchRim = pow( 1.0 - fchFacing, uFchGhost.y ) * clamp( ( 0.7 - opacity ) * 2.1, 0.0, 1.0 );
   outgoingLight += uFchGhostColor * ( fchRim * uFchGhost.x );
   diffuseColor.a = mix( diffuseColor.a, 1.0, fchRim * uFchGhost.z );
+  float fchEdge = pow( 1.0 - fchFacing, 2.0 ) * uFchOutline.w;
+  outgoingLight = mix( outgoingLight, uFchOutline.rgb, clamp( fchEdge, 0.0, 1.0 ) );
+  diffuseColor.a = mix( diffuseColor.a, 1.0, clamp( fchEdge, 0.0, 1.0 ) );
 }
 #include <opaque_fragment>`;
 
 const PARS = /* glsl */ `#include <common>
 uniform vec3 uFchGhostColor;
-uniform vec3 uFchGhost;`;
+uniform vec3 uFchGhost;
+uniform vec4 uFchOutline;`;
+
+/**
+ * Each faded material's own outline (#296 round 12 review): a downed teammate whose ground ring
+ * would be mostly hidden has their body's edge lit in the downed pink instead. Its colour and
+ * strength (w; 0: none). Per material, as a character's materials are its own.
+ */
+const outlines = new WeakMap<Material, { value: Vector4 }>();
+
+function outlineOf(m: Material): { value: Vector4 } {
+  let u = outlines.get(m);
+  if (!u) {
+    u = { value: new Vector4(0, 0, 0, 0) };
+    outlines.set(m, u);
+  }
+  return u;
+}
+
+/** Light a faded material's edge in `color` (scene colour), or take it away with null. */
+export function setOutline(m: Material, color: Color | null, strength = 0.9): void {
+  if (!rimmable(m)) return;
+  const u = outlineOf(m);
+  if (color) u.value.set(color.r, color.g, color.b, strength);
+  else u.value.w = 0;
+}
 
 /** Whether a material can take the rim (it is lit, so it has a view-space normal). */
 function rimmable(m: Material): boolean {
@@ -92,6 +120,7 @@ export function setGhost(m: Material, on: boolean): void {
   m.onBeforeCompile = (shader, renderer) => {
     previous.call(m, shader, renderer);
     Object.assign(shader.uniforms, ghostRimUniforms);
+    shader.uniforms.uFchOutline = outlineOf(m);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', PARS)
       .replace('#include <opaque_fragment>', GHOST_FRAGMENT);
