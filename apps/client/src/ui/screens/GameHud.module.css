@@ -310,7 +310,14 @@
   height: var(--hud-clock-block);
 }
 
+/* Upright the row is narrow: a smaller mark, nearer its words (#296 round 8). */
+.topRight[data-touch='true'] .sky {
+  width: 22px;
+  height: 22px;
+}
+
 .topRight[data-touch='true'] .clock {
+  gap: var(--space-2);
   box-sizing: border-box;
   display: inline-flex;
   flex-direction: row;
