@@ -186,7 +186,8 @@ export function createGameScene({
   const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   // The target's ring on screen (its centre on the ground), for the tag's tail (#296 round 6).
   const ringScratch = new Vector3();
-  const ringAt = { x: 0, y: 0, rx: 0 };
+  const ringAt = { x: 0, y: 0, rx: 0, ry: 0 };
+  const ringNear = new Vector3();
   const ringSide = new Vector3();
   const playerRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   // The body as drawn: shoulders about 0.25 m either side (#296 round 4: 0.35 kept the tag out of
@@ -213,6 +214,17 @@ export function createGameScene({
       .add(ringScratch.set(b.x, b.y, b.z));
     ringSide.project(camera.camera);
     ringAt.rx = Math.abs(((ringSide.x + 1) / 2) * width - ringAt.x);
+    // Half its drawn height: its front edge, toward the camera on the ground (#296 round 10: the
+    // tag stays above the ring, never over its front edge).
+    ringNear.setFromMatrixColumn(camera.camera.matrixWorld, 2);
+    ringNear.y = 0;
+    if (ringNear.lengthSq() < 1e-6) ringNear.set(0, 0, 1);
+    ringNear
+      .normalize()
+      .multiplyScalar(r)
+      .add(ringScratch.set(b.x, b.y, b.z));
+    ringNear.project(camera.camera);
+    ringAt.ry = Math.abs(((1 - ringNear.y) / 2) * height - ringAt.y);
     return ringAt;
   };
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
