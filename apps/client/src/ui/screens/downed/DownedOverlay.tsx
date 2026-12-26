@@ -106,7 +106,12 @@ function TopStack({ children }: { children: ReactNode }) {
  */
 export function TeammateRows({ rows }: { rows: readonly DownedRow[] }) {
   return (
-    <ul className={styles.rows} data-testid="downed-rows" aria-label="Teammates down">
+    <ul
+      className={styles.rows}
+      data-testid="downed-rows"
+      data-many={rows.length > 1 ? 'true' : 'false'}
+      aria-label="Teammates down"
+    >
       {rows.map((r) => (
         <li
           key={r.entityId}

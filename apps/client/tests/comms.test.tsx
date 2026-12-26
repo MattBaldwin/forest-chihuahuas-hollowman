@@ -17,6 +17,8 @@ import {
   RING_RADIUS,
   RING_RISE,
   RING_STEM_MAX,
+  RING_LIFT_MAX,
+  liftClear,
   slideAlongEdge,
   WARM_POOL,
 } from '../src/comms/ping-markers';
@@ -376,9 +378,9 @@ describe('ping markers', () => {
       }
       return undefined;
     };
-    // The local player stands right in front of them: a placed ping would rise over the
-    // player's head; this marker stays on the body it marks.
-    layer.update(camera, { x: 0, y: 0, z: -5 }, 0, 1600, 900);
+    // The local player stands off to one side: the marker stands on the body it marks.
+    const aside = { x: 6, y: 0, z: -3 };
+    layer.update(camera, aside, 0, 1600, 900);
     const m = shown();
     expect(m.dataset.layout).toBe('ring');
     expect(m.dataset.edge).toBe('false');
@@ -397,12 +399,12 @@ describe('ping markers', () => {
     const arc = find(m, (c) => c.style.strokeDashoffset !== undefined)!;
     expect(Number(arc.style.strokeDashoffset)).toBeCloseTo(0, 1);
     ring = 0.5;
-    layer.update(camera, { x: 0, y: 0, z: -5 }, 1, 1600, 900);
+    layer.update(camera, aside, 1, 1600, 900);
     const half = Number(arc.style.strokeDashoffset);
     expect(half).toBeCloseTo(Math.PI * 19, 1);
     expect(m.dataset.low).toBe('false');
     ring = 0.2;
-    layer.update(camera, { x: 0, y: 0, z: -5 }, 2, 1600, 900);
+    layer.update(camera, aside, 2, 1600, 900);
     expect(Number(arc.style.strokeDashoffset)).toBeGreaterThan(half);
     expect(m.dataset.low).toBe('true');
     // Off to the right: on the edge, with the arrow pointing right.
@@ -436,6 +438,95 @@ describe('ping markers', () => {
     // Its time reads as minutes and seconds.
     expect(clockText(562)).toBe('9:22');
     expect(clockText(5)).toBe('0:05');
+  });
+
+  it('rises straight up off the body, clear of the player and the controls, or goes to the edge (#296 round 10)', () => {
+    const doc = new FakeDocument();
+    const host = new FakeElement(doc);
+    let where = { x: 0, z: -9 };
+    const layer = new PingMarkerLayer(
+      host as unknown as HTMLElement,
+      () => undefined,
+      () => [
+        {
+          pingId: 6,
+          playerId: 'mate',
+          entityId: 6,
+          pingType: 'status.downed',
+          x: where.x,
+          y: 0,
+          z: where.z,
+          remainingMs: 0,
+          expiresAt: Number.POSITIVE_INFINITY,
+          receivedAt: 0,
+          look: { icon: 'DOWNED', name: 'DOWN', color: '#e98b8b', ring: 1 },
+        },
+      ],
+      'status-markers',
+    );
+    layer.reducedMotion = () => true;
+    // A third-person camera behind and above the player; the teammate lies straight ahead of them.
+    const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 500);
+    camera.position.set(0, 2.4, 0);
+    camera.lookAt(0, 0.8, -6);
+    camera.updateMatrixWorld();
+    const player = { x: 0, y: 0, z: -4 };
+    const screen = (x: number, y: number, z: number) => {
+      const v = new Vector3(x, y, z).project(camera);
+      return { x: (v.x + 1) * 0.5 * 1600, y: (1 - v.y) * 0.5 * 900 };
+    };
+    const shown = () =>
+      (layer.root as unknown as FakeElement).children.find((m) => m.style.display !== 'none')!;
+    const xy = (m: FakeElement) => {
+      const [, x, y] = /translate3d\(([\d.-]+)px, ([\d.-]+)px/.exec(m.style.transform!)!;
+      return { x: Number(x), y: Number(y) };
+    };
+    const stemOf = (m: FakeElement) =>
+      Number.parseFloat(
+        m.children.find((c) => c.style.height !== undefined && c.style.height !== '')!.style
+          .height!,
+      );
+    layer.update(camera, player, 0, 1600, 900);
+    const m = shown();
+    const head = screen(0, 1.8, -4);
+    const feet = screen(where.x, 0, where.z);
+    expect(m.dataset.edge).toBe('false');
+    // Straight above the body, the disc's bottom over the player's head.
+    expect(xy(m).x).toBeCloseTo(feet.x, 0);
+    expect(xy(m).y + RING_RADIUS).toBeLessThanOrEqual(head.y);
+    // The stem's foot still on the body, and the rise never past its longest.
+    expect(RING_RADIUS + stemOf(m)).toBeCloseTo(feet.y - xy(m).y, 0);
+    expect(stemOf(m)).toBeLessThanOrEqual(RING_STEM_MAX + RING_LIFT_MAX + 0.5);
+    // Held: a step that would only just clear it does not drop it back onto the player.
+    layer.update(camera, player, 16, 1600, 900);
+    expect(xy(shown()).y + RING_RADIUS).toBeLessThanOrEqual(head.y);
+    // A control over the spot: it rises past that too.
+    layer.edgeClear = () => [
+      { left: feet.x - 30, top: head.y - 45, right: feet.x + 30, bottom: head.y - 30 },
+    ];
+    layer.update(camera, player, 32, 1600, 900);
+    expect(shown().dataset.edge).toBe('false');
+    expect(xy(shown()).y + RING_RADIUS).toBeLessThanOrEqual(head.y - 45);
+    // The player close in front, the teammate just past them: clearing the player's head would
+    // take more than 120 px of rise, so the edge form.
+    layer.edgeClear = () => [];
+    where = { x: 0, z: -4.6 };
+    layer.update(camera, { x: 0, y: 0, z: -2.5 }, 48, 1600, 900);
+    expect(shown().dataset.edge).toBe('true');
+  });
+
+  it('works out how far a disc must rise to clear boxes above it', () => {
+    expect(liftClear(100, 100, 20, [], 6, 120)).toBe(0);
+    // A box under the disc's lower half: rise to its top less the gap and radius.
+    expect(liftClear(100, 100, 20, [{ left: 80, top: 110, right: 120, bottom: 200 }], 6, 120)).toBe(
+      100 - (110 - 6 - 20),
+    );
+    // Two stacked boxes: past the first, then past the second.
+    const two = [
+      { left: 80, top: 90, right: 120, bottom: 200 },
+      { left: 80, top: 30, right: 120, bottom: 60 },
+    ];
+    expect(liftClear(100, 100, 20, two, 6, 200)).toBe(100 - (30 - 6 - 20));
   });
 
   it('slides a marker on the edge along it, clear of the controls (#296 round 10)', () => {

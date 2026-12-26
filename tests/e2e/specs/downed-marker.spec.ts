@@ -6,8 +6,9 @@ import { acceptContentWarning } from '../support/players';
  * #296 round 10: a downed teammate's marker is a compact disc on their body, with their words in
  * one fixed row at the top. The sparring teen goes down beside the player (`?spar=1`); the camera
  * then turns all the way round in steps, so the teammate passes from in view to behind the camera.
- * At every step, for a second of frames: the disc is whole on screen; on the body its stem is
- * short and it carries no words; on the screen's edge it covers no touch control or the stick;
+ * At every step, for a second of frames: the disc is whole on screen and carries no words; on the
+ * body its stem is short, or longer where it rises clear of a control (round 10 review); on the
+ * screen's edge it covers no touch control or the stick;
  * and the row at the top names them with minutes and seconds left.
  */
 
@@ -128,6 +129,7 @@ for (const [name, device] of [
       const stroke = Math.round(vp.width * 0.25);
       let seen = 0;
       let edges = 0;
+      let covering = 0;
       // About 0.0075 rad a point: 8 strokes turn well past half a circle.
       for (let turn = 0; turn <= 8; turn++) {
         if (turn > 0) {
@@ -155,7 +157,15 @@ for (const [name, device] of [
                 false,
               );
           } else {
-            expect(f.stem, `${where} a short stem`).toBeLessThanOrEqual(41);
+            // Round 10 review: the disc rises straight up off the body (its stem grows, 120 px
+            // more at most) rather than cover a control; while it eases there (about 150 ms) a
+            // frame or two may still touch one, never a run of them.
+            expect(f.stem, `${where} a stem of 40 px, or up to 120 px more`).toBeLessThanOrEqual(
+              161,
+            );
+            const on = f.controls.find((c) => overlap(f.disc!, c.box));
+            covering = on ? covering + 1 : 0;
+            expect(covering, `${where} not left on ${on?.id}`).toBeLessThan(12);
           }
         }
       }

@@ -182,7 +182,7 @@ export async function createTransport(
       ? { downYou: true, ...(deathRules ? { deathRules: sparDownRules(deathRules) } : {}) }
       : {
           ...(teen ? { teenAppearance: teen } : {}),
-          ...(deathRules ? { deathRules: sparDeathRules(deathRules) } : {}),
+          ...(deathRules ? { deathRules: sparDeathRules(deathRules, search) } : {}),
           duelist: duelistOptions(search),
         };
     const options = {
