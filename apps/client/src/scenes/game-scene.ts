@@ -105,6 +105,7 @@ import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { DownedGroundRings } from './downed/downed-ground-rings';
 import { DOWNED_COLOR } from './downed/status-markers';
+import { foeMarkClear } from '../camera/foe-mark-place';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, type TagKind } from '../camera/tag-place';
@@ -114,6 +115,9 @@ import { selectFoeTarget } from '../ui/touch/touch-context';
 import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/target-marker';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
+
+/** The target look's ember (`--color-ember`), for a foe's tinted edge. */
+const FOE_EMBER = '#ff7a2f';
 
 /** A player light's height when the roster has not said which light they carry yet, metres. */
 const FALLBACK_LIGHT_HEIGHT = 1.3;
@@ -244,25 +248,57 @@ export function createGameScene({
    * choice), just over its head, not at the screen's centre. None while down or off screen.
    */
   const foeAt = new Vector3();
+  /** The foe whose edge is tinted (the diamond would sit on the player), and its ember. */
+  let tintedFoe: EntityId | null = null;
+  let foeEmber: Color | null = null;
+  const foeMarkBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
+  const foeMarkRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   /** How far over the foe's head bone (or its hips, if it has no head) the mark sits, metres. */
   const FOE_MARK_ABOVE_HEAD = 0.42;
   const FOE_MARK_ABOVE_HIPS = 1.25;
-  const placeFoeMark = (): void => {
+  const tintFoe = (id: EntityId | null): void => {
+    if (id === tintedFoe) return;
+    if (tintedFoe !== null) views.get(tintedFoe)?.character?.setEdgeTint(null);
+    tintedFoe = id;
+    if (id !== null && foeEmber) views.get(id)?.character?.setEdgeTint(foeEmber);
+  };
+  const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
     const state = gameStore.getState();
     const id = selectFoeTarget(state);
     const body = id === null ? null : views.get(id)?.character?.body;
     const head = body?.getObjectByName('Head') ?? body?.getObjectByName('Hips');
-    if (!head) return setFoeMark(null);
+    if (!head || id === null) {
+      tintFoe(null);
+      return setFoeMark(null);
+    }
     // Just over the foe's head (round 12 checkpoint: at the hips, a foe right ahead of the player
     // was hidden by them and the mark sat on the player's back).
     head.getWorldPosition(foeAt);
     foeAt.y += head.name === 'Head' ? FOE_MARK_ABOVE_HEAD : FOE_MARK_ABOVE_HIPS;
     foeAt.project(camera.camera);
-    if (foeAt.z > 1) return setFoeMark(null);
-    setFoeMark({
-      x: ((foeAt.x + 1) / 2) * window.innerWidth,
-      y: ((1 - foeAt.y) / 2) * window.innerHeight,
-    });
+    if (foeAt.z > 1) {
+      tintFoe(null);
+      return setFoeMark(null);
+    }
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const spot = { x: ((foeAt.x + 1) / 2) * width, y: ((1 - foeAt.y) / 2) * height };
+    // Round 12 review: never on the player or above their head (a foe straight behind them);
+    // there the foe's visible edge is tinted ember instead.
+    let me: ScreenRect | null = null;
+    if (local) {
+      foeMarkBounds.x = local.x;
+      foeMarkBounds.y = local.y;
+      foeMarkBounds.z = local.z;
+      me = projectBounds(foeMarkBounds, camera.camera, width, height, foeMarkRect);
+    }
+    if (foeMarkClear(spot, me)) {
+      tintFoe(null);
+      setFoeMark(spot);
+    } else {
+      setFoeMark(null);
+      tintFoe(id);
+    }
   };
   const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
     const bounds = gathering?.targetBounds() ?? null;
@@ -814,6 +850,7 @@ export function createGameScene({
       // Downed teammates close by: a ring on the ground round the chest, in the HUD's pink.
       const paint = (hex: string) => sceneColorForScreen(hex, look0.look.post);
       downedPink = paint(DOWNED_COLOR);
+      foeEmber = paint(FOE_EMBER);
       downedRings = new DownedGroundRings(scene, { groundAt, paint, color: DOWNED_COLOR });
       pings?.setAnchor((id) => {
         const chest = views.get(id)?.character?.body.getObjectByName('Chest');
@@ -958,6 +995,8 @@ export function createGameScene({
             // Downed teammates close by (#296 round 12): rings drawn on the ground, outlines lit.
             downedRings: () => downedRings?.shown ?? [],
             downedOutlines: () => [...outlined],
+            // The foe whose edge is tinted because the player stands in front of its head.
+            tintedFoe: () => tintedFoe,
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
             // Where a fighter's hips are on the screen (CSS px), for reviewing touch captures.
             onScreen: (id: EntityId) => {
@@ -1222,7 +1261,7 @@ export function createGameScene({
       scenery?.update(eye);
       gathering?.update(eye, local, input.state.look.yaw);
       placeInteractPrompt(local);
-      placeFoeMark();
+      placeFoeMark(local);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         const sim = simFire.look(time, atmosphere.look.fire.radius);
@@ -1285,6 +1324,7 @@ export function createGameScene({
       setTagSpot(null);
       setPlayerBox(null);
       setFoeMark(null);
+      tintedFoe = null;
       tagKind = null;
       pings = null;
       stopCombatEvents();
