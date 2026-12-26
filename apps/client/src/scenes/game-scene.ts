@@ -27,7 +27,7 @@ import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
-import { easeOpacity, teammateOpacity } from '../camera/teammate-fade';
+import { easeOpacity, enemyOpacity, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
 import { sceneColorForScreen } from '../engine/look/screen-color';
 import { FlashlightHold } from '../characters/flashlight-hold';
@@ -1254,14 +1254,24 @@ export function createGameScene({
         focus = { x: shot.at[0], z: shot.at[2] };
       }
       const eye = camera.camera.position;
+      const self = session?.welcome?.entityId;
+      const downed = self !== undefined && session?.mirror.get(self)?.combat?.action === 'DEFEATED';
       for (const f of fighters.values()) {
-        const mate = f.id !== session?.welcome?.entityId;
-        if (!mate || !f.character || session?.mirror.get(f.id)?.kind !== 'PLAYER') continue;
-        const to =
-          local && !shot && !directed
-            ? teammateOpacity(f.root.position, eye, local, meleeFor > 0)
-            : 1;
-        f.character.setInTheWay(easeOpacity(f.character.inTheWay, to, dt));
+        if (f.id === self || !f.character) continue;
+        const entity = session?.mirror.get(f.id);
+        if (!entity) continue;
+        let to = 1;
+        let outlined = false;
+        if (entity.kind === 'PLAYER') {
+          if (local && !shot && !directed)
+            to = teammateOpacity(f.root.position, eye, local, meleeFor > 0);
+        } else if (local && !shot && !directed) {
+          const tall = entity.combat?.body?.height ?? PLAYER_HEIGHT;
+          to = enemyOpacity(f.root.position, tall, eye, local, downed);
+          const action = entity.combat?.action;
+          outlined = (action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK') && !f.character.spent;
+        }
+        f.character.setInTheWay(easeOpacity(f.character.inTheWay, to, dt), outlined);
       }
       if (local) occluders.update(eye, local, camera.camera.getWorldDirection(lookScratch));
       else occluders.disable();
