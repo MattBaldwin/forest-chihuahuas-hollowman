@@ -178,7 +178,8 @@ export function InteractPromptView({
     prompt && (
       <button
         type="button"
-        className={`ui-interactive ${styles.prompt}`}
+        // On a phone the tag is a label, not a control (Use is): presses go through it (#296 round 7).
+        className={touch ? styles.prompt : `ui-interactive ${styles.prompt}`}
         data-blocked={prompt.missingTool ? 'true' : 'false'}
         data-touch={touch ? 'true' : 'false'}
         onClick={ghost ? undefined : () => pressInteract()}
