@@ -57,6 +57,48 @@ export const RING_RISE = 1.1;
 export const RING_STEM_MAX = 40;
 /** Room kept round a marker on the screen's edge, besides its disc, from the controls, CSS px. */
 const EDGE_CLEAR_GAP = 8;
+/**
+ * #296 round 10 review: a ring marker's disc rises straight up off the body, its stem growing,
+ * when it would cover the local player or a touch control; never longer than this, CSS px (past
+ * it, the edge form).
+ */
+export const RING_LIFT_MAX = 120;
+/** Room kept between a ring marker's disc and what it rises clear of, CSS px. */
+const LIFT_GAP = 6;
+/** Hysteresis: a lifted disc comes back down only once this much more room is clear, CSS px. */
+const LIFT_HOLD = 12;
+/** The lift eases to its new length over about 150 ms (this time constant), ms. */
+const LIFT_EASE_MS = 50;
+
+/**
+ * How far a ring marker's disc (centre `x`, `y`, radius `r`) must rise straight up so it covers
+ * none of `boxes` (with `gap` round it), CSS px: 0 if clear. Rising past one box can meet another
+ * above it, so it keeps rising until clear (or past `max`, returned as is).
+ */
+export function liftClear(
+  x: number,
+  y: number,
+  r: number,
+  boxes: readonly ScreenBox[],
+  gap: number,
+  max: number,
+): number {
+  let lift = 0;
+  for (let i = 0; i < 8; i++) {
+    const cy = y - lift;
+    const hit = boxes.find(
+      (b) =>
+        x + r + gap > b.left &&
+        x - r - gap < b.right &&
+        cy + r + gap > b.top &&
+        cy - r - gap < b.bottom,
+    );
+    if (!hit) return lift;
+    lift = y - (hit.top - gap - r);
+    if (lift > max) return lift;
+  }
+  return lift;
+}
 
 /** A screen box, CSS px. */
 export interface ScreenBox {
@@ -125,6 +167,13 @@ interface Marker {
   shownEdge: boolean | null;
   /** What is left of a ring marker's ring, 0 to 1, as drawn (-1 for other markers). */
   shownRing: number;
+  /** A ring marker's rise off its body as drawn, and the one it eases to, CSS px. */
+  lift: number;
+  liftTo: number;
+  /** A ring marker sent to the edge because rising would take more than `RING_LIFT_MAX`. */
+  tooHigh: boolean;
+  /** When it was last placed, ms (for the easing). */
+  placedAt: number;
 }
 
 /**
@@ -183,6 +232,9 @@ export class PingMarkerLayer {
    * by the scene; none by default.
    */
   edgeClear: () => readonly ScreenBox[] = () => [];
+  /** Whether motion is reduced: a ring marker's lift then goes straight there. */
+  reducedMotion: () => boolean = () =>
+    this.doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
   /**
    * `source` gives the markers to place each frame: the live pings by default; another layer
@@ -278,10 +330,40 @@ export class PingMarkerLayer {
       top: inset.top + EDGE,
       bottom: height - inset.bottom - EDGE,
     };
+    // What a ring marker keeps off (#296 round 10 review): the local player's body and the
+    // touch controls, on screen and on the edge alike.
+    const body = ring && player ? this.playerBox(camera, player, width, height) : null;
+    const keepOff = ring ? [...this.edgeClear(), ...(body ? [body] : [])] : this.edgeClear();
+    // On screen, a ring marker's disc rises straight up off the body when it would cover one of
+    // them; its stem's foot stays on the body. Held (no jumping between lengths) and eased.
+    let lift = 0;
+    if (ring) {
+      const was = m.liftTo > 0;
+      const need = liftClear(
+        bx,
+        by,
+        RING_RADIUS,
+        keepOff,
+        LIFT_GAP + (was ? LIFT_HOLD : 0),
+        RING_LIFT_MAX,
+      );
+      const target = was && need === 0 ? 0 : need;
+      // Past the longest stem, the edge form (held a little either side of the line).
+      m.tooHigh = m.tooHigh ? target > RING_LIFT_MAX - LIFT_HOLD : target > RING_LIFT_MAX;
+      m.liftTo = m.tooHigh ? 0 : Math.min(target, RING_LIFT_MAX);
+      const dt = m.placedAt < 0 ? Infinity : Math.max(0, now - m.placedAt);
+      const k = this.reducedMotion() ? 1 : 1 - Math.exp(-dt / LIFT_EASE_MS);
+      m.lift += (m.liftTo - m.lift) * k;
+      if (Math.abs(m.liftTo - m.lift) < 0.5) m.lift = m.liftTo;
+      m.placedAt = now;
+      lift = m.lift;
+      by -= lift;
+    }
     const inside = bx >= edge.left && bx <= edge.right && by >= edge.top && by <= edge.bottom;
     // A ring marker is on screen only with the body it stands on (round 10: sideways, close by,
-    // the body was under the screen's bottom edge and the stem ran into the inset).
-    const onScreen = !behind && inside && (!ring || gy <= height - inset.bottom);
+    // the body was under the screen's bottom edge and the stem ran into the inset), and only
+    // while its stem is short enough.
+    const onScreen = !behind && inside && (!ring || (gy <= height - inset.bottom && !m.tooHigh));
     let angle = 0;
     if (!onScreen) {
       // Push the badge out from the middle along its direction until it meets the edge's line.
@@ -302,7 +384,7 @@ export class PingMarkerLayer {
         by,
         (ring ? RING_RADIUS : BADGE_HALF) + EDGE_CLEAR_GAP,
         edge,
-        this.edgeClear(),
+        keepOff,
       );
       bx = spot.x;
       by = spot.y;
@@ -329,7 +411,8 @@ export class PingMarkerLayer {
     if (onScreen) {
       // The stem joins the badge to the ground point below it (for a ring, from the disc's edge).
       const from = ring ? RING_RADIUS : BADGE_HALF;
-      const stem = Math.max(0, Math.min(STEM_MAX, gy - by - from) / scale);
+      const longest = ring ? RING_STEM_MAX + lift : STEM_MAX;
+      const stem = Math.max(0, Math.min(longest, gy - by - from) / scale);
       m.stem.style.height = `${stem.toFixed(1)}px`;
     } else {
       m.arrow.style.transform = `rotate(${angle.toFixed(3)}rad)`;
@@ -343,6 +426,21 @@ export class PingMarkerLayer {
     m.shownRing = v;
     m.arc.style.strokeDashoffset = (RING_LENGTH * (1 - v)).toFixed(2);
     m.root.dataset.low = v <= 0.25 ? 'true' : 'false';
+  }
+
+  /**
+   * The local player's body on screen (head and shoulders to feet), CSS px, or null behind the
+   * camera: what a ring marker keeps off (#296 round 10 review).
+   */
+  private playerBox(camera: Camera, player: Vec3, width: number, height: number): ScreenBox | null {
+    feet.set(player.x, player.y, player.z).project(camera);
+    head.set(player.x, player.y + PLAYER_HEIGHT, player.z).project(camera);
+    if (feet.z > 1 || head.z > 1) return null;
+    const px = (feet.x + 1) * 0.5 * width;
+    const fy = (1 - feet.y) * 0.5 * height;
+    const hy = (1 - head.y) * 0.5 * height;
+    const half = Math.max(18, (fy - hy) * 0.3);
+    return { left: px - half, right: px + half, top: hy, bottom: fy };
   }
 
   /**
@@ -423,6 +521,10 @@ export class PingMarkerLayer {
       shownMetres: Number.NaN,
       shownEdge: null,
       shownRing: -1,
+      lift: 0,
+      liftTo: 0,
+      tooHigh: false,
+      placedAt: -1,
     };
   }
 
@@ -437,6 +539,10 @@ export class PingMarkerLayer {
     const ring = look.ring !== undefined;
     m.root.dataset.layout = ring ? 'ring' : 'badge';
     m.shownRing = -1;
+    m.lift = 0;
+    m.liftTo = 0;
+    m.tooHigh = false;
+    m.placedAt = -1;
     m.glyph.innerHTML = glyphSvg(icon, ring ? 24 : 22);
     m.name.textContent = ring ? '' : name;
     m.shownName = name;
