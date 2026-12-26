@@ -65,6 +65,7 @@ Run a command in one package with a filter, for example `pnpm --filter @fch/sim 
 | `?bench=1`                          | Run the 60 s hands-free benchmark                                                                         |
 | `?creatures=on`                     | Single player with creature spawning on (#46; off in every shipped game; dev, e2e, preview)               |
 | `?chihuahuas=on`                    | Single player with wild chihuahua encounters on (#64; off in every shipped game; same builds)             |
+| `?nightwaves=on&creatures=on`       | Single player with Mark and the night's wave on (#51; off in every shipped game; same builds)             |
 | `?debug=gl`                         | Graphics diagnostics overlay (GPU, formats, errors, canvas colour)                                        |
 | `?kit=1`                            | Single player starts with one of every item (dev, e2e and preview builds only)                            |
 | `?kit=1&spawn=resource-node.<name>` | …and starts beside a node of that kind, e.g. `resource-node.fallen-hardwood`                              |

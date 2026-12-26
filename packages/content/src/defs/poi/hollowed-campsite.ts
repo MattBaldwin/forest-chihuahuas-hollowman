@@ -11,6 +11,8 @@ export default PoiType.define({
     'zone.bone-orchard',
     'zone.hollowheart',
   ],
+  // Hostile ground: entering it marks you (#51).
+  mark: 2,
   weight: 4,
   radius: 9,
   minPerRing: 1,

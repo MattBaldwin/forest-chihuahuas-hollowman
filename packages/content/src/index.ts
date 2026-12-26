@@ -251,3 +251,10 @@ export {
   type LightDef,
 } from './types/light';
 export { default as CampfireType, CampfireTier, type CampfireDef } from './types/campfire';
+export {
+  default as MarkSourceType,
+  MARK_SOURCE_KINDS,
+  type MarkSourceDef,
+  type MarkSourceKind,
+} from './types/mark-source';
+export { default as MarkRulesType, type MarkRulesDef } from './types/mark-rules';

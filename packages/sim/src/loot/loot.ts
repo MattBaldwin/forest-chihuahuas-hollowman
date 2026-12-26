@@ -37,6 +37,8 @@ export interface LootDeps {
   readonly phase: () => Phase;
   /** Light level at a point and the level that counts as lit (#32). */
   readonly lightAt: (p: { x: number; y: number; z: number }) => number;
+  /** An opener's Mark multiplier at night outside firelight (#51); 1 if absent. */
+  readonly markMultiplier?: (eid: number) => number;
   readonly litThreshold: number;
   /** The zone ring at a point (1 without a world). */
   readonly ringAt: (x: number, z: number) => number;
@@ -217,7 +219,8 @@ export function createLoot(deps: LootDeps): Loot {
       // same stream. What it holds still depends on the roll's context (the phase and the light
       // where it stands, the ring), as for any loot.
       const rng = deps.rng.fork(`container:${s.poi}:${s.part}`);
-      const ctx = contextAt(s);
+      // The opener's Mark makes rarer finds likelier at night outside firelight (#51).
+      const ctx = { ...contextAt(s), markMultiplier: deps.markMultiplier?.(eid) ?? 1 };
       // Rolled only now, on the authority: no client learns what is inside before the search.
       const merged = new Map<string, LootDrop>();
       for (let r = 0; r < s.rolls; r++) {

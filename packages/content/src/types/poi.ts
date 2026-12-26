@@ -21,6 +21,11 @@ const PoiType = defineContentType(
     zones: z.array(ref('zone')).min(1),
     /** Relative chance among the points of interest eligible in a zone. */
     weight: z.number().positive(),
+    /**
+     * Mark it gives whoever enters it, once per player per day (#51). Hostile places only: most
+     * have none, so exploring is never punished.
+     */
+    mark: z.number().positive().max(20).optional(),
     /** Footprint radius: trees and rocks keep out of it. */
     radius: z.number().positive(),
     /** Every eligible ring gets at least this many (bible: hollowed campsites in every ring). */
