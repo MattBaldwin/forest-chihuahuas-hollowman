@@ -233,15 +233,23 @@ export function createGameScene({
   };
   /**
    * #296 round 12: the target look goes on the foe a swing would land on (the melee assist's own
-   * choice), at its drawn hips, not at the screen's centre. None while down or off screen.
+   * choice), just over its head, not at the screen's centre. None while down or off screen.
    */
   const foeAt = new Vector3();
+  /** How far over the foe's head bone (or its hips, if it has no head) the mark sits, metres. */
+  const FOE_MARK_ABOVE_HEAD = 0.42;
+  const FOE_MARK_ABOVE_HIPS = 1.25;
   const placeFoeMark = (): void => {
     const state = gameStore.getState();
     const id = selectFoeTarget(state);
-    const hips = id === null ? null : views.get(id)?.character?.body.getObjectByName('Hips');
-    if (!hips) return setFoeMark(null);
-    hips.getWorldPosition(foeAt).project(camera.camera);
+    const body = id === null ? null : views.get(id)?.character?.body;
+    const head = body?.getObjectByName('Head') ?? body?.getObjectByName('Hips');
+    if (!head) return setFoeMark(null);
+    // Just over the foe's head (round 12 checkpoint: at the hips, a foe right ahead of the player
+    // was hidden by them and the mark sat on the player's back).
+    head.getWorldPosition(foeAt);
+    foeAt.y += head.name === 'Head' ? FOE_MARK_ABOVE_HEAD : FOE_MARK_ABOVE_HIPS;
+    foeAt.project(camera.camera);
     if (foeAt.z > 1) return setFoeMark(null);
     setFoeMark({
       x: ((foeAt.x + 1) / 2) * window.innerWidth,

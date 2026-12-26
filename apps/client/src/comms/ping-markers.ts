@@ -485,7 +485,15 @@ export class PingMarkerLayer {
     placed: ScreenBox[],
   ): void {
     const metres = player ? groundDistance(player, ping) : -1;
-    const view = { left: 0, top: 0, right: width, bottom: height };
+    // On screen means inside the safe area (round 12: sideways, a body under the home indicator
+    // drew a sliver of ring; it is off screen, so the edge form).
+    const inset = this.insets();
+    const view = {
+      left: inset.left,
+      top: inset.top,
+      right: width - inset.right,
+      bottom: height - inset.bottom,
+    };
     const controls = this.edgeClear();
     const body = bodyBox(camera, ping, width, height);
     let mode = ringMode(metres, body, view, controls, m.mode === 'ground');

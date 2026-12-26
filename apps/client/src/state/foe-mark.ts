@@ -1,8 +1,9 @@
 /**
  * Where the foe a swing would land on is drawn (#296 round 12 review: the target look sat over
  * empty grass at the screen's centre while the enemy stood lower). The game scene projects the
- * melee assist's chosen foe each frame and publishes the point here; the HUD moves its mark to it
- * without a React render. Display only: which foe it is comes from `meleeAssistTarget`.
+ * melee assist's chosen foe (just over its head) each frame and publishes the point here; the
+ * HUD moves its mark to it without a React render. Display only: which foe it is comes from
+ * `meleeAssistTarget`.
  */
 export interface FoeMarkPoint {
   /** CSS px on the screen. */
