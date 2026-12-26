@@ -239,7 +239,13 @@ def bake(parts, folder, name, size=1024, reach=0.012, ao=0.8, scales=None, extra
     shade = 1 - ao * (1 - ndimage.gaussian_filter(spread(occ[..., 0], mask), 0.7))
     c = spread(col[..., :3], mask)
     c = np.stack([c[..., 0] * shade, c[..., 1] * shade**1.12, c[..., 2] * shade**1.18], -1)
-    n = spread(nor[..., :3], mask)
+    # At a hem the rays land on the lining, which faces away: lit as it says, the edge turns black.
+    v = nor[..., :3] * 2 - 1
+    print(f"{name}: {(mask & (v[..., 2] < 0.3)).sum() / mask.sum():.1%} of the relief faced away or nearly")
+    v[v[..., 2] < 0] = (0, 0, 1)
+    v[..., 2] = np.maximum(v[..., 2], 0.45)
+    v /= np.linalg.norm(v, axis=-1, keepdims=True)
+    n = spread(v / 2 + 0.5, mask)
     if strips:
         a, b = band(rows, size)
         c[: len(a)], n[: len(a)] = a, b

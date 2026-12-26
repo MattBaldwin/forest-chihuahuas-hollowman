@@ -799,7 +799,9 @@ class Hollowed:
         back = np.full(len(P), -1)
         back[used] = np.arange(len(used))
         FF = [tuple(int(back[i]) for i in f) for f in FF]
-        P, both = P[used], np.concatenate([c, c * 0.14])[used]
+        # Dark inside; but at a loose trouser hem the light mesh shows some of the lining, and there it read as burnt.
+        lining = np.where((kind == "trousers") & (self.tag == "sitting") & (oy < 0.6), 0.6, 0.14)[:, None]
+        P, both = P[used], np.concatenate([c, c * lining])[used]
         old = o.data
         m = bpy.data.meshes.new(kind)
         m.from_pydata(P.tolist(), [], FF)
@@ -1021,6 +1023,15 @@ if __name__ == "__main__":
         # the face and the edges of the breaks keep their triangles; the back of the head gives them up
         spare = lambda o, kind: H.spare if kind == "skin" else None
         pairs = [(o, bake.lighten(o, TRIANGLES[kind], kind + "-low", spare(o, kind))) for o, _, kind in H.parts if o not in strips]
+        if tag == "sitting":  # bent, a thigh made light cuts through cloth made light: under the trousers it goes in
+            low, cloth = (next(o for pair in pairs for o in pair if o.name == n) for n in ("skin-low", "trousers"))
+            p, n = points(low), normals(low)
+            cloth, hidden = Scalp(cloth), smooth(0.30, 0.36, p[:, 1])
+            for i in np.flatnonzero(hidden > 0):
+                a, out = cloth.on(p[i])
+                hidden[i] *= np.linalg.norm(p[i] - a) < 0.04 and (p[i] - a) @ out < 0.004
+            set_points(low, p - n * (0.012 * hidden)[:, None])
+            print(f"skin drawn in under the trousers: {(hidden > 0).sum()} points")
         bpy.ops.wm.save_as_mainfile(filepath=os.path.join(folder, f"{tag}.blend"))
         lows = [l for _, l in pairs]
         bake.bake(pairs, folder, f"hollowed-{tag}", 1024, scales={k + "-low": v for k, v in TEXELS.items()}, ao=0.62, clear=("roots-low",), extra=dict(eye=glint), strips=strips, rows=ROWS)
