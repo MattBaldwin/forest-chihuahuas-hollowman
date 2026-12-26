@@ -50,6 +50,8 @@ export interface AppState {
   pointer: PointerOwner;
   /** True while a scene transition is loading. */
   loading: boolean;
+  /** The scene that is loading, while `loading` (#353: what the loading line says). */
+  loadingTo: SceneId | null;
   /** A game code to pre-fill in the join flow (from `/join/:code`). */
   joinCode: string | null;
   settings: Settings;
@@ -103,6 +105,7 @@ export function createAppStore(initial: Partial<AppState> = {}) {
     privacyNotice: false,
     pointer: 'UI',
     loading: false,
+    loadingTo: null,
     joinCode: null,
     notice: null,
     softwareRenderer: false,

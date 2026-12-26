@@ -7,6 +7,11 @@ import { LobbyView } from '../src/ui/screens/LobbyScreen';
 import { joinLink } from '../src/ui/screens/lobby-labels';
 import { DEFAULT_SETTINGS, createAppStore, type Settings } from '../src/state/app-store';
 import { App } from '../src/ui/App';
+import {
+  SCENE_LOADING_DELAY_MS,
+  SceneLoading,
+  sceneLoadingLine,
+} from '../src/ui/screens/SceneLoading';
 import { AppStoreContext } from '../src/ui/app-context';
 
 function render(store = createAppStore()) {
@@ -52,7 +57,7 @@ describe('UI', () => {
     expect(html).toContain('value="ABCDEF"');
   });
 
-  it('renders a screen per scene and nothing while loading', () => {
+  it('renders a screen per scene', () => {
     expect(render(createAppStore({ scene: 'GAME' }))).toContain('game-hud');
   });
 
@@ -62,7 +67,31 @@ describe('UI', () => {
     expect(game()).toContain('data-aiming="false"');
     expect(render(createAppStore({ scene: 'BUILDER' }))).toContain('Character');
     expect(render(createAppStore({ scene: 'ENDING' }))).toContain('Dawn');
-    expect(render(createAppStore({ loading: true }))).toBe('');
+  });
+
+  it('keeps the screen that started a change up, guarded, then says it is loading (#353)', () => {
+    // The first frame of a change from the menu: the menu stays (no flash for a quick change),
+    // under a guard that takes no taps through and says nothing yet.
+    const fromMenu = render(createAppStore({ loading: true, loadingTo: 'GAME' }));
+    expect(fromMenu).toContain('data-testid="menu-single-player"');
+    expect(fromMenu).toContain('data-testid="scene-loading"');
+    expect(fromMenu).toContain('data-shown="false"');
+    expect(fromMenu).toContain('aria-busy="true"');
+    expect(fromMenu).not.toContain('scene-loading-line');
+    // Leaving a game, its HUD goes at once: only the guard.
+    const fromGame = render(createAppStore({ scene: 'GAME', loading: true, loadingTo: 'MENU' }));
+    expect(fromGame).not.toContain('game-hud');
+    expect(fromGame).toContain('data-testid="scene-loading"');
+    // Once shown, the line in place of the screen.
+    const shown = renderToStaticMarkup(<SceneLoading to="GAME" shown />);
+    expect(shown).toContain('data-testid="scene-loading-line"');
+    expect(shown).toContain('Into the forest…');
+    expect(shown).toContain('role="status"');
+    expect(sceneLoadingLine('LOBBY')).toBe('Loading…');
+    expect(sceneLoadingLine(null)).toBe('Loading…');
+    expect(SCENE_LOADING_DELAY_MS).toBe(300);
+    // Not loading: no guard.
+    expect(render()).not.toContain('scene-loading');
   });
 
   it('shows no mouse and keyboard hint on a touch screen (#198)', () => {
