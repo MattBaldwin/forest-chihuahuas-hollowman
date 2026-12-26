@@ -7,7 +7,7 @@
 import { clamp, wrapAngle } from '@fch/shared';
 
 /** The target is kept this far inside the picture's half width (NDC): the body is wide itself. */
-export const KEEP_WITHIN = 0.55;
+export const KEEP_WITHIN = 0.69;
 /**
  * The view turns this fast at most (rad/s: 120 degrees a second, about what an eye follows without
  * discomfort), and takes this long to get there and to stop again (s).
@@ -48,8 +48,13 @@ export interface FramingView {
   side: number;
   /** Tangent of half the horizontal field of view. */
   halfWidth: number;
-  /** The optical centre's NDC offset. */
+  /** The optical centre's NDC offset at rest, and how far the picture has slid to make room. */
   lens: number;
+  slid?: number;
+  /** How far the picture will slide for someone once the view has come round (NDC). */
+  room?: number;
+  /** How much further back the camera is to make room (m). */
+  extra?: number;
   /** The touch buttons: the side they are on (1: right), and how far out they begin (NDC). */
   buttons: 1 | -1;
   clear: number;
@@ -62,12 +67,19 @@ export interface FramingAt {
 
 /** Where a target `far` off, `aside` to the right of the look (rad), is across the screen (NDC). */
 export function acrossScreen(view: Readonly<FramingView>, far: number, aside: number): number {
-  const depth = Math.max(0.3, view.depth + far * Math.cos(aside));
+  const depth = Math.max(0.3, view.depth - (view.extra ?? 0) + far * Math.cos(aside));
   return (far * Math.sin(aside) - view.side) / (depth * view.halfWidth) + view.lens;
 }
 
+/** The same as the picture is now, slid and further back to make room. */
+function acrossNow(view: Readonly<FramingView>, far: number, aside: number): number {
+  const depth = Math.max(0.3, view.depth + far * Math.cos(aside));
+  const lens = view.lens + (view.slid ?? 0);
+  return (far * Math.sin(aside) - view.side) / (depth * view.halfWidth) + lens;
+}
+
 const inPicture = (view: Readonly<FramingView>, far: number, aside: number): boolean =>
-  Math.abs(acrossScreen(view, far, aside)) <= KEEP_WITHIN;
+  Math.abs(acrossNow(view, far, aside)) <= KEEP_WITHIN;
 
 /** How far out a target reaches towards the buttons, against where those begin (NDC): below 0 is clear. */
 export function underButtons(view: Readonly<FramingView>, far: number, aside: number): number {
@@ -83,14 +95,15 @@ function beside(view: Readonly<FramingView>, far: number, aside: number): boolea
 
 /** The same, but for how far apart the two are: this near, there may be no room for more. */
 function ahead(view: Readonly<FramingView>, far: number, aside: number): boolean {
-  if (Math.abs(wrapAngle(aside)) > AHEAD_OF || underButtons(view, far, aside) > 0) return false;
-  return Math.abs(acrossScreen(view, far, aside)) <= WELL_IN;
+  const room = view.room ?? 0;
+  if (Math.abs(wrapAngle(aside)) > AHEAD_OF || underButtons(view, far, aside) > room) return false;
+  return Math.abs(acrossScreen(view, far, aside)) <= WELL_IN + room;
 }
 
 /** All of them in the picture and clear of the buttons, wherever that is. */
 function whole(view: Readonly<FramingView>, far: number, aside: number): boolean {
   const breadth = BREADTH / (Math.max(0.3, view.depth + far * Math.cos(aside)) * view.halfWidth);
-  const x = acrossScreen(view, far, aside);
+  const x = acrossNow(view, far, aside);
   return Math.abs(x) + breadth <= WHOLE && x * view.buttons + breadth <= view.clear;
 }
 
@@ -349,7 +362,7 @@ export class FightFraming {
         left = turnToSee(view, far, aside);
         // Where the easy turn alone would have them by then.
         const eased = Math.sign(aside) * Math.max(0, Math.abs(aside) - EASY * AHEAD);
-        const out = Math.abs(acrossScreen(view, far, eased));
+        const out = Math.abs(acrossNow(view, far, eased));
         most += (FASTEST - EASY) * clamp((out - LEAVING[0]) / (LEAVING[1] - LEAVING[0]), 0, 1);
       }
     }

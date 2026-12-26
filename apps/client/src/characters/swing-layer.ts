@@ -124,7 +124,7 @@ const AT_NOTHING = 1;
 const HAS_TIME = 0.25;
 const GATHERS = -0.15;
 /** It sets off from rest, up to its even pace, over this share of the way's time. */
-const SETS_OFF = 0.2;
+const SETS_OFF = 0.3;
 /** An early swing moves off at full speed this far into its wind-up, then at this rate. */
 const EARLY_START = 0.12;
 const EARLY_RATE = 0.4;
@@ -699,7 +699,9 @@ export class SwingLayer {
     // Off the target it gathers speed again: a hold that ends at full speed reads as a cut.
     if (this.since < RELEASE_SECONDS && (this.follows || before >= contact - 1e-4)) {
       this.since += dt;
-      rate *= Math.min(1, RELEASE + (1 - RELEASE) * (this.since / RELEASE_SECONDS));
+      // (The even way has its own setting off, `SETS_OFF`: both would leave it to one frame.)
+      if (before >= contact - 1e-4 || this.even < 0.5)
+        rate *= Math.min(1, RELEASE + (1 - RELEASE) * (this.since / RELEASE_SECONDS));
     }
     this.time += dt * rate;
     // What it hurried for is the blow: past it, no more of that.

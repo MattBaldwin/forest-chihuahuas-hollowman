@@ -25,7 +25,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { FightFraming, type FramingView } from '../camera/fight-framing';
-import { FightView, Trading } from '../camera/fight-view';
+import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
 import { type CameraInput, ThirdPersonCamera } from '../camera/third-person-camera';
 import { easeOpacity, teammateOpacity } from '../camera/teammate-fade';
 import { OccluderFade, WholeOccluder } from '../engine/look/occluder-fade';
@@ -368,6 +368,9 @@ export function createGameScene({
   };
   const fightView = new FightView();
   const trading = new Trading<EntityId>();
+  /** Whom the picture makes room for: the nearest, whoever they strike at, and the next. */
+  const nearest = new Trading<EntityId>();
+  const next = new Trading<EntityId>();
   /**
    * Whether the camera takes its fighting view. Notes who the player trades blows with: swinging or
    * dodging with someone near, and for a moment after.
@@ -390,6 +393,8 @@ export function createGameScene({
     if (dodging && fought) meleeFor = MELEE_LINGER;
     const looking = swinging || (dodging && !fought);
     trading.begin();
+    const [first, second] = [nearest.with, next.with];
+    nearest.begin();
     let near = Infinity;
     if (me !== undefined && fighters.has(me))
       for (const f of fighters.values()) {
@@ -398,7 +403,10 @@ export function createGameScene({
         if (kind === 'PLAYER') continue;
         const p = f.root.position;
         const off = (p.x - at.x) ** 2 + (p.z - at.z) ** 2;
-        if (kind === 'ENEMY') near = Math.min(near, off);
+        if (kind === 'ENEMY') {
+          near = Math.min(near, off);
+          nearest.see(f.id, Math.sqrt(off), FIGHT_NEAR, first);
+        }
         if (looking) trading.see(f.id, Math.sqrt(off), MELEE_RANGE, foughtId);
       }
     // Out of a dodge they fight whom it went round, whoever else is nearer: the view turns by the
@@ -409,7 +417,18 @@ export function createGameScene({
       if (framing.past) framing.take();
       fight(trading.with);
     }
-    const leaving = framing.leaving(framingView.buttons) && !swinging && !dodging;
+    const facing = framing.past && foughtId !== null ? foughtId : nearest.with;
+    next.begin();
+    if (facing !== null)
+      for (const f of fighters.values()) {
+        if (f.id === facing || f.defeated || session?.mirror.get(f.id)?.kind !== 'ENEMY') continue;
+        const p = f.root.position;
+        next.see(f.id, Math.hypot(p.x - at.x, p.z - at.z), FIGHT_NEAR, second);
+      }
+    cameraInput.foe = facing === null ? null : fighters.get(facing)?.root.position;
+    cameraInput.other = next.with === null ? null : fighters.get(next.with)?.root.position;
+    const leaving =
+      framing.leaving(framingView.buttons) && !swinging && !dodging && near > CHASED * CHASED;
     fightView.update(
       leaving ? Infinity : Math.sqrt(near),
       !leaving && meleeFor > 0,
@@ -418,7 +437,6 @@ export function createGameScene({
       dt,
     );
     cameraInput.past = inputModeStore.getState().mode === 'TOUCH' ? framing.passed : 0;
-    cameraInput.dodged = fightView.dodged || cameraInput.past !== 0;
     return fightView.fighting;
   }
 

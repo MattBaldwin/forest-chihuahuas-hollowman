@@ -305,6 +305,19 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - Reeling out of a wind-up and coming back to standing may take up to 0.45 s, and two blows at once throw a body no
   faster than one full blow does.
 - Hips no longer sink after a foot that is held, and an arm is pushed clear of the body at a limited speed.
+- **Hips and feet keep a body's pace** (`body-pace.ts`), the last word on the pose outside a strike: a stagger that
+  ends, or a return to standing, is spread over frames instead of done in one.
+- **A blow chained out of the freeze on contact sets off from rest** (`SETS_OFF`): its first frame is a small step.
+
+### The picture makes room for the ones they fight
+
+An upright phone sees 38 degrees across, less what the thumbs cover. `fight-room.ts` works out where the player, the
+nearest enemy and a second one near by stand on the screen, and asks for a slide of the picture sideways and up (a
+lens shift, so the look does not turn) and for a little more distance: 5.4 m at most upright, 3.9 m sideways, so that
+the player keeps about 70% of their usual height. The room is made quickly in a leap and given back gently.
+
+It cannot show somebody well behind a player who runs on with the stick held: 3 to 4.5 m back they are level with the
+camera. Only a turn of the view would, and that is not decided yet (see the pull request).
 
 ### Creatures have blows of their own
 
@@ -345,5 +358,8 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
   ground may give up to 4 cm, for three frames at most. A heel landing out of a full sprint gives 2.4 cm.
 - `tests/fight-pose-jumps.test.ts` plays six whole fights, one tapped as fast as a thumb can, and holds every
   hand, head, chest and the stick's end to the furthest step of the fastest recorded blow in one 30 fps frame; hands that are not striking to three quarters of it.
+  Outside a strike hips, head and feet have tighter limits of their own: 13.5, 24 and 30 cm.
+- `tests/fight-room.test.ts` holds an enemy beside or behind, and a second in front, inside the picture and clear of
+  the buttons, and the picture to no jump as one is lost from the fight. `tests/dodge-strike.test.ts` does so in play.
 - `packages/sim/tests/enemy-blows.test.ts` dodges each clawed creature's blows a quarter of a second after they
   start, four ways, unhurt. `tests/enemy-claws.test.ts` holds claws and flash to the body on the damage's frame.

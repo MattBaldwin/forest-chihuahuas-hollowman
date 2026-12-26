@@ -87,10 +87,10 @@ function dodge({ aspect, way, far, fps = 60, side = 1, drag }: Run) {
       foe.x = from.foe.x + (to.foe.x - from.foe.x) * u;
       foe.z = from.foe.z + (to.foe.z - from.foe.z) * u;
       going = to;
-      if (!input.dodged) framing.take(ticks[0]!.past);
+      if (!input.foe) framing.take(ticks[0]!.past);
       // The stick is let go at once (held on: `dodge-onward.test.ts`).
       framing.ask();
-      input.dodged = true;
+      input.foe = foe;
       input.past = framing.passed;
     }
     const dragged = drag?.(t) ?? 0;
