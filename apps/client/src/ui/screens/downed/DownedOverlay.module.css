@@ -30,8 +30,9 @@
 
 .card {
   position: absolute;
-  /* Below the top bar (the day, the pack and menu buttons), so nothing is covered. */
-  top: calc(max(var(--space-4), env(safe-area-inset-top)) + 104px);
+  /* Below the top bar (the day, the pack and menu buttons), so nothing is covered: #296 round 9,
+     the clock's two lines and the button row under it end about 123px below the inset. */
+  top: calc(max(var(--space-4), env(safe-area-inset-top)) + 132px);
   left: 50%;
   transform: translateX(-50%);
   /* Border-box, so the padding stays inside: a 12 px margin each side on a 390 px phone. */
