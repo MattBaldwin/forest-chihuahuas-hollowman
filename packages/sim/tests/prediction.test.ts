@@ -165,8 +165,9 @@ describe('prediction convergence (recorded inputs)', () => {
         ai: { patrolRadius: 0 },
       }),
     ]);
-    // It ends short of the arena's wall, where the motor drifts for reasons of its own.
-    const sprint: InputRecording = Array.from({ length: 100 }, (_, t) => ({
+    // It ends short of the arena's wall, where the motor drifts for reasons of its own (sooner than
+    // it did: walking round them is quicker than shoving, #310).
+    const sprint: InputRecording = Array.from({ length: 75 }, (_, t) => ({
       moveX: t > 60 && t < 70 ? 1 : 0,
       moveY: 1,
       yaw: Math.PI,
@@ -190,7 +191,9 @@ describe('prediction convergence (recorded inputs)', () => {
           { id: 'enemy.test-post', dx: -0.4, dz: 7 },
         ],
       });
-      expect(max(r.corrections)).toBeLessThan(limit);
+      // On the way past them. Standing still afterwards, the wire's rounding alone gives about 1 mm,
+      // with nobody around too.
+      expect(max(r.corrections.slice(0, sprint.length))).toBeLessThan(limit);
       expect(r.finalError).toBeLessThan(0.01);
     }
   });

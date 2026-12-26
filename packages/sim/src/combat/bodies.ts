@@ -40,6 +40,8 @@ const GIVE = 1.5;
  */
 const SHARE = 0.2;
 const LEAST_SHARE = 0.08;
+/** How much of the speed a body in the way takes off a walk goes into walking round it (#310). */
+const ROUND = 0.8;
 
 /**
  * The slowest `a` may be moving away from `b`, `distance` off (m/s; below 0: how fast it may still
@@ -91,6 +93,20 @@ export function moveAmong(
   near.sort(order);
   const attack = stepping ? null : combat?.attack;
   const aim = attack ? forwardFromYaw(combat!.attackYaw) : null;
+  if (!attack && !stepping) {
+    // Walking into someone leads round them, on the side the walk already leans to.
+    const { d, b } = near[near.length - 1]!;
+    const nx = d > 1e-4 ? (p.x - b.x) / d : 1;
+    const nz = d > 1e-4 ? (p.z - b.z) / d : 0;
+    const into = -(vx * nx + vz * nz);
+    const lost = Math.min(into, into + awayAtLeast(d, b.radius + PLAYER_RADIUS - SOFT));
+    if (lost > 0) {
+      const along = vz * nx - vx * nz;
+      const more = Math.max(0, lost * ROUND - Math.abs(along)) * (along < 0 ? -1 : 1);
+      vx -= nz * more;
+      vz += nx * more;
+    }
+  }
   for (let pass = 0; pass < (near.length > 1 ? PASSES : 1); pass++) {
     for (const { d, b } of near) {
       const nx = d > 1e-4 ? (p.x - b.x) / d : 1;
@@ -111,8 +127,8 @@ export function moveAmong(
 
 /**
  * What a player at `p`, wanting to move at (`vx`, `vz`), does to the velocity of `b`, which wants
- * (`b.vx`, `b.vz`) itself: it cannot walk into the player, and gives way to one pressing on it, less
- * the heavier it is.
+ * (`b.vx`, `b.vz`) itself: it cannot walk into the player, and is eased out of one it overlaps, less
+ * the heavier it is. It gives way to a walk only when that is `stuck`: a walk goes round (#310).
  */
 export function giveWay(
   b: Body,
@@ -120,6 +136,7 @@ export function giveWay(
   p: { readonly x: number; readonly y: number; readonly z: number },
   vx: number,
   vz: number,
+  stuck: boolean,
 ): { x: number; z: number } | null {
   const reach = b.radius + PLAYER_RADIUS;
   const d = Math.hypot(b.x - p.x, b.z - p.z);
@@ -132,7 +149,7 @@ export function giveWay(
   if (away < Math.min(0, least)) away = Math.min(0, least);
   if (d < reach) {
     // Pressed on: by what the player wants, and by the overlap itself.
-    const pressed = Math.max(vx * nx + vz * nz, least, 0);
+    const pressed = Math.max(stuck ? vx * nx + vz * nz : 0, least, 0);
     away = Math.max(away, Math.min(GIVE, pressed * Math.max(LEAST_SHARE, SHARE / weight)));
   }
   return away === was ? null : { x: nx * (away - was), z: nz * (away - was) };

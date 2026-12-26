@@ -66,9 +66,41 @@ describe('soft bodies', () => {
     },
   );
 
-  it('the heavier one gives way less', () => {
+  it.each([0, SPRINT])(
+    'walking into someone leads round them, and leaves them standing (buttons %i, #310)',
+    (buttons) => {
+      for (const weight of [0.5, 1, 4])
+        for (const dx of [0, 0.02, -0.2, 0.5])
+          for (const from of [-0.7, -1, -2.5]) {
+            const a = arena();
+            const foe = a.stand(dx, from, weight);
+            const stood = a.of(foe);
+            const where = `weight ${weight}, ${dx} aside, ${-from} m`;
+            let slowest = Infinity;
+            for (let t = 0; t < 40; t++) {
+              a.step({ moveY: 1, buttons });
+              if (t > 3) slowest = Math.min(slowest, Math.hypot(a.at().vx, a.at().vz));
+              // The two easing apart where they touch is all it ever moves.
+              const moved = Math.hypot(a.of(foe).x - stood.x, a.of(foe).z - stood.z);
+              expect(moved, where).toBeLessThan(0.03);
+            }
+            expect(a.at().z, where).toBeLessThan(from - 1);
+            expect(slowest, `${where}: never brought to a stop (m/s)`).toBeGreaterThan(1.2);
+          }
+    },
+  );
+
+  it('the heavier one gives way less, once whoever walks is pinned', () => {
+    // A passage as wide as the player: no way round.
+    const passage: StaticWorldData = {
+      ...FLAT_GROUND,
+      primitives: [-1, 1].map((side) => ({
+        shape: { type: 'BOX', halfExtents: { x: 0.1, y: 2, z: 8 } },
+        position: { x: side * 0.5, y: 2, z: 0 },
+      })),
+    };
     const moved = [0.5, 1, 2].map((weight) => {
-      const a = arena();
+      const a = arena(passage);
       const foe = a.stand(0, -1, weight);
       for (let t = 0; t < 40; t++) a.step({ moveY: 1 });
       return -1 - a.of(foe).z;
