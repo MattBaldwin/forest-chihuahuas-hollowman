@@ -197,8 +197,9 @@ for (const [orientation, width, height, insets] of [
       for (const o of found.others) if (hit(m, o)) clashes.push(`${m.id} × ${o.id}`);
     }
     expect(clashes).toEqual([]);
-    // #296 round 8 review: "−N" in line, on the health row between the bar and the number: never
-    // over the bar (first frame or resting), inside the card.
+    // #296 round 8 review: "−N" in line, on the health row after the bar: never over the bar
+    // (first frame or resting), inside the card. Round 10: in the number's place (the end column
+    // holds the number alone, so the bar runs longer), the number hidden under it.
     const lost = found.mine.find((m) => m.id === 'health-lost')!;
     for (const [what, r] of [
       ['first frame', found.first],
@@ -212,10 +213,12 @@ for (const [orientation, width, height, insets] of [
         r.x - (found.bar.x + found.bar.w),
         `"−N" after the bar (${what})`,
       ).toBeGreaterThanOrEqual(2);
-      expect(
-        found.value.x - (r.x + r.w),
-        `"−N" before the number (${what})`,
-      ).toBeGreaterThanOrEqual(1);
+      // Ending where the number does once it rests (its first frame pops in from 0.6 size).
+      if (what === 'resting')
+        expect(r.x + r.w, `"−N" in the number's place, ending where it does`).toBeCloseTo(
+          found.value.x + found.value.w,
+          0,
+        );
       expect(hit(r, found.bar), `"−N" never over the bar (${what})`).toBe(false);
       expect(r.x + r.w, `"−N" inside the card (${what})`).toBeLessThanOrEqual(
         found.card.x + found.card.w,
@@ -232,8 +235,13 @@ for (const [orientation, width, height, insets] of [
     // #296 round 8: and ends where health's does: one length.
     expect(found.staminaBar!.x + found.staminaBar!.w).toBeCloseTo(found.bar.x + found.bar.w, 0);
 
-    // #296 round 7: "Too tired" inside the card, on the stamina row, after the track (never over
-    // it); "−N" with one outline (a ring inside its fill, no border).
+    // #296 round 10 review: the bar runs most of the card (it filled 40%).
+    expect(
+      found.bar.w / found.card.w,
+      'the health bar runs most of the card',
+    ).toBeGreaterThanOrEqual(0.55);
+    // #296 round 7: "Too tired" ("Tired" since round 10) inside the card, on the stamina row,
+    // after the track (never over it); "−N" with one outline (a ring inside its fill, no border).
     const tired = found.mine.find((m) => m.id === 'too-tired')!;
     const bar = found.staminaBar!;
     expect(tired.y, '"Too tired" inside the card').toBeGreaterThanOrEqual(found.card.y);

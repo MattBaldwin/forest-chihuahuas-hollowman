@@ -80,10 +80,20 @@ export function useVitals(): VitalsView | null {
   });
 }
 
-/** A heart drawn by hand: a stitched patch, not a phone icon. */
-function HeartMark({ low }: { low: boolean }) {
+/**
+ * A heart drawn by hand: a stitched patch, not a phone icon. Low health opens a crack; at 0 it is
+ * broken (#296 round 10 review: whole at 0 read as healed), split from notch to point.
+ */
+function HeartMark({ low, broken }: { low: boolean; broken: boolean }) {
   return (
-    <svg className={styles.heart} viewBox="0 0 24 24" aria-hidden="true" data-low={low}>
+    <svg
+      className={styles.heart}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      data-low={low}
+      data-broken={broken}
+      data-testid="health-heart"
+    >
       <path
         className={styles.heartBody}
         d="M12 20.2c-.6-.5-7.6-5.3-8.3-10.1C3.2 6.6 5.6 4 8.3 4.3c1.7.2 2.9 1.4 3.6 2.7.8-1.4 2-2.6 3.8-2.7 2.8-.2 5 2.5 4.4 5.9-.8 4.6-7.4 9.4-8.1 10z"
@@ -93,7 +103,14 @@ function HeartMark({ low }: { low: boolean }) {
         className={styles.heartStitch}
         d="M7.2 9.4l1.6 1.2M10.6 12.6l1.5 1.1M14.4 9.6l1.7-1.1"
       />
-      {low && <path className={styles.heartCrack} d="M12 7.4l-1.3 3 2.1 1.6-1.6 3.4" />}
+      {low && !broken && <path className={styles.heartCrack} d="M12 7.4l-1.3 3 2.1 1.6-1.6 3.4" />}
+      {broken && (
+        <>
+          {/* The split, in the card's colour, cut right through; then its edges. */}
+          <path className={styles.heartSplit} d="M12 6.2l-1.5 3.9 2.3 1.8-1.9 3.9 1.1 4.6" />
+          <path className={styles.heartCrack} d="M12 6.2l-1.5 3.9 2.3 1.8-1.9 3.9 1.1 4.6" />
+        </>
+      )}
     </svg>
   );
 }
@@ -128,7 +145,7 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
       aria-label="Vitals"
     >
       <div className={styles.healthRow}>
-        <HeartMark low={view.low} />
+        <HeartMark low={view.low} broken={view.health <= 0} />
         <div className={styles.trackBox}>
           <div
             className={styles.healthTrack}
@@ -156,7 +173,16 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
         </div>
         {/* #296 round 8 review: what the hit took sits in line, between the bar and the number,
             so the card needs no room above the bar and its rows stay centred. */}
+        {/* #296 round 10 review ("the bar fills only 40% of its card"): the end column holds
+            the number alone, and "−N" takes its place while it shows, so the bar runs longer. */}
         <span className={styles.healthEnd}>
+          <span
+            className={styles.healthValue}
+            data-testid="health-value"
+            data-under={view.lost ? 'true' : 'false'}
+          >
+            {view.health}
+          </span>
           {view.lost && (
             <span
               key={lastHit?.seq}
@@ -168,9 +194,6 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
               <CarvedEdge seed={8 + ((lastHit?.seq ?? 0) % 5)} chisel={TAG_CHISEL} />
             </span>
           )}
-          <span className={styles.healthValue} data-testid="health-value">
-            {view.health}
-          </span>
         </span>
       </div>
       {view.stamina && (
@@ -191,10 +214,16 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
             <div className={styles.staminaFill} style={{ width: pct(view.stamina.fraction) }} />
           </div>
           {/* #296 round 7: inside the card, on the stamina row, where health's number stands
-              above it (the track gives up the room). Plain text, never over the bar. */}
+              above it. Plain text, never over the bar. Round 10: one word, so it fits the
+              narrower end column and the two bars stay one length. */}
           {view.stamina.tired ? (
-            <span className={styles.tired} data-testid="too-tired" role="status">
-              Too tired
+            <span
+              className={styles.tired}
+              data-testid="too-tired"
+              role="status"
+              aria-label="Too tired"
+            >
+              Tired
             </span>
           ) : (
             <span className={styles.end} aria-hidden="true" />
