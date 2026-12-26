@@ -67,8 +67,9 @@ export function carvedRoundRect(w: number, h: number, r: number, cut: CarveCut):
     [rr, rr, 180],
   ];
   corners.forEach(([cx, cy, a0], i) => {
-    // Points on the arc: fewer for small corners; the ends sit on the straight edges.
-    const steps = rr < 4 ? 1 : rr < 10 ? 2 : 3;
+    // Points on the arc, the ends on the straight edges: a facet every 3 px or so, at least three
+    // (two made the "-N" pill an octagon at 3x).
+    const steps = rr < 3 ? 1 : Math.max(3, Math.round((rr * Math.PI) / 2 / 3));
     const arc: Pt[] = [];
     for (let s = 0; s <= steps; s++) {
       const a = ((a0 + (90 * s) / steps) * Math.PI) / 180;
