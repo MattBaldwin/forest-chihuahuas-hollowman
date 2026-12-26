@@ -189,7 +189,7 @@ The figures' share, from their files (not measured in game):
 |                   | Full   | Past 7 m | Shadow | Art direction |
 | ----------------- | ------ | -------- | ------ | ------------- |
 | Player            | 23,707 | 11,493   | 3,311  | over          |
-| Guardian          | 7,980  | 3,800    | 1,251  | over          |
+| Guardian          | 7,980  | 3,800    | 1,249  | over          |
 | Standing Hollowed | 7,997  | 2,900    | 1,197  | within 8 k    |
 | Seated Hollowed   | 7,997  | 2,900    | 1,461  | within 8 k    |
 
