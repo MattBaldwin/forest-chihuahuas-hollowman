@@ -308,15 +308,15 @@ function build(): Record<CarvedName, Carving> {
 
   // Pick up (#296 round 6 review: a hand that is still a hand at real size): Use's open hand,
   // fingers down, reaching to a pouch under it.
-  const pickOpts = { r: 180, s: 0.74, tx: -2, ty: -3.4 };
+  const pickOpts = { r: 180, s: 0.82, tx: -2.2, ty: -3.3 };
   // prettier-ignore
   const pickUp: Carving = {
     body: [
       ...xfAll(hand(), pickOpts),
-      ell(12, 19.8, 4.6, 3, 0, 360, 12),
-      P(10.6, 16.4, 13.4, 16.4, 13.8, 17.4, 10.2, 17.4),
+      ell(12, 20.4, 4.4, 2.8, 0, 360, 12),
+      P(10.6, 17.2, 13.4, 17.2, 13.8, 18.2, 10.2, 18.2),
     ],
-    cuts: [...xfAll([slit(9, 15.4, 15, 14.4, 0.9)], pickOpts), slit(8.6, 19.6, 10.6, 18.2, 0.8)],
+    cuts: [...xfAll([slit(9, 15.4, 15, 14.4, 0.9)], pickOpts), slit(8.8, 20.2, 10.8, 18.9, 0.8)],
   };
 
   // Attack: a club studded with nails.
