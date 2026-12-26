@@ -1,0 +1,74 @@
+import { useLayoutEffect, type RefObject } from 'react';
+
+/** A screen box, CSS px. */
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** Room kept between the card and a card beside it, CSS px. */
+export const FIT_GAP = 8;
+
+/**
+ * Where a centred card goes so it covers none of `others` beside it (#296 round 9: sideways in
+ * Safari's 750 px, "You're down" reached the clock card). Only `others` level with the card
+ * count; those left of the screen's middle bound it on the left, the rest on the right. Null
+ * when the card covers none of them as it is. Otherwise its left edge and width: as wide as it
+ * was if that fits, centred in the room between them, never narrower than `minWidth`.
+ */
+export function fitBetween(
+  card: Box,
+  others: readonly Box[],
+  viewportWidth: number,
+  minWidth = 240,
+): { left: number; width: number } | null {
+  const level = others.filter((o) => o.bottom > card.top && o.top < card.bottom);
+  const covers = level.some((o) => o.left < card.right && o.right > card.left);
+  if (!covers) return null;
+  const mid = viewportWidth / 2;
+  let from = 0;
+  let to = viewportWidth;
+  for (const o of level) {
+    if ((o.left + o.right) / 2 < mid) from = Math.max(from, o.right + FIT_GAP);
+    else to = Math.min(to, o.left - FIT_GAP);
+  }
+  const width = Math.max(minWidth, Math.min(card.right - card.left, to - from));
+  return { left: from + (to - from - width) / 2, width };
+}
+
+/**
+ * Keeps the card in `ref` clear of the cards marked `data-keep-clear` beside it: checked after
+ * layout, on resize, and twice a second (the cards beside it change with the clock and the
+ * team). Its own place in CSS stands while nothing is in the way.
+ */
+export function useFitBetween(ref: RefObject<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.removeProperty('left');
+      el.style.removeProperty('width');
+      el.style.removeProperty('transform');
+      const others = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-keep-clear]'),
+        (o) => o,
+      )
+        .filter((o) => o !== el && !el.contains(o))
+        .map((o) => o.getBoundingClientRect());
+      const spot = fitBetween(el.getBoundingClientRect(), others, window.innerWidth);
+      if (!spot) return;
+      el.style.left = `${spot.left.toFixed(1)}px`;
+      el.style.width = `${spot.width.toFixed(1)}px`;
+      el.style.transform = 'none';
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    const timer = setInterval(fit, 500);
+    return () => {
+      window.removeEventListener('resize', fit);
+      clearInterval(timer);
+    };
+  }, [ref]);
+}
