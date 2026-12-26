@@ -154,6 +154,7 @@ export class LookTrial {
       quality.level === 'LOW' ? 275_000 : 695_000,
       quality.level === 'LOW' ? 11_000 : 16_000,
     );
+    T.ltCast.value.z = shadows ? moonShadowExtent + 10 : 1e6;
     this.player = player;
     this.root.name = 'look-trial';
     this.root.add(this.plants.root);
@@ -1156,6 +1157,7 @@ export class LookTrial {
   /** Once a frame, after the camera has moved: draws only what it sees. */
   cull(camera: Camera): void {
     this.lamps(camera.position);
+    T.ltCast.value.setX(camera.position.x).setY(camera.position.z);
     if (!plainNear()) this.openings.update(camera.position, T.ltTime.value, T.ltOpen.value);
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {
       this.counted = T.ltTime.value;

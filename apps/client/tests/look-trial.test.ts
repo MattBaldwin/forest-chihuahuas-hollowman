@@ -157,7 +157,8 @@ describe('look trial (#315)', () => {
     };
     const [near, far] = count(Infinity);
     const [fewer, more] = count(1);
-    expect(fewer).toBeLessThan(near);
+    // It has to be able to give up most of them: stopping at half, one place drew 731 k of 715 k.
+    expect(fewer).toBeLessThan(0.4 * near);
     expect(fewer).toBeGreaterThan(0);
     expect(fewer + more).toBe(near + far);
   });

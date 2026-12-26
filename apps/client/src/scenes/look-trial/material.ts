@@ -14,6 +14,7 @@ import {
 } from 'three';
 import { plainNear } from './flag';
 import { DARK_PLACES } from './layout';
+import { LAMP_REACH } from './scatter';
 import { LEAF_CELL } from './textures';
 import { OPENINGS, TRUNK_REACH } from './openings';
 import { LAMPS, T } from './uniforms';
@@ -747,6 +748,8 @@ if ( vLtKeep >= 0.0 ) outgoingLight *= vLtKeep * vLtKeep; // so bright that a tr
   return m;
 }
 
+/** How many metres a shadow takes to come in at the edge of its reach. */
+const THIN = 5;
 /**
  * The shadow of leaves: the crown's cards, with gaps that line up through the whole crown along the
  * light, so sun and moon reach the ground in pools instead of one flat shade. With `aHold` set it is
@@ -764,12 +767,12 @@ export function dappledDepth(leaves: Texture): MeshDepthMaterial {
   Object.defineProperty(m, 'map', { get: () => leaves, set: () => {} });
   Object.defineProperty(m, 'alphaTest', { get: () => 0.5, set: () => {} });
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltOpen });
+    Object.assign(shader.uniforms, { ltSunDir: T.ltSunDir, ltOpen: T.ltOpen, ltCast: T.ltCast });
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
-varying vec2 vGap; varying vec2 vWhole; attribute float aHold; uniform vec3 ltSunDir;${KEEP}`,
+uniform vec3 ltCast; varying vec2 vGap; varying vec2 vWhole; attribute float aHold; uniform vec3 ltSunDir;${KEEP}`,
       )
       .replace(
         '#include <project_vertex>',
@@ -780,7 +783,11 @@ varying vec2 vGap; varying vec2 vWhole; attribute float aHold; uniform vec3 ltSu
   ltFrom = modelMatrix * instanceMatrix;
 #endif
   ltAt = ltFrom * ltAt;
-  vWhole = vec2( aHold, ltKeep( ltFrom[ 3 ].xyz ) );
+  // Over the last metres of its reach a shadow thins out, or a tree's falls across the path between
+  // two frames. A lamp reaches less far than the sun, whose view alone is square-on.
+  float ltFar = isPerspectiveMatrix( projectionMatrix ) ? ${LAMP_REACH.toFixed(1)} : ltCast.z;
+  float ltThere = 1.0 - smoothstep( ltFar - ${THIN.toFixed(1)}, ltFar, distance( ltFrom[ 3 ].xz, ltCast.xy ) );
+  vWhole = vec2( aHold, min( ltKeep( ltFrom[ 3 ].xyz ), ltThere ) );
   vGap = ltAt.xz - ltSunDir.xz / ltSunDir.y * ltAt.y;`,
       );
     shader.fragmentShader = shader.fragmentShader

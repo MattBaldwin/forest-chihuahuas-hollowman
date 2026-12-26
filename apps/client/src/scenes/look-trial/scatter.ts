@@ -51,7 +51,7 @@ const HOLD = 10;
 const STRIDE = 0.5;
 /** The headings the cost is worked out for, and the shares of the distance that are tried. */
 const HEADINGS = 36;
-const SHARES = Array.from({ length: 12 }, (_, i) => 1 - 0.05 * i);
+const SHARES = Array.from({ length: 17 }, (_, i) => 1 - 0.05 * i);
 /** A camera that moves this far between two updates (m) was put there, not carried. */
 const JUMP = 4;
 
@@ -65,7 +65,7 @@ const PATIENCE = 0.8;
 const UNSEEN = -2;
 
 /** Flashlights and fires throw shadows of what stands within this of the camera (m). */
-const LAMP_REACH = 14;
+export const LAMP_REACH = 14;
 
 interface Cell {
   sphere: Sphere;

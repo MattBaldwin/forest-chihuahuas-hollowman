@@ -502,7 +502,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       // of the bark it swells into a collar of the trunk's colour, or it looks stuck on. Those a
       // player can look up at are round; higher up three sides do.
       const thick = 0.012 + q.len * 0.011;
-      const low = q.y < 6;
+      const low = q.y < 4.5;
       const skin = (radius(q.y) * 0.4) / q.len;
       const knot = (m: number) => Math.min(0.36, skin + m / q.len);
       const stops: readonly (readonly [f: number, wide: number])[] = low
@@ -526,7 +526,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
           radius: thick * wide,
           color: k ? bark(q.y).lerp(dead, low && k === 1 ? 0.4 : 1) : bark(q.y),
         })),
-        low ? 6 : 3,
+        low ? 5 : 3,
       );
     }
     if (q.bare) {
