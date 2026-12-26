@@ -111,3 +111,27 @@ describe('recipe content (#307)', () => {
     expect(unlockMaterials(parse({ kind: 'START' }))).toEqual([]);
   });
 });
+
+describe('what a made item says it is made of (#362)', () => {
+  // Every item's name, and materials that are no item in the game: an output's description may
+  // name only what its recipe uses.
+  const OTHER_MATERIALS = ['leather', 'canvas', 'wool', 'silk', 'iron', 'steel', 'rope', 'hide'];
+  const resolve = (t: unknown) => (typeof t === 'string' ? t : JSON.stringify(t));
+  const words = (text: string) => new Set(text.toLowerCase().match(/[a-z]+/g) ?? []);
+
+  it.each(recipes.map((r) => [r.id, r] as const))('%s', (_id, recipe) => {
+    const uses = new Set(recipe.inputs.map((i) => i.item));
+    for (const output of recipe.outputs) {
+      const def = registry.get(ItemType, output.item)!;
+      const said = words(resolve(def.description));
+      const wrong: string[] = [];
+      for (const item of registry.all(ItemType)) {
+        if (item.id === output.item || uses.has(item.id)) continue;
+        const name = resolve(item.name).toLowerCase();
+        if (!name.includes(' ') && said.has(name)) wrong.push(name);
+      }
+      for (const m of OTHER_MATERIALS) if (said.has(m)) wrong.push(m);
+      expect(wrong, `${output.item}: "${resolve(def.description)}"`).toEqual([]);
+    }
+  });
+});
