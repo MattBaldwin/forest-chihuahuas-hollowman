@@ -208,7 +208,7 @@ async function centre(page: Page, id: string) {
 }
 const attack = await centre(page, 'attack');
 const dodge = await centre(page, 'dodge');
-const block = await centre(page, 'block');
+const jump = await centre(page, 'jump');
 const stickBox = (await page.getByTestId('touch-stick').boundingBox())!;
 const stick = { x: stickBox.x + stickBox.width / 2, y: stickBox.y + stickBox.height / 2 };
 
@@ -226,8 +226,8 @@ for (let i = -settle; i < total; i++) {
     } else if (down.has(k) && t >= tap + 0.07 && t < tap + 0.07 + 1 / FPS)
       await touch(cdp, 2, null);
   }
-  // The first press brings the real enemies. Not the light: it stuns some of them.
-  if (env.FOE && i === -settle) await touch(cdp, 5, block);
+  // The first press brings the real enemies: a jump, over by the first frame (START: 1.1 or more).
+  if (env.FOE && i === -settle) await touch(cdp, 5, jump);
   if (env.FOE && i === -settle + 2) await touch(cdp, 5, null);
   if (env.DODGE && i === Math.round(Number(env.DODGE) * FPS)) await touch(cdp, 3, dodge);
   if (env.DODGE && i === Math.round((Number(env.DODGE) + 0.07) * FPS)) await touch(cdp, 3, null);
