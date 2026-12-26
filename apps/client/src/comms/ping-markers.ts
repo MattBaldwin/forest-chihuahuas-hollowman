@@ -110,13 +110,16 @@ export interface ClearBox {
 
 /** Gap kept between a plate and what it keeps clear of (the player, a control), CSS px. */
 const PLATE_CLEAR_GAP = 8;
+/** The step of a plate's search across the screen for a clear spot, CSS px. */
+const PLATE_X_STEP = 16;
 
 /**
  * Where a plate centred at (`x`, `y`) goes so it covers none of `keepClear` (#296 round 8 review:
  * upright, with the downed teammate out of view below, the plate lay across the player's own
  * body). Unmoved when clear. Otherwise the nearest clear centre, lower first then higher, at its
- * own x or flush against either side; always whole inside `bounds` (the centre's limits). If
- * nothing is clear it stays where it was.
+ * own x, flush against either side or across the screen; always whole inside `bounds` (the
+ * centre's limits). When nothing is clear of `soft` too (the player's body), clear of the rest
+ * will do; when nothing is clear of the rest, it stays where it was.
  */
 export function clearPlateSpot(
   x: number,
@@ -125,10 +128,11 @@ export function clearPlateSpot(
   halfH: number,
   bounds: ClearBox,
   keepClear: readonly ClearBox[],
+  soft: readonly ClearBox[] = [],
 ): { x: number; y: number } {
   const g = PLATE_CLEAR_GAP;
-  const clear = (cx: number, cy: number) =>
-    keepClear.every(
+  const clearOf = (boxes: readonly ClearBox[]) => (cx: number, cy: number) =>
+    boxes.every(
       (b) =>
         cx + halfW + g <= b.left ||
         cx - halfW - g >= b.right ||
@@ -140,17 +144,29 @@ export function clearPlateSpot(
   const inY = (v: number) => Math.min(Math.max(v, bounds.top), Math.max(bounds.top, bounds.bottom));
   const x0 = inX(x);
   const y0 = inY(y);
-  if (clear(x0, y0)) return { x: x0, y: y0 };
-  const xs = [x0, bounds.left, bounds.right].map(inX);
+  // Its own x, flush against either side, then across the screen in steps, nearest first
+  // (round 9: sideways, with the player down too, those three columns had no room).
+  const xs = [x0, inX(bounds.left), inX(bounds.right)];
+  for (let d = PLATE_X_STEP; x0 - d >= bounds.left || x0 + d <= bounds.right; d += PLATE_X_STEP)
+    xs.push(...[x0 - d, x0 + d].filter((v) => v >= bounds.left && v <= bounds.right));
   const span = bounds.bottom - bounds.top;
-  for (let d = 4; d <= span; d += 4) {
-    for (const cy of [y0 + d, y0 - d]) {
-      if (cy < bounds.top || cy > bounds.bottom) continue;
-      for (const cx of xs) if (clear(cx, cy)) return { x: cx, y: cy };
+  const find = (clear: (cx: number, cy: number) => boolean) => {
+    if (clear(x0, y0)) return { x: x0, y: y0 };
+    for (let d = 4; d <= span; d += 4) {
+      for (const cy of [y0 + d, y0 - d]) {
+        if (cy < bounds.top || cy > bounds.bottom) continue;
+        for (const cx of xs) if (clear(cx, cy)) return { x: cx, y: cy };
+      }
     }
-  }
-  for (const cx of xs) if (clear(cx, y0)) return { x: cx, y: y0 };
-  return { x: x0, y: y0 };
+    for (const cx of xs) if (clear(cx, y0)) return { x: cx, y: y0 };
+    return null;
+  };
+  // Clear of all; else of all but `soft` (the player's body gives way first: the controls, the
+  // cards and the screen's insets never do); else where it was.
+  return (
+    find(clearOf([...keepClear, ...soft])) ??
+    (soft.length > 0 ? find(clearOf(keepClear)) : null) ?? { x: x0, y: y0 }
+  );
 }
 
 const ground = new Vector3();
@@ -282,9 +298,7 @@ export class PingMarkerLayer {
     }
     if (plate) {
       // Whole, and off the player and the controls, on screen or on its edge.
-      const boxes = [...this.keepClear()];
       const body = player ? this.playerBox(camera, player, width, height) : null;
-      if (body) boxes.push(body);
       const spot = clearPlateSpot(
         bx,
         by,
@@ -296,7 +310,8 @@ export class PingMarkerLayer {
           top: PLATE_HALF_HEIGHT + PLATE_EDGE_GAP,
           bottom: height - PLATE_HALF_HEIGHT - PLATE_EDGE_GAP,
         },
-        boxes,
+        this.keepClear(),
+        body ? [body] : [],
       );
       bx = spot.x;
       by = spot.y;
