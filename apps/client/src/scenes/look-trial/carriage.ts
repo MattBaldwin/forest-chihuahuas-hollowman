@@ -232,8 +232,9 @@ export class Carriage extends Bone {
     const above = model.parent!.matrixWorld.elements[13]! - drawnHeight(x, z);
     const aloft = MathUtils.smoothstep(above, 0.06, 0.16);
     const rests = feet.filter((f) => f.step < 0 || !f.extra);
-    const hangs = Math.min(...rests.flatMap((f) => [this.over(f, 0), this.over(f, 1)])) - 0.005;
-    const down = MathUtils.clamp(hangs, -0.05, 0.08) * this.held * share * (1 - aloft);
+    const hangs = Math.min(...rests.flatMap((f) => [this.over(f, 0), this.over(f, 1)]));
+    const out = hangs - MathUtils.clamp(hangs, -0.005, 0.005);
+    const down = MathUtils.clamp(out, -0.05, 0.08) * this.held * share * (1 - aloft);
     this.sink = fresh ? down : MathUtils.damp(this.sink, down, 45, dt);
     for (const bone of [hips, feet[0]!.thigh, feet[1]!.thigh]) {
       hip.setFromMatrixPosition(bone.matrixWorld);
@@ -498,7 +499,7 @@ export class Carriage extends Bone {
     const rise =
       f.step >= 0 && f.extra
         ? Math.sin(Math.PI * Math.min(1, f.step / STEP)) *
-          (0.035 + 0.12 * Math.min(0.4, Math.hypot(f.from.x, f.from.z)))
+          (0.022 + 0.07 * Math.min(0.4, Math.hypot(f.from.x, f.from.z)))
         : 0;
     // The foot that steps goes over the ground, however low its clip has it.
     const under = f.step >= 0 && f.extra ? Math.max(0, 0.005 - height) : 0;
