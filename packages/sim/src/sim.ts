@@ -39,6 +39,7 @@ import {
   EnemyType,
   ItemType,
   ProgressionType,
+  CampfireType,
   SessionPresetType,
   ZoneType,
   sessionPresetFor,
@@ -88,6 +89,7 @@ import { DEFAULT_STASH, type StashConfig } from './stash/config';
 import { createCampStash, type CampStash } from './stash/stash';
 import { DEFAULT_LOOT, type LootConfig } from './loot/config';
 import { containerSites, createLoot, type ContainerSite, type ContainerView } from './loot/loot';
+import { createCampfire, fireBars, type CampfireRuntime } from './camp/campfire';
 import { createCrafting, DEFAULT_CRAFTING, type CraftingConfig } from './crafting/crafting';
 import type { LootContext } from './loot/roll';
 import { DEFAULT_LIGHT, type LightConfig } from './light/config';
@@ -194,6 +196,13 @@ export interface SimOptions {
    * turn them on. Off: a player at 0 health is defeated, cannot move and is struck no more.
    */
   downedRulesOn?: boolean;
+  /**
+   * Whether this game simulates the camp fire (#52): fuel, a light radius that follows it, the
+   * safe zone, `ADD_FUEL` and `RELIGHT_FIRE`. Defaults to the session preset it starts with
+   * (`session-preset.campfire`, off in every preset for now); test-kit builds turn it on
+   * (`?campfire=on`). Off: there is no fire in the sim, as before #52.
+   */
+  campfireOn?: boolean;
   /**
    * Whether this game has crafting (#307). Defaults to the session preset it starts with
    * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
@@ -324,6 +333,8 @@ export interface CombatantOptions {
   armor?: number;
   /** Fraction of each damage type ignored (1 = immune, negative = weak). */
   resist?: Partial<Record<DamageType, number>>;
+  /** Weak to area attacks (#49): a sweep at least `minArcDegrees` wide does `multiplier`×. */
+  areaWeakness?: { minArcDegrees: number; multiplier: number };
   /** The hit capsule; a player-sized one if omitted. */
   hitbox?: { radius: number; height: number };
   /** Tier for kill XP (#43; 1 = easiest). Omit for fighters that give no XP (training targets). */
@@ -351,6 +362,12 @@ export interface CombatantControl {
   /** Facing (radians); also turns the fighter. */
   yaw?: number;
 }
+
+/** The camp fire as tests and tools reach it (#52). */
+export type CampfireControls = Pick<
+  CampfireRuntime,
+  'entity' | 'state' | 'zone' | 'setFuel' | 'setLit'
+>;
 
 export interface Sim {
   readonly seed: Seed;
@@ -452,12 +469,19 @@ export interface Sim {
    * The shared camp stash (#38): its entity id, where it stands, what it holds, and the
    * all-or-nothing `take` that sim systems (a thief) use. Players change it only by intents.
    */
-  readonly stash: Pick<CampStash, 'id' | 'position' | 'get' | 'count' | 'take'>;
+  readonly stash: Pick<CampStash, 'id' | 'position' | 'get' | 'count' | 'take' | 'put'>;
   /**
    * The whole stash as a public `STASH_CHANGED` event with reason `SYNC`. Not emitted: adapters
    * send it to a client on join, reconnect or reload.
    */
   stashSync(): SimEvent;
+  /**
+   * The camp fire (#52), when this game simulates it (`SimOptions.campfireOn`): its state, its
+   * safe zone, and (tests, tools) its fuel and flame set directly. Undefined: no fire in the sim.
+   */
+  readonly campfire: CampfireControls | undefined;
+  /** The fire as a `CAMPFIRE` event with reason `SYNC`, not emitted (join, reconnect); or none. */
+  campfireSync(): SimEvent | undefined;
   /** A copy of the player's equipment, or undefined if not in the sim. */
   getEquipment(playerId: string): EquipmentState | undefined;
   /** A copy of the player's stats after equipment, or undefined if not in the sim. */
@@ -574,6 +598,8 @@ export interface Sim {
   partySync(playerId: string): SimEvent;
   /** Every wild chihuahua's type, as a full `WILD_CHIHUAHUAS` for a joining client, not emitted. */
   wildChihuahuaSync(): SimEvent;
+  /** Every enemy's content ID, as a full `ENEMIES` for a joining client (#49), not emitted. */
+  enemySync(): SimEvent;
   /** The recruitment trial `playerId` is in (#64), if any. */
   recruitmentTrial(
     playerId: string,
@@ -749,6 +775,8 @@ export function createSim(options: SimOptions): Sim {
   });
   const aiOptions = options.config?.ai;
   const statuses = createStatuses(c, () => tick, DT);
+  // Made below, once the light and the pack exist; the AI reads its zone only while running.
+  let campfire: CampfireRuntime | undefined;
   const ai = createAiRuntime({
     world,
     c,
@@ -758,6 +786,8 @@ export function createSim(options: SimOptions): Sim {
     events,
     light,
     ground: terrain,
+    ...(terrain ? { perches: (x, z, r, tag) => terrain.perchesNear(x, z, r, tag) } : {}),
+    fireZone: () => campfire?.zone() ?? null,
     primitives: staticData.primitives ?? [],
     rng: rootRng.fork('ai'),
     config: {
@@ -773,6 +803,34 @@ export function createSim(options: SimOptions): Sim {
         CombatProfile.moveset[eid] as string,
         CombatProfile.attackSpeed[eid] as number,
       ).moveset.hitRadius,
+    // The camp stash is the cache thieves raid (#50). `stash` and `inventory` are made below;
+    // the AI only calls these once the sim is running.
+    caches: {
+      list: () => [
+        {
+          id: stash.id,
+          at: stash.position,
+          radius: options.config?.stash?.radius ?? DEFAULT_STASH.radius,
+        },
+      ],
+      contents: () =>
+        stash
+          .get()
+          .slots.filter((slot) => slot !== null)
+          .map((slot) => slot.itemId),
+      take: (_cache, itemId) => stash.take(itemId, 1),
+      drop: (at, itemId) =>
+        inventory.spawnAt(
+          { x: at.x, y: physics.groundHeightAt(at.x, at.z) ?? at.y, z: at.z, yaw: 0 },
+          itemId,
+          1,
+        ),
+    },
+    // A thief that got away is gone (#50).
+    depart: (eid) => {
+      spawnedByZone.delete(eid);
+      sim.despawnCombatant(eid);
+    },
   });
   const inventory = createInventoryActions({
     world,
@@ -922,6 +980,29 @@ export function createSim(options: SimOptions): Sim {
   // Off (#37), it has no sites, so it offers and finds no container; it stays registered because
   // its update also rots drops and drops fighters' loot.
   interactions.register(loot.provider);
+  // The camp fire (#52), at the crafting station's campfire: the camp's centre. Tier 1 until camp
+  // tiers exist (#53).
+  const campfireOn =
+    options.campfireOn ??
+    sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').campfire ??
+    false;
+  const campfireDef = content.all(CampfireType)[0];
+  if (campfireOn && campfireDef) {
+    const at = { ...DEFAULT_CRAFTING.campfire, ...options.config?.crafting?.campfire };
+    campfire = createCampfire({
+      world,
+      c,
+      events,
+      content,
+      def: campfireDef,
+      tier: 1,
+      at: { x: at.x, y: physics.groundHeightAt(at.x, at.z) ?? 0, z: at.z },
+      light,
+      inventory,
+      tick: () => tick,
+      dt: DT,
+    });
+  }
   const craftingOn =
     options.craftingOn ??
     sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').crafting ??
@@ -951,6 +1032,7 @@ export function createSim(options: SimOptions): Sim {
     ...interactions.intents,
     ...light.intents,
     ...crafting.intents,
+    ...(campfire ? campfire.intents : {}),
   };
   for (const { itemId, count } of options.start?.stash ?? []) {
     if (stash.put(itemId, count) > 0)
@@ -1013,6 +1095,7 @@ export function createSim(options: SimOptions): Sim {
       interactions,
       progression,
       ...(downed ? { downed } : {}),
+      ...(campfire ? { campfire } : {}),
       ai,
       observation,
     };
@@ -1099,6 +1182,7 @@ export function createSim(options: SimOptions): Sim {
     Health.current[eid] = healthMax;
     DamageResistance.armor[eid] = 0;
     DamageResistance.resist[eid] = { PHYSICAL: 0, FIRE: 0, LIGHT: 0 };
+    DamageResistance.area[eid] = undefined;
     Combat.state[eid] = idleCombat();
     Combat.faction[eid] = faction;
     Combat.struck[eid] = [];
@@ -1356,8 +1440,11 @@ export function createSim(options: SimOptions): Sim {
       get: () => stash.get(),
       count: (itemId) => stash.count(itemId),
       take: (itemId, count) => stash.take(itemId, count),
+      put: (itemId, count) => stash.put(itemId, count),
     },
     stashSync: () => stash.sync(),
+    campfire,
+    campfireSync: () => campfire?.sync(),
     packSync: () => downed?.sync(tick) ?? [],
     getPacks: () => downed?.packs() ?? [],
 
@@ -1412,6 +1499,12 @@ export function createSim(options: SimOptions): Sim {
       CombatControl.yaw[eid] = o.yaw ?? 0;
       initFighter(eid, o.faction, o.healthMax, o.hitbox);
       DamageResistance.armor[eid] = Math.max(0, o.armor ?? 0);
+      DamageResistance.area[eid] = o.areaWeakness
+        ? {
+            minArc: (o.areaWeakness.minArcDegrees * Math.PI) / 180,
+            multiplier: o.areaWeakness.multiplier,
+          }
+        : undefined;
       for (const type of DAMAGE_TYPES) {
         (DamageResistance.resist[eid] as Record<DamageType, number>)[type] = o.resist?.[type] ?? 0;
       }
@@ -1551,6 +1644,12 @@ export function createSim(options: SimOptions): Sim {
     getParty: (playerId) => party.get(playerId),
     partySync: (playerId) => party.sync(playerId, tick),
     wildChihuahuaSync: () => encounters.sync(tick),
+    enemySync: () => ({
+      type: 'ENEMIES',
+      tick,
+      full: true,
+      enemies: ai.enemyIds(),
+    }),
     recruitmentTrial: (playerId) => recruitment.trialOf(playerId),
 
     warnCreature(eid, by) {
@@ -1603,19 +1702,29 @@ export function createSim(options: SimOptions): Sim {
       moveset: def.moveset,
       armor: def.armor,
       resist: def.resist,
+      areaWeakness: def.areaWeakness,
       hitbox: { radius, height },
       xpTier: def.xpTier,
     });
-    // A body the character controller moves: every static collider stops it.
-    addComponent(world, eid, CharacterBody);
-    CharacterBody.grounded[eid] = false;
-    physics.addCharacter(
-      eid,
-      feet,
-      { radius, halfHeight: Math.max(0.05, height / 2 - radius) },
-      { enemy: true },
-    );
+    // A body the character controller moves: every static collider stops it. A flier (#47) has
+    // none: the AI flies it straight, over everything.
+    if (!def.flight) {
+      addComponent(world, eid, CharacterBody);
+      CharacterBody.grounded[eid] = false;
+      physics.addCharacter(
+        eid,
+        feet,
+        { radius, halfHeight: Math.max(0.05, height / 2 - radius) },
+        { enemy: true },
+      );
+    }
     ai.adopt(eid, def, { x: at.x, z: at.z });
+    events.emit({
+      type: 'ENEMIES',
+      tick,
+      full: false,
+      enemies: [{ entity: eid, enemyId: def.id }],
+    });
     return eid;
   }
 
@@ -1651,6 +1760,7 @@ export function createSim(options: SimOptions): Sim {
       enemy: (enemyId) => content.get(EnemyType, enemyId),
       walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
       watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
+      insideFire: (x, z, bodyRadius) => fireBars(campfire?.zone() ?? null, true, x, z, bodyRadius),
       sourceLight: (x, z) =>
         light.sourceLevelAt({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
       spawn: (enemyId, x, z, yaw) => {
