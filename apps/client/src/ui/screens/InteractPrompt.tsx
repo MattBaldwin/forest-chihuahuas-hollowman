@@ -1,3 +1,4 @@
+import { ItemType } from '@fch/content';
 import {
   useEffect,
   useLayoutEffect,
@@ -9,15 +10,18 @@ import {
 import { sameTarget } from '@fch/protocol';
 import { tagPath, type TagSpot } from '../../camera/tag-place';
 import { useInputMode } from '../../input/touch/input-mode';
+import { gameContent } from '../../content';
 import {
   pressInteract,
   useInteractionState,
   type ActiveChannel,
+  type Learnt,
   type Notice,
   type PromptTarget,
 } from '../../state/interaction-store';
 import { setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
 import { TAG_CHISEL } from '../carved/carved-edge';
+import { ItemIcon } from './inventory/icons';
 import styles from './InteractPrompt.module.css';
 
 /** The tag's carved edge (#296 round 6): half the panels' wander, one seed for every tag. */
@@ -106,7 +110,9 @@ export function InteractPrompt() {
   const prompt = useInteractionState((s) => s.prompt);
   const channel = useInteractionState((s) => s.channel);
   const notice = useInteractionState((s) => s.notice);
+  const learnt = useInteractionState((s) => s.learnt);
   const noticeShown = useFreshNotice(notice?.id ?? null);
+  const learntShown = useFreshNotice(learnt?.id ?? null);
   const spot = useTagSpot();
   const nameOnUse = useNameOnUse();
   const touch = useInputMode() === 'TOUCH';
@@ -119,6 +125,7 @@ export function InteractPrompt() {
         prompt={prompt}
         channel={channel}
         notice={notice && noticeShown ? notice : null}
+        learnt={learnt && learntShown ? learnt : null}
         spot={spot}
         touch={touch}
       />
@@ -154,6 +161,9 @@ export function InteractPrompt() {
   );
 }
 
+const itemDef = (itemId: string | undefined) =>
+  itemId ? gameContent().get(ItemType, itemId) : undefined;
+
 export interface InteractPromptViewProps {
   prompt: PromptTarget | null;
   channel: ActiveChannel | null;
@@ -165,6 +175,8 @@ export interface InteractPromptViewProps {
   touch?: boolean;
   /** A leaving copy (`TagGhost`): not measured, no test ids, not tappable. */
   ghost?: boolean;
+  /** Recipes just learnt, said near the top of the screen (null once faded). */
+  learnt?: Learnt | null;
 }
 
 /** The prompt as a pure view of its state (tests render it directly). */
@@ -175,7 +187,16 @@ export function InteractPromptView({
   spot = null,
   touch = false,
   ghost = false,
+  learnt = null,
 }: InteractPromptViewProps) {
+  const noticeDef = itemDef(notice?.itemId);
+  // Recipes just learnt (#362): near the top of the screen, never on the tag.
+  const learntEl = learnt && !ghost && (
+    <div key={learnt.id} className={styles.learnt} role="status" data-testid="recipes-learnt">
+      <span className={styles.learntTitle}>{learnt.count > 1 ? 'New recipes' : 'New recipe'}</span>
+      <span className={styles.learntWhere}>In Crafting</span>
+    </div>
+  );
   const tag = channel ? (
     <ChannelTag channel={channel} />
   ) : (
@@ -209,6 +230,11 @@ export function InteractPromptView({
       role="status"
       data-testid="interact-notice"
     >
+      {noticeDef && (
+        <span className={styles.noticeIcon}>
+          <ItemIcon def={noticeDef} size={28} />
+        </span>
+      )}
       {notice.text}
     </div>
   );
@@ -216,6 +242,7 @@ export function InteractPromptView({
   if (spot && tag) {
     return (
       <>
+        {learntEl}
         <svg
           className={styles.shape}
           aria-hidden="true"
@@ -239,23 +266,26 @@ export function InteractPromptView({
   // keyboard, the usual spot. On touch the tag is still laid out, unseen, so the scene always
   // places it at its real size (an unmeasured tag guessed wide and found no room).
   return (
-    <div className={styles.anchor}>
-      {noticeEl}
-      {!touch && tag && (
-        <MeasuredTag kind="DEFAULT" measure={!ghost}>
-          {tag}
-        </MeasuredTag>
-      )}
-      {touch && prompt && !channel && !ghost && (
-        <div className={styles.unseen} aria-hidden="true">
-          <MeasuredTag kind="UNSEEN">
-            <button type="button" className={styles.prompt} data-touch="true" tabIndex={-1}>
-              <span className={styles.label}>{prompt.name}</span>
-            </button>
+    <>
+      {learntEl}
+      <div className={styles.anchor}>
+        {noticeEl}
+        {!touch && tag && (
+          <MeasuredTag kind="DEFAULT" measure={!ghost}>
+            {tag}
           </MeasuredTag>
-        </div>
-      )}
-    </div>
+        )}
+        {touch && prompt && !channel && !ghost && (
+          <div className={styles.unseen} aria-hidden="true">
+            <MeasuredTag kind="UNSEEN">
+              <button type="button" className={styles.prompt} data-touch="true" tabIndex={-1}>
+                <span className={styles.label}>{prompt.name}</span>
+              </button>
+            </MeasuredTag>
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -295,8 +325,19 @@ function ChannelTag({ channel }: { channel: ActiveChannel }) {
       onClick={() => pressInteract()}
       aria-label={`${channel.label}. Stop`}
       data-testid="interact-progress"
+      data-item={channel.itemId}
     >
-      <span className={styles.label}>{channel.label}</span>
+      {channel.itemId ? (
+        // A craft (#362): the item it makes beside its label.
+        <span className={styles.channelRow}>
+          <span className={styles.channelItem} data-testid="channel-item">
+            <ItemIcon def={itemDef(channel.itemId)} size={24} />
+          </span>
+          <span className={styles.label}>{channel.label}</span>
+        </span>
+      ) : (
+        <span className={styles.label}>{channel.label}</span>
+      )}
       <span className={styles.bar} aria-hidden="true">
         <span
           key={channel.startedAt}

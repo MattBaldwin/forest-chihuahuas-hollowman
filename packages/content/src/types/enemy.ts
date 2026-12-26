@@ -68,6 +68,37 @@ export const Perception = z.object({
 export type Perception = z.infer<typeof Perception>;
 
 /**
+ * A thief (#50: Snot Meat; bible → Minions, camp tier 3). Calm, it goes for the camp's caches (the
+ * stash) instead of a fight: it takes one item, the first of `prefers` the cache holds or else any,
+ * then runs to the darkest walkable spot it finds at least `escapeDistance` from the cache and is
+ * gone with it. A player who touches it, or a blow, makes it drop what it carries and flee. It
+ * says `lines` (shown as speech bubbles): `sneak` as it slithers on after being watched, `steal`
+ * on a theft, `caught` when it is made to drop one.
+ */
+export const Thief = z.object({
+  /** Items it takes first, in order (fuel, marshmallows); then anything the cache holds. */
+  prefers: z.array(ref('item')).default([]),
+  /** It takes from a cache whose edge is this close to its centre, metres. */
+  reach: z.number().positive().max(5).default(1),
+  /** A player's body this close to its centre makes it drop what it carries and flee, metres. */
+  contactRadius: z.number().positive().max(5).default(0.6),
+  /** How far from the cache its hideout must be, metres. */
+  escapeDistance: z.number().positive().max(200).default(25),
+  /** Pause between raids after a failed one (dropped, or the cache was empty), seconds. */
+  raidCooldownSeconds: z.number().min(0).max(600).default(20),
+  /** Seconds between two of its `sneak` lines, at the least. */
+  sneakLineSeconds: z.number().min(0).max(600).default(8),
+  lines: z
+    .object({
+      sneak: z.array(LocalizableText).default([]),
+      steal: z.array(LocalizableText).default([]),
+      caught: z.array(LocalizableText).default([]),
+    })
+    .prefault({}),
+});
+export type Thief = z.infer<typeof Thief>;
+
+/**
  * How an enemy behaves (#44): the parameters every AI state reads. Agent's choice defaults.
  *
  * `movesOnlyWhenUnseen` is the stalker rule (Bark Skins, Snot Meat: bible → Minions): it freezes
@@ -128,6 +159,27 @@ export const EnemyAi = z.object({
   heldBy: z.array(z.enum(STATUS_EFFECTS)).default([]),
   /** Deepest water it wades into, metres (0: keeps out of water). */
   maxWadeDepth: z.number().min(0).max(5).default(0.5),
+  /** It raids the camp's caches instead of hunting (#50); absent: it does not steal. */
+  thief: Thief.optional(),
+  /**
+   * A swarmer (#49): while chasing, it runs not at its target but at its own place on a ring
+   * `spread` metres around it, so a pack closes in from every side.
+   */
+  swarm: z.object({ spread: z.number().positive().max(10).default(1.4) }).optional(),
+  /**
+   * A shrieker (#49): when it first gives chase it shrieks. Every calm enemy of its faction within
+   * `radius` gives chase too, a noise of `noiseRadius` goes out, and each player within `radius`
+   * is told (`ENEMY_SHRIEKED`, with `dread` for the Dread meter to take up). At most once each
+   * `cooldownSeconds`.
+   */
+  shriek: z
+    .object({
+      radius: z.number().positive().max(80).default(25),
+      noiseRadius: z.number().min(0).max(80).default(20),
+      cooldownSeconds: z.number().min(0).max(600).default(12),
+      dread: z.number().min(0).max(1).default(0.15),
+    })
+    .optional(),
 });
 export type EnemyAi = z.infer<typeof EnemyAi>;
 
@@ -183,6 +235,53 @@ const EnemyType = defineContentType(
         droppedBy: z.array(z.enum(STATUS_EFFECTS)).default([]),
       })
       .optional(),
+    /**
+     * Weak to area attacks (#49): a blow whose swing is at least `minArcDegrees` wide (a sweep
+     * that catches several at once) does `multiplier` times its damage.
+     */
+    areaWeakness: z
+      .object({
+        minArcDegrees: z.number().positive().max(360).default(80),
+        multiplier: z.number().min(1).max(10).default(2),
+      })
+      .optional(),
+    /**
+     * A flier (#47: Needle Crows). It has no feet: it sits on a perch in the canopy (a tree
+     * species' perch with `perchTag`; with none in reach, it hovers `hoverHeight` above its home),
+     * dives onto someone beneath it, strikes once and climbs back to a perch. It flies straight,
+     * over everything: no path finding. Omitted: it walks.
+     */
+    flight: z
+      .object({
+        /** The tree-species perch tag it sits on. */
+        perchTag: z
+          .string()
+          .regex(/^[a-z][a-z0-9-]*$/)
+          .default('crow'),
+        /** How far from home it looks for a perch, metres. */
+        perchRadius: z.number().positive().max(100).default(30),
+        /** Where it waits with no perch in reach: this high above its home, metres. */
+        hoverHeight: z.number().positive().max(40).default(8),
+        /** Flying to a perch, metres a second. */
+        flySpeed: z.number().positive().max(40).default(6),
+        /** Diving, metres a second. */
+        diveSpeed: z.number().positive().max(60).default(14),
+        /** Climbing back after a dive, metres a second. */
+        climbSpeed: z.number().positive().max(40).default(5),
+        /** It dives at someone it is alert to within this far across the ground, metres. */
+        diveRadius: z.number().positive().max(40).default(6),
+        /** Rest on the perch between dives, seconds. */
+        diveCooldownSeconds: z.number().min(0).max(120).default(6),
+        /** A dive that has not struck by then gives up and climbs, seconds. */
+        diveTimeoutSeconds: z.number().positive().max(20).default(3),
+      })
+      .optional(),
+    /**
+     * The campfire rule (#52; bible: "the Hollowman and his minions cannot enter firelight"). It
+     * never paths into the burning fire's safe zone, and anything inside as the zone grows leaves
+     * it by the shortest way out. False: the fire means nothing to it (a wild chihuahua).
+     */
+    fearsFire: z.boolean().default(false),
     ai: EnemyAi.prefault({}),
     perception: Perception.prefault({}),
     light: LightResponse.default({ kind: 'NONE' }),

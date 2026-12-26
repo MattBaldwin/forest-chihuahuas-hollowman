@@ -24,6 +24,7 @@ type SessionPresetFields = {
   sessionLength?: (typeof SESSION_LENGTHS)[number] | undefined;
   containers?: boolean | undefined;
   downedRules?: boolean | undefined;
+  campfire?: boolean | undefined;
   crafting?: boolean | undefined;
 };
 
@@ -64,6 +65,9 @@ export function checkSessionPresets(defs: readonly SessionPresetFields[]): RuleV
   }
   if (new Set(multi.map((d) => d.downedRules ?? false)).size > 1) {
     out.push({ message: 'MULTIPLAYER presets must agree on `downedRules`' });
+  }
+  if (new Set(multi.map((d) => d.campfire ?? false)).size > 1) {
+    out.push({ message: 'MULTIPLAYER presets must agree on `campfire`' });
   }
   if (new Set(multi.map((d) => d.crafting ?? false)).size > 1) {
     out.push({ message: 'MULTIPLAYER presets must agree on `crafting`' });
@@ -241,6 +245,13 @@ const SessionPresetType = defineContentType(
      * is known or can be made. Test-kit, dev and test builds turn it on (`SimOptions.craftingOn`).
      */
     crafting: z.boolean().default(false),
+    /**
+     * The camp fire's rules (#52): fuel that burns down, a light radius that follows it, the safe
+     * zone, feeding and relighting. Off in every preset until the fire's new look and its buttons
+     * land: no fire is simulated and the client draws its fire as before. Test-kit builds turn it
+     * on for one game (`?campfire=on`, `SimOptions.campfireOn`).
+     */
+    campfire: z.boolean().default(false),
     /** Creature spawning around the players (#46). */
     enemySpawns: EnemySpawns.prefault({}),
     /** Wild chihuahua encounters (#64). */
