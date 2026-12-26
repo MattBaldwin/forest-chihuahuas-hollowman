@@ -76,6 +76,10 @@ const SIDE_GAP = 8;
 export const TAIL_MAX = 8;
 /** How far the tail's tip runs onto the ring's line, px (so it reads as touching). */
 const RING_TOUCH = 1;
+/** Beside the object, the tail's line stays this far or more inside the tag's top and bottom, px. */
+const BESIDE_INSET = 10;
+/** Beside the object, the step of a slide up or down to clear a button, px. */
+const SLIDE_STEP = 2;
 /** Furthest the tag slides sideways before it tries beside the object, px. */
 const MAX_SHIFT = 240;
 const SHIFT_STEP = 4;
@@ -239,6 +243,20 @@ export function placeTag(
           if (left !== clampX(left)) continue;
           const b = box(left, t);
           if (clear(b)) return spot(kind, b);
+        }
+        // #296 round 9: slid a little up or down (a button just above or below the level spot),
+        // while the line the tail runs along still meets the tag's side `BESIDE_INSET` or more
+        // inside its top and bottom, so the tail still runs straight across.
+        const aimY = ring ? Math.min(target.bottom, ring.y) : (target.top + target.bottom) / 2;
+        const room = h / 2 - BESIDE_INSET;
+        for (let d = SLIDE_STEP; d <= room; d += SLIDE_STEP) {
+          for (const dir of [1, -1]) {
+            for (const { left } of tries) {
+              if (left !== clampX(left)) continue;
+              const b = box(left, aimY - h / 2 + dir * d);
+              if (clear(b)) return spot(kind, b);
+            }
+          }
         }
         return null;
       }
