@@ -19,7 +19,9 @@ import {
   type Notice,
   type PromptTarget,
 } from '../../state/interaction-store';
-import { setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
+import { playerBox, setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
+import { safeInsets } from '../../camera/safe-insets';
+import { placeLearnt, type Box } from './learnt-place';
 import { ItemIcon } from './inventory/icons';
 import styles from './InteractPrompt.module.css';
 
@@ -186,13 +188,8 @@ export function InteractPromptView({
   learnt = null,
 }: InteractPromptViewProps) {
   const noticeDef = itemDef(notice?.itemId);
-  // Recipes just learnt (#362): near the top of the screen, never on the tag.
-  const learntEl = learnt && !ghost && (
-    <div key={learnt.id} className={styles.learnt} role="status" data-testid="recipes-learnt">
-      <span className={styles.learntTitle}>{learnt.count > 1 ? 'New recipes' : 'New recipe'}</span>
-      <span className={styles.learntWhere}>In Crafting</span>
-    </div>
-  );
+  // Recipes just learnt (#362): a place of its own by the pack, never on the tag (round 11).
+  const learntEl = learnt && !ghost && <LearntNote key={learnt.id} learnt={learnt} />;
   const tag = channel ? (
     <ChannelTag channel={channel} />
   ) : (
@@ -358,4 +355,88 @@ function useFreshNotice(id: number | null): boolean {
     return () => clearTimeout(timer);
   }, [id]);
   return id !== null && shown === id;
+}
+
+/** What the learnt-recipes note keeps off: every drawn control, card and mark, and the player. */
+function learntKeepClear(self: HTMLElement): Box[] {
+  const out: Box[] = [];
+  const els = document.querySelectorAll<HTMLElement>(
+    [
+      '[data-touch-button]',
+      '[data-testid="touch-stick"]',
+      '[data-keep-clear]',
+      '[data-testid="downed-stack"]',
+      '[data-testid="interact-prompt"]',
+      '[data-testid="interact-tag-shape"]',
+      '[data-testid="reticle"]',
+      '[data-testid="status-markers"] [data-layout]',
+    ].join(', '),
+  );
+  for (const el of els) {
+    if (el === self || self.contains(el)) continue;
+    const style = getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') continue;
+    if (
+      el.dataset.touchButton !== undefined &&
+      el.dataset.visible !== 'true' &&
+      Number(style.opacity) <= 0
+    )
+      continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) continue;
+    out.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+  }
+  const p = playerBox();
+  if (p) out.push(p);
+  return out;
+}
+
+/**
+ * "New recipes / In Crafting" (#362), placed each frame by `placeLearnt` (#296 round 11): beside
+ * the pack it names, clear of every control, card, the tag, the crosshair and the player. Hand-cut
+ * like the cards round it. Hidden for the odd frame with nowhere clear.
+ */
+function LearntNote({ learnt }: { learnt: Learnt }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    let held: { left: number; top: number } | null = null;
+    let raf = 0;
+    const place = () => {
+      const el = ref.current;
+      if (el) {
+        const pack = document
+          .querySelector('[data-testid="open-inventory"]')
+          ?.getBoundingClientRect();
+        held = placeLearnt(
+          { width: el.offsetWidth, height: el.offsetHeight },
+          { width: window.innerWidth, height: window.innerHeight, safe: safeInsets() },
+          pack && pack.width > 0
+            ? { left: pack.left, top: pack.top, right: pack.right, bottom: pack.bottom }
+            : null,
+          learntKeepClear(el),
+          held,
+        );
+        if (held) {
+          el.style.left = `${held.left}px`;
+          el.style.top = `${held.top}px`;
+          el.style.visibility = 'visible';
+        } else el.style.visibility = 'hidden';
+      }
+      raf = requestAnimationFrame(place);
+    };
+    place();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className={styles.learnt}
+      role="status"
+      data-testid="recipes-learnt"
+      style={{ visibility: 'hidden' }}
+    >
+      <span className={styles.learntTitle}>{learnt.count > 1 ? 'New recipes' : 'New recipe'}</span>
+      <span className={styles.learntWhere}>In Crafting</span>
+    </div>
+  );
 }

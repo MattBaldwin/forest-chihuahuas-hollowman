@@ -104,7 +104,7 @@ import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, type TagKind } from '../camera/tag-place';
-import { setTagSpot, tagSize } from '../state/tag-store';
+import { setPlayerBox, setTagSpot, tagSize } from '../state/tag-store';
 import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/target-marker';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
@@ -261,6 +261,7 @@ export function createGameScene({
     heldTarget = target;
     const held = holdTag(tagHold, spot, newTarget, performance.now());
     setTagSpot(held.spot, held.nameOnUse);
+    setPlayerBox(player);
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
     marker?.update(rect && bounds ? bounds : null);
@@ -1213,6 +1214,7 @@ export function createGameScene({
       setCrosshairNdcY(0);
       setPromptBottom(null);
       setTagSpot(null);
+      setPlayerBox(null);
       tagKind = null;
       pings = null;
       stopCombatEvents();

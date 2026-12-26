@@ -69,3 +69,19 @@ export function setTagSize(width: number, height: number): void {
 export function tagSize(): { width: number; height: number } {
   return size;
 }
+
+/**
+ * The local player's drawn box on screen this frame (null: not drawn), as the scene placed the
+ * tag with it (#296 round 11): other notes keep off the player too. Read each frame; no renders.
+ */
+let player: { left: number; top: number; right: number; bottom: number } | null = null;
+
+export function setPlayerBox(
+  box: { left: number; top: number; right: number; bottom: number } | null,
+): void {
+  player = box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom } : null;
+}
+
+export function playerBox(): { left: number; top: number; right: number; bottom: number } | null {
+  return player;
+}
