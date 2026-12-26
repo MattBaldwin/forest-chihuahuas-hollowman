@@ -28,12 +28,15 @@ numbers). Nothing in it names a chihuahua type.
 - **Pacing:** each player has at most one encounter of their own at a time. It appears 25–45 m
   away, out of every player's sight, on ground it can stand on. Once it leaves (walked away from,
   or yielded), that player's next comes after a 4–6 minute cooldown. Encounters are owned by
-  `playerId`, never by an entity id.
+  `playerId`, never by an entity id. An owner who is down (or defeated) keeps theirs: it stays
+  beside them, but a downed player startles nothing and is given no new one. One mid-recruitment
+  must not vanish because its owner fell.
 - **The first is guaranteed.** In a new game, from 30 s to 150 s: a common, in ring 1 or 2, whose
   ask a new player can meet there (a trial, which works solo, or an offering made only of wood,
   fibre or stone). If none can be placed out of sight by the deadline, it may appear in sight, and
-  at any phase. If the player never comes within 10 m of it, the guarantee stays owed. A test
-  start or a save is already under way, so its first comes at once. Tested over 200 seeds.
+  at any phase. The guarantee holds until the player recruits one or makes one yield; merely
+  meeting one doesn't count. If a first leaves without either, another such comes after
+  `first.retrySeconds` (60–90 s) rather than the full cooldown. A test start or a save is already under way, so its first comes at once. Tested over 200 seeds.
 - **Off until it is ready.** `chihuahuaEncounters.enabled` is false in every shipped preset (like
   `enemySpawns`, ADR 0070). Test-kit builds turn it on for one game: Test starts → Chihuahuas,
   or `?chihuahuas=on`.

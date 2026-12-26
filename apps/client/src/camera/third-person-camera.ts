@@ -89,7 +89,7 @@ export interface CameraConfig {
 const FIGHT_IN = 9.5;
 const FIGHT_OUT = 7;
 /** How fast the view goes back for a dodge (1/s): with the leap, not after it. */
-const DODGE_BACK = 12;
+const DODGE_BACK = 20;
 
 /** Move `s` ([0] value, [1] speed) towards `goal`: a critically damped spring's exact answer. */
 function spring(s: Float64Array, goal: number, rate: number, dt: number): void {
@@ -159,6 +159,8 @@ export const PORTRAIT_CAMERA: CameraConfig = {
   ...DEFAULT_CAMERA,
   pivotHeight: 2,
   distance: 4.8,
+  // Further than sideways: the narrow view has to turn less, and slower, to keep them in it.
+  dodgeDistance: 1.4,
   shoulder: 0.3,
   fov: 74,
   viewPitch: (-14 * Math.PI) / 180,

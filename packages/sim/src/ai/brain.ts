@@ -22,8 +22,11 @@ export type Pace = 'STOP' | 'WALK' | 'RUN';
 export interface Brain {
   readonly eid: number;
   readonly def: EnemyDef;
-  /** Where it spawned: patrols circle it, the leash measures from it. */
-  readonly home: PathPoint;
+  /**
+   * Where it spawned: patrols circle it, the leash measures from it. Moved only by
+   * `AiRuntime.setHome` (#64: a wild chihuahua leading a player).
+   */
+  home: PathPoint;
   state: AiStateName;
   /** Tick the current state began. */
   enteredAt: number;

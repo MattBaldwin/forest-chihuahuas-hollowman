@@ -88,6 +88,26 @@ describe('wild chihuahuas (#64)', () => {
     expect(f.sim.getAi(f.dog)!.enemyId).toBe(PRESET.body);
   });
 
+  it('tells every client its type as it appears, and in full to one that joins', () => {
+    const f = field();
+    const appeared = ofType(f.sim.events.drain(), 'WILD_CHIHUAHUAS');
+    expect(appeared).toEqual([
+      {
+        type: 'WILD_CHIHUAHUAS',
+        tick: 0,
+        full: false,
+        chihuahuas: [{ entity: f.dog, chihuahuaId: TYPE }],
+      },
+    ]);
+    expect(appeared[0]!.audience).toBeUndefined();
+    expect(f.sim.wildChihuahuaSync()).toEqual({
+      type: 'WILD_CHIHUAHUAS',
+      tick: f.sim.tick,
+      full: true,
+      chihuahuas: [{ entity: f.dog, chihuahuaId: TYPE }],
+    });
+  });
+
   it('growls before it bites: a sprint close brings a warning, and staying close a bite', () => {
     const f = field({ x: 0, z: -4 });
     // Walking up never warns.
@@ -215,5 +235,36 @@ describe('wild chihuahuas (#64)', () => {
     f.run(TICKS_PER_SECOND * 6, 0, 0, 0);
     expect(f.sim.getAi(hollowed)!.target).not.toBe(f.dog);
     expect(f.health(f.dog)).toBe(CONTENT.require(ChihuahuaType, TYPE).baseStats.health);
+  });
+});
+
+describe('what a wild chihuahua leaves behind (#64)', () => {
+  it('a Hollowed given a gone chihuahua’s entity id can still be beaten: no health floor carries over', () => {
+    // A frail Hollowed, so one blow of the fists settles it.
+    const content = tuned((c) => {
+      const h = c.require(EnemyType, 'enemy.practice-hollowed') as {
+        healthMax: number;
+        armor?: number;
+      };
+      h.healthMax = 0.5;
+    });
+    const f = field({ x: 0, z: -1.2 }, content);
+    const reused = f.dog;
+    f.sim.despawnCombatant(reused);
+    f.run(1);
+    // Ids are recycled: spawn until one lands on the chihuahua's old id.
+    let foe = -1;
+    for (let i = 0; i < 64 && foe !== reused; i++) {
+      foe = f.sim.spawnEnemy('enemy.practice-hollowed', { x: 0, z: -1.2 }, 0);
+      if (foe !== reused) f.sim.despawnCombatant(foe);
+    }
+    expect(foe).toBe(reused);
+    expect(f.sim.wildChihuahua(foe)).toBeUndefined();
+    let defeated = false;
+    for (let s = 0; s < 6 && !defeated; s++) {
+      const events = [...f.run(1, INPUT_BUTTON.ATTACK_LIGHT), ...f.run(TICKS_PER_SECOND)];
+      defeated = events.some((e) => e.type === 'ENTITY_DEFEATED' && e.entityId === foe);
+    }
+    expect(defeated).toBe(true);
   });
 });

@@ -197,16 +197,26 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - **The overhead's right foot stays planted** through the blow, then steps back under the body within three
   frames of its end (`finisher-foot.test.ts`). Left where it stood it read, from above, as a knee held up.
 - **The view keeps the enemy in the picture** (`fight-framing.ts`, touch only). A sideways dodge took them off an
-  upright phone's narrow screen. The look now turns after them, by the least that keeps them well inside, on a
-  spring that aims for where the dodge is going, and the camera goes back a little. A drag hands the view to the player
+  upright phone's narrow screen. The look now turns after them, by the least that keeps them well inside, aiming
+  for where the dodge is going, and the camera goes back (1.4 of its distance upright). It turns at 120 degrees a second
+  at most, about four frames after a standstill. Upright that cannot keep someone 1 m off on the screen, and the enemy
+  comes first: there, and only there, it goes up to 183 a second (it was 286). With reduced motion it turns no further
+  than the screen needs. A drag hands the view to the player
   until the next dodge or swing. `fight-framing.test.ts` runs the sim's own dodge in eight directions, both
-  orientations and both shoulders: the enemy stays in the middle 80% of the width. Dodging straight through
+  orientations and both shoulders: the enemy's middle stays on the screen (at worst at 93% of the half width, upright, 1 m off). Dodging straight through
   someone leaves them between the camera and the player, in view, and does not swing the camera round.
 - **A dodge straight at someone goes round their shoulder** (`dodge-past.ts`), on the side the stick leans to, else
   the camera's side, else the free one. The client turns the stick of the one command that starts the dodge, by just
   enough to pass (70 degrees at most), as aim assist turns the look. The sim runs an ordinary dodge, so prediction
-  stays exact and nothing on the wire changes. On touch, the view then turns until they are within 20 degrees of
+  stays exact and nothing on the wire changes. There is nothing new to trust: the turned stick is only a direction the
+  player could have sent, and the server decides the rest. A stick more than 45 degrees off them is steered to a side
+  and never bent, on touch, mouse and gamepad alike. On touch, the view then turns until they are within 20 degrees of
   straight ahead, and the guard below follows it.
+- **Walking into someone leads round them** (amends the bodies section above). Four fifths of the speed a body takes off
+  a walk goes sideways, to the side the walk already leans to, so nobody presses up against an enemy and hides them.
+  And a walk no longer shoves: the enemy stays put. Only a player who has got nowhere for 0.4 s (ringed in, or in a
+  corner) shoulders a way out, by weight as before. An attack does not go round. The rule is the sim's and predicted;
+  not shoving also cut the largest correction past three enemies, from 7.6 cm to 0.6 at 200 ms.
 - **Out of a dodge the body comes on guard** (amends ADR 0053). From halfway through the dodge it turns to the aim
   (`GUARD`, at the ordinary turn rate) and keeps facing it for 0.6 s (`dodgeGuardMs`), stepping sideways or
   backwards at the strafe speed. It used to turn its side to the enemy to walk. Sprinting ends it at once.

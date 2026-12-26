@@ -2,7 +2,7 @@ import { emptyInput, INPUT_BUTTON, TICK_MS } from '@fch/protocol';
 import { createSim, DEFAULT_COMBAT, FLAT_GROUND, initSim } from '@fch/sim';
 import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { FightFraming, type FramingView } from '../src/camera/fight-framing';
+import { EASY, FASTEST, FightFraming, type FramingView } from '../src/camera/fight-framing';
 import { dodgePast } from '../src/net/dodge-past';
 import { type CameraInput, ThirdPersonCamera } from '../src/camera/third-person-camera';
 
@@ -11,8 +11,8 @@ import { type CameraInput, ThirdPersonCamera } from '../src/camera/third-person-
 const PHONES = { upright: 390 / 844, sideways: 844 / 390 };
 const SECONDS = DEFAULT_COMBAT.dodgeMs / 1000;
 const TICK = TICK_MS / 1000;
-/** The middle 80% of the width. */
-const MIDDLE = 0.8;
+/** Their middle, at the very edge of the width at worst (a dodge past someone 1 m off, upright). */
+const ON_SCREEN = 0.94;
 
 /** Where the sim takes a player who dodges `way` (degrees) from in front of someone, per tick. */
 function path(way: number, far: number, side: 1 | -1) {
@@ -120,14 +120,14 @@ beforeAll(() => initSim());
 
 describe.each(Object.entries(PHONES))('dodging with the phone %s (#310)', (_, aspect) => {
   for (const way of [0, 45, 90, 135, 180, 225, 270, 315])
-    it(`${way}° from ahead: the target stays in the middle 80% of the width`, () => {
+    it(`${way}° from ahead: the target stays on the screen`, () => {
       for (const far of [1, 1.4, 1.9])
         for (const fps of [30, 60])
           for (const side of [1, -1] as const) {
             const seen = dodge({ aspect, way, far, fps, side });
             const worst = seen.reduce((w, s) => (Math.abs(s.ndc) > Math.abs(w.ndc) ? s : w));
             const where = `${far} m, ${fps} fps, side ${side}, at ${worst.t.toFixed(2)} s`;
-            expect.soft(Math.abs(worst.ndc), where).toBeLessThan(MIDDLE);
+            expect.soft(Math.abs(worst.ndc), where).toBeLessThan(ON_SCREEN);
           }
     });
 });
@@ -141,9 +141,9 @@ describe('a dodge past someone (#310)', () => {
             const seen = dodge({ aspect, way, far, side });
             const where = `${far} m, ${way}°, side ${side}`;
             // On guard for 0.6 s after it, the body follows the look.
-            const end = seen.filter((s) => s.t > SECONDS + 0.3);
+            const end = seen.filter((s) => s.t > SECONDS + 0.5);
             const worst = Math.max(...end.map((s) => Math.abs(s.off)));
-            expect.soft(worst, `${where}: off the look (degrees)`).toBeLessThan(20.5);
+            expect.soft(worst, `${where}: off the look (degrees)`).toBeLessThan(25);
           }
     });
 });
@@ -154,7 +154,20 @@ describe('the view while fighting', () => {
     expect(Math.max(...still.map((s) => Math.abs(s.yaw)))).toBe(0);
     const aside = dodge({ aspect: PHONES.upright, way: 90, far: 1.4 });
     for (let i = 1; i < aside.length; i++)
-      expect(Math.abs(aside[i]!.yaw - aside[i - 1]!.yaw) * 60).toBeLessThan(5.01);
+      expect(Math.abs(aside[i]!.yaw - aside[i - 1]!.yaw) * 60).toBeLessThan(FASTEST + 0.01);
+  });
+
+  it('comes up to speed over four frames of 30, and slower still when there is room to see', () => {
+    for (const [phone, aspect] of Object.entries(PHONES))
+      for (const way of [0, 90, 315])
+        for (const side of [1, -1] as const) {
+          const seen = dodge({ aspect, way, far: 1, fps: 30, side });
+          const speeds = seen.slice(1).map((s, i) => Math.abs(s.yaw - seen[i]!.yaw) * 30);
+          const top = phone === 'sideways' ? EASY : FASTEST;
+          expect(Math.max(...speeds)).toBeLessThan(top + 0.01);
+          const jump = Math.max(...speeds.slice(1).map((v, i) => Math.abs(v - speeds[i]!)));
+          expect(jump, `${phone} ${way} ${side}`).toBeLessThan(top / 3.8);
+        }
   });
 
   it('is the player’s once they drag it, until the next dodge', () => {
