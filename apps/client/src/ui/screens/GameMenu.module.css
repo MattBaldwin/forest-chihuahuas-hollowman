@@ -197,6 +197,11 @@
   color: var(--color-ink);
 }
 
+/* #296 round 7: 6 pt more between the player count and Share. */
+.count {
+  margin-bottom: 6px;
+}
+
 .sheet .share {
   display: inline-flex;
   align-items: center;

@@ -110,7 +110,10 @@ export function GameMenu({
               <div className={styles.code} data-testid="menu-code">
                 <span className={styles.codeLabel}>Game code</span>
                 <span className={styles.codeValue}>{code}</span>
-                <span className={styles.codeLabel} data-testid="menu-player-count">
+                <span
+                  className={`${styles.codeLabel} ${styles.count}`}
+                  data-testid="menu-player-count"
+                >
                   {players} / {MAX_PLAYERS} players
                 </span>
                 <ShareButton code={code} />

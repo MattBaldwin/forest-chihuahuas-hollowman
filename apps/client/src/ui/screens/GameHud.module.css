@@ -288,6 +288,16 @@
   height: auto;
 }
 
+/* #296 round 7: the clock card spans the row under it (pack and Menu), so the pack and the
+   clock share their left edge, and Menu and the clock their right. With the chat and ping in
+   the row too it keeps its own width (it would span four buttons). */
+.root[data-comms='false'] .topRight[data-touch='true'] .clockSlot {
+  justify-content: stretch;
+}
+.root[data-comms='false'] .topRight[data-touch='true'] .clock {
+  flex: 1 1 auto;
+}
+
 .topRight[data-touch='true'] .buttons :global(.btn) {
   display: inline-flex;
   align-items: center;
