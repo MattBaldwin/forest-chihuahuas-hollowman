@@ -106,7 +106,10 @@ export interface MarkRuntime {
   add(eid: number, kind: MarkSourceKind, o?: { enemyId?: string; zone?: string | null }): number;
   /** Set a player's Mark outright (tests, tools, a start scenario). */
   set(eid: number, mark: number): void;
-  /** Forget a player who left. */
+  /**
+   * Forget a player who left, with their part of the day: who went for them, what they were
+   * credited, the places that marked them.
+   */
   remove(eid: number): void;
   /** Once a tick, after the AI. */
   update(): void;
@@ -317,6 +320,15 @@ export function createMark(deps: MarkDeps): MarkRuntime {
       mark.delete(eid);
       kinds.delete(eid);
       zoneMark.delete(eid);
+      // The day's records go with them: they are not left anything at nightfall, and whoever is
+      // given their entity id later starts the day clean.
+      for (const [serial, who] of engaged) {
+        who.delete(eid);
+        if (who.size === 0) engaged.delete(serial);
+      }
+      const own = `${eid}:`;
+      for (const key of credited.keys()) if (key.startsWith(own)) credited.delete(key);
+      for (const key of poisToday) if (key.startsWith(own)) poisToday.delete(key);
     },
     update() {
       // Enemies that are gone give up their serials (their records stay for the day).
