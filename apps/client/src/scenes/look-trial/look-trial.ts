@@ -527,7 +527,13 @@ export class LookTrial {
       const trunks = k.at.map((t) => ({ ...t, tint: Math.min(0.1, t.tint ?? 0) }));
       this.scatter(k.wood, levels('wood'), trunks, {
         ...o,
-        casters: [{ geometry: solid(models[1]!.wood), material: k.wood, depth: this.gaps }],
+        casters: [
+          {
+            geometry: solid(models[1]!.trunk ?? models[1]!.wood),
+            material: k.wood,
+            depth: this.gaps,
+          },
+        ],
       });
       this.scatter(leaves, levels('leaves'), k.at, {
         ...o,
@@ -1208,10 +1214,10 @@ export class LookTrial {
   cull(camera: Camera, player: { x: number; z: number } | null = null): void {
     this.lamps(camera.position);
     const { x, z } = camera.position;
-    // A camera placed elsewhere, for a picture, looks past nobody.
+    // A camera placed elsewhere, for a picture, looks past nobody: its line goes straight down.
     if (player && Math.hypot(player.x - x, player.z - z) < 8)
       T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
-    else T.ltWho.value.setScalar(1e6);
+    else T.ltWho.value.set(x, -1e6, z);
     T.ltCast.value.setX(camera.position.x).setY(camera.position.z);
     if (!plainNear()) this.openings.update(camera.position, T.ltTime.value, T.ltOpen.value);
     if (T.ltTime.value > this.counted + 1 || T.ltTime.value < this.counted) {

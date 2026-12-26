@@ -23,6 +23,8 @@ export interface TreeModel {
   leaves: BufferGeometry;
   /** What its crown's shadow is cast from. */
   shade: () => BufferGeometry;
+  /** The trunk alone, if its branches only show against the sky and not in its shadow. */
+  trunk?: BufferGeometry;
   /** Where something could be tied: out on its branches, or up inside its masses. */
   perches: Perch[];
 }
@@ -441,6 +443,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     2 / 0.62,
   );
 
+  const trunk = wood.geometry();
   const boughs: Bough[] = [];
   // Fuller on one side, and lopped here and there: no two outlines alike from any side.
   const heavy = rng.float(0, 6.28);
@@ -530,6 +533,17 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
       );
     }
     if (q.bare) {
+      // From further off its branch still has to be there, or the last sprays hang in the sky.
+      if (detail)
+        tube(
+          wood,
+          [0, 0.4, 0.74].map((f) => ({
+            at: point(f, V()),
+            radius: (0.012 + q.len * 0.011) * (1.1 - f),
+            color: f ? dead : bark(q.y),
+          })),
+          3,
+        );
       // Dying, not bare: a last spray or two towards the tip.
       for (const f of [0.42, 0.66]) {
         axis
@@ -627,6 +641,7 @@ export function conifer(s: ConiferSpec, detail: Detail = 0): TreeModel {
     wood: wood.geometry(),
     leaves: leaves.geometry(),
     shade: () => skirts(boughs, s),
+    trunk,
     perches,
   };
 }
