@@ -58,6 +58,7 @@ import { setGhost } from './ghost-rim';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
+import { type Arm, ArmStop, type Trunk } from './arm-stop';
 import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
 
 /**
@@ -285,6 +286,9 @@ export class CharacterView {
   private readonly contact: GroundContact | null;
   /** Keeps the arms out of the body (null for a rig without the bones). */
   private readonly clearance: ArmClearance | null;
+  private readonly armStop: ArmStop | null;
+  /** Hips to head, for the arms of others to stop at. */
+  readonly trunk: Trunk | null;
   /**
    * Every bone, and its animated pose (position xyz, quaternion xyzw) as the mixer left it last
    * frame. three's mixer only writes a bone whose animated value changed since the frame before,
@@ -396,6 +400,14 @@ export class CharacterView {
       this.stanceDuty[i] = src.pose ? 0 : (rig.gaits?.find((g) => g.name === src.clip)?.duty ?? 0);
     }
     this.contact = rig.feet ? GroundContact.create(source, model, rig.feet) : null;
+    const strikers = ['.L', '.R'].map((s) =>
+      ['UpperArm', 'LowerArm', 'Hand'].map((b) => named(b + s)),
+    );
+    this.armStop = strikers.every((a) => a.every(Boolean))
+      ? new ArmStop(strikers as unknown as Arm[])
+      : null;
+    const head = named('Head');
+    this.trunk = hips && head ? { hips, head } : null;
     this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
     this.weights[LOCOMOTION_STATES.indexOf('idle')] = 1;
     this.actions.idle.setEffectiveWeight(1);
@@ -900,6 +912,9 @@ export class CharacterView {
       !this.swings?.playing && this.dodge?.active !== true,
     );
     this.clearance?.update(real);
+    const strikes = this.swings?.playing === true;
+    if (this.armStop && this.bodiesNear && (strikes || this.armStop.active))
+      this.armStop.update(real, strikes, this.bodiesNear());
     const resting = (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing;
     if (this.steady && this.weaponGrip && this.weaponLength > 0)
       this.steady.update(dt, resting && !airborne, this.weaponGrip.axis);

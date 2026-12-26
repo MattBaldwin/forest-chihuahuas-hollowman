@@ -26,6 +26,7 @@ import { strikeFor, swingFor } from '../../src/combat-fx/swing-for';
 import { gameContent } from '../../src/content';
 import { TickClock } from '../../src/engine/tick-clock';
 import { PlayerInput } from '../../src/input/player-input';
+import type { Trunk } from '../../src/characters/arm-stop';
 import { attackStep } from '../../src/net/attack-step';
 import { dodgePast } from '../../src/net/dodge-past';
 import { GameSession } from '../../src/net/game-session';
@@ -147,14 +148,15 @@ export async function fightStage(stage: Stage) {
     strikeFor: (e) => strikeFor(content, e),
     random: () => 0.5,
   });
-  const foesOf = (id: EntityId): (AimTarget & { id: EntityId })[] => {
+  const foesOf = (id: EntityId): (AimTarget & { id: EntityId; trunk: Trunk | null })[] => {
     const kind = session.mirror.get(id)?.kind;
     return [...fighters.values()].flatMap((f) => {
       const e = session.mirror.get(f.id);
       if (f.id === id || f.defeated || e?.kind === kind) return [];
       const { x, y, z } = f.root.position;
       const { radius, height } = e?.combat?.body ?? {};
-      return [{ id: f.id, x, y, z, radius, height, reeling: e?.combat?.action === 'STAGGER' }];
+      const reeling = e?.combat?.action === 'STAGGER';
+      return [{ id: f.id, x, y, z, radius, height, reeling, trunk: f.character?.trunk ?? null }];
     });
   };
   const sync = () => {
