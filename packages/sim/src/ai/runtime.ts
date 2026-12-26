@@ -963,8 +963,16 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   const crowdKey = (x: number, z: number) =>
     Math.floor(x / CROWD_CELL) * 73856093 + Math.floor(z / CROWD_CELL) * 19349663;
 
-  /** The push away from enemies closer than the gap, as a velocity. */
-  function separation(eid: number, p: { x: number; z: number }): { x: number; z: number } {
+  /**
+   * The push away from enemies closer than the gap, as a velocity. One in the middle of a blow is
+   * not moved off its target for the last quarter of it: the others make the room.
+   */
+  function separation(
+    eid: number,
+    p: { x: number; z: number },
+    striking: boolean,
+  ): { x: number; z: number } {
+    const gap = striking ? config.separationGap * 0.75 : config.separationGap;
     let px = 0;
     let pz = 0;
     const r = Hitbox.radius[eid] ?? 0;
@@ -978,7 +986,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           if (other === eid) continue;
           const dx = p.x - (Transform.x[other] as number);
           const dz = p.z - (Transform.z[other] as number);
-          const want = r + (Hitbox.radius[other] ?? 0) + config.separationGap;
+          const want = r + (Hitbox.radius[other] ?? 0) + gap;
           const d2 = dx * dx + dz * dz;
           if (d2 >= want * want) continue;
           const d = Math.sqrt(d2);
@@ -1311,7 +1319,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         combat?.action === 'DEFEATED' ||
         (mods?.speedFactor ?? 1) === 0;
       if (!held) {
-        const push = separation(eid, p);
+        const striking = combat?.action === 'LIGHT_ATTACK' || combat?.action === 'HEAVY_ATTACK';
+        const push = separation(eid, p, striking);
         if (push.x !== 0 || push.z !== 0) {
           const nx = vx + push.x;
           const nz = vz + push.z;
