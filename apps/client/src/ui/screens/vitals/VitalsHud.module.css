@@ -170,6 +170,8 @@ section.vitals {
 /* "−N" (#337; #296 round 8 review): in line, between the bar and the number, never over the
    bar. It pops in and fades as the chip drains. */
 .lostValue {
+  /* In the flow: whatever is drawn round it is placed against it, not the row. */
+  position: relative;
   flex: none;
   padding: 2px 5px;
   font-size: 12px;
