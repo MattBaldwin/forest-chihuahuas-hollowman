@@ -1,7 +1,8 @@
 /**
  * Teammates in the way of the view fade (#310): one standing close to the camera, or between it
  * and the player, filled a corner of a phone's screen for a whole fight. Like the scenery in front
- * of the player, but whole: a body with a window cut in it reads as a wound.
+ * of the player, but whole: a body with a window cut in it reads as a wound. Enemies in front of the
+ * player do too, less far: they are still what the player has to watch.
  */
 interface Point {
   readonly x: number;
@@ -55,6 +56,54 @@ export function teammateOpacity(feet: Point, eye: Point, player: Point, fight = 
     clear = Math.min(clear, Math.max(end, smooth(LINE_NEAR, LINE_FAR, off)));
   }
   return TEAMMATE_FLOOR + (1 - TEAMMATE_FLOOR) * clear;
+}
+
+/** How much of an enemy in the way is left. */
+export const ENEMY_FLOOR = 0.35;
+/** Nearer to the camera than the first an enemy is as faint as they get (m), beyond the second not. */
+const ENEMY_CLOSE = [1, 1.5] as const;
+/** How far beside the line from the camera to the player their bodies stop covering each other (m). */
+const COVERS = [0.35, 0.65] as const;
+/** …and how far below that line the top of a low one has to be. */
+const OVER = [-0.1, 0.15] as const;
+/** Where the player's body has to be seen: the hips, and what is left of that lying down (m). */
+const HIPS = 0.9;
+const LYING = 0.25;
+/** Who bends over one who lies there stands right beside them: up to this share of the way. */
+const OVER_ONE_LYING = 0.95;
+
+/**
+ * How solid an enemy of `height` metres standing at `feet` is drawn, for a camera at `eye` and the
+ * local `player`'s feet; `down`: the player lies there. Only who stands between the two, or right
+ * at the camera, fades: anyone else is in the fight.
+ */
+export function enemyOpacity(
+  feet: Point,
+  height: number,
+  eye: Point,
+  player: Point,
+  down: boolean,
+): number {
+  const x = feet.x - eye.x;
+  const z = feet.z - eye.z;
+  const px = player.x - eye.x;
+  const pz = player.z - eye.z;
+  const top = feet.y + height;
+  const aside = Math.hypot(x, z);
+  const nearest = Math.hypot(aside, eye.y - Math.min(top, Math.max(feet.y, eye.y)));
+  let clear = smooth(ENEMY_CLOSE[0], ENEMY_CLOSE[1], nearest);
+  const length = px * px + pz * pz;
+  const along = length > 1e-6 ? (x * px + z * pz) / length : 1;
+  if (along > 0 && along < 1) {
+    const line = eye.y + (player.y + (down ? LYING : HIPS) - eye.y) * along;
+    const beside = smooth(COVERS[0], COVERS[1], Math.hypot(x - px * along, z - pz * along));
+    const below = smooth(OVER[0], OVER[1], line - top);
+    clear = Math.min(
+      clear,
+      Math.max(beside, below, smooth(down ? OVER_ONE_LYING : LINE_END, 1, along)),
+    );
+  }
+  return ENEMY_FLOOR + (1 - ENEMY_FLOOR) * clear;
 }
 
 /** `now` on its way to `to`, `dt` later; it ends exactly there, so a solid body is solid. */
