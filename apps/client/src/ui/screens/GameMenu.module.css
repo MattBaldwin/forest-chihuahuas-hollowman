@@ -123,11 +123,18 @@
   border-color: var(--color-flame);
 }
 
-.sheet .primary:hover,
 .sheet .primary:focus-visible {
   color: var(--color-night);
   background: #ffd27f;
   border-color: #ffd27f;
+}
+
+@media (hover: hover) {
+  .sheet .primary:hover {
+    color: var(--color-night);
+    background: #ffd27f;
+    border-color: #ffd27f;
+  }
 }
 
 /* Settings and leaving: quieter, no fill. */
