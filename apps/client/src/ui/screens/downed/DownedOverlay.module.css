@@ -183,17 +183,35 @@
  * 40% of the height upright and 45% sideways.
  */
 .stack[data-tight='true'] {
-  gap: var(--space-2);
+  gap: var(--space-1);
+}
+
+.stack[data-tight='true'] .row {
+  height: 34px;
+}
+
+.stack[data-tight='true'] .rowMark,
+.stack[data-tight='true'] .rowRing {
+  width: 26px;
+  height: 26px;
 }
 
 .stack[data-tight='true'] .card {
-  padding: var(--space-2) var(--space-3);
+  padding: 6px var(--space-3);
+}
+
+.stack[data-tight='true'] .title {
+  font-size: 1.125rem;
+}
+
+.stack[data-tight='true'] .count {
+  font-size: 1.5rem;
 }
 
 .stack[data-tight='true'] .stakes {
-  margin-top: var(--space-1);
+  margin-top: 2px;
   font-size: var(--font-size-sm);
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 .stack[data-tight='true'] .hint {
