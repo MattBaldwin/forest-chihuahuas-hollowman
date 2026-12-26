@@ -32,13 +32,14 @@ import {
   RELAXED_STANCE,
   type StanceSpec,
 } from '../../characters/gait';
-import type { LoadedPlayerRigs } from '../../characters/rig-loader';
+import type { LoadedPlayerRigs, LoadedRig } from '../../characters/rig-loader';
 import { PLAYER_RIGS } from '../../characters/rigs';
 import { contactBlobMaterial } from '../../engine/contact-shadows';
 import { type Body, readBody, showDetail } from './body';
 import color from './body-color.ktx2?url';
 import relief from './body-normal.ktx2?url';
 import url from './body.bin?url';
+import { Carriage, type Sole } from './carriage';
 import { drawnHeight } from './ground';
 import { loadPaint, type Paint, paintedMaterial } from './painted';
 
@@ -47,6 +48,7 @@ const AT_EASE: StanceSpec = {
   ...RELAXED_STANCE,
   knee: 0.2,
   shift: 0.055,
+  sway: 0.014,
   ahead: 0.07,
   pelvisRoll: 0.085,
   counter: 0.11,
@@ -75,7 +77,7 @@ const LOW: StanceSpec = {
 /**
  * How the trial's body moves above the hips, over the game's own gaits: the chest turns against the
  * pelvis and the free arm swings from the shoulder. Speed, cadence and foot planting stay the game's.
- * Only the crouch changes its step: short, low and even, instead of one lunge after another.
+ * Only the crouch changes its step: short, low and even, with both knees well clear of the ground.
  */
 const BEARING = {
   walk: {
@@ -113,15 +115,18 @@ const BEARING = {
     fingerCurl: 1.2,
   },
   sneak: {
-    cadence: 172,
-    pelvisDrop: 0.44,
-    bob: 0.006,
-    lean: 1.04,
+    cadence: 178,
+    duty: 0.58,
+    pelvisDrop: 0.28,
+    bob: 0.005,
+    lean: 1.12,
     pelvisLean: 0.5,
-    plantCentre: -0.05,
+    headLean: 0.28,
+    plantCentre: 0.13,
     kneesOut: 0.08,
-    toeOff: 0.6,
-    swingLift: 0.065,
+    toeOff: 0.38,
+    heelKick: 0,
+    swingLift: 0.06,
     chestYaw: 0.14,
     armSwing: 0.16,
     armCarry: 0.3,
@@ -375,6 +380,48 @@ function dropEnds(mesh: SkinnedMesh): void {
   mesh.geometry = geometry;
 }
 
+/** Heel and ball of each foot of a model that stands in its rest pose. */
+export function solesOf(source: Object3D): Sole[] {
+  return ['Foot.L', 'Foot.R'].map((name) => {
+    const foot = source.getObjectByName(PropertyBinding.sanitizeNodeName(name))!;
+    const from = new Vector3().setFromMatrixPosition(foot.matrixWorld).setY(0);
+    const along = new Vector3().setFromMatrixColumn(foot.matrixWorld, 1).setY(0).normalize();
+    const at = (d: number) => foot.worldToLocal(from.clone().addScaledVector(along, d));
+    return [at(-0.05), at(0.12)];
+  });
+}
+
+/** The game's own clips, with the trial's bearing. */
+export function trialClips(from: LoadedRig): LoadedRig['clips'] {
+  const rig = PLAYER_RIGS.FEMININE;
+  const bearing = Object.entries(BEARING) as [keyof typeof BEARING, Partial<GaitSpec>][];
+  const built = buildGaitClips(
+    from.source,
+    bearing.map(([name, own]): GaitSpec => ({ ...GAITS[name], ...own })),
+    {
+      scale: rig.scale,
+      ...(from.neutral ? { neutral: from.neutral } : {}),
+      riders: rig.animations?.withHip ?? [],
+      armSpread: rig.armSpread ?? 0,
+      stances: [AT_EASE, LOW],
+    },
+  );
+  const made = (name: string) => {
+    const clip = built.find((c) => c.name === name);
+    if (!clip) throw new Error(`No clip ${name}`);
+    return clip;
+  };
+  return {
+    ...from.clips,
+    idle: made(AT_EASE.name),
+    walk: made(GAITS.walk.name),
+    run: made(GAITS.jog.name),
+    sprint: made(GAITS.run.name),
+    crouchIdle: made(LOW.name),
+    crouchWalk: made(GAITS.sneak.name),
+  };
+}
+
 /**
  * Puts the sculpted player on the game's own skeleton (#315): the same bones, clips, ground
  * contact and hand holds, so nothing about how the character moves changes. The old body stays in
@@ -420,30 +467,10 @@ export class TrialPlayer {
     mesh.frustumCulled = false;
     source.add(mesh, new Soles(this.materials));
     mesh.bind(new FistSkeleton(bones, inverses), new Matrix4());
-    const rig = PLAYER_RIGS.FEMININE;
-    const bearing = Object.entries(BEARING) as [keyof typeof BEARING, Partial<GaitSpec>][];
-    const gaits = bearing.map(([name, own]): GaitSpec => ({ ...GAITS[name], ...own }));
-    const built = buildGaitClips(rigs.FEMININE.source, gaits, {
-      scale: rig.scale,
-      ...(rigs.FEMININE.neutral ? { neutral: rigs.FEMININE.neutral } : {}),
-      riders: rig.animations?.withHip ?? [],
-      armSpread: rig.armSpread ?? 0,
-      stances: [AT_EASE, LOW],
-    });
-    const made = (name: string) => {
-      const clip = built.find((c) => c.name === name);
-      if (!clip) throw new Error(`No clip ${name}`);
-      return clip;
-    };
-    const clips = {
-      ...rigs.FEMININE.clips,
-      idle: made(AT_EASE.name),
-      walk: made(GAITS.walk.name),
-      run: made(GAITS.jog.name),
-      sprint: made(GAITS.run.name),
-      crouchIdle: made(LOW.name),
-      crouchWalk: made(GAITS.sneak.name),
-    };
+    // First, so that it has moved the bones before anything else among the children reads them.
+    source.children.unshift(new Carriage(solesOf(source)));
+    source.children[0]!.parent = source;
+    const clips = trialClips(rigs.FEMININE);
     const dressed = { ...rigs.FEMININE, source, clips };
     return { ...rigs, FEMININE: dressed };
   }
