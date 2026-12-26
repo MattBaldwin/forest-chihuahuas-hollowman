@@ -217,6 +217,11 @@ A second blind review failed the set on the walk and the run: the attacker went 
   And a walk no longer shoves: the enemy stays put. Only a player who has got nowhere for 0.4 s (ringed in, or in a
   corner) shoulders a way out, by weight as before. An attack does not go round. The rule is the sim's and predicted;
   not shoving also cut the largest correction past three enemies, from 7.6 cm to 0.6 at 200 ms.
+- **A dodge's feet each follow one curve**, driven by the way the sim carries the body: from where the foot stood, past
+  the body, to where the ground will be, moving with the ground as it lands. Before, they waited in the air for two frames
+  and then snapped out by 44 cm. The hips never fold a leg under 70% of its length to reach a foot, and a body already
+  bent by a blow leans less, so a dodge out of a finisher ducks (hips at 0.35 m before, 0.59 now). A reeling enemy is
+  passed 0.25 m wider.
 - **Out of a dodge the body comes on guard** (amends ADR 0053). From halfway through the dodge it turns to the aim
   (`GUARD`, at the ordinary turn rate) and keeps facing it for 0.6 s (`dodgeGuardMs`), stepping sideways or
   backwards at the strafe speed. It used to turn its side to the enemy to walk. Sprinting ends it at once.
