@@ -1,0 +1,313 @@
+/**
+ * Health, stamina and where a hit came from (#337), in the panel style of #300. Everything shown
+ * comes from the authority (see `vitals-model.ts`); this only draws it. #91 adds the party, Dread,
+ * the Mark and Pack Bond around it.
+ */
+import { useEffect, useState } from 'react';
+import { audioEngine } from '../../../audio/audio-system';
+import { playHeartbeat } from '../../../audio/heartbeat';
+import { playerOnScreen } from '../../../camera/player-screen';
+import { useGameState, type ClientGameState } from '../../../state/game-store';
+import { selectThreat } from '../../touch/touch-context';
+import styles from './VitalsHud.module.css';
+import {
+  FADE_AFTER_MS,
+  HIT_MS,
+  hitSlashPath,
+  hitBearing,
+  hitRingPath,
+  hitSide,
+  LOST_MS,
+  ringBelow,
+  vitalsView,
+  type VitalsView,
+} from './vitals-model';
+
+/** Seconds between heartbeats while health is low. */
+const HEARTBEAT_EVERY_MS = 1300;
+
+const selectHealth = (s: ClientGameState) =>
+  s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.combat?.health;
+const selectHealthMax = (s: ClientGameState) =>
+  s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.combat?.healthMax;
+const selectStamina = (s: ClientGameState) =>
+  s.localEntityId === null ? null : (s.entities[s.localEntityId]?.player?.stamina ?? null);
+const selectStaminaMax = (s: ClientGameState) => s.stats?.STAMINA_MAX ?? null;
+
+/** `performance.now()`, refreshed every `everyMs` while `active`. */
+function useNow(active: boolean, everyMs = 200): number {
+  const [now, setNow] = useState(() => performance.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(performance.now());
+    const id = setInterval(() => setNow(performance.now()), everyMs);
+    return () => clearInterval(id);
+  }, [active, everyMs]);
+  return now;
+}
+
+/** The local player's vitals, or null before they have a body. */
+export function useVitals(): VitalsView | null {
+  const health = useGameState(selectHealth);
+  const healthMax = useGameState(selectHealthMax);
+  const stamina = useGameState(selectStamina);
+  const staminaMax = useGameState(selectStaminaMax);
+  const exhausted = useGameState((s) => s.exhausted);
+  const lastHit = useGameState((s) => s.lastHit);
+  const inFight = useGameState((s) => selectThreat(s));
+  // Tick while something times out: the amount lost, the hit mark, the fade after a hit.
+  const [recent, setRecent] = useState(false);
+  useEffect(() => {
+    if (!lastHit) return;
+    setRecent(true);
+    const t = setTimeout(() => setRecent(false), FADE_AFTER_MS + 100);
+    return () => clearTimeout(t);
+  }, [lastHit]);
+  const now = useNow(recent);
+  if (health === undefined || healthMax === undefined) return null;
+  return vitalsView({
+    health,
+    healthMax,
+    stamina,
+    staminaMax,
+    exhausted,
+    inFight,
+    lastHit,
+    now: recent ? Math.max(now, lastHit?.at ?? 0) : Infinity,
+  });
+}
+
+/**
+ * A heart drawn by hand: a stitched patch, not a phone icon. Low health opens a crack; at 0 it is
+ * broken (#296 round 10 review: whole at 0 read as healed), split from notch to point.
+ */
+function HeartMark({ low, broken }: { low: boolean; broken: boolean }) {
+  return (
+    <svg
+      className={styles.heart}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      data-low={low}
+      data-broken={broken}
+      data-testid="health-heart"
+    >
+      <path
+        className={styles.heartBody}
+        d="M12 20.2c-.6-.5-7.6-5.3-8.3-10.1C3.2 6.6 5.6 4 8.3 4.3c1.7.2 2.9 1.4 3.6 2.7.8-1.4 2-2.6 3.8-2.7 2.8-.2 5 2.5 4.4 5.9-.8 4.6-7.4 9.4-8.1 10z"
+      />
+      {/* The stitches across it, and the crack low health opens. */}
+      <path
+        className={styles.heartStitch}
+        d="M7.2 9.4l1.6 1.2M10.6 12.6l1.5 1.1M14.4 9.6l1.7-1.1"
+      />
+      {low && !broken && <path className={styles.heartCrack} d="M12 7.4l-1.3 3 2.1 1.6-1.6 3.4" />}
+      {broken && (
+        <>
+          {/* The split, in the card's colour, cut right through; then its edges. */}
+          <path className={styles.heartSplit} d="M12 6.2l-1.5 3.9 2.3 1.8-1.9 3.9 1.1 4.6" />
+          <path className={styles.heartCrack} d="M12 6.2l-1.5 3.9 2.3 1.8-1.9 3.9 1.1 4.6" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Stamina's mark: a gust drawn by hand, in the heart's hand (#296 round 5 review). */
+function StaminaMark() {
+  return (
+    <svg
+      className={styles.staminaMark}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      data-testid="stamina-mark"
+    >
+      <path d="M3.5 9.2h10.8c2.4 0 3.6-1.3 3.6-2.9 0-1.5-1.2-2.6-2.6-2.6-1.3 0-2.3.9-2.5 2" />
+      <path d="M3 13.4h15.2c2 0 3.3 1.2 3.3 2.8 0 1.7-1.3 2.9-2.9 2.9-1.4 0-2.4-.9-2.6-2.1" />
+      <path d="M5.2 17.4h6.4" />
+    </svg>
+  );
+}
+
+export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean }) {
+  const lastHit = useGameState((s) => s.lastHit);
+  // The heartbeat: while low, a beat now and then, quiet, on the UI bus.
+  useEffect(() => {
+    if (!view.low) return;
+    playHeartbeat(audioEngine());
+    const id = setInterval(() => playHeartbeat(audioEngine()), HEARTBEAT_EVERY_MS);
+    return () => clearInterval(id);
+  }, [view.low]);
+  const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
+  return (
+    <section
+      className={`hud-legible ${styles.vitals}`}
+      data-testid="vitals"
+      data-keep-clear
+      data-shown={view.shown ? 'true' : 'false'}
+      data-low={view.low ? 'true' : 'false'}
+      data-touch={touch ? 'true' : 'false'}
+      aria-label="Vitals"
+    >
+      <div className={styles.healthRow}>
+        <HeartMark low={view.low} broken={view.health <= 0} />
+        <div className={styles.trackBox}>
+          <div
+            className={styles.healthTrack}
+            role="meter"
+            aria-label="Health"
+            aria-valuemin={0}
+            aria-valuemax={view.healthMax}
+            aria-valuenow={view.health}
+            data-testid="health-bar"
+          >
+            <div className={styles.healthFill} style={{ width: pct(view.fraction) }} />
+            {view.lost && (
+              <div
+                key={lastHit?.seq}
+                className={styles.lostChip}
+                data-testid="health-lost-chip"
+                style={{
+                  left: pct(view.lost.to),
+                  width: pct(view.lost.from - view.lost.to),
+                  animationDuration: `${LOST_MS}ms`,
+                }}
+              />
+            )}
+          </div>
+        </div>
+        {/* #296 round 8 review: what the hit took sits in line, between the bar and the number,
+            so the card needs no room above the bar and its rows stay centred. */}
+        {/* #296 round 10 review ("the bar fills only 40% of its card"): the end column holds
+            the number alone, and "−N" takes its place while it shows, so the bar runs longer. */}
+        <span className={styles.healthEnd}>
+          <span
+            className={styles.healthValue}
+            data-testid="health-value"
+            data-under={view.lost ? 'true' : 'false'}
+          >
+            {view.health}
+          </span>
+          {view.lost && (
+            <span
+              key={lastHit?.seq}
+              className={styles.lostValue}
+              data-testid="health-lost"
+              style={{ animationDuration: `${LOST_MS}ms` }}
+            >
+              −{view.lost.amount}
+            </span>
+          )}
+        </span>
+      </div>
+      {view.stamina && (
+        <div
+          className={styles.staminaRow}
+          data-testid="stamina"
+          data-tired={view.stamina.tired ? 'true' : 'false'}
+        >
+          <StaminaMark />
+          <div
+            className={styles.staminaTrack}
+            role="meter"
+            aria-label="Stamina"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(view.stamina.fraction * 100)}
+          >
+            <div className={styles.staminaFill} style={{ width: pct(view.stamina.fraction) }} />
+          </div>
+          {/* #296 round 7: inside the card, on the stamina row, where health's number stands
+              above it. Plain text, never over the bar. Round 10: one word, so it fits the
+              narrower end column and the two bars stay one length. */}
+          {view.stamina.tired ? (
+            <span
+              className={styles.tired}
+              data-testid="too-tired"
+              role="status"
+              aria-label="Too tired"
+            >
+              Tired
+            </span>
+          ) : (
+            <span className={styles.end} aria-hidden="true" />
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Low health at the edges of the screen (#337): a dim red rim that breathes slowly (held still
+ * with reduced motion). The middle stays clear, so it never hides an enemy.
+ */
+export function LowHealthEdge({ low }: { low: boolean }) {
+  if (!low) return null;
+  return <div className={styles.lowEdge} data-testid="low-health-edge" aria-hidden="true" />;
+}
+
+/** The aim point's height on screen, px (`--crosshair-y`, a percentage of the screen). */
+function crosshairY(): number {
+  const v = parseFloat(
+    getComputedStyle(document.documentElement).getPropertyValue('--crosshair-y'),
+  );
+  return (Number.isFinite(v) ? v / 100 : 0.5) * window.innerHeight;
+}
+
+/** The safe area's bottom inset, px (read when a hit lands, which is rare). */
+function safeBottom(): number {
+  const probe = document.createElement('div');
+  probe.style.cssText =
+    'position:fixed;bottom:0;height:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden';
+  document.body.appendChild(probe);
+  const inset = parseFloat(getComputedStyle(probe).paddingBottom) || 0;
+  probe.remove();
+  return inset;
+}
+
+/** Room kept under the ring's lowest point for the arrowhead and the screen's edge, px. */
+const RING_FLOOR_GAP = 22;
+
+/**
+ * Where the newest hit came from (#337): an arc on a ring round the aim point, toward the attacker
+ * as the camera turns, behind included. The ring's lower half bends round the player, never across
+ * them (`ringBelow`). Gone after `HIT_MS`.
+ */
+export function HitMark() {
+  const hit = useGameState((s) => s.lastHit);
+  const me = useGameState((s) =>
+    s.localEntityId === null ? undefined : s.entities[s.localEntityId]?.transform,
+  );
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    if (!hit?.source) return;
+    setLive(true);
+    const t = setTimeout(() => setLive(false), HIT_MS);
+    return () => clearTimeout(t);
+  }, [hit]);
+  if (!live || !hit?.source || !me) return null;
+  const deg = hitBearing(me, hit.source);
+  const cy = crosshairY();
+  const player = playerOnScreen();
+  const below = ringBelow(cy, player, window.innerHeight - safeBottom() - RING_FLOOR_GAP);
+  const slash = hitSlashPath(deg, window.innerWidth / 2, cy, below, player);
+  // The slash may have turned round the ring, clear of the player: the arc follows it.
+  const ring = slash ? hitRingPath(deg, window.innerWidth / 2, cy, below, player) : '';
+  return (
+    <div
+      key={hit.seq}
+      className={styles.hitMark}
+      data-testid="hit-mark"
+      data-side={hitSide(deg)}
+      data-angle={Math.round(deg)}
+      data-blocked={hit.blocked ? 'true' : 'false'}
+      style={{ animationDuration: `${HIT_MS}ms` }}
+      aria-hidden="true"
+    >
+      <svg>
+        <path className={styles.hitRing} d={ring} data-testid="hit-ring" />
+        <path className={styles.hitSlash} d={slash} data-testid="hit-slash" />
+      </svg>
+    </div>
+  );
+}

@@ -30,6 +30,9 @@
   /* The fixed heights of the top-left and top-right panels on touch, and the gap under each. */
   --hud-code-block: 74px;
   --hud-xp-block: 60px;
+  /* The vitals card's slot (#337): the card with stamina showing (66 px; "Too tired" is inside it
+     since #296 round 7), and the gap under it. */
+  --hud-vitals-block: 74px;
   --hud-clock-block: 62px;
   --color-pine: #121a20;
   --color-far-pine: #1b2633;

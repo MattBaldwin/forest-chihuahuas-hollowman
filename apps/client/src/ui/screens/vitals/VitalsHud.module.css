@@ -1,0 +1,456 @@
+/*
+ * Vitals (#337): health, stamina and the hit mark, in the HUD panel style of #296.
+ *
+ * The card sits first in the top-left column, inside the safe area and clear of both thumbs; the
+ * game code, the XP bar and the chat feed follow under it (`--hud-vitals-height`, set by the HUD).
+ * Its slot keeps one height (`--hud-vitals-block`) whether or not stamina shows, so nothing under
+ * it moves while stamina comes and goes; it collapses only when the card fades out.
+ */
+.vitals {
+  position: absolute;
+  top: max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
+  left: max(var(--space-5), calc(env(safe-area-inset-left) + var(--hud-safe-gap)));
+  width: min(196px, calc(100vw - 2 * var(--space-5)));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  /* #296 round 8: both rows end in one column (`--vitals-end`: "−N" and the number, or "Too
+     tired"), so the bars are one length, and the two marks share one column at the left. */
+  /* #296 round 10 review: 28, the number alone ("−N" takes its place), so the bars run longer:
+     about 56% of the card, not 40%. */
+  --vitals-end: 28px;
+  gap: 7px;
+  padding: 7px 10px 10px;
+  background: var(--hud-panel-bg);
+  border: 1px solid var(--hud-panel-border);
+  border-radius: var(--hud-panel-radius);
+  pointer-events: none;
+  opacity: 1;
+  transition:
+    opacity 600ms ease,
+    border-color 300ms ease;
+}
+
+/* (Over `.hud-legible`'s padding, which comes later.) #296 round 8 review: "−N" now sits in line, so the rows are centred: the same room above and
+   below them, with one row or two. */
+section.vitals {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+/* As wide as the row to the clock allows upright (12 pt clear of it), for 86 pt bars. */
+.vitals[data-touch='true'] {
+  width: 188px;
+}
+
+/* Full health, rested, nothing near: fade out, as #91's HUD does. */
+.vitals[data-shown='false'] {
+  opacity: 0;
+}
+
+.vitals[data-low='true'] {
+  border-color: rgb(233 139 139 / 55%);
+}
+
+.healthRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+}
+
+.heart {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  overflow: visible;
+}
+
+.heartBody {
+  fill: rgb(155 22 22 / 85%);
+  stroke: var(--color-ink);
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.heartStitch {
+  fill: none;
+  stroke: rgb(228 232 234 / 70%);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+
+/* At 0 the heart is split through: a gap in the card's own colour. */
+.heartSplit {
+  fill: none;
+  stroke: rgb(17 23 29);
+  stroke-width: 2.6;
+  stroke-linejoin: miter;
+}
+
+.heartCrack {
+  fill: none;
+  stroke: var(--color-night);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Low: the heart beats with the sound (still with reduced motion). */
+.heart[data-low='true'] {
+  transform-origin: 50% 60%;
+  animation: heart-beat 1.3s ease-out infinite;
+}
+
+/*
+ * The bar: a dark groove with a warm rim (the XP track's look, #296), a thicker one, filled with
+ * a deep red. The number beside it carries the value, so colour is never the only cue.
+ */
+.healthTrack {
+  position: relative;
+  flex: 1;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: rgb(9 12 16 / 70%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 196 92 / 28%),
+    inset 0 1px 2px rgb(0 0 0 / 60%);
+}
+
+.healthFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #d4473a 0%, #9b1616 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%);
+  transition: width 180ms ease-out;
+}
+
+/* Low: the fill is hatched as well as darker, so it reads without colour. */
+.vitals[data-low='true'] .healthFill {
+  background:
+    repeating-linear-gradient(-45deg, rgb(9 12 16 / 45%) 0 2px, transparent 2px 5px),
+    linear-gradient(180deg, #d4473a 0%, #9b1616 100%);
+}
+
+/* What the hit just took: a pale piece after the fill that drains away. */
+.lostChip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgb(255 226 180 / 90%);
+  transform-origin: 0 50%;
+  animation: lost-drain ease-in forwards;
+}
+
+/* The row's end column: the number, right-aligned, and "−N" over it in the same place while it
+   shows (#296 round 10: one cell, so the bar runs longer). The number comes back as "−N" fades. */
+.healthEnd {
+  flex: none;
+  display: grid;
+  align-items: center;
+  justify-items: end;
+  width: var(--vitals-end);
+}
+
+.healthEnd > * {
+  grid-area: 1 / 1;
+}
+
+.healthValue[data-under='true'] {
+  animation: value-back ease-in forwards;
+  animation-duration: 1600ms;
+}
+
+@keyframes value-back {
+  0%,
+  60% {
+    opacity: 0;
+  }
+
+  100% {
+    opacity: 1;
+  }
+}
+
+.healthValue {
+  flex: none;
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.vitals[data-low='true'] .healthValue {
+  color: var(--color-danger-text);
+}
+
+/* The bar and its draining chip. */
+.trackBox {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+}
+
+/* "−N" (#337; #296 round 8 review): in line, between the bar and the number, never over the
+   bar. It pops in and fades as the chip drains. */
+.lostValue {
+  /* In the flow: whatever is drawn round it is placed against it, not the row. */
+  position: relative;
+  flex: none;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: rgb(255 226 180);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  /* #296 round 6 review: one outline. A border over a fill a shade off the card's read as two
+     edges a few pixels apart at 3×: one fill, one ring drawn inside it. */
+  background: rgb(52 26 12);
+  border: 0;
+  box-shadow: inset 0 0 0 1.5px rgb(255 160 60 / 60%);
+  border-radius: 999px;
+  animation: lost-pop ease-out forwards;
+}
+
+@keyframes lost-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+
+  18% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  70% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+.staminaRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 14px;
+  /* #296 round 5 review: its own mark under the heart; round 8: a bar exactly as long as
+     health's, its end column kept whether or not "Too tired" shows. */
+  position: relative;
+}
+
+.end {
+  flex: none;
+  width: var(--vitals-end);
+}
+
+.staminaMark {
+  flex: none;
+  width: 20px;
+  height: 14px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--color-moon);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 80%));
+}
+
+.staminaRow[data-tired='true'] .staminaMark {
+  stroke: var(--color-fog);
+}
+
+.staminaTrack {
+  position: relative;
+  flex: 1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgb(9 12 16 / 70%);
+  box-shadow: inset 0 0 0 1px rgb(201 216 230 / 22%);
+}
+
+.staminaFill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--color-moon);
+  transition: width 150ms linear;
+}
+
+/* Too tired: the bar empties to grey at once (no shrinking stub left as the guard breaks) and
+   says so. */
+.staminaRow[data-tired='true'] .staminaFill {
+  background: var(--color-fog);
+  transition: none;
+}
+
+/* #296 round 6 review: the whole track stays, its empty length hatched, so an empty bar still
+   reads as a bar (not a stub) and without colour. */
+.staminaRow[data-tired='true'] .staminaTrack {
+  background:
+    repeating-linear-gradient(-45deg, rgb(201 216 230 / 22%) 0 1.5px, transparent 1.5px 4.5px),
+    rgb(9 12 16 / 70%);
+}
+
+/* #296 round 7: inside the card, at the end of the stamina row (no tab hanging under the card),
+   in the column health's number uses (round 8). */
+.tired {
+  flex: none;
+  width: var(--vitals-end);
+  text-align: right;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  line-height: 12px;
+  letter-spacing: 0.02em;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+/* The low-health rim: the edges only, dim, so an enemy in the middle is never hidden. */
+/*
+ * Low health's rim: the outer edge only, and faint. It is drawn under the touch controls (their
+ * discs keep their contrast), and at its darkest (the far corners) it takes at most 24% off a
+ * foe standing there, so nothing at the edge is hidden.
+ */
+.lowEdge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 50%,
+    transparent 66%,
+    rgb(122 18 18 / 12%) 84%,
+    rgb(122 18 18 / 24%) 100%
+  );
+  animation: edge-breathe 2.6s ease-in-out infinite alternate;
+}
+
+/* The hit mark: a short slash on a ring round the aim point, pointing out to the blow (screen px,
+   see `hitSlashPath`). */
+.hitMark {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  animation: hit-fade ease-out forwards;
+}
+
+.hitMark svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.hitSlash {
+  fill: var(--color-ember);
+  /* A dark edge so it reads over a bright sky or snow; painted under the fill. */
+  stroke: rgb(9 12 16 / 75%);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+/* The ring the slash sits on (#296 round 8): thin and light, with a dark edge under it so it
+   reads over sky and snow; the slash is the only filled thing on it. */
+.hitRing {
+  fill: none;
+  stroke: rgb(255 236 214 / 70%);
+  stroke-width: 2;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 1.5px rgb(9 12 16 / 90%));
+}
+
+/* A blocked blow: the same mark, cold (it got through, but little). */
+.hitMark[data-blocked='true'] .hitSlash {
+  fill: var(--color-moon);
+}
+
+@keyframes lost-drain {
+  0%,
+  45% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+
+  100% {
+    transform: scaleX(0);
+    opacity: 0.6;
+  }
+}
+
+@keyframes lost-fade {
+  0%,
+  60% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes heart-beat {
+  0%,
+  40%,
+  100% {
+    transform: scale(1);
+  }
+
+  12% {
+    transform: scale(1.16);
+  }
+
+  26% {
+    transform: scale(1.08);
+  }
+}
+
+@keyframes edge-breathe {
+  from {
+    opacity: 0.65;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hit-fade {
+  0%,
+  55% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .heart[data-low='true'],
+  .lowEdge {
+    animation: none;
+  }
+
+  .lostChip,
+  .lostValue {
+    animation: lost-fade linear forwards;
+  }
+
+  .healthFill,
+  .staminaFill {
+    transition: none;
+  }
+}

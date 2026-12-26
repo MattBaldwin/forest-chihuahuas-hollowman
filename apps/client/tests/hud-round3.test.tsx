@@ -47,9 +47,11 @@ describe('touch chat feed', () => {
     const css = src('ui/screens/comms/comms.module.css');
     const feed = css.slice(css.indexOf(".hud[data-feed='top'][data-open='false']"));
     expect(feed).toMatch(/top: calc\([^;]*--hud-left-top[^;]*--hud-xp-height/);
-    // Under the code, and upright under the top-right row too.
-    expect(src('ui/screens/GameHud.module.css')).toMatch(
-      /--hud-left-top: max\(var\(--hud-code-height, 0px\), var\(--hud-row-clear\)\)/,
+    // Under the vitals card and the code (#337), and upright under the top-right row too.
+    const hud = src('ui/screens/GameHud.module.css');
+    expect(hud).toMatch(/--hud-code-top: var\(--hud-vitals-height, 0px\)/);
+    expect(hud).toMatch(
+      /--hud-left-top: max\(\s*calc\(var\(--hud-code-top\) \+ var\(--hud-code-height, 0px\)\),\s*var\(--hud-row-clear\)\s*\)/,
     );
     // 10 pt inside the safe area's left edge (#296 round 4).
     expect(feed).toMatch(

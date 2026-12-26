@@ -140,9 +140,8 @@
   box-shadow: 0 1px 6px rgb(0 0 0 / 35%);
 }
 
-.button[data-secondary='true'] > svg {
-  opacity: 0.75;
-}
+/* #296 round 7: one rule for dimming. The quieter tier keeps its thinner rim, but its glyph is
+   at full strength: only what the player can't do now is dimmed. */
 
 .button[data-visible='false'] {
   opacity: 0;
@@ -329,6 +328,26 @@
    GATHER in the armed column read dimmer than its amber disc. */
 .button[data-ready='true'] > svg {
   opacity: 1;
+}
+
+/* #296 round 7: an action the player's stamina can't pay for has the same look as Use with
+   nothing to use: one look, and one rule, for "not now". It keeps its size and place. */
+.button[data-afford='false'] {
+  color: var(--color-ink);
+}
+
+.button[data-afford='false']::before {
+  border-color: rgb(201 216 230 / 18%);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 35%);
+}
+
+.button[data-afford='false'] > svg {
+  opacity: 0.45;
+}
+
+/* The word dims with the glyph (round 7 captures: a bright caption read as "ready"). */
+.button[data-afford='false'] .caption {
+  color: var(--color-ink-soft);
 }
 
 /* Not available (#296 round 5 review: one look for it): the disc stays, its glyph and caption

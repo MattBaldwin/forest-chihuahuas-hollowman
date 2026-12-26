@@ -102,6 +102,7 @@ import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
+import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, type TagKind } from '../camera/tag-place';
 import { setTagSpot, tagSize } from '../state/tag-store';
@@ -239,6 +240,7 @@ export function createGameScene({
       playerBounds.z = local.z;
       player = projectBounds(playerBounds, camera.camera, width, height, playerRect);
     }
+    setPlayerOnScreen(player);
     const layout = {
       width,
       height,

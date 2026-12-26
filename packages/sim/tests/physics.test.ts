@@ -207,6 +207,7 @@ describe('sim physics integration', () => {
       'campfire', // #52: after the light system burnt the fire's fuel
       'interaction',
       'xp-awards',
+      'exhaustion', // #337: last, it reports where the tick ended
     ]);
     sim.removePlayer('p');
     expect(sim.physics.hasCharacter(eid)).toBe(false);

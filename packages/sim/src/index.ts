@@ -42,6 +42,7 @@ export { transferStack, type TransferResult } from './inventory/transfer';
 export { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
 export { DEFAULT_COMBAT, STAT_LIMITS, type CombatConfig } from './combat/config';
 export {
+  canBlock,
   combatPhase,
   idleCombat,
   moveModifiers,
@@ -52,6 +53,7 @@ export {
   type MoveModifiers,
   type ResolvedAttack,
 } from './combat/combat';
+export { affordableActions, type AffordableActions } from './combat/afford';
 export { mitigate, resolveHit, strikeHeight, sweepStrike, type HitOutcome } from './combat/hits';
 export {
   createWeaponLookup,

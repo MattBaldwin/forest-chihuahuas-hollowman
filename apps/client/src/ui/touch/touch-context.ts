@@ -114,6 +114,9 @@ export function selectThreat(s: ClientGameState, at = clock()): boolean {
 
 onGameEvents((events) => receiveThreatEvents(events, gameStore.getState().localEntityId));
 
+// #296 round 7: what the player can't afford lives with the game state (it reads the sim's rule).
+export { CANT, selectUnaffordable } from '../../state/affordable';
+
 /** Whether the local player is down (#42): they can only crawl, so the fight buttons go. */
 export function selectDowned(s: ClientGameState): boolean {
   if (s.localEntityId === null) return false;

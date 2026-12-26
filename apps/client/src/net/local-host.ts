@@ -38,6 +38,7 @@ import {
   SPAR_TEEN_ID,
   sparButtons,
   sparSpawns,
+  type DuelistOptions,
   type SparRole,
   type SparSpawn,
 } from './sparring';
@@ -97,7 +98,13 @@ export interface LocalGameOptions {
    * The sparring ground (`?spar=1`, dev and test builds only; see `sparring.ts`): scripted
    * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
    */
-  sparring?: { teenAppearance?: Appearance; deathRules?: DeathRulesDef; downYou?: boolean };
+  sparring?: {
+    teenAppearance?: Appearance;
+    deathRules?: DeathRulesDef;
+    downYou?: boolean;
+    /** How the duelist fights, for captures of a hurt player (#337). */
+    duelist?: DuelistOptions;
+  };
   /**
    * Start Day 1 at this phase instead of `DAY` (#215: the luminance guard and captures at
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
@@ -298,7 +305,11 @@ export class LocalGameHost {
       teen = sim.snapshot().entities[id]?.transform ?? null;
     }
     // `?spar=down` has only the executioner, which comes later: nothing stands in the way.
-    if (!downYou) for (const spawn of sparSpawns(local, teen)) this.spawnSparFighter(sim, spawn);
+    if (!downYou) {
+      for (const spawn of sparSpawns(local, teen, this.options.sparring?.duelist)) {
+        this.spawnSparFighter(sim, spawn);
+      }
+    }
     sim.events.drain();
   }
 

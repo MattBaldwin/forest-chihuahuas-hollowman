@@ -200,8 +200,16 @@ function spend(stamina: StaminaState, cost: number): void {
 }
 
 /** Whether the pool can pay for an action now. */
-export function canAfford(stamina: StaminaState, cost: number): boolean {
+export function canAfford(
+  stamina: Readonly<Pick<StaminaState, 'current' | 'exhausted'>>,
+  cost: number,
+): boolean {
   return !stamina.exhausted && stamina.current >= cost;
+}
+
+/** Whether a held block can go up now: not exhausted, some stamina left. */
+export function canBlock(stamina: Readonly<Pick<StaminaState, 'current' | 'exhausted'>>): boolean {
+  return !stamina.exhausted && stamina.current > 0;
 }
 
 const isAttack = (a: CombatAction) => a === 'LIGHT_ATTACK' || a === 'HEAVY_ATTACK';
@@ -290,12 +298,7 @@ export function stepCombat(
 
   // 4. A held block goes up whenever the combatant is free and has stamina left. Only a block
   //    pressed this tick, outside the re-arm time of the last release, can parry.
-  if (
-    c.action === 'NONE' &&
-    hasButton(input.buttons, 'BLOCK') &&
-    !stamina.exhausted &&
-    stamina.current > 0
-  ) {
+  if (c.action === 'NONE' && hasButton(input.buttons, 'BLOCK') && canBlock(stamina)) {
     c.action = 'BLOCK';
     c.elapsed = 0;
     c.parryable =

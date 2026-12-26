@@ -25,7 +25,13 @@ import {
   wantsTestStart,
 } from './starter-kit';
 import { soloBots } from './solo-bots';
-import { sparDeathRules, sparDownRules, sparDownsYou, wantsSparring } from './sparring';
+import {
+  duelistOptions,
+  sparDeathRules,
+  sparDownRules,
+  sparDownsYou,
+  wantsSparring,
+} from './sparring';
 import type { ResumeTicket } from './resume-ticket';
 import type { GameTransport } from './transport';
 
@@ -177,6 +183,7 @@ export async function createTransport(
       : {
           ...(teen ? { teenAppearance: teen } : {}),
           ...(deathRules ? { deathRules: sparDeathRules(deathRules, search) } : {}),
+          duelist: duelistOptions(search),
         };
     const options = {
       seed,
