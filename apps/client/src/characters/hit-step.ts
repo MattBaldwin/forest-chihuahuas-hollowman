@@ -40,6 +40,13 @@ const DIP = [0.07, 0.22] as const;
 /** ... and how far they go with it (m). */
 const SHIFT = [0.18, 0.2] as const;
 const TURN = [0.55, 0.3] as const;
+/**
+ * One struck on the run loses a step (s): the stride catches, the knees give (m), and the next steps
+ * hurry to make it up. How fast the stride goes in each part, and until when.
+ */
+const CATCHES = [0.4, 0.11] as const;
+const HURRIES = [1.5, 0.33] as const;
+const TRIPS = 0.13;
 const LIGHT_SECONDS = 0.56;
 const HEAVY_SECONDS = 1.1;
 /** Already moving on the frame the blow lands (s). */
@@ -59,6 +66,9 @@ const PUSHED = 0.4;
 const SINK_MOST = 0.24;
 /** How fast it lets go when the body has something else to do (1/s). */
 const LET_GO = 14;
+
+/** What the blow before still had the hips do dies away over this long (s). */
+const LEFT_OVER = 0.3;
 
 const want = new Vector3();
 const flat = (a: Vector3, b: Vector3): number => Math.hypot(a.x - b.x, a.z - b.z);
@@ -80,6 +90,10 @@ export class HitStep {
   /** The way the blow pushes (world, level, length 1). */
   private readonly push = new Vector3();
   private twist = 0;
+  /** How far the hips are moved and turned now, and what of it an earlier blow left (world m, rad). */
+  private readonly moved = new Vector3();
+  private readonly left = new Vector3();
+  private readonly turned = new Float64Array(2);
   private strength = 0;
   private heavy = 0;
   /** The foot that steps first. */
@@ -91,6 +105,8 @@ export class HitStep {
   private readonly over = [false, false];
   private t = Number.POSITIVE_INFINITY;
   private weight = 0;
+  /** It walked or ran as the blow landed. */
+  private ran = false;
   /** [0]: how fast it goes (m/s). [1]: how far the feet are held by the blow (0..1). */
   private readonly own = new Float64Array(2);
 
@@ -106,13 +122,22 @@ export class HitStep {
   hit(x: number, z: number, strength: number, twist: number): void {
     const n = Math.hypot(x, z);
     if (n < 1e-6) return;
+    // They go on from where the last blow has them, or they would spring back in one frame.
+    if (this.active) {
+      this.left.copy(this.moved);
+      this.turned[1] = this.turned[0]!;
+    } else {
+      this.left.set(0, 0, 0);
+      this.turned[1] = 0;
+    }
     this.push.set(x / n, 0, z / n);
     this.twist = twist;
     this.strength = strength;
     this.heavy = 0;
     this.t = FIRST;
     this.weight = 1;
-    this.own[1] = this.own[0]! > WALKS ? 0 : 1;
+    this.ran = this.own[0]! > WALKS;
+    this.own[1] = this.ran ? 0 : 1;
     this.rig.hips.updateWorldMatrix(true, true);
     for (let i = 0; i < 2; i++) this.rig.legs[i]![2].getWorldPosition(this.stood[i]!);
     const [l, r] = this.stood;
@@ -129,6 +154,24 @@ export class HitStep {
     this.heavy = 1;
     // It stops them where they are.
     this.own[1] = 1;
+  }
+
+  /** The foot that gave way to the last blow. */
+  get gaveWay(): 0 | 1 {
+    return this.first;
+  }
+
+  /** It was struck on the run, and has yet to find its stride again. */
+  private get trips(): boolean {
+    return this.active && this.ran && !this.heavy && this.t < HURRIES[1] + LEFT_OVER;
+  }
+
+  /** How fast the stride goes now (a share of what the ground asks for). */
+  get stride(): number {
+    if (!this.trips) return 1;
+    const { t } = this;
+    if (t < CATCHES[1]) return CATCHES[0];
+    return t < HURRIES[1] ? HURRIES[0] : 1;
   }
 
   /** How fast it goes, every frame (m/s): whether it walked as a blow landed. */
@@ -154,8 +197,12 @@ export class HitStep {
     for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
 
     want.copy(push).multiplyScalar(give * SHIFT[heavy]!);
-    want.y -= give * DIP[heavy]!;
-    rig.moveHips(want, this.twist * give * TURN[heavy]!);
+    want.y -= give * (this.trips ? TRIPS : DIP[heavy]!);
+    const still = (1 - ease((t - FIRST) / LEFT_OVER)) * weight;
+    want.addScaledVector(this.left, still);
+    this.moved.copy(want);
+    this.turned[0] = this.twist * give * TURN[heavy]! + this.turned[1]! * still;
+    rig.moveHips(want, this.turned[0]!);
 
     let gone = 0;
     for (let i = 0; i < 2; i++) gone = Math.max(gone, flat(this.stood[i]!, rig.goal(i)));

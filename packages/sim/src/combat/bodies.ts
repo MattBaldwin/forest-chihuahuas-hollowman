@@ -43,6 +43,18 @@ const LEAST_SHARE = 0.08;
 /** How much of the speed a body in the way takes off a walk goes into walking round it (#310). */
 const ROUND = 0.8;
 
+/** Beyond this much more than the two bodies' radii nothing here has a say (m). */
+const AROUND = 1.5;
+
+/**
+ * Whether two bodies are certainly too far apart to matter: a cheap look before the exact one, for
+ * every pair in the forest is asked about every tick.
+ */
+export function farApart(dx: number, dz: number, radius: number): boolean {
+  const far = radius + PLAYER_RADIUS + AROUND + 0.01;
+  return dx * dx + dz * dz > far * far;
+}
+
 /**
  * The slowest `a` may be moving away from `b`, `distance` off (m/s; below 0: how fast it may still
  * close in). It nears `stop` ever slower, and closer than that it is eased back out.
@@ -82,8 +94,9 @@ export function moveAmong(
 ): { vx: number; vz: number } {
   let near: { d: number; b: Body }[] | null = null;
   for (const b of bodies) {
+    if (farApart(p.x - b.x, p.z - b.z, b.radius)) continue;
     const d = Math.hypot(p.x - b.x, p.z - b.z);
-    if (d < b.radius + PLAYER_RADIUS + 1.5 && level(p.y, PLAYER_HEIGHT, b)) {
+    if (d < b.radius + PLAYER_RADIUS + AROUND && level(p.y, PLAYER_HEIGHT, b)) {
       near ??= [];
       near.push({ d, b });
     }
@@ -140,7 +153,7 @@ export function giveWay(
 ): { x: number; z: number } | null {
   const reach = b.radius + PLAYER_RADIUS;
   const d = Math.hypot(b.x - p.x, b.z - p.z);
-  if (d > reach + 1.5 || !level(p.y, PLAYER_HEIGHT, b)) return null;
+  if (d > reach + AROUND || !level(p.y, PLAYER_HEIGHT, b)) return null;
   const nx = d > 1e-4 ? (b.x - p.x) / d : -1;
   const nz = d > 1e-4 ? (b.z - p.z) / d : 0;
   const least = awayAtLeast(d, reach - SOFT);

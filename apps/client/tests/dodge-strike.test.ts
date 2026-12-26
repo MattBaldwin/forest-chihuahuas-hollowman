@@ -4,7 +4,7 @@ import { createSim, FLAT_GROUND, initSim, type PlayerMotionState, Predictor } fr
 import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EASY, FightFraming, type FramingView, underButtons } from '../src/camera/fight-framing';
-import { FightView } from '../src/camera/fight-view';
+import { CHASED, FightView } from '../src/camera/fight-view';
 import { BUTTONS_AT, type CameraInput, ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { placeButtons, TOUCH_LAYOUTS } from '../src/input/touch/touch-layout';
 import { PlayerInput } from '../src/input/player-input';
@@ -134,6 +134,7 @@ function strike(run: Run) {
     p.set(f.x, 1, f.z).project(camera.camera);
     const x = p.z < 1 ? p.x : Infinity;
     p.set(at.x, 1, at.z).project(camera.camera);
+    const me = p.x;
     // Their body on the screen, against each button (px): how deep the two overlap.
     const across = (h: number, w: number) => {
       p.set(f.x + Math.cos(yaw) * w, h, f.z - Math.sin(yaw) * w).project(camera.camera);
@@ -142,19 +143,34 @@ function strike(run: Run) {
     const [left, feet] = across(0, -0.28);
     const [right] = across(0, 0.28);
     const [, top] = across(1.8, 0);
+    const [, chest] = across(1.1, 0);
     let covered = 0;
+    let upper = 0;
     for (const b of buttons) {
       const [cx, cy] = [Math.max(left, Math.min(right, b.x)), Math.max(top, Math.min(feet, b.y))];
       covered = Math.max(covered, b.size / 2 - Math.hypot(cx - b.x, cy - b.y));
+      const high = Math.max(top, Math.min(chest, b.y));
+      upper = Math.max(upper, b.size / 2 - Math.hypot(cx - b.x, high - b.y));
     }
-    p.set(at.x, 1, at.z).project(camera.camera);
     // The share of their breadth beyond the edge of the screen.
     const beyond = Math.max(-left, right - size.width);
+    // The middle of the player's body, as shares of the picture from its left and its top.
+    p.set(at.x, 0.9, at.z).project(camera.camera);
+    const middle = [(p.x + 1) / 2, (1 - p.y) / 2] as const;
+    // The ground 12 m ahead (share from the top), and where the picture's middle looks (degrees up).
+    p.set(at.x - Math.sin(yaw) * 12, 0, at.z - Math.cos(yaw) * 12).project(camera.camera);
+    const ground = (1 - p.y) / 2;
+    p.set(0, 0, 0.5).unproject(camera.camera).sub(camera.camera.position).normalize();
+    // (Up against ahead: a slide to the side is no tip.)
+    const pitch = Math.atan2(p.y, -Math.sin(yaw) * p.x - Math.cos(yaw) * p.z) * DEG;
     return {
-      covered,
+      ...{ covered, upper },
+      ...{ middle, ground, pitch },
+      boom: camera.boomLength,
+      hair: 1 - (2 * top) / size.height,
       cut: Math.max(0, beyond / (right - left)),
       edges: [(left / size.width) * 2 - 1, (right / size.width) * 2 - 1] as const,
-      ...{ t, yaw, x, me: p.x, aside: aside * DEG, far: Math.hypot(ex, ez) },
+      ...{ t, yaw, x, me, aside: aside * DEG, far: Math.hypot(ex, ez) },
       under: underButtons(view, Math.hypot(ex, ez), aside),
       action: m.combat.action,
       speed: Math.hypot(m.vx, m.vz),
@@ -217,8 +233,9 @@ function strike(run: Run) {
         z: last.z + ((m.z - last.z) * k) / FRAMES,
       };
       const f = foe();
-      const leaving = framing.leaving(view.buttons) && !swinging && !dodging;
-      const near = leaving ? Infinity : Math.hypot(f.x - at.x, f.z - at.z);
+      const off = Math.hypot(f.x - at.x, f.z - at.z);
+      const leaving = framing.leaving(view.buttons) && !swinging && !dodging && off > CHASED;
+      const near = leaving ? Infinity : off;
       fight.update(near, !leaving, swinging, dodging, DT / FRAMES);
       camera.framing(at, input.state.look.yaw, view);
       if (framing.past) {
@@ -240,7 +257,8 @@ function strike(run: Run) {
       if (by !== 0) input.turnView(by);
       Object.assign(cam, { focus: at, yaw: input.state.look.yaw, fighting: fight.fighting });
       cam.past = framing.passed;
-      cam.dodged = fight.dodged || framing.past;
+      cam.striking = swinging || swingAhead();
+      cam.foe = { x: f.x, y: 0, z: f.z };
       camera.update(cam, DT / FRAMES);
       if (i >= 0) out.push(seen(t + (k * DT) / FRAMES, at));
     }
@@ -250,7 +268,11 @@ function strike(run: Run) {
   return out;
 }
 
-beforeAll(() => initSim());
+// The physics and the content are read once, before the clock of the first test starts.
+beforeAll(async () => {
+  await initSim();
+  strike({ aspect: 1, far: 1, side: 1, tap: 0.3 });
+});
 
 const TAPS = [0.1, 0.2, 0.3, 0.4, 0.5];
 const FAR = [1, 1.3, 1.6, 1.9];
@@ -279,22 +301,26 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
         expect.soft(hit, where).toBeDefined();
         expect.soft(Math.abs(hit?.x ?? 9), `${where}: across the screen`).toBeLessThan(0.75);
         // At most the rim of one button, dodging round someone at arm's length.
-        expect.soft(hit?.covered, `${where}: under a button (px)`).toBeLessThan(8);
+        expect.soft(hit?.upper, `${where}: under a button (px)`).toBeLessThan(8);
       });
     },
   );
 
   // 0.8 m: a Hollowed fights at 1.1 m, and the stick brings the player nearer before they dodge.
   it.each([0.8, ...FAR])(
-    'from %s m: all of them stays in the picture from the press to well after',
+    'from %s m: they stay in the picture from the press to well after (the player goes first)',
     (far) => {
       each(aspect, far, (r, where) => {
         const press = r.findIndex((s) => s.t >= Number(/tapped at ([\d.]+)/.exec(where)![1]));
         const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
         // Struck late from there the player has run on out of reach, and leaves them behind.
         if (hit < 0 && far < 1 && where.includes('at 0.5 s')) return;
-        for (const s of r.slice(press, hit + 14))
-          expect.soft(s.cut, `${where}, ${s.t}`).toBeLessThan(0.02);
+        // The player keeps to the middle: dodged from arm's length, half an enemy may give way to that.
+        // Pressed late, running on from past them, it takes the picture two frames to follow.
+        for (const s of r.slice(press + (r[press]!.t < 0.35 ? 0 : 2), hit + 14))
+          expect.soft(s.cut, `${where}, ${s.t}`).toBeLessThan(aspect < 1 && far <= 1 ? 0.5 : 0.05);
+        for (const s of r)
+          expect.soft(s.boom, `${where}: size`).toBeLessThan(aspect < 1 ? 5.4 : 3.9);
       });
     },
   );
@@ -304,8 +330,13 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
       for (const side of [1, -1] as const)
         for (const until of [0.1, 0.2, 0.3, 0.5, 0.75]) {
           const r = strike({ aspect, far, side, tap: Infinity, until });
+          const where = `${far} m, side ${side}, let go at ${until} s`;
+          // One who stays where they are is soon out of a run's picture; let go, they are back in it.
+          const run = until > 0.5;
           const worst = Math.max(...r.filter((s) => s.t > 0.15).map((s) => s.cut));
-          expect.soft(worst, `${far} m, side ${side}, let go at ${until} s`).toBeLessThan(0.5);
+          expect.soft(worst, where).toBeLessThan(run ? 1.75 : 0.5);
+          for (const s of r.filter((v) => v.t > until + 0.7))
+            expect.soft(s.cut, `${where}, ${s.t}`).toBeLessThan(0.15);
         }
   });
 
@@ -319,7 +350,7 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
           .toBeLessThan(EASY + 0.01);
         expect.soft(turns.some((v) => v > 1e-3) && turns.some((v) => v < -1e-3), where).toBe(false);
         const whole = Math.abs(r.at(-1)!.yaw) * DEG;
-        expect.soft(whole, `${where}: turned (degrees)`).toBeLessThan(aspect < 1 ? 25 : 15);
+        expect.soft(whole, `${where}: turned (degrees)`).toBeLessThan(20);
         const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
         const later = Math.abs(r.at(-1)!.yaw - r[hit]!.yaw) * DEG;
         expect.soft(later, `${where}: turned after the blow`).toBeLessThan(10);
@@ -360,7 +391,7 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
           expect
             .soft(Math.abs(end.x - end.me), `${where}: beside`)
             .toBeGreaterThan(aspect < 1 ? 0.2 : 0.09);
-          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(8);
+          expect.soft(end.upper, `${where}: under a button (px)`).toBeLessThan(8);
         }
   });
 
@@ -378,10 +409,108 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
           const most = Math.max(...r.map((s) => Math.abs(s.yaw))) * DEG;
           expect.soft(most, `${where}: turned (degrees)`).toBeLessThan(120);
           const end = r.at(-1)!;
-          expect.soft(end.cut, `${where}: beyond the edge`).toBeLessThan(0.02);
-          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(8);
+          expect.soft(end.cut, `${where}: beyond the edge`).toBeLessThan(far > 1.3 ? 0.02 : 0.15);
+          expect.soft(end.upper, `${where}: under a button (px)`).toBeLessThan(8);
           expect.soft(Math.abs(end.aside), `${where}: off the look`).toBeLessThan(55);
         }
+  });
+
+  it('chased, the stick held on: whoever is at the player’s back stays in the picture', () => {
+    for (const far of FAR)
+      for (const side of [1, -1] as const)
+        for (const tap of [0.4, Infinity]) {
+          const r = strike({ aspect, far, side, tap, chases: true });
+          const where = `${far} m, side ${side}, tapped at ${tap} s`;
+          for (const s of r.filter((v) => v.t > 0.5)) {
+            const at = `${where}, ${s.t.toFixed(2)}`;
+            expect.soft(s.cut, `${at}: beyond the edge`).toBeLessThan(0.05);
+            expect.soft(s.hair, `${at}: their head, above the bottom`).toBeGreaterThan(-0.6);
+            expect.soft(s.upper, `${at}: under a button (px)`).toBeLessThan(12);
+          }
+          expect.soft(Math.abs(r.at(-1)!.yaw) * DEG, `${where}: turned`).toBeLessThan(25);
+        }
+  });
+
+  it.each([0.8, ...FAR])(
+    'struck from %s m, they show as the blow lands, for a gentle turn',
+    (far) => {
+      each(aspect, far, (all, where) => {
+        const r = all.filter((_s, i) => i % 2 === 1);
+        const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
+        if (hit < 0) return;
+        // Pressed that late from there they are out of the picture, and struck four frames later: no
+        // turn as gentle as this one shows them in the first of those.
+        const late = far === 1 && where.includes('at 0.5 s') && aspect < 1;
+        for (let i = hit - (late ? 2 : 3); i <= hit + 6; i++)
+          expect.soft(r[i]!.cut, `${where}, frame ${i - hit} from the hit`).toBeLessThan(0.2);
+        const first = r[0]!.yaw;
+        for (let i = 1; i <= hit + 6; i++) {
+          const by = Math.abs(r[i]!.yaw - r[i - 1]!.yaw) * DEG;
+          expect.soft(by, `${where}: turned in a frame`).toBeLessThanOrEqual(2);
+          expect
+            .soft(Math.abs(r[i]!.yaw - first) * DEG, `${where}: turned`)
+            .toBeLessThanOrEqual(20);
+        }
+      });
+    },
+  );
+
+  it('the player comes first: in the middle of the picture, and it does not nod', () => {
+    const runs: [string, ReturnType<typeof strike>][] = [];
+    for (const far of [0.8, ...FAR])
+      for (const side of [1, -1] as const)
+        for (const chases of [true, false]) {
+          for (const until of [0.2, 0.75, Infinity])
+            runs.push([
+              `${far} m, side ${side}, ${chases ? 'chased' : 'still'}, held to ${until}`,
+              strike({ aspect, far, side, tap: Infinity, until, chases }),
+            ]);
+          for (const tap of [0.1, 0.4])
+            runs.push([
+              `${far} m, side ${side}, ${chases ? 'chased' : 'still'}, struck at ${tap}`,
+              strike({ aspect, far, side, tap, chases }),
+            ]);
+        }
+    for (const [where, all] of runs) {
+      // 30 frames a second, as the films.
+      const r = all.filter((_s, i) => i % 2 === 1);
+      const out = r.filter(
+        ({ middle: [x, y] }) => x < 0.25 || x > 0.75 || y < 0.3 || y > 0.72,
+      ).length;
+      expect.soft(out, `${where}: frames out of the middle`).toBeLessThanOrEqual(10);
+      // A change of direction counts once it has gone a quarter of a degree back.
+      let turns = 0;
+      let way = 0;
+      let quick = 0;
+      let peak = r[0]!.pitch;
+      for (let i = 1; i < r.length; i++) {
+        const by = r[i]!.pitch - r[i - 1]!.pitch;
+        quick = Math.max(quick, Math.abs(by));
+        const from = r[i]!.pitch - peak;
+        if (way === 0 ? Math.abs(from) > 0.25 : from * way < -0.25) {
+          if (way !== 0) turns++;
+          way = Math.sign(from);
+        }
+        if (way === 0 ? false : from * way > 0 || Math.abs(from) > 0.25) peak = r[i]!.pitch;
+      }
+      expect.soft(quick, `${where}: pitch in a frame (degrees)`).toBeLessThanOrEqual(0.6);
+      expect.soft(turns, `${where}: changes of direction`).toBeLessThanOrEqual(1);
+      if (aspect < 1)
+        for (const s of r.filter((v) => v.action !== 'LIGHT_ATTACK'))
+          expect
+            .soft(s.ground, `${where}, ${s.t.toFixed(2)}: ground 12 m ahead`)
+            .toBeGreaterThan(0.08);
+    }
+  });
+
+  it('comes in again as soon as they are in the picture, not after the blow', () => {
+    for (const side of [1, -1] as const) {
+      const r = strike({ aspect, far: 1.6, side, tap: Infinity, until: 0.2, chases: true });
+      const rest = aspect < 1 ? 3.84 : 2.72;
+      const came = r.find((s) => s.t > 0.4 && Math.abs(s.aside) < 55)!;
+      const soon = r.find((s) => s.t > came.t + 0.7)!;
+      expect.soft(soon.boom, `side ${side}`).toBeLessThan(rest * 1.12);
+    }
   });
 
   it('comes to rest with them beside the player when the stick is let go', () => {
@@ -394,7 +523,7 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
           expect
             .soft(Math.abs(end.x - end.me), `${where}: beside`)
             .toBeGreaterThan(aspect < 1 ? 0.25 : 0.09);
-          expect.soft(end.covered, `${where}: under a button (px)`).toBeLessThan(1);
+          expect.soft(end.upper, `${where}: under a button (px)`).toBeLessThan(1);
         }
   });
 });

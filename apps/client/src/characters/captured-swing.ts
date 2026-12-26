@@ -361,6 +361,9 @@ const CHAINS_AT = 1;
 const LATEST_ENTRY = 0.3;
 /** A stick's length past the fist (m), for finding the contact. */
 const WEAPON = 0.6;
+/** A turn of the hips counts as this much of the weapon's way (m per rad), a move of the head (m per m). */
+const HIPS_COUNT = 1.5;
+const HEAD_COUNT = 2.5;
 
 function groundCurves(keys: readonly GroundKey[]): (t: number) => Ground {
   const curves = CHANNELS.map((c) => {
@@ -930,6 +933,10 @@ class CapturedBuilder extends GaitBuilder {
           : null;
       const quats = new Float32Array(frames * this.all.length * 4);
       const positions = new Float32Array(frames * movers.length * 3);
+      const travel = new Float32Array(frames);
+      const tip = new Vector3();
+      const hips = new Quaternion();
+      const head = new Vector3();
       const recorded = (phase: number, soles: (Vector3 | null)[] = []) => {
         const clip = showing(phase);
         const when = clocks.get(clip)!(phaseSeconds(swing, phase));
@@ -990,10 +997,25 @@ class CapturedBuilder extends GaitBuilder {
         const s = (f / (frames - 1)) * seconds;
         const phase = secondsPhase(swing, s);
         settle(phase);
+        this.model.updateMatrixWorld(true);
+        const { x, y, z, dx, dy, dz } = this.weapon();
+        const end = new Vector3(dx, dy, dz).multiplyScalar(WEAPON).add(new Vector3(x, y, z));
+        const top = bone(this.model, 'Head').getWorldPosition(new Vector3());
+        if (f > 0)
+          travel[f] =
+            travel[f - 1]! +
+            Math.hypot(
+              tip.distanceTo(end),
+              HIPS_COUNT * hips.angleTo(this.hips.quaternion),
+              HEAD_COUNT * head.distanceTo(top),
+            );
+        head.copy(top);
+        hips.copy(this.hips.quaternion);
+        tip.copy(end);
         this.all.forEach((b, i) => b.quaternion.toArray(quats, (f * this.all.length + i) * 4));
         movers.forEach((b, i) => b.position.toArray(positions, (f * movers.length + i) * 3));
       }
-      return { quats, positions, own, held: this.hold(settle(CHAINS_AT)) };
+      return { quats, positions, travel, own, held: this.hold(settle(CHAINS_AT)) };
     };
     const near = bake(
       before?.held[0] ?? this.idle,
@@ -1051,7 +1073,7 @@ class CapturedBuilder extends GaitBuilder {
       far: { quats: far.quats, positions: far.positions },
       contacts,
       bends,
-      ...(follows ? { follows } : {}),
+      ...(follows ? { follows, travel: near.travel } : {}),
       ...(spec.lunge ? { lunge: spec.steps } : {}),
     };
     return {

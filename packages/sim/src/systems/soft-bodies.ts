@@ -1,5 +1,5 @@
 import { hasComponent, query } from 'bitecs';
-import { asSeen, giveWay, moveAmong, takesRoom, type Body } from '../combat/bodies';
+import { asSeen, farApart, giveWay, moveAmong, takesRoom, type Body } from '../combat/bodies';
 import { defineSystem, type SimContext } from './types';
 
 /**
@@ -24,7 +24,14 @@ export const softBodiesSystem = defineSystem({
       const others = ctx.othersAround ? null : enemyBodies(ctx);
       const bodies = ctx.othersAround?.() ?? others!.bodies;
       if (bodies.length === 0) return;
-      const moves: { eid: number; vx: number; vz: number; wantX: number; wantZ: number }[] = [];
+      const moves: {
+        eid: number;
+        vx: number;
+        vz: number;
+        wantX: number;
+        wantZ: number;
+        p: Feet;
+      }[] = [];
       for (const eid of query(ctx.world, [ctx.c.PlayerInput, CharacterBody, Transform, Velocity])) {
         const combat = Combat.state[eid];
         if (!takesRoom(combat)) continue;
@@ -33,20 +40,20 @@ export const softBodiesSystem = defineSystem({
         const p = feet(ctx, eid);
         const stepping = Combat.moves[eid]?.overrideVx != null;
         const { vx, vz } = moveAmong(p, wantX, wantZ, bodies, combat, stepping);
-        moves.push({ eid, vx, vz, wantX, wantZ });
+        moves.push({ eid, vx, vz, wantX, wantZ, p });
       }
       moves.sort((a, b) => a.eid - b.eid);
       if (others) {
-        for (const m of moves)
-          hold(held, m.eid, feet(ctx, m.eid), Math.hypot(m.wantX, m.wantZ), ctx.dt);
+        for (const m of moves) hold(held, m.eid, m.p, Math.hypot(m.wantX, m.wantZ), ctx.dt);
         for (const [i, eid] of others.eids.entries()) {
           const b = others.bodies[i]!;
-          const weight = ctx.c.CombatProfile.weight[eid] ?? 1;
           let x = 0;
           let z = 0;
           for (const m of moves) {
+            if (farApart(b.x - m.p.x, b.z - m.p.z, b.radius)) continue;
             const stuck = (held.get(m.eid)?.ticks ?? 0) >= STUCK;
-            const push = giveWay(b, weight, feet(ctx, m.eid), m.wantX, m.wantZ, stuck);
+            const weight = ctx.c.CombatProfile.weight[eid] ?? 1;
+            const push = giveWay(b, weight, m.p, m.wantX, m.wantZ, stuck);
             if (!push) continue;
             x += push.x;
             z += push.z;
@@ -98,7 +105,13 @@ function hold(
   held.set(eid, h);
 }
 
-function feet(ctx: SimContext, eid: number): { x: number; y: number; z: number } {
+interface Feet {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+function feet(ctx: SimContext, eid: number): Feet {
   const { Transform } = ctx.c;
   return {
     x: Transform.x[eid] as number,

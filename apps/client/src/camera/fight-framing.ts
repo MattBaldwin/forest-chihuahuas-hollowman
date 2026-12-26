@@ -7,7 +7,7 @@
 import { clamp, wrapAngle } from '@fch/shared';
 
 /** The target is kept this far inside the picture's half width (NDC): the body is wide itself. */
-export const KEEP_WITHIN = 0.55;
+export const KEEP_WITHIN = 0.69;
 /**
  * The view turns this fast at most (rad/s: 120 degrees a second, about what an eye follows without
  * discomfort), and takes this long to get there and to stop again (s).
@@ -38,6 +38,14 @@ const WELL_IN = 0.45;
 const AHEAD_OF = (50 * Math.PI) / 180;
 /** Half a body's breadth, arms and all (m): how much of them could be under a button. */
 const BREADTH = 0.28;
+/** Struck, they reel further out than they stand: this much to each side (m) should show. */
+const REELS_OUT = 0.6;
+/**
+ * With the stick held on, the view helps a strike along by no more than this (rad), and this fast at
+ * most (rad/s: 1.9 degrees in a 30 fps frame), from the press on.
+ */
+const STRIKE_TURN = (19.5 * Math.PI) / 180;
+const STRIKE_RATE = (57 * Math.PI) / 180;
 /** Struck at, all of them is this far inside the picture's half width (NDC). */
 const WHOLE = 0.95;
 
@@ -48,8 +56,13 @@ export interface FramingView {
   side: number;
   /** Tangent of half the horizontal field of view. */
   halfWidth: number;
-  /** The optical centre's NDC offset. */
+  /** The optical centre's NDC offset at rest, and how far the picture has slid to make room. */
   lens: number;
+  slid?: number;
+  /** How far the picture will slide for someone once the view has come round (NDC). */
+  room?: number;
+  /** How much further back the camera is to make room (m). */
+  extra?: number;
   /** The touch buttons: the side they are on (1: right), and how far out they begin (NDC). */
   buttons: 1 | -1;
   clear: number;
@@ -62,12 +75,19 @@ export interface FramingAt {
 
 /** Where a target `far` off, `aside` to the right of the look (rad), is across the screen (NDC). */
 export function acrossScreen(view: Readonly<FramingView>, far: number, aside: number): number {
-  const depth = Math.max(0.3, view.depth + far * Math.cos(aside));
+  const depth = Math.max(0.3, view.depth - (view.extra ?? 0) + far * Math.cos(aside));
   return (far * Math.sin(aside) - view.side) / (depth * view.halfWidth) + view.lens;
 }
 
+/** The same as the picture is now, slid and further back to make room. */
+function acrossNow(view: Readonly<FramingView>, far: number, aside: number): number {
+  const depth = Math.max(0.3, view.depth + far * Math.cos(aside));
+  const lens = view.lens + (view.slid ?? 0);
+  return (far * Math.sin(aside) - view.side) / (depth * view.halfWidth) + lens;
+}
+
 const inPicture = (view: Readonly<FramingView>, far: number, aside: number): boolean =>
-  Math.abs(acrossScreen(view, far, aside)) <= KEEP_WITHIN;
+  Math.abs(acrossNow(view, far, aside)) <= KEEP_WITHIN;
 
 /** How far out a target reaches towards the buttons, against where those begin (NDC): below 0 is clear. */
 export function underButtons(view: Readonly<FramingView>, far: number, aside: number): number {
@@ -83,14 +103,15 @@ function beside(view: Readonly<FramingView>, far: number, aside: number): boolea
 
 /** The same, but for how far apart the two are: this near, there may be no room for more. */
 function ahead(view: Readonly<FramingView>, far: number, aside: number): boolean {
-  if (Math.abs(wrapAngle(aside)) > AHEAD_OF || underButtons(view, far, aside) > 0) return false;
-  return Math.abs(acrossScreen(view, far, aside)) <= WELL_IN;
+  const room = view.room ?? 0;
+  if (Math.abs(wrapAngle(aside)) > AHEAD_OF || underButtons(view, far, aside) > room) return false;
+  return Math.abs(acrossScreen(view, far, aside)) <= WELL_IN + room;
 }
 
-/** All of them in the picture and clear of the buttons, wherever that is. */
+/** All of them in the picture as they reel, and clear of the buttons, wherever that is. */
 function whole(view: Readonly<FramingView>, far: number, aside: number): boolean {
-  const breadth = BREADTH / (Math.max(0.3, view.depth + far * Math.cos(aside)) * view.halfWidth);
-  const x = acrossScreen(view, far, aside);
+  const breadth = REELS_OUT / (Math.max(0.3, view.depth + far * Math.cos(aside)) * view.halfWidth);
+  const x = acrossNow(view, far, aside);
   return Math.abs(x) + breadth <= WHOLE && x * view.buttons + breadth <= view.clear;
 }
 
@@ -170,6 +191,8 @@ export const LEAVING_BUTTONS = 0.55;
 /** Come round to someone struck at, it is there when they are this near straight ahead (rad). */
 const THERE = (2 * Math.PI) / 180;
 
+/** In all it turns no further than this for one dodge (rad): whoever is still beside the picture then, is. */
+const IN_ALL = (118 * Math.PI) / 180;
 /** Coming round to a blow, this far past it (rad) is near enough; past `LONG_WAY` it goes back. */
 const CROSSED = (20 * Math.PI) / 180;
 const LONG_WAY = 1.25 * Math.PI;
@@ -195,6 +218,8 @@ export class FightFraming {
   private arrived = false;
   /** [0]: how long ago that dodge began (s). [1]: the look a strike out of it ends on (rad). */
   private readonly since = new Float64Array(2);
+  /** How far it has turned for this dodge (rad, to the left positive), and had when they struck. */
+  private readonly turned = new Float64Array(2);
   /** Looking the way they struck, and leaving it at that while they push on. */
   private quiet = false;
 
@@ -217,6 +242,7 @@ export class FightFraming {
     this.asked = 'NO';
     this.arrived = false;
     this.since[0] = 0;
+    this.turned[0] = 0;
   }
 
   /**
@@ -258,6 +284,7 @@ export class FightFraming {
    * once, and comes to look the way of the blow.
    */
   strike(yaw: number, held: boolean): void {
+    if (this.asked !== 'STRIKE') this.turned[1] = this.turned[0]!;
     this.asked = 'STRIKE';
     this.held = held;
     this.arrived = false;
@@ -302,7 +329,7 @@ export class FightFraming {
       this.round = this.round > 0 ? -1 : 1;
       return off;
     }
-    if (this.since[0]! < (least ? LUNGE : PUSHED_OFF)) return 0;
+    if (!least && this.since[0]! < PUSHED_OFF) return 0;
     let by = turnToShow(least, view, far, aside, this.round);
     if (by > Math.PI) {
       const back = turnToShow(least, view, far, aside, this.round > 0 ? -1 : 1);
@@ -341,15 +368,24 @@ export class FightFraming {
       const far = Math.sqrt(dx * dx + dz * dz);
       if (this.round !== 0) {
         this.since[0] = this.since[0]! + dt;
-        left = this.comeRound(view, yaw, far, aside);
+        const helps = this.asked === 'STRIKE' && this.held;
+        const from = helps ? this.turned[1]! : 0;
+        const so = this.turned[0]! - from;
+        const all = helps ? STRIKE_TURN : IN_ALL;
+        left = clamp(
+          this.comeRound(view, yaw, far, aside),
+          Math.min(0, -all - so),
+          Math.max(0, all - so),
+        );
         this.arrived = Math.abs(left) < THERE;
-        if (this.gentle) most = GENTLE;
+        if (helps) most = STRIKE_RATE;
+        else if (this.gentle) most = GENTLE;
         else if (this.asked === 'SEE') most = COME_ROUND;
       } else {
         left = turnToSee(view, far, aside);
         // Where the easy turn alone would have them by then.
         const eased = Math.sign(aside) * Math.max(0, Math.abs(aside) - EASY * AHEAD);
-        const out = Math.abs(acrossScreen(view, far, eased));
+        const out = Math.abs(acrossNow(view, far, eased));
         most += (FASTEST - EASY) * clamp((out - LEAVING[0]) / (LEAVING[1] - LEAVING[0]), 0, 1);
       }
     }
@@ -358,6 +394,7 @@ export class FightFraming {
     const want = Math.sign(left) * Math.min(most, Math.sqrt(2 * push * Math.abs(left)) * 0.9);
     this.rate[0] = this.rate[0]! + clamp(want - this.rate[0]!, -push * dt, push * dt);
     if (left === 0 && Math.abs(this.rate[0]) < 1e-3) this.rate[0] = 0;
+    this.turned[0] = this.turned[0]! + this.rate[0] * dt;
     return this.rate[0] * dt;
   }
 }

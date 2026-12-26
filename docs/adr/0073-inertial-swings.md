@@ -294,8 +294,36 @@ A second blind review failed the set on the walk and the run: the attacker went 
 - **A strike spreads its way over its frames** (`SwingSpec.early`). The recorded stick covers most of its way just
   before it lands, so at 30 fps it was drawn back in one picture and on the target in the next. The hit itself
   stays where the sim has it.
+- **A blow chained while the weapon is still on its last target goes evenly over its whole way**: round behind the
+  body and back is 6 m for the stick's end, in about six frames. Paced by the recording it did 1.6 m of that in one.
+  Each clip knows how far weapon, hips and head have come by each frame (`SwingClip.travel`). The smear now also
+  shows this way round, and is thinner and paler than a hit's flash.
+- **A body struck again goes on from where the last blow has it**: the new steps used to start from a straight stance, so
+  hips and torso sprang upright in one frame (`HitStep.left`). The weapon held down beside somebody close comes down
+  no faster than a wrist turns, and keeps to one way round (`WeaponTuck`). `struck-again.test.ts` holds both.
 - **A hit pause passes over a body whose own blow is about due**; held, it had to rush to be in time.
+- Reeling out of a wind-up and coming back to standing may take up to 0.45 s, and two blows at once throw a body no
+  faster than one full blow does.
 - Hips no longer sink after a foot that is held, and an arm is pushed clear of the body at a limited speed.
+- **Hips and feet keep a body's pace** (`body-pace.ts`), the last word on the pose outside a strike: a stagger that
+  ends, or a return to standing, is spread over frames instead of done in one.
+- **A blow chained out of the freeze on contact sets off from rest** (`SETS_OFF`): its first frame is a small step.
+
+### The picture makes room for the ones they fight
+
+An upright phone sees 38 degrees across, less what the thumbs cover. `fight-room.ts` works out where the player, the
+nearest enemy and a second one near by stand on the screen, and asks for a slide of the picture sideways and up (a
+lens shift, so the look does not turn) and for a little more distance: 5.4 m at most upright, 3.9 m sideways, so that
+the player keeps about 70% of their usual height. The room is made quickly in a leap and given back gently.
+
+**The player comes first.** The middle of their body stays between a quarter and three quarters of the width and between
+30% and 72% of the height, but for ten 30 fps frames at most around a leap; whoever does not fit goes to the edge, or
+has their legs behind the buttons. The picture tips by 0.6 degrees in a frame at most and changes direction once in a
+dodge at most, the ground 12 m ahead stays below the top 8%, and one dodge turns the view by less than 120 degrees.
+`dodge-strike.test.ts` holds all of these.
+
+It cannot show somebody well behind a player who runs on with the stick held: 3 to 4.5 m back they are level with the
+camera. Turning the view for them was filmed and turned down: it hides where the player runs.
 
 ### Creatures have blows of their own
 
@@ -304,7 +332,7 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
 
 |           | Light           | Heavy           | Wait           | One light blow to the next |
 | --------- | --------------- | --------------- | -------------- | -------------------------- |
-| Hollowed  | 500 / 100 / 350 | 750 / 100 / 500 | 250 (was 700)  | 1200 (was 1150)            |
+| Hollowed  | 500 / 100 / 350 | 650 / 100 / 600 | 200 (was 700)  | 1150 (was 1150)            |
 | Rattler   | 350 / 100 / 250 | 550 / 100 / 400 | 450 (was 700)  | 1150 (was 1150)            |
 | Bark Skin | 600 / 100 / 400 | 900 / 100 / 600 | 700 (was 1200) | 1800 (was 1650)            |
 
@@ -334,7 +362,16 @@ great sisters), wind-up / active / recovery and the wait between blows, in ms:
 - `tests/walk-feet.test.ts` holds a carrying foot to under 2 cm of travel in a 30 fps frame, from a
   creep to a sprint, attacking and not, on both bodies. Slowing into a blow, a toe whose heel has left the
   ground may give up to 4 cm, for three frames at most. A heel landing out of a full sprint gives 2.4 cm.
-- `tests/fight-pose-jumps.test.ts` plays four whole fights and holds every hand, head and chest to the furthest
-  step of the fastest recorded blow in one 30 fps frame; hands that are not striking to three quarters of it.
+- `tests/fight-pose-jumps.test.ts` plays six whole fights, one tapped as fast as a thumb can, and holds every
+  hand, head, chest and the stick's end to the furthest step of the fastest recorded blow in one 30 fps frame; hands that are not striking to three quarters of it.
+  Outside a strike hips, head and feet have tighter limits of their own: 13.5, 24 and 30 cm.
+  A body that stands and reels from a blow moves feet and head by 20 and 21 cm at most.
+- **An arm stops at the body it strikes** (`arm-stop.ts`): wrist and forearm go no further than the skin, by the elbow.
+  Swings are drawn to reach, and one who lunges right up to its target went through it.
+- **A blow leaves a mark on how one stands** (`on-guard.ts`): the foot that gave way stays back for about two seconds.
+  One struck on the run loses a step: the stride catches, the knees give, the next steps hurry.
+- **An enemy between the camera and the player fades to 35%**, with a bright edge while its blow is on the way.
+- `tests/fight-room.test.ts` holds an enemy beside or behind, and a second in front, inside the picture and clear of
+  the buttons, and the picture to no jump as one is lost from the fight. `tests/dodge-strike.test.ts` does so in play.
 - `packages/sim/tests/enemy-blows.test.ts` dodges each clawed creature's blows a quarter of a second after they
   start, four ways, unhurt. `tests/enemy-claws.test.ts` holds claws and flash to the body on the damage's frame.
