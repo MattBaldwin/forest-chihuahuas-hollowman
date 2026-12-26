@@ -126,11 +126,18 @@
     color var(--transition-fast),
     border-color var(--transition-fast);
 }
-.close:hover,
 .close:focus-visible {
   color: var(--color-flame);
   border-color: var(--color-ember);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .close:hover {
+    color: var(--color-flame);
+    border-color: var(--color-ember);
+    outline: none;
+  }
 }
 
 .panel kbd,
@@ -329,11 +336,17 @@
   opacity: 0.9;
 }
 
-.cell:hover {
-  border-color: var(--color-line-strong);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .cell:hover {
+    border-color: var(--color-line-strong);
+  }
 }
-.cell[data-filled='true']:hover {
-  border-color: var(--rarity);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .cell[data-filled='true']:hover {
+    border-color: var(--rarity);
+  }
 }
 .cell:focus-visible,
 .cell[data-focus='true'] {
@@ -669,12 +682,19 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
-.menuItem:hover,
 .menuItem:focus-visible,
 .menuItem:focus {
   color: var(--color-flame);
   background: rgb(255 122 47 / 9%);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .menuItem:hover {
+    color: var(--color-flame);
+    background: rgb(255 122 47 / 9%);
+    outline: none;
+  }
 }
 
 .live {

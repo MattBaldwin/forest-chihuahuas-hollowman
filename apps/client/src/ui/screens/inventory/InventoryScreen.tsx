@@ -162,6 +162,8 @@ export function InventoryScreen() {
   const paused = useGameState((s) => s.paused);
   const lastRefusal = useGameState((s) => s.lastRefusal);
   const stash = useGameState((s) => s.stash);
+  // The level lives here; the XP bar only shows when it changes (#296 round 3).
+  const level = useGameState((s) => s.progression?.level ?? null);
   const stashOpen = useViewState((s) => s.stashOpen);
   const knownRecipes = useCraftingState((s) => s.known);
   const freshRecipes = useCraftingState((s) => s.fresh.size);
@@ -179,6 +181,7 @@ export function InventoryScreen() {
       freshRecipes={freshRecipes}
       craftingStash={stash?.inventory ?? null}
       atCampfire={atCampfire}
+      level={level}
     />
   );
 }
@@ -204,6 +207,8 @@ export type InventoryViewProps = Pick<
   atCampfire?: boolean;
   /** The crafting tab (a prop so tests can render it without the stores). */
   craftingPanel?: (inventory: InventoryState | null) => ReactNode;
+  /** The player's level, shown in the header (#296 round 3). */
+  level?: number | null;
 };
 
 /** The screen itself, from the authority's state (testable without the store). */
@@ -221,6 +226,7 @@ export function InventoryView({
   craftingStash = null,
   atCampfire = false,
   craftingPanel = (pack) => <CraftingPanel inventory={pack} />,
+  level = null,
 }: InventoryViewProps) {
   const slots = useMemo(() => inventory?.slots ?? [], [inventory]);
   const capacity = inventory?.capacity ?? 0;
@@ -585,7 +591,10 @@ export function InventoryView({
               </h2>
               {known !== null ? (
                 <span className={styles.meta}>
-                  <span className={styles.metaPart}>{formatWeight(weight)} carried</span>
+                  <span className={styles.metaPart}>
+                    {level !== null && <span data-testid="inventory-level">Level {level} · </span>}
+                    {formatWeight(weight)} carried
+                  </span>
                   <span className={styles.metaSep} aria-hidden="true">
                     {' · '}
                   </span>
@@ -595,6 +604,7 @@ export function InventoryView({
                 </span>
               ) : (
                 <span className={styles.meta}>
+                  {level !== null && <span data-testid="inventory-level">Level {level} · </span>}
                   {formatWeight(weight)} carried · {slots.filter(Boolean).length} / {capacity} slots
                 </span>
               )}

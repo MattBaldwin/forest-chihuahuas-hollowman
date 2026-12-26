@@ -16,10 +16,23 @@
   font-family: var(--font-ui);
 }
 
+.panel[data-in-game='true'] {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .section {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+/* Upright the rows sit straight in the section; sideways they are one box beside the title. */
+.sectionBody {
+  display: contents;
 }
 
 .sectionTitle {
@@ -207,10 +220,10 @@
   flex-direction: column;
   gap: var(--space-2);
 }
+/* #296 round 7: each segment as wide as its word plus an equal share of the rest, so the space
+   between words is even ("MEDIUM" sat 4 pt from "LOW" in equal columns). */
 .segmented {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
+  display: flex;
   padding: 3px;
   border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-md);
@@ -219,6 +232,8 @@
 .segment {
   position: relative;
   display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 /* The real radio covers its segment: tappable, focusable, invisible. */
 .segment input {
@@ -234,8 +249,9 @@
   display: grid;
   place-items: center;
   min-height: 44px;
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
+  white-space: nowrap;
   font-size: var(--font-size-sm);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -246,8 +262,11 @@
     color var(--transition-fast),
     background var(--transition-fast);
 }
-.segment input:hover + span {
-  color: var(--color-ink);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .segment input:hover + span {
+    color: var(--color-ink);
+  }
 }
 .segment input:checked + span {
   color: var(--color-night);
@@ -293,11 +312,18 @@
   line-height: 1;
   color: var(--color-ink-soft);
 }
-.action:hover,
 .action:focus-visible {
   border-color: var(--color-ember);
   color: var(--color-flame);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .action:hover {
+    border-color: var(--color-ember);
+    color: var(--color-flame);
+    outline: none;
+  }
 }
 
 /* ---- Phone held sideways (the main way to play) ----
@@ -320,5 +346,58 @@
   /* A switch beside a slider lines up with the slider's track, not the middle of the cell. */
   .columns > .switchRow {
     align-self: end;
+  }
+  /* #296 round 7: rows are the scarce thing sideways, width is not. A choice's label sits beside
+     its segments, and the section titles sit closer, so more than two rows show at once. */
+  .segmentedRow {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .segmentedRow > .rowLabel {
+    flex: none;
+  }
+  .segmentedRow > .segmented {
+    flex: 1;
+    min-width: 0;
+  }
+  /*
+   * #296 round 8: each section's title sits in a gutter beside its rows rather than on a line of
+   * its own above them, and a hairline parts the sections, so at least four rows show at once.
+   * Round 10: the title sits level with its first row's words (their baselines line up), and it
+   * stays in view at the top while its rows scroll past, so SOUND is always named.
+   */
+  .section {
+    display: grid;
+    grid-template-columns: var(--section-gutter) minmax(0, 1fr);
+    column-gap: var(--space-4);
+    align-items: baseline;
+  }
+  .section + .section {
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--color-line);
+  }
+  .sectionBody {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .sectionTitle {
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    /* Scrolled, below the scroll box's top fade (GameMenu.module.css sets it), so it stays
+       readable; unscrolled it stays where it is, level with its first row. */
+    top: var(--settings-title-stick, 0px);
+    margin: 0;
+    line-height: 1.25;
+  }
+  .sectionTitle::after {
+    display: none;
+  }
+  .panel {
+    --section-gutter: 104px;
+    gap: var(--space-2);
   }
 }

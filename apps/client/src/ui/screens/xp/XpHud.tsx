@@ -3,11 +3,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { gameContent } from '../../../content';
 import { useInputMode } from '../../../input/touch/input-mode';
 import { useGameState, type XpGainView } from '../../../state/game-store';
-import { useViewState } from '../../../state/view-store';
+import { viewStore } from '../../../state/view-store';
 import styles from './XpHud.module.css';
 import { gainLabel, gainNote, perkLines, xpDetail, xpLine } from './xp-labels';
 
-/** The HUD is quiet until it matters (art direction → HUD): the bar fades after this long. */
+/**
+ * The HUD is quiet until it matters (art direction → HUD): the bar shows for this long after each
+ * change, and as long when the player spawns, then it is gone completely (#296 round 3). The
+ * level lives in the pack screen; a key press or a touch no longer brings the bar back.
+ */
 export const XP_QUIET_MS = 4000;
 /** How long the level-up banner stays up. */
 export const LEVEL_UP_MS = 3600;
@@ -19,13 +23,15 @@ export const LEVEL_UP_MS = 3600;
 export function XpHud() {
   const progression = useGameState((s) => s.progression);
   const gain = useGameState((s) => s.lastXpGain);
-  const inventoryOpen = useViewState((s) => s.inventoryOpen);
   const awake = useAwake(gain?.seq ?? 0);
   const touch = useInputMode() === 'TOUCH';
+  const shown = awake && !!progression;
+  useEffect(() => {
+    viewStore.setState({ xpShown: shown });
+  }, [shown]);
+  useEffect(() => () => viewStore.setState({ xpShown: false }), []);
   if (!progression) return null;
-  return (
-    <XpHudView progression={progression} gain={gain} shown={awake || inventoryOpen} touch={touch} />
-  );
+  return <XpHudView progression={progression} gain={gain} shown={shown} touch={touch} />;
 }
 
 export interface XpHudViewProps {
@@ -47,7 +53,7 @@ export function XpHudView({ progression, gain, shown, touch = false }: XpHudView
   return (
     <>
       <div
-        className={styles.xp}
+        className={`hud-legible ${styles.xp}`}
         data-testid="xp-bar"
         data-level={progression.level}
         data-shown={shown ? 'true' : 'false'}
@@ -56,7 +62,7 @@ export function XpHudView({ progression, gain, shown, touch = false }: XpHudView
         title={xpDetail(progression)}
         role="group"
       >
-        <div className={styles.row}>
+        <div className={styles.row} data-testid="xp-row">
           <span className={styles.level} data-testid="xp-level">
             Level {progression.level}
           </span>
@@ -64,17 +70,26 @@ export function XpHudView({ progression, gain, shown, touch = false }: XpHudView
             {xpLine(progression)}
           </span>
         </div>
-        <div
-          className={styles.track}
-          role="progressbar"
-          aria-label="Experience to next level"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(fill * 100)}
-        >
-          <div className={styles.fill} style={{ transform: `scaleX(${fill})` }} />
+        <div className={styles.trackRow}>
+          <div
+            className={styles.track}
+            role="progressbar"
+            aria-label="Experience to next level"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(fill * 100)}
+          >
+            <div className={styles.fill} style={{ transform: `scaleX(${fill})` }} />
+          </div>
+          {/* Touch (#296 round 4): the award sits inside the bar, after the fill, and fades
+              with it. */}
+          {touch && gain && shown && (
+            <span className={styles.rowGain} data-testid="xp-gain" role="status" key={gain.seq}>
+              {gainLabel(gain)}
+            </span>
+          )}
         </div>
-        {gain && shown && <GainNote key={gain.seq} gain={gain} />}
+        {!touch && gain && shown && <GainNote key={gain.seq} gain={gain} />}
       </div>
       {gain && gain.levelsGained > 0 && <LevelUp key={gain.seq} gain={gain} />}
     </>
@@ -122,24 +137,20 @@ function LevelUp({ gain }: { gain: XpGainView }) {
 }
 
 /**
- * Whether the bar is showing: for `XP_QUIET_MS` after each award (`seq` changes) and after any
- * key press or touch, then it fades out.
+ * Whether the bar is showing: for `XP_QUIET_MS` from the spawn (the HUD mounting) and after each
+ * change (`seq`), then not at all.
  */
+/** Whether the bar shows at `now`, woken (spawned or changed) at `wokeAt`. */
+export function xpAwake(now: number, wokeAt: number): boolean {
+  return now - wokeAt < XP_QUIET_MS;
+}
+
 function useAwake(seq: number): boolean {
   const [wokeAt, setWokeAt] = useState(() => Date.now());
   const [awake, setAwake] = useState(true);
   useEffect(() => {
     setWokeAt(Date.now());
   }, [seq]);
-  useEffect(() => {
-    const wake = () => setWokeAt(Date.now());
-    window.addEventListener('keydown', wake);
-    window.addEventListener('touchstart', wake, { passive: true });
-    return () => {
-      window.removeEventListener('keydown', wake);
-      window.removeEventListener('touchstart', wake);
-    };
-  }, []);
   useEffect(() => {
     setAwake(true);
     const t = setTimeout(() => setAwake(false), XP_QUIET_MS);

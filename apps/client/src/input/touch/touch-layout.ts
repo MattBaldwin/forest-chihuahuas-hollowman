@@ -17,14 +17,16 @@ export type TouchButtonId =
 /**
  * When a button shows (art direction → HUD: quiet until it matters):
  * - ALWAYS;
- * - INTERACT: something is in reach to use, or a channel is running;
+ * - INTERACT: always, but quiet (dim, no verb) unless something is in reach to use or a channel
+ *   is running (#296 round 3: an empty slot read as a gap);
  * - COMBAT: a weapon is in the main hand, or a hostile is near (so an unarmed player can
  *   still fight back);
  * - THREAT: a hostile is near.
  */
 export type TouchVisibility = 'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT' | 'ON_FEET';
 
-export type TouchIcon = TouchButtonId;
+/** A button's glyph: its own, or what Use will do (`useIcon`). */
+export type TouchIcon = TouchButtonId | 'gather' | 'search' | 'pickUp';
 
 export interface TouchButtonDef {
   id: TouchButtonId;
@@ -37,6 +39,11 @@ export interface TouchButtonDef {
   look?: boolean;
   /** Drawn larger and brighter: the button the thumb rests on. */
   primary?: boolean;
+  /**
+   * Its spot takes a press even while it is hidden, and it shows while pressed (block, #296: it
+   * hid the woodpile upright, so it shows only near a foe, but muscle memory still works).
+   */
+  pressWhenHidden?: boolean;
 }
 
 /** Hold time that turns a tap into a heavy attack, or a tap on interact into hold-to-channel. */
@@ -79,6 +86,7 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     icon: 'block',
     behavior: { kind: 'HOLD', action: 'block' },
     visibility: 'THREAT',
+    pressWhenHidden: true,
   },
   {
     id: 'crouch',
@@ -96,18 +104,57 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
   },
 ];
 
-/** A button's place: the anchor's centre from the safe area's bottom-right corner, or polar from it. */
+/**
+ * A button's place: the anchor's centre from the safe area's bottom-right corner, polar from it,
+ * or beside the idle stick on the movement thumb's side.
+ */
 export type ButtonPlacement =
-  | { id: TouchButtonId; anchor: true; right: number; bottom: number; size: number }
+  | {
+      id: TouchButtonId;
+      anchor: true;
+      stick?: false;
+      right: number;
+      bottom: number;
+      size: number;
+      secondary?: boolean;
+    }
   | {
       id: TouchButtonId;
       anchor?: false;
+      stick?: false;
       /** Degrees counter-clockwise from pointing right (90 = straight up, 180 = left). */
       angle: number;
       /** Distance from the anchor's centre, px. */
       radius: number;
       size: number;
+      /** Drawn quieter: a thin rim and smaller glyph (#296 round 4); its touch area is `size`. */
+      secondary?: boolean;
+    }
+  | {
+      id: TouchButtonId;
+      anchor?: false;
+      /**
+       * On the movement thumb's side (#296 round 3): just above the idle stick's ring towards the
+       * screen's edge, `STICK_SIDE_GAP` off both the ring (at the player's stick scale) and the
+       * safe edge. A drag that starts on it becomes movement (`STICK_DRAG_SLOP`).
+       */
+      stick: true;
+      size: number;
+      secondary?: boolean;
     };
+
+/** Kept between a stick-side button and both the stick's ring and the safe edge, px. */
+export const STICK_SIDE_GAP = 12;
+/** A finger that starts on a stick-side button and moves this far becomes the stick, px. */
+export const STICK_DRAG_SLOP = 10;
+/** A still finger on a stick-side button commits its press after this long, ms. */
+export const STICK_SIDE_COMMIT_MS = 150;
+/**
+ * Use and Attack share two slots (#296 round 3): unarmed, Use has the big corner slot; armed,
+ * Attack has it. After they swap, presses on either are ignored this long, so a tap meant for
+ * GATHER can't become a swing, ms.
+ */
+export const SLOT_SWAP_LOCKOUT_MS = 150;
 
 export interface OrientationLayout {
   /** A free finger starts the stick when it lands left of this fraction of the width… */
@@ -122,6 +169,11 @@ export interface OrientationLayout {
   stickRadius: number;
   buttons: readonly ButtonPlacement[];
   /**
+   * With a weapon in hand, every button's place (#296 round 4), instead of `buttons` with Use and
+   * Attack traded. Unarmed, `buttons` stands as approved (layout A).
+   */
+  armed?: readonly ButtonPlacement[];
+  /**
    * Where the chat and ping dock (#87) moves to stay clear of the buttons: px added to its
    * bottom and right offsets (CSS custom properties `--touch-comms-bottom` and
    * `--touch-comms-right` on the HUD). Above the arc in portrait, left of it in landscape.
@@ -130,8 +182,8 @@ export interface OrientationLayout {
 }
 
 /**
- * Agent's choice (#219), per orientation. Every target is at least 48 px (the 44 pt minimum
- * plus margin) in portrait and 50 px in landscape. Landscape is primary.
+ * Agent's choice (#219), per orientation. Every target is at least 46 px (the 44 pt minimum
+ * plus margin): 48 px in portrait, 46 px in landscape (#296). Landscape is primary.
  */
 export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
   PORTRAIT: {
@@ -141,20 +193,33 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     // between three quarters and just over half the height, so the idle stick sits low (its
     // ring clear of the feet even in Safari's shorter view with its toolbars) and both columns
     // keep to the outer 40% of the width, clear of the body with or without the left-handed
-    // mirror. Pinned by tests/portrait-framing.test.ts.
+    // mirror. Pinned by tests/portrait-framing.test.ts. #296: the two columns stack evenly, 33 pt
+    // a step, so every button is 8 pt or more from its neighbours (touch-safe-area.test.ts),
+    // with the stack no taller and no further from the corner than before.
     stickMaxX: 0.42,
     stickMinY: 0.4,
     stickHome: { left: 84, bottom: 80 },
     stickInset: 64,
     stickRadius: 56,
+    // #296 round 6 review: one list, armed or not. Jump and the light have one place each in
+    // every state (a trained thumb never finds Block where Jump was); unarmed, Use takes the
+    // corner and Attack (shown only near a threat) its slot, and nothing else moves.
+    // Round 5's fight cluster: Attack with Dodge and Block on one tight arc round the thumb
+    // (Dodge up-left, as near the stick's zone as a stick started anywhere in it allows; Block
+    // above Attack, where an attacker at contact distance with the closer combat camera (#310)
+    // does not stand). Jump, the Use/Attack slot and the light stand in one column up the
+    // screen's edge, clear of the ring on a target in front of the player. Crouch by the stick.
+    // Every gap 8 pt or more.
     buttons: [
       { id: 'attack', anchor: true, right: 62, bottom: 84, size: 84 },
-      { id: 'dodge', angle: 124, radius: 96, size: 52 },
-      { id: 'jump', angle: 87, radius: 100, size: 52 },
-      { id: 'interact', angle: 111, radius: 152, size: 60 },
-      { id: 'crouch', angle: 88, radius: 164, size: 52 },
-      { id: 'block', angle: 105, radius: 212, size: 52 },
-      { id: 'flashlight', angle: 88, radius: 228, size: 52 },
+      { id: 'dodge', angle: 152, radius: 80, size: 56 },
+      // #296 round 7: Block (or Gather, armed with no threat), Jump, Use and the light on one
+      // straight column above Attack.
+      { id: 'block', angle: 90, radius: 80, size: 54 },
+      { id: 'jump', angle: 90, radius: 150, size: 50 },
+      { id: 'interact', angle: 90, radius: 212, size: 50, secondary: true },
+      { id: 'flashlight', angle: 90, radius: 272, size: 48, secondary: true },
+      { id: 'crouch', stick: true, size: 54, secondary: true },
     ],
     comms: { bottom: 356, right: 0 },
   },
@@ -165,22 +230,20 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     stickHome: { left: 110, bottom: 104 },
     stickInset: 64,
     stickRadius: 60,
-    // The right thumb pivots from the bottom-right corner, so Attack (the largest) sits there,
-    // its edge about 28 pt inside the right safe inset and 24 pt above the home indicator.
-    // Every other action is on one tight ring 125 pt from Attack's centre, about 25 degrees
-    // apart. Reading from straight up to lower left: flashlight and crouch (always, at the
-    // top of the sweep), then jump and dodge where the thumb reaches most easily, then block
-    // (near a threat) and Use (near something to use).
+    // #296 round 6 review: one list, armed or not, so Jump and the light keep one place each in
+    // every state. Round 4's arc round the corner slot (Attack armed, Use unarmed: `SlotSwap`):
+    // Dodge to its left, the other shared slot above-left, Jump above, at the thumb's easiest
+    // reach; Block and the light quieter outside the arc; Crouch by the stick.
     buttons: [
-      { id: 'attack', anchor: true, right: 70, bottom: 66, size: 84 },
-      { id: 'flashlight', angle: 72, radius: 125, size: 50 },
-      { id: 'crouch', angle: 97, radius: 125, size: 50 },
-      { id: 'jump', angle: 122, radius: 125, size: 50 },
-      { id: 'dodge', angle: 147, radius: 125, size: 50 },
-      { id: 'block', angle: 172, radius: 125, size: 50 },
-      { id: 'interact', angle: 198, radius: 125, size: 54 },
+      { id: 'attack', anchor: true, right: 66, bottom: 66, size: 84 },
+      { id: 'dodge', angle: 180, radius: 80, size: 58 },
+      { id: 'interact', angle: 112, radius: 90, size: 50 },
+      { id: 'jump', angle: 72, radius: 84, size: 52 },
+      { id: 'block', angle: 172.5, radius: 145.2, size: 52, secondary: true },
+      { id: 'flashlight', angle: 143.2, radius: 123.6, size: 52, secondary: true },
+      { id: 'crouch', stick: true, size: 54, secondary: true },
     ],
-    comms: { bottom: 0, right: 276 },
+    comms: { bottom: 0, right: 208 },
   },
 };
 
@@ -203,42 +266,230 @@ export interface PlacedButton {
   x: number;
   y: number;
   size: number;
+  /** In the big corner slot (drawn as the primary button: Attack armed, Use unarmed). */
+  corner: boolean;
+  /** Beside the stick: a drag that starts on it becomes movement. */
+  stickSide: boolean;
+  /** Drawn quieter (`ButtonPlacement.secondary`). */
+  secondary: boolean;
 }
 
 export function orientationOf(width: number, height: number): Orientation {
   return width > height ? 'LANDSCAPE' : 'PORTRAIT';
 }
 
+export interface PlaceOptions {
+  /** Use has the corner slot and Attack Use's slot (unarmed, `SlotSwap`). */
+  swapped?: boolean;
+  /** The player's stick scale (stick-side buttons keep clear of its ring). Default 1. */
+  stickScale?: number;
+  /**
+   * Armed with no threat near (#296 round 7): Use stands next to Attack, in the slot Block takes
+   * in a fight, at least `GATHER_BESIDE_MIN`; Block, hidden then, takes Use's place. Only while
+   * Attack has the corner (`swapped` false).
+   */
+  gatherBeside?: boolean;
+}
+
+/** The least size of Use next to Attack (`PlaceOptions.gatherBeside`), px. */
+export const GATHER_BESIDE_MIN = 56;
+/** The buttons that move when Use goes next to Attack or back. */
+export const MOVED_ON_GATHER_BESIDE = ['interact', 'block'] as const;
+
+/** The slot Use's move trades: Use into Block's, Block into Use's. */
+function besideSlotOf(id: TouchButtonId): TouchButtonId {
+  if (id === 'interact') return 'block';
+  if (id === 'block') return 'interact';
+  return id;
+}
+
+/** The slot a button takes: Use and Attack trade places when `swapped`. */
+function slotOf(id: TouchButtonId, swapped: boolean): TouchButtonId {
+  if (!swapped) return id;
+  if (id === 'attack') return 'interact';
+  if (id === 'interact') return 'attack';
+  return id;
+}
+
+/**
+ * Where a stick-side button's centre sits, from the safe area's bottom corner on the stick's
+ * side: in from the edge by `STICK_SIDE_GAP`, and just high enough to keep that gap off the idle
+ * stick's ring.
+ */
+export function stickSideSpot(
+  layout: OrientationLayout,
+  size: number,
+  stickScale: number,
+): { fromSide: number; fromBottom: number } {
+  const fromSide = STICK_SIDE_GAP + size / 2;
+  const clear = layout.stickRadius * stickScale + STICK_SIDE_GAP + size / 2;
+  const dx = layout.stickHome.left - fromSide;
+  const dy = Math.sqrt(Math.max(0, clear * clear - dx * dx));
+  return { fromSide, fromBottom: layout.stickHome.bottom + dy };
+}
+
 /** Resolve every button's centre for this viewport. `mirror` puts the arc on the left. */
+/** Buttons whose centre or size differs between the armed and unarmed places (they lock on a swap). */
+export function movedOnSwap(layout: OrientationLayout, vp: Viewport, mirror: boolean): string[] {
+  const a = placeButtons(layout, vp, mirror, { swapped: false });
+  const u = placeButtons(layout, vp, mirror, { swapped: true });
+  return a
+    .filter((b) => {
+      const o = u.find((x) => x.def.id === b.def.id);
+      return !o || Math.hypot(o.x - b.x, o.y - b.y) > 0.5 || o.size !== b.size;
+    })
+    .map((b) => b.def.id);
+}
+
 export function placeButtons(
   layout: OrientationLayout,
   vp: Viewport,
   mirror: boolean,
+  opts: PlaceOptions = {},
 ): PlacedButton[] {
-  const anchor = layout.buttons.find((b) => b.anchor);
+  const swapped = opts.swapped ?? false;
+  const beside = !swapped && (opts.gatherBeside ?? false);
+  // Armed with its own places: those, as they are. Otherwise layout A, Use and Attack traded.
+  const own = !swapped && layout.armed ? layout.armed : null;
+  const places = own ?? layout.buttons;
+  const anchor = places.find((b) => b.anchor);
   if (!anchor || !anchor.anchor) return [];
   // In "right-handed" coordinates: x measured leftward from the safe area's right edge.
   const ax = anchor.right;
   const ay = anchor.bottom;
   const out: PlacedButton[] = [];
-  for (const p of layout.buttons) {
-    const def = TOUCH_BUTTONS.find((d) => d.id === p.id);
-    if (!def) continue;
+  for (const def of TOUCH_BUTTONS) {
+    const base = own ? def.id : slotOf(def.id, swapped);
+    const slot = beside ? besideSlotOf(base) : base;
+    const found = places.find((b) => b.id === slot);
+    if (!found) continue;
+    // Use next to Attack is a main choice: full strength, at least its least size.
+    const p =
+      beside && def.id === 'interact'
+        ? { ...found, size: Math.max(GATHER_BESIDE_MIN, found.size), secondary: false }
+        : found;
+    if (p.stick) {
+      // Beside the stick: the left side, or the right when mirrored.
+      const spot = stickSideSpot(layout, p.size, opts.stickScale ?? 1);
+      const x = mirror ? vp.width - vp.safe.right - spot.fromSide : vp.safe.left + spot.fromSide;
+      const y = vp.height - vp.safe.bottom - spot.fromBottom;
+      out.push({
+        def,
+        x,
+        y,
+        size: p.size,
+        corner: false,
+        stickSide: true,
+        secondary: !!p.secondary,
+      });
+      continue;
+    }
     let fromRight: number;
     let fromBottom: number;
     if (p.anchor) {
       fromRight = ax;
       fromBottom = ay;
     } else {
-      const a = (p.angle * Math.PI) / 180;
-      fromRight = ax - Math.cos(a) * p.radius;
-      fromBottom = ay + Math.sin(a) * p.radius;
+      // A ring button (the stick-side ones were placed above).
+      const ring = p as Extract<ButtonPlacement, { angle: number }>;
+      const a = (ring.angle * Math.PI) / 180;
+      fromRight = ax - Math.cos(a) * ring.radius;
+      fromBottom = ay + Math.sin(a) * ring.radius;
     }
     const x = mirror ? vp.safe.left + fromRight : vp.width - vp.safe.right - fromRight;
     const y = vp.height - vp.safe.bottom - fromBottom;
-    out.push({ def, x, y, size: p.size });
+    out.push({
+      def,
+      x,
+      y,
+      size: p.size,
+      corner: p.anchor === true,
+      stickSide: false,
+      secondary: !!p.secondary,
+    });
   }
   return out;
+}
+
+/**
+ * Whether Attack has the corner slot (#296 round 10): always with a weapon in hand, and unarmed
+ * whenever Attack is shown (a threat near) and there is nothing to use. A dead Use never takes
+ * the main spot and pushes Attack aside; Use takes it over only with something in reach (a
+ * prompt, or a channel running). This reverses round 9. Calm and unarmed with nothing to use,
+ * Attack is not shown at all, so the dim Use keeps the spot rather than leave it empty.
+ */
+export function attackHasCorner(state: {
+  armed: boolean;
+  interact: boolean;
+  threat: boolean;
+}): boolean {
+  return state.armed || (state.threat && !state.interact);
+}
+
+/**
+ * Which of Use and Attack has the corner slot (#296 round 3; what decides it: `attackHasCorner`). It follows whether a weapon is in
+ * hand, but never moves a slot under a finger that is down, and for `SLOT_SWAP_LOCKOUT_MS` after
+ * a swap it ignores presses on either, so a tap meant for one can't land on the other.
+ */
+export class SlotSwap {
+  /** Use is in the corner. */
+  swapped: boolean;
+  private lockedUntil = -Infinity;
+
+  /** `armed`: Attack has the corner (`attackHasCorner`). */
+  constructor(armed: boolean) {
+    this.swapped = !armed;
+  }
+
+  /**
+   * Follow `armed` (Attack has the corner: `attackHasCorner`), unless a finger is down on either
+   * shared slot (`held`). Returns whether the slots swapped now.
+   */
+  update(armed: boolean, held: boolean, now: number): boolean {
+    if (this.swapped === !armed || held) return false;
+    this.swapped = !armed;
+    this.lockedUntil = now + SLOT_SWAP_LOCKOUT_MS;
+    return true;
+  }
+
+  /**
+   * Whether a press on button `id` counts now. `moved` lists the buttons a swap moves: Use and
+   * Attack, and with an armed layout of its own (#296 round 4) every button that changes place.
+   */
+  accepts(id: string, now: number, moved: readonly string[] = ['attack', 'interact']): boolean {
+    return !(moved.includes(id) && now < this.lockedUntil);
+  }
+}
+
+/**
+ * Whether Use stands next to Attack (`PlaceOptions.gatherBeside`), held like `SlotSwap`: it
+ * follows "armed with no threat near", but never moves under a finger that is down, and for
+ * `SLOT_SWAP_LOCKOUT_MS` after a move it ignores presses on Use and Block.
+ */
+export class GatherBeside {
+  on: boolean;
+  private lockedUntil = -Infinity;
+
+  constructor(want: boolean) {
+    this.on = want;
+  }
+
+  /** Follow `want` unless `held`. Returns whether Use moved now. */
+  update(want: boolean, held: boolean, now: number): boolean {
+    if (this.on === want || held) return false;
+    this.on = want;
+    this.lockedUntil = now + SLOT_SWAP_LOCKOUT_MS;
+    return true;
+  }
+
+  accepts(id: string, now: number): boolean {
+    return !((MOVED_ON_GATHER_BESIDE as readonly string[]).includes(id) && now < this.lockedUntil);
+  }
+}
+
+/** Use goes next to Attack: armed (Attack in the corner) and nothing hostile near. */
+export function wantsGatherBeside(ctx: TouchContext): boolean {
+  return ctx.armed && !ctx.threat;
 }
 
 /** The idle stick's centre for this viewport. */
@@ -281,10 +532,29 @@ export interface TouchContext {
   interact: boolean;
   /** A weapon is in the main hand. */
   armed: boolean;
-  /** A hostile is near. */
+  /** A hostile is near, or one is coming for the player (`threat` in `useTouchContext`). */
   threat: boolean;
   /** The local player is down (#42): they can only crawl, so jump and crouch go. */
   down?: boolean;
+}
+
+/** The glyph Use shows for what it will do (by target kind, never by content id). */
+export function useIcon(kind: string | null): TouchIcon {
+  switch (kind) {
+    case 'RESOURCE_NODE':
+      return 'gather';
+    case 'CONTAINER':
+      return 'search';
+    case 'WORLD_ITEM':
+      return 'pickUp';
+    default:
+      return 'interact';
+  }
+}
+
+/** Use shows its quiet state: nothing is in reach and no channel runs. */
+export function interactQuiet(ctx: TouchContext): boolean {
+  return !ctx.interact;
 }
 
 export function buttonVisible(def: TouchButtonDef, ctx: TouchContext): boolean {
@@ -292,7 +562,10 @@ export function buttonVisible(def: TouchButtonDef, ctx: TouchContext): boolean {
     case 'ALWAYS':
       return true;
     case 'INTERACT':
-      return ctx.interact;
+      // Unarmed it is always there (its quiet state when nothing is in reach: `interactQuiet`).
+      // Armed (#296 round 5 review), it shows only when there is something to use, so the fight
+      // cluster is Attack, Dodge, Jump and Block alone. Down (#42), there is nothing to use.
+      return !ctx.down && (!ctx.armed || ctx.interact);
     case 'COMBAT':
       return ctx.armed || ctx.threat;
     case 'THREAT':
@@ -300,4 +573,34 @@ export function buttonVisible(def: TouchButtonDef, ctx: TouchContext): boolean {
     case 'ON_FEET':
       return !ctx.down;
   }
+}
+
+/** Space between the name beside Use and Use, px. */
+export const USE_NAME_GAP = 8;
+/** Space kept between the name beside Use and the stick's ring (its drawn edge is wider), px. */
+export const USE_NAME_RING_GAP = 12;
+/** The widest the name beside Use may be, px (wider stays two short lines, not one long). */
+export const USE_NAME_MAX = 168;
+
+/**
+ * How wide the name beside Use may be (#296 round 6: a long name was cut short, and its count with
+ * it, and nearly touched the stick's ring). Upright it sits beside Use, towards the stick, so it
+ * gets the room between the two, less a gap at each end; it wraps onto a second line rather than
+ * be cut. Sideways it sits above Use, where only `USE_NAME_MAX` applies.
+ */
+export function nameBesideUseWidth(
+  layout: OrientationLayout,
+  vp: Viewport,
+  mirror: boolean,
+  use: Pick<PlacedButton, 'x' | 'size'>,
+  stickScale: number,
+  orientation: 'PORTRAIT' | 'LANDSCAPE',
+): number {
+  if (orientation === 'LANDSCAPE') return USE_NAME_MAX;
+  const home = stickHome(layout, vp, mirror);
+  const ring = layout.stickRadius * stickScale;
+  const room = mirror
+    ? home.x - ring - USE_NAME_RING_GAP - (use.x + use.size / 2 + USE_NAME_GAP)
+    : use.x - use.size / 2 - USE_NAME_GAP - (home.x + ring + USE_NAME_RING_GAP);
+  return Math.floor(Math.min(USE_NAME_MAX, room));
 }

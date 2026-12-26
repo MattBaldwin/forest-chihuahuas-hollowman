@@ -7,6 +7,8 @@
  * attack button carries the ember accent. Vector glyphs, so edges stay crisp at 3×.
  */
 .root {
+  /* The disc's least opacity, whatever the player's setting (see `.button::before`). */
+  --touch-disc-floor: 0.92;
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -42,10 +44,17 @@
   width: var(--stick-size);
   height: var(--stick-size);
   margin: calc(var(--stick-size) / -2) 0 0 calc(var(--stick-size) / -2);
-  border: 1.5px solid rgb(201 216 230 / 35%);
-  background: radial-gradient(circle, rgb(9 12 16 / 10%) 40%, rgb(9 12 16 / 45%) 100%);
-  box-shadow: inset 0 0 18px rgb(0 0 0 / 40%);
-  opacity: calc(var(--touch-opacity) * 0.55);
+  /* #296 round 4: a dark outline round the pale rim, and a darker well, so the idle stick reads
+     over a white sky or snow as well as the dark forest floor. */
+  border: 1.5px solid rgb(201 216 230 / 45%);
+  background: radial-gradient(circle, rgb(9 12 16 / 22%) 40%, rgb(9 12 16 / 55%) 100%);
+  /* #296 round 5 review: the outer ring nearly vanished in bright grass. The same thin dark edge
+     and soft shadow the discs have, and less see-through when idle. */
+  box-shadow:
+    0 0 0 1.5px rgb(9 12 16 / 85%),
+    0 2px 10px rgb(0 0 0 / 45%),
+    inset 0 0 18px rgb(0 0 0 / 40%);
+  opacity: max(0.85, calc(var(--touch-opacity) * 0.85));
   transition:
     opacity 140ms ease-out,
     border-color 140ms ease-out;
@@ -64,10 +73,13 @@
   width: calc(var(--stick-size) * 0.46);
   height: calc(var(--stick-size) * 0.46);
   margin: calc(var(--stick-size) * -0.23) 0 0 calc(var(--stick-size) * -0.23);
-  background: radial-gradient(circle at 40% 35%, rgb(228 232 234 / 55%), rgb(154 166 174 / 30%));
-  border: 1px solid rgb(228 232 234 / 45%);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 45%);
-  opacity: calc(var(--touch-opacity) * 0.7);
+  /* A darker thumb pad with a pale rim and a dark outline (#296 round 4). */
+  background: radial-gradient(circle at 40% 35%, rgb(58 70 82 / 92%), rgb(17 23 29 / 92%));
+  border: 1.5px solid rgb(228 232 234 / 55%);
+  box-shadow:
+    0 0 0 1.5px rgb(9 12 16 / 65%),
+    0 2px 8px rgb(0 0 0 / 45%);
+  opacity: max(0.85, calc(var(--touch-opacity) * 0.85));
 }
 
 .stickBase[data-active='true'] + .stickKnob {
@@ -76,23 +88,60 @@
 
 .button {
   position: absolute;
+  /* The circle drawn, border included, is the size the layout places (#296): the gaps between
+     touch targets that touch-safe-area.test.ts checks are the gaps on screen. */
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  gap: 0;
   border-radius: 50%;
   color: var(--color-moon);
-  background: radial-gradient(circle at 50% 35%, rgb(27 38 51 / 70%), rgb(9 12 16 / 72%));
+  /* Its own layer, so the disc below sits behind the icon and caption but above the world. */
+  isolation: isolate;
+  transition:
+    opacity 160ms ease-out,
+    scale 90ms ease-out;
+}
+
+/*
+ * The disc. It takes the player's opacity setting (#219) only above a floor: #296 round 3, over a
+ * white sky the see-through discs went pale grey and their labels weak. At the floor the disc is
+ * the panels' dark tone, and a label on it measures at least 4.5:1 over white
+ * (touch-contrast.test.ts); the setting can only make it more solid.
+ */
+.button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, rgb(27 38 51 / 94%), rgb(9 12 16 / 94%));
   border: 1.5px solid rgb(201 216 230 / 32%);
   box-shadow:
     0 2px 10px rgb(0 0 0 / 45%),
     inset 0 1px 0 rgb(255 255 255 / 6%);
-  opacity: var(--touch-opacity);
-  transition:
-    opacity 160ms ease-out,
-    scale 90ms ease-out,
-    background-color 90ms ease-out;
+  opacity: max(var(--touch-disc-floor), var(--touch-opacity));
+  transition: background-color 90ms ease-out;
+}
+
+.button > * {
+  opacity: clamp(0.85, calc(var(--touch-opacity) + 0.25), 1);
+}
+
+/* The quieter outer tier, armed (#296 round 4: Block, the light, Crouch): a fainter rim, a
+   lighter shadow and a smaller glyph, so the arc round Attack reads first. The disc stays full
+   size (a 12 px CROUCH needs it) and keeps the dark tone, so its caption keeps its contrast. */
+.button[data-secondary='true']::before {
+  border-width: 1px;
+  border-color: rgb(201 216 230 / 16%);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 35%);
+}
+
+.button[data-secondary='true'] > svg {
+  opacity: 0.75;
 }
 
 .button[data-visible='false'] {
@@ -101,14 +150,55 @@
   scale: 0.85;
 }
 
+/* Block (#296 round 3): hidden away from a fight, but its spot still takes a press, and it shows
+   while held. */
+.button[data-visible='false'][data-press-hidden='true'] {
+  pointer-events: auto;
+}
+
+.button[data-visible='false'][data-press-hidden='true'][data-pressed='true'] {
+  opacity: 1;
+  scale: 0.92;
+}
+
 .button[data-pressed='true'] {
   scale: 0.92;
+}
+
+.button[data-pressed='true']::before {
   background: radial-gradient(circle at 50% 35%, rgb(58 67 75 / 85%), rgb(18 26 32 / 85%));
   border-color: rgb(228 232 234 / 60%);
 }
 
+/* #296 round 10: pressed shows a bright ring growing outside the button, so a thumb that covers
+   the disc still sees the press round its edge. */
+.button::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: 50%;
+  border: 3px solid rgb(255 236 200 / 90%);
+  box-shadow: 0 0 12px rgb(255 196 92 / 45%);
+  opacity: 0;
+  scale: 0.9;
+  pointer-events: none;
+  transition:
+    opacity 140ms ease-out,
+    scale 140ms ease-out;
+}
+
+.button[data-pressed='true']::after {
+  opacity: 1;
+  /* Grows past the button's own press shrink (0.92), so it lands outside the disc. */
+  scale: 1.18;
+}
+
 .button[data-primary='true'] {
   color: var(--color-flame);
+}
+
+.button[data-primary='true']::before {
   border-color: rgb(255 122 47 / 55%);
   box-shadow:
     0 2px 12px rgb(0 0 0 / 50%),
@@ -117,19 +207,163 @@
 
 .button[data-on='true'] {
   color: var(--color-flame);
+}
+
+.button[data-on='true']::before {
   border-color: rgb(255 196 92 / 60%);
 }
 
+/*
+ * 12 pt (#296 round 3), in the family's narrow cut so the longest label (CROUCH, in its 52 pt
+ * disc) keeps clear of the ring; touch-labels.spec.ts measures every one.
+ */
 .caption {
-  font-family: var(--font-ui);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-family: var(--font-chihuahua);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
   text-transform: uppercase;
   line-height: 1;
-  color: var(--color-ink-soft);
+  color: var(--color-ink);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+}
+
+/* The object's name with Use when no tag fits close to it (#296 round 4): a small panel on the
+   side towards the middle of the screen, level with the button, so it covers neither the arc nor
+   the target. #296 round 5 review: one style for the name, wherever it is: the same font, size,
+   panel, corner and amber edge as the tag on the object, cross-fading in as the tag goes. */
+.useName {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  translate: 0 -50%;
+  /* #296 round 6: never cut. The width comes from the room left by the stick's ring
+     (`nameBesideUseWidth`); a long name wraps onto a second line, balanced so no word is left
+     alone, and its ×N count stays with the last word. */
+  width: max-content;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--hud-panel-bg);
+  border: 1.25px solid rgb(255 196 92 / 75%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 16px;
+  text-transform: none;
+  color: var(--color-ink);
+  pointer-events: none;
+  /* #296 round 6: in while the tag slides over (150 ms), out with the tag and ring (120 ms). */
+  animation: name-in 150ms ease-out;
+}
+
+.useName[data-leaving='true'] {
+  animation: name-out 120ms ease-out forwards;
+}
+
+@keyframes name-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes name-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+[data-mirror='true'] .useName {
+  right: auto;
+  left: calc(100% + 8px);
+}
+
+/* Sideways the ring round the corner runs to its left, so the name sits above Use instead. */
+[data-orientation='LANDSCAPE'] .useName {
+  top: auto;
+  right: 50%;
+  left: auto;
+  bottom: calc(100% + 8px);
+  translate: 50% 0;
 }
 
 .button[data-primary='true'] .caption {
-  color: rgb(255 196 92 / 80%);
+  color: rgb(255 196 92 / 95%);
+}
+
+/*
+ * Use with something in reach (#296 round 3): amber, carrying the verb and its glyph, so the one
+ * button says what a tap will do. Its quiet state, with nothing in reach, keeps its place.
+ */
+.button[data-ready='true'] {
+  color: var(--color-flame);
+}
+
+.button[data-ready='true']::before {
+  background: radial-gradient(circle at 50% 35%, rgb(92 56 18 / 94%), rgb(46 26 8 / 94%));
+  border-color: rgb(255 196 92 / 80%);
+  box-shadow:
+    0 2px 12px rgb(0 0 0 / 50%),
+    0 0 16px rgb(255 160 60 / 30%);
+}
+
+.button[data-ready='true'] .caption {
+  color: rgb(255 214 140);
+}
+
+/* #296 round 6 review: ready, the icon is at full strength even on a quieter (secondary) button:
+   GATHER in the armed column read dimmer than its amber disc. */
+.button[data-ready='true'] > svg {
+  opacity: 1;
+}
+
+/* Not available (#296 round 5 review: one look for it): the disc stays, its glyph and caption
+   dim and cold, never amber, even where the button is the big one under the thumb. */
+.button[data-quiet='true'] {
+  color: var(--color-ink);
+  /* #296 round 7: clearly back until there is something to use, smaller and fainter, in its
+     own place (the scale is about its own middle, so nothing round it moves). Round 10: the
+     glyph and caption go faint, but the disc keeps a solid backing so it reads over the world. */
+  scale: 0.84;
+}
+
+.button[data-quiet='true'][data-pressed='true'] {
+  scale: 0.8;
+}
+
+.button[data-quiet='true']::before {
+  background: radial-gradient(circle at 50% 35%, rgb(24 32 41 / 96%), rgb(9 12 16 / 96%));
+  border-color: rgb(201 216 230 / 22%);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 45%);
+  opacity: 1;
+}
+
+.button[data-quiet='true'] > svg {
+  opacity: 0.45;
+}
+
+.button[data-quiet='true'] .caption {
+  color: var(--color-ink);
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The press ring still shows, at once, without growing. */
+  .button::after {
+    transition: none;
+  }
 }

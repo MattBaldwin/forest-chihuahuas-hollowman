@@ -75,6 +75,8 @@ export interface DownedRules {
 interface Down {
   endsTick: number;
   alone: boolean;
+  /** The countdown's full length when they went down, ticks. */
+  length: number;
 }
 
 const ticksIn = (seconds: number) => Math.max(1, Math.round(seconds * SERVER_TICK_HZ));
@@ -116,10 +118,8 @@ export function createDownedRules(deps: DownedDeps): DownedRules {
 
   function goDown(eid: number, tick: number): void {
     const alone = deps.alone;
-    const down: Down = {
-      endsTick: tick + ticksIn(alone ? rules.aloneBleedOutSeconds : rules.bleedOutSeconds),
-      alone,
-    };
+    const length = ticksIn(alone ? rules.aloneBleedOutSeconds : rules.bleedOutSeconds);
+    const down: Down = { endsTick: tick + length, alone, length };
     downs.set(eid, down);
     announce(eid, down, 'DOWNED', tick);
   }
@@ -335,7 +335,9 @@ export function createDownedRules(deps: DownedDeps): DownedRules {
     isDowned: (eid) => downs.has(eid),
     stateOf(eid) {
       const down = downs.get(eid);
-      return down && { bleedOutEndsTick: down.endsTick, alone: down.alone };
+      return (
+        down && { bleedOutEndsTick: down.endsTick, alone: down.alone, bleedOutTicks: down.length }
+      );
     },
     hit(eid) {
       const down = downs.get(eid);

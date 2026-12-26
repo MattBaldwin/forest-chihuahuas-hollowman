@@ -1,4 +1,4 @@
-# ADR 0070: Loot is rolled from content tables against a loot context; containers come from the world
+# ADR 0071: Loot is rolled from content tables against a loot context; containers come from the world
 
 - Status: accepted
 - Date: 2026-12-25

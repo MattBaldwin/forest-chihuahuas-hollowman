@@ -28,7 +28,10 @@ export function SettingsSection({
       <h3 id={id} className={styles.sectionTitle}>
         {title}
       </h3>
-      {columns ? <div className={styles.columns}>{children}</div> : children}
+      {/* Its rows, as one box (#296 round 10: sideways, beside a title that stays in view). */}
+      <div className={styles.sectionBody}>
+        {columns ? <div className={styles.columns}>{children}</div> : children}
+      </div>
     </section>
   );
 }

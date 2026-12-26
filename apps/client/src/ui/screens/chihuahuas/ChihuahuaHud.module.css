@@ -64,10 +64,16 @@
   overflow-wrap: anywhere;
 }
 
-.method:hover,
 .method:focus-visible {
   border-color: rgb(255 196 92 / 70%);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .method:hover {
+    border-color: rgb(255 196 92 / 70%);
+    outline: none;
+  }
 }
 
 /* Missing items: still a button that says what is missing, in the softer ink. */

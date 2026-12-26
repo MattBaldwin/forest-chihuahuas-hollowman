@@ -9,11 +9,14 @@
 .hud {
   position: absolute;
   /* Touch controls (#219) move the dock clear of their buttons; 0 without them. */
-  right: calc(max(var(--space-4), env(safe-area-inset-right)) + var(--touch-comms-right, 0px));
+  right: calc(
+    max(var(--space-4), calc(env(safe-area-inset-right) + var(--hud-safe-gap))) +
+      var(--touch-comms-right, 0px)
+  );
   /* Lifted above an on-screen keyboard that doesn't resize the layout (iOS, #238). */
   bottom: calc(
-    max(var(--space-4), env(safe-area-inset-bottom)) + var(--touch-comms-bottom, 0px) +
-      var(--keyboard-inset, 0px)
+    max(var(--space-4), calc(env(safe-area-inset-bottom) + var(--hud-safe-gap))) +
+      var(--touch-comms-bottom, 0px) + var(--keyboard-inset, 0px)
   );
   width: min(380px, calc(100vw - 2 * var(--space-4) - var(--touch-comms-right, 0px)));
   display: flex;
@@ -21,6 +24,13 @@
   align-items: flex-end;
   gap: var(--space-2);
   z-index: 2;
+  /* Only what can be used takes a touch (#296): the dock's box and the idle lines let it through
+     to the stick and the camera below. */
+  pointer-events: none;
+}
+
+.hud > * {
+  pointer-events: auto;
 }
 
 .hudLog,
@@ -39,10 +49,20 @@
 }
 
 /* Idle: a few recent lines straight over the world, each on a soft backing for contrast. */
+.hud > .hudLog,
 .hudLog {
   pointer-events: none;
+}
+
+.hudLog {
   max-height: 34vh;
   overflow: hidden;
+  /* On a short phone held sideways the dock reaches the idle stick (#296): the lines stop
+     short of it (`--touch-stick-reach`, 0 when the stick is elsewhere). */
+  max-width: calc(
+    100vw - max(var(--space-4), calc(env(safe-area-inset-right) + var(--hud-safe-gap))) -
+      var(--touch-comms-right, 0px) - env(safe-area-inset-left) - var(--touch-stick-reach, 0px)
+  );
 }
 
 .hudLog .line {
@@ -51,7 +71,14 @@
   border-radius: var(--radius-sm);
   background: rgb(9 12 16 / 62%);
   text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
-  transition: opacity 3s ease;
+  transition: opacity 2s ease;
+}
+
+/* With touch controls (#296 round 5 review): lighter, a thinner backing and regular weight. The
+   text shadow keeps it readable over bright grass. */
+.hud[data-feed='top'] .hudLog .line {
+  background: rgb(9 12 16 / 44%);
+  font-weight: 400;
 }
 
 .hudLog .line[data-fading='true'] {
@@ -197,12 +224,19 @@
   pointer-events: none;
 }
 
-.iconButton:hover,
 .iconButton:focus-visible,
 .iconButton[aria-expanded='true'] {
   border-color: var(--color-ember);
   color: var(--color-flame);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .iconButton:hover {
+    border-color: var(--color-ember);
+    color: var(--color-flame);
+    outline: none;
+  }
 }
 
 .key {
@@ -278,10 +312,16 @@
   cursor: pointer;
 }
 
-.send:hover,
 .send:focus-visible {
   background: var(--color-ember);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .send:hover {
+    background: var(--color-ember);
+    outline: none;
+  }
 }
 
 /* ---------- Lobby chat ---------- */
@@ -371,10 +411,16 @@
   transition: border-color var(--transition-fast);
 }
 
-.pickerItem:hover,
 .pickerItem:focus-visible {
   border-color: var(--ping-color);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .pickerItem:hover {
+    border-color: var(--ping-color);
+    outline: none;
+  }
 }
 
 .pickerName {
@@ -394,7 +440,7 @@
 .placingBar {
   position: absolute;
   left: 50%;
-  top: max(var(--space-4), env(safe-area-inset-top));
+  top: max(var(--space-4), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -464,4 +510,199 @@
   .hud {
     width: min(320px, calc(100vw - 2 * var(--space-4)));
   }
+}
+
+/*
+ * A phone held sideways (#296 review): at the bottom the idle lines covered the player and the aim
+ * dot, and the oldest bubble was cut in half by the height limit. There they go to the top centre,
+ * between the game code and the clock, over the sky: the two newest lines, two rows each, whole
+ * bubbles only. Opening the chat still shows the full log above the input.
+ */
+@media (orientation: landscape) and (max-height: 430px) {
+  .hud[data-feed='dock'] .hudLog {
+    position: fixed;
+    top: max(var(--space-3), calc(env(safe-area-inset-top) + var(--hud-safe-gap)));
+    left: 50%;
+    translate: -50% 0;
+    width: max-content;
+    max-width: min(44vw, 360px);
+    max-height: none;
+    align-items: center;
+  }
+
+  .hud[data-feed='dock'] .hudLog .line {
+    align-self: center;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    text-align: center;
+  }
+
+  .hud[data-feed='dock'] .hudLog .line:not(:nth-last-child(-n + 2)) {
+    display: none;
+  }
+}
+
+/*
+ * With touch controls (#296 round 3): one compact feed at the top left, under the game code (and
+ * the XP bar while it shows), at most two messages of up to two lines each on the HUD's panel,
+ * fading out. Its chat
+ * and ping buttons are round, in the top-right row with the pack and the menu, so nothing sits
+ * over the play area or a teammate's feet. Opening the chat still shows the full log over the
+ * input at the bottom right.
+ */
+.hud[data-feed='top'][data-open='false'] {
+  top: calc(
+    max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap))) +
+      var(--hud-left-top, 0px) + var(--hud-xp-height, 0px)
+  );
+  left: max(var(--space-5), calc(env(safe-area-inset-left) + var(--hud-safe-gap)));
+  right: auto;
+  bottom: auto;
+  /* Sideways it stops well left of the aim dot and the player in the middle. */
+  width: min(40vw, 300px);
+  align-items: flex-start;
+  transition: top 200ms ease;
+}
+
+.hud[data-feed='top'] .hudLog {
+  max-width: 100%;
+  max-height: none;
+  align-items: flex-start;
+}
+
+.hud[data-feed='top'] .hudLog .line {
+  align-self: flex-start;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 3px var(--hud-panel-pad-x);
+  /* #296 round 4: a line wraps to two lines rather than cut off, then fades out at the end of
+     its time on the HUD (12 s, `HUD_LINE_MS`) instead of vanishing. */
+  overflow: hidden;
+  /* Never squeezed: with overflow hidden a flex item may shrink below its text, and a short feed
+     cut both lines mid-row. At full height, a line that does not fit is left out whole
+     (`ChatLog`). */
+  flex-shrink: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  animation: feed-fade 12s linear forwards;
+  background: var(--hud-panel-bg);
+  border: 1px solid var(--hud-panel-border);
+  border-radius: var(--hud-panel-radius);
+  text-shadow: none;
+}
+
+/* Upright the column is below the top-right row, so the feed can use more of the width. */
+@media (orientation: portrait) {
+  .hud[data-feed='top'][data-open='false'] {
+    width: min(72vw, 300px);
+  }
+}
+
+/*
+ * Sideways the XP bar is at the top centre, so the feed stays put under the code. It stops 8 px
+ * above the buttons beside the stick (`--touch-left-top`, #296 round 4): the newest lines stay
+ * and an older one that does not fit is left out whole (`ChatLog`), never drawn over Crouch.
+ */
+@media (orientation: landscape) {
+  .hud[data-feed='top'][data-open='false'] {
+    --feed-top: calc(
+      max(var(--space-5), calc(env(safe-area-inset-top) + var(--hud-safe-gap))) +
+        var(--hud-left-top, 0px)
+    );
+
+    top: var(--feed-top);
+  }
+
+  .hud[data-feed='top'][data-open='false'] .hudLog {
+    max-height: min(
+      var(--feed-two-rows),
+      calc(var(--touch-left-top, 100vh) - 8px - var(--feed-top))
+    );
+    overflow: hidden;
+  }
+}
+
+.hud[data-feed='top'] .hudLog .text {
+  white-space: normal;
+}
+
+@keyframes feed-fade {
+  0%,
+  85% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud[data-feed='top'] .hudLog .line {
+    animation: none;
+  }
+}
+
+/*
+ * #296 round 6 review: the idle touch feed is one softer backing shared by its lines, at most two
+ * rows tall (a line that does not fit is left out whole, `ChatLog`), and a line that wraps is
+ * balanced so its last word is never alone on the second row. It fades with its last line.
+ */
+.hud[data-feed='top'][data-open='false'] .hudLog {
+  --feed-row: 1.3em;
+  --feed-pad-y: 4px;
+  --feed-two-rows: calc(2 * var(--feed-row) + 2 * var(--feed-pad-y));
+
+  box-sizing: border-box;
+  max-height: var(--feed-two-rows);
+  padding: var(--feed-pad-y) var(--hud-panel-pad-x);
+  line-height: var(--feed-row);
+  background: rgb(9 12 16 / 36%);
+  border-radius: var(--hud-panel-radius);
+  transition: opacity 2s ease;
+}
+
+.hud[data-feed='top'][data-open='false'] .hudLog[data-fading='true'] {
+  opacity: 0;
+}
+
+.hud[data-feed='top'][data-open='false'] .hudLog .line {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 75%);
+  text-wrap: balance;
+  /* Its time out is the 2 s fade at the end of `TOUCH_LINE_MS` (`data-fading`), not the HUD's
+     12 s animation, which held it at full strength until it vanished. */
+  animation: none;
+}
+
+.dockRound {
+  gap: var(--space-3);
+}
+
+.dockRound .iconButton {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  justify-content: center;
+  color: var(--color-moon);
+  background: radial-gradient(circle at 50% 35%, rgb(27 38 51 / 94%), rgb(9 12 16 / 94%));
+  border: 1.5px solid rgb(201 216 230 / 32%);
+  border-radius: 50%;
+  box-shadow:
+    0 2px 10px rgb(0 0 0 / 45%),
+    inset 0 1px 0 rgb(255 255 255 / 6%);
+}
+
+.dockRound .buttonLabel,
+.dockRound .key {
+  display: none;
 }

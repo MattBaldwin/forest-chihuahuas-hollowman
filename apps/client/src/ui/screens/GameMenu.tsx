@@ -1,0 +1,270 @@
+import { MAX_PLAYERS } from '@fch/protocol';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useApp } from '../app-context';
+import styles from './GameMenu.module.css';
+import { joinLink } from './lobby-labels';
+import { SettingsPanel } from './settings/SettingsPanel';
+
+/**
+ * The in-game menu (#296 rounds 4 to 6): an opaque panel over the dimmed game, with the chat,
+ * the action buttons and the stick out of the way while it is open.
+ *
+ * Round 6 review ("a generic dialog"): the game's name in its own lettering at the top; in a
+ * multiplayer game the code, large, with a button to share it (the system share sheet where
+ * there is one, else the join link copied); Back to game, the one filled choice; Settings, the
+ * main menu's own panel over the game (it changes only this device's preferences, no game rules);
+ * and Leave game, quieter, which asks once more.
+ */
+export function GameMenu({
+  code,
+  players,
+  multiplayer,
+  onClose,
+}: {
+  code: string | null;
+  players: number;
+  multiplayer: boolean;
+  onClose: () => void;
+}) {
+  const goTo = useApp((s) => s.goTo);
+  const [view, setView] = useState<'MAIN' | 'LEAVE' | 'SETTINGS'>('MAIN');
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Escape') return;
+      // Escape steps back: out of Settings or the question first, then closes.
+      if (view === 'MAIN') onClose();
+      else setView('MAIN');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view, onClose]);
+  const shareable = multiplayer && !!code;
+  // Only where there is a keyboard and a mouse does a panel put focus on its first choice: a
+  // phone would show the focus look on a button nobody touched (#296 round 7: Done paler).
+  const [keyboardFirst] = useState(
+    () =>
+      typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches,
+  );
+  const more = useMoreBelow();
+  return (
+    <div
+      className={`ui-interactive ${styles.scrim}`}
+      data-testid="menu-scrim"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className={styles.sheet}
+        data-view={view}
+        data-code={shareable ? 'true' : 'false'}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Game menu"
+        data-testid="game-menu"
+      >
+        <header className={styles.title} data-testid="menu-title">
+          <span className={styles.kicker}>Forest Chihuahuas</span>
+          <span className={styles.name}>Hollowman</span>
+        </header>
+        {view === 'SETTINGS' ? (
+          <>
+            <h2 className={styles.heading} data-testid="menu-settings-heading">
+              Settings
+            </h2>
+            <button
+              type="button"
+              className={`btn ${styles.primary} ${styles.done}`}
+              autoFocus={keyboardFirst}
+              data-testid="menu-settings-done"
+              onClick={() => setView('MAIN')}
+            >
+              Done
+            </button>
+            <div
+              className={styles.settingsWrap}
+              data-more={more.below ? 'true' : 'false'}
+              data-above={more.above ? 'true' : 'false'}
+            >
+              <div
+                className={styles.settings}
+                data-testid="menu-settings-view"
+                ref={more.ref}
+                onScroll={more.update}
+              >
+                <SettingsPanel inGame />
+              </div>
+              {/* There is more below: a mark at the foot of the fade (#296 round 7). */}
+              <svg
+                className={styles.moreMark}
+                data-testid="menu-settings-more"
+                viewBox="0 0 20 12"
+                width="20"
+                height="12"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M3 3l7 6 7-6" />
+              </svg>
+            </div>
+          </>
+        ) : (
+          <>
+            {shareable && (
+              <div className={styles.code} data-testid="menu-code">
+                <span className={styles.codeLabel}>Game code</span>
+                <span className={styles.codeValue}>{code}</span>
+                <span
+                  className={`${styles.codeLabel} ${styles.count}`}
+                  data-testid="menu-player-count"
+                >
+                  {players} / {MAX_PLAYERS} players
+                </span>
+                <ShareButton code={code} />
+              </div>
+            )}
+            {view === 'LEAVE' ? (
+              <div className={styles.confirm} role="group" aria-label="Leave this game?">
+                <p className={styles.confirmText} data-testid="leave-confirm-text">
+                  Leave this game?
+                </p>
+                <button
+                  type="button"
+                  className={`btn ${styles.primary}`}
+                  autoFocus={keyboardFirst}
+                  data-testid="leave-stay"
+                  onClick={() => setView('MAIN')}
+                >
+                  Stay
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${styles.leave}`}
+                  data-testid="leave-confirm"
+                  onClick={() => goTo('MENU')}
+                >
+                  Leave
+                </button>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className={`btn ${styles.primary}`}
+                  autoFocus={keyboardFirst}
+                  data-testid="menu-back"
+                  onClick={onClose}
+                >
+                  Back to game
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${styles.quiet}`}
+                  data-testid="menu-open-settings"
+                  onClick={() => setView('SETTINGS')}
+                >
+                  Settings
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${styles.quiet} ${styles.apart}`}
+                  data-testid="leave-game"
+                  onClick={() => setView('LEAVE')}
+                >
+                  Leave game
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Whether a scrolling box has more below what is shown: `below` for its fade and mark, kept up to
+ * date as it scrolls and as it or its content changes size.
+ */
+function useMoreBelow(): {
+  ref: (el: HTMLDivElement | null) => void;
+  update: () => void;
+  below: boolean;
+  /** Scrolled down: rows are cut off at the top too (#296 round 10: they fade there as well). */
+  above: boolean;
+} {
+  const [below, setBelow] = useState(false);
+  const [above, setAbove] = useState(false);
+  const el = useRef<HTMLDivElement | null>(null);
+  const update = useCallback(() => {
+    const box = el.current;
+    setBelow(!!box && box.scrollHeight - box.scrollTop - box.clientHeight > 2);
+    setAbove(!!box && box.scrollTop > 2);
+  }, []);
+  const observer = useRef<ResizeObserver | null>(null);
+  const ref = useCallback(
+    (node: HTMLDivElement | null) => {
+      observer.current?.disconnect();
+      el.current = node;
+      if (node && typeof ResizeObserver === 'function') {
+        observer.current = new ResizeObserver(update);
+        observer.current.observe(node);
+        if (node.firstElementChild) observer.current.observe(node.firstElementChild);
+      }
+      update();
+    },
+    [update],
+  );
+  return { ref, update, below, above };
+}
+
+/** How the code is shared here: the system share sheet, or the join link copied. */
+export function shareMode(nav: Partial<Pick<Navigator, 'share' | 'clipboard'>>): 'SHARE' | 'COPY' {
+  return typeof nav.share === 'function' ? 'SHARE' : 'COPY';
+}
+
+/** Share the game: the code and its join link. Says "Link copied" after a copy. */
+function ShareButton({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+  const mode = shareMode(navigator);
+  const link = joinLink(code);
+  const share = async () => {
+    if (mode === 'SHARE') {
+      try {
+        await navigator.share({ title: 'Hollowman', text: `Join my game: ${code}`, url: link });
+      } catch {
+        // Closed without sharing: nothing to do.
+      }
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      window.prompt('Copy this link:', link);
+    }
+  };
+  return (
+    <button
+      type="button"
+      className={`btn ${styles.share}`}
+      data-testid="menu-share"
+      data-mode={mode}
+      onClick={() => void share()}
+    >
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+        {/* A box with an arrow leaving it: share, on either platform. */}
+        <path
+          d="M10 2.5v9M6.5 6 10 2.5 13.5 6M6 9.5H4.5v8h11v-8H14"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span>{copied ? 'Link copied' : mode === 'SHARE' ? 'Share' : 'Copy link'}</span>
+    </button>
+  );
+}

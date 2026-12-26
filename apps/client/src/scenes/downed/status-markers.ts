@@ -1,4 +1,4 @@
-import { SERVER_TICK_HZ } from '@fch/protocol';
+import { SERVER_TICK_HZ, type DownedState } from '@fch/protocol';
 import type { MarkerEntry } from '../../comms/ping-markers';
 import { gameStore } from '../../state/game-store';
 import { interactionStore } from '../../state/interaction-store';
@@ -17,9 +17,25 @@ export function secondsLeft(endsTick: number, tick: number): number {
 }
 
 /**
+ * What is left of a downed player's time, 1 (just down) to 0 (#296 round 10: the marker's ring).
+ * Without the full length (an older authority), full until the end.
+ */
+export function timeLeft(down: DownedState, tick: number): number {
+  const length = down.bleedOutTicks;
+  if (!length || length <= 0) return 1;
+  return Math.min(1, Math.max(0, (down.bleedOutEndsTick - tick) / length));
+}
+
+/** Time left as minutes and seconds (#296 round 8): "9:22", never "562 s". */
+export function clockText(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/**
  * The markers that tell a player where to go (#42), drawn by the same layer as pings so they read
- * at night and on a phone: every downed teammate (their name, "Down" and the seconds they have
- * left), and every pack the local player may take (theirs, or a teammate's once it is shared).
+ * at night and on a phone: every downed teammate (a disc on their body, its ring emptying with
+ * the time they have left), and every pack the local player may take (theirs, or a teammate's once it is shared).
  * A pack's marker goes away while its Take prompt (or the take itself) shows: by then the pack is
  * at the player's feet, and "0 m" over it says nothing.
  */
@@ -45,10 +61,13 @@ export function statusMarkers(): MarkerEntry[] {
       expiresAt: Number.POSITIVE_INFINITY,
       receivedAt: 0,
       look: {
-        icon: 'WARNING',
-        name: `Down · ${secondsLeft(down.bleedOutEndsTick, tick)} s`,
+        icon: 'DOWNED',
+        name: `DOWN ${clockText(secondsLeft(down.bleedOutEndsTick, tick))}`,
         color: DOWNED_COLOR,
         who: e.player!.displayName,
+        // On the body, a ring that empties with their time (#296 round 10); the words are in
+        // the rows at the top (`TeammateRows`).
+        ring: timeLeft(down, tick),
       },
     });
   }

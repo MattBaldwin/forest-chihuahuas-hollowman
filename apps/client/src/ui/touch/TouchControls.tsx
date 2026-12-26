@@ -7,18 +7,31 @@ import { TouchController, type TouchButtonSpec } from '../../input/touch/touch-c
 import {
   buttonVisible,
   clampStick,
+  GatherBeside,
+  interactQuiet,
+  MOVED_ON_GATHER_BESIDE,
   inStickZone,
   orientationOf,
+  movedOnSwap,
   placeButtons,
+  SlotSwap,
+  attackHasCorner,
+  STICK_DRAG_SLOP,
+  STICK_SIDE_COMMIT_MS,
   stickHome,
-  TOUCH_BUTTONS,
+  nameBesideUseWidth,
   TOUCH_LAYOUTS,
+  useIcon,
+  wantsGatherBeside,
   type OrientationLayout,
+  type PlacedButton,
   type TouchButtonId,
   type Viewport,
 } from '../../input/touch/touch-layout';
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
+import { useNameOnUse } from '../../state/tag-store';
+import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { useTouchContext } from './touch-context';
 import { TouchGlyph } from './touch-icons';
@@ -66,18 +79,40 @@ function TouchCommsOffset() {
       window.removeEventListener('orientationchange', update);
     };
   }, []);
+  const stickScale = useTouchSettings((s) => s.stickScale);
+  const leftHanded = useTouchSettings((s) => s.leftHanded);
   useLayoutEffect(() => {
     const hud = probe.current?.parentElement;
     if (!hud) return;
-    const { comms } = TOUCH_LAYOUTS[orientation];
+    const layout = TOUCH_LAYOUTS[orientation];
+    const { comms } = layout;
     hud.style.setProperty('--touch-comms-bottom', `${comms.bottom}px`);
     hud.style.setProperty('--touch-comms-right', `${comms.right}px`);
+    hud.style.setProperty(
+      '--touch-stick-reach',
+      `${stickReach(layout, orientation === 'LANDSCAPE' && !leftHanded, stickScale)}px`,
+    );
     return () => {
       hud.style.removeProperty('--touch-comms-bottom');
       hud.style.removeProperty('--touch-comms-right');
+      hud.style.removeProperty('--touch-stick-reach');
     };
-  }, [orientation]);
+  }, [orientation, stickScale, leftHanded]);
   return <span ref={probe} hidden />;
+}
+
+/** Kept clear right of the idle stick's ring, px. */
+const STICK_CLEAR = 12;
+
+/**
+ * How far in from the safe area's left edge the idle stick's ring reaches, with a margin (#296):
+ * the chat's idle lines stop short of it, so they never hide the stick. 0 when the dock cannot
+ * reach the stick: upright (the dock sits above the arc) or left-handed (the stick is on the
+ * right, the dock already clear of that side's controls).
+ */
+export function stickReach(layout: OrientationLayout, stickOnLeft: boolean, scale: number): number {
+  if (!stickOnLeft) return 0;
+  return Math.ceil(layout.stickHome.left + layout.stickRadius * scale + STICK_CLEAR);
 }
 
 /**
@@ -90,9 +125,23 @@ export function touchControlsShown(mode: InputMode, chatOpen: boolean): boolean 
   return mode === 'TOUCH' && !chatOpen;
 }
 
-const SPECS: ReadonlyMap<string, TouchButtonSpec> = new Map(
-  TOUCH_BUTTONS.map((d) => [d.id, { behavior: d.behavior, look: d.look }]),
-);
+/** What each placed button does with a finger (a stick-side one yields a drag to the stick). */
+export function buttonSpecs(placed: readonly PlacedButton[]): Map<string, TouchButtonSpec> {
+  return new Map(
+    placed.map(({ def, stickSide }) => [
+      def.id,
+      {
+        behavior: def.behavior,
+        look: def.look,
+        ...(stickSide
+          ? { stickSide: { slop: STICK_DRAG_SLOP, commitMs: STICK_SIDE_COMMIT_MS } }
+          : {}),
+      },
+    ]),
+  );
+}
+
+const now = () => (typeof performance === 'undefined' ? Date.now() : performance.now());
 
 const NO_SAFE = { top: 0, right: 0, bottom: 0, left: 0 };
 
@@ -125,12 +174,61 @@ export function TouchOverlay() {
   const settings = useTouchSettings((s) => s);
   const ctx = useTouchContext();
   const channeling = useInteractionState((s) => s.channel !== null);
+  const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
+  const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
+  const promptName = useInteractionState((s) => s.prompt?.name ?? null);
+  // No tag close to the object (#296 round 4): its name goes with Use instead.
+  const nameOnUse = useNameOnUse();
+  // #296 round 6: when the prompt ends, the name stays a moment, fading with the tag and ring.
+  const useNameNow = promptName && nameOnUse && !channeling ? promptName : null;
+  const leavingName = useLeavingName(useNameNow, promptName === null);
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
   const layout = TOUCH_LAYOUTS[orientation];
   const mirror = settings.leftHanded;
-  const placed = useMemo(() => placeButtons(layout, vp, mirror), [layout, vp, mirror]);
+  // Use and Attack share the corner (#296 round 3): see `SlotSwap`.
+  const swap = useRef<SlotSwap | null>(null);
+  swap.current ??= new SlotSwap(attackHasCorner(ctx));
+  const [swapped, setSwapped] = useState(swap.current.swapped);
+  // Attack keeps the corner unless there is something to use (#296 round 10).
+  const armedRef = useRef(attackHasCorner(ctx));
+  armedRef.current = attackHasCorner(ctx);
+  // Armed with no threat near, Use stands next to Attack (#296 round 7): see `GatherBeside`.
+  const besideRef = useRef<GatherBeside | null>(null);
+  besideRef.current ??= new GatherBeside(wantsGatherBeside(ctx));
+  const [beside, setBeside] = useState(besideRef.current.on);
+  const wantBesideRef = useRef(wantsGatherBeside(ctx));
+  wantBesideRef.current = wantsGatherBeside(ctx);
+  const stickScale = settings.stickScale;
+  const placed = useMemo(
+    () => placeButtons(layout, vp, mirror, { swapped, stickScale, gatherBeside: beside }),
+    [layout, vp, mirror, swapped, stickScale, beside],
+  );
+  const moved = useMemo(() => movedOnSwap(layout, vp, mirror), [layout, vp, mirror]);
+  const movedRef = useRef(moved);
+  movedRef.current = moved;
+  const specs = useRef(buttonSpecs(placed));
+  specs.current = buttonSpecs(placed);
   const home = stickHome(layout, vp, mirror);
+  // The top of the buttons beside the stick on the left, for the chat feed above them to stop
+  // short of (`--touch-left-top`, #296 round 4: a two-line feed reached Crouch sideways).
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const hud = root?.parentElement;
+    if (!root || !hud) return;
+    const ids = new Set<string>(placed.filter((p) => p.stickSide).map((p) => p.def.id));
+    let top = Infinity;
+    for (const el of root.querySelectorAll<HTMLElement>('[data-touch-button]')) {
+      if (!ids.has(el.dataset.touchButton ?? '')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.left < window.innerWidth / 2) top = Math.min(top, r.top);
+    }
+    if (Number.isFinite(top)) hud.style.setProperty('--touch-left-top', `${Math.floor(top)}px`);
+    else hud.style.removeProperty('--touch-left-top');
+    return () => {
+      hud.style.removeProperty('--touch-left-top');
+    };
+  }, [placed]);
 
   // The controller reads the newest layout through this ref (it is created once).
   const live = useRef<{
@@ -159,7 +257,10 @@ export function TouchOverlay() {
           clampStick(l.layout, l.vp, x, y, out);
         },
         isChanneling: () => interactionStore.getState().channel !== null,
-        onChange: () => drawStick(),
+        onChange: () => {
+          drawStick();
+          syncSwap();
+        },
       }),
     [],
   );
@@ -167,6 +268,20 @@ export function TouchOverlay() {
     ...controller.stick.tuning,
     radius: layout.stickRadius * settings.stickScale,
   };
+
+  /** Follow whether a weapon is in hand, once no finger holds either shared slot. */
+  function syncSwap() {
+    const s = swap.current!;
+    const held = movedRef.current.some((id) => controller.pressed.has(id));
+    if (s.update(armedRef.current, held, now())) setSwapped(s.swapped);
+    // Use beside Attack: never moved under a finger, nor while a channel runs from it.
+    const b = besideRef.current!;
+    const heldBeside =
+      MOVED_ON_GATHER_BESIDE.some((id) => controller.pressed.has(id)) ||
+      interactionStore.getState().channel !== null;
+    if (b.update(wantBesideRef.current, heldBeside, now())) setBeside(b.on);
+  }
+  useEffect(() => syncSwap(), [ctx.armed, ctx.interact, ctx.threat, channeling]);
 
   function drawStick() {
     const base = baseRef.current;
@@ -215,7 +330,11 @@ export function TouchOverlay() {
         '[data-touch-button]',
       ) as HTMLElement | null;
       const id = el?.dataset.touchButton ?? '';
-      const spec = (el && el.dataset.visible === 'true' && SPECS.get(id)) || null;
+      // Just after Use and Attack swapped, a press on either is ignored (no swing for a GATHER).
+      if (el && !swap.current!.accepts(id, now(), movedRef.current)) return;
+      if (el && !besideRef.current!.accepts(id, now())) return;
+      const takes = el && (el.dataset.visible === 'true' || el.dataset.pressHidden === 'true');
+      const spec = (takes && specs.current.get(id)) || null;
       const p = local(e);
       const role = controller.down(e.pointerId, p.x, p.y, spec, spec ? id : '');
       if (role !== 'NONE') {
@@ -274,9 +393,14 @@ export function TouchOverlay() {
         aria-hidden="true"
       />
       <div ref={knobRef} className={styles.stickKnob} aria-hidden="true" />
-      {placed.map(({ def, x, y, size }) => {
+      {placed.map(({ def, x, y, size, corner, secondary }) => {
         const visible = buttonVisible(def, ctx);
-        const label = def.id === 'interact' && channeling ? 'Stop' : def.label;
+        const use = def.id === 'interact';
+        // Use carries what it will do (#296 round 3): amber with the verb and its glyph when
+        // something is in reach, its quiet state when nothing is.
+        const ready = use && (channeling || promptVerb !== null);
+        const label = use && channeling ? 'Stop' : use && promptVerb ? promptVerb : def.label;
+        const icon = use && promptVerb ? useIcon(promptKind) : def.icon;
         return (
           <div
             key={def.id}
@@ -291,7 +415,13 @@ export function TouchOverlay() {
             data-touch-button={def.id satisfies TouchButtonId}
             data-testid={`touch-${def.id}`}
             data-visible={visible ? 'true' : 'false'}
-            data-primary={def.primary ? 'true' : 'false'}
+            // Block's hidden press gives way while Use stands in its spot (#296 round 7).
+            data-press-hidden={def.pressWhenHidden && !beside ? 'true' : 'false'}
+            data-beside={beside && use ? 'true' : undefined}
+            data-primary={corner ? 'true' : 'false'}
+            data-secondary={secondary ? 'true' : 'false'}
+            data-ready={ready ? 'true' : 'false'}
+            data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             style={{
               width: size,
               height: size,
@@ -301,11 +431,56 @@ export function TouchOverlay() {
               top: y - size / 2,
             }}
           >
-            <TouchGlyph name={def.icon} size={Math.round(size * 0.42)} />
+            <TouchGlyph
+              name={icon}
+              size={Math.round(size * (corner ? 0.4 : secondary ? 0.28 : 0.3))}
+            />
             <span className={styles.caption}>{label}</span>
+            {use && (useNameNow ?? leavingName) && (
+              <span
+                key={useNameNow ? 'name' : 'leaving'}
+                className={styles.useName}
+                data-leaving={useNameNow ? undefined : 'true'}
+                data-testid={useNameNow ? 'touch-use-name' : undefined}
+                style={{
+                  maxWidth: nameBesideUseWidth(
+                    layout,
+                    vp,
+                    mirror,
+                    { x, size },
+                    stickScale,
+                    orientation,
+                  ),
+                }}
+              >
+                {useNameNow ?? leavingName}
+              </span>
+            )}
           </div>
         );
       })}
     </div>
   );
+}
+
+/**
+ * The name beside Use as it leaves (#296 round 6 review: it vanished in one frame): when the
+ * prompt ends, the last name for `TAG_FADE_MS`, then null. Not when it moves back onto a tag.
+ */
+function useLeavingName(name: string | null, promptGone: boolean): string | null {
+  const last = useRef<string | null>(name);
+  const [leaving, setLeaving] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = name;
+    if (name) {
+      setLeaving(null);
+      return;
+    }
+    if (!was || !promptGone) return;
+    setLeaving(was);
+    const t = setTimeout(() => setLeaving((l) => (l === was ? null : l)), TAG_FADE_MS);
+    return () => clearTimeout(t);
+  }, [name, promptGone]);
+  return leaving;
 }

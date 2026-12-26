@@ -132,7 +132,10 @@ export function sparDownsYou(search: string, allowed = DEBUG_HANDLES): boolean {
  * stays down for ten minutes and blows no longer shorten it, so the teen's fade (#40) holds for
  * review instead of bleeding out and waking at camp (#42).
  */
-export function sparDeathRules(rules: DeathRulesDef): DeathRulesDef {
+export function sparDeathRules(rules: DeathRulesDef, search = ''): DeathRulesDef {
+  // `&sparBleed=real` (#296 round 10 review): the content's own bleed-out, so a capture shows
+  // its ring full, half gone and in its last quarter at the real pace. Blows still don't shorten it.
+  if (new URLSearchParams(search).get('sparBleed') === 'real') return { ...rules, hitSeconds: 0 };
   return { ...rules, bleedOutSeconds: 600, aloneBleedOutSeconds: 600, hitSeconds: 0 };
 }
 

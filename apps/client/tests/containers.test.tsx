@@ -120,6 +120,9 @@ describe('searching containers', () => {
       verb: 'Search',
       name: 'Supply crate',
     });
+    // Its bounds keep the prompt above it, never over it (#296).
+    // Without a drawn outline (no view here), the cylinder.
+    expect(targets.bounds()).toMatchObject({ x: 0, y: 0, z: -1.2, radius: 0.35, height: 0.6 });
     expect(targets.pick(look({ containerCount: 2, searched: new Set([0]) }))).toBeNull();
     // A game without containers (the default until the authority says how many, #37).
     expect(targets.pick(look())).toBeNull();

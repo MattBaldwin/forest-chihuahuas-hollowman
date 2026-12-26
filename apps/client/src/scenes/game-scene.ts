@@ -3,12 +3,16 @@ import {
   DEFAULT_APPEARANCE,
   type EntityId,
   INPUT_BUTTON,
+  type InteractionTarget,
   MAX_PITCH,
   type Phase,
+  sameTarget,
   SERVER_TICK_HZ,
   TICK_MS,
 } from '@fch/protocol';
 import { RingMap, worldColliders } from '@fch/worldgen';
+import { safeInsets } from '../camera/safe-insets';
+import { createTagHold, holdTag } from '../camera/tag-hold';
 import {
   Box3,
   Group,
@@ -89,7 +93,7 @@ import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
 import { resetCraftingState } from '../state/crafting-store';
 import { createWorldItemModels } from './gathering/world-item-models';
-import { pressInteract, resetInteractionState } from '../state/interaction-store';
+import { interactionStore, pressInteract, resetInteractionState } from '../state/interaction-store';
 import { resetChihuahuaState } from '../state/chihuahua-store';
 import { resetEnemyState } from '../state/enemy-store';
 import { createVegetationViewInSteps, type VegetationView } from './flora/vegetation-view';
@@ -99,6 +103,10 @@ import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
+import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
+import { placeTag, type TagKind } from '../camera/tag-place';
+import { setTagSpot, tagSize } from '../state/tag-store';
+import { createTargetMarker, RING_OUT, type TargetMarker } from './gathering/target-marker';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
@@ -170,6 +178,147 @@ export function createGameScene({
   let scenery: ZoneScenery | null = null;
   // Resource nodes, items on the ground and the interaction prompt (#34).
   let gathering: GatheringLayer | null = null;
+  // The interact tag sits on the target it names, from its drawn outline (#296 round 3).
+  let tagKind: TagKind | null = null;
+  const tagHold = createTagHold();
+  let heldTarget: InteractionTarget | null = null;
+  /** The mark on the object the tag names, round its base (#296 round 3). */
+  let marker: TargetMarker | null = null;
+  const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  // The target's ring on screen (its centre on the ground), for the tag's tail (#296 round 6).
+  const ringScratch = new Vector3();
+  const ringAt = { x: 0, y: 0, rx: 0, ry: 0 };
+  const ringNear = new Vector3();
+  const ringSide = new Vector3();
+  const playerRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  // The body as drawn: shoulders about 0.25 m either side (#296 round 4: 0.35 kept the tag out of
+  // the clear spot right above a pile beside the player).
+  const playerBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
+  const coarse =
+    typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : { matches: false };
+  const projectRing = (
+    b: { x: number; y: number; z: number; radius: number },
+    width: number,
+    height: number,
+  ) => {
+    ringScratch.set(b.x, b.y, b.z).project(camera.camera);
+    if (ringScratch.z > 1) return null; // behind the camera
+    ringAt.x = ((ringScratch.x + 1) / 2) * width;
+    ringAt.y = ((1 - ringScratch.y) / 2) * height;
+    // Half its drawn width: its line, the camera's right of the centre (#296 round 7).
+    const r = b.radius + RING_OUT;
+    ringSide.setFromMatrixColumn(camera.camera.matrixWorld, 0);
+    ringSide.y = 0;
+    ringSide
+      .normalize()
+      .multiplyScalar(r)
+      .add(ringScratch.set(b.x, b.y, b.z));
+    ringSide.project(camera.camera);
+    ringAt.rx = Math.abs(((ringSide.x + 1) / 2) * width - ringAt.x);
+    // Half its drawn height: its front edge, toward the camera on the ground (#296 round 10: the
+    // tag stays above the ring, never over its front edge).
+    ringNear.setFromMatrixColumn(camera.camera.matrixWorld, 2);
+    ringNear.y = 0;
+    if (ringNear.lengthSq() < 1e-6) ringNear.set(0, 0, 1);
+    ringNear
+      .normalize()
+      .multiplyScalar(r)
+      .add(ringScratch.set(b.x, b.y, b.z));
+    ringNear.project(camera.camera);
+    ringAt.ry = Math.abs(((1 - ringNear.y) / 2) * height - ringAt.y);
+    return ringAt;
+  };
+  const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
+    const bounds = gathering?.targetBounds() ?? null;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const rect = bounds && projectBounds(bounds, camera.camera, width, height, promptRect);
+    let player: ScreenRect | null = null;
+    if (local) {
+      playerBounds.x = local.x;
+      playerBounds.y = local.y;
+      playerBounds.z = local.z;
+      player = projectBounds(playerBounds, camera.camera, width, height, playerRect);
+    }
+    const layout = {
+      width,
+      height,
+      crosshairY: ((1 - camera.crosshairNdcY) / 2) * height,
+      portrait: height > width && coarse.matches,
+      touch: inputModeStore.getState().mode === 'TOUCH',
+      keepClear: touchButtonBoxes(),
+      player,
+      safe: safeInsets(),
+      ring: rect && bounds ? projectRing(bounds, width, height) : null,
+    };
+    const spot = placeTag(rect, layout, tagSize(), tagKind);
+    tagKind = spot?.kind ?? null;
+    // Held steady (#296 round 4 review): no flicker between the tag and the name on Use.
+    const target = interactionStore.getState().prompt?.target ?? null;
+    const newTarget = !(
+      target === heldTarget ||
+      (target !== null && heldTarget !== null && sameTarget(target, heldTarget))
+    );
+    heldTarget = target;
+    const held = holdTag(tagHold, spot, newTarget, performance.now());
+    setTagSpot(held.spot, held.nameOnUse);
+    // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
+    // names it), while the object is on screen.
+    marker?.update(rect && bounds ? bounds : null);
+    if (DEBUG_HANDLES) {
+      promptTargetOnScreen = rect ? { ...rect } : null;
+      tagInput = { rect: rect && { ...rect }, layout, size: tagSize(), spot };
+    }
+  };
+  /**
+   * The touch buttons' and the stick's boxes, for the prompt to keep clear of (#296). They move only with the
+   * viewport, the touch settings and the weapon in hand, so they are read at most once a second
+   * (and on a resize or a swap), not every frame.
+   */
+  let buttonBoxes: ScreenRect[] = [];
+  let buttonBoxesAt = -Infinity;
+  let buttonBoxesSize = '';
+  const touchButtonBoxes = (): readonly ScreenRect[] => {
+    const now = performance.now();
+    // Armed and unarmed have their own places (#296 round 4), and buttons show and hide with the
+    // fight, so the key holds which layout is up and how many buttons show.
+    const hand = touchSettingsStore.getState().leftHanded ? 'L' : 'R';
+    const corner =
+      document.querySelector<HTMLElement>('[data-touch-button="attack"]')?.dataset.primary ?? '';
+    const drawn = (el: HTMLElement): boolean =>
+      el.dataset.visible === 'true' || Number(getComputedStyle(el).opacity) > 0;
+    const shown = Array.from(document.querySelectorAll<HTMLElement>('[data-touch-button]'), (el) =>
+      drawn(el) ? '1' : '0',
+    ).join('');
+    const size = `${window.innerWidth}x${window.innerHeight}:${hand}:${corner}:${shown}`;
+    if (now - buttonBoxesAt < 1000 && size === buttonBoxesSize) return buttonBoxes;
+    buttonBoxesAt = now;
+    buttonBoxesSize = size;
+    // The buttons on screen and the stick's drawn ring (round 4 review: a tag for something at
+    // the feet sat across it). Not a hidden button whose spot still takes a press (Block, calm):
+    // nothing is drawn there, and on touch the tag lets presses through to it (#296 round 7: with
+    // Block in the one column, its hidden spot beside the ring sent a long name between the thumbs).
+    // Round 9: and a button drawn dim though it takes no press (Use while the player is down)
+    // is still drawn there, so it counts too.
+    buttonBoxes = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-touch-button], [data-testid="touch-stick"]'),
+    )
+      .filter((el) => el.dataset.touchButton === undefined || drawn(el))
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      });
+    return buttonBoxes;
+  };
+  // End-to-end tests check the prompt against where its target is drawn (#296).
+  let promptTargetOnScreen: ScreenRect | null = null;
+  let tagInput: unknown = null;
+  if (DEBUG_HANDLES && typeof window !== 'undefined')
+    Object.assign(window, {
+      __FCH_PROMPT_TARGET__: () => promptTargetOnScreen,
+      __FCH_TAG_INPUT__: () => tagInput,
+    });
+
   /** Ping markers and aiming (#87). */
   let pings: ScenePings | null = null;
   let session: GameSession | null = null;
@@ -459,6 +608,14 @@ export function createGameScene({
         camera: camera.camera,
         heightAt: (x, z) => terrain.heightAt(x, z),
       });
+      // A marker off screen sits on the edge inside the safe area, clear of the touch controls;
+      // and (#296 round 10 review) clear of the downed rows and card at the top, which would
+      // otherwise hide another teammate's disc.
+      pings.setEdge(safeInsets, () => {
+        const boxes = inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : [];
+        const stack = document.querySelector('[data-testid="downed-stack"]');
+        return stack ? [...boxes, stack.getBoundingClientRect()] : boxes;
+      });
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
@@ -518,6 +675,8 @@ export function createGameScene({
         shadows: quality.shadows,
       });
       scene.add(...gathering.roots);
+      marker = createTargetMarker(groundAt);
+      scene.add(marker.mesh);
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
       releaseTexturePixels();
@@ -998,6 +1157,7 @@ export function createGameScene({
       vegetation?.update(eye);
       scenery?.update(eye);
       gathering?.update(eye, local, input.state.look.yaw);
+      placeInteractPrompt(local);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         const sim = simFire.look(time, atmosphere.look.fire.radius);
@@ -1056,6 +1216,9 @@ export function createGameScene({
       director = null;
       pings?.dispose();
       setCrosshairNdcY(0);
+      setPromptBottom(null);
+      setTagSpot(null);
+      tagKind = null;
       pings = null;
       stopCombatEvents();
       stopCombatEvents = () => {};
@@ -1103,6 +1266,11 @@ export function createGameScene({
       cameraWorld?.dispose();
       cameraWorld = null;
       gathering?.dispose();
+      if (marker) {
+        marker.mesh.removeFromParent();
+        marker.dispose();
+        marker = null;
+      }
       gathering = null;
       resetInteractionState();
       resetCraftingState();

@@ -204,6 +204,107 @@
   display: none;
 }
 
+/*
+ * A ring marker (#296 round 10: a downed teammate). A compact disc on the body: the fallen
+ * figure on the HUD's ink, a ring round it that empties as their time runs out, and a short stem
+ * down onto them. No words here: who, how long and how far are in the rows at the top.
+ */
+.ring {
+  display: none;
+}
+
+.marker[data-layout='ring'] .badge {
+  left: -22px;
+  top: -22px;
+  width: 44px;
+  height: 44px;
+  background: rgb(17 23 29 / 94%);
+  border: 0;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 3px 10px rgb(0 0 0 / 55%);
+}
+
+.marker[data-layout='ring'] .ring {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 44px;
+  height: 44px;
+  transform: rotate(-90deg);
+}
+
+.ringTrack {
+  fill: none;
+  stroke: rgb(233 139 139 / 22%);
+  stroke-width: 4;
+}
+
+.ringArc {
+  fill: none;
+  stroke: var(--ping-color);
+  stroke-width: 4;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 300ms linear;
+}
+
+/* The last quarter: the ring turns the danger red. */
+.marker[data-low='true'] .ringArc {
+  stroke: #ff5f52;
+}
+
+.marker[data-layout='ring'] .glyph {
+  position: relative;
+  color: var(--ping-color);
+  filter: none;
+}
+
+.marker[data-layout='ring'] .label,
+.marker[data-layout='ring'] .who {
+  display: none;
+}
+
+.marker[data-layout='ring'] .stem {
+  top: 22px;
+  background: var(--ping-color);
+}
+
+.marker[data-layout='ring'] .stem::after {
+  left: -3px;
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 2px rgb(9 12 16 / 75%);
+}
+
+/* #296 round 10 review: the arrow is the point of a drop: joined to the ring (its base under
+   the disc), in full colour, reaching about 14 px past it. */
+.marker[data-layout='ring'] .arrow {
+  left: -36px;
+  top: -36px;
+  width: 72px;
+  height: 72px;
+}
+
+.marker[data-layout='ring'] .arrow::before {
+  right: 0;
+  margin-top: -10px;
+  border-left-width: 19px;
+  border-top-width: 10px;
+  border-bottom-width: 10px;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 70%));
+}
+
+.marker[data-layout='ring'] .badge::after {
+  border-color: var(--ping-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ringArc {
+    transition: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fresh .badge::after {
     animation: none;

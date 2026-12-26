@@ -160,10 +160,16 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.privacyLink:hover,
 .privacyLink:focus-visible {
   color: var(--color-flame);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .privacyLink:hover {
+    color: var(--color-flame);
+    outline: none;
+  }
 }
 
 .row {

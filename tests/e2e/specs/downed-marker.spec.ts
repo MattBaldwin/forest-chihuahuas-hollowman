@@ -1,0 +1,180 @@
+import { devices, expect, test, type CDPSession, type Page } from '@playwright/test';
+import { dumpDiagnostics, note, resetDiagnostics } from '../support/diagnostics';
+import { acceptContentWarning } from '../support/players';
+
+/**
+ * #296 round 10: a downed teammate's marker is a compact disc on their body, with their words in
+ * one fixed row at the top. The sparring teen goes down beside the player (`?spar=1`); the camera
+ * then turns all the way round in steps, so the teammate passes from in view to behind the camera.
+ * At every step, for a second of frames: the disc is whole on screen and carries no words; on the
+ * body its stem is short, or longer where it rises clear of a control (round 10 review); on the
+ * screen's edge it covers no touch control or the stick;
+ * and the row at the top names them with minutes and seconds left.
+ */
+
+test.beforeEach(() => resetDiagnostics());
+// eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern before testInfo
+test.afterEach(async ({}, testInfo) => dumpDiagnostics(testInfo, { timing: true }));
+
+interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+interface Frame {
+  disc: Rect | null;
+  edge: boolean;
+  stem: number;
+  words: string;
+  rows: string[];
+  controls: { id: string; box: Rect }[];
+}
+
+/** A second of frames: the disc's drawn box, where it is, and every shown control's box. */
+async function frames(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<Frame[]>((done) => {
+        const box = (r: DOMRect) => ({
+          left: r.left,
+          top: r.top,
+          right: r.right,
+          bottom: r.bottom,
+        });
+        const out: Frame[] = [];
+        const step = () => {
+          const marker = document.querySelector<HTMLElement>(
+            '[data-testid="status-markers"] [data-layout="ring"]',
+          );
+          const visible = marker && getComputedStyle(marker).display !== 'none';
+          const badge = marker?.querySelector<HTMLElement>('[class*="badge"]');
+          const stem = marker?.querySelector<HTMLElement>('[class*="stem"]');
+          out.push({
+            disc: badge && visible ? box(badge.getBoundingClientRect()) : null,
+            edge: marker?.dataset.edge === 'true',
+            stem: stem ? stem.getBoundingClientRect().height : 0,
+            words: (marker?.textContent ?? '').trim(),
+            rows: Array.from(
+              document.querySelectorAll('[data-testid="downed-row"]'),
+              (r) => r.textContent ?? '',
+            ),
+            controls: Array.from(
+              document.querySelectorAll<HTMLElement>(
+                '[data-touch-button], [data-testid="touch-stick"]',
+              ),
+            )
+              // A button drawn at all, dim or not (round 9: Use while the player is down).
+              .filter(
+                (el) =>
+                  el.dataset.touchButton === undefined ||
+                  el.dataset.visible === 'true' ||
+                  Number(getComputedStyle(el).opacity) > 0,
+              )
+              .map((el) => ({
+                id: el.dataset.touchButton ?? el.dataset.testid ?? el.className,
+                box: box(el.getBoundingClientRect()),
+              })),
+          });
+          if (out.length >= 60) done(out);
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+  );
+}
+
+const overlap = (a: Rect, b: Rect) =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+async function touch(
+  cdp: CDPSession,
+  type: 'touchStart' | 'touchMove' | 'touchEnd',
+  x: number,
+  y: number,
+) {
+  await cdp.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 2, radiusX: 4, radiusY: 4, force: 1 }],
+  });
+}
+
+for (const [name, device] of [
+  ['iPhone 13 portrait', devices['iPhone 13']],
+  ['iPhone 13 landscape', devices['iPhone 13 landscape']],
+] as const) {
+  test(`${name}: a downed teammate's disc stays on their body or on the edge, words at the top`, async ({
+    browser,
+  }) => {
+    test.setTimeout(240_000);
+    const { defaultBrowserType: _b, ...dev } = device;
+    const context = await browser.newContext({ ...dev });
+    const page = await context.newPage();
+    try {
+      await page.goto('/?kit=1&spar=1');
+      await acceptContentWarning(page);
+      await page.getByTestId('menu-single-player').tap();
+      await expect(page.getByTestId('touch-jump')).toBeVisible({ timeout: 90_000 });
+      await expect(
+        page.locator('[data-testid="status-markers"] [data-layout="ring"]').first(),
+      ).toBeAttached({
+        timeout: 90_000,
+      });
+      const vp = page.viewportSize()!;
+      const cdp = await context.newCDPSession(page);
+      // Open ground right of the middle, away from every control.
+      const y = Math.round(vp.height * 0.42);
+      const x0 = Math.round(vp.width * 0.45);
+      const stroke = Math.round(vp.width * 0.25);
+      let seen = 0;
+      let edges = 0;
+      let covering = 0;
+      // About 0.0075 rad a point: 8 strokes turn well past half a circle.
+      for (let turn = 0; turn <= 8; turn++) {
+        if (turn > 0) {
+          await touch(cdp, 'touchStart', x0, y);
+          for (let i = 1; i <= 6; i++) await touch(cdp, 'touchMove', x0 + (stroke * i) / 6, y);
+          await touch(cdp, 'touchEnd', 0, 0);
+        }
+        await page.waitForTimeout(250);
+        for (const [i, f] of (await frames(page)).entries()) {
+          if (!f.disc) continue;
+          seen++;
+          const where = `turn ${turn}, frame ${i}: disc ${JSON.stringify(f.disc)}`;
+          expect(f.disc.left, `${where} inside the left edge`).toBeGreaterThanOrEqual(0);
+          expect(f.disc.top, `${where} inside the top`).toBeGreaterThanOrEqual(0);
+          expect(f.disc.right, `${where} inside the right edge`).toBeLessThanOrEqual(vp.width);
+          expect(f.disc.bottom, `${where} inside the bottom`).toBeLessThanOrEqual(vp.height);
+          expect(f.disc.right - f.disc.left, `${where} about 44 pt`).toBeCloseTo(44, 0);
+          expect(f.words, `${where} carries no words`).toBe('');
+          expect(f.rows, `${where} one row at the top`).toHaveLength(1);
+          expect(f.rows[0], `${where} the row`).toMatch(/Sparring teen\s*\d+:\d\d\s*\d+ m/);
+          if (f.edge) {
+            edges++;
+            for (const c of f.controls)
+              expect(overlap(f.disc, c.box), `${where} off ${c.id} ${JSON.stringify(c.box)}`).toBe(
+                false,
+              );
+          } else {
+            // Round 10 review: the disc rises straight up off the body (its stem grows, 120 px
+            // more at most) rather than cover a control; while it eases there (about 150 ms) a
+            // frame or two may still touch one, never a run of them.
+            expect(f.stem, `${where} a stem of 40 px, or up to 120 px more`).toBeLessThanOrEqual(
+              161,
+            );
+            const on = f.controls.find((c) => overlap(f.disc!, c.box));
+            covering = on ? covering + 1 : 0;
+            expect(covering, `${where} not left on ${on?.id}`).toBeLessThan(12);
+          }
+        }
+      }
+      note(`${name}: ${seen} frames with the disc drawn, ${edges} on the edge`);
+      expect(seen, 'the disc was drawn').toBeGreaterThan(60);
+      // Upright, the teen at the player's feet never leaves a tall view, so the edge is not
+      // reached every run; sideways it is (and its placement is unit-tested in comms.test.tsx).
+    } finally {
+      await context.close();
+    }
+  });
+}

@@ -1,0 +1,71 @@
+/**
+ * Where the interact name tag is drawn (#296 round 3): the game scene places it each frame from
+ * the target's drawn outline (`camera/tag-place.ts`) and publishes it here; the HUD draws it.
+ * Display only.
+ */
+import { useStore } from 'zustand';
+import { createStore } from 'zustand/vanilla';
+import type { TagSpot } from '../camera/tag-place';
+
+export interface TagState {
+  spot: TagSpot | null;
+  /** The Use button carries the target's name (no tag, held steady: `camera/tag-hold.ts`). */
+  nameOnUse: boolean;
+}
+
+export const tagStore = createStore<TagState>()(() => ({ spot: null, nameOnUse: false }));
+
+const same = (a: TagSpot | null, b: TagSpot | null): boolean =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.kind === b.kind &&
+    a.pointer === b.pointer &&
+    Math.round(a.left) === Math.round(b.left) &&
+    Math.round(a.top) === Math.round(b.top) &&
+    Math.round(a.width) === Math.round(b.width) &&
+    Math.round(a.height) === Math.round(b.height) &&
+    Math.round(a.aimX) === Math.round(b.aimX) &&
+    Math.round(a.aimY) === Math.round(b.aimY));
+
+/**
+ * The game scene: publish the tag's spot (null: no tag) and whether Use carries the name
+ * (default: whenever there is no tag). Unchanged values cost nothing.
+ */
+export function setTagSpot(spot: TagSpot | null, nameOnUse: boolean = spot === null): void {
+  if (pinned) return;
+  const s = tagStore.getState();
+  if (same(s.spot, spot) && s.nameOnUse === nameOnUse) return;
+  tagStore.setState({ spot, nameOnUse });
+}
+
+/** Set by `pinTagSpot`: the scene's spots are ignored while a check holds the tag in place. */
+let pinned = false;
+
+/**
+ * Debug handle only (`__FCH__.tag`): hold the tag at `spot`, ignoring the scene, so a check can
+ * look at its drawn card at every side and edge; `null` hands it back to the scene.
+ */
+export function pinTagSpot(spot: TagSpot | null): void {
+  pinned = spot !== null;
+  tagStore.setState({ spot, nameOnUse: false });
+}
+
+export function useNameOnUse(): boolean {
+  return useStore(tagStore, (s) => s.nameOnUse);
+}
+
+export function useTagSpot(): TagSpot | null {
+  return useStore(tagStore, (s) => s.spot);
+}
+
+/** The tag's size as last drawn (the HUD measures it; the scene places it with it). */
+let size = { width: 120, height: 28 };
+
+export function setTagSize(width: number, height: number): void {
+  if (width > 0 && height > 0) size = { width, height };
+}
+
+export function tagSize(): { width: number; height: number } {
+  return size;
+}

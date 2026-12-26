@@ -14,6 +14,7 @@ import {
   InteractionTargets,
   type DownedLook,
   type LookState,
+  type TargetBounds,
   type PackLook,
 } from './interaction-targets';
 import { createResourceNodeView, type ResourceNodeView } from './resource-node-view';
@@ -49,6 +50,8 @@ export interface GatheringLayer {
   readonly roots: readonly Group[];
   /** Entities appeared or went away (world items). */
   sync(changes: { added: Iterable<EntityId>; removed: Iterable<EntityId> }): void;
+  /** Where the target the prompt names stands (null: none), as of the last `update`. */
+  targetBounds(): Readonly<TargetBounds> | null;
   /** Per frame: refresh what is drawn near the camera, and the prompt for the local player. */
   update(
     camera: { x: number; z: number },
@@ -68,7 +71,13 @@ function downedLook(source: WorldItemSource, local: EntityId | null, out: Downed
     if (id === local) continue;
     const e = source.mirror.get(id);
     if (!e?.player?.downed || !e.transform) continue;
-    out.push({ id, x: e.transform.x, z: e.transform.z, name: e.player.displayName });
+    out.push({
+      id,
+      x: e.transform.x,
+      y: e.transform.y,
+      z: e.transform.z,
+      name: e.player.displayName,
+    });
   }
 }
 
@@ -82,6 +91,7 @@ function packsLook(out: PackLook[]): void {
     out.push({
       id: pack.packId,
       x: pack.x,
+      y: pack.y,
       z: pack.z,
       name: mine ? 'your pack' : `${pack.ownerName}’s pack`,
     });
@@ -91,9 +101,9 @@ function packsLook(out: PackLook[]): void {
 /** The stash's place for the picker, reusing `prev` while it has not moved. */
 function stashLook(stash: StashView | null, prev: LookState['stash']): LookState['stash'] {
   if (!stash) return null;
-  const { x, z } = stash.position;
-  if (prev && prev.id === stash.id && prev.x === x && prev.z === z) return prev;
-  return { id: stash.id, x, z, radius: stash.radius };
+  const { x, y, z } = stash.position;
+  if (prev && prev.id === stash.id && prev.x === x && prev.y === y && prev.z === z) return prev;
+  return { id: stash.id, x, y, z, radius: stash.radius };
 }
 
 export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLayer {
@@ -128,6 +138,8 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     nodeDefs: defs,
     containers: containerSites,
     containerDefs,
+    nodeShape: (id) => nodes.shapeOf(id),
+    containerShape: (form) => containers.shapeOf(form),
   });
   const look = {
     x: 0,
@@ -149,6 +161,7 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     containers,
     roots: [nodes.root, items.root, containers.root],
     sync: (changes) => items.sync(changes),
+    targetBounds: () => (interactionStore.getState().prompt ? targets.bounds() : null),
     update(camera, player, yaw) {
       const { depleted, searched, containerCount } = interactionStore.getState();
       nodes.update(camera, depleted);

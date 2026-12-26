@@ -1,6 +1,8 @@
 /*
- * Interaction prompt (#34): below the crosshair, out of the reticle's way. Night-panel
- * glass with a thin moonlit rim, like the rest of the HUD; warm flame accents for progress.
+ * Interaction prompt (#34), a name tag on its object since #296 round 3 (`camera/tag-place.ts`).
+ * The panels' style: the HUD's dark tone with a thin moonlit rim, 10 pt side and 6 pt vertical
+ * padding, warm flame accents for progress. The tag's box and pointer are one SVG shape behind
+ * the text (`.shape`), never a separate mark over the box.
  */
 .anchor {
   position: absolute;
@@ -18,30 +20,93 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 44px; /* a comfortable tap target */
-  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+  min-height: 28px;
+  padding: 6px 10px;
   font-family: var(--font-ui);
-  font-size: var(--font-size-md);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 16px;
   color: var(--color-ink);
   white-space: nowrap;
-  background: rgb(9 12 16 / 72%);
-  border: 1px solid rgb(201 216 230 / 22%);
-  border-radius: 999px;
-  box-shadow: 0 4px 18px rgb(0 0 0 / 45%);
-  backdrop-filter: blur(6px);
+  background: none;
+  border: 0;
   cursor: pointer;
   pointer-events: auto;
   animation: rise 160ms ease-out;
-  transition:
-    border-color var(--transition-fast),
-    background var(--transition-fast);
 }
 
-.prompt:hover,
+/*
+ * On a touch screen a long name wraps to two short lines (#296 round 7: "Flashlight Battery ×5"
+ * on one line fitted nowhere near its ring, so it went between the thumbs). The box is about
+ * 80 pt of text wide; the scene places it by its measured size, above or beside the ring.
+ */
+.prompt[data-touch='true'] {
+  max-width: 108px;
+  white-space: normal;
+  /* A label on a phone, never a control (Use is): a press on it reaches what lies under it. */
+  pointer-events: none;
+}
+.prompt[data-touch='true'] .label {
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+/* Without a placed tag (keyboard, no target drawn), the box is drawn here instead. */
+.tagBox .prompt {
+  background: var(--hud-panel-bg, rgb(17 23 29 / 92%));
+  border: 1px solid rgb(201 216 230 / 28%);
+  border-radius: 6px;
+}
+
 .prompt:focus-visible {
-  border-color: rgb(255 196 92 / 55%);
-  background: rgb(14 19 24 / 82%);
-  outline: none;
+  outline: 2px solid rgb(255 196 92 / 70%);
+  outline-offset: 2px;
+}
+
+/* A placed tag: its box at the spot the scene chose (viewport px). */
+.placed {
+  position: fixed;
+  /* Its own width, wherever it stands (#296 round 8 review: placed near the right edge, a
+     fixed box shrank to the room left of it, the name broke between letters, and that narrow,
+     tall size was measured and placed again: a black bar 24 pt wide). */
+  width: max-content;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  pointer-events: none;
+}
+
+.placed .notice {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  margin-bottom: 4px;
+}
+
+.shape {
+  /* Fades in with the text (#296 round 4 review: the outline drew at once and the text rose
+     160 ms later, so a fresh tag showed as an empty box for a frame or two). */
+  animation: fade-in 160ms ease-out;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.shape path {
+  fill: var(--hud-panel-bg, rgb(17 23 29 / 92%));
+  /* #296 round 4: the same amber as the ring on the object and the Use button, so the three read
+     as one; grey when the player can't do it (a tool is missing). */
+  stroke: rgb(255 196 92 / 75%);
+  stroke-width: 1.25;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 2px 6px rgb(0 0 0 / 45%));
+}
+
+.shape path[data-blocked='true'] {
+  stroke: rgb(201 216 230 / 28%);
 }
 
 .prompt[data-blocked='true'] {
@@ -88,72 +153,38 @@
 }
 
 .channel {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
   padding-left: var(--space-2);
 }
 
-.ringBox {
-  position: relative;
-  display: grid;
-  flex: none;
-  place-items: center;
-}
-.ring {
-  width: 30px;
-  height: 30px;
-  transform: rotate(-90deg);
-}
-/* A craft (#362): the item it makes sits inside a larger ring. */
-.ringBox[data-item] .ring {
-  width: 44px;
-  height: 44px;
-}
-.ringItem {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-}
-
-.track {
-  fill: none;
-  stroke: rgb(201 216 230 / 18%);
-  stroke-width: 5;
-}
-/* A craft's empty track reads on any ground (#362): a dark disc under a pale ring. */
-.ringBox[data-item] .track {
-  fill: rgb(9 12 16 / 70%);
-  stroke: rgb(201 216 230 / 38%);
+.bar {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  background: rgb(201 216 230 / 18%);
+  border-radius: 2px;
 }
 
 .fill {
-  fill: none;
-  stroke: var(--color-flame);
-  stroke-width: 5;
-  stroke-linecap: round;
-  stroke-dashoffset: 125.66;
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--color-flame);
+  transform-origin: left;
+  transform: scaleX(0);
   animation-name: fill;
   animation-timing-function: linear;
   animation-fill-mode: forwards;
   filter: drop-shadow(0 0 3px rgb(255 122 47 / 60%));
 }
 
-.stop {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding-left: var(--space-2);
-  font-size: var(--font-size-xs);
-  color: var(--color-ink-soft);
-  border-left: 1px solid var(--color-line-strong);
-}
-
-.stop .key {
-  min-width: 20px;
-  height: 20px;
-  font-size: var(--font-size-xs);
-}
-
 .notice {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  margin-bottom: 4px;
   padding: var(--space-1) var(--space-3);
   font-family: var(--font-ui);
   font-size: var(--font-size-sm);
@@ -189,6 +220,18 @@
   background: rgb(201 216 230 / 8%);
 }
 
+/* A craft's progress (#362): the item it makes beside its label, above the bar. */
+.channelRow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.channelItem {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+
 /*
  * Recipes just learnt (#362): near the top of the screen, below the clock and its buttons, never on
  * the prompt or a craft's progress.
@@ -221,45 +264,6 @@
   color: var(--color-ink-soft);
 }
 
-.notice[data-tone='REFUSED'] {
-  color: var(--color-danger-text);
-}
-
-/* Touch screens: no keyboard, so the prompt says "Tap" instead of showing a key cap. */
-@media (hover: none), (pointer: coarse) {
-  .key {
-    display: none;
-  }
-
-  .tap {
-    display: inline;
-    font-size: var(--font-size-xs);
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--color-flame);
-  }
-
-  .stop .tap {
-    font-size: inherit;
-    letter-spacing: normal;
-    text-transform: none;
-  }
-}
-
-@keyframes fill {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
 @keyframes learnt {
   0% {
     opacity: 0;
@@ -270,6 +274,36 @@
   }
   100% {
     opacity: 0;
+  }
+}
+
+.notice[data-tone='REFUSED'] {
+  color: var(--color-danger-text);
+}
+
+@keyframes fill {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* A placed tag's text fades with its outline, without the rise (the outline does not move). */
+.placed .prompt {
+  animation-name: fade-in;
+}
+
+/* From 0.4, not 0 (#296 round 5 review): the name cross-fades between the tag and Use, never a
+   moment with no name. */
+@keyframes fade-in {
+  from {
+    opacity: 0.4;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
   }
 }
 
@@ -289,11 +323,58 @@
   }
 }
 
+/* #296 round 6 review: the tag leaves instead of vanishing. Toward Use it slides over 150 ms,
+   shrinking and fading as the name fades in beside Use; with the prompt it fades over 120 ms with
+   the name on Use and the ring. The copy is display only. */
+.ghost {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  animation: tag-fade var(--ghost-ms, 120ms) ease-out forwards;
+}
+
+.ghost[data-mode='SLIDE'] {
+  animation-name: tag-slide;
+  animation-timing-function: ease-in-out;
+}
+
+.ghost .prompt,
+.ghost .shape {
+  animation: none;
+}
+
+@keyframes tag-fade {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes tag-slide {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(var(--ghost-dx), var(--ghost-dy)) scale(0.6);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .prompt,
   .notice,
+  .shape,
   .learnt {
     animation: none;
+  }
+
+  .ghost[data-mode='SLIDE'] {
+    animation-name: tag-fade;
   }
 }
 
@@ -308,4 +389,24 @@
     top: auto;
     bottom: calc(100% - var(--crosshair-y, 50%) + 9.5% + 12px);
   }
+}
+
+/* The touch tag laid out but not shown, only to be measured (#296 round 4). */
+/* #296 round 10: measured exactly as the placed tag is drawn, with no box border. With the
+   border (from `.tagBox`) it measured 2 px larger; at the edge of a slide the two sizes placed and
+   lost the tag in turn, and it blinked about twelve times a second by the camp stash. */
+.unseen .prompt {
+  border: 0;
+}
+
+.unseen {
+  position: fixed;
+  top: 0;
+  left: 0;
+  /* Its own width (#296 round 8 review): the anchor's transform makes it this box's containing
+     block, and the anchor holds nothing in flow, so it is 0 wide. Shrunk to that, the name broke
+     after every letter and measured 24 by 250; the scene drew the tag's card that size. */
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
 }

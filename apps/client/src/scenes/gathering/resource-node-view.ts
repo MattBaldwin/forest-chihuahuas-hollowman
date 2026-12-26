@@ -12,6 +12,7 @@ import {
   Vector3,
 } from 'three';
 import type { FloraMaterials } from '../flora/materials';
+import { drawnShape, type DrawnShape } from './drawn-shape';
 import { buildNodeGeometry, nodeSurface } from './node-geometry';
 
 /** Nodes further than this from the camera are not drawn (they are small; fog hides them). */
@@ -36,6 +37,8 @@ export interface ResourceNodeView {
   update(camera: { x: number; z: number }, depleted: ReadonlySet<number>): void;
   /** Nodes drawn after the last update (tests, the stats overlay). */
   readonly drawn: number;
+  /** The drawn outline of node kind `nodeId`, one unit across (#296 round 3: the tag). */
+  shapeOf(nodeId: string): DrawnShape | undefined;
   dispose(): void;
 }
 
@@ -84,10 +87,12 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
     METAL: [metal, cards],
   };
   const geometries: BufferGeometry[] = [];
+  const shapes = new Map<string, DrawnShape>();
   const counts = kinds.map((d) => opts.nodes.filter((n) => n.node === d.id).length);
   const meshes = kinds.map((def, k) => {
     const geometry = buildNodeGeometry(def);
     geometries.push(geometry);
+    shapes.set(def.id, drawnShape(geometry));
     const mesh = new InstancedMesh(geometry, pairs[nodeSurface(def.form)]!, counts[k]!);
     mesh.name = `resource-node:${def.id}`;
     mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -108,6 +113,7 @@ export function createResourceNodeView(opts: ResourceNodeViewOptions): ResourceN
     get drawn() {
       return drawn;
     },
+    shapeOf: (nodeId) => shapes.get(nodeId),
     update(camera, depleted) {
       if (
         depleted === lastDepleted &&

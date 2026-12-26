@@ -1,5 +1,15 @@
 import { ItemType } from '@fch/content';
-import { useEffect, useState } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { sameTarget } from '@fch/protocol';
+import { tagPath, type TagSpot } from '../../camera/tag-place';
+import { useInputMode } from '../../input/touch/input-mode';
 import { gameContent } from '../../content';
 import {
   pressInteract,
@@ -9,18 +19,88 @@ import {
   type Notice,
   type PromptTarget,
 } from '../../state/interaction-store';
+import { setTagSize, useNameOnUse, useTagSpot } from '../../state/tag-store';
 import { ItemIcon } from './inventory/icons';
 import styles from './InteractPrompt.module.css';
 
-/** The ring's circumference (r = 20). */
-const RING = 2 * Math.PI * 20;
 /** How long a notice stays up, ms (matches the CSS fade). */
 const NOTICE_MS = 2600;
+/**
+ * #296 round 6 review ("the tag jumps to the button and vanishes in one frame"): when the name
+ * moves from the tag to Use, the tag slides toward Use over this long, ms, fading as the name
+ * fades in there…
+ */
+export const TAG_SLIDE_MS = 150;
+/** …and when the prompt ends, the tag, the name on Use and the ring fade out together, ms. */
+export const TAG_FADE_MS = 120;
+
+/** What the prompt showed last frame. */
+export interface PromptFrame {
+  prompt: PromptTarget | null;
+  spot: TagSpot | null;
+  channel: boolean;
+  nameOnUse: boolean;
+}
+
+/** A copy of the last tag, drawn while it leaves (display only: no test ids, no taps). */
+export interface TagGhost {
+  prompt: PromptTarget;
+  spot: TagSpot | null;
+  mode: 'SLIDE' | 'FADE';
+}
+
+/** Whether the tag just left, and how: toward Use (`SLIDE`) or with the prompt (`FADE`). */
+export function tagGhost(prev: PromptFrame, next: PromptFrame): TagGhost | null {
+  if (!prev.prompt || prev.channel || next.channel) return null;
+  const same = !!next.prompt && sameTarget(next.prompt.target, prev.prompt.target);
+  if (same && prev.spot && !next.spot && next.nameOnUse) {
+    return { prompt: prev.prompt, spot: prev.spot, mode: 'SLIDE' };
+  }
+  if (!next.prompt) return { prompt: prev.prompt, spot: prev.spot, mode: 'FADE' };
+  return null;
+}
+
+/** The leaving tag, kept for its animation, then dropped. */
+function useTagGhost(frame: PromptFrame): { ghost: TagGhost; id: number } | null {
+  const prev = useRef<PromptFrame>(frame);
+  const [shown, setShown] = useState<{ ghost: TagGhost; id: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = prev.current;
+    prev.current = frame;
+    const g = tagGhost(was, frame);
+    if (!g) {
+      // The same object back (or a new one): no copy over the live tag.
+      if (frame.prompt) setShown(null);
+      return;
+    }
+    const id = performance.now();
+    setShown({ ghost: g, id });
+    const t = setTimeout(
+      () => setShown((s) => (s?.id === id ? null : s)),
+      g.mode === 'SLIDE' ? TAG_SLIDE_MS : TAG_FADE_MS,
+    );
+    return () => clearTimeout(t);
+  }, [frame.prompt, frame.spot, frame.channel, frame.nameOnUse]);
+  return shown;
+}
+
+/** How far the tag's middle is from Use's, px (0, 0 without the button). */
+function towardUse(spot: TagSpot): { dx: number; dy: number } {
+  const use = document.querySelector('[data-testid="touch-interact"]');
+  if (!use) return { dx: 0, dy: 0 };
+  const r = use.getBoundingClientRect();
+  return {
+    dx: r.left + r.width / 2 - (spot.left + spot.width / 2),
+    dy: r.top + r.height / 2 - (spot.top + spot.height / 2),
+  };
+}
 
 /**
- * The interaction prompt (#34): what the player is looking at and how to use it, the channel's
- * progress, and a short notice of what came of it. The prompt is a real button, so a tap works
- * on touch screens with no keyboard; on a keyboard the interact key (E) does the same.
+ * The interaction prompt (#34), since #296 round 3 a small name tag tied to the object: on a
+ * touch screen the Use button carries the verb (GATHER, SEARCH, PICK UP), so the tag only names
+ * what it acts on, 12 to 20 pt above it with a pointer (`camera/tag-place.ts`). With a keyboard it
+ * also shows the key and the verb. It is a real button: a tap on it works as one on Use. Below it
+ * runs the channel's progress, and above, a short notice of what came of it.
  */
 export function InteractPrompt() {
   const prompt = useInteractionState((s) => s.prompt);
@@ -29,13 +109,51 @@ export function InteractPrompt() {
   const learnt = useInteractionState((s) => s.learnt);
   const noticeShown = useFreshNotice(notice?.id ?? null);
   const learntShown = useFreshNotice(learnt?.id ?? null);
+  const spot = useTagSpot();
+  const nameOnUse = useNameOnUse();
+  const touch = useInputMode() === 'TOUCH';
+  const leaving = useTagGhost({ prompt, spot, channel: channel !== null, nameOnUse });
+  const ghost = leaving?.ghost;
+  const move = ghost?.mode === 'SLIDE' && ghost.spot ? towardUse(ghost.spot) : { dx: 0, dy: 0 };
   return (
-    <InteractPromptView
-      prompt={prompt}
-      channel={channel}
-      notice={notice && noticeShown ? notice : null}
-      learnt={learnt && learntShown ? learnt : null}
-    />
+    <>
+      <InteractPromptView
+        prompt={prompt}
+        channel={channel}
+        notice={notice && noticeShown ? notice : null}
+        learnt={learnt && learntShown ? learnt : null}
+        spot={spot}
+        touch={touch}
+      />
+      {ghost && (
+        <div
+          key={leaving.id}
+          className={styles.ghost}
+          data-mode={ghost.mode}
+          aria-hidden="true"
+          style={
+            {
+              '--ghost-dx': `${move.dx}px`,
+              '--ghost-dy': `${move.dy}px`,
+              '--ghost-ms': `${ghost.mode === 'SLIDE' ? TAG_SLIDE_MS : TAG_FADE_MS}ms`,
+              // It shrinks about its own middle, not the screen's.
+              transformOrigin: ghost.spot
+                ? `${ghost.spot.left + ghost.spot.width / 2}px ${ghost.spot.top + ghost.spot.height / 2}px`
+                : undefined,
+            } as CSSProperties
+          }
+        >
+          <InteractPromptView
+            prompt={ghost.prompt}
+            channel={null}
+            notice={null}
+            spot={ghost.spot}
+            touch={touch}
+            ghost
+          />
+        </div>
+      )}
+    </>
   );
 }
 
@@ -47,6 +165,12 @@ export interface InteractPromptViewProps {
   channel: ActiveChannel | null;
   /** The notice to show now (null once it has faded). */
   notice: Notice | null;
+  /** Where the tag goes, from the target's drawn outline (null: its default spot). */
+  spot?: TagSpot | null;
+  /** On a touch screen (Use carries the verb; no key). */
+  touch?: boolean;
+  /** A leaving copy (`TagGhost`): not measured, no test ids, not tappable. */
+  ghost?: boolean;
   /** Recipes just learnt, said near the top of the screen (null once faded). */
   learnt?: Learnt | null;
 }
@@ -56,67 +180,139 @@ export function InteractPromptView({
   prompt,
   channel,
   notice,
+  spot = null,
+  touch = false,
+  ghost = false,
   learnt = null,
 }: InteractPromptViewProps) {
   const noticeDef = itemDef(notice?.itemId);
+  // Recipes just learnt (#362): near the top of the screen, never on the tag.
+  const learntEl = learnt && !ghost && (
+    <div key={learnt.id} className={styles.learnt} role="status" data-testid="recipes-learnt">
+      <span className={styles.learntTitle}>{learnt.count > 1 ? 'New recipes' : 'New recipe'}</span>
+      <span className={styles.learntWhere}>In Crafting</span>
+    </div>
+  );
+  const tag = channel ? (
+    <ChannelTag channel={channel} />
+  ) : (
+    prompt && (
+      <button
+        type="button"
+        // On a phone the tag is a label, not a control (Use is): presses go through it (#296 round 7).
+        className={touch ? styles.prompt : `ui-interactive ${styles.prompt}`}
+        data-blocked={prompt.missingTool ? 'true' : 'false'}
+        data-touch={touch ? 'true' : 'false'}
+        onClick={ghost ? undefined : () => pressInteract()}
+        aria-keyshortcuts="E"
+        aria-label={`${prompt.verb} ${prompt.name}`}
+        data-testid={ghost ? undefined : 'interact-prompt'}
+        tabIndex={ghost ? -1 : undefined}
+      >
+        {!touch && <kbd className={styles.key}>E</kbd>}
+        <span className={styles.label}>
+          {!touch && <span className={styles.verb}>{prompt.verb} </span>}
+          {prompt.name}
+        </span>
+        {prompt.missingTool && <span className={styles.need}>Needs a tool</span>}
+      </button>
+    )
+  );
+  const noticeEl = notice && (
+    <div
+      key={notice.id}
+      className={styles.notice}
+      data-tone={notice.tone}
+      role="status"
+      data-testid="interact-notice"
+    >
+      {noticeDef && (
+        <span className={styles.noticeIcon}>
+          <ItemIcon def={noticeDef} size={28} />
+        </span>
+      )}
+      {notice.text}
+    </div>
+  );
+  // Placed on its object: the tag and its pointer drawn as one shape behind it.
+  if (spot && tag) {
+    return (
+      <>
+        {learntEl}
+        <svg
+          className={styles.shape}
+          aria-hidden="true"
+          data-testid={ghost ? undefined : 'interact-tag-shape'}
+        >
+          <path
+            d={tagPath(spot)}
+            data-pointer={spot.pointer}
+            data-kind={spot.kind}
+            data-blocked={prompt?.missingTool ? 'true' : 'false'}
+          />
+        </svg>
+        <MeasuredTag style={{ left: spot.left, top: spot.top }} kind={spot.kind} measure={!ghost}>
+          {noticeEl}
+          {tag}
+        </MeasuredTag>
+      </>
+    );
+  }
+  // No tag on the object: with touch, Use says it all (and names it, #296 round 4); with a
+  // keyboard, the usual spot. On touch the tag is still laid out, unseen, so the scene always
+  // places it at its real size (an unmeasured tag guessed wide and found no room).
   return (
     <>
-      {learnt && (
-        <div key={learnt.id} className={styles.learnt} role="status" data-testid="recipes-learnt">
-          <span className={styles.learntTitle}>
-            {learnt.count > 1 ? 'New recipes' : 'New recipe'}
-          </span>
-          <span className={styles.learntWhere}>In Crafting</span>
-        </div>
-      )}
+      {learntEl}
       <div className={styles.anchor}>
-        {notice && (
-          <div
-            key={notice.id}
-            className={styles.notice}
-            data-tone={notice.tone}
-            role="status"
-            data-testid="interact-notice"
-          >
-            {noticeDef && (
-              <span className={styles.noticeIcon}>
-                <ItemIcon def={noticeDef} size={28} />
-              </span>
-            )}
-            {notice.text}
-          </div>
+        {noticeEl}
+        {!touch && tag && (
+          <MeasuredTag kind="DEFAULT" measure={!ghost}>
+            {tag}
+          </MeasuredTag>
         )}
-        {channel ? (
-          <ChannelButton channel={channel} />
-        ) : (
-          prompt && (
-            <button
-              type="button"
-              className={`ui-interactive ${styles.prompt}`}
-              data-blocked={prompt.missingTool ? 'true' : 'false'}
-              onClick={() => pressInteract()}
-              aria-keyshortcuts="E"
-              data-testid="interact-prompt"
-            >
-              <kbd className={styles.key}>E</kbd>
-              <span className={styles.tap} aria-hidden="true">
-                Tap
-              </span>
-              <span className={styles.label}>
-                <span className={styles.verb}>{prompt.verb}</span> {prompt.name}
-              </span>
-              {prompt.missingTool && <span className={styles.need}>Needs a tool</span>}
-            </button>
-          )
+        {touch && prompt && !channel && !ghost && (
+          <div className={styles.unseen} aria-hidden="true">
+            <MeasuredTag kind="UNSEEN">
+              <button type="button" className={styles.prompt} data-touch="true" tabIndex={-1}>
+                <span className={styles.label}>{prompt.name}</span>
+              </button>
+            </MeasuredTag>
+          </div>
         )}
       </div>
     </>
   );
 }
 
-function ChannelButton({ channel }: { channel: ActiveChannel }) {
-  // The ring fills by CSS animation, started where the channel already is (it may have begun
-  // a frame or two before this render).
+/** The tag's box: measured, so the scene places it at its real size. */
+function MeasuredTag({
+  children,
+  style,
+  kind,
+  measure = true,
+}: {
+  children: ReactNode;
+  style?: CSSProperties;
+  kind: string;
+  measure?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!measure) return;
+    const tag = ref.current?.querySelector('button');
+    if (tag) setTagSize(tag.offsetWidth, tag.offsetHeight);
+  });
+  return (
+    <div ref={ref} className={style ? styles.placed : styles.tagBox} style={style} data-kind={kind}>
+      {children}
+    </div>
+  );
+}
+
+function ChannelTag({ channel }: { channel: ActiveChannel }) {
+  // The bar fills by CSS animation, started where the channel already is (it may have begun a
+  // frame or two before this render). Use, now Stop, or a tap here stops it.
   const elapsed = Math.max(0, performance.now() - channel.startedAt);
   return (
     <button
@@ -128,21 +324,25 @@ function ChannelButton({ channel }: { channel: ActiveChannel }) {
       data-item={channel.itemId}
     >
       {channel.itemId ? (
-        // A craft (#362): the item it makes inside a larger ring.
-        <span className={styles.ringBox} data-item="true">
-          <ProgressRing channel={channel} elapsed={elapsed} />
-          <span className={styles.ringItem} data-testid="channel-item">
+        // A craft (#362): the item it makes beside its label.
+        <span className={styles.channelRow}>
+          <span className={styles.channelItem} data-testid="channel-item">
             <ItemIcon def={itemDef(channel.itemId)} size={24} />
           </span>
+          <span className={styles.label}>{channel.label}</span>
         </span>
       ) : (
-        // Anything else as on main (#362 review: no visible change outside crafting).
-        <ProgressRing channel={channel} elapsed={elapsed} />
+        <span className={styles.label}>{channel.label}</span>
       )}
-      <span className={styles.label}>{channel.label}</span>
-      <span className={styles.stop}>
-        <kbd className={styles.key}>E</kbd>
-        <span className={styles.tap}>Tap</span> to stop
+      <span className={styles.bar} aria-hidden="true">
+        <span
+          key={channel.startedAt}
+          className={styles.fill}
+          style={{
+            animationDuration: `${channel.durationMs}ms`,
+            animationDelay: `-${Math.min(elapsed, channel.durationMs)}ms`,
+          }}
+        />
       </span>
     </button>
   );
@@ -158,25 +358,4 @@ function useFreshNotice(id: number | null): boolean {
     return () => clearTimeout(timer);
   }, [id]);
   return id !== null && shown === id;
-}
-
-/** The ring that fills over a channel's time. */
-function ProgressRing({ channel, elapsed }: { channel: ActiveChannel; elapsed: number }) {
-  return (
-    <svg className={styles.ring} viewBox="0 0 48 48" aria-hidden="true">
-      <circle className={styles.track} cx="24" cy="24" r="20" />
-      <circle
-        key={channel.startedAt}
-        className={styles.fill}
-        cx="24"
-        cy="24"
-        r="20"
-        strokeDasharray={RING}
-        style={{
-          animationDuration: `${channel.durationMs}ms`,
-          animationDelay: `-${Math.min(elapsed, channel.durationMs)}ms`,
-        }}
-      />
-    </svg>
-  );
 }

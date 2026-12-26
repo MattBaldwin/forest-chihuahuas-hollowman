@@ -1,0 +1,390 @@
+/* The open menu (#296 rounds 5 and 6): the game dimmed behind an opaque panel, centred in the
+   safe area, above every other layer of the HUD. A tap on the dimmed game closes it. */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  /* At least 8 pt inside the safe area's lines, never on them (#296 round 7). */
+  padding: max(var(--space-5), calc(env(safe-area-inset-top) + var(--space-2)))
+    max(var(--space-5), calc(env(safe-area-inset-right) + var(--space-2)))
+    max(var(--space-5), calc(env(safe-area-inset-bottom) + var(--space-2)))
+    max(var(--space-5), calc(env(safe-area-inset-left) + var(--space-2)));
+  background: rgb(5 7 10 / 62%);
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  width: min(300px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--space-5);
+  background: var(--color-panel);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 55%);
+  text-align: center;
+}
+
+/* The settings take the main menu's panel, so the sheet widens for them. */
+.sheet[data-view='SETTINGS'] {
+  width: min(420px, 100%);
+  text-align: left;
+}
+
+/* The game's name in its own lettering, as on the main menu, smaller. */
+.title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: var(--space-1);
+}
+
+.kicker {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.name {
+  font-family: var(--font-lore);
+  font-weight: 400;
+  font-size: 34px;
+  line-height: 1;
+  color: var(--color-ink);
+  text-shadow: 0 0 18px rgb(255 122 47 / 25%);
+}
+
+/* Short landscape phones: the sheet keeps every choice in view. With a code, two columns: the
+   title across the top, the code and Share on the left, the choices on the right. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .sheet[data-code='true']:not([data-view='SETTINGS']) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: var(--space-5);
+    align-items: stretch;
+    width: min(560px, 100%);
+  }
+
+  .sheet[data-code='true']:not([data-view='SETTINGS']) > .title {
+    grid-column: 1 / -1;
+  }
+
+  /* The two halves share a top and a bottom: the code's label level with Back to game, Share
+     level with Leave game (#296 round 7). */
+  .sheet[data-code='true']:not([data-view='SETTINGS']) > .code {
+    grid-column: 1;
+    grid-row: 2 / span 3;
+    justify-content: space-between;
+    padding-bottom: 0;
+    border-bottom: 0;
+    padding-right: var(--space-5);
+    border-right: 1px solid var(--hud-panel-border);
+  }
+
+  .sheet[data-code='true']:not([data-view='SETTINGS']) > :global(.btn),
+  .sheet[data-code='true']:not([data-view='SETTINGS']) > .confirm {
+    grid-column: 2;
+  }
+
+  .sheet[data-code='true']:not([data-view='SETTINGS']) > .confirm {
+    grid-row: 2 / span 3;
+  }
+}
+
+/* Short screens: the title stays stacked, as upright, a little smaller. */
+@media (max-height: 480px) {
+  .title {
+    margin-bottom: 0;
+  }
+
+  .name {
+    font-size: 26px;
+  }
+}
+
+/* Every choice: the same height, its label centred. */
+.sheet :global(.btn) {
+  min-height: 48px;
+  text-align: center;
+}
+
+/* The way back: the one filled, amber choice. */
+.sheet .primary {
+  color: var(--color-night);
+  background: var(--color-flame);
+  border-color: var(--color-flame);
+}
+
+/* Focus by keyboard: a ring round the button, its fill unchanged (a fill change read as a
+   second, paler amber, #296 round 7). */
+.sheet .primary:focus-visible {
+  color: var(--color-night);
+  background: var(--color-flame);
+  border-color: var(--color-flame);
+  outline: 2px solid var(--color-moon);
+  outline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .sheet .primary:hover {
+    color: var(--color-night);
+    background: #ffd27f;
+    border-color: #ffd27f;
+  }
+}
+
+/* Settings and leaving: quieter, no fill. */
+.sheet .quiet {
+  color: var(--color-ink);
+  background: transparent;
+  /* #296 round 8: a little stronger, so the two quiet choices read as buttons at a glance. */
+  border-color: rgb(201 216 230 / 38%);
+}
+
+/* Leave game stands apart from the choices that keep you playing (#296 round 8). */
+.sheet .apart {
+  margin-top: var(--space-3);
+}
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+}
+
+.confirmText {
+  margin: 0 0 var(--space-1);
+  font-weight: 600;
+  font-size: var(--font-size-md);
+  color: var(--color-ink);
+}
+
+.sheet .leave {
+  background: transparent;
+  border-color: var(--color-blood);
+  color: var(--color-danger-text);
+}
+
+/* The game code: large, to read out across a room, with its share button. */
+.code {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--hud-panel-border);
+}
+
+.codeLabel {
+  font-size: var(--font-size-xs);
+  color: var(--color-ink);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.codeValue {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.18em;
+  /* The letter spacing trails the last letter: pull it back so the code sits centred. */
+  margin-right: -0.18em;
+  color: var(--color-ink);
+}
+
+/* #296 round 7: 6 pt more between the player count and Share. */
+.count {
+  margin-bottom: 6px;
+}
+
+.sheet .share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  margin-top: var(--space-1);
+  padding: 0 var(--space-4);
+  color: var(--color-flame);
+  background: transparent;
+  border-color: rgb(255 196 92 / 55%);
+}
+
+/* The settings scroll inside the sheet; the title, the heading and Done stay in view. */
+.sheet[data-view='SETTINGS'] {
+  overflow: hidden;
+}
+
+.heading {
+  order: 1;
+  margin: 0;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: var(--font-size-lg);
+  line-height: 1.2;
+  color: var(--color-ink);
+}
+
+.settingsWrap {
+  order: 2;
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Upright, Done is the full-width choice at the foot, in thumb reach. */
+.sheet .done {
+  order: 3;
+}
+
+.settings {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/*
+ * More below: the last rows fade out, over a small mark. #296 round 10: the fade ends before the
+ * box's edge, so a row cut off there is never seen sliced through its letters; scrolled down, the
+ * rows fade the same way under the top.
+ */
+.settingsWrap {
+  --fade-top: 0px;
+  --fade-bottom: 0px;
+  --fade-gone: 0px;
+}
+.settingsWrap[data-more='true'] {
+  --fade-bottom: 64px;
+  --fade-gone: 14px;
+}
+.settingsWrap[data-above='true'] {
+  --fade-top: 36px;
+  /* Where a section's title stays while its rows scroll (settings.module.css). */
+  --settings-title-stick: 36px;
+}
+.settingsWrap[data-more='true'] .settings,
+.settingsWrap[data-above='true'] .settings {
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    transparent 0,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent calc(100% - var(--fade-gone))
+  );
+  mask-image: linear-gradient(
+    180deg,
+    transparent 0,
+    #000 var(--fade-top),
+    #000 calc(100% - var(--fade-bottom)),
+    transparent calc(100% - var(--fade-gone))
+  );
+}
+
+.moreMark {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  translate: -50% 0;
+  fill: none;
+  stroke: var(--color-flame);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-fast);
+}
+
+.settingsWrap[data-more='true'] .moreMark {
+  opacity: 0.9;
+}
+
+/* The panel fills the sheet (on the main menu it sets its own width). */
+.sheet .settings > * {
+  width: auto;
+  box-sizing: border-box;
+}
+
+.sheet[data-view='SETTINGS'] > :global(.btn) {
+  flex: none;
+}
+
+/* Sideways the panel lays its sections out in two columns: room for them. */
+@media (max-height: 500px) and (orientation: landscape) {
+  /* #296 round 10: the mark sits under the section titles' gutter, clear of the values (it lay
+     across an "80%" in the middle). */
+  .moreMark {
+    left: 52px;
+  }
+
+  .sheet[data-view='SETTINGS'] {
+    width: min(660px, 100%);
+    padding-top: var(--space-4);
+  }
+
+  /* Every row of height goes to the settings: a one-line header, its heading on the left and a
+     small Done on the right (#296 round 7: only two rows showed under a full-width Done). */
+  .sheet[data-view='SETTINGS'] {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: var(--space-4);
+    row-gap: var(--space-3);
+  }
+
+  .sheet[data-view='SETTINGS'] > .title {
+    display: none;
+  }
+
+  .sheet[data-view='SETTINGS'] > .heading {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+  }
+
+  .sheet[data-view='SETTINGS'] > .done {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 44px;
+    padding: 0 var(--space-5);
+  }
+
+  .sheet[data-view='SETTINGS'] > .settingsWrap {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--hud-panel-border);
+  }
+
+  /* #296 round 8: the list runs to the panel's bottom edge (the sheet's own padding there held
+     25 pt of nothing); its last row scrolls clear of the edge on the list's own padding. */
+  .sheet[data-view='SETTINGS'] {
+    padding-top: var(--space-3);
+    padding-bottom: 0;
+    row-gap: var(--space-2);
+  }
+
+  .sheet[data-view='SETTINGS'] .settings {
+    padding-bottom: var(--space-4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moreMark {
+    transition: none;
+  }
+}

@@ -28,6 +28,12 @@ const PATHS: Readonly<Record<TouchIcon, readonly string[]>> = {
   block: ['M12 3.5 19 6v5.5c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V6Z', 'M12 7v10'],
   // A low figure: chevrons down.
   crouch: ['M6 7l6 5 6-5', 'M6 13l6 5 6-5'],
+  // Use, on something to gather (#296 round 3): two sticks bound together.
+  gather: ['M5 17 15 5', 'M9 19 19 7', 'M9.5 10.5l4 4'],
+  // Use, on something to search: a lens.
+  search: ['M10.5 4.5a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z', 'M15 15l5 5'],
+  // Use, on something to pick up: down into the pack.
+  pickUp: ['M12 4v10', 'M8 10l4 4 4-4', 'M5 15v4h14v-4'],
   // A torch and its beam.
   flashlight: [
     'M4 14.5 9.5 9l5.5 5.5L9.5 20Z',
