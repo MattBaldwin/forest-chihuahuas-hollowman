@@ -33,7 +33,12 @@ export const dive: AiState = {
     b.flySpeed = flight.diveSpeed;
     const me = v.position(b.eid);
     const level = me !== null && Math.abs(me.y - (at.y + STRIKE_HEIGHT)) <= 0.6;
-    if (level && v.toBody(b.eid, target) <= v.attackReach(b) && v.free(b.eid)) {
+    if (
+      level &&
+      v.toBody(b.eid, target) <= v.attackReach(b) &&
+      v.free(b.eid) &&
+      v.mayStrike(b, target)
+    ) {
       b.buttons = INPUT_BUTTON.ATTACK_LIGHT;
       b.struck = true;
       b.flyTo = null;

@@ -1,5 +1,8 @@
 import { goTo, type AiState } from '../brain';
+import { press, pressAt } from '../press';
 
+/** It presses round a target seen this lately (ticks); else it goes to where it was. */
+const PRESSES = 10;
 /** Spreads swarmers' places round a ring evenly whatever their number (radians). */
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 /** How far round from its approach a swarmer's place may be, radians (120°). */
@@ -12,7 +15,7 @@ const SLOT_SECONDS = 2;
 
 /**
  * Runs at its target: at it while it is seen, otherwise to where it was last known. Attacks once
- * in range; gives up past its leash or once the trail goes cold, and never chases a target it may
+ * in range and it is its turn (#372); gives up past its leash or once the trail goes cold, and never chases a target it may
  * not (#42 decides who is down, through `targetable`).
  */
 export const chase: AiState = {
@@ -53,7 +56,14 @@ export const chase: AiState = {
     }
     const memory = v.ticks(b.def.perception.memorySeconds);
     if (v.tick - b.seenAt > memory) return 'INVESTIGATE';
-    if (v.toBody(b.eid, target) <= v.attackReach(b)) return 'ATTACK';
+    const near = v.toBody(b.eid, target);
+    // Not its turn (#372): it presses round its target instead.
+    if (b.turn !== target && near <= pressAt(b, v) + 0.35 && v.tick - b.seenAt <= PRESSES) {
+      b.swarmSlot = null;
+      press(b, v, target);
+      return undefined;
+    }
+    if (b.turn === target && near <= v.attackReach(b)) return 'ATTACK';
     // Seen this perception: run at it; heard or lost for a moment: to where it was.
     const at = v.tick - b.seenAt <= v.config.perceptionEveryTicks ? v.position(target) : null;
     // A swarmer (#49) first runs to its own place on a ring round the target, so a pack comes

@@ -101,6 +101,12 @@ export interface Brain {
   attackReadyAt: number;
   /** Whether it was in an attack last tick (its end starts the cooldown). */
   attacking: boolean;
+  /** Whom it has a place at to strike, until when unless it does, and when it last had one (#372). */
+  turn: number | null;
+  turnUntil: number;
+  turnAt: number;
+  /** It was struck while it waited its turn. */
+  answers: boolean;
   /** How far it has gone forward in the current attack, metres (#369). */
   lunged: number;
   /** Where its target stood last tick while it attacks (how fast that moves), or null. */
@@ -186,6 +192,10 @@ export interface AiView {
   perchFor(b: Brain, avoid?: FlyPoint | null): FlyPoint;
   /** Whether `point` is in light it shuns (an `AVOID` creature, at or past its threshold). */
   shuns(b: Brain, point: FlyPoint): boolean;
+  /** Whether it may begin a strike at `target` now: fewer are at it than it allows (#372). */
+  mayStrike(b: Brain, target: number): boolean;
+  /** Which way round `target` leads away from the attacker nearest beside `b`, at `angle` (1 or -1). */
+  crowdedFrom(b: Brain, target: number, angle: number): 1 | -1;
   /** A flier drops at `target` (#47): tells everyone (`ENEMY_DIVED`, scare-eligible). */
   announceDive(b: Brain, target: number): void;
   /** Caches a thief could take something from now (not empty), in id order (#50). */
