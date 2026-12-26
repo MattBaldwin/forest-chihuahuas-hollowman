@@ -24,6 +24,7 @@ const same = (a: TagSpot | null, b: TagSpot | null): boolean =>
     Math.round(a.left) === Math.round(b.left) &&
     Math.round(a.top) === Math.round(b.top) &&
     Math.round(a.width) === Math.round(b.width) &&
+    Math.round(a.height) === Math.round(b.height) &&
     Math.round(a.aimX) === Math.round(b.aimX) &&
     Math.round(a.aimY) === Math.round(b.aimY));
 
@@ -32,9 +33,22 @@ const same = (a: TagSpot | null, b: TagSpot | null): boolean =>
  * (default: whenever there is no tag). Unchanged values cost nothing.
  */
 export function setTagSpot(spot: TagSpot | null, nameOnUse: boolean = spot === null): void {
+  if (pinned) return;
   const s = tagStore.getState();
   if (same(s.spot, spot) && s.nameOnUse === nameOnUse) return;
   tagStore.setState({ spot, nameOnUse });
+}
+
+/** Set by `pinTagSpot`: the scene's spots are ignored while a check holds the tag in place. */
+let pinned = false;
+
+/**
+ * Debug handle only (`__FCH__.tag`): hold the tag at `spot`, ignoring the scene, so a check can
+ * look at its drawn card at every side and edge; `null` hands it back to the scene.
+ */
+export function pinTagSpot(spot: TagSpot | null): void {
+  pinned = spot !== null;
+  tagStore.setState({ spot, nameOnUse: false });
 }
 
 export function useNameOnUse(): boolean {
