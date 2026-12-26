@@ -22,7 +22,11 @@ function room(o: { world?: StaticWorldData; night?: boolean; players?: string[] 
     config: o.night ? { light: { ambient: { DAY: 0, DUSK: 0, NIGHT: 0, DAWN: 0 } } } : undefined,
   });
   const ids = o.players ?? ['a'];
-  for (const id of ids) sim.addPlayer(id, { displayName: id });
+  for (const id of ids) {
+    sim.addPlayer(id, { displayName: id });
+    // These scenes are written for players in the dark: switch the flashlight (on from the start, #375) off.
+    sim.handleIntent(id, { type: 'TOGGLE_FLASHLIGHT', on: false });
+  }
   const look = new Map<string, { yaw: number; pitch: number }>(
     ids.map((id) => [id, { yaw: 0, pitch: 0 }]),
   );
