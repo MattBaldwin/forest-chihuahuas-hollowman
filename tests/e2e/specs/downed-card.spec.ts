@@ -30,47 +30,59 @@ interface Named {
 async function frames(page: Page) {
   return page.evaluate(
     () =>
-      new Promise<{ card: Rect | null; plate: Rect | null; others: Named[] }[]>((done) => {
-        const box = (r: DOMRect) => ({
-          left: r.left,
-          top: r.top,
-          right: r.right,
-          bottom: r.bottom,
-        });
-        const out: { card: Rect | null; plate: Rect | null; others: Named[] }[] = [];
-        const step = () => {
-          const card = document.querySelector<HTMLElement>('[data-testid="downed-screen"]');
-          // #296 round 10: the teammate's marker is a ring disc (its badge) on their body.
-          const marker = document.querySelector<HTMLElement>(
-            '[data-testid="status-markers"] [data-layout="ring"]',
-          );
-          const label = marker?.querySelector<HTMLElement>('[class*="badge"]') ?? null;
-          const shown = marker && getComputedStyle(marker).display !== 'none';
-          out.push({
-            card: card ? box(card.getBoundingClientRect()) : null,
-            plate: label && shown ? box(label.getBoundingClientRect()) : null,
-            others: Array.from(
-              document.querySelectorAll<HTMLElement>(
-                '[data-touch-button], [data-testid="touch-stick"], [data-keep-clear]',
-              ),
-            )
-              .filter(
-                (el) =>
-                  el !== card &&
-                  (el.dataset.touchButton === undefined ||
-                    el.dataset.visible === 'true' ||
-                    Number(getComputedStyle(el).opacity) > 0),
-              )
-              .map((el) => ({
-                id: el.dataset.touchButton ?? el.dataset.testid ?? el.className,
-                box: box(el.getBoundingClientRect()),
-              })),
+      new Promise<{ card: Rect | null; plate: Rect | null; ground: boolean; others: Named[] }[]>(
+        (done) => {
+          const box = (r: DOMRect) => ({
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
           });
-          if (out.length >= 60) done(out);
-          else requestAnimationFrame(step);
-        };
-        requestAnimationFrame(step);
-      }),
+          const out: {
+            card: Rect | null;
+            plate: Rect | null;
+            ground: boolean;
+            others: Named[];
+          }[] = [];
+          const step = () => {
+            const card = document.querySelector<HTMLElement>('[data-testid="downed-screen"]');
+            // #296 round 10: the teammate's marker is a ring disc (its badge) on their body.
+            const marker = document.querySelector<HTMLElement>(
+              '[data-testid="status-markers"] [data-layout="ring"]',
+            );
+            const label = marker?.querySelector<HTMLElement>('[class*="badge"]') ?? null;
+            // Round 12: close by, no disc but a ring on the ground (the disc is hidden then).
+            const shown =
+              marker &&
+              getComputedStyle(marker).display !== 'none' &&
+              getComputedStyle(marker).visibility !== 'hidden';
+            out.push({
+              card: card ? box(card.getBoundingClientRect()) : null,
+              plate: label && shown ? box(label.getBoundingClientRect()) : null,
+              ground: marker?.dataset.mode === 'ground',
+              others: Array.from(
+                document.querySelectorAll<HTMLElement>(
+                  '[data-touch-button], [data-testid="touch-stick"], [data-keep-clear]',
+                ),
+              )
+                .filter(
+                  (el) =>
+                    el !== card &&
+                    (el.dataset.touchButton === undefined ||
+                      el.dataset.visible === 'true' ||
+                      Number(getComputedStyle(el).opacity) > 0),
+                )
+                .map((el) => ({
+                  id: el.dataset.touchButton ?? el.dataset.testid ?? el.className,
+                  box: box(el.getBoundingClientRect()),
+                })),
+            });
+            if (out.length >= 60) done(out);
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        },
+      ),
   );
 }
 
@@ -122,6 +134,7 @@ for (const [name, device] of [
       await expect(page.getByTestId('hit-mark')).toHaveCount(0);
       const vp = page.viewportSize()!;
       let plates = 0;
+      let grounds = 0;
       let covering = 0;
       for (const [i, f] of (await frames(page)).entries()) {
         expect(f.card, `frame ${i}: the card`).not.toBeNull();
@@ -130,6 +143,7 @@ for (const [name, device] of [
             overlap(f.card!, o.box),
             `frame ${i}: card off ${o.id} ${JSON.stringify(o.box)}`,
           ).toBe(false);
+        if (f.ground) grounds++;
         if (!f.plate) continue;
         plates++;
         const where = `frame ${i}: plate ${JSON.stringify(f.plate)}`;
@@ -147,8 +161,8 @@ for (const [name, device] of [
           12,
         );
       }
-      note(`${name}: ${plates} frames with the plate drawn`);
-      expect(plates, 'the plate was drawn').toBeGreaterThan(30);
+      note(`${name}: ${plates} frames with the plate drawn, ${grounds} with the ground ring`);
+      expect(plates + grounds, 'the marker was drawn').toBeGreaterThan(30);
     } finally {
       await context.close();
     }

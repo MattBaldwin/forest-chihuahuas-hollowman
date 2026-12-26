@@ -120,7 +120,8 @@ for (const [orientation, width, height, insets] of [
           game.setState({ lastHit: { ...hit, seq: 100, at: performance.now() } });
         });
         // #337 review: never over the red left, from the first frame; measured there, then where
-        // it rests (its rise done).
+        // it rests (its rise done). Round 12: the end column's widening is finished first.
+        for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
         const pill = document.querySelector('[data-testid="health-lost"]')!;
         const at = (f: number) => {
           for (const a of pill.getAnimations()) {
@@ -161,7 +162,9 @@ for (const [orientation, width, height, insets] of [
         const stamina = document.querySelector('[data-testid="stamina"] [role="meter"]');
         const staminaBar = stamina ? box(stamina) : null;
         const staminaMark = document.querySelector('[data-testid="stamina-mark"]');
-        const value = box(document.querySelector('[data-testid="health-value"]')!);
+        const valueEl = document.querySelector('[data-testid="health-value"]')!;
+        const value = box(valueEl);
+        const valueOpacity = Number(getComputedStyle(valueEl).opacity);
         const healthRow = box(
           document.querySelector('[data-testid="health-value"]')!.closest('[class*="healthRow"]')!,
         );
@@ -169,6 +172,7 @@ for (const [orientation, width, height, insets] of [
         const lastRow = staminaRow ? box(staminaRow) : healthRow;
         return {
           value,
+          valueOpacity,
           healthRow,
           lastRow,
           mine,
@@ -198,8 +202,9 @@ for (const [orientation, width, height, insets] of [
     }
     expect(clashes).toEqual([]);
     // #296 round 8 review: "−N" in line, on the health row after the bar: never over the bar
-    // (first frame or resting), inside the card. Round 10: in the number's place (the end column
-    // holds the number alone, so the bar runs longer), the number hidden under it.
+    // (first frame or resting), inside the card. Round 12 review: beside the number, which
+    // always shows at full strength (never swapped or faded).
+    expect(found.valueOpacity, 'the number shows while "−N" does').toBe(1);
     const lost = found.mine.find((m) => m.id === 'health-lost')!;
     for (const [what, r] of [
       ['first frame', found.first],
@@ -213,12 +218,11 @@ for (const [orientation, width, height, insets] of [
         r.x - (found.bar.x + found.bar.w),
         `"−N" after the bar (${what})`,
       ).toBeGreaterThanOrEqual(2);
-      // Ending where the number does once it rests (its first frame pops in from 0.6 size).
-      if (what === 'resting')
-        expect(r.x + r.w, `"−N" in the number's place, ending where it does`).toBeCloseTo(
-          found.value.x + found.value.w,
-          0,
-        );
+      // Beside the number once it rests (its first frame pops in from 0.6 size), never on it.
+      if (what === 'resting') {
+        expect(r.x + r.w, `"−N" ends before the number`).toBeLessThanOrEqual(found.value.x);
+        expect(found.value.x - (r.x + r.w), `"−N" just beside the number`).toBeLessThanOrEqual(6);
+      }
       expect(hit(r, found.bar), `"−N" never over the bar (${what})`).toBe(false);
       expect(r.x + r.w, `"−N" inside the card (${what})`).toBeLessThanOrEqual(
         found.card.x + found.card.w,
@@ -235,11 +239,6 @@ for (const [orientation, width, height, insets] of [
     // #296 round 8: and ends where health's does: one length.
     expect(found.staminaBar!.x + found.staminaBar!.w).toBeCloseTo(found.bar.x + found.bar.w, 0);
 
-    // #296 round 10 review: the bar runs most of the card (it filled 40%).
-    expect(
-      found.bar.w / found.card.w,
-      'the health bar runs most of the card',
-    ).toBeGreaterThanOrEqual(0.55);
     // #296 round 7: "Too tired" ("Tired" since round 10) inside the card, on the stamina row,
     // after the track (never over it); "−N" with one outline (a ring inside its fill, no border).
     const tired = found.mine.find((m) => m.id === 'too-tired')!;
@@ -264,5 +263,58 @@ for (const [orientation, width, height, insets] of [
     expect(pill.ring, '"−N" has one ring').toMatch(/inset/);
     // The chat feed really was there to collide with.
     expect(found.others.some((o) => o.id.startsWith('chat-line'))).toBe(true);
+
+    // #296 round 10 review: the bar runs most of the card (it filled 40%): at rest, once "−N"
+    // has gone and the end column narrowed back.
+    await expect(page.getByTestId('health-lost')).toHaveCount(0, { timeout: 10_000 });
+    const rest = await page.evaluate(() => {
+      for (const a of document.getAnimations()) if (a instanceof CSSTransition) a.finish();
+      const w = (id: string) =>
+        document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect().width;
+      return { bar: w('health-bar'), card: w('vitals') };
+    });
+    expect(rest.bar / rest.card, 'the health bar runs most of the card').toBeGreaterThanOrEqual(
+      0.55,
+    );
+
+    // #296 round 12 review: rested again, the stamina row folds away and the card shrinks with
+    // it: no empty lower half (the room under the health row as above it).
+    await page.evaluate(() => {
+      const h = (
+        window as unknown as {
+          __FCH__: {
+            game: {
+              getState(): {
+                localEntityId: number;
+                stats?: { STAMINA_MAX?: number };
+                entities: Record<number, { player?: object }>;
+              };
+              setState(p: object): void;
+            };
+          };
+        }
+      ).__FCH__.game;
+      const s = h.getState();
+      const id = s.localEntityId;
+      const me = s.entities[id]!;
+      const max = s.stats?.STAMINA_MAX ?? 100;
+      h.setState({
+        exhausted: false,
+        entities: { ...s.entities, [id]: { ...me, player: { ...me.player, stamina: max } } },
+      });
+    });
+    await expect(page.locator('[data-testid="vitals"] [data-open="false"]').first()).toBeAttached();
+    await page.waitForTimeout(400);
+    const folded = await page.evaluate(() => {
+      const r = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+      const card = r('[data-testid="vitals"]');
+      const top = document
+        .querySelector('[data-testid="health-value"]')!
+        .closest('[class*="healthRow"]')!
+        .getBoundingClientRect();
+      return { above: top.top - card.top, below: card.bottom - top.bottom };
+    });
+    note(`folded: room above ${folded.above.toFixed(1)}, below ${folded.below.toFixed(1)}`);
+    expect(Math.abs(folded.above - folded.below), 'no empty lower half').toBeLessThanOrEqual(2);
   });
 }

@@ -3,7 +3,7 @@
  * comes from the authority (see `vitals-model.ts`); this only draws it. #91 adds the party, Dread,
  * the Mark and Pack Bond around it.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../../audio/audio-system';
 import { playHeartbeat } from '../../../audio/heartbeat';
 import { playerOnScreen } from '../../../camera/player-screen';
@@ -138,6 +138,11 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
     return () => clearInterval(id);
   }, [view.low]);
   const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
+  // #296 round 12: the stamina row folds away (the card shrinks with it) rather than vanish, so
+  // its last look is kept while it folds.
+  const lastStamina = useRef(view.stamina);
+  if (view.stamina) lastStamina.current = view.stamina;
+  const stamina = view.stamina ?? lastStamina.current;
   return (
     <section
       className={`hud-legible ${styles.vitals}`}
@@ -146,6 +151,7 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
       data-shown={view.shown ? 'true' : 'false'}
       data-low={view.low ? 'true' : 'false'}
       data-touch={touch ? 'true' : 'false'}
+      data-lost={view.lost ? 'true' : 'false'}
       aria-label="Vitals"
     >
       <div className={styles.healthRow}>
@@ -175,18 +181,10 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
             )}
           </div>
         </div>
-        {/* #296 round 8 review: what the hit took sits in line, between the bar and the number,
-            so the card needs no room above the bar and its rows stay centred. */}
-        {/* #296 round 10 review ("the bar fills only 40% of its card"): the end column holds
-            the number alone, and "−N" takes its place while it shows, so the bar runs longer. */}
+        {/* #296 round 12 review: the number always shows, never swapped or faded, and what the
+            hit took ("−N") stands beside it while it shows, never over the bar. The end column
+            widens for it (both rows, so the bars stay one length) and narrows back after. */}
         <span className={styles.healthEnd}>
-          <span
-            className={styles.healthValue}
-            data-testid="health-value"
-            data-under={view.lost ? 'true' : 'false'}
-          >
-            {view.health}
-          </span>
           {view.lost && (
             <span
               key={lastHit?.seq}
@@ -197,42 +195,50 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
               −{view.lost.amount}
             </span>
           )}
+          <span className={styles.healthValue} data-testid="health-value">
+            {view.health}
+          </span>
         </span>
       </div>
-      {view.stamina && (
-        <div
-          className={styles.staminaRow}
-          data-testid="stamina"
-          data-tired={view.stamina.tired ? 'true' : 'false'}
-        >
-          <StaminaMark />
-          <div
-            className={styles.staminaTrack}
-            role="meter"
-            aria-label="Stamina"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(view.stamina.fraction * 100)}
-          >
-            <div className={styles.staminaFill} style={{ width: pct(view.stamina.fraction) }} />
-          </div>
-          {/* #296 round 7: inside the card, on the stamina row, where health's number stands
+      <div className={styles.staminaFold} data-open={view.stamina ? 'true' : 'false'}>
+        <div className={styles.staminaClip}>
+          {stamina && (
+            <div
+              className={styles.staminaRow}
+              data-testid="stamina"
+              data-open={view.stamina ? 'true' : 'false'}
+              data-tired={stamina.tired ? 'true' : 'false'}
+            >
+              <StaminaMark />
+              <div
+                className={styles.staminaTrack}
+                role="meter"
+                aria-label="Stamina"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(stamina.fraction * 100)}
+              >
+                <div className={styles.staminaFill} style={{ width: pct(stamina.fraction) }} />
+              </div>
+              {/* #296 round 7: inside the card, on the stamina row, where health's number stands
               above it. Plain text, never over the bar. Round 10: one word, so it fits the
               narrower end column and the two bars stay one length. */}
-          {view.stamina.tired ? (
-            <span
-              className={styles.tired}
-              data-testid="too-tired"
-              role="status"
-              aria-label="Too tired"
-            >
-              Tired
-            </span>
-          ) : (
-            <span className={styles.end} aria-hidden="true" />
+              {stamina.tired ? (
+                <span
+                  className={styles.tired}
+                  data-testid="too-tired"
+                  role="status"
+                  aria-label="Too tired"
+                >
+                  Tired
+                </span>
+              ) : (
+                <span className={styles.end} aria-hidden="true" />
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
     </section>
   );
 }

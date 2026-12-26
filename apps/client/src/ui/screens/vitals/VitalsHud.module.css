@@ -19,7 +19,9 @@
   /* #296 round 10 review: 28, the number alone ("−N" takes its place), so the bars run longer:
      about 56% of the card, not 40%. */
   --vitals-end: 28px;
-  gap: 7px;
+  /* The room "−N" takes beside the number while it shows (#296 round 12). */
+  --vitals-lost: 30px;
+  gap: 0;
   padding: 7px 10px 10px;
   background: var(--hud-panel-bg);
   border: 1px solid var(--hud-panel-border);
@@ -145,34 +147,21 @@ section.vitals {
   animation: lost-drain ease-in forwards;
 }
 
-/* The row's end column: the number, right-aligned, and "−N" over it in the same place while it
-   shows (#296 round 10: one cell, so the bar runs longer). The number comes back as "−N" fades. */
+/* The row's end column: the number, right-aligned (#296 round 12 review: always shown, never
+   swapped or faded), with "−N" beside it while it shows. The column widens for "−N" on both rows
+   (`data-lost`), so the bars stay one length, and narrows back as it fades. */
 .healthEnd {
   flex: none;
-  display: grid;
+  display: flex;
   align-items: center;
-  justify-items: end;
+  justify-content: flex-end;
+  gap: 3px;
   width: var(--vitals-end);
+  transition: width 140ms ease-out;
 }
 
-.healthEnd > * {
-  grid-area: 1 / 1;
-}
-
-.healthValue[data-under='true'] {
-  animation: value-back ease-in forwards;
-  animation-duration: 1600ms;
-}
-
-@keyframes value-back {
-  0%,
-  60% {
-    opacity: 0;
-  }
-
-  100% {
-    opacity: 1;
-  }
+.vitals[data-lost='true'] {
+  --vitals-end: calc(28px + 3px + var(--vitals-lost));
 }
 
 .healthValue {
@@ -198,13 +187,17 @@ section.vitals {
 }
 
 /* "−N" (#337; #296 round 8 review): in line, between the bar and the number, never over the
-   bar. It pops in and fades as the chip drains. */
+   bar. It pops in and fades as the chip drains. Round 12: beside the number, compact. */
 .lostValue {
   /* In the flow: whatever is drawn round it is placed against it, not the row. */
   position: relative;
   flex: none;
-  padding: 2px 4px;
-  font-size: 12px;
+  box-sizing: border-box;
+  min-width: 20px;
+  max-width: var(--vitals-lost);
+  text-align: center;
+  padding: 2px 3px;
+  font-size: 11px;
   font-weight: 700;
   line-height: 1;
   color: rgb(255 226 180);
@@ -253,6 +246,36 @@ section.vitals {
 .end {
   flex: none;
   width: var(--vitals-end);
+  transition: width 140ms ease-out;
+}
+
+/*
+ * #296 round 12 review: the stamina row folds away and the card shrinks with it (no empty lower
+ * half while it goes), and unfolds when stamina is spent. The row keeps its last look as it folds.
+ */
+.staminaFold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms ease,
+    opacity 180ms ease;
+}
+
+.staminaFold[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* What folds: no height of its own, so the fold's track can close to nothing. */
+.staminaClip {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The gap between the rows is the row's own margin, so it folds away with it. */
+.staminaRow {
+  margin-top: 7px;
 }
 
 .staminaMark {
@@ -310,6 +333,7 @@ section.vitals {
 .tired {
   flex: none;
   width: var(--vitals-end);
+  transition: width 140ms ease-out;
   text-align: right;
   font-size: var(--font-size-xs);
   font-weight: 700;
@@ -451,6 +475,15 @@ section.vitals {
 
   .healthFill,
   .staminaFill {
+    transition: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .staminaFold,
+  .healthEnd,
+  .end,
+  .tired {
     transition: none;
   }
 }
