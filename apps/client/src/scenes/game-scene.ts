@@ -365,7 +365,7 @@ export function createGameScene({
     const swinging = me !== undefined && (fighters.get(me)?.character?.swinging ?? false);
     const dodging = session?.prediction?.state.combat.action === 'DODGE';
     if ((dodging && !wasDodging) || (swinging && !wasSwinging)) {
-      framing.take(dodging && roundThem);
+      framing.take(dodging && roundThem && reducedMotion?.matches !== true);
       roundThem = false;
     }
     wasDodging = dodging;

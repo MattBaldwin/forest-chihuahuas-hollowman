@@ -8,11 +8,21 @@ import { clamp } from '@fch/shared';
 
 /** The target is kept this far inside the picture's half width (NDC): the body is wide itself. */
 export const KEEP_WITHIN = 0.55;
-/** The turn is a critically damped spring this stiff (1/s), and no faster than this (rad/s). */
-const STIFF = 13;
-const FASTEST = 5;
-/** It aims for where the player will be this much later (s): the time such a spring trails by. */
-const AHEAD = 2 / STIFF;
+/**
+ * The view turns this fast at most (rad/s: 120 degrees a second, about what an eye follows without
+ * discomfort), and takes this long to get there and to stop again (s).
+ */
+export const EASY = (120 * Math.PI) / 180;
+const RAMP = 0.13;
+/** Someone about to leave the screen comes first: up to this fast (rad/s). */
+export const FASTEST = 3.2;
+/**
+ * Where that begins and is whole: how far out they would soon be if it only turned at ease, in half
+ * widths (NDC). Held sideways, a phone's view is wide enough that it never comes to that.
+ */
+const LEAVING = [0.75, 0.9] as const;
+/** It aims for where the player will be this much later (s). */
+const AHEAD = 0.2;
 /** The search for the turn goes in strides of this (rad), then halves the last one this often. */
 const STRIDE = 0.1;
 const SEARCH = 7;
@@ -78,7 +88,10 @@ export class FightFraming {
     this.rate[0] = 0;
   }
 
-  /** The player dodges or strikes: the view may help again. `past`: the dodge goes round them. */
+  /**
+   * The player dodges or strikes: the view may help again. `past`: the dodge goes round
+   * them, and the view turns on to face them (not for one who asked for less motion).
+   */
   take(past = false): void {
     this.yielded = false;
     this.past = past;
@@ -99,26 +112,32 @@ export class FightFraming {
   ): number {
     if (dt <= 0 || this.yielded) return 0;
     let left = 0;
+    // As fast as it may go now: at ease, unless they are on their way off the screen.
+    let most = EASY;
     if (foe) {
       const dx = foe.x - at.x - vx * AHEAD;
       const dz = foe.z - at.z - vz * AHEAD;
       const right = Math.cos(yaw) * dx - Math.sin(yaw) * dz;
       const ahead = -Math.sin(yaw) * dx - Math.cos(yaw) * dz;
       const aside = Math.atan2(right, ahead);
-      left = turnToSee(view, Math.sqrt(dx * dx + dz * dz), aside);
+      const far = Math.sqrt(dx * dx + dz * dz);
+      left = turnToSee(view, far, aside);
       // The guard follows the look: turned only as far as the picture needs, it is taken beside them.
       if (this.past) {
         const over = Math.abs(aside) - FACED * 0.7;
         if (Math.abs(aside) > FACED) left = -Math.sign(aside) * Math.max(over, Math.abs(left));
         else if (vx * vx + vz * vz < 1) this.past = false;
       }
+      // Where the easy turn alone would have them by then.
+      const eased = Math.sign(aside) * Math.max(0, Math.abs(aside) - EASY * AHEAD);
+      const out = Math.abs(acrossScreen(view, far, eased));
+      most += (FASTEST - EASY) * clamp((out - LEAVING[0]) / (LEAVING[1] - LEAVING[0]), 0, 1);
     }
-    // The spring's exact answer after `dt`, so it looks the same at any frame rate.
-    const pull = this.rate[0]! - STIFF * left;
-    const fade = Math.exp(-STIFF * dt);
-    const turned = left - (left - pull * dt) * fade;
-    this.rate[0] = (this.rate[0]! - STIFF * pull * dt) * fade;
+    const push = most / RAMP;
+    // No faster than it can still stop from, so it eases out as it eased in.
+    const want = Math.sign(left) * Math.min(most, Math.sqrt(2 * push * Math.abs(left)) * 0.9);
+    this.rate[0] = this.rate[0]! + clamp(want - this.rate[0]!, -push * dt, push * dt);
     if (left === 0 && Math.abs(this.rate[0]) < 1e-3) this.rate[0] = 0;
-    return clamp(turned, -FASTEST * dt, FASTEST * dt);
+    return this.rate[0] * dt;
   }
 }
