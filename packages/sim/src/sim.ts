@@ -25,12 +25,17 @@ import {
   type Phase,
   type ProgressionState,
   type SessionLength,
+  type PackState,
+  type Party,
   type SimEvent,
   type WorldSnapshot,
 } from '@fch/protocol';
 import {
+  DeathRulesType,
+  type DeathRulesDef,
   EnemyTableType,
   ChihuahuaType,
+  NameFilterType,
   EnemyType,
   ItemType,
   ProgressionType,
@@ -44,6 +49,9 @@ import {
   type EnemyDef,
 } from '@fch/content';
 import { createEncounters, wildBody, type EncounterPlayer } from './chihuahua/encounters';
+import { createNameFilter } from './chihuahua/names';
+import { createPartyStore } from './chihuahua/party';
+import { createRecruitment } from './chihuahua/recruitment';
 import { createRng, type Seed } from '@fch/shared';
 import {
   TerrainQueries,
@@ -62,6 +70,7 @@ import { DEFAULT_COMBAT, type CombatConfig } from './combat/config';
 import { createWeaponLookup } from './combat/weapons';
 import { createComponents, setVec3 } from './components';
 import { defaultContent, gearLookup, itemLookup, statItemLookup } from './content';
+import { createDownedRules } from './downed/downed';
 import { createEquipmentActions } from './equipment/actions';
 import { PLAYER_SLOT_KINDS } from './equipment/equipment';
 import { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
@@ -74,7 +83,7 @@ import { createInteractions, type Channel } from './interaction/interaction';
 import type { IntentHandlers, IntentOutcome } from './intents';
 import { createInventoryActions } from './inventory/actions';
 import { DEFAULT_INVENTORY, type InventoryConfig } from './inventory/config';
-import { createInventory } from './inventory/inventory';
+import { countItem, createInventory, removeItem } from './inventory/inventory';
 import { DEFAULT_STASH, type StashConfig } from './stash/config';
 import { createCampStash, type CampStash } from './stash/stash';
 import { DEFAULT_LOOT, type LootConfig } from './loot/config';
@@ -179,6 +188,13 @@ export interface SimOptions {
    */
   containersOn?: boolean;
   /**
+   * Whether this game has the downed rules (#42): downed, crawl, revive, bleed-out, the death
+   * pack and the team wipe. Defaults to the session preset it starts with
+   * (`session-preset.downedRules`, off in every preset for now); test-kit, dev and test builds
+   * turn them on. Off: a player at 0 health is defeated, cannot move and is struck no more.
+   */
+  downedRulesOn?: boolean;
+  /**
    * Whether this game has crafting (#307). Defaults to the session preset it starts with
    * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
    */
@@ -197,6 +213,8 @@ export interface SimOptions {
   isInLight?: LightQuery;
   /** Override the content's `progression` (XP curve, rewards) for tests. */
   progression?: ProgressionRules;
+  /** Override the content's `death-rules` (#42) for tests. */
+  deathRules?: DeathRulesDef;
   /**
    * Start the game further along than a new game (#306: test starts; single-player saves, #88):
    * the day and phase, the stash, and each listed player's XP, gear, pack, flashlight charge and
@@ -340,6 +358,8 @@ export interface Sim {
   readonly lootSeed: Seed;
   /** Whether this game has lootable containers (`SimOptions.containersOn`, #37). */
   readonly containersOn: boolean;
+  /** Whether this game has the downed rules (`SimOptions.downedRulesOn`, #42). */
+  readonly downedRulesOn: boolean;
   /** Whether this game has crafting (`SimOptions.craftingOn`, #307). */
   readonly craftingOn: boolean;
   readonly mode: GameMode;
@@ -402,6 +422,13 @@ export interface Sim {
    * once the game is running.
    */
   setStartPhase(phase: Phase): void;
+  /**
+   * Every pack lying in the world (#42) as `PACK_CHANGED` (`SYNC`) events, for an arriving
+   * player. Not emitted: adapters send them to that client.
+   */
+  packSync(): SimEvent[];
+  /** Every pack lying in the world, where it lies, whose it is and what is in it (#42). */
+  getPacks(): PackState[];
   /** The day/night clock as a `PHASE_SYNC` event. Not emitted: adapters send it to a client. */
   phaseSync(): SimEvent;
   /**
@@ -536,6 +563,16 @@ export interface Sim {
   ): EntityId;
   /** The chihuahua type a wild chihuahua is (#64), or undefined for anything else. */
   wildChihuahua(eid: EntityId): string | undefined;
+  /** `playerId`'s party of recruited chihuahuas (#64), a copy. */
+  getParty(playerId: string): Party;
+  /** `playerId`'s whole party as a `PARTY_CHANGED` `SYNC`, addressed to them, not emitted. */
+  partySync(playerId: string): SimEvent;
+  /** Every wild chihuahua's type, as a full `WILD_CHIHUAHUAS` for a joining client, not emitted. */
+  wildChihuahuaSync(): SimEvent;
+  /** The recruitment trial `playerId` is in (#64), if any. */
+  recruitmentTrial(
+    playerId: string,
+  ): { dog: EntityId; challenge: string; progress: number } | undefined;
   /**
    * A wild chihuahua growls at `by`: back off within the preset's `warnSeconds` or it bites (#64: a
    * wrong offer). Ignored for anything else, or one already provoked, warning or yielding.
@@ -620,6 +657,12 @@ export function createSim(options: SimOptions): Sim {
   ];
   const world: SimWorld = createWorld({ c });
   const events = new EventBus();
+  const content = options.content ?? defaultContent();
+  const presets = content.all(SessionPresetType);
+  // Fixed when the game is made, like containers: every multiplayer preset agrees on it.
+  const downedRulesOn =
+    options.downedRulesOn ??
+    sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD').downedRules;
   const movement = { ...DEFAULT_MOVEMENT, ...options.config?.movement };
   const config: SimConfig = {
     movement,
@@ -632,11 +675,14 @@ export function createSim(options: SimOptions): Sim {
       },
       ...options.config?.equipment,
     },
-    combat: { ...DEFAULT_COMBAT, ...options.config?.combat },
+    combat: {
+      ...DEFAULT_COMBAT,
+      ...options.config?.combat,
+      // Without the downed rules a defeated player cannot move, as before #42.
+      ...(downedRulesOn ? {} : { downedMoveFactor: 0 }),
+    },
     interaction: { ...DEFAULT_INTERACTION, ...options.config?.interaction },
   };
-  const content = options.content ?? defaultContent();
-  const presets = content.all(SessionPresetType);
   // The preset in force (the lobby can change it before the first tick).
   let preset = sessionPresetFor(presets, options.mode, options.sessionLength ?? 'STANDARD');
   const clock = new PhaseClock(preset);
@@ -794,6 +840,51 @@ export function createSim(options: SimOptions): Sim {
     groundAt: (x, z) => physics.groundHeightAt(x, z) ?? 0,
   });
   interactions.register(stash.provider);
+  /**
+   * What every player starts out with, joining or respawned at camp (#42): today, the player's
+   * light (the flashlight) at full charge, switched as content says. One place, so a respawn
+   * can never give back less than a new game.
+   */
+  const startOut = (eid: number): void => {
+    if (lights.has(lightConfig.playerLight)) light.attach(eid, lightConfig.playerLight);
+  };
+  const deathRules = options.deathRules ?? content.all(DeathRulesType)[0];
+  if (!deathRules) throw new Error('createSim: the content has no death-rules');
+  const downed = downedRulesOn
+    ? createDownedRules({
+        world,
+        c,
+        events,
+        tick: () => tick,
+        nowMs: () => tick * TICK_MS,
+        alone: options.mode === 'SINGLE_PLAYER',
+        rules: deathRules,
+        clock,
+        inventory,
+        equipment,
+        packSeconds: config.interaction.pickupSeconds,
+        startOut,
+        players: () => players.values(),
+        respawnPoint: (eid) => {
+          // The camp ring players first spawn on, at their place in join order.
+          const slot = Math.max(0, [...players.values()].indexOf(eid));
+          const angle = (slot / MAX_PLAYERS) * Math.PI * 2;
+          const x = Math.cos(angle) * 2;
+          const z = Math.sin(angle) * 2;
+          return { x, y: (physics.groundHeightAt(x, z) ?? 0) + 0.05, z };
+        },
+        place: (eid, feet) => {
+          setVec3(Transform, eid, feet.x, feet.y, feet.z);
+          physics.setCharacterPosition(eid, feet);
+        },
+        groundAt: (x, z) => physics.groundHeightAt(x, z),
+        ...(terrain ? { waterDepthAt: (x: number, z: number) => terrain.waterDepthAt(x, z) } : {}),
+      })
+    : undefined;
+  if (downed) {
+    interactions.register(downed.reviveProvider);
+    interactions.register(downed.packProvider);
+  }
   const lootSeed = options.lootSeed ?? options.seed;
   // Its own root: loot depends on the game's loot seed, never on the world or other systems.
   const lootRng = createRng(lootSeed).fork('loot');
@@ -914,6 +1005,7 @@ export function createSim(options: SimOptions): Sim {
       clock,
       interactions,
       progression,
+      ...(downed ? { downed } : {}),
       ai,
       observation,
     };
@@ -966,6 +1058,8 @@ export function createSim(options: SimOptions): Sim {
       if (visible) state.player.equipment = visible;
       const carried = light.state(eid);
       if (carried) state.player.light = carried;
+      const down = downed?.stateOf(eid);
+      if (down) state.player.downed = down;
     }
     const fight = Combat.state[eid];
     if (fight && Health.current[eid] !== undefined) {
@@ -1012,6 +1106,7 @@ export function createSim(options: SimOptions): Sim {
     seed: options.seed,
     lootSeed,
     containersOn,
+    downedRulesOn,
     craftingOn,
     mode: options.mode,
     events,
@@ -1113,7 +1208,7 @@ export function createSim(options: SimOptions): Sim {
       Inventory.state[eid] = createInventory(config.inventory.playerSlots);
       progression.init(eid);
       equipment.init(eid);
-      if (lights.has(lightConfig.playerLight)) light.attach(eid, lightConfig.playerLight);
+      startOut(eid);
       initFighter(eid, PLAYER_FACTION, config.combat.playerHealthMax);
       Transform.yaw[eid] = syaw;
       setVec3(Velocity, eid, 0, 0, 0);
@@ -1134,6 +1229,7 @@ export function createSim(options: SimOptions): Sim {
       if (eid === undefined) return;
       players.delete(playerId);
       inputQueues.delete(eid);
+      downed?.forget(eid);
       interactions.forget(eid);
       physics.removeCharacter(eid);
       for (const store of PLAYER_COMPONENTS) {
@@ -1255,6 +1351,8 @@ export function createSim(options: SimOptions): Sim {
       take: (itemId, count) => stash.take(itemId, count),
     },
     stashSync: () => stash.sync(),
+    packSync: () => downed?.sync(tick) ?? [],
+    getPacks: () => downed?.packs() ?? [],
 
     getEquipment(playerId) {
       const eid = players.get(playerId);
@@ -1442,6 +1540,10 @@ export function createSim(options: SimOptions): Sim {
     },
 
     wildChihuahua: (eid) => encounters.typeOf(eid),
+    getParty: (playerId) => party.get(playerId),
+    partySync: (playerId) => party.sync(playerId, tick),
+    wildChihuahuaSync: () => encounters.sync(tick),
+    recruitmentTrial: (playerId) => recruitment.trialOf(playerId),
 
     warnCreature(eid, by) {
       encounters.warn(eid, by, tick);
@@ -1593,13 +1695,15 @@ export function createSim(options: SimOptions): Sim {
     players: () => {
       const out: EncounterPlayer[] = [];
       for (const [id, eid] of players) {
-        if (Player.connected[eid] !== true || !isTargetable(c, eid)) continue;
+        if (Player.connected[eid] !== true) continue;
         out.push({
           id,
           eid,
           x: Transform.x[eid] as number,
           z: Transform.z[eid] as number,
           sprinting: c.Mover.mode[eid] === 'SPRINT',
+          // Down or dead: its encounter waits for it, but it startles nothing.
+          down: !isTargetable(c, eid),
         });
       }
       return out;
@@ -1621,6 +1725,91 @@ export function createSim(options: SimOptions): Sim {
     provoked: (eid) => ai.provoked(eid),
     provoke: (eid, by) => ai.provoke(eid, by),
   });
-  ai.useSpawner((t) => encounters.step(t));
+
+  // Recruiting them, and each player's party (#64).
+  const party = createPartyStore({ events, tick: () => tick });
+  const nameFilter = createNameFilter(content.all(NameFilterType)[0]!);
+  const recruitment = createRecruitment({
+    events,
+    tick: () => tick,
+    dt: DT,
+    config: () => preset.chihuahuaEncounters.recruit,
+    yieldShare: () => preset.chihuahuaEncounters.yieldShare,
+    types: new Map(chihuahuaTypes.map((t) => [t.id, t])),
+    encounters,
+    party,
+    names: nameFilter,
+    day: () => clock.state.day,
+    playerIdOf: (eid) => Player.playerId[eid],
+    entityOf: (id) => {
+      const eid = players.get(id);
+      return eid !== undefined && Player.connected[eid] === true ? eid : undefined;
+    },
+    players: () =>
+      [...players]
+        .filter(([, eid]) => Player.connected[eid] === true && isTargetable(c, eid))
+        .map(([id, eid]) => ({
+          id,
+          eid,
+          x: Transform.x[eid] as number,
+          z: Transform.z[eid] as number,
+        })),
+    position: (eid) =>
+      Transform.x[eid] === undefined
+        ? null
+        : {
+            x: Transform.x[eid] as number,
+            y: Transform.y[eid] as number,
+            z: Transform.z[eid] as number,
+          },
+    up: (eid) => isTargetable(c, eid),
+    yielded: (eid) =>
+      Health.floor[eid] !== undefined &&
+      (Health.current[eid] ?? 0) <= (Health.floor[eid] ?? 0) + 1e-6,
+    health: (eid) => ({ current: Health.current[eid] ?? 0, max: Health.max[eid] ?? 0 }),
+    setHealth(eid, current, max) {
+      Health.current[eid] = current;
+      Health.max[eid] = max;
+      if (Health.floor[eid] !== undefined) {
+        Health.floor[eid] = max * preset.chihuahuaEncounters.yieldShare;
+      }
+    },
+    lit: (eid) => light.isInLight(eid),
+    observedBy: (eid) => sim.observedBy(eid),
+    watch: (eid) =>
+      observation.watch(eid, {
+        height: wildTemplate.body.height * 0.6,
+        radius: wildTemplate.body.radius,
+        top: wildTemplate.body.height * 0.4,
+      }),
+    count: (eid, itemId) => {
+      const inv = Inventory.state[eid];
+      return inv ? countItem(inv, itemId) : 0;
+    },
+    take(eid, items) {
+      const inv = Inventory.state[eid];
+      if (!inv || items.some((i) => countItem(inv, i.itemId) < i.count)) return false;
+      for (const i of items) removeItem(inv, i.itemId, i.count);
+      inventory.announce(eid, 'REMOVED');
+      return true;
+    },
+    awardXp: (eid, rarity) => void progression.awardRecruitment(eid, rarity),
+    beginChannel: (eid, dog) => interactions.begin(eid, { kind: 'CHIHUAHUA', id: dog }),
+    channelDog: (eid) => {
+      const target = interactions.channelOf(eid)?.target;
+      return target?.kind === 'CHIHUAHUA' ? target.id : undefined;
+    },
+    ai,
+    spawnEnemy: (id, at, yaw) => sim.spawnEnemy(id, at, yaw),
+    walkable: (x, z) => ai.grid.walkableAt(x, z, wildTemplate.ai.maxWadeDepth),
+    rng: rootRng.fork('chihuahua-recruitment'),
+  });
+  interactions.register(recruitment.provider);
+  Object.assign(intentHandlers, recruitment.intents);
+  // Trials first: a duel's yield is a win before encounters see a retreat.
+  ai.useSpawner((t) => {
+    recruitment.step(t);
+    encounters.step(t);
+  });
   return sim;
 }

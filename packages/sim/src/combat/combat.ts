@@ -363,8 +363,11 @@ export function moveModifiers(
       mods.overrideVz = c.dirZ * config.dodgeSpeed;
       break;
     case 'STAGGER':
-    case 'DEFEATED':
       mods.speedFactor = 0;
+      break;
+    case 'DEFEATED':
+      // Downed players crawl (#42); nothing else that is defeated moves itself.
+      mods.speedFactor = config.downedMoveFactor;
       break;
   }
   mods.canSprint = false;

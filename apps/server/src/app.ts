@@ -67,6 +67,7 @@ export function createGameServer(config: ServerConfig, logger: Logger): GameServ
   );
   GameRoom.infiltratorArcId = config.hollowman.arc;
   GameRoom.lootContainers = config.lootContainers;
+  GameRoom.downedRules = config.downedRules;
   // Colyseus defaults to `Access-Control-Allow-Origin: *`; only echo allowed origins instead.
   delete (matchMaker.controller.DEFAULT_CORS_HEADERS as Record<string, string>)[
     'Access-Control-Allow-Origin'

@@ -1,8 +1,14 @@
 import { INPUT_BUTTON } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
+import { gameContent } from '../src/content';
+import { DeathRulesType } from '@fch/content';
 import {
   duelistOptions,
+  executionerOver,
   sparButtons,
+  sparDownRules,
+  sparDeathRules,
+  sparDownsYou,
   sparSpawns,
   wantsSparring,
   yawTowards,
@@ -13,6 +19,25 @@ describe('sparring ground (#40, ?spar=1)', () => {
     expect(wantsSparring('?spar=1', true)).toBe(true);
     expect(wantsSparring('?spar=1', false)).toBe(false);
     expect(wantsSparring('?kit=1', true)).toBe(false);
+    expect(wantsSparring('?spar=down', true)).toBe(true);
+    expect(sparDownsYou('?spar=down', true)).toBe(true);
+    expect(sparDownsYou('?spar=down', false)).toBe(false);
+    expect(sparDownsYou('?spar=1', true)).toBe(false);
+  });
+
+  it('holds the downed on the sparring ground; ?spar=down downs the local player (#42)', () => {
+    expect(sparDownRules(gameContent().all(DeathRulesType)[0]!).aloneBleedOutSeconds).toBe(40);
+    const rules = gameContent().all(DeathRulesType)[0]!;
+    const held = sparDeathRules(rules);
+    expect(held.bleedOutSeconds).toBe(600);
+    expect(held.aloneBleedOutSeconds).toBe(600);
+    expect(held.hitSeconds).toBe(0);
+    expect(held.loss).toBe(rules.loss);
+    const player = { x: 2, y: 0, z: 0, yaw: 0 };
+    const executioner = executionerOver(player);
+    expect(executioner.role).toBe('EXECUTIONER');
+    expect(executioner.yaw).toBeCloseTo(yawTowards(executioner.position, player));
+    expect(Math.hypot(executioner.position.x - 2, executioner.position.z)).toBeCloseTo(1.05);
   });
 
   it('places the fighters round the player, each facing whom it fights', () => {

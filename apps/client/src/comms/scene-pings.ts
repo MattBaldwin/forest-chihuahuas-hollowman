@@ -2,6 +2,7 @@ import { Raycaster, Vector2, type Camera } from 'three';
 import { gameStore } from '../state/game-store';
 import { rayToGround, withinRange, type Vec3 } from './ping-aim';
 import { setPingAimer } from './ping-bridge';
+import { statusMarkers } from '../scenes/downed/status-markers';
 import { PingMarkerLayer } from './ping-markers';
 
 /** What the game scene gives the pings (#87): where to draw, its camera and the ground. */
@@ -19,6 +20,8 @@ export interface ScenePingsOptions {
  */
 export class ScenePings {
   private readonly layer: PingMarkerLayer;
+  /** Downed teammates and packs (#42), placed the same way as pings. */
+  private readonly status: PingMarkerLayer;
   private readonly camera: Camera;
   private player: Vec3 | null = null;
   private readonly ray = new Raycaster();
@@ -26,10 +29,12 @@ export class ScenePings {
 
   constructor({ host, camera, heightAt }: ScenePingsOptions) {
     this.camera = camera;
-    this.layer = new PingMarkerLayer(host, (playerId) => {
+    const nameOf = (playerId: string) => {
       const lobby = gameStore.getState().lobby;
       return lobby?.players.find((p) => p.playerId === playerId)?.displayName;
-    });
+    };
+    this.layer = new PingMarkerLayer(host, nameOf);
+    this.status = new PingMarkerLayer(host, nameOf, statusMarkers, 'status-markers');
     setPingAimer({
       aim: (x, y, range) => {
         const player = this.player;
@@ -51,10 +56,12 @@ export class ScenePings {
     // Project with this frame's camera, not the one the last render left (no lag when turning).
     this.camera.updateMatrixWorld();
     this.layer.update(this.camera, this.player);
+    this.status.update(this.camera, this.player);
   }
 
   dispose(): void {
     setPingAimer(null);
     this.layer.dispose();
+    this.status.dispose();
   }
 }

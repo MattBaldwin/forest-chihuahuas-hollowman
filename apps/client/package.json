@@ -35,7 +35,8 @@
     "portrait:shots": "tsx scripts/portrait-shots.ts",
     "owner-view:shots": "tsx scripts/owner-view-shots.ts",
     "loot:shots": "tsx scripts/loot-finds-shots.ts",
-    "stash:shots": "tsx scripts/stash-shots.ts"
+    "stash:shots": "tsx scripts/stash-shots.ts",
+    "chihuahua:shots": "tsx scripts/chihuahua-shots.ts"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.10",

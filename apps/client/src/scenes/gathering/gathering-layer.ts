@@ -10,7 +10,13 @@ import { interactionStore, setPromptTarget } from '../../state/interaction-store
 import { viewStore } from '../../state/view-store';
 import type { FloraMaterials } from '../flora/materials';
 import { createContainerView, type ContainerView } from './container-view';
-import { InteractionTargets, type LookState, type TargetBounds } from './interaction-targets';
+import {
+  InteractionTargets,
+  type DownedLook,
+  type LookState,
+  type TargetBounds,
+  type PackLook,
+} from './interaction-targets';
 import { createResourceNodeView, type ResourceNodeView } from './resource-node-view';
 import {
   createWorldItemsView,
@@ -57,6 +63,40 @@ export interface GatheringLayer {
 
 /** Past this gap from the stash's edge its view closes: the authority's reach plus its slack. */
 const STASH_CLOSE_GAP = INTERACTION_REACH + 0.6;
+
+/** Downed teammates for the picker (#42), into `out` (reused each frame). */
+function downedLook(source: WorldItemSource, local: EntityId | null, out: DownedLook[]): void {
+  out.length = 0;
+  for (const id of source.mirror.ids()) {
+    if (id === local) continue;
+    const e = source.mirror.get(id);
+    if (!e?.player?.downed || !e.transform) continue;
+    out.push({
+      id,
+      x: e.transform.x,
+      y: e.transform.y,
+      z: e.transform.z,
+      name: e.player.displayName,
+    });
+  }
+}
+
+/** The packs the local player may take (#42): theirs, or shared since dawn. */
+function packsLook(out: PackLook[]): void {
+  out.length = 0;
+  const { packs, localPlayerId } = gameStore.getState();
+  for (const pack of Object.values(packs)) {
+    const mine = pack.ownerId === localPlayerId;
+    if (!mine && !pack.shared) continue;
+    out.push({
+      id: pack.packId,
+      x: pack.x,
+      y: pack.y,
+      z: pack.z,
+      name: mine ? 'your pack' : `${pack.ownerName}’s pack`,
+    });
+  }
+}
 
 /** The stash's place for the picker, reusing `prev` while it has not moved. */
 function stashLook(stash: StashView | null, prev: LookState['stash']): LookState['stash'] {
@@ -110,6 +150,8 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     items: [] as Iterable<EntityId>,
     item: (id: EntityId) => opts.session.mirror.get(id),
     stash: null as LookState['stash'],
+    downed: [] as DownedLook[],
+    packs: [] as PackLook[],
     searched: interactionStore.getState().searched,
     containerCount: interactionStore.getState().containerCount,
   };
@@ -125,7 +167,10 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
       nodes.update(camera, depleted);
       items.update(performance.now() / 1000);
       containers.update(camera, searched, containerCount);
-      if (!player) {
+      // A downed player can do nothing but crawl (#42): no prompt to offer.
+      const { localEntityId, entities } = gameStore.getState();
+      const down = localEntityId !== null && entities[localEntityId]?.player?.downed;
+      if (!player || down) {
         setPromptTarget(null);
         return;
       }
@@ -138,6 +183,8 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
       look.mainHand = gameStore.getState().equipment?.MAIN_HAND?.itemId;
       look.items = items.ids();
       look.stash = stashLook(gameStore.getState().stash, look.stash);
+      downedLook(opts.session, gameStore.getState().localEntityId, look.downed);
+      packsLook(look.packs);
       setPromptTarget(targets.pick(look));
       // Walking away from the camp stash closes it (the authority would refuse anyway, #38).
       if (look.stash && viewStore.getState().stashOpen) {

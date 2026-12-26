@@ -4,7 +4,9 @@ import { touchPrimary } from '../../engine/touch';
 import { onGameEvents, selectPlayerCount, useGameState } from '../../state/game-store';
 import { useViewState } from '../../state/view-store';
 import { commsVisible } from './comms/ChatPanel';
+import { ChihuahuaHud, PartyList } from './chihuahuas/ChihuahuaHud';
 import { CommsHud } from './comms/CommsHud';
+import { DownedOverlay } from './downed/DownedOverlay';
 import styles from './GameHud.module.css';
 import { CarvedIcon } from '../icons/CarvedIcon';
 import { GameMenu } from './GameMenu';
@@ -154,6 +156,7 @@ export function GameHud() {
             Menu
           </button>
         </div>
+        <PartyList />
       </div>
       {menuOpen && (
         <GameMenu
@@ -164,8 +167,10 @@ export function GameHud() {
         />
       )}
       {!inventoryOpen && !menuOpen && <InteractPrompt />}
+      {!inventoryOpen && !menuOpen && <ChihuahuaHud />}
       {!menuOpen && <CommsHud dockSlot={touch ? commsSlot : null} />}
       <XpHud />
+      <DownedOverlay />
       {inventoryOpen && <InventoryScreen />}
     </div>
   );

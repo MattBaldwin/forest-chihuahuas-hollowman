@@ -70,9 +70,14 @@
   filter: drop-shadow(0 0 3px rgb(0 0 0 / 70%));
 }
 
+/*
+ * On screen the labels stack above the badge, so nothing but the thin stem lies between the badge
+ * and what it marks (#42 review: labels covered a downed teammate, the pack and the player's face).
+ * On the screen edge they hang below it instead, where there is room.
+ */
 .label {
   position: absolute;
-  top: 23px;
+  bottom: 23px;
   left: 0;
   transform: translateX(-50%);
   display: flex;
@@ -104,7 +109,7 @@
 
 .who {
   position: absolute;
-  top: 46px;
+  bottom: 46px;
   left: 0;
   transform: translateX(-50%);
   white-space: nowrap;
@@ -176,6 +181,27 @@
 
 .marker[data-edge='true'] .arrow {
   display: block;
+}
+
+.marker[data-edge='true'] .label {
+  top: 23px;
+  bottom: auto;
+}
+
+/*
+ * Status markers (#42: a downed teammate, a pack): the name above the label sits on the same
+ * backing, so it reads over grass and sky alike. Placed pings keep their plain line.
+ */
+.marker[data-ping-type^='status.'] .who {
+  bottom: 47px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(9 12 16 / 72%);
+  color: var(--color-ink);
+}
+
+.who:empty {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

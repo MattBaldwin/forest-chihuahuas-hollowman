@@ -23,7 +23,7 @@ export type TouchButtonId =
  *   still fight back);
  * - THREAT: a hostile is near.
  */
-export type TouchVisibility = 'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT';
+export type TouchVisibility = 'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT' | 'ON_FEET';
 
 /** A button's glyph: its own, or what Use will do (`useIcon`). */
 export type TouchIcon = TouchButtonId | 'gather' | 'search' | 'pickUp';
@@ -71,7 +71,7 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     label: 'Jump',
     icon: 'jump',
     behavior: { kind: 'PRESS', action: 'jump' },
-    visibility: 'ALWAYS',
+    visibility: 'ON_FEET',
   },
   {
     id: 'dodge',
@@ -93,7 +93,7 @@ export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
     label: 'Crouch',
     icon: 'crouch',
     behavior: { kind: 'TOGGLE', action: 'crouch' },
-    visibility: 'ALWAYS',
+    visibility: 'ON_FEET',
   },
   {
     id: 'flashlight',
@@ -518,6 +518,8 @@ export interface TouchContext {
   armed: boolean;
   /** A hostile is near, or one is coming for the player (`threat` in `useTouchContext`). */
   threat: boolean;
+  /** The local player is down (#42): they can only crawl, so jump and crouch go. */
+  down?: boolean;
 }
 
 /** The glyph Use shows for what it will do (by target kind, never by content id). */
@@ -546,12 +548,14 @@ export function buttonVisible(def: TouchButtonDef, ctx: TouchContext): boolean {
     case 'INTERACT':
       // Unarmed it is always there (its quiet state when nothing is in reach: `interactQuiet`).
       // Armed (#296 round 5 review), it shows only when there is something to use, so the fight
-      // cluster is Attack, Dodge, Jump and Block alone.
-      return !ctx.armed || ctx.interact;
+      // cluster is Attack, Dodge, Jump and Block alone. Down (#42), there is nothing to use.
+      return !ctx.down && (!ctx.armed || ctx.interact);
     case 'COMBAT':
       return ctx.armed || ctx.threat;
     case 'THREAT':
       return ctx.threat;
+    case 'ON_FEET':
+      return !ctx.down;
   }
 }
 

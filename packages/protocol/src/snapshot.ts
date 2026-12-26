@@ -1,3 +1,4 @@
+import type { DownedState } from './downed';
 import type { Appearance } from './appearance';
 import type { CombatState } from './combat';
 import type { Phase } from './constants';
@@ -17,7 +18,16 @@ import type { WorldItemState } from './inventory';
  */
 export type EntityId = number;
 
-export const ENTITY_KINDS = ['PLAYER', 'CHIHUAHUA', 'ENEMY', 'ITEM', 'STRUCTURE', 'PROP'] as const;
+export const ENTITY_KINDS = [
+  'PLAYER',
+  'CHIHUAHUA',
+  'ENEMY',
+  'ITEM',
+  'STRUCTURE',
+  'PROP',
+  /** What a player left where they bled out (#42): details in `PACK_CHANGED`. */
+  'PACK',
+] as const;
 export type EntityKind = (typeof ENTITY_KINDS)[number];
 
 export interface TransformState {
@@ -57,6 +67,11 @@ export interface PlayerState {
    * only when it is switched or runs out, so it travels in the roster, not every snapshot.
    */
   light?: LightState;
+  /**
+   * Set while the player is down (#42): when they bleed out. Changes only when they go down, are
+   * hit while down or get up, so it travels in the roster.
+   */
+  downed?: DownedState;
 }
 
 /**

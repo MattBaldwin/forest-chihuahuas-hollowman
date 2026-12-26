@@ -7,7 +7,7 @@ import {
   type SpawnRule,
   type ZoneDef,
 } from '@fch/content';
-import type { Phase } from '@fch/protocol';
+import type { Phase, SimEvent } from '@fch/protocol';
 import type { Rng } from '@fch/shared';
 import type { EventBus } from '../events';
 
@@ -142,6 +142,11 @@ export interface EncounterPlayer {
   readonly x: number;
   readonly z: number;
   readonly sprinting: boolean;
+  /**
+   * Down (#42). Its encounter stays while it is down (one mid-recruitment must not vanish), but a
+   * downed player meets, startles and provokes nothing, and is not given a new one.
+   */
+  readonly down: boolean;
 }
 
 /** What encounters read and do in the sim. */
@@ -158,7 +163,7 @@ export interface EncounterDeps {
   /** Seconds since a new game began; null when it began under way (a test start or a save). */
   newGameSeconds(): number | null;
   enabled(): boolean;
-  /** Players who can meet one (connected, not down). */
+  /** Connected players, the downed included (see `EncounterPlayer.down`). */
   players(): readonly EncounterPlayer[];
   zoneAt(x: number, z: number): string | null;
   walkable(x: number, z: number): boolean;
@@ -174,8 +179,6 @@ export interface EncounterDeps {
   provoke(eid: number, by: number): void;
 }
 
-/** A player this close to it has met it, metres (the guarantee is kept). */
-const MET_RADIUS = 10;
 /** Placement is tried this often, seconds. */
 const PLACE_EVERY_SECONDS = 0.5;
 /** Tries per placement. */
@@ -189,10 +192,11 @@ interface Encounter {
   readonly chihuahuaId: string;
   /** The player it came for; null for one placed by hand (tests, tools). */
   readonly owner: string | null;
-  met: boolean;
   nextBarkAt: number;
   warning: { by: number; until: number } | null;
   yieldedAt: number | null;
+  /** In a trial (#64 part b): a running player doesn't startle it, and it doesn't bark. */
+  engaged: boolean;
 }
 
 interface PlayerState {
@@ -212,12 +216,28 @@ export interface Encounters {
   /** Treat `eid`, a wild chihuahua placed by hand, as an encounter owned by no player. */
   adopt(eid: number, chihuahuaId: string, tick: number): void;
   /**
+   * `eid` joined `by`'s party (#64 part b): it leaves the world, and if it was that player's
+   * guaranteed first, the guarantee is kept.
+   */
+  recruited(eid: number, by: string, tick: number): void;
+  /**
    * `eid` growls at `by` (a wrong offer, #64 part b): back off within `warnSeconds` or it bites.
    * Ignored when it is not a wild chihuahua, or already provoked, warning or yielding.
    */
   warn(eid: number, by: number, tick: number): void;
+  /** Whether a wild one would hear an offer now: not warning, yielding or leaving. */
+  listening(eid: number): boolean;
+  /** `eid` is in a trial, or no longer: while it is, running doesn't startle it (FOLLOW). */
+  engage(eid: number, engaged: boolean): void;
+  /**
+   * `eid` leaves for the day (a failed trial): it walks off and is gone once out of sight, and
+   * keeps away from player `by` until tomorrow.
+   */
+  leave(eid: number, by: string | null, tick: number): void;
   /** The chihuahua type a wild one is, or undefined. */
   typeOf(eid: number): string | undefined;
+  /** Every wild one's type, for a client that joins or reconnects. */
+  sync(tick: number): SimEvent;
   /** Wild chihuahuas now, by entity. */
   all(): ReadonlyMap<number, { chihuahuaId: string; owner: string | null }>;
 }
@@ -245,10 +265,9 @@ export function createEncounters(deps: EncounterDeps): Encounters {
     encounters.delete(enc.eid);
     if (enc.owner === null) return;
     const st = stateOf(enc.owner);
-    // Unmet, the first is still owed: it comes again soon. Otherwise, after the cooldown.
-    const { min, max } = config.cooldownSeconds;
-    const wait = !st.firstDone ? PLACE_EVERY_SECONDS : min + rng.next() * Math.max(0, max - min);
-    st.nextAt = tick + ticks(wait);
+    // Until a first is recruited or yields, the guarantee holds: another soon. Then the cooldown.
+    const { min, max } = st.firstDone ? config.cooldownSeconds : config.first.retrySeconds;
+    st.nextAt = tick + ticks(min + rng.next() * Math.max(0, max - min));
   };
 
   const warn = (enc: Encounter, by: number, tick: number) => {
@@ -269,17 +288,18 @@ export function createEncounters(deps: EncounterDeps): Encounters {
       end(enc, tick);
       return;
     }
+    // Everyone keeps it in the world, the downed too; only those standing can startle it.
     let near = Number.POSITIVE_INFINITY;
     for (const p of all) near = Math.min(near, Math.hypot(p.x - at.x, p.z - at.z));
-    const owner = enc.owner === null ? undefined : all.find((p) => p.id === enc.owner);
-    if (owner && Math.hypot(owner.x - at.x, owner.z - at.z) <= MET_RADIUS && !enc.met) {
-      enc.met = true;
-      stateOf(owner.id).firstDone = true;
-    }
+    const up = all.filter((p) => !p.down);
     if (enc.yieldedAt === null && deps.yielded(enc.eid)) {
       enc.yieldedAt = tick;
       enc.warning = null;
-      if (enc.owner !== null) stateOf(enc.owner).leftToday.add(enc.chihuahuaId);
+      if (enc.owner !== null) {
+        const st = stateOf(enc.owner);
+        st.leftToday.add(enc.chihuahuaId);
+        st.firstDone = true;
+      }
     }
     if (enc.yieldedAt !== null) {
       const away = near >= LEAVE_DISTANCE && !deps.watched(at.x, at.z);
@@ -297,19 +317,24 @@ export function createEncounters(deps: EncounterDeps): Encounters {
     if (enc.warning) {
       if (tick >= enc.warning.until) {
         const by = enc.warning.by;
-        const p = all.find((q) => q.eid === by);
+        const p = up.find((q) => q.eid === by);
         enc.warning = null;
         if (p && Math.hypot(p.x - at.x, p.z - at.z) <= config.warnRadius) deps.provoke(enc.eid, by);
       }
-    } else if (!deps.provoked(enc.eid)) {
-      for (const p of all) {
+    } else if (!enc.engaged && !deps.provoked(enc.eid)) {
+      for (const p of up) {
         if (p.sprinting && Math.hypot(p.x - at.x, p.z - at.z) <= config.warnRadius) {
           warn(enc, p.eid, tick);
           break;
         }
       }
     }
-    if (!deps.provoked(enc.eid) && tick >= enc.nextBarkAt && near <= config.barkRadius) {
+    if (
+      !enc.engaged &&
+      !deps.provoked(enc.eid) &&
+      tick >= enc.nextBarkAt &&
+      near <= config.barkRadius
+    ) {
       enc.nextBarkAt = tick + ticks(config.barkEverySeconds);
       deps.events.emit({
         type: 'CHIHUAHUA_BARKED',
@@ -355,43 +380,88 @@ export function createEncounters(deps: EncounterDeps): Encounters {
       // Out of sight, unless the first is overdue: then anywhere it can stand.
       if (!late && deps.watched(x, z)) continue;
       const eid = deps.spawn(type, x, z, Math.atan2(-(p.x - x), -(p.z - z)));
+      announce(eid, type.id, tick);
       encounters.set(eid, {
         eid,
         chihuahuaId: type.id,
         owner: p.id,
-        met: false,
         // It barks as soon as someone is near enough to hear.
         nextBarkAt: tick,
         warning: null,
         yieldedAt: null,
+        engaged: false,
       });
       return;
     }
   };
 
+  /** Tell every client what type a new wild one is (it is not in the snapshot). */
+  const announce = (eid: number, chihuahuaId: string, tick: number) =>
+    deps.events.emit({
+      type: 'WILD_CHIHUAHUAS',
+      tick,
+      full: false,
+      chihuahuas: [{ entity: eid, chihuahuaId }],
+    });
+
   return {
+    sync(tick) {
+      return {
+        type: 'WILD_CHIHUAHUAS',
+        tick,
+        full: true,
+        chihuahuas: [...encounters.values()].map((e) => ({
+          entity: e.eid,
+          chihuahuaId: e.chihuahuaId,
+        })),
+      };
+    },
     step(tick) {
       if (encounters.size === 0 && !deps.enabled()) return;
       const all = deps.players();
       for (const enc of [...encounters.values()]) update(enc, tick, all);
       if (!deps.enabled() || tick % ticks(PLACE_EVERY_SECONDS) !== 0) return;
       const owners = new Set([...encounters.values()].map((e) => e.owner));
-      for (const p of all) if (!owners.has(p.id)) place(p, all, tick);
+      for (const p of all) if (!p.down && !owners.has(p.id)) place(p, all, tick);
     },
     adopt(eid, chihuahuaId, tick) {
+      announce(eid, chihuahuaId, tick);
       encounters.set(eid, {
         eid,
         chihuahuaId,
         owner: null,
-        met: false,
         nextBarkAt: tick,
         warning: null,
         yieldedAt: null,
+        engaged: false,
       });
+    },
+    recruited(eid, by, tick) {
+      const enc = encounters.get(eid);
+      if (!enc) return;
+      stateOf(by).firstDone = true;
+      deps.despawn(eid);
+      end(enc, tick);
     },
     warn(eid, by, tick) {
       const enc = encounters.get(eid);
       if (enc) warn(enc, by, tick);
+    },
+    listening(eid) {
+      const enc = encounters.get(eid);
+      return enc !== undefined && enc.warning === null && enc.yieldedAt === null;
+    },
+    engage(eid, engaged) {
+      const enc = encounters.get(eid);
+      if (enc) enc.engaged = engaged;
+    },
+    leave(eid, by, tick) {
+      const enc = encounters.get(eid);
+      if (!enc || enc.yieldedAt !== null) return;
+      enc.yieldedAt = tick;
+      enc.warning = null;
+      enc.engaged = false;
+      if (by !== null) stateOf(by).leftToday.add(enc.chihuahuaId);
     },
     typeOf: (eid) => encounters.get(eid)?.chihuahuaId,
     all: () =>
