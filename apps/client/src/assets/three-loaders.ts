@@ -1,3 +1,4 @@
+import { requestRedraw } from '../engine/still-frame';
 import type { WebGLRenderer } from 'three';
 import { Mesh, type Material, type Object3D, type Texture } from 'three';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
@@ -36,6 +37,11 @@ function disposeObject(root: Object3D): void {
  * shipped (#161). The Basis transcoder is the one three.js references by `import.meta.url`, which
  * Vite emits once as hashed files under the build's base path (no transcoder path is set).
  */
+function redrawn<T>(value: T): T {
+  requestRedraw();
+  return value;
+}
+
 export function createThreeAssetManager(renderer: WebGLRenderer): AssetManager {
   const ktx2 = new KTX2Loader().detectSupport(renderer);
   const gltf = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
@@ -43,10 +49,11 @@ export function createThreeAssetManager(renderer: WebGLRenderer): AssetManager {
   return new AssetManager(
     manifest as AssetManifest,
     {
+      // A load that lands while single player is paused is drawn into the held picture (#354).
       gltf: (entry: ManifestEntry, onProgress) =>
-        gltf.loadAsync(resolveAssetUrl(entry.url), progressHandler(onProgress)),
+        gltf.loadAsync(resolveAssetUrl(entry.url), progressHandler(onProgress)).then(redrawn),
       ktx2: (entry: ManifestEntry, onProgress) =>
-        ktx2.loadAsync(resolveAssetUrl(entry.url), progressHandler(onProgress)),
+        ktx2.loadAsync(resolveAssetUrl(entry.url), progressHandler(onProgress)).then(redrawn),
     },
     (value, entry) => {
       if (entry.kind === 'gltf') disposeObject((value as GLTF).scene);
