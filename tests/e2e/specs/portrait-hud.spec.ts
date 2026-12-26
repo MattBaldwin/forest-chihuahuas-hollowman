@@ -189,6 +189,10 @@ for (const [orientation, viewport] of [
       for (const id of ['touch-stick', 'touch-attack', 'touch-interact', 'chat-line']) {
         await expect(page.getByTestId(id), `${id} hidden under the open menu`).toHaveCount(0);
       }
+      // #296 round 7: the whole HUD goes while a panel is open, the clock, backpack and Menu too.
+      for (const id of ['phase-clock', 'open-inventory', 'menu']) {
+        await expect(page.getByTestId(id), `${id} hidden under the open menu`).toBeHidden();
+      }
       const look = await page.evaluate(() => {
         const q = (id: string) => document.querySelector(`[data-testid="${id}"]`)!;
         const bg = (id: string) => getComputedStyle(q(id)).backgroundColor;
@@ -265,7 +269,15 @@ for (const [orientation, viewport] of [
       await page.getByTestId('menu-open-settings').tap();
       await expect(page.getByTestId('settings-panel')).toBeVisible();
       await expect(page.getByTestId('settings-run-benchmark')).toHaveCount(0);
-      await page.getByTestId('menu-settings-done').scrollIntoViewIfNeeded();
+      // #296 round 7: a heading, and Done in view without scrolling (in the header sideways, above
+      // the settings upright), so the settings get the room; the list scrolls inside its frame.
+      await expect(page.getByTestId('menu-settings-heading')).toHaveText('Settings');
+      await expect(page.getByTestId('menu-settings-done')).toBeInViewport({ ratio: 1 });
+      const list = (await page.getByTestId('menu-settings-view').boundingBox())!;
+      const vp = page.viewportSize()!;
+      expect(list.y + list.height, 'the settings end inside the screen').toBeLessThanOrEqual(
+        vp.height,
+      );
       await page.getByTestId('menu-settings-done').tap();
       await expect(page.getByTestId('menu-back')).toBeVisible();
       await expect(page.getByTestId('game-hud')).toBeVisible();
