@@ -114,6 +114,9 @@ export function selectThreat(s: ClientGameState, at = clock()): boolean {
 
 onGameEvents((events) => receiveThreatEvents(events, gameStore.getState().localEntityId));
 
+// #296 round 7: what the player can't afford lives with the game state (it reads the sim's rule).
+export { CANT, selectUnaffordable } from '../../state/affordable';
+
 export function useTouchContext(): TouchContext {
   const prompt = useInteractionState((s) => s.prompt !== null);
   const channel = useInteractionState((s) => s.channel !== null);

@@ -213,9 +213,11 @@ export const TOUCH_LAYOUTS: Readonly<Record<Orientation, OrientationLayout>> = {
     buttons: [
       { id: 'attack', anchor: true, right: 62, bottom: 84, size: 84 },
       { id: 'dodge', angle: 152, radius: 80, size: 56 },
-      { id: 'block', angle: 80, radius: 80, size: 54 },
+      // #296 round 7: Block (or Gather, armed with no threat), Jump, Use and the light on one
+      // straight column above Attack.
+      { id: 'block', angle: 90, radius: 80, size: 54 },
       { id: 'jump', angle: 90, radius: 150, size: 50 },
-      { id: 'interact', angle: 93, radius: 212, size: 50, secondary: true },
+      { id: 'interact', angle: 90, radius: 212, size: 50, secondary: true },
       { id: 'flashlight', angle: 90, radius: 272, size: 48, secondary: true },
       { id: 'crouch', stick: true, size: 52, secondary: true },
     ],
@@ -281,6 +283,24 @@ export interface PlaceOptions {
   swapped?: boolean;
   /** The player's stick scale (stick-side buttons keep clear of its ring). Default 1. */
   stickScale?: number;
+  /**
+   * Armed with no threat near (#296 round 7): Use stands next to Attack, in the slot Block takes
+   * in a fight, at least `GATHER_BESIDE_MIN`; Block, hidden then, takes Use's place. Only while
+   * Attack has the corner (`swapped` false).
+   */
+  gatherBeside?: boolean;
+}
+
+/** The least size of Use next to Attack (`PlaceOptions.gatherBeside`), px. */
+export const GATHER_BESIDE_MIN = 56;
+/** The buttons that move when Use goes next to Attack or back. */
+export const MOVED_ON_GATHER_BESIDE = ['interact', 'block'] as const;
+
+/** The slot Use's move trades: Use into Block's, Block into Use's. */
+function besideSlotOf(id: TouchButtonId): TouchButtonId {
+  if (id === 'interact') return 'block';
+  if (id === 'block') return 'interact';
+  return id;
 }
 
 /** The slot a button takes: Use and Attack trade places when `swapped`. */
@@ -328,6 +348,7 @@ export function placeButtons(
   opts: PlaceOptions = {},
 ): PlacedButton[] {
   const swapped = opts.swapped ?? false;
+  const beside = !swapped && (opts.gatherBeside ?? false);
   // Armed with its own places: those, as they are. Otherwise layout A, Use and Attack traded.
   const own = !swapped && layout.armed ? layout.armed : null;
   const places = own ?? layout.buttons;
@@ -338,9 +359,15 @@ export function placeButtons(
   const ay = anchor.bottom;
   const out: PlacedButton[] = [];
   for (const def of TOUCH_BUTTONS) {
-    const slot = own ? def.id : slotOf(def.id, swapped);
-    const p = places.find((b) => b.id === slot);
-    if (!p) continue;
+    const base = own ? def.id : slotOf(def.id, swapped);
+    const slot = beside ? besideSlotOf(base) : base;
+    const found = places.find((b) => b.id === slot);
+    if (!found) continue;
+    // Use next to Attack is a main choice: full strength, at least its least size.
+    const p =
+      beside && def.id === 'interact'
+        ? { ...found, size: Math.max(GATHER_BESIDE_MIN, found.size), secondary: false }
+        : found;
     if (p.stick) {
       // Beside the stick: the left side, or the right when mirrored.
       const spot = stickSideSpot(layout, p.size, opts.stickScale ?? 1);
@@ -416,6 +443,37 @@ export class SlotSwap {
   accepts(id: string, now: number, moved: readonly string[] = ['attack', 'interact']): boolean {
     return !(moved.includes(id) && now < this.lockedUntil);
   }
+}
+
+/**
+ * Whether Use stands next to Attack (`PlaceOptions.gatherBeside`), held like `SlotSwap`: it
+ * follows "armed with no threat near", but never moves under a finger that is down, and for
+ * `SLOT_SWAP_LOCKOUT_MS` after a move it ignores presses on Use and Block.
+ */
+export class GatherBeside {
+  on: boolean;
+  private lockedUntil = -Infinity;
+
+  constructor(want: boolean) {
+    this.on = want;
+  }
+
+  /** Follow `want` unless `held`. Returns whether Use moved now. */
+  update(want: boolean, held: boolean, now: number): boolean {
+    if (this.on === want || held) return false;
+    this.on = want;
+    this.lockedUntil = now + SLOT_SWAP_LOCKOUT_MS;
+    return true;
+  }
+
+  accepts(id: string, now: number): boolean {
+    return !((MOVED_ON_GATHER_BESIDE as readonly string[]).includes(id) && now < this.lockedUntil);
+  }
+}
+
+/** Use goes next to Attack: armed (Attack in the corner) and nothing hostile near. */
+export function wantsGatherBeside(ctx: TouchContext): boolean {
+  return ctx.armed && !ctx.threat;
 }
 
 /** The idle stick's centre for this viewport. */

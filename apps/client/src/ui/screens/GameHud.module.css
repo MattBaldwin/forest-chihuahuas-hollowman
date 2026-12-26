@@ -127,6 +127,12 @@
   --hud-row-clear: calc(var(--hud-clock-block) + var(--space-2) + 44px + var(--space-2));
 }
 
+/* The open menu is the only thing on the screen: clock, pack, Menu, bars and all hidden behind
+   it, not just dimmed (#296 round 7). */
+.root[data-menu='open'] > :not([data-testid='menu-scrim']) {
+  visibility: hidden;
+}
+
 @media (orientation: portrait) {
   .root[data-comms='true'] {
     --hud-left-top: max(
@@ -296,6 +302,16 @@
 
 .topRight[data-touch='true'] .clock[data-known='false'] {
   height: auto;
+}
+
+/* #296 round 7: the clock card spans the row under it (pack and Menu), so the pack and the
+   clock share their left edge, and Menu and the clock their right. With the chat and ping in
+   the row too it keeps its own width (it would span four buttons). */
+.root[data-comms='false'] .topRight[data-touch='true'] .clockSlot {
+  justify-content: stretch;
+}
+.root[data-comms='false'] .topRight[data-touch='true'] .clock {
+  flex: 1 1 auto;
 }
 
 .topRight[data-touch='true'] .buttons :global(.btn) {

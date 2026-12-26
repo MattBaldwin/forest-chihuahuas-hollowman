@@ -194,14 +194,14 @@ export function VitalsHud({ view, touch }: { view: VitalsView; touch: boolean })
           >
             <div className={styles.staminaFill} style={{ width: pct(view.stamina.fraction) }} />
           </div>
+          {/* #296 round 7: inside the card, on the stamina row, where health's number stands
+              above it (the track gives up the room). Plain text, never over the bar. */}
+          {view.stamina.tired && (
+            <span className={styles.tired} data-testid="too-tired" role="status">
+              Too tired
+            </span>
+          )}
         </div>
-      )}
-      {/* #296 round 6 review: its own line under the track, plain text on the card (no box over
-          the bar, which left a stub of it showing). The card's slot keeps room for it. */}
-      {view.stamina?.tired && (
-        <span className={styles.tired} data-testid="too-tired" role="status">
-          Too tired
-        </span>
       )}
       <CarvedEdge seed={1} />
     </section>

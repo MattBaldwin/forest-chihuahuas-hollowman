@@ -35,8 +35,13 @@ export interface TagLayout extends PromptLayout {
    * review: a tag beside a pickup pointed at the bedroll level with it, not at the item's ring).
    * A tag beside or below the object aims here, and sits level with it when that is clear.
    */
-  ring?: { x: number; y: number } | null;
+  ring?: { x: number; y: number; rx?: number } | null;
 }
+/*
+ * `ring.rx`: half the ring's drawn width at its centre, CSS px (#296 round 7: sideways, a tag
+ * beside the bone stopped its tail short of the ring). A tag beside the ring then stands so its
+ * tail's tip touches the ring's line.
+ */
 
 export type TagKind = 'ABOVE' | 'SHIFTED' | 'BESIDE_RIGHT' | 'BESIDE_LEFT' | 'BELOW';
 
@@ -72,6 +77,8 @@ const SIDE_GAP = 8;
 export const TAIL_MAX = 8;
 /** Half the tail's root, px (#296 round 6: a larger tail than round 4's 6). */
 export const TAIL_HALF = 8;
+/** How far the tail's tip runs onto the ring's line, px (so it reads as touching). */
+const RING_TOUCH = 1;
 /** Furthest the tag slides sideways before it tries beside the object, px. */
 const MAX_SHIFT = 240;
 const SHIFT_STEP = 4;
@@ -210,13 +217,29 @@ export function placeTag(
       }
       case 'BESIDE_RIGHT':
       case 'BESIDE_LEFT': {
-        const left = kind === 'BESIDE_RIGHT' ? target.right + SIDE_GAP : target.left - SIDE_GAP - w;
-        if (left !== clampX(left)) return null;
+        const right = kind === 'BESIDE_RIGHT';
+        const besideObject = right ? target.right + SIDE_GAP : target.left - SIDE_GAP - w;
         // Level with the ring if it can be (the tail then runs straight at it), else with the
         // object, so the tail crosses the gap.
         const levels = [(target.top + target.bottom - h) / 2, target.top];
-        if (l.ring) levels.unshift(Math.min(target.bottom - h / 2, l.ring.y - h / 2));
-        for (const t of levels) {
+        const ring = l.ring;
+        const tries: { left: number; t: number }[] = [];
+        if (ring) {
+          const t = Math.min(target.bottom - h / 2, ring.y - h / 2);
+          // Close enough that the tail's tip lands on the ring's line, when that is clear.
+          if (ring.rx !== undefined) {
+            const reach = TAIL_MAX - 2;
+            const edge = right ? ring.x + ring.rx : ring.x - ring.rx;
+            tries.push({
+              left: right ? edge + reach - RING_TOUCH : edge - reach + RING_TOUCH - w,
+              t,
+            });
+          }
+          tries.push({ left: besideObject, t });
+        }
+        for (const t of levels) tries.push({ left: besideObject, t });
+        for (const { left, t } of tries) {
+          if (left !== clampX(left)) continue;
           const b = box(left, t);
           if (clear(b)) return spot(kind, b);
         }

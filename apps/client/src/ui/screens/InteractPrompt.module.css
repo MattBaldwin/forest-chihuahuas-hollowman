@@ -35,6 +35,20 @@
   animation: rise 160ms ease-out;
 }
 
+/*
+ * On a touch screen a long name wraps to two short lines (#296 round 7: "Flashlight Battery ×5"
+ * on one line fitted nowhere near its ring, so it went between the thumbs). The box is about
+ * 80 pt of text wide; the scene places it by its measured size, above or beside the ring.
+ */
+.prompt[data-touch='true'] {
+  max-width: 108px;
+  white-space: normal;
+}
+.prompt[data-touch='true'] .label {
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
 /* Without a placed tag (keyboard, no target drawn), the box is drawn here instead. */
 .tagBox .prompt {
   background: var(--hud-panel-bg, rgb(17 23 29 / 92%));

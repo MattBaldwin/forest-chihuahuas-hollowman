@@ -13,6 +13,7 @@ import {
   SlotSwap,
   STICK_SIDE_COMMIT_MS,
   STICK_SIDE_GAP,
+  stickHome,
   TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
   useIcon,
@@ -141,7 +142,9 @@ describe('armed arc (#296 round 4)', () => {
       expect(side(dodge)).toBeGreaterThan(side(block));
       // …and toward the screen's edge from Attack's centre, off an attacker at contact distance
       // (who stands right of the middle, #310's camera).
-      expect(side(block)).toBeLessThan(0);
+      // #296 round 7: straight above Attack, in one column with Jump, Use and the light; never
+      // toward the middle.
+      expect(side(block)).toBeLessThanOrEqual(0.5);
       expect(block.y).toBeLessThan(attack.y - attack.size / 2);
       expect(Math.abs(block.x - attack.x)).toBeLessThanOrEqual(attack.size / 2);
       // Jump, Use and the light outside the arc; the light smaller and furthest out.
@@ -364,6 +367,55 @@ describe('TouchController: a stick-side button (#296 round 3)', () => {
     c.up(1);
     expect(crouching()).toBe(false);
   });
+});
+
+describe('a drag that starts on the stick never crouches (#296 round 7)', () => {
+  let input: PlayerInput;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    const doc = new FakeDoc();
+    const target = Object.assign(new EventTarget(), { ownerDocument: doc });
+    input = new PlayerInput(
+      target as unknown as HTMLElement,
+      () => ({ mouseSensitivity: 2.2, invertY: false }),
+      () => {},
+      { meleeAssist: () => Number.NaN, touchLookSensitivity: () => 1 },
+    );
+  });
+  afterEach(() => {
+    input.dispose();
+    vi.useRealTimers();
+  });
+
+  const all = (['LANDSCAPE', 'PORTRAIT'] as Orientation[]).flatMap((o) =>
+    [false, true].map((mirror) => ({ o, mirror })),
+  );
+  it.each(all)(
+    '$o mirror=$mirror: over Crouch, resting on it and lifting there',
+    ({ o, mirror }) => {
+      const layout = TOUCH_LAYOUTS[o];
+      const vp = IPHONE_13[o];
+      const crouch = find(placeButtons(layout, vp, mirror), 'crouch');
+      const home = stickHome(layout, vp, mirror);
+      const c = new TouchController({
+        sink: touchSink,
+        inStickZone: (x, y) => inStickZone(layout, vp, mirror, x, y),
+        clampStickOrigin: (x, y, out) => clampStick(layout, vp, x, y, out),
+      });
+      // The finger lands on the stick (not on a button: the overlay passes no spec).
+      expect(c.down(1, home.x, home.y)).toBe('STICK');
+      // Slides onto Crouch, rests there past the commit time, and lifts there.
+      for (let i = 1; i <= 10; i++) {
+        c.move(1, home.x + ((crouch.x - home.x) * i) / 10, home.y + ((crouch.y - home.y) * i) / 10);
+      }
+      vi.advanceTimersByTime(STICK_SIDE_COMMIT_MS * 3);
+      expect(c.roleOf(1)).toBe('STICK');
+      expect(c.pressed.has('crouch')).toBe(false);
+      c.up(1);
+      expect(touchSink()?.isHeld('crouch') ?? false).toBe(false);
+      c.dispose();
+    },
+  );
 });
 
 describe('Use and Attack swap slots safely (#296 round 3)', () => {

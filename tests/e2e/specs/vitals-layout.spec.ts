@@ -202,24 +202,31 @@ for (const [orientation, width, height, insets] of [
       ['first frame', found.first],
       ['resting', lost],
     ] as const) {
-      expect(r.y, `"−N" inside the card (${what})`).toBeGreaterThanOrEqual(found.card.y);
+      // #296 round 7: and 4 pt or more clear of its top edge.
+      expect(r.y - found.card.y, `"−N" 4 pt inside the card (${what})`).toBeGreaterThanOrEqual(4);
       expect(r.x + r.w, `"−N" inside the card (${what})`).toBeLessThanOrEqual(
         found.card.x + found.card.w,
       );
     }
-    // Stamina: its own mark, and a bar as long as health's (tired too).
+    // Stamina: its own mark, and a bar that starts where health's does.
     expect(found.staminaMark, 'stamina has a mark').not.toBeNull();
     expect(found.staminaBar!.x).toBeCloseTo(found.bar.x, 0);
-    expect(found.staminaBar!.w).toBeCloseTo(found.bar.w, 0);
-    // #296 round 6 review: "Too tired" on its own tab under the track (never over the bar), and
-    // "−N" with one outline (a ring inside its fill, no border).
+    // #296 round 7: "Too tired" inside the card, on the stamina row, after the track (never over
+    // it); "−N" with one outline (a ring inside its fill, no border).
     const tired = found.mine.find((m) => m.id === 'too-tired')!;
-    expect(tired.y, '"Too tired" under the card').toBeGreaterThanOrEqual(
-      found.card.y + found.card.h - 2, // the tab overlaps the card by 1 px, joining it
+    const bar = found.staminaBar!;
+    expect(tired.y, '"Too tired" inside the card').toBeGreaterThanOrEqual(found.card.y);
+    expect(tired.y + tired.h, '"Too tired" inside the card').toBeLessThanOrEqual(
+      found.card.y + found.card.h,
     );
-    expect(tired.x, '"Too tired" lined up under the track').toBeLessThanOrEqual(
-      found.staminaBar!.x,
+    expect(tired.x + tired.w, '"Too tired" inside the card').toBeLessThanOrEqual(
+      found.card.x + found.card.w,
     );
+    expect(
+      Math.abs(tired.y + tired.h / 2 - (bar.y + bar.h / 2)),
+      '"Too tired" on the stamina row',
+    ).toBeLessThanOrEqual(3);
+    expect(tired.x - (bar.x + bar.w), '"Too tired" after the track').toBeGreaterThanOrEqual(4);
     // Its one ring is its carved shape's edge (#296 round 6).
     const pill = await page.getByTestId('health-lost').evaluate((el) => {
       const path = el.querySelector('.carved-edge path');
