@@ -868,19 +868,22 @@ function notices(): Trace {
 
 /** Boots set down one behind the other, neatly, walking off the way into the trees. */
 function boots(): Trace {
-  const parts = [0, 1, 2, 3, 4, 5].map((i) => {
-    const g = upright();
-    g.rotateY(Math.PI + (i % 2 ? 0.16 : -0.12));
-    g.translate(i % 2 ? 0.13 : -0.13, 0, 0.75 - i * 0.42);
-    return g;
-  });
-  return { shape: mergeGeometries(parts)!, clear: 1.25, solid: 0.4 };
+  const row = (plain: boolean) =>
+    mergeGeometries(
+      [0, 1, 2, 3, 4, 5].map((i) => {
+        const g = upright(plain);
+        g.rotateY(Math.PI + (i % 2 ? 0.16 : -0.12));
+        g.translate(i % 2 ? 0.13 : -0.13, 0, 0.75 - i * 0.42);
+        return g;
+      }),
+    )!;
+  return { shape: row(false), far: row(true), clear: 1.25, solid: 0.4 };
 }
 
 /** One pair, side by side, and a candle in a jar by the heels. */
-export function leftBoots(): { shape: BufferGeometry; flame: BufferGeometry } {
+export function leftBoots(plain = false): { shape: BufferGeometry; flame: BufferGeometry } {
   const pair = [-1, 1].map((s) => {
-    const g = upright();
+    const g = upright(plain);
     g.rotateY(s * 0.05);
     g.translate(s * 0.09, 0, 0);
     return g;
@@ -921,7 +924,7 @@ const slump = (p: Vector3, y = p.y): Vector3 => {
 };
 
 /** One boot on its sole, toe to +z, empty: outlines of a foot stacked from the sole to the cuff. */
-function upright(): BufferGeometry {
+function upright(plain = false): BufferGeometry {
   const b = new Builder();
   const [hide, worn, sole] = [c('#6f4126'), c('#8f5a36'), c('#241d1a')];
   const crease = hide.clone().multiplyScalar(0.72);
@@ -945,8 +948,10 @@ function upright(): BufferGeometry {
     [0.2, -0.004, 0.04, 0.034, BLACK],
     [0.2, -0.004, 0.001, 0.001, BLACK],
   ] as const;
-  const sides = 14;
-  for (const [y, z, long, wide, k] of rings)
+  const sides = plain ? 8 : 14;
+  // From further off without its sole's edge, its creases and its laces.
+  const drawn = plain ? [0, 3, 4, 5, 7, 9, 11, 13, 14, 16].map((k) => rings[k]!) : rings;
+  for (const [y, z, long, wide, k] of drawn)
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * 6.2832;
       // Broad at the toe, drawn in at the heel. The leather gives unevenly, and the cuff dips
@@ -962,12 +967,13 @@ function upright(): BufferGeometry {
         PLAIN,
       );
     }
-  for (let k = 0; k < rings.length - 1; k++)
+  for (let k = 0; k < drawn.length - 1; k++)
     for (let i = 0; i < sides; i++) {
       const o = k * (sides + 1) + i;
       b.quad(o, o + sides + 1, o + sides + 2, o + 1);
     }
   b.smoothNormals();
+  if (plain) return b.geometry();
   const from = b.count;
   for (let i = 0; i < 5; i++) {
     const [y, z] = [0.108 + i * 0.036, [0.148, 0.11, 0.082, 0.07, 0.066][i]!];

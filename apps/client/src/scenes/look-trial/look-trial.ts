@@ -736,14 +736,19 @@ export class LookTrial {
       }
     }
     const { shape, flame } = leftBoots();
+    const far = leftBoots(true).shape;
     const f = footprint([shape]);
     for (const p of at)
       for (const all of [this.footprints, this.standing]) all.add(f, p.x, p.z, p.yaw, p.size);
-    this.scatter(props, [{ geometry: shape, until: 36 }], at, {
+    const levels = [
+      { geometry: shape, until: 12 },
+      { geometry: far, until: 36 },
+    ];
+    this.scatter(props, levels, at, {
       cell: 1,
       reach: 0.6,
       castWithin: 20,
-      casters: [{ geometry: shape, material: props }],
+      casters: [{ geometry: far, material: props }],
     });
     this.scatter(this.flames, [{ geometry: flame, until: 120 }], at, { cell: 4, reach: 0.6 });
     const lit = { x: STAIRS.x, z: STAIRS.z + 2.4 };
