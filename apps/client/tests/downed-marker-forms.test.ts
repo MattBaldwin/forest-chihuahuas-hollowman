@@ -5,9 +5,11 @@ import {
   BODY_HEIGHT,
   DISC_SPACING,
   GROUND_RING_M,
+  GROUND_RING_RADIUS,
   PingMarkerLayer,
   RING_PULSE_RADIUS,
   RING_RADIUS,
+  ringClearShare,
   ringMode,
   type MarkerEntry,
   type ScreenBox,
@@ -76,11 +78,21 @@ function setup(phone: (typeof PHONES)[keyof typeof PHONES], mates: Mate[]) {
   );
   layer.reducedMotion = () => true;
   layer.edgeClear = () => phone.controls;
+  // The chest a little along the body from its ground point, as the scene gives it.
+  layer.anchor = (id) => {
+    const m = mates.find((x) => x.id === id);
+    return m ? { x: m.x + 0.3, y: 0, z: m.z } : null;
+  };
   const camera = new PerspectiveCamera(60, phone.w / phone.h, 0.1, 500);
   const root = layer.root as unknown as FakeElement;
   const marker = (id: number) =>
     root.children.find((c) => c.dataset.layout === 'ring' && c.dataset.pingId === String(id))!;
   return { layer, camera, root, marker };
+}
+
+/** The whole screen as a box (the tests' phones have no insets). */
+function view(phone: { w: number; h: number }): ScreenBox {
+  return { left: 0, top: 0, right: phone.w, bottom: phone.h };
 }
 
 /** A third-person camera behind and above `p`, looking the way `yaw` faces (−z at 0). */
@@ -139,38 +151,42 @@ describe('a downed teammate marker (#296 round 12)', () => {
   for (const [name, phone] of Object.entries(PHONES)) {
     it(`${name}: within 3 m, a ring on the ground round the body, no disc and no arrow`, () => {
       const mate = { id: 7, x: 0.8, z: -2.2, ring: 1 };
-      const { layer, camera, root, marker } = setup(phone, [mate]);
+      const { layer, camera, marker } = setup(phone, [mate]);
       const player = { x: 0, y: 0, z: 0 };
       aim(camera, player, 0);
       layer.update(camera, player, 0, phone.w, phone.h);
       const m = marker(7);
       expect(m.dataset.mode).toBe('ground');
-      const ring = root.children.find(
-        (c) => c.dataset.testid === 'downed-ground-ring' && c.style.display !== 'none',
-      )!;
-      expect(ring).toBeDefined();
-      const [shadow, track, arc] = ring.children;
-      expect(shadow!.attributes.d).toBe(track!.attributes.d);
-      // The ring goes round the body: its points surround the body's ground point on screen.
-      const pts = [...track!.attributes.d!.matchAll(/[ML]([\d.-]+) ([\d.-]+)/g)].map((p) => ({
-        x: Number(p[1]),
-        y: Number(p[2]),
-      }));
-      const at = screen(camera, phone.w, phone.h, mate.x, 0, mate.z);
-      expect(Math.min(...pts.map((p) => p.x))).toBeLessThan(at.x);
-      expect(Math.max(...pts.map((p) => p.x))).toBeGreaterThan(at.x);
-      expect(Math.min(...pts.map((p) => p.y))).toBeLessThan(at.y);
-      expect(Math.max(...pts.map((p) => p.y))).toBeGreaterThan(at.y);
-      // Full when just down; the arc shortens with their time and turns red in the last quarter.
-      const steps = (d: string) => (d.match(/[ML]/g) ?? []).length;
-      expect(steps(arc!.attributes.d!)).toBe(steps(track!.attributes.d!));
+      // The ring is drawn in the 3D scene: the layer says where, round the chest it is given.
+      expect(m.dataset.ground).toBe('ring');
+      expect(layer.outlines).toEqual([]);
+      expect(layer.grounds).toHaveLength(1);
+      const g = layer.grounds[0]!;
+      expect(g.entityId).toBe(7);
+      expect([g.x, g.z]).toEqual([mate.x + 0.3, mate.z]);
+      expect(g.left).toBe(1);
+      // About a person's size on screen (#296 round 12 review: 1.05 m round the whole body read
+      // as a second joystick): its width on screen under the stick's.
+      const at = screen(camera, phone.w, phone.h, g.x, 0, g.z);
+      const side = screen(camera, phone.w, phone.h, g.x + GROUND_RING_RADIUS, 0, g.z);
+      expect(Math.abs(side.x - at.x) * 2).toBeLessThan(130);
       mate.ring = 0.5;
       layer.update(camera, player, 1, phone.w, phone.h);
-      expect(steps(arc!.attributes.d!)).toBeCloseTo(steps(track!.attributes.d!) / 2, -1);
-      expect(ring.dataset.low).toBe('false');
-      mate.ring = 0.2;
+      expect(layer.grounds[0]!.left).toBe(0.5);
+      // Mostly under a control: no ring, the body's outline lit instead.
+      // (The ring's nearer half and its sides: the body itself still shows above it.)
+      const cover = { left: at.x - 80, top: at.y - 4, right: at.x + 80, bottom: at.y + 60 };
+      layer.edgeClear = () => [...phone.controls, cover];
       layer.update(camera, player, 2, phone.w, phone.h);
-      expect(ring.dataset.low).toBe('true');
+      expect(m.dataset.mode).toBe('ground');
+      expect(m.dataset.ground).toBe('outline');
+      expect(layer.grounds).toEqual([]);
+      expect(layer.outlines).toEqual([7]);
+      const share = ringClearShare(camera, g, view(phone), layer.edgeClear(), phone.w, phone.h);
+      expect(share).toBeLessThan(0.5);
+      layer.edgeClear = () => phone.controls;
+      layer.update(camera, player, 2.5, phone.w, phone.h);
+      expect(m.dataset.ground).toBe('ring');
       // A step out past 3 m does not flicker it; farther, the stem form, and the ring goes.
       mate.z = -(GROUND_RING_M + 0.2);
       mate.x = 0;
@@ -179,7 +195,8 @@ describe('a downed teammate marker (#296 round 12)', () => {
       mate.z = -7;
       layer.update(camera, player, 4, phone.w, phone.h);
       expect(marker(7).dataset.mode).toBe('stem');
-      expect(ring.style.display).toBe('none');
+      expect(marker(7).dataset.ground).toBeUndefined();
+      expect(layer.grounds).toEqual([]);
     });
 
     it(`${name}: farther, the disc is lifted clear above the body, its foot on the body`, () => {

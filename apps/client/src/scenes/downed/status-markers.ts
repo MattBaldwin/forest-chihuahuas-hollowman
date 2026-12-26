@@ -6,7 +6,7 @@ import { interactionStore } from '../../state/interaction-store';
 /** Status markers sit above ping ids, so the two never share a pooled element's id. */
 const PACK_ID_BASE = 1_000_000;
 /** Warm red for someone down; the flame colour for a pack (warm means yours, art direction). */
-const DOWNED_COLOR = '#e98b8b';
+export const DOWNED_COLOR = '#e98b8b';
 const PACK_COLOR = '#ffc45c';
 /** A pack's marker floats this high, metres: its label clears the pack's bandana (#42). */
 export const PACK_MARKER_RISE = 2.4;

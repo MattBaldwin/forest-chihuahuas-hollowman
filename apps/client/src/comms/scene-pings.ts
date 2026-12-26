@@ -3,7 +3,12 @@ import { gameStore } from '../state/game-store';
 import { rayToGround, withinRange, type Vec3 } from './ping-aim';
 import { setPingAimer } from './ping-bridge';
 import { statusMarkers } from '../scenes/downed/status-markers';
-import { PingMarkerLayer, type EdgeInsets, type ScreenBox } from './ping-markers';
+import {
+  PingMarkerLayer,
+  type EdgeInsets,
+  type GroundRingSpec,
+  type ScreenBox,
+} from './ping-markers';
 import { SpeechBubbleLayer } from './speech-bubbles';
 
 /** What the game scene gives the pings (#87): where to draw, its camera and the ground. */
@@ -64,6 +69,16 @@ export class ScenePings {
       layer.insets = insets;
       layer.edgeClear = clear;
     }
+  }
+
+  /** Where a downed teammate's ground ring is centred (under their drawn chest). */
+  setAnchor(anchor: (entityId: number) => Vec3 | null): void {
+    this.status.anchor = anchor;
+  }
+
+  /** This frame's downed teammates close by: ground rings to draw, and outlines to light. */
+  get downed(): { grounds: readonly GroundRingSpec[]; outlines: readonly number[] } {
+    return { grounds: this.status.grounds, outlines: this.status.outlines };
   }
 
   update(player: Vec3 | null): void {

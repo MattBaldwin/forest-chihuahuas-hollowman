@@ -26,8 +26,10 @@ interface Rect {
 
 interface Frame {
   mode: string;
-  /** The ground ring shown, with a path drawn. */
+  /** The ground ring drawn in the scene, or the body's outline lit instead. */
   ground: boolean;
+  /** Which of the two the marker chose (`ring` or `outline`; empty off the ground form). */
+  look: string;
   /** The disc's box, when the disc is drawn (not in the ground form). */
   disc: Rect | null;
   edge: boolean;
@@ -57,14 +59,20 @@ async function frames(page: Page) {
             marker &&
             getComputedStyle(marker).display !== 'none' &&
             getComputedStyle(marker).visibility !== 'hidden';
-          const ring = document.querySelector<SVGSVGElement>(
-            '[data-testid="status-markers"] [data-testid="downed-ground-ring"]:not([style*="none"])',
-          );
+          // Close by, the ring is drawn on the ground in the 3D scene, or (mostly hidden) the
+          // body's outline is lit instead (#296 round 12 review).
+          const combat = (
+            window as unknown as {
+              __FCH_COMBAT__: { downedRings(): number[]; downedOutlines(): number[] };
+            }
+          ).__FCH_COMBAT__;
+          const drawn = combat.downedRings().length + combat.downedOutlines().length;
           const badge = marker?.querySelector<HTMLElement>('[class*="badge"]');
           const stem = marker?.querySelector<HTMLElement>('[class*="stem"]');
           out.push({
             mode: marker?.dataset.mode ?? '',
-            ground: !!ring && (ring.querySelector('path')?.getAttribute('d') ?? '').length > 0,
+            ground: drawn > 0,
+            look: marker?.dataset.ground ?? '',
             disc: badge && visible ? box(badge.getBoundingClientRect()) : null,
             edge: marker?.dataset.edge === 'true',
             stem: stem ? stem.getBoundingClientRect().height : 0,
@@ -144,6 +152,7 @@ for (const [name, device] of [
       let grounds = 0;
       let edges = 0;
       let covering = 0;
+      let outlines = 0;
       // About 0.0075 rad a point: 8 strokes turn well past half a circle.
       for (let turn = 0; turn <= 8; turn++) {
         if (turn > 0) {
@@ -156,7 +165,8 @@ for (const [name, device] of [
           if (f.mode === 'ground') {
             // Close by: the ring on the ground, and no disc or arrow at all.
             grounds++;
-            expect(f.ground, `turn ${turn}, frame ${i}: the ground ring`).toBe(true);
+            if (f.look === 'outline') outlines++;
+            expect(f.ground, `turn ${turn}, frame ${i}: the ground ring or outline`).toBe(true);
             expect(f.disc, `turn ${turn}, frame ${i}: no disc`).toBeNull();
             continue;
           }
@@ -192,7 +202,9 @@ for (const [name, device] of [
           }
         }
       }
-      note(`${name}: ${grounds} ground-ring frames, ${seen} with the disc, ${edges} on the edge`);
+      note(
+        `${name}: ${grounds} ground frames (${outlines} lit outline), ${seen} with the disc, ${edges} on the edge`,
+      );
       // The teen goes down at the player's feet: the ground ring while their body is in view.
       expect(grounds, 'the ground ring was drawn').toBeGreaterThan(30);
       expect(grounds + seen, 'the marker was drawn').toBeGreaterThan(60);
