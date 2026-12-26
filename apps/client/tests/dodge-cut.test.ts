@@ -37,6 +37,8 @@ describe.each(BODY_FRAMES)('a dodge out of a swing, %s body', (frame) => {
     holder.add(view.root);
     let id = 0;
     let worst = { turn: 0, where: '' };
+    let low = { hips: Infinity, drop: 0, where: '' };
+    let [before, hipsWas] = [0, 0];
     for (const heading of [Math.PI, Math.PI / 2, -Math.PI / 2, 0])
       // The sim lets one go from the end of the strike's active ticks on.
       for (
@@ -75,6 +77,12 @@ describe.each(BODY_FRAMES)('a dodge out of a swing, %s body', (frame) => {
             1 / 60,
           );
           holder.updateMatrixWorld(true);
+          // A duck, not a dive (a 30 fps frame is two of these).
+          const hips = view.body.getObjectByName('Hips')!.getWorldPosition(dir).y;
+          if (gone >= 0 && hips < low.hips)
+            low = { ...low, hips, where: `cut at ${cut}, ${f - cut} frames on, ${heading}` };
+          if (gone > 0) low.drop = Math.max(low.drop, before - hips);
+          [before, hipsWas] = [hipsWas, hips];
           view.weaponAt(0, grip);
           view.weaponAt(1, dir);
           dir.sub(grip).normalize();
@@ -90,5 +98,7 @@ describe.each(BODY_FRAMES)('a dodge out of a swing, %s body', (frame) => {
       }
     view.dispose();
     expect(worst.turn, worst.where).toBeLessThan(LIMIT);
+    expect(low.hips, `the hips (m), ${low.where}`).toBeGreaterThan(0.5);
+    expect(low.drop, 'the hips come down in a 30 fps frame (m)').toBeLessThan(0.15);
   });
 });

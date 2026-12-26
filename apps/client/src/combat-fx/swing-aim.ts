@@ -24,6 +24,8 @@ export interface AimBody {
 export interface AimTarget extends AimBody {
   readonly radius?: number | undefined;
   readonly height?: number | undefined;
+  /** They reel from a blow (`Foe`). */
+  readonly reeling?: boolean;
 }
 
 const RADIUS = DEFAULT_CHARACTER.radius;

@@ -411,12 +411,14 @@ export function createGameScene({
         z: 0,
         radius: undefined,
         height: undefined,
+        reeling: false,
       });
       foe.x = at.x;
       foe.y = at.y;
       foe.z = at.z;
       foe.radius = body?.radius;
       foe.height = body?.height;
+      foe.reeling = entity?.combat?.action === 'STAGGER';
       foes.push(foe);
     }
     return foes;

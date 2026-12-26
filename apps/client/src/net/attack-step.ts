@@ -18,6 +18,8 @@ export interface Foe {
   readonly x: number;
   readonly z: number;
   readonly radius?: number | undefined;
+  /** They reel from a blow, bent well out over their feet. */
+  readonly reeling?: boolean;
 }
 
 /**

@@ -10,6 +10,8 @@ import type { LocalPrediction } from './local-prediction';
 
 /** The gap it leaves between the two bodies as it passes (m). */
 const ROOM = 0.15;
+/** …and more for one who reels: they lean out over their feet (m). */
+const REELS = 0.25;
 /** Passing them by this much more than it needs still leaves them at its back (m). */
 const CLOSE = 0.8;
 /** It never turns further than this from where the stick points (rad): that is another dodge. */
@@ -29,7 +31,10 @@ function met(way: number, x: number, z: number, foe: Foe, more: number): boolean
 
 /** How far apart two bodies pass (m, between centres). */
 const room = (foe: Foe): number =>
-  (foe.radius ?? DEFAULT_CHARACTER.radius) + DEFAULT_CHARACTER.radius + ROOM;
+  (foe.radius ?? DEFAULT_CHARACTER.radius) +
+  DEFAULT_CHARACTER.radius +
+  ROOM +
+  (foe.reeling ? REELS : 0);
 
 /** How far to turn (rad, positive to the right) to pass `foe`; 0: it is not in the way. */
 function around(

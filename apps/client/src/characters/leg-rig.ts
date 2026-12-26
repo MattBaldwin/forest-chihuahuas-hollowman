@@ -58,6 +58,14 @@ export class LegRig {
     hips.updateMatrixWorld(true);
   }
 
+  /** How far the hips may come down before the leg to `to` is folded to `share` of its length. */
+  room([thigh, shin, foot]: Leg, to: Vector3, share: number): number {
+    thigh.getWorldPosition(hip);
+    shin.getWorldPosition(knee);
+    foot.getWorldPosition(ankle);
+    return hip.y - to.y - (hip.distanceTo(knee) + knee.distanceTo(ankle)) * share;
+  }
+
   /** How far the hips must come down for a leg to reach `to` (m). */
   beyond([thigh, shin, foot]: Leg, to: Vector3): number {
     thigh.getWorldPosition(hip);

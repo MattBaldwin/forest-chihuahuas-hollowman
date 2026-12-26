@@ -24,16 +24,16 @@ const RISE = 0.18;
 const END = TRAVEL + RISE;
 /** Each foot, first the one towards the dodge: when it lifts off, and when it is down again (s). */
 const FEET = [
-  { off: 0.03, down: 0.28, ahead: 0.24, lift: 0.13 },
-  { off: 0.06, down: 0.37, ahead: -0.2, lift: 0.17 },
+  { off: 0.035, down: 0.3, lift: 0.13 },
+  { off: 0.06, down: 0.38, lift: 0.17 },
 ] as const;
-/** How long a foot takes to catch up with the body, and to settle on its place (s). */
-const CATCH = 0.1;
-const SETTLE = 0.09;
-/** It is over its place this long before it is down on it (s). */
-const OVER = 0.03;
-/** The hips never sink further than this for a foot to reach (m). */
+/** How far a foot still trails after it has left the ground (share of the body's speed then). */
+const TRAILS = 0.3;
+/** The hips never sink further than this for a foot to reach (m), nor below this share of a leg. */
 const DEEPEST = 0.3;
+const LOWEST = 0.7;
+/** A foot that pushes off comes along instead: they sink no more than this for it (m). */
+const OFF_DEEPEST = 0.05;
 /** Slower than this share of its mean pace, the world is in the way: the feet come down nearer. */
 const UNHINDERED = 0.5;
 /** Hips: pushing off, in flight, and taking the weight (m down). */
@@ -42,10 +42,13 @@ const FLY = 0.07;
 const LAND = 0.22;
 /** The lean the way it goes, and against it as it brakes (rad); the hips' share. */
 const LEAN = 0.62;
+const LEAST_LEAN = 0.3;
+/** Bent this far, a body still counts as upright (rad). */
+const UPRIGHT = 0.15;
 const BRAKE = 0.2;
 const HIP_SHARE = 0.4;
 const SPINE_SHARE = [0.25, 0.2, 0.15, -0.1, -0.2] as const;
-/** The arms trail behind and open (rad). */
+/** The arms trail behind and open (rad), and are back on guard as the last foot comes down. */
 const TRAIL = 0.55;
 const OPEN = 0.6;
 /** How fast it lets go when the body has somewhere else to be (1/s). */
@@ -79,6 +82,10 @@ export class DodgeStep {
   private readonly way = new Vector3();
   private readonly stood = [new Vector3(), new Vector3()] as const;
   private readonly land = [new Vector3(), new Vector3()] as const;
+  /** From the hips to the head as it set off, and so how much of its lean the body takes: less when
+   * a blow has it bent that way already. */
+  private readonly bent = new Vector3();
+  private leans = 1;
   private readonly placed = [false, false];
   private readonly rootWas = new Vector3();
   private first: 0 | 1 = 0;
@@ -130,6 +137,9 @@ export class DodgeStep {
       this.weight = 1;
       this.armsFree = !swinging;
       this.rig.hips.updateWorldMatrix(true, true);
+      this.bent.set(0, 1, 0);
+      const top = this.spine[this.spine.length - 1];
+      top?.getWorldPosition(this.bent).sub(this.rig.hips.getWorldPosition(want));
       for (let i = 0; i < 2; i++) {
         this.placed[i] = false;
         this.rig.legs[i]![2].getWorldPosition(this.stood[i]!).sub(at).add(this.rootWas);
@@ -145,7 +155,18 @@ export class DodgeStep {
     this.way.set(-Math.sin(heading), 0, -Math.cos(heading));
     this.way.applyQuaternion(this.root.getWorldQuaternion(turn));
     const [l, r] = this.stood;
+    const bent = Math.atan2(this.bent.dot(this.way), Math.max(0.05, this.bent.y));
+    this.leans = Math.min(1, Math.max(LEAST_LEAN, 1 - Math.max(0, bent - UPRIGHT) / LEAN));
     this.first = l!.dot(this.way) >= r!.dot(this.way) ? 0 : 1;
+  }
+
+  /** Metres the sim has yet to carry the body, and its speed (m/s), at `t`. */
+  private left(t: number): number {
+    const { seconds, metres, travelled } = this.travel!;
+    return Math.max(0, 1 - travelled((t * seconds) / TRAVEL)) * metres * this.clear;
+  }
+  private pace(t: number): number {
+    return (this.left(t - 0.01) - this.left(t + 0.01)) / 0.02;
   }
 
   /** `free`: it stands, with nothing else for its legs to do. */
@@ -160,55 +181,73 @@ export class DodgeStep {
     rig.hips.updateWorldMatrix(true, true);
     for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
 
-    const down =
-      PUSH * swell(t, 0, 0.05, 0.07, 0.16) +
+    // Room for the hips to come down in: a duck, not a dive.
+    const room = Math.max(0, rig.room(rig.legs[this.first]!, rig.goal(this.first), LOWEST));
+    let down =
+      PUSH * swell(t, 0, 0.09, 0.1, 0.19) +
       FLY * swell(t, 0.07, 0.16, 0.22, 0.32) +
       LAND * swell(t, 0.2, 0.36, 0.37, END);
+    down = Math.min(down, room);
     const lean =
-      (LEAN * swell(t, 0, 0.09, 0.14, 0.32) - BRAKE * swell(t, 0.22, 0.36, 0.38, END)) * weight;
+      (LEAN * this.leans * swell(t, 0, 0.11, 0.14, 0.32) -
+        BRAKE * swell(t, 0.22, 0.36, 0.38, END)) *
+      weight;
     // Up × way: the top goes the way it travels.
     axis.set(way.z, 0, -way.x);
     rig.moveHips(want.set(0, -down * weight, 0), 0);
     this.bend(rig.hips, axis, lean * HIP_SHARE);
     for (let i = 0; i < this.spine.length; i++)
       this.bend(this.spine[i]!, axis, lean * SPINE_SHARE[i]!);
-    const loose = swell(t, 0, 0.12, 0.24, END - 0.04) * weight;
+    const loose = swell(t, 0, 0.12, 0.2, TRAVEL) * weight;
     ahead.set(0, 0, -1).applyQuaternion(this.root.getWorldQuaternion(turn));
     for (let i = 0; this.armsFree && i < this.arms.length; i++) {
       this.bend(this.arms[i]!, axis, TRAIL * loose);
       this.bend(this.arms[i]!, ahead, (i === 0 ? -OPEN : OPEN) * loose);
     }
 
-    // Where the sim will have put the body when it is done.
-    const left =
-      Math.max(0, 1 - travel.travelled((t * travel.seconds) / TRAVEL)) * travel.metres * this.clear;
     let sink = 0;
     for (let i = 0; i < 2; i++) {
-      const foot = FEET[i === this.first ? 0 : 1];
+      const { off, down: lands, lift } = FEET[i === this.first ? 0 : 1];
       const to = rig.goal(i);
-      const from = this.stood[i]!;
-      if (t >= foot.down - SETTLE && !this.placed[i]) {
-        this.placed[i] = true;
-        this.land[i]!.copy(to).addScaledVector(way, left);
-      }
-      // With the body, reaching ahead of it or trailing behind.
-      const out = swell(t, foot.off, foot.off + 0.12, foot.down - 0.12, foot.down);
-      want.copy(to).addScaledVector(way, foot.ahead * out);
-      const caught = ease((t - foot.off) / CATCH);
-      want.x += (from.x - want.x) * (1 - caught);
-      want.z += (from.z - want.z) * (1 - caught);
-      if (this.placed[i]) {
-        const settled = ease((t - foot.down + SETTLE) / (SETTLE - OVER));
+      const u = (t - off) / (lands - off);
+      let deepest = DEEPEST;
+      if (u <= 0) {
+        want.copy(this.stood[i]!).setY(to.y);
+        deepest = OFF_DEEPEST * ease(t / 0.1);
+      } else if (u < 1) {
+        // One curve, seen from the body: from where the foot was left standing, past the body, to
+        // where the ground will be, moving with the ground as it meets it. The body's own travel
+        // drives it, so it never waits and then snaps out.
+        const u2 = u * u;
+        const u3 = u2 * u;
+        const gone = this.left(off) - this.left(t);
+        want.copy(this.stood[i]!).sub(to).addScaledVector(way, gone);
+        want.multiplyScalar(2 * u3 - 3 * u2 + 1).setY(0);
+        want.addScaledVector(
+          way,
+          (3 * u2 - 2 * u3) * this.left(lands) -
+            (lands - off) *
+              ((u3 - 2 * u2 + u) * TRAILS * this.pace(off) + (u3 - u2) * this.pace(lands)),
+        );
+        want.add(to);
+        want.y += lift * swell(t, off, off + 0.12, lands - 0.12, lands);
+        deepest = OFF_DEEPEST + (DEEPEST - OFF_DEEPEST) * ease((u - 0.45) / 0.45);
+      } else {
+        if (!this.placed[i]) {
+          this.placed[i] = true;
+          this.land[i]!.copy(to).addScaledVector(way, this.left(t));
+        }
         // Once the body has arrived, whatever the world did to its way is made up in the rise.
         const home = ease((t - TRAVEL) / (RISE * 0.8));
-        want.x += (this.land[i]!.x + (to.x - this.land[i]!.x) * home - want.x) * settled;
-        want.z += (this.land[i]!.z + (to.z - this.land[i]!.z) * home - want.z) * settled;
+        want.copy(to);
+        want.x += (this.land[i]!.x - to.x) * (1 - home);
+        want.z += (this.land[i]!.z - to.z) * (1 - home);
       }
-      want.y += foot.lift * out;
       to.lerp(want, weight);
-      sink = Math.max(sink, rig.beyond(rig.legs[i]!, to));
+      sink = Math.max(sink, Math.min(deepest, rig.beyond(rig.legs[i]!, to)));
     }
-    if (sink > 0) rig.moveHips(want.set(0, -Math.min(DEEPEST, sink), 0), 0);
+    sink = Math.min(sink, room - down * weight);
+    if (sink > 0) rig.moveHips(want.set(0, -sink, 0), 0);
     for (let i = 0; i < 2; i++) rig.reach(rig.legs[i]!, rig.goal(i));
   }
 
