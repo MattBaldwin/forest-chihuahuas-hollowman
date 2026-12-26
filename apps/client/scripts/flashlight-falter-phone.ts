@@ -8,7 +8,8 @@
  *   the sim switched it off (`STILLS_ONLY=1`: these alone);
  * - a film of its last 10 s and the dark after, rendered frame by frame at 30 fps, so a software
  *   renderer drops nothing. It is drawn at 2× (`FILM_DSF`), which a software renderer gets
- *   through in a sensible time, from a second playthrough.
+ *   through in a sensible time, from a second playthrough. `FILM_SECONDS` sets its length
+ *   before the light goes out (0: the dark alone).
  *
  * How: once the light turns low, the single-player sim is paused (the battery stops) and the page
  * clock is Playwright's, run 1/30 s a frame. The falter clock (`__FCH_FALTER_CLOCK__`, debug
@@ -41,7 +42,7 @@ await mkdir(out, { recursive: true });
 
 const FPS = 30;
 /** The film: its last this many seconds, then this much dark. */
-const LAST = 10;
+const LAST = Number(process.env.FILM_SECONDS ?? 10);
 const DARK = 2;
 const PHONE: BrowserContextOptions = {
   deviceScaleFactor: 3,
@@ -152,6 +153,12 @@ async function runOut(page: Page): Promise<void> {
     w.__FCH_SESSION__.setPaused(false);
   });
   await until(page, (l) => !l.on, 'the light to go out');
+  // Paused again: the dark is drawn slowly, and the night must not run on to dawn meanwhile.
+  await page.evaluate(() =>
+    (
+      window as unknown as { __FCH_SESSION__: { setPaused(p: boolean): boolean } }
+    ).__FCH_SESSION__.setPaused(true),
+  );
 }
 
 type Still = (page: Page, name: string) => Promise<void>;
@@ -168,8 +175,8 @@ for (const [device, options] of Object.entries(DEVICES)) {
     });
     console.log(`${device} ${name}: ${JSON.stringify(l)}`);
   };
-  // Stills, at the phone's own density.
-  {
+  // Stills, at the phone's own density (`FILM_ONLY=1` skips them).
+  if (process.env.FILM_ONLY !== '1') {
     const { context, page, line, clockAt } = await playUntilLow(device, options);
     // Full: its look the moment it turns low, at brightness 1 before the stutter. (Taken live,
     // a slow screenshot on a slow machine can land well into the low stretch.)
