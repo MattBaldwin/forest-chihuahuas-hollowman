@@ -97,10 +97,12 @@
   justify-content: center;
   /* #336: 3 pt clear between the glyph and its caption's letters (the caption's line box has
      about 2.4 px of its own above the capitals; touch-labels.spec measures the ink). */
-  gap: 1px;
-  /* The pair sits 1 px above the middle: the caption's letters end 2 px above its line box, and
-     a wide caption (GATHER, CROUCH) keeps its room where the disc narrows. */
-  padding-bottom: 2px;
+  /* #296 round 8: 1.5 px, so the larger glyphs keep 3 pt clear of their captions' letters. */
+  gap: 1.5px;
+  /* The pair sits half a point above the middle: the caption's letters end 2 px above its line
+     box, and a wide caption (GATHER, CROUCH) keeps its room where the disc narrows. #296 round 8:
+     1 px, not 2, now the glyph's box is its ink (it was centred by its whole 24-unit box). */
+  padding-bottom: 1px;
   border-radius: 50%;
   color: var(--color-moon);
   /* Its own layer, so the disc below sits behind the icon and caption but above the world. */
@@ -370,8 +372,8 @@
 
 /*
  * Nothing here (Use with nothing in reach): the same rim, and the whole button back (fainter), a
- * little smaller about its own middle so nothing round it moves. #296 round 8: drawn at 47 pt of
- * its 50 (round 7's 0.84 drew it at 42), and its touch area is that circle: 47 pt.
+ * little smaller about its own middle so nothing round it moves. #296 round 8: drawn at 49 pt of
+ * its 52 (round 7 drew it at 0.84 of 50: 42), and its touch area is that circle: 49 pt.
  */
 .button[data-quiet='true'] {
   color: var(--color-ink);

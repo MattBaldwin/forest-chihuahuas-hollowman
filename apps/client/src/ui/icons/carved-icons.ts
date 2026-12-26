@@ -194,19 +194,64 @@ function build(): Record<CarvedName, Carving> {
   // prettier-ignore
   const crouchOpts = { s: 1.08, cx: 12, cy: 16 };
   const crouch: Carving = {
-    body: xfAll([
-      // Head, forward and low.
-      ell(19.6, 9.0, 2.8, 2.7, 0, 360, 12),
-      // The back, from the shoulders down to the hips.
-      taper([[17.0, 10.8], [7.4, 13.6]], 4.6, 4.8),
-      // Front leg: thigh forward to the knee, shin straight down, foot flat.
-      taper([[7.6, 14.4], [14.4, 15.0]], 4.2, 3.8),
-      taper([[14.2, 14.4], [14.8, 20.6]], 3.6, 3.2),
-      taper([[13.4, 20.8], [18.4, 20.8]], 2.6, 2.4),
-      // Back leg: down to the knee on the ground, shin back along it.
-      taper([[7.8, 14.6], [5.8, 20.2]], 4.0, 3.6),
-      taper([[6.2, 20.4], [2.0, 21.0]], 3.0, 2.6),
-    ], crouchOpts),
+    body: xfAll(
+      [
+        // Head, forward and low.
+        ell(19.6, 9.0, 2.8, 2.7, 0, 360, 12),
+        // The back, from the shoulders down to the hips.
+        taper(
+          [
+            [17.0, 10.8],
+            [7.4, 13.6],
+          ],
+          4.6,
+          4.8,
+        ),
+        // Front leg: thigh forward to the knee, shin straight down, foot flat.
+        taper(
+          [
+            [7.6, 14.4],
+            [14.4, 15.0],
+          ],
+          4.2,
+          3.8,
+        ),
+        taper(
+          [
+            [14.2, 14.4],
+            [14.8, 20.6],
+          ],
+          3.6,
+          3.2,
+        ),
+        taper(
+          [
+            [13.4, 20.8],
+            [18.4, 20.8],
+          ],
+          2.6,
+          2.4,
+        ),
+        // Back leg: down to the knee on the ground, shin back along it.
+        taper(
+          [
+            [7.8, 14.6],
+            [5.8, 20.2],
+          ],
+          4.0,
+          3.6,
+        ),
+        taper(
+          [
+            [6.2, 20.4],
+            [2.0, 21.0],
+          ],
+          3.0,
+          2.6,
+        ),
+      ],
+      crouchOpts,
+    ),
     // A knife cut along the back, on the lit side.
     cuts: xfAll([slit(9.0, 12.4, 15.4, 10.6, 0.9)], crouchOpts),
   };
@@ -567,3 +612,15 @@ function compile(): Record<CarvedName, string> {
 export const CARVED: Readonly<Record<CarvedName, string>> = compile();
 
 export const CARVED_NAMES = NAMES;
+
+/**
+ * Each glyph's ink, top to bottom, on its grid (#296 round 8): a touch button centres its glyph
+ * and caption as a pair by what is drawn, not by the 24-unit box (crouch's ink sits low in it).
+ */
+export const CARVED_INK: Readonly<Record<CarvedName, { top: number; bottom: number }>> =
+  Object.fromEntries(
+    NAMES.map((n) => {
+      const ys = [...CARVED[n].matchAll(/-?[\d.]+ (-?[\d.]+)/g)].map((m) => Number(m[1]));
+      return [n, { top: Math.min(...ys), bottom: Math.max(...ys) }];
+    }),
+  ) as Record<CarvedName, { top: number; bottom: number }>;

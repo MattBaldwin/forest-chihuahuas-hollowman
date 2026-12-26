@@ -35,7 +35,7 @@ import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { CANT, selectUnaffordable, useTouchContext } from './touch-context';
 import { useGameState } from '../../state/game-store';
-import { CORNER_GLYPH, GLYPH_SMALL, TouchGlyph } from './touch-icons';
+import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
 import { carvedDiscMask, DISC_CHISEL } from '../carved/carved-edge';
 
 /**
@@ -456,7 +456,10 @@ export function TouchOverlay() {
               ['--disc-mask' as string]: discMask(size, TOUCH_BUTTONS.indexOf(def)),
             }}
           >
-            <TouchGlyph name={icon} size={corner ? Math.round(size * CORNER_GLYPH) : GLYPH_SMALL} />
+            <TouchGlyph
+              name={icon}
+              size={corner ? Math.round(size * CORNER_GLYPH) : smallGlyphSize(icon)}
+            />
             <span className={styles.caption}>{label}</span>
             {use && (useNameNow ?? leavingName) && (
               <span
