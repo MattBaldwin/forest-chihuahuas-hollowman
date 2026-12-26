@@ -28,11 +28,13 @@ interface Run {
   /** When Attack is tapped (s after the dodge's button). */
   tap: number;
   stick?: number;
+  /** Where the stick points from the blow on. */
+  then?: number;
   /** Let the stick go after this long (s). */
   until?: number;
 }
 
-function strike({ aspect, far, side, tap, stick = 0, until = Infinity }: Run) {
+function strike({ aspect, far, side, tap, stick = 0, until = Infinity, then = stick }: Run) {
   const sim = createSim({ seed: 'strike', mode: 'SINGLE_PLAYER', staticWorld: FLAT_GROUND });
   sim.addPlayer('p', { displayName: 'P' });
   sim.setPlayerMotion('p', { ...sim.getPlayerMotion('p')!, x: 0, y: 0.02, z: 0, yaw: 0 });
@@ -133,15 +135,18 @@ function strike({ aspect, far, side, tap, stick = 0, until = Infinity }: Run) {
       speed: Math.hypot(m.vx, m.vz),
       // Off up-screen, to the right positive.
       heading: wrapAngle(Math.atan2(m.vx, -m.vz) + yaw) * DEG,
+      body: wrapAngle(yaw - (m.yaw ?? 0)) * DEG,
       events: events.join(' '),
     };
   }
   let was = '';
+  let to = stick;
   let last = { ...start };
   for (let i = -20; i * DT < 3.5; i++) {
     const t = i * DT;
+    if (events.some((e) => e.includes('DAMAGED'))) to = then;
     const pushed = i >= 0 && t < until;
-    input.setTouchMove(pushed ? Math.sin(stick) : 0, pushed ? Math.cos(stick) : 0, false);
+    input.setTouchMove(pushed ? Math.sin(to) : 0, pushed ? Math.cos(to) : 0, false);
     if (i === 0) input.touchAction('dodge', true);
     if (i === 1) input.touchAction('dodge', false);
     if (Math.abs(t - tap) < DT / 2) {
@@ -180,16 +185,18 @@ function strike({ aspect, far, side, tap, stick = 0, until = Infinity }: Run) {
         z: last.z + ((m.z - last.z) * k) / FRAMES,
       };
       const f = foe();
-      fight.update(Math.hypot(f.x - at.x, f.z - at.z), true, swinging, dodging, DT / FRAMES);
+      const leaving = framing.leaving && !swinging && !dodging;
+      const near = leaving ? Infinity : Math.hypot(f.x - at.x, f.z - at.z);
+      fight.update(near, !leaving, swinging, dodging, DT / FRAMES);
       camera.framing(at, input.state.look.yaw, view);
       if (framing.past) {
-        if (swingAhead()) framing.strike(Math.atan2(at.x - f.x, at.z - f.z));
+        if (swingAhead()) framing.strike(Math.atan2(at.x - f.x, at.z - f.z), input.pushingOn);
+        else framing.struck();
         if (!swingAhead() && !fight.dodged) framing.settle();
       }
       if (!input.pushingOn) framing.ask();
       const by = framing.turn(view, input.state.look.yaw, at, m.vx, m.vz, f, DT / FRAMES);
       if (by !== 0) input.turnView(by);
-      else input.viewRests(DT / FRAMES);
       Object.assign(cam, { focus: at, yaw: input.state.look.yaw, fighting: fight.fighting });
       cam.past = framing.passed;
       cam.dodged = fight.dodged || framing.past;
@@ -228,22 +235,40 @@ describe.each(Object.entries(PHONES))('dodge and strike, the phone %s', (_, aspe
     });
   });
 
-  it('never runs at the camera once the blow is over; the view turns once, at ease', () => {
+  it('turns the view only a little when the stick is held on, one way, and stops as the blow lands', () => {
     each(aspect, (r, where) => {
-      const over = r.map((s) => s.action).lastIndexOf('LIGHT_ATTACK') + 1;
-      for (const s of r.slice(over))
-        if (s.speed > 1)
-          expect.soft(Math.abs(s.heading), `${where}, ${s.t.toFixed(2)} s`).toBeLessThan(90);
-      // And in the end the thumb and the picture agree, the player going one way.
-      const end = r.filter((s) => s.t > 2.5);
-      for (const s of end)
-        expect.soft(wrapAngle((s.heading - end[0]!.heading) / DEG), where).toBeCloseTo(0, 1);
       const turns = r.slice(1).map((s, i) => wrapAngle(s.yaw - r[i]!.yaw));
-      const fastest = Math.max(...turns.map(Math.abs)) / (DT / FRAMES);
-      expect.soft(fastest, where).toBeLessThan(EASY + 0.01);
+      expect
+        .soft(Math.max(...turns.map(Math.abs)) / (DT / FRAMES), where)
+        .toBeLessThan(EASY + 0.01);
       expect.soft(turns.some((v) => v > 1e-3) && turns.some((v) => v < -1e-3), where).toBe(false);
-      expect.soft(Math.abs(turns.reduce((x, v) => x + v, 0)), where).toBeLessThan(Math.PI);
+      const whole = Math.abs(r.at(-1)!.yaw) * DEG;
+      expect.soft(whole, `${where}: turned (degrees)`).toBeLessThan(aspect < 1 ? 25 : 15);
+      const hit = r.findIndex((s) => s.events.includes('ENTITY_DAMAGED'));
+      const later = Math.abs(r.at(-1)!.yaw - r[hit]!.yaw) * DEG;
+      expect.soft(later, `${where}: turned after the blow`).toBeLessThan(10);
     });
+  });
+
+  it('runs the way the thumb points, the body too, a quarter second after the blow is over', () => {
+    for (const stick of [0, 0.3, -0.3, 0.8])
+      for (const side of [1, -1] as const)
+        for (const tap of TAPS) {
+          const r = strike({ aspect, far: 1.6, side, tap, stick: 0, then: stick });
+          const over = r[r.map((s) => s.action).lastIndexOf('LIGHT_ATTACK')]!.t;
+          const where = `side ${side}, tapped at ${tap} s, then ${stick}`;
+          for (const s of r.filter((v) => v.t > over + 0.25)) {
+            expect.soft(Math.abs(s.heading - stick * DEG), `${where}: way`).toBeLessThan(5);
+            expect.soft(Math.abs(s.body - stick * DEG), `${where}: body`).toBeLessThan(5);
+          }
+        }
+  });
+
+  it('comes all the way round when the stick was let go before the blow', () => {
+    for (const side of [1, -1] as const) {
+      const end = strike({ aspect, far: 1.6, side, tap: 0.3, until: 0.2 }).at(-1)!;
+      expect.soft(Math.abs(end.aside)).toBeLessThan(10);
+    }
   });
 
   it('comes to rest with them beside the player when the stick is let go', () => {

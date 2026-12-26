@@ -399,7 +399,14 @@ export function createGameScene({
           foughtId = f.id;
         }
       }
-    fightView.update(Math.sqrt(near), meleeFor > 0, swinging, dodging, dt);
+    const leaving = framing.leaving && !swinging && !dodging;
+    fightView.update(
+      leaving ? Infinity : Math.sqrt(near),
+      !leaving && meleeFor > 0,
+      swinging,
+      dodging,
+      dt,
+    );
     cameraInput.past = inputModeStore.getState().mode === 'TOUCH' ? framing.passed : 0;
     cameraInput.dodged = fightView.dodged || cameraInput.past !== 0;
     return fightView.fighting;
@@ -1107,13 +1114,13 @@ export function createGameScene({
           if (framing.past) {
             const { swingAhead } = session.prediction;
             const goal = swingAhead ? dodgedYaw() : Number.NaN;
-            if (Number.isFinite(goal)) framing.strike(goal);
+            if (Number.isFinite(goal)) framing.strike(goal, input.pushingOn);
+            else if (!swingAhead) framing.struck();
             if (!swingAhead && !fightView.dodged) framing.settle();
           }
           if (!input.pushingOn || prevButtons & INPUT_BUTTON.BLOCK) framing.ask();
           const by = framing.turn(framingView, look.yaw, local, vx, vz, fought, dt);
           if (by !== 0) input.turnView(by);
-          else input.viewRests(dt);
           cameraInput.yaw = look.yaw;
         }
         drawnYaw = look.yaw;

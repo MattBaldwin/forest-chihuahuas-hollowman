@@ -251,11 +251,6 @@ export class PlayerInput implements TouchSink {
     this.push.begin(x, y, bent);
   }
 
-  /** The view has stopped coming round (`HeldPush.rest`). */
-  viewRests(dt: number): void {
-    this.push.rest(dt);
-  }
-
   /** Whether the stick is still pushed on the way the last dodge began: not let go or pulled back. */
   get pushingOn(): boolean {
     return this.push.onward;
@@ -390,6 +385,7 @@ export class PlayerInput implements TouchSink {
       this.swingAhead() || buttons & (INPUT_BUTTON.ATTACK_LIGHT | INPUT_BUTTON.ATTACK_HEAVY);
     const round = attacks ? this.dodgedYaw() : Number.NaN;
     if (Number.isFinite(round)) this.push.strike(x, y, wrapAngle(yaw - round));
+    else this.push.struck();
     const held = this.push.turn(x, y);
     if (held !== 0) {
       const push = rebasePush({ moveX: x, moveY: y }, wrapAngle(yaw - held), yaw);
