@@ -392,6 +392,39 @@ describe('the safe zone (#52)', () => {
     ).toEqual([]);
   });
 
+  it('three round someone at its edge stay out, and the one waiting its turn keeps moving (#372)', () => {
+    const body = CONTENT.require(EnemyType, 'enemy.hollowed').body.radius;
+    const s = scene({ night: true, players: { a: { x: 0, z: 0 } } });
+    const fire = s.sim.campfire!;
+    fire.setFuel(TIER.fuelMax);
+    s.run(1);
+    // Just inside, where they still reach from outside.
+    s.place('a', { x: s.keepOut(body) - 0.5, z: 0 });
+    const ids = [-1, 0, 1].map((z) =>
+      s.sim.spawnEnemy('enemy.hollowed', { x: s.keepOut(body) + 5, z }),
+    );
+    const still = ids.map(() => 0);
+    const longest = ids.map(() => 0);
+    let was = ids.map((id) => s.pos(id));
+    const hits = ofType(
+      s.run(TPS * 15, () => {
+        fire.setFuel(TIER.fuelMax);
+        const now = ids.map((id) => s.pos(id));
+        now.forEach((p, i) => {
+          expect(dist(p)).toBeGreaterThanOrEqual(s.keepOut(body) - 0.05);
+          // Before it has noticed them and once they are down, it may stand as it likes.
+          const busy = s.sim.getAi(ids[i]!)!.state !== 'CHASE' || dist(p, was[i]!) > 0.005;
+          still[i] = busy ? 0 : still[i]! + 1;
+          longest[i] = Math.max(longest[i]!, still[i]!);
+        });
+        was = now;
+      }),
+      'ENTITY_DAMAGED',
+    ).length;
+    expect(hits).toBeGreaterThan(5);
+    for (const ticks of longest) expect(ticks / TPS).toBeLessThan(1);
+  });
+
   it('once the fire is out the same Hollowed comes in', () => {
     const s = scene({ night: true, players: { a: { x: 0.5, z: 1.5 } } });
     const fire = s.sim.campfire!;

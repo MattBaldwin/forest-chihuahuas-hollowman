@@ -1,0 +1,212 @@
+import { EnemyType, loadGameContent, type EnemyDef } from '@fch/content';
+import { INPUT_BUTTON, SERVER_TICK_HZ, type InputCommand, type SimEvent } from '@fch/protocol';
+import { describe, expect, it } from 'vitest';
+import { takeTurns, type TurnRules, type TurnTaker } from '../src/ai/turns';
+import { FLAT_GROUND } from '../src/physics/static-world';
+import { createSim } from '../src/sim';
+
+/* At most two attackers strike one target at once; the rest press and take turns (#372). */
+
+const BASE = loadGameContent();
+const HOLLOWED = BASE.require(EnemyType, 'enemy.hollowed') as EnemyDef;
+const CONTENT = loadGameContent().register([
+  EnemyType.define({
+    ...HOLLOWED,
+    id: 'enemy.test-mob',
+    ai: { ...HOLLOWED.ai, attackersAtOnce: 4 },
+  }),
+]);
+const EAST = -Math.PI / 2;
+
+type Push = Partial<InputCommand>;
+interface Fight {
+  hits: { tick: number; by: number; on: number; blocked: boolean }[];
+  /** The most in wind-up or strike at once, on any one target. */
+  most: number;
+  ids: number[];
+  players: number[];
+  /** The longest each enemy went without moving while it neither struck nor paused (ticks). */
+  idle: number;
+}
+
+function fight({
+  enemies = 3,
+  kind = 'enemy.hollowed',
+  seconds = 15,
+  seed = 'turns',
+  players = [{ x: 0, z: 0 }],
+  push = (_t: number): Push => ({}),
+}): Fight {
+  const sim = createSim({
+    seed,
+    mode: 'MULTIPLAYER',
+    content: CONTENT,
+    staticWorld: FLAT_GROUND,
+    // Enough health to count every blow.
+    config: { combat: { playerHealthMax: 1e5 } },
+  });
+  const names = players.map((_, i) => `p${i}`);
+  for (const n of names) sim.addPlayer(n, { displayName: n });
+  for (let i = 0; i < 5; i++) sim.tickOnce();
+  const ids: number[] = [];
+  players.forEach((at, i) => {
+    sim.setPlayerMotion(names[i]!, { ...sim.getPlayerMotion(names[i]!)!, ...at, y: 0 });
+    for (let k = 0; k < enemies; k++) {
+      const z = at.z + (k - (enemies - 1) / 2) * 1.2;
+      ids.push(sim.spawnEnemy(kind, { x: at.x - 3, z }, EAST)!);
+    }
+  });
+  sim.events.drain();
+  const out: Fight = {
+    ...{ hits: [], most: 0, ids, idle: 0 },
+    players: names.map((n) => sim.playerEntity(n)!),
+  };
+  const until = new Map<number, { on: number; tick: number }>();
+  const last = new Map<number, { x: number; z: number; since: number }>();
+  for (let t = 1; t <= seconds * SERVER_TICK_HZ; t++) {
+    for (const n of names) {
+      const base = { moveX: 0, moveY: 0, yaw: EAST, pitch: 0, buttons: 0 };
+      sim.applyInput(n, { seq: t, tick: sim.tick + 1, ...base, ...push(t) });
+    }
+    sim.tickOnce();
+    const { entities } = sim.snapshot();
+    const place = (id: number) => entities[id]!.transform!;
+    const near = (id: number) =>
+      out.players.reduce((a, b) => {
+        const [p, q, r] = [place(id), place(a), place(b)];
+        return Math.hypot(p.x - r.x, p.z - r.z) < Math.hypot(p.x - q.x, p.z - q.z) ? b : a;
+      });
+    for (const e of sim.events.drain() as SimEvent[]) {
+      if (e.type === 'ATTACK_STARTED' && ids.includes(e.entityId)) {
+        const ticks = ((e.windupMs + e.activeMs) / 1000) * SERVER_TICK_HZ;
+        until.set(e.entityId, { on: near(e.entityId), tick: t + ticks });
+      }
+      if (e.type === 'ENTITY_DAMAGED' && out.players.includes(e.entityId)) {
+        out.hits.push({ tick: t, by: e.sourceId!, on: e.entityId, blocked: e.blocked === true });
+      }
+    }
+    for (const p of out.players) {
+      const n = [...until.values()].filter((u) => u.on === p && u.tick > t).length;
+      out.most = Math.max(out.most, n);
+    }
+    for (const id of ids) {
+      const p = place(id);
+      const was = last.get(id);
+      const busy = (until.get(id)?.tick ?? -99) + 1.2 * SERVER_TICK_HZ > t;
+      if (!was || busy || Math.hypot(p.x - was.x, p.z - was.z) > 0.1)
+        last.set(id, { x: p.x, z: p.z, since: t });
+      else out.idle = Math.max(out.idle, t - was.since);
+    }
+  }
+  sim.dispose();
+  return out;
+}
+
+const count = (f: Fight, by: number) => f.hits.filter((h) => h.by === by).length;
+
+describe('attackers take turns (#372)', () => {
+  it.each([3, 5])('%i at once: never more than two strike, and all get their turn', (enemies) => {
+    const one = fight({ enemies: 1 });
+    const all = fight({ enemies });
+    expect(all.most).toBe(2);
+    expect(all.hits.length).toBeLessThan(one.hits.length * 2.3);
+    const each = all.ids.map((id) => count(all, id));
+    expect(Math.min(...each)).toBeGreaterThan(0);
+    expect(Math.max(...each)).toBeLessThanOrEqual(Math.min(...each) * 2);
+  });
+
+  it('three on someone walking away land clearly less than three times one', () => {
+    const push = () => ({ moveY: 1 });
+    const one = fight({ enemies: 1, push }).hits.length;
+    const three = fight({ enemies: 3, push }).hits.length;
+    expect(three).toBeGreaterThan(one);
+    expect(three).toBeLessThan(one * 2);
+  });
+
+  it('one or two are as they were', () => {
+    expect(fight({ enemies: 1 }).hits.length).toBe(12);
+    expect(fight({ enemies: 2 }).hits.length).toBe(24);
+  });
+
+  it('those waiting never stand idle', () => {
+    expect(fight({ enemies: 4 }).idle).toBeLessThan(SERVER_TICK_HZ);
+  });
+
+  it('an enemy says for itself how many at once', () => {
+    expect(fight({ enemies: 4, kind: 'enemy.test-mob' }).most).toBeGreaterThan(2);
+  });
+
+  it('each player has their own two', () => {
+    const far = [
+      { x: 0, z: 0 },
+      { x: 0, z: 60 },
+    ];
+    const both = fight({ players: far });
+    const alone = fight({}).hits.length;
+    for (const p of both.players)
+      expect(both.hits.filter((h) => h.on === p).length).toBeGreaterThan(alone * 0.75);
+    expect(both.most).toBe(2);
+  });
+
+  it('is the same on every run of a seed', () => {
+    expect(fight({ seed: 'again' })).toEqual(fight({ seed: 'again' }));
+  });
+
+  it('goes on after blows that were blocked: no place is lost', () => {
+    const f = fight({ push: () => ({ buttons: INPUT_BUTTON.BLOCK }) });
+    expect(f.hits.some((h) => h.blocked)).toBe(true);
+    const late = f.hits.filter((h) => h.tick > 10 * SERVER_TICK_HZ);
+    expect(new Set(late.map((h) => h.by)).size).toBe(3);
+  });
+});
+
+describe('takeTurns', () => {
+  const taker = (eid: number, more: Partial<TurnTaker> = {}): TurnTaker => ({
+    ...{ eid, target: 1, turn: null, turnUntil: -1, turnAt: -1, answers: false },
+    ...more,
+  });
+  const rules = (tick: number, out: number[] = [], busy: number[] = []): TurnRules<TurnTaker> => ({
+    ...{ tick, patience: 40, places: () => 2, near: () => true },
+    able: (b) => !out.includes(b.eid),
+    busy: (b) => busy.includes(b.eid),
+  });
+  const holders = (all: TurnTaker[]) => all.filter((b) => b.turn !== null).map((b) => b.eid);
+
+  it('gives a stunned or dead one’s place away in the same tick', () => {
+    const all = [taker(2), taker(3), taker(4)];
+    takeTurns(all, rules(0));
+    expect(holders(all)).toEqual([2, 3]);
+    takeTurns(all, rules(1, [2], [2, 3]));
+    expect(holders(all)).toEqual([3, 4]);
+    // Taken out of the world altogether.
+    takeTurns(all.slice(0, 2), rules(2, [], [3]));
+    expect(holders(all.slice(0, 2))).toEqual([2, 3]);
+  });
+
+  it('takes a place back from one that never strikes, or whose target changed', () => {
+    const all = [taker(2), taker(3), taker(4)];
+    takeTurns(all, rules(0));
+    takeTurns(all, rules(39));
+    expect(holders(all)).toEqual([2, 3]);
+    takeTurns(all, rules(40));
+    expect(holders(all)).toContain(4);
+    const moved = [taker(2, { turn: 9, turnUntil: 99 }), taker(3), taker(4)];
+    takeTurns(moved, rules(0));
+    expect(moved.filter((b) => b.turn === 1)).toHaveLength(2);
+  });
+
+  it('who has waited longest goes next', () => {
+    const all = [taker(2, { turnAt: 30 }), taker(3, { turnAt: 10 }), taker(4, { turnAt: 20 })];
+    takeTurns(all, rules(31));
+    expect(holders(all)).toEqual([3, 4]);
+  });
+
+  it('one that was struck while it waited answers, even with every place taken', () => {
+    const all = [taker(2), taker(3), taker(4)];
+    takeTurns(all, rules(0));
+    all[2]!.answers = true;
+    takeTurns(all, rules(1, [], [2, 3]));
+    expect(holders(all)).toEqual([2, 3, 4]);
+    expect(all[2]!.answers).toBe(false);
+  });
+});

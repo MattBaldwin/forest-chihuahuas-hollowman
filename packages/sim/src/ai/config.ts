@@ -42,6 +42,10 @@ export interface AiConfig {
   separationGap: number;
   /** How fast two enemies inside that gap move apart at most, m/s. */
   separationSpeed: number;
+  /** An attacker given a place at its target strikes within this long, or gives it up, seconds (#372). */
+  turnPatienceSeconds: number;
+  /** It hands the place on this long before its pause is over, so the next one arrives in time, seconds. */
+  turnHandoverSeconds: number;
   /** Noise radii, metres: a sprinting player, a swing, a blow that lands. */
   noise: { sprint: number; attack: number; hit: number };
   /**
@@ -98,6 +102,8 @@ export const DEFAULT_AI: AiConfig = {
   repathSeconds: 1,
   separationGap: 0.3,
   separationSpeed: 2,
+  turnPatienceSeconds: 2,
+  turnHandoverSeconds: 0.2,
   noise: { sprint: 12, attack: 10, hit: 16 },
   noiseTicks: 5,
   noiseAwareness: 0.6,
