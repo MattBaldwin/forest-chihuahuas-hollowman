@@ -625,7 +625,7 @@ const CAMPFIRE_SPAWN_GAP = 0.6;
 function spawnAtCampfire(sim: Sim): void {
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
   if (!motion) return;
-  const { x, z, radius } = sim.campfire;
+  const { x, z, radius } = sim.craftingStation;
   sim.setPlayerMotion(LOCAL_PLAYER_ID, {
     ...motion,
     x,

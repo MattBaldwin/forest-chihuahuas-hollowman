@@ -248,9 +248,9 @@ describe('crafting (#307)', () => {
 
   it('says where the campfire is, and a player standing just off it, facing it, is there', () => {
     const away = setup({ fire: { x: 30, z: 30, radius: 0.4 } });
-    expect(away.sim.campfire).toEqual({ x: 30, z: 30, radius: 0.4 });
+    expect(away.sim.craftingStation).toEqual({ x: 30, z: 30, radius: 0.4 });
     // As the test spawn `?spawn=campfire` stands a player: 0.6 m off its edge, looking at it (−Z).
-    const { x, z, radius } = away.sim.campfire;
+    const { x, z, radius } = away.sim.craftingStation;
     const motion = away.sim.getPlayerMotion('p1')!;
     away.sim.setPlayerMotion('p1', { ...motion, x, z: z + radius + 0.6, yaw: 0, vx: 0, vz: 0 });
     away.sim.giveItem('p1', 'item.cloth', 2);
@@ -263,7 +263,7 @@ describe('crafting (#307)', () => {
 
   it('tells the player whether they stand at the campfire, when it changes and after a sync (#362)', () => {
     const { sim, ticks } = setup();
-    const { x, z, radius } = sim.campfire;
+    const { x, z, radius } = sim.craftingStation;
     const place = () =>
       ofType(sim.events.drain(), 'CRAFT_PLACE').map((e) => ({
         to: e.audience,
@@ -295,7 +295,7 @@ describe('crafting (#307)', () => {
     sim.giveItem('p1', 'item.cloth', 1); // held, it teaches the gloves; the stash has the rest
     sim.events.drain();
     ticks(10);
-    const { x, z } = sim.campfire;
+    const { x, z } = sim.craftingStation;
     let told = ofType(sim.events.drain(), 'CRAFT_PLACE').at(-1)?.atCampfire;
     const seen = new Set<boolean>();
     for (let d = 0.5; d <= 4; d += 0.1) {
