@@ -255,9 +255,11 @@ section.vitals {
   transition: width 150ms linear;
 }
 
-/* Too tired: the bar empties to grey and says so. */
+/* Too tired: the bar empties to grey at once (no shrinking stub left as the guard breaks) and
+   says so. */
 .staminaRow[data-tired='true'] .staminaFill {
   background: var(--color-fog);
+  transition: none;
 }
 
 /* #296 round 6 review: the whole track stays, its empty length hatched, so an empty bar still
