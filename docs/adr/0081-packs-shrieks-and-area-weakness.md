@@ -21,15 +21,33 @@ that a later creature can reuse. The Dread meter does not exist yet.
 1. **Packs are a table-entry field.** An enemy-table entry may set `pack: { min, max }`.
    - When the spawner picks a pack entry, it spawns that many in one run, in a ring 1.2 m round
      the first.
-   - A spot that is unwalkable, watched or lit is skipped.
-   - The pack never goes past the population cap.
+   - Every member passes the same "may stand here" check as the first (`mayStand`): not kept
+     clear (`blockedAt`, #46), walkable for it, not watched, and out of light it shuns.
+   - A pack never goes past the number of enemies wanted round the players.
    - The same enemy can come alone from another table.
 2. **Swarming is an AI field.** `ai.swarm.spread` sets it.
-   - On entering CHASE, a swarmer picks its own place on a ring round its target. The place is
-     within 120° either side of where it comes from, spread by entity id with the golden angle.
-   - It runs to that place first, then goes straight in.
-   - So a pack arrives from all round, not in a bunch from the front. A test compares the arc
-     they arrive over against the same toy without swarming.
+   - On entering CHASE, a swarmer picks its own place on a ring round its target (twice
+     `spread`, 2.8 m for Rattlers). The place is within 120° either side of where it comes from,
+     spread by entity id with the golden angle.
+   - It runs to that place first, then goes straight in. So a pack arrives from all round, not
+     in a bunch from the front. A test compares the arc they arrive over against the same toy
+     without swarming.
+   - **It gives the place up for the rest of the chase**, and goes straight in, as soon as any
+     of these holds:
+     - it is there (within 1 m);
+     - it is already nearer the target than the ring;
+     - the place is somewhere it cannot stand (deep water, inside a wall, light it shuns);
+     - it has no path there (`blocked`);
+     - it has taken the time the run there should take, plus 2 s.
+   - So a place across a fence or out in a lake never keeps it from biting, and a target
+     running away cannot drag the place along out of reach. A state test pins each rule.
+     Integration tests check that a pack against a wall and a pack at a shoreline bite with
+     every member within a few seconds, and that a swarmer swings at a fleeing target no later
+     than a plain chaser, plus the limit.
+   - **A lone Rattler** (a survivor, or a pack of one) chases as any other chaser does, with a
+     short, bounded detour to its place. Measured against the same toy without `swarm`, from
+     12 m away, it first swings 0.4 s later at a target standing still (2.95 s against 2.55 s),
+     0.5 s later at one walking away at 2 m/s, and 0.3 s later at one running at 3.6 m/s.
 3. **The shriek is an AI field and replaces the pack call.** It is set by
    `ai.shriek: { radius, noiseRadius, cooldownSeconds, dread }`. When a shrieker gives chase and
    its cooldown is over, it shrieks instead of calling its pack:
@@ -55,6 +73,14 @@ that a later creature can reuse. The Dread meter does not exist yet.
    - the whole list (`sim.enemySync()`) is sent on join, the same pattern as `WILD_CHIHUAHUAS`.
    - A sound emitter's `ENTITY` anchor gains an optional `enemy` filter. The rattle loop
      (`sound-emitter.rattler`, about 40 m) plays only on Rattlers.
+   - **Voices.** The client had no limit on entity loops: each one in range is one buffer
+     source, gain, filter and HRTF panner. A sound emitter now takes an optional `maxVoices`,
+     and only that many of its anchors, the nearest, sound at once. The others fade to silence
+     and release their nodes after `STOP_AFTER_SILENT`. Rattlers have `maxVoices: 4`.
+     - One full pack (3 to 5) is at most 4 rattle loops.
+     - Two packs are still 4: the nearest four.
+     - A test puts six Rattlers in range and hears exactly four loops, and the next nearest
+       takes the place of one that leaves.
    - The client store is display-only and decides nothing.
 
 ## Consequences

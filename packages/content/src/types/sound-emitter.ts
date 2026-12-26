@@ -53,6 +53,11 @@ const SoundEmitterType = defineContentType(
     /** Metres above the anchor's ground position the sound comes from. */
     height: z.number().min(-5).max(20).default(0),
     layers: z.array(EmitterLayer).min(1),
+    /**
+     * At most this many of its anchors sound at once, the nearest (#49: a pack of Rattlers).
+     * Omitted: every one in range.
+     */
+    maxVoices: z.number().int().min(1).max(16).optional(),
   }),
 );
 export default SoundEmitterType;

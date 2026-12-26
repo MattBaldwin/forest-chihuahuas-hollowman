@@ -66,6 +66,7 @@ function brain(d: EnemyDef): Brain {
     healthWas: 0,
     shriekReadyAt: 0,
     swarmSlot: null,
+    swarmUntil: 0,
   };
 }
 

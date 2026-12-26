@@ -90,6 +90,9 @@ interface EntityVoice {
   entityId: EntityId;
   emitter: SoundEmitterDef;
   layers: EmitterLayerVoice[];
+  /** This frame: whether it may sound, and its distance from the listener (m). */
+  active: boolean;
+  distance: number;
 }
 
 /** What the bridge is doing, for tests and the e2e checks. */
@@ -104,6 +107,23 @@ export interface GameAudioDebug {
 }
 
 const EPS = 1e-4;
+
+/**
+ * Whether `ev` is among the `maxVoices` nearest sounding voices of its emitter (#49: a pack of
+ * Rattlers is as many loops as the emitter allows, the nearest ones). Ties go to the earlier.
+ */
+function withinVoices(voices: readonly EntityVoice[], index: number): boolean {
+  const ev = voices[index]!;
+  const max = ev.emitter.maxVoices;
+  if (max === undefined) return true;
+  let nearer = 0;
+  for (let i = 0; i < voices.length; i++) {
+    const o = voices[i]!;
+    if (i === index || o.emitter !== ev.emitter || !o.active) continue;
+    if (o.distance < ev.distance || (o.distance === ev.distance && i < index)) nearer++;
+  }
+  return nearer < max;
+}
 
 export class GameAudio {
   private readonly engine: AudioEngine;
@@ -270,6 +290,8 @@ export class GameAudio {
           entityId: id,
           emitter,
           layers: emitter.layers.map((l) => this.layerVoice(l)),
+          active: false,
+          distance: Infinity,
         });
       }
     }
@@ -435,26 +457,31 @@ export class GameAudio {
     const fireDist = Math.hypot(lx, ly - fireY, lz);
     this.steer(this.fireLayers, fireDist, 0, fireY, 0, lx, lz, dt);
 
-    // Entity emitters (footsteps on moving players, ...).
-    for (let i = 0; i < this.entityVoices.length; i++) {
-      const ev = this.entityVoices[i]!;
+    // Entity emitters (footsteps on moving players, a Rattler's rattle, ...). First where each
+    // is; then each sounds unless it is past its emitter's `maxVoices` nearest (#49).
+    const voices = this.entityVoices;
+    for (let i = 0; i < voices.length; i++) {
+      const ev = voices[i]!;
       const entity: EntityState | undefined = state.entities[ev.entityId];
       const t = entity?.transform;
       const anchor = ev.emitter.anchor;
-      const active =
+      ev.active =
         !!t &&
         anchor.type === 'ENTITY' &&
         (!anchor.movement || (!!entity.player && anchor.movement.includes(entity.player.movement)));
-      if (!t || !active) {
+      ev.distance = t ? Math.hypot(t.x - lx, t.y + ev.emitter.height - ly, t.z - lz) : Infinity;
+    }
+    for (let i = 0; i < voices.length; i++) {
+      const ev = voices[i]!;
+      const t = state.entities[ev.entityId]?.transform;
+      if (!t || !ev.active || !withinVoices(voices, i)) {
         for (let j = 0; j < ev.layers.length; j++) {
           ev.layers[j]!.voice.target = 0;
           ev.layers[j]!.voice.update(dt);
         }
         continue;
       }
-      const y = t.y + ev.emitter.height;
-      const d = Math.hypot(t.x - lx, y - ly, t.z - lz);
-      this.steer(ev.layers, d, t.x, y, t.z, lx, lz, dt);
+      this.steer(ev.layers, ev.distance, t.x, t.y + ev.emitter.height, t.z, lx, lz, dt);
     }
   }
 

@@ -71,6 +71,17 @@ const PACK_SPACING = 1.2;
  */
 export function createSpawner(deps: SpawnerDeps): (tick: number) => void {
   const { config, rng } = deps;
+  /**
+   * Whether `def` may appear at (`x`, `z`): not kept clear there (#46: near camp outside night),
+   * ground it walks or wades, no one looking, and out of the light it shuns. The first of a pack
+   * and every other member alike (#49).
+   */
+  const mayStand = (def: EnemyDef, x: number, z: number): boolean => {
+    if (deps.blockedAt?.(x, z)) return false;
+    if (!deps.walkable(x, z, def.ai.maxWadeDepth) || deps.watched(x, z)) return false;
+    const light = def.light;
+    return light.kind === 'NONE' || deps.sourceLight(x, z) < light.threshold;
+  };
   return (tick) => {
     if (tick % Math.max(1, config.everyTicks) !== 0) return;
     const players = deps.players();
@@ -103,25 +114,21 @@ export function createSpawner(deps: SpawnerDeps): (tick: number) => void {
       const enemyId = entry.enemy;
       const def = deps.enemy(enemyId);
       if (!def) continue;
-      if (!deps.walkable(x, z, def.ai.maxWadeDepth) || deps.watched(x, z)) continue;
-      const light = def.light;
-      if (light.kind !== 'NONE' && deps.sourceLight(x, z) >= light.threshold) continue;
+      if (!mayStand(def, x, z)) continue;
       // Facing the player it came for.
       const yaw = Math.atan2(-(near.x - x), -(near.z - z));
       deps.spawn(enemyId, x, z, yaw);
-      // A pack (#49): the rest around the first, each where it may stand and none is looking,
-      // never more than the population's cap.
+      // A pack (#49): the rest around the first, each by the same rule as the first, never past
+      // the number wanted.
       const pack = entry.pack;
       if (pack) {
-        const size = Math.min(rng.int(pack.min, pack.max), Math.max(1, config.max - up));
+        const size = Math.min(rng.int(pack.min, pack.max), Math.max(1, wanted - up));
         const turn = rng.next() * 2 * Math.PI;
         for (let i = 1; i < size; i++) {
           const a = turn + (i / Math.max(1, size - 1)) * 2 * Math.PI;
           const px = x + Math.cos(a) * PACK_SPACING;
           const pz = z + Math.sin(a) * PACK_SPACING;
-          if (!deps.walkable(px, pz, def.ai.maxWadeDepth) || deps.watched(px, pz)) continue;
-          if (light.kind !== 'NONE' && deps.sourceLight(px, pz) >= light.threshold) continue;
-          deps.spawn(enemyId, px, pz, yaw);
+          if (mayStand(def, px, pz)) deps.spawn(enemyId, px, pz, yaw);
         }
       }
       return;

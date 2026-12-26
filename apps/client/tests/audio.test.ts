@@ -1,5 +1,6 @@
 import { receiveEnemyEvents, resetEnemyState } from '../src/state/enemy-store';
 import { MusicCueType, SoundType, type SoundDef } from '@fch/content';
+import type { EntityState } from '@fch/protocol';
 import type { ClientGameState } from '../src/state/game-store';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -597,6 +598,31 @@ describe('game audio bridge (#75)', () => {
     const { 7: _gone, ...rest } = store.getState().entities;
     store.setState({ entities: rest });
     expect(audio.debug().entityVoices).toBe(before);
+    resetEnemyState();
+  });
+
+  it('plays only the nearest four of a pack of six rattling at once (#49)', async () => {
+    const pack: Record<number, EntityState> = {};
+    for (let k = 0; k < 6; k++) {
+      pack[20 + k] = { kind: 'ENEMY', transform: { x: 2 + k * 3, y: 0, z: 0, yaw: 0 } };
+    }
+    store.setState({ entities: { ...store.getState().entities, ...pack } });
+    receiveEnemyEvents([
+      {
+        type: 'ENEMIES',
+        tick: 1,
+        full: true,
+        enemies: Object.keys(pack).map((e) => ({ entity: Number(e), enemyId: 'enemy.rattler' })),
+      },
+    ]);
+    await run(0.5);
+    const rattles = () => ctx.playing().filter((src) => src.loopEnd === 5).length; // the rattle loops every 5 s
+    expect(rattles()).toBe(4);
+    // The nearest walks off: the next in line takes its place.
+    const { 20: _gone, ...rest } = store.getState().entities;
+    store.setState({ entities: rest });
+    await run(2);
+    expect(rattles()).toBe(4);
     resetEnemyState();
   });
 

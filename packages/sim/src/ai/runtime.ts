@@ -292,6 +292,13 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const weapon = deps.strikeReach(b.eid) * 0.85;
       return Math.min(weapon, b.def.ai.attackRange ?? weapon);
     },
+    walkable(b, p) {
+      if (!grid.walkableAt(p.x, p.z, b.def.ai.maxWadeDepth)) return false;
+      if (b.def.light.kind !== 'AVOID') return true;
+      return (
+        light.sourceLevelAt({ x: p.x, y: groundY(p.x, p.z) + 1, z: p.z }) < b.def.light.threshold
+      );
+    },
     walkablePointNear(b, around, radius) {
       const avoid = b.def.light.kind === 'AVOID' ? b.def.light.threshold : null;
       for (let i = 0; i < 8; i++) {
@@ -1055,6 +1062,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         healthWas: Health.current[eid] ?? 0,
         shriekReadyAt: tickNow,
         swarmSlot: null,
+        swarmUntil: 0,
       };
       brains.set(eid, b);
       // A stalker needs to know who looks at it (#45).

@@ -103,7 +103,7 @@ describe('Rattlers (#49)', () => {
       let next = 1;
       const run = createSpawner({
         rng: createRng(`pack-${seed}`),
-        config: { ...DEFAULT_AI.population, everyTicks: 1, max: 12 },
+        config: { ...DEFAULT_AI.population, everyTicks: 1, max: 12, perPlayer: 12 },
         phase: () => 'NIGHT',
         players: () => [{ x: 0, z: 0 }],
         spawned: () => [],
@@ -127,6 +127,39 @@ describe('Rattlers (#49)', () => {
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(3);
     expect(Math.max(...sizes)).toBeLessThanOrEqual(5);
     expect(new Set(sizes).size).toBeGreaterThan(1);
+  });
+
+  it('puts no pack member where the first could not stand: across a kept-clear edge (#46)', () => {
+    const table = CONTENT.require(EnemyTableType, 'enemy-table.test-rattlers');
+    const blocked = (x: number, z: number) => (((Math.floor(x) + Math.floor(z)) % 2) + 2) % 2 === 1;
+    let placed = 0;
+    for (let seed = 0; seed < 40; seed++) {
+      const spawns: { x: number; z: number }[] = [];
+      // Kept clear: every other square metre, a chequerboard of edges a pack would straddle.
+      const run = createSpawner({
+        rng: createRng(`edge-${seed}`),
+        config: { ...DEFAULT_AI.population, everyTicks: 1, max: 12, perPlayer: 12 },
+        phase: () => 'NIGHT',
+        players: () => [{ x: 0, z: 0 }],
+        spawned: () => [],
+        zoneAt: () => 'zone.test',
+        tablesFor: (): EnemyTableDef[] => [table],
+        enemy: (id) => CONTENT.get(EnemyType, id),
+        walkable: () => true,
+        watched: () => false,
+        sourceLight: () => 0,
+        blockedAt: blocked,
+        spawn: (_id, x, z) => {
+          spawns.push({ x, z });
+          return spawns.length;
+        },
+        despawn: () => {},
+      });
+      run(0);
+      placed += spawns.length;
+      for (const s of spawns) expect(blocked(s.x, s.z)).toBe(false);
+    }
+    expect(placed).toBeGreaterThan(0);
   });
 
   it('never spawns a pack past the population cap', () => {
