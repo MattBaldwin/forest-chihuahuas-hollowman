@@ -51,8 +51,11 @@ id?)` does the lookup, so no system names `gore-profile.flesh`.
    the night's grey sky reflection on a speck that small reads as ash, and exposed for the night
    it sinks into a black shirt. Ground marks stay lit.
 5. **Body treatments.** `COLLAPSE` plays the death clip and spreads a pool. `FADE` eases the
-   body to 22% opacity over 1.1 s after 0.5 s (a downed body stays faintly visible: it can be
-   revived). `CUT_AWAY` fades the body and, for the local player, cuts the screen to a dark
+   body over 1.1 s after 0.5 s to one of two floors (#296 round 12 review): a downed player who
+   can still be revived (their bleed-out is running) stops at 70%, so a teammate to save reads
+   as a body and not a head and a faint outline; a dead fighter goes on to 22%. The floor is
+   read each frame, so a body whose bleed-out ends fades on down. Only how far the fade goes
+   changes: the treatment, and what the gore policy allows, stay the same. `CUT_AWAY` fades the body and, for the local player, cuts the screen to a dark
    vignette for 1.4 s, then holds it at 55%. A fighter whose action leaves `DEFEATED` is
    restored (unsevered, opaque). A faded body draws depth-only twins of its solid skinned parts
    just before its own surfaces in the see-through pass (after ground decals), so only its

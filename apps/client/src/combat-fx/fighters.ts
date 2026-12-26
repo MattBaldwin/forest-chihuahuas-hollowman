@@ -98,4 +98,8 @@ export class DrawnFighter implements PresentedFighter {
   get defeated(): boolean {
     return this.entity(this.id)?.combat?.action === 'DEFEATED';
   }
+
+  get revivable(): boolean {
+    return this.entity(this.id)?.player?.downed !== undefined;
+  }
 }

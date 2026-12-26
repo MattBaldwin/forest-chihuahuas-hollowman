@@ -68,6 +68,11 @@ export interface PresentedFighter {
   readonly healthMax: number;
   /** The authority shows it down (`DEFEATED`); when it is up again its treatment is undone. */
   readonly defeated: boolean;
+  /**
+   * Down but still revivable (a player whose bleed-out is running): its body fades only a little.
+   * Absent or false: dead, and its body fades deep.
+   */
+  readonly revivable?: boolean;
 }
 
 export interface CombatPresenterOptions {
@@ -103,8 +108,13 @@ export type CombatFeedback = Omit<CombatFeedbackDef, 'id'>;
 /** Agent's choice, tuned by eye. */
 const FADE_DELAY = 0.5;
 const FADE_SECONDS = 1.1;
-/** A faded (downed) body stays faintly visible: it can still be revived. */
+/**
+ * How far a faded body fades (#296 round 12 review: at 0.22 a downed teammate read as a head and a
+ * faint outline, and nobody saves what they cannot see). A body that can still be revived stays
+ * nearly solid; a dead one keeps the deep fade.
+ */
 const FADE_FLOOR = 0.22;
+const REVIVABLE_FADE_FLOOR = 0.7;
 const CUT_AWAY_HOLD = 1.4;
 const SPURT_SECONDS = 1.3;
 const MAX_PIECES = 8;
@@ -1104,7 +1114,8 @@ export class CombatPresenter {
       const fade = body.treatment === 'FADE' || body.treatment === 'CUT_AWAY';
       if (!fade) continue;
       const k = Math.min(1, Math.max(0, (body.t - FADE_DELAY) / FADE_SECONDS));
-      fighter.character.setOpacity(1 - (1 - FADE_FLOOR) * k * k * (3 - 2 * k));
+      const floor = fighter.revivable === true ? REVIVABLE_FADE_FLOOR : FADE_FLOOR;
+      fighter.character.setOpacity(1 - (1 - floor) * k * k * (3 - 2 * k));
     }
   }
 
