@@ -85,6 +85,7 @@ export function GameMenu({
               className={styles.settingsWrap}
               data-more={more.below ? 'true' : 'false'}
               data-above={more.above ? 'true' : 'false'}
+              style={{ ['--fade-cut' as string]: `${more.fadeBottom}px` }}
             >
               <div
                 className={styles.settings}
@@ -192,14 +193,29 @@ function useMoreBelow(): {
   below: boolean;
   /** Scrolled down: rows are cut off at the top too (#296 round 10: they fade there as well). */
   above: boolean;
+  /**
+   * How far up from the box's bottom the fade starts, px: from the last whole row's bottom
+   * (#296 round 11 review: a fixed band dimmed the lower half of a whole row's FULL pill).
+   */
+  fadeBottom: number;
 } {
   const [below, setBelow] = useState(false);
   const [above, setAbove] = useState(false);
+  const [fadeBottom, setFadeBottom] = useState(0);
   const el = useRef<HTMLDivElement | null>(null);
   const update = useCallback(() => {
     const box = el.current;
-    setBelow(!!box && box.scrollHeight - box.scrollTop - box.clientHeight > 2);
+    const more = !!box && box.scrollHeight - box.scrollTop - box.clientHeight > 2;
+    setBelow(more);
     setAbove(!!box && box.scrollTop > 2);
+    if (!box || !more) return setFadeBottom(0);
+    const b = box.getBoundingClientRect();
+    let whole = b.top;
+    for (const row of box.querySelectorAll('[data-settings-row]')) {
+      const r = row.getBoundingClientRect();
+      if (r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5) whole = Math.max(whole, r.bottom);
+    }
+    setFadeBottom(Math.round(Math.max(0, b.bottom - whole)));
   }, []);
   const observer = useRef<ResizeObserver | null>(null);
   const ref = useCallback(
@@ -215,7 +231,7 @@ function useMoreBelow(): {
     },
     [update],
   );
-  return { ref, update, below, above };
+  return { ref, update, below, above, fadeBottom };
 }
 
 /** How the code is shared here: the system share sheet, or the join link copied. */

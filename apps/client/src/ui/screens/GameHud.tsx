@@ -13,7 +13,7 @@ import { Icon } from './inventory/icons';
 import { GameMenu } from './GameMenu';
 import { InteractPrompt } from './InteractPrompt';
 import { TouchControls } from '../touch/TouchControls';
-import { selectArmed, selectFoeInAim } from '../touch/touch-context';
+import { selectArmed, selectDowned, selectFoeInAim } from '../touch/touch-context';
 import { useInputMode } from '../../input/touch/input-mode';
 import { InventoryScreen } from './inventory/InventoryScreen';
 import { isTyping, receiveStashEvents, setInventoryOpen, toggleInventory } from './inventory/open';
@@ -36,6 +36,8 @@ export function GameHud() {
   // The aim dot's shape and reaction (#296 round 4).
   const armed = useGameState(selectArmed);
   const foe = useGameState(selectFoeInAim);
+  // Down, nothing can be aimed (#296 round 11 review: the crosshair showed cut by the card).
+  const down = useGameState(selectDowned);
   const usable = useInteractionState((s) => s.prompt !== null);
   const locked = useViewState((s) => s.pointerLocked);
   const inventoryOpen = useViewState((s) => s.inventoryOpen);
@@ -77,17 +79,20 @@ export function GameHud() {
       <LowHealthEdge low={vitals?.low ?? false} />
       {/* First, so the rest of the HUD sits above it (#219). Hidden while the menu is open. */}
       {!menuOpen && <TouchControls />}
-      <HitMark />
+      {/* Down, nothing can be aimed: no hit mark round the crosshair (#296 round 11). */}
+      {!down && <HitMark />}
       {vitals && <VitalsHud view={vitals} touch={touch} />}
-      <div
-        data-testid="reticle"
-        className={styles.reticle}
-        data-aiming={aiming ? 'true' : 'false'}
-        data-touch={touch ? 'true' : 'false'}
-        data-armed={armed ? 'true' : 'false'}
-        data-target={foe ? 'foe' : usable ? 'use' : 'none'}
-        aria-hidden="true"
-      />
+      {!down && (
+        <div
+          data-testid="reticle"
+          className={styles.reticle}
+          data-aiming={aiming ? 'true' : 'false'}
+          data-touch={touch ? 'true' : 'false'}
+          data-armed={armed ? 'true' : 'false'}
+          data-target={foe ? 'foe' : usable ? 'use' : 'none'}
+          aria-hidden="true"
+        />
+      )}
       {codeShown && (
         <div className={`hud-legible ${styles.code}`} data-testid="game-code">
           <span className={styles.codeLabel}>Game code</span>
