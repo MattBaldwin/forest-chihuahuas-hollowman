@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Issue: #341 (the page froze after searching a backpack)
+- Building at runtime (decision 4) is replaced by baking at build time: ADR 0079 (#352)
 
 ## Context
 
