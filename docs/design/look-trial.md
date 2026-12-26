@@ -116,6 +116,7 @@ What went wrong, so it doesn't again:
 - **Fur and hair are masses, not cards.** The dog's hundred modelled locks read as plates, and the player's hair ribbons as slabs. The dog's fur is now paint, with a few tufts only where they break the outline (`TUFTS`). The player's hair is one solid: a cap and about 160 fat locks melted together by voxels, then combed and painted along each lock, and baked like everything else.
 - **Copy the PNGs, not only the webp files, when packing by hand.** `build-figures.ts` reads the PNGs. A new mesh with the old picture looks like a bad unwrap.
 - **A seam across a face shows.** `bake(whole=…)` lays chosen faces of a part out in one piece; the player's face is one island.
+- **Two poses that both stand on the ground can float in between.** Joints blend one by one, so between standing and crouching the feet hung 3 to 4 cm up. At rest the body now goes down until a foot stands, and a test holds it to 15 mm.
 - **To smooth skin between two fixed edges, repeat small steps weighted by a mask.** Smoothing the whole head and blending that in only moved the bags under the eyes.
 - **Cloth that swings must not leave its shade behind.** `bake(swings=…)` leaves the shirt out while the trousers' shade is baked. With it in, the thighs were black wherever the hem lifted.
 - **Lay colour in few large areas with ragged edges.** A straight cut between two coats reads as a costume, and small patches break a small animal up against the ground.

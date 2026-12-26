@@ -29,7 +29,7 @@ interface Seen {
 /** The trial's player, led about as the rules would: `lead` says how fast and which way at a time. */
 async function led(
   seconds: number,
-  mode: LocomotionInput['mode'],
+  mode: LocomotionInput['mode'] | ((t: number) => LocomotionInput['mode']),
   lead: (t: number) => { speed: number; yaw: number },
 ): Promise<Seen[]> {
   const rig = await loadRealRig('FEMININE');
@@ -67,7 +67,8 @@ async function led(
     const own = drawnHeight(x, z);
     view.root.position.set(x, own, z);
     view.root.rotation.y = yaw;
-    view.update({ mode: mode === 'WALK' && speed < 0.2 ? 'IDLE' : mode, speed, vy: 0 }, DT);
+    const does = typeof mode === 'function' ? mode(now) : mode;
+    view.update({ mode: does === 'WALK' && speed < 0.2 ? 'IDLE' : does, speed, vy: 0 }, DT);
     view.root.updateMatrixWorld(true);
     view.root.updateMatrixWorld(true); // the scene's own pass, after the flashlight's
     const height = (name: string) => bone(name).getWorldPosition(v).y - own;
@@ -127,6 +128,17 @@ describe("the look trial's player in motion", () => {
     const top = (await led(2, 'CROUCH', () => ({ speed: 0, yaw: 0 }))).at(-1)!.top;
     expect(top).toBeGreaterThan(1.05);
     expect(top).toBeLessThan(1.2);
+  });
+
+  it('goes down into a crouch and up again with its feet on the ground', async () => {
+    const seen = await led(
+      3,
+      (t) => (t > 0.8 && t < 2 ? 'CROUCH' : 'IDLE'),
+      () => ({ speed: 0, yaw: 0 }),
+    );
+    const lowest = seen.slice(1).map((s) => Math.min(...s.feet.map((f) => f.y)));
+    expect(Math.max(...lowest)).toBeLessThan(0.015);
+    expect(Math.min(...lowest)).toBeGreaterThan(-0.015);
   });
 
   it('keeps the pack on the back at a sprint, but not nailed to it', async () => {

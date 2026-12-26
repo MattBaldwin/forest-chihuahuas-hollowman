@@ -109,6 +109,9 @@ export class Carriage extends Bone {
   private readonly headYaw = new Spring(32, 0.9);
   private drop = 0;
   private still = 0;
+  /** How far the body is held to the ground by its lower foot: all the way at rest, not at all in a stride. */
+  private held = 1;
+  private sink = 0;
   private breath = 0;
   private winded = 0;
   /** The pack rides the back and the hem the hips: both late, up and down as well as round. */
@@ -220,6 +223,24 @@ export class Carriage extends Bone {
     // Bent double (a roll, a fall), the body is not this one's to carry.
     up.set(0, 1, 0).transformDirection(hips.matrixWorld);
     const share = MathUtils.smoothstep(up.y, 0.3, 0.6);
+
+    // Between standing and crouching each joint goes its own way, and the feet leave the ground
+    // together: at rest the whole body goes down until a foot stands: the lower one, or the one
+    // that isn't taking a step. Not in a jump.
+    this.held = MathUtils.clamp(this.held + (this.still > 0 ? 6 : -6) * (fresh ? 1 : dt), 0, 1);
+    // (The character's own place tells: the model in it moves up and down with the blend.)
+    const above = model.parent!.matrixWorld.elements[13]! - drawnHeight(x, z);
+    const aloft = MathUtils.smoothstep(above, 0.06, 0.16);
+    const rests = feet.filter((f) => f.step < 0 || !f.extra);
+    const hangs = Math.min(...rests.flatMap((f) => [this.over(f, 0), this.over(f, 1)])) - 0.005;
+    const down = MathUtils.clamp(hangs, -0.05, 0.08) * this.held * share * (1 - aloft);
+    this.sink = fresh ? down : MathUtils.damp(this.sink, down, 45, dt);
+    for (const bone of [hips, feet[0]!.thigh, feet[1]!.thigh]) {
+      hip.setFromMatrixPosition(bone.matrixWorld);
+      hip.y -= this.sink;
+      bone.position.copy(bone.parent!.worldToLocal(hip));
+      bone.updateMatrixWorld(true);
+    }
 
     // What the hips have still to make up: of speed (metres a second), and of heading.
     const span = fresh ? 0 : dt;
@@ -405,6 +426,12 @@ export class Carriage extends Bone {
     }
   }
 
+  /** How high an end of a sole is over the ground as drawn, in its clip. */
+  private over(f: Foot, i: 0 | 1): number {
+    const p = points[i].copy(f.sole[i]).applyMatrix4(f.foot.matrixWorld);
+    return p.y - drawnHeight(p.x, p.z);
+  }
+
   /** Where a foot is drawn: held to the ground while its clip has it down, and else on its way back. */
   private stand(
     f: Foot,
@@ -424,12 +451,8 @@ export class Carriage extends Bone {
     const spun = fresh ? 0 : wrap(heading - f.heading);
     f.heading = heading;
     // The lower end of the sole is the one it stands on.
-    const over = (i: 0 | 1) => {
-      const p = points[i].copy(f.sole[i]).applyMatrix4(f.foot.matrixWorld);
-      return p.y - drawnHeight(p.x, p.z);
-    };
-    const heel = over(0);
-    const ball = over(1);
+    const heel = this.over(f, 0);
+    const ball = this.over(f, 1);
     const low = heel < ball - 0.004 ? 0 : 1;
     const height = Math.min(heel, ball);
     // Once down it stays, however its clip slides beneath it while one gait blends into another.
@@ -477,7 +500,9 @@ export class Carriage extends Bone {
         ? Math.sin(Math.PI * Math.min(1, f.step / STEP)) *
           (0.035 + 0.12 * Math.min(0.4, Math.hypot(f.from.x, f.from.z)))
         : 0;
-    f.drawn.set(f.ankle.x + f.x, f.ankle.y + rise, f.ankle.z + f.z);
+    // The foot that steps goes over the ground, however low its clip has it.
+    const under = f.step >= 0 && f.extra ? Math.max(0, 0.005 - height) : 0;
+    f.drawn.set(f.ankle.x + f.x, f.ankle.y + rise + under, f.ankle.z + f.z);
     // The ground may lie otherwise there than under the clip's foot.
     f.drawn.y += drawnHeight(f.drawn.x, f.drawn.z) - drawnHeight(f.ankle.x, f.ankle.z);
   }
