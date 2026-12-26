@@ -1,7 +1,7 @@
 import {
   EnemyType,
   loadGameContent,
-  MovesetType,
+  type MovesetType,
   type EnemyDef,
   type MovesetDef,
 } from '@fch/content';
